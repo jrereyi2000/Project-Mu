@@ -134,6 +134,7 @@ python3 -c "from tools.mod_builder.harness import run; print(run(['ebx-dump', '<
 | `import-texture <project> <asset> <in.png\|.tga\|.hdr\|.dds> [--raw]` | Opens the `.fbproject` (or starts one), imports, saves. The texture keeps its own pixel format: PNG/TGA/HDR are encoded with the editor's `dxtex.dll`, mips generated; a DDS in the same format goes in as is, another format is decoded and re-encoded. `--raw` keeps a DDS's own format. 2D textures only | `original`, `imported` (texture info), `note`, `modified_assets` |
 | `ebx-dump <asset> <out.json> [--project P]` | The ebx root object as JSON (`$type`, `$guid`; internal pointers inline, `{"$ref": path}` on repeats; external pointers `{"$external": name, file_guid, class_guid}`). **Needs the initfs key** | `type`, `out`, `fields`, `color_fields` (first 50 paths of every Vec3/Vec4 and colour/tint field), `color_field_count` |
 | `ebx-set <project> <asset> <field.path> <value>` | Sets one field (path like `Materials[0].Color.x`, through internal pointers only), `ModifyEbx`, saves the project. `#RRGGBB`/`#RRGGBBAA` is written in the field's own type (Vec3/Vec4 floats 0–1, or packed ints); else number, bool, enum name, string, GUID. **Needs the initfs key** | `field_type`, `old`, `new`, `modified_assets` |
+| `ebx-set-batch <project> <ops.tsv>` | The same edits as many `ebx-set` calls, in **one** editor boot and one project save: one `asset<TAB>path<TAB>value` line per op (blank lines and `#` comments skipped); stops on a malformed line before saving. A single `ebx-set` costs ~20 s, so an 89-op recipe took 31 min one at a time (P4-06, 2026-11-13). **Needs the initfs key** | `ops`, `modified_assets`, `edits` (first 500: asset, path, field_type, old, new) |
 | `export-mod <project> <out.fbmod> --title T --author A --version V [--category C] [--description D] [--legacy]` | Loads the project, sets `ModSettings`, calls `FrostyProject.WriteToMod`. `--legacy` registers the legacy file manager first, so `import-legacy` edits are read back and exported (with their merged collector chunk). Refuses a project with no modified assets | `out`, `bytes`, `title`, `author`, `version`, `category`, `modified_assets`, `modified_legacy` |
 
 `MmcHarness.exe --help` (or no command) prints the usage line for each.
@@ -144,7 +145,7 @@ python3 -c "from tools.mod_builder.harness import run; print(run(['ebx-dump', '<
 |---|---|
 | `texture-recolor` | `export-texture` → local recolour → local `png_to_dds` → `import-texture` |
 | `texture-replace` | (a PNG is turned into a DDS locally) → `import-texture` |
-| `ebx-set` | `ebx-set` (needs `ebx_readable`, §3) |
+| `ebx-set` | `ebx-set-batch`, one boot and one save for a run of consecutive ops (needs `ebx_readable`, §3); the build falls back to one `ebx-set` per op on an exe built before the batch command |
 | `legacy-replace` | `import-legacy`; `export-mod` gets `--legacy`. Make the replacement file first (for a `.ast` UI scene: `python3 -m tools.mod_builder.apt_ast`, MOD_REVERSE_ENGINEERING §2.6) |
 
 Every harness build starts with `info` and ends with `export-mod`, then `check`.

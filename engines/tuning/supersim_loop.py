@@ -34,13 +34,21 @@ replaces subprocess.run in tests):
   4. appends {iter, change, values, score, scores, worst, accepted, ...} to data/tuning/runs/<run>/log.jsonl
      and writes state.json (the best values so far)
 
+  Each iteration also closes Madden before it builds: `launch` deliberately does not restart a running Madden, and
+  a process keeps the pack it started with, so without that the whole loop would score iteration 0's mod every
+  time (found before the first live run, P4-06, 2026-11-13). `sim-season` quits the franchise to CURRENT
+  FRANCHISES with the autosave already copied to the named save, so nothing is mid-write at that point.
+
 next_change(log, fields) picks the next change from the log alone:
   - one field at a time, in the space's order; the first try on a field goes up by its step;
-  - a try that lowers the best score by at least GAIN (2%) is kept, and the next try goes on in the same direction;
+  - a try that lowers the best score by at least the noise gate is kept and counts as a gain, and the next try
+    goes on in the same direction. The gate is max(GAIN = 2% of the best score, NOISE_FLOOR = 0.03): P4-05
+    measured two clean baseline seasons 15% apart (σ ≈ 0.02 a season, SE ≈ 0.013 for a 3-season mean), so a drop
+    under 0.03 is the noise moving rather than the tuning (docs/reference/P4_05_NOISE_FLOOR.md §5);
   - a try that is worse than the best (an overshoot) is undone: the step halves and the direction turns round;
-    a try that is better but by under 2% is kept, without counting as a gain;
+    a try that is better but clears no gate is kept, without counting as a gain;
   - after FIELD_TRIES tries without a gain on a field, the next field;
-  - stop (None) after STOP_TRIES (3) tries in a row without a 2% gain, or when every field's step is under its
+  - stop (None) after STOP_TRIES (3) tries in a row without a gain, or when every field's step is under its
     min_step (step / 16 by default).
 run() refuses to start unless `MmcHarness.exe info` says ebx_readable: true (the Madden 27 key must be entered once
 in MMC Editor; MOD_BUILDING.md §3), then runs the baseline (if the log is empty) and iterations until the stop rule,
@@ -65,6 +73,10 @@ DEFAULT_TO = "regular-season-end"
 SAVES_DIR = os.environ.get("MADDEN_SAVES_DIR", "/mnt/c/Users/jrere/Documents/Madden NFL 27/saves")
 READER = os.path.join(ROOT, "pipeline", "save_reader", "pc_save_reader.mjs")
 GAIN = 0.02
+# P4-05: two baseline seasons of the same base scored 0.213 and 0.245, so σ ≈ 0.02 a season and a 3-season mean
+# has SE ≈ 0.013. A drop under this floor is the noise moving, not the tuning, and the 2% rule alone is 5×
+# smaller than σ (it would need ≈114 seasons an arm to detect). Keep the value on a smaller drop, never the gain.
+NOISE_FLOOR = 0.03
 STOP_TRIES = 3
 FIELD_TRIES = 2
 MIN_STEP_FRAC = 1 / 16
@@ -94,6 +106,16 @@ def _clamp(f, v):
     return round(v, 6)
 
 
+def _is_gain(score, best):
+    """True when the drop from `best` clears the noise gate: max(GAIN of the best score, NOISE_FLOOR).
+
+    The relative 2% rule is 5× smaller than the single-season noise and the absolute 0.03 floor is what P4-05
+    measured; the larger of the two applies (at the ~0.2 baseline they are 0.004 and 0.03)."""
+    if score is None or best is None:
+        return False
+    return score <= best - max(best * GAIN, NOISE_FLOOR)
+
+
 def search_state(log, fields):
     """Replays the log into the search state: {values, best, field, step, direction, stall, field_tries, done}."""
     values = {_key(f): f["start"] for f in fields}
@@ -112,11 +134,11 @@ def search_state(log, fields):
         if s is None or best is None:
             st["stall"] += 1
             continue
-        if s <= best * (1 - GAIN):          # a real gain: keep, same direction
+        if _is_gain(s, best):               # a real gain: keep, same direction
             values[k] = ch["value"]
             st["best"], st["stall"], st["field_tries"] = s, 0, 0
         else:
-            if s < best:                    # better by under 2%: keep the value, no gain counted
+            if s < best:                    # better by under the noise gate: keep the value, no gain counted
                 values[k] = ch["value"]
                 st["best"] = s
             else:                           # overshoot: undo, halve, turn round
@@ -252,12 +274,40 @@ def _score_snapshot(snapshot_path, targets):
     return report
 
 
+def _close_madden(*, running=None, close=None, sleep=None, wait_s=90):
+    """Close Madden so the iteration's fresh recipe is what the next `launch` applies. Returns True if it closed one.
+
+    `launch` starts Madden only when it is not already running, and a process keeps the pack it was started
+    with, so a loop that left Madden open would silently score the first iteration's mod on every iteration
+    (P4-06, caught before the first live run). The kill is the Windows driver's own `kill --name Madden27.exe`
+    (hard taskkill, the allow-list's own cleanup path); it runs only at CURRENT FRANCHISES after `sim-season`
+    copied the autosave to the named save, so nothing is mid-write."""
+    if running is None:
+        from pipeline.gpu_queue import process_check
+        running = process_check.is_madden_running
+    if not running():
+        return False
+    if close is None:
+        from tools.madden_pilot import win
+        close = lambda: win.call(["kill", "--name", "Madden27.exe"], timeout=60)      # noqa: E731
+    close()
+    sleep = sleep or time.sleep
+    end = time.time() + wait_s
+    while running():
+        if time.time() >= end:
+            raise StepFailed(f"Madden27.exe was still running {wait_s}s after the kill; the next iteration "
+                             f"would score the previous mod")
+        sleep(1)
+    return True
+
+
 def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runner=None, base_save=BASE_SAVE,
-              to=DEFAULT_TO, repeats=1, python=None, builds_root=None, saves_dir=None):
+              to=DEFAULT_TO, repeats=1, python=None, builds_root=None, saves_dir=None, close_madden=None):
     """Runs one iteration (change None = the baseline) and appends it to <run_dir>/log.jsonl. Returns the entry."""
     runner = runner or subprocess.run
     python = python or sys.executable
     saves_dir = saves_dir or SAVES_DIR
+    (close_madden or _close_madden)()
     run = os.path.basename(os.path.normpath(run_dir))
     cfg = _load_json(os.path.join(run_dir, "config.json"), {})
     fields = fields if fields is not None else cfg.get("fields", [])
@@ -397,7 +447,13 @@ def format_entry(e):
     what = "baseline" if not ch else f"{ch['path']} ({ch['asset'].rsplit('/', 1)[-1]}) {ch['old']} -> {ch['value']}"
     gain = "" if e.get("gain") is None else f", gain {e['gain'] * 100:+.1f}%"
     worst = ", ".join(f"{w['key']} {w['sim']}" for w in e.get("worst", [])[:3])
-    return f"iter {e['iter']}: {what}: score {e['score']}{gain} ({'kept' if e['accepted'] else 'undone'}); " \
+    if not ch:
+        verdict = "baseline"
+    elif e.get("accepted") and not _is_gain(e.get("score"), e.get("best_before")):
+        verdict = "kept, no gain"           # better than the best, but inside the noise gate (P4-05)
+    else:
+        verdict = "kept" if e.get("accepted") else "undone"
+    return f"iter {e['iter']}: {what}: score {e['score']}{gain} ({verdict}); " \
            f"worst: {worst}; {e['minutes']} min"
 
 

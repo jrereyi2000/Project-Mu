@@ -514,7 +514,25 @@ class CliTest(TempDirTest):
         code, out = self.run_cli("build", "yellow_first_down", "--dry-run")
         self.assertEqual(code, 0)
         cmds = [l.strip().split()[2] for l in out.splitlines()[1:] if l.strip().startswith("harness:")]
-        self.assertEqual(cmds, ["info", "ebx-set", "import-legacy", "export-mod"])
+        self.assertEqual(cmds, ["info", "ebx-set-batch", "import-legacy", "export-mod"])
+
+    def test_consecutive_ebx_sets_are_one_batch_command(self):
+        """One boot and one save for the whole run of ebx-set ops (P4-06: a single op costs ~20 s)."""
+        self.new_recipe([{"op": "ebx-set", "asset": JERSEY, "path": "Colors.Primary", "value": "#FF69B4"},
+                         {"op": "ebx-set", "asset": JERSEY, "path": "Count", "value": 3}])
+        code, out = self.run_cli("build", "yellow_first_down", "--dry-run")
+        self.assertEqual(code, 0)
+        cmds = [l.strip().split()[2] for l in out.splitlines()[1:] if l.strip().startswith("harness:")]
+        self.assertEqual(cmds, ["info", "ebx-set-batch", "export-mod"])
+        self.assertIn("2 ebx-set ops in one boot", out)
+        self.assertIn("ebx_ops_1.tsv", out)
+
+    def test_the_batch_ops_file_is_tab_separated(self):
+        from tools.mod_builder.__main__ import _write_ops
+        path = os.path.join(os.environ["MU_MOD_BUILDS"], "work", "ebx_ops_1.tsv")
+        _write_ops({"cmd": ["ebx-set-batch", "p.fbproject", path],
+                    "ops": [("a/b", "Field.x", "#FF69B4"), ("a/b", "Count", "3")]})
+        self.assertEqual(open(path).read(), "a/b\tField.x\t#FF69B4\na/b\tCount\t3\n")
 
     def test_new_refuses_twice_and_empty_recipe_fails(self):
         self.run_cli("new", "yellow_first_down")
@@ -531,7 +549,7 @@ class CliTest(TempDirTest):
         self.assertEqual(code, 0)
         lines = [l.strip() for l in out.splitlines()[1:]]
         cmds = [l.split()[2] for l in lines if l.startswith("harness:")]
-        self.assertEqual(cmds, ["info", "export-texture", "import-texture", "ebx-set", "export-mod"])
+        self.assertEqual(cmds, ["info", "export-texture", "import-texture", "ebx-set-batch", "export-mod"])
         self.assertTrue(any(l.startswith("local:") and "recolor" in l for l in lines))
         self.assertIn('--title "Mu Yellow First Down Line"', out)
         self.assertFalse(os.path.exists(os.path.join(self.folder, "build.log")))

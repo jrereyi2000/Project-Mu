@@ -30,6 +30,7 @@ PATH_ARGS: dict[str, tuple[int, ...]] = {
     "import-texture": (1, 3),
     "ebx-dump": (2,),
     "ebx-set": (1,),
+    "ebx-set-batch": (1, 2),
     "ebx-clone": (1,),
     "hud-away-probe": (1,),
     "export-mod": (1, 2),

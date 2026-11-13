@@ -107,6 +107,9 @@ def test_convert_args_converts_only_path_positions(fake_wslpath):
     out = harness.convert_args(["ebx-set", "/b/p.fbproject", "a/b", "Field.x", "#FF69B4"])
     assert out == ["ebx-set", "W:\\b\\p.fbproject", "a/b", "Field.x", "#FF69B4"]
 
+    out = harness.convert_args(["ebx-set-batch", "/b/p.fbproject", "/b/work/ebx_ops_1.tsv"])
+    assert out == ["ebx-set-batch", "W:\\b\\p.fbproject", "W:\\b\\work\\ebx_ops_1.tsv"]
+
 
 @pytest.mark.parametrize("command,rest", [
     ("ebx-clone", ["UI/Screen/ScoreHud", "mu/research/presentation/ScoreHud"]),

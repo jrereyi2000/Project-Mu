@@ -87,7 +87,16 @@ def plan_build(rcp, route, p, force=False):
         elif op.kind == "ebx-set":
             value = op.get("value")
             value = value if isinstance(value, str) else json.dumps(value)
-            steps.append({"kind": "harness", "cmd": ["ebx-set", project, op.asset, op.get("path"), value]})
+            # Consecutive ebx-set ops go in one batch: one editor boot and one project save for all of them.
+            # The single command costs ~20 s an op (P4-06: 89 ops = 31 min); the batch is the same edits in
+            # the same order in one process. The ops file is written by the runner, so --dry-run stays pure.
+            if steps and steps[-1].get("action") == "ebx-set-batch":
+                steps[-1]["ops"].append((op.asset, op.get("path"), value))
+            else:
+                n = 1 + sum(1 for s in steps if s.get("action") == "ebx-set-batch")
+                steps.append({"kind": "harness", "action": "ebx-set-batch",
+                              "cmd": ["ebx-set-batch", project, os.path.join(work, f"ebx_ops_{n}.tsv")],
+                              "ops": [(op.asset, op.get("path"), value)]})
         elif op.kind == "legacy-replace":
             steps.append({"kind": "harness", "cmd": ["import-legacy", project, op.asset, rcp.resolve(op.get("file"))]})
     if gui_ops:
@@ -135,7 +144,10 @@ def _gui_steps(rcp, ops, p, project_exists):
 
 def describe(step):
     if step["kind"] == "harness":
-        return "harness: MmcHarness.exe " + " ".join(_quote(a) for a in step["cmd"])
+        extra = ""
+        if step.get("action") == "ebx-set-batch":
+            extra = f"   ({len(step['ops'])} ebx-set ops in one boot)"
+        return "harness: MmcHarness.exe " + " ".join(_quote(a) for a in step["cmd"]) + extra
     if step["kind"] == "local":
         if step["action"] == "recolor":
             return f"local:   recolor {json.dumps(step['spec'])} {step['src']} -> {step['dst']}"
@@ -146,6 +158,30 @@ def describe(step):
 def _quote(a):
     a = str(a)
     return f'"{a}"' if (" " in a or not a) else a
+
+
+def _write_ops(step):
+    """Writes an ebx-set-batch step's ops file: one `asset<TAB>path<TAB>value` line per op."""
+    path = step["cmd"][2]
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        for asset, field_path, value in step["ops"]:
+            fh.write(f"{asset}\t{field_path}\t{value}\n")
+    return path
+
+
+def _run_single_ebx_sets(harness, step):
+    """The fallback for an MmcHarness.exe built before `ebx-set-batch`: the same edits, one boot each."""
+    project = step["cmd"][1]
+    for asset, field_path, value in step["ops"]:
+        cmd = ["ebx-set", project, asset, field_path, value]
+        print("  " + describe({"kind": "harness", "cmd": cmd}), flush=True)
+        try:
+            harness.run(cmd, timeout=600)
+        except harness.HarnessError as e:
+            print(f"harness error: {e}")
+            return 1
+    return 0
 
 
 def run_local(step):
@@ -250,9 +286,17 @@ def cmd_build(args):
             print(describe(s))
             continue
         print(describe(s), flush=True)
+        if s.get("action") == "ebx-set-batch":
+            _write_ops(s)
         try:
             out = harness.run(s["cmd"], timeout=600)
         except harness.HarnessError as e:
+            if s.get("action") == "ebx-set-batch" and "unknown command" in str(e):
+                # an MmcHarness.exe built before ebx-set-batch: the same edits, one boot each
+                print("  this MmcHarness.exe has no ebx-set-batch; applying the ops one at a time")
+                if _run_single_ebx_sets(harness, s):
+                    return 1
+                continue
             _log(p, f"harness {json.dumps(s['cmd'])} -> error {e}")
             print(f"harness error: {e}")
             return 1

@@ -504,6 +504,7 @@ namespace MuHarness
             "  hud-away-probe <project.fbproject> <mu/research/afc-hud> <comma-separated-afc-ids> [--rebuild]\n" +
             "  ebx-clone <project.fbproject> <source> <mu/research/destination>\n" +
             "  ebx-set <project.fbproject> <asset> <field.path[0].x> <value>\n" +
+            "  ebx-set-batch <project.fbproject> <ops.tsv>   (lines: asset<TAB>path<TAB>value; one boot, one save)\n" +
             "  export-mod <project.fbproject> <out.fbmod> --title T --author A --version V [--category C] [--description D] [--legacy]";
 
         internal static JObj Dispatch(string[] args)
@@ -538,6 +539,7 @@ namespace MuHarness
                 case "hud-away-probe": Need(pos, 3, "hud-away-probe <project> <mu/research/afc-hud> <afc-ids>"); return HudAwayProbe(pos[0], pos[1], pos[2], flags.Contains("--rebuild"));
                 case "ebx-clone": Need(pos, 3, "ebx-clone <project> <source> <mu/research/destination>"); return EbxClone(pos[0], pos[1], pos[2]);
                 case "ebx-set": Need(pos, 4, "ebx-set <project> <asset> <path> <value>"); return EbxSet(pos[0], pos[1], pos[2], pos[3]);
+                case "ebx-set-batch": Need(pos, 2, "ebx-set-batch <project> <ops.tsv>"); return EbxSetBatch(pos[0], pos[1]);
                 case "export-mod":
                     Need(pos, 2, "export-mod <project> <out.fbmod> --title T --author A --version V");
                     foreach (var k in new[] { "title", "author", "version" })
@@ -1032,6 +1034,51 @@ namespace MuHarness
             return new JObj().Set("ok", true).Set("project", projectPath).Set("asset", entry.Name).Set("path", path)
                 .Set("field_type", fieldType.Name).Set("old", d.Dump(oldVal, path)).Set("new", d.Dump(newVal, path))
                 .Set("modified_assets", Boot.Am.GetModifiedCount());
+        }
+
+        /// <summary>
+        /// Applies many ebx edits in one boot and one project save. A single ebx-set costs ~20 s because
+        /// every call boots the editor and loads the project again, so a 89-op recipe took 31 min; the batch
+        /// is the same work in the same order in one process. The ops file is tab-separated, one op per line:
+        /// <c>asset&lt;TAB&gt;field.path&lt;TAB&gt;value</c>; blank lines and lines starting with # are skipped.
+        /// </summary>
+        static JObj EbxSetBatch(string projectPath, string opsPath)
+        {
+            Boot.Start();
+            Boot.RequireInitfs();
+            var project = Projects.Open(projectPath);
+            if (!File.Exists(opsPath)) throw new HarnessException("no ops file: " + opsPath);
+            var lines = File.ReadAllLines(opsPath, new UTF8Encoding(false));
+            var d = new EbxDumper();
+            var edits = new List<object>();
+            var assets = new Dictionary<string, EbxAsset>(StringComparer.OrdinalIgnoreCase);
+            int n = 0;
+            foreach (var raw in lines)
+            {
+                var line = raw.TrimEnd('\r');
+                if (line.Length == 0 || line.StartsWith("#")) continue;
+                var parts = line.Split('\t');
+                if (parts.Length != 3)
+                    throw new HarnessException("ops line " + (n + 1) + " is not <asset>TAB<path>TAB<value>: " + line);
+                n++;
+                var entry = Ebx(parts[0]);
+                EbxAsset ebx;
+                if (!assets.TryGetValue(entry.Name, out ebx))
+                {
+                    ebx = Boot.Am.GetEbx(entry, false);
+                    assets[entry.Name] = ebx;
+                }
+                object oldVal, newVal; Type fieldType;
+                EbxPath.Set(ebx.RootObject, parts[1], parts[2], out oldVal, out newVal, out fieldType);
+                if (fieldType == typeof(FrostySdk.Ebx.PointerRef)) ebx.Update();
+                Boot.Am.ModifyEbx(entry.Name, ebx);
+                if (edits.Count < 500)
+                    edits.Add(new JObj().Set("asset", entry.Name).Set("path", parts[1]).Set("field_type", fieldType.Name)
+                        .Set("old", d.Dump(oldVal, parts[1])).Set("new", d.Dump(newVal, parts[1])));
+            }
+            Projects.Save(project, projectPath);
+            return new JObj().Set("ok", true).Set("project", projectPath).Set("ops", n)
+                .Set("modified_assets", Boot.Am.GetModifiedCount()).Set("edits", edits);
         }
 
         // ---- export

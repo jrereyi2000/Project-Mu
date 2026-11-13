@@ -199,6 +199,41 @@ def test_next_change_a_gain_resets_the_stop_count():
     assert S.next_change(log, FIELDS) is not None
 
 
+def test_the_gain_gate_is_the_p4_05_noise_floor_not_just_two_percent():
+    """P4-05: two clean baseline seasons scored 0.213 and 0.245, so a 5% drop on a ~0.2 score is noise."""
+    assert S._is_gain(0.17, 0.20)          # a 15% drop: clear of both gates
+    assert not S._is_gain(0.19, 0.20)      # 5%: better than 2%, but inside the 0.03 floor
+    assert not S._is_gain(0.199, 0.20)     # 0.5%: the sub-2% case
+    assert S._is_gain(0.95, 1.0)           # a large score: the relative 2% rule governs
+
+
+def test_a_sub_floor_drop_is_kept_without_counting_as_a_gain():
+    """The value stays (the noise may be real), but STOP_TRIES' count keeps moving, so the field still ends."""
+    log = [_entry(None, 0.20)]
+    ch = S.next_change(log, FIELDS)
+    log.append(_entry(ch, 0.19))                 # 5% better, under the 0.03 floor
+    st = S.search_state(log, FIELDS)
+    assert st["values"][ch["key"]] == ch["value"] and st["stall"] == 1 and st["field_tries"] == 1
+
+
+# ---------- supersim_loop: closing Madden between iterations ----------
+
+def test_close_madden_is_a_no_op_when_madden_is_not_running():
+    assert S._close_madden(running=lambda: False, close=lambda: pytest.fail("nothing to kill")) is False
+
+
+def test_close_madden_kills_a_running_madden_and_waits_for_it_to_go():
+    state = {"running": True}
+    closed = S._close_madden(running=lambda: state["running"], close=lambda: state.update(running=False),
+                             sleep=lambda s: None)
+    assert closed is True and state["running"] is False
+
+
+def test_close_madden_stops_when_madden_stays_up():
+    with pytest.raises(S.StepFailed, match="still running"):
+        S._close_madden(running=lambda: True, close=lambda: None, sleep=lambda s: None, wait_s=0)
+
+
 # ---------- supersim_loop: refusal and a mocked iteration ----------
 
 def test_supersim_refuses_without_ebx(tmp_path):
@@ -241,17 +276,18 @@ def test_one_mocked_iteration_end_to_end(tmp_path):
     reports = []
     out = S.run("unit", FIELDS, max_iters=2, check_ebx=lambda: True, runner=runner, targets_path=str(tpath),
                 runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "builds"), saves_dir="/saves",
-                python="py", report=reports.append)
+                python="py", report=reports.append, close_madden=lambda: calls.append(["close"]))
     log = S.read_log(out["run_dir"])
     assert len(log) == 2 and log[0]["change"] is None and log[1]["change"]["path"] == "Run.Chance"
     assert log[0]["score"] is not None and log[0]["accepted"]
-    jobs = [c[2:4] if c[0] == "py" else ["node"] for c in calls[:6]]
+    assert calls[0] == ["close"]                     # every iteration closes Madden before it builds (P4-06)
+    jobs = [c[2:4] if c[0] == "py" else ["node"] for c in calls[1:7]]
     assert jobs == [["tools.mod_builder", "build"], ["tools.mod_builder", "install"],
                     ["tools.madden_pilot", "clone-save"], ["tools.madden_pilot", "launch"],
                     ["tools.madden_pilot", "sim-season"], ["node"]]
-    assert calls[1][-2:] == ["--pack", "Mu Tune"] and calls[3][-1] == "Mu Tune"
-    assert ["--from", "CAREER-MU2026", "--to", "CAREER-TUNE-unit"] == calls[2][-4:]
-    assert calls[5][2] == "/saves/CAREER-TUNE-unit"
+    assert calls[2][-2:] == ["--pack", "Mu Tune"] and calls[4][-1] == "Mu Tune"
+    assert ["--from", "CAREER-MU2026", "--to", "CAREER-TUNE-unit"] == calls[3][-4:]
+    assert calls[6][2] == "/saves/CAREER-TUNE-unit"
     recipe = json.loads((tmp_path / "builds" / "mu_tune_unit" / "recipe.json").read_text())
     assert recipe["title"] == "Mu Tune unit" and {o["op"] for o in recipe["ops"]} == {"ebx-set"}
     assert recipe["ops"][0]["value"] == pytest.approx(1.4)          # the second iteration's change
