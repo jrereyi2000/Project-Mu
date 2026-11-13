@@ -54,6 +54,7 @@ OPTIONS = {
     "SUPERSIM_MENU": (["CUSTOM PLAY OPTIONS", "JUMP TO NEXT PLAY", "JUMP FORWARD"], 0),
     "SUPERSIM_JUMP_FORWARD": (["CHANGE OF POSSESSION", "NEXT QUARTER", "END OF GAME"], 0),
     "QUIT_GAME_CONFIRM": (["YES - EXIT TO DESKTOP", "YES - EXIT TO MENU", "NO"], 2),
+    "GAME_PREGAME_READY": (["READY", "VIEW SUPERSTAR X-FACTORS", "ADVANCED SETTINGS", "EDIT UNIFORMS"], 0),
 }
 
 
@@ -356,6 +357,81 @@ def test_highlight_never_presses_when_neither_the_selection_nor_the_target_reads
         p.highlight("READY")
     assert "unreadable" in str(caught.value) and "READY" in str(caught.value)
     assert read_stop(tmp_path)["kind"] == "Stuck"
+
+
+def pregame_frame_with_no_selection(tmp_path):
+    """The captured readiness frame with no row drawn as selected.
+
+    0039 has READY selected; 0042 is the same screen one Down later, where READY and VIEW
+    SUPERSTAR X-FACTORS are both unselected. Pasting 0042's row band over 0039's keeps every
+    pixel a capture, leaves also READY's own OCR box, and removes the selection — the state the
+    failing runs actually showed the reader (`border_highlight` returning None while READY's
+    text read). No new screenshot is invented; both halves come from `tests/fixtures/pregame_ready/`.
+    """
+    captured = json.loads((PREGAME_FIXTURES / "pregame_ready_0039.json").read_text())
+    band = (1080, 635, 1800, 845)               # READY's row and VIEW SUPERSTAR X-FACTORS'
+    from PIL import Image
+    with Image.open(PREGAME_FIXTURES / "pregame_ready_0039.png") as base, \
+            Image.open(PREGAME_FIXTURES / "pregame_ready_0042.png") as donor:
+        frame_png = base.convert("RGB")
+        frame_png.paste(donor.convert("RGB").crop(band), band[:2])
+    png = tmp_path / "pregame_ready_unselected.png"
+    frame_png.save(png)
+    return Frame(str(png), captured.get("words") or [], captured.get("lines") or [],
+                 captured.get("size"))
+
+
+class _FrozenMadden:
+    """Serves one frozen frame and records every key it is asked to press."""
+
+    def __init__(self, frame):
+        self.frame, self.keys = frame, []
+
+    def call(self, cmd):
+        if cmd[0] == "look":
+            out = Path(cmd[cmd.index("--out") + 1])
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(Path(self.frame.png).read_bytes())
+            return {"ok": True, "png": str(out), "size": self.frame.size,
+                    "words": self.frame.words, "lines": self.frame.lines}
+        if cmd[0] == "key":
+            self.keys.append(cmd[cmd.index("--name") + 1])
+            return {"ok": True}
+        raise AssertionError(f"unexpected driver call {cmd!r}")
+
+
+def test_highlight_stops_before_the_first_arrow_when_only_the_selection_is_unreadable(tmp_path, notices):
+    """M-1000 finding 2, the half the both-unreadable guard misses: READY's own box still OCRs,
+    so the old loop pressed forward anyway and 12 Downs — not proof — ended the walk on
+    ADVANCED SETTINGS. With the real detector reading no selection, `highlight` must press no
+    key at all and hand back with the screen named."""
+    frame = pregame_frame_with_no_selection(tmp_path)
+    options = CAT["screens"]["GAME_PREGAME_READY"]["options"]
+    assert frame.find("READY") is not None              # the target still reads ...
+    assert border_highlight(frame, options) is None     # ... the selection does not
+    driver = _FrozenMadden(frame)
+    p = Pilot(CAT, tmp_path, driver=driver, sleep=lambda s: None, clock=lambda: 0.0)
+    p.frame, p.screen, p.step = frame, "GAME_PREGAME_READY", 1
+    with pytest.raises(Stuck) as caught:
+        p.highlight("READY")
+    assert "unreadable" in str(caught.value) and "GAME_PREGAME_READY" in str(caught.value)
+    assert driver.keys == []                            # zero arrows, not "as few as possible"
+    assert read_stop(tmp_path)["kind"] == "Stuck"
+
+
+def test_highlight_still_reads_a_known_selection_and_moves_one_verified_press_at_a_time(tmp_path, notices):
+    """The other callers' contract, unchanged: a readable selection is followed exactly as
+    before, one arrow per verified read (jobs.py:931/934/1154/1390/2107/2476/2483, the catalog's
+    [`highlight`] steps). Only an unreadable one is refused."""
+    fake = FakeMadden("GAME_PREGAME_READY")
+    p = make_pilot(tmp_path, fake)
+    p.look()                                       # the pilot's own first read: READY selected
+    p.highlight("ADVANCED SETTINGS")
+    assert fake.keys == ["down", "down"]
+    assert fake.highlight == "ADVANCED SETTINGS"
+    p.highlight("READY")                           # and back up again, read from the frame
+    assert fake.keys == ["down", "down", "up", "up"]
+    assert fake.highlight == "READY"
 
 
 

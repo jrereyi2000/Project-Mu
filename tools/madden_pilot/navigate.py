@@ -237,16 +237,19 @@ class Pilot:
             cur = self.highlighted(labels=labels)
             if cur is not None and same_option(cur, label):
                 return
+            if cur is None:
+                # No readable selection is not a starting point: an arrow moves a cursor nobody
+                # can see, and the press limit — not proof — ends the walk wherever it landed
+                # (M-1000 finding 2 pressed 12 Downs with READY's text readable and the
+                # selection not, and left the cursor on ADVANCED SETTINGS, one Space from the
+                # settings menu). Stop before the first arrow, with the screen named so the
+                # caller can relook or hand back; the target's own box is irrelevant to this.
+                self.stop(f"highlight on {screen} is unreadable; {label!r} is not shown selected "
+                          f"and no key is pressed", Stuck)
             key = fwd
-            a, b = (self.frame.find(cur) if cur else None), self.frame.find(label)
+            a, b = self.frame.find(cur), self.frame.find(label)
             if b is None and norm(label) == "SUPER":
                 b = self.frame.find("SUPER SIM")
-            if cur is None and b is None:
-                # Neither the selection nor the target is readable: an arrow now is a blind
-                # press onto whatever the cursor happens to sit on (M-1000 finding 2 left it on
-                # ADVANCED SETTINGS, one Space from the settings menu). Stop instead.
-                self.stop(f"highlight on {screen} is unreadable and {label!r} has no on-screen "
-                          f"box; not pressing", Stuck)
             i = 1 if spec.get("nav", "vertical") == "vertical" else 0
             if a and b and a[i] != b[i]:
                 key = fwd if b[i] > a[i] else back

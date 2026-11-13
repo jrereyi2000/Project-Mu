@@ -1152,6 +1152,27 @@ def test_watch_game_kickoff_starts_the_game_then_presses_nothing(tmp_path, notic
     assert result_json(tmp_path)["job"] == "watch-game"
 
 
+def test_watch_game_stops_before_the_first_arrow_when_the_ready_row_is_unreadable(tmp_path, notices):
+    """M-1000 finding 2 through watch-game's READY caller: READY's text still OCRs but the
+    selection does not. No arrow is pressed on the readiness screen and the job stops with the
+    screen named, instead of walking the cursor onto ADVANCED SETTINGS."""
+    fake, _ = fake_madden()
+    p = Pilot(CAT, tmp_path, driver=fake, sleep=fake.sleep, clock=fake.clock,
+              highlight_reader=_blind_on_ready(fake))
+    out = jobs.watch_game(p, save="CAREER-TUNE-X", watcher=lambda: False, folder=tmp_path / "none")
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert "unreadable" in out["reason"] and "GAME_PREGAME_READY" in out["reason"]
+    assert out["screen"] == "GAME_PREGAME_READY"
+    assert [k for k in fake.key_log if k["screen"] == "GAME_PREGAME_READY"] == []
+
+
+def _blind_on_ready(fake):
+    """`fake.highlight`, except the pregame readiness row reads as no selection at all."""
+    def reader(frame, labels, spec):
+        return None if "READY" in labels else fake.highlight
+    return reader
+
+
 def test_watch_game_grants_the_two_start_and_leave_labels_by_policy_only(tmp_path, notices):
     fake = WatchMadden(CAT, tiles=["TUNE-X"], out=lambda s: None)
     p = make_pilot(tmp_path, fake)
@@ -1641,6 +1662,25 @@ def test_boot_game_to_kickoff_stops_on_the_kickoff_and_never_kicks(tmp_path, not
     assert all(k["screen"] not in IN_GAME_SCREENS for k in fake.key_log)
     assert [c["check"] for c in out["screen_checks"]][-1] == "kickoff"
     assert out["screen_checks"][-1]["screen"] == "GAME_KICKOFF"
+
+
+def test_boot_game_hands_back_at_ready_when_the_selection_is_unreadable(tmp_path, notices):
+    """M-1000 finding 2 through boot-game's `--to kickoff` READY caller: the target's box reads,
+    the selection does not, so no arrow is pressed and the job hands back on the screen instead
+    of walking away from READY."""
+    fake, _ = fake_madden(start="FRANCHISE_LIST", tiles=("TUNE-X",))
+    p = Pilot(CAT, tmp_path, driver=fake, sleep=fake.sleep, clock=fake.clock,
+              highlight_reader=_blind_on_ready(fake))
+    out = jobs.boot_game(p, save="CAREER-TUNE-X", watcher=lambda: False, folder=tmp_path / "none",
+                         launch=False, to="kickoff")
+    assert out["status"] == "handback" and out["kind"] == "Stuck", out
+    assert "unreadable" in out["reason"] and "GAME_PREGAME_READY" in out["reason"]
+    assert out["screen"] == "GAME_PREGAME_READY"
+    assert out["next"] == "press Space on READY to start the intro, then kick off yourself"
+    assert [k for k in fake.key_log if k["screen"] == "GAME_PREGAME_READY"] == []
+    handback = json.loads((tmp_path / "handback.json").read_text())
+    assert handback["status"] == "handback" and handback["kind"] == "Stuck"
+    assert not (tmp_path / "stop.json").exists()        # one ending file, not two
 
 
 def test_boot_game_hands_back_when_the_pregame_never_arrives(tmp_path, notices):
