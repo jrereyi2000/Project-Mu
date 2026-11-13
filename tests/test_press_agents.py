@@ -766,6 +766,14 @@ def test_coach_guidance_does_not_teach_a_stock_phrase():
     assert "first name only" in press_agents.COACH_GUIDANCE
 
 
+def test_coach_non_answer_carries_no_stock_phrase_either():
+    """The fallback line is what JR hears when the model fails twice, so it must not teach the phrase back."""
+    non_answer = press_agents.COACH_NON_ANSWER.lower()
+    for phrase in press_agents.COACH_ECHO_PHRASES:
+        assert phrase not in non_answer
+    assert "tape" not in non_answer and "film" not in non_answer
+
+
 def test_coach_opening_task_asks_for_a_correction_not_something_to_look_at():
     opening = press_agents.COACH_TASKS["OPENING"]
     assert "look at" not in opening.lower()

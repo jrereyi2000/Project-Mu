@@ -129,7 +129,7 @@ MAX_PATIENCE = 20
 POINTED_COST = 2
 REPEATED_TOPIC_COST = 2
 
-COACH_NON_ANSWER = "We'll look at the tape on that one."
+COACH_NON_ANSWER = "I don't have anything more on that right now."
 NEUTRAL_COACH_LINE = "plain, professional, guarded about injuries and the game plan"
 
 REPORTER_ACTIONS = ("ASK", "FOLLOW_UP", "REACT", "PASS")
