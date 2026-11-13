@@ -25,7 +25,7 @@ import pytest
 import pipeline.notify
 from tools.madden_pilot import jobs
 from tools.madden_pilot.__main__ import LOADING, ScriptedMadden
-from tools.madden_pilot.navigate import Pilot
+from tools.madden_pilot.navigate import Pilot, Stuck
 from tools.madden_pilot.screens import load_catalog
 
 CAT = load_catalog()
@@ -127,7 +127,8 @@ class Timed(ScriptedMadden):
         return super().call(cmd)
 
 
-def late_chain(tmp_path, monkeypatch, stages, to="pregame", timeout=60.0, fake_cls=None):
+def late_chain(tmp_path, monkeypatch, stages, to="pregame", timeout=60.0, fake_cls=None,
+               start="HUB_WEEKLY"):
     """Boot through a chain whose named stages arrive when the audit's repro says.
 
     `stages` maps a wait's `what` to the seconds it spends: `"all"` arrives on the wait's own last
@@ -135,8 +136,11 @@ def late_chain(tmp_path, monkeypatch, stages, to="pregame", timeout=60.0, fake_c
     the deadline with nothing left, a number is a fixed stage, and `"almost"` leaves a second and
     a half before the deadline. Returns the fake, the run's result and the state the route
     recorded when it started.
+
+    `start` is the screen the fake is on: `HUB_GAMEDAY` is the case the audit's repros start from,
+    where no hop stands between the hub and the press group.
     """
-    fake = (fake_cls or Timed)(CAT, start="HUB_WEEKLY", tiles=["TUNE-X"], out=lambda s: None)
+    fake = (fake_cls or Timed)(CAT, start=start, tiles=["TUNE-X"], out=lambda s: None)
     state = {}
     real_allow, real_wait = jobs._allow_play_season_game, jobs.wait_known
 
@@ -207,6 +211,64 @@ def test_play_season_game_is_not_pressed_after_the_deadline(tmp_path, notices, m
     assert out["status"] == "handback", out
     assert keys_from(fake, state) == [], keys_from(fake, state)
     assert out["screen"] in jobs.HUBS, out
+
+
+def _open_on_gameday(tmp_path, spent):
+    """The audit's own F6-B schedule: `_open_game` on a hub that has only `60 - spent` s left."""
+    fake = Timed(CAT, start="HUB_GAMEDAY", tiles=["TUNE-X"], out=lambda s: None)
+    pilot = make_pilot(tmp_path, fake)
+    jobs._allow_play_season_game(pilot)
+    deadline = pilot.clock() + 60.0
+    fake.t += spent                                     # the hub wait spends the budget
+    return fake, pilot, deadline
+
+
+def test_a_hub_that_arrives_just_inside_the_deadline_still_gets_no_confirm(tmp_path):
+    """F6-B residual (audit-11 finding 2): the budget runs out *inside* the press group.
+
+    The hub arrives 0.5 s before the deadline, so `_chain_spent` before the group passes and
+    `highlight("PLAY SEASON GAME")` moves the border with one press and wait — after which the pin
+    fired Space at 60.1 s on a 60 s budget, which starts a game. Moving the border late is
+    harmless; the confirm is the key that must stay inside the deadline."""
+    fake, pilot, deadline = _open_on_gameday(tmp_path, 59.5)
+    with pytest.raises(Stuck, match="budget is spent"):
+        jobs._open_game(pilot, deadline=deadline)
+    assert fake.timed and all(t < deadline for t, _, _ in fake.timed), fake.timed
+    assert not [k for _, k, _ in fake.timed if k == "space"], fake.timed
+
+
+def test_a_spent_budget_on_the_gameday_hub_presses_nothing_at_all(tmp_path):
+    """The audit's mutant B1: delete the `_chain_spent` before PLAY SEASON GAME's highlight and
+    nothing notices, because the old guard started on HUB_WEEKLY where the hop's budget stops
+    first. From the hub itself a spent budget means not one key, cursor included."""
+    fake, pilot, deadline = _open_on_gameday(tmp_path, 60.0)
+    with pytest.raises(Stuck, match="budget is spent"):
+        jobs._open_game(pilot, deadline=deadline)
+    assert fake.timed == [], fake.timed
+
+
+class ReadyNotHighlighted(Timed):
+    """READY arrives with the border on EDIT UNIFORMS, so `highlight` has to walk back up to it."""
+
+    def go(self, screen):
+        super().go(screen)
+        if screen == "GAME_PREGAME_READY":
+            self.idx = self.options.index("EDIT UNIFORMS")
+
+
+def test_ready_not_pre_highlighted_sends_no_late_space(tmp_path, notices, monkeypatch):
+    """F6-B's READY twin (audit-11 finding 2): READY arrives 1.5 s before the deadline with the
+    border on another option, so moving it to READY crosses the deadline. The pin then pressed
+    Space — which starts the game — at 120.3 s on a 120 s budget."""
+    fake, out, state = late_chain(tmp_path, monkeypatch,
+                                  {"the pregame": 40, "the ready screen": "almost"},
+                                  to="kickoff", timeout=120.0, fake_cls=ReadyNotHighlighted,
+                                  start="HUB_GAMEDAY")
+    assert out["status"] == "handback", out
+    assert late_keys(fake, state) == [], late_keys(fake, state)
+    assert not [(t, k) for t, k, screen in keys_from(fake, state)
+                if k == "space" and screen == "GAME_PREGAME_READY"]
+    assert any(k in ("up", "down") for _, k, _ in keys_from(fake, state)), keys_from(fake, state)
 
 
 def test_the_handback_names_the_screen_the_game_is_actually_on(tmp_path, notices, monkeypatch):

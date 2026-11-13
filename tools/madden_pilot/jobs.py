@@ -2028,8 +2028,11 @@ def _chain_spent(pilot, deadline, what):
     or past the deadline (`wait_known` looks before it checks the clock), and the press group
     between that wait and the next one used to run with no budget left: on 2026-11-13 the
     audit's R2 fired the pregame pivot's Space at 60.4 s on a 60 s budget and R3 fired READY's
-    at 120.2 s on 120 s. Nothing is pressed after the deadline any more, and because
-    `_budget_stop` looks first, the hand-back names the screen the game is really on (F6-C).
+    at 120.2 s on 120 s. **No confirm is pressed at or after the deadline.** A group is also
+    checked a second time after its `highlight`, because moving the border is one press and wait
+    per step: a cursor key that started inside the budget can land just past it, and `right` on
+    the hub is harmless where the Space after it starts a game. Because `_budget_stop` looks
+    first, the hand-back names the screen the game is really on (F6-C).
 
     `deadline is None` means there is no chain budget (watch-game), and this does nothing.
     """
@@ -2064,6 +2067,10 @@ def _open_game(pilot, timeout=PREGAME_TIMEOUT, deadline=None):
         pilot.goto("HUB_GAMEDAY", timeout=hop, hop_timeout=min(30.0, hop))
     _chain_spent(pilot, deadline, "PLAY SEASON GAME")
     pilot.highlight("PLAY SEASON GAME")
+    # `highlight` moves the cursor with one press and wait per step, so a group that starts just
+    # inside the budget can be at the deadline when it confirms — and that Space starts a game.
+    # The cursor keys are harmless; the confirming key is the one that must never cross (F6-B).
+    _chain_spent(pilot, deadline, "PLAY SEASON GAME")
     pilot.confirm_on("HUB_GAMEDAY", "PLAY SEASON GAME", wait=2.5)
     _, screen = wait_known(pilot, ["GAME_PREGAME_PIVOT", "GAME_PREGAME_READY"],
                            _chain_budget(pilot, deadline, timeout, "the pregame"), poll=1.0,
@@ -3179,9 +3186,12 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
             else:
                 if screen == "GAME_PREGAME_READY":
                     # F6-B: the ready wait can return on its last look at the deadline; READY's
-                    # Space used to fire at 120.2 s on a 120 s budget (audit R3).
+                    # Space used to fire at 120.2 s on a 120 s budget (audit R3). `highlight` moves
+                    # the border with a wait per step, so the budget is re-checked after it: only
+                    # the confirming Space must stay inside the deadline.
                     _chain_spent(pilot, deadline, "READY")
                     pilot.highlight("READY")
+                    _chain_spent(pilot, deadline, "READY")
                     pilot.confirm_on("GAME_PREGAME_READY", "READY", wait=3.0)
                     screen = None
                 if screen is None:
