@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -43,16 +45,27 @@ def checkout(tmp_path: Path) -> Path:
 def _env(tmp_path: Path, stub: Path, **overrides: str) -> dict[str, str]:
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
+    (tmp_path / "tmp").mkdir(exist_ok=True)
+    board = tmp_path / "board.md"
+    if not board.exists():
+        board.write_text("# Board\n\n" + header(1), encoding="utf-8")
     env = {
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "HOME": str(home),
         "LANG": "C.UTF-8",
+        "TMPDIR": str(tmp_path / "tmp"),
         "MU_AGY_BIN": str(stub),
+        "MU_AGY_BOARD": str(board),
         "AGY_STUB_LOG": str(tmp_path / "agy.log"),
         "MU_ANTIGRAVITY_LEDGER": str(tmp_path / "usage.jsonl"),
     }
     env.update(overrides)
     return env
+
+
+def header(number: int, recipient: str = "hydrogen") -> str:
+    return (f"## M-{number:04d} · Today · from: gpt-6.1-sol (other) · to: {recipient}\n"
+            "**Kind:** NOTICE\nhello\n")
 
 
 def _run(cwd: Path, env: dict[str, str], *args: str, stdin: str | None = None):
@@ -219,3 +232,196 @@ def test_unknown_option_and_bad_timeout_are_refused(checkout: Path, stub: Path, 
     env = _env(tmp_path, stub)
     assert _run(checkout, env, "--nope", "x").returncode == 2
     assert _run(checkout, env, "--timeout", "soon", "x").returncode == 2
+
+
+# --- the child's route markers (M-0957 F1) ------------------------------------------------------
+
+ENV_STUB = """#!/usr/bin/env bash
+printf 'ENV=%s\\n' "MU_AGENT_CLASS=${MU_AGENT_CLASS-<unset>} MU_AGENT_MODEL=${MU_AGENT_MODEL-<unset>} OPENCODE=${OPENCODE-<unset>} OPENCODE_SESSION_ID=${OPENCODE_SESSION_ID-<unset>} MU_OPENCODE_SESSION=${MU_OPENCODE_SESSION-<unset>} MU_AGENT_HARNESS=${MU_AGENT_HARNESS-<unset>}" >> "$AGY_STUB_LOG"
+printf '{"conversation_id": "conv-fixed", "status": "SUCCESS", "response": "OK", "num_turns": 1, "duration_seconds": 1, "usage": {"input_tokens": 3, "output_tokens": 1, "total_tokens": 4}}\\n'
+"""
+
+
+def env_stub(tmp_path: Path) -> Path:
+    binary = tmp_path / "env-agy"
+    binary.write_text(ENV_STUB, encoding="utf-8")
+    binary.chmod(0o755)
+    return binary
+
+
+def _child_env(tmp_path: Path) -> dict[str, str]:
+    line = [entry for entry in (tmp_path / "agy.log").read_text().splitlines()
+            if entry.startswith("ENV=")][-1]
+    return dict(item.split("=", 1) for item in line[len("ENV="):].split(" "))
+
+
+def test_child_is_a_hydrogen_route_and_not_the_callers(checkout: Path, tmp_path: Path) -> None:
+    """A batch started from a DeepSeek session must not hand the child DeepSeek markers."""
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("Turn.\n")
+    env = _env(tmp_path, env_stub(tmp_path), MU_AGENT_CLASS="deepseek",
+               MU_AGENT_MODEL="deepseek-v4.1-flash", MU_AGENT_HARNESS="opencode",
+               MU_OPENCODE_SESSION="ses_parent", OPENCODE="1",
+               OPENCODE_SESSION_ID="ses_x", OPENCODE_TERMINAL="1")
+
+    result = _run(checkout, env, "--label", "audit-x", str(prompt))
+
+    assert result.returncode == 0, result.stderr
+    child = _child_env(tmp_path)
+    assert child["MU_AGENT_CLASS"] == "hydrogen"
+    assert child["MU_AGENT_MODEL"] == "gemini-4-hydrogen-high"
+    for name in ("OPENCODE", "OPENCODE_SESSION_ID", "MU_OPENCODE_SESSION", "MU_AGENT_HARNESS"):
+        assert child[name] == "<unset>", name
+
+
+def test_child_model_is_the_one_passed_and_an_argon_id_is_argon(checkout: Path, tmp_path: Path) -> None:
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("Turn.\n")
+    env = _env(tmp_path, env_stub(tmp_path))
+
+    assert _run(checkout, env, "--label", "audit-x", "--model", "gemini-4-hydrogen-xhigh",
+                str(prompt)).returncode == 0
+    assert _child_env(tmp_path)["MU_AGENT_MODEL"] == "gemini-4-hydrogen-xhigh"
+    assert _child_env(tmp_path)["MU_AGENT_CLASS"] == "hydrogen"
+
+    assert _run(checkout, env, "--label", "audit-x", "--model", "gemini-4-argon-medium",
+                str(prompt)).returncode == 0
+    assert _child_env(tmp_path)["MU_AGENT_MODEL"] == "gemini-4-argon-medium"
+    assert _child_env(tmp_path)["MU_AGENT_CLASS"] == "argon"
+
+
+# --- one writer per conversation (M-0957 F3) ----------------------------------------------------
+
+SLOW_STUB = """#!/usr/bin/env bash
+printf 'start\\n' >> "$AGY_STUB_LOG"
+sleep 2
+printf '{"conversation_id": "conv-fixed", "status": "SUCCESS", "response": "OK", "num_turns": 1, "duration_seconds": 2, "usage": {"input_tokens": 3, "output_tokens": 1, "total_tokens": 4}}\\n'
+"""
+
+
+def test_a_second_batch_on_the_same_label_refuses_while_a_turn_runs(
+    checkout: Path, tmp_path: Path
+) -> None:
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("Turn.\n")
+    slow = tmp_path / "slow-agy"
+    slow.write_text(SLOW_STUB, encoding="utf-8")
+    slow.chmod(0o755)
+    env = _env(tmp_path, slow)
+
+    first = subprocess.Popen([str(LAUNCHER), "--label", "audit-x", str(prompt)],
+                             cwd=str(checkout), env=env,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        log = tmp_path / "agy.log"
+        for _ in range(500):
+            if log.exists() and log.read_text().strip():
+                break
+            time.sleep(0.01)
+        else:
+            pytest.fail("the first turn never started")
+
+        second = _run(checkout, env, "--label", "audit-x", str(prompt))
+
+        assert second.returncode == 2
+        assert "conversation busy" in second.stderr
+    finally:
+        stdout, stderr = first.communicate(timeout=20)
+    assert first.returncode == 0, (stdout, stderr)
+
+
+# --- the documented exit codes (M-0957 F5) ------------------------------------------------------
+
+
+def test_an_agy_failure_maps_to_four_and_keeps_its_code(checkout: Path, tmp_path: Path) -> None:
+    failing = tmp_path / "failing-agy"
+    failing.write_text('#!/usr/bin/env bash\necho "quota exhausted" >&2\nexit 2\n', encoding="utf-8")
+    failing.chmod(0o755)
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("Turn.\n")
+
+    result = _run(checkout, _env(tmp_path, failing), "--label", "audit-x", str(prompt))
+
+    assert result.returncode == 4
+    assert "its exit code 2" in result.stderr
+    assert "quota exhausted" in result.stderr
+
+
+def test_a_timed_out_turn_maps_to_five_and_says_it_may_have_run(
+    checkout: Path, tmp_path: Path
+) -> None:
+    sleeping = tmp_path / "sleeping-agy"
+    sleeping.write_text("#!/usr/bin/env bash\nsleep 10\n", encoding="utf-8")
+    sleeping.chmod(0o755)
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("Turn.\n")
+
+    result = _run(checkout, _env(tmp_path, sleeping), "--label", "audit-x", "--timeout", "1", str(prompt))
+
+    assert result.returncode == 5
+    assert "may have run" in result.stderr and "check the conversation" in result.stderr
+
+
+def test_an_oversized_prompt_is_refused_before_exec(checkout: Path, stub: Path, tmp_path: Path) -> None:
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("x" * 140_000, encoding="utf-8")
+
+    result = _run(checkout, _env(tmp_path, stub), "--label", "audit-x", str(prompt))
+
+    assert result.returncode == 2
+    assert "prompt too large" in result.stderr
+    assert not (tmp_path / "agy.log").exists()      # agy was never run
+
+
+# --- the label is a path component (M-0957 F6) --------------------------------------------------
+
+
+def test_a_label_that_escapes_the_state_directory_is_refused(
+    checkout: Path, stub: Path, tmp_path: Path
+) -> None:
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("Turn.\n")
+
+    result = _run(checkout, _env(tmp_path, stub), "--label", "../x", str(prompt))
+
+    assert result.returncode == 2
+    assert "label must be short kebab-case" in result.stderr
+    assert not (checkout / "data").exists()
+
+
+# --- the wake baseline is the board as it was before the first turn (M-0957 F7) -----------------
+
+
+def test_the_wake_baseline_is_taken_before_the_first_long_turn(
+    checkout: Path, stub: Path, tmp_path: Path
+) -> None:
+    board = tmp_path / "board.md"
+    board.write_text("# Board\n\n" + header(1), encoding="utf-8")
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("Turn.\n")
+    env = _env(tmp_path, stub, MU_AGY_BOARD=str(board))
+
+    first = _run(checkout, env, "--label", "audit-x", str(prompt))
+
+    assert first.returncode == 0, first.stderr
+    assert "wake baseline:" in first.stderr
+    wake_state = checkout / "data" / "audit_reports" / "audit-x" / "wake.json"
+    assert wake_state.exists()
+    with board.open("a", encoding="utf-8") as handle:      # arrived during the turn
+        handle.write("\n" + header(2))
+    (tmp_path / "agy.log").unlink()
+
+    wake = subprocess.run(
+        [sys.executable, "-m", "tools.agent_board_wake", "--harness", "agy",
+         "--conversation", "conv-fixed", "--label", "audit-x", "--board", str(board),
+         "--state", str(wake_state), "--once"],
+        cwd=str(REPO_ROOT), env={**env, "MU_AGY_BIN": str(stub)},
+        capture_output=True, text=True, check=False,
+    )
+
+    assert wake.returncode == 0, wake.stderr
+    log_text = (tmp_path / "agy.log").read_text()
+    # The prompt is one argv element but spans lines once the stub prints it, so read the whole log.
+    assert log_text.count("ARG=-p=") == 1
+    assert "M-0002" in log_text
+    assert "M-0001" not in log_text                 # baselined, not replayed
