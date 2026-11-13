@@ -1,0 +1,191 @@
+{
+ "step": 44,
+ "screen": "GAME_PREGAME_READY",
+ "png": "/home/jrereyi/Project-Mu/data/pilot_runs/2026-11-12_231400_boot-game/steps/0044_GAME_PREGAME_READY.png",
+ "lines": [
+  "X C. WILLIAMS",
+  "OVR",
+  "83",
+  "BACK",
+  "J. THUNEY",
+  "J. JOHNSON",
+  "BH\u20acAis",
+  "READY",
+  "VIEW SUPERSTARX-FACTORS",
+  "ADVANCEDSETTINGS",
+  "EDIT UNIFORMS"
+ ],
+ "words": [
+  {
+   "text": "X",
+   "box": [
+    113,
+    44,
+    24,
+    18
+   ],
+   "line": 0
+  },
+  {
+   "text": "C.",
+   "box": [
+    142,
+    44,
+    11,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "WILLIAMS",
+   "box": [
+    157,
+    44,
+    65,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "OVR",
+   "box": [
+    139,
+    845,
+    60,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "83",
+   "box": [
+    136,
+    879,
+    65,
+    65
+   ],
+   "line": 2
+  },
+  {
+   "text": "BACK",
+   "box": [
+    203,
+    1043,
+    32,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "J.",
+   "box": [
+    281,
+    44,
+    9,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "THUNEY",
+   "box": [
+    295,
+    44,
+    51,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "J.",
+   "box": [
+    404,
+    44,
+    9,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "JOHNSON",
+   "box": [
+    417,
+    44,
+    61,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "BH\u20acAis",
+   "box": [
+    258,
+    845,
+    170,
+    99
+   ],
+   "line": 6
+  },
+  {
+   "text": "READY",
+   "box": [
+    1367,
+    671,
+    145,
+    55
+   ],
+   "line": 7
+  },
+  {
+   "text": "VIEW",
+   "box": [
+    1312,
+    779,
+    47,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "SUPERSTARX-FACTORS",
+   "box": [
+    1363,
+    779,
+    202,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "ADVANCEDSETTINGS",
+   "box": [
+    1356,
+    842,
+    165,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "EDIT",
+   "box": [
+    1379,
+    906,
+    34,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "UNIFORMS",
+   "box": [
+    1418,
+    906,
+    81,
+    21
+   ],
+   "line": 10
+  }
+ ],
+ "loaded_franchise": "TUNE-BOOT26"
+}

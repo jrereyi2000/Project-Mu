@@ -1,6 +1,7 @@
 """Madden pilot catalog and navigation (plan section 2.2) on synthetic OCR frames and a fake driver."""
 import copy
 import json
+from pathlib import Path
 
 import pytest
 
@@ -313,6 +314,49 @@ def test_border_highlight_reads_white_outline(tmp_path):
     f = Frame(str(png), words)
     assert border_highlight(f, ["ADVANCE WEEK", "PLAY SEASON GAME"], reach=0.1) == "ADVANCE WEEK"
     assert border_highlight(Frame(None, words), ["ADVANCE WEEK"]) is None
+
+
+PREGAME_FIXTURES = Path(__file__).parent / "fixtures" / "pregame_ready"
+
+
+def pregame_frame(name):
+    """A saved GAME_PREGAME_READY frame (pixels plus that frame's Windows OCR), unedited."""
+    base = PREGAME_FIXTURES / f"pregame_ready_{name}"
+    data = json.loads(base.with_suffix(".json").read_text())
+    return Frame(str(base.with_suffix(".png")), data.get("words") or [], data.get("lines") or [],
+                 data.get("size"))
+
+
+def test_pregame_ready_reads_the_fill_whose_edges_bleed_into_the_background():
+    """M-1000 finding 2: the selected row's light fill merges with the bright background, so its
+    top and bottom bands disagree on their left edge (0039: 421 vs 531). It is still one row's
+    fill around the text and must be read, on every frame of the captured hand-over."""
+    options = CAT["screens"]["GAME_PREGAME_READY"]["options"]
+    assert border_highlight(pregame_frame("0039"), options) == "READY"
+    assert border_highlight(pregame_frame("0040"), options) == "VIEW SUPERSTAR X-FACTORS"
+    assert border_highlight(pregame_frame("0042"), options) == "EDIT UNIFORMS"
+    assert border_highlight(pregame_frame("0044"), options) == "VIEW SUPERSTAR X-FACTORS"
+    assert border_highlight(pregame_frame("0051"), options) == "ADVANCED SETTINGS"
+
+
+class _NoPressDriver:
+    """Fails the test at once if the pilot presses a key."""
+
+    def call(self, cmd):
+        raise AssertionError(f"unexpected driver call {cmd!r}")
+
+
+def test_highlight_never_presses_when_neither_the_selection_nor_the_target_reads(tmp_path, notices):
+    """M-1000 finding 2: 12 blind Downs moved the cursor onto ADVANCED SETTINGS, one Space from
+    the settings menu. An unreadable selection and an unreadable target stop instead."""
+    p = Pilot(CAT, tmp_path, driver=_NoPressDriver(), sleep=lambda s: None, clock=lambda: 0.0,
+              highlight_reader=lambda frame, labels, spec: None)
+    p.frame, p.screen, p.step = Frame(None, [], []), "GAME_PREGAME_READY", 1
+    with pytest.raises(Stuck) as caught:
+        p.highlight("READY")
+    assert "unreadable" in str(caught.value) and "READY" in str(caught.value)
+    assert read_stop(tmp_path)["kind"] == "Stuck"
+
 
 
 # ---------------------------------------------------------------- look / press

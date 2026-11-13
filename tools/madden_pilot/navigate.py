@@ -241,6 +241,12 @@ class Pilot:
             a, b = (self.frame.find(cur) if cur else None), self.frame.find(label)
             if b is None and norm(label) == "SUPER":
                 b = self.frame.find("SUPER SIM")
+            if cur is None and b is None:
+                # Neither the selection nor the target is readable: an arrow now is a blind
+                # press onto whatever the cursor happens to sit on (M-1000 finding 2 left it on
+                # ADVANCED SETTINGS, one Space from the settings menu). Stop instead.
+                self.stop(f"highlight on {screen} is unreadable and {label!r} has no on-screen "
+                          f"box; not pressing", Stuck)
             i = 1 if spec.get("nav", "vertical") == "vertical" else 0
             if a and b and a[i] != b[i]:
                 key = fwd if b[i] > a[i] else back

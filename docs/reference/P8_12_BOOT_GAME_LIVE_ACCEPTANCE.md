@@ -4,13 +4,13 @@
 `boot-game` job at **`7a34c8aa`** (`tools/madden_pilot/jobs.py`, CLI `__main__.py`). Unit tests only existed
 before this run; nothing had been driven against Madden.
 **Run:** 2026-11-12 21:00–21:22 EST, `check-d`, holding `CLAIM · Madden PC`, `Mu Base` pack.
-**Verdict: two of three variants pass live, `--to kickoff` fails reproducibly, and the stock CLI cannot start
-Madden at all** (a `TypeError` before the first key). P8-12 stays **◐**.
+**Verdict: two of three variants pass live, `--to kickoff` failed reproducibly until the 2026-11-12 READY fix
+(now passing, §3), and the stock CLI could not start Madden at all** (a `TypeError` before the first key).
 
 | Acceptance item | Result | Evidence |
 |---|---|---|
 | `boot-game` on a `CAREER-TUNE-*` clone, `--to pregame` | **PASS** | `data/pilot_runs/2026-11-12_210421_boot-game` |
-| the same with `--to kickoff` | **FAIL** (twice, same place) | `…_210534_boot-game` step 0042, `…_210824_boot-game` step 0054 |
+| the same with `--to kickoff` | **PASS** after the fix (§3 recheck); failed twice before it | `data/pilot_runs/2026-11-12_234514_boot-game` |
 | `--managed` on `CAREER-MU2026` | **PASS** | `…_212105_boot-game` |
 | one forced hand-back, read as a usable `handback.json` | **PASS** | `…_211300_boot-game` (postseason clone), `…_211121_boot-game` (interop flake) |
 | stock CLI front door cold-boots Madden | **FAIL — blocking `TypeError`** | `…_210028_boot-game` |
@@ -84,6 +84,25 @@ Two things are worth fixing, independently:
   matched), and/or the job should re-look until a row is provably selected before moving the cursor. The
   screen's labels need no change: `GAME_PREGAME_READY` matched on every frame while READY was on screen.
 
+**Status: CLOSED, 2026-11-12** (`fix-pregame-ready`; the code fix and this paragraph are one commit,
+`Model: deepseek-v4.1-flash`).
+Both halves were fixed. `border_highlight` now also reads a row's light fill from its two thick,
+text-adjacent bright bands when the fill merges with the bright background behind the menu and the bands'
+run edges disagree (0039: 421 vs 531; 0040: 592 vs 1110) — bounded to one row's height, so a light table
+panel is still not a selection. On the 13 captured readiness frames it now names the selected row on every
+one (7 read `None` before; the rest read the row whose fill was clean). `pilot.highlight()` stops `Stuck`
+without pressing when neither the selection nor the target label reads, so a blind arrow can no longer walk
+the cursor onto ADVANCED SETTINGS. Five of those frames are pinned in `tests/fixtures/pregame_ready/`, and
+the ADVANCE sweep is unchanged (960 frames, 0 differences from `45d1ee1`'s counts).
+**Re-measured live, same day:** `boot-game --save CAREER-TUNE-BOOT26 --to kickoff` (Mu Base, stock CLI) →
+cold boot → tile → hub 2026 WEEK 1 → GAMEDAY → PLAY SEASON GAME → `GAME_PREGAME_READY` (step 0024, READY's
+fill read) → READY through `confirm_on` → the ~40 s intro (steps 0032–0040, `UNKNOWN`) → **`GAME_KICKOFF_RECEIVE`**,
+`status: ok`, `handback: false`, `football_key: none`, 1.83 min (`data/pilot_runs/2026-11-12_234514_boot-game`).
+The scorebug OCR on the final frame reads the 0-0 team line but not the quarter/clock, so `result.json`'s
+`clock` is `null`; the screen is the catalogued receiving kickoff. `quit --franchise TUNE-BOOT26` from that
+kickoff has no route and stops `Stuck` without pressing anything (`…_234915_quit`), so the run is left for JR
+to play from, which is the job's designed end state.
+
 ## 4. Hand-back: usable
 
 Two natural hand-backs, both read as working:
@@ -121,8 +140,9 @@ Two cosmetic flaws:
 
 ## 6. Not tested
 
-- The ~40 s intro and the kickoff view: `--to kickoff` never got past READY, so the post-READY half of the route
-  (intro, `GAME_KICKOFF` / `GAME_KICKOFF_RECEIVE`) is unverified live in this build.
+- The ~40 s intro and the kickoff view: measured on 2026-11-12 after the READY fix — the intro runs
+  unattended and the job stops on `GAME_KICKOFF_RECEIVE` (§3 recheck). The kicking view (`GAME_KICKOFF`) has
+  still not been the landing of a run, because this clone's game opens on the receiving side.
 - Playing from the hand-over: not part of the acceptance and not attempted; the job's last key is a menu one and
   no football key was pressed in any run (`football_key: none` in both passes).
 - The managed run was driven in place (`--franchise MU2026`, `--no-launch`) after the first attempt flaked during

@@ -383,6 +383,22 @@ def border_highlight(frame, labels, reach=0.06, bright=170, cover=0.85, aliases=
                 if outlined:
                     break
             if not (filled or outlined):
+                # A light fill behind the row's text surrounds it, so the rows just above and
+                # just below the label are part of the same bright block and are both thick; the
+                # text itself is the hole in the fill. The fill's left/right edges can merge with
+                # a bright background behind the menu and then disagree between the two bands
+                # (READY on GAME_PREGAME_READY reads 592 vs 1110 on one captured frame), so
+                # thickness plus adjacency prove the fill where the run edges cannot. Thin bands
+                # are an outline, or a neighbour's rule, and are left to the paths below.
+                thick = max(8, int(height * 0.007))
+                filled = any(
+                    up[1] - up[0] + 1 >= thick and down[1] - down[0] + 1 >= thick
+                    and -2 <= y - up[1] <= 8 and -2 <= down[0] - (y + h) <= 8
+                    # One row's rectangle, not the light panel behind a table (HUB_WEEKLY's
+                    # standings card reads Dallas this way if the block is unbounded).
+                    and down[1] - up[0] + 1 <= max(3 * h, 2 * thick + h)
+                    for up in above for down in below)
+            if not (filled or outlined):
                 # A tall portrait card (FRANCHISE_LIST's tiles are ~642 px at 1080p) has its
                 # top border far outside `reach` of the name at the bottom of the card, and
                 # the card's own artwork can produce nearer bright rows. Collect covered rows
