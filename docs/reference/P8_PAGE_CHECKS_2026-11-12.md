@@ -762,6 +762,24 @@ independently (M-0999 H1) and routed it to `audit-queue`; this is the second mea
 
 ### 10.8 Fixture writes, teardown and isolation
 
+**Bring-up and the restart** (the recipe is `docs/reference/P8_SCRATCH_FRANCHISE.md`):
+
+```text
+$ tools/p8_scratch_franchise.sh up                      # 23:12
+copying madden_mu2026 -> mu_scratch_p808 (pg_dump | psql, no CREATE DATABASE ... TEMPLATE)
+mu_scratch_p808: 216 tables, schema_migrations head = 2027_02_30_fact_gate
+registry: /tmp/opencode/p808/franchises.json (active 1287775425, db mu_scratch_p808, user_teams [CAR])
+:8011 up (pid 2301469), log /tmp/opencode/p808/server.log
+take-control: already held -> {"already": [{"role": "GM", "id": "5", "name": "Silas Jessup"}]}
+check:    CAR user_controlled=True, CHI user_controlled=False, CAR inbox=200, CHI inbox=403
+$ tools/p8_scratch_franchise.sh down && tools/p8_scratch_franchise.sh up   # 23:24, to pick up the 10.0 s budget
+stopped :8011 (pid 2301469)
+:8011 up (pid 2369625)                                  # same DB, same registry
+```
+
+The restart truncates `server.log` (`start_server` uses `>`), so the pre-restart lines quoted in 10.1 were read before
+it and the post-restart file is kept as evidence.
+
 **Writes, all in `mu_scratch_p808`:** one `GM_TALK` thread per fixture (threads 8 and 9) with their messages, two
 `gm_trade_negotiations` rows (1 = the inbox talk with ATL, 2 = the Negotiate card with CHI) and their 9 turns, one
 `gm_trade_proposals` row and one `franchise_pending_moves` TRADE row from the agreement, and the 3 `llm_usage` rows.
