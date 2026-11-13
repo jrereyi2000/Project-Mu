@@ -395,14 +395,51 @@ def _facility_scores(cur, season, tm):
 GODFATHER_CASH = 35_000_000        # owner cash pool floor for a Full Control offer (§2.3)
 GODFATHER_SALARY = 19_000_000      # the top-of-market $16-22M/yr band's midpoint
 GODFATHER_YEARS = 5                # 5-6 years, fully guaranteed
+# §2.3's owner half: BOTH traits, never one alone. The traits come from the owner's reviewed profile
+# (`engines/owner_context.owner_views` -> `personality/owner_profiles.core_initial_values`, the effective traits of an
+# approved/edited `newsroom/config/owner_personas/<TEAM>.json`, keyed by `teams.abbreviation`). A team with no profile,
+# a draft profile or a malformed file has no owner view, so the gate stays shut and no other owner term moves.
+GODFATHER_TRAITS = ("DEEP_POCKETS", "HEADLINE_HUNTER")
+
+
+def godfather_owner_gate(owner_view, cash_pool):
+    """The §2.3 owner half as its own readable gate: {ok, traits, missing, cash_pool, cash_ok, owner}.
+
+    `ok` is True only when the reviewed owner view carries BOTH `GODFATHER_TRAITS` and the cash pool reaches
+    `GODFATHER_CASH`; a missing/absent view (`None`, an unreviewed or a malformed profile) is neutral — not an error,
+    never an offer. P5-13 makes this explicit so the branch can be reported and measured.
+    """
+    traits = [str(t) for t in ((owner_view or {}).get("traits") or ())]
+    missing = [t for t in GODFATHER_TRAITS if t not in traits]
+    try:
+        cash = int(cash_pool or 0)
+    except (TypeError, ValueError):     # a weird read is a failed cash gate, never a failed cycle
+        cash = 0
+    return {"ok": not missing and cash >= GODFATHER_CASH, "traits": traits, "missing": missing,
+            "cash_pool": cash, "cash_ok": cash >= GODFATHER_CASH, "owner": (owner_view or {}).get("name")}
 
 
 def godfather_owner_ok(owner_view, cash_pool):
     """True when the owner has DEEP_POCKETS and HEADLINE_HUNTER traits and a cash pool >= GODFATHER_CASH (§2.3)."""
-    if not owner_view:
-        return False
-    traits = set(owner_view.get("traits") or ())
-    return {"DEEP_POCKETS", "HEADLINE_HUNTER"} <= traits and int(cash_pool or 0) >= GODFATHER_CASH
+    return godfather_owner_gate(owner_view, cash_pool)["ok"]
+
+
+def godfather_owner_views(cur, *, exclude=(), owners=None):
+    """{team_id: reviewed owner view} for the §2.3 gate, read once per hiring cycle and never raising.
+
+    `owners` is the cycle's own `owner_hiring` read (taken only when that feature is off `off`), reused when it has
+    content so the gate and the owner features read one source; with the features off it is empty and the views are
+    read here, so the trait gate does not follow the owner switchboard — off and shadow decide identically. A missing
+    `teams` table, a malformed profile file or any other read failure leaves `{}`: the gate shuts rather than aborting
+    the cycle (before P5-13 a malformed profile raised out of the cycle when an owner feature was shadow/active).
+    """
+    if owners:
+        return owners
+    try:
+        from engines import owner_context as octx
+        return octx.team_owner_views(cur, exclude=exclude)
+    except Exception:  # noqa: BLE001 - the gate never fails a hiring cycle
+        return {}
 
 
 def godfather_candidate_ok(candidate):
@@ -513,6 +550,23 @@ def godfather_acceptance(season, team_id, coach_id, coach_name, *, salary, years
     }
 
 
+def godfather_entry(abbr, coach, record):
+    """The cycle report's §2.3 evidence for one head-coach hire (P5-13): {team, coach, offer, blockers, gate, owner}.
+
+    Report-only. `record` is `_maybe_godfather`'s return value; only its known keys are copied, so the report (and the
+    cycle sidecar) stays JSON-stable and readable across seasons — a blocked branch names the gate that blocked it."""
+    record = record or {}
+    gate = record.get("gate") or {}
+    owner = record.get("owner") or {}
+    return {
+        "team": abbr, "coach": coach, "offer": bool(record.get("offer")),
+        "blockers": list(record.get("blockers") or ()),
+        "gate": ({k: gate.get(k) for k in ("eligible", "active_full_control", "last_godfather_season",
+                                          "ceiling_ok", "cooldown_ok")} if gate else None),
+        "owner": {k: owner.get(k) for k in ("ok", "traits", "missing", "cash_pool", "cash_ok", "owner")},
+    }
+
+
 def _gm_vacant(cur, team_id):
     """True when the team has no open GM tenure (a dual HC+GM vacancy needs the GM seat empty too). A failed read
     must not abort the caller's transaction — without the savepoint the next statement raised
@@ -601,34 +655,42 @@ def _extend_full_control(cur, acc):
 
 
 def _maybe_godfather(cur, season, tid, abbr, coach_id, coach_name, slant, candidate, owner_view, log=print):
-    """§2.3: extend a Full Control (Godfather) offer for a head-coach opening when every gate passes — the rarity
-    gate (staff_contracts_engine.godfather_gate), the owner archetype + cash, the dual HC+GM vacancy and the
-    candidate stature. Returns the acceptance dict (already written) or None. The tables exist since 2027_02_02, but
-    the owner features stay off until the activation plan clears them (the `owner_hiring` switchboard), so this
-    normally no-ops."""
+    """§2.3: decide a Full Control (Godfather) offer for a head-coach opening and, when every gate passes, write it.
+
+    Returns a record — never `None` — so a cycle can report *why* the branch did or did not fire (P5-13):
+    {offer, blockers, gate, owner, cash_pool, acceptance}. `gate` is `staff_contracts_engine.godfather_gate`'s
+    rarity read (None when it could not be read, which shuts the gate exactly as before); `owner` is
+    `godfather_owner_gate`'s trait/cash verdict; `acceptance` is the `godfather_acceptance` dict, already written
+    by `_extend_full_control`, or None. The owner half reads only the reviewed owner view handed in
+    (`godfather_owner_views`), so the owner switchboard's mode does not change the decision, and a league whose
+    owners are not shadowing behaves as it did before the owner programme."""
     from engines import staff_contracts_engine as sce
+    gate = None
     try:
         cur.execute("SAVEPOINT godfather_gate")
         gate = sce.godfather_gate(cur, season)
         cur.execute("RELEASE SAVEPOINT godfather_gate")
     except Exception:
+        gate = None
         try:
             cur.execute("ROLLBACK TO SAVEPOINT godfather_gate")
         except Exception:
             pass
-        return None
     cash = _godfather_cash_pool(cur, season, tid, abbr)
     decision = godfather_offer(gate=gate, owner_view=owner_view, cash_pool=cash,
                                hc_vacant=True, gm_vacant=_gm_vacant(cur, tid), candidate=candidate)
+    record = {"offer": bool(decision["offer"]), "blockers": list(decision["blockers"]), "gate": gate,
+              "owner": godfather_owner_gate(owner_view, cash), "cash_pool": cash, "acceptance": None}
     if not decision["offer"]:
-        return None
+        return record
     acc = godfather_acceptance(season, tid, coach_id, coach_name, salary=decision["salary"],
                                years=decision["years"], slant=slant,
                                trigger_reason="dual HC+GM vacancy; deep-pockets headline-hunter owner; "
                                              "Super Bowl-winning candidate")
     _extend_full_control(cur, acc)
+    record["acceptance"] = acc
     log(f"  godfather: {abbr} grants {coach_name} full control (head coach + GM)")
-    return acc
+    return record
 
 
 def gumbel(key):
@@ -968,17 +1030,16 @@ def hiring_cycle(cur, season, log=print, personality=None):
     fired_hc = {r[0]: (r[1], r[2]) for r in cur.fetchall()}
     cur.execute("SELECT team_id, role, coordinator_id FROM coordinator_hot_seat WHERE season = %s AND fired", (season,))
     fired_coord = {(r[0], r[1]): r[2] for r in cur.fetchall()}
-    report = {"head_coaches": [], "coordinators": [], "jr_losses": [], "jr_hires": []}
+    report = {"head_coaches": [], "coordinators": [], "jr_losses": [], "jr_hires": [], "godfather": []}
     created = set()                                 # coordinators this cycle created: only these may be undone
     events = []                                     # person lifecycle events (staff_lifecycle), in order
     tmode, tree, followed_ids = th.tree_mode(cur), None, set()
     from engines import owner_context as octx      # not `oc`: the hiring loop names the OC `oc`
     hmode, mmode = octx.feature_mode(cur, "owner_hiring"), octx.feature_mode(cur, "owner_meddling")
     owners = octx.team_owner_views(cur, exclude=mine) if (hmode, mmode) != ("off", "off") else {}
-    try:
-        godfather_owners = owners or octx.team_owner_views(cur, exclude=mine)   # §2.3 reads the same owner views
-    except Exception:
-        godfather_owners = {}
+    # §2.3's owner half reads the same reviewed owner views whatever the owner features' mode is (P5-13): off and
+    # shadow decide identically, and a failed read shuts the gate instead of aborting the cycle.
+    godfather_owners = godfather_owner_views(cur, exclude=mine, owners=owners)
     if "shadow" in (hmode, mmode):
         report["owner_shadow"] = []
     if (hmode, mmode) != ("off", "off"):
@@ -1267,8 +1328,9 @@ def hiring_cycle(cur, season, log=print, personality=None):
 
         # A rare §2.3 Godfather offer: when every hard gate passes, the new head coach also becomes the GM.
         godfather = _maybe_godfather(cur, season, tid, abbr, coach_id, name, slant, c,
-                                     godfather_owners.get(tid), log=log)
-        if godfather:
+                                     godfather_owners.get(tid), log=log) or {}
+        report["godfather"].append(godfather_entry(abbr, name, godfather))
+        if godfather.get("offer"):
             report["head_coaches"][-1]["full_control"] = True
 
         # A poached coordinator leaves his job; his team promotes from within (unless it is the hiring team).
@@ -1480,6 +1542,7 @@ def hiring_cycle(cur, season, log=print, personality=None):
             "edge_kinds": kinds,
             "tree_shadow": tree_shadow_records,
             "owner_shadow": report.get("owner_shadow") or [],
+            "godfather": report.get("godfather") or [],
         })
     return report
 

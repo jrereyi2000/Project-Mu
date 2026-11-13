@@ -163,3 +163,154 @@ def test_hot_seat_only_does_not_decide_twice():
     # and the preseason rollover sees the same decided state (it does not re-run the hot seat)
     state = gr.read_state(cur, 2037)
     assert state["hot_seat_decided"] is True and gr.rollover_actions(state)["hot_seat"] is None
+
+
+# ------------------------------------------------------------------------------- part 2: the owner-trait gate ---
+
+def _godfather_db():
+    """A league with two reviewed-owner teams (CAR both traits, ATL HEADLINE_HUNTER only) and the §2.3 tables:
+    staff_contracts, gm_profiles, full_control_history and the owner cash ledger. CAR's GM seat is already vacant
+    (the hot seat ran first, P1-27), so the offer would make the new head coach the GM too."""
+    conn = sqlite3.connect(":memory:", isolation_level=None)
+    conn.executescript("""
+        CREATE TABLE teams (id INT, abbreviation TEXT);
+        CREATE TABLE staff_contracts (id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INT, person_id INT,
+                                      person_kind TEXT, annual_salary INT, total_years INT, remaining_years INT,
+                                      signed_season INT, full_control INT, buyout_owed INT);
+        CREATE TABLE gm_profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INT, gm_name TEXT, bio TEXT,
+                                  voice TEXT, voice_card TEXT, voice_card_source TEXT, bio_source TEXT,
+                                  start_season INT, first_draft_season INT, coach_id INT, risk_appetite REAL,
+                                  aggressiveness REAL, pick_affinity REAL, youth_bias REAL, position_bias TEXT,
+                                  seed TEXT, end_season INT);
+        CREATE TABLE full_control_history (id INTEGER PRIMARY KEY AUTOINCREMENT, season INT, team_id INT,
+                                           coach_id INT, annual_salary INT, contract_years INT,
+                                           trigger_reason TEXT);
+        CREATE TABLE owner_cash_ledgers (team_id INT, season INT, total_cash_budget INT);
+    """)
+    conn.executemany("INSERT INTO teams VALUES (?, ?)", [(1, "CAR"), (2, "ATL"), (3, "CLE")])
+    conn.executemany("INSERT INTO owner_cash_ledgers VALUES (?, 2037, ?)", [(1, 45_000_000), (2, 45_000_000),
+                                                                            (3, 45_000_000)])
+    return conn
+
+
+def _owner(conn, abbr):
+    from engines import owner_context as octx
+    return octx.team_owner_views(FakeCursor(conn))[
+        conn.execute("SELECT id FROM teams WHERE abbreviation = ?", (abbr,)).fetchone()[0]]
+
+
+CANDIDATE = {"key": "coach:41", "drive": 8, "ego": 4, "super_bowl_wins": 1}
+
+
+def test_both_owner_traits_fire_the_branch_and_it_is_reported():
+    """P5-13: an owner with DEEP_POCKETS and HEADLINE_HUNTER plus the §2.3 conditions unlocks the branch — the new
+    head coach also becomes the GM, with the full-control contract and the history row — and the cycle can report
+    that it did. A shadow season therefore sees the offer instead of a silent no-op."""
+    conn = _godfather_db()
+    cur = FakeCursor(conn)
+    record = cc._maybe_godfather(cur, 2036, 1, "CAR", 41, "Charles Grant", "OFFENSIVE", CANDIDATE,
+                                 _owner(conn, "CAR"), log=lambda *a: None)
+    assert record["offer"] is True and record["blockers"] == []
+    assert record["acceptance"]["staff_contract"]["full_control"] is True
+    assert record["owner"]["missing"] == [] and record["owner"]["traits"] == ["MEDDLER", "HEADLINE_HUNTER",
+                                                                             "DEEP_POCKETS"]
+    assert conn.execute("SELECT person_kind, full_control FROM staff_contracts WHERE team_id = 1").fetchall() \
+        == [("HC", 1)]
+    assert conn.execute("SELECT coach_id FROM gm_profiles WHERE team_id = 1").fetchall() == [(41,)]
+    history = conn.execute("SELECT season, team_id, coach_id, trigger_reason FROM full_control_history").fetchall()
+    assert history and history[0][:3] == (2036, 1, 41) and "deep-pockets headline-hunter" in history[0][3]
+
+    entry = cc.godfather_entry("CAR", "Charles Grant", record)
+    assert entry["offer"] is True and entry["blockers"] == [] and entry["gate"]["eligible"] is True
+    assert entry["owner"]["cash_ok"] is True and entry["owner"]["missing"] == []
+
+
+def test_one_owner_trait_alone_does_not_fire_and_names_the_missing_trait():
+    """The pair is an AND (follow-up #47): HEADLINE_HUNTER alone or DEEP_POCKETS alone never opens the branch, and the
+    report says which half was missing rather than blocking anonymously."""
+    conn = _godfather_db()
+    cur = FakeCursor(conn)
+    atl = cc._maybe_godfather(cur, 2036, 2, "ATL", 42, "Raheem Morris", "DEFENSIVE", CANDIDATE,
+                              _owner(conn, "ATL"), log=lambda *a: None)
+    assert atl["offer"] is False and "owner" in atl["blockers"] and atl["acceptance"] is None
+    assert atl["owner"]["missing"] == ["DEEP_POCKETS"] and atl["owner"]["ok"] is False
+
+    deep_only = {"traits": ["DEEP_POCKETS"], "name": "Deep Only"}
+    plain = cc._maybe_godfather(cur, 2036, 3, "CLE", 43, "Kevin Stefanski", "OFFENSIVE", CANDIDATE, deep_only,
+                                log=lambda *a: None)
+    assert plain["offer"] is False and plain["owner"]["missing"] == ["HEADLINE_HUNTER"]
+    # nothing was written for either team, and the cash pool alone cannot open it
+    assert conn.execute("SELECT count(*) FROM staff_contracts").fetchone()[0] == 0
+    assert conn.execute("SELECT count(*) FROM full_control_history").fetchone()[0] == 0
+    assert cc.godfather_owner_gate({**deep_only}, cc.GODFATHER_CASH)["ok"] is False
+
+
+def test_the_owner_feature_mode_never_changes_the_gate(monkeypatch):
+    """`off` and `shadow` decide identically: the §2.3 offer is not one of the switchboard's features, so it reads the
+    reviewed owner view either way — and a league whose owners are not shadowing behaves as it did before P5-13. A
+    read that fails (a malformed profile file) shuts the gate; it never raises out of the hiring cycle."""
+    conn = _godfather_db()
+    cur = FakeCursor(conn)
+    view = _owner(conn, "CAR")
+    # the cycle's `owners` read (only taken when an owner feature is off `off`) is reused when it has content, and an
+    # empty read (features off) falls back to the same reviewed views: one source, one verdict.
+    from_off = cc.godfather_owner_views(cur, exclude=set())
+    from_shadow = cc.godfather_owner_views(cur, exclude=set(), owners={1: view, 2: _owner(conn, "ATL")})
+    assert from_off[1] == from_shadow[1] == view
+    assert cc.godfather_owner_gate(from_off[1], cc.GODFATHER_CASH)["ok"] \
+        == cc.godfather_owner_gate(from_shadow[1], cc.GODFATHER_CASH)["ok"] is True
+
+    from engines import owner_context as octx
+
+    def broken(directory=None):
+        raise ValueError("malformed owner profile file")
+
+    monkeypatch.setattr(octx, "owner_views", broken)
+    assert cc.godfather_owner_views(cur, exclude=set()) == {}
+    blocked = cc._maybe_godfather(cur, 2036, 1, "CAR", 41, "Charles Grant", "OFFENSIVE", CANDIDATE, None,
+                                  log=lambda *a: None)
+    assert blocked["offer"] is False and "owner" in blocked["blockers"]
+    assert conn.execute("SELECT count(*) FROM full_control_history").fetchone()[0] == 0
+
+
+def test_the_rarity_gate_still_bounds_an_eligible_owner():
+    """Nothing about the owner half relaxes §2.3's rarity: the first offer writes a full-control seat and a history
+    row, and a second offer in the same window is blocked with `rarity gate` — one active seat is enough for the
+    ceiling, and the cooldown alone stops a second offer in the same cycle."""
+    conn = _godfather_db()
+    cur = FakeCursor(conn)
+    first = cc._maybe_godfather(cur, 2036, 1, "CAR", 41, "Charles Grant", "OFFENSIVE", CANDIDATE,
+                                _owner(conn, "CAR"), log=lambda *a: None)
+    assert first["offer"] is True and first["gate"]["eligible"] is True
+    second = cc._maybe_godfather(cur, 2036, 3, "CLE", 43, "Some Coach", "OFFENSIVE", CANDIDATE,
+                                 _owner(conn, "CLE"), log=lambda *a: None)
+    assert second["offer"] is False and "rarity gate" in second["blockers"]
+    assert second["gate"]["cooldown_ok"] is False and second["gate"]["last_godfather_season"] == 2036
+
+    # the ceiling: two active full-control seats league-wide is the most the plan allows (cap 2)
+    conn.execute("INSERT INTO staff_contracts (team_id, person_id, person_kind, annual_salary, total_years, "
+                 "remaining_years, signed_season, full_control, buyout_owed) VALUES (2, 77, 'HC', 9000000, 5, 5, "
+                 "2036, 1, 0)")
+    conn.execute("INSERT INTO staff_contracts (team_id, person_id, person_kind, annual_salary, total_years, "
+                 "remaining_years, signed_season, full_control, buyout_owed) VALUES (2, 78, 'HC', 9000000, 5, 5, "
+                 "2036, 1, 0)")
+    capped = cc._maybe_godfather(cur, 2042, 3, "CLE", 43, "Some Coach", "OFFENSIVE", CANDIDATE,
+                                 _owner(conn, "CLE"), log=lambda *a: None)
+    assert capped["offer"] is False and "rarity gate" in capped["blockers"]
+    assert capped["gate"]["ceiling_ok"] is False and capped["gate"]["active_full_control"] == 3
+
+
+def test_a_missing_owner_profile_is_neutral():
+    """A team whose owner has no reviewed profile (or a draft one) has no view at all: the gate stays shut, no other
+    owner term moves, and nothing raises."""
+    conn = _godfather_db()
+    cur = FakeCursor(conn)
+    assert cc.godfather_owner_views(cur, exclude=set()) != {}
+    cur.execute("DELETE FROM teams WHERE id = 1")             # no team row -> no view for it
+    views = cc.godfather_owner_views(cur, exclude=set())
+    assert 1 not in views
+    record = cc._maybe_godfather(cur, 2036, 1, "CAR", 41, "Charles Grant", "OFFENSIVE", CANDIDATE,
+                                 views.get(1), log=lambda *a: None)
+    assert record["offer"] is False and "owner" in record["blockers"]
+    assert record["owner"]["traits"] == [] and record["owner"]["missing"] == ["DEEP_POCKETS", "HEADLINE_HUNTER"]
+
