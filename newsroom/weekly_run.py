@@ -338,17 +338,27 @@ def _run_weekly_swarm(
                               f"unfinished by an earlier run ({left['posts']} posts, {left['replies']} replies "
                               f"stored); a live run finishes it (dry run: not publishing it here).")
                     elif left:
-                        print(f"[Newsroom] Season {season} Week {left['week']}'s Agent Wire slate was left "
-                              f"unfinished by an earlier run ({left['posts']} posts, {left['replies']} replies "
-                              f"stored): finishing it now"
-                              + (f", then the {left['also_unfinished']} older week(s) still owed"
-                                 if left["also_unfinished"] else "")
-                              + ".")
-                        beat.stage(f"Agent Wire posts: finishing Week {left['week']} (left unfinished)")
-                        res_left = run_social_week(conn_info, season, left["week"], model=SOCIAL_MODEL,
-                                                   force=force, max_workers=max_workers)
-                        print(f"[Newsroom] Week {left['week']} Agent Wire slate: {res_left.get('status')} "
-                              f"({res_left.get('saved', 0)} saved).")
+                        cur.execute("SELECT pg_try_advisory_lock(%s, %s);",
+                                    (ADVISORY_LOCK_NAMESPACE, season * 100 + left["week"]))
+                        if not cur.fetchone()[0]:
+                            print(f"[Newsroom] Season {season} Week {left['week']}'s unfinished Agent Wire slate "
+                                  f"is already being written by another run; leaving it to that run.")
+                        else:
+                            print(f"[Newsroom] Season {season} Week {left['week']}'s Agent Wire slate was left "
+                                  f"unfinished by an earlier run ({left['posts']} posts, {left['replies']} replies "
+                                  f"stored): finishing it now"
+                                  + (f", then the {left['also_unfinished']} older week(s) still owed"
+                                     if left["also_unfinished"] else "")
+                                  + ".")
+                            beat.stage(f"Agent Wire posts: finishing Week {left['week']} (left unfinished)")
+                            try:
+                                res_left = run_social_week(conn_info, season, left["week"], model=SOCIAL_MODEL,
+                                                           force=force, max_workers=max_workers)
+                            finally:
+                                cur.execute("SELECT pg_advisory_unlock(%s, %s);",
+                                            (ADVISORY_LOCK_NAMESPACE, season * 100 + left["week"]))
+                            print(f"[Newsroom] Week {left['week']} Agent Wire slate: {res_left.get('status')} "
+                                  f"({res_left.get('saved', 0)} saved).")
 
                 if todo["social"] is None:
                     print(f"[Newsroom] Publishing Season {season} Week {week} Agent Wire posts"

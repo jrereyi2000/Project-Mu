@@ -42,7 +42,8 @@ class _Cursor:
         self.params = params or ()
         self._rows, self._row = [], None
         if "pg_try_advisory_lock" in self.sql:
-            self._row = (True,)
+            # params = (namespace, season * 100 + week): a week another run holds is refused.
+            self._row = (self.params[1] % 100 not in self.state.get("busy_weeks", []),)
         elif "DISTINCT week" in self.sql:
             self._rows = [(w,) for w in self.state.get("article_weeks", []) if w < self.params[1]]
         elif "reply_to_id IS NOT NULL" in self.sql:
@@ -139,6 +140,11 @@ class KilledWeekTests(unittest.TestCase):
         _, calls, log = self._run({"article_weeks": [], "slates": {3: (0, 0)}})
         self.assertEqual(calls, [(2026, 3, False)])
         self.assertNotIn("left unfinished", log)
+
+    def test_a_week_another_run_holds_is_left_to_it(self):
+        _, calls, log = self._run({"article_weeks": [2], "slates": {2: (0, 0)}, "busy_weeks": [2]})
+        self.assertEqual(calls, [(2026, 3, False)])
+        self.assertIn("already being written by another run", log)
 
     def test_a_dry_run_names_the_owed_week_and_publishes_nothing_there(self):
         _, calls, log = self._run({"article_weeks": [2], "slates": {2: (0, 0), 3: (0, 0)}}, dry_run=True)
