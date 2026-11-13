@@ -22,7 +22,9 @@
   `--step` spells that default out, `--resume DIR` continues a stepped run in DIR (one step, then
   a hand-back), `--auto` runs the whole measured route in one process (batch callers; a
   non-safety stop still hands back with exit 2), and `--boundary action|clock|play` records the
-  step granularity in the session.
+  step granularity in the session. `--step` and `--auto` are mutually exclusive, `--auto` refuses
+  `--resume` (a scripted route cannot continue a stepped session) and `--auto` refuses a
+  `--run-dir` that already holds a session's `steps/`: every run gets a fresh run dir.
   a guarded spike (MADDEN_SPIKE_AGENT_PLAN):
     python3 -m tools.madden_pilot spike-start --brief BRIEF.json
     python3 -m tools.madden_pilot spike-look|spike-key|spike-confirm|spike-goto|spike-record|
@@ -421,12 +423,18 @@ def _step_flags(parser):
     spelling of the default; `--resume DIR` continues the stepped run in DIR; and `--auto` is the
     batch caller's bounded route in one process (which still hands back, exit 2, at a screen it
     will not press through).
+
+    `--step` and `--auto` are one command's worth of choice, so they are mutually exclusive (JR,
+    2026-11-13, M-1365): a usage error exits 1 through `_Parser.error`, never 2. `--auto`
+    together with `--resume` is refused in `main()` for the same reason: the scripted route
+    cannot continue a session that was stepped (M-1349 MED-2).
     """
-    parser.add_argument("--step", action="store_true",
-                        help="run one step and hand back (the default; --resume continues a run)")
-    parser.add_argument("--auto", action="store_true",
-                        help="run the whole measured route in one process (batch callers); a "
-                             "non-safety stop still hands back with exit 2")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--step", action="store_true",
+                      help="run one step and hand back (the default; --resume continues a run)")
+    mode.add_argument("--auto", action="store_true",
+                      help="run the whole measured route in one process (batch callers); a "
+                           "non-safety stop still hands back with exit 2; not with --resume")
     parser.add_argument("--resume", metavar="DIR",
                         help="continue the stepped run already in DIR (one step, then a hand-back)")
     parser.add_argument("--boundary", default="action", choices=step_advance.BOUNDARIES,
@@ -628,7 +636,7 @@ def dry_pilot(catalog, run_dir, args, out=print):
     if args.job in ("sim-season", "advance", "watch-game", "boot-game") and getattr(args, "franchise", None):
         start = "HUB_WEEKLY"
     tiles = ["TUNE-SPIKE"]
-    if args.job in ("sim-season", "advance", "catch-up", "watch-game", "boot-game"):
+    if args.job in ("sim-season", "advance", "catch-up", "watch-game", "boot-game") and args.save:
         tile = jobs.tile_name(args.save).upper()
         tiles = ["ALLUSER-AUTOSAVE", tile] + (["TUNE-SPIKE"] if tile != "TUNE-SPIKE" else [])
     fake = ScriptedMadden(catalog, start=start, tiles=tiles, intro=intro, out=out)
@@ -650,6 +658,11 @@ def main(argv=None, out=print):
     args._given = _given_flags(argv)
     if args.job.startswith("spike"):
         return _spike_main(args, out)
+    if args.job in STEP_JOBS:
+        why = _step_flag_refusal(args)
+        if why:
+            _stderr(why)
+            return 1
     if args.job in STEP_JOBS and not getattr(args, "resume", None) and not getattr(args, "save", None):
         _stderr(f"{args.job} needs --save CAREER-TUNE-<name> (or --resume DIR for a stepped run)")
         return 1
@@ -667,6 +680,32 @@ def main(argv=None, out=print):
 
 STEP_JOBS = ("watch-game", "sim-season", "advance")
 STEP_VERBS = ("step-start", "step-do", "step-status")
+
+
+def _step_flag_refusal(args):
+    """Why this flag combination may not run (M-1349 MED-2/MED-5, JR 2026-11-13), or None.
+
+    `--auto` is the old measured scripted route: it cannot continue a stepped session
+    (`--resume`) and it cannot overwrite a run dir's evidence frames, so it starts a fresh run
+    (a `--run-dir` that already holds `steps/` or a session is refused exactly as `step-start`
+    refuses it). Both are refusals (exit 1) with the reason on stderr, before any run dir is
+    made.
+    """
+    if not getattr(args, "auto", False):
+        return None
+    if getattr(args, "resume", None):
+        return (f"{args.job}: --auto runs the whole measured route in one process and cannot "
+                f"continue a stepped session, so --auto --resume {args.resume} is refused: drop "
+                f"--resume and pass a fresh --run-dir for --auto, or drop --auto to step the "
+                f"session in {args.resume} one action at a time")
+    given = getattr(args, "run_dir", None)
+    if given:
+        occupied = step_advance.occupied_reason(given)
+        if occupied:
+            return (f"{args.job}: --auto needs a fresh run dir: {occupied}. An --auto or "
+                    f"stepped run dir is not resumable in place (its steps are the record); "
+                    f"pass a new --run-dir")
+    return None
 
 
 def _run(args, run_dir, catalog, fmt, out):
