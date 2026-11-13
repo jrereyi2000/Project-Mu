@@ -1,0 +1,137 @@
+"""The Press Room UI's source guards (PRESSER_HISTORY_PLAN §4, U3; PROJECT_SPEC §5.1, §5.2).
+
+Offline checks only: they read `App.tsx`, the two pages and their client as text and assert the plan's rules —
+no browser, no database and no network. They exist so a later edit cannot quietly turn the archive or the presser
+page into a write surface, drop their links, or re-introduce the panel's read-only mode.
+
+Rules:
+1. `App.tsx` routes `#press[?season=&week=&team=]` to `PressArchivePage` and `#press-<id>` to
+   `PressConferencePage`, and neither branch is shadowed by an earlier one.
+2. Both pages read only: they go through `usePressData`/`pressFetch`, and nothing in the three files names a
+   write method.
+3. The transcript, the room and the labels come from the shared `PressView.tsx`; no page copies them.
+4. The archive builds one link per row as `#press-${row.id}` and keeps its filters in the hash.
+5. The podium panel is no longer a reading surface: no `ReadOnlyConference`, no `setReading`, and its links
+   target `#press-`.
+
+Run: pytest -m "not integration" tests/test_press_archive_ui.py
+"""
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "Mu_Network" / "src"
+PRESS = SRC / "components" / "press"
+
+APP = SRC / "App.tsx"
+API = PRESS / "api.ts"
+ARCHIVE = PRESS / "PressArchivePage.tsx"
+CONFERENCE = PRESS / "PressConferencePage.tsx"
+PANEL = SRC / "components" / "franchise" / "PressConferencePanel.tsx"
+
+
+def _text(path):
+    assert path.exists(), f"{path} is missing"
+    return path.read_text(encoding="utf-8")
+
+
+def test_app_routes_both_pages():
+    """Rule 1: `#press` and `#press-<id>` both have a branch and both are rendered."""
+    app = _text(APP)
+    assert 'route === "#press"' in app
+    assert 'route.startsWith("#press?")' in app
+    assert "/^#press-(\\d+)$/" in app
+
+    assert 'from "./components/press/PressArchivePage"' in app
+    assert 'from "./components/press/PressConferencePage"' in app
+    assert "<PressArchivePage query=" in app
+    assert "<PressConferencePage conferenceId=" in app
+
+
+def test_press_branches_are_not_shadowed():
+    """Rule 1: the two press branches sit inside the chain, before the newsroom fallback."""
+    app = _text(APP)
+    archive_at = app.index('route === "#press"')
+    presser_at = app.index("presserRoute ?")
+    fallback_at = app.index("<NewsroomHomePage")
+    assert archive_at < fallback_at and presser_at < fallback_at
+
+    # `#press-47` must not be read as an article, an author or a team hub: those branches run earlier, and none
+    # of their patterns accept it.
+    assert app.index("const articleRoute") < app.index("const presserRoute")
+    assert "presserRoute" not in app[: app.index("const presserRoute")]
+
+
+def test_pages_and_client_are_read_only():
+    """Rule 2: the pages and their client never send a write method."""
+    for path in (ARCHIVE, CONFERENCE):
+        src = _text(path)
+        assert "usePressData" in src
+        for verb in ("POST", "PUT", "PATCH", "DELETE"):
+            for quote in ('"', "'"):
+                assert f"method: {quote}{verb}{quote}" not in src, f"{path}: sends {verb}"
+            assert f".{verb.lower()}(" not in src, f"{path}: sends {verb}"
+
+    api = _text(API)
+    assert "method:" not in api
+    for verb in ("POST", "PUT", "PATCH", "DELETE"):
+        assert f".{verb.lower()}(" not in api
+    assert "export async function pressFetch" in api
+    assert "export function usePressData" in api
+    assert "export class PressApiError" in api
+    assert "`${API_BASE}/api/press${path}`" in api
+
+
+def test_archive_requests_only_the_filters_it_has():
+    """Rule 2/4: the archive asks `/archive` for its three filters, and a 404 reads as unavailable."""
+    archive = _text(ARCHIVE)
+    assert "/archive" in archive
+    assert "usePressData<PressArchiveResponse>" in archive
+    api = _text(API)
+    assert 'status === 404' in api and '{ status: "unavailable" }' in api
+    conference = _text(CONFERENCE)
+    assert "usePressData<PressDetailResponse>(`/${conferenceId}`)" in conference
+
+
+def test_reading_view_is_shared_not_copied():
+    """Rule 3: the presser page renders `Room`/`Transcript` from `PressView`; the archive takes its labels from it.
+
+    The archive lists light rows (no transcript, no attendees by design: `PressArchiveRow`), so it shares the
+    labels and the style sheet rather than the transcript components."""
+    conference = _text(CONFERENCE)
+    assert 'from "./PressView"' in conference
+    assert "Transcript" in conference and "Room" in conference
+    assert "scoreLine" in conference
+
+    archive = _text(ARCHIVE)
+    assert 'from "./PressView"' in archive
+    assert "STATUS_LABEL" in archive and "RESULT_LABEL" in archive and "END_REASON_LABEL" in archive
+
+    for path in (ARCHIVE, CONFERENCE):
+        src = _text(path)
+        for copy in ("function Transcript", "function Room", "function TurnRow", "function Issues"):
+            assert copy not in src, f"{path} copies {copy} instead of importing it"
+        assert "STATUS_LABEL = {" not in src
+        assert 'href="fr-press"' in src and "PRESS_CSS" in src
+
+
+def test_archive_links_and_hash_filters():
+    """Rule 4: one link per row, and the filters live in the hash so a view can be linked."""
+    archive = _text(ARCHIVE)
+    assert "href={`#press-${row.id}`}" in archive
+    for key in ("season", "week", "team"):
+        assert f'q.set("{key}"' in archive, f"the hash does not carry {key}"
+    assert "window.location.hash" in archive
+    assert 'return s ? `#press?${s}` : "#press";' in archive
+    assert "displayAbbr" in archive
+    # Empty states: the plan's sentence, and the shared fetch states.
+    assert "The press room is empty for this season." in archive
+    assert "<StateNote" in archive
+
+
+def test_the_panel_is_not_a_reading_surface():
+    """Rule 5: the reading surface is the presser page (PRESSER_HISTORY_PLAN D6)."""
+    panel = _text(PANEL)
+    assert "ReadOnlyConference" not in panel
+    assert "setReading" not in panel
+    assert "#press-" in panel
