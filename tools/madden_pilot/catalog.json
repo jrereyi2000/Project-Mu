@@ -1255,9 +1255,9 @@
       }
     },
     "TITLE_SCREEN": {
-      "note": "Seen 2026-11-10 in the P2-01 retries: EA SPORTS / MADDEN NFL title with PRESS ANY BUTTON. The button sits below the captured client area (step 0021 of 2026-11-10_014049_sim-season), so OCR only reads the MADDEN logo; the screen is matched on that word with every menu/hub word excluded. One Space continues to the main menu; nothing else on this screen can be chosen. MEASURED 2026-11-12 (F12): a live field frame carries the MADDEN watermark over a scorebug, so a quarter word, KICKOFF or a play-call label now excludes this screen; the title never shows them.",
+      "note": "Seen 2026-11-10 in the P2-01 retries: EA SPORTS / MADDEN NFL title with PRESS ANY BUTTON. The button sits below the captured client area (step 0021 of 2026-11-10_014049_sim-season), so OCR only reads the MADDEN logo; the screen is matched on that word with every menu/hub word excluded. One Space continues to the main menu; nothing else on this screen can be chosen. MEASURED 2026-11-12 (F12): a live field frame carries the MADDEN watermark over a scorebug, so a quarter word, KICKOFF or a play-call label now excludes this screen; the title never shows them. MEASURED 2026-11-13 (P8-12 LV2, data/pilot_runs/2026-11-13_audit-cp_L0_quit/steps/0001_UNKNOWN.*): the title drawn without an EA profile reads `OMADDEN±27` (the EA logo glyph glued to the word) over `PRESS ANY BUTTON` and the `PROFILE UNAVAILABLE` footer, and it classified UNKNOWN — `quit` burned 21 looks on it with zero keys. The logo word is therefore a wildcard (`*MADDEN*`), which accepts `OMADDEN±27`, the older `O MADDEN` and a plain `MADDEN` without matching anything else: it is still one whole OCR word, and the `none` list is what keeps a field frame's watermark out. The title's own control is the PRESS ANY BUTTON prompt (a lone Space screen, not a select on an option), and that is its only exit: the catalogued route from it is MAIN_MENU, and from there FRANCHISE_LANDING -> CURRENT FRANCHISES. The desktop exit is EXIT_MADDEN's YES, which is never chosen, so the title cannot close Madden by a key.",
       "all": [
-        "MADDEN"
+        "*MADDEN*"
       ],
       "any": [],
       "none": [

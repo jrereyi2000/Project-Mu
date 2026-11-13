@@ -67,7 +67,7 @@ from pathlib import Path
 
 from tools.madden_pilot.navigate import ROOT, TITLE, Forbidden, PilotStop, Stuck, Unknown, same_option
 from tools.madden_pilot.screens import UNKNOWN, extract_clock, label_match, norm
-from tools.madden_pilot import sim
+from tools.madden_pilot import header_band, sim
 
 DEFAULT_SAVES_DIR = "/mnt/c/Users/jrere/Documents/Madden NFL 27/saves/"
 TUNE_SAVE_PREFIX = "CAREER-TUNE-"
@@ -152,6 +152,9 @@ HALFTIME_MIN_CLOCK = 1                    # 0:00 means the half is already over:
 HALFTIME_MAX_PLAY_PRESSES = 320           # a quarter at ~4 s a JUMP TO NEXT PLAY is ~225 presses
 HALFTIME_BLIND_READS = 10                 # unreadable clocks in a row before the job stops
 LEAVE_TIMEOUT = 60                        # seconds for QUIT GAME to land on its confirmation
+# How many more hub frames the week check reads before it hands back (P8-12 LV1): Windows OCR
+# drops the lone week digit on most looks, and each tab step is another look at the same header.
+WEEK_LOOKS = 6
 # Labels that reject, back out of or destroy something: watch-game never confirms one, whatever
 # a quit-game dialog turns out to look like (JR, 2026-11-12).
 CANCEL_WORDS = ("CANCEL", "NO", "BACK", "DELETE", "TRADE")
@@ -242,7 +245,14 @@ def _valid_save_name(name):
 def read_header(frame):
     """The hub header as {"year", "phase", "week"}: phase "WEEK" with week N for the regular
     season ("2026. WEEK 1"), else the header's words (e.g. "WILD CARD") and week None.
-    None when no header is on screen. Never trust other numbers from OCR."""
+    None when no header is on screen. Never trust other numbers from OCR.
+
+    The lone week digit is the first thing Windows OCR drops from this header (P8-12 LV1: 1 of 6
+    looks in L1, 0 of 10 across L3/L3b/L3c on 2026-11-13), so when the lines carry the year and
+    `WEEK` but no digit word, the digit is read from the frame's own header band
+    (`header_band.read_band_header`: the crop right of the WEEK word, matched against Madden's
+    numeral templates). It is a fallback only — a digit OCR did read is believed unchanged, and
+    `_WEEK_RE` is not widened, so a number that is not the week is never taken for it."""
     if frame is None:
         return None
     for line in frame.lines:
@@ -252,6 +262,9 @@ def read_header(frame):
             digits = m.group(2).translate(str.maketrans({"I": "1", "L": "1", "|": "1", "!": "1", "O": "0"}))
             if digits.isdigit():
                 return {"year": int(m.group(1)), "phase": "WEEK", "week": int(digits)}
+    band = header_band.read_band_header(frame)
+    if band:
+        return band
     for line in frame.lines:
         m = _PHASE_RE.search(str(line).upper())
         if m:
@@ -1075,7 +1088,13 @@ def _week_now(pilot, allow_unreadable=False):
     Stuck when every header is unreadable (a bye week shows only BYE WEEK; the season loop passes
     allow_unreadable and counts instead). A bye week is a stop, not an unreadable header, and it
     is read from whichever hub tab the run opened on: the Weekly Hub *is* HUB_BYE that week, so
-    the hub is stepped one tab and read where the run lands rather than chased by name."""
+    the hub is stepped one tab and read where the run lands rather than chased by name.
+
+    One look is not enough even with the band read (P8-12 LV1): Windows OCR drops the lone week
+    digit on most looks, and the header band's pixels only rescue the looks where it dropped it,
+    so up to `WEEK_LOOKS` more hub frames are read — each tab step is one more look at the same
+    header — before the safe hand-back. Every frame goes through `read_header`, which takes the
+    digit from the frame's own band when the words lost it."""
     frame, screen = pilot.look()
     if _bye_week(frame, screen):
         return None                  # a bye week's hub carries no week number at all
@@ -1086,19 +1105,18 @@ def _week_now(pilot, allow_unreadable=False):
         if _bye_week(frame, pilot.screen):
             return None
         head = read_header(frame)
-    if head is None:
-        # The Weekly Hub is one tab from GAMEDAY, but the target doesn't exist on a bye week
-        # (the Weekly Hub *is* HUB_BYE): goto ping-ponged on it for 62 steps and stopped the
-        # season (check-d, 2026-11-12, M-0855), so the tab is stepped and the landing read.
-        with patience(pilot, 20, 1.0):
-            for _ in range(3):
-                pilot.press("tab_next", wait=1.0)
-                frame, landed = pilot.look()
-                if _bye_week(frame, landed):
-                    return None
-                if landed == "HUB_WEEKLY":
-                    head = read_header(frame)
-                    break
+    looks = 0
+    with patience(pilot, 20, 1.0):
+        while head is None and looks < WEEK_LOOKS:
+            # The Weekly Hub is one tab from GAMEDAY, but the target doesn't exist on a bye week
+            # (the Weekly Hub *is* HUB_BYE): goto ping-ponged on it for 62 steps and stopped the
+            # season (check-d, 2026-11-12, M-0855), so the tab is stepped and the landing read.
+            looks += 1
+            pilot.press("tab_next", wait=1.0)
+            frame, landed = pilot.look()
+            if _bye_week(frame, landed):
+                return None
+            head = read_header(frame)
     if head is None and not allow_unreadable:
         pilot.stop("can't read the week header (2026. WEEK N) on the hub", Stuck)
     return head
@@ -3567,7 +3585,15 @@ def verify_mods(pilot, check=None, progress=None):
 
 # ------------------------------------------------------------------------------- quit
 def _quit_now(pilot, franchise=None, allow_quit=False):
-    """The quit itself, without the job decorator: back out to FRANCHISE_LIST (Back > YES)."""
+    """The quit itself, without the job decorator: back out to FRANCHISE_LIST (Back > YES).
+
+    From the title or the cold-boot splash nothing is loaded, so there is no franchise to quit and
+    nothing is pressed (P8-12 LV2, 2026-11-13): the title's one control is the PRESS ANY BUTTON
+    prompt, which only opens the main menu, and Madden's one desktop exit is EXIT MADDEN's
+    `YES - EXIT TO DESKTOP`, which the catalog refuses (only its NO is ever taken). Closing Madden
+    is the driver's `kill`, which no job calls on purpose (MADDEN_PILOT.md: "Not done
+    automatically: killing Madden"), so `quit` reports where it stands instead of pretending to
+    reach the desktop."""
     if franchise:
         # P8-12 F3: quitting writes <save>-AUTOSAVE, so the wrong franchise here is the most
         # expensive wrong one. The tile the pilot confirmed loading is the read it already has.
@@ -3576,6 +3602,12 @@ def _quit_now(pilot, franchise=None, allow_quit=False):
     _, screen = pilot.look()
     if screen == "FRANCHISE_LIST":
         return {"screen": screen, "quit": False, "why": "already on the franchise list"}
+    if screen in BOOT_SCREENS:
+        return {"screen": screen, "quit": False, "loaded": False,
+                "why": (f"Madden is on {screen} with nothing loaded: there is no franchise to quit. "
+                        "No key closes Madden from here — the title's PRESS ANY BUTTON only opens the "
+                        "main menu, and EXIT MADDEN's YES - EXIT TO DESKTOP is never chosen — so "
+                        "nothing was pressed")}
     pilot.goto("FRANCHISE_LIST", allow_quit=allow_quit)
     return {"screen": "FRANCHISE_LIST", "quit": True, "franchise": pilot.loaded_franchise}
 
@@ -3584,7 +3616,10 @@ def _quit_now(pilot, franchise=None, allow_quit=False):
 def quit_franchise(pilot, franchise=None, allow_quit=False, progress=None):
     """Back out of the loaded franchise to the franchise list (Back > YES). The hub never shows
     the save name, so a fresh pilot doesn't know what is loaded: pass franchise="TUNE-x" when you
-    know, or allow_quit=True after JR says yes (quitting writes <save>-AUTOSAVE)."""
+    know, or allow_quit=True after JR says yes (quitting writes <save>-AUTOSAVE).
+
+    On the title or boot splash nothing is loaded: the job reports `quit: false` with the reason
+    and presses nothing (P8-12 LV2). It cannot close Madden to the desktop — see `_quit_now`."""
     return {"status": "ok", **_quit_now(pilot, franchise=franchise, allow_quit=allow_quit)}
 
 
