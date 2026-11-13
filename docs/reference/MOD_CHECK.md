@@ -77,7 +77,7 @@ A slug is one directory name (`pink-cfb`), never a path. Two runs in the same se
 | `name` | yes | one plain name; it becomes the segment's folder under the run | — |
 | `after` | yes (one of `after`/`cue`) | a cue the runner can see: `kickoff`, `halftime_start`, `supersim_menu` | — |
 | `cue` | only the older form for `supersim_menu` | without `after`; the segment is still cued and verified | — |
-| `record_s` | yes | 1–30 s, `win_agent record`'s `MAX_RECORD_S` | — |
+| `record_s` | yes | 1–600 s, `win_agent record`'s `MAX_RECORD_S` | — |
 | `fps` | no | 1–10, `MAX_RECORD_FPS` | 5 |
 | `width` | no | at least 320 px; frames are resized to it | 960 (`SMALL_WIDTH`) |
 | `checks` | no | names that exist in `checks.json` | `[]` |

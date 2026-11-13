@@ -116,6 +116,14 @@ def test_timeout_raises(win):
         win.call(["sleep"], timeout=0.5)
 
 
+@pytest.mark.parametrize("value", ["inf", "-inf", "nan", "-5", "0"])
+def test_timeout_ignores_a_non_finite_or_non_positive_seconds(win, value):
+    """`--seconds inf` must not disable the subprocess timeout."""
+    assert win.record_seconds(["record", "--seconds", value]) is None
+    assert win.record_seconds(["record", "--seconds=" + value]) is None
+    assert win.timeout_for(["record", "--seconds", value]) == win.DEFAULT_TIMEOUT_S
+
+
 def test_missing_interpreter_raises(win, tmp_path, monkeypatch):
     monkeypatch.setenv("MU_WIN_PYTHON", str(tmp_path / "nope" / "python.exe"))
     with pytest.raises(win.WinError, match="not found"):
@@ -344,6 +352,15 @@ def test_record_refuses_bad_seconds(agent, capsys, keyrig, value):
     code, res = _run(agent, capsys, ["record", "--title", "Madden", "--dir", "D",
                                      "--seconds", value, "--fps", "5"])
     assert code == 1 and res["ok"] is False and "--seconds" in res["error"]
+
+
+def test_record_accepts_the_ten_minute_boundary(agent, capsys, keyrig, monkeypatch, tmp_path):
+    """600 s is inside MAX_RECORD_S; the run gets past validation and stops on the abort gesture."""
+    _fake_mss(monkeypatch, on_grab=lambda n: keyrig.__setitem__("corner", True))
+    code, res = _run(agent, capsys, ["record", "--title", "Madden", "--dir", str(tmp_path / "clip"),
+                                     "--seconds", "600", "--fps", "1"])
+    assert code == 1 and res["ok"] is False and res.get("aborted") is True
+    assert res["frames"] == 1 and "seconds" not in res["error"]
 
 
 def test_record_refuses_non_numeric_seconds(agent, capsys):

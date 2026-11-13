@@ -46,7 +46,7 @@ Never let a sim begin a press that can cross the boundary you are protecting. As
 
 **A Space *tap* only moves the highlight. A HELD press activates.** Measured 2026-11-13: `win_agent key --name space` with its default 0.08 s hold did nothing in-game — play-call rows, supersim rows and the snap all ignored it — while `press("select", hold=0.4)` picked the play, opened menus and **snapped the ball**.
 
-- Driver level: `--hold 0.4` (0.4–0.5 s). `tools/madden_pilot/capture.py`'s sibling helpers and `Pilot.press(..., hold=...)` take it.
+- Driver level: `--hold 0.4` (0.4–0.5 s) on `tools/madden_pilot/win_agent.py` (through the `tools/madden_pilot/win.py` wrapper), and `Pilot.press(..., hold=...)` takes it.
 - A picked play then needs **~1 s** before the snap press (JR: one second, not three) — the team has to break the huddle.
 - A tap that "did nothing" is not a hang and not an OCR problem: it is the wrong press. Do not press again blindly; look, then hold.
 
@@ -120,7 +120,7 @@ The load is the fragile half of any run: `boot-game` walks CURRENT FRANCHISES an
 ## Worked recipe — a full halftime (the fixture that started this)
 
 1. `launch --pack HudFranchiseNative` (cold), then check `ModData/HudFranchiseNative/Data/mods.json` names the intended mods and not a disabled one.
-2. Fixture: `clone-save --from CAREER-MU2026 --to CAREER-TUNE-<name>`, `sim-season --to "week 10"`; confirm the matchup from the save's own games table.
+2. Fixture: `clone-save --from CAREER-MU2026 --to CAREER-TUNE-<name>`, `sim-season --save CAREER-TUNE-<name> --to "week 10"`; confirm the matchup from the save's own games table.
 3. `boot-game --save CAREER-TUNE-<name> --to kickoff --park-saves` (cold: let it launch; warm: add `--no-launch`), so the franchise list holds one tile and the load cannot pick the wrong save; if it hands back, the manual route is hub → PLAY SEASON GAME → pivot → READY → kickoff.
 4. Pause → SUPER SIM → FAST → `NEXT QUARTER` (Q2 11:00) → `CHANGE OF POSSESSION` ×2–4, one at a time with a look, to about **3:00**.
 5. `JUMP TO NEXT PLAY` at FAST, one press at a time with a look, down to **about 0:45**; read possession each time.

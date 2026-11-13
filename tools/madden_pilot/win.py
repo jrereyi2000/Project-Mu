@@ -13,6 +13,7 @@ Self-contained (same pattern as ``tools/mod_builder/harness.py``).
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -114,23 +115,28 @@ def record_seconds(cmd: Sequence[Any]) -> float | None:
     """The `--seconds` a `record` command asks for, else None (a non-record command).
 
     Used only to size the subprocess timeout: a 600 s burst must not be killed at the wrapper's
-    60 s default (the bug that made a long capture impossible before 2026-11-13).
+    60 s default (the bug that made a long capture impossible before 2026-11-13). A non-finite or
+    non-positive value is not a length (`inf` would disable the timeout), so it falls back to the
+    default.
     """
     if not cmd or str(cmd[0]) != "record":
         return None
     args = [str(a) for a in cmd]
     for i, a in enumerate(args):
         if a == "--seconds" and i + 1 < len(args):
-            try:
-                return float(args[i + 1])
-            except ValueError:
-                return None
+            return _positive_finite(args[i + 1])
         if a.startswith("--seconds="):
-            try:
-                return float(a.split("=", 1)[1])
-            except ValueError:
-                return None
+            return _positive_finite(a.split("=", 1)[1])
     return None
+
+
+def _positive_finite(text: str) -> float | None:
+    """`text` as a finite positive number of seconds, else None."""
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) and value > 0 else None
 
 
 def timeout_for(cmd: Sequence[Any], timeout: float | None = None) -> float:
