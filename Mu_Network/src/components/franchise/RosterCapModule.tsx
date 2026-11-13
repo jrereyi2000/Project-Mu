@@ -44,12 +44,31 @@ export async function franchiseFetch<T>(abbr: string, path: string, method = "GE
 export type FranchiseState<T> =
   | { status: "loading" }
   | { status: "unavailable" }           // 404: the franchise API isn't mounted yet
-  | { status: "error"; message: string }
+  | { status: "error"; message: string; code?: number }  // code: the HTTP status, when the answer had one
   | { status: "ready"; data: T };
+
+// db/franchises.py:user_team_refusal() refuses a team the active franchise's registry doesn't give JR in exactly two
+// sentences, both 403s: this one when `user_teams` lists nobody (the designed empty state, P8-08), and
+// "<ABBR> isn't one of your user teams (<list>)" when the team is simply not his. The second is final — no retry
+// changes it — so it gets its own rendering instead of an error note (P8-08/P8-09 walk §2.2, M-0979 T1).
+export const NO_USER_TEAM = "no user team is registered for this franchise";
+const NOT_YOUR_TEAM = /^[A-Z]{2,4} isn't one of your user teams\b/;
+
+/** True when the API refused this team because it isn't one of JR's user teams (not the empty-registry case). */
+export function isTeamRefusal(state: FranchiseState<unknown>): boolean {
+  if (state.status !== "error") return false;
+  if (state.message === NO_USER_TEAM) return false;
+  if (state.code !== undefined && state.code !== 403) return false;
+  return NOT_YOUR_TEAM.test(state.message);
+}
 
 export function toState<T>(err: unknown): FranchiseState<T> {
   if (err instanceof FranchiseApiError && err.status === 404) return { status: "unavailable" };
-  return { status: "error", message: err instanceof Error ? err.message : String(err) };
+  return {
+    status: "error",
+    message: err instanceof Error ? err.message : String(err),
+    code: err instanceof FranchiseApiError ? err.status : undefined,
+  };
 }
 
 /** GET a franchise path; `reload()` refetches without dropping the current data. */
@@ -72,7 +91,15 @@ export function StateNote({ state, what }: { state: FranchiseState<unknown>; wha
   if (state.status === "unavailable") {
     return <p className="fo-state fr-unavailable">The franchise API isn't available yet ({what}). It arrives with the league office backend.</p>;
   }
-  if (state.status === "error") return <p className="fo-state">{what[0].toUpperCase() + what.slice(1)} couldn't load ({state.message}). Try again in a moment.</p>;
+  if (state.status === "error") {
+    const label = what[0].toUpperCase() + what.slice(1);
+    // A refused team (P8-09 walk §2.2): say why once, keep the API's own sentence and its parentheses unwrapped, and
+    // promise no retry — reloading can't make this team JR's. A genuine failure keeps the retry wording below.
+    if (isTeamRefusal(state)) {
+      return <p className="fo-state">{label} isn't available: {state.message}.</p>;
+    }
+    return <p className="fo-state">{label} couldn't load ({state.message}). Try again in a moment.</p>;
+  }
   return null;
 }
 

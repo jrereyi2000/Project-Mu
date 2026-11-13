@@ -20,7 +20,7 @@ import type {
   InboxTargetsResponse, InboxThread, InboxThreadResponse, InboxTradePick,
 } from "../../types/franchiseInbox";
 import { NegotiationStyles, TermsForm } from "./FreeAgencyModule";
-import { SharedStyles, StateNote, franchiseFetch, useFranchiseData, type FranchiseState } from "./RosterCapModule";
+import { NO_USER_TEAM, SharedStyles, StateNote, franchiseFetch, useFranchiseData, type FranchiseState } from "./RosterCapModule";
 
 const KIND_LABEL: Record<string, string> = {
   GM_TALK: "Trade talks", CONTRACT: "Contract", ROLE_TALK: "Role", VISION: "Team vision", REPORTER: "Interview",
@@ -46,8 +46,9 @@ const roleLabel = (role: string) => ROLE_LABEL[role] ?? role;
 const statusLabel = (status: string) => status.replace(/_/g, " ").toLowerCase();
 
 // db/franchises.py:user_team_refusal() says this when the active franchise's registry lists no user team. An empty
-// `user_teams` means nobody is JR's (2026-11-12), so it is a designed empty state, not a load error (P8-08).
-const NO_USER_TEAM = "no user team is registered for this franchise";
+// `user_teams` means nobody is JR's (2026-11-12), so it is a designed empty state, not a load error (P8-08). The
+// other refusal it can answer — "<ABBR> isn't one of your user teams (<list>)" — is rendered by StateNote's
+// team-refusal branch (RosterCapModule.isTeamRefusal), without a retry promise (M-0979 T1).
 
 function NoUserTeamNote({ teamAbbr }: { teamAbbr: string }) {
   return (

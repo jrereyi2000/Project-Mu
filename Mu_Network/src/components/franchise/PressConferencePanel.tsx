@@ -52,6 +52,22 @@ function pendingQuestion(turns: Turn[]): Turn | null {
   return last && last.speaker === "REPORTER" ? last : null;
 }
 
+/**
+ * What the approve notice says: only the background work that actually started (M-0979 T2). `effects_started`
+ * (the reporters' judgments, memories and events) and `wakeup_started` (the beat writers' team wakeup) are two
+ * independent flags, and the wakeup is held whenever `NEWSROOM_AUTO_LOCAL_WAKEUP` is off, the week already has its
+ * `Local Beat` coverage, or the season isn't the current one — so naming both whenever either was true promised a
+ * wakeup the server had refused.
+ */
+export function approveNotice(effectsStarted: boolean, wakeupStarted: boolean): string {
+  if (effectsStarted && wakeupStarted) {
+    return "Published. The reporters' verdicts and the beat writers' wakeup are running in the background.";
+  }
+  if (effectsStarted) return "Published. The reporters' verdicts are running in the background.";
+  if (wakeupStarted) return "Published. The beat writers' wakeup is running in the background.";
+  return "Published.";
+}
+
 function withTurn(conference: Conference, turn: Turn): Conference {
   const turns = conference.turns ?? [];
   if (turns.some((t) => t.id === turn.id)) return conference;
@@ -544,9 +560,7 @@ export default function PressConferencePanel({ teamAbbr, onClose }: { teamAbbr: 
       franchiseFetch<PressApproveResponse>(teamAbbr, `/press/${conference.id}/approve`, "POST", {}));
     if (!res) return;
     updateConference(res.conference);
-    setNotice(res.effects_started || res.wakeup_started
-      ? "Published. The reporters' verdicts and the beat writers' wakeup are running in the background."
-      : "Published.");
+    setNotice(approveNotice(res.effects_started, res.wakeup_started));
   };
 
   const shown = reading ?? conference;
