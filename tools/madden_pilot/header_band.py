@@ -9,13 +9,18 @@ digit is the first thing it loses: on the 2026-11-13 live run the header read ``
 The digit is in the picture, so it is read from the picture — the frame's own saved PNG, no new
 capture, no extra driver command:
 
-* **The anchor is the frame's own OCR words.** The band is read only when one line carries the
-  year word (``2026`` / ``2026.``) and a bare ``WEEK`` word, which is exactly the failed look.
-  The digits are then the glyphs immediately right of the ``WEEK`` word — the cell measured at
-  x 308-322, y 147-163 of the audit's 1920x1080 frames. A number elsewhere on the header
-  (``2026``, the week number in a news line) is never the week, and a ``WEEK`` word that already
-  carries its digit (``WEEK12``) is left to the existing reader, so this path cannot widen what
-  counts as the week.
+* **The anchor is the frame's own OCR words, and the line has to BE the header.** The band is
+  read only when one OCR line is exactly a year word (``2026`` / ``2026.`` / ``2026:``)
+  immediately followed by a bare ``WEEK`` word and nothing after it, which is exactly the failed
+  look. The digits are then the glyphs immediately right of the ``WEEK`` word — the cell
+  measured at x 308-322, y 147-163 of the audit's 1920x1080 frames. A number elsewhere on the
+  header (``2026``, the week number in a news line) is never the week, and a ``WEEK`` word that
+  already carries its digit (``WEEK12``) is left to the existing reader, so this path cannot
+  widen what counts as the week. **A sentence that merely holds a year and the word ``Week`` is
+  not the header**, and a frame carrying the sim overlay is never read from its pixels at all
+  (M-1395 LV1: the audit's fix anchored on ``Simulating 2026 Regular Season Week 17`` and read
+  85 frames that are not the header — ``2027 Preseason Week 3`` as regular week 3, and a
+  week-17→18 advance as week 17, which stopped a season Stuck).
 * **The glyphs are matched against Madden's condensed numerals** — the ten digit images
   ``pipeline.attribute_reader`` trained from the PS5 attribute captures
   (``pipeline/attribute_digits.json``), the same numeral font the hub header draws.
@@ -38,6 +43,8 @@ REGULAR_WEEKS = 18        # a regular-season week is 1-18; anything else is not 
 
 _YEAR = re.compile(r"20\d\d\.?")
 _WEEK = re.compile(r"WEEK")
+# The sim overlay's own sentence, never the header (M-1395 LV1).
+OVERLAY_WORDS = ("SIMULATING", "ADVANCING")
 
 _TEMPLATES = None         # ({"0".."9": array}, (height, width)) once loaded, False if unavailable
 
@@ -54,21 +61,61 @@ def templates():
     return _TEMPLATES or None
 
 
-def anchor(frame):
-    """(year word, WEEK word) from one of the frame's OCR lines, or (None, None).
+def overlay(frame):
+    """True when the frame carries the sim overlay rather than a settled hub (M-1395 LV1).
 
-    The year and the week word have to sit on the same OCR line: a hub frame also carries the
-    year in a news line, and a ``WEEK`` inside a sentence is not the header.
+    While Madden sims a week it draws its own sentence over the hub — ``Simulating 2026 Regular
+    Season Week 17`` / ``ADVANCING TO NEXT WEEK`` — and the header underneath is mid-transition.
+    Nothing on such a frame is read: not the band (the sentence has a year and a ``Week`` too,
+    and the audit's fix took its digits), and not the hub header either (jobs.read_header calls
+    this first), so the caller waits for the next settled look, as the parent did.
     """
+    for text in _texts(frame):
+        up = str(text).upper()
+        if any(word in up for word in OVERLAY_WORDS):
+            return True
+    return False
+
+
+def _texts(frame):
+    """Every OCR string on the frame: its words and its lines (either may be the only copy)."""
+    out = [str(w.get("text") or "") for w in getattr(frame, "words", []) or []]
+    out += [str(line) for line in getattr(frame, "lines", []) or []]
+    return out
+
+
+def anchor(frame):
+    """(year word, WEEK word) when one OCR line IS the header, else (None, None).
+
+    The line has to be the header and nothing else: a ``<year>`` word (``2026`` / ``2026.``)
+    immediately followed by a bare ``WEEK`` word that is the line's last. ``2026. WEEK`` and
+    ``2026 WEEK`` anchor; ``2026. WEEK 3`` does not (OCR read the digit, and `_WEEK_RE` has
+    already taken it), and neither does a sentence that merely contains a year and ``Week`` —
+    the sim overlay's ``Simulating 2026 Regular Season Week 17``, which the audit's fix took for
+    the header and read the overlay's own digits from (M-1395 LV1). A frame holding the overlay
+    anchors nothing at all.
+
+    The colon form (``2027: WEEK``) does not anchor, and that is deliberate: the preseason hub
+    draws the same header, so a colon header with no digit word is left to the phase paths and
+    the caller's save (``PRESEASON``), never read as regular-season week N — a ``--to week N``
+    started in the preseason must not see preseason week N as regular week N and stop early.
+    Where OCR reads the digit, ``_WEEK_RE`` takes ``2026: WEEK 7`` as it always did."""
+    if overlay(frame):
+        return None, None
     groups = {}
     for word in getattr(frame, "words", []) or []:
         if word.get("box"):
             groups.setdefault(word.get("line"), []).append(word)
     for line in groups.values():
-        year = next((w for w in line if _YEAR.fullmatch(str(w["text"]).strip())), None)
-        week = next((w for w in line if _WEEK.fullmatch(str(w["text"]).strip().upper())), None)
-        if year and week:
-            return year, week
+        words = sorted(line, key=lambda w: (float(w["box"][0]), float(w["box"][1])))
+        for index, word in enumerate(words):
+            if not _YEAR.fullmatch(str(word.get("text") or "").strip()):
+                continue
+            if index + 1 != len(words) - 1:
+                continue                      # the year has to sit right before the last word
+            if not _WEEK.fullmatch(str(words[index + 1].get("text") or "").strip().upper()):
+                continue                      # ... which has to be WEEK
+            return word, words[index + 1]
     return None, None
 
 
@@ -169,9 +216,9 @@ def digits_from_band(png, year_box, week_box):
 def read_band_header(frame):
     """{"year", "phase": "WEEK", "week"} read from the header band, or None.
 
-    Only for the failed look `read_header` is documented on: a line with the year and a bare
-    ``WEEK`` and no digit word. Whatever is uncertain gives None, so the caller's hand-back and
-    every other header path stay as they were."""
+    Only for the failed look `read_header` is documented on: a line that is the header and
+    nothing else (the year word, then bare ``WEEK``) and no digit word. Whatever is uncertain
+    gives None, so the caller's hand-back and every other header path stay as they were."""
     year, week = anchor(frame)
     if year is None:
         return None

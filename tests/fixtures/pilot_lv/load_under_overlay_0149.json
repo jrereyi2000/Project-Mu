@@ -1,0 +1,133 @@
+{
+ "step": 149,
+ "screen": "TITLE_SCREEN",
+ "png": "load_under_overlay_0149.png",
+ "lines": [
+  "Ü\\SPORTS",
+  "MADDEN«an",
+  "Simulating 2026 Regular Season Week 17",
+  "ADVANCING TO NEXT WEEK"
+ ],
+ "words": [
+  {
+   "text": "Ü\\SPORTS",
+   "box": [
+    1,
+    148,
+    141,
+    25
+   ],
+   "line": 0
+  },
+  {
+   "text": "MADDEN«an",
+   "box": [
+    584,
+    512,
+    1224,
+    216
+   ],
+   "line": 1
+  },
+  {
+   "text": "Simulating",
+   "box": [
+    200,
+    1044,
+    117,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "2026",
+   "box": [
+    326,
+    1044,
+    53,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "Regular",
+   "box": [
+    388,
+    1044,
+    86,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "Season",
+   "box": [
+    480,
+    1044,
+    80,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "Week",
+   "box": [
+    568,
+    1044,
+    62,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "17",
+   "box": [
+    636,
+    1044,
+    20,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "ADVANCING",
+   "box": [
+    199,
+    1071,
+    187,
+    43
+   ],
+   "line": 3
+  },
+  {
+   "text": "TO",
+   "box": [
+    396,
+    1071,
+    40,
+    43
+   ],
+   "line": 3
+  },
+  {
+   "text": "NEXT",
+   "box": [
+    448,
+    1072,
+    78,
+    42
+   ],
+   "line": 3
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    535,
+    1072,
+    92,
+    42
+   ],
+   "line": 3
+  }
+ ]
+}

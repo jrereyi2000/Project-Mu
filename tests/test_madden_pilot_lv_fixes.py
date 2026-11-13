@@ -12,6 +12,27 @@ JSON's `png` path is rewritten to point at the copy:
   `OMADDEN±27` / `PRESS ANY BUTTON` / `PROFILE UNAVAILABLE`; the run recorded it as UNKNOWN and
   `quit` burned 21 looks on it with zero keys.
 
+The frames the recheck added (audit M-1395, LV1 F1 and LV2 F2), copied the same way:
+
+* `hub_overlay_0168.*`, `hub_under_overlay_0167.*`, `preseason_overlay_0016.*` and
+  `load_under_overlay_0149.*` — the four frames whose pixels the first fix read the sim overlay's
+  own digits from (`2026-11-12_202623_sim-season/steps/0168_UNKNOWN` and `0167_HUB_WEEKLY`,
+  `2026-11-10_133905_advance/steps/0016_UNKNOWN`,
+  `2026-11-10_024158_sim-season/steps/0149_TITLE_SCREEN`). Their PNGs are needed: the overlay's
+  digits are what the band matched.
+* `preseason_overlay_0015.json` and `hub_week18_0169.json` — the same overlay class
+  (`2026-11-10_134022_advance/steps/0015_UNKNOWN`) and the settled week-18 hub the replay ends on
+  (`2026-11-12_202623_sim-season/steps/0169_HUB_WEEKLY`); classification and `_WEEK_RE` read them
+  from the OCR words, so they carry no PNG.
+* `lv2_news_center.json`, `lv2_team_intro.json`, `lv2_ingame_logo.json` — the three load-screen
+  classes the `*MADDEN*` wildcard also matched (the franchise-load News Center, the
+  `CAROLINA PANTHERS` team intro, an in-game quit flow's logo frame) — and
+  `lv2_title_no_button.json`, the older title whose button sits below the captured area
+  (`MADDEN`, no `PRESS ANY BUTTON`). Classification needs words and lines only.
+* `lv2_changed_frames.json` — every one of the 65 frames the first fix changed the class of, as
+  OCR words and lines, so the audit's own acceptance test can be replayed offline: the 28 with
+  `PRESS ANY BUTTON` are the title, the other 37 are not.
+
 Both fixtures are the same week-3 save (`CAREER-TUNE-BOOTA`), and the band is pixel-identical in
 the two PNGs: the digit is on screen in both — the L3b look simply lost it in OCR.
 """
@@ -34,7 +55,8 @@ FIXTURES = Path(__file__).with_name("fixtures") / "pilot_lv"
 def fixture_frame(name):
     """The saved look as a `screens.Frame`: its own words, lines, PNG and size."""
     doc = json.loads((FIXTURES / f"{name}.json").read_text())
-    return Frame(str(FIXTURES / doc["png"]), doc["words"], doc["lines"], doc.get("size") or [1920, 1080])
+    png = str(FIXTURES / doc["png"]) if doc.get("png") else None
+    return Frame(png, doc["words"], doc["lines"], doc.get("size") or [1920, 1080])
 
 
 @pytest.fixture
@@ -86,6 +108,88 @@ def test_the_header_band_never_reads_a_number_that_is_not_the_week():
     assert jobs.read_header(blank) is None
 
 
+# ---------------------------------------------------------------- LV1 [HIGH, recheck F1]
+@pytest.mark.parametrize("name", ["hub_overlay_0168", "preseason_overlay_0016",
+                                  "preseason_overlay_0015", "load_under_overlay_0149"])
+def test_the_sim_overlay_sentence_is_never_a_week_header(name):
+    """F1: `Simulating <year> <phase> Week N` is the overlay's own sentence, not the header.
+
+    The first fix anchored on any OCR line carrying a year and the word `WEEK`, so it matched
+    this sentence and template-matched the overlay's own digits: `Simulating 2027 Preseason
+    Week 3` read as regular-season WEEK 3, and the week-17→18 advance read 17. None of these
+    frames is a settled hub, so none of them reads at all — the caller waits for the next look.
+    """
+    assert jobs.read_header(fixture_frame(name)) is None
+
+
+def test_a_hub_frame_still_under_the_overlay_is_not_read_as_the_week_before_it():
+    """F1's live consequence: `2026-11-12_202623_sim-season`'s advance from week 17 came back on
+    0167, a HUB_WEEKLY frame still under the overlay. The first fix read it as WEEK 17, so the
+    next settled read (0169, `2026: WEEK 18`) equalled it and the season stopped Stuck with "the
+    header didn't move the week off". A frame mid-advance is no read at all."""
+    frame = fixture_frame("hub_under_overlay_0167")
+    assert frame.has("WEEK 17") and frame.has("ADVANCING")      # the overlay really is on it
+    assert jobs.read_header(frame) is None
+
+
+def test_the_band_is_only_for_the_header_line_itself():
+    """The anchor is not "a line with a year and the word Week": the year has to sit right before
+    a bare `WEEK` that ends the line. A sentence with words between them, or a line where OCR did
+    read the digit, anchors nothing — so the band can never take a number that is not the week."""
+    png = str(FIXTURES / "hub_week_band_l3b_0001.png")
+    sentence = Frame(png, [{"text": "Simulating", "box": [100, 890, 90, 20], "line": 0},
+                           {"text": "2026", "box": [309, 903, 51, 16], "line": 0},
+                           {"text": "Week", "box": [539, 903, 59, 16], "line": 0},
+                           {"text": "17", "box": [601, 903, 20, 16], "line": 0}])
+    assert header_band.anchor(sentence) == (None, None)
+    assert header_band.read_band_header(sentence) is None
+
+    read_digit = Frame(png, [{"text": "2026.", "box": [229, 147, 38, 16], "line": 0},
+                             {"text": "WEEK", "box": [271, 147, 36, 16], "line": 0},
+                             {"text": "3", "box": [311, 147, 6, 16], "line": 0}])
+    assert header_band.anchor(read_digit) == (None, None)       # OCR's digit is believed
+    assert jobs.read_header(read_digit) == {"year": 2026, "phase": "WEEK", "week": 3}
+
+
+class Replay:
+    """A pilot that replays saved looks in order (look/goto each take the next one)."""
+
+    def __init__(self, names):
+        self.names = list(names)
+        self.seq = [(fixture_frame(name),
+                     json.loads((FIXTURES / f"{name}.json").read_text())["screen"])
+                    for name in self.names]
+        self.i = -1
+        self.unknown_limit = 3
+        self.keys = []
+        self.frame = self.screen = None
+
+    def _next(self):
+        self.i = min(self.i + 1, len(self.seq) - 1)
+        self.frame, self.screen = self.seq[self.i]
+        return self.frame, self.screen
+
+    def look(self):
+        return self._next()
+
+    def goto(self, target, **kw):
+        return self._next()[0]
+
+    def press(self, key, **kw):
+        self.keys.append(key)
+
+    def stop(self, msg, kind):
+        raise kind(msg)
+
+
+def test_week_now_after_the_week17_advance_reads_week18_and_never_the_overlay():
+    """The recheck's replay, end to end: the first look is the overlay (no read), the fallback
+    look is the settled hub, `2026: WEEK 18`. Reading the overlay as 17 is the Stuck F1 names."""
+    head = jobs._week_now(Replay(["hub_overlay_0168", "hub_week18_0169"]),
+                          allow_unreadable=True)
+    assert head == {"year": 2026, "phase": "WEEK", "week": 18}, head
+
+
 # ---------------------------------------------------------------- LV2 [LOW]
 def test_quit_from_the_saved_title_frame_does_not_stop_on_unknown(tmp_path, notices, monkeypatch):
     """LV2: the title (`OMADDEN±27 / PRESS ANY BUTTON / PROFILE UNAVAILABLE`) was uncatalogued, so
@@ -124,3 +228,43 @@ def test_quit_from_the_saved_title_frame_does_not_stop_on_unknown(tmp_path, noti
     steps = sorted((tmp_path / "steps").glob("*_*.json"))
     assert steps and json.loads(steps[0].read_text())["screen"] == "TITLE_SCREEN"
     assert UNKNOWN not in {json.loads(p.read_text())["screen"] for p in steps}
+
+
+@pytest.mark.parametrize("name,what", [
+    ("lv2_news_center", "the franchise-load News Center screen (O MADDEN021 / News Center)"),
+    ("lv2_team_intro", "the team-intro load (CAROLINA PANTHERS / OMADDEN$)"),
+    ("lv2_ingame_logo", "an in-game quit flow's logo frame (O MADDENOn)"),
+])
+def test_a_load_screen_that_draws_the_logo_is_not_the_title_screen(name, what):
+    """F2: the `*MADDEN*` wildcard matched the load screens that draw the same logo — 37 of the
+    65 frames it added — and `_sim_one_week` ends its wait on any screen but ADVANCE_MENU, so a
+    logo frame ended a sim wait early. The title's own control (PRESS ANY BUTTON) or a logo OCR
+    read as a clean whole word is what says "title" now."""
+    assert classify(fixture_frame(name), CAT) != "TITLE_SCREEN", what
+
+
+def test_the_title_still_reads_with_its_prompt_and_with_a_clean_logo():
+    """The two shapes that ARE the title: the audit's frame with PRESS ANY BUTTON, and the older
+    capture whose button sits below the captured client area (`MADDEN` alone) — the second one is
+    why PRESS ANY BUTTON cannot be a hard requirement."""
+    assert classify(fixture_frame("title_l0_0001"), CAT) == "TITLE_SCREEN"
+    assert "PRESS ANY BUTTON" in fixture_frame("title_l0_0001").text
+    assert classify(fixture_frame("lv2_title_no_button"), CAT) == "TITLE_SCREEN"
+    assert "PRESS ANY BUTTON" not in fixture_frame("lv2_title_no_button").text
+
+
+def test_every_frame_the_first_fix_reclassified_is_now_right():
+    """The audit's own acceptance replay, offline: all 65 frames the first fix changed.
+
+    The 28 that carry PRESS ANY BUTTON are the title; the other 37 (the News Center loads, the
+    team intro, the in-game logo frames) are not. Counted here so a later catalog edit that
+    re-widens the wildcard fails one named test instead of nothing."""
+    rows = json.loads((FIXTURES / "lv2_changed_frames.json").read_text())
+    assert len(rows) == 65, len(rows)
+    titled = [r for r in rows if "PRESS ANY BUTTON" in " | ".join(r["lines"]).upper()]
+    rest = [r for r in rows if r not in titled]
+    assert len(titled) == 28 and len(rest) == 37, (len(titled), len(rest))
+    for row in titled:
+        assert classify(Frame(None, row["words"], row["lines"]), CAT) == "TITLE_SCREEN", row["file"]
+    for row in rest:
+        assert classify(Frame(None, row["words"], row["lines"]), CAT) != "TITLE_SCREEN", row["file"]

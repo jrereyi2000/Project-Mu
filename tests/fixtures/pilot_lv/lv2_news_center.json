@@ -1,0 +1,306 @@
+{
+ "step": 4,
+ "screen": "UNKNOWN",
+ "png": "",
+ "lines": [
+  "EASPORTS",
+  "E-«SPORTS",
+  "O MADDEN021",
+  "News Center",
+  "BREAKING NEWS! O",
+  "WEDNESDAY",
+  "Bears got it done in the end and have extended key LG Joe Thuney for the next 4 ye"
+ ],
+ "words": [
+  {
+   "text": "EASPORTS",
+   "box": [
+    7,
+    24,
+    154,
+    27
+   ],
+   "line": 0
+  },
+  {
+   "text": "E-«SPORTS",
+   "box": [
+    937,
+    70,
+    125,
+    26
+   ],
+   "line": 1
+  },
+  {
+   "text": "O",
+   "box": [
+    168,
+    336,
+    376,
+    336
+   ],
+   "line": 2
+  },
+  {
+   "text": "MADDEN021",
+   "box": [
+    584,
+    392,
+    1144,
+    208
+   ],
+   "line": 2
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 3
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 3
+  },
+  {
+   "text": "BREAKING",
+   "box": [
+    381,
+    968,
+    131,
+    31
+   ],
+   "line": 4
+  },
+  {
+   "text": "NEWS!",
+   "box": [
+    519,
+    968,
+    89,
+    31
+   ],
+   "line": 4
+  },
+  {
+   "text": "O",
+   "box": [
+    632,
+    958,
+    50,
+    50
+   ],
+   "line": 4
+  },
+  {
+   "text": "WEDNESDAY",
+   "box": [
+    1684,
+    960,
+    61,
+    12
+   ],
+   "line": 5
+  },
+  {
+   "text": "Bears",
+   "box": [
+    711,
+    976,
+    52,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "got",
+   "box": [
+    769,
+    977,
+    30,
+    18
+   ],
+   "line": 6
+  },
+  {
+   "text": "it",
+   "box": [
+    806,
+    976,
+    10,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "done",
+   "box": [
+    823,
+    976,
+    45,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "in",
+   "box": [
+    874,
+    976,
+    13,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "the",
+   "box": [
+    894,
+    976,
+    29,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "end",
+   "box": [
+    929,
+    976,
+    32,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "and",
+   "box": [
+    968,
+    976,
+    32,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "have",
+   "box": [
+    1007,
+    976,
+    42,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "extended",
+   "box": [
+    1055,
+    976,
+    84,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "key",
+   "box": [
+    1146,
+    976,
+    30,
+    19
+   ],
+   "line": 6
+  },
+  {
+   "text": "LG",
+   "box": [
+    1182,
+    976,
+    24,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "Joe",
+   "box": [
+    1213,
+    976,
+    34,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "Thuney",
+   "box": [
+    1253,
+    976,
+    66,
+    19
+   ],
+   "line": 6
+  },
+  {
+   "text": "for",
+   "box": [
+    1325,
+    976,
+    26,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "the",
+   "box": [
+    1358,
+    976,
+    29,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "next",
+   "box": [
+    1393,
+    977,
+    38,
+    14
+   ],
+   "line": 6
+  },
+  {
+   "text": "4",
+   "box": [
+    1437,
+    976,
+    11,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "ye",
+   "box": [
+    1453,
+    980,
+    23,
+    15
+   ],
+   "line": 6
+  }
+ ]
+}

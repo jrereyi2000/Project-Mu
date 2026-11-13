@@ -1,0 +1,1019 @@
+{
+ "step": 169,
+ "screen": "HUB_WEEKLY",
+ "png": "",
+ "lines": [
+  "GAMEDAY",
+  "2026: WEEK 18",
+  "MANAGE ROSTER",
+  "COACHCENTUL",
+  "LEAGUE",
+  "OPTIONS",
+  "63/65",
+  "6 [C] D. CANALES",
+  "LVL",
+  "VS FALCONS (7-9-0)",
+  "DILLON FACES",
+  "MULTI-WEEK",
+  "INJURY",
+  "A.J. Dillon - HB (74) is expected t",
+  "miss at least 17 weeks with a Groin",
+  "Tear injury.",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"We'll place Dillon on Injured",
+  "Reserve. \"",
+  "IS CARTER WORTH",
+  "RE-SIGNING?",
+  "Meet with Carter - RG (66) to",
+  "begin negotiations on a new",
+  "contract.",
+  "BACK",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "NFC EAST",
+  "Philadelphia eagles—",
+  "Dallas C OWboys",
+  "Wash",
+  "VIEW PLAYOFF",
+  "PICTURE",
+  "See who's IN if the season ended",
+  "today",
+  "SELECT",
+  "HOLD DELEGATE",
+  "CREATESAVEPOINT"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "2026:",
+   "box": [
+    229,
+    147,
+    38,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    271,
+    147,
+    36,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "18",
+   "box": [
+    310,
+    147,
+    13,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    383,
+    25,
+    67,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    454,
+    25,
+    60,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACHCENTUL",
+   "box": [
+    558,
+    25,
+    127,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1428,
+    24,
+    50,
+    24
+   ],
+   "line": 6
+  },
+  {
+   "text": "6",
+   "box": [
+    1579,
+    28,
+    18,
+    16
+   ],
+   "line": 7
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 7
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 7
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 7
+  },
+  {
+   "text": "LVL",
+   "box": [
+    1545,
+    28,
+    24,
+    7
+   ],
+   "line": 8
+  },
+  {
+   "text": "VS",
+   "box": [
+    228,
+    168,
+    27,
+    24
+   ],
+   "line": 9
+  },
+  {
+   "text": "FALCONS",
+   "box": [
+    261,
+    168,
+    89,
+    24
+   ],
+   "line": 9
+  },
+  {
+   "text": "(7-9-0)",
+   "box": [
+    357,
+    165,
+    82,
+    30
+   ],
+   "line": 9
+  },
+  {
+   "text": "DILLON",
+   "box": [
+    114,
+    460,
+    114,
+    40
+   ],
+   "line": 10
+  },
+  {
+   "text": "FACES",
+   "box": [
+    238,
+    460,
+    100,
+    41
+   ],
+   "line": 10
+  },
+  {
+   "text": "MULTI-WEEK",
+   "box": [
+    114,
+    509,
+    217,
+    40
+   ],
+   "line": 11
+  },
+  {
+   "text": "INJURY",
+   "box": [
+    114,
+    557,
+    114,
+    40
+   ],
+   "line": 12
+  },
+  {
+   "text": "A.J.",
+   "box": [
+    112,
+    625,
+    33,
+    15
+   ],
+   "line": 13
+  },
+  {
+   "text": "Dillon",
+   "box": [
+    152,
+    625,
+    47,
+    15
+   ],
+   "line": 13
+  },
+  {
+   "text": "-",
+   "box": [
+    206,
+    634,
+    5,
+    2
+   ],
+   "line": 13
+  },
+  {
+   "text": "HB",
+   "box": [
+    218,
+    625,
+    24,
+    15
+   ],
+   "line": 13
+  },
+  {
+   "text": "(74)",
+   "box": [
+    249,
+    625,
+    34,
+    19
+   ],
+   "line": 13
+  },
+  {
+   "text": "is",
+   "box": [
+    290,
+    625,
+    13,
+    15
+   ],
+   "line": 13
+  },
+  {
+   "text": "expected",
+   "box": [
+    309,
+    625,
+    84,
+    19
+   ],
+   "line": 13
+  },
+  {
+   "text": "t",
+   "box": [
+    400,
+    626,
+    6,
+    14
+   ],
+   "line": 13
+  },
+  {
+   "text": "miss",
+   "box": [
+    113,
+    646,
+    40,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "at",
+   "box": [
+    159,
+    647,
+    17,
+    14
+   ],
+   "line": 14
+  },
+  {
+   "text": "least",
+   "box": [
+    183,
+    646,
+    42,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "17",
+   "box": [
+    231,
+    646,
+    17,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "weeks",
+   "box": [
+    254,
+    646,
+    58,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "with",
+   "box": [
+    317,
+    646,
+    38,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "a",
+   "box": [
+    362,
+    650,
+    9,
+    11
+   ],
+   "line": 14
+  },
+  {
+   "text": "Groin",
+   "box": [
+    378,
+    646,
+    48,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "Tear",
+   "box": [
+    113,
+    667,
+    41,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "injury.",
+   "box": [
+    161,
+    667,
+    50,
+    19
+   ],
+   "line": 15
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    187,
+    739,
+    85,
+    21
+   ],
+   "line": 16
+  },
+  {
+   "text": "Cole",
+   "box": [
+    186,
+    764,
+    32,
+    12
+   ],
+   "line": 17
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    227,
+    764,
+    78,
+    15
+   ],
+   "line": 17
+  },
+  {
+   "text": "I",
+   "box": [
+    310,
+    763,
+    2,
+    17
+   ],
+   "line": 17
+  },
+  {
+   "text": "GM",
+   "box": [
+    317,
+    764,
+    24,
+    12
+   ],
+   "line": 17
+  },
+  {
+   "text": "\"We'll",
+   "box": [
+    113,
+    802,
+    46,
+    15
+   ],
+   "line": 18
+  },
+  {
+   "text": "place",
+   "box": [
+    166,
+    802,
+    48,
+    19
+   ],
+   "line": 18
+  },
+  {
+   "text": "Dillon",
+   "box": [
+    220,
+    802,
+    47,
+    15
+   ],
+   "line": 18
+  },
+  {
+   "text": "on",
+   "box": [
+    274,
+    806,
+    21,
+    11
+   ],
+   "line": 18
+  },
+  {
+   "text": "Injured",
+   "box": [
+    303,
+    802,
+    59,
+    19
+   ],
+   "line": 18
+  },
+  {
+   "text": "Reserve.",
+   "box": [
+    113,
+    823,
+    76,
+    15
+   ],
+   "line": 19
+  },
+  {
+   "text": "\"",
+   "box": [
+    191,
+    823,
+    5,
+    5
+   ],
+   "line": 19
+  },
+  {
+   "text": "IS",
+   "box": [
+    512,
+    702,
+    29,
+    40
+   ],
+   "line": 20
+  },
+  {
+   "text": "CARTER",
+   "box": [
+    549,
+    702,
+    128,
+    41
+   ],
+   "line": 20
+  },
+  {
+   "text": "WORTH",
+   "box": [
+    684,
+    702,
+    126,
+    41
+   ],
+   "line": 20
+  },
+  {
+   "text": "RE-SIGNING?",
+   "box": [
+    512,
+    750,
+    218,
+    41
+   ],
+   "line": 21
+  },
+  {
+   "text": "Meet",
+   "box": [
+    511,
+    811,
+    44,
+    15
+   ],
+   "line": 22
+  },
+  {
+   "text": "with",
+   "box": [
+    561,
+    811,
+    38,
+    15
+   ],
+   "line": 22
+  },
+  {
+   "text": "Carter",
+   "box": [
+    606,
+    811,
+    58,
+    15
+   ],
+   "line": 22
+  },
+  {
+   "text": "-",
+   "box": [
+    671,
+    820,
+    5,
+    2
+   ],
+   "line": 22
+  },
+  {
+   "text": "RG",
+   "box": [
+    683,
+    811,
+    26,
+    15
+   ],
+   "line": 22
+  },
+  {
+   "text": "(66)",
+   "box": [
+    716,
+    811,
+    36,
+    19
+   ],
+   "line": 22
+  },
+  {
+   "text": "to",
+   "box": [
+    759,
+    812,
+    18,
+    14
+   ],
+   "line": 22
+  },
+  {
+   "text": "begin",
+   "box": [
+    511,
+    832,
+    48,
+    19
+   ],
+   "line": 23
+  },
+  {
+   "text": "negotiations",
+   "box": [
+    566,
+    832,
+    113,
+    19
+   ],
+   "line": 23
+  },
+  {
+   "text": "on",
+   "box": [
+    685,
+    836,
+    21,
+    11
+   ],
+   "line": 23
+  },
+  {
+   "text": "a",
+   "box": [
+    713,
+    836,
+    9,
+    11
+   ],
+   "line": 23
+  },
+  {
+   "text": "new",
+   "box": [
+    729,
+    836,
+    37,
+    11
+   ],
+   "line": 23
+  },
+  {
+   "text": "contract.",
+   "box": [
+    511,
+    854,
+    82,
+    14
+   ],
+   "line": 24
+  },
+  {
+   "text": "BACK",
+   "box": [
+    571,
+    1043,
+    32,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    910,
+    744,
+    160,
+    40
+   ],
+   "line": 26
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    908,
+    793,
+    176,
+    39
+   ],
+   "line": 27
+  },
+  {
+   "text": "Training",
+   "box": [
+    909,
+    853,
+    72,
+    19
+   ],
+   "line": 28
+  },
+  {
+   "text": "Complete",
+   "box": [
+    988,
+    853,
+    88,
+    19
+   ],
+   "line": 28
+  },
+  {
+   "text": "NFC",
+   "box": [
+    1301,
+    342,
+    23,
+    10
+   ],
+   "line": 29
+  },
+  {
+   "text": "EAST",
+   "box": [
+    1328,
+    344,
+    28,
+    10
+   ],
+   "line": 29
+  },
+  {
+   "text": "Philadelphia",
+   "box": [
+    1335,
+    381,
+    62,
+    12
+   ],
+   "line": 30
+  },
+  {
+   "text": "eagles—",
+   "box": [
+    1400,
+    374,
+    42,
+    14
+   ],
+   "line": 30
+  },
+  {
+   "text": "Dallas",
+   "box": [
+    1337,
+    418,
+    32,
+    9
+   ],
+   "line": 31
+  },
+  {
+   "text": "C",
+   "box": [
+    1372,
+    418,
+    8,
+    9
+   ],
+   "line": 31
+  },
+  {
+   "text": "OWboys",
+   "box": [
+    1381,
+    416,
+    40,
+    10
+   ],
+   "line": 31
+  },
+  {
+   "text": "Wash",
+   "box": [
+    1340,
+    451,
+    30,
+    8
+   ],
+   "line": 32
+  },
+  {
+   "text": "VIEW",
+   "box": [
+    1306,
+    724,
+    92,
+    39
+   ],
+   "line": 33
+  },
+  {
+   "text": "PLAYOFF",
+   "box": [
+    1406,
+    723,
+    142,
+    41
+   ],
+   "line": 33
+  },
+  {
+   "text": "PICTURE",
+   "box": [
+    1308,
+    771,
+    138,
+    41
+   ],
+   "line": 34
+  },
+  {
+   "text": "See",
+   "box": [
+    1307,
+    832,
+    34,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "who's",
+   "box": [
+    1346,
+    832,
+    53,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "IN",
+   "box": [
+    1406,
+    832,
+    16,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "if",
+   "box": [
+    1429,
+    832,
+    11,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "the",
+   "box": [
+    1446,
+    832,
+    29,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "season",
+   "box": [
+    1481,
+    836,
+    63,
+    11
+   ],
+   "line": 35
+  },
+  {
+   "text": "ended",
+   "box": [
+    1551,
+    832,
+    55,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "today",
+   "box": [
+    1307,
+    853,
+    52,
+    19
+   ],
+   "line": 36
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 37
+  },
+  {
+   "text": "HOLD",
+   "box": [
+    203,
+    1043,
+    33,
+    16
+   ],
+   "line": 38
+  },
+  {
+   "text": "DELEGATE",
+   "box": [
+    263,
+    1043,
+    62,
+    16
+   ],
+   "line": 38
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    387,
+    1043,
+    121,
+    16
+   ],
+   "line": 39
+  }
+ ]
+}

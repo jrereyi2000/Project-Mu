@@ -1,0 +1,52 @@
+{
+ "step": 4,
+ "screen": "UNKNOWN",
+ "png": "",
+ "lines": [
+  "E•XSPORTS",
+  "O MADDENOn",
+  "EASPORTS"
+ ],
+ "words": [
+  {
+   "text": "E•XSPORTS",
+   "box": [
+    19,
+    72,
+    148,
+    24
+   ],
+   "line": 0
+  },
+  {
+   "text": "O",
+   "box": [
+    184,
+    360,
+    368,
+    344
+   ],
+   "line": 1
+  },
+  {
+   "text": "MADDENOn",
+   "box": [
+    584,
+    424,
+    1112,
+    216
+   ],
+   "line": 1
+  },
+  {
+   "text": "EASPORTS",
+   "box": [
+    968,
+    971,
+    129,
+    30
+   ],
+   "line": 2
+  }
+ ]
+}

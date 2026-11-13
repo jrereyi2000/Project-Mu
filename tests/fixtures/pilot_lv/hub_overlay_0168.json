@@ -1,0 +1,122 @@
+{
+ "step": 168,
+ "screen": "UNKNOWN",
+ "png": "hub_overlay_0168.png",
+ "lines": [
+  "ZASPORTS",
+  "Simulating 2026 Regular Season Week 17",
+  "ADVANCING TO NEXT WEEK"
+ ],
+ "words": [
+  {
+   "text": "ZASPORTS",
+   "box": [
+    1,
+    38,
+    137,
+    23
+   ],
+   "line": 0
+  },
+  {
+   "text": "Simulating",
+   "box": [
+    190,
+    903,
+    111,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "2026",
+   "box": [
+    309,
+    903,
+    51,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "Regular",
+   "box": [
+    368,
+    903,
+    82,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "Season",
+   "box": [
+    456,
+    903,
+    76,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "Week",
+   "box": [
+    539,
+    903,
+    59,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "17",
+   "box": [
+    603,
+    903,
+    20,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "ADVANCING",
+   "box": [
+    189,
+    929,
+    177,
+    41
+   ],
+   "line": 2
+  },
+  {
+   "text": "TO",
+   "box": [
+    376,
+    929,
+    38,
+    41
+   ],
+   "line": 2
+  },
+  {
+   "text": "NEXT",
+   "box": [
+    425,
+    930,
+    74,
+    40
+   ],
+   "line": 2
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    507,
+    930,
+    88,
+    40
+   ],
+   "line": 2
+  }
+ ]
+}
