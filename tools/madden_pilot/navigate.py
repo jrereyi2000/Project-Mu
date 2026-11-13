@@ -75,10 +75,17 @@ def send_notice(message, title="Madden pilot"):
 
 class Pilot:
     def __init__(self, catalog, run_dir, driver=None, *, title=TITLE, policy=None, unknown_limit=20,
-                 stuck_limit=3, highlight_reader=None, sleep=time.sleep, clock=time.monotonic):
+                 stuck_limit=3, highlight_reader=None, sleep=time.sleep, clock=time.monotonic,
+                 initial_step=0, initial_last_known=None, initial_loaded_franchise=None):
         """policy: {screen: [labels]} extra confirm_ok labels; naming a `forbidden_confirm`
         screen here allows exactly those labels on it. highlight_reader(frame, labels, spec)
-        overrides the screenshot reader for 'border' screens (tests)."""
+        overrides the screenshot reader for 'border' screens (tests).
+
+        The `initial_*` keywords carry a stepped session's own state across CLI invocations
+        (plan PILOT_STEP_ADVANCE_PLAN §2.1): the step counter numbers `steps/NNNN_*` on from the
+        last call instead of overwriting it, and `last_known`/`loaded_franchise` come back from
+        `run_dir/step_state.json`. Their defaults keep a single-process run exactly as it was:
+        step 0, nothing known, nothing loaded."""
         if driver is None:
             from tools.madden_pilot import win as driver
         self.catalog = catalog
@@ -93,14 +100,14 @@ class Pilot:
         self.highlight_reader = highlight_reader
         self.sleep = sleep
         self.clock = clock
-        self.step = 0
+        self.step = max(0, int(initial_step or 0))
         self.frame = None
         self.screen = None
-        self.last_known = None
+        self.last_known = initial_last_known
         self.last_png = None
         self.unknown_run = 0
         self.cursor = None                 # hint only: never authorizes a press (F7)
-        self.loaded_franchise = None
+        self.loaded_franchise = initial_loaded_franchise
         self.allow_quit = False
         (self.run_dir / "steps").mkdir(parents=True, exist_ok=True)
 
