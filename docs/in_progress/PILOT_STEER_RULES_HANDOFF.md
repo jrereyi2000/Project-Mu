@@ -19,6 +19,19 @@ which moment matters, what played on screen, an unexpected screen, giving up.
 
 ---
 
+## 0. Already landed: the state reader and the frame hash (`d9a7d07d`)
+
+`sim.game_state(frame)` names `play_call` / `preplay` / `kickoff` / `live` / `cutscene` /
+`not_in_game` from a few word tests, and `sim.between_plays(frame)` is the gate SUPER SIM needs
+(it only opens between plays). `framediff.average_hash` / `changed` / `stable` answer "is this the
+same picture as a moment ago?" in a resize, and `win_agent look --hash` returns it — pair it with no
+`--ocr` for a hash-only look.
+
+**The wiring that makes it faster is still yours:** `navigate.Pilot.look` should carry the hash
+through (`Frame.hash`), a polling loop should ask `framediff.changed(...)` instead of OCR-ing every
+frame, and every in-game press should wait for `sim.between_plays(frame)` first. That turns a
+"press, then OCR, then think" loop into "press, then hash-poll until the picture changes".
+
 ## 1. `navigate.py`: a held press in-game (highest payoff, ~10 lines)
 
 `press(self, key, hold=0.08, ...)` is a **tap**, and in-game a tap only moves the highlight.
