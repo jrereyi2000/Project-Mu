@@ -59,7 +59,9 @@ recorded 71 / new 69 → "ranks", and the same answer from the top-10 and `recor
 ---
 
 ### D3 · P8-06b — which model writes the decision call sites?
-**DECIDED 2026-11-12 — deferred by JR, not open.** The recorded ruling (`CLOSE_OUT_CHECKLIST.md` P8-06b):
+**DECIDED 2026-11-13 — JR moved every site to GLM "for now": "Let's move everything to GLM for now."** The four short-call sites (`INBOX_MODEL`, `PRESS_MODEL`, `SOCIAL_MODEL`, `AGENT_MEMORY_MODEL`) default to `glm-5.3-flash` on OpenCode Go; the article default already is. This is an **allowance** decision, not a quality one — `GLM_UNIFICATION_MEASUREMENTS.md` §1/§8 still shows Agent Wire losing on GLM (Gemini 46 / GLM 35) and the three unread sites unread, so the quality re-read and the prompt pass in §9 remain owed. A Go-allowance fallback to `gemini-3.8-flash` keeps the pipeline alive during the current two-day Go quota outage; the swap is logged and priced as Gemini.
+
+**Prior record (2026-11-12, superseded by the line above): DECIDED 2026-11-12 — deferred by JR, not open.** The recorded ruling (`CLOSE_OUT_CHECKLIST.md` P8-06b):
 "**Decision deferred by JR (2026-11-12):** improve the writing and prompting first and re-read, because passing
 `gemini-3.8-flash` is not the bar he wants — he does not rate 3.8 Flash as a voice benchmark either." Every site
 stays on Gemini until then; nothing is flipped.
