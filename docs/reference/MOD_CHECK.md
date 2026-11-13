@@ -281,9 +281,9 @@ The **clock, not a timer, is the resume cue**, and it is this game's clock only:
 A dry run of that recipe is free and needs no PC — it proves the route, not the screen:
 
 ```
-python3 -m tools.madden_pilot watch-game --save CAREER-TUNE-CHKA --to halftime --hold-seconds 1 --dry-run
+python3 -m tools.madden_pilot watch-game --save CAREER-TUNE-CHKA --to halftime --hold-seconds 1 --auto --dry-run
 # result.json: "route": "supersim", clock {"quarter": 2, "seconds": 10}, "quit_route": "quit-game", "end_screen": "FRANCHISE_LIST"
-python3 -m tools.madden_pilot watch-game --save CAREER-TUNE-CHKA --to supersim --hold-seconds 1 --dry-run
+python3 -m tools.madden_pilot watch-game --save CAREER-TUNE-CHKA --to supersim --hold-seconds 1 --auto --dry-run
 # result.json: "route": "supersim", screen SUPERSIM_MENU at the ready marker
 ```
 
@@ -485,7 +485,7 @@ The report rows in steps 4–6 come from `tools/mod_check`'s own scorer run over
 - **A segment is recorded during `watch-game`'s hold.** `PilotDriver.wait_for` starts `watch-game --save <clone> --to <route> --hold-seconds <record_s + preroll + 20> --run-dir <run>/watch-game/NN_<route> --ready-token <T>` as a background process, then waits for that process's own `ready.json`. It returns while the job is still holding, so `win_agent record` captures the game; when the hold ends the job quits on its own and `finish` collects its `result.json` (`quit`, `quit_route`, `autosave_written`, `end_screen`, `exit_code`) instead of quitting a second time. A process that exits before its marker, one whose marker names another anchor or screen, a stale marker (wrong token/pid), a marker whose hold is too short, and one still short at its cue timeout all stop as a driver `stopped` before a frame is recorded, rather than score whatever is on screen. The cue timeout is per cue: 180 s for `kickoff`, 300 s for `supersim_menu`, and **1800 s for `halftime_start`**, whose bounded 320 JUMP TO NEXT PLAY presses and two possessions need far more than a kickoff's pregame. A by-hand recording is still useful only to debug the pilot itself (and `watch-game --no-quit` is the tool for that):
 
   ```
-  python3 -m tools.madden_pilot watch-game --save CAREER-TUNE-CHKA --to kickoff --hold-seconds 60 --no-quit
+  python3 -m tools.madden_pilot watch-game --save CAREER-TUNE-CHKA --to kickoff --hold-seconds 60 --auto --no-quit
   # in another terminal, while it holds (this is exactly the call PilotDriver.record makes):
   python3 - <<'PY'
   from tools.madden_pilot import win
