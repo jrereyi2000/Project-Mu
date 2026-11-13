@@ -45,13 +45,13 @@ TypeError: 'NoneType' object is not callable
 
 `boot_game(..., run=None, …)` passes its `run` straight into `_start_madden`, which calls `run(argv)` whenever
 Madden has to be started. The `launch` job fills that default itself
-(`if run is None: run = lambda argv: subprocess.run(argv, check=True, cwd=launch_cwd())`, `jobs.py:646-647`);
-`boot_game` does not. `__main__._run` only supplies `run` for a `--dry-run` (line ~604), so **every live
-`boot-game` that has to start Madden crashes**, and only a run with Madden already open survives.
-Reproduced at HEAD (`git show HEAD:tools/madden_pilot/jobs.py:1980-1983` has `run=None`).
+(`if run is None: run = lambda argv: subprocess.run(argv, check=True, cwd=launch_cwd())`, in `launch`);
+`boot_game` did not, and `_start_madden` had none either. `__main__._run` only supplies `run` for a `--dry-run`
+(line ~604), so **every live `boot-game` that has to start Madden crashed**, and only a run with Madden already
+open survived. Reproduced at HEAD (`git show HEAD:tools/madden_pilot/jobs.py:1980-1983` has `run=None`).
 Repro: `data/pilot_runs/2026-11-12_210028_boot-game` (exit 1, traceback, no window started).
-Suggested fix: the same two-line default in `boot_game`, and a unit test that calls `boot_game(run=None,
-launch=True)` with a fake `madden_running` of `False` and asserts the command was run.
+**Fixed** (M-0963 A1): the default now lives in `_start_madden` itself, so every caller gets one, and unit tests
+cover both the job and the CLI front door.
 
 ## 3. Finding 2 (MEDIUM): `--to kickoff` cannot press READY, and presses a cursor key instead
 
@@ -62,22 +62,27 @@ kind: Stuck · reason: "moving the highlight to READY left GAME_PREGAME_READY fo
 hand-back: screen null-ish / UNKNOWN · next: "the pilot pressed nothing more; take over …"
 ```
 
-The screenshot from the failure (`…_210534_boot-game/steps/0042_UNKNOWN.png`) is **still the readiness
-screen**, but with the **selection moved off READY onto ADVANCED SETTINGS**. What happens: on the frames right
-after the pivot, Windows OCR returns only `X C. WILLIAMS / J. THUNEY / J. JOHNSON / OVR / 83 / BACK` — none of
-`READY`, `VIEW SUPERSTAR X-FACTORS`, `ADVANCED SETTINGS`, `EDIT UNIFORMS` — so the selected row cannot be
-placed (`highlight: None`), and `pilot.highlight("READY")` walks the cursor blindly: two Down presses, landing
-on ADVANCED SETTINGS, and the next look (which now reads `ADVANCED SETTINGS`/`OHIO` but not `READY`) classifies
-`UNKNOWN`, so the run hands back.
+The screenshot from the first failure (`…_210534_boot-game/steps/0042_UNKNOWN.png`) is **still the readiness
+screen**, but with the **selection moved off READY onto ADVANCED SETTINGS**. The run's own step JSONs show the OCR
+was not the problem: `…_210534_boot-game/steps/0040_GAME_PREGAME_READY.json` and `0041_GAME_PREGAME_READY.json`
+both read `READY` — box `[1367,671,145,55]` on `0040_GAME_PREGAME_READY.png`, the visibly highlighted row — plus
+`VIEW SUPERSTARX-FACTORS`, `ADVANCEDSETTINGS` and `EDIT UNIFORMS` (Windows OCR joins some words), and
+`…_210824_boot-game/steps/0042`–`0053_GAME_PREGAME_READY.json` repeat the same labels on every frame, each with
+`highlight: null`. The real cause is the highlight reader: `border_highlight`
+(`tools/madden_pilot/screens.py:290`) returned `None` for the highlighted READY row, so `pilot.highlight("READY")`
+(`tools/madden_pilot/navigate.py:229`) had no selected row to place and pressed Down blind — twice — onto
+ADVANCED SETTINGS. Only after the cursor moved did the frame stop classifying:
+`…_210534_boot-game/steps/0042_UNKNOWN.json` reads just `ADVANCED SETTINGS` / `OHIO`, and
+`…_210824_boot-game/steps/0054_UNKNOWN.json` just `OH\O` / `owe`.
 
 So the kickoff variant is **not usable on the live screen today**, and worse, it presses a game-setup key
 (ADVANCED SETTINGS is one Space from opening the settings menu) on a screen the catalog calls safe.
 Two things are worth fixing, independently:
 - `pilot.highlight()` should stop rather than press blind arrows when the target label has no box and the
   highlight is unreadable (the catalog already requires proof before Space; the cursor movement has no such rule);
-- `GAME_PREGAME_READY` should match on its own secondary labels (`ADVANCED SETTINGS`, `EDIT UNIFORMS`,
-  `VIEW SUPERSTAR`) so a frame that drops READY is still recognised, and/or the job should re-look until the
-  readiness rows are read before moving the selection.
+- `border_highlight` should find the READY row's selection (the row is highlighted on the frame the catalog
+  matched), and/or the job should re-look until a row is provably selected before moving the cursor. The
+  screen's labels need no change: `GAME_PREGAME_READY` matched on every frame while READY was on screen.
 
 ## 4. Hand-back: usable
 
