@@ -50,8 +50,9 @@ Extra commands over the repo harness (all read-only):
 | `parse-batch <name\tfile.tsv> <outdir>` | parses already-decoded EBX bytes with MMC's own `EbxReader` (`EbxReader.CreateReader(stream, fs, true)`) and dumps the fields |
 | `applied-dump <asset> <out.json>` | direct `AssetManager.GetEbx` after the metadata loader (kept as the probe; the capture route is used instead) |
 
-Environment notes that cost time to find: WSL→Windows environment variables only cross with `WSLENV`
-(`WSLENV=MU_MADDEN_GAME_DIR:MU_HARNESS_METADATA_ONLY`), and `MU_HARNESS_METADATA_ONLY` is read **inside**
+Environment notes that cost time to find: WSL→Windows environment variables only cross with `WSLENV`, and every
+`MU_*` variable a step sets has to be listed in it — `WSLENV=MU_MADDEN_GAME_DIR:MU_HARNESS_METADATA_ONLY:MU_HARNESS_NO_INDEX`
+covers steps 1–2 and step 4's `MU_HARNESS_NO_INDEX` below — and `MU_HARNESS_METADATA_ONLY` is read **inside**
 `Boot.Start()` because touching a static field of `Boot` runs its static constructor before the harness's
 `AssemblyResolve` handler exists and `FrostySdk` cannot be found.
 
@@ -106,8 +107,10 @@ records, so two records either repeat or carry content identical to vanilla.
 
 A Mu tuning mod that writes any of the **157** replaced assets replaces Sabos's version of that asset
 wholesale (top pack wins), so the mod must carry the whole Sabos asset with one field changed — which is
-why `space.json`'s `start` values are the Sabos ones. For the **33** byte-identical assets the vanilla dump
-is safe to write: Sabos does not carry them.
+why `space.json`'s `start` values are the Sabos ones, and why it also carries every **untuned** Sabos diff in the
+four assets it touches (81 of them) as fixed `base_ops`: `supersim_loop.write_recipe` emits those first, so a
+recipe is 89 `ebx-set` ops (81 fixed + 8 tuned) and iteration 0 is Sabos plus its start values, not vanilla.
+For the **33** byte-identical assets the vanilla dump is safe to write: Sabos does not carry them.
 
 ## 5. Repeat it
 

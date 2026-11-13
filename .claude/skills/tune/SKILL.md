@@ -52,9 +52,9 @@ That is a legitimate result (JR, 2026-11-09).
    with `pc_save_reader.mjs`, and score it with `engines/tuning/compare` against `targets_2015_2025.json`.
    Record the overall score and the worst-10 stats. **If it passes, stop here.**
 2. **ebx access (only if the baseline fails).** Run `/mnt/c/Madden27Modding/MuHarness/MmcHarness.exe info` (read-only, about 30 s). It should show `"ebx_readable": true` and `"key_source": "editor_builtin"` (the harness loads MMC's built-in game key the way the editor does, since 2026-10-31). If it says `false`, stop and tell JR the MMC build may have moved its key; `supersim_loop.run` refuses by itself too. Never search for or download keys.
-3. **The search space (only if the baseline fails).** You need `data/tuning/runs/<run>/space.json` (or JR's `--space`): `{"fields": [{asset, path, start, step, min, max}]}`, one entry per supersim field to tune.
-   - Build it from the worst stats in the baseline `compare` report (R4), and set **`start` to the running value in the installed game** (Sabos's), never a vanilla value. First establish whether `ebx-dump` returns the installed or the vanilla values — that decides how the space is built.
-   - Dump the `football/attribsys/data/supersim_*` assets with `tools.mod_builder.harness.run(['ebx-dump', <asset>, <out.json>])`.
+3. **The search space (only if the baseline fails).** You need `data/tuning/runs/<run>/space.json` (or JR's `--space`): `{"fields": [{asset, path, start, step, min, max}], "base_ops": [{asset, path, value}]}`, one `fields` entry per supersim field to tune.
+   - **`ebx-dump` returns vanilla**, not the installed Sabos values (P4-04, M-1000): read the running values from the applied pack with the flow in `docs/reference/P4_04_SABOS_VALUES.md` (`data/p4/sabos_supersim_read.json` has all 190 assets).
+   - **Every asset you write must carry its whole Sabos asset.** A mod op is built from vanilla `Data` and replaces the asset wholesale, so put every differing field in a touched asset that you are *not* tuning into `base_ops` at its Sabos value. Without them iteration 0 reverts them to vanilla (F1, `P4-04_SABOS_VALUE_TABLE.md` §4; the P4-04 space is 8 fields + 81 base ops = 89 ops).
    - Show JR the list before running.
 4. **The clone and the pilot.** The run sims `CAREER-TUNE-<run>`, made by `python3 -m tools.madden_pilot clone-save` before every season from the **tuning baseline** `CAREER-MU2026` (CLOSE_OUT_CHECKLIST P2-09). Never `CAREER-WEEK1` — it lacks the roster-size mod. Before starting, check three things:
    - The pilot CLI exists (`tools/madden_pilot/jobs.py`).
@@ -63,7 +63,7 @@ That is a legitimate result (JR, 2026-11-09).
 5. **Ask JR** for the PC: "Supersim tuning run `<run>` takes the PC's screen and keyboard. Each iteration builds a mod, relaunches Madden with Mu Tune and sims a season: about 20–30 min each, up to N iterations. Minimize Claude or move it to another monitor. OK to start?" Wait for a yes in this conversation.
 6. **Run**: `.venv/bin/python3 -m engines.tuning.supersim_loop --run <run> --space <space.json> --max-iters N [--repeats 2]`.
    - Use `--repeats 2` or `3` when one season is too noisy (R6). Measure the noise first: run two baselines and compare their scores.
-   - `--dry-run` prints the next change only.
+   - `--dry-run` writes the recipe the next iteration would build (base ops + tuned fields) to `data/mod_builds/mu_tune_<run>/recipe.json` and prints its op counts; it touches no game, save or harness.
    - Run it in the background.
 7. **Report after every iteration.** Each line of `data/tuning/runs/<run>/log.jsonl` is one iteration. Tell JR:
    - the change (field, old value to new value);

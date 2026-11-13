@@ -8,14 +8,21 @@ Tunes Madden's own supersim data (ebx under football/attribsys/data/supersim_*, 
 at a time, each iteration a mod, a simulated season on a fresh clone of the baseline save, and a score against the
 real-NFL targets (engines/tuning/compare.py). Lower scores are better.
 
-The search space is a JSON file written after `MmcHarness ebx-dump` on the supersim assets (R4):
+The search space is a JSON file, its values read from the **applied** pack (docs/reference/P4_04_SABOS_VALUES.md),
+not from `MmcHarness ebx-dump` (which reads the game's own `Data` folder):
   {"fields": [{"asset": "football/attribsys/data/supersim_...", "path": "<field path from ebx-dump>",
-               "start": <the game's current value>, "step": <first step>, "min": <lo>, "max": <hi>}, ...]}
+               "start": <the game's current value>, "step": <first step>, "min": <lo>, "max": <hi>}, ...],
+   "base_ops": [{"asset": "<one of the fields' assets>", "path": "<field>", "value": <the applied value>}, ...]}
+
+`base_ops` are fixed, never searched. mod_builder sets a field from the game's own `Data`, and a mod that writes one
+field of an asset replaces the whole asset, so every scalar field the installed pack changes in an asset the
+search touches must ride along, or the first iteration silently reverts it to vanilla (P4-04 F1).
 
 iteration(run_dir, change) runs one iteration, every Madden-touching step through a CLI (subprocess; `runner`
 replaces subprocess.run in tests):
-  1. state.json + change -> data/mod_builds/<slug>/recipe.json: one `ebx-set` op per field at its current value
-     (the baseline sets every field to its start value), slug mu_tune_<run>, title "Mu Tune <run>"
+  1. state.json + change -> data/mod_builds/<slug>/recipe.json: one `ebx-set` op per base_op at its fixed value,
+     then one per field at its current value (the baseline sets every field to its start value; the P4-04 space
+     gives 81 fixed + 8 tuned = 89 ops), slug mu_tune_<run>, title "Mu Tune <run>"
   2. python3 -m tools.mod_builder build <slug>; python3 -m tools.mod_builder install <slug> --pack "Mu Tune"
   3. per repeat (R6: average 2-3 seasons when one is too noisy):
        python3 -m tools.madden_pilot clone-save --from <base> --to CAREER-TUNE-<run>   (a fresh week-1 copy)
@@ -37,6 +44,8 @@ next_change(log, fields) picks the next change from the log alone:
 run() refuses to start unless `MmcHarness.exe info` says ebx_readable: true (the Madden 27 key must be entered once
 in MMC Editor; MOD_BUILDING.md §3), then runs the baseline (if the log is empty) and iterations until the stop rule,
 --max-iters, or a STOP file in the run folder (JR says stop).
+--dry-run writes the recipe the next iteration would build, base_ops included, and reports its op counts; it touches
+no game, save or harness.
 """
 import argparse
 import json
@@ -62,7 +71,7 @@ NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 
 
 class Refused(RuntimeError):
-    """The loop won't start (ebx not readable, bad run name or base save)."""
+    """The loop won't start (ebx not readable, bad run name, base save or space, a recipe that won't validate)."""
 
 
 class StepFailed(RuntimeError):
@@ -166,15 +175,33 @@ def _builds_root():
     return builds_dir()
 
 
-def write_recipe(run, values, fields, builds_root=None):
+def _recipe_ops(values, fields, base_ops):
+    """The recipe's ops: the fixed base_ops first, then one per tuned field. Raises Refused on a malformed base op."""
+    ops = []
+    for i, op in enumerate(base_ops or []):
+        missing = [k for k in ("asset", "path", "value") if k not in op]
+        if missing:
+            raise Refused(f"base_ops[{i}] is missing {', '.join(missing)}: {op!r}")
+        ops.append({"op": "ebx-set", "asset": op["asset"], "path": op["path"], "value": op["value"]})
+    ops += [{"op": "ebx-set", "asset": f["asset"], "path": f["path"], "value": values[_key(f)]}
+            for f in fields]
+    return ops
+
+
+def write_recipe(run, values, fields, base_ops=None, builds_root=None):
+    """Writes the iteration's recipe (fixed base_ops + the tuned fields) and returns (slug, path)."""
+    from tools.mod_builder import recipe as recipe_mod     # lazy: only the live loop needs the builder
     slug = slug_for(run)
     folder = os.path.join(builds_root or _builds_root(), slug)
-    os.makedirs(folder, exist_ok=True)
     recipe = {"slug": slug, "title": f"Mu Tune {run}", "author": "JR (Project Mu)", "version": "1.0",
               "category": "Gameplay", "route": "harness",
-              "description": f"Supersim tuning run {run} (engines/tuning/supersim_loop.py)",
-              "ops": [{"op": "ebx-set", "asset": f["asset"], "path": f["path"], "value": values[_key(f)]}
-                      for f in fields]}
+              "description": f"Supersim tuning run {run} (engines/tuning/supersim_loop.py): "
+                             f"{len(base_ops or [])} fixed ops + {len(fields)} tuned fields",
+              "ops": _recipe_ops(values, fields, base_ops)}
+    problems = recipe_mod.validate(recipe_mod.from_dict(recipe))
+    if problems:
+        raise Refused(f"the {slug} recipe does not validate: {'; '.join(problems)}")
+    os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "recipe.json")
     with open(path, "w") as fh:
         json.dump(recipe, fh, indent=2)
@@ -202,8 +229,8 @@ def _score_snapshot(snapshot_path, targets):
     return report
 
 
-def iteration(run_dir, change, *, fields=None, targets=None, runner=None, base_save=BASE_SAVE, to=DEFAULT_TO,
-              repeats=1, python=None, builds_root=None, saves_dir=None):
+def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runner=None, base_save=BASE_SAVE,
+              to=DEFAULT_TO, repeats=1, python=None, builds_root=None, saves_dir=None):
     """Runs one iteration (change None = the baseline) and appends it to <run_dir>/log.jsonl. Returns the entry."""
     runner = runner or subprocess.run
     python = python or sys.executable
@@ -211,6 +238,7 @@ def iteration(run_dir, change, *, fields=None, targets=None, runner=None, base_s
     run = os.path.basename(os.path.normpath(run_dir))
     cfg = _load_json(os.path.join(run_dir, "config.json"), {})
     fields = fields if fields is not None else cfg.get("fields", [])
+    base_ops = base_ops if base_ops is not None else cfg.get("base_ops", [])
     if targets is None:
         targets = _load_json(cfg.get("targets") or _default_targets(), None)
         if targets is None:
@@ -224,7 +252,7 @@ def iteration(run_dir, change, *, fields=None, targets=None, runner=None, base_s
     it_dir = os.path.join(run_dir, f"iter_{n:03d}")
     os.makedirs(it_dir, exist_ok=True)
     t0 = time.time()
-    slug, recipe = write_recipe(run, values, fields, builds_root)
+    slug, recipe = write_recipe(run, values, fields, base_ops=base_ops, builds_root=builds_root)
     save = TUNE_PREFIX + run
     _run_cmd(runner, [python, "-m", "tools.mod_builder", "build", slug], "mod build")
     _run_cmd(runner, [python, "-m", "tools.mod_builder", "install", slug, "--pack", PACK], "mod install")
@@ -279,8 +307,8 @@ def _default_targets():
     return T.default_path()
 
 
-def run(name, fields, *, max_iters=20, base_save=BASE_SAVE, to=DEFAULT_TO, repeats=1, targets_path=None,
-        runner=None, check_ebx=None, report=print, runs_dir=None, **kw):
+def run(name, fields, *, base_ops=None, max_iters=20, base_save=BASE_SAVE, to=DEFAULT_TO, repeats=1,
+        targets_path=None, runner=None, check_ebx=None, report=print, runs_dir=None, **kw):
     """Checks ebx, then runs the baseline and iterations until the stop rule, max_iters, or a STOP file."""
     if not NAME_RE.match(name or ""):
         raise Refused(f"bad run name {name!r} (letters, digits, - and _)")
@@ -296,8 +324,8 @@ def run(name, fields, *, max_iters=20, base_save=BASE_SAVE, to=DEFAULT_TO, repea
     run_dir = os.path.join(runs_dir or RUNS_DIR, name)
     os.makedirs(run_dir, exist_ok=True)
     with open(os.path.join(run_dir, "config.json"), "w") as fh:
-        json.dump({"fields": fields, "base_save": base_save, "to": to, "repeats": repeats,
-                   "targets": targets_path}, fh, indent=1)
+        json.dump({"fields": fields, "base_ops": base_ops or [], "base_save": base_save, "to": to,
+                   "repeats": repeats, "targets": targets_path}, fh, indent=1)
     done = []
     for _ in range(max_iters):
         if os.path.exists(os.path.join(run_dir, "STOP")):
@@ -308,11 +336,29 @@ def run(name, fields, *, max_iters=20, base_save=BASE_SAVE, to=DEFAULT_TO, repea
         if change is None:
             report("stop rule: no 2% gain over the last 3 tries")
             break
-        entry = iteration(run_dir, change, fields=fields, targets=targets, runner=runner, base_save=base_save, to=to,
-                          repeats=repeats, **kw)
+        entry = iteration(run_dir, change, fields=fields, base_ops=base_ops, targets=targets, runner=runner,
+                          base_save=base_save, to=to, repeats=repeats, **kw)
         done.append(entry)
         report(format_entry(entry))
     return {"run_dir": run_dir, "iterations": done, "state": search_state(read_log(run_dir), fields)}
+
+
+def dry_run(run, fields, base_ops=None, *, runs_dir=None, builds_root=None):
+    """Writes the next iteration's recipe (iteration 0 when the log is empty) without touching Madden.
+
+    The old --dry-run printed next_change only, which never showed the fixed base_ops: the point of this is the
+    recipe iteration 0 would build, so `ops` is len(base_ops) + len(fields) and the ops are on disk, validated.
+    """
+    log = read_log(os.path.join(runs_dir or RUNS_DIR, run))
+    change = next_change(log, fields)
+    values = dict(search_state(log, fields)["values"])
+    if change and not change.get("baseline"):
+        values[change["key"]] = change["value"]
+    slug, path = write_recipe(run, values, fields, base_ops=base_ops, builds_root=builds_root)
+    with open(path) as fh:
+        written = json.load(fh)["ops"]
+    return {"change": change, "slug": slug, "recipe": path, "base_ops": len(base_ops or []),
+            "tuned_ops": len(fields), "ops": len(written)}
 
 
 def format_entry(e):
@@ -327,24 +373,32 @@ def format_entry(e):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Supersim tuning loop (needs the Madden 27 key, the pilot and JR's yes)")
     ap.add_argument("--run", required=True, help="run name; the save is CAREER-TUNE-<run>")
-    ap.add_argument("--space", required=True, help='JSON {"fields": [{asset, path, start, step, min, max}]}')
+    ap.add_argument("--space", required=True,
+                    help='JSON {"fields": [{asset, path, start, step, min, max}], "base_ops": [{asset, path, value}]}')
     ap.add_argument("--max-iters", type=int, default=20)
     ap.add_argument("--from", dest="base_save", default=BASE_SAVE)
     ap.add_argument("--to", default=DEFAULT_TO)
     ap.add_argument("--repeats", type=int, default=1, help="seasons simmed per iteration (R6)")
     ap.add_argument("--targets", help="targets JSON (default data/tuning/targets_2015_2025.json)")
-    ap.add_argument("--dry-run", action="store_true", help="print the next change only")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="write the next iteration's recipe (fixed base_ops + tuned fields) and print what it holds")
     args = ap.parse_args(argv)
-    fields = _load_json(args.space, {}).get("fields", [])
+    space = _load_json(args.space, {})
+    fields = space.get("fields", [])
+    base_ops = space.get("base_ops", [])
     if not fields:
         print(f"no fields in {args.space}", file=sys.stderr)
         return 2
     if args.dry_run:
-        print(json.dumps(next_change(read_log(os.path.join(RUNS_DIR, args.run)), fields)))
+        try:
+            print(json.dumps(dry_run(args.run, fields, base_ops)))
+        except Refused as e:
+            print(f"refused: {e}", file=sys.stderr)
+            return 3
         return 0
     try:
-        out = run(args.run, fields, max_iters=args.max_iters, base_save=args.base_save, to=args.to,
-                  repeats=args.repeats, targets_path=args.targets)
+        out = run(args.run, fields, base_ops=base_ops, max_iters=args.max_iters, base_save=args.base_save,
+                  to=args.to, repeats=args.repeats, targets_path=args.targets)
     except (Refused, StepFailed) as e:
         print(f"refused: {e}" if isinstance(e, Refused) else f"stopped: {e}", file=sys.stderr)
         return 3

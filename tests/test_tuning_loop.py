@@ -258,6 +258,89 @@ def test_one_mocked_iteration_end_to_end(tmp_path):
     assert os.path.exists(os.path.join(out["run_dir"], "state.json")) and len(reports) == 2
 
 
+# ---------- supersim_loop: the fixed base_ops (P4-04 F1) ----------
+
+BASE_OPS = [{"asset": "football/attribsys/data/supersim_a", "path": "Pass.Playbook", "value": 0},
+            {"asset": "football/attribsys/data/supersim_b", "path": "Run.Weight", "value": 1}]
+P4_SPACE = os.path.join(S.ROOT, "data", "p4", "space.json")
+P4_READ = os.path.join(S.ROOT, "data", "p4", "sabos_supersim_read.json")
+
+
+def test_write_recipe_puts_the_fixed_base_ops_before_the_tuned_fields(tmp_path):
+    """A mod that sets one field of an asset writes the whole asset, so the space's fixed ops must be in it."""
+    from tools.mod_builder import recipe as R
+    values = {S._key(f): f["start"] for f in FIELDS}
+    slug, path = S.write_recipe("unit", values, FIELDS, base_ops=BASE_OPS, builds_root=str(tmp_path))
+    assert slug == "mu_tune_unit"
+    assert R.validate(R.load_recipe(path)) == []
+    recipe = json.loads(open(path).read())
+    assert recipe["ops"] == [{"op": "ebx-set", "asset": "football/attribsys/data/supersim_a",
+                              "path": "Pass.Playbook", "value": 0},
+                             {"op": "ebx-set", "asset": "football/attribsys/data/supersim_b",
+                              "path": "Run.Weight", "value": 1},
+                             {"op": "ebx-set", "asset": "football/attribsys/data/supersim_a",
+                              "path": "Run.Chance", "value": 1.0},
+                             {"op": "ebx-set", "asset": "football/attribsys/data/supersim_b",
+                              "path": "Pass.Chance", "value": 10}]
+
+
+def test_write_recipe_refuses_a_malformed_base_op_and_writes_nothing(tmp_path):
+    values = {S._key(f): f["start"] for f in FIELDS}
+    with pytest.raises(S.Refused, match=r"base_ops\[0\] is missing value"):
+        S.write_recipe("unit", values, FIELDS, base_ops=[{"asset": "a", "path": "p"}], builds_root=str(tmp_path))
+    assert not (tmp_path / "mu_tune_unit").exists()
+
+
+@pytest.mark.skipif(not (os.path.exists(P4_SPACE) and os.path.exists(P4_READ)),
+                    reason="P4-04's space and read live in data/p4, which is git-ignored")
+def test_the_p4_04_space_carries_every_untuned_sabos_diff_as_a_fixed_op(tmp_path):
+    """81 fixed + 8 tuned = 89: the four assets the space touches carry every Sabos value, not just the tuned ones."""
+    from tools.mod_builder import recipe as R
+    space = json.load(open(P4_SPACE))
+    read = {a["asset"]: a for a in json.load(open(P4_READ))["assets"]}
+    fields, base_ops = space["fields"], space["base_ops"]
+    tuned = {(f["asset"], f["path"]) for f in fields}
+    assets = {f["asset"] for f in fields}
+    assert len(fields) == 8 and len(assets) == 4
+    assert len(base_ops) == 81 and len({(o["asset"], o["path"]) for o in base_ops}) == 81
+    expected = {(a, p) for a in assets for p in read[a]["diffs"] if p != "Name" and (a, p) not in tuned}
+    assert {(o["asset"], o["path"]) for o in base_ops} == expected
+    assert all(o["value"] == read[o["asset"]]["diffs"][o["path"]]["sabos"] for o in base_ops)
+    counts = {}
+    for o in base_ops:
+        name = o["asset"].rsplit("/", 1)[-1]
+        counts[name] = counts.get(name, 0) + 1
+    assert counts == {"supersim_pass_intercepted_chance": 31, "supersim_receiver_routes": 28,
+                      "supersim_pass_play": 17, "supersim_pass_rush_middle": 5}
+    out = S.dry_run("p404", fields, base_ops, runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "builds"))
+    assert (out["base_ops"], out["tuned_ops"], out["ops"]) == (81, 8, 89)
+    assert R.validate(R.load_recipe(out["recipe"])) == []
+    start = {(o["asset"], o["path"]): o["value"] for o in json.load(open(out["recipe"]))["ops"]}
+    assert all(start[(f["asset"], f["path"])] == f["start"] for f in fields)
+
+
+def test_an_iteration_records_and_writes_the_base_ops(tmp_path):
+    tpath = tmp_path / "t.json"
+    tpath.write_text(json.dumps({"meta": {}, "stats": {
+        "league.points_per_team_game": {"mean": 22.0, "lo": 21.0, "hi": 23.0, "n": 11}}}))
+
+    def runner(cmd, **kw):
+        if cmd[0] == "node":
+            with open(cmd[cmd.index("--out") + 1], "w") as f:
+                json.dump(_sim_snapshot(), f)
+        return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
+    out = S.run("unit", FIELDS, base_ops=BASE_OPS, max_iters=1, check_ebx=lambda: True, runner=runner,
+                targets_path=str(tpath), runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "b"),
+                python="py")
+    recipe = json.loads((tmp_path / "b" / "mu_tune_unit" / "recipe.json").read_text())
+    assert [o["path"] for o in recipe["ops"][:2]] == ["Pass.Playbook", "Run.Weight"]
+    assert recipe["ops"][0]["value"] == 0 and recipe["ops"][1]["value"] == 1
+    assert len(recipe["ops"]) == 4
+    config = json.loads((tmp_path / "runs" / "unit" / "config.json").read_text())
+    assert config["base_ops"] == BASE_OPS
+
+
 def test_a_failed_step_stops_the_iteration(tmp_path):
     def runner(cmd, **kw):
         return types.SimpleNamespace(returncode=1 if "sim-season" in cmd else 0, stdout="", stderr="refused")
