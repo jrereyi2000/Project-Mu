@@ -469,8 +469,8 @@ and merged but not re-checked after later changes.
 | P8-06b | Pick the model for the decision call sites | NOT FOUND |
 | P8-07 | Sample-read a live week's slate | NOT FOUND |
 | P8-08 | Inbox page visual check | PASS (re-walk 2026-11-12) |
-| P8-09 | Presser page visual check | PARTIAL (6 of 8 steps; no-comment / end not pressable) |
-| P8-10 | Trade Machine + League Talks visual check | NOT FOUND |
+| P8-09 | Presser page visual check | PASS (all 8 steps; no-comment / end pressed 2026-11-12) |
+| P8-10 | Trade Machine + League Talks visual check | PARTIAL (2 of 3; the 409 still unproven) |
 | P8-11 | Command Center layout sweep | NOT FOUND |
 | P8-12 | Boot straight into the game | PARTIAL |
 | P8-13 | Dynamic presentation mod — production integration | PARTIAL |
@@ -505,13 +505,20 @@ and merged but not re-checked after later changes.
 - **P8-08 / P8-09** — walked by `p8-08-walk` on 2026-11-12 (`ffacb880`, report §2.1/§3.1) against the disposable
   scratch franchise (`mu_scratch_p808`, `user_teams: ["CAR"]`, dropped after the walk). **P8-08 PASS**: 4 WAITING_JR
   threads, the tab count, a thread and its reply forms, and CHI refused with `CHI isn't one of your user teams (CAR)`.
-  **P8-09 PARTIAL**: 6 of 8 steps on the page (podium → start → pick → answer → review → edit → approve → published →
-  history links); `No comment` and `That's all, thanks` rendered but could not be pressed, because the cast's single
-  drafted round ran out after the first answer. Both rows' first pass was BLOCKED on the live franchise's empty
+  **P8-09 PASS (2026-11-12 23:02)**: `p8-09-presser` closed the two steps the first walk could not press, on a fresh
+  copy of the same fixture (report §9). `No comment` (`POST /press/65/answer {"no_comment":true}` 200) left the
+  session LIVE with a new round of hands, a second question was picked and `That's all, thanks`
+  (`POST /press/65/end` 200) took it to REVIEW with `end_reason = SUBJECT_ENDED`; review, edit (`PUT` 200), approve
+  (CLOSED), the published transcript and a read-only link to another published presser were all walked at 1440×900
+  and 900×900. **The earlier "multi-round script" premise was wrong**: only the first round is cast
+  (`_draft_first_round`), every later round is generated inside `answer_user` by `_run_round` (report §9.1). One
+  cast and 11 press calls, `gemini-3.8-flash`. Both rows' first pass was BLOCKED on the live franchise's empty
   registry, which `7d8c244f` fixed.
-- **P8-10 / P8-11** — NOT FOUND as closed checks: the browser artifact exists (report §4/§5 — the Trade Machine
-  package built and a published transcript read, the Command Center swept with two layout defects), but P8-10's 409
-  and P8-11's fixes are open. All four were open rows in `docs/FOLLOW_UPS.md`.
+- **P8-10 / P8-11** — P8-10 **PARTIAL (2 of 3)**: the browser artifact exists (report §4 — the Trade Machine package
+  built and a published transcript read) but its **409 was not exercised**: a successful open talk spends an
+  inbox-voice model call (`engines/inbox/scan.py:66` → `voice.compose`), so `p8-09-presser` left it for JR's word
+  (report §9.5). P8-11 is still open: the Command Center was swept with two layout defects, and its fixes are open.
+  All four were open rows in `docs/FOLLOW_UPS.md`.
 - **P8-12** — **PARTIAL**: `pipeline/game_launch.py` writes the game's pack and starts Madden through the MMC
   manager (`-launch <pack>`), and the pilot's `launch` job presses through the cold boot to a menu
   (`docs/reference/MADDEN_PILOT.md:112`). The item wants the route all the way to the **user's pregame/kickoff
@@ -566,7 +573,7 @@ P8-03 but have no row in this traceability table; and one ("Mid-season head-coac
 | 10 | Inbox page visual check | P8-08 | landed (re-walk 2026-11-12) |
 | 11 | Press cloud latency + constants | P1-10 | landed |
 | 12 | Press migration not applied | P1-01 / P1-04 | landed |
-| 13 | Presser page visual check | P8-09 | partial (no comment / end) |
+| 13 | Presser page visual check | P8-09 | landed (2026-11-12, report §9) |
 | 14 | `OPEN_PRESSER` navigation | P1-15 | landed |
 | 15 | Madden pilot live acceptance | P2-01 / P2-02 | landed (P2-01/02) |
 | 16 | Supersim tuning loop never run | P4-01…P4-04 | open |

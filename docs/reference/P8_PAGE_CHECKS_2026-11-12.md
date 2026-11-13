@@ -383,3 +383,133 @@ Helpers live in `lib.js`: viewport setup, the GET-only request guard (aborts and
 4. **P8-11 is swept and needs a fix pass** (F1 header overflow, F2 tab bar), which this lane may not do — no code fixes. F3/F4 are JR's design calls.
 
 No files outside `docs/reference/` and the four checklist rows were changed by this session; no database was written, no save touched, no PC claimed, no model spend.
+
+---
+
+## 9. P8-09 addendum — the two buttons the 21:5x walk could not press (`p8-09-presser`, 2026-11-12 22:47–23:02 EST) → **PASS**
+
+This section is the follow-up §3.4 asked for: **`No comment`** and **`That's all, thanks`**, pressed on the page
+against a fresh scratch franchise, at 1440×900 and 900×900. It corrects one claim in §3.4 (there is no "multi-round
+script" to look for) and leaves §3.1–§3.6 as written.
+
+**Where.** `http://127.0.0.1:8011/#franchise-game-center?team=CAR`; `tools/p8_scratch_franchise.sh up` at 22:47 EST
+copied `madden_mu2026` into a fresh `mu_scratch_p808` (216 tables), registry `/tmp/opencode/p808/franchises.json`
+(`user_teams: ["CAR"]`), second uvicorn on `:8011`. The built site (`Mu_Network/dist`) hardcodes its API host to
+`:8000`, so every request was rewritten to `:8011` and anything off-host aborted; **no request left for `:8000`**.
+
+**The copy is different from the one §3 used.** The live database now holds the played week 1 (`games` 1–16 all
+`COMPLETED`; **CAR 27–30 CHI**, a loss) and check-d's 32 conferences — so, unlike §3.5, **no score had to be
+fabricated**: the cast's facts come from the real box score.
+
+### 9.1 How hands and rounds are actually generated (corrects §3.4 / M-0980)
+
+There is no per-week script of N rounds, so no week can be chosen that "gives a presser two rounds". Read from
+`newsroom/press_room.py`:
+
+- `schedule_week` → `_draft_first_round` (`:1101`) drafts **exactly one** round, in one parallel model round, and
+  stores it in `press_conferences.patience->'drafts'` / `press_hands` round 1.
+- Every **later** round is produced inside `answer_user` (`:1372`): after the answer, `_run_round` (`:808`) polls the
+  reporters still in the room (not `done`, i.e. not two passes in a row), *keeping* a reporter's drafted hand when
+  that reporter did not ask the last question and the draft's `about` set does not intersect the question/answer's
+  (`PRESS_REPOLL = "changed"`). A round comes back empty only when every reporter either passes or is done.
+
+So a multi-round session is normal product behaviour that a single cast can reach; it is not something to cast for.
+The earlier walk's `RAN_OUT` after one answer was that fixture's room going quiet, not a ceiling of the engine.
+
+### 9.2 What was spent — one cast, 11 press calls
+
+| Step | Calls | In / out | Recorded in |
+|---|---|---|---|
+| `schedule_week(cur, 2026, 1)` narrowed to CAR's game 8 → conference **65** | 4 (3 reporters + 1 validation retry) | 141,551 / 507 | `press_conferences.calls` only (see below) |
+| the **No comment** answer's next round (2 reporters polled, 2 retries) | 4 | 141,718 / 582 | `llm_usage` 344–347, `source = press` |
+| the **approve** verdicts | 3 | 1,430 / 318 | `llm_usage` 348–350, `source = press` |
+| **total** | **11** | **284,699 / 1,407** | `gemini-3.8-flash`, conference 65 reads `calls = 11` |
+
+- **Fixture reset before the cast (scratch only).** The copy carried check-d's CAR conference (id 47, `CLOSED`), and
+  `schedule_week` is idempotent on `(game_id, team_id, subject)`; the copy's row was deleted (cascade to its
+  attendees/hands/turns) so the cast could insert a fresh `SCHEDULED` one. `press_cast.cast_week` was narrowed to
+  game 8 so no other game's rows were touched, and `_draft_first_round` ran only for a `USER` subject.
+- **Disclosure — the cast's 4 calls have no `llm_usage` row.** The cast ran from a script without `DATABASE_URL` on
+  the environment, so `db/llm_usage.py`'s fallback DSN (`dbname=madden`, which does not exist) swallowed the inserts;
+  `MeteredLLM`'s own counters still reached `press_conferences` (4 / 141,551 / 507), which is the number above. The
+  two later rounds ran inside the `:8011` server, which had `DATABASE_URL` set, so their 7 rows are in the copy.
+- **Nothing else spent.** No `llm_usage` row of any other source was written after the cast, and `news_feed` gained
+  no rows: the server was restarted once (same DB, same registry) with `NEWSROOM_AUTO_LOCAL_WAKEUP=0` so approving
+  the presser could not start an unrelated beat-swarm article run.
+
+### 9.3 The walk
+
+Order: **start → pick → No comment → pick → That's all, thanks → review → edit → approve → history links.** The
+brief's order (a typed answer, then no comment, then end) needs *three* continuation rounds; with one cast, and the
+previous walk's typed answer producing `RAN_OUT`, pressing **No comment on the first question** proved both target
+POSTs off one continuation round. The typed `Answer` POST is already PASS from §3.1, and the review/edit/approve
+half is walked again below.
+
+| Check | What the page showed | Verdict |
+|---|---|---|
+| Podium, LIVE | Game Center shows `POSTGAME PRESS CONFERENCE · LIVE` / Dave Canales / `Week 1 · CAR 27-30 CHI` + **GO TO THE PODIUM**; reopening the panel restores the room with `WHO HAS A HAND UP 2` (the cast drafted 2 hands: Beat_1, Beat_3; Beat_2 passed) | PASS |
+| Pick | `POST /press/65/pick {"agent_id":"Panthers_Beat_1"}` **200** → Alicia Gallagher's `QUESTION`, with **NO COMMENT · THAT'S ALL, THANKS · ANSWER** enabled | PASS |
+| **No comment** | `POST /press/65/answer {"turn_id":12,"no_comment":true}` **200** → the turn is recorded as `NO COMMENT` / `No comment.` / `YOUR WORDS`, the panel stays **LIVE**, and a new round appears: **`WHO HAS A HAND UP 2`** (Alicia `FOLLOW-UP · Picked 1×`, Grant `NOT PICKED YET`) | **PASS (first press of this button)** |
+| Second question | `POST /press/65/pick` **200** → the follow-up: *"Dave, with Bryce throwing two interceptions and losing a fumble, how do you evaluate his decision-making overall despite what he did with his legs?"* (`reply_to` the no-comment turn) | PASS |
+| **That's all, thanks** | `POST /press/65/end {}` **200** → status `REVIEW`, `end_reason = SUBJECT_ENDED`; the notice reads *"That's all. Read the transcript, edit your answers, then approve and publish."* | **PASS (first press of this button)** |
+| Review screen | `REVIEW AND PUBLISH`, the question, `Your answer / NO COMMENT / ON THE RECORD` in an editable box, the follow-up, **APPROVE AND PUBLISH** | PASS (1440 and 900) |
+| Edit | The no-comment line re-typed → **SAVE ANSWER** enables → `PUT /press/65/turns/13` **200**, the row shows `SAVED` | PASS |
+| Approve | `POST /press/65/approve` **200** → `CLOSED`; `Published · The coach ended it.`; transcript carries the edited words (`No comment on the details — the players answered it on the field…`, `YOUR WORDS`) | PASS |
+| History links | `THIS WEEK'S PRESS ROOM · READ-ONLY`, `OPPONENT'S PRESSER` (CHI, `SCHEDULED`), and one live link **`MIA · Jeff Hafley — PUBLISHED · RAN OUT OF QUESTIONS`**. Clicking it opens the read-only conference (§4.3's "published transcript" case, on this fixture); `BACK TO YOUR PRESSER` returns | PASS (no longer the empty case) |
+| After publishing | **Close** → 0 `.gc-podium`; a reload → 0 `.gc-podium` (T3, §3.3, reproduced on the current build) | PASS, finding unchanged |
+
+**API** — every request the page made returned **200** on `:8011`: reads (`/overview`, `/game-center`, `/press`,
+`/press/history?season=2026&week=1`), then `start`, `pick`, `answer {"no_comment":true}`, `pick`, `end`,
+`PUT /turns/13`, `approve`. No console error and no page error; `scrollWidth === innerWidth` at **1440 and 900 in all
+seven states** (podium, hands, question, review, edited, published, read-only). The only blocked requests were
+off-site assets (Google Fonts and the 32 ESPN team logos), which the walk aborts by design.
+
+**One capture gap, disclosed:** the browser harness did not record the `/answer` response body (its `response` event
+did not surface for that call); the call's effect was read back instead — `GET /press` returned `LIVE`, `hands: 2`,
+`turns: [QUESTION 12, NO_COMMENT 13]`, and `press_turns` row 13 is `NO COMMENT` / `source USER`.
+
+### 9.4 Findings this walk adds (not fixed here)
+
+1. **The wakeup flag itself is a lie, not just the notice — `server/press_api.py:110`.** `_start_close_and_wakeup`
+   returns `True, True` unconditionally, so `wakeup_started` is `true` even when `maybe_start_team_wakeup` refused
+   (here: `NEWSROOM_AUTO_LOCAL_WAKEUP=0`; no article, no non-press model row). The frontend fix in M-0979 T2
+   (`approveNotice`) can only be right if the server reports the real answer; the fix should thread
+   `maybe_start_team_wakeup`'s boolean back (it runs in the daemon thread, so the response needs a shared result or
+   the flag should stop being claimed). The page still said *"the beat writers' wakeup are running"* here.
+2. **T3 reproduced on the current build** (§3.3): a published presser leaves the Command Center, 0 `.gc-podium`
+   after Close and after reload. The design fix is JR's (`PRESSER_HISTORY_PLAN`).
+3. Low, for the record: the answer round polled 2 reporters and made 4 calls (two were validation retries), so a
+   "one more round" is up to 4 press calls, not 2; and the round after a **No comment** is the cheapest way to keep a
+   room alive — no coach call is made for a no-comment answer (`_answer_user`, `:917`).
+
+### 9.5 P8-10 was not advanced (no model spend allowed)
+
+The 409 needs one successful `POST /franchise/CAR/inbox` (`kind: GM_TALK`) first, and that path spends an inbox-voice
+model call: `engines/inbox/scan.py:66 start_thread` → `open_thread` → `voice.compose(..., llm=voice.default_llm())`
+writes the GM's opening message. That is outside the one press cast JR approved for this session, and no `GM_TALK`
+thread exists in the copy to collide with, so the conflict note was **not** exercised. P8-10 stays ◐ with the 409 as
+its only open step (the package builder and a published transcript remain verified, §4).
+
+### 9.6 Fixture, spend and cleanup — for the record
+
+```text
+$ tools/p8_scratch_franchise.sh drop
+stopped :8011 (pid 2230853)
+dropped mu_scratch_p808
+$ ss -ltn | grep ":8011 "                 -> nothing listening on :8011
+$ ps -eo args | grep "uvicorn server.api:app.*8011" -> none
+$ select count(*) from pg_database where datname like 'mu_scratch_p808%' -> 0
+$ tools/p8_scratch_franchise.sh status
+db:       mu_scratch_p808 (missing)
+server:   not running
+```
+
+`madden_mu2026` after the walk, unchanged from 22:46: `games` 272, `press_conferences` 32, `press_turns` 11,
+`press_hands` 8, `llm_usage` 343, `inbox_threads` 5, `controlled_personas` 1, `gm_trade_negotiations` 0. The live
+registry `data/franchises.json` was not written (`sha256 1769903a1db0…2cbf`, the same before and after). No save, no
+PC, no Madden.
+
+**Evidence** (git-ignored, `/tmp/opencode/p8-09-presser/`): `evidence.json` (part 1: podium → start → pick → No
+comment), `evidence2.json` (part 2: pick → end → edit → approve → history), `final-fixture-state.txt` (conference 65,
+its turns/hands/attendees, the 7 `llm_usage` rows), `cast.py`, `walk.js`, `walk2.js`, and 24 PNGs —
+`01`–`10` the first half and `1001`–`1014` the second, each state at `-1440x900` and `-900x900`.
