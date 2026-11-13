@@ -2,7 +2,8 @@
 
 **Written:** 2026-11-13
 **Author:** Gemini 4 Hydrogen (`gemini-4-hydrogen-high`)
-**Status:** approved by JR (2026-11-13); building, wave 1 of 3 (DeepSeek `/execute-plan`, label `build-pilot-step-advance`)
+**Status:** approved by JR (2026-11-13); **built** — all three waves landed (DeepSeek `/execute-plan`, label `build-pilot-step-advance`: `627df16e`/`f18c0e6b` wave 0, `a1674d52` wave 1, `b7ba0be1`/`8dec3439` wave 2, docs follow-up `381e7596`)
+- **As built (U2, `f18c0e6b`):** `SUPERSIM_MENU` matches on **any one** intact cue (JUMP FORWARD, CUSTOM PLAY OPTIONS, SIM SETTINGS, CHANGE SPEED) and does **not** require `CANCEL SIM` or `SPEED: FAST` — no captured static menu shows `CANCEL SIM`, and both also appear on the play-call screen during sim playback, where naming `SUPERSIM_MENU` would be wrong; the jump-forward rows (change of possession / next quarter / end of game) are in `none`, so the two screens cannot collide. `screens.extract_clock` returns the §2.1 `clock` object (`quarter`, `clock`, `quarter_num`, `seconds`, `source`) and U3 maps its four fields onto `read_game_clock`'s contract; `extract_time_words` returns `{"text","row","cx"}` dicts. The plan's cited `drive/steps/0004_UNKNOWN.json` had been overwritten by later runs, so the tests carry both that file's current line set and the surveyed probe-overlay line set.
 
 ---
 
@@ -320,3 +321,8 @@ Approved as written with recommendations (**D1 = A**, **D2 = A**, **D3 = A**, **
 
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
+| U1 `step-core` | 0 | `pilot-step-core` | `—` | merged | `727797f8` (`627df16e`) |
+| U2 `ocr-catalog` | 0 | `pilot-ocr-catalog` | `/tmp/opencode/pilot-ocr-catalog` | merged | `f18c0e6b` |
+| U3 `jobs-cli` | 1 | `—` (direct on `main`) | `—` | landed | `a1674d52`, docs follow-up `381e7596` |
+| U4 `caller-compat` | 2 | `—` (direct on `main`) | `—` | landed | `b7ba0be1` |
+| U5 `pilot-docs` | 2 | `—` (direct on `main`) | `—` | landed | `8dec3439`, docs follow-up `381e7596` |
