@@ -199,12 +199,12 @@ def run_cycle(monkeypatch, tmp_path, *, tree="off", owner_hiring="off", owner_me
     monkeypatch.setattr(octx, "feature_mode",
                         lambda c, f: {"owner_hiring": owner_hiring, "owner_meddling": owner_meddling}.get(f, "off"))
     if broken_owner_profiles:
-        def malformed(directory=None):
+        def malformed(directory=None, *, skipped=None):
             raise ValueError("malformed owner profile file")
         monkeypatch.setattr(octx, "owner_views", malformed)
         monkeypatch.setattr(octx, "team_owner_views", real_team_owner_views)
     else:
-        monkeypatch.setattr(octx, "team_owner_views", lambda c, exclude=(): {1: view} if view else {})
+        monkeypatch.setattr(octx, "team_owner_views", lambda c, exclude=(), skipped=None: {1: view} if view else {})
     monkeypatch.setattr(octx, "vetoes_used", lambda c, s, t: 0)
     monkeypatch.setattr(octx, "record_decision", lambda c, **kw: decisions.append(kw))
     if meddle is not None:

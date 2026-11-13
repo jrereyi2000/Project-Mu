@@ -68,26 +68,36 @@ def feature_mode(cur, feature) -> str:
     return mode if mode in MODES else 'off'
 
 
-def owner_views(directory=None) -> dict:
+def owner_views(directory=None, *, skipped=None) -> dict:
     """{abbr: {key, team, name, traits, sliders}} for every reviewed owner profile; drafts and unreadable files
-    are left out (that team's owner is neutral)."""
+    are left out (that team's owner is neutral). When `skipped` is a list, every profile that fails to build is
+    appended as `(team_or_file, kind, reason)` — `malformed` for a reviewed (approved/edited) file that fails to
+    build (a data error), `draft` for one that is not reviewed (the documented neutral-owner skip). Drafts stay
+    silent to callers that only surface `malformed` entries, so the reason is left as a trace without deciding
+    fail-soft versus fail-loud (audit F3 / R1 of 7e4be81)."""
     from personality import owner_profiles as op
+    from personality import coach_profiles as cp
     out = {}
     for doc in op.load_profiles(directory or op.PROFILE_DIR):
+        team = str(doc.get('team') or '').upper()
+        label = team or str(doc.get('_file') or '?')
         try:
             values = op.core_initial_values(doc)
-        except Exception:  # noqa: BLE001 - not reviewed or malformed: neutral owner
+        except Exception as exc:  # noqa: BLE001 - not reviewed or malformed: neutral owner
+            if skipped is not None:
+                review = (doc.get('review') or {}).get('status')
+                kind = 'malformed' if review in cp.REVIEWED else 'draft'
+                skipped.append((label, kind, f'{type(exc).__name__}: {exc}'))
             continue
-        team = str(doc.get('team') or '').upper()
         if team:
             out[team] = {'key': doc.get('key'), 'team': team, 'name': doc.get('name'),
                          'traits': list(values['traits']), 'sliders': dict(values['sliders'])}
     return out
 
 
-def team_owner_views(cur, *, exclude=(), views=None) -> dict:
+def team_owner_views(cur, *, exclude=(), views=None, skipped=None) -> dict:
     """{team_id: owner view} for teams with a reviewed owner profile, without the team ids in `exclude`."""
-    views = owner_views() if views is None else views
+    views = owner_views(skipped=skipped) if views is None else views
     cur.execute('SELECT id, abbreviation FROM teams WHERE abbreviation IS NOT NULL')
     skip = set(exclude or ())
     return {tid: views[str(abbr).upper()] for tid, abbr in cur.fetchall()
@@ -106,10 +116,14 @@ def user_team_ids(cur) -> set:
         return set()
 
 
-def patience_terms(cur, *, views=None) -> dict:
-    """{team_id: {hot_seat_line_scale, min_tenure_delta}} for CPU teams with a reviewed owner."""
+def patience_terms(cur, *, views=None, skipped=None) -> dict:
+    """{team_id: {hot_seat_line_scale, min_tenure_delta}} for CPU teams with a reviewed owner.
+
+    `skipped` threads owner_context.owner_views' skip list, so a reviewed-but-malformed profile leaves a trace
+    through the hot seats without changing their fail-soft/fail-loud behaviour (audit N1 of 7e4be81): an
+    unparseable file still raises from load_profiles exactly as before."""
     from engines import owner_policy as op
-    by_team = team_owner_views(cur, exclude=user_team_ids(cur), views=views)
+    by_team = team_owner_views(cur, exclude=user_team_ids(cur), views=views, skipped=skipped)
     return {tid: op.patience(v) for tid, v in by_team.items()}
 
 

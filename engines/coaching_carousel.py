@@ -436,15 +436,26 @@ def godfather_owner_views(cur, *, exclude=(), owners=None, log=None, warnings=No
     statement left the Postgres transaction in `InFailedSqlTransaction` and killed the cycle anyway (audit F2). A
     missing `teams` table, a malformed profile file or any other failure leaves `{}` — the gate shuts rather than
     aborting the cycle — and is logged through `log` and appended to `warnings` (audit F3), so an all-off league
-    that shuts the gate leaves a trace. Off and shadow still decide identically.
+    that shuts the gate leaves a trace. A reviewed-but-malformed profile file drops only its own team and, through
+    the `skipped` list, is surfaced here as its own warning line (drafts stay silent) — audit F3 / R1 of 7e4be81.
+    Off and shadow still decide identically.
     """
     if owners:
         return owners
     try:
         from engines import owner_context as octx
         cur.execute("SAVEPOINT godfather_owner_views")
-        views = octx.team_owner_views(cur, exclude=exclude)
+        skipped = []
+        views = octx.team_owner_views(cur, exclude=exclude, skipped=skipped)
         cur.execute("RELEASE SAVEPOINT godfather_owner_views")
+        for team_or_file, kind, reason in skipped:
+            if kind != "malformed":
+                continue
+            note = (f"godfather: owner profile {team_or_file} skipped ({reason}); that owner is neutral")
+            if warnings is not None:
+                warnings.append(note)
+            if log:
+                log(f"  {note}")
         return views
     except Exception as exc:  # noqa: BLE001 - the gate never fails a hiring cycle
         try:

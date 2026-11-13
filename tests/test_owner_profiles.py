@@ -219,6 +219,57 @@ def test_coach_kind_is_still_the_default(tmp_path, capsys):
     assert deepcopy(profile())['key'] == 'owner:CAR'
 
 
+# ---------------------------------------------------- 32 real files (owner_views R1, audit 7e4be81) ----------
+
+def test_all_32_real_persona_files_validate_and_reviewed_build():
+    """Every `newsroom/config/owner_personas/*.json` (the _TEMPLATE.json is underscore-prefixed and skipped)
+    validates, and each approved/edited file also builds through core_initial_values — so a broken reviewed
+    file fails the suite at commit time instead of silently dropping a team from owner_views (audit R1)."""
+    docs = op.load_profiles()
+    real = [d for d in docs if d.get('review', {}).get('status') in cp.REVIEWED]
+    assert len(docs) == 32, [d.get('_file') for d in docs]
+    for doc in docs:
+        assert op.validate_profile_file(doc) == [], doc.get('_file')
+    for doc in real:
+        op.core_initial_values(doc)   # must not raise
+    assert len(real) == 32, 'all 32 real owner profiles must be reviewed'
+
+
+def test_owner_views_skipped_marks_reviewed_malformed_and_drafts(tmp_path):
+    """owner_views(directory, skipped=s) keeps the good teams, drops a broken reviewed file and records it as
+    `malformed`, and records a draft as `draft` (both with the reason) — while a draft produces no `malformed`
+    entry, so a caller that only surfaces malformed ones stays silent on drafts (audit R1)."""
+    from engines import owner_context as octx
+    ok = profile()                                   # approved CAR
+    broken = profile()
+    broken['_file'] = 'CLE.json'
+    broken['key'] = 'owner:CLE'
+    broken['team'] = 'CLE'
+    broken['seed_ref'] = dict(profile('draft')['seed_ref'], team='CLE')
+    broken['name'] = 'Jimmy Haslam'
+    del broken['trait_evidence']                     # reviewed but fails to build
+    draft = profile('draft')
+    draft['_file'] = 'XXX.json'
+    draft['key'] = 'owner:XXX'
+    draft['team'] = 'XXX'
+    draft['seed_ref'] = dict(profile('draft')['seed_ref'], team='XXX', name='X Owner')
+    draft['name'] = 'X Owner'
+    for fn, d in (('CAR.json', ok), ('CLE.json', broken), ('XXX.json', draft)):
+        (tmp_path / fn).write_text(json.dumps(d, indent=2))
+
+    skipped = []
+    views = octx.owner_views(str(tmp_path), skipped=skipped)
+    assert list(views) == ['CAR']
+    malformed = [s for s in skipped if s[1] == 'malformed']
+    drafts = [s for s in skipped if s[1] == 'draft']
+    assert len(malformed) == 1 and malformed[0][0] == 'CLE'
+    assert 'trait_evidence' in malformed[0][2] and 'KeyError' in malformed[0][2]
+    assert len(drafts) == 1 and drafts[0][0] == 'XXX' and drafts[0][1] == 'draft'
+
+    # without a `skipped` list nothing changes (the existing callers stay silent)
+    assert list(octx.owner_views(str(tmp_path))) == ['CAR']
+
+
 # ------------------------------------------------- v2 schema (INFERRED_SLIDERS_AND_FOCUS_PLAN.md §2.1, §4) ---
 
 def test_owner_v2_validates_and_overlays():

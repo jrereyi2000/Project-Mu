@@ -387,3 +387,47 @@ def test_a_missing_owner_profile_is_neutral(monkeypatch):
     assert record["offer"] is False and "owner" in record["blockers"]
     assert record["owner"]["traits"] == [] and record["owner"]["missing"] == ["DEEP_POCKETS", "HEADLINE_HUNTER"]
 
+
+def test_godfather_surfaces_a_reviewed_malformed_profile_as_a_warning(monkeypatch):
+    """R1 of 7e4be81: a reviewed-but-malformed profile that team_owner_views drops is surfaced as its own warning
+    line in godfather_owner_views, while a draft stays silent. (The whole-read failure's warning is the F3 path
+    already tested above; this is the per-profile skip.)"""
+    from engines import owner_context as octx
+    conn = _godfather_db()
+    cur = FakeCursor(conn)
+    view = _owner(conn, "CAR")
+
+    def skipped_view(cur, *, exclude=(), skipped=None):
+        skipped.append(("CLE", "malformed", "KeyError: 'trait_evidence'"))
+        skipped.append(("XXX", "draft", "ValueError: owner:XXX: only approved or edited profiles"))
+        return {1: view}
+
+    monkeypatch.setattr(octx, "team_owner_views", skipped_view)
+    warnings, logged = [], []
+    views = cc.godfather_owner_views(cur, exclude=set(), log=logged.append, warnings=warnings)
+    assert views == {1: view}
+    assert warnings == ["godfather: owner profile CLE skipped (KeyError: 'trait_evidence'); "
+                        "that owner is neutral"]
+    assert logged == ["  " + warnings[0]]
+
+
+def test_patience_terms_threads_the_skipped_trace_without_taking_fail_soft_or_loud(monkeypatch):
+    """N1 of 7e4be81: patience_terms accepts and threads the `skipped` list, so a reviewed-but-malformed profile
+    leaves a trace through the hot seats without changing their behaviour — drafts stay silent, an unparseable file
+    still raises from load_profiles exactly as before (JR's Q2 decides soft vs loud, untouched here)."""
+    from engines import owner_context as octx
+    conn = _godfather_db()
+    cur = FakeCursor(conn)
+
+    def raising(cur, *, exclude=(), views=None, skipped=None):
+        raise ValueError("malformed owner profile file")
+
+    skipped = []
+    monkeypatch.setattr(octx, "team_owner_views", raising)
+    try:
+        octx.patience_terms(cur, skipped=skipped)      # the loud side is unchanged
+        raise AssertionError("an unparseable file must still raise (loud side untouched)")
+    except ValueError:
+        pass
+    assert skipped == []                               # nothing was silently swallowed
+
