@@ -1,7 +1,15 @@
 # Close-out status inventory — what exists in the repo today
 
 **Written 2026-11-12 by `deepseek-v4.1-flash (closeout-survey)`**, against `main` at `9278242`.
-**Source:** [`docs/CLOSE_OUT_CHECKLIST.md`](../CLOSE_OUT_CHECKLIST.md) (588 lines, P0–P9, Appendices A–C).
+**Source:** [`docs/CLOSE_OUT_CHECKLIST.md`](../CLOSE_OUT_CHECKLIST.md) (666 lines on 2026-11-13, P0–P9, Appendices A–C).
+
+**Brought current 2026-11-13 by `deepseek-v4.1-flash (fix-closeout-docs-b)`**, against the checklist as it stood
+that morning (board M-1162 item 4, `B-2`). The checklist is the authority; this file is the inventory. This pass had
+**no database, no PC and no test run**, so every changed row names either the commit I read or the checklist
+measurement it rests on, and a row it could not verify that way was left alone. What changed: P8-11, P8-12, P8-16
+and P8-17 (tonight's close-out), P1-09's budget, P1-11's apply, and the rows the checklist had already contradicted
+(P3-04, P3-08, P4-01, P4-03, P4-04, P5-01, P6-03, P7-00e, P8-04, P8-05, P8-06, P8-06b). Rows still
+carrying 2026-11-12 evidence are **not** re-measured by this pass — they are the checklist's to re-tick, not mine.
 
 This is an **inventory, not an audit**. Auditing is postponed (JR has no Codex quota, board M-0642) and a
 DeepSeek-routed session never audits. Nothing here is a verdict on whether a thing is *right*.
@@ -11,7 +19,9 @@ DeepSeek-routed session never audits. Nothing here is a verdict on whether a thi
 | Status | Means exactly this |
 |---|---|
 | **IMPLEMENTED** | I read the named file/function/table/flag and it exists and behaves as the checklist describes; where a test is named, it exists and passed in my run. **This is the ceiling — "the code is there and its tests pass."** |
+| **PASS** | The item is a live check somebody walked and passed; the report is named on the row. |
 | **PARTIAL** | Some of the item exists and some does not; the gap is named. |
+| **CANCELLED** | JR cancelled the item; nothing is owed and no work follows from it. |
 | **NOT FOUND** | I looked for the named artifact or behaviour and did not find it. |
 | **UNVERIFIED-NEEDS-AUDIT** | The artifact exists, but saying whether it is *correct* needs judgement I am not allowed to give. Used only where the item's "done when" is itself a judgement. |
 
@@ -37,24 +47,28 @@ edited, and no database touched except read-only `SELECT`s and `db.migrate statu
 
 ## Summary
 
-| Section | Items | IMPLEMENTED | PARTIAL | NOT FOUND | NEEDS-AUDIT |
-|---|---|---|---|---|---|
-| P0 — decisions | 7 | 6 | 1 | 0 | 0 |
-| P1 — close the code | 27 | 26 | 1 | 0 | 0 |
-| P1 §3.5 — plan disposition | 9 | 8 | 0 | 1 | 0 |
-| P2 — tuning-league infrastructure | 9 | 9 | 0 | 0 | 0 |
-| P3 — offline tuning | 9 | 3 | 3 | 3 | 0 |
-| P4 — Madden supersim | 8 | 1 | 1 | 6 | 0 |
-| P5 — shadow seasons | 14 | 0 | 1 | 13 | 0 |
-| P6 — clearance/activation/dress rehearsal | 5 | 0 | 2 | 3 | 0 |
-| P7 — canonical 2026 start | 9 | 2 | 2 | 5 | 0 |
-| P8 — checkpoint-2 quality of life | 20 | 2 | 5 | 13 | 0 |
-| P9 — 2026–2033 → 2034 | 4 | 0 | 0 | 4 | 0 |
-| **Total** | **112** | **49** | **16** | **47** | **0** |
+| Section | Items | IMPLEMENTED | PASS | PARTIAL | CANCELLED | NOT FOUND | NEEDS-AUDIT |
+|---|---|---|---|---|---|---|---|
+| P0 — decisions | 7 | 6 | 0 | 1 | 0 | 0 | 0 |
+| P1 — close the code | 27 | 27 | 0 | 0 | 0 | 0 | 0 |
+| P1 §3.5 — plan disposition | 9 | 8 | 0 | 0 | 0 | 1 | 0 |
+| P2 — tuning-league infrastructure | 9 | 9 | 0 | 0 | 0 | 0 | 0 |
+| P3 — offline tuning | 9 | 5 | 0 | 3 | 0 | 1 | 0 |
+| P4 — Madden supersim | 8 | 2 | 0 | 1 | 0 | 5 | 0 |
+| P5 — shadow seasons | 14 | 1 | 0 | 0 | 0 | 13 | 0 |
+| P6 — clearance/activation/dress rehearsal | 5 | 0 | 0 | 3 | 0 | 2 | 0 |
+| P7 — canonical 2026 start | 9 | 3 | 0 | 2 | 0 | 4 | 0 |
+| P8 — checkpoint-2 quality of life | 20 | 4 | 4 | 7 | 1 | 4 | 0 |
+| P9 — 2026–2033 → 2034 | 4 | 0 | 0 | 0 | 0 | 4 | 0 |
+| **Total** | **121** | **65** | **4** | **17** | **1** | **34** | **0** |
 
 Read the total as: **the code-closing phase (P0–P2) is essentially complete in the tree; the tuning and
-checkpoint phases (P3–P9) are mostly not started.** All 47 NOT FOUND rows are in P3–P9, and the only
-plan-disposition miss (§3.5) is `FRESH_SAVE_STRATEGY_NOTES.md` still sitting in `docs/in_progress/`.
+checkpoint phases (P3–P9) are mostly not started.** All 34 NOT FOUND rows are in P3–P9 except §3.5's one
+plan-disposition miss (`FRESH_SAVE_STRATEGY_NOTES.md` still sitting in `docs/in_progress/`).
+
+The first version of this table (2026-11-12) counted 112 items and 49/16/47; both were arithmetically wrong — the
+section rows already summed to **121** items — and the four P8 PASS rows were not counted at all. Corrected
+2026-11-13 against the rows below, which are the record.
 
 Where a "done" claim rests only on a plan doc or a board message, the row says so. That is the
 `IMPLEMENTED but unverified` case the task asked about; it is concentrated in P1/P2, whose plans were written
@@ -112,7 +126,7 @@ and merged but not re-checked after later changes.
 | P1-08 | Free-agency contract-row creation | IMPLEMENTED |
 | P1-09 | Inbox latency spike + `llm_compare` gate | IMPLEMENTED |
 | P1-10 | Press cloud latency + constants re-check | IMPLEMENTED |
-| P1-11 | Scouting-director wiring | PARTIAL |
+| P1-11 | Scouting-director wiring | IMPLEMENTED (receipt applied 2026-11-13) |
 | P1-12 | Voter article alignment | IMPLEMENTED |
 | P1-13 | Interview summary voice | IMPLEMENTED |
 | P1-14 | SCOUT risers needs-proxy decision | IMPLEMENTED |
@@ -154,15 +168,21 @@ and merged but not re-checked after later changes.
 - **P1-08** — `pipeline/save_reader/sign.mjs`; `save_writer.mjs:222` opens with `autoUnempty: true`;
   `tests/test_league_office.py` passed. The Node test `pipeline/save_reader/test/sign.test.mjs` exists (not run
   by me — needs the Node harness).
-- **P1-09** — `engines/inbox/voice.py:35 INBOX_LLM_BUDGET_S = 4.0` with the spike figures in the comment;
-  `tools/llm_compare.py:59-60` has `inbox_reply` and `inbox_appraisal`;
-  `docs/reference/P1_LATENCY_AND_INBOX_GATE.md` records p50 1.988 s / p95 2.462 s / max 2.501 s.
+- **P1-09** — `engines/inbox/voice.py:37 INBOX_LLM_BUDGET_S = 10.0` (JR, 2026-11-12; the 4.0 s P1-09 budget is in
+  the comment beside it, p50 1.988 s / p95 2.462 s / max 2.501 s — `dc961851`, board M-1011/M-1002); the 10.0 s
+  figure is the measured opening line's 7.0 s plus headroom. `tools/llm_compare.py:59-60` has `inbox_reply` and
+  `inbox_appraisal`; `docs/reference/P1_LATENCY_AND_INBOX_GATE.md` records the 4.0 s spike figures.
 - **P1-10** — same report file, press-cloud section (83 calls, 278,679 in / 9,200 out, $0.0474, 111 s).
-- **P1-11** — **PARTIAL**: `engines/scouting_engine.py:479 reviewed_scout_context` reads
+- **P1-11** — **IMPLEMENTED, applied 2026-11-13.** `engines/scouting_engine.py:479 reviewed_scout_context` reads
   `persona_lifecycle_batches` for an applied `staff:scout` batch; `scout_reports` gained `team_id`, `scout_id`,
-  `voice` (migration `2027_02_11`); `tests/test_scout_director_wiring.py` passed. But
-  `madden_mu2026.persona_lifecycle_batches` has **0 rows**, so the directors are inert — exactly as the
-  checklist says.
+  `voice` (migration `2027_02_11`); `tests/test_scout_director_wiring.py` passed on 2026-11-12. The batch this row
+  was missing is now live on `madden_mu2026`: `status "applied"`, batch `54e85384…`, counts `{initialized 0, bound 0,
+  retained 0, pending 3236, quarantined 0}`, and after it **1 `persona_lifecycle_universes`, 1
+  `persona_lifecycle_batches`, 32 `scout_directors`**, with `reviewed_scout_context` returning the receipt where it
+  returned `None` before (checklist P1-11, `7216d332`; the receipt itself was prepared at `d8d375de`). The
+  measurement is orchestrator-2's on JR's word; this pass did not query the database. The item's own done-when — a
+  scouting run whose report rows carry `scout_id` + `voice` and whose board lean moves — still needs the next
+  scouting step to run, which is the pipeline's, not this row's.
 - **P1-12** — `newsroom/swarm_dispatcher.py:1464 _ballot_brief`, used at :1589 before the Week 19/22 articles;
   `tests/test_voter_article_alignment.py` passed.
 - **P1-13** — `engines/inbox/voice.py:384-385` honours `kind.intent_voice`; `tests/test_inbox_voice.py` and
@@ -232,7 +252,8 @@ and merged but not re-checked after later changes.
 - **P2-01** — `tools/madden_pilot/__main__.py:282 sim-season`, `:288 advance`; run artifacts under
   `data/tuning/seasons/p2d…p2h/` (per-run `pilot_regular/`, `pilot_playoffs/`, `run.json`, `season_2026.md`).
   Live-run evidence itself is board/doc history (M-0332 and the checklist).
-- **P2-02** — `tools/madden_pilot/catalog.json` holds **31 screens**, including the offseason set named by the
+- **P2-02** — `tools/madden_pilot/catalog.json` holds **40 screens** (`len(catalog["screens"])` on 2026-11-13),
+  including the offseason set named by the
   item: `ADVANCE_LOCKED`, `LIVE_EVENT_FRENZY`, `LIVE_EVENT_FRENZY_MODAL`, `FREE_AGENCY_ENDED`, `DRAFT_HUB`,
   `DRAFT_LAUNCH`, `ACCOUNT_ERROR`. The empty postseason hubs are handled inside `HUB_WEEKLY`'s header words
   (`DIVISIONAL`, `CONFERENCE`, `CHAMPIONSHIP` at catalog.json:766-768) rather than as separate screens.
@@ -268,12 +289,12 @@ and merged but not re-checked after later changes.
 | P3-01 | Build the 2015–2025 targets | IMPLEMENTED |
 | P3-02 | Run the progression fit | IMPLEMENTED |
 | P3-03 | Career-length targets (real half) | PARTIAL |
-| P3-04 | Development-curve targets verdict | PARTIAL |
+| P3-04 | Development-curve targets verdict | IMPLEMENTED (verdict accepted, both follow-ups landed) |
 | P3-05 | Retirement baseline | NOT FOUND |
 | P3-06 | `decision_targets.py` | IMPLEMENTED |
 | P3-06a | Measure Mu's own player inflow | IMPLEMENTED |
 | P3-07 | Decision comparison report | PARTIAL |
-| P3-08 | Post-unilateral trade flow re-measure | NOT FOUND |
+| P3-08 | Post-unilateral trade flow re-measure | PARTIAL (re-measured twice; audit recheck owed) |
 
 **Evidence**
 
@@ -289,13 +310,14 @@ and merged but not re-checked after later changes.
 - **P3-03** — **PARTIAL**: the real-NFL half exists — `data/tuning/decision_targets.md` §"Career length
   (seasons), by position" with the drafted/all/undrafted split and the 4.36 vs 3.40 reconciliation. The
   "compare with Mu's output" half waits on P5; P3-06a measured the inflow that bounds it.
-- **P3-04** — **PARTIAL**: the verdict exists (`docs/reference/PROGRESSION_DEVELOPMENT_VERDICT.md`, written
-  2026-11-11) and its follow-up is *partly built*: `db/migrations/2027_02_26_league_shape_season.sql` adds
-  `league_state.shape_season` and `engines/progression.py:1280` now reads `league_shape_season(cur)` instead of
-  the constant 2036. **The P3-02 re-run the verdict asks for is now done:** P3-04a at `a252164` (both
-  calibrations) and the corrected-engine re-run that finished 2026-11-12 (seeds 0–2, full roster) — tables in
-  `PROGRESSION_FIT_2026-11-12.md` §2/§9, nothing applied. The 2026-11-10 fit files remain on disk as the
-  superseded baseline, not as an outstanding item.
+- **P3-04** — **IMPLEMENTED.** The verdict exists (`docs/reference/PROGRESSION_DEVELOPMENT_VERDICT.md`, written
+  2026-11-11) and is accepted (checklist P3-04 ticks it), and its two follow-ups landed: the 2036 target season by
+  `ded2627` + `e93e417` (audited R9, closed on re-check) and the full-roster calibration by `46d1716` (P3-04b,
+  merged `c82f13b`, audited PASS R8); `db/migrations/2027_02_26_league_shape_season.sql` adds
+  `league_state.shape_season` and `engines/progression.py:1280` reads `league_shape_season(cur)` instead of the
+  constant 2036. The P3-02 re-run the verdict asked for is done (P3-04a at `a252164` plus the corrected-engine
+  re-run that finished 2026-11-12, seeds 0–2, full roster; tables in `PROGRESSION_FIT_2026-11-12.md` §2/§9,
+  nothing applied). The watch item is P5's, not this row's: revisit the term if it goes above +1.5 a year.
 - **P3-05** — NOT FOUND: no retirement base-rate calibration artifact; `docs/FOLLOW_UPS.md` does not list it and
   no plan file covers it.
 - **P3-06** — module + `tests/test_decision_targets.py` (passed) + `TUNING_ACCEPTANCE_THRESHOLDS.md` §2. The
@@ -321,8 +343,15 @@ and merged but not re-checked after later changes.
   the A1/A2 cohort reaches measured gates with an unsigned free agent inside, and the audit's lone
   `(Y-2, 26)` chart credits only Y-1. The 33-not-measured remains the live symptom of the p2g data (no draft
   round, no linked class, no weekly trade engine), not of an unbuilt gate.
-- **P3-08** — NOT FOUND: no post-unilateral re-measure; `docs/FOLLOW_UPS.md` still carries the row ("Post-unilateral
-  trade flow re-measure → JR / P3-07").
+- **P3-08** — **PARTIAL (measured and the constant is set; the audit recheck is owed).** The re-measure exists and
+  is deterministic: with `a9ba5a1e` + `d6ce55fd` the replay's books and rosters load in identity order, and weeks
+  4–8 of a fresh `madden_2036` clone gave **25 talks — 10 AGREED, 15 STALLED, 0 WALKED_AWAY (60.0% breakdown)**,
+  10 executed in-season trades (≈12.5 a season, inside 5–21) and 55 LLM / 6 TEMPLATE lines (9.8% fallback). The
+  constant follows it: **`engines/gm_trade_engine.py:32 TALK_STALL = 0.60`** (`ed9b2642`, 2026-11-13, with the
+  fixture, test and ledger entry — the checklist's P3-08 row still reads "still 0.64" and is out of date). The
+  ledger is `docs/reference/TUNING_LEDGER.md` §"Trade flow". What keeps it PARTIAL is the **audit recheck**:
+  `audit-p3-trade` was PARTIAL at `9f5dbf78` and its MED/LOW fixes are `19803b1e`/`a30a2201`. The row is in
+  `docs/FOLLOW_UPS.md` as "→ JR / P3-07", which is the wrong owner now.
 
 ---
 
@@ -330,10 +359,10 @@ and merged but not re-checked after later changes.
 
 | ID | One-line ask | Status |
 |---|---|---|
-| P4-01 | Baseline the installed game | PARTIAL |
+| P4-01 | Baseline the installed game | IMPLEMENTED (measured 2026-11-12; the gate **fails**) |
 | P4-02 | Pass → stop, record "Sabos as-is" | NOT FOUND |
 | P4-03 | Verify EBX access | IMPLEMENTED |
-| P4-04 | Narrow `space.json` from the worst stats | NOT FOUND |
+| P4-04 | Narrow `space.json` from the worst stats | PARTIAL (`data/p4/space.json` waits on JR; `audit-h` F1 HIGH open) |
 | P4-05 | Measure noise first | NOT FOUND |
 | P4-06 | Run the loop | NOT FOUND |
 | P4-07 | Install accepted deltas | NOT FOUND |
@@ -341,18 +370,30 @@ and merged but not re-checked after later changes.
 
 **Evidence**
 
-- **P4-01** — **PARTIAL**: the measuring machinery exists (`engines/tuning/compare.py`,
-  `engines/tuning/supersim_loop.py:205 iteration`) and one simmed season *is* scored with a worst-10 table
-  (`data/tuning/seasons/p2g/season_2026.md`: score 0.187, 257/398 inside band, worst `RB.rec_yards.p50` 1.91).
-  But that report is a tuning-season report, not a P4 baseline: nothing in the tree names it as the P4-01
-  go/no-go, and no "Sabos" baseline report file exists.
-- **P4-02** — NOT FOUND: no signed-off "Sabos used as-is / supersim not tuned" ledger entry (and no
-  `docs/reference/TUNING_LEDGER.md` at all — see P6-03).
-- **P4-03** — IMPLEMENTED as a precondition only: `docs/reference/MOD_BUILDING.md:152` records
-  `ebx_readable: true`, `key_source: editor_builtin`, 159 initfs files on 2026-10-31. No fresh probe was run
-  (it needs the PC).
-- **P4-04…P4-08** — NOT FOUND: no `space.json`, no two-baseline noise measurement, no `data/tuning/runs/<run>/`
-  history, no accepted delta in `Mu Base`, no modded-save save-check rerun.
+- **P4-01** — **IMPLEMENTED, and the gate fails.** `CAREER-TUNE-BASE26` (clone of `CAREER-MU2026`, launched with
+  `Mu Base`, 47 of 67 entries enabled, pack fingerprint verified) ran the 2026 regular season — 272 games, 17.0 a
+  team — and `pc_save_reader` + `engines/tuning/compare` score it **0.210 over 398 stats, 235 inside the 2015–2025
+  band (59.0%)**. One stat is more than 2 band widths out: `RB.rec_yards.p50` (sim 99.0 against 207.2–256.0, 2.22);
+  next worst `FRONT.def_tackles.p50` 1.91 and `RB.rec_yards.rank25` 1.73. The report is
+  [`P4_01_SUPERSIM_BASELINE.md`](P4_01_SUPERSIM_BASELINE.md) and the full table `data/tuning/seasons/p4a/P4-01_compare.md`
+  (both absent when this inventory was first written). That is the P4 go/no-go, so P4-02's pass path is not taken
+  and P4-03…P4-06 are real work; the two-season noise gate (P4-05) is still unmeasured.
+- **P4-02** — NOT FOUND, and correctly so: the pass path is not taken because P4-01 failed, so no "Sabos used
+  as-is" entry is owed yet; the checklist says to record "Sabos not used as-is" when P4-06 concludes. The tuning
+  ledger now exists (`docs/reference/TUNING_LEDGER.md`, see P6-03), so when that record is owed, there is a place
+  for it.
+- **P4-03** — IMPLEMENTED: `MmcHarness.exe info` on the PC returned `ebx_readable: true`,
+  `key_source: editor_builtin`, `key_file_present: false` (nothing searched for, downloaded or written), editor
+  1.1.0.7, game build 3464873, 1,451,494 EBX items (`p4-03-ebx`, 2026-11-12; `docs/reference/MOD_BUILDING.md:152`
+  carries the earlier 2026-10-31 probe). The re-probe this row asked for is done.
+- **P4-04…P4-08** — **P4-04 PARTIAL, the rest NOT FOUND.** `data/p4/space.json` now exists: Route 1 worked
+  headless (`7f343a12`) — 157 of 190 `supersim*` assets are replaced by FranchiseMod1.3 (33 vanilla), values read
+  from the applied `ModData` pack with a 14/14 vanilla control — and the space holds 8 fields with `start` = the
+  running Sabos value, **waiting on JR's review**. `audit-h`'s **F1 HIGH** keeps it partial: the space writes only
+  those 8 fields, so the other 81 Sabos diffs in the 4 touched assets would silently revert to vanilla at
+  iteration 0 (`fix-p4-04-base-ops` owns the fix). Still absent: the two-baseline noise measurement (P4-05), the
+  loop's `data/tuning/runs/<run>/` history (P4-06), an accepted delta in `Mu Base` (P4-07) and the modded-save
+  save-check rerun (P4-08).
 
 ---
 
@@ -360,7 +401,7 @@ and merged but not re-checked after later changes.
 
 | ID | One-line ask | Status |
 |---|---|---|
-| P5-01 | Migrations on the tuning DB; every feature can reach `shadow` | PARTIAL |
+| P5-01 | Migrations on the tuning DB; every feature can reach `shadow` | IMPLEMENTED (done 2026-11-12; P5-01a closed) |
 | P5-02 | `producers` + `relationships` for one season | NOT FOUND |
 | P5-03 | `profiles` lifecycle inventory | NOT FOUND |
 | P5-04 | `evolution` + `focus_refresh` | NOT FOUND |
@@ -377,16 +418,22 @@ and merged but not re-checked after later changes.
 
 **Evidence**
 
-- **P5-01** — **PARTIAL**: the switchboard and its migrations exist on both readable databases
-  (`personality_feature_modes`, `personality_feature_mode_changes`, `personality_feature_clearances` on
-  `madden_test` and `madden_mu2026`; 144/0/0 both), `personality/features.py` is the CLI, and `set … shadow` is
-  exercised by `tests/test_personality_features.py:101-147` (subset C green). I did **not** inspect a
-  `madden_tune_*` database (out of the read-only scope I was given), so "every feature reaches `shadow` on a
-  tuning DB" is unconfirmed here.
+- **P5-01** — **IMPLEMENTED (2026-11-12, `p5-01-shadow-gate`, M-0709/M-0715).** The gate was run on a tuning
+  database, not just read off the switchboard: `madden_tune_p2g` was backed up and migrated **138 → 145**, all 20
+  features were taken to `shadow` one at a time and confirmed by `personality.features show`, then returned to
+  `off` (40 history rows, version `p501-gate-1`) — that is the item's done-when, "every feature can reach
+  `shadow`". `personality_feature_modes` / `_mode_changes` / `_clearances` exist on `madden_test` and
+  `madden_mu2026` too, and `set … shadow` is exercised by `tests/test_personality_features.py:101-147`. **P5-01a
+  (the switchboard's record-keeping unit) was audited and CLOSED 2026-11-12** (`audit-p5-01a`, M-0817/M-0818) with
+  one LOW left open (a database with no `schema_migrations` table tracebacks instead of refusing,
+  `personality/features.py:329`).
 - **P5-02…P5-14** — NOT FOUND: no shadow-season run, no per-feature report, no adjusted/versioned constants.
   `personality.features show` on `madden_mu2026` reports 20 features, 20 `off`, and
-  `personality_feature_clearances` has 0 rows. The engines themselves exist (the checklist's §7.2 report
-  columns are engine-level features, off by default), so these are "not started", not "not built".
+  `personality_feature_clearances` has 0 rows. The engines themselves exist (the checklist's §7.2 report columns
+  are engine-level features, off by default), so these are "not started", not "not built". **The report layer they
+  will be read through landed 2026-11-13** (`421fbe9d`, `fix-p5-report-findings`: the feature readers over their
+  own shadow evidence — audited PARTIAL by `audit-h2`, M-1170, with one MED `F10` in
+  `feature_readers_owners.py:438`), so each item now has a report to read; none of them has a season to read yet.
 
 ---
 
@@ -396,7 +443,7 @@ and merged but not re-checked after later changes.
 |---|---|---|
 | P6-01 | Export a clearance per feature | PARTIAL |
 | P6-02 | Import and activate on the real franchise | PARTIAL |
-| P6-03 | Write the tuning ledger | NOT FOUND |
+| P6-03 | Write the tuning ledger | PARTIAL (file exists and is committed; the freeze it records does not) |
 | P6-04 | Dress rehearsal | NOT FOUND |
 | P6-05 | Freeze declaration | NOT FOUND |
 
@@ -406,8 +453,12 @@ and merged but not re-checked after later changes.
   `:621 import-clearance`, `:623 activate-cleared` (with `--label`, `--out`, `--report`, `--review`), tests in
   subset C. No clearance has been produced or imported: `personality_feature_clearances` = 0 rows on both
   databases, 20 features `off`.
-- **P6-03** — NOT FOUND: `docs/reference/TUNING_LEDGER.md` does not exist and `data/tuning/frozen.json` does not
-  exist.
+- **P6-03** — **PARTIAL**: `docs/reference/TUNING_LEDGER.md` now exists and is tracked (12 KB; the manifest says
+  it is the record the change-control rule needs), so the row's own done-when ("`TUNING_LEDGER.md` (or
+  `data/tuning/frozen.json`) committed") is met on its letter. What is not done is the substance: the ledger
+  carries the constants tuned so far (the `TALK_STALL` trade-flow entry, with its measurement, determinism
+  evidence and caveat) and not "every frozen constant", because nothing has been frozen — that is P6-05, and
+  `data/tuning/frozen.json` does not exist. The checklist still marks P6-03 open.
 - **P6-04 / P6-05** — NOT FOUND: no rehearsal report, no freeze declaration in the spec or a ledger.
 
 ---
@@ -417,7 +468,7 @@ and merged but not re-checked after later changes.
 | ID | One-line ask | Status |
 |---|---|---|
 | P7-00 | The canonical start path | PARTIAL |
-| P7-00e | Pilot managed-save allowance | NOT FOUND |
+| P7-00e | Pilot managed-save allowance | IMPLEMENTED (built 2026-11-12, `bcd59b55`) |
 | P7-01 | Roster-size mod verification | IMPLEMENTED |
 | P7-02 | Re-run §5.4 save checks on the modded save | NOT FOUND |
 | P7-03 | Create and register the 2026 franchise | IMPLEMENTED |
@@ -432,10 +483,14 @@ and merged but not re-checked after later changes.
   `.pristine`); (b) the franchise DB is registered (`db.franchises list`: LeagueID 1287775425); (c) setup is
   recorded as done and `madden_mu2026` carries the result (2,847 players, 32 `team_seasons`); (d) the watcher
   scoping exists; (f) tuning re-baselined (P2-09). **(e) is missing** — see P7-00e.
-- **P7-00e** — NOT FOUND: `tools/madden_pilot/jobs.py` has no `--managed` flag
-  (`grep '"--managed"' tools/madden_pilot/*.py` → nothing); `sim_season` (`jobs.py:858`) still refuses every
-  non-`CAREER-TUNE-` save and `TUNE_SAVE_PREFIX` (`:48`) is still the only allowed class. The checklist cites
-  `jobs.py:372`; the guard has moved, the behaviour has not changed.
+- **P7-00e** — **IMPLEMENTED (2026-11-12, `bcd59b55`, merged `a01c50d7`).** The allowance this row found missing
+  is built: `python3 -m tools.madden_pilot sim-season --managed` (`tools/madden_pilot/__main__.py:414,444`), one
+  rule in `jobs.save_name_refusal(save, managed)` (`jobs.py:418`) — `CAREER-TUNE-*` unchanged, `CAREER-MU*` only
+  with `--managed`, every other name refused with or without it, and **`CAREER-MUBASE` refused even with the
+  flag** — plus a managed run allowing only that save's own tile and lifting the TUNE-only quit guard for its own
+  quit. `tests/test_madden_pilot_jobs.py` covers the accepted run, the flag-less refusal, the other prefixes, the
+  baseline and F1's in-place/`--clone` refusals. `clone-save` still refuses a `CAREER-MU*` destination, and
+  `advance`/`watch-game` stay TUNE-only, as designed.
 - **P7-01** — IMPLEMENTED: `engines/transactions_engine.py:60 ROSTER_LIMIT = 65`; the save-side evidence (65 at
   cut day, +$40M cap) is JR's in-game confirmation recorded in the checklist and not re-checkable here.
 - **P7-02** — NOT FOUND: no §5.4 save-check rerun artifact.
@@ -461,23 +516,23 @@ and merged but not re-checked after later changes.
 | P8-01 | Agent Wire U3 planner (same as P1-06) | IMPLEMENTED |
 | P8-02 | Measure tweets against the 2036 baseline | PARTIAL |
 | P8-03 | Blind-read a week of live posts | NOT FOUND |
-| P8-04 | Close the dossier factual defects | NOT FOUND |
+| P8-04 | Close the dossier factual defects | IMPLEMENTED (closed at the source 2026-11-12) |
 | P8-04a | DeepSeek arm for the dossier pilot | IMPLEMENTED |
-| P8-05 | Paired pilot on the widened Go matrix | PARTIAL |
-| P8-06 | Decide routing / provider / model per job | NOT FOUND |
-| P8-06a | If a Go model wins: move the newsroom callers | NOT FOUND |
-| P8-06b | Pick the model for the decision call sites | NOT FOUND |
+| P8-05 | Paired pilot on the widened Go matrix | CANCELLED (JR, 2026-11-12 — the article-level track did run) |
+| P8-06 | Decide routing / provider / model per job | PARTIAL (article half decided; the per-job half is P8-06b) |
+| P8-06a | If a Go model wins: move the newsroom callers | NOT FOUND (conditional on P8-06b) |
+| P8-06b | Pick the model for the decision call sites | PARTIAL (plumbing built; decision deferred by JR) |
 | P8-07 | Sample-read a live week's slate | NOT FOUND |
 | P8-08 | Inbox page visual check | PASS (re-walk 2026-11-12) |
 | P8-09 | Presser page visual check | PASS (all 8 steps; no-comment / end pressed 2026-11-12) |
 | P8-10 | Trade Machine + League Talks visual check | PASS (all 4 steps; 409 exercised 2026-11-12) |
-| P8-11 | Command Center layout sweep | NOT FOUND |
-| P8-12 | Boot straight into the game | PARTIAL |
+| P8-11 | Command Center layout sweep | IMPLEMENTED (closed 2026-11-13; collector exits 0) |
+| P8-12 | Boot straight into the game | PARTIAL (pregame and kickoff both pass live; the build's first audit is owed) |
 | P8-13 | Dynamic presentation mod — production integration | PARTIAL |
 | P8-14 | Mods for playability | PARTIAL |
 | P8-15 | In-game portraits (optional/deferred) | NOT FOUND |
-| P8-16 | Interactivity latency with the live model | PASS (all three surfaces; the inbox trade path re-walked after `366ffebc`) |
-| P8-17 | Full week's pipeline wall time | NOT FOUND |
+| P8-16 | Interactivity latency with the live model | PASS (all three surfaces; the inbox trade path re-walked after `366ffebc`, Q3 fixed `2beda8f9`) |
+| P8-17 | Full week's pipeline wall time | PARTIAL (root cause fixed `d1fe9387`; the live timed week is owed) |
 
 **Evidence**
 
@@ -488,19 +543,34 @@ and merged but not re-checked after later changes.
   beat it" half needs a live season, and `madden_2036` is outside the databases I may query.
 - **P8-03** — NOT FOUND: no blind read record for a live week (`FOLLOW_UPS` carries it as "Agent Wire blind A/B
   + live post read", open).
-- **P8-04** — NOT FOUND: no fix record for the three named dossier defects (wrong tackle leader, interception-rate
-  misdescription, stale `BOOK` record claim); no doc references a P8-04 fix.
+- **P8-04** — **IMPLEMENTED (closed at the source 2026-11-12).** The three named defects are fixed in
+  `newsroom/db_tools.py` + `tools/dossier_pilot.py`, writer routing and model choice untouched: (1) the per-team
+  leaders payload names the one metric that ranks each list, so an interceptions-list row is no longer read as the
+  tackle leader; (2) QB scheme splits label every figure as a per-game count/average, scope each split to the
+  opponent's season defense, and list the pressure/hurry and interception-rate splits that are not recorded;
+  (3) `get_record_book` cross-checks previous values against the holder's recorded season line and flags a
+  disagreeing `BOOK` row as `source_conflict`. The regressions are `tests/test_db_tools_dossier_facts.py` and
+  `tests/test_dossier_pilot.py` (both on disk; the checklist says they fail at the parent commit). JR cancelled the
+  dossier evaluation the same day: the `db_tools.py` corrections stay because the ReAct/tool-call readers use them.
 - **P8-04a** — IMPLEMENTED: `tools/dossier_pilot.py:5-6` documents `--provider gemini|deepseek`,
   `:39 DEEPSEEK_MODEL = 'deepseek-flash'`, peak/off-peak pricing at `:54`; built at `fc3fe72`, truncation
-  flagging at `e99bec4`; `tests/test_dossier_pilot.py` passed.
-- **P8-05** — **PARTIAL**: the parallel article-level track is the in-progress
-  `docs/in_progress/NEWSROOM_MODEL_SIDE_BY_SIDE_PLAN.md` and is being run right now by
-  `model-routing-research`; its code (`newsroom/tool_loop/go_transport.py`, `tools/article_model_compare.py`)
-  and tests (`test_go_transport.py`, `test_swarm_capture.py`, `test_article_model_compare.py`) exist and passed.
-  The checklist's own cell matrix has not been run.
-- **P8-06 / P8-06a / P8-06b** — NOT FOUND as decisions. The transport they would use exists
-  (`newsroom/tool_loop/go_transport.py`, `tools/go_usage.py`), but no per-job routing table or decision is
-  recorded.
+  flagging at `e99bec4`; `tests/test_dossier_pilot.py` passed. Retained as archive evidence after the eval's
+  cancellation, not a production dependency.
+- **P8-05** — **CANCELLED by JR (2026-11-12): production stays on the ReAct/tool-call path, so the paired dossier
+  matrix is not run and nothing is owed on it.** The parallel *article-level* track did run to completion:
+  [`NEWSROOM_MODEL_SIDE_BY_SIDE_PLAN.md`](../done/NEWSROOM_MODEL_SIDE_BY_SIDE_PLAN.md) (now in `done/`) put the
+  newsroom's own compiled prompts and tool set through Gemini 3.8 Flash, Muse Spark 1.3 and GLM-5.3-Flash on the
+  `madden_2036` Week 18 archive — six slots each, no failures, and JR's blind read ranked GLM-5.3-Flash 10,
+  Gemini 9, Muse 9 (results in `MODEL_ROUTING_EVALUATION.md` §8.1). That measurement, not the dossier matrix, is
+  what fed P8-06.
+- **P8-06 / P8-06a / P8-06b** — **P8-06 PARTIAL, P8-06a conditional, P8-06b PARTIAL.** The article half of P8-06 is
+  decided: `glm-5.3-flash` on OpenCode Go writes every article through `newsroom/model_default.DEFAULT_WRITER_MODEL`
+  (`ac8df19`), with `gemini-3.8-flash` kept only as a control and fallback; Agent Wire, season memories, press
+  conferences and the engines' short calls are **not** articles and stay where they are. P8-06a only applies if a
+  Go model wins P8-06b. P8-06b's plumbing is built and waiting (`docs/done/GLM_5_3_UNIFICATION_PLAN.md`: the `go`
+  provider, Agent Wire on a Go id, and `INBOX_MODEL` / `AGENT_MEMORY_MODEL` / `PRESS_MODEL` / `SOCIAL_MODEL`, none
+  flipped), with the short-text evidence in `GLM_UNIFICATION_MEASUREMENTS.md` — and **JR deferred the decision
+  (2026-11-12)**: improve the writing and prompting first, then re-read.
 - **P8-07** — NOT FOUND.
 - **P8-08 / P8-09** — walked by `p8-08-walk` on 2026-11-12 (`ffacb880`, report §2.1/§3.1) against the disposable
   scratch franchise (`mu_scratch_p808`, `user_teams: ["CAR"]`, dropped after the walk). **P8-08 PASS**: 4 WAITING_JR
@@ -514,25 +584,43 @@ and merged but not re-checked after later changes.
   (`_draft_first_round`), every later round is generated inside `answer_user` by `_run_round` (report §9.1). One
   cast and 11 press calls, `gemini-3.8-flash`. Both rows' first pass was BLOCKED on the live franchise's empty
   registry, which `7d8c244f` fixed.
-- **P8-10 / P8-11** — **P8-10 PASS (2026-11-12 23:14)**: `check-d-ui` verified the package builder and a published
+- **P8-10** — **PASS (2026-11-12 23:14)**: `check-d-ui` verified the package builder and a published
   transcript (§4.1/§4.3) and `p8-09-presser` closed the 409 (§9.7) — on a scratch copy at `:8012` a UI `POST /inbox`
   returned **201** (thread 8 `GM_TALK`, Hollis Lockhart) and the same package a second time returned **409**
   `{"detail":"a trade talk with AZ is already open"}`, rendering *"A talk with ARI's GM is already open."* with a
   working **OPEN THE INBOX** link. Two findings came with it: inbox model calls are never written to `llm_usage`
-  (two of the meters count but nothing flushes them), and the GM's opening line fell back to its template past
-  `INBOX_LLM_BUDGET_S = 4.0` (handed to `p8-16-live-feel` as a feel measurement). **P8-11 is still open**: the
-  Command Center was swept with two layout defects, and its fixes are open. All four were open rows in
-  `docs/FOLLOW_UPS.md`.
-- **P8-12** — **PARTIAL**: `pipeline/game_launch.py` writes the game's pack and starts Madden through the MMC
-  manager (`-launch <pack>`), and the pilot's `launch` job presses through the cold boot to a menu
-  (`docs/reference/MADDEN_PILOT.md:112`). The item wants the route all the way to the **user's pregame/kickoff
-  screen** with a hand-back on timeout — that route is not in the catalog or the pilot.
+  (two of the meters count but nothing flushes them — fixed in `366ffebc`), and the GM's opening line fell back to
+  its template past the then-`INBOX_LLM_BUDGET_S = 4.0` (handed to `p8-16-live-feel`; the budget is **10.0** since
+  `dc961851`, see P1-09).
+- **P8-11** — **IMPLEMENTED / CLOSED (2026-11-13).** The sweep found two layout defects (the site header scrolling
+  sideways below ~1050 px, the 11-tab bar inner-scrolling with no affordance) and, at a real 1440p display, a
+  1240 px column with 7–9 px labels at 4.04–4.37:1. The fixes landed in two commits: the `gc-table` wrap
+  (**`3b8dae97`**) gives **0 px sideways scroll at 11 widths, 2560→800**, and **`09c9282b`** takes both live
+  violations out — `#records` `h3 > small` 8 px / 1.82:1 → 10 px / 5.99:1 and the `#franchise-roster` badge
+  2.68:1 → 4.94:1 — while making the collector honest (`paintedPair` compositing, the visible single-choice
+  `<select>` value, `ratioExact`). Measured: `node tools/ui_layout_check.mjs --surfaces all` exits **0** and the
+  `--selftest` is **17/17**; on the two affected routes the collector exits 0 at 1440 and 900 where `09c9282b^`
+  exits 4 with 4 hard rows (checklist P8-11; `audit-h2` audited `09c9282b` CLOSED, M-1163). JR's open question was
+  answered 2026-11-13: the **104 rung as the clamp maximum** is what he meant, not a flat 104 px at 1440.
+- **P8-12** — **PARTIAL, and both live halves now pass; only the build's first full audit is owed.** The `boot-game`
+  pilot job routes launch → cold boot → the save's own tile → the game-week check → GAMEDAY → PLAY SEASON GAME,
+  stopping on `GAME_PREGAME_READY` (`--to pregame`) or, after READY, on the kickoff (`--to kickoff`); it never
+  kicks, calls a play or snaps, and a timeout or unknown screen writes `handback.json` and exits 2 (guide
+  `docs/reference/MADDEN_PILOT.md` §4–§6; report `P8_12_BOOT_GAME_LIVE_ACCEPTANCE.md`). Live on the real PC:
+  `--to pregame` on `CAREER-TUNE-BOOT26` **and** `--managed` on `CAREER-MU2026` both reached the pregame with
+  `handback: false` (2026-11-12); the stock CLI's cold-boot `TypeError` was closed at `af41950c`, and the unreadable
+  READY stop at `bd0436ac`. **The kickoff half PASSES live 2026-11-13** (`p8-12-kickoff-run`,
+  `data/pilot_runs/2026-11-13_041352_boot-game`): READY read and pressed once, the ~40 s intro, then
+  `GAME_KICKOFF_RECEIVE` with `football_key: none`, `handback: false`. What the checklist still wants is the
+  `boot-game` build's first full auditor pass.
 - **P8-13** — **PARTIAL**: the research is in `docs/in_progress/DYNAMIC_PRESENTATION_{HANDOFF,RESEARCH,
   RESOURCE_AUDIT}.md` and `docs/not_started/DYNAMIC_PRESENTATION_MOD_PLAN.md`; no production integration code,
   and the item's "CBS banner layouts / night-package gaps / pack-vs-static" questions are still open there.
 - **P8-14** — **PARTIAL**: `docs/MOD_INSTALL.md:77` documents the `Mu Base` pack and the broken/mod list (Hair
-  Fix moved to `Broken/`); `pipeline/mod_packs.py` exists. No record of a full-season crash-free run.
-  Note the count mismatch: the checklist says "49 always-on mods", `MOD_INSTALL.md` says "Always on (47)".
+  Fix moved to `Broken/`); `pipeline/mod_packs.py` exists. The 2026 season ran week 1 → the Wild Card stop under
+  `Mu Base` (67 entries, 47 enabled, fingerprint verified) with no crash and no relaunch; a full year including the
+  offseason and the rollover is still open, as is folding `Mu Tune` in (P4-05). Note the count mismatch: the
+  checklist says "49 always-on mods", `MOD_INSTALL.md` says "Always on (47)".
 - **P8-15** — NOT FOUND (and Appendix C lists it as deliberately out of scope).
 - **P8-16** — **PASS**: all three surfaces measured with the live model. *Inbox:* `check-d`'s draft parser and the
   GM's reply (1.9 s, in character). *Presser:* the whole walk with the game's real numbers (`check-d`; `p8-09-presser`
@@ -543,12 +631,30 @@ and merged but not re-checked after later changes.
   package + the `#debug` card's checklist, the start sends the opening offer, `ROSTER_MAX_IN_SEASON` 65, the inbox's
   calls metered as `source='inbox'`), `audit-cp` closed F1–F3 there, and the **re-walk (report §12)** closed two deals
   through the page — an opening offer accepted (proposal #1 plus the 65-man release) and a four-turn counter answered
-  through the new checklist (proposal #2) — on 3 `inbox` usage rows. Leftovers, none open: `ACCEPT THEIR COUNTER`
-  unpressed (the form path agreed instead) and the id in JR's own line (N4's documented form). `audit-cp`'s N1–N5
-  are fixed at `5ba38f22` and their three questions were answered before the walk (Q1 draft two-sided `a891bf3b`,
-  Q2 queued deals do not count, Q3 the offseason form needs both ways).
-- **P8-17** — NOT FOUND: the constants exist (P1-10) but no accepted week wall time; the media stage still has no
-  timed re-run.
+  through the new checklist (proposal #2) — on 3 `inbox` usage rows. `ACCEPT THEIR COUNTER` was not pressed (the
+  form path agreed instead) and the id in JR's own line is N4's documented form, not a defect. **Audit trail,
+  corrected 2026-11-13 (this row as first committed at `3bf8191f` overstated it):** `audit-cp`'s N1 original
+  defect, N2, N4, N5 and the two nits closed at **`5ba38f22`**, and Q1's typed draft builds two-sided legs at
+  **`a891bf3b`**; Q2 stands (queued deals do not count toward the 65-man check — the confirm-time recheck is the
+  net). **Q3 (one-sided deals) was still open on the server** — `gm_negotiation.py:533` refused nothing
+  one-sided and `:128` let a counter empty a club — and needed and got a server fix in **`2beda8f9`**
+  (`_engine_assets` raises `400 SIDES_MESSAGE` before any negotiation row or turn; `counter_options.consider`
+  requires both clubs), with **N1-R1/N1-R2** closed in the same commit (`audit-h2`, M-1165). Q1's phrase half
+  (`Q1-F`) and the draft `Send` (`InboxModule.tsx:736`, the client half) stay open; the server's 400 is the guard.
+- **P8-17** — **PARTIAL: the root cause is fixed, the live timed week is owed.** Measured 2026-11-12: after
+  simming 2026 week 1 on the live franchise, `watch_save --once` spent **8 min 10 s** through load + engines +
+  inbox/scouting/archive + league office (272 games, save written, run 1 `WRITTEN`); the media step then went
+  silent for 12 min and was cut off at 21 min 28 s. **`d1fe9387`** fixed the two causes — the step's progress used
+  bare `print()`, block-buffered into the ingest child's log and discarded when the run was killed, and no
+  media-step client had an HTTP timeout. The step now logs `[Newsroom] stage: …` before each stage with a 60 s
+  heartbeat and a run duration, and every media call, connect and lock is bounded (`MU_MEDIA_CALL_TIMEOUT_S` 300 s,
+  `MU_MEDIA_DB_CONNECT_TIMEOUT_S` 30 s, `MU_MEDIA_DB_LOCK_TIMEOUT_S` 120 s). The audit's F6 (the SIGTERM test could
+  not lean on the runner's buffering) closed at **`6b7468d5`** (`audit-h2`, M-1162). The 12 silent minutes are also
+  explained: that week's media slate *did* complete on the old code (14 articles + 15 tweets, 343 `llm_usage`
+  rows), ~4 min after the parent was killed — the ingest child outlived the parent, so its output was discarded,
+  not a hang. **Still owed: the live timed re-run** — `watch_save --once` on the same save with nothing else on
+  the machine; it needs the save at week 3 (a managed sim, JR's call), because `madden_mu2026` and the save are
+  both at week 2.
 
 ---
 
@@ -578,7 +684,7 @@ P8-03 but have no row in this traceability table; and one ("Mid-season head-coac
 
 | # | Follow-up | Ticketed at | Today |
 |---|---|---|---|
-| 1 | Scouting-director wiring | P1-11 | PARTIAL (inert, no lifecycle batch) |
+| 1 | Scouting-director wiring | P1-11 | landed (receipt applied 2026-11-13; 32 directors live) |
 | 2 | SCOUT risers needs-proxy | P1-14 | landed (decision) |
 | 3 | Interview summary voice | P1-13 | landed |
 | 4 | Voter article alignment | P1-12 | landed |
@@ -626,9 +732,9 @@ Appendix B describes 2026-11-09/10. These are the facts it now gets wrong, all c
 
 | Checklist says | Today |
 |---|---|
-| "127/127 migrations" (§13, both databases) and "128 applied" (P1-04) | **144 files, 144 applied / 0 pending / 0 drifted / 0 in ledger only** on `madden_test` and `madden_mu2026` (board M-0640; `db.migrate status` re-read today). `db/init_db.sql` is current at 144. |
-| "Pilot catalog: 19 screens after P2-01" (§13) and "27 screens" (§13.1, P2-02) | **31 screens** in `tools/madden_pilot/catalog.json`, including `ACCOUNT_ERROR` and the offseason/live-event set. |
-| "the seven newest migrations replay as no-ops" (P1-03) | True when written; the ledger now has 144 and `2027_02_29_stats_counter_season_games` is the head. |
+| "127/127 migrations" (§13, both databases) and "128 applied" (P1-04) | **144 applied / 0 pending / 0 drifted / 0 in ledger only** on `madden_test` and `madden_mu2026` when re-read 2026-11-12 (board M-0640), and `db/init_db.sql` current at 144. **`db/migrations/` now holds 146 files** (`ls db/migrations/*.sql` on 2026-11-13): `2027_02_30_fact_gate.sql` and `2027_02_31_p5_shadow_observability.sql` are the two newest, and the latter is still to apply on both databases (checklist §0.1). This pass had no database, so it did not re-read the ledger. |
+| "Pilot catalog: 19 screens after P2-01" (§13) and "27 screens" (§13.1, P2-02) | **40 screens** in `tools/madden_pilot/catalog.json` (`len(catalog["screens"])`, 2026-11-13), including `ACCOUNT_ERROR` and the offseason/live-event set. |
+| "the seven newest migrations replay as no-ops" (P1-03) | True when written; the ledger carries 144 applied and the newest file is now `2027_02_31_p5_shadow_observability.sql` (`2027_02_29_stats_counter_season_games` was the head in November). |
 | "Uncommitted work in the tree: `docs/MOD_INSTALL.md`, several plans, plus untracked research and Colab-result ZIPs" (§13) | Different tree now: the tracked modifications are a deleted `docs/in_progress/OPENCODE_*` pair and `docs/not_started/PRE_PC_WORK_2.md`, plus `headshots/local/backends.py`, `tools/article_model_compare.py`, `tests/test_article_model_compare.py`; a large set of untracked PNG/ZIP/PDF files sits at the root. Not mine, left untouched. |
 | "Databases: … `madden_v3_eval_20261030` …" | Still true; the cluster now also holds `madden_press_scratch`, `madden_tt_voice` and five `mu_scratch_*` audit/builder databases (`pg_database`, read-only). |
 | "Offline suite: 5,522 passed / 2 failed …" (§13.1) | I did **not** run the full suite; I ran three subsets (653+266+64 passed, 6 skipped). The 5,522 figure is not re-checked. |
@@ -660,6 +766,13 @@ Everything else in the audit queue is **unverified, not failed** (board M-0637/M
 I did not edit `docs/CLOSE_OUT_CHECKLIST.md`. These are the exact lines I would change, quoted with their
 section. Counts are what the evidence above supports.
 
+**Since this section was written (2026-11-12), the checklist has taken most of it.** Of the two tick proposals
+below, **P4-03 is now ticked ☑** (the fresh probe was run 2026-11-12, `p4-03-ebx`); the P7-03 tick is still open.
+Two rows outside this section have also closed: **P1-11 is ticked ☑** with the receipt applied 2026-11-13, and
+**P8-11 is ticked and CLOSED** (`3b8dae97` + `09c9282b`). The corrections in items 3–8 are still open in the
+checklist as far as this pass read it, with one change: the P7-00e line number to substitute is now
+`jobs.py:418` (`save_name_refusal`).
+
 ### Would tick (☐ → ☑)
 
 1. **§9 P7-03** —
@@ -675,11 +788,12 @@ section. Counts are what the evidence above supports.
 
 ### Would correct in place (no status change)
 
-3. **§9 P7-00e** — replace `(tools/madden_pilot/jobs.py:372)` with `(tools/madden_pilot/jobs.py:858;
-   `TUNE_SAVE_PREFIX` at :48)`. The line moved; the guard is the same.
+3. **§9 P7-00e** — replace `(tools/madden_pilot/jobs.py:372)` with `(tools/madden_pilot/jobs.py:418,
+   save_name_refusal; `TUNE_SAVE_PREFIX` at :48)`. The line moved; the guard is the same. (The checklist has since
+   ticked this row — it is built at `bcd59b55` — so the correction now names the built rule.)
 
-4. **§4 P2-02** and **§13** — "27 screens"/"19 screens" → "31 screens today
-   (`tools/madden_pilot/catalog.json`)".
+4. **§4 P2-02** and **§13** — "27 screens"/"19 screens" → "40 screens today
+   (`tools/madden_pilot/catalog.json`, 2026-11-13)".
 
 5. **§3.1 P1-04** — "128 applied" → "144 applied (2026-11-12; board M-0640)", and §13's "127/127" the same.
 

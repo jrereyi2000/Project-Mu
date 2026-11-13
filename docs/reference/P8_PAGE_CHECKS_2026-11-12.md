@@ -970,13 +970,23 @@ Four turns (OFFER, COUNTER, OFFER, ACCEPT), thread `CLOSED`, negotiation 2 **AGR
   summary has no cursor, so it names both clubs and the pick but a player by id. A polish item, not a defect, and a
   GM's line never does it.
 - **Not exercised:** **ACCEPT THEIR COUNTER** (the form path accepted instead, which is stronger evidence for F1, so
-  the button stays untried), and the *incoming proposal* path that audit-cp's N1 covered — fixed at `5ba38f22` since,
-  and not re-walked here.
-- **The three questions audit-cp put to JR were already answered before this walk** (relayed on the board, and both
-  commits are ancestors of the tree this walk ran on): **Q1** the typed `Check text` draft **does** build two-sided
-  legs (`a891bf3b`); **Q2** queued deals **do not** count toward the 65-man check — the confirm-time recheck is the
-  safety net; **Q3** the offseason form **requires** one asset each way, which the client already enforced. **N1–N5**
-  and the two nits are fixed at `5ba38f22`, N4 included, so nothing from that recheck is open.
+  the button stays untried), and the *incoming proposal* path audit-cp's N1 covered — N1's original defect at
+  `5ba38f22`, its two follow-ups (N1-R1, the linked proposal's assets freed whatever its status; N1-R2, the linked
+  engine proposal left `PROPOSED` after agreement) at `2beda8f9` (M-1165) — and not re-walked here.
+- **The three questions audit-cp put to JR** (relayed on the board): **Q1** the typed `Check text` draft **does**
+  build two-sided legs (`a891bf3b`), but its phrase half (`Q1-F`, LOW-MED) is open — "a 2027 fourth" resolves to
+  either club's R4 and an any-word name match pulls a second player off JR's own roster (M-1131) — and the draft
+  `Send` (`InboxModule.tsx:736`) still sends whatever the draft holds; **Q2** queued deals **do not** count toward
+  the 65-man check — the confirm-time recheck is the safety net; **Q3** the **server did not** enforce one asset each
+  way when this walk ran: only the checklist form did (M-1131, OPEN MED). The one-sided refusal landed in
+  **`2beda8f9`** — `gm_negotiation._engine_assets` raises `400 SIDES_MESSAGE` before any negotiation row or turn is
+  written, and `counter_options.consider` requires both clubs — and `audit-h2` closed Q3 there (M-1165).
+  **N1's original defect, N2, N4, N5 and the two nits are fixed at `5ba38f22`**, N4 included.
+- **Correction (2026-11-13, `fix-closeout-docs-b`):** this section, as first committed at `3bf8191f`, claimed "Q3
+  the offseason form requires one asset each way, which the client already enforced" and "N1–N5 … fixed at
+  `5ba38f22` … nothing from that recheck is open". Both were wrong. The code at `3bf8191f` contradicted the first
+  (`gm_negotiation.py:533` had no one-sided refusal; `:128` let a counter drop a club) and M-1131 said so the same
+  night; Q3 needed and got a server fix in `2beda8f9`, with N1-R1/N1-R2 in the same commit.
 
 ### 12.5 Evidence and teardown
 
