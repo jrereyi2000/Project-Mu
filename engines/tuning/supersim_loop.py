@@ -39,6 +39,11 @@ replaces subprocess.run in tests):
   time (found before the first live run, P4-06, 2026-11-13). `sim-season` quits the franchise to CURRENT
   FRANCHISES with the autosave already copied to the named save, so nothing is mid-write at that point.
 
+  Each *attempt* at an iteration gets its own directory: `iter_000`, then `iter_000-2` on a retry. A failed
+  iteration appends nothing to `log.jsonl`, so keying the directory on the log alone gave the retry the failed
+  attempt's `pilot_<r>` — and `--auto` refuses a run dir that already holds steps (M-1349 MED-5), so the retry
+  died on its own evidence (U3 MED-D). The suffix says nothing about the outcome; the log does.
+
 next_change(log, fields) picks the next change from the log alone:
   - one field at a time, in the space's order; the first try on a field goes up by its step;
   - a try that lowers the best score by at least the noise gate is kept and counts as a gain, and the next try
@@ -189,6 +194,23 @@ def _run_cmd(runner, cmd, step, cwd=ROOT):
     return proc
 
 
+def fresh_iter_dir(run_dir, n):
+    """`iter_000`, else `iter_000-2`, `iter_000-3`…: one directory per attempt at iteration `n`.
+
+    U3 MED-D: a failed iteration appends nothing to `log.jsonl`, so naming the directory from the
+    log alone handed the retry the failed attempt's own directory — and `pilot_<r>` inside it —
+    which MED-5's `--auto` now refuses on its steps. The test is "does the directory exist", not
+    the pilot's own occupancy rule, because a failed attempt leaves its evidence one level down
+    (`pilot_0/steps/`), where a check of `iter_NNN` itself would not see it. A first attempt keeps
+    the plain name, the same convention as `season_loop.fresh_run_dir`'s `week_01-2`."""
+    base = os.path.join(run_dir, f"iter_{n:03d}")
+    out, k = base, 1
+    while os.path.exists(out):
+        k += 1
+        out = f"{base}-{k}"
+    return out
+
+
 def _handback_note(run_dir):
     """One parenthetical naming a hand-back's screen, reason and screenshot, else ''.
 
@@ -322,7 +344,7 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
     if change and not change.get("baseline"):
         values[change["key"]] = change["value"]
     n = len(log)
-    it_dir = os.path.join(run_dir, f"iter_{n:03d}")
+    it_dir = fresh_iter_dir(run_dir, n)
     os.makedirs(it_dir, exist_ok=True)
     t0 = time.time()
     slug, recipe = write_recipe(run, values, fields, base_ops=base_ops, builds_root=builds_root)

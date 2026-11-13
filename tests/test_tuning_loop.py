@@ -387,3 +387,49 @@ def test_a_failed_step_stops_the_iteration(tmp_path):
         S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=runner, targets_path=str(tpath),
               runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "b"), python="py")
     assert S.read_log(str(tmp_path / "runs" / "unit")) == []
+
+
+def test_a_retried_iteration_takes_its_own_attempt_dir(tmp_path):
+    """U3 MED-D: a failed iteration appends nothing to `log.jsonl`, so `iter_{len(log):03d}` gave
+    the retry the same `iter_000/pilot_0` — and MED-5's `--auto` now refuses a run dir that already
+    holds steps. The retry completes in `iter_000-2`, leaving the failed attempt's evidence alone."""
+    from tools.madden_pilot.step_advance import occupied_reason
+
+    targets = {"meta": {"seasons": [2015, 2025]},
+               "stats": {"league.points_per_team_game": {"mean": 22.0, "lo": 21.0, "hi": 23.0, "n": 11},
+                         "team.total_yards.p50": {"mean": 6000, "lo": 5600, "hi": 6400, "n": 11}}}
+    tpath = tmp_path / "targets.json"
+    tpath.write_text(json.dumps(targets))
+    sims = []
+
+    def runner(cmd, **kw):
+        if "sim-season" in cmd:
+            pilot_dir = cmd[cmd.index("--run-dir") + 1]
+            sims.append(pilot_dir)
+            reason = occupied_reason(pilot_dir)       # the pilot's own MED-5 refusal
+            if reason:
+                return types.SimpleNamespace(returncode=1, stdout="", stderr=reason)
+            os.makedirs(os.path.join(pilot_dir, "steps"), exist_ok=True)
+            with open(os.path.join(pilot_dir, "steps", "0001.json"), "w") as fh:
+                fh.write("{}")
+            return types.SimpleNamespace(returncode=2 if len(sims) == 1 else 0, stdout="", stderr="")
+        if cmd[0] == "node":
+            with open(cmd[cmd.index("--out") + 1], "w") as f:
+                json.dump(_sim_snapshot(), f)
+        return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
+    def go():
+        return S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=runner,
+                     targets_path=str(tpath), runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "b"),
+                     python="py", saves_dir="/saves", close_madden=lambda: None)
+
+    with pytest.raises(S.StepFailed, match="sim season"):
+        go()                                          # the first attempt stops in the pilot
+    out = go()                                        # the retry must not be refused on its evidence
+    assert len(sims) == 2 and sims[0] != sims[1]
+    assert os.path.normpath(sims[0]).endswith(os.path.normpath("iter_000/pilot_0"))
+    assert os.path.normpath(sims[1]).endswith(os.path.normpath("iter_000-2/pilot_0"))
+    first = tmp_path / "runs" / "unit" / "iter_000" / "pilot_0" / "steps" / "0001.json"
+    assert first.exists()                             # the failed attempt's evidence is kept
+    log = S.read_log(out["run_dir"])
+    assert len(log) == 1 and log[0]["iter"] == 0 and log[0]["change"] is None
