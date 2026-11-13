@@ -13,7 +13,7 @@ import {
 } from "./RosterCapModule";
 import {
   END_REASON_LABEL, Issues, KIND_LABEL, RESULT_LABEL, ROLE_LABEL, STATUS_LABEL, Room, Transcript, TurnRow,
-  pendingQuestion, scoreLine,
+  opponentSentence, pendingQuestion, scoreLine,
 } from "../press/PressView";
 import type {
   Conference, Hand, OpponentPresser, PressAnswerRequest, PressAnswerResponse,
@@ -133,6 +133,7 @@ export const PRESS_CSS = `
 .pc-editable .pc-textarea { margin-top: 10px; }
 .pc-onrecord { margin-left: auto; display: flex; align-items: center; gap: 6px; color: #55575d; font: 600 var(--fs-10) var(--font-mono); text-transform: uppercase; }
 .pc-opponent { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; color: var(--text-muted); font: 600 var(--fs-10) var(--font-mono); text-transform: uppercase; }
+.pc-opponent-note { color: var(--text-muted); font: 600 var(--fs-12) var(--font-sans); text-transform: none; }
 .pc-link-list { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
 .pc-link { width: 100%; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; text-align: left; color: var(--ink); background: var(--white); border: 1px solid var(--gray-100); cursor: pointer; }
 .pc-link:hover { border-color: var(--ink); }
@@ -287,7 +288,9 @@ function HistoryLinks({ teamAbbr, conference, opponentPresser }: {
                 Read {opponent?.subject_name ?? "the other coach's presser"}
               </a>
             )
-            : <b className={`pc-pill ${opponentPresser.status.toLowerCase()}`}>{STATUS_LABEL[opponentPresser.status]}</b>}
+            : opponentSentence(opponentPresser.status)
+              ? <span className="pc-opponent-note">{opponentSentence(opponentPresser.status)}</span>
+              : <b className={`pc-pill ${opponentPresser.status.toLowerCase()}`}>{STATUS_LABEL[opponentPresser.status]}</b>}
         </p>
       )}
       {state.status !== "ready" && <StateNote state={state} what="the week's other pressers" />}
@@ -300,7 +303,10 @@ function HistoryLinks({ teamAbbr, conference, opponentPresser }: {
             <li key={c.id}>
               <a className="pc-link" href={`#press-${c.id}`}>
                 <strong>{c.team} · {c.subject_name}</strong>
-                <small>{STATUS_LABEL[c.status]}{c.end_reason ? ` · ${END_REASON_LABEL[c.end_reason]}` : ""}</small>
+                <small>
+                  {opponentSentence(c.status)
+                    ?? `${STATUS_LABEL[c.status]}${c.end_reason ? ` · ${END_REASON_LABEL[c.end_reason]}` : ""}`}
+                </small>
               </a>
             </li>
           ))}
@@ -499,7 +505,10 @@ export default function PressConferencePanel({ teamAbbr, onClose }: { teamAbbr: 
               ingested; if Play Game is pressed for the next game first, it is recorded as declined.
             </p>
             {opponentPresser && (
-              <p className="fo-basis">The opponent's presser is {STATUS_LABEL[opponentPresser.status].toLowerCase()}.</p>
+              <p className="fo-basis">
+                {opponentSentence(opponentPresser.status)
+                  ?? `The opponent's presser is ${STATUS_LABEL[opponentPresser.status].toLowerCase()}.`}
+              </p>
             )}
           </section>
         )}

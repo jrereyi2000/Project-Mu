@@ -27,6 +27,22 @@ export function presserMode(c: Conference | null): "podium" | "read" | null {
 export const STATUS_LABEL: Record<PressStatus, string> = {
   SCHEDULED: "Scheduled", LIVE: "Live", REVIEW: "In review", CLOSED: "Published", DECLINED: "Declined", FAILED: "Failed",
 };
+/**
+ * The other coach's presser when it was not held (JR, 2026-11-13, M-1095; audit `J3`, M-1162/M-1123): a sentence
+ * about that coach, never an internal status tag. It lives here so the presser page, the podium panel's opponent
+ * line and its history links read the same words. A presser that is still SCHEDULED, LIVE or REVIEW is a state
+ * rather than a refusal and keeps its pill (`STATUS_LABEL`); DECLINED and FAILED say what happened instead.
+ */
+export const NO_MEETING: Partial<Record<PressStatus, string>> = {
+  DECLINED: "That coach didn't take a meeting.",
+  FAILED: "That coach's presser didn't happen.",
+};
+
+/** The sentence for an opponent's presser that was not held, or `null` for a status that is still a state. */
+export function opponentSentence(status: PressStatus | null | undefined): string | null {
+  return (status && NO_MEETING[status]) || null;
+}
+
 export const END_REASON_LABEL: Record<PressEndReason, string> = {
   RAN_OUT: "Ran out of questions", SUBJECT_ENDED: "The coach ended it", PATIENCE: "Patience ran out",
   CAP: "Hit the question cap", DECLINED: "Declined",

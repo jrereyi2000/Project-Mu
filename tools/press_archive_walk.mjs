@@ -95,6 +95,38 @@ function archiveBody(params) {
   };
 }
 
+/* ---- the Game Center's podium panel (JR's answer J3, audit M-1162/M-1123) ---------------------------------- */
+
+/**
+ * JR's own presser, still SCHEDULED, so the Game Center offers **Go to the podium** and the panel can open. The
+ * other team's presser for the same game was DECLINED: the panel must read that as a sentence, never as a pill.
+ */
+function podiumConference(status = "SCHEDULED") {
+  return {
+    id: 951, season: 2026, week: 3, game_id: 5301, team: TEAM.CAR, opponent: TEAM.CHI, result: "W",
+    score: "24-17", subject_name: "Dave Canales", controller: "USER", status, end_reason: null, tier: "NOTABLE",
+    attendees: [reporter("Joe Beat", "joebeat")], turns: [], hands: [],
+  };
+}
+
+/** The opponent's presser for the same game, as `PressResponse.opponent_presser` carries it. */
+const OPPONENT_DECLINED = { conference_id: 952, status: "DECLINED" };
+
+/** The week's other pressers: one published (a real link), one that never happened (a sentence). */
+function historyBody() {
+  const other = podiumConference("CLOSED");
+  other.id = 953;
+  other.subject_name = "Ben Johnson";
+  other.team = TEAM.CHI;
+  other.opponent = TEAM.CAR;
+  other.end_reason = "RAN_OUT";
+  const declined = podiumConference("DECLINED");
+  declined.id = 954;
+  declined.subject_name = "Coach Out West";
+  declined.team = "ARI";
+  return { conferences: [other, declined] };
+}
+
 /* ---------------------------------------------------------------- playwright */
 
 function loadPlaywright() {
@@ -151,6 +183,11 @@ async function walk(browser, origin, results, width) {
     if (!url.pathname.startsWith("/api/")) return;
     if (method !== "GET") writes.push(`${method} ${url.pathname}`);
   });
+  // The Game Center fetches `/press` itself (to offer the podium) and the panel fetches it again on open. In the
+  // "raced" mode the first answer has a presser and the second does not — the race the panel's no-presser card
+  // defends against — so both copy sites can be reached in one walk.
+  let pressMode = "podium";
+  let pressCalls = 0;
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     const json = (status, body) => route.fulfill({
@@ -165,6 +202,15 @@ async function walk(browser, origin, results, width) {
       if (id === 933) return json(200, { conference: longConference(), opponent: { conference_id: 934, status: "DECLINED" } });
       return json(404, { detail: "Press conference not found" });
     }
+    if (url.pathname === "/api/franchise/CAR/press/history") return json(200, historyBody());
+    if (url.pathname === "/api/franchise/CAR/press") {
+      pressCalls += 1;
+      const raced = pressMode === "raced" && pressCalls % 2 === 0;
+      return json(200, {
+        conference: raced ? null : podiumConference(),
+        opponent_presser: OPPONENT_DECLINED,
+      });
+    }
     return json(404, { detail: "Not Found" });            // every other backend call: the page's soft states
   });
 
@@ -174,6 +220,7 @@ async function walk(browser, origin, results, width) {
 
   /** Load a route and wait for the page's own content (not just the shell). */
   const open = async (hash, ready) => {
+    pressCalls = 0;                                        // one page load, one `/press` sequence
     await page.goto(`${origin}/${hash}`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(ready, { timeout: 15000 });
     await page.waitForTimeout(150);                        // let the effect and layout settle
@@ -217,6 +264,38 @@ async function walk(browser, origin, results, width) {
     .allInnerTexts();
   await check("F4 the week picker keeps every week with week=1 chosen",
     weekOptions.includes("Week 2") && weekOptions.includes("Week 1"), { weekOptions });
+
+  // J3 (audit M-1162/M-1123): the podium panel reads the same sentence as the presser page, at both its copy
+  // sites, and a declined presser in the week's list is never tagged either.
+  pressMode = "podium";
+  await open("#franchise-game-center?team=CAR", ".gc-podium");
+  await page.getByRole("button", { name: "Go to the podium" }).click();
+  await page.waitForSelector(".pc-panel .pc-opponent", { timeout: 15000 });
+  const panelOpponent = (await page.locator(".pc-panel .pc-opponent").first().innerText()).trim();
+  await check("J3 the podium panel's opponent line is a sentence",
+    /didn't take a meeting/i.test(panelOpponent) && !/DECLINED/i.test(panelOpponent),
+    panelOpponent.slice(0, 160));
+  await check("J3 it is not rendered as a status pill",
+    (await page.locator(".pc-panel .pc-opponent .pc-pill").count()) === 0);
+  const otherTexts = (await page.locator(".pc-panel .pc-link-list small").allInnerTexts()).map((t) => t.trim());
+  await check("J3 a declined presser in the week's list is a sentence too",
+    otherTexts.some((t) => /didn't take a meeting/i.test(t)) && !otherTexts.some((t) => /DECLINED/i.test(t)),
+    { otherTexts });
+  await check("J3 a published one in that list keeps its label",
+    otherTexts.some((t) => /Published/i.test(t)), { otherTexts });
+
+  // The no-presser card: the presser went away between the Game Center's fetch and the panel's own.
+  pressMode = "raced";
+  pressCalls = 0;
+  await page.reload({ waitUntil: "domcontentloaded" });     // a fresh document on the same route
+  await page.waitForSelector(".gc-podium", { timeout: 15000 });
+  await page.waitForTimeout(150);
+  await page.getByRole("button", { name: "Go to the podium" }).click();
+  await page.waitForSelector(".pc-panel .pc-card", { timeout: 15000 });
+  const noPresser = (await page.locator(".pc-panel .pc-card").first().innerText()).replace(/\s+/g, " ").trim();
+  await check("J3 the no-presser card says what happened instead of naming a status",
+    /didn't take a meeting/i.test(noPresser) && !/The opponent's presser is declined/i.test(noPresser),
+    noPresser.slice(0, 200));
 
   // The archive still lists rows and stays inside the viewport.
   await open("#press", ".pr-row");

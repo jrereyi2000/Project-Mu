@@ -39,6 +39,11 @@ def _text(path):
     return path.read_text(encoding="utf-8")
 
 
+def _flat(src):
+    """Source with runs of whitespace collapsed, so a guard can name a whole JSX expression."""
+    return " ".join(src.split())
+
+
 def test_app_routes_both_pages():
     """Rule 1: `#press` and `#press-<id>` both have a branch and both are rendered."""
     app = _text(APP)
@@ -160,14 +165,41 @@ def test_the_presser_page_does_not_scroll_itself_past_the_header():
 
 
 def test_an_opponent_who_skipped_the_presser_reads_as_a_sentence():
-    """JR (2026-11-13, M-1095): DECLINED and FAILED read as a sentence about that coach, not a status tag.
+    """JR (2026-11-13, M-1095); audit `J3` (M-1162/M-1123): DECLINED and FAILED read as a sentence about that
+    coach, never as an internal status tag, and the sentence has ONE source.
 
-    A presser still scheduled or in review keeps its pill (that is a state, not a refusal)."""
+    `PressView.tsx` declares it once; the presser page, the panel's opponent line and its history links all read
+    it, so no surface can drift back to `STATUS_LABEL`'s tag. A presser still scheduled or in review keeps its
+    pill (that is a state, not a refusal)."""
+    view = _text(PRESS / "PressView.tsx")
+    assert "export function opponentSentence" in view, "PressView: the shared sentence helper is gone"
+    assert 'DECLINED: "That coach didn\'t take a meeting."' in view
+    assert "FAILED:" in view
+    assert "didn't happen" in view                     # FAILED is a sentence too, and never says "failed"
+
     conference = _text(CONFERENCE)
-    assert 'DECLINED: "That coach didn\'t take a meeting."' in conference
-    assert "FAILED:" in conference
-    assert "NO_MEETING[opponent.status]" in conference
+    panel = _text(PANEL)
+    for path in (CONFERENCE, PANEL):
+        src = _text(path)
+        assert "const NO_MEETING" not in src, f"{path}: redeclares the sentence table instead of sharing it"
+        assert 'from "./PressView"' in src or 'from "../press/PressView"' in src
+
+    # Both copy sites in the panel (its opponent line and its history links) and the page's own read it.
+    assert conference.count("opponentSentence(") >= 1, "PressConferencePage: the opponent sentence is gone"
+    assert panel.count("opponentSentence(") >= 3, (
+        "PressConferencePanel: the opponent pill, the no-presser line and the week's other pressers"
+    )
+    # Every site reaches its sentence *before* the status pill, so a DECLINED or FAILED opponent is never a tag.
+    flat_panel, flat_page = _flat(panel), _flat(conference)
+    assert 'opponentSentence(opponentPresser.status) ? <span className="pc-opponent-note">' in flat_panel
+    assert 'opponentSentence(opponent.status) ? <span className="pc-opponent-note">' in flat_page
+    assert "opponentSentence(opponentPresser.status) ?? `The opponent's presser is" in flat_panel
+    assert "opponentSentence(c.status) ?? `" in flat_panel, (
+        "PressConferencePanel: the week's other pressers still label a DECLINED one 'Declined'"
+    )
+    # The scheduled / in-review pill survives on both surfaces.
     assert "STATUS_LABEL[opponent.status]" in conference, "the scheduled / in-review pill is gone"
+    assert "pc-pill ${opponentPresser.status.toLowerCase()}" in panel, "the scheduled / in-review pill is gone"
 
 
 def test_a_stale_team_link_names_the_team_not_a_missing_backend():

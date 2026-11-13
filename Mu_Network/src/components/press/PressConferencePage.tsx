@@ -6,8 +6,10 @@
 // types/press.ts.
 import { SharedStyles, StateNote } from "../franchise/RosterCapModule";
 import { PRESS_CSS } from "../franchise/PressConferencePanel";
-import { END_REASON_LABEL, RESULT_LABEL, STATUS_LABEL, Room, Transcript, scoreLine } from "./PressView";
-import type { PressDetailResponse, PressStatus } from "../../types/press";
+import {
+  END_REASON_LABEL, RESULT_LABEL, STATUS_LABEL, Room, Transcript, opponentSentence, scoreLine,
+} from "./PressView";
+import type { PressDetailResponse } from "../../types/press";
 import { usePressData } from "./api";
 import "../team/frontOffice.css";
 
@@ -16,22 +18,18 @@ const PAGE_CSS = `
 .pv-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 22px; padding-bottom: 16px; border-bottom: 2px solid var(--ink); }
 .pv-head h1 { margin: 7px 0 9px; font: 700 var(--fs-32) var(--font-sans); letter-spacing: -.03em; }
 .pv-page a.fr-btn { display: inline-flex; align-items: center; }
-.pc-opponent-note { color: var(--text-muted); font: 600 var(--fs-12) var(--font-sans); }
 .pv-state { padding: 26px 0 0; }
 .pv-missing { margin: 0 0 16px; color: var(--ink); font: 600 var(--fs-13)/1.5 var(--font-sans); }
 @media (max-width: 900px) { .pv-page { padding: 20px 16px 70px; } }
 `;
 
 /**
- * The other coach's presser when it was not held (JR, 2026-11-13, M-1095): DECLINED and FAILED read as a
- * sentence about him, not as an internal status tag. A presser still scheduled or in review keeps its pill.
+ * One published presser (JR, 2026-11-13, M-1095): the other coach's presser is `PressView`'s shared
+ * `opponentSentence` when it was not held and a `#press-<id>` link when it was; a presser still scheduled or in
+ * review keeps its status pill.
  */
-const NO_MEETING: Partial<Record<PressStatus, string>> = {
-  DECLINED: "That coach didn't take a meeting.",
-  FAILED: "That coach's presser didn't happen.",
-};
-
-export default function PressConferencePage({ conferenceId }: { conferenceId: number }) {  const [state] = usePressData<PressDetailResponse>(`/${conferenceId}`);
+export default function PressConferencePage({ conferenceId }: { conferenceId: number }) {
+  const [state] = usePressData<PressDetailResponse>(`/${conferenceId}`);
   const conference = state.status === "ready" ? state.data.conference : null;
   const opponent = state.status === "ready" ? state.data.opponent : null;
 
@@ -71,11 +69,9 @@ export default function PressConferencePage({ conferenceId }: { conferenceId: nu
                 <span>Not on file</span>
               ) : opponent.status === "CLOSED" ? (
                 <a className="fr-btn" href={`#press-${opponent.conference_id}`}>Read the other coach's presser</a>
-              ) : NO_MEETING[opponent.status] ? (
-                <span className="pc-opponent-note">{NO_MEETING[opponent.status]}</span>
-              ) : (
-                <b className={`pc-pill ${opponent.status.toLowerCase()}`}>{STATUS_LABEL[opponent.status]}</b>
-              )}
+              ) : opponentSentence(opponent.status)
+                ? <span className="pc-opponent-note">{opponentSentence(opponent.status)}</span>
+                : <b className={`pc-pill ${opponent.status.toLowerCase()}`}>{STATUS_LABEL[opponent.status]}</b>}
             </p>
           </section>
         </>
