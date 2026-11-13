@@ -24,7 +24,7 @@ snapshots, the census, the restore planner, the read-backs and the proof — is 
    ```
 3. Sim the regular season on the clone (`/madden`; the pilot loads only `CAREER-TUNE-*`):
    ```bash
-   python3 -m tools.madden_pilot sim-season --save CAREER-TUNE-RETIRE --to regular-season-end
+   python3 -m tools.madden_pilot sim-season --save CAREER-TUNE-RETIRE --to regular-season-end --auto
    ```
 4. Playoffs and the transition to `OFFSEASON_START` are manual until the post-season screens are
    catalogued. Save at `OFFSEASON_START`.

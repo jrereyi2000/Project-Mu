@@ -120,7 +120,7 @@ The load is the fragile half of any run: `boot-game` walks CURRENT FRANCHISES an
 ## Worked recipe — a full halftime (the fixture that started this)
 
 1. `launch --pack HudFranchiseNative` (cold), then check `ModData/HudFranchiseNative/Data/mods.json` names the intended mods and not a disabled one.
-2. Fixture: `clone-save --from CAREER-MU2026 --to CAREER-TUNE-<name>`, `sim-season --save CAREER-TUNE-<name> --to "week 10"`; confirm the matchup from the save's own games table.
+2. Fixture: `clone-save --from CAREER-MU2026 --to CAREER-TUNE-<name>`, `sim-season --save CAREER-TUNE-<name> --to "week 10" --auto` (`--auto` for the whole sim; with no flag a job runs one step and hands back); confirm the matchup from the save's own games table.
 3. `boot-game --save CAREER-TUNE-<name> --to kickoff --park-saves` (cold: let it launch; warm: add `--no-launch`), so the franchise list holds one tile and the load cannot pick the wrong save; if it hands back, the manual route is hub → PLAY SEASON GAME → pivot → READY → kickoff.
 4. Pause → SUPER SIM → FAST → `NEXT QUARTER` (Q2 11:00) → `CHANGE OF POSSESSION` ×2–4, one at a time with a look, to about **3:00**.
 5. `JUMP TO NEXT PLAY` at FAST, one press at a time with a look, down to **about 0:45**; read possession each time.
