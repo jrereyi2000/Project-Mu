@@ -277,10 +277,22 @@ def names_team(text, up, team):
     return f" {team} " in up
 
 
+def _expiring_on_sheet(sheet):
+    """True when the sheet shows someone in his last contract year: a player asset with ``years_left`` <= 1, or the
+    sheet's own ``years_left`` (a contract thread's facts, which carry no player assets) <= 1."""
+    for a in sheet.get("assets") or []:
+        if a.get("kind") == "player" and (a.get("years_left") or 99) <= 1:
+            return True
+    years_left = sheet.get("years_left")
+    return years_left is not None and years_left <= 1
+
+
 def validate_rationale(text, sheet, league=None):
-    """(ok, why). Rejects a dollar amount or number that isn't on the sheet, and a league player or team that
-    isn't in the deal (league: {"players": {NAME}, "teams": {NICKNAME / CITY / ABBR}}, upper case). Invented colour
-    without facts passes."""
+    """(ok, why). Rejects a dollar amount or number that isn't on the sheet, a league player or team that
+    isn't in the deal (league: {"players": {NAME}, "teams": {NICKNAME / CITY / ABBR}}, upper case), and a
+    contract-status word ("final year", "expiring") unless the sheet shows a last-year player either as a player
+    asset's ``years_left`` or the sheet's own ``years_left`` (a contract thread). Invented colour without facts
+    passes."""
     if not text or not text.strip():
         return False, "empty"
     nums, money_vals = _sheet_numbers(sheet)
@@ -293,7 +305,7 @@ def validate_rationale(text, sheet, league=None):
                 and not any(x >= 100_000 and abs(d - x) <= 0.051e6 for x in nums):
             return False, f"amount {m.group(0)} not on the sheet"
     m = EXPIRING_RE.search(text)
-    if m and not any(a["kind"] == "player" and (a.get("years_left") or 99) <= 1 for a in sheet["assets"]):
+    if m and not _expiring_on_sheet(sheet):
         return False, f"'{m.group(0)}' but no player in the deal is in his last year"
     plain = MONEY_RE.sub(" ", text)
     for n in NUM_RE.findall(plain):
@@ -301,7 +313,7 @@ def validate_rationale(text, sheet, league=None):
             return False, f"number {n} not on the sheet"
     up = " " + re.sub(r"[^A-Z0-9' ]", " ", text.upper()) + " "
     league = league or {}
-    on_sheet_players = {(a.get("name") or "").upper() for a in sheet["assets"] if a["kind"] == "player"}
+    on_sheet_players = {(a.get("name") or "").upper() for a in sheet.get("assets") or [] if a["kind"] == "player"}
     for name in league.get("players", ()):
         if name and name not in on_sheet_players and f" {name} " in up:
             return False, f"player {name.title()} isn't in the deal"

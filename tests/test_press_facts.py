@@ -428,3 +428,135 @@ def test_issue_objects_have_the_four_fields(sheet):
         assert set(issue) == {"kind", "span", "claim", "recorded"}
         assert isinstance(issue["span"], list) and len(issue["span"]) == 2
         assert issue["kind"] in ("NUMBER", "NAME", "EVENT")
+
+
+# ------------------------------------------------------------------- U1: synthetic sheets (no database) ---
+def _player(name, pos, team, **line):
+    return {"name": name, "position": pos, "team": team, "line": dict(line), "season_averages": None}
+
+
+def _team(name, city, abbr, *, home=False, record_before="1-0", record_after="2-0", coach="", players=(),
+          line=None):
+    return {"name": name, "city": city, "abbr": abbr, "home": home, "score": None,
+            "record_before": record_before, "record_after": record_after,
+            "coach": {"name": coach}, "players": list(players), "line": dict(line or {}),
+            "streak": None, "division_place": None, "conference_seed": None}
+
+
+def _numbers(teams, final):
+    """The [stat, subject, value] rows `_numbers_index` builds, from the hand-written team and player lines."""
+    rows = []
+    for t in teams:
+        rows += [[stat, t["abbr"], value] for stat, value in t["line"].items() if value is not None]
+        for p in t["players"]:
+            rows += [[stat, p["name"], value] for stat, value in p["line"].items() if value is not None]
+    home = next(t["abbr"] for t in teams if t["home"])
+    away = next(t["abbr"] for t in teams if not t["home"])
+    rows += [["score", home, final["home"]], ["score", away, final["away"]]]
+    return rows
+
+
+def _names(teams):
+    """The `names` list `_collect_names` builds: every player and coach on the sheet."""
+    return [p["name"] for t in teams for p in t["players"]] + [t["coach"]["name"] for t in teams
+                                                              if t["coach"]["name"]]
+
+
+def synthetic_sheet():
+    """BUF 27-24 KC, with a 24-6 second half; fabricated people for the gate's U1 regressions."""
+    buf = _team("Bills", "Buffalo", "BUF", home=True, record_before="1-0", record_after="2-0",
+                coach="Sean McDermott",
+                players=[
+                    _player("Josh Allen", "QB", "BUF", pass_yards=297, rush_yards=30, yards=327,
+                            interceptions=1, touchdowns=2),
+                    _player("Amon-Ra St. Brown", "WR", "BUF", rec_yards=98, receptions=7, yards=98,
+                            touchdowns=1),
+                    _player("Bijan Robinson", "HB", "BUF", rush_yards=83, rush_attempts=18, yards=83),
+                ],
+                line={"yards": 449, "pass_yards": 297, "rush_yards": 152, "turnovers": 1, "takeaways": 2})
+    kc = _team("Chiefs", "Kansas City", "KC", record_before="0-2", record_after="0-3", coach="Andy Reid",
+               players=[_player("Maxx Crosby", "EDGE", "KC", sacks=1.0, def_tackles=5, touchdowns=0)],
+               line={"yards": 310, "pass_yards": 250, "rush_yards": 60, "turnovers": 2, "takeaways": 1})
+    teams = [buf, kc]
+    final = {"home": 27, "away": 24}
+    return {"game": {"home": {"abbr": "BUF"}, "away": {"abbr": "KC"}, "final": final,
+                     "quarter_scores": {"BUF": [3, 0, 12, 12], "KC": [10, 8, 3, 3]}},
+            "teams": teams, "numbers": _numbers(teams, final), "names": _names(teams)}
+
+
+def qb_sheet(extra_players=()):
+    """MIA 449 team yards around Tua's 297 passing yards: a first name checked against the wrong subject."""
+    mia = _team("Dolphins", "Miami", "MIA", home=True, record_before="3-1", record_after="4-1",
+                coach="Mike McDaniel",
+                players=[_player("Tua Tagovailoa", "QB", "MIA", pass_yards=297, rush_yards=12, yards=309),
+                         *extra_players],
+                line={"yards": 449, "pass_yards": 297, "rush_yards": 152, "turnovers": 1, "takeaways": 0})
+    ne = _team("Patriots", "New England", "NE", record_before="2-2", record_after="2-3",
+               coach="Jerod Mayo", line={"yards": 280})
+    teams = [mia, ne]
+    final = {"home": 30, "away": 20}
+    return {"game": {"home": {"abbr": "MIA"}, "away": {"abbr": "NE"}, "final": final,
+                     "quarter_scores": {"MIA": [10, 7, 3, 10], "NE": [7, 3, 3, 7]}},
+            "teams": teams, "numbers": _numbers(teams, final), "names": _names(teams)}
+
+
+# U1.1 name windows -------------------------------------------------------------------------------------
+def test_a_known_name_does_not_flag_its_own_sub_windows():
+    sheet = synthetic_sheet()
+    assert press_facts.check_line("Amon-Ra St. Brown battled for 98 yards", sheet, "Adam Schefter") == []
+    # "Give Maxx" is a 2-word window of the 3-word run "Give Maxx Crosby" and overlaps the accepted name
+    assert press_facts.check_line("Give Maxx Crosby the credit.", sheet, "Adam Schefter") == []
+    assert press_facts.check_line("Maxx won that one-on-one clean", sheet, "Adam Schefter") == []
+
+
+def test_an_invented_name_still_raises_a_name_issue():
+    issues = press_facts.check_line("Bob Johnson asked about the defense.", synthetic_sheet(), "Adam Schefter")
+    assert kinds(issues) == ["NAME"] and issues[0]["claim"] == "Bob Johnson"
+
+
+# U1.2 first names as stat subjects ---------------------------------------------------------------------
+def test_a_first_name_resolves_to_its_player_not_the_team():
+    sheet = qb_sheet()
+    assert press_facts.check_line("Tua was efficient, 297 yards", sheet, "Adam Schefter") == []
+    assert press_facts.check_line("Tua Tagovailoa threw for 297 yards", sheet, "Adam Schefter") == []
+    assert press_facts.check_line("Bijan had 83 yards rushing", synthetic_sheet(), "Sean McDermott") == []
+
+
+def test_a_first_name_still_checks_the_players_own_number():
+    issues = press_facts.check_line("Tua threw for 449 yards", qb_sheet(), "Adam Schefter")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 297
+
+
+def test_an_ambiguous_first_name_is_not_used_as_a_subject():
+    # Two Joshes make "Josh" unusable, so the stat falls back to the team's 449 and the 297 claim fails. A full
+    # name still resolves, which is the promise the uniqueness rule makes.
+    josh_sheet = qb_sheet(extra_players=[
+        _player("Josh Allen", "QB", "MIA", pass_yards=297, yards=307),
+        _player("Josh Palmer", "WR", "MIA", rec_yards=55, yards=55),
+    ])
+    issues = press_facts.check_line("Josh was efficient, 297 yards", josh_sheet, "Adam Schefter")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 449
+    assert press_facts.check_line("Josh Allen was efficient, 297 yards", josh_sheet, "Adam Schefter") == []
+
+
+# U1.3 half-game scores ---------------------------------------------------------------------------------
+def test_a_true_half_score_is_recorded():
+    assert press_facts.check_line("We won the second half 24-6", synthetic_sheet(), "Sean McDermott") == []
+
+
+def test_a_wrong_half_score_still_fails():
+    issues = press_facts.check_line("We won the second half 31-6", synthetic_sheet(), "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "31-6"
+
+
+# U1.4 records without a cue word -----------------------------------------------------------------------
+def test_a_record_without_a_cue_word_is_a_record():
+    sheet = synthetic_sheet()
+    assert press_facts.check_line("We can get to 2-0.", sheet, "Sean McDermott") == []
+    assert press_facts.check_line("We're 2-0.", sheet, "Sean McDermott") == []
+
+
+def test_a_record_no_team_holds_still_fails():
+    issues = press_facts.check_line("We can get to 7-4.", synthetic_sheet(), "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "7-4"
+
