@@ -29,6 +29,12 @@ answering-but-slow responses, and the heartbeat is what makes that visible.
 `db_tools`, `fantasy_tools`, `social_publish` and `DatabaseHandler` are covered too; both values are restored
 when the run returns. `db_connect_kwargs()` keeps bounding a connect where a caller builds its own connection.
 
+The database guard is process-wide, not per-thread: every connection any thread opens while it is held inherits
+these bounds, and two overlapping runs can restore out of order and leave the last value set after both return.
+That cannot happen on the live path, where `pipeline.watch_save --ingest` runs the media step as its only work;
+in a long-lived host such as `pipeline/main.py`, which runs the swarm on a background thread, it can, and the
+bounds it leaves are benign (a shorter connect timeout and a finite lock timeout).
+
 These guards are hardening, not a diagnosis: the P8-17 run cannot be reproduced offline. What the next live run
 does is name the stage that was silent — the heartbeat says where it is, and the timeout says which call or lock
 gave up.

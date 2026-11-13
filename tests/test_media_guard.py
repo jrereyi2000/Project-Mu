@@ -19,6 +19,7 @@ import io
 import json
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -32,6 +33,20 @@ from unittest import mock
 import httpx
 
 from newsroom import media_guard
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _kill_after(child, seconds: float, signal_number: int = signal.SIGTERM) -> None:
+    """Let a child run `seconds`, then kill it the way the live run was killed, never hanging the suite."""
+    try:
+        time.sleep(seconds)
+        child.send_signal(signal_number)
+        child.wait(timeout=15)
+    finally:
+        if child.poll() is None:                 # a regression that ignores SIGTERM must not hang the suite
+            child.kill()
+            child.wait(timeout=5)
 
 
 class _Capture:
@@ -555,7 +570,8 @@ class DatabaseLockBoundTests(unittest.TestCase):
 class IngestChildTests(unittest.TestCase):
     """F5: the ingest child prints Steps 1–7 before the media step line-buffers, so it needs unbuffered stdout."""
 
-    def test_the_ingest_child_gets_unbuffered_stdout(self):
+    def _ingest_child_env(self):
+        """The exact environment `run_ingest` hands the ingest child, with the child itself mocked out."""
         import pipeline.watch_save as watch_save
         with tempfile.TemporaryDirectory() as folder:
             snapshot = os.path.join(folder, "snapshot.json")
@@ -573,7 +589,51 @@ class IngestChildTests(unittest.TestCase):
                     mock.patch.object(watch_save, "log"):
                 watch_save.run_ingest(snapshot, "host=x dbname=mu_input_probe", 2026, 2,
                                       no_articles=True, no_engines=True)
-        self.assertEqual(seen.get("PYTHONUNBUFFERED"), "1")
+        return seen
+
+    def test_the_ingest_child_gets_unbuffered_stdout(self):
+        self.assertEqual(self._ingest_child_env().get("PYTHONUNBUFFERED"), "1")
+
+    def test_a_killed_ingest_child_keeps_the_line_it_printed(self):
+        """The behaviour F5 is about, not just the env value: a bare `print()`, SIGTERM, and the line is still there.
+
+        The live run was killed at 21 min 28 s and every line of Steps 1–7 was lost (P8-17). On the parent
+        `run_ingest` passes no `PYTHONUNBUFFERED`, so the child's stdout is block-buffered and the file is empty.
+        """
+        env = self._ingest_child_env()
+        with tempfile.TemporaryDirectory() as folder:
+            log_path = os.path.join(folder, "weekly_capture.log")
+            with open(log_path, "wb") as log:
+                child = subprocess.Popen(
+                    [sys.executable, "-c",
+                     'import time; print("Step 4: engines (a bare print before the media step)"); time.sleep(30)'],
+                    stdout=log, stderr=subprocess.STDOUT, cwd=ROOT, env=env)
+                _kill_after(child, 1.5)
+            self.assertEqual(child.returncode, -signal.SIGTERM)      # killed, not exited
+            with open(log_path, "rb") as fh:
+                text = fh.read().decode("utf-8", "replace")
+        self.assertIn("Step 4: engines", text, f"the killed child's line was lost: {text!r}")
+
+    def test_a_child_that_line_buffers_its_own_stdout_keeps_its_line(self):
+        """The media step's own guard, with no `PYTHONUNBUFFERED` to lean on (audit-cp's `sigterm_repro.py`)."""
+        env = {name: value for name, value in os.environ.items() if name != "PYTHONUNBUFFERED"}
+        code = (
+            "import time\n"
+            "from newsroom import media_guard\n"
+            "media_guard.line_buffer_stdout()\n"
+            'print("[Newsroom] stage: national slate: writing the articles")\n'
+            "time.sleep(30)\n"
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            log_path = os.path.join(folder, "weekly_capture.log")
+            with open(log_path, "wb") as log:
+                child = subprocess.Popen([sys.executable, "-c", code], stdout=log,
+                                         stderr=subprocess.STDOUT, cwd=ROOT, env=env)
+                _kill_after(child, 1.5)
+            self.assertEqual(child.returncode, -signal.SIGTERM)
+            with open(log_path, "rb") as fh:
+                text = fh.read().decode("utf-8", "replace")
+        self.assertIn("stage: national slate", text, f"the killed child's line was lost: {text!r}")
 
 
 class ArticleStepTests(unittest.TestCase):
