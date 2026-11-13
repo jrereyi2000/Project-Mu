@@ -470,7 +470,7 @@ and merged but not re-checked after later changes.
 | P8-07 | Sample-read a live week's slate | NOT FOUND |
 | P8-08 | Inbox page visual check | PASS (re-walk 2026-11-12) |
 | P8-09 | Presser page visual check | PASS (all 8 steps; no-comment / end pressed 2026-11-12) |
-| P8-10 | Trade Machine + League Talks visual check | PARTIAL (2 of 3; the 409 still unproven) |
+| P8-10 | Trade Machine + League Talks visual check | PASS (all 4 steps; 409 exercised 2026-11-12) |
 | P8-11 | Command Center layout sweep | NOT FOUND |
 | P8-12 | Boot straight into the game | PARTIAL |
 | P8-13 | Dynamic presentation mod — production integration | PARTIAL |
@@ -514,11 +514,15 @@ and merged but not re-checked after later changes.
   (`_draft_first_round`), every later round is generated inside `answer_user` by `_run_round` (report §9.1). One
   cast and 11 press calls, `gemini-3.8-flash`. Both rows' first pass was BLOCKED on the live franchise's empty
   registry, which `7d8c244f` fixed.
-- **P8-10 / P8-11** — P8-10 **PARTIAL (2 of 3)**: the browser artifact exists (report §4 — the Trade Machine package
-  built and a published transcript read) but its **409 was not exercised**: a successful open talk spends an
-  inbox-voice model call (`engines/inbox/scan.py:66` → `voice.compose`), so `p8-09-presser` left it for JR's word
-  (report §9.5). P8-11 is still open: the Command Center was swept with two layout defects, and its fixes are open.
-  All four were open rows in `docs/FOLLOW_UPS.md`.
+- **P8-10 / P8-11** — **P8-10 PASS (2026-11-12 23:14)**: `check-d-ui` verified the package builder and a published
+  transcript (§4.1/§4.3) and `p8-09-presser` closed the 409 (§9.7) — on a scratch copy at `:8012` a UI `POST /inbox`
+  returned **201** (thread 8 `GM_TALK`, Hollis Lockhart) and the same package a second time returned **409**
+  `{"detail":"a trade talk with AZ is already open"}`, rendering *"A talk with ARI's GM is already open."* with a
+  working **OPEN THE INBOX** link. Two findings came with it: inbox model calls are never written to `llm_usage`
+  (two of the meters count but nothing flushes them), and the GM's opening line fell back to its template past
+  `INBOX_LLM_BUDGET_S = 4.0` (handed to `p8-16-live-feel` as a feel measurement). **P8-11 is still open**: the
+  Command Center was swept with two layout defects, and its fixes are open. All four were open rows in
+  `docs/FOLLOW_UPS.md`.
 - **P8-12** — **PARTIAL**: `pipeline/game_launch.py` writes the game's pack and starts Madden through the MMC
   manager (`-launch <pack>`), and the pilot's `launch` job presses through the cold boot to a menu
   (`docs/reference/MADDEN_PILOT.md:112`). The item wants the route all the way to the **user's pregame/kickoff
@@ -579,7 +583,7 @@ P8-03 but have no row in this traceability table; and one ("Mid-season head-coac
 | 16 | Supersim tuning loop never run | P4-01…P4-04 | open |
 | 17 | Trade-talks migrations not applied | P1-01 / P1-04 | landed |
 | 18 | Trade-talks replay + review | P1-25 | landed |
-| 19 | Trade Machine + League Talks visual | P8-10 | open |
+| 19 | Trade Machine + League Talks visual | P8-10 | landed (2026-11-12, report §9.7) |
 | 20 | Carried talk loses its flags | P1-16 | landed |
 | 21 | Carried-talk team accounting | P1-17 | landed |
 | 22 | Comp-pick producer not wired | P1-18 | landed |

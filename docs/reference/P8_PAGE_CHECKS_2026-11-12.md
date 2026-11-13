@@ -486,13 +486,15 @@ did not surface for that call); the call's effect was read back instead — `GET
    calls per extra round, not 1; and the round after a **No comment** is the cheapest way to keep a
    room alive — no coach call is made for a no-comment answer (`_answer_user`, `:917`).
 
-### 9.5 P8-10 was not advanced (no model spend allowed)
+### 9.5 P8-10 at the time of the presser walk — not advanced, and why that was overstated
 
-The 409 needs one successful `POST /franchise/CAR/inbox` (`kind: GM_TALK`) first, and that path spends an inbox-voice
-model call: `engines/inbox/scan.py:66 start_thread` → `open_thread` → `voice.compose(..., llm=voice.default_llm())`
-writes the GM's opening message. That is outside the one press cast JR approved for this session, and no `GM_TALK`
-thread exists in the copy to collide with, so the conflict note was **not** exercised. P8-10 stays ◐ with the 409 as
-its only open step (the package builder and a published transcript remain verified, §4).
+The 409 needs one successful `POST /franchise/CAR/inbox` (`kind: GM_TALK`) first, and that path *attempts* an
+inbox-voice model call (`engines/inbox/scan.py:66 start_thread` → `open_thread` → `voice.compose(...,
+llm=voice.default_llm())`). That looked like spend outside the one press cast JR approved, so it was not taken in the
+presser walk. **JR then authorised the inbox call, and §9.7 has the result: the 409 is exercised and the row is
+closed.** §9.7 also corrects this paragraph's premise — a `GM_TALK` opening line falls back to a template whenever the
+model misses the 4.0 s inbox budget, and a duplicate open is refused before any voice work, so the 409 itself needs
+no model words at all.
 
 ### 9.6 Fixture, spend and cleanup — for the record
 
@@ -518,3 +520,72 @@ PC, no Madden.
 comment), `evidence2.json` (part 2: pick → end → edit → approve → history), `final-fixture-state.txt` (conference 65,
 its turns/hands/attendees, the 7 `llm_usage` rows), `cast.py`, `walk.js`, `walk2.js`, and 24 PNGs —
 `01`–`10` the first half and `1001`–`1014` the second, each state at `-1440x900` and `-900x900`.
+
+### 9.7 P8-10 — the 409, exercised (2026-11-12 23:11–23:14, `p8-09-presser`)
+
+JR authorised the inbox voice call for this after §9.5 ("You can spend the inbox voice model call for P810"). The row
+needed one call and **none of its words**: the opening line fell back to the template on the 4.0 s budget, and the
+409 refuses before any voice work — both measured below.
+
+**Where.** A **separate copy** from the presser walk, because `p8-16-live-feel` holds the default fixture (M-0992):
+`MU_SCRATCH_DB=mu_scratch_p810`, `MU_SCRATCH_PORT=8012`, `MU_SCRATCH_DIR=/tmp/opencode/p810` — the same script, a fresh
+`pg_dump` of `madden_mu2026`, its own registry (`user_teams: ["CAR"]`) and its own uvicorn. Dropped afterwards (§9.7.3).
+Every request went to `:8012`; nothing to `:8000` or any other host.
+
+| Step | What happened | Verdict |
+|---|---|---|
+| Build a package | `#franchise-trade-machine?team=CAR`, partner **`AZ`** (shown as `ARI`), **Derrick Brown** ticked: `YOU SEND · 1 PLAYER, 0 PICKS`, **TALK TO THEIR GM** enabled. **EVALUATE TRADE** stays disabled with the receive side empty — the same asymmetry §4.1 recorded | PASS |
+| Open a talk | `POST /api/franchise/CAR/inbox` **201**, body sent `{"kind":"GM_TALK","as":"GM","gm_team":"AZ","assets":{"players":[321],"picks":[]}}`; response thread **8** `GM_TALK` / `WAITING_JR`, counterpart **Hollis Lockhart**, `source_ref gm_talk:start:CAR:AZ:1`. The page moves to the inbox, which lists **Trade talks / HOLLIS LOCKHART · TRADE TALKS** and opens to `TRADE TALKS · SILAS JESSUP → HOLLIS LOCKHART · WAITING JR` with *"Hollis Lockhart: I'm listening. What did you have in mind?"* (pill **TEMPLATE**) and `MAKE AN OFFER / END THE TALKS` | PASS |
+| **The 409** | The same package posted again: **409**, `{"detail":"a trade talk with AZ is already open"}`. The page renders the row's branch inside `[role="alert"]`: *"A talk with **ARI's** GM is already open."* + **OPEN THE INBOX**, which lands on the inbox with the thread above (`TradeMachineModule.tsx:336-346,372-378`) | **PASS (first press of this branch)** |
+| League Talks | On a copy with no published CPU talks the section reads *"No CPU trade talks have been published this season yet."* — the correct empty state. The **published**-transcript case stays §4.3's five `madden_tune_p2h` talks | PASS (empty case) |
+| Layout | `scrollWidth === innerWidth` at 1440 and 900 in all five states (machine, package, inbox, 409 note, inbox from the note). The only console entry is the browser's own `409 (Conflict)` resource line, which the page handles — no page error | PASS |
+
+#### 9.7.1 Spend, and the two findings it turned up
+
+- **The call was issued once and none of its words were used.** The `:8012` server log reads
+  `[inbox] model past the 4.0s budget, using the template` then `[inbox] GM_TALK reply: template (no message; 4.0s)`:
+  `voice.call_with_budget` (`engines/inbox/voice.py:101`, budget `INBOX_LLM_BUDGET_S = 4.0`, `:37`) abandoned the call
+  and used the kind's template. The second POST spent **nothing** — a duplicate is refused in
+  `store.create_thread` before `voice.compose`.
+- **`llm_usage` gained 0 rows** (`343 → 343`, no `source = 'inbox'` row anywhere) — which is finding 1, not a zero
+  spend.
+1. **Inbox model calls are never written to `llm_usage`.** `engines/gm_llm.make_llm` returns `GeminiText`, which
+   counts every call in a `db.llm_usage.UsageMeter` and writes it only from `flush()`; nothing under
+   `engines/inbox/` or `server/inbox_api.py` calls `flush()` (or `record()`). Measured: a call was provably issued
+   (the budget line above) and no row appeared; the live `madden_mu2026` has **no** `source = 'inbox'` row at all
+   (its sources are newsroom 133, scout_report 128, gm_persona 32, press 21, agent_wire 15, agent_memory 14). Every
+   cost report therefore under-counts the inbox. **Fix shape:** flush the meter at the request boundary
+   (`start` / `reply` / `detail` in `server/inbox_api.py`), or take the `generate_text(..., return_usage=True)` route
+   that logs each call. **Acceptance:** one inbox POST and one reply each leave an `llm_usage` row with
+   `source = 'inbox'` and the tokens the client reported.
+2. **The GM's opening line is the template on this box because the call misses the 4.0 s budget.** `[inbox] model
+   past the 4.0s budget` was printed on the real opening reply, so every trade talk here starts with *"I'm
+   listening…"* rather than the GM's own words. The 4.0 s figure comes from P1-09's spike (p50 1.99 s, p95 2.46 s,
+   max 2.50 s on a filled CONTRACT prompt). This is what P8-16 is measuring (`p8-16-live-feel`, M-0992) — **handed
+   there rather than called a defect here**; if it reproduces, the product's first GM line is always a placeholder.
+
+#### 9.7.2 What P8-10 now proves
+
+All four of the row's steps have been exercised: the package builder (§4.1, re-confirmed here), a talk opened through
+the UI (201 above), **the 409 with its conflict note and inbox link** (above), and a published transcript read (§4.3,
+`madden_tune_p2h` read-only). The row is ticked on that evidence; the only thing this copy adds is that its own League
+Talks section is honestly empty.
+
+#### 9.7.3 Cleanup
+
+```text
+$ MU_SCRATCH_DB=mu_scratch_p810 MU_SCRATCH_PORT=8012 MU_SCRATCH_DIR=/tmp/opencode/p810 \
+    tools/p8_scratch_franchise.sh drop
+stopped :8012 (pid 2304450)
+dropped mu_scratch_p810
+$ ss -ltn | grep ":8012 "                    -> nothing
+$ select count(*) from pg_database where datname like 'mu_scratch_p810%' -> 0
+```
+
+`madden_mu2026` unchanged: `llm_usage` 343 (so the inbox call added no row there either), `inbox_threads` 5,
+`gm_trade_negotiations` 0, `press_conferences` 32, `games` 272. The live registry was not written by this session.
+`:8011` and `mu_scratch_p808` were never touched — they belong to `p8-16-live-feel` for the length of its walk.
+
+**Evidence** (`/tmp/opencode/p8-09-presser/p810/`): `evidence.json` (both POSTs with their request and response
+bodies, the five states' overflow numbers), `evidence2.json`/`evidence3.json` (the GM talk opened in the inbox, the
+League Talks empty state), and 18 PNGs — six states at `-1440x900` and `-900x900`.
