@@ -234,8 +234,13 @@ def watcher_running():
 
 
 def tile_name(save):
-    """CAREER-TUNE-SPIKE -> TUNE-SPIKE (the franchise list drops the CAREER- prefix)."""
-    return save[len(CAREER_PREFIX):] if save.upper().startswith(CAREER_PREFIX) else save
+    """CAREER-TUNE-SPIKE -> TUNE-SPIKE (the franchise list drops the CAREER- prefix).
+
+    A missing name gives '' rather than an AttributeError: a resumed call does not always carry
+    `--save` (it lives in the session), and the tile is then read from the session instead
+    (M-1349 MED-2)."""
+    text = str(save or "")
+    return text[len(CAREER_PREFIX):] if text.upper().startswith(CAREER_PREFIX) else text
 
 
 def _valid_save_name(name):
@@ -382,15 +387,21 @@ def job(name):
                 if getattr(pilot, "handback_stops", False) and not safety:
                     # A stepped run's batch mode (`--step`/`--resume`/`--auto`, D4=A): a screen
                     # the route will not press through is a hand-back, not a crash — spend no
-                    # more keys, write handback.json and report exit 2 so the agent resumes the
-                    # same run dir. A safety stop still stops (MED-1: `_verify_loaded`'s
-                    # wrong-save refusal is a `Stuck` with `safety=True`, so it stays a stop).
+                    # more keys, write handback.json and report exit 2 so the agent resumes. A
+                    # safety stop still stops (MED-1: `_verify_loaded`'s wrong-save refusal is a
+                    # `Stuck` with `safety=True`, so it stays a stop).
+                    #
+                    # An `--auto` run dir is NOT resumable in place (M-1349 MED-5, JR 2026-11-13):
+                    # its steps/ hold the evidence frames, and `step-start` refuses a used dir.
+                    # The hand-back therefore names a FRESH --run-dir and says why.
                     payload = _boot_handback(pilot, e, job=name, mode=name,
                                              next_text=_STEP_HANDBACK_NEXT,
-                                             resume=(f"{name} --auto --run-dir {pilot.run_dir}"
-                                                     "  (or `step-start --mode "
-                                                     f"{name} --save <save> --run-dir {pilot.run_dir}`"
-                                                     " and drive it with step-do)"))
+                                             resume=(f"{name} --auto --run-dir <fresh dir>  (an "
+                                                     f"--auto or stepped run dir is not resumable in "
+                                                     f"place: {pilot.run_dir} already holds its "
+                                                     f"steps; pass a new --run-dir, or `step-start "
+                                                     f"--mode {name} --save <save> --run-dir <fresh "
+                                                     f"dir>` and drive it with step-do)"))
                     result = {**progress, **payload}
                 else:
                     result = {**progress, "status": "stopped", "kind": e.kind, "reason": e.reason,

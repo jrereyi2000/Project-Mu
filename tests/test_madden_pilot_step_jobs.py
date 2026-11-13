@@ -14,6 +14,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tools.madden_pilot import __main__ as cli
 from tools.madden_pilot import jobs, navigate, step_advance
@@ -207,8 +208,10 @@ class StepCliTests(unittest.TestCase):
         before = self.steps()
         rc = self.job("sim-season", "--resume", str(self.run_dir))
         self.assertEqual(rc, 2)
-        self.assertEqual(len(self.steps()), len(before) + 1)
-        self.assertEqual(StepState.load(self.run_dir).step_count, 2)
+        # a resume takes at least the one step it names; a confirm on the franchise list is a
+        # look, the border walk and a look, so it may number several frames (M-1349 MED-3)
+        self.assertGreater(len(self.steps()), len(before))
+        self.assertGreater(StepState.load(self.run_dir).step_count, 1)
 
     def test_done_session_is_not_reopened(self):
         step_advance.start_step_session("advance", "CAREER-TUNE-X", self.run_dir,
@@ -221,6 +224,82 @@ class StepCliTests(unittest.TestCase):
         self.assertEqual(json.loads(self.out.getvalue())["status"], "done")
 
     # ------------------------------------------------------------------ M-1349 fixes
+    def test_auto_refuses_resume_and_step_before_making_a_run_dir(self):
+        """M-1349 MED-2 (JR 2026-11-13): `--auto` is the old measured scripted route, so it
+        cannot continue a stepped session or take a single step; `--step` is the opposite of
+        `--auto`. Each is exit 1 with a reason on stderr, no traceback and no run dir — a
+        `--auto --resume` without `--save` used to crash in `jobs.tile_name`."""
+        rc = self.job("sim-season", "--save", "CAREER-TUNE-X", "--to", "week 4")
+        self.assertEqual(rc, 2)
+        steps = len(self.steps())
+        state = StepState.load(self.run_dir).step_count
+        for argv in (["sim-season", "--save", "CAREER-TUNE-X", "--auto", "--resume",
+                      str(self.run_dir), "--dry-run"],
+                     ["sim-season", "--auto", "--resume", str(self.run_dir), "--dry-run"],
+                     ["advance", "--step", "--auto", "--dry-run"]):
+            with self.subTest(argv=argv):
+                self.out = io.StringIO()
+                with mock.patch.object(cli, "run_dir_for",
+                                       side_effect=AssertionError("a refused call made a run dir")):
+                    rc = self.cli(*argv)
+                said = self.out.getvalue()
+                self.assertEqual(rc, 1, said)
+                self.assertNotIn("Traceback", said)
+                self.assertTrue("refused" in said or "not allowed" in said, said)
+        self.assertEqual(len(self.steps()), steps)                   # the session was not stepped
+        self.assertEqual(StepState.load(self.run_dir).step_count, state)
+
+    def test_resume_on_the_franchise_list_loads_the_tile_then_reports_a_stall(self):
+        """M-1349 MED-3 (JR 2026-11-13): `step-start` lands on CURRENT FRANCHISES; a `--resume`
+        loads the save's own tile through the guarded confirm (so `last_screen` leaves the list),
+        and two identical looks in a row are reported as a stall instead of repeating."""
+        rc = self.cli("step-start", "--mode", "sim-season", "--save", "CAREER-TUNE-P2A",
+                      "--to", "week 2", "--run-dir", str(self.run_dir), "--dry-run")
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.handback()["screen"], "FRANCHISE_LIST")
+        screens, stall = [], None
+        for _ in range(6):
+            rc = self.job("sim-season", "--resume", str(self.run_dir))
+            self.assertEqual(rc, 2)
+            handback = self.handback()
+            screens.append(handback["screen"])
+            if handback.get("stall"):
+                stall = handback
+                break
+        self.assertNotEqual(screens[0], "FRANCHISE_LIST")           # the tile loaded on resume 1
+        self.assertIn("HUB_WEEKLY", screens)                        # and the run reached the hub
+        self.assertIsNotNone(stall, screens)                        # a repeat look is a stall
+        self.assertEqual(stall["kind"], "Stall")
+        self.assertIn("two identical looks", stall["reason"])
+
+    def test_an_auto_handback_names_a_fresh_run_dir_and_auto_refuses_a_used_dir(self):
+        """M-1349 MED-5 (JR 2026-11-13): an `--auto` hand-back is not resumable in place. Its
+        resume line must not name the used dir, and `--auto` refuses a `--run-dir` that already
+        holds `steps/` (like `step-start`), so the evidence frames are never overwritten."""
+        def stuck(pilot, *args, **kwargs):
+            raise navigate.Unknown("advance: UNKNOWN is not a hub", {"screen": UNKNOWN})
+
+        original = jobs._sim_one_week
+        jobs._sim_one_week = stuck
+        try:
+            rc = self.job("advance", "--save", "CAREER-TUNE-X", "--auto")
+        finally:
+            jobs._sim_one_week = original
+        self.assertEqual(rc, 2)
+        resume = self.handback()["resume"]
+        self.assertIn("fresh", resume.lower())
+        self.assertNotIn(f"--run-dir {self.run_dir}", resume)     # never offered as the destination
+        before = len(self.steps())
+        self.out = io.StringIO()
+        jobs._sim_one_week = stuck
+        try:
+            rc = self.job("advance", "--save", "CAREER-TUNE-X", "--auto")
+        finally:
+            jobs._sim_one_week = original
+        self.assertEqual(rc, 1)
+        self.assertIn("fresh run dir", self.out.getvalue())
+        self.assertEqual(len(self.steps()), before)                 # nothing was overwritten
+
     def test_auto_keeps_a_wrong_save_refusal_a_stop(self):
         """MED-1: `_verify_loaded`'s wrong-save refusal is a `Stuck`, but it is a *safety*
         refusal: under `--auto` it must stay a stop (stop.json, exit 1), never a hand-back."""

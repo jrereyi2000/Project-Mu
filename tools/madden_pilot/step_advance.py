@@ -673,6 +673,9 @@ def _next_commands(state, observation):
         out = [f'{base} confirm --allow-space --on-words "KICKOFF" --hold 1.5']
     elif screen == "GAME_KICKOFF_RECEIVE":
         out = [f"{base} wait --seconds 20 --until-change"]
+    elif screen == "PROGRESSION_WARNING":
+        # MED-3: the dialog behind a tile load; Proceed is the only label the step engine names.
+        out = [f'{base} confirm --target "PROCEED WITHOUT PROGRESSION"']
     elif screen == "GAME_PLAY_CALL":
         out = [f"{base} key --key escape"]
     elif screen == "PAUSE_MENU":
@@ -694,7 +697,13 @@ def _next_commands(state, observation):
     elif screen == "HUB_WEEKLY":
         out = [f"{base} key --key c", f"{base} key --key z"]
     elif screen == "FRANCHISE_LIST":
-        out = [f"{base} look", f"{base} finish"]
+        # MED-3: the way off the list is the save's own tile, through the guarded confirm (a
+        # bare look never leaves it). `key` moves the border when the tile is not the one the
+        # list highlights; the confirm refuses any tile but this session's save.
+        tile = _tile(state.get("save"))
+        out = []
+        if tile:
+            out = [f'{base} confirm --target "{tile}"', f"{base} key --key right"]
     if f"{base} look" not in out:
         out.append(f"{base} look")
     if f"{base} finish" not in out:
@@ -898,6 +907,15 @@ def _do_confirm(pilot, state, guard, opts):
         pilot.press("select", hold=opts.get("hold") or 0.08, _confirm=True)
         state.set(space_presses=int(state.get("space_presses") or 0) + 1)
     else:
+        if pilot.screen == "FRANCHISE_LIST":
+            # M-1349 MED-3 (JR 2026-11-13): a load is "put the border on the save's own tile,
+            # then Space", the same route every measured TUNE load walks (`jobs._walk_to_tile`
+            # does it with a sweep; the tile is on this page, so `highlight` steps onto it in a
+            # few arrows). The guard above already refused every other tile, and `confirm_on`
+            # re-reads the border before pressing, so this cannot load another save.
+            tile = _tile(state.get("save"))
+            if tile:
+                pilot.highlight(tile, limit=8)
         pilot.confirm_on(pilot.screen, opts["target"], wait=1.0)
     arg = opts.get("target") or f"space on {' '.join(opts.get('on_words') or [])}"
     pilot.look()
@@ -981,6 +999,31 @@ def _do_finish(pilot, state, guard, opts):
 HANDLERS = {"look": _do_look, "wait": _do_wait, "key": _do_key, "confirm": _do_confirm,
             "goto": _do_goto, "sim-chunk": _do_sim_chunk, "write-ready": _do_write_ready,
             "finish": _do_finish}
+
+
+def _look_stalled(state):
+    """True when the last step was a look that changed nothing (M-1349 MED-3).
+
+    Two identical consecutive looks leave the session exactly where it was: on CURRENT FRANCHISES
+    that was the `--resume` loop the D3=A flow fell into. The runner reports it as a stall
+    instead of looking a third time."""
+    last = state.get("last_action") or {}
+    return (last.get("action") == "look" and last.get("ok", True)
+            and last.get("screen_before") == last.get("screen_after") == state.get("last_screen"))
+
+
+def _stall_handback(state):
+    """The stall report: a handback that presses nothing and names the way on (MED-3)."""
+    screen = state.get("last_screen")
+    observation = {**{k: state.get(k) for k in ("last_screen", "last_known", "last_clock",
+                                                "last_week")},
+                   "screen": screen, "ocr": state.get("ocr"),
+                   "step": state.step_count}
+    return _write_handback(
+        state, observation,
+        reason=(f"stall: two identical looks on {screen} changed nothing; the step engine "
+                f"pressed nothing more (the next commands are on this hand-back)"),
+        kind="Stall", extra={"stall": True})
 
 
 def _validated(action, opts):
@@ -1078,6 +1121,12 @@ def _occupied_reason(run_dir):
         return (f"{run_dir}/{STEPS_DIRNAME} already holds step files; start a fresh --run-dir "
                 f"instead of overwriting them")
     return None
+
+
+def occupied_reason(run_dir):
+    """The public spelling of `_occupied_reason`: `step-start` and `--auto` share one rule
+    (M-1349 MED-5: neither may overwrite a run dir that already holds a session or its steps)."""
+    return _occupied_reason(run_dir)
 
 
 def _refusal(state, reason, kind="Argument"):
@@ -1441,6 +1490,9 @@ NEXT_BY_SCREEN = {
     "GAME_PREGAME_PIVOT": {"action": "confirm", "allow_space": True,
                            "on_words": ["OVR", "BACK"]},
     "GAME_PREGAME_READY": {"action": "confirm", "target": "READY"},
+    # MED-3: the dialog a tile load opens next. Proceed is what every measured load confirms
+    # (`jobs._load_franchise`); the suggestion never offers CANCEL.
+    "PROGRESSION_WARNING": {"action": "confirm", "target": "PROCEED WITHOUT PROGRESSION"},
     "GAME_KICKOFF": {"action": "confirm", "allow_space": True,
                      "on_words": ["KICKOFF", "DEEP KICK"], "hold": 1.5},
     "GAME_KICKOFF_RECEIVE": {"action": "wait", "seconds": 20, "until_change": True},
@@ -1499,7 +1551,13 @@ def suggest_next_step(state, observation=None):
         if screen in HUB_SCREENS or screen == "ADVANCE_MENU":
             return {"action": "sim-chunk", "kind": "week"}
         if screen == "FRANCHISE_LIST":
-            return {"action": "look"}
+            # M-1349 MED-3 (JR 2026-11-13): a resumed sim-season/advance on CURRENT FRANCHISES
+            # loads the save's OWN tile through the guarded confirm — `StepGuard.confirm_refusal`
+            # only lets this session's tile through, and `_do_confirm` puts the border on it with
+            # the list's own arrows before Space. A bare `look` here never left the screen.
+            tile = _tile(state.get("save"))
+            if tile:
+                return {"action": "confirm", "target": tile}
     if screen == "HUB_GAMEDAY" and not state.get("allow_play_season_game"):
         return {"action": "sim-chunk", "kind": "week"}
     return dict(NEXT_BY_SCREEN.get(screen) or {"action": "look"})
@@ -1536,7 +1594,8 @@ class StepRunner:
         return {"screen": self.state.get("last_screen"),
                 "last_known": self.state.get("last_known"),
                 "clock": self.state.get("last_clock"),
-                "week": self.state.get("last_week")}
+                "week": self.state.get("last_week"),
+                "ocr": self.state.get("ocr")}
 
     def step_once(self, action_override=None, **kwargs):
         if self.state is None:
@@ -1549,6 +1608,10 @@ class StepRunner:
         suggested.update(kwargs)
         if action == "step-status":
             return session_status(self.run_dir)
+        if action_override is None and action == "look" and _look_stalled(self.state):
+            # M-1349 MED-3 (JR 2026-11-13): two identical looks in a row are a stall, not a
+            # loop. Report it (handback, exit 2) with the next legal commands; press nothing.
+            return _stall_handback(self.state)
         result = execute_step(self.run_dir, action, **{**self._kwargs(), **suggested})
         self.state = StepState.load(self.run_dir)
         return result
