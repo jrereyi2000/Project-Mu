@@ -249,6 +249,9 @@ afternoon for about $1.50.
 
 ## 6. Recommendation
 
+**JR's rulings (2026-11-13):** run **E1** and **E2**. Lever 4 (persistent stakes) **waits for the full
+relationships policy** (`personality/relationships.py` with coefficients); no plain-language shortcut.
+
 1. **Don't upgrade the model across the board.** The evidence doesn't support it, and the newsroom can't afford
    it. Run **E2** before deciding anything about the model on the inbox and press sites. Those are the one place
    where a better model is cheap enough to just buy.
