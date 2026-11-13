@@ -60,7 +60,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
-from tools.madden_pilot import assets, jobs
+from tools.madden_pilot import assets, jobs, step_advance
 from tools.mod_check import report as report_mod
 from tools.mod_check.segments import (
     CUES, PlanError, Segment, data_root, load_plan, mod_directory,
@@ -406,6 +406,18 @@ def _unique_capture_dir(root: Path, mod: str) -> Path:
         number += 1
         out = base.with_name(f"{base.name}-{number}")
     return out
+
+
+def _worn_job_dir(native: Path) -> str | None:
+    """Why a job's own run dir already holds a previous job's evidence, or None (M-1416 §2).
+
+    ``watch-game/NN_<target>`` is a pilot run dir, and its ``steps/`` are the frames and screens
+    a previous run's report points at. The pilot refuses to re-initialise a dir that holds a
+    session or step files (``step_advance.occupied_reason``, MED-5), and a mod-check re-run into
+    the same ``--run-dir`` must not write over them either. JR's ruling (2026-11-13): refuse and
+    name the worn directory — no suffix is picked for the caller, who passes a fresh one.
+    """
+    return step_advance.occupied_reason(native)
 
 
 def _occupant(folder: Path) -> str | None:
@@ -1402,6 +1414,10 @@ class PilotDriver:
         self._collect_running()
         self._job_number += 1
         native = self._work_root() / "watch-game" / f"{self._job_number:02d}_{target}"
+        worn = _worn_job_dir(native)
+        if worn:
+            raise DriverError(f"the job's run dir is worn: {worn}. Pick a fresh --run-dir; "
+                              f"a re-run is not given a suffix for the old evidence")
         native.mkdir(parents=True, exist_ok=True)
         token = uuid.uuid4().hex
         command = [self.python, "-m", "tools.madden_pilot", "watch-game",

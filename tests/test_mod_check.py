@@ -772,6 +772,26 @@ def fake_popen(monkeypatch, **kwargs):
     return made
 
 
+def test_a_worn_watch_game_dir_is_refused_without_a_suffix(tmp_path, monkeypatch):
+    """M-1416 §2 (JR, 2026-11-13): `watch-game/NN_<target>` is a pilot run dir, so a re-run into
+    one that already holds its steps is refused and the worn directory named — no suffix is
+    picked for the caller (that would leave the old evidence where the report points)."""
+    made = fake_popen(monkeypatch, steps=["GAME_PREGAME_READY", "GAME_KICKOFF"], ready={})
+    worn = tmp_path / "watch-game" / "01_kickoff" / "steps"
+    worn.mkdir(parents=True)
+    (worn / "0001_HUB_WEEKLY.json").write_text("{}", encoding="utf-8")
+    driver = runner.PilotDriver(run_dir=tmp_path)
+    driver.start("CAREER-TUNE-CHKA")
+    with pytest.raises(runner.DriverError) as caught:
+        driver.wait_for("kickoff", hold_s=21)
+    message = str(caught.value)
+    assert "worn" in message and "01_kickoff" in message, message
+    assert "fresh --run-dir" in message, message
+    assert made == []                                        # no watch-game process was started
+    assert not (tmp_path / "watch-game" / "01_kickoff-2").exists()   # and no suffix was invented
+    assert (worn / "0001_HUB_WEEKLY.json").read_text() == "{}"       # the evidence is untouched
+
+
 def test_pilot_driver_starts_watch_game_and_waits_for_its_own_ready_marker(tmp_path, monkeypatch):
     made = fake_popen(monkeypatch, steps=["GAME_PREGAME_READY", "GAME_KICKOFF"], ready={})
     driver = runner.PilotDriver(run_dir=tmp_path)

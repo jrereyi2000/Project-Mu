@@ -97,6 +97,7 @@ BOOT_SCREENS = ("BOOT_SPLASH", "TITLE_SCREEN")
 # After the EA TRAX music menu closes, the frame before the MMC warning carries no readable UI;
 # the measured route presses Space on it, at most this many times (halftime-capture-2, 2026-11-13).
 BOOT_BLIND_PRESSES = 2
+TITLE_QUIT_TIMEOUT = 120                  # seconds to press the title's own control to a menu (LV2)
 MAX_SIM_WEEKS = 30                 # safety cap on NEXT WEEK presses in one run
 ADVANCE_STOP_TIMEOUT = 90          # seconds an `advance` waits for a catalogued landing screen
 SIM_TIMEOUT = 240                  # seconds for one NEXT WEEK (spike: under 20 s)
@@ -1996,10 +1997,42 @@ def _chain_budget(pilot, deadline, cap, what):
         return cap
     left = float(deadline) - pilot.clock()
     if left <= 0:
-        pilot.stop(f"boot-game: the --timeout budget is spent, so the pilot stopped before {what} "
-                   f"rather than press on with no time left (the chain from GAMEDAY to the target "
-                   f"is capped by --timeout); nothing more was pressed", Stuck)
+        _budget_stop(pilot, what)
     return min(float(cap), left)
+
+
+def _budget_stop(pilot, what):
+    """The spent-budget stop, naming the screen the game is actually on (P8-12 F6-C).
+
+    The last screen the pilot looked at is not necessarily the one on screen: a press made
+    inside the budget can move the game on (R3 fired READY's Space at 120.2 s on a 120 s
+    budget), and the hand-back is acted on by JR, so it must describe what is really there. One
+    look costs nothing a key could change and cannot open anything; when it stops itself
+    (Forbidden, or a long UNKNOWN run) that stop is the truthful one and stands.
+    """
+    pilot.look()
+    pilot.stop(f"boot-game: the --timeout budget is spent, so the pilot stopped before {what} "
+               f"rather than press on with no time left (the chain from GAMEDAY to the target "
+               f"is capped by --timeout); nothing more was pressed", Stuck)
+
+
+def _chain_spent(pilot, deadline, what):
+    """Stop before a press group when the chain's budget is already spent (P8-12 F6-B).
+
+    `_chain_budget` is asked before every wait, but a wait may return on its very last look at
+    or past the deadline (`wait_known` looks before it checks the clock), and the press group
+    between that wait and the next one used to run with no budget left: on 2026-11-13 the
+    audit's R2 fired the pregame pivot's Space at 60.4 s on a 60 s budget and R3 fired READY's
+    at 120.2 s on 120 s. Nothing is pressed after the deadline any more, and because
+    `_budget_stop` looks first, the hand-back names the screen the game is really on (F6-C).
+
+    `deadline is None` means there is no chain budget (watch-game), and this does nothing.
+    """
+    if deadline is None:
+        return
+    if float(deadline) - pilot.clock() > 0:
+        return
+    _budget_stop(pilot, what)
 
 
 def _open_game(pilot, timeout=PREGAME_TIMEOUT, deadline=None):
@@ -2018,15 +2051,20 @@ def _open_game(pilot, timeout=PREGAME_TIMEOUT, deadline=None):
     _, screen = wait_known(pilot, HUBS, _chain_budget(pilot, deadline, timeout, "a franchise hub"),
                            poll=1.0, what="a franchise hub")
     if screen != "HUB_GAMEDAY":
-        # the hop's own settle is bounded too, or one slow hop could sit 30 s past the deadline
-        hop = _chain_budget(pilot, deadline, 30.0, "GAMEDAY")
+        # the hop's own settle is bounded too, or one slow hop could sit 30 s past the deadline.
+        # Its retry time is the caller's `timeout` (90 s in watch-game, which has no chain
+        # deadline): a hop given only 30 s has no room for one swallowed Tab, which F6-A saw stop
+        # watch-game on HUB_WEEKLY at 30.6 s where the parent retried and opened the game.
+        hop = _chain_budget(pilot, deadline, timeout, "GAMEDAY")
         pilot.goto("HUB_GAMEDAY", timeout=hop, hop_timeout=min(30.0, hop))
+    _chain_spent(pilot, deadline, "PLAY SEASON GAME")
     pilot.highlight("PLAY SEASON GAME")
     pilot.confirm_on("HUB_GAMEDAY", "PLAY SEASON GAME", wait=2.5)
     _, screen = wait_known(pilot, ["GAME_PREGAME_PIVOT", "GAME_PREGAME_READY"],
                            _chain_budget(pilot, deadline, timeout, "the pregame"), poll=1.0,
                            what="the pregame")
     if screen == "GAME_PREGAME_PIVOT":
+        _chain_spent(pilot, deadline, "the pregame pivot's SELECT")
         pilot.press("select", _confirm=True, wait=2.5)
         _, screen = wait_known(pilot, start_screens,
                                _chain_budget(pilot, deadline, timeout, "the ready screen"),
@@ -3135,6 +3173,9 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                             "nothing further")
             else:
                 if screen == "GAME_PREGAME_READY":
+                    # F6-B: the ready wait can return on its last look at the deadline; READY's
+                    # Space used to fire at 120.2 s on a 120 s budget (audit R3).
+                    _chain_spent(pilot, deadline, "READY")
                     pilot.highlight("READY")
                     pilot.confirm_on("GAME_PREGAME_READY", "READY", wait=3.0)
                     screen = None
@@ -3625,14 +3666,35 @@ def verify_mods(pilot, check=None, progress=None):
 
 
 # ------------------------------------------------------------------------------- quit
+def _quit_from_title(pilot, screen):
+    """LV2's quit route off the title (JR's ruling, M-1413 §1, 2026-11-13).
+
+    The title's one control is the PRESS ANY BUTTON prompt, so the route presses it through to
+    the main menu and walks the catalogue's own way to CURRENT FRANCHISES (TITLE_SCREEN →
+    MAIN_MENU → FRANCHISE_LANDING → FRANCHISE_LIST). A cold-boot splash or the MMC warning on the
+    way is pressed through by `wait_menu`, exactly as `launch` does. Nothing is loaded on the
+    title, so no franchise is quit (`quit: false`): what the route buys is the screen the next
+    load starts from. A desktop close is still not reachable by a key — EXIT MADDEN's
+    `YES - EXIT TO DESKTOP` is never chosen — so this does not pretend to close Madden.
+    """
+    wait_menu(pilot, TITLE_QUIT_TIMEOUT)
+    pilot.goto("FRANCHISE_LIST")
+    return {"screen": pilot.screen, "quit": False, "loaded": False, "quit_route": "title",
+            "start_screen": screen,
+            "why": (f"Madden was on {screen} with nothing loaded: the title's PRESS ANY BUTTON "
+                    "opened the main menu and the catalogued route was walked to CURRENT "
+                    "FRANCHISES. No franchise was quit and Madden is still running (EXIT "
+                    "MADDEN's YES - EXIT TO DESKTOP is never chosen)")}
+
+
 def _quit_now(pilot, franchise=None, allow_quit=False):
     """The quit itself, without the job decorator: back out to FRANCHISE_LIST (Back > YES).
 
-    From the title or the cold-boot splash nothing is loaded, so there is no franchise to quit and
-    nothing is pressed (P8-12 LV2, 2026-11-13): the title's one control is the PRESS ANY BUTTON
-    prompt, which only opens the main menu, and Madden's one desktop exit is EXIT MADDEN's
-    `YES - EXIT TO DESKTOP`, which the catalog refuses (only its NO is ever taken). Closing Madden
-    is the driver's `kill`, which no job calls on purpose (MADDEN_PILOT.md: "Not done
+    From the title or the cold-boot splash nothing is loaded, so there is no franchise to quit;
+    the job presses the title's own control and walks the catalogued route to CURRENT FRANCHISES
+    (JR's ruling, M-1413 §1: LV2's quit route). Madden's one desktop exit is EXIT MADDEN's
+    `YES - EXIT TO DESKTOP`, which the catalog refuses (only its NO is ever taken). Closing
+    Madden is the driver's `kill`, which no job calls on purpose (MADDEN_PILOT.md: "Not done
     automatically: killing Madden"), so `quit` reports where it stands instead of pretending to
     reach the desktop."""
     if franchise:
@@ -3644,11 +3706,7 @@ def _quit_now(pilot, franchise=None, allow_quit=False):
     if screen == "FRANCHISE_LIST":
         return {"screen": screen, "quit": False, "why": "already on the franchise list"}
     if screen in BOOT_SCREENS:
-        return {"screen": screen, "quit": False, "loaded": False,
-                "why": (f"Madden is on {screen} with nothing loaded: there is no franchise to quit. "
-                        "No key closes Madden from here — the title's PRESS ANY BUTTON only opens the "
-                        "main menu, and EXIT MADDEN's YES - EXIT TO DESKTOP is never chosen — so "
-                        "nothing was pressed")}
+        return _quit_from_title(pilot, screen)
     pilot.goto("FRANCHISE_LIST", allow_quit=allow_quit)
     return {"screen": "FRANCHISE_LIST", "quit": True, "franchise": pilot.loaded_franchise}
 

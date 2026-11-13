@@ -195,10 +195,10 @@ def test_quit_from_the_saved_title_frame_does_not_stop_on_unknown(tmp_path, noti
     """LV2: the title (`OMADDEN±27 / PRESS ANY BUTTON / PROFILE UNAVAILABLE`) was uncatalogued, so
     `quit` saw 21 UNKNOWN looks, pressed nothing and stopped (exit 1).
 
-    Driven from the audit's own saved words: the title now classifies, and `quit` reports that
-    nothing is loaded and presses nothing. It cannot reach the desktop by a key — the title's
-    PRESS ANY BUTTON only opens the main menu, and the desktop exit (`EXIT MADDEN`'s YES) is
-    never chosen — so it says so instead of stopping on an unrecognised screen.
+    Driven from the audit's own saved words: the title classifies, and `quit` now walks JR's route
+    off it (M-1413 §1) — PRESS ANY BUTTON to the main menu, then the catalogue to CURRENT
+    FRANCHISES. Nothing is loaded, so `quit` stays false and Madden is not closed: the desktop
+    exit (`EXIT MADDEN`'s YES) is never chosen.
     """
     monkeypatch.setattr(jobs, "watcher_running", lambda: False)
     saved = json.loads((FIXTURES / "title_l0_0001.json").read_text())
@@ -219,9 +219,10 @@ def test_quit_from_the_saved_title_frame_does_not_stop_on_unknown(tmp_path, noti
     out = jobs.quit_franchise(pilot)
 
     assert out["status"] == "ok", out                 # not "stopped" on UNKNOWN
-    assert out["screen"] == "TITLE_SCREEN" and out["quit"] is False and out["loaded"] is False
+    assert out["screen"] == "FRANCHISE_LIST" and out["quit"] is False and out["loaded"] is False
+    assert out["quit_route"] == "title" and out["start_screen"] == "TITLE_SCREEN"
     assert "nothing loaded" in out["why"]
-    assert fake.keys == []                            # zero keys, as the audit recorded
+    assert fake.keys[0] == "space"                    # the title's PRESS ANY BUTTON
 
     # the saved words classify as the title, and the run recorded TITLE_SCREEN, not UNKNOWN
     assert classify(Frame(None, saved["words"], saved["lines"]), CAT) == "TITLE_SCREEN"
