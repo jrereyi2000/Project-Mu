@@ -45,7 +45,9 @@ Mu-side sources, per gate:
                            (Y-1, 24-30) before (Y, 31-32) before week 1; §7 decision 12), not a week in any slot
   A7 rookie usage          first-season games of drafted skill players, excluding linemen (no stat line)
   A1.inflow (P3-06a)      report only: players entering the league in the season, split drafted/undrafted
-                           (Madden's draft round, else the class's pick count), and the roster bound
+                           (Madden's draft round; else the class's pick count when the class had at least
+                           that many rookies, because then every bound pick must have entered; else the
+                           split is unknown and both halves are None), and the roster bound
                            (signed-or-played slots / entrants) that sets what A1's population can produce.
 
 Per-season count gates (A3 between seasons, A4 in-season trades, A5 team movement) are scored on a season's
@@ -349,7 +351,13 @@ def player_inflow(rows, slots=None, classes=None, picks=None, linked=None):
 
     `drafted` is exact when the save carries Madden's PLYR_DRAFTROUND (1-7) or the pick is linked to a
     player. An older database has neither (the pre-reader-v9 tuning copies), so the class's own pick count
-    bounds it instead: a drafted player must enter, an undrafted one may not, and `split_source` says which.
+    bounds it instead: the bound rests on the premise that a drafted player must enter, so it holds only
+    while `rookies >= picks` (every slot was filled by an entrant); with fewer rookies than slots the premise
+    has failed, both halves of the split are None and `split_source` is "bounded_inconsistent" rather than
+    claiming "0 undrafted". `split_source` says which of the four it is. A season with no pick count at all
+    reports 0 drafted of its rookies as "unknown": nothing was available to bound it. `picks` is the pick
+    schedule's slot count unless the season also has rows with `used` true, in which case it counts only the
+    picks actually made (read_player_inflow).
     `bound` is the arithmetic that bounds A1 — roster slots / entrants — never a gate.
     """
     by_season = {}
@@ -373,17 +381,23 @@ def player_inflow(rows, slots=None, classes=None, picks=None, linked=None):
     for season, entry in by_season.items():
         rookies = entry["rookies"]
         pick_count = (picks or {}).get(season)
-        if entry["drafted"] or not pick_count:
-            drafted = entry["drafted"]
-            source = "exact" if entry["drafted"] else "unknown"
-        else:
-            drafted = min(rookies, pick_count)
+        drafted = entry["drafted"]
+        if drafted:
+            source = "exact"
+        elif not pick_count:
+            source = "unknown"                       # no draft rounds and no pick schedule: nothing to bound
+        elif rookies >= pick_count:
+            drafted = pick_count                     # the premise holds: every bound pick must have entered
             source = "bounded"
+        else:
+            drafted = None                           # fewer rookies than slots: the premise has failed
+            source = "bounded_inconsistent"
         slots_n = (slots or {}).get(season)
         out[season] = {
             "newcomers": entry["newcomers"], "rookies": rookies,
             "veteran_newcomers": entry["veteran_newcomers"],
-            "drafted": drafted, "undrafted": rookies - drafted,
+            "drafted": drafted,
+            "undrafted": rookies - drafted if drafted is not None else None,
             "class_size": (classes or {}).get(season), "picks": pick_count, "split_source": source,
             "roster_slots": slots_n, "seed": False,
             "bound": round(slots_n / entry["newcomers"], 2) if slots_n else None,
@@ -605,8 +619,11 @@ def read_player_inflow(cur, seasons):
     A newcomer enters in his first signed-or-played season (the A1 predicate). Drafted comes from
     `players.draft_round` 1-7 when the save has it (reader v9), else from a `draft_prospects` actual pick
     linked to the player; an older database has neither, and the class's own pick count bounds the split
-    instead (`split_source` says which). Roster slots are that season's signed-or-played player_seasons
-    rows, and `bound` = slots / newcomers is the arithmetic that bounds A1, never a gate.
+    instead, and only while the class had at least that many rookies (`player_inflow`, `split_source` says
+    which). `picks` is `draft_picks`' slot count for the season, or — when the season has any row with
+    `used` true — only the picks actually made, so a seeded schedule is never mistaken for picks taken.
+    Roster slots are that season's signed-or-played player_seasons rows, and `bound` = slots / newcomers is
+    the arithmetic that bounds A1, never a gate.
     """
     seasons = sorted(set(seasons))
     if not seasons:
@@ -648,8 +665,17 @@ def read_player_inflow(cur, seasons):
                                       "WHERE player_id IS NOT NULL AND actual_pick IS NOT NULL "
                                       "AND draft_season = ANY(%s)", (seasons,)))
     if table_exists(cur, "draft_picks"):
-        picks = dict(_fetch(cur, "SELECT draft_season, count(*) FROM draft_picks "
-                                 "WHERE draft_season = ANY(%s) GROUP BY 1", (seasons,)))
+        slots_by_season = dict(_fetch(cur, "SELECT draft_season, count(*) FROM draft_picks "
+                                           "WHERE draft_season = ANY(%s) GROUP BY 1", (seasons,)))
+        if column_exists(cur, "draft_picks", "used"):
+            # `used` marks a pick actually made; a SEED/COMP row is a scheduled slot. Only a season that
+            # has made picks counts them rather than the schedule, else the slot count stands in and the
+            # bounded split carries its premise (player_inflow).
+            made = dict(_fetch(cur, "SELECT draft_season, count(*) FROM draft_picks "
+                                     "WHERE used AND draft_season = ANY(%s) GROUP BY 1", (seasons,)))
+            picks = {season: made.get(season) or n for season, n in slots_by_season.items()}
+        else:
+            picks = slots_by_season
     out = player_inflow(rows, slots=slots, classes=classes, picks=picks, linked=linked)
     earliest = _fetch(cur, "SELECT min(season) FROM player_seasons")[0][0]
     for season, inf in out.items():
@@ -958,9 +984,14 @@ def compare_decisions(observed, targets):
                  f"{inf['bound_53']:.2f} at 32 x 53"
                  if inf.get("bound") is not None else
                  f"roster bound {inf['bound_53']:.2f} at 32 x 53 (no signed-or-played roster rows)")
+        if inf.get("drafted") is not None:
+            split = (f"{inf['drafted']} drafted, {inf['undrafted']} undrafted, {inf['split_source']}")
+        else:
+            # the bounded premise failed (fewer rookies than pick slots): say so, never "0 undrafted"
+            split = (f"draft split unknown; {inf['picks']} picks for {inf['rookies']} rookies, "
+                     f"{inf['split_source']}")
         gates.append(Gate("A1.inflow", "Players entering the league (report only)",
-                          f"{inf['newcomers']} ({inf['drafted']} drafted, {inf['undrafted']} undrafted, "
-                          f"{inf['split_source']})", "— (report only)", REPORT_ONLY, bound))
+                          f"{inf['newcomers']} ({split})", "— (report only)", REPORT_ONLY, bound))
     elif inf and inf.get("seed"):
         gates.append(Gate("A1.inflow", "Players entering the league (report only)",
                           f"{inf['newcomers']} (seed season)", "— (report only)", REPORT_ONLY,
@@ -1192,11 +1223,15 @@ def format_report(report):
             bound = (f"roster bound {inf['bound']:.2f} seasons on {inf['roster_slots']} signed-or-played rows "
                      f"({inf['bound_53']:.2f} at 32 x 53)" if inf.get("bound") is not None
                      else f"roster bound {inf['bound_53']:.2f} at 32 x 53")
+            if inf.get("drafted") is not None:
+                split = (f"{inf['drafted']} drafted, {inf['undrafted']} undrafted "
+                         f"(split {inf['split_source']}; class {inf['class_size']}, picks {inf['picks']})")
+            else:
+                split = (f"the draft split is **unknown** ({inf['split_source']}): {inf['picks']} pick "
+                         f"slots for {inf['rookies']} rookies (class {inf['class_size']})")
             lines += ["", "## Player inflow (P3-06a, report only)", "",
                       f"**{inf['newcomers']} players entered the league in season {report.season}**: "
-                      f"{inf['drafted']} drafted, {inf['undrafted']} undrafted, "
-                      f"{inf['veteran_newcomers']} veterans first seen that season "
-                      f"(split {inf['split_source']}; class {inf['class_size']}, picks {inf['picks']}).",
+                      f"{split}, {inf['veteran_newcomers']} veterans first seen that season.",
                       f"{bound}. This is the arithmetic that bounds A1, not a gate: career length is "
                       "roster slots / entrants, so the drafted cohort's 5-6 season median needs this inflow "
                       "to leave room for it."]

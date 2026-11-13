@@ -264,6 +264,41 @@ def test_player_inflow_without_a_class_is_unknown_not_drafted():
     assert inf["class_size"] is None and inf["picks"] is None
 
 
+def test_player_inflow_refuses_to_bound_more_picks_than_rookies():
+    """M-0956 F1: the bounded split rests on "a drafted player must enter", so 10 rookies against 15
+    scheduled pick slots cannot report "10 drafted, 0 undrafted" — the premise has failed and the split is
+    unknown, with both halves None rather than a claimed zero."""
+    rows = [(pid, 2030, 0, None) for pid in range(1, 11)]
+    inf = C.player_inflow(rows, slots={2030: 500}, classes={2030: 300}, picks={2030: 15})[2030]
+    assert inf["rookies"] == 10 and inf["picks"] == 15
+    assert inf["drafted"] is None and inf["undrafted"] is None
+    assert inf["split_source"] == "bounded_inconsistent"
+    assert inf["bound"] == round(500 / 10, 2)          # the roster bound never depended on the split
+
+
+def test_player_inflow_still_bounds_a_class_at_least_as_large_as_its_picks():
+    """The valid bounded shape is unchanged: 20 rookies and 15 picks is 15 drafted and 5 undrafted, and
+    p2c's 244 rookies against 224 picks is still 224 drafted and 20 undrafted."""
+    twenty = C.player_inflow([(pid, 2030, 0, None) for pid in range(1, 21)], picks={2030: 15})[2030]
+    assert (twenty["drafted"], twenty["undrafted"], twenty["split_source"]) == (15, 5, "bounded")
+    p2c = C.player_inflow([(pid, 2027, 0, None) for pid in range(1, 245)], picks={2027: 224})[2027]
+    assert (p2c["drafted"], p2c["undrafted"], p2c["split_source"]) == (224, 20, "bounded")
+
+
+def test_an_unknown_inflow_split_reads_as_unknown_not_as_none():
+    """M-0956 F1: when the split is unknown the report says so in words; it never prints `None` (the gate's
+    observed text or the markdown section)."""
+    inf = inflow(newcomers=10, slots=500)
+    inf["seasons"][2026].update(drafted=None, undrafted=None, picks=15,
+                                split_source="bounded_inconsistent")
+    rep = C.compare_decisions(observed(player_inflow=inf), targets())
+    gate = _gate(rep, "A1.inflow")
+    assert gate.observed == "10 (draft split unknown; 15 picks for 10 rookies, bounded_inconsistent)"
+    text = C.format_report(rep)
+    assert "None drafted" not in text and "None undrafted" not in text
+    assert "the draft split is **unknown**" in text
+
+
 # ------------------------------------------------------------------ scoring
 
 def _gate(report, code):
@@ -2185,5 +2220,86 @@ def test_player_inflow_measures_a_drafted_and_udfa_class_in_postgres():
             gate = _gate(rep, "A1.inflow")
             assert gate.verdict == C.REPORT_ONLY
             assert gate.observed == "20 (12 drafted, 5 undrafted, exact)"
+        finally:
+            conn.rollback()
+
+
+@pytest.mark.integration
+def test_a_class_smaller_than_its_pick_schedule_reports_no_split_in_postgres():
+    """M-0956 F1 on real Postgres, rolled back: 10 rookies against 15 scheduled pick slots is not
+    "10 drafted, 0 undrafted". Fewer entrants than slots means some picks were never made or never signed,
+    so the bounded premise has failed: both halves are None, the source names the inconsistency, and the
+    A1.inflow gate says the split is unknown in words (never `None`)."""
+    import psycopg
+    dsn = _scratch_dsn()
+    with psycopg.connect(dsn) as conn:
+        cur = conn.cursor()
+        try:
+            _empty_the_league(cur)
+            cur.execute("DELETE FROM draft_picks WHERE draft_season = 2030")
+            cur.execute("SELECT id FROM teams ORDER BY id LIMIT 15")
+            teams = [r[0] for r in cur.fetchall()]
+            if len(teams) < 15:
+                pytest.skip("the scratch database has fewer than fifteen teams")
+            # one earlier season so 2030 is an inflow season, not the league's initial load
+            cur.execute("INSERT INTO players (player_name) VALUES ('Seed Veteran') RETURNING id")
+            seed = cur.fetchone()[0]
+            cur.execute("INSERT INTO player_seasons (player_id, season, team_id, position) "
+                        "VALUES (%s, 2029, %s, 'QB')", (seed, teams[0]))
+            for i in range(10):                 # no draft_round: an older database's shape
+                cur.execute("INSERT INTO players (player_name) VALUES (%s) RETURNING id", (f"Unsplit {i}",))
+                pid = cur.fetchone()[0]
+                cur.execute("INSERT INTO player_seasons "
+                            "(player_id, season, team_id, position, years_of_experience) "
+                            "VALUES (%s, 2030, %s, 'QB', 0)", (pid, teams[i % len(teams)]))
+            for team in teams:                  # 15 unused SEED slots: a schedule, no pick made
+                cur.execute("INSERT INTO draft_picks (draft_season, round, original_team_id, owner_team_id) "
+                            "VALUES (2030, 1, %s, %s)", (team, team))
+            inf = C.read_player_inflow(cur, [2030])["seasons"][2030]
+            assert inf["rookies"] == 10 and inf["picks"] == 15
+            assert inf["drafted"] is None and inf["undrafted"] is None
+            assert inf["split_source"] == "bounded_inconsistent"
+            obs = C.extract(cur, 2030, league_current_season=2030)
+            rep = C.compare_decisions(obs, targets())
+            gate = _gate(rep, "A1.inflow")
+            assert gate.observed == "10 (draft split unknown; 15 picks for 10 rookies, bounded_inconsistent)"
+            assert "None" not in gate.observed
+            assert "the draft split is **unknown**" in C.format_report(rep)
+        finally:
+            conn.rollback()
+
+
+@pytest.mark.integration
+def test_a_draft_schedule_counts_only_picks_actually_made_in_postgres():
+    """M-0956 F1 on real Postgres, rolled back: when the season's `draft_picks` rows include picks actually
+    made (`used` true), `picks` counts only those — 20 rookies against 15 made picks and 10 unused slots is
+    15 picks, so the bounded split holds at 15 drafted and 5 undrafted."""
+    import psycopg
+    dsn = _scratch_dsn()
+    with psycopg.connect(dsn) as conn:
+        cur = conn.cursor()
+        try:
+            _empty_the_league(cur)
+            cur.execute("DELETE FROM draft_picks WHERE draft_season = 2030")
+            cur.execute("SELECT id FROM teams ORDER BY id LIMIT 25")
+            teams = [r[0] for r in cur.fetchall()]
+            if len(teams) < 25:
+                pytest.skip("the scratch database has fewer than twenty-five teams")
+            cur.execute("INSERT INTO players (player_name) VALUES ('Seed Veteran') RETURNING id")
+            seed = cur.fetchone()[0]
+            cur.execute("INSERT INTO player_seasons (player_id, season, team_id, position) "
+                        "VALUES (%s, 2029, %s, 'QB')", (seed, teams[0]))
+            for i in range(20):                 # no draft_round anywhere: only the pick count can bound
+                cur.execute("INSERT INTO players (player_name) VALUES (%s) RETURNING id", (f"Made Pick {i}",))
+                pid = cur.fetchone()[0]
+                cur.execute("INSERT INTO player_seasons "
+                            "(player_id, season, team_id, position, years_of_experience) "
+                            "VALUES (%s, 2030, %s, 'QB', 0)", (pid, teams[i % len(teams)]))
+            for i, team in enumerate(teams):
+                cur.execute("INSERT INTO draft_picks (draft_season, round, original_team_id, owner_team_id, "
+                            "used) VALUES (2030, 1, %s, %s, %s)", (team, team, i < 15))
+            inf = C.read_player_inflow(cur, [2030])["seasons"][2030]
+            assert inf["picks"] == 15          # 15 made picks, not the 25 scheduled slots
+            assert (inf["drafted"], inf["undrafted"], inf["split_source"]) == (15, 5, "bounded")
         finally:
             conn.rollback()
