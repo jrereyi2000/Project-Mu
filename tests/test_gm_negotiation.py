@@ -60,6 +60,28 @@ def test_a_legal_two_sided_rental_is_countered_with_a_legal_counter():
     assert {x["from"] for x in c["assets"]} == {JR, GM}          # both clubs still in the deal
 
 
+# ------------------------------------------------ one-sided packages (Q3, JR 2026-11-13) ----
+def offseason(b):
+    """The same synthetic books in the offseason, where the in-season shape check cannot refuse a one-sided set."""
+    b["window"] = "OFFSEASON"
+    return ge.finish_books(b)
+
+
+def test_counter_options_never_offers_a_one_sided_counter():
+    """Q3 (M-1131): `edits` can empty a side (drop JR's only asset, or add only his), and `consider` skipped a
+    candidate only when BOTH sides were empty (`and`), so a one-sided JR offer got a one-sided counter back — the
+    audit saw "[CAR->TB player]" in the offseason. Every candidate now keeps both clubs in the deal."""
+    b, v = setup()
+    b, v = offseason(b), None
+    v = ge.Valuer(b, FITS)
+    one_way = deal([pk(7, JR, JR, GM)], JR, GM)                  # JR sends a 7th, gets nothing
+    assert gn.counter_options(b, v, one_way, JR, GM, 0, 0) == []
+    offer = [pl(STAR, GM, JR), pk(7, JR, JR, GM)]                # a real two-sided package
+    opts = gn.counter_options(b, v, deal(offer, JR, GM), JR, GM, 0, 0)
+    assert opts and all({x["from"] for x in c["assets"]} == {JR, GM} for c in opts)
+
+
+
 def test_same_offer_again_never_gets_a_dearer_counter():
     b, v = setup()
     offer = [pl(STAR, GM, JR), pk(7, JR, JR, GM)]
@@ -426,8 +448,9 @@ def live_world(cur, monkeypatch):
 @pytest.mark.integration
 def test_the_seeded_offer_of_an_inbound_proposal_gets_past_booking(live_pg, monkeypatch):
     """N1 (M-1067): the proposal a TRADE_INTEREST thread is opened from is still PROPOSED, so the engine books its
-    own assets and the form's seeded default was always refused on `booking`. The linked proposal's keys are passed
-    as `ignore_booking`: the same package now reaches the GM, and the form shows its assets as free."""
+    own assets and the form's seeded default was always refused on `booking`. That one proposal is dropped from the
+    books the talk judges against (`_books_for`), so the same package reaches the GM and the form shows its assets
+    as free; after the agreement the linked proposal is superseded (N1-R2, M-1131)."""
     cur = live_pg
     user, gm, b, v, legs, pid_player, pick = live_world(cur, monkeypatch)
     deal = {"a": user, "b": gm, "assets": gn._engine_assets(cur, b, user, gm, legs)}
@@ -440,9 +463,6 @@ def test_the_seeded_offer_of_an_inbound_proposal_gets_past_booking(live_pg, monk
     b2, v2 = gn._books(cur)
     # The parent behaviour, pinned: the proposal books its own package.
     assert gn.judge(b2, v2, deal, user, gm, 0)["checks"]["booking"]["ok"] is False
-    ignore = gn._ignore_keys(cur, proposal)
-    assert ignore == {ge.asset_key(x) for x in deal["assets"]}
-    assert gn.judge(b2, v2, deal, user, gm, 0, ignore)["checks"]["booking"]["ok"] is True
     # The form half: those legs are tickable, not "in an open proposal" / booked.
     form = gn.team_assets(cur, ge.abbr(b, user), ge.abbr(b, gm), ignore_proposal=proposal)
     booked = gn.team_assets(cur, ge.abbr(b, user), ge.abbr(b, gm))
@@ -458,6 +478,145 @@ def test_the_seeded_offer_of_an_inbound_proposal_gets_past_booking(live_pg, monk
     res = gn.open_negotiation(cur, ge.abbr(b, user), ge.abbr(b, gm), legs, ignore_proposal=proposal)
     assert res["status"] == "AGREED"
     assert all("booking" not in (t["failed_checks"] or {}) for t in res["turns"])
+    # N1-R2: the linked proposal is superseded, so it cannot be "Made it" a second time, and exactly one
+    # PROPOSED/APPROVED proposal books the player.
+    cur.execute("SELECT status, status_reason FROM gm_trade_proposals WHERE id = %s", (proposal,))
+    status, reason = cur.fetchone()
+    assert status == "REJECTED" and reason == f"superseded by negotiated proposal #{res['proposal_id']}"
+    cur.execute("""SELECT count(DISTINCT p.id) FROM gm_trade_proposals p JOIN gm_trade_assets a ON a.proposal_id = p.id
+                   WHERE p.status IN ('PROPOSED', 'APPROVED') AND a.asset_type = 'PLAYER' AND a.player_id = %s""",
+                (pid_player,))
+    assert cur.fetchone()[0] == 1
+    from engines import front_office
+    for fn in (front_office.approve, front_office.confirm):
+        with pytest.raises(Exception) as e:
+            fn(cur, proposal)
+        assert getattr(e.value, "status", None) == 409          # not a card that can execute again
+
+
+@pytest.mark.integration
+def test_a_one_sided_package_is_a_400_at_the_start_and_on_a_reply_in_every_window(live_pg, monkeypatch):
+    """Q3 (M-1131, JR: one-sided deals must not be possible): the form and the Trade Machine were the only things
+    requiring an asset each way, and in the offseason the engine accepted a one-sided package and queued it. The
+    engine refuses it now, in every window, before a negotiation row or a turn exists, so no patience is spent."""
+    from engines.front_office import FrontOfficeError
+    cur = live_pg
+    user, gm, b, v, legs, pid_player, pick = live_world(cur, monkeypatch)
+    user_ab, gm_ab = ge.abbr(b, user), ge.abbr(b, gm)
+    one_sided = [legs[0]]                       # JR's pick alone: assets on one side only
+    assert one_sided[0]["from"] == user_ab and one_sided[0]["to"] == gm_ab
+
+    def counts():
+        cur.execute("""SELECT (SELECT count(*) FROM gm_trade_negotiations),
+                              (SELECT count(*) FROM gm_trade_negotiation_turns),
+                              (SELECT count(*) FROM gm_trade_proposals),
+                              (SELECT count(*) FROM franchise_pending_moves)""")
+        return cur.fetchone()
+
+    for week, window in ((5, "IN_SEASON"), (24, "OFFSEASON")):
+        cur.execute("UPDATE league_state SET current_week = %s", (week,))
+        assert ge.league_window(cur)[2] == window
+        before = counts()
+        with pytest.raises(FrontOfficeError) as e:
+            gn.open_negotiation(cur, user_ab, gm_ab, one_sided)
+        assert e.value.status == 400 and e.value.message == gn.SIDES_MESSAGE
+        assert counts() == before                # nothing written: no talk, no turn, no proposal, no move
+
+    # A reply is the same refusal, and the negotiation keeps its patience and writes no turn.
+    season, week, window = ge.league_window(cur)
+    cur.execute("""INSERT INTO gm_trade_negotiations (season, week, trade_window, user_team_id, gm_team_id,
+                       patience, patience_left) VALUES (%s, %s, %s, %s, %s, 4, 4) RETURNING id""",
+                (season, week, window, user, gm))
+    nid = cur.fetchone()[0]
+    with pytest.raises(FrontOfficeError) as e:
+        gn.offer(cur, nid, one_sided)
+    assert e.value.status == 400 and e.value.message == gn.SIDES_MESSAGE
+    cur.execute("""SELECT patience_left, (SELECT count(*) FROM gm_trade_negotiation_turns
+                                          WHERE negotiation_id = %s)
+                   FROM gm_trade_negotiations WHERE id = %s""", (nid, nid))
+    assert cur.fetchone() == (4, 0)
+
+    # A one-sided counter already stored (data from before the fix) cannot be accepted either: it was the last
+    # step of the audit's repro, which reached two APPROVED proposals and two TRADE moves.
+    import json
+    one_way_turn = json.dumps([{"type": "PICK", "draft_season": pick[0], "round": pick[1],
+                                "original_team": ge.abbr(b, pick[2]), "from": user_ab, "to": gm_ab}])
+    cur.execute("""INSERT INTO gm_trade_negotiation_turns (negotiation_id, turn_no, actor, action, assets)
+                   VALUES (%s, 1, 'GM', 'COUNTER', %s)""", (nid, one_way_turn))
+    approved = counts()
+    with pytest.raises(FrontOfficeError) as e:
+        gn.accept_counter(cur, nid)
+    assert e.value.status == 400 and e.value.message == gn.SIDES_MESSAGE
+    assert counts() == approved
+
+
+@pytest.mark.integration
+def test_an_expired_linked_proposal_cannot_free_an_asset_another_proposal_books(live_pg, monkeypatch):
+    """N1-R1 (M-1131): `_ignore_keys` freed the linked proposal's assets whatever that proposal's status was. Once
+    the thread's proposal expired, a new proposal could book the same player and the thread's offer still agreed —
+    the player sat in two open proposals and a TRADE was queued. The ignore is proposal-scoped now, so only a
+    proposal still on the books is dropped and another proposal's booking still counts."""
+    cur = live_pg
+    user, gm, b, v, legs, pid_player, pick = live_world(cur, monkeypatch)
+    third = next(t for t in sorted(b["teams"]) if t not in (user, gm))
+    rationale = {"rationale_a": "a", "rationale_b": "b", "headline": "h", "source": "TEMPLATE"}
+    deal = {"a": user, "b": gm, "assets": gn._engine_assets(cur, b, user, gm, legs)}
+    p1 = ge.store(cur, b, dict(deal, legality={}), v, rationale, ["test"], origin="ENGINE", status="PROPOSED")
+    assert p1
+    # The talk's proposal expires; another proposal (a third club) books the same player.
+    cur.execute("UPDATE gm_trade_proposals SET status = 'EXPIRED', status_reason = 'the window moved on' "
+                "WHERE id = %s", (p1,))
+    p2_deal = {"a": gm, "b": third,
+               "assets": [{"type": "PLAYER", "player_id": pid_player, "from": gm, "to": third}]}
+    p2 = ge.store(cur, b, p2_deal, v, rationale, ["test"], origin="ENGINE", status="PROPOSED")
+    assert p2
+    form = gn.team_assets(cur, ge.abbr(b, user), ge.abbr(b, gm), ignore_proposal=p1)
+    shown = next(p for p in form["teams"][ge.abbr(b, gm)]["players"] if p["player_id"] == pid_player)
+    assert shown["tradeable"] is False and shown["why_not"] == "in an open proposal"
+    filtered, _ = gn._books_for(cur, p1)
+    assert pid_player in filtered["booked_players"]
+    # Same while the linked proposal is still PROPOSED but P2 books one of its assets: it stays booked.
+    cur.execute("UPDATE gm_trade_proposals SET status = 'PROPOSED' WHERE id = %s", (p1,))
+    form = gn.team_assets(cur, ge.abbr(b, user), ge.abbr(b, gm), ignore_proposal=p1)
+    assert next(p for p in form["teams"][ge.abbr(b, gm)]["players"]
+                if p["player_id"] == pid_player)["tradeable"] is False
+    # And the talk's own offer cannot agree while P2 books the player: the GM's turn fails on `booking`.
+    cur.execute("SELECT count(*) FROM gm_trade_proposals WHERE status = 'APPROVED'")
+    approved = cur.fetchone()[0]
+    res = gn.open_negotiation(cur, ge.abbr(b, user), ge.abbr(b, gm), legs, ignore_proposal=p1)
+    assert res["status"] != "AGREED"
+    assert any("booking" in (t["failed_checks"] or {}) for t in res["turns"])
+    cur.execute("SELECT count(*) FROM gm_trade_proposals WHERE status = 'APPROVED'")
+    assert cur.fetchone()[0] == approved            # no new APPROVED deal, so no new TRADE move
+
+
+@pytest.mark.integration
+def test_the_inbox_kind_refuses_a_one_sided_package_through_the_real_engine(live_pg, monkeypatch):
+    """Q3 through the server's own entry point: GM_TALK `act` calls the real negotiation engine, so a one-sided
+    start is the audit's `POST /inbox` case — a 400 with no turn, no negotiation and no proposal written — and the
+    refusal reaches JR with the form's wording (the API maps the kind's InboxError to its HTTP status)."""
+    from engines.inbox import InboxError
+    from engines.inbox.kinds import gm_talk
+    cur = live_pg
+    user, gm, b, v, legs, pid_player, pick = live_world(cur, monkeypatch)
+    user_ab, gm_ab = ge.abbr(b, user), ge.abbr(b, gm)
+    cur.execute("UPDATE league_state SET current_week = 24")          # the audit's offseason repro
+    cur.execute("""SELECT (SELECT count(*) FROM gm_trade_negotiations),
+                          (SELECT count(*) FROM gm_trade_negotiation_turns),
+                          (SELECT count(*) FROM gm_trade_proposals)""")
+    before = cur.fetchone()
+    thread = {"id": 1, "team_id": user, "counterpart_name": "The GM",
+              "state": {"gm_team_id": gm, "phase": "TALKS"}}
+    with pytest.raises(InboxError) as e:
+        gm_talk.act(cur, thread, "OPEN_TALKS",
+                    {"assets": [{"type": "PICK", "draft_season": pick[0], "round": pick[1],
+                                 "original_team": ge.abbr(b, pick[2]), "from": user_ab, "to": gm_ab}]}, None)
+    assert e.value.status == 400 and e.value.message == gn.SIDES_MESSAGE
+    cur.execute("""SELECT (SELECT count(*) FROM gm_trade_negotiations),
+                          (SELECT count(*) FROM gm_trade_negotiation_turns),
+                          (SELECT count(*) FROM gm_trade_proposals)""")
+    assert cur.fetchone() == before                            # no orphan negotiation either
+
 
 
 @pytest.mark.integration

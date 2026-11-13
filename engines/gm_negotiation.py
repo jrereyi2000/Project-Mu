@@ -35,6 +35,9 @@ from engines.front_office import FrontOfficeError, _json_asset, _team, _team_ids
 
 PATIENCE_MIN, PATIENCE_SPAN = 2, 3
 RESERVE_MAX = 750_000
+# JR's rule (2026-11-13, M-1096 Q3): a package with assets on one side only is not a trade, in any window. The
+# wording is the offer form's own (InboxModule.tsx:354), so the server and the page say the same thing.
+SIDES_MESSAGE = "A trade needs something going each way: tick what you send and what you want back."
 INSULT_SHARE, INSULT_FLOOR = 0.5, 3_000_000
 MARKUP_SHARE, MARKUP_FLOOR, MARKUP_DECAY = 0.15, 500_000, 0.5
 EDIT_COST = 250_000                      # per edit away from JR's offer, when choosing the counter
@@ -62,11 +65,12 @@ def surpluses(deal, valuer, user):
     return (da, db) if deal["a"] == user else (db, da)
 
 
-def judge(b, valuer, deal, user, gm, reserve, ignore_booking=()):
+def judge(b, valuer, deal, user, gm, reserve):
     """The GM's read of a package: {legal, checks, su, sg, floor, mood, ok}. mood: CLOSE | APART | INSULTED (None
-    when it clears the floor). checks leave fairness out (reported separately). ignore_booking: the asset keys the
-    proposal a talk was opened from still books, so its own package is not refused as booked by itself (N1)."""
-    checks = ge.check_legality(deal, b, None, ignore_booking=ignore_booking)
+    when it clears the floor). checks leave fairness out (reported separately). `b` is the caller's books, already
+    minus the proposal a talk was opened from (`_books_for`), so that proposal's own package is not refused as
+    booked by itself (N1, M-1067; proposal-scoped since N1-R1, M-1131)."""
+    checks = ge.check_legality(deal, b, None)
     su, sg = surpluses(deal, valuer, user)
     fl = gm_floor(b, deal, gm, reserve)
     insult = max(INSULT_FLOOR, INSULT_SHARE * gm_sends(deal, valuer, gm))
@@ -115,17 +119,18 @@ def edits(deal, valuer, user, gm, pool):
     return out
 
 
-def counter_options(b, valuer, deal, user, gm, reserve, counters_made, k=OPTION_K, ignore_booking=()):
+def counter_options(b, valuer, deal, user, gm, reserve, counters_made, k=OPTION_K):
     """Up to k distinct legal counters, best for JR first: legal, the GM's surplus at least floor + markup (else at
     least the floor), ordered by JR's surplus minus EDIT_COST per edit. `counter_options(...)[0]` is exactly the old
     single `counter` result; the dearest (last) is what a HOLD posture offers. Returns [{assets, su, sg, edits,
-    deal, checks}]. ignore_booking is passed through from `judge` (the linked proposal's own package)."""
+    deal, checks}]. Every candidate is two-sided (JR 2026-11-13, Q3): a counter that empties a side is not a trade
+    the GM may offer, and `edits` can empty one by dropping a club's only asset."""
     pool = user_pool(b, valuer, deal, user, gm)
     seen = {ge.deal_hash(user, gm, deal["assets"])}
     cands = []
 
     def consider(assets, n):
-        if not any(x["from"] == user for x in assets) and not any(x["from"] == gm for x in assets):
+        if not any(x["from"] == user for x in assets) or not any(x["from"] == gm for x in assets):
             return
         h = ge.deal_hash(user, gm, assets)
         if h in seen:
@@ -150,7 +155,7 @@ def counter_options(b, valuer, deal, user, gm, reserve, counters_made, k=OPTION_
         if out:
             break
         for c in sorted((c for c in cands if c["sg"] >= bar), key=lambda c: -(c["su"] - EDIT_COST * c["edits"])):
-            checks = ge.check_legality(c["deal"], b, None, ignore_booking=ignore_booking)
+            checks = ge.check_legality(c["deal"], b, None)
             if not ge.legal(checks) or c["sg"] < gm_floor(b, c["deal"], gm, reserve):
                 continue
             h = ge.deal_hash(c["deal"]["a"], c["deal"]["b"], c["assets"])
@@ -163,9 +168,9 @@ def counter_options(b, valuer, deal, user, gm, reserve, counters_made, k=OPTION_
     return out
 
 
-def counter(b, valuer, deal, user, gm, reserve, counters_made, ignore_booking=()):
+def counter(b, valuer, deal, user, gm, reserve, counters_made):
     """The GM's counter to JR's deal, or None: the best of `counter_options` (behaviour unchanged)."""
-    opts = counter_options(b, valuer, deal, user, gm, reserve, counters_made, ignore_booking=ignore_booking)
+    opts = counter_options(b, valuer, deal, user, gm, reserve, counters_made)
     return opts[0] if opts else None
 
 
@@ -183,17 +188,17 @@ def _merge(base, a1, a2):
     return list(keep.values())
 
 
-def respond(b, valuer, deal, user, gm, reserve, patience_left, counters_made, ignore_booking=()):
+def respond(b, valuer, deal, user, gm, reserve, patience_left, counters_made):
     """The GM's answer to JR's offer: {action ACCEPT | COUNTER | REJECT | WALK_AWAY, judge, patience_left,
     counter?, reasons}. Pure."""
-    j = judge(b, valuer, deal, user, gm, reserve, ignore_booking)
+    j = judge(b, valuer, deal, user, gm, reserve)
     reasons = [f"{k}: {c['detail']}" for k, c in j["checks"].items() if not c["ok"]]
     if j["ok"]:
         return {"action": "ACCEPT", "judge": j, "patience_left": patience_left, "reasons": []}
     left = patience_left - (2 if j["mood"] == "INSULTED" else 1)
     if left <= 0:
         return {"action": "WALK_AWAY", "judge": j, "patience_left": 0, "reasons": reasons}
-    c = counter(b, valuer, deal, user, gm, reserve, counters_made, ignore_booking)
+    c = counter(b, valuer, deal, user, gm, reserve, counters_made)
     if c is None:
         if not reasons:
             reasons = ["no version of this deal works for us"]
@@ -516,18 +521,18 @@ def expire_stale(cur):
     return cur.rowcount
 
 
-def _ignore_keys(cur, proposal_id):
-    """The asset keys of the proposal a talk was opened from (N1, M-1067): that proposal is still PROPOSED, so the
-    engine's books count its assets as booked, and its own package would be refused as 'booking' when it is exactly
-    the deal on the table. Returns a set of `gm_trade_engine.asset_key` values (empty without a proposal)."""
-    if proposal_id is None:
-        return frozenset()
-    cur.execute("""SELECT asset_type, player_id, pick_draft_season, pick_round, pick_original_team_id
-                   FROM gm_trade_assets WHERE proposal_id = %s""", (proposal_id,))
-    out = set()
-    for kind, pid, season, rnd, orig in cur.fetchall():
-        out.add(("P", pid) if str(kind).upper() == "PLAYER" else ("K", season, rnd, orig))
-    return frozenset(out)
+def _books_for(cur, ignore_proposal=None):
+    """The engine's books, minus the proposal a talk was opened from when it is still on the books (N1, M-1067).
+
+    Proposal-scoped, the way `front_office.legality_check` does it (`front_office.py:355-357`): only that one
+    proposal is dropped and the derived books are rebuilt, so another open proposal that books the same player or
+    pick still counts (N1-R1, M-1131). A linked proposal that has expired is not in `b["open"]` at all, so nothing
+    is dropped and the thread cannot free an asset another proposal has booked since."""
+    b, valuer = _books(cur)
+    if ignore_proposal is not None and any(p["id"] == ignore_proposal for p in b["open"]):
+        b["open"] = [p for p in b["open"] if p["id"] != ignore_proposal]
+        b = ge.finish_books(b)
+    return b, valuer
 
 
 def _engine_assets(cur, b, user, gm, assets):
@@ -550,6 +555,13 @@ def _engine_assets(cur, b, user, gm, assets):
             if owner != x["from"]:
                 raise FrontOfficeError(400, f"{ge.pick_label(b, x['pick'])} isn't owned by "
                                              f"{ge.abbr(b, x['from'])}")
+    # One-sided packages are not trades (JR, 2026-11-13; Q3, M-1131). Every negotiation entry point shares this
+    # check — open_negotiation, offer, accept_counter, the debug API and the Front Office preview — and it runs
+    # before any negotiation row or turn is written, so a refusal costs no patience. In season the shape check
+    # used to refuse these after the fact, as a GM turn; now the same package is a 400 in every window, like the
+    # form's own "tick what you send and what you want back".
+    if not any(x["from"] == user for x in eng) or not any(x["from"] == gm for x in eng):
+        raise FrontOfficeError(400, SIDES_MESSAGE)
     if len({ge.asset_key(x) for x in eng}) != len(eng):
         raise FrontOfficeError(400, "an asset appears twice")
     return eng
@@ -564,14 +576,14 @@ def open_negotiation(cur, user_team, gm_team, assets, note=None, llm=None, timeo
     """JR opens talks with a GM: his first offer and the GM's answer. user_team must be user-controlled, the GM's
     team must not be; one OPEN negotiation per pair; a GM who walked away won't reopen until the window moves.
     timeout: the reply-time budget; posture: force the GM's counter stance (MEET or HOLD) instead of the policy's;
-    ignore_proposal: the proposal a talk was opened from (the inbox's TRADE_INTEREST), whose own assets stay booked
-    by it until the deal is stored (N1)."""
+    ignore_proposal: the proposal a talk was opened from (the inbox's TRADE_INTEREST), dropped from the books it
+    still appears in so its own package is not refused as booked by itself (N1)."""
     expire_stale(cur)
     ids = _team_ids(cur)
     user, gm = _team(ids, user_team), _team(ids, gm_team)
     if user == gm:
         raise FrontOfficeError(400, "pick two different teams")
-    b, valuer = _books(cur)
+    b, valuer = _books_for(cur, ignore_proposal)
     if not (b["gm"].get(user) or {}).get("user_controlled"):
         raise FrontOfficeError(400, f"you don't control {ge.abbr(b, user)} (tick JR controls on the Front Office card)")
     g = b["gm"].get(gm)
@@ -596,7 +608,7 @@ def open_negotiation(cur, user_team, gm_team, assets, note=None, llm=None, timeo
                 (b["season"], b["week"], b["window"], stage, user, gm, patience, patience))
     nid = cur.fetchone()[0]
     return _jr_offer(cur, b, valuer, _neg(cur, nid), eng, note, llm, timeout, posture, history,
-                     ignore_booking=_ignore_keys(cur, ignore_proposal))
+                     ignore_proposal=ignore_proposal)
 
 
 def offer(cur, nid, assets, note=None, llm=None, timeout=None, posture=None, history=None,
@@ -606,10 +618,10 @@ def offer(cur, nid, assets, note=None, llm=None, timeout=None, posture=None, his
     n = _neg(cur, nid)
     if n["status"] != "OPEN":
         raise FrontOfficeError(409, f"negotiation {nid} is {n['status']}")
-    b, valuer = _books(cur)
+    b, valuer = _books_for(cur, ignore_proposal)
     eng = _engine_assets(cur, b, n["user_team_id"], n["gm_team_id"], assets)
     return _jr_offer(cur, b, valuer, n, eng, note, llm, timeout, posture, history,
-                     ignore_booking=_ignore_keys(cur, ignore_proposal))
+                     ignore_proposal=ignore_proposal)
 
 
 def _pick_counter_option(b, opts, gm, season, nid, turn_no, posture=None):
@@ -630,7 +642,8 @@ def _pick_counter_option(b, opts, gm, season, nid, turn_no, posture=None):
         [{k: o[k] for k in ("key", "action", "assets", "su", "sg")} for o in options]
 
 
-def _jr_offer(cur, b, valuer, n, eng, note, llm, timeout=None, posture=None, history=None, ignore_booking=()):
+def _jr_offer(cur, b, valuer, n, eng, note, llm, timeout=None, posture=None, history=None,
+              ignore_proposal=None):
     from engines.gm_rationale import league_names
     nid, user, gm = n["id"], n["user_team_id"], n["gm_team_id"]
     deal = {"a": user, "b": gm, "assets": eng}
@@ -639,7 +652,7 @@ def _jr_offer(cur, b, valuer, n, eng, note, llm, timeout=None, posture=None, his
     counters_made = sum(1 for t in turns if t["action"] == "COUNTER")
     next_turn = (turns[-1]["turn_no"] + 1) if turns else 1
     reserve = reserve_for(n["season"], nid, b["gm"][gm]["aggressiveness"])
-    res = respond(b, valuer, deal, user, gm, reserve, n["patience_left"], counters_made, ignore_booking)
+    res = respond(b, valuer, deal, user, gm, reserve, n["patience_left"], counters_made)
     j = res["judge"]
     _add_turn(cur, nid, "JR", "OFFER", eng, j["su"], j["sg"], j["mood"], j["checks"], note, "JR" if note else None,
               abbr)
@@ -648,7 +661,7 @@ def _jr_offer(cur, b, valuer, n, eng, note, llm, timeout=None, posture=None, his
     c = res.get("counter")
     chosen, choice, options = None, None, None
     if act == "COUNTER" and c is not None:
-        opts = counter_options(b, valuer, deal, user, gm, reserve, counters_made, ignore_booking=ignore_booking)
+        opts = counter_options(b, valuer, deal, user, gm, reserve, counters_made)
         if opts:
             c, choice, options = _pick_counter_option(b, opts, gm, n["season"], nid, next_turn, posture)
             posture = choice
@@ -664,7 +677,7 @@ def _jr_offer(cur, b, valuer, n, eng, note, llm, timeout=None, posture=None, his
         _set_status(cur, nid, "OPEN", patience_left=res["patience_left"])
     elif act == "ACCEPT":
         _add_turn(cur, nid, "GM", "ACCEPT", eng, j["su"], j["sg"], None, j["checks"], text, src, abbr)
-        pid = _agree(cur, b, valuer, nid, deal, llm, ignore_booking)
+        pid = _agree(cur, b, valuer, nid, deal, llm, ignore_proposal)
         _set_status(cur, nid, "AGREED", "the GM accepted JR's offer", proposal_id=pid)
     elif act == "REJECT":
         _add_turn(cur, nid, "GM", "REJECT", None, None, None, j["mood"], None, text, src, abbr)
@@ -679,7 +692,7 @@ def accept_counter(cur, nid, llm=None, timeout=None, posture=None, ignore_propos
     """JR takes the GM's last counter. It's re-judged against fresh books (a deal that is no longer legal, or no
     longer clears the GM's floor, is refused and the talks stay open). timeout/posture are accepted for the inbox's
     uniform entry-point signature; accepting writes no reply line. ignore_proposal: the proposal the talk was
-    opened from, whose own assets stay booked by it (N1)."""
+    opened from, dropped from the books while that proposal is still one of them (N1)."""
     expire_stale(cur)
     n = _neg(cur, nid)
     if n["status"] != "OPEN":
@@ -688,18 +701,17 @@ def accept_counter(cur, nid, llm=None, timeout=None, posture=None, ignore_propos
     last = turns[-1] if turns else None
     if not last or last["action"] != "COUNTER":
         raise FrontOfficeError(409, "there's no counter-offer on the table")
-    b, valuer = _books(cur)
+    b, valuer = _books_for(cur, ignore_proposal)
     user, gm = n["user_team_id"], n["gm_team_id"]
     eng = _engine_assets(cur, b, user, gm, last["assets"])
     deal = {"a": user, "b": gm, "assets": eng}
-    ignore = _ignore_keys(cur, ignore_proposal)
-    j = judge(b, valuer, deal, user, gm, reserve_for(n["season"], nid, b["gm"][gm]["aggressiveness"]), ignore)
+    j = judge(b, valuer, deal, user, gm, reserve_for(n["season"], nid, b["gm"][gm]["aggressiveness"]))
     if not j["ok"]:
         why = "; ".join(f"{k}: {c['detail']}" for k, c in j["checks"].items() if not c["ok"]) or \
               "the GM no longer values it the same way"
         raise FrontOfficeError(409, f"the counter no longer works: {why}")
     _add_turn(cur, nid, "JR", "ACCEPT", eng, j["su"], j["sg"], None, j["checks"], None, None, _abbr(b))
-    pid = _agree(cur, b, valuer, nid, deal, llm, ignore)
+    pid = _agree(cur, b, valuer, nid, deal, llm, ignore_proposal)
     _set_status(cur, nid, "AGREED", "JR accepted the GM's counter", proposal_id=pid)
     return negotiation_json(cur, nid)
 
@@ -714,9 +726,16 @@ def close(cur, nid, note=None):
     return negotiation_json(cur, nid)
 
 
-def _agree(cur, b, valuer, nid, deal, llm, ignore_booking=()):
-    """The agreed deal -> an APPROVED USER proposal (flag negotiated:<id>) with both GMs' rationale. Returns its id."""
-    checks = ge.check_legality(deal, b, valuer, ignore_booking=ignore_booking)
+def _agree(cur, b, valuer, nid, deal, llm, ignore_proposal=None):
+    """The agreed deal -> an APPROVED USER proposal (flag negotiated:<id>) with both GMs' rationale. Returns its id.
+
+    The proposal the talk came from is superseded by this one (N1-R2, M-1131): it booked the same assets and stayed
+    PROPOSED, and `recheck_open` ignores a proposal's own keys so it never expired it, which left a live "Made it"
+    card that would execute the same trade a second time. It is marked REJECTED rather than EXPIRED because
+    `front_office.confirm` deliberately still allows an EXPIRED proposal to be confirmed; `approve`, `confirm` and
+    `record` all refuse a REJECTED one, so the duplicate cannot be executed. Guarded on the two statuses that could
+    be on a card, in this transaction, so nothing else is touched."""
+    checks = ge.check_legality(deal, b, valuer)
     d = dict(deal, trigger="USER", legality=checks,
              hash=f"neg{nid}:" + ge.deal_hash(deal["a"], deal["b"], deal["assets"]))
     rat = ge.rationale_for(b, d, llm)
@@ -727,6 +746,10 @@ def _agree(cur, b, valuer, nid, deal, llm, ignore_booking=()):
     cur.execute("UPDATE gm_trade_proposals SET approved_at = now() WHERE id = %s", (pid,))
     from engines.gm_talks import queue_trade_move
     queue_trade_move(cur, pid)                 # TRADE pending move (no-op without franchise_pending_moves)
+    if ignore_proposal is not None and ignore_proposal != pid:
+        cur.execute("""UPDATE gm_trade_proposals SET status = 'REJECTED', status_reason = %s
+                       WHERE id = %s AND status IN ('PROPOSED', 'APPROVED')""",
+                    (f"superseded by negotiated proposal #{pid}", ignore_proposal))
     return pid
 
 
@@ -789,12 +812,12 @@ def negotiations_state(cur, season=None):
 
 def team_assets(cur, user_team, gm_team, ignore_proposal=None):
     """The offer builder: both teams' rostered players (tradeable or why not, starter, cap hit, years left) and
-    free picks, plus the GM's direction and needs. ignore_proposal: the proposal a talk was opened from, whose own
-    assets are on the table, so they are not marked 'in an open proposal' / booked (N1, M-1067)."""
+    free picks, plus the GM's direction and needs. ignore_proposal: the proposal a talk was opened from, dropped
+    from the books it still appears in, so its own assets are on the table and not 'in an open proposal' / booked
+    (N1, M-1067); an expired one frees nothing, and another proposal's booking still counts (N1-R1, M-1131)."""
     ids = _team_ids(cur)
     user, gm = _team(ids, user_team), _team(ids, gm_team)
-    b, _ = _books(cur)
-    ignore = _ignore_keys(cur, ignore_proposal)
+    b, _ = _books_for(cur, ignore_proposal)
     vs = b["value_season"]
     out = {"window": b["window"], "week": b["week"], "teams": {}}
     for t in (user, gm):
@@ -803,7 +826,7 @@ def team_assets(cur, user_team, gm_team, ignore_proposal=None):
         for pid in b["roster"].get(t, []):
             p = b["players"][pid]
             ok, why = ge.tv.tradeable(p, b["injured"], b["acquired"], vs, b["window"] == "IN_SEASON")
-            if ok and pid in b["booked_players"] and ("P", pid) not in ignore:
+            if ok and pid in b["booked_players"]:
                 ok, why = False, "in an open proposal"
             players.append({"player_id": pid, "name": p["name"], "pos": p["pos"], "group": p["group"],
                             "ovr": p["ovr"], "age": p["age"], "dev": p.get("dev"),
@@ -813,7 +836,7 @@ def team_assets(cur, user_team, gm_team, ignore_proposal=None):
         players.sort(key=lambda p: (-(p["ovr"] or 0), p["name"] or ""))
         picks = [{"draft_season": k[0], "round": k[1], "original_team": ge.abbr(b, k[2]),
                   "label": ge.pick_label(b, k),
-                  "booked": k in b["booked_picks"] and ("K",) + tuple(k) not in ignore}
+                  "booked": k in b["booked_picks"]}
                  for k, owner in sorted(b["picks"].items()) if owner == t]
         out["teams"][ge.abbr(b, t)] = {
             "team_id": t, "abbr": ge.abbr(b, t), "name": ge.team_name(b, t), "gm_name": b["gm"].get(t, {}).get("gm_name"),

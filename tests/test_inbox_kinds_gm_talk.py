@@ -455,6 +455,20 @@ def test_mismatch_text_comes_through(cur, monkeypatch):
     assert e.value.status == 400 and "you don't control CAR" in str(e.value)
 
 
+def test_a_one_sided_refusal_reaches_jr_as_a_400(cur, monkeypatch):
+    """Q3 (M-1131): the engine refuses a one-sided package in every window, before any turn; the kind passes the
+    reason through as the 400 the page shows, the same path as the ownership refusal (N2)."""
+    def refuse(c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+               ignore_proposal=None):
+        raise front_office.FrontOfficeError(400, gm_negotiation.SIDES_MESSAGE)
+    monkeypatch.setattr(gm_negotiation, "open_negotiation", refuse)
+    t = make_thread(cur)
+    with pytest.raises(InboxError) as e:
+        gm_talk.act(cur, t, "OPEN_TALKS",
+                    {"assets": [{"type": "PLAYER", "player_id": 101, "from": "CAR", "to": "ATL"}]}, None)
+    assert e.value.status == 400 and e.value.message == gm_negotiation.SIDES_MESSAGE
+
+
 def test_an_offer_needs_an_asset(cur):
     t = make_thread(cur)
     with pytest.raises(InboxError) as e:

@@ -487,8 +487,10 @@ def act(cur, thread, option_id, payload, note):
         if not legs:
             raise InboxError(400, "an offer needs at least one player or pick")
         nid = state.get("negotiation_id")
-        # The proposal the talk was opened from is still PROPOSED, so it books its own assets: pass them through as
-        # `ignore_booking`, or the inbox's seeded default is always refused on `booking` (N1, M-1067).
+        # The proposal the talk was opened from is still PROPOSED, so it books its own assets: the engine drops that
+        # one proposal from the books it judges against (`ignore_proposal`), or the inbox's seeded default would be
+        # refused on `booking` (N1, M-1067). A one-sided package is a 400 from the engine in every window, before a
+        # turn is written (JR 2026-11-13, Q3).
         ignore = state.get("proposal_id")
         if nid is None:
             res = _engine_call(_negotiation().open_negotiation, cur, user, _abbr(cur, gm_team_id), legs, note,
