@@ -103,9 +103,11 @@ export default function PressArchivePage({ query, teams }: { query: string; team
   };
 
   // The weeks on offer are the season's own list from the API (`weeks`, computed before the week/team filters), plus
-  // the one already chosen, so a week filter never narrows the picker to itself (audit F4).
+  // the one already chosen, so a week filter never narrows the picker to itself (audit F4). A server that predates
+  // `weeks` falls back to the rows it did return, so a page opened against an old process keeps working.
+  const weekChoices = data?.weeks ?? (data?.conferences ?? []).map((r) => r.week);
   const weeks = Array.from(new Set([
-    ...(data?.weeks ?? []),
+    ...weekChoices,
     ...(params.week !== null ? [params.week] : []),
   ])).sort((a, b) => b - a);
   const seasons = Array.from(new Set([

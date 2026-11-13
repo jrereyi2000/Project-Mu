@@ -196,7 +196,9 @@ def test_an_empty_filtered_list_says_the_filters_did_it():
 def test_the_week_picker_comes_from_the_api_not_the_filtered_rows():
     """Rule 6/F4: the picker lists the season's `weeks`, so a chosen week is not the only option left."""
     archive = _text(ARCHIVE)
-    assert "data?.weeks" in archive
-    assert "(data?.conferences ?? []).map((r) => r.week)" not in archive
+    assert "const weekChoices = data?.weeks" in archive, "the picker no longer reads the API's `weeks` first"
+    assert "?? (data?.conferences ?? []).map((r) => r.week)" in archive, (
+        "the picker needs its old-server fallback (a server that predates `weeks`)"
+    )
     types = (ROOT / "Mu_Network" / "src" / "types" / "press.ts").read_text(encoding="utf-8")
     assert "weeks: number[]" in types, "types/press.ts: PressArchiveResponse lost `weeks`"
