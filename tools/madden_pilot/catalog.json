@@ -339,7 +339,7 @@
       "todo": true
     },
     "GAME_PREGAME_PIVOT": {
-      "note": "Spike S-1: the full-screen pregame pivot card a season game opens on (both team logos, AWAY/HOME, OVR, the two teams' key players, the stadium). Its only control is a SELECT hint at the bottom left that does not OCR as a label, so there is no confirm label: watch-game presses Space once with press('select', _confirm=True), the same allowance the spike's guard needed as allow_space. Anchored on OVR + BACK with every hub word excluded, because a GAMEDAY frame also reads OVR and BACK (S-1's own hub frame). Measured 2026-11-12 (p4-03-ebx, data/pilot_runs/2026-11-12_232400_p403-pregame-back-probe): one Back returns to HUB_GAMEDAY, which is the second half of backing a boot-game hand-over out to the franchise list. Space is the only key that would open the game; this screen is never confirmed by a route that is leaving.",
+      "note": "Spike S-1: the full-screen pregame pivot card a season game opens on (both team logos, AWAY/HOME, OVR, the two teams' key players, the stadium). Its only control is a SELECT hint at the bottom left that does not OCR as a label, so there is no confirm label: watch-game presses Space once with press('select', _confirm=True), the same allowance the spike's guard needed as allow_space. Anchored on OVR + BACK with every hub word excluded, because a GAMEDAY frame also reads OVR and BACK (S-1's own hub frame). Measured 2026-11-12 (p4-03-ebx, data/pilot_runs/2026-11-12_232400_p403-pregame-back-probe): one Back returns to HUB_GAMEDAY, which is the second half of backing a boot-game hand-over out to the franchise list. Space is the only key that would open the game; this screen is never confirmed by a route that is leaving. 2026-11-13 (M-1340 N2, M-1349): the in-game sim screens are listed AFTER this one and their own footers can also read OVR and BACK, so this anchor excludes their cues - SIM_LIVE's JUMP TO NEXT PLAY/SPEED, the penalty's DECLINE, the play-mode chooser's four PLAY rows, and the front-end music menu's MUSIC/SONGS. No real pivot or kickoff frame carries any of them (24/24 and 12/12 checked in data/audit_reports/audit-cp/wave0-605ae5f/pivot_shadow.main.out). The bare word FLAG is deliberately NOT excluded: the probe overlay's own 'CBS layout flag' line sits on real pivot frames.",
       "all": [
         "OVR",
         "BACK"
@@ -353,7 +353,19 @@
         "RESUME",
         "QUIT GAME",
         "KICKOFF",
-        "READY"
+        "READY",
+        "JUMPTONEXTPLAY",
+        "JUMP TO NEXT PLAY",
+        "SPEED",
+        "DECLINE",
+        "PLAY KEY MOMENTS",
+        "PLAY FULL GAME",
+        "PLAY ALL OFFENSE",
+        "PLAY ALL DEFENSE",
+        "MUSIC",
+        "SONGS",
+        "COACH SUGGESTIONS",
+        "CUSTOM PLAY OPTIONS"
       ],
       "options": [],
       "highlight": null,

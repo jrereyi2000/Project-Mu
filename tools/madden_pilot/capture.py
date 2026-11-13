@@ -45,6 +45,17 @@ def _burst_dirs(directory: str | Path) -> list[Path]:
     return sorted(bursts, key=lambda p: int(p.name[1:]))
 
 
+def used(directory: str | Path) -> list[Path]:
+    """The `bNNN` bursts already under `directory`, so a caller can refuse an occupied capture dir.
+
+    Public name for the occupied-directory check (capture recheck N1): `watch_game` must refuse
+    `--record-seconds` before driving the PC route when `run_dir/clips` already holds a capture,
+    because the old run's frames would otherwise be read after a long wait instead of the job
+    refusing up front.
+    """
+    return _burst_dirs(directory)
+
+
 def _whole_seconds(seconds: float, name: str = "seconds") -> int:
     """A whole second count in 1..MAX_TOTAL_S, or ValueError naming the rule.
 

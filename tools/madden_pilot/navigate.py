@@ -492,12 +492,19 @@ class Pilot:
             self.sleep(poll)
 
     # ------------------------------------------------------------------- stop
-    def stop(self, reason, kind=Stuck):
+    def stop(self, reason, kind=Stuck, safety=False):
         """Write run_dir/stop.json, send an ntfy notice, and raise `kind` (Stuck, Unknown,
-        Forbidden)."""
+        Forbidden).
+
+        `safety=True` marks a refusal that is not an observation stop — a policy said no and the
+        run must not carry on as if a screen was merely hard to pass. A batch run (`--auto`)
+        treats it exactly like `Forbidden`: a stop, never a hand-back (M-1349 MED-1).
+        """
         info = {"kind": kind.kind, "reason": reason, "screen": self.screen, "last_known": self.last_known,
                 "step": self.step, "screenshot": self.last_png, "loaded_franchise": self.loaded_franchise,
                 "time": datetime.datetime.now().isoformat(timespec="seconds")}
+        if safety:
+            info["safety"] = True
         (self.run_dir / "stop.json").write_text(json.dumps(info, indent=1))
         send_notice(f"{kind.kind}: {reason}\nscreen {self.screen}, step {self.step}\n{self.last_png or ''}")
         raise kind(reason, info)

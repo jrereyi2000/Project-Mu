@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tools.madden_pilot import jobs, vision
-from tools.madden_pilot.navigate import Forbidden, PilotStop
+from tools.madden_pilot.navigate import Forbidden, PilotStop, TAP_HOLD_S
 from tools.madden_pilot.screens import UNKNOWN, border_highlight, label_match, load_catalog, norm
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -511,7 +511,7 @@ class SpikeGuard:
 
     def _back_out_and_look(self):
         try:
-            self.pilot.press("back")
+            self.pilot.press("back", hold=TAP_HOLD_S)
         except PilotStop:
             pass
         try:
@@ -716,7 +716,7 @@ class SpikeGuard:
                 return self._result(ok=False, refused=f"the selection border is not on {label!r} "
                                                        f"(read {got})")
             try:
-                self.pilot.press("select", _confirm=True)
+                self.pilot.press("select", hold=TAP_HOLD_S, _confirm=True)
             except PilotStop as exc:
                 return self._pilot_stop(exc)
         else:

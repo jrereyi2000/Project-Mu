@@ -27,6 +27,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -89,8 +90,20 @@ def mod_packs_dir() -> str:
     return os.path.dirname(exe) or mod_packs.DEFAULT_MANAGER_DIR
 
 
+def cmd_exe() -> str:
+    """The `cmd.exe` to run, resolved for the M-1331 trap (M-1349 F1): it is not on WSL's default
+    PATH on JR's PC, so a bare name raised FileNotFoundError before the manager started. Falls
+    back to the Windows System32 path when PATH has none, and to the bare name on a machine with
+    neither (where the call itself will fail and say so)."""
+    found = shutil.which("cmd.exe")
+    if found:
+        return found
+    fallback = "/mnt/c/Windows/System32/cmd.exe"
+    return fallback if os.path.exists(fallback) else "cmd.exe"
+
+
 def command(exe: str, pack: str) -> list:
-    return ["cmd.exe", "/c", "start", "", windows_path(exe), "-launch", pack]
+    return [cmd_exe(), "/c", "start", "", windows_path(exe), "-launch", pack]
 
 
 def command_text(argv: list) -> str:

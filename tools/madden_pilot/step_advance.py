@@ -476,13 +476,15 @@ class StepGuard:
         if stopped and action not in SAFE_WHEN_STOPPED:
             return (f"the step session is stopped ({stopped}); only {', '.join(SAFE_WHEN_STOPPED)} "
                     f"are allowed")
-        if self.state.get("status") == "done" and action in INPUT_ACTIONS:
+        if self.state.get("status") == "done" and action not in SAFE_WHEN_STOPPED:
+            # The same shape as the stopped lock (M-1349 N1): `finish` sends keys and
+            # `write-ready` writes a fresh marker, so neither may run on a finished session.
             return "the step session finished (result.json); start a new step-start"
         return None
 
     def is_done_refusal(self, action):
         """True when the refusal above is the finished-session lock: an Argument, not a stop."""
-        return self.state.get("status") == "done" and action in INPUT_ACTIONS
+        return self.state.get("status") == "done" and action not in SAFE_WHEN_STOPPED
 
     def precheck(self, action):
         """Everything checkable without a frame: the lock, the save policy and the watcher."""
@@ -655,6 +657,10 @@ def _next_commands(state, observation):
     base = f"step-do --run-dir {run} --action"
     screen = (observation or {}).get("screen")
     if state.get("stopped"):
+        return [f"step-status --run-dir {run}", f"{base} look"]
+    if state.get("status") == "done":
+        # A finished session allows only the no-key observations (M-1349 N1): offering
+        # `finish` again would tell the agent to send the leave walk on a done run.
         return [f"step-status --run-dir {run}", f"{base} look"]
     out = []
     if screen == UNKNOWN or screen is None:
@@ -1197,10 +1203,18 @@ def start_step_session(mode, save, run_dir, *, target=None, pack=None, managed=F
         _sync_state(state, pilot, observation)
         return _write_handback(state, observation, reason=exc.reason,
                                kind=getattr(exc, "kind", "Stuck"))
-    observation = _observation(pilot)
-    _sync_state(state, pilot, observation)
-    return _write_handback(state, observation,
-                           reason=f"step session started on {pilot.screen}")
+    try:
+        observation = _observation(pilot)
+        _sync_state(state, pilot, observation)
+        return _write_handback(state, observation,
+                               reason=f"step session started on {pilot.screen}")
+    except Exception as exc:
+        # The same tail hazard as `execute_step` (M-1349 M3): an `_observation` read or the
+        # handback write must hand back with the error, never escape `step-start`.
+        observation = _safe_observation(pilot, state)
+        _sync_counters(state, pilot, observation or None)
+        return _write_handback(state, observation,
+                               reason=f"unexpected error in step start: {exc!r}", kind="Error")
 
 
 def _sync_state(state, pilot, observation, *, action=None, arg=None, elapsed=0.0,
@@ -1354,18 +1368,28 @@ def execute_step(run_dir, action, *, target=None, key=None, hold=None, seconds=N
     finally:
         if pilot is not None and getattr(pilot, "frame", None) is not None:
             _sync_counters(state, pilot)
-    observation = _observation(pilot)
-    elapsed = (clock or time.monotonic)() - t0
-    if action == "finish":
-        _sync_state(state, pilot, observation, action=action, arg="finish", elapsed=elapsed,
-                    before_screen=before_screen, phase="DONE")
-        return _write_result(state, observation, reason=outcome["reason"],
-                             quit=bool((outcome.get("finish") or {}).get("quit", quit)),
-                             extra={"leave": (outcome.get("finish") or {})})
-    _sync_state(state, pilot, observation, action=action,
-                arg=outcome.get("arg"), elapsed=elapsed, before_screen=before_screen)
-    return _write_handback(state, observation, reason=outcome["reason"],
-                           extra=outcome.get("extra"))
+    # The success tail runs outside the handler above, so a frame read or an atomic write that
+    # fails here would escape the CLI as a traceback with a handback naming the *previous* step
+    # (M-1349 M3). It gets the same catch-all: an error hands back, it never escapes.
+    try:
+        observation = _observation(pilot)
+        elapsed = (clock or time.monotonic)() - t0
+        if action == "finish":
+            _sync_state(state, pilot, observation, action=action, arg="finish", elapsed=elapsed,
+                        before_screen=before_screen, phase="DONE")
+            return _write_result(state, observation, reason=outcome["reason"],
+                                 quit=bool((outcome.get("finish") or {}).get("quit", quit)),
+                                 extra={"leave": (outcome.get("finish") or {})})
+        _sync_state(state, pilot, observation, action=action,
+                    arg=outcome.get("arg"), elapsed=elapsed, before_screen=before_screen)
+        return _write_handback(state, observation, reason=outcome["reason"],
+                               extra=outcome.get("extra"))
+    except Exception as exc:
+        observation = _safe_observation(pilot, state)
+        _sync_counters(state, pilot, observation or None)
+        return _write_handback(state, observation,
+                               reason=f"unexpected error in step {action}: {exc!r}",
+                               kind="Error")
 
 
 # ------------------------------------------------------------------------------- status

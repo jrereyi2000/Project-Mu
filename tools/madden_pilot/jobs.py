@@ -77,6 +77,7 @@ CAREER_PREFIX = "CAREER-"
 BASELINE_SAVE = "CAREER-MU2026"
 DEFAULT_PACK = "Mu Base"
 MANAGER_EXE = "MMCModManager.exe"
+CMD_EXE_FALLBACK = "/mnt/c/Windows/System32/cmd.exe"   # where cmd.exe is when PATH has it not (M-1331)
 DEFAULT_MANAGER_DIR = "/mnt/c/Madden27Modding/MMC_Modding_Tools_v1.1.0.7/MMC_ModManager_v1.1.0.7"
 WATCHER_PS = ["ps", "-eo", "args"]          # every process's command line; no shell, no grep
 WATCHER_MODULE = "pipeline.watch_save"
@@ -358,12 +359,15 @@ def job(name):
             try:
                 result = fn(pilot, *args, progress=progress, **kwargs)
             except PilotStop as e:
-                if getattr(pilot, "handback_stops", False) and e.kind != Forbidden.kind:
+                safety = e.kind == Forbidden.kind or bool(e.info.get("safety"))
+                if getattr(pilot, "handback_stops", False) and not safety:
                     # A stepped run's batch mode (`--step`/`--resume`/`--auto`, D4=A): a screen
                     # the route will not press through is a hand-back, not a crash — spend no
                     # more keys, write handback.json and report exit 2 so the agent resumes the
-                    # same run dir. A safety stop still stops.
+                    # same run dir. A safety stop still stops (MED-1: `_verify_loaded`'s
+                    # wrong-save refusal is a `Stuck` with `safety=True`, so it stays a stop).
                     payload = _boot_handback(pilot, e, job=name, mode=name,
+                                             next_text=_STEP_HANDBACK_NEXT,
                                              resume=(f"{name} --auto --run-dir {pilot.run_dir}"
                                                      "  (or `step-start --mode "
                                                      f"{name} --save <save> --run-dir {pilot.run_dir}`"
@@ -815,6 +819,22 @@ def clone_save(pilot, src=BASELINE_SAVE, dst=None, folder=None, dry_run=False, p
 
 
 # ------------------------------------------------------------------------------- launch
+def cmd_exe():
+    """The `cmd.exe` to run, resolved for the M-1331 trap (M-1349 F1).
+
+    A bare `cmd.exe` is not on WSL's default PATH on JR's PC, so the launcher died with
+    FileNotFoundError before the manager started and every live command needed a manual
+    `PATH=/mnt/c/Windows/System32:...` prefix. `shutil.which` finds one on PATH; the Windows
+    System32 path is the measured fallback. On a machine without either this is still the bare
+    name, so the refusal message says what was tried.
+    """
+    found = shutil.which("cmd.exe")
+    if found:
+        return found
+    fallback = CMD_EXE_FALLBACK
+    return fallback if os.path.exists(fallback) else "cmd.exe"
+
+
 def launch_command(pack):
     """cmd.exe /c start "" "<MMCModManager.exe>" -launch <pack>, through pipeline.game_launch's
     helpers when they import (its own launch() picks a per-game pack from the database, so the
@@ -828,7 +848,7 @@ def launch_command(pack):
         m = re.match(r"^/mnt/([a-zA-Z])(/.*)?$", exe)
         if m:
             exe = f"{m.group(1).upper()}:" + (m.group(2) or "/").replace("/", "\\")
-        return ["cmd.exe", "/c", "start", "", exe, "-launch", pack]
+        return [cmd_exe(), "/c", "start", "", exe, "-launch", pack]
 
 
 def manager_dir():
@@ -1017,7 +1037,14 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
             return None, argv, ("MMCModManager.exe is already open: close it and launch again — a second "
                                 "`start` only focuses the open window (and two managers race over ModData), "
                                 "so the pack is never applied")
-        run(argv)
+        try:
+            run(argv)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            # M-1349 F1: a missing cmd.exe/manger folder or a non-zero exit is not a PilotStop, so
+            # it used to escape `boot_game`/`launch` and the `@job` wrapper as a traceback with no
+            # result.json and no handback.json. It is a refusal: nothing was pressed.
+            return None, argv, (f"couldn't start Madden with the MMC Mod Manager ({exc}); nothing was "
+                                f"pressed — check cmd.exe/PATH and the manager folder ({launch_cwd()})")
     _wait_window(pilot, timeout)
     _, screen = wait_menu(pilot, timeout)
     return screen, argv, None
@@ -1324,7 +1351,18 @@ def _verify_loaded(pilot, save, folder):
                f"{head.get('week') if head.get('phase') == 'WEEK' else ''}, but {save} holds "
                f"{disk.get('year')} {disk.get('phase')} "
                f"{disk.get('week') if disk.get('phase') == 'WEEK' else ''}: refusing to sim the wrong save",
-               Stuck)
+               Stuck, safety=True)
+
+
+def _tile_fold(text):
+    """A tile name with OCR's look-alike glyphs folded (M-1349 F4, the M-1331 trap).
+
+    The franchise list OCRs a trailing digit badly: `TUNE-NF1` reads `TUNE-NFI` (and `L`, `|`, `!`
+    are the same glyph), `0` reads `O`, `5` `S`, `8` `B`. The week header already folds this way
+    (`read_header`, about `jobs.py:245` — that is how `WEEK I` reads as week 1), so tile matching
+    does too. A folded match is only trusted when exactly one save in the folder folds to it.
+    """
+    return norm(str(text or "")).translate(GLYPH_FOLDS)
 
 
 def _walk_to_tile(pilot, tile, folder):
@@ -1337,8 +1375,15 @@ def _walk_to_tile(pilot, tile, folder):
     looked hung) — then steps onto the tile's border one at a time. A press that leaves the
     border where it was is an edge of the list, and it then goes the other way; coming back to a
     tile this direction already passed means the list wrapped, so the tile is not on it.
+
+    A trailing-digit tile whose OCR reads `I`/`L`/`O`/`S`/`B` is matched through `_tile_fold`, and
+    the approach keeps pressing one tile at a time while the tile is in the frame (measured
+    M-1340: one press moves one tile; the old approach gave up after one press with the tile
+    visible, M-1349 F4).
     """
     order = save_tiles(folder)
+    folded = _tile_fold(tile)
+    folded_unique = sum(1 for name in order if _tile_fold(name) == folded) == 1
     bound = max(len(order), 60) + 3
     stride = 3
 
@@ -1352,31 +1397,56 @@ def _walk_to_tile(pilot, tile, folder):
         seen.update(w["text"].strip() for w in pilot.frame.words if _tile_shaped(w["text"]))
         return sorted(seen)
 
+    def find_tile():
+        """The box of `tile` on this frame: exact, else the one folded spelling when unambiguous."""
+        box = pilot.frame.find(tile)
+        if box is not None or not folded_unique:
+            return box
+        for word in pilot.frame.words:
+            if _tile_fold(word.get("text")) == folded:
+                return word.get("box")
+        return None
+
     def on_target():
-        return pilot.highlighted(labels=[tile]) == tile
+        here = pilot.highlighted(labels=labels())
+        if here is None:
+            return False
+        if here == tile:
+            return True
+        return folded_unique and _tile_fold(here) == folded
 
     def current():
         return pilot.highlighted(labels=labels())
 
     def approach():
         """From the bordered tile, step toward the visible `tile` until it is bordered."""
+        last = None
         for _ in range(stride + 4):
             if on_target():
                 return True
-            here, there = current(), pilot.frame.find(tile)
+            there = find_tile()
+            if there is None:
+                return False
+            here = current()
             box = pilot.frame.find(here) if here else None
-            if not (there and box):
-                return False
-            dx = there[0] - box[0]
+            if box is None:
+                if last is None:
+                    pilot.look()
+                    continue            # a blind border read is not the end of the walk
+                dx = last
+            else:
+                dx = there[0] - box[0]
+                last = dx
             if abs(dx) < 20:            # same x: the frame says nothing about the direction
-                return False
+                pilot.look()
+                continue
             pilot.press("right" if dx > 0 else "left")
             pilot.look()
         return on_target()
 
     if on_target():
         return True
-    here, there = current(), pilot.frame.find(tile)
+    here, there = current(), find_tile()
     if there is not None and approach():
         return True                 # on this page already: step onto it, no galloping
     directions = ("left", "right") if here and there and there[0] < pilot.frame.find(here)[0] \
@@ -1387,8 +1457,8 @@ def _walk_to_tile(pilot, tile, folder):
             pilot.press(key, times=stride)
             pilot.look()
             now = current()
-            if pilot.frame.find(tile) is not None:
-                return approach()
+            if find_tile() is not None and approach():
+                return True
             if now is None:
                 continue
             if now == prev:
@@ -1404,6 +1474,7 @@ MAIN_MENU_SCREENS = ("MAIN_MENU", "MAIN_MENU_RAIL", "TITLE_SCREEN")
 MAIN_MENU_WORDS = ("AUTHENTIC", "PERSONA ENGINE", "ONLINE LEAGUES", "TEAM PASS")   # the mode rail
 LIST_WORDS = frozenset({"CURRENT", "FRANCHISES", "CREATE", "NEW", "LEAGUE", "LEAGUES", "ACCEPT", "DELETE",
                         "BACK", "NEXT", "SELECT", "TIMES", "AM", "PM", "O"})    # CURRENT FRANCHISES' own words
+GLYPH_FOLDS = str.maketrans({"1": "I", "L": "I", "|": "I", "!": "I", "0": "O", "5": "S", "8": "B"})
 
 
 def _leave_to_main_menu(pilot, max_backs=3):
@@ -1460,22 +1531,41 @@ def _sole_tile_load(pilot, tile, folder):
     still on disk, a tile the park did not leave behind, an unreadable border — returns None, and
     the caller falls back to `_walk_to_tile`, which is the behaviour without the park."""
     allowed = {norm(tile), norm(tile + "-AUTOSAVE")}
+    folded_allowed = {_tile_fold(t) for t in allowed}
     if any(norm(t) not in allowed for t in save_tiles(folder)):
         return None                         # more than the target on disk: the walk's job
     for word in pilot.frame.words:
-        if _tile_shaped(word.get("text")) and norm(word["text"]) not in allowed:
+        if (_tile_shaped(word.get("text")) and norm(word["text"]) not in allowed
+                and _tile_fold(word["text"]) not in folded_allowed):
             return None                     # a tile the park did not leave behind
+
+    def labels():
+        # The park leaves one save, so a folded spelling can only be that tile (M-1349 F4).
+        out = [tile, tile + "-AUTOSAVE"]
+        out += [w["text"] for w in pilot.frame.words
+                if _tile_shaped(w.get("text")) and _tile_fold(w["text"]) in folded_allowed]
+        return out
+
+    def on_target():
+        here = pilot.highlighted(labels=labels())
+        return here is not None and _tile_fold(here) == _tile_fold(tile)
+
     for _ in range(3):
-        if pilot.highlighted(labels=[tile]) == tile:
+        if on_target():
             return True
-        here = pilot.highlighted(labels=[tile, tile + "-AUTOSAVE"])
+        here = pilot.highlighted(labels=labels())
         box = pilot.frame.find(here) if here else None
         there = pilot.frame.find(tile)
+        if there is None:
+            for word in pilot.frame.words:          # a folded read of the tile
+                if _tile_fold(word.get("text")) == _tile_fold(tile):
+                    there = word.get("box")
+                    break
         if not (there and box) or abs(there[0] - box[0]) < 20:
             return None
         pilot.press("right" if there[0] > box[0] else "left")
         pilot.look()
-    return pilot.highlighted(labels=[tile]) == tile
+    return on_target()
 
 
 def _load_franchise(pilot, tile, save=None, folder=None, solo=False):
@@ -2525,6 +2615,10 @@ def watch_game(pilot, save=None, franchise=None, to="kickoff", hold_seconds=60, 
     why = _record_seconds_refusal(record_seconds)
     if why:
         return _refuse(why, save=save)
+    from tools.madden_pilot import capture
+    if record_seconds and capture.used(Path(pilot.run_dir) / "clips"):
+        return _refuse(f"--record-seconds: {pilot.run_dir}/clips already holds a capture; use a "
+                       f"fresh --run-dir", save=save)
     if (watcher or watcher_running)():
         return _refuse("pipeline.watch_save is running: stop it first (a clone keeps the real "
                        "franchise's LeagueID, so the watcher would ingest it)", save=save)
@@ -2607,7 +2701,9 @@ HANDBACK_NEXT = {
     "GAME_PREGAME_PIVOT": "press Space once to open the readiness screen, then Space on READY",
     "GAME_PREGAME_READY": "press Space on READY to start the intro, then kick off yourself",
     "GAME_KICKOFF": "hold Space about 1.5 s to kick off",
-    "GAME_KICKOFF_RECEIVE": "the CPU kicks on its own; call your first play when the play call arrives",
+    "GAME_KICKOFF_RECEIVE": ("the CPU kicks on its own, but the play clock is running here: pick a "
+                             "return (LEFT/MIDDLE/RIGHT) or press nothing and Madden's default "
+                             "return runs"),
     "GAME_PLAY_CALL": "call your first play",
     "HUB_GAMEDAY": "press PLAY SEASON GAME yourself",
     "RESUME_GAME_PROMPT": ("choose RESUME to continue the game it left unfinished, or DELETE to "
@@ -2624,8 +2720,18 @@ def _boot_target(to):
 
 
 def _handback_next(screen):
+    if screen is None:
+        return ("the pilot stopped before it could read a screen: take over from Madden and read "
+                "the reason above (there is no frame image to go by)")
     return HANDBACK_NEXT.get(screen) or (
         "the pilot pressed nothing more; take over from the screen in the screenshot")
+
+
+# A stepped job's `--auto` hand-back (M-1349 MED-6) must not borrow boot-game's advice: "press
+# PLAY SEASON GAME yourself" is wrong for `advance` (which must never start a game) and "call
+# your first play" is wrong for `watch-game`. It names no football action at all.
+_STEP_HANDBACK_NEXT = ("the pilot pressed nothing more; take over from the screen in the "
+                       "screenshot (this stepped run dir is the record)")
 
 
 def _boot_handback(pilot, error, **extra):
@@ -2634,15 +2740,24 @@ def _boot_handback(pilot, error, **extra):
     A timeout (Stuck) or an unrecognised screen (Unknown) is not a crash for boot-game: the run
     stops pressing, writes run_dir/handback.json (the pilot's stop.json describes the same event,
     so it is folded in and removed), and lets the caller report `handback` while JR plays from
-    whatever is on screen. Safety stops (`Forbidden`) are not handed back — they still stop.
+    whatever is on screen. Safety stops (`Forbidden`, or a `Stuck` marked `safety`) are not
+    handed back — they still stop.
+
+    `next_text` overrides the per-screen guidance (a stepped job's `--auto` hand-back passes a
+    neutral line, because HANDBACK_NEXT is boot-game's advice to JR).
     """
+    next_text = extra.pop("next_text", None)
     screen = error.info.get("screen") or error.info.get("last_known")
+    kind = error.kind
+    if str(error.reason or "").startswith("driver failed"):
+        # F7: a failed window/OCR driver is not a game screen; say which it was.
+        kind = "Driver"
     payload = {
         "status": "handback", **extra,
-        "kind": error.kind, "reason": error.reason,
+        "kind": kind, "reason": error.reason,
         "screen": error.info.get("screen"), "last_known": error.info.get("last_known"),
         "screenshot": error.info.get("screenshot"), "step": error.info.get("step"),
-        "next": _handback_next(screen),
+        "next": next_text or _handback_next(screen),
         "time": datetime.datetime.now().isoformat(timespec="seconds"),
     }
     Path(pilot.run_dir).mkdir(parents=True, exist_ok=True)
@@ -2740,11 +2855,21 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                 if refusal:
                     return _refuse(refusal, save=save, command=progress.get("command"),
                                    cwd=progress.get("cwd"), park=park_info)
-                checks.append({"check": "cold-boot", "screen": screen, "command": argv})
+                already = bool(progress.get("already_running"))
+                checks.append({"check": "menu" if already else "cold-boot", "screen": screen,
+                               "command": argv, "already_running": already})
             if franchise:
                 pilot.loaded_franchise = norm(tile_name(franchise))
                 solo = False
             else:
+                # A franchise already open with no --franchise reads as a quit-guard Forbidden out
+                # of the load's own `goto` (M-1349 F8): name the fix instead of talking about quitting.
+                _, pre = pilot.look()
+                if pre in HUBS:
+                    return _refuse(
+                        f"a franchise is already loaded ({pre}): pass --franchise {tile} (or its "
+                        f"tile) or quit it first; the pilot pressed nothing", save=save, screen=pre,
+                        park=park_info)
                 # the flag is what the load actually did, not that a park ran: a frame the
                 # one-tile read cannot vouch for falls back to the walk, and `solo` says so
                 solo = _load_franchise(pilot, tile, save=save, folder=folder, solo=solo_requested)
@@ -2804,7 +2929,9 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
             progress.update(end_screen=pilot.screen, clock=clock)
             result = {"status": "ok", "save": save, "franchise": pilot.loaded_franchise, "to": target,
                       "pack": pack, "screen": pilot.screen, "clock": clock, "managed": bool(managed),
-                      "launched": bool(launch), "screen_checks": checks, "handback": False,
+                      "launched": bool(launch) and not bool(progress.get("already_running")),
+                      "already_running": bool(progress.get("already_running")),
+                      "screen_checks": checks, "handback": False,
                       "football_key": "none: boot-game stops before the kickoff", "park": park_info,
                       "park_recovery": recovered}
             if note:

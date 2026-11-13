@@ -11,6 +11,18 @@
     python3 -m tools.madden_pilot set-setting --path "Settings>Gameplay>Accel Clamp" --value Off
     python3 -m tools.madden_pilot verify-mods --check first_down_line
     python3 -m tools.madden_pilot quit        [--franchise TUNE-<name>] [--allow-quit]
+  a stepped run (PILOT_STEP_ADVANCE_PLAN; sim-season, advance and watch-game, one bounded step
+  per call on a run dir that outlives the process):
+    python3 -m tools.madden_pilot step-start  --mode watch-game|sim-season|advance --save CAREER-TUNE-<name>
+                                              [--to T] [--pack P] [--franchise F] [--managed]
+                                              [--hold-seconds N] [--ready-token T] [--boundary action|clock|play]
+    python3 -m tools.madden_pilot step-do     --run-dir DIR --action look|wait|key|confirm|goto|sim-chunk|write-ready|finish ...
+    python3 -m tools.madden_pilot step-status --run-dir DIR
+  the three stepped jobs take no flag = one step and a hand-back (exit 2, handback.json);
+  `--step` spells that default out, `--resume DIR` continues a stepped run in DIR (one step, then
+  a hand-back), `--auto` runs the whole measured route in one process (batch callers; a
+  non-safety stop still hands back with exit 2), and `--boundary action|clock|play` records the
+  step granularity in the session.
   a guarded spike (MADDEN_SPIKE_AGENT_PLAN):
     python3 -m tools.madden_pilot spike-start --brief BRIEF.json
     python3 -m tools.madden_pilot spike-look|spike-key|spike-confirm|spike-goto|spike-record|
@@ -421,6 +433,18 @@ def _step_flags(parser):
                         help="the step granularity recorded in the session (action today)")
 
 
+class _Parser(argparse.ArgumentParser):
+    """A usage error exits 1, like every other refusal (M-1349 F9).
+
+    Exit 2 is `_exit_code`'s hand-back code ("the run dir is waiting for you"); a mistyped flag
+    is a caller error and must not read as one. The subparsers inherit this class.
+    """
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(1, f"{self.prog}: error: {message}\n")
+
+
 def build_parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--run-dir", help="where steps/, result.json and stop.json go "
@@ -428,7 +452,7 @@ def build_parser():
                                           "spike jobs use it as the spike root "
                                           "(default data/spikes/<id>/)")
     common.add_argument("--dry-run", action="store_true", help="walk the route on a scripted fake Madden; touch no PC")
-    ap = argparse.ArgumentParser(prog="python3 -m tools.madden_pilot", description=__doc__.split("\n\n")[0])
+    ap = _Parser(prog="python3 -m tools.madden_pilot", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="job", required=True)
     s = sub.add_parser("launch", parents=[common], help="start Madden through the MMC Mod Manager with a pack")
     s.add_argument("--pack", default=jobs.DEFAULT_PACK)
@@ -616,7 +640,14 @@ def dry_pilot(catalog, run_dir, args, out=print):
 
 
 def main(argv=None, out=print):
-    args = build_parser().parse_args(argv)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    try:
+        args = build_parser().parse_args(argv)
+    except SystemExit as exc:
+        # A usage error exits 1, never 2: 2 is `_exit_code`'s hand-back code and a mistyped flag
+        # must not read as "resume the run dir" (M-1349 F9). --help's 0 passes through.
+        return int(exc.code or 0)
+    args._given = _given_flags(argv)
     if args.job.startswith("spike"):
         return _spike_main(args, out)
     if args.job in STEP_JOBS and not getattr(args, "resume", None) and not getattr(args, "save", None):
@@ -736,23 +767,61 @@ def _exit_code(result):
     return 0 if status in ("ok", "pass", "done") else 2 if status in ("unknown", "handback") else 1
 
 
-def _step_dry(catalog, args, out, screen=None):
+def _step_dry(catalog, args, out, state=None, screen=None):
     """The scripted Madden for a `--dry-run` step, rehydrated at the screen the state last saw.
 
     A stepped dry run is several CLI calls, and each one is a new process: the fake has to start
     where the last step left off, or the walk restarts at the franchise list. `step_advance`
     refuses a dry-run session without a driver (M-1281 M5), so this is not optional.
+
+    The save's tile comes from the session (`step_start` recorded it), not from the current
+    command's `--save`: `step-do` has no `--save` and `--resume` usually has none, so reading
+    only `args.save` dropped the tile after the first call and a `confirm --target <tile>` could
+    never land (M-1349 MED-4). The fake's own progress (highlight index, week, game clock) is
+    carried in `step_state.json` under `dry_fake`.
     """
+    state = state or {}
     tiles = ["TUNE-SPIKE"]
-    save = getattr(args, "save", None)
+    save = getattr(args, "save", None) or state.get("save")
     if save:
         tile = jobs.tile_name(save).upper()
         tiles = ["ALLUSER-AUTOSAVE", tile] + (["TUNE-SPIKE"] if tile != "TUNE-SPIKE" else [])
     fake = ScriptedMadden(catalog, start=screen or "FRANCHISE_LIST", tiles=tiles, out=out)
+    _restore_dry_fake(fake, state.get("dry_fake"))
     navigate.send_notice = lambda message, title="Madden pilot": out(
         f"[dry-run] stop notice (not sent): {message}")
     return {"driver": fake, "sleep": fake.sleep, "clock": fake.clock,
             "highlight_reader": lambda frame, labels, spec: fake.highlight}
+
+
+def _dry_fake_payload(fake):
+    """The scripted fake's own progress, small and JSON-able, for the next CLI call."""
+    return {"screen": fake.screen, "idx": fake.idx, "year": fake.year, "week": fake.week,
+            "game_quarter": fake.game_quarter, "game_seconds": fake.game_seconds,
+            "progress_tabs": fake.progress_tabs}
+
+
+def _restore_dry_fake(fake, payload):
+    if not payload:
+        return
+    for key in ("year", "week", "game_quarter", "game_seconds", "progress_tabs"):
+        if payload.get(key) is not None:
+            setattr(fake, key, payload[key])
+    if payload.get("screen"):
+        fake.go(payload["screen"])
+    if payload.get("idx") is not None and fake.options:
+        fake.idx = min(int(payload["idx"]), len(fake.options) - 1)
+
+
+def _persist_dry_fake(run_dir, driver):
+    """Carry a dry run's fake state to the next `step-do` (MED-4)."""
+    if driver is None or not hasattr(driver, "idx"):
+        return
+    state = step_advance.StepState.load(run_dir)
+    if state is None:
+        return
+    state.set(dry_fake=_dry_fake_payload(driver))
+    state.save()
 
 
 def _step_verb(args, run_dir, catalog, out):
@@ -771,7 +840,8 @@ def _step_verb(args, run_dir, catalog, out):
     kwargs = {}
     if args.dry_run:
         state = step_advance.StepState.load(run_dir)
-        kwargs = _step_dry(catalog, args, out, screen=(state.get("last_screen") if state else None))
+        kwargs = _step_dry(catalog, args, out, state=state,
+                           screen=(state.get("last_screen") if state else None))
     watcher = (lambda: False) if args.dry_run else jobs.watcher_running
     if args.job == "step-start":
         result = step_advance.start_step_session(
@@ -785,6 +855,8 @@ def _step_verb(args, run_dir, catalog, out):
             seconds=args.seconds, until_change=args.until_change, allow_space=args.allow_space,
             on_words=args.on_words, max_steps=args.max_steps, kind=args.kind,
             catalog=catalog, watcher=watcher, **kwargs)
+    if args.dry_run:
+        _persist_dry_fake(run_dir, kwargs.get("driver"))
     out(json.dumps(result, indent=1, default=str))
     return _exit_code(result)
 
@@ -794,16 +866,26 @@ def _step_job(args, run_dir, catalog, out):
 
     `--resume DIR` continues the run in DIR; otherwise a fresh `--run-dir` starts a session (which
     `step-start` itself refuses when the directory is already used, so a repeated command cannot
-    overwrite a run's steps).
+    overwrite a run's steps). A command whose job/save/target disagrees with the session in DIR is
+    refused (M-1349 LOW-7): an `advance` must not step a `sim-season --managed` session.
     """
     if args.resume:
         run_dir = Path(args.resume)
     kwargs = {}
     if args.dry_run:
         state = step_advance.StepState.load(run_dir)
-        kwargs = _step_dry(catalog, args, out, screen=(state.get("last_screen") if state else None))
+        kwargs = _step_dry(catalog, args, out, state=state,
+                           screen=(state.get("last_screen") if state else None))
     watcher = (lambda: False) if args.dry_run else jobs.watcher_running
     runner = step_advance.StepRunner(run_dir, catalog=catalog, watcher=watcher, **kwargs)
+    if runner.state is not None:
+        mismatch = _step_mismatch(args, runner.state)
+        if mismatch:
+            result = {"status": "refused", "kind": "Argument", "why": mismatch,
+                      "reason": mismatch, "session_dir": str(run_dir),
+                      "mode": runner.state.get("mode"), "time": step_advance._now()}
+            out(json.dumps(result, indent=1, default=str))
+            return 1
     if runner.state is None:
         result = step_advance.start_step_session(
             args.job, args.save, run_dir, target=getattr(args, "to", None),
@@ -818,8 +900,37 @@ def _step_job(args, run_dir, catalog, out):
                   "session_dir": str(run_dir), "mode": runner.state.get("mode")}
     else:
         result = runner.step_once()
+    if args.dry_run:
+        _persist_dry_fake(run_dir, kwargs.get("driver"))
     out(json.dumps(result, indent=1, default=str))
     return _exit_code(result)
+
+
+def _step_mismatch(args, state):
+    """Why this command must not step the session in `state`'s run dir (M-1349 LOW-7), or None.
+
+    Only a flag the caller actually typed is compared: `--resume DIR` is meant to omit `--save`
+    and `--to` (they live in the state), and the parsers' defaults must not count as a request.
+    """
+    given = getattr(args, "_given", set())
+    mode = state.get("mode")
+    if args.job != mode:
+        return (f"this run dir holds a {mode} session, not {args.job}: resume it with "
+                f"{mode}, or start a fresh --run-dir")
+    save = state.get("save")
+    if "save" in given and getattr(args, "save", None) and str(args.save).upper() != str(save).upper():
+        return (f"this run dir holds a session for {save}, not {args.save}: resume it with "
+                f"{save}, or start a fresh --run-dir")
+    target = state.get("target")
+    if "to" in given and getattr(args, "to", None) is not None and str(args.to) != str(target):
+        return (f"this run dir holds a session whose target is {target!r}, not {args.to!r}: "
+                f"start a fresh --run-dir for a different target")
+    return None
+
+
+def _given_flags(argv):
+    """The long flags the caller actually typed (`--to`, `--save`, ...), not the parser defaults."""
+    return {token[2:].split("=")[0] for token in argv if token.startswith("--")}
 
 
 class _Missing(dict):
