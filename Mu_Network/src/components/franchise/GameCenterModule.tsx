@@ -26,7 +26,8 @@ const GC_CSS = `
 .gc-launch label { display: flex; align-items: center; gap: 6px; color: #55575d; font: 600 var(--fs-10) var(--font-mono); }
 .gc-result { margin: 0 0 22px; }
 .gc-result code { display: block; margin-top: 6px; padding: 8px 10px; overflow-x: auto; color: var(--ink); background: var(--white); font: 500 var(--fs-10)/1.5 var(--font-mono); white-space: pre; }
-.gc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.gc-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; }
+.gc-table-wrap { overflow-x: auto; overscroll-behavior-x: contain; }
 .gc-table { width: 100%; border-collapse: collapse; background: var(--white); font-family: var(--font-mono); border-top: 3px solid var(--ink); }
 .gc-table th, .gc-table td { padding: 9px 12px; border-bottom: 1px solid var(--gray-100); font-size: var(--fs-10); text-align: right; white-space: nowrap; }
 .gc-table th { color: var(--text-muted); background: #ebeae7; font-size: var(--fs-10); letter-spacing: .04em; text-transform: uppercase; }
@@ -46,7 +47,8 @@ const GC_CSS = `
 .gc-podium span { color: #7a5c00; font: 700 var(--fs-10) var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
 .gc-podium strong { font: 700 var(--fs-16) var(--font-sans); }
 .gc-podium small { color: #55575d; font: 600 var(--fs-10) var(--font-mono); }
-@media (max-width: 800px) { .gc-grid { grid-template-columns: 1fr; } .fo-cap-tiles.gc-tiles { grid-template-columns: 1fr 1fr; } .gc-launch { align-items: flex-start; } }
+@media (max-width: 900px) { .gc-table th, .gc-table td { padding: 9px 8px; } .gc-table th:first-child, .gc-table td:first-child { white-space: normal; } }
+@media (max-width: 800px) { .gc-grid { grid-template-columns: minmax(0, 1fr); } .fo-cap-tiles.gc-tiles { grid-template-columns: 1fr 1fr; } .gc-launch { align-items: flex-start; } }
 `;
 
 const STAT_LABEL: Record<RankStat, string> = {
@@ -197,24 +199,26 @@ function Dossier({ gc }: { gc: GameCenterResponse }) {
     <div className="gc-grid">
       <div>
         <h3 className="gc-h3">Ratings</h3>
-        <table className="gc-table" aria-label="Team ratings">
-          <thead><tr><th>Rating</th><th>{displayAbbr(gc.team)}</th><th>{oppAbbr}</th></tr></thead>
-          <tbody>
-            <tr><td>Record</td><td>{recordText(gc.record)}</td><td>{recordText(opp.record)}</td></tr>
-            {RATING_ROWS.map(([key, label, isRank]) => {
-              const a = gc.ratings?.[key] ?? null;
-              const b = opp.ratings?.[key] ?? null;
-              const win = better(a, b, isRank);
-              return (
-                <tr key={key}>
-                  <td>{label}</td>
-                  <td className={win === "team" ? "better" : ""}>{dash(a)}</td>
-                  <td className={win === "opponent" ? "better" : ""}>{dash(b)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className="gc-table-wrap">
+          <table className="gc-table" aria-label="Team ratings">
+            <thead><tr><th>Rating</th><th>{displayAbbr(gc.team)}</th><th>{oppAbbr}</th></tr></thead>
+            <tbody>
+              <tr><td>Record</td><td>{recordText(gc.record)}</td><td>{recordText(opp.record)}</td></tr>
+              {RATING_ROWS.map(([key, label, isRank]) => {
+                const a = gc.ratings?.[key] ?? null;
+                const b = opp.ratings?.[key] ?? null;
+                const win = better(a, b, isRank);
+                return (
+                  <tr key={key}>
+                    <td>{label}</td>
+                    <td className={win === "team" ? "better" : ""}>{dash(a)}</td>
+                    <td className={win === "opponent" ? "better" : ""}>{dash(b)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
         {(!gc.ratings || !opp.ratings) && <p className="fo-basis">Ratings missing for a team: no team_seasons row this season.</p>}
       </div>
       <div>
@@ -222,23 +226,25 @@ function Dossier({ gc }: { gc: GameCenterResponse }) {
         {!mine || !theirs ? (
           <p className="fo-state">No completed regular-season box scores to rank yet.</p>
         ) : (
-          <table className="gc-table" aria-label="Per-game ranks">
-            <thead><tr><th>Stat</th><th>{displayAbbr(gc.team)}</th><th>{oppAbbr}</th></tr></thead>
-            <tbody>
-              {RANK_STATS.map((s) => {
-                const a = mine[s];
-                const b = theirs[s];
-                const win = better(a.rank, b.rank, true);
-                return (
-                  <tr key={s}>
-                    <td>{STAT_LABEL[s]}</td>
-                    <td className={win === "team" ? "better" : ""}>{dash(a.value)}<small>{a.rank ? `#${a.rank}` : ""}</small></td>
-                    <td className={win === "opponent" ? "better" : ""}>{dash(b.value)}<small>{b.rank ? `#${b.rank}` : ""}</small></td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="gc-table-wrap">
+            <table className="gc-table" aria-label="Per-game ranks">
+              <thead><tr><th>Stat</th><th>{displayAbbr(gc.team)}</th><th>{oppAbbr}</th></tr></thead>
+              <tbody>
+                {RANK_STATS.map((s) => {
+                  const a = mine[s];
+                  const b = theirs[s];
+                  const win = better(a.rank, b.rank, true);
+                  return (
+                    <tr key={s}>
+                      <td>{STAT_LABEL[s]}</td>
+                      <td className={win === "team" ? "better" : ""}>{dash(a.value)}<small>{a.rank ? `#${a.rank}` : ""}</small></td>
+                      <td className={win === "opponent" ? "better" : ""}>{dash(b.value)}<small>{b.rank ? `#${b.rank}` : ""}</small></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>
@@ -249,19 +255,21 @@ function Matchups({ gc }: { gc: GameCenterResponse }) {
   if (gc.matchups.length === 0) return <p className="fo-state">No unit matchups yet: both teams need completed games.</p>;
   const oppAbbr = gc.opponent?.abbr ? displayAbbr(gc.opponent.abbr) : "Opponent";
   return (
-    <table className="gc-table" aria-label="Unit matchups">
-      <thead><tr><th>Unit</th><th>{displayAbbr(gc.team)}</th><th>{oppAbbr}</th><th>Edge</th></tr></thead>
-      <tbody>
-        {gc.matchups.map((m) => (
-          <tr key={m.unit}>
-            <td>{m.unit}</td>
-            <td>{STAT_LABEL[m.team_stat] ?? m.team_stat}: {dash(m.team_value)}<small>{m.team_rank ? `#${m.team_rank}` : ""}</small></td>
-            <td>{STAT_LABEL[m.opponent_stat] ?? m.opponent_stat}: {dash(m.opponent_value)}<small>{m.opponent_rank ? `#${m.opponent_rank}` : ""}</small></td>
-            <td><span className={`gc-edge ${m.edge}`}>{EDGE_LABEL[m.edge]}</span></td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="gc-table-wrap">
+      <table className="gc-table" aria-label="Unit matchups">
+        <thead><tr><th>Unit</th><th>{displayAbbr(gc.team)}</th><th>{oppAbbr}</th><th>Edge</th></tr></thead>
+        <tbody>
+          {gc.matchups.map((m) => (
+            <tr key={m.unit}>
+              <td>{m.unit}</td>
+              <td>{STAT_LABEL[m.team_stat] ?? m.team_stat}: {dash(m.team_value)}<small>{m.team_rank ? `#${m.team_rank}` : ""}</small></td>
+              <td>{STAT_LABEL[m.opponent_stat] ?? m.opponent_stat}: {dash(m.opponent_value)}<small>{m.opponent_rank ? `#${m.opponent_rank}` : ""}</small></td>
+              <td><span className={`gc-edge ${m.edge}`}>{EDGE_LABEL[m.edge]}</span></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
