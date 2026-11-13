@@ -1,0 +1,123 @@
+{
+ "step": 16,
+ "screen": "UNKNOWN",
+ "png": "preseason_overlay_0016.png",
+ "lines": [
+  "ü\\SPORTS",
+  "EASPORTS",
+  "Simulating 2027 Preseason Week 3",
+  "ADVANCING TO NEXT WEEK"
+ ],
+ "words": [
+  {
+   "text": "ü\\SPORTS",
+   "box": [
+    1,
+    52,
+    134,
+    24
+   ],
+   "line": 0
+  },
+  {
+   "text": "EASPORTS",
+   "box": [
+    905,
+    80,
+    119,
+    30
+   ],
+   "line": 1
+  },
+  {
+   "text": "Simulating",
+   "box": [
+    190,
+    903,
+    111,
+    20
+   ],
+   "line": 2
+  },
+  {
+   "text": "2027",
+   "box": [
+    309,
+    903,
+    51,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "Preseason",
+   "box": [
+    368,
+    903,
+    109,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "Week",
+   "box": [
+    484,
+    903,
+    59,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "3",
+   "box": [
+    549,
+    903,
+    11,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "ADVANCING",
+   "box": [
+    189,
+    929,
+    177,
+    41
+   ],
+   "line": 3
+  },
+  {
+   "text": "TO",
+   "box": [
+    376,
+    929,
+    38,
+    41
+   ],
+   "line": 3
+  },
+  {
+   "text": "NEXT",
+   "box": [
+    425,
+    930,
+    74,
+    40
+   ],
+   "line": 3
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    507,
+    930,
+    88,
+    40
+   ],
+   "line": 3
+  }
+ ]
+}

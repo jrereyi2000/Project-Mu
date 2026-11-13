@@ -257,9 +257,22 @@ def read_header(frame):
     `WEEK` but no digit word, the digit is read from the frame's own header band
     (`header_band.read_band_header`: the crop right of the WEEK word, matched against Madden's
     numeral templates). It is a fallback only — a digit OCR did read is believed unchanged, and
-    `_WEEK_RE` is not widened, so a number that is not the week is never taken for it."""
+    `_WEEK_RE` is not widened, so a number that is not the week is never taken for it.
+
+    Two orders keep that fallback from reading a frame that is not the header (audit M-1395 LV1):
+
+    * A frame carrying the sim overlay (`Simulating 2026 Regular Season Week 17`) is no read at
+      all. The overlay draws its own year and ``Week`` over a hub that is mid-transition, and
+      the audit's fix read the overlay's digits — a week-17→18 advance came back as 17 and the
+      season stopped Stuck. The caller waits for the next settled look.
+    * The band runs only after `_PHASE_RE` has found no phase of its own, so a postseason header
+      (``2026: WILDCARD``) is never re-read as a regular-season week; and it runs before the
+      year-less phase-word guess, because a hub frame's news card can hold the word ``WILDCARD``
+      while its own header is ``2026. WEEK`` (the 2026-11-12 week-18 hub did)."""
     if frame is None:
         return None
+    if header_band.overlay(frame):
+        return None               # the sim overlay's sentence is not this hub's header (LV1)
     for line in frame.lines:
         up = str(line).upper()
         m = _WEEK_RE.search(up)
@@ -267,16 +280,16 @@ def read_header(frame):
             digits = m.group(2).translate(str.maketrans({"I": "1", "L": "1", "|": "1", "!": "1", "O": "0"}))
             if digits.isdigit():
                 return {"year": int(m.group(1)), "phase": "WEEK", "week": int(digits)}
-    band = header_band.read_band_header(frame)
-    if band:
-        return band
     for line in frame.lines:
         m = _PHASE_RE.search(str(line).upper())
         if m:
             phase = norm(m.group(2))
             if phase == "WEEK":
-                continue          # a regular-season line whose number OCR dropped: use the save
+                continue          # a regular-season line whose number OCR dropped: the band's job
             return {"year": int(m.group(1)), "phase": phase, "week": None}
+    band = header_band.read_band_header(frame)
+    if band:
+        return band               # the header line's own digit, from the frame's pixels
     # The postseason/offseason header may carry no year ("WILDCARD WEEK", "STAFF WEEK"). Match
     # whole tokens at the start of a short line, so a "RE-SIGNING?" card is not read as RE-SIGN.
     for word in PHASE_WORDS:
@@ -1103,9 +1116,11 @@ def _week_now(pilot, allow_unreadable=False):
 
     One look is not enough even with the band read (P8-12 LV1): Windows OCR drops the lone week
     digit on most looks, and the header band's pixels only rescue the looks where it dropped it,
-    so up to `WEEK_LOOKS` more hub frames are read — each tab step is one more look at the same
-    header — before the safe hand-back. Every frame goes through `read_header`, which takes the
-    digit from the frame's own band when the words lost it."""
+    so up to `WEEK_LOOKS` more hub frames are read before the safe hand-back. Every frame goes
+    through `read_header`, which takes the digit from the frame's own band when the words lost
+    it. A landing is read only on a hub (`HUBS`), and once the run is on the Weekly Hub the extra
+    looks take no key: the tabs past it carry no header at all, so pressing on only moved the hub
+    to MANAGE ROSTER / LEAGUE / OPTIONS (audit M-1395 F3)."""
     frame, screen = pilot.look()
     if _bye_week(frame, screen):
         return None                  # a bye week's hub carries no week number at all
@@ -1116,6 +1131,7 @@ def _week_now(pilot, allow_unreadable=False):
         if _bye_week(frame, pilot.screen):
             return None
         head = read_header(frame)
+    landed = pilot.screen
     looks = 0
     with patience(pilot, 20, 1.0):
         while head is None and looks < WEEK_LOOKS:
@@ -1123,11 +1139,15 @@ def _week_now(pilot, allow_unreadable=False):
             # (the Weekly Hub *is* HUB_BYE): goto ping-ponged on it for 62 steps and stopped the
             # season (check-d, 2026-11-12, M-0855), so the tab is stepped and the landing read.
             looks += 1
-            pilot.press("tab_next", wait=1.0)
-            frame, landed = pilot.look()
+            if landed == "HUB_WEEKLY":
+                frame, landed = pilot.look()          # already the header's own tab: look again
+            else:
+                pilot.press("tab_next", wait=1.0)
+                frame, landed = pilot.look()
             if _bye_week(frame, landed):
                 return None
-            head = read_header(frame)
+            if landed in HUBS:
+                head = read_header(frame)
     if head is None and not allow_unreadable:
         pilot.stop("can't read the week header (2026. WEEK N) on the hub", Stuck)
     return head

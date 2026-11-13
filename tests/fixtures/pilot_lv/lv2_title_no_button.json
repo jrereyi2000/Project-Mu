@@ -1,0 +1,20 @@
+{
+ "step": 1,
+ "screen": "UNKNOWN",
+ "png": "",
+ "lines": [
+  "MADDEN"
+ ],
+ "words": [
+  {
+   "text": "MADDEN",
+   "box": [
+    669,
+    484,
+    533,
+    142
+   ],
+   "line": 0
+  }
+ ]
+}

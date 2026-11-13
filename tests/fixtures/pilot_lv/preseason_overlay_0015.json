@@ -1,0 +1,112 @@
+{
+ "step": 15,
+ "screen": "UNKNOWN",
+ "png": "",
+ "lines": [
+  "EASPORTS",
+  "Simulating 2027 Preseason Week 4",
+  "ADVANCING TO NEXT WEEK"
+ ],
+ "words": [
+  {
+   "text": "EASPORTS",
+   "box": [
+    7,
+    34,
+    148,
+    25
+   ],
+   "line": 0
+  },
+  {
+   "text": "Simulating",
+   "box": [
+    190,
+    903,
+    111,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "2027",
+   "box": [
+    309,
+    903,
+    51,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "Preseason",
+   "box": [
+    368,
+    903,
+    109,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "Week",
+   "box": [
+    484,
+    903,
+    59,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "4",
+   "box": [
+    548,
+    903,
+    12,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "ADVANCING",
+   "box": [
+    189,
+    929,
+    177,
+    41
+   ],
+   "line": 2
+  },
+  {
+   "text": "TO",
+   "box": [
+    376,
+    929,
+    38,
+    41
+   ],
+   "line": 2
+  },
+  {
+   "text": "NEXT",
+   "box": [
+    425,
+    930,
+    74,
+    40
+   ],
+   "line": 2
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    507,
+    930,
+    88,
+    40
+   ],
+   "line": 2
+  }
+ ]
+}

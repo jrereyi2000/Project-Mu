@@ -117,12 +117,18 @@ def fresh_run_dir(work_dir, name):
     session or its `steps/`, because that is a run's evidence and `step-start` refuses it too.
     A `--resume` restarts the same stop numbers (`week_01`, `stop_01`) and a resumed fast season
     reuses its `pilot_*` dirs, so the caller allocates the next free name instead of failing on
-    its own earlier evidence. Without `work_dir` there is no run dir at all (None)."""
+    its own earlier evidence. Without `work_dir` there is no run dir at all (None).
+
+    Audit M-1396 LOW-E: the occupancy test is the pilot's own — `step_advance.occupied_reason`
+    — rather than a second spelling of it. The two agreed except on one edge (an *empty*
+    `steps/` dir was refused here and is free there), and a rule that lives in two places drifts.
+    """
     if not work_dir:
         return None
-    base = os.path.join(str(work_dir), name)
-    out, n = base, 1
-    while (os.path.isdir(os.path.join(out, "steps")) or os.path.exists(os.path.join(out, "step_state.json"))):
+    from tools.madden_pilot.step_advance import occupied_reason    # the one rule (import cost
+    base = os.path.join(str(work_dir), name)                       # belongs to the call, not
+    out, n = base, 1                                              # to this module's load)
+    while occupied_reason(out):
         n += 1
         out = f"{base}-{n}"
     return out

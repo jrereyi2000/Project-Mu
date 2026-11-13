@@ -211,6 +211,27 @@ def test_a_resumed_walk_never_reuses_an_auto_run_dir(tmp_path):
     assert L.fresh_run_dir(None, "week_01") is None
 
 
+def test_the_run_dir_rule_is_the_pilots_own(tmp_path):
+    """M-1396 LOW-E: the occupancy test is `step_advance.occupied_reason`, not a second copy.
+
+    The two only disagreed on one edge — an *empty* `steps/` dir — and the pilot's rule wins
+    there: the pilot would drive that dir, so there is nothing of a run in it to protect. A
+    `step_state.json`, or a `steps/` holding a frame, is a used dir and is skipped."""
+    work = tmp_path / "season"
+    (work / "week_01" / "steps").mkdir(parents=True)                  # empty: still free
+    (work / "week_03" / "steps").mkdir(parents=True)
+    (work / "week_03" / "steps" / "0001_look.json").write_text("{}")
+    (work / "week_04").mkdir()
+    (work / "week_04" / "step_state.json").write_text("{}")
+    assert L.fresh_run_dir(str(work), "week_01") == str(work / "week_01")
+    assert L.fresh_run_dir(str(work), "week_03") == str(work / "week_03-2")
+    assert L.fresh_run_dir(str(work), "week_04") == str(work / "week_04-2")
+    from tools.madden_pilot.step_advance import occupied_reason
+    assert occupied_reason(str(work / "week_01")) is None
+    assert occupied_reason(str(work / "week_03"))
+    assert occupied_reason(str(work / "week_04"))
+
+
 # ---------------------------------------------------------------- the one-shot sim
 def test_fast_season_keeps_the_one_shot_sim(tmp_path):
     calls = []

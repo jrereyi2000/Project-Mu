@@ -1,0 +1,73 @@
+{
+ "step": 35,
+ "screen": "UNKNOWN",
+ "png": "",
+ "lines": [
+  "CAROLINA",
+  "CAROLINA",
+  "p ANTHE RS",
+  "OMADDEN$"
+ ],
+ "words": [
+  {
+   "text": "CAROLINA",
+   "box": [
+    1579,
+    87,
+    209,
+    24
+   ],
+   "line": 0
+  },
+  {
+   "text": "CAROLINA",
+   "box": [
+    139,
+    814,
+    243,
+    27
+   ],
+   "line": 1
+  },
+  {
+   "text": "p",
+   "box": [
+    140,
+    848,
+    28,
+    26
+   ],
+   "line": 2
+  },
+  {
+   "text": "ANTHE",
+   "box": [
+    172,
+    848,
+    161,
+    26
+   ],
+   "line": 2
+  },
+  {
+   "text": "RS",
+   "box": [
+    338,
+    848,
+    59,
+    27
+   ],
+   "line": 2
+  },
+  {
+   "text": "OMADDEN$",
+   "box": [
+    823,
+    969,
+    275,
+    67
+   ],
+   "line": 3
+  }
+ ]
+}
