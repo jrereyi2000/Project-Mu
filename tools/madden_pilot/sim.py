@@ -174,6 +174,52 @@ def paused_mid_play(frame) -> bool:
     return sim_view(frame) == "pause" and not pause_menu_has_supersim(frame)
 
 
+PLAY_CALL_WORDS = ("COACH SUGGESTIONS", "FORMATION", "PERSONALITY GROUP")
+PREPLAY_WORDS = ("PREPLAY",)
+KICKOFF_WORDS = ("KICKOFF",)
+NOT_IN_GAME_WORDS = ("ADVANCE WEEK", "PLAY SEASON GAME", "CURRENT FRANCHISES", "WEEKLY HUB")
+
+
+def game_state(frame) -> str | None:
+    """Where a frame sits inside the game: one word test, no menu walk and no model.
+
+    `"penalty"` (a FLAG banner or an ACCEPT/DECLINE prompt), `"play_call"` (the play-call grid),
+    `"preplay"` (the offence is at the line: the one state where a held Space snaps the ball),
+    `"kickoff"` (the KICKOFF banner before the kick), `"live"` (the scorebug with a down marker
+    and neither of the above: a play is running or just ended), `"cutscene"` (too few words to be
+    any UI — a replay, a broadcast transition, a huddle shot) and `"not_in_game"` (a hub, the
+    franchise list). None when nothing matches.
+
+    The cheap question a steering loop asks most often is "has the play ended?", and
+    `framediff.changed(previous_hash, current_hash)` answers it without OCR at all; this is the
+    slower confirmation, for when the loop actually has to act.
+    """
+    if _has(frame, "FLAG") or (_has(frame, "ACCEPT") and _has(frame, "DECLINE")):
+        return "penalty"
+    if any(_has(frame, w) for w in PLAY_CALL_WORDS):
+        return "play_call"
+    if any(_has(frame, w) for w in PREPLAY_WORDS):
+        return "preplay"
+    if any(_has(frame, w) for w in KICKOFF_WORDS) and not _has(frame, "RESUME"):
+        return "kickoff"
+    if any(_has(frame, w) for w in NOT_IN_GAME_WORDS):
+        return "not_in_game"
+    if first_down_marker(frame) is not None:
+        return "live"
+    if ocr_looks_empty(frame):
+        return "cutscene"
+    return None
+
+
+def between_plays(frame) -> bool:
+    """True when the game will take an in-game press: the play call, or the pre-snap state.
+
+    This is the state SUPER SIM needs (JR: it only opens between plays), so a loop that wants the
+    sim waits for this rather than for a clock reading.
+    """
+    return game_state(frame) in ("play_call", "preplay", "penalty")
+
+
 def clock_stable(before, after) -> bool:
     """True when two reads name the same quarter and second — the ball is between plays.
 
@@ -210,7 +256,8 @@ def sim_step_for(clock, quarter: int, stop_before_s: int = STOP_BEFORE_S,
 def facts(frame) -> dict:
     """Every fact this module can read from one frame, for a job's log line or a decision."""
     return {"empty_ocr": ocr_looks_empty(frame), "view": sim_view(frame),
-            "speed": sim_speed(frame), "possession": possession_side(frame),
+            "state": game_state(frame), "speed": sim_speed(frame),
+            "possession": possession_side(frame),
             "marker": (first_down_marker(frame) or {}).get("text"),
             "pause_has_supersim": pause_menu_has_supersim(frame),
             "paused_mid_play": paused_mid_play(frame)}

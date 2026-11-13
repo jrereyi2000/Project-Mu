@@ -137,7 +137,7 @@ def test_clock_stability_is_the_dead_ball_gate():
 
 def test_facts_gathers_everything_in_one_call():
     got = sim.facts(frame_from("sim_menu.json"))
-    assert set(got) == {"empty_ocr", "view", "speed", "possession", "marker",
+    assert set(got) == {"empty_ocr", "view", "state", "speed", "possession", "marker",
                         "pause_has_supersim", "paused_mid_play"}
     assert got["view"] == "sim_menu" and got["speed"] is None
 
@@ -148,3 +148,38 @@ def test_every_fixture_parses_and_reports_a_view_or_a_marker(name):
     frame = frame_from(name)
     assert sim.ocr_looks_empty(frame) is False
     assert sim.sim_view(frame) is not None or sim.first_down_marker(frame) is not None
+
+
+# --------------------------------------------------------------- in game / pre-snap
+def test_the_play_call_is_recognised_from_its_own_tabs():
+    frame = frame_of("COACH SUGGESTIONS", "FORMATION", "PERSONALITY GROUP", "1ST", "&", "10")
+    assert sim.game_state(frame) == "play_call"
+    assert sim.between_plays(frame) is True
+
+
+def test_the_pre_snap_state_is_its_own_state():
+    """The offence at the line, hints `Subs` / `Preplay`: the one state a held Space snaps."""
+    frame = frame_of("Subs", "Preplay", "1ST", "&", "10")
+    assert sim.game_state(frame) == "preplay"
+    assert sim.between_plays(frame) is True
+
+
+def test_a_running_play_is_live_not_a_menu():
+    frame = frame_of("1ST", "&", "10", "013.05")          # a down marker, no play-call grid
+    assert sim.game_state(frame) == "live"
+    assert sim.between_plays(frame) is False
+
+
+def test_a_cut_scene_is_few_words_and_not_live():
+    assert sim.game_state(frame_of("SAINTS")) == "cutscene"
+    assert sim.between_plays(frame_of("SAINTS")) is False
+
+
+def test_the_hub_is_not_in_game():
+    assert sim.game_state(frame_of("ADVANCE WEEK", "PLAY SEASON GAME")) == "not_in_game"
+
+
+def test_a_real_kickoff_frame_is_its_own_state():
+    frame = Frame(None, [{"text": "KICKOFF", "line": 0}, {"text": "11:00", "line": 0},
+                         {"text": "3RD", "line": 0}], None, (1920, 1080))
+    assert sim.game_state(frame) == "kickoff"

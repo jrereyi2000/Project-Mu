@@ -352,10 +352,27 @@ def cmd_focus(a) -> dict:
     return {"ok": True, "hwnd": w["hwnd"], "window": w}
 
 
+def frame_hash(image, size: int = 8) -> str:
+    """The 64-bit average hash of a captured frame, as hex (an aHash, 8x8 greyscale vs the mean).
+
+    Identical to `tools/madden_pilot/framediff.average_hash` on the WSL side; this copy exists
+    because the driver runs under Windows Python and cannot import the package. It answers "is this
+    the same picture?" in a resize instead of an OCR pass — the play-ended / menu-opened test a
+    steering loop spends most of its looks on (2026-11-13).
+    """
+    small = image.convert("L").resize((size, size))
+    pixels = list(small.getdata())
+    mean = sum(pixels) / len(pixels)
+    bits = "".join("1" if p > mean else "0" for p in pixels)
+    return f"{int(bits, 2):0{(len(bits) + 3) // 4}x}"
+
+
 def cmd_look(a) -> dict:
     w = ensure_foreground(a.title)
     shot = capture(w["rect"], a.out)
     out = {"ok": True, "png": a.out, "size": shot["size"], "luma_range": shot["luma_range"], "window": w}
+    if a.hash:
+        out["hash"] = frame_hash(shot["image"])
     if a.small:
         im = shot["image"]
         sw = min(SMALL_WIDTH, im.width)
@@ -485,6 +502,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--title", required=True)
     s.add_argument("--out", required=True)
     s.add_argument("--ocr", action="store_true")
+    s.add_argument("--hash", action="store_true",
+                   help="also return the frame's 64-bit average hash (hex); pair it with no --ocr for a "
+                        "cheap 'has the screen changed?' look")
     s.add_argument("--small")
     s.set_defaults(fn=cmd_look)
     s = sub.add_parser("key")
