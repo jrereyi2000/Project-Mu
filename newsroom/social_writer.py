@@ -870,9 +870,9 @@ def write_post(client, model: str, system: str, prompt: str, temperature: float 
         if not _is_go_client(client):
             client = go_transport.go_client(label="social_writer")
     elif client is None:
-        from google import genai
+        from newsroom import media_guard
         key = load_api_key()
-        client = genai.Client(api_key=key)
+        client = media_guard.gemini_client(key)          # per-request timeout (P8-17)
 
     config, model = make_content_config(model=model, system_instruction=system, temperature=temperature)
     start = time.time()

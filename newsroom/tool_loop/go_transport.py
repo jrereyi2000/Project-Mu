@@ -90,11 +90,17 @@ def go_client(api_key: str | None = None, session: str | None = None, label: str
     from google import genai
     from google.genai import types
 
+    from newsroom import media_guard
+
     client = genai.Client(
         api_key=key,
         http_options=types.HttpOptions(
             base_url=GO_GOOGLE_BASE_URL,
             headers={"x-opencode-session": session or _env(SESSION_ENV) or go_session_id()},
+            # A per-request timeout (P8-17): with none, google-genai hands httpx `timeout=None`, so a stalled
+            # response holds the calling writer thread for ever with no log line and no usage row. The value is
+            # newsroom.media_guard's, so one env var (MU_MEDIA_CALL_TIMEOUT_S) covers Gemini and Go alike.
+            timeout=media_guard.call_timeout_ms(),
         ),
     )
     _account_calls(client, label)

@@ -645,35 +645,58 @@ def gemini_text(api_key: str, model: str, prompt: str, label: str = "",
     )
 
 
-def refresh_season_summaries(conn_info: str, api_key: str, model: str, season: int, week: int, max_workers: int = 5) -> int:
+def refresh_season_summaries(conn_info: str, api_key: str, model: str, season: int, week: int, max_workers: int = 5,
+                             progress_every: int = 10) -> int:
     """Before publishing `week`: rewrite the season summary (through week - 1) of every agent with at least
-    SUMMARY_MIN_NEW_TAKES takes since its last summary. Returns the number of summaries written."""
+    SUMMARY_MIN_NEW_TAKES takes since its last summary. Returns the number of summaries written.
+
+    Never silent (P8-17, newsroom/media_guard.py): the agents due are logged before any call, progress is logged
+    as the pool works, and the model client carries a per-request timeout, so one stalled call fails and is
+    reported (`[MEMORY SUMMARY FAILED]`) instead of holding a pool thread for ever with no log line and no
+    `llm_usage` row. The provider is resolved once, with this step's own rule, and handed to every call, so the
+    timed client is the one the call would have built anyway.
+    """
     import psycopg
-    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from newsroom import media_guard
     through = week - 1
     if through < 1 or not summaries_enabled(api_key, model):
         return 0
-    with psycopg.connect(conn_info) as conn, conn.cursor() as cur:
+    provider = model_provider(model=model, label="summary", source="agent_memory")
+    try:
+        client = media_guard.model_client(provider, api_key=api_key, label="agent_memory")
+    except Exception:                      # a client this step cannot build: the call keeps its own path
+        client = None
+    with psycopg.connect(conn_info, **media_guard.db_connect_kwargs()) as conn, conn.cursor() as cur:
         if not tables_exist(cur):
             return 0
         due = agents_due_for_summary(cur, season, week)
+    if not due:
+        return 0
+    media_guard.log(f"season summaries: {len(due)} agent(s) due through Week {through}")
 
     def work(item):
         agent_id, last_tw = item
         try:
-            with psycopg.connect(conn_info) as conn, conn.cursor() as cur:
+            with psycopg.connect(conn_info, **media_guard.db_connect_kwargs()) as conn, conn.cursor() as cur:
                 inp = summary_inputs(cur, agent_id, season, week, last_tw)
                 text = gemini_text(api_key, model, summary_prompt(inp["name"], inp["identity"], inp["previous"],
                                                                   inp["takes"], inp["predictions"], through),
-                                   label=f"summary {agent_id}")
+                                   label=f"summary {agent_id}", client=client, provider=provider)
                 if not text:
                     return 0
                 store_summary(cur, agent_id, season, through, text)
                 conn.commit()
                 return 1
         except Exception as e:
-            print(f"⚠️  [MEMORY SUMMARY FAILED] {agent_id}: {e}")
+            print(f"⚠️  [MEMORY SUMMARY FAILED] {agent_id}: {e}", flush=True)
             return 0
 
+    written = 0
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
-        return sum(ex.map(work, due))
+        futures = [ex.submit(work, item) for item in due]
+        for done, fut in enumerate(as_completed(futures), 1):
+            written += fut.result()
+            if progress_every and (done % progress_every == 0 or done == len(futures)):
+                media_guard.log(f"season summaries: {done}/{len(futures)} done, {written} written")
+    return written

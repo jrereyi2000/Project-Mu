@@ -377,5 +377,131 @@ class ProviderRoutingTests(unittest.TestCase):
             connect.assert_not_called()                                    # a keyless Gemini run still skips
 
 
+class _Capture:
+    """A stdout stand-in that keeps every line, so a test can read the log in order."""
+
+    def __init__(self):
+        self.lines = []
+
+    def write(self, text):
+        if text:
+            self.lines.extend(text.splitlines())
+        return len(text)
+
+    def flush(self):
+        pass
+
+    @property
+    def text(self):
+        return "\n".join(self.lines)
+
+
+class _Cursor:
+    def __init__(self):
+        self._sql = ""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=None):
+        self._sql = sql
+
+    def fetchone(self):
+        return None
+
+    def fetchall(self):
+        return []
+
+
+class _Conn:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def cursor(self):
+        return _Cursor()
+
+    def commit(self):
+        pass
+
+
+class SeasonSummaryProgressTests(unittest.TestCase):
+    """P8-17: the season-summary refresh (the first thing the media step does) says what it is doing.
+
+    On the live run this step could hold the media step for minutes inside a thread pool with no log line and no
+    `llm_usage` row. It now logs the agents due before any call, logs its progress, and hands every call a client
+    that carries a per-request timeout.
+    """
+
+    def _run(self, due, out, clients):
+        import contextlib
+        import newsroom.agent_memory as am
+
+        def fake_gemini_text(api_key, model, prompt, **kwargs):
+            clients.append(kwargs)
+            return f"summary {len(clients)}"
+
+        with contextlib.redirect_stdout(out), \
+                mock.patch.object(am, "tables_exist", lambda cur: True), \
+                mock.patch.object(am, "agents_due_for_summary", lambda cur, s, w: list(due)), \
+                mock.patch.object(am, "summary_inputs",
+                                  lambda cur, agent_id, s, w, last: {"name": agent_id, "identity": "",
+                                                                    "previous": None, "takes": [], "predictions": []}), \
+                mock.patch.object(am, "store_summary", lambda *a, **kw: None), \
+                mock.patch.object(am, "gemini_text", fake_gemini_text), \
+                mock.patch("newsroom.media_guard.model_client", lambda *a, **kw: "TIMED-CLIENT"), \
+                mock.patch("newsroom.media_guard.log", _logged), \
+                mock.patch("psycopg.connect", lambda *a, **kw: _Conn()):
+            return am.refresh_season_summaries("dsn", "KEY", "gemini-3.8-flash", 2036, 5, progress_every=2)
+
+    def test_the_run_logs_how_many_agents_are_due_and_how_it_is_going(self):
+        out = _Capture()
+        clients = []
+        written = self._run([("a1", None), ("a2", None), ("a3", None)], out, clients)
+        self.assertEqual(written, 3)
+        self.assertIn("[Newsroom] season summaries: 3 agent(s) due through Week 4", out.text)
+        self.assertIn("[Newsroom] season summaries: 2/3 done, 2 written", out.text)
+        self.assertIn("[Newsroom] season summaries: 3/3 done, 3 written", out.text)
+
+    def test_every_call_gets_the_same_timed_client_and_provider(self):
+        out = _Capture()
+        clients = []
+        self._run([("a1", None), ("a2", None)], out, clients)
+        self.assertEqual(len(clients), 2)
+        for kwargs in clients:
+            self.assertEqual(kwargs["provider"], "gemini")          # the routing the step already chose
+            self.assertEqual(kwargs["client"], "TIMED-CLIENT")
+
+    def test_a_summary_that_fails_is_reported_and_the_rest_carry_on(self):
+        import contextlib
+        import newsroom.agent_memory as am
+        out = _Capture()
+
+        def sometimes(api_key, model, prompt, **kwargs):
+            raise TimeoutError("ReadTimeout: a stalled model call")
+
+        with contextlib.redirect_stdout(out), \
+                mock.patch.object(am, "tables_exist", lambda cur: True), \
+                mock.patch.object(am, "agents_due_for_summary", lambda cur, s, w: [("a1", None)]), \
+                mock.patch.object(am, "gemini_text", sometimes), \
+                mock.patch("newsroom.media_guard.model_client", lambda *a, **kw: "TIMED-CLIENT"), \
+                mock.patch("newsroom.media_guard.log", _logged), \
+                mock.patch("psycopg.connect", lambda *a, **kw: _Conn()):
+            written = am.refresh_season_summaries("dsn", "KEY", "gemini-3.8-flash", 2036, 5)
+        self.assertEqual(written, 0)
+        self.assertIn("[MEMORY SUMMARY FAILED] a1", out.text)
+        self.assertIn("a stalled model call", out.text)
+
+
+def _logged(message, stream=None):
+    """newsroom.media_guard.log, on the captured stream."""
+    print(f"[Newsroom] {message}", flush=True)
+
+
 if __name__ == "__main__":
     unittest.main()

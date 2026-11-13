@@ -184,8 +184,8 @@ def client_for_model(model: str):
         api_key = _env("GEMINI_API_KEY")
         if not api_key:
             return None, "GEMINI_API_KEY is not set"
-        from google import genai
-        return genai.Client(api_key=api_key), None
+        from newsroom import media_guard
+        return media_guard.gemini_client(api_key), None      # per-request timeout (P8-17)
     except Exception as exc:
         return None, f"{type(exc).__name__}: {exc}"
 

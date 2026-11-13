@@ -23,7 +23,9 @@ slot 'Agent Wire'.
 """
 import argparse
 import os
+import time
 
+from newsroom import media_guard
 from newsroom.model_default import DEFAULT_WRITER_MODEL
 
 DEFAULT_MODEL = DEFAULT_WRITER_MODEL   # every article; teammates below work on non-articles
@@ -114,7 +116,7 @@ def update_writer_relationships(conn_info: str, season: int, week: int) -> dict:
     from newsroom import agent_memory, relationships
     import psycopg
     try:
-        with psycopg.connect(conn_info) as conn, conn.cursor() as cur:
+        with psycopg.connect(conn_info, **media_guard.db_connect_kwargs()) as conn, conn.cursor() as cur:
             if week == 1:
                 # The previous season's end-of-season calls (MVP, the awards, SUPER_BOWL, COACH_FIRED) can only be
                 # graded now, after the last weekly run; apply the whole season's graded picks and calls before the
@@ -149,15 +151,51 @@ def run_weekly_swarm(
     Each slate is skipped when it already exists (unless force). Returns {"season", "week", "status",
     "national", "fantasy", "social"}: status is "published", "dry_run", "skipped_exists", "skipped_locked" or
     "season_complete" for the run as a whole; national/fantasy/social give each part's own status
-    ("published", "dry_run", "skipped_exists", "not_requested", "no_fantasy_week")."""
+    ("published", "dry_run", "skipped_exists", "not_requested", "no_fantasy_week").
+
+    Progress is logged and never silent (P8-17, newsroom/media_guard.py): stdout is line-buffered, each stage
+    names itself, a heartbeat repeats the stage with its elapsed time every MU_MEDIA_HEARTBEAT_S (default 60 s),
+    the run logs how long it took, and the model/DB calls below have per-request and per-connect timeouts."""
+    media_guard.line_buffer_stdout()
+    started = time.monotonic()
+    with media_guard.Heartbeat() as beat:
+        try:
+            result = _run_weekly_swarm(season=season, week=week, force=force, dry_run=dry_run,
+                                       db_conn_info=db_conn_info, model=model, max_workers=max_workers,
+                                       national=national, fantasy=fantasy, social=social, beat=beat)
+        except BaseException as e:
+            media_guard.log(f"weekly media run FAILED after {time.monotonic() - started:.1f}s: "
+                            f"{type(e).__name__}: {e}")
+            raise
+        media_guard.log(f"weekly media run finished in {time.monotonic() - started:.1f}s: "
+                        f"season {result.get('season')}, week {result.get('week')}, {result.get('status')}")
+        return result
+
+
+def _run_weekly_swarm(
+    season: int = None,
+    week: int = None,
+    force: bool = False,
+    dry_run: bool = False,
+    db_conn_info: str = None,
+    model: str = None,
+    max_workers: int = 5,
+    national: bool = True,
+    fantasy: bool = True,
+    social: bool = True,
+    beat: "media_guard.Heartbeat | None" = None,
+) -> dict:
+    """`run_weekly_swarm`'s body, with the heartbeat it logs its stages to."""
     import psycopg
     from db.db_handler import DatabaseHandler
     from newsroom.fantasy_desk import fantasy_phase
     from newsroom.social_publish import run_social_week, social_slate_exists
     from newsroom.swarm_dispatcher import SwarmDispatcher, build_weekly_assignment_brief
 
+    beat = beat or media_guard.Heartbeat()
     conn_info = db_conn_info or DatabaseHandler().db_conn_info
     if season is None:
+        beat.stage("reading league_state")
         season = DatabaseHandler(conn_info).get_current_league_state()[0]
 
     def plan(cur):
@@ -175,8 +213,12 @@ def run_weekly_swarm(
         return {"national": n, "fantasy": f, "social": so}
 
     # Held for the whole run so a second trigger for the same week can't start while this one writes.
-    with psycopg.connect(conn_info, autocommit=True) as lock_conn:
+    # The connection and this session's first statements are bounded: a connect or a lock wait with no timeout is
+    # one of the ways the media step can go silent (P8-17, newsroom/media_guard.py).
+    beat.stage("connecting to the database")
+    with psycopg.connect(conn_info, autocommit=True, **media_guard.db_connect_kwargs(lock_timeout=True)) as lock_conn:
         with lock_conn.cursor() as cur:
+            beat.stage("plan: which slates still need writing")
             if week is None:
                 week = publication_week(_week_rows(cur, season))
                 if week is None:
@@ -190,6 +232,7 @@ def run_weekly_swarm(
                       f"(national: {todo['national']}, fantasy: {todo['fantasy']}, social: {todo['social']}).")
                 return {**result, "status": "skipped_exists", **todo}
 
+            beat.stage(f"taking the Week {week} advisory lock")
             cur.execute("SELECT pg_try_advisory_lock(%s, %s);", (ADVISORY_LOCK_NAMESPACE, season * 100 + week))
             if not cur.fetchone()[0]:
                 print(f"[Newsroom] Season {season} Week {week} slate is already being generated; skipping.")
@@ -204,15 +247,18 @@ def run_weekly_swarm(
 
                 done = "dry_run" if dry_run else "published"
                 kwargs = {"model": model} if model else {}
+                beat.stage("building the dispatcher")
                 dispatcher = SwarmDispatcher(debug_mode=dry_run)
                 if not dry_run:
                     # Agents' "season so far" memories, through last week, before any prompt is built
                     from newsroom.agent_memory import refresh_season_summaries
+                    beat.stage(f"agent season summaries (through Week {week - 1})")
                     n = refresh_season_summaries(conn_info, dispatcher.api_key, MEMORY_MODEL, season, week)
                     print(f"[Newsroom] Refreshed {n} agent season summaries through Week {week - 1}.")
                     # Writer relationships: grade what the season's stored data can decide, then apply last week's
                     # graded picks and calls; a season's first run (Week 1) grades last season's calls and decays
                     # the rows no event touched instead (AGENT_WIRE §2.5).
+                    beat.stage("writer relationships")
                     rel = update_writer_relationships(conn_info, season, week)
                     if rel.get("error"):
                         print(f"[Newsroom] Writer relationships not updated: {rel['error']}")
@@ -226,7 +272,9 @@ def run_weekly_swarm(
                 if todo["national"] is None:
                     print(f"[Newsroom] Publishing Season {season} Week {week} national slate"
                           f"{' (dry run)' if dry_run else ''}...")
+                    beat.stage(f"national slate: building the Week {week} brief")
                     brief = build_weekly_assignment_brief(conn_info, season=season, week=week)
+                    beat.stage(f"national slate: writing the articles (Season {season} Week {week})")
                     dispatcher.dispatch_weekly_national(
                         brief, season=season, week=week,
                         live=not dry_run, save_to_db=not dry_run, max_workers=max_workers, **kwargs,
@@ -241,6 +289,7 @@ def run_weekly_swarm(
                 if todo["fantasy"] is None:
                     print(f"[Newsroom] Publishing Season {season} Week {week} Mu Fantasy slate"
                           f"{' (dry run)' if dry_run else ''}...")
+                    beat.stage(f"Mu Fantasy slate (Season {season} Week {week})")
                     dispatcher.dispatch_weekly_fantasy(
                         season, week, live=not dry_run, save_to_db=not dry_run, max_workers=max_workers, **kwargs,
                     )
@@ -251,6 +300,7 @@ def run_weekly_swarm(
                 if todo["social"] is None:
                     print(f"[Newsroom] Publishing Season {season} Week {week} Agent Wire posts"
                           f"{' (dry run)' if dry_run else ''}...")
+                    beat.stage(f"Agent Wire posts (Season {season} Week {week})")
                     res = run_social_week(conn_info, season, week, model=SOCIAL_MODEL, dry_run=dry_run, force=force,
                                           max_workers=max_workers)
                     todo["social"] = done if res.get("status") in ("published", "dry_run") else res.get("status")
@@ -258,6 +308,7 @@ def run_weekly_swarm(
                     print(f"[Newsroom] Agent Wire posts: {todo['social']}.")
                 return {**result, "status": done, **todo}
             finally:
+                beat.stage(f"releasing the Week {week} advisory lock")
                 cur.execute("SELECT pg_advisory_unlock(%s, %s);", (ADVISORY_LOCK_NAMESPACE, season * 100 + week))
 
 

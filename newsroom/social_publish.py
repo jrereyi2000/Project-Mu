@@ -23,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from newsroom.social_desk import (REGULAR_SEASON_FINAL_WEEK, Week, format_plan, load_week_context, plan_replies,
                                   plan_social_week, plan_team_wakeup)
+from newsroom import media_guard
 from newsroom.social_writer import (MONEY_PROBLEM, RUMOR_PROBLEM, allowed_money, build_post_prompt, kind_key,
                                     money_values, pick_shape, write_post)
 
@@ -686,12 +687,11 @@ class _Writer:
 
 
 def _gemini_client():
-    from google import genai
     from newsroom.social_writer import load_api_key
     key = load_api_key()
     if not key:
         raise RuntimeError("GEMINI_API_KEY is not set (environment or .env)")
-    return genai.Client(api_key=key)
+    return media_guard.gemini_client(key)          # with a per-request timeout (P8-17)
 
 
 def _model_client(model: str):

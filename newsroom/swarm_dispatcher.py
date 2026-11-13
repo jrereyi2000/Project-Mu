@@ -17,6 +17,7 @@ from newsroom.roster_moves import (brief_block, cap_line, is_starter_rank, new_t
 from newsroom.local_portfolio import PRIMER as LOCAL_PRIMER, plan_local_portfolio
 from newsroom.season_landscape import REGULAR_SEASON_FINAL_WEEK, division_standings, records_by_team
 from newsroom import agent_memory, fact_gate, personas as persona_lib
+from newsroom import media_guard
 from newsroom.playoff_overrides import find_active_override, normalize_temporal_mode, validate_playoff_overrides
 from newsroom.power_rankings import (
     FINAL_RANKINGS_WEEK,
@@ -213,7 +214,7 @@ def build_weekly_assignment_brief(db_conn_info: str, season: int, week: int) -> 
         )
     }
 
-    with psycopg.connect(db_conn_info) as conn:
+    with psycopg.connect(db_conn_info, **media_guard.db_connect_kwargs()) as conn:
         with conn.cursor() as cur:
             # 1. Fetch completed games for the RECAP slate (recap_week)
             cur.execute("""
@@ -1604,12 +1605,14 @@ If you need specific stats, use your database tools before producing your final 
                 print(f"\n🚀 Sending prompt to {model} with Autonomous Database Tools...")
                 usage = None
                 try:
-                    from google import genai
                     from google.genai import types
                     from db.llm_usage import UsageMeter
 
                     if client is None:
-                        client = genai.Client(api_key=self.api_key)
+                        # A per-request timeout: google-genai passes HttpOptions.timeout to httpx, and with none
+                        # set a stalled response blocks this worker for ever with no log line and no llm_usage
+                        # row (P8-17, newsroom/media_guard.py).
+                        client = media_guard.gemini_client(self.api_key)
                     usage = UsageMeter(client)          # every call, the tool loop's included -> llm_usage
 
                     # media_voters active: the panel's ballots decide the results now, and the writer is handed
