@@ -201,6 +201,45 @@ def test_an_assignment_over_the_window_is_bounded_and_counted():
     assert len(shown.split("\n[...")[0]) <= 100
 
 
+def test_a_whole_window_reports_no_cut_in_its_detail():
+    """The stored payload needs to say a cut was *not* made (triage §4.3), so `check` reports the
+    detail of the window it showed, not just a boolean."""
+    client = _Client(_answer([_claim("Carolina finished 12-5.", "SUPPORTED", "Team season: 12-5")]))
+
+    result = fact_gate.check("A clean recap.", CARSON_EVIDENCE, model="fake-checker", client=client)
+
+    assert result["truncated"] is False
+    assert result["truncation"] == {"truncated": False, "evidence_truncated": False,
+                                    "evidence_missing": 0, "brief_truncated": False,
+                                    "brief_missing": 0}
+
+
+def test_a_cut_evidence_window_reports_the_characters_it_dropped(monkeypatch):
+    """The row must be able to prove a cut from its own payload: the boolean plus the count."""
+    monkeypatch.setattr(fact_gate, "EVIDENCE_LIMIT", 3000)
+    assignment = ("ASSIGNMENT: write the recap. " * 100)[:1200]
+    evidence = assignment + "\n\nTOOL get_schedule():\n" + ("game result line. " * 1200)
+    client = _Client(_answer([]), _answer([]))
+
+    result = fact_gate.check("Article body.", evidence, model="fake-checker", client=client)
+
+    assert result["truncated"] is True
+    assert result["truncation"]["truncated"] is True
+    assert result["truncation"]["evidence_truncated"] is True
+    assert result["truncation"]["evidence_missing"] > 0
+    assert result["truncation"]["brief_truncated"] is False
+
+
+def test_a_cut_brief_is_reported_in_its_own_detail():
+    prompt, detail = fact_gate.render_prompt_detail("body", evidence="ev", brief="x" * 65_000)
+
+    assert detail["truncated"] is True and detail["brief_truncated"] is True
+    assert detail["brief_missing"] > 0 and detail["evidence_truncated"] is False
+    assert "ASSIGNMENT TRUNCATED HERE" in prompt
+    # the two-argument helper the CLI keeps still returns just the flag
+    assert fact_gate.render_prompt("body", evidence="ev", brief="x" * 65_000)[1] is True
+
+
 def test_a_brief_over_the_limit_is_marked_and_reported_cut():
     """R5a F3: `brief[:BRIEF_LIMIT]` cut the assignment silently, and a fact from the cut looked invented."""
     brief = "x" * 65_000
@@ -252,7 +291,89 @@ def test_the_rubric_does_not_judge_draft_status_against_years_of_experience():
 
 
 
-# ---------------------------------------------------------------- status words vs years_of_experience
+# ------------------------------- a per-game average never refutes a single-game claim (triage §4.1, §6.1)
+
+# The exact quote that produced the triage's one false-positive generator: a season rate set against a
+# claim about one game.
+TRIAGE_PER_GAME_QUOTE = 'Bears "rush_yds_per_game": 113.0'
+
+
+def test_a_per_game_average_does_not_contradict_a_single_game_claim():
+    """Article 2 of the 2026 week-2 slate: "The Bears ran for 219 yards against Carolina" was called
+    CONTRADICTED with a `rush_yds_per_game` quote. A per-game average is a season rate, not that game's
+    total — in week 2 the two coincide and the verdict was right by accident (triage §4.1)."""
+    evidence = "Team season averages: Chicago Bears rush_yds_per_game: 113.0, pass_yds_per_game: 210.5."
+    article = "The Bears ran for 219 yards against Carolina."
+    client = _Client(_answer([
+        _claim("The Bears ran for 219 yards against Carolina.", "CONTRADICTED", TRIAGE_PER_GAME_QUOTE),
+    ]))
+
+    result = fact_gate.check(article, evidence, model="fake-checker", client=client)
+
+    assert result["claims"][0]["verdict"] == "UNSUPPORTED"
+    assert result["counts"] == {"SUPPORTED": 0, "CONTRADICTED": 0, "UNSUPPORTED": 1}
+    assert result["ok"] is True
+
+
+def test_a_game_line_still_contradicts_a_single_game_claim():
+    """The guard is narrow: a quote that is a game line, not an average, still contradicts."""
+    evidence = "Week 1: Chicago 113 rush yards, Carolina 219."
+    client = _Client(_answer([
+        _claim("The Bears ran for 219 yards against Carolina.", "CONTRADICTED",
+               "Week 1: Chicago 113 rush yards"),
+    ]))
+
+    result = fact_gate.check("The Bears ran for 219 yards against Carolina.", evidence,
+                             model="fake-checker", client=client)
+
+    assert result["claims"][0]["verdict"] == "CONTRADICTED"
+    assert result["counts"]["CONTRADICTED"] == 1 and result["ok"] is False
+
+
+def test_a_claim_that_is_itself_an_average_is_still_contradicted_by_a_per_game_value():
+    """The other half of the rule: two averages are the same thing, so a different one contradicts."""
+    client = _Client(_answer([
+        _claim("Chicago averages 150 rushing yards per game.", "CONTRADICTED",
+               'Bears "rush_yds_per_game": 113.0'),
+    ]))
+
+    result = fact_gate.check("Chicago averages 150 rushing yards per game.",
+                             "Bears rush_yds_per_game: 113.0", model="fake-checker", client=client)
+
+    assert result["claims"][0]["verdict"] == "CONTRADICTED"
+
+
+def test_a_quote_with_a_game_line_beside_a_per_game_key_still_contradicts():
+    """Only a quote whose every number is a per-game value is unable to refute a single game."""
+    client = _Client(_answer([
+        _claim("The Bears ran for 219 yards against Carolina.", "CONTRADICTED",
+               'Bears "rush_yds_per_game": 113.0 (Chicago 113 rush yards in week 1)'),
+    ]))
+
+    result = fact_gate.check("The Bears ran for 219 yards against Carolina.",
+                             "Chicago 113 rush yards", model="fake-checker", client=client)
+
+    assert result["claims"][0]["verdict"] == "CONTRADICTED"
+
+
+def test_the_rubric_names_the_per_game_keys_and_never_contradicts_one_game_with_them():
+    keys = fact_gate.per_game_keys(
+        "Bears rush_yds_per_game: 113.0, pass_yds_per_game: 210.5, wins 1")
+
+    assert keys == ["pass_yds_per_game", "rush_yds_per_game"]
+
+    rubric = fact_gate.build_rubric(per_game_keys=keys)
+    assert "rush_yds_per_game" in rubric and "pass_yds_per_game" in rubric
+    assert "single game" in rubric and "UNSUPPORTED" in rubric
+
+    # The checker is told the keys by the call that matters, not only by a caller passing them in.
+    evidence = "Bears rush_yds_per_game: 113.0"
+    client = _Client(_answer([_claim("Bears 113 rushing yards a game.", "SUPPORTED", "113.0")]))
+    fact_gate.check("article", evidence, model="fake-checker", client=client)
+    assert "rush_yds_per_game" in client.models.configs[0].system_instruction
+
+
+
 
 def test_second_year_player_called_a_rookie_is_contradicted():
     evidence = "Jalen Coker, WR, years_of_experience 1, 612 receiving yards in 2036."

@@ -15,7 +15,8 @@ from newsroom.model_default import DEFAULT_WRITER_MODEL
 from newsroom.roster_moves import (brief_block, cap_line, is_starter_rank, new_this_week, new_trades, team_block,
                                    trade_grades_due, trade_grades_target, trades_block)
 from newsroom.local_portfolio import PRIMER as LOCAL_PRIMER, plan_local_portfolio
-from newsroom.season_landscape import REGULAR_SEASON_FINAL_WEEK, division_standings, records_by_team
+from newsroom.season_landscape import (REGULAR_SEASON_FINAL_WEEK, division_standings,
+                                       head_coach_lines, head_coaches, records_by_team)
 from newsroom import agent_memory, fact_gate, personas as persona_lib
 from newsroom import media_guard
 from newsroom.playoff_overrides import find_active_override, normalize_temporal_mode, validate_playoff_overrides
@@ -195,6 +196,12 @@ def build_weekly_assignment_brief(db_conn_info: str, season: int, week: int) -> 
                 "(PF/PA = points for/against, diff = point differential). Playoff games are not included."
             ),
             "division_standings": {},
+            "head_coaches_note": (
+                "Each team's head coach this season, from coach_tenures (the same tenure rule "
+                "get_team_profile and get_coach_profile use). A team with no recorded head coach has no "
+                "line here, never a placeholder; ask get_coach_profile for his record and scheme."
+            ),
+            "head_coaches": [],
             "most_watchable_teams": [],
             "most_popular_teams": []
         },
@@ -422,6 +429,18 @@ def build_weekly_assignment_brief(db_conn_info: str, season: int, week: int) -> 
             landscape = brief["season_landscape"]
             landscape["division_standings"] = standings
             records = records_by_team(standings)
+
+            # Each team's current head coach, so a league-wide notebook's ordinary coach reference is
+            # inside its evidence (the 2026 week-2 triage's "Washington is Dan Quinn's team", §3.1). The
+            # season-bounded tenure rule is fetch_team_coach's, so the brief and get_team_profile agree.
+            cur.execute("""
+                SELECT ct.team_id, ct.coach_id, c.coach_name, ct.start_season, ct.end_season
+                FROM coach_tenures ct JOIN coaches c ON c.id = ct.coach_id
+                WHERE ct.start_season <= %s AND COALESCE(ct.end_season, 9999) >= %s;
+            """, (season, season))
+            tenures = [dict(zip(("team_id", "coach_id", "coach_name", "start_season", "end_season"), r))
+                       for r in cur.fetchall()]
+            landscape["head_coaches"] = head_coach_lines(teams, head_coaches(tenures, season))
 
             # Top watchable and popular teams (records from the standings above)
             cur.execute("""
@@ -2147,8 +2166,19 @@ If you need specific stats, use your database tools before producing your final 
         model = gate.get("model")
         first_counts = dict(gate.get("counts") or {})
         first_contradicted = int(first_counts.get("CONTRADICTED") or 0)
-        attempts = [{"counts": first_counts, "model": model}]
+        # The draft's own contradictions, kept under their own key so a fully corrected article still
+        # records what the correction pass was asked to fix (triage §6.4). `claims` stays the published
+        # text's, which is what the reading view renders.
+        first_claims = [{"claim": c.get("claim"), "evidence": c.get("evidence")}
+                        for c in (gate.get("claims") or [])
+                        if str(c.get("verdict") or "").strip().upper() == "CONTRADICTED"]
+        # Whether the checker's window was cut, and by how much: the row must be able to prove a cut in
+        # or out by itself (triage §4.3). `truncated` alone for a checker that reports only the flag.
+        first_truncated = bool(gate.get("truncated"))
+        first_truncation = dict(gate.get("truncation") or {})
+        attempts = [{"counts": first_counts, "model": model, "truncated": first_truncated}]
         kept, kept_counts, kept_claims = text, first_counts, list(gate.get("claims") or [])
+        kept_truncated, kept_truncation = first_truncated, first_truncation
         # `rewritten` means the published text IS the rewrite (adopted), not that one was attempted:
         # a discarded, empty or failed rewrite leaves the original in place, and the payload must say so
         # (R5a F5). `rewrite_attempted` records the attempt separately.
@@ -2192,7 +2222,8 @@ If you need specific stats, use your database tools before producing your final 
                     second = None
                 if second and not second.get("skipped"):
                     second_counts = dict(second.get("counts") or {})
-                    attempts.append({"counts": second_counts, "model": second.get("model")})
+                    attempts.append({"counts": second_counts, "model": second.get("model"),
+                                     "truncated": bool(second.get("truncated"))})
                     adopted = int(second_counts.get("CONTRADICTED") or 0) < first_contradicted
                     broken = []
                     if adopted and validate is not None:
@@ -2205,6 +2236,9 @@ If you need specific stats, use your database tools before producing your final 
                         # R4: a rewrite that made the article worse is discarded, not published.
                         kept, kept_counts, kept_claims = (retry_text, second_counts,
                                                           list(second.get("claims") or []))
+                        # The truncation recorded is the check that produced the published text.
+                        kept_truncated = bool(second.get("truncated"))
+                        kept_truncation = dict(second.get("truncation") or {})
                         rewritten = True
             else:
                 print("   -> The rewrite returned no text; the contradicting article stands (flagged).")
@@ -2223,6 +2257,11 @@ If you need specific stats, use your database tools before producing your final 
             "claims": [{"claim": c.get("claim"), "evidence": c.get("evidence")}
                        for c in kept_claims
                        if str(c.get("verdict") or "").strip().upper() == "CONTRADICTED"],
+            # Additive keys (triage §6.3/§6.4; PROJECT_SPEC §7.3): the draft's contradicted claims and
+            # the checker's cut state. Nothing the frontend reads today changes.
+            "claims_first": first_claims,
+            "truncated": kept_truncated,
+            "truncation": kept_truncation,
             "attempts": attempts,
             "rewritten": rewritten,
             "rewrite_attempted": rewrite_attempted,

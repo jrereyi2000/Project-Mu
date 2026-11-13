@@ -1,7 +1,11 @@
-"""Division standings for the weekly assignment brief's `season_landscape`. Pure; no database needed.
+"""Division standings and head coaches for the weekly assignment brief's `season_landscape`. Pure; no database needed.
 
 Standings are counted from completed regular-season games before the publication week, so a Week N brief
 shows the league as it stood entering Week N (and a regenerated old week doesn't see later results).
+Head coaches come from `coach_tenures` joined `coaches`, the same season-bounded rule
+`engines/coach_profile.fetch_team_coach` applies — and so the same answer `get_team_profile` and
+`get_coach_profile` give a writer. The 2026 week-2 triage's second false positive was a true coach named
+in a brief that carried no coach index at all (docs/reference/FACT_GATE_FLAG_TRIAGE_2026-11-13.md §3.1).
 """
 
 REGULAR_SEASON_FINAL_WEEK = 18
@@ -58,3 +62,42 @@ def records_by_team(standings: dict) -> dict:
             tid = int(line.split("(ID: ", 1)[1].split(")", 1)[0])
             out[tid] = line.split(") ", 1)[1].split(",", 1)[0]
     return out
+
+
+def head_coaches(tenures, season: int) -> dict:
+    """{team_id: head coach name} for `season`, from `coach_tenures` rows joined to `coaches`.
+
+    tenures: [{"team_id", "coach_id", "coach_name", "start_season", "end_season"}]
+    The rule is `fetch_team_coach`'s (engines/coach_profile.py): a tenure that covers `season`, the
+    latest start first. A team with no coach that season is absent, and a blank name is never stored —
+    an empty line would read as a coach named nothing (nulls are never zeros).
+    """
+    best = {}
+    for row in tenures or []:
+        if not isinstance(row, dict):
+            continue
+        start, end = row.get("start_season"), row.get("end_season")
+        team_id, name = row.get("team_id"), (row.get("coach_name") or "").strip()
+        if start is None or start > season or (end is not None and end < season):
+            continue
+        if team_id is None or not name:
+            continue
+        order = (start, row.get("coach_id") or 0)      # a mid-season change: the later start wins
+        if team_id not in best or order > best[team_id][0]:
+            best[team_id] = (order, name)
+    return {team_id: name for team_id, (_order, name) in best.items()}
+
+
+def head_coach_lines(teams, coaches: dict) -> list:
+    """One "City Name (ID: n): Head Coach" line per team with a recorded coach, by team id.
+
+    A team without a coach has no line, never "None" or a placeholder: the block stays silent rather
+    than asserting something false.
+    """
+    lines = []
+    for team in sorted(teams or [], key=lambda t: t["id"]):
+        name = (coaches or {}).get(team["id"])
+        if not name:
+            continue
+        lines.append(f"{team['city']} {team['name']} (ID: {team['id']}): {name}")
+    return lines

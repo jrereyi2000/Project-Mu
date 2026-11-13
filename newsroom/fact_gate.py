@@ -33,6 +33,14 @@ missed (the fabricated Isaiah Carson, docs/reference/MODEL_ROUTING_EVALUATION.md
 A gate outage must never fail an article write: no key, no client, no SDK, a transport error or an
 unparsable answer all return `{"ok": True, "skipped": "no checker", ...}` and never raise.
 
+A per-game average is not a game total. The 2026 week-2 slate's one false-positive generator
+(docs/reference/FACT_GATE_FLAG_TRIAGE_2026-11-13.md §4.1) was "The Bears ran for 219 yards against
+Carolina" contradicted with a `rush_yds_per_game` quote — true only because in week 2 the season
+average *was* that game. The rubric now names the evidence's `*_per_game` keys and says such a value
+never contradicts a claim about a single game, and `apply_per_game_guard` enforces the same rule on
+the checker's answer wherever it is machine-checkable: a CONTRADICTED claim whose quote is nothing
+but per-game values, and which is not itself stated as an average, becomes UNSUPPORTED.
+
 A malformed answer is not an outage. The second R1 run (plan §3.2) lost 4 of 18 articles to
 "no parsable answer" — intermittent malformation of a 60-claim answer quoting article text, not a
 size limit — and a parse failure is a `skipped` verdict, so those articles reached `news_feed`
@@ -127,6 +135,7 @@ Rules:
 - Cluster a sentence's numbers into one claim per fact (a stat line is several claims).
 - Skip pure opinion, prediction, style, and obvious arithmetic the writer did on evidence values \
 (mark arithmetic "SUPPORTED" and set "derived": true).
+- {per_game_rule}
 - Quote the evidence line for every SUPPORTED or CONTRADICTED claim, 12 words maximum.
 - Cap at {max_claims} claims, the most load-bearing first.
 - Never use outside knowledge about real NFL players or teams; this league is fictional.
@@ -143,13 +152,36 @@ the tool results is missing where the truncation marker sits. Absence is then ne
 or fact that might sit in the omitted part is UNSUPPORTED, never CONTRADICTED."""
 
 
-def build_rubric(max_claims: int = MAX_CLAIMS, truncated: bool = False) -> str:
+# A per-game average is a season rate, never one game's total. Named from the evidence when it is
+# known (triage §4.1), so the checker is told which keys are per-game rather than having to infer it.
+PER_GAME_RULE = """A per-game average is a season rate, not a game total. A value under {keys} never \
+positively contradicts a claim about a single game, and it cannot contradict a season total either: \
+with no game line for that game in the evidence the claim is UNSUPPORTED, never a contradiction. Only \
+a claim that is itself stated as an average (per game, on average) can be contradicted by a per-game \
+value."""
+
+# Evidence keys that hold a per-game average: the naming convention is the definition.
+PER_GAME_KEY = re.compile(r"\b([a-z][a-z0-9_]*_per_game)\b")
+
+
+def per_game_keys(evidence: str) -> list:
+    """The `*_per_game` keys the evidence carries, sorted (so the rubric can name them)."""
+    return sorted({m.group(1) for m in PER_GAME_KEY.finditer(evidence or "")})
+
+
+def build_rubric(max_claims: int = MAX_CLAIMS, truncated: bool = False,
+                 per_game_keys: list | None = None) -> str:
     """The checker's system instruction, with the claim cap it should honour.
 
     `truncated=True` adds the rule that makes a partial window safe: when the evidence shown has a
     hole in it, absence is never proof, so anything that might sit in the omitted part is UNSUPPORTED.
+    `per_game_keys` names the evidence's per-game average keys in the rule that no per-game value may
+    contradict a single-game claim.
     """
-    rubric = RUBRIC_TEMPLATE.replace("{max_claims}", str(int(max_claims)))
+    named = (", ".join(f"`{key}`" for key in per_game_keys) if per_game_keys
+             else "any evidence key ending in `_per_game`")
+    rubric = (RUBRIC_TEMPLATE.replace("{max_claims}", str(int(max_claims)))
+              .replace("{per_game_rule}", PER_GAME_RULE.replace("{keys}", named)))
     if truncated:
         rubric += "\n\n" + TRUNCATION_RULE
     return rubric
@@ -215,8 +247,8 @@ def split_evidence(evidence: str) -> tuple[str, list]:
     return assignment, [block for block in blocks if block.strip()]
 
 
-def window_evidence(evidence: str, limit: int | None = None) -> tuple[str, bool]:
-    """(the evidence the checker sees, whether it was cut). The assignment is never the part cut.
+def window_evidence_detail(evidence: str, limit: int | None = None) -> tuple[str, bool, int]:
+    """(the evidence the checker sees, whether it was cut, characters dropped). Never silent.
 
     Under the limit — any real article, and every article in the 18-article R1 run — the evidence is
     returned whole. Over it, the tool results are cut from the middle outwards (the first and last
@@ -226,14 +258,15 @@ def window_evidence(evidence: str, limit: int | None = None) -> tuple[str, bool]
     limit = EVIDENCE_LIMIT if limit is None else limit
     text = evidence or ""
     if len(text) <= limit:
-        return text, False
+        return text, False, 0
     assignment, blocks = split_evidence(text)
     tool_text = "\n".join(blocks)
     if not tool_text:
         # Nothing but the assignment: there is no tool text to cut, so the window bounds it and says so.
         kept = assignment[:limit].rstrip()
-        marker = TRUNCATION_MARKER.format(missing=len(assignment) - len(kept))
-        return f"{kept}\n{marker}", True
+        missing = len(assignment) - len(kept)
+        marker = TRUNCATION_MARKER.format(missing=missing)
+        return f"{kept}\n{marker}", True, missing
     budget = limit - len(assignment)
     if budget <= 0:
         # The assignment alone fills the window (a long brief). Bound it too, and count every dropped
@@ -241,7 +274,7 @@ def window_evidence(evidence: str, limit: int | None = None) -> tuple[str, bool]
         kept = assignment[:max(limit, 0)].rstrip()
         missing = (len(assignment) - len(kept)) + len(tool_text)
         marker = ASSIGNMENT_TRUNCATION_MARKER.format(missing=missing)
-        return f"{kept}\n{marker}", True
+        return f"{kept}\n{marker}", True, missing
     head_len = budget // 2
     tail_len = budget - head_len
     head = tool_text[:head_len].rstrip()
@@ -250,24 +283,39 @@ def window_evidence(evidence: str, limit: int | None = None) -> tuple[str, bool]
     missing = len(tool_text) - len(head) - len(tail)
     marker = TRUNCATION_MARKER.format(missing=missing)
     shown = f"{head}\n{marker}\n{tail}" if head else f"{marker}\n{tail}"
-    return (f"{assignment.rstrip()}\n\n{shown}" if assignment.strip() else shown), True
+    return (f"{assignment.rstrip()}\n\n{shown}" if assignment.strip() else shown), True, missing
+
+
+def window_evidence(evidence: str, limit: int | None = None) -> tuple[str, bool]:
+    """(the evidence the checker sees, whether it was cut); `window_evidence_detail` adds the count."""
+    shown, truncated, _missing = window_evidence_detail(evidence, limit)
+    return shown, truncated
+
+
+def clip_brief_detail(brief: str, limit: int = BRIEF_LIMIT) -> tuple[str, bool, int]:
+    """(the brief the prompt shows, whether it was cut, characters dropped). A cut is never silent."""
+    text = (brief or "").strip()
+    if len(text) <= limit:
+        return text, False, 0
+    keep = max(limit - len(BRIEF_TRUNCATION_MARKER), 0)
+    kept = text[:keep].rstrip()
+    missing = len(text) - len(kept)
+    marker = BRIEF_TRUNCATION_MARKER.format(missing=missing)
+    return f"{kept}\n{marker}", True, missing
 
 
 def clip_brief(brief: str, limit: int = BRIEF_LIMIT) -> tuple[str, bool]:
-    """(the brief the prompt shows, whether it was cut). A cut is marked, never silent."""
-    text = (brief or "").strip()
-    if len(text) <= limit:
-        return text, False
-    keep = max(limit - len(BRIEF_TRUNCATION_MARKER), 0)
-    kept = text[:keep].rstrip()
-    marker = BRIEF_TRUNCATION_MARKER.format(missing=len(text) - len(kept))
-    return f"{kept}\n{marker}", True
+    """(the brief the prompt shows, whether it was cut); `clip_brief_detail` adds the count."""
+    text, cut, _missing = clip_brief_detail(brief, limit)
+    return text, cut
 
 
-def render_prompt(text: str, evidence: str = "", brief: str = "") -> tuple[str, bool]:
-    """(the prompt, whether the evidence or the assignment was cut)."""
-    shown, truncated = window_evidence(evidence)
-    brief_text, brief_cut = clip_brief(brief)
+def render_prompt_detail(text: str, evidence: str = "",
+                         brief: str = "") -> tuple[str, dict]:
+    """(the prompt, the cut detail). The detail is what the stored payload records: a triage can then
+    tell a cut window from a whole one from the row alone (triage §4.3)."""
+    shown, evidence_cut, evidence_missing = window_evidence_detail(evidence)
+    brief_text, brief_cut, brief_missing = clip_brief_detail(brief)
     sections = []
     if brief_text:
         sections.append("ASSIGNMENT (what the writer was asked to produce):\n"
@@ -275,7 +323,20 @@ def render_prompt(text: str, evidence: str = "", brief: str = "") -> tuple[str, 
     sections.append("EVIDENCE THE WRITER RETRIEVED (the only facts it may use):\n"
                     f"{shown.strip()}")
     sections.append(f"ARTICLE:\n{text or ''}")
-    return "\n\n".join(sections), truncated or brief_cut
+    detail = {
+        "truncated": bool(evidence_cut or brief_cut),
+        "evidence_truncated": bool(evidence_cut),
+        "evidence_missing": int(evidence_missing),
+        "brief_truncated": bool(brief_cut),
+        "brief_missing": int(brief_missing),
+    }
+    return "\n\n".join(sections), detail
+
+
+def render_prompt(text: str, evidence: str = "", brief: str = "") -> tuple[str, bool]:
+    """(the prompt, whether the evidence or the assignment was cut)."""
+    prompt, detail = render_prompt_detail(text, evidence, brief)
+    return prompt, detail["truncated"]
 
 
 def build_prompt(text: str, evidence: str = "", brief: str = "") -> str:
@@ -445,18 +506,69 @@ def count_claims(claims: list) -> dict:
     return counts
 
 
+# A number in a quote, and the number a `key: value` pair gives it. A quote is "per-game only" when
+# every number in it is the value of a `*_per_game` key: then it states a season rate and nothing else.
+_QUOTE_NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
+_KEYED_NUMBER = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*[\"']?\s*[:=]\s*[\"']?\s*(-?\d[\d,]*(?:\.\d+)?)")
+
+# A claim that speaks in averages is about the same thing a per-game value is, so the guard spares it.
+_AVERAGE_LANGUAGE = re.compile(r"\b(?:per[- ]game|averag(?:e|es|ed|ing)|on average)\b", re.IGNORECASE)
+
+
+def per_game_only_quote(quote: str) -> bool:
+    """True when every number in the evidence quote is the value of a `*_per_game` key.
+
+    The triage's case (docs/reference/FACT_GATE_FLAG_TRIAGE_2026-11-13.md §4.1) is a quote of exactly
+    `Bears "rush_yds_per_game": 113.0`: a season average and nothing else, so it cannot say what the
+    Bears ran for in one game. A quote that also carries a game line, or any other number, is not
+    per-game-only and is left alone.
+    """
+    text = quote or ""
+    per_game_spans = [m.span(2) for m in _KEYED_NUMBER.finditer(text)
+                      if m.group(1).lower().endswith("_per_game")]
+    if not per_game_spans:
+        return False
+    for number in _QUOTE_NUMBER.finditer(text):
+        if not any(start <= number.start() and number.end() <= end
+                   for start, end in per_game_spans):
+            return False
+    return True
+
+
+def apply_per_game_guard(claims: list) -> list:
+    """A CONTRADICTED claim that only a per-game average refutes is UNSUPPORTED, not an error.
+
+    Enforces in post-processing what the rubric asks for (triage §6.1): the evidence has no game line
+    for that game, so the average cannot positively say otherwise. A claim that is itself stated as an
+    average, and a quote that carries a game line, are left exactly as the checker returned them; a
+    quote of "not in evidence" never matches (an invented person is still a contradiction).
+    """
+    guarded = []
+    for claim in claims or []:
+        item = dict(claim)
+        if (str(item.get("verdict") or "").strip().upper() == "CONTRADICTED"
+                and per_game_only_quote(str(item.get("evidence") or ""))
+                and not _AVERAGE_LANGUAGE.search(str(item.get("claim") or ""))):
+            item["verdict"] = "UNSUPPORTED"
+        guarded.append(item)
+    return guarded
+
+
 def ask_checker(client, model: str, prompt: str, max_claims: int = MAX_CLAIMS,
-                truncated: bool = False) -> dict | None:
+                truncated: bool = False, per_game_keys: list | None = None) -> dict | None:
     """One checker call at temperature 0, low thinking and a thinking-inclusive output cap.
 
-    `truncated` selects the rubric that makes a partial evidence window safe. Returns the parsed
-    answer, or None. Transport and SDK errors propagate; `check` swallows them (the CLI prints them).
+    `truncated` selects the rubric that makes a partial evidence window safe, and `per_game_keys`
+    names the evidence's per-game average keys in the rule that they cannot refute one game. Returns
+    the parsed answer, or None. Transport and SDK errors propagate; `check` swallows them (the CLI
+    prints them).
     """
     from google.genai import types
 
-    config = types.GenerateContentConfig(system_instruction=build_rubric(max_claims, truncated),
-                                         temperature=0.0,
-                                         max_output_tokens=MAX_OUTPUT_TOKENS)
+    config = types.GenerateContentConfig(
+        system_instruction=build_rubric(max_claims, truncated, per_game_keys),
+        temperature=0.0,
+        max_output_tokens=MAX_OUTPUT_TOKENS)
     try:
         config.thinking_config = types.ThinkingConfig(thinking_level=THINKING_LEVEL)
     except Exception:
@@ -472,7 +584,7 @@ REPAIR_INSTRUCTION = ("Your last answer was not valid JSON. Reply with JSON only
 
 
 def judge(client, model: str, prompt: str, max_claims: int = MAX_CLAIMS,
-          truncated: bool = False) -> dict | None:
+          truncated: bool = False, per_game_keys: list | None = None) -> dict | None:
     """One checker call, and at most one retry when the answer does not parse or carries no claims.
 
     The retry re-sends the same prompt with `REPAIR_INSTRUCTION` appended and the same rubric, so a
@@ -481,11 +593,12 @@ def judge(client, model: str, prompt: str, max_claims: int = MAX_CLAIMS,
     `tools/article_factcheck.verify` both go through here, so production and an offline audit retry
     identically.
     """
-    answer = ask_checker(client, model, prompt, max_claims, truncated=truncated)
+    answer = ask_checker(client, model, prompt, max_claims, truncated=truncated,
+                         per_game_keys=per_game_keys)
     if answer is not None and answer.get("claims"):
         return answer
     return ask_checker(client, model, f"{prompt}\n\n{REPAIR_INSTRUCTION}", max_claims,
-                       truncated=truncated)
+                       truncated=truncated, per_game_keys=per_game_keys)
 
 
 def _skipped(model: str) -> dict:
@@ -506,15 +619,16 @@ def check(text: str, evidence: str, model: str | None = None, client=None) -> di
             client, _error = client_for_model(resolved)
             if client is None:
                 return _skipped(resolved)
-        prompt, truncated = render_prompt(text, evidence)
-        answer = judge(client, resolved, prompt, MAX_CLAIMS, truncated=truncated)
+        prompt, detail = render_prompt_detail(text, evidence)
+        answer = judge(client, resolved, prompt, MAX_CLAIMS, truncated=detail["truncated"],
+                       per_game_keys=per_game_keys(evidence))
         if not answer:
             return _skipped(resolved)
-        claims = normalize_claims(answer, MAX_CLAIMS)
+        claims = apply_per_game_guard(normalize_claims(answer, MAX_CLAIMS))
         counts = count_claims(claims)
         return {"claims": claims, "counts": counts,
                 "ok": counts["CONTRADICTED"] == 0, "model": resolved,
-                "truncated": truncated}
+                "truncated": detail["truncated"], "truncation": detail}
     except Exception:
         return _skipped(resolved)
 

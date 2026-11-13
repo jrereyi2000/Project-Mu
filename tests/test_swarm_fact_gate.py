@@ -45,6 +45,21 @@ def _gate(contradicted=0, model="deepseek-v4.1-flash"):
     }
 
 
+def _gate_with(claims, truncated=False, truncation=None, model="deepseek-v4.1-flash"):
+    """A gate answer carrying exactly `claims` (the `_gate` helper's counts follow from them)."""
+    counts = {"SUPPORTED": 0, "CONTRADICTED": 0, "UNSUPPORTED": 0}
+    for claim in claims:
+        counts[claim["verdict"]] += 1
+    return {
+        "claims": claims,
+        "counts": counts,
+        "ok": counts["CONTRADICTED"] == 0,
+        "model": model,
+        "truncated": truncated,
+        **({"truncation": truncation} if truncation is not None else {}),
+    }
+
+
 class _FakeCursor:
     """Records every statement; answers the column probe, the INSERT's RETURNING id and a count query."""
 
@@ -578,6 +593,98 @@ def test_a_validator_that_raises_rejects_the_rewrite(capsys):
     assert "rewrite rejected" in out and "could not be validated" in out
 
 
+
+
+def test_a_fully_corrected_article_keeps_the_drafts_contradicted_claims():
+    """Triage §6.4: today only the kept text's claims are stored, so an article the correction pass
+    fixed completely loses the record of what was wrong. `claims_first` keeps the draft's."""
+    dispatcher, conn = _saving_dispatcher(columns=True)
+    client = _Client(["a wrong draft", "a corrected draft"])
+    draft = [dict(CONTRADICTED_CLAIM, claim=f"Wrong claim {i}.") for i in range(3)]
+    kept = [SUPPORTED_CLAIM]
+    with mock.patch("newsroom.swarm_dispatcher.fact_gate.check",
+                    side_effect=[_gate_with(draft), _gate_with(kept)]), \
+         mock.patch("newsroom.swarm_dispatcher.fact_gate.rewrite_prompt", return_value="fix it"):
+        result = _save(dispatcher, conn, client)
+
+    assert result["fact_gate_status"] == "rewritten"
+    payload = result["fact_gate"]
+    assert [c["claim"] for c in payload["claims_first"]] == [f"Wrong claim {i}." for i in range(3)]
+    assert payload["claims"] == []                     # the published text contradicts nothing
+    (sql, params), = conn.cur.inserts()
+    stored = json.loads(params[-1])
+    assert [c["claim"] for c in stored["claims_first"]] == [f"Wrong claim {i}." for i in range(3)]
+    assert stored["claims"] == []                      # the reading view renders `claims` as before
+    assert "a wrong draft" not in params[-1] and "a corrected draft" not in params[-1]
+
+
+def test_the_draft_claims_are_kept_even_when_the_rewrite_is_discarded():
+    dispatcher, conn = _saving_dispatcher(columns=True)
+    client = _Client(["first draft", "second draft"])
+    draft = [dict(CONTRADICTED_CLAIM, claim="Draft-only error.")]
+    with mock.patch("newsroom.swarm_dispatcher.fact_gate.check",
+                    side_effect=[_gate_with(draft), _gate(1)]), \
+         mock.patch("newsroom.swarm_dispatcher.fact_gate.rewrite_prompt", return_value="fix it"):
+        result = _save(dispatcher, conn, client)
+
+    assert result["fact_gate_status"] == "flagged"
+    assert result["fact_gate"]["rewritten"] is False
+    assert [c["claim"] for c in result["fact_gate"]["claims_first"]] == ["Draft-only error."]
+
+
+def test_a_cut_evidence_window_stores_truncated_with_its_counts():
+    """Triage §4.3: the gate knows the window was cut; the row must say so, additively."""
+    dispatcher, conn = _saving_dispatcher(columns=True)
+    client = _Client(["a true article"])
+    truncation = {"truncated": True, "evidence_truncated": True, "evidence_missing": 1234,
+                  "brief_truncated": False, "brief_missing": 0}
+    with mock.patch("newsroom.swarm_dispatcher.fact_gate.check",
+                    return_value=_gate_with([SUPPORTED_CLAIM], truncated=True,
+                                            truncation=truncation)):
+        result = _save(dispatcher, conn, client)
+
+    payload = result["fact_gate"]
+    assert payload["truncated"] is True
+    assert payload["truncation"]["evidence_missing"] == 1234
+    assert payload["attempts"][0]["truncated"] is True
+    (sql, params), = conn.cur.inserts()
+    stored = json.loads(params[-1])
+    assert stored["truncated"] is True
+    assert stored["truncation"] == truncation
+    assert stored["attempts"][0]["truncated"] is True
+
+
+def test_a_whole_window_stores_truncated_false():
+    """`false` is stored, not left absent, so a row can be read either way without guessing."""
+    dispatcher, conn = _saving_dispatcher(columns=True)
+    client = _Client(["a true article"])
+    with mock.patch("newsroom.swarm_dispatcher.fact_gate.check", return_value=_gate(0)):
+        _save(dispatcher, conn, client)
+
+    (sql, params), = conn.cur.inserts()
+    stored = json.loads(params[-1])
+    assert stored["truncated"] is False
+    assert stored["attempts"][0]["truncated"] is False
+
+
+def test_the_stored_truncation_is_the_check_that_produced_the_published_text():
+    """An adopted rewrite re-checked over a whole window is not reported as cut because the draft was."""
+    dispatcher, conn = _saving_dispatcher(columns=True)
+    client = _Client(["wrong draft", "corrected draft"])
+    first = _gate_with([CONTRADICTED_CLAIM], truncated=True,
+                       truncation={"truncated": True, "evidence_truncated": True,
+                                   "evidence_missing": 900, "brief_truncated": False,
+                                   "brief_missing": 0})
+    second = _gate_with([SUPPORTED_CLAIM], truncated=False)
+    with mock.patch("newsroom.swarm_dispatcher.fact_gate.check", side_effect=[first, second]), \
+         mock.patch("newsroom.swarm_dispatcher.fact_gate.rewrite_prompt", return_value="fix it"):
+        result = _save(dispatcher, conn, client)
+
+    payload = result["fact_gate"]
+    assert payload["truncated"] is False
+    assert [a["truncated"] for a in payload["attempts"]] == [True, False]
+    (sql, params), = conn.cur.inserts()
+    assert json.loads(params[-1])["truncated"] is False
 
 
 def test_the_notice_counts_the_weeks_articles():
