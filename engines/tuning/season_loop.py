@@ -274,9 +274,9 @@ def advance(run, *, runner=None, python=None, run_dir=None):
         handback = _read_handback(run_dir)
         if handback:
             res["handback"] = handback
-            res.setdefault("screen", handback.get("screen"))
-            res.setdefault("reason", handback.get("reason"))
-            res.setdefault("screenshot", handback.get("screenshot"))
+            for key in ("screen", "reason", "screenshot"):
+                if not res.get(key) and handback.get(key):
+                    res[key] = handback[key]
     return res
 
 
