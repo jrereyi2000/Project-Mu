@@ -2,22 +2,24 @@
 // JR's postgame presser. It opens from the Game Center while the presser is SCHEDULED, LIVE or REVIEW and walks the
 // room through every state the API shapes in types/press.ts describe: taking the podium, the raised hands, the
 // picked question, answering / no comment / "that's all, thanks", the review screen (editable answers, on-record
-// toggles, checker warnings) and approve-and-publish. Read-only links to the week's other pressers come from
-// GET /press/history. Shapes: types/press.ts. Shared helpers: RosterCapModule.tsx.
-import { useCallback, useEffect, useRef, useState } from "react";
+// toggles, checker warnings) and approve-and-publish. The week's other pressers are links to `#press-<id>`
+// (PRESSER_HISTORY_PLAN §2.5): the reading surface is the presser page, not this dialog. The transcript, room,
+// labels and the presser's style sheet are shared with the press room pages through `../press/PressView`.
+// Shapes: types/press.ts. Shared helpers: RosterCapModule.tsx.
+import { useCallback, useEffect, useState } from "react";
 import "../team/frontOffice.css";
 import {
   SharedStyles, StateNote, franchiseFetch, toState, useFranchiseData, type FranchiseState,
 } from "./RosterCapModule";
+import {
+  END_REASON_LABEL, Issues, KIND_LABEL, RESULT_LABEL, ROLE_LABEL, STATUS_LABEL, Room, Transcript, TurnRow,
+  pendingQuestion, scoreLine,
+} from "../press/PressView";
 import type {
-  Attendee, CheckIssue, Conference, Hand, OpponentPresser, PressAnswerRequest, PressAnswerResponse,
-  PressApproveResponse, PressEditTurnRequest, PressEndReason, PressHistoryResponse, PressPickResponse,
-  PressResponse, PressResult, PressRole, PressStartRequest, PressStartResponse, PressStatus, PressTurnKind,
-  PressTurnSource, Turn,
+  Conference, Hand, OpponentPresser, PressAnswerRequest, PressAnswerResponse,
+  PressApproveResponse, PressEditTurnRequest, PressHistoryResponse, PressPickResponse,
+  PressResponse, PressStartRequest, PressStartResponse, Turn,
 } from "../../types/press";
-
-/** The states in which the Game Center shows its "Go to the podium" button. */
-const PODIUM_STATUSES: PressStatus[] = ["SCHEDULED", "LIVE", "REVIEW"];
 
 /**
  * The Game Center's view of JR's presser: the `/press` body plus a reload, so closing the panel refreshes the
@@ -27,29 +29,6 @@ const PODIUM_STATUSES: PressStatus[] = ["SCHEDULED", "LIVE", "REVIEW"];
 export function useTeamPresser(teamAbbr: string): [PressResponse | null, () => void] {
   const [state, reload] = useFranchiseData<PressResponse>(teamAbbr, "/press");
   return [state.status === "ready" ? state.data : null, reload];
-}
-
-const STATUS_LABEL: Record<PressStatus, string> = {
-  SCHEDULED: "Scheduled", LIVE: "Live", REVIEW: "In review", CLOSED: "Published", DECLINED: "Declined", FAILED: "Failed",
-};
-const END_REASON_LABEL: Record<PressEndReason, string> = {
-  RAN_OUT: "Ran out of questions", SUBJECT_ENDED: "The coach ended it", PATIENCE: "Patience ran out",
-  CAP: "Hit the question cap", DECLINED: "Declined",
-};
-const RESULT_LABEL: Record<PressResult, string> = { W: "Win", L: "Loss", T: "Tie" };
-const ROLE_LABEL: Record<PressRole, string> = { BEAT: "Beat", NATIONAL: "National" };
-const KIND_LABEL: Record<PressTurnKind, string> = {
-  OPENING: "Opening", QUESTION: "Question", FOLLOW_UP: "Follow-up", REACT: "Reaction", ANSWER: "Answer",
-  NO_COMMENT: "No comment", CLOSING: "Closing", NOTE: "Note",
-};
-const SOURCE_LABEL: Record<PressTurnSource, string> = {
-  AGENT: "", USER: "Your words", FALLBACK: "Fallback", ENGINE: "Engine note",
-};
-
-/** The last turn is a reporter's question while the presser waits for JR's answer. */
-function pendingQuestion(turns: Turn[]): Turn | null {
-  const last = [...(turns ?? [])].reverse().find((t) => t.kind !== "NOTE");
-  return last && last.speaker === "REPORTER" ? last : null;
 }
 
 /**
@@ -78,11 +57,6 @@ function withReplacedTurn(conference: Conference, turn: Turn): Conference {
   return { ...conference, turns: (conference.turns ?? []).map((t) => (t.id === turn.id ? turn : t)) };
 }
 
-/** "CAR 24-17 ATL", or "CAR v ATL" before the score is recorded. */
-function scoreLine(c: Conference): string {
-  return c.score ? `${c.team} ${c.score} ${c.opponent}` : `${c.team} v ${c.opponent}`;
-}
-
 function busyLabel(busy: string | null): string {
   if (!busy) return "";
   if (busy === "start") return "Opening the room…";
@@ -94,7 +68,12 @@ function busyLabel(busy: string | null): string {
   return "Working…";
 }
 
-const PRESS_CSS = `
+/**
+ * Every `pc-` rule the presser renders. It stays in this file (PRESSER_HISTORY_PLAN §2.5): the podium panel is the
+ * surface JR just walked, so its stylesheet does not move; the press room pages render the same rules with
+ * `<style href="fr-press" precedence="default">` (React 19 dedupes on `href`).
+ */
+export const PRESS_CSS = `
 .pc-scrim { position: fixed; inset: 0; z-index: 70; overflow-y: auto; padding: 24px 16px 48px; background: #10111488; }
 .pc-panel { width: min(920px, 100%); margin: 0 auto; padding: 28px 30px 36px; background: var(--paper); border-top: 4px solid var(--team-color, var(--red)); box-shadow: 0 24px 70px #0005; }
 .pc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
@@ -162,78 +141,6 @@ const PRESS_CSS = `
 .pc-empty { padding: 30px 0; color: var(--text-muted); font: 600 var(--fs-11)/1.6 var(--font-mono); }
 @media (max-width: 640px) { .pc-panel { padding: 20px 16px 28px; } .pc-hands { grid-template-columns: 1fr; } }
 `;
-
-function Issues({ issues }: { issues: CheckIssue[] }) {
-  if (!issues || issues.length === 0) return null;
-  return (
-    <ul className="pc-issues" role="note">
-      {issues.map((issue, i) => (
-        <li key={`${issue.kind}-${i}`}>
-          Checker ({issue.kind.toLowerCase()}): "{issue.claim}" — the record says{" "}
-          {issue.recorded === null || issue.recorded === undefined ? "something else" : String(issue.recorded)}.
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function TurnRow({ turn, subject }: { turn: Turn; subject: string }) {
-  const reporter = turn.reporter;
-  return (
-    <article className={`pc-turn ${turn.speaker.toLowerCase()}${turn.on_record ? "" : " off-record"}`}>
-      <header>
-        <strong>{turn.speaker === "SUBJECT" ? subject : reporter?.display_name ?? "Reporter"}</strong>
-        {turn.speaker === "REPORTER" && reporter && <span>{reporter.handle} · {ROLE_LABEL[reporter.role]}</span>}
-        <b className="pc-kind">{KIND_LABEL[turn.kind]}</b>
-        {!turn.on_record && <b className="pc-flag">Off the record</b>}
-        {SOURCE_LABEL[turn.source] && <span>{SOURCE_LABEL[turn.source]}</span>}
-      </header>
-      <p>{turn.text}</p>
-      <Issues issues={turn.issues} />
-    </article>
-  );
-}
-
-function Transcript({ conference }: { conference: Conference }) {
-  const endRef = useRef<HTMLDivElement | null>(null);
-  const turns = [...(conference.turns ?? [])].sort((a, b) => a.seq - b.seq);
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "nearest" });
-  }, [turns.length]);
-  if (turns.length === 0) return <p className="fo-state">No one has spoken yet.</p>;
-  return (
-    <div className="pc-transcript" aria-label="Transcript">
-      {turns.map((t) => <TurnRow key={t.id} turn={t} subject={conference.subject_name} />)}
-      <div ref={endRef} />
-    </div>
-  );
-}
-
-function PersonCard({ attendee }: { attendee: Attendee }) {
-  return (
-    <article className="pc-person">
-      <strong>{attendee.display_name}</strong>
-      <small>{attendee.handle} · {ROLE_LABEL[attendee.role]}</small>
-      {attendee.role === "NATIONAL" && attendee.pool_tier && <b className="pc-tier">{attendee.pool_tier}</b>}
-    </article>
-  );
-}
-
-function Room({ conference }: { conference: Conference }) {
-  const attendees = conference.attendees ?? [];
-  return (
-    <section className="pc-section">
-      <h3>In the room <span>{attendees.length}</span></h3>
-      {attendees.length === 0 ? (
-        <p className="fo-state">No reporters were cast for this presser.</p>
-      ) : (
-        <div className="pc-attendees">
-          {attendees.map((a) => <PersonCard key={a.agent_id} attendee={a} />)}
-        </div>
-      )}
-    </section>
-  );
-}
 
 function HandGrid({ hands, busy, onPick }: { hands: Hand[]; busy: string | null; onPick: (agentId: string) => void }) {
   return (
@@ -354,11 +261,10 @@ function ReviewScreen({ conference, busy, onEdit, onApprove }: {
   );
 }
 
-function HistoryLinks({ teamAbbr, conference, opponentPresser, onRead }: {
+function HistoryLinks({ teamAbbr, conference, opponentPresser }: {
   teamAbbr: string;
   conference: Conference;
   opponentPresser: OpponentPresser | null;
-  onRead: (conference: Conference) => void;
 }) {
   const [state] = useFranchiseData<PressHistoryResponse>(
     teamAbbr, `/press/history?season=${conference.season}&week=${conference.week}`,
@@ -375,8 +281,12 @@ function HistoryLinks({ teamAbbr, conference, opponentPresser, onRead }: {
       {opponentPresser && (
         <p className="pc-opponent">
           <span>Opponent's presser</span>
-          {opponent
-            ? <button className="fr-btn" onClick={() => onRead(opponent)}>Read {opponent.subject_name}</button>
+          {opponentPresser.status === "CLOSED"
+            ? (
+              <a className="fr-btn" href={`#press-${opponentPresser.conference_id}`}>
+                Read {opponent?.subject_name ?? conference.subject_name}
+              </a>
+            )
             : <b className={`pc-pill ${opponentPresser.status.toLowerCase()}`}>{STATUS_LABEL[opponentPresser.status]}</b>}
         </p>
       )}
@@ -388,28 +298,14 @@ function HistoryLinks({ teamAbbr, conference, opponentPresser, onRead }: {
         <ul className="pc-link-list">
           {others.map((c) => (
             <li key={c.id}>
-              <button className="pc-link" onClick={() => onRead(c)}>
+              <a className="pc-link" href={`#press-${c.id}`}>
                 <strong>{c.team} · {c.subject_name}</strong>
                 <small>{STATUS_LABEL[c.status]}{c.end_reason ? ` · ${END_REASON_LABEL[c.end_reason]}` : ""}</small>
-              </button>
+              </a>
             </li>
           ))}
         </ul>
       )}
-    </section>
-  );
-}
-
-function ReadOnlyConference({ conference }: { conference: Conference }) {
-  return (
-    <section className="pc-section">
-      <p className="pc-lead">
-        Read-only: this presser was run by its AI coach and is published. Nothing here can be changed.
-      </p>
-      <Room conference={conference} />
-      <h3>Transcript</h3>
-      <Transcript conference={conference} />
-      {conference.end_reason && <p className="fo-basis">{END_REASON_LABEL[conference.end_reason]}.</p>}
     </section>
   );
 }
@@ -422,7 +318,6 @@ export default function PressConferencePanel({ teamAbbr, onClose }: { teamAbbr: 
   const [notice, setNotice] = useState<string | null>(null);
   const [opening, setOpening] = useState("");
   const [answerText, setAnswerText] = useState("");
-  const [reading, setReading] = useState<Conference | null>(null);
 
   const conference = state.status === "ready" ? state.data.conference : null;
   const opponentPresser = state.status === "ready" ? state.data.opponent_presser : null;
@@ -442,13 +337,11 @@ export default function PressConferencePanel({ teamAbbr, onClose }: { teamAbbr: 
 
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (reading) setReading(null);
-      else onClose();
+      if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
-  }, [onClose, reading]);
+  }, [onClose]);
 
   const updateConference = useCallback((next: Conference) => {
     setState((s) => (s.status === "ready" ? { status: "ready", data: { ...s.data, conference: next } } : s));
@@ -563,8 +456,6 @@ export default function PressConferencePanel({ teamAbbr, onClose }: { teamAbbr: 
     setNotice(approveNotice(res.effects_started, res.wakeup_started));
   };
 
-  const shown = reading ?? conference;
-
   return (
     <div className="pc-scrim" role="presentation" onClick={onClose}>
       <SharedStyles />
@@ -573,25 +464,25 @@ export default function PressConferencePanel({ teamAbbr, onClose }: { teamAbbr: 
         className="pc-panel"
         role="dialog"
         aria-modal="true"
-        aria-label={shown ? `${shown.subject_name} press conference` : "Postgame press conference"}
+        aria-label={conference ? `${conference.subject_name} press conference` : "Postgame press conference"}
         onClick={(e) => e.stopPropagation()}
       >
         <header className="pc-head">
           <div>
-            <span className="pc-eyebrow">{reading ? "Read-only presser" : `The podium · ${teamAbbr}`}</span>
-            <h2>{shown?.subject_name ?? "Postgame press conference"}</h2>
-            {shown && (
+            <span className="pc-eyebrow">The podium · {teamAbbr}</span>
+            <h2>{conference?.subject_name ?? "Postgame press conference"}</h2>
+            {conference && (
               <p className="pc-meta">
-                <span>Season {shown.season} · Week {shown.week}</span>
-                <span>{scoreLine(shown)}</span>
-                {shown.result && <b className={`pc-pill ${shown.result.toLowerCase()}`}>{RESULT_LABEL[shown.result]}</b>}
-                <b className={`pc-pill ${shown.status.toLowerCase()}`}>{STATUS_LABEL[shown.status]}</b>
-                {shown.tier && <span className="pc-tier">{shown.tier}</span>}
+                <span>Season {conference.season} · Week {conference.week}</span>
+                <span>{scoreLine(conference)}</span>
+                {conference.result && <b className={`pc-pill ${conference.result.toLowerCase()}`}>{RESULT_LABEL[conference.result]}</b>}
+                <b className={`pc-pill ${conference.status.toLowerCase()}`}>{STATUS_LABEL[conference.status]}</b>
+                {conference.tier && <span className="pc-tier">{conference.tier}</span>}
               </p>
             )}
           </div>
-          <button className="fr-btn" onClick={reading ? () => setReading(null) : onClose}>
-            {reading ? "Back to your presser" : "Close"}
+          <button className="fr-btn" onClick={onClose}>
+            Close
           </button>
         </header>
 
@@ -599,139 +490,132 @@ export default function PressConferencePanel({ teamAbbr, onClose }: { teamAbbr: 
         {notice && <p className="fr-ok" role="status">{notice}</p>}
         {busy && busy !== "answer" && <p className="fo-basis" role="status">{busyLabel(busy)}</p>}
 
-        {reading ? (
-          <ReadOnlyConference conference={reading} />
-        ) : (
+        {state.status !== "ready" && <StateNote state={state} what="the postgame presser" />}
+        {state.status === "ready" && !conference && (
+          <section className="pc-card">
+            <h3>No presser on file</h3>
+            <p className="pc-empty">
+              There's no postgame press conference for {teamAbbr}'s last game yet. It appears after the week is
+              ingested; if Play Game is pressed for the next game first, it is recorded as declined.
+            </p>
+            {opponentPresser && (
+              <p className="fo-basis">The opponent's presser is {STATUS_LABEL[opponentPresser.status].toLowerCase()}.</p>
+            )}
+          </section>
+        )}
+        {state.status === "ready" && conference && (
           <>
-            {state.status !== "ready" && <StateNote state={state} what="the postgame presser" />}
-            {state.status === "ready" && !conference && (
-              <section className="pc-card">
-                <h3>No presser on file</h3>
-                <p className="pc-empty">
-                  There's no postgame press conference for {teamAbbr}'s last game yet. It appears after the week is
-                  ingested; if Play Game is pressed for the next game first, it is recorded as declined.
+            <Room conference={conference} />
+
+            {conference.status === "SCHEDULED" && (
+              <section className="pc-card start">
+                <h3>Take the podium</h3>
+                <p className="pc-lead">
+                  The reporters are seated. Add an opening statement if you want one, then take the first question.
                 </p>
-                {opponentPresser && (
-                  <p className="fo-basis">The opponent's presser is {STATUS_LABEL[opponentPresser.status].toLowerCase()}.</p>
-                )}
+                <textarea
+                  className="pc-textarea"
+                  value={opening}
+                  placeholder="Opening statement (optional)"
+                  aria-label="Opening statement"
+                  onChange={(e) => setOpening(e.target.value)}
+                />
+                <div className="pc-actions">
+                  <button className="fr-btn primary" disabled={busy !== null} onClick={() => void start()}>
+                    {busy === "start" ? "Opening the room…" : "Start the presser"}
+                  </button>
+                </div>
               </section>
             )}
-            {state.status === "ready" && conference && (
-              <>
-                <Room conference={conference} />
 
-                {conference.status === "SCHEDULED" && (
-                  <section className="pc-card start">
-                    <h3>Take the podium</h3>
-                    <p className="pc-lead">
-                      The reporters are seated. Add an opening statement if you want one, then take the first question.
-                    </p>
+            {conference.status === "LIVE" && (
+              <>
+                <Transcript conference={conference} />
+                {busy === "answer" ? (
+                  <p className="pc-wait" role="status">Hands going up…</p>
+                ) : pending ? (
+                  <section className="pc-card">
+                    <ReporterQuestion turn={pending} />
                     <textarea
                       className="pc-textarea"
-                      value={opening}
-                      placeholder="Opening statement (optional)"
-                      aria-label="Opening statement"
-                      onChange={(e) => setOpening(e.target.value)}
+                      value={answerText}
+                      placeholder="Your answer"
+                      aria-label="Your answer"
+                      onChange={(e) => setAnswerText(e.target.value)}
                     />
                     <div className="pc-actions">
-                      <button className="fr-btn primary" disabled={busy !== null} onClick={() => void start()}>
-                        {busy === "start" ? "Opening the room…" : "Start the presser"}
+                      <button className="fr-btn" disabled={busy !== null} onClick={() => void submitAnswer(true)}>
+                        No comment
+                      </button>
+                      <button className="fr-btn" disabled={busy !== null} onClick={() => void endPresser()}>
+                        That's all, thanks
+                      </button>
+                      <button className="fr-btn primary" disabled={busy !== null || !answerText.trim()} onClick={() => void submitAnswer(false)}>
+                        Answer
+                      </button>
+                    </div>
+                    <p className="fo-basis">
+                      Your answers are checked for numbers against the box score; warnings show in the review
+                      screen and never block you.
+                    </p>
+                  </section>
+                ) : (
+                  <section className="pc-card">
+                    <h3>Who has a hand up <span>{hands.length}</span></h3>
+                    {hands.length > 0 ? (
+                      <HandGrid hands={hands} busy={busy} onPick={(agentId) => void pick(agentId)} />
+                    ) : (
+                      <p className="pc-wait" role="status">Waiting for the next round of hands…</p>
+                    )}
+                    <div className="pc-actions">
+                      <button className="fr-btn" disabled={busy !== null} onClick={() => void endPresser()}>
+                        That's all, thanks
                       </button>
                     </div>
                   </section>
                 )}
-
-                {conference.status === "LIVE" && (
-                  <>
-                    <Transcript conference={conference} />
-                    {busy === "answer" ? (
-                      <p className="pc-wait" role="status">Hands going up…</p>
-                    ) : pending ? (
-                      <section className="pc-card">
-                        <ReporterQuestion turn={pending} />
-                        <textarea
-                          className="pc-textarea"
-                          value={answerText}
-                          placeholder="Your answer"
-                          aria-label="Your answer"
-                          onChange={(e) => setAnswerText(e.target.value)}
-                        />
-                        <div className="pc-actions">
-                          <button className="fr-btn" disabled={busy !== null} onClick={() => void submitAnswer(true)}>
-                            No comment
-                          </button>
-                          <button className="fr-btn" disabled={busy !== null} onClick={() => void endPresser()}>
-                            That's all, thanks
-                          </button>
-                          <button className="fr-btn primary" disabled={busy !== null || !answerText.trim()} onClick={() => void submitAnswer(false)}>
-                            Answer
-                          </button>
-                        </div>
-                        <p className="fo-basis">
-                          Your answers are checked for numbers against the box score; warnings show in the review
-                          screen and never block you.
-                        </p>
-                      </section>
-                    ) : (
-                      <section className="pc-card">
-                        <h3>Who has a hand up <span>{hands.length}</span></h3>
-                        {hands.length > 0 ? (
-                          <HandGrid hands={hands} busy={busy} onPick={(agentId) => void pick(agentId)} />
-                        ) : (
-                          <p className="pc-wait" role="status">Waiting for the next round of hands…</p>
-                        )}
-                        <div className="pc-actions">
-                          <button className="fr-btn" disabled={busy !== null} onClick={() => void endPresser()}>
-                            That's all, thanks
-                          </button>
-                        </div>
-                      </section>
-                    )}
-                  </>
-                )}
-
-                {conference.status === "REVIEW" && (
-                  <ReviewScreen
-                    conference={conference}
-                    busy={busy}
-                    onEdit={editTurn}
-                    onApprove={() => void approve()}
-                  />
-                )}
-
-                {conference.status === "CLOSED" && (
-                  <>
-                    <p className="fr-ok" role="status">
-                      Published{conference.end_reason ? ` · ${END_REASON_LABEL[conference.end_reason]}` : ""}.
-                    </p>
-                    <Transcript conference={conference} />
-                  </>
-                )}
-
-                {conference.status === "DECLINED" && (
-                  <>
-                    <p className="fr-warn" role="status">
-                      This presser was declined{conference.end_reason ? ` (${END_REASON_LABEL[conference.end_reason]})` : ""}.
-                      Reporters were told at the podium.
-                    </p>
-                    {(conference.turns ?? []).length > 0 && <Transcript conference={conference} />}
-                  </>
-                )}
-
-                {conference.status === "FAILED" && (
-                  <p className="fr-warn" role="alert">
-                    This presser failed to run. It gets one retry on the next week run.
-                  </p>
-                )}
-
-                <HistoryLinks
-                  teamAbbr={teamAbbr}
-                  conference={conference}
-                  opponentPresser={opponentPresser}
-                  onRead={setReading}
-                />
               </>
             )}
+
+            {conference.status === "REVIEW" && (
+              <ReviewScreen
+                conference={conference}
+                busy={busy}
+                onEdit={editTurn}
+                onApprove={() => void approve()}
+              />
+            )}
+
+            {conference.status === "CLOSED" && (
+              <>
+                <p className="fr-ok" role="status">
+                  Published{conference.end_reason ? ` · ${END_REASON_LABEL[conference.end_reason]}` : ""}.
+                </p>
+                <Transcript conference={conference} />
+              </>
+            )}
+
+            {conference.status === "DECLINED" && (
+              <>
+                <p className="fr-warn" role="status">
+                  This presser was declined{conference.end_reason ? ` (${END_REASON_LABEL[conference.end_reason]})` : ""}.
+                  Reporters were told at the podium.
+                </p>
+                {(conference.turns ?? []).length > 0 && <Transcript conference={conference} />}
+              </>
+            )}
+
+            {conference.status === "FAILED" && (
+              <p className="fr-warn" role="alert">
+                This presser failed to run. It gets one retry on the next week run.
+              </p>
+            )}
+
+            <HistoryLinks
+              teamAbbr={teamAbbr}
+              conference={conference}
+              opponentPresser={opponentPresser}
+            />
           </>
         )}
       </div>
