@@ -8,7 +8,7 @@
 
 JR's priority is **quality and price**, with reasonable waiting time for media. The original play → read → play workflow does not require articles to appear immediately. A few minutes is a useful evaluation scenario, not an agreed hard deadline. Direct GM/player negotiations and other user conversations remain latency-sensitive.
 
-The preferred direction is to offload as much media as practical to the Colab GPU allocation already included in JR's subscription. The earlier Gemini-marquee/local-background split is an alternative, not the final preferred architecture. Broad offload must pass factual and editorial evaluation before replacing the existing newsroom.
+The preferred direction was to offload as much media as practical to the Colab GPU allocation already included in JR's subscription. **That Colab arm was retired by JR on 2026-11-13** (see the retirement note in §"Colab smoke notebook handoff"): the article and short-call work runs on GLM through OpenCode Go, the open-model candidate is dropped rather than parked, and nothing in this plan needs a Colab runtime, Colab Pro or a Gemini subscription. The earlier Gemini-marquee/local-background split is an alternative, not the final preferred architecture. Broad offload must pass factual and editorial evaluation before replacing the existing newsroom.
 
 | Generation / plan | Responsibility | Delivery boundary |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ flowchart TD
     K --> L["Responsive local/API conversation route"]
 ```
 
-The optional Live Marquee / Deferred GPU Queue alternative preserves immediate API coverage for selected games and deferred local drafting for faster gameplay sessions. Its purpose is to avoid blocking the next game while preserving universe history, writer memory, and archives. It remains an alternative to the preferred Colab batch route, not an implemented mode or a guaranteed latency target.
+The optional Live Marquee / Deferred GPU Queue alternative preserves immediate API coverage for selected games and deferred local drafting for faster gameplay sessions. Its purpose is to avoid blocking the next game while preserving universe history, writer memory, and archives. The Colab batch route it was drawn as an alternative to was retired on 2026-11-13, so it is a candidate in its own right, not an implemented mode or a guaranteed latency target.
 
 ### Proposed batch contract
 
@@ -522,13 +522,19 @@ Cap the thinking budget on the short Gemini calls (Agent Wire, agent memory, sco
 
 ## Colab smoke notebook handoff (2026-10-30)
 
-JR observed an NVIDIA A100-SXM4-40GB (40,960 MiB), 200 available compute units and approximately 6.73 units/hour, then disconnected/deleted the runtime. This is an observed allocation, not guaranteed future hardware or throughput. A manually operated first-article notebook now exists at `notebooks/newsroom_dossier_pilot.ipynb`; it does not implement production batch routing or the planned vLLM batch notebook.
+> **Retired 2026-11-13 by JR — read this section as the record of one run, not as steps to follow.**
+> GLM on OpenCode Go writes the articles and the short calls, so the Colab open-model candidate is
+> dropped rather than parked: `tools/prepare_colab_pilot.py` and `notebooks/newsroom_dossier_pilot.ipynb`
+> are deleted, and no part of this plan needs a Colab runtime, Colab Pro or a Gemini subscription. The
+> returned artifacts stay in `verify_output/v3_colab/` as the trial's evidence.
 
-`tools/prepare_colab_pilot.py` exports `verify_output/v3_colab/colab_matchup_input.json` from the corrected schema-v3 matchup packet. It preserves the macro brief, writer, creative-freedom policy and 37 selected subject sources; optional history/contracts, redundant player-season output and non-QB splits are deferred, with omissions recorded. Source field projections are explicit. Full archival packet remains available. This input is a new smoke-test version and cannot be treated as identical to the earlier Gemini dossier.
+JR observed an NVIDIA A100-SXM4-40GB (40,960 MiB), 200 available compute units and approximately 6.73 units/hour, then disconnected/deleted the runtime. This is an observed allocation, not guaranteed future hardware or throughput. A manually operated first-article notebook existed at `notebooks/newsroom_dossier_pilot.ipynb` (deleted 2026-11-13); it never implemented production batch routing or the planned vLLM batch notebook.
+
+The deleted `tools/prepare_colab_pilot.py` exported `verify_output/v3_colab/colab_matchup_input.json` from the corrected schema-v3 matchup packet. It preserves the macro brief, writer, creative-freedom policy and 37 selected subject sources; optional history/contracts, redundant player-season output and non-QB splits are deferred, with omissions recorded. Source field projections are explicit. Full archival packet remains available. This input is a new smoke-test version and cannot be treated as identical to the earlier Gemini dossier.
 
 Candidate: Qwen/Qwen3-32B-AWQ, non-thinking mode, vLLM 0.10.2, one sequence, chunked prefill, 40,960-token total context and 4,096 output allowance. Official [model config](https://huggingface.co/Qwen/Qwen3-32B-AWQ/blob/main/config.json) specifies 4-bit AWQ and max_position_embeddings=40960; [model card](https://huggingface.co/Qwen/Qwen3-32B-AWQ) documents vLLM support. Fit and library compatibility still need the actual Colab run. Offline tokenizer count is 35,402 tokens; with the output allowance, 39,498 total fits the configured limit. No input truncation is allowed. The notebook resolves one immutable model revision for tokenizer/weights, checks actual token count and GPU memory, and exports model/package versions, article, original input and timing. VRAM snapshot is explicitly not a peak measurement; runtime-unit estimate must be reconciled with account balance.
 
-Upload the notebook using Colab File → Upload notebook; select the A100 runtime, then run cells in order. Upload only the input JSON when prompted. No Gemini key, database credentials or Drive mount is needed. Download the result ZIP before disconnecting/deleting the runtime. If installation requires a session restart, restart and rerun the first timing cell; total account units still include installation/restart time. If preflight or model loading fails, stop and inspect the error; no API fallback or automatic retry loop is configured. This initial notebook is a compatibility and first-article test, not a promised latency target or selected production model.
+In the 2026-10-30 run the notebook was uploaded with Colab File → Upload notebook and run on the A100 runtime, cells in order. Only the input JSON was uploaded when prompted. No Gemini key, database credentials or Drive mount is needed. Download the result ZIP before disconnecting/deleting the runtime. If installation requires a session restart, restart and rerun the first timing cell; total account units still include installation/restart time. If preflight or model loading fails, stop and inspect the error; no API fallback or automatic retry loop is configured. This initial notebook is a compatibility and first-article test, not a promised latency target or selected production model.
 
 
 ### Colab tokenizer compatibility correction

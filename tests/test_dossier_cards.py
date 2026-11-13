@@ -1,8 +1,6 @@
-import copy
 import json
 import pytest
 from tools.dossier_cards import build_cards
-from tools.prepare_colab_pilot import export
 
 
 @pytest.fixture
@@ -45,17 +43,6 @@ def test_render_omits_ratings_but_preserves_positions_and_ties(packet):
     record=next(c for c in cards if c['kind']=='records')
     assert record['current_season_events'][0]['result']=='tied'
     assert record['current_season_events'][0]['previous_record']==29
-
-
-def test_export_preserves_persona_and_does_not_mutate_packet(packet):
-    before=copy.deepcopy(packet)
-    job=export(packet)
-    assert packet==before
-    assert job['dossier_version']==2
-    assert job['messages'][0]['content']==packet['b']['system_instruction']
-    assert 'Use a scene.' in job['messages'][1]['content']
-    assert 'three matchups' in job['messages'][1]['content']
-    assert job['source_index']
 
 
 def test_missing_required_evidence_fails_instead_of_inventing(packet):

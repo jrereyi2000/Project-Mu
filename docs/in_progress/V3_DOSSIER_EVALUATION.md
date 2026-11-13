@@ -4,6 +4,12 @@
 > the dossier evaluation and the P8-05 paired matrix are not being run. The `newsroom/db_tools.py`
 > corrections from P8-04 are retained because the leaderboard, metric-scope and record-book fixes
 > serve the tool-call readers too. This document is the archive of the experiment, not a plan.
+>
+> **Colab open-model arm retired (2026-11-13):** on JR's decision the Colab open-model candidate is
+> dropped, not parked — GLM on OpenCode Go writes the articles and the short calls (D3), so
+> `tools/prepare_colab_pilot.py` and `notebooks/newsroom_dossier_pilot.ipynb` are deleted, no run needs
+> Colab Pro or a Gemini subscription, and the dossier arm already cancelled above stays cancelled. The
+> trial's own evidence is kept, unchanged, in `verify_output/v3_colab/`.
 
 Original assessment (superseded in part by the pilot addendum below): retain ReAct as production baseline. Dossiers are promising evidence packaging, but this prototype cannot yet establish factual/editorial parity or savings. No model calls, publication, migrations, or archive writes were performed.
 
