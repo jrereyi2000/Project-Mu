@@ -1,6 +1,6 @@
 # Project Mu: Voice Register and Fact Gate Plan
 
-**Status:** approved by JR (2026-11-13); building, wave 1 of 2 done.
+**Status:** built and on main (2026-11-13), approved by JR (2026-11-13); four units in two waves.
 **As built (wave 1):** U1 adds two things the plan did not spell out — the person matcher only counts a match
 written with a capital letter, so the modal "will" is not a player named Will (R2), and `on_sheet_players`
 tolerates an assets-less contract sheet. U2 also replaced `COACH_NON_ANSWER` ("We'll look at the tape on that
@@ -331,4 +331,12 @@ No path appears twice.
 | U2 coach de-stock | 1 | `u2-coach-echo` | `.claude/worktrees/u2-coach-echo` | merged; 62 tests pass; one follow-up asked for and done (`COACH_NON_ANSWER` also carried "look at the tape") | `e189326f` |
 | U1 fact gate | 1 | `u1-fact-gate` | `.claude/worktrees/u1-fact-gate` | merged; 57 tests pass; the five positives proved red on the parent; one follow-up for the lowercase-name guard | `839c190d` |
 | U3 spoken register (GM) | 2 | `u3-spoken-gm` | `.claude/worktrees/u3-spoken-gm` | merged; 122 tests pass; `whose` computed from the asset's owner, not its receiver (better than §2.2's sketch) | 7ef4916e |
+| U4 spoken register (inbox) | 2 | `u4-spoken-inbox` | `.claude/worktrees/u4-spoken-inbox` | merged; 85 tests pass; `whose` is a side or a `{abbr: side}` map for a two-sided package | `740488e8` |
 | orchestrator fix | — | — | — | `tests/test_press_room.py` asserted the old fallback said "tape"; now asserts `COACH_NON_ANSWER` and no "tape" — a file no unit owned | `7dd88786` |
+
+**Known open item (not built, outside every unit's files):** `engines/inbox/parse.py:176` (`draft_summary`) still
+renders `2027 R4 (CAR)`, and `kinds/gm_talk.draft`'s card summary (`gm_talk.py:635`) mirrors it for JR's
+confirmation card. U4 left both alone deliberately: the card is what JR confirms, so the exact form is an
+advantage there, and `parse.draft_summary` rebuilds that same form for the stored line. The cost is that a
+GM's history quotes JR saying `2027 R2 (CAR)`, so a GM may echo it. Decide with the audit: keep the card exact
+and accept the echo, or speak `draft_summary` too.
