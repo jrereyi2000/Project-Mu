@@ -3569,6 +3569,21 @@ CREATE TABLE IF NOT EXISTS personality_feature_clearances (
     PRIMARY KEY (league_id, feature, version)
 );
 
+-- Shadow summary rows for the rolled-back personality steps (2027_02_31_p5_shadow_observability.sql,
+-- personality/shadow_summary.py, P5_FEATURE_REPORTS_PLAN §2.2a). One row per feature-season, written after the
+-- shadow rollback. Counts only: never decision state, and nothing but the feature reports reads it.
+CREATE TABLE IF NOT EXISTS personality_shadow_summaries (
+    feature        TEXT NOT NULL,          -- evolution | focus_refresh | trade_requests (personality feature key)
+    universe_id    TEXT NOT NULL,          -- persona_lifecycle_universes.universe_id
+    season         INT NOT NULL,
+    mode           TEXT NOT NULL,          -- shadow | active, the mode that produced the counts
+    summary        JSONB NOT NULL,         -- counts only; trade_requests keeps a per-tick map
+    report_path    TEXT,                   -- the .md report beside it, when one was written
+    schema_version INT NOT NULL DEFAULT 1,
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (feature, universe_id, season)
+);
+
 -- Agent loop decisions (2027_02_01_agent_loops.sql, engines/agent_loops/base.py).
 CREATE TABLE IF NOT EXISTS agent_loop_decisions (
     id BIGSERIAL PRIMARY KEY,
@@ -3845,6 +3860,24 @@ CREATE TABLE IF NOT EXISTS scout_directors (
     UNIQUE (team_id, start_season)
 );
 
+-- Counterfactual scouting-director diffs (2027_02_31_p5_shadow_observability.sql, §2.3 item 2). Written only in
+-- directors_mode='shadow'; scout_team_boards and scout_reports stay neutral.
+CREATE TABLE IF NOT EXISTS scout_director_shadows (
+    draft_season        INT NOT NULL,
+    step                INT NOT NULL,
+    team_id             INT NOT NULL,
+    max_abs_rank_shift  INT,
+    mean_abs_rank_shift NUMERIC,
+    top_32_turnover     INT,               -- players entering/leaving the leaned top 32
+    top_100_turnover    INT,
+    report_grade_shifts INT,               -- report grades the director bias would have moved
+    max_abs_bias        NUMERIC,
+    mean_abs_bias       NUMERIC,
+    lens                TEXT,              -- the director lens the counterfactual applied
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (draft_season, step, team_id)
+);
+
 CREATE TABLE IF NOT EXISTS award_ballots (
     season         INT NOT NULL,
     award          TEXT NOT NULL,
@@ -3853,6 +3886,26 @@ CREATE TABLE IF NOT EXISTS award_ballots (
     ballot_version TEXT NOT NULL,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (season, award, voter)
+);
+
+-- Shadow consensus award winners (2027_02_31_p5_shadow_observability.sql, §2.3 item 1). The `awards` table above
+-- is never written by a shadow run; this is where its ballot-only path records what it would have picked.
+CREATE TABLE IF NOT EXISTS award_ballot_shadows (
+    season             INT NOT NULL,
+    scope              TEXT NOT NULL CHECK (scope IN ('AWARDS','ALL_PRO')),
+    award_key          TEXT NOT NULL,
+    winner_id          TEXT,
+    winner_name        TEXT,
+    team_id            INT,
+    position           TEXT,
+    points             NUMERIC,
+    votes              INT,
+    baseline_winner_id TEXT,               -- the `awards` winner tonight, for the diff
+    differs            BOOLEAN,            -- shadow winner != baseline winner
+    tally              JSONB,              -- the consensus tally the shadow ballot produced
+    ballot_version     TEXT,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (season, scope, award_key)
 );
 
 -- ---------------------------------------------------------------------------
@@ -4305,5 +4358,6 @@ INSERT INTO schema_migrations (version, filename, checksum, source) VALUES
     ('2027_02_27_nfl_mirror', '2027_02_27_nfl_mirror.sql', '7b5d61f3fc3427adaf9c029a5ceb6cfa75b55ba93654d27a52d845624204230c', 'init_db.sql'),
     ('2027_02_28_stats_loader_weeks', '2027_02_28_stats_loader_weeks.sql', '33c2d60765e497dfc353545ed60edba2eca28ddc6d8878ac7e6f2603201a105a', 'init_db.sql'),
     ('2027_02_29_stats_counter_season_games', '2027_02_29_stats_counter_season_games.sql', 'ff13b1669af51461b5017d24a967b1c890aca5f389bb328f6686e9b904193151', 'init_db.sql'),
-    ('2027_02_30_fact_gate', '2027_02_30_fact_gate.sql', 'aad7cc6d2b9a4f676ec556a8881c1cf3341aff3a9bc81694345c5986b4123b58', 'init_db.sql')
+    ('2027_02_30_fact_gate', '2027_02_30_fact_gate.sql', 'aad7cc6d2b9a4f676ec556a8881c1cf3341aff3a9bc81694345c5986b4123b58', 'init_db.sql'),
+    ('2027_02_31_p5_shadow_observability', '2027_02_31_p5_shadow_observability.sql', '2f42ea74b043e4fda0f1faf0d9db0ac8258e360028cab29c38d3b0082b6e602c', 'init_db.sql')
 ON CONFLICT (version) DO NOTHING;
