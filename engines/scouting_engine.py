@@ -631,6 +631,7 @@ def stored_visits(cur, draft_season, step):
 
 
 BOARD_POOL = 200                      # team boards look at the consensus top 200 and store their top 100
+SHADOW_TOP_SHORT, SHADOW_TOP_STORED = 32, 100    # scout_director_shadows turnover windows (top 32, stored board)
 
 
 def _user_teams():
@@ -660,7 +661,13 @@ def directors_for(cur, season, lifecycle=None):
 def default_extras(cur, out, step, season):
     """Top-30 VISITs (steps 25-26) and the 32 team boards for the step (scouting_boards). A team's scouting
     director (out["directors"], owner feature `scout_directors` active) leans its board and, when the step stores a
-    report edition, writes that team's private report rows (grade = consensus + his bounded bias, scout_id/voice)."""
+    report edition, writes that team's private report rows (grade = consensus + his bounded bias, scout_id/voice).
+
+    In shadow (P5_FEATURE_REPORTS_PLAN.md §2.3 item 2, D6 approved) the directors exist but change nothing: the live
+    boards (`scout_team_boards`) and reports (`scout_reports`) stay exactly the directors=None write, and the
+    counterfactual director-leaned board and report grades are computed on copies and recorded as one
+    scout_director_shadows row per team and step (rank shifts, top-32/top-100 turnover, moved report grades, the
+    bias, the lens). A dry run records nothing: its step isn't stored."""
     from engines import scouting_boards as sb
     from engines import scouting_events as ev
     cls, cons = out["cls"], out["cons"]
@@ -716,19 +723,25 @@ def default_extras(cur, out, step, season):
     directors = out.get("directors") or []
     by_team = {d["team_id"]: d for d in directors}
     active = out.get("directors_mode") == "active"
+    shadow = out.get("directors_mode") == "shadow" and bool(directors) and not out.get("dry_run")
     signals = scouting_reports.director_signals(cur, cls, step, draft_season, vols, ed) if directors else {}
     if directors:
         from engines import scout_directors as sd
         out["params"] = dict(out.get("params") or params(),
                              scout_directors={"mode": out.get("directors_mode"), "directors": len(directors),
                                               "board_bias": active})
-    rows, team_keys = [], {}
+    rows, team_keys, leaned = [], {}, {}
     for tid, ctx in ctxs.items():
         director = by_team.get(tid) if active else None
         extra = (lambda key, d=director: sd.board_bias(d, signals.get(key) or {})) if director else None
         b = sb.board(cls, cons, ctx, step, draft_season, first, visited.get(tid, ()), vols, limit=BOARD_POOL,
                      draft_day=(step == STEP_DRAFT), extra_bias=extra)
         team_keys[tid] = [key for key, *_ in b[:sb.STORED]]
+        if shadow and tid in by_team:
+            d = by_team[tid]
+            leaned[tid] = (b, sb.board(cls, cons, ctx, step, draft_season, first, visited.get(tid, ()), vols,
+                                       limit=BOARD_POOL, draft_day=(step == STEP_DRAFT),
+                                       extra_bias=lambda key, d=d: sd.board_bias(d, signals.get(key) or {})))
         for rank, (key, total, err, fit, bias) in enumerate(b[:sb.STORED], start=1):
             rows.append((draft_season, step, tid, key, sv.grade(total, knots), rank, round(fit, 2), round(bias, 2),
                          round(err, 3)))
@@ -744,7 +757,76 @@ def default_extras(cur, out, step, season):
             out["first_step"], draft_season, vols,
             directors=[by_team[t] for t in team_keys if t in by_team] if active else None,
             team_keys=team_keys if active else None, signals=signals if active else None)
+    if leaned:
+        edition = {r["prospect_key"]: r for r in (out.get("reports") or []) if r.get("team_id") is None}
+        shadow_rows = []
+        for tid, (neutral, lean) in leaned.items():
+            director = by_team[tid]
+            biases = [abs(sd.board_bias(director, signals.get(key) or {})) for key, *_ in neutral[:sb.STORED]]
+            moved = None
+            if edition:
+                moved = sum(
+                    1 for key in team_keys[tid]
+                    if key in edition and round(max(0.0, edition[key]["grade"] +
+                                                    sd.board_bias(director, signals.get(key) or {})), 1)
+                    != edition[key]["grade"])
+            shadow_rows.append(director_shadow_row(draft_season, step, tid, sd.voice(director).get("lens"),
+                                                   neutral, lean, biases, moved))
+        record_director_shadows(cur, shadow_rows)
     return out
+
+
+def director_shadow_row(draft_season, step, team_id, lens, neutral, leaned, biases, report_shifts):
+    """One scout_director_shadows row (§2.3 item 2): how the counterfactual director-leaned board differs from the
+    neutral one the step actually stored.
+
+    neutral/leaned: [(key, total, err, fit, bias)] best first over the same pool. biases: the director's absolute
+    board bias on each stored board key. report_shifts: report rows whose grade the lean would move (None when the
+    step stores no report edition, so nobody reads a zero as "no effect"). Rank shifts are counted over the
+    prospects in both boards; turnover counts the players entering plus leaving a top window (a swap is 2)."""
+    rank_n = {r[0]: i for i, r in enumerate(neutral, start=1)}
+    rank_l = {r[0]: i for i, r in enumerate(leaned, start=1)}
+    shifts = [abs(rank_n[k] - rank_l[k]) for k in rank_n if k in rank_l]
+    turnover = lambda n: len({r[0] for r in neutral[:n]} ^ {r[0] for r in leaned[:n]})
+    return (draft_season, step, team_id,
+            max(shifts) if shifts else 0,
+            round(sum(shifts) / len(shifts), 3) if shifts else 0.0,
+            turnover(SHADOW_TOP_SHORT), turnover(SHADOW_TOP_STORED),
+            report_shifts,
+            round(max(biases), 3) if biases else None,
+            round(sum(biases) / len(biases), 3) if biases else None,
+            lens)
+
+
+DIRECTOR_SHADOW_UPSERT = """
+    INSERT INTO scout_director_shadows (draft_season, step, team_id, max_abs_rank_shift, mean_abs_rank_shift,
+        top_32_turnover, top_100_turnover, report_grade_shifts, max_abs_bias, mean_abs_bias, lens)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    ON CONFLICT (draft_season, step, team_id) DO UPDATE SET max_abs_rank_shift = EXCLUDED.max_abs_rank_shift,
+        mean_abs_rank_shift = EXCLUDED.mean_abs_rank_shift, top_32_turnover = EXCLUDED.top_32_turnover,
+        top_100_turnover = EXCLUDED.top_100_turnover, report_grade_shifts = EXCLUDED.report_grade_shifts,
+        max_abs_bias = EXCLUDED.max_abs_bias, mean_abs_bias = EXCLUDED.mean_abs_bias, lens = EXCLUDED.lens,
+        created_at = now()
+"""
+
+
+def record_director_shadows(cur, rows) -> int:
+    """Write a step's counterfactual director diffs (one row per team) to scout_director_shadows, inside a savepoint
+    and behind a to_regclass guard. An unmigrated table, a missing column or any other failure is skipped with one
+    line and never fails the scouting run; the live boards and reports are unaffected. Idempotent per
+    (draft_season, step, team_id). Returns the rows written."""
+    if not rows:
+        return 0
+    from engines import owner_context
+    try:
+        with owner_context._savepoint(cur):
+            if not owner_context._regclass(cur, "scout_director_shadows"):
+                return 0
+            cur.executemany(DIRECTOR_SHADOW_UPSERT, rows)
+    except Exception as e:  # noqa: BLE001 - shadow observability never fails a scouting run
+        print(f"[scouting] director shadow diffs skipped: {e!r}", flush=True)
+        return 0
+    return len(rows)
 
 
 def report(out, step, log=print, top=32):
