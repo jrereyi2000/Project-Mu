@@ -11,10 +11,13 @@ Enforces strict database isolation across the entire test suite:
    isolated `madden_test` database (`TEST_DATABASE_URL`), which is automatically
    provisioned by pg_dumping a real franchise database into it — `MADDEN_TEST_SOURCE_DB`
    when set, else `madden_mu2026`, else the old `madden` name (if missing or when
-   `--recreate-test-db` is passed). The source is only ever read. A clone that cannot
-   be made or that lands without the `players` table prints one message naming the
-   source database and the override, and the integration tests skip instead of running
-   against an empty database.
+   `--recreate-test-db` is passed). The source is only ever read. The restore runs with
+   `psql -v ON_ERROR_STOP=1`, so a SQL error fails the clone instead of reporting success.
+   A clone that cannot be made, that lands without the `players` table, or that fails after
+   the target was created prints ONE message naming the source database and the override,
+   drops the partial target, and the integration tests skip instead of running against an
+   empty database. A test database that already exists is verified the same way before it
+   is reused, so a leftover from a failed clone is refused rather than accepted as ready.
 """
 
 from contextlib import contextmanager
@@ -34,6 +37,9 @@ TEST_DATABASE_URL = os.environ.get(
 TEST_SOURCE_DB_ENV = "MADDEN_TEST_SOURCE_DB"
 TEST_SOURCE_DB_CANDIDATES = ("madden_mu2026", "madden")
 TEST_DB_CONTAINER = "madden-db"
+# The relation a usable test copy must carry. Reuse of an existing test database and the end of a clone
+# both check it, so a leftover or partial copy is never mistaken for a ready one.
+REQUIRED_CLONE_RELATION = "public.players"
 
 # Set DATABASE_URL before any test module is imported so module-level constants
 # (CONN_INFO, DATABASE_URL, DSN) and default function arguments bind to madden_test
@@ -185,6 +191,36 @@ def _provision_failed(message: str) -> bool:
     return False
 
 
+def _diagnostic(output: bytes, default: str = "no output") -> str:
+    """The first non-empty line of a command's stderr, so a failure stays ONE clear message."""
+    for line in (output or b"").decode("utf-8", "replace").splitlines():
+        if line.strip():
+            return line.strip()
+    return default
+
+
+def _test_database_has_players(database: str = TEST_DB_NAME):
+    """True/False whether a database carries the clone's required `players` relation, None if unaskable."""
+    check = _docker_psql("-d", database, "-Atc",
+                         f"SELECT to_regclass('{REQUIRED_CLONE_RELATION}') IS NOT NULL")
+    if check.returncode != 0:
+        return None
+    return (check.stdout or b"").strip() == b"t"
+
+
+def _discard_failed_clone() -> None:
+    """Drop the target this process created, so a half-loaded copy is never reused as ready.
+
+    The target is the test copy (never a franchise database), dropped and created at the start of a clone;
+    once the restore or the relation check fails, what is left is a partial copy. Removing it means the
+    next pytest process finds no database and clones again instead of trusting what is there.
+    """
+    try:
+        _docker_psql("-c", f"DROP DATABASE IF EXISTS {TEST_DB_NAME};")
+    except Exception:
+        pass  # the failure line has already been printed; the relation check still guards reuse
+
+
 def _ensure_test_database_provisioned(recreate: bool = False) -> bool:
     """Ensures `madden_test` exists and has the schema + seed state, cloned from a real franchise database."""
     global _TEST_DB_READY
@@ -198,8 +234,24 @@ def _ensure_test_database_provisioned(recreate: bool = False) -> bool:
             f"provisioned; integration tests skip"
         )
     if exists and not recreate:
-        _TEST_DB_READY = True
-        return True
+        # An existing database is only ready if this process verified it carries the clone's schema; a
+        # leftover from a failed clone must not be accepted just because it exists.
+        ready = _test_database_has_players()
+        if ready:
+            _TEST_DB_READY = True
+            return True
+        if ready is None:
+            return _provision_failed(
+                f"cannot check whether the existing integration database '{TEST_DB_NAME}' carries "
+                f"'{REQUIRED_CLONE_RELATION}' in container '{TEST_DB_CONTAINER}', so it is not accepted as "
+                f"ready; re-run with --recreate-test-db to rebuild it"
+            )
+        return _provision_failed(
+            f"the existing integration database '{TEST_DB_NAME}' does not carry "
+            f"'{REQUIRED_CLONE_RELATION}', so it is a leftover from a failed clone, not a usable copy; "
+            f"re-run with --recreate-test-db (or set {TEST_SOURCE_DB_ENV}=<database> to pick another "
+            f"source) to rebuild it"
+        )
 
     hint = (f"set {TEST_SOURCE_DB_ENV}=<database> (for example {TEST_SOURCE_DB_CANDIDATES[0]}) to name "
             f"the franchise database to copy, then re-run with --recreate-test-db")
@@ -234,24 +286,29 @@ def _ensure_test_database_provisioned(recreate: bool = False) -> bool:
         capture_output=True,
     )
     if dump.returncode != 0:
+        _discard_failed_clone()
         return _provision_failed(
-            f"pg_dump of the source database '{source}' failed: "
-            f"{(dump.stderr or b'').decode('utf-8', 'replace').strip() or 'no output'}; {hint}"
+            f"pg_dump of the source database '{source}' failed: {_diagnostic(dump.stderr)}; "
+            f"the partial clone of '{TEST_DB_NAME}' was dropped so the next run clones again; {hint}"
         )
+    # -v ON_ERROR_STOP=1: psql's default is to continue after a SQL error and still exit 0, which would
+    # report a broken restore as success. With it, the first error makes the restore fail.
     load = subprocess.run(
-        ["docker", "exec", "-i", TEST_DB_CONTAINER, "psql", "-U", "postgres", "-q", "-d", TEST_DB_NAME],
+        ["docker", "exec", "-i", TEST_DB_CONTAINER, "psql", "-U", "postgres", "-q",
+         "-v", "ON_ERROR_STOP=1", "-d", TEST_DB_NAME],
         input=dump.stdout, capture_output=True,
     )
     if load.returncode != 0:
+        _discard_failed_clone()
         return _provision_failed(
-            f"loading the dump of '{source}' into '{TEST_DB_NAME}' failed: "
-            f"{(load.stderr or b'').decode('utf-8', 'replace').strip() or 'no output'}; {hint}"
+            f"loading the dump of '{source}' into '{TEST_DB_NAME}' failed: {_diagnostic(load.stderr)}; "
+            f"the partial clone of '{TEST_DB_NAME}' was dropped so the next run clones again; {hint}"
         )
-    check = _docker_psql("-d", TEST_DB_NAME, "-Atc", "SELECT to_regclass('public.players') IS NOT NULL")
-    if check.returncode != 0 or (check.stdout or b"").strip() != b"t":
+    if not _test_database_has_players():
+        _discard_failed_clone()
         return _provision_failed(
             f"the clone of '{source}' into '{TEST_DB_NAME}' has no players table, so the dump did not "
-            f"copy a schema; {hint}"
+            f"copy a schema; the clone was dropped so the next run clones again; {hint}"
         )
 
     _TEST_DB_READY = True
