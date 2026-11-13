@@ -48,7 +48,12 @@ fi
 export MU_AGENT_CLASS=deepseek
 export MU_AGENT_HARNESS=opencode
 export MU_AGENT_MODEL=deepseek-v4.1-flash
-export MU_OPENCODE_MODEL="${MU_OPENCODE_MODEL:-opencode-go/deepseek-v4.1-flash}"
+# JR's OpenCode Go quota is out for two days (2026-11-13), so the default route is the free tier.
+# The per-model free limits are separate: deepseek-v4.1-flash-free was already exhausted, while
+# glm-5.3-flash-free answered a live test, so the default is GLM until the Go week resets — revert
+# this line to opencode-go/deepseek-v4.1-flash then. spawn_agent.sh scrubs a caller's
+# MU_OPENCODE_MODEL on purpose, so the default is the only switch for spawns.
+export MU_OPENCODE_MODEL="${MU_OPENCODE_MODEL:-opencode/glm-5.3-flash-free}"
 
 if [ -z "${MU_OPENCODE_SESSION:-}" ]; then
   MU_OPENCODE_SESSION="ses_mu_$(date +%s)_$(printf '%05d' $((RANDOM % 100000)))"
@@ -60,6 +65,12 @@ echo "Project Mu DeepSeek route: $MU_OPENCODE_MODEL (harness opencode, session $
 if [ "$run_prompt" != '' ]; then
   # The headless way agents start each other (JR, 2026-11-12): the session runs in OpenCode, not in
   # a tmux window the caller would have to own.
+  # Free-tier models (`opencode/<model>-free`, JR's 2026-11-13 quota switch) are refused on a minted
+  # session ("Free usage limit reached") but answer a bare `run --model`, so run those unsessioned.
+  case "$MU_OPENCODE_MODEL" in
+    opencode/*-free)
+      exec "${MU_OPENCODE_BIN:-opencode}" run --model "$MU_OPENCODE_MODEL" --format default "$run_prompt" ;;
+  esac
   exec "${MU_OPENCODE_BIN:-opencode}" run --session "$MU_OPENCODE_SESSION" --format default "$run_prompt"
 fi
 
