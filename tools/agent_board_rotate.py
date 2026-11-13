@@ -6,8 +6,9 @@ docs/agent_board_archive/ (git-ignored, like the board) and keep their M- number
 - the header (everything before the first message);
 - the last --keep-last messages (default 40), by position in the file, not by timestamp;
 - every CLAIM its owner hasn't released: no later message from the same label with RELEASE in its Kind that cites it,
-  and no later SIGN-OFF from that label;
-- every HANDOFF or QUESTION no later message from another label cites;
+  and no later SIGN-OFF from that label, and no SIGN-OFF in the claim's own Kind (a message that signs off holds
+  nothing, M-0862);
+- every HANDOFF (or its older spelling HANDOVER) or QUESTION no later message from another label cites;
 - anything named with --keep.
 
 The open-item rules are deliberately loose in the "keep" direction: a wrongly kept message costs a few lines, a wrongly
@@ -46,6 +47,9 @@ KIND_SPLIT_RE = re.compile(r"[·/+]|,(?=\s|$)")
 REF_RE = re.compile(r"M-(\d{4})")
 # "M-0245 … M-0252", "M-0245..M-0252", "M-0245–M-0252", "M-0245 to M-0252"
 RANGE_RE = re.compile(r"M-(\d{4})\s*(?:…|\.\.\.?|–|—|-|to)\s*M-(\d{4})")
+# One home for the board's older spellings of a kind: parse_kinds normalises them, so every reader of a Kind (this
+# tool's open-item rules and the sign-off hint) sees the same token.
+KIND_ALIASES = {"HANDOVER": "HANDOFF"}
 
 
 @dataclass
@@ -65,11 +69,17 @@ def parse_kinds(field):
     often with a Re: on the same line ("NOTICE · QUESTION · **RELEASE** · **Re:** M-1110 (my CLAIM)"). The kinds
     are matched one by one (`"SIGN-OFF" in msg.kinds`), never as a substring of the whole field: stopping at the
     first separator lost every later kind, and a "(CLAIM)" in a qualifier would read as a live claim.
+
+    HANDOVER is normalised to HANDOFF here, once, and the display field keeps the word the message used. The board
+    wrote a hand-off that way three times (M-0326, M-0399, M-1011) and every one is the HANDOFF the header defines
+    (audit, M-1189). One normalisation is what stops rotation's open_items and the sign-off hint drifting apart by
+    each checking both spellings for itself.
     """
     text = KIND_STOP_RE.split((field or "").replace("**", " "), 1)[0]
     display = " ".join(text.split()).strip(" ·/+,—–-")
     tokens = KIND_SPLIT_RE.split(re.sub(r"\([^)]*\)", " ", display))
-    return display, tuple(t.strip().upper() for t in tokens if t.strip())
+    kinds = tuple(KIND_ALIASES.get(t.strip().upper(), t.strip().upper()) for t in tokens if t.strip())
+    return display, kinds
 
 
 def header_fields(chunk):
@@ -104,11 +114,19 @@ def split_board(text):
 
 
 def open_items(msgs):
-    """{index: reason} for CLAIMs, HANDOFFs and QUESTIONs that still look open."""
+    """{index: reason} for CLAIMs, HANDOFFs and QUESTIONs that still look open.
+
+    Kinds are read from parse_kinds, so HANDOVER has already been normalised to HANDOFF and this is the only place
+    the open-item rules live.
+    """
     reasons = {}
     for i, m in enumerate(msgs):
         later = msgs[i + 1 :]
-        if "CLAIM" in m.kinds:
+        if "CLAIM" in m.kinds and "SIGN-OFF" not in m.kinds:
+            # A message's own SIGN-OFF releases its own CLAIM: by the header a SIGN-OFF "is the declaration that
+            # the session holds nothing", so "NOTICE / SIGN-OFF / CLAIM" (M-0862) cannot still hold files. Only a
+            # later message used to count, which kept that one on the board forever while the sign-off report
+            # called the same label signed off.
             released = any(
                 n.label == m.label and ("SIGN-OFF" in n.kinds or ("RELEASE" in n.kinds and m.num in n.refs))
                 for n in later

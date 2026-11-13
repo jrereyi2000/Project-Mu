@@ -130,13 +130,44 @@ def test_a_claim_behind_another_kind_is_still_a_live_claim(tmp_path):
 
 def test_a_sign_off_behind_another_kind_still_closes_a_claim(tmp_path):
     # ...and "NOTICE · SIGN-OFF" closes the label's own claim, which the old parser read as a NOTICE that did not.
+    # The claim is a plain CLAIM so the test fails on the old parser: it kept M-0001, and the claim in a
+    # "NOTICE · CLAIM" first message could not tell this case from the old parser's blind spot (audit N2, M-1189).
     text = board(
-        msg(1, "a (x)", "NOTICE · CLAIM", "files: f.py"),
+        msg(1, "a (x)", "CLAIM", "files: f.py"),
         msg(2, "a (x)", "NOTICE · SIGN-OFF", "claims released"),
         msg(3, "z (z)", "NOTICE"),
     )
     live, _archived = run(tmp_path, text, "--apply", "--keep-last", "1")
     assert nums(live) == ["M-0003"]
+
+
+def test_a_handover_is_a_handoff(tmp_path):
+    # The board has written a hand-off as HANDOVER three times (M-0326, M-0399, M-1011) and every one is the
+    # HANDOFF the header defines. parse_kinds normalises it, once, so rotation and the sign-off hint agree.
+    assert rot.parse_kinds("NOTICE · HANDOVER (fix tickets)") == ("NOTICE · HANDOVER (fix tickets)",
+                                                                  ("NOTICE", "HANDOFF"))
+    text = board(
+        msg(1, "a (x)", "NOTICE / HANDOVER", "the rest is on b"),       # nobody cites it: stays open as a HANDOFF
+        msg(2, "b (y)", "NOTICE / HANDOVER (fix tickets)"),             # cited by M-0003: moves, like a HANDOFF
+        msg(3, "c (z)", "ANSWER · **Re:** M-0002"),
+        msg(4, "z (z)", "NOTICE"),
+    )
+    live, archived = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0001", "M-0004"]
+    assert nums(archived) == ["M-0002", "M-0003"]
+
+
+def test_a_messages_own_sign_off_closes_its_own_claim(tmp_path):
+    # M-0862: "**Kind:** NOTICE / SIGN-OFF / CLAIM", body "Claims RELEASED". By the header a SIGN-OFF is the
+    # declaration that the session holds nothing, so the claim in the same message cannot still be live; only a
+    # later message released a claim before, so rotation kept this one forever while signoff called it signed off.
+    text = board(
+        msg(1, "a (x)", "NOTICE / SIGN-OFF / CLAIM", "Claims RELEASED. Nothing staged."),
+        msg(2, "z (z)", "NOTICE"),
+    )
+    live, archived = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0002"]
+    assert nums(archived) == ["M-0001"]
 
 
 def test_a_reference_after_a_multi_kind_header_stays_out_of_the_kinds():

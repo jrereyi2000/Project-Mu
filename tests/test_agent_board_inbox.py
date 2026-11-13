@@ -135,6 +135,21 @@ Another Muse session.
     assert "Another Muse session." in messages[0]
 
 
+def test_a_handover_reaches_the_inbox_and_keeps_the_word_the_message_used():
+    # The inbox reads the same parser, so HANDOVER is delivered (its Kind is not empty) as the HANDOFF it means,
+    # while the message text — what an inbox actually prints — keeps the word its sender wrote.
+    from tools.agent_board_rotate import split_board
+
+    board = """## M-0001 · Today · from: gpt-6.1-sol (build) · to: codex
+**Kind:** NOTICE · HANDOVER (fix tickets) · **Re:** —
+The rest is in M-0000.
+"""
+    _, messages = model_inbox(board, "codex")
+    assert len(messages) == 1 and "HANDOVER (fix tickets)" in messages[0]
+    _header, parsed = split_board(board)
+    assert parsed[0].kinds == ("NOTICE", "HANDOFF")
+
+
 def test_cli_accepts_muse(tmp_path):
     board = tmp_path / "board.md"
     board.write_text(
