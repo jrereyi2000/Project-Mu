@@ -34,8 +34,11 @@ import time
 from engines.inbox import InboxError, appraisal as appraisal_mod, store
 from engines.inbox.helpers import regclass as _regclass
 
-INBOX_LLM_BUDGET_S = 4.0          # P1-09 spike 2026-11-09: p50 1.99 s, p95 2.46 s, max 2.50 s
-                                  # (gemini-3.8-flash, filled CONTRACT prompt, Madden open)
+INBOX_LLM_BUDGET_S = 10.0         # JR 2026-11-12: the 4.0 s P1-09 budget (p50 1.99 s, p95 2.46 s, max 2.50 s on a
+#                                   # filled CONTRACT prompt, 2026-11-09) was overrun by a live GM_TALK opening reply on
+#                                   # this PC (P8-10 walk, report §9.7), so the first line of a talk fell back to the
+#                                   # template. Past the budget the kind's template still speaks: this only sets how
+#                                   # long the page waits for the model before it does.
 HISTORY_MESSAGES = 6
 NOTE_MAX_CHARS = 600
 NEUTRAL_VOICE = "plain and professional"

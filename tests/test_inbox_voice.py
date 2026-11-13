@@ -378,7 +378,7 @@ def test_a_go_voice_call_falls_back_on_a_timeout(cur):
                                    llm=go_llm(GOOD, delay=0.6), budget_s=0.05)
     assert source == "TEMPLATE" and ap is None and text.startswith("[COUNTER]")
     assert time.monotonic() - started < 0.5
-    assert voice.INBOX_LLM_BUDGET_S == 4.0                            # the budget is unchanged
+    assert voice.INBOX_LLM_BUDGET_S == 10.0                           # JR raised it from 4.0 s on 2026-11-12
 
 
 def test_a_go_voice_call_falls_back_on_an_invalid_reply(cur):
