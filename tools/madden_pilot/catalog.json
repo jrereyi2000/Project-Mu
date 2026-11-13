@@ -1355,7 +1355,7 @@
     }
   ,
 "GAME_PLAY_MODES": {
-    "note": "2026-11-13 (halftime-v043): the sim's own play-mode chooser, opened with Q in the live sim view. Four rows: PLAY KEY MOMENTS / PLAY FULL GAME / PLAY ALL OFFENSE / PLAY ALL DEFENSE. PLAY ALL DEFENSE keeps the CPU on offence, so a half can be finished with no snap from the pilot. Appended last on purpose: frames this matches read as UNKNOWN before, so it shadows no existing screen.",
+    "note": "2026-11-13 (halftime-v043): the sim's own play-mode chooser, opened with Q in the live sim view. Four rows: PLAY KEY MOMENTS / PLAY FULL GAME / PLAY ALL OFFENSE / PLAY ALL DEFENSE. PLAY ALL DEFENSE and PLAY FULL GAME hand the CPU's snaps back to the game AS SIMS: measured 2026-11-13 they carried Q2 0:32 to Q3 10:12 with no halftime show, so they end a stalled half but skip any broadcast segment at the boundary - only a CPU offence in live play plays the show. Appended last on purpose: frames this matches read as UNKNOWN before, so it shadows no existing screen.",
     "any": [
       "PLAY KEY MOMENTS",
       "PLAY FULL GAME",

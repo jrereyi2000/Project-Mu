@@ -243,8 +243,11 @@ is its own job, and the rules for it are measured, not guessed. They live in the
 - **Possession** is the team under the `1ST & xx` marker (`sim.possession_side`), and the **sim
   speed** is the footer's `SPEED: …` (`sim.sim_speed`).
 - **A half can stall at 0:02**: an expired play clock stops the game clock, so delay-of-game flags
-  repeat forever (1st & 25 → 44 measured). The sim's own `Q` menu → **`PLAY ALL DEFENSE`** finishes
-  the half with no snap from the pilot.
+  repeat forever (1st & 25 → 44 measured). The fix is a **CPU offence in live play with no presses at
+  all** (measured 2:08 → 0:00 with the show playing). The sim's `Q` menu → `PLAY ALL DEFENSE` /
+  `PLAY FULL GAME` also ends such a half, but those hand the CPU's snaps back to the game **as sims**:
+  measured carrying Q2 0:32 to Q3 10:12 with **no show**, so they are only for a run that does not need
+  the broadcast segment.
 - **Capture the segment**: `capture.capture(dir, seconds=600)` from before the last snap through
   the return to play. A halftime show is over three minutes.
 

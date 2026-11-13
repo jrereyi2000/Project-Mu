@@ -1,6 +1,6 @@
 ---
 name: steer
-description: Drive Madden 27 in-game through tools/madden_pilot to reach a moment worth inspecting — fast sim through whole quarters, then play-by-play to the last ~30 seconds of the quarter or the event, then the last snaps in live play — and capture the whole segment end to end with the driver's recorder. Encodes the rules measured on JR's PC (broadcast segments only play in live play, a sim never plays them; every in-game press is a HELD press, not a tap; the delay-of-game stall at 0:02; PLAY ALL DEFENSE finishes a half without a snap; 600 s captures; the OCR traps). Use when JR runs /steer <the moment to inspect>, or asks to sim to a halftime, a quarter end, the two-minute warning or a postgame and record what plays.
+description: Drive Madden 27 in-game through tools/madden_pilot to reach a moment worth inspecting — fast sim through whole quarters, then play-by-play to the last ~30 seconds of the quarter or the event, then the last snaps in live play — and capture the whole segment end to end with the driver's recorder. Encodes the rules measured on JR's PC (broadcast segments only play in live play, a sim never plays them; every in-game press is a HELD press, not a tap; the delay-of-game stall at 0:02, and that PLAY ALL DEFENSE sims the clock past the boundary so it skips the very segment you came to see — only a CPU offence in live play ends a half with the show playing; 600 s captures; the OCR traps). Use when JR runs /steer <the moment to inspect>, or asks to sim to a halftime, a quarter end, the two-minute warning or a postgame and record what plays.
 argument-hint: <the moment to inspect and the fixture, e.g. "full halftime, CAREER-TUNE-HALF week 10 CAR at NO">
 ---
 
@@ -56,7 +56,8 @@ You will be on one of two sides, and they are not symmetric:
 
 - **CPU on offence (you on defence):** press nothing. The CPU snaps, the game clock runs, the half ends in live play — this is the reliable route and the one that produced the only full halftime footage on 2026-11-13.
 - **You on offence:** you must snap. Pick (hold), one second, snap (hold). If the play clock expires, the penalty **stops the game clock**: measured five delay-of-game flags at `0:02` (1st & 25 → 35 → 40 → 43 → 44) with the clock never moving. A half can hang there forever.
-- **If it stalls:** `PAUSE_MENU` → SUPER SIM → `Q` → **`PLAY ALL DEFENSE`** (CPU takes every offensive snap — no snap needed from you) or **`PLAY FULL GAME`** (CPU plays both sides). Either finishes the half in live play, which is what makes the broadcast segment play. `PLAY ALL DEFENSE` is the one to prefer when you are on offence at the end.
+- **If it stalls, and you still need the broadcast segment: do NOT reach for `PLAY ALL DEFENSE`.** Those modes hand the CPU's snaps back to the game **as sims** — measured 2026-11-13, `PLAY ALL DEFENSE` carried Q2 0:32 to Q3 10:12 and **no show played**. They break a stall by simming past it, which destroys the thing you came to inspect. They are only for a run that does not need the segment.
+- **The reliable way to end a half and still see the show:** get the **CPU on offence in live play** and press **nothing at all**. Measured: 2:08 of clock ran out on the CPU's own snaps, a field-goal attempt at 0:02, and the show played. If your own team has the ball at the end and a held press will not get the snap off, the half cannot end the way you need — report that instead of simming it away.
 - **If the pause menu has NO SUPER SIM row, you paused during a play** (JR). Super Sim exists only *between* plays — pausing mid-play, in a huddle, or on a penalty/dead-ball moment gives you the short menu without it. `RESUME`, wait for **that** play to end (do not press anything else), then pause again and the row is back. Do not conclude the sim is unavailable, and do not hunt for it in a mid-play menu.
 
 ## Capturing the segment
@@ -95,7 +96,7 @@ The load is the fragile half of any run: `boot-game` walks CURRENT FRANCHISES an
 | Presses do nothing; the play clock expires | tap instead of a **held** press | `--hold 0.4`; then look before pressing again |
 | The franchise list has 170 tiles and the tile OCR reads wrong (`TUNE-UA`) | the load walks and OCRs a bordered tile | `boot-game --park-saves` leaves one tile; read `solo` in `result.json` to see whether it did |
 | The pause menu has **no SUPER SIM row** | you paused **during a play** — the sim only opens between plays (a dead-ball/penalty moment counts as during) | `RESUME`, wait for that play to end, pause again; the row returns |
-| Clock frozen at `0:02`, penalties stacking | delay of game stops the game clock | `PLAY ALL DEFENSE`/`PLAY FULL GAME`, or get the CPU on offence |
+| Clock frozen at `0:02`, penalties stacking | delay of game stops the game clock | get the **CPU on offence in live play** and press nothing (2:08 → 0:00 measured). `PLAY ALL DEFENSE`/`PLAY FULL GAME` break the stall **by simming**, so they also skip the show — only for a run that does not need the segment |
 | `SUPERSIM_MENU`/`PAUSE_MENU` classify `UNKNOWN` | a research mod's `MU CHANNEL STARTUP PROBE` overlay prints over the menu column | navigate by the footer and the scorebug, one verified press at a time; report the screen for a catalog override |
 | A look returns `words: []` on a frame that plainly shows text | empty OCR frame (interop/OCR flake) | look again; never treat it as a state change. This is what stopped `watch-game --to halftime` twice |
 | `the receiving kickoff frame has no readable scorebug clock` | `read_game_clock` missed stylised digits | same class of miss; read the scorebug yourself and hand over |
@@ -124,6 +125,6 @@ The load is the fragile half of any run: `boot-game` walks CURRENT FRANCHISES an
 4. Pause → SUPER SIM → FAST → `NEXT QUARTER` (Q2 11:00) → `CHANGE OF POSSESSION` ×2–4, one at a time with a look, to about **3:00**.
 5. `JUMP TO NEXT PLAY` at FAST, one press at a time with a look, down to **about 0:45**; read possession each time.
 6. If the **CPU has the ball**: `BACK` out of the sim and press nothing — the CPU runs the clock out in live play.
-   If **you have it**: `BACK`, pick (hold), one second, snap (hold); if the play clock expires, `PLAY ALL DEFENSE`.
+   If **you have it**: `BACK`, pick (hold), one second, snap (hold). If the play clock expires and the snap will not register, the half will not end in live play — do not fix that with `PLAY ALL DEFENSE` (it sims the clock past the boundary and the show never plays); report it.
 7. `capture.capture(dir, seconds=600, fps=5, width=960)` running since before step 6.
 8. Keep recording through the show and the second-half kickoff; then quit the game and the franchise, and report what played, in order, with branding named from the frames.
