@@ -511,7 +511,9 @@ def build_parser():
                    help="allow a CAREER-MU* save (the canonical franchise) as well as CAREER-TUNE-*")
     s.add_argument("--no-launch", action="store_true", help="use the Madden that is already running")
     s.add_argument("--timeout", type=int, default=jobs.BOOT_GAME_TIMEOUT,
-                   help=f"seconds for the game-start chain, GAMEDAY to the target (default {jobs.BOOT_GAME_TIMEOUT})")
+                   help=f"seconds for the game-start chain, GAMEDAY to the target (default {jobs.BOOT_GAME_TIMEOUT}); "
+                        f"the budget caps every wait in the chain and --to kickoff needs at least "
+                        f"{jobs.KICKOFF_MIN_TIMEOUT}s (the measured intro is about 61 s)")
     s.add_argument("--park-saves", action="store_true",
                    help="move every save but this one (and its autosave) into the sibling 'Mu Saves Parked/"
                         "<timestamp>/' before launching, so CURRENT FRANCHISES has one save to load; always "
