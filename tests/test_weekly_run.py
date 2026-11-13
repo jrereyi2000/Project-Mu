@@ -224,6 +224,7 @@ class ArticleStageTests(unittest.TestCase):
     def _run(self, *, dry_run=False, national=True, fantasy=True, social=False,
              national_exists=False, fantasy_exists=False,
              article_workers=None, social_workers=None, max_workers=None,
+             nat_saved=True, fan_saved=True,
              fact_gate="19 articles written, 19 fact-gated (0 flagged)"):
         conn = _RunConn()
         captured = {"conn": conn, "connects": [], "planners": [], "runs": [], "socials": []}
@@ -247,7 +248,20 @@ class ArticleStageTests(unittest.TestCase):
 
         def fake_run(dispatcher, jobs, **kw):
             captured["runs"].append({"jobs": jobs, **kw})
-            return []
+            seen = {"national": 0, "fantasy": 0}
+            results = []
+            for job in jobs:
+                index = seen[job.desk]
+                seen[job.desk] += 1
+                flag = nat_saved if job.desk == "national" else fan_saved
+                saved = not dry_run and (flag is True or (flag == "partial" and index == 0))
+                results.append({
+                    "article_id": 700 + len(results) if saved else None,
+                    "error": None if saved else "Gemini error: 429 rate limit",
+                    "slot": job.slot,
+                    "article_type": job.article_type,
+                })
+            return results
 
         def fake_social(conn_info, season, week, **kw):
             captured["socials"].append(kw)
@@ -344,6 +358,39 @@ class ArticleStageTests(unittest.TestCase):
     def test_the_fact_gate_summary_is_still_printed(self):
         _, log = self._run(fact_gate="19 articles written, 19 fact-gated (0 flagged)")
         self.assertIn("[Newsroom] Fact gate: 19 articles written, 19 fact-gated (0 flagged).", log)
+
+    def test_a_national_slate_that_saved_no_article_is_not_published(self):
+        """The old unconditional status recorded a week of failed writer calls as done, so no run retried it."""
+        res, log = self._run(nat_saved=False)
+        self.assertEqual(res["national"], "failed_no_articles")
+        self.assertEqual(res["status"], "failed_no_articles")
+        self.assertIn("[Newsroom] National slate: 0 of 2 articles saved (every writer call failed); "
+                      "leaving the week unpublished so it is retried, not recorded as published.", log)
+        self.assertEqual(res["fantasy"], "published", "the fantasy desk keeps its own status")
+
+    def test_a_national_slate_where_every_article_saved_is_published(self):
+        res, _ = self._run()
+        self.assertEqual(res["national"], "published")
+        self.assertEqual(res["status"], "published")
+
+    def test_a_partly_written_national_slate_still_counts_as_published(self):
+        res, log = self._run(nat_saved="partial")
+        self.assertEqual(res["national"], "published")
+        self.assertNotIn("0 of 2 articles saved", log)
+
+    def test_a_dry_run_stays_a_dry_run(self):
+        res, _ = self._run(dry_run=True)
+        self.assertEqual(res["national"], "dry_run")
+        self.assertEqual(res["fantasy"], "dry_run")
+        self.assertEqual(res["status"], "dry_run")
+
+    def test_a_fantasy_slate_that_saved_no_article_is_not_published(self):
+        res, log = self._run(fan_saved=False)
+        self.assertEqual(res["fantasy"], "failed_no_articles")
+        self.assertEqual(res["status"], "failed_no_articles")
+        self.assertIn("[Newsroom] Mu Fantasy slate: 0 of 1 articles saved (every writer call failed); "
+                      "leaving the week unpublished so it is retried, not recorded as published.", log)
+        self.assertEqual(res["national"], "published", "the national desk keeps its own status")
 
 
 class WorkerConstantTests(unittest.TestCase):

@@ -144,6 +144,23 @@ def fact_gate_summary(cur, season: int, week: int) -> str | None:
     return f"{articles} articles written, {gated} fact-gated ({flagged} flagged)"
 
 
+def _saved_article(result) -> bool:
+    """True when an article job's result is a stored row: no `error` and an `article_id`.
+
+    `SwarmDispatcher._execute_agent` returns `article_id=None` and `error` set for a writer call that failed
+    (or a mock run, or `save_to_db=False`), and only a real saved insert gives it an id."""
+    return bool(result) and not result.get("error") and bool(result.get("article_id"))
+
+
+def _all_failed(jobs, results, dry_run: bool) -> bool:
+    """True when a live run planned articles for a desk and not one of them was saved.
+
+    A week whose every writer call failed would otherwise be recorded `published` with no article in the
+    database, and the next trigger would skip it for ever (the old unconditional `todo[...] = done`).
+    A dry run never saves, so it is exempt; a desk with no planned jobs has nothing to fail."""
+    return bool(not dry_run and jobs and not any(_saved_article(r) for r in results))
+
+
 def update_writer_relationships(conn_info: str, season: int, week: int) -> dict:
     """Weekly writer-bias upkeep (AGENT_WIRE_VOICE_PLAN §2.5): grade every season call the stored data can now
     decide, then apply last week's graded picks and calls to the writers' relationships; a season's first run
@@ -191,9 +208,12 @@ def run_weekly_swarm(
     when given, sets both pools — the back-compat knob the CLI's `--workers` and any older caller use.
 
     Each slate is skipped when it already exists (unless force). Returns {"season", "week", "status",
-    "national", "fantasy", "social"}: status is "published", "dry_run", "skipped_exists", "skipped_locked" or
-    "season_complete" for the run as a whole; national/fantasy/social give each part's own status
-    ("published", "dry_run", "skipped_exists", "not_requested", "no_fantasy_week").
+    "national", "fantasy", "social"}: status is "published", "dry_run", "skipped_exists", "skipped_locked",
+    "failed_no_articles" or "season_complete" for the run as a whole; national/fantasy/social give each part's
+    own status ("published", "dry_run", "skipped_exists", "not_requested", "no_fantasy_week",
+    "failed_no_articles"). A desk is `failed_no_articles` when it planned articles in a live run and not one was
+    saved (every writer call failed): the run reports that instead of `published`, so the week is retried rather
+    than recorded as done.
 
     Progress is logged and never silent (P8-17, newsroom/media_guard.py): stdout is line-buffered, each stage
     names itself, a heartbeat repeats the stage with its elapsed time every MU_MEDIA_HEARTBEAT_S (default 60 s),
@@ -334,12 +354,12 @@ def _run_weekly_swarm(
                     print(f"[Newsroom] Publishing Season {season} Week {week} {pending} articles"
                           f"{' (dry run)' if dry_run else ''}...")
                     beat.stage(f"articles: national + Mu Fantasy (Season {season} Week {week})")
-                    jobs = []
+                    nat = []
                     if todo["national"] is None:
                         brief = build_weekly_assignment_brief(conn_info, season=season, week=week)
-                        jobs += dispatcher.plan_weekly_national(brief, season, week)
-                    if todo["fantasy"] is None:
-                        jobs += dispatcher.plan_weekly_fantasy(season, week)
+                        nat = dispatcher.plan_weekly_national(brief, season, week)
+                    fan = dispatcher.plan_weekly_fantasy(season, week) if todo["fantasy"] is None else []
+                    jobs = nat + fan
                     if not dry_run and jobs:
                         # A short-lived connection of its own, so the sequence block is consumed once and the
                         # ids belong to this run; a dry run reserves nothing (it writes nothing).
@@ -348,22 +368,35 @@ def _run_weekly_swarm(
                             for job, feed_id in zip(jobs, reserve_feed_ids(ids_cur, len(jobs))):
                                 job.feed_id = feed_id
                             ids_conn.commit()
-                    run_article_jobs(
+                    results = run_article_jobs(
                         dispatcher, jobs, season=season, week=week, live=not dry_run,
                         model=model or DEFAULT_MODEL, save_to_db=not dry_run,
                         max_workers=article_workers,
                         should_requeue=lambda r: media_guard.is_rate_limit_text(r.get("error") or ""),
                     )
-                    # `todo[...]` keeps today's behaviour verbatim, including the unconditional national status.
+                    nat_results = results[:len(nat)]
+                    fan_results = results[len(nat):]
                     if todo["national"] is None:
-                        todo["national"] = done
+                        if _all_failed(nat, nat_results, dry_run):
+                            todo["national"] = "failed_no_articles"
+                            print(f"[Newsroom] National slate: 0 of {len(nat)} articles saved (every writer call "
+                                  f"failed); leaving the week unpublished so it is retried, not recorded as "
+                                  f"published.")
+                        else:
+                            todo["national"] = done
                         summary = fact_gate_summary(cur, season, week)
                         if summary:
                             print(f"[Newsroom] Fact gate: {summary}.")
                     else:
                         print(f"[Newsroom] National slate: {todo['national']}.")
                     if todo["fantasy"] is None:
-                        todo["fantasy"] = done
+                        if _all_failed(fan, fan_results, dry_run):
+                            todo["fantasy"] = "failed_no_articles"
+                            print(f"[Newsroom] Mu Fantasy slate: 0 of {len(fan)} articles saved (every writer call "
+                                  f"failed); leaving the week unpublished so it is retried, not recorded as "
+                                  f"published.")
+                        else:
+                            todo["fantasy"] = done
                     else:
                         print(f"[Newsroom] Fantasy slate: {todo['fantasy']}.")
 
@@ -421,7 +454,11 @@ def _run_weekly_swarm(
                     todo["social"] = done if res.get("status") in ("published", "dry_run") else res.get("status")
                 else:
                     print(f"[Newsroom] Agent Wire posts: {todo['social']}.")
-                return {**result, "status": done, **todo}
+                # A desk that planned articles and saved none is not a published week: say so in the run's
+                # own status, so the log and the caller's result never read `published` for an empty slate.
+                overall = "failed_no_articles" if any(
+                    todo[desk] == "failed_no_articles" for desk in ("national", "fantasy")) else done
+                return {**result, "status": overall, **todo}
             finally:
                 beat.stage(f"releasing the Week {week} advisory lock")
                 cur.execute("SELECT pg_advisory_unlock(%s, %s);", (ADVISORY_LOCK_NAMESPACE, season * 100 + week))

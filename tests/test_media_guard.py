@@ -391,11 +391,13 @@ class MediaRunProgressTests(unittest.TestCase):
             def __init__(self, debug_mode=False):
                 statements.append("dispatcher")
 
-            def dispatch_weekly_national(self, brief, **kw):
+            def plan_weekly_national(self, brief, season, week, article_count=None):
                 statements.append("national")
+                return []
 
-            def dispatch_weekly_fantasy(self, season, week, **kw):
+            def plan_weekly_fantasy(self, season, week):
                 statements.append("fantasy")
+                return []
 
         def summaries(*a, **kw):
             out.lines.append("[test] summaries called")      # where the log says the stage is
@@ -420,7 +422,7 @@ class MediaRunProgressTests(unittest.TestCase):
             res = self._run(out)
         self.assertEqual(res["status"], "published")
         self.assertIn("[Newsroom] stage: agent season summaries (through Week 1)", out.text)
-        self.assertIn("[Newsroom] stage: national slate: writing the articles (Season 2026 Week 2)", out.text)
+        self.assertIn("[Newsroom] stage: articles: national + Mu Fantasy (Season 2026 Week 2)", out.text)
         self.assertIn("[Newsroom] stage: Agent Wire posts (Season 2026 Week 2)", out.text)
         self.assertRegex(out.text, r"\[Newsroom\] weekly media run finished in \d+\.\d+s: season 2026, week 2")
 
