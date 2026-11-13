@@ -404,7 +404,8 @@ def trade_assets(abbr: str, thread_id: int):
         if gm_team_id is None:
             raise HTTPException(409, "this conversation has no GM team")
         try:
-            out = gm_negotiation.team_assets(cur, team[1], gm_team_id)
+            out = gm_negotiation.team_assets(cur, team[1], gm_team_id,
+                                             ignore_proposal=state.get("proposal_id"))
         except FrontOfficeError as e:
             raise HTTPException(e.status, e.message) from None
         other = next((k for k in (out.get("teams") or {}) if k != team[1]), None)

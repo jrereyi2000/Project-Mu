@@ -158,8 +158,11 @@ def _legs(cur, user_abbr, gm_team_id, payload):
     gm_abbr = _abbr(cur, gm_team_id)
     if gm_abbr is None:
         raise InboxError(400, "that team's GM isn't in the league")
+    assets = payload.get("assets")
+    if assets is not None and not isinstance(assets, list):
+        raise InboxError(400, "assets must be a list of trade legs")
     raw = []
-    for a in payload.get("assets") or []:
+    for a in assets or []:
         if not isinstance(a, dict):
             raise InboxError(400, "each trade asset needs a type")
         frm, to = _leg_direction(cur, a, user_abbr, gm_abbr)
@@ -176,9 +179,13 @@ def _legs(cur, user_abbr, gm_team_id, payload):
                 rnd = int(a["round"])
             except (TypeError, ValueError):
                 raise InboxError(400, "a pick needs a season and a round") from None
+            orig = a.get("original_team")
+            orig_abbr = _team_abbr(cur, orig)
+            if orig not in (None, "") and orig_abbr is None:
+                # A typo used to resolve to the sending team, so "XXX 2027 R5" silently became CAR's own pick.
+                raise InboxError(400, f"unknown original team {orig!r}")
             raw.append({"type": "PICK", "draft_season": season, "round": rnd,
-                        "original_team": _team_abbr(cur, a.get("original_team")) or frm,
-                        "from": frm, "to": to})
+                        "original_team": orig_abbr or frm, "from": frm, "to": to})
         else:
             raise InboxError(400, f"unknown trade asset type {kind!r}")
     for pid in payload.get("players") or []:
@@ -192,8 +199,12 @@ def _legs(cur, user_abbr, gm_team_id, payload):
             rnd = int(pick["round"])
         except (TypeError, ValueError):
             raise InboxError(400, "a pick needs a season and a round") from None
+        orig = pick.get("original_team")
+        orig_abbr = _team_abbr(cur, orig)
+        if orig not in (None, "") and orig_abbr is None:
+            raise InboxError(400, f"unknown original team {orig!r}")
         raw.append({"type": "PICK", "draft_season": season, "round": rnd,
-                    "original_team": _team_abbr(cur, pick.get("original_team")) or user_abbr,
+                    "original_team": orig_abbr or user_abbr,
                     "from": user_abbr, "to": gm_abbr})
     return raw
 
@@ -460,7 +471,8 @@ def act(cur, thread, option_id, payload, note):
         nid = state.get("negotiation_id")
         if nid is None or not state.get("counter"):
             raise InboxError(409, "there's no counter-offer on the table")
-        res = _engine_call(_negotiation().accept_counter, cur, nid, timeout=_llm_budget())
+        res = _engine_call(_negotiation().accept_counter, cur, nid, timeout=_llm_budget(),
+                           ignore_proposal=state.get("proposal_id"))
         intent, facts, new_state = _from_result(cur, res, state, user)
         _leak_after(cur, res, thread, new_state)
         facts["gm"] = thread.get("counterpart_name") or facts.get("gm")
@@ -475,12 +487,16 @@ def act(cur, thread, option_id, payload, note):
         if not legs:
             raise InboxError(400, "an offer needs at least one player or pick")
         nid = state.get("negotiation_id")
+        # The proposal the talk was opened from is still PROPOSED, so it books its own assets: pass them through as
+        # `ignore_booking`, or the inbox's seeded default is always refused on `booking` (N1, M-1067).
+        ignore = state.get("proposal_id")
         if nid is None:
             res = _engine_call(_negotiation().open_negotiation, cur, user, _abbr(cur, gm_team_id), legs, note,
-                               timeout=_llm_budget(), history=_thread_history(cur, thread))
+                               timeout=_llm_budget(), history=_thread_history(cur, thread),
+                               ignore_proposal=ignore)
         else:
             res = _engine_call(_negotiation().offer, cur, nid, legs, note, timeout=_llm_budget(),
-                               history=_thread_history(cur, thread))
+                               history=_thread_history(cur, thread), ignore_proposal=ignore)
         intent, facts, new_state = _from_result(cur, res, state, user)
         _leak_after(cur, res, thread, new_state)
         facts["gm"] = thread.get("counterpart_name") or facts.get("gm")
@@ -545,7 +561,8 @@ def draft(cur, thread, text, llm=None):
     if user is None or gm_team_id is None:
         return None
     try:
-        assets = _negotiation().team_assets(cur, user, _abbr(cur, gm_team_id))
+        assets = _negotiation().team_assets(cur, user, _abbr(cur, gm_team_id),
+                                            ignore_proposal=state.get("proposal_id"))
         mine = (assets.get("teams") or {}).get(user) or {}
     except Exception:
         return None

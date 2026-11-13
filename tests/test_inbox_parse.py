@@ -75,3 +75,16 @@ def test_summaries():
         "Propose: direction rebuild, emphasis defense"
     assert parse.draft_summary("END_TALKS", {}) == "End talks"
     assert parse.money(750_000) == "$750K"
+
+
+def test_a_trade_package_reads_as_legs_not_a_dict_repr():
+    """N4 (M-1067): JR's thread line (and the writer's history) was a raw Python repr of the two-sided payload."""
+    line = parse.draft_summary("MAKE_OFFER", {"assets": [
+        {"type": "PICK", "draft_season": 2027, "round": 4, "original_team": "CAR", "from": "CAR", "to": "ATL"},
+        {"type": "PLAYER", "player_id": 1989, "from": "ATL", "to": "CAR"}]})
+    assert line == "Offer: CAR sends 2027 R4 (CAR); ATL sends player 1989"
+    assert "{" not in line and "'" not in line
+    assert parse.draft_summary("OPEN_TALKS", {"assets": [
+        {"type": "PLAYER", "player_id": 304, "from": "CAR", "to": "SEA"}]}) == "Offer: CAR sends player 304"
+    # An unreadable package still falls back to the label, never to a repr.
+    assert parse.draft_summary("MAKE_OFFER", {"assets": ["nope"]}) == "Offer"

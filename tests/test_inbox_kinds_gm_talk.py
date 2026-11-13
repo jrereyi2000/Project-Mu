@@ -186,7 +186,8 @@ def test_options_inbound_and_in_talks(cur):
 def test_open_talks_calls_open_negotiation_and_uses_the_engine_message(cur, monkeypatch):
     calls = []
 
-    def fake_open(c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None):
+    def fake_open(c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+                  ignore_proposal=None):
         calls.append((user, gm, assets, note, llm, timeout))
         return negotiation("COUNTER")
 
@@ -211,7 +212,8 @@ def test_a_two_sided_assets_payload_reaches_the_engine_with_both_sides(cur, monk
     `assets` form carries from/to on each leg and the engine receives both clubs' sides."""
     calls = []
 
-    def fake_open(c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None):
+    def fake_open(c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+                  ignore_proposal=None):
         calls.append((user, gm, assets, note))
         return negotiation("ACCEPT", status="AGREED", proposal_id=88)
 
@@ -259,7 +261,8 @@ def test_the_offer_form_is_seeded_from_the_last_package(cur):
 
 def test_the_next_offer_form_remembers_the_package_just_offered(cur, monkeypatch):
     monkeypatch.setattr(gm_negotiation, "open_negotiation",
-                        lambda c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None:
+                        lambda c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+                        ignore_proposal=None:
                         negotiation("COUNTER"))
     t = make_thread(cur)
     legs = [{"type": "PLAYER", "player_id": 101, "from": "CAR", "to": "ATL"},
@@ -280,7 +283,8 @@ def test_the_kind_calls_the_real_engine_signatures():
 
 def test_open_talks_with_a_note_asks_for_a_judgment(cur, monkeypatch):
     monkeypatch.setattr(gm_negotiation, "open_negotiation",
-                        lambda c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None:
+                        lambda c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+                        ignore_proposal=None:
                         negotiation("REJECT"))
     t = make_thread(cur)
     r = gm_talk.act(cur, t, "OPEN_TALKS", {"players": [101]}, "We're not moving Legette cheap.")
@@ -289,12 +293,14 @@ def test_open_talks_with_a_note_asks_for_a_judgment(cur, monkeypatch):
 
 def test_a_walk_away_closes_but_a_reject_stays_open(cur, monkeypatch):
     monkeypatch.setattr(gm_negotiation, "open_negotiation",
-                        lambda c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None:
+                        lambda c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+                        ignore_proposal=None:
                         negotiation("WALK_AWAY", status="WALKED_AWAY"))
     r = gm_talk.act(cur, make_thread(cur), "OPEN_TALKS", {"players": [101]}, None)
     assert r.close is True and r.intent == "WALK_AWAY"
     monkeypatch.setattr(gm_negotiation, "open_negotiation",
-                        lambda c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None:
+                        lambda c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+                        ignore_proposal=None:
                         negotiation("REJECT"))
     r = gm_talk.act(cur, make_thread(cur, source_ref="gm_talk:proposal:78"), "OPEN_TALKS", {"players": [101]}, None)
     assert r.close is False and r.intent == "REJECT"
@@ -303,7 +309,8 @@ def test_a_walk_away_closes_but_a_reject_stays_open(cur, monkeypatch):
 def test_make_offer_calls_offer_with_the_negotiation_id(cur, monkeypatch):
     calls = []
 
-    def fake_offer(c, nid, assets, note=None, llm=None, timeout=None, posture=None, history=None):
+    def fake_offer(c, nid, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+                   ignore_proposal=None):
         calls.append((nid, assets, note, timeout))
         return negotiation("ACCEPT", status="AGREED", proposal_id=88)
 
@@ -320,13 +327,96 @@ def test_make_offer_calls_offer_with_the_negotiation_id(cur, monkeypatch):
 def test_accept_counter_calls_accept_counter(cur, monkeypatch):
     calls = []
     monkeypatch.setattr(gm_negotiation, "accept_counter",
-                        lambda c, nid, llm=None, timeout=None, posture=None:
-                        calls.append((nid, timeout)) or negotiation("ACCEPT", status="AGREED", proposal_id=88))
-    t = make_thread(cur, state={"gm_team_id": 2, "negotiation_id": 5, "phase": "TALKS",
-                                "counter": {"assets": [], "turn_no": 2}},
-                    source_ref="gm_talk:start:CAR:ATL")
+                        lambda c, nid, llm=None, timeout=None, posture=None, ignore_proposal=None:
+                        calls.append((nid, timeout, ignore_proposal)) or
+                        negotiation("ACCEPT", status="AGREED", proposal_id=88))
+    t = make_thread(cur, state={"proposal_id": 77, "gm_team_id": 2, "negotiation_id": 5, "phase": "TALKS",
+                                "counter": {"assets": [], "turn_no": 2}})
     r = gm_talk.act(cur, t, "ACCEPT_COUNTER", {}, None)
-    assert calls == [(5, voice.INBOX_LLM_BUDGET_S)] and r.close is True and r.intent == "AGREED"
+    assert calls == [(5, voice.INBOX_LLM_BUDGET_S, 77)] and r.close is True and r.intent == "AGREED"
+
+
+# ------------------------------------------------------- the linked proposal (N1, M-1067) ---
+# An inbound TRADE_INTEREST thread's proposal books its own assets, so the seeded default used to be refused on
+# `booking`. The kind passes the thread's proposal id through as the engine's `ignore_proposal`.
+
+
+def test_a_started_talk_passes_no_linked_proposal(cur, monkeypatch):
+    seen = {}
+
+    def fake_open(c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+                  ignore_proposal=None):
+        seen["ignore"] = ignore_proposal
+        return negotiation("COUNTER")
+
+    monkeypatch.setattr(gm_negotiation, "open_negotiation", fake_open)
+    t = make_thread(cur, state={"gm_team_id": 2, "phase": "TALKS"}, source_ref="gm_talk:start:CAR:ATL")
+    gm_talk.act(cur, t, "OPEN_TALKS", {"players": [101]}, None)
+    assert seen["ignore"] is None
+
+
+def test_open_talks_passes_the_inbound_proposal_as_the_ignore_set(cur, monkeypatch):
+    seen = {}
+
+    def fake_open(c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+                  ignore_proposal=None):
+        seen["ignore"] = ignore_proposal
+        return negotiation("ACCEPT", status="AGREED", proposal_id=88)
+
+    monkeypatch.setattr(gm_negotiation, "open_negotiation", fake_open)
+    t = make_thread(cur)                                  # the scan's state: proposal_id 77, package seeded
+    r = gm_talk.act(cur, t, "OPEN_TALKS", {"assets": [{"type": "PICK", "draft_season": 2027, "round": 2,
+                                                       "original_team": "CAR", "from": "CAR", "to": "ATL"}]}, None)
+    assert seen["ignore"] == 77 and r.intent == "AGREED"
+
+
+def test_a_later_offer_keeps_ignoring_the_same_proposal(cur, monkeypatch):
+    seen = {}
+
+    def fake_offer(c, nid, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+                   ignore_proposal=None):
+        seen["ignore"] = ignore_proposal
+        return negotiation("COUNTER")
+
+    monkeypatch.setattr(gm_negotiation, "offer", fake_offer)
+    t = make_thread(cur, state={"proposal_id": 77, "gm_team_id": 2, "negotiation_id": 5, "phase": "TALKS"})
+    gm_talk.act(cur, t, "MAKE_OFFER", {"players": [101]}, None)
+    assert seen["ignore"] == 77
+
+
+# ------------------------------------------------------------------- payload shape (nits) ---
+
+def test_assets_as_an_object_is_a_400_not_a_key_iteration(cur):
+    """`{"assets": {...}}` used to iterate the dict's keys and answer "each trade asset needs a type"."""
+    with pytest.raises(InboxError) as e:
+        gm_talk.act(cur, make_thread(cur), "OPEN_TALKS", {"assets": {"type": "PLAYER", "player_id": 101}}, None)
+    assert e.value.status == 400 and "list of trade legs" in e.value.message
+
+
+def test_an_unknown_pick_original_team_is_a_400(cur):
+    """A typo used to become the sending team's own pick (XXX 2027 R5 was silently CAR's)."""
+    with pytest.raises(InboxError) as e:
+        gm_talk.act(cur, make_thread(cur), "OPEN_TALKS",
+                    {"assets": [{"type": "PICK", "draft_season": 2027, "round": 5, "original_team": "XXX",
+                                 "from": "CAR", "to": "ATL"}]}, None)
+    assert e.value.status == 400 and "unknown original team" in e.value.message
+
+
+def test_jr_line_names_the_legs_not_a_dict_repr(cur, monkeypatch):
+    """N4: JR's stored line (and the writer's history) was "Make offer: assets [{'type': 'PICK', ...}]"."""
+    monkeypatch.setattr(gm_negotiation, "open_negotiation",
+                        lambda c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+                        ignore_proposal=None: negotiation("COUNTER"))
+    actors.take_control(cur, "CAR", "GM", "10")
+    t = make_thread(cur)
+    voice.exchange(cur, gm_talk, t["id"], "OPEN_TALKS",
+                   {"assets": [{"type": "PICK", "draft_season": 2027, "round": 6, "original_team": "CAR",
+                                "from": "CAR", "to": "ATL"},
+                               {"type": "PLAYER", "player_id": 1989, "from": "ATL", "to": "CAR"}]},
+                   note=None, llm=None)
+    jr = store.messages(cur, t["id"])[0]
+    assert jr["author"] == "JR" and jr["body"] == "Offer: CAR sends 2027 R6 (CAR); ATL sends player 1989"
+    assert "{" not in jr["body"]
 
 
 def test_accept_counter_without_a_counter_is_409(cur):
@@ -355,7 +445,8 @@ def test_not_interested_rejects_the_proposal(cur, monkeypatch):
 
 
 def test_mismatch_text_comes_through(cur, monkeypatch):
-    def refuse(c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None):
+    def refuse(c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+               ignore_proposal=None):
         raise front_office.FrontOfficeError(400, "you don't control CAR (tick JR controls on the Front Office card)")
     monkeypatch.setattr(gm_negotiation, "open_negotiation", refuse)
     t = make_thread(cur)
@@ -374,7 +465,7 @@ def test_an_offer_needs_an_asset(cur):
 # ------------------------------------------------------------------------------------------------- draft ---
 
 def test_draft_matches_players_and_picks_from_team_assets(cur, monkeypatch):
-    monkeypatch.setattr(gm_negotiation, "team_assets", lambda c, user, gm: {"teams": {
+    monkeypatch.setattr(gm_negotiation, "team_assets", lambda c, user, gm, ignore_proposal=None: {"teams": {
         "CAR": {"players": [{"player_id": 101, "name": "Xavier Legette", "pos": "WR", "tradeable": True},
                             {"player_id": 100, "name": "Bryce Young", "pos": "QB", "tradeable": False}],
                 "picks": [{"draft_season": 2027, "round": 2, "original_team": "CAR", "label": "2027 R2 (CAR)",
@@ -389,7 +480,7 @@ def test_draft_matches_players_and_picks_from_team_assets(cur, monkeypatch):
 
 
 def test_draft_with_nothing_recognisable_is_none(cur, monkeypatch):
-    monkeypatch.setattr(gm_negotiation, "team_assets", lambda c, user, gm: {"teams": {"CAR": {"players": [],
+    monkeypatch.setattr(gm_negotiation, "team_assets", lambda c, user, gm, ignore_proposal=None: {"teams": {"CAR": {"players": [],
                                                                                            "picks": []}}})
     assert gm_talk.draft(cur, make_thread(cur), "what do you think?") is None
 
@@ -423,7 +514,8 @@ def test_a_leak_draw_runs_after_every_gm_turn_and_never_speaks(cur, monkeypatch)
     monkeypatch.setattr("engines.gm_talks.leak_events", draw)
     monkeypatch.setattr(gm_negotiation, "_books", lambda c: ({}, None))
     monkeypatch.setattr(gm_negotiation, "offer",
-                        lambda c, nid, assets, note=None, llm=None, timeout=None, posture=None, history=None:
+                        lambda c, nid, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+                        ignore_proposal=None:
                         negotiation("COUNTER"))
     t = make_thread(cur, state={"gm_team_id": 2, "negotiation_id": 5, "phase": "TALKS"},
                     source_ref="gm_talk:start:CAR:ATL")
@@ -439,7 +531,8 @@ def test_agreed_reply_names_the_queued_pending_move(cur, monkeypatch):
     cur.execute("INSERT INTO franchise_pending_moves (id, team_id, kind, payload, status) "
                 "VALUES (44, 1, 'TRADE', '{\"proposal_id\": 88}', 'PENDING')")
     monkeypatch.setattr(gm_negotiation, "offer",
-                        lambda c, nid, assets, note=None, llm=None, timeout=None, posture=None, history=None:
+                        lambda c, nid, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+                        ignore_proposal=None:
                         negotiation("ACCEPT", status="AGREED", proposal_id=88))
     t = make_thread(cur, state={"gm_team_id": 2, "negotiation_id": 5, "phase": "TALKS"},
                     source_ref="gm_talk:start:CAR:ATL")
@@ -453,7 +546,8 @@ def test_agreed_reply_names_the_queued_pending_move(cur, monkeypatch):
 def test_exchange_stores_the_engine_message_and_no_judgment_without_a_note(cur, monkeypatch):
     actors.take_control(cur, "CAR", "GM", "10")
     monkeypatch.setattr(gm_negotiation, "open_negotiation",
-                        lambda c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None:
+                        lambda c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+                        ignore_proposal=None:
                         negotiation("COUNTER"))
     t = make_thread(cur)
     out = voice.exchange(cur, gm_talk, t["id"], "OPEN_TALKS", {"players": [101]}, note=None, llm=None)
@@ -499,7 +593,8 @@ def test_the_writer_sees_the_threads_last_lines(cur, monkeypatch):
     """The writer's history was JR's note alone, so the GM could repeat himself on every turn."""
     seen = {}
 
-    def fake_offer(c, nid, assets, note=None, llm=None, timeout=None, posture=None, history=None):
+    def fake_offer(c, nid, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+                   ignore_proposal=None):
         seen["history"] = list(history or [])
         return negotiation("COUNTER")
 

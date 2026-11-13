@@ -1,4 +1,9 @@
-"""Trade negotiations with the GM agents (engines/gm_negotiation.py). Synthetic books: no database."""
+"""Trade negotiations with the GM agents (engines/gm_negotiation.py). Synthetic books: no database, except the
+real-Postgres section at the end, which runs on the repo's isolated integration clone (never a live database)."""
+import os
+
+import pytest
+
 from engines import gm_negotiation as gn
 from engines import gm_trade_engine as ge
 from tests.test_gm_trade_engine import FITS, STAR, books, deal, make_player, pk, pl, star_books
@@ -298,7 +303,7 @@ def test_agree_queues_one_trade_pending_move(monkeypatch):
     calls = []
     from engines import gm_talks as gt
     monkeypatch.setattr(gt, "queue_trade_move", lambda cur, pid: calls.append(pid))
-    monkeypatch.setattr(ge, "check_legality", lambda d, b, valuer=None: {})
+    monkeypatch.setattr(ge, "check_legality", lambda d, b, valuer=None, ignore_booking=(): {})
     monkeypatch.setattr(ge, "rationale_for", lambda b, d, llm: {"rationale_a": "", "rationale_b": "",
                                                                 "headline": "", "source": "TEMPLATE"})
     monkeypatch.setattr(ge, "release_flags", lambda checks, b: [])
@@ -357,3 +362,148 @@ def test_rival_contender_counter_demands_higher_package():
     assert not any(one_round_earlier(c) for c in co)         # off the untaxed ladder
     package = lambda c: sum(vr.league(x) for x in c["assets"])
     assert package(cr[0]) >= package(co[0])                  # the rival's ask is the bigger package
+
+
+# ------------------------------------------------- real Postgres (M-1067 N1/N2) ----
+# The inbox tests run on the SQLite fake with the engine patched; these three pin on the integration database
+# (conftest clones it as madden_test, never the live one) what the fake cannot: real `gm_trade_assets` rows that
+# book their own package, real books, and the TRADE move the league office writes. Every one rolls back.
+
+
+@pytest.fixture
+def live_pg():
+    """A cursor on the isolated integration database, rolled back afterwards (no row survives the test)."""
+    dsn = os.environ.get("DATABASE_URL")
+    if not dsn:
+        pytest.skip("no integration database")
+    import psycopg
+    conn = psycopg.connect(dsn)
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT to_regclass('gm_trade_negotiations'), to_regclass('gm_trade_assets'), "
+                    "to_regclass('franchise_pending_moves'), to_regclass('gm_team_settings')")
+        if not all(cur.fetchone()):
+            pytest.skip("the integration database has no trade-talk tables")
+        yield cur
+    finally:
+        conn.rollback()
+        cur.close()
+        conn.close()
+
+
+def live_world(cur, monkeypatch):
+    """(user, gm, books, valuer, legs, player, pick) from this database: two teams with GMs, the first marked as JR's
+    through `controlled_team_ids`, its real books, and a legal two-sided package — the user's own pick for the GM's
+    cheapest tradeable player — that clears the GM's floor even at the largest reserve (so he accepts)."""
+    from engines import front_office
+    b, v = gn._books(cur)
+    teams = [t for t in sorted(b["teams"]) if b["gm"].get(t)]
+    if len(teams) < 2:
+        pytest.skip("the integration database has fewer than two GMs")
+    user, gm = teams[0], teams[1]
+    monkeypatch.setattr(front_office, "controlled_team_ids", lambda c: {user})   # the registry isn't in play here
+    b, v = gn._books(cur)                                                        # re-read with JR's team set
+    picks = [k for k in sorted(b["picks"]) if b["picks"][k] == user]
+    players = sorted((p for p in b["roster"].get(gm, [])
+                      if b["players"][p]["ovr"]
+                      and ge.tv.tradeable(b["players"][p], b["injured"], b["acquired"], b["value_season"],
+                                          b["window"] == "IN_SEASON")[0]),
+                     key=lambda p: b["players"][p]["ovr"])
+    for pick in picks:
+        for pid in players:
+            legs = [{"type": "PICK", "draft_season": pick[0], "round": pick[1],
+                     "original_team": ge.abbr(b, pick[2]), "from": ge.abbr(b, user), "to": ge.abbr(b, gm)},
+                    {"type": "PLAYER", "player_id": pid, "from": ge.abbr(b, gm), "to": ge.abbr(b, user)}]
+            d = {"a": user, "b": gm,
+                 "assets": [{"type": "PICK", "pick": pick, "from": user, "to": gm},
+                            {"type": "PLAYER", "player_id": pid, "from": gm, "to": user}]}
+            if ge.legal(ge.check_legality(d, b, None)) and \
+                    gn.surpluses(d, v, user)[1] >= gn.gm_floor(b, d, gm, gn.RESERVE_MAX):
+                return user, gm, b, v, legs, pid, pick
+    pytest.skip("this database has no legal package that clears the GM's floor")
+
+
+@pytest.mark.integration
+def test_the_seeded_offer_of_an_inbound_proposal_gets_past_booking(live_pg, monkeypatch):
+    """N1 (M-1067): the proposal a TRADE_INTEREST thread is opened from is still PROPOSED, so the engine books its
+    own assets and the form's seeded default was always refused on `booking`. The linked proposal's keys are passed
+    as `ignore_booking`: the same package now reaches the GM, and the form shows its assets as free."""
+    cur = live_pg
+    user, gm, b, v, legs, pid_player, pick = live_world(cur, monkeypatch)
+    deal = {"a": user, "b": gm, "assets": gn._engine_assets(cur, b, user, gm, legs)}
+    checks = ge.check_legality(deal, b, None)
+    assert ge.legal(checks)
+    proposal = ge.store(cur, b, dict(deal, legality=checks), v,
+                        {"rationale_a": "a", "rationale_b": "b", "headline": "h", "source": "TEMPLATE"},
+                        ["test"], origin="ENGINE", status="PROPOSED", trigger="USER")
+    assert proposal
+    b2, v2 = gn._books(cur)
+    # The parent behaviour, pinned: the proposal books its own package.
+    assert gn.judge(b2, v2, deal, user, gm, 0)["checks"]["booking"]["ok"] is False
+    ignore = gn._ignore_keys(cur, proposal)
+    assert ignore == {ge.asset_key(x) for x in deal["assets"]}
+    assert gn.judge(b2, v2, deal, user, gm, 0, ignore)["checks"]["booking"]["ok"] is True
+    # The form half: those legs are tickable, not "in an open proposal" / booked.
+    form = gn.team_assets(cur, ge.abbr(b, user), ge.abbr(b, gm), ignore_proposal=proposal)
+    booked = gn.team_assets(cur, ge.abbr(b, user), ge.abbr(b, gm))
+    mine = next(p for p in form["teams"][ge.abbr(b, gm)]["players"] if p["player_id"] == pid_player)
+    assert mine["tradeable"] is True and mine["why_not"] in (None, "")
+    assert next(p for p in booked["teams"][ge.abbr(b, gm)]["players"]
+                if p["player_id"] == pid_player)["tradeable"] is False
+    assert next(k for k in form["teams"][ge.abbr(b, user)]["picks"]
+                if (k["draft_season"], k["round"]) == (pick[0], pick[1]))["booked"] is False
+    assert next(k for k in booked["teams"][ge.abbr(b, user)]["picks"]
+                if (k["draft_season"], k["round"]) == (pick[0], pick[1]))["booked"] is True
+    # The seeded default itself: no booking refusal, and the GM answers it.
+    res = gn.open_negotiation(cur, ge.abbr(b, user), ge.abbr(b, gm), legs, ignore_proposal=proposal)
+    assert res["status"] == "AGREED"
+    assert all("booking" not in (t["failed_checks"] or {}) for t in res["turns"])
+
+
+@pytest.mark.integration
+def test_a_leg_from_the_wrong_owner_is_a_400_and_costs_no_patience(live_pg, monkeypatch):
+    """N2 (M-1067): a player or pick not on the team its leg says it leaves was a GM turn with a refusal on the
+    table, which spent patience. It is refused before any turn is written."""
+    cur = live_pg
+    user, gm, b, v, legs, pid_player, pick = live_world(cur, monkeypatch)
+    season, week, window = ge.league_window(cur)
+    cur.execute("""INSERT INTO gm_trade_negotiations (season, week, trade_window, user_team_id, gm_team_id,
+                       patience, patience_left) VALUES (%s, %s, %s, %s, %s, 4, 4) RETURNING id""",
+                (season, week, window, user, gm))
+    nid = cur.fetchone()[0]
+    # The GM's own player, sent as if he were JR's.
+    wrong_player = [{"type": "PLAYER", "player_id": pid_player, "from": ge.abbr(b, user), "to": ge.abbr(b, gm)}]
+    with pytest.raises(Exception) as e:
+        gn.offer(cur, nid, wrong_player)
+    assert getattr(e.value, "status", None) == 400 and "isn't on" in e.value.message
+    # A pick a third team owns, sent as JR's.
+    third = next((k for k in sorted(b["picks"]) if b["picks"][k] not in (user, gm)), None)
+    if third is not None:
+        wrong_pick = [{"type": "PICK", "draft_season": third[0], "round": third[1],
+                       "original_team": ge.abbr(b, third[2]), "from": ge.abbr(b, user), "to": ge.abbr(b, gm)}]
+        with pytest.raises(Exception) as e2:
+            gn.offer(cur, nid, wrong_pick)
+        assert getattr(e2.value, "status", None) == 400 and "isn't owned by" in e2.value.message
+    cur.execute("""SELECT patience_left, (SELECT count(*) FROM gm_trade_negotiation_turns
+                                          WHERE negotiation_id = %s)
+                   FROM gm_trade_negotiations WHERE id = %s""", (nid, nid))
+    assert cur.fetchone() == (4, 0)                     # no turn written, no patience spent
+
+
+@pytest.mark.integration
+def test_an_accepted_deal_queues_exactly_one_trade_move(live_pg, monkeypatch):
+    """P8-16 F1 on real Postgres: the accepted deal is one APPROVED proposal and exactly one TRADE move."""
+    cur = live_pg
+    user, gm, b, v, legs, pid_player, pick = live_world(cur, monkeypatch)
+    res = gn.open_negotiation(cur, ge.abbr(b, user), ge.abbr(b, gm), legs)
+    if res["status"] != "AGREED" and res.get("on_table"):
+        res = gn.accept_counter(cur, res["id"])
+    assert res["status"] == "AGREED" and res["proposal_id"]
+    cur.execute("""SELECT count(*) FROM franchise_pending_moves
+                   WHERE kind = 'TRADE' AND payload->>'proposal_id' = %s""", (str(res["proposal_id"]),))
+    assert cur.fetchone()[0] == 1
+    cur.execute("SELECT status, flags, team_a_id, team_b_id FROM gm_trade_proposals WHERE id = %s",
+                (res["proposal_id"],))
+    status, flags, team_a, team_b = cur.fetchone()
+    assert status == "APPROVED" and f"negotiated:{res['id']}" in flags
+    assert {team_a, team_b} == {user, gm}

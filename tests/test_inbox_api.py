@@ -451,6 +451,26 @@ def test_start_opens_a_conversation(db, client):
     assert thread["season"] == 2026 and thread["week"] == 5
 
 
+def test_trade_assets_ignores_the_proposal_the_talk_came_from(db, client, monkeypatch):
+    """N1 (M-1067): the checklist for an inbound talk passes the linked proposal, so its own legs are not marked
+    "in an open proposal" / booked and the seeded default can be sent."""
+    from engines import gm_negotiation
+    control(db)
+    seen = {}
+
+    def fake_assets(c, user, gm, ignore_proposal=None):
+        seen.update(user=user, gm=gm, ignore=ignore_proposal)
+        return {"window": "IN_SEASON", "week": 5, "teams": {"CAR": {}, "ATL": {}}}
+
+    monkeypatch.setattr(gm_negotiation, "team_assets", fake_assets)
+    tid = make_thread(db, kind="GM_TALK", counterpart_type="gm", counterpart_id="20",
+                      counterpart_name="Terry Fontenot", source_ref="gm_talk:proposal:77",
+                      state={"proposal_id": 77, "gm_team_id": 2, "phase": "INBOUND"})
+    r = client.get(f"/api/franchise/CAR/inbox/{tid}/trade-assets")
+    assert r.status_code == 200, r.text
+    assert seen == {"user": "CAR", "gm": 2, "ignore": 77}
+
+
 def test_start_with_assets_makes_the_opening_offer(db, client, monkeypatch):
     """P8-16 F1/F1-2: the ticked package is the first offer, in one POST and one model call, as turn 1 of the
     negotiation (JR OFFER) and the GM's answer; a second talk with the same GM still 409s."""
@@ -459,7 +479,8 @@ def test_start_with_assets_makes_the_opening_offer(db, client, monkeypatch):
     calls = []
     counter = [{"type": "PLAYER", "player_id": 200, "from": "ATL", "to": "CAR"}]
 
-    def fake_open(c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None):
+    def fake_open(c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None,
+                  ignore_proposal=None):
         calls.append((user, gm, assets, note))
         return {"id": 5, "season": 2026, "week": 5, "status": "OPEN", "proposal_id": None,
                 "turns": [{"turn_no": 1, "actor": "JR", "action": "OFFER", "assets": assets, "message": None},

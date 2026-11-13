@@ -163,6 +163,21 @@ def draft_summary(option_id, payload):
         parts = [f"{k.replace('_', ' ')} {str(p[k]).lower()}" for k in ("direction", "emphasis", "playing_time")
                  if p.get(k)]
         return "Propose: " + ", ".join(parts)
+    if isinstance(p.get("assets"), list):
+        # GM_TALK's two-sided package (N4, M-1067): a raw dict repr used to be JR's thread line and the writer's
+        # history. The legs carry no names (only ids), so the line says which club sends what.
+        verb = "Offer" if option_id in (None, "MAKE_OFFER", "OPEN_TALKS") else \
+            (option_id or "Message").replace("_", " ").capitalize()
+        legs = []
+        for a in p["assets"]:
+            if not isinstance(a, dict) or not a.get("from") or not a.get("to"):
+                continue
+            if str(a.get("type") or "PLAYER").upper() == "PICK":
+                what = f"{a.get('draft_season')} R{a.get('round')} ({a.get('original_team') or a['from']})"
+            else:
+                what = f"player {a.get('player_id')}"
+            legs.append(f"{a['from']} sends {what}")
+        return f"{verb}: " + "; ".join(legs) if legs else verb
     label = (option_id or "Message").replace("_", " ").capitalize()
     if not p:
         return label
