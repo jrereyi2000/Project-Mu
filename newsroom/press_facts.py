@@ -861,6 +861,9 @@ class _CheckContext:
             for p in t.get("players") or []:
                 self._register_person(p.get("name"), {"kind": "player", "team": t, "player": p,
                                                       "name": p.get("name")})
+        # A first name is a usable stat subject only when it names exactly one person on the sheet, so two Joshes
+        # fall back to their full names instead of being checked against whichever Josh was registered first.
+        self.person_by_first = self._first_names()
 
         self.known_names = set()
         for name in sheet.get("names") or []:
@@ -880,6 +883,12 @@ class _CheckContext:
         self.place_terms |= {_norm(t) for t in NFL_TEAMS} | {_norm(t) for t in FOOTBALL_PHRASES}
         self.place_terms |= set(self.team_terms)
 
+        self.record_pairs = set()
+        for t in self.teams:
+            for record in (t.get("record_before"), t.get("record_after")):
+                if record:
+                    self.record_pairs.add(str(record))
+
         self.person_pattern, self.person_map = self._person_matcher()
         self.team_pattern, self.team_map = self._team_matcher()
 
@@ -891,6 +900,16 @@ class _CheckContext:
         if len(last) >= 3:
             self.person_by_last.setdefault(last, subject)
 
+    def _first_names(self):
+        """{first name: subject} for first names exactly one person on the sheet has (plan §2.4, S4)."""
+        by_first = {}
+        for norm, subject in self.person_by_norm.items():
+            parts = norm.split()
+            if len(parts) < 2:
+                continue
+            by_first.setdefault(parts[0], []).append(subject)
+        return {first: subjects[0] for first, subjects in by_first.items() if len(subjects) == 1}
+
     def _person_matcher(self):
         names = {}
         for norm, subject in self.person_by_norm.items():
@@ -898,6 +917,8 @@ class _CheckContext:
                 names[norm] = subject
         for last, subject in self.person_by_last.items():
             names.setdefault(last, subject)
+        for first, subject in self.person_by_first.items():
+            names.setdefault(first, subject)
         if not names:
             return None, {}
         pattern = re.compile(r"\b(" + "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
@@ -916,10 +937,17 @@ class _CheckContext:
         best = None
         if self.person_pattern:
             for m in self.person_pattern.finditer(text, 0, pos):
+                # A name in a coach's or GM's line is capitalised. A lowercase match is the common word ("will",
+                # "mark", "bill"), not the man, so it must not become the stat's subject.
+                if not m.group(0)[:1].isupper():
+                    continue
                 if len(_words_between(text[m.end():pos])) > window:
                     continue
-                if best is None or m.end() > best[0]:
-                    best = (m.end(), self.person_map.get(_norm(m.group(0))))
+                norm = _norm(m.group(0))
+                # A full name outranks a first or last name ending at the same place ("Tua Tagovailoa" over "Tua").
+                rank = (m.end(), len(norm.split()) >= 2)
+                if best is None or rank > best[0]:
+                    best = (rank, self.person_map.get(norm))
         team_hit = None
         if self.team_pattern:
             for m in self.team_pattern.finditer(text, 0, pos):
@@ -927,7 +955,7 @@ class _CheckContext:
                     continue
                 if team_hit is None or m.end() > team_hit[0]:
                     team_hit = (m.end(), self.team_map.get(_norm(m.group(0))))
-        if team_hit and (best is None or team_hit[0] >= best[0]):
+        if team_hit and (best is None or team_hit[0] >= best[0][0]):
             return {"kind": "team", "team": team_hit[1]} if team_hit[1] else None
         return best[1] if best else None
 
@@ -1003,6 +1031,10 @@ class _CheckContext:
             if not allowed:
                 continue
             if (a, b) not in allowed and (b, a) not in allowed:
+                # A pair no team has scored is still a record when a team on the sheet holds it, and a 2-0 cannot
+                # be a football score. "get to 2-0" has no cue word, so it reaches here instead of the record path.
+                if f"{a}-{b}" in self.record_pairs and a <= 20 and b <= 20:
+                    continue
                 out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), self._score_text()))
         return out
 
@@ -1018,10 +1050,10 @@ class _CheckContext:
         qs = self.game.get("quarter_scores") or {}
         series = [qs.get(home) or [], qs.get(away) or []]
         if all(len(s) >= 4 for s in series):
-            sums = [0, 0]
-            for i in range(4):
-                for j, s in enumerate(series):
-                    sums[j] += s[i]
+            # The final score, the full-game sum, and both halves: a true "we won the second half 24-6" reads as
+            # "no score recorded" without the half sums (plan §2.4, S5).
+            for start, stop in ((0, 4), (0, 2), (2, 4)):
+                sums = [sum(s[start:stop]) for s in series]
                 scores.add((sums[0], sums[1]))
                 scores.add((sums[1], sums[0]))
         return scores
@@ -1133,7 +1165,7 @@ class _CheckContext:
 
     # -- names -----------------------------------------------------------------------------------------------
     def check_names(self, text):
-        out = []
+        out, accepted, candidates = [], [], []
         for candidate in _capitalised_candidates(text):
             words, start, end = candidate
             words = _strip_titles(words)
@@ -1149,8 +1181,15 @@ class _CheckContext:
             if any(_norm(w) in NAME_STOPWORDS for w, _, _ in words):
                 continue
             if norm in self.known_names or norm in self.place_terms:
+                accepted.append((start, end))
                 continue
-            out.append(_issue("NAME", start, end, text[start:end], None))
+            candidates.append((start, end, text[start:end]))
+        # A known 3-word name also yields its 2-word sub-windows ("Amon-Ra St.", "St. Brown"), and a verb before a
+        # name yields "Give Maxx": flag only a window that does not overlap an accepted name's span (plan §2.4, S3).
+        for start, end, claim in candidates:
+            if any(start < a_end and a_start < end for a_start, a_end in accepted):
+                continue
+            out.append(_issue("NAME", start, end, claim, None))
         return out
 
     # -- events ----------------------------------------------------------------------------------------------

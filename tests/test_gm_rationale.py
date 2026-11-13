@@ -125,6 +125,20 @@ def test_expiring_claim_needs_a_last_year_player():
     assert validate_rationale("Sellers is a rental, and we're fine with that.", last, LEAGUE)[0]
 
 
+def test_contract_thread_own_years_left_grounds_final_year():
+    """S7: voice._sheet fills assets: [] for a CONTRACT reply, so the thread's own years_left must count."""
+    contract = {"years_left": 1, "assets": [], "teams": {}, "cap": {}}
+    assert validate_rationale("This is the final year of your deal.", contract)[0]
+    assert validate_rationale("This is the final year of your deal.", dict(contract, years_left=2)) == \
+        (False, "'final year' but no player in the deal is in his last year")
+    assert validate_rationale("This is the final year of your deal.", {"years_left": 1, "teams": {}})[0]
+
+
+def test_contract_thread_with_no_years_left_still_rejects_expiring():
+    assert validate_rationale("You're in the final year of your deal.", {"assets": [], "teams": {}}) == \
+        (False, "'final year' but no player in the deal is in his last year")
+
+
 # ------------------------------------------------------- fact sheet v2 (§2.3) ----
 def _player(pid, pos, group, **extra):
     d = {"id": pid, "team_id": 2, "pos": pos, "group": group, "ovr": 80, "age": 27, "dev": "Normal",
