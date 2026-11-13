@@ -24,7 +24,57 @@ P4-03…P4-06 are real work and start from the Sabos values. P5-01 is **done**
 untouched. P7 has P7-01 done and P7-00 **partial** ((a), (c), (e) and (f) done; (b) and (d) open) and is **not
 passed**; the old “CHECKPOINT 1 PASSED” marker was wrong.
 P8 runs in parallel; the visual mod check at pin `5f76c43` has finished its recheck (`audit-visual-r4`, 2026-11-12)
-— F13/F15/F12/F14/R1–R3/F8/F10/F11 closed, F1/F6 partial (live-only) and **N1 [HIGH]** under fix. P9 is untouched.
+— F13/F15/F12/F14/R1–R3/F8/F10/F11 closed, F1/F6 partial (live-only) and **N1 [HIGH] fixed `95cef9b9` and CLOSED
+by `audit-q2` (2026-11-12)**; N2–N4 fixed `05798855` and CLOSED by the same auditor. P9 is untouched.
+
+### 0.1 Live work state — owner, and what is blocking it (orchestrator-maintained)
+
+Kept current by the `orchestrator-2` session from the board: **every row below is a checklist row that is not
+done**. Status letters are the table's own (◐ partial, ☐ open). "Owner" is the live session label, `JR` for a
+decision or a call only he can make, or `—` when nobody holds it. This section is a reading aid, not a second
+source of truth: the row's own text is the record.
+
+| ID | St | Owner | Blocker / next step |
+|---|---|---|---|
+| P1-11 | ◐ | JR (PC-side DB write) | Needs a reviewed `staff:scout` lifecycle receipt on a franchise DB; directors stay inert until it exists. |
+| P3-03 | ◐ | — | Real career-length table done; comparing Mu's output needs a P5 shadow season. |
+| P3-05 | ☐ | — | Needs P3-03 and a shadow season; it cannot start on P3-08's close (needs P3-03). |
+| P3-07 | ◐ | — | Reader built and every audit finding closed; the open done-when is a shadow season's own report. |
+| P3-08 | ◐ | JR | Re-measure owed (`audit-q3`): the replay is now deterministic (`a9ba5a1e`/`d6ce55fd`), but the fixture, `TUNING_LEDGER.md` and `TALK_STALL` follow JR's re-measure. |
+| P4-01 | ◐ | — | Measured: `Mu Base` **fails** the gate (score 0.210, `RB.rec_yards.p50` 2.22). The row's own done-when holds; it is the P4 go/no-go. |
+| P4-02 | ☐ | — | Moot: the pass path is not taken because P4-01 failed. Record "Sabos not used as-is" when P4-06 concludes. |
+| P4-03 | ☐ | `p4-03-ebx` (PC) | `MmcHarness.exe info` → `ebx_readable` / `key_source`; never find or download a key. |
+| P4-04 | ☐ | `p4-03-ebx` (PC) | The decisive probe: does `ebx-dump` return the **installed Sabos** values or vanilla? `space.json` and JR's review follow it. |
+| P4-05 | ☐ | — (PC) | After P4-04: two baseline seasons on the same clone for the noise floor. |
+| P4-06 | ☐ | — (PC) | The `/tune supersim` loop, only if P4-04 produced a space; 20–30 min an iteration. |
+| P4-07 | ☐ | — (PC) | Install accepted deltas into `Mu Base`, only if P4-06 ran. |
+| P4-08 | ☐ | — (PC) | Re-run the §5.4 save checks on the modded save. |
+| P5-02…P5-14 | ☐ | `build-p5-feature-reports` (then PC) | The report layer the tuning items need is being built now (P5_FEATURE_REPORTS_PLAN, U0–U8); each item then needs a shadow season. P5-12/P5-13 are code, not seasons. |
+| P6-01…P6-05 | ☐ | — | Blocked on P5. |
+| P7-00 | ◐ | JR | (b) seed/register the franchise DB — likely already satisfied by P1-04's `madden_mu2026`; confirm before ticking. (d) run the watcher with `--pattern "CAREER-MU*"`. |
+| P7-02…P7-07 | ☐ | — | Blocked on P6 and P4-08. |
+| P8-02 | ◐ | — | 2036 baseline reproduced exactly; the live league must beat it, which needs a live media week. |
+| P8-03 | ☐ | — | Needs a live week of posts. |
+| P8-06 | ◐ | JR | Article half decided (GLM-5.3-Flash on Go); the provider / model-per-job half is P8-06b's. |
+| P8-06a | ☐ | — | Conditional: only if a Go model wins P8-06b. |
+| P8-06b | ◐ | JR | Deferred: improve the writing and prompting first, then re-read. |
+| P8-07 | ☐ | — | Needs a live media week. |
+| P8-09 | ◐ | `p8-09-presser` | One multi-round presser cast, then the no-comment / that's-all walk. |
+| P8-10 | ◐ | `p8-09-presser` | The 409 needs a successful open talk first (a write); the scratch fixture can do it if it falls out cheaply. |
+| P8-11 | ◐ | `p8-ui-lows` | The two measured defects are fixed through the approved UI plan; the row needs a re-measure at the four widths before it ticks. |
+| P8-12 | ◐ | `p4-03-ebx` (re-run) + auditor | Cold-boot and READY fixes landed (`af41950c`); a live re-run confirms them. `audit-q2` reported the build OPEN at `7a34c8aa`; the fixed sha needs a recheck. |
+| P8-13 | ☐ | JR | The pack-vs-static question is settled; what is left is presentation integration (Modding harness/PC) and JR's scope. |
+| P8-14 | ◐ | — (PC) | Crash-free 2026 season measured; the `Mu Tune` fold-in is P4-05, and the broken/older-mod list stays open. |
+| P8-15 | ☐ | JR (decided) | Decided post-2034; recorded, no work now. |
+| P8-16 | ◐ | `p8-09-presser` (partly) | Live feel passed on the inbox and presser; the no-comment/end branches and a GM-negotiation pass are the open part. |
+| P8-17 | ☐ | `p8-17-media-hang` | The media stage ran 12 min with no log progress and no model calls after the league office; root cause and the heartbeat/timeout fix are in hand. Live confirmation follows a real week. |
+| P9-01…P9-04 | ☐ | — | After P7 starts the live franchise. |
+
+**Audit queue — verdicts owed** (a row is not CLOSED until an auditor says so): stats `70f2bcf3`/`27db018f`;
+`7d8c244f`+`d5144a89`; records `8eb448f1`/`1d8729d8`; P8-12 `af41950c`; trade-replay order `a9ba5a1e`/`d6ce55fd`;
+UI accent `97817cc5`/`d5d25e6f`; P8-08 walk `ffacb880`; the scratch-franchise script `211107a8`/`a0f95a14`; the P5
+report plan `694552d1`. Active auditors: `audit-q3`, `audit-q4` (plus `audit-6`/`audit-8` as they free up).
+
 
 ---
 
