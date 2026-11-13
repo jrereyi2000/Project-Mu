@@ -1,6 +1,6 @@
 # Project Mu: Tier T Cyberface Pipeline Plan
 
-**Status:** approved by JR (2026-11-13), as written; **U5 (off-Madden preview renders) added the same day at JR's request**; building, wave 1 of 3.
+**Status:** approved by JR (2026-11-13), as written; **U5 (off-Madden preview renders) added the same day at JR's request**; building, wave 1 of 3 — **U2 and U3 merged 2026-11-13, U1 waiting on the PC spike**.
 **Builds on:** [`FACESCAN_PIPELINE_EXPLORATION.md`](../reference/FACESCAN_PIPELINE_EXPLORATION.md) §0/§2/§7 (Tier T = texture-only cyberface), [`CYBERFACE_TUTORIAL_REVIEW.md`](../reference/CYBERFACE_TUTORIAL_REVIEW.md) (the working method, from the tutorial's captions), `MOD_BUILDING.md` §3/§8 (harness, textures), `MOD_REVERSE_ENGINEERING.md` §5–§6 (MMC Editor's plugins), `MMC_MOD_SURVEY.md` §1/§4 (`AssetName`, face duplication).
 
 **Goal:** give every generated Mu player **his own face texture on a shipped Madden head**, without touching any geometry. One duplicate head asset per player, its colour texture replaced with a warp of that player's AI headshot, the base head's own eyes/lids/ears/lips and neck kept under a mask, baked to one 2048² PNG, imported through the harness, exported as one mod, and pointed at by `PLYR_ASSETNAME`. Seen at roster-card and broadcast distance, the player stops looking like a reused generic head. This is the cheap half of the idea and it is the half that does not need a mesh importer.
@@ -281,3 +281,5 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
+| U2 | 1 | detached `1a3008eb` | `tier-t-u2` (removed) | `merged` — 5 files, 23 tests pass. `build_library` filters to folders with `_color` + `_mesh`, exports idempotently, index keys exact; `choose_base` tone bucket hard / identity cosine soft / hair penalty; both seams (`harness`, `embed`) injected so every run but the one-time export is offline | `71fc888e` |
+| U3 | 1 | `u3-facescan-paint` | `tier-t-u3` (removed) | `merged` — 4 files, 8 tests pass (31 on main with U2). Piecewise-affine warp, premultiplied-alpha sampling, keep-mask whose feather grows outwards only, and `paint` refuses a painted eye / empty mask before writing | `9cd7cc83` |
