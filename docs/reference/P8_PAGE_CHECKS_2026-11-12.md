@@ -475,7 +475,10 @@ did not surface for that call); the call's effect was read back instead — `GET
    (here: `NEWSROOM_AUTO_LOCAL_WAKEUP=0`; no article, no non-press model row). The frontend fix in M-0979 T2
    (`approveNotice`) can only be right if the server reports the real answer; the fix should thread
    `maybe_start_team_wakeup`'s boolean back (it runs in the daemon thread, so the response needs a shared result or
-   the flag should stop being claimed). The page still said *"the beat writers' wakeup are running"* here.
+   the flag should stop being claimed). The page still said *"the beat writers' wakeup are running"* here. The
+   `Mu_Network/dist` this walk served predates `fdfb490d` (the frontend half, merged 22:54, rebuilt 23:05), so the
+   sentence seen was the old one; the **flag** is what no frontend change can fix, and it is still
+   `True, True` in `server/press_api.py:110` at `2063143b`.
 2. **T3 reproduced on the current build** (§3.3): a published presser leaves the Command Center, 0 `.gc-podium`
    after Close and after reload. The design fix is JR's (`PRESSER_HISTORY_PLAN`).
 3. Low, for the record: the answer round polled 2 reporters and made 4 calls (two were validation retries), so a
