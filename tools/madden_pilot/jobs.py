@@ -1327,7 +1327,24 @@ def tile_index(save, folder=None):
         return None
 
 
-def _verify_loaded(pilot, save, folder):
+_UNREAD = object()       # "this read was not supplied" for the header arguments below (None = unreadable)
+
+
+def _headers_agree(head, disk):
+    """True when a hub header and a save's own header describe the same point in the same season.
+
+    The `_verify_loaded` rule, in one place: the year must agree when both carry one, and when
+    both are a regular-season week so must the week. A non-WEEK phase on either side is left to
+    the caller's own read — a postseason hub carries no week, and Madden labels a preseason week
+    "2027. WEEK 1" exactly like a regular-season one, so only the save can tell them apart."""
+    if not head or not disk:
+        return True
+    same_week = head.get("phase") == disk.get("phase") == "WEEK" and head.get("week") == disk.get("week")
+    same_year = head.get("year") is None or disk.get("year") is None or head["year"] == disk["year"]
+    return bool(same_year and (same_week or head.get("phase") != "WEEK" or disk.get("phase") != "WEEK"))
+
+
+def _verify_loaded(pilot, save, folder, head=_UNREAD, disk=_UNREAD, doing="sim"):
     """Stop unless the franchise now on screen is the save we meant to load.
 
     A lost arrow press, a stale border read or a hand on the keyboard can confirm the wrong
@@ -1336,22 +1353,64 @@ def _verify_loaded(pilot, save, folder):
     The hub header carries the year and, in season, the week; the save file carries both, so
     they must agree. Screens without a header (a postseason phase, a loading frame) are left to
     the caller's own header read.
+
+    `head`/`disk` let a caller hand over the two reads it already made (boot-game reads both for
+    its own game-week check, and a save read spawns the save reader, so it is never repeated):
+    `_UNREAD` means "read it here", an explicit None means "that read failed, so there is nothing
+    to compare". `doing` is the verb in the refusal ("sim", "boot", "advance").
     """
     if getattr(pilot, "dry_run", False):
         return None                     # the fake Madden has no save file behind it
-    head = read_header(pilot.frame)
-    disk = _save_header(_latest_save(Path(folder) / save, Path(folder) / f"{save}-AUTOSAVE")) if folder else None
-    if not head or not disk:
-        return None
-    same_week = head.get("phase") == disk.get("phase") == "WEEK" and head.get("week") == disk.get("week")
-    same_year = head.get("year") is None or disk.get("year") is None or head["year"] == disk["year"]
-    if same_year and (same_week or head.get("phase") != "WEEK" or disk.get("phase") != "WEEK"):
+    head = read_header(pilot.frame) if head is _UNREAD else head
+    if disk is _UNREAD:
+        disk = _save_header(_latest_save(Path(folder) / save,
+                                         Path(folder) / f"{save}-AUTOSAVE")) if folder else None
+    if _headers_agree(head, disk):
         return None
     pilot.stop(f"the loaded franchise is {head.get('year')} {head.get('phase')} "
                f"{head.get('week') if head.get('phase') == 'WEEK' else ''}, but {save} holds "
                f"{disk.get('year')} {disk.get('phase')} "
-               f"{disk.get('week') if disk.get('phase') == 'WEEK' else ''}: refusing to sim the wrong save",
-               Stuck, safety=True)
+               f"{disk.get('week') if disk.get('phase') == 'WEEK' else ''}: "
+               f"refusing to {doing} the wrong save", Stuck, safety=True)
+
+
+def _verify_loaded_tile(pilot, franchise, loaded=_UNREAD, doing="drive"):
+    """Stop unless the franchise the pilot itself loaded is the tile `franchise` names (P8-12 F3).
+
+    `--franchise` is the operator's word that a franchise is already open, and Madden's hub draws
+    no franchise name, so the flag used to be the only thing a job had: a lost arrow press that
+    loaded the neighbouring save was invisible whenever both saves sat on the same year and week
+    (CAREER-MU2026 and CAREER-MUBASE at league start are exactly that pair). `loaded_franchise` is
+    not the flag: it is set only off a tile the pilot confirmed on CURRENT FRANCHISES, or off a
+    stepped session's own record of one, so comparing it with the named tile is a read of what
+    actually loaded. A disagreement is a safety stop (`Stuck`, `safety=True` → `stop.json`, exit
+    1): the wrong franchise is not "JR has it now", so the run must press nothing more.
+
+    `loaded` lets a caller pass the value it held *before* it wrote the flag into
+    `pilot.loaded_franchise`; `_UNREAD` reads the pilot's own record now."""
+    named = norm(tile_name(franchise))
+    here = norm(loaded if loaded is not _UNREAD else (pilot.loaded_franchise or ""))
+    if here and here != named:
+        pilot.stop(f"{doing}: the franchise the pilot loaded is {here}, but --franchise names "
+                   f"{named}; a load that disagrees with the named franchise is never driven — "
+                   f"look at the screen and name the franchise that is really open",
+                   Stuck, safety=True)
+    return here
+
+
+def _verify_named_franchise(pilot, save, franchise, head=_UNREAD, disk=_UNREAD, folder=None,
+                            loaded=_UNREAD, doing="sim"):
+    """P8-12 F3 (JR's ruling, M-1364 §4): the loaded franchise must be the one that was named.
+
+    Two reads stand in for the screen's missing franchise name, and neither of them is the flag:
+    the tile the pilot confirmed loading (`_verify_loaded_tile`, which catches the same-week pair
+    the hub header cannot separate) and the hub's own year/week against the named save's file
+    (`_verify_loaded`). A job calls this only where it has just read the frame and (usually) the
+    save, so the verification costs no extra look and at most the save read the caller already
+    made.
+    """
+    _verify_loaded_tile(pilot, franchise, loaded=loaded, doing=doing)
+    return _verify_loaded(pilot, save, folder, head=head, disk=disk, doing=doing)
 
 
 def _tile_fold(text):
@@ -1675,13 +1734,25 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
 
     if franchise:
         # The operator says this franchise is already loaded: go straight to its hub. Checking
-        # the screen here is wrong — the Advance menu is inside a franchise but is not a hub.
+        # the screen here is wrong — the Advance menu is inside a franchise but is not a hub. What
+        # the pilot itself loaded before this flag overwrote it is kept for the check below.
+        asserted = norm(pilot.loaded_franchise or "")
         pilot.loaded_franchise = norm(tile_name(franchise))
     else:
+        asserted = _UNREAD
         _load_franchise(pilot, tile, save=save, folder=folder)
     head = _week_now(pilot, allow_unreadable=True)
+    disk = _UNREAD
+    if franchise:
+        # P8-12 F3 (JR's ruling, M-1364 §4): an in-place run drives a franchise the operator says
+        # is open. Read the truth off the hub the run just read and the save's own header — a
+        # wrong load here sims and writes someone else's season (the M-0814/M-1349 defect class).
+        # The save read is the fallback below's anyway, so it is made once and shared.
+        disk = _save_header(_latest_save(save_path, auto_path))
+        _verify_named_franchise(pilot, save, franchise, head=head, disk=disk, folder=folder,
+                                loaded=asserted, doing="sim")
     if head is None:
-        head = _save_header(_latest_save(save_path, auto_path))
+        head = disk if disk is not _UNREAD else _save_header(_latest_save(save_path, auto_path))
     if head is None:
         week = _save_week(_latest_save(save_path, auto_path))
         if week is None:
@@ -1766,8 +1837,12 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
     if folder.is_dir() and not save_path.is_file() and not getattr(pilot, "dry_run", False):
         return _refuse(f"no save {save} in {folder} (clone-save first)", save=save)
     if franchise:
+        # P8-12 F3: the flag says the TUNE-* franchise is open; what the pilot loaded itself says
+        # whether it is (kept before the flag is written over it, for the check below).
+        asserted = norm(pilot.loaded_franchise or "")
         pilot.loaded_franchise = norm(tile_name(franchise))
     else:
+        asserted = _UNREAD
         _load_franchise(pilot, tile_name(save), save=save, folder=folder)
     frame, screen0 = pilot.look()
     if screen0 not in DRAFT_SCREENS and pilot.frame.has("DRAFT") and not pilot.frame.has("GAMEDAY"):
@@ -1784,6 +1859,12 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
     # SHAKE", so the save's own stage is the stop; the hub header is only used in season.
     before = before_save if (before_save or {}).get("phase") in ("OFFSEASON", "PRESEASON") \
         else (read_header(frame) or before_save)
+    if franchise:
+        # P8-12 F3 (JR's ruling, M-1364 §4): this job presses the advance and then copies the
+        # autosave over the named save, so an in-place run on the wrong franchise writes the wrong
+        # save. Both reads are already in hand: the hub header (`frame`) and the save's own header.
+        _verify_named_franchise(pilot, save, franchise, head=read_header(frame), disk=before_save,
+                                folder=folder, loaded=asserted, doing="advance")
     if screen0 not in HUBS:
         pilot.stop(f"advance: {screen0} is not a hub; no advance route is catalogued for it", Unknown)
     progress.update(save=save, from_screen=screen0, from_stop=before)
@@ -2633,6 +2714,11 @@ def watch_game(pilot, save=None, franchise=None, to="kickoff", hold_seconds=60, 
     tile = tile_name(save)
     progress.update(save=save, to=target, pack=pack, hold_seconds=hold, route=target)
     if franchise:
+        # P8-12 F3: the tile the pilot confirmed loading is checked against the named one — the
+        # read it already has. watch-game makes no hub-header read of its own before it presses
+        # PLAY SEASON GAME (it goes straight to `_start_game`), so the save-side half is left to
+        # the load path and to `advance`, which do read one.
+        _verify_loaded_tile(pilot, franchise, doing="watch")
         pilot.loaded_franchise = norm(tile_name(franchise))
     else:
         _load_franchise(pilot, tile, save=save, folder=folder)
@@ -2800,12 +2886,17 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
 
     **Hand-back to JR:** a timeout or an unrecognised screen does not stop the run as a failure.
     It writes `run_dir/handback.json` (where the pilot stopped, the screenshot, and what JR does
-    next on that screen) and reports `status: "handback"`, leaving Madden exactly as it is. Only
-    `Forbidden` (a safety rule) still stops. Callers treat `handback` as "JR has it now".
+    next on that screen) and reports `status: "handback"`, leaving Madden exactly as it is. A
+    safety rule still stops — `Forbidden`, or a `Stuck` marked `safety` (the loaded franchise is
+    not the one `--franchise`/`--save` names): it keeps `stop.json` and exits 1, because handing
+    JR a game the pilot knows is the wrong one is not a hand-over. Callers treat `handback` as
+    "JR has it now".
 
     The save class is `sim-season`'s: `CAREER-TUNE-*` always, `CAREER-MU*` with `--managed` only
     (`CAREER-MUBASE` never). `--franchise` means that franchise is already loaded and must be the
-    save's own tile. The watcher rule is unchanged: stop `pipeline.watch_save` first.
+    save's own tile, and the frame and the save's own header verify it (P8-12 F3): a hub that
+    disagrees with the named save, or a franchise the pilot confirmed loading that is not the
+    named tile, is a safety stop. The watcher rule is unchanged: stop `pipeline.watch_save` first.
     """
     why = save_name_refusal(save, managed=managed, verb="booted into")
     if why:
@@ -2859,6 +2950,10 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                 checks.append({"check": "menu" if already else "cold-boot", "screen": screen,
                                "command": argv, "already_running": already})
             if franchise:
+                # P8-12 F3: `--franchise` says a franchise is already open. Keep what the pilot
+                # itself knows before the flag overwrites it — the verification below reads that,
+                # not the flag.
+                asserted = norm(pilot.loaded_franchise or "")
                 pilot.loaded_franchise = norm(tile_name(franchise))
                 solo = False
             else:
@@ -2894,11 +2989,24 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                 pilot.stop(f"boot-game: the hub reads {head.get('year')} WEEK {head['week']} but {save} "
                            f"is at {at}; not starting the wrong game", Stuck)
             if disk:
-                same_week = disk["week"] == head["week"]
-                same_year = not disk.get("year") or not head.get("year") or disk["year"] == head["year"]
-                if not (same_week and same_year):
-                    pilot.stop(f"boot-game: the hub reads {head.get('year')} WEEK {head['week']} but {save} "
-                               f"holds {disk.get('year')} WEEK {disk['week']}; not starting the wrong game", Stuck)
+                # P8-12 F3 (JR's ruling, M-1364 §4): the hub header and the save file must describe
+                # the same franchise stop. Read off the frame and the save already in hand, never
+                # off the flag, and stop hard (stop.json, exit 1) instead of handing JR the wrong
+                # game to play: a hand-back says "take over from here", and here is wrong.
+                if franchise:
+                    _verify_named_franchise(pilot, save, franchise, head=head, disk=disk, folder=folder,
+                                            loaded=asserted, doing="boot")
+                else:
+                    _verify_loaded(pilot, save, folder, head=head, disk=disk, doing="boot")
+            elif franchise:
+                # no readable save header to compare: the tile the pilot confirmed is the only
+                # truth there is, and it is still checked.
+                _verify_loaded_tile(pilot, franchise, loaded=asserted, doing="boot")
+            if franchise:
+                checks.append({"check": "franchise", "named": tile, "in_place": True,
+                               "pilot_loaded": asserted or None,
+                               "save_week": (disk or {}).get("week"),
+                               "verified": _headers_agree(head, disk)})
             checks.append({"check": "game-week", "year": head.get("year"), "week": head["week"],
                            "save_week": (disk or {}).get("week")})
             deadline = pilot.clock() + timeout
@@ -2940,6 +3048,11 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
         except Forbidden:
             raise
         except PilotStop as error:
+            if error.kind == Forbidden.kind or error.info.get("safety"):
+                # P8-12 F3: a safety stop (the wrong franchise, a mismatch against the named save)
+                # is not a hand-back. `_boot_handback` would fold stop.json into a "take over from
+                # here" and exit 2 — i.e. tell JR to play the wrong game. It stays a stop.
+                raise
             return _boot_handback(pilot, error, save=save, to=target,
                                   franchise=pilot.loaded_franchise, screen_checks=checks, park=park_info)
     finally:
@@ -3400,6 +3513,9 @@ def verify_mods(pilot, check=None, progress=None):
 def _quit_now(pilot, franchise=None, allow_quit=False):
     """The quit itself, without the job decorator: back out to FRANCHISE_LIST (Back > YES)."""
     if franchise:
+        # P8-12 F3: quitting writes <save>-AUTOSAVE, so the wrong franchise here is the most
+        # expensive wrong one. The tile the pilot confirmed loading is the read it already has.
+        _verify_loaded_tile(pilot, franchise, doing="quit")
         pilot.loaded_franchise = norm(tile_name(franchise))
     _, screen = pilot.look()
     if screen == "FRANCHISE_LIST":
