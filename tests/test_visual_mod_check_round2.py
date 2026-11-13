@@ -1067,6 +1067,20 @@ def test_confirm_on_does_not_press_space_when_ready_is_the_selected_row(tmp_path
     assert driver.keys == []
 
 
+def test_highlight_presses_nothing_when_the_row_and_the_target_are_unreadable(tmp_path, notices):
+    """M-1000 finding 2 (M-1015's brief): p2g's stop_01/0020 drops READY's text, so neither the
+    selected row nor READY can be read. highlight() must stop with zero arrows rather than walk
+    the cursor onto a neighbour (the live run sent 12 Downs and left it on ADVANCED SETTINGS)."""
+    frame = fixture_frame("advance_menu_ready_unread_p2g0020")
+    driver = _Keys(frame)
+    pilot = Pilot(CAT, tmp_path, driver=driver, sleep=lambda s: None, clock=lambda: 0.0)
+    pilot.frame, pilot.screen, pilot.step = frame, "ADVANCE_MENU", 1
+    with pytest.raises(Stuck) as caught:
+        pilot.highlight("READY")
+    assert driver.keys == []
+    assert "unreadable" in str(caught.value)
+
+
 def test_capture_reuse_refuses_before_cloning_a_save(tmp_path, monkeypatch):
     """F15: a refused --reuse-launch must not leave a CAREER-TUNE-CHK* clone behind."""
     root = tmp_path / "data"
