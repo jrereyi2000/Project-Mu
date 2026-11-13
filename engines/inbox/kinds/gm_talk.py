@@ -28,6 +28,7 @@ import re
 from engines.inbox import InboxError, actors
 from engines.inbox.helpers import abbr as _abbr
 from engines.inbox.registry import ActResult, Trigger
+from engines.spoken import spoken_name, spoken_pick
 
 KIND = "GM_TALK"
 COUNTERPART_TYPE = "gm"
@@ -102,20 +103,44 @@ def _player_name(cur, player_id):
     return row[0] if row and row[0] else str(player_id)
 
 
-def _asset_labels(cur, assets):
-    """Readable labels for the assets of a proposal or counter (no values, no surpluses)."""
-    out = []
-    for x in assets or []:
+def _spoken_pick_label(cur, asset, whose):
+    """One pick said out loud: 'your 2027 third', 'their 2028 second (via NE)' — never '2027 R2 (CAR)'.
+    `whose` is the side the speaker is calling the pick ('mine', 'yours', or None for 'theirs'). The origin is
+    the club that drafted it and `from` is the club that holds it now, so a pick that has moved says '(via NE)'
+    (VOICE_REGISTER_AND_FACT_GATE_PLAN §2.1)."""
+    holder = _team_abbr(cur, asset.get("from"))
+    pick = asset.get("pick")
+    if pick:
+        season, rnd, orig = pick
+    else:
+        season, rnd = asset.get("draft_season"), asset.get("round")
+        orig = asset.get("original_team") or asset.get("from")
+    return spoken_pick((season, rnd, _abbr(cur, orig) or orig), whose or "theirs", origin=holder) or "a pick"
+
+
+def _asset_labels(cur, assets, whose=None):
+    """Readable labels for the assets of a proposal or counter, in the spoken register: a player by first name
+    (his full name only when two players in the package share a first name), a pick as it is said out loud —
+    'your 2027 third' — never the table's 'CB Tariq Woolen 86' or '2027 R2 (CAR)'. `whose` names the side the
+    speaker is calling the picks: 'mine' for his own, 'yours' for JR's, or a {team abbr: side} map for a
+    two-sided package; None says 'theirs', because an unknown speaker must not get a wrong possessive. No
+    values, no surpluses."""
+    assets = list(assets or [])
+    names = {}
+    for x in assets:
         if x.get("type") == "PLAYER":
-            out.append(_player_name(cur, x.get("player_id")))
+            pid = x.get("player_id")
+            if pid not in names:
+                names[pid] = _player_name(cur, pid)
+    taken = [name for name in names.values() if name]
+    out = []
+    for x in assets:
+        if x.get("type") == "PLAYER":
+            out.append(spoken_name(names.get(x.get("player_id")) or "", taken=taken) or "a player")
         elif x.get("type") == "PICK":
-            pick = x.get("pick")
-            if pick:
-                season, rnd, orig = pick
-                out.append(f"{season} R{rnd} ({_abbr(cur, orig) or orig})")
-            else:
-                out.append(f"{x.get('draft_season')} R{x.get('round')} "
-                           f"({x.get('original_team') or x.get('from')})")
+            holder = _team_abbr(cur, x.get("from"))
+            side = whose.get(holder) if isinstance(whose, dict) else whose
+            out.append(_spoken_pick_label(cur, x, side))
     return out
 
 
@@ -251,7 +276,9 @@ def scan(cur, season, week, team):
         gm_id, gm_name = (gm["id"], gm["name"]) if gm else (None, None)
         if gm_id is None or _abbr(cur, other) is None:
             continue
-        labels = _asset_labels(cur, p.get("assets") or [])
+        labels = _asset_labels(cur, p.get("assets") or [],
+                              whose={str(team.get("abbr") or "").upper(): "yours",
+                                     _abbr(cur, other): "mine"})
         facts = {"gm": gm_name, "team": team["abbr"], "other_team": _abbr(cur, other),
                  "proposal_id": p["id"], "headline": p.get("headline") or "a trade",
                  "assets": labels}

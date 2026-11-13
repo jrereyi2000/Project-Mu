@@ -8,6 +8,10 @@ against the fact sheet, the kind's optional validate(text, facts), and the inten
 decision). Otherwise, and on a timeout (INBOX_LLM_BUDGET_S), MU_INBOX_LLM=0 or no API key, the kind's template is
 used, and a template reply carries no appraisal (no model, no appraisal).
 
+Every prompt carries the spoken register (`engines.spoken.SPOKEN_RULE`, VOICE_REGISTER_AND_FACT_GATE_PLAN
+§2.1/§2.2): the fact sheet is the database's own register, but a counterpart names people by first name and says a
+pick the way he would out loud.
+
   persona_view(cur, counterpart_type, counterpart_id) -> view     feature_view(profile, 'inbox'); missing -> neutral;
                                                                    GMs and writers fall back to persona_sliders/traits
   compose(cur, kind, thread, intent, facts, history, ...) -> Reply(text, source, appraisal, data)
@@ -34,6 +38,7 @@ import time
 
 from engines.inbox import InboxError, appraisal as appraisal_mod, store
 from engines.inbox.helpers import regclass as _regclass
+from engines.spoken import SPOKEN_RULE
 
 INBOX_LLM_BUDGET_S = 10.0         # JR 2026-11-12: the 4.0 s P1-09 budget (p50 1.99 s, p95 2.46 s, max 2.50 s on a
 #                                   # filled CONTRACT prompt, 2026-11-09) was overrun by a live GM_TALK opening reply on
@@ -299,6 +304,9 @@ def prompt(thread, intent, facts, history, note, view, ask_appraisal, kind=None,
              f"private front-office message ({thread.get('kind')}: {thread.get('subject')})."]
     # A per-intent voice (the kind's `intent_voice`) replaces the counterpart's persona lines for that intent.
     lines += [f"Your voice: {voice}."] if voice else voice_lines(view, kind)
+    # The spoken register (VOICE_REGISTER_AND_FACT_GATE_PLAN §2.1/§2.2): the fact sheet below is the database's
+    # register, and a man on the phone names people and picks the way he would out loud.
+    lines.append(SPOKEN_RULE)
     lines += list(rel_lines)
     if str(intent or "").upper() == "TALK":
         lines.append("No decision is being made here: they are talking to you, so answer them naturally and "

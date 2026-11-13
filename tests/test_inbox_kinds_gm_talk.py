@@ -4,6 +4,7 @@ Offline: the inbox store runs on the shared SQLite fake (tests/test_inbox_store.
 front_office are patched, so the tests assert exactly what the kind asks the engine for and what it exposes back
 (no surplus, the engine's turn message as the reply, a judgment only when JR wrote a note).
 """
+import re
 import types
 
 import pytest
@@ -73,7 +74,22 @@ def test_scan_opens_trade_interest_for_an_engine_proposal(cur, monkeypatch):
         {"type": "PLAYER", "from": "CAR", "to": "ATL", "player_id": 101},
         {"type": "PICK", "from": "CAR", "to": "ATL", "draft_season": 2027, "round": 2, "original_team": "CAR"}]}
     assert t.facts["team"] == "CAR" and t.facts["other_team"] == "ATL"
-    assert "Xavier Legette" in t.facts["assets"] and "2027 R2 (CAR)" in t.facts["assets"]
+    # U4: the GM's fact sheet says a man's first name and a pick out loud, not the database's `2027 R2 (CAR)`.
+    assert t.facts["assets"] == ["Xavier", "your 2027 second"]
+    for label in t.facts["assets"]:
+        assert "R2 (" not in label
+        assert not re.search(r"\b[A-Z]{2,3} [A-Z][\w.'-]* \d{1,2}\b", label)
+
+
+def test_scan_labels_never_speak_a_table_entry(cur, monkeypatch):
+    """U4: a proposal carrying a pick JR gives back reads 'your 2028 first (via NE)', never '2028 R1 (NE)'."""
+    cur.execute("INSERT INTO teams VALUES (?, ?, ?, ?)", (3, "NE", "Patriots", "New England"))
+    monkeypatch.setattr("engines.gm_trade_engine.read_proposals",
+                        lambda c, s, statuses=None: [dict(proposal(), assets=[
+                            {"type": "PICK", "pick": (2028, 1, 3), "from": 1, "to": 2},
+                            {"type": "PLAYER", "player_id": 100, "from": 2, "to": 1}])])
+    t = gm_talk.scan(cur, 2026, 5, {"team_id": 1, "abbr": "CAR"})[0]
+    assert t.facts["assets"] == ["your 2028 first (via NE)", "Bryce"]
 
 
 def test_scan_skips_user_proposals_and_other_teams(cur, monkeypatch):
@@ -98,6 +114,56 @@ def test_scan_quiet_without_the_tables_or_a_gm(cur, monkeypatch):
     monkeypatch.setattr("engines.gm_trade_engine.read_proposals", lambda c, s, statuses=None: [proposal(a=1, b=2)])
     cur.execute("UPDATE gm_profiles SET end_season = 2025 WHERE team_id = 2")
     assert gm_talk.scan(cur, 2026, 5, {"team_id": 1, "abbr": "CAR"}) == []
+
+
+# --------------------------------------------------------------- the spoken register (U4) ---
+# VOICE_REGISTER_AND_FACT_GATE_PLAN §2.1: the fact sheet is the database's register, so the labels handed to the
+# writer speak. These call `_asset_labels` directly on the league fake (CAR 1, ATL 2).
+
+
+def test_asset_labels_speak_a_player_and_a_pick(cur, db):
+    db.conn.execute("INSERT INTO players VALUES (?, ?)", (300, "Otis Wilson"))
+    labels = gm_talk._asset_labels(cur, [
+        {"type": "PLAYER", "player_id": 300, "from": 1, "to": 2},
+        {"type": "PICK", "pick": (2027, 3, 1), "from": 1, "to": 2},
+    ], whose="yours")
+    assert labels == ["Otis", "your 2027 third"]
+    for label in labels:
+        assert "R2 (" not in label
+        assert not re.search(r"\b[A-Z]{2,3} [A-Z][\w.'-]* \d{1,2}\b", label)
+
+
+def test_an_unknown_speaker_gets_no_wrong_possessive(cur):
+    """`whose=None` says 'theirs': a label the caller cannot place must never claim 'your pick'."""
+    labels = gm_talk._asset_labels(cur, [{"type": "PICK", "pick": (2027, 3, 1), "from": 1}])
+    assert labels == ["their 2027 third"]
+
+
+def test_a_pick_drafted_by_another_club_says_via(cur, db):
+    db.conn.execute("INSERT INTO teams VALUES (?, ?, ?, ?)", (3, "NE", "Patriots", "New England"))
+    labels = gm_talk._asset_labels(cur, [{"type": "PICK", "pick": (2028, 1, 3), "from": 1, "to": 2}],
+                                   whose="yours")
+    assert labels == ["your 2028 first (via NE)"]
+
+
+def test_two_players_sharing_a_first_name_keep_their_last_names(cur, db):
+    db.conn.execute("INSERT INTO players VALUES (?, ?)", (301, "Josh Allen"))
+    db.conn.execute("INSERT INTO players VALUES (?, ?)", (302, "Josh Jacobs"))
+    labels = gm_talk._asset_labels(cur, [
+        {"type": "PLAYER", "player_id": 301, "from": 1, "to": 2},
+        {"type": "PLAYER", "player_id": 302, "from": 2, "to": 1},
+        {"type": "PLAYER", "player_id": 101, "from": 1, "to": 2},
+    ])
+    assert labels == ["Josh Allen", "Josh Jacobs", "Xavier"]     # the unique first name stays short
+
+
+def test_an_unresolvable_team_still_yields_a_readable_label(cur):
+    """No exception and no blank: an unknown origin keeps its raw id, and the season/round path reads too."""
+    labels = gm_talk._asset_labels(cur, [
+        {"type": "PICK", "pick": (2027, 5, 999), "from": 1, "to": 2},
+        {"type": "PICK", "draft_season": 2027, "round": 6, "original_team": "CAR", "from": "CAR", "to": "ATL"},
+    ], whose="yours")
+    assert labels == ["your 2027 fifth (via 999)", "your 2027 sixth"]
 
 
 def test_start_opens_a_talk_thread_without_running_the_engine(cur):
