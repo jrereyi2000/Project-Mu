@@ -257,9 +257,11 @@ def read_league(cur, season, week):
               "prior_wins": r[9], "cap_space": r[10],
               "aggressiveness": float(r[11]) if r[11] is not None else None, "previous": r[12]}
              for r in cur.fetchall()]
+    # Identity order (player_id): each team's roster list is walked by positional_needs and the surplus lists it
+    # feeds, and kind-for-kind ties break by list order, so the same content must give the same order (M-0962 F1).
     cur.execute("""SELECT player_id, team_id, position, overall_rating, age, dev_trait, years_of_experience
                    FROM player_seasons WHERE season = %s AND released_week IS NULL AND position <> 'DEF'
-                     AND team_id IS NOT NULL""", (season,))
+                     AND team_id IS NOT NULL ORDER BY player_id""", (season,))
     roster = {}
     for pid, tid, pos, ovr, age, dev, yoe in cur.fetchall():
         roster.setdefault(tid, []).append({"id": pid, "team_id": tid, "pos": pos, "group": position_group(pos),

@@ -531,13 +531,18 @@ def read_books(cur, season, week, window="IN_SEASON", stage=None):
     from engines.gm_direction import read_injuries
     b = {"season": season, "week": week, "window": window, "stage": stage,
          "value_season": value_season(season, window)}
-    cur.execute("SELECT id, abbreviation, city, name, conference, division FROM teams WHERE abbreviation IS NOT NULL")
+    # Identity order, not value order, is the contract: the search walks these dicts in insertion order
+    # (`initiator_order`, the `for buyer in b["teams"]` loops, and the proj_wins sort that breaks ties by input
+    # order), so the dealer a given seed picks must not depend on where the heap happens to keep a row. Ordering by
+    # the primary key gives every clone of the same content one list (M-0962 F1).
+    cur.execute("SELECT id, abbreviation, city, name, conference, division FROM teams "
+                "WHERE abbreviation IS NOT NULL ORDER BY id")
     b["teams"] = {r[0]: {"abbr": r[1], "city": r[2], "name": r[3], "conference": r[4], "division": r[5]}
                   for r in cur.fetchall()}
     cur.execute("""SELECT g.team_id, g.id, g.gm_name, g.aggressiveness, g.risk_appetite, g.pick_affinity, g.youth_bias,
                           g.position_bias, g.voice, COALESCE(st.user_controlled, false), COALESCE(st.suggestions_on, true)
                    FROM gm_profiles g LEFT JOIN gm_team_settings st ON st.team_id = g.team_id
-                   WHERE g.end_season IS NULL""")
+                   WHERE g.end_season IS NULL ORDER BY g.team_id""")
     gm_rows = cur.fetchall()
     from newsroom.personas import persona_tables_exist, seed_sliders, seed_traits
     sl_map, tr_map = {}, {}

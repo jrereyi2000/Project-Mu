@@ -905,6 +905,94 @@ def test_read_books_carries_season_stats_form_and_each_gms_card(monkeypatch):
     assert b["gm"][2]["voice_card"] is None and b["gm"][2]["voice_card_source"] is None
 
 
+# ------------------------------------- load order (M-0962 F1: the replay was row-order dependent) ----
+class _BlockCur:
+    """A scripted cursor that keeps each block in the physical order it was handed and only sorts when the SQL
+    asks for an order — what Postgres does when a query has no ORDER BY. `blocks` is
+    [(needle, heap rows, ordering marker, key)]: the marker is the ORDER BY text the load site must name."""
+
+    def __init__(self, blocks):
+        self.blocks, self.last = blocks, ""
+
+    def execute(self, q, a=None):
+        self.last = " ".join(q.split())
+
+    def fetchone(self):
+        if "count(*) FILTER" in self.last:
+            return (0, 0, None)
+        return (False,) if "to_regclass" in self.last else (0,)
+
+    def fetchall(self):
+        for needle, rows, marker, key in self.blocks:
+            if needle in self.last:
+                return sorted(rows, key=key) if marker in self.last else list(rows)
+        return []
+
+
+def test_read_books_orders_teams_and_gms_by_identity_whatever_the_row_order(monkeypatch):
+    """M-0962 F1: the books' dicts take their order from these SELECTs, and the search walks them in that order
+    (initiator_order, the `for buyer in b["teams"]` loops, read_players' roster lists). Two cursors holding the same
+    rows in different physical orders must give the same lists, so the loader asks for the primary key's order."""
+    teams = [(1, "AAA", "A", "A", "NFC", "E"), (2, "BBB", "B", "B", "NFC", "E"), (3, "CCC", "C", "C", "AFC", "W")]
+    gms = [(1, 11, "Ann A", 0.6, 0.5, 1.0, 0.0, {}, "", False, True),
+           (2, 22, "Bob B", 0.6, 0.5, 1.0, 0.0, {}, "", False, True),
+           (3, 33, "Cy C", 0.6, 0.5, 1.0, 0.0, {}, "", False, True)]
+
+    def loaded(heap_teams, heap_gms):
+        seen = {}
+
+        def capture(cur, books):
+            seen["teams"], seen["gm"] = list(books["teams"]), list(books["gm"])
+            return books
+
+        monkeypatch.setattr(ge, "apply_team_control", capture)
+        monkeypatch.setattr("newsroom.personas.persona_tables_exist", lambda cur: False)
+        monkeypatch.setattr(ge.tv, "read_players", lambda cur, season: {})
+        monkeypatch.setattr("engines.gm_direction.read_injuries", lambda *a, **k: {})
+        monkeypatch.setattr(ge, "read_cap", lambda *a, **k: {})
+        monkeypatch.setattr(ge, "read_proposals", lambda *a, **k: [])
+        monkeypatch.setattr(ge, "load_season_stats", lambda cur, season: {})
+        monkeypatch.setattr(ge, "load_team_form", lambda cur, season, week: {})
+        cur = _BlockCur([("FROM teams", heap_teams, "ORDER BY id", lambda r: r[0]),
+                         ("FROM gm_profiles g LEFT JOIN", heap_gms, "ORDER BY g.team_id", lambda r: r[0])])
+        ge.read_books(cur, SEASON, WEEK)
+        return seen
+
+    forward = loaded(teams, gms)
+    backward = loaded(list(reversed(teams)), list(reversed(gms)))
+    assert forward == backward == {"teams": [1, 2, 3], "gm": [1, 2, 3]}
+
+
+def test_read_players_orders_the_roster_by_player_id_whatever_the_row_order():
+    """M-0962 F1: read_players' dict order becomes each team's roster list, and every roster walk in the search
+    (sell_deals, shaped_sell_deals) breaks value ties by it. The same rows in another physical order must not move
+    a player up or down the list."""
+    heap = [(3, 1, "QB", 80, 27, "Normal", 5, "Cee", "Cee C"),
+            (1, 1, "WR", 80, 27, "Normal", 5, "Aye", "Aye A"),
+            (2, 1, "CB", 80, 27, "Normal", 5, "Bee", "Bee B")]
+    blocks = [("FROM player_seasons ps JOIN players p", heap, "ORDER BY ps.player_id", lambda r: r[0]),
+              ("FROM player_contracts c", [], "", lambda r: r[0])]
+    assert list(tv.read_players(_BlockCur(blocks), SEASON)) == [1, 2, 3]
+    reversed_blocks = [(blocks[0][0], list(reversed(heap)), blocks[0][2], blocks[0][3]), blocks[1]]
+    assert list(tv.read_players(_BlockCur(reversed_blocks), SEASON)) == [1, 2, 3]
+
+
+def test_read_league_orders_each_roster_by_player_id_whatever_the_row_order():
+    """M-0962 F1: gm_direction.read_league's roster lists feed positional_needs and the surplus lists the direction
+    write stores, so two physical orders of the same player rows must not change a team's list."""
+    from engines import gm_direction as gd
+    heap = [(3, 1, "QB", 80, 27, "Normal", 5), (1, 1, "WR", 80, 27, "Normal", 5),
+            (2, 1, "CB", 80, 27, "Normal", 5)]
+    blocks = [("FROM team_seasons s JOIN teams t", [], "", lambda r: r[0]),
+              ("FROM player_seasons WHERE season", heap, "ORDER BY player_id", lambda r: r[0])]
+
+    def loaded(rows):
+        league = gd.read_league(_BlockCur([blocks[0], (blocks[1][0], rows, blocks[1][2], blocks[1][3])]), SEASON, 5)
+        return [p["id"] for p in league["roster"][1]]
+
+    assert loaded(heap) == loaded(list(reversed(heap))) == [1, 2, 3]
+
+
 # ------------------------------------------------- P3-08 trade-flow measurement ----
 def _trade_flow_2036():
     import json

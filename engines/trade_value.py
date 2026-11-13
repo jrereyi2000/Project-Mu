@@ -522,11 +522,14 @@ def read_players(cur, season):
     practice_squad: on a team with no ACTIVE contract (the save's squad players have none; the transactions engine's
     rule, transactions_engine.fetch_league)."""
     from engines.gm_direction import position_group
+    # Identity order (player_id), not value order: the dict's insertion order becomes each team's roster list, and
+    # the search's roster walks (sell_deals, shaped_sell_deals, starter_slots' stable ovr sort) break ties by that
+    # order, so every clone of the same content must return the same list (M-0962 F1).
     cur.execute("""SELECT ps.player_id, ps.team_id, ps.position, ps.overall_rating, ps.age, ps.dev_trait,
                           ps.years_of_experience, p.player_name, p.full_name
                    FROM player_seasons ps JOIN players p ON p.id = ps.player_id
                    WHERE ps.season = %s AND ps.released_week IS NULL AND ps.position <> 'DEF'
-                     AND ps.team_id IS NOT NULL""", (season,))
+                     AND ps.team_id IS NOT NULL ORDER BY ps.player_id""", (season,))
     players = {}
     for pid, tid, pos, ovr, age, dev, yoe, name, full in cur.fetchall():
         players[pid] = {"id": pid, "team_id": tid, "pos": pos, "group": position_group(pos), "ovr": ovr, "age": age,
