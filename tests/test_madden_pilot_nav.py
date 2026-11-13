@@ -400,6 +400,37 @@ class _FrozenMadden:
         raise AssertionError(f"unexpected driver call {cmd!r}")
 
 
+class _TwoFrameMadden:
+    """Serves `before` until the first key, then `after`; records the keys."""
+
+    def __init__(self, before, after):
+        self.before, self.after, self.keys = before, after, []
+
+    def call(self, cmd):
+        if cmd[0] == "look":
+            frame = self.after if self.keys else self.before
+            out = Path(cmd[cmd.index("--out") + 1])
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(Path(frame.png).read_bytes())
+            return {"ok": True, "png": str(out), "size": frame.size,
+                    "words": frame.words, "lines": frame.lines}
+        if cmd[0] == "key":
+            self.keys.append(cmd[cmd.index("--name") + 1])
+            return {"ok": True}
+        raise AssertionError(f"unexpected driver call {cmd!r}")
+
+
+QUIT_FIXTURES = Path(__file__).parent / "fixtures" / "quit_confirm"
+
+
+def quit_frame(name):
+    """A saved QUIT_CONFIRM frame (pixels plus that frame's Windows OCR), unedited."""
+    base = QUIT_FIXTURES / f"quit_confirm_{name}"
+    data = json.loads(base.with_suffix(".json").read_text())
+    return Frame(str(base.with_suffix(".png")), data.get("words") or [], data.get("lines") or [],
+                 data.get("size"))
+
+
 def test_highlight_stops_before_the_first_arrow_when_only_the_selection_is_unreadable(tmp_path, notices):
     """M-1000 finding 2, the half the both-unreadable guard misses: READY's own box still OCRs,
     so the old loop pressed forward anyway and 12 Downs — not proof — ended the walk on
@@ -417,6 +448,24 @@ def test_highlight_stops_before_the_first_arrow_when_only_the_selection_is_unrea
     assert "unreadable" in str(caught.value) and "GAME_PREGAME_READY" in str(caught.value)
     assert driver.keys == []                            # zero arrows, not "as few as possible"
     assert read_stop(tmp_path)["kind"] == "Stuck"
+
+
+def test_highlight_keeps_the_measured_blind_press_where_the_selection_never_reads(tmp_path, notices):
+    """M-1052 (audit-cp): QUIT_CONFIRM's selected NO is absent from Windows OCR, so the TUNE quit
+    depends on one blind Down landing on YES (110 of 159 captured quit frames). The strict rule is
+    per screen; a screen without `unreadable_selection: stop` keeps it: real frame 0003 reads YES
+    and no selection, one Down makes 0004 read YES."""
+    before, after = quit_frame("0003"), quit_frame("0004")
+    options = CAT["screens"]["QUIT_CONFIRM"]["options"]
+    assert "unreadable_selection" not in CAT["screens"]["QUIT_CONFIRM"]
+    assert before.find("YES") is not None and before.find("NO") is None
+    assert border_highlight(before, options) is None
+    assert border_highlight(after, options) == "YES"
+    driver = _TwoFrameMadden(before, after)
+    p = Pilot(CAT, tmp_path, driver=driver, sleep=lambda s: None, clock=lambda: 0.0)
+    p.frame, p.screen, p.step = before, "QUIT_CONFIRM", 1
+    p.highlight("YES")
+    assert driver.keys == ["down"]
 
 
 def test_highlight_still_reads_a_known_selection_and_moves_one_verified_press_at_a_time(tmp_path, notices):

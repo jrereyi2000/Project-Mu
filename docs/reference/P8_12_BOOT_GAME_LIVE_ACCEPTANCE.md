@@ -95,14 +95,19 @@ without pressing when neither the selection nor the target label reads, so a bli
 the cursor onto ADVANCED SETTINGS. Five of those frames are pinned in `tests/fixtures/pregame_ready/`, and
 the ADVANCE sweep is unchanged (960 frames, 0 differences from `45d1ee1`'s counts).
 
-**The movement guard was then broadened (2026-11-13, `fix-kickoff-ready`, offline only):** that first rule
-only stopped when *both* readings failed, and the frames above failed the other way — READY's box read while
-the selection did not — so an arrow was still sent with no selection to start from. `highlight` now stops
-before the first arrow whenever the selected row is unreadable, target box or not; `boot-game --to kickoff`
-(`jobs.py:2107`) and `watch-game` (`jobs.py:1417`) hand back on the screen instead of walking off it. Tested
-on a captured readiness frame redrawn with no row selected (`0039` with `0042`'s row band: READY still OCRs,
-`border_highlight` is `None`), on both READY callers, and with the known-selection control unchanged
-(READY → two Downs → ADVANCED SETTINGS). **The live leg is still owed** — no PC was used for this change.
+**The movement guard was then broadened per screen (2026-11-13, `fix-kickoff-ready`, offline only):** that
+first rule only stopped when *both* readings failed, and the frames above failed the other way — READY's box
+read while the selection did not — so an arrow was still sent with no selection to start from. The catalog
+now marks `GAME_PREGAME_READY` `unreadable_selection: stop`: `highlight` re-reads the frame once without
+pressing and then stops `Stuck` if the selected row still cannot be read, so `boot-game --to kickoff`
+(`jobs.py:2107`) and `watch-game` (`jobs.py:1417`) hand back on the screen instead of walking off it. The
+rule is **per screen on purpose**: `QUIT_CONFIRM`'s selected NO never OCRs (110 of 159 captured quit frames)
+and every TUNE quit needs its one blind Down onto YES (audit-cp M-1052), so every other screen keeps today's
+behaviour. Tested on a captured readiness frame redrawn with no row selected (`0039` with `0042`'s row band:
+READY still OCRs, `border_highlight` is `None`) and on both READY callers; the live-quit control is pinned
+on the real `2026-11-12_232310_quit` frames 0003→0004 (`tests/fixtures/quit_confirm/`: YES reads, no
+selection, one Down makes YES the selection). The known-selection control (READY → two Downs → ADVANCED
+SETTINGS) is unchanged. **The live leg is still owed** — no PC was used for this change.
 
 **Re-measured live, same day:** `boot-game --save CAREER-TUNE-BOOT26 --to kickoff` (Mu Base, stock CLI) →
 cold boot → tile → hub 2026 WEEK 1 → GAMEDAY → PLAY SEASON GAME → `GAME_PREGAME_READY` (step 0024, READY's

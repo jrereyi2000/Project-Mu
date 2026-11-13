@@ -1,0 +1,335 @@
+{
+ "step": 3,
+ "screen": "QUIT_CONFIRM",
+ "png": "/home/jrereyi/Project-Mu/data/pilot_runs/2026-11-12_232310_quit/steps/0003_QUIT_CONFIRM.png",
+ "lines": [
+  "z",
+  "GAMEDAY",
+  "SELECT",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "GAMEDAY \u2022o -",
+  "WEEK I",
+  "1:00 PM ET",
+  "WARNING",
+  "Are you sure you want to quit?",
+  "YES",
+  "65/65",
+  "4 [C] D. CANALES"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    80,
+    28,
+    12,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    127,
+    26,
+    85,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    383,
+    25,
+    66,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    454,
+    25,
+    60,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    558,
+    25,
+    52,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    25,
+    69,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    57,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    67,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    847,
+    119,
+    85,
+    20
+   ],
+   "line": 7
+  },
+  {
+   "text": "\u2022o",
+   "box": [
+    963,
+    118,
+    41,
+    19
+   ],
+   "line": 7
+  },
+  {
+   "text": "-",
+   "box": [
+    1011,
+    125,
+    15,
+    5
+   ],
+   "line": 7
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    907,
+    232,
+    50,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "I",
+   "box": [
+    960,
+    232,
+    6,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "1:00",
+   "box": [
+    901,
+    621,
+    36,
+    15
+   ],
+   "line": 9
+  },
+  {
+   "text": "PM",
+   "box": [
+    944,
+    621,
+    27,
+    15
+   ],
+   "line": 9
+  },
+  {
+   "text": "ET",
+   "box": [
+    978,
+    621,
+    23,
+    15
+   ],
+   "line": 9
+  },
+  {
+   "text": "WARNING",
+   "box": [
+    877,
+    701,
+    164,
+    41
+   ],
+   "line": 10
+  },
+  {
+   "text": "Are",
+   "box": [
+    800,
+    772,
+    38,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "you",
+   "box": [
+    844,
+    776,
+    37,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "sure",
+   "box": [
+    888,
+    776,
+    45,
+    12
+   ],
+   "line": 11
+  },
+  {
+   "text": "you",
+   "box": [
+    940,
+    776,
+    37,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "want",
+   "box": [
+    984,
+    772,
+    50,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "to",
+   "box": [
+    1041,
+    772,
+    20,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "quit?",
+   "box": [
+    1069,
+    771,
+    51,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "YES",
+   "box": [
+    945,
+    857,
+    29,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "65/65",
+   "box": [
+    1428,
+    24,
+    50,
+    24
+   ],
+   "line": 13
+  },
+  {
+   "text": "4",
+   "box": [
+    1578,
+    28,
+    19,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 14
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 14
+  }
+ ],
+ "loaded_franchise": "TUNE-BOOT26"
+}
