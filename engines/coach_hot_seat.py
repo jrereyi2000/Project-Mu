@@ -17,7 +17,9 @@ Owner patience (switchboard `owner_patience`, engines/owner_policy.patience; OWN
 row may carry `owner` {hot_seat_line_scale, min_tenure_delta}; its line is HOT_SEAT_LINE x the scale and its minimum
 tenure MIN_TENURE (EXIT_MIN_TENURE for a playoff exit) + the delta (at least 1). Rows without it are decided exactly
 as before. run() attaches the terms to CPU teams with a reviewed owner when the feature is active; in shadow the
-decisions are today's and report['owner_shadow'] lists the teams the owner terms would have decided differently.
+decisions are today's and report['owner_shadow'] lists the teams the owner terms would have decided differently,
+persisted on each affected row's existing `inputs` JSONB under `owner_shadow` for the P5 feature report (report-only:
+`fired` is identical in every mode).
 The league-wide fire counts (MIN_FIRES, MAX_FIRES, MAX_EXIT_FIRES, MAX_SEASON_FIRES) and JR's safety never change.
 """
 import argparse
@@ -347,10 +349,14 @@ def _vacate_gm_seat(cur, season, team_id, coach_id, rep, log):
 
 def _store(cur, season, phase, rows, decisions, rep, log):
     by_team = {r["team_id"]: r for r in rows}
+    # P5 report evidence (docs/in_progress/P5_FEATURE_REPORTS_PLAN.md §2.2, U2): a shadow owner_patience run keeps its
+    # per-team comparison in the row's existing `inputs` JSONB. Additive and report-only: `fired` is today's.
+    shadows = {e["team_id"]: e for e in rep.get("owner_shadow") or []}
     for tid, h in sorted(decisions.items(), key=lambda kv: -kv[1]["score"]):
+        inputs = dict(h["inputs"], owner_shadow=shadows[tid]) if tid in shadows else h["inputs"]
         cur.execute("""INSERT INTO coach_hot_seat (season, team_id, coach_id, score, fired, inputs, phase)
                        VALUES (%s, %s, %s, %s, %s, %s, %s)""",
-                    (season, tid, h["coach_id"], h["score"], h["fire"], json.dumps(h["inputs"]), phase))
+                    (season, tid, h["coach_id"], h["score"], h["fire"], json.dumps(inputs), phase))
         if not h["fire"]:
             continue
         # He coached this season; the hiring cycle names his successor, whose tenure starts next season.

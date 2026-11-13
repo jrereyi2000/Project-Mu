@@ -53,6 +53,11 @@ STAFF_DEV_TENURE_YEARS = 2
 STAFF_DEV_FROM_ROLES = frozenset(("OC", "DC", "ASSISTANT_GM"))
 STAFF_DEV_TO_ROLES = frozenset(("HC", "GM"))
 
+# P5 report sidecar (docs/in_progress/P5_FEATURE_REPORTS_PLAN.md §2.3 item 3, U2): the cycle's coaching-tree and
+# owner-shadow totals, beside the `personality_*` reports the other steps write. Report-only: no engine reads it.
+OWNER_SIDECAR_DIR = os.path.join("verify_output", "personality_owners")
+SIDECAR_SCHEMA = "owner_tree_shadow_v1"
+
 
 # ----------------------------------------------------------------------------------------------- data helpers ----
 def unit_ranks(cur, season):
@@ -752,6 +757,37 @@ def _store_created_profile(cur, person_id, name, role, *, slant=None, scheme=Non
     return row
 
 
+def _staff_move_inputs(base=None, *, tree=None, shadow=None, owner=None):
+    """The `staff_moves.inputs` JSON string for one hire, or None when there is nothing to write.
+
+    `base` is the shape the HC hire already stored ({opening_rank, openings, appeal, parts}); `tree` is the hire's
+    `tree_provenance`, `shadow` its `tree_shadow` counterfactual and `owner` its `owner_shadow` entries (P5 report
+    evidence, docs/in_progress/P5_FEATURE_REPORTS_PLAN.md §2.3 item 3). Each extra key is written only when given, so
+    a run with the features off stores exactly what it stored before: existing readers take specific keys with
+    `->>` / `.get()`, and these are additive.
+    """
+    out = dict(base or {})
+    for key, value in (("tree_provenance", tree), ("tree_shadow", shadow), ("owner_shadow", owner)):
+        if value:
+            out[key] = value
+    return json.dumps(out) if out else None
+
+
+def write_tree_sidecar(season, summary, directory=None):
+    """Write `verify_output/personality_owners/tree_<season>.json` (the cycle's tree/owner-shadow totals).
+
+    Returns the path, or None when it can't be written: a report is never allowed to fail a hiring cycle.
+    """
+    path = os.path.join(directory or OWNER_SIDECAR_DIR, f"tree_{season}.json")
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "w") as fh:
+            json.dump(dict(summary, season=season, schema=SIDECAR_SCHEMA), fh, indent=1, sort_keys=True, default=str)
+    except Exception:  # noqa: BLE001 - the sidecar is report-only
+        return None
+    return path
+
+
 def _move(cur, season, team_id, role, action, person, **kw):
     cols = ["season", "team_id", "role", "action", "person"] + list(kw)
     cur.execute(f"INSERT INTO staff_moves ({', '.join(cols)}) VALUES ({', '.join(['%s'] * len(cols))})",
@@ -914,7 +950,14 @@ def hiring_cycle(cur, season, log=print, personality=None):
     the pick; `owner_meddling` active lets the owner review the pick (owner_policy.meddle_choice): VETO picks again
     without that candidate, PUSH hires owner_alternative instead, and either is stored in owner_decisions when the
     table exists. Shadow (either feature): picks as off, report['owner_shadow'] lists what the owner would have
-    changed. Off: unchanged."""
+    changed. Off: unchanged.
+
+    P5 report evidence (docs/in_progress/P5_FEATURE_REPORTS_PLAN.md §2.3 item 3, U2): every HIRED move also stores
+    what the features contributed in its existing `staff_moves.inputs` JSONB — `tree_provenance` when a tree edge
+    contributed to the hire (active), `tree_shadow` when the tree terms would have picked someone else (shadow), and
+    the opening's `owner_shadow` entries while owner_hiring/owner_meddling are shadow. The cycle totals go to
+    verify_output/personality_owners/tree_<season>.json. Additive and report-only: the picks, the firings and the
+    owner_decisions writes are identical in every mode."""
     nxt = season + 1
     tm, mine = teams(cur), jr_teams(cur)
     ranks, res = unit_ranks(cur, season), chs.playoff_results(cur, season)
@@ -945,10 +988,69 @@ def hiring_cycle(cur, season, log=print, personality=None):
         tree = {"graph": coaching_tree_facts.tree_graph(cur, through=season), "records": th.mentor_records(cur)}
         if tmode == "shadow":
             report["tree_shadow"] = []
+    shadow_notes = {}                               # opening -> the tree_shadow entry for the hire made there
+    tree_shadow_records = []                        # the same entries, kept for the sidecar's edges
+    tree_hires = []                                 # the hires a coaching-tree edge contributed to (active)
+    hires = {"HC": 0, "OC": 0, "DC": 0}             # every HIRED move this cycle made, for the sidecar's share
+
+    def note_hire(role):
+        hires[role] = hires.get(role, 0) + 1
+
+    def move_kw(**kw):
+        """`_move` kwargs carrying the additive report keys, or {} when there is nothing to store (the SQL then keeps
+        exactly the columns it wrote before)."""
+        got = _staff_move_inputs(**kw)
+        return {"inputs": got} if got else {}
+
+    def _winning_record(rec):
+        return bool(rec) and (rec.get("super_bowl_wins", 0) > 0 or rec.get("wins", 0) > rec.get("losses", 0))
+
+    def edge_kind(edge):
+        """'HC->COORD' for a head coach's protégé (reviewed or simulated), 'SHARED_STAFF' for any other reviewed
+        mentor edge (a coordinator who mentored a colleague)."""
+        if edge.get("basis") == "simulated":
+            return "HC->COORD"
+        return "HC->COORD" if (edge.get("mentor_seed") or {}).get("role") == "HC" else "SHARED_STAFF"
+
+    def tree_edge(protege_pk, *, hiring_hc_pk=None):
+        """The graph edge behind one candidate's tree term: his strongest winning mentor's edge for a head-coach
+        opening, the hiring head coach's edge to him for a coordinator opening. None when no edge qualifies."""
+        edges = [e for e in (tree["graph"].get("edges") or []) if e.get("protege_pk") == protege_pk]
+        if hiring_hc_pk is not None:
+            edges = [e for e in edges if e.get("mentor_pk") == hiring_hc_pk]
+            return edges[0] if edges else None
+        best = None
+        for e in edges:
+            rec = (tree["records"] or {}).get(e.get("mentor_pk")) or {}
+            key = (rec.get("super_bowl_wins", 0), rec.get("wins", 0) - rec.get("losses", 0), str(e.get("mentor_pk")))
+            if _winning_record(rec) and (best is None or key > best[0]):
+                best = (key, e)
+        return None if best is None else best[1]
+
+    def tree_provenance(cand, *, hiring_hc_pk=None):
+        """{mentor_coach, mentor_id, edge_kind, tree_bonus, followed_from_hc} for the tree edge behind `cand`'s
+        hire, or None when no tree term contributed. mentor_id is the mentor's person key (the graph's own id)."""
+        if tree is None or not cand.get("name"):
+            return None
+        bonus = th.candidate_term(cand, graph=tree["graph"], hiring_hc_pk=hiring_hc_pk,
+                                  mentor_records=tree["records"])
+        if not bonus:
+            return None
+        edge = tree_edge(ct.person_key(cand["name"]), hiring_hc_pk=hiring_hc_pk)
+        if edge is None:
+            return None
+        return {"mentor_coach": edge.get("mentor_name"), "mentor_id": edge.get("mentor_pk"),
+                "edge_kind": edge_kind(edge), "tree_bonus": bonus, "followed_from_hc": None}
+
+    def follow_provenance(hc_name):
+        """The provenance of a coordinator hired because he is his new head coach's protégé (source REHIRED)."""
+        return {"mentor_coach": hc_name, "mentor_id": ct.person_key(hc_name), "edge_kind": "HC->COORD",
+                "tree_bonus": th.FOLLOW_SCORE, "followed_from_hc": hc_name}
 
     def tpick(pool, seed, opening, hiring_hc_pk=None):
         """pick(), with the coaching-tree terms when the feature is active (shadow: noted, not applied)."""
         base = pick(pool, seed)
+        shadow_notes.pop(opening, None)
         if tree is None:
             return base
         alt = pick(th.adjusted(pool, graph=tree["graph"], hiring_hc_pk=hiring_hc_pk, records=tree["records"]), seed)
@@ -956,11 +1058,15 @@ def hiring_cycle(cur, season, log=print, personality=None):
         if tmode == "active":
             return chosen
         if chosen["key"] != base["key"]:
-            report["tree_shadow"].append({"opening": opening, "picked": base.get("name") or base["key"],
-                                          "tree_pick": chosen.get("name") or chosen["key"]})
+            note = {"picked": base.get("name") or base["key"], "tree_pick": chosen.get("name") or chosen["key"],
+                    "edge": tree_provenance(chosen, hiring_hc_pk=hiring_hc_pk)}
+            report["tree_shadow"].append({"opening": opening, "picked": note["picked"],
+                                          "tree_pick": note["tree_pick"]})
+            shadow_notes[opening] = note
+            tree_shadow_records.append(dict(note, opening=opening))
         return base
 
-    def promote(team_id, role, prev, why):
+    def promote(team_id, role, prev, why, inputs=None):
         """An internal promotion who keeps the system (prev: the coordinator he replaces)."""
         seed = f"{season}:{team_id}:{role}:promo"
         name = new_name(seed, taken)
@@ -974,9 +1080,11 @@ def hiring_cycle(cur, season, log=print, personality=None):
                        "namespace": "db-coordinator", "external_id": cid})
         cur.execute("INSERT INTO coordinator_tenures (coordinator_id, team_id, role, start_season) VALUES (%s, %s, %s, %s)",
                     (cid, team_id, role, nxt))
+        note_hire(role)
         _move(cur, season, team_id, role, "HIRED", name, coordinator_id=cid, source="PROMOTED",
               score=PROMOTION_SCORE,
-              notes=f"promoted from {bg}; keeps " + (f"{prev['name']}'s system" if prev.get("name") else "the system"))
+              notes=f"promoted from {bg}; keeps " + (f"{prev['name']}'s system" if prev.get("name") else "the system"),
+              **({"inputs": inputs} if inputs else {}))
         return name
 
     # Head-coach candidates: other teams' coordinators (poach), former head coaches (retread), one invented outsider.
@@ -1069,9 +1177,10 @@ def hiring_cycle(cur, season, log=print, personality=None):
         old_id, old_name = fired_hc[tid]
         abbr = tm[tid]["abbr"]
         seed = f"{season}:{abbr}:HC"
+        opening = f"{abbr} HC"
         outsider = {"key": f"outside:{abbr}", "kind": "OUTSIDE", "score": OUTSIDE_SCORE["HC"]}
         pool = [c for c in cands if not (c["kind"] == "RETREAD" and c["coach_id"] == old_id)] + [outsider]
-        c = opick(pool, seed, f"{abbr} HC", tid)
+        c = opick(pool, seed, opening, tid)
         if c is not outsider:
             cands.remove(c)
         oc, dc = staff.get((tid, "OC"), {}), staff.get((tid, "DC"), {})
@@ -1130,11 +1239,17 @@ def hiring_cycle(cur, season, log=print, personality=None):
         else:
             events.append({"kind": "created", "event": f"carousel:{seed}", "creator": "coaching_carousel:OUTSIDE",
                            "namespace": "db-coach", "external_id": coach_id, "reused_row": reused_row})
+        prov = tree_provenance(c) if tmode == "active" else None
+        owner_note = [e for e in report.get("owner_shadow") or [] if e.get("opening") == opening] or None
+        note_hire("HC")
         _move(cur, season, tid, "HC", "HIRED", name, coach_id=coach_id, source=src,
               from_team_id=c.get("team_id"), from_role=c.get("role"), slant=slant, score=c["score"],
               notes=f"replaces {old_name}; {origin}",
-              inputs=json.dumps({"opening_rank": rank, "openings": len(ranked), "appeal": appeal[tid],
-                                 "parts": parts[tid]}))
+              inputs=_staff_move_inputs({"opening_rank": rank, "openings": len(ranked), "appeal": appeal[tid],
+                                         "parts": parts[tid]},
+                                        tree=prov, shadow=shadow_notes.get(opening), owner=owner_note))
+        if prov:
+            tree_hires.append({"team": abbr, "role": "HC", "coach": name, "source": src, **prov})
         report["head_coaches"].append({"team": abbr, "coach": name, "slant": slant, "source": src, "from": origin,
                                        "replaces": old_name, "opening_rank": rank, "appeal": appeal[tid]})
         log(f"  hiring: {abbr} (opening #{rank}, appeal {appeal[tid]}) hires {name} ({slant}, {src.lower()}: "
@@ -1194,6 +1309,7 @@ def hiring_cycle(cur, season, log=print, personality=None):
                 fired_coord[(tid, role)] = cur_c["coordinator_id"]      # out of a job: a rehire candidate
                 cands[:] = [x for x in cands if x.get("coordinator_id") != cur_c["coordinator_id"]]
             follow = None
+            follow_opening = f"{abbr} {role}"
             if tree is not None:
                 where_now = {v: k for k, v in fired_coord.items()}
                 ids = sorted(set(fired_coord.values()) - followed_ids)
@@ -1207,8 +1323,12 @@ def hiring_cycle(cur, season, log=print, personality=None):
                     if fpick["kind"] == "FOLLOWED" and tmode == "active":
                         follow = fpick
                     elif fpick["kind"] == "FOLLOWED":
-                        report["tree_shadow"].append({"opening": f"{abbr} {role}", "picked": "HC_STAFF stand-in",
-                                                      "tree_pick": fpick["name"]})
+                        note = {"picked": "HC_STAFF stand-in", "tree_pick": fpick["name"],
+                                "edge": follow_provenance(name)}
+                        report["tree_shadow"].append({"opening": follow_opening, "picked": note["picked"],
+                                                      "tree_pick": note["tree_pick"]})
+                        shadow_notes[follow_opening] = note
+                        tree_shadow_records.append(dict(note, opening=follow_opening))
             if follow is not None:
                 fid = follow["coordinator_id"]
                 followed_ids.add(fid)
@@ -1216,9 +1336,12 @@ def hiring_cycle(cur, season, log=print, personality=None):
                                "namespace": "db-coordinator", "external_id": fid})
                 cur.execute("INSERT INTO coordinator_tenures (coordinator_id, team_id, role, start_season) "
                             "VALUES (%s, %s, %s, %s)", (fid, tid, role, nxt))
+                prov = follow_provenance(name)
+                note_hire(role)
                 _move(cur, season, tid, role, "HIRED", follow["name"], coordinator_id=fid, source="REHIRED",
                       from_team_id=follow["team_id"], from_role=follow["role"], score=th.FOLLOW_SCORE,
-                      notes=f"follows his mentor {name}")
+                      notes=f"follows his mentor {name}", **move_kw(tree=prov))
+                tree_hires.append({"team": abbr, "role": role, "coach": follow["name"], "source": "REHIRED", **prov})
                 report["coordinators"].append({"team": abbr, "role": role, "coordinator": follow["name"],
                                                "source": "REHIRED"})
             else:
@@ -1235,8 +1358,10 @@ def hiring_cycle(cur, season, log=print, personality=None):
                                "namespace": "db-coordinator", "external_id": cid})
                 cur.execute("INSERT INTO coordinator_tenures (coordinator_id, team_id, role, start_season) "
                             "VALUES (%s, %s, %s, %s)", (cid, tid, role, nxt))
+                note_hire(role)
                 _move(cur, season, tid, role, "HIRED", lname, coordinator_id=cid, source="HC_STAFF",
-                      notes=f"{name}'s {bg}; runs his {mine_side['scheme'] or 'system'}")
+                      notes=f"{name}'s {bg}; runs his {mine_side['scheme'] or 'system'}",
+                      **move_kw(shadow=shadow_notes.get(follow_opening)))
                 report["coordinators"].append({"team": abbr, "role": role, "coordinator": lname, "source": "HC_STAFF"})
 
     # Coordinator openings left: fired coordinators' jobs (JR's teams: only the ones he fired) and a poached team's
@@ -1267,10 +1392,14 @@ def hiring_cycle(cur, season, log=print, personality=None):
                 ur, trk = unit_of(ranks, ft, fr)
                 pool.append({"key": f"coord:{cid}", "kind": "REHIRED", **c, "team_id": ft, "role": fr,
                              "score": round(coordinator_candidacy(ur, trk, years=years.get(cid, 1)) - 0.3, 3)})
-            hc_pk = ct.person_key(next_hcs[tid]["name"]) if tid in next_hcs else "p:"
-            c = tpick(pool, seed, f"{abbr} {role}", hiring_hc_pk=hc_pk)
+            hc_name = next_hcs[tid]["name"] if tid in next_hcs else None
+            hc_pk = ct.person_key(hc_name) if hc_name else "p:"
+            copening = f"{abbr} {role}"
+            c = tpick(pool, seed, copening, hiring_hc_pk=hc_pk)
+            cshadow = shadow_notes.get(copening)
             if c["kind"] == "PROMOTED":
-                name = promote(tid, role, prev, f"to replace {prev.get('name') or 'the departed coordinator'}")
+                name = promote(tid, role, prev, f"to replace {prev.get('name') or 'the departed coordinator'}",
+                               inputs=_staff_move_inputs(shadow=cshadow))
             elif c["kind"] == "REHIRED":
                 name = c["name"]
                 out_of_work.pop(c["coordinator_id"])
@@ -1278,9 +1407,14 @@ def hiring_cycle(cur, season, log=print, personality=None):
                                "external_id": c["coordinator_id"]})
                 cur.execute("INSERT INTO coordinator_tenures (coordinator_id, team_id, role, start_season) "
                             "VALUES (%s, %s, %s, %s)", (c["coordinator_id"], tid, role, nxt))
+                prov = tree_provenance(c, hiring_hc_pk=hc_pk) if tmode == "active" else None
+                note_hire(role)
                 _move(cur, season, tid, role, "HIRED", name, coordinator_id=c["coordinator_id"], source="REHIRED",
                       from_team_id=c["team_id"], from_role=role, score=c["score"],
-                      notes=f"former {tm[c['team_id']]['name']} {role}; brings his {c['scheme'] or 'system'}")
+                      notes=f"former {tm[c['team_id']]['name']} {role}; brings his {c['scheme'] or 'system'}",
+                      **move_kw(tree=prov, shadow=cshadow))
+                if prov:
+                    tree_hires.append({"team": abbr, "role": role, "coach": name, "source": "REHIRED", **prov})
             else:
                 name = new_name(seed, taken)
                 bg = background(seed, "OUTSIDE", role)
@@ -1292,8 +1426,10 @@ def hiring_cycle(cur, season, log=print, personality=None):
                                "namespace": "db-coordinator", "external_id": cid})
                 cur.execute("INSERT INTO coordinator_tenures (coordinator_id, team_id, role, start_season) "
                             "VALUES (%s, %s, %s, %s)", (cid, tid, role, nxt))
+                note_hire(role)
                 _move(cur, season, tid, role, "HIRED", name, coordinator_id=cid, source="OUTSIDE",
-                      score=OUTSIDE_SCORE[role], notes=f"previously {bg}; keeps the system")
+                      score=OUTSIDE_SCORE[role], notes=f"previously {bg}; keeps the system",
+                      **move_kw(shadow=cshadow))
             report["coordinators"].append({"team": abbr, "role": role, "coordinator": name, "source": c["kind"]})
             if tid in mine:
                 report["jr_hires"].append({"team": abbr, "role": role, "coordinator": name, "source": c["kind"],
@@ -1315,6 +1451,23 @@ def hiring_cycle(cur, season, log=print, personality=None):
     from engines import staff_contracts_run
     report["hiring_contracts"] = staff_contracts_run.file_hires(cur, nxt)
     report["personality"] = staff_lifecycle(cur, events, personality)
+    # P5 report evidence: the cycle's coaching-tree/owner-shadow totals, when either family is on. Report-only; a
+    # write failure is never allowed to fail the cycle (write_tree_sidecar returns None).
+    if tree is not None or "owner_shadow" in report:
+        kinds = {}
+        for h in tree_hires:
+            kinds[h["edge_kind"]] = kinds.get(h["edge_kind"], 0) + 1
+        write_tree_sidecar(season, {
+            "coaching_tree_hiring": tmode,
+            "owner_modes": report.get("owner_modes"),
+            "hires": dict(hires),
+            "tree_hires": tree_hires,
+            "tree_connected": len(tree_hires),
+            "tree_bonus_total": round(sum(h["tree_bonus"] for h in tree_hires), 4),
+            "edge_kinds": kinds,
+            "tree_shadow": tree_shadow_records,
+            "owner_shadow": report.get("owner_shadow") or [],
+        })
     return report
 
 
