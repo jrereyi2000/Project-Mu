@@ -47,8 +47,11 @@ lifecycle batch. JR's steps:
 
 1. Add a `staff:scout` entry to the lifecycle `classifications.json` receipts (`scope` `staff:scout`, `origin`
    `generated`, with `reviewer`, `reason`, `reviewed_at`, `effective_at`, `source_ref`, `source_sha256`).
-2. `python3 -m tools.personality_inventory preview --snapshot <save snapshot> --universe <universe.json>
-   --classifications classifications.json --cutoff cutoff.json` and read the manifest it writes.
+2. `python3 -m tools.personality_inventory export --universe <universe id> --dsn "<the franchise DSN>" --out
+   export.json` (a franchise that already holds GM persona sliders does not export empty), then
+   `python3 -m tools.personality_inventory preview --snapshot <save snapshot> --universe <universe.json>
+   --classifications classifications.json --cutoff cutoff.json --existing export.json` and read the manifest it
+   writes; without `--existing` the apply refuses with `lifecycle state changed since preview`.
 3. `python3 -m tools.personality_inventory apply --manifest <path> --review <review.json> --expect-hash <sha256>
    --dsn "<the franchise DSN>"` (or `load_save --personality-manifest/--personality-review`).
 4. Run the scouting step: the log line "scouting directors off" disappears, and each team gets its director,
