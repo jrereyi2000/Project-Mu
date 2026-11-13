@@ -337,7 +337,11 @@ def test_a_recorded_line_above_the_book_still_downgrades_a_broken_record():
 
 def test_a_recorded_line_also_wins_for_a_low_record():
     """LOW categories count a lower mark as better: a recorded 300 against a book 267 is the record, so the
-    267 breaks it (the mirror of the old refusal, which kept the book)."""
+    267 breaks it (the mirror of the old refusal, which kept the book).
+
+    A unit test of the helper only: `recorded_season_lines` never emits a team category, and
+    `season_team_fewest_points_allowed` is the one LOW category in `record_categories`, so the loader cannot
+    reach this path in production (M-0965 N4)."""
     low = {"season_team_fewest_points_allowed": "LOW"}
     event = {"type": "franchise_record", "result": "tied",
              "category": "season_team_fewest_points_allowed", "value": 267,
