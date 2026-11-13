@@ -410,3 +410,13 @@ def test_record_aborts_partway(agent, capsys, keyrig, monkeypatch, tmp_path):
     assert res["frames"] == 2 and res["dir"] == str(out)
     assert [f.name for f in sorted(out.glob("frame_*.jpg"))] == ["frame_0000.jpg", "frame_0001.jpg"]
     assert len(grabs) == 2
+
+
+def test_find_window_ignores_the_elevated_mod_manager(agent, monkeypatch):
+    """The manager's title embeds the game's name and is elevated under the launch task: it is not
+    the game, so the caller reads "no window yet" and keeps waiting (P4-06, 2026-11-13)."""
+    mgr = {**_window(), "hwnd": 11, "title": "Frosty Mod Manager: MMC Edition - 1.1.0.7 (Madden NFL 27\u2122)",
+           "exe": "MMCModManager.exe", "elevated": True}
+    monkeypatch.setattr(agent, "list_windows", lambda t: [mgr])
+    with pytest.raises(agent.AgentError, match="no window matches"):
+        agent.find_window("Madden NFL 27")

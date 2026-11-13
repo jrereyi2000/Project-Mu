@@ -164,12 +164,20 @@ def list_windows(title_re: str | None = None) -> list[dict]:
 
 
 def find_window(title_re: str) -> dict:
-    """The one window to act on: the first match, preferring Madden27.exe's own window.
-    Refuses elevated (or unreadable) windows."""
+    """The one window to act on: Madden27.exe's own window when there is one.
+    Refuses elevated (or unreadable) windows, and ignores a window that merely carries the game's
+    name in its title without being the game — the Mod Manager's "... (Madden NFL 27™)", which is
+    elevated when the saved launch task starts it. That window is not a window to act on, so it
+    reads as "no window yet" and a caller waiting for the game keeps waiting (P4-06, 2026-11-13)."""
     matches = list_windows(title_re)
     if not matches:
         raise AgentError(f"no window matches {title_re!r}")
-    matches.sort(key=lambda w: (w.get("exe") or "").lower() != "madden27.exe")
+    game = [w for w in matches if (w.get("exe") or "").lower() == "madden27.exe"]
+    if game:
+        matches = game
+    elif all((w.get("exe") or "").strip() for w in matches):
+        # every match belongs to another program (a real exe we can name): none is the game
+        raise AgentError(f"no window matches {title_re!r}")
     w = matches[0]
     if w.get("elevated") is not False:
         raise AgentError(f"refusing window {w['title']!r}: elevated={w.get('elevated')}", window=w)

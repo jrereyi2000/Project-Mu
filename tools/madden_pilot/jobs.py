@@ -1004,7 +1004,17 @@ def _wait_window(pilot, timeout, poll=3.0):
     end = pilot.clock() + timeout
     while True:
         out = pilot._call(["windows", "--title", pilot.title])
-        wins = [w for w in out.get("windows", []) if not w.get("minimized")] or out.get("windows", [])
+        wins = out.get("windows", [])
+        # The Mod Manager's own window carries "(Madden NFL 27™)" in its title and, started by the
+        # elevated launch task, is not a window the pilot may act on: only Madden27.exe counts as
+        # the game. A window whose owning exe is unknown stays eligible, so a driver that reports
+        # no exe (and the fake drivers in tests) still works (P4-06, 2026-11-13).
+        game = [w for w in wins if (w.get("exe") or "").lower() == "madden27.exe"]
+        if game:
+            wins = game
+        else:
+            wins = [w for w in wins if not (w.get("exe") or "").strip()]
+        wins = [w for w in wins if not w.get("minimized")] or wins
         if wins:
             return wins[0]
         if pilot.clock() >= end:
