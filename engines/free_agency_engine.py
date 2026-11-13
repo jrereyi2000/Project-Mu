@@ -28,12 +28,15 @@ sha256 of a seed string (no global random state), so a run is reproducible for i
                  tax). The returned contention stays the raw S_contention; a facility key is added only when
                  facility_score is present.
   sensitivities  the §2.2 personality sensitivities (P5-12, docs/FOLLOW_UPS.md #43), read from the contract
-                 policy's persona view and applied only when that policy is active: a veteran (age >= 30) or a
-                 LOYAL player weights family_treatment and team_travel at 0.25 each in the facility composite; a
-                 high-ego player (ego >= 85) takes a flat -0.05 when locker_room or weight_room is D or worse, and
-                 refuses an F-graded facility team outright (acceptance returns REJECT with a recorded reason).
-                 With the policy off, the view missing or no facility input, nothing changes: the arithmetic is
-                 exactly the pre-P5 one (facility_sensitivity returns None).
+                 policy's persona view: a veteran (age >= 30) or a LOYAL player weights family_treatment and
+                 team_travel at 0.25 each in the facility composite; a high-ego player (ego >= 85) takes a flat
+                 -0.05 when locker_room or weight_room is D or worse, and refuses an F-graded facility team
+                 outright (acceptance returns REJECT with a recorded reason). Only an active policy moves the
+                 score; a shadow policy adds the same keys with `applied: False` and records the alternative in
+                 policy_explanation (it never refuses). The veteran shift is measured between the two composites
+                 over the same grades, not against a stored score. With the policy off, the view missing or no
+                 facility input, nothing changes: the arithmetic is exactly the pre-P5 one (facility_sensitivity
+                 returns None).
   S_scheme       team["scheme_fit"][player_id] in 0..1, else 0.5.
 
   acceptance     ACCEPT when U >= bar; bar = 0.68 + 0.005 (ovr - 75) clamped to [0.55, 0.80], minus 0.15 in
@@ -296,6 +299,13 @@ def facility_composite(scores, weights):
     return sum(weights[k] * s for k, s in scores.items()) / total
 
 
+def facility_baseline(team):
+    """The composite this team's grades give at the baseline weights, or None without any grade. The
+    veteran/LOYAL facility shift is measured from this rather than from the stored `facility_score`, so a partial
+    grades dict - or a stored score that disagrees with the grades - cannot move the shift (audit M-1262 F4)."""
+    return facility_composite(facility_grade_scores((team or {}).get("facility_grades")), FACILITY_WEIGHTS)
+
+
 def _worst_room(scores):
     """The worse of the two §2.2 physical rooms as a grade letter (None when neither is graded). GRADES runs high to
     low, so the worse grade has the larger index."""
@@ -365,9 +375,10 @@ def offer_utility(offer, player, team, market, persona=None, *, contract_context
     Returns {utility, financial, opportunity, contention, scheme, persona: 0.0}, plus facility only when
     facility_score is present. Without a policy (or mode off) persona is ignored (D4). With a shadow/active
     policy, persona is the core's contracts feature view and the result adds base_utility and policy_explanation
-    (module docstring). The §2.2 personality facility sensitivities (P5-12) add facility_persona,
-    facility_penalty and facility_sensitivity when they fire, and only in an active policy; a shadow policy records
-    the same alternative under policy_explanation instead."""
+    (module docstring). The §2.2 personality facility sensitivities (P5-12) add facility_sensitivity (with its
+    `applied` flag) and facility_persona whenever they fire, in shadow as well as active mode; the shift itself and
+    facility_penalty reach the utility only in an active policy, and a shadow policy records the same alternative
+    under policy_explanation instead."""
     fin = financial_score(offer, player, market)
     opp = role_score(_depth(offer, player, team), player.get("ovr"))
     con = contention_score(team)
@@ -387,7 +398,10 @@ def offer_utility(offer, player, team, market, persona=None, *, contract_context
     shift = 0.0
     if sens is not None:
         if fac_persona is not None:
-            shift += w["team"] * ORG_FACILITY_W * (fac_persona - fac_base)
+            # the shift is the personalisation's own difference, both sides over the same grades (F4): the stored
+            # composite only enters the baseline team term, never the delta
+            neutral = facility_baseline(team)
+            shift += w["team"] * ORG_FACILITY_W * (fac_persona - (fac_base if neutral is None else neutral))
         shift -= sens["penalty"]
     u = base + (shift if applied else 0.0)
     out = {"utility": round(u, 4), "financial": round(fin, 4), "opportunity": round(opp, 4),
@@ -521,6 +535,11 @@ def acceptance(best, player, in_season, *, persona=None, contract_context=None, 
         status, c = acceptance(dict(best, score=None), player, in_season, persona=persona,
                                contract_context=contract_context, policy=dict(policy, mode="active"), trace=alt)
         trace["shadow"] = {"status": status, "counter": c, "adjusted_utility": alt.get("utility")}
+        # a shadow REJECT says why when the counterfactual was a Q2 refusal, not a bar miss (audit M-1262 F3)
+        if alt.get("refusal"):
+            trace["shadow"]["refusal"] = alt["refusal"]
+        if alt.get("facility_sensitivity"):
+            trace["shadow"]["facility_sensitivity"] = alt["facility_sensitivity"]
     if (player.get("ovr") or 0) >= STAR_OVR and _depth(offer, player, team) >= 3:
         if _aav(offer) < STAR_BACKUP_PREMIUM * _worth(player, market):
             if trace is not None:

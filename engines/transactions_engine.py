@@ -871,14 +871,16 @@ def plan_rookies(league, prospects):
 def facility_scores(cur, season):
     """{team_id: S_facility in [0, 1]} from each team's latest report card, or {} without the table. Without it
     `free_agency_engine.offer_utility` fell back to S_org = S_contention for every team, making the NFLPA facility
-    modifier inert in production."""
+    modifier inert in production. `team_report_cards.overall_score` is NUMERIC(4,3) and already holds the 0-1
+    composite (`report_card_engine.facility_score`), so it is read as it stands: dividing by 100 here read every
+    card as an F- (audit M-1262 F1)."""
     cur.execute("SELECT to_regclass('team_report_cards') IS NOT NULL")
     row = cur.fetchone()
     if not row or not row[0]:
         return {}
     cur.execute("""SELECT DISTINCT ON (team_id) team_id, overall_score FROM team_report_cards
                    WHERE season <= %s ORDER BY team_id, season DESC""", (season,))
-    return {r[0]: (float(r[1]) / 100.0 if r[1] is not None else None) for r in cur.fetchall()}
+    return {r[0]: (float(r[1]) if r[1] is not None else None) for r in cur.fetchall()}
 
 
 CARD_GRADE_COLS = ("weight_room", "training_room", "locker_room", "food_nutrition", "team_travel",
