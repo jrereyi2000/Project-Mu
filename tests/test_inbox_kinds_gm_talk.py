@@ -69,7 +69,9 @@ def test_scan_opens_trade_interest_for_an_engine_proposal(cur, monkeypatch):
     assert t.kind == "GM_TALK" and t.intent == "TRADE_INTEREST"
     assert (t.team_id, t.counterpart_type, t.counterpart_id, t.counterpart_name) == (1, "gm", "20", "Terry Fontenot")
     assert t.source_ref == "gm_talk:proposal:77" and t.link_table == "gm_trade_proposals" and t.link_id == 77
-    assert t.state == {"proposal_id": 77, "gm_team_id": 2, "phase": "INBOUND"}
+    assert t.state == {"proposal_id": 77, "gm_team_id": 2, "phase": "INBOUND", "package": [
+        {"type": "PLAYER", "from": "CAR", "to": "ATL", "player_id": 101},
+        {"type": "PICK", "from": "CAR", "to": "ATL", "draft_season": 2027, "round": 2, "original_team": "CAR"}]}
     assert t.facts["team"] == "CAR" and t.facts["other_team"] == "ATL"
     assert "Xavier Legette" in t.facts["assets"] and "2027 R2 (CAR)" in t.facts["assets"]
 
@@ -103,8 +105,21 @@ def test_start_opens_a_talk_thread_without_running_the_engine(cur):
     assert t.intent == "OPEN_TALKS" and t.source_ref == "gm_talk:start:CAR:ATL:1"
     assert (t.counterpart_id, t.counterpart_name) == ("20", "Terry Fontenot")
     assert t.state == {"gm_team_id": 2, "phase": "TALKS"}
+    assert t.start_payload is None                        # an empty talk: the first MAKE_OFFER opens the engine
     with pytest.raises(InboxError):
         gm_talk.start(cur, {"team_id": 1, "abbr": "CAR"}, {})
+
+
+def test_start_with_assets_carries_them_as_the_opening_offer(cur):
+    """P8-16 F1 / JR 2026-11-13: "Talk to their GM" sends the first offer, one POST and one model call."""
+    legs = [{"type": "PLAYER", "player_id": 101, "from": "CAR", "to": "ATL"},
+            {"type": "PLAYER", "player_id": 200, "from": "ATL", "to": "CAR"}]
+    t = gm_talk.start(cur, {"team_id": 1, "abbr": "CAR"},
+                      {"gm_team": "ATL", "assets": legs, "note": "Legette is available"})
+    assert t.start_payload == {"assets": legs, "note": "Legette is available"}
+    assert t.state == {"gm_team_id": 2, "phase": "TALKS"}
+    legacy = gm_talk.start(cur, {"team_id": 1, "abbr": "CAR"}, {"gm_team": "ATL", "players": [101]})
+    assert legacy.start_payload == {"players": [101], "picks": [], "note": None}
 
 
 def test_a_closed_talk_does_not_block_the_next_one_with_that_gm(cur):
@@ -189,6 +204,68 @@ def test_open_talks_calls_open_negotiation_and_uses_the_engine_message(cur, monk
     assert r.engine_ref == {"negotiation_id": 5, "status": "OPEN", "action": "COUNTER", "turn_no": 2,
                             "posture": "HOLD"}
     assert "surplus" not in repr((r.facts, r.engine_ref, r.state))
+
+
+def test_a_two_sided_assets_payload_reaches_the_engine_with_both_sides(cur, monkeypatch):
+    """P8-16 F1: every listed asset used to go JR -> the GM, so no in-season shape could ever be legal. The
+    `assets` form carries from/to on each leg and the engine receives both clubs' sides."""
+    calls = []
+
+    def fake_open(c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None):
+        calls.append((user, gm, assets, note))
+        return negotiation("ACCEPT", status="AGREED", proposal_id=88)
+
+    monkeypatch.setattr(gm_negotiation, "open_negotiation", fake_open)
+    t = make_thread(cur)
+    legs = [{"type": "PLAYER", "player_id": 101, "from": "CAR", "to": "ATL"},
+            {"type": "PLAYER", "player_id": 200, "from": "ATL", "to": "CAR"},
+            {"type": "PICK", "draft_season": 2027, "round": 4, "original_team": "CAR", "from": "CAR", "to": "ATL"}]
+    r = gm_talk.act(cur, t, "OPEN_TALKS", {"assets": legs}, None)
+
+    assert calls == [("CAR", "ATL", legs, None)]
+    assert {x["from"] for x in calls[0][2]} == {"CAR", "ATL"}
+    assert r.intent == "AGREED" and r.facts["proposal_id"] == 88
+
+
+def test_a_leg_outside_the_two_clubs_is_refused(cur):
+    t = make_thread(cur)
+    with pytest.raises(InboxError) as e:
+        gm_talk.act(cur, t, "OPEN_TALKS",
+                    {"assets": [{"type": "PLAYER", "player_id": 101, "from": "CAR", "to": "BUF"}]}, None)
+    assert e.value.status == 400 and "between your team and the GM's team" in e.value.message
+
+
+def test_a_leg_with_only_one_side_named_takes_the_other_from_the_clubs(cur):
+    """`from` alone means "he sends it"; `to` alone means "he wants it": the missing side is inferred."""
+    t = make_thread(cur)
+    legs = [{"type": "PLAYER", "player_id": 200, "from": "ATL"},
+            {"type": "PLAYER", "player_id": 101, "to": "ATL"}]
+    assert gm_talk._legs(cur, "CAR", 2, {"assets": legs}) == [
+        {"type": "PLAYER", "player_id": 200, "from": "ATL", "to": "CAR"},
+        {"type": "PLAYER", "player_id": 101, "from": "CAR", "to": "ATL"}]
+
+
+def test_the_offer_form_is_seeded_from_the_last_package(cur):
+    legs = [{"type": "PLAYER", "player_id": 200, "from": "ATL", "to": "CAR"}]
+    talks = make_thread(cur, state={"gm_team_id": 2, "phase": "TALKS", "last_package": legs},
+                        source_ref="gm_talk:start:CAR:ATL")
+    assert gm_talk.options(cur, talks, None)[0]["default"] == {"assets": legs}
+    inbound = make_thread(cur, state={"proposal_id": 77, "gm_team_id": 2, "phase": "INBOUND", "package": legs},
+                          source_ref="gm_talk:proposal:78")
+    assert gm_talk.options(cur, inbound, None)[0]["default"] == {"assets": legs}
+    bare = make_thread(cur, state={"gm_team_id": 2, "phase": "TALKS"}, source_ref="gm_talk:start:CAR:ATL:2")
+    assert gm_talk.options(cur, bare, None)[0]["default"] is True          # nothing on the table yet
+
+
+def test_the_next_offer_form_remembers_the_package_just_offered(cur, monkeypatch):
+    monkeypatch.setattr(gm_negotiation, "open_negotiation",
+                        lambda c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None:
+                        negotiation("COUNTER"))
+    t = make_thread(cur)
+    legs = [{"type": "PLAYER", "player_id": 101, "from": "CAR", "to": "ATL"},
+            {"type": "PLAYER", "player_id": 200, "from": "ATL", "to": "CAR"}]
+    r = gm_talk.act(cur, t, "OPEN_TALKS", {"assets": legs}, None)
+    assert r.state["last_package"] == [{"type": "PLAYER", "player_id": 200, "from": "ATL", "to": "CAR"}]
 
 
 def test_the_kind_calls_the_real_engine_signatures():

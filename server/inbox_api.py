@@ -8,6 +8,8 @@ shapes.
   GET    /{abbr}/inbox?status=&kind=&as=&limit=50 -> {team, actors: [Actor], unread, threads: [Thread]}
   GET    /{abbr}/inbox/kinds                 -> [{kind, actor_roles, can_start, start_form}]
   GET    /{abbr}/inbox/targets?kind=         -> {kind, targets: [Target]} (wave 4: who a JR-started talk opens with)
+  GET    /{abbr}/inbox/{thread_id}/trade-assets -> {window, week, you, other, teams, assets} (GM_TALK's two-sided
+                                               checklist: both teams' players/picks with why-not, seeded package)
   GET    /{abbr}/inbox/{thread_id}           -> {thread, messages, options} (runs the template scan, marks read)
   POST   /{abbr}/inbox/{thread_id}/draft     {text} -> {draft: {option_id, payload, summary} | null} (acts on nothing)
   POST   /{abbr}/inbox/{thread_id}/reply     {option_id, payload, note} -> {thread, messages, options}
@@ -102,6 +104,19 @@ def _thread_or_404(cur, team_id, thread_id):
     if thread is None or thread["team_id"] != team_id:
         raise HTTPException(404, f"no conversation {thread_id}")
     return thread
+
+
+def _flush_usage(llm):
+    """Write this request's model calls to llm_usage under the `inbox` label (P8-16 F3). The meter only writes from
+    flush(), and nothing here used to call it, so every inbox call was unrecorded. A logging failure is logged and
+    never breaks the request (the debug Negotiate card's rule)."""
+    if llm is None:
+        return
+    try:
+        from engines.gm_llm import flush
+        flush(llm)
+    except Exception as e:                                  # noqa: BLE001 - logging never breaks the inbox
+        print(f"[inbox] usage not recorded: {e!r}", flush=True)
 
 
 # --------------------------------------------------------------------- shapes ----
@@ -371,6 +386,32 @@ def _scan_on_open(cur, abbr, thread=None):
         print(f"[inbox] open scan skipped: {e!r}", flush=True)
 
 
+@router.get("/{abbr}/inbox/{thread_id}/trade-assets")
+def trade_assets(abbr: str, thread_id: int):
+    """GM_TALK's offer form: both teams' players (tradeable, or the why-not reason) and free picks, in the shape of
+    the #debug Negotiate card, plus the package the form starts from (the last package on the table, or the incoming
+    proposal's). No surplus is exposed: `gm_negotiation.team_assets` carries none."""
+    from engines import gm_negotiation
+    from engines.front_office import FrontOfficeError
+    with _cursor() as cur, _errors():
+        team = _team(cur, abbr)
+        _require_installed(cur)
+        thread = _thread_or_404(cur, team[0], thread_id)
+        if thread["kind"] != "GM_TALK":
+            raise HTTPException(400, f"a {thread['kind']} conversation has no trade assets")
+        state = thread.get("state") or {}
+        gm_team_id = state.get("gm_team_id")
+        if gm_team_id is None:
+            raise HTTPException(409, "this conversation has no GM team")
+        try:
+            out = gm_negotiation.team_assets(cur, team[1], gm_team_id)
+        except FrontOfficeError as e:
+            raise HTTPException(e.status, e.message) from None
+        other = next((k for k in (out.get("teams") or {}) if k != team[1]), None)
+        return dict(out, you=team[1], other=other,
+                    assets=state.get("last_package") or state.get("package") or [])
+
+
 @router.get("/{abbr}/inbox/{thread_id}")
 def get_thread(abbr: str, thread_id: int):
     with _cursor() as cur, _errors():
@@ -389,16 +430,21 @@ def draft(abbr: str, thread_id: int, body: dict = Body(default=None)):
     text = body.get("text")
     if text is not None and not isinstance(text, str):
         raise HTTPException(400, "text must be a string")
-    with _cursor() as cur, _errors():
-        team = _team(cur, abbr)
-        _require_installed(cur)
-        thread = _thread_or_404(cur, team[0], thread_id)
-        kind = registry.get(thread["kind"])
-        draft_fn = getattr(kind, "draft", None) if kind is not None else None
-        if not callable(draft_fn):
-            return {"draft": None}
-        store.require_writable(cur, thread)             # a closed / released conversation can't be answered
-        return {"draft": _draft_view(draft_fn(cur, thread, text or "", llm=voice.default_llm()))}
+    llm = None
+    try:
+        with _cursor() as cur, _errors():
+            team = _team(cur, abbr)
+            _require_installed(cur)
+            thread = _thread_or_404(cur, team[0], thread_id)
+            kind = registry.get(thread["kind"])
+            draft_fn = getattr(kind, "draft", None) if kind is not None else None
+            if not callable(draft_fn):
+                return {"draft": None}
+            store.require_writable(cur, thread)             # a closed / released conversation can't be answered
+            llm = voice.default_llm()
+            return {"draft": _draft_view(draft_fn(cur, thread, text or "", llm=llm))}
+    finally:
+        _flush_usage(llm)
 
 
 def _now_at(cur, thread):
@@ -421,16 +467,21 @@ def reply(abbr: str, thread_id: int, body: dict = Body(default=None)):
         raise HTTPException(400, "payload must be an object or null")
     if note is not None and not isinstance(note, str):
         raise HTTPException(400, "note must be a string or null")
-    with _cursor() as cur, _errors():
-        team = _team(cur, abbr)
-        _require_installed(cur)
-        thread = _thread_or_404(cur, team[0], thread_id)
-        kind = registry.get(thread["kind"])
-        if kind is None:
-            raise HTTPException(400, f"unknown conversation kind {thread['kind']}")
-        voice.exchange(cur, kind, thread_id, option_id=option_id, payload=payload, note=note,
-                       llm=voice.default_llm(), at=_now_at(cur, thread))
-        return _detail(cur, thread_id)
+    llm = None
+    try:
+        with _cursor() as cur, _errors():
+            team = _team(cur, abbr)
+            _require_installed(cur)
+            thread = _thread_or_404(cur, team[0], thread_id)
+            kind = registry.get(thread["kind"])
+            if kind is None:
+                raise HTTPException(400, f"unknown conversation kind {thread['kind']}")
+            llm = voice.default_llm()
+            voice.exchange(cur, kind, thread_id, option_id=option_id, payload=payload, note=note,
+                           llm=llm, at=_now_at(cur, thread))
+            return _detail(cur, thread_id)
+    finally:
+        _flush_usage(llm)
 
 
 # --------------------------------------------------------------------- create ----
@@ -447,15 +498,20 @@ def start(abbr: str, body: dict = Body(default=None)):
         raise HTTPException(400, "note must be a string or null")
     if note and len(note) > NOTE_MAX_CHARS:
         raise HTTPException(400, f"notes are at most {NOTE_MAX_CHARS} characters")
-    with _cursor() as cur, _errors():
-        team = _team(cur, abbr)
-        _require_installed(cur)
-        when = scan.league_time(cur)
-        if when is None:
-            raise HTTPException(409, "league_state has no row")
-        thread_id = scan.start_thread(cur, kind_name, team[1], role, body, season=int(when[0]), week=int(when[1]),
-                                      llm=voice.default_llm())
-        return _thread_view(cur, store.get_thread(cur, thread_id))
+    llm = None
+    try:
+        with _cursor() as cur, _errors():
+            team = _team(cur, abbr)
+            _require_installed(cur)
+            when = scan.league_time(cur)
+            if when is None:
+                raise HTTPException(409, "league_state has no row")
+            llm = voice.default_llm()
+            thread_id = scan.start_thread(cur, kind_name, team[1], role, body, season=int(when[0]),
+                                          week=int(when[1]), llm=llm)
+            return _thread_view(cur, store.get_thread(cur, thread_id))
+    finally:
+        _flush_usage(llm)
 
 
 # ---------------------------------------------------------------------- close ----

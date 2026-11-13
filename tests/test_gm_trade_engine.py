@@ -113,7 +113,7 @@ def test_roster_fails_over_max():
         pid = 5000 + len(b["roster"][1])
         b["players"][pid] = make_player(pid, 1, "LB", 60)
         b["roster"][1].append(pid)
-    chk = ge.check_legality(base_deal(), b)["roster"]                   # at 53, taking one more: release first
+    chk = ge.check_legality(base_deal(), b)["roster"]                   # at the max, taking one more: release first
     assert chk["ok"] and chk["release"] == {"AAA": b["players"][min(
         (pid for pid in b["roster"][1] if pid not in b["ctx"][1]["starter_ids"]
          and pid not in b["ctx"][1]["rotation_ids"] and b["players"][pid]["group"] not in ("QB", "K", "P")),
@@ -121,15 +121,32 @@ def test_roster_fails_over_max():
     assert ge.steps_text(b, dict(base_deal(), legality={"roster": chk}))[0].startswith("The Alpha Ants are at the roster max")
     pid = 5999
     b["players"][pid] = make_player(pid, 1, "LB", 60)
-    b["roster"][1].append(pid)                                            # 54 already: one more is two over
+    b["roster"][1].append(pid)                                            # one over already: one more is two over
     assert not ge.check_legality(base_deal(), b)["roster"]["ok"]
     # a team already over the max may still trade one-for-one
     swap = deal([pl(STAR, 2, 1), pl(b["roster"][1][-1], 1, 2)])
     assert ge.check_legality(swap, b)["roster"]["ok"]
 
 
+def test_the_in_season_roster_limit_is_the_games_65():
+    """P8-16 F2: 53 was not the game's limit. transactions_engine.ROSTER_LIMIT (the number the roster API reports
+    and signings use) is 65, and a franchise carrying 65 active players was refused every net-incoming package."""
+    from engines.transactions_engine import ROSTER_LIMIT
+    assert ge.ROSTER_MAX_IN_SEASON == ROSTER_LIMIT == 65 and ge.ROSTER_MAX_OFFSEASON == 65
+    b = star_books()
+    while len(b["roster"][1]) < 65:
+        pid = 5000 + len(b["roster"][1])
+        b["players"][pid] = make_player(pid, 1, "LB", 60)
+        b["roster"][1].append(pid)
+    chk = ge.check_legality(base_deal(), b)["roster"]          # 65 active + one in: he releases a depth player first
+    assert chk["ok"] and chk["release"].get("AAA")
+    b["players"][5999] = make_player(5999, 1, "LB", 60)
+    b["roster"][1].append(5999)                                # 66 active is genuinely over the limit: refused
+    assert not ge.check_legality(base_deal(), b)["roster"]["ok"]
+
+
 def test_injured_reserve_does_not_count_toward_the_roster_max():
-    # a full 53 plus players on IR (PC rosters: IR players stay Signed on the team)
+    # a full roster plus players on IR (PC rosters: IR players stay Signed on the team)
     b = star_books()
     while len(b["roster"][1]) < ge.ROSTER_MAX_IN_SEASON:
         pid = 5000 + len(b["roster"][1])
@@ -143,7 +160,7 @@ def test_injured_reserve_does_not_count_toward_the_roster_max():
     b["injuries"] = ir
     b = ge.finish_books(b)
     assert ge.roster_count(b, 1) == ge.ROSTER_MAX_IN_SEASON
-    chk = ge.check_legality(base_deal(), b)["roster"]                   # 53 active + 3 IR: one over, release first
+    chk = ge.check_legality(base_deal(), b)["roster"]                   # max active + 3 IR: one over, release first
     assert chk["ok"] and "AAA" in chk["release"]
 
 

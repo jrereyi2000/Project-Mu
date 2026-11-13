@@ -9,6 +9,7 @@
  *   GET    /api/franchise/{abbr}/inbox?status=&kind=&as=&limit= -> InboxListResponse
  *   GET    /api/franchise/{abbr}/inbox/kinds                 -> InboxKindsResponse (an array)
  *   GET    /api/franchise/{abbr}/inbox/targets?kind=         -> InboxTargetsResponse
+ *   GET    /api/franchise/{abbr}/inbox/{thread_id}/trade-assets -> InboxTradeAssetsResponse
  *   GET    /api/franchise/{abbr}/inbox/{thread_id}           -> InboxThreadResponse (marks it read)
  *   POST   /api/franchise/{abbr}/inbox/{thread_id}/draft     {text} -> InboxDraftResponse (acts on nothing)
  *   POST   /api/franchise/{abbr}/inbox/{thread_id}/reply     InboxReplyRequest -> InboxThreadResponse
@@ -97,11 +98,69 @@ export type InboxDraft = {
 /** `contract_terms`: money in whole dollars, as in types/franchiseMarket.ts. */
 export type InboxContractTerms = { years: number; total_value: number; bonus: number; guaranteed: number };
 
-/** A pick in a `trade_assets` payload, matching the Trade Machine's `TradePick`. */
+/** A pick in a `trade_assets` payload, matching the Trade Machine's `TradePick` (the old one-directional form). */
 export type InboxTradePick = { season: number; round: number; original_team: string };
 
-/** `trade_assets`: players by id and picks by draft. */
+/** `trade_assets`: players by id and picks by draft (the old form: every leg JR -> the GM). */
 export type InboxTradeAssets = { players: number[]; picks: InboxTradePick[] };
+
+/**
+ * One leg of the two-sided `trade_assets` package the offer form posts (PROJECT_SPEC §2.12, P8-16 F1): `from`
+ * sends the asset to `to`, both sides in the API's own abbreviations. A player needs `player_id`; a pick needs its
+ * draft and original owner. Either direction is legal: JR sends his own, and the GM's come back to JR.
+ */
+export type InboxTradeAsset =
+  | { type: "PLAYER"; player_id: number; from: string; to: string }
+  | { type: "PICK"; draft_season: number; round: number; original_team: string; from: string; to: string };
+
+/**
+ * One team's side of the offer builder (GET /inbox/{id}/trade-assets; the shape of the #debug Negotiate card's
+ * asset lists). `why_not` is the reason a player can't be traded; `booked` a pick already in an open proposal.
+ * No surplus is ever part of this shape.
+ */
+export type InboxTradeAssetPlayer = {
+  player_id: number;
+  name: string;
+  pos: string;
+  group: string | null;
+  ovr: number | null;
+  age: number | null;
+  dev?: string | null;
+  starter: boolean;
+  cap_hit: number;
+  years_left: number | null;
+  tradeable: boolean;
+  why_not: string | null;
+};
+export type InboxTradeAssetPick = {
+  draft_season: number;
+  round: number;
+  original_team: string;
+  label: string;
+  booked: boolean;
+};
+export type InboxTradeAssetTeam = {
+  abbr: string;
+  name: string;
+  gm_name: string | null;
+  user_controlled: boolean;
+  direction: string;
+  needs: string[];
+  record: string | null;
+  cap_space: number | null;
+  players: InboxTradeAssetPlayer[];
+  picks: InboxTradeAssetPick[];
+};
+
+/** GET /inbox/{id}/trade-assets: both teams' checklists and the package the form starts from. */
+export type InboxTradeAssetsResponse = {
+  window: string;
+  week: number;
+  you: string;
+  other: string;
+  teams: Record<string, InboxTradeAssetTeam>;
+  assets: InboxTradeAsset[];
+};
 
 /** `promise`: the depth-chart slot and depth the player reaches by the review week (§2.8 ROLE_TALK). */
 export type InboxPromise = { slot: string; max_depth: number; due_week: number; due_season?: number };
@@ -173,5 +232,12 @@ export type InboxReplyRequest = {
   note?: string | null;
 };
 
-/** POST /inbox: start a conversation. The kind's own fields sit beside `kind`, `as` and `note`. */
-export type InboxStartRequest = { kind: string; as: string; note?: string | null } & Record<string, unknown>;
+/** POST /inbox: start a conversation. The kind's own fields sit beside `kind`, `as` and `note`; GM_TALK's
+ *  `assets` is a two-sided package, and when present the talk opens on that first offer. */
+export type InboxStartRequest = {
+  kind: string;
+  as: string;
+  note?: string | null;
+  gm_team?: string;
+  assets?: InboxTradeAsset[];
+} & Record<string, unknown>;

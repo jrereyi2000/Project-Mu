@@ -38,6 +38,23 @@ def test_the_counter_offered_back_is_accepted():
     assert r["patience_left"] == 4                                # an accepted offer costs no patience
 
 
+def test_a_legal_two_sided_swap_is_accepted_not_shape_refused():
+    """P8-16 F1: a two-sided package (the inbox's `assets` form) reaches the engine as a real swap."""
+    b, v = setup(extra=[make_player(500, 1, "WR", 80, age=26, hit=3_000_000, end=2038)])
+    r = respond(b, v, [pl(STAR, GM, JR), pl(500, JR, GM)])
+    assert r["action"] == "ACCEPT"
+    assert r["judge"]["checks"]["shape"]["ok"]
+
+
+def test_a_legal_two_sided_rental_is_countered_with_a_legal_counter():
+    b, v = setup()
+    r = respond(b, v, [pl(STAR, GM, JR), pk(4, JR, JR, GM)])
+    assert r["action"] == "COUNTER"
+    c = r["counter"]
+    assert ge.legal(c["checks"]) and c["checks"]["shape"]["ok"]
+    assert {x["from"] for x in c["assets"]} == {JR, GM}          # both clubs still in the deal
+
+
 def test_same_offer_again_never_gets_a_dearer_counter():
     b, v = setup()
     offer = [pl(STAR, GM, JR), pk(7, JR, JR, GM)]

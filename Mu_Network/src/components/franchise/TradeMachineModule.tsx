@@ -13,7 +13,7 @@ import { API_BASE } from "../../api";
 import { money, ordinal } from "../team/format";
 import "../team/frontOffice.css";
 import type { RosterPlayer, RosterResponse } from "../../types/franchiseRoster";
-import type { InboxStartRequest, InboxThread } from "../../types/franchiseInbox";
+import type { InboxStartRequest, InboxThread, InboxTradeAsset } from "../../types/franchiseInbox";
 import {
   TEAM_ABBRS, displayAbbr,
   type OwnedPick, type PicksResponse, type PublishedTradeTalk, type TradeEvaluation, type TradePick,
@@ -327,11 +327,19 @@ export default function TradeMachineModule({ teamAbbr }: { teamAbbr: string }) {
       .catch((e) => setEvaluation(toState<TradeEvaluation>(e)));
   };
 
-  // V2.11 §2.8: open a GM_TALK thread with this package, then the inbox. `as` is the controlled GM persona (the
-  // inbox start requires it). `assets` is V2.9's `trade_assets` payload, which is one-directional (JR sends; the GM
-  // counters for his own side), so it carries the builder's send side. A 409 means a talk is open: link there.
+  // V2.11 §2.8 + P8-16 F1: open a GM_TALK thread with this package, then the inbox. `as` is the controlled GM
+  // persona (the inbox start requires it). `assets` is the inbox's two-sided `trade_assets` package: every leg
+  // carries from/to, so JR sends his side and the GM's side comes back (a one-sided package can never be a legal
+  // in-season shape). A start that carries assets makes that package the talk's first offer, so the button needs
+  // both sides ticked. A 409 means a talk is open: link there.
   const talkToGm = () => {
-    const body: InboxStartRequest = { kind: "GM_TALK", as: "GM", gm_team: other, assets: toWire(send) };
+    const legs = (side: TradeSide, from: string, to: string): InboxTradeAsset[] => [
+      ...side.players.map((player_id) => ({ type: "PLAYER" as const, player_id, from, to })),
+      ...side.picks.map(({ season, round, original_team }) =>
+        ({ type: "PICK" as const, draft_season: season, round, original_team, from, to })),
+    ];
+    const assets = [...legs(toWire(send), teamAbbr, other), ...legs(toWire(receive), other, teamAbbr)];
+    const body: InboxStartRequest = { kind: "GM_TALK", as: "GM", gm_team: other, assets };
     setTalking(true);
     setTalkNote(null);
     franchiseFetch<InboxThread>(teamAbbr, "/inbox", "POST", body)
@@ -373,7 +381,7 @@ export default function TradeMachineModule({ teamAbbr }: { teamAbbr: string }) {
               </label>
               <span className="fr-grow">Tick what you send and what you want back, then ask {otherLabel}'s GM.</span>
               <button className="fr-btn" onClick={clear} disabled={empty && !ev}>Clear</button>
-              <button className="fr-btn" onClick={talkToGm} disabled={send.players.size + send.picks.size === 0 || talking}>
+              <button className="fr-btn" onClick={talkToGm} disabled={empty || talking}>
                 {talking ? "Opening…" : "Talk to their GM"}
               </button>
               <button className="fr-btn primary" onClick={evaluate} disabled={empty || evaluation?.status === "loading"}>

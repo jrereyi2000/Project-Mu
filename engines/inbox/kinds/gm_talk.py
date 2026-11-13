@@ -9,6 +9,12 @@ gm_negotiation writes (returned as the reply template); the inbox voice writes o
 wrote a note, judges how he was treated (judge = bool(note)). Nothing in the replies or engine_ref carries a
 surplus: only ids, the action and the assets on the table do.
 
+The package is two-sided (JR 2026-11-13, P8-16 F1): each asset carries `from` and `to`, so JR can say what he wants
+back and the GM can counter from either side (gm_negotiation.edits drops his own non-core asset as well as editing
+JR's). The old one-directional `{players, picks}` form is still accepted and means JR sends every leg. A start that
+carries `assets` sends the first offer: the thread opens on JR's OFFER and the GM's answer (one POST, one model
+call, `start_turn`), instead of an empty talk. Each MAKE_OFFER form is seeded from the last package on the table.
+
 A negotiation agreed by the engine closes the thread. The deal is stored by gm_negotiation as an APPROVED USER
 proposal and queued as a TRADE pending move for the league office (V2.11 §2.4/§2.7); the reply names that move.
 The GM's reply has the inbox's 8 s model budget (`INBOX_LLM_BUDGET_S`), and every GM turn draws leaks through
@@ -113,13 +119,68 @@ def _asset_labels(cur, assets):
     return out
 
 
+def _team_abbr(cur, value):
+    """A team given as an abbreviation or a numeric id -> its abbreviation, or None when it doesn't resolve."""
+    if value is None or value == "":
+        return None
+    tid = _team_id(cur, value)
+    return _abbr(cur, tid) if tid is not None else None
+
+
+def _leg_direction(cur, asset, user_abbr, gm_abbr):
+    """(from, to) for one asset: honour its `from`/`to` (abbreviation or team id), default the missing one to the
+    side the other names, and default both to JR -> the GM when neither is written (the old one-directional form).
+    A leg that names any other team is refused: the talk is between these two clubs."""
+    sides = {user_abbr, gm_abbr}
+    raw_from, raw_to = asset.get("from"), asset.get("to")
+    frm, to = _team_abbr(cur, raw_from), _team_abbr(cur, raw_to)
+    for raw, got in ((raw_from, frm), (raw_to, to)):
+        if raw not in (None, "") and got not in sides:
+            raise InboxError(400, f"a trade leg must go between your team and the GM's team (got {raw!r})")
+    if frm is None and to is None:
+        return user_abbr, gm_abbr
+    if frm is None:
+        frm = gm_abbr if to == user_abbr else user_abbr
+    if to is None:
+        to = gm_abbr if frm == user_abbr else user_abbr
+    if frm == to:
+        raise InboxError(400, "a trade leg needs two different teams")
+    return frm, to
+
+
 def _legs(cur, user_abbr, gm_team_id, payload):
-    """The U2 `trade_assets` form ({players: [id], picks: [{season, round, original_team}]}) as Front Office JSON
-    assets, all sent by JR's team to the GM's team (the form has no direction; the GM counters for his own side)."""
+    """The `trade_assets` payload as Front Office JSON legs, honouring each asset's direction.
+
+    Two-sided (the page's form): `{"assets": [{type, from, to, ...}]}`, a PLAYER with `player_id`, a PICK with
+    `draft_season`/`round`/`original_team`; `from`/`to` are abbreviations (or team ids) naming JR's team and the
+    GM's. One-directional (the old form and the typed draft): `{players: [id], picks: [{season, round,
+    original_team}]}`, every leg JR -> the GM."""
     gm_abbr = _abbr(cur, gm_team_id)
     if gm_abbr is None:
         raise InboxError(400, "that team's GM isn't in the league")
     raw = []
+    for a in payload.get("assets") or []:
+        if not isinstance(a, dict):
+            raise InboxError(400, "each trade asset needs a type")
+        frm, to = _leg_direction(cur, a, user_abbr, gm_abbr)
+        kind = str(a.get("type") or "PLAYER").upper()
+        if kind == "PLAYER":
+            try:
+                pid = int(a.get("player_id"))
+            except (TypeError, ValueError):
+                raise InboxError(400, f"unknown player {a.get('player_id')!r}") from None
+            raw.append({"type": "PLAYER", "player_id": pid, "from": frm, "to": to})
+        elif kind == "PICK":
+            try:
+                season = int(a.get("draft_season", a.get("season")))
+                rnd = int(a["round"])
+            except (TypeError, ValueError):
+                raise InboxError(400, "a pick needs a season and a round") from None
+            raw.append({"type": "PICK", "draft_season": season, "round": rnd,
+                        "original_team": _team_abbr(cur, a.get("original_team")) or frm,
+                        "from": frm, "to": to})
+        else:
+            raise InboxError(400, f"unknown trade asset type {kind!r}")
     for pid in payload.get("players") or []:
         try:
             raw.append({"type": "PLAYER", "player_id": int(pid), "from": user_abbr, "to": gm_abbr})
@@ -132,8 +193,20 @@ def _legs(cur, user_abbr, gm_team_id, payload):
         except (TypeError, ValueError):
             raise InboxError(400, "a pick needs a season and a round") from None
         raw.append({"type": "PICK", "draft_season": season, "round": rnd,
-                    "original_team": pick.get("original_team") or user_abbr, "from": user_abbr, "to": gm_abbr})
+                    "original_team": _team_abbr(cur, pick.get("original_team")) or user_abbr,
+                    "from": user_abbr, "to": gm_abbr})
     return raw
+
+
+def _asset_json(cur, asset):
+    """An engine asset (from/to as team ids, a pick as a tuple) as the inbox/page JSON leg."""
+    out = {"type": asset.get("type"), "from": _abbr(cur, asset.get("from")), "to": _abbr(cur, asset.get("to"))}
+    if asset.get("type") == "PLAYER":
+        out["player_id"] = asset.get("player_id")
+    else:
+        season, rnd, orig = asset.get("pick")
+        out.update({"draft_season": season, "round": rnd, "original_team": _abbr(cur, orig)})
+    return out
 
 
 def _facts(cur, thread, user_abbr, gm_team_id, extra=None):
@@ -175,12 +248,15 @@ def scan(cur, season, week, team):
                            (p.get("headline") or "A trade proposal")[:255], source_ref, facts, "TRADE_INTEREST",
                            link_table="gm_trade_proposals", link_id=p["id"],
                            expires_season=season, actor_role="GM",
-                           state={"proposal_id": p["id"], "gm_team_id": other, "phase": "INBOUND"}))
+                           state={"proposal_id": p["id"], "gm_team_id": other, "phase": "INBOUND",
+                                  "package": [_asset_json(cur, x) for x in (p.get("assets") or [])]}))
     return out
 
 
 def start(cur, team, body):
-    """A conversation JR starts with another GM: an open talk thread in which his first MAKE_OFFER calls
+    """A conversation JR starts with another GM. With a package in the body (`assets`, or the old `players`/
+    `picks`) it is his first offer: `start_payload` makes the thread open on that OFFER and the GM's answer (one
+    POST, one model call, `start_turn`). Without one it is an open talk in which his first MAKE_OFFER calls
     gm_negotiation. Opening the engine here would be a side effect before the store's cap check (a refused thread
     would leave an orphan negotiation), so the offer is made inside the thread."""
     user = team["abbr"]
@@ -209,9 +285,19 @@ def start(cur, team, body):
     source_ref = f"{base}:{(max(attempts) + 1) if attempts else 1}"
     subject = str(body.get("topic") or body.get("note") or "Trade talks")[:120]
     facts = _facts(cur, {"counterpart_name": gm_name}, user, gm_team_id)
+    offer = body.get("assets")
+    if offer is not None and not isinstance(offer, list):
+        raise InboxError(400, "assets must be a list of trade legs")
+    legacy = {"players": body.get("players") or [], "picks": body.get("picks") or []}
+    if offer:
+        start_payload = {"assets": offer, "note": body.get("note")}
+    elif legacy["players"] or legacy["picks"]:
+        start_payload = {**legacy, "note": body.get("note")}
+    else:
+        start_payload = None
     return Trigger(KIND, team["team_id"], COUNTERPART_TYPE, str(gm_id), gm_name, subject, source_ref,
                    facts, "OPEN_TALKS", actor_role="GM",
-                   state={"gm_team_id": gm_team_id, "phase": "TALKS"})
+                   state={"gm_team_id": gm_team_id, "phase": "TALKS"}, start_payload=start_payload)
 
 
 # ----------------------------------------------------------------------------------------------- options ---
@@ -219,16 +305,22 @@ def start(cur, team, body):
 def options(cur, thread, last):
     state = thread.get("state") or {}
     if state.get("phase") == "TALKS":
-        out = [{"id": "MAKE_OFFER", "label": "Make an offer", "form": "trade_assets", "needs_note": False,
-                "default": True}]
+        offer = {"id": "MAKE_OFFER", "label": "Make an offer", "form": "trade_assets", "needs_note": False,
+                 "default": True}
+        if state.get("last_package"):                 # the form starts from the last package on the table
+            offer["default"] = {"assets": state["last_package"]}
+        out = [offer]
         if state.get("counter"):
             out.append({"id": "ACCEPT_COUNTER", "label": "Accept their counter", "form": None,
                         "needs_note": False, "default": False})
         out.append({"id": "END_TALKS", "label": "End the talks", "form": None, "needs_note": False,
                     "default": False})
         return out
-    return [{"id": "OPEN_TALKS", "label": "Open talks", "form": "trade_assets", "needs_note": False,
-             "default": True},
+    open_talks = {"id": "OPEN_TALKS", "label": "Open talks", "form": "trade_assets", "needs_note": False,
+                  "default": True}
+    if state.get("package"):                          # the incoming proposal's own two-sided package
+        open_talks["default"] = {"assets": state["package"]}
+    return [open_talks,
             {"id": "NOT_INTERESTED", "label": "Not interested", "form": None, "needs_note": False,
              "default": False}]
 
@@ -291,6 +383,15 @@ def _leak_after(cur, res, thread, state):
         return
 
 
+def _last_package(res, state):
+    """The last package on the table: the newest turn with assets (the GM's counter, else JR's offer), else what
+    the thread already remembers. The offer form is seeded from it."""
+    for turn in reversed(res.get("turns") or []):
+        if turn.get("assets"):
+            return turn["assets"]
+    return state.get("last_package")
+
+
 def _from_result(cur, res, state, user_abbr):
     """(intent, facts, new state) from a gm_negotiation negotiation json."""
     status = res.get("status")
@@ -305,9 +406,19 @@ def _from_result(cur, res, state, user_abbr):
     if status == "AGREED":
         facts["pending_move_id"] = _move_id(cur, facts["proposal_id"])
     new_state = dict(state, negotiation_id=res.get("id"), phase="TALKS", counter=counter,
-                     proposal_id=facts["proposal_id"])
+                     proposal_id=facts["proposal_id"], last_package=_last_package(res, state))
     intent = INTENTS.get(action) or status or "COUNTER"
     return intent, facts, new_state
+
+
+def start_turn(cur, kind, thread, trigger, llm=None, at=None):
+    """A start that carries its own package plays it as the thread's first turn (JR 2026-11-13, P8-16 F1): the
+    ticked assets are JR's opening OFFER and the GM answers it, so one POST makes the offer and one model call
+    writes the reply. `scan.start_thread` stores the thread alone and leaves the opening line to this hook."""
+    from engines.inbox import voice
+    payload = dict(trigger.start_payload or {})
+    note = payload.pop("note", None)
+    voice.exchange(cur, kind, thread["id"], "OPEN_TALKS", payload, note, llm=llm, at=at)
 
 
 def _closed(res):

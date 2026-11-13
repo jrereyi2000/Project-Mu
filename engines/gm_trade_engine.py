@@ -39,8 +39,10 @@ DEADLINE_WEIGHT = 3                      # the last two weeks before the deadlin
 PRIOR_EXEC = (3, 2)                      # Beta(3, 2): p_exec starts at 0.6
 MAX_NEW_PER_WEEK = 4
 MAX_OPEN = 6
-# Legality (sub-plan §1.1)
-ROSTER_MIN, ROSTER_MAX_IN_SEASON, ROSTER_MAX_OFFSEASON = 46, 53, 65
+# Legality (sub-plan §1.1). The game's own active-roster limit is 65 (transactions_engine.ROSTER_LIMIT, the number
+# the roster API reports and signings use; JR 2026-11-13, P8-16 F2), not the old 53: a franchise carrying 65 active
+# players made every net-incoming trade illegal ('roster: X 66 > 53').
+ROSTER_MIN, ROSTER_MAX_IN_SEASON, ROSTER_MAX_OFFSEASON = 46, 65, 65
 TRADE_DEAD_MONEY = "cut_penalty"         # C4: the sending team takes a cap penalty (the PENALTY column)
 CAP_MARGIN, CAP_MARGIN_DERIVED = 1_000_000, 3_000_000
 RESCAN_HEADROOM = 3_000_000

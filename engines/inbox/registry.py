@@ -18,6 +18,10 @@ Optional hooks a kind may define (scan.py and voice.py call them when present):
                                                    the player's own words from the player agent loop when the
                                                    player_loop feature is not off (voice.compose asks it first;
                                                    None/off keeps today's voice)
+  start_turn(cur, kind, thread, trigger, llm=None, at=None) -> None
+                                                   a JR-started conversation whose trigger carries `start_payload`
+                                                   plays its first turn through this hook (GM_TALK: the ticked
+                                                   package becomes the opening offer) instead of an empty opening line
   PERSONA_ROLE: str | None                         the personality role voice.persona_view reads (default:
                                                    from COUNTERPART_TYPE; None -> neutral)
 """
@@ -54,6 +58,9 @@ class Trigger:
     actor_role: str | None = None
     actor_id: str | None = None
     state: dict | None = None
+    # A JR-started conversation that opens with a first offer (GM_TALK's `assets`): the kind's optional
+    # `start_turn` hook plays it as the thread's first turn instead of an empty opening message.
+    start_payload: dict | None = None
 
 
 @dataclass

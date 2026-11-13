@@ -451,6 +451,82 @@ def test_start_opens_a_conversation(db, client):
     assert thread["season"] == 2026 and thread["week"] == 5
 
 
+def test_start_with_assets_makes_the_opening_offer(db, client, monkeypatch):
+    """P8-16 F1/F1-2: the ticked package is the first offer, in one POST and one model call, as turn 1 of the
+    negotiation (JR OFFER) and the GM's answer; a second talk with the same GM still 409s."""
+    from engines import gm_negotiation
+    control(db)
+    calls = []
+    counter = [{"type": "PLAYER", "player_id": 200, "from": "ATL", "to": "CAR"}]
+
+    def fake_open(c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None):
+        calls.append((user, gm, assets, note))
+        return {"id": 5, "season": 2026, "week": 5, "status": "OPEN", "proposal_id": None,
+                "turns": [{"turn_no": 1, "actor": "JR", "action": "OFFER", "assets": assets, "message": None},
+                          {"turn_no": 2, "actor": "GM", "action": "COUNTER", "assets": counter,
+                           "message": "Terry Fontenot: Add a pick and we'll talk.", "posture": "HOLD"}],
+                "on_table": {"turn_no": 2, "assets": counter}}
+
+    monkeypatch.setattr(gm_negotiation, "open_negotiation", fake_open)
+    legs = [{"type": "PLAYER", "player_id": 101, "from": "CAR", "to": "ATL"},
+            {"type": "PLAYER", "player_id": 200, "from": "ATL", "to": "CAR"}]
+    r = client.post("/api/franchise/CAR/inbox",
+                    json={"kind": "GM_TALK", "as": "GM", "gm_team": "ATL", "note": "Legette is on the table",
+                          "assets": legs})
+    assert r.status_code == 201, r.text
+    assert calls == [("CAR", "ATL", legs, "Legette is on the table")]
+
+    tid = r.json()["id"]
+    detail = client.get(f"/api/franchise/CAR/inbox/{tid}").json()
+    assert [m["author"] for m in detail["messages"]] == ["JR", "COUNTERPART"]
+    assert detail["messages"][0]["option_id"] == "OPEN_TALKS"
+    assert "Add a pick" in detail["messages"][1]["body"]
+    make = next(o for o in detail["options"] if o["id"] == "MAKE_OFFER")
+    assert make["default"] == {"assets": counter}           # the next form starts from the package on the table
+
+    again = client.post("/api/franchise/CAR/inbox",
+                        json={"kind": "GM_TALK", "as": "GM", "gm_team": "ATL", "assets": legs})
+    assert again.status_code == 409
+
+
+class FakeModel:
+    """A stand-in model: every call answers unusable text (the template speaks) and every flush is counted."""
+
+    def __init__(self, fail=False):
+        self.flushes = 0
+        self.fail = fail
+
+    def __call__(self, prompt):
+        return "not json"
+
+    def flush(self):
+        self.flushes += 1
+        if self.fail:
+            raise RuntimeError("no llm_usage table")
+
+
+def test_a_start_and_a_reply_each_flush_the_inboxes_model(db, client, monkeypatch):
+    """P8-16 F3: the meter only writes from flush(), and nothing in the inbox called it, so every inbox call was
+    unrecorded (madden_mu2026 had no source='inbox' row at all)."""
+    control(db)
+    model = FakeModel()
+    monkeypatch.setattr(voice, "default_llm", lambda: model)
+    r = client.post("/api/franchise/CAR/inbox", json={"kind": "REPORTER", "as": "GM"})
+    assert r.status_code == 201 and model.flushes == 1
+    tid = r.json()["id"]
+    assert client.post(f"/api/franchise/CAR/inbox/{tid}/reply",
+                       json={"option_id": "ON_RECORD", "note": "We like our group."}).status_code == 200
+    assert model.flushes == 2
+
+
+def test_a_usage_logging_failure_never_breaks_the_request(db, client, monkeypatch):
+    control(db)
+    model = FakeModel(fail=True)
+    monkeypatch.setattr(voice, "default_llm", lambda: model)
+    r = client.post("/api/franchise/CAR/inbox", json={"kind": "REPORTER", "as": "GM"})
+    assert r.status_code == 201 and model.flushes == 1
+
+
 def test_start_errors(db, client):
     control(db)
     assert client.post("/api/franchise/CAR/inbox", json={"as": "GM"}).status_code == 400

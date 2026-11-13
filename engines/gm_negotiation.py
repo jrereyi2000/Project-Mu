@@ -12,6 +12,9 @@ answers ACCEPT, COUNTER, REJECT or WALK_AWAY:
     legal and give the GM floor + markup, the markup (MARKUP_SHARE of what the GM sends, at least MARKUP_FLOOR,
     x (1 - aggressiveness / 2)) halving with each counter he has made; among those the one best for JR. The
     core (the asset JR wants most, by league value) never comes off. No counter reaches the floor -> REJECT.
+    The package is two-sided (the inbox's form sends `from`/`to` on every leg, PROJECT_SPEC §2.12 P8-16 F1), so
+    his counter can edit either club's side: he drops a non-core asset he was sending as readily as he asks for
+    another of JR's.
   - Patience: PATIENCE_MIN + round(PATIENCE_SPAN x aggressiveness) rounds; each declined offer costs one, an
     insulting one (GM surplus below the floor by more than max(INSULT_FLOOR, INSULT_SHARE x what he sends))
     two. At zero he walks away and won't reopen with that team until the window moves (next week or offseason
@@ -93,7 +96,9 @@ def user_pool(b, valuer, deal, user, gm):
 
 
 def edits(deal, valuer, user, gm, pool):
-    """Every single edit of a deal: [(label, assets)]."""
+    """Every single edit of a deal: [(label, assets)]. Both sides are editable: `pool` adds or swaps on JR's side,
+    and any of the GM's assets except the core may be dropped, so a two-sided package can be countered from
+    either club (P8-16 F1)."""
     core = core_asset(deal, valuer, gm)
     ck = ge.asset_key(core) if core else None
     mine = [x for x in deal["assets"] if x["from"] == user]

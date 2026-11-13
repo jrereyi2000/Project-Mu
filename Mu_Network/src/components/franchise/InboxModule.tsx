@@ -17,8 +17,10 @@ import { DEPTH_CHART_SLOTS, DEPTH_PER_SLOT } from "../../types/franchiseRoster";
 import type {
   InboxActor, InboxActorsResponse, InboxCandidate, InboxDraft, InboxDraftResponse, InboxFormKind, InboxKindInfo,
   InboxKindsResponse, InboxListResponse, InboxMessage, InboxOption, InboxReplyRequest, InboxStartRequest, InboxTarget,
-  InboxTargetsResponse, InboxThread, InboxThreadResponse, InboxTradePick,
+  InboxTargetsResponse, InboxThread, InboxThreadResponse, InboxTradeAsset, InboxTradeAssetTeam,
+  InboxTradeAssetsResponse, InboxTradePick,
 } from "../../types/franchiseInbox";
+import { money } from "../team/format";
 import { NegotiationStyles, TermsForm } from "./FreeAgencyModule";
 import { NO_USER_TEAM, SharedStyles, StateNote, franchiseFetch, useFranchiseData, type FranchiseState } from "./RosterCapModule";
 
@@ -136,7 +138,18 @@ const INBOX_CSS = `
 .fr-form-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .fr-form-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fr-new footer, .fr-opt-panel footer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-@media (max-width: 900px) { .fr-inbox { grid-template-columns: 1fr; } .fr-inbox-list { max-height: 300px; } .fr-form-3, .fr-form-2 { grid-template-columns: 1fr; } .fr-msg.jr { margin-left: 14px; } .fr-msg.counterpart { margin-right: 14px; } }
+.fr-ta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.fr-ta-side { min-width: 0; }
+.fr-ta-head { color: var(--text-muted); font: 700 var(--fs-10) var(--font-mono); letter-spacing: .07em; text-transform: uppercase; }
+.fr-ta-meta { color: var(--text-muted); font: 600 var(--fs-10) var(--font-mono); margin: 2px 0 6px; }
+.fr-ta-list { max-height: 240px; overflow: auto; border: 1px solid var(--gray-100); background: var(--white); }
+.fr-ta-list label { display: flex; gap: 6px; align-items: baseline; padding: 3px 8px; font: 500 var(--fs-11)/1.35 var(--font-mono); cursor: pointer; }
+.fr-ta-list label + label { border-top: 1px solid #f2f1ee; }
+.fr-ta-list label.off { color: var(--text-muted); cursor: not-allowed; }
+.fr-ta-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fr-ta-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
+.fr-ta-surplus { font: 700 var(--fs-11) var(--font-mono); }
+@media (max-width: 900px) { .fr-inbox { grid-template-columns: 1fr; } .fr-inbox-list { max-height: 300px; } .fr-form-3, .fr-form-2 { grid-template-columns: 1fr; } .fr-msg.jr { margin-left: 14px; } .fr-msg.counterpart { margin-right: 14px; } .fr-ta { grid-template-columns: 1fr; } }
 `;
 
 // ---- Small helpers ----------------------------------------------------------------------------------------------
@@ -210,42 +223,145 @@ function contractSeed(seed: unknown): { years: number; total_value: number; bonu
   };
 }
 
-function parsePlayers(text: string): number[] {
-  return text.split(/[,\s]+/).map((s) => parseInt(s, 10)).filter((n) => Number.isFinite(n) && n > 0);
-}
+const tradeLegKey = (a: InboxTradeAsset): string =>
+  a.type === "PLAYER" ? `P:${a.player_id}` : `K:${a.draft_season}:${a.round}:${a.original_team}`;
 
-function parsePicks(text: string, team: string): InboxTradePick[] {
-  return text.split(/[,\n]/).map((s) => s.trim()).filter(Boolean).flatMap((s) => {
-    const m = s.match(/^(\d{4})\s*R\s*(\d{1,2})/i);
-    return m ? [{ season: Number(m[1]), round: Number(m[2]), original_team: team }] : [];
+/** An option's `default` (or a stored package) as legs the form can tick. */
+function tradeSeed(seed: unknown): InboxTradeAsset[] {
+  const o = asRecord(seed);
+  const raw = Array.isArray(o?.assets) ? o.assets : Array.isArray(seed) ? seed : [];
+  return (raw as unknown[]).flatMap((x): InboxTradeAsset[] => {
+    const r = asRecord(x);
+    const from = typeof r?.from === "string" ? r.from : "";
+    const to = typeof r?.to === "string" ? r.to : "";
+    if (!from || !to) return [];
+    if (String(r?.type).toUpperCase() === "PICK") {
+      const season = num(r?.draft_season, NaN), round = num(r?.round, NaN);
+      if (!Number.isFinite(season) || !Number.isFinite(round)) return [];
+      return [{ type: "PICK", draft_season: season, round, original_team: String(r?.original_team ?? from), from, to }];
+    }
+    const pid = num(r?.player_id, NaN);
+    return Number.isFinite(pid) ? [{ type: "PLAYER", player_id: pid, from, to }] : [];
   });
 }
 
-function TradeForm({ team, seed, busy, blocked, submitLabel, onSubmit }: {
-  team: string; seed: unknown; busy: boolean; blocked: boolean; submitLabel: string; onSubmit: FormSubmit;
+/** One team's side of the package: its players (why-not shown, untradeable disabled) and its free picks. */
+function tradeLegsFor(legs: InboxTradeAsset[], team: string): { players: number[]; picks: InboxTradePick[] } {
+  const players: number[] = [];
+  const picks: InboxTradePick[] = [];
+  for (const a of legs) {
+    if (a.from !== team) continue;
+    if (a.type === "PLAYER") players.push(a.player_id);
+    else picks.push({ season: a.draft_season, round: a.round, original_team: a.original_team });
+  }
+  return { players, picks };
+}
+
+/**
+ * `trade_assets` (GM_TALK): the #debug Negotiate card's shape — a two-column checklist of both clubs' players and
+ * picks, each why-not reason beside the player, seeded from the last package on the table. A two-sided package is
+ * posted as `assets` with `from`/`to` on every leg, which is what makes an in-season swap or rental legal (P8-16
+ * F1). "Your surplus" is the evaluator's `surplus_us` only; the GM's surplus is never asked for or shown.
+ */
+function TradeAssetsForm({ abbr, threadId, seed, busy, blocked, submitLabel, onSubmit }: {
+  abbr: string; threadId: number | null; seed: unknown; busy: boolean; blocked: boolean; submitLabel: string;
+  onSubmit: FormSubmit;
 }) {
-  const o = asRecord(seed);
-  const [players, setPlayers] = useState(() => Array.isArray(o?.players) ? (o.players as unknown[]).map((p) => String(p)).join(", ") : "");
-  const [picks, setPicks] = useState(() => Array.isArray(o?.picks)
-    ? (o.picks as unknown[]).map((p) => { const r = asRecord(p); return r ? `${num(r.season, 0)} R${num(r.round, 0)}` : ""; }).filter(Boolean).join(", ")
-    : "");
-  const payload: Record<string, unknown> = { players: parsePlayers(players), picks: parsePicks(picks, team) };
-  const empty = (payload.players as number[]).length === 0 && (payload.picks as InboxTradePick[]).length === 0;
-  return (
-    <form onSubmit={(e) => { e.preventDefault(); if (!empty) onSubmit(payload); }}>
-      <div className="fr-form fr-form-2">
-        <label>Players you offer (IDs)
-          <input value={players} placeholder="e.g. 8013, 9021" onChange={(e) => setPlayers(e.target.value)} />
-          <small>Comma-separated player ids.</small>
-        </label>
-        <label>Picks you offer
-          <input value={picks} placeholder="e.g. 2027 R2, 2028 R4" onChange={(e) => setPicks(e.target.value)} />
-          <small>{team}'s own picks unless it says otherwise.</small>
-        </label>
+  const [data] = useFranchiseData<InboxTradeAssetsResponse>(abbr, `/inbox/${threadId}/trade-assets`);
+  const [picked, setPicked] = useState<Record<string, InboxTradeAsset>>({});
+  const [surplus, setSurplus] = useState<number | null>(null);
+  const [checking, setChecking] = useState(false);
+  const loaded = data.status === "ready" ? data.data : null;
+  const remember = JSON.stringify(loaded?.assets ?? null);
+
+  // Seed once the lists arrive: the option's own package (the last one on the table), else the server's.
+  useEffect(() => {
+    const legs = tradeSeed(seed);
+    const initial = legs.length ? legs : (loaded?.assets ?? []);
+    setPicked(Object.fromEntries(initial.map((a) => [tradeLegKey(a), a])));
+    setSurplus(null);
+  }, [remember, seed]);                     // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggle = (a: InboxTradeAsset) => setPicked((p) => {
+    const next = { ...p };
+    const k = tradeLegKey(a);
+    if (next[k]) delete next[k]; else next[k] = a;
+    return next;
+  });
+  const legs = Object.values(picked);
+
+  if (data.status !== "ready") return <StateNote state={data} what="the two teams' trade assets" />;
+
+  const info = data.data;
+  const you = info.you;
+  const other = info.other;
+  const sends = legs.some((a) => a.from === you);
+  const receives = legs.some((a) => a.from === other);
+  const empty = legs.length === 0;
+  const legalPackage = !empty && sends && receives;
+
+  const check = () => {
+    if (!legalPackage) return;
+    setChecking(true);
+    franchiseFetch<{ surplus_us: number }>(abbr, "/trades/evaluate", "POST",
+      { other_team: other, send: tradeLegsFor(legs, you), receive: tradeLegsFor(legs, other) })
+      .then((r) => setSurplus(r.surplus_us))
+      .catch(() => setSurplus(null))
+      .finally(() => setChecking(false));
+  };
+
+  const side = (team: InboxTradeAssetTeam | undefined, from: string, to: string, heading: string) => team && (
+    <div className="fr-ta-side">
+      <span className="fr-ta-head">{heading}</span>
+      <div className="fr-ta-meta">
+        {team.direction || "—"} {team.record ?? ""} · needs {team.needs.join(", ") || "—"} · cap {money(team.cap_space)}
       </div>
-      {empty && <p className="fr-form-note">Name at least one player or pick.</p>}
+      <div className="fr-ta-list">
+        {team.players.map((p) => {
+          const leg: InboxTradeAsset = { type: "PLAYER", player_id: p.player_id, from, to };
+          return (
+            <label key={`p${p.player_id}`} className={p.tradeable ? "" : "off"} title={p.why_not || ""}>
+              <input type="checkbox" disabled={!p.tradeable} checked={!!picked[tradeLegKey(leg)]} onChange={() => toggle(leg)} />
+              <span>
+                {p.pos} {p.name} {p.ovr ?? "—"} · {p.age ?? "?"} · {money(p.cap_hit)} {p.years_left ?? "?"}y
+                {p.starter ? " · starter" : ""}{p.why_not ? ` · ${p.why_not}` : ""}
+              </span>
+            </label>
+          );
+        })}
+        {team.picks.map((k) => {
+          const leg: InboxTradeAsset = { type: "PICK", draft_season: k.draft_season, round: k.round,
+            original_team: k.original_team, from, to };
+          return (
+            <label key={`k${k.draft_season}-${k.round}-${k.original_team}`} className={k.booked ? "off" : ""}>
+              <input type="checkbox" disabled={k.booked} checked={!!picked[tradeLegKey(leg)]} onChange={() => toggle(leg)} />
+              <span>{k.label}{k.booked ? " · in an open proposal" : ""}</span>
+            </label>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (legalPackage) onSubmit({ assets: legs }); }}>
+      <div className="fr-ta">
+        {side(info.teams[you], you, other, `You send (${you})`)}
+        {side(info.teams[other], other, you, `You get (${other}${info.teams[other]?.gm_name ? `, ${info.teams[other].gm_name}` : ""})`)}
+      </div>
+      {info.window !== "IN_SEASON" && <p className="fr-form-note">The {info.window.replace("_", " ").toLowerCase()} window is open.</p>}
+      {empty && <p className="fr-form-note">Tick at least one player or pick.</p>}
+      {!empty && !legalPackage && <p className="fr-form-note">A trade needs something going each way: tick what you send and what you want back.</p>}
+      <div className="fr-ta-foot">
+        <button type="button" className="fr-btn" disabled={!legalPackage || checking || busy} onClick={check}>
+          {checking ? "Checking…" : "Check my side"}
+        </button>
+        {surplus !== null && <span className="fr-ta-surplus">Your surplus {money(surplus)}</span>}
+      </div>
       <footer>
-        <button type="submit" className="fr-btn primary" disabled={empty || busy || blocked}>{busy ? "Sending…" : submitLabel}</button>
+        <button type="submit" className="fr-btn primary" disabled={!legalPackage || busy || blocked}>
+          {busy ? "Sending…" : submitLabel}
+        </button>
       </footer>
     </form>
   );
@@ -328,9 +444,10 @@ function VisionForm({ seed, busy, blocked, submitLabel, onSubmit }: {
   );
 }
 
-function FormFor({ form, team, week, seed, busy, blocked, submitLabel, onSubmit }: {
+function FormFor({ form, team, threadId, week, seed, busy, blocked, submitLabel, onSubmit }: {
   form: InboxFormKind;
   team: string;
+  threadId: number | null;
   week: number | null;
   seed: unknown;
   busy: boolean;
@@ -348,7 +465,10 @@ function FormFor({ form, team, week, seed, busy, blocked, submitLabel, onSubmit 
           onSubmit={(t) => onSubmit({ years: t.years, total_value: t.total_value, bonus: t.bonus, guaranteed: t.guaranteed })} />
       );
     case "trade_assets":
-      return <TradeForm team={team} seed={seed} busy={busy} blocked={blocked} submitLabel={submitLabel} onSubmit={onSubmit} />;
+      return threadId === null
+        ? <p className="fo-state">Open the conversation to build an offer.</p>
+        : <TradeAssetsForm abbr={team} threadId={threadId} seed={seed} busy={busy} blocked={blocked}
+            submitLabel={submitLabel} onSubmit={onSubmit} />;
     case "promise":
       return <PromiseForm week={week} seed={seed} busy={busy} blocked={blocked} submitLabel={submitLabel} onSubmit={onSubmit} />;
     case "vision":
@@ -583,7 +703,7 @@ function Conversation({ abbr, threadId, onChanged }: { abbr: string; threadId: n
                 </label>
               )}
               {active.form ? (
-                <FormFor form={active.form} team={abbr} week={thread.week} seed={active.default}
+                <FormFor form={active.form} team={abbr} threadId={threadId} week={thread.week} seed={active.default}
                   busy={busy} blocked={needNote} submitLabel="Send"
                   onSubmit={(payload) => { if (!needNote) send(active.id, payload, note.trim() || null); }} />
               ) : (
@@ -738,8 +858,9 @@ function NewConversation({ abbr, kinds, actors, onStarted }: {
                 <TargetPicker key={info.kind} abbr={abbr} kind={info.kind} form={info.start_form}
                   busy={busy} blocked={!effectiveAs} submitLabel="Start conversation" onSubmit={(payload) => start(payload)} />
               ) : info.start_form ? (
-                <FormFor form={info.start_form} team={abbr} week={null} seed={undefined} busy={busy} blocked={!effectiveAs}
-                  submitLabel="Start conversation" onSubmit={(payload) => start(payload)} />
+                <FormFor form={info.start_form} team={abbr} threadId={null} week={null} seed={undefined}
+                  busy={busy} blocked={!effectiveAs} submitLabel="Start conversation"
+                  onSubmit={(payload) => start(payload)} />
               ) : (
                 <footer><button className="fr-btn primary" disabled={busy || !effectiveAs} onClick={() => start(null)}>{busy ? "Starting…" : "Start conversation"}</button></footer>
               )}

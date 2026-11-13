@@ -41,15 +41,18 @@ def _thread_row(trigger, actor, season, week, offseason_stage, started_by):
 
 
 def open_thread(cur, kind, trigger, actor, season, week, *, offseason_stage=None, llm=None, started_by=None,
-                enforce_cap=True):
+                enforce_cap=True, opening=True):
     """Store the trigger's thread and its opening message. None when the source already has a thread or the
-    kind's cap is reached."""
+    kind's cap is reached. opening=False stores the thread alone: the kind's `start_turn` plays its first turn
+    (GM_TALK's start-with-assets), so no empty opening line is written or model-called."""
     if started_by is None:
         started_by = "SYSTEM" if trigger.counterpart_type == "system" else "COUNTERPART"
     tid = store.create_thread(cur, _thread_row(trigger, actor, season, week, offseason_stage, started_by),
                               enforce_cap=enforce_cap)
     if tid is None:
         return None
+    if not opening:
+        return tid
     thread = store.get_thread(cur, tid)
     reply = voice.compose(cur, kind, thread, trigger.intent, trigger.facts, (), None, llm, judge=False)
     options = list(kind.options(cur, thread, None) or [])
@@ -80,10 +83,16 @@ def start_thread(cur, kind_name, abbr, role, body, *, season, week, offseason_st
     trigger = kind.start(cur, team, dict(body or {}))
     if store.at_cap(cur, trigger.team_id, trigger.kind):
         raise Conflict(f"too many open {kind_name} conversations")
+    # A start that carries its own first offer (GM_TALK's assets) plays it through the kind's `start_turn`: the
+    # thread opens on JR's offer and the GM's answer, one turn and one model call, not an empty talk.
+    first_turn = callable(getattr(kind, "start_turn", None)) and trigger.start_payload is not None
     tid = open_thread(cur, kind, trigger, actor, season, week, offseason_stage=offseason_stage, llm=llm,
-                      started_by="JR")
+                      started_by="JR", opening=not first_turn)
     if tid is None:
         raise Conflict(f"that {kind_name} conversation is already open")
+    if first_turn:
+        kind.start_turn(cur, kind, store.get_thread(cur, tid), trigger, llm=llm,
+                        at={"season": season, "week": week, "offseason_stage": offseason_stage})
     return tid
 
 
