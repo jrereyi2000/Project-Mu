@@ -500,6 +500,20 @@ def qb_sheet(extra_players=()):
             "teams": teams, "numbers": _numbers(teams, final), "names": _names(teams)}
 
 
+def will_sheet():
+    """A player whose first name is an English modal, and a team whose yardage is unrecorded: lowercase "will"
+    must not become his stat subject, while a capitalised Will must."""
+    mia = _team("Dolphins", "Miami", "MIA", home=True, coach="Mike McDaniel",
+                players=[_player("Will Anderson", "EDGE", "MIA", sacks=12.0, rec_yards=120, yards=120)],
+                line={"pass_yards": None})           # no team yardage: an unattributed "12 yards" passes
+    ne = _team("Patriots", "New England", "NE", coach="Jerod Mayo")
+    teams = [mia, ne]
+    final = {"home": 30, "away": 20}
+    return {"game": {"home": {"abbr": "MIA"}, "away": {"abbr": "NE"}, "final": final,
+                     "quarter_scores": {"MIA": [10, 7, 3, 10], "NE": [7, 3, 3, 7]}},
+            "teams": teams, "numbers": _numbers(teams, final), "names": _names(teams)}
+
+
 # U1.1 name windows -------------------------------------------------------------------------------------
 def test_a_known_name_does_not_flag_its_own_sub_windows():
     sheet = synthetic_sheet()
@@ -537,6 +551,21 @@ def test_an_ambiguous_first_name_is_not_used_as_a_subject():
     issues = press_facts.check_line("Josh was efficient, 297 yards", josh_sheet, "Adam Schefter")
     assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 449
     assert press_facts.check_line("Josh Allen was efficient, 297 yards", josh_sheet, "Adam Schefter") == []
+
+
+def test_a_lowercase_common_word_is_not_a_first_name_subject():
+    # "will" is a modal, not Will Anderson: pre-fix it resolved to him and flagged his 120 receiving yards as a
+    # wrong 12. A capitalised Will (or the full name) still resolves to him.
+    sheet = will_sheet()
+    text = "We will see 12 yards on that one."
+    assert press_facts.check_line(text, sheet, "Adam Schefter") == []
+    subject = press_facts._CheckContext(sheet, "Adam Schefter")._subject_before(text, text.index("12"))
+    assert subject is None or subject.get("name") != "Will Anderson"
+    for line in ("Will Anderson had 12 sacks this year.", "Will had 12 sacks this year."):
+        assert press_facts.check_line(line, sheet, "Adam Schefter") == []
+        subject = press_facts._CheckContext(sheet, "Adam Schefter")._subject_before(line, line.index("12"))
+        assert subject and subject.get("name") == "Will Anderson"
+
 
 
 # U1.3 half-game scores ---------------------------------------------------------------------------------

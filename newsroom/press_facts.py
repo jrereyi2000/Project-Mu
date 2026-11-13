@@ -937,6 +937,10 @@ class _CheckContext:
         best = None
         if self.person_pattern:
             for m in self.person_pattern.finditer(text, 0, pos):
+                # A name in a coach's or GM's line is capitalised. A lowercase match is the common word ("will",
+                # "mark", "bill"), not the man, so it must not become the stat's subject.
+                if not m.group(0)[:1].isupper():
+                    continue
                 if len(_words_between(text[m.end():pos])) > window:
                     continue
                 norm = _norm(m.group(0))
