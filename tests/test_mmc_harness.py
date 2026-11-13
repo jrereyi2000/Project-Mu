@@ -1,6 +1,8 @@
 """tools/mod_builder/harness.py against a fake MmcHarness (a Python script printing JSON).
 
-Offline: nothing here runs the real harness or touches the game.
+Offline: nothing here runs the real harness or touches the game. The last section pins the
+duplicate-face and export-mesh JSON contract and its argument rules for the facescan build runner;
+the C# itself is checked by building it (tools/mmc_harness/build.sh), never executed here.
 """
 from __future__ import annotations
 
@@ -210,3 +212,184 @@ def test_harness_module_is_self_contained():
         # Only the warning comment may name them; no code calls them.
         code = "\n".join(ln for ln in cs.splitlines() if not ln.lstrip().startswith("//"))
         assert banned not in code
+
+
+# ---------------------------------------------------------------- duplicate-face / export-mesh
+
+MMC = ROOT / "tools" / "mmc_harness" / "MmcHarness.cs"
+FACE = "content/characters/player/players/f/folesnick_11214"
+
+# Mirrors the argument rules and payload shape documented in tools/mmc_harness/README.md: the
+# command validates before it boots, the duplicate's folder is the new name lowercased, and a
+# resource list carries the duplicate's MeshSet, its colour texture and the merged playerhead_brt.
+FAKE_FACE = '''#!PYTHON
+import json, os, re, sys
+
+argv = sys.argv[1:]
+
+
+def out(obj, code=0):
+    print(json.dumps(obj))
+    sys.exit(code)
+
+
+if not argv:
+    out({"ok": False, "error": "usage: MmcHarness <command> ..."}, 1)
+
+cmd, rest = argv[0], argv[1:]
+opts, flags, pos = {}, set(), []
+i = 0
+while i < len(rest):
+    a = rest[i]
+    if a in ("--single-lod", "--raw", "--legacy"):
+        flags.add(a)
+        i += 1
+    elif a.startswith("--"):
+        if i + 1 >= len(rest):
+            out({"ok": False, "error": "missing value for " + a}, 1)
+        opts[a[2:]] = rest[i + 1]
+        i += 2
+    else:
+        pos.append(a)
+        i += 1
+
+if cmd == "duplicate-face":
+    if len(pos) != 3:
+        out({"ok": False, "error": "expected 3 argument(s): duplicate-face <project> <source-head-folder> <LastFirst_N>"}, 1)
+    project, source, name = pos
+    if not re.match(r"^[A-Za-z]+_[0-9]+$", name):
+        out({"ok": False, "error": "new name must be letters, an underscore and digits (the LastFirst_<n> shape, e.g. ManningArch_12001), not '" + name + "'"}, 1)
+    if "nosuchhead" in source:
+        out({"ok": False, "error": "source face not found: " + source}, 1)
+    base = name.lower()
+    folder = "content/characters/player/players/" + base[0] + "/" + base
+    out({"ok": True,
+         "source": "content/characters/player/players/f/folesnick_11214",
+         "new_asset": base, "folder": folder,
+         "resources": [
+             {"type": "MeshAsset", "name": folder + "/" + base + "_mesh"},
+             {"type": "Texture", "name": folder + "/" + base + "_color"},
+             {"type": "Texture", "name": folder + "/" + base + "_normal"},
+             {"type": "MeshSet", "name": folder + "/" + base + "_mesh"},
+             {"type": "BundleRefTable", "name": "content/common/logic/bundlereftables/playerhead_brt"}],
+         "resource_count": 5, "brt_updated": True, "sbd_updated": False,
+         "sbd_note": "no MeshSetAssetEntry for the duplicate",
+         "references_rewritten": 7, "resources_copied": 3,
+         "project": project, "modified_assets": 21})
+
+if cmd == "export-mesh":
+    if len(pos) != 2:
+        out({"ok": False, "error": "expected 2 argument(s): export-mesh <mesh-asset> <out.fbx>"}, 1)
+    asset, dest = pos
+    if not dest.lower().endswith(".fbx"):
+        out({"ok": False, "error": "export-mesh writes .fbx, not " + os.path.splitext(dest)[1]}, 1)
+    if not asset.endswith("_mesh"):
+        out({"ok": False, "error": asset + " is a TextureAsset, not a mesh"}, 1)
+    out({"ok": True, "asset": asset, "out": dest, "bytes": 20480,
+         "single_lod": "--single-lod" in flags,
+         "version": opts.get("version", "2012"), "units": opts.get("units", "centimeters"),
+         "skeleton": opts.get("skeleton", ""), "file_type": "binary",
+         "flatten_hierarchy": True})
+
+out({"ok": False, "error": "unknown command '" + cmd + "'"}, 1)
+'''
+
+
+@pytest.fixture
+def fake_face_exe(tmp_path, monkeypatch):
+    exe = tmp_path / "bin" / "MmcHarness.exe"
+    exe.parent.mkdir()
+    exe.write_text(FAKE_FACE.replace("#!PYTHON", "#!" + sys.executable))
+    exe.chmod(exe.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    monkeypatch.setenv("MU_MMC_HARNESS", str(exe))
+    return exe
+
+
+def test_duplicate_face_contract(fake_face_exe):
+    r = harness.run(["duplicate-face", "/b/faces.fbproject", FACE, "ManningArch_12001"])
+    assert r["ok"] is True
+    assert r["source"].endswith("/folesnick_11214")
+    assert r["new_asset"] == "manningarch_12001"
+    assert r["folder"] == "content/characters/player/players/m/manningarch_12001"
+    assert r["folder"].endswith("/" + r["new_asset"])
+    found = {(x["type"], x["name"]) for x in r["resources"]}
+    assert ("MeshSet", r["folder"] + "/manningarch_12001_mesh") in found
+    assert ("Texture", r["folder"] + "/manningarch_12001_color") in found
+    assert ("BundleRefTable", "content/common/logic/bundlereftables/playerhead_brt") in found
+    assert r["brt_updated"] is True
+    assert r["sbd_updated"] in (True, False)
+    assert isinstance(r["references_rewritten"], int) and r["references_rewritten"] >= 0
+    assert isinstance(r["resource_count"], int)
+
+
+@pytest.mark.parametrize("name", ["ManningArch", "Manning_Arch", "ManningArch_", "ManningArch_12a",
+                                  "Manning-Arch_12001", "Manning Arch_1", "12001", ""])
+def test_duplicate_face_refuses_a_bad_name(fake_face_exe, name):
+    with pytest.raises(harness.HarnessError) as ei:
+        harness.run(["duplicate-face", "/b/faces.fbproject", FACE, name])
+    assert "new name must be letters" in str(ei.value)
+
+
+def test_duplicate_face_refuses_an_unknown_source(fake_face_exe):
+    with pytest.raises(harness.HarnessError, match="source face not found"):
+        harness.run(["duplicate-face", "/b/faces.fbproject", FACE + "_nosuchhead", "ManningArch_1"])
+
+
+def test_duplicate_face_needs_three_arguments(fake_face_exe):
+    with pytest.raises(harness.HarnessError, match="expected 3 argument"):
+        harness.run(["duplicate-face", "/b/faces.fbproject", FACE])
+
+
+def test_export_mesh_contract(fake_face_exe):
+    r = harness.run(["export-mesh", FACE + "/folesnick_11214_mesh", "/b/head.fbx"])
+    assert r["ok"] is True
+    assert r["asset"].endswith("_mesh")
+    assert r["out"].endswith(".fbx")
+    assert r["bytes"] > 0
+    assert r["single_lod"] is False
+    assert r["version"] == "2012" and r["units"] == "centimeters"
+    assert r["flatten_hierarchy"] is True
+
+
+def test_export_mesh_flags_and_options(fake_face_exe):
+    r = harness.run(["export-mesh", FACE + "/folesnick_11214_mesh", "/b/head.fbx", "--single-lod",
+                     "--version", "2014", "--units", "inches", "--skeleton", "HeadSkeleton"])
+    assert r["single_lod"] is True
+    assert r["version"] == "2014"
+    assert r["units"] == "inches"
+    assert r["skeleton"] == "HeadSkeleton"
+
+
+def test_export_mesh_refuses_a_non_fbx_output(fake_face_exe):
+    with pytest.raises(harness.HarnessError, match=r"writes \.fbx"):
+        harness.run(["export-mesh", FACE + "/folesnick_11214_mesh", "/b/head.png"])
+
+
+def test_export_mesh_refuses_a_non_mesh_asset(fake_face_exe):
+    with pytest.raises(harness.HarnessError, match="not a mesh"):
+        harness.run(["export-mesh", FACE + "/folesnick_11214_color", "/b/head.fbx"])
+
+
+def test_export_mesh_needs_two_arguments(fake_face_exe):
+    with pytest.raises(harness.HarnessError, match="expected 2 argument"):
+        harness.run(["export-mesh", FACE + "/folesnick_11214_mesh"])
+
+
+def test_export_mesh_never_reports_ok_without_a_file():
+    src = MMC.read_text()
+    assert "FBXExporter wrote nothing" in src
+    assert "wrote an empty file" in src
+    assert "FileInfo(outPath).Length" in src
+
+
+def test_the_face_commands_are_registered_with_the_documented_shape():
+    src = MMC.read_text()
+    assert "duplicate-face <project.fbproject> <source-head-folder> <LastFirst_N>" in src
+    assert "export-mesh <mesh-asset> <out.fbx>" in src
+    assert 'case "duplicate-face"' in src
+    assert 'case "export-mesh"' in src
+    assert '"--single-lod"' in src
+    assert 'Regex("^[A-Za-z]+_[0-9]+$"' in src
+    for member in ("DuplicateAsset", "DuplicateRes", "AddToBRT", "UpdateSBDTextures",
+                   "DuplicatePlayerFaceMenuExtension", "ExportFBX", "FBXExporter"):
+        assert member in src
