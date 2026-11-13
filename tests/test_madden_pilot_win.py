@@ -339,7 +339,7 @@ def _fake_mss(monkeypatch, size=(1600, 900), on_grab=None):
     return grabs
 
 
-@pytest.mark.parametrize("value", ["0", "31"])
+@pytest.mark.parametrize("value", ["0", "601"])
 def test_record_refuses_bad_seconds(agent, capsys, keyrig, value):
     code, res = _run(agent, capsys, ["record", "--title", "Madden", "--dir", "D",
                                      "--seconds", value, "--fps", "5"])
