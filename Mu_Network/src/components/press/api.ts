@@ -5,7 +5,7 @@
 // presser isn't on file), and the pages say so in their own words.
 import { useCallback, useEffect, useState } from "react";
 import { API_BASE } from "../../api";
-import { toState, type FranchiseState } from "../franchise/RosterCapModule";
+import { toState } from "../franchise/RosterCapModule";
 
 /** An answer from `/api/press` that wasn't 2xx; `status` lets a 404 read as "nothing on file". */
 export class PressApiError extends Error {
@@ -30,18 +30,27 @@ export async function pressFetch<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-/** `toState`, with this client's 404 (the route isn't mounted, or the presser isn't on file) as "unavailable". */
-function pressState<T>(err: unknown): FranchiseState<T> {
+/** `toState`, with this client's 404 (the route isn't mounted, or the presser isn't on file) as "unavailable".
+
+ * A 404 keeps the API's own `detail` (`Team 'ZZZ' not found` for a stale `#press?team=ZZZ`): the archive needs it
+ * to name the team it could not find instead of telling the reader the whole backend is missing (audit F2). */
+export type PressState<T> =
+  | { status: "loading" }
+  | { status: "unavailable"; detail?: string }
+  | { status: "error"; message: string; code?: number }
+  | { status: "ready"; data: T };
+
+function pressState<T>(err: unknown): PressState<T> {
   if (err instanceof PressApiError) {
-    if (err.status === 404) return { status: "unavailable" };
+    if (err.status === 404) return { status: "unavailable", detail: err.message };
     return { status: "error", message: err.message, code: err.status };
   }
-  return toState<T>(err);
+  return toState<T>(err) as PressState<T>;
 }
 
 /** GET a press path; `reload()` refetches without dropping the current data (the shape of `useFranchiseData`). */
-export function usePressData<T>(path: string): [FranchiseState<T>, () => void] {
-  const [state, setState] = useState<FranchiseState<T>>({ status: "loading" });
+export function usePressData<T>(path: string): [PressState<T>, () => void] {
+  const [state, setState] = useState<PressState<T>>({ status: "loading" });
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;

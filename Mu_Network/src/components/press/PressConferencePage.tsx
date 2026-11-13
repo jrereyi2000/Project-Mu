@@ -52,7 +52,7 @@ export default function PressConferencePage({ conferenceId }: { conferenceId: nu
           </header>
 
           <Room conference={conference} />
-          <Transcript conference={conference} />
+          <Transcript conference={conference} autoScroll={false} />
 
           <section className="pc-links pc-section">
             <h3>This week's press room</h3>

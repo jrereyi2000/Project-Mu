@@ -42,6 +42,13 @@ function gameLine(row: PressArchiveRow): string {
   return `${displayAbbr(row.team)}${row.score ? ` ${row.score} ` : " v "}${displayAbbr(row.opponent)}`;
 }
 
+/**
+ * The archive 404 for a team it does not know (`press_api.team_row`'s `Team 'ZZZ' not found`). A stale or mistyped
+ * `#press?team=ZZZ` says that, with a way back to every team; only a 404 that is *not* this means the press API
+ * itself is missing, which `StateNote` still reports (audit F2).
+ */
+const UNKNOWN_TEAM = /^Team '.*' not found/;
+
 const ARCHIVE_CSS = `
 .pr-page { max-width: none; padding: 0 0 90px; }
 .pr-masthead { min-height: 210px; padding: 44px var(--gutter); display: flex; align-items: center; color: var(--white); background-color: var(--charcoal); background-image: linear-gradient(110deg, transparent 0 63%, #e318372b 63% 64%, transparent 64%); }
@@ -71,6 +78,7 @@ const ARCHIVE_CSS = `
 .pr-published { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .pr-published small { color: var(--text-muted); font: 600 var(--fs-10) var(--font-mono); text-transform: uppercase; }
 .pr-empty { padding: 40px 0; color: var(--text-muted); font: 600 var(--fs-11) var(--font-mono); }
+.pr-clear { color: var(--ink); font: 700 var(--fs-10) var(--font-mono); letter-spacing: .06em; text-transform: uppercase; text-decoration: underline; }
 @media (max-width: 900px) { .pr-masthead { padding: 32px 20px; } .pr-controls, .pr-body { padding-left: 12px; padding-right: 12px; } .pr-count { margin-left: 0; } }
 `;
 
@@ -94,10 +102,10 @@ export default function PressArchivePage({ query, teams }: { query: string; team
     window.location.hash = toHash(next);
   };
 
-  // The weeks on offer are the ones this season's rows carry, plus the one already chosen (so a link to a week with
-  // no presser still shows its filter instead of silently clearing it).
+  // The weeks on offer are the season's own list from the API (`weeks`, computed before the week/team filters), plus
+  // the one already chosen, so a week filter never narrows the picker to itself (audit F4).
   const weeks = Array.from(new Set([
-    ...(data?.conferences ?? []).map((r) => r.week),
+    ...(data?.weeks ?? []),
     ...(params.week !== null ? [params.week] : []),
   ])).sort((a, b) => b - a);
   const seasons = Array.from(new Set([
@@ -113,6 +121,10 @@ export default function PressArchivePage({ query, teams }: { query: string; team
   }
   const weekGroups = [...byWeek.entries()].sort((a, b) => b[0] - a[0]);
   const teamOptions = [...teams].sort((a, b) => displayAbbr(a.abbr).localeCompare(displayAbbr(b.abbr)));
+  // A 404 that names a team (audit F2) is the link's own mistake, not a missing backend; and an empty list is the
+  // filters' doing whenever a week or team is chosen (audit F3).
+  const unknownTeam = state.status === "unavailable" && !!params.team && UNKNOWN_TEAM.test(state.detail ?? "");
+  const filtered = params.week !== null || !!params.team;
 
   return (
     <main className="pr-page">
@@ -164,10 +176,21 @@ export default function PressArchivePage({ query, teams }: { query: string; team
       </section>
 
       <section className="pr-body">
-        {state.status !== "ready" && <StateNote state={state} what="the press room" />}
-        {state.status === "ready" && weekGroups.length === 0 && (
-          <p className="pr-empty">The press room is empty for this season.</p>
+        {state.status !== "ready" && !unknownTeam && <StateNote state={state} what="the press room" />}
+        {unknownTeam && (
+          <p className="pr-empty">
+            No team '{params.team}' — showing nothing.{" "}
+            <a className="pr-clear" href={toHash({ ...params, team: "" })}>All teams</a>
+          </p>
         )}
+        {state.status === "ready" && weekGroups.length === 0 && (filtered ? (
+          <p className="pr-empty">
+            No pressers match these filters in {season ?? "this season"}.{" "}
+            <a className="pr-clear" href={toHash({ ...params, week: null, team: "" })}>Clear filters</a>
+          </p>
+        ) : (
+          <p className="pr-empty">The press room is empty for this season.</p>
+        ))}
         {weekGroups.map(([week, rows]) => (
           <section className="pr-week" key={week}>
             <h2>Week {week} <span>· {rows.length} presser{rows.length === 1 ? "" : "s"}</span></h2>

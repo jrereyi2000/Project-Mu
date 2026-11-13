@@ -212,10 +212,16 @@ def press_archive(season: int | None = None, week: int | None = None, team: str 
         current_season, _current_week = league_state(cur)
         s = int(season if season is not None else current_season)
         conferences = press_room.archive_rows(cur, s, week, team_hit["id"] if team_hit else None)
+        # `weeks` is the season's own week list, computed before the week/team filters narrow the rows: the picker
+        # must keep offering every week the season pressed in, or choosing week 3 would leave week 4 unreachable
+        # without a detour through "All weeks" (PRESSER_HISTORY audit F4). The unfiltered request is reused.
+        season_rows = conferences if week is None and team_hit is None else press_room.archive_rows(cur, s)
+        weeks = sorted({int(row["week"]) for row in season_rows if row.get("week") is not None}, reverse=True)
         return {"season": s,
                 "week": int(week) if week is not None else None,
                 "team": team_hit["abbr"] if team_hit else None,
                 "seasons": press_room.archive_seasons(cur),
+                "weeks": weeks,
                 "conferences": conferences,
                 "count": len(conferences)}
 
@@ -228,6 +234,11 @@ def press_conference(conference_id: int):
         if row is None or str(row.get("status") or "").upper() != "CLOSED":
             raise HTTPException(404, f"Press conference {conference_id} not found")
         conference = press_room.build_conference(cur, conference_id)
+        # A published presser always has an end reason: the archive reader falls back for a hand-edited or legacy
+        # row (`archive_rows`), and the detail page must not disagree with its own row for the same conference
+        # (PRESSER_HISTORY audit F5). Every CLOSED write path sets one; this only covers a row that predates them.
+        if conference and not conference.get("end_reason"):
+            conference["end_reason"] = "SUBJECT_ENDED"
         team_id = int(row.get("team_id") or 0)
         home_id = int(row.get("home_team_id") or 0)
         other_id = row.get("away_team_id") if team_id == home_id else row.get("home_team_id")

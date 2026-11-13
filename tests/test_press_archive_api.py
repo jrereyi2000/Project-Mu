@@ -153,6 +153,8 @@ class ApiTest(unittest.TestCase):
                 47: conference(),
                 48: conference(id=48, team_id=ATL, abbreviation="ATL", controller="AGENT", status="SCHEDULED",
                               end_reason=None),
+                60: conference(id=60, team_id=AZ, abbreviation="AZ", game_id=AZ_GAME, subject_name="Diego Salas",
+                              end_reason=None, facts=AZ_FACTS),
                 61: conference(id=61, team_id=CAR, game_id=AZ_GAME, team_name="Panthers"),
             },
             "game_conferences": {(GAME, ATL): (48, "SCHEDULED")},
@@ -185,9 +187,10 @@ class ArchiveTest(ApiTest):
         response = self.client.get("/api/press/archive")
         self.assertEqual(response.status_code, 200)
         body = response.json()
-        self.assertEqual(set(body), {"season", "week", "team", "seasons", "conferences", "count"})
+        self.assertEqual(set(body), {"season", "week", "team", "seasons", "weeks", "conferences", "count"})
         self.assertEqual((body["season"], body["week"], body["team"]), (SEASON, None, None))
         self.assertEqual(body["seasons"], [SEASON, 2025])            # newest first
+        self.assertEqual(body["weeks"], [2, 1])                      # every week this season pressed in
         self.assertEqual(body["count"], len(body["conferences"]))
         self.assertEqual([row["id"] for row in body["conferences"]], [70, 47, 60])   # week 2, then week 1
         self.assertEqual({row["season"] for row in body["conferences"]}, {SEASON})
@@ -222,6 +225,21 @@ class ArchiveTest(ApiTest):
     def test_unknown_team_is_404(self):
         response = self.client.get("/api/press/archive?team=ZZZ")
         self.assertEqual(response.status_code, 404)
+
+    def test_a_week_or_team_filter_never_narrows_the_week_picker(self):
+        """F4: `weeks` is the season's own list, computed before the filters, so the picker keeps every week."""
+        by_week = self.client.get("/api/press/archive?week=1").json()
+        self.assertEqual([row["id"] for row in by_week["conferences"]], [47, 60])
+        self.assertEqual(by_week["weeks"], [2, 1])
+
+        by_team = self.client.get("/api/press/archive?team=CAR&week=1").json()
+        self.assertEqual([row["id"] for row in by_team["conferences"]], [47])
+        self.assertEqual(by_team["weeks"], [2, 1])
+
+        # The row query still carries the filter (and only the row query does); the week list is unfiltered.
+        filtered, unfiltered = [q for q in self.cursor().executed if "q:archive */" in q[0]]
+        self.assertIn("pc.week = %s", filtered[0])
+        self.assertNotIn("pc.week = %s", unfiltered[0])
 
     def test_explicit_season_never_returns_another_season(self):
         body = self.client.get("/api/press/archive?season=2025").json()
@@ -265,6 +283,13 @@ class ConferenceTest(ApiTest):
         self.assertEqual((conference_body["result"], conference_body["score"]), ("L", "27-30"))
         self.assertEqual(len(conference_body["turns"]), 3)
         self.assertEqual(body["opponent"], {"conference_id": 48, "status": "SCHEDULED"})
+
+    def test_a_closed_presser_with_no_stored_end_reason_still_names_one(self):
+        """F5: the detail page and its archive row agree; a hand-edited CLOSED row is not blank."""
+        body = self.client.get("/api/press/60").json()
+        self.assertEqual(body["conference"]["end_reason"], "SUBJECT_ENDED")
+        rows = {row["id"]: row for row in self.client.get("/api/press/archive").json()["conferences"]}
+        self.assertEqual(rows[60]["end_reason"], body["conference"]["end_reason"])
 
     def test_conference_without_an_opponent_row_is_null(self):
         body = self.client.get("/api/press/61").json()

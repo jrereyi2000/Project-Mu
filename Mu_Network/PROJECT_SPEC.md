@@ -71,10 +71,10 @@ The frontend is powered by a live FastAPI backend (`server/api.py`) backed by a 
 - `src/components/napper/`:
   - Napper fantasy league tabs and interactive draft room simulator.
 - `src/components/press/` (routed at `#press` and `#press-<id>`):
-  - `PressView.tsx`: the transcript (`TurnRow`, `Transcript`), the room (`Room`, `PersonCard`), the checker warnings (`Issues`), the labels, `scoreLine`, `pendingQuestion`, `PODIUM_STATUSES` and `presserMode` every press surface shares.
-  - `PressArchivePage.tsx`: the Press Room archive — a season's CLOSED pressers under per-week headings with hash-kept season/week/team filters, one `#press-<id>` link per row.
-  - `PressConferencePage.tsx`: one published presser over `GET /api/press/{id}` — room, transcript, end reason, All pressers and the other coach's presser.
-  - `api.ts`: `pressFetch`/`usePressData` (GET only, a 404 read as `unavailable`).
+  - `PressView.tsx`: the transcript (`TurnRow`, `Transcript` with `autoScroll`, on by default for the podium and off on the reading page), the room (`Room`, `PersonCard`), the checker warnings (`Issues`), the labels, `scoreLine`, `pendingQuestion`, `PODIUM_STATUSES` and `presserMode` every press surface shares.
+  - `PressArchivePage.tsx`: the Press Room archive — a season's CLOSED pressers under per-week headings with hash-kept season/week/team filters (the week picker is the response's `weeks`), one `#press-<id>` link per row, a filter-emptied list that says so with **Clear filters**, and a stale team link named with **All teams** instead of the franchise-API sentence.
+  - `PressConferencePage.tsx`: one published presser over `GET /api/press/{id}` — room, transcript (no auto-scroll, so it opens at the top), end reason, All pressers and the other coach's presser.
+  - `api.ts`: `pressFetch`/`usePressData` (GET only, a 404 read as `unavailable` and keeping its `detail`).
 - `src/components/franchise/` (V2 core, routed at `#franchise`):
   - `FranchisePage.tsx`: the page shell: team header with a Your team / Not a user team badge from `/overview`, a 32-team picker, a tab bar for the eleven modules in V2 order (it may wrap below 1420 px, so no tab is clipped), `#franchise-<module>[?team=ABBR]` deep links.
   - `GameCenterModule.tsx`: overview tiles, pending moves, the next opponent's dossier (ratings and per-game ranks), unit matchups with edges, and Play Game (`POST /game/launch`, dry run by default); the postgame box has two modes — the **Go to the podium** button while the presser is SCHEDULED/LIVE/REVIEW and, once published, the quiet **Read the Week N presser** (`#press-<id>`) plus **All pressers** (`#press`) links (`presserMode` from `components/press/PressView.tsx`).

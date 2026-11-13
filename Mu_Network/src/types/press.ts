@@ -220,9 +220,12 @@ export type PressArchiveRow = { id: number; season: number; week: number; game_i
   opponent: string | null; result: PressResult | null; score: string | null; subject_name: string;
   end_reason: PressEndReason; tier: PressTier | null; turns: number };
 
-/** A season's CLOSED pressers (newest week first), the filters that were applied, and the seasons to offer. */
+/**
+ * A season's CLOSED pressers (newest week first), the filters that were applied, the seasons to offer and the
+ * season's own week list (`weeks`, ignoring the week/team filters, so the week picker never narrows to itself).
+ */
 export type PressArchiveResponse = { season: number; week: number | null; team: string | null;
-  seasons: number[]; conferences: PressArchiveRow[]; count: number };
+  seasons: number[]; weeks: number[]; conferences: PressArchiveRow[]; count: number };
 
 // ---- GET /api/press/{conference_id} ---------------------------------------------------------------------------
 

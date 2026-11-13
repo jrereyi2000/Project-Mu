@@ -85,13 +85,21 @@ export function TurnRow({ turn, subject }: { turn: Turn; subject: string }) {
   );
 }
 
-/** A presser's turns in order, scrolled to the newest one as it lands. */
-export function Transcript({ conference }: { conference: Conference }) {
+/**
+ * A presser's turns in order, scrolled to the newest one as it lands.
+ *
+ * `autoScroll` defaults on because the podium panel is a scrolling dialog that must follow each new turn. The
+ * shareable presser page turns it off: a full page load mounts with the whole transcript already in the document
+ * and `scrollIntoView` there would push the masthead, the score line and the pills off the top (PRESSER_HISTORY
+ * audit F1). A reading page therefore opens at the top.
+ */
+export function Transcript({ conference, autoScroll = true }: { conference: Conference; autoScroll?: boolean }) {
   const endRef = useRef<HTMLDivElement | null>(null);
   const turns = [...(conference.turns ?? [])].sort((a, b) => a.seq - b.seq);
   useEffect(() => {
+    if (!autoScroll) return;
     endRef.current?.scrollIntoView({ block: "nearest" });
-  }, [turns.length]);
+  }, [turns.length, autoScroll]);
   if (turns.length === 0) return <p className="fo-state">No one has spoken yet.</p>;
   return (
     <div className="pc-transcript" aria-label="Transcript">

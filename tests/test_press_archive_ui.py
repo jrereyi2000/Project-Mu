@@ -13,6 +13,10 @@ Rules:
 4. The archive builds one link per row as `#press-${row.id}` and keeps its filters in the hash.
 5. The podium panel is no longer a reading surface: no `ReadOnlyConference`, no `setReading`, and its links
    target `#press-`.
+6. Audit follow-ups (M-1050): the presser page turns the transcript's auto-scroll off (F1); a stale
+   `#press?team=ZZZ` names the team instead of "the franchise API isn't available", and the client keeps the
+   404's detail for it (F2); a filter-emptied list says so and offers Clear filters (F3); the week picker comes
+   from the API's own `weeks`, not from the filtered rows (F4).
 
 Run: pytest -m "not integration" tests/test_press_archive_ui.py
 """
@@ -88,7 +92,7 @@ def test_archive_requests_only_the_filters_it_has():
     assert "/archive" in archive
     assert "usePressData<PressArchiveResponse>" in archive
     api = _text(API)
-    assert 'status === 404' in api and '{ status: "unavailable" }' in api
+    assert "status === 404" in api and '{ status: "unavailable", detail: err.message }' in api
     conference = _text(CONFERENCE)
     assert "usePressData<PressDetailResponse>(`/${conferenceId}`)" in conference
 
@@ -135,3 +139,53 @@ def test_the_panel_is_not_a_reading_surface():
     assert "ReadOnlyConference" not in panel
     assert "setReading" not in panel
     assert "#press-" in panel
+
+
+def test_the_presser_page_does_not_scroll_itself_past_the_header():
+    """Rule 6/F1: the shared transcript may follow new turns, but a reading page must open at the top.
+
+    `Transcript`'s mount-time `scrollIntoView` is what pushed an 18-turn presser's header 1,274 px off the top;
+    the panel keeps the behaviour (its default), the page turns it off."""
+    view = _text(PRESS / "PressView.tsx")
+    assert "autoScroll = true" in view, "PressView: Transcript lost its `autoScroll` prop"
+    assert "if (!autoScroll) return;" in view, "PressView: Transcript ignores `autoScroll`"
+    conference = _text(CONFERENCE)
+    assert "autoScroll={false}" in conference, "PressConferencePage: the transcript still auto-scrolls"
+    for line in conference.splitlines():
+        if "<Transcript" in line:
+            assert "autoScroll={false}" in line, f"PressConferencePage: {line.strip()}"
+    # The panel's three uses keep the default, so a live presser still follows the newest turn.
+    panel = _text(PANEL)
+    assert "autoScroll" not in panel
+
+
+def test_a_stale_team_link_names_the_team_not_a_missing_backend():
+    """Rule 6/F2: the client keeps a 404's `detail`, and the archive renders its own sentence for a team it
+    doesn't know (the API answers `Team 'ZZZ' not found`) instead of `StateNote`'s franchise-API line."""
+    api = _text(API)
+    assert "detail: err.message" in api, "api.ts: a 404's detail is dropped"
+    assert "detail?: string" in api
+    archive = _text(ARCHIVE)
+    assert "UNKNOWN_TEAM" in archive and "not found" in archive
+    assert "No team '" in archive and "showing nothing" in archive
+    assert "All teams" in archive
+    # A 404 that isn't about a team still reads through StateNote.
+    assert "{state.status !== \"ready\" && !unknownTeam && <StateNote" in archive
+
+
+def test_an_empty_filtered_list_says_the_filters_did_it():
+    """Rule 6/F3: no filter keeps the season sentence; a week or team filter says so and offers Clear filters."""
+    archive = _text(ARCHIVE)
+    assert "The press room is empty for this season." in archive
+    assert "No pressers match these filters in" in archive
+    assert "Clear filters" in archive
+    assert "params.week !== null || !!params.team" in archive
+
+
+def test_the_week_picker_comes_from_the_api_not_the_filtered_rows():
+    """Rule 6/F4: the picker lists the season's `weeks`, so a chosen week is not the only option left."""
+    archive = _text(ARCHIVE)
+    assert "data?.weeks" in archive
+    assert "(data?.conferences ?? []).map((r) => r.week)" not in archive
+    types = (ROOT / "Mu_Network" / "src" / "types" / "press.ts").read_text(encoding="utf-8")
+    assert "weeks: number[]" in types, "types/press.ts: PressArchiveResponse lost `weeks`"
