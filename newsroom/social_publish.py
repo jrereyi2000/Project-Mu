@@ -8,7 +8,9 @@ then writes the reply pass and recomputes the week's trends.
   run_team_social(conn_info, season, week, team_id) # a team wakeup's posts (called by dispatch_team_local)
 
 Posts are saved with content_type 'TWEET' and slot 'Agent Wire' (weekly) or 'Agent Wire Local' (team wakeups).
-The pure helpers (calendar, engagement, trends) need no database and are unit-tested in tests/test_social_publish.py.
+A weekly slate counts as done once its reply pass has run (`social_slate_exists`), so a run killed part-way is
+resumed instead of read as finished. The pure helpers (calendar, engagement, trends) need no database and are
+unit-tested in tests/test_social_publish.py.
 """
 import collections
 import contextlib
@@ -306,10 +308,31 @@ def refresh_trends(cur, season: int, week: int, cfg: dict) -> list:
 
 
 # ------------------------------------------------------------------------------------------------ saving ---
+def social_slate_state(cur, season: int, week: int) -> tuple:
+    """(posts, replies) the week's national Agent Wire slate has stored (slot 'Agent Wire' only)."""
+    cur.execute("""SELECT COUNT(*), COUNT(*) FILTER (WHERE reply_to_id IS NOT NULL) FROM news_feed
+                   WHERE season = %s AND week = %s AND content_type = 'TWEET' AND slot = %s""",
+                (season, week, WEEKLY_SLOT))
+    row = cur.fetchone() or (0, 0)
+    return int(row[0] or 0), int(row[1] or 0)
+
+
+def slate_finished(posts: int, replies: int) -> bool:
+    """Whether a stored post count means a *finished* weekly slate (see `social_slate_exists`)."""
+    return posts > 0 and replies > 0
+
+
 def social_slate_exists(cur, season: int, week: int) -> bool:
-    cur.execute("""SELECT 1 FROM news_feed WHERE season = %s AND week = %s AND content_type = 'TWEET'
-                   AND slot = %s LIMIT 1""", (season, week, WEEKLY_SLOT))
-    return cur.fetchone() is not None
+    """True when the week's national Agent Wire slate was **finished**, not merely started.
+
+    A weekly run writes its first posts, then the reply pass (its last writing stage, and one no team wakeup
+    writes: `run_team_social` saves 'Agent Wire Local' with no replies), then the week's trends. So a week with
+    posts and no reply is a run that was killed part-way — 2026 Week 2 stands at 0 posts because its run died
+    before the stage; a kill three minutes later would have left a handful — and it has to be resumed, not read
+    as done: `_publish` reuses the posts already stored and writes only the missing ones. Reading one stored row
+    as a finished slate is what left a half-written week skipped forever ("already has its social slate")."""
+    posts, replies = social_slate_state(cur, season, week)
+    return slate_finished(posts, replies)
 
 
 def ensure_followers(cur, ctx: dict, cfg: dict) -> dict:
@@ -768,16 +791,26 @@ def _publish(conn, cur, ctx, assignments, writer, followers, cfg, slot, tagger, 
 
 def run_social_week(conn_info: str, season: int, week: int, model: str = None, dry_run: bool = False,
                     force: bool = False, max_workers: int = None, client=None, tagger=None, log=print) -> dict:
-    """Plan, write and publish the week's Agent Wire posts, then the reply pass and trends."""
+    """Plan, write and publish the week's Agent Wire posts, then the reply pass and trends.
+
+    A week whose slate already finished (posts and replies stored) is skipped unless `force`; a week with posts
+    and no reply is a run that stopped part-way, and it is resumed — the posts already stored are reused and only
+    the missing ones are written, so a killed run costs no model call for what it saved."""
     import psycopg
     cfg = load_config()
     model = model or cfg["model"]
     max_workers = max_workers or cfg.get("max_workers", 5)
     with psycopg.connect(conn_info) as conn:
         with conn.cursor() as cur:
-            if not dry_run and not force and social_slate_exists(cur, season, week):
-                log(f"[Agent Wire] Season {season} Week {week} already has its social slate; skipping.")
-                return {"status": "skipped_exists"}
+            stored_posts, stored_replies = social_slate_state(cur, season, week)
+            if not dry_run and not force and slate_finished(stored_posts, stored_replies):
+                log(f"[Agent Wire] Season {season} Week {week} already has its finished social slate "
+                    f"({stored_posts} posts, {stored_replies} replies); skipping.")
+                return {"status": "skipped_exists", "posts": stored_posts, "replies": stored_replies}
+            if stored_posts:
+                log(f"[Agent Wire] Season {season} Week {week}: {stored_posts} post(s) and {stored_replies} "
+                    f"repl(y/ies) are already stored and the slate was never finished (a run stopped part-way); "
+                    f"resuming it and writing only what is missing.")
             ctx = load_week_context(cur, season, week)
             plan = plan_social_week(ctx, use_expected_articles=dry_run)
             if dry_run:

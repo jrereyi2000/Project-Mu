@@ -453,5 +453,84 @@ class FantasySuppressionTests(unittest.TestCase):
         self.assertIsNone(save_post(cur, ctx, a_pundit, {"text": "He won your fantasy league today!"}, dt.datetime.now(), eng, "Agent Wire"))
 
 
+class SlateStateTests(unittest.TestCase):
+    """A weekly slate is done when its reply pass ran; a half-written week is resumed, not read as done.
+
+    The live 2026 Week 2 published no national Agent Wire slate (M-1194): its weekly run was killed at Step 8
+    before the social stage. A kill inside the social stage instead would have left a handful of posts, and the
+    old one-row test (`SELECT 1 ... LIMIT 1`) read that as a finished week for ever.
+    """
+
+    class Cur:
+        """Answers the week's post/reply counts the way Postgres answers the one query that asks them."""
+
+        def __init__(self, posts, replies):
+            self.posts, self.replies = posts, replies
+            self.sql = ""
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def execute(self, sql, params=None):
+            self.sql = " ".join(sql.split())
+
+        def fetchone(self):
+            return (self.posts, self.replies)
+
+    def test_a_week_with_posts_and_no_reply_is_unfinished(self):
+        self.assertFalse(social.social_slate_exists(self.Cur(5, 0), 2026, 2))
+
+    def test_a_week_that_never_ran_is_unfinished(self):
+        self.assertFalse(social.social_slate_exists(self.Cur(0, 0), 2026, 2))
+
+    def test_a_finished_week_is_skipped(self):
+        self.assertTrue(social.social_slate_exists(self.Cur(114, 14), 2026, 2))
+
+    def test_the_skip_line_names_what_is_stored(self):
+        import psycopg
+        line = []
+
+        class Conn:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def cursor(self):
+                return SlateStateTests.Cur(114, 14)
+
+        with mock.patch.object(psycopg, "connect", lambda *a, **kw: Conn()):
+            res = social.run_social_week("dsn", 2026, 2, log=line.append)
+        self.assertEqual(res["status"], "skipped_exists")
+        self.assertIn("finished social slate (114 posts, 14 replies)", line[0])
+
+    def test_a_half_written_week_says_it_is_resuming(self):
+        import psycopg
+        line = []
+
+        class Conn:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def cursor(self):
+                return SlateStateTests.Cur(5, 0)
+
+        with mock.patch.object(psycopg, "connect", lambda *a, **kw: Conn()), \
+                mock.patch.object(social, "load_week_context", lambda *a: {"teams": {}}), \
+                mock.patch.object(social, "plan_social_week",
+                                  lambda *a, **kw: {"assignments": [], "counts": {}}), \
+                mock.patch.object(social, "format_plan", lambda *a: ""):
+            res = social.run_social_week("dsn", 2026, 2, dry_run=True, log=line.append)
+        self.assertEqual(res["status"], "dry_run")
+        self.assertIn("never finished (a run stopped part-way); resuming", line[0])
+
+
 if __name__ == "__main__":
     unittest.main()

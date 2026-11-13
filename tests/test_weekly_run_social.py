@@ -1,0 +1,161 @@
+"""The weekly run's Agent Wire step: a week a killed run left behind is finished, a finished one is not.
+
+The live 2026 Week 2 published its 14 national articles and no national Agent Wire slate at all (M-1194): its
+`watch_save --once` parent was terminated at Step 8 before the fantasy and social stages, and nothing ever
+returns to the week a killed run stopped in — `watch_save` passes its save's own week, so the next save
+publishes the next week and the hole is permanent. These tests drive `run_weekly_swarm` with a fake connection
+and a fake social desk (no database, no model call).
+
+Run: python3 -m unittest tests.test_weekly_run_social
+"""
+import contextlib
+import io
+import unittest
+from unittest import mock
+
+import newsroom.social_publish as social
+import newsroom.swarm_dispatcher as swarm
+import newsroom.weekly_run as weekly_run
+
+
+class _Cursor:
+    """A cursor that answers the weekly run's own queries from `state`.
+
+    state = {"article_weeks": [2], "slates": {2: (0, 0), 3: (114, 14)}} where a slate is (posts, replies).
+    """
+
+    def __init__(self, state):
+        self.state = state
+        self.sql = ""
+        self.params = ()
+        self._rows = []
+        self._row = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=None):
+        self.sql = " ".join(sql.split())
+        self.params = params or ()
+        self._rows, self._row = [], None
+        if "pg_try_advisory_lock" in self.sql:
+            self._row = (True,)
+        elif "DISTINCT week" in self.sql:
+            self._rows = [(w,) for w in self.state.get("article_weeks", []) if w < self.params[1]]
+        elif "reply_to_id IS NOT NULL" in self.sql:
+            self._row = self.state["slates"].get(self.params[1], (0, 0))
+
+    def fetchone(self):
+        return self._row
+
+    def fetchall(self):
+        return self._rows
+
+
+class _Conn:
+    def __init__(self, state):
+        self.state = state
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def cursor(self):
+        return _Cursor(self.state)
+
+    def commit(self):
+        pass
+
+
+class _Dispatcher:
+    api_key = "KEY"
+
+    def __init__(self, debug_mode=False):
+        pass
+
+    def dispatch_weekly_national(self, brief, **kw):
+        pass
+
+    def dispatch_weekly_fantasy(self, season, week, **kw):
+        pass
+
+
+class KilledWeekTests(unittest.TestCase):
+    """A weekly run finishes the one week a killed run left owed, and only then writes its own."""
+
+    def _run(self, state, social_exists=None, week=3, social_flag=True, dry_run=False):
+        calls, out = [], io.StringIO()
+
+        def fake_social(conn_info, season, w, **kw):
+            calls.append((season, w, kw.get("dry_run", False)))
+            return {"status": "dry_run" if kw.get("dry_run") else "published", "saved": 114}
+
+        def exists(cur, season, w):
+            if social_exists is None:
+                posts, replies = state["slates"].get(w, (0, 0))
+                return bool(posts and replies)
+            return social_exists(w)
+
+        with contextlib.redirect_stdout(out), \
+                mock.patch("psycopg.connect", lambda *a, **kw: _Conn(state)), \
+                mock.patch.object(weekly_run, "national_slate_exists", lambda *a: False), \
+                mock.patch.object(weekly_run, "fantasy_slate_exists", lambda *a: False), \
+                mock.patch.object(social, "social_slate_exists", exists), \
+                mock.patch.object(weekly_run, "update_writer_relationships",
+                                  lambda *a, **kw: {"graded": 0, "changed": 0}), \
+                mock.patch("newsroom.agent_memory.refresh_season_summaries", lambda *a, **kw: 0), \
+                mock.patch.object(swarm, "SwarmDispatcher", _Dispatcher), \
+                mock.patch.object(swarm, "build_weekly_assignment_brief", lambda *a, **kw: {}), \
+                mock.patch.object(social, "run_social_week", fake_social):
+            res = weekly_run.run_weekly_swarm(season=2026, week=week, dry_run=dry_run, social=social_flag)
+        return res, calls, out.getvalue()
+
+    def test_the_next_run_finishes_a_week_a_killed_run_left_behind(self):
+        """The live shape: Week 2 has its national articles and no national post; the Week 3 run owes it."""
+        res, calls, log = self._run({"article_weeks": [2], "slates": {2: (0, 0)}})
+        self.assertEqual(calls, [(2026, 2, False), (2026, 3, False)])
+        self.assertIn("Week 2's Agent Wire slate was left unfinished by an earlier run (0 posts, 0 replies stored)",
+                      log)
+        self.assertEqual(res["status"], "published")
+
+    def test_a_half_written_week_is_finished_too(self):
+        """A kill inside the social stage: the posts it saved are reused and the rest written."""
+        _, calls, log = self._run({"article_weeks": [2], "slates": {2: (5, 0), 3: (0, 0)}})
+        self.assertEqual(calls, [(2026, 2, False), (2026, 3, False)])
+        self.assertIn("(5 posts, 0 replies stored): finishing it now", log)
+
+    def test_a_finished_older_week_is_not_published_again(self):
+        _, calls, log = self._run({"article_weeks": [2], "slates": {2: (114, 14), 3: (0, 0)}})
+        self.assertEqual(calls, [(2026, 3, False)])
+        self.assertNotIn("left unfinished", log)
+
+    def test_a_week_that_never_started_is_not_backfilled(self):
+        """No national articles means no run ever began that week: nothing is owed."""
+        _, calls, log = self._run({"article_weeks": [], "slates": {3: (0, 0)}})
+        self.assertEqual(calls, [(2026, 3, False)])
+        self.assertNotIn("left unfinished", log)
+
+    def test_a_dry_run_names_the_owed_week_and_publishes_nothing_there(self):
+        _, calls, log = self._run({"article_weeks": [2], "slates": {2: (0, 0), 3: (0, 0)}}, dry_run=True)
+        self.assertEqual(calls, [(2026, 3, True)])
+        self.assertIn("dry run: not publishing it here", log)
+
+    def test_skip_social_never_backfills(self):
+        _, calls, log = self._run({"article_weeks": [2], "slates": {2: (0, 0)}}, social_flag=False)
+        self.assertEqual(calls, [])
+        self.assertNotIn("left unfinished", log)
+
+    def test_only_the_newest_owed_week_is_finished_and_the_rest_are_named(self):
+        _, calls, log = self._run({"article_weeks": [4, 3, 2], "slates": {2: (0, 0), 3: (0, 0), 4: (0, 0)}},
+                                  week=4)
+        self.assertEqual(calls, [(2026, 3, False), (2026, 4, False)])
+        self.assertIn("then the 1 older week(s) still owed", log)
+
+
+if __name__ == "__main__":
+    unittest.main()

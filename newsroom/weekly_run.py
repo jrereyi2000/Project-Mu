@@ -18,8 +18,9 @@ It is called by the video pipeline after the stats sync (pipeline/main.py) and c
 
 The Mu Fantasy slate (newsroom/fantasy_desk.py) runs after the national slate in the same run, Weeks 1–18,
 with its own already-published check (slots 'Fantasy ...'). The week's ~100 Agent Wire posts
-(newsroom/social_publish.py) run last, so they can share the week's articles; their check is any post with
-slot 'Agent Wire'.
+(newsroom/social_publish.py) run last, so they can share the week's articles; their check is a *finished*
+slate (posts with slot 'Agent Wire' and the reply pass), so a week a killed run left part-way is resumed
+instead of skipped, and a run also finishes the newest earlier week an earlier kill left owed.
 """
 import argparse
 import os
@@ -85,6 +86,32 @@ def national_slate_exists(cur, season: int, week: int) -> bool:
 
 def fantasy_slate_exists(cur, season: int, week: int) -> bool:
     return _slate_exists(cur, season, week, FANTASY_SLOT_FILTER)
+
+
+def unfinished_social_week(cur, season: int, before_week: int, look_back: int = 4) -> dict | None:
+    """The newest week before `before_week` whose national slate was published but whose Agent Wire slate was
+    left unfinished (a run that stopped part-way), or None.
+
+    Nothing else ever returns to a week a killed run stopped in: `watch_save` passes its save's own week, so the
+    next save publishes the next week and the hole is permanent. The live 2026 Week 2 is exactly that — 14
+    articles and zero national posts, all 15 tweets a team wakeup's. One week per run is finished here (the
+    newest); the others still owed are counted so a long hole is visible, never chased in one run."""
+    from newsroom.social_publish import slate_finished, social_slate_state
+    cur.execute(f"""
+        SELECT DISTINCT week FROM news_feed
+        WHERE season = %s AND week < %s AND content_type = 'ARTICLE' AND {NATIONAL_SLOT_FILTER}
+        ORDER BY week DESC LIMIT %s;
+    """, (season, before_week, look_back))
+    weeks = [r[0] for r in cur.fetchall()]
+    owed = []
+    for w in weeks:
+        posts, replies = social_slate_state(cur, season, w)
+        if not slate_finished(posts, replies):
+            owed.append({"week": w, "posts": posts, "replies": replies})
+    if not owed:
+        return None
+    owed[0]["also_unfinished"] = len(owed) - 1
+    return owed[0]
 
 
 def fact_gate_summary(cur, season: int, week: int) -> str | None:
@@ -303,6 +330,25 @@ def _run_weekly_swarm(
                     todo["fantasy"] = done
                 else:
                     print(f"[Newsroom] Fantasy slate: {todo['fantasy']}.")
+
+                if social:
+                    left = unfinished_social_week(cur, season, week)
+                    if left and dry_run:
+                        print(f"[Newsroom] Season {season} Week {left['week']}'s Agent Wire slate was left "
+                              f"unfinished by an earlier run ({left['posts']} posts, {left['replies']} replies "
+                              f"stored); a live run finishes it (dry run: not publishing it here).")
+                    elif left:
+                        print(f"[Newsroom] Season {season} Week {left['week']}'s Agent Wire slate was left "
+                              f"unfinished by an earlier run ({left['posts']} posts, {left['replies']} replies "
+                              f"stored): finishing it now"
+                              + (f", then the {left['also_unfinished']} older week(s) still owed"
+                                 if left["also_unfinished"] else "")
+                              + ".")
+                        beat.stage(f"Agent Wire posts: finishing Week {left['week']} (left unfinished)")
+                        res_left = run_social_week(conn_info, season, left["week"], model=SOCIAL_MODEL,
+                                                   force=force, max_workers=max_workers)
+                        print(f"[Newsroom] Week {left['week']} Agent Wire slate: {res_left.get('status')} "
+                              f"({res_left.get('saved', 0)} saved).")
 
                 if todo["social"] is None:
                     print(f"[Newsroom] Publishing Season {season} Week {week} Agent Wire posts"
