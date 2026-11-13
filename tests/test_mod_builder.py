@@ -644,3 +644,21 @@ class CliTest(TempDirTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HarnessPathArgsTest(unittest.TestCase):
+    """Every command the harness wrapper runs must declare which of its arguments are paths, or
+    WSL paths reach Windows unconverted (Tier T U1: duplicate-face, export-mesh)."""
+
+    def test_facescan_commands_declare_their_paths(self):
+        from tools.mod_builder import harness
+
+        self.assertEqual(harness.PATH_ARGS.get("duplicate-face"), (1,))
+        self.assertEqual(harness.PATH_ARGS.get("export-mesh"), (2,))
+
+    def test_every_documented_command_has_an_entry(self):
+        from tools.mod_builder import harness
+
+        for cmd in ("info", "find", "export-res", "export-texture", "import-texture",
+                    "ebx-dump", "ebx-set", "ebx-clone", "duplicate-face", "export-mesh", "export-mod"):
+            self.assertIn(cmd, harness.PATH_ARGS, cmd)

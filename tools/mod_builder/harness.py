@@ -33,6 +33,8 @@ PATH_ARGS: dict[str, tuple[int, ...]] = {
     "ebx-set-batch": (1, 2),
     "ebx-clone": (1,),
     "hud-away-probe": (1,),
+    "duplicate-face": (1,),
+    "export-mesh": (2,),
     "export-mod": (1, 2),
 }
 # Options that take a value (so their value isn't counted as a positional argument).
