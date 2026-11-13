@@ -275,6 +275,63 @@ class TimeoutTests(unittest.TestCase):
             self.assertEqual(media_guard.db_connect_kwargs(lock_timeout=True)["options"], "-c lock_timeout=2000")
 
 
+class RetryTests(unittest.TestCase):
+    """U2: media-step clients carry google-genai's HttpRetryOptions, and the rate-limit text check works."""
+
+    def test_http_options_carries_retry_options_with_the_five_status_codes(self):
+        opts = media_guard.http_options()
+        retry = opts["retry_options"]
+        self.assertEqual(retry.http_status_codes, [429, 500, 502, 503, 504])
+        self.assertEqual(retry.attempts, 4)              # the default
+        self.assertEqual(retry.initial_delay, 2.0)
+        self.assertEqual(retry.max_delay, 60.0)
+        self.assertEqual(retry.exp_base, 2.0)
+        self.assertEqual(retry.jitter, 1.0)
+
+    def test_the_gemini_and_go_clients_carry_the_retry_options(self):
+        from newsroom.tool_loop import go_transport
+
+        def retry_of(options):
+            """`retry_options` from the dict `gemini_client` passes or the `HttpOptions` `go_client` builds."""
+            if hasattr(options, "retry_options"):
+                return options.retry_options
+            return options["retry_options"]
+
+        with mock.patch.dict(os.environ, {go_transport.GO_KEY_ENV: "oc_sk_test"}), \
+                mock.patch("google.genai.Client") as client:
+            media_guard.gemini_client("KEY")
+            go_transport.go_client(label="test")
+        retries = [retry_of(call.kwargs["http_options"]) for call in client.call_args_list]
+        self.assertEqual(len(retries), 2)
+        for retry in retries:
+            self.assertEqual(retry.http_status_codes, [429, 500, 502, 503, 504])
+            self.assertEqual(retry.attempts, 4)
+
+    def test_mu_media_retry_attempts_overrides_the_default(self):
+        with mock.patch.dict(os.environ, {media_guard.RETRY_ATTEMPTS_ENV: "7"}):
+            self.assertEqual(media_guard.retry_options().attempts, 7)
+        with mock.patch.dict(os.environ, {media_guard.RETRY_ATTEMPTS_ENV: "nonsense"}):
+            self.assertEqual(media_guard.retry_options().attempts, media_guard.DEFAULT_RETRY_ATTEMPTS)
+
+    def test_retry_attempts_one_turns_retries_off(self):
+        with mock.patch.dict(os.environ, {media_guard.RETRY_ATTEMPTS_ENV: "1"}):
+            self.assertEqual(media_guard.retry_options().attempts, 1)
+
+    def test_is_rate_limit_text_names_a_transient_throttle(self):
+        cases = [
+            ("per-minute 429", True),
+            ("RESOURCE_EXHAUSTED", True),
+            ("429 too many requests", True),
+            ("rate limit exceeded", True),
+            ("weekly usage limit 429", False),      # the spent Go allowance, never a retry
+            ("400", False),                          # a malformed request
+            ("monthly quota reached", False),
+        ]
+        for text, expected in cases:
+            with self.subTest(text=text):
+                self.assertEqual(media_guard.is_rate_limit_text(text), expected)
+
+
 class _Cur:
     """A cursor that answers the weekly run's own queries: nothing published, lock taken."""
 
@@ -475,6 +532,9 @@ class StalledResponseTests(unittest.TestCase):
         from newsroom.tool_loop import go_transport
         with _StalledServer() as server, \
                 mock.patch.dict(os.environ, {media_guard.CALL_TIMEOUT_ENV: "1",
+                                             # retries off (U2): this test is about the per-request timeout
+                                             # alone, not the retry backoff that multiplies it
+                                             media_guard.RETRY_ATTEMPTS_ENV: "1",
                                              go_transport.GO_KEY_ENV: "oc_sk_test",
                                              "GEMINI_API_KEY": "dummy-key"}), \
                 mock.patch("google.genai.Client", _stalled_client(server.port)):

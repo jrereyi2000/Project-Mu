@@ -670,7 +670,7 @@ class _Writer:
         a["post_shape"] = shape                                # stored with the post (2027_02_10)
         return build_post_prompt(a, acct, persona, team, memory, a.get("parent"), relationship_block=bias, shape=shape)
 
-    def write(self, assignments):
+    def write(self, assignments, max_workers: int = None):
         prompts = [self.prompt(a) for a in assignments]
         from newsroom.fantasy_desk import fantasy_phase
         fantasy_active = fantasy_phase(self.ctx["week"]) is not None
@@ -687,7 +687,7 @@ class _Writer:
             except Exception as e:
                 return {"error": f"{type(e).__name__}: {e}", "text": "", "problems": ["call failed"]}
 
-        with ThreadPoolExecutor(max_workers=self.max_workers) as ex:
+        with ThreadPoolExecutor(max_workers=max_workers or self.max_workers) as ex:
             results = list(ex.map(one, zip(assignments, prompts)))
         for r in results:
             for k, v in (r.get("usage") or {}).items():
@@ -735,7 +735,11 @@ def _load_accounts_full(cur) -> dict:
 
 
 def _publish(conn, cur, ctx, assignments, writer, followers, cfg, slot, tagger, log, parent_times=None):
-    """Write, time, score and save assignments. Returns saved posts [{id, assignment, text, likes, ...}]."""
+    """Write, time, score and save assignments. Returns (saved posts, failed count, retried count).
+
+    A post whose write failed on a transient rate limit is written once more (at a reduced worker count)
+    before the run gives up on it, so a rate-limit spike slows the run instead of dropping the post (U2).
+    """
     saved, failed = [], 0
     to_write = []
     from newsroom.fantasy_desk import fantasy_phase
@@ -758,9 +762,20 @@ def _publish(conn, cur, ctx, assignments, writer, followers, cfg, slot, tagger, 
             to_write.append(a)
 
     if not to_write:
-        return saved, failed
+        return saved, failed, 0
 
     results = writer.write(to_write)
+    # A post that failed on a transient rate limit gets one more try, at a reduced worker count so the retry
+    # backoff (media_guard.retry_options, default 4 attempts) does not pile several retries onto the full pool.
+    retried = 0
+    retry_indexes = [i for i, r in enumerate(results)
+                     if r.get("error") and media_guard.is_rate_limit_text(r["error"])]
+    if retry_indexes:
+        retry = [to_write[i] for i in retry_indexes]
+        retry_results = writer.write(retry, max_workers=max(1, writer.max_workers // 3))
+        for idx, r in zip(retry_indexes, retry_results):
+            results[idx] = r                     # in place, so the save order stays the assignment order (S6)
+        retried = len(retry_indexes)
     for a, post in zip(to_write, results):
         if not publishable(post, fantasy_active=fantasy_active):
             failed += 1
@@ -786,7 +801,7 @@ def _publish(conn, cur, ctx, assignments, writer, followers, cfg, slot, tagger, 
             continue
         saved.append({"id": post_id, "assignment": a, "text": post["text"], "likes": eng["likes"], "posted_at": posted_at,
                       "agent_id": a["agent_id"], "handle": acct["handle"], "display_name": acct["display_name"]})
-    return saved, failed
+    return saved, failed, retried
 
 
 def run_social_week(conn_info: str, season: int, week: int, model: str = None, dry_run: bool = False,
@@ -826,7 +841,8 @@ def run_social_week(conn_info: str, season: int, week: int, model: str = None, d
 
             first = [a for a in plan["assignments"] if a["kind"] != "REPLY" and a.get("agent_id")]
             log(f"[Agent Wire] Writing {len(first)} posts for Season {season} Week {week} with {model}...")
-            saved, failed = _publish(conn, cur, ctx, first, writer, followers, cfg, WEEKLY_SLOT, tagger, log)
+            saved, failed, retried_posts = _publish(conn, cur, ctx, first, writer, followers, cfg,
+                                                    WEEKLY_SLOT, tagger, log)
 
             replies = plan_replies(ctx, plan, saved)
             for r in replies:
@@ -834,13 +850,18 @@ def run_social_week(conn_info: str, season: int, week: int, model: str = None, d
                 g = _find_game(ctx, parent["assignment"])
                 r["parent_game_id"] = g["id"] if g else None
             log(f"[Agent Wire] Writing {len(replies)} replies...")
-            saved_r, failed_r = _publish(conn, cur, ctx, replies, writer, followers, cfg, WEEKLY_SLOT, tagger, log,
-                                         parent_times={p["id"]: p["posted_at"] for p in saved})
+            saved_r, failed_r, retried_r = _publish(conn, cur, ctx, replies, writer, followers, cfg,
+                                                    WEEKLY_SLOT, tagger, log,
+                                                    parent_times={p["id"]: p["posted_at"] for p in saved})
             trends = refresh_trends(cur, season, week, cfg)
             conn.commit()
     total_saved = len(saved) + len(saved_r)
-    log(f"[Agent Wire] Saved {total_saved} posts ({failed + failed_r} not saved); {len(trends)} trends. "
-        f"Tokens: {dict(writer.usage)}; {writer.cost_line()}.")
+    retried = retried_posts + retried_r
+    summary = f"[Agent Wire] Saved {total_saved} posts ({failed + failed_r} not saved"
+    if retried:
+        summary += f", {retried} retried after a rate limit"
+    summary += f"); {len(trends)} trends. Tokens: {dict(writer.usage)}; {writer.cost_line()}."
+    log(summary)
     return {"status": "published", "saved": total_saved, "not_saved": failed + failed_r, "trends": len(trends),
             "cost_usd": round(writer.cost, 4), "cost_notes": dict(writer.cost_notes), "usage": dict(writer.usage)}
 
@@ -871,9 +892,14 @@ def run_team_social(conn_info: str, season: int, week: int, team_id: int, local_
             client = client or _model_client(model)
             writer = _Writer(cur, ctx, _load_accounts_full(cur), cfg, client, model, max_workers, log)
             log(f"[Agent Wire] Team {team_id} wakeup: writing {len(plan['assignments'])} posts...")
-            saved, failed = _publish(conn, cur, ctx, plan["assignments"], writer, followers, cfg, LOCAL_SLOT, tagger, log)
+            saved, failed, retried = _publish(conn, cur, ctx, plan["assignments"], writer, followers, cfg,
+                                              LOCAL_SLOT, tagger, log)
             trends = refresh_trends(cur, season, week, cfg)
             conn.commit()
-    log(f"[Agent Wire] Team {team_id}: saved {len(saved)} posts ({failed} not saved); {writer.cost_line()}.")
+    summary = f"[Agent Wire] Team {team_id}: saved {len(saved)} posts ({failed} not saved"
+    if retried:
+        summary += f", {retried} retried after a rate limit"
+    summary += f"); {writer.cost_line()}."
+    log(summary)
     return {"status": "published", "saved": len(saved), "not_saved": failed, "trends": len(trends),
             "cost_usd": round(writer.cost, 4), "cost_notes": dict(writer.cost_notes)}

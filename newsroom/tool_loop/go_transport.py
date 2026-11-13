@@ -101,6 +101,10 @@ def go_client(api_key: str | None = None, session: str | None = None, label: str
             # response holds the calling writer thread for ever with no log line and no usage row. The value is
             # newsroom.media_guard's, so one env var (MU_MEDIA_CALL_TIMEOUT_S) covers Gemini and Go alike.
             timeout=media_guard.call_timeout_ms(),
+            # The same HTTP retry policy as every other media-step client (U2): retry_options() carries
+            # MU_MEDIA_RETRY_ATTEMPTS (default 4) on 429/5xx with exponential-jitter backoff. The timeout above
+            # still applies per attempt.
+            retry_options=media_guard.retry_options(),
         ),
     )
     _account_calls(client, label)

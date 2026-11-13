@@ -244,9 +244,122 @@ class DeduplicationTests(unittest.TestCase):
         writer = MagicMock()
         writer.accounts = {"agent_1": {"handle": "@agent_1", "display_name": "Agent 1"}}
 
-        saved, failed = _publish(conn=MagicMock(), cur=cur, ctx=ctx, assignments=[a], writer=writer,
+        saved, failed, retried = _publish(conn=MagicMock(), cur=cur, ctx=ctx, assignments=[a], writer=writer,
                                  followers={"agent_1": 1000}, cfg=CFG, slot="Agent Wire", tagger=None, log=lambda *args: None)
         writer.write.assert_not_called()
+
+
+class RetryRateLimitTests(unittest.TestCase):
+    """U2: _publish retries a rate-limited post once, at reduced workers, keeping assignment order."""
+
+    @staticmethod
+    def _assignment(agent_id):
+        return {"agent_id": agent_id, "kind": "BEAT", "handle": f"@{agent_id}", "archetype": "STEPHEN_A",
+                "subject": {"type": "team", "id": 1, "label": "Panthers"}}
+
+    def _publish(self, first, second, agents):
+        ctx = {"season": 2035, "week": 9, "teams": {}, "recap_games": [], "preview_games": []}
+        writer = MagicMock()
+        writer.max_workers = 9
+        writer.accounts = {a["agent_id"]: {"handle": a["handle"], "display_name": a["agent_id"]} for a in agents}
+        writer.write.side_effect = [first, second]
+        cur = MagicMock()
+        ids = iter([101, 102, 103])
+        with mock.patch.object(social, "find_existing_tweet_for_assignment", return_value=None), \
+                mock.patch.object(social, "save_post", side_effect=lambda *a, **k: next(ids)):
+            saved, failed, retried = _publish(
+                conn=MagicMock(), cur=cur, ctx=ctx, assignments=agents, writer=writer,
+                followers={a["agent_id"]: 1000 for a in agents}, cfg=CFG, slot="Agent Wire", tagger=None,
+                log=lambda *args: None,
+            )
+        return saved, failed, retried, writer
+
+    def test_only_rate_limited_failures_are_retried_once_at_reduced_workers(self):
+        a1, a2, a3 = (self._assignment("a1"), self._assignment("a2"), self._assignment("a3"))
+        first = [{"text": "ok", "problems": []},
+                 {"error": "429 too many requests", "text": "", "problems": ["call failed"]},
+                 {"error": "RuntimeError: other", "text": "", "problems": ["call failed"]}]
+        second = [{"text": "retried ok", "problems": []}]        # only the 429 one is retried
+        saved, failed, retried, writer = self._publish(first, second, [a1, a2, a3])
+
+        self.assertEqual([c.args[0] for c in writer.write.call_args_list], [[a1, a2, a3], [a2]])
+        self.assertEqual(writer.write.call_args_list[1].kwargs["max_workers"], max(1, 9 // 3))  # 3
+        self.assertEqual(retried, 1)
+        self.assertEqual(failed, 1)                              # a3 is not a rate limit, so it is not retried
+        self.assertEqual([s["assignment"]["agent_id"] for s in saved], ["a1", "a2"])  # assignment order
+
+    def test_the_retry_result_replaces_the_failed_one_in_place(self):
+        """The retried post's text is saved, not the first attempt's error."""
+        a1, a2 = self._assignment("a1"), self._assignment("a2")
+        first = [{"text": "ok", "problems": []},
+                 {"error": "resource_exhausted", "text": "", "problems": ["call failed"]}]
+        second = [{"text": "second attempt", "problems": []}]
+        saved, failed, retried, writer = self._publish(first, second, [a1, a2])
+        self.assertEqual([s["text"] for s in saved], ["ok", "second attempt"])
+
+    def test_no_rate_limited_posts_means_no_retry_pass(self):
+        a1 = self._assignment("a1")
+        first = [{"text": "ok", "problems": []}]
+        saved, failed, retried, writer = self._publish(first, [], [a1])
+        self.assertEqual(retried, 0)
+        self.assertEqual(writer.write.call_count, 1)             # no retry call
+
+    def test_a_go_allowance_error_is_not_retried(self):
+        """A spent Go weekly allowance also answers 429, but it is not a transient rate limit (R3)."""
+        a1 = self._assignment("a1")
+        first = [{"error": "weekly usage limit 429", "text": "", "problems": ["call failed"]}]
+        saved, failed, retried, writer = self._publish(first, [], [a1])
+        self.assertEqual(retried, 0)
+        self.assertEqual(writer.write.call_count, 1)
+        self.assertEqual(failed, 1)
+
+    def test_the_run_summary_counts_retried_posts(self):
+        """run_social_week's summary line adds `(n retried after a rate limit)` when a post was retried."""
+        import psycopg
+        lines = []
+
+        class Conn:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def cursor(self):
+                cur = MagicMock()
+                cur.fetchone.return_value = (0, 0)          # unfinished week: the run proceeds
+                cur.fetchall.return_value = []              # no stored accounts, posts, replies, trends
+                return cur
+
+            def commit(self):
+                pass
+
+        class Writer:
+            def __init__(self, *a, **k):
+                self.usage = {}
+                self.cost = 0.0
+                self.cost_notes = {}
+
+            def cost_line(self):
+                return "cost $0.0000"
+
+        plan = {"assignments": [], "counts": {}}
+        with mock.patch.object(psycopg, "connect", lambda *a, **kw: Conn()), \
+                mock.patch.object(social, "social_slate_state", lambda *a, **k: (0, 0)), \
+                mock.patch.object(social, "load_week_context",
+                                  lambda *a: {"teams": {}, "week": 2, "recap_games": [], "preview_games": []}), \
+                mock.patch.object(social, "plan_social_week", lambda *a, **k: plan), \
+                mock.patch.object(social, "format_plan", lambda *a: ""), \
+                mock.patch.object(social, "plan_replies", lambda *a, **k: []), \
+                mock.patch.object(social, "ensure_followers", lambda *a, **k: {}), \
+                mock.patch.object(social, "refresh_trends", lambda *a, **k: []), \
+                mock.patch.object(social, "_Writer", Writer), \
+                mock.patch.object(social, "_model_client", lambda model: None), \
+                mock.patch("newsroom.swarm_dispatcher.EntityTaggingService", lambda conn: None), \
+                mock.patch.object(social, "_publish", side_effect=[([], 2, 3), ([], 0, 1)]):
+            social.run_social_week("dsn", 2026, 2, log=lines.append)
+        summary = next(l for l in lines if "Saved" in l and "trends" in l)
+        self.assertIn("(2 not saved, 4 retried after a rate limit)", summary)
 
 
 class RelationshipAndPickStorageTests(unittest.TestCase):
