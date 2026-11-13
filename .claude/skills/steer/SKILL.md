@@ -30,7 +30,7 @@ Never let a sim begin a press that can cross the boundary you are protecting. As
 
 ## The sim screen, as measured
 
-`PAUSE_MENU` → **SUPER SIM** (the row is often hidden by the probe overlay, see traps) opens `SUPERSIM_MENU`:
+`PAUSE_MENU` → **SUPER SIM** opens `SUPERSIM_MENU`. Two things decide whether it is there: it exists **only between plays** (pause mid-play and the row is absent — resume, let that play end, pause again), and the probe overlay can hide its text (see traps):
 
 | Place | What it is | Keys |
 |---|---|---|
@@ -57,7 +57,7 @@ You will be on one of two sides, and they are not symmetric:
 - **CPU on offence (you on defence):** press nothing. The CPU snaps, the game clock runs, the half ends in live play — this is the reliable route and the one that produced the only full halftime footage on 2026-11-13.
 - **You on offence:** you must snap. Pick (hold), one second, snap (hold). If the play clock expires, the penalty **stops the game clock**: measured five delay-of-game flags at `0:02` (1st & 25 → 35 → 40 → 43 → 44) with the clock never moving. A half can hang there forever.
 - **If it stalls:** `PAUSE_MENU` → SUPER SIM → `Q` → **`PLAY ALL DEFENSE`** (CPU takes every offensive snap — no snap needed from you) or **`PLAY FULL GAME`** (CPU plays both sides). Either finishes the half in live play, which is what makes the broadcast segment play. `PLAY ALL DEFENSE` is the one to prefer when you are on offence at the end.
-- A pause menu with **no SUPER SIM row** is a dead-ball/penalty state: resume and re-pause, and the row comes back.
+- **If the pause menu has NO SUPER SIM row, you paused during a play** (JR). Super Sim exists only *between* plays — pausing mid-play, in a huddle, or on a penalty/dead-ball moment gives you the short menu without it. `RESUME`, wait for **that** play to end (do not press anything else), then pause again and the row is back. Do not conclude the sim is unavailable, and do not hunt for it in a mid-play menu.
 
 ## Capturing the segment
 
@@ -94,6 +94,7 @@ The load is the fragile half of any run: `boot-game` walks CURRENT FRANCHISES an
 | A sim jumps Q2 → Q3 and the halftime show never plays | the show only plays in live play | stop simming ~30 s before the boundary; hand over to live |
 | Presses do nothing; the play clock expires | tap instead of a **held** press | `--hold 0.4`; then look before pressing again |
 | The franchise list has 170 tiles and the tile OCR reads wrong (`TUNE-UA`) | the load walks and OCRs a bordered tile | `boot-game --park-saves` leaves one tile; read `solo` in `result.json` to see whether it did |
+| The pause menu has **no SUPER SIM row** | you paused **during a play** — the sim only opens between plays (a dead-ball/penalty moment counts as during) | `RESUME`, wait for that play to end, pause again; the row returns |
 | Clock frozen at `0:02`, penalties stacking | delay of game stops the game clock | `PLAY ALL DEFENSE`/`PLAY FULL GAME`, or get the CPU on offence |
 | `SUPERSIM_MENU`/`PAUSE_MENU` classify `UNKNOWN` | a research mod's `MU CHANNEL STARTUP PROBE` overlay prints over the menu column | navigate by the footer and the scorebug, one verified press at a time; report the screen for a catalog override |
 | A look returns `words: []` on a frame that plainly shows text | empty OCR frame (interop/OCR flake) | look again; never treat it as a state change. This is what stopped `watch-game --to halftime` twice |
