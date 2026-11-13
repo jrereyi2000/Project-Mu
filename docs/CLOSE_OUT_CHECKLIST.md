@@ -77,6 +77,8 @@ source of truth: the row's own text is the record.
 actually stored; the social desk and league memory are D2 surfaces; Python views over the reconciled rows
 rather than a migration. **Nobody runs `records_engine --apply` on a book season until that commit lands.**
 
+**Unnumbered ticket, unowned:** inbox model calls are **invisible in `llm_usage`** (`engines/gm_llm.make_llm` returns a `GeminiText` whose `UsageMeter` is never flushed by `engines/inbox/` or `server/inbox_api.py`; measured: a call issued, 0 rows, and `madden_mu2026` has no `source='inbox'` row at all). Every cost report under-counts the inbox. Found by `p8-09-presser` (M-0999 H1); fix is a flush at the request boundary or the `return_usage=True` route, acceptance one row per POST.
+
 **Audit queue — verdicts owed** (a row is not CLOSED until an auditor says so): stats `70f2bcf3`/`27db018f`;
 `7d8c244f`+`d5144a89`; records `8eb448f1`/`1d8729d8`; P8-12 `af41950c`; trade-replay order `a9ba5a1e`/`d6ce55fd`;
 UI accent `97817cc5`/`d5d25e6f`; P8-08 walk `ffacb880`; the scratch-franchise script `211107a8`/`a0f95a14`; the P5
