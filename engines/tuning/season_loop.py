@@ -25,7 +25,8 @@ through a subprocess (`runner` replaces subprocess.run in tests):
      targets (engines/tuning/compare.py), written to data/tuning/seasons/<run>/season_<year>.md and .json,
      then the decision comparison (engines/tuning/decision_compare.py, P3-07) beside it as
      decisions_<year>.md and .json, read-only on madden_tune_<run> (`--no-decisions`,
-     `--decision-targets PATH`).
+     `--decision-targets PATH`), then the feature report (engines/tuning/feature_compare.py, P5-00) as
+     features_<year>.md and .json (`--no-features`, `--feature-targets PATH`).
 
 The tuning database is created on the first ingest (--auto-init) and is disposable; a run name is all the state.
 `data/tuning/seasons/<run>/progress.json` records how far the run got after every step, so `--resume` restarts
@@ -391,14 +392,46 @@ def decision_report(run, season, out_dir, *, targets_path=None, connect=None):
             "report": out["paths"]["md"], "json": out["paths"]["json"]}
 
 
+def feature_report(run, season, out_dir, *, targets_path=None, outputs_root=None, connect=None):
+    """Write the P5-00 feature report beside the stat report (feature_compare.py).
+
+    Read-only on madden_tune_<run>. `targets_path=None` leaves feature_compare its own committed policy file
+    (data/tuning/feature_targets.json), and `outputs_root` is the root of the sidecar files the readers fall
+    back to. Anything that goes wrong — the target file missing, empty or malformed, a database it cannot
+    read, or any other error — is reported as skipped, with the traceback on stderr: the season and its stat
+    report are already written, so this step never turns a finished season into a failure."""
+    from engines.tuning import feature_compare as FC
+    try:
+        out = FC.run(dsn_for(run), season, targets_path=targets_path, out_dir=out_dir,
+                     outputs_root=outputs_root, connect=connect)
+    except FileNotFoundError as e:
+        return {"skipped": str(e)}
+    except (ValueError, TypeError, KeyError) as e:
+        # JSONDecodeError is a ValueError; an empty or partial targets file raises TypeError/KeyError
+        return {"skipped": f"the feature targets at {targets_path or 'the default path'} are unreadable: {e}"}
+    except Exception as e:                                  # noqa: BLE001 - see the docstring
+        try:
+            import psycopg
+        except ImportError:
+            psycopg = None
+        if psycopg is not None and isinstance(e, psycopg.Error):
+            return {"skipped": f"cannot read {db_for(run)}: {e}"}
+        traceback.print_exc(file=sys.stderr)
+        return {"skipped": f"{type(e).__name__}: {e}"}
+    rep = out["report"]
+    return {"season": rep.season, "verdict": rep.overall, "counts": rep.counts(),
+            "report": out["paths"]["md"], "json": out["paths"]["json"]}
+
+
 # ---------- the loop ----------
 
 def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14, max_weeks=MAX_SEASON_STOPS,
         fast_season=False, targets_path=None, runner=None, python=None, report_fn=print, seasons_dir=None,
-        saves_dir=None, do_report=True, environ=None, decision_fn=None, decision_targets=None):
+        saves_dir=None, do_report=True, environ=None, decision_fn=None, decision_targets=None,
+        feature_fn=None, feature_targets=None):
     """Clone, walk the season, walk the offseason and report one season. Returns
     {"run_dir", "steps", "weeks", "stops", "season_complete", "report"} and, when `decision_fn` is given,
-    "decisions"."""
+    "decisions", and then, when `feature_fn` is given, "feature_report"."""
     if not NAME_RE.match(name or ""):
         raise Refused(f"bad run name {name!r} (letters, digits, - and _)")
     if base_save.startswith(TUNE_PREFIX) or not base_save.startswith("CAREER-"):
@@ -482,6 +515,13 @@ def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14
                 traceback.print_exc(file=sys.stderr)
                 out["decisions"] = {"skipped": f"{type(e).__name__}: {e}"}
             report_fn(json.dumps(out["decisions"], indent=1))
+        if feature_fn is not None and season:
+            try:
+                out["feature_report"] = feature_fn(name, season, run_dir, targets_path=feature_targets)
+            except Exception as e:                          # noqa: BLE001 - see feature_report
+                traceback.print_exc(file=sys.stderr)
+                out["feature_report"] = {"skipped": f"{type(e).__name__}: {e}"}
+            report_fn(json.dumps(out["feature_report"], indent=1))
     out["minutes"] = round((time.time() - t0) / 60, 1)
     with open(os.path.join(run_dir, "run.json"), "w") as fh:
         json.dump(out, fh, indent=1, default=str)
@@ -505,6 +545,11 @@ def main(argv=None):
                     help="decision targets JSON (default data/tuning/decision_targets.json)")
     ap.add_argument("--no-decisions", action="store_true",
                     help="skip the P3-07 decision comparison report")
+    ap.add_argument("--feature-targets",
+                    help="feature targets JSON (default data/tuning/feature_targets.json, the committed "
+                         "policy file feature_compare.py reads when this is not given)")
+    ap.add_argument("--no-features", action="store_true",
+                    help="skip the P5-00 feature report (features_<season>.md|.json)")
     ap.add_argument("--no-report", action="store_true")
     ap.add_argument("--dry-run", action="store_true", help="print the plan and exit")
     args = ap.parse_args(argv)
@@ -515,12 +560,13 @@ def main(argv=None):
                           "max_weeks": args.max_weeks,
                           "from": args.base_save, "pilot": "tools.madden_pilot",
                           "decisions": not (args.no_decisions or args.no_report),
+                          "features": not (args.no_features or args.no_report),
                           "steps": ["clone",
                                     "sim regular-season-end" if args.fast_season else "advance + ingest per week",
                                     "sim playoffs-end" if args.fast_season else "advance + ingest per round",
                                     "ingest the season's last stop",
                                     "offseason stage loop" if not args.no_offseason else "no offseason",
-                                    "season report", "decision comparison"]}, indent=1))
+                                    "season report", "decision comparison", "feature report"]}, indent=1))
         return 0
     try:
         out = run(args.run, base_save=args.base_save, resume=args.resume, offseason=not args.no_offseason,
@@ -528,7 +574,9 @@ def main(argv=None):
                   targets_path=args.targets,
                   report_fn=lambda s: print(s), do_report=not args.no_report,
                   decision_fn=None if args.no_decisions else decision_report,
-                  decision_targets=args.decision_targets)
+                  decision_targets=args.decision_targets,
+                  feature_fn=None if args.no_features else feature_report,
+                  feature_targets=args.feature_targets)
     except Refused as e:
         print(f"refused: {e}", file=sys.stderr)
         return 3
