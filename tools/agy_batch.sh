@@ -16,7 +16,11 @@
 # `usage` block is printed and appended to the Antigravity ledger, so a scripted batch is metered.
 #
 # MU_AGY_BIN exists for the tests; MU_HYDROGEN_MODEL overrides the model; MU_ANTIGRAVITY_LEDGER
-# moves the usage ledger. Exit: 0 SUCCESS, 1 any other status, 2 usage error, 3 no JSON result.
+# moves the usage ledger; MU_AGY_BOARD is the board the wake baseline reads (default: the wake's own
+# default, the main checkout's AGENT_CONVERSATION.md).
+# Exit: 0 SUCCESS, 1 any other status, 2 usage error (bad option, label or prompt, or a conversation
+# that is busy), 3 no JSON result, 4 agy failed (agy's own exit code is in the message), 5 the turn
+# timed out (it may still have run; check the conversation).
 set -euo pipefail
 
 usage_line="usage: agy_batch.sh [--label L] [--model M] [--state PATH] [--timeout S] <prompt-file|->"
@@ -41,6 +45,11 @@ while [ $# -gt 0 ]; do
 done
 if [ -z "$prompt_file" ]; then printf '%s\n' "$usage_line" >&2; exit 2; fi
 case "$timeout_s" in ''|*[!0-9]*) echo "agy_batch: --timeout must be a whole number of seconds" >&2; exit 2 ;; esac
+# The label names the state directory under data/audit_reports, so it is a path component: the same
+# kebab-case check as tools/spawn_agent.sh keeps `--label ../x` from writing outside data/.
+if ! [[ "$label" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+  echo "agy_batch: label must be short kebab-case (got '$label')" >&2; exit 2
+fi
 
 if ! root="$(git rev-parse --show-toplevel 2>/dev/null)"; then
   echo "agy_batch: not inside a git checkout; run it from the Project Mu checkout" >&2
@@ -59,13 +68,56 @@ else
   prompt="$(cat "$prompt_file")"
 fi
 if [ -z "${prompt//[[:space:]]/}" ]; then echo "agy_batch: the prompt is empty" >&2; exit 2; fi
+# The prompt is one argv element (`-p=...`), and Linux caps a single argument at 128 KiB (MAX_ARG_STRLEN).
+# Refuse before exec so a 140 KB brief cannot fail as `Argument list too long` (exit 126).
+prompt_bytes="$(printf '%s' "$prompt" | wc -c)"
+if [ "$prompt_bytes" -gt 122880 ]; then
+  echo "agy_batch: prompt too large ($prompt_bytes bytes; the limit is 120 KiB because the prompt is one argv element)" >&2
+  exit 2
+fi
+
+# One conversation, one writer (M-0957 F3). The wake takes the same lock around its delivery, so a
+# board message cannot start a second turn while this batch turn is still running.
+lock_file="${TMPDIR:-/tmp}/mu-agy-$label.lock"
+exec {lock_fd}>"$lock_file"
+if ! flock -n "$lock_fd"; then
+  echo "agy_batch: conversation busy: another turn is running on label '$label' ($lock_file)" >&2
+  exit 2
+fi
 
 conversation=''
 if [ -f "$state" ]; then
   conversation="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("conversation_id") or "")' "$state")"
 fi
 
-argv=("$bin" --model "$model" --output-format json --print-timeout 0)
+# The wake baselines the board on its first start, which usually happens after this turn. Record the
+# board as it is before the turn, so a message that arrives during it is not baselined away (M-0957 F7).
+wake_state="$(dirname "$state")/wake.json"
+if [ -z "$conversation" ] && [ ! -f "$wake_state" ]; then
+  baseline=()
+  [ -n "${MU_AGY_BOARD:-}" ] && baseline=(--board "$MU_AGY_BOARD")
+  if PYTHONPATH="$source_root${PYTHONPATH:+:$PYTHONPATH}" python3 -m tools.agent_board_wake \
+       --harness agy --label "$label" --state "$wake_state" --baseline-only "${baseline[@]}" >/dev/null; then
+    echo "wake baseline: $wake_state (the board as it was before this turn)" >&2
+  else
+    echo "agy_batch: could not record the wake baseline; the wake will baseline on its own start" >&2
+  fi
+fi
+
+# The agy child is its own route: it must not inherit the caller's route markers, which would make it
+# look DeepSeek-routed to /audit, /context-check and tools/spawn_agent.sh's guard. Keep this scrub list
+# the same as spawn_agent.sh's `scrub` (the sibling) and set the child's own markers instead. An Argon
+# model id is stamped Argon, never Hydrogen.
+case "$model" in
+  *argon*) agent_class=argon ;;
+  *)       agent_class=hydrogen ;;
+esac
+scrub=(env -u MU_AGENT_CLASS -u MU_AGENT_HARNESS -u MU_AGENT_MODEL -u MU_OPENCODE_MODEL \
+            -u MU_OPENCODE_SESSION -u MU_ALLOW_DEEPSEEK_SPAWN \
+            -u OPENCODE -u OPENCODE_SESSION_ID -u OPENCODE_TERMINAL
+       MU_AGENT_CLASS="$agent_class" MU_AGENT_MODEL="$model")
+
+argv=("${scrub[@]}" "$bin" --model "$model" --output-format json --print-timeout 0)
 if [ -n "$conversation" ]; then argv+=(--conversation "$conversation"); fi
 argv+=("-p=$prompt")
 
@@ -85,10 +137,17 @@ if [ "$timeout_s" -gt 0 ]; then
 else
   "${argv[@]}" >"$result_file" 2>"$error_file" || status=$?
 fi
-if [ "$status" -ne 0 ]; then
-  echo "agy_batch: agy exited $status; no turn was recorded" >&2
+# `timeout` reports 124 (TERM) or 137 (KILL) itself; agy's own codes are kept in the message so the
+# documented range 0/1/2/3/4/5 is never widened by a pass-through (M-0957 F5).
+if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+  echo "agy_batch: agy timed out after ${timeout_s}s; the turn may have run - check the conversation before retrying" >&2
   sed -n '1,20p' "$error_file" >&2
-  exit "$status"
+  exit 5
+fi
+if [ "$status" -ne 0 ]; then
+  echo "agy_batch: agy failed (its exit code $status); no turn was recorded" >&2
+  sed -n '1,20p' "$error_file" >&2
+  exit 4
 fi
 if [ -s "$error_file" ]; then sed -n '1,20p' "$error_file" >&2; fi
 

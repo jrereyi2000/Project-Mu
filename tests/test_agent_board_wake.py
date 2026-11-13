@@ -166,7 +166,9 @@ def test_agy_non_success_status_is_not_a_delivered_wake(monkeypatch, tmp_path, c
     assert "status=FAILED" in out
     assert "SUCCESS" not in out                    # never printed as a wake
     assert "did not deliver a turn" in out
-    assert not (tmp_path / "ledger.jsonl").exists()
+    # The turn failed, but it spent tokens: the ledger meters it anyway (M-0957 F4).
+    ledger = [json.loads(line) for line in (tmp_path / "ledger.jsonl").read_text().splitlines()]
+    assert len(ledger) == 1 and ledger[0]["total_tokens"] == 110
 
 
 def test_agy_output_without_json_is_an_error(monkeypatch):
@@ -207,6 +209,16 @@ def _stub_binary(tmp_path, result):
     return log, env
 
 
+def _write_stub(tmp_path, body):
+    """A stub agy whose behaviour the case writes."""
+    directory = tmp_path / "bin"
+    directory.mkdir(exist_ok=True)
+    binary = directory / "agy"
+    binary.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
+    binary.chmod(0o755)
+    return binary
+
+
 def _run_once(board, state, env, conversation="conv-9", extra=()):
     return subprocess.run(
         [sys.executable, "-m", "tools.agent_board_wake", "--harness", "agy",
@@ -214,6 +226,130 @@ def _run_once(board, state, env, conversation="conv-9", extra=()):
          "--board", str(board), "--state", str(state), "--once", *extra],
         cwd=str(REPO_ROOT), env=env, capture_output=True, text=True, check=False,
     )
+
+
+def _watch(board, state, env, conversation="conv-9", extra=()):
+    """A watching (not --once) run, bounded by subprocess.run's own timeout."""
+    return subprocess.run(
+        [sys.executable, "-m", "tools.agent_board_wake", "--harness", "agy",
+         "--conversation", conversation, "--label", "audit-x",
+         "--board", str(board), "--state", str(state), *extra],
+        cwd=str(REPO_ROOT), env=env, capture_output=True, text=True, check=False, timeout=10,
+    )
+
+
+def test_agy_child_gets_its_own_route_markers(monkeypatch, tmp_path):
+    """A Hydrogen child started from a DeepSeek (or any) caller must not inherit its markers."""
+    monkeypatch.setenv("MU_ANTIGRAVITY_LEDGER", str(tmp_path / "ledger.jsonl"))
+    monkeypatch.delenv("MU_HYDROGEN_MODEL", raising=False)
+    for name, value in {
+        "MU_AGENT_CLASS": "deepseek",
+        "MU_AGENT_MODEL": "deepseek-v4.1-flash",
+        "MU_AGENT_HARNESS": "opencode",
+        "MU_OPENCODE_SESSION": "ses_parent",
+        "OPENCODE": "1",
+        "OPENCODE_SESSION_ID": "ses_x",
+        "OPENCODE_TERMINAL": "1",
+    }.items():
+        monkeypatch.setenv(name, value)
+    calls = stub_run(monkeypatch)
+
+    assert deliver("conv-1", "audit-x", ["header"], harness="agy")
+
+    env = calls[0][1]["env"]
+    assert env["MU_AGENT_CLASS"] == "hydrogen"
+    assert env["MU_AGENT_MODEL"] == DEFAULT_AGY_MODEL
+    for name in ("OPENCODE", "OPENCODE_SESSION_ID", "OPENCODE_TERMINAL",
+                 "MU_OPENCODE_SESSION", "MU_AGENT_HARNESS", "MU_ALLOW_DEEPSEEK_SPAWN"):
+        assert name not in env
+
+
+def test_agy_child_model_override_is_the_childs_marker_and_argon_is_not_hydrogen(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setenv("MU_ANTIGRAVITY_LEDGER", str(tmp_path / "ledger.jsonl"))
+    calls = stub_run(monkeypatch)
+
+    assert deliver("conv-1", "audit-x", ["header"], harness="agy",
+                   model="gemini-4-hydrogen-xhigh")
+    assert calls[0][1]["env"]["MU_AGENT_MODEL"] == "gemini-4-hydrogen-xhigh"
+    assert calls[0][1]["env"]["MU_AGENT_CLASS"] == "hydrogen"
+
+    assert deliver("conv-1", "audit-x", ["header"], harness="agy",
+                   model="gemini-4-argon-medium")
+    assert calls[1][1]["env"]["MU_AGENT_MODEL"] == "gemini-4-argon-medium"
+    assert calls[1][1]["env"]["MU_AGENT_CLASS"] == "argon"
+
+
+def test_agy_honours_mu_agy_bin_and_follows_a_reminted_conversation(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("MU_ANTIGRAVITY_LEDGER", str(tmp_path / "ledger.jsonl"))
+    monkeypatch.setenv("MU_AGY_BIN", str(tmp_path / "elsewhere" / "agy"))
+    state = tmp_path / "agy_batch.json"
+    state.write_text(json.dumps({"label": "audit-x", "conversation_id": "conv-1"}))
+    calls = stub_run(monkeypatch, payload={**SUCCESS_PAYLOAD, "conversation_id": "conv-2"})
+
+    assert deliver("conv-1", "audit-x", ["header"], harness="agy", state_path=state)
+
+    assert calls[0][0][0] == str(tmp_path / "elsewhere" / "agy")
+    out = capsys.readouterr().out
+    assert "re-minted the conversation: conv-2" in out
+    assert json.loads(state.read_text())["conversation_id"] == "conv-2"
+
+
+def test_baseline_only_records_the_board_and_never_rebaselines(tmp_path):
+    board = tmp_path / "board.md"
+    board.write_text("# Board\n\n" + message(1, "other", "hydrogen"))
+    state = tmp_path / "seen.json"
+    base = [sys.executable, "-m", "tools.agent_board_wake", "--harness", "agy", "--label",
+            "audit-x", "--board", str(board), "--state", str(state), "--baseline-only"]
+
+    first = subprocess.run(base, cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)
+    assert first.returncode == 0, first.stderr
+    assert json.loads(state.read_text()) != []
+    board.write_text(board.read_text() + "\n" + message(2, "other", "hydrogen"))
+
+    second = subprocess.run(base, cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)
+    assert second.returncode == 0, second.stderr
+    assert "Already baselined" in second.stdout
+    assert len(json.loads(state.read_text())) == 1     # the later header stays unseen
+
+
+def test_a_failed_agy_turn_is_tried_once_then_the_watcher_exits(tmp_path):
+    """An agy turn is billable: a failure is not re-sent every --interval (M-0957 F2)."""
+    board = tmp_path / "board.md"
+    board.write_text("# Board\n\n" + message(9, "other", "hydrogen"))
+    state = tmp_path / "seen.json"
+    state.write_text("[]")
+    log = tmp_path / "agy.log"
+    binary = _write_stub(tmp_path, 'printf "call\\n" >> "$AGY_STUB_LOG"\n'
+                                  'echo "quota exhausted" >&2\nexit 1\n')
+    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(tmp_path / "home"),
+           "MU_AGY_BIN": str(binary), "AGY_STUB_LOG": str(log)}
+
+    result = _watch(board, state, env, extra=("--interval", "0.05"))
+
+    assert result.returncode == 1
+    assert "headers stay unseen" in result.stderr
+    assert log.read_text().splitlines() == ["call"]      # exactly one attempt
+    assert json.loads(state.read_text()) == []
+
+
+def test_a_timed_out_agy_turn_is_not_resent(tmp_path):
+    """A killed turn may already have run, so a timeout is never retried automatically."""
+    board = tmp_path / "board.md"
+    board.write_text("# Board\n\n" + message(9, "other", "hydrogen"))
+    state = tmp_path / "seen.json"
+    state.write_text("[]")
+    log = tmp_path / "agy.log"
+    binary = _write_stub(tmp_path, 'printf "call\\n" >> "$AGY_STUB_LOG"\nsleep 30\n')
+    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(tmp_path / "home"),
+           "MU_AGY_BIN": str(binary), "AGY_STUB_LOG": str(log)}
+
+    result = _watch(board, state, env, extra=("--interval", "0.05", "--timeout", "0.2"))
+
+    assert result.returncode == 1
+    assert log.read_text().splitlines() == ["call"]
+    assert json.loads(state.read_text()) == []
 
 
 def test_once_mode_wakes_the_conversation_and_marks_the_header_seen(tmp_path):

@@ -46,7 +46,8 @@
 # - argon and hydrogen start a Google Antigravity CLI session (`agy`), the two Gemini 4 routes that
 #   serve this repo. argon runs MU_ARGON_MODEL (default gemini-4-argon-medium); hydrogen runs
 #   MU_HYDROGEN_MODEL (default gemini-4-hydrogen-high) and exports MU_AGENT_CLASS=hydrogen and
-#   MU_AGENT_MODEL so the audit skill and /context-check can tell the route. Both use `agy -i` so the
+#   MU_AGENT_MODEL, which is how the audit skill tells the route and how /context-check knows it cannot
+#   read an Antigravity session. Both use `agy -i` so the
 #   prompt opens an interactive session, as `gemini -i` does (JR, 2026-11-12: Hydrogen is a
 #   first-class agent with auditor-class rights, after the blind trial in
 #   docs/reference/GEMINI_4_HYDROGEN_EVALUATION.md §3.5).
