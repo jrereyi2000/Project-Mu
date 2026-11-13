@@ -9,6 +9,12 @@ Words are matched upper-case, punctuation-blind, on whole words inside one OCR l
 "FRANCHISE" doesn't match "CURRENT FRANCHISES" and a phrase never spans two lines. `line_is`
 exists for a word that also appears inside a longer ticker line: the receiving kickoff's
 standalone KICKOFF banner is not the same evidence as "(11:00 Q1) KICKOFF ON CHI 35".
+
+`extract_clock` reads the scorebug's quarter and game clock off the frame, either on one OCR
+line, on two lines of the same row (quarter left, clock right) or stacked vertically (the
+`HudFranchiseNative` layout, clock above the quarter word). `extract_time_words` reports the raw
+non-ticker clock/quarter tokens so an agent can see the evidence even when the pairing fails.
+Both ignore the bottom Broadcast Ticker, which is another game's clock.
 """
 import fnmatch
 import json
@@ -442,3 +448,183 @@ def border_highlight(frame, labels, reach=0.06, bright=170, cover=0.85, aliases=
 
         distinct = list(dict.fromkeys(hits))
         return distinct[0] if len(distinct) == 1 else None
+
+
+# ---------------------------------------------------------------- the game clock (plan 2.4)
+#
+# The scorebug reads as one line ("1st 10:21") on most frames, as two lines of one row when
+# OCR splits it ("2nd" and "2:54" beside each other, S-1's pause frame), and as a stacked
+# layout on HudFranchiseNative, where the clock sits above the quarter word ("7:42" over
+# "1ST", the 2026-11-13 halftime run's Q1 frame). The bottom Broadcast Ticker is another
+# game's clock and is never read (F12), so everything at or below TICKER_TOP is ignored.
+
+TICKER_TOP = 0.965             # the bottom Broadcast Ticker starts near here (fraction of height)
+TIME_WORD_LIMIT = 12           # how many raw clock/quarter tokens a hand-back reports
+HORIZONTAL_GAP = 250.0         # quarter -> clock gap in pixels on one row (S-1's measured reads)
+VERTICAL_ALIGN = 0.08          # stacked pair: |dx| <= 0.08 * width, |dy| <= 0.08 * height
+QUARTER_SECONDS = 15 * 60      # no game clock reads higher than a full quarter
+
+_QUARTER_LABEL = {"1ST": "1ST", "IST": "1ST", "2ND": "2ND", "3RD": "3RD", "4TH": "4TH",
+                  "OT": "OT"}
+_QUARTER_NUM = {"1ST": 1, "IST": 1, "2ND": 2, "3RD": 3, "4TH": 4, "OT": "OT"}
+_QUARTER_LINE_RE = re.compile(r"\b(1ST|IST|2ND|3RD|4TH|OT)\b")
+_CLOCK_RE = re.compile(r"(\d{1,2})\s*[:;.]\s*(\d{2})(?!\d)")
+_TIME_WORD_RE = re.compile(
+    r"\d{1,2}:\d{2}|:\d{2}|^(1ST|2ND|3RD|4TH|OT|HALF|FINAL|KICKOFF)$")
+
+
+def _frame_size(frame):
+    """(width, height) in pixels from the look's own size or (once) the saved PNG.
+
+    (None, None) when neither is available, which turns the positional rules off: without a
+    height there is no ticker cutoff, and without both there is no vertical alignment.
+    """
+    try:
+        if frame.size and len(frame.size) >= 2:
+            return float(frame.size[0]), float(frame.size[1])
+    except (TypeError, ValueError):
+        pass
+    if frame.png:
+        try:
+            from PIL import Image
+            with Image.open(frame.png) as opened:
+                frame.size = [opened.width, opened.height]
+                return float(opened.width), float(opened.height)
+        except Exception:                    # no image/Pillow: no positional rule
+            return None, None
+    return None, None
+
+
+def _centre(box):
+    """The (cx, cy) pixel centre of an OCR box."""
+    return float(box[0]) + float(box[2]) / 2.0, float(box[1]) + float(box[3]) / 2.0
+
+
+def _clock_read(quarter, minutes, seconds, source):
+    """One clock reading in the shape the pilot reports (plan 2.1's `clock` object)."""
+    label = _QUARTER_LABEL[quarter]
+    return {"quarter": label,
+            "clock": f"{int(minutes)}:{int(seconds):02d}",
+            "quarter_num": _QUARTER_NUM[label],
+            "seconds": int(minutes) * 60 + int(seconds),
+            "source": source}
+
+
+def extract_time_words(frame, ticker_top=TICKER_TOP):
+    """Up to `TIME_WORD_LIMIT` clock/quarter OCR tokens: [{"text", "row", "cx"}, ...].
+
+    Raw evidence for `handback.json`: the tokens matching
+    `\\d{1,2}:\\d{2}|:\\d{2}|1ST|2ND|3RD|4TH|OT|HALF|FINAL|KICKOFF`, in OCR order, with `row` and
+    `cx` as fractions of the frame (None when the token carries no box or the size is unknown).
+    The token is matched case-insensitively (`Kickoff` is the kickoff banner) but reported
+    exactly as OCR read it.
+    Tokens whose centre is at or below `ticker_top` of the height are the bottom Broadcast
+    Ticker — another game — and are dropped. "1ST" only, with the digits OCR missed, is still
+    reported: that is how the calling agent knows the scorebug is there and unreadable.
+    """
+    if frame is None:
+        return []
+    width, height = _frame_size(frame)
+    out = []
+    for word in frame.words:
+        text = str(word.get("text") or "").strip()
+        if not _TIME_WORD_RE.fullmatch(text.upper()):
+            continue
+        row = cx = None
+        box = word.get("box")
+        if box:
+            px, py = _centre(box)
+            if height:
+                row = py / height
+                if row >= ticker_top:
+                    continue
+            if width:
+                cx = px / width
+        out.append({"text": text,
+                    "row": None if row is None else round(row, 3),
+                    "cx": None if cx is None else round(cx, 3)})
+        if len(out) >= TIME_WORD_LIMIT:
+            break
+    return out
+
+
+def extract_clock(frame, ticker_top=TICKER_TOP):
+    """The scorebug's game clock: {"quarter", "clock", "quarter_num", "seconds", "source"} or None.
+
+    `quarter` is the on-screen word ("1ST", "OT"), `quarter_num` the number that drives the
+    game (`1`-`4`, or "OT"), `clock` the "M:SS" text and `seconds` the same clock in seconds.
+    `source` says which pairing read it: "ocr_pair" for one line ("1st 10:21") or a quarter
+    with its clock to its right on the same row (S-1's pause frame: "2nd" then "2:54"), and
+    "ocr_vertical" for the stacked `HudFranchiseNative` scorebug, where the clock sits above
+    (or below) the quarter word and their centres line up within 0.08 of the frame in each axis
+    (plan 2.4). The horizontal path is tried first, so every frame that read before reads the
+    same; the vertical path needs the frame size and a clock no higher than a full quarter.
+
+    The play clock (":40") is never a clock: it has no digits before the separator, and a clock
+    is never read without a quarter word beside it. OCR digits are not guessed at, so "O:18" is
+    a miss rather than a wrong 0:18 — the caller stops instead. Rows in the bottom
+    `ticker_top` band are the Broadcast Ticker and belong to another game (F12).
+
+    For `jobs.read_game_clock`'s `(quarter, clock, q_num, seconds)` contract, read the four
+    fields: `read["quarter"]`, `read["clock"]`, `read["quarter_num"]`, `read["seconds"]`.
+    """
+    if frame is None:
+        return None
+    width, height = _frame_size(frame)
+    cutoff = height * ticker_top if height else None
+
+    def in_ticker(box):
+        if cutoff is None or not box:
+            return False
+        return _centre(box)[1] >= cutoff
+
+    for line, row_y in frame.lines_with_rows():
+        if cutoff is not None and row_y is not None and row_y >= cutoff:
+            continue
+        up = str(line).upper()
+        quarter = _QUARTER_LINE_RE.search(up)
+        if not quarter:
+            continue
+        clock = _CLOCK_RE.search(up, quarter.end())
+        if clock:
+            return _clock_read(quarter.group(1), clock.group(1), clock.group(2), "ocr_pair")
+
+    words = [(str(w.get("text") or "").upper().strip(), w.get("box")) for w in frame.words]
+    words = [(text, box) for text, box in words if box and not in_ticker(box)]
+    quarters = [(text, box) for text, box in words if text in _QUARTER_NUM]
+    clocks = [(text, box) for text, box in words if _CLOCK_RE.fullmatch(text)]
+
+    best = None
+    for qtext, qbox in quarters:
+        qx, qy = _centre(qbox)
+        qw, qh = float(qbox[2]), float(qbox[3])
+        for ctext, cbox in clocks:
+            cx, cy = _centre(cbox)
+            gap = float(cbox[0]) - (float(qbox[0]) + qw)
+            same_row = abs(cy - qy) <= max(qh, float(cbox[3]))
+            if not (same_row and 0 <= gap <= HORIZONTAL_GAP):
+                continue
+            if best is None or gap < best[0]:
+                m, s = _CLOCK_RE.fullmatch(ctext).groups()
+                best = (gap, _clock_read(qtext, m, s, "ocr_pair"))
+    if best:
+        return best[1]
+
+    if width and height:
+        limit_x, limit_y = VERTICAL_ALIGN * width, VERTICAL_ALIGN * height
+        stacked = None
+        for qtext, qbox in quarters:
+            qx, qy = _centre(qbox)
+            for ctext, cbox in clocks:
+                m, s = _CLOCK_RE.fullmatch(ctext).groups()
+                if int(m) * 60 + int(s) > QUARTER_SECONDS:
+                    continue
+                cx, cy = _centre(cbox)
+                dx, dy = abs(qx - cx), abs(qy - cy)
+                if dx <= limit_x and dy <= limit_y:
+                    distance = dx * dx + dy * dy
+                    if stacked is None or distance < stacked[0]:
+                        stacked = (distance, _clock_read(qtext, m, s, "ocr_vertical"))
+        if stacked:
+            return stacked[1]
+    return None
