@@ -194,6 +194,23 @@ def test_the_season_walk_is_capped_and_can_be_resumed(tmp_path):
     assert len(progress["stops"]) == 3 and progress["season_complete"] is False
 
 
+def test_a_resumed_walk_never_reuses_an_auto_run_dir(tmp_path):
+    """M-1349 MED-5: `--auto` refuses a `--run-dir` that already holds steps, and a `--resume`
+    restarts the same stop numbers, so the walk allocates `week_01-2` instead of failing on its
+    own earlier evidence."""
+    work = tmp_path / "season"
+    (work / "week_01" / "steps").mkdir(parents=True)
+    (work / "week_01" / "steps" / "0001_look.json").write_text("{}")
+    calls = []
+    L.walk_season("unit", runner=_runner(calls, [_week(2)]), python="py", work_dir=str(work),
+                  max_weeks=1)
+    dirs = [c[c.index("--run-dir") + 1] for c in calls if "advance" in c and "--run-dir" in c]
+    assert dirs and dirs[0] == str(work / "week_01-2"), dirs
+    # a clean stop number keeps its plain name
+    assert L.fresh_run_dir(str(work), "week_02") == str(work / "week_02")
+    assert L.fresh_run_dir(None, "week_01") is None
+
+
 # ---------------------------------------------------------------- the one-shot sim
 def test_fast_season_keeps_the_one_shot_sim(tmp_path):
     calls = []

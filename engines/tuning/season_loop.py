@@ -110,6 +110,24 @@ def _run_cmd(runner, cmd, step, env=None, cwd=ROOT):
     return proc
 
 
+def fresh_run_dir(work_dir, name):
+    """`week_01`, else `week_01-2`, `week_01-3`…: an `--auto` run dir is never reused.
+
+    M-1349 MED-5 (JR 2026-11-13): the pilot refuses an `--auto --run-dir` that already holds a
+    session or its `steps/`, because that is a run's evidence and `step-start` refuses it too.
+    A `--resume` restarts the same stop numbers (`week_01`, `stop_01`) and a resumed fast season
+    reuses its `pilot_*` dirs, so the caller allocates the next free name instead of failing on
+    its own earlier evidence. Without `work_dir` there is no run dir at all (None)."""
+    if not work_dir:
+        return None
+    base = os.path.join(str(work_dir), name)
+    out, n = base, 1
+    while (os.path.isdir(os.path.join(out, "steps")) or os.path.exists(os.path.join(out, "step_state.json"))):
+        n += 1
+        out = f"{base}-{n}"
+    return out
+
+
 _UNCHECKED = object()          # _read_handback: "do not check whether it is stale"
 
 
@@ -349,7 +367,7 @@ def walk_season(run, *, runner=None, python=None, max_weeks=MAX_SEASON_STOPS, wo
     runner, python = runner or subprocess.run, python or sys.executable
     stops = []
     for n in range(1, max_weeks + 1):
-        run_dir = os.path.join(work_dir, f"week_{n:02d}") if work_dir else None
+        run_dir = fresh_run_dir(work_dir, f"week_{n:02d}")
         release(run, runner=runner, python=python,
                 run_dir=os.path.join(run_dir, "release") if run_dir else None)
         t0 = time.time()
@@ -389,7 +407,7 @@ def walk_offseason(run, *, runner=None, python=None, max_stops=14, work_dir=None
     week — so the stop comes from the save (`PRESEASON_<n>`)."""
     stops = []
     for n in range(1, max_stops + 1):
-        run_dir = os.path.join(work_dir, f"stop_{n:02d}") if work_dir else None
+        run_dir = fresh_run_dir(work_dir, f"stop_{n:02d}")
         release(run, runner=runner, python=python, run_dir=os.path.join(run_dir, "release") if run_dir else None)
         res = advance(run, runner=runner, python=python, run_dir=run_dir)
         stops.append(res)
@@ -549,11 +567,11 @@ def run(name, *, base_save=BASE_SAVE, resume=False, offseason=True, max_stops=14
     elif fast_season:
         if not resume:
             sim(name, "regular-season-end", quit=False, runner=runner, python=python,
-                run_dir=os.path.join(run_dir, "pilot_regular"))
+                run_dir=fresh_run_dir(run_dir, "pilot_regular"))
             progress.add("regular-season")
         # a resumed season has no franchise open, so the postseason run loads the clone itself
         sim(name, "playoffs-end", in_place=not resume, runner=runner, python=python,
-            run_dir=os.path.join(run_dir, "pilot_playoffs"))
+            run_dir=fresh_run_dir(run_dir, "pilot_playoffs"))
         progress.add("playoffs")
         season_ok = True
     else:
