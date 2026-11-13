@@ -750,3 +750,82 @@ def test_only_a_coach_under_real_pressure_is_on_the_hot_seat():
     assert press_agents._hot_seat_for({"hot_seat": True}, {}) is True            # a caller that already decided
     assert press_agents._hot_seat_for({}, {}) is False
     assert press_agents._hot_seat_for({}, {"coach": {"hot_seat": retained_champ}}) is False
+
+
+# ------------------------------------------------------------------------------- coach voice (U2, plan §2.3)
+def coach_reply(text, mood=3, wants_to_end=False):
+    return {"text": text, "mood": mood, "wants_to_end": wants_to_end}
+
+
+def test_coach_guidance_does_not_teach_a_stock_phrase():
+    guidance = press_agents.COACH_GUIDANCE.lower()
+    for phrase in press_agents.COACH_ECHO_PHRASES:
+        assert phrase not in guidance
+    assert "Take blame rarely and briefly" in press_agents.COACH_GUIDANCE
+    assert "Sound like a person, not a statement" in press_agents.COACH_GUIDANCE
+    assert "first name only" in press_agents.COACH_GUIDANCE
+
+
+def test_coach_non_answer_carries_no_stock_phrase_either():
+    """The fallback line is what JR hears when the model fails twice, so it must not teach the phrase back."""
+    non_answer = press_agents.COACH_NON_ANSWER.lower()
+    for phrase in press_agents.COACH_ECHO_PHRASES:
+        assert phrase not in non_answer
+    assert "tape" not in non_answer and "film" not in non_answer
+
+
+def test_coach_opening_task_asks_for_a_correction_not_something_to_look_at():
+    opening = press_agents.COACH_TASKS["OPENING"]
+    assert "look at" not in opening.lower()
+    assert "the one correction you will make this week" in opening
+
+
+def test_a_first_use_of_an_echo_phrase_is_accepted():
+    state = make_state(transcript=[
+        {"turn_id": 1, "speaker": "REPORTER", "agent_id": "beat1", "kind": "QUESTION",
+         "text": "Coach, is that loss on you? That's on me is a line we hear a lot."},
+    ])
+    reply, problems = press_agents._validate_coach_reply(
+        coach_reply("That's on me. We competed."), SUBJECT, state)
+    assert problems == []
+    assert reply["text"] == "That's on me. We competed."
+
+
+def test_a_second_use_of_the_same_phrase_in_one_presser_is_flagged():
+    state = make_state(transcript=[
+        {"turn_id": 1, "speaker": "REPORTER", "agent_id": "beat1", "kind": "QUESTION",
+         "text": "How do you explain the fourth quarter?"},
+        {"turn_id": 2, "speaker": "SUBJECT", "agent_id": "coach", "kind": "ANSWER",
+         "text": "That's on me. We competed."},
+    ])
+    _, problems = press_agents._validate_coach_reply(
+        coach_reply("That\u2019s on me again. We will get back to work."), SUBJECT, state)
+    assert len(problems) == 1
+    assert '"that\'s on me"' in problems[0]
+    assert "already said in this press conference" in problems[0]
+
+
+def test_a_phrase_not_on_the_echo_list_is_never_flagged():
+    line = "We have to execute better in the red zone."
+    state = make_state(transcript=[
+        {"turn_id": 1, "speaker": "SUBJECT", "agent_id": "coach", "kind": "ANSWER", "text": line},
+    ])
+    _, problems = press_agents._validate_coach_reply(coach_reply(line), SUBJECT, state)
+    assert problems == []
+
+
+def test_coach_word_limit_problem_still_reported():
+    long_text = "We competed and executed. " * 40
+    _, problems = press_agents._validate_coach_reply(coach_reply(long_text), SUBJECT, make_state())
+    assert any(f"the limit is {press_agents.MAX_COACH_WORDS}" in problem for problem in problems)
+
+
+def test_coach_fact_not_on_the_sheet_still_reported():
+    _, problems = press_agents._validate_coach_reply(coach_reply("We ran for 200 yards."), SUBJECT,
+                                                     make_state())
+    assert any("200 yards" in problem for problem in problems)
+
+
+def test_coach_bad_json_still_reports_shape_problems():
+    _, problems = press_agents._validate_coach_reply("not a dict", SUBJECT, make_state())
+    assert problems == ["The reply was not a JSON object."]

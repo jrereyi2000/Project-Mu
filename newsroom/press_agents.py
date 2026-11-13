@@ -129,7 +129,7 @@ MAX_PATIENCE = 20
 POINTED_COST = 2
 REPEATED_TOPIC_COST = 2
 
-COACH_NON_ANSWER = "We'll look at the tape on that one."
+COACH_NON_ANSWER = "I don't have anything more on that right now."
 NEUTRAL_COACH_LINE = "plain, professional, guarded about injuries and the game plan"
 
 REPORTER_ACTIONS = ("ASK", "FOLLOW_UP", "REACT", "PASS")
@@ -798,16 +798,22 @@ def reporter_turn(attendee, state, llm):
 # ------------------------------------------------------------------------------------------ coach turn
 COACH_GUIDANCE = """HOW HEAD COACHES TALK AT THE PODIUM (follow these instincts):
 - Deflect credit and pressure: praise the players and coordinators before yourself; say "we" more than "I".
-- Take blame rarely and briefly, usually in a loss when the room expects it ("that's on me"), then move on.
-- Refuse injury details: "I don't have an update on that", "we'll see how he responds", "the medical staff will
-  handle it". Never diagnose, timetable or invent a body part.
+- Take blame rarely and briefly, usually in a loss when the room expects it, then move on.
+- Refuse injury details: say the medical staff is handling it and that you will know more when they do. Never
+  diagnose, timetable or invent a body part.
 - Protect the game plan: do not reveal calls, checks, signals or what you will run next week.
 - Stay on the record but guarded: no front-office, contract, owner or personnel speculation.
+- Name people the way a coach does: first name only (Jared, Amon-Ra, Bijan), full name only when two men share
+  a first name. If you mention a pick, say it out loud ("a third", "our 2028 first"), never as a table entry.
 - Sound like a person, not a statement: short, concrete, a little tired after a loss."""
+
+# A coach may say any of these once; only a repeat within the same presser is flagged (plan §2.3, D2).
+COACH_ECHO_PHRASES = ("that's on me", "get back to work", "look at the tape", "look at the film",
+                      "give credit to")
 
 COACH_TASKS = {
     "OPENING": "Give your opening statement. Set the tone for the room: the result, the players who stood out, "
-               "and one thing you will look at. Do not take questions yet.",
+               "and the one correction you will make this week. Do not take questions yet.",
     "ANSWER": "Answer the last question in the transcript. Say it the way a head coach says it at the podium.",
     "CLOSING": "Close the press conference. One or two sentences. Thank the room, or say that's all.",
 }
@@ -924,6 +930,29 @@ def _coach_prompt(subject, state, kind):
     return "\n\n".join(section for section in sections if section)
 
 
+def _echo_text(text):
+    """Lower-case text with curly apostrophes flattened, for whole-phrase echo matching."""
+    return re.sub(r"\s+", " ", str(text or "").replace("\u2019", "'").replace("\u2018", "'")).strip().lower()
+
+
+def _echo_problems(text, turns):
+    """One problem per coach stock phrase already spoken in an earlier SUBJECT turn of this presser.
+
+    A first use is never flagged: the phrase has to appear in an answer the coach has already given in this
+    same transcript. No other vocabulary is banned (plan §2.3, JR's D2).
+    """
+    said = [_echo_text(turn.get("text")) for turn in turns or [] if turn.get("speaker") == "SUBJECT"]
+    if not said:
+        return []
+    now = _echo_text(text)
+    problems = []
+    for phrase in COACH_ECHO_PHRASES:
+        if phrase in now and any(phrase in earlier for earlier in said):
+            problems.append(f'the phrase "{phrase}" was already said in this press conference; '
+                            "say this one your own way")
+    return problems
+
+
 def _validate_coach_reply(raw, subject, state):
     if not isinstance(raw, dict):
         return None, ["The reply was not a JSON object."]
@@ -950,6 +979,7 @@ def _validate_coach_reply(raw, subject, state):
         issues = _check_text(text, _sheet(state), _subject_name(subject))
         if issues:
             problems.append(_issue_problems(issues))
+        problems.extend(_echo_problems(text, _turns(state)))
     return {"text": text, "mood": mood, "wants_to_end": wants_to_end}, problems
 
 
