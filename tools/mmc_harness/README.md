@@ -39,8 +39,8 @@ Each command prints exactly one JSON object on stdout (`{"ok": true, ...}` or `{
 | `hud-away-probe <project> <mu/research/afc-hud> <comma-separated-afc-ids> [--rebuild]` | Fixed research graph for build 3468304: requires an added RimeWidgetBlueprint and exactly 16 unique IDs in 1–32. Adds TeamId splitter/case switch/secondary selector to the native ScoreHudWrapper and replaces only its Standard input binding. Existing night slots stay connected. Unknown IDs use native default. Refuses another game build, incompatible full-HUD interface, unexpected wrapper layout or repeat application. v0.5.1 passed same-stadium AFC → NFC → AFC switching in one Franchise session. |
 | `ebx-clone <project> <source> <mu/research/destination>` | Research-only copy of an EBX graph, with a new file GUID and exported object GUIDs, original internal topology and source bundle memberships. External dependencies remain shared; does not copy texture RES/chunks. Refuses existing destinations, missing bundles and self-file external references. |
 | `ebx-set <project> <asset> <field.path> <value>` | Sets one field (path like `Materials[0].Color.x`, through internal pointers), then `AssetManager.ModifyEbx`, saves the project. `#RRGGBB`/`#RRGGBBAA` is written to the field's own type: Vec3/Vec4 floats 0-1 (Vec4 `w` from `AA`, else kept), or packed ints (alpha byte kept unless given). Other values: number, bool, enum name, string, GUID. Explicit `asset:mu/research/...` replaces an existing external pointer with the target root, requiring the same asset type, an original root reference, and updating dependencies. |
-| `duplicate-face <project> <source-head-folder> <LastFirst_N>` | Copies one shipped player head into a **new** asset, the way MMC's Duplication plugin does it (below). Returns the duplicate's `resources` (ebx and res), `brt_updated`, `sbd_updated`, `references_rewritten`. |
-| `export-mesh <mesh-asset> <out.fbx> [--single-lod] [--skeleton NAME] [--version 2012] [--units centimeters]` | `MeshSetPlugin.FBXExporter.ExportFBX` with `flattenHierarchy: true`, `meshSets: null`, `fileType: binary`. Errors if the exporter writes no file. |
+| `duplicate-face <project> <source-head-folder> <LastFirst_N>` | Copies one shipped player head into a **new** asset through MMC's Duplication plugin (below). Returns the duplicate's `resources` (ebx and res), `brt_updated`, `sbd_updated`, `references_rewritten`. |
+| `export-mesh <mesh-asset> <out.fbx> [--single-lod] [--skeleton NAME] [--version 2012] [--units centimeters]` | `MeshSetPlugin.FBXExporter.ExportFBX` on the asset's MeshSet resource, with `flattenHierarchy: true`, `meshSets: null`, `fileType: binary`, `--version 2012` → `FBX_2012`, `--units centimeters` → `Centimeters`. Errors if the exporter writes no file. |
 | `export-mod <project> <out.fbmod> --title T --author A --version V [--category C] [--description D] [--legacy]` | Loads the project, sets `ModSettings` Title/Author/Version/Category/Description by property name and calls `FrostyProject.WriteToMod(out, settings)`. `--legacy` registers the legacy file manager before the project loads, so `import-legacy` edits are read back and exported (the `.ast`/file chunk plus its merged collector); without it they are not. Returns `modified_legacy` too. |
 
 Python: `tools/mod_builder/harness.py` `run(cmd, timeout=600) -> dict` converts path arguments with `wslpath -w` (WSL paths become `\\wsl.localhost\...`, which works), runs the exe (`MU_MMC_HARNESS` overrides `/mnt/c/Madden27Modding/MuHarness/MmcHarness.exe`) and raises `HarnessError` on `ok: false`, a nonzero exit, a timeout, no JSON, or a missing exe.
@@ -63,22 +63,26 @@ menu command that opens `Windows.DuplicateFaceWindow`; only the tool class behin
 The command repeats what the window drives, through the plugin's own code:
 
 1. Validate before booting: `<new-name>` must be letters + `_` + digits (the `LastFirst_<n>` shape of
-   `PLYR_ASSETNAME`, `pipeline/teleport_appearance.py:105`), the source head must exist, and the
-   destination must not.
-2. Duplicate every ebx in the head folder with the matching per-type extension (`MeshExtension`,
-   `TextureExtension`, ... — each exposes `DuplicateAsset(entry, newName, createNew, newType)` and an
-   `AssetType`), falling back to `DuplicationTool.DuplicateAsset` for a type no extension claims. The
-   new name is `<new-name>` lowercased, under
-   `content/characters/player/players/<first letter>/<new-name lowercased>/`, and each entry keeps
-   its own suffix (`_mesh`, `_strand_hair`, `_color`, `_normal`, ...).
-3. Copy any resource the extensions did not cover with `DuplicationTool.DuplicateRes`.
-4. Rewrite the copies' name strings (CString and string fields, `ResourceRef` names) from the old
-   names to the new ones — full asset names first, then the folder, then the bare head name.
-5. `DuplicationTool.AddToBRT(newMesh, oldMesh)`, which merges the duplicate into
-   `content/common/logic/bundlereftables/playerhead_brt`.
-6. Try `DuplicatePlayerFaceMenuExtension.UpdateSBDTextures` when the AssetManager hands out a
-   `MeshSetAssetEntry` for the duplicate (`sbd_updated`, with `sbd_note` saying why when it does not
-   run).
+   `PLYR_ASSETNAME`, `pipeline/teleport_appearance.py:105`), the source head must exist and be a
+   `LastFirst_<n>` folder under `content/characters/player/players/`, and the destination must not.
+2. Duplicate every ebx in the head folder through `DuplicationTool.DuplicateAsset(entry, newName,
+   newType: null)`. Its own IL shows it dispatches to the `DuplicateAssetExtension` whose `AssetType`
+   is a superclass of the entry's type (`MeshExtension`, `TextureExtension`, ...), copies the MeshSet
+   or Texture resource and its chunks, and calls `AddToBRT(newEntry, entry)`. The new name is
+   `<new-name>` lowercased, under `content/characters/player/players/<first letter>/<new-name
+   lowercased>/`, and each entry keeps its own suffix (`_mesh`, `_strand_hair`, `_color`, `_normal`,
+   ...).
+3. Copy any resource the extensions did not cover with `DuplicationTool.DuplicateRes` (the entry's
+   own `ResourceType`).
+4. Rewrite what names the source: the copies' name strings (CString and string fields, `ResourceRef`
+   names) and their external ebx pointers (file GUID + root instance GUID) — full asset names first,
+   then the folder, then the bare head name. `references_rewritten` counts both.
+5. If `content/common/logic/bundlereftables/playerhead_brt` did not come back modified from step 2,
+   call `DuplicationTool.AddToBRT(newMesh, oldMesh)` directly. `brt_updated` is the table's own
+   modified state, not a prediction.
+6. Run `DuplicatePlayerFaceMenuExtension.UpdateSBDTextures` on the duplicated mesh entries with the
+   old-to-new asset `Guid` map, so the duplicated shader block depot points at the duplicated
+   textures (`sbd_updated`, with `sbd_note` saying why when it cannot run).
 7. Save the `.fbproject`.
 
 `<source-head-folder>` may be the folder (`content/characters/player/players/f/folesnick_11214`), one
@@ -103,8 +107,13 @@ AssetManager after the copy, not predicted, so a duplicate missing any of them s
 
 ### `export-mesh <mesh-asset> <out.fbx> [--single-lod] [--skeleton NAME] [--version 2012] [--units centimeters]`
 
-`MeshSetPlugin.FBXExporter.ExportFBX(meshAsset, file, fbxVersion, units, flattenHierarchy: true,
+`MeshSetPlugin.FBXExporter.ExportFBX(meshSet, file, fbxVersion, units, flattenHierarchy: true,
 exportSingleLod, skeleton, "binary", meshSets: null)` — the editor's Mesh Export, headless. The
+`meshAsset` argument is the ebx's **MeshSet resource** (`AssetManager.GetResAs<MeshSet>`; the
+exporter reads `.Lods`, `.Type` and `.Lods[0].PartTransforms`), not the ebx asset object. The
+exporter's own strings set the option spelling: `--version` accepts `2012`..`2017` and becomes
+`FBX_2012`..`FBX_2017`, `--units` accepts `millimeters`/`centimeters`/`meters`/`kilometers` (or
+`mm`/`cm`/`m`/`km`) and becomes the SDK's `Millimeters`/`Centimeters`/`Meters`/`Kilometers`. The
 exporter's constructor takes a `FrostyTaskWindow` for progress: the command passes `null` first and an
 uninitialized `FrostyTaskWindow` (its `Update` only sets two fields) when that fails. The output is
 `{ok, asset, out, bytes, single_lod, version, units, skeleton, file_type, flatten_hierarchy}`; a
@@ -115,9 +124,9 @@ duplicate, a real `.fbproject`. The plugin types are reached by reflection becau
 reference list is fixed, so a new MMC build can rename a member — the command then fails naming the
 member instead of doing something half-right. `duplicate-face` makes several full passes over the
 asset index (the source and destination ebx, then the resources), so it costs more than one `find`.
-The reference rewrite only touches name strings; file and object GUIDs are whatever the plugin's own
-duplication produced. `sbd_updated` is normally `false` headless (the note says why). Neither command
-has had its first live call yet: read `resources` and the FBX file size back as the check.
+`sbd_updated` needs the AssetManager to hand out mesh entries of the collection's element type; when
+it does not, the note says so and the duplicated resources are kept. Neither command has had its
+first live call yet: read `resources` and the FBX file size back as the check.
 
 ## Start-up sequence
 
