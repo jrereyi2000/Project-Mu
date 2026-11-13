@@ -654,6 +654,35 @@ class NextStepTests(Harness):
                                                "clock": {"quarter_num": 2, "seconds": 12}})
         self.assertEqual(suggestion, {"action": "write-ready"})
 
+    def test_the_recap_after_a_simmed_week_is_confirmed_not_looked_at_again(self):
+        """MED-A: COACH_PROGRESS had no entry in the next-step table, so it fell through to a
+        `look` — and a resumed sim-season looked, looked again and Stalled on the ability recap
+        after one week. The catalog's one measured exit is `confirm CONTINUE`."""
+        self.start("sim-season", "CAREER-TUNE-TEST")
+        state = self.state()
+        self.assertEqual(suggest_next_step(state, {"screen": "COACH_PROGRESS"}),
+                         {"action": "confirm", "target": "CONTINUE"})
+        # the hand-back's own command list names it, so an agent reading `next` can take it
+        handback = step_advance._next_commands(state, {"screen": "COACH_PROGRESS"})
+        self.assertEqual(handback[0], f'step-do --run-dir {self.run_dir} --action '
+                                      f'confirm --target "CONTINUE"')
+
+    def test_a_screen_with_exactly_one_confirm_exit_is_never_only_looked_at(self):
+        """MED-A's second half: the default is the catalog's, not a hard-coded list, so another
+        screen cannot fall into the same gap. BOOT_SPLASH, TITLE_SCREEN and MAIN_MENU each have
+        one exit, a single confirm whose label they allow; a screen without one still gets the
+        plain look."""
+        self.start("sim-season", "CAREER-TUNE-TEST")
+        state = self.state()
+        for screen, label in (("BOOT_SPLASH", "PRESS ANY BUTTON"),
+                              ("TITLE_SCREEN", "PRESS ANY BUTTON"),
+                              ("MAIN_MENU", "FRANCHISE")):
+            with self.subTest(screen=screen):
+                self.assertEqual(suggest_next_step(state, {"screen": screen}),
+                                 {"action": "confirm", "target": label})
+        self.assertEqual(suggest_next_step(state, {"screen": "CHOOSE_TEAM"}),
+                         {"action": "look"})
+
     def test_the_runner_advances_a_bounded_number_of_steps(self):
         pc, _ = self.start("advance", "CAREER-TUNE-TEST")
         runner = StepRunner(self.run_dir, **self.harness_kwargs(pc))

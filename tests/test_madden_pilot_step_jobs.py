@@ -206,12 +206,21 @@ class StepCliTests(unittest.TestCase):
         rc = self.job("sim-season", "--save", "CAREER-TUNE-X", "--to", "week 4")
         self.assertEqual(rc, 2)
         before = self.steps()
+        self.assertEqual(len(before), 1)                            # one baseline look
         rc = self.job("sim-season", "--resume", str(self.run_dir))
         self.assertEqual(rc, 2)
-        # a resume takes at least the one step it names; a confirm on the franchise list is a
-        # look, the border walk and a look, so it may number several frames (M-1349 MED-3)
-        self.assertGreater(len(self.steps()), len(before))
-        self.assertGreater(StepState.load(self.run_dir).step_count, 1)
+        # Audit M-1396 LOW-B: the resume's own work is pinned, not just "more steps than
+        # before" (that passed on the parent too, where the resume was a bare look). A tile load
+        # is the border walk plus the confirm: 0002/0003 look and move, 0004 confirms the save's
+        # tile on CURRENT FRANCHISES and lands on the progression dialog.
+        self.assertEqual(len(self.steps()), 4)
+        state = StepState.load(self.run_dir)
+        self.assertEqual(state.step_count, 4)
+        self.assertEqual(state.get("last_action", {}).get("action"), "confirm")
+        self.assertEqual(state.get("last_action", {}).get("arg"), "TUNE-X")
+        self.assertEqual(state.get("last_action", {}).get("screen_before"), "FRANCHISE_LIST")
+        self.assertEqual(state.get("last_action", {}).get("screen_after"), "PROGRESSION_WARNING")
+        self.assertEqual(self.handback()["screen"], "PROGRESSION_WARNING")
 
     def test_done_session_is_not_reopened(self):
         step_advance.start_step_session("advance", "CAREER-TUNE-X", self.run_dir,
@@ -249,28 +258,54 @@ class StepCliTests(unittest.TestCase):
         self.assertEqual(len(self.steps()), steps)                   # the session was not stepped
         self.assertEqual(StepState.load(self.run_dir).step_count, state)
 
-    def test_resume_on_the_franchise_list_loads_the_tile_then_reports_a_stall(self):
-        """M-1349 MED-3 (JR 2026-11-13): `step-start` lands on CURRENT FRANCHISES; a `--resume`
-        loads the save's own tile through the guarded confirm (so `last_screen` leaves the list),
-        and two identical looks in a row are reported as a stall instead of repeating."""
+    def test_resume_on_the_franchise_list_loads_the_tile_then_walks_the_weeks(self):
+        """M-1349 MED-3 and audit M-1396 MED-A: `step-start` lands on CURRENT FRANCHISES; a
+        `--resume` loads the save's own tile through the guarded confirm (so `last_screen`
+        leaves the list), and the run then walks the weeks — a simmed week's COACH_PROGRESS
+        recap is confirmed with CONTINUE instead of dead-ending on it (the finding: the engine
+        had no exit for that screen, so this walk Stalled on the first recap and the old test
+        passed only because of the dead-end)."""
         rc = self.cli("step-start", "--mode", "sim-season", "--save", "CAREER-TUNE-P2A",
-                      "--to", "week 2", "--run-dir", str(self.run_dir), "--dry-run")
+                      "--to", "week 3", "--run-dir", str(self.run_dir), "--dry-run")
         self.assertEqual(rc, 2)
         self.assertEqual(self.handback()["screen"], "FRANCHISE_LIST")
-        screens, stall = [], None
-        for _ in range(6):
+        screens, hubs = [], []
+        for _ in range(12):
             rc = self.job("sim-season", "--resume", str(self.run_dir))
             self.assertEqual(rc, 2)
             handback = self.handback()
+            self.assertIsNone(handback.get("stall"), screens)        # never a dead-end
             screens.append(handback["screen"])
-            if handback.get("stall"):
-                stall = handback
+            if handback["screen"] == "HUB_WEEKLY":
+                hubs.append((StepState.load(self.run_dir).get("last_week") or {}).get("week_index"))
+            if len(hubs) >= 2:
                 break
-        self.assertNotEqual(screens[0], "FRANCHISE_LIST")           # the tile loaded on resume 1
-        self.assertIn("HUB_WEEKLY", screens)                        # and the run reached the hub
-        self.assertIsNotNone(stall, screens)                        # a repeat look is a stall
+        self.assertNotEqual(screens[0], "FRANCHISE_LIST")            # the tile loaded on resume 1
+        self.assertIn("COACH_PROGRESS", screens)                     # the recap was walked
+        self.assertEqual(len(hubs), 2, screens)                      # the hub reached twice
+        self.assertGreater(hubs[1], hubs[0])                         # at a later week
+        self.assertEqual(hubs, [1, 2], screens)                      # one simmed week per hub
+
+    def test_a_genuine_look_loop_is_a_stall_that_presses_nothing(self):
+        """M-1349 MED-3's stall rule, on a real dead end: a watch-game session has no tile to
+        load, so on CURRENT FRANCHISES its suggestion is a look that changes nothing. The second
+        identical look is a Stall — exit 2, no key, no step file written, no stop.json."""
+        rc = self.cli("step-start", "--mode", "watch-game", "--save", "CAREER-TUNE-X",
+                      "--run-dir", str(self.run_dir), "--dry-run")
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.handback()["screen"], "FRANCHISE_LIST")
+        rc = self.job("watch-game", "--resume", str(self.run_dir))   # one look: no change yet
+        self.assertEqual(rc, 2)
+        self.assertIsNone(self.handback().get("stall"))
+        steps = len(self.steps())
+        rc = self.job("watch-game", "--resume", str(self.run_dir))   # the identical look again
+        self.assertEqual(rc, 2)
+        stall = self.handback()
         self.assertEqual(stall["kind"], "Stall")
+        self.assertTrue(stall["stall"])
         self.assertIn("two identical looks", stall["reason"])
+        self.assertEqual(len(self.steps()), steps)                   # the stall wrote no frame
+        self.assertFalse((self.run_dir / STOP_FILE).exists())
 
     def test_an_auto_handback_names_a_fresh_run_dir_and_auto_refuses_a_used_dir(self):
         """M-1349 MED-5 (JR 2026-11-13): an `--auto` hand-back is not resumable in place. Its

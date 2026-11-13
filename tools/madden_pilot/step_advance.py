@@ -797,6 +797,37 @@ def _handback_payload(state, observation, *, reason, kind="StepHandback", last_a
     }
 
 
+_SINGLE_EXIT = {}
+
+
+def _single_confirm_exit(screen):
+    """The label of a screen's one measured `confirm` exit, or None (audit M-1396 MED-A).
+
+    A screen with exactly one exit, and that exit a single `confirm LABEL` whose label the
+    screen allows (`confirm_ok`), has exactly one way on — the catalog already says so — so the
+    next-step helper offers that press instead of falling through to a `look` that changes
+    nothing (the stall MED-A reproduced on COACH_PROGRESS). Screens that never take a select,
+    that are forbidden, or whose press looks a franchise up or guards a quit are excluded: those
+    are never a step's default. As of this writing the shape holds for COACH_PROGRESS (Space =
+    CONTINUE → HUB_WEEKLY), BOOT_SPLASH, TITLE_SCREEN and MAIN_MENU.
+    """
+    if screen in _SINGLE_EXIT:
+        return _SINGLE_EXIT[screen]
+    label = None
+    spec = (load_catalog().get("screens") or {}).get(screen) or {}
+    exits = spec.get("exits") or {}
+    if (len(exits) == 1 and not spec.get("never_select") and not spec.get("forbidden")
+            and not spec.get("quit_guard") and not spec.get("loads_franchise")):
+        (_, steps), = exits.items()
+        if len(steps) == 1 and steps[0][0] == "confirm":
+            target = str(steps[0][1])
+            allowed = [str(ok) for ok in (spec.get("confirm_ok") or [])]
+            if any(label_match(target, ok) for ok in allowed):
+                label = target
+    _SINGLE_EXIT[screen] = label
+    return label
+
+
 def _next_commands(state, observation):
     """Legal next `step-do` commands for the screen the step left behind (plan §2.1's `next`)."""
     run = str(state.run_dir)
@@ -822,6 +853,11 @@ def _next_commands(state, observation):
     elif screen == "PROGRESSION_WARNING":
         # MED-3: the dialog behind a tile load; Proceed is the only label the step engine names.
         out = [f'{base} confirm --target "PROCEED WITHOUT PROGRESSION"']
+    elif screen == "COACH_PROGRESS":
+        # MED-A: the ability recap drawn after a simmed week. Its one measured exit is CONTINUE
+        # (`catalog.json`: COACH_PROGRESS -> HUB_WEEKLY by `confirm CONTINUE`); without it the
+        # resumed run only ever offered look/finish and Stalled on the third tab.
+        out = [f'{base} confirm --target "CONTINUE"']
     elif screen == "GAME_PLAY_CALL":
         out = [f"{base} key --key escape"]
     elif screen == "PAUSE_MENU":
@@ -854,6 +890,13 @@ def _next_commands(state, observation):
         out = []
         if tile:
             out = [f'{base} confirm --target "{tile}"', f"{base} key --key right"]
+    else:
+        label = _single_confirm_exit(screen)
+        if label:
+            # No explicit entry above, but the catalog gives the screen exactly one way on, a
+            # single `confirm`: offer it instead of only a look (MED-A's "so other screens
+            # can't fall into the same gap").
+            out = [f'{base} confirm --target "{label}"']
     if f"{base} look" not in out:
         out.append(f"{base} look")
     if f"{base} finish" not in out:
@@ -1749,6 +1792,10 @@ NEXT_BY_SCREEN = {
     # MED-3: the dialog a tile load opens next. Proceed is what every measured load confirms
     # (`jobs._load_franchise`); the suggestion never offers CANCEL.
     "PROGRESSION_WARNING": {"action": "confirm", "target": "PROCEED WITHOUT PROGRESSION"},
+    # MED-A: the ability recap after a simmed week. Three tabs, Space = CONTINUE each; it is the
+    # one measured exit (`COACH_PROGRESS -> HUB_WEEKLY`). Without it a resumed sim-season only
+    # ever looked again, and the third tab stalled.
+    "COACH_PROGRESS": {"action": "confirm", "target": "CONTINUE"},
     "GAME_KICKOFF": {"action": "confirm", "allow_space": True,
                      "on_words": ["KICKOFF", "DEEP KICK"], "hold": 1.5},
     "GAME_KICKOFF_RECEIVE": {"action": "wait", "seconds": 20, "until_change": True},
@@ -1859,7 +1906,14 @@ def suggest_next_step(state, observation=None):
                 return {"action": "confirm", "target": tile}
     # A watch-game session on the hub is never told to advance the week: `week` is the season
     # modes' control (audit L6), and watch-game's own move there is to load a game.
-    return dict(NEXT_BY_SCREEN.get(screen) or {"action": "look"})
+    suggestion = NEXT_BY_SCREEN.get(screen)
+    if suggestion is None:
+        # No measured entry of its own: a screen the catalog gives exactly one `confirm` exit
+        # gets that press rather than a repeat look, which is the stall MED-A was about.
+        label = _single_confirm_exit(screen)
+        if label:
+            suggestion = {"action": "confirm", "target": label}
+    return dict(suggestion or {"action": "look"})
 
 
 class StepRunner:
