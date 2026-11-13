@@ -1,0 +1,428 @@
+"""Choose the shipped Madden head a Mu player's AI headshot is painted onto (plan §2.3).
+
+The order is the plan's, and each step can veto:
+
+1. **Skin tone first, and never across a bucket.** A head asset reads `<tone>_<hair>_<facial>_<n>`
+   (tone 1 lightest … 7 darkest) and that digit tracks `CharacterVisuals.skinTone` 1-8
+   (pipeline/teleport_appearance.py:33-43, `HEAD_TO_BODY_SKIN_TONE` in
+   pipeline/character_visuals.py:87). A headshot's tone bracket (`light`, `light-olive`,
+   `medium tan`, `medium-deep brown`, `deep brown`) maps onto a fixed set of digits
+   (`TONE_DIGITS`, teleport_appearance.py:40-42); a base outside that set is rejected, because the
+   head texture and the body are tinted together and a cross-tone seam is the most visible failure.
+2. **Shape/identity second.** A cosine between an ArcFace-family embedding of the headshot and of a
+   *frontal crop* of each candidate's `_color` texture — the crop taken from the canonical UV
+   landmarks (`base_heads.canonical_landmarks`) because the raw UV sheet is not a photo (plan §2.2).
+   The embedder is always injected (`embed(path) -> np.ndarray`); there is no model download and no
+   network. With no embedder the choice is tone + hair only, and the reasons say so.
+3. **Hair and facial hair third.** Hair geometry is inherited from the base (plan S3), so a bearded
+   base is rejected for a clean-shaven player; other hair/facial-hair mismatches are penalised, not
+   rejected, because the head-name codes are unconfirmed and only narrow the choice
+   (teleport_appearance.py:30-33).
+
+The tie-break is the asset name, ascending, so a re-run picks the same head. Every rejected
+candidate is named in `reasons`, with the reason, so a bad match is visible in the CSV (plan §2.3).
+"""
+from __future__ import annotations
+
+import json
+import tempfile
+from pathlib import Path
+from typing import Any, Callable, Sequence
+
+import numpy as np
+
+from . import base_heads
+
+# --- tone, hair and facial-hair semantics ----------------------------------------------------------
+
+# Headshot tone bracket -> head skin-tone digits (pipeline/teleport_appearance.py:40-42).
+TONE_DIGITS: dict[str, tuple[int, ...]] = {
+    "light": (1, 2),
+    "light-olive": (3,),
+    "medium tan": (4,),
+    "medium-deep brown": (5, 6),
+    "deep brown": (7,),
+}
+# Body skinTone 1-8 -> head tone: the map is 1:1 for 1-7 and body tone 8 has no head of its own, so
+# it takes the darkest (pipeline/character_visuals.py:87 HEAD_TO_BODY_SKIN_TONE, plan §2.3 step 1).
+BODY_TONE_MAX = 8
+HEAD_TONE_MAX = 7
+# Headshot facial hair -> base head facial-hair codes (teleport_appearance.py:43-48).
+FACIAL_CODES: dict[str, set[str]] = {
+    "clean-shaven": {"N"},
+    "light stubble": {"S", "GS", "MS", "BMS"},
+    "short trimmed beard": {"G", "M", "MG", "GM", "MB"},
+    "full beard": {"B", "BD", "BM"},
+}
+# Head hair kind -> head hair-code letters (teleport_appearance.py:50 HAIR_LETTERS).
+HAIR_LETTERS: dict[str, set[str]] = {"locs": {"T"}, "long": {"H"}, "short": {"B", "M"}, "bald": {"B"}}
+BALD_STYLES = {"shaved bald head", "clean-shaved bald head"}
+
+
+def _norm(value: str) -> str:
+    """'medium-deep brown' / 'Medium-Deep  Brown' -> 'medium deep brown'."""
+    return " ".join(str(value).strip().lower().replace("-", " ").split())
+
+
+_TONE_BUCKETS: dict[str, tuple[int, ...]] = {_norm(name): digits for name, digits in TONE_DIGITS.items()}
+_FACIAL_ALLOWED: dict[str, set[str]] = {_norm(name): codes for name, codes in FACIAL_CODES.items()}
+_FACIAL_ALLOWED.update({"clean": {"N"}, "none": {"N"}, "shaved": {"N"}})
+
+
+class FacescanMatchError(base_heads.FacescanError):
+    """No base head can be chosen: a missing input, an empty library, or every candidate rejected.
+
+    `reasons` carries the per-candidate rejections when there were candidates.
+    """
+
+    def __init__(self, message: str, reasons: Sequence[str] | None = None):
+        super().__init__(message)
+        self.reasons = list(reasons or [])
+
+
+def hair_kind(hair: str | None) -> str | None:
+    """'shoulder-length locs (black hair), slightly receding hairline' -> 'locs' (locs/long/short/bald).
+    Mirrors pipeline/teleport_appearance.py:57-67; the four kinds are all the base head's hair codes
+    can distinguish."""
+    if not hair:
+        return None
+    style = str(hair).split(" (")[0].split(",")[0].strip().lower()
+    if style in BALD_STYLES or style in HAIR_LETTERS:
+        return style if style in HAIR_LETTERS else "bald"
+    if any(word in style for word in ("locs", "braids", "twist", "cornrows")):
+        return "locs"
+    if any(word in style for word in
+           ("shoulder-length", "shoulder length", "long", "bun", "ear-length", "medium-length", "mop")):
+        return "long"
+    return "short"
+
+
+def _first(player: dict, keys: Sequence[str]) -> Any:
+    for key in keys:
+        if player.get(key) not in (None, ""):
+            return player[key]
+    return None
+
+
+def player_tone(player: dict) -> tuple[tuple[int, ...] | None, str]:
+    """(head tone digits allowed, a line for `reasons`) from the player's headshot/body tone."""
+    tone = player.get("tone")
+    if tone not in (None, ""):
+        key = _norm(tone)
+        if key in _TONE_BUCKETS:
+            digits = _TONE_BUCKETS[key]
+            return digits, f"tone: headshot bracket '{tone}' -> head digits {', '.join(map(str, digits))}"
+        try:
+            digit = int(tone)
+        except (TypeError, ValueError):
+            digit = None
+        if digit is not None and 1 <= digit <= HEAD_TONE_MAX:
+            return (digit,), f"tone: head digit {digit} -> head digit {digit}"
+
+    digit = _first(player, ("head_tone", "headTone", "tone_digit"))
+    if digit not in (None, ""):
+        try:
+            digit = int(digit)
+        except (TypeError, ValueError):
+            digit = None
+        if digit is not None and 1 <= digit <= HEAD_TONE_MAX:
+            return (digit,), f"tone: head digit {digit}"
+
+    body = _first(player, ("skin_tone", "skinTone", "body_skin_tone", "bodySkinTone"))
+    if body not in (None, ""):
+        try:
+            body = int(body)
+        except (TypeError, ValueError):
+            body = None
+        if body is not None and 1 <= body <= BODY_TONE_MAX:
+            head = min(body, HEAD_TONE_MAX)
+            return (head,), f"tone: body skinTone {body} -> head digit {head}"
+
+    return None, "tone: no skin tone on the player, tone not filtered"
+
+
+def player_facial(player: dict) -> str | None:
+    value = _first(player, ("facial_hair", "facialHair", "facial", "beard"))
+    if value in (None, ""):
+        return None
+    return _norm(value)
+
+
+def _base_hair_letters(value: Any) -> set[str] | None:
+    """A base row's hair code ('BMH') or hair kind ('short') as letters."""
+    if value in (None, ""):
+        return None
+    text = str(value).strip()
+    if 1 <= len(text) <= 3 and text.isalpha():
+        return set(text.upper())
+    kind = hair_kind(text)
+    return set(HAIR_LETTERS[kind]) if kind else None
+
+
+def _facial_outcome(facial: str | None, base_code: Any) -> tuple[bool, float, str | None]:
+    """(keep, score in 0-1, reason). The one hard rule: no bearded base for a clean-shaven player."""
+    if facial is None:
+        return True, 0.6, "facial hair unknown"
+    code = str(base_code or "").strip().upper()
+    if not code:
+        return True, 0.6, "base facial-hair code unknown"
+    allowed = _FACIAL_ALLOWED.get(facial)
+    if allowed is None:
+        return True, 0.6, f"player facial hair '{facial}' is not a known bracket"
+    if code in allowed:
+        return True, 1.0, None
+    if facial == "clean shaven":
+        return False, 0.0, f"clean-shaven player, base has facial hair '{code}'"
+    return True, 0.3, f"base facial hair '{code}' is not in '{facial}'"
+
+
+def _hair_outcome(kind: str | None, base_hair: Any) -> tuple[float, str | None]:
+    letters = _base_hair_letters(base_hair)
+    if kind is None:
+        return 0.6, "hair unknown"
+    if not letters:
+        return 0.6, "base hair code unknown"
+    if letters & HAIR_LETTERS.get(kind, set()):
+        return 1.0, None
+    return 0.3, f"base hair '{''.join(sorted(letters))}' is not '{kind}'"
+
+
+def cosine(a: Any, b: Any) -> float:
+    """Cosine similarity of two embeddings; a zero vector scores 0 instead of dividing by zero."""
+    left = np.asarray(a, dtype=float).ravel()
+    right = np.asarray(b, dtype=float).ravel()
+    if left.size != right.size or left.size == 0:
+        return 0.0
+    norm = float(np.linalg.norm(left) * np.linalg.norm(right))
+    return float(np.dot(left, right) / norm) if norm else 0.0
+
+
+# --- texture crops ---------------------------------------------------------------------------------
+
+def _crop_box(points: Any, width: int, height: int, margin: float = 0.25,
+              scale: tuple[float, float] | None = None) -> tuple[int, int, int, int] | None:
+    pts = np.asarray(points, dtype=float)
+    if pts.ndim != 2 or pts.shape[1] != 2 or pts.shape[0] < 3:
+        return None
+    if scale and scale[0] and scale[1]:
+        pts = pts * np.array(scale, dtype=float)
+    x0, y0 = pts.min(axis=0)
+    x1, y1 = pts.max(axis=0)
+    side = max(x1 - x0, y1 - y0) * (1.0 + 2.0 * margin)
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    left = max(0, int(round(cx - side / 2)))
+    top = max(0, int(round(cy - side / 2)))
+    right = min(width, int(round(cx + side / 2)))
+    bottom = min(height, int(round(cy + side / 2)))
+    if right - left < 2 or bottom - top < 2:
+        return None
+    return left, top, right, bottom
+
+
+def frontal_crop(texture: Path, out_png: Path, size: int = 224) -> tuple[str, tuple[int, int] | None]:
+    """A frontal crop of one `_color` texture, saved at `size`². Returns (how, landmarks size).
+
+    With a sibling `landmarks.json` the crop is the face's landmark bounding box; without one the
+    whole UV sheet is resized, and the caller says so in its reasons. Pillow is imported here so the
+    module stays importable on a machine with no imaging stack."""
+    from PIL import Image  # noqa: PLC0415 - only the identity step needs it
+
+    landmarks = texture.with_name("landmarks.json")
+    box = None
+    source_size = None
+    if landmarks.is_file():
+        try:
+            payload = json.loads(landmarks.read_text(encoding="utf-8"))
+            points = payload.get("points")
+            source_size = payload.get("size")
+        except (OSError, json.JSONDecodeError):
+            points = None
+    else:
+        points = None
+
+    with Image.open(texture) as image:
+        rgb = image.convert("RGB")
+        if points:
+            scale = None
+            if source_size and len(source_size) == 2 and source_size[0] and source_size[1]:
+                scale = (rgb.width / float(source_size[0]), rgb.height / float(source_size[1]))
+            box = _crop_box(points, rgb.width, rgb.height, scale=scale)
+        if box:
+            rgb = rgb.crop(box)
+        rgb = rgb.resize((size, size), Image.LANCZOS)
+        out_png.parent.mkdir(parents=True, exist_ok=True)
+        rgb.save(out_png, format="PNG")
+    size_tuple = (int(source_size[0]), int(source_size[1])) if source_size else None
+    return ("landmarks" if box else "whole-sheet", size_tuple)
+
+
+# --- the choice ------------------------------------------------------------------------------------
+
+def _rows(index: dict | list) -> list[dict]:
+    if isinstance(index, list):
+        return [row for row in index if isinstance(row, dict)]
+    if not isinstance(index, dict):
+        raise FacescanMatchError(f"library index must be a dict or a list, got {type(index).__name__}")
+    rows = index.get("heads")
+    if rows is None:
+        rows = index.get("library") or index.get("rows") or []
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def choose_base(
+    player: dict,
+    headshot: Path | str,
+    index: dict | list,
+    embed: Callable[[Path], Any] | None = None,
+    *,
+    crop_size: int = 224,
+) -> dict:
+    """Pick one base head for `player` from `index`, returning `{"asset", "score", "reasons"}`.
+
+    `player` may carry `tone` (a headshot bracket such as `"light"` or a head digit), `head_tone`, or
+    `skin_tone`/`skinTone` 1-8, plus `hair` and `facial_hair`. `embed(path) -> np.ndarray` is an
+    injected ArcFace-family embedder; without one the choice uses tone and hair only, and the reasons
+    say so. Raises `FacescanMatchError` for a missing headshot, an empty library, or no candidate
+    inside the player's tone bucket.
+    """
+    if not isinstance(player, dict):
+        raise TypeError(f"player must be a dict, got {type(player).__name__}")
+    if embed is not None and not callable(embed):
+        raise TypeError("embed must be callable: embed(path) -> np.ndarray")
+
+    headshot_path = Path(headshot)
+    if not headshot_path.is_file():
+        raise FacescanMatchError(f"headshot not found: {headshot_path}")
+
+    rows = _rows(index)
+    if not rows:
+        raise FacescanMatchError("base-head library is empty: run build_library first")
+
+    digits, tone_line = player_tone(player)
+    facial = player_facial(player)
+    kind = hair_kind(_first(player, ("hair", "hair_style", "hairStyle")))
+    reasons: list[str] = [tone_line]
+    rejections: list[str] = []
+
+    # 1. Skin tone: hard filter, never across a bucket.
+    candidates: list[dict] = []
+    for row in rows:
+        asset = str(row.get("asset") or "")
+        if not asset:
+            continue
+        tone = row.get("tone")
+        try:
+            tone = int(tone) if tone not in (None, "") else None
+        except (TypeError, ValueError):
+            tone = None
+        if digits is None:
+            tone_score = 0.5
+        elif tone is None:
+            rejections.append(f"rejected {asset}: tone unknown, cannot sit in bucket {digits}")
+            continue
+        elif tone not in digits:
+            rejections.append(f"rejected {asset}: tone digit {tone} outside bucket {digits}")
+            continue
+        else:
+            anchor = sum(digits) / len(digits)
+            tone_score = 1.0 - min(1.0, abs(tone - anchor) / (HEAD_TONE_MAX - 1))
+        candidates.append({"row": row, "asset": asset, "tone": tone, "tone_score": tone_score})
+
+    if not candidates:
+        raise FacescanMatchError(
+            f"no base head in tone bucket {digits} (library has {len(rows)} heads)", rejections
+        )
+
+    # 3a. Facial hair can veto before any embedding work is done.
+    kept: list[dict] = []
+    for candidate in candidates:
+        keep, facial_score, why = _facial_outcome(facial, candidate["row"].get("facial_hair"))
+        if not keep:
+            rejections.append(f"rejected {candidate['asset']}: {why}")
+            continue
+        candidate["facial_score"] = facial_score
+        if why:
+            candidate["facial_note"] = why
+        kept.append(candidate)
+    if not kept:
+        raise FacescanMatchError(
+            f"every base in tone bucket {digits} was rejected for {facial or 'facial hair'}",
+            rejections,
+        )
+
+    headshot_vector = None
+    if embed is not None:
+        headshot_vector = np.asarray(embed(headshot_path), dtype=float).ravel()
+        if headshot_vector.size == 0:
+            raise FacescanMatchError(f"embedder returned an empty vector for {headshot_path}")
+
+    # 2. Identity on a frontal crop, 3b. hair preference.
+    with tempfile.TemporaryDirectory(prefix="facescan-match-") as tmp:
+        tmp_dir = Path(tmp)
+        for candidate in kept:
+            row = candidate["row"]
+            texture = base_heads.color_path(index, row)
+            candidate["texture"] = texture
+            candidate["hair_score"], hair_note = _hair_outcome(kind, row.get("hair"))
+            if hair_note:
+                candidate["hair_note"] = hair_note
+
+            if embed is None:
+                candidate["identity"] = None
+                continue
+            if not texture.is_file():
+                candidate["identity"] = 0.5
+                candidate["identity_note"] = f"texture missing ({texture}), identity neutral"
+                continue
+            crop = tmp_dir / f"{candidate['asset']}.png"
+            try:
+                how, _ = frontal_crop(texture, crop, size=crop_size)
+            except Exception as exc:  # a corrupt texture must not take the whole choice down
+                candidate["identity"] = 0.5
+                candidate["identity_note"] = f"texture unreadable ({exc})"
+                continue
+            similarity = cosine(headshot_vector, embed(crop))
+            candidate["identity"] = (similarity + 1.0) / 2.0
+            candidate["identity_cosine"] = similarity
+            candidate["crop"] = how
+
+    # 4. Score, then a deterministic tie-break on the asset name.
+    for candidate in kept:
+        identity = candidate.get("identity")
+        if identity is None:
+            score = (0.75 * candidate["tone_score"]
+                     + 0.15 * candidate["hair_score"]
+                     + 0.10 * candidate["facial_score"])
+        else:
+            score = (0.50 * candidate["tone_score"]
+                     + 0.35 * identity
+                     + 0.10 * candidate["hair_score"]
+                     + 0.05 * candidate["facial_score"])
+        candidate["score"] = round(float(score), 6)
+
+    order = sorted(kept, key=lambda c: (-c["score"], c["asset"].lower(), c["asset"]))
+    choice = order[0]
+    top = [c for c in order if c["score"] == choice["score"]]
+
+    reasons.extend(sorted(rejections))
+    reasons.append(
+        f"choice: {choice['asset']} (score {choice['score']:.4f}, tone digit {choice['tone']})"
+    )
+    if choice.get("identity_cosine") is not None:
+        reasons.append(
+            f"identity: cosine {choice['identity_cosine']:+.4f} on the {choice.get('crop', 'frontal')} crop"
+        )
+    else:
+        reasons.append("identity: no embedder, choice is tone + hair only")
+    # Every candidate's caveat is named, chosen or not, so a bad pool is visible in the CSV.
+    for candidate in sorted(kept, key=lambda c: c["asset"].lower()):
+        for key, label in (("hair_note", "hair"), ("facial_note", "facial"), ("identity_note", "identity")):
+            if candidate.get(key):
+                reasons.append(f"{label}: {candidate['asset']}: {candidate[key]}")
+    if len(top) > 1:
+        reasons.append(
+            f"tie-break: {len(top)} candidates at {choice['score']:.4f}, asset name ascending -> "
+            f"{choice['asset']}"
+        )
+
+    return {"asset": choice["asset"], "score": choice["score"], "reasons": reasons}
