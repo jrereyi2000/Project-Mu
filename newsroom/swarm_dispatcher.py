@@ -2260,6 +2260,11 @@ If you need specific stats, use your database tools before producing your final 
             # Additive keys (triage §6.3/§6.4; PROJECT_SPEC §7.3): the draft's contradicted claims and
             # the checker's cut state. Nothing the frontend reads today changes.
             "claims_first": first_claims,
+            # What the machine rule removed: a CONTRADICTED claim the per-game guard downgraded is
+            # no longer in `claims`, so the payload must carry it or the downgrade is invisible
+            # (triage §6.4). The checker's own verdict rides on each item.
+            "guarded": [{"claim": c.get("claim"), "evidence": c.get("evidence")}
+                        for c in kept_claims if c.get("guard") == "per_game"],
             "truncated": kept_truncated,
             "truncation": kept_truncation,
             "attempts": attempts,

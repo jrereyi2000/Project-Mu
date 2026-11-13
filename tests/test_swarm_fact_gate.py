@@ -654,6 +654,45 @@ def test_a_cut_evidence_window_stores_truncated_with_its_counts():
     assert stored["attempts"][0]["truncated"] is True
 
 
+def test_a_guarded_claim_is_stored_with_what_the_machine_removed():
+    """F4 (triage §6.4): a per-game downgrade is not silent. The claim leaves `claims` (it is no
+    longer CONTRADICTED) but the payload's `guarded` says what the rule took out."""
+    dispatcher, conn = _saving_dispatcher(columns=True)
+    client = _Client(["a draft that only an average refutes"])
+    guarded_claim = {
+        "claim": "The Bears ran for 219 yards against Carolina.",
+        "verdict": "UNSUPPORTED",
+        "evidence": 'Bears "rush_yds_per_game": 113.0',
+        "derived": False,
+        "checker_verdict": "CONTRADICTED",
+        "guard": "per_game",
+    }
+    with mock.patch("newsroom.swarm_dispatcher.fact_gate.check",
+                    return_value=_gate_with([guarded_claim])):
+        result = _save(dispatcher, conn, client)
+
+    assert result["fact_gate_status"] == "clean"
+    payload = result["fact_gate"]
+    assert payload["claims"] == []
+    assert payload["guarded"] == [{"claim": "The Bears ran for 219 yards against Carolina.",
+                                   "evidence": 'Bears "rush_yds_per_game": 113.0'}]
+    (sql, params), = conn.cur.inserts()
+    stored = json.loads(params[-1])
+    assert stored["guarded"] == payload["guarded"]
+    assert stored["claims"] == []
+
+
+def test_a_payload_without_a_guarded_claim_stores_an_empty_list():
+    """The key is always present, so a reader never has to guess whether the guard ran."""
+    dispatcher, conn = _saving_dispatcher(columns=True)
+    client = _Client(["a true article"])
+    with mock.patch("newsroom.swarm_dispatcher.fact_gate.check", return_value=_gate(0)):
+        _save(dispatcher, conn, client)
+
+    (sql, params), = conn.cur.inserts()
+    assert json.loads(params[-1])["guarded"] == []
+
+
 def test_a_whole_window_stores_truncated_false():
     """`false` is stored, not left absent, so a row can be read either way without guessing."""
     dispatcher, conn = _saving_dispatcher(columns=True)

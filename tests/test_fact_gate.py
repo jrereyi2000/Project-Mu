@@ -293,26 +293,113 @@ def test_the_rubric_does_not_judge_draft_status_against_years_of_experience():
 
 # ------------------------------- a per-game average never refutes a single-game claim (triage §4.1, §6.1)
 
-# The exact quote that produced the triage's one false-positive generator: a season rate set against a
-# claim about one game.
+# The exact quote that produced the triage's latent false-positive generator: a season rate set
+# against a claim about one game.
 TRIAGE_PER_GAME_QUOTE = 'Bears "rush_yds_per_game": 113.0'
+TRIAGE_CLAIM = "The Bears ran for 219 yards against Carolina."
 
 
-def test_a_per_game_average_does_not_contradict_a_single_game_claim():
-    """Article 2 of the 2026 week-2 slate: "The Bears ran for 219 yards against Carolina" was called
-    CONTRADICTED with a `rush_yds_per_game` quote. A per-game average is a season rate, not that game's
-    total — in week 2 the two coincide and the verdict was right by accident (triage §4.1)."""
-    evidence = "Team season averages: Chicago Bears rush_yds_per_game: 113.0, pass_yds_per_game: 210.5."
-    article = "The Bears ran for 219 yards against Carolina."
-    client = _Client(_answer([
-        _claim("The Bears ran for 219 yards against Carolina.", "CONTRADICTED", TRIAGE_PER_GAME_QUOTE),
-    ]))
+def test_a_per_game_average_is_the_game_when_one_game_has_been_played():
+    """Article 2 of the 2026 week-2 slate is a true positive (triage §2 row 1: the writer swapped the
+    teams), and in week 2 the season average *was* that one game. With `record: "1-0"` beside the
+    per-game key the guard must leave the checker's CONTRADICTED verdict alone."""
+    evidence = ('{"team": "Chicago Bears", "record": "1-0", "rush_yds_per_game": 113.0, '
+                '"pass_yds_per_game": 210.5}')
+    client = _Client(_answer([_claim(TRIAGE_CLAIM, "CONTRADICTED", TRIAGE_PER_GAME_QUOTE)]))
 
-    result = fact_gate.check(article, evidence, model="fake-checker", client=client)
+    result = fact_gate.check(TRIAGE_CLAIM, evidence, model="fake-checker", client=client)
 
-    assert result["claims"][0]["verdict"] == "UNSUPPORTED"
+    assert result["claims"][0]["verdict"] == "CONTRADICTED"
+    assert result["counts"] == {"SUPPORTED": 0, "CONTRADICTED": 1, "UNSUPPORTED": 0}
+    assert result["ok"] is False
+    assert "guard" not in result["claims"][0]
+
+
+def test_a_per_game_average_is_unsupported_when_it_cannot_be_that_game():
+    """Several games played and no game line for the stat: the average cannot say what the Bears ran
+    for in one game, so the claim is UNSUPPORTED — and the row keeps what the checker said."""
+    evidence = ('{"team": "Chicago Bears", "record": "2-1", "rush_yds_per_game": 113.0, '
+                '"pass_yds_per_game": 210.5}')
+    client = _Client(_answer([_claim(TRIAGE_CLAIM, "CONTRADICTED", TRIAGE_PER_GAME_QUOTE)]))
+
+    result = fact_gate.check(TRIAGE_CLAIM, evidence, model="fake-checker", client=client)
+
+    claim = result["claims"][0]
+    assert claim["verdict"] == "UNSUPPORTED"
+    assert claim["guard"] == "per_game"
+    assert claim["checker_verdict"] == "CONTRADICTED"
     assert result["counts"] == {"SUPPORTED": 0, "CONTRADICTED": 0, "UNSUPPORTED": 1}
     assert result["ok"] is True
+
+
+def test_the_guard_does_not_downgrade_when_games_played_is_undecidable():
+    """F1: games played comes from the `record` W-L(-T) or a `games` value beside the per-game key.
+    With neither, the guard cannot tell whether the average is one game, so it does not fire."""
+    evidence = '{"team": "Chicago Bears", "rush_yds_per_game": 113.0}'
+    client = _Client(_answer([_claim(TRIAGE_CLAIM, "CONTRADICTED", TRIAGE_PER_GAME_QUOTE)]))
+
+    result = fact_gate.check(TRIAGE_CLAIM, evidence, model="fake-checker", client=client)
+
+    assert result["claims"][0]["verdict"] == "CONTRADICTED"
+
+
+def test_a_game_line_in_the_evidence_keeps_the_claim_contradicted():
+    """Even with several games played, the evidence carries the stat for the game itself, so the
+    average is not the only fact and the claim stays CONTRADICTED."""
+    evidence = ('{"team": "Chicago Bears", "record": "2-1", "rush_yds_per_game": 113.0}\n'
+                "Week 1: Chicago 113 rushing yards, Carolina 219.")
+    client = _Client(_answer([_claim(TRIAGE_CLAIM, "CONTRADICTED", TRIAGE_PER_GAME_QUOTE)]))
+
+    result = fact_gate.check(TRIAGE_CLAIM, evidence, model="fake-checker", client=client)
+
+    assert result["claims"][0]["verdict"] == "CONTRADICTED"
+
+
+def test_a_claim_that_states_no_number_is_never_guarded():
+    """F1: the old guard did not require the claim to state a number, so "Dallas won by running" with
+    a per-game quote became UNSUPPORTED. A rate can still settle that claim, so it stays."""
+    claim_text = "Dallas won by running"
+    evidence = ('{"team": "Dallas Cowboys", "record": "2-1", "pass_yds_per_game": 325.0, '
+                '"rush_yds_per_game": 95.0}')
+    client = _Client(_answer([
+        _claim(claim_text, "CONTRADICTED",
+               "Cowboys: pass_yds_per_game: 325.0, rush_yds_per_game: 95.0")]))
+
+    result = fact_gate.check(claim_text, evidence, model="fake-checker", client=client)
+
+    assert result["claims"][0]["verdict"] == "CONTRADICTED"
+    assert "guard" not in result["claims"][0]
+
+
+@pytest.mark.parametrize("claim_text", [
+    "The Bears are running for 219 yards a game",
+    "The Bears are running for 219 yards per contest",
+    "The Bears are running for 219 yards each outing",
+    "The Bears are running for 219 yards a week",
+    "The Bears are running for 219 ypg",
+])
+def test_a_rate_claim_is_still_contradicted_by_a_per_game_value(claim_text):
+    """F2: "a game", "per contest", "each outing", "a week" and "ypg" state the same rate as "per
+    game", so a different per-game value still contradicts them."""
+    evidence = '{"team": "Chicago Bears", "record": "2-1", "rush_yds_per_game": 113.0}'
+    client = _Client(_answer([_claim(claim_text, "CONTRADICTED", TRIAGE_PER_GAME_QUOTE)]))
+
+    result = fact_gate.check(claim_text, evidence, model="fake-checker", client=client)
+
+    assert result["claims"][0]["verdict"] == "CONTRADICTED"
+
+
+def test_a_season_total_claim_is_not_guarded():
+    """F3: the rule is about one game. A season total can be refuted by a per-game value times games
+    played, so the guard leaves it CONTRADICTED (the season-total clause is gone; JR's Q2 stays open)."""
+    claim_text = "The Bears have run for 500 yards this season"
+    evidence = '{"team": "Chicago Bears", "record": "2-1", "rush_yds_per_game": 113.0}'
+    client = _Client(_answer([_claim(claim_text, "CONTRADICTED", TRIAGE_PER_GAME_QUOTE)]))
+
+    result = fact_gate.check(claim_text, evidence, model="fake-checker", client=client)
+
+    assert result["claims"][0]["verdict"] == "CONTRADICTED"
+    assert "guard" not in result["claims"][0]
 
 
 def test_a_game_line_still_contradicts_a_single_game_claim():
@@ -364,7 +451,9 @@ def test_the_rubric_names_the_per_game_keys_and_never_contradicts_one_game_with_
 
     rubric = fact_gate.build_rubric(per_game_keys=keys)
     assert "rush_yds_per_game" in rubric and "pass_yds_per_game" in rubric
-    assert "single game" in rubric and "UNSUPPORTED" in rubric
+    assert "ONE game" in rubric and "UNSUPPORTED" in rubric
+    # F3: the rule is scoped to ONE game, and the season-total extension is gone.
+    assert "season total" not in rubric
 
     # The checker is told the keys by the call that matters, not only by a caller passing them in.
     evidence = "Bears rush_yds_per_game: 113.0"
