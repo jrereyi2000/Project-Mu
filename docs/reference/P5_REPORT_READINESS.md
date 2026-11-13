@@ -11,6 +11,8 @@ is that check, done by reading the code.
 season was run, no engine, feature or checklist row was changed, no PC, no save, no database, no model call. Every
 claim below is a `file:line` in this checkout.
 
+**Built (2026-11-12, after this inventory):** `docs/done/P5_FEATURE_REPORTS_PLAN.md` (U0–U8) supplies the report this document said was missing. `python3 -m engines.tuning.feature_compare --dsn DSN --season N` writes `features_<season>.md|.json` beside the decision report and prints **all 20** switchboard features in `FEATURES` order through `engines/tuning/feature_readers_{core,office,owners}.py`: `off` prints `OFF — not measured`, every enabled feature prints its signal metrics and either an approved target check or an explicit `NOT_MEASURED: <reason>`, and no feature is silently passed. It is wired into `engines/tuning/season_loop.py` as the third report (`--no-features`), so a tuning season now writes it. The two shadow-observability gaps below are closed for `media_voters` (ballot-only shadow at Weeks 19/22) and `scout_directors` (`scout_director_shadows` diffs), and the three file-only shadow steps now keep one `personality_shadow_summaries` row per season. **Coverage: 20 of 20 features now have a reader (up from 0 of 20); 4 have an approved external target and 4 are recorded `not scorable in P5` (D1–D4).** The per-feature inventory below is kept as the pre-build record; §0's verdict describes the state before U0–U8.
+
 **The four questions asked of every feature**, exactly as §7.1 step 3 needs them:
 
 1. **Does a report exist** that prints the number §7.2 (`docs/CLOSE_OUT_CHECKLIST.md:334-357`) says to read — name
@@ -47,7 +49,7 @@ Detail per feature in §2, the gaps in §3, and the shortest order that fixes it
 
 | Question | Answer |
 |---|---|
-| Features whose §7.2 number is printed by a report the tuning season calls | **0 of 20** |
+| Features whose §7.2 number is printed by a report the tuning season calls | **20 of 20** (built 2026-11-12: `feature_compare.py`, `season_loop`'s third report; this row read 0 of 20 when the inventory was taken) |
 | Features with a report of any kind, somewhere | **5** — `retirement` and `owner_patience` (scored, though as league gates), `evolution` and `focus_refresh` (a real `.md`, run at OFFSEASON_START, with the DB rows rolled back), `profiles` (an offline manifest check only) |
 | Features whose evidence is recorded in the tuning DB but has **no reader** | **12** |
 | Features whose `shadow` evidence is a **file**, not a table (so no query can reach it) | **3** — `evolution` and `focus_refresh` (per-season `.md`, DB rows rolled back), `trade_requests` (one JSON per tick) |
