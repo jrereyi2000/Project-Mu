@@ -966,15 +966,17 @@ Four turns (OFFER, COUNTER, OFFER, ACCEPT), thread `CLOSED`, negotiation 2 **AGR
   CAR sits at 65 and taking Pitts back put it at 66 — the refusal §10 measured is now a release instead.
 - **The transcript reads as a negotiation**, not a template: a counter that names a different player and a pick, and
   an agreement that mirrors it.
-- **One LOW, for a builder:** JR's own line names players by **id** (`player 1989`, `player 1674`) on this path — the
-  asset label falls back to the id for the legs the start path builds (audit-cp's N4 was the raw dict; this is the
-  milder version). A GM's line never does.
+- **JR's line, and why it says "player 1989":** that is N4's own form, as `parse.draft_summary` documents it — the
+  summary has no cursor, so it names both clubs and the pick but a player by id. A polish item, not a defect, and a
+  GM's line never does it.
 - **Not exercised:** **ACCEPT THEIR COUNTER** (the form path accepted instead, which is stronger evidence for F1, so
-  the button stays untried), and the *incoming proposal* path (audit-cp's N1, which needs its fix first). The typed
-  `Check text` draft is still one-directional, so in season it still produces a refused package — that is audit-cp's
-  first design question for JR, not a regression here.
-- **Audit-cp's open questions for JR stay open** (M-1067): should the typed draft build two-sided legs, should queued
-  deals count toward the roster check, should the offseason form require something each way.
+  the button stays untried), and the *incoming proposal* path that audit-cp's N1 covered — fixed at `5ba38f22` since,
+  and not re-walked here.
+- **The three questions audit-cp put to JR were already answered before this walk** (relayed on the board, and both
+  commits are ancestors of the tree this walk ran on): **Q1** the typed `Check text` draft **does** build two-sided
+  legs (`a891bf3b`); **Q2** queued deals **do not** count toward the 65-man check — the confirm-time recheck is the
+  safety net; **Q3** the offseason form **requires** one asset each way, which the client already enforced. **N1–N5**
+  and the two nits are fixed at `5ba38f22`, N4 included, so nothing from that recheck is open.
 
 ### 12.5 Evidence and teardown
 

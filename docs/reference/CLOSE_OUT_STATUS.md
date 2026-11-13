@@ -543,8 +543,10 @@ and merged but not re-checked after later changes.
   package + the `#debug` card's checklist, the start sends the opening offer, `ROSTER_MAX_IN_SEASON` 65, the inbox's
   calls metered as `source='inbox'`), `audit-cp` closed F1–F3 there, and the **re-walk (report §12)** closed two deals
   through the page — an opening offer accepted (proposal #1 plus the 65-man release) and a four-turn counter answered
-  through the new checklist (proposal #2) — on 3 `inbox` usage rows. Follow-ups only: ids instead of names in JR's own
-  thread line, `ACCEPT THEIR COUNTER` unpressed, `audit-cp`'s N1–N5 and three design questions for JR.
+  through the new checklist (proposal #2) — on 3 `inbox` usage rows. Leftovers, none open: `ACCEPT THEIR COUNTER`
+  unpressed (the form path agreed instead) and the id in JR's own line (N4's documented form). `audit-cp`'s N1–N5
+  are fixed at `5ba38f22` and their three questions were answered before the walk (Q1 draft two-sided `a891bf3b`,
+  Q2 queued deals do not count, Q3 the offseason form needs both ways).
 - **P8-17** — NOT FOUND: the constants exist (P1-10) but no accepted week wall time; the media stage still has no
   timed re-run.
 
