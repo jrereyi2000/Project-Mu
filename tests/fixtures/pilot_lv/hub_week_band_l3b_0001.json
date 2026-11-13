@@ -1,0 +1,1039 @@
+{
+ "step": 1,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week_band_l3b_0001.png",
+ "lines": [
+  "GAMEDAY",
+  "2026. WEEK",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "63/65",
+  "-7",
+  "4 [C] D. CANALES",
+  "@BROWNS (1-1-0)",
+  "COKER FACES",
+  "MULTI-WEEK",
+  "INJURY",
+  "Jalen Coker - WR (76) is expecte",
+  "to miss at least 4 weeks with a",
+  "Dislocated Elbow injury.",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"We'll place Coker on Injured",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "SCOUTING:",
+  "REGIONAL FOCUS",
+  "Assign your regional scouts a",
+  "position to focus their evaluation",
+  "efforts on",
+  "Reserve.\"",
+  "News Center",
+  "SELECT",
+  "Broncos QB Bo Nix (304 Pass Yards) named Week 2 AFC Offensive Player of the Week",
+  "CREATESAVEPOINT BACK",
+  "SUNDAY",
+  "1:00 ET",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "2026.",
+   "box": [
+    229,
+    147,
+    38,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    271,
+    147,
+    36,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    383,
+    25,
+    67,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    454,
+    25,
+    60,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACH",
+   "box": [
+    558,
+    25,
+    52,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    25,
+    70,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1428,
+    24,
+    50,
+    24
+   ],
+   "line": 6
+  },
+  {
+   "text": "-7",
+   "box": [
+    1414,
+    245,
+    10,
+    10
+   ],
+   "line": 7
+  },
+  {
+   "text": "4",
+   "box": [
+    1578,
+    28,
+    19,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "@BROWNS",
+   "box": [
+    229,
+    168,
+    115,
+    24
+   ],
+   "line": 9
+  },
+  {
+   "text": "(1-1-0)",
+   "box": [
+    351,
+    165,
+    73,
+    30
+   ],
+   "line": 9
+  },
+  {
+   "text": "COKER",
+   "box": [
+    108,
+    457,
+    115,
+    42
+   ],
+   "line": 10
+  },
+  {
+   "text": "FACES",
+   "box": [
+    232,
+    457,
+    102,
+    42
+   ],
+   "line": 10
+  },
+  {
+   "text": "MULTI-WEEK",
+   "box": [
+    109,
+    507,
+    224,
+    41
+   ],
+   "line": 11
+  },
+  {
+   "text": "INJURY",
+   "box": [
+    109,
+    557,
+    118,
+    41
+   ],
+   "line": 12
+  },
+  {
+   "text": "Jalen",
+   "box": [
+    108,
+    627,
+    48,
+    15
+   ],
+   "line": 13
+  },
+  {
+   "text": "Coker",
+   "box": [
+    164,
+    627,
+    54,
+    15
+   ],
+   "line": 13
+  },
+  {
+   "text": "-",
+   "box": [
+    225,
+    636,
+    6,
+    2
+   ],
+   "line": 13
+  },
+  {
+   "text": "WR",
+   "box": [
+    237,
+    627,
+    31,
+    15
+   ],
+   "line": 13
+  },
+  {
+   "text": "(76)",
+   "box": [
+    275,
+    627,
+    36,
+    20
+   ],
+   "line": 13
+  },
+  {
+   "text": "is",
+   "box": [
+    318,
+    627,
+    14,
+    15
+   ],
+   "line": 13
+  },
+  {
+   "text": "expecte",
+   "box": [
+    338,
+    628,
+    75,
+    19
+   ],
+   "line": 13
+  },
+  {
+   "text": "to",
+   "box": [
+    108,
+    650,
+    19,
+    14
+   ],
+   "line": 14
+  },
+  {
+   "text": "miss",
+   "box": [
+    134,
+    649,
+    41,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "at",
+   "box": [
+    181,
+    650,
+    18,
+    14
+   ],
+   "line": 14
+  },
+  {
+   "text": "least",
+   "box": [
+    206,
+    649,
+    43,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "4",
+   "box": [
+    255,
+    649,
+    12,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "weeks",
+   "box": [
+    272,
+    649,
+    60,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "with",
+   "box": [
+    337,
+    649,
+    39,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "a",
+   "box": [
+    383,
+    653,
+    10,
+    11
+   ],
+   "line": 14
+  },
+  {
+   "text": "Dislocated",
+   "box": [
+    108,
+    670,
+    98,
+    16
+   ],
+   "line": 15
+  },
+  {
+   "text": "Elbow",
+   "box": [
+    213,
+    670,
+    57,
+    16
+   ],
+   "line": 15
+  },
+  {
+   "text": "injury.",
+   "box": [
+    276,
+    670,
+    51,
+    20
+   ],
+   "line": 15
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    184,
+    744,
+    88,
+    22
+   ],
+   "line": 16
+  },
+  {
+   "text": "Cole",
+   "box": [
+    183,
+    770,
+    33,
+    12
+   ],
+   "line": 17
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    225,
+    770,
+    81,
+    15
+   ],
+   "line": 17
+  },
+  {
+   "text": "I",
+   "box": [
+    311,
+    769,
+    2,
+    17
+   ],
+   "line": 17
+  },
+  {
+   "text": "GM",
+   "box": [
+    318,
+    770,
+    25,
+    12
+   ],
+   "line": 17
+  },
+  {
+   "text": "\"We'll",
+   "box": [
+    108,
+    809,
+    47,
+    15
+   ],
+   "line": 18
+  },
+  {
+   "text": "place",
+   "box": [
+    163,
+    809,
+    49,
+    20
+   ],
+   "line": 18
+  },
+  {
+   "text": "Coker",
+   "box": [
+    218,
+    809,
+    55,
+    15
+   ],
+   "line": 18
+  },
+  {
+   "text": "on",
+   "box": [
+    280,
+    813,
+    22,
+    11
+   ],
+   "line": 18
+  },
+  {
+   "text": "Injured",
+   "box": [
+    310,
+    809,
+    61,
+    20
+   ],
+   "line": 18
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    512,
+    744,
+    160,
+    41
+   ],
+   "line": 19
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    510,
+    793,
+    176,
+    39
+   ],
+   "line": 20
+  },
+  {
+   "text": "Training",
+   "box": [
+    511,
+    853,
+    72,
+    19
+   ],
+   "line": 21
+  },
+  {
+   "text": "Complete",
+   "box": [
+    590,
+    853,
+    88,
+    19
+   ],
+   "line": 21
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    910,
+    744,
+    160,
+    41
+   ],
+   "line": 22
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    908,
+    793,
+    176,
+    39
+   ],
+   "line": 23
+  },
+  {
+   "text": "Training",
+   "box": [
+    909,
+    853,
+    72,
+    19
+   ],
+   "line": 24
+  },
+  {
+   "text": "Complete",
+   "box": [
+    988,
+    853,
+    88,
+    19
+   ],
+   "line": 24
+  },
+  {
+   "text": "SCOUTING:",
+   "box": [
+    1307,
+    702,
+    180,
+    41
+   ],
+   "line": 25
+  },
+  {
+   "text": "REGIONAL",
+   "box": [
+    1308,
+    750,
+    162,
+    41
+   ],
+   "line": 26
+  },
+  {
+   "text": "FOCUS",
+   "box": [
+    1478,
+    750,
+    107,
+    41
+   ],
+   "line": 26
+  },
+  {
+   "text": "Assign",
+   "box": [
+    1306,
+    811,
+    60,
+    19
+   ],
+   "line": 27
+  },
+  {
+   "text": "your",
+   "box": [
+    1372,
+    815,
+    40,
+    15
+   ],
+   "line": 27
+  },
+  {
+   "text": "regional",
+   "box": [
+    1419,
+    811,
+    71,
+    19
+   ],
+   "line": 27
+  },
+  {
+   "text": "scouts",
+   "box": [
+    1497,
+    812,
+    61,
+    14
+   ],
+   "line": 27
+  },
+  {
+   "text": "a",
+   "box": [
+    1564,
+    815,
+    9,
+    11
+   ],
+   "line": 27
+  },
+  {
+   "text": "position",
+   "box": [
+    1307,
+    832,
+    71,
+    19
+   ],
+   "line": 28
+  },
+  {
+   "text": "to",
+   "box": [
+    1385,
+    833,
+    18,
+    14
+   ],
+   "line": 28
+  },
+  {
+   "text": "focus",
+   "box": [
+    1410,
+    832,
+    51,
+    15
+   ],
+   "line": 28
+  },
+  {
+   "text": "their",
+   "box": [
+    1467,
+    832,
+    40,
+    15
+   ],
+   "line": 28
+  },
+  {
+   "text": "evaluation",
+   "box": [
+    1514,
+    832,
+    91,
+    15
+   ],
+   "line": 28
+  },
+  {
+   "text": "efforts",
+   "box": [
+    1307,
+    853,
+    64,
+    15
+   ],
+   "line": 29
+  },
+  {
+   "text": "on",
+   "box": [
+    1377,
+    857,
+    21,
+    11
+   ],
+   "line": 29
+  },
+  {
+   "text": "Reserve.\"",
+   "box": [
+    108,
+    831,
+    86,
+    15
+   ],
+   "line": 30
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 31
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 31
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 32
+  },
+  {
+   "text": "Broncos",
+   "box": [
+    445,
+    976,
+    76,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "QB",
+   "box": [
+    527,
+    976,
+    26,
+    16
+   ],
+   "line": 33
+  },
+  {
+   "text": "Bo",
+   "box": [
+    560,
+    976,
+    23,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "Nix",
+   "box": [
+    590,
+    976,
+    27,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "(304",
+   "box": [
+    623,
+    976,
+    42,
+    19
+   ],
+   "line": 33
+  },
+  {
+   "text": "Pass",
+   "box": [
+    671,
+    976,
+    43,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "Yards)",
+   "box": [
+    719,
+    976,
+    59,
+    19
+   ],
+   "line": 33
+  },
+  {
+   "text": "named",
+   "box": [
+    785,
+    976,
+    60,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "Week",
+   "box": [
+    851,
+    976,
+    50,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "2",
+   "box": [
+    907,
+    976,
+    9,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "AFC",
+   "box": [
+    922,
+    976,
+    39,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "Offensive",
+   "box": [
+    967,
+    976,
+    87,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "Player",
+   "box": [
+    1060,
+    976,
+    55,
+    19
+   ],
+   "line": 33
+  },
+  {
+   "text": "of",
+   "box": [
+    1122,
+    976,
+    19,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "the",
+   "box": [
+    1147,
+    976,
+    29,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "Week",
+   "box": [
+    1181,
+    976,
+    50,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    387,
+    1043,
+    121,
+    16
+   ],
+   "line": 34
+  },
+  {
+   "text": "BACK",
+   "box": [
+    571,
+    1043,
+    32,
+    16
+   ],
+   "line": 34
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1695,
+    960,
+    40,
+    12
+   ],
+   "line": 35
+  },
+  {
+   "text": "1:00",
+   "box": [
+    1661,
+    977,
+    41,
+    24
+   ],
+   "line": 36
+  },
+  {
+   "text": "ET",
+   "box": [
+    1745,
+    977,
+    22,
+    24
+   ],
+   "line": 36
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 37
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 37
+  }
+ ],
+ "hash": "58c0c6f8f83cb8c0",
+ "loaded_franchise": "TUNE-BOOTA"
+}
