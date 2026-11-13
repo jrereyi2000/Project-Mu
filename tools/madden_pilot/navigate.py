@@ -38,11 +38,14 @@ TUNE_PREFIX = "TUNE-"
 GAME_HOLD_S = 0.4
 TAP_HOLD_S = 0.08
 OCR_RETRIES = 2
-GAME_STATE_SCREENS = ("GAME_PREGAME_READY", "GAME_KICKOFF", "GAME_KICKOFF_RECEIVE",
-                      "GAME_PLAY_CALL", "PAUSE_MENU", "SUPERSIM_MENU", "SUPERSIM_JUMP_FORWARD",
+GAME_STATE_SCREENS = ("GAME_PREGAME_PIVOT", "GAME_PREGAME_READY", "GAME_KICKOFF",
+                      "GAME_KICKOFF_RECEIVE", "GAME_PLAY_CALL", "PAUSE_MENU", "SUPERSIM_MENU",
+                      "SUPERSIM_JUMP_FORWARD",
                       # 2026-11-13 (M-1284 M4): the three screens the steering wiring added are
                       # in-game too - a tap there only moves a highlight or a sim cursor.
                       "SIM_LIVE", "PENALTY", "GAME_PLAY_MODES")
+# GAME_PREGAME_PIVOT is the matchup screen a boot enters the game on: its only control is an
+# OCR-less SELECT hint, so a tap there does nothing either (audit-h4 R2/R8, 2026-11-13).
 
 
 def same_option(one, other):
@@ -200,15 +203,18 @@ class Pilot:
     def hold_for(self, screen=None):
         """The press length this screen needs: 0.4 s in game, the 0.08 s tap elsewhere.
 
-        An UNKNOWN frame while the last known screen is an in-game one is still the game (a
-        transition, a replay, a probe-overlaid frame): a tap there does nothing, so it keeps the
-        held press (M-1284 M4). Leaving the game resets `last_known` to a menu, which returns it
-        to the tap.
+        An UNKNOWN frame is the game unless a menu was the last screen read. A transition, a
+        replay, a probe-overlaid frame and the very first look of a session (no `last_known` yet)
+        all read as UNKNOWN, and a tap there does nothing, so they keep the held press
+        (M-1284 M4; audit-h4 R2/R8, 2026-11-13, where a fresh `Pilot` and one leaving
+        GAME_PREGAME_PIVOT still got 0.08). Leaving the game resets `last_known` to a menu, which
+        returns it to the tap.
         """
         screen = self.screen if screen is None else screen
         if screen in GAME_STATE_SCREENS:
             return GAME_HOLD_S
-        if screen == UNKNOWN and self.last_known in GAME_STATE_SCREENS:
+        if screen == UNKNOWN and (self.last_known is None
+                                  or self.last_known in GAME_STATE_SCREENS):
             return GAME_HOLD_S
         return TAP_HOLD_S
 

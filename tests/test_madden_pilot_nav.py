@@ -953,6 +953,62 @@ def test_a_menu_press_stays_a_tap(tmp_path):
     assert key_cmd[key_cmd.index("--hold") + 1] == str(navigate.TAP_HOLD_S)
 
 
+class FrameScript:
+    """Feeds scripted OCR frames to a real `Pilot`; the last one repeats when the list runs out."""
+
+    def __init__(self, frames):
+        self.frames = list(frames)
+        self.calls = []
+
+    def call(self, cmd):
+        self.calls.append(list(cmd))
+        if cmd[0] == "look":
+            out = cmd[cmd.index("--out") + 1]
+            Path(out).write_bytes(b"png")
+            data = self.frames.pop(0) if len(self.frames) > 1 else self.frames[0]
+            return dict(data, ok=True, png=out)
+        return {"ok": True}
+
+    @property
+    def holds(self):
+        return [c[c.index("--hold") + 1] for c in self.calls if c[0] == "key"]
+
+
+def _live_field():
+    """The real live-field capture whose OCR matches no catalog screen (audit-h4's R8 frame)."""
+    path = Path(__file__).resolve().parent / "fixtures" / "visual_mod_check" / "live_field_0049.json"
+    data = json.loads(path.read_text())
+    return {"words": data["words"], "lines": data.get("lines"), "size": data.get("size")}
+
+
+def test_an_unknown_frame_on_a_fresh_session_keeps_the_held_press(tmp_path):
+    """Audit-h4 R2/R8 (2026-11-13): a session's first look can already be the game — a replay
+    wipe, a probe overlay, the pivot handing over — and it reads UNKNOWN. A tap there does
+    nothing, so the held press is the default until a menu has actually been read."""
+    drv = FrameScript([_live_field()])
+    pilot = Pilot(CAT, tmp_path, driver=drv, sleep=lambda s: None)
+    _, screen = pilot.look()
+    assert screen == UNKNOWN and pilot.last_known is None
+    pilot.press("esc")
+    assert drv.holds[-1] == str(navigate.GAME_HOLD_S)
+
+
+def test_the_pregame_pivot_and_an_unknown_after_it_take_the_held_press(tmp_path):
+    """The pivot is the matchup screen a boot enters the game on: its only control is an
+    OCR-less SELECT hint, and the frame it hands over to reads UNKNOWN (audit-h4 R2/R8)."""
+    pivot = {"words": frame_of(SCREEN_LINES["GAME_PREGAME_PIVOT"]).words, "size": [2560, 1440]}
+    drv = FrameScript([pivot, _live_field()])
+    pilot = Pilot(CAT, tmp_path, driver=drv, sleep=lambda s: None)
+    _, screen = pilot.look()
+    assert screen == "GAME_PREGAME_PIVOT"
+    pilot.press("down")
+    assert drv.holds[-1] == str(navigate.GAME_HOLD_S)
+    _, screen = pilot.look()
+    assert screen == UNKNOWN and pilot.last_known == "GAME_PREGAME_PIVOT"
+    pilot.press("esc")
+    assert drv.holds[-1] == str(navigate.GAME_HOLD_S)
+
+
 def test_an_empty_ocr_frame_is_re_captured_not_believed(tmp_path):
     """Windows OCR returns an empty word list at random; believing it reads a clear screen as UNKNOWN."""
 

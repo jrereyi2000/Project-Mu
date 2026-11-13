@@ -9,13 +9,16 @@ Each fails on the parent, where the dead-ball waiter and `sim_to` do not exist a
 """
 from __future__ import annotations
 
+import json
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
 from tools.madden_pilot import capture, jobs
-from tools.madden_pilot.screens import Frame
+from tools.madden_pilot.navigate import Pilot
+from tools.madden_pilot.screens import Frame, load_catalog
 
 
 def frame_with(*lines) -> Frame:
@@ -317,11 +320,111 @@ def test_the_record_length_is_validated_before_anything_runs():
 
 
 def test_the_dead_ball_gate_also_returns_when_the_picture_stops_changing():
-    """The hash is the cheap "did the play end?" reading (`framediff`); two equal hashes are a stop."""
-    first = frame_with("2ND 0:35", "RUN", "PASS")
+    """The hash is the cheap "did the play end?" reading (`framediff`); two equal hashes are a stop.
+
+    The frame gives no clock (a live field whose scorebug OCR failed) and is no play-call row, so
+    neither the clock nor `between_plays` can return: only the repeated picture can. The test
+    fails if the hash step is missing, because the wait then runs its whole timeout.
+    """
+    first = frame_with("CBS", "MADDEN 27")
     first.hash = "aaa"
-    again = frame_with("2ND 0:35", "RUN", "PASS")
+    again = frame_with("CBS", "MADDEN 27")
     again.hash = "aaa"
     pilot = TickPilot([first, first, again, again])
     assert jobs._wait_dead_ball(pilot, timeout=30, poll=1) == "GAME_PLAY_CALL"
     assert pilot.keys == []
+    assert pilot.t == 1.0                      # one poll, not the 30 s timeout
+
+
+# ------------------------------- audit-h4 L2: the real catalog against the real captures
+CATALOG = load_catalog()
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+
+def capture_frame(name):
+    """A real Windows OCR capture as a driver `look` result (`pilot_sim/`, `visual_mod_check/`)."""
+    data = json.loads((FIXTURES / name).read_text())
+    return {"ok": True, "words": data["words"], "lines": data.get("lines"),
+            "size": data.get("size"), "hash": data.get("hash")}
+
+
+def without_supersim(frame):
+    """The mid-play pause menu: the real between-plays capture minus its SUPER SIM row.
+
+    No capture of the mid-play menu survives (each `drive.py` run restarted its step numbering and
+    overwrote it), so this is the real frame with the one row that only exists between plays taken
+    out — the case JR's rule is about.
+    """
+    out = dict(frame)
+    out["words"] = [w for w in frame["words"] if "SUPER" not in w["text"].upper()]
+    if frame.get("lines"):
+        out["lines"] = [line for line in frame["lines"] if "SUPER" not in line.upper()]
+    return out
+
+
+class SimSeconds:
+    """Fake seconds: the gate's waits must not spend real ones in a test."""
+
+    t = 0.0
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, seconds):
+        self.t += max(float(seconds), 0.001)
+
+
+class Captures:
+    """A driver replaying scripted captures, one per `look`; the last one repeats."""
+
+    def __init__(self, frames):
+        self.frames = list(frames)
+        self.keys = []
+
+    def call(self, cmd):
+        if cmd[0] == "look":
+            out = cmd[cmd.index("--out") + 1]
+            Path(out).write_bytes(b"png")
+            data = self.frames.pop(0) if len(self.frames) > 1 else self.frames[0]
+            return dict(data, png=out)
+        if cmd[0] == "key":
+            self.keys.append(cmd[cmd.index("--name") + 1])
+        return {"ok": True}
+
+
+def real_pilot(frames, highlight, tmp_path):
+    """A real `Pilot` on the real catalog, fed scripted captures and one readable highlight."""
+    clock = SimSeconds()
+    drv = Captures(frames)
+    pilot = Pilot(CATALOG, tmp_path, driver=drv, sleep=clock.sleep, clock=clock,
+                  highlight_reader=lambda frame, labels, spec: highlight)
+    return pilot, drv, clock
+
+
+def test_the_dead_ball_gate_resumes_out_of_a_mid_play_pause_menu_first(tmp_path):
+    """jobs.py's PAUSE_MENU branch (M-1284 M1): a pause menu without the SUPER SIM row is a pause
+    inside a play. Resume it, then wait for THAT play to end — never press Escape to hunt the row."""
+    pause = without_supersim(capture_frame("pilot_sim/pause_with_super_sim.json"))
+    pilot, drv, clock = real_pilot([pause, pause, capture_frame("pilot_sim/sim_live.json"),
+                                    capture_frame("visual_mod_check/playcall_0004.json")],
+                                   "RESUME", tmp_path)
+    assert jobs._wait_dead_ball(pilot, timeout=30, poll=1) == "GAME_PLAY_CALL"
+    assert drv.keys == ["up", "space"]          # pin RESUME, confirm RESUME: nothing else
+    assert "esc" not in drv.keys                # the row is not hunted down with Escape
+    assert clock.t < 30                         # the wait ended on the play call, not the timeout
+
+
+def test_the_midplay_retry_against_the_real_captures(tmp_path):
+    """The retry end to end, nothing mocked: the real live sim view, a pause with no SUPER SIM row,
+    the real play call, then the real between-plays pause and the real super-sim menu. The gate,
+    the pin, the confirm and the waits all run against the real catalog."""
+    pause = capture_frame("pilot_sim/pause_with_super_sim.json")
+    pilot, drv, clock = real_pilot([capture_frame("pilot_sim/sim_live.json"),
+                                    without_supersim(pause),
+                                    capture_frame("visual_mod_check/playcall_0004.json"),
+                                    pause, pause,
+                                    capture_frame("pilot_sim/sim_menu.json")],
+                                   "SUPER SIM", tmp_path)
+    jobs._supersim_menu(pilot)
+    assert pilot.screen == "SUPERSIM_MENU"
+    assert drv.keys == ["esc", "esc", "up", "space"]   # open, re-pause after the play, then SUPER

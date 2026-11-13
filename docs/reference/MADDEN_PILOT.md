@@ -257,7 +257,10 @@ is its own job, and the rules for it are measured, not guessed. They live in the
   landed during a play: resume, wait for *that* play to end, pause again — `jobs._wait_dead_ball`
   and `sim.paused_mid_play` do it, and nothing presses a football key.
 - **In-game presses are HELD presses** (0.4 s); a tap only moves the highlight. `Pilot.press`
-  defaults by screen. `sim.game_state` names `play_call` / `preplay` / `live` / `cutscene` /
+  defaults by screen: the in-game screens (the pregame pivot included), and an UNKNOWN frame
+  whose last known screen is in-game or which is a session's very first look — a fresh pilot can
+  open on a replay wipe, a probe overlay or the pivot's hand-over, and a tap there does nothing.
+  `sim.game_state` names `play_call` / `preplay` / `live` / `cutscene` /
   `kickoff` / `penalty`, and `sim.between_plays` is the gate every in-game press should wait for.
 - **Possession** is the team under the `1ST & xx` marker (`sim.possession_side`), and the **sim
   speed** is the footer's `SPEED: …` (`sim.sim_speed`).
