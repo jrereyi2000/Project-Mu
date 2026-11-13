@@ -47,6 +47,16 @@
   4. Age state per player: `last_aged_age` and an image version, so a player is aged once per band and never twice.
   5. For in-game use, which is post-2034: the one-portrait spike passed, and each player on a **unique** ID. Real players already have one. Mu-generated players and rookies get one from a free range kept apart from the coach range, as in V2 §10 step 2.
 - *Key property:* the **ID never changes**, so after the initial ID assignment there is **no per-season save write**. Only the texture in the mod pack changes.
+
+#### Head only, then splice again — not the whole picture (JR, 2026-11-13)
+A Mu headshot is a generated head spliced into a real jersey plate: the head and neck are inpainted inside the tier's collar aperture mask, and the plate (jersey, collar, NFL shield) is kept bit-exact. Aging follows the same path. **Age only the head and re-run the splice.** Don't push the finished picture through the aging model.
+- **Why not the whole picture:** any image-wide diffusion pass also repaints the jersey. The mesh, the collar stitching and the shield start to drift, which throws away the bit-exact plate the pipeline was built for, and the fabric could pick up the "older" look too.
+- **How:** run the existing inpaint (same tier mask, same plate) with the original head as the identity reference (IP-Adapter FaceID / InstantID) and an age term in the prompt. Equivalently, run img2img at low denoise **inside the mask only**. Everything outside the mask stays the original plate's pixels.
+- **What comes for free:**
+  - A trade is just the same run on the **new team's** plate.
+  - If the player's weight has crossed a tier, the run picks up the new tier's plate and mask (an aging lineman who got heavier gets the heavier neck plate).
+  - The identity, skin-tone and hair checks only need to look inside the mask.
+- **Real veterans with ESPN photos** have no separate plate, because their photo is one image. Two options: mask the head with a face-parsing model and age inside that mask, keeping their real jersey; or move them onto the team donor plate the first time they age, so the rest of their career goes through the same splice as everyone else. The first keeps their photo; the second is simpler. The experiment below should try the first.
 - *Upside:* the same man gets older, both web and game come from one output, and the cost scales with the number of players crossing a band, not with the league size.
 - *Downside:* errors compound when you age an already-aged image. The fix is to always age from the **original** draft or 2026 image with the **total** years added, never in a chain.
 
@@ -135,3 +145,10 @@ The cost doesn't decide anything here. Every route is cheap enough. Quality and 
 - Q1: Is web-only aging wanted before 2034, or does all portrait work, web included, wait for P8-15?
 - Q2: Which band edges (proposed 27/30/33/36), or smooth aging every season?
 - Q3: Do real veterans age too, given the likeness point in §5.3, or only Mu-generated players?
+
+### The one-portrait spike — JR wants it run (2026-11-13)
+JR: "we should also do the one portrait test, it's definitely possible because the MyFranchiseTool does it." This is JR's word to schedule the spike, which P8-15 (2026-11-12) had left unscheduled. `OPEN_DECISIONS.md` P8-15 should be updated by whoever runs it.
+- **Route 1, MyFranchise Tool custom-portrait import (try first):** import one Mu WebP→PNG/DDS headshot for one player, keyed by Portrait ID. Then check it on **Madden's own** player card, roster screen and presentation, not only inside MFT. V2 §10 leaves open whether Madden itself shows it, and that is the one thing to prove. If it does, MFT may replace the converter + MMC texture steps (V2 §10 steps 3–4).
+- **Route 2, MMC texture replace (if Route 1 only shows in MFT):** export one `library_icons_brt` portrait to learn its exact size and format, replace it with a `headshots/portrait_converter/` DDS, and load it in the Mu Test pack (`/build-mod`).
+- **Also record:** whether the bank accepts an ID it doesn't already contain (R4), which decides Mu-generated players' IDs and Route A′.
+- **Needs:** the Madden PC (claim `Madden PC` after `p4-06-tune` releases it), a scratch copy of a save, and JR at the in-game check. This doc's aging changes nothing about the spike: an aged image goes into the same slot the spike proves.
