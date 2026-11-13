@@ -247,7 +247,11 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 
 ### U4: The spoken register, inbox side
 
-- **Owns:** `engines/inbox/voice.py`, `tests/test_inbox_voice.py`
+- **Owns:** `engines/inbox/voice.py`, `engines/inbox/kinds/gm_talk.py`, `tests/test_inbox_voice.py`,
+  `tests/test_inbox_kinds_gm_talk.py`
+- **Amended before launch (orchestrator):** `engines/inbox/kinds/gm_talk.py` joins this unit. Its
+  `_asset_labels` still builds the GM_TALK fact sheet from `asset_label` (full names and `2027 R2 (CAR)`),
+  which U3 found while doing the writer path.
 - **Reads:** `engines/inbox/voice.py:281-329`; `AGENT_LIVELINESS_BRAINSTORM.md` §5.1.7
 - **Depends on:** U1, U3 (imports `engines.spoken`)
 - **Done when:** `voice.prompt` carries `SPOKEN_RULE` and a CONTRACT thread's sheet keeps `years_left`.
@@ -279,6 +283,7 @@ and gate pass go in the table, and the four phrases, full names and `R2 (` are c
 | `engines/gm_talks.py` | U3 |
 | `engines/gm_rationale.py` | U1 |
 | `engines/gm_writer.py` | U3 |
+| `engines/inbox/kinds/gm_talk.py` | U4 |
 | `engines/inbox/voice.py` | U4 |
 | `engines/spoken.py` | U3 |
 | `newsroom/press_agents.py` | U2 |
@@ -287,6 +292,7 @@ and gate pass go in the table, and the four phrases, full names and `R2 (` are c
 | `tests/test_gm_talks.py` | U3 |
 | `tests/test_gm_rationale.py` | U1 |
 | `tests/test_gm_writer.py` | U3 |
+| `tests/test_inbox_kinds_gm_talk.py` | U4 |
 | `tests/test_inbox_voice.py` | U4 |
 | `tests/test_press_agents.py` | U2 |
 | `tests/test_press_facts.py` | U1 |
@@ -324,3 +330,5 @@ No path appears twice.
 |---|---|---|---|---|---|
 | U2 coach de-stock | 1 | `u2-coach-echo` | `.claude/worktrees/u2-coach-echo` | merged; 62 tests pass; one follow-up asked for and done (`COACH_NON_ANSWER` also carried "look at the tape") | `e189326f` |
 | U1 fact gate | 1 | `u1-fact-gate` | `.claude/worktrees/u1-fact-gate` | merged; 57 tests pass; the five positives proved red on the parent; one follow-up for the lowercase-name guard | `839c190d` |
+| U3 spoken register (GM) | 2 | `u3-spoken-gm` | `.claude/worktrees/u3-spoken-gm` | merged; 122 tests pass; `whose` computed from the asset's owner, not its receiver (better than §2.2's sketch) | 7ef4916e |
+| orchestrator fix | — | — | — | `tests/test_press_room.py` asserted the old fallback said "tape"; now asserts `COACH_NON_ANSWER` and no "tape" — a file no unit owned | with wave 2 close |

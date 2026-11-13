@@ -565,7 +565,11 @@ class SessionTest(RoomTest):
         answers = [t for t in self.db.turns.values() if t["conference_id"] == cid and t["kind"] == "ANSWER"]
         self.assertTrue(answers)
         self.assertTrue(all(t["source"] == "FALLBACK" for t in answers))
-        self.assertIn("tape", answers[0]["text"])
+        # The fallback is the coach's non-answer, and since 2026-11-13 it carries no echo phrase: the old
+        # "We'll look at the tape on that one." re-taught the phrase the de-stocking removed from the guidance
+        # (VOICE_REGISTER_AND_FACT_GATE_PLAN §2.3).
+        self.assertEqual(answers[0]["text"], press_agents.COACH_NON_ANSWER)
+        self.assertNotIn("tape", answers[0]["text"])
 
     def test_user_session_waits_and_resumes(self):
         cid = self.conference(attendees=("beat_car", "nat_1"), controller="USER", patience=None)
