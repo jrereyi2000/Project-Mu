@@ -1,11 +1,17 @@
 """db/migrate.py: the migration ledger and runner (CLOSE_OUT_CHECKLIST P1-02/P1-03).
 
-Offline: discovery, ordering, checksums, the generated db/init_db.sql block, the transaction wrapper and the
-archive refusal. Integration (needs Postgres): a fresh db/init_db.sql build reports every migration applied,
-re-running apply is a no-op, and `madden_test` -- the fully-migrated database -- matches that fresh build
-object for object (P1-03).
+Offline: discovery, ordering, checksums, SQL normalization (comments and whitespace against a real change), the
+generated db/init_db.sql block, the transaction wrapper and the archive refusal. Integration (needs Postgres): a
+fresh db/init_db.sql build reports every migration applied, re-running apply is a no-op, and `madden_test` -- the
+fully-migrated database -- matches that fresh build object for object (P1-03); and a comment-only edit to an
+applied migration is `applied (comment changed)` and no longer blocks the next pending file, while a real SQL
+change still refuses (D4, `2027_02_30_fact_gate.sql`).
 """
+import hashlib
+import os
 import pathlib
+import shutil
+import subprocess
 
 import pytest
 
@@ -14,11 +20,58 @@ from db import migrate
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ADMIN = "host=localhost dbname=postgres user=postgres password=postgres connect_timeout=3"
 SCRATCH = "mu_scratch_migrate_ledger"
+DRIFT_SCRATCH = "mu_scratch_migrate_drift"
+needs_git = pytest.mark.skipif(not shutil.which("git"), reason="git is not installed")
+
+GIT_ENV = {**os.environ, "GIT_AUTHOR_NAME": "mu", "GIT_AUTHOR_EMAIL": "mu@example.invalid",
+           "GIT_COMMITTER_NAME": "mu", "GIT_COMMITTER_EMAIL": "mu@example.invalid",
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
 
 
 def _connect(name):
     import psycopg
     return psycopg.connect(f"host=localhost dbname={name} user=postgres password=postgres", autocommit=True)
+
+
+def _git_dir(tmp_path, files):
+    """A throwaway git repository holding `files` as one committed ("applied") version.
+
+    `db.migrate` recovers the applied text of a migration from its own git history (the ledger keeps the hash),
+    so a migrations directory outside this repository needs its own history for that."""
+    root = tmp_path / "repo"
+    root.mkdir()
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, env=GIT_ENV)
+
+    git("init", "-q")
+    for name, text in files.items():
+        (root / name).write_text(text)
+    git("add", ".")
+    git("commit", "-q", "-m", "the applied version")
+    return root
+
+
+def _lf_checksum(text):
+    return hashlib.sha256(text.encode().replace(b"\r\n", b"\n").replace(b"\r", b"\n")).hexdigest()
+
+
+class _LedgerConn:
+    """A stand-in for a connection answering only the two reads `applied_rows` makes."""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self._row = None
+
+    def execute(self, sql, params=()):
+        self._row = (1,) if "to_regclass" in sql else None
+        return self
+
+    def fetchone(self):
+        return self._row
+
+    def fetchall(self):
+        return self.rows
 
 
 # -------------------------------------------------------------------------------------------------- offline ---
@@ -41,6 +94,108 @@ def test_checksum_ignores_line_endings(tmp_path):
 def test_every_migration_has_a_checksum():
     for m in migrate.migrations():
         assert len(m["checksum"]) == 64 and int(m["checksum"], 16) >= 0
+
+
+# --- comments and whitespace are not a change ---------------------------------------------------------------
+
+def test_normalized_sql_ignores_comment_and_whitespace_changes():
+    base = "CREATE TABLE t (\n    id INT\n);\n"
+    variants = [
+        "-- a header comment\nCREATE TABLE t (\n    id INT\n);\n",
+        "CREATE   TABLE t (\r\n\t id INT );\n\n",
+        "/* a block comment */\nCREATE TABLE t ( /* inline */ id INT );\n",
+        "CREATE TABLE t (\n    id INT\n);\n-- a trailer comment that did not exist before\n",
+    ]
+    for variant in variants:
+        assert migrate.normalized_sql(variant) == migrate.normalized_sql(base), variant
+
+
+def test_normalized_sql_sees_a_single_changed_token():
+    assert migrate.normalized_sql("CREATE TABLE t (id INT);") != \
+        migrate.normalized_sql("CREATE TABLE t (id BIGINT);")
+    assert migrate.normalized_sql("SELECT 1;") != migrate.normalized_sql("SELECT 2;")
+    assert migrate.normalized_sql("-- DROP TABLE t;\nCREATE TABLE t (id INT);") != \
+        migrate.normalized_sql("DROP TABLE t;\nCREATE TABLE t (id INT);")
+
+
+def test_normalized_sql_keeps_quoted_text():
+    """A `--`, a `/* */` or a dollar-quoted body inside quotes is data, not a comment: a change there is real."""
+    assert migrate.normalized_sql("SELECT 'a -- b';") == migrate.normalized_sql("SELECT 'a -- b'; -- a note")
+    assert migrate.normalized_sql("SELECT 'a -- b';") != migrate.normalized_sql("SELECT 'a -- c';")
+    assert migrate.normalized_sql("SELECT 'it''s -- fine';") != migrate.normalized_sql("SELECT 'it''s';")
+    body = "CREATE FUNCTION f() RETURNS INT AS $$ SELECT 1; -- inner $$ LANGUAGE sql;"
+    assert migrate.normalized_sql(body) != migrate.normalized_sql(body.replace("inner", "changed"))
+    assert migrate.normalized_sql(body) == migrate.normalized_sql(body + "\n-- a note")
+    assert migrate.normalized_sql('SELECT "a -- b";') != migrate.normalized_sql('SELECT "a -- c";')
+
+
+def test_normalized_checksum_ignores_a_comment_only_edit(tmp_path):
+    original = tmp_path / "m.sql"
+    original.write_text("-- applied\nCREATE TABLE t (id INT);\n")
+    before = migrate.normalized_checksum(original)
+    original.write_text("-- edited after it was applied\nCREATE TABLE t (id INT);\n")
+    assert migrate.checksum(original) != _lf_checksum("-- applied\nCREATE TABLE t (id INT);\n")
+    assert migrate.normalized_checksum(original) == before
+
+
+def test_the_d4_comment_edit_to_2027_02_30_is_comment_only():
+    """D4 (`d7a0fdda`) corrected a comment on an applied migration. Its two committed versions have different
+    checksums and the same normalized SQL, which is what makes both databases report the version as
+    `applied (comment changed)` rather than drift."""
+    rel = "db/migrations/2027_02_30_fact_gate.sql"
+    revs = migrate._git("log", "--format=%H", "--", rel, cwd=ROOT)
+    if not revs:
+        pytest.skip("this checkout has no history for the migration")
+    versions = [blob.decode() for blob in
+                (migrate._git("show", f"{rev}:{rel}", cwd=ROOT) for rev in revs.decode().split()) if blob]
+    current = (ROOT / rel).read_text()
+    current_sum = migrate.checksum(ROOT / rel)
+    earlier = [v for v in versions if _lf_checksum(v) != current_sum
+               and migrate.normalized_sql(v) == migrate.normalized_sql(current)]
+    assert earlier, "the pre-D4 version of 2027_02_30 should normalize to the current file's SQL"
+
+
+def test_a_file_with_no_applied_version_is_still_drift(tmp_path):
+    """Without the applied text (no history to match the recorded checksum against) a checksum difference stays
+    drift: the tool never guesses that a change was cosmetic."""
+    path = tmp_path / "x.sql"
+    path.write_text("CREATE TABLE x (id INT);\n")
+    assert migrate.comment_only_change(path, "0" * 64) is False
+
+
+@needs_git
+def test_status_reports_the_comment_change_distinctly(tmp_path, monkeypatch):
+    """`status_of` gives a comment-only edit its own state, and a real edit stays drift."""
+    applied = {"2027_03_01_alpha.sql": "-- the applied comment\nCREATE TABLE alpha (id INT);\n",
+               "2027_03_02_beta.sql": "CREATE TABLE beta (id INT);\n",
+               "2027_03_03_gamma.sql": "CREATE TABLE gamma (id INT);\n"}
+    root = _git_dir(tmp_path, applied)
+    checksums = {name: migrate.checksum(root / name) for name in applied}
+    (root / "2027_03_01_alpha.sql").write_text("-- a comment added after it was applied\n"
+                                               "-- the applied comment\nCREATE TABLE alpha (id INT);\n")
+    (root / "2027_03_03_gamma.sql").write_text("CREATE TABLE gamma (id BIGINT);\n")
+    (root / "2027_03_04_delta.sql").write_text("CREATE TABLE delta (id INT);\n")
+    monkeypatch.setattr(migrate, "MIGRATIONS_DIR", root)
+    rows = [(migrate.version_of(name), name, sum_, None, "applied") for name, sum_ in checksums.items()]
+    state = {e["version"]: e["state"] for e in migrate.status_of(_LedgerConn(rows))}
+    assert state["2027_03_01_alpha"] == "applied (comment changed)"
+    assert state["2027_03_02_beta"] == "applied"
+    assert state["2027_03_03_gamma"] == "drift"
+    assert state["2027_03_04_delta"] == "pending"
+
+
+def test_the_comment_changed_state_has_its_own_name():
+    assert migrate.COMMENT_CHANGED == "applied (comment changed)"
+
+
+def test_status_output_names_the_comment_change(capsys):
+    entries = [{"filename": "2027_03_01_alpha.sql", "state": migrate.COMMENT_CHANGED, "source": "applied"},
+               {"filename": "2027_03_03_gamma.sql", "state": "drift", "source": "applied"}]
+    migrate._print_status("host=localhost dbname=madden_test user=postgres", entries)
+    out = capsys.readouterr().out
+    assert "1 applied (comment changed)" in out
+    assert "OK*  2027_03_01_alpha.sql (applied); comment changed since it was applied" in out
+    assert "DRIFT 2027_03_03_gamma.sql" in out
 
 
 def test_init_db_ledger_block_lists_every_migration_with_its_checksum():
@@ -134,6 +289,69 @@ def test_status_detects_checksum_drift_and_apply_refuses(fresh):
             for m in migrate.migrations():
                 conn.execute(f"INSERT INTO {migrate.LEDGER} (version, filename, checksum, source) "
                              f"VALUES (%s, %s, %s, 'init_db.sql')", (m["version"], m["filename"], m["checksum"]))
+
+
+@pytest.fixture
+def drift_db():
+    """An empty scratch database per test: each test runs its own files and the ledger it creates, so the two
+    cannot share a recorded version."""
+    import psycopg
+    try:
+        admin = psycopg.connect(ADMIN, autocommit=True)
+    except Exception:
+        pytest.skip("no Postgres")
+    admin.execute(f"DROP DATABASE IF EXISTS {DRIFT_SCRATCH} WITH (FORCE)")
+    admin.execute(f"CREATE DATABASE {DRIFT_SCRATCH}")
+    try:
+        with _connect(DRIFT_SCRATCH) as conn:
+            yield conn
+    finally:
+        admin.execute(f"DROP DATABASE IF EXISTS {DRIFT_SCRATCH} WITH (FORCE)")
+        admin.close()
+
+
+@pytest.mark.integration
+@needs_git
+def test_apply_proceeds_past_a_comment_only_edit(tmp_path, monkeypatch, drift_db):
+    """D4's shape: an applied file gains a comment line and a new file follows. `apply` records the new file
+    instead of refusing, and the ledger keeps the checksum the first file was applied with."""
+    root = _git_dir(tmp_path, {"2027_03_01_alpha.sql": "-- applied\nCREATE TABLE alpha (id INT);\n"})
+    applied_checksum = migrate.checksum(root / "2027_03_01_alpha.sql")
+    monkeypatch.setattr(migrate, "MIGRATIONS_DIR", root)
+    assert migrate.apply(drift_db) == ["2027_03_01_alpha"]
+    assert migrate.applied_rows(drift_db)["2027_03_01_alpha"]["checksum"] == applied_checksum
+
+    (root / "2027_03_01_alpha.sql").write_text("-- a comment added after it was applied\n"
+                                               "-- applied\nCREATE TABLE alpha (id INT);\n")
+    (root / "2027_03_02_beta.sql").write_text("CREATE TABLE beta (id INT);\n")
+    assert migrate.apply(drift_db) == ["2027_03_02_beta"]
+
+    rows = migrate.applied_rows(drift_db)
+    assert rows["2027_03_01_alpha"]["checksum"] == applied_checksum          # the ledger is not rewritten
+    assert rows["2027_03_02_beta"]["checksum"] == migrate.checksum(root / "2027_03_02_beta.sql")
+    state = {e["version"]: e["state"] for e in migrate.status_of(drift_db)}
+    assert state["2027_03_01_alpha"] == "applied (comment changed)"
+    assert state["2027_03_02_beta"] == "applied"
+    tables = {r[0] for r in drift_db.execute(
+        "SELECT tablename FROM pg_tables WHERE schemaname = 'public'").fetchall()}
+    assert {"alpha", "beta"} <= tables
+
+
+@pytest.mark.integration
+@needs_git
+def test_apply_still_refuses_a_real_change_to_an_applied_file(tmp_path, monkeypatch, drift_db):
+    root = _git_dir(tmp_path, {"2027_03_01_alpha.sql": "CREATE TABLE alpha (id INT);\n"})
+    monkeypatch.setattr(migrate, "MIGRATIONS_DIR", root)
+    assert migrate.apply(drift_db) == ["2027_03_01_alpha"]
+
+    (root / "2027_03_01_alpha.sql").write_text("CREATE TABLE alpha (id BIGINT);\n")
+    (root / "2027_03_02_beta.sql").write_text("CREATE TABLE beta (id INT);\n")
+    state = {e["version"]: e["state"] for e in migrate.status_of(drift_db)}
+    assert state["2027_03_01_alpha"] == "drift"
+    assert state["2027_03_02_beta"] == "pending"
+    with pytest.raises(migrate.MigrationError, match="different checksum"):
+        migrate.apply(drift_db)
+    assert "2027_03_02_beta" not in migrate.applied_rows(drift_db)
 
 
 @pytest.mark.integration

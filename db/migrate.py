@@ -15,9 +15,19 @@ Migrations are applied in filename order, each in its own transaction together w
 in `db/migrations/*.py` are data-fix modules, not schema migrations, and are run by hand as before, so they are
 not in the ledger.
 
+A checksum records the file as applied. A later edit that changes only comments or whitespace is not drift: its
+normalized SQL (comments stripped, whitespace folded, quoted text left alone) is the same as the applied
+version's, so `status` reports `applied (comment changed)` and `apply` moves on to the pending files instead of
+refusing the whole run. A real SQL change is still drift and still refuses. The ledger is never rewritten: the
+recorded checksum stays as it was applied. The ledger stores the hash and not the text (its columns are the
+contract every existing database already has), so the applied text is recovered from the file's own git history
+— a migration is committed before it is applied — and only a checksum-exact match counts; without that history
+(a shallow clone, no git, a file outside the repository) a checksum difference is drift, exactly as before.
+
 Commands (all take --dsn; DATABASE_URL is the default):
 
-    status                 what is applied, pending, or drifted (checksum changed since it was recorded)
+    status                 what is applied, applied with a comment-only change, pending, or drifted (checksum
+                           changed since it was recorded and the SQL changed with it)
     apply [--dry-run]      apply pending files in order, recording each
     baseline --confirm-head  record every file as applied on a database already at the head of the list
     diff --a DSN --b DSN   compare two databases' schemas object by object
@@ -26,9 +36,11 @@ Commands (all take --dsn; DATABASE_URL is the default):
 Refuses the frozen `madden_2036` archive. Exit 0 ok, 1 a schema/ledger problem, 2 bad input.
 """
 import argparse
+import functools
 import hashlib
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -38,6 +50,10 @@ INIT_DB = ROOT / "db" / "init_db.sql"
 LEDGER = "schema_migrations"
 DEFAULT_DSN = "host=localhost dbname=madden user=postgres password=postgres"
 REFUSED_DBS = {"madden_2036", "postgres", "template0", "template1"}
+
+APPLIED = "applied"
+COMMENT_CHANGED = "applied (comment changed)"
+APPLIED_HISTORY_LIMIT = 50
 
 BLOCK_START = "-- >>> MIGRATION LEDGER"
 BLOCK_END = "-- <<< MIGRATION LEDGER"
@@ -77,6 +93,136 @@ def checksum(path):
 def migrations():
     return [{"version": version_of(p), "filename": Path(p).name, "path": Path(p), "checksum": checksum(p)}
             for p in migration_files()]
+
+
+# --- is a checksum difference a real change? ---------------------------------------------------------------
+
+_DOLLAR_TAG = re.compile(r"\$\$|\$[A-Za-z_][A-Za-z0-9_]*\$")
+
+
+def _unix_newlines(text):
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def sql_without_comments(sql):
+    """`sql` with its `--` line comments and `/* */` block comments removed, quoted text left alone.
+
+    Quoted text is not comment territory: a `--` or `/*` inside a string literal, a dollar-quoted body or a
+    double-quoted identifier is data, and a change to it must read as a real change, so every quoted run is
+    copied through untouched (doubled quotes, and backslash escapes in an `E'…'` string, included)."""
+    out = []
+    i, n = 0, len(sql)
+    while i < n:
+        if sql.startswith("--", i):
+            end = sql.find("\n", i)
+            i = n if end < 0 else end          # keep the newline itself: whitespace folding handles it
+            continue
+        if sql.startswith("/*", i):
+            end = sql.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+            out.append(" ")
+            continue
+        ch = sql[i]
+        if ch == "'":
+            escapes = i > 0 and sql[i - 1] in "eE" and not (i > 1 and (sql[i - 2].isalnum() or sql[i - 2] == "_"))
+            j = i + 1
+            while j < n:
+                if escapes and sql[j] == "\\":
+                    j += 2
+                    continue
+                if sql[j] == "'":
+                    if j + 1 < n and sql[j + 1] == "'":
+                        j += 2
+                        continue
+                    j += 1
+                    break
+                j += 1
+            out.append(sql[i:j])
+            i = j
+            continue
+        if ch == '"':
+            j = i + 1
+            while j < n:
+                if sql[j] == '"':
+                    if j + 1 < n and sql[j + 1] == '"':
+                        j += 2
+                        continue
+                    j += 1
+                    break
+                j += 1
+            out.append(sql[i:j])
+            i = j
+            continue
+        if ch == "$":
+            tag = _DOLLAR_TAG.match(sql, i)
+            if tag:
+                end = sql.find(tag.group(0), tag.end())
+                if end >= 0:
+                    j = end + len(tag.group(0))
+                    out.append(sql[i:j])
+                    i = j
+                    continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def normalized_sql(text):
+    """What two versions of a migration have to agree on to say the same thing: comments gone, every run of
+    whitespace one space, ends trimmed."""
+    return re.sub(r"\s+", " ", sql_without_comments(_unix_newlines(text))).strip()
+
+
+def normalized_checksum(path):
+    """The hash of a file's normalized SQL (the recorded checksum is the hash of the file itself)."""
+    return hashlib.sha256(normalized_sql(Path(path).read_text()).encode()).hexdigest()
+
+
+def _git(*args, cwd):
+    try:
+        done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=False)
+    except (OSError, ValueError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+@functools.lru_cache(maxsize=256)
+def applied_sql(path, recorded_checksum):
+    """The version of a migration whose checksum the ledger recorded, or None.
+
+    The ledger keeps the hash and not the text, and its columns are the contract every database already has, so
+    the applied text is recovered from the file's own git history: a migration is committed before it is
+    applied, so the content behind a recorded checksum is a committed version of that path. Only a
+    checksum-exact match is accepted, so a working-tree edit that was never applied can never be taken for the
+    applied text; no history (a shallow clone, no git, a path outside the repository) gives no answer."""
+    path = Path(path)
+    root = _git("rev-parse", "--show-toplevel", cwd=path.parent)
+    if not root:
+        return None
+    root = Path(root.decode().strip())
+    try:
+        rel = path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return None
+    revs = _git("log", "--follow", "-n", str(APPLIED_HISTORY_LIMIT), "--format=%H", "--", rel, cwd=root)
+    if not revs:
+        return None
+    for rev in revs.decode().split():
+        blob = _git("show", f"{rev}:{rel}", cwd=root)
+        if blob is None:
+            continue
+        if hashlib.sha256(blob.replace(b"\r\n", b"\n").replace(b"\r", b"\n")).hexdigest() == recorded_checksum:
+            return blob.decode("utf-8", "replace")
+    return None
+
+
+def comment_only_change(path, recorded_checksum):
+    """True when the file's SQL is the applied version's, comments and whitespace aside: the recorded checksum
+    names the applied version (see `applied_sql`), and the two have to normalize to the same text."""
+    applied = applied_sql(Path(path), recorded_checksum)
+    if applied is None:
+        return False
+    return normalized_sql(applied) == normalized_sql(Path(path).read_text())
 
 
 # --- DSN --------------------------------------------------------------------------------------------------
@@ -126,7 +272,9 @@ def applied_rows(conn):
 
 
 def status_of(conn):
-    """One entry per migration: state is applied / pending / drift / unknown (ledger row, no file)."""
+    """One entry per migration: state is applied / applied (comment changed) / pending / drift / unknown (ledger
+    row, no file). A comment- or whitespace-only edit to an applied file is `COMMENT_CHANGED`, not `drift`: the
+    ledger's recorded checksum is unchanged and the SQL is the same."""
     known = applied_rows(conn)
     out = []
     for m in migrations():
@@ -134,9 +282,9 @@ def status_of(conn):
         if row is None:
             state = "pending"
         elif row["checksum"] != m["checksum"]:
-            state = "drift"
+            state = COMMENT_CHANGED if comment_only_change(m["path"], row["checksum"]) else "drift"
         else:
-            state = "applied"
+            state = APPLIED
         out.append({**m, "state": state, "source": (row or {}).get("source")})
     for version, row in known.items():
         out.append({"version": version, "filename": row["filename"], "checksum": row["checksum"],
@@ -168,7 +316,9 @@ def apply_migration(conn, m):
 
 def apply(conn, dry_run=False, only=None):
     """Apply pending migrations in order. Returns the versions applied (or that would be, with dry_run). A `only`
-    filter that names no migration is an error, and drift is reported for every file, filtered or not."""
+    filter that names no migration is an error, and drift is reported for every file, filtered or not. A comment-
+    or whitespace-only change to an applied file is not drift: its ledger checksum stays as it was applied and
+    the run moves on to the pending files."""
     ensure_ledger(conn)
     known = applied_rows(conn)
     files = migrations()
@@ -177,7 +327,8 @@ def apply(conn, dry_run=False, only=None):
     todo = []
     for m in files:
         row = known.get(m["version"])
-        if row is not None and row["checksum"] != m["checksum"]:
+        if row is not None and row["checksum"] != m["checksum"] \
+                and not comment_only_change(m["path"], row["checksum"]):
             raise MigrationError(f"{m['filename']} was recorded with a different checksum; its file changed "
                                  f"after it was applied")
         if only and m["version"] != only and m["filename"] != only:
@@ -336,15 +487,18 @@ def _connect(dsn):
 
 
 def _print_status(dsn, entries):
-    applied = sum(1 for e in entries if e["state"] == "applied")
-    print(f"{dbname_of(dsn) or dsn}: {applied} applied, "
+    applied = sum(1 for e in entries if e["state"] == APPLIED)
+    comments = sum(1 for e in entries if e["state"] == COMMENT_CHANGED)
+    print(f"{dbname_of(dsn) or dsn}: {applied} applied, {comments} applied (comment changed), "
           f"{sum(1 for e in entries if e['state'] == 'pending')} pending, "
           f"{sum(1 for e in entries if e['state'] == 'drift')} drifted, "
           f"{sum(1 for e in entries if e['state'] == 'unknown')} in ledger only")
     for e in entries:
-        mark = {"applied": "ok  ", "pending": "PEND", "drift": "DRIFT", "unknown": "??  "}[e["state"]]
+        mark = {APPLIED: "ok  ", COMMENT_CHANGED: "OK* ", "pending": "PEND", "drift": "DRIFT",
+                "unknown": "??  "}[e["state"]]
         source = f" ({e['source']})" if e.get("source") else ""
-        print(f"  {mark} {e['filename']}{source}")
+        note = "; comment changed since it was applied" if e["state"] == COMMENT_CHANGED else ""
+        print(f"  {mark} {e['filename']}{source}{note}")
 
 
 def main(argv=None):
@@ -400,6 +554,10 @@ def main(argv=None):
                 done = apply(conn, dry_run=args.dry_run, only=args.file)
                 verb = "would apply" if args.dry_run else "applied"
                 print(f"{verb} {len(done)} migration(s)" + (":\n  " + "\n  ".join(done) if done else " (no-op)"))
+                stale = [e["filename"] for e in status_of(conn) if e["state"] == COMMENT_CHANGED]
+                if stale:
+                    print(f"note: {len(stale)} applied migration(s) changed in comments or whitespace only since "
+                          f"they were applied (not drift, does not block apply): {', '.join(stale)}")
                 return 0
             if args.cmd == "baseline":
                 if not args.confirm_head:
