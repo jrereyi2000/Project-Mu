@@ -239,7 +239,19 @@ class Pilot:
             self.stop(f"Space on {self.screen} outside confirm_on", Forbidden)
         if os.environ.get("MU_PILOT_TRACE"):
             print(f"[trace] press {name} hold={hold} times={times} on {self.screen}", flush=True)
-        self._call(["key", "--name", name, "--hold", str(hold), "--times", str(times)])
+        cmd = ["key", "--name", name, "--hold", str(hold), "--times", str(times)]
+        if name == self.key_name("select"):
+            # The confirming key is never re-sent: the driver retries a press whose window vanished
+            # and came back, and that means a load or a mode switch, so the screen this Space was
+            # meant for is not the one it would land on (audit-11 F3).
+            cmd.append("--no-window-retry")
+        out = self._call(cmd)
+        if out.get("window_retries"):
+            # A cursor press that was retried did land on a re-created window: this pilot's idea of
+            # the screen and of the highlight are both stale, so re-read before the next action.
+            self.screen = None
+            self.cursor = None
+            self.look()
         if self.cursor is not None and spec.get("highlight") == "ocr_order":
             fwd, back = self._nav_keys(spec)
             n = len(spec.get("options") or [])

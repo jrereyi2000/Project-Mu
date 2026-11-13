@@ -26,6 +26,9 @@ Safety rules (spike P-a, plan R8):
   Madden27.exe was alive the next moment, 2026-11-13). ``wait_for_window`` re-enumerates for
   ``WINDOW_RETRY_S``, re-shows a hidden game window first, and ``key`` retries an unsent press up to
   ``KEY_WINDOW_ATTEMPTS`` times — both bounded, and the error is the old one when the budget runs out.
+  **One press has one deadline** (``KEY_DEADLINE_S`` 40 s, audit-11 F2): every retry shares it, so a
+  key cannot run past ``win.call``'s 60 s wrapper timeout, and ``--no-window-retry`` sends once (the
+  pilot uses it for Space, because a re-created window means a screen nobody classified).
 
 This module imports nothing from the repo; it is run as a script by file path.
 """
@@ -63,6 +66,12 @@ FOCUS_SETTLE_S = 1.5
 WINDOW_RETRY_S = 1.5
 WINDOW_RETRY_INTERVAL_S = 0.25
 KEY_WINDOW_ATTEMPTS = 3
+# One deadline for a whole press, retries included (audit-11 F2). Each retry used to be a fresh
+# `ensure_foreground` with its own 20 s focus budget, up to 4.5 s of focus overshoot and 1.5 s of
+# window wait, so one `key` could take ~78 s — past `win.call`'s 60 s kill, which then reported a
+# Stuck stop on the WSL side while the Windows side was still working. 40 s leaves the caller's
+# wrapper 20 s of room.
+KEY_DEADLINE_S = 40.0
 MAX_TIMES = 100
 MAX_HOLD_S = 10.0
 SMALL_WIDTH = 960
@@ -245,15 +254,18 @@ def raise_window(title_re: str) -> dict | None:
     return None
 
 
-def wait_for_window(title_re: str, wait_s: float = WINDOW_RETRY_S) -> dict:
+def wait_for_window(title_re: str, wait_s: float = WINDOW_RETRY_S, deadline: float | None = None) -> dict:
     """``find_window``, re-enumerating while the window is missing — bounded by ``wait_s``.
 
     A hidden game window is re-shown once before re-enumerating; a minimised one still matches
     (``IsWindowVisible`` is true) and ``ensure_foreground`` restores it on the normal focus path.
     Every other error — elevated, or any later refusal — propagates untouched, and when the budget
     runs out the AgentError is exactly the one ``find_window`` raises, so a caller hands back as it
-    did before this retry existed."""
+    did before this retry existed. ``deadline`` shrinks the budget to what a whole press has left
+    (audit-11 F2), never lengthens it."""
     end = time.monotonic() + wait_s
+    if deadline is not None:
+        end = min(end, deadline)
     raised = False
     while True:
         try:
@@ -309,23 +321,33 @@ def focus_window(hwnd: int) -> bool:
     return win32gui.GetForegroundWindow() == hwnd
 
 
-def ensure_foreground(title_re: str, wait_s: float = 20.0) -> dict:
+def ensure_foreground(title_re: str, wait_s: float = 20.0, deadline: float | None = None) -> dict:
     """Find the window and make sure it's in front, refocusing until it is or `wait_s` passes.
 
     A person switching to another window for a moment is normal (JR talks to the agent while a
     run is going) and must not end the job; only a window that stays away for `wait_s` raises.
     A window that is missing entirely is waited for briefly first (`wait_for_window`): it can be
     re-created or re-shown for an instant mid-run. Returns the fresh window info (its rect changes
-    after a restore)."""
+    after a restore).
+
+    `deadline` is the whole press's own end (audit-11 F2): the focus wait is clamped to it, and a
+    window that vanishes while refocusing is waited for within it too, so one call cannot run past
+    the budget the caller set.
+    """
     end = time.monotonic() + wait_s
-    w = wait_for_window(title_re)
+    if deadline is not None:
+        end = min(end, deadline)
+    w = wait_for_window(title_re, deadline=deadline)
     while True:
         if abort_requested():
             raise AgentError("abort: top-left corner or right mouse button held", window=w, aborted=True)
         if w["foreground"] and not w["minimized"]:
             return w
         focus_window(w["hwnd"])
-        w = find_window(title_re)
+        # A window that vanishes while it is being refocused is waited for inside the same budget
+        # (F5): `find_window` alone failed at once where the window was back half a second later.
+        w = wait_for_window(title_re, wait_s=min(WINDOW_RETRY_S, max(0.0, end - time.monotonic())),
+                            deadline=deadline)
         if w["foreground"] and not w["minimized"]:
             return w
         if time.monotonic() >= end:
@@ -489,15 +511,20 @@ def cmd_key(a) -> dict:
         raise AgentError(f"--times must be 1..{MAX_TIMES}")
     if not 0 <= a.hold <= MAX_HOLD_S or a.gap < 0:
         raise AgentError(f"--hold must be 0..{MAX_HOLD_S} s and --gap >= 0")
+    attempts = 1 if getattr(a, "no_window_retry", False) else KEY_WINDOW_ATTEMPTS
     sent = 0
     retries = 0
     for i in range(a.times):
         if abort_requested():
             raise AgentError("abort: top-left corner or right mouse button held", sent=sent, aborted=True)
         error: AgentError | None = None
-        for attempt in range(KEY_WINDOW_ATTEMPTS):
+        # One deadline for the whole press (audit-11 F2): every retry shares it, so a press cannot
+        # run past it — the retry used to be a fresh 20 s focus budget each time, and three of those
+        # outlasted `win.call`'s 60 s wrapper timeout.
+        deadline = time.monotonic() + KEY_DEADLINE_S
+        for attempt in range(attempts):
             try:
-                ensure_foreground(a.title)
+                ensure_foreground(a.title, deadline=deadline)
                 error = None
                 break
             except AgentError as e:
@@ -505,8 +532,10 @@ def cmd_key(a) -> dict:
                 # Only a window that has vanished earns another attempt: no key was sent, so a retry
                 # cannot double-press, and the window is back a moment later in the P4-06 case.
                 # Every other refusal (abort, elevated, never foreground) is the caller's answer.
-                if not e.window_missing or attempt + 1 >= KEY_WINDOW_ATTEMPTS:
+                if not e.window_missing or attempt + 1 >= attempts:
                     break
+                if time.monotonic() >= deadline:
+                    break                       # out of time: hand back rather than press late
                 retries += 1
         if error is not None:
             raise AgentError(f"not sending {name!r}: {error}", sent=sent, window_retries=retries,
@@ -635,6 +664,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--times", type=int, default=1)
     s.add_argument("--gap", type=float, default=0.4)
     s.add_argument("--title", default=MADDEN_TITLE)
+    s.add_argument("--no-window-retry", action="store_true", dest="no_window_retry",
+                   help="send once: a press that moves the game on (Space) is never re-sent onto a "
+                        "window that was re-created under it, because the screen it lands on was "
+                        "never classified")
     s.set_defaults(fn=cmd_key)
     s = sub.add_parser("record")
     s.add_argument("--title", default=MADDEN_TITLE)

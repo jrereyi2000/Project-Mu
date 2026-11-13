@@ -597,3 +597,121 @@ def test_kill_graceful_closes_the_window_without_force(agent, capsys, monkeypatc
     seen.clear()
     _run(agent, capsys, ["kill", "--name", "Madden27.exe"])
     assert seen == [["taskkill", "/PID", "4242", "/F"]]
+
+
+# ---------------------------------------------------------------- audit-11 F2/F3/F5 (07638d25)
+def _timeline(agent, monkeypatch, *, missing=(), focus_cost=1.0, foreground_at=None, step=0.01):
+    """A fake agent clock on a timeline: the window is missing inside each `(a, b)` of `missing`,
+    focus costs `focus_cost`, and it becomes the foreground window at `foreground_at` (never, when
+    None). Returns the clock, the sent keys and every find_window call's time."""
+    clock = {"now": 0.0}
+    state = {"sent": [], "calls": []}
+
+    def sleep(seconds):
+        clock["now"] += max(float(seconds), step)
+
+    monkeypatch.setattr(agent, "time", types.SimpleNamespace(sleep=sleep,
+                                                             monotonic=lambda: clock["now"]))
+
+    def find_window(title_re):
+        state["calls"].append(clock["now"])
+        if any(a <= clock["now"] < b for a, b in missing):
+            raise agent.AgentError(f"no window matches {title_re!r}", window_missing=True)
+        return _window(foreground=foreground_at is not None and clock["now"] >= foreground_at)
+
+    def focus_window(hwnd):
+        clock["now"] += focus_cost
+        return False
+
+    monkeypatch.setattr(agent, "find_window", find_window)
+    monkeypatch.setattr(agent, "focus_window", focus_window)
+    monkeypatch.setattr(agent, "send_scan", lambda name, hold: state["sent"].append(name))
+    monkeypatch.setattr(agent, "in_abort_corner", lambda: False)
+    monkeypatch.setattr(agent, "raise_window", lambda title_re: None)
+    return clock, state
+
+
+def test_one_press_has_one_deadline_however_many_window_retries(agent, capsys, monkeypatch):
+    """F2: each retry used to be a fresh `ensure_foreground`, so a window that vanished late in
+    every focus wait stretched one `key` to ~3 × 20 s — past `win.call`'s 60 s kill, which turns
+    into a Stuck stop while the Windows side is still working. Now every attempt shares
+    `KEY_DEADLINE_S`, and no key is sent when the window never comes forward."""
+    clock, state = _timeline(agent, monkeypatch, missing=[(19.5, 21.0), (39.5, 41.0), (59.5, 61.0)])
+    code, res = _run(agent, capsys, ["key", "--name", "down"])
+    assert code == 1 and res["ok"] is False and res["sent"] == 0
+    assert state["sent"] == []
+    assert clock["now"] <= agent.KEY_DEADLINE_S + 2, clock["now"]      # ~40 s, not ~60
+    assert res["window_retries"] >= 1                                   # it really did retry
+
+
+def test_a_window_that_comes_forward_inside_the_deadline_still_gets_its_press(agent, capsys, monkeypatch):
+    """The deadline is a bound, not a reason to give up: a window back at 24 s on a press that
+    started at 0 has 16 s left, so the press goes out."""
+    clock, state = _timeline(agent, monkeypatch, missing=[(19.5, 21.0)], foreground_at=24.0)
+    code, res = _run(agent, capsys, ["key", "--name", "down"])
+    assert code == 0 and res["sent"] == 1 and state["sent"] == ["down"], res
+    assert clock["now"] < agent.KEY_DEADLINE_S
+
+
+def test_a_window_that_comes_back_after_the_deadline_gets_no_key(agent, capsys, monkeypatch):
+    """F2's twin: past the deadline the press is gone — the screen it was meant for is not the one
+    it would land on, so the caller gets the old error instead of a late key."""
+    clock, state = _timeline(agent, monkeypatch, missing=[(0.0, 45.0)], foreground_at=45.0)
+    code, res = _run(agent, capsys, ["key", "--name", "down"])
+    assert code == 1 and state["sent"] == []
+    assert clock["now"] <= agent.KEY_DEADLINE_S + 2, clock["now"]
+    assert "no window matches" in res["error"]
+
+
+def test_the_attempt_count_and_the_deadline_are_pinned(agent):
+    """M2: the retry count and the time bound are literals, not the constant compared with itself."""
+    assert agent.KEY_WINDOW_ATTEMPTS == 3
+    assert agent.KEY_DEADLINE_S == 40.0
+    assert agent.WINDOW_RETRY_S == 1.5
+
+
+def test_no_window_retry_sends_once_and_hands_back_at_once(agent, capsys, monkeypatch):
+    """F3: Space is never re-sent onto a window re-created under it — the screen it lands on was
+    never classified. `--no-window-retry` gives the caller that, and the old error."""
+    clock, state = _timeline(agent, monkeypatch, missing=[(0.0, 1e9)])
+    code, res = _run(agent, capsys, ["key", "--name", "space", "--no-window-retry"])
+    assert code == 1 and state["sent"] == [] and res["sent"] == 0
+    assert res["window_retries"] == 0
+    assert clock["now"] <= agent.WINDOW_RETRY_S + 1, clock["now"]   # one wait, no retries
+
+
+def test_find_window_marks_a_missing_game_window_and_refuses_an_elevated_one(agent, monkeypatch):
+    """M1: the retry only fires on `window_missing`, and the flag comes from the real
+    `find_window`, which every retry test stubs — so a mutant that drops the flag runs unnoticed."""
+    monkeypatch.setattr(agent, "list_windows", lambda t: [])
+    with pytest.raises(agent.AgentError) as missing:
+        agent.find_window("Madden NFL 27")
+    assert missing.value.window_missing is True
+
+    manager = {**_window(), "hwnd": 11, "title": "Frosty Mod Manager (Madden NFL 27\u2122)",
+               "exe": "MMCModManager.exe"}
+    monkeypatch.setattr(agent, "list_windows", lambda t: [manager])
+    with pytest.raises(agent.AgentError) as other:
+        agent.find_window("Madden NFL 27")
+    assert other.value.window_missing is True          # another program's window is "no window yet"
+
+    monkeypatch.setattr(agent, "list_windows", lambda t: [_window(elevated=True)])
+    with pytest.raises(agent.AgentError) as elevated:
+        agent.find_window("Madden NFL 27")
+    assert not elevated.value.window_missing           # elevated is the caller's answer, not a retry
+
+
+def test_hidden_windows_ignores_a_manager_window_titled_exactly_like_the_game(agent, monkeypatch):
+    """M4: the exe filter is what keeps another program's hidden window out, not its title — which
+    the whole test suite happens to spell differently from the game's."""
+    frames = {5: ("Madden NFL 27", False), 6: ("Madden NFL 27", False)}
+    monkeypatch.setattr(agent.win32gui, "EnumWindows",
+                        lambda cb, arg: [cb(h, arg) for h in frames], raising=False)
+    monkeypatch.setattr(agent.win32gui, "GetWindowText", lambda h: frames[h][0], raising=False)
+    monkeypatch.setattr(agent.win32gui, "IsWindowVisible", lambda h: frames[h][1], raising=False)
+    monkeypatch.setattr(agent.win32gui, "IsIconic", lambda h: False, raising=False)
+    monkeypatch.setattr(agent.win32process, "GetWindowThreadProcessId", lambda h: (0, 1000 + h), raising=False)
+    monkeypatch.setattr(agent, "exe_name", lambda pid: {1005: "Madden27.exe",
+                                                        1006: "MMCModManager.exe"}.get(pid))
+    monkeypatch.setattr(agent, "elevated", lambda pid: False)
+    assert [w["hwnd"] for w in agent.hidden_windows("^Madden NFL 27$")] == [5]

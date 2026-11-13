@@ -1140,3 +1140,61 @@ def test_the_new_boot_and_resume_dialogs_are_catalogued():
                                 "RESUME", "DELETE", "SELECT", "BACK"]), CAT)
     assert resume == "RESUME_GAME_PROMPT"
     assert s["RESUME_GAME_PROMPT"]["confirm_ok"] == []      # neither RESUME nor DELETE by a job
+
+
+# ---------------------------------------------------------------- audit-11 F3 (07638d25)
+class RetriedWindow(FakeMadden):
+    """Reports the driver's own `window_retries`, and counts how often it is asked to look."""
+
+    def __init__(self, *args, retries_on=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.retries_on = list(retries_on)
+        self.looks = 0
+
+    def call(self, cmd):
+        out = super().call(cmd)
+        if cmd[0] == "look":
+            self.looks += 1
+        if cmd[0] == "key" and self.retries_on:
+            out = {**out, "window_retries": self.retries_on.pop(0)}
+        return out
+
+
+def test_a_retried_cursor_press_re_reads_the_screen_and_drops_the_cursor(tmp_path):
+    """F3: a retried press lands on a window that was re-created under it — a load or a mode
+    switch — so the screen and the highlight the pilot holds are stale. It looks again before the
+    next action, and the cursor it never re-read is gone (a stale cursor would authorize the next
+    arrow from the wrong row)."""
+    fake = RetriedWindow("HUB_GAMEDAY", retries_on=[1])
+    pilot = make_pilot(tmp_path, fake)
+    pilot.look()
+    pilot.cursor = 1
+    fake.go("HUB_WEEKLY")                     # the re-created window is a different screen
+    before = fake.looks
+    pilot.press("right")
+    assert fake.looks == before + 1           # it looked again on its own
+    assert pilot.screen == "HUB_WEEKLY"       # the fresh read, not the pre-press guess
+    assert pilot.cursor is None               # no stale highlight survives a retry
+
+
+def test_space_is_never_retried_by_the_driver(tmp_path):
+    """F3: the confirming key carries `--no-window-retry`, because Space on a re-created window
+    would land on a screen nobody classified."""
+    fake = RetriedWindow("HUB_GAMEDAY")
+    pilot = make_pilot(tmp_path, fake)
+    pilot.look()
+    pilot.highlight("ADVANCE WEEK")
+    pilot.confirm_on("HUB_GAMEDAY", "ADVANCE WEEK")
+    keys = [c for c in fake.calls if c[0] == "key"]
+    assert keys and "--no-window-retry" in keys[-1], keys
+
+
+def test_an_unretried_cursor_press_leaves_the_screen_alone(tmp_path):
+    """The guard: with no `window_retries` nothing is re-read and the cursor survives."""
+    fake = RetriedWindow("HUB_GAMEDAY")
+    pilot = make_pilot(tmp_path, fake)
+    pilot.look()
+    pilot.cursor = 1
+    before = fake.looks
+    pilot.press("right")
+    assert fake.looks == before and pilot.cursor == 1
