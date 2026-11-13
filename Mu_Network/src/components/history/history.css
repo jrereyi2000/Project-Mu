@@ -176,7 +176,7 @@
 /* Career milestones (MilestoneWatch) */
 .rb-ms-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
 .rb-ms h3 { margin: 4px 0 6px; font: 700 var(--fs-10) var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
-.rb-ms h3 small { margin-left: 6px; color: var(--gray-300); }
+.rb-ms h3 small { margin-left: 6px; color: var(--text-muted); font-size: var(--fs-10); }
 .rb-ms li { padding: 9px 0; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) auto; gap: 4px 12px; align-items: center; }
 .rb-ms li.first { background: linear-gradient(90deg, #fff4f5, transparent 70%); }
 .rb-ms-who { min-width: 0; display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-12); font-weight: 650; }

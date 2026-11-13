@@ -76,7 +76,8 @@
 }
 
 /* Transactions timeline */
-.fo-chips button i { margin-left: 4px; font-style: normal; opacity: .6; }
+.fo-chips button i { margin-left: 4px; font-style: normal; color: var(--ink); opacity: .6; }
+.fo-chips button.active i { color: inherit; }
 .fo-timeline { margin: 0; padding: 0; list-style: none; border-top: 3px solid var(--ink); }
 .fo-timeline > li { display: grid; grid-template-columns: 110px 1fr; border-bottom: 1px solid var(--gray-100); background: var(--white); }
 .fo-timeline h3 { margin: 0; padding: 20px 18px; color: var(--text-muted); font: 700 var(--fs-10) var(--font-mono); letter-spacing: .08em; text-transform: uppercase; border-right: 1px solid var(--gray-100); }

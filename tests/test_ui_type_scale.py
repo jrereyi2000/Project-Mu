@@ -17,7 +17,10 @@ Rules:
 The last test is the one browser check: it runs `tools/ui_layout_check.mjs --selftest`, which puts
 known fixtures through the tool's real `measurePage` in Chromium (no site, no database) and fails
 when the collector misses painted text or misreads painted contrast
-(`data/audit_reports/audit-codex/ui-plan.md` F1/F2). It skips when Playwright cannot be resolved;
+(`data/audit_reports/audit-codex/ui-plan.md` F1/F2, and `audit-cp`'s N1/N2 on
+`ui-measure-af847f2.md`): a translucent backdrop is composited over the layers behind it, a faded
+group that paints its own backdrop fades text and backdrop together, and a `<select>`'s displayed
+value is measured. It skips when Playwright cannot be resolved;
 point `MU_PLAYWRIGHT_NODE_PATH` at a `node_modules` that has it (and run `npx playwright install
 chromium` once) to run it.
 
@@ -373,3 +376,23 @@ def test_layout_check_measures_painted_text_runs(tmp_path):
     assert 4.49 <= edge["worst"]["ratioExact"] < 4.5, output
     assert fixtures["brand-chip-excluded"]["measured"]["brandLeaves"] == 1, output
     assert fixtures["brand-chip-excluded"]["measured"]["contrastFailures"] == 0, output
+
+    # N1 (audit-cp, ui-measure-af847f2.md): a translucent backdrop is composited over the layers
+    # behind it and a faded group fades the text *and* its own backdrop. Each fixture is a pair
+    # the raw colours pass (4.54 / 5.41 / 5.28) and the painted pair fails, so none may pass.
+    for name, low, high in (
+        ("backdrop-alpha-090-over-black", 3.55, 3.7),
+        ("backdrop-alpha-086-over-black", 3.85, 4.0),
+        ("faded-group-paints-backdrop", 3.9, 4.05),
+    ):
+        measured = fixtures[name]["measured"]
+        assert measured["contrastFailures"] == 1, f"{name}: painted contrast not caught\n{output}"
+        exact = measured["worst"]["ratioExact"]
+        assert low <= exact <= high, f"{name}: worst {exact}, expected {low}–{high}\n{output}"
+
+    # N2 (same report): a closed <select> paints its selected option, whose text node has no box
+    # of its own. The displayed value is one measured run, sized and coloured by the select.
+    select = fixtures["select-displayed-value"]["measured"]
+    assert select["leaves"] == 1, f"the select's displayed value was not measured\n{output}"
+    assert select["underTen"] == 1, f"the 8px select value was not caught\n{output}"
+    assert select["contrastFailures"] == 1, f"the low-contrast select value was not caught\n{output}"

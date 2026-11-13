@@ -16,16 +16,19 @@
  *     nodes are walked with a TreeWalker and each run is sized and coloured by its parent's
  *     computed style and Range rects. Direct text beside a child element and one-character text
  *     (a score, a count, a rank) are text like any other, and each run is counted once.
- *   - Contrast is the *painted* pair, never the raw computed RGB: the text colour's own alpha is
- *     composited over the resolved backdrop, and the product of the computed `opacity` of the
- *     text's ancestors fades it toward that same backdrop. (Exact where the faded group paints no
- *     backdrop of its own, which is the ordinary case.)
+ *   - Contrast is the *painted* pair, never the raw computed RGB: the glyph and the backdrop beside
+ *     it are built the way the browser paints them, element by element from the text outward.
+ *     Every background layer is composited over the ones behind it (so a `rgba()` backdrop is
+ *     never treated as solid), and each element's computed `opacity` multiplies the *coverage* of
+ *     the group it renders — a group is composited as a whole — so a faded group that paints its
+ *     own backdrop fades the text and that backdrop together.
  *   - Classification uses the unrounded contrast; the ratio is rounded to two decimals only when
  *     it is presented, so a raw 4.499 is a failure and never a pass.
  *   - Excluded from contrast: everything inside `.ticker`, disabled controls (`:disabled`,
  *     `[aria-disabled="true"]`), `[aria-hidden="true"]` and their descendants, and runs whose
- *     effective background cannot be resolved to a solid colour with alpha >= 0.85. Those are
- *     reported as `unmeasurable`, never as failures.
+ *     painted stack cannot be resolved: a gradient or image background anywhere behind the text,
+ *     or a stack that never reaches an opaque layer. Those are reported as `unmeasurable`, never
+ *     as failures. Text whose colour paints no glyphs (`color: transparent`) is not measured.
  *   - Brand chips are reported separately as `brand`, never failures by default and failures under
  *     `--strict`: a leaf whose computed colour is white or near-white (all channels >= 240) and
  *     whose effective background matches the element's own computed `--team-color` (hex, within
@@ -280,41 +283,43 @@ function measurePage() {
     return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
   };
   const round2 = (v) => Math.round(v * 100) / 100;
-  // `over` painted at `alpha` onto `under`, channel by channel.
-  const over = (fgrgb, alpha, under) => fgrgb.map((c, i) => c * alpha + under[i] * (1 - alpha));
-  // What is left of `painted` after `opacity` fades it toward the backdrop behind it.
-  const fade = (painted, backdrop, opacity) =>
-    painted.map((c, i) => c * opacity + backdrop[i] * (1 - opacity));
-
-  // The painted foreground over `bg`: the text colour's own alpha composited first, then the
-  // product of the computed opacity of the text's ancestors. Null when a computed opacity is
-  // not a number (defensive: a stylesheet could hold junk).
-  const paintedForeground = (el, fg, bg) => {
-    let opacity = 1;
-    for (let p = el; p; p = p.parentElement) {
-      const o = parseFloat(getComputedStyle(p).opacity || "1");
-      if (!Number.isFinite(o)) return null;
-      opacity *= o;
-    }
-    opacity = Math.min(Math.max(opacity, 0), 1);
-    const composited = over(fg.rgb, fg.a, bg);
-    return opacity === 1 ? composited : fade(composited, bg, opacity);
+  // Source-over: `top` painted onto `under`. Both are {rgb, a}; the result keeps the composite
+  // alpha and un-premultiplies its colour, so a translucent layer is never treated as solid.
+  const over = (top, under) => {
+    const a = top.a + under.a * (1 - top.a);
+    if (a <= 0) return { rgb: [0, 0, 0], a: 0 };
+    const rgb = top.rgb.map(
+      (c, i) => (c * top.a + under.rgb[i] * under.a * (1 - top.a)) / a,
+    );
+    return { rgb, a };
   };
 
-  // A solid backdrop at alpha >= 0.85, or null when the backdrop is a gradient/image,
-  // a semi-transparent paint, or otherwise not resolvable.
-  const background = (el) => {
+  // The painted text colour and the painted backdrop beside it, as the pair the gate compares.
+  // Walked from the text outward: each element's background layer goes *under* what is already
+  // accumulated, then that element's `opacity` scales the coverage of the group it renders (a
+  // group is composited as a whole, so its opacity multiplies alpha, not just colour). That makes
+  // a translucent backdrop, a faded group that paints its own backdrop, and an ordinary opaque
+  // stack all come out as painted. Null when the stack cannot be resolved: a gradient or image
+  // background anywhere behind the text, a non-numeric opacity, or no opaque layer at all.
+  const paintedPair = (el, fg) => {
+    let text = { rgb: fg.rgb, a: fg.a };
+    let backdrop = { rgb: [0, 0, 0], a: 0 };
     for (let p = el; p; p = p.parentElement) {
       const cs = getComputedStyle(p);
       if (cs.backgroundImage && cs.backgroundImage !== "none") return null;
-      const c = parseColor(cs.backgroundColor);
-      if (!c) continue;
-      if (c.a >= 0.85) return c.rgb;
-      if (c.a > 0) return null;
-      // alpha 0 paints nothing: keep walking to the ancestor that does.
+      const opacity = parseFloat(cs.opacity || "1");
+      if (!Number.isFinite(opacity)) return null;
+      const layer = parseColor(cs.backgroundColor);
+      if (layer && layer.a > 0) {
+        text = over(text, layer);
+        backdrop = over(backdrop, layer);
+      }
+      text = { rgb: text.rgb, a: text.a * opacity };
+      backdrop = { rgb: backdrop.rgb, a: backdrop.a * opacity };
+      if (backdrop.a >= 1) break; // opaque behind the text: nothing further out can change it
     }
-    const bodyBg = parseColor(getComputedStyle(document.body).backgroundColor);
-    return bodyBg && bodyBg.a >= 0.85 ? bodyBg.rgb : null;
+    if (backdrop.a < 1) return null;
+    return { text: text.rgb, bg: backdrop.rgb };
   };
 
   const selectorFor = (el) => {
@@ -388,6 +393,35 @@ function measurePage() {
   // node in document order, so a parent's own text and a child's text are separate runs and no
   // descendant text is counted twice.
   const runs = [];
+  // One run: its size, its painted contrast, and the classifications that keep it out of the gate.
+  const measureRun = (el, text) => {
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden") return;
+    const fs = parseFloat(cs.fontSize);
+    if (!Number.isFinite(fs) || fs <= 0) return;
+    // Effectively invisible text (opacity under 0.2 anywhere in the chain) is not painted text
+    // and is not measured; anything above it is measured *as painted*, opacity included.
+    let chainOpacity = 1;
+    for (let p = el; p; p = p.parentElement) {
+      const o = parseFloat(getComputedStyle(p).opacity || "1");
+      if (!Number.isFinite(o)) return;
+      chainOpacity *= o;
+    }
+    if (chainOpacity < 0.2) return;
+    const fg = parseColor(cs.color);
+    if (!fg || fg.a === 0) return; // a transparent colour paints no glyphs
+    const pair = paintedPair(el, fg);
+    const excluded = contrastExcluded(el);
+    runs.push({
+      fs,
+      ratio: pair ? contrast(pair.text, pair.bg) : null,
+      text: text.slice(0, 60),
+      selector: selectorFor(el),
+      excluded,
+      brand: !excluded && pair ? isBrandChip(el, fg, pair.bg) : false,
+    });
+  };
+
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const text = (node.nodeValue || "").replace(/\s+/g, " ").trim();
@@ -396,37 +430,19 @@ function measurePage() {
     if (!el) continue;
     if (SKIP_TAGS.includes(el.tagName.toUpperCase())) continue;
     if (el.closest(SKIP_SELECTOR)) continue;
-    const cs = getComputedStyle(el);
-    if (cs.display === "none" || cs.visibility === "hidden") continue;
-    const fs = parseFloat(cs.fontSize);
-    if (!Number.isFinite(fs) || fs <= 0) continue;
     if (!paints(node)) continue;
-    // Effectively invisible text (opacity under 0.2 anywhere in the chain) is not painted text
-    // and is not measured; anything above it is measured *as painted*, opacity included.
-    let chainOpacity = 1;
-    for (let p = el; p; p = p.parentElement) {
-      const o = parseFloat(getComputedStyle(p).opacity || "1");
-      if (!Number.isFinite(o)) {
-        chainOpacity = 0;
-        break;
-      }
-      chainOpacity *= o;
-    }
-    if (chainOpacity < 0.2) continue;
+    measureRun(el, text);
+  }
 
-    const fg = parseColor(cs.color);
-    const bg = fg ? background(el) : null;
-    const painted = fg && bg ? paintedForeground(el, fg, bg) : null;
-    const ratio = painted && bg ? contrast(painted, bg) : null;
-    const excluded = contrastExcluded(el);
-    runs.push({
-      fs,
-      ratio,
-      text: text.slice(0, 60),
-      selector: selectorFor(el),
-      excluded,
-      brand: !excluded && isBrandChip(el, fg, bg),
-    });
+  // A closed <select> paints its selected option's text, but that <option> text node has no box
+  // of its own and the select has no text node, so the walk above never sees the value. Measure
+  // it once per visible single-choice select, with the select's own style and backdrop.
+  for (const select of document.querySelectorAll("select")) {
+    if (select.multiple || !select.selectedOptions || select.selectedOptions.length !== 1) continue;
+    if (select.getClientRects().length === 0) continue;
+    const text = (select.selectedOptions[0].text || "").replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    measureRun(select, text);
   }
 
   const de = document.documentElement;
@@ -467,7 +483,7 @@ function measurePage() {
     worst: worst
       ? {
           ratio: round2(worst.ratio),
-          ratioExact: Number(worst.ratio.toFixed(4)),
+          ratioExact: Number(worst.ratio.toFixed(6)),
           fs: worst.fs,
           text: worst.text,
           selector: worst.selector,
@@ -480,7 +496,7 @@ function measurePage() {
       .slice(0, 12)
       .map((l) => ({
         ratio: round2(l.ratio),
-        ratioExact: Number(l.ratio.toFixed(4)),
+        ratioExact: Number(l.ratio.toFixed(6)),
         fs: l.fs,
         text: l.text,
         selector: l.selector,
@@ -788,6 +804,52 @@ const SELFTEST_FIXTURES = [
     minFontSize: 12,
     excluded: [2, 2],
   },
+  {
+    // N1(a): a backdrop with alpha 0.9 is composited over the layer behind it, never treated as
+    // solid white. rgba(255,255,255,.9) over #000 paints 229.5, so #767676 reads ~3.62:1, not the
+    // 4.54:1 the raw colour pair gives.
+    name: "backdrop-alpha-090-over-black",
+    html: '<body style="background:white"><div style="background:#000"><div style="background:rgba(255,255,255,0.9)"><span style="font-size:12px;color:#767676">x</span></div></div></body>',
+    leaves: [1, 1],
+    minFontSize: 12,
+    contrastFailures: [1, 1],
+    worstExact: [3.55, 3.7],
+    hardViolations: [1, 1],
+  },
+  {
+    // N1(a) at the 0.86 step the audit used: over #000 the backdrop paints 219.3 and #6a6a6a
+    // reads ~3.92:1, not the 5.41:1 of the raw pair.
+    name: "backdrop-alpha-086-over-black",
+    html: '<body style="background:white"><div style="background:#000"><div style="background:rgba(255,255,255,0.86)"><span style="font-size:12px;color:#6a6a6a">x</span></div></div></body>',
+    leaves: [1, 1],
+    minFontSize: 12,
+    contrastFailures: [1, 1],
+    worstExact: [3.85, 4.0],
+    hardViolations: [1, 1],
+  },
+  {
+    // N1(b): a faded group that paints its own backdrop fades the text and that backdrop
+    // together. White on #000 inside opacity .5 is white over the group's black faded onto the
+    // page's white: 255 on 128, ~3.98:1, not the 5.28:1 a text-only fade reports.
+    name: "faded-group-paints-backdrop",
+    html: '<body style="background:white"><div style="opacity:0.5;background:#000"><p style="font-size:12px;color:#fff">x</p></div></body>',
+    leaves: [1, 1],
+    minFontSize: 12,
+    contrastFailures: [1, 1],
+    worstExact: [3.9, 4.05],
+    hardViolations: [1, 1],
+  },
+  {
+    // N2: a closed <select> paints its selected option, whose own text node has no box of its
+    // own. Its displayed value is one run, sized and coloured by the select.
+    name: "select-displayed-value",
+    html: '<body style="background:white"><select style="font-size:8px;color:#ccc"><option>Opt one</option><option>Opt two</option></select></body>',
+    leaves: [1, 1],
+    minFontSize: 8,
+    underTen: [1, 1],
+    contrastFailures: [1, 1],
+    hardViolations: [2, 2],
+  },
 ];
 
 function fixtureProblems(fixture, m, gate) {
@@ -900,7 +962,8 @@ async function runSelftest() {
 async function runSite() {
   console.log(
     "legend: brand = near-white text on the element's --team-color / --red background " +
-      "(reported, fails only under --strict); unmeasurable = no solid backdrop at alpha >= 0.85.",
+      "(reported, fails only under --strict); unmeasurable = the painted stack cannot be resolved " +
+      "(a gradient/image background behind the text, or no opaque layer in the stack).",
   );
   for (const width of opts.widths) {
     await runWidth(width);
