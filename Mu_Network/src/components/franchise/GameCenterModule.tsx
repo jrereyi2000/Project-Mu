@@ -14,6 +14,7 @@ import { RANK_STATS } from "../../types/franchiseGame";
 import { displayAbbr } from "../../types/franchiseMarket";
 import { MOVE_LABEL, SharedStyles, StateNote, franchiseFetch, useFranchiseData } from "./RosterCapModule";
 import PressConferencePanel, { useTeamPresser } from "./PressConferencePanel";
+import { presserMode, STATUS_LABEL } from "../press/PressView";
 
 const GC_CSS = `
 .gc-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 22px 24px; margin-bottom: 22px; background: var(--white); border-top: 3px solid var(--team-color, var(--red)); }
@@ -47,6 +48,11 @@ const GC_CSS = `
 .gc-podium span { color: #7a5c00; font: 700 var(--fs-10) var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
 .gc-podium strong { font: 700 var(--fs-16) var(--font-sans); }
 .gc-podium small { color: #55575d; font: 600 var(--fs-10) var(--font-mono); }
+.gc-podium.read { background: var(--white); border-left-color: var(--gray-100); }
+.gc-podium.read span { color: var(--text-muted); }
+.gc-podium > .gc-podium-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: 0 0 auto; }
+.gc-podium-actions a.fr-btn { display: inline-flex; align-items: center; }
+.gc-podium-all { color: var(--text-muted); font: 600 var(--fs-10) var(--font-mono); letter-spacing: .04em; text-transform: uppercase; }
 @media (max-width: 900px) { .gc-table th, .gc-table td { padding: 9px 8px; } .gc-table th:first-child, .gc-table td:first-child { white-space: normal; } }
 @media (max-width: 800px) { .gc-grid { grid-template-columns: minmax(0, 1fr); } .fo-cap-tiles.gc-tiles { grid-template-columns: 1fr 1fr; } .gc-launch { align-items: flex-start; } }
 `;
@@ -282,8 +288,7 @@ export default function GameCenterModule({ teamAbbr }: { teamAbbr: string }) {
   const gc = center.status === "ready" ? center.data : null;
   const next = gc?.next_game ?? o?.next_game ?? null;
   const pressConference = presser?.conference ?? null;
-  const podiumReady = !!pressConference && pressConference.controller === "USER"
-    && ["SCHEDULED", "LIVE", "REVIEW"].includes(pressConference.status);
+  const mode = presserMode(pressConference);   // "podium" while JR can walk it, "read" once published, null for an AI coach
 
   return (
     <section className="team-data-view fo-view">
@@ -312,10 +317,10 @@ export default function GameCenterModule({ teamAbbr }: { teamAbbr: string }) {
           </div>
           <LaunchPanel abbr={teamAbbr} pending={o?.pending_moves.length ?? 0} next={next} />
         </div>
-        {podiumReady && pressConference && (
-          <div className="gc-podium">
+        {mode && pressConference && (
+          <div className={`gc-podium${mode === "read" ? " read" : ""}`}>
             <div>
-              <span>Postgame press conference · {pressConference.status}</span>
+              <span>Postgame press conference · {mode === "read" ? "Published" : STATUS_LABEL[pressConference.status]}</span>
               <strong>{pressConference.subject_name}</strong>
               <small>
                 Week {pressConference.week} · {pressConference.team}
@@ -323,7 +328,12 @@ export default function GameCenterModule({ teamAbbr }: { teamAbbr: string }) {
                 {pressConference.opponent}
               </small>
             </div>
-            <button className="fr-btn primary" onClick={() => setPodiumOpen(true)}>Go to the podium</button>
+            <div className="gc-podium-actions">
+              {mode === "read"
+                ? <a className="fr-btn" href={`#press-${pressConference.id}`}>Read the Week {pressConference.week} presser</a>
+                : <button className="fr-btn primary" onClick={() => setPodiumOpen(true)}>Go to the podium</button>}
+              <a className="gc-podium-all" href="#press">All pressers</a>
+            </div>
           </div>
         )}
         {o && !o.user_controlled && (
