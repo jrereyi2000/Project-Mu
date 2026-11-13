@@ -1,0 +1,71 @@
+{
+  "meta": {
+    "schema": "mu-feature-targets-v1",
+    "plan": "docs/in_progress/P5_FEATURE_REPORTS_PLAN.md §2.1, §2.4, §8",
+    "read_by": "engines/tuning/feature_compare.py (ctx['targets'] for the U4-U6 readers)",
+    "source": "JR's decisions D1-D4 (2026-11-12), option A: 'not scorable in P5'",
+    "edited_by": "JR",
+    "note": "Unlike data/tuning/decision_targets.json (generated from nflverse and git-ignored), this file is committed policy: the P5 report reads it on every run. D1-D4 are recorded verdicts, not missing bands; a null numeric band below leaves that optional check REPORT_ONLY (the readers never invent a band from it). Set a band only from a curated external source, and record the source in this meta block."
+  },
+  "decisions": {
+    "D1": {
+      "answer": "not_scorable_p5",
+      "features": ["contracts_ambition", "contracts_relationships"],
+      "what": "the external FA band (free-agent dollars per season)",
+      "why": "nflverse does not track FA waves, counter rounds, or FA vs extension/cut-sign splits, and TUNING_ACCEPTANCE_THRESHOLDS.md §5 already rejected FA dollars/season as a gate; A5 team_movement (0.179-0.265) stays the league-health gate. The report prints the counterfactual ACCEPT/COUNTER/REJECT flip rate and the utility/APY deltas instead.",
+      "if_changed": "a later unit curates OTC historical_contracts.parquet into a coarse APY/term shape band and adds it under the feature keys below."
+    },
+    "D2": {
+      "answer": "not_scorable_p5",
+      "features": ["trade_requests", "player_loop"],
+      "what": "the external holdout / public trade-request band",
+      "why": "nflverse trades.csv holds executed trades only (A4): zero holdouts, trade requests or media leaks. The hard policy caps are scored instead: LEAK <= 1/player/season, <= 3/week, REQUEST eligibility, and the unchanged acceptance bar.",
+      "if_changed": "a JR-authored sanity band (e.g. 1-8 public requests/season) is added under the feature keys below, recorded as JR's judgment, not data."
+    },
+    "D3": {
+      "answer": "not_scorable_p5",
+      "features": ["owner_hiring", "coaching_tree_hiring"],
+      "what": "hire quality",
+      "why": "nflverse games.csv gives HC changes (A3) only: no GM/OC/DC tenures, candidate pools or hire-quality ratings. A3 coach_changes stays a league-health gate only. The report prints the shadow pick/tier flip rate, retread/first-timer mix and mentor-edge share.",
+      "if_changed": "manually curated 2015-2025 GM and OC/DC turnover counts would still measure turnover, not quality; do not add them as a hire-quality band."
+    },
+    "D4": {
+      "answer": "not_scorable_p5",
+      "features": ["owner_spending"],
+      "what": "cash-to-cap",
+      "why": "NFL clubs do not publish owner off-cap cash budgets, staff payrolls or facility CapEx. The report verifies ledger solvency, reserve ratio, and AGGRESSIVE/BALANCED/FRUGAL style differentiation across owner_cash_ledgers, team_cap_seasons and facility_upgrades instead.",
+      "if_changed": "hand-curated Spotrac/Forbes club cash estimates would be a new reviewed data file, not a key in this one."
+    }
+  },
+  "relationships": {
+    "max_capped_pct": null
+  },
+  "profiles": {
+    "max_unbound_pct": null
+  },
+  "owner_patience": {
+    "hc_flip_rate_max": null,
+    "gm_flip_rate_max": null
+  },
+  "owner_hiring": {
+    "shadow_flip_rate_max": null
+  },
+  "coaching_tree_hiring": {
+    "shadow_flip_rate_max": null
+  },
+  "media_voters": {
+    "differs_share_max": null
+  },
+  "contracts_ambition": {
+    "band": null,
+    "decision": "D1"
+  },
+  "contracts_relationships": {
+    "band": null,
+    "decision": "D1"
+  },
+  "trade_requests": {
+    "band": null,
+    "decision": "D2"
+  }
+}
