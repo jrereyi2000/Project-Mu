@@ -362,7 +362,7 @@ and merged but not re-checked after later changes.
 | P4-01 | Baseline the installed game | IMPLEMENTED (measured 2026-11-12; the gate **fails**) |
 | P4-02 | Pass → stop, record "Sabos as-is" | NOT FOUND |
 | P4-03 | Verify EBX access | IMPLEMENTED |
-| P4-04 | Narrow `space.json` from the worst stats | PARTIAL (`data/p4/space.json` waits on JR; `audit-h` F1 HIGH open) |
+| P4-04 | Narrow `space.json` from the worst stats | PARTIAL (`data/p4/space.json` waits on JR; F1–F4 closed `c78d6543`+`07827437`, M-1116; N1 MED open) |
 | P4-05 | Measure noise first | NOT FOUND |
 | P4-06 | Run the loop | NOT FOUND |
 | P4-07 | Install accepted deltas | NOT FOUND |
@@ -389,11 +389,12 @@ and merged but not re-checked after later changes.
 - **P4-04…P4-08** — **P4-04 PARTIAL, the rest NOT FOUND.** `data/p4/space.json` now exists: Route 1 worked
   headless (`7f343a12`) — 157 of 190 `supersim*` assets are replaced by FranchiseMod1.3 (33 vanilla), values read
   from the applied `ModData` pack with a 14/14 vanilla control — and the space holds 8 fields with `start` = the
-  running Sabos value, **waiting on JR's review**. `audit-h`'s **F1 HIGH** keeps it partial: the space writes only
-  those 8 fields, so the other 81 Sabos diffs in the 4 touched assets would silently revert to vanilla at
-  iteration 0 (`fix-p4-04-base-ops` owns the fix). Still absent: the two-baseline noise measurement (P4-05), the
-  loop's `data/tuning/runs/<run>/` history (P4-06), an accepted delta in `Mu Base` (P4-07) and the modded-save
-  save-check rerun (P4-08).
+  running Sabos value, **waiting on JR's review**. The F1 HIGH that used to keep it partial is closed: F1–F4 were
+  **CLOSED** at `c78d6543`+`07827437` (audit-c1, M-1116) — the 81 `base_ops` now restore every Sabos value in
+  the 4 touched assets. That audit's **N1 MED** is what is open instead: 89 harness calls a build, so an
+  iteration costs ~25–40 min more until a batched `ebx-set` lands. Still absent: the two-baseline noise
+  measurement (P4-05), the loop's `data/tuning/runs/<run>/` history (P4-06), an accepted delta in `Mu Base`
+  (P4-07) and the modded-save save-check rerun (P4-08).
 
 ---
 
@@ -527,7 +528,7 @@ and merged but not re-checked after later changes.
 | P8-09 | Presser page visual check | PASS (all 8 steps; no-comment / end pressed 2026-11-12) |
 | P8-10 | Trade Machine + League Talks visual check | PASS (all 4 steps; 409 exercised 2026-11-12) |
 | P8-11 | Command Center layout sweep | IMPLEMENTED (closed 2026-11-13; collector exits 0) |
-| P8-12 | Boot straight into the game | PARTIAL (pregame and kickoff both pass live; the build's first audit is owed) |
+| P8-12 | Boot straight into the game | PARTIAL (pregame and kickoff both pass live; the build's first audit is owed, and `--park-saves` has F1 HIGH / F2–F3 MED open, M-1164) |
 | P8-13 | Dynamic presentation mod — production integration | PARTIAL |
 | P8-14 | Mods for playability | PARTIAL |
 | P8-15 | In-game portraits (optional/deferred) | NOT FOUND |
@@ -602,7 +603,7 @@ and merged but not re-checked after later changes.
   `--selftest` is **17/17**; on the two affected routes the collector exits 0 at 1440 and 900 where `09c9282b^`
   exits 4 with 4 hard rows (checklist P8-11; `audit-h2` audited `09c9282b` CLOSED, M-1163). JR's open question was
   answered 2026-11-13: the **104 rung as the clamp maximum** is what he meant, not a flat 104 px at 1440.
-- **P8-12** — **PARTIAL, and both live halves now pass; only the build's first full audit is owed.** The `boot-game`
+- **P8-12** — **PARTIAL: both live halves now pass, and the build's first full audit is owed.** The `boot-game`
   pilot job routes launch → cold boot → the save's own tile → the game-week check → GAMEDAY → PLAY SEASON GAME,
   stopping on `GAME_PREGAME_READY` (`--to pregame`) or, after READY, on the kickoff (`--to kickoff`); it never
   kicks, calls a play or snaps, and a timeout or unknown screen writes `handback.json` and exits 2 (guide
@@ -612,7 +613,11 @@ and merged but not re-checked after later changes.
   READY stop at `bd0436ac`. **The kickoff half PASSES live 2026-11-13** (`p8-12-kickoff-run`,
   `data/pilot_runs/2026-11-13_041352_boot-game`): READY read and pressed once, the ~40 s intro, then
   `GAME_KICKOFF_RECEIVE` with `football_key: none`, `handback: false`. What the checklist still wants is the
-  `boot-game` build's first full auditor pass.
+  `boot-game` build's first full auditor pass. **The job's `--park-saves` half is PARTIAL too, a separate open
+  item:** its audit (`7de55102`, M-1164) found **F1 HIGH** (`LIST_WORDS` omits `BACK`, so the sole-tile load
+  never runs on a real `FRANCHISE_LIST` frame and `solo` reports the wrong value) and **F2–F3 MED** (`launch`
+  skips the start-up `recover_park`; the stuck-marker and rollback-filename bugs), plus 3 LOW. **Do not default
+  `--park-saves`** until those are fixed and re-audited.
 - **P8-13** — **PARTIAL**: the research is in `docs/in_progress/DYNAMIC_PRESENTATION_{HANDOFF,RESEARCH,
   RESOURCE_AUDIT}.md` and `docs/not_started/DYNAMIC_PRESENTATION_MOD_PLAN.md`; no production integration code,
   and the item's "CBS banner layouts / night-package gaps / pack-vs-static" questions are still open there.

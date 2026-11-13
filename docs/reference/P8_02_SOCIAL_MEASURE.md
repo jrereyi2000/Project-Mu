@@ -83,11 +83,18 @@ database are the 15 calls behind those two wakeups, at 03:03:46–03:03:47; the 
 own `newsroom` rows at 02:49–02:57 with no social calls between them.
 
 **This is two teams' local portfolios, not a week of Agent Wire.** In `madden_2036` a week is 95–125 tweets in
-season 2036 (81–125 across the archive), and 134 of its 2,467 posts are local; a live week should be ~105
-national + local. The run that produced this week's articles (`newsroom/social_publish.run_social_week`, called
-by `run_weekly_swarm`) either
-was skipped with `--skip-social` or produced nothing; **the database cannot tell which**, and it is the single
-thing that stops the live half being scoreable. It needs the run's own log/status, not another query.
+the weeks that ran the national slate (2036 week 13 was local-only with 21, and weeks 10, 12 and 14 have no
+Agent Wire posts at all; 81–125 across the archive), and 134 of its 2,467 posts are local; a live week should be
+~105 national + local. **The week-2 weekly run stopped after the national slate, so the national weekly social
+slate never ran.** The database shows it: `_run_weekly_swarm` runs national, then fantasy, then social
+(`newsroom/weekly_run.py:279-314`), and this database has **zero `Fantasy %` rows** and no fantasy-labelled
+`llm_usage` row — every newsroom label is a national type or a `LOCAL_*` type — so the run stopped before the
+fantasy stage, 90 s before its `watch_save` parent was terminated at 02:59:06 UTC (the last national article is
+02:57:35). `--skip-social` cannot explain it: that flag exists only on the `newsroom.weekly_run` CLI, and
+`watch_save`'s Step 8 calls `run_weekly_swarm` with `social=True` by default. The 15 tweets and the six
+`Local Beat` articles are on-demand team-wakeup output (`dispatch_team_local` / `run_team_social`), not the
+weekly run. **That is the single thing that stops the live half being scoreable, and the next action is to
+finish the week-2 run, not to read another log.**
 
 ## 4. The three gates
 
@@ -141,22 +148,30 @@ Two things stand out, both short of the gates' sample but consistent across ever
   forward FAIL cannot exclude 30%.
 - **Per 100 posts:** openers 100, forward 13.3, 3+ numbers 0. Rates are scale-free, so per-100 adds no
   information here; the useful form is counts against thresholds, above (≥13 / ≥5 / ≤2 of 15, got 15 / 2 / 0).
-- **Root cause of the sample:** the national weekly social slate did not publish. Until it does, the week
-  contains 5 of the archive's 22 kinds and 40% `SHARE`; the gates compare against a mix it does not have.
+- **Root cause of the sample:** the week-2 weekly run stopped after the national slate, so the national weekly
+  social slate never ran (§3). Until a week's run completes, the week contains 5 of the archive's 22 kinds and
+  40% `SHARE`; the gates compare against a mix it does not have.
 
 **What a second week would add:** a week in which `run_social_week` runs gives ~100 national posts with the
 full kind mix (`PICKS`, `SEASON_CALL`, `HOT_TAKE`, `COMPARISON`, `BAD_GAME`, `STANDINGS`, replies, trends) —
 the population the gates were written for. At ~105–120 posts a week, one week puts the forward and 3+number
 shares inside ±9% and ±7% at 95%; two weeks (~210–240) inside ±6% and ±5%, at which point the ≥30% and ≤15%
-lines are actually decided rather than straddled. A second week also separates "the national step never ran"
-from "it ran for one week" — today's zero `Agent Wire` rows are ambiguous between the two.
+lines are actually decided rather than straddled. A second week also exercises the full weekly path, which this
+week did not: its zero `Agent Wire` rows are not ambiguous — the run stopped before the social stage (§3).
 
 ## 6. Findings (report only — not fixed here)
 
-1. **The live week has no national Agent Wire slate.** Zero `news_feed` rows with `slot = 'Agent Wire'` for
-   2026 week 2, and no `llm_usage` `agent_wire` rows outside the two team wakeups. Either the weekly social
-   step was skipped (`--skip-social`) or it produced nothing. **This is what blocks P8-02's live half**; it is
-   a P8-17-shaped run question first, a code question only if the step ran and posted nothing.
+1. **The live week has no national Agent Wire slate, because the weekly run stopped before it.** Zero
+   `news_feed` rows with `slot = 'Agent Wire'` for 2026 week 2, and no `llm_usage` `agent_wire` rows outside
+   the two team wakeups. This is not `--skip-social` (that flag exists only on the `newsroom.weekly_run` CLI,
+   not on `watch_save`'s Step 8) and not a silent empty write: `_run_weekly_swarm` runs national, then fantasy,
+   then social (`newsroom/weekly_run.py:279-314`), and the database has **zero `Fantasy %` rows and no
+   fantasy `llm_usage` row**, so the run stopped after the national slate — consistent with the `watch_save`
+   parent being terminated at 02:59:06 UTC. The 15 tweets and the six `Local Beat` articles are team-wakeup
+   output. **This is what blocks P8-02's live half**, and the next action is to finish the week-2 run
+   (`python3 -m newsroom.weekly_run --week 2` skips national as already published and runs fantasy plus social,
+   or `--social-only` for the posts alone), then re-measure. That writes `madden_mu2026` and spends budget, so
+   it is JR's call.
 2. **The gates cannot be read at n = 15** (see §5). The row should not be ticked on this week either way, and
    the forward-looking miss is not yet a generator defect.
 3. **Nothing else changed.** No generator, prompt, planner or tuning constant was touched; the only product of
