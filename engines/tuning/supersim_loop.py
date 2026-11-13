@@ -27,7 +27,8 @@ replaces subprocess.run in tests):
   3. per repeat (R6: average 2-3 seasons when one is too noisy):
        python3 -m tools.madden_pilot clone-save --from <base> --to CAREER-TUNE-<run>   (a fresh week-1 copy)
        python3 -m tools.madden_pilot launch --pack "Mu Tune"
-       python3 -m tools.madden_pilot sim-season --save CAREER-TUNE-<run> --to <to>
+       python3 -m tools.madden_pilot sim-season --save CAREER-TUNE-<run> --to <to> --auto
+                                --run-dir <iter dir>/pilot
        node pipeline/save_reader/pc_save_reader.mjs <saves>/CAREER-TUNE-<run> --out <iter dir>/snapshot_<r>.json
        engines.tuning.compare: season_from_snapshot + compare against the targets
   4. appends {iter, change, values, score, scores, worst, accepted, ...} to data/tuning/runs/<run>/log.jsonl
@@ -166,6 +167,27 @@ def _run_cmd(runner, cmd, step, cwd=ROOT):
     return proc
 
 
+def _handback_note(run_dir):
+    """One parenthetical naming a hand-back's screen, reason and screenshot, else ''.
+
+    A stepped `--auto` sim writes `handback.json` (not `result.json`) and exits 2 when it
+    stops at a screen it will not press through (PILOT_STEP_ADVANCE_PLAN §8 D4=A), so the
+    iteration says where it stopped instead of only the exit code."""
+    if not run_dir:
+        return ""
+    try:
+        with open(os.path.join(str(run_dir), "handback.json")) as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    parts = [f"screen={data.get('screen')}", f"reason={data.get('reason')}"]
+    if data.get("screenshot"):
+        parts.append(f"screenshot={data['screenshot']}")
+    return f" (pilot handback: {', '.join(str(p) for p in parts)})"
+
+
 def slug_for(run):
     return "mu_tune_" + re.sub(r"[^a-z0-9]+", "_", run.lower()).strip("_")
 
@@ -261,8 +283,14 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
         _run_cmd(runner, [python, "-m", "tools.madden_pilot", "clone-save", "--from", base_save, "--to", save],
                  "clone save")
         _run_cmd(runner, [python, "-m", "tools.madden_pilot", "launch", "--pack", PACK], "launch")
-        # sim-season makes a savepoint and quits to the franchise list itself
-        _run_cmd(runner, [python, "-m", "tools.madden_pilot", "sim-season", "--save", save, "--to", to], "sim season")
+        # sim-season makes a savepoint and quits to the franchise list itself. --auto is explicit
+        # (the stepped pilot is one step per call by default), and its own run dir keeps a
+        # hand-back's screenshot beside the iteration's snapshot.
+        try:
+            _run_cmd(runner, [python, "-m", "tools.madden_pilot", "sim-season", "--save", save,
+                              "--to", to, "--auto", "--run-dir", os.path.join(it_dir, "pilot")], "sim season")
+        except StepFailed as exc:
+            raise StepFailed(f"{exc}{_handback_note(os.path.join(it_dir, 'pilot'))}") from exc
         snap = os.path.join(it_dir, f"snapshot_{r}.json")
         _run_cmd(runner, ["node", READER, os.path.join(saves_dir, save), "--out", snap], "save reader")
         report = _score_snapshot(snap, targets)

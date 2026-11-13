@@ -32,7 +32,10 @@ The tuning database is created on the first ingest (--auto-init) and is disposab
 `data/tuning/seasons/<run>/progress.json` records how far the run got after every step, so `--resume` restarts
 mid-season at the week the last run stopped at.
 Madden must be open for steps 1-3: this module asks for the PC through the pilot's own rules (CAREER-TUNE-* only,
-a running watcher refuses, quitting writes the autosave).
+a running watcher refuses, quitting writes the autosave). Every pilot call here passes `--auto` explicitly
+(PILOT_STEP_ADVANCE_PLAN §8 D3=A: the stepped pilot is one step per call unless a batch caller asks for the
+bounded loop), and a hand-back — exit 2 with `handback.json` — is reported with its screen, reason and
+screenshot instead of a bare exit code.
 """
 import argparse
 import datetime
@@ -105,6 +108,34 @@ def _run_cmd(runner, cmd, step, env=None, cwd=ROOT):
         tail = ((proc.stdout or "") + (proc.stderr or ""))[-1500:]
         raise StepFailed(f"{step} failed (exit {proc.returncode}): {' '.join(map(str, cmd))}\n{tail}")
     return proc
+
+
+def _read_handback(run_dir):
+    """The pilot's own `handback.json` for a pilot run dir, or None.
+
+    A stepped `--auto` pilot writes `handback.json` (not `result.json`) and exits 2 when it
+    stops at a screen it will not press through (PILOT_STEP_ADVANCE_PLAN D4=A, §2.1). The
+    loop then has to say where it stopped and which screenshot to look at, rather than
+    leaving a batch with "sim regular-season-end failed (exit 2)"."""
+    if not run_dir:
+        return None
+    try:
+        with open(os.path.join(str(run_dir), "handback.json")) as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _handback_note(run_dir):
+    """One parenthetical naming a hand-back's screen, reason and screenshot (else '')."""
+    data = _read_handback(run_dir)
+    if not data:
+        return ""
+    parts = [f"screen={data.get('screen')}", f"reason={data.get('reason')}"]
+    if data.get("screenshot"):
+        parts.append(f"screenshot={data['screenshot']}")
+    return f" (pilot handback: {', '.join(str(p) for p in parts)})"
 
 
 def _ingest_env(environ=None):
@@ -200,16 +231,21 @@ def sim(run, to, *, in_place=False, quit=True, runner=None, python=None, run_dir
     """Sim forward with the pilot until `to` ('regular-season-end' or 'playoffs-end').
 
     The regular season is simmed with `quit=False` so the postseason run can continue in the
-    same loaded franchise (`in_place`), which saves a full load."""
+    same loaded franchise (`in_place`), which saves a full load. `--auto` is explicit: the
+    stepped pilot is one step per call by default (PILOT_STEP_ADVANCE_PLAN §8 D3=A), and a
+    batch caller is the one place that wants the whole bounded loop in one process."""
     runner, python = runner or subprocess.run, python or sys.executable
-    cmd = [python, "-m", "tools.madden_pilot", "sim-season", "--save", save_for(run), "--to", to]
+    cmd = [python, "-m", "tools.madden_pilot", "sim-season", "--save", save_for(run), "--to", to, "--auto"]
     if in_place:
         cmd += ["--franchise", "TUNE-" + run]
     if not quit:
         cmd.append("--no-quit")
     if run_dir:
         cmd += ["--run-dir", str(run_dir)]
-    return _run_cmd(runner, cmd, f"sim {to}")
+    try:
+        return _run_cmd(runner, cmd, f"sim {to}")
+    except StepFailed as exc:
+        raise StepFailed(f"{exc}{_handback_note(run_dir)}") from exc
 
 
 def advance(run, *, runner=None, python=None, run_dir=None):
@@ -217,9 +253,12 @@ def advance(run, *, runner=None, python=None, run_dir=None):
 
     The pilot exits 1 on a stop (an uncatalogued screen) and 2 on an unknown; those still carry
     a result and a stop.json with the screenshot, so the loop records them and ends instead of
-    failing — an unknown screen is exactly what the catalog has to be extended with next."""
+    failing — an unknown screen is exactly what the catalog has to be extended with next. With
+    the stepped pilot (PILOT_STEP_ADVANCE_PLAN D4=A) a hand-back is exit 2 and `handback.json`,
+    so its screen, reason and screenshot are added to the result when the pilot left the
+    stdout JSON without them."""
     runner, python = runner or subprocess.run, python or sys.executable
-    cmd = [python, "-m", "tools.madden_pilot", "advance", "--save", save_for(run)]
+    cmd = [python, "-m", "tools.madden_pilot", "advance", "--save", save_for(run), "--auto"]
     if run_dir:
         cmd += ["--run-dir", str(run_dir)]
     proc = runner(cmd, cwd=ROOT, capture_output=True, text=True, env=None)
@@ -228,8 +267,16 @@ def advance(run, *, runner=None, python=None, run_dir=None):
         res = json.loads(text[text.index("{"):])
     except ValueError:
         tail = (text + (proc.stderr or ""))[-1500:]
-        raise StepFailed(f"advance failed (exit {proc.returncode}): {' '.join(map(str, cmd))}\n{tail}")
+        raise StepFailed(f"advance failed (exit {proc.returncode}): {' '.join(map(str, cmd))}\n{tail}"
+                         f"{_handback_note(run_dir)}")
     res["returncode"] = proc.returncode
+    if proc.returncode != 0:
+        handback = _read_handback(run_dir)
+        if handback:
+            res["handback"] = handback
+            res.setdefault("screen", handback.get("screen"))
+            res.setdefault("reason", handback.get("reason"))
+            res.setdefault("screenshot", handback.get("screenshot"))
     return res
 
 

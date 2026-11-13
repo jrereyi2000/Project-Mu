@@ -76,6 +76,7 @@ CUE_ROUTES = {
     "supersim_menu": ("supersim", "supersim_menu", "SUPERSIM_MENU"),
 }
 READY_FILE = "ready.json"            # watch-game's current-process ready-for-recording signal
+HANDBACK_FILE = "handback.json"      # the stepped pilot's hand-back stop (screen, reason, screenshot)
 READY_MARGIN_S = 5.0                 # IPC/record margin the remaining hold must still cover
 JOB_QUIT_GRACE_S = 180.0            # how long after its hold a job may take to quit
 CUE_POLL_S = 0.5                    # how often the job's ready marker is read while it holds
@@ -1103,8 +1104,12 @@ class PilotDriver:
 
     ``start`` remembers the clone and pack. Each cued segment starts
     ``python3 -m tools.madden_pilot watch-game --save <clone> --to <stop>
-    --hold-seconds <record_s + preroll + 20> --run-dir <this run's native dir> --ready-token T``
-    as a background process. The job writes ``<native>/ready.json`` immediately before its hold;
+    --hold-seconds <record_s + preroll + 20> --run-dir <this run's native dir> --ready-token T --auto``
+    as a background process. ``--auto`` is explicit because the pilot is stepped by default
+    (PILOT_STEP_ADVANCE_PLAN §8 D3=A): a batch driver wants the whole bounded route in one
+    process, and a step that stops hands back — exit 2 with ``handback.json``, whose screen,
+    reason and screenshot are reported as this job's ``why`` instead of a bare exit code.
+    The job writes ``<native>/ready.json`` immediately before its hold;
     the marker carries the cue's anchor, route, screen, clock, hold deadline, pid and token T.
     The driver accepts it only from the process it started, only while that process is alive, and
     only when the remaining hold covers the recording (F1/F3). It then records during the hold;
@@ -1199,6 +1204,15 @@ class PilotDriver:
         return data
 
     @staticmethod
+    def _read_handback(native: Path) -> dict | None:
+        """The job's own ``handback.json``, when the stepped pilot stopped and handed back."""
+        try:
+            data = json.loads((Path(native) / HANDBACK_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    @staticmethod
     def _read_result(native: Path) -> dict | None:
         try:
             data = json.loads((Path(native) / "result.json").read_text(encoding="utf-8"))
@@ -1257,10 +1271,18 @@ class PilotDriver:
         code = process.poll()
         result = self._read_result(Path(job["dir"]))
         if result is None:
+            handback = self._read_handback(Path(job["dir"]))
+            tail = self._tail(process)
+            why = f"watch-game wrote no result.json ({tail})"
+            if handback:
+                why = (f"watch-game handed back at {handback.get('screen')}"
+                       f" — {handback.get('reason')}"
+                       + (f"; screenshot {handback['screenshot']}" if handback.get("screenshot") else "")
+                       + f" ({tail})")
             return {"quit": False, "quit_route": None, "autosave_written": None,
                     "end_screen": None, "pack": self.pack, "exit_code": code,
-                    "job_status": None,
-                    "why": f"watch-game wrote no result.json ({self._tail(process)})"}
+                    "job_status": None, "handback": handback,
+                    "why": why}
         result = dict(result)
         result["exit_code"] = code
         result["job_status"] = result.get("status")
@@ -1278,7 +1300,8 @@ class PilotDriver:
             return "wrote no result.json"
         code = result.get("exit_code")
         if code not in (None, 0):
-            return f"exited {code}"
+            why = result.get("why") or result.get("reason")
+            return f"exited {code}" + (f": {why}" if why else "")
         status = result.get("job_status")
         if status not in (None, "ok"):
             return f"reported {status}"
@@ -1346,7 +1369,7 @@ class PilotDriver:
         command = [self.python, "-m", "tools.madden_pilot", "watch-game",
                    "--save", self.save, "--to", target,
                    "--hold-seconds", str(hold), "--run-dir", str(native),
-                   "--ready-token", token]
+                   "--ready-token", token, "--auto"]
         if self.pack:
             command += ["--pack", self.pack]
         try:
