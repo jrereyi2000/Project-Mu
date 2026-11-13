@@ -23,6 +23,7 @@ then
     STATS_METRICS_TEST_DSN='host=localhost dbname=mu_scratch_stats_metrics user=postgres password=postgres' \\
         python3 -m pytest -m integration tests/test_advanced_metrics_coverage.py
 """
+import hashlib
 import json
 import os
 import shutil
@@ -43,6 +44,41 @@ SCRATCH_DSN = os.environ.get(DSN_ENV, "")
 HAVE_READER = (shutil.which("node") is not None
                and os.path.isdir(os.path.join(ROOT, "pipeline", "save_reader", "node_modules")))
 IS_SCRATCH = "dbname=mu_scratch_" in SCRATCH_DSN
+
+# ---------------------------------------------------------------- M1 fixture identity ----
+# M1's pinned totals describe exactly these save bytes. CAREER-MU2026 and CAREER-TUNE-P2G are JR's named,
+# mutable saves: their bytes change whenever the career is played on, so a bare total assertion is not
+# attributable to a fixture (audit-codex stats-id: the broad real-save leg failed on this fixture with
+# (sacks, pressures) = (1228, 728) instead of the numbers measured earlier on bytes that no longer exist).
+# The totals are therefore pinned to a sha256 of each save file, and a different save fails naming both
+# hashes instead of reporting a mysterious mismatch.
+M1_FIXTURE_SHA256 = {
+    "CAREER-MU2026": "bcb2cf892519766d78579d1e9089b83111f50f26c13a9d99ce1656b760ec2e41",
+    "CAREER-TUNE-P2G": "296fcf9997ec6b55250257d92a8418e73235e8bf2ea51f203c3a16171c1581f1",
+}
+# Measured on those bytes: (full sacks, half sacks, pressures, catches allowed, def targets, receptions,
+# targets, 10+ runs, 20+ runs).
+M1_PINNED_ROW = (1228, 115, 728, 9402, 48136, 9590, 14183, 179, 287)
+
+
+def save_file_sha256(name):
+    """sha256 of a save file's bytes: the fixture identity of a named, mutable save."""
+    digest = hashlib.sha256()
+    with open(os.path.join(SAVES_DIR, name), "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def assert_save_fixture(test, name):
+    """The named save is the recorded fixture; otherwise fail with both hashes and what to do."""
+    actual = save_file_sha256(name)
+    expected = M1_FIXTURE_SHA256[name]
+    test.assertEqual(
+        actual, expected,
+        f"{name} is not the recorded fixture: sha256 {actual}, pinned {expected}. The pinned M1 totals were "
+        "measured on the pinned bytes, so re-measure them and update M1_FIXTURE_SHA256/M1_PINNED_ROW "
+        "together, or assert against a content-pinned copy of the save.")
 
 
 def read_save(name):
@@ -234,6 +270,10 @@ class SameGamesMetricsTest(unittest.TestCase):
         self.assertGreater(computed, 0, "no receiver on a fully tracked team computed")
 
     def test_m1_counters_contradict_their_metrics_on_mu2026_to_p2g(self):
+        # The totals are pinned to the save bytes; a different save fails here naming both hashes before the
+        # load, rather than later at a bare number that belongs to another version of the save.
+        for name in M1_FIXTURE_SHA256:
+            assert_save_fixture(self, name)
         ls.load_snapshot(self.cur, self.snap("CAREER-MU2026"), season=2026)
         ls.load_snapshot(self.cur, self.snap("CAREER-TUNE-P2G"), season=2027)
 
@@ -250,16 +290,14 @@ class SameGamesMetricsTest(unittest.TestCase):
             FROM player_week_counters
             WHERE credited_season = 2026 AND status IN ('OK', 'NO_GAMES') AND delta IS NOT NULL""")
         sacks, half, pressures, catches_allowed, def_targets, receptions, targets, rush_10, rush_20 = row
-        self.assertEqual((sacks, pressures), (1305, 732))          # the audit's M1 numbers
-        # Sack conversion: more sacks than pressures (1.86 including the half sacks).
+        # The audit's M1 evidence, measured on the pinned fixture bytes (M1_FIXTURE_SHA256).
+        self.assertEqual(row, M1_PINNED_ROW)
+        # Sack conversion: more sacks than pressures (1.77 including the half sacks).
         self.assertGreater((sacks + 0.5 * half) / pressures, 1)
         # Burn %: catches allowed over defensive targets is nowhere near receptions over targets.
         self.assertGreater(abs(catches_allowed / def_targets - receptions / targets), 0.1)
-        self.assertEqual((catches_allowed, def_targets), (10003, 48001))
-        self.assertEqual((receptions, targets), (10124, 14117))
         # Explosive runs: 10+ runs are rarer than 20+ runs, so the buckets do not nest.
         self.assertLess(rush_10, rush_20)
-        self.assertEqual((rush_10, rush_20), (179, 306))
 
         # Snap share: real players' downs played exceed their team's total plays.
         over_one = self.one("""
@@ -592,6 +630,198 @@ class IdentityAndIsolationTest(unittest.TestCase):
         self.assertEqual(season_out["metrics"]["target_share"], pytest.approx(9 / 150))
         self.assertIsNone(season_out["coverage"]["team_denominator"])
         self.assertTrue(season_out["coverage"]["same_games"])
+
+    def multi_club_passer_fixture(self, season, later_club):
+        """audit-codex stats-id F1: one Career row spans club A week 1 (untracked) and club B week 2.
+
+        `later_club` is the club `player_seasons` names (the latest club): B, or A. The receiver's own lines
+        are both club B's, so his share is 16 targets over B's 100 + 60 attempts whichever club the passer's
+        `player_seasons` row names. The traded passer's single delta (110 attempts, 60 pocket) cannot be split
+        over the two clubs, so it must be in neither club's tracked aggregation.
+        """
+        club_a = self.team("B9-F1-A")
+        club_b = self.team("B9-F1-B")
+        receiver = self.player("B9 F1 REC", club_b, season)
+        qb_moved = self.player("B9 F1 QB-MOVED", club_a if later_club == "A" else club_b, season)
+        qb_b = self.player("B9 F1 QB-B", club_b, season)
+        g_a1 = self.game(season, 1, club_a, attempts=50)
+        g_b1 = self.game(season, 1, club_b, attempts=100)
+        g_b2 = self.game(season, 2, club_b, attempts=60)
+        self.line(g_a1, qb_moved, club_a, completions=20, pass_attempts=50)
+        self.line(g_b2, qb_moved, club_b, completions=30, pass_attempts=60)
+        self.line(g_b1, qb_b, club_b, completions=40, pass_attempts=100)
+        self.line(g_b1, receiver, club_b, receptions=5)
+        self.line(g_b2, receiver, club_b, receptions=4)
+        self.season_games(season, receiver, 2)
+        # A skipped week-1 save leaves the traded passer one delta over weeks 1-2: 110 attempts, 60 pocket.
+        self.career(season, qb_moved, 0, 0, 1, GAMESPLAYED=0)
+        self.career(season, qb_moved, 2, 2, 2, GAMESPLAYED=2, PASSATTEMPTS=110,
+                    INSIDEPOCKETTHROW_ATTEMPTS=60, OUTSIDEPOCKETTHROW_ATTEMPTS=0)
+        self.career(season, qb_b, 0, 0, 1, GAMESPLAYED=0)
+        self.career(season, qb_b, 2, 1, 2, GAMESPLAYED=1, PASSATTEMPTS=100,
+                    INSIDEPOCKETTHROW_ATTEMPTS=100, OUTSIDEPOCKETTHROW_ATTEMPTS=0)
+        self.career(season, receiver, 0, 0, 1, GAMESPLAYED=0)
+        self.career(season, receiver, 2, 2, 2, GAMESPLAYED=2, TARGETS=16, RECEIVECATCHES=9)
+        return receiver, club_a, club_b, qb_moved
+
+    def test_f1_a_multi_club_career_row_is_omitted_not_given_to_the_latest_club(self):
+        # audit-codex stats-id F1: the CASE treated "more than one club in the row's range" like "no club
+        # evidence" and bound the whole 110-attempt delta to the latest club, which made the receiver's own
+        # row look untracked (110 + 100 = 210 attempts, 60 + 100 = 160 pocket, 0.76 < 0.9).
+        season = 2088
+        receiver, club_a, club_b, qb_moved = self.multi_club_passer_fixture(season, later_club="B")
+
+        tracking = am._team_tracking(self.cur, [club_a, club_b], season)
+
+        self.assertEqual(tracking, {(club_b, 2, 0, season): (100, 100)})
+        season_out = am.player_metrics(self.cur, season, receiver)
+        self.assertEqual(season_out["inputs"]["targets"], 16)
+        self.assertEqual(season_out["inputs"]["team_pass_attempts"], 160)
+        self.assertEqual(season_out["metrics"]["target_share"], pytest.approx(16 / 160))
+        self.assertEqual(season_out["coverage"]["untracked_weeks"], 0)
+        self.assertEqual(season_out["coverage"]["games_covered"], 2)
+        self.assertIsNone(season_out["coverage"]["team_denominator"])
+
+        # The same fixture with the passer's latest club reading A moves nothing: the multi-club row is not
+        # attributed to whichever club `player_seasons` names (the old code moved the whole delta to A).
+        self.cur.execute("UPDATE player_seasons SET team_id = %s WHERE player_id = %s AND season = %s",
+                         (club_a, qb_moved, season))
+        tracking_a = am._team_tracking(self.cur, [club_a, club_b], season)
+        self.assertEqual(tracking_a, {(club_b, 2, 0, season): (100, 100)})
+        variant = am.player_metrics(self.cur, season, receiver)
+        self.assertEqual(variant["inputs"]["targets"], 16)
+        self.assertEqual(variant["inputs"]["team_pass_attempts"], 160)
+        self.assertEqual(variant["metrics"]["target_share"], pytest.approx(16 / 160))
+        self.assertEqual(variant["coverage"]["untracked_weeks"], 0)
+        self.assertEqual(variant["coverage"]["games_covered"], 2)
+
+    def line_less_week_fixture(self, season):
+        """audit-codex stats-id F2: the receiver played club A week 1 and club B week 2, latest club B.
+
+        Club A's week 1 box has 50 attempts and club B's unrelated week-1 game 100. The week-1 line is the
+        only stored evidence that week 1 was club A's.
+        """
+        club_a = self.team("B9-F2-A")
+        club_b = self.team("B9-F2-B")
+        pid = self.player("B9 F2", club_b, season)
+        g_a1 = self.game(season, 1, club_a, attempts=50)
+        self.game(season, 1, club_b, attempts=100)
+        g_b2 = self.game(season, 2, club_b, attempts=60)
+        self.line(g_a1, pid, club_a, receptions=6)
+        self.line(g_b2, pid, club_b, receptions=4)
+        self.season_games(season, pid, 2)
+        self.career(season, pid, 0, 0, 1, GAMESPLAYED=0)
+        self.career(season, pid, 1, 1, 2, GAMESPLAYED=1, TARGETS=10, RECEIVECATCHES=6)
+        self.career(season, pid, 2, 2, 3, GAMESPLAYED=2, TARGETS=18, RECEIVECATCHES=10)
+        return pid, g_a1, g_b2
+
+    def test_f2_week_mode_refuses_the_latest_club_when_the_weeks_line_is_gone(self):
+        # audit-codex stats-id F2: week mode emptied `game_teams` and fell back to the season club, so with
+        # the week-1 club-A line gone the week published club B's unrelated 100 attempts (share 0.1) where
+        # season mode refuses the same fixture.
+        season = 2087
+        pid, g_a1, g_b2 = self.line_less_week_fixture(season)
+
+        control = am.player_metrics(self.cur, season, pid, week=1)
+        self.assertEqual(control["inputs"]["targets"], 10)
+        self.assertEqual(control["inputs"]["team_pass_attempts"], 50)
+        self.assertEqual(control["metrics"]["target_share"], pytest.approx(0.2))
+        self.assertEqual(control["coverage"]["games_covered"], 1)
+        self.assertIsNone(control["coverage"]["team_denominator"])
+
+        self.cur.execute("DELETE FROM player_stats WHERE game_id = %s AND player_id = %s", (g_a1, pid))
+
+        week1 = am.player_metrics(self.cur, season, pid, week=1)
+
+        self.assertEqual(week1["inputs"]["targets"], 10)           # the numerator itself is untouched
+        self.assertEqual(week1["coverage"]["games_covered"], 1)
+        self.assertIsNone(week1["inputs"]["team_pass_attempts"])
+        self.assertIsNone(week1["inputs"]["team_total_plays"])
+        self.assertIsNone(week1["metrics"]["target_share"])
+        self.assertIn("week 1", week1["coverage"]["team_denominator"])
+        self.assertIn("historical club cannot be established", week1["coverage"]["team_denominator"])
+        # Season mode already refused the same fixture; the two modes now agree.
+        season_out = am.player_metrics(self.cur, season, pid)
+        self.assertIsNone(season_out["inputs"]["team_pass_attempts"])
+        self.assertIn("week 1", season_out["coverage"]["team_denominator"])
+
+        # The documented fallback survives: a season with no per-game identity at all still uses the season
+        # club for the requested week (100 attempts, share 0.1).
+        self.cur.execute("DELETE FROM player_stats WHERE game_id = %s AND player_id = %s", (g_b2, pid))
+        fallback = am.player_metrics(self.cur, season, pid, week=1)
+        self.assertEqual(fallback["inputs"]["targets"], 10)
+        self.assertEqual(fallback["inputs"]["team_pass_attempts"], 100)
+        self.assertEqual(fallback["metrics"]["target_share"], pytest.approx(0.1))
+        self.assertIsNone(fallback["coverage"]["team_denominator"])
+
+    def untracked_week_identity_fixture(self, season):
+        """audit-codex stats-id F3: club A's week 1 line and club B's untracked week 2 line.
+
+        Club B's week 2 delta is untracked (60 attempts, 0 pocket), so only the week-1 row is used and the
+        denominator is club A's 50 attempts. Club B's own week-1 game (100) is the line whose stray identity
+        used to fill the missing week-1 count.
+        """
+        club_a = self.team("B9-F3-A")
+        club_b = self.team("B9-F3-B")
+        pid = self.player("B9 F3", club_b, season)
+        qb_b = self.player("B9 F3 QB-B", club_b, season)
+        g_a1 = self.game(season, 1, club_a, attempts=50)
+        g_b1 = self.game(season, 1, club_b, attempts=100)
+        g_b2 = self.game(season, 2, club_b, attempts=60)
+        self.line(g_a1, pid, club_a, receptions=6)
+        self.line(g_b2, pid, club_b, receptions=4)
+        self.line(g_b1, qb_b, club_b, pass_attempts=100)
+        self.line(g_b2, qb_b, club_b, pass_attempts=60)
+        self.season_games(season, pid, 2)
+        self.career(season, qb_b, 0, 0, 1, GAMESPLAYED=0)
+        self.career(season, qb_b, 1, 1, 2, GAMESPLAYED=1, PASSATTEMPTS=100,
+                    INSIDEPOCKETTHROW_ATTEMPTS=100, OUTSIDEPOCKETTHROW_ATTEMPTS=0)
+        self.career(season, qb_b, 2, 2, 3, GAMESPLAYED=2, PASSATTEMPTS=160,
+                    INSIDEPOCKETTHROW_ATTEMPTS=100, OUTSIDEPOCKETTHROW_ATTEMPTS=0)
+        self.career(season, pid, 0, 0, 1, GAMESPLAYED=0)
+        self.career(season, pid, 1, 1, 2, GAMESPLAYED=1, TARGETS=10, RECEIVECATCHES=6)
+        self.career(season, pid, 2, 2, 3, GAMESPLAYED=2, TARGETS=18, RECEIVECATCHES=10)
+        return pid, g_a1, g_b2
+
+    def test_f3_an_untracked_weeks_line_cannot_fill_a_missing_tracked_weeks_identity(self):
+        # audit-codex stats-id F3: `identity_games` counted every season line, including the line of the
+        # untracked week the numerator discards, so it "accounted for" the missing week-1 line and the
+        # denominator was filled from club B's unrelated week-1 game (100 attempts, share 0.1).
+        season = 2086
+        pid, g_a1, g_b2 = self.untracked_week_identity_fixture(season)
+
+        control = am.player_metrics(self.cur, season, pid)
+        self.assertEqual(control["inputs"]["targets"], 10)
+        self.assertEqual(control["inputs"]["team_pass_attempts"], 50)
+        self.assertEqual(control["metrics"]["target_share"], pytest.approx(0.2))
+        self.assertEqual(control["coverage"]["untracked_weeks"], 1)
+
+        self.cur.execute("DELETE FROM player_stats WHERE game_id = %s AND player_id = %s", (g_a1, pid))
+
+        after = am.player_metrics(self.cur, season, pid)
+
+        self.assertEqual(after["inputs"]["targets"], 10)            # the numerator stays
+        self.assertEqual(after["coverage"]["untracked_weeks"], 1)
+        self.assertEqual(after["coverage"]["games_covered"], 1)
+        self.assertIsNone(after["inputs"]["team_pass_attempts"])
+        self.assertIsNone(after["inputs"]["team_total_plays"])
+        self.assertIsNone(after["metrics"]["target_share"])
+        self.assertIn("week 1", after["coverage"]["team_denominator"])
+        self.assertIn("historical club cannot be established",
+                      after["coverage"]["team_denominator"])
+
+        # Count only the lines inside the used weeks is not enough on its own: with no line left the count is
+        # zero, which must still not re-enable the season-club fallback while a line for another week exists.
+        self.assertNotEqual(after["inputs"]["team_pass_attempts"], 100)
+
+        # Removing every per-game line is the documented no-identity fallback: the season club's game stands
+        # in (100 attempts, share 0.1).
+        self.cur.execute("DELETE FROM player_stats WHERE game_id = %s AND player_id = %s", (g_b2, pid))
+        fallback = am.player_metrics(self.cur, season, pid)
+        self.assertEqual(fallback["inputs"]["targets"], 10)
+        self.assertEqual(fallback["inputs"]["team_pass_attempts"], 100)
+        self.assertEqual(fallback["metrics"]["target_share"], pytest.approx(0.1))
+        self.assertIsNone(fallback["coverage"]["team_denominator"])
 
     def traded_passer_fixture(self, season, later_club):
         """The audit's R2b fixture: receiver A/week 1 tracked as untracked, a passer whose later club moved.

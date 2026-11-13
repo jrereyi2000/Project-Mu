@@ -404,7 +404,10 @@ def test_a_bye_week_never_borrows_the_delta_that_spans_it():
     tracking = _tracking(30, 30, week=10, prev_week=8)
     team = {"team_pass_attempts": 30, "team_total_plays": 70}
 
-    bye = am.player_metrics(StubCursor([None, {"team_id": 7}, [career], games, tracking, team]),
+    # Week mode asks for the season's own per-game lines when the requested week has no line of its own, to
+    # tell "no per-game identity at all" from "this week's identity is missing" (audit-stats3 F2).
+    bye = am.player_metrics(StubCursor([None, {"team_id": 7}, [career], _no_identity(), games, tracking,
+                                        team]),
                             2026, 42, week=9)
     assert bye["inputs"].get("receptions") is None
     assert bye["inputs"].get("targets") is None
@@ -413,7 +416,8 @@ def test_a_bye_week_never_borrows_the_delta_that_spans_it():
     assert any("no game" in reason for reason in bye["coverage"]["reasons"])
     assert bye["coverage"]["team_denominator"] == "week 9: no game in the team's stored schedule"
 
-    played = am.player_metrics(StubCursor([None, {"team_id": 7}, [career], games, tracking, team]),
+    played = am.player_metrics(StubCursor([None, {"team_id": 7}, [career], _no_identity(), games, tracking,
+                                           team]),
                                2026, 42, week=10)
     assert played["inputs"]["targets"] == 5
     assert played["inputs"]["receptions"] == 2
@@ -467,7 +471,7 @@ def test_a_week_without_a_stored_schedule_or_team_publishes_no_share():
     line = _blank(am.STAT_COLUMNS)
     line.update({"team_id": None, "receptions": 6})
     career = _career(week=5, prev_week=4, games=1, TARGETS=9, RECEIVECATCHES=6)
-    cur = StubCursor([line, {"team_id": None}, [career]])   # no team: no games/tracking/totals query
+    cur = StubCursor([line, {"team_id": None}, [career], _no_identity()])   # no team: no games/tracking
 
     result = am.player_metrics(cur, 2026, 42, week=5)
 

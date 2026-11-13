@@ -668,9 +668,11 @@ def _team_tracking(cur, team_ids, season: int) -> dict:
         ), bound AS (
             SELECT c.week, c.prev_week, c.prev_season, c.delta,
                    CASE WHEN cardinality(c.clubs) = 1 THEN c.clubs[1]
-                        ELSE (SELECT MIN(ps.team_id) FROM player_seasons ps
+                        WHEN COALESCE(cardinality(c.clubs), 0) = 0
+                        THEN (SELECT MIN(ps.team_id) FROM player_seasons ps
                               WHERE ps.player_id = c.player_id AND ps.season = %(season)s
                                 AND ps.team_id = ANY(%(team_ids)s))
+                        ELSE NULL
                    END AS team_id
             FROM row_clubs c
         )
@@ -804,21 +806,23 @@ def _game_weeks(row: dict, team_weeks: set[int], schedule_known: bool) -> set[in
 
 
 def _denominator_games(weeks, game_teams: dict[int, int], games_by_team: dict,
-                       identity_games: int, games_claimed: int):
+                       identity_games: int, games_claimed: int, has_identity: bool):
     """The (club, game) pairs whose boxes are the season denominator, or why a game cannot be bound.
 
     A covered week the player's own game line names takes that line's club. A covered week with no line
     takes the one candidate club that played it, but only while the player's identity is not in question:
-    either he has no per-game identity at all this season (the season club is then the only identity the load
-    has), or his own game lines account for every game his Career rows claim, which makes a line-less week a
-    game he did not appear in. When his lines cover fewer games than the rows claim, a game he played has no
-    retained line and its club cannot be established, so the denominator is refused rather than filled from
-    the latest club (audit-5 stats3 R2a, audit-stats3 R2a). Two candidate clubs playing a line-less week mean
-    the historical club cannot be told either (audit-5 stats3 R2). A week no candidate club played is a bye
-    and contributes no game. The games are those of the covered weeks, so a player inactive for a club game
-    still counts it (the DNP question is separate).
+    either he has no per-game identity at all this season (`has_identity` is False, the season club is then
+    the only identity the load has), or his own game lines inside these covered weeks (`identity_games`)
+    account for every game his Career rows claim, which makes a line-less week a game he did not appear in.
+    A line outside the covered weeks cannot account for a game the retained numerator claims, because the
+    week it belongs to was discarded (audit-stats3 F3). When his lines cover fewer games than the rows claim,
+    a game he played has no retained line and its club cannot be established, so the denominator is refused
+    rather than filled from the latest club (audit-5 stats3 R2a, audit-stats3 R2a). Two candidate clubs
+    playing a line-less week mean the historical club cannot be told either (audit-5 stats3 R2). A week no
+    candidate club played is a bye and contributes no game. The games are those of the covered weeks, so a
+    player inactive for a club game still counts it (the DNP question is separate).
     """
-    identity_known = not identity_games or identity_games >= games_claimed
+    identity_known = not has_identity or identity_games >= games_claimed
     playing: dict[int, list[tuple[int, dict]]] = {}
     for team_id, games in games_by_team.items():
         for game in games:
@@ -895,11 +899,15 @@ def player_metrics(cur, season: int, player_id: int, week: int | None = None) ->
     Team denominators are bound per historical game: the player's own game lines say which club each covered
     week belonged to, so a traded player's games are summed club by club rather than through one season team
     (audit-5 stats3 R2). A line-less covered week takes the one candidate club that played it only while the
-    player's identity is not in question: no per-game identity at all, or his own lines account for every game
-    his Career rows claim; otherwise a game he played has no retained line and the denominator is refused with
-    the week named (audit-stats3 R2a). They are used only when every bound game and box covers the games the
-    numerator covers (audit-5 S1); otherwise `team_denominator` names the gap and the denominator inputs are
-    None.
+    player's identity is not in question: no per-game identity at all, or his own lines inside the used weeks
+    account for every game his Career rows claim; a line from a discarded untracked week cannot account for
+    them, and otherwise a game he played has no retained line and the denominator is refused with the week
+    named (audit-stats3 R2a/F3). A week query applies the same refusal: when the requested week's own line is
+    gone but the season has other per-game lines, the historical club cannot be established and the team
+    inputs are refused rather than taken from the latest club, which is the season-club fallback only for a
+    season with no per-game identity at all (audit-stats3 F2). They are used only when every bound game and
+    box covers the games the numerator covers (audit-5 S1); otherwise `team_denominator` names the gap and
+    the denominator inputs are None.
     `coverage` reports games covered, stat-line games, untracked weeks and lost games, plus `mixed_sources`
     when a metric was suppressed for mixing sources, `invalid_inputs` when a counter contradicts another
     (receptions above targets would publish a catch rate over one, audit-5 S4), and `reasons` for a week that
@@ -915,14 +923,24 @@ def player_metrics(cur, season: int, player_id: int, week: int | None = None) ->
                                  "WHERE season = %(season)s AND player_id = %(player_id)s",
                                  {"season": season, "player_id": player_id}).get("team_id")
     rows = _career_rows(cur, season, player_id)
+    club_unknown = False
     if week is None:
         # A season can span a trade, so the clubs come from the player's own game lines (audit-5 stats3 R2).
         game_teams = _career_game_teams(cur, season, player_id)
         candidate_ids = {team for team in (season_team, *game_teams.values()) if team is not None}
     else:
-        # The requested week's own game line names the club the player played for that week.
+        # The requested week's own game line names the club the player played for that week. When it does not,
+        # the season's own per-game lines decide which case this is: no per-game identity at all keeps the
+        # season-club fallback, any line for another week means this game's own identity is missing and its
+        # club cannot be established, so the team inputs are refused instead of using the latest club
+        # (audit-stats3 F2).
         game_teams = {}
-        club = line.get("team_id") if line.get("team_id") is not None else season_team
+        if line.get("team_id") is None:
+            game_teams = _career_game_teams(cur, season, player_id)
+        club = line.get("team_id") if line.get("team_id") is not None else game_teams.get(week)
+        club_unknown = club is None and bool(game_teams)
+        if club is None:
+            club = season_team
         candidate_ids = {club} if club is not None else set()
     team_games = _team_games(cur, candidate_ids, season)
     schedule_known = bool(team_games)
@@ -998,7 +1016,10 @@ def player_metrics(cur, season: int, player_id: int, week: int | None = None) ->
         elif status == "PARTIAL":
             games_lost += int(row.get("games_covered") or 0)
         if status in USABLE_STATUSES and row.get("delta"):
-            if _is_untracked(row, team_tracking, _row_team_ids(row, game_teams, candidate_ids)):
+            # An unknown historical club cannot say whether the club tracked this row, so it must not discard
+            # the numerator before the denominator refuses it (audit-stats3 F2).
+            row_teams = [] if club_unknown else _row_team_ids(row, game_teams, candidate_ids)
+            if _is_untracked(row, team_tracking, row_teams):
                 untracked += 1
                 weeks_unknown += 1
             else:
@@ -1033,9 +1054,13 @@ def player_metrics(cur, season: int, player_id: int, week: int | None = None) ->
     if week is None:
         game_weeks = sorted({w for row in used for w in _row_weeks(row)})
         if game_weeks:
+            # Two separate facts: whether any per-game identity exists at all this season (the documented
+            # fallback), and whether the lines inside these used weeks account for the games the retained
+            # rows claim. A line from a discarded untracked week cannot fill the second (audit-stats3 F3).
             bound, denominator_reason = _denominator_games(
                 game_weeks, game_teams, games_by_team,
-                identity_games=len(game_teams), games_claimed=games_covered)
+                identity_games=sum(1 for game_week in game_weeks if game_week in game_teams),
+                games_claimed=games_covered, has_identity=bool(game_teams))
             if denominator_reason is None:
                 denominator_reason = _denominator_reason(games_covered, [game for _, game in bound])
         else:
@@ -1048,6 +1073,12 @@ def player_metrics(cur, season: int, player_id: int, week: int | None = None) ->
             denominator_reason = "no stored team schedule"
         elif not played:
             denominator_reason = f"week {week}: no game in the team's stored schedule"
+        elif club_unknown:
+            # The game is stored, but no line of his names a club for it, so the latest club's game cannot
+            # stand in for the one he played (audit-stats3 F2).
+            denominator_reason = (f"week {week}: the player's game lines name no club for this week, so the "
+                                  "historical club cannot be established")
+            pairs = []
         elif not all(game.get("has_box") for game in played):
             denominator_reason = f"week {week}: missing team box"
         elif games_covered > len(played):
