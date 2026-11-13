@@ -2,10 +2,12 @@
 
 **Lane:** D (never-checked close-out items that need a browser) · **session:** `check-d-ui` · **model:** `deepseek-v4.1-flash`
 **Rows:** `docs/CLOSE_OUT_CHECKLIST.md` §10.3 P8-08 (inbox), P8-09 (presser), P8-10 (Trade Machine + League Talks), P8-11 (Command Center sweep).
-**Target:** the live API on `http://127.0.0.1:8000` — active franchise `1287775425` / `madden_mu2026`, league 2026 week 1, no user teams registered.
+**Target:** the live API on `http://127.0.0.1:8000` — active franchise `1287775425` / `madden_mu2026`, league 2026 week 1, no user teams registered (that is what the first pass saw; the registry has since been given `user_teams: ["CAR"]` by another session, and the re-walk ran on the scratch copy below).
 **Browser:** headless Chromium (Playwright `chromium-headless-shell 158.0.8127.18`) from `/tmp/opencode/check-d-ui` (`npm i -D playwright`, `npx playwright install chromium`; nothing installed in the repo). Screenshots: `/tmp/opencode/check-d-ui/shots/`.
 
-**Read-only by construction.** The browser context aborts every non-GET/HEAD/OPTIONS request and records it, so a walk cannot write the franchise database even by accident. Across all runs `blocked: []` — **not one write was attempted**, and no reply, send, take-control, approve, offer or accept was pressed. Anything that needs a write is recorded below as *not exercised* with the reason.
+**Re-walk (2026-11-12 21:52–21:58 EST, session `p8-08-walk`):** P8-08 and P8-09 were re-walked against the scratch franchise described in [P8_SCRATCH_FRANCHISE.md](P8_SCRATCH_FRANCHISE.md) — `:8011`, `mu_scratch_p808`, `user_teams: ["CAR"]` — where the writes these two rows need are allowed. §2.1 and §3.1 hold the results (both pass; §3.4 records the one step the fixture could not reach), §2.4 and §3.6 keep the first pass on the live franchise for the record, and §1's two rows now carry the re-walked verdict. Evidence: `data/p808_walk/` (git-ignored). The fixture was dropped after the walk.
+
+**Read-only by construction (the first pass, §2.4/§3.6 and §4/§5).** In that pass the browser context aborted every non-GET/HEAD/OPTIONS request and recorded it, so a walk could not write the franchise database even by accident. Across all of those runs `blocked: []` — **not one write was attempted**, and no reply, send, take-control, approve, offer or accept was pressed. The re-walk in §2.1/§3.1 is the exception and is deliberately not read-only: it ran against the disposable scratch database, where the POST/PUT clicks these two rows need are allowed, and every write it made landed there (`mu_scratch_p808`) and nowhere else.
 
 ---
 
@@ -13,8 +15,8 @@
 
 | Row | State | What was actually seen |
 |---|---|---|
-| **P8-08** inbox | **Blocked — not exercisable on the live franchise** | The Inbox page renders its chrome and one line: “The inbox couldn't load (CAR isn't one of your teams in the franchise registry).” All four inbox GETs 403 for **every** team. Cause: the active franchise registry has `user_teams: []` and `server/inbox_api.py:84-88` refuses any team when that list is empty. Take-control, the list, a thread, the reply form and the new-conversation pickers were **never on screen**. |
-| **P8-09** presser | **Blocked — not exercisable** | No podium button exists: `GET /press` returns `{"conference": null}`, `GET /press/history` returns `[]`, and `press_conferences` has 0 rows. The podium box only renders for a conference with `controller === "USER"` and status SCHEDULED/LIVE/REVIEW (`GameCenterModule.tsx:276`), and conferences are created by `press_room.schedule_week` — a write plus model spend. Podium → pick → answer → no-comment → end → edit → approve → review → history links: **none reached**. |
+| **P8-08** inbox | **Re-walked and passing on a scratch franchise (2026-11-12 21:52, §2.1); blocked on the live franchise as found (§2.4)** | On `:8011` / `mu_scratch_p808` (`user_teams: ["CAR"]`): the list renders **4 WAITING_JR threads** (1 VISION, 3 CONTRACT), badge **YOUR TEAM**, tab count **4**, a thread opens with its reply options, and **CHI is refused** with `CHI isn't one of your user teams (CAR)` on all four inbox GETs. On the live franchise the earlier pass saw only “The inbox couldn't load (CAR isn't one of your teams in the franchise registry)”: the registry then had `user_teams: []`, which the pre-fix `server/inbox_api.py:84-88` refused for every team. Fixed in `7d8c244f`; §2.2 and §2.3 note two small follow-ups. |
+| **P8-09** presser | **Re-walked and passing on the scratch franchise (2026-11-12 21:56, §3.1); blocked on the live franchise as found (§3.6)** | `:8011` with one approved cast: the podium block and **Go to the podium** render at 900 and 1440; start → pick → answer → review → edit (PUT 200, `SAVED`) → approve → published, with the history-links block. `No comment` and `That's all, thanks` rendered but were not pressable — the cast's single drafted round ran out after the first answer (§3.4). Cost: 12 press calls / 27,980 in / 1,396 out in the scratch DB. |
 | **P8-10** Trade Machine + League Talks | **Partial** — package built; transcript read on scratch data; 409 not hit | Trade Machine walked: 95 players + next-3-drafts picks per side, ticking a player and a pick updates both “You send / You receive” counters and enables **Evaluate trade** / **Talk to their GM**. Neither was clicked (both POST). League Talks on the **live** DB is the correct empty state (`{"talks":[]}`). The transcript view was exercised for real against `madden_tune_p2h` (5 published CPU talks) through a second read-only API: 5 rows, `<details>` opens to turns with posture badges, asset lines, quotes and a FINAL DEAL block, no overflow at 1440 or 900. |
 | **P8-11** Command Center sweep | **Swept; defects found, none fixed (no code fixes in this lane)** | All 11 modules at 2560×1440, 1920×1080, 1440×900 and 900×900; all 11 tab links navigate and set `aria-current`; the team picker persists and falls back correctly. Two real layout defects (F1, F2 below), two legibility observations. |
 
@@ -22,9 +24,79 @@
 
 ## 2. P8-08 — Inbox page
 
-**Steps.** `#franchise-inbox?team=CAR` at 1440×900 and 900×900 → screenshot → read the module text → read every endpoint the module calls (`/inbox/actors`, `/inbox/kinds`, `/inbox/targets?kind=GM_TALK`, `/inbox?limit=50&status=OPEN`) → switch the team picker to CHI and repeat → check the unread badge.
+### 2.1 Re-walk on the scratch franchise — 2026-11-12 21:52–21:56 EST, session `p8-08-walk` → **PASS**
 
-**What the page shows** (the same at both widths):
+**Where.** `http://127.0.0.1:8011/#franchise-inbox?team=CAR`, a second uvicorn on the current tree, against
+`mu_scratch_p808` (a copy of `madden_mu2026`) with the scratch registry `/tmp/opencode/p808/franchises.json`
+(`user_teams: ["CAR"]`) — the fixture built for this row and documented in
+[P8_SCRATCH_FRANCHISE.md](P8_SCRATCH_FRANCHISE.md). Nothing was read from or written to `:8000`, `data/franchises.json`
+or `madden_mu2026`.
+
+**One mechanical note the walk needs.** The built site hardcodes its API host as
+`API_BASE = http://${window.location.hostname}:8000` (`Mu_Network/src/api.ts:3`), so a page served from `:8011`
+still calls `:8000`. The harness therefore **rewrote every `127.0.0.1:8000` request to `127.0.0.1:8011`** at the
+browser's network layer (27 requests per pass, `blocked: []` — no non-GET was attempted at all). Any future scratch-server
+walk has to do the same, or it is reading the live database.
+
+**Steps.** `#franchise-inbox?team=CAR` at 1440×900 and 900×900 → screenshot → read the module text → read every
+endpoint the module calls (`/inbox/actors`, `/inbox/kinds`, `/inbox/targets?kind=GM_TALK`, `/inbox?limit=50&status=OPEN`)
+→ open the first thread → switch the team picker to CHI and repeat → back to CAR and check the unread badge.
+
+| Check | What the page shows now (both widths) | Verdict |
+|---|---|---|
+| Page chrome | `CAR PANTHERS`, `1-0 · Season 2026 · Week 1`, badge **YOUR TEAM**, team picker on `CAR` | PASS |
+| The list | `CAR · 4 UNREAD · 1 PERSONA`, `INBOX` / `PERSONAS` / `OPEN` / `ALL` / `ACTING AS · All · General Manager`, 8 kind chips (`ALL KINDS` … `TEAM VISION`), then **4 threads**, all `WAITING JR`: `2026 team vision` (DAVE CANALES · TEAM VISION), and `Tommy Tremble's`, `Mike Jackson's`, `Ikem Ekwonu's` contracts (CONTRACT, SILAS JESSUP · WEEK 1) | PASS |
+| Unread badge | tab bar `INBOX 4` (`.fr-tab-count`), header `4 UNREAD`, a dot on all four threads. Opening the vision thread drops all three to **3** at once (see 2.3) | PASS |
+| A thread | Opening `2026 team vision` renders `TEAM VISION · SILAS JESSUP → DAVE CANALES · WAITING JR`, `CLOSE`, the counterpart's template message, and the reply controls `PROPOSE A VISION` / `KEEP THE CURRENT DIRECTION` / `CHECK TEXT` / `SEND AS MESSAGE` | PASS |
+| Take-control | Not shown, and correctly so: `GET /inbox/actors` already returns a held persona (`GM`, `Silas Jessup`) | PASS |
+| Team picker → CHI | Badge flips to **NOT A USER TEAM**, heading `CHI BEARS` (`0-1`), the tab count disappears, and the module shows one line: `The inbox couldn't load (CHI isn't one of your user teams (CAR)). Try again in a moment.` | PASS (refused) + note 2.2 |
+| Back to CAR | The list returns with the count the read left (`INBOX 3`), no reload needed | PASS |
+| Layout | `documentElement.scrollWidth === innerWidth` at 1440 and 900; no sideways scroll | PASS |
+
+**API, exactly** (from the browser's own network log):
+
+```
+CAR
+GET /api/franchise/CAR/overview                 200  user_controlled: true
+GET /api/franchise/CAR/inbox/actors             200  {"controlled":[{"role":"GM","id":"5","name":"Silas Jessup"}],"candidates":[…]}
+GET /api/franchise/CAR/inbox/kinds              200  [CONTRACT, GM_TALK, OWNER, PROSPECT, REPORTER, …]
+GET /api/franchise/CAR/inbox/targets?kind=GM_TALK 200 {"kind":"GM_TALK","targets":[{"id":"1","name":"Beth Novak","team":"ATL"}, …]}
+GET /api/franchise/CAR/inbox?limit=50&status=OPEN 200 {"team":"CAR","unread":4,"threads":[4 WAITING_JR threads]}
+GET /api/franchise/CAR/inbox/4                  200  the VISION thread's detail
+
+CHI
+GET /api/franchise/CHI/overview                 200  user_controlled: false
+GET /api/franchise/CHI/inbox                    403  {"detail":"CHI isn't one of your user teams (CAR)"}
+GET /api/franchise/CHI/inbox/actors             403  (same)
+GET /api/franchise/CHI/inbox/kinds              403  (same)
+GET /api/franchise/CHI/inbox?limit=50&status=OPEN 403 (same)
+```
+
+The refusal text is the one JR's convention asks for (`p8-08-rootcause`, `7d8c244f`: `db/franchises.py`
+`user_team_refusal`), not the old "isn't one of your teams in the franchise registry". `YOUR TEAM` vs
+`NOT A USER TEAM` now follows `overview.user_controlled`, so the badge is true for one team only.
+
+**2.2 Observation (LOW, not a row failure).** The designed empty state (`NoUserTeamNote`,
+`Mu_Network/src/components/franchise/InboxModule.tsx:50,830,838`) keys on the API's *empty-registry* sentence,
+so an honest **wrong-team** 403 still falls through to `StateNote` (`RosterCapModule.tsx:75`), which prints the
+detail inside its own parentheses and promises "Try again in a moment" for a refusal that will never change:
+`The inbox couldn't load (CHI isn't one of your user teams (CAR)). Try again in a moment.`
+Two cosmetic fixes for whoever owns it: drop the outer parentheses when the detail already has some, and either
+say "this team isn't yours" for a 403 or match both refusal sentences to the designed note.
+
+**2.3 Observation (LOW).** `GET /api/franchise/{abbr}/inbox/{thread_id}` **writes**: it calls
+`store.mark_read` (`server/inbox_api.py:374-382`, `engines/inbox/store.py:141`), so merely opening a thread clears
+its unread flag (that is how the count went 4 → 3 here). Fine on this disposable copy and probably intended, but it
+means a "read-only" inbox pass is not read-only in the database, and a bot/prefetch that GETs a thread would clear
+JR's unread dot.
+
+**Screenshots** (`data/p808_walk/shots/`, git-ignored): `p808-inbox-CAR-1440x900.jpg`,
+`p808-inbox-CAR-900x900.jpg`, `p808-inbox-thread-1440x900.jpg`, `p808-inbox-CHI-1440x900.jpg`,
+`p808-inbox-CHI-900x900.jpg`.
+
+### 2.4 First pass, live franchise (`check-d-ui`, 2026-11-12 20:xx) — kept for the record
+
+**What the page showed then** (the same at both widths):
 
 ```
 CAR · INBOX
@@ -67,11 +139,87 @@ So on this franchise the site prints **“YOUR TEAM”** for all 32 teams, the G
 
 Even after (1), (2) is a POST, so the reply/send forms can only be *looked at*, never submitted, in a read-only pass. The clean way to check this row is a **scratch franchise with a user team** (a `CAREER-TUNE-*` clone plus its own database), where both writes are allowed.
 
+**Closed:** both were done — `p8-08-rootcause`'s rule in `7d8c244f`, then this re-walk on the scratch franchise (2.1).
+The old three-way disagreement is gone; `db/franchises.py user_team_refusal` is the only implementation.
+
 ---
 
 ## 3. P8-09 — Presser page
 
-**Steps.** `#franchise-game-center?team=CAR` at 1440 and 900 → look for the podium block and button → `GET /press`, `GET /press/history` for CAR and CHI → check every `madden_*` database for a conference that could be shown.
+### 3.1 Re-walk on the scratch franchise — 2026-11-12 21:56–21:58 EST, session `p8-08-walk` → **PASS, with one step not pressable (3.4)**
+
+**Where.** `http://127.0.0.1:8011/#franchise-game-center?team=CAR` against the same fixture as §2 — one approved
+presser cast into `mu_scratch_p808` only (conference 1: CAR `USER` `SCHEDULED`, Dave Canales, 3 beat reporters in the
+room, 24–17 W over CHI). The API host was rewritten to `:8011` exactly as in 2.1; every write landed in the scratch
+database and nowhere else (`blocked: []`, zero requests to `:8000`).
+
+**Steps.** Game Center at 900×900 and 1440×900 → the podium block and its button → open the podium → **start** → pick a
+reporter → **answer** → **review** → **edit** an answer → **approve** → published state → the history links, at both
+widths. The write half ran **once** (the scratch DB may only be spent once: the answer round spends press-model calls).
+
+| Check | What the page shows now | Verdict |
+|---|---|---|
+| Podium block (Game Center) | A cream box above the tiles: `POSTGAME PRESS CONFERENCE · SCHEDULED` / `Dave Canales` / `Week 1 · CAR 24-17 CHI` and a primary **GO TO THE PODIUM** button; present at 900 and 1440 | PASS |
+| The panel | Opens as a dialog labelled `Dave Canales press conference`: `THE PODIUM · CAR`, the score line `CAR 24-17 CHI`, pills `WIN` `SCHEDULED`, tier `NOTABLE`, `IN THE ROOM 3` with the three reporters (handle · BEAT), then `TAKE THE PODIUM` + **START THE PRESSER** | PASS |
+| Start | `POST /press/1/start` 200 → status `LIVE`, `IN THE ROOM 3`, `No one has spoken yet.`, `WHO HAS A HAND UP 3` with the three reporters as pickable cards (`NOT PICKED YET`) and **THAT'S ALL, THANKS** | PASS |
+| Pick a reporter | `POST /press/1/pick` 200 → the question appears: `Alicia Gallagher · @AliciaGallagherCAR` / `QUESTION` / her question, with **NO COMMENT**, **THAT'S ALL, THANKS**, **ANSWER** | PASS |
+| Answer | `POST /press/1/answer` 200 → the turn is recorded and the panel goes to the review screen (the round ended itself, `RAN_OUT`) | PASS |
+| Review screen | `REVIEW AND PUBLISH` with the question turn, then `Your answer` / `ANSWER` / `ON THE RECORD` (checked) / **SAVE ANSWER** / **APPROVE AND PUBLISH** | PASS (1440 and 900) |
+| Edit | Re-typing the answer enables **SAVE ANSWER**; `PUT /press/1/turns/2` **200** and the row shows `SAVED`; the transcript then carries the edited words | PASS |
+| Approve | `POST /press/1/approve` 200 → status `PUBLISHED`, notice `Published. The reporters' verdicts and the beat writers' wakeup are running in the background.`, transcript with `Published · Ran out of questions.` and `YOUR WORDS` over the edited answer | PASS + note 3.2 |
+| History links | `THIS WEEK'S PRESS ROOM · READ-ONLY` / `OPPONENT'S PRESSER` + a `SCHEDULED` pill (CHI's `AGENT` presser is not closed yet, so there is nothing to read) / `No other pressers are filed for this week yet.` — the block renders and is honest; the "read another presser" link has no case to show here | PASS (empty case) |
+| Layout | `scrollWidth === innerWidth` at 1440 and 900 in every state, panel open | PASS |
+
+**API.** Every request the page made returned **200** — no 4xx, no console error: the reads (`/overview`, `/game-center`,
+`/press`, `/press/history?season=2026&week=1`), then `POST /press/1/start`, `POST /press/1/pick`,
+`POST /press/1/answer`, `PUT /press/1/turns/2`, `POST /press/1/approve`.
+
+**Cost, measured.** `llm_usage` in `mu_scratch_p808`: **12 press calls, 27,980 input / 1,396 output tokens**
+(`gemini-3.8-flash`) — the 3 calls of the approved cast plus **9** for this walk (the picked question, the answer round,
+and the approve's reporter verdicts). Conference 1 reads `calls = 12`; nothing was spent anywhere else.
+
+**3.2 Observation (LOW).** The approve notice (`Mu_Network/src/components/franchise/PressConferencePanel.tsx:547-549`)
+prints one sentence for two independent flags: with `effects_started: true` and `wakeup_started: false` it still says
+"the reporters' verdicts **and the beat writers' wakeup** are running". Here it said that while no wakeup was running
+(the fixture's server has `NEWSROOM_AUTO_LOCAL_WAKEUP=0` — see 3.5). Split it, or name only the flags that are true.
+
+**3.3 Observation (LOW, design).** Once a presser is `CLOSED`, `podiumReady` is false
+(`GameCenterModule.tsx:277`, `PODIUM_STATUSES` = SCHEDULED/LIVE/REVIEW) and the block leaves the page — measured: after
+`Close` and a reload the Game Center has **zero** `.gc-podium` elements. The transcript and the week's other pressers
+stay readable only while the panel is still open; there is no way back to a published presser from the Command Center.
+That is the behaviour the code comment asks for ("approving a presser must make it disappear"), so this is a note for
+the design, not a defect: a "published pressers" link into `/press/history` would close the gap.
+
+**3.4 Not pressable in this fixture — `No comment` and `That's all, thanks`.** Both buttons rendered (see the
+picked-question state: `NO COMMENT · THAT'S ALL, THANKS · ANSWER`, and `THAT'S ALL, THANKS` in the hands state) but
+neither could be pressed: the cast drafted **one** round of hands, so after the first answer the session ran out
+(`end_reason = RAN_OUT`, `press_conferences.end_reason`) and went straight to REVIEW — there was never a second question
+to decline, and no LIVE state left to end. Recorded as *present, not pressed*, not as a pass. To exercise them, cast a
+conference whose script holds two or more rounds (a fresh `schedule_week` on a week with a scripted multi-round cast).
+
+**3.5 Fixture notes that a reader will otherwise read as page bugs.**
+- The reported question says *"finishing Week 1 tied 0-0"* while the panel's score line says `CAR 24-17 CHI`. That is
+  the fixture, not the page: the conference's frozen `facts.box` string was built when the copy's week-1 game was still
+  `SCHEDULED` 0–0 (`press_conferences.facts->>'box'` = `"Bears 0 @ Panthers 0"`) while `facts.game.final` carries
+  17/24. On the real path `schedule_week` runs after the week is ingested, so the box already holds the score.
+- The fixture server was **restarted once** (same database, same registry) with `NEWSROOM_AUTO_LOCAL_WAKEUP=0` before
+  the write half, so approving the presser would not start an unrelated beat-swarm article run and its model spend.
+  The page and every click are unchanged; the approve response is what exposed 3.2.
+- **One scratch-DB repair, disclosed.** The first drive of the flow clicked approve a moment before the harness
+  captured the review screen, so the review/edit half had no screenshots. Rather than cast a second presser (a second
+  model spend), conference 1 was put back to `REVIEW` with one `UPDATE` in `mu_scratch_p808`
+  (`status='REVIEW', closed_at=NULL`), and the review screen, the edit (PUT) and the approve were then walked on the
+  page at both widths. The turns, the edit and the published copy are the real ones; no model call was added by the
+  second approve (`effects_applied` was already true, so `close_effects` found nothing pending — `llm_usage` stayed at
+  12 calls).
+
+**Screenshots** (`data/p808_walk/shots/`, git-ignored): `p809-gamecenter-pre-900x900.jpg`,
+`p809-panel-pre-900x900.jpg`, `p809-gamecenter-flow-1440x900.jpg`, `p809-1-scheduled-1440x900.jpg`,
+`p809-3-question-1440x900.jpg`, `p809-11-review-1440x900.jpg`, `p809-12-edited-1440x900.jpg`,
+`p809-13-review-900x900.jpg`, `p809-14-published-900x900.jpg`, `p809-15-published-1440x900.jpg`,
+`p809-17-after-reload-1440x900.jpg`.
+
+### 3.6 First pass, live franchise (`check-d-ui`, 2026-11-12 20:xx) — kept for the record
 
 **What was seen.** Game Center renders normally (next game vs CHI, record, cap room, roster counts, pending moves, dossier, matchups). **No podium block, no “Go to the podium” button, no press-conference text anywhere** (`podiumBtn: false`, zero elements matching /press conference/).
 
@@ -86,6 +234,9 @@ GET /api/franchise/CHI/press        200 {"conference":null,"opponent_presser":nu
 **Not exercised, with reasons.** podium → pick reporter → answer → no-comment → end → edit → approve → review screen → history links are all **POST/PUT** (`server/press_api.py:149-198`) and need a conference that does not exist. Both the conference and the answers would write `press_conferences`/`press_turns` and spend model money on the reporter's and the coach's lines.
 
 **What would let it run:** a franchise with a user team and one `schedule_week` cast (pressers exist for every game of the week, so a single run makes a podium), then the reply/answer flow, which is write-heavy by nature — that belongs in a scratch franchise, driven by whoever may write it.
+
+**Closed:** the cast was approved by JR and made into the scratch database, and this re-walk pressed every step it
+allowed (3.1) — except the two buttons in 3.4.
 
 ---
 

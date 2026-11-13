@@ -46,8 +46,9 @@ with the report path beside it (mostly `data/audit_reports/audit-5/*`). A DeepSe
    untaken. That is a defensible call for the CL JR assigned it — it is simply not the CL that gates checkpoint
    1, and at audit-5's rate it consumed a week's allowance before the blocking chain started.
 6. **JR's route worked: the Hydrogen lane finished all six rows in about six minutes of board time.** Opened at
-   17:00, all six reports written by 17:07 (§9). **None came back clean** — 17 findings (5 HIGH, 8 MEDIUM,
-   4 LOW) across six rows whose builders had each reported green. That is the strongest argument in this
+   17:00, all six reports written by 17:07 (§9). **None came back clean** — 16 graded findings (4 HIGH, 8 MEDIUM,
+   4 LOW) across six rows whose builders had each reported green, plus R11's ungraded confirmation of R6 F2 with
+   four sibling paths. That is the strongest argument in this
    document for the queue existing at all. JR then sent the remaining rows to Hydrogen as well rather than
    wait for Claude quota, so **the whole 33.6-batch queue is dispatched**; the one piece still outside it is
    the visual-mod-check re-check, which belongs to the Codex auditor once that builder's fixes land (§10).
@@ -325,7 +326,7 @@ inventory: the model table became an allocation, and the wall clock is no longer
 | Model | Standing today | Give it |
 |---|---|---|
 | **Gemini 4 Hydrogen** | **Auditor-class as of today.** The blind trial (`f78acbd`, M-0713) found the known mirror N1 defect **first time** at `league_office.py:776` with a repro, **24/24 citations resolved**, two batches in **8 minutes** (H1 in 3 m 44 s), no contamination. Still missing for auditor of record: a second known answer, and **no meter for the interactive session** (Antigravity writes no rate-limit file; `tools/antigravity_usage.py` sees only scripted `agy -p` runs) | **The mechanical bulk: R3 (4.8), R4 (4.0), R6 (3.6), R1 (1.5), R2 (1.5), R11 (0.3) = 15.7 batches.** Fast, cheap, and every one is checkable against tests the builders already ran |
-| **Claude Opus 5.5** | **Returns in ~3 h** (weekly window read 98% on 2026-11-11 20:30, resets **Nov 16 03:00**). Highest capability in the queue (TB4 64.8 against Hydrogen's 54.0) and the author of the existing `ded2627` report | **The P7 chain (R8 0.72 + R10 1.25 + R9 1.2 = 3.2)** and **fact-gate (R5a 5.2 + R5b 1.6 = 6.8)**, plus the R7 re-check after the current fix rounds (~1.2). **~11.2 batches** |
+| **Claude Opus 5.5** | **Primary weekly window resets Nov 16 03:00** (read 98% on 2026-11-11 20:30); available before then only through the secondary-account route (`7e2dabac`, 2026-11-12 18:57). Highest capability in the queue (TB4 64.8 against Hydrogen's 54.0) and the author of the existing `ded2627` report | **The P7 chain (R8 0.72 + R10 1.25 + R9 1.2 = 3.2)** and **fact-gate (R5a 5.2 + R5b 1.6 = 6.8)**, plus the R7 re-check after the current fix rounds (~1.2). **~11.2 batches** |
 | **GPT-6.1 Sol (Codex)** | Running now as `audit-visual`, on a CL JR assigned it directly | **Only the visual-mod-check re-check** when its fixes land. Nothing else — it has already spent a week's allowance on checkpoint 2 |
 | **Gemini 4 Argon** | Eligible, no audit report exists yet | Nothing while Hydrogen is up. It is the fallback if Antigravity's subagent limit or quota refuses the Hydrogen lane |
 
@@ -503,7 +504,7 @@ The prep is the part that makes a 3 h wave possible instead of a 6 h one, and no
 |---|---|---:|---|---|---|
 | **Hydrogen, starting now** | R3, R4, R6, R1, R2, R11 | **15.7** | 5–6 subagents (one batch each); only R1/R2 need a scratch DB | **~30–60 min.** Measured today: `gemini-4-hydrogen-high` did a small known-answer batch in **3 m 44 s** and two batches in **8 min**; the plan-review rows are 3–5× that size | ~$19 at list rates; unmeasured on Antigravity (no meter) |
 | **Hydrogen, optional gap-filler** | + R5a fact-gate (independent second reading) | +5.2 | 1 more subagent | +~20–30 min | +~$6.50 |
-| **Opus 5.5, from ~3 h** | R8, R10, R9 (the P7 chain), R5a/R5b fact-gate, R7 re-check | **~11.2** | 6–8 subagents, same shape as audit-5 | **~2–3 h**, subject to Claude's 5-hour window: the skill hands off at 85%, and 11.2 batches is most of one audit-5 day | draws the returning week |
+| **Opus 5.5, once its weekly window resets (Nov 16 03:00) or on the secondary-account route (`7e2dabac`)** | R8, R10, R9 (the P7 chain), R5a/R5b fact-gate, R7 re-check | **~11.2** | 6–8 subagents, same shape as audit-5 | **~2–3 h**, subject to Claude's 5-hour window: the skill hands off at 85%, and 11.2 batches is most of one audit-5 day | draws the returning week |
 | **Total to every report in hand** | | 33.6 | | **~4–6 h from now**, once the Opus window opens | |
 | **Fix round** | the builders | — | DeepSeek on Go, parallel | same evening | no Claude or Codex quota |
 | **Re-checks** | 15% per row, back to the model that found the finding | ~5 | 3–4 | next window, ~1–2 h | Hydrogen for its own rows, Opus for its own |
@@ -566,7 +567,7 @@ report's own, quoted with its path; none is mine. **All six delivered; none is c
 | Row | Verdict (quoted) | Findings | Report |
 |---|---|---|---|
 | **R3** route plan | *"OPEN — 5 findings (1 HIGH, 2 MEDIUM, 2 LOW)"* | F1 HIGH: `context_check.py` `auto` mode hijacks a Claude Code session when `opencode` is on `PATH`; F2/F3 MEDIUM: `MU_OPENCODE_SESSION`/`MU_AGENT_*` leak through `tmux new-session`, and the DeepSeek-spawn guard is bypassable; F4/F5 LOW. **46 tests passed** at the pin | `data/audit_reports/audit-route/report.md` |
-| **R4** Go pipeline | *"CONDITIONAL / NEEDS FIX"* | F1 HIGH: `test_go_usage.py` is wall-clock dependent and **fails on `main` right now** (the 5-hour ledger window aged out at 16:00Z today; later dates break three more tests); F2 MEDIUM: `tools/go_usage.py` `TypeError` on a null limit; F3 LOW. **1 failed / 104 passed** | `data/audit_reports/audit-go/report.md` |
+| **R4** Go pipeline | *"CONDITIONAL / NEEDS FIX"* | F1 HIGH: `test_go_usage.py` is wall-clock dependent and **fails on `main` right now** (the 5-hour ledger window aged out at 16:00Z today; later dates break three more tests); F2 MEDIUM: `tools/go_usage.py` `TypeError` on a zero (or negative) monthly limit; F3 LOW. **1 failed / 104 passed** | `data/audit_reports/audit-go/report.md` |
 | **R6** glm-unification | *"FAIL / FIXES REQUIRED (2 High, 2 Medium, 1 Low)"* | F1 HIGH: takes extraction and season summaries pass **`GEMINI_API_KEY` into `go_client()`** — wrong key cached process-wide, and it hits the network instead of raising when the Go key is absent; F2 HIGH: `custom_commission` sends a Go model id to Gemini (= R11); F3 MEDIUM: **Agent Wire Local default silently flipped to Go**, against the plan's "no default flipped"; F4 MEDIUM: `cost_usd: 0.0` reads as free in comparison output; F5 LOW | `data/audit_reports/audit-glm/report.md` |
 | **R1** stats3 re-check | *"PARTIAL at `26d1141`"* | **R2a STILL OPEN** (a missing historical line still substitutes the latest club: 160 attempts / 0.125 share where `None` is right) and **R2b STILL OPEN** (a traded passer's old rows bind to his latest club's tracking). S3/R1 and the retained-line controls **intact** (8/8 real-PG) | `data/audit_reports/audit-stats3/report.md` |
 | **R2** stats2b re-check | *"PARTIAL at `07decd3` — P1 remains OPEN"* | **P1 reproduces exactly**: a retained-capture reload over an upgraded row updates `season_games` but leaves `season_games_source`/`_bound` stale (`pipeline/load_save.py:852-867`, `ON CONFLICT DO UPDATE` never touches provenance). **Both spot checks pass** — `init_db.sql` vs the migration agree, and the unknown/known split behaves | `data/audit_reports/audit-stats2b/report.md` |
@@ -584,7 +585,7 @@ report's own, quoted with its path; none is mine. **All six delivered; none is c
    (`dispatch_team_local`) now defaults to `glm-5.3-flash`. That is the row the C-1 clamp in P8-06b depends on.
 4. **The two re-checks paid off**: both confirmed their residuals at the exact pin, and both found the passing
    matrix still passing. That is cheap, decisive, and exactly what a re-check should produce.
-5. **17 findings, zero clean rows.** Six builders had each reported their tests green. This is the case for
+5. **16 graded findings, zero clean rows.** Six builders had each reported their tests green. This is the case for
    keeping the queue rather than trusting plan-level verification — and the case for the fix round now going
    to a builder with these six reports as one batch, which is a separate decision from the audit that found them.
 
@@ -661,13 +662,16 @@ agy --model gemini-4-hydrogen-high --output-format json --conversation 99333c9d-
 
 Three facts follow:
 
-1. **A print-mode turn returns its `conversation_id`** and its token `usage` — the meter
-   `GEMINI_4_HYDROGEN_EVALUATION.md` §3.3 and the hydrogen skill both record as missing.
+1. **A print-mode turn returns its `conversation_id`** and its token `usage`, which
+   `tools/antigravity_usage.py` already records for scripted runs; moving auditors to print mode makes every auditor
+   turn metered, closing the interactive-session gap that `GEMINI_4_HYDROGEN_EVALUATION.md` §3.3 and the hydrogen
+   skill record.
 2. **`--conversation <id> -p=` resumes that conversation from outside**, with context: `num_turns` 2, 11,106 cached
    tokens, and it recalled its own previous answer. That is a wake.
-3. **An interactive `agy -i` session exposes no id** — no UUID in any live pane, no conversation store under
-   `~/.config/antigravity` — so the TUI shape cannot be woken at all. The six closed auditors were unwakeable
-   because of *how they were launched*, not because Hydrogen cannot listen.
+3. **An interactive `agy -i` session shows no id in its pane.** `~/.config/antigravity` holds only the credential
+   scope, but Antigravity keeps per-conversation stores under `~/.gemini/antigravity-cli/conversations/<uuid>.db`,
+   and whether a TUI conversation found there can be resumed with `--conversation` is untested. The six closed
+   auditors were unwakeable because of *how they were launched*, not because Hydrogen cannot listen.
 
 ### 11.2 The shape this implies
 
@@ -685,7 +689,7 @@ or a "warning" is **not** a delivered wake.
 
 ### 11.3 Dispatched
 
-One unit, `build-agy-wake` (DeepSeek, M-0750): the `agy` harness in the wake tool, `tools/agy_batch.sh`, and the
+One unit, `build-agy-wake` (DeepSeek, M-0764): the `agy` harness in the wake tool, `tools/agy_batch.sh`, and the
 skill/spec lines. Files: `tools/agent_board_wake.py`, `tests/test_agent_board_wake.py`, new `tools/agy_batch.sh`,
 `.agents/skills/hydrogen/SKILL.md`, its own spec hunks — deliberately **not** `tools/spawn_agent.sh`,
 `docs/reference/AGENTS.md` or their tests, which `fix-tooling` owns right now.
@@ -719,9 +723,9 @@ Everything below is quoted from the reports and NOTICEs named in §9 and §10; n
 | Row | Audit | Fix | Re-check |
 |---|---|---|---|
 | **R8** P3-04b | **PASS** (`audit-p3-chain/r8`) — no `CALIBRATION_SAMPLE` left anywhere, live `(1.0, 1.25)`, cost 7.3 s a season | none needed | — |
-| **R9** `ded2627` residuals | re-check: all six of the earlier report's findings answered | none needed | — |
+| **R9** `ded2627` residuals | re-check: F1–F6 all still open at `ded2627` (expected); all closed at `e93e417` (R10) | none needed | — |
 | **R10** `e93e417` | **PASS, F1–F6 CLOSED** (`r10`) — seed 0 draws 373 leavers vs 374 at seed 1; year 2 differs from year 1; live == fit at seed 0; pinned test values re-derived | none needed | — |
-| **R3** route plan | OPEN, 5 | `fix-tooling` F1–F4 on `main`; **F5 blocked on JR** (both OpenCode plan files are still tracked in `HEAD`) | **owed** |
+| **R3** route plan | OPEN, 5 | `fix-tooling` F1–F4 on `main`; F5 fixed at `8cf19e4` | **owed** |
 | **R4** Go pipeline | needs fix, 3 | `fix-tooling` F1–F3 on `main` (`a59a186`, `f91cabd`, `86ed78d`) | **owed** |
 | **R6 + R11** | R6 fails 5, R11 confirmed | `fix-go-voice` `8c97e78` / recheck pin **`190a5fc`** — all five closed, R11 via `client_for_model()` | **owed** |
 | **R5a** fact-gate | CHANGES REQUIRED, 6 (2 HIGH) | `fix-fact-gate`, in flight | owed |
@@ -733,9 +737,9 @@ Everything below is quoted from the reports and NOTICEs named in §9 and §10; n
 **Closing state (18:20).** The two re-checks came back as recorded above; `recheck-fact-gate` is running on
 `c3d5d06`; `fix-stats-id` is running; `fix-go-allowance` is running on the R6 F4 accounting; `visual-check-fixes-3`
 holds R7's round 3. **Counts.** Nine rows have produced findings (R8/R9/R10 came back clean, and they are the checkpoint-1 chain — that
-is the headline). About **13 findings have a fix on `main` and are awaiting a verdict** (R3 F1–F4, R4 F1–F3,
-R6 F1–F5 with R11). About **12 are in the fix lane right now** (R5a 6, R5b 3, R1 2, R2 1). **One is blocked on
-JR** (R3 F5). R7's round is with its own builder and re-checker.
+is the headline). About **14 findings have a fix on `main` and are awaiting a verdict** (R3 F1–F5, R4 F1–F3,
+R6 F1–F5 with R11). About **12 are in the fix lane right now** (R5a 6, R5b 3, R1 2, R2 1). **None is blocked on
+JR.** R7's round is with its own builder and re-checker.
 
 **17:57–18:05 update.** The two re-checks came back: **R3 F1–F5 all CLOSED** (F5 was fixed properly at `8cf19e4`, so
 it is no longer blocked on JR) and **R4 F1–F3 all CLOSED**, with R4 F1 proved clock-independent rather than lucky.
@@ -752,9 +756,7 @@ other two start when `fix-stats-id` and `fix-fact-gate` post theirs. Nothing is 
 more.
 
 **Loose ends for JR, none of them an audit:**
-1. **R3 F5** — `docs/in_progress/OPENCODE_{DEEPSEEK_ROUTE,GO_PIPELINE}_PLAN.md` are still tracked in `HEAD`;
-   deleting them in the main checkout only is not a fix.
-2. **`fix-go-voice`'s two deferrals** — `go_allowance.jsonl` writes from `go_client()`, and `estimate_cost`'s
+1. **`fix-go-voice`'s two deferrals** — `go_allowance.jsonl` writes from `go_client()`, and `estimate_cost`'s
    Gemini fallback pricing for `glm-5.3-flash`. Named open, not closed findings.
-3. **R5a F1** is probably already fixed by `45e58d1` — the re-check should verify rather than re-fix.
-4. **`audit-p3-chain`'s out-of-scope note:** `e93e417` also bundles the F6/N1 `lone_two_back` change.
+2. **R5a F1** is probably already fixed by `45e58d1` — the re-check should verify rather than re-fix.
+3. **`audit-p3-chain`'s out-of-scope note:** `e93e417` also bundles the F6/N1 `lone_two_back` change.

@@ -9,13 +9,19 @@ Enforces strict database isolation across the entire test suite:
    (`mu_scratch_*` / `TX_TEST_DATABASE_URL`).
 3. Integration tests (`@pytest.mark.integration`) run exclusively against the
    isolated `madden_test` database (`TEST_DATABASE_URL`), which is automatically
-   provisioned from `madden` (if missing or when `--recreate-test-db` is passed).
+   provisioned by pg_dumping a real franchise database into it — `MADDEN_TEST_SOURCE_DB`
+   when set, else `madden_mu2026`, else the old `madden` name (if missing or when
+   `--recreate-test-db` is passed). The source is only ever read. A clone that cannot
+   be made or that lands without the `players` table prints one message naming the
+   source database and the override, and the integration tests skip instead of running
+   against an empty database.
 """
 
 from contextlib import contextmanager
 import os
 import re
 import subprocess
+import sys
 import pytest
 
 TEST_DB_NAME = os.environ.get("MADDEN_TEST_DB_NAME", "madden_test")
@@ -23,6 +29,11 @@ TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
     f"host=localhost dbname={TEST_DB_NAME} user=postgres password=postgres",
 )
+# The franchise database the test copy is cloned from: MADDEN_TEST_SOURCE_DB wins, then the live Mu
+# franchise, then the old `madden` name for an older checkout. The source is never written — only pg_dump.
+TEST_SOURCE_DB_ENV = "MADDEN_TEST_SOURCE_DB"
+TEST_SOURCE_DB_CANDIDATES = ("madden_mu2026", "madden")
+TEST_DB_CONTAINER = "madden-db"
 
 # Set DATABASE_URL before any test module is imported so module-level constants
 # (CONN_INFO, DATABASE_URL, DSN) and default function arguments bind to madden_test
@@ -120,42 +131,128 @@ def _guarded_psycopg2_connect(dsn=None, *args, **kwargs):
     return _ORIG_PSYCOPG2_CONNECT(dsn, *args, **kwargs)
 
 
-def _ensure_test_database_provisioned(recreate: bool = False) -> bool:
-    """Ensures `madden_test` exists and has the schema + seed state."""
-    global _TEST_DB_READY
-    if _TEST_DB_READY is not None and not recreate:
-        return _TEST_DB_READY
-
+def _database_exists(name: str):
+    """True/False for a database on the admin server, or None when that server cannot be reached."""
     admin_dsn = "host=localhost dbname=postgres user=postgres password=postgres connect_timeout=3"
     try:
         with _ORIG_PSYCOPG_CONNECT(admin_dsn, autocommit=True) as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (TEST_DB_NAME,))
-                exists = cur.fetchone() is not None
+                cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,))
+                return cur.fetchone() is not None
     except Exception:
-        _TEST_DB_READY = False
-        return False
+        return None
 
-    if recreate or not exists:
-        try:
-            subprocess.run(
-                ["docker", "exec", "madden-db", "psql", "-U", "postgres", "-c", f"DROP DATABASE IF EXISTS {TEST_DB_NAME};"],
-                check=True,
-                capture_output=True,
-            )
-            subprocess.run(
-                ["docker", "exec", "madden-db", "psql", "-U", "postgres", "-c", f"CREATE DATABASE {TEST_DB_NAME};"],
-                check=True,
-                capture_output=True,
-            )
-            subprocess.run(
-                ["docker", "exec", "madden-db", "sh", "-c", f"pg_dump -U postgres madden | psql -U postgres -q -d {TEST_DB_NAME}"],
-                check=True,
-                capture_output=True,
-            )
-        except Exception:
-            _TEST_DB_READY = False
-            return False
+
+def _docker_psql(*args):
+    """One psql call inside the Postgres container (tests reach Postgres only through docker)."""
+    return subprocess.run(
+        ["docker", "exec", TEST_DB_CONTAINER, "psql", "-U", "postgres", *args],
+        capture_output=True,
+    )
+
+
+def _available_databases():
+    """The container's database names, or None when the container cannot be reached."""
+    res = _docker_psql("-Atc", "SELECT datname FROM pg_database")
+    if res.returncode != 0:
+        return None
+    return {line.strip() for line in (res.stdout or b"").decode("utf-8", "replace").splitlines()
+            if line.strip()}
+
+
+def choose_source_database(available, override=None):
+    """The database a test copy is cloned from, chosen from the names that exist (a pure choice).
+
+    `MADDEN_TEST_SOURCE_DB` names it explicitly and must exist; otherwise the live Mu franchise is
+    preferred and `madden` stays as the last fallback for an older checkout. None means there is nothing
+    to clone from — the caller reports which names it tried.
+    """
+    if override is None:
+        override = os.environ.get(TEST_SOURCE_DB_ENV)
+    if override:
+        return override if override in available else None
+    for name in TEST_SOURCE_DB_CANDIDATES:
+        if name in available:
+            return name
+    return None
+
+
+def _provision_failed(message: str) -> bool:
+    """One clear line on stderr and False, so every integration test skips instead of running blind."""
+    global _TEST_DB_READY
+    _TEST_DB_READY = False
+    print(f"[conftest] {message}", file=sys.stderr)
+    return False
+
+
+def _ensure_test_database_provisioned(recreate: bool = False) -> bool:
+    """Ensures `madden_test` exists and has the schema + seed state, cloned from a real franchise database."""
+    global _TEST_DB_READY
+    if _TEST_DB_READY is not None and not recreate:
+        return _TEST_DB_READY
+
+    exists = _database_exists(TEST_DB_NAME)
+    if exists is None:
+        return _provision_failed(
+            f"cannot reach Postgres on localhost, so the integration database '{TEST_DB_NAME}' cannot be "
+            f"provisioned; integration tests skip"
+        )
+    if exists and not recreate:
+        _TEST_DB_READY = True
+        return True
+
+    hint = (f"set {TEST_SOURCE_DB_ENV}=<database> (for example {TEST_SOURCE_DB_CANDIDATES[0]}) to name "
+            f"the franchise database to copy, then re-run with --recreate-test-db")
+    available = _available_databases()
+    if not available:
+        return _provision_failed(
+            f"cannot list the databases in container '{TEST_DB_CONTAINER}', so '{TEST_DB_NAME}' cannot be "
+            f"cloned; {hint}"
+        )
+    source = choose_source_database(available)
+    if source is None:
+        return _provision_failed(
+            f"no source database to clone '{TEST_DB_NAME}' from: tried "
+            f"{', '.join(TEST_SOURCE_DB_CANDIDATES)} of {TEST_SOURCE_DB_ENV}; the container has "
+            f"{', '.join(sorted(available))}; {hint}"
+        )
+
+    try:
+        for sql in (f"DROP DATABASE IF EXISTS {TEST_DB_NAME};", f"CREATE DATABASE {TEST_DB_NAME};"):
+            res = _docker_psql("-c", sql)
+            if res.returncode != 0:
+                raise RuntimeError((res.stderr or b"").decode("utf-8", "replace").strip() or sql)
+    except Exception as exc:
+        return _provision_failed(
+            f"could not drop and create '{TEST_DB_NAME}': {exc}; {hint}"
+        )
+
+    # pg_dump and psql are separate steps: a pipe would report only psql's status and silently leave an
+    # empty database. The source is only read; every write lands in the test copy.
+    dump = subprocess.run(
+        ["docker", "exec", TEST_DB_CONTAINER, "pg_dump", "-U", "postgres", source],
+        capture_output=True,
+    )
+    if dump.returncode != 0:
+        return _provision_failed(
+            f"pg_dump of the source database '{source}' failed: "
+            f"{(dump.stderr or b'').decode('utf-8', 'replace').strip() or 'no output'}; {hint}"
+        )
+    load = subprocess.run(
+        ["docker", "exec", "-i", TEST_DB_CONTAINER, "psql", "-U", "postgres", "-q", "-d", TEST_DB_NAME],
+        input=dump.stdout, capture_output=True,
+    )
+    if load.returncode != 0:
+        return _provision_failed(
+            f"loading the dump of '{source}' into '{TEST_DB_NAME}' failed: "
+            f"{(load.stderr or b'').decode('utf-8', 'replace').strip() or 'no output'}; {hint}"
+        )
+    check = _docker_psql("-d", TEST_DB_NAME, "-Atc", "SELECT to_regclass('public.players') IS NOT NULL")
+    if check.returncode != 0 or (check.stdout or b"").strip() != b"t":
+        return _provision_failed(
+            f"the clone of '{source}' into '{TEST_DB_NAME}' has no players table, so the dump did not "
+            f"copy a schema; {hint}"
+        )
 
     _TEST_DB_READY = True
     return True
@@ -166,7 +263,8 @@ def pytest_addoption(parser):
         "--recreate-test-db",
         action="store_true",
         default=False,
-        help="Drop and re-clone the madden_test integration database from madden before running integration tests.",
+        help=f"Drop and re-clone the integration database ({TEST_DB_NAME}) from {TEST_SOURCE_DB_ENV} "
+             f"(else madden_mu2026, else madden) before running integration tests.",
     )
 
 
