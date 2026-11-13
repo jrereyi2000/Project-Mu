@@ -52,7 +52,7 @@ this note reports the machine measures and what the ear test needs to confirm. A
 
 `data/reference/voice_experiment/` (git-ignored, 49 MB):
 
-- **`blind/index.html`** — open it in a browser. 24 pairs in random order: 20 different people reading the same
+- **`blind/index.html`** — open it in a browser (a **Download answers (JSON)** button saves what you marked). 24 pairs in random order: 20 different people reading the same
   sentence, and 4 controls where **both sides are the same person** on different sentences (to check the voice
   is followable across content). Then **6 "hard pairs"**: the pairs the measure called the closest in the whole
   set — these are the ones worth a verdict. Mark a pair only if it sounds like the same person; note anything
@@ -63,6 +63,10 @@ this note reports the machine measures and what the ear test needs to confirm. A
 - **`ablate/*.wav`** — the same blends with pitch 0 / rate 1 (what the blend alone sounds like).
 - **`measurement/`** — `summary.json`, `distances.csv` (all 630 pairs), `voices.csv` (per voice), `f0_check.json`,
   `style_space.json`, `timing.json`, `ttfa_short.json`.
+
+**Frozen copy.** The whole run is copied to `data/reference/voice_experiment_run_2026-11-13_36/` with
+`SHA256SUMS` (168 wavs) and `FROZEN.txt`, so re-running the generator cannot change the numbers in this
+note. Both directories are git-ignored; only this note is committed.
 
 ## 3. Are they distinguishable? (the measure)
 
@@ -106,7 +110,7 @@ So the distinctness is the weighted blend of base style vectors. This also means
 | recipe distance (9 weights + pitch + rate) | **0.47** | 0.64 |
 | blended style-vector distance | 0.52 | 0.64 |
 
-The six closest-sounding pairs carry recipe distances of 0.089, 0.325, 0.422, **0.644, 0.679, 0.695** — four of
+The six closest-sounding pairs carry recipe distances of 0.089, 0.325, 0.422, **0.644, 0.679, 0.695** — five of
 the six sit above the 0.25 redraw threshold. A recipe-level guard would have missed them. The reason is visible
 in the base corpus itself: the 9 base style vectors are highly correlated, and **90 % of their variance sits in
 6 components** (99 % in 8). Nine inputs, six real axes.
