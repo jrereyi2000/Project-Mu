@@ -245,6 +245,125 @@ the same method as `GLM_UNIFICATION_MEASUREMENTS.md` §8. They are listed in the
 Taken together, E1 and E2 answer JR's question as posed ("is it a better model, or more history?") in one
 afternoon for about $1.50.
 
+### 5.1 Results — the 2026-11-13 run (`liveliness-e1-e2`)
+
+**Headline: E1 and E2 could not run on the models this section names.** Every OpenCode Go model answered
+`429 GoUsageLimitError` — `tools.go_usage` read *weekly 100% (resets Nov 16), month 50%* — so
+`glm-5.3-flash`, `muse-spark-1.3-contributor` and `glm-5.3` were all unavailable. What did run is a
+**calibration pass on `gemini-3.8-flash` (`:low`, cash)**: it exercises the whole experiment end to end
+(cases, arms, production gates, blind packet) but it cannot answer the model question. Total spend
+**$0.0708** of the $3 cap. The arms §5 specifies are estimated at **≈ $0.25**, so money is not the
+constraint; the Go allowance is. §5.1.5 is the one command that runs them.
+
+#### 5.1.1 The archive is thinner than §5 assumed
+
+Read this before anyone plans lever 1. The assumptions in E1's first line do not survive contact with the
+data:
+
+- **`madden_2036` has no `press_conferences` and no `inbox_threads` table.** It also predates the GM
+  voice-card columns: `gm_trade_engine.read_books` fails on `gm_profiles.voice_card`, and `db.migrate apply`
+  on a copy of it fails on schema drift (a view depends on a column a later migration drops). **Today's GM
+  prompt code cannot be run against the 2036 archive at all**, so the "as built" arm of a 2036 GM case has
+  to be assembled from the current writer's own prompt builder over hand-built facts.
+- **Presser transcripts exist only from 2026.** `madden_mu2026` holds four completed pressers (weeks 1–2)
+  and `madden_press_scratch` one full 18-turn presser. **No coach in any database has two completed
+  pressers**, so "3 pressers by coaches with an earlier presser that season" cannot be drawn from real
+  transcripts; a week-1 presser has to be produced by the same production prompt from the real week-1 facts.
+- **No database has a team pair with an executed deal followed by a later talk.** The only repeated pairs in
+  the archive are CAR–KC (weeks 4 and 7, both collapsed) and SF–LAR (twice in week 8, both collapsed).
+
+#### 5.1.2 The six cases and every substitution
+
+Each arm is one production prompt, one model call. The history arm differs from the as-built arm in exactly
+two places: one inserted prompt section, and the matching fact-sheet keys (so a callback is gate-legal).
+
+| Case | Source (real data) | As built (arm A) | History arm (arm B) adds |
+|---|---|---|---|
+| `coach_campbell_w2` | DET's Dan Campbell, week-2 opener, `madden_mu2026` presser 66 | `press_agents._coach_prompt(..., "OPENING")` on the real week-2 sheet | his week-1 words + the week-1 result, plus the week-1 numbers/names on the sheet |
+| `coach_stefanski_w2` | ATL's Kevin Stefanski, week-2 opener, presser 67 | same | same |
+| `coach_canales_w2` | CAR's Dave Canales, week-2 opener, presser 68 (FAILED status, real facts) | same | his **real** week-1 answers (presser 47) |
+| `gm_car_kc_w7` | 2036 proposal 18 (KC→CAR, REJECTED), week 7 | `gm_writer._line_prompt` with a sheet in `build_fact_sheet`'s shape | the week-4 CAR–KC package that went nowhere (proposal 3) |
+| `gm_sf_lar_w8` | 2036 proposal 21 (SF–LAR, REJECTED), week 8 | same | the SF–LAR package that collapsed earlier the same week (proposal 24) |
+| `gm_phi_lv_w8` | 2036 proposal 22 (PHI–LV, REJECTED), week 8 | same | PHI's two executed deals that fortnight (DEN week 6, BAL week 7) — a **reputation** line, not history with this GM |
+
+The two generated week-1 openers (Campbell, Stefanski) are real production `OPENING` turns over the real
+week-1 fact sheets; they are stored in `raw_e1_*.json` under `seeds` so the history block can be audited.
+The third GM case is the weakest: it is the only "already dealt" shape the archive supports, and it is not
+a memory-with-this-counterpart test.
+
+#### 5.1.3 E1, measured (Gemini 3.8 Flash `:low`, one call per arm, 12 calls + 2 seeds)
+
+| Arm | Fact-gate pass | Explicit callbacks | Median / p95 | Cost |
+|---|---|---|---|---|
+| A — as built | **4/6** (66.7%) | **0/6** | 2.61 s / 3.98 s | $0.0581 (both arms, incl. seeds) |
+| B — history + sheet keys | **4/6** (66.7%) | **1/6** | (same run) | — |
+
+- The one callback is the GM arm's best case, `gm_sf_lar_w8`: *"you came down from the four we talked about
+  earlier this week to a five and a seven?"* — a real callback to the earlier package, and it passed the
+  gate because the earlier assets were on the sheet. Nothing in arm A does this.
+- **History did not raise the gate pass rate, and it added two new failures.** Both arm-B failures are the
+  callback itself: `"98 yards"` and `"83 yards"` were rejected because `press_facts.check_stat_phrases`
+  reads a *player line* for a stat, and a quote from last week's presser is not one. Putting the week-1 score
+  and margin on the sheet was not enough; a remembered **stat** needs the week-1 line in the sheet, not the
+  number. That is §1.5's prediction confirmed on the one model available.
+- Two gate failures are not about memory at all and are worth fixing whatever lever wins: the checker splits
+  `Amon-Ra St. Brown` into `"Amon-Ra St."` + `"St. Brown"` and rejects both, and a coach's own **record**
+  (`"2-0"`) is not on the sheet, so every record claim is a template.
+- **What this settles:** the machinery works and the gates are the binding constraint, not the prose. It does
+  **not** settle whether history wins JR's read, because one model and one call per arm is not a preference
+  test, and JR's read of the six cases has not happened yet (`packet_e1.md`, key withheld).
+
+#### 5.1.4 E2: the part that does not need Go models
+
+The 12 prompts are built and the harness is wired to the production gates: the nine inbox cases of §8
+(reconstructed by name — the originals were never saved) over `voice.prompt()` with each kind's own module,
+and three **real** reporter questions from real transcripts (Hafley, Canales, Macdonald).
+
+A single-arm Gemini baseline over that set: **11/12 passed the production gate**, p95 **2.88 s** and max
+3.01 s against the 10 s inbox budget, $0.0127. The one failure is a real catch (`"91 yards"` where the sheet
+records 311 pass yards).
+
+**The finding that survives without the Go models is the cost side of lever 5.** The presser coach prompt is
+not "~+200–600 tokens" (§3.1): measured, it is **33k–64k input tokens a call**, because the sheet carries
+every name and number in the league.
+
+| Model (list) | $ per coach turn (35k / 63k) | $ per week, 32 pressers × 12–14 coach turns | $ per month |
+|---|---|---|---|
+| `glm-5.3-flash` (prod) | $0.0053 / $0.0095 | $2.0–$4.1 | **$9–$18** |
+| `muse-spark-1.3-contributor` | $0.0035 / $0.0063 | $1.3–$2.7 | $6–$12 |
+| `glm-5.3` (flagship) | $0.049 / $0.088 | $18.9–$37.9 | **$82–$164** |
+| `kimi-k3.1-pro` | $0.070 / $0.126 | $27–$54 | $117–$234 |
+
+That is the first number for the gap §7 lists as "live press volume and cost once every presser runs
+weekly", and it decides the shape of lever 5: **a flagship is affordable on the inbox and GM talk — those
+prompts are ~0.3–1.1k tokens, about $0.0002–$0.0015 a call on `glm-5.3` — and is not affordable on the
+presser** at 9–16× the flash. If E2 later shows the flagship reads much better, the shape to buy is
+flagship-in-the-inbox-only, not flagship-everywhere.
+
+#### 5.1.5 Running the specified arms
+
+Once Go is back (or Extra Usage is on), from the repo root:
+
+```
+python3 -m tools.liveliness_experiment.run e1 --models go:glm-5.3-flash
+python3 -m tools.liveliness_experiment.run e2 \
+    --models go:glm-5.3-flash go:muse-spark-1.3-contributor go:glm-5.3
+```
+
+Estimated ≈ $0.25 together (the flagship coach turns dominate), well inside the $3 cap. Each run writes
+`raw_<exp>_<models>.json`, a blinded `packet_<exp>.md` and a separate `KEY_<exp>.json` under
+`verify_output/liveliness_e1e2/`. JR reads the packet first and opens the key after.
+
+#### 5.1.6 Where everything is
+
+- Blind packet: `verify_output/liveliness_e1e2/packet_e1.md` (six cases, two versions each, shuffled
+  per case), key `KEY_e1.json` — **do not open until the read is done**.
+- Raw call records with prompts, tokens, latency, gate verdicts and the two generated seeds:
+  `raw_e1_gemini-3-8-flash-low.json`, `raw_e2_gemini-3-8-flash-low.json` (both git-ignored).
+- Case set and runner: `tools/liveliness_experiment/cases.py`, `tools/liveliness_experiment/run.py`
+  (read-only on the databases; every connection carries `default_transaction_read_only`).
+
+
 ---
 
 ## 6. Recommendation
