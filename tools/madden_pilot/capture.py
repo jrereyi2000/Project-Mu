@@ -1,0 +1,134 @@
+"""Chained driver captures: one call for a whole segment, 30 s bursts underneath.
+
+The driver's `record` writes a JPEG burst of the Madden client area (`win_agent record`, WSL side
+`win.call`). Its real unit is a short burst — a process that holds the window for one segment —
+and a segment worth inspecting can be far longer than one burst: Madden's halftime show alone runs
+over three minutes (measured 2026-11-13: the studio report was still running 180 s in).
+
+So a long capture here is a *chain*: back-to-back bursts into `<dir>/b000`, `<dir>/b001`, …, every
+frame kept in order, and a failed burst reported with the frames already written instead of losing
+the segment. `MAX_TOTAL_S` (600 s, JRs call 2026-11-13) is the ceiling a single capture may ask
+for; `BURST_S` (30 s) is what one driver process is asked to hold.
+
+    result = capture(Path("run/clips"), seconds=600, fps=5, width=960)
+    # {"seconds": 600, "bursts": 20, "frames": 6000, "dir": ..., "aborted": None}
+
+`call` is injectable so the chain is testable without a PC (`tests/test_madden_pilot_capture.py`),
+and `should_stop` lets a caller cut a long capture early (a screen that says the segment is over)
+without losing what it already has.
+"""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import Callable
+
+from tools.madden_pilot import win
+
+BURST_S = 30                       # one driver process holds the window this long
+MAX_TOTAL_S = win.MAX_RECORD_S     # 600 s: the ceiling one capture may ask for
+DEFAULT_FPS = 5                    # 5 fps is what the mod-check clips use (spike-record)
+DEFAULT_WIDTH = 960                # the driver's SMALL_WIDTH
+TITLE = "Madden NFL 27"
+
+
+def frames(directory: str | Path) -> list[Path]:
+    """Every frame of a capture in time order: burst by burst, then by frame index."""
+    root = Path(directory)
+    out: list[Path] = []
+    for burst in sorted(p for p in root.glob("b*") if p.is_dir()):
+        out.extend(sorted(burst.glob("frame_*.jpg")))
+    return out
+
+
+def plan(seconds: float, burst_s: float = BURST_S) -> list[float]:
+    """Split `seconds` into burst lengths (each 1..BURST_S, the remainder last).
+
+    Whole seconds stay ints so the driver's `--seconds` reads `15`, not `15.0` (its parser takes
+    a float either way, but the command line is what a receipt quotes).
+    """
+    if burst_s <= 0:
+        raise ValueError("burst_s must be positive")
+    left = float(seconds)
+    spans: list[float] = []
+    while left > 1e-9:
+        take = min(burst_s, left)
+        whole = round(take)
+        spans.append(whole if abs(take - whole) < 1e-9 else round(take, 3))
+        left -= take
+    return spans
+
+
+def capture(directory: str | Path, seconds: float, fps: int = DEFAULT_FPS,
+            width: int = DEFAULT_WIDTH, burst_s: float = BURST_S,
+            call: Callable[[list[str]], dict] | None = None, title: str = TITLE,
+            on_burst: Callable[[int, dict], None] | None = None,
+            should_stop: Callable[[int], bool] | None = None) -> dict:
+    """Record `seconds` of the client area as a chain of bursts into `directory`.
+
+    Refuses a length outside 1..`MAX_TOTAL_S` and an fps outside 1..`win`'s driver cap, so a typo
+    cannot ask for an hour of frames. A burst that raises `win.WinError` ends the capture with
+    `error` set and every frame written so far kept — a capture is evidence, so a partial one is
+    still returned rather than thrown away.
+    """
+    total = float(seconds)
+    if not 1 <= total <= MAX_TOTAL_S:
+        raise ValueError(f"seconds must be 1..{MAX_TOTAL_S}, not {seconds!r}")
+    fps = int(fps)
+    if not 1 <= fps <= 10:
+        raise ValueError(f"fps must be 1..10, not {fps!r}")
+    spans = plan(total, burst_s)
+    driver = call or win.call
+    root = Path(directory)
+    root.mkdir(parents=True, exist_ok=True)
+    bursts = 0
+    recorded = 0.0
+    error: str | None = None
+    for index, span in enumerate(spans):
+        if should_stop is not None and should_stop(index):
+            break
+        out = root / f"b{index:03d}"
+        try:
+            result = driver(["record", "--title", title, "--dir", str(out),
+                             "--seconds", str(span), "--fps", str(fps), "--width", str(width)])
+        except Exception as exc:                       # noqa: BLE001 - keep the frames, report it
+            error = f"{type(exc).__name__}: {exc}"
+            break
+        bursts += 1
+        recorded += span
+        if on_burst is not None:
+            on_burst(index, result)
+    found = frames(root)
+    return {"seconds": round(recorded, 3), "asked": total, "bursts": bursts,
+            "fps": fps, "width": width, "dir": str(root), "frames": len(found),
+            "first": str(found[0]) if found else None,
+            "last": str(found[-1]) if found else None, "error": error}
+
+
+def newest_burst(directory: str | Path) -> Path | None:
+    """The last burst directory of a capture (the one being written), or None."""
+    root = Path(directory)
+    bursts = sorted(p for p in root.glob("b*") if p.is_dir())
+    return bursts[-1] if bursts else None
+
+
+def wait_for_frames(directory: str | Path, at_least: int = 1, timeout: float = 30.0,
+                    poll: float = 0.5) -> int:
+    """Block until a capture directory holds `at_least` frames (or `timeout`); return the count.
+
+    The recorder and the thing it records are two processes, so a caller that starts a capture in
+    the background needs "is it writing yet?" without guessing a sleep.
+    """
+    end = time.monotonic() + timeout
+    count = 0
+    while time.monotonic() < end:
+        count = len(frames(directory))
+        if count >= at_least:
+            return count
+        time.sleep(poll)
+    return count
+
+
+def total_bytes(directory: str | Path) -> int:
+    """Bytes a capture occupies (JR: captures are temporary and deleted at session end)."""
+    return sum(p.stat().st_size for p in frames(directory))

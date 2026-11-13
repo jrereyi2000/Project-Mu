@@ -25,6 +25,13 @@ AGENT = Path(__file__).resolve().with_name("win_agent.py")
 # Options whose value is a file path (converted to Windows form).
 PATH_OPTIONS = {"--out", "--small", "--dir", "--exe"}
 
+# The driver's own `record` cap (win_agent.MAX_RECORD_S; that module is Windows-only, so the
+# wrapper carries the number too and `tests/test_madden_pilot_capture.py` pins the two together).
+# Raised from 30 to 600 s on 2026-11-13 (JR): one halftime show is over three minutes.
+MAX_RECORD_S = 600
+DEFAULT_TIMEOUT_S = 60
+RECORD_TIMEOUT_SLACK_S = 30          # start-up, focus settle and the last frame's write
+
 
 class WinError(Exception):
     """win_agent failed: missing interpreter, timeout, nonzero exit, bad output or ``ok: false``."""
@@ -103,19 +110,57 @@ def _parse_result(stdout: str) -> dict | None:
     return None
 
 
-def call(cmd: list[str], timeout: float = 60) -> dict:
-    """Run one win_agent command and return its JSON result (``ok`` is true)."""
+def record_seconds(cmd: Sequence[Any]) -> float | None:
+    """The `--seconds` a `record` command asks for, else None (a non-record command).
+
+    Used only to size the subprocess timeout: a 600 s burst must not be killed at the wrapper's
+    60 s default (the bug that made a long capture impossible before 2026-11-13).
+    """
+    if not cmd or str(cmd[0]) != "record":
+        return None
+    args = [str(a) for a in cmd]
+    for i, a in enumerate(args):
+        if a == "--seconds" and i + 1 < len(args):
+            try:
+                return float(args[i + 1])
+            except ValueError:
+                return None
+        if a.startswith("--seconds="):
+            try:
+                return float(a.split("=", 1)[1])
+            except ValueError:
+                return None
+    return None
+
+
+def timeout_for(cmd: Sequence[Any], timeout: float | None = None) -> float:
+    """Seconds to wait: the caller's, else the burst's own length plus slack, else 60."""
+    if timeout is not None:
+        return float(timeout)
+    seconds = record_seconds(cmd)
+    if seconds is None:
+        return DEFAULT_TIMEOUT_S
+    return max(DEFAULT_TIMEOUT_S, seconds + RECORD_TIMEOUT_SLACK_S)
+
+
+def call(cmd: list[str], timeout: float | None = None) -> dict:
+    """Run one win_agent command and return its JSON result (``ok`` is true).
+
+    `timeout` defaults per command: a `record` burst gets its own `--seconds` plus slack (so a
+    10-minute capture is possible), everything else keeps the historical 60 s.
+    """
     py = python_path()
     if not os.path.isfile(py):
         raise WinError(f"Windows Python not found at {py} (set MU_WIN_PYTHON)")
     argv = [py, to_windows_path(AGENT), *convert_args(cmd)]
     name = str(cmd[0]) if cmd else "?"
+    wait = timeout_for(cmd, timeout)
     try:
-        proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
+        proc = subprocess.run(argv, capture_output=True, text=True, timeout=wait,
                               cwd=os.path.dirname(os.path.abspath(py)))
     except subprocess.TimeoutExpired as e:
         stderr = e.stderr.decode(errors="replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
-        raise WinError(f"win_agent {name} timed out after {timeout}s", stderr=stderr) from e
+        raise WinError(f"win_agent {name} timed out after {wait}s", stderr=stderr) from e
     except OSError as e:
         raise WinError(f"could not run {py}: {e}") from e
 

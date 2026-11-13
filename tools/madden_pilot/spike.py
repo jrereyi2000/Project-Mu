@@ -35,7 +35,7 @@ MAX_STEPS_CAP = 200                 # section 2.2/2.3
 MAX_MINUTES_CAP = 45
 MAX_KEY_TIMES = 10
 MAX_SPACE_LIMIT = 20                # an allow_space entry is also bounded by max_steps
-MAX_RECORD_S = 30                   # the driver's own record caps (win_agent.MAX_RECORD_*)
+MAX_RECORD_S = 600                  # the driver's own record caps (win_agent.MAX_RECORD_*); 600 s
 MAX_RECORD_FPS = 10
 TICKER_BAND = 0.08                  # the bottom 8% of the frame is the News Center ticker
 

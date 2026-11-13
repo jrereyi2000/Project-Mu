@@ -53,7 +53,12 @@ FOCUS_SETTLE_S = 1.5
 MAX_TIMES = 100
 MAX_HOLD_S = 10.0
 SMALL_WIDTH = 960
-MAX_RECORD_S = 30
+# 600 s, raised from 30 (JR, 2026-11-13): Madden's halftime show alone runs over three minutes, so a
+# segment worth inspecting does not fit in a 30 s burst. `win.call` derives its own timeout from
+# `--seconds` for the same reason, and `tools/madden_pilot/capture.py` chains bursts when a caller
+# wants a longer wall of frames than one process should hold. The abort gesture is still checked
+# before every frame, so a long burst stops safely and keeps the frames it already wrote.
+MAX_RECORD_S = 600
 MAX_RECORD_FPS = 10
 RECORD_QUALITY = 80
 
