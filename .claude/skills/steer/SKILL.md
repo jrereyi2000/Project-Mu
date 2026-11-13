@@ -74,12 +74,26 @@ result = capture.capture("data/pilot_runs/<stamp>_steer/halftime", seconds=600, 
 - **Keep recording after the moment**: through the return to play (the second-half kickoff, the next down) so the closing is provably the closing. Stop when the next screen is unmistakably play.
 - **Analyse in two passes**: a coarse contact sheet of the whole capture (one frame every ~3 s), then a fine sheet at 1 s steps around every big frame-to-frame diff. Identify branding on the *frame*, never from the run's metadata.
 
+## Loading one specific save: park the rest
+
+The load is the fragile half of any run: `boot-game` walks CURRENT FRANCHISES and OCRs the bordered tile's name (`CAREER-TUNE-P4A`'s tile reads `TUNE-UA`), and a lost arrow once opened the previous save. If **only the target save is in the saves folder** there is one tile, so there is nothing to search for — that is `--park-saves` (JR's idea, 2026-11-13; `docs/reference/MADDEN_PILOT.md` §5.1):
+
+```bash
+.venv/bin/python3 -m tools.madden_pilot boot-game --save CAREER-TUNE-<name> --to kickoff --park-saves
+```
+
+- It moves every save **except the target and its `<save>-AUTOSAVE`** into `<saves>/../Mu Saves Parked/<stamp>/` with a `manifest.json`, loads the one tile, then **restores it in a `finally`** on every path (success, hand-back, refusal, exception). `result.json`'s `park` block and `park.json` record what moved and what came back; `solo` says whether the one-tile read actually did the load or it fell back to the walk.
+- **Opt-in on purpose** — the default stays un-parked until the live kickoff acceptance and JR's word after the audit. Pass the flag; never flip a default yourself.
+- **While saves are parked, no other session starts a PC job** (the `CLAIM · Madden PC` already covers it): Madden cannot see a parked folder.
+- **If the run is killed, the saves stay parked.** `restore-saves` puts the newest unrestored park back (or `--manifest <park folder>`); every pilot job that touches the saves folder, `launch` included, runs that same recovery at start-up, so a stale park is usually repaired by the next run — or the job refuses and names `restore-saves`. Never start a run over an unrestored park, and never "clean up" by deleting one.
+
 ## Traps and symptoms (everything that bit us)
 
 | Symptom | Cause | What to do |
 |---|---|---|
 | A sim jumps Q2 → Q3 and the halftime show never plays | the show only plays in live play | stop simming ~30 s before the boundary; hand over to live |
 | Presses do nothing; the play clock expires | tap instead of a **held** press | `--hold 0.4`; then look before pressing again |
+| The franchise list has 170 tiles and the tile OCR reads wrong (`TUNE-UA`) | the load walks and OCRs a bordered tile | `boot-game --park-saves` leaves one tile; read `solo` in `result.json` to see whether it did |
 | Clock frozen at `0:02`, penalties stacking | delay of game stops the game clock | `PLAY ALL DEFENSE`/`PLAY FULL GAME`, or get the CPU on offence |
 | `SUPERSIM_MENU`/`PAUSE_MENU` classify `UNKNOWN` | a research mod's `MU CHANNEL STARTUP PROBE` overlay prints over the menu column | navigate by the footer and the scorebug, one verified press at a time; report the screen for a catalog override |
 | A look returns `words: []` on a frame that plainly shows text | empty OCR frame (interop/OCR flake) | look again; never treat it as a state change. This is what stopped `watch-game --to halftime` twice |
@@ -96,6 +110,7 @@ result = capture.capture("data/pilot_runs/<stamp>_steer/halftime", seconds=600, 
 - **`CAREER-TUNE-*` clones only**, and never while `pipeline.watch_save` runs (a clone keeps the real franchise's LeagueID). Never `CAREER-MUBASE`; a `CAREER-MU*` save only through `sim-season --managed` with JR's word.
 - **Never install or reorder a pack** for a run. Launch the pack by name (`launch --pack <name>`), and prove what was applied from `ModData/<pack>/Data/mods.json` — configuration is not proof of application. **Never the generic installer** for a research stack.
 - **Never kill Madden or the Mod Manager** unless JR asks; if you find Madden running on another pack, close it and relaunch by name rather than overriding its ModData.
+- **Never leave saves parked.** If a run dies mid-park, `restore-saves` before anything else (every saves-folder job recovers it at start-up, and refuses if it cannot); while a park is live, no other session starts a PC job.
 - **Leave the PC in a named state** and say so: which screen, which save, whether `<save>-AUTOSAVE` was written.
 - Quitting a live game is `Escape → PAUSE_MENU → QUIT GAME → EXIT GAME → YES - EXIT TO MENU` (TUNE only); if the pause menu will not open, leave the sim first.
 - Keep every step JSON, `result.json`, `ready.json`, clip and contact sheet under your own run directory.
@@ -104,7 +119,7 @@ result = capture.capture("data/pilot_runs/<stamp>_steer/halftime", seconds=600, 
 
 1. `launch --pack HudFranchiseNative` (cold), then check `ModData/HudFranchiseNative/Data/mods.json` names the intended mods and not a disabled one.
 2. Fixture: `clone-save --from CAREER-MU2026 --to CAREER-TUNE-<name>`, `sim-season --to "week 10"`; confirm the matchup from the save's own games table.
-3. `boot-game --save CAREER-TUNE-<name> --to kickoff --no-launch` (or the manual hub → PLAY SEASON GAME → pivot → READY → kickoff).
+3. `boot-game --save CAREER-TUNE-<name> --to kickoff --park-saves` (cold: let it launch; warm: add `--no-launch`), so the franchise list holds one tile and the load cannot pick the wrong save; if it hands back, the manual route is hub → PLAY SEASON GAME → pivot → READY → kickoff.
 4. Pause → SUPER SIM → FAST → `NEXT QUARTER` (Q2 11:00) → `CHANGE OF POSSESSION` ×2–4, one at a time with a look, to about **3:00**.
 5. `JUMP TO NEXT PLAY` at FAST, one press at a time with a look, down to **about 0:45**; read possession each time.
 6. If the **CPU has the ball**: `BACK` out of the sim and press nothing — the CPU runs the clock out in live play.
