@@ -42,6 +42,8 @@ import { ArticlePage } from "./components/newsroom/ArticlePage";
 import { AuthorPage } from "./components/newsroom/AuthorPage";
 import { NewsroomHomePage } from "./components/newsroom/NewsroomHomePage";
 import FranchisePage from "./components/franchise/FranchisePage";
+import PressArchivePage from "./components/press/PressArchivePage";
+import PressConferencePage from "./components/press/PressConferencePage";
 
 function App() {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -148,6 +150,7 @@ function App() {
   const socialPostRoute = route.match(/^#social-post-(\d+)$/);
   const socialProfileRoute = route.match(/^#social-profile-([A-Za-z0-9_]+)$/);
   const socialTrendRoute = route.match(/^#social-trend-(TEAM|PLAYER|GAME|HASHTAG)-(.+)$/);
+  const presserRoute = route.match(/^#press-(\d+)$/);
 
   let content: ReactNode = null;
   if (fantasyArticleRoute) {
@@ -313,6 +316,10 @@ function App() {
         <RecordBookPage query={route.slice("#records".length)} teams={teams} />
       ) : route === "#awards" || route.startsWith("#awards?") ? (
         <AwardsPage query={route.slice("#awards".length)} teams={teams} />
+      ) : route === "#press" || route.startsWith("#press?") ? (
+        <PressArchivePage query={route.slice("#press".length)} teams={teams} />
+      ) : presserRoute ? (
+        <PressConferencePage conferenceId={Number(presserRoute[1])} key={route} />
       ) : route === "#standings" ? (
         <StandingsPage />
       ) : route === "#rankings" ? (

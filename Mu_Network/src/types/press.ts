@@ -12,6 +12,11 @@
  *   POST   /api/franchise/{abbr}/press/{id}/approve          PressApproveRequest -> PressApproveResponse
  *   GET    /api/franchise/{abbr}/press/history?season=&week= -> PressHistoryResponse
  *
+ * The Press Room's own read routes (PRESSER_HISTORY_PLAN §2.2; prefix `/api/press`, GET only, no user-team guard):
+ *
+ *   GET    /api/press/archive?season=&week=&team=             -> PressArchiveResponse
+ *   GET    /api/press/{conference_id}                         -> PressDetailResponse
+ *
  * Errors are FastAPI's `{"detail": string}` (400, 403 not user-controlled, 404, 409 wrong state). A `Hand` never
  * carries question text (§2.11): the question is drafted with the hand and is only revealed by `pick`.
  */
@@ -204,3 +209,22 @@ export type PressApproveResponse = {
 
 /** Any team's closed pressers for the week, including AI coaches' (read-only links). */
 export type PressHistoryResponse = { conferences: Conference[] };
+
+// ---- GET /api/press/archive?season=&week=&team= ---------------------------------------------------------------
+
+/**
+ * One CLOSED presser in the Press Room archive (PRESSER_HISTORY_PLAN §2.2): a `Conference`'s header fields and a
+ * turn count, no attendees and no transcript. `end_reason` is never null on a CLOSED row (S10).
+ */
+export type PressArchiveRow = { id: number; season: number; week: number; game_id: number; team: string;
+  opponent: string | null; result: PressResult | null; score: string | null; subject_name: string;
+  end_reason: PressEndReason; tier: PressTier | null; turns: number };
+
+/** A season's CLOSED pressers (newest week first), the filters that were applied, and the seasons to offer. */
+export type PressArchiveResponse = { season: number; week: number | null; team: string | null;
+  seasons: number[]; conferences: PressArchiveRow[]; count: number };
+
+// ---- GET /api/press/{conference_id} ---------------------------------------------------------------------------
+
+/** One CLOSED presser, and the other team's presser for the same game whatever its status. */
+export type PressDetailResponse = { conference: Conference; opponent: OpponentPresser | null };
