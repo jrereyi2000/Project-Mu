@@ -281,18 +281,22 @@
       "todo": true
     },
     "SUPERSIM_MENU": {
-      "note": "Spike S-1: Space on SUPER SIM opens the super-sim screen — left column CUSTOM PLAY OPTIONS / JUMP TO NEXT PLAY / JUMP FORWARD, hints SELECT, SPEED: FAST, BACK, and a VIEW ALL PLAY HISTORY pane. MEASURED 2026-11-12: Backspace from here returns to the offensive play-call screen (GAME_PLAY_CALL), NOT the pause menu; that is the catalogued edge below, and the pause is reached from play-call with Escape. The selected row is read by containment (screens.border_highlight): OCR on the real frame truncated JUMP TO NEXT PLAY to JUMP TO NEXT, and the old nearest-border reader credited JUMP FORWARD with it (F9); the alias below lets the real row be named without matching any other JUMP phrase. JUMP TO NEXT PLAY moves about 4 s of clock a press and CHANGE OF POSSESSION about two minutes, which is why a quarter is simmed, never played.",
-      "all": [
-        "JUMP FORWARD"
-      ],
+      "note": "Spike S-1: Space on SUPER SIM opens the super-sim screen — left column CUSTOM PLAY OPTIONS / JUMP TO NEXT PLAY / JUMP FORWARD, hints SELECT, SPEED: FAST, BACK, and a VIEW ALL PLAY HISTORY pane. MEASURED 2026-11-12: Backspace from here returns to the offensive play-call screen (GAME_PLAY_CALL), NOT the pause menu; that is the catalogued edge below, and the pause is reached from play-call with Escape. The selected row is read by containment (screens.border_highlight): OCR on the real frame truncated JUMP TO NEXT PLAY to JUMP TO NEXT, and the old nearest-border reader credited JUMP FORWARD with it (F9); the alias below lets the real row be named without matching any other JUMP phrase. JUMP TO NEXT PLAY moves about 4 s of clock a press and CHANGE OF POSSESSION about two minutes, which is why a quarter is simmed, never played. 2026-11-13, halftime-v043: the v0.43 MU CHANNEL STARTUP PROBE overlay sat over the top-left rows, so JUMP FORWARD never OCR'd (drive/steps/0004_UNKNOWN.json read CUSTOM PLAY OPTIONS, JUMP TO, SELECT SPEED: FAST, VIEW HISTORY, BACK) and all 15 frames classified UNKNOWN. The screen is now matched on any one intact cue — JUMP FORWARD, CUSTOM PLAY OPTIONS (a GAME_PLAY_CALL `none` word, so the two never trade places), SIM SETTINGS or CHANGE SPEED — while the change of possession / next quarter / end of game rows are excluded by `none`, so SUPERSIM_JUMP_FORWARD and this screen can never collide whichever one is scanned first. CANCEL SIM and SPEED: FAST are deliberately NOT required (no captured static menu shows CANCEL SIM, and both appear during sim playback over the play-call screen, where matching them would name the wrong screen); JUMP TO NEXT PLAY is not an anchor either, because its OCR truncation/glue (JUMPTONEXTPLAY) also appears on that playback overlay.",
       "any": [
+        "JUMP FORWARD",
         "CUSTOM PLAY OPTIONS",
-        "JUMP TO NEXT PLAY",
-        "SPEED: FAST"
+        "SIM SETTINGS",
+        "CHANGE SPEED"
       ],
       "none": [
         "QUIT GAME",
-        "CURRENT FRANCHISES"
+        "CURRENT FRANCHISES",
+        "JUMP TO NEXT QUARTER",
+        "JUMP TO END OF QUARTER",
+        "JUMP TO CHANGE OF POSSESSION",
+        "CHANGE OF POSSESSION",
+        "NEXT QUARTER",
+        "END OF GAME"
       ],
       "options": [
         "CUSTOM PLAY OPTIONS",
