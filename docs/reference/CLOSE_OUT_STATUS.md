@@ -468,8 +468,8 @@ and merged but not re-checked after later changes.
 | P8-06a | If a Go model wins: move the newsroom callers | NOT FOUND |
 | P8-06b | Pick the model for the decision call sites | NOT FOUND |
 | P8-07 | Sample-read a live week's slate | NOT FOUND |
-| P8-08 | Inbox page visual check | NOT FOUND |
-| P8-09 | Presser page visual check | NOT FOUND |
+| P8-08 | Inbox page visual check | PASS (re-walk 2026-11-12) |
+| P8-09 | Presser page visual check | PARTIAL (6 of 8 steps; no-comment / end not pressable) |
 | P8-10 | Trade Machine + League Talks visual check | NOT FOUND |
 | P8-11 | Command Center layout sweep | NOT FOUND |
 | P8-12 | Boot straight into the game | PARTIAL |
@@ -502,8 +502,16 @@ and merged but not re-checked after later changes.
   (`newsroom/tool_loop/go_transport.py`, `tools/go_usage.py`), but no per-job routing table or decision is
   recorded.
 - **P8-07** — NOT FOUND.
-- **P8-08 / P8-09 / P8-10 / P8-11** — NOT FOUND as checks: the pages and their API exist, but no browser
-  walk-through artifact. All four are open rows in `docs/FOLLOW_UPS.md`.
+- **P8-08 / P8-09** — walked by `p8-08-walk` on 2026-11-12 (`ffacb880`, report §2.1/§3.1) against the disposable
+  scratch franchise (`mu_scratch_p808`, `user_teams: ["CAR"]`, dropped after the walk). **P8-08 PASS**: 4 WAITING_JR
+  threads, the tab count, a thread and its reply forms, and CHI refused with `CHI isn't one of your user teams (CAR)`.
+  **P8-09 PARTIAL**: 6 of 8 steps on the page (podium → start → pick → answer → review → edit → approve → published →
+  history links); `No comment` and `That's all, thanks` rendered but could not be pressed, because the cast's single
+  drafted round ran out after the first answer. Both rows' first pass was BLOCKED on the live franchise's empty
+  registry, which `7d8c244f` fixed.
+- **P8-10 / P8-11** — NOT FOUND as closed checks: the browser artifact exists (report §4/§5 — the Trade Machine
+  package built and a published transcript read, the Command Center swept with two layout defects), but P8-10's 409
+  and P8-11's fixes are open. All four were open rows in `docs/FOLLOW_UPS.md`.
 - **P8-12** — **PARTIAL**: `pipeline/game_launch.py` writes the game's pack and starts Madden through the MMC
   manager (`-launch <pack>`), and the pilot's `launch` job presses through the cold boot to a menu
   (`docs/reference/MADDEN_PILOT.md:112`). The item wants the route all the way to the **user's pregame/kickoff
@@ -555,10 +563,10 @@ P8-03 but have no row in this traceability table; and one ("Mid-season head-coac
 | 7 | Retirement restore authority (G4) | P1-07 | landed |
 | 8 | Free-agency contract-row creation | P1-08 | landed |
 | 9 | Inbox latency spike + `llm_compare` | P1-09 | landed |
-| 10 | Inbox page visual check | P8-08 | open |
+| 10 | Inbox page visual check | P8-08 | landed (re-walk 2026-11-12) |
 | 11 | Press cloud latency + constants | P1-10 | landed |
 | 12 | Press migration not applied | P1-01 / P1-04 | landed |
-| 13 | Presser page visual check | P8-09 | open |
+| 13 | Presser page visual check | P8-09 | partial (no comment / end) |
 | 14 | `OPEN_PRESSER` navigation | P1-15 | landed |
 | 15 | Madden pilot live acceptance | P2-01 / P2-02 | landed (P2-01/02) |
 | 16 | Supersim tuning loop never run | P4-01…P4-04 | open |
