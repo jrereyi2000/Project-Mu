@@ -10,12 +10,13 @@
 #   tools/p8_scratch_franchise.sh down          # stop :8011 only (DB and registry stay)
 #   tools/p8_scratch_franchise.sh drop          # stop :8011 and DROP DATABASE mu_scratch_p808
 #
-# Env: MU_SCRATCH_SOURCE_DB (default madden_mu2026), MU_PG_CONTAINER (default madden-db), MU_SCRATCH_DIR
-#      (default /tmp/opencode/p808), MU_SCRATCH_PORT (default 8011).
+# Env: MU_SCRATCH_SOURCE_DB (default madden_mu2026), MU_SCRATCH_DB (default mu_scratch_p808; must still be
+#      mu_scratch_*), MU_PG_CONTAINER (default madden-db), MU_SCRATCH_DIR (default /tmp/opencode/p808),
+#      MU_SCRATCH_PORT (default 8011).
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-DB=mu_scratch_p808
+DB=${MU_SCRATCH_DB:-mu_scratch_p808}
 SOURCE_DB=${MU_SCRATCH_SOURCE_DB:-madden_mu2026}
 PG=${MU_PG_CONTAINER:-madden-db}
 DIR=${MU_SCRATCH_DIR:-/tmp/opencode/p808}
@@ -41,8 +42,16 @@ esac
 # The two overrides are guarded too: this script must never take the live site's port or the live registry (audit F4).
 case "$PORT" in
   ''|*[!0-9]*) echo "MU_SCRATCH_PORT must be a port number, got '$PORT'" >&2; exit 2 ;;
+esac
+# Normalise before the comparison: 08000 is the live port too, and the shell's `case` compares strings
+# (M-0952 item 3a).
+PORT=$((10#$PORT))
+case "$PORT" in
   8000) echo "refusing port 8000 (the live site); pick a scratch port such as 8011" >&2; exit 2 ;;
 esac
+# Only the checkout's own data/franchises.json is protected here. That is the registry the live site
+# reads; a registry under another checkout or MU_SCRATCH_DIR is scratch by construction, and this
+# script cannot know about it (M-0952 item 3c).
 LIVE_REGISTRY="$ROOT/data/franchises.json"
 if [ -e "$LIVE_REGISTRY" ] && [ "$(readlink -f "$REGISTRY")" = "$(readlink -f "$LIVE_REGISTRY")" ]; then
   echo "refusing to write the live franchise registry ($LIVE_REGISTRY); set MU_SCRATCH_DIR elsewhere" >&2
@@ -108,7 +117,7 @@ write_registry() {
     ''|*[!0-9]*) echo "no numeric league_state.madden_league_id in $DB; refusing to write a registry" >&2; return 1 ;;
   esac
   mkdir -p "$DIR"
-  MU_FRANCHISE_REGISTRY="$REGISTRY" MU_SCRATCH_LEAGUE_ID="$league_id" "$PY" - <<'PY'
+  MU_FRANCHISE_REGISTRY="$REGISTRY" MU_SCRATCH_LEAGUE_ID="$league_id" MU_SCRATCH_DB="$DB" "$PY" - <<'PY'
 import os
 from db import franchises as f
 league_id = int(os.environ["MU_SCRATCH_LEAGUE_ID"])
@@ -118,7 +127,7 @@ with f.editing_registry() as reg:
     if entry is None:
         entry = f.register(reg, league_id, name="P8-08 scratch (CAR user team)",
                            user_teams=["CAR"], save_name="CAREER-MUBASE")
-    entry["db"] = "mu_scratch_p808"          # the scratch copy, never a madden_* database
+    entry["db"] = os.environ["MU_SCRATCH_DB"]   # the scratch copy, never a madden_* database
     entry["user_teams"] = ["CAR"]
     reg["active"] = key
 PY

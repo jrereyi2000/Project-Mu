@@ -71,7 +71,7 @@ The frontend is powered by a live FastAPI backend (`server/api.py`) backed by a 
 - `src/components/napper/`:
   - Napper fantasy league tabs and interactive draft room simulator.
 - `src/components/franchise/` (V2 core, routed at `#franchise`):
-  - `FranchisePage.tsx`: the page shell: team header with a Your team / Not a user team badge from `/overview`, a 32-team picker, a tab bar for the eleven modules in V2 order (it wraps to two rows below 1400 px, so no tab is clipped), `#franchise-<module>[?team=ABBR]` deep links.
+  - `FranchisePage.tsx`: the page shell: team header with a Your team / Not a user team badge from `/overview`, a 32-team picker, a tab bar for the eleven modules in V2 order (it may wrap below 1420 px, so no tab is clipped), `#franchise-<module>[?team=ABBR]` deep links.
   - `GameCenterModule.tsx`: overview tiles, pending moves, the next opponent's dossier (ratings and per-game ranks), unit matchups with edges, and Play Game (`POST /game/launch`, dry run by default).
   - `DraftWarRoomModule.tsx`: the team's war-room status, Round 1 slots and picks, the draft capital ledger for the next 3 drafts and its board with `ProspectModal`; links to `#draft?tab=war-room`.
   - `DepthChartModule.tsx`: the save's 35 depth-chart slots, click-to-swap or drag within a slot, "Let Staff Set" suggestion, Save queues the chart.
@@ -835,7 +835,7 @@ The application does not persist:
 
 - Every type size comes from the `--fs-*` ladder in `src/index.css` `:root`: 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 36, 40, 44, 48, 64 and 104 px. The floor is 10 px, and no literal `font-size`/`font` size may appear outside `:root` (in stylesheets, in `.tsx` inline `fontSize` values, or in Tailwind arbitrary size classes). `tests/test_ui_type_scale.py` enforces it.
 - Page containers are `var(--container)` (1440 px) and `var(--container-narrow)` (1120 px) with `var(--gutter)` (42 px) horizontal padding. Read-width caps inside a page (700–1050 px text blocks) are not containers.
-- The Franchise Command Center's eleven-tab bar (`components/franchise/FranchisePage.tsx`, `PAGE_CSS`) wraps to two rows below 1400 px (`flex-wrap: wrap; overflow-x: visible`), because the 10 px tab type needs a 1390 px viewport for one row; no tab is clipped at any width.
+- The Franchise Command Center's eleven-tab bar (`components/franchise/FranchisePage.tsx`, `PAGE_CSS`) may wrap below 1420 px (`flex-wrap: wrap; overflow-x: visible`), because the 10 px tab type plus a 3-digit unread badge needs a 1421 px viewport for one row; it takes a second row only when the tabs do not fit, and no tab is clipped at any width.
 
 ### At 1100px and below
 
@@ -879,8 +879,8 @@ The stylesheet includes a `prefers-reduced-motion: reduce` mode that disables or
 - Roboto Mono for labels, metadata, and tabular UI.
 - Type ladder: `--fs-10` … `--fs-104` (10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 36, 40, 44, 48, 64, 104 px) on `:root`; every type declaration names a rung, and `clamp()` endpoints are rungs with the `vw` middle kept.
 - Containers: `--container: 1440px`, `--container-narrow: 1120px`, `--gutter: 42px`.
-- Text colours: `--text-muted: #5c5d63` for muted labels (5.91:1 on paper, 5.49:1 on the table-head grey) and `--red-text: #c4162f` for red text on paper (5.40:1 / 5.02:1). `--accent-text` defaults to `var(--red-text)` and is overridden per page from the team colour. `--gray-500` (#717176) is kept for borders and fills only; `--red` (#e31837) is kept for backgrounds, borders, fills, and text on red or dark surfaces.
-- Per-team text colour: `--accent-text` is derived by `Mu_Network/src/lib/accent.ts`'s `accentText(teamColor)` — it blends the team colour toward `#101114` in 5 % steps until it reaches 4.5:1 against `--paper` `#f4f3f0`, returns a colour that is already readable unchanged, and returns `#101114` for an unparseable hex. `TeamPage`, `PlayerPage`, `TeamSchedulePage` and `PowerRankingsPage` set it alongside `--team-color`; rules that use red or team colour as *text* read `var(--accent-text, var(--red-text))`, while backgrounds, borders and fills keep `var(--red)` / `var(--team-color)`.
+- Text colours: `--text-muted: #5c5d63` for muted labels (5.91:1 on paper, 5.45:1 on the table-head grey) and `--red-text: #c4162f` for red text on paper (5.40:1 / 4.98:1). `--accent-text` defaults to `var(--red-text)` and is overridden per page from the team colour. `--gray-500` (#717176) is kept for borders and fills only; `--red` (#e31837) is kept for backgrounds, borders, fills, and text on red or dark surfaces.
+- Per-team text colour: `--accent-text` is derived by `Mu_Network/src/lib/accent.ts`'s `accentText(teamColor)` — it blends the team colour toward `#101114` in 5 % steps until it reaches 4.5:1 on **every** surface accent text sits on (paper `#f4f3f0`, white `#ffffff`, the row hover `#f6f5f2`, the completed-row tint `#f0efec`, the selected career row `#fdedef` and `.bye-week` `#ebeae7`; the darkest, `#ebeae7`, binds), returns a colour that is already readable unchanged, and returns `#101114` for an unparseable hex. `TeamPage`, `PlayerPage`, `TeamSchedulePage`, `AuthorPage` and `PowerRankingsPage` set it alongside `--team-color`, and leave it unset when the team has no colour so `--red-text` applies; rules that use red or team colour as *text* read `var(--accent-text, var(--red-text))`, while backgrounds, borders and fills keep `var(--red)` / `var(--team-color)`.
 
 ### Mu Fantasy
 
@@ -908,8 +908,8 @@ Implemented accessibility details include:
 - Disabled states for bounded previous/next controls.
 - Keyboard activation of Agent Wire post cards with Enter.
 - Escape-key dismissal for global menus and the fantasy modal.
-- Label, metadata and table-header text uses `--text-muted` (≥4.5:1 on paper and on the table-head grey); red and per-team text uses `--accent-text`/`--red-text`, while `--red` and `--team-color` remain text colours only on red or dark surfaces. The per-team `--accent-text` is derived to ≥4.5:1 on paper by `accentText()` (worst case `#101114`).
-- The author page publishes `--accent-text` from the author's team colour (`accentText`, falling back to `#e31837`), so its team-coloured text clears 4.5:1; `--author-team-color` remains for its borders and fills.
+- Label, metadata and table-header text uses `--text-muted` (≥4.5:1 on paper and on the table-head grey); red and per-team text uses `--accent-text`/`--red-text`, while `--red` and `--team-color` remain text colours only on red or dark surfaces. The per-team `--accent-text` is derived to ≥4.5:1 on every accent surface by `accentText()` (worst case `#101114`).
+- The author page publishes `--accent-text` from the author's team colour (`accentText`, left unset so `--red-text` applies when the author has no team), so its team-coloured text clears 4.5:1; `--author-team-color` remains for its borders and fills.
 - The schedule's `.versus` separator, the table sort glyphs (`↕`) and the standings row rank use `--text-muted`.
 - Decorative ordinals (`.story-number`, `.rank`) and the footer wordmark's `25` are `aria-hidden`; their faint styling is intentional, and the layout check excludes `aria-hidden` text from its contrast gate.
 - Reduced-motion support.

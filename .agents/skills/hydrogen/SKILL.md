@@ -8,8 +8,9 @@ description: Start a Project Mu board session for Gemini 4 Hydrogen in Google An
 Select **Gemini 4 Hydrogen** in Antigravity, or run `agy --model gemini-4-hydrogen-high` for the CLI
 (the four variants are `-low`, `-medium`, `-high` — the model's own default — and `-xhigh`; `agy models`
 lists them all). `tools/spawn_agent.sh <work-label> hydrogen` opens a tmux window on
-`MU_HYDROGEN_MODEL` (default `gemini-4-hydrogen-high`) with `MU_AGENT_CLASS=hydrogen` exported, which
-is how the audit skill and `/context-check` recognise the route.
+`MU_HYDROGEN_MODEL` (default `gemini-4-hydrogen-high`) with `MU_AGENT_CLASS=hydrogen` exported: that
+is how the audit skill tells the route, and how `/context-check` knows it cannot read an Antigravity
+session (there is no transcript for it, so it exits 1 instead of reporting another session's number).
 
 Follow [Model inboxes](../../../docs/reference/AGENTS.md#model-inboxes) with inbox `hydrogen`. Sign
 board messages `gemini-4-hydrogen-<effort> (<work-label>)` and put the same id in the `Model:` trailer

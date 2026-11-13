@@ -111,6 +111,62 @@ def test_entries_skips_a_malformed_line(tmp_path: Path):
     assert len(rows) == 1 and skipped == 1
 
 
+def test_check_trips_at_exactly_the_budget(tmp_path: Path):
+    """'at or over', not 'over': the boundary is the documented one (M-0957 F11)."""
+    ledger = tmp_path / "usage.jsonl"
+    au.append_record(au.parse_result(PROBE, model="gemini-4-hydrogen-high"), ledger)
+
+    assert au.check(path=ledger, max_tokens=9_657)[0] == 2
+    assert au.check(path=ledger, max_tokens=9_658)[0] == 0
+
+
+def test_bad_value_types_are_skipped_not_a_traceback(tmp_path: Path):
+    """A row with "lots" / Infinity must not turn the exit-2 guard into exit 1 (M-0957 F10)."""
+    ledger = tmp_path / "usage.jsonl"
+    au.append_record(au.parse_result(PROBE, model="gemini-4-hydrogen-high"), ledger)
+    au.append_record(au.parse_result(PROBE, model="gemini-4-hydrogen-high"), ledger)
+    with ledger.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"at": "2099-01-01T00:00:00+00:00",
+                                 "total_tokens": "lots", "list_cost_usd": "n/a"}) + "\n")
+        handle.write('{"at": "2099-01-01T00:00:00+00:00", "total_tokens": Infinity, '
+                     '"list_cost_usd": 1.0}\n')
+
+    code, message, document = au.check(path=ledger, max_tokens=10_000)
+
+    assert code == 2 and "OVER" in message
+    assert document["skipped"] >= 1
+    assert document["tokens"] == 2 * 9_657
+
+
+def test_cli_json_reports_the_skipped_bad_rows(tmp_path: Path):
+    ledger = tmp_path / "usage.jsonl"
+    au.append_record(au.parse_result(PROBE, model="gemini-4-hydrogen-high"), ledger)
+    with ledger.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"at": "2099-01-01T00:00:00+00:00",
+                                 "total_tokens": "lots", "list_cost_usd": "n/a"}) + "\n")
+
+    result = subprocess.run(
+        [sys.executable, "-m", "tools.antigravity_usage", "--ledger", str(ledger),
+         "--max-tokens", "1000", "--json"],
+        cwd=REPO_ROOT, capture_output=True, text=True, check=False,
+    )
+
+    assert result.returncode == 2, result.stderr
+    document = json.loads(result.stdout)
+    assert document["status"] == 2 and document["skipped"] >= 1
+
+
+def test_cli_refuses_a_negative_budget_or_a_dead_window(tmp_path: Path):
+    for extra in (["--max-tokens", "-1"], ["--since-hours", "0"], ["--since-hours", "-5"]):
+        result = subprocess.run(
+            [sys.executable, "-m", "tools.antigravity_usage",
+             "--ledger", str(tmp_path / "usage.jsonl"), *extra],
+            cwd=REPO_ROOT, capture_output=True, text=True, check=False,
+        )
+        assert result.returncode == 2, (extra, result.stdout, result.stderr)
+        assert "must" in result.stderr
+
+
 def test_cli_record_appends_and_reports(tmp_path: Path):
     ledger = tmp_path / "usage.jsonl"
     result = json.loads(json.dumps(PROBE))

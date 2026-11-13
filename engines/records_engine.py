@@ -168,6 +168,17 @@ def load_book(cur, season):
     book_categories = {r[0] for r in cur.fetchall()}
     cur.execute("SELECT id, abbreviation, city, name FROM teams")
     teams = {r[0]: {"abbr": r[1], "name": f"{r[2]} {r[3]}"} for r in cur.fetchall()}
+    # One correction per (category, holder, season): the same BOOK mark is read once from franchise_records
+    # and once from league_record_entries, and the report would otherwise print every correction twice
+    # (M-0965 N2).
+    seen, unique = set(), []
+    for correction in corrections:
+        key = (correction.get("category"), str(correction.get("holder") or "").casefold(),
+               correction.get("season"))
+        if key not in seen:
+            seen.add(key)
+            unique.append(correction)
+    corrections = unique
     return {"categories": cats, "franchise": franchise, "entries": entries, "teams": teams,
             "book_rows": book_rows, "book_entries": book_entries, "book_categories": book_categories,
             "corrections": corrections}

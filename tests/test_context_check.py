@@ -485,3 +485,50 @@ def test_mu_opencode_session_outranks_the_opencode_session_id(tmp_path, monkeypa
     result = json.loads(capsys.readouterr().out)
     assert result["tokens"] == 321
     assert result["source"] == "opencode ses_mine"
+
+
+# --- an Antigravity session has no context reader (M-0957 F9) -----------------------------------
+
+
+def cwd_transcript(tmp_path, monkeypatch, tokens):
+    """A Claude Code transcript for *this* directory, which auto would otherwise read."""
+    projects = tmp_path / "projects"
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(Path.cwd().resolve()))
+    (projects / slug).mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(cc, "PROJECTS", projects)
+    return write_transcript(
+        projects / slug / "cwd.jsonl", entry("assistant", {"input_tokens": tokens})
+    )
+
+
+def test_antigravity_sessions_are_refused_not_reported_from_a_claude_transcript(
+    tmp_path, monkeypatch, capsys
+):
+    """MU_AGENT_CLASS=hydrogen/argon: exit 1, even though a Claude transcript for this cwd exists."""
+    for marker, value in (
+        ("MU_AGENT_CLASS", "hydrogen"),
+        ("MU_AGENT_CLASS", "argon"),
+        ("MU_AGENT_MODEL", "gemini-4-hydrogen-high"),
+    ):
+        monkeypatch.delenv("MU_AGENT_CLASS", raising=False)
+        monkeypatch.delenv("MU_AGENT_MODEL", raising=False)
+        capsys.readouterr()
+        claude_project = cwd_transcript(tmp_path, monkeypatch, 144_622)
+        assert claude_project.exists()
+        monkeypatch.setenv(marker, value)
+
+        assert cc.main([]) == 1
+
+        captured = capsys.readouterr()
+        assert captured.out == ""                     # no plausible, wrong percentage
+        assert "no context reader for Antigravity" in captured.err
+        assert marker in captured.err
+        monkeypatch.delenv(marker, raising=False)
+
+
+def test_an_explicit_transcript_still_wins_over_an_antigravity_marker(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("MU_AGENT_CLASS", "hydrogen")
+    p = write_transcript(tmp_path / "t.jsonl", entry("assistant", {"input_tokens": 10}))
+
+    assert cc.main(["--transcript", str(p), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["tokens"] == 10

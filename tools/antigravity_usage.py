@@ -25,14 +25,16 @@ list rates, used as a plan-quota proxy:
     1M tokens (in / cached read / out):  Hydrogen 1.50 / 0.075 / 7.50
                                          Argon    2.00 / 0.10  / 10.00
 
-Exit codes match ``tools/go_usage.py``: 0 under every budget, 2 at or over one, 1 when nothing is
-measured yet, 3 when a record cannot be parsed.
+Exit codes match ``tools/go_usage.py``: 0 under every budget, 2 at or over one (and for a negative
+``--max-tokens`` or a non-positive ``--since-hours``), 1 when nothing is measured yet or when there are
+rows but no budget was passed, 3 when a record cannot be parsed.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -70,7 +72,12 @@ def model_family(model: Optional[str]) -> Optional[str]:
 def _token(value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return 0
-    return max(0, int(value))
+    try:
+        return max(0, int(value))
+    except (OverflowError, ValueError):
+        # JSON parses an out-of-range number as Infinity, and int(inf) raises: a bad field is 0, not a
+        # traceback that turns the budget guard's exit 2 into exit 1 (M-0957 F10).
+        return 0
 
 
 def parse_result(payload: Any, model: Optional[str] = None) -> Dict[str, Any]:
@@ -158,6 +165,15 @@ def _at(row: Dict[str, Any]) -> Optional[datetime]:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+def _bad_number(value: Any) -> bool:
+    """True when a ledger field is present but not a usable finite number."""
+    if value is None:
+        return False
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return True
+    return isinstance(value, float) and not math.isfinite(value)
+
+
 def summarise(rows: List[Dict[str, Any]], since_hours: float = 24.0,
               now: Optional[datetime] = None) -> Dict[str, Any]:
     now = now or datetime.now(timezone.utc)
@@ -165,18 +181,31 @@ def summarise(rows: List[Dict[str, Any]], since_hours: float = 24.0,
     tokens = 0
     usd = 0.0
     runs = 0
+    unreadable = 0
     models: Dict[str, int] = {}
     for row in rows:
         at = _at(row)
         if at is None or at < cutoff:
             continue
         runs += 1
-        tokens += _token(row.get("total_tokens"))
-        usd += float(row.get("list_cost_usd") or 0.0)
+        # A row's fields are not type-checked by `entries` beyond "is a dict". A non-numeric
+        # list_cost_usd or a non-finite token count is counted as skipped, never raised: the guard's
+        # exit 2 must survive a malformed line (M-0957 F10).
+        raw_tokens = row.get("total_tokens")
+        raw_cost = row.get("list_cost_usd")
+        if _bad_number(raw_tokens) or _bad_number(raw_cost):
+            unreadable += 1
+        try:
+            cost = float(raw_cost or 0.0)
+        except (TypeError, ValueError):
+            cost = 0.0
+        if math.isfinite(cost):
+            usd += cost
+        tokens += _token(raw_tokens)
         name = str(row.get("model") or "unknown")
         models[name] = models.get(name, 0) + 1
     return {"runs": runs, "tokens": tokens, "usd": round(usd, 6), "models": models,
-            "since_hours": since_hours}
+            "since_hours": since_hours, "skipped": unreadable}
 
 
 def check(path: Any = None, since_hours: float = 24.0, max_tokens: Optional[int] = None,
@@ -184,7 +213,8 @@ def check(path: Any = None, since_hours: float = 24.0, max_tokens: Optional[int]
     """Judge the ledger against the budgets. Never prints a plan percentage (there is none)."""
     rows, skipped = entries(path)
     summary = summarise(rows, since_hours=since_hours)
-    document = {"source": "ledger", "ledger": str(ledger_path(path)), "skipped": skipped,
+    document = {"source": "ledger", "ledger": str(ledger_path(path)),
+                "skipped": skipped + summary.pop("skipped", 0),
                 "plan_quota": "unknown (no local probe; check the Antigravity usage screen)",
                 **summary}
     if not rows:
@@ -216,6 +246,12 @@ def main(argv=None) -> int:
     parser.add_argument("--max-usd", type=float, default=None, help="exit 2 at or over this list cost")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    # A negative budget (or a window of no hours) is not a guard: refuse it as a usage error rather
+    # than report an "OVER" nobody meant to ask for.
+    if args.max_tokens is not None and args.max_tokens < 0:
+        parser.error("--max-tokens must not be negative")
+    if args.since_hours <= 0:
+        parser.error("--since-hours must be positive")
 
     if args.command == "record":
         if not args.file:

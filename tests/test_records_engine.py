@@ -180,6 +180,28 @@ class RecordedLineOwnsTheRecordTests(unittest.TestCase):
         self.assertEqual(book["entries"]["season_pass_tds"], [(71.0, "George Crawford", 2035)])
         self.assertEqual([(c["book_value"], c["recorded_value"]) for c in book["corrections"]], [(67.0, 71.0)])
 
+    def test_a_correction_appears_once_when_both_tables_hold_the_same_book_row(self):
+        """M-0965 N2: the same BOOK mark is read from franchise_records and league_record_entries, so the
+        report listed every correction twice. One mark, one correction."""
+        cur = ScriptedCursor({
+            "SELECT DISTINCT season FROM franchise_records": [(2035,)],
+            "SELECT DISTINCT category FROM franchise_records": [],
+            "FROM franchise_records WHERE season": [(11, "season_pass_tds", 67.0, "George Crawford", 2035, "BOOK")],
+            "FROM league_record_entries": [("season_pass_tds", 67.0, "George Crawford", 2035, 11, "BOOK")],
+            "FROM record_categories": [("season_pass_tds", "Passing TDs in a season", "SEASON", "PLAYER", "HIGH",
+                                        "REGULAR")],
+            "FROM teams": [(11, "CAR", "Carolina", "Panthers")],
+        })
+        values, defense = self.patches()
+        with values, defense:
+            book = R.load_book(cur, 2036)
+        self.assertEqual(len(book["corrections"]), 1)
+        self.assertEqual((book["corrections"][0]["book_value"], book["corrections"][0]["recorded_value"]),
+                         (67.0, 71.0))
+        # the franchise and league pools still carry the recorded value, so the dedupe is report-only
+        self.assertEqual(book["franchise"][(11, "season_pass_tds")], [(71.0, "George Crawford", 2035)])
+        self.assertEqual(book["entries"]["season_pass_tds"], [(71.0, "George Crawford", 2035)])
+
     def test_a_mark_below_the_recorded_line_ranks_instead_of_breaking_it(self):
         values, defense = self.patches()
         with values, defense, mock.patch.object(R, "team_seasons", return_value={}), \

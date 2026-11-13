@@ -46,7 +46,7 @@ export function AuthorPage({ authorKey }: { authorKey: string }) {
   const teamColor = author.team?.team_color || "var(--red)";
 
   return (
-    <main className="author-page" style={{ "--author-team-color": teamColor, "--accent-text": accentText(author.team?.team_color || "#e31837") } as any}>
+    <main className="author-page" style={{ "--author-team-color": teamColor, "--accent-text": author.team?.team_color ? accentText(author.team.team_color) : undefined } as any}>
       <header className="author-profile-header">
         <div className="author-profile-main">
           <div className="author-avatar-wrap">

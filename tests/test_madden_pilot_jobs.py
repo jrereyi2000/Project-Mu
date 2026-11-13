@@ -1582,6 +1582,56 @@ def test_boot_game_walks_the_cold_boot_to_the_pregame_and_makes_no_football_call
     assert not (tmp_path / "handback.json").exists()
 
 
+def test_boot_game_defaults_its_own_runner_so_a_live_cold_boot_starts(tmp_path, notices, monkeypatch):
+    # M-0963 A1: the live CLI passes no runner, so boot_game(..., run=None) must still start
+    # Madden itself. Before the fix `_start_madden` called run(argv) with None and every real
+    # cold boot died with TypeError: 'NoneType' object is not callable.
+    started = []
+
+    def fake_run(argv, **kw):
+        started.append((list(argv), kw))
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(jobs.subprocess, "run", fake_run)
+    monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 1})
+    fake, _ = fake_madden(start="BOOT_SPLASH", tiles=("TUNE-X",))
+    out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", watcher=lambda: False,
+                         folder=tmp_path / "none", madden_running=lambda: False,
+                         manager_running=lambda: False)
+    assert out["status"] == "ok", out
+    assert [argv for argv, _ in started] == [jobs.launch_command(jobs.DEFAULT_PACK)]
+    assert started[0][1] == {"check": True, "cwd": jobs.launch_cwd()}
+    assert out["screen_checks"][0]["command"] == jobs.launch_command(jobs.DEFAULT_PACK)
+
+
+def test_cli_live_boot_game_reaches_the_launch_call_without_a_runner(tmp_path, notices, monkeypatch):
+    # M-0963 A1, the front door: `python3 -m tools.madden_pilot boot-game --save ...` with no
+    # --dry-run builds no runner at all (`kw = {}`), so the job must supply the default.
+    started = []
+
+    def fake_run(argv, **kw):
+        started.append((list(argv), kw))
+        # returncode 1 so the read-only process probes ("is Madden up?") read False
+        return subprocess.CompletedProcess(argv, 1)
+
+    monkeypatch.setattr(jobs.subprocess, "run", fake_run)
+    monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 1})
+    monkeypatch.setattr(jobs, "watcher_running", lambda: False)
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    (saves / "CAREER-TUNE-X").write_bytes(b"x")
+    monkeypatch.setattr(jobs, "saves_dir", lambda: saves)
+    fake, _ = fake_madden(start="BOOT_SPLASH", tiles=("TUNE-X",))
+    pilot = make_pilot(tmp_path, fake)
+    monkeypatch.setattr(cli, "Pilot", lambda catalog, run_dir: pilot)
+    rc = cli.main(["boot-game", "--save", "CAREER-TUNE-X", "--run-dir", str(tmp_path)],
+                  out=lambda line: None)
+    assert rc == 0
+    launch = [kw for argv, kw in started if argv == jobs.launch_command(jobs.DEFAULT_PACK)]
+    assert launch == [{"check": True, "cwd": jobs.launch_cwd()}]
+    assert result_json(tmp_path)["screen_checks"][0]["check"] == "cold-boot"
+
+
 def test_boot_game_to_kickoff_stops_on_the_kickoff_and_never_kicks(tmp_path, notices):
     fake, _ = fake_madden(start="FRANCHISE_LIST", tiles=("TUNE-X",))
     _, out = _boot(tmp_path, fake, to="kickoff")
@@ -1679,6 +1729,48 @@ def test_boot_game_hands_back_when_the_hub_is_not_the_save_s_week(tmp_path, noti
     assert out["status"] == "handback" and out["kind"] == "Stuck", out
     assert "not starting the wrong game" in out["reason"]
     assert fake.screen == "HUB_WEEKLY" and fake.keys == []
+
+
+@pytest.mark.parametrize("disk, at", [
+    ({"year": 2027, "phase": "PRESEASON", "week": None, "stage": 0, "stop": "PRESEASON_0"}, "PRESEASON"),
+    ({"year": 2027, "phase": "OFFSEASON", "week": None, "stage": 1, "stop": "RE-SIGN"}, "OFFSEASON"),
+    ({"year": 2027, "phase": "WEEK", "week": None}, "WEEK with no week number"),
+])
+def test_boot_game_hands_back_when_the_save_is_not_a_regular_season_week(
+        tmp_path, notices, monkeypatch, disk, at):
+    # M-0963 A2: a save at PRESEASON/OFFSEASON (or WEEK with no number) cannot agree with a week
+    # hub. Madden labels a preseason week "2027. WEEK 1" like a regular-season week, so the old
+    # check (`disk["phase"] == "WEEK" and disk["week"]`) was skipped and the wrong game opened.
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    (saves / "CAREER-TUNE-X").write_bytes(b"x")
+    monkeypatch.setattr(jobs, "_save_header", lambda path: dict(disk))
+    fake, _ = fake_madden(start="HUB_WEEKLY", tiles=("TUNE-X",))
+    out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", franchise="TUNE-X",
+                         watcher=lambda: False, folder=saves, launch=False)
+    assert out["status"] == "handback" and out["kind"] == "Stuck", out
+    assert out["reason"] == (f"boot-game: the hub reads 2026 WEEK 1 but CAREER-TUNE-X is at {at}; "
+                             f"not starting the wrong game")
+    handback = json.loads((tmp_path / "handback.json").read_text())
+    assert handback["status"] == "handback" and handback["reason"] == out["reason"]
+    # nothing was pressed and the game never opened
+    assert fake.screen == "HUB_WEEKLY" and fake.keys == []
+
+
+def test_boot_game_still_boots_a_save_whose_week_agrees_with_the_hub(tmp_path, notices, monkeypatch):
+    # The control for A2: a real WEEK header that matches the hub still opens the game.
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    (saves / "CAREER-TUNE-X").write_bytes(b"x")
+    monkeypatch.setattr(jobs, "_save_header",
+                        lambda path: {"year": 2026, "phase": "WEEK", "week": 1})
+    fake, _ = fake_madden(start="HUB_WEEKLY", tiles=("TUNE-X",))
+    out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", franchise="TUNE-X",
+                         watcher=lambda: False, folder=saves, launch=False)
+    assert out["status"] == "ok" and out["screen"] == "GAME_PREGAME_READY", out
+    week_check = next(c for c in out["screen_checks"] if c["check"] == "game-week")
+    assert week_check["save_week"] == 1
+    assert not (tmp_path / "handback.json").exists()
 
 
 def test_boot_game_hands_back_on_a_bye_week(tmp_path, notices):

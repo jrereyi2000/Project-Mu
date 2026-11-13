@@ -10,7 +10,9 @@ and stop, so the next builder session starts from the hand-over instead of a blo
 
 Two harnesses are supported. Sources are chosen in this order: --transcript (a Claude Code
 transcript); an explicit --harness (it beats the environment); --session (a Claude Code session
-id, or an OpenCode session when it starts ses_); MU_OPENCODE_SESSION; MU_AGENT_HARNESS
+id, or an OpenCode session when it starts ses_); then an Antigravity session (MU_AGENT_CLASS
+hydrogen or argon, or a gemini-4-* MU_AGENT_MODEL) is refused, because there is no transcript
+reader for it; MU_OPENCODE_SESSION; MU_AGENT_HARNESS
 (opencode or claude-code); and finally auto. In auto, a bare OpenCode session identifies itself
 through OPENCODE_SESSION_ID (or OPENCODE=1) and reads that exact session; otherwise a Claude Code
 session wins over an `opencode` binary found on PATH. A session counts as Claude Code when
@@ -32,7 +34,7 @@ Exit 0 under the threshold, 2 at or above it, 1 when there is no usable source o
 
 Env: MU_CONTEXT_LIMIT (tokens, default 1,000,000 for the DeepSeek v4.1 Flash routing),
 MU_CONTEXT_THRESHOLD (percent, default 60), MU_OPENCODE_BIN (default opencode),
-MU_OPENCODE_SESSION, MU_AGENT_HARNESS.
+MU_OPENCODE_SESSION, MU_AGENT_HARNESS, MU_AGENT_CLASS, MU_AGENT_MODEL.
 """
 import argparse
 import json
@@ -183,12 +185,32 @@ def has_own_transcript():
     return any((PROJECTS / slug).glob("*.jsonl"))
 
 
+def antigravity_route():
+    """The Antigravity route this environment names, or None. Antigravity has no context reader."""
+    agent_class = os.environ.get("MU_AGENT_CLASS", "").strip().lower()
+    if agent_class in ("hydrogen", "argon"):
+        return f"MU_AGENT_CLASS={agent_class}"
+    model = os.environ.get("MU_AGENT_MODEL", "").strip()
+    if model.lower().startswith("gemini-4-"):
+        return f"MU_AGENT_MODEL={model}"
+    return None
+
+
 def choose_harness(args):
     """Return (harness, strict). strict means a source was named, so there is no auto fallback."""
     if args.harness != "auto":
         return args.harness, True
     if args.session:
         return ("opencode" if args.session.startswith("ses_") else "claude"), True
+    # An Antigravity session (Hydrogen or Argon) has no transcript reader, so it must not fall through
+    # to some Claude Code transcript for this directory and report a plausible, wrong number with
+    # exit 0. Refuse plainly, before any other auto hint (M-0957 F9).
+    route = antigravity_route()
+    if route:
+        raise SourceError(
+            f"no context reader for Antigravity ({route}): /context-check cannot report a Gemini 4 "
+            "session's context; hand over on judgement"
+        )
     if os.environ.get("MU_OPENCODE_SESSION"):
         return "opencode", True
     env = os.environ.get("MU_AGENT_HARNESS", "").strip().lower()

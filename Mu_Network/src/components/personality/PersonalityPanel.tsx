@@ -181,7 +181,7 @@ export function PersonalityPanel({ kind, refId, compact = false, fixture }: Pers
                 <span
                   className="pp-inferred"
                   title="No direct evidence; estimated from his traits."
-                  style={{ fontSize: "0.8em", fontStyle: "italic", opacity: 0.7 }}
+                  style={{ fontSize: "var(--fs-10)", fontStyle: "italic", opacity: 0.7 }}
                 >
                   {" "}inferred
                 </span>
