@@ -113,6 +113,7 @@ def coach_cases():
             "w1": w1,
             "w2": w2,
             "subject": subject,
+            "kind": "OPENING",
             "state_a": state_a,
             "needs_seed": need_seed,
             "week1_opp": w1_opp.get("abbr"),
@@ -517,7 +518,7 @@ def coach_answer_cases():
         state = {"sheet": p["sheet"], "subject": subject, "transcript": turns, "mood": 3, "conference_id": p["id"]}
         prompt = pa._coach_prompt(subject, state, "ANSWER")
         out.append({"id": cid, "title": f"Coach answer: {p['name']} week {p['week']} (question {qseq})",
-                    "prompt": prompt, "subject": subject, "state": state})
+                    "prompt": prompt, "subject": subject, "state": state, "kind": "ANSWER"})
     return out
 
 
@@ -526,7 +527,8 @@ def coach_gate(case, text):
     from newsroom import press_agents as pa
 
     raw = pa._reply_dict(text)
-    reply, problems = pa._validate_coach_reply(raw, case["subject"], case["state"])
+    # the kind carries the word budget: an opener runs 220 words, an answer 120 (coach_turn passes it too)
+    reply, problems = pa._validate_coach_reply(raw, case["subject"], case["state"], case.get("kind") or "ANSWER")
     return (not problems), "; ".join(problems)
 
 

@@ -95,7 +95,8 @@ def build_e1(models, out_dir):
 
             def gate(text, case=case, arm=arm):
                 st = dict(case["state_a"], sheet=case["sheet_b"] if arm == "B" else case["state_a"]["sheet"])
-                return cases.coach_gate({"subject": case["subject"], "state": st}, text)
+                return cases.coach_gate({"subject": case["subject"], "state": st,
+                                         "kind": case.get("kind") or "OPENING"}, text)
             GATES[cid] = gate
             inputs.append(lc.TaskInput(id=cid, title=f"{case['title']} [arm {arm}]", task="e1_arm",
                                        prompt=prompt, facts={}, metadata={"case": case["id"], "arm": arm}))

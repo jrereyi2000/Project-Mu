@@ -1,6 +1,10 @@
 # Project Mu: Coach Opener and GM Ending Plan
 
-**Status:** approved by JR (2026-11-13); building, one unit, built inline (no `/execute-plan`).
+**Status:** built and on main (2026-11-13), approved by JR (2026-11-13); one unit, built inline.
+**As built:** the opener task, the 220-word budget, the `GAME SCRIPT` section, the box-score check, the card
+tic removal and the `check_style` ban are all in (`41aebb7d`). Two harness fixes came with the read: the
+experiment's coach gate did not pass the kind, so it judged openers against the 120-word answer limit
+(`tools/liveliness_experiment/cases.py`, `run.py`).
 **Builds on:** [`VOICE_REGISTER_AND_FACT_GATE_PLAN.md`](../done/VOICE_REGISTER_AND_FACT_GATE_PLAN.md) (built 2026-11-13),
 PROJECT_SPEC §7.14 (press conferences), §2.17 (`gm_writer`, `gm_voices`),
 [`AGENT_LIVELINESS_BRAINSTORM.md`](../reference/AGENT_LIVELINESS_BRAINSTORM.md) §5.1.
@@ -109,3 +113,16 @@ before and after.
 |---|---|---|
 | Q1 | Opener length: 220 words, or shorter? | JR asked for longer with more context; 220 is the proposal, and the read judges it. |
 | Q2 | Ban "that is where I am at" only as an ending, or anywhere? | Anywhere — it is filler wherever it appears. |
+
+## 9. Result of the read (2026-11-13, `glm-5.3-flash`, E1 + E2)
+
+| Measure | Before | After |
+|---|---|---|
+| Opener length | 100–120 words | **133–236 words** |
+| Stat phrases in an opener | 3–5 | **0 in all six** |
+| E1 gate pass | 7/12 | 8/12 (two openers over the new cap would shorten on the production retry; one "Give Buffalo" name-window bug; one GM line over 45 words) |
+| E2 gate pass | 10/12 | 11/12 |
+| GM replies ending "that is where I am at" | 4 of 6 | **0** |
+
+The two over-length openers (224, 236 words) are the only new rejection class; production retries once with the
+limit, which is the same path every over-long answer already takes.
