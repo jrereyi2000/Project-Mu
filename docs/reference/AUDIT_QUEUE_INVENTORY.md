@@ -320,8 +320,10 @@ Hydrogen** are all eligible.
 
 **JR's routing decision (2026-11-12):** make **Hydrogen a first-class auditor** and run the queue through it
 first with maximum subagents, then let **Opus 5.5's returning week** take what is left. That is recorded in
-`.agents/skills/hydrogen/SKILL.md` (in build, `gemini-hydrogen-eval` M-0714) and it changes two things in this
-inventory: the model table became an allocation, and the wall clock is no longer bound by Codex's quota.
+`.agents/skills/hydrogen/SKILL.md` (in build at the time: `gemini-hydrogen-eval` M-0714 — the CLAIM whose header
+reads 17:05, on a duplicated number, with the board's own correction putting the real typing at ~16:45 — landed as
+`c04150d2` at 16:56) and it changes two things in this inventory: the model table became an allocation, and the wall
+clock is no longer bound by Codex's quota.
 
 | Model | Standing today | Give it |
 |---|---|---|

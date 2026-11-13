@@ -1015,19 +1015,20 @@ def test_talk_stall_is_the_measured_2036_breakdown_share():
 
 
 def test_pacing_model_lands_in_the_real_band_at_the_measured_breakdown():
-    """With the measured breakdown the planner agrees with the replay (9 executed, 10.1 predicted) and a full
+    """With the measured breakdown the planner agrees with the replay (10 executed, 11.0 predicted) and a full
     season sits inside the real 5-21 band; the old 0.25 assumption over-predicted the window by ~60%."""
     m = _trade_flow_2036()
     window = ge.simulate_season(seasons=500, first_week=4, talk_stall=m["breakdown_share"])
-    assert abs(window - m["executed"]) <= 3                     # the replay measured 9 in this window
+    assert abs(window - m["executed"]) <= 3                     # the replay measured 10 in this window
     season = ge.simulate_season(seasons=500, first_week=1, talk_stall=m["breakdown_share"])
     assert 5 <= season <= 21                                     # TUNING_ACCEPTANCE_THRESHOLDS A4/A5 band
     old = ge.simulate_season(seasons=500, first_week=4, talk_stall=0.25)
     assert old > m["executed"] + 3                               # the assumption this replaced
 
 
-def test_the_default_pacing_model_uses_the_measured_value():
-    """`--simulate-season` without --talk-stall must be the measured config, not a stale default."""
+def test_the_default_pacing_model_uses_the_retained_planner_setting():
+    """`--simulate-season` without --talk-stall must use the planner's retained TALK_STALL (0.64, JR's setting one
+    test above), not a stale default. The measured 2036 share is 0.60; the 0.04 gap is JR's call, not this test's."""
     from contextlib import redirect_stdout
     import io
     buf = io.StringIO()

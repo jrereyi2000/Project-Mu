@@ -228,21 +228,30 @@ baseline pass-through. It needs a reader, not a redesign. The same is true of `c
 
 ### 3.7 Four features' shadow evidence is not in their own tables
 
-A shadow season is supposed to be *observe only*, and four steps implement that by **rolling the transaction back**
-and leaving the evidence somewhere else (a file, or the run summary):
+A shadow season is supposed to be *observe only*. Three of these four steps implement that by **rolling the
+transaction back** and leaving their evidence in a file. `contracts_*` also writes no rows to its own feature
+tables, but its evidence is a **persisted row**: `_dual` records it in the league-office run summary, which the run
+commits like any other summary.
 
 | Feature | What `shadow` writes | Where |
 |---|---|---|
 | `evolution` | `run_season(..., dry_run=True)` then `conn.rollback()`, plus the rendered report | `pipeline/watch_save.py:860-868` → `verify_output/…/evolution_*.md` |
 | `focus_refresh` | same shape | `pipeline/watch_save.py:948-956` → `verify_output/…/focus_*.md` |
 | `trade_requests` | `review_trade_requests`, rollback, then one JSON per tick | `pipeline/watch_save.py:1164-1177` |
-| `contracts_*` | no `contract_policy_decisions` rows at all; only the league office's `_dual` receipts | `pipeline/league_office.py:2696-2697` |
+| `contracts_*` | no `contract_policy_decisions` rows at all; the league office's `_dual` receipts, which fill `league_office_runs.summary->'personality'` on a run that is not rolled back | `pipeline/league_office.py:2697-2698`, stored by `:2797-2814` |
 
-This is correct shadow behaviour (nothing persists), but it means the plan's reader cannot be a pure SQL query for
-those four: it must read the run summaries and the report/JSON files, **or** each shadow step must also write one
-compact summary row per season for the report to read. The second is the smaller long-term fix and is the one P5
-should decide on, because files under `verify_output/` are git-ignored, overwritten per season, and not visible to a
-report run on another day.
+So the four are not one case. The three rollback steps leave nothing in the database — their only evidence is a file
+under `verify_output/`, which is git-ignored, overwritten per season and not visible to a report run on another day,
+so a reader for them **cannot** be a pure SQL query. `contracts_*` is the exception and **can** be read in SQL: `_dual`
+records `baseline`/`adjusted` per decision and returns the baseline (`pipeline/league_office_personality.py:383-400`),
+the personality report is attached to the run summary (`pipeline/league_office.py:2697-2698`) and `_insert_run` /
+`_finish_run` store that summary as JSONB (`:2797-2814`), so a contract reader is a query over
+`league_office_runs.summary->'personality'` — the same source row 6 and §3.2 name.
+
+A reader that covers all four must therefore combine that SQL over the run summaries with the report/JSON files, **or**
+each of the three rollback steps must also write one compact summary row per season for the report to read. The second
+is the smaller long-term fix and is the one P5 should decide on, because it is the only way those three become visible
+to a report run on another day.
 
 ---
 
@@ -254,7 +263,7 @@ are one reader plus a row in the season's report; "L" items are data/targets, no
 
 **Step 0 — the spine (S).** `engines/tuning/feature_compare.py`: one read-only module over the tuning DB **and the
 season's shadow artifacts** (§3.7: the evolution/focus markdown and the trade-request JSON — or, better, first make
-those four steps write one compact shadow-summary row each) that returns
+those three file-backed steps write one compact shadow row each; `contracts_*` already has one in the run summary) that returns
 `{feature: [{metric, value, target, verdict}]}` and renders `features_<season>.md`, called by
 `season_loop.decision_report` (or a sibling `feature_report`) beside `decisions_<season>.md`, with one **section per
 feature that was not `off`** and an explicit `— not measured: <reason>` row for the rest. This is the piece that
