@@ -1639,7 +1639,9 @@ def run_ingest(snapshot_path, dsn, save_season, save_week, dry_run=False, no_art
             cmd.append("--league-office-dry-run")
     if stage_only:
         cmd.append("--stage-only")
-    child_env = {**os.environ, "DATABASE_URL": dsn}
+    # PYTHONUNBUFFERED: Steps 1–7 print with bare `print()` before the media step line-buffers its own stdout
+    # (`newsroom.media_guard.line_buffer_stdout`), so without it a SIGTERM still loses their lines (P8-17, F5).
+    child_env = {**os.environ, "DATABASE_URL": dsn, "PYTHONUNBUFFERED": "1"}
     # A tuning season must not spend API budget (P2-07): the whole child process runs with every LLM seam
     # falling back to templates. An explicit MU_NO_LLM=0 is the operator's deliberate override.
     if is_tuning_db(db_name_of(dsn)) and not os.environ.get("MU_NO_LLM"):

@@ -961,8 +961,8 @@ def step_articles(season, week=None):
     """The newsroom (media) step, timed and logged so a silent run is visible in the log.
 
     P8-17: this step once ran twelve minutes with no log line and no model call. `run_weekly_swarm` now names
-    each stage and beats a heartbeat while it works (newsroom/media_guard.py); these two lines put the step's
-    start and its wall time in the same log as the other steps."""
+    each stage and beats a heartbeat while it works (newsroom/media_guard.py); these lines put the step's
+    start, its wall time and (on a failure) how long it ran before failing in the same log as the other steps."""
     from newsroom.weekly_run import run_weekly_swarm
     started = time.monotonic()
     log(f"Articles: newsroom slate for {f'Week {week}' if week else 'the next week'} (season {season}) starting")
@@ -970,6 +970,7 @@ def step_articles(season, week=None):
         res = run_weekly_swarm(season=season, week=week)
     except Exception as e:
         traceback.print_exc()
+        log(f"Articles: newsroom FAILED after {time.monotonic() - started:.1f}s")
         raise WeekStopped(f"Articles failed: {e!r}")
     log(f"Articles: newsroom finished in {time.monotonic() - started:.1f}s ({res.get('status')})")
     return res

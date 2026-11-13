@@ -155,10 +155,12 @@ def run_weekly_swarm(
 
     Progress is logged and never silent (P8-17, newsroom/media_guard.py): stdout is line-buffered, each stage
     names itself, a heartbeat repeats the stage with its elapsed time every MU_MEDIA_HEARTBEAT_S (default 60 s),
-    the run logs how long it took, and the model/DB calls below have per-request and per-connect timeouts."""
+    the run logs how long it took, and the model/DB calls below have per-request and per-connect timeouts —
+    the database bound is set for the whole run (`bounded_db_environment`), not only the connects this module
+    opens itself."""
     media_guard.line_buffer_stdout()
     started = time.monotonic()
-    with media_guard.Heartbeat() as beat:
+    with media_guard.bounded_db_environment(), media_guard.Heartbeat() as beat:
         try:
             result = _run_weekly_swarm(season=season, week=week, force=force, dry_run=dry_run,
                                        db_conn_info=db_conn_info, model=model, max_workers=max_workers,
@@ -214,7 +216,9 @@ def _run_weekly_swarm(
 
     # Held for the whole run so a second trigger for the same week can't start while this one writes.
     # The connection and this session's first statements are bounded: a connect or a lock wait with no timeout is
-    # one of the ways the media step can go silent (P8-17, newsroom/media_guard.py).
+    # one of the ways the media step can go silent (P8-17, newsroom/media_guard.py). This is the explicit form of
+    # the same bound `run_weekly_swarm` sets for the whole process; `lock_timeout` here is not what covers the
+    # run's writes, because this connection only takes the advisory lock.
     beat.stage("connecting to the database")
     with psycopg.connect(conn_info, autocommit=True, **media_guard.db_connect_kwargs(lock_timeout=True)) as lock_conn:
         with lock_conn.cursor() as cur:

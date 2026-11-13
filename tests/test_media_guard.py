@@ -16,11 +16,20 @@ Run: python3 -m unittest tests.test_media_guard
 """
 import contextlib
 import io
+import json
 import os
 import re
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
+
+import httpx
 
 from newsroom import media_guard
 
@@ -42,6 +51,59 @@ class _Capture:
     @property
     def text(self):
         return "\n".join(self.lines)
+
+
+class _StalledServer:
+    """A real local TCP server that accepts connections and never answers, so a timeout can be observed.
+
+    Not a mock of anything: the client under test opens a socket here and blocks reading the response, which is
+    exactly the P8-17 shape (a model call that is connected but never returns).
+    """
+
+    def __enter__(self):
+        self._sock = socket.socket()
+        self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._sock.bind(("127.0.0.1", 0))
+        self._sock.listen(16)
+        self.port = self._sock.getsockname()[1]
+        self._held = []
+        self._thread = threading.Thread(target=self._accept, name="stalled-server", daemon=True)
+        self._thread.start()
+        return self
+
+    def _accept(self):
+        while True:
+            try:
+                conn, _ = self._sock.accept()
+            except OSError:
+                return
+            self._held.append(conn)          # accepted, never answered
+
+    def __exit__(self, *exc):
+        for conn in self._held:
+            conn.close()
+        self._sock.close()
+        return False
+
+
+def _stalled_client(port: int):
+    """`google.genai.Client` pointed at the stalled server, keeping every argument the caller gave it."""
+    from google import genai
+    from google.genai import types
+
+    base = genai.Client
+    base_url = f"http://127.0.0.1:{port}"
+
+    class _Client(base):
+        def __init__(self, *args, **kwargs):
+            options = kwargs.get("http_options")
+            if isinstance(options, types.HttpOptions):
+                options = options.model_copy(update={"base_url": base_url})
+            else:
+                options = {**(options or {}), "base_url": base_url}
+            super().__init__(*args, **{**kwargs, "http_options": options})
+
+    return _Client
 
 
 class HeartbeatTests(unittest.TestCase):
@@ -81,6 +143,37 @@ class HeartbeatTests(unittest.TestCase):
             self.assertEqual(media_guard.heartbeat_seconds(), 5.0)
         with mock.patch.dict(os.environ, {media_guard.HEARTBEAT_ENV: "nonsense"}):
             self.assertEqual(media_guard.heartbeat_seconds(), media_guard.DEFAULT_HEARTBEAT_S)
+
+    def test_a_failed_write_ends_one_beat_not_the_heartbeat(self):
+        """F4: an ENOSPC/EPIPE on one beat used to end the thread, so the rest of the run was silent again."""
+        class _FullDisk:
+            def __init__(self):
+                self.writes = 0
+                self.failed = False
+                self.lines = []
+
+            def write(self, text):
+                self.writes += 1
+                if "heartbeat" in text and not self.failed:     # the stage line lands; one beat fails
+                    self.failed = True
+                    raise OSError(28, "No space left on device")
+                self.lines.append(text)
+                return len(text)
+
+            def flush(self):
+                pass
+
+            def reconfigure(self, **kwargs):
+                pass
+
+        out = _FullDisk()
+        beat = media_guard.Heartbeat(interval=0.05, stream=out)
+        with beat:
+            beat.stage("national slate: writing the articles")
+            time.sleep(0.4)
+        self.assertGreaterEqual(beat.beats, 4)
+        beats = [line for line in out.lines if "heartbeat: national slate" in line]
+        self.assertGreaterEqual(len(beats), 2, out.lines)     # the loop is still beating after the failed write
 
     def test_the_line_buffered_stream_that_a_log_file_needs(self):
         class _Stream:
@@ -273,6 +366,200 @@ class MediaRunProgressTests(unittest.TestCase):
         self.assertTrue(seen.get("options", "").startswith("-c lock_timeout="))
 
 
+def _call_with_deadline(call, limit: float):
+    """Run `call` in a thread and return `(exception or None, seconds)`; a call still blocked at `limit` is None.
+
+    Running the real call on a thread is what keeps a regression honest *and* fast: a client that lost its
+    timeout would otherwise hang the whole suite on the stalled socket, so the test fails after `limit` instead.
+    """
+    outcome = {}
+
+    def run():
+        started = time.monotonic()
+        try:
+            call()
+        except BaseException as e:          # the timeout under test, or anything else the SDK raises
+            outcome["error"] = e
+            outcome["elapsed"] = time.monotonic() - started
+
+    started = time.monotonic()
+    thread = threading.Thread(target=run, name="stalled-call", daemon=True)
+    thread.start()
+    thread.join(limit)
+    if thread.is_alive():
+        return None, time.monotonic() - started
+    return outcome.get("error"), outcome.get("elapsed", time.monotonic() - started)
+
+
+class StalledResponseTests(unittest.TestCase):
+    """F1: the client `call_gemini` builds itself is timed, so a stalled response raises instead of hanging.
+
+    These are real calls to a real (local, stalled) socket, not assertions about a mock's keyword arguments:
+    a google-genai upgrade that changed the unit or dropped the field fails here (auditor F6).
+    """
+
+    def test_the_takes_extraction_call_times_out(self):
+        """`_record_agent_memory` calls `agent_memory.gemini_text` with no client on a Gemini route (F1)."""
+        from newsroom import agent_memory
+        with _StalledServer() as server, \
+                mock.patch.dict(os.environ, {media_guard.CALL_TIMEOUT_ENV: "2", "GEMINI_API_KEY": "dummy-key"}), \
+                mock.patch("google.genai.Client", _stalled_client(server.port)):
+            error, elapsed = _call_with_deadline(
+                lambda: agent_memory.gemini_text("dummy-key", "gemini-3.8-flash", "a headline and an article",
+                                                 label="takes #1", provider="gemini"),
+                limit=5)
+        self.assertIsInstance(error, httpx.ReadTimeout, f"no timeout: still blocked after {elapsed:.1f}s")
+        self.assertGreaterEqual(elapsed, 1.5)
+        self.assertLess(elapsed, 4.0)
+
+    def test_the_ollama_fallback_to_gemini_times_out_too(self):
+        """F1's other half: `generate_text(provider="ollama")` builds its Gemini client in the fallback."""
+        import requests
+        from engines import llm_provider
+        with _StalledServer() as server, \
+                mock.patch.dict(os.environ, {media_guard.CALL_TIMEOUT_ENV: "2", "GEMINI_API_KEY": "dummy-key"}), \
+                mock.patch.object(llm_provider, "call_ollama",
+                                  side_effect=requests.exceptions.ConnectionError("no ollama here")), \
+                mock.patch("google.genai.Client", _stalled_client(server.port)):
+            error, elapsed = _call_with_deadline(
+                lambda: llm_provider.generate_text("a headline and an article", source="agent_memory",
+                                                   provider="ollama", log_tokens=False),
+                limit=5)
+        self.assertIsInstance(error, httpx.ReadTimeout, f"no timeout: still blocked after {elapsed:.1f}s")
+        self.assertLess(elapsed, 4.0)
+
+    def test_the_guarded_clients_really_time_out(self):
+        """The clients `gemini_client` and `go_client` build, against the same stalled socket."""
+        from newsroom.tool_loop import go_transport
+        with _StalledServer() as server, \
+                mock.patch.dict(os.environ, {media_guard.CALL_TIMEOUT_ENV: "1",
+                                             go_transport.GO_KEY_ENV: "oc_sk_test",
+                                             "GEMINI_API_KEY": "dummy-key"}), \
+                mock.patch("google.genai.Client", _stalled_client(server.port)):
+            for name, build in (("gemini_client", lambda: media_guard.gemini_client("dummy-key")),
+                                ("go_client", lambda: go_transport.go_client(label="test"))):
+                with self.subTest(client=name):
+                    client = build()
+                    error, elapsed = _call_with_deadline(
+                        lambda: client.models.generate_content(model="gemini-3.8-flash", contents="hello"),
+                        limit=4)
+                    self.assertIsInstance(error, httpx.ReadTimeout,
+                                          f"{name}: no timeout, still blocked after {elapsed:.1f}s")
+                    self.assertLess(elapsed, 3.0)
+
+
+def _lock_dsn():
+    """The Postgres DSN for a real lock test: a `mu_scratch_*` database, else None (never madden_test)."""
+    dsn = os.environ.get("DATABASE_URL", "")
+    match = re.search(r"dbname=([^\s'\"]+)", dsn) or re.search(r"postgres(?:ql)?://[^/]+/([^\s?]+)", dsn)
+    return dsn if match and match.group(1).startswith("mu_scratch_") else None
+
+
+class DatabaseEnvironmentTests(unittest.TestCase):
+    """F2: the run bounds every connection it opens through libpq's environment, and puts it back."""
+
+    def test_the_guard_sets_and_restores_the_libpq_environment(self):
+        with mock.patch.dict(os.environ, {"PGOPTIONS": "-c statement_timeout=90000",
+                                          media_guard.LOCK_TIMEOUT_ENV: "2",
+                                          media_guard.CONNECT_TIMEOUT_ENV: "7"}):
+            os.environ.pop("PGCONNECT_TIMEOUT", None)
+            with media_guard.bounded_db_environment():
+                self.assertEqual(os.environ["PGCONNECT_TIMEOUT"], "7")
+                self.assertEqual(os.environ["PGOPTIONS"], "-c statement_timeout=90000 -c lock_timeout=2000")
+            self.assertEqual(os.environ["PGOPTIONS"], "-c statement_timeout=90000")
+            self.assertNotIn("PGCONNECT_TIMEOUT", os.environ)
+
+    def test_the_environment_is_restored_when_the_run_raises(self):
+        with mock.patch.dict(os.environ, {media_guard.LOCK_TIMEOUT_ENV: "2"}):
+            os.environ.pop("PGOPTIONS", None)
+            os.environ.pop("PGCONNECT_TIMEOUT", None)
+            with self.assertRaises(RuntimeError):
+                with media_guard.bounded_db_environment():
+                    raise RuntimeError("a stalled call gave up")
+            self.assertNotIn("PGOPTIONS", os.environ)
+            self.assertNotIn("PGCONNECT_TIMEOUT", os.environ)
+
+    def test_an_existing_lock_timeout_is_replaced_by_this_run_s(self):
+        with mock.patch.dict(os.environ, {"PGOPTIONS": "-c lock_timeout=999999", media_guard.LOCK_TIMEOUT_ENV: "2"}):
+            with media_guard.bounded_db_environment():
+                self.assertEqual(os.environ["PGOPTIONS"], "-c lock_timeout=2000")
+
+    def test_an_operator_connect_timeout_is_kept_and_zero_is_not(self):
+        with mock.patch.dict(os.environ, {"PGCONNECT_TIMEOUT": "5", media_guard.CONNECT_TIMEOUT_ENV: "30"}):
+            with media_guard.bounded_db_environment():
+                self.assertEqual(os.environ["PGCONNECT_TIMEOUT"], "5")
+        with mock.patch.dict(os.environ, {"PGCONNECT_TIMEOUT": "0", media_guard.CONNECT_TIMEOUT_ENV: "30"}):
+            with media_guard.bounded_db_environment():
+                self.assertEqual(os.environ["PGCONNECT_TIMEOUT"], "30")
+
+
+@unittest.skipUnless(_lock_dsn(), "needs a mu_scratch_* database in DATABASE_URL "
+                                  "(run with MADDEN_TEST_DB_NAME=mu_scratch_p817_test)")
+class DatabaseLockBoundTests(unittest.TestCase):
+    """A plain writer inside the run's environment fails at the lock timeout (real Postgres, scratch DB only)."""
+
+    TABLE = "media_guard_lock_probe"
+
+    def setUp(self):
+        import psycopg
+        self.dsn = _lock_dsn()
+        with psycopg.connect(self.dsn, autocommit=True) as conn:
+            conn.execute(f"DROP TABLE IF EXISTS {self.TABLE}")
+            conn.execute(f"CREATE TABLE {self.TABLE} (id int PRIMARY KEY, v text)")
+            conn.execute(f"INSERT INTO {self.TABLE} VALUES (1, 'a')")
+
+    def tearDown(self):
+        import psycopg
+        with psycopg.connect(self.dsn, autocommit=True) as conn:
+            conn.execute(f"DROP TABLE IF EXISTS {self.TABLE}")
+
+    def test_a_plain_writer_fails_within_the_lock_timeout(self):
+        """`swarm_dispatcher.py:2237` opens a plain connection: the bound has to reach it too (F2)."""
+        import psycopg
+        holder = psycopg.connect(self.dsn)
+        holder.execute(f"SELECT * FROM {self.TABLE} WHERE id = 1 FOR UPDATE")
+        try:
+            with mock.patch.dict(os.environ, {media_guard.LOCK_TIMEOUT_ENV: "2"}), \
+                    media_guard.bounded_db_environment():
+                with psycopg.connect(self.dsn) as desk:
+                    self.assertEqual(desk.execute("SHOW lock_timeout").fetchone()[0], "2s")
+                started = time.monotonic()
+                with self.assertRaises(psycopg.errors.LockNotAvailable):
+                    with psycopg.connect(self.dsn) as writer:
+                        writer.execute(f"UPDATE {self.TABLE} SET v = 'b' WHERE id = 1")
+                        writer.commit()
+                elapsed = time.monotonic() - started
+            self.assertGreaterEqual(elapsed, 1.5)
+            self.assertLess(elapsed, 3.5)
+        finally:
+            holder.rollback()
+            holder.close()
+
+
+class IngestChildTests(unittest.TestCase):
+    """F5: the ingest child prints Steps 1–7 before the media step line-buffers, so it needs unbuffered stdout."""
+
+    def test_the_ingest_child_gets_unbuffered_stdout(self):
+        import pipeline.watch_save as watch_save
+        with tempfile.TemporaryDirectory() as folder:
+            snapshot = os.path.join(folder, "snapshot.json")
+            with open(snapshot, "w") as fh:
+                json.dump({"season": 2026}, fh)
+            seen = {}
+
+            def fake_run(cmd, **kwargs):
+                seen.update(kwargs.get("env") or {})
+                with open(os.path.join(folder, "ingest_result.json"), "w") as fh:
+                    json.dump({"status": "success"}, fh)
+                return SimpleNamespace(returncode=0)
+
+            with mock.patch.object(watch_save.subprocess, "run", side_effect=fake_run), \
+                    mock.patch.object(watch_save, "log"):
+                watch_save.run_ingest(snapshot, "host=x dbname=mu_input_probe", 2026, 2,
+                                      no_articles=True, no_engines=True)
+        self.assertEqual(seen.get("PYTHONUNBUFFERED"), "1")
+
+
 class ArticleStepTests(unittest.TestCase):
     """`pipeline.weekly_capture.step_articles` puts the step's start and its wall time in the same log."""
 
@@ -293,10 +580,13 @@ class ArticleStepTests(unittest.TestCase):
         def boom(**kw):
             raise RuntimeError("a stalled call gave up")
 
-        with mock.patch("newsroom.weekly_run.run_weekly_swarm", boom):
+        out = _Capture()
+        with contextlib.redirect_stdout(out), \
+                mock.patch("newsroom.weekly_run.run_weekly_swarm", boom):
             with self.assertRaises(wc.WeekStopped) as ctx:
                 wc.step_articles(2026, week=2)
         self.assertIn("Articles failed", str(ctx.exception))
+        self.assertRegex(out.text, r"Articles: newsroom FAILED after \d+\.\d+s")   # not a silent stop
 
 
 if __name__ == "__main__":

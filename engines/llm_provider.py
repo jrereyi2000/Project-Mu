@@ -39,6 +39,34 @@ DEFAULT_OLLAMA_HOST = "localhost"
 DEFAULT_OLLAMA_PORT = 11434
 DEFAULT_OLLAMA_TIMEOUT = 60.0
 
+# One model request's timeout for a client this module builds itself (P8-17). The knob belongs to the media
+# step (`newsroom/media_guard.py`), but the client it has to reach is built here (`call_gemini`), and engines
+# must not import newsroom, so the helper lives here and media_guard reads it.
+CALL_TIMEOUT_ENV = "MU_MEDIA_CALL_TIMEOUT_S"
+DEFAULT_CALL_TIMEOUT_S = 300.0
+
+
+def call_timeout_seconds() -> float:
+    """Seconds one model request may run before httpx raises. `MU_MEDIA_CALL_TIMEOUT_S`, default 300 s.
+
+    P8-17: `call_gemini` used to build `genai.Client(api_key=key)` with no `http_options`, so google-genai
+    passed httpx `timeout=None` — no timeout at all — and a stalled response held the calling thread for ever
+    with no log line and no `llm_usage` row. A malformed or too-small value is the default, never a crash.
+    """
+    raw = os.environ.get(CALL_TIMEOUT_ENV)
+    try:
+        value = float(raw) if raw not in (None, "") else float(DEFAULT_CALL_TIMEOUT_S)
+    except (TypeError, ValueError):
+        value = float(DEFAULT_CALL_TIMEOUT_S)
+    if value != value or value < 1.0:                # NaN or too small
+        return float(DEFAULT_CALL_TIMEOUT_S)
+    return value
+
+
+def call_timeout_ms() -> int:
+    """`HttpOptions.timeout`, which google-genai takes in milliseconds."""
+    return int(call_timeout_seconds() * 1000)
+
 # The text model an OpenCode Go call uses when nobody names one. MU_GO_TEXT_MODEL overrides it
 # (read at call time too, so a run or a test can set it after import).
 GO_MODEL_FALLBACK = "glm-5.3-flash"
@@ -328,7 +356,12 @@ def call_gemini(
     client: Any = None,
     api_key: Optional[str] = None,
 ) -> Tuple[str, dict, Any]:
-    """Call Google Gemini client with make_content_config. Returns (text, usage_dict, resp)."""
+    """Call Google Gemini client with make_content_config. Returns (text, usage_dict, resp).
+
+    With no `client` the one this function builds carries `http_options.timeout` (`call_timeout_ms()`), so a
+    stalled response raises instead of holding the caller for ever (P8-17). A caller that passes its own
+    client (the media step's timed `newsroom.media_guard` clients) keeps whatever that client set.
+    """
     from google import genai
     from db.llm_usage import _usage
 
@@ -356,7 +389,7 @@ def call_gemini(
                 key = env("GEMINI_API_KEY")
             except Exception:
                 key = None
-        c = genai.Client(api_key=key)
+        c = genai.Client(api_key=key, http_options={"timeout": call_timeout_ms()})
 
     resp = c.models.generate_content(model=clean_model, contents=prompt, config=config)
     usage = _usage(resp)

@@ -12,30 +12,46 @@ of the media step therefore sat in an 8 KB buffer, and the SIGTERM that ended th
 `line_buffer_stdout()` makes stdout line-buffered so the lines already in the code land in the run's log, and
 `Heartbeat` prints the stage it is in every minute whatever the code underneath is doing.
 
-**Nothing was bounded.** Every Gemini/OpenCode Go client in the media path is built without
+**Nothing was bounded.** Every Gemini/OpenCode Go client in the media path was built without
 `http_options.timeout`, which google-genai hands to httpx as `timeout=None` — no timeout at all. A stalled
 response blocks its worker thread for ever, and a call's `llm_usage` row is written only once it returns, so a
 stalled call looks exactly like the P8-17 run: no log line, no usage row, no end. `http_options()` gives those
 clients a per-request timeout (`MU_MEDIA_CALL_TIMEOUT_S`, default 300 s), so a stalled call raises, the worker
-reports it, and the slate carries on. `db_connect_kwargs()` bounds a connection attempt the same way, and
-`db_lock_timeout_options()` turns a row-lock wait into an error that names the timeout instead of a silent hang.
+reports it, and the slate carries on. The same value reaches the clients the media step does *not* build:
+`engines.llm_provider.call_gemini` now times its own client with it (`engines.llm_provider.call_timeout_ms`),
+which is the client a Gemini writer's takes extraction and every Ollama→Gemini fallback use. The bound is one
+HTTP request, not one article: an article allowed 50 automatic tool calls can still run for hours of
+answering-but-slow responses, and the heartbeat is what makes that visible.
+
+`bounded_db_environment()` bounds every database connection the run opens — not only the five that pass
+`db_connect_kwargs()`, and not only the advisory-lock connection, which never waits on a lock. libpq reads
+`PGCONNECT_TIMEOUT` and `PGOPTIONS` at connect time on any thread, so the dispatcher's article workers,
+`db_tools`, `fantasy_tools`, `social_publish` and `DatabaseHandler` are covered too; both values are restored
+when the run returns. `db_connect_kwargs()` keeps bounding a connect where a caller builds its own connection.
 
 These guards are hardening, not a diagnosis: the P8-17 run cannot be reproduced offline. What the next live run
 does is name the stage that was silent — the heartbeat says where it is, and the timeout says which call or lock
 gave up.
 """
+import contextlib
 import os
+import re
 import sys
 import threading
 import time
 
+from engines.llm_provider import (
+    CALL_TIMEOUT_ENV,
+    DEFAULT_CALL_TIMEOUT_S,
+    call_timeout_ms,
+    call_timeout_seconds,
+)
+
 HEARTBEAT_ENV = "MU_MEDIA_HEARTBEAT_S"
-CALL_TIMEOUT_ENV = "MU_MEDIA_CALL_TIMEOUT_S"
 CONNECT_TIMEOUT_ENV = "MU_MEDIA_DB_CONNECT_TIMEOUT_S"
 LOCK_TIMEOUT_ENV = "MU_MEDIA_DB_LOCK_TIMEOUT_S"
 
 DEFAULT_HEARTBEAT_S = 60.0        # the longest a weekly run's log may be silent while a media stage is working
-DEFAULT_CALL_TIMEOUT_S = 300.0    # one model request; an article answer with tools is tens of seconds
 DEFAULT_CONNECT_TIMEOUT_S = 30.0  # one database connection attempt
 DEFAULT_LOCK_TIMEOUT_S = 120.0    # one row/table lock acquisition; a longer wait is an anomaly worth failing on
 
@@ -54,15 +70,6 @@ def _seconds(name: str, default: float, minimum: float) -> float:
 
 def heartbeat_seconds() -> float:
     return _seconds(HEARTBEAT_ENV, DEFAULT_HEARTBEAT_S, 0.05)
-
-
-def call_timeout_seconds() -> float:
-    return _seconds(CALL_TIMEOUT_ENV, DEFAULT_CALL_TIMEOUT_S, 1.0)
-
-
-def call_timeout_ms() -> int:
-    """`HttpOptions.timeout`, which google-genai takes in milliseconds."""
-    return int(call_timeout_seconds() * 1000)
 
 
 def connect_timeout_seconds() -> float:
@@ -115,6 +122,49 @@ def db_connect_kwargs(lock_timeout: bool = False) -> dict:
 def db_lock_timeout_options() -> str:
     """The libpq `options` value that sets this session's `lock_timeout`."""
     return f"-c lock_timeout={int(lock_timeout_seconds() * 1000)}"
+
+
+PG_CONNECT_ENV = "PGCONNECT_TIMEOUT"
+PG_OPTIONS_ENV = "PGOPTIONS"
+
+
+def _pg_options_with_lock_timeout(existing: str | None) -> str:
+    """`existing` PGOPTIONS with this run's `lock_timeout` last, so it wins over an earlier one."""
+    kept = re.sub(r"-c\s*lock_timeout=\S+", "", existing or "").strip()
+    return f"{kept} {db_lock_timeout_options()}".strip()
+
+
+@contextlib.contextmanager
+def bounded_db_environment():
+    """Bound every database connection the media run opens, and restore the environment when it returns.
+
+    `db_connect_kwargs()` only reaches the connects that pass it: the weekly run's own two and the summaries'
+    two. The article workers (`swarm_dispatcher`), `db_tools`, `fantasy_tools`, `social_publish` and
+    `DatabaseHandler` open about eighty more with no timeout, and `lock_timeout` on the advisory-lock connection
+    covers a connection that never waits on a lock (P8-17, F2). libpq reads `PGCONNECT_TIMEOUT` and `PGOPTIONS`
+    when a connection is opened, on any thread, so setting them here bounds all of those without touching each
+    call site. An existing positive `PGCONNECT_TIMEOUT` is kept (the operator's own bound; `0` is replaced,
+    because it means wait for ever); an existing `PGOPTIONS` keeps its other settings and gets this run's
+    `lock_timeout` appended. Both are restored in a `finally`, because `run_weekly_swarm` can also run inside a
+    long-lived process.
+    """
+    previous = {name: os.environ.get(name) for name in (PG_CONNECT_ENV, PG_OPTIONS_ENV)}
+    try:
+        existing = previous[PG_CONNECT_ENV]
+        try:
+            bounded_already = existing not in (None, "") and float(existing) > 0
+        except (TypeError, ValueError):
+            bounded_already = False
+        if not bounded_already:                  # keep an operator's real bound; never keep "0" (wait for ever)
+            os.environ[PG_CONNECT_ENV] = str(int(connect_timeout_seconds()))
+        os.environ[PG_OPTIONS_ENV] = _pg_options_with_lock_timeout(previous[PG_OPTIONS_ENV])
+        yield
+    finally:
+        for name, value in previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 def line_buffer_stdout(stream=None) -> bool:
@@ -175,7 +225,10 @@ class Heartbeat:
 
     def _loop(self) -> None:
         while not self._stop.wait(self.interval):
-            self.beat_once()
+            try:
+                self.beat_once()
+            except Exception:            # a full disk or a closed stream ends one beat, never the heartbeat
+                pass
 
     def __enter__(self):
         self._thread = threading.Thread(target=self._loop, name="media-heartbeat", daemon=True)
