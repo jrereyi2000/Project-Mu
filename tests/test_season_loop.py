@@ -438,6 +438,7 @@ def test_main_returns_zero_when_the_decision_report_fails(tmp_path, monkeypatch)
         raise PermissionError("denied")
 
     monkeypatch.setattr(L, "decision_report", decision_boom)
+    monkeypatch.setattr(L, "feature_report", lambda *a, **k: {"skipped": "PermissionError: denied"})
     monkeypatch.setattr(L, "release", lambda *a, **k: {"status": "ok"})
     monkeypatch.setattr(L, "clone", lambda *a, **k: None)
     monkeypatch.setattr(L, "ingest", lambda *a, **k: None)
