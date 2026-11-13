@@ -36,6 +36,19 @@ def test_client_points_at_the_go_google_path_with_a_session_header(monkeypatch):
     assert options.headers["x-opencode-session"] == "mu-test-1"
 
 
+def test_the_go_client_carries_the_media_retry_options(monkeypatch):
+    """U2: a Go client retries 429/5xx with the same backoff as the Gemini media clients."""
+    transport = _reload(monkeypatch, key="oc_sk_test")
+    client = transport.go_client()
+    retry = client._api_client._http_options.retry_options
+    assert retry.http_status_codes == [429, 500, 502, 503, 504]
+    assert retry.attempts == 4
+    assert retry.initial_delay == 2.0
+    assert retry.max_delay == 60.0
+    assert retry.exp_base == 2.0
+    assert retry.jitter == 1.0
+
+
 def test_session_id_is_unique_per_process_and_time(monkeypatch):
     transport = _reload(monkeypatch, key="oc_sk_test")
     monkeypatch.setattr(transport.os, "getpid", lambda: 1234)
