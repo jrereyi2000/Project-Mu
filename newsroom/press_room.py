@@ -1834,6 +1834,65 @@ def history_ids(cur, season, week):
     return [r[0] for r in cur.fetchall()]
 
 
+# ------------------------------------------------------------------------------------------- press archive
+ARCHIVE_KEYS = CONFERENCE_KEYS + ("turns",)
+
+
+def archive_rows(cur, season, week=None, team_id=None):
+    """Light rows for the press archive: one per CLOSED conference of a season, newest week first.
+
+    No transcripts and no attendees; `turns` counts them. [] when the tables are absent."""
+    if not _installed(cur):
+        return []
+    where = ["pc.status = 'CLOSED'", "pc.season = %s"]
+    params = [int(season)]
+    if week is not None:
+        where.append("pc.week = %s")
+        params.append(int(week))
+    if team_id is not None:
+        where.append("pc.team_id = %s")
+        params.append(int(team_id))
+    cur.execute(
+        "/* q:archive */ SELECT pc.id, pc.season, pc.week, pc.game_id, pc.team_id, pc.subject_type, "
+        "pc.subject_id, pc.subject_name, pc.controller, pc.status, pc.end_reason, pc.interest, pc.tier, "
+        "pc.cast_inputs, pc.facts, pc.patience, pc.model, pc.calls, pc.input_tokens, pc.output_tokens, "
+        "pc.effects_applied, pc.created_at, pc.started_at, pc.closed_at, t.abbreviation, t.name, "
+        "g.home_team_id, g.away_team_id, g.home_score, g.away_score, g.game_type, "
+        "(SELECT count(*) FROM press_turns pt WHERE pt.conference_id = pc.id) AS turns "
+        "FROM press_conferences pc JOIN teams t ON t.id = pc.team_id JOIN games g ON g.id = pc.game_id "
+        "WHERE " + " AND ".join(where) + " ORDER BY pc.week DESC, pc.game_id, pc.team_id", tuple(params))
+    out = []
+    for raw in cur.fetchall():
+        row = _row_dict(raw, ARCHIVE_KEYS)
+        team = _team_facts(row) or {}
+        opponent = _opponent_facts(row) or {}
+        result = _result(row)
+        out.append({
+            "id": row["id"],
+            "season": row.get("season"),
+            "week": row.get("week"),
+            "game_id": row.get("game_id"),
+            "team": row.get("abbreviation") or team.get("abbr"),
+            "opponent": opponent.get("abbr"),
+            "result": {"win": "W", "loss": "L", "tie": "T"}.get((result or {}).get("outcome")),
+            "score": f"{result['mine']}-{result['theirs']}" if result else None,
+            "subject_name": row.get("subject_name"),
+            "end_reason": row.get("end_reason") or "SUBJECT_ENDED",
+            "tier": row.get("tier"),
+            "turns": int(row.get("turns") or 0),
+        })
+    return out
+
+
+def archive_seasons(cur):
+    """Every season that has a CLOSED presser, newest first; [] when the tables are absent."""
+    if not _installed(cur):
+        return []
+    cur.execute("/* q:archive_seasons */ SELECT DISTINCT season FROM press_conferences "
+                "WHERE status = 'CLOSED' ORDER BY season DESC")
+    return [int(r[0]) for r in cur.fetchall()]
+
+
 # --------------------------------------------------------------------------------------------- tool reader
 def _tool_connect():
     from db.db_handler import DatabaseHandler
