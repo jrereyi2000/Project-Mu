@@ -47,7 +47,8 @@ def test_a_record_burst_gets_a_timeout_from_its_own_seconds():
 
 
 def test_call_passes_the_derived_timeout_to_the_subprocess(monkeypatch, tmp_path):
-    seen = {}
+    seen = []
+    waits = [None, None, None]
 
     class Done:
         returncode = 0
@@ -55,13 +56,19 @@ def test_call_passes_the_derived_timeout_to_the_subprocess(monkeypatch, tmp_path
         stderr = ""
 
     def fake_run(argv, **kw):
-        seen.update(kw)
+        seen.append(argv)
+        waits[len(seen) - 1] = kw.get("timeout")
         return Done()
 
     monkeypatch.setattr(win.subprocess, "run", fake_run)
     monkeypatch.setattr(win, "python_path", lambda: __file__)            # any existing file
+    monkeypatch.setattr(win, "to_windows_path", lambda p: f"C:\\fake\\{Path(p).name}")
     win.call(["record", "--dir", str(tmp_path), "--seconds", "300", "--fps", "5"])
-    assert seen["timeout"] == 300 + win.RECORD_TIMEOUT_SLACK_S
+    win.call(["record", "--dir", str(tmp_path), "--seconds=600", "--fps", "5"])
+    win.call(["look", "--title", "Madden NFL 27"])
+    assert waits == [300 + win.RECORD_TIMEOUT_SLACK_S, 600 + win.RECORD_TIMEOUT_SLACK_S,
+                     win.DEFAULT_TIMEOUT_S]
+    assert "--seconds=600" in seen[1]
 
 
 # --------------------------------------------------------------- the chain
@@ -132,6 +139,33 @@ def test_the_capture_refuses_a_length_off_the_scale(tmp_path):
     assert calls == []
 
 
+def test_a_fractional_capture_is_refused(tmp_path):
+    """`win_agent record` takes a whole 1..600 s span; 30.5 or a 0.4 ms remainder must not reach it."""
+    call, calls = _fake_driver(tmp_path)
+    for bad in (30.5, 30.0004, float("nan"), float("inf"), True):
+        with pytest.raises(ValueError):
+            capture.capture(tmp_path / "clips", seconds=bad, call=call)
+    assert calls == []
+    assert capture.capture(tmp_path / "clips", seconds=30, call=call)["bursts"] == 1
+
+
+def test_a_burst_shorter_than_one_second_is_refused(tmp_path):
+    call, calls = _fake_driver(tmp_path)
+    for bad in (0.5, 0, -30, float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            capture.capture(tmp_path / "clips", seconds=60, burst_s=bad, call=call)
+        with pytest.raises(ValueError):
+            capture.plan(60, burst_s=bad)
+    assert calls == []
+
+
+def test_a_split_leaving_a_sub_second_burst_is_refused():
+    """61 s in 30.2 s bursts leaves 0.6 s; that is refused rather than folded into the one before."""
+    with pytest.raises(ValueError, match="at least 1 s"):
+        capture.plan(61, burst_s=30.2)
+    assert capture.plan(60, burst_s=20) == [20, 20, 20]
+
+
 def test_frames_walk_the_bursts_in_time_order(tmp_path):
     call, _ = _fake_driver(tmp_path, frames_per_burst=2)
     capture.capture(tmp_path / "clips", seconds=90, call=call)
@@ -141,3 +175,36 @@ def test_frames_walk_the_bursts_in_time_order(tmp_path):
                      "b002/frame_0000.jpg", "b002/frame_0001.jpg"]
     assert capture.newest_burst(tmp_path / "clips").name == "b002"
     assert capture.total_bytes(tmp_path / "clips") == 6 * len(b"jpeg")
+
+
+def test_a_rerun_into_a_used_capture_directory_is_refused(tmp_path):
+    """Mixing a second run's bursts and frames into the first run's evidence is a refusal, not a merge."""
+    call, calls = _fake_driver(tmp_path)
+    clips = tmp_path / "clips"
+    first = capture.capture(clips, seconds=90, fps=2, call=call)
+    assert (first["bursts"], first["frames"]) == (3, 9)
+    with pytest.raises(FileExistsError, match="fresh directory"):
+        capture.capture(clips, seconds=10, fps=1, call=call)
+    assert len(calls) == 3                                  # the refused run never reached the driver
+    assert len(capture.frames(clips)) == 9                  # run 1 is intact
+    assert capture.newest_burst(clips).name == "b002"
+
+
+def test_a_non_burst_directory_does_not_make_a_capture_look_used(tmp_path):
+    call, _ = _fake_driver(tmp_path)
+    clips = tmp_path / "clips"
+    (clips / "backup").mkdir(parents=True)
+    (clips / "backup" / "frame_0000.jpg").write_bytes(b"jpeg")
+    result = capture.capture(clips, seconds=30, call=call)
+    assert result["bursts"] == 1 and result["frames"] == 3
+    assert capture.newest_burst(clips).name == "b000"
+    assert all(p.parent.name == "b000" for p in capture.frames(clips))
+
+
+def test_burst_directories_sort_by_number_not_by_text(tmp_path):
+    clips = tmp_path / "clips"
+    for name in ("b10", "b2", "backup", "b000"):
+        (clips / name).mkdir(parents=True)
+        (clips / name / "frame_0000.jpg").write_bytes(b"jpeg")
+    assert [p.parent.name for p in capture.frames(clips)] == ["b000", "b2", "b10"]
+    assert capture.newest_burst(clips).name == "b10"

@@ -11,7 +11,7 @@ the segment. `MAX_TOTAL_S` (600 s, JRs call 2026-11-13) is the ceiling a single 
 for; `BURST_S` (30 s) is what one driver process is asked to hold.
 
     result = capture(Path("run/clips"), seconds=600, fps=5, width=960)
-    # {"seconds": 600, "bursts": 20, "frames": 6000, "dir": ..., "aborted": None}
+    # {"seconds": 600, "asked": 600, "bursts": 20, "frames": 3000, "dir": ..., "error": None}
 
 `call` is injectable so the chain is testable without a PC (`tests/test_madden_pilot_capture.py`),
 and `should_stop` lets a caller cut a long capture early (a screen that says the segment is over)
@@ -19,6 +19,8 @@ without losing what it already has.
 """
 from __future__ import annotations
 
+import math
+import re
 import time
 from pathlib import Path
 from typing import Callable
@@ -31,12 +33,55 @@ DEFAULT_FPS = 5                    # 5 fps is what the mod-check clips use (spik
 DEFAULT_WIDTH = 960                # the driver's SMALL_WIDTH
 TITLE = "Madden NFL 27"
 
+_BURST_NAME = re.compile(r"b\d+")
+
+
+def _burst_dirs(directory: str | Path) -> list[Path]:
+    """The `bNNN` burst directories under `directory`, in numeric order (`b9` before `b10`)."""
+    root = Path(directory)
+    if not root.is_dir():
+        return []
+    bursts = [p for p in root.iterdir() if p.is_dir() and _BURST_NAME.fullmatch(p.name)]
+    return sorted(bursts, key=lambda p: int(p.name[1:]))
+
+
+def _whole_seconds(seconds: float, name: str = "seconds") -> int:
+    """A whole second count in 1..MAX_TOTAL_S, or ValueError naming the rule.
+
+    The driver refuses a span below 1 s, so a fractional request (`30.5`, `30.0004`) is refused
+    here rather than chained into a burst `win_agent record` would reject (audit M-1272 F2). JR's
+    Q1-2 (integer-only vs folding a remainder) is open; this takes the refuse side.
+    """
+    if isinstance(seconds, bool):
+        raise ValueError(f"{name} must be a whole number of seconds 1..{MAX_TOTAL_S}, not {seconds!r}")
+    try:
+        value = float(seconds)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a whole number of seconds 1..{MAX_TOTAL_S}, not {seconds!r}") from None
+    if not math.isfinite(value) or not 1 <= value <= MAX_TOTAL_S:
+        raise ValueError(f"{name} must be 1..{MAX_TOTAL_S} seconds, not {seconds!r}")
+    if value != int(value):
+        raise ValueError(f"{name} must be a whole number of seconds 1..{MAX_TOTAL_S}, not {seconds!r}")
+    return int(value)
+
+
+def _burst_seconds(burst_s: float) -> float:
+    """A burst length in 1..MAX_TOTAL_S, or ValueError naming the rule."""
+    if isinstance(burst_s, bool):
+        raise ValueError(f"burst_s must be 1..{MAX_TOTAL_S} seconds, not {burst_s!r}")
+    try:
+        value = float(burst_s)
+    except (TypeError, ValueError):
+        raise ValueError(f"burst_s must be 1..{MAX_TOTAL_S} seconds, not {burst_s!r}") from None
+    if not math.isfinite(value) or not 1 <= value <= MAX_TOTAL_S:
+        raise ValueError(f"burst_s must be 1..{MAX_TOTAL_S} seconds, not {burst_s!r}")
+    return value
+
 
 def frames(directory: str | Path) -> list[Path]:
     """Every frame of a capture in time order: burst by burst, then by frame index."""
-    root = Path(directory)
     out: list[Path] = []
-    for burst in sorted(p for p in root.glob("b*") if p.is_dir()):
+    for burst in _burst_dirs(directory):
         out.extend(sorted(burst.glob("frame_*.jpg")))
     return out
 
@@ -45,17 +90,21 @@ def plan(seconds: float, burst_s: float = BURST_S) -> list[float]:
     """Split `seconds` into burst lengths (each 1..BURST_S, the remainder last).
 
     Whole seconds stay ints so the driver's `--seconds` reads `15`, not `15.0` (its parser takes
-    a float either way, but the command line is what a receipt quotes).
+    a float either way, but the command line is what a receipt quotes). A split whose last span
+    would fall below the driver's 1 s floor is refused, not folded into the burst before it.
     """
-    if burst_s <= 0:
-        raise ValueError("burst_s must be positive")
-    left = float(seconds)
+    total = _whole_seconds(seconds)
+    burst = _burst_seconds(burst_s)
+    left = float(total)
     spans: list[float] = []
     while left > 1e-9:
-        take = min(burst_s, left)
+        take = min(burst, left)
         whole = round(take)
         spans.append(whole if abs(take - whole) < 1e-9 else round(take, 3))
         left -= take
+    if spans and spans[-1] < 1:
+        raise ValueError(f"seconds={total} and burst_s={burst_s!r} leave a burst of "
+                         f"{spans[-1]} s; every burst must be at least 1 s")
     return spans
 
 
@@ -67,13 +116,13 @@ def capture(directory: str | Path, seconds: float, fps: int = DEFAULT_FPS,
     """Record `seconds` of the client area as a chain of bursts into `directory`.
 
     Refuses a length outside 1..`MAX_TOTAL_S` and an fps outside 1..`win`'s driver cap, so a typo
-    cannot ask for an hour of frames. A burst that raises `win.WinError` ends the capture with
-    `error` set and every frame written so far kept — a capture is evidence, so a partial one is
-    still returned rather than thrown away.
+    cannot ask for an hour of frames. `seconds` must be a whole second count and `directory` must
+    not already hold capture bursts: a rerun into a used directory would silently mix two runs
+    (audit M-1272 F3), so it is refused and the earlier capture is left intact. A burst that raises
+    `win.WinError` ends the capture with `error` set and every frame written so far kept — a
+    capture is evidence, so a partial one is still returned rather than thrown away.
     """
-    total = float(seconds)
-    if not 1 <= total <= MAX_TOTAL_S:
-        raise ValueError(f"seconds must be 1..{MAX_TOTAL_S}, not {seconds!r}")
+    total = _whole_seconds(seconds)
     fps = int(fps)
     if not 1 <= fps <= 10:
         raise ValueError(f"fps must be 1..10, not {fps!r}")
@@ -81,6 +130,8 @@ def capture(directory: str | Path, seconds: float, fps: int = DEFAULT_FPS,
     driver = call or win.call
     root = Path(directory)
     root.mkdir(parents=True, exist_ok=True)
+    if _burst_dirs(root):
+        raise FileExistsError(f"{root} already holds capture bursts; use a fresh directory")
     bursts = 0
     recorded = 0.0
     error: str | None = None
@@ -107,8 +158,7 @@ def capture(directory: str | Path, seconds: float, fps: int = DEFAULT_FPS,
 
 def newest_burst(directory: str | Path) -> Path | None:
     """The last burst directory of a capture (the one being written), or None."""
-    root = Path(directory)
-    bursts = sorted(p for p in root.glob("b*") if p.is_dir())
+    bursts = _burst_dirs(directory)
     return bursts[-1] if bursts else None
 
 
