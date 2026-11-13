@@ -353,7 +353,7 @@ device. Two caveats matter more than the score:
   week. A coach's continuity shows in his **answers** ("we said we'd fix the run defence — we did"), which
   this run could not test. The 0–3 on openers is therefore not evidence against presser memory; it is
   evidence that openers are the wrong place to look. The follow-up needs answer turns, which means a live
-  week-2 presser or the generated-transcript route (both cheap; see §5.1.7).
+  week-2 presser or the generated-transcript route (both cheap; see §5.1.8).
 
 #### 5.1.4 E2, measured (12 cases × 3 models; the p95 is the number that matters)
 
@@ -462,7 +462,44 @@ sentence-trimming):
 This is worth doing **before** the coach voice cards (E3): cards plus a stock-phrase list is the combination
 that made GM talks pass JR's read in P1-25, and cards without it would spend the authoring on tics.
 
-#### 5.1.7 What to do next, in order
+#### 5.1.7 Register: first names, and picks said out loud
+
+JR's second note, after the reads: people around a team refer to each other by **first name** ("Maxx",
+"Jaelan", "Bijan" — they know who they mean), and a pick in speech is **"your 2028 first"**, never
+`2027 R2 (CAR)`. The parentheses read like a database row, because that is what they are.
+
+Both come from the sheet, and both are measurable in this run's 62 texts:
+
+- **`pick_label` renders `2037 R3 (KC)`** (`engines/gm_trade_engine.py:1997`), and `asset_label` renders
+  **`CB Tariq Woolen 86`** (`:2002`). `message_move` puts those strings into the prompt as *"Your side gets:
+  … "*, so the GM repeats them: **2 of 62 texts** carry the raw notation ("just the 2027 R2 (CAR) alone").
+- **Nothing tells the writer to shorten a name**, and the fact sheet carries `"name": "Tariq Woolen"`, so
+  the model copies it — **20 of 62 texts use a full name**, and inconsistently: the same three models wrote
+  both "Maxx Crosby" and "Maxx", "Bijan Robinson" and "Bijan".
+
+Neither is a gate problem: a bare first name passes both checkers (verified —
+`press_facts.check_line("Maxx won that one-on-one clean.", hafley_sheet, …)` → `[]`, and
+`validate_rationale("Otis is 25 and proven.", …)` → `(True, None)`), so the fix is safe to make without
+touching the fact gate.
+
+The fix, at the source:
+
+1. **A spoken rendering next to the precise one.** `spoken_pick(b, pick, for_team)` → *"your 2028 first"*,
+   *"their 2027 third"*, and *"a 2028 first (via Carolina)"* only when the origin matters; a short *_"a
+   third"_* when the round is all that is being said. `spoken_name(full)` → *"Amon-Ra"*, *"T.J."*, *"Maxx"*,
+   handling `Jr./Sr./III` and taking the first name only, with the last name kept for the rare collision
+   (two players on one roster sharing a first name). **`steps_text` and the Madden instructions keep the
+   precise form** — that path is a UI JR follows, not speech.
+2. **Two lines in the writer prompts**: *"Refer to people by first name only; you both know who you mean"*,
+   and for picks, *"say it the way you would out loud: 'your 2028 first', not a table entry"*. Apply to
+   `gm_writer._line_prompt`, `press_agents._coach_prompt`, and the inbox kinds' voice lines.
+3. Leave the sheet's own `assets[].name` as the full name: it is the gate's key and the reference. Only the
+   *spoken* labels and the instruction change.
+
+Cheap, and it is the kind of tell that makes a blind read say "a person wrote this" without any model
+change at all — which is why it belongs in the same batch as the stock phrases, not in a later plan.
+
+#### 5.1.8 What to do next, in order
 
 1. **Fix the five gate defects** (§5.1.5) as one builder batch, before any counterpart-memory or model
    work. Until they are fixed neither lever can show up in output — E1's history block and E2's flagship
@@ -470,19 +507,22 @@ that made GM talks pass JR's read in P1-25, and cards without it would spend the
 2. **De-stock the coach prompt** (§5.1.6): stop quoting "that's on me", ban the coach stock phrases in the
    existing retry, and add the within-presser repetition rule the GM writer already has. Cheap, and it has
    to land before E3's cards or the authoring will be spent on tics.
-3. **Drop lever 5 as posed.** The flagship lost JR's read (3 firsts to the flash's 7) as well as the clock
+3. **Speak like a person, not a table** (§5.1.7): `spoken_pick`/`spoken_name` for the writer prompts and
+   the move labels, plus the two instruction lines. Two of 62 texts leaked `2027 R2 (CAR)` and 20 of 62
+   used a full name, so this is a small, safe, high-tell fix — and it asks nothing of the fact gate.
+4. **Drop lever 5 as posed.** The flagship lost JR's read (3 firsts to the flash's 7) as well as the clock
    (p95 13.2 s) and the price ($82–164/month at full press volume). The one thread left is the presser:
    Muse and the flagship both beat the flash on three coach answers — worth a proper E3-sized read on
    answer turns, not a routing change.
-4. **Lever 1 stays the plan, with a shape change**: the first unit is a *history → sheet-key adapter* (the
+5. **Lever 1 stays the plan, with a shape change**: the first unit is a *history → sheet-key adapter* (the
    facts the gate actually reads: player lines, asset entries), not a prompt block. The prompt block alone
    produced one callback in six cases — but it won all three GM cases, so the direction is right and the
    plumbing is what is missing.
-5. **A voice re-read of the GM arm needs authored cards** (§5.1.2); today those cases speak from
+6. **A voice re-read of the GM arm needs authored cards** (§5.1.2); today those cases speak from
    `template_card` tics. That is E3's work and it is the cheapest way to make any of this measurable as
    voice rather than substance.
 
-#### 5.1.8 Where everything is
+#### 5.1.9 Where everything is
 
 - Blind packets: `verify_output/liveliness_e1e2/packet_e1.md` (six cases, two shuffled versions) and
   `packet_e2.md` (twelve cases, three shuffled versions); their `KEY_*.json` files. Both reads are done and
@@ -517,8 +557,9 @@ relationships policy** (`personality/relationships.py` with coefficients); no pl
    prompt — is what eats the difference (§5.1.5). JR's read put history **3–0 on the GM cases** and 0–3
    on presser openers (§5.1.3), so the direction holds and the plumbing is what is missing.
 3. **In parallel, author coach speech cards** (E3, then 32 cards for JR's read). It is the cheapest persona win
-   and copies a pattern JR has already approved — but do the stock-phrase fix (§5.1.6) first, or the cards
-   will spend their distinctiveness on the same four phrases every model already reaches for.
+   and copies a pattern JR has already approved — but do the stock-phrase and register fixes
+   (§5.1.6–§5.1.7) first, or the cards will spend their distinctiveness on the same four phrases and the
+   same full names every model already reaches for.
 4. **Keep latency as a budget, not a project**, until E5 says otherwise. Finish P8-17's newsroom timeouts,
    because without a live week there is nothing to judge.
 5. **Decide separately** (JR): whether persistent stakes (lever 4) go through the relationships policy, which
