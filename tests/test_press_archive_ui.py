@@ -159,6 +159,17 @@ def test_the_presser_page_does_not_scroll_itself_past_the_header():
     assert "autoScroll" not in panel
 
 
+def test_an_opponent_who_skipped_the_presser_reads_as_a_sentence():
+    """JR (2026-11-13, M-1095): DECLINED and FAILED read as a sentence about that coach, not a status tag.
+
+    A presser still scheduled or in review keeps its pill (that is a state, not a refusal)."""
+    conference = _text(CONFERENCE)
+    assert 'DECLINED: "That coach didn\'t take a meeting."' in conference
+    assert "FAILED:" in conference
+    assert "NO_MEETING[opponent.status]" in conference
+    assert "STATUS_LABEL[opponent.status]" in conference, "the scheduled / in-review pill is gone"
+
+
 def test_a_stale_team_link_names_the_team_not_a_missing_backend():
     """Rule 6/F2: the client keeps a 404's `detail`, and the archive renders its own sentence for a team it
     doesn't know (the API answers `Team 'ZZZ' not found`) instead of `StateNote`'s franchise-API line."""

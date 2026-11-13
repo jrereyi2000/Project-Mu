@@ -162,7 +162,7 @@ async function walk(browser, origin, results, width) {
     }
     if (url.pathname.startsWith("/api/press/")) {
       const id = Number(url.pathname.split("/").pop());
-      if (id === 933) return json(200, { conference: longConference(), opponent: null });
+      if (id === 933) return json(200, { conference: longConference(), opponent: { conference_id: 934, status: "DECLINED" } });
       return json(404, { detail: "Press conference not found" });
     }
     return json(404, { detail: "Not Found" });            // every other backend call: the page's soft states
@@ -188,6 +188,10 @@ async function walk(browser, origin, results, width) {
   await check("F1 its header is in view (top >= 0)", head && head.y >= 0 && head.y < 900,
     head ? { top: Math.round(head.y) } : null);
   await check("F1 the transcript really is long (18 turns)", turns === 18, { turns });
+  const opponentText = await page.locator(".pc-opponent").innerText();
+  await check("an opponent who declined reads as a sentence, not a status tag",
+    /didn't take a meeting/i.test(opponentText) && !/DECLINED/i.test(opponentText),
+    opponentText.trim().slice(0, 160));
 
   // F2: a stale team link names the team, not a missing backend.
   await open("#press?team=ZZZ", ".pr-body");
