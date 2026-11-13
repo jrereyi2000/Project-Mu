@@ -30,8 +30,9 @@ from datetime import datetime
 BOARD = "/home/jrereyi/Project-Mu/AGENT_CONVERSATION.md"
 ARCHIVE_DIR = "/home/jrereyi/Project-Mu/docs/agent_board_archive"
 
-# The sender is the whole "model (label)" pair: claude-opus-5-5 (audit) and gemini (audit) are different sessions.
-HEADER_RE = re.compile(r"^## (M-\d{4}) · [^\n]*?· from: ([^(\n]*\([^)\n]+\))", re.M)
+# Number, the middle field (the timestamp the writer stamped), and the sender. The sender is the whole
+# "model (label)" pair: claude-opus-5-5 (audit) and gemini (audit) are different sessions.
+HEADER_RE = re.compile(r"^## (M-\d{4}) · ([^\n]*?) · from: ([^(\n]*\([^)\n]+\))", re.M)
 MSG_START_RE = re.compile(r"^## M-\d{4} ", re.M)
 # The Kind line often carries its Re: on the same line ("**Kind:** NOTICE / RELEASE · **Re:** M-0458 (CLAIM)").
 # Stop at the separator, or the Re: text lands in the Kind and a "(CLAIM)" in it reads as an open claim.
@@ -50,6 +51,16 @@ class Message:
     refs: set = field(default_factory=set)
 
 
+def header_fields(chunk):
+    """(number, timestamp, sender) from a message's own header line; ("", "", "") when it has none.
+
+    The same pattern split_board matches with, so a message the board parser accepted is read here the same way.
+    A message with no readable header has label "?" in split_board, and no timestamp or sender here.
+    """
+    h = HEADER_RE.match(chunk)
+    return (h.group(1), h.group(2).strip(), h.group(3).strip()) if h else ("", "", "")
+
+
 def split_board(text):
     starts = [m.start() for m in MSG_START_RE.finditer(text)]
     if not starts:
@@ -59,7 +70,7 @@ def split_board(text):
         chunk = text[s : starts[i + 1] if i + 1 < len(starts) else len(text)]
         h = HEADER_RE.match(chunk)
         num = chunk[3:9]
-        label = h.group(2).strip() if h else "?"
+        label = h.group(3).strip() if h else "?"
         k = KIND_RE.search(chunk)
         refs = {f"M-{n}" for n in REF_RE.findall(chunk)}
         for a, b in RANGE_RE.findall(chunk):
