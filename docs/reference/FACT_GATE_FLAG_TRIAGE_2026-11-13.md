@@ -130,7 +130,7 @@ twice), an interception counted as a fumble, a 1-0 claim about a division with t
 TFL double-count. All five are the kind of error the gate exists to catch, and all five were caught
 after a correction pass had already tried to fix them.
 
-## 6. What was fixed, and what is proposed
+## 6. What was fixed, and what was decided
 
 ### Fixed: the correction reply's preamble was published as the article
 
@@ -154,21 +154,38 @@ parent by publishing the note (`AssertionError: assert 'The claim is...ed the fr
 No change to the rubric, `FACT_GATE_MODEL`, the gate's default, the writer prompts, or the status
 rules; the stored payload shape is unchanged.
 
-### Proposed, not implemented (JR's call)
+### Decided and built — JR approved all four, `1c14e48a`
 
-1. **Rubric: a `*_per_game` value never contradicts a single-game claim** (§4.1). One line in
-   `RUBRIC_TEMPLATE`'s number pass: "a per-game average never contradicts a claim about one game;
-   with no game line in the evidence the claim is UNSUPPORTED." This changes the rubric's strictness,
-   which this session is not allowed to do.
-2. **Evidence: put head coaches in the brief** (§3.1) — a `head_coach` line per team in
-   `season_landscape`, or a small coach index — so a league-wide notebook's normal coach reference is
-   inside the evidence it was given. An evidence fix, not a strictness change.
-3. **Payload: store the checker's `truncated` flag** (§4.3) in the `fact_gate` payload and in
-   `attempts`, so a future triage can rule an evidence cut in or out from the row alone. A spec §7.3
-   sentence would go with it.
-4. **Payload: store the draft's contradicted claims**, not only the kept check's, so the triage can
-   see what the correction pass was asked to fix (today only `attempts[i].counts` survive, and 15 of
-   article 2's 17 first-pass claims are unrecoverable). Larger payloads; JR's call.
+**Built 2026-11-13 by `fix-fact-gate-proposals` (`deepseek-v4.1-flash`) in `1c14e48a`** (six code/test
+paths plus `PROJECT_SPEC.md` §1.1/§3.3/§7.3/§7.5 by hunk, `Model: deepseek-v4.1-flash`). JR approved
+them in M-1240. All four are additive: the gate's on/off default, `FACT_GATE_MODEL`, the one correction
+pass, the kept-better rule, the `rewritten`/`rewrite_attempted` semantics and the
+no-rewrite-on-an-unmigrated-DB rule are unchanged, and no writer prompt or article logic moved. Each
+carries a test that fails on the parent: 7 unit in `tests/test_fact_gate.py`, 5 in
+`tests/test_swarm_fact_gate.py`, 4 in `tests/test_season_landscape.py` (10 of the fact-gate/swarm ones
+red on the parent, plus the 4 that could not import; the negative controls pass on both).
+
+1. **Rubric and guard: a `*_per_game` value never contradicts a single-game claim** (§4.1). The rubric
+   names the evidence's per-game keys (`fact_gate.per_game_keys`) and says such a value is a season
+   rate, not a game total. `fact_gate.apply_per_game_guard` enforces it wherever it is
+   machine-checkable: a `CONTRADICTED` claim whose evidence quote is nothing but per-game values
+   (`per_game_only_quote`) and which is not itself stated as an average becomes `UNSUPPORTED`. The
+   triage's exact case is no longer contradicted, and a game line, a stated average and a quote that
+   carries a game line beside a per-game key all still are.
+2. **Evidence: head coaches in the brief** (§3.1). `season_landscape.head_coaches` names each team's
+   current head coach as one line (`City Team (ID: n): Coach Name`) from `coach_tenures` joined
+   `coaches`, on the season-bounded tenure rule `engines/coach_profile.fetch_team_coach` already
+   applies — so the brief and `get_team_profile`/`get_coach_profile` agree. A team with no recorded
+   coach has no line, never a placeholder. Read-only check against `madden_mu2026`: 32 teams, 32
+   lines, `Washington Commanders (ID: 32): Dan Quinn` — the triage's claim is now inside the evidence.
+3. **Payload: the checker's cut state** (§4.3). `check()` returns `truncated` plus a `truncation`
+   detail (`evidence_truncated`, `evidence_missing`, `brief_truncated`, `brief_missing`) from
+   `render_prompt_detail`, and `_apply_fact_gate` stores both, with each `attempts[i].truncated`. A
+   whole window stores `truncated: false`, never an absent key; the stored state is the kept check's
+   (an adopted rewrite re-checked over a whole window says false even when the draft was cut).
+4. **Payload: the draft's contradicted claims** (§4.4). `claims_first` holds the first check's
+   `CONTRADICTED` claims; `claims` stays the published text's and the reading view still renders from
+   it, so a fully corrected article (3 draft claims, 0 kept) keeps the record of what was wrong.
 
 **Report-only, not changed:** the article rows themselves (no rewrite of stored content), the
 newsroom prompts/config, `FACT_GATE_MODEL`, the gate's on/off default, and the P8-07 row
