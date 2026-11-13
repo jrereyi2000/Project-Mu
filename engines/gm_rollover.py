@@ -16,8 +16,9 @@ Owner patience (switchboard `owner_patience`, engines/owner_policy.patience; OWN
 hot-seat row may carry `owner` {hot_seat_line_scale, min_tenure_delta}: its line is HOT_SEAT_LINE x the scale and
 its minimum tenure MIN_TENURE + the delta (at least 1); rows without it are decided as before. rollover() attaches
 the terms to CPU teams with a reviewed owner when the feature is active; in shadow the hot seat is today's and the
-report's owner_shadow lists the GMs the owner terms would have decided differently. MAX_FIRES and JR's safety
-(his GMs are never fired) never change.
+report's owner_shadow lists the GMs the owner terms would have decided differently, persisted on each affected
+gm_team_seasons row's existing `hot_seat_inputs` JSONB under `owner_shadow` for the P5 feature report (report-only:
+the fired set is identical in every mode). MAX_FIRES and JR's safety (his GMs are never fired) never change.
 
 Owner hiring (switchboard `owner_hiring`, GM_HIRING_SEARCH_PLAN §2.4): `_hire_gm` applies `owner_policy.appeal_term`
 and `gm_hiring_key` to the search for a CPU team with a reviewed owner when the feature is active; in shadow it hires
@@ -432,13 +433,19 @@ def _owner_state(cur, season, state, rep):
 
 
 def _fire_hot_seat(cur, season, decisions, rep, llm, log, vacate_only=False):
-    """Writes the hot seat's scores for season-1 and fires the GMs it names. Returns the fired team ids."""
+    """Writes the hot seat's scores for season-1 and fires the GMs it names. Returns the fired team ids.
+
+    P5 report evidence (docs/in_progress/P5_FEATURE_REPORTS_PLAN.md §2.2, U2): a shadow owner_patience run's per-team
+    comparison is kept in the row's existing `hot_seat_inputs` JSONB under `owner_shadow`. Additive and report-only:
+    the fired set and the hire/fire choices are identical in every mode."""
     prior = season - 1
     if decisions is None:
         return []
+    shadows = {e["team_id"]: e for e in rep.get("owner_shadow") or []}
     for tid, h in decisions.items():
+        inputs = dict(h["inputs"], owner_shadow=shadows[tid]) if tid in shadows else h["inputs"]
         cur.execute("UPDATE gm_team_seasons SET hot_seat_score = %s, hot_seat_inputs = %s "
-                    "WHERE team_id = %s AND season = %s", (h["score"], json.dumps(h["inputs"]), tid, prior))
+                    "WHERE team_id = %s AND season = %s", (h["score"], json.dumps(inputs), tid, prior))
     fired_tids = []
     for tid, h in sorted(decisions.items(), key=lambda kv: -kv[1]["score"]):
         if not h["fire"]:
