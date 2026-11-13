@@ -111,9 +111,9 @@ function SideColumn({ abbr, label, them, roster, picks, side, onToggle }: {
   return (
     <div className={`fr-tm-side${them ? " them" : ""}`}>
       <header><strong>{displayAbbr(abbr)}</strong><small>{label} · {side.players.size} player{side.players.size === 1 ? "" : "s"}, {side.picks.size} pick{side.picks.size === 1 ? "" : "s"}</small></header>
-      {roster.status !== "ready" ? <StateNote state={roster} what={`${abbr}'s roster`} /> : (
+      {roster.status !== "ready" ? <StateNote state={roster} what={`${displayAbbr(abbr)}'s roster`} /> : (
         <>
-          <input type="search" value={q} placeholder="Filter players" aria-label={`Filter ${abbr} players`} onChange={(e) => setQ(e.target.value)} />
+          <input type="search" value={q} placeholder="Filter players" aria-label={`Filter ${displayAbbr(abbr)} players`} onChange={(e) => setQ(e.target.value)} />
           <h4>Players</h4>
           <ul className="fr-tm-list">
             {shown.length === 0 && <li className="fr-note">No players.</li>}
@@ -146,7 +146,7 @@ function SideColumn({ abbr, label, them, roster, picks, side, onToggle }: {
               <label className={on ? "on" : undefined}>
                 <input type="checkbox" checked={on} onChange={() => onToggle("picks", k)} />
                 <span>{pickLabel(p, abbr)}</span>
-                <small>{p.original_team}</small>
+                <small>{displayAbbr(p.original_team)}</small>
               </label>
             </li>
           );

@@ -14,6 +14,7 @@ result dict. `status` is one of:
     sim_season(pilot, save="CAREER-MU<name>", to="week N", managed=True)
     advance(pilot, save="CAREER-TUNE-<name>")
     watch_game(pilot, save="CAREER-TUNE-<name>", to="kickoff" | "halftime" | "supersim")
+    boot_game(pilot, save="CAREER-TUNE-<name>", to="pregame" | "kickoff")
     catch_up(pilot, save="CAREER-<name>", to_week=None, dsn=None)
     set_setting(pilot, path="A>B>C", value="V")
     verify_mods(pilot, check="first_down_line")
@@ -44,6 +45,12 @@ allows ADVANCE WEEK alone), walks the pregame to kickoff, writes `ready.json` im
 its hold, and holds still while a caller records. --to halftime walks JR's D2 supersim recipe to
 the last play of the half; --to supersim holds on the positioned SUPERSIM_MENU. It never calls
 a play except that half's last snap.
+
+boot_game (CLOSE_OUT_CHECKLIST P8-12) boots straight into the user's own game and stops before
+any football key (its last key is a menu one): launch -> the save's own tile -> the hub, whose
+header must be the save's regular-season week -> GAMEDAY -> PLAY SEASON GAME -> the pregame
+readiness screen, or the kickoff for --to kickoff. A timeout or an unrecognised screen is the
+designed hand-back to JR (`handback.json`, status "handback") instead of a stop.
 """
 import contextlib
 import datetime
@@ -691,7 +698,14 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
 def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress):
     """The launch half of `launch`, shared with boot-game: start Madden with `pack` unless it
     already runs, wait for its window, then press through the catalogued cold boot to a menu.
-    Returns ``(screen, argv, refusal)``; `refusal` is the manager-open message, else None."""
+    Returns ``(screen, argv, refusal)``; `refusal` is the manager-open message, else None.
+
+    The default runner lives here, not only in `launch`: every caller that asks for a start gets
+    one (M-0963 A1). `boot_game` passes its `run` straight through and the live CLI passes none, so
+    with the default only in `launch` every real cold boot died on `run(argv)` with
+    `TypeError: 'NoneType' object is not callable` before result.json/handback.json were written."""
+    if run is None:
+        run = lambda argv: subprocess.run(argv, check=True, cwd=launch_cwd())
     running = (madden_running or _madden_running)()
     argv = launch_command(pack)
     progress.update(pack=pack, command=argv, already_running=bool(running), cwd=launch_cwd())
@@ -2059,7 +2073,17 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                        f"game week; there is no game to boot", Stuck)
         latest = _latest_save(save_path, auto_path)
         disk = None if getattr(pilot, "dry_run", False) or not latest.is_file() else _save_header(latest)
-        if disk and disk.get("phase") == "WEEK" and disk.get("week"):
+        if disk and (disk.get("phase") != "WEEK" or not disk.get("week")):
+            # A real save header that is not a regular-season week cannot agree with a WEEK hub:
+            # Madden labels preseason weeks "2027. WEEK 1" exactly like a regular-season week, so
+            # only the save can tell them apart (M-0963 A2). The old check was skipped entirely
+            # when the disk phase was not WEEK, and boot_game then opened the wrong game.
+            at = disk.get("phase") or "an unreadable phase"
+            if disk.get("phase") == "WEEK":
+                at = "WEEK with no week number"
+            pilot.stop(f"boot-game: the hub reads {head.get('year')} WEEK {head['week']} but {save} "
+                       f"is at {at}; not starting the wrong game", Stuck)
+        if disk:
             same_week = disk["week"] == head["week"]
             same_year = not disk.get("year") or not head.get("year") or disk["year"] == head["year"]
             if not (same_week and same_year):
@@ -2519,5 +2543,5 @@ def quit_franchise(pilot, franchise=None, allow_quit=False, progress=None):
 
 
 JOBS = {"launch": launch, "clone-save": clone_save, "sim-season": sim_season, "advance": advance,
-        "watch-game": watch_game, "catch-up": catch_up, "set-setting": set_setting, "verify-mods": verify_mods,
-        "quit": quit_franchise}
+        "watch-game": watch_game, "boot-game": boot_game, "catch-up": catch_up, "set-setting": set_setting,
+        "verify-mods": verify_mods, "quit": quit_franchise}
