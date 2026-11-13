@@ -57,9 +57,9 @@ Read `docs/reference/MADDEN_PILOT.md` first. It has the keys, every catalogued s
 
 ## Steps
 
-1. **Plan.** Turn the task into jobs. For a tuning sim: `clone-save` (if needed), then `launch`, then `sim-season`. Run each with `--dry-run` and check the route.
+1. **Plan.** Turn the task into jobs. For a tuning sim: `clone-save` (if needed), then `launch`, then `sim-season --auto` for an unattended run — with no flag `sim-season`, `advance` and `watch-game` do one step and hand back (§"Stepping"). Run each with `--dry-run` and check the route.
 2. **Ask JR** (the rules above): what, how long, minimize Claude, the top-left corner aborts, and the watcher must be stopped for sims but **running** for `catch-up`.
-3. **Run** the jobs one by one. After each one, read the `status` in its output.
+3. **Run** the jobs one by one. After each one, read the `status` in its output; a run without `--auto` returns after a single step with `handback.json` (exit 2), so pass `--auto` when the whole route should run.
 4. **On a stop** (`stopped`), read `stop.json` in the run dir and **view the screenshot** it names with the Read tool (it shows the PNG). The `steps/NNNN_<screen>.json` files next to it hold the OCR lines.
    - Exit 2 with `handback.json` is not that: it is a step handing back, and "Stepping" above says how to continue it.
    - `Unknown`: a screen the catalog doesn't know. Go to "Growing the catalog".

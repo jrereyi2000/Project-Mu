@@ -234,7 +234,7 @@ All tests run offline against `ScriptedMadden` and synthetic OCR `Frame` payload
 - **Depends on:** Unit 3 (`jobs-cli`)
 - **Done when:**
   - `season_loop.py`, `supersim_loop.py`, and `mod_check/runner.py` invoke `sim-season` / `advance` / `watch-game` explicitly with `--auto` (or stepped loop if §8 prefers) and surface `handback.json` (`screen`, `reason`, `screenshot`) clearly when exit code `2` stops a batch run.
-- **Verify:** `python3 -m unittest tests.test_pilot_caller_compat`
+- **Verify:** `python3 -m pytest tests/test_pilot_caller_compat.py -q` (the file is pytest-style: `unittest` collects 0 tests from it and exits 5)
 
 ### Unit 5: `pilot-docs` — Update `/madden` skill & `MADDEN_PILOT.md` reference
 - **Owns:** `docs/reference/MADDEN_PILOT.md`, `.claude/skills/madden/SKILL.md`
@@ -323,6 +323,6 @@ Approved as written with recommendations (**D1 = A**, **D2 = A**, **D3 = A**, **
 |---|---|---|---|---|---|
 | U1 `step-core` | 0 | `pilot-step-core` | `—` | merged | `727797f8` (`627df16e`) |
 | U2 `ocr-catalog` | 0 | `pilot-ocr-catalog` | `/tmp/opencode/pilot-ocr-catalog` | merged | `f18c0e6b` |
-| U3 `jobs-cli` | 1 | `—` (direct on `main`) | `—` | landed | `a1674d52`, docs follow-up `381e7596` |
-| U4 `caller-compat` | 2 | `—` (direct on `main`) | `—` | landed | `b7ba0be1` |
+| U3 `jobs-cli` | 1 | `—` (direct on `main`) | `—` | landed — Done-when bullet 4 (route through `StepRunner`) and D1's `--boundary` not delivered as written: `--auto` keeps the old scripted route and `--boundary` is recorded but not acted on (said in M-1301; audit I-1/I-3) | `a1674d52`, docs follow-up `381e7596` |
+| U4 `caller-compat` | 2 | `—` (direct on `main`) | `—` | landed | `b7ba0be1`, follow-up `30ec684c` |
 | U5 `pilot-docs` | 2 | `—` (direct on `main`) | `—` | landed | `8dec3439`, docs follow-up `381e7596` |

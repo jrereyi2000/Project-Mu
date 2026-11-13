@@ -8,7 +8,7 @@ Built by [`VISUAL_MOD_CHECK_PLAN.md`](../in_progress/VISUAL_MOD_CHECK_PLAN.md) (
 python3 -m tools.mod_check run --save CAREER-TUNE-<name> --mod <slug> [--segments a,b] [--dry-run] [--pack P]   # launches the plan's pack itself
 python3 -m tools.mod_check capture --mod <slug> --segment <name> --pass-at M:SS --fail-at M:SS [--asset NAME] [--yes]
 python3 -m tools.mod_check run --save CAREER-TUNE-<name> --mod <slug> --data-dir DIR      # or MU_MOD_CHECKS_DIR
-python3 -m tools.madden_pilot watch-game --save CAREER-TUNE-<name> --to kickoff|halftime [--hold-seconds N]
+python3 -m tools.madden_pilot watch-game --save CAREER-TUNE-<name> --to kickoff|halftime --auto [--hold-seconds N]   # --auto: the whole watch, no flag = one step
 ```
 
 **What runs without the PC.** `run --dry-run` (validates the plan, prints it, touches nothing), and `capture` over a run's existing frames. Everything else — `run` for real, `capture --save`, `watch-game` live — needs Madden on the PC and JR's yes. Run from the main checkout, not a worktree, so the check folder and the pilot's paths are the real ones.
