@@ -4,6 +4,13 @@
 `Mu Saves Parked/<timestamp>/`, so CURRENT FRANCHISES has one save to load, and restores them in a
 `finally`; `restore-saves` is the crash-recovery half. Every test uses a temp saves tree: no PC, no
 Madden, no real save and no real `Mu Saves Parked/` folder is touched.
+
+The audit's findings on `7de55102` (M-1164) are pinned here too: a real CURRENT FRANCHISES frame's
+footer and create button are not tiles (F1), every saves-folder job — `launch` included — recovers a
+stale park first (F2), a part-way park that could not move every file back stays visible to
+`restore-saves` and a failed restore names the file that actually failed (F3), `recover_park` logs
+through its caller's log (F4), `restore-saves` is registered in `JOBS` (F5) and the hand-back file
+carries the park's outcome (F6).
 """
 import datetime
 import json
@@ -17,10 +24,11 @@ from tools.madden_pilot import __main__ as cli
 from tools.madden_pilot import jobs
 from tools.madden_pilot.__main__ import ScriptedMadden
 from tools.madden_pilot.navigate import Pilot
-from tools.madden_pilot.screens import load_catalog
+from tools.madden_pilot.screens import Frame, load_catalog
 
 CAT = load_catalog()
 TARGET = "CAREER-TUNE-X"
+FIXTURES = Path(__file__).parent / "fixtures" / "visual_mod_check"
 
 
 @pytest.fixture
@@ -466,3 +474,216 @@ def test_cli_restore_saves_dry_run_moves_nothing(tmp_path, notices, monkeypatch)
     result = json.loads((tmp_path / "run" / "result.json").read_text())
     assert result["status"] == "ok" and result["would_restore"] == 5
     assert result["park_dir"] == parked["park_dir"]
+
+# ------------------------------------------- F1: a real FRANCHISE_LIST frame is not stray tiles
+def fixture_frame(name, drop=()):
+    """A committed live frame, optionally without some words (to model the parked one-tile list)."""
+    data = json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+    words = [w for w in data["words"] if w["text"] not in drop]
+    return Frame(None, words, None, data.get("size"))
+
+
+# The three tiles the captured frame shows beside the selected one. Dropping them leaves the real
+# chrome (CURRENT FRANCHISES, the compact create button and the ACCEPT DELETE BACK footer) around
+# one tile — exactly the frame a park leaves behind.
+OTHER_TILES = ("TUNE-CHKA-AUTOSAVE", "TUNE-CHKA", "TUNE-CHECK-")
+
+
+def test_the_list_chrome_on_a_real_frame_is_never_a_tile():
+    """F1: every chrome word a real 0087 frame carries is a non-tile, and save names still are."""
+    for chrome in ("CURRENT", "FRANCHISES", "CREATENPWLEAGUE", "ACCEPT", "DELETE", "BACK",
+                   "LEAGUES", "11/12/2026", "PM"):
+        assert jobs._tile_shaped(chrome) is False, chrome
+    for tile in ("TUNE-CHKB", "TUNE-CHKA-AUTOSAVE", *OTHER_TILES):
+        assert jobs._tile_shaped(tile) is True, tile
+
+
+def test_sole_tile_load_reads_a_real_frame_and_does_not_mistake_its_footer_for_a_tile(tmp_path):
+    """F1: on a real frame the one-tile path succeeds, so the park's read is not a silent fallback.
+
+    The captured frame's footer carries `BACK` and its create button OCRs as `CREATENPWLEAGUE`;
+    either one read as a tile made `_sole_tile_load` return None on every real run.
+    """
+    folder = tmp_path / "saves"
+    folder.mkdir()
+    (folder / "CAREER-TUNE-CHKB").write_bytes(b"chkb")
+    (folder / "CAREER-TUNE-CHKB-AUTOSAVE").write_bytes(b"chkb-auto")
+    fake, _ = fake_madden(tiles=("TUNE-CHKB",))
+    pilot = make_pilot(tmp_path, fake)
+    pilot.look()
+    pilot.screen = "FRANCHISE_LIST"
+    pilot.frame = fixture_frame("franchise_list_0087", drop=OTHER_TILES)
+
+    assert jobs._sole_tile_load(pilot, "TUNE-CHKB", folder) is True
+    # the safety net still works: the same frame with another tile left on disk is the walk's job
+    assert jobs._sole_tile_load(pilot, "TUNE-CHKB", tmp_path / "saves") is True
+    (folder / "CAREER-TUNE-P4A").write_bytes(b"p4a")
+    assert jobs._sole_tile_load(pilot, "TUNE-CHKB", folder) is None
+
+
+def test_boot_game_reads_the_one_tile_on_a_real_list_frame_and_skips_the_walk(tmp_path, notices,
+                                                                            monkeypatch):
+    """F1: the fake now draws the real footer, so a fallback is visible — the walk must not run."""
+    folder = saves_tree(tmp_path)
+    monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 1})
+
+    def no_walk(*args, **kw):
+        raise AssertionError("the sole-tile load must not fall back to the walk on a real frame")
+
+    monkeypatch.setattr(jobs, "_walk_to_tile", no_walk)
+    fake, _ = fake_madden(tiles=("TUNE-X",))
+    # the fake draws the real chrome (its omission is what hid F1): title, create button, footer
+    assert {"CURRENT FRANCHISES", "CREATE NEW LEAGUE", "ACCEPT DELETE BACK"} <= set(
+        fake.lines("FRANCHISE_LIST"))
+    out = boot(tmp_path / "run", fake, folder, park=True)
+
+    assert out["status"] == "ok", out
+    load = [c for c in out["screen_checks"] if c["check"] == "load"][0]
+    assert load["solo"] is True
+
+
+def test_boot_game_reports_solo_from_the_load_not_from_the_park(tmp_path, notices, monkeypatch):
+    """F1 second half: a park that ran but fell back to the walk records `solo: false`."""
+    folder = saves_tree(tmp_path)
+    monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 1})
+    fake, _ = fake_madden(tiles=("TUNE-X", "TUNE-OLD"))    # a stale tile the park did not leave
+    out = boot(tmp_path / "run", fake, folder, park=True)
+
+    assert out["status"] == "ok", out
+    assert out["screen_checks"][0]["check"] == "park" and out["screen_checks"][0]["moved"] == 5
+    load = [c for c in out["screen_checks"] if c["check"] == "load"][0]
+    assert load["solo"] is False                          # the walk found it, and says so
+
+
+# ------------------------------------------- F2: launch is a saves-folder job too
+def test_launch_restores_a_stale_park_before_it_starts_anything(tmp_path, notices, monkeypatch):
+    """F2: M-1098's rule — recover before any job that touches the saves folder, `launch` included."""
+    monkeypatch.setattr(jobs, "watcher_running", lambda: False)
+    folder = saves_tree(tmp_path)
+    bodies = {p.name: p.read_bytes() for p in folder.iterdir()}
+    parked = jobs.park_saves(TARGET, folder=folder, watch=lambda: False)
+
+    seen = []
+    fake, _ = fake_madden(start="MAIN_MENU")
+    out = jobs.launch(make_pilot(tmp_path / "run", fake), pack="Mu Test", folder=folder,
+                      watcher=lambda: False, run=lambda argv: seen.append(names(folder)),
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      process_identity=lambda: None, fingerprint=lambda pack: None)
+
+    assert out["status"] == "ok", out
+    assert sorted(out["park_recovery"]["restored"]) == sorted(parked["moved"])
+    assert seen and seen[0] == sorted(bodies)             # the saves were back before the launch
+    assert names(folder) == sorted(bodies)
+    assert jobs.unrestored_park(folder) is None
+
+
+def test_launch_refuses_an_unsafe_park_before_the_launcher_runs(tmp_path, notices, monkeypatch):
+    """F2: an unsafe park is a refusal naming `restore-saves`, and Madden is never started."""
+    monkeypatch.setattr(jobs, "watcher_running", lambda: False)
+    folder = saves_tree(tmp_path)
+    parked = jobs.park_saves(TARGET, folder=folder, watch=lambda: False)
+    (Path(parked["park_dir"]) / "CAREER-MU2026").unlink()
+    ran = []
+    fake, _ = fake_madden(start="MAIN_MENU")
+    out = jobs.launch(make_pilot(tmp_path / "run", fake), folder=folder, watcher=lambda: False,
+                      run=ran.append, madden_running=lambda: False, manager_running=lambda: False)
+
+    assert out["status"] == "refused", out
+    assert jobs.RESTORE_CMD in out["why"] and "cannot be restored" in out["why"]
+    assert ran == [] and fake.key_log == []
+    assert jobs.unrestored_park(folder) == Path(parked["park_dir"])
+
+
+# ------------------------------------------- F3: a stuck rollback stays visible, and names right
+def test_a_stuck_rollback_stays_visible_to_recover_park_and_restore_saves(tmp_path, monkeypatch):
+    """F3: a file that could not move back is still owed, so the park must not be marked finished."""
+    folder = saves_tree(tmp_path)
+    bodies = {p.name: p.read_bytes() for p in folder.iterdir()}
+    real_rename = os.rename
+
+    def rename(src, dst):
+        here, there = Path(src), Path(dst)
+        if here.parent == folder and here.name == "CAREER-TUNE-P4A":
+            raise PermissionError(13, "The process cannot access the file", str(src))
+        if here.parent != folder and here.name == "CAREER-MU2026":
+            raise PermissionError(13, "still locked", str(src))
+        return real_rename(src, dst)
+
+    monkeypatch.setattr(jobs.os, "rename", rename)
+    out = jobs.park_saves(TARGET, folder=folder, watch=lambda: False)
+    monkeypatch.undo()
+
+    assert not out["ok"] and out["stuck"] == ["CAREER-MU2026"] and jobs.RESTORE_CMD in out["why"]
+    park = Path(out["park_dir"])
+    assert not (park / jobs.PARK_RESTORED).exists()          # not finished: the file is still owed
+    assert jobs.unrestored_park(folder) == park
+    assert (park / "CAREER-MU2026").is_file()
+    # and the next run's recovery is what puts it back, byte for byte
+    info, why = jobs.recover_park(folder, watch=lambda: False, log=lambda line: None)
+    assert why is None and info["restored"] == ["CAREER-MU2026"], (info, why)
+    assert names(folder) == sorted(bodies)
+    assert (folder / "CAREER-MU2026").read_bytes() == bodies["CAREER-MU2026"]
+    assert jobs.unrestored_park(folder) is None
+
+
+def test_restore_names_the_file_that_failed_not_one_that_already_came_back(tmp_path, monkeypatch):
+    """F3: the rollback reuses its loop variable — the refusal must name the file that raised."""
+    folder = tmp_path / "saves"
+    folder.mkdir()
+    for name in ("CAREER-TUNE-X", "CAREER-TUNE-X-AUTOSAVE", "CAREER-AAA", "CAREER-BBB", "CAREER-CCC"):
+        (folder / name).write_bytes(name.encode())
+    parked = jobs.park_saves(TARGET, folder=folder, watch=lambda: False)
+    assert sorted(parked["moved"]) == ["CAREER-AAA", "CAREER-BBB", "CAREER-CCC"]
+    park = Path(parked["park_dir"])
+    real_rename = os.rename
+
+    def rename(src, dst):
+        if Path(src).parent == park and Path(src).name == "CAREER-BBB":
+            raise PermissionError(13, "The process cannot access the file", str(src))
+        return real_rename(src, dst)
+
+    monkeypatch.setattr(jobs.os, "rename", rename)
+    out = jobs.restore_saves(park_dir=park, folder=folder, watch=lambda: False)
+    monkeypatch.undo()
+
+    assert not out["ok"]
+    assert "CAREER-BBB" in out["why"] and "CAREER-AAA" not in out["why"]
+    assert (park / "CAREER-BBB").is_file()                   # still parked, never lost
+    assert (park / "CAREER-AAA").is_file()                   # the one that came back is parked again
+    assert not (park / jobs.PARK_RESTORED).exists()
+
+
+# ------------------------------------------- F4/F5: the small ones
+def test_recover_park_logs_through_its_callers_log(tmp_path):
+    """F4: one line saying what was restored goes to the caller's log, not only to stdout."""
+    folder = saves_tree(tmp_path)
+    jobs.park_saves(TARGET, folder=folder, watch=lambda: False)
+    lines = []
+    info, why = jobs.recover_park(folder, watch=lambda: False, log=lines.append)
+    assert why is None and info["restored"]
+    assert len(lines) == 1 and "restored" in lines[0] and "Mu Saves Parked" in lines[0]
+
+
+def test_restore_saves_is_a_registered_job():
+    """F5: every other job is in JOBS, and `restore-saves` is what the crash recovery runs."""
+    assert jobs.JOBS["restore-saves"] is jobs.restore_saves_job
+    assert set(jobs.JOBS) == {"launch", "clone-save", "sim-season", "advance", "watch-game",
+                              "boot-game", "restore-saves", "catch-up", "set-setting", "verify-mods",
+                              "quit"}
+
+
+# ------------------------------------------- F6: the hand-back carries the park's outcome
+def test_boot_game_handback_carries_the_park_restore(tmp_path, notices, monkeypatch):
+    """F6: handback.json is written before `finally` restores, so it used to omit park.restore."""
+    folder = saves_tree(tmp_path)
+    bodies = {p.name: p.read_bytes() for p in folder.iterdir()}
+    monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 1})
+    fake, _ = fake_madden(tiles=("TUNE-X",), week=2)         # hub week 2 vs the save's week 1
+    out = boot(tmp_path / "run", fake, folder, park=True)
+
+    assert out["status"] == "handback", out
+    handback = json.loads((tmp_path / "run" / jobs.HANDBACK_FILE).read_text())
+    assert handback["park"]["restore"]["ok"] is True
+    assert sorted(handback["park"]["restore"]["restored"]) == sorted(out["park"]["moved"])
+    assert handback["park"]["restore"] == out["park"]["restore"]    # one outcome, both files
+    assert names(folder) == sorted(bodies)

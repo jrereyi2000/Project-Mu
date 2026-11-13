@@ -144,7 +144,10 @@ class ScriptedMadden:
             spec = self.screens[screen]
             words = list(spec.get("all", [])) + list(spec.get("any", [])[:1])
             if screen == "FRANCHISE_LIST":
-                base = words + self.tiles + ["CREATE NEW LEAGUE"]
+                # The real list's chrome, on every captured frame: its title, the create button and
+                # the ACCEPT DELETE BACK footer. Leaving the footer out is what hid the F1 bug (the
+                # fake could never make `BACK` look like a stray tile), so it is drawn here.
+                base = words + self.tiles + ["CREATE NEW LEAGUE", jobs.LIST_FOOTER]
             elif self.options:
                 # Lay the option rows out first, where the screen really draws them: a menu's
                 # `all` word is often also one of its options (PAUSE_MENU's RESUME), and the
@@ -167,9 +170,14 @@ class ScriptedMadden:
         # list; every other screen is a column (the pilot's highlight logic compares x).
         if self.screen == "FRANCHISE_LIST":
             row = [w for ln in lines if ln in self.tiles for w in ln.split()]
+            # The real list draws its `ACCEPT DELETE BACK` footer along the frame's bottom strip
+            # (a captured 1080p frame has it at y=1043 of 1080, 96.6%), not up among the tiles.
+            # Keep it there: the spike agent's hard-stop scan skips only that bottom band, so a
+            # mid-frame footer would name `DELETE` and stop a spike standing on the list.
             return [{"text": w, "box": [100 + 200 * (row.index(w) if w in row else 0), 600, 150, 30],
                      "line": len(row)} for w in row] + \
-                   [{"text": w, "box": [100 + 120 * j, 40 * i, 100, 30], "line": i}
+                   [{"text": w, "box": [100 + 120 * j, 1390 if ln == jobs.LIST_FOOTER else 40 * i, 100, 30],
+                     "line": i}
                     for i, ln in enumerate(lines) if ln not in self.tiles
                     for j, w in enumerate(ln.split())]
         return [{"text": w, "box": [100 + 120 * j, 40 * i, 100, 30], "line": i}
@@ -579,10 +587,12 @@ def _run(args, run_dir, catalog, fmt, out):
 
     if args.job == "launch":
         kw = {}
+        watcher = jobs.watcher_running
         if args.dry_run:
             kw = {"run": lambda argv: out(f"  run   {' '.join(argv)} (dry run: not started)"),
                   "madden_running": lambda: False}
-        result = jobs.launch(pilot, pack=args.pack, **kw)
+            watcher = lambda: False  # noqa: E731 - a dry run neither probes nor restores
+        result = jobs.launch(pilot, pack=args.pack, watcher=watcher, **kw)
     elif args.job == "clone-save":
         result = jobs.clone_save(pilot, src=args.src, dst=args.dst, dry_run=args.dry_run)
     elif args.job == "sim-season":

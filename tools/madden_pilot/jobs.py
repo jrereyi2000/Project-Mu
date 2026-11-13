@@ -465,6 +465,11 @@ PARK_RESTORED = "restored.json"         # the completion marker: a manifest with
 RESTORE_CMD = "python3 -m tools.madden_pilot restore-saves"
 # CURRENT FRANCHISES' own words, which are not tiles (the tiles themselves are save names).
 LIST_PHRASES = frozenset({"CURRENT FRANCHISES", "CREATE NEW LEAGUE", "CREATE NEW FRANCHISE"})
+# The footer every captured CURRENT FRANCHISES frame carries, along its bottom strip.
+LIST_FOOTER = "ACCEPT DELETE BACK"
+# The same phrases with OCR's spaces dropped: a real frame reads the create button "CREATENPWLEAGUE"
+# (tests/fixtures/visual_mod_check/franchise_list_0087.json), which is not a save tile either.
+LIST_COMPACT = frozenset(p.replace(" ", "") for p in LIST_PHRASES)
 
 
 def park_root(folder=None):
@@ -521,6 +526,25 @@ def _park_no(why, save=None, **extra):
 
 def _park_keep(save):
     return {norm(save), norm(f"{save}-AUTOSAVE")}
+
+
+def _reversal(park_dir, manifest, reason, moved_back, stuck, **extra):
+    """Record a park that failed part-way and moved itself back; returns the refusal line.
+
+    The completion marker (`restored.json`) is written **only when every file came back**. A file
+    still parked is a park the next run must finish, so leaving the manifest unrestored is what
+    keeps it visible to `_unrestored`, `recover_park` and `restore-saves`: marking it finished hid
+    those files for good (audit M-1164 F3)."""
+    manifest.update(state="reversed", moved_back=moved_back, stuck=stuck, **extra)
+    if stuck:
+        reason += (f", but {len(stuck)} stayed parked: {', '.join(stuck)} — run `{RESTORE_CMD}`")
+    _write_json(Path(park_dir) / PARK_MANIFEST, manifest)
+    if not stuck:
+        _write_json(Path(park_dir) / PARK_RESTORED, {
+            "restored_at": datetime.datetime.now().isoformat(timespec="seconds"), "reversed": True,
+            "reason": reason, "moved_back": moved_back, "stuck": stuck})
+    print(f"[pilot] {reason}", flush=True)
+    return reason
 
 
 def park_saves(save, managed=False, folder=None, watch=None, dry_run=False, log=print):
@@ -588,17 +612,11 @@ def park_saves(save, managed=False, folder=None, watch=None, dry_run=False, log=
                 back.append(name)
             except OSError:
                 stuck.append(name)
-        reason = (f"could not move {path.name} out of the saves folder ({exc}); moved "
-                  f"{len(back)} file(s) back")
-        if stuck:
-            reason += f", but {len(stuck)} stayed parked: {', '.join(stuck)} — run `{RESTORE_CMD}`"
-        manifest.update(state="reversed", failed=path.name, error=str(exc), moved_back=back,
-                        stuck=stuck, counts={"before": counts["before"], "after": len(list(folder.iterdir()))})
-        _write_json(park_dir / PARK_MANIFEST, manifest)
-        _write_json(park_dir / PARK_RESTORED, {
-            "restored_at": datetime.datetime.now().isoformat(timespec="seconds"), "reversed": True,
-            "reason": reason, "moved_back": back, "stuck": stuck})
-        print(f"[pilot] {reason}", flush=True)
+        manifest.update(failed=path.name, error=str(exc),
+                        counts={"before": counts["before"], "after": len(list(folder.iterdir()))})
+        reason = _reversal(park_dir, manifest,
+                           f"could not move {path.name} out of the saves folder ({exc}); moved "
+                           f"{len(back)} file(s) back", back, stuck)
         return _park_no(reason, save=save, park_dir=str(park_dir), moved=moved, moved_back=back, stuck=stuck)
 
     left = sorted(p.name for p in folder.iterdir())
@@ -615,12 +633,7 @@ def park_saves(save, managed=False, folder=None, watch=None, dry_run=False, log=
                 stuck.append(name)
         reason = (f"the saves folder still holds {', '.join(strays)} after parking; moved "
                   f"{len(back)} file(s) back")
-        manifest.update(state="reversed", strays=strays, moved_back=back, stuck=stuck, kept=left)
-        _write_json(park_dir / PARK_MANIFEST, manifest)
-        _write_json(park_dir / PARK_RESTORED, {
-            "restored_at": datetime.datetime.now().isoformat(timespec="seconds"), "reversed": True,
-            "reason": reason, "moved_back": back, "stuck": stuck, "strays": strays})
-        print(f"[pilot] {reason}", flush=True)
+        reason = _reversal(park_dir, manifest, reason, back, stuck, strays=strays, kept=left)
         return _park_no(reason, save=save, park_dir=str(park_dir), moved=moved, moved_back=back,
                         strays=strays, stuck=stuck)
 
@@ -691,13 +704,14 @@ def restore_saves(park_dir=None, folder=None, watch=None, dry_run=False, log=pri
             os.rename(park_dir / name, folder / name)
             restored.append(name)
     except OSError as exc:
-        for name in reversed(restored):                 # keep the state consistent: still parked
+        failed = name                                     # the file that actually raised
+        for back in reversed(restored):                    # keep the state consistent: still parked
             try:
-                os.rename(folder / name, park_dir / name)
+                os.rename(folder / back, park_dir / back)
             except OSError:
                 pass
         return {"ok": False, "park_dir": str(park_dir), "restored": [],
-                "why": f"could not move {name} back into {folder} ({exc}); {len(restored)} file(s) "
+                "why": f"could not move {failed} back into {folder} ({exc}); {len(restored)} file(s) "
                        f"re-parked: run `{RESTORE_CMD}`"}
     left = len(list(folder.iterdir()))
     expected = (manifest.get("counts") or {}).get("before")
@@ -726,7 +740,7 @@ def recover_park(folder=None, watch=None, dry_run=False, log=print):
         return {}, None
     if dry_run:
         return {"park_dir": str(pending), "dry_run": True, "restored": []}, None
-    info = restore_saves(park_dir=pending, folder=folder, watch=watch)
+    info = restore_saves(park_dir=pending, folder=folder, watch=watch, log=log)
     if not info.get("ok"):
         return info, (f"an earlier run left {pending} parked and it cannot be restored automatically "
                       f"({info.get('why')}); run `{RESTORE_CMD}` before this job touches the saves "
@@ -941,7 +955,7 @@ def _wait_window(pilot, timeout, poll=3.0):
 
 @job("launch")
 def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUNCH_TIMEOUT, progress=None,
-           manager_running=None, process_identity=None, fingerprint=None):
+           manager_running=None, process_identity=None, fingerprint=None, folder=None, watcher=None):
     """Start Madden through the MMC Mod Manager with `pack` (unless Madden already runs), wait
     for its window, then press through the cold boot (ACCOUNT ERROR, splash, title) to a menu:
     the vanilla main menu, the Franchise panel a one-mode menu such as Mu Franchise Only opens
@@ -950,7 +964,16 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
 
     The manager runs with its own folder as the working directory (launch_cwd), and the job
     refuses while another MMCModManager.exe is open: `start` would only focus that window, so the
-    pack would never be applied and the run would wait 300 s for nothing."""
+    pack would never be applied and the run would wait 300 s for nothing.
+
+    It is also a saves-folder job for start-up recovery (M-1098): Madden reads that folder the
+    moment it starts, so an unrestored park from a crashed run is put back — or the launch is
+    refused with the exact `restore-saves` command — before the manager runs at all (audit
+    M-1164 F2). The flag is not involved: the check runs whether or not a park was asked for."""
+    folder = Path(folder) if folder else saves_dir()
+    recovered, park_why = recover_park(folder, watch=watcher, dry_run=getattr(pilot, "dry_run", False))
+    if park_why:
+        return _refuse(park_why, park_recovery=recovered)
     if run is None:
         run = lambda argv: subprocess.run(argv, check=True, cwd=launch_cwd())
     screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress)
@@ -975,7 +998,8 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     return {"status": "ok", "pack": pack, "command": argv, "already_running": progress.get("already_running"),
             "screen": screen, "cwd": progress.get("cwd"),
             "process": identity, "process_verified": bool(identity),
-            "applied": applied, "applied_verified": bool(applied and applied.get("pack") == pack)}
+            "applied": applied, "applied_verified": bool(applied and applied.get("pack") == pack),
+            "park_recovery": recovered}
 
 
 def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress):
@@ -1326,11 +1350,10 @@ def _walk_to_tile(pilot, tile, folder):
         # The folder's saves plus whatever the frame reads as a name: a list built before a save
         # was moved or archived shows tiles that are no longer files, and the border has to stay
         # readable all the same (2026-11-10: the border read went blind after 166 saves moved).
+        # One predicate for both: the list's own chrome (title, footer, create button) is never a
+        # candidate, or a walk would read the highlight against words that cannot be bordered.
         seen = set(order)
-        seen.update(w["text"].strip() for w in pilot.frame.words
-                    if 3 <= len(w["text"].strip()) <= 40 and any(c.isalpha() for c in w["text"])
-                    and "/" not in w["text"] and ":" not in w["text"]
-                    and norm(w["text"]) not in LIST_WORDS)
+        seen.update(w["text"].strip() for w in pilot.frame.words if _tile_shaped(w["text"]))
         return sorted(seen)
 
     def on_target():
@@ -1384,7 +1407,7 @@ def _walk_to_tile(pilot, tile, folder):
 MAIN_MENU_SCREENS = ("MAIN_MENU", "MAIN_MENU_RAIL", "TITLE_SCREEN")
 MAIN_MENU_WORDS = ("AUTHENTIC", "PERSONA ENGINE", "ONLINE LEAGUES", "TEAM PASS")   # the mode rail
 LIST_WORDS = frozenset({"CURRENT", "FRANCHISES", "CREATE", "NEW", "LEAGUE", "LEAGUES", "ACCEPT", "DELETE",
-                        "NEXT", "SELECT", "TIMES", "AM", "PM"})    # CURRENT FRANCHISES' own words
+                        "BACK", "NEXT", "SELECT", "TIMES", "AM", "PM", "O"})    # CURRENT FRANCHISES' own words
 
 
 def _leave_to_main_menu(pilot, max_backs=3):
@@ -1410,13 +1433,25 @@ def _leave_to_main_menu(pilot, max_backs=3):
 
 
 def _tile_shaped(text):
-    """A CURRENT FRANCHISES word that could be a save tile's name (not the list's own words)."""
+    """A CURRENT FRANCHISES word that could be a save tile's name (not the list's own words).
+
+    The list draws its own chrome around the tiles: the `CURRENT FRANCHISES` title, the
+    `ACCEPT DELETE BACK` footer and the create button. Windows OCR reads the footer as three words
+    (so `BACK` is in `LIST_WORDS`) and the create button however it likes — a captured live frame
+    reads it `CREATENPWLEAGUE` — so every form of "create a league/franchise" is chrome too. Left
+    out, the footer made `_sole_tile_load` treat a real frame's `BACK` as a stray tile and silently
+    fall back to the walk on every run (audit M-1164 F1)."""
     text = str(text or "").strip()
     if not (3 <= len(text) <= 40):
         return False
     if not any(c.isalpha() for c in text) or "/" in text or ":" in text:
         return False
-    return norm(text) not in LIST_WORDS and norm(text) not in LIST_PHRASES
+    t = norm(text)
+    if t in LIST_WORDS or t in LIST_PHRASES or t.replace(" ", "") in LIST_COMPACT:
+        return False
+    if "CREATE" in t and ("LEAGUE" in t or "FRANCHISE" in t):
+        return False            # the create button in any OCR spelling
+    return True
 
 
 def _sole_tile_load(pilot, tile, folder):
@@ -1448,6 +1483,12 @@ def _sole_tile_load(pilot, tile, folder):
 
 
 def _load_franchise(pilot, tile, save=None, folder=None, solo=False):
+    """Load `tile` and return whether the one-tile read (`_sole_tile_load`) found it.
+
+    `solo` asks for the park's one-tile load; the returned flag is what actually happened, not
+    whether it was asked for: `False` means the frame did not add up and the walk found the tile
+    instead (audit M-1164 F1 — boot-game used to record `"solo": True` whenever a park had run).
+    Callers that do not care ignore it."""
     # Title -> main menu and the franchise load are long UNKNOWN splashes offline; goto's default
     # 20-look UNKNOWN limit (about 40 s) is too short for them.
     frame, screen = pilot.look()
@@ -1466,6 +1507,7 @@ def _load_franchise(pilot, tile, save=None, folder=None, solo=False):
     with patience(pilot, 180, 1.0):
         pilot.goto("FRANCHISE_LIST", timeout=180)
     found = _sole_tile_load(pilot, tile, folder) if solo else None
+    solo_used = found is not None
     if found is None:
         found = _walk_to_tile(pilot, tile, folder)
     if not found:
@@ -1479,6 +1521,7 @@ def _load_franchise(pilot, tile, save=None, folder=None, solo=False):
         wait_known(pilot, list(HUBS), LOAD_TIMEOUT)
     if save:
         _verify_loaded(pilot, save, folder or saves_dir())
+    return solo_used
 
 
 def _savepoint(pilot, name=None):
@@ -2405,7 +2448,7 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                 return _refuse(park_info["why"], save=save, park=park_info)
             checks.append({"check": "park", "moved": len(park_info.get("moved") or []),
                            "park_dir": park_info.get("park_dir")})
-        solo = bool(park_info and park_info.get("ok"))
+        solo_requested = bool(park_info and park_info.get("ok"))
         try:
             if launch:
                 screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running,
@@ -2416,8 +2459,11 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                 checks.append({"check": "cold-boot", "screen": screen, "command": argv})
             if franchise:
                 pilot.loaded_franchise = norm(tile_name(franchise))
+                solo = False
             else:
-                _load_franchise(pilot, tile, save=save, folder=folder, solo=solo)
+                # the flag is what the load actually did, not that a park ran: a frame the
+                # one-tile read cannot vouch for falls back to the walk, and `solo` says so
+                solo = _load_franchise(pilot, tile, save=save, folder=folder, solo=solo_requested)
                 checks.append({"check": "load", "tile": tile, "screen": pilot.screen,
                                "franchise": pilot.loaded_franchise, "solo": solo})
             head = _week_now(pilot)
@@ -2495,7 +2541,9 @@ def _finish_park(pilot, park_info, folder=None, watch=None):
 
     Runs in boot_game's `finally`, so the saves come back on every path — a hand-back, a refusal
     after the launch, an exception. A restore that fails is never silent: it prints, sends its own
-    alert, and names the `restore-saves` command, because Madden cannot see a parked save folder."""
+    alert, and names the `restore-saves` command, because Madden cannot see a parked save folder.
+    A `handback.json` written earlier in the run is rewritten with the same park block `result.json`
+    gets, so the file JR reads says whether the saves came back (audit M-1164 F6)."""
     if park_info.get("moved") and not park_info.get("dry_run"):
         outcome = restore_saves(park_dir=park_info.get("park_dir"), folder=folder, watch=watch)
         park_info["restore"] = outcome
@@ -2507,7 +2555,16 @@ def _finish_park(pilot, park_info, folder=None, watch=None):
     try:
         Path(pilot.run_dir).mkdir(parents=True, exist_ok=True)
         (Path(pilot.run_dir) / "park.json").write_text(json.dumps(park_info, indent=1, default=str))
-    except OSError as exc:
+        # The hand-back was written before this `finally` ran, so it carried the park without its
+        # restore. Rewrite it with the outcome: the file JR reads must say the saves are back (audit
+        # M-1164 F6). `result.json` already carries the same dict, written after this returns.
+        handback = Path(pilot.run_dir) / HANDBACK_FILE
+        if handback.is_file():
+            payload = json.loads(handback.read_text())
+            if isinstance(payload, dict):
+                payload["park"] = park_info
+                handback.write_text(json.dumps(payload, indent=1, default=str))
+    except (OSError, ValueError) as exc:
         print(f"[pilot] park record not written: {exc}", flush=True)
 
 
@@ -2949,5 +3006,6 @@ def quit_franchise(pilot, franchise=None, allow_quit=False, progress=None):
 
 
 JOBS = {"launch": launch, "clone-save": clone_save, "sim-season": sim_season, "advance": advance,
-        "watch-game": watch_game, "boot-game": boot_game, "catch-up": catch_up, "set-setting": set_setting,
+        "watch-game": watch_game, "boot-game": boot_game, "restore-saves": restore_saves_job,
+        "catch-up": catch_up, "set-setting": set_setting,
         "verify-mods": verify_mods, "quit": quit_franchise}
