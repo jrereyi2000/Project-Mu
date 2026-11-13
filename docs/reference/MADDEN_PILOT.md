@@ -145,8 +145,9 @@ Every job ends with one ntfy summary through `pipeline.notify`, on finish, refus
 (PILOT_STEP_ADVANCE_PLAN §8 D3=A): with no flag, one invocation runs one bounded step and writes
 `handback.json`, leaving the screen to the agent. `--step` is the explicit spelling of that
 default; `--resume DIR` continues the run already in that directory (its `step_state.json` is
-reloaded, so `steps/` numbering and `last_known` carry on); and `--auto` runs the bounded loop to
-`result.json` in one process, which is what the batch callers pass
+reloaded, so `steps/` numbering and `last_known` carry on); and `--auto` runs the job's whole
+measured route in one process — the same route primitives the step verbs drive (`sim-chunk`
+calls them too) — to `result.json`, which is what the batch callers pass
 (`engines/tuning/season_loop.py`, `engines/tuning/supersim_loop.py`, `tools/mod_check/runner.py`).
 `--auto` is not a promise to press through anything: an unreadable selection, a clock it cannot
 trust or a screen it has no route from still stops the loop with `handback.json` and exit 2, so an
