@@ -79,24 +79,26 @@ class _Dispatcher:
     def __init__(self, debug_mode=False):
         pass
 
-    def dispatch_weekly_national(self, brief, **kw):
-        pass
+    def plan_weekly_national(self, brief, season, week, article_count=None):
+        return []
 
-    def dispatch_weekly_fantasy(self, season, week, **kw):
-        pass
+    def plan_weekly_fantasy(self, season, week):
+        return []
 
 
-class KilledWeekTests(unittest.TestCase):
-    """A weekly run finishes the one week a killed run left owed, and only then writes its own."""
+class _Run:
+    """Drives `run_weekly_swarm` with a fake connection and a fake social desk."""
 
     def _run(self, state, social_exists=None, week=3, social_flag=True, dry_run=False,
-             raise_on=None, fantasy_exists=False):
-        calls, out = [], io.StringIO()
+             raise_on=None, fantasy_exists=False, social_workers=None, max_workers=None):
+        calls, out, workers = [], io.StringIO(), []
+        self.workers = workers
 
         def fake_social(conn_info, season, w, **kw):
             if raise_on is not None and w == raise_on:
                 raise RuntimeError("boom")
             calls.append((season, w, kw.get("dry_run", False)))
+            workers.append(kw.get("max_workers"))
             return {"status": "dry_run" if kw.get("dry_run") else "published", "saved": 114}
 
         def exists(cur, season, w):
@@ -116,8 +118,13 @@ class KilledWeekTests(unittest.TestCase):
                 mock.patch.object(swarm, "SwarmDispatcher", _Dispatcher), \
                 mock.patch.object(swarm, "build_weekly_assignment_brief", lambda *a, **kw: {}), \
                 mock.patch.object(social, "run_social_week", fake_social):
-            res = weekly_run.run_weekly_swarm(season=2026, week=week, dry_run=dry_run, social=social_flag)
+            res = weekly_run.run_weekly_swarm(season=2026, week=week, dry_run=dry_run, social=social_flag,
+                                              social_workers=social_workers, max_workers=max_workers)
         return res, calls, out.getvalue()
+
+
+class KilledWeekTests(_Run, unittest.TestCase):
+    """A weekly run finishes the one week a killed run left owed, and only then writes its own."""
 
     def test_the_next_run_finishes_a_week_a_killed_run_left_behind(self):
         """The live shape: Week 2 has its national articles and no national post; the Week 3 run owes it."""
@@ -184,6 +191,25 @@ class KilledWeekTests(unittest.TestCase):
     def test_a_week_with_its_fantasy_slate_is_not_called_lost(self):
         _, _calls, log = self._run({"article_weeks": [2], "slates": {2: (0, 0)}}, fantasy_exists=True)
         self.assertNotIn("Mu Fantasy slate was never written", log)
+
+
+class AgentWireWorkerTests(_Run, unittest.TestCase):
+    """The Agent Wire has its own pool (plan U3): both calls take `social_workers`, not the article count."""
+
+    def test_both_calls_get_the_social_workers(self):
+        _, calls, _ = self._run({"article_weeks": [2], "slates": {2: (0, 0)}}, social_workers=9)
+        self.assertEqual(calls, [(2026, 2, False), (2026, 3, False)])
+        self.assertEqual(self.workers, [9, 9])
+
+    def test_the_default_is_the_social_constant(self):
+        self._run({"article_weeks": [2], "slates": {2: (0, 0)}})
+        self.assertEqual(self.workers, [weekly_run.SOCIAL_WORKERS, weekly_run.SOCIAL_WORKERS])
+
+    def test_max_workers_sets_the_agent_wire_pool_too(self):
+        # `max_workers` is the back-compat knob: it sets both pools.
+        _, calls, _ = self._run({"article_weeks": [2], "slates": {2: (0, 0)}}, max_workers=4)
+        self.assertEqual(calls, [(2026, 2, False), (2026, 3, False)])
+        self.assertEqual(self.workers, [4, 4])
 
 
 if __name__ == "__main__":
