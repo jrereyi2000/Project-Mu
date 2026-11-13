@@ -9,6 +9,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tools.madden_pilot import navigate, step_advance
 from tools.madden_pilot.screens import UNKNOWN, Frame, load_catalog
@@ -21,8 +22,7 @@ CATALOG = load_catalog()
 
 TABS = ["GAMEDAY", "WEEKLY HUB", "MANAGE ROSTER", "COACH CENTRAL", "LEAGUE", "OPTIONS"]
 LINES = {
-    "HUB_GAMEDAY": TABS + ["MATCHUP", "ADVANCE WEEK", "PLAY SEASON GAME"],
-    "ADVANCE_MENU": TABS + ["READY TO ADVANCE", "FORCE ADVANCE", "STATUS REPORT", "NEXT WEEK",
+    "HUB_GAMEDAY": TABS + ["MATCHUP", "ADVANCE WEEK", "PLAY SEASON GAME"],    "ADVANCE_MENU": TABS + ["READY TO ADVANCE", "FORCE ADVANCE", "STATUS REPORT", "NEXT WEEK",
                             "JUMP AHEAD", "SIM TO MIDSEASON", "ADVANCE WEEK", "PLAY SEASON GAME"],
     "HUB_WEEKLY": TABS + ["2026. WEEK 1", "VS BEARS (0-0-0)", "BEARS WEEK", "CREATE SAVEPOINT",
                           "BACK"],
@@ -44,6 +44,9 @@ LINES = {
                                "ROSTER DECISION LOOMS", "SELECT", "BACK"],
     "EXIT_MADDEN": ["EXIT MADDEN", "YES EXIT TO DESKTOP",
                     "ARE YOU SURE YOU WANT TO EXIT MADDEN"],
+    "GAME_PREGAME_PIVOT": ["OVR", "BACK", "AWAY", "HOME", "CHIEFS", "BEARS"],
+    "GAME_KICKOFF": ["KICKOFF", "DEEP KICK", "PLACEMENT", "POWER SQUIB", "1ST 11:00"],
+    "NOISE": ["CalendarYear", "HUD"],             # words on the frame, but no catalogued screen
     "BLANK": [],                                  # a transient empty frame: classifies UNKNOWN
 }
 OPTIONS = {
@@ -409,13 +412,18 @@ class StoppedLockTests(Harness):
         for action, kwargs in (("key", {"key": "up"}),
                                ("confirm", {"target": "KEEP ON ACTIVE ROSTER"}),
                                ("goto", {"target": "HUB_GAMEDAY"}),
-                               ("sim-chunk", {"kind": "week"})):
+                               ("sim-chunk", {"kind": "week"}),
+                               ("write-ready", {}),
+                               ("finish", {})):
             with self.subTest(action=action):
                 result = self.step(action, pc, **kwargs)
                 self.assertEqual(result["status"], "refused")
                 self.assertIn("stopped", result["why"])
                 self.assertEqual(pc.keys, pressed, "a stopped session presses nothing")
                 self.assertEqual(len(pc.calls), calls)
+        self.assertTrue((self.run_dir / STOP_FILE).is_file(), "a refused input keeps stop.json")
+        self.assertFalse((self.run_dir / READY_FILE).exists())
+        self.assertFalse((self.run_dir / RESULT_FILE).exists())
         result = self.step("look", pc)
         self.assertEqual(result["status"], "handback")
         self.assertTrue(result["stopped"])
@@ -650,6 +658,294 @@ class NextStepTests(Harness):
     def test_the_runner_without_a_session_says_so(self):
         runner = StepRunner(self.root / "missing", watcher=lambda: False)
         self.assertEqual(runner.step_once("look")["kind"], "NoSession")
+
+
+class AllowSpaceGateTests(Harness):
+    """H1: `confirm --allow-space` presses Space only on the measured allow-list screens."""
+
+    # (screen, highlighted row, a word that is genuinely on that frame)
+    OFF_THE_ALLOW_LIST = (
+        ("FRANCHISE_LIST", 0, ["CURRENT FRANCHISES"]),      # a foreign tile is highlighted
+        ("QUIT_CONFIRM", None, ["WARNING"]),                # NO is highlighted on the modal
+        ("QUIT_GAME_CONFIRM", 0, ["EXIT GAME"]),            # EXIT TO DESKTOP is highlighted
+        ("EXIT_MADDEN", None, ["EXIT MADDEN"]),
+        ("HUB_GAMEDAY", None, ["MATCHUP"]),
+        ("GAME_PLAY_CALL", None, ["COACH SUGGESTIONS"]),    # the no-play-call invariant
+        ("NOISE", None, ["CalendarYear"]),
+    )
+
+    def test_allow_space_is_refused_before_any_key_off_the_allow_list(self):
+        for screen, idx, words in self.OFF_THE_ALLOW_LIST:
+            with self.subTest(screen=screen):
+                run = self.root / f"run-{screen}"
+                pc = FakePC(screen)
+                if idx is not None:
+                    pc.idx = idx
+                kwargs = self.harness_kwargs(pc)
+                started = start_step_session("watch-game", "CAREER-TUNE-TEST", run, **kwargs)
+                self.assertEqual(started["status"], "handback")
+                result = execute_step(run, "confirm", allow_space=True, on_words=words, **kwargs)
+                self.assertEqual(result["status"], "refused", result)
+                self.assertEqual(result["kind"], "Forbidden")
+                self.assertEqual(pc.keys, [], "the refusal must come before any key")
+                self.assertTrue((run / STOP_FILE).is_file())
+
+    def test_allow_space_still_presses_on_the_two_measured_screens(self):
+        pivot = FakePC("GAME_PREGAME_PIVOT")
+        self.start("watch-game", "CAREER-TUNE-TEST", pc=pivot)
+        result = self.step("confirm", pivot, allow_space=True, on_words=["OVR", "BACK"])
+        self.assertEqual(result["status"], "handback", result)
+        self.assertEqual(pivot.keys, ["space"], "the OCR-less SELECT card takes exactly one Space")
+        self.assertFalse((self.run_dir / STOP_FILE).exists())
+
+        kickoff = FakePC("GAME_KICKOFF")
+        run = self.root / "kickoff"
+        kwargs = self.harness_kwargs(kickoff)
+        start_step_session("watch-game", "CAREER-TUNE-TEST", run, **kwargs)
+        result = execute_step(run, "confirm", allow_space=True, on_words=["KICKOFF"],
+                              hold=1.5, **kwargs)
+        self.assertEqual(result["status"], "handback", result)
+        self.assertEqual(kickoff.keys, ["space"])
+        holds = [call[call.index("--hold") + 1] for call in kickoff.calls
+                 if call[:2] == ["key", "--name"]]
+        self.assertEqual(holds, ["1.5"], "the kickoff's 1.5 s hold must reach the driver")
+
+
+class StoppedFinishTests(Harness):
+    """H2: a safety-stopped session sends no key, even on `finish`/`write-ready`."""
+
+    def stopped_session(self):
+        pc = FakePC("ROSTER_DECISION_PROMPT")
+        self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+        result = self.step("confirm", pc, target="KEEP ON ACTIVE ROSTER")
+        self.assertEqual(result["status"], "refused")
+        return pc
+
+    def test_finish_is_refused_on_a_stopped_session(self):
+        pc = self.stopped_session()
+        state = self.state()
+        stopped, pressed = state.get("stopped"), list(pc.keys)
+        stop_bytes = (self.run_dir / STOP_FILE).read_bytes()
+        pc.go("HUB_WEEKLY")                     # the game moved on; finish must still refuse
+        result = self.step("finish", pc)
+        self.assertEqual(result["status"], "refused")
+        self.assertEqual(result["kind"], "Forbidden")
+        self.assertIn("stopped", result["why"])
+        self.assertEqual(pc.keys, pressed)
+        state = self.state()
+        self.assertEqual(state.get("stopped"), stopped)
+        self.assertEqual(state.get("status"), "stopped")
+        self.assertFalse((self.run_dir / RESULT_FILE).exists())
+        self.assertEqual((self.run_dir / STOP_FILE).read_bytes(), stop_bytes)
+
+    def test_write_ready_is_refused_on_a_stopped_session(self):
+        pc = self.stopped_session()
+        pressed = list(pc.keys)
+        result = self.step("write-ready", pc)
+        self.assertEqual(result["status"], "refused")
+        self.assertEqual(pc.keys, pressed)
+        self.assertFalse((self.run_dir / READY_FILE).exists())
+
+
+class ManagedFranchiseTests(Harness):
+    """H3: a managed run drives only the save's own MU-* tile (M-0814)."""
+
+    def test_a_managed_sim_season_refuses_a_foreign_or_base_tile(self):
+        for franchise in ("MU2036", "MUBASE"):
+            with self.subTest(franchise=franchise):
+                run = self.root / f"run-{franchise}"
+                pc = FakePC("HUB_WEEKLY")
+                result = start_step_session("sim-season", "CAREER-MU2026", run, managed=True,
+                                            franchise=franchise, **self.harness_kwargs(pc))
+                self.assertEqual(result["status"], "refused", result)
+                self.assertIn("own MU-* tile", result["why"])
+                self.assertFalse((run / STATE_FILE).exists())
+                self.assertEqual(pc.calls, [])
+
+    def test_a_managed_sim_season_accepts_its_own_tile(self):
+        pc = FakePC("HUB_WEEKLY")
+        result = start_step_session("sim-season", "CAREER-MU2026", self.run_dir, managed=True,
+                                    franchise="MU2026", **self.harness_kwargs(pc))
+        self.assertEqual(result["status"], "handback", result)
+        self.assertEqual(self.state().get("loaded_franchise"), "MU2026")
+
+    def test_a_tampered_loaded_franchise_is_refused_on_every_call(self):
+        pc = FakePC("HUB_WEEKLY")
+        start_step_session("sim-season", "CAREER-MU2026", self.run_dir, managed=True,
+                           **self.harness_kwargs(pc))
+        path = self.run_dir / STATE_FILE
+        data = json.loads(path.read_text())
+        data["loaded_franchise"] = "MUBASE"
+        path.write_text(json.dumps(data))
+        pressed, calls = list(pc.keys), len(pc.calls)
+        result = self.step("sim-chunk", pc, kind="week")
+        self.assertEqual(result["status"], "refused", result)
+        self.assertEqual(result["kind"], "Forbidden")
+        self.assertEqual(pc.keys, pressed)
+        self.assertEqual(len(pc.calls), calls)
+
+
+class RestartRefusalTests(Harness):
+    """H4: `step-start` never re-initialises a used run dir."""
+
+    def test_step_start_refuses_a_used_run_dir_and_writes_nothing(self):
+        pc = FakePC("ROSTER_DECISION_PROMPT")
+        self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+        self.step("confirm", pc, target="KEEP ON ACTIVE ROSTER")
+        frame = self.step_files()[0]
+        frame_bytes = frame.read_bytes()
+        stop_bytes = (self.run_dir / STOP_FILE).read_bytes()
+        stopped = self.state().get("stopped")
+        calls = len(pc.calls)
+        result = start_step_session("advance", "CAREER-TUNE-TEST", self.run_dir,
+                                    **self.harness_kwargs(pc))
+        self.assertEqual(result["status"], "refused")
+        self.assertEqual(result["kind"], "Argument")
+        self.assertEqual(len(pc.calls), calls)
+        self.assertEqual(frame.read_bytes(), frame_bytes)
+        self.assertEqual((self.run_dir / STOP_FILE).read_bytes(), stop_bytes)
+        self.assertEqual(self.state().get("stopped"), stopped)
+
+    def test_a_refused_start_leaves_a_dir_a_corrected_start_may_use(self):
+        _, refused = self.start("advance", "CAREER-MUBASE")
+        self.assertEqual(refused["status"], "refused")
+        self.assertTrue((self.run_dir / STOP_FILE).is_file())
+        self.assertFalse((self.run_dir / STATE_FILE).exists())
+        pc = FakePC("HUB_GAMEDAY")
+        retried = start_step_session("advance", "CAREER-TUNE-TEST", self.run_dir,
+                                     **self.harness_kwargs(pc))
+        self.assertEqual(retried["status"], "handback", retried)
+        self.assertFalse((self.run_dir / STOP_FILE).exists())
+
+
+class StopRecordTests(Harness):
+    """M1: a `look`/`wait` taken to inspect a stop keeps `stop.json`."""
+
+    def test_a_look_and_wait_keep_the_stop_record(self):
+        pc = FakePC("ROSTER_DECISION_PROMPT")
+        self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+        self.step("confirm", pc, target="KEEP ON ACTIVE ROSTER")
+        first = json.loads((self.run_dir / STOP_FILE).read_text())
+        for action, kwargs in (("look", {}), ("wait", {"seconds": 1})):
+            with self.subTest(action=action):
+                result = self.step(action, pc, **kwargs)
+                self.assertEqual(result["status"], "handback")
+                self.assertTrue((self.run_dir / STOP_FILE).is_file())
+                again = json.loads((self.run_dir / STOP_FILE).read_text())
+                self.assertEqual((again["kind"], again["reason"]),
+                                 (first["kind"], first["reason"]))
+                self.assertIsNotNone(session_status(self.run_dir)["stop"])
+
+
+class DoneLockTests(Harness):
+    """M2: a finished session stays done and refuses input without a safety stop."""
+
+    def test_a_done_session_stays_done_and_refuses_input_without_a_stop(self):
+        pc = FakePC("FRANCHISE_LIST")
+        self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+        result = self.step("finish", pc)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(self.state().get("status"), "done")
+        result = self.step("look", pc)
+        self.assertEqual(result["status"], "handback")
+        self.assertEqual(self.state().get("status"), "done",
+                         "a look must not reopen a done session")
+        pressed = list(pc.keys)
+        result = self.step("key", pc, key="down")
+        self.assertEqual(result["status"], "refused")
+        self.assertEqual(result["kind"], "Argument")
+        self.assertEqual(pc.keys, pressed)
+        self.assertEqual(self.state().get("status"), "done")
+        self.assertFalse((self.run_dir / STOP_FILE).exists())
+        self.assertTrue((self.run_dir / RESULT_FILE).is_file())
+
+
+class StepNumberSyncTests(Harness):
+    """M3: every exit path syncs the step counter, so evidence frames are never overwritten."""
+
+    def test_a_refused_key_keeps_its_evidence_frame(self):
+        pc = FakePC("EXIT_MADDEN")
+        self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+        result = self.step("key", pc, key="up")
+        self.assertEqual(result["status"], "refused")
+        self.assertEqual(self.state().step_count, 2)
+        stop = json.loads((self.run_dir / STOP_FILE).read_text())
+        self.assertEqual(stop["step"], 2)
+        evidence = self.run_dir / "steps" / "0002_EXIT_MADDEN.json"
+        self.assertTrue(evidence.is_file())
+        evidence_bytes = evidence.read_bytes()
+        self.step("look", pc)
+        self.assertTrue((self.run_dir / "steps" / "0003_EXIT_MADDEN.json").is_file())
+        self.assertEqual(evidence.read_bytes(), evidence_bytes)
+        numbers = self.step_numbers()
+        self.assertEqual(numbers, sorted(set(numbers)))
+        self.assertEqual(self.state().step_count, 3)
+
+    def test_an_unexpected_exception_hands_back_with_an_error_and_synced_steps(self):
+        pc = FakePC("HUB_GAMEDAY")
+        self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+
+        def boom(pilot):
+            pilot.look()
+            raise RuntimeError("boom")
+
+        with mock.patch("tools.madden_pilot.jobs._sim_one_week", boom):
+            result = self.step("sim-chunk", pc, kind="week")
+        self.assertEqual(result["status"], "handback", result)
+        self.assertEqual(result["kind"], "Error")
+        self.assertIn("RuntimeError", result["reason"])
+        self.assertEqual(self.state().step_count, 3)
+        self.assertEqual(self.step_numbers(), [1, 2, 3])
+        self.step("look", pc)
+        self.assertEqual(self.step_numbers(), [1, 2, 3, 4])
+
+
+class PlaySeasonGameModeTests(Harness):
+    """M4: PLAY SEASON GAME needs watch-game mode AND the stored flag."""
+
+    def test_start_refuses_the_flag_on_a_mode_that_is_not_watch_game(self):
+        pc = FakePC("HUB_GAMEDAY")
+        result = start_step_session("advance", "CAREER-TUNE-TEST", self.run_dir,
+                                    allow_play_season_game=True, **self.harness_kwargs(pc))
+        self.assertEqual(result["status"], "refused")
+        self.assertEqual(result["kind"], "Argument")
+        self.assertIn("watch-game", result["why"])
+        self.assertFalse((self.run_dir / STATE_FILE).exists())
+        self.assertEqual(pc.calls, [])
+
+    def test_a_tampered_flag_still_refuses_play_season_game(self):
+        pc = FakePC("HUB_GAMEDAY")
+        self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+        path = self.run_dir / STATE_FILE
+        data = json.loads(path.read_text())
+        data["allow_play_season_game"] = True
+        path.write_text(json.dumps(data))
+        pc.idx = 1                                   # PLAY SEASON GAME is the highlighted row
+        result = self.step("confirm", pc, target="PLAY SEASON GAME")
+        self.assertEqual(result["status"], "refused")
+        self.assertIn("watch-game", result["why"])
+        self.assertEqual(pc.keys, [])
+
+
+class DryRunTests(Harness):
+    """M5: a stored `dry_run` never skips the watcher, and needs the scripted driver."""
+
+    def test_a_dry_run_does_not_skip_the_watcher_check(self):
+        pc = FakePC("HUB_GAMEDAY")
+        result = start_step_session("advance", "CAREER-TUNE-TEST", self.run_dir, dry_run=True,
+                                    **{**self.harness_kwargs(pc), "watcher": lambda: True})
+        self.assertEqual(result["status"], "refused")
+        self.assertIn("pipeline.watch_save", result["why"])
+        self.assertEqual(pc.calls, [])
+
+    def test_a_dry_run_session_needs_the_scripted_driver(self):
+        pc, _ = self.start("advance", "CAREER-TUNE-TEST", dry_run=True)
+        calls = len(pc.calls)
+        result = self.step("key", pc, key="down", driver=None)
+        self.assertEqual(result["status"], "refused")
+        self.assertEqual(result["kind"], "Argument")
+        self.assertIn("scripted driver", result["why"])
+        self.assertEqual(len(pc.calls), calls)
 
 
 if __name__ == "__main__":
