@@ -6,7 +6,10 @@ Provides a unified interface for short LLM tasks, allowing execution via
 Google Gemini (via the google-genai SDK), OpenCode Go (the same SDK pointed at Go's
 Google-compatible endpoint, `newsroom/tool_loop/go_transport.py`) or local Ollama (via HTTP
 API), with automatic fallback to Gemini on an Ollama connection error or timeout. Go never
-falls back to Gemini: without `OPENCODE_GO_API_KEY` it raises.
+borrows a Gemini key: without `OPENCODE_GO_API_KEY` it raises. The one exception is the
+provider's own allowance answer — an HTTP 429 usage limit on the weekly/monthly Go quota — which
+answers through Gemini once when `allow_fallback` is true and is logged and priced as Gemini
+(JR 2026-11-13, `docs/reference/OPEN_DECISIONS.md` D3), so a Go outage never stops the pipeline.
 
 Usage:
   from engines.llm_provider import generate_text, ProviderText, resolve_provider
@@ -89,6 +92,40 @@ OLLAMA_FALLBACK_EXCEPTIONS = (
     socket.timeout,
     TimeoutError,
 )
+
+# OpenCode Go's allowance answers (JR 2026-11-13, docs/reference/OPEN_DECISIONS.md D3). When the weekly or monthly
+# Go limit is spent, the provider answers an HTTP 429 carrying "usage limit". That class — never a malformed
+# request, a bad key or an unknown model — is the one a Go call answers through Gemini, once, so a short-call site
+# that now defaults to GLM keeps the pipeline alive during an outage. The swap is logged once and the llm_usage row
+# and any price name Gemini, never the Go model.
+GO_LIMIT_STATUS = 429
+GO_LIMIT_MARKERS = ("usage limit", "usage_limit", "weekly limit", "monthly limit",
+                    "quota exceeded", "resource exhausted", "resourceexhausted")
+
+
+def _status_code(value) -> Optional[int]:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def go_allowance_error(exc: BaseException) -> bool:
+    """True when a Go exception is the provider's usage/allowance limit, and only that class.
+
+    `google-genai` raises the response as its `APIError` (`code`, and a `response` carrying `status_code`), and the
+    provider's message rides along in the exception's text. A 400 (a malformed request), a 401/403 (a key) or an
+    unknown model is never this class, so `generate_text` re-raises those instead of answering with Gemini.
+    """
+    for attr in ("code", "status_code", "status"):
+        if _status_code(getattr(exc, attr, None)) == GO_LIMIT_STATUS:
+            return True
+    response = getattr(exc, "response", None)
+    for attr in ("status_code", "status"):
+        if response is not None and _status_code(getattr(response, attr, None)) == GO_LIMIT_STATUS:
+            return True
+    text = f"{exc} {getattr(exc, 'message', '')}".lower()
+    return any(marker in text for marker in GO_LIMIT_MARKERS)
 
 # A tuning ingest must never spend API budget (CLOSE_OUT_CHECKLIST P2-07). watch_save sets this for a
 # madden_tune_* destination; an operator can also set it by hand for any local run.
@@ -532,43 +569,61 @@ def generate_text(
     log_tokens=False skips the llm_usage write (tools/llm_compare.py needs both: a quiet
     fallback would score Gemini's answer as the local model's, and the archive DB is read-only).
     ollama_options passes think / num_ctx / timeout through to call_ollama.
-    A Go call is never answered by Gemini: without OPENCODE_GO_API_KEY it raises the transport's
-    ValueError, whatever allow_fallback says.
+    A Go call is never answered by Gemini through a key: without OPENCODE_GO_API_KEY it raises the
+    transport's ValueError, whatever allow_fallback says. The one fallback a Go call has is the
+    provider's own allowance answer (an HTTP 429 usage limit on the weekly/monthly quota, D3): with
+    allow_fallback true it answers through Gemini once, logs one line naming the source and the swap,
+    and its llm_usage row is the Gemini one. allow_fallback false re-raises that too.
     """
     if llm_disabled():
         raise LLMDisabled(f"model calls are disabled by {NO_LLM_ENV}")
     effective_label = label or source
     prov = resolve_provider(label=effective_label, source=source, model=model, provider=provider)
+    gemini_model = None   # set here for the Go fallback below; the ollama/gemini branches also fill it
 
     if prov == "go":
         go_model = resolve_model("go", label=effective_label, source=source, model=model)
-        text, usage, _resp = call_go(
-            prompt=prompt,
-            model=go_model,
-            label=effective_label,
-            system=system,
-            temperature=temperature,
-            thinking_level=thinking_level,
-            response_schema=response_schema,
-            response_mime_type=response_mime_type,
-            client=client,
-            api_key=api_key,
-        )
-        if log_tokens:
-            log_usage(
-                source=source,
-                label=effective_label,
+        try:
+            text, usage, _resp = call_go(
+                prompt=prompt,
                 model=go_model,
-                input_tokens=usage["input_tokens"],
-                cached_tokens=usage["cached_tokens"],
-                output_tokens=usage["output_tokens"],
-                thinking_tokens=usage["thinking_tokens"],
+                label=effective_label,
+                system=system,
+                temperature=temperature,
+                thinking_level=thinking_level,
+                response_schema=response_schema,
+                response_mime_type=response_mime_type,
+                client=client,
+                api_key=api_key,
             )
-        if return_usage:
-            return text, usage
-        return text
+        except Exception as e:                        # noqa: BLE001 - re-raised unless it is the Go allowance limit
+            if not (allow_fallback and go_allowance_error(e)):
+                raise
+            # ONE Gemini answer for the Go weekly/monthly limit (D3): the swap is logged once, and the usage row
+            # below is `log_response`'s Gemini one, so the call is recorded and priced as Gemini, never as Go.
+            gemini_model = resolve_fallback_model(label=effective_label, source=source,
+                                                  fallback_model=fallback_model)
+            print(
+                f"[llm_provider] OpenCode Go usage limit on {source or effective_label} ({go_model}: "
+                f"{type(e).__name__}: {e}). Falling back to Gemini ({gemini_model}) for this call.",
+                flush=True,
+            )
+        else:
+            if log_tokens:
+                log_usage(
+                    source=source,
+                    label=effective_label,
+                    model=go_model,
+                    input_tokens=usage["input_tokens"],
+                    cached_tokens=usage["cached_tokens"],
+                    output_tokens=usage["output_tokens"],
+                    thinking_tokens=usage["thinking_tokens"],
+                )
+            if return_usage:
+                return text, usage
+            return text
 
-    if prov == "ollama":
+    elif prov == "ollama":
         ollama_model = resolve_model("ollama", label=effective_label, source=source, model=model)
         try:
             if isinstance(prompt, list):

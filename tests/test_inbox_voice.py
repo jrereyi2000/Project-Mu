@@ -340,14 +340,15 @@ def test_a_talk_reply_does_not_walk_back_past_empty_facts(db, cur):
 # --------------------------------------------------------------------------------- the model and its route ---
 
 def test_default_llm_reads_inbox_model(monkeypatch):
-    """GLM_5_3_UNIFICATION_PLAN §2.3: INBOX_MODEL picks the model and its id picks the provider."""
+    """D3 (JR 2026-11-13): INBOX_MODEL wins when set; unset is the site default `glm-5.3-flash` on OpenCode Go,
+    and its id decides the provider. (GLM_5_3_UNIFICATION_PLAN §2.3 built the route.)"""
     calls = []
     import engines.gm_llm as gm_llm
     monkeypatch.setattr(gm_llm, "make_llm", lambda label, **k: calls.append((label, k)) or "LLM")
     for key in ("INBOX_MODEL", "LLM_PROVIDER_INBOX", "LLM_PROVIDER"):
         monkeypatch.delenv(key, raising=False)
     assert voice.default_llm() == "LLM"
-    assert calls == [("inbox", {})]                                   # unset: exactly today's call, still Gemini
+    assert calls == [("inbox", {"model": "glm-5.3-flash", "provider": "go"})]   # unset: the D3 default
     monkeypatch.setenv("INBOX_MODEL", "glm-5.3-flash")
     assert voice.default_llm() == "LLM"
     assert calls[-1] == ("inbox", {"model": "glm-5.3-flash", "provider": "go"})
@@ -361,14 +362,16 @@ def test_default_llm_reads_inbox_model(monkeypatch):
 
 
 def test_default_llm_honours_the_inbox_provider_env_alone(monkeypatch):
-    """LLM_PROVIDER_INBOX=go with no INBOX_MODEL: make_llm's own route resolves Go, so the call is unchanged."""
+    """LLM_PROVIDER_INBOX=go with no INBOX_MODEL: the default GLM id is still what is asked for, and make_llm's
+    own route resolves Go."""
     calls = []
     import engines.gm_llm as gm_llm
     monkeypatch.setattr(gm_llm, "make_llm", lambda label, **k: calls.append((label, k)) or "LLM")
     monkeypatch.delenv("INBOX_MODEL", raising=False)
     monkeypatch.delenv("LLM_PROVIDER", raising=False)
     monkeypatch.setenv("LLM_PROVIDER_INBOX", "go")
-    assert voice.default_llm() == "LLM" and calls == [("inbox", {})]
+    assert voice.default_llm() == "LLM"
+    assert calls == [("inbox", {"model": "glm-5.3-flash", "provider": "go"})]
 
 
 def test_a_go_voice_call_falls_back_on_a_timeout(cur):

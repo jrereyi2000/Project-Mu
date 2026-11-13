@@ -203,14 +203,16 @@ class CompiledPromptTests(unittest.TestCase):
 
     def test_dispatch_team_local_leaves_the_social_model_to_the_social_config(self):
         """AUDIT R6 F3: Agent Wire Local follows `social_desk.json`/`SOCIAL_MODEL`, not the writer default.
-        `model=None` is what lets `run_team_social` pick `gemini-3.8-flash` again."""
+        `model=None` is what lets `run_team_social` pick its own site model. D3 (JR 2026-11-13) moved that site
+        default to `glm-5.3-flash` on OpenCode Go, while `social_desk.json`'s own `model` stays untouched."""
         import inspect
         from newsroom import weekly_run
         from newsroom.social_publish import load_config
         sig = inspect.signature(swarm_dispatcher.SwarmDispatcher.dispatch_team_local)
         self.assertIsNone(sig.parameters["model"].default)
-        self.assertEqual(load_config()["model"], "gemini-3.8-flash")
-        self.assertTrue(weekly_run.SOCIAL_MODEL.startswith("gemini-"))
+        self.assertEqual(load_config()["model"], "gemini-3.8-flash")     # the config file D3 left alone
+        import os
+        self.assertEqual(weekly_run.SOCIAL_MODEL, os.environ.get("SOCIAL_MODEL") or "glm-5.3-flash")
 
         dispatcher = swarm_dispatcher.SwarmDispatcher(debug_mode=False)
         conn = mock.MagicMock()

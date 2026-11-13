@@ -1060,17 +1060,28 @@ def test_the_cutoff_is_always_applied(monkeypatch):
 
 
 def test_press_model_decides_the_provider(monkeypatch):
-    """GLM_5_3_UNIFICATION_PLAN §2.3: PRESS_MODEL=glm-5.3-flash reaches OpenCode Go without LLM_PROVIDER_PRESS,
-    and with PRESS_MODEL unset the press route stays Gemini."""
+    """D3 (JR 2026-11-13): the press site defaults to `glm-5.3-flash` on OpenCode Go; PRESS_MODEL or
+    LLM_PROVIDER_PRESS still wins, and a Go id reaches Go without the env var."""
     for key in ("LLM_PROVIDER", "LLM_PROVIDER_PRESS", "MU_GO_TEXT_MODEL"):
         monkeypatch.delenv(key, raising=False)
-    assert press_room.press_provider(None) == "gemini"                 # unset: the provider default
-    assert press_room.press_provider("gemini-3.8-flash") == "gemini"
-    assert press_room.press_provider("glm-5.3-flash") == "go"
-    assert press_room.press_provider("go:glm-5.3-flash") == "go"
-    monkeypatch.setenv("LLM_PROVIDER_PRESS", "gemini")                # the env still wins over the model id
-    assert press_room.press_provider("glm-5.3-flash") == "gemini"
-    monkeypatch.delenv("LLM_PROVIDER_PRESS")
+    import importlib
+    monkeypatch.delenv("PRESS_MODEL", raising=False)
+    module = importlib.reload(press_room)                             # rebind PRESS_MODEL to this env
+    try:
+        assert module.PRESS_MODEL == "glm-5.3-flash"                  # unset: the D3 default
+        assert module.press_provider(module.PRESS_MODEL) == "go"
+        assert module.press_provider("gemini-3.8-flash") == "gemini"
+        assert module.press_provider("glm-5.3-flash") == "go"
+        assert module.press_provider("go:glm-5.3-flash") == "go"
+        monkeypatch.setenv("LLM_PROVIDER_PRESS", "gemini")            # the env still wins over the model id
+        assert module.press_provider("glm-5.3-flash") == "gemini"
+        monkeypatch.delenv("LLM_PROVIDER_PRESS")
+        monkeypatch.setenv("PRESS_MODEL", "gemini-3.8-flash")
+        assert importlib.reload(module).PRESS_MODEL == "gemini-3.8-flash"    # an env value still wins
+    finally:
+        monkeypatch.delenv("PRESS_MODEL", raising=False)
+        monkeypatch.delenv("LLM_PROVIDER_PRESS", raising=False)
+        importlib.reload(press_room)                                  # back to this process's real env
 
     sent = {}
 

@@ -19,7 +19,8 @@ used, and a template reply carries no appraisal (no model, no appraisal).
         note is talk (no engine act, no state/outcome change) unless the kind is in TYPED_TEXT_KINDS.
   default_llm()                                                    make_llm("inbox") unless MU_INBOX_LLM == '0';
                                                                    INBOX_MODEL names the model (a Go id reaches
-                                                                   OpenCode Go, §2.3), unset stays Gemini
+                                                                   OpenCode Go, §2.3); unset is the GLM-5.3-Flash
+                                                                   default (D3, JR 2026-11-13)
 
 The relationship to JR's persona enters the prompt only through the relationships plan's relationship_context
 (once that module exists); before that the prompt has no relationship lines (D15, D17). Nothing here commits.
@@ -39,6 +40,9 @@ INBOX_LLM_BUDGET_S = 10.0         # JR 2026-11-12: the 4.0 s P1-09 budget (p50 1
 #                                   # this PC (P8-10 walk, report §9.7), so the first line of a talk fell back to the
 #                                   # template. Past the budget the kind's template still speaks: this only sets how
 #                                   # long the page waits for the model before it does.
+DEFAULT_INBOX_MODEL = "glm-5.3-flash"   # the site default when INBOX_MODEL is unset (D3, JR 2026-11-13): a Go
+#                                   # allowance call like the other short-call sites, so the voice re-read in
+#                                   # GLM_UNIFICATION_MEASUREMENTS.md §8 is still owed.
 HISTORY_MESSAGES = 6
 NOTE_MAX_CHARS = 600
 NEUTRAL_VOICE = "plain and professional"
@@ -81,18 +85,19 @@ def _savepoint(cur, name):
 def default_llm():
     """The inbox's model, or None for templates: MU_INBOX_LLM=0, no API key, or unavailable.
 
-    ``INBOX_MODEL`` names the model; unset means exactly today's ``make_llm("inbox")`` (the provider default,
-    Gemini). Its id decides the provider through the same rule as the other text sites
-    (``newsroom.agent_memory.model_provider``), so ``INBOX_MODEL=glm-5.3-flash`` reaches OpenCode Go without also
-    setting ``LLM_PROVIDER_INBOX``; ``LLM_PROVIDER_INBOX=go`` alone still reaches Go through ``make_llm``.
+    ``INBOX_MODEL`` names the model and wins when set; unset means the site default, ``glm-5.3-flash``, on OpenCode
+    Go (JR's 2026-11-13 decision, ``docs/reference/OPEN_DECISIONS.md`` D3 — an allowance call, with the voice read
+    still owed, ``GLM_UNIFICATION_MEASUREMENTS.md`` §8). Its id decides the provider through the same rule as the
+    other text sites (``newsroom.agent_memory.model_provider``), so the Go default reaches OpenCode Go without also
+    setting ``LLM_PROVIDER_INBOX``; ``LLM_PROVIDER_INBOX`` still wins over the id, and ``LLM_PROVIDER_INBOX=gemini``
+    keeps a Gemini route. A Go call held to the 10.0 s budget that fails (including a Go allowance answer) falls
+    back to the kind's template in ``call_with_budget``.
     """
     if os.environ.get("MU_INBOX_LLM", "1").strip() == "0":
         return None
     try:
         from engines.gm_llm import make_llm
-        model = (os.environ.get("INBOX_MODEL") or "").strip() or None
-        if not model:
-            return make_llm("inbox")
+        model = (os.environ.get("INBOX_MODEL") or "").strip() or DEFAULT_INBOX_MODEL
         from newsroom.agent_memory import model_provider
         return make_llm("inbox", model=model,
                         provider=model_provider(model=model, label="inbox", source="inbox"))

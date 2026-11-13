@@ -29,10 +29,13 @@ from newsroom import media_guard
 from newsroom.model_default import DEFAULT_WRITER_MODEL
 
 DEFAULT_MODEL = DEFAULT_WRITER_MODEL   # every article; teammates below work on non-articles
-# Not articles, so not part of the writer switch (PROJECT_SPEC §7.3, §7.12): Agent Wire posts use the
-# social writer's own Gemini client, and season memories go through agent_memory's single Gemini call.
-MEMORY_MODEL = os.environ.get("AGENT_MEMORY_MODEL") or "gemini-3.8-flash"
-SOCIAL_MODEL = os.environ.get("SOCIAL_MODEL") or "gemini-3.8-flash"
+# The short-call sites moved to `glm-5.3-flash` on OpenCode Go by JR's 2026-11-13 decision
+# (`docs/reference/OPEN_DECISIONS.md` D3): an allowance call, so the quality re-read stays owed
+# (`docs/reference/GLM_UNIFICATION_MEASUREMENTS.md` §1). An env var still wins, and a Go call that hits the
+# weekly/monthly allowance answers through Gemini once (`engines.llm_provider.generate_text`), so a Go
+# outage never breaks the week (PROJECT_SPEC §7.3, §7.8, §7.12).
+MEMORY_MODEL = os.environ.get("AGENT_MEMORY_MODEL") or "glm-5.3-flash"
+SOCIAL_MODEL = os.environ.get("SOCIAL_MODEL") or "glm-5.3-flash"
 FINAL_WEEK = 23                 # Super Bowl week (see POSTSEASON_EDITORIAL_SLATES)
 NATIONAL_SLOT_FILTER = "(slot IN ('Hero Slot', 'Standalone') OR slot LIKE 'Slot %%' OR slot LIKE 'Record%%')"  # local wakeups use 'Local Beat N'
 FANTASY_SLOT_FILTER = "slot LIKE 'Fantasy %%'"

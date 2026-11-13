@@ -213,7 +213,7 @@ def test_a_non_json_go_reply_falls_back_to_plain_text(monkeypatch):
     assert out["season_calls"] == []
 
 
-# ----------------------------------------------------------------------------------------- no default change ---
+# ------------------------------------------------------------------------------ the D3 default (not "no change") ---
 def _weekly_run_social_model(**env):
     clean = {k: v for k, v in os.environ.items() if k != "SOCIAL_MODEL"}
     clean.update(env)
@@ -223,8 +223,9 @@ def _weekly_run_social_model(**env):
     return out.stdout.strip()
 
 
-def test_social_model_unset_keeps_gemini():
-    assert _weekly_run_social_model() == "gemini-3.8-flash"
+def test_social_model_unset_is_the_glm_default():
+    """D3 (JR 2026-11-13): the unset default is `glm-5.3-flash` on OpenCode Go, not Gemini."""
+    assert _weekly_run_social_model() == "glm-5.3-flash"
 
 
 def test_social_model_env_selects_a_go_model():

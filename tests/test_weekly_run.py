@@ -2,10 +2,13 @@
 
 Run: python3 -m unittest tests.test_weekly_run
 """
+import importlib
+import os
 import unittest
 
 from unittest import mock
 
+from newsroom import weekly_run
 from newsroom.weekly_run import FINAL_WEEK, publication_week, update_writer_relationships
 
 
@@ -111,6 +114,46 @@ class PublicationWeekTests(unittest.TestCase):
     def test_week_with_only_byes_is_not_finished(self):
         rows = weeks((1, 16, 16), (2, 0, 0))
         self.assertEqual(publication_week(rows), 2)
+
+
+class ShortCallModelDefaultTests(unittest.TestCase):
+    """D3 (JR 2026-11-13): every short-call site defaults to `glm-5.3-flash` on OpenCode Go, and an env value
+    still wins. The module binds its defaults at import, so each case reloads it with the env it wants and
+    `tearDown` rebinds it to this process's real environment."""
+
+    KEYS = ("AGENT_MEMORY_MODEL", "SOCIAL_MODEL")
+
+    def tearDown(self):
+        importlib.reload(weekly_run)
+
+    def _reload_with(self, **env):
+        clean = {k: v for k, v in os.environ.items() if k not in self.KEYS}
+        clean.update(env)
+        with mock.patch.dict(os.environ, clean, clear=True):
+            return importlib.reload(weekly_run)
+
+    def test_short_call_defaults_are_glm_when_unset(self):
+        module = self._reload_with()
+        self.assertEqual(module.MEMORY_MODEL, "glm-5.3-flash")
+        self.assertEqual(module.SOCIAL_MODEL, "glm-5.3-flash")
+        # and the GLM id is a Go call without any LLM_PROVIDER_* var being set
+        from engines.llm_provider import resolve_provider
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(resolve_provider(source="agent_memory", model=module.MEMORY_MODEL), "go")
+            self.assertEqual(resolve_provider(source="agent_wire", model=module.SOCIAL_MODEL), "go")
+
+    def test_an_env_value_still_wins_over_the_glm_default(self):
+        module = self._reload_with(AGENT_MEMORY_MODEL="gemini-3.8-flash",
+                                   SOCIAL_MODEL="muse-spark-1.3-contributor")
+        self.assertEqual(module.MEMORY_MODEL, "gemini-3.8-flash")
+        self.assertEqual(module.SOCIAL_MODEL, "muse-spark-1.3-contributor")
+
+    def test_the_article_default_is_not_part_of_this_flip(self):
+        """Every article already wrote on GLM (`newsroom/model_default.py`, 2026-11-12), so D3 changes no article."""
+        from newsroom.model_default import DEFAULT_WRITER_MODEL
+        module = self._reload_with()
+        self.assertEqual(module.DEFAULT_MODEL, DEFAULT_WRITER_MODEL)
+        self.assertEqual(DEFAULT_WRITER_MODEL, "glm-5.3-flash")
 
 
 if __name__ == "__main__":

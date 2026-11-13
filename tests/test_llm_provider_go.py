@@ -65,6 +65,33 @@ class FakeGoClient:
         self.models = FakeGoModels(text)
 
 
+class UsageLimitError(Exception):
+    """OpenCode Go's allowance answer as `google-genai` raises it: an HTTP 429 whose message says usage limit."""
+
+    def __init__(self, message=("429 RESOURCE_EXHAUSTED: You have reached your weekly usage limit for "
+                                "glm-5.3-flash"), code=429, status=None):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        if status is not None:
+            self.status = status
+
+
+class RaisingGoModels:
+    def __init__(self, error):
+        self.error = error
+        self.calls = []
+
+    def generate_content(self, model=None, contents=None, config=None):
+        self.calls.append({"model": model, "contents": contents, "config": config})
+        raise self.error
+
+
+class RaisingGoClient:
+    def __init__(self, error):
+        self.models = RaisingGoModels(error)
+
+
 def clear_go_client():
     """Forget the cached process client so a test can build or refuse one deterministically."""
     llm_provider._GO_CLIENT = None
@@ -374,6 +401,124 @@ class MakeLlmGoTests(unittest.TestCase):
             llm = make_llm("gm_rationale", client=client)
         self.assertNotIsInstance(llm, GoText)
         self.assertEqual(llm.model, DEFAULT_GEMINI_MODEL)
+
+
+class GoAllowanceFallbackTests(unittest.TestCase):
+    """D3 (JR 2026-11-13, docs/reference/OPEN_DECISIONS.md): a Go call that fails on the Go weekly/monthly
+    allowance answers through Gemini ONCE, so the site flips keep the pipeline alive during the outage. The one
+    log line names the site and the swap, and the usage row — and therefore the price — is Gemini's, never
+    GLM's. `allow_fallback=False`, a malformed request and any other Go error still raise."""
+
+    def setUp(self):
+        clear_go_client()
+        self.usage = {"input_tokens": 120, "cached_tokens": 0, "output_tokens": 40, "thinking_tokens": 0}
+        self.resp = mock.MagicMock()
+
+    def tearDown(self):
+        clear_go_client()
+
+    def _generate(self, error, **kwargs):
+        """generate_text on a Go route whose client raises `error`, with Gemini faked out and printing captured."""
+        client = RaisingGoClient(error)
+        printed: list[str] = []
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch("engines.llm_provider.call_gemini",
+                           return_value=("Gemini answered this one.", dict(self.usage), self.resp)) as gemini, \
+                mock.patch("engines.llm_provider.log_usage") as log_usage, \
+                mock.patch("engines.llm_provider.log_response") as log_response, \
+                mock.patch("builtins.print", side_effect=lambda *a, **k: printed.append(" ".join(str(x) for x in a))):
+            kwargs.setdefault("source", "press")
+            result = generate_text("Why the loss?", provider="go", client=client, **kwargs)
+        return result, client, gemini, log_usage, log_response, printed
+
+    def test_a_usage_limit_answers_through_gemini_once(self):
+        text, client, gemini, log_usage, log_response, printed = self._generate(UsageLimitError())
+
+        self.assertEqual(text, "Gemini answered this one.")
+        self.assertEqual(len(client.models.calls), 1)                  # the Go call was tried, once
+        self.assertEqual(gemini.call_count, 1)                         # and Gemini answered, once — no retry loop
+        called = gemini.call_args.kwargs
+        self.assertIn("gemini-3.8-flash", called["model"])
+        self.assertEqual(called["prompt"], "Why the loss?")
+
+        # exactly one line, naming the site and both sides of the swap
+        self.assertEqual(len(printed), 1, printed)
+        self.assertIn("usage limit", printed[0].lower())
+        self.assertIn("press", printed[0])
+        self.assertIn("glm-5.3-flash", printed[0])
+        self.assertIn("gemini-3.8-flash", printed[0])
+
+        # the usage row is Gemini's, so the call is recorded and priced as Gemini, never as GLM
+        log_usage.assert_not_called()
+        log_response.assert_called_once()
+        self.assertIn("gemini-3.8-flash", log_response.call_args.kwargs["model"])
+        self.assertEqual(log_response.call_args.kwargs["source"], "press")
+        self.assertEqual(log_response.call_args.kwargs["label"], "press")
+        self.assertEqual(llm_provider.cost_estimate(log_response.call_args.kwargs["model"], self.usage)["basis"],
+                         "cash")
+        self.assertEqual(llm_provider.cost_estimate("glm-5.3-flash", self.usage)["basis"], "allowance")
+
+    def test_the_limit_can_arrive_as_a_429_status(self):
+        error = UsageLimitError(message="Too many requests", code=None, status=429)
+        _text, _client, gemini, _used, _resp, printed = self._generate(error)
+        self.assertEqual(gemini.call_count, 1)
+        self.assertEqual(len(printed), 1)
+
+    def test_the_fallback_returns_gemini_usage(self):
+        result, *_rest = self._generate(UsageLimitError(), return_usage=True)
+        text, usage = result
+        self.assertEqual(text, "Gemini answered this one.")
+        self.assertEqual(usage["input_tokens"], 120)
+        self.assertEqual(usage["output_tokens"], 40)
+
+    def test_each_site_gets_the_fallback_with_its_own_name(self):
+        for source, label in (("press", "press answer"), ("agent_memory", "summary @handle"),
+                              ("inbox", "inbox"), ("agent_wire", "post")):
+            _text, _client, gemini, _used, _resp, printed = self._generate(
+                UsageLimitError(), source=source, label=label)
+            self.assertEqual(gemini.call_count, 1, source)
+            self.assertEqual(len(printed), 1, source)
+            self.assertIn(source, printed[0], source)
+
+    def test_allow_fallback_false_still_raises(self):
+        client = RaisingGoClient(UsageLimitError())
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch("engines.llm_provider.call_gemini") as gemini:
+            with self.assertRaises(Exception) as ctx:
+                generate_text("p", source="press", provider="go", client=client,
+                              allow_fallback=False, log_tokens=False)
+        self.assertIsInstance(ctx.exception, UsageLimitError)
+        gemini.assert_not_called()
+
+    def test_a_malformed_request_still_raises_and_never_answers_with_gemini(self):
+        for error in (ValueError("400 INVALID_ARGUMENT: contents is required"),
+                      RuntimeError("unsupported model glm-9"), ValueError("OPENCODE_GO_API_KEY is not set")):
+            client = RaisingGoClient(error)
+            with mock.patch.dict(os.environ, {}, clear=True), \
+                    mock.patch("engines.llm_provider.call_gemini") as gemini, \
+                    mock.patch("builtins.print") as printed:
+                with self.assertRaises(Exception) as ctx:
+                    generate_text("p", source="press", provider="go", client=client, log_tokens=False)
+            self.assertIs(ctx.exception, error)
+            gemini.assert_not_called()
+            printed.assert_not_called()
+
+    def test_a_successful_go_call_never_reaches_gemini(self):
+        client = FakeGoClient("The line holds up.")
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch("engines.llm_provider.call_gemini") as gemini:
+            text = generate_text("p", source="press", provider="go", client=client, log_tokens=False)
+        self.assertEqual(text, "The line holds up.")
+        gemini.assert_not_called()
+
+    def test_the_limit_detector_reads_only_the_allowance_class(self):
+        self.assertTrue(llm_provider.go_allowance_error(UsageLimitError()))
+        self.assertTrue(llm_provider.go_allowance_error(UsageLimitError(code=None, status=429)))
+        self.assertTrue(llm_provider.go_allowance_error(
+            Exception("monthly usage limit reached for this model")))
+        self.assertFalse(llm_provider.go_allowance_error(ValueError("400 INVALID_ARGUMENT")))
+        self.assertFalse(llm_provider.go_allowance_error(ValueError("OPENCODE_GO_API_KEY is not set")))
+        self.assertFalse(llm_provider.go_allowance_error(RuntimeError("model not found")))
 
 
 class GoDefaultsUnchangedTests(unittest.TestCase):

@@ -170,5 +170,7 @@ def test_the_article_writer_default_is_the_go_model():
     from newsroom import weekly_run
     assert DEFAULT_WRITER_MODEL == "glm-5.3-flash"
     assert weekly_run.DEFAULT_MODEL == DEFAULT_WRITER_MODEL
-    assert weekly_run.SOCIAL_MODEL.startswith("gemini-")
-    assert weekly_run.MEMORY_MODEL.startswith("gemini-")
+    # D3 (JR 2026-11-13): the short-call sites' own defaults follow the same id, each still overridable by env
+    import os
+    assert weekly_run.SOCIAL_MODEL == (os.environ.get("SOCIAL_MODEL") or "glm-5.3-flash")
+    assert weekly_run.MEMORY_MODEL == (os.environ.get("AGENT_MEMORY_MODEL") or "glm-5.3-flash")

@@ -52,7 +52,11 @@ from newsroom import agent_memory, press_agents, press_cast, press_facts
 # --------------------------------------------------------------------------------------------- constants
 PRESS_WORKERS = 6                 # pressers run in parallel, §2.10
 PRESS_REPOLL = "changed"          # "changed" keeps unchanged drafted hands; "all" polls everyone
-PRESS_MODEL = os.environ.get("PRESS_MODEL") or None        # None = the provider's default route for source "press"
+# JR's 2026-11-13 decision (`docs/reference/OPEN_DECISIONS.md` D3): press writes on `glm-5.3-flash` through
+# OpenCode Go, as an allowance call (`GLM_UNIFICATION_MEASUREMENTS.md` §3/§9: the press read is still owed).
+# `PRESS_MODEL` still wins, and a Go call that hits the Go weekly/monthly allowance answers through Gemini once
+# (`engines.llm_provider.generate_text`), so an outage never stops a week of pressers.
+PRESS_MODEL = os.environ.get("PRESS_MODEL") or "glm-5.3-flash"
 MAX_ROUND_CALLS = 6               # reporter calls in parallel inside one round
 
 BRIEF_GUIDANCE = ("Quote the head coach only from these exchanges, word for word. Do not attribute anything else "
@@ -242,9 +246,10 @@ def press_provider(model=None) -> str:
 
     The same model→provider rule agent memory and the inbox voice use (``agent_memory.model_provider``):
     ``LLM_PROVIDER_PRESS``, an explicit ``go:``/``gemini:`` prefix or an explicitly injected model wins first;
-    otherwise a Go model id (anything that is not a ``gemini-*`` id) is an OpenCode Go call. So
-    ``PRESS_MODEL=glm-5.3-flash`` reaches Go without also setting ``LLM_PROVIDER_PRESS=go``, and with
-    ``PRESS_MODEL`` unset the route stays the provider default (Gemini).
+    otherwise a Go model id (anything that is not a ``gemini-*`` id) is an OpenCode Go call. So the site default
+    ``glm-5.3-flash`` (D3, JR 2026-11-13) reaches Go without also setting ``LLM_PROVIDER_PRESS=go``, an env value
+    (``PRESS_MODEL`` or ``LLM_PROVIDER_PRESS``) still wins, and a Go allowance answer falls back to Gemini once
+    inside ``generate_text``.
     """
     return agent_memory.model_provider(model=model, label="press", source="press")
 
@@ -253,7 +258,11 @@ class MeteredLLM:
     """A callable model that counts calls and tokens. ``llm=None`` routes through ``generate_text(source="press")``
     (respecting ``LLM_PROVIDER_PRESS``), using ``PRESS_MODEL`` as the model override; the model id then decides the
     provider (``press_provider``: a Go id reaches OpenCode Go, a Gemini id stays Gemini). Otherwise the injected
-    callable is used and token counts stay 0."""
+    callable is used and token counts stay 0.
+
+    The site default is ``glm-5.3-flash`` on Go (D3, JR 2026-11-13). When a Go call hits the Go weekly/monthly
+    allowance, ``generate_text`` answers through Gemini once and its ``llm_usage`` row names Gemini; ``self.model``
+    stays the configured id, which is what the press conference row records as its model."""
 
     def __init__(self, llm=None, model=None):
         self.llm = llm

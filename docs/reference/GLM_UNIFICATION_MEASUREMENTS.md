@@ -4,13 +4,14 @@ Findings for `docs/done/GLM_5_3_UNIFICATION_PLAN.md`. That plan built the plumbi
 evidence for the one decision left, which is **not a build item**: which model writes each short
 text site.
 
-**Decision status: deferred by JR (2026-11-12).** The evidence is in hand and nothing is blocked;
-JR is holding the choice because he wants to improve the writing side of these models — prompting,
-per-archetype instructions, the facts packets — before switching, and because he does not rate
-`gemini-3.8-flash` highly either, so "beats Gemini" is not a satisfying bar on its own. The decision
-is tracked in **`docs/CLOSE_OUT_CHECKLIST.md` P8-06b** (and P8-06's per-job routing table), not in
-this plan. **No default is flipped:** every site is still on `gemini-3.8-flash` until that row is
-settled.
+**Decision status: deferred by JR (2026-11-12), then moved on allowance (2026-11-13).** The evidence is in
+hand and nothing is blocked; JR first held the choice because he wants to improve the writing side of these
+models — prompting, per-archetype instructions, the facts packets — before switching, and because he does not rate
+`gemini-3.8-flash` highly either, so "beats Gemini" is not a satisfying bar on its own. **On 2026-11-13 he moved
+every short-call site to `glm-5.3-flash` anyway, for allowance ("Let's move everything to GLM for now"); the
+evidence below is unchanged and the quality work it asks for is still owed (see the §1 line).** The decision is
+tracked in **`docs/CLOSE_OUT_CHECKLIST.md` P8-06b** (and P8-06's per-job routing table) and recorded in
+`docs/reference/OPEN_DECISIONS.md` D3.
 
 Every number below was taken on `go:glm-5.3-flash` through the `go` provider
 (`engines/llm_provider.py`, plan U1), not through a separate client. Nothing was written to a
@@ -38,6 +39,14 @@ $0.01 of list tokens in total.
 the inbox is a coin flip on voice with its latency gate already cleared; memories, scouting, GM
 lines and press have no read yet, so they stay Gemini by default. A decision to move everything
 onto GLM now would be justified by allowance accounting, not by measured quality.
+
+**Moved 2026-11-13 for allowance; Agent Wire is known to trail; the quality re-read is still owed.** JR
+moved every short-call site to `glm-5.3-flash` on OpenCode Go — `INBOX_MODEL`, `PRESS_MODEL`, `SOCIAL_MODEL`,
+`AGENT_MEMORY_MODEL`, the article default already there — and `docs/reference/OPEN_DECISIONS.md` D3 records it.
+Nothing above changes: Agent Wire still loses on JR's blind read (§8), three sites are still unread (§6), and the
+per-archetype prompt pass and re-read in §9 are the work that would close it. A Go call that hits Go's
+weekly/monthly allowance answers through Gemini once, logged and priced as Gemini (§7.12), so the flip does not
+break a run during the outage; that is a pipeline guarantee, not evidence about writing quality.
 
 ## 2. Inbox voice latency (R1, the hard gate)
 
