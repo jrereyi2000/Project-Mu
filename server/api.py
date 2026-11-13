@@ -184,6 +184,7 @@ app.include_router(franchise_api.router)  # /api/franchise/*: the #franchise pag
 app.include_router(inbox_api.router)  # /api/franchise/{abbr}/inbox/*: the #franchise Inbox tab (§2.12)
 app.include_router(personality_api.router)  # /api/personality/*: Personality panels (profile read, trait catalogue, JR's audited override)
 app.include_router(press_api.router)  # /api/franchise/{abbr}/press*: live postgame press conferences (§4.6c)
+app.include_router(press_api.archive_router)  # /api/press/*: the Press Room archive and presser page (§4.6c)
 
 _STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 os.makedirs(_STATIC_DIR, exist_ok=True)

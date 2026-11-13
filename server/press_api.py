@@ -1,5 +1,5 @@
-"""Live postgame press conference API (`/api/franchise/{abbr}/press*`; PRESS_CONFERENCE_PLAN §2.11, §4.6c;
-PROJECT_SPEC §3.3y, §4.6c).
+"""Live postgame press conference API (`/api/franchise/{abbr}/press*`) and the Press Room archive
+(`/api/press*`; PRESS_CONFERENCE_PLAN §2.11, PRESSER_HISTORY_PLAN §2.2, PROJECT_SPEC §3.3y, §4.6c).
 
 JR's podium: the Game Center reads his last game's presser, opens it, lets him pick a reporter, answer (or say
 "no comment"), end it, review and edit his answers, then approve. AI coaches' closed pressers are readable
@@ -7,7 +7,8 @@ through ``/history``. Shapes are fixed by ``Mu_Network/src/types/press.ts``: ``C
 ``Conference.opponent`` are abbreviations, ``score`` is the subject's side's line ("24-17"), ``result`` is
 W/L/T, and a LIVE conference may carry ``hands``.
 
-The router is NOT mounted here (U7 mounts it in ``server/api.py``). Errors are FastAPI ``{"detail": string}``:
+The routers are NOT mounted here (they are mounted in ``server/api.py``: ``router`` at ``/api/franchise`` and
+``archive_router`` at ``/api/press``). Errors are FastAPI ``{"detail": string}``:
 400 a bad body or an unraised hand, 403 an AI-controlled team, 404 an unknown team / conference / turn, 409 a
 wrong state. Every request opens its own connection (psycopg's context commits on success); the judgments and
 the beat wakeup on approve run in a background thread, never inside the request JR waits on.
@@ -26,6 +27,7 @@ CONN_INFO = os.environ.get("DATABASE_URL", "host=localhost dbname=madden user=po
 ABBR_ALIASES = {"ARI": "AZ", "CRD": "AZ", "WSH": "WAS", "WTC": "WAS"}
 
 router = APIRouter(prefix="/api/franchise")
+archive_router = APIRouter(prefix="/api/press")   # the Press Room archive and the shareable presser page
 
 
 class PressStartIn(BaseModel):
@@ -197,3 +199,40 @@ def press_history(abbr: str, season: int | None = None, week: int | None = None)
         w = int(week if week is not None else current_week)
         ids = press_room.history_ids(cur, s, w)
         return {"conferences": [press_room.build_conference(cur, cid) for cid in ids]}
+
+
+# ---------------------------------------------------------------------------------------- press archive
+@archive_router.get("/archive")
+def press_archive(season: int | None = None, week: int | None = None, team: str | None = None):
+    """Every CLOSED presser of a season as a light row (no transcripts), newest week first.
+
+    Declared before ``/{conference_id}`` on purpose: "archive" would otherwise be parsed as a conference id."""
+    with _connect() as conn, conn.cursor() as cur:
+        team_hit = team_row(cur, team) if team else None
+        current_season, _current_week = league_state(cur)
+        s = int(season if season is not None else current_season)
+        conferences = press_room.archive_rows(cur, s, week, team_hit["id"] if team_hit else None)
+        return {"season": s,
+                "week": int(week) if week is not None else None,
+                "team": team_hit["abbr"] if team_hit else None,
+                "seasons": press_room.archive_seasons(cur),
+                "conferences": conferences,
+                "count": len(conferences)}
+
+
+@archive_router.get("/{conference_id}")
+def press_conference(conference_id: int):
+    """One CLOSED presser as the ``Conference`` shape, with the other team's presser for the same game."""
+    with _connect() as conn, conn.cursor() as cur:
+        row = press_room.get_conference_row(cur, conference_id)
+        if row is None or str(row.get("status") or "").upper() != "CLOSED":
+            raise HTTPException(404, f"Press conference {conference_id} not found")
+        conference = press_room.build_conference(cur, conference_id)
+        team_id = int(row.get("team_id") or 0)
+        home_id = int(row.get("home_team_id") or 0)
+        other_id = row.get("away_team_id") if team_id == home_id else row.get("home_team_id")
+        cur.execute("/* q:api_game_conference */ SELECT id, status FROM press_conferences "
+                    "WHERE game_id = %s AND team_id = %s ORDER BY id LIMIT 1", (row.get("game_id"), other_id))
+        other = cur.fetchone()
+        return {"conference": conference,
+                "opponent": {"conference_id": other[0], "status": other[1]} if other else None}
