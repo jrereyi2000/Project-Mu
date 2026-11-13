@@ -49,25 +49,34 @@ import time
 from engines.llm_provider import (
     CALL_TIMEOUT_ENV,
     DEFAULT_CALL_TIMEOUT_S,
+    DEFAULT_RETRY_ATTEMPTS,
     GO_LIMIT_MARKERS,
+    MAX_RETRY_ATTEMPTS,
     RATE_LIMIT_WORDS,
+    RETRY_ATTEMPTS_ENV,
+    RETRY_HTTP_STATUS_CODES,
     call_timeout_ms,
     call_timeout_seconds,
+    client_http_options,
+    retry_attempts,
+    retry_options,
 )
 
 HEARTBEAT_ENV = "MU_MEDIA_HEARTBEAT_S"
 CONNECT_TIMEOUT_ENV = "MU_MEDIA_DB_CONNECT_TIMEOUT_S"
 LOCK_TIMEOUT_ENV = "MU_MEDIA_DB_LOCK_TIMEOUT_S"
-RETRY_ATTEMPTS_ENV = "MU_MEDIA_RETRY_ATTEMPTS"
 
 DEFAULT_HEARTBEAT_S = 60.0        # the longest a weekly run's log may be silent while a media stage is working
 DEFAULT_CONNECT_TIMEOUT_S = 30.0  # one database connection attempt
 DEFAULT_LOCK_TIMEOUT_S = 120.0    # one row/table lock acquisition; a longer wait is an anomaly worth failing on
-DEFAULT_RETRY_ATTEMPTS = 4        # google-genai's HttpRetryOptions default (3 retries); 1 turns retries off
 
-# The status codes a media-step client retries. A 429 is a rate limit and a 5xx a transient server error,
-# so each is worth a bounded backoff; a 4xx like 400 is a malformed request and never retried.
-RETRY_HTTP_STATUS_CODES = [429, 500, 502, 503, 504]
+# The retry policy itself lives in `engines/llm_provider.py` (`retry_attempts` / `retry_options` /
+# `client_http_options`) and is re-exported here: `call_gemini` and the league-memory embedder must carry the
+# same one, and engines cannot import this module (AUDIT NP-M2).
+
+# A bare "429" in an error's text is a rate limit only as a whole number: "column 4291" is a parse error, and
+# counting it earned a pointless requeue (AUDIT newsroom LOW).
+_CODE_429 = re.compile(r"\b429\b")
 
 
 def _seconds(name: str, default: float, minimum: float) -> float:
@@ -94,38 +103,10 @@ def lock_timeout_seconds() -> float:
     return _seconds(LOCK_TIMEOUT_ENV, DEFAULT_LOCK_TIMEOUT_S, 1.0)
 
 
-def retry_attempts() -> int:
-    """`MU_MEDIA_RETRY_ATTEMPTS`, an int; a malformed value or unset is the default 4. `=1` turns retries off."""
-    raw = os.environ.get(RETRY_ATTEMPTS_ENV)
-    try:
-        value = int(raw) if raw not in (None, "") else DEFAULT_RETRY_ATTEMPTS
-    except (TypeError, ValueError):
-        value = DEFAULT_RETRY_ATTEMPTS
-    return value
-
-
-def retry_options():
-    """`types.HttpRetryOptions` for a media-step client: 4 attempts on 429/5xx, exponential-jitter backoff.
-
-    The wait is the SDK's `wait_exponential_jitter` only (Spike S1): `Retry-After` is ignored, and the
-    SDK also retries `httpx.TimeoutException` and `ConnectError` whatever the status list says, so a stalled
-    call costs up to `attempts` x the per-request timeout before it raises.
-    """
-    from google.genai import types
-    return types.HttpRetryOptions(
-        attempts=retry_attempts(),
-        initial_delay=2.0,
-        max_delay=60.0,
-        exp_base=2.0,
-        jitter=1.0,
-        http_status_codes=RETRY_HTTP_STATUS_CODES,
-    )
-
-
 def http_options(**extra) -> dict:
     """`http_options=` for a media-step `genai.Client`: the per-request timeout, the HTTP retry policy,
     plus whatever the caller sets."""
-    return {"timeout": call_timeout_ms(), "retry_options": retry_options(), **extra}
+    return client_http_options(**extra)
 
 
 def gemini_client(api_key: str | None = None, **extra):
@@ -141,15 +122,21 @@ def is_rate_limit_text(text: str) -> bool:
     A 429, `resource_exhausted`, `rate limit` or `too many requests` wording is a transient throttle and is
     worth one more try. But a used-up Go weekly/monthly allowance also answers 429, and retrying it is
     pointless (R3): when the text names the allowance the same way `go_allowance_error` does
-    (`engines/llm_provider.py:104-139`, `GO_LIMIT_MARKERS` / `RATE_LIMIT_WORDS`), it is not a rate limit, so
-    this returns False and the post keeps the run's usual one-attempt treatment instead of a retry.
+    (`engines/llm_provider.py`, `GO_LIMIT_MARKERS` / `RATE_LIMIT_WORDS`), it is not a rate limit, so this
+    returns False and the post keeps the run's usual one-attempt treatment instead of a retry.
+
+    `quota` says nothing on its own: Google's real per-minute 429 bodies carry it too, in the quota id
+    (`...PerModelPerMinute`) or in "Resource has been exhausted (e.g. check quota)", so it stops counting as an
+    allowance marker whenever the text also carries throttle wording; the allowance-only markers (weekly,
+    monthly, usage limit) still do (AUDIT NP-H1).
     """
     t = (text or "").lower()
-    hit = "429" in t or "resource_exhausted" in t or "rate limit" in t or "too many requests" in t
+    hit = (bool(_CODE_429.search(t)) or "resource_exhausted" in t or "resource has been exhausted" in t
+           or "rate limit" in t or "too many requests" in t)
     if not hit:
         return False
-    allowance_markers = tuple(m for m in GO_LIMIT_MARKERS if m != "quota") \
-        if any(word in t for word in RATE_LIMIT_WORDS) else GO_LIMIT_MARKERS
+    throttle = any(word in t for word in RATE_LIMIT_WORDS)
+    allowance_markers = tuple(m for m in GO_LIMIT_MARKERS if m != "quota") if throttle else GO_LIMIT_MARKERS
     return not any(marker in t for marker in allowance_markers)
 
 

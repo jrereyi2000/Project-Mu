@@ -332,6 +332,94 @@ class RetryTests(unittest.TestCase):
                 self.assertEqual(media_guard.is_rate_limit_text(text), expected)
 
 
+class GoogleRateLimitTextTests(unittest.TestCase):
+    """AUDIT NP-H1: Google's two real 429 bodies are transient throttles, not the spent Go allowance.
+
+    The bodies are the ones `repro_u2_retry.py` saw from the SDK (`GOOGLE_429` / `GOOGLE_429_SHORT`), flattened
+    exactly as the two callers flatten them: `"Gemini error: {e}"` (weekly_run's requeue predicate) and
+    `"ClientError: {e}"` (_publish's retry pass). Both used to come back False, so neither retry ever fired.
+    """
+
+    GOOGLE_429_QUOTA = {"error": {
+        "code": 429,
+        "message": "You exceeded your current quota, please check your plan and billing details. For more "
+                   "information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits.",
+        "status": "RESOURCE_EXHAUSTED",
+        "details": [{"@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                     "violations": [{"quotaMetric": "generativelanguage.googleapis.com/"
+                                                   "generate_content_paid_tier_input_token_count",
+                                     "quotaId": "GenerateContentPaidTierInputTokensPerModelPerMinute"}]},
+                    {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "30s"}]}}
+    GOOGLE_429_EXHAUSTED = {"error": {"code": 429, "message": "Resource has been exhausted (e.g. check quota).",
+                                      "status": "RESOURCE_EXHAUSTED"}}
+    GO_ALLOWANCE_429 = {"error": {"code": 429, "message": "You have reached your weekly usage limit",
+                                  "status": "RESOURCE_EXHAUSTED"}}
+
+    def test_both_real_google_bodies_are_rate_limits(self):
+        from google.genai import errors
+        for body in (self.GOOGLE_429_QUOTA, self.GOOGLE_429_EXHAUSTED):
+            with self.subTest(message=body["error"]["message"][:40]):
+                self.assertTrue(media_guard.is_rate_limit_text(
+                    "Gemini error: " + str(errors.ClientError(429, body))))
+                self.assertTrue(media_guard.is_rate_limit_text(
+                    f"ClientError: {errors.ClientError(429, body)}"))
+
+    def test_a_go_allowance_behind_a_429_is_still_not_a_rate_limit(self):
+        from google.genai import errors
+        self.assertFalse(media_guard.is_rate_limit_text(
+            "Gemini error: " + str(errors.ClientError(429, self.GO_ALLOWANCE_429))))
+
+    def test_a_column_number_that_only_looks_like_a_429_is_not_a_rate_limit(self):
+        self.assertFalse(media_guard.is_rate_limit_text(
+            "Gemini error: Expecting ',' delimiter: line 1 column 4291 (char 4290)"))
+
+    def test_the_shared_allowance_rule_matches_too(self):
+        """The same rule decides `go_allowance_error`, so a per-minute throttle never spends a paid Gemini call."""
+        from google.genai import errors
+        from engines import llm_provider
+        self.assertFalse(llm_provider.go_allowance_error(
+            errors.ClientError(429, self.GOOGLE_429_QUOTA)))
+        self.assertTrue(llm_provider.go_allowance_error(
+            errors.ClientError(429, self.GO_ALLOWANCE_429)))
+
+    def test_retry_attempts_is_clamped(self):
+        """AUDIT (newsroom LOW): 0 and -3 used to mean one attempt silently, and 50 was allowed."""
+        cases = [("0", 1), ("-3", 1), ("abc", media_guard.DEFAULT_RETRY_ATTEMPTS), ("50", 8), ("7", 7)]
+        for raw, expected in cases:
+            with self.subTest(value=raw):
+                with mock.patch.dict(os.environ, {media_guard.RETRY_ATTEMPTS_ENV: raw}):
+                    self.assertEqual(media_guard.retry_options().attempts, expected)
+
+
+class MediaClientRetryCoverageTests(unittest.TestCase):
+    """AUDIT NP-M2: the clients the article pool reaches outside media_guard carry the retry policy too."""
+
+    def test_the_takes_extraction_client_carries_the_retry_policy(self):
+        from engines import llm_provider
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "KEY"}), \
+                mock.patch("google.genai.Client") as client:
+            llm_provider.call_gemini("a headline and an article", "gemini-3.8-flash", label="takes")
+        opts = client.call_args.kwargs["http_options"]
+        self.assertEqual(opts["retry_options"].http_status_codes, [429, 500, 502, 503, 504])
+        self.assertEqual(opts["retry_options"].attempts, media_guard.DEFAULT_RETRY_ATTEMPTS)
+        self.assertEqual(opts["timeout"], llm_provider.call_timeout_ms())
+
+    def test_the_league_memory_embedder_carries_the_retry_policy_with_its_own_timeout(self):
+        from newsroom import league_memory
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "KEY"}), \
+                mock.patch.object(league_memory, "_MOCK_EMBEDDER", None), \
+                mock.patch.object(league_memory, "_LOCAL_EMBEDDER", None), \
+                mock.patch("db.llm_usage.log_usage"), \
+                mock.patch("google.genai.Client") as client:
+            client.return_value.models.embed_content.return_value = mock.Mock(
+                embeddings=[mock.Mock(values=[0.1, 0.2])])
+            vectors = league_memory.embed_text(["hello"])
+        self.assertEqual(vectors, [[0.1, 0.2]])
+        opts = client.call_args.kwargs["http_options"]
+        self.assertEqual(opts["timeout"], 30_000)
+        self.assertEqual(opts["retry_options"].http_status_codes, [429, 500, 502, 503, 504])
+
+
 class _Cur:
     """A cursor that answers the weekly run's own queries: nothing published, lock taken."""
 
@@ -503,7 +591,11 @@ class StalledResponseTests(unittest.TestCase):
         """`_record_agent_memory` calls `agent_memory.gemini_text` with no client on a Gemini route (F1)."""
         from newsroom import agent_memory
         with _StalledServer() as server, \
-                mock.patch.dict(os.environ, {media_guard.CALL_TIMEOUT_ENV: "2", "GEMINI_API_KEY": "dummy-key"}), \
+                mock.patch.dict(os.environ, {media_guard.CALL_TIMEOUT_ENV: "2",
+                                             # retries off (NP-M2 gave this client the retry policy): this test
+                                             # is about the per-request timeout alone, not the backoff times it
+                                             media_guard.RETRY_ATTEMPTS_ENV: "1",
+                                             "GEMINI_API_KEY": "dummy-key"}), \
                 mock.patch("google.genai.Client", _stalled_client(server.port)):
             error, elapsed = _call_with_deadline(
                 lambda: agent_memory.gemini_text("dummy-key", "gemini-3.8-flash", "a headline and an article",
@@ -518,7 +610,10 @@ class StalledResponseTests(unittest.TestCase):
         import requests
         from engines import llm_provider
         with _StalledServer() as server, \
-                mock.patch.dict(os.environ, {media_guard.CALL_TIMEOUT_ENV: "2", "GEMINI_API_KEY": "dummy-key"}), \
+                mock.patch.dict(os.environ, {media_guard.CALL_TIMEOUT_ENV: "2",
+                                             # retries off (NP-M2), as above
+                                             media_guard.RETRY_ATTEMPTS_ENV: "1",
+                                             "GEMINI_API_KEY": "dummy-key"}), \
                 mock.patch.object(llm_provider, "call_ollama",
                                   side_effect=requests.exceptions.ConnectionError("no ollama here")), \
                 mock.patch("google.genai.Client", _stalled_client(server.port)):

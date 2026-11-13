@@ -71,6 +71,64 @@ def call_timeout_ms() -> int:
     return int(call_timeout_seconds() * 1000)
 
 
+# ---- the media step's HTTP retry policy (NEWSROOM_PARALLELIZATION_PLAN U2; AUDIT NP-M2) -----------------------
+# One definition for every Gemini client the media path builds: the newsroom's own clients
+# (`newsroom/media_guard.py` re-exports these names) and the ones built here or beside here — `call_gemini`'s
+# client, which takes extraction after every saved article and the Ollama->Gemini fallback use, and
+# `newsroom/league_memory.py`'s embedder. Same reason as the timeout above: engines must not import newsroom.
+RETRY_ATTEMPTS_ENV = "MU_MEDIA_RETRY_ATTEMPTS"
+DEFAULT_RETRY_ATTEMPTS = 4          # 4 attempts (3 retries); 1 turns retries off
+MAX_RETRY_ATTEMPTS = 8              # a mis-set env var must never hold a worker for hours
+
+# The status codes a media-step client retries. A 429 is a rate limit and a 5xx a transient server error,
+# so each is worth a bounded backoff; a 4xx like 400 is a malformed request and never retried.
+RETRY_HTTP_STATUS_CODES = [429, 500, 502, 503, 504]
+
+
+def retry_attempts() -> int:
+    """`MU_MEDIA_RETRY_ATTEMPTS` clamped to `[1, MAX_RETRY_ATTEMPTS]`; unset or malformed is the default 4.
+
+    AUDIT (newsroom LOW): the raw int used to pass straight through, so `0` or `-3` silently meant one attempt
+    (the SDK maps 0 to 1 and `stop_after_attempt(-3)` stops after the first) and `50` allowed fifty 300 s
+    requests in one call, with nothing logged. One attempt is the floor, eight the ceiling.
+    """
+    raw = os.environ.get(RETRY_ATTEMPTS_ENV)
+    try:
+        value = int(raw) if raw not in (None, "") else DEFAULT_RETRY_ATTEMPTS
+    except (TypeError, ValueError):
+        value = DEFAULT_RETRY_ATTEMPTS
+    return max(1, min(value, MAX_RETRY_ATTEMPTS))
+
+
+def retry_options():
+    """`types.HttpRetryOptions` for a media-step client: 4 attempts on 429/5xx, exponential-jitter backoff.
+
+    The wait is the SDK's `wait_exponential_jitter` only (Spike S1): `Retry-After` is ignored, and the
+    SDK also retries `httpx.TimeoutException` and `ConnectError` whatever the status list says, so a stalled
+    call costs up to `attempts` x the per-request timeout before it raises.
+    """
+    from google.genai import types
+    return types.HttpRetryOptions(
+        attempts=retry_attempts(),
+        initial_delay=2.0,
+        max_delay=60.0,
+        exp_base=2.0,
+        jitter=1.0,
+        http_status_codes=RETRY_HTTP_STATUS_CODES,
+    )
+
+
+def client_http_options(timeout_ms: int | None = None, **extra) -> dict:
+    """`http_options=` for a google-genai client: the per-request timeout plus the media-step retry policy.
+
+    `call_gemini` builds its own client and used to carry the timeout alone, so a 429 on a takes-extraction call
+    simply lost that article's takes with no retry at all (AUDIT NP-M2). A caller with its own timeout
+    (`newsroom/league_memory.py`'s 30 s embedder) passes it in; anything else in `extra` is added as given.
+    """
+    return {"timeout": call_timeout_ms() if timeout_ms is None else timeout_ms,
+            "retry_options": retry_options(), **extra}
+
+
 # The text model an OpenCode Go call uses when nobody names one. MU_GO_TEXT_MODEL overrides it
 # (read at call time too, so a run or a test can set it after import).
 GO_MODEL_FALLBACK = "glm-5.3-flash"
@@ -107,7 +165,12 @@ GO_LIMIT_MARKERS = ("usage limit", "usage_limit", "quota", "weekly", "monthly")
 # AUDIT glm-c8545f2 F4 residual: `quota` on its own is a marker, so Google-style per-minute wording ("quota per
 # minute exceeded") would still fall back. Rate-limit wording in the same text means a transient throttle, so
 # `quota` stops counting there; the allowance-only markers (weekly, monthly, usage limit) still do.
-RATE_LIMIT_WORDS = ("per minute", "per-minute", "per second", "per-second", "requests per", "rpm", "tpm")
+# AUDIT NP-H1: the camel-case quota ids Google's own bodies carry (`GenerateContentPaidTierInputTokensPerModelPerMinute`)
+# lower-case to `perminute`, which none of the spaced words matched, and the generic "Resource has been exhausted
+# (e.g. check quota)" body names no limit at all. Both are transient, so both now count as throttle wording.
+RATE_LIMIT_WORDS = ("per minute", "per-minute", "perminute", "per second", "per-second", "persecond",
+                    "per day", "per-day", "perday", "requests per", "rpm", "tpm",
+                    "resource_exhausted", "resource has been exhausted")
 
 
 def _allowance_text(exc: BaseException) -> str:
@@ -416,8 +479,10 @@ def call_gemini(
     """Call Google Gemini client with make_content_config. Returns (text, usage_dict, resp).
 
     With no `client` the one this function builds carries `http_options.timeout` (`call_timeout_ms()`), so a
-    stalled response raises instead of holding the caller for ever (P8-17). A caller that passes its own
-    client (the media step's timed `newsroom.media_guard` clients) keeps whatever that client set.
+    stalled response raises instead of holding the caller for ever (P8-17), and the media step's retry policy
+    (`client_http_options`: 429/5xx, `MU_MEDIA_RETRY_ATTEMPTS` attempts), so a rate-limited takes call is
+    retried rather than dropped (AUDIT NP-M2). A caller that passes its own client (the media step's timed
+    `newsroom.media_guard` clients) keeps whatever that client set.
     """
     from google import genai
     from db.llm_usage import _usage
@@ -446,7 +511,7 @@ def call_gemini(
                 key = env("GEMINI_API_KEY")
             except Exception:
                 key = None
-        c = genai.Client(api_key=key, http_options={"timeout": call_timeout_ms()})
+        c = genai.Client(api_key=key, http_options=client_http_options())
 
     resp = c.models.generate_content(model=clean_model, contents=prompt, config=config)
     usage = _usage(resp)

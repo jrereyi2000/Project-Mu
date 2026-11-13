@@ -125,7 +125,11 @@ def embed_text(
         raise RuntimeError("GEMINI_API_KEY is not set for embed_text")
 
     if client is None:
-        client = genai.Client(api_key=key, http_options={"timeout": 30000})
+        # AUDIT NP-M2: this embedder runs the writer's `search_league_memory` tool inside the article tool loop,
+        # so a 429 used to lose that article's memory search with no retry. It carries the media step's retry
+        # policy now, with its own 30 s per-request timeout.
+        from engines.llm_provider import client_http_options
+        client = genai.Client(api_key=key, http_options=client_http_options(timeout_ms=30_000))
 
     all_embeddings: List[List[float]] = []
 
