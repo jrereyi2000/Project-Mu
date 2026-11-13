@@ -17,7 +17,10 @@ from. Two things about the artifacts matter before any number is trusted:
   move: EER was 14.3 % at 17:04 and 10.7 % at 17:09, the chunk-level cross-check and the pair table
   were dropped in the 17:09 pass, and the scaling block gained a second fit. The run must be
   **frozen and copied before it is treated as a published result**; what follows is what the last
-  revision said, not a number that will still hold when the renderer stops.
+  revision said, not a number that will still hold when the renderer stops. **Done at 18:18 EST:**
+  the final 36-voice run is copied to `data/reference/voice_experiment_run_2026-11-13_36/` with
+  `SHA256SUMS`; §1 now carries a superseded banner pointing at
+  `VOICE_EXPERIMENT_KOKORO_2026-11-13.md`.
 - **The portrait directory contains no aged image and no score of any kind.** It holds the
   headshot-selection survey and the 15-player sample; a single-player smoke test was in flight. The
   aging questions therefore have no answers, and §2 says exactly what is missing rather than
@@ -26,6 +29,19 @@ from. Two things about the artifacts matter before any number is trusted:
 ---
 
 ## 1. Voice distinctness — Kokoro-82M blended voices
+
+> **Superseded 2026-11-13 18:20 — the planned 36-voice run is complete.** This section reports the
+> intermediate **7-voice** revision (17:09:26), because that was the last complete one when it was
+> written. The final run is **30 players + 6 GMs**, two passages each, frozen at
+> `data/reference/voice_experiment_run_2026-11-13_36/` (168 wavs, `SHA256SUMS`, `FROZEN.txt`). Its
+> results are in **`docs/reference/VOICE_EXPERIMENT_KOKORO_2026-11-13.md`** (`fa540bcb`): EER
+> **11.4 %**, d′ 2.45, **12 of 1,260 pairs (1.0 %)** closer than a typical same-person pair, the blend
+> carrying **96 %** of the spread, CPU 5–6× real time. The blind set there is 24 shuffled pairs plus
+> the 6 machine-detected near-twin pairs, and the page now has an answer export. **Read that note;
+> the numbers below are the earlier revision** (the two agree on every trend, and differ in the
+> detail a larger cast exposes).
+
+### 1.0 The 7-voice revision (kept for provenance)
 
 ### 1.1 What was generated
 
