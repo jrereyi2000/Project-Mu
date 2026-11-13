@@ -476,7 +476,7 @@ and merged but not re-checked after later changes.
 | P8-13 | Dynamic presentation mod — production integration | PARTIAL |
 | P8-14 | Mods for playability | PARTIAL |
 | P8-15 | In-game portraits (optional/deferred) | NOT FOUND |
-| P8-16 | Interactivity latency with the live model | PARTIAL (feel measured; the inbox offer path is blocked) |
+| P8-16 | Interactivity latency with the live model | PASS (all three surfaces; the inbox trade path re-walked after `366ffebc`) |
 | P8-17 | Full week's pipeline wall time | NOT FOUND |
 
 **Evidence**
@@ -534,19 +534,17 @@ and merged but not re-checked after later changes.
   Fix moved to `Broken/`); `pipeline/mod_packs.py` exists. No record of a full-season crash-free run.
   Note the count mismatch: the checklist says "49 always-on mods", `MOD_INSTALL.md` says "Always on (47)".
 - **P8-15** — NOT FOUND (and Appendix C lists it as deliberately out of scope).
-- **P8-16** — **PARTIAL**: the feel is measured on all three surfaces, the trade path is not. Inbox and presser
-  were walked live on `madden_mu2026` (`check-d` 2026-11-12, report `LIVE_LEAGUE_CHECKS_2026-11-12.md` §2) and the
-  presser's `No comment` / `That's all, thanks` / edit branches were pressed the same night (`p8-09-presser`,
-  `P8_PAGE_CHECKS_2026-11-12.md` §9). The **GM negotiation** was driven 2026-11-12 23:12–23:31 on a disposable
-  scratch franchise (`p8-16-live-feel`, report §10): a two-turn talk with CHI's GM — two counters in his voice with
-  the assets restated exactly, then agreed and queued (proposal #1), GM-reply model calls 2.0 / 2.1 / 3.1 s (p50
-  2.1 s) and a 7.0 s opening line, which is why `INBOX_LLM_BUDGET_S` moved 4.0 → 10.0 s (`dc961851`). What keeps it
-  open is a defect, not a missing measurement: the inbox's own **Make an offer** cannot complete an in-season trade
-  (one-sided form → `shape: …`; in-season roster limit 53 vs the game's 65 → `roster: … 66 > 53`), and inbox model
-  calls write no `llm_usage` row. The **presser's latency** was measured the same night (report §11): start 7,982 ms
-  for the first round of 6 calls, pick 850 ms, answer 7,911 ms for the next round of 3, end 848 ms, approve ≈5.4 s
-  for 3 verdicts — per call 1.2–2.4 s, inside P1-10's p50 2.251 / p95 3.324 s band, so those constants hold. Fix
-  tickets F1–F4 in report §10.7.
+- **P8-16** — **PASS**: all three surfaces measured with the live model. *Inbox:* `check-d`'s draft parser and the
+  GM's reply (1.9 s, in character). *Presser:* the whole walk with the game's real numbers (`check-d`; `p8-09-presser`
+  for `No comment`, `That's all, thanks`, edit) and its **latency on the page** (report §11): start 7,982 ms for 6
+  calls, pick 850 ms, answer 7,911 ms for 3, end 848 ms, approve ≈5.4 s for 3 verdicts — per call 1.2–2.4 s, inside
+  P1-10's p50 2.251 / p95 3.324 s. *GM negotiation:* report §10 (the first live two-turn talk, two counters in the
+  GM's voice, then agreed) found the inbox's own offer path unusable in season; **`366ffebc`** fixed it (two-sided
+  package + the `#debug` card's checklist, the start sends the opening offer, `ROSTER_MAX_IN_SEASON` 65, the inbox's
+  calls metered as `source='inbox'`), `audit-cp` closed F1–F3 there, and the **re-walk (report §12)** closed two deals
+  through the page — an opening offer accepted (proposal #1 plus the 65-man release) and a four-turn counter answered
+  through the new checklist (proposal #2) — on 3 `inbox` usage rows. Follow-ups only: ids instead of names in JR's own
+  thread line, `ACCEPT THEIR COUNTER` unpressed, `audit-cp`'s N1–N5 and three design questions for JR.
 - **P8-17** — NOT FOUND: the constants exist (P1-10) but no accepted week wall time; the media stage still has no
   timed re-run.
 

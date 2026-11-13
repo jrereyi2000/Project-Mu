@@ -905,3 +905,94 @@ $ rm -f /tmp/opencode/p808/franchises.json{,.lock}          -> registry gone
 `madden_mu2026` before and after: `games` 272, `press_conferences` 32, `press_turns` 11, `press_hands` 8,
 `llm_usage` 343, `inbox_threads` 5, `controlled_personas` 1, `gm_trade_negotiations` 0, `franchise_pending_moves` 0;
 `:8000` answers 200; `data/franchises.json` still `user_teams: []`.
+
+---
+
+## 12. P8-16 addendum 3 — the re-walk after `366ffebc`: the inbox trade talk closes a deal (`p8-16-live-feel`, 2026-11-13 04:40–04:44 EST) → **PASS; P8-16 is ☑**
+
+§10 found that the inbox's own "Make an offer" could never conclude an in-season trade (F1: a one-sided form; F2: a
+53-man roster limit against the game's 65; F3: the inbox's model calls never reached `llm_usage`). `fix-gm-talk-offer`
+fixed all three in **`366ffebc`** and `audit-cp` closed them at that sha (M-1061, M-1067). This section is the live
+browser re-walk the auditor asked for, on a fresh fixture with the **model on**.
+
+**Where.** `tools/p8_scratch_franchise.sh up` at 04:40 (a fresh copy of `madden_mu2026`, `/tmp` registry
+`user_teams: ["CAR"]`, `:8011`, `NEWSROOM_AUTO_LOCAL_WAKEUP=0`). `Mu_Network/dist` (built 04:36) already carried the new
+form — the bundle has `trade-assets`, `Check my side` and the two-sided "Talk to their GM". Both talks were opened from
+the **Trade Machine** (audit-cp's advice: an *incoming* proposal still hits their N1), at 1440×900, and read back at
+900×900.
+
+### 12.1 Talk 1 — an opening offer that is accepted (ATL, Beth Novak)
+
+Ticked **CAR's 2027 R6** and **ATL's Kyle Pitts (TE 81)**, pressed **Talk to their GM** →
+`POST /api/franchise/CAR/inbox` **201** with both legs. The thread opens **already negotiated** (the new
+`start_turn`), and the deal is done:
+
+> **You:** *Offer: CAR sends 2027 R6 (CAR); ATL sends player 1989*
+> **Beth Novak:** *Deal. Send the paperwork over and let's get it filed right away.*
+
+Thread `CLOSED`; negotiation 1 **AGREED** ("the GM accepted JR's offer"); proposal **#1 APPROVED**, flags
+`negotiated:1` + `release:CAR:Maema Njongmeta`; pending move **#1** `{send: {picks: [2027 R6]}, receive: {players:
+[1989]}}`. Model call 1.6 s.
+
+### 12.2 Talk 2 — a counter, answered through the new checklist, accepted (CHI, Xavier Crenshaw)
+
+Ticked **Ainias Smith (WR 69)** and **Scott Miller (WR 70)**, **Talk to their GM** (POST 201, **4,252 ms**
+browser-side). The GM **COUNTERed**:
+
+> **Xavier Crenshaw:** *We're close. From an asset and value standpoint, here's where we'd get it done (add WR John
+> Metchie III 73, 2027 R7 (CAR); take off WR Ainias Smith 69): you get WR Scott Miller 70, we get WR John Metchie III
+> 73, 2027 R7 (CAR).*
+
+with the options **MAKE AN OFFER / ACCEPT THEIR COUNTER / END THE TALKS**. **Make an offer** opened the two-column
+checklist **seeded from his counter** — *You send (CAR): WR John Metchie III 73 · 26 · $1.89M 1y, 2027 R7 (CAR)* and
+*You get (CHI, Xavier Crenshaw): WR Scott Miller 70 · 29 · $1.07M 1y* — and submitting it unchanged got
+`POST …/inbox/9/reply` **200** in **4,878 ms** and the agreement:
+
+> **You:** *Offer: CHI sends player 1689; CAR sends player 1674; CAR sends 2027 R7 (CAR)*
+> **Xavier Crenshaw:** *We can do that. Send it over and we'll get it through on our end.*
+
+Four turns (OFFER, COUNTER, OFFER, ACCEPT), thread `CLOSED`, negotiation 2 **AGREED**, proposal **#2 APPROVED**
+(`negotiated:2`), pending move **#2** `{send: {players: [1674], picks: [2027 R7]}, receive: {players: [1689]}}`.
+
+### 12.3 F3, live
+
+`llm_usage` in the scratch database, new rows: **3, all `source = 'inbox'`, `gemini-3.8-flash`** — 312/21, 523/91,
+430/24 (1,265 in / 136 out), and the server log's own lines `[inbox] GM_TALK reply: model (1.6s)` / `(1.9s)` /
+`(1.9s)`. Before the fix the same walk wrote nothing (10.5); the two now agree call for call.
+
+### 12.4 What the re-walk adds, and what it does not
+
+- **F2's 65-man release is real in the page's own path:** proposal #1 carries `release:CAR:Maema Njongmeta`, because
+  CAR sits at 65 and taking Pitts back put it at 66 — the refusal §10 measured is now a release instead.
+- **The transcript reads as a negotiation**, not a template: a counter that names a different player and a pick, and
+  an agreement that mirrors it.
+- **One LOW, for a builder:** JR's own line names players by **id** (`player 1989`, `player 1674`) on this path — the
+  asset label falls back to the id for the legs the start path builds (audit-cp's N4 was the raw dict; this is the
+  milder version). A GM's line never does.
+- **Not exercised:** **ACCEPT THEIR COUNTER** (the form path accepted instead, which is stronger evidence for F1, so
+  the button stays untried), and the *incoming proposal* path (audit-cp's N1, which needs its fix first). The typed
+  `Check text` draft is still one-directional, so in season it still produces a refused package — that is audit-cp's
+  first design question for JR, not a regression here.
+- **Audit-cp's open questions for JR stay open** (M-1067): should the typed draft build two-sided legs, should queued
+  deals count toward the roster check, should the offseason form require something each way.
+
+### 12.5 Evidence and teardown
+
+Shots (`/tmp/opencode/p8-16-live-feel/shots/`): `re-walk-trade-machine-1440x900`, `re-walk2-trade-machine-1440x900`,
+`re-walk2-opened-1440x900` (the counter and its three options), `re-walk2-offer-form-1440x900` (the checklist seeded
+from the counter), `re-walk2-reply-1440x900` (the four-turn transcript), `re-walk2-closed-talk-1440x900` (talk 1's
+deal), `re-walk2-talk-900x900`. Harnesses `rewalk.js`, `rewalk2.js`, `rewalk900.js`; JSON `rewalk2.json`.
+
+```text
+$ tools/p8_scratch_franchise.sh drop
+stopped :8011 (pid 2961251)
+dropped mu_scratch_p808
+$ ss -ltnp | grep ":8011 "                                  -> nothing on :8011
+$ select count(*) from pg_database where datname like 'mu_scratch_p808%' -> 0
+$ rm -f /tmp/opencode/p808/franchises.json{,.lock}          -> registry gone
+```
+
+`madden_mu2026` before and after: `games` 272, `press_conferences` 32, `llm_usage` 343, `inbox_threads` 5,
+`inbox_messages` 7, `controlled_personas` 1, `gm_trade_negotiations` 0, `gm_trade_proposals` 0,
+`franchise_pending_moves` 0; `:8000` answers 200; `data/franchises.json` still `user_teams: []`. No save, no PC, no
+Madden.
