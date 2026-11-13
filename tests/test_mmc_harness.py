@@ -285,9 +285,20 @@ if cmd == "export-mesh":
         out({"ok": False, "error": "export-mesh writes .fbx, not " + os.path.splitext(dest)[1]}, 1)
     if not asset.endswith("_mesh"):
         out({"ok": False, "error": asset + " is a TextureAsset, not a mesh"}, 1)
+    raw_version = opts.get("version", "2012").replace("FBX", "").strip("_ ")
+    if not raw_version.isdigit() or not (2012 <= int(raw_version) <= 2017):
+        out({"ok": False, "error": "--version must be 2012..2017 (the plugin's FBX_2012..FBX_2017), not '"
+             + opts.get("version", "") + "'"}, 1)
+    raw_units = opts.get("units", "centimeters")
+    units = {"centimeters": "Centimeters", "cm": "Centimeters",
+             "millimeters": "Millimeters", "meters": "Meters"}.get(raw_units.lower())
+    if units is None:
+        out({"ok": False, "error": "--units must be millimeters, centimeters, meters or kilometers, not '"
+             + raw_units + "'"}, 1)
+    version = "FBX_" + raw_version
     out({"ok": True, "asset": asset, "out": dest, "bytes": 20480,
          "single_lod": "--single-lod" in flags,
-         "version": opts.get("version", "2012"), "units": opts.get("units", "centimeters"),
+         "version": version, "units": units,
          "skeleton": opts.get("skeleton", ""), "file_type": "binary",
          "flatten_hierarchy": True})
 
@@ -347,16 +358,17 @@ def test_export_mesh_contract(fake_face_exe):
     assert r["out"].endswith(".fbx")
     assert r["bytes"] > 0
     assert r["single_lod"] is False
-    assert r["version"] == "2012" and r["units"] == "centimeters"
+    # The plugin's own option spelling, not the CLI spelling: FBX_2012 / Centimeters.
+    assert r["version"] == "FBX_2012" and r["units"] == "Centimeters"
     assert r["flatten_hierarchy"] is True
 
 
 def test_export_mesh_flags_and_options(fake_face_exe):
     r = harness.run(["export-mesh", FACE + "/folesnick_11214_mesh", "/b/head.fbx", "--single-lod",
-                     "--version", "2014", "--units", "inches", "--skeleton", "HeadSkeleton"])
+                     "--version", "2014", "--units", "centimeters", "--skeleton", "HeadSkeleton"])
     assert r["single_lod"] is True
-    assert r["version"] == "2014"
-    assert r["units"] == "inches"
+    assert r["version"] == "FBX_2014"
+    assert r["units"] == "Centimeters"
     assert r["skeleton"] == "HeadSkeleton"
 
 
@@ -373,6 +385,13 @@ def test_export_mesh_refuses_a_non_mesh_asset(fake_face_exe):
 def test_export_mesh_needs_two_arguments(fake_face_exe):
     with pytest.raises(harness.HarnessError, match="expected 2 argument"):
         harness.run(["export-mesh", FACE + "/folesnick_11214_mesh"])
+
+
+def test_export_mesh_refuses_a_bad_version_or_units(fake_face_exe):
+    with pytest.raises(harness.HarnessError, match="2012..2017"):
+        harness.run(["export-mesh", FACE + "/folesnick_11214_mesh", "/b/head.fbx", "--version", "2020"])
+    with pytest.raises(harness.HarnessError, match="millimeters, centimeters"):
+        harness.run(["export-mesh", FACE + "/folesnick_11214_mesh", "/b/head.fbx", "--units", "inches"])
 
 
 def test_export_mesh_never_reports_ok_without_a_file():
@@ -393,3 +412,18 @@ def test_the_face_commands_are_registered_with_the_documented_shape():
     for member in ("DuplicateAsset", "DuplicateRes", "AddToBRT", "UpdateSBDTextures",
                    "DuplicatePlayerFaceMenuExtension", "ExportFBX", "FBXExporter"):
         assert member in src
+
+
+def test_the_live_call_uses_the_verified_plugin_objects():
+    """The things the IL (2026-11-13) says the calls need, so a refactor cannot quietly undo them."""
+    src = MMC.read_text()
+    # ExportFBX reads .Lods/.Type/.Lods[0].PartTransforms: it takes the MeshSet resource.
+    assert "GetResAs" in src and "LoadMeshSet" in src
+    # The exporter parses FBX_2012..FBX_2017 and Millimeters..Kilometers.
+    assert '"FBX_"' in src and '"Centimeters"' in src and '"Millimeters"' in src
+    # DuplicateRes's third parameter is the uint-backed ResourceType enum.
+    assert "Enum.ToObject(resType, entry.ResType)" in src
+    # UpdateSBDTextures rewrites through the old-to-new asset Guid map.
+    assert "oldToNew" in src and "UpdateSBDTextures" in src
+    # External pointers are repointed as well as name strings.
+    assert "PointerRef" in src and "RootInstanceGuid" in src
