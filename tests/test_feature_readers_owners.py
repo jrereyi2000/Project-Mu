@@ -246,6 +246,27 @@ def test_owner_hiring_prefers_the_persisted_hire_tier_over_the_salary_band(tmp_p
     assert metric(section, "gm_tier_mix")["status"] == "REPORT_ONLY"
 
 
+def test_owner_hiring_counts_every_gm_in_a_shared_tier(tmp_path):
+    # audit F10: the sidecar's tiers went through a set comprehension, so two GMs hired at the same tier in one
+    # offseason counted once and the mix summed to fewer hires than the search made.
+    root = hiring_sidecar(tmp_path, hires={
+        "T1": {"role": "GM", "team": "T1", "tier": "STANDARD", "salary": 5_000_000, "appeal": 0.7,
+               "owner_shadow": {"evaluated": True, "flip": False}},
+        "T3": {"role": "GM", "team": "T3", "tier": "ELITE", "salary": 9_000_000, "appeal": 0.9,
+               "owner_shadow": {"evaluated": True, "flip": False}}})
+    section = R.read(full_cursor(), "owner_hiring", ctx(outputs_root=root))
+    tier_mix = metric(section, "gm_tier_mix")
+    assert tier_mix["value"] == {"STANDARD": 2, "ELITE": 1}
+    assert sum(tier_mix["value"].values()) == metric(section, "gm_owner_shadow")["value"]["hires"] == 3
+
+
+def test_gm_tier_mix_counts_repeated_sidecar_tiers():
+    # The helper always counted repeats; the caller handed it a set (audit F10). Both are pinned here.
+    assert R._gm_tier_mix(None, ["STANDARD", "STANDARD", "PROMOTION"]) == {"STANDARD": 2, "PROMOTION": 1}
+    assert R._gm_tier_mix(None, [None, None, "STANDARD"]) == {"UNKNOWN": 2, "STANDARD": 1}
+    assert R._gm_tier_mix([], []) is None
+
+
 def test_owner_hiring_carries_d3_not_scorable_in_p5():
     section = R.read(full_cursor(), "owner_hiring", ctx())
     hire_quality = metric(section, "hire_quality")

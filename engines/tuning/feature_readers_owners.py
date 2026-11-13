@@ -435,7 +435,7 @@ def read_owner_hiring(cur, ctx):
         "owner_shadow_flip_rate", "Owner shadow hire flip rate", _share(len(flips), len(hires)), ctx, feature,
         "shadow_flip_rate", f"{len(flips)} flip(s) over {len(hires)} hire(s); {marked} hire(s) carry owner_shadow"))
     metrics.append(_metric("gm_tier_mix", "GM tier mix",
-                           _gm_tier_mix(contracts, {rec.get("tier") for rec in gm_sidecar.values()}),
+                           _gm_tier_mix(contracts, [rec.get("tier") for rec in gm_sidecar.values()]),
                            None, REPORT_ONLY if (contracts or gm_sidecar) else NOT_MEASURED,
                            "the tier of each GM hired for the coming season: gm_rollover's hiring_<season>.json "
                            "sidecar when present, else the filed contract's annual salary in "
