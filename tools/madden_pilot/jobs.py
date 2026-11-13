@@ -98,6 +98,11 @@ BOOT_SCREENS = ("BOOT_SPLASH", "TITLE_SCREEN")
 # the measured route presses Space on it, at most this many times (halftime-capture-2, 2026-11-13).
 BOOT_BLIND_PRESSES = 2
 TITLE_QUIT_TIMEOUT = 120                  # seconds to press the title's own control to a menu (LV2)
+# A saved frame taken with a franchise loaded still reads as the title for seconds after a quit-game
+# (`EASPORTS / O MADDEN$27`, audit-11 LV2 finding 1), so `quit` holds the boot screen over this many
+# looks before it presses the title's prompt or walks its route.
+BOOT_HOLD_LOOKS = 3
+BOOT_HOLD_POLL = 2.0
 MAX_SIM_WEEKS = 30                 # safety cap on NEXT WEEK presses in one run
 ADVANCE_STOP_TIMEOUT = 90          # seconds an `advance` waits for a catalogued landing screen
 SIM_TIMEOUT = 240                  # seconds for one NEXT WEEK (spike: under 20 s)
@@ -3666,7 +3671,24 @@ def verify_mods(pilot, check=None, progress=None):
 
 
 # ------------------------------------------------------------------------------- quit
-def _quit_from_title(pilot, screen):
+def _boot_holds(pilot, screen, looks=BOOT_HOLD_LOOKS, poll=BOOT_HOLD_POLL):
+    """The screen after `looks` looks: a boot screen has to hold, or it was a frame on the way past it.
+
+    `_quit_now` decides the title route on one look, and a single frame is not enough evidence there:
+    a saved look taken with a franchise loaded classifies TITLE_SCREEN for the seconds between a
+    quit-game confirmation and the hub behind it (audit-11 LV2 finding 1, `EASPORTS / O MADDEN$27`
+    four seconds after `EXIT TO MENU`), and the sim overlay's `Simulating … ADVANCING TO NEXT WEEK`
+    drew over a hub the same way. Nothing is pressed here, so holding costs only the poll.
+    """
+    for _ in range(max(0, looks - 1)):
+        pilot.sleep(poll)
+        _, seen = pilot.look()
+        if seen != screen:
+            return seen
+    return screen
+
+
+def _quit_from_title(pilot, screen, allow_quit=False):
     """LV2's quit route off the title (JR's ruling, M-1413 §1, 2026-11-13).
 
     The title's one control is the PRESS ANY BUTTON prompt, so the route presses it through to
@@ -3676,9 +3698,20 @@ def _quit_from_title(pilot, screen):
     title, so no franchise is quit (`quit: false`): what the route buys is the screen the next
     load starts from. A desktop close is still not reachable by a key — EXIT MADDEN's
     `YES - EXIT TO DESKTOP` is never chosen — so this does not pretend to close Madden.
-    """
-    wait_menu(pilot, TITLE_QUIT_TIMEOUT)
-    pilot.goto("FRANCHISE_LIST")
+
+    `wait_menu` also accepts a loaded hub as a menu, and on a frame that merely *looked* like the
+    title a hub means a franchise is behind it after all: the route then quits that one instead of
+    reporting `quit: false` while `goto` quietly does it (audit-11 LV2 finding 1)."""
+    _, seen = wait_menu(pilot, TITLE_QUIT_TIMEOUT)
+    if seen in HUBS:
+        pilot.goto("FRANCHISE_LIST", allow_quit=allow_quit)
+        return {"screen": "FRANCHISE_LIST", "quit": True, "franchise": pilot.loaded_franchise,
+                "quit_route": "title", "start_screen": screen,
+                "why": (f"Madden was on {screen} and the prompt led to a hub, so a franchise was "
+                        "loaded after all; it was quit with the catalogued route to CURRENT "
+                        "FRANCHISES (<save>-AUTOSAVE is written). Madden is still running (EXIT "
+                        "MADDEN's YES - EXIT TO DESKTOP is never chosen)")}
+    pilot.goto("FRANCHISE_LIST", allow_quit=allow_quit)
     return {"screen": pilot.screen, "quit": False, "loaded": False, "quit_route": "title",
             "start_screen": screen,
             "why": (f"Madden was on {screen} with nothing loaded: the title's PRESS ANY BUTTON "
@@ -3696,7 +3729,13 @@ def _quit_now(pilot, franchise=None, allow_quit=False):
     `YES - EXIT TO DESKTOP`, which the catalog refuses (only its NO is ever taken). Closing
     Madden is the driver's `kill`, which no job calls on purpose (MADDEN_PILOT.md: "Not done
     automatically: killing Madden"), so `quit` reports where it stands instead of pretending to
-    reach the desktop."""
+    reach the desktop.
+
+    A boot screen must hold over `BOOT_HOLD_LOOKS` looks before the title route is taken
+    (`_boot_holds`): a frame from a loaded franchise reads as the title for a moment, and taking
+    that route from one pressed Space on a hub and then quit the franchise by accident, while the
+    result said nothing had been quit (audit-11 LV2 finding 1). When the screen turns out to be a
+    hub after all, the normal franchise route runs and `quit` is true."""
     if franchise:
         # P8-12 F3: quitting writes <save>-AUTOSAVE, so the wrong franchise here is the most
         # expensive wrong one. The tile the pilot confirmed loading is the read it already has.
@@ -3706,7 +3745,10 @@ def _quit_now(pilot, franchise=None, allow_quit=False):
     if screen == "FRANCHISE_LIST":
         return {"screen": screen, "quit": False, "why": "already on the franchise list"}
     if screen in BOOT_SCREENS:
-        return _quit_from_title(pilot, screen)
+        screen = _boot_holds(pilot, screen)
+        if screen in BOOT_SCREENS:
+            return _quit_from_title(pilot, screen, allow_quit=allow_quit)
+        # not the title after all: a load frame on the way to the hub. Fall through.
     pilot.goto("FRANCHISE_LIST", allow_quit=allow_quit)
     return {"screen": "FRANCHISE_LIST", "quit": True, "franchise": pilot.loaded_franchise}
 
@@ -3717,8 +3759,10 @@ def quit_franchise(pilot, franchise=None, allow_quit=False, progress=None):
     the save name, so a fresh pilot doesn't know what is loaded: pass franchise="TUNE-x" when you
     know, or allow_quit=True after JR says yes (quitting writes <save>-AUTOSAVE).
 
-    On the title or boot splash nothing is loaded: the job reports `quit: false` with the reason
-    and presses nothing (P8-12 LV2). It cannot close Madden to the desktop — see `_quit_now`."""
+    On the title or boot splash (held over several looks, so a load frame is not mistaken for it)
+    nothing is loaded: the job presses the title's PRESS ANY BUTTON and walks the catalogued route
+    to CURRENT FRANCHISES, reporting `quit: false` — or `quit: true` when the route turns out to
+    lead to a loaded franchise (LV2). It cannot close Madden to the desktop — see `_quit_now`."""
     return {"status": "ok", **_quit_now(pilot, franchise=franchise, allow_quit=allow_quit)}
 
 

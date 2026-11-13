@@ -45,7 +45,7 @@ import pytest
 
 from tools.madden_pilot import header_band, jobs
 from tools.madden_pilot.__main__ import ScriptedMadden
-from tools.madden_pilot.navigate import Pilot
+from tools.madden_pilot.navigate import Forbidden, Pilot
 from tools.madden_pilot.screens import UNKNOWN, Frame, classify, load_catalog
 
 CAT = load_catalog()
@@ -269,3 +269,116 @@ def test_every_frame_the_first_fix_reclassified_is_now_right():
         assert classify(Frame(None, row["words"], row["lines"]), CAT) == "TITLE_SCREEN", row["file"]
     for row in rest:
         assert classify(Frame(None, row["words"], row["lines"]), CAT) != "TITLE_SCREEN", row["file"]
+
+
+# ---------------------------------------------------------------- LV2 finding 1 (audit-11, HIGH)
+def test_the_sim_overlay_frame_is_no_longer_the_title():
+    """F1's second saved frame: a hub under `Simulating … ADVANCING TO NEXT WEEK` read as the title.
+
+    `SIMULATING` and `ADVANCING` join TITLE_SCREEN's `none` list, so the overlay sentence alone
+    settles it — no key can be pressed there."""
+    frame = fixture_frame("load_under_overlay_0149")
+    assert frame.has("ADVANCING") and frame.has("MADDEN")
+    assert classify(frame, CAT) != "TITLE_SCREEN"
+
+
+def test_the_easports_load_frame_still_reads_as_the_title_so_the_prompt_is_the_guard():
+    """F1's first saved frame CANNOT be told apart by words: `EASPORTS / O MADDEN$27` carries the
+    logo and none of the hub's words, so it still classifies TITLE_SCREEN (adding a word that
+    excluded it would exclude a real title too). What stops the Space is `confirm_needs`: the
+    frame has no PRESS ANY BUTTON / PROFILE UNAVAILABLE, so `confirm_on` refuses."""
+    frame = fixture_frame("lv2_load_easports")
+    assert classify(frame, CAT) == "TITLE_SCREEN"
+    assert not frame.has("PRESS ANY BUTTON") and not frame.has("PROFILE UNAVAILABLE")
+    spec = CAT["screens"]["TITLE_SCREEN"]
+    assert spec["confirm_needs"] == ["PRESS ANY BUTTON", "PRESS BUTTON", "PROFILE UNAVAILABLE"]
+
+
+class MisreadTitle(ScriptedMadden):
+    """A loaded franchise whose first looks read as the pin's misread title frame.
+
+    `frames` looks return `lv2_load_easports`' words; after that the fake behaves normally from
+    `start`. `keys_at` records how many keys the run had pressed when the real screen came back."""
+
+    def __init__(self, *args, frames=3, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.misread = json.loads((FIXTURES / "lv2_load_easports.json").read_text())
+        self.frames = frames
+        self.keys_at = None
+
+    def call(self, cmd):
+        if cmd[0] == "look" and self.frames > 0:
+            self.frames -= 1
+            self.looks += 1
+            if self.frames == 0:
+                self.keys_at = len(self.keys)
+            return {"ok": True, "png": None, "size": [1920, 1080], "words": self.misread["words"]}
+        return super().call(cmd)
+
+
+def test_quit_on_a_misread_title_never_presses_space_and_quits_the_franchise(tmp_path, notices, monkeypatch):
+    """F1 (a): the audit's repro. `quit --franchise TUNE-X` on three load-frame looks and then
+    HUB_WEEKLY used to press Space on the hub, walk Back > YES and quit the franchise while
+    reporting `quit: false, loaded: false`.
+
+    Now nothing is pressed while the frame is held (`_boot_holds`), the prompt guard means a
+    logo-only frame gets no Space, and a hub behind it quit through the normal route — reported
+    as `quit: true`, because that is what happened."""
+    monkeypatch.setattr(jobs, "watcher_running", lambda: False)
+    fake = MisreadTitle(CAT, start="HUB_WEEKLY", tiles=("TUNE-X",), out=lambda s: None, frames=3)
+    pilot = Pilot(CAT, tmp_path, driver=fake, sleep=fake.sleep, clock=fake.clock,
+                  highlight_reader=lambda frame, labels, spec: fake.highlight)
+    out = jobs.quit_franchise(pilot, franchise="TUNE-X")
+
+    assert fake.keys_at == 0, fake.keys                 # no key before the hub was really on screen
+    assert out["status"] == "ok" and out["quit"] is True, out
+    assert out["screen"] == "FRANCHISE_LIST" and out["franchise"] == "TUNE-X", out
+    assert fake.screen == "FRANCHISE_LIST"
+    assert all(entry["screen"] != "TITLE_SCREEN" for entry in fake.key_log if entry["name"] == "space"), \
+        fake.key_log                                   # no Space was ever pressed on the misread frame
+
+
+def test_leave_franchise_on_a_misread_title_quits_it_and_says_so(tmp_path, notices, monkeypatch):
+    """F1 (b): the same repro through `_leave_franchise`, whose result was `quit: false` too."""
+    monkeypatch.setattr(jobs, "watcher_running", lambda: False)
+    fake = MisreadTitle(CAT, start="HUB_GAMEDAY", tiles=("TUNE-X",), out=lambda s: None, frames=4)
+    pilot = Pilot(CAT, tmp_path, driver=fake, sleep=fake.sleep, clock=fake.clock,
+                  highlight_reader=lambda frame, labels, spec: fake.highlight)
+    pilot.look()                                       # the job reads the frame before it decides
+    out = jobs._leave_franchise(pilot, "CAREER-TUNE-X")
+    assert fake.keys_at == 0, fake.keys
+    assert out["quit"] is True and out["quit_route"] == "route", out
+    assert out["end_screen"] == "FRANCHISE_LIST", out
+
+
+def test_quit_to_menu_on_a_non_tune_franchise_sends_no_key_before_the_hub(tmp_path, notices, monkeypatch):
+    """F1 (c): `_quit_to_menu` dropped `allow_quit`, so its `_quit_now` stopped Forbidden after a
+    blind Space on the hub. No key goes out before the screen is really classified."""
+    monkeypatch.setattr(jobs, "watcher_running", lambda: False)
+    left, seen = [], {}
+    monkeypatch.setattr(jobs, "_leave_to_main_menu", lambda pilot: left.append(pilot.screen) or "MAIN_MENU")
+    real_quit_now = jobs._quit_now
+    monkeypatch.setattr(jobs, "_quit_now",
+                        lambda pilot, **kw: seen.update(real_quit_now(pilot, **kw)) or seen)
+    fake = MisreadTitle(CAT, start="HUB_WEEKLY", tiles=("CAREER-MU2026",), out=lambda s: None, frames=3)
+    pilot = Pilot(CAT, tmp_path, driver=fake, sleep=fake.sleep, clock=fake.clock,
+                  highlight_reader=lambda frame, labels, spec: fake.highlight)
+    jobs._quit_to_menu(pilot, franchise="CAREER-MU2026")
+    assert fake.keys_at == 0, fake.keys                 # nothing pressed on the misread frame
+    assert seen["quit"] is True and seen["screen"] == "FRANCHISE_LIST", seen
+    assert left == ["FRANCHISE_LIST"]
+
+
+def test_a_logo_only_title_frame_gets_no_space_and_stops_truthfully(tmp_path, notices, monkeypatch):
+    """F1 (3): the prompt is the evidence. A frame matching only on the logo (no PRESS ANY BUTTON,
+    no PROFILE UNAVAILABLE) is not a screen to press into, so `quit` stops naming the missing
+    prompt instead of sending Space and hoping — a real title whose button OCR missed stops the
+    same way, truthfully, rather than pressing into whatever is really behind the logo."""
+    monkeypatch.setattr(jobs, "watcher_running", lambda: False)
+    fake = MisreadTitle(CAT, start="TITLE_SCREEN", tiles=("TUNE-X",), out=lambda s: None, frames=99)
+    pilot = Pilot(CAT, tmp_path, driver=fake, sleep=fake.sleep, clock=fake.clock,
+                  highlight_reader=lambda frame, labels, spec: fake.highlight)
+    out = jobs.quit_franchise(pilot)
+    assert out["status"] == "stopped" and out["kind"] == Forbidden.kind, out
+    assert "does not carry its own prompt" in out["reason"], out
+    assert "space" not in fake.keys

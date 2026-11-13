@@ -356,7 +356,12 @@ class Pilot:
 
     def confirm_on(self, screen, label, wait=1.0):
         """Press Space on `screen` only if `label` is allowed there (confirm_ok or policy) and,
-        where the highlight can be read, is the highlighted option. Anything else stops."""
+        where the highlight can be read, is the highlighted option. Anything else stops.
+
+        A screen whose spec carries `confirm_needs` must also show one of those words on the frame
+        before any Space: the title's PRESS ANY BUTTON prompt is what says a logo-only frame really
+        is the title, so a saved frame from a loaded franchise (or a hub under the sim overlay) that
+        only *looks* like the title gets no key at all (audit-11 LV2 finding 1)."""
         if self.screen != screen:
             self.look()
         if self.screen != screen:
@@ -367,6 +372,10 @@ class Pilot:
         if refused:
             self.stop(refused, Forbidden)
         spec = self.spec(screen)
+        needs = spec.get("confirm_needs") or []
+        if needs and (self.frame is None or not any(self.frame.has(word) for word in needs)):
+            self.stop(f"{screen} does not carry its own prompt ({' / '.join(needs)}) on this frame, "
+                      f"so {label!r} is not confirmed there", Forbidden)
         if spec.get("highlight") and (spec.get("options") or spec.get("loads_franchise") or self.policy.get(screen)):
             labels = list(spec.get("options") or [])
             if not any(label_match(label, o) for o in labels):

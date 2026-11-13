@@ -1,0 +1,83 @@
+{
+ "step": 2,
+ "screen": "TITLE_SCREEN",
+ "png": "",
+ "lines": [
+  "EASPORTS",
+  "O MADDEN$27",
+  "E\\SPORTS",
+  "E A POR"
+ ],
+ "words": [
+  {
+   "text": "EASPORTS",
+   "box": [
+    962,
+    40,
+    128,
+    30
+   ],
+   "line": 0
+  },
+  {
+   "text": "O",
+   "box": [
+    160,
+    296,
+    376,
+    344
+   ],
+   "line": 1
+  },
+  {
+   "text": "MADDEN$27",
+   "box": [
+    584,
+    368,
+    1176,
+    248
+   ],
+   "line": 1
+  },
+  {
+   "text": "E\\SPORTS",
+   "box": [
+    967,
+    943,
+    136,
+    28
+   ],
+   "line": 2
+  },
+  {
+   "text": "E",
+   "box": [
+    1775,
+    1044,
+    12,
+    12
+   ],
+   "line": 3
+  },
+  {
+   "text": "A",
+   "box": [
+    1793,
+    1044,
+    14,
+    12
+   ],
+   "line": 3
+  },
+  {
+   "text": "POR",
+   "box": [
+    1840,
+    1044,
+    52,
+    12
+   ],
+   "line": 3
+  }
+ ]
+}
