@@ -81,8 +81,12 @@ mechanics are writer-independent and the `--no-llm` corpus is the deterministic 
   `--reset --no-llm` command): `--json` reports byte-identical, sha256
   `0524f073543f7ef39d153afd8be35c4213dd9b808ef0e19cc6f365e07479de2c`.
 - **Different physical order.** `_moved` is the same clone with `UPDATE … SET id = id` run on all **67** tables
-  that have an `id` column (the two views are the only non-tables; the same relocation audit-q3 used to break the
-  old receipt): same sha256, byte-identical report.
+  that have an `id` column (the two non-updatable views are the only exceptions), after a fillfactor-10 rewrite and
+  with `teams` and `gm_profiles` updated one row at a time in reverse id order — the audit's own relocation, which
+  is what flipped the old receipt. The relocation is verifiable, not nominal: `teams` (the table audit-q3's probe
+  moved, 32 rows) and `player_seasons` (the reader builder-12 found) are in a different heap order
+  (`string_agg(id, ',' order by ctid)` hashes `a8e9ed6d…` plain vs `c1d5ca4c…` moved for `teams`, `59ae8727…` vs
+  `1071f917…` for `player_seasons`). Same sha256 as the plain runs, byte-identical report.
 - **Stored pages, not just the summary.** The replay's own rows for season 2036 are identical across all three
   runs — 25 negotiations, 61 turns, 25 proposals, 5 leaks, 69 asset rows — dump sha256
   `72df87b96d3db7e91992f20bf3c858c957523739f05c91a2d192c1d17f33f06e`.
