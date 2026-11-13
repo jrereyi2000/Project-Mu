@@ -139,6 +139,9 @@ export const PRESS_CSS = `
 .pc-link:hover { border-color: var(--ink); }
 .pc-link strong { font: 700 var(--fs-12) var(--font-sans); }
 .pc-link small { color: var(--text-muted); font: 600 var(--fs-10) var(--font-mono); text-transform: uppercase; }
+/* The sentence about a coach who skipped the presser is prose, not the row's status tag (audit N1, M-1197). The
+   compound selector is required: the row's "small" rule (0,1,1) outranks a bare .pc-opponent-note (0,1,0). */
+.pc-link small.pc-opponent-note { font: 600 var(--fs-12) var(--font-sans); text-transform: none; }
 .pc-empty { padding: 30px 0; color: var(--text-muted); font: 600 var(--fs-11)/1.6 var(--font-mono); }
 @media (max-width: 640px) { .pc-panel { padding: 20px 16px 28px; } .pc-hands { grid-template-columns: 1fr; } }
 `;
@@ -303,10 +306,9 @@ function HistoryLinks({ teamAbbr, conference, opponentPresser }: {
             <li key={c.id}>
               <a className="pc-link" href={`#press-${c.id}`}>
                 <strong>{c.team} · {c.subject_name}</strong>
-                <small>
-                  {opponentSentence(c.status)
-                    ?? `${STATUS_LABEL[c.status]}${c.end_reason ? ` · ${END_REASON_LABEL[c.end_reason]}` : ""}`}
-                </small>
+                {opponentSentence(c.status)
+                  ? <small className="pc-opponent-note">{opponentSentence(c.status)}</small>
+                  : <small>{`${STATUS_LABEL[c.status]}${c.end_reason ? ` · ${END_REASON_LABEL[c.end_reason]}` : ""}`}</small>}
               </a>
             </li>
           ))}

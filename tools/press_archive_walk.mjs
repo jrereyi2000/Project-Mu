@@ -112,7 +112,7 @@ function podiumConference(status = "SCHEDULED") {
 /** The opponent's presser for the same game, as `PressResponse.opponent_presser` carries it. */
 const OPPONENT_DECLINED = { conference_id: 952, status: "DECLINED" };
 
-/** The week's other pressers: one published (a real link), one that never happened (a sentence). */
+/** The week's other pressers: one published (a real link), and the two that never happened (a sentence each). */
 function historyBody() {
   const other = podiumConference("CLOSED");
   other.id = 953;
@@ -124,7 +124,12 @@ function historyBody() {
   declined.id = 954;
   declined.subject_name = "Coach Out West";
   declined.team = "ARI";
-  return { conferences: [other, declined] };
+  // N1 (audit M-1197): FAILED had no fixture, so its sentence was guarded in source and never rendered.
+  const failed = podiumConference("FAILED");
+  failed.id = 955;
+  failed.subject_name = "Coach No Show";
+  failed.team = "SEA";
+  return { conferences: [other, declined, failed] };
 }
 
 /* ---------------------------------------------------------------- playwright */
@@ -283,6 +288,25 @@ async function walk(browser, origin, results, width) {
     { otherTexts });
   await check("J3 a published one in that list keeps its label",
     otherTexts.some((t) => /Published/i.test(t)), { otherTexts });
+
+  // N1 (audit M-1197): in the week's list the sentence is prose, not the row's `.pc-link small` status tag. This
+  // reads the RENDERED text, so a `text-transform: uppercase` on the cell fails it, and it renders FAILED too
+  // (until now only DECLINED had a fixture, so FAILED's sentence never reached a browser).
+  const listNote = async (coach) => {
+    const cell = page.locator(".pc-panel .pc-link-list li", { hasText: coach }).locator("small");
+    return {
+      text: (await cell.innerText()).trim(),
+      transform: await cell.evaluate((el) => getComputedStyle(el).textTransform),
+    };
+  };
+  const declinedNote = await listNote("Coach Out West");
+  await check("N1 a declined row in the week's list keeps its sentence case",
+    declinedNote.text === "That coach didn't take a meeting." && declinedNote.transform === "none", declinedNote);
+  const failedNote = await listNote("Coach No Show");
+  await check("N1 a failed row renders its sentence too, in sentence case",
+    failedNote.text === "That coach's presser didn't happen." && failedNote.transform === "none", failedNote);
+  await check("N1 neither list sentence is a status tag",
+    !otherTexts.some((t) => /DECLINED|FAILED/.test(t)), { otherTexts });
 
   // The no-presser card: the presser went away between the Game Center's fetch and the panel's own.
   pressMode = "raced";

@@ -170,7 +170,8 @@ def test_an_opponent_who_skipped_the_presser_reads_as_a_sentence():
 
     `PressView.tsx` declares it once; the presser page, the panel's opponent line and its history links all read
     it, so no surface can drift back to `STATUS_LABEL`'s tag. A presser still scheduled or in review keeps its
-    pill (that is a state, not a refusal)."""
+    pill (that is a state, not a refusal). In the week's list the sentence is prose, not the row's status tag, so
+    it keeps its sentence case (audit N1, M-1197)."""
     view = _text(PRESS / "PressView.tsx")
     assert "export function opponentSentence" in view, "PressView: the shared sentence helper is gone"
     assert 'DECLINED: "That coach didn\'t take a meeting."' in view
@@ -194,9 +195,18 @@ def test_an_opponent_who_skipped_the_presser_reads_as_a_sentence():
     assert 'opponentSentence(opponentPresser.status) ? <span className="pc-opponent-note">' in flat_panel
     assert 'opponentSentence(opponent.status) ? <span className="pc-opponent-note">' in flat_page
     assert "opponentSentence(opponentPresser.status) ?? `The opponent's presser is" in flat_panel
-    assert "opponentSentence(c.status) ?? `" in flat_panel, (
+    # The week's list: the sentence branch is prose, and the row's tag styling must not upper-case it (audit N1,
+    # M-1197). `.pc-link small` (0,1,1) outranks a bare `.pc-opponent-note` (0,1,0), so the guard names the
+    # compound rule as well as the class.
+    assert '<small className="pc-opponent-note">{opponentSentence(c.status)}</small>' in flat_panel, (
+        "PressConferencePanel: the week's other pressers still render the sentence inside `.pc-link small`"
+    )
+    assert "?? `${STATUS_LABEL[c.status]}" not in flat_panel, (
         "PressConferencePanel: the week's other pressers still label a DECLINED one 'Declined'"
     )
+    assert ".pc-link small.pc-opponent-note {" in panel and "text-transform: none" in panel
+    note_rule = next(line for line in panel.splitlines() if line.startswith(".pc-link small.pc-opponent-note {"))
+    assert "text-transform: none" in note_rule, "PressConferencePanel: the list sentence is upper-cased again"
     # The scheduled / in-review pill survives on both surfaces.
     assert "STATUS_LABEL[opponent.status]" in conference, "the scheduled / in-review pill is gone"
     assert "pc-pill ${opponentPresser.status.toLowerCase()}" in panel, "the scheduled / in-review pill is gone"

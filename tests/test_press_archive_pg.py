@@ -8,9 +8,11 @@ status plus a second season in the integration database, then calls the real `pr
 
 Every fixture row hangs off a game this test inserts, and the game is deleted in `tearDown` (the press tables
 cascade), so nothing is left behind. The games trigger (`update_team_records`) also upserts W-L into `team_seasons`
-for the season of every game it sees, so the teardown clears those too and restores anything it found there first
-(audit `F6a`). It never touches a live franchise database: the integration database is `madden_test` or
-`MADDEN_TEST_DB_NAME`, cloned by `tests/conftest.py`.
+for the season of every game it sees, so the teardown clears those too and puts back the rows it found first —
+**every column of them, compared row for row** (audit `F6a`, N2: a five-column restore stripped a pre-existing
+row's team OVR and ranks, and a count-only check could not see it). The pre-existing row the suite seeds for
+itself is removed again, so the clone ends as it began. It never touches a live franchise database: the
+integration database is `madden_test` or `MADDEN_TEST_DB_NAME`, cloned by `tests/conftest.py`.
 
 Run:
     MADDEN_TEST_DB_NAME=mu_scratch_presser_history_test pytest -m integration tests/test_press_archive_pg.py
@@ -32,6 +34,21 @@ SEASONS = (EARLIER_SEASON, SEASON)
 DRAFT_TEXT = "UNAPPROVED DRAFT ANSWER FROM A REVIEW PRESSER"
 
 
+def _team_season_rows(cur, seasons):
+    """Every column of every `team_seasons` row those seasons hold, plus the column list, ordered by id (N2)."""
+    cur.execute("SELECT * FROM team_seasons WHERE season = ANY(%s) ORDER BY id", (list(seasons),))
+    return [column.name for column in cur.description], cur.fetchall()
+
+
+def _restore_team_seasons(cur, columns, rows):
+    """Put a snapshot back column for column. N2: the first version kept `id, team_id, season, wins, losses` and
+    `team_seasons` has about 50 columns, so a pre-existing row came back with its OVR, ranks and indices gone."""
+    if not rows:
+        return
+    cur.executemany(
+        f"INSERT INTO team_seasons ({', '.join(columns)}) VALUES ({', '.join(['%s'] * len(columns))})", rows)
+
+
 def _facts(home_id, home_abbr, away_id, away_abbr):
     return {"teams": [{"team_id": home_id, "abbr": home_abbr, "name": home_abbr, "home": True, "score": 24},
                       {"team_id": away_id, "abbr": away_abbr, "name": away_abbr, "home": False, "score": 17}],
@@ -44,12 +61,6 @@ class PressArchivePostgresTest(unittest.TestCase):
         self.conn = psycopg.connect(press_api.CONN_INFO)
         self.game_ids = []
         with self.conn.cursor() as cur:
-            # The games trigger writes both teams' W-L into `team_seasons` for the game's season; keep whatever
-            # was there first so the teardown can put the clone back exactly as it found it.
-            cur.execute("SELECT id, team_id, season, wins, losses FROM team_seasons WHERE season = ANY(%s) "
-                        "ORDER BY id", (list(SEASONS),))
-            self.baseline_team_seasons = cur.fetchall()
-
             cur.execute("SELECT id, abbreviation FROM teams WHERE abbreviation <> 'AZ' ORDER BY id LIMIT 2")
             teams = cur.fetchall()
             self.assertGreaterEqual(len(teams), 2, "the clone has no teams to hang a presser on")
@@ -57,6 +68,20 @@ class PressArchivePostgresTest(unittest.TestCase):
             cur.execute("SELECT id, abbreviation FROM teams WHERE abbreviation = 'AZ'")
             az = cur.fetchone()
             self.az = az                       # (id, 'AZ') on a clone that carries the Cardinals
+
+            # N2: a row that exists before the test must come back whole, so seed one with the columns the old
+            # five-column restore dropped. The games are season 1997, so a 1996 row is never touched by the trigger.
+            cur.execute("INSERT INTO team_seasons (team_id, season, wins, losses, team_ovr, off_ovr, def_ovr, "
+                        "pass_off_rank, rush_off_rank, pass_rush_rank, coverage_rank, watchability_index, "
+                        "popularity_index, third_down_pct) "
+                        "VALUES (%s, %s, 5, 4, 88, 84, 86, 3, 7, 5, 9, 61.5, 0.7, 42.5) RETURNING id",
+                        (self.home_id, EARLIER_SEASON))
+            self.seeded_team_season_id = cur.fetchone()[0]
+
+            # The games trigger writes both teams' W-L into `team_seasons` for the game's season; keep every
+            # column of whatever was there first so the teardown can put the clone back exactly as it found it.
+            self.baseline_columns, self.baseline_team_seasons = _team_season_rows(cur, SEASONS)
+
             self.facts = _facts(self.home_id, self.home, self.away_id, self.away)
 
             # week 9 (the statuses), week 8 (a second CLOSED week) and week 7 (AZ, for the alias)
@@ -88,19 +113,23 @@ class PressArchivePostgresTest(unittest.TestCase):
             with self.conn.cursor() as cur:
                 cur.execute("DELETE FROM games WHERE id = ANY(%s)", (self.game_ids,))
                 # F6a: the games trigger upserted W-L into `team_seasons` for the seasons inserted above, and
-                # deleting the games does not undo it. Clear those seasons and put back the rows found before.
+                # deleting the games does not undo it. Clear those seasons and put back every column of the rows
+                # found before (N2: `id, team_id, season, wins, losses` is not the whole row).
                 cur.execute("DELETE FROM team_seasons WHERE season = ANY(%s)", (list(SEASONS),))
-                if self.baseline_team_seasons:
-                    cur.executemany(
-                        "INSERT INTO team_seasons (id, team_id, season, wins, losses) VALUES (%s, %s, %s, %s, %s)",
-                        self.baseline_team_seasons)
+                _restore_team_seasons(cur, self.baseline_columns, self.baseline_team_seasons)
+                columns, restored = _team_season_rows(cur, SEASONS)
+                # The row this suite seeded is its own fixture, not the clone's; remove it so the clone ends clean.
+                cur.execute("DELETE FROM team_seasons WHERE id = %s", (self.seeded_team_season_id,))
                 cur.execute("SELECT count(*) FROM team_seasons WHERE season = ANY(%s)", (list(SEASONS),))
                 left = cur.fetchone()[0]
-            self.conn.commit()
+            self.conn.commit()                 # commit the cleanup before asserting, so a failure leaves it clean
         finally:
             self.conn.close()
-        self.assertEqual(left, len(self.baseline_team_seasons),
-                         f"tearDown left team_seasons rows behind for seasons {SEASONS}")
+        # N2: compare the rows themselves, not their count — a restored row missing its OVR and ranks is a lost row.
+        self.assertEqual(columns, self.baseline_columns, "the restored rows have a different shape")
+        self.assertEqual(restored, self.baseline_team_seasons,
+                         "tearDown restored the pre-existing row with columns missing")
+        self.assertEqual(left, 0, f"tearDown left team_seasons rows behind for seasons {SEASONS}")
 
     # ---- fixture ------------------------------------------------------------------------------------------------
     def _game(self, cur, week, home_id, away_id):
