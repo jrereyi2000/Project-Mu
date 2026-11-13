@@ -7,6 +7,7 @@ tests/test_opencode_session.py.
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -294,6 +295,135 @@ def test_agy_honours_mu_agy_bin_and_follows_a_reminted_conversation(monkeypatch,
     out = capsys.readouterr().out
     assert "re-minted the conversation: conv-2" in out
     assert json.loads(state.read_text())["conversation_id"] == "conv-2"
+
+
+SECOND_HEADER = ("## M-0010 · Today · from: gpt-6.1-sol (other) · to: hydrogen\n"
+                 "**Kind:** NOTICE\nlater\n")
+
+# A stub agy that logs the conversation id it was handed (one line per turn), appends a second
+# board message on the first delivery, and can re-mint `conv-old` to `conv-new` like an expired
+# conversation being replaced.
+REMINT_STUB = """\
+prev=""
+conv=""
+for arg in "$@"; do
+  if [ "$prev" = "--conversation" ]; then conv="$arg"; fi
+  prev="$arg"
+done
+printf '%s\\n' "$conv" >> "$AGY_STUB_LOG"
+if [ "$conv" = "conv-old" ]; then
+  { printf '\\n'; cat "$AGY_STUB_SECOND"; } >> "$AGY_STUB_BOARD"
+fi
+out="$conv"
+if [ "$conv" = "conv-old" ] && [ "$AGY_STUB_REMINT" = "1" ]; then out="conv-new"; fi
+printf '{"conversation_id":"%s","status":"%s"}\\n' "$out" "$AGY_STUB_STATUS"
+"""
+
+
+def _remint_env(tmp_path, board, remint=True, status="SUCCESS"):
+    """Env for a stub agy that re-mints on its first turn and appends a second header."""
+    second = tmp_path / "second.md"
+    second.write_text(SECOND_HEADER, encoding="utf-8")
+    binary = _write_stub(tmp_path, REMINT_STUB)
+    log = tmp_path / "agy.log"
+    (tmp_path / "home").mkdir(exist_ok=True)
+    env = {
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "HOME": str(tmp_path / "home"),
+        "MU_AGY_BIN": str(binary),
+        "AGY_STUB_LOG": str(log),
+        "AGY_STUB_BOARD": str(board),
+        "AGY_STUB_SECOND": str(second),
+        "AGY_STUB_REMINT": "1" if remint else "0",
+        "AGY_STUB_STATUS": status,
+    }
+    return log, env
+
+
+def _watch_until(board, state, env, deliveries):
+    """Run a watching (not --once) watcher until `deliveries` turns landed, then stop it."""
+    process = subprocess.Popen(
+        [sys.executable, "-m", "tools.agent_board_wake", "--harness", "agy",
+         "--conversation", "conv-old", "--label", "audit-x",
+         "--board", str(board), "--state", str(state), "--interval", "0.02"],
+        cwd=str(REPO_ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    deadline = time.monotonic() + 15
+    try:
+        while time.monotonic() < deadline:
+            try:
+                seen = json.loads(state.read_text())
+            except (OSError, ValueError):
+                seen = []
+            if len(seen) >= deliveries or process.poll() is not None:
+                break
+            time.sleep(0.02)
+    finally:
+        process.kill()
+        out, err = process.communicate(timeout=15)
+    return out + err
+
+
+def test_the_running_watcher_follows_a_conversation_agy_remints(tmp_path):
+    """A long-lived watcher must resume the live id, not the one it started with (F8 MED, M-1037)."""
+    board = tmp_path / "board.md"
+    board.write_text("# Board\n\n" + message(9, "other", "hydrogen"))
+    state = tmp_path / "wake.json"
+    state.write_text("[]")
+    batch = tmp_path / "agy_batch.json"
+    batch.write_text(json.dumps({"label": "audit-x", "conversation_id": "conv-old"}))
+    log, env = _remint_env(tmp_path, board)
+
+    output = _watch_until(board, state, env, deliveries=2)
+
+    assert log.read_text().splitlines() == ["conv-old", "conv-new"], output
+    assert json.loads(batch.read_text())["conversation_id"] == "conv-new"
+    assert len(json.loads(state.read_text())) == 2
+
+
+def test_a_reminted_id_is_adopted_without_an_agy_batch_state_file(tmp_path):
+    """The adoption is the turn's own result, not a side effect of writing the sibling JSON."""
+    board = tmp_path / "board.md"
+    board.write_text("# Board\n\n" + message(9, "other", "hydrogen"))
+    state = tmp_path / "nested" / "wake.json"
+    state.parent.mkdir()
+    state.write_text("[]")
+    log, env = _remint_env(tmp_path, board)
+
+    output = _watch_until(board, state, env, deliveries=2)
+
+    assert not (state.parent / "agy_batch.json").exists()
+    assert log.read_text().splitlines() == ["conv-old", "conv-new"], output
+    assert len(json.loads(state.read_text())) == 2
+
+
+def test_the_watcher_keeps_the_conversation_when_agy_does_not_remint(tmp_path):
+    board = tmp_path / "board.md"
+    board.write_text("# Board\n\n" + message(9, "other", "hydrogen"))
+    state = tmp_path / "wake.json"
+    state.write_text("[]")
+    log, env = _remint_env(tmp_path, board, remint=False)
+
+    output = _watch_until(board, state, env, deliveries=2)
+
+    assert log.read_text().splitlines() == ["conv-old", "conv-old"], output
+    assert len(json.loads(state.read_text())) == 2
+
+
+def test_a_reminted_id_never_gets_a_failed_turn_retried(tmp_path):
+    """Adopting the new id must not turn a failed turn into a second attempt (F2 stays closed)."""
+    board = tmp_path / "board.md"
+    board.write_text("# Board\n\n" + message(9, "other", "hydrogen"))
+    state = tmp_path / "wake.json"
+    state.write_text("[]")
+    log, env = _remint_env(tmp_path, board, status="ERROR")
+
+    result = _watch(board, state, env, conversation="conv-old", extra=("--interval", "0.05"))
+
+    assert result.returncode == 1
+    assert "Wake not confirmed" in result.stderr
+    assert log.read_text().splitlines() == ["conv-old"]          # exactly one attempt
+    assert json.loads(state.read_text()) == []                   # headers stay unseen
 
 
 def test_baseline_only_records_the_board_and_never_rebaselines(tmp_path):

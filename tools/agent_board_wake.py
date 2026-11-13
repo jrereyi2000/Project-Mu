@@ -146,12 +146,30 @@ def record_usage(result, model, ledger=None):
     return True
 
 
+class Delivery:
+    """What one delivery came to: whether a turn really started, and the conversation to resume next.
+
+    It is falsy unless a turn was delivered, so ``if deliver(...)`` keeps its boolean meaning while a
+    watcher can also see the conversation id agy now owns: agy re-mints an expired conversation and
+    the id it handed back is the live one for later turns (M-1037 F8 MED).
+    """
+    __slots__ = ("delivered", "conversation")
+
+    def __init__(self, delivered, conversation=""):
+        self.delivered = bool(delivered)
+        self.conversation = conversation
+
+    def __bool__(self):
+        return self.delivered
+
+
 def deliver_agy(conversation, label, headers, model=None, timeout=DEFAULT_TIMEOUTS["agy"], ledger=None,
                 state_path=None):
-    """One print-mode turn on an existing conversation. True only for a SUCCESS result.
+    """One print-mode turn on an existing conversation. Truthy only for a SUCCESS result.
 
     `state_path` is the label's `agy_batch.json`: if agy hands back a different conversation id (an
-    expired conversation re-minted), it is updated so later wakes resume the live one.
+    expired conversation re-minted), it is updated so later wakes resume the live one. The result
+    also carries that id, so a running watcher can follow it without a restart.
     """
     model = model or os.environ.get("MU_HYDROGEN_MODEL") or DEFAULT_AGY_MODEL
     env = {key: value for key, value in os.environ.items() if key not in SCRUB}
@@ -176,6 +194,7 @@ def deliver_agy(conversation, label, headers, model=None, timeout=DEFAULT_TIMEOU
     if usage:
         record_usage(result, model, ledger)
     returned = result.get("conversation_id") or ""
+    live = returned if returned and returned != conversation else conversation
     if returned and returned != conversation:
         print(f"agy re-minted the conversation: {returned} (was {conversation}); "
               "later turns follow the new id", flush=True)
@@ -184,8 +203,8 @@ def deliver_agy(conversation, label, headers, model=None, timeout=DEFAULT_TIMEOU
     if status != "SUCCESS":
         # Not a wake: say what the harness actually reported and let the caller retry.
         print(f"agy did not deliver a turn (status {status}); headers stay unseen", flush=True)
-        return False
-    return True
+        return Delivery(False, live)
+    return Delivery(True, live)
 
 
 def update_conversation_state(state_path, conversation):
@@ -205,11 +224,15 @@ def update_conversation_state(state_path, conversation):
 
 
 def deliver(target, label, headers, harness="codex", model=None, timeout=None, state_path=None):
-    """Deliver one wake on `harness`; True means the turn really started."""
+    """Deliver one wake on `harness`; truthy means the turn really started.
+
+    The result is a `Delivery`; its `conversation` is the id to resume next, so a watcher follows an
+    agy conversation that was re-minted instead of resuming the dead one (M-1037 F8 MED).
+    """
     if harness == "agy":
         return deliver_agy(target, label, headers, model=model, timeout=timeout or DEFAULT_TIMEOUTS["agy"],
                            state_path=state_path)
-    return deliver_codex(target, label, headers, timeout=timeout or DEFAULT_TIMEOUTS["codex"])
+    return Delivery(deliver_codex(target, label, headers, timeout=timeout or DEFAULT_TIMEOUTS["codex"]))
 
 
 def main():
@@ -273,10 +296,14 @@ def main():
                     fresh = {k: v for k, v in current.items() if k not in seen}
                     if fresh:
                         with conversation_guard(args.label, args.harness):
-                            delivered = deliver(target, args.label, list(fresh.values()),
-                                                args.harness, args.model, timeout,
-                                                state_path=conversation_state)
-                        if delivered:
+                            delivery = deliver(target, args.label, list(fresh.values()),
+                                               args.harness, args.model, timeout,
+                                               state_path=conversation_state)
+                            # agy can re-mint the conversation while this watcher runs: the turn just
+                            # handed back the live id, so later turns resume that one, not the dead
+                            # one this watcher started with (M-1037 F8 MED).
+                            target = delivery.conversation or target
+                        if delivery:
                             seen.update(fresh)
                             save_state(args.state, seen)
                         elif args.harness == "codex":
@@ -284,7 +311,7 @@ def main():
                             # so a restart does not queue the same notification twice.
                             seen.update(fresh)
                             save_state(args.state, seen)
-                        if not delivered:
+                        if not delivery:
                             parser.exit(1, "Wake not confirmed: the harness reported a non-success result; "
                                             "verify before restarting\n")
                 previous = current
