@@ -209,7 +209,8 @@ export function PlayerPage({ playerId }: { category?: string; playerId: number }
       className="player-page"
       style={{
         "--team-color": player.team_color || "#e31837",
-        "--accent-text": accentText(player.team_color || "#e31837"),
+        // No team colour: leave --accent-text unset so the token falls back to --red-text.
+        "--accent-text": player.team_color ? accentText(player.team_color) : undefined,
       } as React.CSSProperties}
     >
       <section className="player-profile-hero">

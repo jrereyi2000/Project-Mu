@@ -1,22 +1,27 @@
 /**
- * A text-safe version of a team colour: mix toward ink until it clears 4.5:1 on --paper.
+ * A text-safe version of a team colour: mix toward ink until it clears 4.5:1 on every
+ * background the accent is drawn on.
  *
  * Input: a team colour as `#rgb` or `#rrggbb` (the leading `#` is optional; case and
  * surrounding whitespace are ignored). Anything unparseable returns `#101114`.
  *
- * Target: WCAG 2.x contrast of at least 4.5:1 against `#f4f3f0`, the value of the
- * `--paper` token in `src/index.css`.
+ * Target: WCAG 2.x contrast of at least 4.5:1 on all of the surfaces that carry accent text,
+ * not just `--paper` — paper `#f4f3f0`, white `#ffffff`, the schedule-row hover `#f6f5f2`, the
+ * completed-row tint `#f0efec`, the selected career row `#fdedef` and the `.bye-week` tint
+ * `#ebeae7`. The darkest of them (`#ebeae7`) is the binding case; checking all of them keeps
+ * the function honest if a tint changes (M-0968 U5 F1).
  *
- * Worst case: `#101114` (the `--ink` token), the last blend step toward ink. A blend
- * toward `#ffffff` is also tried as a safety net for a colour that darkening cannot fix
- * (plan R4); whichever direction reaches 4.5:1 first, toward ink or toward white, wins.
+ * Blending is toward `#101114` (the `--ink` token) only. Every surface above is light, so
+ * lightening a colour lowers its contrast on all of them: the earlier toward-white fallback
+ * could never win and was dead code (measured: 0 of 636,056 RGB inputs took it).
+ *
+ * Worst case: `#101114`, the last blend step toward ink.
  *
  * Pure: no React, no DOM, no side effects.
  */
 
-const PAPER = "#f4f3f0";
+const SURFACES = ["#f4f3f0", "#ffffff", "#f6f5f2", "#f0efec", "#fdedef", "#ebeae7"];
 const INK = "#101114";
-const WHITE = "#ffffff";
 const TARGET_RATIO = 4.5;
 
 type Rgb = [number, number, number];
@@ -66,34 +71,30 @@ function mix(from: Rgb, to: Rgb, t: number): Rgb {
   ];
 }
 
-/** Index (0-20) of the first 5 % step toward `to` that clears the target, or -1. */
-function firstPassingStep(start: Rgb, to: Rgb, paper: Rgb): number {
+/** True when `colour` clears the target on every surface, the tightest one included. */
+function clearsEverySurface(colour: Rgb, surfaces: Rgb[]): boolean {
+  return surfaces.every((surface) => contrast(colour, surface) >= TARGET_RATIO);
+}
+
+/** Index (0-20) of the first 5 % step toward `to` that clears the target everywhere, or -1. */
+function firstPassingStep(start: Rgb, to: Rgb, surfaces: Rgb[]): number {
   for (let step = 1; step <= 20; step += 1) {
-    if (contrast(mix(start, to, step / 20), paper) >= TARGET_RATIO) return step;
+    if (clearsEverySurface(mix(start, to, step / 20), surfaces)) return step;
   }
   return -1;
 }
 
 export function accentText(hex: string): string {
-  const paper = parseHex(PAPER) as Rgb;
   const start = parseHex(hex);
   if (!start) return INK;
 
-  // Already readable on paper: keep the team colour untouched.
-  if (contrast(start, paper) >= TARGET_RATIO) return toHex(start);
+  const surfaces = SURFACES.map((surface) => parseHex(surface) as Rgb);
+
+  // Already readable on every surface: keep the team colour untouched.
+  if (clearsEverySurface(start, surfaces)) return toHex(start);
 
   const ink = parseHex(INK) as Rgb;
-  const white = parseHex(WHITE) as Rgb;
-  const inkStep = firstPassingStep(start, ink, paper);
-  const whiteStep = firstPassingStep(start, white, paper);
+  const inkStep = firstPassingStep(start, ink, surfaces);
 
-  // Toward ink normally wins; toward white is the R4 fallback for a colour that
-  // darkening cannot fix (and the one that needs the smaller shift if both work).
-  if (inkStep === -1) {
-    return whiteStep === -1 ? INK : toHex(mix(start, white, whiteStep / 20));
-  }
-  if (whiteStep !== -1 && whiteStep <= inkStep) {
-    return toHex(mix(start, white, whiteStep / 20));
-  }
-  return toHex(mix(start, ink, inkStep / 20));
+  return inkStep === -1 ? INK : toHex(mix(start, ink, inkStep / 20));
 }

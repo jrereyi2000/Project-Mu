@@ -100,7 +100,8 @@ export function TeamPage({ team }: { team: Team }) {
       className="team-page"
       style={{
         "--team-color": teamData?.team?.team_color || "#e31837",
-        "--accent-text": accentText(teamData?.team?.team_color || "#e31837"),
+        // No team colour: leave --accent-text unset so the token falls back to --red-text.
+        "--accent-text": teamData?.team?.team_color ? accentText(teamData.team.team_color) : undefined,
       } as React.CSSProperties}
     >
       <section className="team-masthead">
