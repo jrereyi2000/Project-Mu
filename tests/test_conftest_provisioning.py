@@ -18,8 +18,9 @@ class _Result:
 
 
 class _FakeCursor:
-    def __init__(self, exists):
+    def __init__(self, exists, sql_calls=None):
         self._exists = exists
+        self._sql_calls = sql_calls if sql_calls is not None else []
 
     def __enter__(self):
         return self
@@ -29,16 +30,19 @@ class _FakeCursor:
 
     def execute(self, sql, params=None):
         self.sql = sql
+        self._sql_calls.append(sql if params is None else f"{sql} {params}")
 
     def fetchone(self):
         return (1,) if self._exists else None
 
 
 class _FakeConn:
-    """Stands in for the admin connection: the test database is reported missing (or already there)."""
+    """Stands in for an admin connection: reports the test database missing (or present) and records
+    the advisory-lock statement."""
 
-    def __init__(self, exists=False):
+    def __init__(self, exists=False, sql_calls=None):
         self._exists = exists
+        self._sql_calls = sql_calls if sql_calls is not None else []
 
     def __enter__(self):
         return self
@@ -47,21 +51,29 @@ class _FakeConn:
         return False
 
     def cursor(self):
-        return _FakeCursor(self._exists)
+        return _FakeCursor(self._exists, self._sql_calls)
+
+    def close(self):
+        return None
 
 
 class _FakeSubprocess:
     """Answers psql/pg_dump the way the container would, recording every docker command."""
 
-    def __init__(self, calls, databases, players=b"t", dump_rc=0, dump_stderr=b"",
-                 load_rc=0, load_stderr=b""):
+    def __init__(self, calls, databases, players=b"t", marker=b"", dump_rc=0, dump_stderr=b"",
+                 dump=b"-- dump\n-- PostgreSQL database dump complete\n",
+                 load_rc=0, load_stderr=b"", comment_rc=0, comment_stderr=b""):
         self.calls = calls
         self.databases = databases
         self.players = players
+        self.marker = marker
         self.dump_rc = dump_rc
         self.dump_stderr = dump_stderr
+        self.dump = dump
         self.load_rc = load_rc
         self.load_stderr = load_stderr
+        self.comment_rc = comment_rc
+        self.comment_stderr = comment_stderr
 
     def run(self, cmd, *args, **kwargs):
         self.calls.append(list(cmd))
@@ -70,8 +82,12 @@ class _FakeSubprocess:
             return _Result(stdout="\n".join(self.databases).encode() + b"\n")
         if "to_regclass('public.players')" in text:
             return _Result(stdout=self.players + b"\n")
+        if "shobj_description" in text:
+            return _Result(stdout=self.marker + b"\n")
+        if "COMMENT ON DATABASE" in text:
+            return _Result(returncode=self.comment_rc, stderr=self.comment_stderr)
         if "pg_dump" in text:
-            return _Result(returncode=self.dump_rc, stdout=b"-- dump\n", stderr=self.dump_stderr)
+            return _Result(returncode=self.dump_rc, stdout=self.dump, stderr=self.dump_stderr)
         if kwargs.get("input") is not None:          # the restore: docker exec -i ... psql < dump
             return _Result(returncode=self.load_rc, stderr=self.load_stderr)
         return _Result()
@@ -82,11 +98,13 @@ def container(monkeypatch):
     """Offline rig: the admin connection reports the test DB missing (or present), docker answers
     from a named set of databases."""
 
-    def rig(databases, players=b"t", exists=False, **load_failure):
-        calls = []
-        monkeypatch.setattr(conftest, "_ORIG_PSYCOPG_CONNECT", lambda *a, **k: _FakeConn(exists=exists))
+    def rig(databases, players=b"t", exists=False, marker=b"", **clone_failure):
+        calls, sql_calls = [], []
+        rig.sql_calls = sql_calls                   # the SQL run on the admin/lock connection
+        monkeypatch.setattr(conftest, "_ORIG_PSYCOPG_CONNECT",
+                            lambda *a, **k: _FakeConn(exists=exists, sql_calls=sql_calls))
         monkeypatch.setattr(conftest, "subprocess",
-                            _FakeSubprocess(calls, databases, players, **load_failure))
+                            _FakeSubprocess(calls, databases, players, marker, **clone_failure))
         monkeypatch.setattr(conftest, "_TEST_DB_READY", None)
         return calls
 
@@ -133,30 +151,41 @@ def test_the_source_database_is_maddens_live_franchise_with_madden_as_the_last_f
                                            override="no_such_db") is None
 
 
-def test_an_existing_clone_that_lacks_players_is_not_accepted_as_ready(container, capsys, monkeypatch):
-    """F1 (M-0956 recheck): a fresh pytest process must re-check a test database it finds already there.
+def test_an_existing_leftover_without_the_clone_marker_is_not_accepted(container, capsys, monkeypatch):
+    """N1 (audit-cp test-clone recheck): existence and `players` are not enough.
 
-    A clone that landed empty was refused, but the empty database stayed behind; the next process saw it
-    exist and marked it ready without looking, so the missing-table failures came back. Default invocation
-    (`recreate=False`) on a database with no players must return False with one repair line and never clone.
+    A restore creates `public.players` about 5% of the way in, so a killed restore, one still running in
+    another process, or a failed cleanup leaves a copy that passes a relation check. Only a copy that was
+    marked complete is reused; anything else returns False with one repair line and never clones.
     """
     monkeypatch.delenv("MADDEN_TEST_SOURCE_DB", raising=False)
-    calls = container(["postgres", "madden_test", "madden_mu2026"], players=b"f", exists=True)
+    calls = container(["postgres", "madden_test", "madden_mu2026"], players=b"t", exists=True)
     ok = conftest._ensure_test_database_provisioned()
     err = capsys.readouterr().err
     assert ok is False
     assert err.count("\n") == 1                         # ONE clear message
     assert "madden_test" in err                         # names the database
-    assert "players" in err                             # names what it is missing
+    assert "clone marker" in err                        # says what is missing
     assert "--recreate-test-db" in err                  # says what to do
     assert not any("pg_dump" in " ".join(c) for c in calls)   # nothing cloned behind their back
     assert conftest._TEST_DB_READY is False             # the rest of the run skips, not runs blind
 
 
-def test_an_existing_populated_clone_is_accepted_without_cloning(container, capsys, monkeypatch):
-    """The reuse path stays cheap: a test database that does carry players is ready at once, with no dump."""
+def test_a_marked_clone_that_lost_its_players_table_is_refused(container, capsys, monkeypatch):
+    """A marked database whose `players` table has gone is damaged, not ready."""
     monkeypatch.delenv("MADDEN_TEST_SOURCE_DB", raising=False)
-    calls = container(["postgres", "madden_test", "madden_mu2026"], players=b"t", exists=True)
+    container(["postgres", "madden_test", "madden_mu2026"], players=b"f", exists=True,
+              marker=b"mu-test-clone-complete source=madden_mu2026")
+    assert conftest._ensure_test_database_provisioned() is False
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "damaged" in err and "--recreate-test-db" in err
+
+
+def test_an_existing_marked_clone_is_accepted_without_cloning(container, capsys, monkeypatch):
+    """The reuse path stays cheap: a marked, complete test database is ready at once, with no dump."""
+    monkeypatch.delenv("MADDEN_TEST_SOURCE_DB", raising=False)
+    calls = container(["postgres", "madden_test", "madden_mu2026"], players=b"t", exists=True,
+                      marker=b"mu-test-clone-complete source=madden_mu2026")
     assert conftest._ensure_test_database_provisioned() is True
     assert capsys.readouterr().err == ""
     assert not any("pg_dump" in " ".join(c) for c in calls)
@@ -216,3 +245,38 @@ def test_a_clone_that_fails_after_creating_the_target_drops_it(container, capsys
     loads = [i for i, c in enumerate(calls) if "psql" in " ".join(c) and "-i" in c]
     assert len(drops) == 2 and len(loads) == 1
     assert drops[-1] > loads[0]                          # dropped after the failed restore
+
+
+def test_a_successful_clone_is_marked_complete_in_the_database_comment(container, capsys, monkeypatch):
+    """N1: the end of a clone writes the marker the reuse path requires, naming the source."""
+    monkeypatch.delenv("MADDEN_TEST_SOURCE_DB", raising=False)
+    calls = container(["postgres", "madden_test", "madden_mu2026"])
+    assert conftest._ensure_test_database_provisioned(recreate=True) is True
+    marks = [" ".join(c) for c in calls if "COMMENT ON DATABASE" in " ".join(c)]
+    assert len(marks) == 1
+    assert "mu-test-clone-complete source=madden_mu2026" in marks[0]
+    assert capsys.readouterr().err == ""
+
+
+def test_a_dump_cut_short_is_never_loaded(container, capsys, monkeypatch):
+    """N1: psql exits 0 at EOF, so a dump truncated before pg_dump's completion line would restore a part
+    and return success. It is refused before the restore, and the empty target is dropped."""
+    monkeypatch.delenv("MADDEN_TEST_SOURCE_DB", raising=False)
+    calls = container(["postgres", "madden_test", "madden_mu2026"], dump=b"-- dump\nCOPY public.players ...\n")
+    ok = conftest._ensure_test_database_provisioned(recreate=True)
+    err = capsys.readouterr().err
+    assert ok is False
+    assert err.count("\n") == 1
+    assert "incomplete" in err and "PostgreSQL database dump complete" in err
+    assert not any("psql" in " ".join(c) and "-i" in c for c in calls)   # nothing was restored
+    assert sum("DROP DATABASE IF EXISTS" in " ".join(c) for c in calls) == 2
+
+
+def test_the_clone_runs_under_an_advisory_lock(container, monkeypatch):
+    """N3: two provisioners must not drop, restore or mark the same copy at once."""
+    monkeypatch.delenv("MADDEN_TEST_SOURCE_DB", raising=False)
+    container(["postgres", "madden_test", "madden_mu2026"])
+    assert conftest._ensure_test_database_provisioned(recreate=True) is True
+    locks = [s for s in container.sql_calls if "pg_advisory_lock" in s]
+    assert len(locks) == 1
+    assert "madden_test" in locks[0]                     # the lock is per target database
