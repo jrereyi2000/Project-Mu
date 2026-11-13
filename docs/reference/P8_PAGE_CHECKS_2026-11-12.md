@@ -508,8 +508,9 @@ server:   not running
 ```
 
 `madden_mu2026` after the walk, unchanged from 22:46: `games` 272, `press_conferences` 32, `press_turns` 11,
-`press_hands` 8, `llm_usage` 343, `inbox_threads` 5, `controlled_personas` 1, `gm_trade_negotiations` 0. The live
-registry `data/franchises.json` was not written (`sha256 1769903a1db0…2cbf`, the same before and after). No save, no
+`press_hands` 8, `llm_usage` 343, `inbox_threads` 5, `controlled_personas` 1, `gm_trade_negotiations` 0. This session
+did not write the live registry: `data/franchises.json` read `sha256 1769903a1db0…2cbf` at 22:46 and at 23:02 (after
+the walk). It changed at 23:05 to `user_teams: []` by `orchestrator-2` (M-0988), which is not this walk. No save, no
 PC, no Madden.
 
 **Evidence** (git-ignored, `/tmp/opencode/p8-09-presser/`): `evidence.json` (part 1: podium → start → pick → No
