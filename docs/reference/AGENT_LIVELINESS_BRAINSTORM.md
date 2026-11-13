@@ -327,7 +327,7 @@ but the arm cannot be read as a voice test, and a voice re-read needs authored c
   mostly a length effect from having something concrete to say, not the fact gate opening up.
 - **On the coach side the gate is not raising the template share — it is editing true statements out.** All
   six coach turns keep their words under `_passing_sentences`; what gets dropped are real sentences the
-  checker misreads (§5.1.6). That is the opposite of §1.5's fear and worse in a quieter way: the coach sounds
+  checker misreads (§5.1.5). That is the opposite of §1.5's fear and worse in a quieter way: the coach sounds
   vaguer, not more canned.
 - Median 4.15 s, p95 **10.45 s**, max 17.75 s on a coach opener — over the 10 s inbox budget even on the
   production model, because these prompts are 59k–64k tokens.
@@ -353,7 +353,7 @@ device. Two caveats matter more than the score:
   week. A coach's continuity shows in his **answers** ("we said we'd fix the run defence — we did"), which
   this run could not test. The 0–3 on openers is therefore not evidence against presser memory; it is
   evidence that openers are the wrong place to look. The follow-up needs answer turns, which means a live
-  week-2 presser or the generated-transcript route (both cheap; see §5.1.6).
+  week-2 presser or the generated-transcript route (both cheap; see §5.1.7).
 
 #### 5.1.4 E2, measured (12 cases × 3 models; the p95 is the number that matters)
 
@@ -373,7 +373,7 @@ device. Two caveats matter more than the score:
 - The inbox prompts stay small (0.3–1.1k tokens), so the flagship *is* affordable there (~$0.0015 a call) —
   it just does not fit the clock.
 - The one inbox failure the flash and the flagship share (`inbox_lb_reject`) is the contract-gate defect in
-  §5.1.6, not the model: Muse passes it because it never used the phrase "final year".
+  §5.1.5, not the model: Muse passes it because it never used the phrase "final year".
 
 **JR's blind read** (twelve cases, three shuffled versions each, key withheld until he had picked all
 twelve):
@@ -418,24 +418,71 @@ a vague one. They matter more than the model or the history block:
 5. **The coach's own record is not on his sheet**, so "we're 2-0" is always rejected; and `"Give Maxx"` is
    read as a name.
 
-#### 5.1.6 What to do next, in order
+#### 5.1.6 The repetition JR heard is in the prompt, not the models
+
+JR's note after the reads: both sets were broadly good, but the same stock phrases kept coming back —
+"give credit to the other team", "that's on me". Measured over the 15 presser texts this run produced
+(9 cases × up to 3 models, the Gemini calibration included):
+
+| Phrase | Texts | Cases | Models |
+|---|---|---|---|
+| "that's on me" | 11 | **7 of 9** | all four |
+| "give credit / credit to" | 7 | 5 of 9 | all four |
+| "get back to work" | 9 | **7 of 9** | all four |
+| "look at the tape/film" | 9 | **7 of 9** | all four |
+
+Same phrases from every model, which points at the input. It is the input:
+
+- **`COACH_GUIDANCE` quotes the phrase.** It literally reads *"Take blame rarely and briefly, usually in a
+  loss when the room expects it (\"that's on me\"), then move on"* (`newsroom/press_agents.py:799-806`). The
+  model copies the example word for word — the same failure mode the brainstorm already flags for adjective
+  personas (§3.3): a sample in the prompt becomes the speaker's tic.
+- **`COACH_TASKS["OPENING"]` asks for "one thing you will look at"**, which comes out as "we'll look at the
+  tape".
+- **The transcript teaches it too.** In the answer cases the presser's own earlier answers are in the prompt,
+  and they already contain the phrase (Hafley's transcript has "that's on me" and "look at the tape";
+  Macdonald's has "give credit", "get back to work", "look at the tape"), so a coach imitates himself inside
+  one presser.
+- **Nothing removes it.** `gm_writer.check_style` bans filler and repeats for the GM path; **the coach path
+  has no style check at all** — `_validate_coach_reply` checks shape, word count and facts, never phrasing.
+  So the only thing standing between the guidance and the podium is the model's taste.
+
+The fix is the Agent Wire pattern, and it plugs into machinery the coach path already has (one retry, then
+sentence-trimming):
+
+1. **Stop quoting the sample.** Replace the parenthetical with the behaviour ("take the blame once, in a
+   loss, briefly, then move on") — never a phrase the model can lift.
+2. **Add a coach stock-phrase list** (`get back to work`, `look at the tape`, `that's on me`, `give credit
+   to`, `one game at a time`, `complementary football`) to the existing retry, as a `problems` entry.
+3. **Add the within-presser repetition rule** the GM writer already has: if the phrase is already in this
+   presser's transcript, reject it. That fixes the self-imitation without touching the prompt.
+4. Re-read six coach answers after the fix (one `tools.liveliness_experiment` run, ~$0.01) — the same
+   blind method, so the before/after is comparable.
+
+This is worth doing **before** the coach voice cards (E3): cards plus a stock-phrase list is the combination
+that made GM talks pass JR's read in P1-25, and cards without it would spend the authoring on tics.
+
+#### 5.1.7 What to do next, in order
 
 1. **Fix the five gate defects** (§5.1.5) as one builder batch, before any counterpart-memory or model
    work. Until they are fixed neither lever can show up in output — E1's history block and E2's flagship
    both lost to the checker, and JR's two favourite lines of twelve are lines it would delete.
-2. **Drop lever 5 as posed.** The flagship lost JR's read (3 firsts to the flash's 7) as well as the clock
+2. **De-stock the coach prompt** (§5.1.6): stop quoting "that's on me", ban the coach stock phrases in the
+   existing retry, and add the within-presser repetition rule the GM writer already has. Cheap, and it has
+   to land before E3's cards or the authoring will be spent on tics.
+3. **Drop lever 5 as posed.** The flagship lost JR's read (3 firsts to the flash's 7) as well as the clock
    (p95 13.2 s) and the price ($82–164/month at full press volume). The one thread left is the presser:
    Muse and the flagship both beat the flash on three coach answers — worth a proper E3-sized read on
    answer turns, not a routing change.
-3. **Lever 1 stays the plan, with a shape change**: the first unit is a *history → sheet-key adapter* (the
+4. **Lever 1 stays the plan, with a shape change**: the first unit is a *history → sheet-key adapter* (the
    facts the gate actually reads: player lines, asset entries), not a prompt block. The prompt block alone
    produced one callback in six cases — but it won all three GM cases, so the direction is right and the
    plumbing is what is missing.
-4. **A voice re-read of the GM arm needs authored cards** (§5.1.2); today those cases speak from
+5. **A voice re-read of the GM arm needs authored cards** (§5.1.2); today those cases speak from
    `template_card` tics. That is E3's work and it is the cheapest way to make any of this measurable as
    voice rather than substance.
 
-#### 5.1.7 Where everything is
+#### 5.1.8 Where everything is
 
 - Blind packets: `verify_output/liveliness_e1e2/packet_e1.md` (six cases, two shuffled versions) and
   `packet_e2.md` (twelve cases, three shuffled versions); their `KEY_*.json` files. Both reads are done and
@@ -467,9 +514,11 @@ relationships policy** (`personality/relationships.py` with coefficients); no pl
    **counterpart memory**: coach press history plus GM-to-team history plus owner and player expectations,
    with the history facts put on the sheet. That is the lever with the biggest structural gap. **E1 has since
    run (§5.1.3):** history produced 1 callback in 6 cases and no template-share change, and the gate — not the
-   prompt — is what eats the difference (§5.1.5). JR's blind read is the part still open.
+   prompt — is what eats the difference (§5.1.5). JR's read put history **3–0 on the GM cases** and 0–3
+   on presser openers (§5.1.3), so the direction holds and the plumbing is what is missing.
 3. **In parallel, author coach speech cards** (E3, then 32 cards for JR's read). It is the cheapest persona win
-   and copies a pattern JR has already approved.
+   and copies a pattern JR has already approved — but do the stock-phrase fix (§5.1.6) first, or the cards
+   will spend their distinctiveness on the same four phrases every model already reaches for.
 4. **Keep latency as a budget, not a project**, until E5 says otherwise. Finish P8-17's newsroom timeouts,
    because without a live week there is nothing to judge.
 5. **Decide separately** (JR): whether persistent stakes (lever 4) go through the relationships policy, which
@@ -480,11 +529,11 @@ relationships policy** (`personality/relationships.py` with coefficients); no pl
 
 ## 7. Where there is no evidence (say so before anyone builds)
 
-- Whether memory, any memory, improves JR's read of anything. The ablation now exists (§5.1); JR's read of
-  `packet_e1.md` is still open.
+- Whether memory, any memory, improves JR's read of anything. **Partly answered (§5.1.3):** history won
+  all three GM cases and lost all three presser openers, on one read of six cases.
 - Whether voice cards alone, without the mechanics fix, improved GM talks (confounded in P1-25).
-- How a flagship model *reads* on Mu's interactive prompts. Its latency is measured and fails the budget
-  (p95 13.2 s against 10 s, §5.1.4); JR's read of `packet_e2.md` is open.
+- How a flagship model *reads* on Mu's interactive prompts. **Answered (§5.1.4):** both are measured — its latency fails the budget
+  (p95 13.2 s against 10 s) and JR's blind read put it **behind** `glm-5.3-flash` (3 firsts to 7, §5.1.4).
 - Whether ≈ 8 s presser rounds feel slow.
 - Live press volume and cost once every presser runs weekly: **now measured** — $82–164/month for a flagship
   against $9–18 for `glm-5.3-flash` (§5.1.4).
