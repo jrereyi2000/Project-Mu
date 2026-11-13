@@ -74,6 +74,7 @@ class FakeMadden:
         self.screen, self.idx = None, 0
         self.go(screen)
         self.keys = []
+        self.calls = []                                # every driver command, for argv assertions
         self.moves = dict(DEFAULT_MOVES if moves is None else moves)
         self.interrupts = interrupts or {}          # (screen, key) -> [screens to show first]
         self.queue = []
@@ -91,6 +92,7 @@ class FakeMadden:
         return self.options[self.idx] if self.options else None
 
     def call(self, cmd):
+        self.calls.append(list(cmd))
         if cmd[0] == "look":
             out = cmd[cmd.index("--out") + 1]
             with open(out, "wb") as f:
@@ -928,3 +930,51 @@ def test_default_driver_is_lazy(monkeypatch, tmp_path):
     monkeypatch.setattr(pkg, "win", mod, raising=False)
     assert Pilot(CAT, tmp_path).driver is mod
     assert navigate.TITLE == "Madden NFL 27"
+
+
+# --------------------------------------------------- the in-game held press (JR, 2026-11-13)
+def test_an_in_game_press_is_a_held_press(tmp_path):
+    """In-game a Space TAP only moves the highlight; activation and the snap need a hold."""
+    fake = FakeMadden("GAME_PLAY_CALL")
+    pilot = Pilot(CAT, tmp_path, driver=fake, sleep=lambda s: None)
+    pilot.look()
+    pilot.press("select", _confirm=True)
+    key_cmd = [c for c in fake.calls if c[0] == "key"][-1]
+    assert key_cmd[key_cmd.index("--hold") + 1] == str(navigate.GAME_HOLD_S)
+    assert navigate.GAME_HOLD_S >= 0.35
+
+
+def test_a_menu_press_stays_a_tap(tmp_path):
+    fake = FakeMadden("HUB_GAMEDAY")
+    pilot = Pilot(CAT, tmp_path, driver=fake, sleep=lambda s: None)
+    pilot.look()
+    pilot.press("down")
+    key_cmd = [c for c in fake.calls if c[0] == "key"][-1]
+    assert key_cmd[key_cmd.index("--hold") + 1] == str(navigate.TAP_HOLD_S)
+
+
+def test_an_empty_ocr_frame_is_re_captured_not_believed(tmp_path):
+    """Windows OCR returns an empty word list at random; believing it reads a clear screen as UNKNOWN."""
+
+    class Flaky(FakeMadden):
+        def __init__(self):
+            super().__init__("HUB_WEEKLY")
+            self.looks = 0
+
+        def call(self, cmd):
+            if cmd[0] == "look":
+                self.looks += 1
+                if self.looks == 1:                    # the miss
+                    self.calls.append(list(cmd))
+                    out = cmd[cmd.index("--out") + 1]
+                    with open(out, "wb") as f:
+                        f.write(b"png")
+                    return {"ok": True, "png": out, "size": [2560, 1440], "words": []}
+            return super().call(cmd)
+
+    flaky = Flaky()
+    pilot = Pilot(CAT, tmp_path, driver=flaky, sleep=lambda s: None)
+    frame, screen = pilot.look()
+    assert screen == "HUB_WEEKLY"
+    assert flaky.looks == 2
+    assert [c for c in flaky.calls if c[0] == "look"][0][-1] == "--hash"   # the cheap fingerprint rides along

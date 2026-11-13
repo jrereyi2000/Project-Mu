@@ -1353,5 +1353,59 @@
         ]
       }
     }
+  ,
+"GAME_PLAY_MODES": {
+    "note": "2026-11-13 (halftime-v043): the sim's own play-mode chooser, opened with Q in the live sim view. Four rows: PLAY KEY MOMENTS / PLAY FULL GAME / PLAY ALL OFFENSE / PLAY ALL DEFENSE. PLAY ALL DEFENSE keeps the CPU on offence, so a half can be finished with no snap from the pilot. Appended last on purpose: frames this matches read as UNKNOWN before, so it shadows no existing screen.",
+    "any": [
+      "PLAY KEY MOMENTS",
+      "PLAY FULL GAME",
+      "PLAY ALL DEFENSE",
+      "PLAY ALL OFFENSE"
+    ],
+    "options": [
+      "PLAY KEY MOMENTS",
+      "PLAY FULL GAME",
+      "PLAY ALL OFFENSE",
+      "PLAY ALL DEFENSE"
+    ],
+    "confirm_ok": [
+      "PLAY ALL DEFENSE",
+      "PLAY FULL GAME"
+    ],
+    "never_select": [
+      "PLAY KEY MOMENTS",
+      "PLAY ALL OFFENSE"
+    ]
+  },
+"SIM_LIVE": {
+    "note": "2026-11-13 (halftime-v043): the animating super-sim view. Its footer prints JUMP TO NEXT PLAY and SPEED: FAST (Windows OCR drops the spaces: JUMPTONEXTPLAY) plus BACK OPTIONS; SELECT presses JUMP TO NEXT PLAY once. This is where a sim step is pressed while a play animates, so a coarse step must not be pressed from here (sim.sim_step_for); Q opens the play-mode chooser.",
+    "any": [
+      "JUMPTONEXTPLAY",
+      "JUMP TO NEXT PLAY"
+    ],
+    "all": [
+      "SPEED"
+    ],
+    "options": [
+      "JUMP TO NEXT PLAY"
+    ],
+    "confirm_ok": [
+      "JUMP TO NEXT PLAY"
+    ]
+  },
+"PENALTY": {
+    "note": "2026-11-13 (halftime-v043): a penalty announcement — the referee close-up with the FLAG banner, or an ACCEPT/DECLINE prompt. Pressing nothing here is safe; Space on the default label accepts it. Five delay-of-game flags at 0:02 froze the game clock, so a run that lands here repeatedly needs the sim's PLAY ALL DEFENSE rather than another snap.",
+    "any": [
+      "FLAG",
+      "DECLINE"
+    ],
+    "confirm_ok": [
+      "ACCEPT"
+    ],
+    "options": [
+      "ACCEPT",
+      "DECLINE"
+    ]
+  }
   }
 }

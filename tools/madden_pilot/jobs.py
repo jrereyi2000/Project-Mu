@@ -67,6 +67,7 @@ from pathlib import Path
 
 from tools.madden_pilot.navigate import ROOT, TITLE, Forbidden, PilotStop, Stuck, Unknown, same_option
 from tools.madden_pilot.screens import UNKNOWN, label_match, norm
+from tools.madden_pilot import sim
 
 DEFAULT_SAVES_DIR = "/mnt/c/Users/jrere/Documents/Madden NFL 27/saves/"
 TUNE_SAVE_PREFIX = "CAREER-TUNE-"
@@ -105,6 +106,11 @@ PRO_BOWL_WEEK = 22                 # Madden's no-game stop between the conferenc
 PRO_BOWL = "PRO_BOWL"              # a progression stop with no real NFL week and no mirror row
 
 # watch_game (VISUAL_MOD_CHECK_PLAN.md 2.5; the spike S-1 numbers are in the plan's 2.5a).
+MIDPLAY_PAUSE_RETRIES = 3          # pause menus re-opened after a mid-play pause (JR)
+DEAD_BALL_TIMEOUT = 30             # seconds to wait for the clock to settle
+SIM_STOP_BEFORE_S = 30             # JR: play-by-play from here, never a coarse sim
+HALFTIME_DRIVE_SIMS = 2           # the measured D2 recipe: two drives, guarded
+RECORD_MAX_S = 600                 # one capture may cover a whole halftime show
 WATCH_TARGETS = ("kickoff", "halftime", "supersim")   # what watch-game drives to
 # The ready marker's cue anchor per target, the name the mod-check driver waits for.
 WATCH_ANCHORS = {"kickoff": "kickoff", "halftime": "halftime_start", "supersim": "supersim_menu"}
@@ -1838,6 +1844,42 @@ def _write_ready(pilot, save, target, hold, clock, ready_token=None, started=Non
     (Path(pilot.run_dir) / READY_FILE).write_text(json.dumps(payload, indent=1, default=str))
 
 
+def _record_during_hold(pilot, record_seconds, hold_seconds):
+    """Start the chained capture just before the hold and hand back its thread and stop event.
+
+    The hold is the segment (it starts on the last play and runs through the show), so the capture
+    runs for at most `hold_seconds` and is stopped when the hold ends; `--record-seconds` may be
+    longer than the hold without keeping the game open. JR, 2026-11-13: without this a caller had
+    to hand-roll a recorder and lost the end of a three-minute halftime show.
+    """
+    if not record_seconds or getattr(pilot, "dry_run", False):
+        return None                       # a dry run touches no PC, so it records nothing
+    import threading
+
+    from tools.madden_pilot import capture
+
+    try:
+        seconds = int(record_seconds)
+    except (TypeError, ValueError):
+        pilot.stop(f"watch-game: --record-seconds must be a whole number, not {record_seconds!r}",
+                   Forbidden)
+    if not 1 <= seconds <= RECORD_MAX_S:
+        pilot.stop(f"watch-game: --record-seconds {seconds} is outside 1-{RECORD_MAX_S}", Forbidden)
+    stop = threading.Event()
+    box: dict = {}
+
+    def _run():
+        try:
+            box["result"] = capture.capture(Path(pilot.run_dir) / "clips", seconds=seconds,
+                                            should_stop=lambda index: stop.is_set())
+        except Exception as exc:                      # noqa: BLE001 - report it, never crash the job
+            box["result"] = {"error": f"{type(exc).__name__}: {exc}", "frames": 0}
+
+    thread = threading.Thread(target=_run, daemon=True, name="pilot-capture")
+    thread.start()
+    return {"thread": thread, "stop": stop, "box": box, "seconds": seconds}
+
+
 def _hold(pilot, seconds):
     """Press nothing for `seconds` and report the screen it ended on: the job's whole point.
 
@@ -1908,6 +1950,34 @@ def _pin_highlight(pilot, label):
                f"{seen}; not pressing Space", Stuck)
 
 
+def _wait_dead_ball(pilot, timeout=DEAD_BALL_TIMEOUT, poll=1.0):
+    """Resume play and press nothing until the clock reads the same twice: the ball is dead.
+
+    The one thing that must NOT happen here is a football key press. A running clock is a live
+    play, and the pause menu's absence of SUPER SIM is how we know we paused inside it (JR).
+    Returns the screen it settled on; a clock that never settles is not fatal — the caller
+    re-pauses and the retry decides.
+    """
+    frame, screen = pilot.look()
+    if screen == "PAUSE_MENU":
+        _pin_highlight(pilot, "RESUME")
+        pilot.confirm_on("PAUSE_MENU", "RESUME", wait=2.0)
+        frame, screen = pilot.look()
+    end = pilot.clock() + timeout
+    before = read_game_clock(frame)
+    while pilot.clock() < end:
+        if sim.ocr_looks_empty(frame):
+            frame, screen = pilot.look()
+            continue
+        pilot.sleep(poll)
+        frame, screen = pilot.look()
+        after = read_game_clock(frame)
+        if sim.clock_stable(before, after):
+            return screen
+        before = after
+    return screen
+
+
 def _supersim_menu(pilot, timeout=SUPERSIM_TIMEOUT):
     """Stand on SUPERSIM_MENU: Escape pauses, then the pause menu's sixth item opens supersim.
 
@@ -1932,6 +2002,18 @@ def _supersim_menu(pilot, timeout=SUPERSIM_TIMEOUT):
     else:
         pilot.stop(f"watch-game: {screen} is neither the game, the pause menu nor the supersim screen; "
                    f"no route is catalogued from it", Stuck)
+    for attempt in range(MIDPLAY_PAUSE_RETRIES + 1):
+        # JR (2026-11-13): SUPER SIM only exists BETWEEN plays, so a pause menu without the row
+        # means the pause landed during one. Resume, wait for that play to end, pause again —
+        # never hunt for the row in a mid-play menu, and never press a football key to fix it.
+        if not sim.paused_mid_play(pilot.frame):
+            break
+        if attempt == MIDPLAY_PAUSE_RETRIES:
+            pilot.stop("watch-game: the pause menu has no SUPER SIM row after "
+                       f"{attempt + 1} resumes; the sim only opens between plays", Stuck)
+        _wait_dead_ball(pilot)
+        pilot.press("esc", wait=2.5)
+        frame, screen = wait_known(pilot, ["PAUSE_MENU"], PAUSE_TIMEOUT, poll=1.0, what="the pause menu")
     _pin_highlight(pilot, "SUPER")               # RESUME + 5 Downs (S-1's list)
     pilot.confirm_on("PAUSE_MENU", "SUPER", wait=2.5)
     frame, screen = wait_known(pilot, ["SUPERSIM_MENU", "SUPERSIM_JUMP_FORWARD"], timeout, poll=1.0,
@@ -2002,6 +2084,38 @@ def _take_one_snap(pilot):
     pilot.press("select", _confirm=True, wait=1.0)     # the snap
 
 
+def sim_to(pilot, quarter, stop_before_s=SIM_STOP_BEFORE_S, progress=None):
+    """Press the sim, one step at a time, until the clock is inside `stop_before_s` of `quarter`.
+
+    Returns ``(frame, clock, screen)`` with the run standing in the sim, ready for the caller to
+    leave it and take the last snap in live play. Coarse steps (`CHANGE OF POSSESSION`) are only
+    pressed while `sim.sim_step_for` calls the state "coarse"; inside the last minute it is one
+    play per press, and at `stop_before_s` it stops.
+
+    A step that crosses the quarter **stops the run**: the broadcast segment that lived at the
+    boundary was skipped, so the run cannot answer for it (JR, 2026-11-13 — a sim crossing Q2
+    never plays the halftime show, measured five times).
+    """
+    while True:
+        frame, screen = pilot.look()
+        clock = read_game_clock(frame)
+        step = sim.sim_step_for(clock, quarter, stop_before_s)
+        if step == "stop":
+            return frame, clock, screen
+        before = clock
+        if step == "coarse":
+            _supersim_jump(pilot, "CHANGE OF POSSESSION")
+        else:
+            _supersim_press(pilot, "JUMP TO NEXT PLAY", timeout=SUPERSIM_PLAY_TIMEOUT)
+        after = read_game_clock(pilot.look()[0])
+        if before and after and int(after["quarter"]) != int(before["quarter"]):
+            pilot.stop(f"watch-game: a sim ran from Q{before['quarter']} {before['seconds']}s into "
+                       f"Q{after['quarter']} {after['seconds']}s — the boundary was crossed, so any "
+                       f"segment that plays there was skipped and this run cannot answer for it", Stuck)
+        if progress is not None:
+            progress.update(sim_clock=after)
+
+
 def _to_halftime(pilot, progress):
     """D2's recipe (JR, spike S-1): supersim Q1's end, sim Q2 by play, resume under 20 s.
 
@@ -2013,8 +2127,14 @@ def _to_halftime(pilot, progress):
     ready marker and holds after this returns, so recording is synchronized with the hold.
     """
     _supersim_jump(pilot, "NEXT QUARTER")              # Q1's end: stops at the start of Q2
-    frame, _ = _supersim_jump(pilot, "CHANGE OF POSSESSION")     # one drive
-    frame, _ = _supersim_jump(pilot, "CHANGE OF POSSESSION")
+    # A CHANGE OF POSSESSION sims a whole drive and can run through the half, and a sim that
+    # crosses Q2 never plays the show. Only take the two measured drives while the clock is far
+    # enough from the boundary to be safe (sim_step_for: coarse only outside the last minute).
+    frame, _ = pilot.look()
+    for _ in range(HALFTIME_DRIVE_SIMS):
+        if sim.sim_step_for(read_game_clock(pilot.frame), 2) != "coarse":
+            break
+        frame, _ = _supersim_jump(pilot, "CHANGE OF POSSESSION")     # one drive
     presses, blind = 0, 0
     while True:
         clock = read_game_clock(frame)
@@ -2226,7 +2346,7 @@ def _leave_franchise(pilot, save):
 
 @job("watch-game")
 def watch_game(pilot, save=None, franchise=None, to="kickoff", hold_seconds=60, pack=None, watcher=None,
-               folder=None, progress=None, quit=True, ready_token=None):
+               folder=None, progress=None, quit=True, ready_token=None, record_seconds=None):
     """Start a CAREER-TUNE-* season game, then hold still while a caller records the screen.
 
     The one pilot job allowed to start a game (VISUAL_MOD_CHECK_PLAN.md 2.5). `to="kickoff"`
@@ -2301,7 +2421,14 @@ def watch_game(pilot, save=None, franchise=None, to="kickoff", hold_seconds=60, 
         route = "supersim"
     _write_ready(pilot, save, target, hold, clock, ready_token=ready_token,
                  started=progress.get("started"))
+    recorded = _record_during_hold(pilot, record_seconds, hold)
     screen = _hold(pilot, hold)
+    take = None
+    if recorded is not None:
+        recorded["stop"].set()                        # the hold is over: the segment is over
+        recorded["thread"].join(timeout=60)
+        take = recorded["box"].get("result")
+        progress.update(record=take)
     progress.update(route=route, end_screen=screen, clock=clock)
     leaving = {"quit": False, "end_screen": screen}
     if quit:
@@ -2309,7 +2436,7 @@ def watch_game(pilot, save=None, franchise=None, to="kickoff", hold_seconds=60, 
     after = {"save": _mtime(save_path), "autosave": _mtime(auto_path)}
     written = {k: (after[k] is not None and after[k] != before[k]) for k in after}
     return {"status": "ok", "save": save, "franchise": pilot.loaded_franchise, "to": target,
-            "route": route, "hold_seconds": hold, "pack": pack, "clock": clock,
+            "route": route, "hold_seconds": hold, "pack": pack, "clock": clock, "record": take,
             "save_path": str(save_path), "autosave_path": str(auto_path),
             "written": written, "autosave_written": written["autosave"],
             "park_recovery": recovered, **leaving}

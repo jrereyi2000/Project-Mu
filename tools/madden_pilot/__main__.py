@@ -441,6 +441,10 @@ def build_parser():
     s.add_argument("--franchise", help="the TUNE-* franchise already loaded: watch it in place")
     s.add_argument("--no-quit", action="store_true", help="leave the game/franchise open afterwards")
     s.add_argument("--ready-token", help="the mod-check driver's per-job ready-marker token")
+    s.add_argument("--record-seconds", type=int,
+                   help="record the hold (and so the segment it covers) with capture.capture, 1-"
+                        f"{jobs.RECORD_MAX_S} s: started before the hold and stopped when it ends, "
+                        "so it may be longer than --hold-seconds")
     s = sub.add_parser("boot-game", parents=[common],
                        help="launch Madden and boot to the user's pregame/kickoff, then hand JR the controls")
     s.add_argument("--save", required=True)
@@ -617,7 +621,8 @@ def _run(args, run_dir, catalog, fmt, out):
             watcher = lambda: False  # noqa: E731
         result = jobs.watch_game(pilot, save=args.save, franchise=args.franchise, to=args.to,
                                  hold_seconds=args.hold_seconds, pack=args.pack, watcher=watcher,
-                                 quit=not args.no_quit, ready_token=args.ready_token)
+                                 quit=not args.no_quit, ready_token=args.ready_token,
+                                 record_seconds=args.record_seconds)
     elif args.job == "boot-game":
         watcher = jobs.watcher_running
         kw = {}

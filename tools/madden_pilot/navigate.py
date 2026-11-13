@@ -26,10 +26,20 @@ from collections import deque
 from pathlib import Path
 
 from tools.madden_pilot.screens import UNKNOWN, Frame, border_highlight, classify, label_match, norm
+from tools.madden_pilot import sim
 
 ROOT = Path(__file__).resolve().parents[2]
 TITLE = "Madden NFL 27"
 TUNE_PREFIX = "TUNE-"
+
+# JR (2026-11-13): in-game a Space TAP only moves the highlight; activation and the snap need a
+# HELD press (0.4 s measured). Out of game the 0.08 s tap is right, so the default follows
+# the screen. OCR_RETRIES covers Windows OCR returning an empty word list at random.
+GAME_HOLD_S = 0.4
+TAP_HOLD_S = 0.08
+OCR_RETRIES = 2
+GAME_STATE_SCREENS = ("GAME_PREGAME_READY", "GAME_KICKOFF", "GAME_KICKOFF_RECEIVE",
+                      "GAME_PLAY_CALL", "PAUSE_MENU", "SUPERSIM_MENU", "SUPERSIM_JUMP_FORWARD")
 
 
 def same_option(one, other):
@@ -137,10 +147,21 @@ class Pilot:
         self.step += 1
         steps = self.run_dir / "steps"
         out_png = steps / f"{self.step:04d}_look.png"
-        out = self._call(["look", "--title", self.title, "--out", str(out_png), "--ocr"])
-        # the driver echoes the path it wrote, possibly in Windows form; prefer the WSL path asked for
-        png_path = str(out_png) if out_png.exists() else (out.get("png") or str(out_png))
-        frame = Frame(png_path, out.get("words", []), out.get("lines"), out.get("size"))
+        # `--hash` comes back in the same call (a resize, no extra driver run): the pilot compares
+        # frame hashes to know the picture changed, where OCR would cost a second per frame.
+        for attempt in range(OCR_RETRIES + 1):
+            out = self._call(["look", "--title", self.title, "--out", str(out_png), "--ocr", "--hash"])
+            # the driver echoes the path it wrote, possibly in Windows form; prefer the WSL path asked for
+            png_path = str(out_png) if out_png.exists() else (out.get("png") or str(out_png))
+            frame = Frame(png_path, out.get("words", []), out.get("lines"), out.get("size"))
+            frame.hash = out.get("hash")
+            # Windows OCR returns an empty word list at random. Classifying that frame reads a
+            # screen that plainly shows its labels as UNKNOWN — it stopped `watch-game --to
+            # halftime` twice on 2026-11-13 — so an empty read is re-captured, not believed.
+            if not sim.ocr_looks_empty(frame):
+                break
+            if attempt < OCR_RETRIES:
+                time.sleep(0.2)
         screen = classify(frame, self.catalog)
         png = Path(frame.png)
         dst = steps / f"{self.step:04d}_{screen}.png"
@@ -155,7 +176,8 @@ class Pilot:
                 pass
         (steps / f"{self.step:04d}_{screen}.json").write_text(json.dumps(
             {"step": self.step, "screen": screen, "png": frame.png, "lines": frame.lines,
-             "words": frame.words, "loaded_franchise": self.loaded_franchise}, indent=1))
+             "words": frame.words, "hash": getattr(frame, "hash", None),
+             "loaded_franchise": self.loaded_franchise}, indent=1))
         if screen != self.screen:
             opts = self.spec(screen).get("options") or []
             default = self.spec(screen).get("default")
@@ -172,11 +194,18 @@ class Pilot:
                 self.stop(f"forbidden screen {screen}", Forbidden)
         return frame, screen
 
-    def press(self, key, hold=0.08, wait=0.6, times=1, _confirm=False):
+    def press(self, key, hold=None, wait=0.6, times=1, _confirm=False):
         """Press a logical or raw key. Refuses Space outside confirm_on and the current
-        screen's forbidden_keys (a Forbidden stop)."""
+        screen's forbidden_keys (a Forbidden stop).
+
+        `hold` defaults by screen: `GAME_HOLD_S` (0.4 s) on the in-game screens, where a tap only
+        moves the highlight and never activates a row or snaps the ball (JR, 2026-11-13), and the
+        0.08 s tap everywhere else.
+        """
         if self.screen is None:
             self.look()
+        if hold is None:
+            hold = GAME_HOLD_S if self.screen in GAME_STATE_SCREENS else TAP_HOLD_S
         name = self.key_name(key)
         spec = self.spec()
         banned = {self.key_name(k).lower() for k in spec.get("forbidden_keys", [])}

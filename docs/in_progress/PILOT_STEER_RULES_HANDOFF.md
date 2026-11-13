@@ -8,9 +8,25 @@ rules can be decided **without the model in the loop**, and which of those still
 `4d981acf` — the 600 s capture (`win_agent.MAX_RECORD_S`, the per-command `win.call` timeout,
 `spike.MAX_RECORD_S`, `tools/madden_pilot/capture.py`).
 
-**Not landed, because the files are `build-pilot-step-advance`'s live claim:** everything below.
-Each item names the file, the rule it removes from the model's job, a patch shape and the test
-that should fail on the parent.
+**Then landed too (2026-11-13, on JR's word — `build-pilot-step-advance` had no live session, so
+its claim was taken over):** every item below is now in the pilot, with the tests named under each.
+The section text is kept as the record of *why* each rule exists, and as the checklist an auditor
+should read them against. Board: M-1212 (the sha).
+- held press `0.4 s` in `navigate.Pilot.press` (by screen) — `tests/test_madden_pilot_nav.py`;
+- the empty-OCR re-capture in `look` (twice) — same file;
+- `jobs._wait_dead_ball` + the `_supersim_menu` mid-play retry — `tests/test_madden_pilot_steer_wiring.py`;
+- `jobs.sim_to(quarter, stop_before_s=30)` with the crossing stop, and the guarded two-drive
+  `_to_halftime` — same file;
+- `watch-game --record-seconds N` through `capture.capture` (`_record_during_hold`) — same file;
+- `catalog.json`: `GAME_PLAY_MODES`, `SIM_LIVE`, `PENALTY`, appended last so nothing is shadowed —
+  `tests/test_madden_pilot_nav.py`;
+- `MADDEN_PILOT.md`: the 1–600 s record row, the driver/nav row updates, `--record-seconds`, and
+  §5.2 "Steering inside a game" pointing at `/steer`.
+
+The stall recovery (item 5) landed as the **catalog entry + rule**, not as an automatic
+`PLAY ALL DEFENSE` press: the sim's own `Q` menu is one key away, the choice of mode is the
+steering model's, and pressing it unasked would be the kind of football decision the pilot does
+not take. That is the one place this batch deliberately stopped short.
 
 The rule of thumb this follows: **code owns what is true of one frame** (which menu, whose ball,
 which speed, is the clock readable) **and what is mechanically irreversible** (a tap that does
