@@ -77,6 +77,7 @@ MU_MADDEN_GAME_DIR='C:\Program Files\EA Games\Madden NFL 27' MU_HARNESS_METADATA
 #   every block is Oodle (type 0x11); decoded length equals the metadata's original_size, every asset
 
 # 4. parse through MMC's EbxReader (6 s; MU_HARNESS_NO_INDEX skips the index the parse does not need)
+WSLENV=MU_MADDEN_GAME_DIR:MU_HARNESS_NO_INDEX \
 MU_MADDEN_GAME_DIR='C:\Program Files\EA Games\Madden NFL 27' MU_HARNESS_NO_INDEX=1 \
   MmcHarness.exe parse-batch applied_decoded.tsv applied_parsed
 # {"ok":true,...,"count":190,"parsed":190}   both sides
