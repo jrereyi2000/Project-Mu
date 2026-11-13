@@ -280,3 +280,38 @@ def test_the_clone_runs_under_an_advisory_lock(container, monkeypatch):
     locks = [s for s in container.sql_calls if "pg_advisory_lock" in s]
     assert len(locks) == 1
     assert "madden_test" in locks[0]                     # the lock is per target database
+
+
+def test_a_live_database_name_is_refused_before_anything_is_run(container, capsys, monkeypatch):
+    """N2: MADDEN_TEST_DB_NAME goes into DROP DATABASE, so anything but madden_test/mu_scratch_* is
+    refused up front — `madden_mu2026` would otherwise be dropped, destroying the live franchise."""
+    monkeypatch.delenv("MADDEN_TEST_SOURCE_DB", raising=False)
+    calls = container(["postgres", "madden_mu2026"])
+    monkeypatch.setattr(conftest, "TEST_DB_NAME", "madden_mu2026")
+    ok = conftest._ensure_test_database_provisioned(recreate=True)
+    err = capsys.readouterr().err
+    assert ok is False
+    assert err.count("\n") == 1
+    assert "madden_mu2026" in err and "refusing" in err
+    assert calls == []                                   # no DROP, CREATE, dump or psql at all
+    assert conftest._TEST_DB_READY is False
+
+
+def test_a_target_that_is_also_the_source_is_refused_before_the_drop(container, capsys, monkeypatch):
+    """N2: cloning a database onto itself would destroy the source; it is refused before the DROP."""
+    monkeypatch.setenv("MADDEN_TEST_SOURCE_DB", "mu_scratch_same")
+    calls = container(["postgres", "mu_scratch_same"])
+    monkeypatch.setattr(conftest, "TEST_DB_NAME", "mu_scratch_same")
+    assert conftest._ensure_test_database_provisioned(recreate=True) is False
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "from itself" in err
+    assert not any("DROP DATABASE" in " ".join(c) for c in calls)
+
+
+def test_a_scratch_database_name_is_allowed(container, capsys, monkeypatch):
+    """The guard passes the names tests are supposed to use: an explicit mu_scratch_* target."""
+    monkeypatch.delenv("MADDEN_TEST_SOURCE_DB", raising=False)
+    calls = container(["postgres", "madden_mu2026"])
+    monkeypatch.setattr(conftest, "TEST_DB_NAME", "mu_scratch_ok")
+    assert conftest._ensure_test_database_provisioned(recreate=True) is True
+    assert any('DROP DATABASE IF EXISTS "mu_scratch_ok"' in " ".join(c) for c in calls)

@@ -103,8 +103,9 @@ def _check_connection_allowed(conninfo: str, kwargs: dict) -> None:
     dbname = _extract_dbname(conninfo, kwargs)
 
     # 1. Absolute ban on connecting to the live databases: legacy 'madden', the frozen 'madden_2036' archive, and
-    #    every franchise database (madden_<slug>, db/franchises.py); only madden_test is open to tests
-    if dbname == "madden" or (dbname.startswith("madden_") and dbname != TEST_DB_NAME):
+    #    every franchise database (madden_<slug>, db/franchises.py); only the test database is open to tests —
+    #    and only when its name is a permitted test name, so a mis-set MADDEN_TEST_DB_NAME cannot reach a live DB
+    if dbname == "madden" or (dbname.startswith("madden_") and not _allowed_test_db_name(dbname)):
         item_name = _CURRENT_ITEM.nodeid if _CURRENT_ITEM is not None else "<collection/import>"
         raise LiveDatabaseAccessForbiddenError(
             f"[{item_name}] Attempted connection to live database {dbname!r} ({conninfo!r}) "
@@ -208,6 +209,16 @@ def _diagnostic(output: bytes, default: str = "no output") -> str:
     return default
 
 
+def _allowed_test_db_name(name: str) -> bool:
+    """True for the shared test database or an explicit `mu_scratch_*` one.
+
+    The name is dropped, created and interpolated into SQL, so anything else is refused before any
+    statement runs. In particular `MADDEN_TEST_DB_NAME=madden_mu2026` must never reach a DROP.
+    """
+    name = name or ""
+    return bool(_DB_NAME_RE.match(name)) and (name == "madden_test" or name.startswith("mu_scratch_"))
+
+
 def _test_database_has_players(database: str | None = None):
     """True/False whether a database carries the clone's required `players` relation, None if unaskable."""
     database = database or TEST_DB_NAME
@@ -292,6 +303,11 @@ def _ensure_test_database_provisioned(recreate: bool = False) -> bool:
     global _TEST_DB_READY
     if _TEST_DB_READY is not None and not recreate:
         return _TEST_DB_READY
+    if not _allowed_test_db_name(TEST_DB_NAME):
+        return _provision_failed(
+            f"refusing to use '{TEST_DB_NAME}' as the integration test database: only 'madden_test' or a "
+            f"'mu_scratch_*' name of a-z, 0-9 and _ may be dropped or created, and nothing has been run"
+        )
     with _clone_lock(TEST_DB_NAME):
         return _provision_test_database(recreate)
 
