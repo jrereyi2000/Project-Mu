@@ -1,0 +1,589 @@
+"""Offline tests for the Tier T build runner, manifest and QA (`CYBERFACE_TIER_T_PLAN.md` U4 / §2.6).
+
+Covered:
+- `load_cohort` rejects every malformed shape with the field named, and resolves a relative
+  headshot against the cohort file's folder;
+- the asset name is `pipeline/teleport_appearance.asset_name`'s format (`LastFirst_<pgid>`);
+- `plan_matches` fills a missing base deterministically, keeps a reviewed pick and never mutates
+  the input;
+- `paint` records a failed player and carries on, and writes the successful PNG + hash;
+- `build` with a fake harness records the duplicate's resource list in the manifest, uses the
+  `_color` resource for the import and exports one mod;
+- a bad `new_asset`/folder is a failed row, not a crash;
+- `build --dry-run` prints a plan, writes no manifest and calls no harness;
+- a harness error naming an unknown command becomes `FacescanHarnessMissing` mentioning U1;
+- `save` refuses a non-`CAREER-TUNE-*` save and writes exactly one `PLYR_ASSETNAME` per player;
+- `check` scores the screenshots it has and lists the players still owed one;
+- the manifest round-trips and keeps a failed player with his error.
+
+No network, no database, no PC, no real save, no model. The painter runs on synthetic 256²
+images (the warp test's fixtures at a smaller size) so the whole file stays fast.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import struct
+import subprocess
+import sys
+import zlib
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from headshots.facescan import cohort as cohort_lib
+from headshots.facescan import manifest as manifest_lib
+from headshots.facescan.base_heads import FacescanHarnessMissing
+from tools import facescan_build as build_cli
+
+ROOT = Path(__file__).resolve().parents[1]
+TEXTURE = 256
+HEADSHOT = 256
+
+
+# --- fixtures -------------------------------------------------------------------------------------
+
+def _png(path: Path, width: int = 32, height: int = 32, rgb=(200, 40, 40)) -> Path:
+    raw = b"".join(b"\x00" + bytes(rgb) * width for _ in range(height))
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw, 9))
+        + chunk(b"IEND", b"")
+    )
+    return path
+
+
+def _png_size(path: Path) -> tuple[int, int]:
+    head = path.read_bytes()[:24]
+    assert head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR"
+    width, height = struct.unpack(">II", head[16:24])
+    return width, height
+
+
+def _ibiug68(cx: float, cy: float, width: float, height: float) -> np.ndarray:
+    """A plausible 68-point iBUG layout (the shape `tests/test_facescan_warp.py` uses)."""
+    points = np.zeros((68, 2), dtype=np.float64)
+    for i in range(17):
+        t = (i - 8) / 8.0
+        points[i] = (cx + 0.5 * width * t, cy - 0.15 * height + 0.60 * height * (1.0 - t * t))
+    for i in range(5):
+        u = i / 4.0
+        points[17 + i] = (cx - (0.34 - 0.20 * u) * width, cy - (0.30 + 0.05 * np.sin(np.pi * u)) * height)
+        points[22 + i] = (cx + (0.14 + 0.20 * u) * width, cy - (0.35 - 0.05 * np.sin(np.pi * u)) * height)
+    for i in range(4):
+        u = i / 3.0
+        points[27 + i] = (cx, cy - (0.22 - 0.32 * u) * height)
+    points[31] = (cx - 0.10 * width, cy + 0.12 * height)
+    points[32] = (cx - 0.05 * width, cy + 0.14 * height)
+    points[33] = (cx, cy + 0.15 * height)
+    points[34] = (cx + 0.05 * width, cy + 0.14 * height)
+    points[35] = (cx + 0.10 * width, cy + 0.12 * height)
+    shape = np.array([[-1.0, 0.0], [-0.5, -1.0], [0.5, -1.0], [1.0, 0.0], [0.5, 1.0], [-0.5, 1.0]])
+    for side, centre_x in ((-1.0, cx - 0.22 * width), (1.0, cx + 0.22 * width)):
+        for i, (dx, dy) in enumerate(shape):
+            index = 36 + i if side < 0 else 42 + i
+            points[index] = (centre_x + dx * 0.08 * width, cy - 0.06 * height + dy * 0.04 * height)
+    for i in range(12):
+        angle = np.pi + 2.0 * np.pi * i / 12.0
+        points[48 + i] = (cx + np.cos(angle) * 0.16 * width, cy + 0.30 * height + np.sin(angle) * 0.09 * height)
+    for i in range(8):
+        angle = np.pi + 2.0 * np.pi * i / 8.0
+        points[60 + i] = (cx + np.cos(angle) * 0.10 * width, cy + 0.30 * height + np.sin(angle) * 0.05 * height)
+    return points
+
+
+def _base_landmarks(size: int = TEXTURE) -> dict:
+    """The canonical UV layout: 68 points plus the ears the point set cannot carry."""
+    return {
+        "size": size,
+        "points": _ibiug68(0.5 * size, 0.37 * size, 0.49 * size, 0.73 * size).tolist(),
+        "regions": {
+            "left_ear": [[0.205 * size, 0.34 * size], [0.264 * size, 0.34 * size],
+                         [0.264 * size, 0.48 * size], [0.205 * size, 0.48 * size]],
+            "right_ear": [[0.736 * size, 0.34 * size], [0.795 * size, 0.34 * size],
+                          [0.795 * size, 0.48 * size], [0.736 * size, 0.48 * size]],
+        },
+        "neck_band": [0.82, 1.0],
+    }
+
+
+def _headshot_landmarks(size: int = HEADSHOT) -> dict:
+    return {"size": size, "points": _ibiug68(0.5 * size, 0.47 * size, 0.55 * size, 0.68 * size).tolist()}
+
+
+def _headshot(path: Path, with_landmarks: bool = True, rgb=(212, 168, 140)) -> Path:
+    _png(path, HEADSHOT, HEADSHOT, rgb)
+    if with_landmarks:
+        path.with_name(path.stem + ".landmarks.json").write_text(
+            json.dumps(_headshot_landmarks()), encoding="utf-8"
+        )
+    return path
+
+
+def _library(root: Path, assets=("gen_2_N_N_001",), size: int = TEXTURE) -> dict:
+    heads = []
+    for asset in assets:
+        folder = root / asset
+        folder.mkdir(parents=True, exist_ok=True)
+        _png(folder / "color.png", size, size, (150, 108, 86))
+        (folder / "landmarks.json").write_text(json.dumps(_base_landmarks(size)), encoding="utf-8")
+        heads.append({
+            "asset": asset,
+            "folder": f"content/characters/player/players/{asset[0].lower()}/{asset}",
+            "letter": asset[0].lower(),
+            "tone": 2,
+            "hair": "B",
+            "facial_hair": "N",
+            "color_png": f"{asset}/color.png",
+            "width": size,
+            "height": size,
+            "has_normal": False,
+            "mesh_fbx": None,
+        })
+    index = {"version": 1, "root": str(root), "count": len(heads), "heads": heads}
+    (root / "index.json").write_text(json.dumps(index), encoding="utf-8")
+    return index
+
+
+def _cohort(tmp_path: Path, players, save="CAREER-TUNE-TEST", name="pilot") -> Path:
+    path = tmp_path / "cohorts" / f"{name}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"save": save, "players": players}), encoding="utf-8")
+    return path
+
+
+def _player(player_id: int, name: str, headshot: Path, base_asset: str | None = None) -> dict:
+    row = {"player_id": player_id, "name": name, "headshot": str(headshot)}
+    if base_asset:
+        row["base_asset"] = base_asset
+    return row
+
+
+def _painted_row(player_id: int, asset: str, base: str, png: Path, ok: bool = True,
+                 error: str | None = None) -> dict:
+    return {
+        "player_id": player_id,
+        "asset_name": asset,
+        "base_asset": base,
+        "color_png": str(png),
+        "png_sha256": "a" * 64,
+        "mod": None,
+        "resources": None,
+        "ok": ok,
+        "error": error,
+    }
+
+
+# --- cohort ---------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("payload, needle", [
+    ({}, "'save'"),
+    ({"save": "CAREER-TUNE-T", "players": {}}, "'players' must be a list"),
+    ({"save": "CAREER-TUNE-T", "players": []}, "no players"),
+    ({"save": "CAREER-TUNE-T", "players": [{"name": "A B", "headshot": "x.png"}]}, "player_id"),
+    ({"save": "CAREER-TUNE-T", "players": [{"player_id": 1, "headshot": "x.png"}]}, "name"),
+    ({"save": "CAREER-TUNE-T", "players": [{"player_id": 1, "name": "A B"}]}, "headshot"),
+    ({"save": "CAREER-TUNE-T", "players": [
+        {"player_id": 1, "name": "A B", "headshot": "x.png"},
+        {"player_id": 1, "name": "C D", "headshot": "y.png"},
+    ]}, "twice"),
+    ({"save": "CAREER-TUNE-T", "players": [
+        {"player_id": 1, "pgid": 9, "name": "A B", "headshot": "x.png"},
+        {"player_id": 2, "pgid": 9, "name": "C D", "headshot": "y.png"},
+    ]}, "pgid 9 appears twice"),
+])
+def test_load_cohort_rejects_bad_shapes(tmp_path, payload, needle):
+    path = tmp_path / "bad.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(cohort_lib.CohortError) as info:
+        cohort_lib.load_cohort(path)
+    assert needle in str(info.value)
+
+
+def test_load_cohort_rejects_bad_json_and_missing_file(tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json", encoding="utf-8")
+    with pytest.raises(cohort_lib.CohortError):
+        cohort_lib.load_cohort(bad)
+    with pytest.raises(cohort_lib.CohortError):
+        cohort_lib.load_cohort(tmp_path / "absent.json")
+
+
+def test_load_cohort_resolves_a_relative_headshot(tmp_path):
+    path = _cohort(tmp_path, [{"player_id": 7, "name": "A B", "headshot": "heads/7.png"}])
+    cohort = cohort_lib.load_cohort(path)
+    assert cohort["save"] == "CAREER-TUNE-TEST"
+    assert cohort["players"][0]["headshot"] == str(path.parent / "heads" / "7.png")
+    assert cohort["players"][0]["base_asset"] is None
+
+
+def test_asset_name_is_the_teleport_convention():
+    assert cohort_lib.teleport_asset_name("Keith", "Abney", "16233") == "AbneyKeith_16233"
+    assert cohort_lib.teleport_asset_name("Keith", "Abney II", "16233") == "AbneyIIKeith_16233"
+    assert cohort_lib.teleport_asset_name("Jean-Luc", "O'Neil", 7) == "ONeilJeanLuc_7"
+    assert len(cohort_lib.teleport_asset_name("A" * 20, "B" * 20, 1).split("_")[0]) == 30
+    assert cohort_lib.split_player_name("Keith Abney II") == ("Keith", "Abney II")
+    assert cohort_lib.player_asset_name({"player_id": 5, "name": "Dante Moore"}) == "MooreDante_5"
+    assert cohort_lib.player_asset_name(
+        {"player_id": 5, "name": "Dante Moore", "asset_name": "HandMade_5"}
+    ) == "HandMade_5"
+
+
+def test_plan_matches_fills_the_base_deterministically(tmp_path):
+    headshot = _png(tmp_path / "hs.png")
+    index = {"heads": [{"asset": "gen_2_N_N_001", "tone": 2}]}
+    calls: list[str] = []
+
+    def choose(player, headshot_path, library):
+        calls.append(player["name"])
+        assert Path(headshot_path).is_file()
+        return {"asset": "gen_2_N_N_001", "score": 0.9, "reasons": ["tone 2"]}
+
+    cohort = {"save": "CAREER-TUNE-T", "players": [
+        {"player_id": 101, "name": "Keith Abney", "headshot": str(headshot)},
+        {"player_id": 102, "name": "Dante Moore", "headshot": str(headshot),
+         "base_asset": "gen_1_N_N_009"},
+    ]}
+    first = cohort_lib.plan_matches(cohort, index, choose)
+    second = cohort_lib.plan_matches(cohort, index, choose)
+
+    assert first == second
+    assert [player["base_asset"] for player in first["players"]] == [
+        "gen_2_N_N_001", "gen_1_N_N_009",
+    ]
+    assert [player["asset_name"] for player in first["players"]] == [
+        "AbneyKeith_101", "MooreDante_102",
+    ]
+    assert first["players"][0]["match"]["reasons"] == ["tone 2"]
+    assert "base_asset" not in cohort["players"][0], "plan_matches must not mutate its input"
+    assert calls == ["Keith Abney", "Keith Abney"], "a reviewed base pick is not re-chosen"
+
+
+def test_ensure_save_is_tuning():
+    assert cohort_lib.ensure_save_is_tuning("CAREER-TUNE-P2A") == "CAREER-TUNE-P2A"
+    assert cohort_lib.ensure_save_is_tuning("/saves/CAREER-TUNE-P2A") == "CAREER-TUNE-P2A"
+    for bad in ("CAREER-MU2026", "CAREER-MUBASE", "TUNE-P2A", ""):
+        with pytest.raises(cohort_lib.CohortError):
+            cohort_lib.ensure_save_is_tuning(bad)
+
+
+# --- manifest -------------------------------------------------------------------------------------
+
+def test_manifest_round_trips_and_keeps_a_failed_player(tmp_path):
+    cohort = {"save": "CAREER-TUNE-T", "players": [
+        {"player_id": 101, "name": "Keith Abney", "headshot": "/h/101.png", "base_asset": "gen_2_N_N_001"},
+        {"player_id": 102, "name": "Dante Moore", "headshot": "/h/102.png", "base_asset": "gen_3_N_N_002"},
+    ]}
+    results = [
+        {**_painted_row(101, "AbneyKeith_101", "gen_2_N_N_001", Path("/painted/101.png")),
+         "mod": "/mods/Mu_Pilot.fbmod",
+         "resources": [{"type": "Texture", "name": "abneykeith_101_color"},
+                       {"type": "MeshSet", "name": "abneykeith_101_mesh"}]},
+        {**_painted_row(102, "MooreDante_102", "gen_3_N_N_002", Path("/painted/102.png"),
+                        ok=False, error="import-texture failed: boom"),
+         "color_png": None, "png_sha256": None},
+    ]
+    path = tmp_path / "manifest.json"
+    written = manifest_lib.write_manifest(path, cohort, results)
+    read = manifest_lib.read_manifest(path)
+
+    assert read == written
+    assert read["count"] == 2 and read["built"] == 1 and read["failed"] == 1
+    assert read["results"][1]["ok"] is False
+    assert read["results"][1]["error"] == "import-texture failed: boom"
+    assert read["results"][0]["resources"][0] == {"type": "Texture", "name": "abneykeith_101_color"}
+
+
+def test_manifest_rejects_a_result_without_a_player_id(tmp_path):
+    cohort = {"save": "CAREER-TUNE-T", "players": [{"player_id": 1, "name": "A B", "headshot": "x"}]}
+    with pytest.raises(manifest_lib.ManifestError):
+        manifest_lib.write_manifest(tmp_path / "m.json", cohort, [{"ok": True}])
+
+
+# --- paint ----------------------------------------------------------------------------------------
+
+def test_paint_records_a_failure_and_continues(tmp_path):
+    library = tmp_path / "library"
+    _library(library)
+    headshots = tmp_path / "headshots"
+    good = _headshot(headshots / "101.png")
+    no_landmarks = _headshot(headshots / "103.png", with_landmarks=False)
+
+    cohort_path = _cohort(tmp_path, [
+        _player(101, "Keith Abney", good, "gen_2_N_N_001"),
+        _player(102, "Dante Moore", tmp_path / "nowhere.png"),                 # no base asset
+        _player(103, "Arch Manning", no_landmarks, "gen_2_N_N_001"),           # no landmarks
+    ])
+    manifest_path = tmp_path / "manifest.json"
+    summary = build_cli.paint_cohort(
+        cohort_path,
+        out_dir=tmp_path / "painted",
+        library=library,
+        manifest_path=manifest_path,
+        out_size=TEXTURE,
+    )
+
+    assert summary["count"] == 3
+    assert summary["painted"] == 1 and summary["failed"] == 2
+    painted = tmp_path / "painted" / "AbneyKeith_101.png"
+    assert painted.is_file() and _png_size(painted) == (TEXTURE, TEXTURE)
+
+    manifest = manifest_lib.read_manifest(manifest_path)
+    rows = {row["player_id"]: row for row in manifest["results"]}
+    assert rows[101]["ok"] is True
+    assert rows[101]["png_sha256"] == build_cli._sha256(painted)
+    assert rows[101]["color_png"] == str(painted.resolve())
+    assert rows[102]["ok"] is False and "base_asset" in rows[102]["error"]
+    assert rows[103]["ok"] is False and "landmarks" in rows[103]["error"]
+    assert manifest["failed"] == 2, "a failed player keeps his row, never dropped"
+
+
+# --- build ----------------------------------------------------------------------------------------
+
+def _fake_harness(calls: list, *, wrong_asset: str | None = None):
+    def run(cmd):
+        calls.append(list(cmd))
+        if cmd[0] == "duplicate-face":
+            _, project, source, name = cmd
+            if wrong_asset and name == wrong_asset:
+                return {"ok": True, "source": source, "new_asset": "Mismatch_1",
+                        "folder": "content/characters/player/players/m/mismatch_1",
+                        "resources": [{"type": "Texture", "name": "mismatch_1_color"}],
+                        "brt_updated": True}
+            folder = f"content/characters/player/players/{name[0].lower()}/{name.lower()}"
+            return {
+                "ok": True,
+                "source": source,
+                "new_asset": name,
+                "folder": folder,
+                "resources": [
+                    {"type": "MeshSet", "name": f"{name.lower()}_mesh"},
+                    {"type": "Texture", "name": f"{name.lower()}_color"},
+                ],
+                "brt_updated": True,
+            }
+        if cmd[0] == "import-texture":
+            return {"ok": True, "project": cmd[1], "asset": cmd[2], "input": cmd[3]}
+        if cmd[0] == "export-mod":
+            return {"ok": True, "mod": cmd[2]}
+        raise AssertionError(f"unexpected harness command: {cmd}")
+
+    return run
+
+
+def test_build_records_the_resource_list_and_survives_one_bad_player(tmp_path):
+    painted = tmp_path / "painted"
+    png_one = _png(painted / "AbneyKeith_101.png", 64, 64)
+    png_two = _png(painted / "MooreDante_102.png", 64, 64)
+    cohort_path = _cohort(tmp_path, [
+        _player(101, "Keith Abney", tmp_path / "101.png", "gen_2_N_N_001"),
+        _player(102, "Dante Moore", tmp_path / "102.png", "gen_3_N_N_002"),
+    ])
+    cohort = cohort_lib.load_cohort(cohort_path)
+    manifest_path = tmp_path / "manifest.json"
+    manifest_lib.write_manifest(manifest_path, cohort, [
+        _painted_row(101, "AbneyKeith_101", "gen_2_N_N_001", png_one),
+        _painted_row(102, "MooreDante_102", "gen_3_N_N_002", png_two),
+    ])
+    project = tmp_path / "pilot.fbproject"
+    mod = tmp_path / "Mu_Pilot.fbmod"
+    calls: list = []
+
+    summary = build_cli.build_cohort(
+        cohort_path,
+        painted_dir=painted,
+        manifest_path=manifest_path,
+        project=project,
+        mod=mod,
+        title="Mu Pilot",
+        harness=_fake_harness(calls, wrong_asset="MooreDante_102"),
+    )
+
+    assert summary["count"] == 2 and summary["built"] == 1 and summary["failed"] == 1
+    assert summary["ok"] is False, "a failed player is not a pass"
+    assert [command[0] for command in calls] == [
+        "duplicate-face", "import-texture", "duplicate-face", "export-mod",
+    ]
+    assert calls[0] == ["duplicate-face", str(project), "gen_2_N_N_001", "AbneyKeith_101"]
+    assert calls[1][2] == "abneykeith_101_color", "the import goes over the duplicate's _color res"
+    assert calls[-1][0] == "export-mod" and calls[-1][2] == str(mod)
+
+    manifest = manifest_lib.read_manifest(manifest_path)
+    rows = {row["player_id"]: row for row in manifest["results"]}
+    assert rows[101]["ok"] is True
+    assert rows[101]["mod"] == str(mod.resolve())
+    assert rows[101]["resources"] == [
+        {"type": "MeshSet", "name": "abneykeith_101_mesh"},
+        {"type": "Texture", "name": "abneykeith_101_color"},
+    ]
+    assert rows[102]["ok"] is False
+    assert "expected" in rows[102]["error"] and "MooreDante_102" in rows[102]["error"]
+
+
+def test_build_dry_run_prints_a_plan_and_calls_no_harness(tmp_path):
+    painted = tmp_path / "painted"
+    _png(painted / "AbneyKeith_101.png", 64, 64)
+    cohort_path = _cohort(tmp_path, [
+        _player(101, "Keith Abney", tmp_path / "101.png", "gen_2_N_N_001"),
+    ])
+
+    def boom(cmd):  # a dry run must never reach the harness
+        raise AssertionError(f"harness called during --dry-run: {cmd}")
+
+    summary = build_cli.build_cohort(
+        cohort_path,
+        dry_run=True,
+        painted_dir=painted,
+        manifest_path=tmp_path / "manifest.json",
+        project=tmp_path / "pilot.fbproject",
+        mod=tmp_path / "Mu_Pilot.fbmod",
+        harness=boom,
+    )
+
+    assert summary["dry_run"] is True
+    assert summary["count"] == 1 and summary["built"] == 1 and summary["failed"] == 0
+    assert not (tmp_path / "manifest.json").exists(), "a dry run writes no manifest"
+    assert not (tmp_path / "pilot.fbproject").exists()
+    assert summary["players"][0]["commands"][0][0] == "duplicate-face"
+    assert summary["players"][-1]["commands"][0][0] == "export-mod"
+
+
+def test_build_dry_run_cli_prints_the_harness_commands(tmp_path):
+    painted = tmp_path / "painted"
+    _png(painted / "AbneyKeith_101.png", 64, 64)
+    cohort_path = _cohort(tmp_path, [
+        _player(101, "Keith Abney", tmp_path / "101.png", "gen_2_N_N_001"),
+    ])
+    proc = subprocess.run(
+        [sys.executable, "-m", "tools.facescan_build", "build", "--cohort", str(cohort_path),
+         "--dry-run", "--painted-dir", str(painted), "--manifest", str(tmp_path / "manifest.json"),
+         "--project", str(tmp_path / "pilot.fbproject"), "--mod", str(tmp_path / "Mu_Pilot.fbmod")],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "duplicate-face" in proc.stdout and "import-texture" in proc.stdout
+    assert "export-mod" in proc.stdout
+    summary = json.loads(proc.stdout[proc.stdout.rindex("\n{"):])
+    assert summary["command"] == "build" and summary["dry_run"] is True
+    assert not (tmp_path / "manifest.json").exists()
+
+
+def test_unknown_command_becomes_facescan_harness_missing():
+    class HarnessError(Exception):
+        def __init__(self, message, result=None):
+            super().__init__(message)
+            self.result = result
+
+    def run(cmd):
+        raise HarnessError(
+            "MmcHarness duplicate-face failed: unknown command 'duplicate-face'",
+            {"ok": False, "error": "unknown command 'duplicate-face'"},
+        )
+
+    with pytest.raises(FacescanHarnessMissing) as info:
+        build_cli.duplicate_face("/tmp/x.fbproject", "gen_2_N_N_001", "AbneyKeith_101", harness=run)
+    message = str(info.value)
+    assert "U1" in message and "duplicate-face" in message and "not built" in message
+
+
+# --- save -----------------------------------------------------------------------------------------
+
+def test_save_refuses_a_non_tuning_save_and_writes_one_name_per_player(tmp_path):
+    cohort_path = _cohort(tmp_path, [
+        _player(101, "Keith Abney", tmp_path / "101.png"),
+        _player(102, "Dante Moore", tmp_path / "102.png"),
+    ])
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    (saves / "CAREER-TUNE-TEST").write_bytes(b"not a real save; the writer never runs here")
+    edits_path = tmp_path / "save_edits.json"
+
+    with pytest.raises(cohort_lib.CohortError):
+        build_cli.save_cohort(cohort_path, saves_dir=saves, save="CAREER-MU2026",
+                              edits_path=edits_path, dry_run=True)
+    assert not edits_path.exists(), "a refused save writes no edits"
+
+    summary = build_cli.save_cohort(
+        cohort_path, saves_dir=saves, save="CAREER-TUNE-TEST",
+        edits_path=edits_path, dry_run=True,
+    )
+    assert summary["dry_run"] is True and summary["applied"] is False
+    assert summary["players"] == 2
+    edits = json.loads(edits_path.read_text(encoding="utf-8"))
+    assert edits["players"] == [
+        {"pgid": 101, "set": {"PLYR_ASSETNAME": "AbneyKeith_101"}},
+        {"pgid": 102, "set": {"PLYR_ASSETNAME": "MooreDante_102"}},
+    ]
+    for entry in edits["players"]:
+        assert list(entry["set"]) == ["PLYR_ASSETNAME"], "one field, one set per player"
+
+
+# --- check ----------------------------------------------------------------------------------------
+
+def test_check_lists_owed_screenshots_then_scores_what_it_has(tmp_path):
+    cohort_path = _cohort(tmp_path, [
+        _player(101, "Keith Abney", tmp_path / "101.png", "gen_2_N_N_001"),
+        _player(102, "Dante Moore", tmp_path / "102.png", "gen_3_N_N_002"),
+    ])
+    manifest_path = tmp_path / "manifest.json"
+    qa_csv = tmp_path / "qa.csv"
+
+    summary = build_cli.check_cohort(cohort_path, out=qa_csv, manifest_path=manifest_path)
+    rows = list(csv.DictReader(qa_csv.open(encoding="utf-8")))
+    assert [row["status"] for row in rows] == ["OWED", "OWED"]
+    assert all(row["screenshot"] == "" and row["failed"] == "no" for row in rows)
+    assert summary["owed"] == ["Keith Abney", "Dante Moore"]
+
+    in_game = tmp_path / "in_game"
+    _png(in_game / "101.png", 64, 64)
+    _png(in_game / "102.png", 64, 64)
+    (in_game / "qa.csv").write_text("player_id,cosine\n101,0.62\n102,0.20\n", encoding="utf-8")
+
+    summary = build_cli.check_cohort(cohort_path, in_game=in_game, out=qa_csv,
+                                     manifest_path=manifest_path)
+    rows = {row["player_id"]: row for row in csv.DictReader(qa_csv.open(encoding="utf-8"))}
+    assert rows["101"]["status"] == "OK" and rows["101"]["failed"] == "no"
+    assert rows["101"]["cosine"] == "0.6200"
+    assert rows["102"]["status"] == "FAILED" and rows["102"]["failed"] == "yes"
+    assert "below" in rows["102"]["note"]
+    assert summary["passed"] == 1 and summary["failed"] == 1 and summary["owed"] == []
+
+
+def test_check_reports_a_failed_build(tmp_path):
+    cohort_path = _cohort(tmp_path, [
+        _player(101, "Keith Abney", tmp_path / "101.png", "gen_2_N_N_001"),
+    ])
+    cohort = cohort_lib.load_cohort(cohort_path)
+    manifest_path = tmp_path / "manifest.json"
+    manifest_lib.write_manifest(manifest_path, cohort, [
+        _painted_row(101, "AbneyKeith_101", "gen_2_N_N_001", tmp_path / "101.png",
+                     ok=False, error="duplicate-face failed: plugin refused"),
+    ])
+    qa_csv = tmp_path / "qa.csv"
+    build_cli.check_cohort(cohort_path, out=qa_csv, manifest_path=manifest_path)
+    row = next(csv.DictReader(qa_csv.open(encoding="utf-8")))
+    assert row["status"] == "FAILED" and row["failed"] == "yes"
+    assert "build failed" in row["note"] and "plugin refused" in row["note"]
+
+
+# --- exit codes -----------------------------------------------------------------------------------
+
+def test_cli_exits_2_on_a_bad_cohort(tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({"players": []}), encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, "-m", "tools.facescan_build", "build", "--cohort", str(bad), "--dry-run"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    assert proc.returncode == 2, proc.stderr
+    summary = json.loads(proc.stdout)
+    assert summary["ok"] is False and summary["bad_cohort"] is True
+    assert "save" in summary["error"]
