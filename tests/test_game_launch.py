@@ -80,7 +80,7 @@ class LaunchTest(unittest.TestCase):
         self.assertEqual(self.loaded, [(2036, 5, "CAR")])        # league_state's week
         self.assertEqual(out["pack"], mod_packs.choose(GAME).pack_name)
         self.assertTrue(out["pack"].startswith("Mu SNF"))        # Sunday 8:20 PM = SNF
-        self.assertEqual(out["command"], 'cmd.exe /c start "" "C:\\Madden27Modding\\MMC\\MMCModManager.exe" '
+        self.assertEqual(out["command"], f'{gl.cmd_exe()} /c start "" "C:\\Madden27Modding\\MMC\\MMCModManager.exe" '
                                          f'-launch "{out["pack"]}"')
         self.assertEqual(out["game"]["id"], 77)
         self.assertEqual(self.written, [])
@@ -99,8 +99,9 @@ class LaunchTest(unittest.TestCase):
         self.assertIn(("m27_snf_presentation.fbmod", True), entries)
         self.assertIn(("m27_fox_presentation.fbmod", False), entries)
         argv = self.run_mock.call_args[0][0]
-        self.assertEqual(argv, ["cmd.exe", "/c", "start", "", "C:\\Madden27Modding\\MMC\\MMCModManager.exe",
-                                "-launch", out["pack"]])
+        self.assertTrue(argv[0].endswith("cmd.exe"))     # resolved: PATH may not hold it (M-1331)
+        self.assertEqual(argv[1:], ["/c", "start", "", "C:\\Madden27Modding\\MMC\\MMCModManager.exe",
+                                    "-launch", out["pack"]])
         # the manager runs from its own folder: from anywhere else Frosty fails to load the pack
         # and the game never starts (2026-11-12, MUSE_EMBER_EVALUATION.md §2.2)
         self.assertEqual(self.run_mock.call_args[1]["cwd"], "/mnt/c/Madden27Modding/MMC")

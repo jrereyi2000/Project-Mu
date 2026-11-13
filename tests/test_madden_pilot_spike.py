@@ -904,3 +904,46 @@ def test_space_is_refused_with_no_allow_space_entry_and_enter_stays_refused(tmp_
     assert guard.key("space")["ok"] is False
     assert guard.key("enter")["ok"] is False
     assert not pilot.keys
+
+
+def test_confirm_on_unknown_menu_taps_not_holds_with_a_real_pilot(tmp_path, monkeypatch):
+    """residuals-9909f1f N1: on a fresh `Pilot` an uncatalogued menu must get the 0.08 s tap, not
+    the in-game 0.4 s hold. A menu nobody has catalogued is not the game, so `SpikeGuard.confirm`
+    on an UNKNOWN frame presses Space for 0.08 s, never the held press that live play needs."""
+    from tools.madden_pilot.navigate import Pilot
+
+    words = []
+    for row, label in enumerate(["SETTINGS", "VISUAL FEEDBACK", "ACCESSIBILITY"]):
+        words.append({"text": label, "box": [100, 100 + 40 * row, 40 * len(label), 30], "line": row})
+    capture = {"ok": True, "words": words, "lines": ["SETTINGS", "VISUAL FEEDBACK", "ACCESSIBILITY"],
+               "size": [400, 400]}
+
+    class Driver:
+        def __init__(self):
+            self.keys = []
+
+        def call(self, cmd):
+            if cmd[0] == "key":
+                self.keys.append((cmd[cmd.index("--name") + 1], cmd[cmd.index("--hold") + 1]))
+            if cmd[0] == "look":
+                Path(cmd[cmd.index("--out") + 1]).write_bytes(b"png")
+                return dict(capture, png=cmd[cmd.index("--out") + 1])
+            return {"ok": True}
+
+    drv = Driver()
+    pilot = Pilot(CATALOG, tmp_path, driver=drv)
+    frame, screen = pilot.look()                      # the fresh pilot's first look is UNKNOWN
+    assert screen == "UNKNOWN" and pilot.last_known is None
+
+    brief = brief_of(tmp_path, allow_confirm=[{"label": "VISUAL FEEDBACK"}])
+    state = tmp_path / "root" / "state.json"
+
+    def down(png):
+        raise vision.VisionUnavailable("test: no backend")
+
+    guard = spike.SpikeGuard(brief, pilot, state, clock=lambda: 1000.0, describe_fn=down)
+    monkeypatch.setattr(spike, "border_highlight", lambda frame, labels, **kw: "VISUAL FEEDBACK")
+    result = guard.confirm("VISUAL FEEDBACK")
+    assert result["ok"] is True
+    assert drv.keys and drv.keys[-1][0] == "space"      # Space activates the confirmed row
+    assert drv.keys[-1][1] == "0.08"                    # a tap, never the in-game 0.4 s hold

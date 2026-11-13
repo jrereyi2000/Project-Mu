@@ -13,7 +13,7 @@ from tools.madden_pilot import __main__ as cli
 from tools.madden_pilot import jobs
 from tools.madden_pilot.__main__ import LOADING, ScriptedMadden
 from tools.madden_pilot.navigate import Pilot
-from tools.madden_pilot.screens import Frame, load_catalog
+from tools.madden_pilot.screens import UNKNOWN, Frame, load_catalog
 
 CAT = load_catalog()
 
@@ -563,7 +563,7 @@ def test_launch_runs_manager_and_waits_for_menu(tmp_path, notices):
     out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=ran.append, madden_running=lambda: False,
                       manager_running=lambda: False)
     assert out["status"] == "ok" and out["screen"] == "MAIN_MENU"
-    assert len(ran) == 1 and ran[0][:4] == ["cmd.exe", "/c", "start", ""]
+    assert len(ran) == 1 and ran[0][1:4] == ["/c", "start", ""] and ran[0][0].endswith("cmd.exe")
     assert ran[0][4].endswith("MMCModManager.exe") and ran[0][5:] == ["-launch", "Mu Test"]
     assert fake.keys == []
 
@@ -673,8 +673,9 @@ def test_launch_command_fallback(monkeypatch):
         return real_import(name, *a, **kw)
     monkeypatch.setattr(builtins, "__import__", no_game_launch)
     monkeypatch.setenv("MMC_MOD_MANAGER_EXE", "/mnt/c/Tools/MMCModManager.exe")
-    assert jobs.launch_command("Mu Base") == ["cmd.exe", "/c", "start", "", "C:\\Tools\\MMCModManager.exe",
-                                              "-launch", "Mu Base"]
+    command = jobs.launch_command("Mu Base")
+    assert command[0].endswith("cmd.exe") and command[1:] == [
+        "/c", "start", "", "C:\\Tools\\MMCModManager.exe", "-launch", "Mu Base"]
 
 
 # ---------------------------------------------------------------- set_setting
@@ -2123,3 +2124,137 @@ def test_a_franchise_resume_dialog_is_handed_back_not_guessed(tmp_path, notices)
     assert out["screen"] == "RESUME_GAME_PROMPT"
     assert "RESUME to continue" in out["next"]
     assert "space" not in fake.keys and "enter" not in fake.keys
+
+
+# ---------------------------------------------------------------- M-1349 P8-12 fixes
+@pytest.mark.parametrize("error", [
+    FileNotFoundError(2, "No such file or directory", "cmd.exe"),
+    subprocess.CalledProcessError(1, ["cmd.exe", "/c", "start"]),
+])
+def test_boot_game_refuses_when_the_launcher_cannot_start(tmp_path, notices, error):
+    """F1: a missing cmd.exe (M-1331's PATH trap) or a non-zero manager exit used to escape as a
+    traceback with no result.json and no handback.json. It is a refusal: nothing was pressed."""
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    (saves / "CAREER-TUNE-X").write_bytes(b"x")
+    fake, _ = fake_madden(start="BOOT_SPLASH", tiles=("TUNE-X",))
+
+    def boom(argv, **kw):
+        raise error
+
+    out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", watcher=lambda: False,
+                         folder=saves, run=boom, madden_running=lambda: False,
+                         manager_running=lambda: False)
+    assert out["status"] == "refused", out
+    assert "cmd.exe" in out["why"] and "nothing was pressed" in out["why"]
+    assert fake.keys == []
+    assert result_json(tmp_path)["status"] == "refused"
+
+
+def test_launch_refuses_the_same_way_when_the_manager_cannot_start(tmp_path, notices):
+    fake, _ = fake_madden(start="MAIN_MENU")
+
+    def boom(argv, **kw):
+        raise FileNotFoundError(2, "No such file or directory", "cmd.exe")
+
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=boom,
+                      madden_running=lambda: False, manager_running=lambda: False)
+    assert out["status"] == "refused" and "cmd.exe" in out["why"]
+    assert fake.keys == []
+
+
+def test_cmd_exe_is_resolved_for_the_path_trap():
+    """M-1331/F1: a bare `cmd.exe` is not on WSL's default PATH; the launcher resolves it."""
+    resolved = jobs.cmd_exe()
+    assert resolved.endswith("cmd.exe")
+    assert resolved == "cmd.exe" or os.path.isabs(resolved)
+
+
+def test_boot_game_records_a_warm_start_as_a_warm_start(tmp_path, notices):
+    """F5: `launched: true` and a "cold-boot" check with a command that never ran made a warm
+    start look like cold-boot evidence."""
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    (saves / "CAREER-TUNE-X").write_bytes(b"x")
+    fake, _ = fake_madden(start="MAIN_MENU", tiles=("TUNE-X",))
+    ran = []
+    out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", watcher=lambda: False,
+                         folder=saves, run=ran.append, madden_running=lambda: True,
+                         manager_running=lambda: False)
+    assert out["status"] == "ok", out
+    assert ran == []
+    assert out["launched"] is False and out["already_running"] is True
+    assert out["screen_checks"][0]["check"] == "menu"
+    assert out["screen_checks"][0]["already_running"] is True
+
+
+def test_boot_game_refuses_an_already_loaded_franchise_without_the_flag(tmp_path, notices):
+    """F8: a hub with no --franchise used to read as a quit-guard Forbidden about quitting."""
+    fake, _ = fake_madden(start="HUB_WEEKLY", tiles=("TUNE-X",))
+    out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", watcher=lambda: False,
+                         folder=tmp_path / "none", launch=False)
+    assert out["status"] == "refused", out
+    assert "--franchise" in out["why"] and "already loaded" in out["why"]
+    assert fake.keys == []
+
+
+def test_handback_text_names_no_screenshot_when_there_is_none():
+    """F7(a): `next` used to point at a screenshot that the hand-back did not carry."""
+    text = jobs._handback_next(None)
+    assert "screenshot" not in text and "reason above" in text
+
+
+def test_a_driver_failure_hands_back_as_a_driver_kind(tmp_path, notices):
+    """F7(b): a failed window/OCR driver is not a game screen."""
+    fake, _ = fake_madden()
+    error = jobs.Unknown("driver failed on look: no window", {"screen": UNKNOWN})
+    payload = jobs._boot_handback(make_pilot(tmp_path, fake), error)
+    assert payload["kind"] == "Driver" and "driver failed" in payload["reason"]
+
+
+def _tile_saves(tmp_path, names):
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    for name in names:
+        (saves / f"CAREER-{name}").write_bytes(b"x")
+    return saves
+
+
+def test_the_walk_finds_a_tile_whose_digit_ocred_as_a_letter(tmp_path, notices):
+    """F4 (M-1331): `CAREER-TUNE-NF1` OCRs `TUNE-NFI`; the walk must fold the glyph, once."""
+    saves = _tile_saves(tmp_path, ["TUNE-NF1", "ALLUSER"])
+    fake, _ = fake_madden(tiles=("ALLUSER", "TUNE-NFI"))
+    p = make_pilot(tmp_path, fake)
+    p.look()
+    assert jobs._walk_to_tile(p, "TUNE-NF1", saves) is True
+    assert p.highlighted(labels=["TUNE-NFI"]) == "TUNE-NFI"
+
+
+def test_the_walk_refuses_a_folded_tile_that_two_saves_could_be(tmp_path, notices):
+    """F4: a folded match is only trusted when exactly one save folds to it."""
+    saves = _tile_saves(tmp_path, ["TUNE-NF1", "TUNE-NFI", "ALLUSER"])
+    fake, _ = fake_madden(tiles=("ALLUSER", "TUNE-NFI"))
+    p = make_pilot(tmp_path, fake)
+    p.look()
+    assert jobs._walk_to_tile(p, "TUNE-NF1", saves) is False
+    assert "space" not in fake.keys
+
+
+def test_the_walk_keeps_approaching_after_a_blind_border_read(tmp_path, notices):
+    """F4 (M-1340): one press moves one tile, and a border read that comes back empty on one
+    frame must not end the walk with the tile visible (the live MU2026 failure)."""
+    saves = _tile_saves(tmp_path, ["TUNE-A", "MU2026"])
+    fake, _ = fake_madden(tiles=("TUNE-A", "MU2026"))
+    reads = {"blind_left": 1}
+
+    def reader(frame, labels, spec):
+        if frame is not None and reads["blind_left"] and fake.keys[-1:] == ["right"]:
+            reads["blind_left"] -= 1
+            return None                       # one unreadable border right after the press
+        return fake.highlight
+
+    p = Pilot(CAT, tmp_path, driver=fake, sleep=fake.sleep, clock=fake.clock,
+              highlight_reader=reader)
+    p.look()
+    assert jobs._walk_to_tile(p, "MU2026", saves) is True
+    assert "space" not in fake.keys

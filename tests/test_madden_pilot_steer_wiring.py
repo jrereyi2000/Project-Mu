@@ -393,12 +393,22 @@ class Captures:
 
 
 def real_pilot(frames, highlight, tmp_path):
-    """A real `Pilot` on the real catalog, fed scripted captures and one readable highlight."""
+    """A real `Pilot` on the real catalog, fed scripted captures and one readable highlight.
+
+    `highlight` is either a constant row name or a callable `(frame, labels, spec) -> row name`;
+    R13's mid-play retry needs the dynamic form because SUPER SIM only exists between plays.
+    """
     clock = SimSeconds()
     drv = Captures(frames)
+    reader = highlight if callable(highlight) else (lambda frame, labels, spec: highlight)
     pilot = Pilot(CATALOG, tmp_path, driver=drv, sleep=clock.sleep, clock=clock,
-                  highlight_reader=lambda frame, labels, spec: highlight)
+                  highlight_reader=reader)
     return pilot, drv, clock
+
+
+def super_sim_or_resume(frame, labels, spec):
+    """R13's highlight reader: the between-plays pause shows SUPER SIM, the mid-play one doesn't."""
+    return "SUPER SIM" if frame.has("SUPER SIM") else "RESUME"
 
 
 def test_the_dead_ball_gate_resumes_out_of_a_mid_play_pause_menu_first(tmp_path):
@@ -415,16 +425,72 @@ def test_the_dead_ball_gate_resumes_out_of_a_mid_play_pause_menu_first(tmp_path)
 
 
 def test_the_midplay_retry_against_the_real_captures(tmp_path):
-    """The retry end to end, nothing mocked: the real live sim view, a pause with no SUPER SIM row,
-    the real play call, then the real between-plays pause and the real super-sim menu. The gate,
-    the pin, the confirm and the waits all run against the real catalog."""
+    """The retry end to end, nothing mocked: the real live sim view, a pause with no SUPER SIM row
+    (three looks, because the re-pause inside a live play must be read and resumed), the real play
+    call, then the real between-plays pause and the real super-sim menu. The gate, the pin, the
+    confirm and the waits all run against the real catalog.
+
+    This is R13 (residuals-9909f1f G1). Between the mid-play pause and the play call there is no
+    resume key: the frame `_wait_dead_ball` looks at first is still the pause menu, so its own
+    PAUSE_MENU branch runs (`esc, up, space`), and only then does the play call arrive. The mutant
+    that deletes the `_wait_dead_ball` retry call sends `esc, esc, esc, esc, up, space` instead.
+    """
     pause = capture_frame("pilot_sim/pause_with_super_sim.json")
+    no_row = without_supersim(pause)
     pilot, drv, clock = real_pilot([capture_frame("pilot_sim/sim_live.json"),
-                                    without_supersim(pause),
+                                    no_row, no_row, no_row,
+                                    capture_frame("pilot_sim/sim_live.json"),
                                     capture_frame("visual_mod_check/playcall_0004.json"),
                                     pause, pause,
                                     capture_frame("pilot_sim/sim_menu.json")],
-                                   "SUPER SIM", tmp_path)
+                                   super_sim_or_resume, tmp_path)
     jobs._supersim_menu(pilot)
     assert pilot.screen == "SUPERSIM_MENU"
-    assert drv.keys == ["esc", "esc", "up", "space"]   # open, re-pause after the play, then SUPER
+    assert drv.keys == ["esc", "up", "space", "esc", "up", "space"]
+
+
+def test_sim_to_against_the_real_sim_live_capture(tmp_path):
+    """G2 (residuals-9909f1f): `sim_to` on the real `sim_live.json` capture, no synthetic frames.
+
+    The capture's clock reads 0:30 in Q2, already inside the 30 s window, so `sim_to` returns
+    having pressed nothing. With the clock word changed to 1:00 the sim would need a small step,
+    but the footer reads SPEED: FAST, so it refuses with the exact values audit-h4 measured.
+
+    The capture itself has no `size` (a real `HudFranchiseNative` scorebug is 1920x1080), and the
+    clock sits above the quarter word, so `extract_clock` only reads it through its vertical path.
+    """
+    live = capture_frame("pilot_sim/sim_live.json")
+    live["size"] = [1920, 1080]
+    pilot, drv, clock = real_pilot([live, live, live], "RESUME", tmp_path)
+    frame, got, screen = jobs.sim_to(pilot, quarter=2)
+    assert got == {"quarter": 2, "seconds": 30}
+    assert drv.keys == []
+
+    fast = dict(live)
+    fast["words"] = [dict(w) for w in live["words"]]
+    fast["lines"] = [l.replace("0:30", "1:00") for l in live["lines"]]
+    for w in fast["words"]:
+        if w["text"] == "0:30":
+            w["text"] = "1:00"
+    pilot2, drv2, _ = real_pilot([fast, fast, fast], "RESUME", tmp_path)
+    with pytest.raises(jobs.Stuck) as e:
+        jobs.sim_to(pilot2, quarter=2)
+    assert "SPEED: FAST" in str(e.value.reason)
+    assert "60s left in Q2" in str(e.value.reason)
+    assert drv2.keys == []
+
+
+def test_watch_game_refuses_an_occupied_record_clips_dir_before_the_pc_route(tmp_path):
+    """capture recheck N1: `--record-seconds` with a `run_dir/clips` that already holds a burst is
+    refused up front, so a live run does not drive the whole halftime route and then hold through
+    the show with nothing recorded. The old run's frames must never be read as this run's."""
+    clips = tmp_path / "clips" / "b000"
+    clips.mkdir(parents=True)
+    (clips / "frame_0000.jpg").write_bytes(b"old")
+    pilot = FakePilot([], run_dir=str(tmp_path))
+    out = jobs.watch_game(pilot, save="CAREER-TUNE-X", to="halftime", hold_seconds=5,
+                          record_seconds=60, watcher=lambda: False)
+    assert out["status"] == "refused"
+    assert "clips" in out["why"] and "fresh --run-dir" in out["why"]
+    assert pilot.keys == []                    # nothing pressed: the franchise was never loaded
+    assert not (tmp_path / "steps").exists()   # no look ever ran

@@ -220,6 +220,113 @@ class StepCliTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(json.loads(self.out.getvalue())["status"], "done")
 
+    # ------------------------------------------------------------------ M-1349 fixes
+    def test_auto_keeps_a_wrong_save_refusal_a_stop(self):
+        """MED-1: `_verify_loaded`'s wrong-save refusal is a `Stuck`, but it is a *safety*
+        refusal: under `--auto` it must stay a stop (stop.json, exit 1), never a hand-back."""
+        def wrong_save(pilot, *args, **kwargs):
+            original = (jobs.read_header, jobs._save_header, jobs._latest_save)
+            jobs.read_header = lambda frame: {"year": 2026, "phase": "WEEK", "week": 2}
+            jobs._save_header = lambda *paths: {"year": 2026, "phase": "WEEK", "week": 5}
+            jobs._latest_save = lambda *paths: Path("synthetic")
+            was_dry = getattr(pilot, "dry_run", False)
+            pilot.dry_run = False
+            try:
+                jobs._verify_loaded(pilot, "CAREER-TUNE-X", self.run_dir)
+            finally:
+                jobs.read_header, jobs._save_header, jobs._latest_save = original
+                pilot.dry_run = was_dry
+
+        original = jobs._sim_one_week
+        jobs._sim_one_week = wrong_save
+        try:
+            rc = self.job("advance", "--save", "CAREER-TUNE-X", "--auto")
+        finally:
+            jobs._sim_one_week = original
+        self.assertEqual(rc, 1)
+        self.assertEqual(_read(self.run_dir / RESULT_FILE)["status"], "stopped")
+        stop = _read(self.run_dir / STOP_FILE)
+        self.assertTrue(stop.get("safety"))
+        self.assertIn("wrong save", stop["reason"])
+        self.assertFalse((self.run_dir / HANDBACK_FILE).exists())
+
+    def test_auto_handback_next_is_not_boot_games_advice(self):
+        """MED-6: a stepped job's `--auto` hand-back must not tell the agent to press PLAY
+        SEASON GAME (`advance` must never start a game) or to call a play (`watch-game`)."""
+        cases = (("advance", "HUB_GAMEDAY", "_sim_one_week"),
+                 ("watch-game", "GAME_PLAY_CALL", "_start_game"))
+        for job, screen, hook in cases:
+            with self.subTest(job=job):
+                run_dir = Path(self._tmp.name) / f"run_{job}"
+                run_dir.mkdir()
+
+                def stuck(pilot, *args, _screen=screen, **kwargs):
+                    raise navigate.Stuck("couldn't pass the screen",
+                                         {"screen": _screen, "last_known": _screen})
+
+                argv = [job, "--save", "CAREER-TUNE-X", "--auto",
+                        "--run-dir", str(run_dir), "--dry-run"]
+                if job == "watch-game":
+                    argv[3:3] = ["--hold-seconds", "1"]
+                original = getattr(jobs, hook)
+                setattr(jobs, hook, stuck)
+                try:
+                    rc = self.cli(*argv)
+                finally:
+                    setattr(jobs, hook, original)
+                self.assertEqual(rc, 2)
+                nxt = _read(run_dir / HANDBACK_FILE)["next"].lower()
+                for advice in ("play season game", "call your first play", "kick off"):
+                    self.assertNotIn(advice, nxt)
+                self.assertIn("pressed nothing more", nxt)
+
+    def test_resume_refuses_another_jobs_run_dir(self):
+        """LOW-7: an `advance` must not step a `sim-season` session (nor another save's)."""
+        rc = self.job("sim-season", "--save", "CAREER-TUNE-X", "--to", "week 4")
+        self.assertEqual(rc, 2)
+        before = StepState.load(self.run_dir).step_count
+        self.out.seek(0)
+        self.out.truncate(0)
+        rc = self.cli("advance", "--resume", str(self.run_dir), "--dry-run")
+        self.assertEqual(rc, 1)
+        self.assertIn("sim-season session", json.loads(self.out.getvalue())["why"])
+        self.assertEqual(StepState.load(self.run_dir).step_count, before)
+        self.out.seek(0)
+        self.out.truncate(0)
+        rc = self.cli("sim-season", "--save", "CAREER-TUNE-Y", "--resume", str(self.run_dir),
+                      "--dry-run")
+        self.assertEqual(rc, 1)
+        self.assertIn("CAREER-TUNE-X", json.loads(self.out.getvalue())["why"])
+        # the same command twice is still a lossless continuation, not a mismatch
+        rc = self.job("sim-season", "--resume", str(self.run_dir))
+        self.assertEqual(rc, 2)
+
+    def test_a_dry_walk_keeps_the_saves_tile_across_calls(self):
+        """MED-4: each `step-*` call is a new process, and the rehydrated fake used to lose the
+        save's tile (taken only from `--save`) and the highlight position."""
+        rc = self.cli("step-start", "--mode", "sim-season", "--save", "CAREER-TUNE-P2A",
+                      "--to", "week 2", "--run-dir", str(self.run_dir), "--dry-run")
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.handback()["screen"], "FRANCHISE_LIST")
+        rc = self.cli("step-do", "--action", "key", "--key", "right",
+                      "--run-dir", str(self.run_dir), "--dry-run")
+        self.assertEqual(rc, 2)
+        rc = self.cli("step-do", "--action", "confirm", "--target", "TUNE-P2A",
+                      "--run-dir", str(self.run_dir), "--dry-run")
+        self.assertEqual(rc, 2)
+        handback = self.handback()
+        self.assertEqual(handback["screen"], "PROGRESSION_WARNING")
+        self.assertGreaterEqual(StepState.load(self.run_dir).step_count, 3)
+        names = [p.name for p in self.steps()]
+        self.assertEqual(len(names), len(set(names)))       # no frame was overwritten
+
+    def test_a_usage_error_exits_1_not_the_handback_code(self):
+        """F9: exit 2 means "resume the run dir". A mistyped flag is a caller error (1)."""
+        rc = self.cli("boot-game")
+        self.assertEqual(rc, 1)
+        rc = self.cli("boot-game", "--save", "CAREER-TUNE-BOOTA", "--resume", "x", "--dry-run")
+        self.assertEqual(rc, 1)
+
     # ------------------------------------------------------------------ the clock
     def test_read_game_clock_reads_the_stacked_scorebug_through_extract_clock(self):
         """U3: `jobs.read_game_clock` delegates to `screens.extract_clock`, keeping its own

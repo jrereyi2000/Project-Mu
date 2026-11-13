@@ -845,7 +845,6 @@ class StopRecordTests(Harness):
 
 class DoneLockTests(Harness):
     """M2: a finished session stays done and refuses input without a safety stop."""
-
     def test_a_done_session_stays_done_and_refuses_input_without_a_stop(self):
         pc = FakePC("FRANCHISE_LIST")
         self.start("advance", "CAREER-TUNE-TEST", pc=pc)
@@ -868,7 +867,6 @@ class DoneLockTests(Harness):
 
 class StepNumberSyncTests(Harness):
     """M3: every exit path syncs the step counter, so evidence frames are never overwritten."""
-
     def test_a_refused_key_keeps_its_evidence_frame(self):
         pc = FakePC("EXIT_MADDEN")
         self.start("advance", "CAREER-TUNE-TEST", pc=pc)
@@ -952,6 +950,95 @@ class DryRunTests(Harness):
         self.assertEqual(result["kind"], "Argument")
         self.assertIn("scripted driver", result["why"])
         self.assertEqual(len(pc.calls), calls)
+
+
+class M1349TailTests(Harness):
+    """M-1349 M3: an error in `execute_step`'s success tail hands back; it never escapes."""
+
+    def test_an_error_reading_the_final_frame_hands_back(self):
+        pc = FakePC("HUB_GAMEDAY")
+        self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+        with mock.patch.object(step_advance, "_observation", side_effect=KeyError("boom")):
+            result = self.step("look", pc)
+        self.assertEqual(result["status"], "handback", result)
+        self.assertEqual(result["kind"], "Error")
+        self.assertIn("KeyError", result["reason"])
+        self.assertEqual(self.handback()["kind"], "Error")
+        self.assertIn("KeyError", self.handback()["reason"])
+        self.assertEqual(self.state().step_count, 2)
+
+    def test_an_error_writing_the_finish_result_hands_back(self):
+        pc = FakePC("FRANCHISE_LIST")
+        self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+        with mock.patch.object(step_advance, "_write_result", side_effect=OSError("disk full")):
+            result = self.step("finish", pc)
+        self.assertEqual(result["status"], "handback", result)
+        self.assertEqual(result["kind"], "Error")
+        self.assertIn("OSError", result["reason"])
+        self.assertNotEqual(self.state().get("status"), "done")
+
+
+class M1349DoneLockTests(Harness):
+    """M-1349 N1: a finished session sends no key and writes no marker, only observes."""
+
+    def test_finish_and_write_ready_are_refused_on_a_done_session(self):
+        pc = FakePC("FRANCHISE_LIST")
+        self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+        self.assertEqual(self.step("finish", pc)["status"], "ok")
+        self.assertEqual(self.state().get("status"), "done")
+        result_bytes = (self.run_dir / RESULT_FILE).read_bytes()
+        pc.go("HUB_WEEKLY")                       # the game moved on; the lock still holds
+        pressed = list(pc.keys)
+        for action in ("finish", "write-ready"):
+            with self.subTest(action=action):
+                result = self.step(action, pc)
+                self.assertEqual(result["status"], "refused", result)
+                self.assertEqual(result["kind"], "Argument")
+                self.assertEqual(pc.keys, pressed, "no key may be sent on a done session")
+                self.assertFalse((self.run_dir / READY_FILE).exists())
+                self.assertEqual(self.state().get("status"), "done")
+                self.assertFalse((self.run_dir / STOP_FILE).exists())
+                self.assertEqual((self.run_dir / RESULT_FILE).read_bytes(), result_bytes)
+
+
+class M1349PivotShadowTests(Harness):
+    """M-1349 N2: an in-game frame that also reads OVR must not classify as the pivot."""
+
+    AMBIGUOUS = {
+        "SIM_LIVE": ["BACK OPTIONS", "JUMP TO NEXT PLAY", "SPEED: FAST", "OVR"],
+        "PENALTY": ["OVR", "BACK", "ACCEPT", "DECLINE"],
+        "GAME_PLAY_MODES": ["OVR", "BACK", "PLAY KEY MOMENTS", "PLAY FULL GAME",
+                            "PLAY ALL OFFENSE", "PLAY ALL DEFENSE"],
+        "EA_MUSIC": ["OVR", "BACK", "MUSIC", "FILTERS", "SONGS"],
+    }
+
+    def test_an_in_game_frame_with_ovr_classifies_as_its_own_screen(self):
+        from tools.madden_pilot.screens import classify
+        for expected, lines in self.AMBIGUOUS.items():
+            with self.subTest(screen=expected):
+                self.assertEqual(classify(frame_of(lines), CATALOG), expected)
+        # the real pivot and kickoff shapes still match, including the probe overlay's flag line
+        pivot = frame_of(["OVR", "BACK", "AWAY", "HOME", "CHIEFS", "BEARS",
+                          "CBS layout flag"])
+        self.assertEqual(classify(pivot, CATALOG), "GAME_PREGAME_PIVOT")
+
+    def test_allow_space_is_refused_on_an_in_game_frame_that_reads_ovr(self):
+        class OvroLive(FakePC):
+            def call(self, cmd):
+                if cmd[0] == "look":
+                    out = cmd[cmd.index("--out") + 1]
+                    with open(out, "wb") as handle:
+                        handle.write(b"png")
+                    lines = ["BACK OPTIONS", "JUMP TO NEXT PLAY", "SPEED: FAST", "OVR"]
+                    return {"ok": True, "png": out, "size": [2560, 1440],
+                            "words": list(frame_of(lines).words)}
+                return super().call(cmd)
+
+        pc = OvroLive("SIM_LIVE")
+        self.start("watch-game", "CAREER-TUNE-TEST", pc=pc)
+        result = self.step("confirm", pc, allow_space=True, on_words=["OVR", "BACK"])
+        self.assertEqual(result["status"], "refused", result)
+        self.assertEqual(pc.keys, [], "an in-game frame must take no allow-space Space")
 
 
 if __name__ == "__main__":
