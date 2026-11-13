@@ -1,6 +1,6 @@
 # Project Mu: UI Type Scale and Container Plan
 
-**Status:** approved by JR (2026-11-12); building, wave 3 of 3 — all five §8 recommendations accepted; built by `build-ui-type`.
+**Status:** built and on main (2026-11-12) — all five §8 recommendations accepted; built by `build-ui-type` in three waves plus four tail units.
 
 **As built (wave 1, 2026-11-12):**
 - **U1:** `:root` verbatim per §2.2 (`--gray-500` keeps `#717176`, D6); all 698 type declarations in `index.css` → rungs; 22 container blocks and every 42 px horizontal padding → `var(--gutter)`; 79 `color: var(--gray-500)` → `--text-muted`; 49 red/team text rules → `var(--accent-text, var(--red-text))`, with white-on-red and dark-surface text kept on `--red`/`--team-color`. Gap values (52–67, 69–103) took the nearest rung. **One visible growth:** the article H1 clamp max 87 → `--fs-104` (`index.css:662`) — the only rung above 64; flipping that line to `--fs-64` is the alternative if JR dislikes it. The author-page `var(--author-team-color, var(--red))` text rules were left alone: `--accent-text` is published only by the four team pages, so converting them would drop the author's colour.
@@ -353,3 +353,9 @@ All five were decided on 2026-11-12: JR approved the plan as written and accepte
 | U7b | 3 | `ui-type-u7b` | `.claude/worktrees/ui-type-u7b` | merged | `aaa0fc8d` |
 | U7c | 3 | `ui-type-u7c` | `.claude/worktrees/ui-type-u7c` | merged | `6540c1f2` |
 | U7d | 3 | `ui-type-u7d` | `.claude/worktrees/ui-type-u7d` | merged | `0a7d2161` |
+| U6 | 3 | `ui-type-u6` | `.claude/worktrees/ui-type-u6` | merged | `b8b95d92` |
+
+**Tools as built:** `tools/ui_layout_check.mjs` (14 surfaces × the widths you ask for; one row each) and `tests/test_ui_type_scale.py` (the five §2.8 invariants, 5 passed). Measured on `main` at 2560/1440/1050/900: **56 rows, 0 sideways scroll, 0 text leaves under 10 px, 0 hard violation rows**. Three gate refinements came out of running it:
+- **`#team-CAR` was never the team page.** `App.tsx` matches lowercase abbreviations, so `#team-CAR` silently rendered the newsroom — the route is `#team-car`, and every earlier "team" row (in this plan's reports and in the scratch harness it inherited) was a newsroom row. The tool uses `#team-car`; on the real team page the floor and contrast hold (min 10 px, worst 4.59:1).
+- **Brand chips are their own class.** White text on `--team-color` is the same construct as the ticker (Carolina blue is 4.03:1, gold is 1.6:1; clearing 4.5:1 needs a 45 % darkening of every team's identity colour), so a leaf whose text is near-white on the element's own `--team-color`/`--red` is reported as `brand` and fails only under `--strict`.
+- **Own palettes stay advisory**, as §1's non-goals say: draft (130), fantasy (46), social (4) and napper (2) leaves per width are printed and counted but not a failure; `--strict` promotes them. Non-solid (gradient) backdrops are reported as `unmeasurable` rather than failed.
