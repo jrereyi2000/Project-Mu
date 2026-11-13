@@ -34,6 +34,13 @@ Safety is re-validated on **every** call, not just at start (plan §2.5):
   refusal that writes nothing (it never turns a finished session into a safety stop);
 * a non-safety `PilotStop(Stuck|Unknown)` (an unreadable selection, a blank transient frame) is
   *not* a crash: `stop.json` is removed and `handback.json` written, so the agent keeps control.
+  A `PilotStop` marked `safety` (`jobs._verify_loaded`'s wrong-save refusal) is a hard stop, as it
+  is in `jobs`, never a hand-back;
+* `sim-chunk` kinds and `goto` targets belong to a mode: `week`/`autosave-copy` only in
+  `sim-season`/`advance`, the `supersim-*` kinds only in `watch-game`, and neither may walk into
+  the other's screens (a cross-mode call is an Argument refusal that presses nothing, audit L6);
+* a `run_dir` whose `step_state.json` has another `version` or an unknown `mode` is never loaded
+  (audit L8), and every call holds `run_dir/.step.lock` so two callers cannot interleave (L7).
 
 The PC is injectable exactly as it is for `Pilot`/`jobs`: pass a `driver` (any object with
 `call(cmd) -> dict` speaking win_agent's commands) and, for the dry run/tests, a
@@ -42,8 +49,10 @@ module imports and is tested with no CLI and no Windows.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
+import math
 import os
 import re
 import shutil
@@ -59,6 +68,7 @@ HANDBACK_FILE = "handback.json"
 RESULT_FILE = "result.json"
 STOP_FILE = "stop.json"
 READY_FILE = "ready.json"
+LOCK_FILE = ".step.lock"
 STEPS_DIRNAME = "steps"
 STATE_VERSION = 1
 
@@ -85,9 +95,25 @@ MAX_HISTORY = 200
 MAX_WAIT_LOOKS = WAIT_MAX_SECONDS + 1
 
 SIM_KINDS = ("week", "supersim-quarter", "supersim-cop", "supersim-play", "autosave-copy")
+# One `sim-chunk` supersim step gives up at 30 s and hands back, never the 180 s blind block the
+# pilot's own supersim helper waits by default (plan §3 risk 2, audit M-1281 M6).
+SIM_CHUNK_TIMEOUT = 30
+# The chips a `sim-chunk` kind belongs to (`jobs`/`watch-game`): `week` and the autosave copy are
+# the season modes' controls, the supersim kinds are the in-game ones (audit L6).
+WEEK_SIM_MODES = ("sim-season", "advance")
+SUPERSIM_MODES = ("watch-game",)
+# Screens that only exist inside a game, and the one that only exists outside it: a `goto` may not
+# cross that line, because the other mode's screen is not what this session's route is for (L6).
+GAME_SCREENS = ("GAME_PREGAME_PIVOT", "GAME_PREGAME_READY", "GAME_KICKOFF", "GAME_KICKOFF_RECEIVE",
+                "GAME_PLAY_CALL", "GAME_PLAY_MODES", "PAUSE_MENU", "SUPERSIM_MENU",
+                "SUPERSIM_JUMP_FORWARD", "SIM_LIVE", "PENALTY")
+SEASON_SCREENS = ("ADVANCE_MENU",)
 PLAY_SEASON_GAME = "PLAY SEASON GAME"
 WATCH_TARGETS = ("kickoff", "halftime", "supersim")
 SIM_TARGETS = ("regular-season-end", "playoffs-end")
+# The quarter a watch-game target lives in (`halftime` = the end of Q2). A target with no quarter
+# has no crossing rule; it still never sims on a clock it could not read (audit M7).
+TARGET_QUARTER = {"halftime": 2}
 
 INITIAL_PHASE = {"watch-game": "OPEN_GAME", "sim-season": "LOAD", "advance": "LOAD"}
 PHASES = {
@@ -141,6 +167,83 @@ def _remove(path):
         pass
     except OSError:
         pass
+
+
+class StepBusy(Exception):
+    """The run dir's `.step.lock` is held by another call: a caller error, not a stop."""
+
+
+@contextlib.contextmanager
+def _step_lock(run_dir):
+    """Exclusive lock on `run_dir/.step.lock` for the whole call (audit M-1281 L7).
+
+    Two `step-do` calls — an agent and an `--auto` loop, say — both load the same state, both
+    press keys and race on the fixed `<file>.tmp` name, so one session's step numbers and its
+    evidence frames can interleave. The lock is taken before the state is read and held to the
+    last write; a busy lock is a refusal that never touches the PC.
+
+    `flock` is a POSIX call and the pilot runs under WSL's Linux python, where it exists. On a
+    platform without it the lock is skipped (the pilot drives the PC from that one Linux process,
+    so there is no second window to guard against); the step engine still works.
+    """
+    try:
+        import fcntl
+    except ImportError:                      # not WSL/Linux: no advisory lock available
+        yield
+        return
+    path = Path(run_dir) / LOCK_FILE
+    if not Path(run_dir).is_dir():
+        # Nothing to lock yet: the caller reports "no step session" instead of a lock error.
+        yield
+        return
+    try:
+        handle = path.open("a+")
+    except OSError as exc:
+        raise StepBusy(f"can't open {path} for the step lock ({exc}); not driving the session")
+    try:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise StepBusy(f"{path} is held by another step call; wait for it to hand back")
+        try:
+            yield
+        finally:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+    finally:
+        handle.close()
+
+
+def _whole_int(value, flag, low, high, default=None):
+    """A bounded whole number from a CLI value: int, whole-valued float or digits only.
+
+    `int()` alone accepted `True` (as 1), truncated `2.9` to 2 and raised `OverflowError` out of
+    `execute_step` on `float("inf")` (audit M-1281 L1). Anything that is not exactly a whole
+    number in range is `StepArgument`: the session is not stopped, nothing is pressed.
+    """
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        raise StepArgument(f"{flag} must be a whole number, not {value!r}")
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, float):
+        if not math.isfinite(value) or value != int(value):
+            raise StepArgument(f"{flag} must be a whole number, not {value!r}")
+        number = int(value)
+    elif isinstance(value, str):
+        text = value.strip()
+        try:
+            number = int(text, 10)
+        except ValueError:
+            raise StepArgument(f"{flag} must be a whole number, not {value!r}")
+    else:
+        raise StepArgument(f"{flag} must be a whole number, not {value!r}")
+    if not low <= number <= high:
+        raise StepArgument(f"{flag} {number} is outside {low}-{high}")
+    return number
 
 
 def _tile(save):
@@ -352,8 +455,22 @@ class StepState:
 
     @classmethod
     def load(cls, run_dir):
+        """The session in `run_dir`, or None.
+
+        A state whose `version` is not this build's, or whose `mode` is not one of `MODES`, is not
+        loaded at all: an unknown mode used to fall through to `jobs.save_name_refusal` and drive
+        a session nobody wrote, and a future version's fields would be read as this one's (audit
+        M-1281 L8). Nothing is pressed on a state that cannot be trusted; `_no_session_reason`
+        tells the caller which of the two it was.
+        """
         data = _read_json(cls.path(run_dir))
-        return cls(data, run_dir) if data is not None else None
+        if data is None:
+            return None
+        if data.get("version") != STATE_VERSION:
+            return None
+        if data.get("mode") not in MODES:
+            return None
+        return cls(data, run_dir)
 
     # --------------------------------------------------------------------- access
     def get(self, key, default=None):
@@ -591,6 +708,35 @@ class StepGuard:
             return f"{target} is a forbidden screen"
         return None
 
+    def mode_refusal(self, action, opts):
+        """Why this action belongs to another mode (audit M-1281 L6).
+
+        `sim-chunk --kind week` (FORCE ADVANCE → SIM AHEAD) ran in a watch-game session and a
+        `supersim-*` chunk ran in a sim-season one, so a session could do the other job's work and
+        spend a week or sim past a drive nobody asked it to touch. The two sets are the two
+        chips: the season modes own `week`/`autosave-copy`, watch-game owns the in-game sim. The
+        same split applies to `goto`: a walk may not enter the other mode's screens.
+        """
+        mode = self.state.get("mode")
+        if action == "sim-chunk":
+            kind = opts.get("kind")
+            if kind in ("week", "autosave-copy") and mode not in WEEK_SIM_MODES:
+                return (f"sim-chunk --kind {kind} is the {', '.join(WEEK_SIM_MODES)} control, "
+                        f"not {mode}'s")
+            if kind in ("supersim-quarter", "supersim-cop", "supersim-play") \
+                    and mode not in SUPERSIM_MODES:
+                return (f"sim-chunk --kind {kind} is the in-game supersim control, "
+                        f"{', '.join(SUPERSIM_MODES)} only, not {mode}'s")
+        if action == "goto":
+            target = opts.get("target")
+            if mode in SUPERSIM_MODES and target in SEASON_SCREENS:
+                return (f"goto {target} is the season modes' screen, not {mode}'s: advance the "
+                        f"week through a sim-season or advance session")
+            if mode not in SUPERSIM_MODES and target in GAME_SCREENS:
+                return (f"goto {target} is an in-game screen, {', '.join(SUPERSIM_MODES)} only, "
+                        f"not {mode}'s: load a game through a watch-game session")
+        return None
+
 
 # ------------------------------------------------------------------------------- pilot
 def _pilot(state, catalog, driver=None, highlight_reader=None, sleep=None, clock=None):
@@ -684,13 +830,17 @@ def _next_commands(state, observation):
         out = [f"{base} sim-chunk --kind supersim-play",
                f"{base} sim-chunk --kind supersim-quarter"]
     elif screen == "ADVANCE_MENU":
-        out = [f'{base} confirm --target "FORCE ADVANCE"', f"{base} sim-chunk --kind week"]
+        out = [f'{base} confirm --target "FORCE ADVANCE"']
+        if state.get("mode") in WEEK_SIM_MODES:
+            out.append(f"{base} sim-chunk --kind week")
     elif screen == "HUB_GAMEDAY":
         if state.get("allow_play_season_game"):
             out = [f'{base} confirm --target "PLAY SEASON GAME"',
                    f'{base} confirm --target "ADVANCE WEEK"']
-        else:
+        elif state.get("mode") in WEEK_SIM_MODES:
             out = [f'{base} confirm --target "ADVANCE WEEK"', f"{base} sim-chunk --kind week"]
+        else:
+            out = [f'{base} confirm --target "ADVANCE WEEK"']
     elif screen == "HUB_WEEKLY":
         out = [f"{base} key --key c", f"{base} key --key z"]
     elif screen == "FRANCHISE_LIST":
@@ -786,30 +936,46 @@ def _write_ready(state, pilot, observation):
     """`ready.json` before a recording hold: the caller's only readiness signal.
 
     It mirrors `jobs._write_ready` (the mod-check driver checks the token and this process's
-    pid), and takes no look of its own — a look would refocus Madden mid-recording.
+    pid, and the hold's deadline) and takes no look of its own — a look would refocus Madden
+    mid-recording. The payload therefore names the frame the last step left in the state, and
+    always carries `hold_until_epoch`/`hold_until`: a marker without the deadline cannot be
+    checked against the hold it announces (audit M-1281 M8).
     """
     hold = state.get("hold_seconds")
+    stamp = datetime.datetime.now()
+    hold_seconds = int(float(hold)) if hold else None
+    hold_epoch = time.time() + float(hold_seconds or 0)
     payload = {
         "job": state.get("mode"),
         "save": state.get("save"),
         "route": state.get("target"),
         "anchor": None,
-        "screen": pilot.screen,
+        "screen": observation.get("screen"),
         "clock": observation.get("clock"),
-        "hold_seconds": int(hold) if hold else None,
+        "hold_seconds": hold_seconds,
+        "hold_until_epoch": hold_epoch,
+        "hold_until": (stamp + datetime.timedelta(seconds=float(hold_seconds or 0)))
+                      .isoformat(timespec="seconds"),
         "ready_token": state.get("ready_token"),
         "pid": os.getpid(),
         "started": state.get("started"),
-        "ready_at": _now(),
+        "ready_at": stamp.isoformat(timespec="seconds"),
     }
     try:
         jobs = _jobs()
         anchors = getattr(jobs, "WATCH_ANCHORS", {}) or {}
         if state.get("mode") == "watch-game" and state.get("target") in anchors:
-            jobs._write_ready(pilot, state.get("save"), state.get("target"),
-                              hold or 0, observation.get("clock"),
-                              ready_token=state.get("ready_token"),
-                              started=state.get("started"))
+            # `jobs._write_ready` reads `pilot.screen` for its own payload; the step engine has no
+            # frame of its own here, so name the persisted one for the call and put it back.
+            previous = pilot.screen
+            pilot.screen = observation.get("screen")
+            try:
+                jobs._write_ready(pilot, state.get("save"), state.get("target"),
+                                  float(hold_seconds or 0), observation.get("clock"),
+                                  ready_token=state.get("ready_token"),
+                                  started=state.get("started"))
+            finally:
+                pilot.screen = previous
             return _read_json(Path(state.run_dir) / READY_FILE) or payload
     except Exception:                        # fall back to the compatible payload below
         pass
@@ -888,12 +1054,38 @@ def _do_key(pilot, state, guard, opts):
             "arg": _key_name(opts["key"])}
 
 
+def _after_load_refusal(pilot, state):
+    """`jobs`' after-load check, run by a step session's own tile load (audit L13).
+
+    A confirm on FRANCHISE_LIST checks the tile's label and the highlight, but not what actually
+    loaded: a lost arrow press can load the previous save, and the step engine would then sim the
+    wrong season under the intended save's name. `jobs._verify_loaded` is the same check the
+    in-process jobs make (the hub header's year/week against the save file's own header), raised
+    as a safety stop — which `execute_step` keeps a stop, never a hand-back.
+    """
+    save = state.get("save")
+    folder = state.get("folder") or None
+    if not save:
+        return
+    if folder is None:
+        try:
+            folder = str(_jobs().saves_dir())
+        except Exception as exc:                 # no saves folder: nothing to compare against
+            raise StepArgument(f"can't find the saves folder to check the load ({exc}); look "
+                               f"first and confirm the load yourself")
+    verify = getattr(_jobs(), "_verify_loaded", None)
+    if not callable(verify):                    # an older pilot build: nothing to run
+        return
+    verify(pilot, save, folder)
+
+
 def _do_confirm(pilot, state, guard, opts):
     pilot.look()                                  # read the screen and the selection border
     why = guard.confirm_refusal(pilot, opts.get("target"), allow_space=opts.get("allow_space"),
                                 on_words=opts.get("on_words"))
     if why:
         raise StepRefused(why)
+    loading = pilot.screen == "FRANCHISE_LIST" and not opts.get("allow_space")
     if opts.get("allow_space"):
         pilot.press("select", hold=opts.get("hold") or 0.08, _confirm=True)
         state.set(space_presses=int(state.get("space_presses") or 0) + 1)
@@ -901,38 +1093,39 @@ def _do_confirm(pilot, state, guard, opts):
         pilot.confirm_on(pilot.screen, opts["target"], wait=1.0)
     arg = opts.get("target") or f"space on {' '.join(opts.get('on_words') or [])}"
     pilot.look()
+    if loading:
+        # A tile load is not done when the tile is confirmed: the hub that comes up must be the
+        # save that was named (L13).
+        _after_load_refusal(pilot, state)
     return {"reason": f"step complete: confirmed {arg!r} on {pilot.screen}", "arg": arg}
 
 
 def _do_goto(pilot, state, guard, opts):
-    """A bounded Pilot.goto burst: at most `max_steps` catalog hops, stopping on any UNKNOWN."""
+    """The same walk `Pilot.goto` runs, bounded to this step's hop cap (audit M-1281 L2).
+
+    The step engine used to re-implement the loop: a hop that left the screen where it was was
+    re-run up to `--max-steps` (8) times instead of `goto`'s `stuck_limit`, the upfront
+    `_quit_refused` scan of the whole path was skipped, and a video's UNKNOWN frames gave a Stuck
+    on the first look. It now calls `Pilot.goto` itself, with `max_hops` as the step's own cap.
+    """
     target, max_steps = opts["target"], opts["max_steps"]
     if target not in guard.screens:
         raise StepArgument(f"{target!r} is not a catalogued screen")
     why = guard.goto_refusal(target)
     if why:
         raise StepRefused(why)
-    frame, screen = pilot.look()
-    hops = 0
-    while screen != target and hops < max_steps:
-        path = pilot.plan(screen, target)
-        if path is None:
-            raise Stuck(f"no route from {screen} to {target}")
-        _, nxt, steps = path[0]
-        if pilot.spec(screen).get("forbidden"):
-            raise StepRefused(f"{screen} is a forbidden screen")
-        pilot._run_steps(screen, steps)           # the same primitives Pilot.goto uses
-        frame, screen = pilot._settle(screen, 30, 1.0)
-        hops += 1
-        if screen == UNKNOWN:
-            raise Stuck(f"goto {target}: the frame went UNKNOWN after leaving toward {nxt}")
-    if screen != target:
-        raise Stuck(f"goto {target} took {hops} of {max_steps} allowed hops and is on {screen}")
-    return {"reason": f"step complete: arrived on {target}", "arg": target, "hops": hops}
+    pilot.goto(target, max_hops=max_steps, allow_quit=False, hop_timeout=30, poll=1.0)
+    return {"reason": f"step complete: arrived on {target}", "arg": target}
 
 
 def _do_sim_chunk(pilot, state, guard, opts):
-    """One logical advance unit, then hand back unconditionally (plan §2.2)."""
+    """One logical advance unit, then hand back unconditionally (plan §2.2).
+
+    A supersim chunk waits at most `SIM_CHUNK_TIMEOUT` (30 s) for the sim to clear: the pilot's
+    own helper defaults to 180 s for one `NEXT QUARTER`/`CHANGE OF POSSESSION`, and a step that
+    blocks four minutes cannot hand back the screen it is on (plan §3 risk 2, audit M-1281 M6).
+    What the timeout lands on is handed back as it is; nothing re-presses to "finish" the chunk.
+    """
     jobs = _jobs()
     kind = opts["kind"]
     out = {}
@@ -942,28 +1135,50 @@ def _do_sim_chunk(pilot, state, guard, opts):
             jobs._sim_one_week(pilot)
         elif kind in ("supersim-quarter", "supersim-cop"):
             label = "NEXT QUARTER" if kind == "supersim-quarter" else "CHANGE OF POSSESSION"
-            jobs._supersim_jump(pilot, label)
+            jobs._supersim_jump(pilot, label, timeout=SIM_CHUNK_TIMEOUT)
         elif kind == "supersim-play":
-            jobs._supersim_press(pilot, "JUMP TO NEXT PLAY")
+            jobs._supersim_press(pilot, "JUMP TO NEXT PLAY", timeout=SIM_CHUNK_TIMEOUT)
         else:                                      # autosave-copy
             out["copy"] = _copy_autosave(state.get("save"), opts.get("folder"))
     except AttributeError as exc:                  # jobs' private helpers missing: hand back
         raise Stuck(f"sim-chunk {kind} is unavailable in this pilot build: {exc}")
     pilot.look()
     return {"reason": f"step complete: one {kind} chunk, on {pilot.screen}", "arg": kind,
-            "extra": {"chunk": {"kind": kind, **out}}}
+            "extra": {"chunk": {"kind": kind, "timeout_s": SIM_CHUNK_TIMEOUT, **out}}}
+
+
+def _persisted_observation(state):
+    """The last frame's facts, read from `step_state.json` instead of the PC (audit M8).
+
+    `write-ready` must not take a look — a look refocuses Madden while the caller is about to
+    record — so the marker is built from what the last step already recorded.
+    """
+    return {"screen": state.get("last_screen"),
+            "last_known": state.get("last_known"),
+            "screenshot": None,
+            "step": state.step_count,
+            "loaded_franchise": state.get("loaded_franchise"),
+            "clock": state.get("last_clock"),
+            "time_words": state.get("time_words") or [],
+            "week": state.get("last_week"),
+            "ocr": state.get("ocr") or {"lines": [], "highlight": None}}
 
 
 def _do_write_ready(pilot, state, guard, opts):
     """`ready.json` immediately before an agent's recording hold.
 
-    The step engine's process has no frame of its own, so it takes the one look the marker needs
-    (the mod-check driver's token, screen and clock); `jobs._write_ready` itself never looks.
+    It takes **no** look of its own: a look refocuses Madden mid-recording, which is the rule
+    `jobs._write_ready` documents and this action's own docstring claimed while it looked anyway
+    (audit M-1281 M8). The marker names the frame the last step left in the state, and a session
+    with no screen yet is a caller error ("look first") rather than a marker for nothing.
     """
-    pilot.look()
-    observation = _observation(pilot)
+    observation = _persisted_observation(state)
+    if observation.get("screen") is None:
+        raise StepArgument("write-ready needs a frame the last step recorded: run `look` first "
+                           "(a recording marker for no screen is not written)")
     _write_ready(state, pilot, observation)
-    return {"reason": f"step complete: ready.json written on {pilot.screen}"}
+    return {"reason": f"step complete: ready.json written for {observation.get('screen')}",
+            "observation": observation}
 
 
 def _do_finish(pilot, state, guard, opts):
@@ -989,13 +1204,8 @@ def _validated(action, opts):
         raise StepArgument(f"{action!r} is not a step action ({', '.join(ACTIONS)})")
     out = dict(opts)
     if action == "wait":
-        try:
-            seconds = int(out.get("seconds") if out.get("seconds") is not None else 1)
-        except (TypeError, ValueError):
-            raise StepArgument(f"--seconds must be a whole number, not {out.get('seconds')!r}")
-        if not 1 <= seconds <= WAIT_MAX_SECONDS:
-            raise StepArgument(f"--seconds {seconds} is outside 1-{WAIT_MAX_SECONDS}")
-        out["seconds"] = seconds
+        out["seconds"] = _whole_int(out.get("seconds"), "--seconds", 1, WAIT_MAX_SECONDS,
+                                    default=1)
         out["until_change"] = bool(out.get("until_change"))
     elif action == "key":
         if not out.get("key"):
@@ -1037,13 +1247,8 @@ def _validated(action, opts):
     elif action == "goto":
         if not out.get("target"):
             raise StepArgument("goto needs --target SCREEN")
-        try:
-            max_steps = int(out.get("max_steps") if out.get("max_steps") is not None else 4)
-        except (TypeError, ValueError):
-            raise StepArgument(f"--max-steps must be a whole number, not {out.get('max_steps')!r}")
-        if not 1 <= max_steps <= GOTO_MAX_STEPS:
-            raise StepArgument(f"--max-steps {max_steps} is outside 1-{GOTO_MAX_STEPS}")
-        out["max_steps"] = max_steps
+        out["max_steps"] = _whole_int(out.get("max_steps"), "--max-steps", 1, GOTO_MAX_STEPS,
+                                      default=4)
     elif action == "sim-chunk":
         kind = out.get("kind")
         if kind not in SIM_KINDS:
@@ -1289,6 +1494,23 @@ def _phase_for(mode, screen, current=None):
     return current
 
 
+def _no_session_reason(run_dir):
+    """Why `run_dir` has no usable session: absent, corrupt, or a state this build won't load."""
+    path = Path(run_dir) / STATE_FILE
+    if not path.exists():
+        return f"no {STATE_FILE} in {run_dir}: run step-start first"
+    data = _read_json(path)
+    if data is None:
+        return f"{path} is not a step session (unreadable JSON): run step-start in a fresh dir"
+    if data.get("version") != STATE_VERSION:
+        return (f"{path} is version {data.get('version')!r}, this engine reads version "
+                f"{STATE_VERSION}: refusing to drive a session it cannot read")
+    if data.get("mode") not in MODES:
+        return (f"{path} names mode {data.get('mode')!r}, not one of {', '.join(MODES)}: "
+                f"refusing to drive a session with no known mode")
+    return f"no usable {STATE_FILE} in {run_dir}: run step-start first"
+
+
 def execute_step(run_dir, action, *, target=None, key=None, hold=None, seconds=None,
                  until_change=False, allow_space=False, on_words=None, max_steps=None,
                  kind=None, driver=None, catalog=None, watcher=None, highlight_reader=None,
@@ -1298,13 +1520,34 @@ def execute_step(run_dir, action, *, target=None, key=None, hold=None, seconds=N
     Writes `handback.json` (status "handback"), `result.json` on a clean `finish` (status "ok"),
     `stop.json` only on a hard safety block (status "refused" + a stopped session). Arguments the
     caller got wrong are refused without stopping the session.
+
+    The whole call holds `run_dir/.step.lock`: a second call on the same session (an agent plus an
+    `--auto` loop) is refused as an Argument before it reads the state or touches the PC (L7).
     """
     run_dir = _run_dir(run_dir)
+    try:
+        with _step_lock(run_dir):
+            return _execute_locked(run_dir, action, target=target, key=key, hold=hold,
+                                   seconds=seconds, until_change=until_change,
+                                   allow_space=allow_space, on_words=on_words,
+                                   max_steps=max_steps, kind=kind, driver=driver,
+                                   catalog=catalog, watcher=watcher,
+                                   highlight_reader=highlight_reader, sleep=sleep, clock=clock,
+                                   folder=folder, quit=quit)
+    except StepBusy as exc:
+        return {"status": "refused", "kind": "Argument", "why": str(exc), "reason": str(exc),
+                "session_dir": str(run_dir), "time": _now()}
+
+
+def _execute_locked(run_dir, action, *, target=None, key=None, hold=None, seconds=None,
+                    until_change=False, allow_space=False, on_words=None, max_steps=None,
+                    kind=None, driver=None, catalog=None, watcher=None, highlight_reader=None,
+                    sleep=None, clock=None, folder=None, quit=True):
+    """`execute_step`'s body, run under the run dir's lock."""
     state = StepState.load(run_dir)
     if state is None:
-        return {"status": "refused", "kind": "NoSession",
-                "why": f"no {STATE_FILE} in {run_dir}: run step-start first",
-                "reason": f"no {STATE_FILE} in {run_dir}: run step-start first",
+        why = _no_session_reason(run_dir)
+        return {"status": "refused", "kind": "NoSession", "why": why, "reason": why,
                 "session_dir": str(run_dir), "time": _now()}
     catalog = catalog or load_catalog()
     action = str(action or "").strip().lower()
@@ -1323,6 +1566,9 @@ def execute_step(run_dir, action, *, target=None, key=None, hold=None, seconds=N
                 # A finished session's lock is a caller error, not a safety stop: no stop.json.
                 raise StepArgument(why)
             raise StepRefused(why)
+        why = guard.mode_refusal(action, opts)     # the other mode's work is a caller error (L6)
+        if why:
+            raise StepArgument(why)
         if state.get("dry_run") and driver is None:
             raise StepArgument("a dry-run session needs the scripted driver")
         if state.get("folder") and opts.get("folder") is None:
@@ -1346,6 +1592,16 @@ def execute_step(run_dir, action, *, target=None, key=None, hold=None, seconds=N
         return _block(state, exc.reason, kind=getattr(exc, "kind", "Forbidden"),
                       observation=observation)
     except PilotStop as exc:
+        if exc.info.get("safety"):
+            # A safety stop stays a stop, as it does in `jobs` (M-1349 MED-1): the wrong-save
+            # refusal from `jobs._verify_loaded` is a `Stuck` with `safety=True`, and a hand-back
+            # would tell the agent the session is still drivable.
+            observation = (_safe_observation(pilot, state)
+                           if pilot is not None and pilot.frame is not None else {})
+            if pilot is not None:
+                _sync_counters(state, pilot, observation or None)
+            return _block(state, exc.reason, kind=getattr(exc, "kind", "Forbidden"),
+                          observation=observation)
         # Not a safety stop: keep the agent in control (plan §2.1's handback rule).
         observation = (_safe_observation(pilot, state)
                        if pilot is not None and pilot.frame is not None else {})
@@ -1372,7 +1628,7 @@ def execute_step(run_dir, action, *, target=None, key=None, hold=None, seconds=N
     # fails here would escape the CLI as a traceback with a handback naming the *previous* step
     # (M-1349 M3). It gets the same catch-all: an error hands back, it never escapes.
     try:
-        observation = _observation(pilot)
+        observation = outcome.get("observation") or _observation(pilot)
         elapsed = (clock or time.monotonic)() - t0
         if action == "finish":
             _sync_state(state, pilot, observation, action=action, arg="finish", elapsed=elapsed,
@@ -1413,7 +1669,7 @@ def session_status(run_dir):
         "time": _now(),
     }
     if state is None:
-        out["why"] = f"no {STATE_FILE} in {run_dir}: run step-start first"
+        out["why"] = _no_session_reason(run_dir)
         return out
     out.update({
         "status": state.status or "active",
@@ -1455,6 +1711,67 @@ NEXT_BY_SCREEN = {
 }
 
 
+def _drive_budget():
+    """`jobs.SIM_DRIVE_BUDGET_S`: the clock left below which a whole-drive sim is not pressed."""
+    return int(getattr(_jobs(), "SIM_DRIVE_BUDGET_S", 600))
+
+
+def _in_game_suggestion(state, screen, quarter, seconds):
+    """The one sim press an in-game frame may take next — or a stop, never a blind sim (M7).
+
+    This is `sim.sim_step_for`'s rule, and behind it `jobs.sim_to`'s measured one, mapped onto the
+    screen the frame is on:
+
+    * **No readable clock on this frame** — `step-status`: never sim blind. The state's
+      `last_clock` is history, not this frame (the audit's repro read a stale Q1 clock and pressed
+      NEXT QUARTER).
+    * **Target `kickoff`** and the game is under way — `step-status`: the target is behind us.
+    * **Target `halftime`** — `sim_step_for` decides against Q2. An unreadable clock, `0:00` in Q2,
+      or a quarter at/past the target is a stop, so the run never sims past the half; inside the
+      last 90 s it is one play per press, and inside 30 s the super-sim menu writes the recording
+      marker instead. A quarter below the target is closed with `NEXT QUARTER` (`supersim-quarter`).
+      Inside the target quarter a whole drive (`CHANGE OF POSSESSION`) is only pressed while more
+      than `jobs.SIM_DRIVE_BUDGET_S` is left — a drive is about two minutes of clock, and a
+      `NEXT QUARTER` there would be the press that crosses the half (audit M7: it kept simming
+      past halftime); with less than that it is one play per press.
+    * **Target `supersim`** — no quarter to stop at, but still no press on a clock it cannot read.
+
+    Every suggestion is a supersim control or an observation, never a football key, and each one
+    still goes through `execute_step`'s guards.
+    """
+    target = state.get("target")
+    if target == "kickoff":
+        return {"action": "step-status"}
+    readable = quarter is not None and seconds is not None
+    want = TARGET_QUARTER.get(target)
+    if want is None:
+        # A supersim run has no boundary of its own; the rule left is "never sim blind".
+        if not readable:
+            return {"action": "step-status"}
+        return {"action": "sim-chunk", "kind": "supersim-play"}
+    step = sim.sim_step_for({"quarter": quarter, "seconds": seconds}, want)
+    if step == "stop":
+        if screen == "SUPERSIM_MENU" and isinstance(seconds, int) and 0 < seconds <= 30:
+            return {"action": "write-ready"}
+        # Past the target, or no clock to decide on: press nothing, hand back.
+        return {"action": "step-status"}
+    if screen == "SUPERSIM_JUMP_FORWARD":
+        # The jump list only offers whole-quarter and whole-drive jumps, so it is only ever
+        # pressed while a coarse step is allowed; otherwise the caller backs out to the menu.
+        if step == "coarse":
+            return {"action": "confirm", "target": "CHANGE OF POSSESSION"}
+        return {"action": "step-status"}
+    try:
+        here = int(quarter)
+    except (TypeError, ValueError):
+        return {"action": "step-status"}
+    if step == "coarse" and here < want:
+        return {"action": "sim-chunk", "kind": "supersim-quarter"}
+    if step == "coarse" and int(seconds) > _drive_budget():
+        return {"action": "sim-chunk", "kind": "supersim-cop"}
+    return {"action": "sim-chunk", "kind": "supersim-play"}
+
+
 def suggest_next_step(state, observation=None):
     """The next primitive toward `state.target` (plan §2.3's pure next-step helper).
 
@@ -1469,39 +1786,21 @@ def suggest_next_step(state, observation=None):
     if screen == UNKNOWN or screen is None:
         # A blank/loading/transition frame is waited out, never pressed through.
         return {"action": "wait", "seconds": 5, "until_change": True}
-    # The halftime sim decision reads only the clock **this observation** carries: the state's
-    # `last_clock` is history, and deciding a sim on it is the blind sim M7 is about.
+    # The sim decision reads only the clock **this observation** carries: the state's `last_clock`
+    # is history, and deciding a sim on it is the blind sim M7 is about.
     frame_clock = observation.get("clock") or {}
     quarter, seconds = frame_clock.get("quarter_num"), frame_clock.get("seconds")
     in_game = screen in ("GAME_PLAY_CALL", "PAUSE_MENU", "SUPERSIM_MENU",
-                         "SUPERSIM_JUMP_FORWARD", "GAME_KICKOFF", "GAME_KICKOFF_RECEIVE") \
-        and state.get("mode") == "watch-game"
-    if in_game and state.get("target") == "halftime" and screen not in ("GAME_KICKOFF",
-                                                                       "GAME_KICKOFF_RECEIVE"):
-        if screen == "SUPERSIM_JUMP_FORWARD":
-            return {"action": "confirm", "target": "CHANGE OF POSSESSION"}
-        # M-1281 M7: the sim decision is `sim.sim_step_for`'s, not a second clock rule. It refuses
-        # an unreadable clock, refuses a quarter past the target (never sims past halftime), asks
-        # for one play per press inside the last 90 s and stops at 30 s. A "stop" presses nothing:
-        # on the super-sim menu a readable clock inside the ready window writes the recording
-        # marker, and anywhere else the run hands over (Q1 — the half's last snap — is JR's).
-        # Only this frame's clock counts: a stale `last_clock` is exactly the blind sim M7 is
-        # about, so an observation without a readable clock is a stop, not a licence to press.
-        step = sim.sim_step_for({"quarter": quarter, "seconds": seconds}, 2)
-        if step == "stop":
-            if screen == "SUPERSIM_MENU" and isinstance(seconds, int) and 0 < seconds <= 30:
-                return {"action": "write-ready"}
-            return {"action": "step-status"}
-        if step == "coarse":
-            return {"action": "sim-chunk", "kind": "supersim-quarter"}
-        return {"action": "sim-chunk", "kind": "supersim-play"}
+                         "SUPERSIM_JUMP_FORWARD") and state.get("mode") == "watch-game"
+    if in_game:
+        return _in_game_suggestion(state, screen, quarter, seconds)
     if state.get("mode") != "watch-game":
         if screen in HUB_SCREENS or screen == "ADVANCE_MENU":
             return {"action": "sim-chunk", "kind": "week"}
         if screen == "FRANCHISE_LIST":
             return {"action": "look"}
-    if screen == "HUB_GAMEDAY" and not state.get("allow_play_season_game"):
-        return {"action": "sim-chunk", "kind": "week"}
+    # A watch-game session on the hub is never told to advance the week: `week` is the season
+    # modes' control (audit L6), and watch-game's own move there is to load a game.
     return dict(NEXT_BY_SCREEN.get(screen) or {"action": "look"})
 
 

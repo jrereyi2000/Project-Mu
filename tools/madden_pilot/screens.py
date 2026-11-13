@@ -548,6 +548,51 @@ def extract_time_words(frame, ticker_top=TICKER_TOP):
     return out
 
 
+def _line_clocks(frame):
+    """Clock candidates read from a whole OCR line ("2 : 12"), each with the line's union box.
+
+    Windows OCR splits the scorebug clock into three words — `2`, `:` and `12` — on real frames
+    (six of the 2026-11-13 halftime run's, e.g. `halftime-v043/drive/steps/0001_SUPERSIM_MENU`
+    and `0023_GAME_KICKOFF_RECEIVE`), and no single word then matches `_CLOCK_RE`. A whole line
+    that reads as one clock is therefore a candidate too (audit M-1281 L4).
+
+    Only a line whose **whole** text is a clock counts, so the separator is always there: digits
+    with no separator (`2 13`) stay a miss, and a play-history row (`(2:50`) never matches.
+    """
+    out = []
+    groups = getattr(frame, "_groups", [])
+    for index, line in enumerate(frame.lines):
+        found = _CLOCK_RE.fullmatch(str(line).strip())
+        if not found:
+            continue
+        group = groups[index] if index < len(groups) else []
+        boxes = [w["box"] for w in group if w.get("box")]
+        if boxes:
+            out.append((found.group(1), found.group(2), _union(boxes)))
+    return out
+
+
+def game_clock(read):
+    """`jobs.read_game_clock`'s `{"quarter", "seconds"}` dict from an `extract_clock` read.
+
+    `extract_clock` carries the on-screen word in `quarter` ("1ST") and the number that drives
+    the game in `quarter_num`; `jobs.read_game_clock`'s callers compare `quarter` against a
+    number (`jobs.py`'s halftime loop: `clock["quarter"] == 2`) and run `int(...)` on it, so the
+    two are **not** the same field. This helper is the mapping, in one place, so a caller cannot
+    pass the label where the number belongs (audit M-1281 M10). None for anything unreadable.
+    """
+    if not isinstance(read, dict):
+        return None
+    quarter, seconds = read.get("quarter_num"), read.get("seconds")
+    if quarter is None or seconds is None:
+        return None
+    try:
+        return {"quarter": quarter if quarter == "OT" else int(quarter),
+                "seconds": int(seconds)}
+    except (TypeError, ValueError):
+        return None
+
+
 def extract_clock(frame, ticker_top=TICKER_TOP):
     """The scorebug's game clock: {"quarter", "clock", "quarter_num", "seconds", "source"} or None.
 
@@ -558,15 +603,19 @@ def extract_clock(frame, ticker_top=TICKER_TOP):
     "ocr_vertical" for the stacked `HudFranchiseNative` scorebug, where the clock sits above
     (or below) the quarter word and their centres line up within 0.08 of the frame in each axis
     (plan 2.4). The horizontal path is tried first, so every frame that read before reads the
-    same; the vertical path needs the frame size and a clock no higher than a full quarter.
+    same; the vertical path needs the frame size and a clock no higher than a full quarter. In
+    that vertical pass a whole line that reads as one clock ("2 : 12", OCR's three-word split)
+    is a clock candidate as well as a single word (`_line_clocks`, audit L4).
 
     The play clock (":40") is never a clock: it has no digits before the separator, and a clock
     is never read without a quarter word beside it. OCR digits are not guessed at, so "O:18" is
     a miss rather than a wrong 0:18 — the caller stops instead. Rows in the bottom
     `ticker_top` band are the Broadcast Ticker and belong to another game (F12).
 
-    For `jobs.read_game_clock`'s `(quarter, clock, q_num, seconds)` contract, read the four
-    fields: `read["quarter"]`, `read["clock"]`, `read["quarter_num"]`, `read["seconds"]`.
+    This dict is **not** `jobs.read_game_clock`'s return value: that one is `{"quarter": 1-4 or
+    "OT", "seconds": s}`, with the number in `quarter`, and every jobs caller relies on it
+    (`clock["quarter"] == 2`, `int(clock["quarter"])`). Use `game_clock(read)` for that shape;
+    `read["quarter"]` here is the on-screen label and cannot stand in for it (audit M10).
     """
     if frame is None:
         return None
@@ -613,6 +662,11 @@ def extract_clock(frame, ticker_top=TICKER_TOP):
     if width and height:
         limit_x, limit_y = VERTICAL_ALIGN * width, VERTICAL_ALIGN * height
         stacked = None
+        # A clock OCR split into its digits and separator ("2", ":", "12") is still a clock when
+        # the whole line reads as one (audit L4); its union box stands in for the word box.
+        for minutes, seconds, box in _line_clocks(frame):
+            if not in_ticker(box):
+                clocks.append((f"{int(minutes)}:{int(seconds):02d}", box))
         for qtext, qbox in quarters:
             qx, qy = _centre(qbox)
             for ctext, cbox in clocks:

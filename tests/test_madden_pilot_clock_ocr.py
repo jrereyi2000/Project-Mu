@@ -17,6 +17,7 @@ the tests never read `data/` at run time:
 """
 import unittest
 
+from tools.madden_pilot import screens
 from tools.madden_pilot.screens import (UNKNOWN, Frame, classify, extract_clock,
                                         extract_time_words, load_catalog)
 
@@ -347,6 +348,82 @@ class SuperSimMenuTest(unittest.TestCase):
     def test_a_real_flag_banner_and_an_accept_prompt_are_penalties(self):
         self.assertEqual(classify(frame(lines=["FLAG"]), CATALOG), "PENALTY")
         self.assertEqual(classify(frame(lines=["ACCEPT", "DECLINE"]), CATALOG), "PENALTY")
+
+
+class SpacedClockTest(unittest.TestCase):
+    """Audit M-1281 L4: OCR split the clock into `2`, `:` and `12` on six real frames."""
+
+    # data/pilot_runs/2026-11-13_halftime-v043/drive/steps/0001_SUPERSIM_MENU.json, verbatim
+    # (the scorebug words and lines; the play history above it is left out).
+    SPACED_WORDS = [
+        {"text": "1ST", "box": [655, 488, 26, 21], "line": 16},
+        {"text": "4TH", "box": [655, 579, 30, 21], "line": 18},
+        {"text": "12", "box": [705, 579, 16, 21], "line": 18},
+        {"text": "3", "box": [773, 917, 54, 69], "line": 24},
+        {"text": "2", "box": [908, 918, 26, 29], "line": 27},
+        {"text": ":", "box": [941, 921, 10, 23], "line": 27},
+        {"text": "12", "box": [957, 918, 55, 29], "line": 27},
+        {"text": "2ND", "box": [927, 958, 63, 23], "line": 28},
+        {"text": "4:05", "box": [1348, 1052, 39, 15], "line": 30},
+    ]
+    SPACED_LINES = ["1ST ON", "4TH & 12 ON CAR 28", "3", "2 : 12", "2ND",
+                    "Sun 4:05 PM EST"]
+
+    # 0023_GAME_KICKOFF_RECEIVE.json: the receiving kickoff's scorebug, same split.
+    RECEIVE_WORDS = [
+        {"text": "10", "box": [898, 918, 52, 29], "line": 16},
+        {"text": ":", "box": [956, 921, 9, 23], "line": 16},
+        {"text": "59", "box": [971, 918, 50, 29], "line": 16},
+        {"text": "1ST", "box": [932, 958, 53, 23], "line": 19},
+        {"text": "1:00", "box": [1348, 1052, 36, 15], "line": 22},
+    ]
+
+    def test_the_spaced_scorebug_reads_its_clock(self):
+        read = extract_clock(frame(self.SPACED_WORDS, self.SPACED_LINES))
+        self.assertEqual(read, {"quarter": "2ND", "clock": "2:12", "quarter_num": 2,
+                                "seconds": 132, "source": "ocr_vertical"})
+
+    def test_the_receiving_kickoff_frame_reads_its_clock(self):
+        read = extract_clock(frame(self.RECEIVE_WORDS, ["10 : 59", "1ST", "Sun 1:00 PM EST"]))
+        self.assertEqual((read["quarter"], read["seconds"], read["source"]),
+                         ("1ST", 659, "ocr_vertical"))
+
+    def test_digits_with_no_separator_are_never_joined(self):
+        words = [{"text": "2", "box": [908, 918, 26, 29], "line": 0},
+                 {"text": "13", "box": [957, 918, 55, 29], "line": 0},
+                 {"text": "2ND", "box": [927, 958, 63, 23], "line": 1}]
+        self.assertIsNone(extract_clock(frame(words, ["2 13", "2ND"])))
+
+    def test_a_play_clock_split_the_same_way_is_still_not_a_clock(self):
+        words = [{"text": ":", "box": [941, 921, 10, 23], "line": 0},
+                 {"text": "40", "box": [957, 918, 55, 29], "line": 0},
+                 {"text": "2ND", "box": [927, 958, 63, 23], "line": 1}]
+        self.assertIsNone(extract_clock(frame(words, [": 40", "2ND"])))
+
+
+class GameClockHelperTest(unittest.TestCase):
+    """Audit M-1281 M10: `read_game_clock`'s dict is not `extract_clock`'s, and the helper is."""
+
+    def test_the_helper_is_read_game_clock_s_shape(self):
+        from tools.madden_pilot import jobs
+        for words, lines in ((STACKED_WORDS, None), (HORIZONTAL_WORDS, None),
+                             (REAL_0004_WORDS, REAL_0004_LINES)):
+            with self.subTest(words=words[0]["text"]):
+                here = frame(words, lines)
+                read = extract_clock(here)
+                self.assertEqual(screens.game_clock(read), jobs.read_game_clock(here))
+                self.assertEqual(set(screens.game_clock(read)), {"quarter", "seconds"})
+
+    def test_the_quarter_is_the_number_not_the_label(self):
+        read = extract_clock(frame(STACKED_WORDS))
+        self.assertEqual(read["quarter"], "1ST")
+        self.assertEqual(screens.game_clock(read), {"quarter": 1, "seconds": 462})
+
+    def test_overtime_and_a_miss(self):
+        read = extract_clock(frame(lines=["OT 4:00"]))
+        self.assertEqual(screens.game_clock(read), {"quarter": "OT", "seconds": 240})
+        self.assertIsNone(screens.game_clock(None))
+        self.assertIsNone(screens.game_clock({"quarter": "1ST", "seconds": None}))
 
 
 if __name__ == "__main__":

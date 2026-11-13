@@ -425,14 +425,20 @@ class Pilot:
             else:
                 self.press(op, times=int(arg))
 
-    def goto(self, target, timeout=120, allow_quit=False, hop_timeout=30, poll=1.0):
+    def goto(self, target, timeout=120, allow_quit=False, hop_timeout=30, poll=1.0,
+             max_hops=None):
         """Walk the exits to `target`, re-planning from wherever each hop lands (interrupts
-        included). Stuck when a screen won't let go or no route exists."""
+        included). Stuck when a screen won't let go or no route exists.
+
+        `max_hops` bounds the walk to that many re-planned hops (`None` = only `timeout` bounds
+        it), which is how the step engine's `goto --max-steps` runs this same walk instead of a
+        second copy of it (audit M-1281 L2).
+        """
         self.allow_quit = allow_quit
         try:
             end = self.clock() + timeout
             frame, screen = self.look()
-            same, backs, prev, unknown_run = 0, 0, None, 0
+            same, backs, prev, unknown_run, hops = 0, 0, None, 0, 0
             while screen != target:
                 if self.clock() >= end:
                     self.stop(f"goto {target} timed out on {screen}", Stuck)
@@ -471,6 +477,13 @@ class Pilot:
                 if self.spec(screen).get("wait_or_back"):
                     backs += 1
                 self._run_steps(screen, steps)
+                hops += 1
+                if max_hops is not None and hops >= int(max_hops):
+                    frame, screen = self._settle(screen, hop_timeout, poll)
+                    if screen != target:
+                        self.stop(f"goto {target} took {hops} of {max_hops} allowed hops and is "
+                                  f"on {screen}", Stuck)
+                    break
                 frame, screen = self._settle(screen, hop_timeout, poll)
             return frame
         finally:
