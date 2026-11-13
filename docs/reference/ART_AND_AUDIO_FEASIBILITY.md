@@ -196,6 +196,7 @@ There are usually 15–30 s between snaps (V3 plan). Budget from the whistle to 
 ### B4. Cheapest decisive experiments
 
 1. **Live feed latency, $0, no model.** During the next game shown on screen (any pilot session that reaches live play), run `tools.save_write_logger` on `INGAME-RESUMEDATA` and the pilot's recorder together, then compare the whistle time on the recording with the file's mtime for ~30 plays. Run it **in the mode JR actually uses (CPU vs CPU / watch)**, not only a game a human plays. This one measurement decides whether the live design works at all.
+   **Final gate (JR, 2026-11-13):** the experiment passes only after a whole game simulated by the Madden pilot at **`SPEED: SLOW`** (the sim footer's speed setting, read by `tools/madden_pilot/sim.py` `sim_speed`). That is the mode a commentated game would actually run in. For every play, log the file's mtime and the plays it decodes. The gate checks that (a) a new `PLRS` play appears for every snap, with none missed or merged, (b) each play lands before the next snap with enough margin for the ~1–2.5 s generation budget in B2, and (c) score and clock match the scorebug reader throughout. If the file only updates at quarter or drive boundaries in slow sim, the live design falls back to the scorebug.
 2. **Podcast, about $0.50.** One episode from last week's articles: script on the default newsroom model, gpt-4o-mini-tts or Kokoro, no music. JR listens to five minutes and decides whether it is worth hearing.
 
 ### B5. Top infeasibility risks
