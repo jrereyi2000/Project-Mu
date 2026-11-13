@@ -202,6 +202,7 @@ def test_message_sheet_passes_recent_to_build_fact_sheet(monkeypatch):
 
 def test_inbox_reply_uses_the_shared_writer_and_the_gm_card(monkeypatch):
     b, _ = setup()
+    b["players"][STAR]["name"] = "Tariq Woolen"
     b["gm"][GM]["voice_card"] = CARD
     b["season_stats"] = {STAR: {"games": 11, "receptions": 72, "rec_yards": 986, "rec_tds": 7}}
     offer = [pl(STAR, GM, JR), pk(7, JR, JR, GM)]
@@ -218,13 +219,41 @@ def test_inbox_reply_uses_the_shared_writer_and_the_gm_card(monkeypatch):
     assert (text, src) == ("That is my number. Bring yours.", "LLM")
     assert "Talks like a closer" in seen["card_text"] and "REGISTER:" in seen["card_text"]
     assert seen["timeout"] == 8                                    # the inbox's 8 s budget reaches the writer
+    # the spoken register (plan §2.2): JR's seventh is "your 2037 seventh", the GM's own player is "Tariq"
     assert seen["move"] == {"action": "COUNTER", "posture": "MEET",
-                            "gets": [ge.asset_label(b, x) for x in counter if x["to"] == GM],
-                            "gives": [ge.asset_label(b, x) for x in counter if x["to"] == JR]}
+                            "gets": ["your 2037 seventh"], "gives": ["Tariq"]}
     assert seen["scene"]["week"] == b["week"] and seen["scene"]["deadline_week"] == ge.TRADE_DEADLINE_WEEK
     assert seen["scene"]["who_called"] == "JR" and seen["scene"]["mood"] == "close"
-    star = next(a for a in seen["sheet"]["assets"] if a.get("name") == "Player 900")
+    star = next(a for a in seen["sheet"]["assets"] if a.get("name") == "Tariq Woolen")
     assert star["performance"]["last3"] == ["6-88-1 @ SEA"]        # recent flows into the v2 sheet
+
+
+def test_message_move_speaks_the_pick_and_never_the_table_form():
+    """The GM says "your 2027 second" out loud; `2027 R2 (CAR)` belongs in the Madden steps, not on the phone."""
+    b, _ = setup()
+    b["players"][STAR]["name"] = "Tariq Woolen"
+    offer = [pl(STAR, GM, JR), pk(2, JR, JR, GM, season=2027)]
+    mv = gn.message_move(b, "COUNTER", JR, GM, offer, offer)
+    assert mv["gets"] == ["your 2027 second"]          # the pick JR sends, called JR's
+    assert mv["gives"] == ["Tariq"]                    # the GM's own player, by first name
+    for label in mv["gets"] + mv["gives"]:
+        assert "R2 (" not in label
+        assert "Tariq Woolen 82" not in label          # no `POS Name OVR` triple
+
+
+def test_message_move_marks_a_pick_that_came_from_another_club():
+    b, _ = setup()
+    b["teams"][3] = {"abbr": "NE", "city": "New England", "name": "Patriots"}
+    offer = [pk(1, 3, JR, GM, season=2028)]            # New England's first, now JR's
+    assert gn.message_move(b, "ACCEPT", JR, GM, offer)["gets"] == ["your 2028 first (via NE)"]
+
+
+def test_the_madden_steps_keep_the_table_label():
+    """JR follows the steps in Madden, so `steps_text` keeps `2037 R2 (BBB)` and `WR Player 900 82`."""
+    b, _ = setup()
+    steps = " ".join(ge.steps_text(b, deal([pl(STAR, GM, JR), pk(2, GM, GM, JR), pk(3, JR, JR, GM)])))
+    assert "2037 R2 (BBB)" in steps and "2037 R3 (AAA)" in steps
+    assert "WR Player 900 82" in steps
 
 
 def test_the_writers_prompt_carries_jr_note(monkeypatch):

@@ -151,6 +151,23 @@ def test_a_good_line_is_kept_and_the_prompt_carries_the_inputs():
     assert "efficiency" in prompt and "ellipsis" in prompt                     # the style rules
 
 
+def test_the_prompt_carries_the_spoken_rule_after_the_card_and_before_the_scene():
+    """The GM names people by first name and says picks out loud: the rule rides in the prompt itself."""
+    from engines.spoken import SPOKEN_RULE
+    prompt = gw._line_prompt(CARD, SHEET, HISTORY, MOVE, SCENE, 45)
+    assert SPOKEN_RULE in prompt
+    assert prompt.index(CARD) < prompt.index(SPOKEN_RULE) < prompt.index("SCENE:")
+    assert "JR" not in SPOKEN_RULE
+
+
+def test_the_style_check_is_unchanged_by_the_spoken_rule():
+    """The rule is prompt text only: a banned word and a repeated five-word run are still rejected."""
+    assert not gw.check_style("We care about efficiency above all.", [])[0]
+    ok, why = gw.check_style("Look, I watched every snap he took. He can play.",
+                             ["I watched every snap he took last season and he is a problem."])
+    assert not ok and "repeats" in why
+
+
 def test_the_retry_prompt_carries_the_reason():
     seen = []
     bad = answer("Our efficiency is why this works for us.")

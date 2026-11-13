@@ -1,6 +1,7 @@
 """Two-GM CPU trade talks (engines/gm_talks.py). Synthetic books: no database except scripted cursors."""
 import json
 import random
+import re
 import time
 
 from engines import gm_negotiation as gn
@@ -192,6 +193,7 @@ def test_the_policy_alone_picks_the_move_and_the_model_cannot_change_it():
 
 def test_the_writer_receives_the_card_the_sheet_and_the_move(monkeypatch):
     b, v = setup()
+    b["players"][STAR]["name"] = "Tariq Woolen"
     b["gm"][2]["voice_card"] = CARD
     opts = gt.options_for(b, v, TALK, 2, OPENING)
     seen = {}
@@ -201,8 +203,12 @@ def test_the_writer_receives_the_card_the_sheet_and_the_move(monkeypatch):
     assert "REGISTER: Calls players by last name" in seen["card_text"] and "TICS:" in seen["card_text"]
     assert seen["sheet"]["teams"]["b"]["abbr"] == "BBB" and seen["sheet"]["assets"]
     assert seen["move"]["action"] == opt.action
-    assert seen["move"]["gives"] == [ge.asset_label(b, x) for x in opt.assets if x["from"] == 2]
-    assert seen["move"]["gets"] == [ge.asset_label(b, x) for x in opt.assets if x["to"] == 2]
+    # the spoken register (plan §2.2): his own player by first name, the other club's picks said out loud
+    assert seen["move"]["gives"] == ["Tariq"]
+    assert seen["move"]["gets"]
+    for label in seen["move"]["gets"]:
+        assert re.match(r"^your 2037 (first|second|third|fourth|fifth|sixth|seventh)$", label), label
+    assert not any("(" in label or "R" in label for label in seen["move"]["gets"] + seen["move"]["gives"])
     assert seen["scene"]["deadline"] == "the trade deadline" and seen["scene"]["week"] == b["week"]
     assert "AAA" in seen["scene"]["who_called"]
     assert "AAA" in seen["scene"]["stakes"] and "BBB" in seen["scene"]["stakes"]

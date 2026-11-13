@@ -27,6 +27,8 @@ import random
 import threading
 from dataclasses import dataclass
 
+from engines.spoken import spoken_name, spoken_pick
+
 TURNS_PER_RUN = 4           # turns one run plays per talk (estimates, tuned on a replay: plan §3 R2)
 TALK_MAX_TURNS = 8          # turns a talk may ever play
 MAX_CARRY = 1               # a talk may carry over once (D5)
@@ -315,13 +317,34 @@ def _card_text(gm):
     return gm_voices.render_card(card)
 
 
+def _names_in(b, assets):
+    """Every player's full name among `assets`, so a shared first name keeps its last name."""
+    return [p["name"] for p in ((b.get("players", {}).get(x.get("player_id")) or {}) for x in assets
+                                if x.get("type") != "PICK") if p.get("name")]
+
+
+def _spoken_asset(b, x, whose, taken=()):
+    """One asset said out loud: 'Tariq', 'your 2027 second (via NE)' — never the table form `asset_label` keeps
+    for the Madden steps. `whose` is the side that owns it, so the speaker calls the other GM's pick 'your ...'."""
+    if x.get("type") == "PICK":
+        season, rd, orig = x["pick"]
+        return spoken_pick((season, rd, _ge().abbr(b, orig)), whose,
+                           origin=_ge().abbr(b, x["from"])) or "a pick"
+    name = (b.get("players", {}).get(x.get("player_id")) or {}).get("name")
+    return spoken_name(name, taken=taken) if name else "a player"
+
+
 def _move(b, actor, option):
-    """The already-decided move the writer may speak: action, posture and its labelled legs."""
+    """The already-decided move the writer may speak: action, posture and its legs in the spoken register (the
+    speaker's own assets are 'my ...', the other GM's are 'your ...'). The stored deal and its Madden steps keep
+    the exact `asset_label` forms (VOICE_REGISTER_AND_FACT_GATE_PLAN §2.2)."""
     o = _as_dict(option)
     assets = o.get("assets") or []
+    taken = _names_in(b, assets)
+    side = lambda x: "mine" if x.get("from") == actor else "yours"
     return {"action": o.get("action"), "posture": o.get("posture"),
-            "gets": [_ge().asset_label(b, x) for x in assets if x.get("to") == actor],
-            "gives": [_ge().asset_label(b, x) for x in assets if x.get("from") == actor]}
+            "gets": [_spoken_asset(b, x, side(x), taken) for x in assets if x.get("to") == actor],
+            "gives": [_spoken_asset(b, x, side(x), taken) for x in assets if x.get("from") == actor]}
 
 
 def _stakes(sheet):

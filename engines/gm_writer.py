@@ -14,6 +14,8 @@ timeout budget is a lazy import of `gm_talks.call_with_timeout`.
 import json
 import re
 
+from engines.spoken import SPOKEN_RULE
+
 # Words and phrases that turn a spoken line into analyst filler. `market efficiency` and `efficiency` are the
 # same word; the pattern keeps both named because the plan lists them.
 STYLE_BANNED = re.compile(r"\b(efficiency|asset value|framework|process|leverage|value proposition|"
@@ -103,7 +105,8 @@ def _line_prompt(card_text, sheet, history, move, scene, max_words):
     sc = scene or {}
     lines = ["You are a general manager in a simulated NFL league, on the phone with another general manager "
              "about a trade. Speak in this man's voice and only his:",
-             card_text or ""]
+             card_text or "",
+             SPOKEN_RULE]
 
     scene_bits = []
     if sc.get("week") is not None:

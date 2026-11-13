@@ -32,6 +32,7 @@ import random
 
 from engines import gm_trade_engine as ge
 from engines.front_office import FrontOfficeError, _json_asset, _team, _team_ids, to_engine_assets
+from engines.spoken import spoken_name, spoken_pick
 
 PATIENCE_MIN, PATIENCE_SPAN = 2, 3
 RESERVE_MAX = 750_000
@@ -341,16 +342,36 @@ MOVE_ACTIONS = ("OFFER", "ACCEPT", "COUNTER", "REJECT", "WALK_AWAY")
 _MOOD_SCENE = {"INSULTED": "insulted", "APART": "a ways apart", "CLOSE": "close"}
 
 
-def _labels_to(b, assets, team):
-    return [ge.asset_label(b, x) for x in assets if x.get("to") == team]
+def _names_in(b, assets):
+    """Every player's full name among `assets` (the deal's legs), so a shared first name keeps its last name."""
+    return [p["name"] for p in ((b.get("players", {}).get(x.get("player_id")) or {}) for x in assets
+                                if x.get("type") != "PICK") if p.get("name")]
+
+
+def _spoken_asset(b, x, whose, taken=()):
+    """One asset said out loud: 'Tariq', 'your 2027 second (via NE)' — never 'CB Tariq Woolen 86' or '2027 R2 (NE)'.
+    `whose` is the side that owns it (the man giving it up), so a GM calls JR's pick 'your 2027 second'."""
+    if x.get("type") == "PICK":
+        season, rd, orig = x["pick"]
+        return spoken_pick((season, rd, ge.abbr(b, orig)), whose, origin=ge.abbr(b, x["from"])) or "a pick"
+    name = (b.get("players", {}).get(x.get("player_id")) or {}).get("name")
+    return spoken_name(name, taken=taken) if name else "a player"
+
+
+def _labels_to(b, assets, team, gm, taken=()):
+    """The assets going to `team`, spoken: his own are 'my ...', JR's are 'your ...'."""
+    return [_spoken_asset(b, x, "mine" if x.get("from") == gm else "yours", taken)
+            for x in assets if x.get("to") == team]
 
 
 def message_move(b, kind, user, gm, offer, counter_assets=None, posture=None):
     """The writer's fixed move for this turn: the action the engine already decided, the GM's posture and both
-    sides' asset labels (his side `gets` what goes to him, `gives` what goes to JR)."""
+    sides' legs in the spoken register (his side `gets` what goes to him, `gives` what goes to JR). The Madden
+    steps keep the exact `asset_label`/`steps_text` forms; only the man's line is spoken (plan §2.2)."""
     assets = (counter_assets or []) if kind == "COUNTER" else list(offer or [])
+    taken = _names_in(b, assets)
     return {"action": kind if kind in MOVE_ACTIONS else "COUNTER", "posture": posture,
-            "gets": _labels_to(b, assets, gm), "gives": _labels_to(b, assets, user)}
+            "gets": _labels_to(b, assets, gm, gm, taken), "gives": _labels_to(b, assets, user, gm, taken)}
 
 
 def _ordinal(n):
