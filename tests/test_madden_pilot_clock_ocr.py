@@ -331,10 +331,22 @@ class SuperSimMenuTest(unittest.TestCase):
         self.assertEqual(classify(frame(lines=JUMP_FORWARD_PLAN_LINES), CATALOG),
                          "SUPERSIM_JUMP_FORWARD")
 
-    def test_the_sim_playback_overlay_is_not_either_supersim_screen(self):
+    def test_the_sim_playback_overlay_is_the_live_sim_view(self):
+        """Deliberately SIM_LIVE, not UNKNOWN (M-1284 H1): 6db47ce4 catalogued the animating sim
+        view, and every in-game route now names it. The point this test still pins is that it is
+        never the static menu or the jump list."""
         got = classify(frame(lines=SIM_PLAYBACK_LINES), CATALOG)
         self.assertNotIn(got, ("SUPERSIM_MENU", "SUPERSIM_JUMP_FORWARD"))
-        self.assertEqual(got, UNKNOWN)
+        self.assertEqual(got, "SIM_LIVE")
+
+    def test_a_probe_overlay_line_is_never_a_penalty(self):
+        """`CBS layout flag` used to match PENALTY's bare FLAG word (M-1284 H1/M-1273 F1)."""
+        self.assertEqual(classify(frame(lines=["MU CHANNEL STARTUP PROBE", "CBS layout flag",
+                                               "THEME_PRESEASON"]), CATALOG), UNKNOWN)
+
+    def test_a_real_flag_banner_and_an_accept_prompt_are_penalties(self):
+        self.assertEqual(classify(frame(lines=["FLAG"]), CATALOG), "PENALTY")
+        self.assertEqual(classify(frame(lines=["ACCEPT", "DECLINE"]), CATALOG), "PENALTY")
 
 
 if __name__ == "__main__":

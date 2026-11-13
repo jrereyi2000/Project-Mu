@@ -93,6 +93,9 @@ MENU_SCREENS = ("MAIN_MENU", "FRANCHISE_LANDING", "FRANCHISE_LIST", *HUBS)
 # The catalogued screens a cold boot shows before the menu, in order: the MMC warning, the
 # EA/MADDEN splash and the title. One Space takes each (the warning's OK is its default).
 BOOT_SCREENS = ("BOOT_SPLASH", "TITLE_SCREEN")
+# After the EA TRAX music menu closes, the frame before the MMC warning carries no readable UI;
+# the measured route presses Space on it, at most this many times (halftime-capture-2, 2026-11-13).
+BOOT_BLIND_PRESSES = 2
 MAX_SIM_WEEKS = 30                 # safety cap on NEXT WEEK presses in one run
 ADVANCE_STOP_TIMEOUT = 90          # seconds an `advance` waits for a catalogued landing screen
 SIM_TIMEOUT = 240                  # seconds for one NEXT WEEK (spike: under 20 s)
@@ -112,6 +115,20 @@ SIM_STOP_BEFORE_S = 30             # JR: play-by-play from here, never a coarse 
 HALFTIME_DRIVE_SIMS = 2           # the measured D2 recipe: two drives, guarded
 RECORD_MAX_S = 600                 # one capture may cover a whole halftime show
 WATCH_TARGETS = ("kickoff", "halftime", "supersim")   # what watch-game drives to
+
+# The game itself, or a frame of it (M-1284 H1): the animating sim view and a penalty banner read
+# as UNKNOWN before 6db47ce4 grew catalog entries, and every in-game route branched on UNKNOWN, so
+# frames that had always taken the measured Escape started stopping the run instead. Every route
+# below names them together with UNKNOWN now.
+IN_PLAY_SCREENS = (UNKNOWN, "GAME_KICKOFF", "GAME_KICKOFF_RECEIVE", "GAME_PLAY_CALL",
+                   "SIM_LIVE", "PENALTY")
+LOADING_SCREENS = (UNKNOWN, "SIM_LIVE", "PENALTY")   # a frame of the game, not a menu
+# A CHANGE OF POSSESSION sims a whole drive. JR's number for the safe margin is still open (M-1284
+# Q3), so this takes the conservative side: a drive is only pressed when the quarter has more than
+# the longest measured recipe (Q2 11:00 after NEXT QUARTER) left on it. Below it, one play per press.
+SIM_DRIVE_BUDGET_S = 600
+# The play call right after a kickoff; SUPER SIM is not in the pause menu until a snap has run.
+FIRST_PLAY_CLOCK_S = 600
 # The ready marker's cue anchor per target, the name the mod-check driver waits for.
 WATCH_ANCHORS = {"kickoff": "kickoff", "halftime": "halftime_start", "supersim": "supersim_menu"}
 READY_FILE = "ready.json"                 # written immediately before watch-game's hold
@@ -913,7 +930,7 @@ def wait_known(pilot, screens, timeout, poll=2.0, what=None):
             if screen in screens:
                 return frame, screen
             if pilot.clock() >= end:
-                if screen == UNKNOWN:
+                if screen in IN_PLAY_SCREENS:
                     pilot.stop(f"screen still unrecognised after {timeout}s waiting for {what}", Unknown)
                 pilot.stop(f"waited {timeout}s for {what}, still on {screen}", Stuck)
             pilot.sleep(poll)
@@ -927,8 +944,17 @@ def wait_menu(pilot, timeout, poll=2.0):
     then nothing changes (live 2026-11-11 on Mu Test: BOOT_SPLASH sat for the whole 300 s and
     a launch job stopped Unknown). The menus are MENU_SCREENS: the vanilla mode menu, the
     Franchise panel a one-mode menu opens on (Mu Franchise Only), a warm start straight on
-    CURRENT FRANCHISES, or a loaded hub."""
+    CURRENT FRANCHISES, or a loaded hub.
+
+    A cold boot can also land in the EA TRAX music menu (halftime-capture-2, 2026-11-13), which
+    used to read as TITLE_SCREEN and loop. Its measured exit is Back, then a frame with no
+    readable UI, then one Space onto the MMC ACCOUNT_ERROR (the title's own PRESS ANY BUTTON,
+    unreadable there) — so `EA_MUSIC` gets Back once, and at most `BOOT_BLIND_PRESSES` blind
+    Spaces are allowed on the frame that follows it, never twice in a row.
+    """
     end = pilot.clock() + timeout
+    blind = 0
+    was_music = False
     with patience(pilot, timeout + 10 * poll, poll):
         while True:
             frame, screen = pilot.look()
@@ -940,9 +966,22 @@ def wait_menu(pilot, timeout, poll=2.0):
                 pilot.stop(f"waited {timeout}s for a menu, still on {screen}", Stuck)
             if screen in BOOT_SCREENS:
                 pilot.confirm_on(screen, "PRESS ANY BUTTON", wait=2.0)
+                was_music = False
+                continue
+            if screen == "EA_MUSIC":
+                pilot.press("back", wait=2.0)     # the measured way out of the music menu
+                was_music = True
+                blind = 0
                 continue
             if screen == "ACCOUNT_ERROR":
                 pilot.dismiss("ACCOUNT_ERROR")     # OK is the focused default; the catalog exits on it
+                was_music = False
+                continue
+            if was_music and screen == UNKNOWN and blind < BOOT_BLIND_PRESSES:
+                # The frame between the music menu and the account notice carries no readable UI;
+                # the title's key is still Space. Bounded, and only right after EA_MUSIC.
+                pilot.press("select", _confirm=True, wait=2.0)
+                blind += 1
                 continue
             pilot.sleep(poll)
 
@@ -1844,33 +1883,59 @@ def _write_ready(pilot, save, target, hold, clock, ready_token=None, started=Non
     (Path(pilot.run_dir) / READY_FILE).write_text(json.dumps(payload, indent=1, default=str))
 
 
+def _record_seconds_refusal(record_seconds):
+    """None when `--record-seconds` is usable, else the message a refusal reports.
+
+    Checked by `watch_game` before any PC action (M-1284 M3: -5 and 601 used to be refused only
+    after the franchise load, the kickoff and the whole halftime recipe, which left the game
+    running at halftime). `None` means "record nothing"; every number must be a whole 1..600, so
+    0 is refused rather than silently recording nothing.
+    """
+    if record_seconds is None:
+        return None
+    if isinstance(record_seconds, bool):
+        return f"--record-seconds must be a whole number of seconds, not {record_seconds!r}"
+    try:
+        seconds = int(record_seconds)
+        whole = float(record_seconds) == seconds
+    except (TypeError, ValueError):
+        return f"--record-seconds must be a whole number of seconds, not {record_seconds!r}"
+    if not whole:
+        return f"--record-seconds must be whole seconds, not {record_seconds!r}"
+    if not 1 <= seconds <= RECORD_MAX_S:
+        return (f"--record-seconds {seconds} is outside 1-{RECORD_MAX_S}; omit it to record nothing")
+    return None
+
+
 def _record_during_hold(pilot, record_seconds, hold_seconds):
-    """Start the chained capture just before the hold and hand back its thread and stop event.
+    """Start the chained capture and hand back its thread and stop event.
 
     The hold is the segment (it starts on the last play and runs through the show), so the capture
-    runs for at most `hold_seconds` and is stopped when the hold ends; `--record-seconds` may be
-    longer than the hold without keeping the game open. JR, 2026-11-13: without this a caller had
-    to hand-roll a recorder and lost the end of a three-minute halftime show.
+    is stopped when the hold ends; `--record-seconds` may be longer than the hold without keeping
+    the game open. JR, 2026-11-13: without this a caller had to hand-roll a recorder and lost the
+    end of a three-minute halftime show. M-1284 M3: the frame recorder is the pilot's own driver
+    (a fake in tests, `win` live) rather than `capture`'s default `win.call`, and the caller
+    starts this before the half's last snap, not after it.
     """
     if not record_seconds or getattr(pilot, "dry_run", False):
         return None                       # a dry run touches no PC, so it records nothing
+    why = _record_seconds_refusal(record_seconds)
+    if why:
+        pilot.stop(f"watch-game: {why}", Forbidden)
     import threading
 
     from tools.madden_pilot import capture
 
-    try:
-        seconds = int(record_seconds)
-    except (TypeError, ValueError):
-        pilot.stop(f"watch-game: --record-seconds must be a whole number, not {record_seconds!r}",
-                   Forbidden)
-    if not 1 <= seconds <= RECORD_MAX_S:
-        pilot.stop(f"watch-game: --record-seconds {seconds} is outside 1-{RECORD_MAX_S}", Forbidden)
+    seconds = int(record_seconds)
     stop = threading.Event()
     box: dict = {}
+    driver = getattr(pilot, "driver", None)
+    call = getattr(driver, "call", None)
 
     def _run():
         try:
             box["result"] = capture.capture(Path(pilot.run_dir) / "clips", seconds=seconds,
+                                            call=call if callable(call) else None,
                                             should_stop=lambda index: stop.is_set())
         except Exception as exc:                      # noqa: BLE001 - report it, never crash the job
             box["result"] = {"error": f"{type(exc).__name__}: {exc}", "frames": 0}
@@ -1950,12 +2015,33 @@ def _pin_highlight(pilot, label):
                f"{seen}; not pressing Space", Stuck)
 
 
+def _first_play_not_run(pilot):
+    """True on the play call of the game's first play: Q1 at the kickoff clock, no snap run yet.
+
+    M-1267 (2): SUPER SIM is absent from the pause menu until a play has been played, so a pause
+    taken right after a kickoff is a menu with no row to reach. The clock is the evidence that
+    needs no football key: the kickoff hands the ball over at the start of Q1, and every later Q1
+    play call has less on it than `FIRST_PLAY_CLOCK_S`. JR's Q2 (take the first snap so the row
+    appears, or stop) is open, so this only lets the job stop with the real cause instead of
+    spending three resumes on a play call that never advances.
+    """
+    clock = read_game_clock(getattr(pilot, "frame", None))
+    if not clock or _sim_quarter(clock) != 1:
+        return False
+    return int(clock.get("seconds") or 0) >= FIRST_PLAY_CLOCK_S
+
+
 def _wait_dead_ball(pilot, timeout=DEAD_BALL_TIMEOUT, poll=1.0):
-    """Resume play and press nothing until the clock reads the same twice: the ball is dead.
+    """Resume play and press nothing until the ball is dead: the play call, or a still picture.
 
     The one thing that must NOT happen here is a football key press. A running clock is a live
     play, and the pause menu's absence of SUPER SIM is how we know we paused inside it (JR).
-    Returns the screen it settled on; a clock that never settles is not fatal — the caller
+    The gate is the game state, not the clock: Windows OCR returns no scorebug clock on the real
+    play-call frames, so a clock-only gate always ran its full timeout (M-1284 M2). A play call
+    or pre-snap frame is the dead ball itself; otherwise two equal frame hashes mean the picture
+    stopped changing, which is what a dead ball looks like. A penalty is NOT a dead ball
+    (SKILL.md:97: the clock is stopped during one and the row is still missing).
+    Returns the screen it settled on; a picture that never settles is not fatal — the caller
     re-pauses and the retry decides.
     """
     frame, screen = pilot.look()
@@ -1965,55 +2051,83 @@ def _wait_dead_ball(pilot, timeout=DEAD_BALL_TIMEOUT, poll=1.0):
         frame, screen = pilot.look()
     end = pilot.clock() + timeout
     before = read_game_clock(frame)
+    previous = getattr(frame, "hash", None)
     while pilot.clock() < end:
         if sim.ocr_looks_empty(frame):
+            pilot.sleep(poll)
             frame, screen = pilot.look()
+            before, previous = read_game_clock(frame), getattr(frame, "hash", None)
             continue
+        if sim.between_plays(frame):
+            return screen
         pilot.sleep(poll)
         frame, screen = pilot.look()
         after = read_game_clock(frame)
+        current = getattr(frame, "hash", None)
         if sim.clock_stable(before, after):
             return screen
-        before = after
+        if previous is not None and current is not None and current == previous:
+            return screen               # the picture stopped changing: the ball is dead
+        before, previous = after, current
     return screen
 
 
 def _supersim_menu(pilot, timeout=SUPERSIM_TIMEOUT):
     """Stand on SUPERSIM_MENU: Escape pauses, then the pause menu's sixth item opens supersim.
 
-    A frame that is neither a sim screen nor the pause menu is real play (it reads as UNKNOWN, or
-    GAME_KICKOFF when a kick is waiting), and Escape pauses it. Nothing here presses a football
-    key: JR's control rule (spike S-1) is that an offense drive is simmed, never played. The
-    pause menu is pinned from RESUME, because only RESUME's selection border reads back.
+    Every in-game frame takes the measured Escape: real play, the receiving kickoff, the play
+    call, the animating sim view (SIM_LIVE) and a penalty banner (PENALTY) — M-1284 H1, where the
+    last two used to read UNKNOWN and now stopped the run from the `else` branch. The play-mode
+    chooser (GAME_PLAY_MODES, Q in the sim view) is a menu: Back closes it and the sim view comes
+    back, and no play mode is chosen (PLAY ALL DEFENSE sims across the boundary, M-1267). Nothing
+    here presses a football key: JR's control rule (spike S-1) is that an offense drive is simmed,
+    never played. The pause menu is pinned from RESUME, because only RESUME's selection border
+    reads back.
     """
     frame, screen = pilot.look()
-    if screen == "SUPERSIM_JUMP_FORWARD":
-        pilot.press("back", wait=2.0)
-        frame, screen = wait_known(pilot, ["SUPERSIM_MENU"], timeout, what="the supersim menu")
-    if screen == "SUPERSIM_MENU":
-        return frame
-    if screen == "PAUSE_MENU":
-        pass
-    elif screen in (UNKNOWN, "GAME_KICKOFF", "GAME_PLAY_CALL"):
-        # Real play-call and the receiving kickoff pause with the same measured Escape (F8/F10);
-        # GAME_PLAY_CALL is what a super-sim Back actually returns to (2026-11-12).
-        pilot.press("esc", wait=2.5)
-        frame, screen = wait_known(pilot, ["PAUSE_MENU"], PAUSE_TIMEOUT, poll=1.0, what="the pause menu")
+    for _ in range(3):
+        if screen == "SUPERSIM_JUMP_FORWARD":
+            pilot.press("back", wait=2.0)
+            frame, screen = wait_known(pilot, ["SUPERSIM_MENU"], timeout, what="the supersim menu")
+            continue
+        if screen == "SUPERSIM_MENU":
+            return frame
+        if screen == "PAUSE_MENU":
+            break
+        if screen == "GAME_PLAY_MODES":
+            pilot.press("back", wait=2.0)
+            frame, screen = pilot.look()
+            continue
+        if screen in IN_PLAY_SCREENS:
+            # Real play-call and the receiving kickoff pause with the same measured Escape (F8/F10);
+            # GAME_PLAY_CALL is what a super-sim Back actually returns to (2026-11-12). A sim that
+            # has not finished yet (SIM_LIVE) and a penalty banner (PENALTY) take it too.
+            pilot.press("esc", wait=2.5)
+            frame, screen = wait_known(pilot, ["PAUSE_MENU"], PAUSE_TIMEOUT, poll=1.0,
+                                       what="the pause menu")
+            break
+        pilot.stop(f"watch-game: {screen} is neither the game, the pause menu nor the supersim "
+                   f"screen; no route is catalogued from it", Stuck)
     else:
-        pilot.stop(f"watch-game: {screen} is neither the game, the pause menu nor the supersim screen; "
-                   f"no route is catalogued from it", Stuck)
-    for attempt in range(MIDPLAY_PAUSE_RETRIES + 1):
+        pilot.stop(f"watch-game: still on {screen} after three Backs out of the sim's menus; not "
+                   f"pressing another one", Stuck)
+    resumes = 0
+    while sim.paused_mid_play(pilot.frame):
         # JR (2026-11-13): SUPER SIM only exists BETWEEN plays, so a pause menu without the row
         # means the pause landed during one. Resume, wait for that play to end, pause again —
         # never hunt for the row in a mid-play menu, and never press a football key to fix it.
-        if not sim.paused_mid_play(pilot.frame):
-            break
-        if attempt == MIDPLAY_PAUSE_RETRIES:
-            pilot.stop("watch-game: the pause menu has no SUPER SIM row after "
-                       f"{attempt + 1} resumes; the sim only opens between plays", Stuck)
+        if _first_play_not_run(pilot):
+            pilot.stop("watch-game: the pause menu has no SUPER SIM row and no play has run yet "
+                       "(Q1 at the kickoff clock): SUPER SIM appears after the first snap, and "
+                       "this job calls no play of its own; not resuming into a stall", Stuck)
+        if resumes >= MIDPLAY_PAUSE_RETRIES:
+            pilot.stop(f"watch-game: the pause menu has no SUPER SIM row after {resumes} resumes; "
+                       f"the sim only opens between plays", Stuck)
         _wait_dead_ball(pilot)
         pilot.press("esc", wait=2.5)
-        frame, screen = wait_known(pilot, ["PAUSE_MENU"], PAUSE_TIMEOUT, poll=1.0, what="the pause menu")
+        frame, screen = wait_known(pilot, ["PAUSE_MENU"], PAUSE_TIMEOUT, poll=1.0,
+                                   what="the pause menu")
+        resumes += 1
     _pin_highlight(pilot, "SUPER")               # RESUME + 5 Downs (S-1's list)
     pilot.confirm_on("PAUSE_MENU", "SUPER", wait=2.5)
     frame, screen = wait_known(pilot, ["SUPERSIM_MENU", "SUPERSIM_JUMP_FORWARD"], timeout, poll=1.0,
@@ -2084,39 +2198,103 @@ def _take_one_snap(pilot):
     pilot.press("select", _confirm=True, wait=1.0)     # the snap
 
 
+def _sim_quarter(clock):
+    """The quarter as an int: 1-4, or 5 for overtime; None when it cannot be read.
+
+    `read_game_clock` returns the string "OT" for overtime, and `int("OT")` raised a bare
+    ValueError straight out of `sim_to` (M-1284 H2 C). Overtime sorts after Q4 so a target of 4
+    refuses it rather than simming through, and a target of 5 accepts it.
+    """
+    if not clock:
+        return None
+    value = clock.get("quarter")
+    if isinstance(value, str):
+        text = value.strip().upper().replace(".", "")
+        if text in ("OT", "OVERTIME"):
+            return 5
+        value = text
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def sim_to(pilot, quarter, stop_before_s=SIM_STOP_BEFORE_S, progress=None):
     """Press the sim, one step at a time, until the clock is inside `stop_before_s` of `quarter`.
 
     Returns ``(frame, clock, screen)`` with the run standing in the sim, ready for the caller to
-    leave it and take the last snap in live play. Coarse steps (`CHANGE OF POSSESSION`) are only
-    pressed while `sim.sim_step_for` calls the state "coarse"; inside the last minute it is one
-    play per press, and at `stop_before_s` it stops.
+    leave it and take the last snap in live play.
 
-    A step that crosses the quarter **stops the run**: the broadcast segment that lived at the
-    boundary was skipped, so the run cannot answer for it (JR, 2026-11-13 — a sim crossing Q2
-    never plays the halftime show, measured five times).
+    The crossing rule, fixed in M-1284 H2: a quarter *below* the target is closed with
+    `NEXT QUARTER` (the press that is supposed to cross into the target), and a crossing only
+    stops the run when the clock lands **past** the target. Before the fix any quarter change
+    stopped, so `sim_to(2)` from Q1 could never succeed. A clock already past the target stops at
+    once without pressing (a sim cannot go back), an unreadable clock stops instead of reporting
+    success, and an "OT" clock is a quarter (5), not a ValueError.
+
+    Inside the target quarter a whole drive (`CHANGE OF POSSESSION`) is only pressed while more
+    than `SIM_DRIVE_BUDGET_S` is left: a drive is about two minutes of clock and a 90 s threshold
+    suited one play, not a drive (M-1284 E). Inside the last 90 s it is one play per press, and a
+    footer that says `SPEED: FAST` stops the run: at FAST one press chained 1:27 to 0:45 (M-1284
+    F), which is exactly the boundary this loop exists to protect.
     """
+    target = _sim_quarter({"quarter": quarter})
+    if target is None:
+        pilot.stop(f"watch-game: sim_to needs a quarter (1-4, or 5 for overtime), not {quarter!r}",
+                   Forbidden)
     while True:
         frame, screen = pilot.look()
         clock = read_game_clock(frame)
-        step = sim.sim_step_for(clock, quarter, stop_before_s)
-        if step == "stop":
+        here = _sim_quarter(clock)
+        if here is None:
+            pilot.stop("watch-game: the game clock is unreadable, so no sim step can be shown not "
+                       "to cross the boundary; not pressing the sim blind", Stuck)
+        if here > target:
+            pilot.stop(f"watch-game: the clock is already in Q{here}, past the target Q{target}; a "
+                       f"sim cannot go back, so this run cannot answer for that boundary", Stuck)
+        seconds = int(clock.get("seconds") or 0)
+        if here == target and seconds <= int(stop_before_s):
             return frame, clock, screen
+        turn = here < target
+        if turn:
+            step = "coarse"
+        else:
+            if seconds > SIM_DRIVE_BUDGET_S:
+                step = "coarse"
+            elif seconds > sim.SMALL_ONLY_S:
+                step = "small"          # a whole drive is unsafe here, one play is not
+            else:
+                step = sim.sim_step_for({"quarter": here, "seconds": seconds}, target, stop_before_s)
+        if step == "small" and sim.sim_speed(frame) == "FAST":
+            pilot.stop(f"watch-game: the sim footer reads SPEED: FAST with {seconds}s left in "
+                       f"Q{here}; one press can chain plays across the boundary, so the sim is "
+                       f"not pressed at this speed", Stuck)
         before = clock
-        if step == "coarse":
+        if turn:
+            _supersim_jump(pilot, "NEXT QUARTER")
+        elif step == "coarse":
             _supersim_jump(pilot, "CHANGE OF POSSESSION")
         else:
             _supersim_press(pilot, "JUMP TO NEXT PLAY", timeout=SUPERSIM_PLAY_TIMEOUT)
         after = read_game_clock(pilot.look()[0])
-        if before and after and int(after["quarter"]) != int(before["quarter"]):
+        after_q = _sim_quarter(after)
+        if after is None or after_q is None:
+            pilot.stop("watch-game: the clock did not read after a sim step, so it cannot be shown "
+                       "that the boundary was not crossed; not pressing the sim again", Stuck)
+        if after_q > target:
             pilot.stop(f"watch-game: a sim ran from Q{before['quarter']} {before['seconds']}s into "
                        f"Q{after['quarter']} {after['seconds']}s — the boundary was crossed, so any "
                        f"segment that plays there was skipped and this run cannot answer for it", Stuck)
+        if after_q <= _sim_quarter(before) and after["seconds"] > int(before.get("seconds") or 0):
+            pilot.stop(f"watch-game: the clock went from Q{before['quarter']} "
+                       f"{before['seconds']}s to Q{after['quarter']} {after['seconds']}s — the "
+                       f"clock wrapped, so a boundary was crossed and this run cannot answer for "
+                       f"it", Stuck)
         if progress is not None:
             progress.update(sim_clock=after)
 
 
-def _to_halftime(pilot, progress):
+def _to_halftime(pilot, progress, before_snap=None):
     """D2's recipe (JR, spike S-1): supersim Q1's end, sim Q2 by play, resume under 20 s.
 
     SUPER SIM → JUMP FORWARD → NEXT QUARTER (stops at the start of Q2) → CHANGE OF POSSESSION
@@ -2125,14 +2303,18 @@ def _to_halftime(pilot, progress):
     is already over, so the job stops as Stuck rather than resume a play that no longer exists;
     an unreadable or out-of-window clock stops the same way (plan R4). The caller writes its
     ready marker and holds after this returns, so recording is synchronized with the hold.
+
+    `before_snap` (optional) runs immediately before the half's last snap, which is where the
+    caller starts its recording: the last play is part of the segment (M-1284 M3).
     """
     _supersim_jump(pilot, "NEXT QUARTER")              # Q1's end: stops at the start of Q2
     # A CHANGE OF POSSESSION sims a whole drive and can run through the half, and a sim that
-    # crosses Q2 never plays the show. Only take the two measured drives while the clock is far
-    # enough from the boundary to be safe (sim_step_for: coarse only outside the last minute).
+    # crosses Q2 never plays the show. Only take a drive while the quarter has more than
+    # SIM_DRIVE_BUDGET_S left: the 90 s one-play threshold is not a drive budget (M-1284 M1).
     frame, _ = pilot.look()
     for _ in range(HALFTIME_DRIVE_SIMS):
-        if sim.sim_step_for(read_game_clock(pilot.frame), 2) != "coarse":
+        clock = read_game_clock(pilot.frame)
+        if not (clock and _sim_quarter(clock) == 2 and int(clock.get("seconds") or 0) > SIM_DRIVE_BUDGET_S):
             break
         frame, _ = _supersim_jump(pilot, "CHANGE OF POSSESSION")     # one drive
     presses, blind = 0, 0
@@ -2176,6 +2358,8 @@ def _to_halftime(pilot, progress):
         pilot.stop(f"watch-game: the clock read {clock!r} after leaving super-sim; only a live Q2 "
                    f"clock of {HALFTIME_MIN_CLOCK}-{HALFTIME_WINDOW - 1}s may take the half's last "
                    f"play, so no snap is pressed", Stuck)
+    if before_snap is not None:
+        before_snap()
     _take_one_snap(pilot)                              # the half's last play
     # One look after the snap so the ready marker names what is actually on screen at the hold
     # (the auditor's F1: the pre-snap screen was reported). The show itself is still not
@@ -2261,7 +2445,7 @@ def _pause(pilot, tries=3, wait=PAUSE_TIMEOUT, poll=1.0):
                 _, screen = pilot.look()
                 if screen == "PAUSE_MENU":
                     return
-                if screen != UNKNOWN or pilot.clock() >= end:
+                if screen not in LOADING_SCREENS or pilot.clock() >= end:
                     break
                 pilot.sleep(poll)
     pilot.stop(f"watch-game: Escape didn't reach the pause menu ({pilot.screen}) in {tries} tries; "
@@ -2282,7 +2466,7 @@ def _wait_quit_landing(pilot, timeout=LEAVE_TIMEOUT, poll=1.0):
             frame, screen = pilot.look()
             if screen in ("QUIT_GAME_CONFIRM", "FRANCHISE_LIST"):
                 return frame, screen
-            if screen != UNKNOWN or pilot.clock() >= end:
+            if screen not in LOADING_SCREENS or pilot.clock() >= end:
                 pilot.stop(f"watch-game: QUIT GAME landed on {screen}, not the quit-game confirmation "
                            f"or the franchise list: not pressing again (add the screen to the catalog "
                            f"and re-run)", Stuck)
@@ -2387,6 +2571,9 @@ def watch_game(pilot, save=None, franchise=None, to="kickoff", hold_seconds=60, 
         return _refuse(f"--hold-seconds must be whole seconds, not {hold_seconds!r}", save=save)
     if not 1 <= hold <= WATCH_MAX_HOLD:
         return _refuse(f"--hold-seconds {hold} is outside 1-{WATCH_MAX_HOLD}", save=save)
+    why = _record_seconds_refusal(record_seconds)
+    if why:
+        return _refuse(why, save=save)
     if (watcher or watcher_running)():
         return _refuse("pipeline.watch_save is running: stop it first (a clone keeps the real "
                        "franchise's LeagueID, so the watcher would ingest it)", save=save)
@@ -2406,29 +2593,45 @@ def watch_game(pilot, save=None, franchise=None, to="kickoff", hold_seconds=60, 
         _load_franchise(pilot, tile, save=save, folder=folder)
     _, how = _start_game(pilot)
     route = "kickoff"
-    if target == "kickoff":
-        if how != "kicking":
-            pilot.stop("watch-game: this game started on the receiving side and its kickoff view "
-                       "was already gone (the CPU kicks and Madden advances on its own); there is "
-                       "no kicking kickoff screen to record, so nothing is recorded", Stuck)
-        clock = read_game_clock(pilot.frame)
-    elif target == "supersim":
-        _supersim_menu(pilot)
-        route = "supersim"
-        clock = read_game_clock(pilot.frame)
-    else:
-        _, clock = _to_halftime(pilot, progress)
-        route = "supersim"
-    _write_ready(pilot, save, target, hold, clock, ready_token=ready_token,
-                 started=progress.get("started"))
-    recorded = _record_during_hold(pilot, record_seconds, hold)
-    screen = _hold(pilot, hold)
+    recorded = None
     take = None
-    if recorded is not None:
-        recorded["stop"].set()                        # the hold is over: the segment is over
-        recorded["thread"].join(timeout=60)
-        take = recorded["box"].get("result")
-        progress.update(record=take)
+    try:
+        if target == "kickoff":
+            if how != "kicking":
+                pilot.stop("watch-game: this game started on the receiving side and its kickoff view "
+                           "was already gone (the CPU kicks and Madden advances on its own); there is "
+                           "no kicking kickoff screen to record, so nothing is recorded", Stuck)
+            clock = read_game_clock(pilot.frame)
+        elif target == "supersim":
+            _supersim_menu(pilot)
+            route = "supersim"
+            clock = read_game_clock(pilot.frame)
+        else:
+            # The half's last snap is part of the segment, so the recorder starts just before it
+            # (M-1284 M3: it used to start after the snap and lost the last play).
+            started: dict = {}
+
+            def _before_snap():
+                started["holder"] = _record_during_hold(pilot, record_seconds, hold)
+
+            _, clock = _to_halftime(pilot, progress,
+                                   before_snap=_before_snap if record_seconds else None)
+            recorded = started.get("holder")
+            route = "supersim"
+        _write_ready(pilot, save, target, hold, clock, ready_token=ready_token,
+                     started=progress.get("started"))
+        if recorded is None:
+            recorded = _record_during_hold(pilot, record_seconds, hold)
+        screen = _hold(pilot, hold)
+    finally:
+        # A PilotStop or a Ctrl-C inside the hold must still stop the capture and leave the
+        # record block in result.json; a leaked thread recorded until the process exited
+        # (M-1284 M3).
+        if recorded is not None:
+            recorded["stop"].set()
+            recorded["thread"].join(timeout=60)
+            take = recorded["box"].get("result")
+            progress.update(record=take)
     progress.update(route=route, end_screen=screen, clock=clock)
     leaving = {"quit": False, "end_screen": screen}
     if quit:
@@ -2456,6 +2659,9 @@ HANDBACK_NEXT = {
     "GAME_KICKOFF_RECEIVE": "the CPU kicks on its own; call your first play when the play call arrives",
     "GAME_PLAY_CALL": "call your first play",
     "HUB_GAMEDAY": "press PLAY SEASON GAME yourself",
+    "RESUME_GAME_PROMPT": ("choose RESUME to continue the game it left unfinished, or DELETE to "
+                           "discard it; the pilot presses neither"),
+    "EA_MUSIC": "Back closes the EA TRAX music menu, then Space takes the account notice",
 }
 
 

@@ -978,3 +978,109 @@ def test_an_empty_ocr_frame_is_re_captured_not_believed(tmp_path):
     assert screen == "HUB_WEEKLY"
     assert flaky.looks == 2
     assert [c for c in flaky.calls if c[0] == "look"][0][-1] == "--hash"   # the cheap fingerprint rides along
+
+
+# --------------------------------------- the steering screens (M-1284 H1, H4; M-1273 F1)
+# Real 2026-11-13 words: the live sim view's footer, a referee flag banner, and the play-mode
+# chooser Q opens. They are catalogued now, so every in-game route must name them.
+SCREEN_LINES["SIM_LIVE"] = ["MU CHANNEL STARTUP PROBE", "JUMPTONEXTPLAY", "SPEED: FAST",
+                            "2ND", "10:24", "BACK OPTIONS"]
+SCREEN_LINES["PENALTY"] = ["FLAG", "2ND", "10:24"]
+SCREEN_LINES["GAME_PLAY_MODES"] = ["PLAY KEY MOMENTS", "PLAY FULL GAME", "PLAY ALL OFFENSE",
+                                   "PLAY ALL DEFENSE", "SELECT", "BACK"]
+OPTIONS["GAME_PLAY_MODES"] = (["PLAY KEY MOMENTS", "PLAY FULL GAME", "PLAY ALL OFFENSE",
+                               "PLAY ALL DEFENSE"], 0)
+DEFAULT_MOVES.update({
+    ("SIM_LIVE", "esc"): "PAUSE_MENU",
+    ("PENALTY", "esc"): "PAUSE_MENU",
+    ("GAME_PLAY_MODES", "backspace"): "SIM_LIVE",
+})
+
+
+@pytest.mark.parametrize("screen,first", [("SIM_LIVE", "esc"), ("PENALTY", "esc"),
+                                          ("GAME_PLAY_MODES", "backspace")])
+def test_the_supersim_route_handles_the_screens_that_used_to_be_unknown(tmp_path, notices, screen, first):
+    """M-1284 H1: SIM_LIVE and PENALTY used to read UNKNOWN and take Escape; the play-mode chooser
+    is a menu Q opened, so Back closes it. None of them may stop the route."""
+    from tools.madden_pilot import jobs
+
+    fake = FakeMadden(screen)
+    p = make_pilot(tmp_path, fake)
+    p.look()
+    jobs._supersim_menu(p)
+    assert fake.keys[0] == first
+    assert p.screen == "SUPERSIM_MENU"
+    assert not (tmp_path / "stop.json").exists()
+    # no football key and no play mode: the only Space is the pause menu's SUPER row
+    assert "space" not in fake.keys[:-1] and fake.keys[-1] == "space"
+    assert "PLAY ALL DEFENSE" not in " ".join(fake.keys)
+
+
+def test_the_three_steering_screens_are_held_and_keep_enter_refused(tmp_path, notices):
+    """M-1284 M4: every in-game press is a 0.4 s hold, and Enter is banned on all three."""
+    for name in ("SIM_LIVE", "PENALTY", "GAME_PLAY_MODES"):
+        fake = FakeMadden(name)
+        p = make_pilot(tmp_path / name, fake)
+        p.look()
+        p.press("down")
+        argv = fake.calls[-1]
+        assert argv[argv.index("--hold") + 1] == "0.4", name
+        with pytest.raises(Forbidden):
+            p.press("enter")
+        assert "enter" not in fake.keys
+
+
+def test_an_unknown_frame_inside_the_game_keeps_the_held_press(tmp_path, notices):
+    """A transition frame on the field is still the game: a tap there would do nothing."""
+    fake = FakeMadden("GAME_PLAY_CALL")
+    p = make_pilot(tmp_path, fake)
+    p.look()
+    p.screen = UNKNOWN                       # what the probe overlay or a replay reads as
+    p.press("down")
+    argv = fake.calls[-1]
+    assert argv[argv.index("--hold") + 1] == "0.4"
+    # ... and once the game is left, the tap comes back
+    fake.go("HUB_WEEKLY")
+    p.look()
+    p.press("down")
+    argv = fake.calls[-1]
+    assert argv[argv.index("--hold") + 1] == "0.08"
+
+
+def test_a_wait_that_times_out_in_play_is_an_unknown_miss_not_a_named_stop(tmp_path, notices):
+    """M-1284 H1: wait_known's timeout kind flipped Stuck for a live frame; it is a miss."""
+    from tools.madden_pilot import jobs
+
+    fake = FakeMadden("SIM_LIVE")
+    p = make_pilot(tmp_path, fake)
+    with pytest.raises(Unknown):
+        jobs.wait_known(p, ["PAUSE_MENU"], timeout=5, poll=1)
+    assert json.loads((tmp_path / "stop.json").read_text())["kind"] == "Unknown"
+
+
+def test_the_boundary_crossing_play_modes_and_penalty_are_not_confirmable():
+    """M-1284 M5 (catalog half): no job may pick PLAY ALL DEFENSE or ACCEPT a penalty."""
+    s = CAT["screens"]
+    assert s["GAME_PLAY_MODES"]["confirm_ok"] == []
+    assert "PLAY ALL DEFENSE" in s["GAME_PLAY_MODES"]["never_select"]
+    assert "PLAY FULL GAME" in s["GAME_PLAY_MODES"]["never_select"]
+    assert s["PENALTY"]["confirm_ok"] == []
+    assert "ACCEPT" in s["PENALTY"]["never_select"]
+    for name in ("SIM_LIVE", "PENALTY", "GAME_PLAY_MODES"):
+        assert "enter" in s[name]["forbidden_keys"], name
+
+
+def test_the_new_boot_and_resume_dialogs_are_catalogued():
+    s = CAT["screens"]
+    assert "EA_MUSIC" in s and "RESUME_GAME_PROMPT" in s
+    # the EA TRAX menu is matched before TITLE_SCREEN (which used to swallow it on the logo)
+    order = list(s)
+    assert order.index("EA_MUSIC") < order.index("TITLE_SCREEN")
+    music = classify(frame_of(["z", "a MUSIC", "FILTERS", "HELP", "93 SONGS", "MADDEN 27",
+                               "93 'TIL INFINITY"]), CAT)
+    assert music == "EA_MUSIC"
+    resume = classify(frame_of(["FRANCHISE", "2nd QTR", "Would you like to resume your Franchise game?",
+                                "WARNING:", "If you do not resume your game, all progress will be lost.",
+                                "RESUME", "DELETE", "SELECT", "BACK"]), CAT)
+    assert resume == "RESUME_GAME_PROMPT"
+    assert s["RESUME_GAME_PROMPT"]["confirm_ok"] == []      # neither RESUME nor DELETE by a job

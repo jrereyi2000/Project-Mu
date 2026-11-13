@@ -1990,3 +1990,134 @@ def test_the_generic_pause_exit_reaches_supersim_on_the_measured_nine_row_menu(t
     pilot.goto("SUPERSIM_MENU")
     assert driver.screen == "SUPERSIM_MENU"
     assert driver.confirmed == ["SUPER SIM"]
+
+
+# ------------------------------------------------- M-1284 M3: --record-seconds
+def test_watch_game_refuses_a_bad_record_length_before_any_key(tmp_path, notices):
+    """M-1284 M3: -5 and 601 used to be refused only after the whole halftime route, which left
+    the game running at halftime; 0 silently recorded nothing."""
+    fake, _ = fake_madden()
+    p = make_pilot(tmp_path, fake)
+    for seconds in (0, -5, 601):
+        out = jobs.watch_game(p, save="CAREER-TUNE-X", watcher=lambda: False, folder=tmp_path,
+                              record_seconds=seconds)
+        assert out["status"] == "refused" and "record-seconds" in out["why"], out
+    assert fake.keys == [] and fake.looks == 0
+    assert result_json(tmp_path)["status"] == "refused"
+
+
+def test_watch_game_refuses_a_bad_record_length_in_a_dry_run_too(tmp_path, notices):
+    fake, _ = fake_madden()
+    p = make_pilot(tmp_path, fake)
+    p.dry_run = True
+    out = jobs.watch_game(p, save="CAREER-TUNE-X", watcher=lambda: False, folder=tmp_path,
+                          record_seconds=601)
+    assert out["status"] == "refused" and "record-seconds" in out["why"]
+
+
+class _Holder(dict):
+    """A stand-in for what `_record_during_hold` hands back (a dict of thread/stop/box)."""
+
+    def __init__(self):
+        import threading
+        super().__init__()
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=lambda: None, daemon=True)
+        self.thread.start()
+        self.box = {"result": {"frames": 0, "seconds": 0, "error": None}}
+        self.update({"thread": self.thread, "stop": self.stop, "box": self.box, "seconds": 5})
+
+
+def test_the_halftime_capture_starts_before_the_last_snap(tmp_path, notices, monkeypatch):
+    """M-1284 M3: the last play is part of the segment, so the recorder starts before the snap
+    (`_take_one_snap`), not after the whole recipe returns."""
+    events = []
+    holder = _Holder()
+    real_snap = jobs._take_one_snap
+
+    def fake_snap(pilot):
+        events.append("snap")
+        return real_snap(pilot)
+
+    monkeypatch.setattr(jobs, "_take_one_snap", fake_snap)
+    monkeypatch.setattr(jobs, "_record_during_hold",
+                        lambda pilot, seconds, hold: (events.append("record") or holder))
+    fake = WatchMadden(CAT, tiles=["TUNE-X"], out=lambda s: None)
+    p, out = _watch(tmp_path, fake, to="halftime", hold_seconds=2, record_seconds=5)
+    assert out["status"] == "ok", out
+    assert events[:2] == ["record", "snap"]
+    assert out["record"] == holder.box["result"]
+
+
+def test_a_stop_during_the_hold_still_stops_the_capture_and_writes_the_record_block(tmp_path, notices,
+                                                                                     monkeypatch):
+    """M-1284 M3: without a try/finally a stop inside the hold leaked the thread and lost the block."""
+    holder = _Holder()
+    monkeypatch.setattr(jobs, "_record_during_hold", lambda pilot, seconds, hold: holder)
+
+    def boom(pilot, seconds):
+        raise jobs.Stuck("boom")
+
+    monkeypatch.setattr(jobs, "_hold", boom)
+    fake = WatchMadden(CAT, tiles=["TUNE-X"], out=lambda s: None)
+    _, out = _watch(tmp_path, fake, hold_seconds=2, record_seconds=5)
+    assert out["status"] == "stopped" and out["kind"] == "Stuck"
+    assert holder.stop.is_set() and not holder.thread.is_alive()
+    assert out["record"] == holder.box["result"]
+
+
+# ------------------------------------------------- M-1284 M1: the halftime drive guard
+def test_the_halftime_recipe_takes_no_drive_once_the_safe_budget_is_spent(tmp_path, notices):
+    """M-1284 M1: NEXT QUARTER lands at Q2 11:00; after one drive there is usually under the
+    budget left, and a second drive can carry the clock through the half."""
+
+    class SoonIntoQ2(WatchMadden):
+        def game_key(self, name, label, select):
+            if self.screen == "SUPERSIM_JUMP_FORWARD" and label == "NEXT QUARTER":
+                self.pending = [LOADING]
+                self.game_quarter, self.game_seconds = 2, 105       # 1:45 into Q2
+                self.go("SUPERSIM_MENU")
+                return True
+            return super().game_key(name, label, select)
+
+    fake = SoonIntoQ2(CAT, tiles=["TUNE-X"], out=lambda s: None)
+    _, out = _watch(tmp_path, fake, to="halftime", hold_seconds=2)
+    assert out["status"] == "ok", out
+    assert out["clock"]["quarter"] == 2 and out["clock"]["seconds"] < 20
+    # no whole drive from 1:45: only JUMP TO NEXT PLAY presses, and the half was not crossed
+    assert "CHANGE OF POSSESSION" not in fake.keys
+    assert fake.resume_at is None or fake.resume_at > 0
+
+
+# ------------------------------------------------- the two catalog gaps (M-1290 item 4)
+def test_launch_presses_through_the_ea_trax_music_menu(tmp_path, notices):
+    """halftime-capture-2: a cold boot can land in the EA TRAX music menu, which read as
+    TITLE_SCREEN and looped boot-game. Measured exit: Back, then one Space on the unreadable
+    frame before the MMC account notice."""
+    class MusicBoot(ScriptedMadden):
+        def on_key(self, name):
+            if name == "backspace" and self.screen == "EA_MUSIC":
+                self.pending = [LOADING]          # the frame with no readable UI
+                self.go("TITLE_SCREEN")
+                return
+            super().on_key(name)
+
+    fake = MusicBoot(CAT, start="EA_MUSIC", tiles=["TUNE-X"], out=lambda s: None)
+    out = jobs.launch(make_pilot(tmp_path, fake), run=lambda argv: None, madden_running=lambda: True,
+                      timeout=60)
+    assert out["status"] == "ok", out
+    assert out["screen"] not in ("EA_MUSIC", "TITLE_SCREEN")
+    assert fake.keys[:2] == ["backspace", "space"]
+
+
+def test_a_franchise_resume_dialog_is_handed_back_not_guessed(tmp_path, notices):
+    """The RESUME / DELETE dialog was uncatalogued, so boot-game handed back an UNKNOWN. It is
+    catalogued now, and neither label is pressable (RESUME re-enters a game, DELETE destroys it)."""
+    fake = ScriptedMadden(CAT, start="RESUME_GAME_PROMPT", tiles=["TUNE-X"], out=lambda s: None)
+    p = make_pilot(tmp_path, fake)
+    out = jobs.boot_game(p, save="CAREER-TUNE-X", to="pregame", launch=False, watcher=lambda: False,
+                         folder=tmp_path / "none")
+    assert out["status"] == "handback", out
+    assert out["screen"] == "RESUME_GAME_PROMPT"
+    assert "RESUME to continue" in out["next"]
+    assert "space" not in fake.keys and "enter" not in fake.keys

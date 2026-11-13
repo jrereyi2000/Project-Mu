@@ -38,6 +38,7 @@ class FakePilot:
         self.dry_run = False
         self.slept = 0.0
         self.stopped = None
+        self.unknown_limit = 20
 
     def look(self):
         if len(self.frames) > 1:
@@ -159,3 +160,168 @@ def test_the_record_helper_refuses_a_length_off_the_scale():
     with pytest.raises(Exception):
         jobs._record_during_hold(pilot, jobs.RECORD_MAX_S + 1, 480)
     assert "1-" in str(pilot.stopped)
+
+
+# ------------------------------------------------- M-1284 H2: sim_to can do its documented job
+def clock_frame(*lines) -> Frame:
+    return frame_with(*lines)
+
+
+def test_sim_to_crosses_into_the_quarter_it_was_asked_for(monkeypatch):
+    """Q1 2:00 → Q2 9:00 is the crossing the caller ASKED for: NEXT QUARTER, not a stop."""
+    pressed = []
+    q1 = clock_frame("1ST 2:00")
+    q2 = clock_frame("2ND 9:00")
+    inside = clock_frame("2ND 0:20")
+    pilot = FakePilot([q1, q2, q2, inside, inside, inside])
+    monkeypatch.setattr(jobs, "_supersim_jump",
+                        lambda pilot, label, timeout=None: (pressed.append(label) or (q2, "SIM_LIVE")))
+    monkeypatch.setattr(jobs, "_supersim_press",
+                        lambda pilot, label, timeout=None: (pressed.append(label) or (q2, "SIM_LIVE")))
+    frame, got, screen = jobs.sim_to(pilot, quarter=2, stop_before_s=30)
+    assert got == {"quarter": 2, "seconds": 20}
+    assert pressed == ["NEXT QUARTER", "JUMP TO NEXT PLAY"]
+    assert pilot.stopped is None
+
+
+def test_sim_to_refuses_a_clock_already_past_the_target(monkeypatch):
+    pressed = []
+    pilot = FakePilot([clock_frame("3RD 10:00")] * 3)
+    monkeypatch.setattr(jobs, "_supersim_jump",
+                        lambda pilot, label, timeout=None: (pressed.append(label) or (None, "SIM_LIVE")))
+    with pytest.raises(jobs.Stuck):
+        jobs.sim_to(pilot, quarter=2)
+    assert "past the target" in str(pilot.stopped)
+    assert pressed == []
+
+
+def test_sim_to_reads_overtime_as_a_quarter_and_never_raises_a_value_error():
+    pilot = FakePilot([clock_frame("OT 4:00")] * 3)
+    with pytest.raises(jobs.Stuck):
+        jobs.sim_to(pilot, quarter=4)
+    assert "past the target" in str(pilot.stopped)          # a PilotStop, not a ValueError
+    pilot = FakePilot([clock_frame("OT 4:00")] * 3)
+    frame, got, _ = jobs.sim_to(pilot, quarter=5, stop_before_s=300)
+    assert got == {"quarter": "OT", "seconds": 240}
+
+
+def test_sim_to_stops_when_the_clock_is_unreadable_instead_of_reporting_success():
+    pilot = FakePilot([clock_frame("CHI 0 CAR 0")] * 3)
+    with pytest.raises(jobs.Stuck):
+        jobs.sim_to(pilot, quarter=2)
+    assert "clock is unreadable" in str(pilot.stopped)
+
+
+def test_sim_to_never_takes_a_whole_drive_with_1_31_left(monkeypatch):
+    """M-1284 E: 1:31 is below the drive budget, so it is one play per press, never a drive."""
+    pressed = []
+    q2 = clock_frame("2ND 1:31")
+    inside = clock_frame("2ND 0:25")
+    pilot = FakePilot([q2, inside, inside, inside])
+    monkeypatch.setattr(jobs, "_supersim_jump",
+                        lambda pilot, label, timeout=None: (pressed.append(label) or (q2, "SIM_LIVE")))
+    monkeypatch.setattr(jobs, "_supersim_press",
+                        lambda pilot, label, timeout=None: (pressed.append(label) or (q2, "SIM_LIVE")))
+    jobs.sim_to(pilot, quarter=2)
+    assert pressed == ["JUMP TO NEXT PLAY"]
+
+
+def test_sim_to_stops_at_fast_speed_inside_the_play_window(monkeypatch):
+    """M-1284 F: at FAST one press chained 1:27 to 0:45, so it presses nothing there."""
+    pressed = []
+    fast = clock_frame("2ND 1:00", "SPEED: FAST")
+    pilot = FakePilot([fast] * 3)
+    monkeypatch.setattr(jobs, "_supersim_press",
+                        lambda pilot, label, timeout=None: (pressed.append(label) or (fast, "SIM_LIVE")))
+    with pytest.raises(jobs.Stuck):
+        jobs.sim_to(pilot, quarter=2)
+    assert "SPEED: FAST" in str(pilot.stopped)
+    assert pressed == []
+
+
+# ------------------------------------------------- M-1284 M2: the dead-ball gate
+class TickPilot(FakePilot):
+    """A FakePilot whose clock moves with its sleeps, so a timeout is testable in no real time."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.t = 0.0
+
+    def clock(self):
+        return self.t
+
+    def sleep(self, seconds):
+        self.t += max(float(seconds), 0.001)
+
+
+def test_the_dead_ball_gate_returns_at_a_play_call_with_no_clock():
+    """The real play-call frames carry no scorebug clock: the gate cannot be the clock (M-1284 M2)."""
+    play_call = frame_with("COACH SUGGESTIONS", "FORMATION", "PLAYSHEETS")
+    pilot = TickPilot([play_call])
+    assert jobs._wait_dead_ball(pilot, timeout=30, poll=1) == "GAME_PLAY_CALL"
+    assert pilot.t == 0.0 and pilot.keys == []
+
+
+def test_the_first_play_pause_stops_at_once_instead_of_three_resumes(monkeypatch):
+    """M-1267 (2): SUPER SIM is absent until a snap; resuming a play call that never advances is
+    three seconds-free minutes of nothing. The job stops with the real cause and presses nothing."""
+    pause = frame_with("RESUME", "CALL TIMEOUT", "STATS", "COACHING", "OPTIONS", "QUIT GAME", "1ST 11:00")
+    pilot = TickPilot([pause], screen="PAUSE_MENU")
+    with pytest.raises(jobs.Stuck):
+        jobs._supersim_menu(pilot)
+    assert "no play has run yet" in str(pilot.stopped)
+    assert pilot.keys == []
+
+
+def test_the_midplay_retry_counts_the_resumes_it_made(monkeypatch):
+    """L4/M2: the message said 4 resumes for 3. Three Escapes, then "after 3 resumes"."""
+    pause = frame_with("RESUME", "CALL TIMEOUT", "STATS", "COACHING", "OPTIONS", "QUIT GAME", "2ND 5:00")
+    pilot = TickPilot([pause], screen="PAUSE_MENU")
+    monkeypatch.setattr(jobs, "_wait_dead_ball", lambda pilot, **kw: "GAME_PLAY_CALL")
+    with pytest.raises(jobs.Stuck):
+        jobs._supersim_menu(pilot)
+    assert pilot.keys.count("esc") == jobs.MIDPLAY_PAUSE_RETRIES
+    assert f"after {jobs.MIDPLAY_PAUSE_RETRIES} resumes" in str(pilot.stopped)
+
+
+# ------------------------------------------------- M-1284 M3: the recorder
+def test_the_record_helper_uses_the_pilots_own_driver(monkeypatch):
+    import types
+    seen = {}
+
+    def fake_capture(directory, seconds, should_stop=None, **kw):
+        seen.update(kw)
+        while not should_stop(0):
+            time.sleep(0.01)
+        return {"frames": 0, "seconds": 0, "error": None}
+
+    monkeypatch.setattr(capture, "capture", fake_capture)
+    pilot = FakePilot([frame_with("2ND 0:40")], run_dir="/tmp/opencode/fake-run")
+    pilot.driver = types.SimpleNamespace(call=lambda cmd: {"ok": True})
+    holder = jobs._record_during_hold(pilot, 5, 5)
+    for _ in range(200):
+        if seen:
+            break
+        time.sleep(0.01)
+    holder["stop"].set()
+    holder["thread"].join(timeout=5)
+    assert seen["call"] == pilot.driver.call
+
+
+def test_the_record_length_is_validated_before_anything_runs():
+    for value, needle in ((0, "outside 1-"), (-5, "outside 1-"), (601, "outside 1-"),
+                          (1.5, "whole seconds"), (True, "whole number")):
+        assert needle in (jobs._record_seconds_refusal(value) or ""), value
+    assert jobs._record_seconds_refusal(None) is None
+    assert jobs._record_seconds_refusal(600) is None
+
+
+def test_the_dead_ball_gate_also_returns_when_the_picture_stops_changing():
+    """The hash is the cheap "did the play end?" reading (`framediff`); two equal hashes are a stop."""
+    first = frame_with("2ND 0:35", "RUN", "PASS")
+    first.hash = "aaa"
+    again = frame_with("2ND 0:35", "RUN", "PASS")
+    again.hash = "aaa"
+    pilot = TickPilot([first, first, again, again])
+    assert jobs._wait_dead_ball(pilot, timeout=30, poll=1) == "GAME_PLAY_CALL"
+    assert pilot.keys == []

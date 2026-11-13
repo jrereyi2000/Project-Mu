@@ -443,8 +443,8 @@ def build_parser():
     s.add_argument("--ready-token", help="the mod-check driver's per-job ready-marker token")
     s.add_argument("--record-seconds", type=int,
                    help="record the hold (and so the segment it covers) with capture.capture, 1-"
-                        f"{jobs.RECORD_MAX_S} s: started before the hold and stopped when it ends, "
-                        "so it may be longer than --hold-seconds")
+                        f"{jobs.RECORD_MAX_S} s: started just before the half's last snap for "
+                        "--to halftime, and stopped when the hold ends")
     s = sub.add_parser("boot-game", parents=[common],
                        help="launch Madden and boot to the user's pregame/kickoff, then hand JR the controls")
     s.add_argument("--save", required=True)

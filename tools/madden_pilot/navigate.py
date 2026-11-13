@@ -39,7 +39,10 @@ GAME_HOLD_S = 0.4
 TAP_HOLD_S = 0.08
 OCR_RETRIES = 2
 GAME_STATE_SCREENS = ("GAME_PREGAME_READY", "GAME_KICKOFF", "GAME_KICKOFF_RECEIVE",
-                      "GAME_PLAY_CALL", "PAUSE_MENU", "SUPERSIM_MENU", "SUPERSIM_JUMP_FORWARD")
+                      "GAME_PLAY_CALL", "PAUSE_MENU", "SUPERSIM_MENU", "SUPERSIM_JUMP_FORWARD",
+                      # 2026-11-13 (M-1284 M4): the three screens the steering wiring added are
+                      # in-game too - a tap there only moves a highlight or a sim cursor.
+                      "SIM_LIVE", "PENALTY", "GAME_PLAY_MODES")
 
 
 def same_option(one, other):
@@ -161,7 +164,7 @@ class Pilot:
             if not sim.ocr_looks_empty(frame):
                 break
             if attempt < OCR_RETRIES:
-                time.sleep(0.2)
+                self.sleep(0.2)
         screen = classify(frame, self.catalog)
         png = Path(frame.png)
         dst = steps / f"{self.step:04d}_{screen}.png"
@@ -194,6 +197,21 @@ class Pilot:
                 self.stop(f"forbidden screen {screen}", Forbidden)
         return frame, screen
 
+    def hold_for(self, screen=None):
+        """The press length this screen needs: 0.4 s in game, the 0.08 s tap elsewhere.
+
+        An UNKNOWN frame while the last known screen is an in-game one is still the game (a
+        transition, a replay, a probe-overlaid frame): a tap there does nothing, so it keeps the
+        held press (M-1284 M4). Leaving the game resets `last_known` to a menu, which returns it
+        to the tap.
+        """
+        screen = self.screen if screen is None else screen
+        if screen in GAME_STATE_SCREENS:
+            return GAME_HOLD_S
+        if screen == UNKNOWN and self.last_known in GAME_STATE_SCREENS:
+            return GAME_HOLD_S
+        return TAP_HOLD_S
+
     def press(self, key, hold=None, wait=0.6, times=1, _confirm=False):
         """Press a logical or raw key. Refuses Space outside confirm_on and the current
         screen's forbidden_keys (a Forbidden stop).
@@ -205,7 +223,7 @@ class Pilot:
         if self.screen is None:
             self.look()
         if hold is None:
-            hold = GAME_HOLD_S if self.screen in GAME_STATE_SCREENS else TAP_HOLD_S
+            hold = self.hold_for()
         name = self.key_name(key)
         spec = self.spec()
         banned = {self.key_name(k).lower() for k in spec.get("forbidden_keys", [])}
