@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 FACT_GATE_MODEL = os.environ.get("FACT_GATE_MODEL") or "deepseek-v4.1-flash"
 DEFAULT_MODEL = "deepseek-v4.1-flash"
@@ -533,3 +534,35 @@ def rewrite_prompt(contradicted: list) -> str:
         lines.append(f"- CLAIM: {str(claim.get('claim') or '').strip()} — EVIDENCE: {quote}")
     lines += ["", "Rewrite the article now. Change only what these lines require; add no new claims."]
     return "\n".join(lines)
+
+
+# An article's own title: a markdown level-1 heading at the start of a line. Every writer-produced
+# ARTICLE opens with one (the dispatcher reads the headline back out of it), so a correction reply
+# that opens with prose has that prose in front of the article, not in it.
+H1_LINE = re.compile(r"^#\s+\S", re.MULTILINE)
+
+
+def strip_rewrite_preamble(text: str, original: str = "") -> str:
+    """The corrected article alone: a correction reply's conversational preface is not article text.
+
+    The reply to `rewrite_prompt` is published in place of the article, so a reply that opens with a
+    sentence about the fix ("The claim is correct in every particular except the first name ...
+    Corrected article below, with only that line changed") would ship as the article's first
+    paragraph. It did: article #4 of the 2026 week-2 slate, which the reading view renders as its
+    lead paragraph (docs/reference/FACT_GATE_FLAG_TRIAGE_2026-11-13.md). A reply is cut only when
+    the article it replaces also opened with a level-1 heading — that article's rewrite must open
+    with its own title too — and only at the reply's first heading. A reply with no heading, one
+    that already opens with it, or a rewrite of an article without a title line is returned
+    untouched, so a shape this gate does not know is never altered.
+    """
+    reply = text or ""
+    if not reply.strip():
+        return reply
+    first = H1_LINE.search(reply)
+    if first is None:
+        return reply                        # no title line to cut to: never guess at the boundary
+    if not reply[:first.start()].strip():
+        return reply                        # the reply already opens with the article's title
+    if H1_LINE.search(original or "") is None:
+        return reply                        # the replaced article had no title line: leave it alone
+    return reply[first.start():]

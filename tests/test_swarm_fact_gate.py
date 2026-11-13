@@ -592,3 +592,30 @@ def test_the_notice_counts_the_weeks_articles():
 def test_the_notice_is_silent_without_the_column():
     from newsroom.weekly_run import fact_gate_summary
     assert fact_gate_summary(_FakeCursor(count_raises=True), 2036, 18) is None
+
+
+def test_a_correction_replys_preamble_is_never_published():
+    """The rewrite adoption defect found in the 2026 week-2 slate: the reply to `rewrite_prompt` is
+    published in place of the article, and article #4's reply opened with a sentence about the fix
+    ("The claim is correct ... Corrected article below"), which the reading view rendered as the
+    article's lead paragraph. Only the reply's article is adopted, and the re-check judges that."""
+    dispatcher = _dispatcher(tools=[])
+    first = "# Headline\n\nDeMarco Ward led the front."
+    reply = ("The claim is correct in every particular except the first name: the evidence names him "
+             "Divine Deablo, not DeMarco. Corrected article below, with only that line changed.\n\n"
+             "---\n\n# Headline\n\nDivine Deablo led the front.")
+    corrected = "# Headline\n\nDivine Deablo led the front."
+    client = _Client([first, reply])
+
+    with mock.patch("newsroom.swarm_dispatcher.fact_gate.check",
+                    side_effect=[_gate(1), _gate(0)]) as check, \
+         mock.patch("newsroom.swarm_dispatcher.fact_gate.rewrite_prompt", return_value="fix it"):
+        result = dispatcher._execute_agent(_prompt(), 2036, 18, None, live=True,
+                                           model="muse-spark-1.3-contributor", save_to_db=False,
+                                           client=client)
+
+    assert result["text"] == corrected             # the note about the fix is not article text
+    assert result["fact_gate_status"] == "rewritten"
+    assert result["fact_gate"]["rewritten"] is True
+    assert "Corrected article below" not in result["text"]
+    assert check.call_args_list[1][0][0] == corrected   # the re-check judged the article, not the note

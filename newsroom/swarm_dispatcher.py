@@ -2178,6 +2178,13 @@ If you need specific stats, use your database tools before producing your final 
             except Exception as exc:  # noqa: BLE001 - the correction pass is best-effort
                 print(f"⚠️  [FACT GATE] rewrite failed: {exc}")
             if (retry_text or "").strip():
+                cleaned = fact_gate.strip_rewrite_preamble(retry_text, kept)
+                if cleaned != retry_text:
+                    # The reply's opening sentence about the fix is not article text (article #4 of the
+                    # 2026 week-2 slate published one as its lead paragraph, FACT_GATE_FLAG_TRIAGE doc).
+                    print(f"   -> The correction reply opened with {len(retry_text) - len(cleaned)} "
+                          f"characters of preamble before the article's headline; dropped it.")
+                    retry_text = cleaned
                 try:
                     second = fact_gate.check(retry_text, evidence)
                 except Exception as exc:  # noqa: BLE001 - keep the first version when the re-check fails

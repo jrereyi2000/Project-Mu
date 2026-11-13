@@ -549,3 +549,30 @@ def test_claims_are_normalized_to_the_four_fields():
     assert result["claims"] == [{"claim": "A number.", "verdict": "CONTRADICTED",
                                 "evidence": "quote", "derived": True}]
     assert result["counts"]["CONTRADICTED"] == 1
+
+
+# ------------------------------------------------- the correction reply is the article, not a note
+
+def test_a_correction_replys_preamble_is_stripped_at_the_headline():
+    """Article #4 of the 2026 week-2 slate published the model's note about the fix as its lead
+    paragraph: the reply to `rewrite_prompt` is adopted whole, so anything before the article's own
+    title has to go (docs/reference/FACT_GATE_FLAG_TRIAGE_2026-11-13.md)."""
+    reply = ("The claim is correct in every particular except the first name: the evidence names him "
+             "Divine Deablo, not DeMarco. Corrected article below, with only that line changed.\n\n"
+             "---\n\n# The Wide Zone Machine Ate Pittsburgh's Front\n\nDivine Deablo led the front.")
+    original = "# The Wide Zone Machine Ate Pittsburgh's Front\n\nDeMarco Ward led the front."
+
+    assert fact_gate.strip_rewrite_preamble(reply, original) == (
+        "# The Wide Zone Machine Ate Pittsburgh's Front\n\nDivine Deablo led the front.")
+
+
+def test_a_reply_with_nothing_to_strip_is_returned_whole():
+    # a reply that already opens with the article's title
+    assert fact_gate.strip_rewrite_preamble("# Title\n\nbody", "# Title\n\nold body") == "# Title\n\nbody"
+    # a reply with no title line at all: never guess where the article starts
+    reply = "Corrected article below.\n\nA body with no heading."
+    assert fact_gate.strip_rewrite_preamble(reply, "# Title\n\nold body") == reply
+    # the replaced article had no title line, so the reply's shape is not the one this rule knows
+    reply = "preface\n\n# Title\n\nbody"
+    assert fact_gate.strip_rewrite_preamble(reply, "a plain article with no heading") == reply
+    assert fact_gate.strip_rewrite_preamble("", "# Title\n\nold body") == ""
