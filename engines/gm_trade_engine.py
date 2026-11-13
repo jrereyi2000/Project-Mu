@@ -8,7 +8,7 @@ the best, writes the rationale (template, or Gemini through engines/gm_rationale
 JR approves on #debug, makes the trade by hand in Madden and confirms; nothing here touches Madden (D7).
 
   python3 -m engines.gm_trade_engine [--season 2036] [--week 4] [--dry-run] [--replace] [--no-llm]
-  python3 -m engines.gm_trade_engine --simulate-season [--talk-stall 0.64] [--approval 0.6] [--seasons 2000]
+  python3 -m engines.gm_trade_engine --simulate-season [--talk-stall 0.60] [--approval 0.6] [--seasons 2000]
 
 A deal with no user-controlled team on either side goes through engines/gm_talks.py (a short CPU-to-CPU talk): an
 agreement is stored APPROVED with `talks:` and `auto_approved`, a breakdown STALLED. Advisory proposals (a user
@@ -29,11 +29,13 @@ from engines.gm_direction import (SLOTS, TRADE_DEADLINE_WEEK, TRADE_POS_WEIGHT, 
 
 # Budget (JR, 2026-10-20)
 IN_SEASON_TARGET = 20                    # JR, 2026-10-20 (was 17), with the 2025 trade shapes below
-TALK_STALL = 0.64                        # share of CPU-to-CPU talks that break down. Measured, not assumed:
-                                         # P3-08's 2036 weeks 4-8 replay (2026-11-12) had 16 STALLED of 25 talks
-                                         # (0.64), close to the 65.4% of P1-25's post-build (post-unilateral,
-                                         # post-voice) replay; the pre-unilateral sample had 7 of 7 agreeing. The
-                                         # old 0.25 under-predicted breakdowns and over-predicted executions.
+TALK_STALL = 0.60                        # share of CPU-to-CPU talks that break down. Measured, not assumed:
+                                         # P3-08's re-run of the 2036 weeks 4-8 replay (2026-11-12, deterministic
+                                         # once the books and rosters load in identity order, a9ba5a1e/d6ce55fd)
+                                         # had 15 STALLED of 25 talks (0.60), identical with the LLM on and with
+                                         # --no-llm; JR set the constant from that share. The pre-fix layout read
+                                         # 64.0% (16 of 25) and P1-25's post-build replay 65.4%. The old 0.25
+                                         # under-predicted breakdowns and over-predicted executions.
 OFFSEASON_RANGE = (15, 20)               # drawn per offseason: random.Random(f"offseason:{season}")
 DEADLINE_WEIGHT = 3                      # the last two weeks before the deadline weigh 3x
 PRIOR_EXEC = (3, 2)                      # Beta(3, 2): p_exec starts at 0.6
@@ -2643,7 +2645,8 @@ def main(argv=None):
                     help="only the weekly re-check of open proposals (illegal ones expire); nothing else is written")
     ap.add_argument("--simulate-season", action="store_true")
     ap.add_argument("--talk-stall", type=float, default=TALK_STALL,
-                    help="share of CPU-to-CPU talks that break down (default %.2f)" % TALK_STALL)
+                    help="share of CPU-to-CPU talks that break down (default %.2f, the measured 2036 weeks 4-8 "
+                         "share; TUNING_LEDGER.md)" % TALK_STALL)
     ap.add_argument("--approval", type=float, default=0.6, help="kept for old callers; no CPU deal needs it")
     ap.add_argument("--seasons", type=int, default=2000)
     ap.add_argument("--first-week", type=int, default=1)

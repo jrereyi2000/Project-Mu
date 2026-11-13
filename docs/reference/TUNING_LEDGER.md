@@ -13,8 +13,8 @@ constants are added at P6-03.
 | Version | Value | Date | Source | State |
 |---|---:|---|---|---|
 | v1 | 0.25 | 2026-10-20 | assumed ("share of CPU-to-CPU talks that break down", an estimate) | superseded |
-| **v2** | **0.64** | **2026-11-12** | P3-08 replay, 2036 weeks 4–8 on one physical layout of a fresh clone of `madden_2036` | **current**; its receipt did not reproduce (M-0962) |
-| v3 (proposed) | 0.60 | 2026-11-12 | the re-measured replay below (15 STALLED of 25 talks), row-order independent | **not applied — JR's call** |
+| v2 | 0.64 | 2026-11-12 | P3-08 replay, 2036 weeks 4–8 on one physical layout of a fresh clone of `madden_2036` | superseded; its receipt did not reproduce (M-0962) |
+| **v3** | **0.60** | **2026-11-13** | the re-measured replay below (15 STALLED of 25 talks), row-order independent | **current** (JR's call, 2026-11-13) |
 
 **Why v2.** `UNILATERAL_TRADE_ENGINE_PLAN` (§3 R1, §9.1) and `GM_TALK_VOICE_PLAN` changed how CPU talks are played,
 so the 0.25 assumption was void. P1-25 had already measured 62.5% (pre-voice) and 65.4% (post-voice) breakdowns but
@@ -28,9 +28,12 @@ in a different physical order gave a different report (52–73%). `builder-12` f
 is now **deterministic**: three runs — two content-identical clones and one with all 67 `id` tables physically
 relocated — produce a byte-identical report. The number it measures is **60.0%**, not 64.0%.
 
-**Whether v2 becomes 0.60 is JR's call.** The re-measure is recorded here; the constant is untouched. The test
-`test_talk_stall_is_the_measured_2036_breakdown_share` pins the receipt *and* the current 0.64, so the divergence
-is visible rather than silent.
+**JR's call (2026-11-13): v3, 0.60.** The re-measure is what moved the constant: the constant now reads the
+measured share, the receipt and the value agree, and `test_talk_stall_is_the_measured_2036_breakdown_share` pins
+them together (it failed on the parent at `TALK_STALL is 0.64, not the measured 0.60`). Only the constant, its
+comment, the `--talk-stall` default/help and this entry moved — `IN_SEASON_TARGET`, `MAX_NEW_PER_WEEK`,
+`SHAPE_MIX` and every other constant are unchanged. `TALK_STALL` is planner-only (`simulate_season` and the CLI
+default; the live engine never reads it), so no stored history is invalidated by the move.
 
 ### The measurement (P3-08, 2026-11-12; re-measured the same night after M-0962)
 
@@ -112,12 +115,12 @@ core an earlier week already stalled, each repeat counts as decided, and the 60.
 
 ### Planner agreement
 
-`simulate_season` at the measured 0.60 predicts **11.0** executed for weeks 4–8 (measured 10) and **14.5** for a
-full season (inside 5–21); the current 0.64 predicts 10.1 and 13.3; the old 0.25 predicted 16.0 for the window.
-Whichever value JR chooses, the planner agrees with the replay to within ±3 in the window. The tests pin the
-receipt and the current constant (`tests/test_gm_trade_engine.py`,
-`test_talk_stall_is_the_measured_2036_breakdown_share`,
-`test_pacing_model_lands_in_the_real_band_at_the_measured_breakdown`), the writer's measured share
+`simulate_season` at the applied 0.60 predicts **11.0** executed for weeks 4–8 (measured 10) and **14.5** for a
+full season (inside 5–21); the superseded 0.64 predicted 10.1 and 13.3; the old 0.25 predicted 16.0 for the window.
+The constant and the receipt now agree; the planner agrees with the replay to within ±3 in the window. The tests pin the
+receipt and the constant (`tests/test_gm_trade_engine.py`,
+`test_talk_stall_is_the_measured_2036_breakdown_share`), the window's band at the measured share
+(`test_pacing_model_lands_in_the_real_band_at_the_measured_breakdown`), the writer's measured share
 (`test_the_measured_writer_fallback_share_is_under_the_plan_target`) and the leak total
 (`test_the_measured_leak_draw_includes_the_stalled_stage`).
 
@@ -151,8 +154,8 @@ replay itself, and the numbers above, are unaffected.
 
 ## Open follow-ups from this entry
 
-- **`TALK_STALL`'s value.** The re-measured share is 0.60 and the constant is 0.64; JR decides whether to move it.
-  Nothing else in this entry changes with that call (`TALK_STALL` is planner-only).
+- **`TALK_STALL`'s value.** Settled 2026-11-13: JR moved the constant to the re-measured share, **0.60** (v3). No
+  other constant moved with it (`TALK_STALL` is planner-only).
 - **Full-season trade-flow proof.** P3-08 replays weeks 4–8 of the archive (12 of the 15 in-season shape units); the
   season figure is the shape projection (~12.5 at 0.60). A full-season replay (weeks 1–8, or a season driven through
   the league office) is still owed, and P3-07's `compare_decisions` is the natural home.

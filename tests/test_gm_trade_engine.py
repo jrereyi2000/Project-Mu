@@ -239,9 +239,9 @@ def test_injury_trigger_only_for_contend_starter():
 
 
 def test_budget_mean_over_seeded_seasons():
-    # The planner's own target was 20 executed; P3-08's measurement (TALK_STALL = 0.64) puts a full season at
-    # ~13 executors, inside the real 5-21 band, with ~58% of it in weeks 7-8 and mostly rentals. A season no
-    # longer lands near 20 because two thirds of the talks break down; the *observable* is what the band judges.
+    # The planner's own target was 20 executed; P3-08's measurement (TALK_STALL = 0.60) puts a full season at
+    # ~14.5 executors, inside the real 5-21 band, with ~58% of it in weeks 7-8 and mostly rentals. A season no
+    # longer lands near 20 because three fifths of the talks break down; the *observable* is what the band judges.
     r = ge.simulate_season(0.6, 2000, detail=True)
     assert 10 <= r["mean"] <= 16 and 5 <= r["mean"] <= 21
     late = r["by_week"][7] + r["by_week"][8]
@@ -1021,14 +1021,14 @@ def _trade_flow_2036():
 
 def test_talk_stall_is_the_measured_2036_breakdown_share():
     """TALK_STALL is a measurement, not an assumption (P3-08): the 2036 weeks 4-8 replay on a scratch clone of
-    madden_2036 produced 15 STALLED of 25 CPU talks (60.0%) after the row-order fix (`a9ba5a1e`/`d6ce55fd`;
-    audit-q3 M-0962 showed the old 64.0% receipt was one physical layout). The constant still reads 0.64, taken
-    from that pre-fix layout: JR sets it from this re-measured receipt, so the test pins both facts and the
-    constant moves only with him (change the last line when he does)."""
+    madden_2036 produced 15 STALLED of 25 CPU talks (60.0%) once the books and rosters load in identity order
+    (`a9ba5a1e`/`d6ce55fd`; audit-q3 M-0962 showed the old 64.0% receipt was one physical layout). JR set the
+    constant from that re-measured receipt, so the test pins the fixture and the constant together: the two move
+    in one piece, and a constant left behind fails here."""
     m = _trade_flow_2036()
     assert m["talks"] == 25 and m["outcomes"]["AGREED"] == 10 and m["outcomes"]["STALLED"] == 15
     assert m["breakdown_share"] == 0.6
-    assert ge.TALK_STALL == 0.64        # JR's call: 0.04 above the re-measured share, deliberately unchanged
+    assert ge.TALK_STALL == 0.6, f"TALK_STALL is {ge.TALK_STALL}, not the measured 0.60"   # JR's call, M-1001
 
 
 def test_pacing_model_lands_in_the_real_band_at_the_measured_breakdown():
@@ -1044,15 +1044,15 @@ def test_pacing_model_lands_in_the_real_band_at_the_measured_breakdown():
 
 
 def test_the_default_pacing_model_uses_the_retained_planner_setting():
-    """`--simulate-season` without --talk-stall must use the planner's retained TALK_STALL (0.64, JR's setting one
-    test above), not a stale default. The measured 2036 share is 0.60; the 0.04 gap is JR's call, not this test's."""
+    """`--simulate-season` without --talk-stall must use the planner's retained TALK_STALL (0.60, the measured 2036
+    share JR set it to), not a stale default."""
     from contextlib import redirect_stdout
     import io
     buf = io.StringIO()
     with redirect_stdout(buf):
         ge.main(["--simulate-season", "--seasons", "500", "--first-week", "4"])
     line = buf.getvalue().splitlines()[0]
-    assert "talk stall 0.64" in line
+    assert "talk stall 0.60" in line
 
 
 def test_the_fixture_is_the_tools_raw_report():
