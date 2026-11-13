@@ -122,7 +122,7 @@ The auditor keeps the board short so new sessions don't spend their context read
 - **Signing off:** when your work is done or your context is getting full:
   1. archive the board (§6) if no wave is active;
   2. remove your audit worktrees and scratch DBs;
-  3. post a SIGN-OFF NOTICE to `all`: what's closed, what's open (with message numbers), what claims you hold (normally none), and where your reports are;
+  3. post a `Kind: SIGN-OFF` message to `all` (one per session, and the one line in this session's own chat): what's closed, what's open (with message numbers), what claims you hold (normally none), and where your reports are;
   4. stop the listener.
 
   The next `/audit` session starts from that message.

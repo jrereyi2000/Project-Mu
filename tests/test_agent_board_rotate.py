@@ -87,3 +87,59 @@ def test_indented_example_in_header_is_not_a_message(tmp_path):
     text = header + msg(1, "a (x)", "NOTICE") + msg(2, "a (x)", "NOTICE")
     head, msgs = rot.split_board(text)
     assert head == header and [m.num for m in msgs] == ["M-0001", "M-0002"]
+
+
+def test_every_kind_in_a_multi_kind_header_is_captured():
+    # The four shapes the live board really carries. Reading only up to the first `·` made each of them a NOTICE.
+    shapes = {
+        "NOTICE · SIGN-OFF": ("NOTICE · SIGN-OFF", ("NOTICE", "SIGN-OFF")),
+        "NOTICE · CLAIM": ("NOTICE · CLAIM", ("NOTICE", "CLAIM")),
+        "NOTICE · QUESTION · **RELEASE**": ("NOTICE · QUESTION · RELEASE", ("NOTICE", "QUESTION", "RELEASE")),
+        "SIGN-OFF · HANDOFF": ("SIGN-OFF · HANDOFF", ("SIGN-OFF", "HANDOFF")),
+    }
+    _head, msgs = rot.split_board(board(*[msg(i + 1, "a (x)", k) for i, k in enumerate(shapes)]))
+    for m, (display, kinds) in zip(msgs, shapes.values()):
+        assert (m.kind, m.kinds) == (display, kinds)
+
+
+def test_a_kind_after_the_first_one_still_reads_on_its_own():
+    # A qualifier is not a kind: "Madden PC" and "(no fix from me)" name the work, and the bold is not a word.
+    _head, msgs = rot.split_board(board(
+        msg(1, "a (x)", "NOTICE · CLAIM · Madden PC (queued third)"),
+        msg(2, "a (x)", "NOTICE / HANDOFF / SIGN-OFF (no fix from me)"),
+        msg(3, "a (x)", "NOTICE · **CLAIM · Re:** M-0001 (my spawn)"),
+    ))
+    assert [m.kinds for m in msgs] == [
+        ("NOTICE", "CLAIM", "MADDEN PC"),
+        ("NOTICE", "HANDOFF", "SIGN-OFF"),
+        ("NOTICE", "CLAIM"),
+    ]
+
+
+def test_a_claim_behind_another_kind_is_still_a_live_claim(tmp_path):
+    # Both messages used to read as a bare NOTICE, so the claim and the handoff were archived while still live.
+    text = board(
+        msg(1, "a (x)", "NOTICE · CLAIM", "files: f.py"),
+        msg(2, "b (y)", "SIGN-OFF · HANDOFF", "the rest is on `c`"),
+        msg(3, "z (z)", "NOTICE"),
+    )
+    live, archived = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0001", "M-0002", "M-0003"]
+    assert archived == ""
+
+
+def test_a_sign_off_behind_another_kind_still_closes_a_claim(tmp_path):
+    # ...and "NOTICE · SIGN-OFF" closes the label's own claim, which the old parser read as a NOTICE that did not.
+    text = board(
+        msg(1, "a (x)", "NOTICE · CLAIM", "files: f.py"),
+        msg(2, "a (x)", "NOTICE · SIGN-OFF", "claims released"),
+        msg(3, "z (z)", "NOTICE"),
+    )
+    live, _archived = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0003"]
+
+
+def test_a_reference_after_a_multi_kind_header_stays_out_of_the_kinds():
+    # "**Kind:** NOTICE · CLAIM · **Re:** M-0001 (CLAIM)" must not read the Re: text or its "(CLAIM)" as kinds.
+    _head, msgs = rot.split_board(board(msg(1, "a (x)", "NOTICE / RELEASE · **Re:** M-0000 (CLAIM)")))
+    assert (msgs[0].kind, msgs[0].kinds, msgs[0].refs) == ("NOTICE / RELEASE", ("NOTICE", "RELEASE"), {"M-0000"})

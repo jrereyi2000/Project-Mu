@@ -5,8 +5,9 @@ header, condition in CLAUDE.md § "Talking to other agents" 4, the builder's in 
 A session that has not posted it is still open, and nothing else on the board tells a finished session from an idle
 one — that is the defect this tool answers (JR, 2026-11-13).
 
-A label is read once, at its **newest message by file position**: a label is signed off when that message's kind is
-SIGN-OFF, and open when it has any message and the newest is not. Position, never the M- number, decides: numbers
+A label is read once, at its **newest message by file position**: a label is signed off when that message's Kind
+names SIGN-OFF — a header can carry several kinds, and "NOTICE · SIGN-OFF" is a sign-off — and open when it has
+any message and the newest is not. Position, never the M- number, decides: numbers
 are reused, and a rotation keeps the newest 40 messages plus every still-open claim, so an older message can sit
 after a newer number. The label is the parenthesised part of `from:` (`deepseek-v4.1-flash (builder-2)` → label
 `builder-2`); the model that wrote the newest message is reported alongside it, because the label, not the model,
@@ -41,10 +42,16 @@ SENDER_RE = re.compile(r"^(?P<model>.*?)\s*\((?P<label>[^)]*)\)$")
 # A commit sha: 7-40 hex digits that are not part of a longer word (M- numbers and dates are too short to match).
 SHA_RE = re.compile(r"(?<![0-9a-fA-F])[0-9a-f]{7,40}(?![0-9a-fA-F])")
 # The five-line SIGN-OFF shape's two lines this tool can check: a claim release and an open-work line. Real
-# sign-offs word them their own way ("CLAIM RELEASED: P8-17", "Claims: RELEASED", "Awaiting re-check, open to
-# audit-c1", "What is left on P8-12"), so the check looks for the statement, not for the shape's own labels.
-RELEASE_LINE_RE = re.compile(r"(?i)\breleased\b|\bclaim release\b|\bno claims?\b")
-OPEN_LINE_RE = re.compile(r"(?i)\bopen\b|\bawaiting\b|\bleft\b|\bown(?:s|er)?\b")
+# sign-offs word them their own way ("CLAIM RELEASED: P8-17", "Claims: NONE held", "Claims RELEASED", "Awaiting
+# re-check, open to audit-c1", "space.json waiting on JR", "What is left on P8-12"), so the check looks for the
+# statement, not for the shape's own labels — and only warns when the body names neither wording.
+RELEASE_LINE_RE = re.compile(
+    r"(?i)\breleased\b|\bclaim release\b|\bno claims?\b"
+    r"|\bclaims?\b[^\n]{0,24}?\b(?:none|nothing|free|returned)\b"     # "Claims: none held", "Claims — nothing"
+)
+OPEN_LINE_RE = re.compile(
+    r"(?i)\bopen\b|\bawaiting\b|\bwaiting on\b|\bleft\b|\bown(?:s|er)?\b|\bowed\b|\b(?:not yet|yet to)\b"
+)
 # Board timestamps are "YYYY-MM-DD HH:MM TZ"; the zone is whatever `date` wrote, so read the clock and ignore it.
 STAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
 
@@ -84,7 +91,7 @@ def split_sender(sender):
 
 
 def kind_of(msg):
-    """The Kind field for display: rotate keeps the separator's trailing space, which its own `in` tests ignore."""
+    """The Kind field for display: every kind the header names ("NOTICE · SIGN-OFF"), one line."""
     return (msg.kind or "").strip()
 
 
@@ -116,17 +123,16 @@ def newest_by_label(messages):
 
 def hint_for(msg):
     """What the newest message says about the label, in the words an orchestrator sweeps for."""
-    kind = kind_of(msg)
-    if "SIGN-OFF" in kind:
+    if "SIGN-OFF" in msg.kinds:
         return "signed off"
     # A live claim outranks a release or a sha in the same message: the label still holds files.
-    if "CLAIM" in kind or "QUESTION" in kind:
+    if "CLAIM" in msg.kinds or "QUESTION" in msg.kinds:
         return "still working"
-    if "HANDOFF" in kind:
+    if "HANDOFF" in msg.kinds or "HANDOVER" in msg.kinds:
         return "handed over"
-    if "RELEASE" in kind:
+    if "RELEASE" in msg.kinds:
         return "looks finished, no SIGN-OFF"
-    if "NOTICE" in kind and SHA_RE.search(msg.text.partition("\n")[2]):
+    if "NOTICE" in msg.kinds and SHA_RE.search(msg.text.partition("\n")[2]):
         return "looks finished, no SIGN-OFF"
     return "no SIGN-OFF"
 
@@ -135,7 +141,7 @@ def signoff_warnings(messages):
     """Warnings for SIGN-OFFs that do not carry the five-line shape's release and open-work lines."""
     warnings = []
     for msg in messages:
-        if "SIGN-OFF" not in kind_of(msg):
+        if "SIGN-OFF" not in msg.kinds:
             continue
         _num, _timestamp, sender = header_fields(msg.text)
         _model, label = split_sender(sender or msg.label)
@@ -157,7 +163,7 @@ def build_report(text, board, now=None, stale_minutes=None):
     now = now or datetime.now()
     report = Report(board=board, labels=len(newest), warnings=signoff_warnings(messages))
     for label, (_index, msg, model) in newest.items():
-        if "SIGN-OFF" in kind_of(msg):
+        if "SIGN-OFF" in msg.kinds:
             report.signed_off += 1
             continue
         report.open_total += 1

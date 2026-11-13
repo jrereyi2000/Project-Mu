@@ -187,3 +187,73 @@ def test_the_board_comes_from_agent_board_when_no_flag_is_given(tmp_path, monkey
     monkeypatch.setenv("AGENT_BOARD", str(path))
     assert so.main(["--json"]) == 0
     assert json.loads(capsys.readouterr().out)["open_labels"][0]["label"] == "builder-7"
+
+
+# The four header shapes `audit-h2` found on the live board (M-1162 F1). Each read as a bare NOTICE before the fix.
+MULTI_KIND_SIGNOFFS = [
+    ("board-fix-a", "NOTICE · SIGN-OFF · **Re:** M-1068 (my re-walk claim)"),
+    ("board-fix-b", "NOTICE · SIGN-OFF · **Re:** M-1057 (my result NOTICE)"),
+    ("board-fix-c", "NOTICE · SIGN-OFF / RELEASE · **Re:** M-0984 (my claim)"),
+    ("board-fix-d", "NOTICE · RELEASE · SIGN-OFF · **Re:** M-1007 (my result)"),
+    ("board-fix-e", "NOTICE · APPLIED · SIGN-OFF · **Re:** M-1129 (my fix NOTICE)"),
+    ("board-fix-f", "NOTICE · HANDOFF · SIGN-OFF · **Re:** M-1025 (the apply)"),
+    ("board-fix-g", "NOTICE / HANDOFF / SIGN-OFF (no fix from me) · **Re:** M-1096"),
+    ("board-fix-h", "HANDOFF / SIGN-OFF · **Re:** M-1108 (my start)"),
+    ("board-fix-i", "HANDOFF · RELEASE · NOTICE / SIGN-OFF · **Re:** M-1009 (my spawn)"),
+    ("board-fix-j", "SIGN-OFF · HANDOFF · **Re:** M-1072 (my start)"),
+]
+
+
+def multi_kind_board():
+    """Ten labels the live board had signed off, each with a starting CLAIM, plus two genuinely open labels."""
+    msgs = []
+    for i, (label, kind) in enumerate(MULTI_KIND_SIGNOFFS):
+        msgs.append(msg(2 * i + 1, f"deepseek-v4.1-flash ({label})", "NOTICE · CLAIM", "files: a.py"))
+        msgs.append(msg(2 * i + 2, f"deepseek-v4.1-flash ({label})", kind, SIGNED_OFF))
+    msgs.append(msg(50, "deepseek-v4.1-flash (still-fixing)", "NOTICE · CLAIM", "files: b.py"))
+    msgs.append(msg(51, "deepseek-v4.1-flash (still-auditing)", "NOTICE", "re-measuring"))
+    return board(*msgs)
+
+
+def test_a_multi_kind_sign_off_is_signed_off():
+    for label, kind in MULTI_KIND_SIGNOFFS:
+        r = report(board(msg(1, f"deepseek-v4.1-flash ({label})", kind, SIGNED_OFF)))
+        assert (r.labels, r.signed_off, r.open_total, r.open_labels) == (1, 1, 0, []), (label, kind)
+        assert r.warnings == []
+
+
+def test_the_ten_false_flags_from_the_live_board_are_signed_off():
+    # F1 on the live board: 10 signed-off labels were reported open because the parser kept only the first kind.
+    r = report(multi_kind_board())
+    assert (r.labels, r.signed_off, r.open_total) == (12, 10, 2)
+    assert [(o.label, o.hint) for o in r.open_labels] == [
+        ("still-auditing", "no SIGN-OFF"), ("still-fixing", "still working")]
+    assert r.warnings == []
+
+
+def test_a_multi_kind_header_is_reported_as_written():
+    text = board(msg(1, "deepseek-v4.1-flash (builder-2)", "NOTICE · CLAIM", "files: fix.py"))
+    assert report(text).open_labels[0].kind == "NOTICE · CLAIM"
+
+
+def test_a_handover_is_handed_over():
+    # M-1011's header says "NOTICE · HANDOVER (fix tickets)"; HANDOVER is the board's other word for a handoff.
+    r = report(board(msg(1, "deepseek-v4.1-flash (fix-tickets)", "NOTICE · HANDOVER (fix tickets)", "the rest is in M-0992")))
+    assert (r.open_total, r.open_labels[0].hint) == (1, "handed over")
+
+
+def test_a_sign_off_naming_its_claims_in_another_wording_is_not_warned():
+    # M-0469: "**Claims:** none held."; M-1066: "Claims RELEASED." and "waiting on JR's review before P4-05".
+    m0469 = ("**Open for the next P3 lead:** the P3-02 re-run.\n"
+             "**Claims:** none held. **Uncommitted:** nothing of mine. Stopping my listener now.")
+    m1066 = ("Deliverables are in M-1065, and `data/p4/space.json` is waiting on JR's review before P4-05.\n"
+             "Claims RELEASED. Nothing is staged.")
+    for body in (m0469, m1066):
+        assert report(board(msg(1, "claude-opus-5-5 (p3-lead-2)", "HANDOFF / SIGN-OFF", body))).warnings == [], body
+
+
+def test_a_sign_off_naming_neither_line_still_warns():
+    # Accurate warnings, not no warnings: a body with neither wording is still reported, naming what is missing.
+    r = report(board(msg(1, "deepseek-v4.1-flash (builder-4)", "NOTICE · SIGN-OFF", "Done. Listener stopping.")))
+    assert [(w.number, w.label, w.missing) for w in r.warnings] == [
+        ("M-0001", "builder-4", ["claims released", "open work"])]

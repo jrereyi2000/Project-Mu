@@ -35,8 +35,14 @@ ARCHIVE_DIR = "/home/jrereyi/Project-Mu/docs/agent_board_archive"
 HEADER_RE = re.compile(r"^## (M-\d{4}) · ([^\n]*?) · from: ([^(\n]*\([^)\n]+\))", re.M)
 MSG_START_RE = re.compile(r"^## M-\d{4} ", re.M)
 # The Kind line often carries its Re: on the same line ("**Kind:** NOTICE / RELEASE · **Re:** M-0458 (CLAIM)").
-# Stop at the separator, or the Re: text lands in the Kind and a "(CLAIM)" in it reads as an open claim.
-KIND_RE = re.compile(r"^\*\*Kind:\*\*\s*([^\n·]*)", re.M)
+# Read the whole field to the end of the line and cut the Re: off it, or the Re: text lands in the Kind and a
+# "(CLAIM)" in it reads as an open claim. Reading only up to the first separator (the old regex) also dropped every
+# kind after it, so "NOTICE · SIGN-OFF" read as a NOTICE and "NOTICE · CLAIM" as a NOTICE that held nothing.
+KIND_RE = re.compile(r"^\*\*Kind:\*\*[ \t]*(.*)$", re.M)
+# The Re: that follows the kinds in the same field, usually inside the bold ("NOTICE · **CLAIM · Re:** M-0982 …").
+KIND_STOP_RE = re.compile(r"(?i)\bRe:")
+# The header's kinds are separated by a middle dot, a slash, a plus or a comma ("NOTICE / RELEASE / SIGN-OFF").
+KIND_SPLIT_RE = re.compile(r"[·/+]|,(?=\s|$)")
 REF_RE = re.compile(r"M-(\d{4})")
 # "M-0245 … M-0252", "M-0245..M-0252", "M-0245–M-0252", "M-0245 to M-0252"
 RANGE_RE = re.compile(r"M-(\d{4})\s*(?:…|\.\.\.?|–|—|-|to)\s*M-(\d{4})")
@@ -49,6 +55,21 @@ class Message:
     kind: str
     text: str
     refs: set = field(default_factory=set)
+    kinds: tuple = ()
+
+
+def parse_kinds(field):
+    """(display, kinds) for a Kind field: the field as the board shows it, and every kind it names.
+
+    A Kind is one or more of the header's kinds, separated by ·, /, + or a comma, usually with markdown bold and
+    often with a Re: on the same line ("NOTICE · QUESTION · **RELEASE** · **Re:** M-1110 (my CLAIM)"). The kinds
+    are matched one by one (`"SIGN-OFF" in msg.kinds`), never as a substring of the whole field: stopping at the
+    first separator lost every later kind, and a "(CLAIM)" in a qualifier would read as a live claim.
+    """
+    text = KIND_STOP_RE.split((field or "").replace("**", " "), 1)[0]
+    display = " ".join(text.split()).strip(" ·/+,—–-")
+    tokens = KIND_SPLIT_RE.split(re.sub(r"\([^)]*\)", " ", display))
+    return display, tuple(t.strip().upper() for t in tokens if t.strip())
 
 
 def header_fields(chunk):
@@ -72,12 +93,13 @@ def split_board(text):
         num = chunk[3:9]
         label = h.group(3).strip() if h else "?"
         k = KIND_RE.search(chunk)
+        kind, kinds = parse_kinds(k.group(1) if k else "")
         refs = {f"M-{n}" for n in REF_RE.findall(chunk)}
         for a, b in RANGE_RE.findall(chunk):
             if int(a) < int(b) and int(b) - int(a) < 200:
                 refs |= {f"M-{n:04d}" for n in range(int(a), int(b) + 1)}
         refs.discard(num)
-        msgs.append(Message(num, label, (k.group(1) if k else "").upper(), chunk, refs))
+        msgs.append(Message(num, label, kind, chunk, refs, kinds))
     return header, msgs
 
 
@@ -86,16 +108,16 @@ def open_items(msgs):
     reasons = {}
     for i, m in enumerate(msgs):
         later = msgs[i + 1 :]
-        if "CLAIM" in m.kind:
+        if "CLAIM" in m.kinds:
             released = any(
-                n.label == m.label and ("SIGN-OFF" in n.kind or ("RELEASE" in n.kind and m.num in n.refs))
+                n.label == m.label and ("SIGN-OFF" in n.kinds or ("RELEASE" in n.kinds and m.num in n.refs))
                 for n in later
             )
             if not released:
                 reasons[i] = f"CLAIM by {m.label}, not released"
-        if "HANDOFF" in m.kind or "QUESTION" in m.kind:
+        if "HANDOFF" in m.kinds or "QUESTION" in m.kinds:
             if not any(n.label != m.label and m.num in n.refs for n in later):
-                reasons[i] = f"{'HANDOFF' if 'HANDOFF' in m.kind else 'QUESTION'} from {m.label}, no reply cites it"
+                reasons[i] = f"{'HANDOFF' if 'HANDOFF' in m.kinds else 'QUESTION'} from {m.label}, no reply cites it"
     return reasons
 
 
