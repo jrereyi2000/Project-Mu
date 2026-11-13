@@ -59,7 +59,7 @@ source of truth: the row's own text is the record.
 | P8-06a | ☐ | — | Conditional: only if a Go model wins P8-06b. |
 | P8-06b | ◐ | JR | Deferred: improve the writing and prompting first, then re-read. |
 | P8-07 | ☐ | — | Needs a live media week. |
-| P8-09 | ◐ | `p8-09-presser` | One multi-round presser cast, then the no-comment / that's-all walk. |
+| P8-09 | ◐ | `p8-09-presser` | One multi-round presser cast, then the no-comment / that's-all walk. A finished presser also has **no way back** from the Game Center (T3, `GameCenterModule.tsx:277`); the fix is being planned by `propose-presser-history` as `PRESSER_HISTORY_PLAN`. |
 | P8-10 | ◐ | `p8-09-presser` | The 409 needs a successful open talk first (a write); the scratch fixture can do it if it falls out cheaply. |
 | P8-11 | ◐ | `p8-ui-lows` | The two measured defects are fixed through the approved UI plan; the row needs a re-measure at the four widths before it ticks. |
 | P8-12 | ◐ | `p4-03-ebx` (re-run) + auditor | Cold-boot and READY fixes landed (`af41950c`); a live re-run confirms them. `audit-q2` reported the build OPEN at `7a34c8aa`; the fixed sha needs a recheck. |
@@ -69,6 +69,13 @@ source of truth: the row's own text is the record.
 | P8-16 | ◐ | `p8-09-presser` (partly) | Live feel passed on the inbox and presser; the no-comment/end branches and a GM-negotiation pass are the open part. |
 | P8-17 | ☐ | `p8-17-media-hang` | The media stage ran 12 min with no log progress and no model calls after the league office; root cause and the heartbeat/timeout fix are in hand. Live confirmation follows a real week. |
 | P9-01…P9-04 | ☐ | — | After P7 starts the live franchise. |
+
+**Audit follow-ups in a builder's hands (not numbered rows).** Records **M-0965** F1/F2/F3(a)+N1/F4/N3/F6
+→ `fix-records-d2-surfaces`: the D2 rule is right but `server/history_api.py`, `get_record_book`, `--apply`,
+`newsroom/social_desk.py` and `newsroom/league_memory.py` still contradict it. **JR's Q1–Q4 were answered at
+22:3x (M-0975)** — reconcile game/rookie categories too; `--apply` never touches BOOK rows and counts rows
+actually stored; the social desk and league memory are D2 surfaces; Python views over the reconciled rows
+rather than a migration. **Nobody runs `records_engine --apply` on a book season until that commit lands.**
 
 **Audit queue — verdicts owed** (a row is not CLOSED until an auditor says so): stats `70f2bcf3`/`27db018f`;
 `7d8c244f`+`d5144a89`; records `8eb448f1`/`1d8729d8`; P8-12 `af41950c`; trade-replay order `a9ba5a1e`/`d6ce55fd`;
