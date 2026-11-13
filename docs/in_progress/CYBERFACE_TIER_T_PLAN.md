@@ -1,6 +1,6 @@
 # Project Mu: Tier T Cyberface Pipeline Plan
 
-**Status:** approved by JR (2026-11-13), as written; **U5 (off-Madden preview renders) added the same day at JR's request**; building, wave 1 of 3 — **U2 and U3 merged 2026-11-13, U1 waiting on the PC spike**.
+**Status:** approved by JR (2026-11-13), as written; **U5 (off-Madden preview renders) added the same day at JR's request**; building, wave 3 of 3 — **U2, U3, U4 and U5 merged 2026-11-13; U1 in progress (compiles and unit-tests without the PC; the live duplicate waits for the next PC window)**.
 **Builds on:** [`FACESCAN_PIPELINE_EXPLORATION.md`](../reference/FACESCAN_PIPELINE_EXPLORATION.md) §0/§2/§7 (Tier T = texture-only cyberface), [`CYBERFACE_TUTORIAL_REVIEW.md`](../reference/CYBERFACE_TUTORIAL_REVIEW.md) (the working method, from the tutorial's captions), `MOD_BUILDING.md` §3/§8 (harness, textures), `MOD_REVERSE_ENGINEERING.md` §5–§6 (MMC Editor's plugins), `MMC_MOD_SURVEY.md` §1/§4 (`AssetName`, face duplication).
 
 **Goal:** give every generated Mu player **his own face texture on a shipped Madden head**, without touching any geometry. One duplicate head asset per player, its colour texture replaced with a warp of that player's AI headshot, the base head's own eyes/lids/ears/lips and neck kept under a mask, baked to one 2048² PNG, imported through the harness, exported as one mod, and pointed at by `PLYR_ASSETNAME`. Seen at roster-card and broadcast distance, the player stops looking like a reused generic head. This is the cheap half of the idea and it is the half that does not need a mesh importer.
@@ -142,7 +142,7 @@ Per player: crop the face from the in-game roster screenshot (pilot or JR), and 
 Three things JR can look at, cheapest first. Only the third needs Madden.
 
 1. **The painted texture** — the 2048² PNG, flat and on the UV sheet. Catches tone, a bad keep-mask, and seams. Free: the paint stage already writes it.
-2. **A render on the real head** — the base head's own mesh (exported once per base in the spike, `2.1`) with the painted texture on it, from front / three-quarter / side at 1024². Headless, batched: `blender -b -P preview_render.py -- <mesh.fbx> <color.png> <out.png>` (Blender is the renderer only; it never touches the FBX we import into the game). This is where Blender earns its install — not on exports, which the harness owns, but as an unattended renderer for 12 or 400 previews.
+2. **A render on the real head** — the base head's own mesh (exported once per base in the spike, `2.1`) with the painted texture on it, from front / three-quarter / side at 1024². Headless, batched: `blender -b -P preview_render.py -- <mesh.fbx> <color.png> <out.png>` (Blender is the renderer only; it never touches the FBX we import into the game). This is where Blender earns its install — not on exports, which the harness owns, but as an unattended renderer for 12 or 400 previews. **Blender is not installed yet** (checked 2026-11-13); until it is, the renderer reports "blender not installed" per player and the review sheet still writes, with placeholders.
 3. **In game** — minutes per look once the pack is applied, and the only thing that shows the real material, the LOD fallback and the animation. It stays the pass/fail (§2.7).
 
 `preview` writes `data/facescan/cohorts/<name>/review.html`: one row per player with his headshot, his painted texture, the three renders, and later his in-game shot. Self-contained (images beside it, no server): open it with `file://`. It is a review surface, not a product page, and nothing in `server/` changes.
@@ -221,7 +221,7 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 
 ### U5: preview renders and the review sheet
 
-- **Owns:** `headshots/facescan/preview.py`, `tests/test_facescan_preview.py`, and the `preview` subcommand wiring in `tools/facescan_build.py`
+- **Owns:** `headshots/facescan/preview.py`, `headshots/facescan/blender_render.py`, `tests/test_facescan_preview.py`, and the `preview` subcommand wiring in `tools/facescan_build.py` (U4 is merged; that file is U5's for this addition only)
 - **Reads:** §2.8, U2's library index (`base_heads/index.json`, `mesh.fbx`), U3's painted PNGs, U4's manifest
 - **Depends on:** U2, U3, U4 (it adds a subcommand to U4's CLI), plus the base-mesh export from spike S1
 - **Done when:** `python3 -m tools.facescan_build preview --cohort FILE` renders front/three-quarter/side per player headless and writes `review.html`; a missing mesh or render is reported per player, not fatal.
@@ -284,3 +284,4 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 | U2 | 1 | detached `1a3008eb` | `tier-t-u2` (removed) | `merged` — 5 files, 23 tests pass. `build_library` filters to folders with `_color` + `_mesh`, exports idempotently, index keys exact; `choose_base` tone bucket hard / identity cosine soft / hair penalty; both seams (`harness`, `embed`) injected so every run but the one-time export is offline | `71fc888e` |
 | U3 | 1 | `u3-facescan-paint` | `tier-t-u3` (removed) | `merged` — 4 files, 8 tests pass (31 on main with U2). Piecewise-affine warp, premultiplied-alpha sampling, keep-mask whose feather grows outwards only, and `paint` refuses a painted eye / empty mask before writing | `9cd7cc83` |
 | U4 | 2 | `u4-facescan-build` | `tier-t-u4` (removed) | `merged` — 4 files, 24 tests (55 on main). Cohort validation (Madden `PresentationId` carried as `player_id`), `LastFirst_<pgid>` names, manifest that keeps failures, `paint/build/save/check/install`, `--dry-run` touching no harness. **Its U1 contract check and the `_color` import target still need a live run** | `54684c89` |
+| U5 | 3 | `tier-t-u5` | `tier-t-u5` (removed) | `merged` — 4 files, 37 tests (68 on main). `render_player`/`render_cohort`/`plan_cohort`/`write_review`, the `blender -b -P` script (EEVEE, Cycles CPU fallback), and the `preview` subcommand; a missing Blender is a per-player row, never a crash. **No real render yet — Blender is not installed** | `3f68ec36` |
