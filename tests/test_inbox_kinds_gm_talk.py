@@ -475,8 +475,30 @@ def test_draft_matches_players_and_picks_from_team_assets(cur, monkeypatch):
     t = make_thread(cur)
     d = gm_talk.draft(cur, t, "Legette and a 2027 second")
     assert d["option_id"] == "OPEN_TALKS"
-    assert d["payload"] == {"players": [101], "picks": [{"season": 2027, "round": 2, "original_team": "CAR"}]}
-    assert "Legette" in d["summary"] and "2027 R2" in d["summary"]
+    assert d["payload"] == {"assets": [
+        {"type": "PLAYER", "player_id": 101, "from": "CAR", "to": "ATL"},
+        {"type": "PICK", "draft_season": 2027, "round": 2, "original_team": "CAR", "from": "CAR", "to": "ATL"}]}
+    assert d["summary"] == "Offer: you send WR Xavier Legette, 2027 R2 (CAR)"
+
+
+def test_the_typed_draft_builds_both_sides(cur, monkeypatch):
+    """M-1095 Q1 (JR): the typed draft matches names on both clubs, so sending it is a legal in-season package
+    instead of a one-sided send the shape check refuses."""
+    monkeypatch.setattr(gm_negotiation, "team_assets", lambda c, user, gm, ignore_proposal=None: {"teams": {
+        "CAR": {"players": [{"player_id": 101, "name": "Xavier Legette", "pos": "WR", "tradeable": True}],
+                "picks": [{"draft_season": 2027, "round": 4, "original_team": "CAR", "label": "2027 R4 (CAR)",
+                           "booked": False}]},
+        "ATL": {"players": [{"player_id": 200, "name": "Bijan Robinson", "pos": "RB", "tradeable": True}],
+                "picks": []}}})
+    d = gm_talk.draft(cur, make_thread(cur), "Legette and a 2027 fourth for Bijan")
+    assert d["payload"] == {"assets": [
+        {"type": "PLAYER", "player_id": 101, "from": "CAR", "to": "ATL"},
+        {"type": "PICK", "draft_season": 2027, "round": 4, "original_team": "CAR", "from": "CAR", "to": "ATL"},
+        {"type": "PLAYER", "player_id": 200, "from": "ATL", "to": "CAR"}]}
+    assert d["summary"] == "Offer: you send WR Xavier Legette, 2027 R4 (CAR); you get RB Bijan Robinson"
+    # and the payload is one the engine's own leg reader accepts
+    legs = gm_talk._legs(cur, "CAR", 2, d["payload"])
+    assert {leg["from"] for leg in legs} == {"CAR", "ATL"}
 
 
 def test_draft_with_nothing_recognisable_is_none(cur, monkeypatch):

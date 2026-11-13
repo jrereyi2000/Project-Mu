@@ -552,7 +552,10 @@ def _round_of(text):
 
 
 def draft(cur, thread, text, llm=None):
-    """Match player names and picks in typed text against gm_negotiation.team_assets (the send side)."""
+    """Match player names and picks in typed text against **both** clubs' gm_negotiation.team_assets, so the draft
+    is already the two-sided package the engine judges (JR, 2026-11-13, relayed in M-1095 Q1): every match is a leg
+    from the club that owns it to the other, instead of a one-directional send that an in-season shape check
+    refuses. The card's summary names each side; sending it is the normal offer."""
     if not text or not text.strip():
         return None
     state = thread.get("state") or {}
@@ -560,46 +563,51 @@ def draft(cur, thread, text, llm=None):
     gm_team_id = state.get("gm_team_id")
     if user is None or gm_team_id is None:
         return None
+    gm_abbr = _abbr(cur, gm_team_id)
+    if gm_abbr is None:
+        return None
     try:
-        assets = _negotiation().team_assets(cur, user, _abbr(cur, gm_team_id),
-                                            ignore_proposal=state.get("proposal_id"))
-        mine = (assets.get("teams") or {}).get(user) or {}
+        assets = _negotiation().team_assets(cur, user, gm_abbr, ignore_proposal=state.get("proposal_id"))
     except Exception:
         return None
+    sides = assets.get("teams") or {}
     low = text.lower()
-    players, labels = [], []
-    for p in mine.get("players") or []:
-        if p.get("tradeable") is False or not p.get("name"):
-            continue
-        name = p["name"].lower()
-        tokens = [t for t in name.split() if len(t) > 2]
-        if name in low or any(t in low for t in tokens):
-            players.append(int(p["player_id"]))
-            labels.append(f"{p.get('pos') or '?'} {p['name']}")
-    picks = []
     rnd = _round_of(text)
     seasons = set(re.findall(r"\b(20\d\d)\b", low))
-    matched = []
-    for pick in mine.get("picks") or []:
-        if pick.get("booked"):
-            continue
-        season = pick.get("draft_season")
-        if seasons and str(season) not in seasons:
-            continue
-        if rnd is not None and int(pick.get("round") or 0) != rnd:
-            continue
-        if rnd is None and not seasons:
-            continue                       # a pick needs a season or a round to be recognised
-        matched.append(pick)
-    if not seasons and matched:            # "a second" means the nearest draft's second-rounder
-        nearest = min(int(p.get("draft_season") or 0) for p in matched)
-        matched = [p for p in matched if int(p.get("draft_season") or 0) == nearest]
-    for pick in matched:
-        picks.append({"season": pick.get("draft_season"), "round": pick.get("round"),
-                      "original_team": pick.get("original_team")})
-        labels.append(pick.get("label") or f"{pick.get('draft_season')} R{pick.get('round')}")
-    if not players and not picks:
+    legs, labels = [], []
+    for club, other in ((user, gm_abbr), (gm_abbr, user)):
+        side = sides.get(club) or {}
+        for p in side.get("players") or []:
+            if p.get("tradeable") is False or not p.get("name"):
+                continue
+            name = p["name"].lower()
+            tokens = [t for t in name.split() if len(t) > 2]
+            if name in low or any(t in low for t in tokens):
+                legs.append({"type": "PLAYER", "player_id": int(p["player_id"]), "from": club, "to": other})
+                labels.append(f"{p.get('pos') or '?'} {p['name']}")
+        matched = []
+        for pick in side.get("picks") or []:
+            if pick.get("booked"):
+                continue
+            season = pick.get("draft_season")
+            if seasons and str(season) not in seasons:
+                continue
+            if rnd is not None and int(pick.get("round") or 0) != rnd:
+                continue
+            if rnd is None and not seasons:
+                continue                       # a pick needs a season or a round to be recognised
+            matched.append(pick)
+        if not seasons and matched:            # "a second" means the nearest draft's second-rounder
+            nearest = min(int(p.get("draft_season") or 0) for p in matched)
+            matched = [p for p in matched if int(p.get("draft_season") or 0) == nearest]
+        for pick in matched:
+            legs.append({"type": "PICK", "draft_season": pick.get("draft_season"), "round": pick.get("round"),
+                         "original_team": pick.get("original_team"), "from": club, "to": other})
+            labels.append(pick.get("label") or f"{pick.get('draft_season')} R{pick.get('round')}")
+    if not legs:
         return None
     option = "MAKE_OFFER" if state.get("phase") == "TALKS" else "OPEN_TALKS"
-    return {"option_id": option, "payload": {"players": players, "picks": picks},
-            "summary": "Offer: " + ", ".join(labels)}
+    mine = [lab for leg, lab in zip(legs, labels) if leg["from"] == user]
+    theirs = [lab for leg, lab in zip(legs, labels) if leg["from"] == gm_abbr]
+    parts = ([f"you send {', '.join(mine)}"] if mine else []) + ([f"you get {', '.join(theirs)}"] if theirs else [])
+    return {"option_id": option, "payload": {"assets": legs}, "summary": "Offer: " + "; ".join(parts)}
