@@ -559,10 +559,13 @@ Every request went to `:8012`; nothing to `:8000` or any other host.
    that logs each call. **Acceptance:** one inbox POST and one reply each leave an `llm_usage` row with
    `source = 'inbox'` and the tokens the client reported.
 2. **The GM's opening line is the template on this box because the call misses the 4.0 s budget.** `[inbox] model
-   past the 4.0s budget` was printed on the real opening reply, so every trade talk here starts with *"I'm
-   listening…"* rather than the GM's own words. The 4.0 s figure comes from P1-09's spike (p50 1.99 s, p95 2.46 s,
+   past the 4.0s budget` was printed on the real opening reply, so every trade talk here started with *"I'm
+   listening…"* rather than the GM's own words. The 4.0 s figure came from P1-09's spike (p50 1.99 s, p95 2.46 s,
    max 2.50 s on a filled CONTRACT prompt). This is what P8-16 is measuring (`p8-16-live-feel`, M-0992) — **handed
    there rather than called a defect here**; if it reproduces, the product's first GM line is always a placeholder.
+   **JR's call the same night:** the budget is now **10.0 s** (`engines/inbox/voice.py:37`, `dc961851`, with
+   `tests/test_inbox_voice.py` and the spec's voice bullet), so the next walk is the test of whether 10 s is enough
+   on this PC — the observation above stands as the reason, not as the current limit.
 
 #### 9.7.2 What P8-10 now proves
 
