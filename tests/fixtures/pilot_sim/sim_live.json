@@ -1,0 +1,393 @@
+{
+ "step": 2,
+ "screen": "UNKNOWN",
+ "png": "/home/jrereyi/Project-Mu/data/pilot_runs/2026-11-13_halftime-v043/drive/steps/0002_UNKNOWN.png",
+ "lines": [
+  "SPORTS",
+  "CurrentTheme",
+  "WeekType",
+  "CalendarYear",
+  "CalendarMonth",
+  "Match channel",
+  "MU CHANNEL STARTUP PROBE",
+  "THEME NORMAL",
+  "WeekType_ReguIar",
+  "2026",
+  "13.0",
+  "ScoreHud Stand",
+  "3RD DOWN",
+  "JUMPTONEXTPLAY SPEED: FAST OPTIONS",
+  "3-5",
+  "WEEK 10",
+  "RUN",
+  "PASS",
+  "\u2022 KICK/FG",
+  "RETURN",
+  "\u2022 NEGATIVE",
+  "0:30",
+  "2ND"
+ ],
+ "words": [
+  {
+   "text": "SPORTS",
+   "box": [
+    1461,
+    95,
+    61,
+    17
+   ],
+   "line": 0
+  },
+  {
+   "text": "CurrentTheme",
+   "box": [
+    192,
+    163,
+    206,
+    26
+   ],
+   "line": 1
+  },
+  {
+   "text": "WeekType",
+   "box": [
+    218,
+    201,
+    153,
+    34
+   ],
+   "line": 2
+  },
+  {
+   "text": "CalendarYear",
+   "box": [
+    199,
+    239,
+    193,
+    26
+   ],
+   "line": 3
+  },
+  {
+   "text": "CalendarMonth",
+   "box": [
+    185,
+    276,
+    219,
+    26
+   ],
+   "line": 4
+  },
+  {
+   "text": "Match",
+   "box": [
+    188,
+    314,
+    89,
+    26
+   ],
+   "line": 5
+  },
+  {
+   "text": "channel",
+   "box": [
+    289,
+    314,
+    113,
+    26
+   ],
+   "line": 5
+  },
+  {
+   "text": "MU",
+   "box": [
+    464,
+    122,
+    42,
+    24
+   ],
+   "line": 6
+  },
+  {
+   "text": "CHANNEL",
+   "box": [
+    519,
+    122,
+    129,
+    24
+   ],
+   "line": 6
+  },
+  {
+   "text": "STARTUP",
+   "box": [
+    660,
+    122,
+    127,
+    24
+   ],
+   "line": 6
+  },
+  {
+   "text": "PROBE",
+   "box": [
+    799,
+    122,
+    89,
+    24
+   ],
+   "line": 6
+  },
+  {
+   "text": "THEME",
+   "box": [
+    652,
+    165,
+    93,
+    24
+   ],
+   "line": 7
+  },
+  {
+   "text": "NORMAL",
+   "box": [
+    763,
+    165,
+    119,
+    24
+   ],
+   "line": 7
+  },
+  {
+   "text": "WeekType_ReguIar",
+   "box": [
+    627,
+    201,
+    281,
+    34
+   ],
+   "line": 8
+  },
+  {
+   "text": "2026",
+   "box": [
+    732,
+    241,
+    70,
+    24
+   ],
+   "line": 9
+  },
+  {
+   "text": "13.0",
+   "box": [
+    739,
+    392,
+    54,
+    24
+   ],
+   "line": 10
+  },
+  {
+   "text": "ScoreHud",
+   "box": [
+    625,
+    428,
+    138,
+    26
+   ],
+   "line": 11
+  },
+  {
+   "text": "Stand",
+   "box": [
+    781,
+    428,
+    81,
+    26
+   ],
+   "line": 11
+  },
+  {
+   "text": "3RD",
+   "box": [
+    622,
+    864,
+    62,
+    24
+   ],
+   "line": 12
+  },
+  {
+   "text": "DOWN",
+   "box": [
+    693,
+    864,
+    104,
+    23
+   ],
+   "line": 12
+  },
+  {
+   "text": "JUMPTONEXTPLAY",
+   "box": [
+    131,
+    889,
+    127,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "SPEED:",
+   "box": [
+    320,
+    889,
+    41,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "FAST",
+   "box": [
+    366,
+    889,
+    30,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    459,
+    889,
+    57,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "3-5",
+   "box": [
+    737,
+    1003,
+    27,
+    14
+   ],
+   "line": 14
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    19,
+    1055,
+    56,
+    10
+   ],
+   "line": 15
+  },
+  {
+   "text": "10",
+   "box": [
+    81,
+    1055,
+    23,
+    10
+   ],
+   "line": 15
+  },
+  {
+   "text": "RUN",
+   "box": [
+    1760,
+    778,
+    33,
+    21
+   ],
+   "line": 16
+  },
+  {
+   "text": "PASS",
+   "box": [
+    1760,
+    812,
+    40,
+    21
+   ],
+   "line": 17
+  },
+  {
+   "text": "\u2022",
+   "box": [
+    1730,
+    848,
+    16,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "KICK/FG",
+   "box": [
+    1760,
+    845,
+    69,
+    24
+   ],
+   "line": 18
+  },
+  {
+   "text": "RETURN",
+   "box": [
+    1760,
+    880,
+    64,
+    21
+   ],
+   "line": 19
+  },
+  {
+   "text": "\u2022",
+   "box": [
+    1730,
+    916,
+    16,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "NEGATIVE",
+   "box": [
+    1760,
+    914,
+    79,
+    21
+   ],
+   "line": 20
+  },
+  {
+   "text": "0:30",
+   "box": [
+    907,
+    918,
+    106,
+    29
+   ],
+   "line": 21
+  },
+  {
+   "text": "2ND",
+   "box": [
+    927,
+    958,
+    63,
+    23
+   ],
+   "line": 22
+  }
+ ],
+ "loaded_franchise": "TUNE-HALF"
+}

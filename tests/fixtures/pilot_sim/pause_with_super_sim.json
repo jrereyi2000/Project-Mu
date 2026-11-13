@@ -1,0 +1,624 @@
+{
+ "step": 5,
+ "screen": "PAUSE_MENU",
+ "png": "/home/jrereyi/Project-Mu/data/pilot_runs/2026-11-13_halftime-v043/drive/steps/0005_PAUSE_MENU.png",
+ "lines": [
+  "RESUME",
+  "CHALLENGEPLAY",
+  "CurrentTheme",
+  "SUPER SIM",
+  "CELEBRATIONS",
+  "CalendarMonth",
+  "STATS",
+  "Match channel",
+  "COACHING",
+  "CBS layout flag",
+  "OPTIONS",
+  "InitialTimeOfDay",
+  "QUIT GAME",
+  "HUD",
+  "BACK",
+  "MU CHAN",
+  "eekType_ReguIar",
+  "2026",
+  "1",
+  "3rd",
+  "10:24",
+  "E,XSPORTS",
+  "13.0",
+  "z",
+  "ScoreHud Standard",
+  "STATS",
+  "KEY PLAYERS",
+  "BRYCE YOUNG",
+  "TDS",
+  "YDS",
+  "150",
+  "COMPO/O",
+  "66.7",
+  "3",
+  "2nd & 2",
+  "ABILITIES",
+  "TYLER SHOUGH",
+  "TDS",
+  "o",
+  "YDS",
+  "155",
+  "A 46",
+  "COMPO/O",
+  "51.9"
+ ],
+ "words": [
+  {
+   "text": "RESUME",
+   "box": [
+    87,
+    84,
+    63,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "CHALLENGEPLAY",
+   "box": [
+    87,
+    127,
+    130,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "CurrentTheme",
+   "box": [
+    192,
+    163,
+    206,
+    26
+   ],
+   "line": 2
+  },
+  {
+   "text": "SUPER",
+   "box": [
+    87,
+    170,
+    49,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "SIM",
+   "box": [
+    140,
+    170,
+    28,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "CELEBRATIONS",
+   "box": [
+    98,
+    225,
+    130,
+    20
+   ],
+   "line": 4
+  },
+  {
+   "text": "CalendarMonth",
+   "box": [
+    185,
+    276,
+    219,
+    26
+   ],
+   "line": 5
+  },
+  {
+   "text": "STATS",
+   "box": [
+    87,
+    278,
+    50,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "Match",
+   "box": [
+    188,
+    314,
+    89,
+    26
+   ],
+   "line": 7
+  },
+  {
+   "text": "channel",
+   "box": [
+    289,
+    314,
+    113,
+    26
+   ],
+   "line": 7
+  },
+  {
+   "text": "COACHING",
+   "box": [
+    87,
+    321,
+    80,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "CBS",
+   "box": [
+    185,
+    354,
+    54,
+    24
+   ],
+   "line": 9
+  },
+  {
+   "text": "layout",
+   "box": [
+    251,
+    352,
+    89,
+    34
+   ],
+   "line": 9
+  },
+  {
+   "text": "flag",
+   "box": [
+    351,
+    352,
+    54,
+    34
+   ],
+   "line": 9
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    87,
+    364,
+    68,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "InitialTimeOfDay",
+   "box": [
+    177,
+    390,
+    236,
+    34
+   ],
+   "line": 11
+  },
+  {
+   "text": "QUIT",
+   "box": [
+    87,
+    407,
+    36,
+    25
+   ],
+   "line": 12
+  },
+  {
+   "text": "GAME",
+   "box": [
+    128,
+    407,
+    45,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "HUD",
+   "box": [
+    268,
+    430,
+    54,
+    24
+   ],
+   "line": 13
+  },
+  {
+   "text": "BACK",
+   "box": [
+    203,
+    1043,
+    32,
+    16
+   ],
+   "line": 14
+  },
+  {
+   "text": "MU",
+   "box": [
+    464,
+    122,
+    42,
+    24
+   ],
+   "line": 15
+  },
+  {
+   "text": "CHAN",
+   "box": [
+    519,
+    122,
+    75,
+    24
+   ],
+   "line": 15
+  },
+  {
+   "text": "eekType_ReguIar",
+   "box": [
+    658,
+    201,
+    250,
+    34
+   ],
+   "line": 16
+  },
+  {
+   "text": "2026",
+   "box": [
+    732,
+    241,
+    70,
+    24
+   ],
+   "line": 17
+  },
+  {
+   "text": "1",
+   "box": [
+    767,
+    278,
+    9,
+    24
+   ],
+   "line": 18
+  },
+  {
+   "text": "3rd",
+   "box": [
+    827,
+    288,
+    67,
+    22
+   ],
+   "line": 19
+  },
+  {
+   "text": "10:24",
+   "box": [
+    911,
+    288,
+    109,
+    22
+   ],
+   "line": 20
+  },
+  {
+   "text": "E,XSPORTS",
+   "box": [
+    623,
+    291,
+    109,
+    17
+   ],
+   "line": 21
+  },
+  {
+   "text": "13.0",
+   "box": [
+    739,
+    392,
+    54,
+    24
+   ],
+   "line": 22
+  },
+  {
+   "text": "z",
+   "box": [
+    938,
+    414,
+    12,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "ScoreHud",
+   "box": [
+    625,
+    428,
+    138,
+    26
+   ],
+   "line": 24
+  },
+  {
+   "text": "Standard",
+   "box": [
+    781,
+    428,
+    129,
+    26
+   ],
+   "line": 24
+  },
+  {
+   "text": "STATS",
+   "box": [
+    985,
+    412,
+    56,
+    20
+   ],
+   "line": 25
+  },
+  {
+   "text": "KEY",
+   "box": [
+    634,
+    514,
+    32,
+    20
+   ],
+   "line": 26
+  },
+  {
+   "text": "PLAYERS",
+   "box": [
+    670,
+    514,
+    75,
+    20
+   ],
+   "line": 26
+  },
+  {
+   "text": "BRYCE",
+   "box": [
+    640,
+    590,
+    48,
+    21
+   ],
+   "line": 27
+  },
+  {
+   "text": "YOUNG",
+   "box": [
+    691,
+    590,
+    53,
+    21
+   ],
+   "line": 27
+  },
+  {
+   "text": "TDS",
+   "box": [
+    752,
+    647,
+    45,
+    16
+   ],
+   "line": 28
+  },
+  {
+   "text": "YDS",
+   "box": [
+    838,
+    647,
+    45,
+    16
+   ],
+   "line": 29
+  },
+  {
+   "text": "150",
+   "box": [
+    838,
+    676,
+    45,
+    31
+   ],
+   "line": 30
+  },
+  {
+   "text": "COMPO/O",
+   "box": [
+    919,
+    647,
+    87,
+    16
+   ],
+   "line": 31
+  },
+  {
+   "text": "66.7",
+   "box": [
+    934,
+    676,
+    57,
+    31
+   ],
+   "line": 32
+  },
+  {
+   "text": "3",
+   "box": [
+    1213,
+    114,
+    57,
+    53
+   ],
+   "line": 33
+  },
+  {
+   "text": "2nd",
+   "box": [
+    1165,
+    288,
+    77,
+    22
+   ],
+   "line": 34
+  },
+  {
+   "text": "&",
+   "box": [
+    1254,
+    288,
+    30,
+    22
+   ],
+   "line": 34
+  },
+  {
+   "text": "2",
+   "box": [
+    1294,
+    288,
+    24,
+    22
+   ],
+   "line": 34
+  },
+  {
+   "text": "ABILITIES",
+   "box": [
+    1073,
+    411,
+    75,
+    21
+   ],
+   "line": 35
+  },
+  {
+   "text": "TYLER",
+   "box": [
+    1200,
+    590,
+    47,
+    21
+   ],
+   "line": 36
+  },
+  {
+   "text": "SHOUGH",
+   "box": [
+    1251,
+    590,
+    63,
+    21
+   ],
+   "line": 36
+  },
+  {
+   "text": "TDS",
+   "box": [
+    1312,
+    647,
+    45,
+    16
+   ],
+   "line": 37
+  },
+  {
+   "text": "o",
+   "box": [
+    1327,
+    676,
+    16,
+    31
+   ],
+   "line": 38
+  },
+  {
+   "text": "YDS",
+   "box": [
+    1398,
+    647,
+    45,
+    16
+   ],
+   "line": 39
+  },
+  {
+   "text": "155",
+   "box": [
+    1398,
+    676,
+    44,
+    31
+   ],
+   "line": 40
+  },
+  {
+   "text": "A",
+   "box": [
+    1528,
+    293,
+    11,
+    13
+   ],
+   "line": 41
+  },
+  {
+   "text": "46",
+   "box": [
+    1547,
+    288,
+    52,
+    22
+   ],
+   "line": 41
+  },
+  {
+   "text": "COMPO/O",
+   "box": [
+    1479,
+    647,
+    87,
+    16
+   ],
+   "line": 42
+  },
+  {
+   "text": "51.9",
+   "box": [
+    1497,
+    676,
+    51,
+    31
+   ],
+   "line": 43
+  }
+ ],
+ "loaded_franchise": "TUNE-HALF"
+}
