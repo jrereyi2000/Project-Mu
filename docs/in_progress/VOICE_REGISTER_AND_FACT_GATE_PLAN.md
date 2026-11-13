@@ -232,9 +232,13 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 ### U3: The spoken register, GM side
 
 - **Owns:** `engines/spoken.py` (new), `tests/test_spoken.py` (new), `engines/gm_writer.py`,
-  `engines/gm_negotiation.py`, `tests/test_gm_writer.py`, `tests/test_gm_negotiation.py`
+  `engines/gm_negotiation.py`, `engines/gm_talks.py`, `tests/test_gm_writer.py`,
+  `tests/test_gm_negotiation.py`, `tests/test_gm_talks.py`
 - **Reads:** §5.1.7 of the brainstorm; `engines/gm_writer.py:104-152`, `engines/gm_negotiation.py:344-353`,
-  `engines/gm_trade_engine.py:1997-2023`
+  `engines/gm_talks.py:318-325`, `engines/gm_trade_engine.py:1997-2023`
+- **Amended before launch (orchestrator):** `engines/gm_talks.py` joins this unit. CPU-to-CPU talks build
+  their own `gets`/`gives` from `asset_label` (`gm_talks.py:323-324`), so leaving them out would keep the
+  `2027 R2 (CAR)` tell in the quoted lines of an executed deal's trade line.
 - **Depends on:** U1 (the gate must resolve a first name before the prompt starts producing them)
 - **Done when:** a GM line says "your 2027 second" and never `R2 (`; `steps_text` is unchanged; the prompt
   carries `SPOKEN_RULE`.
@@ -272,6 +276,7 @@ and gate pass go in the table, and the four phrases, full names and `R2 (` are c
 | File | Unit |
 |---|---|
 | `engines/gm_negotiation.py` | U3 |
+| `engines/gm_talks.py` | U3 |
 | `engines/gm_rationale.py` | U1 |
 | `engines/gm_writer.py` | U3 |
 | `engines/inbox/voice.py` | U4 |
@@ -279,6 +284,7 @@ and gate pass go in the table, and the four phrases, full names and `R2 (` are c
 | `newsroom/press_agents.py` | U2 |
 | `newsroom/press_facts.py` | U1 |
 | `tests/test_gm_negotiation.py` | U3 |
+| `tests/test_gm_talks.py` | U3 |
 | `tests/test_gm_rationale.py` | U1 |
 | `tests/test_gm_writer.py` | U3 |
 | `tests/test_inbox_voice.py` | U4 |
