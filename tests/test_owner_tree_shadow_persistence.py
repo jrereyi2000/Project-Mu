@@ -17,6 +17,8 @@ from engines import owner_context as octx
 from engines import owner_policy as op
 
 SEASON = 2030
+# The real read, kept before `run_cycle` replaces it: the F1 test drives the cycle's own owner read.
+real_team_owner_views = octx.team_owner_views
 PATIENT = {"traits": ["PATIENT_BUILDER", "HANDS_OFF"], "sliders": {"temperament": 5, "drive": 5, "openness": 5}}
 OPEN = {"traits": [], "sliders": {"openness": 10}}          # +0.05 on a first-timer, 0 on a retread
 HUNTER = {"traits": ["HEADLINE_HUNTER"], "sliders": {"temperament": 9, "drive": 9, "openness": 5}}
@@ -111,13 +113,15 @@ def _score_to_win(*, own_key, seed, rivals, margin):
 
 
 def run_cycle(monkeypatch, tmp_path, *, tree="off", owner_hiring="off", owner_meddling="off", view=None,
-              hc_mode="poach", dc="win", meddle=None):
+              hc_mode="poach", dc="win", meddle=None, broken_owner_profiles=False, log=None):
     """Run coaching_carousel.hiring_cycle for SEASON against the fakes.
 
     Two teams: AAA fires its head coach, and BBB's OC Bo Coord is poached as AAA's head coach while BBB also fires its
     DC Cy Coord. `hc_mode` 'poach' makes Bo Coord AAA's base pick, 'retread' makes the retread (a CEO, so no
     coordinator comes with him) the base pick; `dc` 'win' makes the rehired Cy Coord win the DC opening outright,
-    'flip' puts him 0.05 behind the promotion and the tree term's +0.20 ahead.
+    'flip' puts him 0.05 behind the promotion and the tree term's +0.20 ahead. `broken_owner_profiles` puts the cycle
+    back on the real owner read with a profile that raises, which is the F1 (31a087b0) repro; `log` collects the
+    cycle's log lines.
     """
 
     teams = {1: {"abbr": "AAA", "city": "Alpha", "name": "Alphas"},
@@ -194,14 +198,20 @@ def run_cycle(monkeypatch, tmp_path, *, tree="off", owner_hiring="off", owner_me
     decisions = []
     monkeypatch.setattr(octx, "feature_mode",
                         lambda c, f: {"owner_hiring": owner_hiring, "owner_meddling": owner_meddling}.get(f, "off"))
-    monkeypatch.setattr(octx, "team_owner_views", lambda c, exclude=(): {1: view} if view else {})
+    if broken_owner_profiles:
+        def malformed(directory=None):
+            raise ValueError("malformed owner profile file")
+        monkeypatch.setattr(octx, "owner_views", malformed)
+        monkeypatch.setattr(octx, "team_owner_views", real_team_owner_views)
+    else:
+        monkeypatch.setattr(octx, "team_owner_views", lambda c, exclude=(): {1: view} if view else {})
     monkeypatch.setattr(octx, "vetoes_used", lambda c, s, t: 0)
     monkeypatch.setattr(octx, "record_decision", lambda c, **kw: decisions.append(kw))
     if meddle is not None:
         monkeypatch.setattr(op, "meddle_choice", lambda move, v, **kw: meddle)
     monkeypatch.setattr(cc, "OWNER_SIDECAR_DIR", str(tmp_path / "personality_owners"))
 
-    report = cc.hiring_cycle(cur, SEASON, log=lambda m: None)
+    report = cc.hiring_cycle(cur, SEASON, log=log or (lambda m: None))
     return cur, {"report": report, "decisions": decisions, "tmp_path": tmp_path}
 
 
@@ -279,6 +289,34 @@ def test_owner_shadow_is_absent_when_both_features_are_off(monkeypatch, tmp_path
     cur, ctx = run_cycle(monkeypatch, tmp_path, view=PATIENT)
     assert "owner_shadow" not in inputs_of(one_move(cur, role="HC", team_id=1))
     assert ctx["decisions"] == []
+
+
+def test_a_malformed_owner_profile_never_aborts_the_cycle_in_shadow(monkeypatch, tmp_path):
+    """Audit F1 of 31a087b0: `hiring_cycle` read the owner views itself when an owner feature was shadow or active,
+    so a malformed `<TEAM>.json` raised out of the cycle before `godfather_owner_views` was ever reached, and the
+    commit's "a malformed profile no longer aborts the cycle" was false. The cycle now takes that read through the
+    one never-raising helper, so it completes, hires exactly what the off run hired, logs the failure and says so in
+    `report['warnings']`. Run against the pre-fix code this test raises `ValueError: malformed owner profile
+    file`."""
+    off_log, shadow_log = [], []
+    off_cur, off_ctx = run_cycle(monkeypatch, tmp_path / "off", owner_hiring="off",
+                                broken_owner_profiles=True, log=off_log.append)
+    shadow_cur, shadow_ctx = run_cycle(monkeypatch, tmp_path / "shadow", owner_hiring="shadow",
+                                       broken_owner_profiles=True, log=shadow_log.append)
+    # The shadow run hired exactly who the off run hired: a failed owner read changes no pick.
+    assert choices(shadow_cur) == choices(off_cur)
+    assert one_move(shadow_cur, role="HC", team_id=1)["person"] == "Bo Coord"
+    # The failure is no longer silent (F3): one log line through the cycle's logger, and a report warning.
+    for log, ctx in ((off_log, off_ctx), (shadow_log, shadow_ctx)):
+        said = [m for m in log if "owner views unread" in m and "malformed owner profile file" in m]
+        assert len(said) == 1, log
+        assert ctx["report"]["warnings"] == [
+            "godfather: owner views unread (ValueError: malformed owner profile file); "
+            "the gate stays shut and no other owner term moves"]
+    # The F5 boundary still holds: an all-off run writes no sidecar, a shadow run does, and the report keeps shape.
+    assert not (tmp_path / "off" / "personality_owners").exists()
+    assert (tmp_path / "shadow" / "personality_owners" / f"tree_{SEASON}.json").exists()
+    assert shadow_ctx["report"]["godfather"] and "owner_shadow" in shadow_ctx["report"]
 
 
 # ------------------------------------------------------------------------------------------------- cycle sidecar ---

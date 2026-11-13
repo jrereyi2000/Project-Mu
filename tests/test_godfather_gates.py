@@ -166,11 +166,41 @@ def test_hot_seat_only_does_not_decide_twice():
 
 
 # ------------------------------------------------------------------------------- part 2: the owner-trait gate ---
+# The owner views are injected (audit F4): the tests never read `newsroom/config/owner_personas/*.json`, so editing a
+# persona cannot change what they assert. CAR carries both §2.3 traits (plus MEDDLER, its reviewed profile's other
+# one) and ATL HEADLINE_HUNTER alone; CLE has no view, so a test can hand it its own.
+CAR_VIEW = {"key": "owner:CAR", "team": "CAR", "name": "David Tepper",
+            "traits": ["MEDDLER", "HEADLINE_HUNTER", "DEEP_POCKETS"],
+            "sliders": {"temperament": 4, "drive": 9, "openness": 6}}
+ATL_VIEW = {"key": "owner:ATL", "team": "ATL", "name": "Arthur Blank", "traits": ["HEADLINE_HUNTER"],
+            "sliders": {"temperament": 6, "drive": 7, "openness": 7}}
+CLE_VIEW = {"key": "owner:CLE", "team": "CLE", "name": "Jimmy Haslam",
+            "traits": ["DEEP_POCKETS", "HEADLINE_HUNTER"], "sliders": {"temperament": 5, "drive": 8, "openness": 5}}
+INJECTED_VIEWS = {"CAR": CAR_VIEW, "ATL": ATL_VIEW, "CLE": CLE_VIEW}
+
+
+def _owner_views(views=None):
+    """`team_owner_views`'s shape from the injected views: the fake `teams` table joined by abbreviation."""
+    views = INJECTED_VIEWS if views is None else views
+
+    def read(cur, *, exclude=(), **_):
+        cur.execute("SELECT id, abbreviation FROM teams WHERE abbreviation IS NOT NULL")
+        skip = set(exclude or ())
+        return {tid: views[str(abbr).upper()] for tid, abbr in cur.fetchall()
+                if tid not in skip and str(abbr).upper() in views}
+    return read
+
+
+def _owner(conn, abbr):
+    """The injected view for one team, keyed by its fake `teams` id."""
+    return _owner_views()(FakeCursor(conn))[
+        conn.execute("SELECT id FROM teams WHERE abbreviation = ?", (abbr,)).fetchone()[0]]
+
 
 def _godfather_db():
-    """A league with two reviewed-owner teams (CAR both traits, ATL HEADLINE_HUNTER only) and the §2.3 tables:
-    staff_contracts, gm_profiles, full_control_history and the owner cash ledger. CAR's GM seat is already vacant
-    (the hot seat ran first, P1-27), so the offer would make the new head coach the GM too."""
+    """A league with three injected owner views (CAR both traits plus MEDDLER, ATL HEADLINE_HUNTER only, CLE both)
+    and the §2.3 tables: staff_contracts, gm_profiles, full_control_history and the owner cash ledger. CAR's GM seat
+    is already vacant (the hot seat ran first, P1-27), so the offer would make the new head coach the GM too."""
     conn = sqlite3.connect(":memory:", isolation_level=None)
     conn.executescript("""
         CREATE TABLE teams (id INT, abbreviation TEXT);
@@ -191,12 +221,6 @@ def _godfather_db():
     conn.executemany("INSERT INTO owner_cash_ledgers VALUES (?, 2037, ?)", [(1, 45_000_000), (2, 45_000_000),
                                                                             (3, 45_000_000)])
     return conn
-
-
-def _owner(conn, abbr):
-    from engines import owner_context as octx
-    return octx.team_owner_views(FakeCursor(conn))[
-        conn.execute("SELECT id FROM teams WHERE abbreviation = ?", (abbr,)).fetchone()[0]]
 
 
 CANDIDATE = {"key": "coach:41", "drive": 8, "ego": 4, "super_bowl_wins": 1}
@@ -248,29 +272,76 @@ def test_one_owner_trait_alone_does_not_fire_and_names_the_missing_trait():
 def test_the_owner_feature_mode_never_changes_the_gate(monkeypatch):
     """`off` and `shadow` decide identically: the §2.3 offer is not one of the switchboard's features, so it reads the
     reviewed owner view either way — and a league whose owners are not shadowing behaves as it did before P5-13. A
-    read that fails (a malformed profile file) shuts the gate; it never raises out of the hiring cycle."""
+    read that fails (a malformed profile file) shuts the gate, never raises, and now says so."""
     conn = _godfather_db()
     cur = FakeCursor(conn)
     view = _owner(conn, "CAR")
-    # the cycle's `owners` read (only taken when an owner feature is off `off`) is reused when it has content, and an
-    # empty read (features off) falls back to the same reviewed views: one source, one verdict.
+    from engines import owner_context as octx
+
+    # The cycle's one read is reused when a caller already holds it, and an empty one falls back to the same
+    # reviewed views: one source, one verdict.
+    monkeypatch.setattr(octx, "team_owner_views", _owner_views())
     from_off = cc.godfather_owner_views(cur, exclude=set())
     from_shadow = cc.godfather_owner_views(cur, exclude=set(), owners={1: view, 2: _owner(conn, "ATL")})
     assert from_off[1] == from_shadow[1] == view
     assert cc.godfather_owner_gate(from_off[1], cc.GODFATHER_CASH)["ok"] \
         == cc.godfather_owner_gate(from_shadow[1], cc.GODFATHER_CASH)["ok"] is True
 
-    from engines import owner_context as octx
+    warnings, logged = [], []
 
-    def broken(directory=None):
+    def broken(cur, *, exclude=(), **_):
         raise ValueError("malformed owner profile file")
 
-    monkeypatch.setattr(octx, "owner_views", broken)
-    assert cc.godfather_owner_views(cur, exclude=set()) == {}
+    monkeypatch.setattr(octx, "team_owner_views", broken)
+    assert cc.godfather_owner_views(cur, exclude=set(), log=logged.append, warnings=warnings) == {}
+    # Audit F3: the failure is no longer silent.
+    assert warnings == ["godfather: owner views unread (ValueError: malformed owner profile file); "
+                        "the gate stays shut and no other owner term moves"]
+    assert logged == ["  " + warnings[0]]
     blocked = cc._maybe_godfather(cur, 2036, 1, "CAR", 41, "Charles Grant", "OFFENSIVE", CANDIDATE, None,
                                   log=lambda *a: None)
     assert blocked["offer"] is False and "owner" in blocked["blockers"]
     assert conn.execute("SELECT count(*) FROM full_control_history").fetchone()[0] == 0
+    # The failed read left the fake transaction usable (F2; the real-Postgres proof is below).
+    assert conn.execute("SELECT count(*) FROM teams").fetchone()[0] == 3
+
+
+def test_a_failed_owner_read_rolls_back_to_its_savepoint_on_postgres(scratch_pg, monkeypatch):
+    """Audit F2 of 31a087b0: the read's `except: {}` had no SAVEPOINT, so on PostgreSQL (which aborts the transaction
+    on a failed statement) the next query raised `InFailedSqlTransaction` and killed the cycle anyway. Only the real
+    server shows this — the SQLite fake runs on. Run it with `INBOX_SAVEPOINT_TEST_DSN` set to a `mu_scratch_*` DSN
+    (or madden_test); it skips otherwise."""
+    cur = scratch_pg
+    cur.execute("CREATE TEMP TABLE teams (id int, abbreviation text)")
+    cur.execute("INSERT INTO teams VALUES (1, 'CAR')")
+    from engines import owner_context as octx
+
+    def bad_sql(c, *, exclude=(), **_):
+        c.execute("SELECT * FROM no_such_table_f2")
+
+    warnings = []
+    monkeypatch.setattr(octx, "team_owner_views", bad_sql)
+    assert cc.godfather_owner_views(cur, log=lambda m: None, warnings=warnings) == {}
+    assert warnings and "no_such_table_f2" in warnings[0]
+    cur.execute("SELECT count(*) FROM teams")               # InFailedSqlTransaction before the fix
+    assert cur.fetchone()[0] == 1
+
+    def bad_profile(c, *, exclude=(), **_):
+        raise ValueError("malformed owner profile file")
+
+    monkeypatch.setattr(octx, "team_owner_views", bad_profile)
+    assert cc.godfather_owner_views(cur, log=lambda m: None) == {}
+    cur.execute("SELECT 1")
+    assert cur.fetchone() == (1,)                           # the transaction survived a Python failure too
+
+    # F2's second half: the cash-pool read's own `ROLLBACK TO` is guarded. A transaction already failed by another
+    # statement (the symptom that made the bare rollback raise InvalidSavepointSpecification out of the cycle) now
+    # falls through to the baseline band instead of failing the cycle.
+    try:
+        cur.execute("SELECT * FROM no_such_table_f2b")
+    except Exception:  # noqa: BLE001 - the point is that the transaction is now aborted
+        pass
+    assert cc._godfather_cash_pool(cur, 2036, 1, "CAR") >= 0
 
 
 def test_the_rarity_gate_still_bounds_an_eligible_owner():
@@ -300,11 +371,13 @@ def test_the_rarity_gate_still_bounds_an_eligible_owner():
     assert capped["gate"]["ceiling_ok"] is False and capped["gate"]["active_full_control"] == 3
 
 
-def test_a_missing_owner_profile_is_neutral():
+def test_a_missing_owner_profile_is_neutral(monkeypatch):
     """A team whose owner has no reviewed profile (or a draft one) has no view at all: the gate stays shut, no other
     owner term moves, and nothing raises."""
+    from engines import owner_context as octx
     conn = _godfather_db()
     cur = FakeCursor(conn)
+    monkeypatch.setattr(octx, "team_owner_views", _owner_views())
     assert cc.godfather_owner_views(cur, exclude=set()) != {}
     cur.execute("DELETE FROM teams WHERE id = 1")             # no team row -> no view for it
     views = cc.godfather_owner_views(cur, exclude=set())

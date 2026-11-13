@@ -424,21 +424,39 @@ def godfather_owner_ok(owner_view, cash_pool):
     return godfather_owner_gate(owner_view, cash_pool)["ok"]
 
 
-def godfather_owner_views(cur, *, exclude=(), owners=None):
-    """{team_id: reviewed owner view} for the §2.3 gate, read once per hiring cycle and never raising.
+def godfather_owner_views(cur, *, exclude=(), owners=None, log=None, warnings=None):
+    """{team_id: reviewed owner view} for the §2.3 gate — and the cycle's one owner read — never raising.
 
-    `owners` is the cycle's own `owner_hiring` read (taken only when that feature is off `off`), reused when it has
-    content so the gate and the owner features read one source; with the features off it is empty and the views are
-    read here, so the trait gate does not follow the owner switchboard — off and shadow decide identically. A missing
-    `teams` table, a malformed profile file or any other read failure leaves `{}`: the gate shuts rather than aborting
-    the cycle (before P5-13 a malformed profile raised out of the cycle when an owner feature was shadow/active).
+    `hiring_cycle` takes this read once, whatever the owner switchboard says, and both the owner features and the
+    §2.3 gate read its one dict, so a malformed profile cannot abort the cycle in shadow or active either (audit F1
+    of 31a087b0: before this, `hiring_cycle`'s own unguarded read raised there). A truthy `owners` a caller already
+    holds is reused instead, so the two never read two sources.
+
+    The read runs inside `SAVEPOINT godfather_owner_views` and is rolled back to on failure: without it a failed
+    statement left the Postgres transaction in `InFailedSqlTransaction` and killed the cycle anyway (audit F2). A
+    missing `teams` table, a malformed profile file or any other failure leaves `{}` — the gate shuts rather than
+    aborting the cycle — and is logged through `log` and appended to `warnings` (audit F3), so an all-off league
+    that shuts the gate leaves a trace. Off and shadow still decide identically.
     """
     if owners:
         return owners
     try:
         from engines import owner_context as octx
-        return octx.team_owner_views(cur, exclude=exclude)
-    except Exception:  # noqa: BLE001 - the gate never fails a hiring cycle
+        cur.execute("SAVEPOINT godfather_owner_views")
+        views = octx.team_owner_views(cur, exclude=exclude)
+        cur.execute("RELEASE SAVEPOINT godfather_owner_views")
+        return views
+    except Exception as exc:  # noqa: BLE001 - the gate never fails a hiring cycle
+        try:
+            cur.execute("ROLLBACK TO SAVEPOINT godfather_owner_views")
+        except Exception:  # noqa: BLE001 - no savepoint to roll back to (a fake cursor), or no connection
+            pass
+        note = (f"godfather: owner views unread ({type(exc).__name__}: {exc}); "
+                "the gate stays shut and no other owner term moves")
+        if warnings is not None:
+            warnings.append(note)
+        if log:
+            log(f"  {note}")
         return {}
 
 
@@ -598,7 +616,10 @@ def _godfather_cash_pool(cur, season, team_id, abbr):
         if row and row[0] is not None:
             return int(row[0])
     except Exception:
-        cur.execute("ROLLBACK TO SAVEPOINT godfather_cash")
+        try:
+            cur.execute("ROLLBACK TO SAVEPOINT godfather_cash")
+        except Exception:  # noqa: BLE001 - no savepoint (a fake cursor) or no connection: the baseline read still runs
+            pass
     try:
         card = report_card_engine.load_baseline().get(abbr)
         if card and card.get("wealth_band"):
@@ -1036,10 +1057,14 @@ def hiring_cycle(cur, season, log=print, personality=None):
     tmode, tree, followed_ids = th.tree_mode(cur), None, set()
     from engines import owner_context as octx      # not `oc`: the hiring loop names the OC `oc`
     hmode, mmode = octx.feature_mode(cur, "owner_hiring"), octx.feature_mode(cur, "owner_meddling")
-    owners = octx.team_owner_views(cur, exclude=mine) if (hmode, mmode) != ("off", "off") else {}
-    # §2.3's owner half reads the same reviewed owner views whatever the owner features' mode is (P5-13): off and
-    # shadow decide identically, and a failed read shuts the gate instead of aborting the cycle.
-    godfather_owners = godfather_owner_views(cur, exclude=mine, owners=owners)
+    # §2.3's owner half reads the reviewed owner views whatever the owner features' mode is (P5-13), and the owner
+    # features reuse that same read when either is off `off`: one never-raising read, taken here first, so a malformed
+    # profile shuts the gate with a log line and a report warning instead of aborting the cycle (audit F1/F3).
+    owner_view_warnings = []
+    godfather_owners = godfather_owner_views(cur, exclude=mine, log=log, warnings=owner_view_warnings)
+    owners = godfather_owners if (hmode, mmode) != ("off", "off") else {}
+    if owner_view_warnings:
+        report["warnings"] = owner_view_warnings
     if "shadow" in (hmode, mmode):
         report["owner_shadow"] = []
     if (hmode, mmode) != ("off", "off"):
