@@ -143,6 +143,9 @@ DEFAULT_MOVES = {
     ("SUPERSIM_MENU", "space"): lambda h: "SUPERSIM_JUMP_FORWARD" if h == "JUMP FORWARD" else "SUPERSIM_MENU",
     ("SUPERSIM_MENU", "backspace"): "GAME_PLAY_CALL",
     ("GAME_PLAY_CALL", "esc"): "PAUSE_MENU",
+    # a boot-game hand-over sits on the readiness screen; Back backs it out (measured 2026-11-12)
+    ("GAME_PREGAME_READY", "backspace"): "GAME_PREGAME_PIVOT",
+    ("GAME_PREGAME_PIVOT", "backspace"): "HUB_GAMEDAY",
     ("SUPERSIM_JUMP_FORWARD", "space"): lambda h: "SUPERSIM_MENU",
 }
 
@@ -535,6 +538,30 @@ def test_goto_plans_shortest_route(tmp_path, notices):
     assert [(a, b) for a, b, _ in route] == [("HUB_WEEKLY", "HUB_GAMEDAY"), ("HUB_GAMEDAY", "ADVANCE_MENU")]
     assert p.plan("FRANCHISE_LIST", "HUB_WEEKLY") is None      # loading needs a franchise choice
     assert p.plan("HUB_WEEKLY", "HUB_WEEKLY") == []
+
+
+def test_a_pregame_hand_over_can_be_backed_out_to_the_franchise_list(tmp_path, notices):
+    """`boot-game` stops on GAME_PREGAME_READY by design, so `quit` has to be able to leave that
+    screen without starting a game. Measured 2026-11-12 (p4-03-ebx,
+    data/pilot_runs/2026-11-12_232400_p403-pregame-back-probe): one Back returns to the pivot, one
+    more to GAMEDAY, then the catalogued Back > YES reaches the list (…_232310_quit). M-1000's live
+    run is what proved the route was missing: the job stopped "no route from GAME_PREGAME_READY to
+    FRANCHISE_LIST" and the hand-over could only be left by hand."""
+    fake = FakeMadden("GAME_PREGAME_READY")
+    p = make_pilot(tmp_path, fake)
+    p.loaded_franchise = "TUNE-SPIKE"
+    route = p.plan("GAME_PREGAME_READY", "FRANCHISE_LIST")
+    assert [(a, b) for a, b, _ in route] == [
+        ("GAME_PREGAME_READY", "GAME_PREGAME_PIVOT"),
+        ("GAME_PREGAME_PIVOT", "HUB_GAMEDAY"),
+        ("HUB_GAMEDAY", "QUIT_CONFIRM"),
+        ("QUIT_CONFIRM", "FRANCHISE_LIST"),
+    ]
+    # leaving the pregame is Back only: no Space on either pregame screen, so READY can never start
+    assert [op for _, _, steps in route[:2] for op, _ in steps] == ["back", "back"]
+    p.goto("FRANCHISE_LIST")
+    assert fake.screen == "FRANCHISE_LIST"
+    assert fake.keys == ["backspace", "backspace", "backspace", "up", "space"]
 
 
 def test_goto_walks_and_confirms_only_on_advance_week(tmp_path, notices):

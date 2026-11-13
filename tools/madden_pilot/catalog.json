@@ -55,7 +55,7 @@
       "exits": {}
     },
     "GAME_PREGAME_READY": {
-      "note": "Spike S-1 (2026-11-12, data/spikes/20261112-1410-game-start-halftime/report.md): the second pregame screen of a season game, READY highlighted on arrival plus VIEW SUPERSTAR X-FACTORS / ADVANCED SETTINGS / EDIT UNIFORMS. Space on READY starts the ~40 s broadcast intro, which then needs no press. Anchored on READY plus one of its own three options, so the Advance menu's READY TO ADVANCE can never match it. Only READY starts a game; the other three are never confirmed.",
+      "note": "Spike S-1 (2026-11-12, data/spikes/20261112-1410-game-start-halftime/report.md): the second pregame screen of a season game, READY highlighted on arrival plus VIEW SUPERSTAR X-FACTORS / ADVANCED SETTINGS / EDIT UNIFORMS. Space on READY starts the ~40 s broadcast intro, which then needs no press. Anchored on READY plus one of its own three options, so the Advance menu's READY TO ADVANCE can never match it. Only READY starts a game; the other three are never confirmed. One Back measured 2026-11-12 (p4-03-ebx, data/pilot_runs/2026-11-12_232400_p403-pregame-back-probe) returns to GAME_PREGAME_PIVOT and presses nothing else, so a boot-game hand-over on this screen can be backed out: pivot's own Back reaches HUB_GAMEDAY, and quit then finishes at FRANCHISE_LIST (same day, data/pilot_runs/2026-11-12_232310_quit).",
       "all": [
         "READY"
       ],
@@ -82,7 +82,14 @@
       "confirm_ok": [
         "READY"
       ],
-      "exits": {}
+      "exits": {
+        "GAME_PREGAME_PIVOT": [
+          [
+            "back",
+            1
+          ]
+        ]
+      }
     },
     "GAME_KICKOFF": {
       "note": "Spike S-1: the pre-snap kickoff of a season game (the kicking team's kicker with a green/blue aim arc and a KICKOFF panel, 1 DEEP KICK / 2 PLACEMENT / 3 POWER SQUIB) over the scorebug (CHI 0 - CAR 0, 1st 11:00). The ball is kicked by HOLDING Space about 1.5 s, not by a tap (JR), so watch-game presses press('select', hold=1.5, _confirm=True) and confirm_ok stays empty: no tap here may start the game. The game is not under way yet, so it must never be treated as a live play. This is the KICKING team's view only: the receiving team's kickoff is GAME_KICKOFF_RECEIVE and must never receive this hold (F8).",
@@ -327,7 +334,7 @@
       "todo": true
     },
     "GAME_PREGAME_PIVOT": {
-      "note": "Spike S-1: the full-screen pregame pivot card a season game opens on (both team logos, AWAY/HOME, OVR, the two teams' key players, the stadium). Its only control is a SELECT hint at the bottom left that does not OCR as a label, so there is no confirm label: watch-game presses Space once with press('select', _confirm=True), the same allowance the spike's guard needed as allow_space. Anchored on OVR + BACK with every hub word excluded, because a GAMEDAY frame also reads OVR and BACK (S-1's own hub frame).",
+      "note": "Spike S-1: the full-screen pregame pivot card a season game opens on (both team logos, AWAY/HOME, OVR, the two teams' key players, the stadium). Its only control is a SELECT hint at the bottom left that does not OCR as a label, so there is no confirm label: watch-game presses Space once with press('select', _confirm=True), the same allowance the spike's guard needed as allow_space. Anchored on OVR + BACK with every hub word excluded, because a GAMEDAY frame also reads OVR and BACK (S-1's own hub frame). Measured 2026-11-12 (p4-03-ebx, data/pilot_runs/2026-11-12_232400_p403-pregame-back-probe): one Back returns to HUB_GAMEDAY, which is the second half of backing a boot-game hand-over out to the franchise list. Space is the only key that would open the game; this screen is never confirmed by a route that is leaving.",
       "all": [
         "OVR",
         "BACK"
@@ -346,7 +353,14 @@
       "options": [],
       "highlight": null,
       "confirm_ok": [],
-      "exits": {}
+      "exits": {
+        "HUB_GAMEDAY": [
+          [
+            "back",
+            1
+          ]
+        ]
+      }
     },
     "DELETE_CONFIRM": {
       "note": "Not seen. Any dialog about deleting a franchise stops the run.",
