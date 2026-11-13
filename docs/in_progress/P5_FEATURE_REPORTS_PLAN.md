@@ -394,5 +394,5 @@ Everything else is settled from the code. **All six are answered (JR, 2026-11-12
 | U1 | 1 | `p5-u1` | `/tmp/opencode/p5-u1` | merged | `1a750613` |
 | U2 | 1 | `p5-u2` | `/tmp/opencode/p5-u2` | merged; `offseason_check` e2e 40 PASS / 5 INFO, timelines 39 PASS | `e3da948a` |
 | U3 | 1 | `p5-u3` | `/tmp/opencode/p5-u3` | merged | `1449eb7d` |
-| U4 | 2 | `p5-u4` | `/tmp/opencode/p5-u4` | running | — |
-| U5 | 2 | `p5-u5` | `/tmp/opencode/p5-u5` | running | — |
+| U4 | 2 | `p5-u4` | `/tmp/opencode/p5-u4` | merged | `ca589330` |
+| U5 | 2 | `p5-u5` | `/tmp/opencode/p5-u5` | merged | `2b9dd5e9` |
