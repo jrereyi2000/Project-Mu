@@ -597,3 +597,54 @@ def test_league_state_week_is_contained_by_its_savepoint():
     cur = Cur()
     assert te.league_state_week(cur) is None
     assert "ROLLBACK TO SAVEPOINT OFFER_WEEK" in cur.sql
+
+
+# ------------------------------- the report card rides to the utility (P5-12) ----
+from engines import report_card_engine as rce                                           # noqa: E402
+
+CARD = {k: "A+" for k in rce.CATEGORIES}
+
+
+def test_facility_grades_reads_each_teams_latest_card():
+    class Cur:
+        def __init__(self, installed=True, rows=()):
+            self.installed, self.rows, self._one = installed, list(rows), None
+
+        def execute(self, sql, params=None):
+            self._one = (self.installed,) if "to_regclass" in sql else None
+
+        def fetchone(self):
+            return self._one
+
+        def fetchall(self):
+            return self.rows
+
+    grades = te.facility_grades(Cur(rows=[(3, "A+", "B", "C", "D", "F", "A-", "B+", "C-")]), S)
+    assert set(grades[3]) == set(te.CARD_GRADE_COLS)
+    assert grades[3]["team_travel"] == "F" and grades[3]["family_treatment"] == "A-"
+    assert te.facility_grades(Cur(installed=False), S) == {}
+
+
+def test_contexts_carry_the_report_card_grades():
+    lg, _ids = star_league()
+    lg["teams"][3]["facility_grades"] = dict(CARD)
+    assert te.contexts(lg)[3]["facility_grades"] == CARD
+    assert te.contexts(lg)[4]["facility_grades"] is None
+
+
+def test_evaluate_voluntary_contract_passes_the_grades_into_the_utility():
+    """P5-12: the categories reach the shared utility through the context, the way facility_score already does."""
+    lg, _ids = star_league()
+    ctx = te.contexts(lg)[3]
+    ctx["facility_score"] = 0.75
+    ctx["facility_grades"] = dict(CARD, team_travel="F-", family_treatment="F-")
+    p, terms = lg["players"][10], {"years": 3, "total_value": 30_000_000, "bonus": 3_000_000,
+                                   "guaranteed": 12_000_000}
+    inp = pinputs(10, "active", ["LOYAL"])
+    got = pcc.evaluate_voluntary_contract(lg, ctx, p, terms, contract_inputs=inp, seed="s")
+    assert got["score"]["facility_sensitivity"]["reasons"] == ["persona_loyal_family_travel"]
+    assert got["score"]["facility_persona"] == pytest.approx(0.50, abs=1e-6)
+    ctx.pop("facility_grades")                     # the pre-P5 shape: composite only
+    plain = pcc.evaluate_voluntary_contract(lg, ctx, p, terms, contract_inputs=inp, seed="s")
+    assert "facility_sensitivity" not in plain["score"]
+    assert plain["score"]["utility"] > got["score"]["utility"]

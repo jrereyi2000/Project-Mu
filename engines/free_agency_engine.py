@@ -27,6 +27,13 @@ sha256 of a seed string (no global random state), so a run is reproducible for i
                  team term (the facility discount, up to ~+0.06 utility); bottom facilities lower it (the misery
                  tax). The returned contention stays the raw S_contention; a facility key is added only when
                  facility_score is present.
+  sensitivities  the §2.2 personality sensitivities (P5-12, docs/FOLLOW_UPS.md #43), read from the contract
+                 policy's persona view and applied only when that policy is active: a veteran (age >= 30) or a
+                 LOYAL player weights family_treatment and team_travel at 0.25 each in the facility composite; a
+                 high-ego player (ego >= 85) takes a flat -0.05 when locker_room or weight_room is D or worse, and
+                 refuses an F-graded facility team outright (acceptance returns REJECT with a recorded reason).
+                 With the policy off, the view missing or no facility input, nothing changes: the arithmetic is
+                 exactly the pre-P5 one (facility_sensitivity returns None).
   S_scheme       team["scheme_fit"][player_id] in 0..1, else 0.5.
 
   acceptance     ACCEPT when U >= bar; bar = 0.68 + 0.005 (ovr - 75) clamped to [0.55, 0.80], minus 0.15 in
@@ -69,6 +76,7 @@ offer order significant; canonical_offer_order gives retries one order.
 import hashlib
 
 from engines.contracts_engine import minimum_salary
+from engines.report_card_engine import CATEGORIES, FACILITY_WEIGHTS, GRADE_SCORES, GRADES, score_to_grade
 from engines.trade_value import worth
 
 W_DEFAULT = {"money": 0.45, "role": 0.25, "team": 0.20, "scheme": 0.10}
@@ -91,6 +99,15 @@ DIRECTION_SHIFT = {"CONTEND": 0.05, "REBUILD": -0.05}
 NEUTRAL = 0.5
 # facility (NFLPA report cards, §2.2): the team term blends contention with the team's facility score
 ORG_CONTENTION_W, ORG_FACILITY_W = 0.70, 0.30
+# facility personality sensitivities (§2.2, P5-12; docs/FOLLOW_UPS.md #43)
+FAMILY_TRAVEL_W = 0.25                  # a veteran's or LOYAL player's weight for family_treatment and team_travel
+EGO_PENALTY = 0.05                      # high-ego players, when a physical room is graded D or below
+EGO_SCALE = 10.0                        # the core's sliders are 0-10 (personality/core.py validate_profile)
+HIGH_EGO = 85                           # §2.2 Q2: "ego >= 85" on the plan's 0-100 scale -> a slider of 8.5+ (9, 10)
+LOYAL_TRAIT = "LOYAL"                   # the core catalogue's loyalty trait (newsroom/config/persona_traits.json)
+EGO_ROOMS = ("locker_room", "weight_room")   # §2.2: "if Locker Room or Weight Room is grade D or below"
+EGO_ROOM_WORST = "D+"                   # "grade D or below" on report_card_engine's 14-grade scale
+REFUSAL_BAND = "F"                      # §2.2 Q2: an F-graded facility team is refused outright
 # acceptance
 BASE_BAR, BAR_PER_OVR, BAR_CLAMP = 0.68, 0.005, (0.55, 0.80)
 IN_SEASON_DISCOUNT = 0.15
@@ -217,6 +234,122 @@ def _policy_on(policy):
     return policy is not None and policy.get("mode") != "off"
 
 
+# ------------------------------------ facility personality sensitivities (§2.2, P5-12) ----
+PERSONAL_CATEGORIES = ("team_travel", "family_treatment")
+
+
+def _personal_facility_weights():
+    """§2.2's veteran weighting: family_treatment and team_travel at FAMILY_TRAVEL_W each, the other six categories
+    keeping their ratios (scaled by (1 - 2*0.25) / (1 - 0.10 - 0.15) = 2/3) so the composite stays a [0, 1]
+    weighted mean rather than an inflated sum."""
+    shared = sum(FACILITY_WEIGHTS[k] for k in PERSONAL_CATEGORIES)
+    rest = 1.0 - len(PERSONAL_CATEGORIES) * FAMILY_TRAVEL_W
+    return {k: (FAMILY_TRAVEL_W if k in PERSONAL_CATEGORIES else v * rest / (1.0 - shared))
+            for k, v in FACILITY_WEIGHTS.items()}
+
+
+FACILITY_WEIGHTS_PERSONAL = _personal_facility_weights()
+
+
+def facility_weights(view, player):
+    """The eight §2.2 weights this player's facility composite uses: the baseline, or - for a veteran (age >= 30)
+    or a player carrying the core catalogue's LOYAL trait - FAMILY_TRAVEL_W for family_treatment and team_travel.
+    `view` is the core's contracts feature view (None reads as no traits)."""
+    loyal = bool(view) and LOYAL_TRAIT in set(view.get("traits") or ())
+    personal = (player.get("age") or 27) >= VET_AGE or loyal
+    return dict(FACILITY_WEIGHTS_PERSONAL if personal else FACILITY_WEIGHTS)
+
+
+def persona_ego(view):
+    """The plan's 0-100 ego/pride score: the core's `confidence` slider times EGO_SCALE (P1-27's convention, where
+    ego is the confidence slider). A view without that slider reads neutral (50), never high."""
+    s = ((view or {}).get("sliders") or {}).get("confidence")
+    if isinstance(s, bool) or not isinstance(s, (int, float)):
+        return 5.0 * EGO_SCALE
+    return float(s) * EGO_SCALE
+
+
+def high_ego(view):
+    """§2.2 Q2: ego >= 85, i.e. a confidence slider of 9 or 10 on the core's 0-10 scale."""
+    return persona_ego(view) >= HIGH_EGO
+
+
+def facility_grade_scores(grades):
+    """{category: score in [0, 1]} from a {category: letter grade or score} mapping. Only the eight report-card
+    categories are read; an unknown letter is ignored rather than guessed."""
+    out = {}
+    for k in CATEGORIES:
+        g = (grades or {}).get(k)
+        if isinstance(g, str):
+            if g in GRADE_SCORES:
+                out[k] = GRADE_SCORES[g]
+        elif isinstance(g, (int, float)) and not isinstance(g, bool):
+            out[k] = _clamp(float(g))
+    return out
+
+
+def facility_composite(scores, weights):
+    """The weighted mean over the categories present (the weights renormalised over those), None without any."""
+    total = sum(weights[k] for k in scores)
+    if total <= 0:
+        return None
+    return sum(weights[k] * s for k, s in scores.items()) / total
+
+
+def _worst_room(scores):
+    """The worse of the two §2.2 physical rooms as a grade letter (None when neither is graded). GRADES runs high to
+    low, so the worse grade has the larger index."""
+    rooms = [score_to_grade(scores[k]) for k in EGO_ROOMS if k in scores]
+    return max(rooms, key=GRADES.index) if rooms else None
+
+
+def facility_sensitivity(view, player, team, policy=None):
+    """The §2.2 personality facility sensitivities for one offer (P5-12, docs/FOLLOW_UPS.md #43), or None when
+    none applies - the contract policy is not passed or is off, the persona view is missing (or not the core's
+    stored contracts view), or the team carries no facility input. None means the caller must produce exactly the
+    pre-P5 arithmetic.
+
+    The team dict supplies the report card the way the base modifier already reads it: team["facility_score"] (the
+    composite in [0, 1]) and team["facility_grades"] ({category: letter grade or score}, report_card_engine's eight
+    categories). Returns {weights_personalised, facility_score (the personalised composite or None), penalty,
+    refusal, ego, reasons}. The refusal is acceptance's to apply, so a shadow policy never turns an offer down."""
+    if not _policy_on(policy):
+        return None
+    v = view if isinstance(view, dict) and view.get("status") == "stored" else None
+    if v is None:
+        return None
+    fac = team.get("facility_score")
+    grades = team.get("facility_grades")
+    if fac is None or not isinstance(grades, dict) or not grades:
+        return None
+    scores = facility_grade_scores(grades)
+    if not scores:
+        return None
+    reasons = []
+    vet = (player.get("age") or 27) >= VET_AGE
+    loyal = LOYAL_TRAIT in set(v.get("traits") or ())
+    weights = facility_weights(v, player)
+    personal = weights == FACILITY_WEIGHTS_PERSONAL
+    fac_persona = facility_composite(scores, weights) if personal else None
+    if personal:
+        reasons.append("persona_veteran_family_travel" if vet else "persona_loyal_family_travel")
+        if vet and loyal:
+            reasons.append("persona_loyal_family_travel")
+    ego, high = persona_ego(v), high_ego(v)
+    penalty = 0.0
+    worst = _worst_room(scores)
+    if high and worst is not None and GRADES.index(worst) >= GRADES.index(EGO_ROOM_WORST):
+        penalty = EGO_PENALTY
+        reasons.append("high_ego_room_penalty")
+    refusal = bool(high and score_to_grade(float(fac))[0] == REFUSAL_BAND)
+    if refusal:
+        reasons.append("high_ego_facility_refusal")
+    if not personal and not penalty and not refusal:
+        return None
+    return {"weights_personalised": personal, "facility_score": fac_persona, "penalty": penalty,
+            "refusal": refusal, "ego": ego, "reasons": sorted(set(reasons))}
+
+
 def _fingerprint(offer, player, team, market, persona, contract_context, policy):
     from engines.personality_contract_policy import canonical_hash
     return canonical_hash({"offer": offer, "player": player, "team": team, "market": market, "view": persona,
@@ -226,40 +359,61 @@ def _fingerprint(offer, player, team, market, persona, contract_context, policy)
 def offer_utility(offer, player, team, market, persona=None, *, contract_context=None, policy=None):
     """Score one offer for one player. offer: {team_id, player_id, years, total_value, bonus, guaranteed,
     projected_depth?, salary_by_year?}; player: {id, group, ovr, age, accrued_seasons?}; team: {team_id,
-    win_pct?, playoff_odds?, popularity_index?, direction?, facility_score?, projected_depth?: {pid: depth},
-    scheme_fit?: {pid: 0..1}}; market: a trade_value.fit_market dict, or None for the league-minimum market.
+    win_pct?, playoff_odds?, popularity_index?, direction?, facility_score?, facility_grades?,
+    projected_depth?: {pid: depth}, scheme_fit?: {pid: 0..1}}; market: a trade_value.fit_market dict, or None for
+    the league-minimum market.
     Returns {utility, financial, opportunity, contention, scheme, persona: 0.0}, plus facility only when
     facility_score is present. Without a policy (or mode off) persona is ignored (D4). With a shadow/active
     policy, persona is the core's contracts feature view and the result adds base_utility and policy_explanation
-    (module docstring)."""
+    (module docstring). The §2.2 personality facility sensitivities (P5-12) add facility_persona,
+    facility_penalty and facility_sensitivity when they fire, and only in an active policy; a shadow policy records
+    the same alternative under policy_explanation instead."""
     fin = financial_score(offer, player, market)
     opp = role_score(_depth(offer, player, team), player.get("ovr"))
     con = contention_score(team)
+    view = persona if isinstance(persona, dict) and "view_version" in persona else None
+    sens = facility_sensitivity(view, player, team, policy) if _policy_on(policy) else None
+    applied = policy is not None and policy.get("mode") == "active"
     fac = team.get("facility_score")
-    team_term = con if fac is None else ORG_CONTENTION_W * con + ORG_FACILITY_W * float(fac)
+    fac_base = None if fac is None else float(fac)
+    fac_persona = sens["facility_score"] if sens is not None and sens["facility_score"] is not None else None
+    team_term = con if fac_base is None else ORG_CONTENTION_W * con + ORG_FACILITY_W * fac_base
     fit = (team.get("scheme_fit") or {}).get(_pid(player))
     sch = NEUTRAL if fit is None else _clamp(float(fit))
     w = W_DEFAULT
-    u = w["money"] * fin + w["role"] * opp + w["team"] * team_term + w["scheme"] * sch + 0.0
+    # The pre-personality score, exactly as before P5: the facility sensitivities move it by `shift` (a shadow
+    # policy keeps this baseline and records the shift in policy_explanation's alternative).
+    base = w["money"] * fin + w["role"] * opp + w["team"] * team_term + w["scheme"] * sch + 0.0
+    shift = 0.0
+    if sens is not None:
+        if fac_persona is not None:
+            shift += w["team"] * ORG_FACILITY_W * (fac_persona - fac_base)
+        shift -= sens["penalty"]
+    u = base + (shift if applied else 0.0)
     out = {"utility": round(u, 4), "financial": round(fin, 4), "opportunity": round(opp, 4),
            "contention": round(con, 4), "scheme": round(sch, 4), "persona": 0.0}
     if fac is not None:
         out["facility"] = round(float(fac), 4)
+    if sens is not None:
+        out["facility_sensitivity"] = dict(sens, applied=applied)
+        if fac_persona is not None:
+            out["facility_persona"] = round(float(fac_persona), 4)
+        if sens["penalty"] and applied:
+            out["facility_penalty"] = round(-sens["penalty"], 4)
     if not _policy_on(policy):
         return out
     from engines.personality_contract_policy import contract_personality_delta
-    view = persona if isinstance(persona, dict) and "view_version" in persona else None
     if contract_context is None:
         raise ValueError("a shadow/active contract policy needs its contract_context")
     d = contract_personality_delta({"financial": fin, "opportunity": opp, "contention": con, "scheme": sch,
                                     "team_id": offer.get("team_id")}, view, contract_context, policy)
-    adjusted = round(u + d["capped_delta"], 4)
-    out["base_utility"] = out["utility"]
-    if policy["mode"] == "active":
+    adjusted = round(base + shift + d["capped_delta"], 4)
+    out["base_utility"] = round(base, 4)
+    if applied:
         out["utility"] = adjusted
         out["persona"] = round(d["capped_delta"], 4)
     out["policy_explanation"] = dict(d, base_utility=out["base_utility"], adjusted_utility=adjusted,
-                                     applied=policy["mode"] == "active",
+                                     applied=applied,
                                      fingerprint=_fingerprint(offer, player, team, market, view, contract_context,
                                                               policy))
     return out
@@ -352,6 +506,16 @@ def acceptance(best, player, in_season, *, persona=None, contract_context=None, 
                      bar=round(bar, 6), utility=score["utility"])
         if "base_utility" in score:
             trace["base_utility"] = score["base_utility"]
+    if _policy_on(policy) and policy["mode"] == "active":
+        # §2.2 Q2 (P5-12): an ego >= 85 player refuses an F-graded facility team whatever the money. Recorded, never
+        # a silent drop; it wins over the bar and over any counter, and over the star-backup rule's reason.
+        view = persona if isinstance(persona, dict) and "view_version" in persona else None
+        sens = facility_sensitivity(view, player, team, policy)
+        if sens is not None and sens["refusal"]:
+            if trace is not None:
+                trace["refusal"] = "facility_f_high_ego"
+                trace["facility_sensitivity"] = dict(sens, applied=True)
+            return "REJECT", None
     if _policy_on(policy) and policy["mode"] == "shadow" and trace is not None:
         alt = {}
         status, c = acceptance(dict(best, score=None), player, in_season, persona=persona,
@@ -446,6 +610,10 @@ def _decide_recorded(player, scored, in_season, bar_shift, seed, tag, inputs):
     policy = inputs.get("policy") or {}
     chosen.update(bar={"base": round(accept_bar(player, in_season), 4), "shift": round(bar_shift, 6)},
                   candidates=candidates, policy_mode=policy.get("mode", "off"))
+    refusals = [{"offer_index": c["offer_index"], "team_id": c["team_id"], "reason": c["trace"]["refusal"]}
+                for c in candidates if (c.get("trace") or {}).get("refusal")]
+    if refusals:
+        chosen["refusals"] = refusals
     return chosen
 
 

@@ -280,7 +280,8 @@ def contexts(league, ros=None, expiring=None):
                   "selling": False, "roster_count": len(r["roster"]), "ps_count": len(r["ps"]),
                   "cap": cap_of(league, t), "cap_room": cap_of(league, t) - payroll(league, t, r["roster"]),
                   "win_pct": win_pct(team), "popularity_index": team.get("popularity_index"),
-                  "facility_score": team.get("facility_score")}
+                  "facility_score": team.get("facility_score"),
+                  "facility_grades": team.get("facility_grades")}
     return out
 
 
@@ -880,9 +881,27 @@ def facility_scores(cur, season):
     return {r[0]: (float(r[1]) / 100.0 if r[1] is not None else None) for r in cur.fetchall()}
 
 
+CARD_GRADE_COLS = ("weight_room", "training_room", "locker_room", "food_nutrition", "team_travel",
+                   "family_treatment", "head_coach", "ownership")
+
+
+def facility_grades(cur, season):
+    """{team_id: {category: letter grade}} from each team's latest report card, or {} without the table. The
+    personality facility sensitivities (free_agency_engine.facility_sensitivity, §2.2/P5-12) need the categories,
+    not only the composite: a veteran's family/travel weighting, the high-ego room penalty and the F-grade
+    refusal cannot be evaluated from overall_score alone."""
+    cur.execute("SELECT to_regclass('team_report_cards') IS NOT NULL")
+    row = cur.fetchone()
+    if not row or not row[0]:
+        return {}
+    cur.execute(f"""SELECT DISTINCT ON (team_id) team_id, {', '.join(CARD_GRADE_COLS)}
+                    FROM team_report_cards WHERE season <= %s ORDER BY team_id, season DESC""", (season,))
+    return {r[0]: dict(zip(CARD_GRADE_COLS, r[1:])) for r in cur.fetchall()}
+
+
 def fetch_teams(cur, season):
-    """{team_id: {team_id, abbr, wins, losses, popularity_index, direction, facility_score}} for every team with an
-    abbreviation."""
+    """{team_id: {team_id, abbr, wins, losses, popularity_index, direction, facility_score, facility_grades}} for
+    every team with an abbreviation."""
     cur.execute("""SELECT t.id, t.abbreviation, s.wins, s.losses, s.popularity_index, g.direction
                    FROM teams t
                    LEFT JOIN team_seasons s ON s.team_id = t.id AND s.season = %s
@@ -891,8 +910,10 @@ def fetch_teams(cur, season):
     out = {r[0]: {"team_id": r[0], "abbr": r[1], "wins": r[2] or 0, "losses": r[3] or 0,
                   "popularity_index": r[4], "direction": r[5]} for r in cur.fetchall()}
     scores = facility_scores(cur, season)
+    grades = facility_grades(cur, season)
     for tid, team in out.items():
         team["facility_score"] = scores.get(tid)
+        team["facility_grades"] = grades.get(tid)
     return out
 
 

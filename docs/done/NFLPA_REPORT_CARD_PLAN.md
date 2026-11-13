@@ -4,7 +4,7 @@
 
 **As built (orchestrator pre-build fixes):** baseline data committed at `engines/report_card_baseline.json` (the plan's `data/initial_team_report_cards.json` is git-ignored); migration dated `2027_02_08` (2027_02_05–07 already exist); §2.4's duplicated trailing block for `team_operating_policies` implemented once; the Delivers list now names all four tables. §2.3e CPU Owner Upgrade AI (`engines/owner_policy.py`) is not owned by any unit, so it is out of scope for U1–U3 (left unbuilt).
 
-**As built (U1–U3):** `Mu_Network/src/components/franchise/FranchisePage.tsx` was added to U3's files (the plan's U3 Owns list omitted it; U3 needed it to register the panel). Deferred (persona traits needed, outside U1–U3's files): the §2.2 personality sensitivities (veteran family/travel upweighting, high-ego flat −0.05) and the Q2 refusal (ego ≥ 85 refuses an F-facility team). The plan's §0 S6 points at `newsroom/editorial_desk.py`, which no longer exists; U2 followed `newsroom/compensatory_picks_article.py`.
+**As built (U1–U3):** `Mu_Network/src/components/franchise/FranchisePage.tsx` was added to U3's files (the plan's U3 Owns list omitted it; U3 needed it to register the panel). Deferred by U1–U3 and **built later as P5-12 (2026-11-13, follow-up #43)**: the §2.2 personality sensitivities (veteran/high-loyalty family-and-travel weighting, high-ego flat −0.05, and the Q2 refusal, ego ≥ 85 refusing an F-facility team) in `engines/free_agency_engine.py`, read from the personality contract path and silent while that policy is off. The plan's §0 S6 points at `newsroom/editorial_desk.py`, which no longer exists; U2 followed `newsroom/compensatory_picks_article.py`.
 **Builds on:** PROJECT_SPEC §2.4, §2.17, §3.3f, §4.2; [`V2_MASTER_PLAN.md`](../in_progress/V2_MASTER_PLAN.md) §2.3, §2.4; [`OWNERS_SCOUTS_VOTERS_PLAN.md`](../done/OWNERS_SCOUTS_VOTERS_PLAN.md) §2.1 (owner spending policies); [`PERSONALITY_CONTRACT_POLICY_PLAN.md`](../done/PERSONALITY_CONTRACT_POLICY_PLAN.md); [`FRONT_OFFICE_INBOX_PLAN.md`](../done/FRONT_OFFICE_INBOX_PLAN.md).
 
 **Goal:** Give every franchise an annual player-evaluated NFLPA Team Report Card grading eight operational and facility categories (Weight Room, Training Room, Locker Room, Nutrition & Food, Travel, Family Treatment, Head Coach, Ownership Investment). Grades produce an organizational quality score ($S_{\text{facility}}$) that integrates directly into free agency utility (`engines/free_agency_engine.py`): elite facilities provide a "facility discount" that saves cap dollars, while bottom-tier organizations suffer a "misery tax" or outright refusal from family-oriented or high-pride players. Published annually in early March as a marquee newsroom event, and visible in the Franchise Command Center where JR and AI GMs can fund facility renovations and operational upgrades.
@@ -82,6 +82,12 @@ Baseline weights: Weight Room (0.15), Training Room (0.15), Locker Room (0.15), 
 **Personality Sensitivities:**
 * **Veterans (Age $\ge$ 30) or High Loyalty:** Weight for Family Treatment and Team Travel increases to 0.25 each.
 * **High Ego / Pride:** If Locker Room or Weight Room is grade D or below, player applies an additional flat -0.05 utility penalty.
+
+**As built (P5-12, 2026-11-13):** both rules keep 0.25 for Family and Travel exactly as written, with the other six
+weights scaled by 2/3 so the composite stays a [0, 1] weighted mean (`FACILITY_WEIGHTS_PERSONAL`); "High Loyalty" is
+the catalogue's `LOYAL` trait, and "High Ego" is the plan's 0–100 ego scale read as the core's `confidence` slider
+× 10 (the P1-27 convention), so the Q2 threshold of 85 is a slider of 9 or 10. An "F" facility is the composite
+grade `score_to_grade(facility_score)`, the rule behind `team_report_cards.overall_grade`.
 
 ### 2.3 The Owner Cash Budget & Improvement Mechanics
 

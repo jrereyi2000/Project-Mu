@@ -385,3 +385,182 @@ def test_counter_options_leave_acceptance_unchanged():
     status, counter = decide(o, p, REBUILDER)
     from engines.free_agency_engine import accept_bar, counter_options
     assert status == "COUNTER" and counter == counter_options(o, p, REBUILDER, MARKET, accept_bar(p, False))[0]
+
+
+# ------------------------------------- facility personality sensitivities (P5-12) ----
+# docs/FOLLOW_UPS.md #43 / NFLPA_REPORT_CARD_PLAN §2.2: a veteran's (or LOYAL player's) family/travel weighting,
+# the high-ego -0.05 room penalty, and the Q2 refusal of an F-graded facility team. Every one is read from the
+# contract policy's persona view, and every one leaves the pre-P5 arithmetic untouched when it does not fire.
+from engines import free_agency_engine as fae                                          # noqa: E402
+from engines import report_card_engine as rce                                            # noqa: E402
+
+GOOD = {k: "A+" for k in rce.CATEGORIES}
+
+
+def ego_view(confidence=None, traits=(), pid=1):
+    """The core's contracts feature view with a real confidence slider (the ego input)."""
+    v = stored_view(traits, pid)
+    if confidence is not None:
+        v["sliders"] = {"confidence": confidence}
+    return v
+
+
+def stored_view(traits, pid=1):
+    return {"status": "stored", "origin": "generated", "sliders": {}, "traits": list(traits), "revision": 0,
+            "persona_id": f"p-{pid}", "catalogue_version": "c", "core_version": "v", "view_version": "views-v2"}
+
+
+def facility_team(fac=0.75, **grades):
+    """A team carrying the report card: the composite and the eight category grades (what a #debug/DB caller has)."""
+    g = dict(GOOD)
+    g.update(grades)
+    return dict(NEUTRAL_TEAM, facility_score=fac, facility_grades=g)
+
+
+def active(confidence=None, traits=(), mode="active", pid=1):
+    v = ego_view(confidence, traits, pid)
+    return v, {"view": v, "context": pctx(pid), "policy": cp.trial_config(mode=mode)}
+
+
+def score(p, team, view=None, policy=None, context=None, **offer_kw):
+    o = offer(p, **offer_kw)
+    return offer_utility(o, p, team, MARKET, view, contract_context=context, policy=policy)
+
+
+def test_facility_weights_upweight_family_and_travel_for_veterans_and_loyal_players():
+    assert fae.FAMILY_TRAVEL_W == 0.25
+    assert (fae.FACILITY_WEIGHTS_PERSONAL["team_travel"], fae.FACILITY_WEIGHTS_PERSONAL["family_treatment"]) == (0.25, 0.25)
+    assert sum(fae.FACILITY_WEIGHTS_PERSONAL.values()) == pytest.approx(1.0)
+    # the other six keep their ratios (2/3 of the baseline), so the composite stays a [0, 1] weighted mean
+    assert fae.FACILITY_WEIGHTS_PERSONAL["weight_room"] == pytest.approx(rce.FACILITY_WEIGHTS["weight_room"] * 2 / 3)
+    veteran, young, loyal = player(age=32), player(age=25), player(age=25)
+    assert fae.facility_weights(ego_view(5), veteran) == fae.FACILITY_WEIGHTS_PERSONAL
+    assert fae.facility_weights(ego_view(5, ["LOYAL"]), loyal) == fae.FACILITY_WEIGHTS_PERSONAL
+    assert fae.facility_weights(ego_view(5, ["MONEY_FIRST"]), young) == rce.FACILITY_WEIGHTS
+
+
+def test_veteran_family_travel_upweighting_moves_the_utility():
+    """A bad travel/family card: a veteran weighs it at 0.25 each, so the same offer scores lower for him."""
+    team = facility_team(0.75, team_travel="F-", family_treatment="F-")
+    vet, young = player(age=32), player(age=25)
+    view, inp = active(None, ())
+    vet_score = score(vet, team, inp["view"], inp["policy"], inp["context"])
+    young_score = score(young, team, inp["view"], inp["policy"], inp["context"])
+    plain_team = dict(NEUTRAL_TEAM, facility_score=0.75)                 # no grades: no sensitivity
+    vet_plain = score(vet, plain_team, inp["view"], inp["policy"], inp["context"])
+    # baseline composite 0.15+0.15+0.15+0.10+0+0+0.10+0.10 = 0.75; personalised 0.10*3 + 0.0667*3 = 0.50
+    assert vet_score["facility_sensitivity"]["weights_personalised"] is True
+    assert vet_score["facility_sensitivity"]["reasons"] == ["persona_veteran_family_travel"]
+    assert vet_score["facility_persona"] == pytest.approx(0.50, abs=1e-6)
+    assert vet_score["utility"] == pytest.approx(vet_plain["utility"] + 0.20 * 0.30 * (0.50 - 0.75), abs=1e-3)
+    assert vet_score["utility"] < young_score["utility"]
+    assert "facility_persona" not in young_score and "facility_sensitivity" not in young_score
+    # the LOYAL trait reaches the same weighting without the age
+    _view, loyal_inp = active(None, ["LOYAL"])
+    loyal = score(young, team, loyal_inp["view"], loyal_inp["policy"], loyal_inp["context"])
+    assert loyal["facility_sensitivity"]["reasons"] == ["persona_loyal_family_travel"]
+    assert loyal["facility_persona"] == pytest.approx(0.50, abs=1e-6)
+
+
+def test_high_ego_takes_a_flat_minus_point_zero_five_in_a_bad_room():
+    high = player(age=25)
+    team = facility_team(0.75, locker_room="D")            # "Locker Room ... grade D or below"
+    assert fae.persona_ego(ego_view(9)) == 90.0 and fae.high_ego(ego_view(9)) and not fae.high_ego(ego_view(8))
+    inp = active(9, ())[1]
+    penalised = score(high, team, inp["view"], inp["policy"], inp["context"])
+    plain = score(high, dict(NEUTRAL_TEAM, facility_score=0.75), inp["view"], inp["policy"], inp["context"])
+    assert fae.EGO_PENALTY == 0.05
+    assert penalised["facility_penalty"] == pytest.approx(-0.05)
+    assert penalised["facility_sensitivity"]["reasons"] == ["high_ego_room_penalty"]
+    assert penalised["utility"] == pytest.approx(plain["utility"] - 0.05, abs=1e-6)
+    # ego 80 is not high ego; a C- room is above the D-or-below line
+    assert "facility_penalty" not in score(high, team, *active(8, ())[1:])
+    assert "facility_penalty" not in score(high, facility_team(0.75, locker_room="C-"), *active(9, ())[1:])
+
+
+def test_q2_high_ego_refuses_an_f_graded_facility_team():
+    """The refusal wins over the money and over any counter, and it is recorded, never a silent drop."""
+    star = player(ovr=85, age=25)
+    team = facility_team(0.18, **{k: "F" for k in rce.CATEGORIES})       # score_to_grade(0.18) == "F"
+    view, inp = active(9, ())
+    o = offer(star, mult=2.0)                                            # a huge offer: money does not buy him
+    trace = {}
+    status, counter = acceptance({"offer": o, "team": team, "market": MARKET}, star, False,
+                                 persona=inp["view"], contract_context=inp["context"], policy=inp["policy"],
+                                 trace=trace)
+    assert (status, counter) == ("REJECT", None)
+    assert trace["refusal"] == "facility_f_high_ego"
+    assert trace["facility_sensitivity"]["refusal"] is True
+    # without the policy (or at ego 80) the same offer is not refused
+    assert acceptance({"offer": o, "team": team, "market": MARKET}, star, False)[0] == "ACCEPT"
+    _v, low = active(8, ())
+    assert acceptance({"offer": o, "team": team, "market": MARKET}, star, False, persona=low["view"],
+                      contract_context=low["context"], policy=low["policy"])[0] == "ACCEPT"
+
+
+def test_q2_refusal_is_recorded_on_the_wave_decision_and_he_signs_elsewhere():
+    star = player(pid=1, ovr=88, age=25)
+    bad = dict(offer(star, team_id=30, mult=2.0), team=facility_team(0.18, **{k: "F" for k in rce.CATEGORIES}),
+               market=MARKET)
+    good = dict(offer(star, team_id=31, mult=1.3), team=facility_team(0.95), market=MARKET)
+    view, inp = active(9, ())
+    out = run_wave([star], [bad, good], 1, "q2", contract_inputs={1: inp})
+    d = out[0]
+    assert d["status"] == "ACCEPT" and d["team_id"] == 31
+    assert d["refusals"] == [{"offer_index": 0, "team_id": 30, "reason": "facility_f_high_ego"}]
+    refused = [c for c in d["candidates"] if c["team_id"] == 30][0]
+    assert refused["status"] == "REJECT" and refused["trace"]["refusal"] == "facility_f_high_ego"
+    # a plain wave (no contract inputs) records no refusals and can sign the F team
+    plain = run_wave([star], [bad, good], 1, "q2")[0]
+    assert "refusals" not in plain
+
+
+def test_off_missing_profile_or_no_grades_is_byte_identical_to_today():
+    """The regression guard: nothing fires without an active policy, a stored profile, or both facility keys."""
+    p = player(age=32)
+    team = facility_team(0.75, team_travel="F-", family_treatment="F-", locker_room="D")
+    plain = score(p, team)
+    assert "facility_sensitivity" not in plain and plain["facility"] == pytest.approx(0.75)
+    # 1. policy off (the pre-P5 path): exactly the plain result
+    _view, off_inp = active(9, ["LOYAL"], mode="off")
+    assert score(p, team, off_inp["view"], off_inp["policy"], off_inp["context"]) == plain
+    # 2. no policy at all
+    assert score(p, team, ego_view(9, ["LOYAL"])) == plain
+    # 3. a persona with no profile (the core's explicit missing view) under an active policy
+    missing = dict(ego_view(9, ["LOYAL"]), status="missing")
+    _v, inp = active(9, ["LOYAL"])
+    with_missing = score(p, team, missing, inp["policy"], inp["context"])
+    without_grades = score(p, dict(NEUTRAL_TEAM, facility_score=0.75), missing, inp["policy"], inp["context"])
+    # the grades are an input, so the receipt fingerprint differs; every number is the same
+    assert with_missing.pop("policy_explanation").pop("fingerprint")
+    assert without_grades.pop("policy_explanation").pop("fingerprint")
+    assert with_missing == without_grades
+    # 4. grades but no composite score, or a composite but no grades: no sensitivity either
+    assert "facility_sensitivity" not in score(p, dict(NEUTRAL_TEAM, facility_grades=GOOD), inp["view"],
+                                               inp["policy"], inp["context"])
+    assert "facility_sensitivity" not in score(p, dict(NEUTRAL_TEAM, facility_score=0.75), inp["view"],
+                                               inp["policy"], inp["context"])
+    # 5. a neutral player (no ego, no loyalty, no veteran age) on a graded team: the baseline weights stand
+    _nv, neutral_inp = active(5, ["MONEY_FIRST"])
+    neutral = score(player(age=25), team, neutral_inp["view"], neutral_inp["policy"], neutral_inp["context"])
+    assert "facility_sensitivity" not in neutral and neutral["facility"] == pytest.approx(0.75)
+
+
+def test_shadow_records_the_sensitivities_without_changing_a_decision():
+    star = player(pid=1, ovr=88, age=32)
+    team = facility_team(0.75, team_travel="F-", family_treatment="F-", locker_room="D")
+    o = dict(offer(star, team_id=30, mult=1.3), team=team, market=MARKET)
+    view, inp = active(9, ["MONEY_FIRST"], mode="shadow")
+    shadow = run_wave([star], [o], 1, "sh", contract_inputs={1: inp})[0]
+    base = run_wave([star], [o], 1, "sh")[0]
+    assert (shadow["status"], shadow["utility"]) == (base["status"], base["utility"])
+    c = shadow["candidates"][0]
+    assert c["policy"]["applied"] is False and "refusals" not in shadow
+    # the shadow alternative is exactly what an active policy would have scored, sensitivities included
+    act = dict(inp, policy=cp.trial_config(mode="active"))
+    sh_score = score(star, team, inp["view"], inp["policy"], inp["context"])
+    act_score = score(star, team, act["view"], act["policy"], act["context"])
+    assert sh_score["utility"] == pytest.approx(act_score["base_utility"])
+    assert sh_score["policy_explanation"]["adjusted_utility"] == act_score["utility"]
+    assert act_score["utility"] < act_score["base_utility"]          # the sensitivities lower an active score
+    assert "facility_persona" in act_score and act_score["facility_penalty"] == pytest.approx(-0.05)

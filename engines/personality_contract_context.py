@@ -140,10 +140,11 @@ def evaluate_voluntary_contract(league, ctx, player, contract, *, contract_input
     depth = te.projected_depth(player, ctx)
     # facility_score rides along: free_agency_engine.offer_utility reads it for S_org, and dropping the key here
     # (the context from transactions_engine.contexts carries it) made the NFLPA facility modifier inert on this
-    # path.
+    # path. The per-category grades ride with it for the §2.2 personality sensitivities (P5-12): a veteran's
+    # family/travel weighting and a high-ego player's room penalty and F-grade refusal need the categories.
     team = {'team_id': ctx['team_id'], 'win_pct': ctx.get('win_pct'), 'popularity_index': ctx.get('popularity_index'),
             'direction': ctx.get('direction'), 'facility_score': ctx.get('facility_score'),
-            'projected_depth': {player['id']: depth}}
+            'facility_grades': ctx.get('facility_grades'), 'projected_depth': {player['id']: depth}}
     offer = {'team_id': ctx['team_id'], 'player_id': player['id'], 'years': int(contract['years']),
              'total_value': int(contract['total_value']), 'bonus': int(contract.get('bonus') or 0),
              'guaranteed': int(contract.get('guaranteed') or 0), 'projected_depth': depth}
