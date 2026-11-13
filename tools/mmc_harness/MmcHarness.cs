@@ -505,6 +505,8 @@ namespace MuHarness
             "  ebx-clone <project.fbproject> <source> <mu/research/destination>\n" +
             "  ebx-set <project.fbproject> <asset> <field.path[0].x> <value>\n" +
             "  ebx-set-batch <project.fbproject> <ops.tsv>   (lines: asset<TAB>path<TAB>value; one boot, one save)\n" +
+            "  duplicate-face <project.fbproject> <source-head-folder> <LastFirst_N>\n" +
+            "  export-mesh <mesh-asset> <out.fbx> [--single-lod] [--skeleton NAME] [--version 2012] [--units centimeters]\n" +
             "  export-mod <project.fbproject> <out.fbmod> --title T --author A --version V [--category C] [--description D] [--legacy]";
 
         internal static JObj Dispatch(string[] args)
@@ -517,7 +519,7 @@ namespace MuHarness
             for (int i = 1; i < args.Length; i++)
             {
                 var a = args[i];
-                if (a == "--raw" || a == "--rebuild" || a == "--legacy") { flags.Add(a); continue; }
+                if (a == "--raw" || a == "--rebuild" || a == "--legacy" || a == "--single-lod") { flags.Add(a); continue; }
                 if (a.StartsWith("--") && a.Length > 2)
                 {
                     if (i + 1 >= args.Length) throw new HarnessException("missing value for " + a);
@@ -540,6 +542,8 @@ namespace MuHarness
                 case "ebx-clone": Need(pos, 3, "ebx-clone <project> <source> <mu/research/destination>"); return EbxClone(pos[0], pos[1], pos[2]);
                 case "ebx-set": Need(pos, 4, "ebx-set <project> <asset> <path> <value>"); return EbxSet(pos[0], pos[1], pos[2], pos[3]);
                 case "ebx-set-batch": Need(pos, 2, "ebx-set-batch <project> <ops.tsv>"); return EbxSetBatch(pos[0], pos[1]);
+                case "duplicate-face": Need(pos, 3, "duplicate-face <project> <source-head-folder> <LastFirst_N>"); return FaceDuplicate.Run(pos[0], pos[1], pos[2]);
+                case "export-mesh": Need(pos, 2, "export-mesh <mesh-asset> <out.fbx>"); return MeshExport.Run(pos[0], pos[1], flags.Contains("--single-lod"), opts);
                 case "export-mod":
                     Need(pos, 2, "export-mod <project> <out.fbmod> --title T --author A --version V");
                     foreach (var k in new[] { "title", "author", "version" })
@@ -1634,6 +1638,609 @@ namespace MuHarness
             if (t == typeof(Guid)) return Guid.Parse(s);
             if (t.IsPrimitive) return System.Convert.ChangeType(s.StartsWith("0x") ? (object)System.Convert.ToUInt64(s.Substring(2), 16) : s, t, inv);
             throw new HarnessException("can't set a " + t.Name + " field from a string (point the path at one of its members)");
+        }
+    }
+
+    // ------------------------------------------------------------------ MMC plugin reflection
+
+    /// <summary>
+    /// MMC's plugin DLLs are not compile-time references (build.sh's reference list is fixed), so
+    /// DuplicationPlugin and MeshSetPlugin are loaded by name through Program's AssemblyResolve and
+    /// their members are reached by reflection. Types are matched on the simple name because the
+    /// plugin nests them inside its main class (DuplicationPlugin.DuplicationTool+MeshExtension).
+    /// </summary>
+    static class Plugins
+    {
+        static readonly Dictionary<string, Assembly> assemblies = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, Type> types = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase);
+
+        internal static Assembly Load(string name)
+        {
+            Assembly a;
+            if (assemblies.TryGetValue(name, out a)) return a;
+            foreach (var la in AppDomain.CurrentDomain.GetAssemblies())
+                if (string.Equals(la.GetName().Name, name, StringComparison.OrdinalIgnoreCase)) { assemblies[name] = la; return la; }
+            try { a = Assembly.Load(new AssemblyName(name)); }
+            catch (Exception) { a = null; }
+            if (a == null)
+            {
+                var p = Path.Combine(Program.EditorDir, "Plugins", name + ".dll");
+                if (!File.Exists(p)) throw new HarnessException("MMC plugin not found: " + p + " (check MU_MMC_EDITOR_DIR)");
+                a = Assembly.LoadFrom(p);
+            }
+            assemblies[name] = a;
+            return a;
+        }
+
+        internal static Type FindType(string dll, string simpleName)
+        {
+            var key = dll + "!" + simpleName;
+            Type t;
+            if (types.TryGetValue(key, out t)) return t;
+            Type[] all;
+            try { all = Load(dll).GetTypes(); }
+            catch (ReflectionTypeLoadException ex) { all = ex.Types.Where(x => x != null).ToArray(); }
+            t = all.FirstOrDefault(x => x.Name == simpleName);
+            if (t == null) throw new HarnessException(dll + " has no type " + simpleName + " (the MMC editor version changed)");
+            types[key] = t;
+            return t;
+        }
+
+        internal static MethodInfo Method(Type t, string name, int paramCount)
+        {
+            var m = t.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance)
+                .FirstOrDefault(x => x.Name == name && x.GetParameters().Length == paramCount);
+            if (m == null)
+                throw new HarnessException(t.FullName + " has no " + name + " with " + paramCount + " parameter(s) (the MMC editor version changed)");
+            return m;
+        }
+
+        /// <summary>A receiver for an instance member: a constructor when the type has one an
+        /// uninitialized object when it does not (it is only a receiver, its fields are not read).</summary>
+        internal static object Make(Type t)
+        {
+            try { return Activator.CreateInstance(t, true); }
+            catch (Exception) { return FormatterServices.GetUninitializedObject(t); }
+        }
+
+        internal static object Invoke(MethodInfo m, object target, params object[] args)
+        {
+            try { return m.Invoke(target, args); }
+            catch (TargetInvocationException ex)
+            {
+                var inner = ex.InnerException == null ? ex : ex.InnerException;
+                throw new HarnessException(m.DeclaringType.Name + "." + m.Name + " failed: " + inner.GetType().Name + ": " + inner.Message);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ duplicate-face
+
+    /// <summary>
+    /// Duplicates one shipped player-head folder into a new asset, the way MMC Editor's Duplication
+    /// plugin does (MOD_REVERSE_ENGINEERING §5, CYBERFACE_TIER_T_PLAN §2.5). The plugin's own
+    /// Duplicate Face item is a menu command that opens a WPF window (DuplicateFaceWindow), so this
+    /// repeats what it drives: duplicate every ebx in the head folder with the matching per-type
+    /// extension (MeshExtension, TextureExtension, ...) or DuplicationTool's public static, copy any
+    /// resource those did not cover with DuplicateRes, point the copies' name strings at the new
+    /// names, and add the duplicate to content/common/logic/bundlereftables/playerhead_brt
+    /// (AddToBRT). The two shipped cyberfaces (PC_MODS/CYBERFACES) are the reference for the
+    /// contents: mesh ebx and MeshSet res, _color/_normal/_tipcolor/_rootcolor textures, strand hair
+    /// ebx, and the merged playerhead_brt res.
+    /// </summary>
+    static class FaceDuplicate
+    {
+        static readonly System.Text.RegularExpressions.Regex NameShape =
+            new System.Text.RegularExpressions.Regex("^[A-Za-z]+_[0-9]+$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        /// <summary>Per-type extensions on DuplicationTool, by simple type name.</summary>
+        static readonly string[] ExtensionNames = {
+            "MeshExtension", "TextureExtension", "ObjectVariationExtension", "BlueprintBundleExtension",
+            "AtlasTextureExtension", "ClothExtension", "MovieTexture2AssetExtension", "NewWaveExtension" };
+
+        /// <summary>Fallback map when an extension's AssetType property cannot be read headless.</summary>
+        static readonly Dictionary<string, string> KnownExtensions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+            { "MeshAsset", "MeshExtension" }, { "TextureAsset", "TextureExtension" },
+            { "ObjectVariation", "ObjectVariationExtension" }, { "BlueprintBundle", "BlueprintBundleExtension" },
+            { "AtlasTextureAsset", "AtlasTextureExtension" }, { "ClothAsset", "ClothExtension" },
+            { "MovieTexture2Asset", "MovieTexture2AssetExtension" }, { "NewWaveAsset", "NewWaveExtension" } };
+
+        static Dictionary<string, Type> byAssetType;
+        static readonly Dictionary<Type, object> receivers = new Dictionary<Type, object>();
+        static object toolReceiver;
+
+        internal static JObj Run(string projectPath, string source, string newName)
+        {
+            if (string.IsNullOrEmpty(newName) || !NameShape.IsMatch(newName))
+                throw new HarnessException("new name must be letters, an underscore and digits (the LastFirst_<n> shape, e.g. ManningArch_12001), not '" + newName + "'");
+            var newBase = newName.ToLowerInvariant();
+
+            Boot.Start();
+            Boot.RequireInitfs();
+            var project = Projects.Open(projectPath);
+
+            string baseName;
+            var folder = ResolveFolder(source, out baseName);
+            var dest = DestinationFolder(folder, baseName, newBase);
+            if (string.Equals(dest, folder, StringComparison.OrdinalIgnoreCase))
+                throw new HarnessException("the new name resolves to the source folder itself: " + folder);
+
+            List<EbxAssetEntry> srcEbx, dstEbx;
+            List<ResAssetEntry> srcRes, dstRes;
+            Scan(folder, dest, out srcEbx, out dstEbx, out srcRes, out dstRes);
+            if (dstEbx.Count + dstRes.Count > 0)
+                throw new HarnessException("destination already exists: " + dest + " (" + (dstEbx.Count + dstRes.Count) + " entries)");
+            if (srcEbx.Count == 0) throw new HarnessException("source face has no ebx assets: " + folder);
+
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in srcEbx)
+            {
+                var target = dest + "/" + newBase + Suffix(entry.Name, folder, baseName);
+                var added = DuplicateEbx(entry, target);
+                map[entry.Name] = added == null || added.Name == null ? target : added.Name;
+            }
+
+            // Resources: a per-type extension copies the ones its asset owns (MeshSet, Texture and
+            // their chunks); anything the destination still lacks is copied explicitly.
+            var haveRes = new HashSet<string>(dstRes.Select(e => e.Name), StringComparer.OrdinalIgnoreCase);
+            foreach (var e in ResChildren(dest)) haveRes.Add(e.Name);
+            int resCopied = 0;
+            foreach (var entry in srcRes)
+            {
+                var target = dest + "/" + newBase + Suffix(entry.Name, folder, baseName);
+                if (haveRes.Contains(target)) continue;
+                Console.Error.WriteLine("harness: duplicate-face res " + entry.Name + " -> " + target);
+                ToolCall("DuplicateRes", entry, target, entry.ResType);
+                haveRes.Add(target);
+                resCopied++;
+            }
+
+            // Name strings: full asset names first, then the folder, then the bare head name, so a
+            // path keeps its own suffix instead of gaining the old one after the new folder.
+            var pairs = new List<KeyValuePair<string, string>>();
+            foreach (var kv in map) pairs.Add(new KeyValuePair<string, string>(kv.Key, kv.Value));
+            pairs.Sort((a, b) => b.Key.Length.CompareTo(a.Key.Length));
+            pairs.Add(new KeyValuePair<string, string>(folder, dest));
+            pairs.Add(new KeyValuePair<string, string>(baseName, newBase));
+            var rewriter = new StringReferences(pairs);
+            foreach (var name in map.Values.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var entry = Boot.Am.GetEbxEntry(name);
+                if (entry == null) continue;
+                var asset = Boot.Am.GetEbx(entry, false);
+                if (rewriter.Rewrite(asset) == 0) continue;
+                asset.Update();
+                if (!entry.IsAdded) Boot.Am.ModifyEbx(entry.Name, asset);
+            }
+
+            var oldMesh = Boot.Am.GetEbxEntry(folder + "/" + baseName + "_mesh");
+            var newMesh = Boot.Am.GetEbxEntry(dest + "/" + newBase + "_mesh");
+            if (oldMesh == null || newMesh == null)
+                throw new HarnessException("no mesh asset after duplication (" + dest + "/" + newBase + "_mesh); a player head's mesh must be <name>_mesh");
+            ToolCall("AddToBRT", newMesh, oldMesh);
+            var brtUpdated = true;
+
+            string sbdNote = null;
+            bool sbd = false;
+            try { sbd = UpdateSbd(dest, newBase, out sbdNote); }
+            catch (Exception ex) { sbdNote = "UpdateSBDTextures not run: " + ex.GetBaseException().Message; }
+
+            Projects.Save(project, projectPath);
+
+            var resources = new List<object>();
+            foreach (var e in EbxChildren(dest)) resources.Add(new JObj().Set("type", e.Type).Set("name", e.Name));
+            foreach (var e in ResChildren(dest)) resources.Add(new JObj().Set("type", e.Type).Set("name", e.Name));
+
+            var r = new JObj().Set("ok", true)
+                .Set("source", folder).Set("new_asset", newBase).Set("folder", dest)
+                .Set("resources", resources).Set("resource_count", resources.Count)
+                .Set("brt_updated", brtUpdated).Set("sbd_updated", sbd)
+                .Set("references_rewritten", rewriter.Count).Set("resources_copied", resCopied)
+                .Set("project", projectPath).Set("modified_assets", Boot.Am.GetModifiedCount());
+            if (sbdNote != null) r.Set("sbd_note", sbdNote);
+            return r;
+        }
+
+        // ---- duplication
+
+        static EbxAssetEntry DuplicateEbx(EbxAssetEntry entry, string target)
+        {
+            // newType is null: the copy keeps the source's own type. The parameter is the window's
+            // "duplicate as" class selector; a name duplicate never changes type.
+            var ext = ExtensionFor(entry.Type);
+            if (ext != null)
+            {
+                var m = ext.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance)
+                    .FirstOrDefault(x => x.Name == "DuplicateAsset" && x.GetParameters().Length == 4);
+                if (m != null)
+                {
+                    Console.Error.WriteLine("harness: duplicate-face " + entry.Name + " -> " + target + " (" + ext.Name + ")");
+                    return (EbxAssetEntry)Plugins.Invoke(m, m.IsStatic ? null : Receiver(ext), entry, target, true, null);
+                }
+            }
+            Console.Error.WriteLine("harness: duplicate-face " + entry.Name + " -> " + target + " (DuplicationTool.DuplicateAsset)");
+            return (EbxAssetEntry)ToolCall("DuplicateAsset", entry, target, null);
+        }
+
+        static Type ExtensionFor(string assetType)
+        {
+            if (byAssetType == null)
+            {
+                byAssetType = new Dictionary<string, Type>(StringComparer.OrdinalIgnoreCase);
+                foreach (var name in ExtensionNames)
+                {
+                    Type t;
+                    try { t = Plugins.FindType("DuplicationPlugin", name); }
+                    catch (HarnessException) { continue; }
+                    var p = t.GetProperty("AssetType", BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
+                    if (p == null || p.PropertyType != typeof(string) || p.GetGetMethod() == null) continue;
+                    string handled = null;
+                    try { handled = p.GetValue(p.GetGetMethod().IsStatic ? null : Receiver(t), null) as string; }
+                    catch (Exception ex) { Console.Error.WriteLine("harness: " + t.Name + ".AssetType unreadable: " + ex.GetBaseException().Message); }
+                    if (!string.IsNullOrEmpty(handled)) byAssetType[handled] = t;
+                }
+                foreach (var kv in KnownExtensions)
+                {
+                    if (byAssetType.ContainsKey(kv.Key)) continue;
+                    try { byAssetType[kv.Key] = Plugins.FindType("DuplicationPlugin", kv.Value); }
+                    catch (HarnessException) { }
+                }
+            }
+            Type hit;
+            return assetType != null && byAssetType.TryGetValue(assetType, out hit) ? hit : null;
+        }
+
+        static object Receiver(Type t)
+        {
+            lock (receivers)
+            {
+                object o;
+                if (receivers.TryGetValue(t, out o)) return o;
+                o = Plugins.Make(t);
+                receivers[t] = o;
+                return o;
+            }
+        }
+
+        static object ToolCall(string name, params object[] args)
+        {
+            var tool = Plugins.FindType("DuplicationPlugin", "DuplicationTool");
+            var m = Plugins.Method(tool, name, args.Length);
+            if (m.IsStatic) return Plugins.Invoke(m, null, args);
+            if (toolReceiver == null) toolReceiver = Plugins.Make(tool);
+            return Plugins.Invoke(m, toolReceiver, args);
+        }
+
+        /// <summary>
+        /// DuplicatePlayerFaceMenuExtension.UpdateSBDTextures, the plugin's own post-duplicate fix-up.
+        /// Its behaviour is not documented (the face routine is a window command), so it only runs
+        /// when the AssetManager hands out an entry of the collection's own type; otherwise the note
+        /// says so and the duplicated resources stand as they are.
+        /// </summary>
+        static bool UpdateSbd(string dest, string newBase, out string note)
+        {
+            note = null;
+            Type ext;
+            try { ext = Plugins.FindType("DuplicationPlugin", "DuplicatePlayerFaceMenuExtension"); }
+            catch (HarnessException ex) { note = ex.Message; return false; }
+            var m = ext.GetMethods(BindingFlags.Public | BindingFlags.Instance)
+                .FirstOrDefault(x => x.Name == "UpdateSBDTextures" && x.GetParameters().Length == 2);
+            if (m == null) { note = "UpdateSBDTextures not found on DuplicatePlayerFaceMenuExtension"; return false; }
+            var ps = m.GetParameters();
+            if (!ps[0].ParameterType.IsGenericType || !ps[1].ParameterType.IsGenericType)
+            {
+                note = "UpdateSBDTextures signature changed: " + ps[0].ParameterType.Name + ", " + ps[1].ParameterType.Name;
+                return false;
+            }
+            var meshType = ps[0].ParameterType.GetGenericArguments()[0];
+            var meshes = (IList)Activator.CreateInstance(ps[0].ParameterType);
+            var mesh = Boot.Am.GetResEntry(dest + "/" + newBase + "_mesh");
+            if (mesh != null && meshType.IsInstanceOfType(mesh)) meshes.Add(mesh);
+            if (meshes.Count == 0)
+            {
+                note = "no " + meshType.Name + " for the duplicate (the headless AssetManager does not hand one out); the duplicated resources were kept as they are";
+                return false;
+            }
+            var pairs = (IDictionary)Activator.CreateInstance(ps[1].ParameterType);
+            Plugins.Invoke(m, Plugins.Make(ext), meshes, pairs);
+            return true;
+        }
+
+        // ---- names and folders
+
+        static string Norm(string assetName) { return assetName.Replace('\\', '/').Trim().TrimStart('/'); }
+
+        static string Leaf(string path) { return path.Substring(path.LastIndexOf('/') + 1); }
+
+        static string Parent(string path) { return path.Substring(0, path.Length - Leaf(path).Length - 1); }
+
+        static bool IsChild(string name, string folder)
+        {
+            if (name == null) return false;
+            if (!name.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase)) return false;
+            return name.IndexOf('/', folder.Length + 1) < 0;
+        }
+
+        static List<EbxAssetEntry> EbxChildren(string folder)
+        {
+            var list = new List<EbxAssetEntry>();
+            foreach (var e in Boot.Am.EnumerateEbx("", false, false, true, ""))
+                if (IsChild(e.Name, folder)) list.Add(e);
+            return list;
+        }
+
+        static List<ResAssetEntry> ResChildren(string folder)
+        {
+            var list = new List<ResAssetEntry>();
+            foreach (var e in Boot.Am.EnumerateRes(0, false, ""))
+                if (IsChild(e.Name, folder)) list.Add(e);
+            return list;
+        }
+
+        /// <summary>One ebx pass and one res pass collect the source folder and check the destination.</summary>
+        static void Scan(string folder, string dest, out List<EbxAssetEntry> srcEbx, out List<EbxAssetEntry> dstEbx,
+            out List<ResAssetEntry> srcRes, out List<ResAssetEntry> dstRes)
+        {
+            srcEbx = new List<EbxAssetEntry>(); dstEbx = new List<EbxAssetEntry>();
+            srcRes = new List<ResAssetEntry>(); dstRes = new List<ResAssetEntry>();
+            foreach (var e in Boot.Am.EnumerateEbx("", false, false, true, ""))
+            {
+                if (IsChild(e.Name, folder)) srcEbx.Add(e);
+                else if (IsChild(e.Name, dest)) dstEbx.Add(e);
+            }
+            foreach (var e in Boot.Am.EnumerateRes(0, false, ""))
+            {
+                if (IsChild(e.Name, folder)) srcRes.Add(e);
+                else if (IsChild(e.Name, dest)) dstRes.Add(e);
+            }
+        }
+
+        /// <summary>
+        /// The source may be the head folder (.../players/f/folesnick_11214), one of its assets, or
+        /// the bare head name (folesnick_11214); the folder is the directory whose leaf name is the
+        /// head name and which holds &lt;name&gt;_mesh.
+        /// </summary>
+        static string ResolveFolder(string source, out string baseName)
+        {
+            var s = Norm(source).TrimEnd('/');
+            baseName = null;
+            if (s.Length == 0) throw new HarnessException("source face is empty");
+            if (s.IndexOf('/') >= 0)
+            {
+                var entry = Boot.Am.GetEbxEntry(s);
+                if (entry != null && entry.Name.IndexOf('/') >= 0)
+                {
+                    var folder = Parent(entry.Name);
+                    baseName = Leaf(folder);
+                    return folder;
+                }
+                var leaf = Leaf(s);
+                if (Boot.Am.GetEbxEntry(s + "/" + leaf + "_mesh") != null) { baseName = leaf; return s; }
+            }
+            var token = Leaf(s);
+            foreach (var e in Boot.Am.EnumerateEbx("", false, false, true, ""))
+            {
+                if (e.Name == null || e.Name.IndexOf('/') < 0) continue;
+                var folder = Parent(e.Name);
+                var head = Leaf(folder);
+                if (!string.Equals(head, token, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.Equals(Leaf(e.Name), head + "_mesh", StringComparison.OrdinalIgnoreCase)) continue;
+                baseName = head;
+                return folder;
+            }
+            throw new HarnessException("source face not found: " + source
+                + " (pass the head folder, e.g. content/characters/player/players/f/folesnick_11214, or its <name>_mesh asset)");
+        }
+
+        static string DestinationFolder(string folder, string baseName, string newBase)
+        {
+            var headParent = Parent(folder);   // .../players/<letter>
+            if (string.Equals(Leaf(headParent), baseName.Substring(0, 1), StringComparison.OrdinalIgnoreCase))
+                headParent = Parent(headParent);   // .../players
+            return headParent + "/" + newBase.Substring(0, 1) + "/" + newBase;
+        }
+
+        static string Suffix(string name, string folder, string baseName)
+        {
+            var leaf = name.Substring(folder.Length + 1);
+            if (!leaf.StartsWith(baseName, StringComparison.OrdinalIgnoreCase))
+                throw new HarnessException("asset " + name + " does not start with the head's name " + baseName + "; this head layout is not supported");
+            return leaf.Substring(baseName.Length);
+        }
+    }
+
+    /// <summary>
+    /// Rewrites the asset-name strings a duplicated ebx carries (CString and string properties,
+    /// ResourceRef names) from the old names to the new ones, in place. Full asset names are
+    /// replaced before the folder and the bare head name, so a path keeps its own suffix.
+    /// </summary>
+    class StringReferences
+    {
+        readonly List<KeyValuePair<string, string>> pairs;
+        readonly HashSet<object> seen = new HashSet<object>(new RefEq());
+        int count;
+        const int MaxDepth = 32;
+
+        class RefEq : IEqualityComparer<object>
+        {
+            public new bool Equals(object a, object b) { return ReferenceEquals(a, b); }
+            public int GetHashCode(object o) { return RuntimeHelpers.GetHashCode(o); }
+        }
+
+        internal StringReferences(List<KeyValuePair<string, string>> pairs) { this.pairs = pairs; }
+
+        internal int Count { get { return count; } }
+
+        internal int Rewrite(EbxAsset asset) { Walk(asset.RootObject, 0); return count; }
+
+        static bool Leafish(Type t)
+        {
+            return t.IsPrimitive || t.IsEnum || t == typeof(string) || t == typeof(Guid) || t == typeof(decimal) || t.Name == "CString";
+        }
+
+        void Walk(object o, int depth)
+        {
+            if (o == null || depth > MaxDepth) return;
+            var t = o.GetType();
+            if (Leafish(t)) return;
+            if (!t.IsValueType && !seen.Add(o)) return;
+            var list = o as IList;
+            if (list != null)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var replacement = Changed(list[i]);
+                    if (replacement != null) list[i] = replacement;
+                    else Walk(list[i], depth + 1);
+                }
+                return;
+            }
+            foreach (var p in EbxReflect.Fields(t))
+            {
+                if (!p.CanRead || p.GetIndexParameters().Length > 0) continue;
+                object v;
+                try { v = p.GetValue(o, null); } catch { continue; }
+                var replacement = Changed(v);
+                if (replacement != null) { if (p.CanWrite) { try { p.SetValue(o, replacement, null); } catch { } } continue; }
+                if (v == null) continue;
+                var vt = v.GetType();
+                if (vt.IsValueType && !Leafish(vt))
+                {
+                    int before = count;
+                    Walk(v, depth + 1);
+                    if (count != before && p.CanWrite) { try { p.SetValue(o, v, null); } catch { } }
+                    continue;
+                }
+                Walk(v, depth + 1);
+            }
+        }
+
+        /// <summary>The rewritten value, or null when the value is not a name string or is unchanged.</summary>
+        object Changed(object v)
+        {
+            if (v == null) return null;
+            var t = v.GetType();
+            if (t == typeof(string))
+            {
+                var s = (string)v;
+                var r = RewriteText(s);
+                return string.Equals(r, s, StringComparison.Ordinal) ? null : (object)r;
+            }
+            if (t.Name == "CString")
+            {
+                var s = v.ToString();
+                var r = RewriteText(s);
+                return string.Equals(r, s, StringComparison.Ordinal) ? null : Activator.CreateInstance(t, r);
+            }
+            if (t.Name == "ResourceRef")
+            {
+                var p = t.GetProperty("Name", BindingFlags.Public | BindingFlags.Instance);
+                if (p == null || p.PropertyType != typeof(string) || !p.CanRead || !p.CanWrite) return null;
+                var s = (string)p.GetValue(v, null);
+                if (s == null) return null;
+                var r = RewriteText(s);
+                if (string.Equals(r, s, StringComparison.Ordinal)) return null;
+                p.SetValue(v, r, null);
+                return v;
+            }
+            return null;
+        }
+
+        string RewriteText(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return s;
+            var r = s;
+            foreach (var p in pairs)
+            {
+                if (p.Key.Length == 0) continue;
+                r = Replace(r, p.Key, p.Value);
+            }
+            if (!string.Equals(r, s, StringComparison.Ordinal)) count++;
+            return r;
+        }
+
+        static string Replace(string text, string oldValue, string newValue)
+        {
+            int at = text.IndexOf(oldValue, StringComparison.OrdinalIgnoreCase);
+            if (at < 0) return text;
+            var sb = new StringBuilder(text.Length + 16);
+            int from = 0;
+            while (at >= 0)
+            {
+                sb.Append(text, from, at - from).Append(newValue);
+                from = at + oldValue.Length;
+                at = text.IndexOf(oldValue, from, StringComparison.OrdinalIgnoreCase);
+            }
+            sb.Append(text, from, text.Length - from);
+            return sb.ToString();
+        }
+    }
+
+    // ------------------------------------------------------------------ export-mesh
+
+    /// <summary>
+    /// MeshSetPlugin.FBXExporter.ExportFBX (the editor's Mesh Export), headless: the base head's own
+    /// mesh, for the preview renders in CYBERFACE_TIER_T_PLAN §2.8. The exporter takes a
+    /// FrostyTaskWindow for progress; the harness has a WPF Application but no window, so it is given
+    /// null first and an uninitialized FrostyTaskWindow (whose Update only sets two fields) when that
+    /// fails. A missing or empty output file is an error: the command never reports ok for a file
+    /// that was not written.
+    /// </summary>
+    static class MeshExport
+    {
+        internal static JObj Run(string asset, string outPath, bool singleLod, Dictionary<string, string> opts)
+        {
+            var name = asset.Replace('\\', '/').Trim().TrimStart('/');
+            var version = opts.ContainsKey("version") ? opts["version"] : "2012";
+            var units = opts.ContainsKey("units") ? opts["units"] : "centimeters";
+            var skeleton = opts.ContainsKey("skeleton") ? opts["skeleton"] : "";
+            const string fileType = "binary";
+            var ext = Path.GetExtension(outPath).ToLowerInvariant();
+            if (ext != ".fbx") throw new HarnessException("export-mesh writes .fbx, not " + ext);
+
+            Boot.Start();
+            Boot.RequireInitfs();
+            var entry = Boot.Am.GetEbxEntry(name);
+            if (entry == null) throw new HarnessException("no ebx asset named " + asset);
+            if (entry.Type == null || entry.Type.IndexOf("Mesh", StringComparison.OrdinalIgnoreCase) < 0)
+                throw new HarnessException(entry.Name + " is a " + entry.Type + ", not a mesh");
+            var mesh = Boot.Am.GetEbx(entry, false);
+
+            var dir = Path.GetDirectoryName(Path.GetFullPath(outPath));
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            if (File.Exists(outPath)) File.Delete(outPath);
+
+            var exporterType = Plugins.FindType("MeshSetPlugin", "FBXExporter");
+            var export = Plugins.Method(exporterType, "ExportFBX", 9);
+            var errors = new List<string>();
+            foreach (var task in new object[] { null, FormatterServices.GetUninitializedObject(typeof(Frosty.Core.Windows.FrostyTaskWindow)) })
+            {
+                object exporter;
+                try { exporter = Activator.CreateInstance(exporterType, new[] { task }); }
+                catch (Exception ex) { errors.Add("construct: " + Msg(ex)); continue; }
+                try
+                {
+                    Plugins.Invoke(export, exporter, mesh, outPath, version, units, true, singleLod, skeleton, fileType, null);
+                    if (!File.Exists(outPath)) throw new HarnessException("FBXExporter wrote nothing to " + outPath);
+                    var bytes = new FileInfo(outPath).Length;
+                    if (bytes == 0) throw new HarnessException("FBXExporter wrote an empty file: " + outPath);
+                    return new JObj().Set("ok", true).Set("asset", entry.Name).Set("out", outPath).Set("bytes", bytes)
+                        .Set("single_lod", singleLod).Set("version", version).Set("units", units)
+                        .Set("skeleton", skeleton).Set("file_type", fileType).Set("flatten_hierarchy", true);
+                }
+                catch (Exception ex)
+                {
+                    errors.Add((task == null ? "null task: " : "task window: ") + Msg(ex));
+                    try { if (File.Exists(outPath)) File.Delete(outPath); } catch { }
+                }
+            }
+            throw new HarnessException("FBXExporter failed headless (" + string.Join(" | ", errors.ToArray()) + "); the editor's Mesh Export window is the fallback");
+        }
+
+        static string Msg(Exception e)
+        {
+            if (e is TargetInvocationException && e.InnerException != null) e = e.InnerException;
+            return e.GetType().Name + ": " + e.Message;
         }
     }
 }
