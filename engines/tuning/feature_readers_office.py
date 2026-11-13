@@ -430,6 +430,7 @@ def read_contracts_ambition(cur, ctx):
     """contracts_ambition: the season's contract counterfactual, tagged with D1 (module docstring)."""
     season = _season(ctx)
     metrics, counts, sources, incomplete = _contract_rollup(cur, season)
+    metrics.append(_shared_receipt_metric("contracts_ambition", "ambition_share"))
     metrics.append(_decision_band_metric(ctx, "contracts_ambition", "D1", "FA"))
     metrics.append(_metric("ambition_share", "adjusted offers above the baseline bar",
                            _ambition_share(counts),
@@ -445,6 +446,7 @@ def read_contracts_relationships(cur, ctx):
     """contracts_relationships: the same counterfactual read as the relationship family, tagged with D1."""
     season = _season(ctx)
     metrics, counts, sources, incomplete = _contract_rollup(cur, season)
+    metrics.append(_shared_receipt_metric("contracts_relationships", "counter_share"))
     metrics.append(_decision_band_metric(ctx, "contracts_relationships", "D1", "FA"))
     metrics.append(_metric("counter_share", "adjusted counters and rejects",
                            _counter_share(counts),
@@ -459,8 +461,19 @@ def read_contracts_relationships(cur, ctx):
 def _contract_reasons():
     return ["both contract families are recorded in one feature='contracts' personality receipt, so this section "
             "reports the combined counterfactual (P5 §2.2)",
+            "the two contract sections are told apart by their own framing metric and share (ambition_share vs "
+            "counter_share); the shared receipt is not duplicated evidence",
             "A5 (team_movement) stays the league-health gate; the external FA-dollar band is D1 option A "
             "('not scorable in P5')"]
+
+
+def _shared_receipt_metric(feature, share_key):
+    """Names the single `feature='contracts'` receipt and this section's framing, so the two contract sections can
+    be told apart even though they read the same rows (audit Q5; declared deviation 2)."""
+    return _metric("shared_receipt", "shared contract receipt", {
+        "receipt": "contracts", "feature": feature, "framing": share_key.split("_")[0]},
+        note="contracts_ambition and contracts_relationships are two readings of the one feature='contracts' "
+             "league-office receipt: this section's own number is " + share_key)
 
 
 def _ambition_share(counts):
@@ -813,9 +826,13 @@ def read_retirement(cur, ctx):
     if receipts and not with_baseline:
         reasons.append("the receipts carry no baseline: there is no keep/retire flip to report this season")
     incomplete = None
-    if not receipts and not observed:
-        incomplete = (f"no retirement evidence for season {season}: no feature='retirement' personality receipt "
-                      f"and no player_retirements row")
+    if not receipts:
+        # A zero-receipt season has no counterfactual evidence at all: INCOMPLETE, never a telemetry-only
+        # REPORT_ONLY that the overall verdict can read as complete (audit F3). `player_retirements` rows are the
+        # league's own outcome, not the feature's evidence, so they do not clear the gap.
+        incomplete = (f"no retirement evidence for season {season}: no feature='retirement' personality receipt in "
+                      f"the season's WRITTEN league_office_runs ({len(observed)} player_retirements row(s) are the "
+                      f"league's own outcome, not the counterfactual)")
     return _section("retirement", ctx, metrics, reasons=reasons, sources=sources, incomplete=incomplete)
 
 
@@ -932,9 +949,11 @@ def read_development_opportunity(cur, ctx):
     if receipts and not complete:
         reasons.append("the counterfactual exists but the realized snap share could not be read")
     incomplete = None
-    if not receipts and not shares:
-        incomplete = (f"no development_opportunity evidence for season {season}: no chart receipts and no "
-                      f"season_stat_general rows")
+    if not receipts or not charts:
+        # No chart receipt means no counterfactual to compare the realized snaps against: INCOMPLETE (audit F3).
+        incomplete = (f"no development_opportunity evidence for season {season}: "
+                      f"{len(receipts)} feature='development_opportunity' chart receipt(s) in the season's WRITTEN "
+                      f"league_office_runs (what='chart:<team_id>')")
     return _section("development_opportunity", ctx, metrics, reasons=reasons, sources=sources,
                     incomplete=incomplete)
 

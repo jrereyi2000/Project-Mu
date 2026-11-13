@@ -268,6 +268,8 @@ def test_a_normal_week_starts_the_press_conferences(tmp_path, monkeypatch):
 # -------------------------------------------------------------------------- weekly_capture gm=False ---
 def test_run_weekly_engines_gm_false_skips_the_gm_step(monkeypatch):
     patchers, called = {}, {}
+    # `step_media_voters` is in this list explicitly (audit F9 follow-up): it opens its own connection, so if it
+    # is not stubbed the call reaches the real driver and only the conftest live-DB guard stops it.
     for name in ("step_engines", "step_gm", "step_inbox", "step_scouting", "step_season_archive",
                  "step_gm_hot_seat", "step_coach_hot_seat", "step_media_voters"):
         patchers[name] = mock.patch.object(weekly_capture, name)

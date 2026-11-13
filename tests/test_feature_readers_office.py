@@ -158,6 +158,19 @@ def test_contracts_relationships_shares_the_rollup_and_tags_d1():
     assert "not scorable in P5 (D1)" in metric(section, "d1_band")["value"]
 
 
+def test_the_two_contract_sections_name_the_shared_receipt_and_their_own_framing():
+    db = Database(lo_runs=[lo_run(1, "FREE_AGENCY", 1, [contract_receipt()],
+                                  {"contracts_ambition": "shadow", "contracts_relationships": "shadow"})])
+    ambition = read(db, "contracts_ambition")
+    relationships = read(db, "contracts_relationships")
+    assert metric(ambition, "shared_receipt")["value"] == {"receipt": "contracts", "feature": "contracts_ambition",
+                                                           "framing": "ambition"}
+    assert metric(relationships, "shared_receipt")["value"] == {
+        "receipt": "contracts", "feature": "contracts_relationships", "framing": "counter"}
+    assert metric(ambition, "shared_receipt")["value"] != metric(relationships, "shared_receipt")["value"]
+    assert any("told apart" in reason for reason in ambition["reasons"])
+
+
 def test_contracts_without_receipts_is_incomplete_not_a_silent_pass():
     db = Database(lo_runs=[(1, "FREE_AGENCY", 1, {"stage": "FREE_AGENCY"})])
     section = read(db, "contracts_ambition")
@@ -376,7 +389,11 @@ def test_development_opportunity_computes_youth_and_veteran_snap_share():
 
 
 def test_development_opportunity_without_depth_charts_leaves_the_roles_unmeasured():
-    db = Database(tables={"depth_charts": False}, snap_rows=[(101, "QB", 7, 600, 23)])
+    db = Database(tables={"depth_charts": False}, snap_rows=[(101, "QB", 7, 600, 23)],
+                  lo_runs=[lo_run(1, "FREE_AGENCY", 1, [
+                      {"feature": "development_opportunity", "mode": "shadow", "status": "recorded",
+                       "stage": "FREE_AGENCY", "season": SEASON, "what": "chart:7", "baseline": None,
+                       "adjusted": {"QB": {101: 0.01}}}])])
     section = read(db, "development_opportunity")
 
     assert metric(section, "snap_all")["value"] == 1.0

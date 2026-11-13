@@ -1057,13 +1057,18 @@ def hiring_cycle(cur, season, log=print, personality=None):
         chosen = next(c for c in pool if c["key"] == alt["key"])
         if tmode == "active":
             return chosen
-        if chosen["key"] != base["key"]:
-            note = {"picked": base.get("name") or base["key"], "tree_pick": chosen.get("name") or chosen["key"],
-                    "edge": tree_provenance(chosen, hiring_hc_pk=hiring_hc_pk)}
+        # A positive marker on every evaluated hire (audit F4): {evaluated, flip} is stored even when the tree
+        # terms agreed, so a season with 0 flips is told apart from one where the tree was never consulted.
+        flipped = chosen["key"] != base["key"]
+        note = {"evaluated": True, "flip": flipped}
+        if flipped:
+            note.update({"picked": base.get("name") or base["key"],
+                         "tree_pick": chosen.get("name") or chosen["key"],
+                         "edge": tree_provenance(chosen, hiring_hc_pk=hiring_hc_pk)})
             report["tree_shadow"].append({"opening": opening, "picked": note["picked"],
                                           "tree_pick": note["tree_pick"]})
-            shadow_notes[opening] = note
             tree_shadow_records.append(dict(note, opening=opening))
+        shadow_notes[opening] = note
         return base
 
     def promote(team_id, role, prev, why, inputs=None):
@@ -1132,10 +1137,13 @@ def hiring_cycle(cur, season, log=print, personality=None):
                 if tree is not None and tmode == "active":
                     adj = th.adjusted(adj, graph=tree["graph"], records=tree["records"])
                 alt = pick(adj, seed)
-                if alt["key"] != c["key"]:
-                    report["owner_shadow"].append({"opening": opening, "feature": "owner_hiring",
-                                                   "picked": c.get("name") or c["key"],
-                                                   "owner_pick": alt.get("name") or alt["key"]})
+                flipped = alt["key"] != c["key"]
+                # Every opening's evaluation is recorded, flip or not (audit F4).
+                entry = {"opening": opening, "feature": "owner_hiring", "evaluated": True, "flip": flipped}
+                if flipped:
+                    entry.update({"picked": c.get("name") or c["key"],
+                                  "owner_pick": alt.get("name") or alt["key"]})
+                report["owner_shadow"].append(entry)
         if mmode == "off":
             return c
         want = owner_alternative(pool, c, view)
@@ -1152,6 +1160,7 @@ def hiring_cycle(cur, season, log=print, personality=None):
             new = want
         if mmode == "shadow":
             report["owner_shadow"].append({"opening": opening, "feature": "owner_meddling", "decision": decision,
+                                           "evaluated": True, "flip": True,
                                            "picked": c.get("name") or c["key"],
                                            "owner_pick": new.get("name") or new["key"]})
             return c
@@ -1171,6 +1180,7 @@ def hiring_cycle(cur, season, log=print, personality=None):
             appeal = owner_appeal
         elif sorted(fired_hc, key=lambda t: (-owner_appeal[t], t)) != sorted(fired_hc, key=lambda t: (-appeal[t], t)):
             report["owner_shadow"].append({"feature": "owner_hiring", "what": "opening order",
+                                           "evaluated": True, "flip": True,
                                            "owner_appeal": {tm[t]["abbr"]: owner_appeal[t] for t in fired_hc}})
     ranked = sorted(fired_hc, key=lambda t: (-appeal[t], t))           # the best job gets first pick
     for rank, tid in enumerate(ranked, 1):
@@ -1445,6 +1455,9 @@ def hiring_cycle(cur, season, log=print, personality=None):
     # (that is what hot_seat_only(cur, season + 1) works with), so the hire's start, first draft and signed
     # season are all `nxt`.
     report["gm_fills"] = gm_rollover.fill_vacant_gms(cur, nxt, log=log)
+    # The GM searches' tier/owner_shadow receipts for the coming season (audit F4/F7): the reader reports the tier
+    # mix and the GM-search flip from this sidecar instead of NOT_MEASURED.
+    gm_rollover.write_hiring_sidecar(nxt, report["gm_fills"])
     # File the hires' contracts now rather than waiting for the next annual run: otherwise a new coach sits on
     # 0/0/0 in the save across Madden's league-year rollover (audit M-0200). The producer prices them, the same way
     # it prices anyone else; `annual` calls it again as a backstop.

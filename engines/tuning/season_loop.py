@@ -402,13 +402,18 @@ def feature_report(run, season, out_dir, *, targets_path=None, outputs_root=None
     report are already written, so this step never turns a finished season into a failure."""
     from engines.tuning import feature_compare as FC
     try:
+        # Read the targets here, so only a target-file error gets the "targets unreadable" label. Catching
+        # ValueError/TypeError/KeyError around the whole run mislabelled a reader or renderer bug as a target
+        # problem and printed no traceback (audit F8). FC.run reads the file again (one small JSON file).
+        try:
+            FC.load_targets(targets_path)
+        except (FileNotFoundError, ValueError, TypeError, KeyError) as e:
+            return {"skipped": f"the feature targets at {targets_path or 'the default path'} are unreadable: "
+                               f"{type(e).__name__}: {e}"}
         out = FC.run(dsn_for(run), season, targets_path=targets_path, out_dir=out_dir,
                      outputs_root=outputs_root, connect=connect)
     except FileNotFoundError as e:
         return {"skipped": str(e)}
-    except (ValueError, TypeError, KeyError) as e:
-        # JSONDecodeError is a ValueError; an empty or partial targets file raises TypeError/KeyError
-        return {"skipped": f"the feature targets at {targets_path or 'the default path'} are unreadable: {e}"}
     except Exception as e:                                  # noqa: BLE001 - see the docstring
         try:
             import psycopg

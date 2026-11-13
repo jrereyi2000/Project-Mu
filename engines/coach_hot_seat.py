@@ -377,11 +377,13 @@ def _with_owner(rows, terms):
 
 
 def _owner_shadow(rep, phase, base, alt):
+    # Every evaluated team gets a receipt, with `flip` (audit F4): persisting only the differing teams made a season
+    # the owner terms agreed with look exactly like one where the hot seat never ran.
     for tid in sorted(set(base) | set(alt)):
         b, a = base.get(tid, {}).get("fire"), alt.get(tid, {}).get("fire")
-        if b != a:
-            rep["owner_shadow"].append({"team_id": tid, "phase": phase, "fired": bool(b), "owner_fired": bool(a),
-                                        "owner": (alt.get(tid, {}).get("inputs") or {}).get("owner")})
+        rep["owner_shadow"].append({"team_id": tid, "phase": phase, "fired": bool(b), "owner_fired": bool(a),
+                                    "owner": (alt.get(tid, {}).get("inputs") or {}).get("owner"),
+                                    "evaluated": True, "flip": bool(b) != bool(a)})
 
 
 def _decide(rows, decide, mode, terms, rep, phase):

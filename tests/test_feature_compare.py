@@ -15,6 +15,7 @@ cover the report spine's contract:
 """
 import datetime as dt
 import json
+import os
 
 import pytest
 
@@ -471,3 +472,115 @@ def test_format_report_escapes_table_breaking_notes():
     row = [line for line in md.splitlines() if line.startswith("| `runs`")][0]
     assert row.replace("\\|", "").count("|") == 6                # 5 columns, no extra cell
     assert "note \\| with a newline" in row
+
+
+# ------------------------------------------------ real PostgreSQL: a zero-evidence season is INCOMPLETE ---
+# audit F3: the section roll-up only saw a missing table or row set, so four features in shadow with no
+# counterfactual evidence printed REPORT_ONLY/PASS and the verdict was COMPLETE.
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _psql(*args, stdin=None):
+    import subprocess
+    try:
+        return subprocess.run(['docker', 'exec', '-i', 'madden-db', 'psql', '-U', 'postgres', *args],
+                              input=stdin, capture_output=True)
+    except FileNotFoundError:
+        return None
+
+
+@pytest.fixture(scope='module')
+def pg():
+    import uuid
+    name = f'mu_scratch_p5fix_{uuid.uuid4().hex[:10]}'
+    made = _psql('-c', f'CREATE DATABASE "{name}"')
+    if made is None or made.returncode != 0:
+        pytest.skip('no Postgres container madden-db for the real-database test')
+    loaded = _psql('-d', name, '-v', 'ON_ERROR_STOP=1',
+                   stdin=open(os.path.join(ROOT, 'db', 'init_db.sql'), 'rb').read())
+    if loaded.returncode != 0:
+        _psql('-c', f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        pytest.skip(f'db/init_db.sql did not load into {name}')
+    yield f'host=localhost dbname={name} user=postgres password=postgres'
+    _psql('-c', f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+def _shadow_only(pg, features):
+    psycopg = pytest.importorskip('psycopg')
+    with psycopg.connect(pg, autocommit=True) as conn:
+        conn.execute("INSERT INTO league_state (id, current_season, madden_league_id) VALUES (1, 2026, 777) "
+                     "ON CONFLICT (id) DO UPDATE SET madden_league_id = 777")
+        conn.execute('TRUNCATE personality_feature_modes')
+        for feature in features:
+            conn.execute("INSERT INTO personality_feature_modes (league_id, feature, mode, version, set_by) "
+                         "VALUES (777, %s, 'shadow', 'v1', 'test')", (feature,))
+
+
+def test_real_db_f3_four_features_in_shadow_with_no_receipts_is_incomplete(pg, tmp_path):
+    psycopg = pytest.importorskip('psycopg')
+    _shadow_only(pg, ['retirement', 'development_opportunity', 'owner_hiring', 'owner_spending'])
+    conn = psycopg.connect(pg)
+    cur = conn.cursor()
+    report = C.extract(cur, SEASON, targets={}, outputs_root=str(tmp_path))
+    conn.close()
+    assert report.overall == C.INCOMPLETE
+    by_feature = {s.feature: s for s in report.sections}
+    for feature in ('retirement', 'development_opportunity', 'owner_hiring', 'owner_spending'):
+        assert by_feature[feature].mode == 'shadow'
+        assert by_feature[feature].status == C.INCOMPLETE, (feature, by_feature[feature].status,
+                                                           by_feature[feature].reasons)
+        assert any(str(r).startswith('not measured:') for r in by_feature[feature].reasons), feature
+    assert by_feature['retirement'].reasons[0].startswith('not measured: no retirement evidence')
+    assert 'no owner_spending receipts' in ' '.join(by_feature['owner_spending'].reasons)
+
+
+def test_real_db_f3_media_voters_without_a_baseline_is_incomplete(pg, tmp_path):
+    psycopg = pytest.importorskip('psycopg')
+    _shadow_only(pg, ['media_voters'])
+    with psycopg.connect(pg, autocommit=True) as conn:
+        conn.execute('TRUNCATE award_ballot_shadows, award_ballots')
+        conn.execute("INSERT INTO award_ballot_shadows (season, scope, award_key, winner_id, differs) "
+                     "VALUES (%s, 'ALL_PRO', 'First Team All-Pro:QB:1', 'p:1', NULL)", (SEASON,))
+        conn.execute("INSERT INTO award_ballots (season, award, voter, ranking, ballot_version) "
+                     "VALUES (%s, 'ALL_PRO:QB', 'ESPN', '[]'::jsonb, 'ballot-v1')", (SEASON,))
+    conn = psycopg.connect(pg)
+    cur = conn.cursor()
+    report = C.extract(cur, SEASON, targets={}, outputs_root=str(tmp_path))
+    conn.close()
+    section = next(s for s in report.sections if s.feature == 'media_voters')
+    assert section.status == C.INCOMPLETE
+    assert any('carry an `awards` baseline' in r for r in section.reasons)
+    assert report.overall == C.INCOMPLETE
+
+
+def test_real_db_f3_an_all_not_measured_evolution_row_is_incomplete(pg, tmp_path):
+    psycopg = pytest.importorskip('psycopg')
+    from personality import shadow_summary
+    _shadow_only(pg, ['evolution'])
+    conn = psycopg.connect(pg)
+    conn.execute('TRUNCATE personality_shadow_summaries')
+    conn.commit()
+    assert shadow_summary.record(conn, 'evolution', 'mu:test', SEASON, 'shadow',
+                                 {'status': 'dry_run', 'counts': {'people': 40}}) is True
+    cur = conn.cursor()
+    report = C.extract(cur, SEASON, targets={}, outputs_root=str(tmp_path))
+    conn.close()
+    section = next(s for s in report.sections if s.feature == 'evolution')
+    assert section.status == C.INCOMPLETE
+    assert report.overall == C.INCOMPLETE
+
+
+def test_the_backstop_turns_a_zero_evidence_report_only_section_incomplete():
+    data = {'feature': 'retirement', 'mode': 'shadow', 'status': 'REPORT_ONLY',
+            'metrics': [{'key': 'evaluated', 'label': 'evaluated', 'value': 0, 'status': 'REPORT_ONLY'},
+                        {'key': 'flips', 'label': 'flips', 'value': None, 'status': 'NOT_MEASURED',
+                         'note': 'not measured: no receipt carries a baseline'}],
+            'reasons': [], 'sources': []}
+    section = C._section_from_dict('retirement', data, 'shadow', None, None)
+    assert section.status == C.INCOMPLETE
+    # A D1-D4 band alone stays policy-only and does not trip the backstop.
+    policy = {'feature': 'owner_spending', 'mode': 'shadow', 'status': 'REPORT_ONLY',
+              'metrics': [{'key': 'cash_to_cap', 'label': 'Cash-to-cap', 'value': 'not scorable in P5 (D4)',
+                           'status': 'NOT_MEASURED', 'note': 'not scorable in P5 (D4)'}],
+              'reasons': [], 'sources': []}
+    assert C._section_from_dict('owner_spending', policy, 'shadow', None, None).status == C.REPORT_ONLY

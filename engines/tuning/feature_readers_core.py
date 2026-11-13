@@ -154,6 +154,9 @@ def _section(feature, ctx, metrics, reasons, sources, *, incomplete=False):
         status = INCOMPLETE
     elif any(m['status'] == PASS for m in metrics):
         status = PASS
+    elif metrics and all(m['status'] == NOT_MEASURED for m in metrics):
+        status = INCOMPLETE
+        reasons.insert(0, 'not measured: every metric is NOT_MEASURED (nothing in this section was checkable)')
     else:
         status = REPORT_ONLY
     return {'feature': feature, 'mode': ctx.get('mode'), 'version': ctx.get('version'),
@@ -690,7 +693,12 @@ def read_evolution(cur, ctx):
                 reasons.append('not measured: personality_shadow_summaries.summary is empty for '
                                f'evolution season {season}')
                 continue
+            # `watch_save` stores {"status", "counts"} (P5 §2.2a keeps the counts flat in spirit); a row written
+            # with the counts at the top level is still readable, so unwrap both shapes (audit F2).
             counts, universe, report_path = _dict(loaded), rows[0][0], rows[0][3]
+            nested = _dict(counts.get('counts'))
+            if nested:
+                counts = nested
             source = 'personality_shadow_summaries'
             sources.append('personality_shadow_summaries')
             break
@@ -783,7 +791,9 @@ def read_evolution(cur, ctx):
             metrics.append(_metric('blocked_reasons', 'Blocked reasons', detail['blocked_reasons']))
         else:
             metrics.append(_metric('blocked_reasons', 'Blocked reasons', {}, note='no blocked candidates'))
-    return _section('evolution', ctx, metrics, reasons, sources)
+    # A season with no applied/would-apply count has no counterfactual evidence, so it is INCOMPLETE, never a
+    # telemetry-only REPORT_ONLY that the verdict could read as complete (audit F3).
+    return _section('evolution', ctx, metrics, reasons, sources, incomplete=(applied is None))
 
 
 # --------------------------------------------------------------------------------------------- focus_refresh ---
@@ -862,7 +872,11 @@ def read_focus_refresh(cur, ctx):
                 reasons.append('not measured: personality_shadow_summaries.summary is empty for '
                                f'focus_refresh season {season}')
                 continue
+            # Both shapes: {"status", "counts"} as the writer stores it, or a flat counts object (audit F2).
             counts, universe, report_path = _dict(loaded), rows[0][0], rows[0][3]
+            nested = _dict(counts.get('counts'))
+            if nested:
+                counts = nested
             source = 'personality_shadow_summaries'
             sources.append('personality_shadow_summaries')
             break
@@ -953,7 +967,8 @@ def read_focus_refresh(cur, ctx):
                                note=f'top cause "{top[0]}"'))
     else:
         metrics.append(_metric('stale_causes', 'Stale causes', {}, note='no stale causes recorded'))
-    return _section('focus_refresh', ctx, metrics, reasons, sources)
+    # No refreshed/replaced count means the section carries no counterfactual evidence: INCOMPLETE (audit F3).
+    return _section('focus_refresh', ctx, metrics, reasons, sources, incomplete=(refreshed is None))
 
 
 # ----------------------------------------------------------------------------------------------------- entry ---

@@ -29,7 +29,10 @@ shadow only, outside article generation (pipeline/weekly_capture.step_media_vote
 every voter's ballot to award_ballots and the consensus winners, their tally and the diff against the live `awards`
 rows to award_ballot_shadows. It never writes `awards`: no DELETE, INSERT or UPDATE. `swarm_dispatcher` only reads
 award_ballots when the feature is active, so a shadow ballot is invisible to the Draft Room, the articles and the
-site. `compute_awards`/`compute_all_pro` are the pure half of `run_awards`/`run_all_pro`; the `awards` writes stay
+site. All-Pro rows carry one `award_key` per selection ('<level>:<slot>:<n>'), because a slot with quota > 1 shares
+no key; `differs` is set membership in the slot's stored players (audit F1). `refresh_shadow_baselines` fills the
+baseline columns on later ingests once the Week 19 article has stored `awards` (audit F5).
+`compute_awards`/`compute_all_pro` are the pure half of `run_awards`/`run_all_pro`; the `awards` writes stay
 in `store_results`/`store_all_pro`, behind the article path's active branch.
 """
 from __future__ import annotations
@@ -354,24 +357,34 @@ def _table_ready(cur, table) -> bool:
 
 
 def baseline_winners(cur, season) -> dict:
-    """{award_key: winner id as text} from the live `awards` table for this season, read only (a shadow run never
-    writes `awards`). award_key is the award ('MVP', ..., 'COTY') for the six, or 'First Team All-Pro:QB' (the
-    stored level and slot) for an All-Pro selection."""
+    """The live `awards` rows for this season, read only (a shadow run never writes `awards`).
+
+    {award_key: winner id as text} for the six awards ('MVP', ..., 'COTY'), and {level:slot: set(ids)} for the
+    All-Pro teams, because a slot holds more than one selection: First Team WR takes three players, so comparing
+    one shadow winner with one stored winner would depend on row order (audit F1)."""
     cur.execute("SELECT award_type, position, player_id, coach_id FROM awards WHERE season = %s", (season,))
     out = {}
+    all_pro = {}
     for award_type, position, player_id, coach_id in cur.fetchall():
         if award_type in AWARDS:
             winner = player_id if player_id is not None else coach_id
             if winner is not None:
                 out[award_type] = str(winner)
         elif award_type in TEAM_LEVELS and position and player_id is not None:
-            out[f"{award_type}:{position}"] = str(player_id)
+            all_pro.setdefault(f"{award_type}:{position}", set()).add(str(player_id))
+    for key, ids in all_pro.items():
+        out[key] = ids
     return out
 
 
 def _differs(winner_id, baseline):
-    """True/False against the stored winner, None when `awards` holds no row for it yet."""
-    return None if baseline is None else str(winner_id) != baseline
+    """True/False against the stored winner, None when `awards` holds no row for it yet. A set baseline is an
+    All-Pro slot: True when the shadow winner is not one of the slot's stored players."""
+    if baseline is None:
+        return None
+    if isinstance(baseline, (set, frozenset, list, tuple)):
+        return str(winner_id) not in {str(v) for v in baseline}
+    return str(winner_id) != str(baseline)
 
 
 def _award_shadow_rows(season, res, baseline) -> list:
@@ -394,21 +407,30 @@ def _award_shadow_rows(season, res, baseline) -> list:
 
 
 def _all_pro_shadow_rows(season, res, baseline) -> list:
-    """One award_ballot_shadows row per All-Pro selection: award_key 'First Team All-Pro:QB' (level and slot), the
-    player, his votes, the slot's whole vote (First and Second Team) and the diff against `awards`."""
+    """One award_ballot_shadows row per All-Pro selection: award_key 'First Team All-Pro:WR:2' (level, slot and
+    the selection's rank within the slot's quota), the player, his votes, the slot's whole vote (First and Second
+    Team) and the diff against `awards`. A slot with quota > 1 (WR, LB, EDGE, DI, CB, S) needs one key per
+    selection: keying only '<level>:<slot>' collapsed every later pick onto the same primary key, so 62 winners
+    became 46 (audit F1). `differs` is set membership in the baseline slot, never order-dependent."""
     names = {c["id"]: c for cs in res["candidates"].values() for c in cs}
     first, second = res["teams"]["first"], res["teams"]["second"]
     rows = []
     for level, team in zip(TEAM_LEVELS, (first, second)):
         for slot in ALL_SLOT_QUOTAS:
-            for e in team.get(slot) or []:
-                key = f"{level}:{slot}"
+            picks = team.get(slot) or []
+            slot_baseline = baseline.get(f"{level}:{slot}")
+            base_ids = {str(v) for v in slot_baseline} if isinstance(slot_baseline, (set, frozenset, list, tuple)) \
+                else ({str(slot_baseline)} if slot_baseline is not None else None)
+            for n, e in enumerate(picks, start=1):
+                key = f"{level}:{slot}:{n}"
                 cand = names.get(e["id"], {})
                 winner_id = str(e["id"])
-                tally = {"slot": slot, "level": level, "first": first.get(slot) or [],
-                         "second": second.get(slot) or []}
+                tally = {"slot": slot, "level": level, "n": n, "quota": int(ALL_SLOT_QUOTAS.get(slot) or len(picks)),
+                         "first": first.get(slot) or [], "second": second.get(slot) or [],
+                         "baseline": sorted(base_ids) if base_ids is not None else None}
+                matched = winner_id if base_ids is not None and winner_id in base_ids else None
                 rows.append((season, SCOPE_ALL_PRO, key, winner_id, cand.get("name"), cand.get("team_id"), slot,
-                             None, e["votes"], baseline.get(key), _differs(winner_id, baseline.get(key)),
+                             None, e["votes"], matched, _differs(winner_id, base_ids),
                              json.dumps(tally), BALLOT_VERSION))
     return rows
 
@@ -420,7 +442,8 @@ def run_ballot_shadow(cur, season, scope, voters=None):
 
     Only in shadow: returns None when the switchboard reads anything else (active keeps today's path, off stays
     off) or when `award_ballots`/`award_ballot_shadows` aren't migrated. Idempotent per (season, scope): the rows
-    upsert on their primary key, so a replay records the same winners. Returns {scope, rows, ballots} or None."""
+    replace that season's scope (one key per selection, so 62 All-Pro rows survive the primary key) and a replay
+    records the same winners. Returns {scope, rows, ballots} or None."""
     if scope not in SCOPES:
         raise ValueError(f"scope must be one of {SCOPES}: {scope!r}")
     if feature_mode(cur) != "shadow":
@@ -441,5 +464,47 @@ def run_ballot_shadow(cur, season, scope, voters=None):
     if not rows:                     # no candidates (no finished season): record nothing rather than a blank run
         return {"scope": scope, "rows": 0, "ballots": 0}
     _store_ballot_rows(cur, season, ballot_rows)
+    # A replay replaces this (season, scope) cleanly: it also clears rows keyed by an older award_key shape (the
+    # pre-F1 '<level>:<slot>' keys), so a season never carries both 46 stale selections and 62 real ones.
+    cur.execute("DELETE FROM award_ballot_shadows WHERE season = %s AND scope = %s", (season, scope))
     cur.executemany(_SHADOW_UPSERT, rows)
     return {"scope": scope, "rows": len(rows), "ballots": len(ballot_rows)}
+
+
+_REFRESH_KEYS = ("/* q:shadow_baselines */ SELECT scope, award_key, winner_id FROM award_ballot_shadows "
+                 "WHERE season = %s AND differs IS NULL")
+
+
+def refresh_shadow_baselines(cur, season, scope=None) -> int:
+    """Fill `baseline_winner_id`/`differs` on this season's shadow rows once `awards` carries the baseline.
+
+    The weekly run records the All-Pro shadow at Week 19 and the article that stores `awards` runs after it
+    (Step 8), and `media_voters_due` then skips the (season, scope) for good, so without this the franchise's
+    All-Pro rows kept `baseline_winner_id NULL, differs NULL` forever (audit F5). Called by `step_media_voters` on
+    every ingest, this only touches rows that still have no diff and only reads `awards`. Returns rows updated."""
+    if not all(_table_ready(cur, t) for t in SHADOW_TABLES):
+        return 0
+    baseline = baseline_winners(cur, season)
+    sql = _REFRESH_KEYS + (" AND scope = %s" if scope else "") + " ORDER BY scope, award_key"
+    cur.execute(sql, (season, scope) if scope else (season,))
+    pending = cur.fetchall() or []
+    updated = 0
+    for row_scope, award_key, winner_id in pending:
+        if str(row_scope) == SCOPE_AWARDS:
+            base = baseline.get(award_key) if award_key in AWARDS else None
+            matched = base if base is not None else None
+        else:
+            prefix = f"{str(award_key)}"
+            slot_key = prefix.rsplit(':', 1)[0] if prefix.count(':') >= 2 else prefix
+            slot_base = baseline.get(slot_key)
+            base_ids = {str(v) for v in slot_base} if isinstance(slot_base, (set, frozenset, list, tuple)) else None
+            matched = str(winner_id) if base_ids is not None and str(winner_id) in base_ids else None
+            base = base_ids
+        differs = _differs(winner_id, base)
+        if differs is None:
+            continue
+        cur.execute("UPDATE award_ballot_shadows SET baseline_winner_id = %s, differs = %s "
+                    "WHERE season = %s AND scope = %s AND award_key = %s",
+                    (matched, differs, season, row_scope, award_key))
+        updated += 1
+    return updated

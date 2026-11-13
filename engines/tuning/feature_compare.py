@@ -218,6 +218,10 @@ def _metric(raw):
                          note=raw.get("note") or "")
 
 
+def _zero_or_absent(value):
+    return value is None or value is False or value == 0 or value == "" or value == {} or value == []
+
+
 def _section_from_dict(feature, data, mode, version, shadow_since):
     """Wrap one reader's plain dict. An unknown status, or a PASS with no passing metric, is INCOMPLETE."""
     data = data if isinstance(data, dict) else {}
@@ -231,6 +235,15 @@ def _section_from_dict(feature, data, mode, version, shadow_since):
     elif status == PASS and not any(m.status == PASS for m in metrics):
         reasons.insert(0, f"not measured: the {feature} reader claimed PASS with no passing metric "
                           f"(no silent pass)")
+        status = INCOMPLETE
+    elif status == REPORT_ONLY and metrics and all(
+            m.status == NOT_MEASURED or (m.status == REPORT_ONLY and _zero_or_absent(m.value)) for m in metrics) and any(
+            m.status == NOT_MEASURED and not _not_scorable_metric(m)
+            and str(m.note or "").lower().startswith("not measured") for m in metrics):
+        # A backstop for the readers (audit F3): a section whose every metric is absent or zero and whose own
+        # notes say a required metric was not measured cannot be read as complete. A D1-D4 `not scorable in P5`
+        # band alone stays policy-only.
+        reasons.insert(0, f"not measured: every {feature} metric is absent or zero and its own note says why")
         status = INCOMPLETE
     return FeatureSection(feature=feature, mode=mode, version=version, shadow_since=shadow_since, status=status,
                           metrics=metrics, reasons=reasons, sources=sources)

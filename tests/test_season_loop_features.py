@@ -155,6 +155,7 @@ def test_feature_report_skips_a_bad_targets_file_a_dead_database_or_any_other_er
         return {"report": Rep(), "paths": {"md": str(tmp_path / "f.md"), "json": str(tmp_path / "f.json")}}
 
     monkeypatch.setattr(FC, "run", ok)
+    monkeypatch.setattr(FC, "load_targets", lambda path=None: {"meta": {}, "features": {}})
     stub = connect_to(FakeCursor(modes={}))
     out = L.feature_report("unit", SEASON, str(tmp_path), targets_path="ft.json", outputs_root="/sidecars",
                            connect=stub)
@@ -166,18 +167,30 @@ def test_feature_report_skips_a_bad_targets_file_a_dead_database_or_any_other_er
     def missing(*a, **k):
         raise FileNotFoundError("no feature targets at /nowhere")
 
-    monkeypatch.setattr(FC, "run", missing)
+    monkeypatch.setattr(FC, "load_targets", missing)
     assert "no feature targets" in L.feature_report("unit", SEASON, str(tmp_path))["skipped"]
 
-    # a malformed or partial targets file: JSONDecodeError is a ValueError, partial raises TypeError/KeyError
+    # a malformed or partial targets file: only the target read is labelled that way (audit F8)
     for exc in (json.JSONDecodeError("Expecting value", "{\"meta\": ", 9), TypeError("not an object"),
                 KeyError("D1")):
         def broken(*a, **k):
             raise exc
 
-        monkeypatch.setattr(FC, "run", broken)
+        monkeypatch.setattr(FC, "load_targets", broken)
         skipped = L.feature_report("unit", SEASON, str(tmp_path), targets_path="ft.json")["skipped"]
         assert skipped.startswith("the feature targets at ft.json are unreadable:")
+        assert type(exc).__name__ in skipped
+
+    # A renderer/reader bug with valid targets is NOT a targets error: the type is named and the traceback printed.
+    monkeypatch.setattr(FC, "load_targets", lambda path=None: {"meta": {}, "features": {}})
+    for exc in (ValueError("a bug in the renderer, not the targets"), TypeError("bug"), KeyError("bug")):
+        def renderer_bug(*a, **k):
+            raise exc
+
+        monkeypatch.setattr(FC, "run", renderer_bug)
+        skipped = L.feature_report("unit", SEASON, str(tmp_path), targets_path="ft.json")["skipped"]
+        assert skipped == f"{type(exc).__name__}: {exc}"
+        assert not skipped.startswith("the feature targets at")
 
     def refused(*a, **k):
         raise psycopg.OperationalError("connection refused")

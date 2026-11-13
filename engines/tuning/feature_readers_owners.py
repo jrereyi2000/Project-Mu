@@ -136,6 +136,9 @@ def _section(feature, ctx, metrics=(), reasons=(), missing=(), sources=(), force
         status = INCOMPLETE
     elif any(m["status"] == PASS for m in metrics):
         status = PASS
+    elif metrics and all(m["status"] == NOT_MEASURED for m in metrics):
+        status = INCOMPLETE
+        missing = ["every metric is NOT_MEASURED (nothing in this section was checkable)"]
     else:
         status = REPORT_ONLY
     return {"feature": feature, "mode": ctx.get("mode"), "version": ctx.get("version"),
@@ -299,11 +302,11 @@ def read_owner_patience(cur, ctx):
         missing.append(f"no gm_team_seasons row carries hot_seat_inputs for season {season} "
                        "(the GM hot seat has not decided)")
     if ctx["mode"] == "shadow" and hc and not hc_marked:
-        reasons.append("0 head-coach shadow firing flips: U2 persists owner_shadow only on rows the owner terms would "
-                       "have decided differently, so a season with no reviewed owner profiles reads the same way")
+        missing.append(f"no coach_hot_seat row carries an owner_shadow receipt for season {season}: the hot seat "
+                       "ran with the owner terms off, so there is no counterfactual to read")
     if ctx["mode"] == "shadow" and gm_with_inputs and not gm_marked:
-        reasons.append("0 GM shadow firing flips: owner_shadow is persisted only where the owner terms would have "
-                       "decided differently")
+        missing.append(f"no gm_team_seasons hot_seat_inputs carries an owner_shadow receipt for season {season}: "
+                       "the GM hot seat ran with the owner terms off, so there is no counterfactual to read")
     if ctx["mode"] == "active":
         reasons.append("active: the owner terms decided the hot seat; there is no counterfactual to diff (owner_shadow "
                        "is a shadow receipt)")
@@ -311,33 +314,47 @@ def read_owner_patience(cur, ctx):
 
 
 # ---------------------------------------------------------------------------- owner_hiring
-def _gm_tier_mix(contracts):
-    """{tier: count} for the coming season's GM contracts, from each annual salary's own band in
-    `staff_contracts_engine.STAFF_SALARY_SCALES['GM']` (ELITE 8-12M, STANDARD 4-7.5M, PROMOTION 2-3.5M). A salary in a
-    gap between bands takes the nearest band; an unreadable scale source says UNKNOWN rather than guessing a tier."""
-    if not contracts:
+def _gm_tier_mix(contracts, sidecar_tiers=None):
+    """{tier: count} for the coming season's GM contracts.
+
+    The persisted sidecar's tier wins when it has one (the search knows the tier it hired at). Otherwise the tier
+    comes from each annual salary's own band in `staff_contracts_engine.STAFF_SALARY_SCALES['GM']` (ELITE 8-12M,
+    STANDARD 4-7.5M, PROMOTION 2-3.5M). A salary of 0 (the fallback hire no candidate accepted) or a salary outside
+    every band is UNKNOWN: mapping 0 to the nearest band counted a STANDARD fallback as PROMOTION (audit F7)."""
+    if not contracts and not sidecar_tiers:
         return None
+    if sidecar_tiers:
+        # The persisted hire receipt is authoritative: the search knows the tier it hired at.
+        out = {}
+        for tier in sidecar_tiers:
+            key = str(tier or "UNKNOWN")
+            out[key] = out.get(key, 0) + 1
+        return out
     try:
         from engines.staff_contracts_engine import STAFF_SALARY_SCALES
         bands = dict(STAFF_SALARY_SCALES.get("GM") or {})
     except Exception:                                               # noqa: BLE001 - a report never fails on an import
         bands = {}
     out = {}
-    for _person_id, salary, _signed in contracts:
+    for _person_id, salary, _signed in contracts or ():
         amount = _num(salary)
         tier = None
-        if amount is not None and bands:
-            for name, (lo, hi) in bands.items():
-                if lo <= amount <= hi:
-                    tier = name
-                    break
-            else:
-                # a salary in a gap between bands takes the nearest band, and a tie the lower band
-                tier = min(bands, key=lambda k: (min(abs(amount - bands[k][0]), abs(amount - bands[k][1])),
-                                                 bands[k][0]))
+        if amount is not None and amount > 0 and bands:
+            tier = next((name for name, (lo, hi) in bands.items() if lo <= amount <= hi), None)
         tier = tier or "UNKNOWN"
         out[tier] = out.get(tier, 0) + 1
     return out
+
+
+def _owner_sidecar(ctx, name):
+    """A JSON object from `<outputs_root>/personality_owners/<name>`, or None when it is absent or unreadable."""
+    path = os.path.join(ctx.get("outputs_root") or DEFAULT_OUTPUTS_ROOT, OWNER_SIDECAR_DIR, name)
+    try:
+        with open(path) as fh:
+            got = json.load(fh)
+    except Exception:                                               # noqa: BLE001 - a report never fails on a file
+        return None
+    return got if isinstance(got, dict) else None
 
 
 def read_owner_hiring(cur, ctx):
@@ -381,8 +398,22 @@ def read_owner_hiring(cur, ctx):
                 meddling_entries.append(entry)
             else:
                 hiring_entries.append(entry)
-    order_flips = [e for e in hiring_entries if e.get("what") == "opening order"]
-    pick_flips = [e for e in hiring_entries if e.get("owner_pick") and not e.get("what")]
+    # U2's positive marker (audit F4): every entry carries `evaluated`, and `flip` says whether the owner terms
+    # would have changed the pick. Legacy entries written before the marker are flips by construction.
+    def is_flip(entry):
+        return bool(entry.get("flip")) if "flip" in entry else bool(entry.get("owner_pick") or entry.get("what"))
+    order_flips = [e for e in hiring_entries if e.get("what") == "opening order" and is_flip(e)]
+    pick_flips = [e for e in hiring_entries if e.get("owner_pick") and not e.get("what") and is_flip(e)]
+    flips = [e for e in hiring_entries if is_flip(e)]
+    evaluated_hires = sum(1 for r in hires if any(
+        isinstance(e, dict) and e.get("feature") != "owner_meddling"
+        for e in (r["inputs"].get("owner_shadow") or [])))
+
+    sidecar = _owner_sidecar(ctx, f"hiring_{season + 1}.json")
+    gm_sidecar = {abbr: rec for abbr, rec in ((sidecar or {}).get("hires") or {}).items()
+                  if isinstance(rec, dict) and str(rec.get("role") or "GM").upper() == "GM"}
+    gm_evaluated = [rec for rec in gm_sidecar.values() if (rec.get("owner_shadow") or {}).get("evaluated")]
+    gm_flips = [rec for rec in gm_evaluated if (rec.get("owner_shadow") or {}).get("flip")]
 
     metrics.append(_metric("hires", "Hires by role", by_role, None, REPORT_ONLY,
                            f"{len(hires)} HIRED staff_moves row(s) for the season; GM hires are `gm_profiles` rows, "
@@ -395,22 +426,32 @@ def read_owner_hiring(cur, ctx):
                            None, REPORT_ONLY,
                            "source POACHED/PROMOTED/OUTSIDE / all head-coach hires; OUTSIDE is the invented outsider"))
     metrics.append(_metric("owner_shadow_entries", "owner_shadow entries on hires", {
-        "pick": len(pick_flips), "opening_order": len(order_flips), "owner_meddling": len(meddling_entries)}, None,
-        REPORT_ONLY, "staff_moves.inputs->'owner_shadow' entries by kind; the meddling entries are reported under "
-        "owner_meddling"))
+        "evaluated_hires": evaluated_hires, "flips": len(flips), "pick": len(pick_flips),
+        "opening_order": len(order_flips), "owner_meddling": len(meddling_entries)}, None,
+        REPORT_ONLY, "staff_moves.inputs->'owner_shadow' entries by kind; a hire is evaluated even when the owner "
+                     "terms agreed (`flip: false`), so 0 flips is told apart from never ran (audit F4). The meddling "
+                     "entries are reported under owner_meddling"))
     metrics.append(_bound_metric(
-        "owner_shadow_flip_rate", "Owner shadow hire flip rate", _share(len(hiring_entries), len(hires)), ctx, feature,
-        "shadow_flip_rate", f"{len(hiring_entries)} owner_hiring entry(ies) on {marked} of {len(hires)} hire(s)"))
-    metrics.append(_metric("gm_tier_mix", "GM tier mix", _gm_tier_mix(contracts), None,
-                           REPORT_ONLY if contracts else NOT_MEASURED,
-                           "the tier of each GM contract filed for the coming season, read from its annual salary in "
-                           "staff_contracts_engine.STAFF_SALARY_SCALES['GM'] (no tier column is stored)"
-                           if contracts else
-                           "not measured: no GM staff_contracts row signed for the coming league year (the scales "
-                           "could not be read either)"))
-    metrics.append(_metric("gm_owner_shadow", "GM search owner_shadow (tier/appeal flip)", None, None, NOT_MEASURED,
-                           "not measured: the GM search's owner_shadow is not persisted (gm_rollover returns it in the "
-                           "hire report only)"))
+        "owner_shadow_flip_rate", "Owner shadow hire flip rate", _share(len(flips), len(hires)), ctx, feature,
+        "shadow_flip_rate", f"{len(flips)} flip(s) over {len(hires)} hire(s); {marked} hire(s) carry owner_shadow"))
+    metrics.append(_metric("gm_tier_mix", "GM tier mix",
+                           _gm_tier_mix(contracts, {rec.get("tier") for rec in gm_sidecar.values()}),
+                           None, REPORT_ONLY if (contracts or gm_sidecar) else NOT_MEASURED,
+                           "the tier of each GM hired for the coming season: gm_rollover's hiring_<season>.json "
+                           "sidecar when present, else the filed contract's annual salary in "
+                           "staff_contracts_engine.STAFF_SALARY_SCALES['GM'] (a 0 or out-of-band salary is UNKNOWN)"
+                           if (contracts or gm_sidecar) else
+                           "not measured: no GM staff_contracts row and no hiring_<season>.json sidecar for the "
+                           "coming league year"))
+    metrics.append(_metric("gm_owner_shadow", "GM search owner_shadow (tier/appeal flip)",
+                           {"hires": len(gm_sidecar), "evaluated": len(gm_evaluated), "flips": len(gm_flips)}
+                           if gm_evaluated else None, None,
+                           REPORT_ONLY if gm_evaluated else NOT_MEASURED,
+                           "gm_rollover's hiring_<next season>.json sidecar: every evaluated GM search carries "
+                           "{evaluated, flip}, so a season the owner terms agreed with reads 0 flips, not missing"
+                           if gm_evaluated else
+                           "not measured: no hiring_<season>.json sidecar records an evaluated GM search for the "
+                           "coming league year"))
     metrics.append(_not_scorable("hire_quality", "Hire quality", D3,
                                  "nflverse has no GM/OC/DC tenures or hire-quality data; A3 coach_changes stays a "
                                  "league-health gate only"))
@@ -420,8 +461,11 @@ def read_owner_hiring(cur, ctx):
     if rows and not hires:
         reasons.append(f"0 HIRED staff_moves rows for season {season}: the cycle ran and made no hire")
     if ctx["mode"] == "shadow" and hires and not hiring_entries:
-        reasons.append("0 owner shadow hire flips recorded: U2 persists owner_shadow only where the owner terms would "
-                       "have changed the pick or the opening order")
+        missing.append(f"no staff_moves.inputs owner_shadow entry for season {season}: the hiring cycle ran "
+                       f"{len(hires)} hire(s) with no owner-term evaluation recorded (audit F4)")
+    if ctx["mode"] == "shadow" and (gms or contracts) and not gm_evaluated:
+        missing.append(f"no evaluated GM search recorded for season {season + 1} (the hiring_<season>.json sidecar "
+                       f"is absent or carries no GM hire's owner_shadow)")
     if ctx["mode"] == "active":
         reasons.append("active: the owner's hiring terms decided the picks; owner_shadow is a shadow receipt")
     return _section(feature, ctx, metrics, reasons, missing, sources)
@@ -454,6 +498,8 @@ def read_coaching_tree_hiring(cur, ctx):
         found = r["inputs"].get("tree_shadow")
         if isinstance(found, dict):
             shadows.append(dict(found, role=r["role"]))
+    evaluated = [s for s in shadows if s.get("evaluated", True)]
+    tree_flips = [s for s in shadows if s.get("flip", bool(s.get("tree_pick")))]
     sidecar_path = os.path.join(ctx["outputs_root"], OWNER_SIDECAR_DIR, f"tree_{season}.json")
     sidecar = None
     try:
@@ -490,11 +536,12 @@ def read_coaching_tree_hiring(cur, ctx):
     metrics.append(_metric("tree_bonus_total", "Tree bonus total", round(sum(_num(p.get("tree_bonus")) or 0.0
                                                                        for p in provenance), 4) if provenance
                            else None, None, REPORT_ONLY, "sum of tree_provenance.tree_bonus across hires"))
-    metrics.append(_metric("tree_shadow_flips", "tree_shadow pick flips", len(shadows), None, REPORT_ONLY,
-                           "hires whose persisted tree_shadow says the tree terms would have picked someone else"))
+    metrics.append(_metric("tree_shadow_flips", "tree_shadow pick flips", len(tree_flips), None, REPORT_ONLY,
+                           f"hires whose persisted tree_shadow says the tree terms would have picked someone else "
+                           f"({len(evaluated)} hire(s) evaluated, so 0 flips is evidence the terms agreed)"))
     metrics.append(_bound_metric(
-        "tree_shadow_flip_rate", "tree_shadow pick flip rate", _share(len(shadows), len(hires)), ctx, feature,
-        "shadow_flip_rate", f"{len(shadows)} flip(s) over {len(hires)} hire(s)"))
+        "tree_shadow_flip_rate", "tree_shadow pick flip rate", _share(len(tree_flips), len(hires)), ctx, feature,
+        "shadow_flip_rate", f"{len(tree_flips)} flip(s) over {len(evaluated)} evaluated hire(s) of {len(hires)}"))
     metrics.append(_metric("tree_sidecar", "tree_<season>.json sidecar",
                            None if sidecar is None else {"tree_connected": sidecar.get("tree_connected"),
                                                          "edge_kinds": sidecar.get("edge_kinds"),
@@ -620,12 +667,13 @@ def read_owner_spending(cur, ctx):
         missing.append(f"no owner_cash_ledgers rows for season {season} (report_card_run.annual files them at "
                        "FREE_AGENCY wave 1)")
     if runs is not None and not spending:
-        if not receipts:
-            reasons.append(f"no league-office personality receipts for season {season}: the league office ran "
-                           f"{len(runs)} time(s) without the owner features (owner_spending was off)")
-        else:
-            missing.append(f"no owner_spending receipts in league_office_runs.summary->'personality' for season "
-                           f"{season} (the free-agency waves have not run with the feature on)")
+        # Zero owner_spending receipts is absent feature evidence, not a pass: `ledger_solvency` alone used to
+        # make this section PASS while its own reason said the feature was off (audit F3).
+        missing.append(f"no owner_spending receipts in league_office_runs.summary->'personality' for season "
+                       f"{season} (the league office ran {len(runs)} time(s); the free-agency waves have not run "
+                       f"with the feature on)")
+    elif runs is None:
+        missing.append(f"league_office_runs is not migrated in this database (season {season})")
     for receipt in errors:
         missing.append(f"owner_spending receipt {receipt.get('what')!r} raised "
                        f"{receipt.get('error') or 'an error'}")
@@ -841,6 +889,12 @@ def read_media_voters(cur, ctx):
         if shadows is not None and not rows:
             missing.append(f"0 award_ballot_shadows rows for season {season} (run_ballot_shadow records them at Week "
                            "19 ALL_PRO and Week 22 AWARDS; a season without those postgame ingests has none)")
+        elif rows and not decided:
+            # Rows with no awards baseline are not a diff: without one baseline-carrying row the shadow's only
+            # comparative signal is absent, so the section is INCOMPLETE instead of a REPORT_ONLY that counts as
+            # complete (audit F3; F5's baseline refresh fills these once the Week 19/22 articles store `awards`).
+            missing.append(f"0 of {len(rows)} award_ballot_shadows row(s) for season {season} carry an `awards` "
+                           "baseline, so `differs` is not measurable yet")
         elif rows and ballots is not None and not ballots:
             missing.append(f"0 award_ballots rows for season {season} (the shadow winners have no ballots behind them)")
     else:

@@ -233,10 +233,14 @@ def test_shadow_stores_tree_shadow_without_changing_the_pick(monkeypatch, tmp_pa
     # A promotion has no name before it is made, so `picked` is the pool key, exactly as the report has always said.
     assert note["tree_pick"] == "Cy Coord" and note["picked"] == "promote"
     assert note["edge"]["tree_bonus"] == 0.2 and note["edge"]["mentor_id"] == "p:ann head"
+    assert note["evaluated"] is True and note["flip"] is True
     # The in-memory report keeps its shape and still names the opening.
     assert ctx["report"]["tree_shadow"] == [{"opening": "BBB DC", "picked": "promote", "tree_pick": "Cy Coord"}]
     # A shadow run records no contribution: no edge contributed to a hire.
-    assert "tree_provenance" not in inputs_of(one_move(shadow, role="HC", team_id=1))
+    hc = inputs_of(one_move(shadow, role="HC", team_id=1))
+    assert "tree_provenance" not in hc
+    # A hire the tree terms agreed with still says it was evaluated (audit F4): 0 flips is evidence, not silence.
+    assert hc["tree_shadow"] == {"evaluated": True, "flip": False}
 
 
 def test_off_stores_only_the_inputs_it_stored_before(monkeypatch, tmp_path):
@@ -347,13 +351,18 @@ def test_the_hot_seat_persists_owner_shadow_without_changing_fired(monkeypatch):
     assert [r[4] for r in shadow_cur.rows] == [r[4] for r in off_cur.rows]     # the same coaches are fired
     assert shadow["fired"] == off["fired"]
     stored = {r[1]: json.loads(r[5]) for r in shadow_cur.rows}
-    flipped = {e["team_id"] for e in shadow["owner_shadow"]}
+    flipped = {e["team_id"] for e in shadow["owner_shadow"] if e["flip"]}
     assert flipped and flipped <= set(stored)
+    # Every evaluated team carries a receipt (audit F4): the agreement rows say flip false, so a 0-flip season is
+    # distinguishable from one where the owner terms never ran.
+    assert {e["team_id"] for e in shadow["owner_shadow"]} == set(stored) and all(
+        e["evaluated"] for e in shadow["owner_shadow"])
     for tid, got in stored.items():
         assert set(got) >= {"coach", "wins", "terms", "p", "draw", "safe"}
-        assert ("owner_shadow" in got) == (tid in flipped)
+        assert "owner_shadow" in got and got["owner_shadow"]["evaluated"] is True
+        assert got["owner_shadow"]["flip"] == (tid in flipped)
     entry = stored[next(iter(flipped))]["owner_shadow"]
-    assert set(entry) >= {"team_id", "phase", "fired", "owner_fired"}
+    assert set(entry) >= {"team_id", "phase", "fired", "owner_fired", "evaluated", "flip"}
     assert not any("owner_shadow" in json.loads(r[5]) for r in off_cur.rows)
     # `fired` is the stored column, not the added key: identical in both modes.
     assert [r[4] for r in shadow_cur.rows] == [r[4] for r in off_cur.rows]
@@ -414,11 +423,15 @@ def test_gm_rollover_persists_owner_shadow_without_changing_fired(monkeypatch, p
     assert fired(shadow) == fired(off)
     assert [u[0] for u in shadow_cur.updates] == [u[0] for u in off_cur.updates]
     stored = {u[2]: json.loads(u[1]) for u in shadow_cur.updates}
-    flipped = {e["team_id"] for e in shadow["owner_shadow"]}
+    flipped = {e["team_id"] for e in shadow["owner_shadow"] if e["flip"]}
     assert flipped
+    # Every evaluated team is recorded with its flip (audit F4), not only the differing ones.
+    assert {e["team_id"] for e in shadow["owner_shadow"]} == set(stored) and all(
+        e["evaluated"] for e in shadow["owner_shadow"])
     for tid, got in stored.items():
         assert set(got) >= {"direction", "expected_wins", "wins", "tenure", "p"}
-        assert ("owner_shadow" in got) == (tid in flipped)
+        assert "owner_shadow" in got and got["owner_shadow"]["evaluated"] is True
+        assert got["owner_shadow"]["flip"] == (tid in flipped)
     entry = stored[next(iter(flipped))]["owner_shadow"]
-    assert set(entry) >= {"team_id", "fired", "owner_fired"}
+    assert set(entry) >= {"team_id", "fired", "owner_fired", "evaluated", "flip"}
     assert not any("owner_shadow" in json.loads(u[1]) for u in off_cur.updates)

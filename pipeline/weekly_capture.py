@@ -755,15 +755,19 @@ def step_media_voters(season, week=None):
                 log(f"  Media voters skipped: {season} has no completed games")
                 return []
             due = media_voters_due(cur, season, week)
-            if not due:
-                log(f"  Media voters: nothing due at week {week} for {season}")
-                return []
             done = []
             for scope in due:
+                # One scope's failure must not cost the other (audit F6): a savepoint per scope, so the rollback
+                # reaches only that scope's writes and the ALL_PRO rows recorded before an AWARDS error survive.
                 try:
+                    cur.execute("SAVEPOINT media_voters_scope")
                     res = ab.run_ballot_shadow(cur, season, scope)
+                    cur.execute("RELEASE SAVEPOINT media_voters_scope")
                 except Exception as e:  # noqa: BLE001 - one scope's failure never costs the other
-                    conn.rollback()
+                    try:
+                        cur.execute("ROLLBACK TO SAVEPOINT media_voters_scope")
+                    except Exception:  # noqa: BLE001
+                        pass
                     log(f"  [WARN] Media voters {scope} {season} skipped: {e!r}")
                     continue
                 if res:
@@ -772,6 +776,22 @@ def step_media_voters(season, week=None):
                         f"{res['ballots']} ballots")
                 else:
                     log(f"  Media voters {scope} {season}: no candidates, nothing recorded")
+            # A scope already recorded at Week 19 is never due again, but the Week 19 All-Pro article stores
+            # `awards` after this step (Step 8), so on every ingest fill the baseline columns that are still NULL
+            # (audit F5). Its own savepoint: a refresh failure never costs the recorded scopes.
+            try:
+                cur.execute("SAVEPOINT media_voters_refresh")
+                refreshed = ab.refresh_shadow_baselines(cur, season)
+                cur.execute("RELEASE SAVEPOINT media_voters_refresh")
+            except Exception as e:  # noqa: BLE001 - the refresh is optional report evidence
+                try:
+                    cur.execute("ROLLBACK TO SAVEPOINT media_voters_refresh")
+                except Exception:  # noqa: BLE001
+                    pass
+                refreshed = 0
+                log(f"  [WARN] Media voters baseline refresh skipped: {e!r}")
+            if refreshed:
+                log(f"  Media voters shadow {season}: {refreshed} baseline row(s) refreshed from awards")
             conn.commit()
         return done
     except Exception as e:

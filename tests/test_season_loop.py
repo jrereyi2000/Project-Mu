@@ -438,6 +438,8 @@ def test_main_returns_zero_when_the_decision_report_fails(tmp_path, monkeypatch)
         raise PermissionError("denied")
 
     monkeypatch.setattr(L, "decision_report", decision_boom)
+    # U8 turned the feature report on by default in main(), and it opens a real connection, so this test names it
+    # here explicitly (audit F9 follow-up) with the same skip shape: the conftest live-DB guard stays armed.
     monkeypatch.setattr(L, "feature_report", lambda *a, **k: {"skipped": "PermissionError: denied"})
     monkeypatch.setattr(L, "release", lambda *a, **k: {"status": "ok"})
     monkeypatch.setattr(L, "clone", lambda *a, **k: None)

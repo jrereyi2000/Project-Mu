@@ -445,3 +445,197 @@ def test_director_shadow_row_measures_rank_moves_and_turnover():
     assert row[5] == 2 and row[6] == 0                                 # the top-32 window turned over once
     assert row[7] is None                                              # no report edition: not measured
     assert row[8] == 0.3 and row[9] == 0.2 and row[10] == "TAPE"
+
+
+# ------------------------------------------------- real PostgreSQL: the PK, the baseline, the rollback ---
+# The audit's F1, F5 and F6 are exactly the bugs a fake cursor hides: a duplicate primary key, a baseline that
+# arrives after the step, and a transaction rollback across scopes. These tests build a `mu_scratch_p5fix_*`
+# database from db/init_db.sql (never a franchise database), then use the real driver and the real tables.
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PG_CONTAINER = "madden-db"
+
+
+def _psql(*args, stdin=None):
+    import subprocess
+    try:
+        return subprocess.run(["docker", "exec", "-i", PG_CONTAINER, "psql", "-U", "postgres", *args],
+                              input=stdin, capture_output=True)
+    except FileNotFoundError:                                          # no docker on this machine
+        return None
+
+
+@pytest.fixture(scope="module")
+def pg():
+    """A fresh mu_scratch_p5fix_* database from db/init_db.sql, dropped at the end; skipped without Postgres."""
+    import uuid
+    name = f"mu_scratch_p5fix_{uuid.uuid4().hex[:10]}"
+    out = _psql("-c", f'CREATE DATABASE "{name}"')
+    if out is None or out.returncode != 0:
+        pytest.skip(f"no Postgres container {PG_CONTAINER} for the real-database tests")
+    loaded = _psql("-d", name, "-v", "ON_ERROR_STOP=1", stdin=open(os.path.join(ROOT, "db", "init_db.sql"), "rb").read())
+    if loaded.returncode != 0:
+        _psql("-c", f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        pytest.skip(f"db/init_db.sql did not load into {name}")
+    psycopg = pytest.importorskip("psycopg")
+    dsn = f"host=localhost dbname={name} user=postgres password=postgres"
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        conn.execute("INSERT INTO league_state (id, current_season, madden_league_id) VALUES (1, 2026, 777)")
+        conn.execute("INSERT INTO personality_feature_modes (league_id, feature, mode, version, set_by) "
+                     "VALUES (777, 'media_voters', 'shadow', 'v1', 'test')")
+        conn.execute("INSERT INTO teams (id, name, abbreviation) VALUES (1, 'Alpha', 'AAA'), (2, 'Beta', 'BBB')")
+        conn.execute("INSERT INTO games (season, week, home_team_id, away_team_id, status) "
+                     "VALUES (2026, 1, 1, 2, 'COMPLETED')")
+    yield dsn
+    _psql("-c", f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+@pytest.fixture
+def clean_ballot_tables(pg):
+    """Each real-database ballot test starts from no shadow rows, no ballots and no `awards` baseline."""
+    psycopg = pytest.importorskip("psycopg")
+    with psycopg.connect(pg, autocommit=True) as conn:
+        conn.execute("TRUNCATE award_ballot_shadows, award_ballots, awards")
+        conn.execute("DELETE FROM players WHERE id >= 10000")
+    return pg
+
+
+def _synthetic_all_pro():
+    """The 62 All-Pro selections and 20 ballots, shaped as compute_all_pro returns them, with candidates for the
+    names map. Ids are synthetic; no `players` row is needed for a shadow winner."""
+    first, second, candidates, ballots = {}, {}, {}, []
+    pid = 10_000
+    for team in (first, second):
+        for slot, quota in all_pro.ALL_SLOT_QUOTAS.items():
+            candidates[slot] = candidates.get(slot) or []
+            team[slot] = []
+            for n in range(quota):
+                pid += 1
+                candidates[slot].append({"id": pid, "name": f"{slot} {pid}", "team_id": 1 + (pid % 8),
+                                         "position": slot})
+                team[slot].append({"id": pid, "votes": 20 - n})
+    for v in range(20):
+        ballots.append({"voter": f"V{v}", "slots": {slot: [e["id"] for e in team[slot]]
+                                                    for team in (first, second) for slot in all_pro.ALL_SLOT_QUOTAS}})
+    return {"candidates": candidates, "teams": {"first": first, "second": second}, "ballots": ballots}
+
+
+def _run_all_pro(monkeypatch, dsn, res):
+    psycopg = pytest.importorskip("psycopg")
+    monkeypatch.setattr(ab, "compute_all_pro", lambda cur, season, voters=None: res)
+    conn = psycopg.connect(dsn)
+    cur = conn.cursor()
+    out = ab.run_ballot_shadow(cur, SEASON, ab.SCOPE_ALL_PRO)
+    conn.commit()
+    return conn, cur, out
+
+
+def test_real_db_f1_all_pro_stores_62_rows_with_distinct_selections(clean_ballot_tables, monkeypatch):
+    res = _synthetic_all_pro()
+    conn, cur, out = _run_all_pro(monkeypatch, clean_ballot_tables, res)
+    try:
+        assert out == {"scope": "ALL_PRO", "rows": 62, "ballots": 20 * len(all_pro.ALL_SLOT_QUOTAS)}
+        cur.execute("SELECT count(*) FROM award_ballot_shadows WHERE season = %s AND scope = 'ALL_PRO'", (SEASON,))
+        assert cur.fetchone()[0] == 62 == out["rows"]
+        # Three First-Team WR selections survive on three distinct keys and three distinct winners.
+        cur.execute("SELECT award_key, winner_id FROM award_ballot_shadows WHERE season = %s AND scope = 'ALL_PRO' "
+                    "AND award_key LIKE %s ORDER BY award_key", (SEASON, "First Team All-Pro:WR:%"))
+        rows = cur.fetchall()
+        assert len(rows) == 3 and len({r[0] for r in rows}) == 3 and len({r[1] for r in rows}) == 3
+        assert [r[0] for r in rows] == [f"First Team All-Pro:WR:{n}" for n in (1, 2, 3)]
+        # A replay replaces the same keys: still 62, never 124.
+        again = ab.run_ballot_shadow(cur, SEASON, ab.SCOPE_ALL_PRO)
+        conn.commit()
+        assert again["rows"] == 62
+        cur.execute("SELECT count(*) FROM award_ballot_shadows WHERE season = %s AND scope = 'ALL_PRO'", (SEASON,))
+        assert cur.fetchone()[0] == 62
+    finally:
+        conn.close()
+
+
+def test_real_db_f1_all_pro_diff_is_order_independent(clean_ballot_tables, monkeypatch):
+    psycopg = pytest.importorskip("psycopg")
+    res = _synthetic_all_pro()
+    first_wr = [e["id"] for e in res["teams"]["first"]["WR"]]
+    conn = psycopg.connect(clean_ballot_tables)
+    cur = conn.cursor()
+    # Three real baseline WRs, stored in a different order from the shadow tally, under two team-less players.
+    for pid in first_wr:
+        cur.execute("INSERT INTO players (id, player_name) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                    (pid, f"Baseline WR {pid}"))
+    for pid in reversed(first_wr):
+        cur.execute("INSERT INTO awards (season, award_type, position, player_id, player_name) "
+                    "VALUES (%s, 'First Team All-Pro', 'WR', %s, %s)", (SEASON, pid, f"Baseline WR {pid}"))
+    conn.commit()
+    monkeypatch.setattr(ab, "compute_all_pro", lambda cur_, season, voters=None: res)
+    out = ab.run_ballot_shadow(cur, SEASON, ab.SCOPE_ALL_PRO)
+    conn.commit()
+    try:
+        assert out["rows"] == 62
+        cur.execute("SELECT award_key, differs, baseline_winner_id FROM award_ballot_shadows "
+                    "WHERE season = %s AND scope = 'ALL_PRO' AND award_key LIKE %s ORDER BY award_key",
+                    (SEASON, "First Team All-Pro:WR:%"))
+        rows = cur.fetchall()
+        assert [r[1] for r in rows] == [False, False, False]            # every shadow WR is one of the three
+        assert {r[2] for r in rows} == {str(pid) for pid in first_wr}
+    finally:
+        conn.close()
+
+
+def test_real_db_f5_a_later_ingest_fills_the_all_pro_baseline(clean_ballot_tables, monkeypatch):
+    psycopg = pytest.importorskip("psycopg")
+    from pipeline import load_capture
+    res = _synthetic_all_pro()
+    monkeypatch.setattr(ab, "compute_all_pro", lambda cur, season, voters=None: res)
+    monkeypatch.setattr(load_capture, "DSN", clean_ballot_tables)
+    # Week 19: no `awards` baseline exists yet, so every row is recorded with differs NULL.
+    assert wc.step_media_voters(SEASON, week=19) == ["ALL_PRO"]
+    conn = psycopg.connect(clean_ballot_tables)
+    cur = conn.cursor()
+    cur.execute("SELECT count(*) FROM award_ballot_shadows WHERE season = %s AND differs IS NULL", (SEASON,))
+    assert cur.fetchone()[0] == 62
+    # Step 8 of the same week writes the All-Pro article's baseline, after the shadow step ran.
+    first_wr = [e["id"] for e in res["teams"]["first"]["WR"]]
+    for pid in first_wr:
+        cur.execute("INSERT INTO players (id, player_name) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                    (pid, f"Baseline WR {pid}"))
+        cur.execute("INSERT INTO awards (season, award_type, position, player_id, player_name) "
+                    "VALUES (%s, 'First Team All-Pro', 'WR', %s, %s)", (SEASON, pid, f"Baseline WR {pid}"))
+    conn.commit()
+    conn.close()
+    # Week 20: the scope is no longer due, so only the baseline refresh can fill it.
+    assert wc.step_media_voters(SEASON, week=20) == []
+    conn = psycopg.connect(clean_ballot_tables)
+    cur = conn.cursor()
+    cur.execute("SELECT award_key, differs, baseline_winner_id FROM award_ballot_shadows "
+                "WHERE season = %s AND scope = 'ALL_PRO' AND award_key LIKE %s", (SEASON, "First Team All-Pro:WR:%"))
+    rows = cur.fetchall()
+    assert len(rows) == 3 and all(r[1] is False for r in rows) and all(r[2] is not None for r in rows)
+    cur.execute("SELECT count(*) FROM award_ballot_shadows WHERE season = %s AND scope = 'ALL_PRO' "
+                "AND differs IS NULL", (SEASON,))
+    assert cur.fetchone()[0] == 62 - 3                                  # only the untouched slots stay NULL
+    conn.close()
+
+
+def test_real_db_f6_an_awards_failure_keeps_the_all_pro_rows(clean_ballot_tables, monkeypatch):
+    psycopg = pytest.importorskip("psycopg")
+    from pipeline import load_capture
+    res = _synthetic_all_pro()
+    real = ab.run_ballot_shadow
+
+    def flaky(cur, season, scope, voters=None):
+        if scope == ab.SCOPE_AWARDS:
+            raise RuntimeError("AWARDS forced to fail")
+        return real(cur, season, scope, voters)
+
+    monkeypatch.setattr(ab, "run_ballot_shadow", flaky)
+    monkeypatch.setattr(ab, "compute_all_pro", lambda cur, season, voters=None: res)
+    monkeypatch.setattr(load_capture, "DSN", clean_ballot_tables)
+    assert wc.step_media_voters(SEASON, week=22) == ["ALL_PRO"]
+    conn = psycopg.connect(clean_ballot_tables)
+    cur = conn.cursor()
+    cur.execute("SELECT count(*) FROM award_ballot_shadows WHERE season = %s AND scope = 'ALL_PRO'", (SEASON,))
+    assert cur.fetchone()[0] == 62                                      # the AWARDS rollback did not reach it
+    cur.execute("SELECT count(*) FROM award_ballot_shadows WHERE season = %s AND scope = 'AWARDS'", (SEASON,))
+    assert cur.fetchone()[0] == 0
+    conn.close()

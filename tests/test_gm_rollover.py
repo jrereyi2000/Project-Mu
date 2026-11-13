@@ -279,7 +279,8 @@ def test_hire_gm_owner_hiring_off_shadow_and_active(monkeypatch):
 
     shadow = _hire_with_owner(monkeypatch, "shadow", view=meddler)
     assert shadow["tier"] == "ELITE"                              # shadow hires as off
-    assert shadow["owner_shadow"] == {"picked": "ELITE", "owner_pick": "STANDARD",
+    assert shadow["owner_shadow"] == {"evaluated": True, "flip": True,
+                                      "picked": "ELITE", "owner_pick": "STANDARD",
                                       "appeal": 0.56, "owner_appeal": 0.51}
 
     active = _hire_with_owner(monkeypatch, "active", view=meddler)

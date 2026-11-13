@@ -683,3 +683,88 @@ def test_only_selects_are_issued_when_tables_are_missing():
         section = fr.read(FakeCursor(db), name, ctx())
         assert section['status'] in {'INCOMPLETE', 'REPORT_ONLY'}
     all_queries_are_selects(db)
+
+
+# ------------------------------------------------------ real PostgreSQL: the writer/reader summary shape ---
+# audit F2: the writer stores {"status", "counts"} and the reader read the whole object as the counts, so every
+# evolution/focus metric was NOT_MEASURED under REPORT_ONLY while both unit suites passed on the flat fixture.
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _psql(*args, stdin=None):
+    import subprocess
+    try:
+        return subprocess.run(['docker', 'exec', '-i', 'madden-db', 'psql', '-U', 'postgres', *args],
+                              input=stdin, capture_output=True)
+    except FileNotFoundError:
+        return None
+
+
+@pytest.fixture(scope='module')
+def pg():
+    import uuid
+    name = f'mu_scratch_p5fix_{uuid.uuid4().hex[:10]}'
+    made = _psql('-c', f'CREATE DATABASE "{name}"')
+    if made is None or made.returncode != 0:
+        pytest.skip('no Postgres container madden-db for the real-database test')
+    loaded = _psql('-d', name, '-v', 'ON_ERROR_STOP=1',
+                   stdin=open(os.path.join(ROOT, 'db', 'init_db.sql'), 'rb').read())
+    if loaded.returncode != 0:
+        _psql('-c', f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        pytest.skip(f'db/init_db.sql did not load into {name}')
+    yield f'host=localhost dbname={name} user=postgres password=postgres'
+    _psql('-c', f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+def test_real_db_f2_the_writer_and_reader_agree_on_the_summary_row(pg, tmp_path):
+    psycopg = pytest.importorskip('psycopg')
+    from personality import shadow_summary
+    conn = psycopg.connect(pg)
+    conn.execute('TRUNCATE personality_shadow_summaries')
+    conn.commit()
+    # Exactly the call pipeline/watch_save.py makes: counts nested under "counts" inside the summary row.
+    assert shadow_summary.record(conn, 'evolution', UNIVERSE, SEASON, 'shadow',
+                                 {'status': 'dry_run',
+                                  'counts': {'people': 40, 'candidates': 12, 'would_apply': 3, 'drawn_out': 1,
+                                             'blocked': 2, 'superseded': 0}}) is True
+    assert shadow_summary.record(conn, 'focus_refresh', UNIVERSE, SEASON, 'shadow',
+                                 {'status': 'dry_run',
+                                  'counts': {'people': 40, 'rows': 55, 'kept': 50, 'would_replace': 5,
+                                             'jr_stale': 2}}) is True
+    cur = conn.cursor()
+    root = str(tmp_path)                                   # an empty outputs root: no .md fallback
+    evolution = fr.read(cur, 'evolution', ctx(outputs_root=root))
+    focus = fr.read(cur, 'focus_refresh', ctx(outputs_root=root))
+    conn.close()
+
+    def metric(section, key):
+        return next(m for m in section['metrics'] if m['key'] == key)
+
+    assert metric(evolution, 'people')['value'] == 40
+    assert metric(evolution, 'candidates')['value'] == 12
+    assert metric(evolution, 'applied')['value'] == 3              # counts["would_apply"] in a shadow run
+    assert metric(evolution, 'applied')['note'] == 'counts key "would_apply"'
+    assert evolution['sources'] == ['personality_shadow_summaries']
+    assert not (evolution['status'] == 'REPORT_ONLY'
+                and all(m['status'] == 'NOT_MEASURED' for m in evolution['metrics']))
+
+    assert metric(focus, 'checked_personas')['value'] == 40
+    assert metric(focus, 'refreshed')['value'] == 5                # counts["would_replace"]
+    assert metric(focus, 'kept')['value'] == 50
+    assert not (focus['status'] == 'REPORT_ONLY'
+                and all(m['status'] == 'NOT_MEASURED' for m in focus['metrics']))
+
+
+def test_real_db_f2_a_summary_row_without_an_applied_count_is_incomplete(pg, tmp_path):
+    psycopg = pytest.importorskip('psycopg')
+    from personality import shadow_summary
+    conn = psycopg.connect(pg)
+    conn.execute('TRUNCATE personality_shadow_summaries')
+    conn.commit()
+    assert shadow_summary.record(conn, 'evolution', UNIVERSE, SEASON, 'shadow',
+                                 {'status': 'dry_run', 'counts': {'people': 40}}) is True
+    cur = conn.cursor()
+    section = fr.read(cur, 'evolution', ctx(outputs_root=str(tmp_path)))
+    conn.close()
+    assert section['status'] == 'INCOMPLETE'                       # no applied/would_apply/changed: no evidence
+    assert any('carries no "applied"' in r for r in section['reasons'])

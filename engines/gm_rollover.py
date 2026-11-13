@@ -321,10 +321,16 @@ def _hire_gm(cur, season, prior, abbr, team_id, llm, *, why, log=print, vacate_o
     owner_shadow = None
     if hmode == "shadow" and view is not None:
         alt = gm_search(pool, appeal=appeal, budget=budget, owner_view=view)
-        if alt is not None and (alt.get("key") != winner.get("key")
-                                or alt.get("effective_appeal") != winner.get("effective_appeal")):
-            owner_shadow = {"picked": winner["tier"], "owner_pick": alt["tier"],
-                            "appeal": round(appeal, 3), "owner_appeal": alt.get("effective_appeal")}
+        flipped = bool(alt is not None and (
+            alt.get("key") != winner.get("key")
+            or alt.get("effective_appeal") != winner.get("effective_appeal")))
+        # A positive marker on every evaluated hire (audit F4): a search the owner's terms agreed with reads
+        # {evaluated: true, flip: false} instead of looking like a search that never ran. A hire with no reviewed
+        # owner view (JR's teams) records nothing, because there was nothing to evaluate.
+        owner_shadow = {"evaluated": True, "flip": flipped}
+        if flipped:
+            owner_shadow.update({"picked": winner["tier"], "owner_pick": alt["tier"],
+                                 "appeal": round(appeal, 3), "owner_appeal": alt.get("effective_appeal")})
     teams = gm_personas.read_teams(cur, season)
     open_ = gm_personas.read_open(cur)
     others = {a: t for a, t in open_.items() if a != abbr}
@@ -426,9 +432,13 @@ def _owner_state(cur, season, state, rep):
         return dict(state, hot_seat_rows=owned)
     if not state["hot_seat_decided"]:
         base, alt = hot_seat(state["hot_seat_rows"], season - 1), hot_seat(owned, season - 1)
+        # Every team's comparison is recorded, with `flip` (audit F4): the reader can then tell a season whose
+        # owner terms agreed (evaluated, 0 flips) from one where the hot seat never ran.
         rep["owner_shadow"] = [{"team_id": t, "fired": bool(base.get(t, {}).get("fire")),
-                                "owner_fired": bool(alt[t]["fire"]), "owner": alt[t]["inputs"].get("owner")}
-                               for t in sorted(alt) if bool(base.get(t, {}).get("fire")) != bool(alt[t]["fire"])]
+                                "owner_fired": bool(alt[t]["fire"]), "owner": alt[t]["inputs"].get("owner"),
+                                "evaluated": True,
+                                "flip": bool(base.get(t, {}).get("fire")) != bool(alt[t]["fire"])}
+                               for t in sorted(alt)]
     return state
 
 
@@ -484,6 +494,48 @@ def super_bowl_complete(cur, season):
     return bool(cur.fetchone()[0])
 
 
+HIRING_SIDECAR_SCHEMA = "owner_hiring_shadow_v1"
+
+
+def write_hiring_sidecar(season, hires, directory=None):
+    """Merge this offseason's GM hires into `verify_output/personality_owners/hiring_<season>.json`.
+
+    The sidecar is the durable receipt for a GM search's evidence (audit F4/F7): each hire's `tier`, the salary it
+    was filed at and its `owner_shadow` {evaluated, flip}. `gm_rollover` returns these in memory only, and the
+    `owner_hiring` reader can then report the tier mix and the GM-search flip instead of `NOT_MEASURED`. Returns the
+    path, or None when nothing was written (no hire, or an unwritable file: a report never fails a hire)."""
+    records = {}
+    for hire in hires or ():
+        if not isinstance(hire, dict) or not hire.get("team") or hire.get("vacated"):
+            continue
+        if "tier" not in hire:
+            continue
+        records[str(hire["team"])] = {"role": "GM", "team": str(hire["team"]), "tier": hire.get("tier"),
+                                      "salary": hire.get("salary"), "appeal": hire.get("appeal"),
+                                      "owner_shadow": hire.get("owner_shadow")}
+    if not records:
+        return None
+    from engines import coaching_carousel as cc
+    path = os.path.join(directory or cc.OWNER_SIDECAR_DIR, f"hiring_{season}.json")
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        existing = {}
+        try:
+            with open(path) as fh:
+                doc = json.load(fh)
+            if isinstance(doc, dict) and isinstance(doc.get("hires"), dict):
+                existing = doc["hires"]
+        except (FileNotFoundError, ValueError):
+            existing = {}
+        existing.update(records)
+        with open(path, "w") as fh:
+            json.dump({"season": season, "schema": HIRING_SIDECAR_SCHEMA, "hires": existing}, fh, indent=1,
+                      sort_keys=True, default=str)
+    except Exception:  # noqa: BLE001 - the sidecar is report-only
+        return None
+    return path
+
+
 def hot_seat_only(cur, season, llm=None, log=print):
     """The GM hot seat for the season just finished, run BEFORE the coaching carousel (P1-27) so a team that fires
     both its head coach and its GM is dual-vacant when the carousel hires (the §2.3 Godfather trigger reads it).
@@ -519,6 +571,8 @@ def rollover(cur, season, llm=None, log=print):
     for tid in _fire_hot_seat(cur, season, acts["hot_seat"], rep, llm, log):
         if tid in acts["fo_carry"]:
             acts["fo_carry"].remove(tid)          # the new GM starts at the baseline, not his predecessor's q
+    # The GM searches' tier and owner_shadow receipts (audit F4/F7): the hot seat's real hires are in rep["fired"].
+    write_hiring_sidecar(season, rep["fired"])
     rep["team_rows"] = ensure_team_seasons(cur, season) if acts["team_rows"] else 0
     if acts["directions"]:
         league = gm_direction.read_league(cur, season, 1)

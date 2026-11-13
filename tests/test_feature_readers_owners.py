@@ -182,35 +182,67 @@ def test_owner_patience_is_incomplete_without_the_hot_seat_rows():
 
 
 def test_owner_patience_marks_a_zero_flip_shadow_season_as_report_only():
-    rows = [(1, 11, False, {"coach": "A"}), (2, 12, True, {"coach": "B"})]
-    gm = [(1, {"hot_seat_score": 0.2}), (2, {"hot_seat_score": 0.4})]
+    # U2's positive marker (audit F4): every evaluated row says so, and `flip` is false where the terms agreed.
+    rows = [(1, 11, False, {"coach": "A", "owner_shadow": {"team_id": 1, "evaluated": True, "flip": False,
+                                                            "fired": False, "owner_fired": False}}),
+            (2, 12, True, {"coach": "B", "owner_shadow": {"team_id": 2, "evaluated": True, "flip": False,
+                                                          "fired": True, "owner_fired": True}})]
+    gm = [(1, {"hot_seat_score": 0.2, "owner_shadow": {"team_id": 1, "evaluated": True, "flip": False,
+                                                       "fired": False, "owner_fired": False}}),
+          (2, {"hot_seat_score": 0.4, "owner_shadow": {"team_id": 2, "evaluated": True, "flip": False,
+                                                       "fired": False, "owner_fired": False}})]
     cur = FakeCursor(coach_hot_seat=rows, gm_team_seasons=gm, coach_tenures=[(1, 2025, 2030)])
     section = R.read(cur, "owner_patience", ctx())
     assert section["status"] == "REPORT_ONLY"
     assert metric(section, "hc_shadow_flips")["value"] == 0
-    assert any("0 head-coach shadow firing flips" in r for r in section["reasons"])
+    assert "2 row(s) carry an owner_shadow receipt" in (metric(section, "hc_shadow_flips")["note"] or "")
 
 
 # ------------------------------------------------------------------------------------------------ owner_hiring
-def test_owner_hiring_reads_hires_sources_and_owner_shadow():
+def hiring_sidecar(root, season=DRAFT, **kw):
+    """gm_rollover.write_hiring_sidecar's file shape, for the owner_hiring reader's tier/GM-flip metrics."""
+    directory = root / "personality_owners"
+    directory.mkdir(parents=True, exist_ok=True)
+    hires = {"T2": {"role": "GM", "team": "T2", "tier": "STANDARD", "salary": 5_750_000, "appeal": 0.75,
+                    "owner_shadow": {"evaluated": True, "flip": False}}}
+    hires.update(kw.pop("hires", {}))
+    payload = {"season": season, "schema": "owner_hiring_shadow_v1", "hires": hires}
+    payload.update(kw)
+    (directory / f"hiring_{season}.json").write_text(json.dumps(payload))
+    return str(root)
+
+
+def test_owner_hiring_reads_hires_sources_and_owner_shadow(tmp_path):
     cur = full_cursor()
-    section = R.read(cur, "owner_hiring", ctx())
+    root = hiring_sidecar(tmp_path)
+    section = R.read(cur, "owner_hiring", ctx(outputs_root=root))
     assert metric(section, "hires")["value"] == {"HC": 1, "OC": 1}
     assert metric(section, "gm_hires")["value"] == 1
     assert metric(section, "retread_share")["value"] == 1.0
     assert metric(section, "first_timer_share")["value"] == 0.0
-    assert metric(section, "owner_shadow_entries")["value"] == {"pick": 1, "opening_order": 0, "owner_meddling": 0}
+    assert metric(section, "owner_shadow_entries")["value"] == {"evaluated_hires": 1, "flips": 1, "pick": 1,
+                                                                "opening_order": 0, "owner_meddling": 0}
     assert metric(section, "owner_shadow_flip_rate")["value"] == 0.5
     gm_tier = metric(section, "gm_tier_mix")
-    assert gm_tier["status"] == "NOT_MEASURED" and "not measured:" in gm_tier["note"]
+    assert gm_tier["status"] == "REPORT_ONLY" and gm_tier["value"] == {"STANDARD": 1}
+    gm_shadow = metric(section, "gm_owner_shadow")
+    assert gm_shadow["status"] == "REPORT_ONLY"
+    assert gm_shadow["value"] == {"hires": 1, "evaluated": 1, "flips": 0}
+    assert section["status"] == "REPORT_ONLY"
 
 
 def test_owner_hiring_derives_the_gm_tier_mix_from_the_filed_salaries():
-    cur = full_cursor()
-    cur.tables["staff_contracts"] = [(501, 10_000_000, DRAFT), (502, 5_750_000, DRAFT),
-                                     (503, 2_750_000, DRAFT), (504, 7_750_000, DRAFT)]
-    section = R.read(cur, "owner_hiring", ctx())
-    assert metric(section, "gm_tier_mix")["value"] == {"ELITE": 1, "STANDARD": 2, "PROMOTION": 1}
+    # No sidecar tiers: the filed contract's own band decides; a gap salary and a zero are UNKNOWN (audit F7).
+    assert R._gm_tier_mix([(501, 10_000_000, DRAFT), (502, 5_750_000, DRAFT),
+                           (503, 2_750_000, DRAFT), (504, 7_750_000, DRAFT), (505, 0, DRAFT)]) == {
+        "ELITE": 1, "STANDARD": 1, "PROMOTION": 1, "UNKNOWN": 2}
+    assert R._gm_tier_mix([(1, 0, DRAFT), (2, 4_500_000, DRAFT)]) == {"UNKNOWN": 1, "STANDARD": 1}
+
+
+def test_owner_hiring_prefers_the_persisted_hire_tier_over_the_salary_band(tmp_path):
+    root = hiring_sidecar(tmp_path)
+    section = R.read(full_cursor(), "owner_hiring", ctx(outputs_root=root))
+    assert metric(section, "gm_tier_mix")["value"] == {"STANDARD": 1}
     assert metric(section, "gm_tier_mix")["status"] == "REPORT_ONLY"
 
 
@@ -221,12 +253,15 @@ def test_owner_hiring_carries_d3_not_scorable_in_p5():
     assert "not scorable in P5 (D3)" in (hire_quality["note"] or "")
 
 
-def test_owner_hiring_scores_the_flip_rate_only_against_an_explicit_target():
+def test_owner_hiring_scores_the_flip_rate_only_against_an_explicit_target(tmp_path):
     cur = full_cursor()
-    loose = R.read(cur, "owner_hiring", ctx(targets={"owner_hiring": {"shadow_flip_rate_max": 0.75}}))
+    root = hiring_sidecar(tmp_path)
+    loose = R.read(cur, "owner_hiring", ctx(outputs_root=root,
+                                            targets={"owner_hiring": {"shadow_flip_rate_max": 0.75}}))
     assert metric(loose, "owner_shadow_flip_rate")["status"] == "PASS"
     assert loose["status"] == "PASS"
-    tight = R.read(cur, "owner_hiring", ctx(targets={"owner_hiring": {"shadow_flip_rate_max": 0.25}}))
+    tight = R.read(cur, "owner_hiring", ctx(outputs_root=root,
+                                            targets={"owner_hiring": {"shadow_flip_rate_max": 0.25}}))
     assert metric(tight, "owner_shadow_flip_rate")["status"] == "FAIL"
     assert tight["status"] == "FAIL"
 
@@ -341,7 +376,7 @@ def test_owner_spending_is_incomplete_without_ledgers_or_receipts():
     section = R.read(FakeCursor(), "owner_spending", ctx())
     assert section["status"] == "INCOMPLETE"
     assert any("no owner_cash_ledgers rows" in r for r in section["reasons"])
-    assert any("no league-office personality receipts" in r for r in section["reasons"])
+    assert any("no owner_spending receipts" in r for r in section["reasons"])
 
 
 def test_owner_spending_fails_on_a_receipt_error():
@@ -517,3 +552,107 @@ def test_targets_are_optional_and_never_invented():
     section = R.read(full_cursor(), "owner_patience", ctx(targets={}))
     for m in section["metrics"]:
         assert m["status"] != "PASS", m["key"]          # nothing is scored without an explicit target
+
+
+# ------------------------------------------- real PostgreSQL: the evaluated marker and the hire sidecar ---
+# audit F4/F7: U2 persisted a shadow receipt only where the owner/tree terms would have changed the outcome, so a
+# season they agreed with looked identical to one where they never ran, and a GM fallback hire at salary 0 was
+# counted as a PROMOTION contract.
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _psql(*args, stdin=None):
+    import subprocess
+    try:
+        return subprocess.run(['docker', 'exec', '-i', 'madden-db', 'psql', '-U', 'postgres', *args],
+                              input=stdin, capture_output=True)
+    except FileNotFoundError:
+        return None
+
+
+@pytest.fixture(scope='module')
+def pg():
+    import uuid
+    name = f'mu_scratch_p5fix_{uuid.uuid4().hex[:10]}'
+    made = _psql('-c', f'CREATE DATABASE "{name}"')
+    if made is None or made.returncode != 0:
+        pytest.skip('no Postgres container madden-db for the real-database test')
+    loaded = _psql('-d', name, '-v', 'ON_ERROR_STOP=1',
+                   stdin=open(os.path.join(ROOT, 'db', 'init_db.sql'), 'rb').read())
+    if loaded.returncode != 0:
+        _psql('-c', f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        pytest.skip(f'db/init_db.sql did not load into {name}')
+    with __import__('psycopg').connect(f'host=localhost dbname={name} user=postgres password=postgres',
+                                       autocommit=True) as conn:
+        conn.execute("INSERT INTO teams (id, name, abbreviation) VALUES (1, 'Alpha', 'AAA'), (2, 'Beta', 'BBB')")
+        conn.execute("INSERT INTO coaches (id, coach_name) VALUES (11, 'Coach A'), (12, 'Coach B')")
+    yield f'host=localhost dbname={name} user=postgres password=postgres'
+    _psql('-c', f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+def _clean(pg, *tables):
+    psycopg = __import__('psycopg')
+    with psycopg.connect(pg, autocommit=True) as conn:
+        conn.execute('TRUNCATE ' + ', '.join(tables) + ' CASCADE')
+
+
+def test_real_db_f4_an_evaluated_zero_flip_hot_seat_reads_report_only(pg):
+    psycopg = __import__('psycopg')
+    _clean(pg, 'coach_hot_seat', 'gm_team_seasons', 'coach_tenures')
+    with psycopg.connect(pg, autocommit=True) as conn:
+        conn.execute("INSERT INTO coach_hot_seat (season, team_id, coach_id, score, fired, inputs) VALUES "
+                     "(%s, 1, 11, 1.2, false, %s::jsonb)",
+                     (SEASON, json.dumps({'owner_shadow': {'team_id': 1, 'evaluated': True, 'flip': False,
+                                                           'fired': False, 'owner_fired': False}})))
+        conn.execute("INSERT INTO gm_team_seasons (team_id, season, hot_seat_inputs) VALUES (1, %s, %s::jsonb)",
+                     (SEASON, json.dumps({'owner_shadow': {'team_id': 1, 'evaluated': True, 'flip': False,
+                                                           'fired': False, 'owner_fired': False}})))
+    conn = psycopg.connect(pg)
+    section = R.read(conn.cursor(), 'owner_patience', ctx())
+    conn.close()
+    assert section['status'] == 'REPORT_ONLY'
+    assert metric(section, 'hc_shadow_flips')['value'] == 0
+    assert '1 row(s) carry an owner_shadow receipt' in (metric(section, 'hc_shadow_flips')['note'] or '')
+
+
+def test_real_db_f4_a_tree_shadow_evaluation_with_zero_flips_is_not_incomplete(pg):
+    psycopg = __import__('psycopg')
+    _clean(pg, 'staff_moves')
+    with psycopg.connect(pg, autocommit=True) as conn:
+        conn.execute("INSERT INTO staff_moves (season, team_id, role, action, person, source, inputs) VALUES "
+                     "(%s, 1, 'HC', 'HIRED', 'New Coach', 'OUTSIDE', %s::jsonb)",
+                     (SEASON, json.dumps({'tree_shadow': {'evaluated': True, 'flip': False}})))
+    conn = psycopg.connect(pg)
+    section = R.read(conn.cursor(), 'coaching_tree_hiring', ctx())
+    conn.close()
+    assert section['status'] != 'INCOMPLETE'
+    assert metric(section, 'tree_shadow_flips')['value'] == 0
+    assert '1 hire(s) evaluated' in (metric(section, 'tree_shadow_flips')['note'] or '')
+
+
+def test_real_db_f4_f7_the_hire_sidecar_carries_the_tier_and_the_gm_search(pg, tmp_path):
+    psycopg = __import__('psycopg')
+    from engines import gm_rollover as gr
+    _clean(pg, 'staff_moves', 'gm_profiles', 'staff_contracts')
+    directory = str(tmp_path / 'personality_owners')
+    path = gr.write_hiring_sidecar(SEASON + 1, [{'team': 'BBB', 'tier': 'STANDARD', 'salary': 0,
+                                                 'appeal': 0.5,
+                                                 'owner_shadow': {'evaluated': True, 'flip': False}}],
+                                   directory=directory)
+    assert path and os.path.exists(path)
+    doc = json.loads(open(path).read())
+    assert doc['schema'] == 'owner_hiring_shadow_v1' and doc['hires']['BBB']['tier'] == 'STANDARD'
+    with psycopg.connect(pg, autocommit=True) as conn:
+        conn.execute("INSERT INTO staff_moves (season, team_id, role, action, person, source, inputs) VALUES "
+                     "(%s, 1, 'HC', 'HIRED', 'New Coach', 'OUTSIDE', %s::jsonb)",
+                     (SEASON, json.dumps({'owner_shadow': [{'opening': 'AAA HC', 'feature': 'owner_hiring',
+                                                            'evaluated': True, 'flip': False}]})))
+        conn.execute("INSERT INTO gm_profiles (team_id, gm_name, start_season, risk_appetite, aggressiveness, "
+                     "pick_affinity, youth_bias, seed) VALUES (2, 'New GM', %s, 0.5, 0.5, 1.0, 0.0, 'seed')",
+                     (SEASON + 1,))
+    conn = psycopg.connect(pg)
+    section = R.read(conn.cursor(), 'owner_hiring', ctx(outputs_root=str(tmp_path)))
+    conn.close()
+    assert section['status'] == 'REPORT_ONLY'
+    assert metric(section, 'gm_tier_mix')['value'] == {'STANDARD': 1}          # the sidecar's tier, not salary 0
+    assert metric(section, 'gm_owner_shadow')['value'] == {'hires': 1, 'evaluated': 1, 'flips': 0}

@@ -4,8 +4,17 @@ import pytest
 
 from pipeline import weekly_capture as wc
 
+# Every step `run_weekly_engines` calls, stubbed so this file never reaches a real connection. `step_media_voters`
+# is named explicitly (audit F9 follow-up): U3 added the shadow-ballot step, and a stub list that does not name it
+# lets the call through to `psycopg.connect`, which the conftest live-DB guard must be able to raise into. Keep this
+# list in step with the function, never implicit.
 STEPS = ("step_engines", "step_gm", "step_inbox", "step_scouting", "step_season_archive", "step_gm_hot_seat",
          "step_coach_hot_seat", "step_media_voters")
+
+
+def test_the_stub_list_names_the_report_only_steps_that_open_their_own_connection():
+    assert "step_media_voters" in STEPS
+    assert all(hasattr(wc, name) for name in STEPS)
 
 
 @pytest.fixture

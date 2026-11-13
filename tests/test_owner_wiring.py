@@ -118,7 +118,10 @@ def test_hot_seat_decide_by_mode():
     assert shadow == decide(rows)                                     # shadow equals today
     active = chs._decide(rows, decide, "active", terms, rep, "BLACK_MONDAY")
     assert all(v["inputs"]["owner"]["min_tenure"] == chs.MIN_TENURE + 1 for v in active.values())
-    assert {d["team_id"] for d in rep["owner_shadow"]} == {t for t in shadow if shadow[t]["fire"]}
+    assert {d["team_id"] for d in rep["owner_shadow"]} == set(shadow)
+    # Every evaluated team is recorded with its flip (audit F4), not only the ones the terms fired differently.
+    assert all(d["evaluated"] for d in rep["owner_shadow"])
+    assert {d["team_id"] for d in rep["owner_shadow"] if d["flip"]} == {t for t in shadow if shadow[t]["fire"]}
     assert not any(v["fire"] for v in active.values())
     jr = [coach_row(9, 1, user=True)]
     assert "owner" not in chs._with_owner(jr, {9: terms[1]})[0]
