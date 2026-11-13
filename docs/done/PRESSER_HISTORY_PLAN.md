@@ -1,6 +1,6 @@
 # Project Mu: Press Room Archive Plan
 
-**Status:** approved by JR (2026-11-12); building, both waves merged (`build-press-archive`). Both open questions answered (§8).
+**Status:** built and on main (2026-11-12; U1–U4 in two waves, `build-press-archive`). Both open questions answered (§8). The GET-only live walk passed 34/34 checks.
 **Builds on:** PROJECT_SPEC §7.14 (postgame press conferences), §4.6c (press endpoints), §5.1 (routing), §5.2 (the Command Center); [`PRESS_CONFERENCE_PLAN.md`](../done/PRESS_CONFERENCE_PLAN.md) §2.11 (the panel and its statuses); [`P8_PAGE_CHECKS_2026-11-12.md`](../reference/P8_PAGE_CHECKS_2026-11-12.md) §3.3 (the measured gap, board M-0979 T3).
 
 **Goal:** Every published press conference stays readable, for good, at a link JR can send. Today the podium box is shown only while the presser is SCHEDULED, LIVE or REVIEW (`GameCenterModule.tsx:277-278`), so approving it makes it vanish and the transcript is gone until the next one is cast — even though the API still returns it. This plan adds a **Press Room archive** (`#press`) of every CLOSED presser by season, week and team, a **shareable presser page** (`#press-<id>`), a light archive reader on the server, and the Game Center link that points at them. The panel keeps the live podium and stops being a reading surface.
@@ -302,5 +302,6 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, `Mu_
 | U1 | 1 | `press-u1` | `/tmp/opencode/press-u1` | merged | `fa2e5fbe` |
 | U2 | 1 | `press-u2` | `/tmp/opencode/press-u2` | merged | `f37f9b16` |
 | — | 1 | main | — | orchestrator fix (`HistoryLinks` label names the other coach, not JR's) | `a4f0f67f` |
+| — | — | main | — | spec, both waves | `899ffc46`, `917e4397` |
 | U4 | 2 | `press-u4` | `/tmp/opencode/press-u4` | merged | `2c7ed5f9` |
 | U3 | 2 | `press-u3` | `/tmp/opencode/press-u3` | merged | `6ce3144c` |
