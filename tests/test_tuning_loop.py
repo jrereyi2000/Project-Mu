@@ -295,6 +295,31 @@ def test_one_mocked_iteration_end_to_end(tmp_path):
     assert os.path.exists(os.path.join(out["run_dir"], "state.json")) and len(reports) == 2
 
 
+def test_the_clone_name_can_be_letters_only_apart_from_the_run(tmp_path):
+    """`--save`: a tile name is OCR input, and `TUNE-p4tune` read as `TUNE-UTUNE` (P4-06, 2026-11-13)."""
+    targets = {"meta": {"seasons": [2015, 2025]},
+               "stats": {"league.points_per_team_game": {"mean": 22.0, "lo": 21.0, "hi": 23.0, "n": 11}}}
+    tpath = tmp_path / "targets.json"
+    tpath.write_text(json.dumps(targets))
+    calls = []
+
+    def runner(cmd, **kw):
+        calls.append(list(map(str, cmd)))
+        if cmd[0] == "node":
+            with open(cmd[cmd.index("--out") + 1], "w") as f:
+                json.dump(_sim_snapshot(), f)
+        return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
+    S.run("p4tune", FIELDS, max_iters=1, check_ebx=lambda: True, runner=runner, targets_path=str(tpath),
+          runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "builds"), saves_dir="/saves",
+          python="py", report=lambda line: None, save="CAREER-TUNE-PTUNE", close_madden=lambda: None)
+    clone = [c for c in calls if "clone-save" in c][0]
+    sim = [c for c in calls if "sim-season" in c][0]
+    assert clone[-2:] == ["--to", "CAREER-TUNE-PTUNE"]
+    assert sim[sim.index("--save") + 1] == "CAREER-TUNE-PTUNE"
+    assert json.loads((tmp_path / "runs" / "p4tune" / "config.json").read_text())["save"] == "CAREER-TUNE-PTUNE"
+
+
 # ---------- supersim_loop: the fixed base_ops (P4-04 F1) ----------
 
 BASE_OPS = [{"asset": "football/attribsys/data/supersim_a", "path": "Pass.Playbook", "value": 0},

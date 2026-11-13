@@ -324,7 +324,8 @@ def _close_madden(*, running=None, close=None, sleep=None, wait_s=90):
 
 
 def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runner=None, base_save=BASE_SAVE,
-              to=DEFAULT_TO, repeats=1, python=None, builds_root=None, saves_dir=None, close_madden=None):
+              to=DEFAULT_TO, repeats=1, python=None, builds_root=None, saves_dir=None, close_madden=None,
+              save=None):
     """Runs one iteration (change None = the baseline) and appends it to <run_dir>/log.jsonl. Returns the entry."""
     runner = runner or subprocess.run
     python = python or sys.executable
@@ -348,7 +349,7 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
     os.makedirs(it_dir, exist_ok=True)
     t0 = time.time()
     slug, recipe = write_recipe(run, values, fields, base_ops=base_ops, builds_root=builds_root)
-    save = TUNE_PREFIX + run
+    save = save or (TUNE_PREFIX + run)
     _run_cmd(runner, [python, "-m", "tools.mod_builder", "build", slug], "mod build")
     _run_cmd(runner, [python, "-m", "tools.mod_builder", "install", slug, "--pack", PACK], "mod install")
     scores, worst = [], []
@@ -412,7 +413,7 @@ def _default_targets():
 
 
 def run(name, fields, *, base_ops=None, max_iters=20, base_save=BASE_SAVE, to=DEFAULT_TO, repeats=1,
-        targets_path=None, runner=None, check_ebx=None, report=print, runs_dir=None, **kw):
+        targets_path=None, runner=None, check_ebx=None, report=print, runs_dir=None, save=None, **kw):
     """Checks ebx, then runs the baseline and iterations until the stop rule, max_iters, or a STOP file."""
     if not NAME_RE.match(name or ""):
         raise Refused(f"bad run name {name!r} (letters, digits, - and _)")
@@ -429,7 +430,8 @@ def run(name, fields, *, base_ops=None, max_iters=20, base_save=BASE_SAVE, to=DE
     os.makedirs(run_dir, exist_ok=True)
     with open(os.path.join(run_dir, "config.json"), "w") as fh:
         json.dump({"fields": fields, "base_ops": base_ops or [], "base_save": base_save, "to": to,
-                   "repeats": repeats, "targets": targets_path}, fh, indent=1)
+                   "repeats": repeats, "targets": targets_path, "save": save or (TUNE_PREFIX + name)},
+                  fh, indent=1)
     done = []
     for _ in range(max_iters):
         if os.path.exists(os.path.join(run_dir, "STOP")):
@@ -441,7 +443,7 @@ def run(name, fields, *, base_ops=None, max_iters=20, base_save=BASE_SAVE, to=DE
             report("stop rule: no 2% gain over the last 3 tries")
             break
         entry = iteration(run_dir, change, fields=fields, base_ops=base_ops, targets=targets, runner=runner,
-                          base_save=base_save, to=to, repeats=repeats, **kw)
+                          base_save=base_save, to=to, repeats=repeats, save=save, **kw)
         done.append(entry)
         report(format_entry(entry))
     return {"run_dir": run_dir, "iterations": done, "state": search_state(read_log(run_dir), fields)}
@@ -489,6 +491,8 @@ def main(argv=None):
     ap.add_argument("--from", dest="base_save", default=BASE_SAVE)
     ap.add_argument("--to", default=DEFAULT_TO)
     ap.add_argument("--repeats", type=int, default=1, help="seasons simmed per iteration (R6)")
+    ap.add_argument("--save", help="the clone's name (default CAREER-TUNE-<run>). Keep it LETTERS ONLY: the franchise "
+                                   "tile is read by OCR and `p4tune` read as `TUNE-UTUNE` (P4-01 §5.4, P4-06)")
     ap.add_argument("--targets", help="targets JSON (default data/tuning/targets_2015_2025.json)")
     ap.add_argument("--dry-run", action="store_true",
                     help="write the next iteration's recipe (fixed base_ops + tuned fields) and print what it holds")
@@ -508,7 +512,7 @@ def main(argv=None):
         return 0
     try:
         out = run(args.run, fields, base_ops=base_ops, max_iters=args.max_iters, base_save=args.base_save,
-                  to=args.to, repeats=args.repeats, targets_path=args.targets)
+                  to=args.to, repeats=args.repeats, targets_path=args.targets, save=args.save)
     except (Refused, StepFailed) as e:
         print(f"refused: {e}" if isinstance(e, Refused) else f"stopped: {e}", file=sys.stderr)
         return 3
