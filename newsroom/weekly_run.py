@@ -25,6 +25,7 @@ instead of skipped, and a run also finishes the newest earlier week an earlier k
 """
 import argparse
 import os
+import sys
 import time
 
 from newsroom import media_guard
@@ -42,8 +43,30 @@ FINAL_WEEK = 23                 # Super Bowl week (see POSTSEASON_EDITORIAL_SLAT
 # How many articles are written at once in the one national + fantasy pool, and how many Agent Wire posts at once.
 # The article stage is about as long as the slowest article (measurement in the newsroom parallelization plan
 # §0 S11), and the Gemini key's 2,000 requests/min limit is far above the full-width peak (D1). An env var wins.
-ARTICLE_WORKERS = int(os.environ.get("MU_MEDIA_ARTICLE_WORKERS") or 20)
-SOCIAL_WORKERS = int(os.environ.get("MU_MEDIA_SOCIAL_WORKERS") or 15)
+def _worker_count(name: str, default: int) -> int:
+    """A positive worker count from `name`, or `default`.
+
+    AUDIT (newsroom LOW): `int(os.environ.get(...))` at import time meant a non-int value (`MU_MEDIA_ARTICLE_WORKERS=
+    twenty`) killed every importer with a bare `ValueError` before one log line, and a value below 1 reached the
+    pools unchecked (0 runs sequentially, a negative `ThreadPoolExecutor` raises). A malformed or too-small value
+    is the default with one warning, never a crash or a silent change of width.
+    """
+    raw = os.environ.get(name)
+    try:
+        value = int(raw) if raw not in (None, "") else default
+    except (TypeError, ValueError):
+        print(f"[Newsroom] {name}={raw!r} is not a whole number; using the default {default}.",
+              file=sys.stderr, flush=True)
+        return default
+    if value < 1:
+        print(f"[Newsroom] {name}={value} is below 1; using the default {default}.",
+              file=sys.stderr, flush=True)
+        return default
+    return value
+
+
+ARTICLE_WORKERS = _worker_count("MU_MEDIA_ARTICLE_WORKERS", 20)
+SOCIAL_WORKERS = _worker_count("MU_MEDIA_SOCIAL_WORKERS", 15)
 NATIONAL_SLOT_FILTER = "(slot IN ('Hero Slot', 'Standalone') OR slot LIKE 'Slot %%' OR slot LIKE 'Record%%')"  # local wakeups use 'Local Beat N'
 FANTASY_SLOT_FILTER = "slot LIKE 'Fantasy %%'"
 ADVISORY_LOCK_NAMESPACE = 470_118  # arbitrary constant for pg_try_advisory_lock(namespace, season*100 + week)
@@ -205,15 +228,18 @@ def run_weekly_swarm(
 
     The two article slates are planned together and written in one pool of `article_workers` threads (both
     default to their module constant, `ARTICLE_WORKERS` / `SOCIAL_WORKERS`, which an env var sets). `max_workers`,
-    when given, sets both pools — the back-compat knob the CLI's `--workers` and any older caller use.
+    when given, fills in whichever of the two a caller did not name — the back-compat knob the CLI's `--workers`
+    and any older caller use — so an explicit `--article-workers` is never silently overridden.
 
     Each slate is skipped when it already exists (unless force). Returns {"season", "week", "status",
     "national", "fantasy", "social"}: status is "published", "dry_run", "skipped_exists", "skipped_locked",
     "failed_no_articles" or "season_complete" for the run as a whole; national/fantasy/social give each part's
     own status ("published", "dry_run", "skipped_exists", "not_requested", "no_fantasy_week",
-    "failed_no_articles"). A desk is `failed_no_articles` when it planned articles in a live run and not one was
-    saved (every writer call failed): the run reports that instead of `published`, so the week is retried rather
-    than recorded as done.
+    "failed_no_articles", "skipped_no_articles"). A desk is `failed_no_articles` when it planned articles in a
+    live run and not one was saved (every writer call failed): the run reports that instead of `published`, so
+    the week is retried rather than recorded as done. That week's own Agent Wire stage is skipped
+    (`skipped_no_articles`) — it would plan SHARE posts for articles that do not exist and then read as
+    finished — so the rerun writes the articles and the Agent Wire together (JR's ruling, board M-1446).
 
     Progress is logged and never silent (P8-17, newsroom/media_guard.py): stdout is line-buffered, each stage
     names itself, a heartbeat repeats the stage with its elapsed time every MU_MEDIA_HEARTBEAT_S (default 60 s),
@@ -221,9 +247,14 @@ def run_weekly_swarm(
     the database bound is set for the whole run (`bounded_db_environment`), not only the connects this module
     opens itself."""
     if max_workers is not None:
-        article_workers = social_workers = max_workers
-    article_workers = ARTICLE_WORKERS if article_workers is None else article_workers
-    social_workers = SOCIAL_WORKERS if social_workers is None else social_workers
+        # `--workers` is the alias: it fills in a pool the caller did not name, so the more specific
+        # `--article-workers` / `--social-workers` wins when both are given (AUDIT newsroom LOW).
+        if article_workers is None:
+            article_workers = max_workers
+        if social_workers is None:
+            social_workers = max_workers
+    article_workers = ARTICLE_WORKERS if article_workers is None else max(1, article_workers)
+    social_workers = SOCIAL_WORKERS if social_workers is None else max(1, social_workers)
     media_guard.line_buffer_stdout()
     started = time.monotonic()
     with media_guard.bounded_db_environment(), media_guard.Heartbeat() as beat:
@@ -263,8 +294,8 @@ def _run_weekly_swarm(
     from newsroom.social_publish import run_social_week, social_slate_exists
     from newsroom.swarm_dispatcher import SwarmDispatcher, build_weekly_assignment_brief
 
-    article_workers = ARTICLE_WORKERS if article_workers is None else article_workers
-    social_workers = SOCIAL_WORKERS if social_workers is None else social_workers
+    article_workers = ARTICLE_WORKERS if article_workers is None else max(1, article_workers)
+    social_workers = SOCIAL_WORKERS if social_workers is None else max(1, social_workers)
     beat = beat or media_guard.Heartbeat()
     conn_info = db_conn_info or DatabaseHandler().db_conn_info
     if season is None:
@@ -445,6 +476,15 @@ def _run_weekly_swarm(
                                           f"never written; this backfill finishes the Agent Wire slate only, so it "
                                           f"stays lost unless the week is run by hand (`--week {left['week']}`).")
 
+                if todo["social"] is None and not dry_run and any(
+                        todo[desk] == "failed_no_articles" for desk in ("national", "fantasy")):
+                    # JR's ruling (board M-1446): a week whose article stage ended `failed_no_articles` does not
+                    # run that week's own Agent Wire. The slate would plan SHARE posts for articles that do not
+                    # exist, and `social_slate_exists` would then read it as finished, so the rerun that writes
+                    # the articles would never cover them. Left owed instead: the rerun of the week writes both.
+                    todo["social"] = "skipped_no_articles"
+                    print(f"[Newsroom] Season {season} Week {week} Agent Wire: skipped, because its article stage "
+                          f"ended failed_no_articles; the rerun writes the articles and the Agent Wire together.")
                 if todo["social"] is None:
                     print(f"[Newsroom] Publishing Season {season} Week {week} Agent Wire posts"
                           f"{' (dry run)' if dry_run else ''}...")
@@ -464,6 +504,17 @@ def _run_weekly_swarm(
                 cur.execute("SELECT pg_advisory_unlock(%s, %s);", (ADVISORY_LOCK_NAMESPACE, season * 100 + week))
 
 
+def _positive_int(text: str) -> int:
+    """An argparse type for a worker count: a whole number, at least 1 (AUDIT newsroom LOW)."""
+    try:
+        value = int(text)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError(f"{text!r} is not a whole number")
+    if value < 1:
+        raise argparse.ArgumentTypeError("a worker count must be at least 1")
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser(description="Publish the weekly national newsroom slate and the Mu Fantasy slate.")
     parser.add_argument("--season", type=int, default=None, help="default: league_state.current_season")
@@ -472,14 +523,14 @@ def main():
     parser.add_argument("--force", action="store_true", help="Publish even if the week already has a slate")
     parser.add_argument("--dry-run", action="store_true", help="Print the plan and prompts; no Gemini calls, no DB writes")
     parser.add_argument("--model", default=None, help="Override the Gemini model")
-    parser.add_argument("--article-workers", type=int, default=None,
+    parser.add_argument("--article-workers", type=_positive_int, default=None,
                         help="Article pool size for the national and Mu Fantasy slates together "
                              "(default: MU_MEDIA_ARTICLE_WORKERS or 20)")
-    parser.add_argument("--social-workers", type=int, default=None,
+    parser.add_argument("--social-workers", type=_positive_int, default=None,
                         help="Worker count for the Agent Wire posts (default: MU_MEDIA_SOCIAL_WORKERS or 15)")
-    parser.add_argument("--workers", type=int, default=None,
-                        help="Set both the article pool and the Agent Wire worker count "
-                             "(same as --article-workers N --social-workers N)")
+    parser.add_argument("--workers", type=_positive_int, default=None,
+                        help="Set both the article pool and the Agent Wire worker count for any pool the "
+                             "specific flag does not name (same as --article-workers N --social-workers N)")
     parser.add_argument("--skip-fantasy", action="store_true", help="Skip the Mu Fantasy slate")
     parser.add_argument("--fantasy-only", action="store_true", help="Publish only the Mu Fantasy slate")
     parser.add_argument("--skip-social", action="store_true", help="Don't write the Agent Wire posts")

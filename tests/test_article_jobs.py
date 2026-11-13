@@ -174,3 +174,43 @@ def test_never_requeues_when_should_requeue_is_none():
                                save_to_db=False, max_workers=2)
     assert calls == ["Slot 1"]   # run once, never requeued
     assert results[0]["error"] == "429 rate limit"
+
+# --- the log tells a saved article from a failed one (AUDIT newsroom LOW) ---
+
+
+def test_a_failed_job_logs_not_saved_and_the_summary_counts_the_slate():
+    """`✅` printed for every job, so with 19 interleaved jobs its count said nothing about the slate."""
+    class _Mixed(_FakeDispatcher):
+        def _execute_agent(self, prompt, season, week, team_id, live=False, model=None,
+                           save_to_db=False, slot=None, article_type=None, feed_id=None):
+            ok = article_type != "FAILED"
+            return {"article_type": article_type, "slot": slot,
+                    "error": None if ok else "Gemini error: 429 rate limit",
+                    "text": "ok" if ok else "", "article_id": 9 if ok else None, "headline": None,
+                    "excerpt": None, "fact_gate_status": None, "fact_gate": None}
+
+    logged = []
+    results = run_article_jobs(_Mixed(), [_job("A", "Slot 1"), _job("FAILED", "Slot 2")],
+                               season=2036, week=4, live=True, model="m",
+                               save_to_db=True, max_workers=1, log=logged.append)
+    assert [r["article_id"] for r in results] == [9, None]
+    assert sum(1 for line in logged if line.startswith("✅")) == 1
+    assert sum(1 for line in logged if line.startswith("⏭️")) == 1
+    assert any("not saved: Gemini error: 429 rate limit" in line for line in logged)
+    assert "articles: 1 saved, 1 failed, 0 requeued" in logged[-1]
+
+
+def test_a_raising_job_is_not_logged_saved_either():
+    class _Boom(_FakeDispatcher):
+        def _execute_agent(self, *a, **k):
+            if k.get("article_type") == "BOOM":
+                raise RuntimeError("rate limited out")
+            return super()._execute_agent(*a, **k)
+
+    logged = []
+    run_article_jobs(_Boom(), [_job("BOOM", "Slot 1"), _job("B", "Slot 2")],
+                     season=2036, week=4, live=True, model="m",
+                     save_to_db=True, max_workers=1, log=logged.append)
+    assert any(line.startswith("❌") for line in logged)
+    assert sum(1 for line in logged if line.startswith("✅")) == 1, "only Slot 2 saved"
+    assert "articles: 1 saved, 1 failed, 0 requeued" in logged[-1]

@@ -80,7 +80,14 @@ def run_article_jobs(
                 "slot": job.slot, "article_type": job.article_type, "error": str(exc),
                 "fact_gate_status": None, "fact_gate": None,
             }
-        log(f"✅ [{job.slot}]: {job.label}")
+        else:
+            # ✅ only for a job that saved (AUDIT newsroom LOW): the line used to print for failed and raising
+            # jobs too, so with 19 interleaved jobs its count said nothing about how many articles landed. A dry
+            # run saves nothing by design, so it keeps the plain line.
+            if res.get("article_id") or not save_to_db:
+                log(f"✅ [{job.slot}]: {job.label}")
+            else:
+                log(f"⏭️ [{job.slot}]: {job.label} — not saved: {res.get('error') or 'no article_id'}")
         results[idx] = res
         return res
 
@@ -96,6 +103,7 @@ def run_article_jobs(
 
     _drain(list(range(len(jobs))), max_workers)
 
+    to_retry = []
     if should_requeue is not None:
         to_retry = [i for i, res in enumerate(results)
                     if res is not None and should_requeue(res)]
@@ -104,4 +112,9 @@ def run_article_jobs(
                 f"({max(1, requeue_workers)} workers)...")
             _drain(to_retry, max(1, requeue_workers))
 
+    if save_to_db:
+        # One closing line, so the ✅/⏭️ lines above never have to be counted by eye (AUDIT newsroom LOW).
+        saved = sum(1 for res in results if res is not None and res.get("article_id"))
+        failed = sum(1 for res in results if res is not None and not res.get("article_id"))
+        log(f"📊 articles: {saved} saved, {failed} failed, {len(to_retry)} requeued")
     return results

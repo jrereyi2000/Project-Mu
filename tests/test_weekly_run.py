@@ -224,7 +224,7 @@ class ArticleStageTests(unittest.TestCase):
     def _run(self, *, dry_run=False, national=True, fantasy=True, social=False,
              national_exists=False, fantasy_exists=False,
              article_workers=None, social_workers=None, max_workers=None,
-             nat_saved=True, fan_saved=True,
+             nat_saved=True, fan_saved=True, unfinished=None,
              fact_gate="19 articles written, 19 fact-gated (0 flagged)"):
         conn = _RunConn()
         captured = {"conn": conn, "connects": [], "planners": [], "runs": [], "socials": []}
@@ -264,7 +264,7 @@ class ArticleStageTests(unittest.TestCase):
             return results
 
         def fake_social(conn_info, season, week, **kw):
-            captured["socials"].append(kw)
+            captured["socials"].append({"week": week, **kw})
             return {"status": "dry_run" if kw.get("dry_run") else "published", "saved": 0}
 
         def fake_connect(*a, **kw):
@@ -279,6 +279,7 @@ class ArticleStageTests(unittest.TestCase):
                 mock.patch.object(weekly_run, "update_writer_relationships",
                                   lambda *a, **kw: {"graded": 0, "changed": 0}), \
                 mock.patch.object(weekly_run, "fact_gate_summary", lambda *a: fact_gate), \
+                mock.patch.object(weekly_run, "unfinished_social_week", lambda *a, **kw: unfinished), \
                 mock.patch("newsroom.agent_memory.refresh_season_summaries", lambda *a, **kw: 0), \
                 mock.patch("newsroom.swarm_dispatcher.SwarmDispatcher", _Dispatcher), \
                 mock.patch("newsroom.swarm_dispatcher.build_weekly_assignment_brief",
@@ -392,6 +393,74 @@ class ArticleStageTests(unittest.TestCase):
                       "leaving the week unpublished so it is retried, not recorded as published.", log)
         self.assertEqual(res["national"], "published", "the national desk keeps its own status")
 
+    # --- NP-M1 (JR's ruling, board M-1446): a week with no articles runs no Agent Wire of its own -------------
+
+    def test_a_week_with_no_articles_writes_no_agent_wire_of_its_own(self):
+        """JR's ruling: the slate would plan SHARE posts for articles that do not exist, and
+        `social_slate_exists` then read it as finished, so the rerun's articles were never covered."""
+        res, log = self._run(nat_saved=False, fan_saved=False, social=True)
+        self.assertEqual(self.captured["socials"], [], "no run_social_week call for the failed week")
+        self.assertEqual(res["social"], "skipped_no_articles")
+        self.assertNotIn(res["social"], ("published", "skipped_exists"))
+        self.assertEqual(res["status"], "failed_no_articles")
+        self.assertIn("Agent Wire: skipped, because its article stage ended failed_no_articles", log)
+
+    def test_one_failed_desk_is_enough_to_skip_the_weeks_agent_wire(self):
+        res, _ = self._run(fan_saved=False, social=True)
+        self.assertEqual(self.captured["socials"], [])
+        self.assertEqual(res["social"], "skipped_no_articles")
+        self.assertEqual(res["status"], "failed_no_articles")
+
+    def test_a_rerun_that_saves_its_articles_writes_the_agent_wire_once(self):
+        res, _ = self._run(social=True)
+        self.assertEqual([call["week"] for call in self.captured["socials"]], [3])
+        self.assertEqual(res["social"], "published")
+
+    def test_the_older_weeks_backfill_still_runs(self):
+        """JR's ruling covers the current week only: an older owed week publishes there, because its articles
+        exist, even when this week's own article stage failed."""
+        res, _ = self._run(nat_saved=False, fan_saved=False, social=True,
+                           unfinished={"week": 2, "posts": 0, "replies": 0, "also_unfinished": 0})
+        self.assertEqual([call["week"] for call in self.captured["socials"]], [2])
+        self.assertEqual(res["social"], "skipped_no_articles")
+        self.assertEqual(res["status"], "failed_no_articles")
+
+    def test_a_week_that_already_has_its_slate_is_not_reported_as_skipped(self):
+        """`skipped_exists` is the existing slate's own status, not the guard's: nothing is re-run either way."""
+        res, _ = self._run(social=True, dry_run=True)
+        self.assertEqual(res["social"], "dry_run")
+        self.assertNotEqual(res["social"], "skipped_no_articles")
+
+    # --- the injected requeue predicate, fed the text it really gets (NP-H1 acceptance 2) ---------------------
+
+    def test_the_requeue_predicate_fires_on_a_real_google_429(self):
+        from google.genai import errors
+        self._run()
+        retry = self.captured["runs"][0]["should_requeue"]
+        quota = {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED",
+                           "message": "You exceeded your current quota, please check your plan and billing "
+                                      "details. Quota exceeded for metric: "
+                                      "generate_content_free_tier_requests."}}
+        exhausted = {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED",
+                               "message": "Resource has been exhausted (e.g. check quota)."}}
+        allowance = {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED",
+                               "message": "You have reached your weekly usage limit"}}
+        for body in (quota, exhausted):
+            with self.subTest(message=body["error"]["message"][:30]):
+                self.assertTrue(retry({"error": f"Gemini error: {errors.ClientError(429, body)}"}))
+        self.assertFalse(retry({"error": f"Gemini error: {errors.ClientError(429, allowance)}"}),
+                         "the spent Go allowance is never requeued")
+
+    # --- LOW: the specific worker flag wins over the alias ---------------------------------------------------
+
+    def test_the_specific_worker_flag_beats_the_workers_alias(self):
+        """AUDIT (newsroom LOW): `--workers 5 --article-workers 20` used to give a 5-worker article pool."""
+        self._run(max_workers=5, article_workers=20)
+        self.assertEqual(self.captured["runs"][0]["max_workers"], 20)
+        self._run(max_workers=5, social_workers=3, social=True)
+        self.assertEqual(self.captured["runs"][0]["max_workers"], 5, "the unnamed pool still takes the alias")
+        self.assertEqual(self.captured["socials"][0]["max_workers"], 3)
+
 
 class WorkerConstantTests(unittest.TestCase):
     """The article and social pools have their own defaults, and `MU_MEDIA_*_WORKERS` overrides each."""
@@ -414,6 +483,22 @@ class WorkerConstantTests(unittest.TestCase):
     def test_an_env_value_wins_for_each_pool(self):
         module = self._reload_with(MU_MEDIA_ARTICLE_WORKERS="6", MU_MEDIA_SOCIAL_WORKERS="2")
         self.assertEqual((module.ARTICLE_WORKERS, module.SOCIAL_WORKERS), (6, 2))
+
+    def test_a_non_integer_value_is_the_default_with_a_warning(self):
+        """AUDIT (newsroom LOW): `int(os.environ.get(...))` at import killed every importer with a bare
+        `ValueError` before one log line."""
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            module = self._reload_with(MU_MEDIA_ARTICLE_WORKERS="twenty")
+        self.assertEqual(module.ARTICLE_WORKERS, 20)
+        self.assertIn("MU_MEDIA_ARTICLE_WORKERS='twenty' is not a whole number", err.getvalue())
+
+    def test_zero_and_negative_counts_are_the_default(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            module = self._reload_with(MU_MEDIA_ARTICLE_WORKERS="0", MU_MEDIA_SOCIAL_WORKERS="-4")
+        self.assertEqual((module.ARTICLE_WORKERS, module.SOCIAL_WORKERS), (20, 15))
+        self.assertIn("MU_MEDIA_SOCIAL_WORKERS=-4 is below 1", err.getvalue())
 
 
 class CliWorkerFlagTests(unittest.TestCase):
@@ -455,6 +540,18 @@ class CliWorkerFlagTests(unittest.TestCase):
         self.assertIn("--article-workers", text)
         self.assertIn("--social-workers", text)
         self.assertIn("Set both the article pool and the Agent Wire worker count", text)
+
+    def test_a_worker_count_below_one_is_a_usage_error(self):
+        """AUDIT (newsroom LOW): 0 reached the pool as "run sequentially" and a negative one raised later."""
+        for flag in ("--article-workers", "--social-workers", "--workers"):
+            with self.subTest(flag=flag):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), \
+                        mock.patch.object(sys, "argv", ["weekly_run", flag, "0"]):
+                    with self.assertRaises(SystemExit) as ctx:
+                        weekly_run.main()
+                self.assertEqual(ctx.exception.code, 2)
+                self.assertIn("at least 1", err.getvalue())
 
 
 if __name__ == "__main__":
