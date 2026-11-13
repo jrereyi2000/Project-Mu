@@ -10,10 +10,17 @@ Conventions. Money in whole dollars; null = not recorded (shown as "—", never 
 `{"detail": string}` (400 bad body, 403 not one of the active franchise's user teams, 404 unknown team / player,
 409 an illegal or refused action). `season` / `week` are league_state's. The league year (`league_year`, the cap
 season) is season + 1 from week 24 on (the offseason, transactions_engine.target_season), else season; contracts and
-cap hits are read at the league year. Every team-scoped read and write is refused with 403 for a team that isn't in
-the active franchise's `user_teams` (db/franchises.py), and an **empty** `user_teams` refuses **every** team — it
-means JR controls no team in this franchise, never that he controls all 32 (JR, 2026-11-12; the one rule is
-`db.franchises.user_team_refusal`, and the 403 body says so in words).
+cap hits are read at the league year. One rule gates every team-scoped **mutation**: `PUT /{abbr}/depth-chart`, a queued
+move, a free-agent offer, an extension proposal, a game launch, `GET /offers/{id}/policy` (a team's contract-policy
+receipt), and the inbox/press operations and staff offer outside this module. The rule: 403 for a team that isn't in the
+active franchise's `user_teams` (db/franchises.py), and an **empty** `user_teams` refuses **every** team — it means JR
+controls no team in this franchise, never that he controls all 32 (JR, 2026-11-12; the rule is
+`db.franchises.user_team_refusal`, and the 403 body says so in words). The page's reads stay public on purpose:
+`/{abbr}/overview`, the depth-chart GET, roster, cap, medical, free agents, expiring contracts, picks and game center
+answer 200 for every team, and `overview`'s `user_controlled` is `registry_team_is_user()`, so the Command Center can
+show a non-user team with its badge and warning. The four store-nothing POSTs (`/{abbr}/depth-chart/staff`,
+`/{abbr}/moves/preview`, `/{abbr}/contracts/{player_id}/restructure-preview`, `/{abbr}/trades/evaluate`) are
+read-shaped previews and are not gated either. No read or preview was restricted to fit the write rule.
 
 Shared shapes:
   QueuedMove   {move_id, kind, status: PENDING|WRITTEN|REFUSED|CANCELLED, created_at: ISO, player_id: int|null}
