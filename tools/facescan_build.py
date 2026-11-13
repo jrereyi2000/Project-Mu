@@ -1,0 +1,869 @@
+"""Run the Tier T cyberface pipeline for a cohort (`docs/in_progress/CYBERFACE_TIER_T_PLAN.md` §2.6).
+
+    python3 -m tools.facescan_build paint --cohort FILE [--limit N] [--out-dir D] [--size N]
+    python3 -m tools.facescan_build build --cohort FILE [--dry-run]
+    python3 -m tools.facescan_build save  --cohort FILE --saves DIR --save CAREER-TUNE-X [--dry-run]
+    python3 -m tools.facescan_build check --cohort FILE [--in-game DIR]
+    python3 -m tools.facescan_build install --mod PATH [--pack "Mu Test"] [--dry-run]
+
+`paint` is offline: it calls `headshots.facescan.compose.paint` with the base head's library
+texture and landmarks and the headshot's landmark JSON beside it. `build` is PC-side: one
+`duplicate-face` per player, one `import-texture` over the duplicate's `_color` resource, then
+one `export-mod` for the cohort; `--dry-run` prints those commands and touches no harness. `save`
+writes `PLYR_ASSETNAME` through `pipeline/save_reader/save_writer.mjs` and refuses any save that
+is not `CAREER-TUNE-*` (`docs/reference/TUNING_LEAGUE.md`). `check` turns the in-game screenshots
+and a `qa.csv` cosine into the QA CSV, and lists the players still owed a screenshot.
+
+Every command prints one JSON summary at the end, records per-player failures in the manifest
+instead of stopping, and exits 2 on a bad cohort. Nothing here connects to a database, opens a
+save by itself, or installs a mod (only `install` copies an already-built `.fbmod`, on request).
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Callable, Mapping, Sequence
+
+from headshots.facescan import base_heads
+from headshots.facescan import cohort as cohort_lib
+from headshots.facescan import manifest as manifest_lib
+from headshots.facescan.base_heads import FacescanError, FacescanHarnessMissing
+from headshots.facescan.cohort import CohortError
+
+ROOT = Path(__file__).resolve().parents[1]
+SAVE_WRITER = ROOT / "pipeline" / "save_reader" / "save_writer.mjs"
+#: Plan §2.7's pass line: every face at or above this ArcFace cosine (the portrait work's order).
+COSINE_FLOOR = 0.35
+DEFAULT_AUTHOR = "Mu"
+DEFAULT_VERSION = "1.0"
+BASE_MANIFEST_NAME = "manifest.json"
+HEADSHOT_LANDMARKS_SUFFIX = ".landmarks.json"
+
+
+# --- paths ----------------------------------------------------------------------------------------
+
+def data_dir() -> Path:
+    """`data/facescan` (git-ignored), or `MU_FACESCAN` when set."""
+    return Path(os.environ.get("MU_FACESCAN") or ROOT / "data" / "facescan")
+
+
+def cohort_work_dir(cohort_path: Path | str) -> Path:
+    """`data/facescan/cohorts/<cohort stem>/`, where this cohort's PNGs, manifest and mod live."""
+    return data_dir() / "cohorts" / Path(cohort_path).stem
+
+
+def _resolve(value: Path | str | None, default: Path) -> Path:
+    return Path(value) if value else default
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _mod_file_name(stem: str) -> str:
+    """`Mu_<CamelCase>.fbmod`, the name `tools.mod_builder.install` expects (plan Q4)."""
+    from tools.mod_builder import mod_file_name  # noqa: PLC0415 - tiny, and keeps the import lazy
+
+    return mod_file_name(stem)
+
+
+# --- harness --------------------------------------------------------------------------------------
+
+def _load_harness() -> tuple[Callable[[list[str]], dict], type | None]:
+    """`(run, HarnessError)` from `tools.mod_builder.harness`, imported inside the call so the
+    CLI imports offline and a test can monkeypatch `tools.mod_builder.harness.run`."""
+    try:
+        from tools.mod_builder import harness as harness_module  # noqa: PLC0415 - deliberately lazy
+    except Exception as exc:  # ImportError, or a broken optional dependency of the wrapper
+        raise FacescanHarnessMissing(
+            f"MmcHarness is not available: cannot import tools.mod_builder.harness ({exc}). "
+            "Build it with tools/mmc_harness/build.sh."
+        ) from exc
+    return harness_module.run, getattr(harness_module, "HarnessError", None)
+
+
+def _is_harness_error(exc: BaseException, harness_error: type | None) -> bool:
+    """A `HarnessError` by class, or by name when the caller injected a fake harness."""
+    if harness_error is not None and isinstance(exc, harness_error):
+        return True
+    return type(exc).__name__ == "HarnessError"
+
+
+def _harness_failure_message(exc: BaseException) -> str:
+    return f"{exc} {getattr(exc, 'result', '') or ''}".lower()
+
+
+def duplicate_face(
+    project: Path | str,
+    source_asset: str,
+    new_name: str,
+    *,
+    harness: Callable[[list[str]], dict] | None = None,
+) -> dict:
+    """Duplicate one shipped head through the harness's `duplicate-face` (U1, plan §2.5).
+
+    Returns the harness's JSON (validated by the caller through `_validate_duplicate`). When the
+    harness answers that it does not know the command, this raises `FacescanHarnessMissing` with
+    the U1 note: the build cannot continue, and the message says what is missing rather than
+    looking like a bad player.
+    """
+    if harness is None:
+        run, harness_error = _load_harness()
+    else:
+        run, harness_error = harness, None
+    cmd = ["duplicate-face", str(project), str(source_asset), str(new_name)]
+    try:
+        result = run(cmd)
+    except Exception as exc:
+        if not _is_harness_error(exc, harness_error):
+            raise
+        text = _harness_failure_message(exc)
+        if "unknown command" in text or "unrecognized command" in text or "not a command" in text:
+            raise FacescanHarnessMissing(
+                "MmcHarness cannot duplicate a face: U1 (\"duplicate-face\") is not built yet "
+                f"({exc}). Build tools/mmc_harness with `bash tools/mmc_harness/build.sh` once U1 "
+                "lands, or duplicate the faces from MMC Editor's window for this cohort."
+            ) from exc
+        if "mmcharness" in text and "not found" in text:
+            raise FacescanHarnessMissing(f"MmcHarness is not available: {exc}") from exc
+        raise FacescanError(f"duplicate-face {source_asset} -> {new_name} failed: {exc}") from exc
+    return result
+
+
+def _require_ok(result: Any, command: str) -> dict:
+    if not isinstance(result, dict):
+        raise FacescanError(f"{command} returned {type(result).__name__}, not a JSON object")
+    if result.get("ok") is False:
+        raise FacescanError(f"{command} reported failure: {result.get('error')}")
+    return result
+
+
+def _validate_duplicate(result: Any, asset_name: str) -> dict:
+    """Check U1's JSON contract: `{ok, source, new_asset, folder, resources, brt_updated}`.
+
+    `new_asset` must be the requested name (case-insensitively: the folder is lowercased) and
+    `folder` must end in it; the resource list must carry a `_color` texture, which is the res
+    the painted PNG overwrites. Returns the normalised resources plus the colour res name.
+    """
+    result = _require_ok(result, "duplicate-face")
+    new_asset = result.get("new_asset")
+    if not isinstance(new_asset, str) or not new_asset.strip():
+        raise FacescanError(f"duplicate-face returned no new_asset for {asset_name!r}")
+    if new_asset.strip().lower() != asset_name.lower():
+        raise FacescanError(
+            f"duplicate-face made {new_asset!r}, expected {asset_name!r}: "
+            "the save's PLYR_ASSETNAME must equal the duplicated asset's name"
+        )
+    folder = result.get("folder")
+    if not isinstance(folder, str) or not folder.strip():
+        raise FacescanError(f"duplicate-face returned no folder for {new_asset}")
+    folder_name = folder.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    if folder_name.lower() != asset_name.lower():
+        raise FacescanError(
+            f"duplicate-face put {new_asset} in folder {folder!r}, which is not {asset_name.lower()!r}"
+        )
+    raw_resources = result.get("resources")
+    if not isinstance(raw_resources, list):
+        raise FacescanError(f"duplicate-face returned no resources list for {new_asset}")
+    resources = [
+        {"type": entry.get("type"), "name": entry.get("name")}
+        for entry in raw_resources
+        if isinstance(entry, Mapping)
+    ]
+    colour = next(
+        (entry["name"] for entry in resources
+         if isinstance(entry.get("name"), str) and entry["name"].lower().endswith("_color")),
+        None,
+    )
+    if not colour:
+        names = ", ".join(str(entry.get("name")) for entry in resources) or "none"
+        raise FacescanError(
+            f"the duplicate {new_asset} carries no _color resource (resources: {names}); "
+            "there is no texture to import the painted face over"
+        )
+    return {"new_asset": new_asset, "folder": folder, "resources": resources, "color_resource": colour}
+
+
+# --- paint ----------------------------------------------------------------------------------------
+
+def _paint_result(player: Mapping[str, Any], asset: str, png: Path | None, ok: bool, error: str | None,
+                  *, sha: str | None = None) -> dict:
+    return {
+        "player_id": player.get("player_id"),
+        "asset_name": asset,
+        "base_asset": player.get("base_asset"),
+        "color_png": str(png.resolve()) if png is not None and png.is_file() else None,
+        "png_sha256": sha,
+        "mod": None,
+        "resources": None,
+        "ok": ok,
+        "error": error,
+    }
+
+
+def paint_cohort(
+    cohort_path: Path | str,
+    *,
+    out_dir: Path | str | None = None,
+    library: Path | str | None = None,
+    manifest_path: Path | str | None = None,
+    limit: int | None = None,
+    out_size: int = 2048,
+    paint: Callable[..., dict] | None = None,
+) -> dict:
+    """Paint one PNG per player with a `base_asset`; record failures and keep going.
+
+    The base texture and its `landmarks.json` come from the library index; the headshot's
+    landmarks are read from `<headshot stem>.landmarks.json` beside it (the painter runs no
+    detector). A player with no base, a missing base texture, a missing headshot or a missing
+    landmark file is a failed row with the reason, and the other players still paint. Any stale
+    PNG at that player's output path is removed first, so a failed repaint cannot be built from
+    the previous run's texture.
+    """
+    cohort = cohort_lib.load_cohort(cohort_path)
+    work = cohort_work_dir(cohort_path)
+    out_dir = _resolve(out_dir, work / "painted")
+    manifest_path = _resolve(manifest_path, work / BASE_MANIFEST_NAME)
+    library = _resolve(library, data_dir() / "base_heads")
+    index = base_heads.load_index(library)
+    rows = {str(row.get("asset")): row for row in index.get("heads") or [] if isinstance(row, dict)}
+
+    if paint is None:
+        from headshots.facescan.compose import paint as compose_paint  # noqa: PLC0415 - cv2 is heavy
+
+        paint = compose_paint
+
+    players = cohort["players"][: max(0, int(limit))] if limit is not None else cohort["players"]
+    results: list[dict] = []
+    summary_rows: list[dict] = []
+    for player in players:
+        asset = cohort_lib.player_asset_name(player)
+        out_png = out_dir / f"{asset}.png"
+        warnings: list[str] = []
+        try:
+            base = player.get("base_asset")
+            if not base:
+                raise FacescanError("no base_asset: run the match step (plan_matches) first")
+            base_row = rows.get(str(base))
+            if base_row is None:
+                raise FacescanError(f"base {base!r} is not in the library index at {library / 'index.json'}")
+            base_png = base_heads.color_path(index, base_row)
+            if not base_png.is_file():
+                raise FacescanError(f"base texture missing: {base_png}")
+            base_landmarks = base_png.with_name("landmarks.json")
+            if not base_landmarks.is_file():
+                raise FacescanError(
+                    f"no base landmarks at {base_landmarks}; run canonical_landmarks on the library first"
+                )
+            headshot = Path(str(player.get("headshot") or ""))
+            if not headshot.is_file():
+                raise FacescanError(f"headshot not found: {headshot}")
+            src_landmarks = headshot.with_name(headshot.stem + HEADSHOT_LANDMARKS_SUFFIX)
+            if not src_landmarks.is_file():
+                raise FacescanError(
+                    f"no headshot landmarks at {src_landmarks}; detect the face landmarks beside the "
+                    "headshot first (the painter runs no detector)"
+                )
+            painted = paint(
+                base_png,
+                headshot,
+                base_landmarks,
+                out_png,
+                src_landmarks=src_landmarks,
+                out_size=int(out_size),
+            )
+            if not out_png.is_file():
+                raise FacescanError(f"paint reported success but wrote no {out_png}")
+            warnings = list((painted or {}).get("warnings") or [])
+            results.append(_paint_result(player, asset, out_png, True, None, sha=_sha256(out_png)))
+        except Exception as exc:  # a failed player is recorded, never fatal (plan §2.6)
+            if out_png.is_file():
+                out_png.unlink()
+            results.append(_paint_result(player, asset, None, False, str(exc)))
+        summary_rows.append({
+            "player_id": player.get("player_id"),
+            "name": player.get("name"),
+            "asset_name": asset,
+            "ok": results[-1]["ok"],
+            "error": results[-1]["error"],
+            "warnings": warnings,
+        })
+
+    previous = manifest_lib.read_manifest(manifest_path) if manifest_path.is_file() else None
+    merged = manifest_lib.merge_results(previous["results"] if previous else [], results)
+    manifest = manifest_lib.write_manifest(manifest_path, cohort, merged)
+
+    return {
+        "command": "paint",
+        "ok": manifest["failed"] == 0,
+        "cohort": str(cohort_path),
+        "save": cohort["save"],
+        "out_dir": str(out_dir),
+        "manifest": str(manifest_path),
+        "count": len(results),
+        "painted": sum(1 for row in results if row["ok"]),
+        "failed": sum(1 for row in results if not row["ok"]),
+        "manifest_count": manifest["count"],
+        "manifest_failed": manifest["failed"],
+        "players": summary_rows,
+    }
+
+
+# --- build ----------------------------------------------------------------------------------------
+
+def _build_row(player: Mapping[str, Any], asset: str, base: str | None, png: Path,
+               png_sha: str | None) -> dict:
+    return {
+        "player_id": player.get("player_id"),
+        "asset_name": asset,
+        "base_asset": base,
+        "color_png": str(png.resolve()) if png.is_file() else str(png),
+        "png_sha256": png_sha,
+        "mod": None,
+        "resources": None,
+        "ok": False,
+        "error": None,
+    }
+
+
+def build_cohort(
+    cohort_path: Path | str,
+    *,
+    dry_run: bool = False,
+    project: Path | str | None = None,
+    mod: Path | str | None = None,
+    title: str | None = None,
+    author: str = DEFAULT_AUTHOR,
+    version: str = DEFAULT_VERSION,
+    painted_dir: Path | str | None = None,
+    manifest_path: Path | str | None = None,
+    harness: Callable[[list[str]], dict] | None = None,
+) -> dict:
+    """Duplicate, import and export one cohort's faces (PC-side; `--dry-run` is offline).
+
+    One `.fbproject` for the cohort: per player `duplicate-face` -> contract check ->
+    `import-texture` over the duplicate's `_color` res, then one `export-mod` at the end. A
+    player with no base or no painted texture, or whose duplicate/import fails, is a failed
+    manifest row and the run continues. A harness that does not know `duplicate-face` stops the
+    run (`FacescanHarnessMissing`: U1 is not built). The manifest is written after the loop, so
+    even a failed export is recorded.
+    """
+    cohort = cohort_lib.load_cohort(cohort_path)
+    work = cohort_work_dir(cohort_path)
+    painted_dir = _resolve(painted_dir, work / "painted")
+    manifest_path = _resolve(manifest_path, work / BASE_MANIFEST_NAME)
+    project = _resolve(project, work / f"{Path(cohort_path).stem}.fbproject")
+    mod_path = _resolve(mod, work / _mod_file_name(Path(cohort_path).stem))
+    title = title or f"Mu Cyberfaces {Path(cohort_path).stem}"
+
+    previous = manifest_lib.read_manifest(manifest_path) if manifest_path.is_file() else None
+    prior = {row["player_id"]: row for row in (previous or {}).get("results", [])}
+
+    run = None
+    if not dry_run:
+        run = harness or _load_harness()[0]
+
+    results: list[dict] = []
+    plan: list[dict] = []
+    for player in cohort["players"]:
+        player_id = player.get("player_id")
+        earlier = prior.get(player_id) or {}
+        asset = cohort_lib.player_asset_name(player)
+        base = player.get("base_asset") or earlier.get("base_asset")
+        png = Path(str(earlier["color_png"])) if earlier.get("color_png") else painted_dir / f"{asset}.png"
+        if not png.is_file():  # a moved work dir: fall back to this cohort's painted folder
+            png = painted_dir / f"{asset}.png"
+        row = _build_row(player, asset, base, png, earlier.get("png_sha256"))
+        step = {
+            "player_id": player_id,
+            "name": player.get("name"),
+            "asset_name": asset,
+            "base_asset": base,
+            "color_png": row["color_png"],
+            "ok": False,
+            "error": None,
+            "commands": [],
+        }
+
+        error = None
+        if not base:
+            error = "no base_asset: run the match step (plan_matches) first"
+        elif not png.is_file():
+            error = f"no painted texture at {png}: run paint first"
+        if error:
+            row["error"] = error
+            step["error"] = error
+            results.append(row)
+            plan.append(step)
+            continue
+        row["color_png"] = str(png.resolve())
+        row["png_sha256"] = _sha256(png)
+
+        step["commands"] = [
+            ["duplicate-face", str(project), str(base), asset],
+            ["import-texture", str(project), "<duplicate's _color resource>", str(png)],
+        ]
+        try:
+            if dry_run:
+                step["ok"] = True
+                plan.append(step)
+                continue
+            duplicate = duplicate_face(project, base, asset, harness=run)
+            contract = _validate_duplicate(duplicate, asset)
+            row["resources"] = contract["resources"]
+            step["commands"][1][2] = contract["color_resource"]
+            _require_ok(run(["import-texture", str(project), contract["color_resource"], str(png)]),
+                        "import-texture")
+            row["ok"] = True
+            step["ok"] = True
+        except FacescanHarnessMissing:
+            raise
+        except Exception as exc:  # one bad player is reported and skipped (plan §2.6)
+            row["ok"] = False
+            row["error"] = str(exc)
+            step["error"] = str(exc)
+        results.append(row)
+        plan.append(step)
+
+    built = [row for row in results if row["ok"]]
+    export_error = None
+    exported = False
+    if not dry_run and built:
+        try:
+            _require_ok(run(["export-mod", str(project), str(mod_path), "--title", title,
+                             "--author", author, "--version", version]), "export-mod")
+            exported = True
+            for row in built:
+                row["mod"] = str(mod_path.resolve())
+        except Exception as exc:
+            export_error = str(exc)
+            for row in built:
+                row["ok"] = False
+                row["mod"] = None
+                row["error"] = f"export-mod failed: {exc}"
+    elif not dry_run and not built:
+        export_error = "nothing was imported, so no mod was exported"
+
+    manifest = None
+    if not dry_run:
+        merged = manifest_lib.merge_results(previous["results"] if previous else [], results)
+        manifest = manifest_lib.write_manifest(manifest_path, cohort, merged)
+
+    plan.append({
+        "player_id": None,
+        "name": None,
+        "ok": bool(dry_run or exported),
+        "error": export_error,
+        "commands": [["export-mod", str(project), str(mod_path), "--title", title,
+                      "--author", author, "--version", version]],
+    })
+    if dry_run:
+        planned = [step for step in plan if step.get("player_id") is not None]
+        count = len(planned)
+        built_count = sum(1 for step in planned if step["ok"])
+        failed_count = count - built_count
+    else:
+        count = len(results)
+        built_count = sum(1 for row in results if row["ok"])
+        failed_count = sum(1 for row in results if not row["ok"])
+    return {
+        "command": "build",
+        "ok": export_error is None and (failed_count == 0),
+        "dry_run": bool(dry_run),
+        "cohort": str(cohort_path),
+        "save": cohort["save"],
+        "project": str(project),
+        "mod": str(mod_path.resolve()) if exported else None,
+        "mod_target": str(mod_path),
+        "title": title,
+        "author": author,
+        "version": version,
+        "manifest": None if dry_run else str(manifest_path),
+        "count": count,
+        "built": built_count,
+        "failed": failed_count,
+        "export_error": export_error,
+        "players": plan,
+    }
+
+
+def print_plan(summary: Mapping[str, Any]) -> None:
+    """The human-readable plan `build --dry-run` prints before its JSON summary."""
+    print(f"facescan build: {summary['count']} players from {Path(summary['cohort']).name} "
+          f"(save {summary['save']})")
+    print(f"  project: {summary['project']}")
+    print(f"  mod:     {summary.get('mod_target') or summary.get('mod') or 'not exported'}")
+    print(f"  title:   {summary['title']!r} by {summary['author']}, version {summary['version']}")
+    index = 0
+    for step in summary["players"]:
+        if step.get("player_id") is None:
+            for command in step.get("commands") or []:
+                print("    harness: " + " ".join(str(part) for part in command))
+            continue
+        index += 1
+        label = f"[{index}] {step.get('name')} ({step['player_id']}) -> {step['asset_name']}"
+        if step.get("base_asset"):
+            label += f" on base {step['base_asset']}"
+        if step.get("error"):
+            print(f"{label}\n    skipped: {step['error']}")
+            continue
+        print(label)
+        for command in step.get("commands") or []:
+            print("    harness: " + " ".join(str(part) for part in command))
+
+
+# --- save -----------------------------------------------------------------------------------------
+
+def _edits_for(cohort: Mapping[str, Any], prior: Mapping[Any, Mapping[str, Any]]) -> tuple[list[dict], list[dict]]:
+    """One `{"pgid", "set": {"PLYR_ASSETNAME": …}}` per built player, plus the skipped ones."""
+    entries: list[dict] = []
+    skipped: list[dict] = []
+    for player in cohort["players"]:
+        player_id = player.get("player_id")
+        earlier = prior.get(player_id) or {}
+        if "ok" in earlier and not earlier.get("ok"):
+            skipped.append({
+                "player_id": player_id,
+                "name": player.get("name"),
+                "reason": f"build failed: {earlier.get('error') or 'unknown error'}",
+            })
+            continue
+        asset = cohort_lib.player_asset_name(player)
+        entries.append({"pgid": cohort_lib.player_pgid(player), "set": {"PLYR_ASSETNAME": asset}})
+    return entries, skipped
+
+
+def save_cohort(
+    cohort_path: Path | str,
+    *,
+    saves_dir: Path | str,
+    save: str,
+    out: str | None = None,
+    edits_path: Path | str | None = None,
+    manifest_path: Path | str | None = None,
+    dry_run: bool = False,
+    overwrite_out: bool = False,
+    node: str = "node",
+    writer: Path | str = SAVE_WRITER,
+) -> dict:
+    """Write `PLYR_ASSETNAME` per player into a `CAREER-TUNE-*` save through the save writer.
+
+    The edits file is `{"players": [{"pgid", "set": {"PLYR_ASSETNAME": …}}]}` — exactly one set
+    per player, the shape `pipeline/save_reader/save_writer.mjs` consumes. The input save is
+    never written: the writer copies it to `--out` (default `<save>-FACES`, which also has to be
+    a `CAREER-TUNE-*` name). `--dry-run` writes only the edits JSON. Players whose manifest row
+    failed are skipped and reported, so the save never points at a face that was not built.
+    """
+    cohort = cohort_lib.load_cohort(cohort_path)
+    save_name = cohort_lib.ensure_save_is_tuning(save)
+    out_name = cohort_lib.ensure_save_is_tuning(out or f"{save_name}-FACES")
+    if out_name == save_name:
+        raise FacescanError("--out must differ from --save: the save writer never writes its input")
+    saves = Path(saves_dir)
+    source = saves / save_name
+    if not source.exists():
+        raise FacescanError(f"save not found: {source}")
+    out_path = saves / out_name
+    if out_path.exists() and not overwrite_out:
+        raise FacescanError(f"{out_path} already exists; pass --overwrite-out to replace it")
+
+    work = cohort_work_dir(cohort_path)
+    edits_path = _resolve(edits_path, work / "save_edits.json")
+    manifest_path = _resolve(manifest_path, work / BASE_MANIFEST_NAME)
+    prior: dict[Any, Mapping[str, Any]] = {}
+    if manifest_path.is_file():
+        prior = {row["player_id"]: row for row in manifest_lib.read_manifest(manifest_path)["results"]}
+
+    entries, skipped = _edits_for(cohort, prior)
+    if not entries:
+        reasons = "; ".join(f"{item['name']}: {item['reason']}" for item in skipped) or "no players"
+        raise FacescanError(f"no player has a built asset to point at ({reasons})")
+    edits_path.parent.mkdir(parents=True, exist_ok=True)
+    edits_path.write_text(json.dumps({"players": entries}, indent=2) + "\n", encoding="utf-8")
+
+    summary = {
+        "command": "save",
+        "ok": True,
+        "dry_run": bool(dry_run),
+        "cohort": str(cohort_path),
+        "save": save_name,
+        "out": None if dry_run else str(out_path),
+        "edits": str(edits_path),
+        "players": len(entries),
+        "skipped": skipped,
+        "applied": False,
+    }
+    if dry_run:
+        return summary
+
+    argv = [node, str(writer), str(source), str(edits_path), "--out", str(out_path)]
+    if overwrite_out:
+        argv.append("--overwrite-out")
+    try:
+        proc = subprocess.run(argv, capture_output=True, text=True)
+    except OSError as exc:
+        raise FacescanError(f"could not run {node}: {exc}") from exc
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout or "").strip()[-800:]
+        raise FacescanError(f"save_writer failed (exit {proc.returncode}): {tail}")
+    summary["applied"] = True
+    summary["writer_output"] = (proc.stdout or "").strip()[-2000:]
+    return summary
+
+
+# --- check ----------------------------------------------------------------------------------------
+
+QA_COLUMNS = (
+    "player_id", "name", "asset_name", "base_asset", "headshot",
+    "screenshot", "cosine", "status", "failed", "note",
+)
+
+
+def _read_qa_rows(path: Path) -> dict[str, dict]:
+    """`qa.csv` rows keyed by player id and by name, with a lowercase `cosine` if present."""
+    rows: dict[str, dict] = {}
+    try:
+        with open(path, newline="", encoding="utf-8") as handle:
+            reader = csv.DictReader(handle)
+            for raw in reader:
+                row = {str(key).strip().lower(): value for key, value in raw.items() if key}
+                keys = []
+                for key in ("player_id", "pgid", "id"):
+                    if row.get(key):
+                        keys.append(str(row[key]).strip())
+                        break
+                if row.get("player") or row.get("name"):
+                    keys.append(str(row.get("player") or row.get("name")).strip().lower())
+                for key in keys:
+                    rows.setdefault(key, row)
+    except OSError:
+        return {}
+    return rows
+
+
+def check_cohort(
+    cohort_path: Path | str,
+    *,
+    in_game: Path | str | None = None,
+    qa_path: Path | str | None = None,
+    manifest_path: Path | str | None = None,
+    out: Path | str | None = None,
+    threshold: float = COSINE_FLOOR,
+) -> dict:
+    """Score the pilot's screenshots into `qa.csv` and list who is still owed one.
+
+    A player is `OK` when an in-game PNG exists and a `qa.csv` cosine is at or above
+    `threshold`, `FAILED` when the cosine collapsed (or his build failed), and `OWED` when the
+    screenshot or the cosine is still missing. With no `--in-game` directory every player is
+    `OWED` with an empty screenshot cell: that CSV *is* the list of screenshots still owed. The
+    `failed` column is `yes` only for a measured failure, so "not checked yet" never reads as
+    "looked bad".
+    """
+    cohort = cohort_lib.load_cohort(cohort_path)
+    work = cohort_work_dir(cohort_path)
+    manifest_path = _resolve(manifest_path, work / BASE_MANIFEST_NAME)
+    out = _resolve(out, work / "qa.csv")
+    prior: dict[Any, Mapping[str, Any]] = {}
+    if manifest_path.is_file():
+        prior = {row["player_id"]: row for row in manifest_lib.read_manifest(manifest_path)["results"]}
+
+    in_game = Path(in_game) if in_game else None
+    qa_source = Path(qa_path) if qa_path else (in_game / "qa.csv" if in_game else None)
+    qa_rows = _read_qa_rows(qa_source) if qa_source and qa_source.is_file() else {}
+
+    rows: list[dict] = []
+    for player in cohort["players"]:
+        player_id = player.get("player_id")
+        earlier = prior.get(player_id) or {}
+        asset = cohort_lib.player_asset_name(player)
+        base = player.get("base_asset") or earlier.get("base_asset") or ""
+        screenshot = ""
+        if in_game:
+            for candidate in (in_game / f"{player_id}.png", in_game / f"{asset}.png"):
+                if candidate.is_file():
+                    screenshot = str(candidate)
+                    break
+
+        cosine: float | None = None
+        note = ""
+        if "ok" in earlier and not earlier.get("ok"):
+            status = "FAILED"
+            note = f"build failed: {earlier.get('error') or 'unknown error'}"
+        elif not screenshot:
+            status = "OWED"
+            note = "owed: no in-game screenshot"
+        else:
+            qa = qa_rows.get(str(player_id)) or qa_rows.get(str(player.get("name") or "").lower())
+            if qa is None:
+                status = "OWED"
+                note = "owed: no qa.csv row for this player"
+            else:
+                raw_cosine = qa.get("cosine") or qa.get("arcface_cosine") or qa.get("score")
+                try:
+                    cosine = float(raw_cosine)
+                except (TypeError, ValueError):
+                    cosine = None
+                if cosine is None:
+                    status = "OWED"
+                    note = "owed: qa.csv row has no cosine"
+                elif cosine < float(threshold):
+                    status = "FAILED"
+                    note = f"cosine {cosine:.3f} below the {float(threshold):.2f} floor"
+                else:
+                    status = "OK"
+                    note = f"cosine {cosine:.3f}"
+
+        rows.append({
+            "player_id": player_id,
+            "name": player.get("name") or "",
+            "asset_name": asset,
+            "base_asset": base,
+            "headshot": player.get("headshot") or "",
+            "screenshot": screenshot,
+            "cosine": "" if cosine is None else f"{cosine:.4f}",
+            "status": status,
+            "failed": "yes" if status == "FAILED" else "no",
+            "note": note,
+        })
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with open(out, "w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=QA_COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+
+    return {
+        "command": "check",
+        "ok": all(row["status"] == "OK" for row in rows),
+        "cohort": str(cohort_path),
+        "in_game": str(in_game) if in_game else None,
+        "qa_source": str(qa_source) if qa_source else None,
+        "csv": str(out),
+        "count": len(rows),
+        "passed": sum(1 for row in rows if row["status"] == "OK"),
+        "failed": sum(1 for row in rows if row["status"] == "FAILED"),
+        "owed": [row["name"] for row in rows if row["status"] == "OWED"],
+        "players": rows,
+    }
+
+
+# --- install --------------------------------------------------------------------------------------
+
+def install_mod(mod: Path | str, *, pack: str = "Mu Test", dry_run: bool = False) -> dict:
+    """Copy an already-built `.fbmod` into the Mod Manager and put it on top of `pack`.
+
+    Thin wrapper over `tools.mod_builder.install.install`; it never builds anything and never
+    touches a game or a save. `--dry-run` only reports the target.
+    """
+    if dry_run:
+        return {"command": "install", "ok": True, "dry_run": True, "mod": str(mod), "pack": pack}
+    from tools.mod_builder import install as installer  # noqa: PLC0415 - PC-side only
+
+    try:
+        result = installer.install(str(mod), pack=pack)
+    except installer.InstallError as exc:
+        raise FacescanError(f"not installed: {exc}") from exc
+    return {"command": "install", "ok": True, "dry_run": False, "pack": pack, **result}
+
+
+# --- CLI ------------------------------------------------------------------------------------------
+
+def _print_summary(summary: Mapping[str, Any]) -> None:
+    print(json.dumps(summary, indent=2, default=str))
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python3 -m tools.facescan_build",
+        description="Tier T cyberfaces: paint, build, save and check a cohort (plan §2.6).",
+    )
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    paint = sub.add_parser("paint", help="paint the cohort's textures (offline)")
+    paint.add_argument("--cohort", required=True)
+    paint.add_argument("--limit", type=int, help="paint only the first N players")
+    paint.add_argument("--out-dir", help="painted PNG folder (default data/facescan/cohorts/<stem>/painted)")
+    paint.add_argument("--library", help="base-head library folder (default data/facescan/base_heads)")
+    paint.add_argument("--manifest", help="manifest path (default data/facescan/cohorts/<stem>/manifest.json)")
+    paint.add_argument("--size", type=int, default=2048, help="output texture size (default 2048)")
+
+    build = sub.add_parser("build", help="duplicate, import and export one cohort (PC)")
+    build.add_argument("--cohort", required=True)
+    build.add_argument("--dry-run", action="store_true", help="print the harness commands and stop")
+    build.add_argument("--project", help="the .fbproject to build in")
+    build.add_argument("--mod", help="the .fbmod to write")
+    build.add_argument("--title")
+    build.add_argument("--author", default=DEFAULT_AUTHOR)
+    build.add_argument("--version", default=DEFAULT_VERSION)
+    build.add_argument("--painted-dir", help="painted PNG folder (default from the manifest or the work dir)")
+    build.add_argument("--manifest")
+
+    save = sub.add_parser("save", help="write PLYR_ASSETNAME into a CAREER-TUNE-* save")
+    save.add_argument("--cohort", required=True)
+    save.add_argument("--saves", required=True, help="the Madden saves folder")
+    save.add_argument("--save", required=True, help="the input save, CAREER-TUNE-*")
+    save.add_argument("--out", help="the copy to write (default <save>-FACES)")
+    save.add_argument("--edits", help="edits JSON to write")
+    save.add_argument("--manifest")
+    save.add_argument("--dry-run", action="store_true", help="write the edits JSON only")
+    save.add_argument("--overwrite-out", action="store_true")
+
+    check = sub.add_parser("check", help="write the QA CSV and list the screenshots owed")
+    check.add_argument("--cohort", required=True)
+    check.add_argument("--in-game", help="folder of in-game roster screenshots (<player_id>.png)")
+    check.add_argument("--qa", help="qa.csv with a cosine column (default <in-game>/qa.csv)")
+    check.add_argument("--manifest")
+    check.add_argument("--out", help="QA CSV path (default data/facescan/cohorts/<stem>/qa.csv)")
+    check.add_argument("--threshold", type=float, default=COSINE_FLOOR)
+
+    install = sub.add_parser("install", help="copy a built mod into the Mod Manager's pack")
+    install.add_argument("--mod", required=True)
+    install.add_argument("--pack", default="Mu Test")
+    install.add_argument("--dry-run", action="store_true")
+
+    args = parser.parse_args(argv)
+    try:
+        if args.cmd == "paint":
+            summary = paint_cohort(args.cohort, out_dir=args.out_dir, library=args.library,
+                                   manifest_path=args.manifest, limit=args.limit, out_size=args.size)
+        elif args.cmd == "build":
+            summary = build_cohort(args.cohort, dry_run=args.dry_run, project=args.project,
+                                   mod=args.mod, title=args.title, author=args.author,
+                                   version=args.version, painted_dir=args.painted_dir,
+                                   manifest_path=args.manifest)
+            if args.dry_run:
+                print_plan(summary)
+        elif args.cmd == "save":
+            summary = save_cohort(args.cohort, saves_dir=args.saves, save=args.save, out=args.out,
+                                  edits_path=args.edits, manifest_path=args.manifest,
+                                  dry_run=args.dry_run, overwrite_out=args.overwrite_out)
+        elif args.cmd == "check":
+            summary = check_cohort(args.cohort, in_game=args.in_game, qa_path=args.qa,
+                                   manifest_path=args.manifest, out=args.out,
+                                   threshold=args.threshold)
+        else:
+            summary = install_mod(args.mod, pack=args.pack, dry_run=args.dry_run)
+    except CohortError as exc:
+        _print_summary({"command": args.cmd, "ok": False, "error": str(exc), "bad_cohort": True})
+        return 2
+    except FacescanError as exc:
+        _print_summary({"command": args.cmd, "ok": False, "error": str(exc)})
+        return 1
+    _print_summary(summary)
+    if args.cmd == "build" and summary.get("export_error"):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
