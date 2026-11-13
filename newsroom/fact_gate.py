@@ -33,13 +33,22 @@ missed (the fabricated Isaiah Carson, docs/reference/MODEL_ROUTING_EVALUATION.md
 A gate outage must never fail an article write: no key, no client, no SDK, a transport error or an
 unparsable answer all return `{"ok": True, "skipped": "no checker", ...}` and never raise.
 
-A per-game average is not a game total. The 2026 week-2 slate's one false-positive generator
-(docs/reference/FACT_GATE_FLAG_TRIAGE_2026-11-13.md §4.1) was "The Bears ran for 219 yards against
-Carolina" contradicted with a `rush_yds_per_game` quote — true only because in week 2 the season
-average *was* that game. The rubric now names the evidence's `*_per_game` keys and says such a value
-never contradicts a claim about a single game, and `apply_per_game_guard` enforces the same rule on
-the checker's answer wherever it is machine-checkable: a CONTRADICTED claim whose quote is nothing
-but per-game values, and which is not itself stated as an average, becomes UNSUPPORTED.
+A per-game average is not a game total. From week 3 a `rush_yds_per_game` quote cannot settle a claim
+about one game — the season rate is not that game's total — which `docs/reference/
+FACT_GATE_FLAG_TRIAGE_2026-11-13.md` §4.1 calls a latent false-positive generator. The rubric names the
+evidence's `*_per_game` keys and says such a value never contradicts a claim about one game, and
+`apply_per_game_guard` enforces the same rule on the checker's answer only where the evidence proves
+it: the claim itself states a number, its team has played more than one game (`record` W-L(-T) or a
+`games` value beside the per-game key), and the evidence carries no game-level figure for that stat.
+One game played means the average *is* that game, so the week-2 verdict stands: a per-game quote against
+"The Bears ran for 219 yards against Carolina" was a true positive (the writer swapped the teams) and is
+still CONTRADICTED (triage §2 row 1). Anything that cannot be decided leaves the verdict alone — the
+guard exists to remove false positives and must never hide a real contradiction. The rule is about one
+game: a season total is *not* guarded, because a per-game value times games played can refute it.
+
+On the live path the assignment rides inside `evidence` (the dispatcher prepends it), so a cut
+assignment is `evidence_truncated`; `brief_truncated` and `brief_missing` are always false/0 there, and
+only the offline CLI, which passes the assignment as its own `brief`, can report a cut brief.
 
 A malformed answer is not an outage. The second R1 run (plan §3.2) lost 4 of 18 articles to
 "no parsable answer" — intermittent malformation of a 60-claim answer quoting article text, not a
@@ -154,11 +163,11 @@ or fact that might sit in the omitted part is UNSUPPORTED, never CONTRADICTED.""
 
 # A per-game average is a season rate, never one game's total. Named from the evidence when it is
 # known (triage §4.1), so the checker is told which keys are per-game rather than having to infer it.
+# Scoped to a claim about ONE game: a season total can be refuted by a per-game value times games.
 PER_GAME_RULE = """A per-game average is a season rate, not a game total. A value under {keys} never \
-positively contradicts a claim about a single game, and it cannot contradict a season total either: \
-with no game line for that game in the evidence the claim is UNSUPPORTED, never a contradiction. Only \
-a claim that is itself stated as an average (per game, on average) can be contradicted by a per-game \
-value."""
+positively contradicts a claim about ONE game: with no game line for that game in the evidence the \
+claim is UNSUPPORTED, never a contradiction. Only a claim that is itself stated as an average (per \
+game, on average) can be contradicted by a per-game value."""
 
 # Evidence keys that hold a per-game average: the naming convention is the definition.
 PER_GAME_KEY = re.compile(r"\b([a-z][a-z0-9_]*_per_game)\b")
@@ -313,7 +322,12 @@ def clip_brief(brief: str, limit: int = BRIEF_LIMIT) -> tuple[str, bool]:
 def render_prompt_detail(text: str, evidence: str = "",
                          brief: str = "") -> tuple[str, dict]:
     """(the prompt, the cut detail). The detail is what the stored payload records: a triage can then
-    tell a cut window from a whole one from the row alone (triage §4.3)."""
+    tell a cut window from a whole one from the row alone (triage §4.3).
+
+    On the live path the assignment rides inside `evidence`, so a cut assignment is
+    `evidence_truncated`; `brief_truncated` and `brief_missing` are always false/0 there. Only a
+    caller that passes the assignment as its own `brief` (the offline CLI) can report a cut brief.
+    """
     shown, evidence_cut, evidence_missing = window_evidence_detail(evidence)
     brief_text, brief_cut, brief_missing = clip_brief_detail(brief)
     sections = []
@@ -512,7 +526,31 @@ _QUOTE_NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
 _KEYED_NUMBER = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*[\"']?\s*[:=]\s*[\"']?\s*(-?\d[\d,]*(?:\.\d+)?)")
 
 # A claim that speaks in averages is about the same thing a per-game value is, so the guard spares it.
-_AVERAGE_LANGUAGE = re.compile(r"\b(?:per[- ]game|averag(?:e|es|ed|ing)|on average)\b", re.IGNORECASE)
+# "219 yards a game", "per contest", "each outing", "a week" and "ypg" say the same thing as "per game".
+_AVERAGE_LANGUAGE = re.compile(
+    r"\b(?:per[- ]game|averag(?:e|es|ed|ing)|on average|a clip|ypg)\b"
+    r"|\b(?:a|each|every|per)\s+(?:game|contest|outing|week)\b", re.IGNORECASE)
+
+# A season total is not what the rule is about (triage §4.1, JR's Q2): per-game × games played can
+# refute one, so a claim that speaks of the season is never guarded.
+_SEASON_LANGUAGE = re.compile(
+    r"\b(?:this season|the season|season total|so far|this year|on the year|year to date)\b",
+    re.IGNORECASE)
+
+# A team's games played sit beside its per-game averages as the season record (`"record": "1-0"`, or
+# W-L-T) or an explicit `games` value. One game played means the average IS that game's total, so the
+# guard must not fire.
+_RECORD_PAIR = re.compile(
+    r"\brecord\b\s*[\"']?\s*[:=]\s*[\"']?\s*(\d+)\s*-\s*(\d+)(?:\s*-\s*(\d+))?", re.IGNORECASE)
+_GAMES_VALUE = re.compile(r"\bgames\b\s*[\"']?\s*[:=]\s*[\"']?\s*(\d+)", re.IGNORECASE)
+
+# Words that never name a team or a person, so a claim's opening word is not taken for one.
+_NOT_A_NAME = frozenset({
+    "The", "A", "An", "He", "His", "She", "Her", "They", "Their", "It", "Its", "This", "That",
+    "These", "Those", "But", "And", "Or", "So", "If", "When", "While", "After", "Before", "Then",
+    "There", "In", "On", "At", "By", "For", "From", "To", "With", "Of", "As", "Not", "No", "One",
+    "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Week", "Season",
+})
 
 
 def per_game_only_quote(quote: str) -> bool:
@@ -535,22 +573,156 @@ def per_game_only_quote(quote: str) -> bool:
     return True
 
 
-def apply_per_game_guard(claims: list) -> list:
+def _per_game_values(quote: str) -> list:
+    """The (key, value) pairs a per-game-only quote carries, in the order it writes them."""
+    return [(m.group(1), m.group(2)) for m in _KEYED_NUMBER.finditer(quote or "")
+            if m.group(1).lower().endswith("_per_game")]
+
+
+def _key_position(evidence: str, key: str, value: str) -> int | None:
+    """Where the evidence states `key: value` for the quoted team, else the key's first mention."""
+    matches = list(re.finditer(
+        rf"{re.escape(key)}\s*[\"']?\s*[:=]\s*[\"']?\s*(-?\d[\d,]*(?:\.\d+)?)",
+        evidence or "", re.IGNORECASE))
+    if not matches:
+        return None
+    try:
+        wanted = float(str(value).replace(",", ""))
+    except (TypeError, ValueError):
+        wanted = None
+    if wanted is not None:
+        for match in matches:
+            try:
+                if float(match.group(1).replace(",", "")) == wanted:
+                    return match.start()
+            except ValueError:
+                continue
+    return matches[0].start()
+
+
+def _games_played(evidence: str, key: str, value: str) -> int | None:
+    """Games played by the team whose `key: value` average this is, or None when undecidable.
+
+    Read from the `record` W-L(-T) or a `games` value within reach of that same per-game key, so a
+    record elsewhere in a league-wide dump is not taken for this team's. Two different counts in that
+    window mean the team cannot be pinned down, and the guard does not fire.
+    """
+    position = _key_position(evidence, key, value)
+    if position is None:
+        return None
+    window = (evidence or "")[max(0, position - 300):position + 300]
+    counts = {int(w) + int(l) + (int(t) if t else 0) for w, l, t in _RECORD_PAIR.findall(window)}
+    if not counts:
+        counts = {int(n) for n in _GAMES_VALUE.findall(window)}
+    return counts.pop() if len(counts) == 1 else None
+
+
+def _claim_names(claim: str, evidence: str) -> list:
+    """The claim's capitalised words that the evidence also carries: its team or person names."""
+    names = []
+    for word in re.findall(r"\b[A-Z][a-z][A-Za-z'’-]*\b", claim or ""):
+        if word in _NOT_A_NAME:
+            continue
+        if re.search(rf"\b{re.escape(word)}\b", evidence or ""):
+            names.append(word)
+    return list(dict.fromkeys(names))
+
+
+def _stat_forms(stat: str) -> set:
+    """The forms a stat key takes when it is not per game: `rush_yds` -> rush yds / rushing yards."""
+    parts = [part for part in str(stat or "").split("_") if part]
+    if not parts:
+        return set()
+    heads = {parts[0]}
+    if parts[0].endswith("sh"):
+        heads.add(parts[0] + "ing")
+    words = {"yds": ("yds", "yards"), "tds": ("tds", "touchdowns"), "pts": ("pts", "points")}
+    forms = {stat}
+    for head in heads:
+        for tail in parts[1:] or [""]:
+            forms.add(f"{head} {tail}".strip())
+            for word in words.get(tail, (tail,)):
+                forms.add(f"{head} {word}".strip())
+    return {form for form in forms if form}
+
+
+def _game_line_near(window: str, forms: set) -> bool:
+    """Whether the text carries a number for one of the stat's non-per-game forms."""
+    for form in forms:
+        if re.search(rf"{re.escape(form)}\s*[\"']?\s*[:=]\s*[\"']?\s*-?\d", window, re.IGNORECASE):
+            return True
+        if re.search(rf"\b\d[\d,]*\s+{re.escape(form)}\b", window, re.IGNORECASE):
+            return True
+    return False
+
+
+def _has_game_line(evidence: str, claim: str, stat: str) -> bool | None:
+    """Whether the evidence gives a game-level figure for `stat` for a team the claim names.
+
+    True when one is found near one of the claim's names, False when the evidence is searched and
+    has none, and None when the claim names nothing the evidence carries — an undecidable case, which
+    leaves the verdict alone. A per-game key is never a game line: `rush_yds_per_game: 113` does not
+    match `rush_yds: 113`.
+    """
+    names = _claim_names(claim, evidence)
+    if not names:
+        return None
+    forms = _stat_forms(stat)
+    for name in names:
+        for found in re.finditer(rf"\b{re.escape(name)}\b", evidence or ""):
+            window = (evidence or "")[max(0, found.start() - 400):found.end() + 400]
+            if _game_line_near(window, forms):
+                return True
+    return False
+
+
+def apply_per_game_guard(claims: list, evidence: str = "") -> list:
     """A CONTRADICTED claim that only a per-game average refutes is UNSUPPORTED, not an error.
 
-    Enforces in post-processing what the rubric asks for (triage §6.1): the evidence has no game line
-    for that game, so the average cannot positively say otherwise. A claim that is itself stated as an
-    average, and a quote that carries a game line, are left exactly as the checker returned them; a
-    quote of "not in evidence" never matches (an invented person is still a contradiction).
+    Enforces in post-processing what the rubric asks for (triage §6.1), but only where the evidence
+    proves the average cannot be that game. It does not fire unless all of these hold:
+
+    - the claim itself states a number (a bare "Dallas won by running" is a contradiction a rate can
+      still settle, and is left alone);
+    - the evidence carries no game-level figure for that stat for a team the claim names;
+    - the team has played more than one game, from the `record` W-L(-T) or a `games` value beside the
+      per-game key.
+
+    When any of those cannot be determined the verdict is left exactly as the checker returned it: the
+    guard exists to remove false positives, so it defaults to not downgrading. A claim that is itself
+    stated as an average, a claim about the season (a per-game value times games can refute a season
+    total), and a quote of "not in evidence" are never guarded.
+
+    A guarded claim keeps the checker's answer in `checker_verdict`, takes `verdict = "UNSUPPORTED"`
+    and `guard = "per_game"`, and one log line names the count, so a triage can tell a machine
+    downgrade from the checker's own UNSUPPORTED (triage §6.4).
     """
     guarded = []
+    downgraded = 0
     for claim in claims or []:
         item = dict(claim)
-        if (str(item.get("verdict") or "").strip().upper() == "CONTRADICTED"
-                and per_game_only_quote(str(item.get("evidence") or ""))
-                and not _AVERAGE_LANGUAGE.search(str(item.get("claim") or ""))):
+        quote = str(item.get("evidence") or "")
+        text = str(item.get("claim") or "")
+        pairs = _per_game_values(quote) if per_game_only_quote(quote) else []
+        if not pairs or str(item.get("verdict") or "").strip().upper() != "CONTRADICTED":
+            guarded.append(item)
+            continue
+        if (_AVERAGE_LANGUAGE.search(text) or _SEASON_LANGUAGE.search(text)
+                or not _QUOTE_NUMBER.search(text)):
+            guarded.append(item)
+            continue
+        key, value = pairs[0]
+        games = _games_played(evidence, key, value)
+        line = _has_game_line(evidence, text, key[:-len("_per_game")])
+        if games is not None and games > 1 and line is False:
+            item["checker_verdict"] = str(item.get("verdict") or "").strip().upper()
             item["verdict"] = "UNSUPPORTED"
+            item["guard"] = "per_game"
+            downgraded += 1
         guarded.append(item)
+    if downgraded:
+        print(f"🛡️  [FACT GATE] per-game guard: {downgraded} contradicted claim(s) downgraded to "
+              f"UNSUPPORTED (a season average cannot refute one game)")
     return guarded
 
 
@@ -624,7 +796,7 @@ def check(text: str, evidence: str, model: str | None = None, client=None) -> di
                        per_game_keys=per_game_keys(evidence))
         if not answer:
             return _skipped(resolved)
-        claims = apply_per_game_guard(normalize_claims(answer, MAX_CLAIMS))
+        claims = apply_per_game_guard(normalize_claims(answer, MAX_CLAIMS), evidence)
         counts = count_claims(claims)
         return {"claims": claims, "counts": counts,
                 "ok": counts["CONTRADICTED"] == 0, "model": resolved,

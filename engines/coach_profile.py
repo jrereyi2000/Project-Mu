@@ -208,7 +208,7 @@ def fetch_team_coach(cur, team_id: int, season: int) -> dict | None:
         SELECT {', '.join('c.' + c for c in COACH_COLS)}, ct.start_season
         FROM coach_tenures ct JOIN coaches c ON c.id = ct.coach_id
         WHERE ct.team_id = %s AND ct.start_season <= %s AND COALESCE(ct.end_season, 9999) >= %s
-        ORDER BY ct.start_season DESC LIMIT 1
+        ORDER BY ct.start_season DESC, ct.coach_id DESC LIMIT 1
     """, (team_id, season, season))
     row = cur.fetchone()
     return dict(zip(COACH_COLS + ("start_season",), row)) if row else None

@@ -90,10 +90,12 @@ fault: the same result carries `"trench_edge_ovr": 4.0`.
 
 1. **Game-level claims judged against season averages (latent; not the cause this week).** #1's quote
    is a `rush_yds_per_game` value used to contradict a claim about *one game*. In week 2 the average
-   is the single game, so the verdict is right by accident. From week 3 the same comparison is a
+   is the single game, so the verdict is right for the right reason: the writer swapped the teams (row 1
+   in §2 is a true positive). From week 3 the same comparison is a
    false-positive generator for any "X ran for N yards against Y" claim: a per-game average never
    positively contradicts a single-game total, and the rubric allows `CONTRADICTED` only on a
-   positive different value. Reported for JR (§6.1) — not a code defect and not fixed here.
+   positive different value. Reported for JR (§6.1); the guard now refuses it unless the evidence
+   carries a game line for that stat (§6 item 1).
 2. **The brief carries no coach index (§3.1).** A league-wide article that names a head coach is
    outside its own evidence by construction. Reported for JR (§6.2).
 3. **`EVIDENCE_LIMIT` / `BRIEF_LIMIT` were not cut in this week's runs, as far as the stored rows can
@@ -165,13 +167,21 @@ carries a test that fails on the parent: 7 unit in `tests/test_fact_gate.py`, 5 
 `tests/test_swarm_fact_gate.py`, 4 in `tests/test_season_landscape.py` (10 of the fact-gate/swarm ones
 red on the parent, plus the 4 that could not import; the negative controls pass on both).
 
-1. **Rubric and guard: a `*_per_game` value never contradicts a single-game claim** (§4.1). The rubric
-   names the evidence's per-game keys (`fact_gate.per_game_keys`) and says such a value is a season
-   rate, not a game total. `fact_gate.apply_per_game_guard` enforces it wherever it is
-   machine-checkable: a `CONTRADICTED` claim whose evidence quote is nothing but per-game values
-   (`per_game_only_quote`) and which is not itself stated as an average becomes `UNSUPPORTED`. The
-   triage's exact case is no longer contradicted, and a game line, a stated average and a quote that
-   carries a game line beside a per-game key all still are.
+1. **Rubric and guard: a `*_per_game` value never contradicts a claim about ONE game** (§4.1). The
+   rubric names the evidence's per-game keys (`fact_gate.per_game_keys`) and says such a value is a
+   season rate, not a game total. `fact_gate.apply_per_game_guard(claims, evidence)` enforces it only
+   where the evidence proves the average cannot be that game: a `CONTRADICTED` claim whose quote is
+   nothing but per-game values (`per_game_only_quote`), which states a number itself, whose team has
+   played more than one game (the `record` W-L(-T) or a `games` value beside the per-game key), and
+   with no game-level figure for that stat for a team it names, becomes `UNSUPPORTED`; it keeps
+   `checker_verdict: "CONTRADICTED"`, takes `guard: "per_game"` and is stored in the payload's
+   `guarded` list (§6 item 1, audit F1/F4 of 1c14e48a). The triage's exact case — row 1, article 2,
+   "The Bears ran for 219 yards against Carolina" — is a **true positive** and stays `CONTRADICTED`: in
+   week 2 the Bears were 1-0, so the average *was* that game. At 2-1 or later with no game line it
+   becomes `UNSUPPORTED`. A game line, a stated average, a claim that states no number, a season-total
+   claim and a quote that carries a game line beside a per-game key are all still `CONTRADICTED`.
+   JR's Q1 and Q3 remain open on the design side; this build takes the no-key side only (Q2 stays
+   open too: the season total is not guarded).
 2. **Evidence: head coaches in the brief** (§3.1). `season_landscape.head_coaches` names each team's
    current head coach as one line (`City Team (ID: n): Coach Name`) from `coach_tenures` joined
    `coaches`, on the season-bounded tenure rule `engines/coach_profile.fetch_team_coach` already

@@ -38,10 +38,12 @@ if ROOT not in sys.path:
 # The rubric, the parser and the no-checker behaviour live in the gate module now, so the offline
 # audit and the write-time gate judge claims by the same rules.
 from newsroom.fact_gate import (  # noqa: E402
+    apply_per_game_guard,
     client_for_model,
     count_claims,
     judge,
     normalize_claims,
+    per_game_keys,
     render_prompt,
 )
 
@@ -53,8 +55,8 @@ def _load(dirpath: str):
     return briefs, results
 
 
-def _prompt(result: dict, brief: str) -> tuple[str, bool]:
-    """The prompt and whether its evidence was cut.
+def _prompt(result: dict, brief: str) -> tuple[str, bool, str]:
+    """The prompt, whether its evidence was cut, and the evidence the guard is judged against.
 
     The writer's evidence already begins with its assignment, so the brief is passed only when it is
     not that head: otherwise the prompt carries the same 46,000-48,000 characters twice (R5a F3).
@@ -64,7 +66,8 @@ def _prompt(result: dict, brief: str) -> tuple[str, bool]:
     head = brief_text.strip()
     if head and evidence.lstrip().startswith(head):
         brief_text = ""
-    return render_prompt(result.get("text") or "", evidence, brief_text)
+    prompt, truncated = render_prompt(result.get("text") or "", evidence, brief_text)
+    return prompt, truncated, evidence
 
 
 def verify(dirpath: str, model: str, slots: list | None, max_claims: int) -> int:
@@ -83,7 +86,7 @@ def verify(dirpath: str, model: str, slots: list | None, max_claims: int) -> int
             done.add((row["slot"], row["model"]))
         print(f"[factcheck] resuming: {len(done)} article(s) already checked")
 
-    client, error = client_for_model(model, label="article_factcheck")
+    client, error = client_for_model(model)
     if client is None:
         print(f"[factcheck] no checker: {error}")
         return 1
@@ -92,18 +95,21 @@ def verify(dirpath: str, model: str, slots: list | None, max_claims: int) -> int
         key = (result["slot"], result["model"])
         if key in done:
             continue
-        prompt, truncated = _prompt(result, briefs.get(result["slot"], ""))
+        prompt, truncated, evidence = _prompt(result, briefs.get(result["slot"], ""))
         answer = None
         try:
             # Temperature 0, low thinking, thinking-inclusive output cap, one retry on a bad answer
-            # (see newsroom/fact_gate.py `judge`). At most two calls per article.
-            answer = judge(client, model, prompt, max_claims, truncated)
+            # (see newsroom/fact_gate.py `judge`). At most two calls per article. The rubric names
+            # the evidence's per-game keys and the guard is applied below, so the offline audit and
+            # the write-time gate judge by the same rules (triage §6.5).
+            answer = judge(client, model, prompt, max_claims, truncated,
+                           per_game_keys=per_game_keys(evidence))
         except Exception as exc:
             print(f"[factcheck] {key}: {type(exc).__name__}: {exc}")
         if not answer:
             print(f"[factcheck] {key}: no parsable answer")
             continue
-        claims = normalize_claims(answer, max_claims)
+        claims = apply_per_game_guard(normalize_claims(answer, max_claims), evidence)
         counts = count_claims(claims)
         row = {"slot": result["slot"], "model": result["model"], "claims": claims,
                "counts": counts, "claim_total": len(claims), "note": answer.get("note", ""),
