@@ -7,6 +7,7 @@ key, reads a save folder, connects to a database or calls a model.
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -1039,6 +1040,291 @@ class M1349PivotShadowTests(Harness):
         result = self.step("confirm", pc, allow_space=True, on_words=["OVR", "BACK"])
         self.assertEqual(result["status"], "refused", result)
         self.assertEqual(pc.keys, [], "an in-game frame must take no allow-space Space")
+
+
+# --------------------------------------------------------------------------------------------
+# M-1281's deferred tail (M6-M10, L1-L13). One test per finding; each fails on the parent code.
+SPACED_LINES = ["CUSTOM PLAY OPTIONS", "JUMP", "2 : 12", "2ND", "WEEK 10"]
+SUPERSIM_JUMP_MOVES = {
+    ("SUPERSIM_MENU", "space"): "SUPERSIM_JUMP_FORWARD",
+    ("SUPERSIM_JUMP_FORWARD", "space"): "BLANK",
+}
+
+
+class M6SimChunkTimeoutTests(Harness):
+    """M6: a supersim chunk gives up at 30 s instead of the pilot's 180 s block."""
+
+    def test_a_supersim_quarter_chunk_gives_up_inside_the_chunk_budget(self):
+        pc = FakePC("SUPERSIM_MENU", moves={**MOVES, **SUPERSIM_JUMP_MOVES})
+        pc.queue = ["BLANK"] * 400           # the sim never clears: every look is a transition
+        self.start("watch-game", "CAREER-TUNE-V043", pc=pc)
+        started = self.clock.t
+        result = self.step("sim-chunk", pc, kind="supersim-quarter")
+        elapsed = self.clock.t - started
+        self.assertEqual(result["status"], "handback", result)
+        # 30 s chunk + the menu settles it lands in; the parent waited SUPERSIM_SIM_TIMEOUT (180).
+        self.assertLessEqual(elapsed, 45, f"the chunk blocked {elapsed:.0f}s")
+        self.assertEqual(step_advance.SIM_CHUNK_TIMEOUT, 30)
+
+    def test_a_whole_drive_chunk_uses_the_same_budget(self):
+        pc = FakePC("SUPERSIM_MENU", moves={**MOVES, **SUPERSIM_JUMP_MOVES})
+        pc.queue = ["BLANK"] * 400
+        self.start("watch-game", "CAREER-TUNE-V043", pc=pc)
+        started = self.clock.t
+        result = self.step("sim-chunk", pc, kind="supersim-cop")
+        self.assertEqual(result["status"], "handback", result)
+        self.assertLessEqual(self.clock.t - started, 45)
+
+
+class M7SuggestNeverSimsBlindTests(Harness):
+    """M7: no sim on a frame without a clock, and none past the target."""
+
+    def _state(self, target, mode="watch-game"):
+        return StepState.new(self.run_dir, mode, "CAREER-TUNE-TEST", target=target)
+
+    def test_a_halftime_run_never_sims_blind_or_past_the_half(self):
+        state = self._state("halftime")
+        cases = [
+            (None, {"action": "step-status"}),
+            ({"quarter_num": 1, "seconds": 400},
+             {"action": "sim-chunk", "kind": "supersim-quarter"}),
+            ({"quarter_num": 2, "seconds": 10}, {"action": "write-ready"}),
+            ({"quarter_num": 2, "seconds": 0}, {"action": "step-status"}),
+            ({"quarter_num": 3, "seconds": 600}, {"action": "step-status"}),
+            ({"quarter_num": "OT", "seconds": 300}, {"action": "step-status"}),
+            # Q2 with a quarter's clock left: a drive, never NEXT QUARTER (which crosses the half)
+            ({"quarter_num": 2, "seconds": 900},
+             {"action": "sim-chunk", "kind": "supersim-cop"}),
+            ({"quarter_num": 2, "seconds": 60},
+             {"action": "sim-chunk", "kind": "supersim-play"}),
+        ]
+        for clock, expected in cases:
+            with self.subTest(clock=clock):
+                self.assertEqual(suggest_next_step(state, {"screen": "SUPERSIM_MENU",
+                                                           "clock": clock}), expected)
+
+    def test_the_jump_list_is_not_pressed_past_the_half_or_inside_one_play(self):
+        state = self._state("halftime")
+        for clock in ({"quarter_num": 3, "seconds": 600}, {"quarter_num": 2, "seconds": 60},
+                      None):
+            with self.subTest(clock=clock):
+                self.assertEqual(suggest_next_step(state, {"screen": "SUPERSIM_JUMP_FORWARD",
+                                                           "clock": clock}),
+                                 {"action": "step-status"})
+        self.assertEqual(suggest_next_step(state, {"screen": "SUPERSIM_JUMP_FORWARD",
+                                                   "clock": {"quarter_num": 2, "seconds": 900}}),
+                         {"action": "confirm", "target": "CHANGE OF POSSESSION"})
+
+    def test_a_stale_state_clock_is_not_used_when_the_frame_has_none(self):
+        state = self._state("halftime")
+        state.set(last_clock={"quarter": "1ST", "clock": "7:42", "quarter_num": 1,
+                              "seconds": 462})
+        self.assertEqual(suggest_next_step(state, {"screen": "SUPERSIM_MENU", "clock": None}),
+                         {"action": "step-status"})
+
+    def test_a_kickoff_run_does_not_sim_once_the_game_is_under_way(self):
+        state = self._state("kickoff")
+        self.assertEqual(suggest_next_step(state, {"screen": "GAME_PLAY_CALL",
+                                                   "clock": {"quarter_num": 1,
+                                                             "seconds": 600}}),
+                         {"action": "step-status"})
+
+    def test_a_supersim_run_never_presses_on_an_unreadable_clock(self):
+        state = self._state("supersim")
+        self.assertEqual(suggest_next_step(state, {"screen": "SUPERSIM_MENU", "clock": None}),
+                         {"action": "step-status"})
+        self.assertEqual(suggest_next_step(state, {"screen": "SUPERSIM_MENU",
+                                                   "clock": {"quarter_num": 1, "seconds": 600}}),
+                         {"action": "sim-chunk", "kind": "supersim-play"})
+
+
+class M8WriteReadyTests(Harness):
+    """M8: `write-ready` takes no look and carries the hold's deadline."""
+
+    def test_write_ready_takes_no_look_and_stamps_the_hold(self):
+        pc, _ = self.start("watch-game", "CAREER-TUNE-V043", pc=FakePC("GAME_PLAY_CALL"),
+                           target="kickoff", ready_token="tok-1", hold_seconds=45)
+        self.step("look", pc)
+        state = self.state()
+        looks = pc.looks
+        before = time.time()
+        result = self.step("write-ready", pc)
+        self.assertEqual(result["status"], "handback", result)
+        self.assertEqual(pc.looks, looks, "write-ready took a look and refocused Madden")
+        marker = json.loads((self.run_dir / READY_FILE).read_text())
+        self.assertEqual(marker["screen"], state.get("last_screen"))
+        self.assertEqual(marker["clock"], state.get("last_clock"))
+        self.assertEqual(marker["hold_seconds"], 45)
+        self.assertIn("hold_until_epoch", marker)
+        self.assertGreaterEqual(marker["hold_until_epoch"], before + 44)
+        self.assertIn("hold_until", marker)
+        # the marker describes the last frame, so the step's own sync must not erase it
+        self.assertEqual(self.state().get("last_screen"), state.get("last_screen"))
+        self.assertEqual(self.state().get("last_clock"), state.get("last_clock"))
+
+    def test_write_ready_without_a_screen_is_an_argument_refusal(self):
+        pc, _ = self.start("watch-game", "CAREER-TUNE-V043", pc=FakePC("GAME_PLAY_CALL"),
+                           target="kickoff", hold_seconds=30)
+        state = self.state()
+        state.set(last_screen=None)
+        state.save()
+        result = self.step("write-ready", pc)
+        self.assertEqual(result["status"], "refused", result)
+        self.assertEqual(result["kind"], "Argument")
+        self.assertFalse((self.run_dir / READY_FILE).exists())
+
+
+class L1WholeNumberTests(Harness):
+    """L1: `wait --seconds` / `goto --max-steps` take whole numbers only."""
+
+    def test_a_fractional_or_non_finite_number_is_an_argument_refusal(self):
+        pc, _ = self.start()
+        for action, kwargs in (
+                ("wait", {"seconds": 2.9}),
+                ("wait", {"seconds": float("inf")}),
+                ("wait", {"seconds": float("nan")}),
+                ("wait", {"seconds": True}),
+                ("wait", {"seconds": "2.9"}),
+                ("goto", {"target": "HUB_WEEKLY", "max_steps": 2.9}),
+                ("goto", {"target": "HUB_WEEKLY", "max_steps": float("inf")}),
+                ("goto", {"target": "HUB_WEEKLY", "max_steps": True})):
+            with self.subTest(action=action, kwargs=kwargs):
+                looks, keys = pc.looks, list(pc.keys)
+                result = self.step(action, pc, **kwargs)
+                self.assertEqual(result["status"], "refused", result)
+                self.assertEqual(result["kind"], "Argument", result)
+                self.assertEqual(pc.looks, looks, "a refused argument still looked at the PC")
+                self.assertEqual(pc.keys, keys)
+                self.assertFalse((self.run_dir / STOP_FILE).exists())
+        self.assertFalse(self.state().get("stopped"))
+
+    def test_a_whole_number_and_a_numeric_string_are_still_accepted(self):
+        pc, _ = self.start()
+        for seconds in (5, 5.0, "5"):
+            with self.subTest(seconds=seconds):
+                result = self.step("wait", pc, seconds=seconds)
+                self.assertEqual(result["status"], "handback", result)
+        self.assertEqual(self.step("goto", pc, target="HUB_WEEKLY", max_steps="2")["status"],
+                         "handback")
+
+
+class L2GotoSameWalkTests(Harness):
+    """L2: `goto` is `Pilot.goto`'s walk, so a screen that never changes stops at stuck_limit."""
+
+    def test_a_screen_that_never_changes_stops_at_the_stuck_limit(self):
+        pc = FakePC("HUB_GAMEDAY", moves={})     # nothing the pilot presses changes the screen
+        self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+        result = self.step("goto", pc, target="HUB_WEEKLY", max_steps=8)
+        self.assertEqual(result["status"], "handback", result)
+        self.assertLessEqual(len(pc.keys), 4,
+                             f"goto pressed {len(pc.keys)} keys toward a screen it never left")
+
+
+class L6ModeGateTests(Harness):
+    """L6: a `sim-chunk` kind or `goto` target belongs to one mode; a cross-mode call presses none."""
+
+    def test_a_watch_game_session_refuses_the_season_chunks_and_goto(self):
+        pc, _ = self.start("watch-game", "CAREER-TUNE-V043", pc=FakePC("SUPERSIM_MENU"))
+        for kwargs in ({"action": "sim-chunk", "kind": "week"},
+                       {"action": "sim-chunk", "kind": "autosave-copy"},
+                       {"action": "goto", "target": "ADVANCE_MENU"}):
+            with self.subTest(**kwargs):
+                looks, keys = pc.looks, list(pc.keys)
+                result = self.step(pc=pc, **kwargs)
+                self.assertEqual(result["status"], "refused", result)
+                self.assertEqual(result["kind"], "Argument", result)
+                self.assertEqual(pc.looks, looks)
+                self.assertEqual(pc.keys, keys)
+
+    def test_a_season_session_refuses_the_in_game_chunks_and_goto(self):
+        other = self.root / "season"
+        pc = FakePC("HUB_GAMEDAY")
+        start_step_session("advance", "CAREER-TUNE-TEST", other, **self.harness_kwargs(pc))
+        for kwargs in ({"action": "sim-chunk", "kind": "supersim-play"},
+                       {"action": "sim-chunk", "kind": "supersim-quarter"},
+                       {"action": "goto", "target": "GAME_PLAY_CALL"}):
+            with self.subTest(**kwargs):
+                looks, keys = pc.looks, list(pc.keys)
+                result = execute_step(other, **kwargs, **self.harness_kwargs(pc))
+                self.assertEqual(result["status"], "refused", result)
+                self.assertEqual(result["kind"], "Argument", result)
+                self.assertEqual(pc.looks, looks)
+                self.assertEqual(pc.keys, keys)
+
+
+class L7RunDirLockTests(Harness):
+    """L7: one call at a time per run dir, and a busy lock touches nothing."""
+
+    def test_a_held_step_lock_is_an_argument_refusal(self):
+        import fcntl
+        pc, _ = self.start()
+        lock = self.run_dir / ".step.lock"
+        with open(lock, "a+") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            looks, keys = pc.looks, list(pc.keys)
+            result = self.step("look", pc)
+            self.assertEqual(result["status"], "refused", result)
+            self.assertEqual(result["kind"], "Argument", result)
+            self.assertIn("lock", result["why"])
+            self.assertEqual(pc.looks, looks, "a locked run dir still touched the PC")
+            self.assertEqual(pc.keys, keys)
+        # the lock is released with the call: the next one runs normally
+        self.assertEqual(self.step("look", pc)["status"], "handback")
+
+
+class L8StateVersionTests(Harness):
+    """L8: a state of another version, or with an unknown mode, is never driven."""
+
+    def test_a_state_this_engine_cannot_read_is_not_loaded(self):
+        for field, value in (("version", 99), ("mode", "teleport")):
+            with self.subTest(field=field):
+                run = self.root / f"bad-{field}"
+                pc = FakePC("HUB_GAMEDAY")
+                start_step_session("advance", "CAREER-TUNE-TEST", run,
+                                   **self.harness_kwargs(pc))
+                data = json.loads((run / STATE_FILE).read_text())
+                data[field] = value
+                (run / STATE_FILE).write_text(json.dumps(data))
+                looks, keys = pc.looks, list(pc.keys)
+                result = execute_step(run, "look", **self.harness_kwargs(pc))
+                self.assertEqual(result["status"], "refused", result)
+                self.assertEqual(result["kind"], "NoSession", result)
+                self.assertEqual(pc.looks, looks)
+                self.assertEqual(pc.keys, keys)
+                self.assertIsNone(StepState.load(run))
+
+
+class L13AfterLoadCheckTests(Harness):
+    """L13: the stepped tile load checks the hub header against the save, as `jobs` does."""
+
+    def _load(self, pc):
+        moves = {**MOVES, ("FRANCHISE_LIST", "space"): "HUB_WEEKLY"}
+        pc.moves = moves
+        self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+        return self.step("confirm", pc, target="TUNE-TEST")
+
+    def test_a_hub_whose_week_differs_from_the_save_is_a_safety_stop(self):
+        from tools.madden_pilot import jobs
+        pc = FakePC("FRANCHISE_LIST")
+        with mock.patch.object(jobs, "_latest_save", lambda *a, **k: Path("/nonexistent")), \
+                mock.patch.object(jobs, "_save_header",
+                                  lambda path: {"year": 2026, "phase": "WEEK", "week": 2}):
+            result = self._load(pc)
+        self.assertEqual(result["status"], "refused", result)
+        self.assertTrue(result["stopped"], result)
+        self.assertIn("wrong save", result["why"])
+        self.assertTrue((self.run_dir / STOP_FILE).is_file())
+        self.assertTrue(self.state().get("stopped"))
+
+    def test_a_hub_that_matches_the_save_loads_on(self):
+        from tools.madden_pilot import jobs
+        pc = FakePC("FRANCHISE_LIST")
+        with mock.patch.object(jobs, "_latest_save", lambda *a, **k: Path("/nonexistent")), \
+                mock.patch.object(jobs, "_save_header",
+                                  lambda path: {"year": 2026, "phase": "WEEK", "week": 1}):
+            result = self._load(pc)
+        self.assertEqual(result["status"], "handback", result)
+        self.assertFalse((self.run_dir / STOP_FILE).exists())
 
 
 if __name__ == "__main__":

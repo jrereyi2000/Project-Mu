@@ -441,9 +441,14 @@ class StepCliTests(unittest.TestCase):
         self.assertEqual(self._suggest("SUPERSIM_MENU",
                                        {"quarter": "1ST", "quarter_num": 1, "seconds": 700}),
                          {"action": "sim-chunk", "kind": "supersim-quarter"})   # far out: coarse
+        # M-1281 M7: inside the target quarter a coarse step is a whole drive, never NEXT QUARTER
+        # — that press is the one that crosses the half and skips the segment being captured.
+        self.assertEqual(self._suggest("SUPERSIM_MENU",
+                                       {"quarter": "2ND", "quarter_num": 2, "seconds": 700}),
+                         {"action": "sim-chunk", "kind": "supersim-cop"})       # > budget: a drive
         self.assertEqual(self._suggest("SUPERSIM_MENU",
                                        {"quarter": "2ND", "quarter_num": 2, "seconds": 120}),
-                         {"action": "sim-chunk", "kind": "supersim-quarter"})   # > 90 s: coarse
+                         {"action": "sim-chunk", "kind": "supersim-play"})      # > 90 s: one play
         self.assertEqual(self._suggest("SUPERSIM_MENU",
                                        {"quarter": "2ND", "quarter_num": 2, "seconds": 60}),
                          {"action": "sim-chunk", "kind": "supersim-play"})      # < 90 s: one play
