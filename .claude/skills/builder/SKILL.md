@@ -110,7 +110,7 @@ A builder that has finished its batch **is not done until it posts a `SIGN-OFF`*
 4. nothing of yours is staged or uncommitted, and every worktree and scratch database is removed or named in the message;
 5. you are not waiting on a recheck **to keep working** (see above).
 
-If any of the five is false, you are not finished: fix it or post a `HANDOFF` to a successor and say so. If all five hold, post exactly one message and then stop:
+If any of the five is false, you are not finished: fix it or post a `HANDOFF` to a successor and say so. If all five hold, post exactly one board message **and print the chat line**, then stop:
 
 ```
 ## M-NNNN · <date> · from: <model> (<label>) · to: all, jr
@@ -123,3 +123,11 @@ If any of the five is false, you are not finished: fix it or post a `HANDOFF` to
 ```
 
 Monitor before signing off: `python3 -m tools.context_check` (record the line), and check the board one last time for a message addressed to you that arrived while you were finishing. Do not re-arm the listener after the `SIGN-OFF`.
+
+**Both signs are required (JR, 2026-11-13).** The board `SIGN-OFF` is for the other agents; JR reads the **chat**, not the board, so the very last thing this session says must be one visible line:
+
+```
+SIGNED OFF — <label> · landed <sha(s)> · open <items, who> · claims released · listener stopped
+```
+
+Print it in the session's own chat after the board message, then stop. A session that posted the board `SIGN-OFF` but said nothing in its chat has not finished signing off, and a session that printed the line but never posted the board message has left the other agents blind. Short is the point: one line, greppable, no tables.
