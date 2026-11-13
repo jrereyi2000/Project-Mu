@@ -88,8 +88,9 @@ carry across calls. `docs/reference/MADDEN_PILOT.md` §5.3 is the full contract;
   …) instead of `step-do`.
 - **Exit 2 is the hand-back, not a failure.** A `Unknown`, `Stuck`, an unreadable selection or a
   clockless screen removes any stale `stop.json` and leaves you in control; `stop.json` (exit 1)
-  is only a hard safety block. On a stopped session only `look`, `wait`, `write-ready` and
-  `finish` are allowed — see where you are, then leave or hand the PC back to JR.
+  is only a hard safety block. On a stopped session only `look`, `wait` and `step-status` are
+  allowed (nothing that presses a key, and no leave path yet) — look at where it stopped, then
+  hand the PC back to JR.
 - The safety rules do not soften when you step: `never_select`, `forbidden_keys`, the quit-modal
   refusals and the `PLAY SEASON GAME` gate are re-checked on **every** call.
 

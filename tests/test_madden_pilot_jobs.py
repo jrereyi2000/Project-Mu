@@ -801,10 +801,12 @@ def test_quit_on_franchise_list_does_nothing(tmp_path, notices):
 
 
 # ---------------------------------------------------------------- CLI dry run
+# The three stepped jobs run one step and hand back by default (PILOT_STEP_ADVANCE_PLAN
+# D3=A); these walk their whole measured route, so they ask for it with --auto.
 def test_cli_dry_run_sim_season_prints_route(tmp_path, notices, monkeypatch):
     monkeypatch.setattr(jobs, "watcher_running", lambda: False)
     lines = []
-    rc = cli.main(["sim-season", "--save", "CAREER-TUNE-SPIKE", "--to", "week 4", "--dry-run",
+    rc = cli.main(["sim-season", "--save", "CAREER-TUNE-SPIKE", "--to", "week 4", "--auto", "--dry-run",
                    "--run-dir", str(tmp_path)], out=lines.append)
     assert rc == 0
     text = "\n".join(lines)
@@ -819,14 +821,14 @@ def test_cli_dry_run_sim_season_prints_route(tmp_path, notices, monkeypatch):
 def test_cli_dry_run_warns_when_watcher_runs(tmp_path, notices, monkeypatch):
     monkeypatch.setattr(jobs, "watcher_running", lambda: True)
     lines = []
-    rc = cli.main(["sim-season", "--save", "CAREER-TUNE-X", "--to", "week 2", "--dry-run",
+    rc = cli.main(["sim-season", "--save", "CAREER-TUNE-X", "--to", "week 2", "--auto", "--dry-run",
                    "--run-dir", str(tmp_path)], out=lines.append)
     assert rc == 0 and any("would refuse" in ln for ln in lines)
 
 
 def test_cli_dry_run_refusal_exit_code(tmp_path, notices, monkeypatch):
     monkeypatch.setattr(jobs, "watcher_running", lambda: False)
-    rc = cli.main(["sim-season", "--save", "CAREER-MU2026", "--dry-run", "--run-dir", str(tmp_path)],
+    rc = cli.main(["sim-season", "--save", "CAREER-MU2026", "--auto", "--dry-run", "--run-dir", str(tmp_path)],
                   out=lambda s: None)
     assert rc == 1 and result_json(tmp_path)["status"] == "refused"
 
@@ -835,7 +837,7 @@ def test_cli_dry_run_sim_season_managed(tmp_path, notices, monkeypatch):
     # P7-00e's acceptance command, walked on the fake Madden: sim-season --managed --save CAREER-MU2026.
     monkeypatch.setattr(jobs, "watcher_running", lambda: False)
     lines = []
-    rc = cli.main(["sim-season", "--save", "CAREER-MU2026", "--managed", "--to", "week 2", "--dry-run",
+    rc = cli.main(["sim-season", "--save", "CAREER-MU2026", "--managed", "--to", "week 2", "--auto", "--dry-run",
                    "--run-dir", str(tmp_path)], out=lines.append)
     assert rc == 0
     assert "highlight MU2026" in lines[0]
@@ -1521,7 +1523,7 @@ def test_watch_game_refuses_a_missing_save_file(tmp_path, notices):
 def test_cli_dry_run_watch_game_prints_the_route_and_touches_nothing(tmp_path, notices, monkeypatch):
     monkeypatch.setattr(jobs, "watcher_running", lambda: False)
     lines = []
-    rc = cli.main(["watch-game", "--save", "CAREER-TUNE-X", "--hold-seconds", "5", "--dry-run",
+    rc = cli.main(["watch-game", "--save", "CAREER-TUNE-X", "--hold-seconds", "5", "--auto", "--dry-run",
                    "--run-dir", str(tmp_path)], out=lines.append)
     assert rc == 0
     text = "\n".join(lines)
@@ -1542,7 +1544,7 @@ def test_cli_dry_run_watch_game_halftime(tmp_path, notices, monkeypatch):
     monkeypatch.setattr(jobs, "watcher_running", lambda: False)
     lines = []
     rc = cli.main(["watch-game", "--save", "CAREER-TUNE-X", "--to", "halftime", "--hold-seconds", "2",
-                   "--dry-run", "--run-dir", str(tmp_path / "h")], out=lines.append)
+                   "--auto", "--dry-run", "--run-dir", str(tmp_path / "h")], out=lines.append)
     assert rc == 0
     text = "\n".join(lines)
     assert "SUPERSIM_JUMP_FORWARD on NEXT QUARTER" in text
@@ -1556,7 +1558,7 @@ def test_cli_dry_run_watch_game_halftime(tmp_path, notices, monkeypatch):
 def test_cli_dry_run_watch_game_refuses_a_bad_target(tmp_path, notices, monkeypatch):
     monkeypatch.setattr(jobs, "watcher_running", lambda: False)
     lines = []
-    rc = cli.main(["watch-game", "--save", "CAREER-TUNE-X", "--to", "endgame", "--dry-run",
+    rc = cli.main(["watch-game", "--save", "CAREER-TUNE-X", "--to", "endgame", "--auto", "--dry-run",
                    "--run-dir", str(tmp_path)], out=lines.append)
     assert rc == 1 and result_json(tmp_path)["status"] == "refused"
     assert notices == []

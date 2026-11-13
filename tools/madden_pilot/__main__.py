@@ -32,7 +32,7 @@ import sys
 import time
 from pathlib import Path
 
-from tools.madden_pilot import jobs, navigate, spike, vision
+from tools.madden_pilot import jobs, navigate, spike, step_advance, vision
 from tools.madden_pilot.navigate import ROOT, TITLE, Pilot
 from tools.madden_pilot.screens import UNKNOWN, Frame, classify, load_catalog, norm
 
@@ -402,6 +402,25 @@ ROUTES = {
 }
 
 
+def _step_flags(parser):
+    """`--step` / `--auto` / `--resume` / `--boundary` on the three stepped jobs (plan §2.2-§2.3).
+
+    With no flag a job runs **one** step and hands back (D3=A), so `--step` is the explicit
+    spelling of the default; `--resume DIR` continues the stepped run in DIR; and `--auto` is the
+    batch caller's bounded route in one process (which still hands back, exit 2, at a screen it
+    will not press through).
+    """
+    parser.add_argument("--step", action="store_true",
+                        help="run one step and hand back (the default; --resume continues a run)")
+    parser.add_argument("--auto", action="store_true",
+                        help="run the whole measured route in one process (batch callers); a "
+                             "non-safety stop still hands back with exit 2")
+    parser.add_argument("--resume", metavar="DIR",
+                        help="continue the stepped run already in DIR (one step, then a hand-back)")
+    parser.add_argument("--boundary", default="action", choices=step_advance.BOUNDARIES,
+                        help="the step granularity recorded in the session (action today)")
+
+
 def build_parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--run-dir", help="where steps/, result.json and stop.json go "
@@ -418,7 +437,7 @@ def build_parser():
     s.add_argument("--to", dest="dst", required=True)
     s = sub.add_parser("sim-season", parents=[common],
                        help="sim a CAREER-TUNE-* franchise forward (a CAREER-MU* managed save with --managed)")
-    s.add_argument("--save", required=True)
+    s.add_argument("--save", help="the CAREER-TUNE-* save (not needed with --resume: it is in the state)")
     s.add_argument("--managed", action="store_true",
                    help="allow a CAREER-MU* save (the canonical franchise) as well as CAREER-TUNE-*: it is "
                         "driven in place, CAREER-MUBASE stays refused, and the watcher must still be stopped")
@@ -426,13 +445,15 @@ def build_parser():
     s.add_argument("--no-quit", action="store_true", help="stay in the franchise after the savepoint")
     s.add_argument("--franchise", help="the franchise already loaded, e.g. TUNE-P2A: sim it in place "
                    "instead of going back to CURRENT FRANCHISES (the hub doesn't show the save name)")
+    _step_flags(s)
     s = sub.add_parser("advance", parents=[common], help="advance a CAREER-TUNE-* franchise exactly one stop")
-    s.add_argument("--save", required=True)
+    s.add_argument("--save", help="the CAREER-TUNE-* save (not needed with --resume: it is in the state)")
     s.add_argument("--no-quit", action="store_true", help="stay in the franchise after the advance")
     s.add_argument("--franchise", help="the TUNE-* franchise already loaded: advance it in place")
+    _step_flags(s)
     s = sub.add_parser("watch-game", parents=[common],
                        help="start a CAREER-TUNE-* season game and hold still while it is recorded")
-    s.add_argument("--save", required=True)
+    s.add_argument("--save", help="the CAREER-TUNE-* save (not needed with --resume: it is in the state)")
     s.add_argument("--to", default="kickoff",
                    help="kickoff, halftime for the supersim recipe, or supersim to hold on SUPERSIM_MENU")
     s.add_argument("--hold-seconds", type=int, default=60,
@@ -445,6 +466,7 @@ def build_parser():
                    help="record the hold (and so the segment it covers) with capture.capture, 1-"
                         f"{jobs.RECORD_MAX_S} s: started just before the half's last snap for "
                         "--to halftime, and stopped when the hold ends")
+    _step_flags(s)
     s = sub.add_parser("boot-game", parents=[common],
                        help="launch Madden and boot to the user's pregame/kickoff, then hand JR the controls")
     s.add_argument("--save", required=True)
@@ -483,6 +505,36 @@ def build_parser():
     s.add_argument("--franchise", help="the loaded franchise, e.g. TUNE-SPIKE (the hub doesn't show it)")
     s.add_argument("--allow-quit", action="store_true", help="quit a non-TUNE franchise (ask JR first)")
 
+    st = sub.add_parser("step-start", parents=[common],
+                        help="start a stepped run: one bounded step per CLI call, hand-back in between")
+    st.add_argument("--mode", required=True, choices=step_advance.MODES)
+    st.add_argument("--save", required=True)
+    st.add_argument("--to", help="the run's target (watch-game: kickoff/halftime/supersim; "
+                                 "sim-season: 'week N'/regular-season-end/playoffs-end)")
+    st.add_argument("--pack", help="the pack the game was launched with; recorded in the state")
+    st.add_argument("--franchise", help="the franchise already loaded (must be the save's own class)")
+    st.add_argument("--managed", action="store_true",
+                    help="allow a CAREER-MU* save for sim-season (CAREER-MUBASE stays refused)")
+    st.add_argument("--boundary", default="action", choices=step_advance.BOUNDARIES,
+                    help="the step granularity recorded in step_state.json (action today)")
+    st.add_argument("--hold-seconds", type=int, help="watch-game's quiet hold after the segment starts")
+    st.add_argument("--ready-token", help="the mod-check driver's per-job ready-marker token")
+    sd = sub.add_parser("step-do", parents=[common],
+                        help="run one guarded action against a stepped run (needs --run-dir)")
+    sd.add_argument("--action", required=True, choices=step_advance.ACTIONS)
+    sd.add_argument("--target", help="a screen (goto) or a label (confirm)")
+    sd.add_argument("--key", help="up|down|left|right|z|c|escape|backspace|pgup|pgdn")
+    sd.add_argument("--hold", type=float, help="a key/confirm hold in seconds (0.1-2.0)")
+    sd.add_argument("--seconds", type=int, help="wait: 1-30")
+    sd.add_argument("--until-change", action="store_true", help="wait until screen, clock or time_words change")
+    sd.add_argument("--allow-space", action="store_true",
+                    help="confirm: press Space on a frame holding --on-words (measured screens only)")
+    sd.add_argument("--on-words", nargs="+", help="confirm --allow-space: the words the frame must hold")
+    sd.add_argument("--max-steps", type=int, help="goto: 1-8 route presses")
+    sd.add_argument("--kind", choices=step_advance.SIM_KINDS, help="sim-chunk: the advance unit")
+    ss = sub.add_parser("step-status", parents=[common],
+                        help="read a stepped run's state and last handback; touches no PC")
+    del ss  # its only argument is the common --run-dir
     sp = sub.add_parser("spike-start", parents=[common], help="start a guarded spike from a brief")
     sp.add_argument("--brief", required=True, help="the brief JSON (MADDEN_SPIKE_AGENT_PLAN section 2.2)")
     sp.add_argument("--id", help="the spike id (default: the brief's id)")
@@ -567,10 +619,13 @@ def main(argv=None, out=print):
     args = build_parser().parse_args(argv)
     if args.job.startswith("spike"):
         return _spike_main(args, out)
+    if args.job in STEP_JOBS and not getattr(args, "resume", None) and not getattr(args, "save", None):
+        _stderr(f"{args.job} needs --save CAREER-TUNE-<name> (or --resume DIR for a stepped run)")
+        return 1
     run_dir = run_dir_for(args.job, args.run_dir, args.dry_run)
     catalog = load_catalog()
     fmt = {k: v for k, v in vars(args).items() if v is not None}
-    if args.job in ("sim-season", "advance", "catch-up", "watch-game", "boot-game"):
+    if args.job in ("sim-season", "advance", "catch-up", "watch-game", "boot-game") and args.save:
         fmt["tile"] = jobs.tile_name(args.save)
     real_notice = navigate.send_notice
     try:
@@ -579,7 +634,15 @@ def main(argv=None, out=print):
         navigate.send_notice = real_notice          # dry runs swap it for a print
 
 
+STEP_JOBS = ("watch-game", "sim-season", "advance")
+STEP_VERBS = ("step-start", "step-do", "step-status")
+
+
 def _run(args, run_dir, catalog, fmt, out):
+    if args.job in STEP_VERBS:
+        return _step_verb(args, run_dir, catalog, out)
+    if args.job in STEP_JOBS and not args.auto:
+        return _step_job(args, run_dir, catalog, out)
     if args.dry_run:
         out(f"[dry-run] {args.job}: {ROUTES[args.job].format_map(_Missing(fmt))}")
         out(f"[dry-run] run dir {run_dir}")
@@ -588,6 +651,10 @@ def _run(args, run_dir, catalog, fmt, out):
         out(f"[pilot] {args.job}: run dir {run_dir}. Madden minimizes when it loses focus: keep Claude minimized "
             f"or on another monitor. Mouse to the top-left corner aborts.")
         pilot, fake = Pilot(catalog, run_dir), None
+    if args.job in STEP_JOBS:
+        # `--auto`: the batch caller's bounded route. A screen it will not press through is a
+        # hand-back (handback.json, exit 2), never a crash in the middle of the loop (D4=A).
+        pilot.handback_stops = True
 
     if args.job == "launch":
         kw = {}
@@ -660,8 +727,99 @@ def _run(args, run_dir, catalog, fmt, out):
     else:
         result = jobs.quit_franchise(pilot, franchise=args.franchise, allow_quit=args.allow_quit)
     out(json.dumps(result, indent=1, default=str))
-    status = result.get("status")
-    return 0 if status in ("ok", "pass") else 2 if status in ("unknown", "handback") else 1
+    return _exit_code(result)
+
+
+def _exit_code(result):
+    """The CLI's one exit-code rule (plan D4=A): 0 done/ok/pass, 2 hand-back/unknown, 1 refused/stopped."""
+    status = (result or {}).get("status")
+    return 0 if status in ("ok", "pass", "done") else 2 if status in ("unknown", "handback") else 1
+
+
+def _step_dry(catalog, args, out, screen=None):
+    """The scripted Madden for a `--dry-run` step, rehydrated at the screen the state last saw.
+
+    A stepped dry run is several CLI calls, and each one is a new process: the fake has to start
+    where the last step left off, or the walk restarts at the franchise list. `step_advance`
+    refuses a dry-run session without a driver (M-1281 M5), so this is not optional.
+    """
+    tiles = ["TUNE-SPIKE"]
+    save = getattr(args, "save", None)
+    if save:
+        tile = jobs.tile_name(save).upper()
+        tiles = ["ALLUSER-AUTOSAVE", tile] + (["TUNE-SPIKE"] if tile != "TUNE-SPIKE" else [])
+    fake = ScriptedMadden(catalog, start=screen or "FRANCHISE_LIST", tiles=tiles, out=out)
+    navigate.send_notice = lambda message, title="Madden pilot": out(
+        f"[dry-run] stop notice (not sent): {message}")
+    return {"driver": fake, "sleep": fake.sleep, "clock": fake.clock,
+            "highlight_reader": lambda frame, labels, spec: fake.highlight}
+
+
+def _step_verb(args, run_dir, catalog, out):
+    """`step-start` / `step-do` / `step-status`: one bounded step per call, on disk (plan §2.2)."""
+    if args.job == "step-status":
+        if not args.run_dir:
+            out(json.dumps({"status": "refused", "why": "step-status needs --run-dir DIR"}))
+            return 1
+        result = step_advance.session_status(run_dir)
+        out(json.dumps(result, indent=1, default=str))
+        return 0 if result.get("status") != "missing" else 1
+    if args.job == "step-do" and not args.run_dir:
+        out(json.dumps({"status": "refused",
+                        "why": "step-do needs --run-dir DIR (the directory step-start made)"}))
+        return 1
+    kwargs = {}
+    if args.dry_run:
+        state = step_advance.StepState.load(run_dir)
+        kwargs = _step_dry(catalog, args, out, screen=(state.get("last_screen") if state else None))
+    watcher = (lambda: False) if args.dry_run else jobs.watcher_running
+    if args.job == "step-start":
+        result = step_advance.start_step_session(
+            args.mode, args.save, run_dir, target=args.to, pack=args.pack,
+            managed=args.managed, boundary=args.boundary, hold_seconds=args.hold_seconds,
+            ready_token=args.ready_token, franchise=args.franchise, catalog=catalog,
+            watcher=watcher, dry_run=args.dry_run, **kwargs)
+    else:
+        result = step_advance.execute_step(
+            run_dir, args.action, target=args.target, key=args.key, hold=args.hold,
+            seconds=args.seconds, until_change=args.until_change, allow_space=args.allow_space,
+            on_words=args.on_words, max_steps=args.max_steps, kind=args.kind,
+            catalog=catalog, watcher=watcher, **kwargs)
+    out(json.dumps(result, indent=1, default=str))
+    return _exit_code(result)
+
+
+def _step_job(args, run_dir, catalog, out):
+    """The three jobs with no `--auto`: one step, then a hand-back (plan §8 D3=A).
+
+    `--resume DIR` continues the run in DIR; otherwise a fresh `--run-dir` starts a session (which
+    `step-start` itself refuses when the directory is already used, so a repeated command cannot
+    overwrite a run's steps).
+    """
+    if args.resume:
+        run_dir = Path(args.resume)
+    kwargs = {}
+    if args.dry_run:
+        state = step_advance.StepState.load(run_dir)
+        kwargs = _step_dry(catalog, args, out, screen=(state.get("last_screen") if state else None))
+    watcher = (lambda: False) if args.dry_run else jobs.watcher_running
+    runner = step_advance.StepRunner(run_dir, catalog=catalog, watcher=watcher, **kwargs)
+    if runner.state is None:
+        result = step_advance.start_step_session(
+            args.job, args.save, run_dir, target=getattr(args, "to", None),
+            pack=getattr(args, "pack", None), managed=bool(getattr(args, "managed", False)),
+            boundary=args.boundary, hold_seconds=getattr(args, "hold_seconds", None),
+            ready_token=getattr(args, "ready_token", None),
+            franchise=getattr(args, "franchise", None), catalog=catalog, watcher=watcher,
+            dry_run=args.dry_run, **kwargs)
+    elif runner.state.get("status") == "done":
+        result = {"status": "done", "why": "the session already finished (result.json); "
+                                           "start a new step-start for a new run",
+                  "session_dir": str(run_dir), "mode": runner.state.get("mode")}
+    else:
+        result = runner.step_once()
+    out(json.dumps(result, indent=1, default=str))
+    return _exit_code(result)
 
 
 class _Missing(dict):

@@ -636,7 +636,13 @@ class NextStepTests(Harness):
         self.start("watch-game", "CAREER-TUNE-TEST", pc=FakePC("GAME_PLAY_CALL"),
                    target="halftime")
         state = self.state()
-        suggestion = suggest_next_step(state, {"screen": "GAME_PLAY_CALL"})
+        # No clock on the observation: nothing is simmed (M-1281 M7 — a suggestion that pressed a
+        # coarse sim with no clock is how a run simmed blind and past halftime). A readable Q1
+        # clock is the same coarse step it always was.
+        self.assertEqual(suggest_next_step(state, {"screen": "GAME_PLAY_CALL"}),
+                         {"action": "step-status"})
+        suggestion = suggest_next_step(state, {"screen": "GAME_PLAY_CALL",
+                                               "clock": {"quarter_num": 1, "seconds": 700}})
         self.assertEqual(suggestion, {"action": "sim-chunk", "kind": "supersim-quarter"})
         suggestion = suggest_next_step(state, {"screen": UNKNOWN})
         self.assertEqual(suggestion["action"], "wait")

@@ -150,9 +150,10 @@ reloaded, so `steps/` numbering and `last_known` carry on); and `--auto` runs th
 (`engines/tuning/season_loop.py`, `engines/tuning/supersim_loop.py`, `tools/mod_check/runner.py`).
 `--auto` is not a promise to press through anything: an unreadable selection, a clock it cannot
 trust or a screen it has no route from still stops the loop with `handback.json` and exit 2, so an
-agent resumes the same `--run-dir`. `--boundary action|clock|play` (default `action`) picks the
-step granularity. `boot-game` and `catch-up` keep their own long-form behaviour. §5.3 is the whole
-contract.
+agent resumes the same `--run-dir`. `--boundary action|clock|play` (default `action`) is recorded
+in the session; the handlers today act on one action per call, so `clock` and `play` only change
+the note in `step_state.json` until the clock-boundary rule is measured. `boot-game` and `catch-up`
+keep their own long-form behaviour. §5.3 is the whole contract.
 
 `--dry-run` replaces the Windows driver with `ScriptedMadden` (in `__main__.py`), a fake Madden built from the catalog:
 - each screen shows its `all` words, its first `any` word and its options;
@@ -285,16 +286,18 @@ python3 -m tools.madden_pilot step-status --run-dir DIR
 
 `step-start` runs the safety checks **before** any look: `--mode` must be one of the three; the
 save class is the job's own (`CAREER-MUBASE` always refused; `CAREER-TUNE-*`, or a `CAREER-MU*`
-save only for `sim-season --managed`); a running `pipeline.watch_save` refuses; a `--franchise`
-must be the save's own class (`TUNE-*` for a clone, `MU*` for a managed save). Then it takes one
-baseline look (`steps/0001_…`) and writes `handback.json` with `status: "handback"`.
+save only for `sim-season --managed`, and a managed `--franchise` must be the save's own tile);
+a running `pipeline.watch_save` refuses; and a run directory that already holds a session
+(`step_state.json`, or `steps/`) is refused, writing nothing, so a repeated `step-start` can never
+overwrite a run's frames. Then it takes one baseline look (`steps/0001_…`) and writes
+`handback.json` with `status: "handback"`.
 
 | `--action` | Arguments | What one call does |
 |---|---|---|
 | `look` | — | One capture + OCR, plus clock and week; sends no input. |
 | `wait` | `--seconds 1..30 [--until-change]` | Polls at about 1 Hz until the screen, the clock or the non-ticker `time_words` change, so a transient black/loading frame is not read as a `Stuck` stop. |
 | `key` | `--key up\|down\|left\|right\|z\|c\|escape\|backspace\|pgup\|pgdn [--hold 0.1..2.0]` | One guarded key. Space and Enter are never accepted here — a label is only chosen through `confirm`. |
-| `confirm` | `--target LABEL`, or `--allow-space --on-words W… [--hold S]` | Space, only on a label whose highlight reads back on that frame and that is in the screen's allow-list (or on a frame holding the `--on-words` guard, at most 20 times a session). `PLAY SEASON GAME` only in `watch-game` mode; `EXIT TO DESKTOP` and `NO` are refused on a quit modal. |
+| `confirm` | `--target LABEL`, or `--allow-space --on-words W… [--hold S]` | Space, only on a label whose highlight reads back on that frame and that is in the screen's allow-list. `--allow-space` is the word-guarded form for the two measured screens whose control has no OCR label (`GAME_PREGAME_PIVOT`, `GAME_KICKOFF`): it presses only on a frame holding the `--on-words` and not the excluded words, at most 20 times a session — never on `UNKNOWN`, a named-label screen, a quit guard or a franchise load. `PLAY SEASON GAME` only in `watch-game` mode; `EXIT TO DESKTOP` and `NO` are refused on a quit modal. |
 | `goto` | `--target SCREEN [--max-steps 1..8]` | One bounded route burst; stops on arrival, a refusal, or any `UNKNOWN`/unreadable frame. |
 | `sim-chunk` | `--kind week\|supersim-quarter\|supersim-cop\|supersim-play\|autosave-copy` | One logical advance unit (one week's FORCE ADVANCE + SIM AHEAD, one supersim jump + a bounded settle, or one autosave copy), then a hand-back with the clock and week. Never a 320-press blind loop. |
 | `write-ready` | `[--ready-token T] [--hold-seconds S]` | Writes `ready.json` (the mod-check driver's recording marker) with the current screen, clock and hold deadline; it takes the one look the marker needs. |
@@ -316,7 +319,9 @@ and `stop.json` as one JSON object.
   that screen), `time`, plus `session_dir`, `mode`, `phase`, `target`, `last_action`, `clock`,
   `time_words`, `week`, `ocr` (`lines`, `highlight`) and `stopped`. Written whenever a step
   completes, hands back or pauses for an agent decision.
-- `result.json` — only a clean `finish` (or `--auto` reaching its goal), `status: "ok"`.
+- `result.json` — a clean `finish` (or `--auto` reaching its goal) with `status: "ok"`. A scripted
+  `--auto` job also keeps its own `result.json` when it stops, with `status: "stopped"` (a hard
+  stop) or `"handback"`, and `handback.json` beside it.
 - `stop.json` — **only** a hard safety block (a forbidden screen/time, a save-policy refusal, a
   watcher conflict). A non-safety observation stop (`Unknown`, `Stuck`, an unreadable selection, a
   clockless `GAME_KICKOFF_RECEIVE`) removes any stale `stop.json` and writes `handback.json`
@@ -329,9 +334,11 @@ and `stop.json` as one JSON object.
 **Safety across steps** (`StepGuard`, re-validated on **every** call, not just at start): the save
 class above; `watcher_running()`; the catalog's `never_select` and `forbidden_keys`;
 `EXIT TO DESKTOP`/`NO` on a quit modal; `PLAY SEASON GAME` refused outside `watch-game` mode; and
-the stop lock — a `stopped` session refuses `key`/`confirm`/`goto`/`sim-chunk` while still
-permitting `look`, `wait`, `write-ready` and `finish`, so an agent can see where it stopped and
-leave. A stopped or finished session is never reopened by a later call.
+the stop lock — a `stopped` session refuses every action that presses a key or writes the marker,
+allowing only the no-key `look`, `wait` and `step-status` (there is no leave path yet: whether a
+stopped session may `finish` or `write-ready` is an open question for JR), and a `done` session
+stays done through a `look` while input on it is refused without writing a new `stop.json`. A
+stopped or finished session is never reopened by a later call.
 
 ## 6. Safety rules
 

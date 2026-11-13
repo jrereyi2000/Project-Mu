@@ -50,7 +50,7 @@ import shutil
 import time
 from pathlib import Path
 
-from tools.madden_pilot import screens
+from tools.madden_pilot import screens, sim
 from tools.madden_pilot.navigate import Forbidden, Pilot, PilotStop, Stuck, Unknown
 from tools.madden_pilot.screens import UNKNOWN, label_match, load_catalog, norm
 
@@ -1445,8 +1445,10 @@ def suggest_next_step(state, observation=None):
     if screen == UNKNOWN or screen is None:
         # A blank/loading/transition frame is waited out, never pressed through.
         return {"action": "wait", "seconds": 5, "until_change": True}
-    clock = observation.get("clock") or state.get("last_clock") or {}
-    quarter, seconds = clock.get("quarter_num"), clock.get("seconds")
+    # The halftime sim decision reads only the clock **this observation** carries: the state's
+    # `last_clock` is history, and deciding a sim on it is the blind sim M7 is about.
+    frame_clock = observation.get("clock") or {}
+    quarter, seconds = frame_clock.get("quarter_num"), frame_clock.get("seconds")
     in_game = screen in ("GAME_PLAY_CALL", "PAUSE_MENU", "SUPERSIM_MENU",
                          "SUPERSIM_JUMP_FORWARD", "GAME_KICKOFF", "GAME_KICKOFF_RECEIVE") \
         and state.get("mode") == "watch-game"
@@ -1454,10 +1456,19 @@ def suggest_next_step(state, observation=None):
                                                                        "GAME_KICKOFF_RECEIVE"):
         if screen == "SUPERSIM_JUMP_FORWARD":
             return {"action": "confirm", "target": "CHANGE OF POSSESSION"}
-        if quarter == 2 and isinstance(seconds, int) and 0 < seconds < 20 \
-                and screen == "SUPERSIM_MENU":
-            return {"action": "write-ready"}
-        if quarter in (None, 1):
+        # M-1281 M7: the sim decision is `sim.sim_step_for`'s, not a second clock rule. It refuses
+        # an unreadable clock, refuses a quarter past the target (never sims past halftime), asks
+        # for one play per press inside the last 90 s and stops at 30 s. A "stop" presses nothing:
+        # on the super-sim menu a readable clock inside the ready window writes the recording
+        # marker, and anywhere else the run hands over (Q1 — the half's last snap — is JR's).
+        # Only this frame's clock counts: a stale `last_clock` is exactly the blind sim M7 is
+        # about, so an observation without a readable clock is a stop, not a licence to press.
+        step = sim.sim_step_for({"quarter": quarter, "seconds": seconds}, 2)
+        if step == "stop":
+            if screen == "SUPERSIM_MENU" and isinstance(seconds, int) and 0 < seconds <= 30:
+                return {"action": "write-ready"}
+            return {"action": "step-status"}
+        if step == "coarse":
             return {"action": "sim-chunk", "kind": "supersim-quarter"}
         return {"action": "sim-chunk", "kind": "supersim-play"}
     if state.get("mode") != "watch-game":

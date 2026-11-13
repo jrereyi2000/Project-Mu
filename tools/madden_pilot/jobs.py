@@ -66,7 +66,7 @@ import time
 from pathlib import Path
 
 from tools.madden_pilot.navigate import ROOT, TITLE, Forbidden, PilotStop, Stuck, Unknown, same_option
-from tools.madden_pilot.screens import UNKNOWN, label_match, norm
+from tools.madden_pilot.screens import UNKNOWN, extract_clock, label_match, norm
 from tools.madden_pilot import sim
 
 DEFAULT_SAVES_DIR = "/mnt/c/Users/jrere/Documents/Madden NFL 27/saves/"
@@ -167,14 +167,6 @@ OFFSEASON_STOPS = {0: "STAFF", 1: "RE-SIGN", 2: "FA_PREP", 3: "FREE_AGENCY", 5: 
 # "2026. WEEK 1" (OCR reads 1 as I or l, and may drop the space: "WEEKI")
 _WEEK_RE = re.compile(r"\b(20\d\d)\s*[.:,]?\s*WEEK\s*([0-9IL|!O]{1,2})\b")
 _PHASE_RE = re.compile(r"\b(20\d\d)\s*[.:,]\s*([A-Z][A-Z &\-]{2,30})")
-# The scorebug's game clock: one or two digits, a separator and two digits ("10:21", "0:18").
-# The play clock reads ":40" and never matches (it has no leading digit), and neither do the
-# passer numbers "53.3" / "72.2" or a down marker's "35".
-_CLOCK_RE = re.compile(r"(\d{1,2})\s*[:;.]\s*(\d{2})(?!\d)")
-_QUARTER_RE = re.compile(r"\b(1ST|IST|2ND|3RD|4TH|OT)\b")
-_QUARTERS = {"1ST": 1, "IST": 1, "2ND": 2, "3RD": 3, "4TH": 4, "OT": "OT"}
-
-
 # ------------------------------------------------------------------------------- helpers
 def env(key, default=None):
     """A setting from the environment, else the project-root .env (pipeline.notify.env)."""
@@ -275,82 +267,29 @@ def read_header(frame):
     return None
 
 
-TICKER_BAND = 0.965         # the bottom Broadcast Ticker starts near here; it is not this game
-
-
-def _frame_height(frame):
-    """The frame's pixel height, from the look's own size or (once) the saved PNG."""
-    try:
-        if frame.size and len(frame.size) >= 2:
-            return float(frame.size[1])
-    except TypeError:
-        pass
-    if frame.png:
-        try:
-            from PIL import Image
-            with Image.open(frame.png) as opened:
-                frame.size = [opened.width, opened.height]
-            return float(frame.size[1])
-        except Exception:                    # no image/Pillow: no positional rule
-            return None
-    return None
-
-
 def read_game_clock(frame):
     """The game clock off the scorebug's OCR: {"quarter": 1-4 | "OT", "seconds": s}, or None.
 
-    A line like "1st 10:21" or "2ND 0:18" is the usual read (spike S-1's kickoff frame shows
-    "1st 11:00"). The quarter and the clock can also land on two OCR lines of the same row —
-    S-1's pause frame read "2nd" and "2:54" beside it — so a quarter word is also paired with a
-    clock word to its right on its own row, nearest first. The play clock (":40") is never a
-    time: a clock needs one or two digits before its separator, and a bare ":40" has none, and
-    a time is never read without a quarter word beside it. OCR-digits are not guessed at, so a
-    clock that reads as "O:18" is a miss, not a wrong 0:18 — the job would rather stop.
+    Delegated to `screens.extract_clock` (PILOT_STEP_ADVANCE_PLAN U2/U3), which reads both
+    layouts in one place: a line like "1st 10:21" or one row's "2nd" beside "2:54" (S-1's pause
+    frame), and the stacked `HudFranchiseNative` scorebug where "7:42" sits above "1ST" with the
+    centres aligned — the frame that used to read None and abort a half. The play clock (":40")
+    is never a time, OCR digits are not guessed at, and rows in the bottom Broadcast Ticker are
+    another game's clock (F12), so an unreadable scorebug reads None and the caller stops.
 
-    **The bottom Broadcast Ticker is never this game's clock** (F12): a frame with an unreadable
-    main scorebug ("ost IO:S6") but a lower ticker line "1ST 14:53" used to return the *other*
-    game's 14:53. Rows whose words sit in the bottom `TICKER_BAND` are ignored, so that frame
-    reads None and the caller stops instead of resuming a half on another game's clock.
+    This keeps its own `{"quarter", "seconds"}` contract — `quarter` is the number 1-4 or "OT" —
+    while `extract_clock` also carries the on-screen word, the "M:SS" text and its `source`.
     """
     if frame is None:
         return None
-    height = _frame_height(frame)
-    cutoff = height * TICKER_BAND if height else None
-
-    def in_ticker(box):
-        if cutoff is None or not box:
-            return False
-        return float(box[1]) + float(box[3]) / 2 > cutoff
-
-    for line, row_y in frame.lines_with_rows():
-        if cutoff is not None and row_y is not None and row_y > cutoff:
-            continue
-        up = str(line).upper()
-        quarter = _QUARTER_RE.search(up)
-        if not quarter:
-            continue
-        clock = _CLOCK_RE.search(up, quarter.end())
-        if clock:
-            return {"quarter": _QUARTERS[quarter.group(1)],
-                    "seconds": int(clock.group(1)) * 60 + int(clock.group(2))}
-    # A row split across two OCR lines: the quarter word and the clock word keep their boxes.
-    words = [(str(w.get("text") or "").upper().strip(), w.get("box")) for w in frame.words
-             if not in_ticker(w.get("box"))]
-    quarters = [(text, box) for text, box in words if box and text in _QUARTERS]
-    clocks = [(text, box) for text, box in words if box and _CLOCK_RE.fullmatch(text)]
-    best = None
-    for qtext, qbox in quarters:
-        qx, qy, qw, qh = (float(v) for v in qbox)
-        for ctext, cbox in clocks:
-            cx, cy, cw, ch = (float(v) for v in cbox)
-            gap = cx - (qx + qw)
-            same_row = abs((cy + ch / 2) - (qy + qh / 2)) <= max(qh, ch)
-            if not (same_row and 0 <= gap <= 250):
-                continue
-            if best is None or gap < best[0]:
-                m, s = _CLOCK_RE.fullmatch(ctext).groups()
-                best = (gap, {"quarter": _QUARTERS[qtext], "seconds": int(m) * 60 + int(s)})
-    return best[1] if best else None
+    read = extract_clock(frame)
+    if not read:
+        return None
+    quarter = read.get("quarter_num")
+    seconds = read.get("seconds")
+    if quarter is None or seconds is None:
+        return None
+    return {"quarter": quarter if quarter == "OT" else int(quarter), "seconds": int(seconds)}
 
 
 def parse_target(to):
@@ -419,8 +358,20 @@ def job(name):
             try:
                 result = fn(pilot, *args, progress=progress, **kwargs)
             except PilotStop as e:
-                result = {**progress, "status": "stopped", "kind": e.kind, "reason": e.reason,
-                          "screen": e.info.get("screen"), "screenshot": e.info.get("screenshot")}
+                if getattr(pilot, "handback_stops", False) and e.kind != Forbidden.kind:
+                    # A stepped run's batch mode (`--step`/`--resume`/`--auto`, D4=A): a screen
+                    # the route will not press through is a hand-back, not a crash — spend no
+                    # more keys, write handback.json and report exit 2 so the agent resumes the
+                    # same run dir. A safety stop still stops.
+                    payload = _boot_handback(pilot, e, job=name, mode=name,
+                                             resume=(f"{name} --auto --run-dir {pilot.run_dir}"
+                                                     "  (or `step-start --mode "
+                                                     f"{name} --save <save> --run-dir {pilot.run_dir}`"
+                                                     " and drive it with step-do)"))
+                    result = {**progress, **payload}
+                else:
+                    result = {**progress, "status": "stopped", "kind": e.kind, "reason": e.reason,
+                              "screen": e.info.get("screen"), "screenshot": e.info.get("screenshot")}
             result = {"job": name, **result, "started": started,
                       "minutes": round((time.monotonic() - t0) / 60, 2),
                       "run_dir": str(pilot.run_dir)}
