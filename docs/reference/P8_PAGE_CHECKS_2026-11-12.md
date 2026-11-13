@@ -595,7 +595,7 @@ League Talks empty state), and 18 PNGs — six states at `-1440x900` and `-900x9
 
 ---
 
-## 10. P8-16 addendum — the GM-negotiation offer path, with the live model (`p8-16-live-feel`, 2026-11-12 23:12–23:31 EST) → **feel PASS; the inbox's own offer path is blocked (10.6)**
+## 10. P8-16 addendum — the GM-negotiation offer path, with the live model (`p8-16-live-feel`, 2026-11-12 23:12–23:31 EST) → **feel PASS; the inbox's own offer path is blocked (10.7)**
 
 §2 measured the inbox draft parser and §3/§9 the presser. This is the piece P8-16 still listed as unexercised: **a
 trade talk with a real GM reply — its latency, its voice, whether it restates the assets and whether it reads as a
