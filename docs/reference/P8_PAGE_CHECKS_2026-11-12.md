@@ -592,3 +592,194 @@ $ select count(*) from pg_database where datname like 'mu_scratch_p810%' -> 0
 **Evidence** (`/tmp/opencode/p8-09-presser/p810/`): `evidence.json` (both POSTs with their request and response
 bodies, the five states' overflow numbers), `evidence2.json`/`evidence3.json` (the GM talk opened in the inbox, the
 League Talks empty state), and 18 PNGs — six states at `-1440x900` and `-900x900`.
+
+---
+
+## 10. P8-16 addendum — the GM-negotiation offer path, with the live model (`p8-16-live-feel`, 2026-11-12 23:12–23:31 EST) → **feel PASS; the inbox's own offer path is blocked (10.6)**
+
+§2 measured the inbox draft parser and §3/§9 the presser. This is the piece P8-16 still listed as unexercised: **a
+trade talk with a real GM reply — its latency, its voice, whether it restates the assets and whether it reads as a
+negotiation.** It was driven twice: through the **inbox** ("Talk to their GM" → Make an offer), which is where the
+row's "GM-negotiation offer path" lives, and through the **Front Office Negotiate card** (`#debug`), where
+`engines/gm_negotiation` is reachable with a two-sided package.
+
+**Where and how.** `tools/p8_scratch_franchise.sh up` at 23:12 copied `madden_mu2026` into `mu_scratch_p808` (216
+tables, schema head `2027_02_30_fact_gate`), wrote `/tmp/opencode/p808/franchises.json` (`user_teams: ["CAR"]`) and
+started a second uvicorn on `:8011`; CAR controlled / CHI not, CAR inbox 200 / CHI 403, GM take-control held (Silas
+Jessup). The built site hardcodes its API host to `:8000` (`Mu_Network/src/api.ts:3`), so every request was rewritten
+to `:8011` and any other host aborted; **no request left for `:8000`**. Driving pass at 1440×900; the 900×900 pass
+re-opened the same transcript read-only, so no turn was spent twice.
+
+**The budget moved mid-walk.** JR changed `INBOX_LLM_BUDGET_S` 4.0 → 10.0 s at 23:24 (`dc961851`, relayed in
+M-1002), so the fixture server was restarted on the same DB and registry (`down` + `up`) and the inbox talk was
+measured again under the new constant. Both readings are kept: they are the same call under two budgets, and the
+comparison is the point.
+
+### 10.1 The inbox GM talk — two turns, and the offer path cannot complete a deal
+
+`ATL` (Beth Novak), opened from `#franchise-trade-machine?team=CAR` by ticking a CAR player, choosing ATL and pressing
+**Talk to their GM** (`POST /api/franchise/CAR/inbox` 201, thread 8), then **Make an offer** twice:
+
+| turn | what JR sent | the GM's answer (source) | `POST …/reply` |
+|---|---|---|---|
+| open the talk | — | *"I'm listening. What did you have in mind?"* (**TEMPLATE**; the model call missed the 4.0 s budget) | 5,913 ms |
+| offer 1 | CB Chau Smith-Wade 73 | **REJECT**, **TEMPLATE**: *"Beth Novak: That doesn't move the needle for us. I can't find a version of this that works (roster: ATL 66 > 53; shape: one or two picks for a player)."* | 3,910 ms |
+| offer 2 | FS Isaiah Simmons 73 | **REJECT**, **LLM**: *"I appreciate you circling back, but this still doesn't line up with what our models and cap projections need. I'm going to pass. The fit simply isn't there for us right now."* | 3,366 ms |
+
+Both offers were refused for the **same reason, and it is structural:** the inbox's `trade_assets` form has no receive
+side, so `engines/inbox/kinds/gm_talk.py:_legs` puts every listed asset on JR's side and the deal has nothing coming
+back. `gm_trade_engine.classify_shape` requires two sides in season (RENTAL: "one or two picks for a player"; a
+picks-only package: "a pick-for-pick trade isn't an in-season shape"), and `engines/gm_negotiation.edits` can only
+add/swap/drop **JR's** assets — the GM can never return a player. So **no offer JR can type into that form is legal in
+season**, which is why the transcript is two refusals rather than a negotiation. `PROJECT_SPEC.md:1443` says "the GM
+counters for his own side"; the code does not do that (10.7 F1).
+
+Second fixture, after the budget change (`BUF`, Silas Tremblay, thread 9, 1440×900): the opening line is now the
+model's — *"The models suggest there is enough common ground to open discussions between our front offices. I am
+willing to listen, provided the proposals are grounded in sound data and neither of us wastes the other's time."*
+(model 7.0 s) — and the reply to one offered player (WR Ainias Smith 69) is a voiced refusal that still speaks the
+engine's internal taxonomy: *"We are close, but I cannot find a version of this framework that works for us. **The
+shape of moving one or two picks for a player** does not align with our current roster requirements, so this is a
+rejection."* (model 3.1 s, `POST` 4,567 ms).
+
+### 10.2 The Negotiate card — a real two-turn negotiation, agreed
+
+`CAR → CHI` (Xavier Crenshaw, week 2), two-sided packages through
+`POST /api/debug/front-office/negotiations` on the scratch server (the card the `franchise_api` docstring points to:
+"trades are made on the Front Office Negotiate card"). JR's notes rode along, so the GM answered them:
+
+| turn | JR's offer (with a note) | the GM's reply (LLM) | request |
+|---|---|---|---|
+| 1 | FS Isaiah Simmons 73 → CHI for CB Jaylon Jones 69 · *"I need corner help. Simmons is a starting-calibre safety for you and I'll take Jones and the contract."* | **COUNTER / HOLD**: *"There is... an eighty percent chance Simmons doesn't move the needle for us. Give me Akayleb Evans instead, and attach that 2027 sixth-rounder to hedge the downside. On the high end Evans locks down the boundary; on the low end, I hold the pick."* → **CAR sends CB Akayleb Evans 71 + 2027 R6, CHI sends CB Jaylon Jones 69** | 4,560 ms |
+| 2 | DT Cam Jackson 70 → CHI for Jones · *"Fair enough — Jackson instead of Simmons. Same corner coming back."* (the page also shows the engine's own refusal of JR's package: `shape: swap of unlike positions (DT for CB)`) | **COUNTER / HOLD**, same package, same position: *"There is a sixty percent probability Evans gives us meaningful snaps on the high end, but on the low end, I need coverage. Keep Jackson out of it. Send me Evans and your 2027 sixth for Jaylon Jones, or we hold."* | 2,187 ms |
+| accept the counter | — | **AGREED** — *"JR accepted the GM's counter"*, proposal **#1** APPROVED for the league office, patience ●○○ kept on the card | 4,579 ms (both GMs' rationale: 1,264 in / 209 out) |
+
+That reads as a negotiation: a stated position (a corner, Evans, and a sixth to hedge), a refusal of JR's substitute,
+and an unchanged ask after a turn away — the second reply is not a re-render of the first. The card shows each turn's
+legs in both directions, JR's own surplus and the failed check, and never the GM's surplus.
+
+**Screenshots** (`/tmp/opencode/p8-16-live-feel/shots/`, JPEG): `trade-machine-package-1440x900`,
+`inbox-after-open-1440x900`, `inbox-thread-open-1440x900`, `inbox-turn1-counter-1440x900`, `inbox-turn2-1440x900`,
+`trade-machine-409-1440x900`, `inbox-list-900x900`, `inbox-thread-900x900`, `debug-negotiate-card-1440x900`,
+`debug-negotiate-card-900x900`, `debug-negotiate-viewport-{1440x900,900x900}`, plus the post-restart
+`remeasure-package-1440x900` and `remeasure-turn1-1440x900`.
+
+### 10.3 Latency, against the P1-09 constants
+
+| surface | turn | model call (server) | page click → render |
+|---|---|---|---|
+| inbox, 4.0 s budget | open the talk | **past 4.0 s → template** | 5,913 ms |
+| inbox, 4.0 s | offer 1 → REJECT | 2.0 s | 3,910 ms |
+| inbox, 4.0 s | offer 2 → REJECT | 2.1 s | 3,366 ms |
+| inbox, 10.0 s | open the talk | 7.0 s | 8,710 ms |
+| inbox, 10.0 s | offer → REJECT | 3.1 s | 4,567 ms |
+| Negotiate card (no reply budget) | offer 1 → COUNTER | 4,560 ms whole request (1 call) | — |
+| Negotiate card | offer 2 → COUNTER | 2,187 ms | — |
+| Negotiate card | accept → AGREED + rationale | 4,579 ms (1 call) | — |
+
+The GM-reply model calls are **2.0, 2.1 and 3.1 s** — p50 **2.1 s**, max 3.1 s — so they still sit where P1-09
+measured them (p50 1.99 s, p95 2.46 s), with one turn over that p95. The **opening** line is the outlier at **7.0 s**:
+under the old 4.0 s budget it fell back to *"I'm listening. What did you have in mind?"* every time, which is exactly
+what M-0999 H2 saw; at 10.0 s it gets its words. Page round trip adds ~1.4–1.6 s over the model call (engine work
+plus three follow-up GETs). The Negotiate card carries no reply budget (`timeout=None`), so its 4.6 s first turn is
+what one cold call costs when nothing cuts it off.
+
+**P1-10 press constants: not re-measured here** — a presser needs a `press_room.schedule_week` cast and `p8-09-presser`
+had already spent one (M-0989/M-1002); a second cast was not authorised and would duplicate its spend.
+
+### 10.4 Voice and numbers
+
+- **In character?** Yes on both surfaces. Two different GMs sound like different people (Crenshaw: hedging and
+  percentages; Tremblay: "neither of us wastes the other's time"), and the inbox voice keeps the GM's register.
+- **Restates the assets correctly?** Yes: the counter names *Akayleb Evans* and *2027 sixth-rounder* exactly as the
+  engine's package has them (CB Evans 71 + 2027 R6 for CB Jaylon Jones 69), and no reply ever quotes a surplus or a
+  dollar value (the card shows JR's surplus, the GM's is never exposed).
+- **Invents a number?** Yes, and it is worth a line: *"an eighty percent chance Simmons doesn't move the needle"* and
+  *"a sixty percent probability Evans gives us meaningful snaps"*. The fact sheet (`gm_rationale.build_fact_sheet`)
+  carries no probability field, so those percentages are the writer's rhetoric, not a restatement. Nothing contradicts
+  a fact, but a reader could take them as real.
+- **Reads as a negotiation rather than a template?** On the Negotiate card, yes (10.2). In the inbox, no — because
+  every offer it can send is illegal in season (10.1), so the transcript is two refusals; and when the model does
+  write, it repeats the engine's taxonomy ("the shape of moving one or two picks for a player") in the GM's mouth.
+
+### 10.5 Spend
+
+`llm_usage` in the scratch database, before it was dropped: **3 rows**, all `source = gm_negotiation`,
+`model = gemini-3.8-flash`, **4,625 in / 332 out** — 1,717/66 (offer 1's counter), 1,644/57 (offer 2's counter),
+1,264/209 (the agreement's rationale). Nothing else in the database gained a row apart from the fixture writes listed
+in 10.7.
+
+**The inbox path's calls are not recorded anywhere.** Five were issued — `[inbox] model past the 4.0s budget, using
+the template`, two `[inbox] GM_TALK reply: model (2.0s)` / `(2.1s)`, then `model (7.0s)` and `model (3.1s)` — and
+`llm_usage` gained **0** rows. `engines/gm_llm.make_llm` returns a metered `GeminiText`, but the meter only writes
+from `flush()`, and nothing under `engines/inbox/` or `server/inbox_api.py` flushes (contrast
+`server/debug_api._negotiation`, which does). `madden_mu2026` has no `source='inbox'` row at all, so this is not the
+fixture: every cost report under-counts the inbox by every call it makes. `p8-09-presser` reached the same finding
+independently (M-0999 H1) and routed it to `audit-queue`; this is the second measurement.
+
+### 10.6 What was not exercised, and why
+
+- **The presser.** P8-09's eight steps (including `No comment` and `That's all, thanks`) are `p8-09-presser`'s
+  evidence at `2063143b`/`60236751`; a second walk would need a second cast, which was neither authorised nor useful.
+  §9 stands unchanged.
+- **The inbox draft parser / a contract reply.** Proven by `check-d` (§2 of `LIVE_LEAGUE_CHECKS_2026-11-12.md`,
+  1.9 s); re-driving it here would have spent another inbox-voice call for a number already recorded. What I did read
+  is the inbox's own rendering: the GM-talk thread shows its options (`MAKE AN OFFER` / `END THE TALKS`) and the
+  transcript at both widths.
+- **A trade agreed through the inbox.** Not possible today (10.1). That is the one thing P8-16's row still owes, and
+  it is a product fix, not a measurement.
+- **The `#debug` card's `Walk away` / `Edit the counter` buttons.** Not pressed — the negotiation ended in AGREED.
+
+### 10.7 Tickets (found here, not this session's to fix)
+
+- **F1 [MED] — the inbox's "Make an offer" can never be a legal in-season deal.** `engines/inbox/kinds/gm_talk.py:_legs`
+  sends every listed asset from JR to the GM; `engines/gm_negotiation.edits` only adds/swaps/drops JR's assets, so the
+  GM cannot send a player back; `engines/gm_trade_engine.classify_shape` then refuses every one-sided package in
+  season. Repro: `POST /api/franchise/CAR/inbox` (GM_TALK, `gm_team`) then
+  `POST …/inbox/{id}/reply {"option_id":"MAKE_OFFER","payload":{"players":[2339],"picks":[]}}` → the thread's turn
+  stores `REJECT` with `shape: one or two picks for a player`, and a picks-only package gets `a pick-for-pick trade
+  isn't an in-season shape`. **Fix shape:** give the form a receive side (the Trade Machine already knows both sides
+  of the package it sends), or have `gm_talk` build the deal from the inbox thread's stored intent. `PROJECT_SPEC.md`
+  §3.3f/§2.12's "the GM counters for his own side" is false until it does.
+- **F2 [MED] — in-season roster legality disagrees with the game's own limit.** `engines/gm_trade_engine.py:43` has
+  `ROSTER_MAX_IN_SEASON = 53`; `transactions_engine.ROSTER_LIMIT` (the number the roster API reports and signings use)
+  is **65**, and this franchise's CAR carries **65 active + 11 practice squad**. Consequence measured above: every
+  package that brings a player in is refused `roster: <TEAM> 66 > 53` (`check_legality`'s `roster` entry), which is a
+  second, independent reason the in-season trade paths cannot finish on `madden_mu2026`. Either the limit is 65 or the
+  roster source must exclude the spots Madden doesn't count.
+- **F3 [MED] — inbox model calls never reach `llm_usage`** (10.5). Also `p8-09-presser`'s H1; one fix covers both.
+  Acceptance: one `POST /inbox` and one reply each leave a row with `source='inbox'`.
+- **F4 [LOW] — the GM reads out internal check strings.** `gm_negotiation.template_message` puts `reasons` into the
+  fallback line ("roster: ATL 66 > 53; shape: one or two picks for a player"), and the *model* path is given the same
+  reasons and paraphrases them ("the shape of moving one or two picks for a player"). The UI badges the first case
+  TEMPLATE, which is honest, but neither sentence belongs in a GM's mouth; map the reasons to plain phrases before
+  they reach `gm_message`.
+- Not a ticket, observed: `tools/p8_scratch_franchise.sh up` truncates `server.log` (`start_server` uses `>`), so a
+  `down`/`up` cycle loses the previous run's evidence — copy the log before restarting (as this walk did for the
+  post-restart lines).
+
+### 10.8 Fixture writes, teardown and isolation
+
+**Writes, all in `mu_scratch_p808`:** one `GM_TALK` thread per fixture (threads 8 and 9) with their messages, two
+`gm_trade_negotiations` rows (1 = the inbox talk with ATL, 2 = the Negotiate card with CHI) and their 9 turns, one
+`gm_trade_proposals` row and one `franchise_pending_moves` TRADE row from the agreement, and the 3 `llm_usage` rows.
+Nothing else moved.
+
+```text
+$ tools/p8_scratch_franchise.sh drop
+stopped :8011 (pid 2369625)
+dropped mu_scratch_p808
+$ ss -ltnp | grep ":8011 "                                  -> nothing on :8011
+$ select count(*) from pg_database where datname like 'mu_scratch_p808%' -> 0
+$ rm -f /tmp/opencode/p808/franchises.json{,.lock}          -> registry gone
+```
+
+**Live state, before and after (identical):** `madden_mu2026` — `games` 272, `press_conferences` 32, `press_turns` 11,
+`press_hands` 8, `llm_usage` 343, `inbox_threads` 5, `inbox_messages` 7, `controlled_personas` 1,
+`gm_trade_negotiations` 0, `gm_trade_proposals` 0, `franchise_pending_moves` 0; `:8000` answers 200;
+`data/franchises.json` still `user_teams: []` with `db: madden_mu2026`. No save, no PC, no Madden.
+
+**Evidence** (`/tmp/opencode/p8-16-live-feel/`): `p816-evidence.json` (both widths, every request and body, the
+per-turn timings and transcripts), `debug-talk.json` + `debug-accept.json` (the Negotiate card's three requests),
+`remeasure.json` (the post-restart inbox talk), `debug-shots.json`, `server.log.after-restart`, the harnesses
+(`p816.js`, `debugshots.js`, `remeasure.js`, `debug_talk.py`) and the shots listed in 10.2.
