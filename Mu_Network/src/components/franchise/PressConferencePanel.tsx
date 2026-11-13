@@ -284,7 +284,7 @@ function HistoryLinks({ teamAbbr, conference, opponentPresser }: {
           {opponentPresser.status === "CLOSED"
             ? (
               <a className="fr-btn" href={`#press-${opponentPresser.conference_id}`}>
-                Read {opponent?.subject_name ?? conference.subject_name}
+                Read {opponent?.subject_name ?? "the other coach's presser"}
               </a>
             )
             : <b className={`pc-pill ${opponentPresser.status.toLowerCase()}`}>{STATUS_LABEL[opponentPresser.status]}</b>}
