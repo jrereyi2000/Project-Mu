@@ -408,8 +408,8 @@ def test_the_ready_marker_names_the_post_snap_screen_when_the_game_changes(tmp_p
     returned = {}
     real = jobs._to_halftime
 
-    def spy(pilot, progress):
-        screen, clock = real(pilot, progress)
+    def spy(pilot, progress, before_snap=None):
+        screen, clock = real(pilot, progress, before_snap=before_snap)
         returned["screen"] = screen
         return screen, clock
 

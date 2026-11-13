@@ -24,7 +24,7 @@ printf 'MU_OPENCODE_MODEL=%s\\n' "${MU_OPENCODE_MODEL:-}"
 printf 'MU_OPENCODE_SESSION=%s\\n' "${MU_OPENCODE_SESSION:-}"
 """
 
-DEFAULT_MODEL = "opencode-go/deepseek-v4.1-flash"
+DEFAULT_MODEL = "deepseek/deepseek-flash"
 SESSION_RE = re.compile(r"^ses_mu_\d{10}_\d{5}$")
 
 
@@ -168,6 +168,22 @@ def test_run_starts_the_session_headlessly(
     values, args = _parse(result.stdout)
     session = values["MU_OPENCODE_SESSION"]
     assert args == ["run", "--session", session, "--format", "default", "/builder b1"]
+
+
+def test_run_refuses_a_minted_session_for_a_free_tier_model(
+    checkout: Path, bin_dir: Path, tmp_path: Path
+) -> None:
+    """M-1207: `opencode/<model>-free` models are refused on a minted session ("Free usage limit
+    reached") but answer a bare `run --model`, so the launcher must run those unsessioned."""
+    env = _env(bin_dir, tmp_path, MU_OPENCODE_MODEL="opencode/glm-5.3-flash-free")
+
+    result = _run(checkout, env, "--run", "/builder b1")
+
+    assert result.returncode == 0, result.stderr
+    _values, args = _parse(result.stdout)
+    assert args == ["run", "--model", "opencode/glm-5.3-flash-free", "--format", "default",
+                    "/builder b1"]
+    assert "--session" not in args
 
 
 def test_session_only_still_prints_the_route_line(

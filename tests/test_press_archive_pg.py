@@ -11,8 +11,10 @@ cascade), so nothing is left behind. The games trigger (`update_team_records`) a
 for the season of every game it sees, so the teardown clears those too and puts back the rows it found first —
 **every column of them, compared row for row** (audit `F6a`, N2: a five-column restore stripped a pre-existing
 row's team OVR and ranks, and a count-only check could not see it). The pre-existing row the suite seeds for
-itself is removed again, so the clone ends as it began. It never touches a live franchise database: the
-integration database is `madden_test` or `MADDEN_TEST_DB_NAME`, cloned by `tests/conftest.py`.
+itself is removed again, and the snapshot is taken before the seed, so a clone that already holds a row for
+these seasons ends exactly as it began (`F6a` N3: the old setUp inserted unconditionally and the old tearDown
+asserted the seasons were empty, so the suite only passed on an empty clone). It never touches a live franchise
+database: the integration database is `madden_test` or `MADDEN_TEST_DB_NAME`, cloned by `tests/conftest.py`.
 
 Run:
     MADDEN_TEST_DB_NAME=mu_scratch_presser_history_test pytest -m integration tests/test_press_archive_pg.py
@@ -69,18 +71,27 @@ class PressArchivePostgresTest(unittest.TestCase):
             az = cur.fetchone()
             self.az = az                       # (id, 'AZ') on a clone that carries the Cardinals
 
+            # The games trigger writes both teams' W-L into `team_seasons` for the game's season; keep every
+            # column of whatever was there first so the teardown can put the clone back exactly as it found it.
+            # N3: snapshot BEFORE seeding, because a clone may already hold a row for these seasons.
+            self.baseline_columns, self.baseline_team_seasons = _team_season_rows(cur, SEASONS)
+
             # N2: a row that exists before the test must come back whole, so seed one with the columns the old
             # five-column restore dropped. The games are season 1997, so a 1996 row is never touched by the trigger.
+            # N3: do not assume the clone is empty — ON CONFLICT DO NOTHING keeps an existing row, and only a row
+            # this suite created is ours to remove.
             cur.execute("INSERT INTO team_seasons (team_id, season, wins, losses, team_ovr, off_ovr, def_ovr, "
                         "pass_off_rank, rush_off_rank, pass_rush_rank, coverage_rank, watchability_index, "
                         "popularity_index, third_down_pct) "
-                        "VALUES (%s, %s, 5, 4, 88, 84, 86, 3, 7, 5, 9, 61.5, 0.7, 42.5) RETURNING id",
+                        "VALUES (%s, %s, 5, 4, 88, 84, 86, 3, 7, 5, 9, 61.5, 0.7, 42.5) "
+                        "ON CONFLICT (team_id, season) DO NOTHING RETURNING id",
                         (self.home_id, EARLIER_SEASON))
-            self.seeded_team_season_id = cur.fetchone()[0]
-
-            # The games trigger writes both teams' W-L into `team_seasons` for the game's season; keep every
-            # column of whatever was there first so the teardown can put the clone back exactly as it found it.
-            self.baseline_columns, self.baseline_team_seasons = _team_season_rows(cur, SEASONS)
+            cur.fetchone()
+            # N3: either way the pre-existing row the restore check leans on must be there when the test runs.
+            cur.execute("SELECT count(*) FROM team_seasons WHERE team_id = %s AND season = %s",
+                        (self.home_id, EARLIER_SEASON))
+            self.assertEqual(cur.fetchone()[0], 1,
+                             "the pre-existing row the restore check leans on is missing")
 
             self.facts = _facts(self.home_id, self.home, self.away_id, self.away)
 
@@ -118,10 +129,8 @@ class PressArchivePostgresTest(unittest.TestCase):
                 cur.execute("DELETE FROM team_seasons WHERE season = ANY(%s)", (list(SEASONS),))
                 _restore_team_seasons(cur, self.baseline_columns, self.baseline_team_seasons)
                 columns, restored = _team_season_rows(cur, SEASONS)
-                # The row this suite seeded is its own fixture, not the clone's; remove it so the clone ends clean.
-                cur.execute("DELETE FROM team_seasons WHERE id = %s", (self.seeded_team_season_id,))
-                cur.execute("SELECT count(*) FROM team_seasons WHERE season = ANY(%s)", (list(SEASONS),))
-                left = cur.fetchone()[0]
+                # N3: the clone is not assumed empty. The snapshot was taken before the seed, so restoring it
+                # removes the row this suite created and keeps any row the clone already had.
             self.conn.commit()                 # commit the cleanup before asserting, so a failure leaves it clean
         finally:
             self.conn.close()
@@ -129,7 +138,6 @@ class PressArchivePostgresTest(unittest.TestCase):
         self.assertEqual(columns, self.baseline_columns, "the restored rows have a different shape")
         self.assertEqual(restored, self.baseline_team_seasons,
                          "tearDown restored the pre-existing row with columns missing")
-        self.assertEqual(left, 0, f"tearDown left team_seasons rows behind for seasons {SEASONS}")
 
     # ---- fixture ------------------------------------------------------------------------------------------------
     def _game(self, cur, week, home_id, away_id):

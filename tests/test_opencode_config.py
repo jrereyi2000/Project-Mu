@@ -12,8 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = ROOT / ".opencode" / "opencode.json"
 AGENT_PATH = ROOT / ".opencode" / "agents" / "repo-qa.md"
 OFFLINE_SKILL_PATH = ROOT / ".claude" / "skills" / "offline" / "SKILL.md"
+LAUNCHER_PATH = ROOT / "tools" / "opencode_session.sh"
+SPEC_PATH = ROOT / "PROJECT_SPEC.md"
 
-EXPECTED_MODEL = "opencode-go/deepseek-v4.1-flash"
+EXPECTED_MODEL = "deepseek/deepseek-flash"
 SECRET_PATTERNS = (
     re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}"),
     re.compile(r"\b[0-9a-fA-F]{32,}\b"),
@@ -107,6 +109,21 @@ def test_opencode_config_parses_as_json():
     assert "/*" not in text
     assert not re.search(r"^\s*//", text, re.MULTILINE)
     assert json.loads(text)["model"] == EXPECTED_MODEL
+
+
+def test_the_pin_the_launcher_default_and_the_spec_row_agree(config):
+    """M-1207: one pin, three readers. A launch that moves provider/model must move
+    `.opencode/opencode.json`, the launcher's default and the spec row together; a hard-coded
+    constant in this file cannot see that the others were left behind."""
+    match = re.search(r'^export MU_OPENCODE_MODEL="\$\{MU_OPENCODE_MODEL:-(.+?)\}"$',
+                      LAUNCHER_PATH.read_text(), re.MULTILINE)
+    assert match, "tools/opencode_session.sh no longer defaults MU_OPENCODE_MODEL"
+    assert config["model"] == match.group(1), "the config pin and the launcher default disagree"
+    rows = [line for line in SPEC_PATH.read_text().splitlines()
+            if "opencode.json" in line and "Project model pin:" in line]
+    assert len(rows) == 1, f"expected one spec row for the model pin, found {len(rows)}"
+    named = rows[0].split("Project model pin:", 1)[1].split()[0]
+    assert named == config["model"], rows[0]
 
 
 def test_repo_qa_agent_is_a_subagent_without_a_model_pin(agent_frontmatter):
