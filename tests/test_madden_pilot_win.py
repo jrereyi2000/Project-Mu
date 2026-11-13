@@ -65,6 +65,9 @@ def win(tmp_path, monkeypatch):
     py = _executable(tmp_path / "python.exe", FAKE_PY.format(exe=sys.executable))
     monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}")
     monkeypatch.setenv("MU_WIN_PYTHON", str(py))
+    # A FAKE Windows interpreter, declared: without this the suite-wide guard refuses every `win.call`
+    # from a test, and `kill`/`run` are refused even with it (audit-11 M-1440/M-1442 F1).
+    monkeypatch.setenv("MU_ALLOW_WIN_IN_TESTS", "1")
     return _load("madden_pilot_win_under_test", PILOT / "win.py")
 
 
@@ -133,6 +136,27 @@ def test_missing_interpreter_raises(win, tmp_path, monkeypatch):
 def test_default_interpreter(win, monkeypatch):
     monkeypatch.delenv("MU_WIN_PYTHON")
     assert win.python_path() == "/mnt/c/Madden27Modding/MuPilot/venv/Scripts/python.exe"
+
+
+# ---------------------------------------------------------------- the test interlock (audit-11 F1)
+def test_a_test_can_never_kill_or_start_madden(win, monkeypatch):
+    """Not even with the opt-in: ending or starting the live game is never a test's business."""
+    monkeypatch.setenv(win.ALLOW_IN_TESTS_ENV, "1")
+    for cmd in (["kill", "--name", "Madden27.exe"],
+                ["kill", "--name", "Madden27.exe", "--graceful"],
+                ["run", "--exe", "C:\\Games\\Madden27.exe", "--args", "-launch"]):
+        with pytest.raises(win.WinError, match="from inside a test"):
+            win.call(cmd)
+
+
+def test_a_test_needs_the_opt_in_before_any_command_reaches_the_pc(win, monkeypatch):
+    """A fake interpreter is a deliberate choice; reaching the real PC by accident is not."""
+    monkeypatch.delenv(win.ALLOW_IN_TESTS_ENV)
+    with pytest.raises(win.WinError, match="live PC"):
+        win.call(["windows"])
+    assert win.under_test() is True
+    monkeypatch.setenv(win.ALLOW_IN_TESTS_ENV, "1")
+    assert win.call(["echo"])["ok"] is True
 
 
 # ---------------------------------------------------------------- win_agent (Windows modules stubbed)
@@ -559,9 +583,9 @@ def test_raise_window_shows_a_hidden_window_that_is_not_minimised(agent, monkeyp
 
 
 def test_kill_graceful_closes_the_window_without_force(agent, capsys, monkeypatch):
-    import types
     """`--graceful` is taskkill without /F: the game and its anti-cheat shut down in order, which the
     next launch needs (P4-06, 2026-11-13). The default stays the hard terminate."""
+    import types
     seen = []
     monkeypatch.setattr(agent, "_pids_of", lambda name: [4242])
     monkeypatch.setattr(agent, "elevated", lambda pid: False)

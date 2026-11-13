@@ -63,6 +63,9 @@ def test_call_passes_the_derived_timeout_to_the_subprocess(monkeypatch, tmp_path
     monkeypatch.setattr(win.subprocess, "run", fake_run)
     monkeypatch.setattr(win, "python_path", lambda: __file__)            # any existing file
     monkeypatch.setattr(win, "to_windows_path", lambda p: f"C:\\fake\\{Path(p).name}")
+    # This test drives the wrapper with a fake subprocess on purpose: declare it, or the suite-wide
+    # "no test may touch the PC" guard stops it (audit-11 M-1442 F1).
+    monkeypatch.setenv(win.ALLOW_IN_TESTS_ENV, "1")
     win.call(["record", "--dir", str(tmp_path), "--seconds", "300", "--fps", "5"])
     win.call(["record", "--dir", str(tmp_path), "--seconds=600", "--fps", "5"])
     win.call(["look", "--title", "Madden NFL 27"])

@@ -218,20 +218,152 @@ def test_a_sub_floor_drop_is_kept_without_counting_as_a_gain():
 
 # ---------- supersim_loop: closing Madden between iterations ----------
 
+def fake_clock(step=1.0):
+    """A clock whose `sleep` advances it, so the close's waits are instant and deterministic."""
+    state = {"now": 0.0}
+
+    def sleep(seconds):
+        state["now"] += step
+
+    return state, sleep, (lambda: state["now"])
+
+
 def test_close_madden_is_a_no_op_when_madden_is_not_running():
-    assert S._close_madden(running=lambda: False, close=lambda: pytest.fail("nothing to kill")) is False
+    assert S._close_madden(running=lambda: False, close=lambda: pytest.fail("nothing to close"),
+                           force=lambda: pytest.fail("nothing to kill")) is False
 
 
-def test_close_madden_kills_a_running_madden_and_waits_for_it_to_go():
+def test_close_madden_asks_the_game_to_close_and_waits_for_it_to_go():
+    """The graceful close: one `kill --graceful`, a wait, and the log says which way it went (F6)."""
     state = {"running": True}
+    _, sleep, now = fake_clock()
     closed = S._close_madden(running=lambda: state["running"], close=lambda: state.update(running=False),
-                             sleep=lambda s: None)
-    assert closed is True and state["running"] is False
+                             force=lambda: pytest.fail("no force needed"), sleep=sleep, clock=now)
+    assert closed["closed"] == "graceful" and closed["graceful_error"] is None
+    assert closed["waited_s"] == 0.0 and state["running"] is False
 
 
 def test_close_madden_stops_when_madden_stays_up():
+    """The force step runs once, on the injected clock — never a real 30 s busy-spin (audit F1).
+
+    The old test injected `close` and `sleep` but no force, so this case imported the real driver and
+    hard-killed the live Madden (and then spun for 30 real seconds)."""
+    forced = []
+    _, sleep, now = fake_clock()
     with pytest.raises(S.StepFailed, match="still running"):
-        S._close_madden(running=lambda: True, close=lambda: None, sleep=lambda s: None, wait_s=0)
+        S._close_madden(running=lambda: True, close=lambda: None, force=lambda: forced.append(1),
+                        sleep=sleep, clock=now, wait_s=0)
+    assert forced == [1]                      # exactly one force kill, never a stream of them
+
+
+def test_close_madden_falls_back_to_the_force_kill_when_the_graceful_close_is_refused():
+    """F4: taskkill without /F exits nonzero ("can only be terminated forcefully") when the window is
+    hidden or being re-created; `win.call` turns that into WinError. That used to escape before the
+    force step, so the loop died with Madden still up."""
+    forced = []
+    state = {"running": True}
+
+    def refused():
+        raise _win_error("taskkill: the process can only be terminated forcefully")
+
+    _, sleep, now = fake_clock()
+    closed = S._close_madden(running=lambda: state["running"], close=refused,
+                             force=lambda: (forced.append(1), state.update(running=False)),
+                             sleep=sleep, clock=now, wait_s=0)
+    assert forced == [1] and closed["closed"] == "forced"
+    assert "terminated forcefully" in closed["graceful_error"]
+
+
+def test_close_madden_names_both_failures_when_the_force_kill_fails_too():
+    """A StepFailed, never the WinError: `main()` catches Refused and StepFailed only."""
+    state = {"running": True}
+
+    def refused():
+        raise _win_error("graceful refused")
+
+    def also_fails():
+        raise _win_error("access denied")
+
+    _, sleep, now = fake_clock()
+    with pytest.raises(S.StepFailed, match="force kill failed too"):
+        S._close_madden(running=lambda: state["running"], close=refused, force=also_fails,
+                        sleep=sleep, clock=now, wait_s=0)
+
+
+def test_the_default_close_asks_the_driver_for_a_graceful_kill_first(monkeypatch):
+    """M12: the default close is `--graceful`; only a game that will not go gets the hard kill."""
+    from tools.madden_pilot import win
+    seen = []
+    state = {"running": True}
+
+    def call(cmd, **kw):
+        seen.append(list(cmd))
+        if "--graceful" in cmd:
+            state["running"] = False
+        return {"ok": True}
+
+    monkeypatch.setattr(win, "call", call)
+    _, sleep, now = fake_clock()
+    closed = S._close_madden(running=lambda: state["running"], sleep=sleep, clock=now)
+    assert closed["closed"] == "graceful"
+    assert seen == [["kill", "--name", "Madden27.exe", "--graceful"]]
+
+
+def test_a_refused_graceful_close_still_gets_the_force_kill(monkeypatch):
+    """F4 on the real wiring: `win.call` raises WinError when taskkill refuses, and the loop must fall
+    through to the hard kill rather than escape with a traceback and leave Madden up."""
+    from tools.madden_pilot import win
+    seen, state = [], {"running": True}
+
+    def call(cmd, **kw):
+        seen.append(list(cmd))
+        if "--graceful" in cmd:
+            raise win.WinError("taskkill: the process can only be terminated forcefully")
+        state["running"] = False
+        return {"ok": True}
+
+    monkeypatch.setattr(win, "call", call)
+    _, sleep, now = fake_clock()
+    out = S._close_madden(running=lambda: state["running"], sleep=sleep, clock=now)
+    assert out["closed"] == "forced" and "terminated forcefully" in out["graceful_error"]
+    assert [c for c in seen if "--graceful" not in c] == [["kill", "--name", "Madden27.exe"]]
+
+
+def test_the_fixture_guard_stops_a_test_reaching_the_driver():
+    """The suite-wide guard (tests/conftest.py, audit-11 F1) raises instead of running a driver command."""
+    from tools.madden_pilot import win
+    with pytest.raises(AssertionError, match="live PC"):
+        win.call(["kill", "--name", "Madden27.exe"])
+
+
+def test_the_fixture_guard_stops_the_real_process_probe():
+    """`_close_madden`'s default is the real tasklist probe; a test must inject `running=` instead."""
+    from pipeline.gpu_queue import process_check
+    with pytest.raises(AssertionError, match="whether Madden is running"):
+        process_check.is_madden_running()
+
+
+def test_an_injected_close_and_force_never_reach_the_driver(monkeypatch):
+    """F1: nothing in `_close_madden` imports or calls the driver when the caller injects both."""
+    from tools.madden_pilot import win
+
+    def reached(*a, **k):
+        raise AssertionError("the driver must not be reached from an injected close/force")
+
+    monkeypatch.setattr(win, "call", reached)
+    monkeypatch.setattr(win, "python_path", reached)
+    state = {"running": True}
+    _, sleep, now = fake_clock()
+    closed = S._close_madden(running=lambda: state["running"],
+                             close=lambda: state.update(running=False), force=lambda: None,
+                             sleep=sleep, clock=now)
+    assert closed["closed"] == "graceful"
+
+
+def _win_error(message):
+    """The driver's own WinError, built without importing pywin32: any exception is the trigger."""
+    from tools.madden_pilot.win import WinError
+    return WinError(message)
 
 
 # ---------- supersim_loop: refusal and a mocked iteration ----------
@@ -394,7 +526,7 @@ def test_an_iteration_records_and_writes_the_base_ops(tmp_path):
 
     out = S.run("unit", FIELDS, base_ops=BASE_OPS, max_iters=1, check_ebx=lambda: True, runner=runner,
                 targets_path=str(tpath), runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "b"),
-                python="py")
+                python="py", close_madden=lambda: None)
     recipe = json.loads((tmp_path / "b" / "mu_tune_unit" / "recipe.json").read_text())
     assert [o["path"] for o in recipe["ops"][:2]] == ["Pass.Playbook", "Run.Weight"]
     assert recipe["ops"][0]["value"] == 0 and recipe["ops"][1]["value"] == 1
@@ -411,7 +543,8 @@ def test_a_failed_step_stops_the_iteration(tmp_path):
     tpath.write_text(json.dumps({"meta": {}, "stats": {}}))
     with pytest.raises(S.StepFailed, match="sim season"):
         S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=runner, targets_path=str(tpath),
-              runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "b"), python="py")
+              runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "b"), python="py",
+              close_madden=lambda: None)
     assert S.read_log(str(tmp_path / "runs" / "unit")) == []
 
 

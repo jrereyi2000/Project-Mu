@@ -36,8 +36,10 @@ replaces subprocess.run in tests):
 
   Each iteration also closes Madden before it builds: `launch` deliberately does not restart a running Madden, and
   a process keeps the pack it started with, so without that the whole loop would score iteration 0's mod every
-  time (found before the first live run, P4-06, 2026-11-13). `sim-season` quits the franchise to CURRENT
-  FRANCHISES with the autosave already copied to the named save, so nothing is mid-write at that point.
+  time (found before the first live run, P4-06, 2026-11-13). The close is `kill --name Madden27.exe --graceful`
+  (taskkill without /F) and falls back to the hard kill if the game refuses or is still there after 90 s; the
+  iteration's log entry records which one it was, and how long it waited. `sim-season` quits the franchise to
+  CURRENT FRANCHISES with the autosave already copied to the named save, so nothing is mid-write at that point.
 
   Each *attempt* at an iteration gets its own directory: `iter_000`, then `iter_000-2` on a retry. A failed
   iteration appends nothing to `log.jsonl`, so keying the directory on the log alone gave the retry the failed
@@ -86,6 +88,7 @@ STOP_TRIES = 3
 FIELD_TRIES = 2
 MIN_STEP_FRAC = 1 / 16
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+FORCE_WAIT_S = 30                 # seconds the force kill gets to take effect, after the graceful wait
 
 
 class Refused(RuntimeError):
@@ -296,40 +299,78 @@ def _score_snapshot(snapshot_path, targets):
     return report
 
 
-def _close_madden(*, running=None, close=None, sleep=None, wait_s=90):
-    """Close Madden so the iteration's fresh recipe is what the next `launch` applies. Returns True if it closed one.
+def _close_madden(*, running=None, close=None, force=None, sleep=None, clock=None, wait_s=90):
+    """Close Madden so the iteration's fresh recipe is what the next `launch` applies.
+
+    Returns False when nothing was running, else
+    `{"closed": "graceful" | "forced", "waited_s": <float>, "graceful_error": <str|None>}` — so a run's log
+    says whether the game went quietly or needed the force kill, and how long that took (audit-11 F6).
 
     `launch` starts Madden only when it is not already running, and a process keeps the pack it was started
     with, so a loop that left Madden open would silently score the first iteration's mod on every iteration
-    (P4-06, caught before the first live run). The kill is the Windows driver's own `kill --name Madden27.exe`
-    (hard taskkill, the allow-list's own cleanup path); it runs only at CURRENT FRANCHISES after `sim-season`
-    copied the autosave to the named save, so nothing is mid-write."""
+    (P4-06, caught before the first live run). The close is the Windows driver's own `kill --name
+    Madden27.exe --graceful` (taskkill without /F, so the game and its anti-cheat shut down in order); it runs
+    only at CURRENT FRANCHISES after `sim-season` copied the autosave to the named save, so nothing is
+    mid-write.
+
+    `running`, `close`, `force`, `sleep` and `clock` are injectable, and **nothing here imports
+    `tools.madden_pilot.win` until a real close or force is actually needed** (audit-11 M-1442 F1: the old
+    force step imported it unconditionally, so its own unit test hard-killed the live Madden). A caller that
+    injects `close` and `force` can never reach the PC.
+
+    A refused graceful close falls back to the force kill (audit-11 F4): taskkill without /F exits nonzero
+    ("can only be terminated forcefully") when it cannot close the process, and `win.call` turns that into
+    `WinError` — which used to escape before the wait loop and kill the loop with Madden still up.
+    """
     if running is None:
         from pipeline.gpu_queue import process_check
         running = process_check.is_madden_running
     if not running():
         return False
+    sleep = sleep or time.sleep
+    clock = clock or time.time
+    started = clock()
+    graceful_error = None
     if close is None:
         from tools.madden_pilot import win
-        # Graceful first: a force-kill leaves EA AntiCheat in a state where the NEXT launch's game
-        # exits within a minute or two, which cost three pilot runs on 2026-11-13 (P4-06).
-        close = lambda: win.call(["kill", "--name", "Madden27.exe", "--graceful"], timeout=60)   # noqa: E731
-    close()
-    sleep = sleep or time.sleep
-    end = time.time() + wait_s
+
+        def close():
+            win.call(["kill", "--name", "Madden27.exe", "--graceful"], timeout=60)
+    try:
+        close()
+    except Exception as exc:                     # noqa: BLE001 - the force step below is the fallback
+        graceful_error = exc
+    end = clock() + wait_s
+    waited = 0
     while running():
-        if time.time() >= end:
-            import tools.madden_pilot.win as winmod      # the force step, only when the close did not take
-            winmod.call(["kill", "--name", "Madden27.exe"], timeout=60)
-            end = time.time() + 30
-            while running() and time.time() < end:
+        if clock() >= end or waited > wait_s:
+            if force is None:
+                from tools.madden_pilot import win
+
+                def force():
+                    win.call(["kill", "--name", "Madden27.exe"], timeout=60)
+            try:
+                force()
+            except Exception as exc:             # noqa: BLE001 - reported as one StepFailed below
+                raise StepFailed(
+                    f"Madden27.exe was still running {wait_s}s after the graceful close"
+                    f"{f' ({graceful_error})' if graceful_error else ''} and the force kill failed too "
+                    f"({exc}); the next iteration would score the previous mod") from exc
+            end = clock() + FORCE_WAIT_S
+            waited = 0
+            while running() and clock() < end and waited <= FORCE_WAIT_S:
                 sleep(1)
+                waited += 1
             if running():
-                raise StepFailed(f"Madden27.exe was still running {wait_s}s after the close; the next "
-                                 f"iteration would score the previous mod")
-            break
+                raise StepFailed(
+                    f"Madden27.exe was still running {wait_s}s after the graceful close and "
+                    f"{FORCE_WAIT_S}s after the force kill; the next iteration would score the previous mod")
+            return {"closed": "forced", "waited_s": round(clock() - started, 1),
+                    "graceful_error": None if graceful_error is None else str(graceful_error)}
         sleep(1)
-    return True
+        waited += 1
+    return {"closed": "graceful", "waited_s": round(clock() - started, 1),
+            "graceful_error": None if graceful_error is None else str(graceful_error)}
 
 
 def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runner=None, base_save=BASE_SAVE,
@@ -339,7 +380,7 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
     runner = runner or subprocess.run
     python = python or sys.executable
     saves_dir = saves_dir or SAVES_DIR
-    (close_madden or _close_madden)()
+    closed = (close_madden or _close_madden)()
     run = os.path.basename(os.path.normpath(run_dir))
     cfg = _load_json(os.path.join(run_dir, "config.json"), {})
     fields = fields if fields is not None else cfg.get("fields", [])
@@ -391,6 +432,7 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
              "values": values, "score": score, "scores": scores, "best_before": best,
              "gain": None if best is None else round((best - score) / best, 4) if best else None,
              "accepted": best is None or score < best, "worst": worst, "recipe": recipe, "save": save,
+             "close": closed,
              "minutes": round((time.time() - t0) / 60, 1)}
     _append(run_dir, entry)
     st_after = search_state(read_log(run_dir), fields)

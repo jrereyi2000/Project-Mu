@@ -551,6 +551,49 @@ def guard_llm_usage_logging_in_unit_tests(request, monkeypatch):
 
 
 
+# ----------------------------------------------------------------- no PC from a test (audit-11 F1) ---
+# The live Madden on the Windows side is shared with every other agent session (JR, 2026-11-10: the PC is a
+# claimed resource). A test may never start it, end it, press a key into it or ask it anything: a unit test that
+# reached `win.call(["kill", ...])` really killed the game on 2026-11-13 (audit-11 M-1442 F1, M-1440). This is the
+# single choke point every `tools.madden_pilot.win` caller goes through, plus the process probe `_close_madden`
+# uses. A test that drives a FAKE Windows interpreter declares it with MU_ALLOW_WIN_IN_TESTS=1 (and still cannot
+# kill or start anything: `win.call` itself refuses `kill`/`run` under pytest — tools/madden_pilot/win.py).
+ALLOW_WIN_IN_TESTS_ENV = "MU_ALLOW_WIN_IN_TESTS"
+
+
+@pytest.fixture(autouse=True)
+def no_live_madden_from_tests(monkeypatch):
+    """Raise on any test that reaches the real Windows driver or the real Madden process probe."""
+    try:
+        from tools.madden_pilot import win as winmod
+    except ImportError:                      # a checkout without the pilot: nothing to guard
+        return
+    real_call = winmod.call
+
+    def guarded_call(cmd, *args, **kwargs):
+        if os.environ.get(ALLOW_WIN_IN_TESTS_ENV) == "1":
+            return real_call(cmd, *args, **kwargs)
+        verb = str(list(cmd)[0]) if cmd else "?"
+        raise AssertionError(
+            f"a test tried to run win_agent {verb!r} against the live PC (command {list(cmd)!r}). "
+            f"A test must inject the driver call instead (or set {ALLOW_WIN_IN_TESTS_ENV}=1 when it drives a "
+            f"fake interpreter on purpose); see audit-11 M-1440/M-1442 F1.")
+
+    monkeypatch.setattr(winmod, "call", guarded_call)
+
+    try:
+        from pipeline.gpu_queue import process_check
+    except ImportError:                      # pragma: no cover - the package is always present
+        return
+
+    def guarded_running():
+        raise AssertionError(
+            "a test asked the PC whether Madden is running. Inject `running=` (or `close_madden=`) instead; "
+            "the real probe is a tasklist call against the live game (audit-11 M-1442 F1).")
+
+    monkeypatch.setattr(process_check, "is_madden_running", guarded_running)
+
+
 # ----------------------------------------------------------------- scratch Postgres (savepoint tests) ---
 SAVEPOINT_TEST_DSN_ENV = "INBOX_SAVEPOINT_TEST_DSN"
 

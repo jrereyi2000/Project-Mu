@@ -33,6 +33,15 @@ MAX_RECORD_S = 600
 DEFAULT_TIMEOUT_S = 60
 RECORD_TIMEOUT_SLACK_S = 30          # start-up, focus settle and the last frame's write
 
+# A test may never end or start the live game, and it must say so before it talks to the driver at all
+# (audit-11 M-1440/M-1442 F1: a unit test really killed Madden27.exe on 2026-11-13). `pytest` sets
+# PYTEST_CURRENT_TEST for every test phase; the two destructive verbs are refused whatever the environment
+# says, and every other command needs an explicit opt-in (`tests/conftest.py` has the other half: any
+# `win.call` from a test raises unless that opt-in is set and the test drives a fake interpreter).
+UNDER_TEST_ENV = "PYTEST_CURRENT_TEST"
+ALLOW_IN_TESTS_ENV = "MU_ALLOW_WIN_IN_TESTS"
+TEST_FORBIDDEN_VERBS = frozenset({"kill", "run"})
+
 
 class WinError(Exception):
     """win_agent failed: missing interpreter, timeout, nonzero exit, bad output or ``ok: false``."""
@@ -41,6 +50,26 @@ class WinError(Exception):
         super().__init__(message)
         self.result = result
         self.stderr = stderr
+
+
+def under_test() -> bool:
+    """Whether this process is running inside a pytest test (pytest sets PYTEST_CURRENT_TEST)."""
+    return bool(os.environ.get(UNDER_TEST_ENV))
+
+
+def refuse_under_test(cmd: Sequence[Any]) -> None:
+    """Stop a test before it reaches the PC; a no-op everywhere else."""
+    if not under_test():
+        return
+    verb = str(cmd[0]) if cmd else ""
+    if verb in TEST_FORBIDDEN_VERBS:
+        raise WinError(
+            f"refusing win_agent {verb!r} from inside a test: it would start or end the real Madden on the "
+            f"shared PC. Inject the driver call instead (audit-11 M-1440/M-1442 F1).")
+    if os.environ.get(ALLOW_IN_TESTS_ENV) != "1":
+        raise WinError(
+            f"refusing win_agent {verb!r} from inside a test: it would act on the live PC. Inject the driver "
+            f"call, or set {ALLOW_IN_TESTS_ENV}=1 when the test drives a fake interpreter on purpose.")
 
 
 def python_path() -> str:
@@ -154,7 +183,11 @@ def call(cmd: list[str], timeout: float | None = None) -> dict:
 
     `timeout` defaults per command: a `record` burst gets its own `--seconds` plus slack (so a
     10-minute capture is possible), everything else keeps the historical 60 s.
+
+    Inside a test this refuses before anything runs: never ``kill``/``run`` (it would end or start the
+    real Madden), and no command at all without ``MU_ALLOW_WIN_IN_TESTS=1``.
     """
+    refuse_under_test(cmd)
     py = python_path()
     if not os.path.isfile(py):
         raise WinError(f"Windows Python not found at {py} (set MU_WIN_PYTHON)")

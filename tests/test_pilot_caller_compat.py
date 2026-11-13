@@ -168,7 +168,7 @@ def test_supersim_season_passes_auto_and_an_iteration_run_dir(tmp_path):
     out = S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=runner,
                 targets_path=str(tpath), runs_dir=str(tmp_path / "runs"),
                 builds_root=str(tmp_path / "builds"), saves_dir="/saves", python="py",
-                report=lambda entry: None)
+                report=lambda entry: None, close_madden=lambda: None)
     (sim,) = [c for c in calls if "sim-season" in c]
     assert "--auto" in sim
     import os
@@ -192,7 +192,7 @@ def test_supersim_repeats_get_their_own_pilot_run_dir(tmp_path):
     out = S.run("unit", FIELDS, max_iters=1, repeats=2, check_ebx=lambda: True, runner=runner,
                 targets_path=str(tpath), runs_dir=str(tmp_path / "runs"),
                 builds_root=str(tmp_path / "builds"), saves_dir="/saves", python="py",
-                report=lambda entry: None)
+                report=lambda entry: None, close_madden=lambda: None)
     dirs = [c[c.index("--run-dir") + 1] for c in calls if "sim-season" in c]
     assert len(dirs) == 2
     assert len(set(dirs)) == 2, f"both repeats share one pilot run dir: {dirs}"
@@ -217,7 +217,7 @@ def test_supersim_names_a_handback_instead_of_a_bare_exit_2(tmp_path):
         S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=runner,
               targets_path=str(tpath), runs_dir=str(tmp_path / "runs"),
               builds_root=str(tmp_path / "builds"), saves_dir="/saves", python="py",
-              report=lambda entry: None)
+              report=lambda entry: None, close_madden=lambda: None)
     message = str(info.value)
     assert "sim season failed (exit 2)" in message
     assert "screen=SUPERSIM_MENU" in message

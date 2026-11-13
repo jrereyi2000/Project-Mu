@@ -1643,10 +1643,12 @@ def test_cli_live_boot_game_reaches_the_launch_call_without_a_runner(tmp_path, n
 
     def fake_run(argv, **kw):
         started.append((list(argv), kw))
-        # returncode 1 so the read-only process probes ("is Madden up?") read False
+        # returncode 1 so the read-only process probes read False
         return subprocess.CompletedProcess(argv, 1)
 
     monkeypatch.setattr(jobs.subprocess, "run", fake_run)
+    # The suite-wide guard stops the real tasklist probe (audit-11 F1): inject the answer instead.
+    monkeypatch.setattr(jobs, "_madden_running", lambda: False)
     monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 1})
     monkeypatch.setattr(jobs, "watcher_running", lambda: False)
     saves = tmp_path / "saves"
