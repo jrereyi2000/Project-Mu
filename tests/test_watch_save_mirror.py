@@ -269,7 +269,7 @@ def test_a_normal_week_starts_the_press_conferences(tmp_path, monkeypatch):
 def test_run_weekly_engines_gm_false_skips_the_gm_step(monkeypatch):
     patchers, called = {}, {}
     for name in ("step_engines", "step_gm", "step_inbox", "step_scouting", "step_season_archive",
-                 "step_gm_hot_seat", "step_coach_hot_seat"):
+                 "step_gm_hot_seat", "step_coach_hot_seat", "step_media_voters"):
         patchers[name] = mock.patch.object(weekly_capture, name)
         called[name] = patchers[name].start()
     try:

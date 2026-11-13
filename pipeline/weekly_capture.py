@@ -736,9 +736,7 @@ def step_media_voters(season, week=None):
             return []
         try:
             conn = psycopg.connect(DSN)
-        except (KeyboardInterrupt, SystemExit, GeneratorExit):
-            raise
-        except BaseException as e:  # noqa: BLE001 - an optional report-only step: an unusable driver/DSN only logs
+        except Exception as e:  # noqa: BLE001 - an optional report-only step: an unusable driver/DSN only logs
             log(f"  [WARN] Media voters skipped: {e!r}")
             return []
         with conn:
