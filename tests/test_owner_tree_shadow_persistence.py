@@ -7,6 +7,7 @@ the existing JSONB columns — `staff_moves.inputs` (`tree_provenance`, `tree_sh
 exactly as the base commit made it: these keys are report evidence only.
 """
 import json
+from pathlib import Path
 
 import pytest
 
@@ -15,6 +16,7 @@ from engines import coaching_carousel as cc
 from engines import gm_rollover as gr
 from engines import owner_context as octx
 from engines import owner_policy as op
+from personality import owner_profiles as opf
 
 SEASON = 2030
 # The real read, kept before `run_cycle` replaces it: the F1 test drives the cycle's own owner read.
@@ -428,6 +430,84 @@ def test_hot_seat_fails_soft_when_the_owner_read_raises(monkeypatch):
     rep = chs.run(cur, SEASON, log=lambda m: None)      # never raises
     assert rep["warnings"] == ["owner patience terms unread (ValueError: malformed owner profile file); "
                                "no owner term moves"]
+
+
+# ------------------------------------------- a real malformed file, active mode (NEW-1 of 420fc52a) ---
+TEAM_ABBRS = sorted({team for team, _, _ in opf.OWNERS_DATA})
+CLE_ID = TEAM_ABBRS.index('CLE') + 1
+OTHER_ID = 1 if CLE_ID != 1 else 2
+
+
+class OwnerProfileCur:
+    """The reads the real `patience_terms` makes (savepoints, table probes and the 32-team list); the hot seat's
+    writes are recorded. No `gm_team_settings` row, so JR is on no team."""
+
+    def __init__(self):
+        self.rows, self._last = [], []
+
+    def execute(self, sql, params=()):
+        if 'FROM teams' in sql:
+            self._last = [(i + 1, abbr) for i, abbr in enumerate(TEAM_ABBRS)]
+        elif 'INSERT INTO coach_hot_seat' in sql:
+            self.rows.append(params)
+            self._last = []
+        else:
+            self._last = []
+
+    def fetchone(self):
+        return None
+
+    def fetchall(self):
+        return list(self._last)
+
+
+def real_personas_with_a_broken_cle(monkeypatch, tmp_path):
+    """All 32 reviewed profiles, copied, then CLE.json replaced by `[]` — the wrong-shaped file the audit's
+    `non_dict_json` row used."""
+    src = Path(opf.__file__).resolve().parent.parent / 'newsroom' / 'config' / 'owner_personas'
+    for f in src.glob('*.json'):
+        (tmp_path / f.name).write_text(f.read_text())
+    (tmp_path / 'CLE.json').write_text('[]')
+    monkeypatch.setattr(opf, 'PROFILE_DIR', str(tmp_path))
+
+
+def test_the_active_hot_seat_keeps_31_owner_terms_when_one_profile_is_not_an_object(monkeypatch, tmp_path):
+    """NEW-1 of 420fc52a, behaviour level: at the pin a CLE.json of `[]` raised `AttributeError` out of
+    `owner_views`, so `coach_hot_seat.run` lost *every* team's owner terms in active mode. With the guard the run
+    completes, CLE alone is dropped with one warning on the report and one log line, and the other 31 teams keep
+    their terms."""
+    real_personas_with_a_broken_cle(monkeypatch, tmp_path)
+    rows = [coach_row(OTHER_ID, 1, start=SEASON - 1), coach_row(CLE_ID, 8, start=SEASON - 4)]
+    cur, log = OwnerProfileCur(), []
+    monkeypatch.setattr(chs, "decided", lambda c, s: False)
+    monkeypatch.setattr(chs, "ready", lambda c, s: True)
+    monkeypatch.setattr(chs, "read_rows", lambda c, s: [dict(r) for r in rows])
+    monkeypatch.setattr(chs, "playoff_results", lambda c, s: {})
+    monkeypatch.setattr(chs, "_vacate_gm_seat", lambda *a, **k: None)
+    monkeypatch.setattr(octx, "feature_mode", lambda c, f: "active")
+    rep = chs.run(cur, SEASON, log=log.append)          # AttributeError at the pin
+    assert rep["owner_mode"] == "active"
+    assert len(rep["warnings"]) == 1
+    assert rep["warnings"][0].startswith("owner patience terms: profile CLE.json skipped")
+    assert len([m for m in log if "profile CLE.json skipped" in m]) == 1
+    terms = octx.patience_terms(cur)                    # the read the hot seats share: 31 teams, CLE dropped
+    assert len(terms) == 31 and CLE_ID not in terms and OTHER_ID in terms
+
+
+def test_the_gm_hot_seat_keeps_31_owner_terms_when_one_profile_is_not_an_object(monkeypatch, tmp_path):
+    """NEW-1 of 420fc52a through `gm_rollover._owner_state` in active mode: the same wrong-shaped CLE.json used to
+    raise out of the GM hot seat's owner read and drop every team's terms. It now completes with CLE alone
+    neutral and one warning."""
+    real_personas_with_a_broken_cle(monkeypatch, tmp_path)
+    rows = [{"team_id": OTHER_ID, "user_controlled": False}, {"team_id": CLE_ID, "user_controlled": False}]
+    state, cur, rep = {"hot_seat_rows": rows, "hot_seat_decided": True}, OwnerProfileCur(), {"season": SEASON}
+    monkeypatch.setattr(octx, "feature_mode", lambda c, f: "active")
+    out = gr._owner_state(cur, SEASON, state, rep, log=lambda m: None)   # AttributeError at the pin
+    assert rep["owner_mode"] == "active"
+    assert len(rep["warnings"]) == 1
+    assert rep["warnings"][0].startswith("owner patience terms: profile CLE.json skipped")
+    owned = {r["team_id"]: r.get("owner") for r in out["hot_seat_rows"]}
+    assert owned[OTHER_ID] is not None and owned[CLE_ID] is None
 
 
 # -------------------------------------------------------------------------------------------------- GM rollover ---

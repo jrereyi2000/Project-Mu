@@ -453,13 +453,19 @@ def test_owner_state_fails_soft_when_the_owner_read_raises(monkeypatch):
     def boom(c, *, exclude=(), views=None, skipped=None):
         raise ValueError("malformed owner profile file")
 
+    class Cur:
+        """`patience_terms` now wraps the read in a SAVEPOINT (audit NEW-2), so it needs a real cursor."""
+
+        def execute(self, sql, params=()):
+            pass
+
     monkeypatch.setattr(oc, "team_owner_views", boom)
     monkeypatch.setattr(oc, "user_team_ids", lambda cur: set())
 
     for mode in ("shadow", "active"):
         rep = {"season": 2037}
         monkeypatch.setattr(oc, "feature_mode", lambda c, f: mode)
-        out = gr._owner_state(None, 2037, state, rep, log=lambda m: None)
+        out = gr._owner_state(Cur(), 2037, state, rep, log=lambda m: None)
         assert out == state and out["hot_seat_rows"][0].get("owner") is None   # no terms, never raised
         assert rep["warnings"] == ["owner patience terms unread (ValueError: malformed owner profile file); "
                                    "no owner term moves"]

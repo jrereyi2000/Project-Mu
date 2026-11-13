@@ -1,5 +1,6 @@
 """personality/owner_profiles.py and the review tool's --kind owner (OWNERS_SCOUTS_VOTERS_PLAN.md §2.1-§2.2, §4).
-Synthetic profiles and temp directories only; no DB, no network."""
+Synthetic profiles and temp directories only; no network. One opt-in case runs on PostgreSQL (the owner read's
+savepoint, `INBOX_SAVEPOINT_TEST_DSN`) and skips without a scratch DSN."""
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -268,6 +269,48 @@ def test_owner_views_skipped_marks_reviewed_malformed_and_drafts(tmp_path):
 
     # without a `skipped` list nothing changes (the existing callers stay silent)
     assert list(octx.owner_views(str(tmp_path))) == ['CAR']
+
+
+def test_owner_views_survives_a_wrong_shaped_file_and_keeps_the_other_teams(tmp_path):
+    """NEW-1 of 420fc52a (R1's regression): a CLE.json that is `[]`, or whose `review` is the string `"approved"`,
+    raised out of `owner_views` — `team`/`label` were read before the `try`, and the handler itself called
+    `doc.get('review').get(...)` — so one bad file emptied every team's owner view (the Godfather gate shut for all
+    32, both hot seats lost every term). It now costs only CLE, which is recorded once as `malformed`, and the
+    no-`skipped` form is safe too."""
+    from engines import owner_context as octx
+    good = json.dumps(profile())
+    bad_review = profile()
+    bad_review.update(team='CLE', key='owner:CLE')
+    bad_review['review'] = 'approved'                # claims review, but not the documented object
+    for i, body in enumerate(('[]', json.dumps(bad_review))):
+        d = tmp_path / f'case{i}'
+        d.mkdir()
+        (d / 'CAR.json').write_text(good)
+        (d / 'CLE.json').write_text(body)
+        skipped = []
+        assert list(octx.owner_views(str(d), skipped=skipped)) == ['CAR'], body
+        assert [s[1] for s in skipped] == ['malformed'], (body, skipped)
+        # The trace names the team, or the file for a document that is not an object at all.
+        assert skipped[0][0] == ('CLE.json' if body == '[]' else 'CLE'), (body, skipped)
+        assert list(octx.owner_views(str(d))) == ['CAR'], body
+
+
+def test_patience_terms_rolls_back_its_own_sql_error_on_postgres(scratch_pg, monkeypatch, tmp_path):
+    """NEW-2 of 420fc52a: the new `try` around `team_owner_views` had no SAVEPOINT, so a SQL error inside the owner
+    read was swallowed but left PostgreSQL in `InFailedSqlTransaction`: the hot seat's next statement died with a
+    misleading error instead of the honest one. The read now runs in `owner_context._savepoint`, so the terms fail
+    soft to `{}` with a warning naming the real error and the caller's transaction is still usable. Only the real
+    server aborts a transaction on a failed statement, so this needs `INBOX_SAVEPOINT_TEST_DSN` (madden_test or a
+    `mu_scratch_*` DSN) and skips otherwise."""
+    from engines import owner_context as octx
+    from personality import owner_profiles as opf
+    (tmp_path / 'CAR.json').write_text(json.dumps(profile()))
+    monkeypatch.setattr(opf, 'PROFILE_DIR', str(tmp_path))
+    warnings = []
+    assert octx.patience_terms(scratch_pg, warnings=warnings) == {}   # the fresh schema has no `teams` table
+    assert len(warnings) == 1 and 'UndefinedTable' in warnings[0]
+    scratch_pg.execute('SELECT 1')                                    # InFailedSqlTransaction before the fix
+    assert scratch_pg.fetchone() == (1,)
 
 
 # ------------------------------------------------- v2 schema (INFERRED_SLIDERS_AND_FOCUS_PLAN.md §2.1, §4) ---
