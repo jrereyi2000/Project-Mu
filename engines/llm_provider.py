@@ -67,6 +67,7 @@ def call_timeout_ms() -> int:
     """`HttpOptions.timeout`, which google-genai takes in milliseconds."""
     return int(call_timeout_seconds() * 1000)
 
+
 # The text model an OpenCode Go call uses when nobody names one. MU_GO_TEXT_MODEL overrides it
 # (read at call time too, so a run or a test can set it after import).
 GO_MODEL_FALLBACK = "glm-5.3-flash"

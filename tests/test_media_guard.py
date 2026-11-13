@@ -220,6 +220,22 @@ class TimeoutTests(unittest.TestCase):
         for call in client.call_args_list:
             self.assertEqual(call.kwargs["http_options"]["timeout"], 11_000)
 
+    def test_the_client_call_gemini_builds_carries_the_default_timeout(self):
+        """F1's root: `call_gemini` itself, which is what the takes call and every fallback reach."""
+        from engines import llm_provider
+        captured = {}
+
+        def stop_before_the_network(**kwargs):
+            captured.update(kwargs)
+            raise RuntimeError("stop here")
+
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(media_guard.CALL_TIMEOUT_ENV, None)
+            with mock.patch("google.genai.Client", stop_before_the_network):
+                with self.assertRaises(RuntimeError):
+                    llm_provider.call_gemini("a prompt", model="gemini-3.8-flash")
+        self.assertEqual(captured["http_options"]["timeout"], 300_000)   # milliseconds, google-genai's unit
+
     def test_a_database_connect_is_bounded(self):
         with mock.patch.dict(os.environ, {media_guard.CONNECT_TIMEOUT_ENV: "7"}):
             self.assertEqual(media_guard.db_connect_kwargs()["connect_timeout"], 7)
