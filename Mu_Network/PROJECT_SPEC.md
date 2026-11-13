@@ -70,9 +70,14 @@ The frontend is powered by a live FastAPI backend (`server/api.py`) backed by a 
   - Draft Central consensus big board, prospect modal, and war room.
 - `src/components/napper/`:
   - Napper fantasy league tabs and interactive draft room simulator.
+- `src/components/press/` (routed at `#press` and `#press-<id>`):
+  - `PressView.tsx`: the transcript (`TurnRow`, `Transcript`), the room (`Room`, `PersonCard`), the checker warnings (`Issues`), the labels, `scoreLine`, `pendingQuestion`, `PODIUM_STATUSES` and `presserMode` every press surface shares.
+  - `PressArchivePage.tsx`: the Press Room archive — a season's CLOSED pressers under per-week headings with hash-kept season/week/team filters, one `#press-<id>` link per row.
+  - `PressConferencePage.tsx`: one published presser over `GET /api/press/{id}` — room, transcript, end reason, All pressers and the other coach's presser.
+  - `api.ts`: `pressFetch`/`usePressData` (GET only, a 404 read as `unavailable`).
 - `src/components/franchise/` (V2 core, routed at `#franchise`):
   - `FranchisePage.tsx`: the page shell: team header with a Your team / Not a user team badge from `/overview`, a 32-team picker, a tab bar for the eleven modules in V2 order (it may wrap below 1420 px, so no tab is clipped), `#franchise-<module>[?team=ABBR]` deep links.
-  - `GameCenterModule.tsx`: overview tiles, pending moves, the next opponent's dossier (ratings and per-game ranks), unit matchups with edges, and Play Game (`POST /game/launch`, dry run by default).
+  - `GameCenterModule.tsx`: overview tiles, pending moves, the next opponent's dossier (ratings and per-game ranks), unit matchups with edges, and Play Game (`POST /game/launch`, dry run by default); the postgame box has two modes — the **Go to the podium** button while the presser is SCHEDULED/LIVE/REVIEW and, once published, the quiet **Read the Week N presser** (`#press-<id>`) plus **All pressers** (`#press`) links (`presserMode` from `components/press/PressView.tsx`).
   - `DraftWarRoomModule.tsx`: the team's war-room status, Round 1 slots and picks, the draft capital ledger for the next 3 drafts and its board with `ProspectModal`; links to `#draft?tab=war-room`.
   - `DepthChartModule.tsx`: the save's 35 depth-chart slots, click-to-swap or drag within a slot, "Let Staff Set" suggestion, Save queues the chart.
   - `RosterCapModule.tsx`: Active / Practice Squad / IR against 65 / 12, 5-year cap sheet, Cut / PS / IR moves with a cap preview (`MoveDialog`); also exports the shared `franchiseFetch`, `useFranchiseData`, `MoveDialog`.
@@ -118,6 +123,8 @@ The app integrates with the canonical PostgreSQL database via RESTful JSON endpo
 | `#standings` | League standings | `/api/standings/{season}` |
 | `#rankings` | Power rankings | `/api/power_rankings` |
 | `#article-{articleId}` | Long-form article | News feed / Editorial |
+| `#press` (optional `?season=&week=&team=`) | Press Room archive (`PressArchivePage`) | `/api/press/archive` |
+| `#press-{id}` | One published presser (`PressConferencePage`) | `/api/press/{id}` |
 | `#fantasy` | Mu Fantasy dashboard | `/api/fantasy/dashboard` |
 | `#napper` | Napper Fantasy Platform | `/api/napper/profile`, `/api/napper/leagues` |
 | `#napper-{leagueId}` | Napper League Arena (3 panels, 5 tabs) | `/api/napper/league/{id}/*` |

@@ -1,6 +1,6 @@
 # Project Mu: Press Room Archive Plan
 
-**Status:** approved by JR (2026-11-12); building, wave 1 of 2 done (`build-press-archive`). Both open questions answered (§8).
+**Status:** approved by JR (2026-11-12); building, both waves merged (`build-press-archive`). Both open questions answered (§8).
 **Builds on:** PROJECT_SPEC §7.14 (postgame press conferences), §4.6c (press endpoints), §5.1 (routing), §5.2 (the Command Center); [`PRESS_CONFERENCE_PLAN.md`](../done/PRESS_CONFERENCE_PLAN.md) §2.11 (the panel and its statuses); [`P8_PAGE_CHECKS_2026-11-12.md`](../reference/P8_PAGE_CHECKS_2026-11-12.md) §3.3 (the measured gap, board M-0979 T3).
 
 **Goal:** Every published press conference stays readable, for good, at a link JR can send. Today the podium box is shown only while the presser is SCHEDULED, LIVE or REVIEW (`GameCenterModule.tsx:277-278`), so approving it makes it vanish and the transcript is gone until the next one is cast — even though the API still returns it. This plan adds a **Press Room archive** (`#press`) of every CLOSED presser by season, week and team, a **shareable presser page** (`#press-<id>`), a light archive reader on the server, and the Game Center link that points at them. The panel keeps the live podium and stops being a reading surface.
@@ -290,6 +290,8 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, `Mu_
 **As built so far:**
 - U1's archive select aliases `press_turns` as `pt` (the outer `teams` alias is `t`); the filters go as one positional tuple (season, week, team_id). The archive body echoes the **stored** abbreviation (`AZ` for an `ARI` request) and the page renders `displayAbbr`. `league_state` is read on every `/archive` request, as `/press/history` already does.
 - U2's opponent link falls back to "the other coach's presser" (not the panel subject's name) when the week's history row has not loaded.
+- U3 deviates from its own test bullet: the archive cannot import `Transcript`/`Room` (its rows carry no turns or attendees), so the guard asserts each page imports the shared pieces it actually renders and that neither copies `PressView`. The archive's PUBLISHED column carries the `Published` pill plus the end reason (a `PressArchiveRow` has no timestamp). Rows are a CSS grid of six `<a className="pr-row">` cells (an `<a>` cannot wrap `<tr>`), one link per row, inside an `overflow-x: auto` wrapper that keeps the document width at 900 px. The `?season=` is omitted while it is the API default, the season change clears the week, and the team picker sends upper-case abbreviations.
+- U4 scopes the action column's rule as `.gc-podium > .gc-podium-actions` (the existing `.gc-podium > div` rule would otherwise win the `gap`), adds `.gc-podium-actions a.fr-btn` so the read link centres in its 28 px box, and the podium eyebrow now reads `STATUS_LABEL`'s word ("Scheduled" / "Live" / "In review") instead of the raw enum.
 
 ---
 
@@ -300,3 +302,5 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, `Mu_
 | U1 | 1 | `press-u1` | `/tmp/opencode/press-u1` | merged | `fa2e5fbe` |
 | U2 | 1 | `press-u2` | `/tmp/opencode/press-u2` | merged | `f37f9b16` |
 | — | 1 | main | — | orchestrator fix (`HistoryLinks` label names the other coach, not JR's) | `a4f0f67f` |
+| U4 | 2 | `press-u4` | `/tmp/opencode/press-u4` | merged | `2c7ed5f9` |
+| U3 | 2 | `press-u3` | `/tmp/opencode/press-u3` | merged | `6ce3144c` |
