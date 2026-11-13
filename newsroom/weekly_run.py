@@ -16,8 +16,9 @@ It is called by the video pipeline after the stats sync (pipeline/main.py) and c
     python3 -m newsroom.weekly_run --social-only      # only the Agent Wire posts (docs/done/SOCIAL_MATRIX.md)
     python3 -m newsroom.weekly_run --skip-social      # national and fantasy slates, no Agent Wire posts
 
-The Mu Fantasy slate (newsroom/fantasy_desk.py) runs after the national slate in the same run, Weeks 1–18,
-with its own already-published check (slots 'Fantasy ...'). The week's ~100 Agent Wire posts
+The Mu Fantasy slate (newsroom/fantasy_desk.py) is planned with the national slate and both run in ONE article
+pool (newsroom/article_jobs.py), Weeks 1–18, with its own already-published check (slots 'Fantasy ...') and its
+own `news_feed` id block reserved after the national one. The week's ~100 Agent Wire posts
 (newsroom/social_publish.py) run last, so they can share the week's articles; their check is a *finished*
 slate (posts with slot 'Agent Wire' and the reply pass), so a week a killed run left part-way is resumed
 instead of skipped, and a run also finishes the newest earlier week an earlier kill left owed.
@@ -38,6 +39,11 @@ DEFAULT_MODEL = DEFAULT_WRITER_MODEL   # every article; teammates below work on 
 MEMORY_MODEL = os.environ.get("AGENT_MEMORY_MODEL") or "glm-5.3-flash"
 SOCIAL_MODEL = os.environ.get("SOCIAL_MODEL") or "glm-5.3-flash"
 FINAL_WEEK = 23                 # Super Bowl week (see POSTSEASON_EDITORIAL_SLATES)
+# How many articles are written at once in the one national + fantasy pool, and how many Agent Wire posts at once.
+# The article stage is about as long as the slowest article (measurement in the newsroom parallelization plan
+# §0 S11), and the Gemini key's 2,000 requests/min limit is far above the full-width peak (D1). An env var wins.
+ARTICLE_WORKERS = int(os.environ.get("MU_MEDIA_ARTICLE_WORKERS") or 20)
+SOCIAL_WORKERS = int(os.environ.get("MU_MEDIA_SOCIAL_WORKERS") or 15)
 NATIONAL_SLOT_FILTER = "(slot IN ('Hero Slot', 'Standalone') OR slot LIKE 'Slot %%' OR slot LIKE 'Record%%')"  # local wakeups use 'Local Beat N'
 FANTASY_SLOT_FILTER = "slot LIKE 'Fantasy %%'"
 ADVISORY_LOCK_NAMESPACE = 470_118  # arbitrary constant for pg_try_advisory_lock(namespace, season*100 + week)
@@ -138,6 +144,23 @@ def fact_gate_summary(cur, season: int, week: int) -> str | None:
     return f"{articles} articles written, {gated} fact-gated ({flagged} flagged)"
 
 
+def _saved_article(result) -> bool:
+    """True when an article job's result is a stored row: no `error` and an `article_id`.
+
+    `SwarmDispatcher._execute_agent` returns `article_id=None` and `error` set for a writer call that failed
+    (or a mock run, or `save_to_db=False`), and only a real saved insert gives it an id."""
+    return bool(result) and not result.get("error") and bool(result.get("article_id"))
+
+
+def _all_failed(jobs, results, dry_run: bool) -> bool:
+    """True when a live run planned articles for a desk and not one of them was saved.
+
+    A week whose every writer call failed would otherwise be recorded `published` with no article in the
+    database, and the next trigger would skip it for ever (the old unconditional `todo[...] = done`).
+    A dry run never saves, so it is exempt; a desk with no planned jobs has nothing to fail."""
+    return bool(not dry_run and jobs and not any(_saved_article(r) for r in results))
+
+
 def update_writer_relationships(conn_info: str, season: int, week: int) -> dict:
     """Weekly writer-bias upkeep (AGENT_WIRE_VOICE_PLAN §2.5): grade every season call the stored data can now
     decide, then apply last week's graded picks and calls to the writers' relationships; a season's first run
@@ -170,30 +193,44 @@ def run_weekly_swarm(
     dry_run: bool = False,
     db_conn_info: str = None,
     model: str = None,
-    max_workers: int = 5,
+    max_workers: int = None,
     national: bool = True,
     fantasy: bool = True,
     social: bool = True,
+    article_workers: int = None,
+    social_workers: int = None,
 ) -> dict:
     """Publishes the national slate, the Mu Fantasy slate and then the Agent Wire posts for `week` (default: the
     next week to publish).
 
+    The two article slates are planned together and written in one pool of `article_workers` threads (both
+    default to their module constant, `ARTICLE_WORKERS` / `SOCIAL_WORKERS`, which an env var sets). `max_workers`,
+    when given, sets both pools — the back-compat knob the CLI's `--workers` and any older caller use.
+
     Each slate is skipped when it already exists (unless force). Returns {"season", "week", "status",
-    "national", "fantasy", "social"}: status is "published", "dry_run", "skipped_exists", "skipped_locked" or
-    "season_complete" for the run as a whole; national/fantasy/social give each part's own status
-    ("published", "dry_run", "skipped_exists", "not_requested", "no_fantasy_week").
+    "national", "fantasy", "social"}: status is "published", "dry_run", "skipped_exists", "skipped_locked",
+    "failed_no_articles" or "season_complete" for the run as a whole; national/fantasy/social give each part's
+    own status ("published", "dry_run", "skipped_exists", "not_requested", "no_fantasy_week",
+    "failed_no_articles"). A desk is `failed_no_articles` when it planned articles in a live run and not one was
+    saved (every writer call failed): the run reports that instead of `published`, so the week is retried rather
+    than recorded as done.
 
     Progress is logged and never silent (P8-17, newsroom/media_guard.py): stdout is line-buffered, each stage
     names itself, a heartbeat repeats the stage with its elapsed time every MU_MEDIA_HEARTBEAT_S (default 60 s),
     the run logs how long it took, and the model/DB calls below have per-request and per-connect timeouts —
     the database bound is set for the whole run (`bounded_db_environment`), not only the connects this module
     opens itself."""
+    if max_workers is not None:
+        article_workers = social_workers = max_workers
+    article_workers = ARTICLE_WORKERS if article_workers is None else article_workers
+    social_workers = SOCIAL_WORKERS if social_workers is None else social_workers
     media_guard.line_buffer_stdout()
     started = time.monotonic()
     with media_guard.bounded_db_environment(), media_guard.Heartbeat() as beat:
         try:
             result = _run_weekly_swarm(season=season, week=week, force=force, dry_run=dry_run,
-                                       db_conn_info=db_conn_info, model=model, max_workers=max_workers,
+                                       db_conn_info=db_conn_info, model=model,
+                                       article_workers=article_workers, social_workers=social_workers,
                                        national=national, fantasy=fantasy, social=social, beat=beat)
         except BaseException as e:
             media_guard.log(f"weekly media run FAILED after {time.monotonic() - started:.1f}s: "
@@ -211,7 +248,8 @@ def _run_weekly_swarm(
     dry_run: bool = False,
     db_conn_info: str = None,
     model: str = None,
-    max_workers: int = 5,
+    article_workers: int = None,
+    social_workers: int = None,
     national: bool = True,
     fantasy: bool = True,
     social: bool = True,
@@ -220,10 +258,13 @@ def _run_weekly_swarm(
     """`run_weekly_swarm`'s body, with the heartbeat it logs its stages to."""
     import psycopg
     from db.db_handler import DatabaseHandler
+    from newsroom.article_jobs import reserve_feed_ids, run_article_jobs
     from newsroom.fantasy_desk import fantasy_phase
     from newsroom.social_publish import run_social_week, social_slate_exists
     from newsroom.swarm_dispatcher import SwarmDispatcher, build_weekly_assignment_brief
 
+    article_workers = ARTICLE_WORKERS if article_workers is None else article_workers
+    social_workers = SOCIAL_WORKERS if social_workers is None else social_workers
     beat = beat or media_guard.Heartbeat()
     conn_info = db_conn_info or DatabaseHandler().db_conn_info
     if season is None:
@@ -280,7 +321,6 @@ def _run_weekly_swarm(
                     return {**result, "status": "skipped_exists", **todo}
 
                 done = "dry_run" if dry_run else "published"
-                kwargs = {"model": model} if model else {}
                 beat.stage("building the dispatcher")
                 dispatcher = SwarmDispatcher(debug_mode=dry_run)
                 if not dry_run:
@@ -303,33 +343,62 @@ def _run_weekly_swarm(
                             print(f"[Newsroom] Updated {rel['changed']} writer relationships "
                                   f"({'season rollover' if week == 1 else f'from Week {week - 1}'}).")
 
-                if todo["national"] is None:
-                    print(f"[Newsroom] Publishing Season {season} Week {week} national slate"
+                # The national and Mu Fantasy slates are planned together and written in ONE pool
+                # (newsroom/article_jobs.py): neither waits for the other, and the week's articles are all
+                # commissioned before any is written, so their news_feed ids are reserved in slot order —
+                # the national block first, then the fantasy one, as the sequential run used to order them.
+                if todo["national"] is None or todo["fantasy"] is None:
+                    pending = " + ".join(label for label, status in
+                                         (("national", todo["national"]), ("Mu Fantasy", todo["fantasy"]))
+                                         if status is None)
+                    print(f"[Newsroom] Publishing Season {season} Week {week} {pending} articles"
                           f"{' (dry run)' if dry_run else ''}...")
-                    beat.stage(f"national slate: building the Week {week} brief")
-                    brief = build_weekly_assignment_brief(conn_info, season=season, week=week)
-                    beat.stage(f"national slate: writing the articles (Season {season} Week {week})")
-                    dispatcher.dispatch_weekly_national(
-                        brief, season=season, week=week,
-                        live=not dry_run, save_to_db=not dry_run, max_workers=max_workers, **kwargs,
+                    beat.stage(f"articles: national + Mu Fantasy (Season {season} Week {week})")
+                    nat = []
+                    if todo["national"] is None:
+                        brief = build_weekly_assignment_brief(conn_info, season=season, week=week)
+                        nat = dispatcher.plan_weekly_national(brief, season, week)
+                    fan = dispatcher.plan_weekly_fantasy(season, week) if todo["fantasy"] is None else []
+                    jobs = nat + fan
+                    if not dry_run and jobs:
+                        # A short-lived connection of its own, so the sequence block is consumed once and the
+                        # ids belong to this run; a dry run reserves nothing (it writes nothing).
+                        with psycopg.connect(conn_info, **media_guard.db_connect_kwargs()) as ids_conn, \
+                                ids_conn.cursor() as ids_cur:
+                            for job, feed_id in zip(jobs, reserve_feed_ids(ids_cur, len(jobs))):
+                                job.feed_id = feed_id
+                            ids_conn.commit()
+                    results = run_article_jobs(
+                        dispatcher, jobs, season=season, week=week, live=not dry_run,
+                        model=model or DEFAULT_MODEL, save_to_db=not dry_run,
+                        max_workers=article_workers,
+                        should_requeue=lambda r: media_guard.is_rate_limit_text(r.get("error") or ""),
                     )
-                    todo["national"] = done
-                    summary = fact_gate_summary(cur, season, week)
-                    if summary:
-                        print(f"[Newsroom] Fact gate: {summary}.")
-                else:
-                    print(f"[Newsroom] National slate: {todo['national']}.")
-
-                if todo["fantasy"] is None:
-                    print(f"[Newsroom] Publishing Season {season} Week {week} Mu Fantasy slate"
-                          f"{' (dry run)' if dry_run else ''}...")
-                    beat.stage(f"Mu Fantasy slate (Season {season} Week {week})")
-                    dispatcher.dispatch_weekly_fantasy(
-                        season, week, live=not dry_run, save_to_db=not dry_run, max_workers=max_workers, **kwargs,
-                    )
-                    todo["fantasy"] = done
-                else:
-                    print(f"[Newsroom] Fantasy slate: {todo['fantasy']}.")
+                    nat_results = results[:len(nat)]
+                    fan_results = results[len(nat):]
+                    if todo["national"] is None:
+                        if _all_failed(nat, nat_results, dry_run):
+                            todo["national"] = "failed_no_articles"
+                            print(f"[Newsroom] National slate: 0 of {len(nat)} articles saved (every writer call "
+                                  f"failed); leaving the week unpublished so it is retried, not recorded as "
+                                  f"published.")
+                        else:
+                            todo["national"] = done
+                        summary = fact_gate_summary(cur, season, week)
+                        if summary:
+                            print(f"[Newsroom] Fact gate: {summary}.")
+                    else:
+                        print(f"[Newsroom] National slate: {todo['national']}.")
+                    if todo["fantasy"] is None:
+                        if _all_failed(fan, fan_results, dry_run):
+                            todo["fantasy"] = "failed_no_articles"
+                            print(f"[Newsroom] Mu Fantasy slate: 0 of {len(fan)} articles saved (every writer call "
+                                  f"failed); leaving the week unpublished so it is retried, not recorded as "
+                                  f"published.")
+                        else:
+                            todo["fantasy"] = done
+                    else:
+                        print(f"[Newsroom] Fantasy slate: {todo['fantasy']}.")
 
                 if social:
                     left = unfinished_social_week(cur, season, week)
@@ -354,7 +423,7 @@ def _run_weekly_swarm(
                             try:
                                 try:
                                     res_left = run_social_week(conn_info, season, left["week"], model=SOCIAL_MODEL,
-                                                               force=force, max_workers=max_workers)
+                                                               force=force, max_workers=social_workers)
                                 finally:
                                     cur.execute("SELECT pg_advisory_unlock(%s, %s);",
                                                 (ADVISORY_LOCK_NAMESPACE, season * 100 + left["week"]))
@@ -381,11 +450,15 @@ def _run_weekly_swarm(
                           f"{' (dry run)' if dry_run else ''}...")
                     beat.stage(f"Agent Wire posts (Season {season} Week {week})")
                     res = run_social_week(conn_info, season, week, model=SOCIAL_MODEL, dry_run=dry_run, force=force,
-                                          max_workers=max_workers)
+                                          max_workers=social_workers)
                     todo["social"] = done if res.get("status") in ("published", "dry_run") else res.get("status")
                 else:
                     print(f"[Newsroom] Agent Wire posts: {todo['social']}.")
-                return {**result, "status": done, **todo}
+                # A desk that planned articles and saved none is not a published week: say so in the run's
+                # own status, so the log and the caller's result never read `published` for an empty slate.
+                overall = "failed_no_articles" if any(
+                    todo[desk] == "failed_no_articles" for desk in ("national", "fantasy")) else done
+                return {**result, "status": overall, **todo}
             finally:
                 beat.stage(f"releasing the Week {week} advisory lock")
                 cur.execute("SELECT pg_advisory_unlock(%s, %s);", (ADVISORY_LOCK_NAMESPACE, season * 100 + week))
@@ -399,7 +472,14 @@ def main():
     parser.add_argument("--force", action="store_true", help="Publish even if the week already has a slate")
     parser.add_argument("--dry-run", action="store_true", help="Print the plan and prompts; no Gemini calls, no DB writes")
     parser.add_argument("--model", default=None, help="Override the Gemini model")
-    parser.add_argument("--workers", type=int, default=5)
+    parser.add_argument("--article-workers", type=int, default=None,
+                        help="Article pool size for the national and Mu Fantasy slates together "
+                             "(default: MU_MEDIA_ARTICLE_WORKERS or 20)")
+    parser.add_argument("--social-workers", type=int, default=None,
+                        help="Worker count for the Agent Wire posts (default: MU_MEDIA_SOCIAL_WORKERS or 15)")
+    parser.add_argument("--workers", type=int, default=None,
+                        help="Set both the article pool and the Agent Wire worker count "
+                             "(same as --article-workers N --social-workers N)")
     parser.add_argument("--skip-fantasy", action="store_true", help="Skip the Mu Fantasy slate")
     parser.add_argument("--fantasy-only", action="store_true", help="Publish only the Mu Fantasy slate")
     parser.add_argument("--skip-social", action="store_true", help="Don't write the Agent Wire posts")
@@ -412,6 +492,7 @@ def main():
         parser.error("--skip-X and --X-only can't be combined")
     res = run_weekly_swarm(args.season, args.week, force=args.force, dry_run=args.dry_run,
                            model=args.model, max_workers=args.workers,
+                           article_workers=args.article_workers, social_workers=args.social_workers,
                            national=not (args.fantasy_only or args.social_only),
                            fantasy=not (args.skip_fantasy or args.social_only),
                            social=not (args.skip_social or args.fantasy_only))
