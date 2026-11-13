@@ -1,8 +1,10 @@
 """Record Book and Awards backend (/api/records/*, /api/awards*; docs/done/RECORD_BOOK_AND_AWARDS_PLAN.md, PROJECT_SPEC §2.9,
 §4.7 and §7.6b–§7.6d).
 
-Read-only, public. It serves the record book the records engine keeps (record_categories, league_record_entries,
-franchise_records and the league_records view) as raw numbers for the #records page to format. Every mark carries its
+Read-only, public. It serves the record book the records engine keeps (record_categories, league_record_entries and
+franchise_records) as raw numbers for the #records page to format; `franchise_records_current` and `league_records`
+are derived in Python over the reconciled rows (`engines.records_engine.current_franchise` / `league_holders`), so the
+page ranks the same value every writer tool does. Every mark carries its
 season and source: NFL (real history through 2025), BOOK (the game's record book, 2026–2035) or LEAGUE (written by
 RecordsEngine from this league's own seasons). BOOK and LEAGUE marks from 2026 on are "set in this league" (mu).
 
@@ -22,9 +24,9 @@ import psycopg
 from fastapi import APIRouter, HTTPException
 
 from engines.coach_profile import fetch_team_coach
-from engines.records_engine import (GAMES_PER_SEASON, better, load_book, rank, reconcile_mark_value,
-                                    recorded_season_lines, season_defense_values, season_player_values,
-                                    team_seasons, tidy_name)
+from engines.records_engine import (GAMES_PER_SEASON, better, current_franchise, league_holders, load_book, rank,
+                                    reconcile_mark_value, recorded_season_lines, season_defense_values,
+                                    season_player_values, team_seasons, tidy_name)
 from newsroom.all_pro import DEFENSE_QUOTAS, OFFENSE_QUOTAS, SPECIAL_TEAMS_QUOTAS
 
 CONN_INFO = os.environ.get("DATABASE_URL", "host=localhost dbname=madden user=postgres password=postgres")
@@ -125,8 +127,7 @@ def _regclass(cur, name: str) -> bool:
 
 
 def _installed(cur) -> bool:
-    return all(_regclass(cur, t) for t in ("record_categories", "league_record_entries", "franchise_records",
-                                             "franchise_records_current", "league_records"))
+    return all(_regclass(cur, t) for t in ("record_categories", "league_record_entries", "franchise_records"))
 
 
 def season_in_progress(cur, season: int) -> bool:
@@ -186,11 +187,12 @@ def fetch_marks(cur, abbrs: dict, as_of: dict) -> tuple:
     """(entries by category, franchise rows by category, current franchise rows by category, record holders by
     category), each as shaped marks.
 
-    Every `BOOK` mark is read through its holder's recorded season line (`records_engine.reconcile_mark_value`):
-    JR's rule (2026-11-12) is that the season line always owns the record, so a seeded row the league's own line
-    contradicts cannot win a rank or a record on the page while the writer tools use the recorded value. A corrected
-    mark keeps its own value shape and gains `book_value` and `recorded_conflict` (the same fields the writer tools
-    report as `source_conflict`)."""
+    Every `BOOK` mark is read through its holder's recorded line (`records_engine.reconcile_mark_value`): JR's rule
+    (2026-11-12) is that the recorded line always owns the record, so a seeded row the league's own data contradicts
+    cannot win a rank or a record on the page. `franchise_records_current` and `league_records` are then derived in
+    Python over those reconciled rows (`records_engine.current_franchise` / `league_holders`, JR's answer to M-0965
+    Q4): the SQL views rank stored values, so a BOOK row that loses to a stored one never reached a reader, and a
+    tied co-holder could be dropped."""
     def by_cat(rows):
         out = {}
         for r in rows:
@@ -200,14 +202,18 @@ def fetch_marks(cur, abbrs: dict, as_of: dict) -> tuple:
                                 "FROM league_record_entries;"))
     franchise = by_cat(_rows(cur, "SELECT category, value, holder, player_id, team_id, season, NULL::date AS game_date, "
                                   "source FROM franchise_records;"))
-    current = by_cat(_rows(cur, "SELECT category, value, holder, player_id, team_id, season, NULL::date AS game_date, "
-                                "source FROM franchise_records_current;"))
-    holders = by_cat(_rows(cur, "SELECT category, value, holder, player_id, team_id, season, game_date, source "
-                                "FROM league_records;"))
-    groups = (entries, franchise, current, holders)
-    better_by_cat = {r["category"]: r["better"] for r in _rows(cur, "SELECT category, better FROM record_categories;")}
+    groups = (entries, franchise)
+    cats = {r["category"]: {"scope": r["scope"], "coverage": r["coverage"], "season_type": r["season_type"],
+                            "better": r["better"]}
+            for r in _rows(cur, "SELECT category, scope, coverage, COALESCE(season_type, 'REGULAR') AS season_type, "
+                                "better FROM record_categories;")}
     booked = {m["season"] for group in groups for marks in group.values() for m in marks if m["source"] == "BOOK"}
+    better_by_cat = {c: v["better"] for c, v in cats.items()}
     reconcile_marks(groups, better_by_cat, recorded_season_lines(cur, booked))
+    current = {cat: current_franchise(marks, better_by_cat, category=cat) for cat, marks in franchise.items()}
+    holders = {}
+    for cat in set(franchise) | set(entries):
+        holders[cat] = league_holders(current.get(cat, []), entries.get(cat, []), cats, category=cat)
     return entries, franchise, current, holders
 
 

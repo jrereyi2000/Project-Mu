@@ -726,21 +726,37 @@ def load_player_statements(cur, season: int, week: int) -> list:
 
 def load_record_book(cur, season: int):
     """The record book as it stood before `season` (engines/records_engine.py): franchise records by (team, category)
-    and all-time entries by category, each [(value, holder, season)]. None when the record tables don't exist yet."""
+    and all-time entries by category, each [(value, holder, season)]. None when the record tables don't exist yet.
+
+    A BOOK row is read through its holder's recorded line (`records_engine.reconcile_mark_value`, JR 2026-11-12):
+    without that the desk posts "broke the NFL record" against a seeded value the league's own data contradicts
+    (M-0965 F4 — the P8-04 Davis tie written as a break, now in tier-2 social posts)."""
+    from engines.records_engine import reconcile_mark_value, recorded_season_lines
     cur.execute("SELECT to_regclass('franchise_records') IS NOT NULL AND to_regclass('league_record_entries') IS NOT NULL")
     if not cur.fetchone()[0]:
         return None
     book = {"franchise": collections.defaultdict(list), "league": collections.defaultdict(list), "full": set()}
     # Only categories with the real NFL history behind them (coverage FULL) have league-wide records and top 10s;
     # the record book's own categories (BOOK) hold just what it lists, so they give franchise records only.
-    cur.execute("SELECT category FROM record_categories WHERE coverage = 'FULL'")
-    book["full"] = {r[0] for r in cur.fetchall()}
-    cur.execute("SELECT team_id, category, value, holder, season FROM franchise_records WHERE season < %s", (season,))
-    for team_id, cat, value, holder, s in cur.fetchall():
+    cur.execute("SELECT category, better, coverage FROM record_categories")
+    cats = {r[0]: {"better": r[1], "coverage": r[2]} for r in cur.fetchall()}
+    book["full"] = {c for c, v in cats.items() if v["coverage"] == "FULL"}
+    cur.execute("SELECT team_id, category, value, holder, season, source FROM franchise_records WHERE season < %s",
+                (season,))
+    franchise_rows = cur.fetchall()
+    cur.execute("SELECT category, value, holder, season, source FROM league_record_entries WHERE season < %s",
+                (season,))
+    entry_rows = cur.fetchall()
+    booked = {r[4] for r in franchise_rows if r[5] == "BOOK"} | {r[3] for r in entry_rows if r[4] == "BOOK"}
+    lines = recorded_season_lines(cur, booked) if booked else {}
+    for team_id, cat, value, holder, s, source in franchise_rows:
+        if source == "BOOK":
+            value, _ = reconcile_mark_value(cat, value, holder, s, lines, cats.get(cat, {}).get("better"))
         book["franchise"][(team_id, cat)].append((float(value), holder, s))
         book["league"][cat].append((float(value), holder, s))     # a franchise record is also a league entry
-    cur.execute("SELECT category, value, holder, season FROM league_record_entries WHERE season < %s", (season,))
-    for cat, value, holder, s in cur.fetchall():
+    for cat, value, holder, s, source in entry_rows:
+        if source == "BOOK":
+            value, _ = reconcile_mark_value(cat, value, holder, s, lines, cats.get(cat, {}).get("better"))
         if (float(value), holder, s) not in book["league"][cat]:
             book["league"][cat].append((float(value), holder, s))
     return book

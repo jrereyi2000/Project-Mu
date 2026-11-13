@@ -12,12 +12,13 @@ single-season record holders and the NFL's all-time top-10 lists), then the leag
 `evaluate` only reads. `apply` stores the season's record rows with source 'LEAGUE' (it first deletes that season's
 LEAGUE rows, so it can run after every week and the season's totals simply replace themselves). The recorded season
 line always owns the record (JR, 2026-11-12, "the season line always owns the record"): a seeded BOOK row that
-disagrees with the holder's own season line (`season_stats` / `season_stat_lines`) is replaced by the recorded value
-before anything is ranked, so every surface that reads the book ranks against the same value
-(`reconcile_mark_value`, used here, by `newsroom/db_tools.py` and by `server/history_api.py`). Where a BOOK row agrees
-with the recorded line for the same team, category and season, `apply` adds nothing; where it disagrees, the league row
-carries the recorded value. The report lists where the stats and the record book disagree. Old holders are never
-removed; the views pick the best value.
+disagrees with the holder's own season line (`season_stats` / `season_stat_lines`, or `player_stats` for a game
+category) is replaced by the recorded value before anything is ranked, so every surface that reads the book ranks
+against the same value (`reconcile_mark_value`, used here, by `newsroom/db_tools.py`, `newsroom/social_desk.py`,
+`newsroom/league_memory.py` and `server/history_api.py`). `apply` never writes over a record-book row: where the book
+already carries that holder's mark for the season, it adds nothing and the reconcile on read owns the value (JR,
+2026-11-12, M-0965 Q2). The report lists where the stats and the record book disagree. Old holders are never
+removed: the first holder of a record stays a row, and the readers pick the best value.
 
   python3 -m engines.records_engine --season 2035            # report only
   python3 -m engines.records_engine --season 2035 --apply    # report and store
@@ -84,17 +85,33 @@ def holder_season(mention):
 
 
 def recorded_season_lines(cur, seasons):
-    """{(category, season): [(player_id, holder, value)]} — the league's recorded season lines for `seasons`.
+    """{(category, season): [(player_id, holder, value)]} — the league's recorded lines for `seasons`.
 
     `season_stats` (players) and `season_stat_lines` (defense and kicking) are what the league actually played, so
     they are what a seeded BOOK row is checked against (JR, 2026-11-12: the season line always owns the record).
-    This is the one loader every reader of the book uses, so `records_engine`, `newsroom/db_tools.py` and
-    `server/history_api.py` all compare the same values."""
+    This is the one loader every reader of the book uses, so `records_engine`, `newsroom/db_tools.py`,
+    `newsroom/social_desk.py`, `newsroom/league_memory.py` and `server/history_api.py` compare the same values.
+
+    Each category is checked against the source it is recorded from (JR, 2026-11-12, Q1): a `SEASON` category
+    (`season_*`, `rookie_season_*`) against the player's season total, and a `GAME` category (`game_*`,
+    `rookie_game_*`) against his best single game of that season, never a season total forced onto a game record.
+    One lookup fills both keys from the same rows. A category with no recorded source (the record book's game
+    defense categories, postseason rows) gets no line and keeps the book's value."""
     lines = collections.defaultdict(list)
     for season in sorted({int(s) for s in seasons if s}):
         for cat, _team_id, player_id, holder, value in (season_player_values(cur, season) +
                                                         season_defense_values(cur, season)):
-            lines[(cat, season)].append((player_id, holder, float(value)))
+            for key in (cat, f"rookie_{cat}"):
+                lines[(key, season)].append((player_id, holder, float(value)))
+        # A game record is one game: keep each player's best game of the season for a game category.
+        best = {}
+        for cat, _team_id, player_id, holder, value, _game_id, _week in game_player_values(cur, season):
+            for key in (cat, f"rookie_{cat}"):
+                slot = (key, player_id if player_id is not None else str(holder or "").casefold())
+                if slot not in best or float(value) > best[slot][2]:
+                    best[slot] = (player_id, holder, float(value))
+        for (key, _who), row in best.items():
+            lines[(key, season)].append(row)
     return dict(lines)
 
 
@@ -133,12 +150,77 @@ def reconcile_mark_value(category, value, holder, season, lines, better="HIGH"):
     return info["recorded_value"], info
 
 
+def current_franchise(rows, better_by_cat, category=None):
+    """`franchise_records_current` in Python: the current holder(s) of each franchise record, ties kept.
+
+    `rows` are `franchise_records` rows already read through the recorded line, as dicts with at least `team_id`
+    (or `team`) and `value`, and `category` unless the caller passes it (the page groups its marks by category
+    already). The SQL view picks MAX/MIN over the *stored* values, so a seeded BOOK row the stored value loses to
+    never reaches a reader and cannot be reconciled; deriving it here over the reconciled rows is JR's answer to
+    M-0965 Q4 (2026-11-12) — no data migration, no new column, ties kept."""
+    cat_of = (lambda r: category) if category else (lambda r: r["category"])
+
+    def team_of(r):
+        return r["team_id"] if r.get("team_id") is not None else r.get("team")
+
+    best = {}
+    for r in rows:
+        key = (team_of(r), cat_of(r))
+        lo = str(better_by_cat.get(cat_of(r), "HIGH")).upper() == "LOW"
+        value = float(r["value"])
+        if key not in best or (value < best[key] if lo else value > best[key]):
+            best[key] = value
+    return [r for r in rows if float(r["value"]) == best[(team_of(r), cat_of(r))]]
+
+
+def league_holders(franchise_current, entries, cats, category=None):
+    """`league_records` in Python: the league-wide record holder(s) per category, ties kept, over reconciled rows.
+
+    Mirrors `db/init_db.sql`'s view (JR, 2026-11-12, M-0965 Q4): the candidates are the complete regular-season
+    franchise records (`scope = 'SEASON'`, `coverage = 'FULL'`, `season_type = 'REGULAR'`) plus the top of each NFL
+    list (`league_record_entries`), the best value per category wins, and one row per (category, holder, season) is
+    kept. `cats` is `record_categories` by name; `category` says the rows carry no category field of their own.
+    Ties at the best value are all returned."""
+    cat_of = (lambda r: category) if category else (lambda r: r["category"])
+
+    def best_of(rows):
+        lo = str(cats.get(cat_of(rows[0]), {}).get("better", "HIGH")).upper() == "LOW"
+        return (min if lo else max)(float(r["value"]) for r in rows)
+
+    cands = [r for r in franchise_current
+             if cats.get(cat_of(r), {}).get("scope") == "SEASON"
+             and cats.get(cat_of(r), {}).get("coverage") == "FULL"
+             and str(cats.get(cat_of(r), {}).get("season_type") or "REGULAR") == "REGULAR"]
+    by_cat = collections.defaultdict(list)
+    for e in entries:
+        by_cat[cat_of(e)].append(e)
+    for rows in by_cat.values():
+        best = best_of(rows)
+        cands.extend(e for e in rows if float(e["value"]) == best)
+    by_cat = collections.defaultdict(list)
+    for r in cands:
+        by_cat[cat_of(r)].append(r)
+    out = []
+    for rows in by_cat.values():
+        best = best_of(rows)
+        seen = set()
+        tied = sorted((r for r in rows if float(r["value"]) == best),
+                      key=lambda r: (str(r["holder"] or ""), -(r["season"] or 0)))
+        for r in tied:
+            key = (cat_of(r), str(r["holder"] or "").casefold(), r["season"])
+            if key not in seen:
+                seen.add(key)
+                out.append(r)
+    return out
+
+
 def load_book(cur, season):
     """Categories, franchise records and top-10 entries from before this season (the baseline the season is measured
     against), plus the record book's rows for this season (BOOK). A BOOK row from an earlier season is read through
     the holder's recorded season line (`reconcile_mark_value`), so the line owns the record here too."""
-    cur.execute("SELECT category, label, scope, subject, better, COALESCE(season_type, 'REGULAR') FROM record_categories ORDER BY sort_order")
-    cats = {r[0]: {"label": r[1], "scope": r[2], "subject": r[3], "better": r[4], "season_type": r[5]} for r in cur.fetchall()}
+    cur.execute("SELECT category, label, scope, subject, better, coverage, COALESCE(season_type, 'REGULAR') FROM record_categories ORDER BY sort_order")
+    cats = {r[0]: {"label": r[1], "scope": r[2], "subject": r[3], "better": r[4], "coverage": r[5], "season_type": r[6]}
+            for r in cur.fetchall()}
     cur.execute("""SELECT DISTINCT season FROM franchise_records WHERE source = 'BOOK' AND season < %s
                    UNION SELECT DISTINCT season FROM league_record_entries WHERE source = 'BOOK' AND season < %s""",
                 (season, season))
@@ -379,8 +461,10 @@ def evaluate(cur, season):
     return {"season": season, "complete": complete, "games_played": {teams[t]["abbr"]: r["games"] for t, r in records.items()},
             "events": events, "book_only": book_only, "stats_only": stats_only, "book_checked": bool(book_rows),
             "book_corrections": book.get("corrections", []),
-            "book_keys": {"franchise": sorted({(b["team_id"], b["category"], b["value"]) for b in book_rows}),
-                          "entries": sorted({(b["team_id"], b["category"], b["value"]) for b in book_entries})}}
+            "book_keys": {"franchise": sorted({(b["team_id"], b["category"], str(b["holder"] or "").casefold(), b["value"])
+                                               for b in book_rows}),
+                          "entries": sorted({(b["team_id"], b["category"], str(b["holder"] or "").casefold(), b["value"])
+                                             for b in book_entries})}}
 
 
 def find_records_broken_in_week(cur, season: int, week: int) -> list[dict]:
@@ -633,31 +717,36 @@ def find_records_broken_in_week(cur, season: int, week: int) -> list[dict]:
 
 
 def apply(cur, season, result):
-    """Stores the season's record rows (source 'LEAGUE'), replacing any stored earlier for the same season. Where the
-    record book (BOOK) already carries the season's row for that team, category and value, nothing is added; where
-    its stored value disagrees with the recorded line the event came from, the league row carries the recorded value
-    (the season line owns the record), and the views pick the best of the two."""
-    book_f, book_e = collections.defaultdict(set), collections.defaultdict(set)
-    for team_id, cat, value in result["book_keys"]["franchise"]:
-        book_f[(team_id, cat)].add(float(value))
-    for team_id, cat, value in result["book_keys"]["entries"]:
-        book_e[(team_id, cat)].add(float(value))
+    """Stores the season's record rows (source 'LEAGUE'), replacing any stored earlier for the same season.
+
+    It never writes over a record-book (BOOK) row (JR, 2026-11-12, M-0965 Q2): where the book already carries that
+    holder's mark for the season — agreeing with the recorded line or not — nothing is added, and the reconcile on
+    read (`reconcile_mark_value`) owns the value. A BOOK row for a *different* holder of the same season does not
+    block the league's row. The returned counts are rows actually stored (`cur.rowcount`), not attempts: the
+    entries insert is `ON CONFLICT DO NOTHING` and the franchise upsert only updates a LEAGUE row."""
+    book_f, book_e = set(), set()
+    for team_id, cat, holder, _value in result["book_keys"]["franchise"]:
+        book_f.add((team_id, cat, str(holder or "").casefold()))
+    for _team_id, cat, holder, _value in result["book_keys"]["entries"]:
+        book_e.add((cat, str(holder or "").casefold()))
     cur.execute("DELETE FROM franchise_records WHERE source = 'LEAGUE' AND season = %s", (season,))
     cur.execute("DELETE FROM league_record_entries WHERE source = 'LEAGUE' AND season = %s", (season,))
     n_f = n_l = 0
     for e in result["events"]:
         key = (e["team_id"], e["category"])
-        if e["type"] == "franchise_record" and float(e["value"]) not in book_f.get(key, ()):
+        holder = str(e["holder"] or "").casefold()
+        if e["type"] == "franchise_record" and key + (holder,) not in book_f:
             cur.execute("""INSERT INTO franchise_records (team_id, category, value, holder, player_id, season, source)
-                           VALUES (%s, %s, %s, %s, %s, %s, 'LEAGUE') ON CONFLICT (team_id, category, holder, season) DO UPDATE
-                           SET value = EXCLUDED.value, player_id = EXCLUDED.player_id""",
+                           VALUES (%s, %s, %s, %s, %s, %s, 'LEAGUE') ON CONFLICT (team_id, category, holder, season)
+                           DO UPDATE SET value = EXCLUDED.value, player_id = EXCLUDED.player_id
+                           WHERE franchise_records.source = 'LEAGUE'""",
                         (e["team_id"], e["category"], e["value"], e["holder"], e["player_id"], season))
-            n_f += 1
-        elif e["type"] == "top10" and float(e["value"]) not in book_e.get(key, ()):
+            n_f += max(cur.rowcount, 0)
+        elif e["type"] == "top10" and (e["category"], holder) not in book_e:
             cur.execute("""INSERT INTO league_record_entries (category, value, holder, team_id, player_id, season, game_id, source)
                            VALUES (%s, %s, %s, %s, %s, %s, %s, 'LEAGUE') ON CONFLICT DO NOTHING""",
                         (e["category"], e["value"], e["holder"], e["team_id"], e["player_id"], season, e.get("game_id")))
-            n_l += 1
+            n_l += max(cur.rowcount, 0)
     return {"franchise_rows": n_f, "top10_rows": n_l}
 
 

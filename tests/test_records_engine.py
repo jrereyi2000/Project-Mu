@@ -56,6 +56,26 @@ def find(result, **kw):
     return [e for e in result["events"] if all(e.get(k) == v for k, v in kw.items())]
 
 
+def apply_result(*events, book=(), book_entries=()):
+    """A `evaluate` result shaped for `apply`: the events to store and the season's BOOK rows to protect."""
+    return {"season": 2035, "events": [dict(e) for e in events],
+            "book_keys": {"franchise": [(b["team_id"], b["category"], str(b["holder"] or "").casefold(), b["value"])
+                                        for b in book],
+                          "entries": [(b["team_id"], b["category"], str(b["holder"] or "").casefold(), b["value"])
+                                      for b in book_entries]}}
+
+
+class RecordingCursor:
+    """A cursor that records its statements and reports one row stored per insert (or none, `store=False`)."""
+
+    def __init__(self, store=True):
+        self.store, self.statements, self.rowcount = store, [], 0
+
+    def execute(self, sql, params=None):
+        self.statements.append((sql, params))
+        self.rowcount = 1 if self.store and sql.lstrip().upper().startswith("INSERT") else 0
+
+
 class ScriptedCursor:
     """A cursor that answers a SELECT by the first script key found in its text, else no rows."""
 
@@ -160,7 +180,7 @@ class RecordedLineOwnsTheRecordTests(unittest.TestCase):
             "FROM league_record_entries": self.BOOK_67 if entries is None else entries,
             "FROM franchise_records WHERE season": [],
             "FROM record_categories": [("season_pass_tds", "Passing TDs in a season", "SEASON", "PLAYER", "HIGH",
-                                        "REGULAR")],
+                                        "FULL", "REGULAR")],
             "FROM teams": [(11, "CAR", "Carolina", "Panthers")],
             "SUM(CASE WHEN g.week < %s": list(cumulative),
         })
@@ -189,7 +209,7 @@ class RecordedLineOwnsTheRecordTests(unittest.TestCase):
             "FROM franchise_records WHERE season": [(11, "season_pass_tds", 67.0, "George Crawford", 2035, "BOOK")],
             "FROM league_record_entries": [("season_pass_tds", 67.0, "George Crawford", 2035, 11, "BOOK")],
             "FROM record_categories": [("season_pass_tds", "Passing TDs in a season", "SEASON", "PLAYER", "HIGH",
-                                        "REGULAR")],
+                                        "FULL", "REGULAR")],
             "FROM teams": [(11, "CAR", "Carolina", "Panthers")],
         })
         values, defense = self.patches()
@@ -221,7 +241,7 @@ class RecordedLineOwnsTheRecordTests(unittest.TestCase):
             "FROM league_record_entries": [("season_rec_tds", 27.0, "Trey'Mane Davis", 2035, 11, "BOOK")],
             "FROM franchise_records WHERE season": [],
             "FROM record_categories": [("season_rec_tds", "Receiving TDs in a season", "SEASON", "PLAYER",
-                                        "HIGH", "REGULAR")],
+                                        "HIGH", "FULL", "REGULAR")],
             "FROM teams": [(11, "CAR", "Carolina", "Panthers")],
         })
         davis = lambda _cur, season: [("season_rec_tds", 11, 7, "Trey'Mane Davis", 29.0)]
@@ -260,12 +280,39 @@ class RecordBookTests(unittest.TestCase):
         self.assertEqual([e["holder"] for e in r["stats_only"]], ["A"])          # the book tracks receiving TDs, not team wins
         self.assertIn("In the stats, not in the record book", R.format_report(r))
 
-    def test_apply_leaves_book_rows_alone(self):
-        r = run(players=[("season_rec_tds", 11, 7, "Trey'Mane Davis", 27.0)], book_rows=[self.DAVIS])
-        cur = mock.MagicMock()
-        stored = R.apply(cur, 2035, r)
-        self.assertEqual(stored["franchise_rows"], 0)
-        self.assertEqual(stored["top10_rows"], 1)
+    def test_apply_never_writes_over_a_book_row(self):
+        """M-0965 F3(a)/N1, JR's Q2: the book already carries this holder's mark for the season, so `apply` adds
+        nothing and the reconcile on read owns the value. It must not UPDATE the sealed BOOK value either."""
+        cur = RecordingCursor()
+        stored = R.apply(cur, 2035, apply_result(dict(self.DAVIS, type="franchise_record", player_id=None, value=27),
+                                                book=[self.DAVIS]))
+        self.assertEqual((stored["franchise_rows"], stored["top10_rows"]), (0, 0))
+        inserts = [sql for sql, _ in cur.statements if sql.lstrip().upper().startswith("INSERT")]
+        self.assertEqual(inserts, [])
+        self.assertFalse([sql for sql, _ in cur.statements if "SET value" in sql and "DO UPDATE" in sql])
+        # the season's own LEAGUE rows are still cleared first, so a re-run replaces itself
+        self.assertTrue(any("DELETE FROM franchise_records WHERE source = 'LEAGUE'" in sql for sql, _ in cur.statements))
+
+    def test_apply_writes_a_league_row_for_a_different_holder_of_the_same_season(self):
+        """The BOOK row blocks only that holder: another player's record in the same season is still stored, and
+        the franchise upsert may only ever update a LEAGUE row."""
+        other = dict(self.DAVIS, holder="Muhsin Muhammad", value=18.0)
+        cur = RecordingCursor()
+        stored = R.apply(cur, 2035, apply_result(dict(self.DAVIS, type="franchise_record", player_id=None, value=27), book=[other]))
+        self.assertEqual(stored, {"franchise_rows": 1, "top10_rows": 0})
+        franchise_insert = [sql for sql, params in cur.statements
+                            if "INSERT INTO franchise_records" in sql][0]
+        self.assertIn("WHERE franchise_records.source = 'LEAGUE'", franchise_insert)
+
+    def test_apply_counts_rows_actually_stored_not_attempts(self):
+        """M-0965 F3(a): the counts came back 22/7 while 18/5 rows existed, because `ON CONFLICT DO NOTHING` dropped
+        rows that were still counted. The counts are the cursors' rowcounts."""
+        event = {"type": "top10", "category": "season_pass_tds", "holder": "George Crawford", "team_id": 11,
+                 "player_id": 7, "value": 71}
+        cur = RecordingCursor(store=False)
+        stored = R.apply(cur, 2035, apply_result(event))
+        self.assertEqual(stored["top10_rows"], 0)                # attempted, refused by the unique index
+        self.assertTrue(any("INSERT INTO league_record_entries" in sql for sql, _ in cur.statements))
 
     @unittest.skipUnless(R.psycopg is not None and importlib.util.find_spec("redis"), "needs psycopg and redis (db.db_handler)")
     @mock.patch("engines.records_engine.psycopg.connect")
@@ -429,6 +476,52 @@ class PostseasonRecordsTests(unittest.TestCase):
                 self.assertIsNotNone(top_rec)
                 self.assertEqual(top_rec[1], "Jerry Rice")
                 self.assertEqual(float(top_rec[2]), 2245.0)
+
+
+@pytest.mark.integration
+class ApplyOnABookSeasonTest(unittest.TestCase):
+    """JR's Q2 on real Postgres (M-0965 F3a/N1): `--apply` on a book season writes no record-book row and its counts
+    are the rows actually stored. Needs a `madden_2036`-style copy with BOOK rows for a played season; skipped when
+    the database has none. Everything runs in one transaction and is rolled back."""
+
+    BOOK_SNAPSHOT = ("id, team_id, category, value, holder, player_id, season, source")
+
+    def test_two_applies_leave_every_book_row_byte_identical(self):
+        with psycopg.connect(DatabaseHandler().db_conn_info) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT max(season) FROM franchise_records WHERE source = 'BOOK';")
+                season = cur.fetchone()[0]
+                if season is None:
+                    self.skipTest("no BOOK rows on this database")
+                before = self.snapshot(cur, season)
+                self.assertTrue(before)
+                stored = []
+                for _ in range(2):
+                    stored.append(R.apply(cur, season, R.evaluate(cur, season)))
+                after = self.snapshot(cur, season)
+                self.assertEqual(after, before)                      # no BOOK value, holder, id or source moved
+                for run in stored:
+                    self.assertEqual(run["franchise_rows"], self.league_rows(cur, "franchise_records", season)["n"])
+                    self.assertEqual(run["top10_rows"], self.league_rows(cur, "league_record_entries", season)["n"])
+                # a LEAGUE row never sits beside a BOOK row for the same team, category, holder and season
+                cur.execute("""SELECT count(*) FROM franchise_records l JOIN franchise_records b
+                                 ON b.team_id = l.team_id AND b.category = l.category AND b.holder = l.holder
+                                AND b.season = l.season
+                               WHERE l.source = 'LEAGUE' AND b.source = 'BOOK' AND l.season = %s;""", (season,))
+                self.assertEqual(cur.fetchone()[0], 0)
+                conn.rollback()
+
+    def snapshot(self, cur, season):
+        cur.execute(f"SELECT {self.BOOK_SNAPSHOT} FROM franchise_records WHERE source = 'BOOK' AND season = %s "
+                    f"ORDER BY id;", (season,))
+        franchise = cur.fetchall()
+        cur.execute("SELECT id, category, value, holder, team_id, player_id, season, source "
+                    "FROM league_record_entries WHERE source = 'BOOK' AND season = %s ORDER BY id;", (season,))
+        return franchise, cur.fetchall()
+
+    def league_rows(self, cur, table, season):
+        cur.execute(f"SELECT count(*) FROM {table} WHERE source = 'LEAGUE' AND season = %s;", (season,))
+        return {"n": cur.fetchone()[0]}
 
 
 if __name__ == "__main__":

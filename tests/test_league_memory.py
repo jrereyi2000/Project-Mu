@@ -278,6 +278,40 @@ def test_index_corpus_dry_run_and_commit():
             conn.commit()
 
 
+@pytest.mark.integration
+def test_a_book_record_is_indexed_at_its_recorded_value():
+    """M-0965 N3 (JR's Q3): the memory index quotes the reconciled value, not the seeded BOOK row, so a writer
+    searching it cannot be handed a record the league's own season line contradicts."""
+    from engines import records_engine as R
+    with psycopg.connect(TEST_DSN) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, category, value, holder, season FROM franchise_records "
+                        "WHERE source = 'BOOK' AND category LIKE 'season_%' ORDER BY id;")
+            rows = cur.fetchall()
+            if not rows:
+                pytest.skip("no BOOK season rows on this database")
+            better = {}
+            cur.execute("SELECT category, better FROM record_categories;")
+            better = dict(cur.fetchall())
+            lines = R.recorded_season_lines(cur, {r[4] for r in rows})
+            target, want = None, None
+            for rid, category, value, holder, season in rows:
+                corrected, conflict = R.reconcile_mark_value(category, value, holder, season, lines,
+                                                             better.get(category))
+                if conflict:
+                    target, want = (rid, category, value, holder, season), float(corrected)
+                    break
+            if not target:
+                pytest.skip("no BOOK row the recorded line contradicts on this database")
+            rid, category, value, holder, season = target
+            chunks = {c["source_id"]: c["text_chunk"]
+                      for c in build_indexing_candidates(cur, model="test-embed-v1", season=season)}
+            chunk = chunks.get(rid)
+            assert chunk is not None
+            assert f"with {int(want) if want.is_integer() else want} (" in chunk or f"{want:g}" in chunk
+            assert f"{float(value):g}" not in chunk.split("(Source")[0].split("with")[-1]
+
+
 # ------------------------------------------------------------------ Search & Writer Tool Tests ----
 
 @pytest.mark.integration

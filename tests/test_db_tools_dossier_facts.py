@@ -69,7 +69,8 @@ class FakeCursor:
         if "FROM teams;" in sql:
             self._rows = [(1, "CAR", "Carolina", "Panthers")]
         elif "FROM record_categories" in sql:
-            self._rows = [("season_rec_tds", "Receiving TDs in a season", "season", "player", "HIGH", 1)]
+            self._rows = [("season_rec_tds", "Receiving TDs in a season", "season", "player", "HIGH", "BOOK",
+                           "REGULAR")]
         elif "FROM players p" in sql:
             self._rows = [("Fernando Mendoza", "QB", "Cardinals")]
         else:
@@ -363,19 +364,22 @@ def test_a_same_name_pair_is_reported_when_the_recorded_rows_carry_player_ids():
 
 
 class RecordBookCursor(FakeCursor):
-    """A BOOK 2035 row of 67 and the league's 2036 row of 69, so the tool's own sections can be read."""
+    """A BOOK 2035 row of 67 and the league's 2036 row of 69, so the tool's own sections can be read. The tool reads
+    the raw tables (M-0965 F2: the views ranked the stored values, so a corrected BOOK row never reached it)."""
 
     def execute(self, sql, params=None):
         self.queries.append((sql, params))
+        rows = [("season_pass_tds", 67.0, "George Crawford", 2035, 1, "BOOK"),
+                ("season_pass_tds", 69.0, "George Crawford", 2036, 1, "LEAGUE")]
         if "FROM teams;" in sql:
             self._rows = [(1, "CAR", "Carolina", "Panthers")]
         elif "FROM record_categories" in sql:
-            self._rows = [("season_pass_tds", "Passing TDs in a season", "SEASON", "PLAYER", "HIGH", 1)]
-        elif "FROM league_records" in sql:
-            self._rows = [(69.0, "George Crawford", 2036, 1, "LEAGUE")]
-        elif "FROM league_record_entries" in sql:
-            self._rows = [(67.0, "George Crawford", 2035, 1, "BOOK"),
-                          (69.0, "George Crawford", 2036, 1, "LEAGUE")]
+            self._rows = [("season_pass_tds", "Passing TDs in a season", "SEASON", "PLAYER", "HIGH", "FULL",
+                           "REGULAR")]
+        elif "FROM league_record_entries" in sql and "WHERE category" in sql:
+            self._rows = rows
+        elif "FROM franchise_records" in sql and "WHERE category" in sql:
+            self._rows = rows
         else:
             self._rows = []
 
@@ -432,3 +436,38 @@ def test_one_record_book_response_ranks_and_lists_the_same_previous_record(monke
     assert card["nfl_all_time_record"][0]["source_conflict"]["book_previous_record"] == 67
     assert [(m["holder"], m["value"], m["rank"]) for m in card["nfl_all_time_top_10"]] == [
         ("George Crawford", 71, 1), ("George Crawford", 69, 2)]
+
+
+def test_record_book_franchise_section_lists_every_tied_holder(monkeypatch):
+    """M-0965 F2: `fetchone()` on `franchise_records_current` showed one holder of a tied record. The section is now
+    derived over the reconciled rows and carries every tied holder in `co_holders`."""
+    import engines.records_engine as records_engine
+    cur = RecordBookCursor()
+    monkeypatch.setattr(db_tools, "psycopg", type("P", (), {"connect": staticmethod(lambda *a, **k: FakeConn(cur))}))
+    monkeypatch.setattr(db_tools, "resolve_season", lambda season=0: 2036)
+    monkeypatch.setattr(db_tools, "_resolve_team_id", lambda cur, identifier: 1)
+    monkeypatch.setattr(records_engine, "evaluate", lambda cur, season: {"events": []})
+    monkeypatch.setattr(records_engine, "season_player_values",
+                        lambda cur, season: [("season_pass_tds", 1, 7, "George Crawford", 71.0),
+                                             ("season_pass_tds", 1, 9, "Second Holder", 71.0)]
+                        if season == 2035 else [])
+    monkeypatch.setattr(records_engine, "season_defense_values", lambda cur, season: [])
+    # a tied pair: the same reconciled value for two holders of the same team and category
+    cur.execute = lambda sql, params=None: None  # the branch below supplies the rows
+
+    class TiedCursor(RecordBookCursor):
+        def execute(self, sql, params=None):
+            super().execute(sql, params)
+            if "FROM franchise_records" in sql and "WHERE category" in sql:
+                self._rows = [("season_pass_tds", 67.0, "George Crawford", 2035, 1, "BOOK"),
+                              ("season_pass_tds", 71.0, "Second Holder", 2036, 1, "LEAGUE")]
+            elif "FROM franchise_records" in sql and "WHERE team_id" in sql:
+                self._rows = [("season_pass_tds", 67.0, "George Crawford", 2035, 1, "BOOK"),
+                              ("season_pass_tds", 71.0, "Second Holder", 2036, 1, "LEAGUE")]
+    cur = TiedCursor()
+    monkeypatch.setattr(db_tools, "psycopg", type("P", (), {"connect": staticmethod(lambda *a, **k: FakeConn(cur))}))
+    output = json.loads(get_record_book(category="season_pass_tds", team_identifier="CAR", season=2036))
+    [card] = output["categories"]
+    record = card["franchise_record"]
+    assert float(record["value"]) == 71
+    assert sorted(h["holder"] for h in record["co_holders"]) == ["George Crawford", "Second Holder"]

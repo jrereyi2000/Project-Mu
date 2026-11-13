@@ -2,14 +2,40 @@
 need no database; the endpoint tests only read the live one (skipped when Postgres is down) and write nothing.
 
 Run this file only (the Napper tests write to the live database): python3 -m unittest tests.test_history_api"""
+import json
 import unittest
+from contextlib import nullcontext
 
 import psycopg
 from psycopg.rows import dict_row
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from engines import records_engine as R
 from server import history_api as H
+
+
+def reconciled_franchise_best(conn_or_cursor, abbr, category=None):
+    """The best reconciled franchise mark per category from the raw tables, computed with the engine's helpers only
+    (independent of the endpoint's own derivation). Takes a connection or an open cursor."""
+    context = nullcontext(conn_or_cursor) if hasattr(conn_or_cursor, "fetchall") else conn_or_cursor.cursor()
+    with context as cur:
+        cur.execute("SELECT f.category, f.value, f.holder, f.season, f.source FROM franchise_records f "
+                    "JOIN teams t ON t.id = f.team_id WHERE t.abbreviation = %s;", (abbr,))
+        rows = cur.fetchall()
+        cur.execute("SELECT category, better FROM record_categories;")
+        better = dict(cur.fetchall())
+        lines = R.recorded_season_lines(cur, {r[3] for r in rows if r[4] == "BOOK"})
+    best = {}
+    for cat, value, holder, season, source in rows:
+        if category and cat != category:
+            continue
+        if source == "BOOK":
+            value, _ = R.reconcile_mark_value(cat, value, holder, season, lines, better.get(cat))
+        v = float(value)
+        low = better.get(cat) == "LOW"
+        best[cat] = (min if low else max)(best[cat], v) if cat in best else v
+    return best
 
 
 def mark(value, holder="A Player", season=2010, source="NFL", **kw):
@@ -153,6 +179,90 @@ class RecordedLineTest(unittest.TestCase):
         self.assertEqual(marks["season_pass_tds"][0]["recorded_conflict"]["same_name_players"], 2)
 
 
+class BookCursor:
+    """Answers `fetch_marks`' three reads with tuple rows and a `description` (it reads the raw tables, not views)."""
+
+    COLUMNS = {
+        "FROM league_record_entries;": ("category", "value", "holder", "player_id", "team_id", "season", "game_date",
+                                        "source"),
+        "FROM franchise_records;": ("category", "value", "holder", "player_id", "team_id", "season", "game_date",
+                                    "source"),
+        "FROM record_categories;": ("category", "scope", "coverage", "season_type", "better"),
+    }
+
+    def __init__(self, entries=(), franchise=(), categories=()):
+        self.tables = {"FROM league_record_entries;": list(entries), "FROM franchise_records;": list(franchise),
+                       "FROM record_categories;": list(categories)}
+        self.description, self._rows = [], []
+
+    def execute(self, sql, params=()):
+        for key, rows in self.tables.items():
+            if key in sql:
+                self._rows = rows
+                self.description = [type("Column", (), {"name": c})() for c in self.COLUMNS[key]]
+                return
+        self._rows, self.description = [], []
+
+    def fetchall(self):
+        return list(self._rows)
+
+
+class DerivedViewTest(unittest.TestCase):
+    """JR's Q4 (M-0965 F1): `franchise_records_current` and `league_records` are derived over the reconciled rows, so
+    one category gives one value per surface and a tied co-holder is never dropped.
+
+    Forward: BOOK 67, recorded 71, league 69. Reverse: BOOK 75, recorded 71, an older BOOK 73 with no recorded line."""
+
+    CATS = [("season_pass_tds", "SEASON", "FULL", "REGULAR", "HIGH"),
+            ("season_rec_tds", "SEASON", "FULL", "REGULAR", "HIGH")]
+    FORWARD_LINES = {("season_pass_tds", 2035): [(7, "George Crawford", 71.0)],
+                     ("season_rec_tds", 2035): [(8, "Trey'Mane Davis", 29.0)]}
+
+    def marks(self, entries, franchise, lines):
+        from unittest import mock
+        cur = BookCursor(entries=entries, franchise=franchise, categories=self.CATS)
+        with mock.patch.object(H, "recorded_season_lines", return_value=lines):
+            return H.fetch_marks(cur, {11: "CAR"}, {"season": 2036, "week": 1, "in_progress": False})
+
+    def test_forward_the_record_is_the_recorded_value(self):
+        entries = [("season_pass_tds", 67, "George Crawford", 7, 11, 2035, None, "BOOK"),
+                   ("season_pass_tds", 69, "George Crawford", 7, 11, 2036, None, "LEAGUE"),
+                   ("season_pass_tds", 55, "Peyton Manning", 1, 12, 2013, None, "NFL"),
+                   ("season_rec_tds", 27, "Trey'Mane Davis", 8, 11, 2035, None, "BOOK"),
+                   ("season_rec_tds", 29, "Trey'Mane Davis", 8, 11, 2036, None, "LEAGUE"),
+                   ("season_rec_tds", 23, "Randy Moss", 2, 1, 2007, None, "NFL")]
+        franchise = [r for r in entries if r[7] != "NFL"]
+        got_entries, got_franchise, current, holders = self.marks(entries, franchise, self.FORWARD_LINES)
+        self.assertEqual([(m["value"], m.get("book_value")) for m in got_entries["season_pass_tds"][:2]],
+                         [(71, 67), (69, None)])
+        self.assertEqual([(m["value"], m["season"]) for m in current["season_pass_tds"]], [(71, 2035)])
+        self.assertEqual([(m["value"], m["holder"], m["season"]) for m in holders["season_pass_tds"]],
+                         [(71, "George Crawford", 2035)])
+        card = H.build_category(cat(), got_entries["season_pass_tds"], got_franchise["season_pass_tds"],
+                                holders["season_pass_tds"], "all")
+        self.assertEqual([(m["value"], m["rank"]) for m in card["top10"]], [(71, 1), (69, 2), (55, 3)])
+        self.assertEqual([m["value"] for m in card["record"]], [71])
+        self.assertEqual((card["result"], card["previous_nfl_record"]["value"]), ("broke", 55))
+        self.assertEqual(sorted((m["value"], m["season"]) for m in holders["season_rec_tds"]), [(29, 2035), (29, 2036)])
+
+    def test_reverse_the_recorded_value_is_not_masked_by_the_book(self):
+        entries = [("season_pass_tds", 75, "George Crawford", 7, 11, 2035, None, "BOOK"),
+                   ("season_pass_tds", 73, "Old QB", 9, 11, 2030, None, "BOOK"),
+                   ("season_pass_tds", 69, "George Crawford", 7, 11, 2036, None, "LEAGUE"),
+                   ("season_pass_tds", 55, "Peyton Manning", 1, 12, 2013, None, "NFL")]
+        franchise = [r for r in entries if r[7] != "NFL"]
+        got_entries, got_franchise, current, holders = self.marks(entries, franchise, self.FORWARD_LINES)
+        self.assertEqual([(m["value"], m.get("book_value")) for m in got_franchise["season_pass_tds"][:2]],
+                         [(71, 75), (73, None)])
+        self.assertEqual([(m["value"], m["holder"], m["season"]) for m in current["season_pass_tds"]],
+                         [(73, "Old QB", 2030)])
+        self.assertEqual([(m["value"], m["holder"]) for m in holders["season_pass_tds"]], [(73, "Old QB")])
+        card = H.build_category(cat(), got_entries["season_pass_tds"], got_franchise["season_pass_tds"],
+                                holders["season_pass_tds"], "all")
+        self.assertEqual([m["value"] for m in card["record"]], [73])
+        self.assertEqual([(m["value"], m["rank"]) for m in card["top10"]], [(73, 1), (71, 2), (69, 3), (55, 4)])
+
+
 class AwardsTest(unittest.TestCase):
     def test_super_bowl_from_the_winners_side(self):
         g = {"id": 9, "home_team_id": 31, "away_team_id": 11, "home_score": 6, "away_score": 59}
@@ -263,18 +373,63 @@ class EndpointTest(unittest.TestCase):
         self.assertEqual(len(reg) + len(post), total)
         self.assertEqual(self.counts(), before)          # read-only
 
-    def test_ties_show_every_holder(self):
+    def test_a_records_mark_is_its_top_ranks_value(self):
+        """I1 (M-0965 F1): an all-time list card's `record` is the top 10's rank-1 set, ties included. The old test
+        compared the card to the raw `league_records` view, which dropped a BOOK row the line corrects and therefore
+        encoded the defect."""
         cards = {c["category"]: c for c in self.client.get("/api/records").json()["categories"]}
-        for category, n in self.query("SELECT category, count(*) FROM league_records GROUP BY 1;"):
-            if category in cards:
-                self.assertEqual(len(cards[category]["record"]), n, category)
+        for category, card in cards.items():
+            if card["basis"] != "nfl_list" or not card["top10"]:
+                continue
+            first = [(m["holder"], m["value"], m["season"]) for m in card["top10"] if m["rank"] == 1]
+            record = [(m["holder"], m["value"], m["season"]) for m in card["record"]]
+            self.assertEqual(sorted(record), sorted(first), category)
 
-    def test_franchise_matches_current_view(self):
+    def test_franchise_matches_the_reconciled_current(self):
+        """I2: every /franchise/CAR row is the best mark in the raw `franchise_records`, read through the holder's
+        recorded line (the view ranked the stored values, so a corrected BOOK row could not appear)."""
         data = self.client.get("/api/records/franchise/car").json()
         self.assertEqual(data["team"]["abbreviation"], "CAR")
-        want = self.query("SELECT count(*) FROM franchise_records_current fr JOIN teams t ON t.id = fr.team_id "
-                          "WHERE t.abbreviation = 'CAR' AND fr.season_type = 'REGULAR';")[0][0]
-        self.assertEqual(sum(len(r["record"]) for r in data["records"]), want)
+        best = reconciled_franchise_best(self.conn, "CAR")
+        self.assertGreater(len(data["records"]), 0)
+        for row in data["records"]:
+            values = {float(m["value"]) for m in row["record"]}
+            self.assertEqual(values, {best[row["category"]]}, row["category"])
+
+    def test_record_book_tool_matches_the_reconciled_franchise_record(self):
+        """I3: `get_record_book`'s franchise section is the same reconciled mark, every tied holder listed
+        (M-0965 F2: `fetchone()` dropped a co-holder)."""
+        from newsroom import db_tools as D
+        best = reconciled_franchise_best(self.conn, "CAR")
+        for category in ("season_pass_tds", "season_rec_tds"):
+            if category not in best:
+                continue
+            out = json.loads(D.get_record_book.func(category=category, team_identifier="CAR", season=2036))
+            [block] = [c for c in out["categories"] if c["category"] == category]
+            self.assertEqual(float(block["franchise_record"]["value"]), best[category])
+            values = {float(h["value"]) for h in block["franchise_record"]["co_holders"]}
+            self.assertEqual(values, {best[category]})
+
+    def test_social_desk_reads_the_reconciled_book(self):
+        """F4 (Q3): the desk's record book ranks the recorded value, so a corrected BOOK row cannot be posted as a
+        break against its own seeded number."""
+        from newsroom import social_desk as S
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM league_record_entries WHERE source = 'BOOK';")
+            if not cur.fetchone()[0]:
+                self.skipTest("no BOOK rows on this database")
+            book = S.load_record_book(cur, 2036)
+            cur.execute("SELECT category, better FROM record_categories;")
+            better = dict(cur.fetchall())
+            cur.execute("SELECT team_id, category, value, holder, season FROM franchise_records "
+                        "WHERE source = 'BOOK' AND season < 2036;")
+            rows = cur.fetchall()
+            self.assertTrue(rows)
+            lines = R.recorded_season_lines(cur, {r[4] for r in rows})
+            for team_id, category, value, holder, season in rows:
+                want, _conflict = R.reconcile_mark_value(category, value, holder, season, lines, better.get(category))
+                self.assertIn((float(want), holder, season), book["franchise"][(team_id, category)])
+                self.assertIn((float(want), holder, season), book["league"][category])
 
     def test_unknown_team_and_category(self):
         self.assertEqual(self.client.get("/api/records/franchise/zzz").status_code, 404)

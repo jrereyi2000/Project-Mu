@@ -291,6 +291,23 @@ def build_indexing_candidates(
     existing = fetch_existing_index(cur)
     candidates: List[Dict[str, Any]] = []
 
+    # A BOOK record row is indexed at its reconciled value (JR, 2026-11-12, M-0965 Q3/N3): the memory the writers
+    # search must not quote a record the league's own season line contradicts.
+    category_better, recorded_lines, loaded_seasons = {}, {}, set()
+
+    def reconcile_book_value(category, value, holder, row_season, source):
+        if source != "BOOK":
+            return value
+        from engines.records_engine import reconcile_mark_value, recorded_season_lines
+        if not category_better:
+            cur.execute("SELECT category, better FROM record_categories;")
+            category_better.update({r[0]: r[1] for r in cur.fetchall()})
+        if row_season not in loaded_seasons:
+            loaded_seasons.add(row_season)
+            recorded_lines.update(recorded_season_lines(cur, {row_season}))
+        return reconcile_mark_value(category, value, holder, row_season, recorded_lines,
+                                    category_better.get(category))[0]
+
     # 1. news_feed
     nf_sql = "SELECT id, season, week, team_id, headline, excerpt, content, persona, article_type, subject_player_id FROM news_feed"
     nf_params = []
@@ -362,6 +379,8 @@ def build_indexing_candidates(
             "id": r[0], "team_id": r[1], "category": r[2], "value": r[3],
             "holder": r[4], "player_id": r[5], "season": r[6], "source": r[7],
         }
+        row_dict["value"] = reconcile_book_value(row_dict["category"], row_dict["value"],
+                                                 row_dict["holder"], row_dict["season"], row_dict["source"])
         chunk, team_ids, player_ids, s, w = format_chunk("franchise_records", row_dict, team_mapping)
         key = ("franchise_records", row_dict["id"])
         if key not in existing or existing[key][0] != chunk or existing[key][1] != model:
@@ -390,6 +409,8 @@ def build_indexing_candidates(
             "id": r[0], "category": r[1], "value": r[2], "holder": r[3],
             "team_id": r[4], "player_id": r[5], "season": r[6], "source": r[7],
         }
+        row_dict["value"] = reconcile_book_value(row_dict["category"], row_dict["value"],
+                                                 row_dict["holder"], row_dict["season"], row_dict["source"])
         chunk, team_ids, player_ids, s, w = format_chunk("league_record_entries", row_dict, team_mapping)
         key = ("league_record_entries", row_dict["id"])
         if key not in existing or existing[key][0] != chunk or existing[key][1] != model:

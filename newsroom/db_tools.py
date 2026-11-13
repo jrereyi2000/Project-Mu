@@ -14,8 +14,8 @@ from engines import award_candidates as ac
 from engines import clutch_engine as clutch
 from engines.player_splits import (BLEND_GAMES, DIMENSIONS, MIN_GAMES, compute_splits, defense_groups,
                                    player_lines, stat_group, STATS as SPLIT_STATS)
-from engines.records_engine import (holder_season, rank as record_rank, reconcile_mark_value,
-                                    reconcile_recorded, recorded_season_lines)
+from engines.records_engine import (current_franchise, holder_season, league_holders, rank as record_rank,
+                                    reconcile_mark_value, reconcile_recorded, recorded_season_lines)
 import decimal
 import json
 import re
@@ -3123,6 +3123,24 @@ def _top_ten(rows, low):
     return [r for r in ranked if r["rank"] <= 10]
 
 
+def _franchise_record_out(rows, team_map, fmt_num):
+    """A franchise record as the writer tools report it: the newest holder's mark plus `co_holders`, every holder
+    tied at the value (M-0965 F2: `fetchone()` on `franchise_records_current` dropped a tied co-holder)."""
+    rows = sorted(rows, key=lambda r: (-(r["season"] or 0), str(r["holder"] or "")))
+    top = rows[0]
+    out = {"team": team_map.get(top["team_id"], {}).get("name"), "holder": top["holder"],
+           "value": fmt_num(top["value"]), "season": top["season"]}
+    if "book_value" in top:
+        out["book_value"] = fmt_num(top["book_value"])
+    if "source_conflict" in top:
+        out["source_conflict"] = top["source_conflict"]
+    out["co_holders"] = [{"holder": r["holder"], "value": fmt_num(r["value"]), "season": r["season"],
+                          **({"book_value": fmt_num(r["book_value"])} if "book_value" in r else {}),
+                          **({"source_conflict": r["source_conflict"]} if "source_conflict" in r else {})}
+                         for r in rows]
+    return out
+
+
 @tool
 def get_record_book(category: str = None, team_identifier: str = None, season: int = 0) -> str:
     """Query the all-time NFL record book and franchise records.
@@ -3141,9 +3159,11 @@ def get_record_book(category: str = None, team_identifier: str = None, season: i
                 team_map = {r[0]: {"abbr": r[1], "name": f"{r[2]} {r[3]}"} for r in cur.fetchall()}
 
                 # Load categories lookup
-                cur.execute("SELECT category, label, scope, subject, better FROM record_categories ORDER BY sort_order;")
+                cur.execute("SELECT category, label, scope, subject, better, coverage, "
+                            "COALESCE(season_type, 'REGULAR') FROM record_categories ORDER BY sort_order;")
                 cat_rows = cur.fetchall()
-                cat_lookup = {r[0]: {"label": r[1], "scope": r[2], "subject": r[3], "better": r[4]} for r in cat_rows}
+                cat_lookup = {r[0]: {"label": r[1], "scope": r[2], "subject": r[3], "better": r[4],
+                                     "coverage": r[5], "season_type": r[6]} for r in cat_rows}
 
                 matched_cats = []
                 if category:
@@ -3199,57 +3219,39 @@ def get_record_book(category: str = None, team_identifier: str = None, season: i
                         low = c_info["better"] == "LOW"
 
                         # Current NFL record holder(s) and the all-time list, both from the same corrected rows.
+                        # The tables, not the views: `franchise_records_current` / `league_records` rank the stored
+                        # values, so a BOOK row the recorded line corrects could not reach this section at all
+                        # (M-0965 F2). Both are derived in Python over the reconciled rows instead (Q4).
                         cur.execute("""
-                            SELECT value, holder, season, team_id, source
-                            FROM league_records
-                            WHERE category = %s;
-                        """, (c_key,))
-                        raw_records = cur.fetchall()
-                        cur.execute("""
-                            SELECT value, holder, season, team_id, source
+                            SELECT category, value, holder, season, team_id, source
                             FROM league_record_entries
                             WHERE category = %s;
                         """, (c_key,))
                         raw_entries = cur.fetchall()
-                        lines = lines_for({r[2] for r in raw_records + raw_entries if r[4] == "BOOK"})
-                        record_rows = [reconcile_book_row(r, c_info["better"], lines, c_key) for r in raw_records]
-                        entry_rows = _dedupe_book_rows([reconcile_book_row(r, c_info["better"], lines, c_key)
-                                                        for r in raw_entries])
-                        # The record holders are every row at the best recorded value, from the record view and
-                        # the list together: a BOOK row the line raises is the record even before --apply stores it.
-                        pool = _dedupe_book_rows(record_rows + entry_rows)
-                        nfl_records_list = []
-                        if pool:
-                            best = (min if low else max)(r["value"] for r in pool)
-                            nfl_records_list = [row_out(r) for r in pool if r["value"] == best]
+                        cur.execute("""
+                            SELECT category, value, holder, season, team_id, source
+                            FROM franchise_records
+                            WHERE category = %s;
+                        """, (c_key,))
+                        raw_franchise = cur.fetchall()
+                        lines = lines_for({r[3] for r in raw_entries + raw_franchise
+                                           if r[5] == "BOOK"})
+                        entry_rows = _dedupe_book_rows([dict(reconcile_book_row(r[1:], c_info["better"], lines, c_key),
+                                                            category=c_key) for r in raw_entries])
+                        franchise_rows = [dict(reconcile_book_row(r[1:], c_info["better"], lines, c_key),
+                                               category=c_key) for r in raw_franchise]
+                        current_rows = current_franchise(franchise_rows, {c_key: c_info["better"]})
+                        nfl_records_list = [row_out(r) for r in
+                                            league_holders(current_rows, entry_rows, cat_lookup)
+                                            if r["category"] == c_key]
                         top10_list = [dict(rank=r["rank"], **row_out(r, extra=())) for r in _top_ten(entry_rows, low)]
 
-                        # Franchise record if team requested
+                        # Franchise record if team requested: the team's best reconciled mark, every tied holder.
                         team_rec = None
                         if resolved_team_id:
-                            cur.execute("""
-                                SELECT value, holder, season, source
-                                FROM franchise_records_current
-                                WHERE team_id = %s AND category = %s;
-                            """, (resolved_team_id, c_key))
-                            frow = cur.fetchone()
-                            if frow:
-                                corrected, conflict = reconcile_mark_value(c_key, frow[0], frow[1], frow[2], lines,
-                                                                           c_info["better"])
-                                team_rec = {
-                                    "team": team_map.get(resolved_team_id, {}).get("name"),
-                                    "holder": frow[1],
-                                    "value": fmt_num(corrected),
-                                    "season": frow[2],
-                                }
-                                if conflict:
-                                    team_rec["book_value"] = fmt_num(frow[0])
-                                    team_rec["source_conflict"] = {
-                                        "previous_holder": f"{frow[1]} ({frow[2]})",
-                                        "book_previous_record": fmt_num(frow[0]),
-                                        "recorded_previous_record": _num(corrected),
-                                        "recorded_source": "season_stats / season_stat_lines",
-                                    }
+                            mine = [r for r in current_rows if r["team_id"] == resolved_team_id]
+                            if mine:
+                                team_rec = _franchise_record_out(mine, team_map, fmt_num)
 
                         categories_data.append({
                             "category": c_key,
@@ -3264,33 +3266,24 @@ def get_record_book(category: str = None, team_identifier: str = None, season: i
                 # 2. If team requested (and no single category or in addition)
                 elif resolved_team_id:
                     cur.execute("""
-                        SELECT category, label, value, holder, season, source
-                        FROM franchise_records_current
+                        SELECT category, value, holder, season, team_id, source
+                        FROM franchise_records
                         WHERE team_id = %s
                         ORDER BY category;
                     """, (resolved_team_id,))
                     raw_franchise = cur.fetchall()
-                    lines = lines_for({r[4] for r in raw_franchise if r[5] == "BOOK"})
+                    lines = lines_for({r[3] for r in raw_franchise if r[5] == "BOOK"})
+                    franchise_rows = [dict(reconcile_book_row(r[1:], cat_lookup.get(r[0], {}).get("better"), lines, r[0]),
+                                           category=r[0]) for r in raw_franchise]
+                    currents = current_franchise(franchise_rows, {c: v["better"] for c, v in cat_lookup.items()})
+                    by_category = {}
+                    for r in currents:
+                        by_category.setdefault(r["category"], []).append(r)
                     f_records = []
-                    for r in raw_franchise:
-                        cat_key = r[0]
-                        corrected, conflict = reconcile_mark_value(cat_key, r[2], r[3], r[4], lines,
-                                                                   cat_lookup.get(cat_key, {}).get("better"))
-                        record = {
-                            "category": cat_key,
-                            "label": r[1],
-                            "holder": r[3],
-                            "value": fmt_num(corrected),
-                            "season": r[4],
-                        }
-                        if conflict:
-                            record["book_value"] = fmt_num(r[2])
-                            record["source_conflict"] = {
-                                "previous_holder": f"{r[3]} ({r[4]})",
-                                "book_previous_record": fmt_num(r[2]),
-                                "recorded_previous_record": _num(corrected),
-                                "recorded_source": "season_stats / season_stat_lines",
-                            }
+                    for cat_key, rows in by_category.items():
+                        record = _franchise_record_out(rows, team_map, fmt_num)
+                        record["category"] = cat_key
+                        record["label"] = cat_lookup.get(cat_key, {}).get("label")
                         f_records.append(record)
                     output["team"] = team_map.get(resolved_team_id, {}).get("name")
                     output["franchise_records"] = f_records
@@ -3305,32 +3298,30 @@ def get_record_book(category: str = None, team_identifier: str = None, season: i
                     raw_entries = cur.fetchall()
                     cur.execute("""
                         SELECT fr.category, fr.value, fr.holder, fr.season, fr.team_id, fr.source
-                        FROM franchise_records_current fr
+                        FROM franchise_records fr
                         JOIN record_categories rc ON rc.category = fr.category
                         WHERE rc.scope = 'SEASON' AND rc.coverage = 'FULL'
                           AND COALESCE(rc.season_type, 'REGULAR') = 'REGULAR';
                     """)
                     raw_franchise = cur.fetchall()
                     lines = lines_for({r[3] for r in raw_entries + raw_franchise if r[5] == "BOOK"})
-                    pools = {}
-                    for r in raw_entries + raw_franchise:
-                        cat_key = r[0]
-                        if cat_key not in cat_lookup:
-                            continue
-                        pools.setdefault(cat_key, []).append(
-                            reconcile_book_row((r[1], r[2], r[3], r[4], r[5]), cat_lookup[cat_key]["better"],
-                                               lines, cat_key))
-                    all_nfl = []
-                    for cat_key in sorted(pools, key=lambda c: list(cat_lookup).index(c)):
-                        pool = _dedupe_book_rows(pools[cat_key])
-                        low = cat_lookup[cat_key]["better"] == "LOW"
-                        best = (min if low else max)(r["value"] for r in pool)
-                        for r in pool:
-                            if r["value"] == best:
-                                all_nfl.append({"category": cat_key, "label": cat_lookup[cat_key]["label"],
-                                                "value": fmt_num(r["value"]), "holder": r["holder"],
-                                                "season": r["season"],
-                                                "team": team_map.get(r["team_id"], {}).get("name") if r["team_id"] else None})
+                    entry_rows, franchise_rows = [], []
+                    for r in raw_entries:
+                        if r[0] in cat_lookup:
+                            entry_rows.append(dict(reconcile_book_row(r[1:], cat_lookup[r[0]]["better"], lines, r[0]),
+                                                   category=r[0]))
+                    for r in raw_franchise:
+                        if r[0] in cat_lookup:
+                            franchise_rows.append(dict(reconcile_book_row(r[1:], cat_lookup[r[0]]["better"], lines, r[0]),
+                                                       category=r[0]))
+                    current_rows = current_franchise(franchise_rows, {c: v["better"] for c, v in cat_lookup.items()})
+                    order = list(cat_lookup)
+                    holders = sorted(league_holders(current_rows, entry_rows, cat_lookup),
+                                     key=lambda r: order.index(r["category"]))
+                    all_nfl = [{"category": r["category"], "label": cat_lookup[r["category"]]["label"],
+                                "value": fmt_num(r["value"]), "holder": r["holder"], "season": r["season"],
+                                "team": team_map.get(r["team_id"], {}).get("name") if r["team_id"] else None}
+                               for r in holders]
                     output["nfl_all_time_records"] = all_nfl
 
                 # 4. Check for any records broken or tied this season
