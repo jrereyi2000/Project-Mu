@@ -6,8 +6,10 @@ import types
 import pytest
 
 from engines.inbox import InboxError, actors, store, voice
+from engines.inbox.kinds import gm_talk
 from engines.inbox.registry import ActResult
 from engines.llm_provider import GoText
+from engines.spoken import SPOKEN_RULE
 from tests.test_inbox_store import InboxDB, thread_row
 
 FACTS = {"player": "Bryce Young", "years": 3, "total": "$44.0M", "guaranteed": "$18.0M", "decision": "COUNTER"}
@@ -208,6 +210,43 @@ def test_no_relationship_lines_without_relationship_context(cur):
 def test_extra_json_keys_reach_compose(cur):
     r = voice.compose(cur, FakeKind(), gm_thread(cur), "ASK", FACTS, [], llm=FakeLLM(dict(GOOD, done=True)))
     assert r.data == {"done": True}
+
+
+# ---------------------------------------------------------------------------------- the spoken register ---
+
+def fact_sheet(prompt_text):
+    """The FACT SHEET JSON block a prompt carries."""
+    head = "FACT SHEET (JSON; the only facts you may state):\n"
+    start = prompt_text.index(head) + len(head)
+    return json.loads(prompt_text[start:prompt_text.index("\nWrite 1-4 sentences", start)])
+
+
+def test_the_prompt_carries_the_spoken_rule_once(cur):
+    """U4: a CONTRACT and a GM_TALK prompt both say how to name a person and say a pick, exactly once, before the
+    decision line."""
+    contract = voice.prompt(player_thread(cur), "COUNTER", FACTS, [], None, {"status": "missing"}, False,
+                            FakeKind())
+    assert contract.count(SPOKEN_RULE) == 1
+    assert contract.index(SPOKEN_RULE) < contract.index("What has been decided")
+    talk = voice.prompt(gm_thread(cur), "TALK", FACTS, [], None, {"status": "missing"}, False, gm_talk)
+    assert talk.count(SPOKEN_RULE) == 1
+    assert talk.index(SPOKEN_RULE) < talk.index("No decision is being made")
+
+
+def test_a_contract_prompts_sheet_still_carries_years_left(cur):
+    """U1 taught validate_rationale to read a contract thread's own `years_left`; U4 keeps it on the sheet."""
+    facts = dict(FACTS, years_left=1)
+    text = voice.prompt(player_thread(cur), "REJECTED", facts, [], None, {"status": "missing"}, False, FakeKind())
+    assert fact_sheet(text)["years_left"] == 1
+    ok, why = voice.check("This is the final year of your deal, so the guaranteed money is the whole conversation.",
+                          facts, "REJECTED", FakeKind())
+    assert ok, why
+
+
+def test_check_still_accepts_a_line_it_accepted_before():
+    """The spoken rule changed the prompt, not the fact check."""
+    ok, why = voice.check(GOOD["message"], FACTS, "COUNTER", FakeKind())
+    assert ok and why is None
 
 
 # ------------------------------------------------------------------------------------------------ one turn ---
