@@ -57,6 +57,29 @@ GAME_PLAYER_CATEGORIES = {
 }
 TEAM_CATEGORIES = ("season_team_wins", "season_team_points", "season_team_fewest_points_allowed")
 
+# Evidence mode only (`include_zero`, used by `recorded_season_lines`): a combined total is known only when every
+# part is recorded, so a NULL counter makes it unknown rather than 0. The event readers keep their COALESCE
+# expression, where a NULL part simply adds nothing.
+EVIDENCE_VALUES = {
+    "season_scrimmage_tds": "rush_tds + rec_tds",
+    "game_scrimmage_tds": "ps.rush_tds + ps.rec_tds",
+}
+
+
+def _evidence_value(categories, include_zero):
+    """The value expressions a reader selects: the NULL-safe totals of `EVIDENCE_VALUES` in evidence mode, else
+    the event readers' own expressions (key order kept, so a row's columns still line up with the categories)."""
+    if not include_zero:
+        return dict(categories)
+    return {cat: EVIDENCE_VALUES.get(cat, expr) for cat, expr in categories.items()}
+
+
+def _keeps_value(value, include_zero):
+    """Whether a reader reports this value. Evidence mode keeps every non-NULL value, a recorded 0 included, so
+    the book can tell an observed zero from a NULL (not listed) column; the event readers keep only a truthy
+    candidate value, exactly as before (F7)."""
+    return value is not None if include_zero else bool(value)
+
 
 def tidy_name(name):
     """Imported rosters sometimes store names in capitals; records use normal case."""
@@ -96,16 +119,21 @@ def recorded_season_lines(cur, seasons):
     (`season_*`, `rookie_season_*`) against the player's season total, and a `GAME` category (`game_*`,
     `rookie_game_*`) against his best single game of that season, never a season total forced onto a game record.
     One lookup fills both keys from the same rows. A category with no recorded source (the record book's game
-    defense categories, postseason rows) gets no line and keeps the book's value."""
+    defense categories, postseason rows) gets no line and keeps the book's value.
+
+    Evidence is read with `include_zero`: a listed line's non-NULL 0 is what the holder recorded (no value in that
+    category) and reconciles a seeded BOOK mark down to 0, while an absent row or a NULL column stays unknown and
+    leaves the book's value alone (F7, M-1040)."""
     lines = collections.defaultdict(list)
     for season in sorted({int(s) for s in seasons if s}):
-        for cat, _team_id, player_id, holder, value in (season_player_values(cur, season) +
-                                                        season_defense_values(cur, season)):
+        for cat, _team_id, player_id, holder, value in (season_player_values(cur, season, include_zero=True) +
+                                                        season_defense_values(cur, season, include_zero=True)):
             for key in (cat, f"rookie_{cat}"):
                 lines[(key, season)].append((player_id, holder, float(value)))
         # A game record is one game: keep each player's best game of the season for a game category.
         best = {}
-        for cat, _team_id, player_id, holder, value, _game_id, _week in game_player_values(cur, season):
+        for cat, _team_id, player_id, holder, value, _game_id, _week in game_player_values(
+                cur, season, include_zero=True):
             for key in (cat, f"rookie_{cat}"):
                 slot = (key, player_id if player_id is not None else str(holder or "").casefold())
                 if slot not in best or float(value) > best[slot][2]:
@@ -266,9 +294,14 @@ def load_book(cur, season):
             "corrections": corrections}
 
 
-def season_player_values(cur, season):
-    """[(category, team_id, player_id, holder, value)] from season_stats."""
-    cols = ", ".join(f"{expr} AS {cat}" for cat, expr in SEASON_PLAYER_CATEGORIES.items())
+def season_player_values(cur, season, include_zero=False):
+    """[(category, team_id, player_id, holder, value)] from season_stats.
+
+    `include_zero` is the record book's evidence mode (`recorded_season_lines`): a listed season line's non-NULL 0
+    is a recorded zero, not an unknown, so it is returned. Without it the reader keeps its event-candidate
+    semantics (a value only)."""
+    cols = ", ".join(f"{expr} AS {cat}"
+                     for cat, expr in _evidence_value(SEASON_PLAYER_CATEGORIES, include_zero).items())
     cur.execute(f"""
         SELECT ss.team_id, ss.player_id, COALESCE(p.full_name, ss.player_name), {cols}
         FROM season_stats ss LEFT JOIN players p ON p.id = ss.player_id
@@ -278,14 +311,15 @@ def season_player_values(cur, season):
     for row in cur.fetchall():
         team_id, player_id, name = row[0], row[1], tidy_name(row[2])
         for cat, value in zip(SEASON_PLAYER_CATEGORIES, row[3:]):
-            if value:
+            if _keeps_value(value, include_zero):
                 out.append((cat, team_id, player_id, name, float(value)))
     return out
 
 
-def season_defense_values(cur, season):
+def season_defense_values(cur, season, include_zero=False):
     """[(category, team_id, player_id, holder, value)] for defense and kicking from season_stat_lines. Only players
-    Madden lists in a category have a value there (NULL = not listed = unknown, so no entry)."""
+    Madden lists in a category have a value there (NULL = not listed = unknown, so no entry); with `include_zero`
+    a listed non-NULL 0 is returned as the recorded zero that it is (F7)."""
     cols = ", ".join(SEASON_DEFENSE_CATEGORIES.values())
     cur.execute(f"""
         SELECT team_id, player_id, COALESCE(full_name, player_name), {cols}
@@ -297,7 +331,7 @@ def season_defense_values(cur, season):
     for row in cur.fetchall():
         team_id, player_id, name = row[0], row[1], tidy_name(row[2])
         for cat, value in zip(SEASON_DEFENSE_CATEGORIES, row[3:]):
-            if value:
+            if _keeps_value(value, include_zero):
                 out.append((cat, team_id, player_id, name, float(value)))
     return out
 
@@ -319,10 +353,12 @@ def team_seasons(cur, season):
     return dict(rec)
 
 
-def game_player_values(cur, season):
+def game_player_values(cur, season, include_zero=False):
     """[(category, team_id, player_id, holder, value, game_id, week)] for regular-season games. Player names in
-    player_stats are abbreviated; the full name comes from the line's player_id."""
-    cols = ", ".join(f"{expr} AS {cat}" for cat, expr in GAME_PLAYER_CATEGORIES.items())
+    player_stats are abbreviated; the full name comes from the line's player_id. With `include_zero` every
+    non-NULL value is returned, so a game line's recorded 0 is evidence while a NULL stays unknown (F7)."""
+    cols = ", ".join(f"{expr} AS {cat}"
+                     for cat, expr in _evidence_value(GAME_PLAYER_CATEGORIES, include_zero).items())
     cur.execute(f"""
         SELECT ps.team_id, ps.player_id, COALESCE(m.full_name, ps.player_name), ps.game_id, g.week, {cols}
         FROM player_stats ps
@@ -335,7 +371,7 @@ def game_player_values(cur, season):
     for row in cur.fetchall():
         team_id, player_id, name, game_id, week = row[0], row[1], tidy_name(row[2]), row[3], row[4]
         for cat, value in zip(GAME_PLAYER_CATEGORIES, row[5:]):
-            if value:
+            if _keeps_value(value, include_zero):
                 out.append((cat, team_id, player_id, name, float(value), game_id, week))
     return out
 

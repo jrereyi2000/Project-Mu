@@ -397,9 +397,9 @@ def test_record_book_tool_flags_the_stale_row(monkeypatch):
     monkeypatch.setattr(db_tools, "_resolve_team_id", lambda cur, identifier: 1)
     monkeypatch.setattr(records_engine, "evaluate", lambda cur, season: {"events": [event]})
     monkeypatch.setattr(records_engine, "season_player_values",
-                        lambda cur, season: [("season_rec_tds", 1, 5, "Trey'Mane Davis", 29.0)]
+                        lambda cur, season, include_zero=False: [("season_rec_tds", 1, 5, "Trey'Mane Davis", 29.0)]
                         if season == 2035 else [])
-    monkeypatch.setattr(records_engine, "season_defense_values", lambda cur, season: [])
+    monkeypatch.setattr(records_engine, "season_defense_values", lambda cur, season, include_zero=False: [])
     output = json.loads(get_record_book(team_identifier="CAR", season=2036))
     [record] = output["records_set_this_season"]
     assert record["result"] == "tied"
@@ -422,9 +422,9 @@ def test_one_record_book_response_ranks_and_lists_the_same_previous_record(monke
     monkeypatch.setattr(db_tools, "resolve_season", lambda season=0: 2036)
     monkeypatch.setattr(records_engine, "evaluate", lambda cur, season: {"events": [event]})
     monkeypatch.setattr(records_engine, "season_player_values",
-                        lambda cur, season: [("season_pass_tds", 1, 7, "George Crawford", 71.0)]
+                        lambda cur, season, include_zero=False: [("season_pass_tds", 1, 7, "George Crawford", 71.0)]
                         if season == 2035 else [])
-    monkeypatch.setattr(records_engine, "season_defense_values", lambda cur, season: [])
+    monkeypatch.setattr(records_engine, "season_defense_values", lambda cur, season, include_zero=False: [])
     output = json.loads(get_record_book(category="season_pass_tds", season=2036))
     [card] = output["categories"]
     [record] = output["records_set_this_season"]
@@ -448,10 +448,10 @@ def test_record_book_franchise_section_lists_every_tied_holder(monkeypatch):
     monkeypatch.setattr(db_tools, "_resolve_team_id", lambda cur, identifier: 1)
     monkeypatch.setattr(records_engine, "evaluate", lambda cur, season: {"events": []})
     monkeypatch.setattr(records_engine, "season_player_values",
-                        lambda cur, season: [("season_pass_tds", 1, 7, "George Crawford", 71.0),
+                        lambda cur, season, include_zero=False: [("season_pass_tds", 1, 7, "George Crawford", 71.0),
                                              ("season_pass_tds", 1, 9, "Second Holder", 71.0)]
                         if season == 2035 else [])
-    monkeypatch.setattr(records_engine, "season_defense_values", lambda cur, season: [])
+    monkeypatch.setattr(records_engine, "season_defense_values", lambda cur, season, include_zero=False: [])
     # a tied pair: the same reconciled value for two holders of the same team and category
     cur.execute = lambda sql, params=None: None  # the branch below supplies the rows
 

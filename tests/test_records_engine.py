@@ -186,7 +186,7 @@ class RecordedLineOwnsTheRecordTests(unittest.TestCase):
         })
 
     def patches(self, current=69.0):
-        def season_values(_cur, season):
+        def season_values(_cur, season, include_zero=False):
             if season == 2035:
                 return [("season_pass_tds", 11, 7, "George Crawford", 71.0)]
             return [("season_pass_tds", 11, 7, "George Crawford", current)] if season == 2036 else []
@@ -244,7 +244,7 @@ class RecordedLineOwnsTheRecordTests(unittest.TestCase):
                                         "HIGH", "FULL", "REGULAR")],
             "FROM teams": [(11, "CAR", "Carolina", "Panthers")],
         })
-        davis = lambda _cur, season: [("season_rec_tds", 11, 7, "Trey'Mane Davis", 29.0)]
+        davis = lambda _cur, season, include_zero=False: [("season_rec_tds", 11, 7, "Trey'Mane Davis", 29.0)]
         with mock.patch.object(R, "season_player_values", side_effect=davis), \
                 mock.patch.object(R, "season_defense_values", return_value=[]), \
                 mock.patch.object(R, "team_seasons", return_value={}), \
@@ -260,6 +260,96 @@ class RecordedLineOwnsTheRecordTests(unittest.TestCase):
         cur = self.cursor(cumulative=[(7, "George Crawford", 11, 60.0, 69.0)])
         with values, defense:
             self.assertEqual(R.find_records_broken_in_week(cur, 2036, 5), [])
+
+
+class ZeroValuedEvidenceTests(unittest.TestCase):
+    """F7 (M-1040): a known recorded 0 is evidence and owns the mark; an absent line or a NULL column is unknown and
+    keeps the seeded BOOK value. The event readers keep their candidate-only semantics, so a zero never becomes a
+    record event."""
+
+    def cursor(self, table, rows):
+        """A cursor that answers the SELECT over `table` with `rows` and reports none for anything else."""
+        class TableCursor:
+            def __init__(self):
+                self.queries = []
+
+            def execute(self, sql, params=None):
+                self.queries.append((sql, params))
+                self._rows = rows if table in sql else []
+
+            def fetchall(self):
+                return list(self._rows)
+        return TableCursor()
+
+    def test_a_listed_season_zero_is_evidence_and_a_null_column_is_not(self):
+        # (team, player, name, pass_yards, pass_tds, rush_yards, rush_tds, receptions, rec_yards, rec_tds, scrimmage_tds)
+        row = (11, 7, "Zero Back", 0, None, 0, 0, 0, 0, 0, 0)
+        values = R.season_player_values(self.cursor("FROM season_stats", [row]), 2035, include_zero=True)
+        self.assertEqual(sorted(cat for cat, *_ in values),
+                         sorted(["season_pass_yards", "season_rush_yards", "season_rush_tds", "season_receptions",
+                                 "season_rec_yards", "season_rec_tds", "season_scrimmage_tds"]))
+        self.assertEqual({value for *_, value in values}, {0.0})
+        self.assertEqual(R.season_player_values(self.cursor("FROM season_stats", [row]), 2035), [])  # candidates only
+
+    def test_a_listed_game_zero_is_evidence_and_a_null_column_is_not(self):
+        # (team, player, name, game_id, week, pass_yards, pass_tds, rush_yards, rec_yards, receptions, scrimmage_tds,
+        #  rush_tds, rec_tds)
+        row = (11, 7, "Zero Back", 900, 4, 0, None, 0, 0, 0, 0, 0, 0)
+        values = R.game_player_values(self.cursor("FROM player_stats", [row]), 2035, include_zero=True)
+        self.assertEqual(sorted(cat for cat, *_ in values),
+                         sorted(set(R.GAME_PLAYER_CATEGORIES) - {"game_pass_tds"}))
+        self.assertEqual({v[4] for v in values}, {0.0})
+        self.assertTrue(all((v[5], v[6]) == (900, 4) for v in values))          # the game travels with the line
+        self.assertEqual(R.game_player_values(self.cursor("FROM player_stats", [row]), 2035), [])
+
+    def test_a_combined_total_is_known_only_when_every_part_is(self):
+        """Scrimmage TDs: evidence uses a plain sum (NULL when a part is unknown); the event reader keeps COALESCE."""
+        row = (11, 7, "Zero Back", 900, 4, 0, 0, 0, 0, 0, 0, 0, 0)
+        evidence = self.cursor("FROM player_stats", [row])
+        R.game_player_values(evidence, 2035, include_zero=True)
+        self.assertIn("ps.rush_tds + ps.rec_tds", evidence.queries[0][0])
+        events = self.cursor("FROM player_stats", [row])
+        R.game_player_values(events, 2035)
+        self.assertIn("COALESCE(ps.rush_tds, 0) + COALESCE(ps.rec_tds, 0)", events.queries[0][0])
+        season = self.cursor("FROM season_stats", [(11, 7, "Zero Back", 0, 0, 0, 0, 0, 0, 0, 0)])
+        R.season_player_values(season, 2035, include_zero=True)
+        self.assertIn("rush_tds + rec_tds", season.queries[0][0])
+
+    def test_a_listed_defense_or_kicking_zero_is_evidence_but_an_unlisted_category_is_not(self):
+        # (team, player, name, def_sacks, def_ints, def_tackles, def_tds, kick_fgm, kick_fg_long)
+        row = (11, 50, "Edge", 0, None, 40, 0, None, None)
+        values = {cat: value for cat, _t, _p, _h, value
+                  in R.season_defense_values(self.cursor("FROM season_stat_lines", [row]), 2035, include_zero=True)}
+        self.assertEqual(values, {"season_sacks": 0.0, "season_tackles": 40.0, "season_def_tds": 0.0})
+        self.assertEqual([cat for cat, *_ in R.season_defense_values(
+            self.cursor("FROM season_stat_lines", [row]), 2035)], ["season_tackles"])
+
+    def test_the_evidence_loader_keeps_a_zero_and_the_best_game_still_wins(self):
+        no_seasons = lambda _cur, _season, include_zero=False: []
+        with mock.patch.object(R, "season_player_values", no_seasons), \
+                mock.patch.object(R, "season_defense_values", no_seasons), \
+                mock.patch.object(R, "game_player_values",
+                                  lambda _cur, _season, include_zero=False:
+                                  [("game_rush_tds", 11, 7, "Zero Back", 0.0, 900, 1),
+                                   ("game_rush_tds", 11, 7, "Zero Back", 0.0, 901, 2)]):
+            lines = R.recorded_season_lines(None, {2035})
+        self.assertEqual(lines[("game_rush_tds", 2035)], [(7, "Zero Back", 0.0)])
+        self.assertEqual(lines[("rookie_game_rush_tds", 2035)], [(7, "Zero Back", 0.0)])
+        self.assertEqual(R.reconcile_mark_value("rookie_game_rush_tds", 3, "Zero Back", 2035, lines),
+                         (0.0, {"book_value": 3.0, "recorded_value": 0.0, "same_name_players": 1}))
+        with mock.patch.object(R, "season_player_values", no_seasons), \
+                mock.patch.object(R, "season_defense_values", no_seasons), \
+                mock.patch.object(R, "game_player_values",
+                                  lambda _cur, _season, include_zero=False:
+                                  [("game_rush_tds", 11, 7, "Zero Back", 0.0, 900, 1),
+                                   ("game_rush_tds", 11, 7, "Zero Back", 1.0, 901, 2)]):
+            lines = R.recorded_season_lines(None, {2035})
+        self.assertEqual(R.reconcile_mark_value("game_rush_tds", 3, "Zero Back", 2035, lines)[0], 1.0)
+        with mock.patch.object(R, "season_player_values", no_seasons), \
+                mock.patch.object(R, "season_defense_values", no_seasons), \
+                mock.patch.object(R, "game_player_values", lambda _cur, _season, include_zero=False: []):
+            lines = R.recorded_season_lines(None, {2035})
+        self.assertEqual(R.reconcile_mark_value("game_rush_tds", 3, "Zero Back", 2035, lines), (3, None))
 
 
 class RecordBookTests(unittest.TestCase):
@@ -522,6 +612,125 @@ class ApplyOnABookSeasonTest(unittest.TestCase):
     def league_rows(self, cur, table, season):
         cur.execute(f"SELECT count(*) FROM {table} WHERE source = 'LEAGUE' AND season = %s;", (season,))
         return {"n": cur.fetchone()[0]}
+
+
+@pytest.mark.integration
+class ZeroValuedEvidenceOnRealPostgresTests(unittest.TestCase):
+    """F7 (M-1040) on real Postgres, in one transaction that is rolled back.
+
+    A controlled fixture: a holder with a BOOK mark of 3, seventeen completed regular-season games and one game line
+    each. Seventeen listed 0s are evidence and reconcile the mark to 0; a single 1 makes the best game 1; no line or
+    a NULL counter leaves the book at 3. Season, rookie-season, defense and kicking follow the same rule, and the
+    #records page (`history_api.fetch_marks`) shows the reconciled zero."""
+
+    SEASON = 2099
+    HOLDER = "Zz Zero Evidence"
+    GAME_CATEGORY = "rookie_game_rush_tds"
+
+    def test_a_recorded_zero_owns_the_mark_and_an_unknown_line_does_not(self):
+        from server import history_api as H
+        with psycopg.connect(DatabaseHandler().db_conn_info) as conn:
+            cur = conn.cursor()
+            try:
+                cur.execute("SELECT id FROM teams ORDER BY id LIMIT 2;")
+                team_id, other_id = [r[0] for r in cur.fetchall()]
+                player_id = self.player(cur, self.HOLDER)
+                self.game_lines(cur, player_id, team_id, other_id)
+                self.book_row(cur, player_id, team_id)
+
+                lines = R.recorded_season_lines(cur, {self.SEASON})
+                self.assertEqual(R.reconcile_mark_value(self.GAME_CATEGORY, 3, self.HOLDER, self.SEASON, lines),
+                                 (0.0, {"book_value": 3.0, "recorded_value": 0.0, "same_name_players": 1}))
+
+                # The page ranks the same zero, next to the book's 3.
+                cur.execute("SELECT id, abbreviation FROM teams;")
+                abbrs = dict(cur.fetchall())
+                entries, _franchise, _current, _holders = H.fetch_marks(
+                    cur, abbrs, {"season": self.SEASON, "week": 1, "in_progress": False})
+                [mark] = [m for m in entries[self.GAME_CATEGORY] if m["season"] == self.SEASON]
+                self.assertEqual((mark["value"], mark["book_value"]), (0, 3))
+                self.assertEqual(mark["recorded_conflict"],
+                                 {"book_value": 3, "recorded_value": 0,
+                                  "source": "season_stats / season_stat_lines"})
+
+                # One game with a rushing TD is the best game; the season's seventeen zeros are not summed.
+                cur.execute("UPDATE player_stats SET rush_tds = 1 WHERE player_id = %s AND game_id = ("
+                            "SELECT min(game_id) FROM player_stats WHERE player_id = %s);", (player_id, player_id))
+                lines = R.recorded_season_lines(cur, {self.SEASON})
+                self.assertEqual(R.reconcile_mark_value(self.GAME_CATEGORY, 3, self.HOLDER, self.SEASON, lines)[0],
+                                 1.0)
+
+                # A NULL counter is not listed: unknown, so the book keeps its value.
+                cur.execute("UPDATE player_stats SET rush_tds = NULL WHERE player_id = %s;", (player_id,))
+                lines = R.recorded_season_lines(cur, {self.SEASON})
+                self.assertEqual(R.reconcile_mark_value(self.GAME_CATEGORY, 3, self.HOLDER, self.SEASON, lines),
+                                 (3, None))
+
+                # No game line at all is just as unknown.
+                cur.execute("DELETE FROM player_stats WHERE player_id = %s;", (player_id,))
+                lines = R.recorded_season_lines(cur, {self.SEASON})
+                self.assertEqual(R.reconcile_mark_value(self.GAME_CATEGORY, 3, self.HOLDER, self.SEASON, lines),
+                                 (3, None))
+
+                # Season and rookie-season: a listed 0 owns both keys; a NULL column is unknown.
+                cur.execute("INSERT INTO season_stats (season, player_name, player_id, team_id, position, rush_tds) "
+                            "VALUES (%s, %s, %s, %s, 'HB', 0);", (self.SEASON, "Z. Evidence", player_id, team_id))
+                lines = R.recorded_season_lines(cur, {self.SEASON})
+                for cat in ("season_rush_tds", "rookie_season_rush_tds"):
+                    self.assertEqual(R.reconcile_mark_value(cat, 3, self.HOLDER, self.SEASON, lines)[0], 0.0, cat)
+                cur.execute("UPDATE season_stats SET rush_tds = NULL WHERE player_id = %s;", (player_id,))
+                lines = R.recorded_season_lines(cur, {self.SEASON})
+                for cat in ("season_rush_tds", "rookie_season_rush_tds"):
+                    self.assertEqual(R.reconcile_mark_value(cat, 3, self.HOLDER, self.SEASON, lines), (3, None), cat)
+
+                # Defense and kicking: the category's qualifying source row is listed, its 0 is evidence; an
+                # unlisted column (no INT, no longest field goal) stays unknown, and so does an unlisted player.
+                self.listed_season(cur, player_id, team_id)
+                defender = self.player(cur, "Zz Zero Defender")
+                cur.execute("INSERT INTO player_seasons (player_id, season, team_id, position) "
+                            "VALUES (%s, %s, %s, 'EDGE');", (defender, self.SEASON, team_id))
+                cur.execute("INSERT INTO season_stat_defense (season, player_id, team_id, position, tackles, sacks, "
+                            "ints, tds) VALUES (%s, %s, %s, 'EDGE', 40, 0, NULL, 0);",
+                            (self.SEASON, defender, team_id))
+                cur.execute("INSERT INTO season_stat_kicking (season, player_id, team_id, position, fga, fgm, "
+                            "fg_long) VALUES (%s, %s, %s, 'K', 30, 0, NULL);",
+                            (self.SEASON, defender, team_id))
+                lines = R.recorded_season_lines(cur, {self.SEASON})
+                for cat in ("season_sacks", "season_def_tds", "season_fgm"):
+                    self.assertEqual(R.reconcile_mark_value(cat, 3, "Zz Zero Defender", self.SEASON, lines)[0], 0.0,
+                                     cat)
+                for cat in ("season_def_interceptions", "season_fg_long"):
+                    self.assertEqual(R.reconcile_mark_value(cat, 3, "Zz Zero Defender", self.SEASON, lines), (3, None),
+                                     cat)
+                self.assertEqual(R.reconcile_mark_value("season_sacks", 3, self.HOLDER, self.SEASON, lines), (3, None),
+                                 "a player with no defense row is unknown, not zero")
+            finally:
+                conn.rollback()
+
+    def player(self, cur, full_name):
+        cur.execute("INSERT INTO players (player_name, full_name) VALUES (%s, %s) RETURNING id;",
+                    (full_name, full_name))
+        return cur.fetchone()[0]
+
+    def game_lines(self, cur, player_id, team_id, other_id):
+        """Seventeen completed regular-season games (weeks 1-17) and one all-zero game line for the player."""
+        for week in range(1, 18):
+            cur.execute("INSERT INTO games (season, week, home_team_id, away_team_id, home_score, away_score, "
+                        "status, game_type) VALUES (%s, %s, %s, %s, 20, 17, 'COMPLETED', 'REGULAR_SEASON') "
+                        "RETURNING id;", (self.SEASON, week, team_id, other_id))
+            game_id = cur.fetchone()[0]
+            cur.execute("INSERT INTO player_stats (game_id, player_name, player_id, team_id, position, rush_tds) "
+                        "VALUES (%s, 'Z. Evidence', %s, %s, 'HB', 0);", (game_id, player_id, team_id))
+
+    def book_row(self, cur, player_id, team_id):
+        cur.execute("INSERT INTO league_record_entries (category, value, holder, team_id, player_id, season, source) "
+                    "VALUES (%s, 3, %s, %s, %s, %s, 'BOOK');",
+                    (self.GAME_CATEGORY, self.HOLDER, team_id, player_id, self.SEASON))
+
+    def listed_season(self, cur, player_id, team_id):
+        """The `player_seasons` row `season_stat_lines` needs to join a listed player's season line."""
+        cur.execute("INSERT INTO player_seasons (player_id, season, team_id, position) VALUES (%s, %s, %s, 'HB');",
+                    (player_id, self.SEASON, team_id))
 
 
 if __name__ == "__main__":
