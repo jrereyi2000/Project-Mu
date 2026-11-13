@@ -1,6 +1,11 @@
 # Project Mu: Voice Register and Fact Gate Plan
 
-**Status:** approved by JR (2026-11-13); building, wave 1 of 2.
+**Status:** approved by JR (2026-11-13); building, wave 1 of 2 done.
+**As built (wave 1):** U1 adds two things the plan did not spell out — the person matcher only counts a match
+written with a capital letter, so the modal "will" is not a player named Will (R2), and `on_sheet_players`
+tolerates an assets-less contract sheet. U2 also replaced `COACH_NON_ANSWER` ("We'll look at the tape on that
+one.") with a non-answer carrying no echo phrase, because the fallback line would otherwise have re-taught the
+phrase on every model failure.
 **Builds on:** PROJECT_SPEC §7.14 (press conferences), §2.17 (`gm_writer`, `gm_rationale`, `gm_negotiation`), §2.21b (front-office inbox), [`AGENT_LIVELINESS_BRAINSTORM.md`](../reference/AGENT_LIVELINESS_BRAINSTORM.md) §5.1 (E1/E2, run 2026-11-13), [`GM_TALK_VOICE_PLAN.md`](../done/GM_TALK_VOICE_PLAN.md), [`PRESS_CONFERENCE_PLAN.md`](../done/PRESS_CONFERENCE_PLAN.md), [`AGENT_WIRE_VOICE_PLAN.md`](../done/AGENT_WIRE_VOICE_PLAN.md) (the stock-phrase method this copies).
 
 **Goal:** make the people JR talks to stop sounding like a database read aloud, and stop the fact gate
@@ -311,3 +316,5 @@ No path appears twice.
 
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
+| U2 coach de-stock | 1 | `u2-coach-echo` | `.claude/worktrees/u2-coach-echo` | merged; 62 tests pass; one follow-up asked for and done (`COACH_NON_ANSWER` also carried "look at the tape") | `e189326f` |
+| U1 fact gate | 1 | `u1-fact-gate` | `.claude/worktrees/u1-fact-gate` | merged; 57 tests pass; the five positives proved red on the parent; one follow-up for the lowercase-name guard | `839c190d` |
