@@ -822,7 +822,8 @@ def step_personality_evolution(snapshot_path, save_season, dsn=None, log_fn=log,
     plan's candidates join as source DEVELOPMENT only when development_learning is on too
     (development_evolution_candidates). Skipped (with a
     logged reason) when the evolution tables aren't migrated or the league has no lifecycle universe. Writes the
-    season report under verify_output/ and, when applied, notifies "Mu: N personality changes in <season>". Never
+    season report under verify_output/ and a report-only counts row in personality_shadow_summaries (P5 §2.2a;
+    counts only, never decision state), and, when applied, notifies "Mu: N personality changes in <season>". Never
     fails the ingest: an error is logged, notified and recorded as a FAILED run."""
     mode, why = feature_gate("evolution", EVOLUTION_ENV, modes)
     if mode == "off":
@@ -861,6 +862,9 @@ def step_personality_evolution(snapshot_path, save_season, dsn=None, log_fn=log,
         else:
             conn.commit()
         path = er.write_report(report, er.report_path(universe, season))
+        from personality import shadow_summary
+        shadow_summary.record(conn, "evolution", universe, season, mode,
+                              {"status": report["status"], "counts": report.get("counts") or {}}, report_path=path)
         changes = report["counts"].get("applied", 0) if report["status"] == "applied" else 0
         log_fn(f"Personality evolution {season} ({mode}): {report['status']} ({changes} changes); report {path}")
         if report["status"] == "applied":
@@ -911,9 +915,9 @@ def step_focus_refresh(snapshot_path, save_season, dsn=None, log_fn=log, connect
     evolution and before the league office and trade-request steps. Its own connection and transaction; runs by the
     switchboard `modes` (feature_gate: the MU_FOCUS_REFRESH kill switch wins): shadow runs the season as a dry run
     (report only), active applies it. Skipped (with a logged reason) when the persona_focus tables aren't migrated
-    or the league has no lifecycle universe. Writes the season report under verify_output/ and, when applied,
-    notifies "Mu: N focus refreshes in <season>". Never fails the ingest: an error is logged, notified and recorded
-    as a FAILED run."""
+    or the league has no lifecycle universe. Writes the season report under verify_output/ and a report-only counts
+    row in personality_shadow_summaries (P5 §2.2a), and, when applied, notifies "Mu: N focus refreshes in <season>".
+    Never fails the ingest: an error is logged, notified and recorded as a FAILED run."""
     mode, why = feature_gate("focus_refresh", FOCUS_ENV, modes)
     if mode == "off":
         log_fn(f"Focus refresh off ({why}).")
@@ -950,6 +954,9 @@ def step_focus_refresh(snapshot_path, save_season, dsn=None, log_fn=log, connect
         else:
             conn.commit()
         path = fr.write_report(report, fr.report_path(universe, season))
+        from personality import shadow_summary
+        shadow_summary.record(conn, "focus_refresh", universe, season, mode,
+                              {"status": report["status"], "counts": report.get("counts") or {}}, report_path=path)
         changes = report["counts"].get("replaced", 0) if report["status"] == "applied" else 0
         log_fn(f"Focus refresh {season} ({mode}): {report['status']} ({changes} refreshed); report {path}")
         if report["status"] == "applied":
@@ -1127,8 +1134,9 @@ def step_trade_requests(snapshot_path, save_season, dsn=None, log_fn=log, connec
     evolution steps, when the switchboard's trade_requests feature is not off (MU_TRADE_REQUESTS=off is the kill
     switch). Its own connection and transaction. shadow writes the decisions to a report under
     verify_output/personality_trade_requests/ and persists nothing; active persists through the trade-requests
-    store. Skipped (with a logged reason) when the tables aren't migrated or the league has no lifecycle universe.
-    Never fails the ingest."""
+    store. Either mode then records this tick's counts in personality_shadow_summaries (P5 §2.2a; one row per
+    season, ticks merged). Skipped (with a logged reason) when the tables aren't migrated or the league has no
+    lifecycle universe. Never fails the ingest."""
     mode, why = feature_gate("trade_requests", TRADE_REQUESTS_ENV, modes)
     if mode == "off":
         log_fn(f"Trade requests off ({why}).")
@@ -1175,6 +1183,9 @@ def step_trade_requests(snapshot_path, save_season, dsn=None, log_fn=log, connec
             with open(path, "w") as fh:
                 json.dump(result, fh, indent=1, sort_keys=True, default=str)
             out["report"] = path
+        from personality import shadow_summary
+        shadow_summary.record(conn, "trade_requests", universe["universe_id"], season, mode,
+                              result.get("counts") or {}, report_path=out.get("report"), tick=tick)
         log_fn(f"Trade requests {season}:{tick} ({mode}): {out['counts']}")
         return out
     except Exception as e:  # noqa: BLE001 - never fatal to the ingest
