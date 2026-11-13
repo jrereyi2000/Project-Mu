@@ -36,15 +36,14 @@ source of truth: the row's own text is the record.
 
 | ID | St | Owner | Blocker / next step |
 |---|---|---|---|
-| P1-11 | ◐ | `p1-11-scout-receipt` → JR | The session writes the `staff:scout` receipt and the preview manifest (steps 1–2); **JR reviews and runs the `apply`** (step 3) — the write to the franchise DB is his. Directors stay inert until that batch is applied. |
+| P1-11 | ◐ | **JR** | Receipt, preview manifest (`54e85384…`, valid) and `review.json` are prepared and proved on a throwaway copy (`p1-11-scout-receipt`, M-0997); **JR runs the `apply`** and then the scouting step. P5-03 owns the player/class receipts. |
 | P3-03 | ◐ | — | Real career-length table done; comparing Mu's output needs a P5 shadow season. |
 | P3-05 | ☐ | — | Needs P3-03 and a shadow season; it cannot start on P3-08's close (needs P3-03). |
 | P3-07 | ◐ | — | Reader built and every audit finding closed; the open done-when is a shadow season's own report. |
-| P3-08 | ◐ | `p3-08-remeasure` → JR | The replay is deterministic now (`a9ba5a1e`/`d6ce55fd`); the session re-measures weeks 4–8 (LLM off and on, determinism proven) and records it. **`TALK_STALL` is JR's call on those numbers.** Carry the caveat: `madden_2036`'s 2036 runs a different progression, so it measures the trade-flow share, not a progression verdict. |
+| P3-08 | ◐ | **JR** | Re-measured and deterministic: **25 talks / 10 AGREED / 15 STALLED / 60.0%**, identical LLM-on and `--no-llm`, recorded at `5f788c46`+`41b34920`. **`TALK_STALL` is JR's call on 60.0%** (still 0.64 in code). The caveat stands: `madden_2036`'s 2036 runs a different progression, so this is the trade-flow share, not a progression verdict. |
 | P4-01 | ◐ | — | Measured: `Mu Base` **fails** the gate (score 0.210, `RB.rec_yards.p50` 2.22). The row's own done-when holds; it is the P4 go/no-go. |
 | P4-02 | ☐ | — | Moot: the pass path is not taken because P4-01 failed. Record "Sabos not used as-is" when P4-06 concludes. |
-| P4-03 | ☐ | `p4-03-ebx` (PC) | `MmcHarness.exe info` → `ebx_readable` / `key_source`; never find or download a key. |
-| P4-04 | ☐ | `p4-03-ebx` (PC) | The decisive probe: does `ebx-dump` return the **installed Sabos** values or vanilla? `space.json` and JR's review follow it. |
+| P4-04 | ☐ | **JR** | The probe answered **vanilla**: `ebx-dump` reads the game's own `Data\`, never the pack's 4.3 GB runtime tree, so the running Sabos values of the 159 assets it replaces are unreadable by the harness. Three routes — read the 159 once in MMC Editor with FranchiseMod1.3 applied (**recommended**), tune only the 31 assets Sabos leaves alone (too thin), or re-author from vanilla (needs a new baseline). `space.json` follows that choice. |
 | P4-05 | ☐ | — (PC) | After P4-04: two baseline seasons on the same clone for the noise floor. |
 | P4-06 | ☐ | — (PC) | The `/tune supersim` loop, only if P4-04 produced a space; 20–30 min an iteration. |
 | P4-07 | ☐ | — (PC) | Install accepted deltas into `Mu Base`, only if P4-06 ran. |
@@ -62,12 +61,12 @@ source of truth: the row's own text is the record.
 | P8-09 | ☑ | — | Closed 2026-11-12 by `p8-09-presser`: `No comment` and `That's all, thanks` pressed on a fresh scratch franchise (report §9), all 8 steps now exercised. Open follow-ups are findings, not the row: the wakeup flag (`server/press_api.py:110`) and T3 (no way back to a published presser, `PRESSER_HISTORY_PLAN`). |
 | P8-10 | ☑ | — | Closed 2026-11-12 by `p8-09-presser`: the 409 exercised on a scratch copy (report §9.7) — duplicate `POST /inbox` returns 409 and the page says "A talk with ARI's GM is already open" with the inbox link. **New findings for a builder:** inbox calls never reach `llm_usage` (`GeminiText` meter never flushed), and the GM's opening line fell back to its template past the 4.0 s budget (handed to `p8-16-live-feel`). |
 | P8-11 | ◐ | `p8-11-table-h1` | The header breakpoint and tab bar are fixed (UI plan). Open: the Game Center's 753 px `gc-table` scrolls the page sideways at 820/768 px (found by `p8-ui-lows`), JR's article H1 decision (`--fs-104`), then the eleven-width re-measure before it ticks. |
-| P8-12 | ◐ | `p4-03-ebx` (re-run) + auditor | Cold-boot and READY fixes landed (`af41950c`); a live re-run confirms them. `audit-q2` reported the build OPEN at `7a34c8aa`; the fixed sha needs a recheck. |
+| P8-12 | ◐ | — (PC) + auditor | Cold-boot is **CLOSED live** on `af41950c` (stock CLI, `--to pregame`, `handback: false`); the kickoff half is **open** — the READY row's selection box is unreadable and `navigate.highlight()` presses blind, so it needs a builder for the guard/fallback plus one PC run. The `boot-game` build still owes its first audit. |
 | P8-13 | ☐ | JR + PC/Modding | Codex's state is now in the row (G0/G1/G2 verified, R3 native away-conference, v0.41 halftime closing transitions, v0.42/v0.43 overlays built and unrun). What is left is halftime acceptance in one process, night media, source reconciliation, logos/music, the same-session matrix and closing the stack into one package — Modding harness and PC, and JR's call on when. |
 | P8-14 | ◐ | — (PC) | Crash-free 2026 season measured; the `Mu Tune` fold-in is P4-05, and the broken/older-mod list stays open. |
 | P8-15 | ☐ | JR (decided) | Decided post-2034; recorded, no work now. |
 | P8-16 | ◐ | `p8-16-live-feel` | Live feel passed on the inbox and presser; this session measures the **GM-negotiation** feel end to end on a scratch franchise and re-confirms the rest at no extra cast. |
-| P8-17 | ☐ | `p8-17-media-hang` | The media stage ran 12 min with no log progress and no model calls after the league office; root cause and the heartbeat/timeout fix are in hand. Live confirmation follows a real week. |
+| P8-17 | ◐ | — (PC) | Root cause found and fixed (`d1fe9387`: stage log + 60 s heartbeat, bounded media calls/connects/lock waits). What is left is the **live timed re-run** of `watch_save --once`, which needs the PC and a real week — the heartbeat names the stage if it stalls again. |
 | P9-01…P9-04 | ☐ | — | After P7 starts the live franchise. |
 
 **Audit follow-ups in a builder's hands (not numbered rows).** Records **M-0965** F1/F2/F3(a)+N1/F4/N3/F6
