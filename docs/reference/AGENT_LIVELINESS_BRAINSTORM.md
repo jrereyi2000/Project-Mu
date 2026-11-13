@@ -258,7 +258,8 @@ memory does not work through the fact gate as it stands.**
 
 1. **Latency decides E2 before quality does.** Muse Spark's p95 is **33.2 s** and GLM-5.3's **13.2 s**
    against the **10 s** inbox budget; only `glm-5.3-flash` fits (3.75 s). The extra time is thinking tokens
-   (22,668 and 9,997 on the coach turns, ~0 on the flash).
+   (22,668 and 9,997 on the coach turns, ~0 on the flash). And it was not close on the read either:
+   blind, JR gave the production model **7 of 12 firsts** against the flagship's 3.
 2. **On the presser the flagship costs 43× per call** — $0.146 vs $0.0034 for the same twelve prompts —
    because the coach prompt is 33k–36k tokens.
 3. **Memory moved one thing: callbacks.** Six cases, one call an arm: **0 explicit callbacks as built, 1
@@ -374,9 +375,30 @@ device. Two caveats matter more than the score:
 - The one inbox failure the flash and the flagship share (`inbox_lb_reject`) is the contract-gate defect in
   §5.1.6, not the model: Muse passes it because it never used the phrase "final year".
 
-**What E2 settles:** buying a bigger model for the interactive sites does not work as posed — not on
-latency, and on the press site not on price either. **What it does not settle:** whether the flagship *reads*
-better, which is JR's blind read of `packet_e2.md` (12 cases, three shuffled versions each).
+**JR's blind read** (twelve cases, three shuffled versions each, key withheld until he had picked all
+twelve):
+
+| Model | Firsts | Points (3 / 1 / 1) |
+|---|---|---|
+| `glm-5.3-flash` (production) | **7** | **26** |
+| `glm-5.3` (flagship) | 3 | 18 |
+| `muse-spark-1.3-contributor` | 2 | 16 |
+
+**The production model wins its own comparison.** It took seven of twelve firsts, and the split by surface
+is sharper than the total: **inbox 7–2–0 to the flash**, **coach answers 2–1–0 to Muse** (three cases, so
+that half is a hint, not a result — and the flash's answers were the shortest of the three).
+
+**Two of his twelve winners are versions the gate would throw away, and both losses are checker defects,
+not model errors.** His LB-rejection pick is the flagship's *"I'm in my final year…"* — killed by the
+`final year` defect below; his Macdonald pick is the flagship's *"311 in the air but only 91 on the ground"*
+— killed by the stat-subject defect. Ten of the twelve picks pass the gate; the two that do not are the two
+places where the prose and the checker disagree about a true fact. **The gate and the writer are arguing,
+and the gate is winning.**
+
+**What E2 settles:** buying a bigger model for the interactive sites does not work as posed — not on latency,
+not on the press site on price, and **not on JR's read either**. **What it does not settle:** the presser
+half (three coach answers, where Muse and the flagship both beat the flash and where the sample is too small
+to act on).
 
 #### 5.1.5 The gate is now the top lever, and it has five defects
 
@@ -398,22 +420,26 @@ a vague one. They matter more than the model or the history block:
 
 #### 5.1.6 What to do next, in order
 
-1. **JR reads `packet_e1.md` and `packet_e2.md`** (keys in `KEY_e1.json` / `KEY_e2.json`, withheld until
-   both reads are done). That is the only part of E1/E2 left.
-2. **Fix the five gate defects** (§5.1.5) as one builder batch. Until they are fixed, neither a memory
-   feature nor a model change can show up in output — the gate eats the difference.
-3. **Drop lever 5 as posed** and re-file it as "flagship on the inbox *if* a latency fix lands first"
-   (streaming or a typed cue does not shorten a 13 s wait). On the presser it is 9–16× the price for no
-   demonstrated gain.
-4. **Lever 1 stays the plan, with a shape change**: the first unit is a *history → sheet-key adapter* (the
-   facts the gate reads: player lines, asset entries), not a prompt block. The prompt block alone produced a
-   callback in one case of six and no template-share change.
+1. **Fix the five gate defects** (§5.1.5) as one builder batch, before any counterpart-memory or model
+   work. Until they are fixed neither lever can show up in output — E1's history block and E2's flagship
+   both lost to the checker, and JR's two favourite lines of twelve are lines it would delete.
+2. **Drop lever 5 as posed.** The flagship lost JR's read (3 firsts to the flash's 7) as well as the clock
+   (p95 13.2 s) and the price ($82–164/month at full press volume). The one thread left is the presser:
+   Muse and the flagship both beat the flash on three coach answers — worth a proper E3-sized read on
+   answer turns, not a routing change.
+3. **Lever 1 stays the plan, with a shape change**: the first unit is a *history → sheet-key adapter* (the
+   facts the gate actually reads: player lines, asset entries), not a prompt block. The prompt block alone
+   produced one callback in six cases — but it won all three GM cases, so the direction is right and the
+   plumbing is what is missing.
+4. **A voice re-read of the GM arm needs authored cards** (§5.1.2); today those cases speak from
+   `template_card` tics. That is E3's work and it is the cheapest way to make any of this measurable as
+   voice rather than substance.
 
 #### 5.1.7 Where everything is
 
 - Blind packets: `verify_output/liveliness_e1e2/packet_e1.md` (six cases, two shuffled versions) and
-  `packet_e2.md` (twelve cases, three shuffled versions); keys `KEY_e1.json`, `KEY_e2.json` — **open only
-  after the reads**.
+  `packet_e2.md` (twelve cases, three shuffled versions); their `KEY_*.json` files. Both reads are done and
+  recorded above; the keys are now only provenance.
 - Raw call records (prompts, tokens, latency, gate verdicts, the two generated seeds):
   `raw_e1_glm-5-3-flash.json`, `raw_e2_glm-5-3-flash-muse-spark-1-3-contributor-glm-5-3.json`, and the
   earlier Gemini calibration pair (all git-ignored).
