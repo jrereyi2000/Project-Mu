@@ -136,7 +136,13 @@ READY_FILE = "ready.json"                 # written immediately before watch-gam
 WATCH_MAX_HOLD = 600                      # --hold-seconds' upper bound (the plan's 1..600)
 KICK_HOLD = 1.5                           # the kickoff is a Space hold, not a tap (JR, S-1)
 PREGAME_TIMEOUT = 90                      # seconds for one pregame press to land
-GAME_INTRO_TIMEOUT = 150                  # the unattended broadcast intro is about 40 s (S-1)
+GAME_INTRO_TIMEOUT = 150                  # the unattended broadcast intro: about 61 s measured (P8-12 F6)
+# `--to kickoff` is refused below this, because a whole `--timeout` has to fit the intro the pilot
+# cannot press through. Measured READY -> kickoff on 2026-11-13 is about 61 s (run 041352, step
+# 0024 READY at 04:14:51 -> step 0039 kickoff at 04:15:52); the docs' "~40 s" was S-1's smaller
+# number. Add one pregame leg (the hub -> GAMEDAY -> pivot -> READY stretch PREGAME_TIMEOUT
+# allows 90 s for), and 120 s is the round floor that still leaves the intro its measured time.
+KICKOFF_MIN_TIMEOUT = 120                 # the smallest --timeout `--to kickoff` may use
 PAUSE_TIMEOUT = 30                        # seconds for Escape to open the pause menu
 SUPERSIM_TIMEOUT = 30                     # seconds for the pause menu to open the supersim screen
 SUPERSIM_SIM_TIMEOUT = 180                # one CHANGE OF POSSESSION runs about 2 min of clock
@@ -1834,25 +1840,57 @@ def _allow_play_season_game(pilot):
         pilot.policy["HUB_GAMEDAY"].append("PLAY SEASON GAME")
 
 
-def _open_game(pilot, timeout=PREGAME_TIMEOUT):
+def _chain_budget(pilot, deadline, cap, what):
+    """The seconds one wait may have: what is left of the chain's `deadline`, capped by `cap`.
+
+    P8-12 F6: `--timeout` is documented as a cap on the whole game-start chain, but `_open_game`
+    used to hand one number to each of its waits afresh, so three waits of up to 90 s plus the
+    kickoff's 150 s could run about 360 s past a 180 s budget. Every wait in the chain now asks
+    here instead, so their sum cannot pass the deadline; a spent budget stops *before* the wait
+    that would overrun it, and boot-game turns that stop into its hand-back.
+
+    `deadline is None` means the caller has no chain budget (watch-game), and the wait is just
+    capped by `cap` as before. `pilot.clock()` is the pilot's own clock (the fake clock in tests).
+    """
+    if deadline is None:
+        return cap
+    left = float(deadline) - pilot.clock()
+    if left <= 0:
+        pilot.stop(f"boot-game: the --timeout budget is spent, so the pilot stopped before {what} "
+                   f"rather than press on with no time left (the chain from GAMEDAY to the target "
+                   f"is capped by --timeout); nothing more was pressed", Stuck)
+    return min(float(cap), left)
+
+
+def _open_game(pilot, timeout=PREGAME_TIMEOUT, deadline=None):
     """HUB → GAMEDAY → PLAY SEASON GAME → the pregame pivot's unlabelled SELECT.
 
     Shared by watch-game (which then kicks off) and boot-game (which hands back before any
     football key). The pregame pivot's only control is a SELECT hint that does not OCR as a
     label, so its Space is pressed directly; READY, if it comes next, is left to the caller.
-    Returns the screen the game opened on (normally GAME_PREGAME_READY)."""
+    Returns the screen the game opened on (normally GAME_PREGAME_READY).
+
+    `deadline` is the chain's one budget (P8-12 F6): each wait takes only what is left of it
+    (`_chain_budget`), so `--timeout` caps the whole route instead of every wait separately.
+    """
     _allow_play_season_game(pilot)
     start_screens = ["GAME_PREGAME_READY", "GAME_KICKOFF", "GAME_KICKOFF_RECEIVE", "GAME_PLAY_CALL"]
-    _, screen = wait_known(pilot, HUBS, timeout, poll=1.0, what="a franchise hub")
+    _, screen = wait_known(pilot, HUBS, _chain_budget(pilot, deadline, timeout, "a franchise hub"),
+                           poll=1.0, what="a franchise hub")
     if screen != "HUB_GAMEDAY":
-        pilot.goto("HUB_GAMEDAY", timeout=timeout)
+        # the hop's own settle is bounded too, or one slow hop could sit 30 s past the deadline
+        hop = _chain_budget(pilot, deadline, 30.0, "GAMEDAY")
+        pilot.goto("HUB_GAMEDAY", timeout=hop, hop_timeout=min(30.0, hop))
     pilot.highlight("PLAY SEASON GAME")
     pilot.confirm_on("HUB_GAMEDAY", "PLAY SEASON GAME", wait=2.5)
-    _, screen = wait_known(pilot, ["GAME_PREGAME_PIVOT", "GAME_PREGAME_READY"], timeout, poll=1.0,
+    _, screen = wait_known(pilot, ["GAME_PREGAME_PIVOT", "GAME_PREGAME_READY"],
+                           _chain_budget(pilot, deadline, timeout, "the pregame"), poll=1.0,
                            what="the pregame")
     if screen == "GAME_PREGAME_PIVOT":
         pilot.press("select", _confirm=True, wait=2.5)
-        _, screen = wait_known(pilot, start_screens, timeout, poll=1.0, what="the ready screen")
+        _, screen = wait_known(pilot, start_screens,
+                               _chain_budget(pilot, deadline, timeout, "the ready screen"),
+                               poll=1.0, what="the ready screen")
     return screen
 
 
@@ -1863,7 +1901,8 @@ def _start_game(pilot):
     SEASON GAME is added to the pilot's own policy for this run, exactly as the spike's guard
     did (spike S-1; the catalog is never widened). The pregame pivot's only control is a SELECT
     hint that does not OCR as a label, so its Space is pressed directly; READY is highlighted
-    on arrival and confirmed through the catalog. The ~40 s broadcast intro needs no press.
+    on arrival and confirmed through the catalog. The broadcast intro needs no press: measured at
+    about 61 s from READY to the kickoff (2026-11-13, P8-12 F6).
 
     Returns ``(screen, how)``. ``how`` is ``"kicking"`` when this team kicks (the catalogued
     GAME_KICKOFF, Space held 1.5 s), ``"receiving"`` when the receiving view auto-advanced to
@@ -2575,7 +2614,7 @@ def watch_game(pilot, save=None, franchise=None, to="kickoff", hold_seconds=60, 
     """Start a CAREER-TUNE-* season game, then hold still while a caller records the screen.
 
     The one pilot job allowed to start a game (VISUAL_MOD_CHECK_PLAN.md 2.5). `to="kickoff"`
-    presses PLAY SEASON GAME, walks the pregame (an unlabelled SELECT pivot, READY, a ~40 s
+    presses PLAY SEASON GAME, walks the pregame (an unlabelled SELECT pivot, READY, a ~61 s
     intro), holds Space 1.5 s to kick, then presses NOTHING for `hold_seconds` and reports the
     screen it ended on. `to="halftime"` then walks D2's supersim recipe (`_to_halftime`), takes
     the half's last snap and holds through the halftime show. `to="supersim"` kicks off, opens
@@ -2803,6 +2842,12 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     next on that screen) and reports `status: "handback"`, leaving Madden exactly as it is. Only
     `Forbidden` (a safety rule) still stops. Callers treat `handback` as "JR has it now".
 
+    **`--timeout` caps the whole chain** (P8-12 F6), GAMEDAY to the target: every wait takes only
+    what is left of it, and a spent budget stops (which reaches JR as the hand-back above) instead
+    of running another wait's full allowance. `--to kickoff` needs at least `KICKOFF_MIN_TIMEOUT`
+    (120 s) because the intro measured about 61 s and cannot be pressed through; a smaller budget
+    is refused before any look or key. `--to pregame` keeps the 10 s floor.
+
     The save class is `sim-season`'s: `CAREER-TUNE-*` always, `CAREER-MU*` with `--managed` only
     (`CAREER-MUBASE` never). `--franchise` means that franchise is already loaded and must be the
     save's own tile. The watcher rule is unchanged: stop `pipeline.watch_save` first.
@@ -2826,6 +2871,14 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
         return _refuse(f"--timeout must be a whole number of seconds, not {timeout!r}", save=save)
     if timeout < 10:
         return _refuse(f"--timeout {timeout}s is too short for a game start (10 s minimum)", save=save)
+    if target == "kickoff" and timeout < KICKOFF_MIN_TIMEOUT:
+        # P8-12 F6: the pilot cannot press through the broadcast intro, so a `--to kickoff` budget
+        # under the measured READY -> kickoff time cannot succeed — it just burns the budget and
+        # hands back mid-intro. Refuse it up front, before a look or a key, and name the number.
+        return _refuse(f"--timeout {timeout}s cannot fit --to kickoff: READY to the kickoff measured "
+                       f"about 61 s live (2026-11-13), and the chain still has GAMEDAY to READY in "
+                       f"front of it, so --to kickoff needs at least {KICKOFF_MIN_TIMEOUT}s "
+                       f"(--to pregame still takes 10 s)", save=save, timeout=timeout)
     folder = Path(folder) if folder else saves_dir()
     dry_run = bool(getattr(pilot, "dry_run", False))
     recovered, why = recover_park(folder, watch=watcher, dry_run=dry_run)
@@ -2902,7 +2955,8 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
             checks.append({"check": "game-week", "year": head.get("year"), "week": head["week"],
                            "save_week": (disk or {}).get("week")})
             deadline = pilot.clock() + timeout
-            screen = _open_game(pilot, timeout=max(5.0, min(PREGAME_TIMEOUT, deadline - pilot.clock())))
+            # one budget for the whole chain (P8-12 F6): `--timeout` caps GAMEDAY -> the target
+            screen = _open_game(pilot, timeout=PREGAME_TIMEOUT, deadline=deadline)
             checks.append({"check": "gameday", "screen": "HUB_GAMEDAY",
                            "highlight": "PLAY SEASON GAME", "opened_on": screen})
             note = None
@@ -2918,8 +2972,10 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                     pilot.confirm_on("GAME_PREGAME_READY", "READY", wait=3.0)
                     screen = None
                 if screen is None:
+                    # the intro gets only what is left of the chain's one budget, never a fresh 150 s
                     _, screen = wait_known(pilot, ["GAME_KICKOFF", "GAME_KICKOFF_RECEIVE", "GAME_PLAY_CALL"],
-                                           timeout=max(5.0, min(GAME_INTRO_TIMEOUT, deadline - pilot.clock())),
+                                           timeout=_chain_budget(pilot, deadline, GAME_INTRO_TIMEOUT,
+                                                                 "the kickoff"),
                                            poll=2.0, what="the kickoff")
                 checks.append({"check": "kickoff", "screen": screen})
                 clock = read_game_clock(pilot.frame)
