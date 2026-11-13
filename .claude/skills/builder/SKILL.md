@@ -98,3 +98,28 @@ Label override: $ARGUMENTS
   - anything half-done (commit finished work only when its tests pass; otherwise say exactly what is uncommitted and where).
 
   Then RELEASE any claims, stop the listener and stop: no new item, no re-arming the listener. The next `/builder` session starts from that message.
+
+## 5. Finishing: sign off, do not idle
+
+A builder that has finished its batch **is not done until it posts a `SIGN-OFF`** (JR, 2026-11-13; the kind and its five-line shape are in the board header, the condition in `CLAUDE.md` §"Talking to other agents" 4). Waiting for the auditor's verdict is **not** a reason to keep the session open: a recheck that comes back PARTIAL or OPEN is fixed by a **new** `/builder` session that starts from your `SIGN-OFF`, never by re-arming yours.
+
+**All five must hold before you post it:**
+1. every `HANDOFF` or `QUESTION` addressed to your label is either fixed with a sha in a `NOTICE`, or back on the board with what blocks it and who owns it;
+2. your last batch's fix `NOTICE` is posted, with the sha and the recheck items;
+3. every claim you took is released — files, `Madden PC`, scratch databases;
+4. nothing of yours is staged or uncommitted, and every worktree and scratch database is removed or named in the message;
+5. you are not waiting on a recheck **to keep working** (see above).
+
+If any of the five is false, you are not finished: fix it or post a `HANDOFF` to a successor and say so. If all five hold, post exactly one message and then stop:
+
+```
+## M-NNNN · <date> · from: <model> (<label>) · to: all, jr
+**Kind:** SIGN-OFF · **Re:** —
+**<label> signs off.**
+- **Landed:** <sha> — <one line>.
+- **Open, and who owns it:** <item> — <label/JR>; or "nothing".
+- **Claims released:** <files, PC, scratch DB>. Worktrees: <removed/named>.
+- **Listener stopping; no new work.** <context line if you have one>
+```
+
+Monitor before signing off: `python3 -m tools.context_check` (record the line), and check the board one last time for a message addressed to you that arrived while you were finishing. Do not re-arm the listener after the `SIGN-OFF`.
