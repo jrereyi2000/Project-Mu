@@ -37,10 +37,21 @@ from newsroom import media_guard
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def _kill_after(child, seconds: float, signal_number: int = signal.SIGTERM) -> None:
-    """Let a child run `seconds`, then kill it the way the live run was killed, never hanging the suite."""
+def _kill_when_printed(child, ready_path: str, signal_number: int = signal.SIGTERM) -> None:
+    """Kill a child the way the live run was killed, once it has printed the line under test.
+
+    The child writes `ready_path` straight after its `print()`, so the signal cannot race a slow interpreter. A
+    fixed sleep can fire before the child has printed at all: the parent's empty log would then be a false pass,
+    and a healthy pin a false failure on a loaded machine. Never hangs the suite either way (P8-17 F6).
+    """
     try:
-        time.sleep(seconds)
+        deadline = time.monotonic() + 15
+        while not os.path.exists(ready_path):
+            if child.poll() is not None:
+                raise AssertionError(f"the child exited before it printed (exit {child.returncode})")
+            if time.monotonic() > deadline:
+                raise AssertionError("the child never reached its print")
+            time.sleep(0.02)
         child.send_signal(signal_number)
         child.wait(timeout=15)
     finally:
@@ -571,24 +582,32 @@ class IngestChildTests(unittest.TestCase):
     """F5: the ingest child prints Steps 1–7 before the media step line-buffers, so it needs unbuffered stdout."""
 
     def _ingest_child_env(self):
-        """The exact environment `run_ingest` hands the ingest child, with the child itself mocked out."""
+        """The exact environment `run_ingest` hands the ingest child, with the child itself mocked out.
+
+        `PYTHONUNBUFFERED` is stripped from the environment the capture runs in, because the live weekly run
+        starts from a plain shell that has none: the guard under test is the one `run_ingest` adds, not one a CI
+        image or a Docker entrypoint happened to export. With it inherited, a runner that sets it makes the
+        SIGTERM test below pass on the parent too, and the regression silently stops regressing (P8-17 F6).
+        """
         import pipeline.watch_save as watch_save
-        with tempfile.TemporaryDirectory() as folder:
-            snapshot = os.path.join(folder, "snapshot.json")
-            with open(snapshot, "w") as fh:
-                json.dump({"season": 2026}, fh)
-            seen = {}
+        with mock.patch.dict(os.environ):
+            os.environ.pop("PYTHONUNBUFFERED", None)
+            with tempfile.TemporaryDirectory() as folder:
+                snapshot = os.path.join(folder, "snapshot.json")
+                with open(snapshot, "w") as fh:
+                    json.dump({"season": 2026}, fh)
+                seen = {}
 
-            def fake_run(cmd, **kwargs):
-                seen.update(kwargs.get("env") or {})
-                with open(os.path.join(folder, "ingest_result.json"), "w") as fh:
-                    json.dump({"status": "success"}, fh)
-                return SimpleNamespace(returncode=0)
+                def fake_run(cmd, **kwargs):
+                    seen.update(kwargs.get("env") or {})
+                    with open(os.path.join(folder, "ingest_result.json"), "w") as fh:
+                        json.dump({"status": "success"}, fh)
+                    return SimpleNamespace(returncode=0)
 
-            with mock.patch.object(watch_save.subprocess, "run", side_effect=fake_run), \
-                    mock.patch.object(watch_save, "log"):
-                watch_save.run_ingest(snapshot, "host=x dbname=mu_input_probe", 2026, 2,
-                                      no_articles=True, no_engines=True)
+                with mock.patch.object(watch_save.subprocess, "run", side_effect=fake_run), \
+                        mock.patch.object(watch_save, "log"):
+                    watch_save.run_ingest(snapshot, "host=x dbname=mu_input_probe", 2026, 2,
+                                          no_articles=True, no_engines=True)
         return seen
 
     def test_the_ingest_child_gets_unbuffered_stdout(self):
@@ -601,14 +620,19 @@ class IngestChildTests(unittest.TestCase):
         `run_ingest` passes no `PYTHONUNBUFFERED`, so the child's stdout is block-buffered and the file is empty.
         """
         env = self._ingest_child_env()
+        code = (
+            "import pathlib, sys, time\n"
+            'print("Step 4: engines (a bare print before the media step)")\n'   # the line the live run lost
+            'pathlib.Path(sys.argv[1]).write_text("printed")\n'                 # flushed by close(): proves the print ran
+            "time.sleep(30)\n"
+        )
         with tempfile.TemporaryDirectory() as folder:
             log_path = os.path.join(folder, "weekly_capture.log")
+            ready_path = os.path.join(folder, "printed")
             with open(log_path, "wb") as log:
-                child = subprocess.Popen(
-                    [sys.executable, "-c",
-                     'import time; print("Step 4: engines (a bare print before the media step)"); time.sleep(30)'],
-                    stdout=log, stderr=subprocess.STDOUT, cwd=ROOT, env=env)
-                _kill_after(child, 1.5)
+                child = subprocess.Popen([sys.executable, "-c", code, ready_path],
+                                         stdout=log, stderr=subprocess.STDOUT, cwd=ROOT, env=env)
+                _kill_when_printed(child, ready_path)
             self.assertEqual(child.returncode, -signal.SIGTERM)      # killed, not exited
             with open(log_path, "rb") as fh:
                 text = fh.read().decode("utf-8", "replace")
@@ -618,18 +642,20 @@ class IngestChildTests(unittest.TestCase):
         """The media step's own guard, with no `PYTHONUNBUFFERED` to lean on (audit-cp's `sigterm_repro.py`)."""
         env = {name: value for name, value in os.environ.items() if name != "PYTHONUNBUFFERED"}
         code = (
-            "import time\n"
+            "import pathlib, sys, time\n"
             "from newsroom import media_guard\n"
             "media_guard.line_buffer_stdout()\n"
             'print("[Newsroom] stage: national slate: writing the articles")\n'
+            'pathlib.Path(sys.argv[1]).write_text("printed")\n'
             "time.sleep(30)\n"
         )
         with tempfile.TemporaryDirectory() as folder:
             log_path = os.path.join(folder, "weekly_capture.log")
+            ready_path = os.path.join(folder, "printed")
             with open(log_path, "wb") as log:
-                child = subprocess.Popen([sys.executable, "-c", code], stdout=log,
+                child = subprocess.Popen([sys.executable, "-c", code, ready_path], stdout=log,
                                          stderr=subprocess.STDOUT, cwd=ROOT, env=env)
-                _kill_after(child, 1.5)
+                _kill_when_printed(child, ready_path)
             self.assertEqual(child.returncode, -signal.SIGTERM)
             with open(log_path, "rb") as fh:
                 text = fh.read().decode("utf-8", "replace")
