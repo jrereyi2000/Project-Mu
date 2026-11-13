@@ -331,4 +331,4 @@ No path appears twice.
 | U2 coach de-stock | 1 | `u2-coach-echo` | `.claude/worktrees/u2-coach-echo` | merged; 62 tests pass; one follow-up asked for and done (`COACH_NON_ANSWER` also carried "look at the tape") | `e189326f` |
 | U1 fact gate | 1 | `u1-fact-gate` | `.claude/worktrees/u1-fact-gate` | merged; 57 tests pass; the five positives proved red on the parent; one follow-up for the lowercase-name guard | `839c190d` |
 | U3 spoken register (GM) | 2 | `u3-spoken-gm` | `.claude/worktrees/u3-spoken-gm` | merged; 122 tests pass; `whose` computed from the asset's owner, not its receiver (better than §2.2's sketch) | 7ef4916e |
-| orchestrator fix | — | — | — | `tests/test_press_room.py` asserted the old fallback said "tape"; now asserts `COACH_NON_ANSWER` and no "tape" — a file no unit owned | with wave 2 close |
+| orchestrator fix | — | — | — | `tests/test_press_room.py` asserted the old fallback said "tape"; now asserts `COACH_NON_ANSWER` and no "tape" — a file no unit owned | `7dd88786` |
