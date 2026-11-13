@@ -1758,9 +1758,11 @@ def test_boot_game_refuses_a_missing_save_file_before_launching(tmp_path, notice
     assert started == [] and fake.keys == [] and fake.looks == 0
 
 
-def test_boot_game_hands_back_when_the_hub_is_not_the_save_s_week(tmp_path, notices, monkeypatch):
-    # The screen check before any football: a hub reading a different week from the save is not
-    # the game the caller asked to boot, so the job hands back with no key pressed.
+def test_boot_game_stops_when_the_hub_is_not_the_save_s_week(tmp_path, notices, monkeypatch):
+    # The screen check before any football (P8-12 F3, JR's ruling M-1364 §4): a hub reading a
+    # different week from the named save is not the game the caller asked to boot, so the job
+    # STOPS as a safety rule — stop.json, exit 1, no hand-back — rather than handing JR the wheel
+    # on another franchise's game. No key is pressed.
     saves = tmp_path / "saves"
     saves.mkdir()
     (saves / "CAREER-TUNE-X").write_bytes(b"x")
@@ -1769,9 +1771,59 @@ def test_boot_game_hands_back_when_the_hub_is_not_the_save_s_week(tmp_path, noti
     fake, _ = fake_madden(start="HUB_WEEKLY", tiles=("TUNE-X",))
     out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", franchise="TUNE-X",
                          watcher=lambda: False, folder=saves, launch=False)
-    assert out["status"] == "handback" and out["kind"] == "Stuck", out
-    assert "not starting the wrong game" in out["reason"]
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert "refusing to boot the wrong save" in out["reason"]
+    assert (tmp_path / "stop.json").is_file() and not (tmp_path / "handback.json").exists()
     assert fake.screen == "HUB_WEEKLY" and fake.keys == []
+
+
+def test_a_named_franchise_that_disagrees_with_the_pilot_s_own_load_is_a_safety_stop(
+        tmp_path, notices, monkeypatch):
+    """P8-12 F3 (JR's ruling, M-1364 §4): `--franchise` is the operator's word, never the proof.
+
+    The audit's case is CAREER-MU2026 and CAREER-MUBASE at league start: the same year, the same
+    week, so the hub header cannot tell the two saves apart and the week/year check passes on
+    both. The read that can is the tile the pilot itself confirmed on CURRENT FRANCHISES — here a
+    lost arrow press landed on MUBASE — and the parent let every in-place job record `ok` and
+    drive the wrong franchise: boot-game would have handed JR MUBASE's game to play, sim-season
+    would have simmed it, advance would have copied its autosave over the named save, and quit
+    would have written its autosave. Each is a safety stop now: stop.json, no hand-back, no key.
+    """
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    for name in ("CAREER-MU2026", "CAREER-MUBASE", "CAREER-TUNE-X", "CAREER-TUNE-OLD"):
+        (saves / name).write_bytes(b"x")
+    # the hub and the named save's own file agree — exactly what the hub cannot disambiguate
+    monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 1})
+
+    fake, _ = fake_madden(start="HUB_WEEKLY", tiles=("MU2026", "MUBASE", "TUNE-X"))
+    out = jobs.boot_game(make_pilot(tmp_path / "boot", fake, initial_loaded_franchise="MUBASE"),
+                         save="CAREER-MU2026", managed=True, franchise="MU2026",
+                         watcher=lambda: False, folder=saves, launch=False)
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert "the franchise the pilot loaded is MUBASE" in out["reason"] and "MU2026" in out["reason"]
+    assert (tmp_path / "boot" / "stop.json").is_file()
+    assert not (tmp_path / "boot" / "handback.json").exists()
+    assert fake.screen == "HUB_WEEKLY" and fake.keys == []
+
+    out = jobs.sim_season(make_pilot(tmp_path / "sim", fake, initial_loaded_franchise="TUNE-OLD"),
+                          save="CAREER-TUNE-X", franchise="TUNE-X", to="regular-season-end",
+                          watcher=lambda: False, folder=saves)
+    assert out["status"] == "stopped" and "loaded is TUNE-OLD" in out["reason"], out
+    assert (tmp_path / "sim" / "stop.json").is_file()
+    assert fake.keys == []
+
+    out = jobs.advance(make_pilot(tmp_path / "adv", fake, initial_loaded_franchise="TUNE-OLD"),
+                       save="CAREER-TUNE-X", franchise="TUNE-X", watcher=lambda: False, folder=saves)
+    assert out["status"] == "stopped" and "loaded is TUNE-OLD" in out["reason"], out
+    assert (tmp_path / "adv" / "stop.json").is_file()
+    assert fake.keys == []
+
+    out = jobs.quit_franchise(make_pilot(tmp_path / "quit", fake, initial_loaded_franchise="TUNE-OLD"),
+                              franchise="TUNE-X")
+    assert out["status"] == "stopped" and "loaded is TUNE-OLD" in out["reason"], out
+    assert (tmp_path / "quit" / "stop.json").is_file()
+    assert fake.keys == []
 
 
 @pytest.mark.parametrize("disk, at", [

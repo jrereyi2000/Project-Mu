@@ -6,9 +6,11 @@ one `any` word is present (when listed), no `none` word is present and every `li
 is one whole OCR line; else "UNKNOWN".
 
 Words are matched upper-case, punctuation-blind, on whole words inside one OCR line, so
-"FRANCHISE" doesn't match "CURRENT FRANCHISES" and a phrase never spans two lines. `line_is`
-exists for a word that also appears inside a longer ticker line: the receiving kickoff's
-standalone KICKOFF banner is not the same evidence as "(11:00 Q1) KICKOFF ON CHI 35".
+"FRANCHISE" doesn't match "CURRENT FRANCHISES" and a phrase never spans two lines. A word written
+with a fnmatch wildcard (`*MADDEN*`, the title screen's glued EA logo) matches one whole OCR word
+through `_required`. `line_is` exists for a word that also appears inside a longer ticker line: the
+receiving kickoff's standalone KICKOFF banner is not the same evidence as "(11:00 Q1) KICKOFF ON
+CHI 35".
 
 `extract_clock` reads the scorebug's quarter and game clock off the frame, either on one OCR
 line, on two lines of the same row (quarter left, clock right) or stacked vertically (the
@@ -149,15 +151,33 @@ def load_catalog(path=None):
         return json.load(f)
 
 
+def _required(frame, phrase):
+    """One catalog word: a plain phrase through `Frame.has`, or a fnmatch pattern on one word.
+
+    A pattern (any of `* ? [`) is for a word Windows OCR glues a glyph to or splits apart: the
+    title screen's EA logo reads `OMADDEN±27` on the 2026-11-13 audit frame and `O MADDEN` on the
+    2026-11-10 ones, so TITLE_SCREEN asks for `*MADDEN*`. It is matched whole-word against each
+    OCR word (or a whole line when the frame has no words), never as a substring of a phrase, so
+    a pattern can only say "some word looks like this". No other catalog word carries a
+    wildcard, so every other screen matches exactly as before."""
+    if not any(ch in phrase for ch in "*?["):
+        return frame.has(phrase)
+    pat = str(phrase).strip().upper()
+    texts = [norm(w.get("text")) for w in frame.words if w.get("text")]
+    if not texts:
+        texts = [norm(line) for line in frame.lines]
+    return any(fnmatch.fnmatchcase(text, pat) for text in texts if text)
+
+
 def matches(frame, spec):
-    if not all(frame.has(w) for w in spec.get("all", [])):
+    if not all(_required(frame, w) for w in spec.get("all", [])):
         return False
     if not all(frame.line_is(w) for w in spec.get("line_is", [])):
         return False
     anys = spec.get("any", [])
-    if anys and not any(frame.has(w) for w in anys):
+    if anys and not any(_required(frame, w) for w in anys):
         return False
-    return not any(frame.has(w) for w in spec.get("none", []))
+    return not any(_required(frame, w) for w in spec.get("none", []))
 
 
 def classify(frame, catalog):

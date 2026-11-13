@@ -1,0 +1,74 @@
+{
+ "step": 1,
+ "screen": "UNKNOWN",
+ "png": "title_l0_0001.png",
+ "lines": [
+  "OMADDEN\u00b127",
+  "PRESS ANY BUTTON",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "OMADDEN\u00b127",
+   "box": [
+    458,
+    437,
+    1004,
+    206
+   ],
+   "line": 0
+  },
+  {
+   "text": "PRESS",
+   "box": [
+    861,
+    688,
+    64,
+    24
+   ],
+   "line": 1
+  },
+  {
+   "text": "ANY",
+   "box": [
+    930,
+    688,
+    42,
+    24
+   ],
+   "line": 1
+  },
+  {
+   "text": "BUTTON",
+   "box": [
+    977,
+    688,
+    81,
+    24
+   ],
+   "line": 1
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 2
+  }
+ ],
+ "hash": "3c38183c3c18f8f8",
+ "loaded_franchise": null
+}
