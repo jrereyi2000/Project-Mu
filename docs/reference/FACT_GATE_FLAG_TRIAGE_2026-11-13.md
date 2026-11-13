@@ -42,9 +42,9 @@ judged on the drafts and 532 on the published text. Every one of the 14 articles
 same checker model (`deepseek-v4.1-flash`), so the split is not a model difference.
 
 The "43% flagged" headline therefore counts *articles whose corrected text still contains at least
-one claim*, not articles that were written badly: 12 of 14 articles were corrected at least once and
-their contradictions fell by 75–100%. The one real signal in the number is the residue — the eight
-claims below.
+one claim*, not articles that were written badly: 12 of 14 articles were corrected at least once,
+their contradictions fell by 50–100%, and 6 of the 12 ended at zero. The one real signal in the
+number is the residue — the eight claims below.
 
 ## 2. The six flagged articles, claim by claim
 
@@ -120,9 +120,9 @@ fault: the same result carries `"trench_edge_ovr": 4.0`.
 **A mix, weighted to true positives.** The gate is not over-flagging at the point of storage: 6 of
 the 8 surviving claims are real contradictions of the writers' own evidence, and 5 of the 6 `flagged`
 articles contain at least one. The 43% rate overstates the problem because it counts *articles whose
-corrected text still has a claim* — the correction pass already removed 84% of the contradictions,
-and two of the eight survivors are the gate's own false positives (a true coach name it never
-retrieved; a definition read as a value).
+corrected text still has a claim* — the correction pass already removed 84% of the contradictions
+(50 → 8), and two of the eight survivors are the gate's own false positives (a true coach name it
+never retrieved; a definition read as a value).
 
 **The writers do contradict evidence at a rate worth fixing**: five distinct errors in a 14-article
 week — a swapped team in a rushing line, a run-first claim about a 325-yard passing game (counted
