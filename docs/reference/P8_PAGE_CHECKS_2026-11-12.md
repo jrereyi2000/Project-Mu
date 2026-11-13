@@ -631,8 +631,8 @@ side, so `engines/inbox/kinds/gm_talk.py:_legs` puts every listed asset on JR's 
 back. `gm_trade_engine.classify_shape` requires two sides in season (RENTAL: "one or two picks for a player"; a
 picks-only package: "a pick-for-pick trade isn't an in-season shape"), and `engines/gm_negotiation.edits` can only
 add/swap/drop **JR's** assets — the GM can never return a player. So **no offer JR can type into that form is legal in
-season**, which is why the transcript is two refusals rather than a negotiation. `PROJECT_SPEC.md:1443` says "the GM
-counters for his own side"; the code does not do that (10.7 F1).
+season**, which is why the transcript is two refusals rather than a negotiation. `engines/inbox/kinds/gm_talk.py:118`
+claims "the GM counters for his own side"; `edits()` cannot do that (10.7 F1).
 
 Second fixture, after the budget change (`BUF`, Silas Tremblay, thread 9, 1440×900): the opening line is now the
 model's — *"The models suggest there is enough common ground to open discussions between our front offices. I am
@@ -739,8 +739,10 @@ independently (M-0999 H1) and routed it to `audit-queue`; this is the second mea
   `POST …/inbox/{id}/reply {"option_id":"MAKE_OFFER","payload":{"players":[2339],"picks":[]}}` → the thread's turn
   stores `REJECT` with `shape: one or two picks for a player`, and a picks-only package gets `a pick-for-pick trade
   isn't an in-season shape`. **Fix shape:** give the form a receive side (the Trade Machine already knows both sides
-  of the package it sends), or have `gm_talk` build the deal from the inbox thread's stored intent. `PROJECT_SPEC.md`
-  §3.3f/§2.12's "the GM counters for his own side" is false until it does.
+  of the package it sends), or have `gm_talk` build the deal from the inbox thread's stored intent.
+  `engines/inbox/kinds/gm_talk.py:118`'s own docstring says "the GM counters for his own side"; `edits()` cannot do
+  that, so either the docstring or the form is wrong. The spec's §3.3f line is accurate about the direction and silent
+  on the missing return side — it needs the fix no more than the code does.
 - **F2 [MED] — in-season roster legality disagrees with the game's own limit.** `engines/gm_trade_engine.py:43` has
   `ROSTER_MAX_IN_SEASON = 53`; `transactions_engine.ROSTER_LIMIT` (the number the roster API reports and signings use)
   is **65**, and this franchise's CAR carries **65 active + 11 practice squad**. Consequence measured above: every
