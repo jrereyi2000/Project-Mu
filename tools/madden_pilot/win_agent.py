@@ -590,6 +590,12 @@ def _pids_of(name: str) -> list[int]:
 
 
 def cmd_kill(a) -> dict:
+    """End Madden27.exe or MMCModManager.exe.
+
+    `--graceful` sends the window close (taskkill without /F) instead of the hard terminate: the
+    game's EA AntiCheat seems to leave the *next* launch to die within a minute or two when the
+    previous game was force-killed, and a pilot-driven sim then loses its window
+    (P4-06, 2026-11-13). A graceful close lets the game and its anti-cheat shut down in order."""
     name = check_kill_allowed(a.name)
     pids = _pids_of(name)
     for pid in pids:
@@ -597,7 +603,8 @@ def cmd_kill(a) -> dict:
             raise AgentError(f"refusing to kill elevated (or unreadable) process {name} pid {pid}")
     killed = []
     for pid in pids:
-        r = subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, text=True)
+        argv = ["taskkill", "/PID", str(pid)] + ([] if a.graceful else ["/F"])
+        r = subprocess.run(argv, capture_output=True, text=True)
         if r.returncode != 0:
             raise AgentError(f"taskkill {pid} failed: {(r.stderr or r.stdout).strip()}", killed=killed)
         killed.append(pid)
@@ -642,6 +649,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_run)
     s = sub.add_parser("kill")
     s.add_argument("--name", required=True)
+    s.add_argument("--graceful", action="store_true",
+                   help="close the window (taskkill without /F) instead of terminating the process")
     s.set_defaults(fn=cmd_kill)
     return p
 

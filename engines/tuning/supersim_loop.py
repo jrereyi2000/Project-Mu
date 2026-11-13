@@ -311,14 +311,23 @@ def _close_madden(*, running=None, close=None, sleep=None, wait_s=90):
         return False
     if close is None:
         from tools.madden_pilot import win
-        close = lambda: win.call(["kill", "--name", "Madden27.exe"], timeout=60)      # noqa: E731
+        # Graceful first: a force-kill leaves EA AntiCheat in a state where the NEXT launch's game
+        # exits within a minute or two, which cost three pilot runs on 2026-11-13 (P4-06).
+        close = lambda: win.call(["kill", "--name", "Madden27.exe", "--graceful"], timeout=60)   # noqa: E731
     close()
     sleep = sleep or time.sleep
     end = time.time() + wait_s
     while running():
         if time.time() >= end:
-            raise StepFailed(f"Madden27.exe was still running {wait_s}s after the kill; the next iteration "
-                             f"would score the previous mod")
+            import tools.madden_pilot.win as winmod      # the force step, only when the close did not take
+            winmod.call(["kill", "--name", "Madden27.exe"], timeout=60)
+            end = time.time() + 30
+            while running() and time.time() < end:
+                sleep(1)
+            if running():
+                raise StepFailed(f"Madden27.exe was still running {wait_s}s after the close; the next "
+                                 f"iteration would score the previous mod")
+            break
         sleep(1)
     return True
 

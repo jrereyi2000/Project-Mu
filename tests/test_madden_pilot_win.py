@@ -556,3 +556,20 @@ def test_raise_window_shows_a_hidden_window_that_is_not_minimised(agent, monkeyp
     assert agent.raise_window("Madden NFL 27")["hwnd"] == 5
     assert showed == [(5, agent.win32con.SW_SHOW)]
 
+
+
+def test_kill_graceful_closes_the_window_without_force(agent, capsys, monkeypatch):
+    import types
+    """`--graceful` is taskkill without /F: the game and its anti-cheat shut down in order, which the
+    next launch needs (P4-06, 2026-11-13). The default stays the hard terminate."""
+    seen = []
+    monkeypatch.setattr(agent, "_pids_of", lambda name: [4242])
+    monkeypatch.setattr(agent, "elevated", lambda pid: False)
+    monkeypatch.setattr(agent.subprocess, "run",
+                        lambda argv, **k: (seen.append(list(argv)), types.SimpleNamespace(returncode=0))[1])
+    code, res = _run(agent, capsys, ["kill", "--name", "Madden27.exe", "--graceful"])
+    assert code == 0 and res["ok"] is True and res["killed"] == [4242]
+    assert seen == [["taskkill", "/PID", "4242"]]
+    seen.clear()
+    _run(agent, capsys, ["kill", "--name", "Madden27.exe"])
+    assert seen == [["taskkill", "/PID", "4242", "/F"]]
