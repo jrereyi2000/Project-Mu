@@ -16,13 +16,20 @@ in `db/migrations/*.py` are data-fix modules, not schema migrations, and are run
 not in the ledger.
 
 A checksum records the file as applied. A later edit that changes only comments or whitespace is not drift: its
-normalized SQL (comments stripped, whitespace folded, quoted text left alone) is the same as the applied
-version's, so `status` reports `applied (comment changed)` and `apply` moves on to the pending files instead of
-refusing the whole run. A real SQL change is still drift and still refuses. The ledger is never rewritten: the
-recorded checksum stays as it was applied. The ledger stores the hash and not the text (its columns are the
-contract every existing database already has), so the applied text is recovered from the file's own git history
-— a migration is committed before it is applied — and only a checksum-exact match counts; without that history
-(a shallow clone, no git, a file outside the repository) a checksum difference is drift, exactly as before.
+normalized SQL (comments stripped, whitespace between tokens folded, quoted text left alone) is the same as the
+applied version's, so `status` reports `applied (comment changed)` and `apply` moves on to the pending files
+instead of refusing the whole run. A real SQL change is still drift and still refuses. The ledger is never
+rewritten: the recorded checksum stays as it was applied. The ledger stores the hash and not the text (its
+columns are the contract every existing database already has), so the applied text is recovered from the file's
+own git history — a migration is committed before it is applied — and only a checksum-exact match counts;
+without that history (a shallow clone, no git, a file outside the repository) a checksum difference is drift,
+exactly as before. The normalization follows Postgres's lexer rather than approximating it, because the one
+direction this must never allow is a real change labelled cosmetic: a string literal, a quoted identifier and
+a whole dollar-quoted body are compared byte for byte (`'a b'` and `'a  b'` are different values), block
+comments nest as they do in Postgres, a `$` that continues an identifier does not open a dollar quote, and only
+Postgres's own layout characters fold (not, say, a non-breaking space). A file whose quotes or comments never
+close is its own normalized form, so it can only ever read as drift. The price is that a cosmetic edit *inside*
+a function body reads as a change: refusing is the safe side of that trade.
 
 Commands (all take --dsn; DATABASE_URL is the default):
 
@@ -98,79 +105,130 @@ def migrations():
 # --- is a checksum difference a real change? ---------------------------------------------------------------
 
 _DOLLAR_TAG = re.compile(r"\$\$|\$[A-Za-z_][A-Za-z0-9_]*\$")
+# A character Postgres lets continue an identifier (any letter or digit, `_`, and `$` itself; every non-ASCII
+# character counts as a letter). A `$` that continues one is not the start of a dollar quote.
+_IDENTIFIER_CHAR = re.compile(r"[A-Za-z0-9_$\u0080-\U0010ffff]")
+# Postgres's own idea of layout (src/backend/parser/scan.l: space, tab, newline, form feed, vertical tab), not
+# Python's Unicode-aware `\s`: an NBSP inside or between tokens is an identifier character to Postgres.
+_LAYOUT = re.compile(r"[ \t\n\r\f\v]+")
+
+
+class _Unterminated(Exception):
+    """A quote or block comment that never closes: the file is not valid SQL, so its text cannot be compared."""
 
 
 def _unix_newlines(text):
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
-def sql_without_comments(sql):
-    """`sql` with its `--` line comments and `/* */` block comments removed, quoted text left alone.
+def _scan(sql):
+    """`sql` as a list of segments: ("code", text) with its comments removed, and ("quoted", text) for every run
+    of quoted text — a string literal, a quoted identifier, or a whole dollar-quoted body with its tag.
 
     Quoted text is not comment territory: a `--` or `/*` inside a string literal, a dollar-quoted body or a
     double-quoted identifier is data, and a change to it must read as a real change, so every quoted run is
-    copied through untouched (doubled quotes, and backslash escapes in an `E'…'` string, included)."""
+    returned whole (doubled quotes, and backslash escapes in an `E'…'` string, included). Block comments nest,
+    as Postgres's do, and a dollar tag is recognised only where Postgres would start one, so the scanner stays
+    in step with the real lexer; an unterminated quote or comment raises `_Unterminated` rather than guessing."""
     out = []
+    code = []
     i, n = 0, len(sql)
+
+    def flush():
+        if code:
+            out.append(("code", "".join(code)))
+            del code[:]
+
     while i < n:
         if sql.startswith("--", i):
             end = sql.find("\n", i)
             i = n if end < 0 else end          # keep the newline itself: whitespace folding handles it
             continue
         if sql.startswith("/*", i):
-            end = sql.find("*/", i + 2)
-            i = n if end < 0 else end + 2
-            out.append(" ")
+            depth, j = 1, i + 2
+            while j < n and depth:
+                if sql.startswith("/*", j):
+                    depth, j = depth + 1, j + 2
+                elif sql.startswith("*/", j):
+                    depth, j = depth - 1, j + 2
+                else:
+                    j += 1
+            if depth:
+                raise _Unterminated("a block comment is never closed")
+            code.append(" ")
+            i = j
             continue
         ch = sql[i]
-        if ch == "'":
-            escapes = i > 0 and sql[i - 1] in "eE" and not (i > 1 and (sql[i - 2].isalnum() or sql[i - 2] == "_"))
+        if ch in "'\"":
+            escapes = ch == "'" and i > 0 and sql[i - 1] in "eE" \
+                and not (i > 1 and (sql[i - 2].isalnum() or sql[i - 2] == "_"))
             j = i + 1
+            closed = False
             while j < n:
                 if escapes and sql[j] == "\\":
                     j += 2
                     continue
-                if sql[j] == "'":
-                    if j + 1 < n and sql[j + 1] == "'":
+                if sql[j] == ch:
+                    if j + 1 < n and sql[j + 1] == ch:
                         j += 2
                         continue
                     j += 1
+                    closed = True
                     break
                 j += 1
-            out.append(sql[i:j])
+            if not closed:
+                raise _Unterminated(f"a {ch} quote is never closed")
+            flush()
+            out.append(("quoted", sql[i:j]))
             i = j
             continue
-        if ch == '"':
-            j = i + 1
-            while j < n:
-                if sql[j] == '"':
-                    if j + 1 < n and sql[j + 1] == '"':
-                        j += 2
-                        continue
-                    j += 1
-                    break
-                j += 1
-            out.append(sql[i:j])
-            i = j
-            continue
-        if ch == "$":
+        if ch == "$" and (i == 0 or not _IDENTIFIER_CHAR.match(sql[i - 1])):
             tag = _DOLLAR_TAG.match(sql, i)
             if tag:
                 end = sql.find(tag.group(0), tag.end())
                 if end >= 0:
                     j = end + len(tag.group(0))
-                    out.append(sql[i:j])
+                    flush()
+                    out.append(("quoted", sql[i:j]))
                     i = j
                     continue
-        out.append(ch)
+        code.append(ch)
         i += 1
-    return "".join(out)
+    flush()
+    return out
+
+
+def sql_without_comments(sql):
+    """`sql` with its `--` line comments and `/* */` block comments removed, quoted text left alone.
+
+    A comment inside a dollar-quoted body is part of the body, not a comment on the file, so it stays: the body
+    is a quoted run. A file the scanner cannot follow (an unterminated quote or comment) is returned as it is."""
+    try:
+        return "".join(seg[1] for seg in _scan(sql))
+    except _Unterminated:
+        return sql
 
 
 def normalized_sql(text):
     """What two versions of a migration have to agree on to say the same thing: comments gone, every run of
-    whitespace one space, ends trimmed."""
-    return re.sub(r"\s+", " ", sql_without_comments(_unix_newlines(text))).strip()
+    whitespace between tokens one space, ends trimmed.
+
+    Whitespace is layout *between* tokens, so a run of it inside quoted text is part of the value and is never
+    folded: changing a stored value's or a function body's spacing is a real change, and reading it as cosmetic
+    would let `apply` walk past it and leave the file and the database different. The price of that rule is
+    that a cosmetic reformat *inside* a function body reads as a change and refuses instead of passing, which
+    is the safe direction.
+
+    A file the scanner cannot follow (an unterminated quote or block comment) has no normalized form: it is its
+    own text, so two different files never compare equal and the mismatch stays drift."""
+    raw = _unix_newlines(text)
+    try:
+        parts = []
+        for kind, chunk in _scan(raw):
+            parts.append(_LAYOUT.sub(" ", chunk) if kind == "code" else chunk)
+        return "".join(parts).strip()
+    except _Unterminated:
+        return raw
 
 
 def normalized_checksum(path):

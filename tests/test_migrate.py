@@ -129,6 +129,66 @@ def test_normalized_sql_keeps_quoted_text():
     assert migrate.normalized_sql('SELECT "a -- b";') != migrate.normalized_sql('SELECT "a -- c";')
 
 
+def test_normalized_sql_keeps_whitespace_inside_quoted_text():
+    """Whitespace is layout between tokens, never inside them: a string literal or a quoted identifier keeps its
+    bytes, so changing the spacing of stored data (or of a name) is a real change, not a comment edit."""
+    assert migrate.normalized_sql("INSERT INTO t VALUES ('a  b');") != \
+        migrate.normalized_sql("INSERT INTO t VALUES ('a b');")
+    assert migrate.normalized_sql("INSERT INTO t VALUES ('a\nb');") != \
+        migrate.normalized_sql("INSERT INTO t VALUES ('a b');")
+    assert migrate.normalized_sql("SELECT 'two\twords';") != migrate.normalized_sql("SELECT 'two words';")
+    assert migrate.normalized_sql('SELECT 1 AS "two  words";') != migrate.normalized_sql('SELECT 1 AS "two words";')
+    body = "CREATE FUNCTION f() RETURNS INT AS $$ SELECT 'a  b' $$ LANGUAGE sql;"
+    assert migrate.normalized_sql(body) != migrate.normalized_sql(body.replace("'a  b'", "'a b'"))
+
+
+def test_normalized_sql_folds_only_postgres_layout():
+    """`\\s` is Unicode-aware and Postgres's scanner is not: an NBSP is an identifier character, so a file
+    that gains one has changed and must not read as a comment edit."""
+    assert migrate.normalized_sql("SELECT a\u00a0b FROM t;") != migrate.normalized_sql("SELECT a b FROM t;")
+    assert migrate.normalized_sql("SELECT\t1 \n FROM t;") == migrate.normalized_sql("SELECT 1 FROM t;")
+
+
+def test_normalized_sql_nests_block_comments_like_postgres():
+    """Postgres nests `/* … /* … */ … */`. Ending at the first `*/` puts the scanner out of step with the real
+    lexer, and the next `'` then reads as a string while Postgres is still inside the comment, which can turn a
+    real change into a comment edit (and a comment edit into drift)."""
+    applied = "/* a /* b */ c */ SELECT 'p -- q';\nSELECT 1;"
+    assert migrate.normalized_sql(applied) != migrate.normalized_sql("/* a /* b */ c */ SELECT 'p -- r';\nSELECT 1;")
+    assert migrate.normalized_sql(applied) == migrate.normalized_sql("/* a /* b */ d */ SELECT 'p -- q';\nSELECT 1;")
+
+
+def test_normalized_sql_does_not_open_a_dollar_quote_inside_an_identifier():
+    """`a$x$` is one identifier to Postgres, so the `$x$` in it is not a quote tag; reading it as one swallows
+    the text up to the next `$x$` and can hide a real change inside it."""
+    applied = "CREATE TABLE t (a$x$ int);\nINSERT INTO t (col) VALUES ('$x$ -- keep');\n"
+    assert migrate.normalized_sql(applied) != migrate.normalized_sql(
+        "CREATE TABLE t (a$x$ int);\nINSERT INTO t (col) VALUES ('$x$ -- CHANGED');\n")
+    assert migrate.normalized_sql("DO $fn$ BEGIN PERFORM 1; END $fn$;") != \
+        migrate.normalized_sql("DO $fn$ BEGIN PERFORM 2; END $fn$;")
+
+
+def test_normalized_sql_cannot_follow_an_unterminated_file():
+    """A file whose quote or comment never closes is not valid SQL, and the scanner cannot say what is comment
+    and what is data: it is its own normalized form, so any difference stays drift."""
+    unterminated_quote = "SELECT 'a; -- a note\n"
+    assert migrate.normalized_sql(unterminated_quote) != migrate.normalized_sql("SELECT 'a; -- b note\n")
+    assert migrate.normalized_sql(unterminated_quote) == migrate.normalized_sql(unterminated_quote)
+    assert migrate.normalized_sql("SELECT 1; /* never closed\n") != \
+        migrate.normalized_sql("SELECT 1; /* never closed either\n")
+
+
+def test_normalized_sql_keeps_a_function_body_exact():
+    """A dollar-quoted body is a quoted run, so even a reformat inside it reads as a change: the classifier
+    errs towards refusing (a pending file can be edited freely; an applied one has to be re-applied by hand),
+    never towards waving a real edit through."""
+    body = ("CREATE FUNCTION f() RETURNS INT AS $$\nBEGIN\n    -- a note\n    RETURN 1;\nEND $$ LANGUAGE plpgsql;")
+    reformatted = ("CREATE FUNCTION f() RETURNS INT AS $$\nBEGIN\n\n  -- a different note\n"
+                   "        RETURN 1;\nEND $$ LANGUAGE plpgsql;")
+    assert migrate.normalized_sql(body) != migrate.normalized_sql(reformatted)
+    assert migrate.normalized_sql(body) == migrate.normalized_sql(body + "\n-- a note after the statement")
+
+
 def test_normalized_checksum_ignores_a_comment_only_edit(tmp_path):
     original = tmp_path / "m.sql"
     original.write_text("-- applied\nCREATE TABLE t (id INT);\n")
@@ -345,6 +405,27 @@ def test_apply_still_refuses_a_real_change_to_an_applied_file(tmp_path, monkeypa
     assert migrate.apply(drift_db) == ["2027_03_01_alpha"]
 
     (root / "2027_03_01_alpha.sql").write_text("CREATE TABLE alpha (id BIGINT);\n")
+    (root / "2027_03_02_beta.sql").write_text("CREATE TABLE beta (id INT);\n")
+    state = {e["version"]: e["state"] for e in migrate.status_of(drift_db)}
+    assert state["2027_03_01_alpha"] == "drift"
+    assert state["2027_03_02_beta"] == "pending"
+    with pytest.raises(migrate.MigrationError, match="different checksum"):
+        migrate.apply(drift_db)
+    assert "2027_03_02_beta" not in migrate.applied_rows(drift_db)
+
+
+@pytest.mark.integration
+@needs_git
+def test_apply_refuses_a_whitespace_change_inside_a_literal(tmp_path, monkeypatch, drift_db):
+    """The one direction the comment-only split must never allow: a real change to a migration's data, however
+    small, is drift. A literal's spacing is data, so `apply` refuses and the pending file behind it waits."""
+    root = _git_dir(tmp_path, {"2027_03_01_alpha.sql":
+                               "CREATE TABLE alpha (label TEXT);\nINSERT INTO alpha (label) VALUES ('a  b');\n"})
+    monkeypatch.setattr(migrate, "MIGRATIONS_DIR", root)
+    assert migrate.apply(drift_db) == ["2027_03_01_alpha"]
+
+    (root / "2027_03_01_alpha.sql").write_text(
+        "CREATE TABLE alpha (label TEXT);\nINSERT INTO alpha (label) VALUES ('a b');\n")
     (root / "2027_03_02_beta.sql").write_text("CREATE TABLE beta (id INT);\n")
     state = {e["version"]: e["state"] for e in migrate.status_of(drift_db)}
     assert state["2027_03_01_alpha"] == "drift"
