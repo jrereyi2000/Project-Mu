@@ -28,7 +28,7 @@ replaces subprocess.run in tests):
        python3 -m tools.madden_pilot clone-save --from <base> --to CAREER-TUNE-<run>   (a fresh week-1 copy)
        python3 -m tools.madden_pilot launch --pack "Mu Tune"
        python3 -m tools.madden_pilot sim-season --save CAREER-TUNE-<run> --to <to> --auto
-                                --run-dir <iter dir>/pilot
+                                --run-dir <iter dir>/pilot_<r>
        node pipeline/save_reader/pc_save_reader.mjs <saves>/CAREER-TUNE-<run> --out <iter dir>/snapshot_<r>.json
        engines.tuning.compare: season_from_snapshot + compare against the targets
   4. appends {iter, change, values, score, scores, worst, accepted, ...} to data/tuning/runs/<run>/log.jsonl
@@ -170,9 +170,10 @@ def _run_cmd(runner, cmd, step, cwd=ROOT):
 def _handback_note(run_dir):
     """One parenthetical naming a hand-back's screen, reason and screenshot, else ''.
 
-    A stepped `--auto` sim writes `handback.json` (not `result.json`) and exits 2 when it
-    stops at a screen it will not press through (PILOT_STEP_ADVANCE_PLAN §8 D4=A), so the
-    iteration says where it stopped instead of only the exit code."""
+    A stepped `--auto` sim writes `result.json` with `status: "handback"` (and the same stop as
+    `handback.json`) and exits 2 when it stops at a screen it will not press through
+    (PILOT_STEP_ADVANCE_PLAN §8 D4=A), so the iteration says where it stopped instead of only
+    the exit code."""
     if not run_dir:
         return ""
     try:
@@ -284,13 +285,15 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
                  "clone save")
         _run_cmd(runner, [python, "-m", "tools.madden_pilot", "launch", "--pack", PACK], "launch")
         # sim-season makes a savepoint and quits to the franchise list itself. --auto is explicit
-        # (the stepped pilot is one step per call by default), and its own run dir keeps a
-        # hand-back's screenshot beside the iteration's snapshot.
+        # (the stepped pilot is one step per call by default), and each repeat gets its own run
+        # dir: --auto on a used dir restarts at steps/0001 and would overwrite the last repeat's
+        # frames and result.json.
+        pilot_dir = os.path.join(it_dir, f"pilot_{r}")
         try:
             _run_cmd(runner, [python, "-m", "tools.madden_pilot", "sim-season", "--save", save,
-                              "--to", to, "--auto", "--run-dir", os.path.join(it_dir, "pilot")], "sim season")
+                              "--to", to, "--auto", "--run-dir", pilot_dir], "sim season")
         except StepFailed as exc:
-            raise StepFailed(f"{exc}{_handback_note(os.path.join(it_dir, 'pilot'))}") from exc
+            raise StepFailed(f"{exc}{_handback_note(pilot_dir)}") from exc
         snap = os.path.join(it_dir, f"snapshot_{r}.json")
         _run_cmd(runner, ["node", READER, os.path.join(saves_dir, save), "--out", snap], "save reader")
         report = _score_snapshot(snap, targets)

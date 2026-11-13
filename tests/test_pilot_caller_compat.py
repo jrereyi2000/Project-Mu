@@ -10,6 +10,8 @@ Offline, no PC and no database: every CLI goes through a fake runner and every p
 """
 import io
 import json
+import os
+import time
 import types
 
 import pytest
@@ -57,9 +59,9 @@ def test_sim_season_passes_auto_and_its_run_dir(tmp_path):
 
 def test_sim_season_names_a_handback_instead_of_a_bare_exit_2(tmp_path):
     def runner(cmd, **kw):
+        _write_handback(tmp_path)          # the pilot writes it during the call
         return _exit(2, stdout="", stderr="")
 
-    _write_handback(tmp_path)
     with pytest.raises(L.StepFailed) as info:
         L.sim("UNIT", "regular-season-end", runner=runner, python="py", run_dir=str(tmp_path))
     message = str(info.value)
@@ -67,6 +69,33 @@ def test_sim_season_names_a_handback_instead_of_a_bare_exit_2(tmp_path):
     assert "screen=SUPERSIM_MENU" in message
     assert "reason=step complete on SUPERSIM_MENU" in message
     assert "screenshot=/runs/2026-11-13_x/steps/0024_SUPERSIM_MENU.png" in message
+
+
+def test_sim_season_does_not_cite_a_stale_handback_after_exit_1(tmp_path):
+    """`sim()` reuses its run dir across a resume: a handback left by an earlier attempt must
+    not be cited for a later exit-1 failure (LOW-11)."""
+    _write_handback(tmp_path)
+    old = time.time() - 600
+    os.utime(tmp_path / "handback.json", (old, old))
+
+    def runner(cmd, **kw):
+        return _exit(1, stdout="", stderr="refused")
+
+    with pytest.raises(L.StepFailed) as info:
+        L.sim("UNIT", "regular-season-end", runner=runner, python="py", run_dir=str(tmp_path))
+    message = str(info.value)
+    assert "sim regular-season-end failed (exit 1)" in message
+    assert "handback" not in message
+
+
+def test_sim_season_cites_a_handback_written_during_the_call(tmp_path):
+    def runner(cmd, **kw):
+        _write_handback(tmp_path)
+        return _exit(2, stdout="", stderr="")
+
+    with pytest.raises(L.StepFailed) as info:
+        L.sim("UNIT", "regular-season-end", runner=runner, python="py", run_dir=str(tmp_path))
+    assert "screen=SUPERSIM_MENU" in str(info.value)
 
 
 def test_sim_season_without_a_handback_keeps_its_old_message(tmp_path):
@@ -143,7 +172,32 @@ def test_supersim_season_passes_auto_and_an_iteration_run_dir(tmp_path):
     (sim,) = [c for c in calls if "sim-season" in c]
     assert "--auto" in sim
     import os
-    assert sim[sim.index("--run-dir") + 1] == os.path.join(out["run_dir"], "iter_000", "pilot")
+    assert sim[sim.index("--run-dir") + 1] == os.path.join(out["run_dir"], "iter_000", "pilot_0")
+
+
+def test_supersim_repeats_get_their_own_pilot_run_dir(tmp_path):
+    """Two repeats in one iteration must not share `iter_000/pilot`: `--auto` on a used run dir
+    restarts at `steps/0001` and overwrites the first repeat's frames and result (LOW-10)."""
+    calls = []
+
+    def runner(cmd, **kw):
+        calls.append([str(c) for c in cmd])
+        if cmd[0] == "node":
+            with open(cmd[cmd.index("--out") + 1], "w") as fh:
+                json.dump(_snapshot(), fh)
+        return _exit(0, stdout="ok")
+
+    tpath = tmp_path / "targets.json"
+    tpath.write_text(json.dumps(TARGETS))
+    out = S.run("unit", FIELDS, max_iters=1, repeats=2, check_ebx=lambda: True, runner=runner,
+                targets_path=str(tpath), runs_dir=str(tmp_path / "runs"),
+                builds_root=str(tmp_path / "builds"), saves_dir="/saves", python="py",
+                report=lambda entry: None)
+    dirs = [c[c.index("--run-dir") + 1] for c in calls if "sim-season" in c]
+    assert len(dirs) == 2
+    assert len(set(dirs)) == 2, f"both repeats share one pilot run dir: {dirs}"
+    it_dir = os.path.join(out["run_dir"], "iter_000")
+    assert all(os.path.dirname(d) == it_dir for d in dirs)
 
 
 def test_supersim_names_a_handback_instead_of_a_bare_exit_2(tmp_path):
@@ -237,3 +291,52 @@ def test_mod_check_still_says_a_missing_result_without_a_handback(tmp_path):
     collected = driver._collect_job(job)
     assert "wrote no result.json" in collected["why"]
     assert collected["handback"] is None
+
+
+def _real_auto_handback(tmp_path, monkeypatch):
+    """Run a real `watch-game --auto --dry-run` that hands back, as the pilot writes it.
+
+    The job decorator writes BOTH `result.json` (status "handback") and `handback.json`, so a
+    collector that reads `handback.json` only when `result.json` is missing never sees it (LOW-9).
+    """
+    from tools.madden_pilot import __main__ as cli, jobs, navigate
+
+    monkeypatch.setattr(navigate, "send_notice", lambda *a, **k: None)
+
+    def stuck(pilot, *args, **kwargs):
+        pilot.stop("re-reading the highlight on GAME_PREGAME_READY landed on UNKNOWN", navigate.Stuck)
+
+    monkeypatch.setattr(jobs, "_start_game", stuck)
+    run_dir = tmp_path / "auto_watch"
+    rc = cli.main(["watch-game", "--save", "CAREER-TUNE-X", "--run-dir", str(run_dir),
+                   "--dry-run", "--auto", "--hold-seconds", "2", "--ready-token", "tok"])
+    return run_dir, rc
+
+
+def test_mod_check_collects_the_screen_and_screenshot_of_a_real_auto_handback(tmp_path, monkeypatch):
+    run_dir, rc = _real_auto_handback(tmp_path, monkeypatch)
+    assert rc == 2
+    assert json.loads((run_dir / "result.json").read_text())["status"] == "handback"
+    assert (run_dir / "handback.json").is_file()
+    written = json.loads((run_dir / "handback.json").read_text())
+    assert written["screen"] and written["screenshot"]
+
+    process = _FakeProcess(rc, run_dir)
+    job = {"process": process, "dir": run_dir, "hold": 28, "cue": "kickoff", "exit_timeout": 60}
+    driver = runner.PilotDriver(run_dir=tmp_path / "mc")
+    collected = driver._collect_job(job)
+    assert collected["handback"]["screen"] == written["screen"]
+    assert collected["handback"]["screenshot"] == written["screenshot"]
+    problem = driver._job_problem(job, collected)
+    assert problem.startswith("exited 2")
+    assert written["screen"] in problem
+    assert written["screenshot"] in problem
+
+    # ... and the same stop reaches the run report, which is what the operator reads
+    driver._jobs = [job]
+    finished = driver.finish()
+    assert finished["handback"]["screen"] == written["screen"]
+    operational = runner._operational(finished, None)
+    assert operational["status"] == "cleanup_failed"
+    assert written["screen"] in operational["why"]
+    assert written["screenshot"] in operational["why"]

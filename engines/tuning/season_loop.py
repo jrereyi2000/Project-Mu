@@ -110,26 +110,52 @@ def _run_cmd(runner, cmd, step, env=None, cwd=ROOT):
     return proc
 
 
-def _read_handback(run_dir):
-    """The pilot's own `handback.json` for a pilot run dir, or None.
+_UNCHECKED = object()          # _read_handback: "do not check whether it is stale"
 
-    A stepped `--auto` pilot writes `handback.json` (not `result.json`) and exits 2 when it
-    stops at a screen it will not press through (PILOT_STEP_ADVANCE_PLAN D4=A, §2.1). The
-    loop then has to say where it stopped and which screenshot to look at, rather than
-    leaving a batch with "sim regular-season-end failed (exit 2)"."""
+
+def _handback_stamp(run_dir):
+    """The hand-back file's identity (mtime, size) before a call, or None when there is none.
+
+    Taken *before* the pilot runs: an unchanged stamp afterwards means the `handback.json` in
+    the run dir is an earlier attempt's, not this call's stop."""
     if not run_dir:
         return None
     try:
-        with open(os.path.join(str(run_dir), "handback.json")) as fh:
+        st = os.stat(os.path.join(str(run_dir), "handback.json"))
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _read_handback(run_dir, previous=_UNCHECKED):
+    """The pilot's own `handback.json` for a pilot run dir, or None.
+
+    A stepped `--auto` pilot writes `result.json` with `status: "handback"` (and the same stop
+    as `handback.json`) and exits 2 when it stops at a screen it will not press through
+    (PILOT_STEP_ADVANCE_PLAN D4=A, §2.1). The loop then has to say where it stopped and which
+    screenshot to look at, rather than leaving a batch with "sim regular-season-end failed
+    (exit 2)".
+
+    `previous` is `_handback_stamp(run_dir)` taken before the call: a file that has not changed
+    since then is left over from an earlier attempt in the same (resumed) run dir and is not
+    cited. That is the difference between "this call handed back" and "a previous call did, and
+    this one just failed"."""
+    if not run_dir:
+        return None
+    path = os.path.join(str(run_dir), "handback.json")
+    if previous is not _UNCHECKED and _handback_stamp(run_dir) == previous:
+        return None
+    try:
+        with open(path) as fh:
             data = json.load(fh)
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
 
 
-def _handback_note(run_dir):
+def _handback_note(run_dir, previous=_UNCHECKED):
     """One parenthetical naming a hand-back's screen, reason and screenshot (else '')."""
-    data = _read_handback(run_dir)
+    data = _read_handback(run_dir, previous=previous)
     if not data:
         return ""
     parts = [f"screen={data.get('screen')}", f"reason={data.get('reason')}"]
@@ -242,10 +268,11 @@ def sim(run, to, *, in_place=False, quit=True, runner=None, python=None, run_dir
         cmd.append("--no-quit")
     if run_dir:
         cmd += ["--run-dir", str(run_dir)]
+    before = _handback_stamp(run_dir)   # an unchanged file afterwards is a previous attempt's
     try:
         return _run_cmd(runner, cmd, f"sim {to}")
     except StepFailed as exc:
-        raise StepFailed(f"{exc}{_handback_note(run_dir)}") from exc
+        raise StepFailed(f"{exc}{_handback_note(run_dir, previous=before)}") from exc
 
 
 def advance(run, *, runner=None, python=None, run_dir=None):

@@ -234,7 +234,7 @@ All tests run offline against `ScriptedMadden` and synthetic OCR `Frame` payload
 - **Depends on:** Unit 3 (`jobs-cli`)
 - **Done when:**
   - `season_loop.py`, `supersim_loop.py`, and `mod_check/runner.py` invoke `sim-season` / `advance` / `watch-game` explicitly with `--auto` (or stepped loop if §8 prefers) and surface `handback.json` (`screen`, `reason`, `screenshot`) clearly when exit code `2` stops a batch run.
-- **Verify:** `python3 -m unittest tests.test_pilot_caller_compat`
+- **Verify:** `python3 -m pytest tests/test_pilot_caller_compat.py`
 
 ### Unit 5: `pilot-docs` — Update `/madden` skill & `MADDEN_PILOT.md` reference
 - **Owns:** `docs/reference/MADDEN_PILOT.md`, `.claude/skills/madden/SKILL.md`
