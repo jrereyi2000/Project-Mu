@@ -23,8 +23,15 @@ Safety is re-validated on **every** call, not just at start (plan §2.5):
   by default);
 * the catalog's `never_select` and `forbidden_keys`, `EXIT TO DESKTOP`/`NO` on a quit modal, and
   `PLAY SEASON GAME` outside watch-game mode are refused before any key is sent;
-* a `stopped` session refuses `key`/`confirm`/`goto`/`sim-chunk`, and allows `look`/`wait`/
-  `write-ready`/`finish` (so an agent can still see, and leave, where it stopped);
+* `confirm --allow-space` presses Space only on the measured screens whose control has no OCR
+  label (`ALLOW_SPACE_SCREENS`: `GAME_PREGAME_PIVOT` and the `GAME_KICKOFF` hold), never on
+  `UNKNOWN`, a screen with a named label, a quit guard or a franchise load (Q1 is open, so
+  `GAME_PLAY_CALL` is refused);
+* a `stopped` session refuses every action that sends a key, and allows only the no-key
+  observations `look`/`wait`/`step-status` (Q2: there is no leave path yet, so `finish` and
+  `write-ready` are refused and `stop.json` stays);
+* a `done` session stays `done` through a `look`, and a refused input on it is an Argument
+  refusal that writes nothing (it never turns a finished session into a safety stop);
 * a non-safety `PilotStop(Stuck|Unknown)` (an unreadable selection, a blank transient frame) is
   *not* a crash: `stop.json` is removed and `handback.json` written, so the agent keeps control.
 
@@ -60,8 +67,13 @@ BOUNDARIES = ("action", "clock", "play")
 ACTIONS = ("look", "wait", "key", "confirm", "goto", "sim-chunk", "write-ready", "finish")
 # Actions that send input (a stopped or finished session refuses these).
 INPUT_ACTIONS = ("key", "confirm", "goto", "sim-chunk")
-# Actions still allowed on a stopped session: observation, the recording marker, and leaving.
-SAFE_WHEN_STOPPED = ("look", "wait", "write-ready", "finish", "step-status")
+# Actions still allowed on a stopped session. Only the ones that press nothing: Q2 (may a stopped
+# session write the recording marker or leave?) is open, so `write-ready` and `finish` are out.
+SAFE_WHEN_STOPPED = ("look", "wait", "step-status")
+# The only screens where a word-guarded Space may be pressed without a named label: both are
+# measured screens whose own control does not OCR as a label (plan §2.2). Q1 (the half's last
+# snap on GAME_PLAY_CALL) is open, so that screen is not here.
+ALLOW_SPACE_SCREENS = ("GAME_PREGAME_PIVOT", "GAME_KICKOFF")
 
 KEY_NAMES = frozenset({"up", "down", "left", "right", "z", "c", "escape", "esc",
                        "backspace", "pgup", "pgdn"})
@@ -134,6 +146,26 @@ def _remove(path):
 def _tile(save):
     text = str(save or "")
     return text[len("CAREER-"):] if text.upper().startswith("CAREER-") else text
+
+
+def _franchise_refusal(save, franchise):
+    """`jobs.sim_season`'s in-place franchise rule (`jobs.py:1563-1574`), shared by `step-start`
+    and every later call through `StepGuard.save_refusal`.
+
+    Only a tile of the save's own class may be driven in place, and a `MU` save only its own
+    tile: another `MU-*` is a franchise this run was not told to drive (P7-00e F1 / M-0814), and
+    `CAREER-MUBASE` must never be accepted. A `TUNE` save keeps jobs' rule: any `TUNE-*` tile.
+    """
+    if not franchise:
+        return None
+    tile = norm(_tile(franchise))
+    wanted = "MU" if str(save or "").upper().startswith("CAREER-MU") else "TUNE"
+    if not tile.startswith(wanted):
+        return f"only a {wanted}-* franchise may be driven in place, not {franchise!r}"
+    if wanted == "MU" and tile != norm(_tile(save)):
+        return (f"a managed run may sim in place only the save's own MU-* tile "
+                f"({_tile(save)}), not {franchise!r}")
+    return None
 
 
 def _key_name(key):
@@ -242,6 +274,23 @@ def _observation(pilot):
         "week": _week(frame),
         "ocr": {"lines": list(frame.lines) if frame is not None else [], "highlight": highlight},
     }
+
+
+def _safe_observation(pilot, state):
+    """`_observation` for a handback/refusal path, never raising.
+
+    A broken frame read must not hide the step: the audit's M3 catch-all still has to hand back.
+    """
+    try:
+        return _observation(pilot)
+    except Exception:
+        return {"screen": getattr(pilot, "screen", None),
+                "last_known": getattr(pilot, "last_known", None),
+                "screenshot": str(getattr(pilot, "last_png", None) or "") or None,
+                "step": getattr(pilot, "step", None),
+                "loaded_franchise": getattr(pilot, "loaded_franchise", None),
+                "clock": state.get("last_clock"), "time_words": [],
+                "week": state.get("last_week"), "ocr": {"lines": [], "highlight": None}}
 
 
 def _change_key(observation):
@@ -385,6 +434,12 @@ class StepGuard:
         if upper == "CAREER-MUBASE":
             return ("CAREER-MUBASE is the hash-pinned baseline and is never driven by the step "
                     "engine, not even with --managed (P7-00a)")
+        # The loaded franchise is re-checked on every call, not just at start: a tampered
+        # step_state.json must not drive a tile this session was never told to load (M-0814).
+        loaded = self.state.get("loaded_franchise")
+        why = _franchise_refusal(save, loaded)
+        if why:
+            return why
         if mode in ("watch-game", "advance"):
             if not upper.startswith("CAREER-TUNE-"):
                 return f"{mode} drives CAREER-TUNE-* saves only, not {save!r}"
@@ -398,8 +453,8 @@ class StepGuard:
 
     # ------------------------------------------------------------------- watcher
     def watcher_refusal(self):
-        if self.state.get("dry_run"):
-            return None
+        # Never skipped because of a value stored in step_state.json: the store can be edited,
+        # and a session with `dry_run` set but no scripted driver would send real keys (M5).
         watcher = self._watcher
         if watcher is None:
             watcher = _jobs().watcher_running
@@ -424,6 +479,10 @@ class StepGuard:
         if self.state.get("status") == "done" and action in INPUT_ACTIONS:
             return "the step session finished (result.json); start a new step-start"
         return None
+
+    def is_done_refusal(self, action):
+        """True when the refusal above is the finished-session lock: an Argument, not a stop."""
+        return self.state.get("status") == "done" and action in INPUT_ACTIONS
 
     def precheck(self, action):
         """Everything checkable without a frame: the lock, the save policy and the watcher."""
@@ -474,7 +533,9 @@ class StepGuard:
             if not (label_match(target, tile) or label_match(target, save)):
                 return (f"this session drives {save}; confirming {target!r} on FRANCHISE_LIST "
                         f"would load another save")
-        if label == norm(PLAY_SEASON_GAME) and not self.state.get("allow_play_season_game"):
+        if label == norm(PLAY_SEASON_GAME) and not (
+                self.state.get("mode") == "watch-game"
+                and self.state.get("allow_play_season_game")):
             return (f"PLAY SEASON GAME is allowed only in watch-game mode, not "
                     f"{self.state.get('mode')} (it would start a game)")
         allowed = list(pilot.confirm_ok(screen))
@@ -489,11 +550,23 @@ class StepGuard:
         if self.state.get("mode") != "watch-game":
             return (f"--allow-space is the watch-game in-game control only, not "
                     f"{self.state.get('mode')}")
+        # The allow-list decides, not the words on the frame: a blank or foreign screen can hold
+        # any word (its own title), and a word list alone would still press on FRANCHISE_LIST or
+        # a quit modal. Only a measured screen whose control has no OCR label may take Space.
+        screen = pilot.screen
+        if screen not in ALLOW_SPACE_SCREENS:
+            return (f"--allow-space presses Space only on {', '.join(ALLOW_SPACE_SCREENS)}, not "
+                    f"{screen}; confirm a named label with --target")
+        if spec.get("quit_guard") or spec.get("loads_franchise"):
+            return f"{screen} guards a quit or a franchise load; --allow-space never presses on it"
+        if spec.get("forbidden") or spec.get("never_select"):
+            return f"{screen} is a forbidden/never_select screen: Space is not pressed on it"
+        if spec.get("confirm_ok"):
+            return (f"{screen} has a named label ({', '.join(spec['confirm_ok'])}): confirm it "
+                    f"with --target, not --allow-space")
         words = [norm(word) for word in (on_words or []) if norm(word)]
         if not words:
             return "allow-space needs --on-words naming the frame it may press on"
-        if spec.get("never_select"):
-            return f"{screen or pilot.screen} is never_select: Space is not pressed on it"
         if int(self.state.get("space_presses") or 0) >= MAX_ALLOW_SPACE:
             return (f"this session already pressed Space {MAX_ALLOW_SPACE} times through "
                     f"--allow-space; not pressing again")
@@ -530,9 +603,10 @@ def _pilot(state, catalog, driver=None, highlight_reader=None, sleep=None, clock
     if clock is not None:
         kwargs["clock"] = clock
     pilot = Pilot(catalog, state.run_dir, driver=driver, **kwargs)
-    if state.get("allow_play_season_game"):
+    if state.get("mode") == "watch-game" and state.get("allow_play_season_game"):
         # PLAY SEASON GAME is a per-run policy allowance, exactly as watch-game does it: the
-        # catalog's HUB_GAMEDAY confirm_ok never widens (spike S-1).
+        # catalog's HUB_GAMEDAY confirm_ok never widens (spike S-1). The mode is checked here
+        # too, so a tampered allow_play_season_game flag on another mode widens nothing.
         pilot.policy.setdefault("HUB_GAMEDAY", [])
         if PLAY_SEASON_GAME not in pilot.policy["HUB_GAMEDAY"]:
             pilot.policy["HUB_GAMEDAY"].append(PLAY_SEASON_GAME)
@@ -542,8 +616,6 @@ def _pilot(state, catalog, driver=None, highlight_reader=None, sleep=None, clock
         tile = _tile(state.get("save"))
         if tile not in pilot.policy["FRANCHISE_LIST"]:
             pilot.policy["FRANCHISE_LIST"].append(tile)
-    if state.get("dry_run"):
-        pilot.dry_run = True
     return pilot
 
 
@@ -583,9 +655,7 @@ def _next_commands(state, observation):
     base = f"step-do --run-dir {run} --action"
     screen = (observation or {}).get("screen")
     if state.get("stopped"):
-        return [f"step-status --run-dir {run}",
-                f"{base} look",
-                f"{base} finish"]
+        return [f"step-status --run-dir {run}", f"{base} look"]
     out = []
     if screen == UNKNOWN or screen is None:
         out = [f"{base} wait --seconds 5 --until-change", f"{base} look"]
@@ -633,8 +703,11 @@ def _write_handback(state, observation, *, reason, kind="StepHandback", last_act
     if extra:
         payload.update(extra)
     _atomic_write(Path(state.run_dir) / HANDBACK_FILE, payload)
-    _remove(Path(state.run_dir) / STOP_FILE)        # a non-safety step never leaves stop.json
     if not state.get("stopped"):
+        # stop.json is the hard-block record: a look/wait taken to inspect a stop keeps it (M1).
+        _remove(Path(state.run_dir) / STOP_FILE)
+    if not state.get("stopped") and state.get("status") != "done":
+        # A finished session stays done: one look must not reopen it for input (M2).
         state.set(status="handback")
     state.save()
     return payload
@@ -643,6 +716,13 @@ def _write_handback(state, observation, *, reason, kind="StepHandback", last_act
 def _write_stop(state, *, reason, kind="Forbidden", observation=None, persist_state=True):
     """`stop.json`: only a hard safety block (plan §2.1). One stop reason is kept, not replaced."""
     observation = observation or {}
+    if state.get("stopped"):
+        existing = _read_json(Path(state.run_dir) / STOP_FILE)
+        if existing is not None:
+            # A second refusal on an already-stopped session keeps the first record intact.
+            if persist_state:
+                state.save()
+            return existing
     if not state.get("stopped"):
         state.set(stopped=f"{kind}: {reason}", status="stopped")
     payload = {
@@ -687,7 +767,11 @@ def _write_result(state, observation, *, reason, quit=True, extra=None):
         payload.update(extra)
     _atomic_write(Path(state.run_dir) / RESULT_FILE, payload)
     _remove(Path(state.run_dir) / HANDBACK_FILE)    # a clean finish supersedes the last handback
-    state.set(status="done", phase="DONE", stopped=None)
+    state.set(phase="DONE")
+    if not state.get("stopped"):
+        # A result must never clear a safety stop (H2): `finish` is refused while stopped, and if
+        # it is ever reached directly the stop record still wins.
+        state.set(status="done")
     state.save()
     return payload
 
@@ -966,6 +1050,30 @@ def _run_dir(run_dir):
     return Path(run_dir)
 
 
+def _start_refusal(run_dir, reason, kind="Argument"):
+    """A `step-start` refusal that writes nothing (no stop.json, no step_state.json)."""
+    return {"status": "refused", "kind": kind, "why": reason, "reason": reason,
+            "session_dir": str(run_dir), "time": _now()}
+
+
+def _occupied_reason(run_dir):
+    """Why `run_dir` already holds a step session.
+
+    Plan §2.1 numbers steps on across calls and Plan §2.5 keeps the stopped lock across reloads;
+    re-initialising a used dir would clear the lock and overwrite the evidence frames (H4). A
+    directory holding only a `stop.json` from an earlier *refused* start is still free: that
+    start wrote no state, so a corrected retry may reuse it.
+    """
+    if (Path(run_dir) / STATE_FILE).exists():
+        return (f"{run_dir} already holds a step session ({STATE_FILE}); start a fresh --run-dir "
+                f"instead of re-initialising it")
+    steps = Path(run_dir) / STEPS_DIRNAME
+    if steps.is_dir() and any(path.is_file() for path in steps.iterdir()):
+        return (f"{run_dir}/{STEPS_DIRNAME} already holds step files; start a fresh --run-dir "
+                f"instead of overwriting them")
+    return None
+
+
 def _refusal(state, reason, kind="Argument"):
     """A refusal that writes nothing: a caller error, not a safety stop."""
     return {"status": "refused", "kind": kind, "why": reason, "reason": reason,
@@ -1016,14 +1124,24 @@ def start_step_session(mode, save, run_dir, *, target=None, pack=None, managed=F
     """
     run_dir = _run_dir(run_dir)
     catalog = catalog or load_catalog()
+    occupied = _occupied_reason(run_dir)
+    if occupied:
+        return _start_refusal(run_dir, occupied)
     if allow_play_season_game is None:
         allow_play_season_game = mode == "watch-game"
+    elif allow_play_season_game and mode != "watch-game":
+        # PLAY SEASON GAME starts a game: it is watch-game's own allowance, never another mode's.
+        return _start_refusal(run_dir, f"--allow-play-season-game is a watch-game allowance, not "
+                                       f"{mode}'s (it would start a game)")
+    if dry_run and driver is None:
+        # A dry run is only safe behind the scripted driver; with no driver the Pilot would send
+        # real keys to the Windows driver (M5).
+        return _start_refusal(run_dir, "a dry-run session needs the scripted driver")
     try:
         state, guard = _check_start(mode, save, boundary, target, managed,
                                     allow_play_season_game, catalog, run_dir, watcher)
     except StepArgument as exc:
-        return {"status": "refused", "kind": "Argument", "why": str(exc), "reason": str(exc),
-                "session_dir": str(run_dir), "time": _now()}
+        return _start_refusal(run_dir, str(exc))
     state.set(session_id=session_id or state.get("session_id"), pack=pack,
               hold_seconds=hold_seconds, ready_token=ready_token, dry_run=bool(dry_run),
               folder=str(folder) if folder else None,
@@ -1052,12 +1170,10 @@ def start_step_session(mode, save, run_dir, *, target=None, pack=None, managed=F
             return _refusal(state, f"--hold-seconds {hold} is outside 1-600")
         state.set(hold_seconds=hold)
     if franchise:
-        tile = norm(_tile(franchise))
-        wanted = "MU" if str(save).upper().startswith("CAREER-MU") else "TUNE"
-        if not tile.startswith(wanted):
-            return _refusal(state, f"only a {wanted}-* franchise may be driven in place, "
-                                   f"not {franchise!r}")
-        state.set(loaded_franchise=tile)
+        why = _franchise_refusal(save, franchise)
+        if why:
+            return _refusal(state, why)
+        state.set(loaded_franchise=norm(_tile(franchise)))
     # The safety checks themselves (the plan's order: save class, then the watcher).
     for why, kind in ((guard.save_refusal(), "Forbidden"),
                       (guard.watcher_refusal(), "Forbidden")):
@@ -1072,6 +1188,7 @@ def start_step_session(mode, save, run_dir, *, target=None, pack=None, managed=F
         pilot.look()                                # the baseline look: step 1
     except Forbidden as exc:
         observation = _observation(pilot) if pilot.frame is not None else {}
+        _sync_counters(state, pilot, observation)   # the block's own frame must not be reused
         return _block(state, exc.reason, kind=getattr(exc, "kind", "Forbidden"),
                       observation=observation)
     except PilotStop as exc:
@@ -1109,6 +1226,21 @@ def _sync_state(state, pilot, observation, *, action=None, arg=None, elapsed=0.0
                       "screen_before": before_screen, "screen_after": observation.get("screen"),
                       "ok": bool(ok), "elapsed_s": round(float(elapsed), 2)})
     return state
+
+
+def _sync_counters(state, pilot, observation=None):
+    """Keep `step_count`/`last_*` level with the pilot on an exit path (audit M3).
+
+    A refused or failed step has already written its `steps/NNNN_*` frame; a stale `step_count`
+    would make the next call overwrite exactly that evidence, so every refusal/error branch syncs
+    before it writes stop.json or the handback, and `execute_step` repeats it in a `finally`.
+    """
+    observation = observation if observation is not None else _safe_observation(pilot, state)
+    try:
+        _sync_state(state, pilot, observation)
+        state.save()
+    except Exception:            # a broken frame read must not hide the step
+        pass
 
 
 def _phase_for(mode, screen, current=None):
@@ -1173,7 +1305,12 @@ def execute_step(run_dir, action, *, target=None, key=None, hold=None, seconds=N
         opts = _validated(action, opts)            # caller shape first: it touches nothing
         why = guard.precheck(action)
         if why:
+            if guard.is_done_refusal(action):
+                # A finished session's lock is a caller error, not a safety stop: no stop.json.
+                raise StepArgument(why)
             raise StepRefused(why)
+        if state.get("dry_run") and driver is None:
+            raise StepArgument("a dry-run session needs the scripted driver")
         if state.get("folder") and opts.get("folder") is None:
             opts["folder"] = state.get("folder")
         pilot = _pilot(state, catalog, driver=driver, highlight_reader=highlight_reader,
@@ -1182,21 +1319,41 @@ def execute_step(run_dir, action, *, target=None, key=None, hold=None, seconds=N
     except StepArgument as exc:
         return _refusal(state, str(exc))
     except StepRefused as exc:
-        observation = _observation(pilot) if pilot is not None and pilot.frame is not None else {}
+        observation = (_safe_observation(pilot, state)
+                       if pilot is not None and pilot.frame is not None else {})
+        if pilot is not None:
+            _sync_counters(state, pilot, observation or None)
         return _block(state, exc.reason, kind=exc.kind, observation=observation)
     except Forbidden as exc:
-        observation = _observation(pilot) if pilot is not None and pilot.frame is not None else {}
+        observation = (_safe_observation(pilot, state)
+                       if pilot is not None and pilot.frame is not None else {})
+        if pilot is not None:
+            _sync_counters(state, pilot, observation or None)
         return _block(state, exc.reason, kind=getattr(exc, "kind", "Forbidden"),
                       observation=observation)
     except PilotStop as exc:
         # Not a safety stop: keep the agent in control (plan §2.1's handback rule).
-        observation = _observation(pilot) if pilot is not None and pilot.frame is not None else {}
+        observation = (_safe_observation(pilot, state)
+                       if pilot is not None and pilot.frame is not None else {})
         if pilot is not None:
             _sync_state(state, pilot, observation, action=action, arg=exc.reason,
                         elapsed=(clock or time.monotonic)() - t0, before_screen=before_screen,
                         ok=False)
         return _write_handback(state, observation, reason=exc.reason,
                                kind=getattr(exc, "kind", "Stuck"))
+    except Exception as exc:
+        # Anything the pilot/jobs code did not raise as a PilotStop still hands back (M3): the
+        # caller must not be left with an escaped exception and an unsynced step count.
+        observation = (_safe_observation(pilot, state)
+                       if pilot is not None and pilot.frame is not None else {})
+        if pilot is not None:
+            _sync_counters(state, pilot, observation or None)
+        return _write_handback(state, observation,
+                               reason=f"unexpected error in step {action}: {exc!r}",
+                               kind="Error")
+    finally:
+        if pilot is not None and getattr(pilot, "frame", None) is not None:
+            _sync_counters(state, pilot)
     observation = _observation(pilot)
     elapsed = (clock or time.monotonic)() - t0
     if action == "finish":
