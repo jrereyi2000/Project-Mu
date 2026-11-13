@@ -146,6 +146,7 @@ def agent(monkeypatch):
     win32con = types.ModuleType("win32con")
     win32con.GWL_STYLE = -16
     win32con.SW_RESTORE = 9
+    win32con.SW_SHOW = 5
     for name, mod in {"win32api": win32api, "win32con": win32con,
                       "win32gui": types.ModuleType("win32gui"),
                       "win32process": types.ModuleType("win32process")}.items():
@@ -420,3 +421,138 @@ def test_find_window_ignores_the_elevated_mod_manager(agent, monkeypatch):
     monkeypatch.setattr(agent, "list_windows", lambda t: [mgr])
     with pytest.raises(agent.AgentError, match="no window matches"):
         agent.find_window("Madden NFL 27")
+
+
+# ---------------------------------------------------------------- the vanished window (P4-06)
+
+def _clock(agent, monkeypatch, step=0.25):
+    """A fake agent clock: each sleep advances it by `step` seconds."""
+    clock = {"now": 0.0}
+    monkeypatch.setattr(agent, "time", types.SimpleNamespace(
+        sleep=lambda s: clock.__setitem__("now", clock["now"] + step),
+        monotonic=lambda: clock["now"]))
+    return clock
+
+
+@pytest.fixture
+def vanish(agent, monkeypatch):
+    """A driver whose window can be missing for a while: nothing is sent, nothing is enumerated."""
+    state = {"missing_until": 0.0, "calls": 0, "sent": [], "raised": 0, "showed": []}
+    clock = _clock(agent, monkeypatch)
+
+    def find_window(title_re):
+        state["calls"] += 1
+        if clock["now"] < state["missing_until"]:
+            raise agent.AgentError(f"no window matches {title_re!r}", window_missing=True)
+        return _window()
+
+    monkeypatch.setattr(agent, "find_window", find_window)
+    monkeypatch.setattr(agent, "focus_window", lambda hwnd: True)
+    monkeypatch.setattr(agent, "send_scan", lambda name, hold: state["sent"].append(name))
+    monkeypatch.setattr(agent, "in_abort_corner", lambda: False)
+    monkeypatch.setattr(agent, "raise_window",
+                        lambda title_re: state.__setitem__("raised", state["raised"] + 1))
+    state["clock"] = clock
+    return state
+
+
+def test_key_retries_a_press_whose_window_vanished(agent, capsys, vanish):
+    """The P4-06 failure: the press found no window, the window was back a moment later. One retry
+    of an *unsent* press carries it, and the run says how many retries it needed."""
+    vanish["missing_until"] = 1.6          # one 1.5 s wait runs out, the next attempt finds it
+    code, res = _run(agent, capsys, ["key", "--name", "down", "--times", "2"])
+    assert code == 0
+    assert res == {"ok": True, "name": "down", "sent": 2, "window_retries": 1}
+    assert vanish["sent"] == ["down", "down"]       # one press per requested press, no double
+    assert vanish["raised"] == 2                    # one hidden-window sweep per attempt
+    assert vanish["clock"]["now"] == 2.0            # one exhausted wait, one short one, the gap
+
+
+def test_key_hands_back_exactly_as_before_when_the_window_stays_away(agent, capsys, vanish):
+    """Never unbounded: the same error as before the retry, after a small, fixed number of tries."""
+    vanish["missing_until"] = 1e9
+    code, res = _run(agent, capsys, ["key", "--name", "down"])
+    assert code == 1 and res["ok"] is False
+    assert res["error"] == "not sending 'down': no window matches '^Madden NFL 27$'"
+    assert res["sent"] == 0 and vanish["sent"] == []
+    assert res["window_retries"] == agent.KEY_WINDOW_ATTEMPTS - 1
+    assert vanish["raised"] == agent.KEY_WINDOW_ATTEMPTS        # one sweep per attempt, no more
+    assert vanish["clock"]["now"] == agent.WINDOW_RETRY_S * agent.KEY_WINDOW_ATTEMPTS
+    assert vanish["calls"] <= 40
+
+
+def test_key_does_not_retry_any_other_refusal(agent, capsys, monkeypatch):
+    """An abort or an elevated window is the caller's answer, not something to wait out."""
+    calls = {"n": 0, "raised": 0, "sent": []}
+
+    def elevated(title_re):
+        calls["n"] += 1
+        raise agent.AgentError("refusing window: elevated", window=_window(elevated=True))
+
+    monkeypatch.setattr(agent, "find_window", elevated)
+    monkeypatch.setattr(agent, "raise_window", lambda t: calls.__setitem__("raised", calls["raised"] + 1))
+    monkeypatch.setattr(agent, "in_abort_corner", lambda: False)
+    monkeypatch.setattr(agent, "send_scan", lambda n, h: calls["sent"].append(n))
+    code, res = _run(agent, capsys, ["key", "--name", "down"])
+    assert code == 1 and "elevated" in res["error"] and res["sent"] == 0
+    assert calls == {"n": 1, "raised": 0, "sent": []}          # no retry, no window sweep
+
+
+def test_wait_for_window_raises_the_same_error_after_its_budget(agent, monkeypatch):
+    state = {"calls": 0}
+
+    def missing(title_re):
+        state["calls"] += 1
+        raise agent.AgentError(f"no window matches {title_re!r}", window_missing=True)
+
+    monkeypatch.setattr(agent, "find_window", missing)
+    monkeypatch.setattr(agent, "raise_window", lambda t: None)
+    _clock(agent, monkeypatch, step=0.5)
+    with pytest.raises(agent.AgentError, match="no window matches"):
+        agent.wait_for_window("x", wait_s=1.0)
+    assert state["calls"] == 3                     # 0.0 s, 0.5 s, 1.0 s — then out
+    with pytest.raises(agent.AgentError, match="no window matches"):
+        agent.wait_for_window("x", wait_s=0)       # no budget still looks once
+    assert state["calls"] == 4
+
+
+def test_hidden_windows_lists_only_the_games_hidden_windows(agent, monkeypatch):
+    """A game window hidden with SW_HIDE is invisible to `list_windows`; it is still ours to re-show.
+    Another program's hidden window that carries the game's name in its title is not."""
+    frames = {5: ("Madden NFL 27", False), 6: ("Frosty Mod Manager (Madden NFL 27\u2122)", False),
+              7: ("Madden NFL 27", True), 8: ("", False)}
+    monkeypatch.setattr(agent.win32gui, "EnumWindows",
+                        lambda cb, arg: [cb(h, arg) for h in frames], raising=False)
+    monkeypatch.setattr(agent.win32gui, "GetWindowText", lambda h: frames[h][0], raising=False)
+    monkeypatch.setattr(agent.win32gui, "IsWindowVisible", lambda h: frames[h][1], raising=False)
+    monkeypatch.setattr(agent.win32gui, "IsIconic", lambda h: h == 5, raising=False)
+    monkeypatch.setattr(agent.win32process, "GetWindowThreadProcessId", lambda h: (0, 1000 + h), raising=False)
+    monkeypatch.setattr(agent, "exe_name", lambda pid: {1005: "Madden27.exe", 1006: "MMCModManager.exe",
+                                                        1007: "Madden27.exe"}.get(pid))
+    monkeypatch.setattr(agent, "elevated", lambda pid: False)
+    assert agent.hidden_windows("^Madden NFL 27$") == [
+        {"hwnd": 5, "title": "Madden NFL 27", "pid": 1005, "minimized": True, "elevated": False}]
+
+
+def test_raise_window_shows_the_hidden_game_and_skips_an_elevated_one(agent, monkeypatch):
+    showed = []
+    monkeypatch.setattr(agent.win32gui, "ShowWindow", lambda h, how: showed.append((h, how)), raising=False)
+    hidden = [{"hwnd": 3, "title": "Madden NFL 27", "pid": 1, "minimized": False, "elevated": True},
+              {"hwnd": 5, "title": "Madden NFL 27", "pid": 1, "minimized": True, "elevated": False}]
+    monkeypatch.setattr(agent, "hidden_windows", lambda t: hidden)
+    assert agent.raise_window("Madden NFL 27")["hwnd"] == 5
+    assert showed == [(5, agent.win32con.SW_RESTORE)]      # restored, not merely shown
+
+    monkeypatch.setattr(agent, "hidden_windows", lambda t: [
+        {"hwnd": 3, "title": "Madden NFL 27", "pid": 1, "minimized": False, "elevated": True}])
+    assert agent.raise_window("Madden NFL 27") is None and showed == [(5, agent.win32con.SW_RESTORE)]
+
+
+def test_raise_window_shows_a_hidden_window_that_is_not_minimised(agent, monkeypatch):
+    showed = []
+    monkeypatch.setattr(agent.win32gui, "ShowWindow", lambda h, how: showed.append((h, how)), raising=False)
+    monkeypatch.setattr(agent, "hidden_windows", lambda t: [
+        {"hwnd": 5, "title": "Madden NFL 27", "pid": 1, "minimized": False, "elevated": False}])
+    assert agent.raise_window("Madden NFL 27")["hwnd"] == 5
+    assert showed == [(5, agent.win32con.SW_SHOW)]
+

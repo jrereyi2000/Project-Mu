@@ -20,6 +20,12 @@ Safety rules (spike P-a, plan R8):
 - ``key`` refuses while the mouse is within 5 px of the top-left screen corner, or while the right
   mouse button is held (JR's abort gestures); the check runs before every press and every capture,
   including inside a focus wait, so a run that keeps taking the focus can still be stopped.
+- A window that is missing for an instant is waited for, not failed on: Madden re-creates its
+  top-level window through a load or a resolution switch, and P4-06 lost the press that opens a play
+  call to exactly that ("not sending 'down': no window matches '^Madden NFL 27$'" while
+  Madden27.exe was alive the next moment, 2026-11-13). ``wait_for_window`` re-enumerates for
+  ``WINDOW_RETRY_S``, re-shows a hidden game window first, and ``key`` retries an unsent press up to
+  ``KEY_WINDOW_ATTEMPTS`` times — both bounded, and the error is the old one when the budget runs out.
 
 This module imports nothing from the repo; it is run as a script by file path.
 """
@@ -50,6 +56,13 @@ MADDEN_TITLE = r"^Madden NFL 27$"
 KILL_ALLOW = ("Madden27.exe", "MMCModManager.exe")
 ABORT_CORNER_PX = 5
 FOCUS_SETTLE_S = 1.5
+# A window that has vanished for an instant is not a failed run (P4-06, 2026-11-13): Madden
+# re-creates its top-level window through a load or a resolution switch, so the press that opens a
+# play call can miss it by milliseconds. Re-enumerate for WINDOW_RETRY_S, and retry an *unsent*
+# press KEY_WINDOW_ATTEMPTS times. Both are bounded; the old error is handed back when they run out.
+WINDOW_RETRY_S = 1.5
+WINDOW_RETRY_INTERVAL_S = 0.25
+KEY_WINDOW_ATTEMPTS = 3
 MAX_TIMES = 100
 MAX_HOLD_S = 10.0
 SMALL_WIDTH = 960
@@ -92,6 +105,11 @@ class AgentError(Exception):
     def __init__(self, message: str, **extra):
         super().__init__(message)
         self.extra = extra
+
+    @property
+    def window_missing(self) -> bool:
+        """True when the failure is "the game's window is not there" (worth a bounded retry)."""
+        return bool(self.extra.get("window_missing"))
 
 
 # ---------------------------------------------------------------- processes and windows
@@ -171,17 +189,87 @@ def find_window(title_re: str) -> dict:
     reads as "no window yet" and a caller waiting for the game keeps waiting (P4-06, 2026-11-13)."""
     matches = list_windows(title_re)
     if not matches:
-        raise AgentError(f"no window matches {title_re!r}")
+        raise AgentError(f"no window matches {title_re!r}", window_missing=True)
     game = [w for w in matches if (w.get("exe") or "").lower() == "madden27.exe"]
     if game:
         matches = game
     elif all((w.get("exe") or "").strip() for w in matches):
         # every match belongs to another program (a real exe we can name): none is the game
-        raise AgentError(f"no window matches {title_re!r}")
+        raise AgentError(f"no window matches {title_re!r}", window_missing=True)
     w = matches[0]
     if w.get("elevated") is not False:
         raise AgentError(f"refusing window {w['title']!r}: elevated={w.get('elevated')}", window=w)
     return w
+
+
+def hidden_windows(title_re: str) -> list[dict]:
+    """Madden27.exe's top-level windows that exist but are not visible.
+
+    ``list_windows`` counts only visible windows, so a game window hidden with SW_HIDE reads as
+    "no window at all" and is never brought back. Only the game's own process is listed: another
+    program's hidden window that merely mentions the game (the Mod Manager's title) is not ours."""
+    pattern = re.compile(title_re, re.IGNORECASE)
+    hwnds: list[int] = []
+
+    def cb(hwnd, _):
+        title = win32gui.GetWindowText(hwnd)
+        if title and not win32gui.IsWindowVisible(hwnd) and pattern.search(title):
+            hwnds.append(hwnd)
+        return True
+
+    win32gui.EnumWindows(cb, None)
+    out = []
+    for hwnd in hwnds:
+        pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+        if (exe_name(pid) or "").lower() != "madden27.exe":
+            continue
+        out.append({"hwnd": hwnd, "title": win32gui.GetWindowText(hwnd), "pid": pid,
+                    "minimized": bool(win32gui.IsIconic(hwnd)), "elevated": elevated(pid)})
+    return out
+
+
+def raise_window(title_re: str) -> dict | None:
+    """Re-show Madden's hidden window (SW_SHOW, or SW_RESTORE when it is also iconic).
+
+    A game window is hidden by SW_HIDE — a resolution switch or a launcher's hand-off does it — and
+    then it is not in ``list_windows`` at all. Returns what it raised, or None when nothing hidden
+    belongs to the game or the only hidden game window reports elevated (never re-shown by us)."""
+    for w in hidden_windows(title_re):
+        if w["elevated"] is not False:
+            continue
+        try:
+            win32gui.ShowWindow(w["hwnd"], win32con.SW_RESTORE if w["minimized"] else win32con.SW_SHOW)
+        except Exception:  # noqa: BLE001 - a window that dies mid-call is not a re-raise
+            continue
+        return w
+    return None
+
+
+def wait_for_window(title_re: str, wait_s: float = WINDOW_RETRY_S) -> dict:
+    """``find_window``, re-enumerating while the window is missing — bounded by ``wait_s``.
+
+    A hidden game window is re-shown once before re-enumerating; a minimised one still matches
+    (``IsWindowVisible`` is true) and ``ensure_foreground`` restores it on the normal focus path.
+    Every other error — elevated, or any later refusal — propagates untouched, and when the budget
+    runs out the AgentError is exactly the one ``find_window`` raises, so a caller hands back as it
+    did before this retry existed."""
+    end = time.monotonic() + wait_s
+    raised = False
+    while True:
+        try:
+            return find_window(title_re)
+        except AgentError as e:
+            if not e.window_missing:
+                raise
+            if not raised:
+                raised = True
+                try:
+                    raise_window(title_re)
+                except Exception:  # noqa: BLE001 - a hidden-window sweep never ends a run
+                    pass
+            if time.monotonic() >= end:
+                raise
+        time.sleep(WINDOW_RETRY_INTERVAL_S)
 
 
 def focus_window(hwnd: int) -> bool:
@@ -226,9 +314,11 @@ def ensure_foreground(title_re: str, wait_s: float = 20.0) -> dict:
 
     A person switching to another window for a moment is normal (JR talks to the agent while a
     run is going) and must not end the job; only a window that stays away for `wait_s` raises.
-    Returns the fresh window info (its rect changes after a restore)."""
+    A window that is missing entirely is waited for briefly first (`wait_for_window`): it can be
+    re-created or re-shown for an instant mid-run. Returns the fresh window info (its rect changes
+    after a restore)."""
     end = time.monotonic() + wait_s
-    w = find_window(title_re)
+    w = wait_for_window(title_re)
     while True:
         if abort_requested():
             raise AgentError("abort: top-left corner or right mouse button held", window=w, aborted=True)
@@ -400,18 +490,35 @@ def cmd_key(a) -> dict:
     if not 0 <= a.hold <= MAX_HOLD_S or a.gap < 0:
         raise AgentError(f"--hold must be 0..{MAX_HOLD_S} s and --gap >= 0")
     sent = 0
+    retries = 0
     for i in range(a.times):
         if abort_requested():
             raise AgentError("abort: top-left corner or right mouse button held", sent=sent, aborted=True)
-        try:
-            ensure_foreground(a.title)
-        except AgentError as e:
-            raise AgentError(f"not sending {name!r}: {e}", sent=sent, **e.extra) from e
+        error: AgentError | None = None
+        for attempt in range(KEY_WINDOW_ATTEMPTS):
+            try:
+                ensure_foreground(a.title)
+                error = None
+                break
+            except AgentError as e:
+                error = e
+                # Only a window that has vanished earns another attempt: no key was sent, so a retry
+                # cannot double-press, and the window is back a moment later in the P4-06 case.
+                # Every other refusal (abort, elevated, never foreground) is the caller's answer.
+                if not e.window_missing or attempt + 1 >= KEY_WINDOW_ATTEMPTS:
+                    break
+                retries += 1
+        if error is not None:
+            raise AgentError(f"not sending {name!r}: {error}", sent=sent, window_retries=retries,
+                             **error.extra) from error
         send_scan(name, a.hold)
         sent += 1
         if i + 1 < a.times:
             time.sleep(a.gap)
-    return {"ok": True, "name": name, "sent": sent}
+    out = {"ok": True, "name": name, "sent": sent}
+    if retries:
+        out["window_retries"] = retries
+    return out
 
 
 def cmd_record(a) -> dict:
