@@ -464,6 +464,9 @@ def build_parser():
     sub = ap.add_subparsers(dest="job", required=True)
     s = sub.add_parser("launch", parents=[common], help="start Madden through the MMC Mod Manager with a pack")
     s.add_argument("--pack", default=jobs.DEFAULT_PACK)
+    s.add_argument("--timeout", type=float, default=jobs.LAUNCH_TIMEOUT,
+                   help="seconds to wait for Madden's window and first menu (a pack the game is not running "
+                        "needs a copy of ModData first: allow ~10 minutes)")
     s = sub.add_parser("clone-save", parents=[common], help="copy a save to CAREER-TUNE-<name>")
     s.add_argument("--from", dest="src", default=jobs.BASELINE_SAVE)
     s.add_argument("--to", dest="dst", required=True)
@@ -735,7 +738,7 @@ def _run(args, run_dir, catalog, fmt, out):
             kw = {"run": lambda argv: out(f"  run   {' '.join(argv)} (dry run: not started)"),
                   "madden_running": lambda: False}
             watcher = lambda: False  # noqa: E731 - a dry run neither probes nor restores
-        result = jobs.launch(pilot, pack=args.pack, watcher=watcher, **kw)
+        result = jobs.launch(pilot, pack=args.pack, watcher=watcher, timeout=args.timeout, **kw)
     elif args.job == "clone-save":
         result = jobs.clone_save(pilot, src=args.src, dst=args.dst, dry_run=args.dry_run)
     elif args.job == "sim-season":

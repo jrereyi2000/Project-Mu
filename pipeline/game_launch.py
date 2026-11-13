@@ -103,11 +103,33 @@ def cmd_exe() -> str:
 
 
 def command(exe: str, pack: str) -> list:
+    """How the game is started with `pack`: the manager's own `-launch`, or — with MU_LAUNCH_TASK — a
+    saved Task Scheduler task that runs the manager elevated.
+
+    On JR's PC the manager needs elevation to re-point the game's `Data` link when the requested pack
+    is not the applied one, and an unattended run loses that to the UAC prompt's ~2 min timeout
+    ("The operation was canceled by the user", Frosty's crashlog; P4-06, 2026-11-13). A task with
+    RunLevel HighestAvailable starts the same command with no prompt. The task's own arguments carry
+    the pack (`-launch "<pack>"`), because `schtasks /run` cannot pass arguments of its own."""
+    task = os.environ.get("MU_LAUNCH_TASK")
+    if task:
+        return [schtasks_exe(), "/run", "/tn", task]
     return [cmd_exe(), "/c", "start", "", windows_path(exe), "-launch", pack]
 
 
+def schtasks_exe() -> str:
+    """The `schtasks.exe` to run; like cmd_exe(), it is not on WSL's PATH by default."""
+    found = shutil.which("schtasks.exe")
+    if found:
+        return found
+    fallback = "/mnt/c/Windows/System32/schtasks.exe"
+    return fallback if os.path.exists(fallback) else "schtasks.exe"
+
+
 def command_text(argv: list) -> str:
-    """The argv as one cmd.exe line: cmd.exe /c start "" "<exe>" -launch "<pack>"."""
+    """The command as one line: cmd.exe /c start "" "<exe>" -launch "<pack>", or schtasks /run /tn "<task>"."""
+    if len(argv) >= 4 and argv[1] == "/run" and argv[2] == "/tn":
+        return f'{argv[0]} /run /tn "{argv[3]}"'
     return f'{argv[0]} {argv[1]} {argv[2]} "" "{argv[4]}" {argv[5]} "{argv[6]}"'
 
 

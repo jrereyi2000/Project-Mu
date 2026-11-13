@@ -285,7 +285,8 @@ def test_one_mocked_iteration_end_to_end(tmp_path):
     assert jobs == [["tools.mod_builder", "build"], ["tools.mod_builder", "install"],
                     ["tools.madden_pilot", "clone-save"], ["tools.madden_pilot", "launch"],
                     ["tools.madden_pilot", "sim-season"], ["node"]]
-    assert calls[2][-2:] == ["--pack", "Mu Tune"] and calls[4][-1] == "Mu Tune"
+    assert calls[2][-2:] == ["--pack", "Mu Tune"]
+    assert calls[4][-4:] == ["--pack", "Mu Tune", "--timeout", "900"]   # a pack switch copies ModData first
     assert ["--from", "CAREER-MU2026", "--to", "CAREER-TUNE-unit"] == calls[3][-4:]
     assert calls[6][2] == "/saves/CAREER-TUNE-unit"
     recipe = json.loads((tmp_path / "builds" / "mu_tune_unit" / "recipe.json").read_text())

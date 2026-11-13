@@ -355,7 +355,8 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
     for r in range(max(1, repeats)):
         _run_cmd(runner, [python, "-m", "tools.madden_pilot", "clone-save", "--from", base_save, "--to", save],
                  "clone save")
-        _run_cmd(runner, [python, "-m", "tools.madden_pilot", "launch", "--pack", PACK], "launch")
+        _run_cmd(runner, [python, "-m", "tools.madden_pilot", "launch", "--pack", PACK, "--timeout", "900"],
+                 "launch")
         # sim-season makes a savepoint and quits to the franchise list itself. --auto is explicit
         # (the stepped pilot is one step per call by default), and each repeat gets its own run
         # dir: --auto on a used dir restarts at steps/0001 and would overwrite the last repeat's

@@ -91,6 +91,15 @@ class LaunchTest(unittest.TestCase):
             out = gl.launch("CAR", 2036, 5, dry_run=True, cur=FakeCursor())
         self.assertIn('"D:\\Tools\\MMCModManager.exe"', out["command"])
 
+    def test_launch_task_override_runs_the_scheduled_task(self):
+        """MU_LAUNCH_TASK: the manager runs elevated from Task Scheduler, so a pack switch raises no UAC prompt."""
+        with mock.patch.dict("os.environ", {"MU_LAUNCH_TASK": "Mu Madden Research Launch"}):
+            out = gl.launch("CAR", None, None, dry_run=True, cur=FakeCursor())
+            self.assertIsNone(out["refused"])
+            self.assertEqual(out["command"], f'{gl.schtasks_exe()} /run /tn "Mu Madden Research Launch"')
+            self.assertEqual(gl.command_text(gl.command("C:\\M\\MMCModManager.exe", "Mu Tune")),
+                             f'{gl.schtasks_exe()} /run /tn "Mu Madden Research Launch"')
+
     def test_real_launch_writes_pack_and_starts(self):
         out = gl.launch("CAR", 2036, 5, cur=FakeCursor())
         self.assertTrue(out["started"])

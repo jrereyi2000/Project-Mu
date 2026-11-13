@@ -678,6 +678,14 @@ def test_launch_command_fallback(monkeypatch):
         "/c", "start", "", "C:\\Tools\\MMCModManager.exe", "-launch", "Mu Base"]
 
 
+def test_launch_command_uses_the_task_when_mu_launch_task_is_set(monkeypatch):
+    """The declared elevation route (P4-06): schtasks /run on an elevated task, no UAC prompt."""
+    monkeypatch.setenv("MU_LAUNCH_TASK", "Mu Madden Research Launch")
+    command = jobs.launch_command("Mu Tune")
+    assert command[0].endswith("schtasks.exe") and command[1:] == [
+        "/run", "/tn", "Mu Madden Research Launch"]
+
+
 # ---------------------------------------------------------------- set_setting
 SET_CAT = {"keys": CAT["keys"], "screens": {
     "SETTINGS_ROOT": {"all": ["SETTINGS MENU"], "options": ["GAME OPTIONS", "GAMEPLAY"], "nav": "vertical",
