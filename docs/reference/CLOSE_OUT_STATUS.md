@@ -543,7 +543,10 @@ and merged but not re-checked after later changes.
   2.1 s) and a 7.0 s opening line, which is why `INBOX_LLM_BUDGET_S` moved 4.0 → 10.0 s (`dc961851`). What keeps it
   open is a defect, not a missing measurement: the inbox's own **Make an offer** cannot complete an in-season trade
   (one-sided form → `shape: …`; in-season roster limit 53 vs the game's 65 → `roster: … 66 > 53`), and inbox model
-  calls write no `llm_usage` row. Fix tickets F1–F4 in report §10.7. P1-10's press constants were not re-measured.
+  calls write no `llm_usage` row. The **presser's latency** was measured the same night (report §11): start 7,982 ms
+  for the first round of 6 calls, pick 850 ms, answer 7,911 ms for the next round of 3, end 848 ms, approve ≈5.4 s
+  for 3 verdicts — per call 1.2–2.4 s, inside P1-10's p50 2.251 / p95 3.324 s band, so those constants hold. Fix
+  tickets F1–F4 in report §10.7.
 - **P8-17** — NOT FOUND: the constants exist (P1-10) but no accepted week wall time; the media stage still has no
   timed re-run.
 
