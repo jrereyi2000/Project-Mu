@@ -19,6 +19,7 @@ from newsroom.season_landscape import (REGULAR_SEASON_FINAL_WEEK, division_stand
                                        head_coach_lines, head_coaches, records_by_team)
 from newsroom import agent_memory, fact_gate, personas as persona_lib
 from newsroom import media_guard
+from newsroom.article_jobs import ArticleJob, reserve_feed_ids, run_article_jobs
 from newsroom.playoff_overrides import find_active_override, normalize_temporal_mode, validate_playoff_overrides
 from newsroom.power_rankings import (
     FINAL_RANKINGS_WEEK,
@@ -1539,6 +1540,7 @@ If you need specific stats, use your database tools before producing your final 
         article_type: str = None,
         client=None,
         capture: dict = None,
+        feed_id: int = None,
     ):
         """Prints prompt in debug mode or executes LLM, saving news_feed only if save_to_db=True.
 
@@ -1934,48 +1936,90 @@ If you need specific stats, use your database tools before producing your final 
                         store_fact_gate = self._fact_gate_columns_available(cur)
 
                         if store_fact_gate:
-                            cur.execute("""
-                                INSERT INTO news_feed (season, week, team_id, content_type, persona, article_type, slot, headline, excerpt, content, agent_id, created_at, fact_gate_status, fact_gate)
-                                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s, %s)
-                                RETURNING id;
-                            """, (
-                                season,
-                                week,
-                                team_id,
-                                ctype,
-                                compiled_prompt["archetype"],
-                                at_id,
-                                assigned_slot,
-                                headline,
-                                excerpt,
-                                generated_text,
-                                compiled_prompt.get("agent_id"),
-                                fact_gate_status,
-                                json.dumps(fact_gate_payload) if fact_gate_payload is not None else None,
-                            ))
+                            if feed_id is not None:
+                                cur.execute("""
+                                    INSERT INTO news_feed (id, season, week, team_id, content_type, persona, article_type, slot, headline, excerpt, content, agent_id, created_at, fact_gate_status, fact_gate)
+                                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s, %s)
+                                    RETURNING id;
+                                """, (
+                                    feed_id,
+                                    season,
+                                    week,
+                                    team_id,
+                                    ctype,
+                                    compiled_prompt["archetype"],
+                                    at_id,
+                                    assigned_slot,
+                                    headline,
+                                    excerpt,
+                                    generated_text,
+                                    compiled_prompt.get("agent_id"),
+                                    fact_gate_status,
+                                    json.dumps(fact_gate_payload) if fact_gate_payload is not None else None,
+                                ))
+                            else:
+                                cur.execute("""
+                                    INSERT INTO news_feed (season, week, team_id, content_type, persona, article_type, slot, headline, excerpt, content, agent_id, created_at, fact_gate_status, fact_gate)
+                                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s, %s)
+                                    RETURNING id;
+                                """, (
+                                    season,
+                                    week,
+                                    team_id,
+                                    ctype,
+                                    compiled_prompt["archetype"],
+                                    at_id,
+                                    assigned_slot,
+                                    headline,
+                                    excerpt,
+                                    generated_text,
+                                    compiled_prompt.get("agent_id"),
+                                    fact_gate_status,
+                                    json.dumps(fact_gate_payload) if fact_gate_payload is not None else None,
+                                ))
                         else:
                             if ctype == "ARTICLE" and not getattr(self, "_fact_gate_missing_notice", False):
                                 print("[FACT GATE COLUMN MISSING] news_feed has no fact_gate_status column "
                                       "(apply db/migrations/2027_02_30_fact_gate.sql); the gate ran and logged, "
                                       "and this article is saved without its verdict.")
                                 self._fact_gate_missing_notice = True
-                            cur.execute("""
-                                INSERT INTO news_feed (season, week, team_id, content_type, persona, article_type, slot, headline, excerpt, content, agent_id, created_at)
-                                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
-                                RETURNING id;
-                            """, (
-                                season,
-                                week,
-                                team_id,
-                                ctype,
-                                compiled_prompt["archetype"],
-                                at_id,
-                                assigned_slot,
-                                headline,
-                                excerpt,
-                                generated_text,
-                                compiled_prompt.get("agent_id")
-                            ))
+                            if feed_id is not None:
+                                cur.execute("""
+                                    INSERT INTO news_feed (id, season, week, team_id, content_type, persona, article_type, slot, headline, excerpt, content, agent_id, created_at)
+                                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                                    RETURNING id;
+                                """, (
+                                    feed_id,
+                                    season,
+                                    week,
+                                    team_id,
+                                    ctype,
+                                    compiled_prompt["archetype"],
+                                    at_id,
+                                    assigned_slot,
+                                    headline,
+                                    excerpt,
+                                    generated_text,
+                                    compiled_prompt.get("agent_id")
+                                ))
+                            else:
+                                cur.execute("""
+                                    INSERT INTO news_feed (season, week, team_id, content_type, persona, article_type, slot, headline, excerpt, content, agent_id, created_at)
+                                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                                    RETURNING id;
+                                """, (
+                                    season,
+                                    week,
+                                    team_id,
+                                    ctype,
+                                    compiled_prompt["archetype"],
+                                    at_id,
+                                    assigned_slot,
+                                    headline,
+                                    excerpt,
+                                    generated_text,
+                                    compiled_prompt.get("agent_id")
+                                ))
                         row = cur.fetchone()
                         article_id = row[0] if row else None
 
@@ -2605,6 +2649,68 @@ If you need specific stats, use your database tools before producing your final 
         )
         return self._execute_agent(compiled, season, week, agent[5], live=live, model=model, save_to_db=save_to_db)
 
+    def plan_weekly_national(self, brief: dict, season: int, week: int,
+                             article_count: int = None) -> list[ArticleJob]:
+        """Commission the Editorial Matrix and compile each article's prompt.
+
+        Returns the week's national jobs in commission order (Hero, Slots 1–8, Standalone),
+        each with `feed_id` still None (reserved by the caller when live and saving)."""
+        commissioned = self.commission_weekly_editorial_slate(season, week, target_articles=article_count)
+        jobs = []
+        for item in commissioned:
+            agent = item["agent_record"]
+            target = item.get("target")
+            # Targeted slots are filed under their subject team; otherwise under the writer's assigned team
+            subject_team_id = target["team_id"] if target else agent[5]
+            p = self.compile_agent_prompt(
+                agent[0], agent[1], agent[2], agent[3], agent[4], subject_team_id,
+                brief, season, week, "ARTICLE", article_type=item["article_type_id"], slot_target=target
+            )
+            writer_name = agent[4] or agent[0]
+            jobs.append(ArticleJob(
+                desk="national",
+                slot=item.get("slot"),
+                label=f"{item['article_type_name']} by {writer_name}",
+                prompt=p,
+                team_id=subject_team_id,
+                article_type=item["article_type_id"],
+            ))
+        return jobs
+
+    def plan_weekly_fantasy(self, season: int, week: int) -> list[ArticleJob]:
+        """Commission the Mu Fantasy slate and compile each article's prompt.
+
+        Returns [] in weeks 19–23 (no fantasy slate; the page keeps the Week 18 slate)."""
+        phase = fantasy_phase(week)
+        if phase is None:
+            return []
+        slate = self.commission_fantasy_slate(season, week)
+        brief = {
+            "desk": "Mu Fantasy",
+            "season": season,
+            "publication_week": week,
+            "fantasy_phase": phase,
+            "this_week": fantasy_week_label(week) if week > 1 else "preseason draft prep",
+            "results_available_through_week": week - 1,
+            "scoring": "full PPR",
+        }
+        jobs = []
+        for item in slate:
+            agent = item["agent_record"]
+            p = self.compile_agent_prompt(
+                agent[0], agent[1], agent[2], agent[3], agent[4], None, brief, season, week, "ARTICLE",
+                article_type=item["article_type_id"], desk_note=item["desk_note"],
+            )
+            jobs.append(ArticleJob(
+                desk="fantasy",
+                slot=item["slot"],
+                label=f"{item['article_type_name']} by {item['display_name']}",
+                prompt=p,
+                team_id=None,
+                article_type=item["article_type_id"],
+            ))
+        return jobs
+
     def dispatch_weekly_national(
         self,
         brief: dict,
@@ -2624,57 +2730,30 @@ If you need specific stats, use your database tools before producing your final 
         print(f"-> Target Article Volume: {article_count if article_count is not None else 'Full Editorial Matrix'}")
         print(f"-> Concurrency Level: {max_workers} worker threads")
 
-        # 1. Commission the Editorial Matrix slate (Hero, Slots 1–8, Standalone)
-        commissioned_articles = self.commission_weekly_editorial_slate(season, week, target_articles=article_count)
-        print(f"\n📰 --- COMMISSIONED EDITORIAL DESK ({len(commissioned_articles)} Articles Planned) ---")
-        for idx, item in enumerate(commissioned_articles, 1):
-            slot_name = item.get("slot", f"Slot {idx}")
-            target = item.get("target")
-            target_str = f" | Subject: {target['team_name']}" if target else ""
-            print(f"   [{idx}] [{slot_name}] {item['article_type_name']} ({item['article_type_id']}) -> {item['display_name']} ({item['archetype']}){target_str}")
+        # 1. Commission the Editorial Matrix slate (Hero, Slots 1–8, Standalone) and compile prompts
+        jobs = self.plan_weekly_national(brief, season, week, article_count=article_count)
+        print(f"\n📰 --- COMMISSIONED EDITORIAL DESK ({len(jobs)} Articles Planned) ---")
+        for idx, job in enumerate(jobs, 1):
+            print(f"   [{idx}] [{job.slot}] {job.label}")
 
         # Agent Wire posts (reactions, shares, replies) are written after the slates by
         # newsroom/social_publish.run_social_week, called from newsroom/weekly_run.py.
 
-        print(f"\n-> Dispatching: {len(commissioned_articles)} Commissioned Editorial Matrix Articles.")
+        print(f"\n-> Dispatching: {len(jobs)} Commissioned Editorial Matrix Articles.")
 
-        # Compile article tasks
-        article_tasks = []
-        for item in commissioned_articles:
-            agent = item["agent_record"]
-            target = item.get("target")
-            # Targeted slots are filed under their subject team; otherwise under the writer's assigned team
-            subject_team_id = target["team_id"] if target else agent[5]
-            p = self.compile_agent_prompt(
-                agent[0], agent[1], agent[2], agent[3], agent[4], subject_team_id,
-                brief, season, week, "ARTICLE", article_type=item["article_type_id"], slot_target=target
-            )
-            article_tasks.append((p, subject_team_id, item["article_type_name"], agent[4] or agent[0], item.get("slot"), item["article_type_id"]))
+        # Reserve this week's news_feed ids in slot order so the ids are deterministic
+        # (plan U1): the block is taken only when the run is live and actually saving.
+        if live and save_to_db and jobs:
+            with psycopg.connect(self.db.db_conn_info) as conn, conn.cursor() as cur:
+                ids = reserve_feed_ids(cur, len(jobs))
+                for job, fid in zip(jobs, ids):
+                    job.feed_id = fid
+                conn.commit()
 
-        # Helper executor for articles
-        def _run_article_job(task):
-            prompt, team_id, art_type, writer_name, slot_name, at_id = task
-            print(f"🚀 [PARALLEL WORKER] Starting [{slot_name}]: {art_type} by {writer_name}")
-            res = self._execute_agent(
-                prompt, season, week, team_id, live=live, model=model, save_to_db=save_to_db, slot=slot_name, article_type=at_id
-            )
-            print(f"✅ [PARALLEL WORKER] Completed [{slot_name}]: {art_type} by {writer_name}")
-            return res
-
-        # Execute Articles (in Parallel if max_workers > 1)
-        if max_workers > 1 and len(article_tasks) > 1:
-            print(f"\n⚡ Executing {len(article_tasks)} Articles in Parallel (ThreadPoolExecutor with {max_workers} workers)...")
-            with ThreadPoolExecutor(max_workers=max_workers) as executor:
-                futures = [executor.submit(_run_article_job, t) for t in article_tasks]
-                for f in as_completed(futures):
-                    try:
-                        f.result()
-                    except Exception as exc:
-                        print(f"❌ Worker article generation generated an exception: {exc}")
-        else:
-            print(f"\n🐢 Executing {len(article_tasks)} Articles sequentially...")
-            for t in article_tasks:
-                _run_article_job(t)
+        return run_article_jobs(
+            self, jobs, season=season, week=week, live=live, model=model,
+            save_to_db=save_to_db, max_workers=max_workers,
+        )
 
 
     def commission_fantasy_slate(self, season: int, week: int) -> list[dict]:
@@ -2714,50 +2793,28 @@ If you need specific stats, use your database tools before producing your final 
         max_workers: int = 5,
     ) -> list:
         """Writes the week's Mu Fantasy slate (docs/done/FANTASY_EDITORIAL_MATRIX.md). No slate in Weeks 19–23."""
-        phase = fantasy_phase(week)
-        if phase is None:
+        jobs = self.plan_weekly_fantasy(season, week)
+        if not jobs:
             print(f"[Fantasy] Week {week}: offseason, no fantasy slate (the page keeps the Week 18 slate).")
             return []
-        slate = self.commission_fantasy_slate(season, week)
-        print(f"\n🏈 --- FANTASY DESK (Season {season}, Week {week}: {phase}, {len(slate)} articles) ---")
-        for idx, item in enumerate(slate, 1):
-            print(f"   [{idx}] [{item['slot']}] {item['article_type_name']} ({item['article_type_id']}) -> "
-                  f"{item['display_name']} ({item['archetype']})" + (f" | {item['desk_note']}" if item["desk_note"] else ""))
+        phase = fantasy_phase(week)
+        print(f"\n🏈 --- FANTASY DESK (Season {season}, Week {week}: {phase}, {len(jobs)} articles) ---")
+        for idx, job in enumerate(jobs, 1):
+            print(f"   [{idx}] [{job.slot}] {job.label}")
 
-        brief = {
-            "desk": "Mu Fantasy",
-            "season": season,
-            "publication_week": week,
-            "fantasy_phase": phase,
-            "this_week": fantasy_week_label(week) if week > 1 else "preseason draft prep",
-            "results_available_through_week": week - 1,
-            "scoring": "full PPR",
-        }
+        # Reserve this week's fantasy news_feed ids in slot order so the ids are
+        # deterministic (plan U1): taken only when the run is live and actually saving.
+        if live and save_to_db and jobs:
+            with psycopg.connect(self.db.db_conn_info) as conn, conn.cursor() as cur:
+                ids = reserve_feed_ids(cur, len(jobs))
+                for job, fid in zip(jobs, ids):
+                    job.feed_id = fid
+                conn.commit()
 
-        def run(item):
-            agent = item["agent_record"]
-            prompt = self.compile_agent_prompt(
-                agent[0], agent[1], agent[2], agent[3], agent[4], None, brief, season, week, "ARTICLE",
-                article_type=item["article_type_id"], desk_note=item["desk_note"],
-            )
-            print(f"🚀 [FANTASY] Starting [{item['slot']}]: {item['article_type_name']} by {item['display_name']}")
-            res = self._execute_agent(prompt, season, week, None, live=live, model=model, save_to_db=save_to_db,
-                                      slot=item["slot"], article_type=item["article_type_id"])
-            print(f"✅ [FANTASY] Completed [{item['slot']}]: {item['article_type_name']}")
-            return res
-
-        results = []
-        if max_workers > 1 and len(slate) > 1:
-            with ThreadPoolExecutor(max_workers=max_workers) as executor:
-                futures = [executor.submit(run, item) for item in slate]
-                for f in as_completed(futures):
-                    try:
-                        results.append(f.result())
-                    except Exception as exc:
-                        print(f"❌ Fantasy article generation raised an exception: {exc}")
-        else:
-            results = [run(item) for item in slate]
-        return results
+        return run_article_jobs(
+            self, jobs, season=season, week=week, live=live, model=model,
+            save_to_db=save_to_db, max_workers=max_workers,
+        )
 
     def dispatch_team_local(
         self,
