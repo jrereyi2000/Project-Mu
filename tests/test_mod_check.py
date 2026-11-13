@@ -143,12 +143,14 @@ def test_unknown_cue_is_refused(mod):
 
 
 def test_record_s_outside_the_drivers_limits_is_refused(mod):
+    # The cap is the driver's own MAX_RECORD_S, read from win_agent.py's source: 600 s since
+    # 2026-11-13 (a halftime show alone runs over three minutes), so 601 is the first bad value.
     root, folder = mod
-    write_plan(folder, [{"name": "game_start", "after": "kickoff", "record_s": 31,
+    write_plan(folder, [{"name": "game_start", "after": "kickoff", "record_s": 601,
                          "fps": 1, "width": 640, "checks": ["mod_asset"]}])
     with pytest.raises(PlanError) as caught:
         load_plan(folder)
-    assert "record_s must be an int 1..30" in str(caught.value)
+    assert "record_s must be an int 1..600" in str(caught.value)
 
 
 def test_fps_outside_the_drivers_limits_is_refused(mod):
