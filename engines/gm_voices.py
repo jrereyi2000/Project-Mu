@@ -107,7 +107,7 @@ _SAMPLES = {
             "Let us see if there is a deal that fits both sides."],
 }
 _TICS = {
-    "high": ["says 'look' before he pushes back", "ends calls with 'that is where I am at'"],
+    "high": ["says 'look' before he pushes back"],
     "low": ["repeats your number back before answering", "lets a pause sit before he says 'go on'"],
     "mid": ["says 'fair enough' when he disagrees", "asks 'what else do you have' before closing"],
 }

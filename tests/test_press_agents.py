@@ -829,3 +829,47 @@ def test_coach_fact_not_on_the_sheet_still_reported():
 def test_coach_bad_json_still_reports_shape_problems():
     _, problems = press_agents._validate_coach_reply("not a dict", SUBJECT, make_state())
     assert problems == ["The reply was not a JSON object."]
+
+
+# ---- coach opener and stat-line check (VOICE_OPENER_AND_ENDING_PLAN §2) -------------------------------
+def _opening_state(sheet=None):
+    sheet = sheet or {"game": {"final": {"home": 24, "away": 17}}, "teams": [{"abbr": "CAR", "home": True}],
+                      "script": {"storyline": "Close at halftime, the home side won the second half 17-3",
+                                 "halftime": "10-7", "largest_lead": {"CAR": 7, "ATL": 2},
+                                 "lead_changes": 3, "key_moments": ["Q3 CAR: CAR TOUCHDOWN"],
+                                 "winning_score": "Q4 1:12: CAR FIELD GOAL"}}
+    return {"sheet": sheet, "subject": {"name": "Dave Canales", "team_id": 1}, "transcript": [], "mood": 3}
+
+
+def test_the_opener_asks_for_the_story_not_the_stat_sheet():
+    opening = press_agents.COACH_TASKS["OPENING"].lower()
+    assert "players who stood out" not in opening
+    assert "how the game turned" in opening
+    assert "box score" in opening
+
+
+def test_the_opener_has_a_longer_budget_than_an_answer():
+    assert press_agents.OPENING_MAX_WORDS > press_agents.MAX_COACH_WORDS
+    long = " ".join(["word"] * (press_agents.MAX_COACH_WORDS + 20))
+    _, opening_problems = press_agents._validate_coach_reply(
+        {"text": long, "mood": 3, "wants_to_end": False}, {"name": "Dave Canales"},
+        _opening_state(), "OPENING")
+    _, answer_problems = press_agents._validate_coach_reply(
+        {"text": long, "mood": 3, "wants_to_end": False}, {"name": "Dave Canales"},
+        _opening_state(), "ANSWER")
+    assert not any("limit" in p for p in opening_problems)
+    assert any("limit" in p for p in answer_problems)
+
+
+def test_only_the_opening_prompt_carries_the_game_script():
+    state = _opening_state()
+    subject = state["subject"]
+    assert "HOW THE GAME TURNED" in press_agents._coach_prompt(subject, state, "OPENING")
+    assert "HOW THE GAME TURNED" not in press_agents._coach_prompt(subject, state, "ANSWER")
+
+
+def test_a_stat_recital_reads_like_a_box_score_but_two_numbers_do_not():
+    assert press_agents._statline_problems("He had 98 yards, 9 catches and 2 touchdowns."), "four stats must flag"
+    assert press_agents._statline_problems("He had 98 yards and a score.") == []
+    assert press_agents._statline_problems("We lost. That is on us.") == []
+

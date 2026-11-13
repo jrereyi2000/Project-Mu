@@ -18,8 +18,10 @@ from engines.spoken import SPOKEN_RULE
 
 # Words and phrases that turn a spoken line into analyst filler. `market efficiency` and `efficiency` are the
 # same word; the pattern keeps both named because the plan lists them.
+# JR 2026-11-13: "that is where I am at" is a filler ending, banned wherever it appears (the phrase is the
+# template card's own old tic, so a card or a model reaching for it is the same problem).
 STYLE_BANNED = re.compile(r"\b(efficiency|asset value|framework|process|leverage|value proposition|"
-                          r"market efficiency|floor[- ]raising)\b", re.I)
+                          r"market efficiency|floor[- ]raising)\b|\bthat(?:'s| is) where (?:i am|i'm) at\b", re.I)
 ELLIPSIS_RE = re.compile(r"\.\.\.|…")
 RUN = 5                       # a repeated run of this many words is plagiarism of the previous line
 RESTATEMENT_WORDS = 8         # a restatement needs a run this long; shorter repeats fall to the phrase rule

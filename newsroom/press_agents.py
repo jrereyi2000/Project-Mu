@@ -105,7 +105,8 @@ MAX_FOLLOW_UPS_IN_A_ROW = 2      # a third follow-up from the same reporter is n
 PASSES_IN_A_ROW_DONE = 2         # a reporter who passes twice in a row is done
 
 MAX_REPORTER_WORDS = 60
-MAX_COACH_WORDS = 120
+MAX_COACH_WORDS = 120               # ANSWER and CLOSING: a spoken answer is short
+OPENING_MAX_WORDS = 220             # the opener is 60-90 s at the podium, not a 120-word answer
 MAX_REASON_WORDS = 30
 MAX_MEMORY_WORDS = 60
 
@@ -812,8 +813,10 @@ COACH_ECHO_PHRASES = ("that's on me", "get back to work", "look at the tape", "l
                       "give credit to")
 
 COACH_TASKS = {
-    "OPENING": "Give your opening statement. Set the tone for the room: the result, the players who stood out, "
-               "and the one correction you will make this week. Do not take questions yet.",
+    "OPENING": "Give your opening statement. Tell the room how the game turned: the stretch or the sequence "
+               "that decided it, what it says about your team right now, and the one correction you will make "
+               "this week. Lead with the game, not the stat sheet - do not read out the box score, and use at "
+               "most one number, and only if the point depends on it. Do not take questions yet.",
     "ANSWER": "Answer the last question in the transcript. Say it the way a head coach says it at the podium.",
     "CLOSING": "Close the press conference. One or two sentences. Thank the room, or say that's all.",
 }
@@ -905,6 +908,36 @@ def _hot_seat_text(hot_seat):
     return str(hot_seat)
 
 
+def _script_lines(sheet):
+    """The game's turning point in the sheet's own words, for the opener (plan §2.3).
+
+    The opener tells the room how the game turned; the script block already holds that (storyline, halftime,
+    largest lead, lead changes, key moments, the winning score) and the prompt never pointed at it.
+    """
+    script = (sheet or {}).get("script") or {}
+    if not isinstance(script, dict) or not script:
+        return ""
+    lines = []
+    if script.get("storyline"):
+        lines.append(f"Storyline: {script['storyline']}")
+    if script.get("halftime"):
+        lines.append(f"Halftime: {script['halftime']}")
+    lead = script.get("largest_lead") or {}
+    if isinstance(lead, dict) and lead:
+        lines.append("Largest lead: " + ", ".join(f"{k} {v}" for k, v in lead.items()))
+    if script.get("lead_changes") is not None:
+        lines.append(f"Lead changes: {script['lead_changes']}")
+    moments = [m for m in (script.get("key_moments") or []) if m][:4]
+    if moments:
+        lines.append("Key moments: " + "; ".join(moments))
+    if script.get("winning_score"):
+        lines.append(f"The winning score: {script['winning_score']}")
+    if not lines:
+        return ""
+    return ("HOW THE GAME TURNED (the sheet's own account - tell this story, do not read it out):\n"
+            + "\n".join(lines))
+
+
 def _coach_prompt(subject, state, kind):
     profile = _coach_profile(subject, state)
     sections = [
@@ -918,11 +951,12 @@ def _coach_prompt(subject, state, kind):
          f"Hot seat: {_hot_seat_text(profile.get('hot_seat'))}"),
         _coach_personality_block(subject, state),
         _mood_line(state),
+        _script_lines(_sheet(state)) if str(kind or "").upper() == "OPENING" else "",
         COACH_GUIDANCE,
         f"THE FACTS (the only numbers, scores, records and names you may use):\n{_sheet_json(_sheet(state))}",
         f"THE TRANSCRIPT SO FAR:\n{_render_transcript(_turns(state)) or '(nothing has been said yet)'}",
         f"YOUR TASK: {COACH_TASKS.get(kind, COACH_TASKS['ANSWER'])}",
-        (f"RULES: at most {MAX_COACH_WORDS} words. Use only numbers, scores, records and names that appear in the "
+        (f"RULES: at most {_word_limit(kind)} words. Use only numbers, scores, records and names that appear in the "
          "fact sheet; never invent a stat, an injury detail or a name. Answer with exactly one JSON object, no "
          "markdown and no text around it:\n"
          '{"text": "<what you say>", "mood": <1..5, 1 = irritated>, "wants_to_end": <true|false>}'),
@@ -953,7 +987,28 @@ def _echo_problems(text, turns):
     return problems
 
 
-def _validate_coach_reply(raw, subject, state):
+def _word_limit(kind):
+    """The word budget for this kind: the opener runs long at the podium, an answer does not (plan §2.2)."""
+    return OPENING_MAX_WORDS if str(kind or "").upper() == "OPENING" else MAX_COACH_WORDS
+
+
+_STAT_PHRASE_RE = re.compile(
+    r"\b\d{1,3}\s+(?:yards?|catches?|receptions?|carries?|carry|sacks?|touchdowns?|tds?|"
+    r"interceptions?|ints?|tackles?|completions?|attempts?|field\s+goals?)\b", re.I)
+
+
+def _statline_problems(text):
+    """One problem when a coach turn reads out the box score instead of telling the story (plan §2.4).
+
+    Three or more stat phrases in one turn is a recital; one or two numbers are how a man makes a point.
+    """
+    hits = _STAT_PHRASE_RE.findall(text or "")
+    if len(hits) < 3:
+        return []
+    return ["that reads like a box score; tell him what happened, not what the sheet says"]
+
+
+def _validate_coach_reply(raw, subject, state, kind=None):
     if not isinstance(raw, dict):
         return None, ["The reply was not a JSON object."]
     problems = []
@@ -962,8 +1017,9 @@ def _validate_coach_reply(raw, subject, state):
         problems.append("text must be a non-empty string.")
         text = ""
     text = _clean_text(text)
-    if text and _word_count(text) > MAX_COACH_WORDS:
-        problems.append(f"the answer is {_word_count(text)} words; the limit is {MAX_COACH_WORDS}.")
+    limit = _word_limit(kind)
+    if text and _word_count(text) > limit:
+        problems.append(f"the answer is {_word_count(text)} words; the limit is {limit}.")
     mood = raw.get("mood")
     try:
         mood = int(mood)
@@ -980,6 +1036,7 @@ def _validate_coach_reply(raw, subject, state):
         if issues:
             problems.append(_issue_problems(issues))
         problems.extend(_echo_problems(text, _turns(state)))
+        problems.extend(_statline_problems(text))
     return {"text": text, "mood": mood, "wants_to_end": wants_to_end}, problems
 
 
@@ -1002,7 +1059,7 @@ def coach_turn(subject, state, llm, kind):
         kind = "ANSWER"
     prompt = _coach_prompt(subject, state, kind)
     raw = _reply_dict(_call_llm(llm, prompt))
-    reply, problems = _validate_coach_reply(raw, subject, state)
+    reply, problems = _validate_coach_reply(raw, subject, state, kind)
     retries = 0
     issues = []
     if problems:
@@ -1010,7 +1067,7 @@ def coach_turn(subject, state, llm, kind):
         retry_prompt = (prompt + "\n\nYour previous reply had these problems: " + "; ".join(problems)
                         + "\nAnswer again with exactly one JSON object.")
         raw = _reply_dict(_call_llm(llm, retry_prompt))
-        reply, problems = _validate_coach_reply(raw, subject, state)
+        reply, problems = _validate_coach_reply(raw, subject, state, kind)
         if problems:
             fallback_text = _passing_sentences((reply or {}).get("text") or "", subject, state)
             if not fallback_text:

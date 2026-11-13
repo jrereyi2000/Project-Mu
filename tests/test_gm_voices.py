@@ -162,3 +162,10 @@ def test_the_migration_adds_both_columns():
     assert "voice_card JSONB" in sql
     assert "voice_card_source TEXT" in sql
     assert "AUTHORED" in sql and "LLM" in sql and "TEMPLATE" in sql
+
+
+def test_the_template_card_no_longer_teaches_the_banned_ending():
+    card = gm_voices.template_card({"aggressiveness": 0.9})
+    assert card is not None
+    assert not any("where i am at" in tic.lower() for tic in card["tics"])
+

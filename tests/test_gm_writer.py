@@ -253,3 +253,11 @@ def test_a_timed_out_call_is_not_retried():
                                  scene={}, fallback="fallback line", timeout=1.0)
     assert (text, source) == ("fallback line", "TEMPLATE")
     assert len(calls) == 1
+
+
+def test_the_gm_line_may_not_end_where_i_am_at():
+    """JR 2026-11-13: the template card's old tic is banned wherever it appears."""
+    assert gw.check_style("That is where I am at.", [])[0] is False
+    assert gw.check_style("That's where I'm at.", [])[0] is False
+    assert gw.check_style("Put a real number on the table or we are done.", [])[0] is True
+
