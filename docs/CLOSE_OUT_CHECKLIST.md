@@ -36,11 +36,11 @@ source of truth: the row's own text is the record.
 
 | ID | St | Owner | Blocker / next step |
 |---|---|---|---|
-| P1-11 | ◐ | JR (PC-side DB write) | Needs a reviewed `staff:scout` lifecycle receipt on a franchise DB; directors stay inert until it exists. |
+| P1-11 | ◐ | `p1-11-scout-receipt` → JR | The session writes the `staff:scout` receipt and the preview manifest (steps 1–2); **JR reviews and runs the `apply`** (step 3) — the write to the franchise DB is his. Directors stay inert until that batch is applied. |
 | P3-03 | ◐ | — | Real career-length table done; comparing Mu's output needs a P5 shadow season. |
 | P3-05 | ☐ | — | Needs P3-03 and a shadow season; it cannot start on P3-08's close (needs P3-03). |
 | P3-07 | ◐ | — | Reader built and every audit finding closed; the open done-when is a shadow season's own report. |
-| P3-08 | ◐ | JR | Re-measure owed (`audit-q3`): the replay is now deterministic (`a9ba5a1e`/`d6ce55fd`), but the fixture, `TUNING_LEDGER.md` and `TALK_STALL` follow JR's re-measure. |
+| P3-08 | ◐ | `p3-08-remeasure` → JR | The replay is deterministic now (`a9ba5a1e`/`d6ce55fd`); the session re-measures weeks 4–8 (LLM off and on, determinism proven) and records it. **`TALK_STALL` is JR's call on those numbers.** Carry the caveat: `madden_2036`'s 2036 runs a different progression, so it measures the trade-flow share, not a progression verdict. |
 | P4-01 | ◐ | — | Measured: `Mu Base` **fails** the gate (score 0.210, `RB.rec_yards.p50` 2.22). The row's own done-when holds; it is the P4 go/no-go. |
 | P4-02 | ☐ | — | Moot: the pass path is not taken because P4-01 failed. Record "Sabos not used as-is" when P4-06 concludes. |
 | P4-03 | ☐ | `p4-03-ebx` (PC) | `MmcHarness.exe info` → `ebx_readable` / `key_source`; never find or download a key. |
@@ -51,7 +51,7 @@ source of truth: the row's own text is the record.
 | P4-08 | ☐ | — (PC) | Re-run the §5.4 save checks on the modded save. |
 | P5-02…P5-14 | ☐ | `build-p5-feature-reports` (then PC) | The report layer the tuning items need is being built now (P5_FEATURE_REPORTS_PLAN, U0–U8); each item then needs a shadow season. P5-12/P5-13 are code, not seasons. |
 | P6-01…P6-05 | ☐ | — | Blocked on P5. |
-| P7-00 | ◐ | JR | (b) seed/register the franchise DB — likely already satisfied by P1-04's `madden_mu2026`; confirm before ticking. (d) run the watcher with `--pattern "CAREER-MU*"`. |
+| P7-00 | ◐ | JR | **(b) is done and ticked** (JR confirmed: `madden_mu2026`, LeagueID 1287775425 active, saves `CAREER-MUBASE`/`CAREER-MU2026`). Only (d) remains: run the watcher with `--pattern "CAREER-MU*"` when the live league starts. |
 | P7-02…P7-07 | ☐ | — | Blocked on P6 and P4-08. |
 | P8-02 | ◐ | — | 2036 baseline reproduced exactly; the live league must beat it, which needs a live media week. |
 | P8-03 | ☐ | — | Needs a live week of posts. |
@@ -61,12 +61,12 @@ source of truth: the row's own text is the record.
 | P8-07 | ☐ | — | Needs a live media week. |
 | P8-09 | ☑ | — | Closed 2026-11-12 by `p8-09-presser`: `No comment` and `That's all, thanks` pressed on a fresh scratch franchise (report §9), all 8 steps now exercised. Open follow-ups are findings, not the row: the wakeup flag (`server/press_api.py:110`) and T3 (no way back to a published presser, `PRESSER_HISTORY_PLAN`). |
 | P8-10 | ◐ | — (409 needs JR's word) | The 409 needs one successful open talk, which spends an inbox-voice model call (`engines/inbox/scan.py:66`), so `p8-09-presser` did not take it; the package builder and a published transcript are verified. |
-| P8-11 | ◐ | `p8-ui-lows` | The two measured defects are fixed through the approved UI plan; the row needs a re-measure at the four widths before it ticks. |
+| P8-11 | ◐ | `p8-11-table-h1` | The header breakpoint and tab bar are fixed (UI plan). Open: the Game Center's 753 px `gc-table` scrolls the page sideways at 820/768 px (found by `p8-ui-lows`), JR's article H1 decision (`--fs-104`), then the eleven-width re-measure before it ticks. |
 | P8-12 | ◐ | `p4-03-ebx` (re-run) + auditor | Cold-boot and READY fixes landed (`af41950c`); a live re-run confirms them. `audit-q2` reported the build OPEN at `7a34c8aa`; the fixed sha needs a recheck. |
-| P8-13 | ☐ | JR | The pack-vs-static question is settled; what is left is presentation integration (Modding harness/PC) and JR's scope. |
+| P8-13 | ☐ | JR + PC/Modding | Codex's state is now in the row (G0/G1/G2 verified, R3 native away-conference, v0.41 halftime closing transitions, v0.42/v0.43 overlays built and unrun). What is left is halftime acceptance in one process, night media, source reconciliation, logos/music, the same-session matrix and closing the stack into one package — Modding harness and PC, and JR's call on when. |
 | P8-14 | ◐ | — (PC) | Crash-free 2026 season measured; the `Mu Tune` fold-in is P4-05, and the broken/older-mod list stays open. |
 | P8-15 | ☐ | JR (decided) | Decided post-2034; recorded, no work now. |
-| P8-16 | ◐ | `p8-09-presser` (partly) | Live feel passed on the inbox and presser; the no-comment/end branches and a GM-negotiation pass are the open part. |
+| P8-16 | ◐ | `p8-16-live-feel` | Live feel passed on the inbox and presser; this session measures the **GM-negotiation** feel end to end on a scratch franchise and re-confirms the rest at no extra cast. |
 | P8-17 | ☐ | `p8-17-media-hang` | The media stage ran 12 min with no log progress and no model calls after the league office; root cause and the heartbeat/timeout fix are in hand. Live confirmation follows a real week. |
 | P9-01…P9-04 | ☐ | — | After P7 starts the live franchise. |
 
