@@ -582,6 +582,13 @@ class GoAllowanceFallbackTests(unittest.TestCase):
         self.assertFalse(llm_provider.go_allowance_error(
             UsageLimitError(message="429 RESOURCE_EXHAUSTED: rate limit: requests per minute exceeded")))
         self.assertFalse(llm_provider.go_allowance_error(Exception("RESOURCE_EXHAUSTED: rate limit")))
+        # AUDIT glm-c8545f2 F4 residual: `quota` alone is a marker, so Google-style per-minute wording fell back
+        self.assertFalse(llm_provider.go_allowance_error(Exception("quota per minute exceeded for this project")))
+        self.assertFalse(llm_provider.go_allowance_error(Exception("429 quota exceeded: 60 requests per minute")))
+        # ...while the allowance-only markers still count whatever the wording around them
+        self.assertTrue(llm_provider.go_allowance_error(Exception("weekly quota per minute wording is a red herring",
+                                                                  )))
+        self.assertTrue(llm_provider.go_allowance_error(Exception("monthly usage limit reached")))
 
 
 class ExplicitGeminiProviderTests(unittest.TestCase):

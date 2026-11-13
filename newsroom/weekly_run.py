@@ -352,13 +352,29 @@ def _run_weekly_swarm(
                                   + ".")
                             beat.stage(f"Agent Wire posts: finishing Week {left['week']} (left unfinished)")
                             try:
-                                res_left = run_social_week(conn_info, season, left["week"], model=SOCIAL_MODEL,
-                                                           force=force, max_workers=max_workers)
-                            finally:
-                                cur.execute("SELECT pg_advisory_unlock(%s, %s);",
-                                            (ADVISORY_LOCK_NAMESPACE, season * 100 + left["week"]))
-                            print(f"[Newsroom] Week {left['week']} Agent Wire slate: {res_left.get('status')} "
-                                  f"({res_left.get('saved', 0)} saved).")
+                                try:
+                                    res_left = run_social_week(conn_info, season, left["week"], model=SOCIAL_MODEL,
+                                                               force=force, max_workers=max_workers)
+                                finally:
+                                    cur.execute("SELECT pg_advisory_unlock(%s, %s);",
+                                                (ADVISORY_LOCK_NAMESPACE, season * 100 + left["week"]))
+                            except Exception as exc:  # noqa: BLE001 - one stuck old week must not cost this one
+                                # AUDIT M-1242 M1: a `try/finally` with no `except` let a failing backfill take the
+                                # current week down with it (watch_save stopped with WeekStopped). Name it, carry on.
+                                print(f"[Newsroom] Season {season} Week {left['week']}'s Agent Wire slate could not be "
+                                      f"finished ({type(exc).__name__}: {exc}); publishing Week {week} anyway — that "
+                                      f"week stays owed for a later run.")
+                            else:
+                                print(f"[Newsroom] Week {left['week']} Agent Wire slate: {res_left.get('status')} "
+                                      f"({res_left.get('saved', 0)} saved).")
+                                # AUDIT M-1242 M2: this backfill writes the Agent Wire slate only. A week killed
+                                # between the fantasy and social stages has no fantasy articles and nothing returns
+                                # for them, so say so instead of leaving the hole silent (JR's call: rerun by hand).
+                                if (fantasy_phase(left["week"]) is not None
+                                        and not fantasy_slate_exists(cur, season, left["week"])):
+                                    print(f"[Newsroom] Season {season} Week {left['week']}'s Mu Fantasy slate was "
+                                          f"never written; this backfill finishes the Agent Wire slate only, so it "
+                                          f"stays lost unless the week is run by hand (`--week {left['week']}`).")
 
                 if todo["social"] is None:
                     print(f"[Newsroom] Publishing Season {season} Week {week} Agent Wire posts"

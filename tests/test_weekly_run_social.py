@@ -89,10 +89,13 @@ class _Dispatcher:
 class KilledWeekTests(unittest.TestCase):
     """A weekly run finishes the one week a killed run left owed, and only then writes its own."""
 
-    def _run(self, state, social_exists=None, week=3, social_flag=True, dry_run=False):
+    def _run(self, state, social_exists=None, week=3, social_flag=True, dry_run=False,
+             raise_on=None, fantasy_exists=False):
         calls, out = [], io.StringIO()
 
         def fake_social(conn_info, season, w, **kw):
+            if raise_on is not None and w == raise_on:
+                raise RuntimeError("boom")
             calls.append((season, w, kw.get("dry_run", False)))
             return {"status": "dry_run" if kw.get("dry_run") else "published", "saved": 114}
 
@@ -105,7 +108,7 @@ class KilledWeekTests(unittest.TestCase):
         with contextlib.redirect_stdout(out), \
                 mock.patch("psycopg.connect", lambda *a, **kw: _Conn(state)), \
                 mock.patch.object(weekly_run, "national_slate_exists", lambda *a: False), \
-                mock.patch.object(weekly_run, "fantasy_slate_exists", lambda *a: False), \
+                mock.patch.object(weekly_run, "fantasy_slate_exists", lambda *a: fantasy_exists), \
                 mock.patch.object(social, "social_slate_exists", exists), \
                 mock.patch.object(weekly_run, "update_writer_relationships",
                                   lambda *a, **kw: {"graded": 0, "changed": 0}), \
@@ -161,6 +164,26 @@ class KilledWeekTests(unittest.TestCase):
                                   week=4)
         self.assertEqual(calls, [(2026, 3, False), (2026, 4, False)])
         self.assertIn("then the 1 older week(s) still owed", log)
+
+    def test_a_failing_backfill_does_not_take_the_current_week_down(self):
+        """AUDIT M-1242 M1: `try/finally` with no `except` let an old week that fails every time raise out
+        of the run, so the current week's social was never written and watch_save stopped with WeekStopped."""
+        res, calls, log = self._run({"article_weeks": [2], "slates": {2: (0, 0)}}, raise_on=2)
+        self.assertEqual(calls, [(2026, 3, False)], "the current week must still be written")
+        self.assertIn("Week 2's Agent Wire slate could not be finished (RuntimeError: boom); "
+                      "publishing Week 3 anyway", log)
+        self.assertIn("that week stays owed for a later run", log)
+        self.assertEqual(res["status"], "published")
+
+    def test_a_killed_weeks_lost_fantasy_slate_is_named(self):
+        """AUDIT M-1242 M2: the backfill writes the Agent Wire slate only, so a week killed between the
+        fantasy and social stages keeps its hole. It must be said, not silently absorbed."""
+        _, _calls, log = self._run({"article_weeks": [2], "slates": {2: (0, 0)}})
+        self.assertIn("Week 2's Mu Fantasy slate was never written", log)
+
+    def test_a_week_with_its_fantasy_slate_is_not_called_lost(self):
+        _, _calls, log = self._run({"article_weeks": [2], "slates": {2: (0, 0)}}, fantasy_exists=True)
+        self.assertNotIn("Mu Fantasy slate was never written", log)
 
 
 if __name__ == "__main__":

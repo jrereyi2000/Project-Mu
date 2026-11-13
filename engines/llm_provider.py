@@ -104,6 +104,11 @@ OLLAMA_FALLBACK_EXCEPTIONS = (
 # allowance has to be SAID: a weekly/monthly/usage-limit/quota marker in the exception or its response body.
 GO_LIMIT_MARKERS = ("usage limit", "usage_limit", "quota", "weekly", "monthly")
 
+# AUDIT glm-c8545f2 F4 residual: `quota` on its own is a marker, so Google-style per-minute wording ("quota per
+# minute exceeded") would still fall back. Rate-limit wording in the same text means a transient throttle, so
+# `quota` stops counting there; the allowance-only markers (weekly, monthly, usage limit) still do.
+RATE_LIMIT_WORDS = ("per minute", "per-minute", "per second", "per-second", "requests per", "rpm", "tpm")
+
 
 def _allowance_text(exc: BaseException) -> str:
     """Everything an exception says about itself, lower-cased: its message, `message`, and any response body."""
@@ -125,9 +130,15 @@ def go_allowance_error(exc: BaseException) -> bool:
     transient throttle and raises, so it is never answered with a paid Gemini call (AUDIT glm-c8545f2 F4). The
     allowance must be named — `usage limit`, `weekly`, `monthly` or `quota` — in the exception's text or in the
     response body google-genai attached to it. A 400 (a malformed request), a 401/403 (a key) or an unknown model
-    is never this class either, so `generate_text` re-raises those instead of answering with Gemini.
+    is never this class either, so `generate_text` re-raises those instead of answering with Gemini. `quota` alone
+    does not count when the same text also says "per minute"/"per second": that is a rate limit, not the allowance
+    (AUDIT glm-c8545f2 F4 residual).
     """
-    return any(marker in _allowance_text(exc) for marker in GO_LIMIT_MARKERS)
+    text = _allowance_text(exc)
+    markers = tuple(m for m in GO_LIMIT_MARKERS if m != "quota") \
+        if any(word in text for word in RATE_LIMIT_WORDS) else GO_LIMIT_MARKERS
+    return any(marker in text for marker in markers)
+
 
 # A tuning ingest must never spend API budget (CLOSE_OUT_CHECKLIST P2-07). watch_save sets this for a
 # madden_tune_* destination; an operator can also set it by hand for any local run.
