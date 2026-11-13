@@ -586,10 +586,17 @@ def no_live_madden_from_tests(monkeypatch):
     except ImportError:                      # pragma: no cover - the package is always present
         return
 
+    real_running = process_check.is_madden_running
+
     def guarded_running():
+        # The module's own mock hook is the sanctioned way for a test to pin the answer
+        # (`mock_process_running` / `set_process_check_mock`); it never runs tasklist.
+        if getattr(process_check, "_process_check_mock", None) is not None:
+            return real_running()
         raise AssertionError(
-            "a test asked the PC whether Madden is running. Inject `running=` (or `close_madden=`) instead; "
-            "the real probe is a tasklist call against the live game (audit-11 M-1442 F1).")
+            "a test asked the PC whether Madden is running. Inject `running=` (or `close_madden=`) instead, "
+            "or pin the answer with process_check.mock_process_running(...); the real probe is a tasklist "
+            "call against the live game (audit-11 M-1442 F1).")
 
     monkeypatch.setattr(process_check, "is_madden_running", guarded_running)
 
