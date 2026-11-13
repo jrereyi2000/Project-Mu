@@ -93,7 +93,8 @@ def make_llm(label, model=DEFAULT_MODEL, enabled=True, thinking_level=None, clie
                 thinking_level=thinking_level,
                 client=client,
             )
-        return GeminiText(key, label, model, thinking_level=thinking_level, client=client)
+        return GeminiText(key, label, resolve_model("gemini", label=label, source=label, model=model),
+                          thinking_level=thinking_level, client=client)
     except Exception as e:
         print(f"[gm_llm] LLM unavailable, using templates: {e}", flush=True)
         return None

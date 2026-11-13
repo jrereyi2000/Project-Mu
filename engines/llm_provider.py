@@ -94,38 +94,40 @@ OLLAMA_FALLBACK_EXCEPTIONS = (
 )
 
 # OpenCode Go's allowance answers (JR 2026-11-13, docs/reference/OPEN_DECISIONS.md D3). When the weekly or monthly
-# Go limit is spent, the provider answers an HTTP 429 carrying "usage limit". That class — never a malformed
-# request, a bad key or an unknown model — is the one a Go call answers through Gemini, once, so a short-call site
-# that now defaults to GLM keeps the pipeline alive during an outage. The swap is logged once and the llm_usage row
-# and any price name Gemini, never the Go model.
-GO_LIMIT_STATUS = 429
-GO_LIMIT_MARKERS = ("usage limit", "usage_limit", "weekly limit", "monthly limit",
-                    "quota exceeded", "resource exhausted", "resourceexhausted")
+# Go limit is spent, the provider's message says so ("You have reached your weekly usage limit"). That class — never
+# a malformed request, a bad key, an unknown model or a transient throttle — is the one a Go call answers through
+# Gemini, once, so a short-call site that now defaults to GLM keeps the pipeline alive during an outage. The swap is
+# logged once and the llm_usage row and any price name Gemini, never the Go model.
+#
+# AUDIT glm-c8545f2 F4: an HTTP 429 alone is NOT this class. Google returns 429 for per-minute rate limits too, and
+# answering a transient throttle with paid Gemini silently swaps the model while the site row still names GLM. The
+# allowance has to be SAID: a weekly/monthly/usage-limit/quota marker in the exception or its response body.
+GO_LIMIT_MARKERS = ("usage limit", "usage_limit", "quota", "weekly", "monthly")
 
 
-def _status_code(value) -> Optional[int]:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
+def _allowance_text(exc: BaseException) -> str:
+    """Everything an exception says about itself, lower-cased: its message, `message`, and any response body."""
+    parts = [str(exc)]
+    message = getattr(exc, "message", None)
+    if isinstance(message, str):
+        parts.append(message)
+    response = getattr(exc, "response", None)
+    body = getattr(response, "text", None) if response is not None else None
+    if isinstance(body, str):
+        parts.append(body)
+    return " ".join(parts).lower()
 
 
 def go_allowance_error(exc: BaseException) -> bool:
-    """True when a Go exception is the provider's usage/allowance limit, and only that class.
+    """True when a Go exception is the provider's weekly/monthly usage limit, and only that class.
 
-    `google-genai` raises the response as its `APIError` (`code`, and a `response` carrying `status_code`), and the
-    provider's message rides along in the exception's text. A 400 (a malformed request), a 401/403 (a key) or an
-    unknown model is never this class, so `generate_text` re-raises those instead of answering with Gemini.
+    The status alone never answers this: a bare 429, "Too many requests" or a per-minute "rate limit" is a
+    transient throttle and raises, so it is never answered with a paid Gemini call (AUDIT glm-c8545f2 F4). The
+    allowance must be named — `usage limit`, `weekly`, `monthly` or `quota` — in the exception's text or in the
+    response body google-genai attached to it. A 400 (a malformed request), a 401/403 (a key) or an unknown model
+    is never this class either, so `generate_text` re-raises those instead of answering with Gemini.
     """
-    for attr in ("code", "status_code", "status"):
-        if _status_code(getattr(exc, attr, None)) == GO_LIMIT_STATUS:
-            return True
-    response = getattr(exc, "response", None)
-    for attr in ("status_code", "status"):
-        if response is not None and _status_code(getattr(response, attr, None)) == GO_LIMIT_STATUS:
-            return True
-    text = f"{exc} {getattr(exc, 'message', '')}".lower()
-    return any(marker in text for marker in GO_LIMIT_MARKERS)
+    return any(marker in _allowance_text(exc) for marker in GO_LIMIT_MARKERS)
 
 # A tuning ingest must never spend API budget (CLOSE_OUT_CHECKLIST P2-07). watch_save sets this for a
 # madden_tune_* destination; an operator can also set it by hand for any local run.
@@ -260,6 +262,12 @@ def resolve_model(
 
     # gemini
     if clean:
+        # A site's own Go default under an explicit Gemini provider (`LLM_PROVIDER_INBOX=gemini` or
+        # `LLM_PROVIDER_PRESS=gemini` with no `*_MODEL`) is not a Gemini id: answering with the Gemini default
+        # beats sending `glm-5.3-flash` to Google's endpoint, where every call would fail (AUDIT glm-c8545f2 F6).
+        base = clean.strip().lower().split(":")[0]
+        if base == default_go_model().lower():
+            return DEFAULT_GEMINI_MODEL
         return clean
     return DEFAULT_GEMINI_MODEL
 
@@ -571,15 +579,24 @@ def generate_text(
     ollama_options passes think / num_ctx / timeout through to call_ollama.
     A Go call is never answered by Gemini through a key: without OPENCODE_GO_API_KEY it raises the
     transport's ValueError, whatever allow_fallback says. The one fallback a Go call has is the
-    provider's own allowance answer (an HTTP 429 usage limit on the weekly/monthly quota, D3): with
-    allow_fallback true it answers through Gemini once, logs one line naming the source and the swap,
-    and its llm_usage row is the Gemini one. allow_fallback false re-raises that too.
+    provider's own allowance answer (the weekly/monthly usage limit, D3): with allow_fallback true it
+    answers through Gemini once, logs one line naming the source and the swap, and its llm_usage row is
+    the Gemini one. The fallback builds its own Gemini client — the caller's `client`/`api_key` are the
+    Go ones and are not reused (AUDIT glm-c8545f2 F1) — and a failed fallback raises with the Go error
+    as its cause (F5). A bare 429 or a per-minute "rate limit" is transient, not the allowance, and
+    raises (F4). allow_fallback false re-raises the allowance too.
     """
     if llm_disabled():
         raise LLMDisabled(f"model calls are disabled by {NO_LLM_ENV}")
     effective_label = label or source
     prov = resolve_provider(label=effective_label, source=source, model=model, provider=provider)
     gemini_model = None   # set here for the Go fallback below; the ollama/gemini branches also fill it
+    # The caller's client and key belong to the provider that call was built for. Only an explicit Gemini route
+    # (or the Ollama fallback, which has no client of its own) passes them on; the Go fallback clears both so
+    # `call_gemini` builds its own Gemini client (AUDIT glm-c8545f2 F1).
+    gemini_client = client
+    gemini_api_key = api_key
+    go_error = None       # the allowance error a failed fallback stays chained to (AUDIT glm-c8545f2 F5)
 
     if prov == "go":
         go_model = resolve_model("go", label=effective_label, source=source, model=model)
@@ -603,6 +620,10 @@ def generate_text(
             # below is `log_response`'s Gemini one, so the call is recorded and priced as Gemini, never as Go.
             gemini_model = resolve_fallback_model(label=effective_label, source=source,
                                                   fallback_model=fallback_model)
+            # A Go client can only talk to the Go endpoint (AUDIT glm-c8545f2 F1): Gemini gets no client and no
+            # key from the caller, so `call_gemini` builds the timed Gemini client from GEMINI_API_KEY/.env.
+            gemini_client, gemini_api_key = None, None
+            go_error = e
             print(
                 f"[llm_provider] OpenCode Go usage limit on {source or effective_label} ({go_model}: "
                 f"{type(e).__name__}: {e}). Falling back to Gemini ({gemini_model}) for this call.",
@@ -679,18 +700,25 @@ def generate_text(
         gemini_model = resolve_model("gemini", label=effective_label, source=source, model=model)
 
     # Gemini execution
-    text, usage, resp = call_gemini(
-        prompt=prompt,
-        model=gemini_model,
-        label=effective_label,
-        system=system,
-        temperature=temperature,
-        thinking_level=thinking_level,
-        response_schema=response_schema,
-        response_mime_type=response_mime_type,
-        client=client,
-        api_key=api_key,
-    )
+    try:
+        text, usage, resp = call_gemini(
+            prompt=prompt,
+            model=gemini_model,
+            label=effective_label,
+            system=system,
+            temperature=temperature,
+            thinking_level=thinking_level,
+            response_schema=response_schema,
+            response_mime_type=response_mime_type,
+            client=gemini_client,
+            api_key=gemini_api_key,
+        )
+    except Exception as fallback_error:
+        if go_error is not None:
+            # A failed fallback still says why Go answered nothing (AUDIT glm-c8545f2 F5), instead of a bare
+            # "No API key was provided" behind a log line that already claimed the swap.
+            raise fallback_error from go_error
+        raise
     # Log Gemini usage
     if log_tokens:
         log_response(source=source, label=effective_label, model=gemini_model, resp=resp)

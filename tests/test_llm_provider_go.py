@@ -402,6 +402,14 @@ class MakeLlmGoTests(unittest.TestCase):
         self.assertNotIsInstance(llm, GoText)
         self.assertEqual(llm.model, DEFAULT_GEMINI_MODEL)
 
+    def test_make_llm_sends_the_gemini_default_when_gemini_is_named_over_the_go_default(self):
+        """AUDIT glm-c8545f2 F6: `LLM_PROVIDER_INBOX=gemini` with no `INBOX_MODEL` names Gemini, so the inbox's
+        GLM default id must resolve to the Gemini default rather than being sent to Google's endpoint."""
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch("engines.gm_llm.GeminiText") as gemini:
+            make_llm("inbox", model="glm-5.3-flash", provider="gemini", client=mock.MagicMock())
+        self.assertEqual(gemini.call_args.args[2], DEFAULT_GEMINI_MODEL)
+
 
 class GoAllowanceFallbackTests(unittest.TestCase):
     """D3 (JR 2026-11-13, docs/reference/OPEN_DECISIONS.md): a Go call that fails on the Go weekly/monthly
@@ -458,11 +466,57 @@ class GoAllowanceFallbackTests(unittest.TestCase):
                          "cash")
         self.assertEqual(llm_provider.cost_estimate("glm-5.3-flash", self.usage)["basis"], "allowance")
 
-    def test_the_limit_can_arrive_as_a_429_status(self):
-        error = UsageLimitError(message="Too many requests", code=None, status=429)
-        _text, _client, gemini, _used, _resp, printed = self._generate(error)
-        self.assertEqual(gemini.call_count, 1)
+    def test_a_transient_429_is_not_the_allowance(self):
+        """AUDIT glm-c8545f2 F4: a bare 429 or a per-minute rate limit is a throttle, not the weekly/monthly
+        allowance. It raises instead of spending a silent, paid Gemini answer under a GLM site default."""
+        for message in ("429 Too many requests",
+                        "429 RESOURCE_EXHAUSTED: rate limit: requests per minute exceeded",
+                        "Rate limit reached for requests"):
+            error = UsageLimitError(message=message, code=None, status=429)
+            client = RaisingGoClient(error)
+            with mock.patch.dict(os.environ, {}, clear=True), \
+                    mock.patch("engines.llm_provider.call_gemini") as gemini, \
+                    mock.patch("builtins.print") as printed:
+                with self.assertRaises(Exception) as ctx:
+                    generate_text("p", source="press", provider="go", client=client, log_tokens=False)
+            self.assertIs(ctx.exception, error, message)
+            gemini.assert_not_called()
+            printed.assert_not_called()
+
+    def test_the_fallback_builds_its_own_gemini_client(self):
+        """AUDIT glm-c8545f2 F1: the caller's client is the Go one, so the fallback must not reuse it."""
+        text, client, gemini, _used, _resp, printed = self._generate(UsageLimitError())
+
+        self.assertEqual(text, "Gemini answered this one.")
         self.assertEqual(len(printed), 1)
+        self.assertIsNone(gemini.call_args.kwargs["client"])
+        self.assertIsNone(gemini.call_args.kwargs["api_key"])
+        self.assertIsNot(gemini.call_args.kwargs["client"], client)
+
+    def test_a_failed_fallback_keeps_the_go_error_as_its_cause(self):
+        """AUDIT glm-c8545f2 F5: no Gemini key means the fallback raises, and the Go error says why."""
+        error = UsageLimitError()
+        client = RaisingGoClient(error)
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch("engines.llm_provider.call_gemini",
+                           side_effect=ValueError("No API key was provided")), \
+                mock.patch("builtins.print"):
+            with self.assertRaises(ValueError) as ctx:
+                generate_text("p", source="press", provider="go", client=client, log_tokens=False)
+        self.assertIs(ctx.exception.__cause__, error)
+        self.assertEqual(client.models.calls[0]["model"], "glm-5.3-flash")
+
+    def test_a_gemini_call_still_uses_the_callers_client_and_key(self):
+        """The F1 fix clears the Go route only: an explicit Gemini call keeps the client it was given."""
+        caller = mock.MagicMock()
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch("engines.llm_provider.call_gemini",
+                           return_value=("Gemini answered this one.", dict(self.usage), self.resp)) as gemini, \
+                mock.patch("engines.llm_provider.log_response"):
+            generate_text("p", source="press", provider="gemini", client=caller, api_key="GEMINI_KEY",
+                          log_tokens=False)
+        self.assertIs(gemini.call_args.kwargs["client"], caller)
+        self.assertEqual(gemini.call_args.kwargs["api_key"], "GEMINI_KEY")
 
     def test_the_fallback_returns_gemini_usage(self):
         result, *_rest = self._generate(UsageLimitError(), return_usage=True)
@@ -513,12 +567,45 @@ class GoAllowanceFallbackTests(unittest.TestCase):
 
     def test_the_limit_detector_reads_only_the_allowance_class(self):
         self.assertTrue(llm_provider.go_allowance_error(UsageLimitError()))
+        # the message, not the status, is what makes it the allowance
         self.assertTrue(llm_provider.go_allowance_error(UsageLimitError(code=None, status=429)))
         self.assertTrue(llm_provider.go_allowance_error(
             Exception("monthly usage limit reached for this model")))
+        self.assertTrue(llm_provider.go_allowance_error(Exception("weekly limit for glm-5.3-flash")))
+        self.assertTrue(llm_provider.go_allowance_error(Exception("quota exceeded for this workspace")))
         self.assertFalse(llm_provider.go_allowance_error(ValueError("400 INVALID_ARGUMENT")))
         self.assertFalse(llm_provider.go_allowance_error(ValueError("OPENCODE_GO_API_KEY is not set")))
         self.assertFalse(llm_provider.go_allowance_error(RuntimeError("model not found")))
+        # AUDIT glm-c8545f2 F4: a bare 429, too-many-requests or a per-minute rate limit is transient
+        self.assertFalse(llm_provider.go_allowance_error(
+            UsageLimitError(message="429 Too Many Requests", code=None, status=429)))
+        self.assertFalse(llm_provider.go_allowance_error(
+            UsageLimitError(message="429 RESOURCE_EXHAUSTED: rate limit: requests per minute exceeded")))
+        self.assertFalse(llm_provider.go_allowance_error(Exception("RESOURCE_EXHAUSTED: rate limit")))
+
+
+class ExplicitGeminiProviderTests(unittest.TestCase):
+    """AUDIT glm-c8545f2 F6: `LLM_PROVIDER_INBOX=gemini` or `LLM_PROVIDER_PRESS=gemini` with no `*_MODEL` used to
+    mean Gemini 3.8 Flash. Once the sites default to GLM, the explicit Gemini route must not carry a Go id to
+    Google's endpoint, where every call fails."""
+
+    def test_the_go_default_under_an_explicit_gemini_provider_is_the_gemini_default(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(resolve_model("gemini", model="glm-5.3-flash"), DEFAULT_GEMINI_MODEL)
+            self.assertEqual(resolve_model("gemini", model="glm-5.3-flash:low"), DEFAULT_GEMINI_MODEL)
+            self.assertEqual(resolve_model("gemini", model="gemini-3.8-flash"), "gemini-3.8-flash")
+            self.assertEqual(resolve_model("gemini", model="gemini:gemini-2.5-pro"), "gemini-2.5-pro")
+            self.assertEqual(resolve_model("gemini"), DEFAULT_GEMINI_MODEL)
+
+    def test_generate_text_asks_gemini_for_a_gemini_model(self):
+        resp = mock.MagicMock()
+        usage = {"input_tokens": 10, "cached_tokens": 0, "output_tokens": 5, "thinking_tokens": 0}
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch("engines.llm_provider.call_gemini", return_value=("ok", usage, resp)) as gemini, \
+                mock.patch("engines.llm_provider.log_response"):
+            text = generate_text("p", source="inbox", model="glm-5.3-flash", provider="gemini", log_tokens=False)
+        self.assertEqual(text, "ok")
+        self.assertEqual(gemini.call_args.kwargs["model"], DEFAULT_GEMINI_MODEL)
 
 
 class GoDefaultsUnchangedTests(unittest.TestCase):
