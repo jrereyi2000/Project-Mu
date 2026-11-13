@@ -10,7 +10,9 @@ personas casts seeded ballots for the six major awards and the All-Pro teams. No
   all_pro_tally(ballots, cands_by_slot) -> {"first": {slot: [{id, votes}]}, "second": {...}}
   store_results(cur, season, tallies, cands_by_award, ballots)   awards rows (winners) + award_ballots rows
   store_all_pro(cur, season, teams, cands_by_slot, ballots)      62 awards rows + award_ballots ('ALL_PRO:<slot>')
+  compute_awards(cur, season) / compute_all_pro(cur, season)      pure ballot+tally computation, no writes
   run_awards(cur, season) / run_all_pro(cur, season)              candidates -> ballots -> tallies -> storage
+  run_ballot_shadow(cur, season, scope)                          shadow only: ballots + award_ballot_shadows, never `awards`
   feature_mode(cur) -> 'off' | 'shadow' | 'active'               the switchboard's media_voters mode for the league
   decide_awards(cur, season, mode) / decide_all_pro(cur, season, mode)   the ballots' results when active, else None
 
@@ -19,9 +21,16 @@ HISTORIAN adds the record-pace bonus; a view tagged AWARDS adds a lean toward wi
 noise (sha256(['ballot-v1', season, voter, award])) to every candidate's leaned score. The award_ballots table comes
 from the owners/scouts/voters migration (2027_02_02, plan U6). The newsroom run (swarm_dispatcher, Week 19 All-Pro
 and Week 22 awards storage) reads the `media_voters` switchboard mode through feature_mode: off (the default, and
-whenever the switchboard can't be read) and shadow keep today's path (the article's winners are parsed and stored);
-active stores the panel's ballots and checks the article against them instead. The feature can't reach shadow
-until U6's migration file exists (personality.features.REQUIREMENTS), so today it always reads off.
+whenever the switchboard can't be read) and shadow keep today's article path (the article's winners are parsed and
+stored); active stores the panel's ballots and checks the article against them instead.
+
+Shadow observability (P5 plan §2.3 item 1, D5 approved 2026-11-12): `run_ballot_shadow` runs the same ballots in
+shadow only, outside article generation (pipeline/weekly_capture.step_media_voters at Week 19 and Week 22), writes
+every voter's ballot to award_ballots and the consensus winners, their tally and the diff against the live `awards`
+rows to award_ballot_shadows. It never writes `awards`: no DELETE, INSERT or UPDATE. `swarm_dispatcher` only reads
+award_ballots when the feature is active, so a shadow ballot is invisible to the Draft Room, the articles and the
+site. `compute_awards`/`compute_all_pro` are the pure half of `run_awards`/`run_all_pro`; the `awards` writes stay
+in `store_results`/`store_all_pro`, behind the article path's active branch.
 """
 from __future__ import annotations
 
@@ -231,24 +240,35 @@ def store_all_pro(cur, season, teams, cands_by_slot, ballots) -> int:
 
 # --------------------------------------------------------------------------------------------- run helpers ---
 
-def run_awards(cur, season, voters=None) -> dict:
-    """Candidates -> ballots -> tallies -> storage for the six awards. Returns {tallies, candidates, ballots}."""
+def compute_awards(cur, season, voters=None) -> dict:
+    """Candidates -> ballots -> tallies for the six awards, with no writes. Returns {tallies, candidates, ballots}."""
     voters = voters or load_voters()
     cands = {a: ac.candidates(cur, season, a) for a in AWARDS}
     ballots = [{"voter": v["key"], "award": a, "ranking": ballot(v, cands[a], a, season)}
                for a in AWARDS if cands[a] for v in voters]
-    tallies = tally(ballots)
-    store_results(cur, season, tallies, cands, ballots)
-    return {"tallies": tallies, "candidates": cands, "ballots": ballots}
+    return {"tallies": tally(ballots), "candidates": cands, "ballots": ballots}
 
 
-def run_all_pro(cur, season, voters=None) -> dict:
+def compute_all_pro(cur, season, voters=None) -> dict:
+    """Candidates -> ballots -> First/Second teams for All-Pro, with no writes. Returns {teams, candidates, ballots}."""
     voters = voters or load_voters()
     cands = ac.all_pro_candidates(cur, season)
     ballots = [{"voter": v["key"], "slots": all_pro_ballot(v, cands, season)} for v in voters]
-    teams = all_pro_tally(ballots, cands)
-    store_all_pro(cur, season, teams, cands, ballots)
-    return {"teams": teams, "candidates": cands, "ballots": ballots}
+    return {"teams": all_pro_tally(ballots, cands), "candidates": cands, "ballots": ballots}
+
+
+def run_awards(cur, season, voters=None) -> dict:
+    """Candidates -> ballots -> tallies -> storage for the six awards. Returns {tallies, candidates, ballots}."""
+    res = compute_awards(cur, season, voters)
+    store_results(cur, season, res["tallies"], res["candidates"], res["ballots"])
+    return res
+
+
+def run_all_pro(cur, season, voters=None) -> dict:
+    """Candidates -> ballots -> teams -> storage for All-Pro. Returns {teams, candidates, ballots}."""
+    res = compute_all_pro(cur, season, voters)
+    store_all_pro(cur, season, res["teams"], res["candidates"], res["ballots"])
+    return res
 
 
 def results_facts(tallies, cands_by_award) -> dict:
@@ -308,3 +328,118 @@ def decide_awards(cur, season, mode, voters=None):
 def decide_all_pro(cur, season, mode, voters=None):
     """run_all_pro when media_voters is active (the ballots decide the All-Pro teams), else None (today's path)."""
     return run_all_pro(cur, season, voters) if mode == "active" else None
+
+
+# ------------------------------------------------------------------------ shadow (§2.3 item 1) ---
+SCOPE_AWARDS, SCOPE_ALL_PRO = "AWARDS", "ALL_PRO"
+SCOPES = (SCOPE_ALL_PRO, SCOPE_AWARDS)
+SHADOW_TABLES = ("award_ballots", "award_ballot_shadows")
+
+_SHADOW_UPSERT = """
+    INSERT INTO award_ballot_shadows (season, scope, award_key, winner_id, winner_name, team_id, position, points,
+        votes, baseline_winner_id, differs, tally, ballot_version)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+    ON CONFLICT (season, scope, award_key) DO UPDATE SET winner_id = EXCLUDED.winner_id,
+        winner_name = EXCLUDED.winner_name, team_id = EXCLUDED.team_id, position = EXCLUDED.position,
+        points = EXCLUDED.points, votes = EXCLUDED.votes, baseline_winner_id = EXCLUDED.baseline_winner_id,
+        differs = EXCLUDED.differs, tally = EXCLUDED.tally, ballot_version = EXCLUDED.ballot_version,
+        created_at = now()
+"""
+
+
+def _table_ready(cur, table) -> bool:
+    cur.execute("SELECT to_regclass(%s) IS NOT NULL", (table,))
+    row = cur.fetchone()
+    return bool(row and row[0])
+
+
+def baseline_winners(cur, season) -> dict:
+    """{award_key: winner id as text} from the live `awards` table for this season, read only (a shadow run never
+    writes `awards`). award_key is the award ('MVP', ..., 'COTY') for the six, or 'First Team All-Pro:QB' (the
+    stored level and slot) for an All-Pro selection."""
+    cur.execute("SELECT award_type, position, player_id, coach_id FROM awards WHERE season = %s", (season,))
+    out = {}
+    for award_type, position, player_id, coach_id in cur.fetchall():
+        if award_type in AWARDS:
+            winner = player_id if player_id is not None else coach_id
+            if winner is not None:
+                out[award_type] = str(winner)
+        elif award_type in TEAM_LEVELS and position and player_id is not None:
+            out[f"{award_type}:{position}"] = str(player_id)
+    return out
+
+
+def _differs(winner_id, baseline):
+    """True/False against the stored winner, None when `awards` holds no row for it yet."""
+    return None if baseline is None else str(winner_id) != baseline
+
+
+def _award_shadow_rows(season, res, baseline) -> list:
+    """One award_ballot_shadows row per award the ballots decided (award, winner, points, first-place votes, the
+    full tally and the diff against `awards`)."""
+    rows = []
+    for award in AWARDS:
+        tally_rows = res["tallies"].get(award) or []
+        if not tally_rows:
+            continue
+        win = tally_rows[0]
+        cand = next((c for c in res["candidates"].get(award) or [] if c["id"] == win["id"]), None)
+        if cand is None:
+            continue
+        winner_id = str(win["id"])
+        rows.append((season, SCOPE_AWARDS, award, winner_id, cand.get("name"), cand.get("team_id"),
+                     cand.get("position"), win["points"], win["first_place"], baseline.get(award),
+                     _differs(winner_id, baseline.get(award)), json.dumps(tally_rows), BALLOT_VERSION))
+    return rows
+
+
+def _all_pro_shadow_rows(season, res, baseline) -> list:
+    """One award_ballot_shadows row per All-Pro selection: award_key 'First Team All-Pro:QB' (level and slot), the
+    player, his votes, the slot's whole vote (First and Second Team) and the diff against `awards`."""
+    names = {c["id"]: c for cs in res["candidates"].values() for c in cs}
+    first, second = res["teams"]["first"], res["teams"]["second"]
+    rows = []
+    for level, team in zip(TEAM_LEVELS, (first, second)):
+        for slot in ALL_SLOT_QUOTAS:
+            for e in team.get(slot) or []:
+                key = f"{level}:{slot}"
+                cand = names.get(e["id"], {})
+                winner_id = str(e["id"])
+                tally = {"slot": slot, "level": level, "first": first.get(slot) or [],
+                         "second": second.get(slot) or []}
+                rows.append((season, SCOPE_ALL_PRO, key, winner_id, cand.get("name"), cand.get("team_id"), slot,
+                             None, e["votes"], baseline.get(key), _differs(winner_id, baseline.get(key)),
+                             json.dumps(tally), BALLOT_VERSION))
+    return rows
+
+
+def run_ballot_shadow(cur, season, scope, voters=None):
+    """The ballot-only shadow path for `media_voters` (§2.3 item 1): compute the ballots and the consensus winners,
+    write every voter's ballot to `award_ballots` and the winners, their tally and the diff against `awards` to
+    `award_ballot_shadows`. `awards` is never written (no DELETE/INSERT/UPDATE): the active path stays the article's.
+
+    Only in shadow: returns None when the switchboard reads anything else (active keeps today's path, off stays
+    off) or when `award_ballots`/`award_ballot_shadows` aren't migrated. Idempotent per (season, scope): the rows
+    upsert on their primary key, so a replay records the same winners. Returns {scope, rows, ballots} or None."""
+    if scope not in SCOPES:
+        raise ValueError(f"scope must be one of {SCOPES}: {scope!r}")
+    if feature_mode(cur) != "shadow":
+        return None
+    if not all(_table_ready(cur, t) for t in SHADOW_TABLES):
+        return None
+    baseline = baseline_winners(cur, season)
+    if scope == SCOPE_ALL_PRO:
+        res = compute_all_pro(cur, season, voters)
+        ballot_rows = [(season, ALL_PRO_PREFIX + slot, b["voter"], json.dumps(ids), BALLOT_VERSION)
+                       for b in res["ballots"] for slot, ids in b["slots"].items()]
+        rows = _all_pro_shadow_rows(season, res, baseline)
+    else:
+        res = compute_awards(cur, season, voters)
+        ballot_rows = [(season, b["award"], b["voter"], json.dumps(b["ranking"]), BALLOT_VERSION)
+                       for b in res["ballots"]]
+        rows = _award_shadow_rows(season, res, baseline)
+    if not rows:                     # no candidates (no finished season): record nothing rather than a blank run
+        return {"scope": scope, "rows": 0, "ballots": 0}
+    _store_ballot_rows(cur, season, ballot_rows)
+    cur.executemany(_SHADOW_UPSERT, rows)
+    return {"scope": scope, "rows": len(rows), "ballots": len(ballot_rows)}

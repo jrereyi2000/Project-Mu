@@ -71,6 +71,8 @@ MODES = ("weekly", "games", "playoff", "roster", "prospects", "season", "postgam
 FIRST_PLAYOFF_WEEK = 19    # league_state.current_week is the week the next run captures (Wild Card = 19)
 PRO_BOWL_WEEK, FINAL_WEEK = 22, 23
 SUPER_BOWL_LABEL = "POST SEASON SUPER BOWL"   # named for the Super Bowl postgame capture
+MEDIA_VOTERS_ENV = "MU_MEDIA_VOTERS"          # kill switch for the shadow ballot step (never for the article path)
+MEDIA_VOTERS_SCOPES = ((FIRST_PLAYOFF_WEEK, "ALL_PRO"), (PRO_BOWL_WEEK, "AWARDS"))   # week from which each is due
 
 
 class WeekStopped(Exception):
@@ -212,6 +214,13 @@ def league_state():
     from pipeline.load_capture import DSN
     with psycopg.connect(DSN) as conn:
         return conn.execute("SELECT current_season, current_week FROM league_state WHERE id = 1").fetchone()
+
+
+def _regclass(cur, table):
+    """True when `table` is migrated (the shadow observability tables are optional until U0's migration lands)."""
+    cur.execute("SELECT to_regclass(%s) IS NOT NULL", (table,))
+    row = cur.fetchone()
+    return bool(row and row[0])
 
 
 def captured_week(folder):
@@ -693,6 +702,86 @@ def step_inbox(season):
         return None
 
 
+def media_voters_due(cur, season, week):
+    """The shadow ballot scopes still to record for `season` at league `week`, in order: All-Pro from Week 19 and
+    the six awards from Week 22 ([] before Week 19). A (season, scope) already in award_ballot_shadows is left out,
+    so a replay records nothing twice."""
+    if week is None:
+        return []
+    due = []
+    for from_week, scope in MEDIA_VOTERS_SCOPES:
+        if week < from_week:
+            continue
+        cur.execute("SELECT 1 FROM award_ballot_shadows WHERE season = %s AND scope = %s LIMIT 1", (season, scope))
+        if cur.fetchone() is None:
+            due.append(scope)
+    return due
+
+
+def step_media_voters(season, week=None):
+    """Media voters in shadow only (P5_FEATURE_REPORTS_PLAN.md §2.3 item 1, D5 approved): the panel's All-Pro ballot
+    at league week 19 and its six awards at week 22, even on an articles-off run (`--no-articles`) - zero LLM calls,
+    `awards` untouched, every voter's ballot and the consensus winners recorded in award_ballots and
+    award_ballot_shadows. The league week comes from league_state() when `week` is None.
+
+    Only when the switchboard's media_voters mode is shadow (off stays off; active is the article path's, which
+    decides the awards itself). Skipped cleanly without the two tables, before week 19, on a season with no
+    completed game, or when this (season, scope) is already recorded. Optional: a failure only logs a warning and
+    never stops the week. Returns the scopes recorded."""
+    try:
+        import psycopg
+        from pipeline.load_capture import DSN
+        from newsroom import award_ballots as ab
+        if os.environ.get(MEDIA_VOTERS_ENV, "").strip().lower() == "off":
+            return []
+        try:
+            conn = psycopg.connect(DSN)
+        except (KeyboardInterrupt, SystemExit, GeneratorExit):
+            raise
+        except BaseException as e:  # noqa: BLE001 - an optional report-only step: an unusable driver/DSN only logs
+            log(f"  [WARN] Media voters skipped: {e!r}")
+            return []
+        with conn:
+            cur = conn.cursor()
+            mode = ab.feature_mode(cur)
+            if mode != "shadow":
+                log(f"  Media voters skipped: media_voters is {mode} (shadow ballots only)")
+                return []
+            if not all(_regclass(cur, t) for t in ab.SHADOW_TABLES):
+                log("  Media voters skipped: the shadow observability migration isn't applied")
+                return []
+            if week is None:
+                week = league_state()[1]
+            cur.execute("SELECT count(*) FROM games WHERE season = %s AND status = 'COMPLETED'", (season,))
+            if not cur.fetchone()[0]:
+                log(f"  Media voters skipped: {season} has no completed games")
+                return []
+            due = media_voters_due(cur, season, week)
+            if not due:
+                log(f"  Media voters: nothing due at week {week} for {season}")
+                return []
+            done = []
+            for scope in due:
+                try:
+                    res = ab.run_ballot_shadow(cur, season, scope)
+                except Exception as e:  # noqa: BLE001 - one scope's failure never costs the other
+                    conn.rollback()
+                    log(f"  [WARN] Media voters {scope} {season} skipped: {e!r}")
+                    continue
+                if res:
+                    done.append(scope)
+                    log(f"  Media voters shadow {season} {scope}: {res['rows']} winners, "
+                        f"{res['ballots']} ballots")
+                else:
+                    log(f"  Media voters {scope} {season}: no candidates, nothing recorded")
+            conn.commit()
+        return done
+    except Exception as e:
+        traceback.print_exc()
+        log(f"  [WARN] Media voters skipped: {e!r}")
+        return []
+
+
 def run_weekly_engines(season, mode="weekly", log_fn=log, gm=True):
     """Runs the deterministic stats backfill & analytics engines (Step 7) plus weekly/playoff engines.
 
@@ -717,6 +806,8 @@ def run_weekly_engines(season, mode="weekly", log_fn=log, gm=True):
         step_gm_hot_seat(season)
         log_fn("Step 7d: coaching carousel")
         step_coach_hot_seat(season)
+        log_fn("Step 7e: media voters (shadow ballots, Weeks 19 and 22)")
+        step_media_voters(season)
 
 
 def step_preseason_engines(season):
