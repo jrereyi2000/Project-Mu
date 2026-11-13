@@ -327,12 +327,21 @@ def test_sole_tile_load_falls_back_when_another_save_is_back_on_disk(tmp_path):
 def test_boot_game_restores_the_park_on_a_hand_back(tmp_path, notices, monkeypatch):
     folder = saves_tree(tmp_path)
     bodies = {p.name: p.read_bytes() for p in folder.iterdir()}
-    # the hub reads week 2 while the save holds week 1: the designed hand-back, after the park
+
+    class UnseenMadden(ScriptedMadden):
+        """PLAY SEASON GAME lands on a frame the catalog cannot name: the designed hand-back."""
+
+        def on_key(self, name):
+            if self.screen == "HUB_GAMEDAY" and name == self.keymap.get("select", "space"):
+                self.screen = "SECRET_SCREEN"
+                return
+            super().on_key(name)
+
     monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 1})
-    fake, _ = fake_madden(tiles=("TUNE-X",), week=2)
+    fake = UnseenMadden(CAT, tiles=("TUNE-X",), week=1, out=lambda s: None)
     out = boot(tmp_path / "run", fake, folder, park=True)
 
-    assert out["status"] == "handback" and out["kind"] == "Stuck", out
+    assert out["status"] == "handback" and out["kind"] == "Unknown", out
     assert names(folder) == sorted(bodies)                        # every save is back
     assert jobs.unrestored_park(folder) is None
     record = json.loads((tmp_path / "run" / "park.json").read_text())
@@ -677,8 +686,18 @@ def test_boot_game_handback_carries_the_park_restore(tmp_path, notices, monkeypa
     """F6: handback.json is written before `finally` restores, so it used to omit park.restore."""
     folder = saves_tree(tmp_path)
     bodies = {p.name: p.read_bytes() for p in folder.iterdir()}
+
+    class UnseenMadden(ScriptedMadden):
+        """An uncatalogued frame after PLAY SEASON GAME: boot-game's non-safety hand-back."""
+
+        def on_key(self, name):
+            if self.screen == "HUB_GAMEDAY" and name == self.keymap.get("select", "space"):
+                self.screen = "SECRET_SCREEN"
+                return
+            super().on_key(name)
+
     monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 1})
-    fake, _ = fake_madden(tiles=("TUNE-X",), week=2)         # hub week 2 vs the save's week 1
+    fake = UnseenMadden(CAT, tiles=("TUNE-X",), week=1, out=lambda s: None)
     out = boot(tmp_path / "run", fake, folder, park=True)
 
     assert out["status"] == "handback", out
