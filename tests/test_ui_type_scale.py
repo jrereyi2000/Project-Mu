@@ -14,12 +14,25 @@ Rules:
 5. `--text-muted`, `--red-text` and `--gray-100` clear 4.5:1 against their paper/table-head
    backgrounds, computed from the hex values in `:root`.
 
+The last test is the one browser check: it runs `tools/ui_layout_check.mjs --selftest`, which puts
+known fixtures through the tool's real `measurePage` in Chromium (no site, no database) and fails
+when the collector misses painted text or misreads painted contrast
+(`data/audit_reports/audit-codex/ui-plan.md` F1/F2). It skips when Playwright cannot be resolved;
+point `MU_PLAYWRIGHT_NODE_PATH` at a `node_modules` that has it (and run `npx playwright install
+chromium` once) to run it.
+
 Run: pytest -m "not integration" tests/test_ui_type_scale.py
 """
 
 from pathlib import Path
+import json
+import os
 import re
+import shutil
+import subprocess
 from typing import NamedTuple
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "Mu_Network" / "src"
@@ -248,3 +261,115 @@ def test_text_tokens_clear_aa_contrast():
                 f"{ratio:.2f}:1 < 4.5:1"
             )
     assert not failures, "text tokens below AA:\n" + "\n".join(failures)
+
+
+# --------------------------------------------------------------------------------------------
+# The measurement tool's own fixtures (UI_TYPE_AND_CONTAINER_PLAN §2.7; audit F1/F2).
+# --------------------------------------------------------------------------------------------
+
+LAYOUT_CHECK = ROOT / "tools" / "ui_layout_check.mjs"
+
+
+def _node():
+    """`node`, or None when the harness has none (the browser test then skips)."""
+    return shutil.which("node")
+
+
+def _playwright_node_path():
+    """A NODE_PATH that resolves `playwright`, or None.
+
+    `MU_PLAYWRIGHT_NODE_PATH` wins (a `node_modules` directory, or several separated by
+    `os.pathsep`); otherwise the repository root and `Mu_Network/node_modules`. The tool resolves
+    Playwright from the repo root itself, so a checkout that installed it there needs nothing.
+    """
+    candidates = []
+    configured = os.environ.get("MU_PLAYWRIGHT_NODE_PATH")
+    if configured:
+        candidates.append(configured)
+    candidates += [str(ROOT / "node_modules"), str(SRC.parent / "node_modules")]
+    node = _node()
+    if not node:
+        return None
+    for path in candidates:
+        probe = subprocess.run(
+            [node, "-e", "require('playwright')"],
+            cwd=ROOT,
+            env={**os.environ, "NODE_PATH": path},
+            capture_output=True,
+            text=True,
+        )
+        if probe.returncode == 0:
+            return path
+    return None
+
+
+def test_layout_check_measures_painted_text_runs(tmp_path):
+    """The real collector catches small text, painted alpha/opacity and the 4.499 boundary.
+
+    `--selftest` runs the tool's own `measurePage` over the audit's fixtures in Chromium and exits
+    4 when one is missed or false-flagged: text beside a child element, a one-character run,
+    whitespace-only nodes, `rgba` foregrounds, element and ancestor opacity, an opaque control and
+    a raw 4.4983:1 pair. It needs no site and no database, only Playwright's Chromium.
+    """
+    node = _node()
+    if not node:
+        pytest.skip("node is not installed")
+    node_path = _playwright_node_path()
+    if node_path is None:
+        pytest.skip(
+            "playwright is not resolvable; install it outside Mu_Network/package.json "
+            "(npm i -D playwright && npx playwright install chromium) or set "
+            "MU_PLAYWRIGHT_NODE_PATH to a node_modules that has it"
+        )
+
+    report = tmp_path / "selftest.json"
+    run = subprocess.run(
+        [node, str(LAYOUT_CHECK), "--selftest", "--json", str(report)],
+        cwd=ROOT,
+        env={**os.environ, "NODE_PATH": node_path},
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    output = run.stdout + run.stderr
+    assert run.returncode == 0, f"ui_layout_check --selftest failed (exit {run.returncode}):\n{output}"
+
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert payload["selftest"] is True
+    assert payload["failures"] == [], output
+    fixtures = {f["name"]: f for f in payload["fixtures"]}
+    assert fixtures, "the self-test measured no fixtures"
+
+    # F1: direct text beside a child, and one-character text, are measured and fail the gates.
+    for name in ("text-beside-a-child", "one-character-text"):
+        measured = fixtures[name]["measured"]
+        assert measured["leaves"] >= 1, f"{name}: no text run measured\n{output}"
+        assert measured["underTen"] >= 1, f"{name}: the sub-10px run was not caught\n{output}"
+        assert measured["contrastFailures"] >= 1, f"{name}: the 2.32:1 run was not caught\n{output}"
+        assert fixtures[name]["hardViolations"], f"{name}: no hard violation\n{output}"
+
+    # F1: nested text is two runs, not one doubled one; whitespace and hidden text are no runs.
+    assert fixtures["nested-text-counted-once"]["measured"]["leaves"] == 2, output
+    assert fixtures["whitespace-only-text"]["measured"]["leaves"] == 0, output
+    assert fixtures["hidden-text"]["measured"]["leaves"] == 0, output
+
+    # F2: alpha and opacity are composited into the painted pair, so faded text fails.
+    for name, low, high in (
+        ("foreground-alpha", 1.2, 1.3),
+        ("element-opacity", 2.05, 2.15),
+        ("ancestor-opacity", 2.4, 2.5),
+    ):
+        measured = fixtures[name]["measured"]
+        assert measured["contrastFailures"] == 1, f"{name}: painted contrast not caught\n{output}"
+        exact = measured["worst"]["ratioExact"]
+        assert low <= exact <= high, f"{name}: worst {exact}, expected {low}–{high}\n{output}"
+
+    # F2: a clean opaque pair is still 21:1, and the raw 4.4983:1 pair fails although it rounds
+    # to 4.5. The brand-chip exclusion still applies.
+    control = fixtures["opaque-control"]["measured"]
+    assert control["contrastFailures"] == 0 and control["worst"]["ratioExact"] >= 20.9, output
+    edge = fixtures["near-threshold-raw-4.499"]["measured"]
+    assert edge["contrastFailures"] == 1, f"a raw 4.499:1 pair passed\n{output}"
+    assert 4.49 <= edge["worst"]["ratioExact"] < 4.5, output
+    assert fixtures["brand-chip-excluded"]["measured"]["brandLeaves"] == 1, output
+    assert fixtures["brand-chip-excluded"]["measured"]["contrastFailures"] == 0, output

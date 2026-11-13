@@ -7,12 +7,23 @@
  * is the offline source guard.
  *
  * For every surface × width it prints one row: the document width against the viewport (and
- * the sideways overflow), the smallest font size and how many text leaves are below the 10 px
+ * the sideways overflow), the smallest font size and how many text runs are below the 10 px
  * floor, the worst contrast pair (ratio, size, text, selector), and the widest content block.
  *
- * Gate rules, as amended in the plan's "As built (wave 1)" note and U6's review:
+ * Gate rules, as amended in the plan's "As built (wave 1)" note and U6's review, plus the
+ * measurement fixes of `data/audit_reports/audit-codex/ui-plan.md` F1/F2:
+ *   - Every visible non-whitespace *text run* is measured, not just element leaves: the text
+ *     nodes are walked with a TreeWalker and each run is sized and coloured by its parent's
+ *     computed style and Range rects. Direct text beside a child element and one-character text
+ *     (a score, a count, a rank) are text like any other, and each run is counted once.
+ *   - Contrast is the *painted* pair, never the raw computed RGB: the text colour's own alpha is
+ *     composited over the resolved backdrop, and the product of the computed `opacity` of the
+ *     text's ancestors fades it toward that same backdrop. (Exact where the faded group paints no
+ *     backdrop of its own, which is the ordinary case.)
+ *   - Classification uses the unrounded contrast; the ratio is rounded to two decimals only when
+ *     it is presented, so a raw 4.499 is a failure and never a pass.
  *   - Excluded from contrast: everything inside `.ticker`, disabled controls (`:disabled`,
- *     `[aria-disabled="true"]`), `[aria-hidden="true"]` and their descendants, and leaves whose
+ *     `[aria-disabled="true"]`), `[aria-hidden="true"]` and their descendants, and runs whose
  *     effective background cannot be resolved to a solid colour with alpha >= 0.85. Those are
  *     reported as `unmeasurable`, never as failures.
  *   - Brand chips are reported separately as `brand`, never failures by default and failures under
@@ -33,11 +44,14 @@
  *   1  fetch/navigation failure (the site could not be reached or answered >= 400)
  *   2  usage error (unknown flag, unknown surface, bad width)
  *   3  `playwright` cannot be resolved, or Chromium could not be installed
- *   4  a hard gate violation (sideways scroll, text under 10 px, or hard-surface contrast)
+ *   4  a hard gate violation (sideways scroll, text under 10 px, or hard-surface contrast), or
+ *      `--selftest` found a fixture the measurement missed or false-flagged
  *
  * Example:
  *   node tools/ui_layout_check.mjs --url http://127.0.0.1:8000 --widths 2560,1440,1050,900 \
  *     --surfaces all --json /tmp/opencode/ui-type/u6-run.json
+ *
+ *   node tools/ui_layout_check.mjs --selftest      # the collector's own fixtures, no site needed
  *
  * `playwright` is resolved from the repository root but never added to Mu_Network/package.json.
  * If its browser is missing it is installed into /tmp/opencode/ui_layout_check/browsers.
@@ -89,10 +103,12 @@ const USAGE = `Usage: node tools/ui_layout_check.mjs [options]
   --shots DIR           write one PNG per surface × width into DIR
   --json FILE           write the full measurement as JSON
   --strict              promote advisory contrast to a hard failure
+  --selftest            measure the known fixtures in Chromium and check the collector
+                        catches each one (no site needed; exit 4 on a missed/false fixture)
   -h, --help            print this help
 
 Exit codes: 0 clean, 1 navigation failure, 2 usage error,
-            3 playwright unavailable, 4 hard gate violation.`;
+            3 playwright unavailable, 4 hard gate violation or self-test failure.`;
 
 function usageError(message) {
   console.error(`ui_layout_check: ${message}\n`);
@@ -108,6 +124,7 @@ function parseArgs(argv) {
     shots: null,
     json: null,
     strict: false,
+    selftest: false,
   };
   const take = (i, flag) => {
     const v = argv[i];
@@ -167,11 +184,17 @@ function parseArgs(argv) {
         if (inline !== null) usageError("--strict takes no value");
         opts.strict = true;
         break;
+      case "--selftest":
+        if (inline !== null) usageError("--selftest takes no value");
+        opts.selftest = true;
+        break;
       default:
         usageError(`unknown argument: ${argv[i]}`);
     }
   }
-  if (!/^https?:\/\//i.test(opts.url)) usageError(`--url must be http(s): ${opts.url}`);
+  if (!opts.selftest && !/^https?:\/\//i.test(opts.url)) {
+    usageError(`--url must be http(s): ${opts.url}`);
+  }
   opts.url = opts.url.replace(/\/+$/, "");
   return opts;
 }
@@ -250,10 +273,32 @@ function measurePage() {
     return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
   };
   const luminance = ([r, g, b]) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  // Unrounded on purpose: the gate compares this exact value against 4.5, so a raw 4.499 fails.
   const contrast = (a, b) => {
     const l1 = luminance(a);
     const l2 = luminance(b);
-    return Math.round(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)) * 100) / 100;
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+  const round2 = (v) => Math.round(v * 100) / 100;
+  // `over` painted at `alpha` onto `under`, channel by channel.
+  const over = (fgrgb, alpha, under) => fgrgb.map((c, i) => c * alpha + under[i] * (1 - alpha));
+  // What is left of `painted` after `opacity` fades it toward the backdrop behind it.
+  const fade = (painted, backdrop, opacity) =>
+    painted.map((c, i) => c * opacity + backdrop[i] * (1 - opacity));
+
+  // The painted foreground over `bg`: the text colour's own alpha composited first, then the
+  // product of the computed opacity of the text's ancestors. Null when a computed opacity is
+  // not a number (defensive: a stylesheet could hold junk).
+  const paintedForeground = (el, fg, bg) => {
+    let opacity = 1;
+    for (let p = el; p; p = p.parentElement) {
+      const o = parseFloat(getComputedStyle(p).opacity || "1");
+      if (!Number.isFinite(o)) return null;
+      opacity *= o;
+    }
+    opacity = Math.min(Math.max(opacity, 0), 1);
+    const composited = over(fg.rgb, fg.a, bg);
+    return opacity === 1 ? composited : fade(composited, bg, opacity);
   };
 
   // A solid backdrop at alpha >= 0.85, or null when the backdrop is a gradient/image,
@@ -313,26 +358,68 @@ function measurePage() {
     return null;
   };
 
-  const leaves = [];
-  for (const el of document.querySelectorAll("body *")) {
-    if (el.children.length) continue;
-    const tag = el.tagName.toUpperCase();
-    if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "SVG", "PATH", "DEFS", "LINEARGRADIENT", "STOP"].includes(tag)) {
-      continue;
+  // Elements whose text is never painted text: scripts, styles, and SVG geometry.
+  const SKIP_TAGS = [
+    "SCRIPT",
+    "STYLE",
+    "NOSCRIPT",
+    "TEMPLATE",
+    "SVG",
+    "PATH",
+    "DEFS",
+    "LINEARGRADIENT",
+    "RADIALGRADIENT",
+    "STOP",
+  ];
+  const SKIP_SELECTOR = "svg, script, style, noscript, template";
+
+  // A text node paints only when its box has used geometry: display:none, a hidden ancestor and
+  // unrendered content (a <select>'s <option>, say) all give no rects.
+  const paints = (node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    for (const r of range.getClientRects()) {
+      if (r.width > 0 && r.height > 0) return true;
     }
-    const text = (el.innerText || "").trim();
-    if (text.length < 2) continue;
+    return false;
+  };
+
+  // Every visible non-whitespace text run, each counted once: a TreeWalker hands over each text
+  // node in document order, so a parent's own text and a child's text are separate runs and no
+  // descendant text is counted twice.
+  const runs = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = (node.nodeValue || "").replace(/\s+/g, " ").trim();
+    if (!text) continue; // whitespace-only nodes paint no glyphs
+    const el = node.parentElement;
+    if (!el) continue;
+    if (SKIP_TAGS.includes(el.tagName.toUpperCase())) continue;
+    if (el.closest(SKIP_SELECTOR)) continue;
     const cs = getComputedStyle(el);
     if (cs.display === "none" || cs.visibility === "hidden") continue;
-    if (parseFloat(cs.opacity || "1") < 0.2) continue;
     const fs = parseFloat(cs.fontSize);
     if (!Number.isFinite(fs) || fs <= 0) continue;
+    if (!paints(node)) continue;
+    // Effectively invisible text (opacity under 0.2 anywhere in the chain) is not painted text
+    // and is not measured; anything above it is measured *as painted*, opacity included.
+    let chainOpacity = 1;
+    for (let p = el; p; p = p.parentElement) {
+      const o = parseFloat(getComputedStyle(p).opacity || "1");
+      if (!Number.isFinite(o)) {
+        chainOpacity = 0;
+        break;
+      }
+      chainOpacity *= o;
+    }
+    if (chainOpacity < 0.2) continue;
 
     const fg = parseColor(cs.color);
     const bg = fg ? background(el) : null;
-    const ratio = fg && bg ? contrast(fg.rgb, bg) : null;
+    const painted = fg && bg ? paintedForeground(el, fg, bg) : null;
+    const ratio = painted && bg ? contrast(painted, bg) : null;
     const excluded = contrastExcluded(el);
-    leaves.push({
+    runs.push({
       fs,
       ratio,
       text: text.slice(0, 60),
@@ -357,10 +444,11 @@ function measurePage() {
     }
   }
 
-  const small = leaves.filter((l) => l.fs < 10);
-  const brand = leaves.filter((l) => l.brand);
-  const measured = leaves.filter((l) => !l.excluded && !l.brand && l.ratio !== null);
-  const unmeasurable = leaves.filter((l) => !l.excluded && !l.brand && l.ratio === null);
+  const small = runs.filter((l) => l.fs < 10);
+  const brand = runs.filter((l) => l.brand);
+  const measured = runs.filter((l) => !l.excluded && !l.brand && l.ratio !== null);
+  const unmeasurable = runs.filter((l) => !l.excluded && !l.brand && l.ratio === null);
+  // The unrounded ratio decides; the two-decimal one is only what gets printed.
   const low = measured.filter((l) => l.ratio < 4.5);
   const worst = measured.slice().sort((a, b) => a.ratio - b.ratio)[0] || null;
 
@@ -368,8 +456,8 @@ function measurePage() {
     viewportWidth,
     docWidth,
     overflow: docWidth - viewportWidth,
-    leaves: leaves.length,
-    minFontSize: leaves.length ? Math.min(...leaves.map((l) => l.fs)) : null,
+    leaves: runs.length,
+    minFontSize: runs.length ? Math.min(...runs.map((l) => l.fs)) : null,
     underTen: small.length,
     underTenSample: small.slice(0, 12).map((l) => ({
       fs: l.fs,
@@ -377,23 +465,35 @@ function measurePage() {
       selector: l.selector,
     })),
     worst: worst
-      ? { ratio: worst.ratio, fs: worst.fs, text: worst.text, selector: worst.selector }
+      ? {
+          ratio: round2(worst.ratio),
+          ratioExact: Number(worst.ratio.toFixed(4)),
+          fs: worst.fs,
+          text: worst.text,
+          selector: worst.selector,
+        }
       : null,
     contrastFailures: low.length,
     contrastFailureSample: low
       .slice()
       .sort((a, b) => a.ratio - b.ratio)
       .slice(0, 12)
-      .map((l) => ({ ratio: l.ratio, fs: l.fs, text: l.text, selector: l.selector })),
+      .map((l) => ({
+        ratio: round2(l.ratio),
+        ratioExact: Number(l.ratio.toFixed(4)),
+        fs: l.fs,
+        text: l.text,
+        selector: l.selector,
+      })),
     brandLeaves: brand.length,
     brandSample: brand.slice(0, 12).map((l) => ({
-      ratio: l.ratio,
+      ratio: l.ratio === null ? null : round2(l.ratio),
       fs: l.fs,
       text: l.text,
       selector: l.selector,
     })),
     unmeasurable: unmeasurable.length,
-    excludedLeaves: leaves.filter((l) => l.excluded).length,
+    excludedLeaves: runs.filter((l) => l.excluded).length,
     widest,
   };
 }
@@ -416,6 +516,26 @@ const blockedRequests = [];
 const navigationErrors = [];
 let shotsWritten = 0;
 let browser;
+
+// The gate, shared by the real surfaces and `--selftest`: one place decides what a measurement
+// means, so a fixture and a page are judged by the same rules.
+function gateFor(surface, m, strict) {
+  const hardSurface = !ADVISORY.has(surface) || strict;
+  const hardViolations = [];
+  if (m.overflow > 0) hardViolations.push(`sideways scroll +${m.overflow}px`);
+  if (m.underTen > 0) hardViolations.push(`${m.underTen} text runs under 10px`);
+  if (hardSurface && m.contrastFailures > 0) {
+    hardViolations.push(`${m.contrastFailures} text runs under 4.5:1`);
+  }
+  if (strict && m.brandLeaves > 0) {
+    hardViolations.push(`${m.brandLeaves} brand-chip runs (--strict)`);
+  }
+  const advisoryViolations = [];
+  if (!hardSurface && m.contrastFailures > 0) {
+    advisoryViolations.push(`${m.contrastFailures} advisory contrast runs under 4.5:1`);
+  }
+  return { hardSurface, hardViolations, advisoryViolations };
+}
 
 async function runWidth(width) {
   const context = await browser.newContext({
@@ -482,20 +602,7 @@ async function runWidth(width) {
       shotsWritten += 1;
     }
 
-    const hardSurface = !ADVISORY.has(surface) || opts.strict;
-    const hardViolations = [];
-    if (m.overflow > 0) hardViolations.push(`sideways scroll +${m.overflow}px`);
-    if (m.underTen > 0) hardViolations.push(`${m.underTen} text leaves under 10px`);
-    if (hardSurface && m.contrastFailures > 0) {
-      hardViolations.push(`${m.contrastFailures} text leaves under 4.5:1`);
-    }
-    if (opts.strict && m.brandLeaves > 0) {
-      hardViolations.push(`${m.brandLeaves} brand-chip leaves (--strict)`);
-    }
-    const advisoryViolations = [];
-    if (!hardSurface && m.contrastFailures > 0) {
-      advisoryViolations.push(`${m.contrastFailures} advisory contrast leaves under 4.5:1`);
-    }
+    const { hardSurface, hardViolations, advisoryViolations } = gateFor(surface, m, opts.strict);
 
     const row = {
       surface,
@@ -548,84 +655,332 @@ function printRow(r) {
   );
 }
 
-browser = await launchChromium(chromium);
-console.log(
-  "legend: brand = near-white text on the element's --team-color / --red background " +
-    "(reported, fails only under --strict); unmeasurable = no solid backdrop at alpha >= 0.85.",
-);
-try {
+/* ------------------------------------------------------------------ selftest */
+
+// The fixtures the collector must get right, taken from the audit that found F1/F2
+// (`data/audit_reports/audit-codex/ui-plan.md`): text beside a child, one-character text,
+// whitespace-only nodes, painted alpha, element and ancestor opacity, an opaque control, and a
+// pair whose raw ratio sits in the 4.495–4.5 band the old rounded comparison let through.
+// `expected` gives the range each measurement must land in; a miss (or a false flag) is exit 4.
+const FIXTURE_DEFAULTS = {
+  leaves: [0, 0],
+  minFontSize: null,
+  underTen: [0, 0],
+  contrastFailures: [0, 0],
+  brand: [0, 0],
+  unmeasurable: [0, 0],
+  excluded: [0, 0],
+  hardViolations: [0, 0],
+  worstExact: null,
+};
+
+const SELFTEST_FIXTURES = [
+  {
+    // F1: the 8px direct text beside the <span> is text and must be measured, once each.
+    name: "text-beside-a-child",
+    html: '<body style="background:white"><p style="font-size:8px;color:#aaa">Unreadable text <span style="font-size:12px;color:black">OK</span></p></body>',
+    leaves: [2, 2],
+    minFontSize: 8,
+    underTen: [1, 1],
+    contrastFailures: [1, 1],
+    worstExact: [2.3, 2.35],
+    hardViolations: [2, 2],
+  },
+  {
+    // F1: a one-character run (a score, a count, a rank) is text.
+    name: "one-character-text",
+    html: '<body style="background:white"><span style="font-size:8px;color:#aaa">8</span></body>',
+    leaves: [1, 1],
+    minFontSize: 8,
+    underTen: [1, 1],
+    contrastFailures: [1, 1],
+    worstExact: [2.3, 2.35],
+    hardViolations: [2, 2],
+  },
+  {
+    // F1: nested text is two runs, not one doubled one.
+    name: "nested-text-counted-once",
+    html: '<body style="background:white"><p style="font-size:12px;color:black">outer <span>inner</span></p></body>',
+    leaves: [2, 2],
+    minFontSize: 12,
+    worstExact: [20.9, 21.01],
+  },
+  {
+    // F1: whitespace-only nodes paint nothing.
+    name: "whitespace-only-text",
+    html: '<body style="background:white"><span style="font-size:8px;color:#aaa">   \n\t </span></body>',
+  },
+  {
+    // display:none and visibility:hidden paint nothing and are not measured.
+    name: "hidden-text",
+    html: '<body style="background:white"><span style="display:none;font-size:8px">gone</span><span style="visibility:hidden;font-size:8px">gone</span></body>',
+  },
+  {
+    // F2: rgba(0,0,0,0.1) on white is #e6e6e6 (~1.25:1), not the raw black's 21:1.
+    name: "foreground-alpha",
+    html: '<body style="background:white"><span style="font-size:12px;color:rgba(0,0,0,0.1)">Faint</span></body>',
+    leaves: [1, 1],
+    minFontSize: 12,
+    contrastFailures: [1, 1],
+    worstExact: [1.2, 1.3],
+    hardViolations: [1, 1],
+  },
+  {
+    // F2: opacity 0.3 on black text is ~#b3b3b3 (~2.11:1).
+    name: "element-opacity",
+    html: '<body style="background:white"><span style="font-size:12px;color:black;opacity:0.3">Faint</span></body>',
+    leaves: [1, 1],
+    minFontSize: 12,
+    contrastFailures: [1, 1],
+    worstExact: [2.05, 2.15],
+    hardViolations: [1, 1],
+  },
+  {
+    // F2: an ancestor's opacity counts too.
+    name: "ancestor-opacity",
+    html: '<body style="background:white"><div style="opacity:0.35"><span style="font-size:12px;color:black">Faint</span></div></body>',
+    leaves: [1, 1],
+    minFontSize: 12,
+    contrastFailures: [1, 1],
+    worstExact: [2.4, 2.5],
+    hardViolations: [1, 1],
+  },
+  {
+    // F2: opaque black on white is still 21:1 — the fix must not fail a clean pair.
+    name: "opaque-control",
+    html: '<body style="background:white"><span style="font-size:12px;color:black">Solid</span></body>',
+    leaves: [1, 1],
+    minFontSize: 12,
+    worstExact: [20.9, 21.01],
+  },
+  {
+    // F2: raw 4.4983:1 rounds to 4.5 and used to pass; the unrounded value must fail.
+    name: "near-threshold-raw-4.499",
+    html: '<body style="background:white"><span style="font-size:12px;color:rgb(0,113,244)">Edge</span></body>',
+    leaves: [1, 1],
+    minFontSize: 12,
+    contrastFailures: [1, 1],
+    worstExact: [4.49, 4.5],
+    hardViolations: [1, 1],
+  },
+  {
+    // The brand-chip exclusion still holds: white on the element's own --team-color is reported,
+    // never a failure.
+    name: "brand-chip-excluded",
+    html: '<body style="background:white;--team-color:#000"><span style="font-size:12px;color:white;background:#000">PASS</span></body>',
+    leaves: [1, 1],
+    minFontSize: 12,
+    brand: [1, 1],
+  },
+  {
+    // The ticker exclusion still holds: its contrast is reported, never a failure.
+    name: "ticker-excluded",
+    html: '<body style="background:white"><div class="ticker"><span style="font-size:12px;color:#aaa">Wire</span></div></body>',
+    leaves: [1, 1],
+    minFontSize: 12,
+    excluded: [1, 1],
+  },
+  {
+    // Disabled and aria-hidden controls are still excluded from contrast.
+    name: "disabled-controls-excluded",
+    html: '<body style="background:white"><button disabled style="font-size:12px;color:#aaa">Go</button><span aria-hidden="true" style="font-size:12px;color:#aaa">x</span></body>',
+    leaves: [2, 2],
+    minFontSize: 12,
+    excluded: [2, 2],
+  },
+];
+
+function fixtureProblems(fixture, m, gate) {
+  const problems = [];
+  const range = (label, value, [lo, hi]) => {
+    if (!(value >= lo && value <= hi)) problems.push(`${label} ${value}, expected ${lo}–${hi}`);
+  };
+  range("text runs", m.leaves, fixture.leaves);
+  if (m.minFontSize !== fixture.minFontSize) {
+    problems.push(`min font ${m.minFontSize}, expected ${fixture.minFontSize}`);
+  }
+  range("runs under 10px", m.underTen, fixture.underTen);
+  range("contrast failures", m.contrastFailures, fixture.contrastFailures);
+  range("brand runs", m.brandLeaves, fixture.brand);
+  range("unmeasurable runs", m.unmeasurable, fixture.unmeasurable);
+  range("excluded runs", m.excludedLeaves, fixture.excluded);
+  range("hard violations", gate.hardViolations.length, fixture.hardViolations);
+  if (fixture.worstExact) {
+    const exact = m.worst ? m.worst.ratioExact : null;
+    if (exact === null) problems.push("no worst pair measured");
+    else range("worst ratio", exact, fixture.worstExact);
+  }
+  return problems;
+}
+
+async function runSelftest() {
+  const page = await browser.newPage();
+  const results = [];
+  console.log(
+    `self-test: ${SELFTEST_FIXTURES.length} fixtures through measurePage in Chromium ` +
+      "(no site, no network):",
+  );
+  try {
+    for (const decl of SELFTEST_FIXTURES) {
+      const fixture = { ...FIXTURE_DEFAULTS, ...decl };
+      await page.setContent(fixture.html);
+      const m = await page.evaluate(measurePage);
+      // A Gridiron surface: contrast is hard here, like the surfaces this tool certifies.
+      const gate = gateFor("newsroom", m, false);
+      const problems = fixtureProblems(fixture, m, gate);
+      const worst = m.worst ? `${m.worst.ratioExact.toFixed(3)}:1 ${m.worst.fs}px` : "none";
+      console.log(
+        [
+          fixture.name.padEnd(26),
+          `runs ${String(m.leaves).padStart(2)}`,
+          `min ${m.minFontSize === null ? "—" : `${m.minFontSize}px`}`.padEnd(7),
+          `<10px ${String(m.underTen).padStart(2)}`,
+          `contrast ${String(m.contrastFailures).padStart(2)}`,
+          `brand ${String(m.brandLeaves).padStart(2)}`,
+          `worst ${worst.padEnd(14)}`,
+          problems.length ? `MISSED: ${problems.join("; ")}` : "ok",
+        ].join("  "),
+      );
+      results.push({
+        name: fixture.name,
+        expected: {
+          leaves: fixture.leaves,
+          minFontSize: fixture.minFontSize,
+          underTen: fixture.underTen,
+          contrastFailures: fixture.contrastFailures,
+          brand: fixture.brand,
+          excluded: fixture.excluded,
+          worstExact: fixture.worstExact,
+          hardViolations: fixture.hardViolations,
+        },
+        measured: {
+          leaves: m.leaves,
+          minFontSize: m.minFontSize,
+          underTen: m.underTen,
+          contrastFailures: m.contrastFailures,
+          brandLeaves: m.brandLeaves,
+          unmeasurable: m.unmeasurable,
+          excludedLeaves: m.excludedLeaves,
+          worst: m.worst,
+        },
+        hardViolations: gate.hardViolations,
+        ok: problems.length === 0,
+        problems,
+      });
+    }
+  } finally {
+    await page.close();
+  }
+
+  const bad = results.filter((r) => !r.ok);
+  console.log("");
+  console.log(
+    bad.length === 0
+      ? `self-test: ${results.length}/${results.length} fixtures measured as expected.`
+      : `self-test: ${bad.length} of ${results.length} fixtures NOT measured as expected: ` +
+        bad.map((r) => r.name).join(", "),
+  );
+  if (opts.json) {
+    const payload = {
+      plan: "docs/in_progress/UI_TYPE_AND_CONTAINER_PLAN.md §2.7",
+      selftest: true,
+      generatedAt: new Date().toISOString(),
+      fixtures: results,
+      failures: bad.map((r) => r.name),
+    };
+    fs.mkdirSync(path.dirname(path.resolve(opts.json)), { recursive: true });
+    fs.writeFileSync(path.resolve(opts.json), JSON.stringify(payload, null, 2) + "\n");
+    console.log(`ui_layout_check: JSON written to ${path.resolve(opts.json)}`);
+  }
+  return bad.length === 0 ? 0 : 4;
+}
+
+/* --------------------------------------------------------------------- main */
+
+async function runSite() {
+  console.log(
+    "legend: brand = near-white text on the element's --team-color / --red background " +
+      "(reported, fails only under --strict); unmeasurable = no solid backdrop at alpha >= 0.85.",
+  );
   for (const width of opts.widths) {
     await runWidth(width);
   }
+
+  const hard = rows.filter((r) => r.hardViolations.length > 0);
+  const advisory = rows.filter((r) => r.advisoryViolations.length > 0);
+  const summary = {
+    rows: rows.length,
+    sidewaysScrollRows: rows.filter((r) => r.overflow > 0).length,
+    underTenLeaves: rows.reduce((n, r) => n + r.underTen, 0),
+    contrastFailureLeaves: rows.reduce((n, r) => n + r.contrastFailures, 0),
+    brandLeaves: rows.reduce((n, r) => n + r.brandLeaves, 0),
+    unmeasurableLeaves: rows.reduce((n, r) => n + r.unmeasurable, 0),
+    hardViolationRows: hard.length,
+    advisoryViolationRows: advisory.length,
+    navigationErrors: navigationErrors.length,
+    blockedRequests: blockedRequests.length,
+    shotsWritten,
+  };
+
+  if (blockedRequests.length > 0) {
+    console.warn(
+      `ui_layout_check: WARNING — blocked ${blockedRequests.length} non-read request(s); ` +
+        "the run stayed read-only.",
+    );
+    for (const b of blockedRequests.slice(0, 10)) console.warn(`  ${b.method} ${b.url}`);
+  }
+
+  console.log("");
+  console.log(
+    `${summary.rows} rows (${opts.surfaces.length} surfaces × ${opts.widths.length} widths): ` +
+      `${summary.sidewaysScrollRows} sideways scroll, ` +
+      `${summary.underTenLeaves} text runs under 10px, ` +
+      `${summary.contrastFailureLeaves} contrast runs under 4.5:1 ` +
+      `(${advisory.length} advisory row${advisory.length === 1 ? "" : "s"}, ` +
+      `${summary.unmeasurableLeaves} unmeasurable), ` +
+      `${summary.brandLeaves} brand-chip runs${opts.strict ? " (hard)" : " (reported)"}, ` +
+      `${hard.length} hard violation row${hard.length === 1 ? "" : "s"}.`,
+  );
+  if (hard.length > 0) {
+    console.log("Hard violation rows:");
+    for (const r of hard) console.log(`  ${r.width} ${r.surface}: ${r.hardViolations.join("; ")}`);
+  }
+  if (advisory.length > 0) {
+    console.log(`Advisory contrast rows (${opts.strict ? "promoted to hard by --strict" : "not a failure"}):`);
+    for (const r of advisory) console.log(`  ${r.width} ${r.surface}: ${r.advisoryViolations.join("; ")}`);
+  }
+  if (navigationErrors.length > 0) {
+    console.log(`Navigation failures: ${navigationErrors.length}`);
+    for (const e of navigationErrors) console.log(`  ${e.width} ${e.surface}: ${e.url} — ${e.message}`);
+  }
+
+  const payload = {
+    plan: "docs/in_progress/UI_TYPE_AND_CONTAINER_PLAN.md §2.7",
+    url: opts.url,
+    generatedAt: new Date().toISOString(),
+    widths: opts.widths,
+    surfaces: opts.surfaces,
+    strict: opts.strict,
+    rows,
+    blockedRequests,
+    navigationErrors,
+    summary,
+  };
+  if (opts.json) {
+    fs.mkdirSync(path.dirname(path.resolve(opts.json)), { recursive: true });
+    fs.writeFileSync(path.resolve(opts.json), JSON.stringify(payload, null, 2) + "\n");
+    console.log(`ui_layout_check: JSON written to ${path.resolve(opts.json)}`);
+  }
+  return navigationErrors.length > 0 ? 1 : hard.length > 0 ? 4 : 0;
+}
+
+browser = await launchChromium(chromium);
+let exitCode;
+try {
+  exitCode = opts.selftest ? await runSelftest() : await runSite();
 } finally {
   await browser.close();
 }
 
-const hard = rows.filter((r) => r.hardViolations.length > 0);
-const advisory = rows.filter((r) => r.advisoryViolations.length > 0);
-const summary = {
-  rows: rows.length,
-  sidewaysScrollRows: rows.filter((r) => r.overflow > 0).length,
-  underTenLeaves: rows.reduce((n, r) => n + r.underTen, 0),
-  contrastFailureLeaves: rows.reduce((n, r) => n + r.contrastFailures, 0),
-  brandLeaves: rows.reduce((n, r) => n + r.brandLeaves, 0),
-  unmeasurableLeaves: rows.reduce((n, r) => n + r.unmeasurable, 0),
-  hardViolationRows: hard.length,
-  advisoryViolationRows: advisory.length,
-  navigationErrors: navigationErrors.length,
-  blockedRequests: blockedRequests.length,
-  shotsWritten,
-};
-
-if (blockedRequests.length > 0) {
-  console.warn(
-    `ui_layout_check: WARNING — blocked ${blockedRequests.length} non-read request(s); ` +
-      "the run stayed read-only.",
-  );
-  for (const b of blockedRequests.slice(0, 10)) console.warn(`  ${b.method} ${b.url}`);
-}
-
-console.log("");
-console.log(
-  `${summary.rows} rows (${opts.surfaces.length} surfaces × ${opts.widths.length} widths): ` +
-    `${summary.sidewaysScrollRows} sideways scroll, ` +
-    `${summary.underTenLeaves} text leaves under 10px, ` +
-    `${summary.contrastFailureLeaves} contrast leaves under 4.5:1 ` +
-    `(${advisory.length} advisory row${advisory.length === 1 ? "" : "s"}, ` +
-    `${summary.unmeasurableLeaves} unmeasurable), ` +
-    `${summary.brandLeaves} brand-chip leaves${opts.strict ? " (hard)" : " (reported)"}, ` +
-    `${hard.length} hard violation row${hard.length === 1 ? "" : "s"}.`,
-);
-if (hard.length > 0) {
-  console.log("Hard violation rows:");
-  for (const r of hard) console.log(`  ${r.width} ${r.surface}: ${r.hardViolations.join("; ")}`);
-}
-if (advisory.length > 0) {
-  console.log(`Advisory contrast rows (${opts.strict ? "promoted to hard by --strict" : "not a failure"}):`);
-  for (const r of advisory) console.log(`  ${r.width} ${r.surface}: ${r.advisoryViolations.join("; ")}`);
-}
-if (navigationErrors.length > 0) {
-  console.log(`Navigation failures: ${navigationErrors.length}`);
-  for (const e of navigationErrors) console.log(`  ${e.width} ${e.surface}: ${e.url} — ${e.message}`);
-}
-
-const payload = {
-  plan: "docs/in_progress/UI_TYPE_AND_CONTAINER_PLAN.md §2.7",
-  url: opts.url,
-  generatedAt: new Date().toISOString(),
-  widths: opts.widths,
-  surfaces: opts.surfaces,
-  strict: opts.strict,
-  rows,
-  blockedRequests,
-  navigationErrors,
-  summary,
-};
-if (opts.json) {
-  fs.mkdirSync(path.dirname(path.resolve(opts.json)), { recursive: true });
-  fs.writeFileSync(path.resolve(opts.json), JSON.stringify(payload, null, 2) + "\n");
-  console.log(`ui_layout_check: JSON written to ${path.resolve(opts.json)}`);
-}
-
 // Set the code and let Node flush stdout/stderr naturally: no process.exit() truncation in a pipe.
-process.exitCode = navigationErrors.length > 0 ? 1 : hard.length > 0 ? 4 : 0;
+process.exitCode = exitCode;
