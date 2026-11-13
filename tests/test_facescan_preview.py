@@ -1,0 +1,442 @@
+"""Offline tests for the Tier T preview renders and the review sheet (`CYBERFACE_TIER_T_PLAN.md` U5 / §2.8).
+
+Covered:
+- one row (and one PNG) per player per view, with the requested size and view passed to the renderer;
+- a missing Blender executable is a per-player failure saying `blender not installed`, never a raise;
+- a player with no `mesh_fbx` (or no painted PNG) is a named failure and the other players still render;
+- `review.html` has exactly one row per player and every `<img src>` it references exists on disk;
+- the review shows a failed render's reason as a placeholder and a QA row's screenshot and cosine;
+- `--dry-run` renders nothing, writes no review and still prints the plan;
+- the CLI exits 2 on a missing cohort.
+
+No Blender, no network, no database, no save, no PC: the renderer is a fake that writes a tiny PNG,
+and the `blender` executable is stubbed out of `PATH`.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import struct
+import subprocess
+import sys
+import zlib
+from pathlib import Path
+from urllib.parse import unquote
+
+import pytest
+
+from headshots.facescan import manifest as manifest_lib
+from headshots.facescan import preview as preview_lib
+from tools import facescan_build as build_cli
+
+ROOT = Path(__file__).resolve().parents[1]
+VIEW_COUNT = len(preview_lib.VIEWS)
+
+
+# --- fixtures -------------------------------------------------------------------------------------
+
+def _png(path: Path, width: int = 16, height: int = 16, rgb=(200, 40, 40)) -> Path:
+    """A tiny valid RGB PNG, written without Pillow (the same trick as the build tests)."""
+    raw = b"".join(b"\x00" + bytes(rgb) * width for _ in range(height))
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw, 9))
+        + chunk(b"IEND", b"")
+    )
+    return path
+
+
+def _png_size(path: Path) -> tuple[int, int]:
+    head = path.read_bytes()[:24]
+    assert head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR"
+    return struct.unpack(">II", head[16:24])
+
+
+def _fake_renderer(calls: list, size: int = 16):
+    """An adapter that records its arguments and writes a valid PNG where Blender would have."""
+    def render(mesh, color, out, pixels, view):
+        calls.append({"mesh": Path(mesh), "color": Path(color), "out": Path(out),
+                      "size": pixels, "view": view})
+        _png(Path(out), size, size, (30, 120, 200))
+        return {"ok": True, "out": str(out), "view": view, "error": None}
+
+    return render
+
+
+def _player(player_id: int, name: str, *, headshot: Path,
+            color_png: Path | None = None, mesh_fbx: Path | None = None,
+            base_asset: str = "gen_2_N_N_001", asset_name: str | None = None) -> dict:
+    row = {
+        "player_id": player_id,
+        "name": name,
+        "headshot": str(headshot),
+        "base_asset": base_asset,
+        "asset_name": asset_name or f"Person{player_id}_{player_id}",
+    }
+    if color_png is not None:
+        row["color_png"] = str(color_png)
+    if mesh_fbx is not None:
+        row["mesh_fbx"] = str(mesh_fbx)
+    return row
+
+
+def _mesh(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"a fake FBX; the fake renderer never reads it")
+    return path
+
+
+def _library(root: Path, assets=("gen_2_N_N_001",), *, with_mesh: bool = True,
+             size: int = 32) -> dict:
+    """A base-head index whose rows carry `mesh_fbx` (relative, as the spike will write it)."""
+    heads = []
+    for asset in assets:
+        folder = root / asset
+        folder.mkdir(parents=True, exist_ok=True)
+        _png(folder / "color.png", size, size, (150, 108, 86))
+        mesh = folder / "mesh.fbx"
+        if with_mesh:
+            _mesh(mesh)
+        heads.append({
+            "asset": asset,
+            "folder": f"content/characters/player/players/{asset[0].lower()}/{asset}",
+            "letter": asset[0].lower(),
+            "tone": 2,
+            "hair": "B",
+            "facial_hair": "N",
+            "color_png": f"{asset}/color.png",
+            "width": size,
+            "height": size,
+            "has_normal": False,
+            "mesh_fbx": f"{asset}/mesh.fbx" if with_mesh else None,
+        })
+    index = {"version": 1, "root": str(root), "count": len(heads), "heads": heads}
+    (root / "index.json").write_text(json.dumps(index), encoding="utf-8")
+    return index
+
+
+def _cohort(tmp_path: Path, players, save="CAREER-TUNE-TEST", name="pilot") -> Path:
+    path = tmp_path / "cohorts" / f"{name}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"save": save, "players": players}), encoding="utf-8")
+    return path
+
+
+# --- render_player --------------------------------------------------------------------------------
+
+def test_render_player_returns_the_four_keys_and_writes_the_png(tmp_path):
+    calls: list = []
+    mesh = _mesh(tmp_path / "base" / "mesh.fbx")
+    color = _png(tmp_path / "painted" / "color.png")
+    out = tmp_path / "renders" / "front.png"
+
+    result = preview_lib.render_player(mesh, color, out, size=512, view="front",
+                                       renderer=_fake_renderer(calls))
+
+    assert set(result) == {"ok", "out", "view", "error"}
+    assert result["ok"] is True and result["view"] == "front" and result["error"] is None
+    assert result["out"] == str(out)
+    assert out.is_file() and _png_size(out) == (16, 16)
+    assert calls == [{"mesh": mesh, "color": color, "out": out, "size": 512, "view": "front"}]
+
+
+def test_render_player_reports_a_missing_mesh_without_raising(tmp_path):
+    out = tmp_path / "renders" / "front.png"
+
+    def boom(*_args):  # a bad input must be caught before the renderer runs
+        raise AssertionError("the renderer must not run for a missing mesh")
+
+    result = preview_lib.render_player(tmp_path / "absent.fbx", _png(tmp_path / "color.png"), out,
+                                       renderer=boom)
+    assert result["ok"] is False and "mesh not found" in result["error"]
+    assert not out.exists()
+
+
+# --- render_cohort --------------------------------------------------------------------------------
+
+def test_render_cohort_one_row_and_one_png_per_player_per_view(tmp_path):
+    calls: list = []
+    mesh = _mesh(tmp_path / "base" / "mesh.fbx")
+    rows = [
+        _player(101, "Keith Abney", headshot=_png(tmp_path / "hs101.png", 64, 64),
+                color_png=_png(tmp_path / "painted" / "Person101_101.png"), mesh_fbx=mesh),
+        _player(102, "Dante Moore", headshot=_png(tmp_path / "hs102.png", 64, 64),
+                color_png=_png(tmp_path / "painted" / "Person102_102.png"), mesh_fbx=mesh),
+    ]
+    out_dir = tmp_path / "preview"
+
+    results = preview_lib.render_cohort(rows, out_dir, size=768, renderer=_fake_renderer(calls))
+
+    assert len(results) == 2 * VIEW_COUNT
+    assert [(row["player_id"], row["view"]) for row in results] == [
+        (101, "front"), (101, "three_quarter"), (101, "side"),
+        (102, "front"), (102, "three_quarter"), (102, "side"),
+    ]
+    assert all(row["ok"] is True and row["error"] is None for row in results)
+    assert len(calls) == 2 * VIEW_COUNT
+    assert {call["size"] for call in calls} == {768}
+    assert [call["view"] for call in calls] == [view for _ in rows for view in preview_lib.VIEWS]
+
+    written = [Path(row["out"]) for row in results]
+    assert len(set(written)) == len(written), "one output path per player per view"
+    for path in written:
+        assert path.is_file() and _png_size(path) == (16, 16)
+        assert path.parent.name in {"Person101_101", "Person102_102"}
+
+
+def test_render_cohort_reports_a_missing_blender_per_player_without_raising(tmp_path, monkeypatch):
+    monkeypatch.setenv(preview_lib.BLENDER_ENV, "mu-no-such-blender-binary")
+    monkeypatch.setattr(preview_lib.shutil, "which", lambda _name: None)
+    mesh = _mesh(tmp_path / "base" / "mesh.fbx")
+    rows = [
+        _player(101, "Keith Abney", headshot=_png(tmp_path / "hs101.png"),
+                color_png=_png(tmp_path / "painted" / "Person101_101.png"), mesh_fbx=mesh),
+        _player(102, "Dante Moore", headshot=_png(tmp_path / "hs102.png"),
+                color_png=_png(tmp_path / "painted" / "Person102_102.png"), mesh_fbx=mesh),
+    ]
+    out_dir = tmp_path / "preview"
+
+    single = preview_lib.render_player(mesh, rows[0]["color_png"], out_dir / "one.png")
+    assert single["ok"] is False and single["error"] == "blender not installed"
+
+    results = preview_lib.render_cohort(rows, out_dir)  # default renderer, no Blender
+    assert len(results) == 2 * VIEW_COUNT
+    assert all(row["ok"] is False for row in results)
+    assert all(row["error"] == "blender not installed" for row in results)
+    assert not any(Path(row["out"]).exists() for row in results)
+
+
+def test_render_cohort_names_a_missing_mesh_or_painted_texture_and_continues(tmp_path):
+    calls: list = []
+    mesh = _mesh(tmp_path / "base" / "mesh.fbx")
+    rows = [
+        _player(101, "Keith Abney", headshot=_png(tmp_path / "hs101.png"),
+                color_png=_png(tmp_path / "painted" / "Person101_101.png"), mesh_fbx=mesh),
+        _player(102, "Dante Moore", headshot=_png(tmp_path / "hs102.png"),
+                color_png=_png(tmp_path / "painted" / "Person102_102.png")),      # no mesh_fbx
+        _player(103, "Arch Manning", headshot=_png(tmp_path / "hs103.png"), mesh_fbx=mesh),  # no paint
+    ]
+
+    results = preview_lib.render_cohort(rows, tmp_path / "preview", renderer=_fake_renderer(calls))
+
+    by_player: dict[int, list[dict]] = {}
+    for row in results:
+        by_player.setdefault(row["player_id"], []).append(row)
+    assert len(results) == 3 * VIEW_COUNT
+    assert all(row["ok"] for row in by_player[101])
+    assert [row["ok"] for row in by_player[102]] == [False] * VIEW_COUNT
+    assert all("mesh_fbx" in row["error"] for row in by_player[102])
+    assert [row["ok"] for row in by_player[103]] == [False] * VIEW_COUNT
+    assert all("painted" in row["error"] for row in by_player[103])
+    assert len(calls) == VIEW_COUNT, "only the player with a mesh and a texture is rendered"
+
+
+# --- review.html ----------------------------------------------------------------------------------
+
+def _srcs(text: str) -> list[str]:
+    return re.findall(r'<img [^>]*src="([^"]+)"', text)
+
+
+def test_review_html_has_one_row_per_player_and_references_every_existing_image(tmp_path):
+    calls: list = []
+    mesh = _mesh(tmp_path / "base" / "mesh.fbx")
+    headshot = _png(tmp_path / "heads" / "101.png", 64, 64, (212, 168, 140))
+    screenshot = _png(tmp_path / "in_game" / "101.png", 64, 64, (180, 140, 120))
+    rows = [
+        _player(101, "Keith Abney", headshot=headshot,
+                color_png=_png(tmp_path / "painted" / "Person101_101.png"), mesh_fbx=mesh),
+        _player(102, "Dante Moore", headshot=_png(tmp_path / "heads" / "102.png")),  # no mesh
+    ]
+    rows[0]["screenshot"] = str(screenshot)
+    rows[0]["cosine"] = 0.6217
+    rendered = preview_lib.render_cohort(rows, tmp_path / "preview", renderer=_fake_renderer(calls))
+    out_html = tmp_path / "review.html"
+
+    preview_lib.write_review(rendered, out_html, "pilot")
+
+    text = out_html.read_text(encoding="utf-8")
+    assert text.count('data-player-id="') == 2, "exactly one row per player"
+    assert text.count('<tr class="player"') == 2
+    assert "<script" not in text.lower(), "no JavaScript in the review sheet"
+
+    referenced = {(out_html.parent / unquote(src)).resolve() for src in _srcs(text)}
+    for src in _srcs(text):
+        resolved = (out_html.parent / unquote(src)).resolve()
+        assert resolved.is_file(), f"review references a missing image: {src}"
+    written = [Path(row["out"]) for row in rendered if row["ok"]]
+    existing = {path.resolve() for path in [headshot, screenshot, *written]}
+    assert existing <= referenced, "every image that exists is on the page"
+    assert {Path(row["out"]).resolve() for row in rendered if row["ok"]} <= referenced
+
+    assert "0.622" in text or "0.62" in text, "the QA cosine is shown"
+    assert "no mesh_fbx" in text, "the failed render's reason is shown as a placeholder"
+
+
+def test_review_html_reports_a_missing_blender_in_words(tmp_path):
+    mesh = _mesh(tmp_path / "base" / "mesh.fbx")
+    rows = [_player(101, "Keith Abney", headshot=_png(tmp_path / "hs101.png"),
+                    color_png=_png(tmp_path / "painted" / "Person101_101.png"), mesh_fbx=mesh)]
+    failed = [{**row, "view": view, "out": str(tmp_path / "preview" / "none.png"),
+               "ok": False, "error": "blender not installed"}
+              for row in rows for view in preview_lib.VIEWS]
+    out_html = tmp_path / "review" / "review.html"
+
+    preview_lib.write_review(failed, out_html, "pilot")
+
+    text = out_html.read_text(encoding="utf-8")
+    assert "Blender is not installed" in text
+    assert text.count('data-player-id="') == 1
+    assert text.count("<img") == 2, "only the headshot and the painted texture are referenced"
+
+
+# --- CLI ------------------------------------------------------------------------------------------
+
+def _cli_fixture(tmp_path: Path, *, with_mesh: bool = True) -> dict:
+    library = tmp_path / "library"
+    _library(library, with_mesh=with_mesh)
+    painted = tmp_path / "painted"
+    _png(painted / "AbneyKeith_101.png")
+    headshot = _png(tmp_path / "heads" / "101.png", 64, 64)
+    cohort_path = _cohort(tmp_path, [
+        {"player_id": 101, "name": "Keith Abney", "headshot": str(headshot),
+         "base_asset": "gen_2_N_N_001"},
+        {"player_id": 102, "name": "Dante Moore", "headshot": str(headshot),
+         "base_asset": "gen_2_N_N_001"},
+    ])
+    _png(painted / "MooreDante_102.png")
+    return {
+        "library": library,
+        "painted": painted,
+        "cohort": cohort_path,
+        "out": tmp_path / "preview",
+        "review": tmp_path / "review.html",
+        "manifest": tmp_path / "manifest.json",
+    }
+
+
+def test_preview_dry_run_plans_every_render_and_writes_nothing(tmp_path):
+    fixture = _cli_fixture(tmp_path)
+
+    def boom(*_args):  # a dry run must never reach the renderer
+        raise AssertionError("renderer called during --dry-run")
+
+    summary = build_cli.preview_cohort(
+        fixture["cohort"], out_dir=fixture["out"], dry_run=True,
+        painted_dir=fixture["painted"], library=fixture["library"],
+        manifest_path=fixture["manifest"], review_path=fixture["review"], renderer=boom,
+    )
+
+    assert summary["dry_run"] is True and summary["review_written"] is False
+    assert summary["count"] == 2 and summary["renders"] == 2 * VIEW_COUNT
+    assert summary["planned"] == 2 * VIEW_COUNT and summary["failed"] == 0
+    assert summary["missing_mesh"] == []
+    assert [render["view"] for render in summary["players"][0]["renders"]] == list(preview_lib.VIEWS)
+    assert not fixture["out"].exists(), "a dry run writes no renders"
+    assert not fixture["review"].exists(), "a dry run writes no review sheet"
+
+
+def test_preview_dry_run_cli_prints_the_plan(tmp_path):
+    fixture = _cli_fixture(tmp_path)
+    proc = subprocess.run(
+        [sys.executable, "-m", "tools.facescan_build", "preview",
+         "--cohort", str(fixture["cohort"]), "--dry-run",
+         "--out-dir", str(fixture["out"]), "--review", str(fixture["review"]),
+         "--painted-dir", str(fixture["painted"]), "--library", str(fixture["library"]),
+         "--manifest", str(fixture["manifest"])],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    assert "facescan preview" in proc.stdout and "three_quarter" in proc.stdout
+    assert "review.html" in proc.stdout
+    summary = json.loads(proc.stdout[proc.stdout.index("\n{"):])
+    assert summary["command"] == "preview" and summary["dry_run"] is True
+    assert summary["renders"] == 2 * VIEW_COUNT
+    assert not fixture["out"].exists() and not fixture["review"].exists()
+
+
+def test_preview_cli_writes_a_review_with_one_row_per_player(tmp_path, monkeypatch):
+    """The whole CLI path, but with the fake adapter standing in for Blender."""
+    fixture = _cli_fixture(tmp_path)
+    calls: list = []
+    monkeypatch.setattr(preview_lib, "blender_renderer", _fake_renderer(calls))
+    monkeypatch.setattr(preview_lib, "blender_executable", lambda: "/fake/blender")
+
+    summary = build_cli.preview_cohort(
+        fixture["cohort"], out_dir=fixture["out"], size=256,
+        painted_dir=fixture["painted"], library=fixture["library"],
+        manifest_path=fixture["manifest"], review_path=fixture["review"],
+    )
+
+    assert summary["ok"] is True, summary
+    assert summary["rendered"] == 2 * VIEW_COUNT and summary["failed"] == 0
+    assert len(calls) == 2 * VIEW_COUNT
+    assert fixture["review"].is_file()
+    text = fixture["review"].read_text(encoding="utf-8")
+    assert text.count('data-player-id="') == 2
+    written = sorted(fixture["out"].rglob("*.png"))
+    assert len(written) == 2 * VIEW_COUNT
+    assert all(_png_size(path) == (16, 16) for path in written)
+
+
+def test_preview_of_a_cohort_with_no_base_meshes_reports_each_player(tmp_path, monkeypatch):
+    fixture = _cli_fixture(tmp_path, with_mesh=False)
+    monkeypatch.setattr(preview_lib, "blender_executable", lambda: "/fake/blender")
+
+    def boom(*_args):
+        raise AssertionError("no renderer call without a mesh")
+
+    summary = build_cli.preview_cohort(
+        fixture["cohort"], dry_run=False, painted_dir=fixture["painted"],
+        library=fixture["library"], manifest_path=fixture["manifest"],
+        out_dir=fixture["out"], review_path=fixture["review"], renderer=boom,
+    )
+
+    assert summary["ok"] is False
+    assert summary["failed"] == 2 * VIEW_COUNT
+    assert summary["missing_mesh"] == ["Keith Abney", "Dante Moore"]
+    assert fixture["review"].is_file(), "the review sheet still writes, with placeholders"
+    assert "no mesh_fbx" in fixture["review"].read_text(encoding="utf-8")
+
+
+def test_preview_cli_exits_2_on_a_missing_cohort(tmp_path):
+    proc = subprocess.run(
+        [sys.executable, "-m", "tools.facescan_build", "preview",
+         "--cohort", str(tmp_path / "absent.json"), "--dry-run"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+
+    assert proc.returncode == 2, proc.stderr
+    summary = json.loads(proc.stdout)
+    assert summary["ok"] is False and summary["bad_cohort"] is True
+    assert "cannot read cohort" in summary["error"]
+
+
+def test_preview_manifest_painted_path_is_used_when_present(tmp_path):
+    """A painted PNG recorded in the manifest wins over the default painted folder."""
+    fixture = _cli_fixture(tmp_path)
+    elsewhere = _png(tmp_path / "elsewhere" / "painted.png")
+    cohort = build_cli.cohort_lib.load_cohort(fixture["cohort"])
+    manifest_lib.write_manifest(fixture["manifest"], cohort, [
+        {"player_id": 101, "asset_name": "AbneyKeith_101", "base_asset": "gen_2_N_N_001",
+         "color_png": str(elsewhere), "png_sha256": "a" * 64, "mod": None, "resources": None,
+         "ok": True, "error": None},
+    ])
+
+    summary = build_cli.preview_cohort(
+        fixture["cohort"], dry_run=True, painted_dir=fixture["painted"],
+        library=fixture["library"], manifest_path=fixture["manifest"],
+        out_dir=fixture["out"], review_path=fixture["review"],
+    )
+
+    painted = {player["player_id"]: player["painted"] for player in summary["players"]}
+    assert painted[101] == str(elsewhere)
+    assert painted[102] == str(fixture["painted"] / "MooreDante_102.png")
+    assert summary["missing_painted"] == []

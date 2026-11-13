@@ -5,6 +5,7 @@
     python3 -m tools.facescan_build save  --cohort FILE --saves DIR --save CAREER-TUNE-X [--dry-run]
     python3 -m tools.facescan_build check --cohort FILE [--in-game DIR]
     python3 -m tools.facescan_build install --mod PATH [--pack "Mu Test"] [--dry-run]
+    python3 -m tools.facescan_build preview --cohort FILE [--out-dir D] [--views V] [--size N] [--dry-run]
 
 `paint` is offline: it calls `headshots.facescan.compose.paint` with the base head's library
 texture and landmarks and the headshot's landmark JSON beside it. `build` is PC-side: one
@@ -12,7 +13,9 @@ texture and landmarks and the headshot's landmark JSON beside it. `build` is PC-
 one `export-mod` for the cohort; `--dry-run` prints those commands and touches no harness. `save`
 writes `PLYR_ASSETNAME` through `pipeline/save_reader/save_writer.mjs` and refuses any save that
 is not `CAREER-TUNE-*` (`docs/reference/TUNING_LEAGUE.md`). `check` turns the in-game screenshots
-and a `qa.csv` cosine into the QA CSV, and lists the players still owed a screenshot.
+and a `qa.csv` cosine into the QA CSV, and lists the players still owed a screenshot. `preview` is
+offline and optional: it renders front/three-quarter/side per player through Blender (per-player
+failure, never a crash, when Blender is missing) and writes the cohort's `review.html`.
 
 Every command prints one JSON summary at the end, records per-player failures in the manifest
 instead of stopping, and exits 2 on a bad cohort. Nothing here connects to a database, opens a
@@ -776,6 +779,203 @@ def install_mod(mod: Path | str, *, pack: str = "Mu Test", dry_run: bool = False
     return {"command": "install", "ok": True, "dry_run": False, "pack": pack, **result}
 
 
+# --- preview --------------------------------------------------------------------------------------
+
+PREVIEW_VIEWS = ("front", "three_quarter", "side")
+
+
+def _parse_views(value: Any) -> tuple[str, ...]:
+    """`--views front,three_quarter,side` (or a sequence) -> the validated view tuple."""
+    if value is None:
+        return PREVIEW_VIEWS
+    parts = value.split(",") if isinstance(value, str) else list(value)
+    views = tuple(dict.fromkeys(part.strip() for part in parts if str(part).strip()))
+    if not views:
+        raise FacescanError("preview needs at least one view")
+    unknown = [view for view in views if view not in PREVIEW_VIEWS]
+    if unknown:
+        raise FacescanError(
+            f"unknown preview view(s) {', '.join(unknown)}: choose from {', '.join(PREVIEW_VIEWS)}"
+        )
+    return views
+
+
+def _preview_summary(cohort: Mapping[str, Any], cohort_path: Path | str, players: Sequence[Mapping[str, Any]],
+                     rows: Sequence[Mapping[str, Any]], out_dir: Path, review: Path,
+                     views: Sequence[str], size: int, *, dry_run: bool,
+                     warnings: Sequence[str]) -> dict:
+    """The one JSON object `preview` prints, grouped per player."""
+    grouped: list[dict] = []
+    by_id: dict[str, dict] = {}
+    for player in players:
+        entry = {
+            "player_id": player.get("player_id"),
+            "name": player.get("name"),
+            "asset_name": player.get("asset_name"),
+            "base_asset": player.get("base_asset"),
+            "headshot": player.get("headshot"),
+            "painted": player.get("color_png"),
+            "mesh_fbx": player.get("mesh_fbx"),
+            "renders": [],
+        }
+        by_id[str(player.get("player_id"))] = entry
+        grouped.append(entry)
+    for row in rows:
+        entry = by_id.get(str(row.get("player_id")))
+        if entry is None:  # a row the cohort does not carry: keep it visible rather than drop it
+            entry = {"player_id": row.get("player_id"), "name": row.get("name"),
+                     "asset_name": row.get("asset_name"), "renders": []}
+            by_id[str(row.get("player_id"))] = entry
+            grouped.append(entry)
+        entry["renders"].append({
+            "view": row.get("view"),
+            "out": row.get("out"),
+            "ok": bool(row.get("ok")),
+            "error": row.get("error"),
+        })
+
+    rendered = sum(1 for row in rows if row.get("ok"))
+    failed = len(rows) - rendered
+    return {
+        "command": "preview",
+        "ok": failed == 0,
+        "dry_run": bool(dry_run),
+        "cohort": str(cohort_path),
+        "save": cohort["save"],
+        "out_dir": str(out_dir),
+        "review": str(review),
+        "views": list(views),
+        "size": int(size),
+        "count": len(players),
+        "renders": len(rows),
+        "rendered": rendered,
+        "planned": rendered,
+        "failed": failed,
+        "missing_mesh": [player.get("name") for player in players if not player.get("mesh_fbx")],
+        "missing_painted": [
+            player.get("name") for player in players
+            if not Path(str(player.get("color_png") or "")).is_file()
+        ],
+        "warnings": list(warnings),
+        "players": grouped,
+    }
+
+
+def preview_cohort(
+    cohort_path: Path | str,
+    *,
+    out_dir: Path | str | None = None,
+    views: Sequence[str] | str = PREVIEW_VIEWS,
+    size: int = 1024,
+    dry_run: bool = False,
+    manifest_path: Path | str | None = None,
+    painted_dir: Path | str | None = None,
+    library: Path | str | None = None,
+    qa_path: Path | str | None = None,
+    review_path: Path | str | None = None,
+    renderer: Any = None,
+) -> dict:
+    """Render front/three-quarter/side per player and write `review.html` (plan §2.8).
+
+    Offline: reads the cohort, the manifest and the base-head library index, then hands the players
+    to `preview.render_cohort`. The base head's `mesh_fbx` comes from the library index and stays
+    `null` until the spike exports a base mesh (plan R10): those players are failed rows with that
+    reason, never a stopped run. A missing Blender is the same per-player failure ("blender not
+    installed"). `--dry-run` plans the identical paths through `preview.plan_cohort` and writes
+    nothing. No database, no save, no harness, no network.
+    """
+    from headshots.facescan import preview as preview_lib  # noqa: PLC0415 - keeps the CLI import light
+
+    cohort = cohort_lib.load_cohort(cohort_path)
+    work = cohort_work_dir(cohort_path)
+    out = _resolve(out_dir, work / "preview")
+    review = _resolve(review_path, work / "review.html")
+    manifest_path = _resolve(manifest_path, work / BASE_MANIFEST_NAME)
+    painted_dir = _resolve(painted_dir, work / "painted")
+    library = _resolve(library, data_dir() / "base_heads")
+    qa_source = _resolve(qa_path, work / "qa.csv")
+    views = _parse_views(views)
+    size = int(size)
+    if size <= 0:
+        raise FacescanError(f"--size must be positive, got {size}")
+
+    prior: dict[Any, Mapping[str, Any]] = {}
+    if manifest_path.is_file():
+        prior = {row["player_id"]: row for row in manifest_lib.read_manifest(manifest_path)["results"]}
+
+    warnings: list[str] = []
+    heads: dict[str, Mapping[str, Any]] = {}
+    index_root = library
+    try:
+        index = base_heads.load_index(library)
+        index_root = Path(str(index.get("root") or library))
+        heads = {str(row.get("asset")): row for row in index.get("heads") or [] if isinstance(row, Mapping)}
+    except Exception as exc:  # no library yet is normal before the spike: every mesh is null
+        warnings.append(f"no base-head index at {library}: {exc}")
+
+    qa_rows = _read_qa_rows(qa_source) if qa_source.is_file() else {}
+
+    players: list[dict] = []
+    for player in cohort["players"]:
+        player_id = player.get("player_id")
+        earlier = prior.get(player_id) or {}
+        asset = cohort_lib.player_asset_name(player)
+        base = player.get("base_asset") or earlier.get("base_asset")
+        painted = Path(str(earlier["color_png"])) if earlier.get("color_png") else painted_dir / f"{asset}.png"
+        if not painted.is_file():  # a moved work dir: fall back to this cohort's painted folder
+            painted = painted_dir / f"{asset}.png"
+        mesh: Path | None = None
+        head = heads.get(str(base)) if base else None
+        if head and head.get("mesh_fbx"):
+            mesh = Path(str(head["mesh_fbx"]))
+            if not mesh.is_absolute():
+                mesh = index_root / mesh
+        qa = qa_rows.get(str(player_id)) or qa_rows.get(str(player.get("name") or "").lower()) or {}
+        screenshot = str(qa.get("screenshot") or "")
+        if screenshot and Path(screenshot).is_file():
+            screenshot = str(Path(screenshot).resolve())
+        players.append({
+            **player,
+            "asset_name": asset,
+            "base_asset": base,
+            "color_png": str(painted),
+            "mesh_fbx": str(mesh) if mesh else None,
+            "screenshot": screenshot,
+            "cosine": qa.get("cosine"),
+        })
+
+    if dry_run:
+        rows = preview_lib.plan_cohort(players, out, views=views, size=size)
+    else:
+        rows = preview_lib.render_cohort(players, out, views=views, size=size, renderer=renderer)
+        preview_lib.write_review(rows, review, Path(cohort_path).stem, views=views)
+
+    summary = _preview_summary(cohort, cohort_path, players, rows, out, review, views, size,
+                               dry_run=dry_run, warnings=warnings)
+    summary["blender"] = preview_lib.blender_executable()
+    summary["review_written"] = not dry_run
+    return summary
+
+
+def print_preview_plan(summary: Mapping[str, Any]) -> None:
+    """The human-readable plan `preview --dry-run` prints before its JSON summary."""
+    print(f"facescan preview: {summary['count']} players from {Path(summary['cohort']).name} "
+          f"(save {summary['save']}), views {', '.join(summary['views'])} at {summary['size']} px")
+    print(f"  out:     {summary['out_dir']}")
+    print(f"  review:  {summary['review']}")
+    print(f"  blender: {summary.get('blender') or 'not installed (each render fails per player, no crash)'}")
+    index = 0
+    for player in summary["players"]:
+        index += 1
+        label = f"[{index}] {player.get('name')} ({player.get('player_id')}) -> {player.get('asset_name')}"
+        print(label)
+        for render in player.get("renders") or []:
+            if render.get("error"):
+                print(f"    {render['view']}: skipped: {render['error']}")
+            else:
+                print(f"    {render['view']}: {render['out']}")
+
+
 # --- CLI ------------------------------------------------------------------------------------------
 
 def _print_summary(summary: Mapping[str, Any]) -> None:
@@ -831,6 +1031,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     install.add_argument("--pack", default="Mu Test")
     install.add_argument("--dry-run", action="store_true")
 
+    preview = sub.add_parser("preview", help="render front/three-quarter/side previews and review.html")
+    preview.add_argument("--cohort", required=True)
+    preview.add_argument("--out-dir", help="render folder (default data/facescan/cohorts/<stem>/preview)")
+    preview.add_argument("--views", default=",".join(PREVIEW_VIEWS),
+                         help="comma-separated views (default front,three_quarter,side)")
+    preview.add_argument("--size", type=int, default=1024, help="square render size in pixels (default 1024)")
+    preview.add_argument("--dry-run", action="store_true", help="print the planned renders and write nothing")
+    preview.add_argument("--manifest")
+    preview.add_argument("--painted-dir", help="painted PNG folder (default from the manifest or the work dir)")
+    preview.add_argument("--library", help="base-head library folder (default data/facescan/base_heads)")
+    preview.add_argument("--qa", help="qa.csv with a cosine column (default data/facescan/cohorts/<stem>/qa.csv)")
+    preview.add_argument("--review", help="review HTML (default data/facescan/cohorts/<stem>/review.html)")
+
     args = parser.parse_args(argv)
     try:
         if args.cmd == "paint":
@@ -851,8 +1064,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             summary = check_cohort(args.cohort, in_game=args.in_game, qa_path=args.qa,
                                    manifest_path=args.manifest, out=args.out,
                                    threshold=args.threshold)
+        elif args.cmd == "preview":
+            summary = preview_cohort(args.cohort, out_dir=args.out_dir, views=args.views,
+                                     size=args.size, dry_run=args.dry_run,
+                                     manifest_path=args.manifest, painted_dir=args.painted_dir,
+                                     library=args.library, qa_path=args.qa,
+                                     review_path=args.review)
+            if args.dry_run:
+                print_preview_plan(summary)
         else:
             summary = install_mod(args.mod, pack=args.pack, dry_run=args.dry_run)
+
     except CohortError as exc:
         _print_summary({"command": args.cmd, "ok": False, "error": str(exc), "bad_cohort": True})
         return 2
