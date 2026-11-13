@@ -1,6 +1,6 @@
 {
  "season": 2036,
- "cleared_proposals": 0,
+ "cleared_proposals": 24,
  "weeks": [
   {
    "week": 4,
@@ -38,10 +38,11 @@
    "new": 2,
    "requested": 2,
    "talk_outcomes": {
-    "STALLED": 2
+    "STALLED": 1,
+    "AGREED": 1
    },
    "talks": 2,
-   "executed": 0,
+   "executed": 1,
    "refused": [],
    "expired": 0,
    "rechecked": 0
@@ -50,21 +51,20 @@
    "week": 6,
    "budget": {
     "n": 4,
-    "e_w": 1.5,
-    "p_exec": 0.5,
+    "e_w": 1.4,
+    "p_exec": 0.625,
     "target": 16.0,
-    "executed": 1,
+    "executed": 2,
     "new": 4,
     "made_before": 0
    },
    "new": 4,
    "requested": 4,
    "talk_outcomes": {
-    "STALLED": 2,
-    "AGREED": 2
+    "STALLED": 4
    },
    "talks": 4,
-   "executed": 2,
+   "executed": 0,
    "refused": [],
    "expired": 0,
    "rechecked": 0
@@ -73,21 +73,21 @@
    "week": 7,
    "budget": {
     "n": 8,
-    "e_w": 4.333,
-    "p_exec": 0.5,
+    "e_w": 4.667,
+    "p_exec": 0.417,
     "target": 16.0,
-    "executed": 3,
+    "executed": 2,
     "new": 8,
     "made_before": 0
    },
    "new": 8,
    "requested": 8,
    "talk_outcomes": {
-    "STALLED": 6,
-    "AGREED": 2
+    "AGREED": 5,
+    "STALLED": 3
    },
    "talks": 8,
-   "executed": 2,
+   "executed": 5,
    "refused": [],
    "expired": 0,
    "rechecked": 0
@@ -96,21 +96,21 @@
    "week": 8,
    "budget": {
     "n": 14,
-    "e_w": 11.0,
-    "p_exec": 0.4,
+    "e_w": 9.0,
+    "p_exec": 0.5,
     "target": 16.0,
-    "executed": 5,
+    "executed": 7,
     "new": 14,
     "made_before": 0
    },
    "new": 10,
    "requested": 14,
    "talk_outcomes": {
-    "STALLED": 6,
-    "AGREED": 4
+    "STALLED": 7,
+    "AGREED": 3
    },
    "talks": 10,
-   "executed": 4,
+   "executed": 3,
    "refused": [],
    "expired": 0,
    "rechecked": 0
@@ -118,26 +118,26 @@
  ],
  "talks": 25,
  "outcomes": {
-  "AGREED": 9,
-  "STALLED": 16,
+  "AGREED": 10,
+  "STALLED": 15,
   "WALKED_AWAY": 0,
   "OPEN": 0
  },
- "breakdown_share": 0.64,
+ "breakdown_share": 0.6,
  "openings": {
   "ANCHOR": 5,
   "FIRM": 20
  },
- "turns": 62,
+ "turns": 61,
  "message_lines": {
-  "LLM": 57,
-  "TEMPLATE": 5,
-  "template_share": 0.081
+  "LLM": 55,
+  "TEMPLATE": 6,
+  "template_share": 0.098
  },
- "counters": 13,
- "counters_per_talk": 0.52,
- "leaks": 6,
- "executed": 9,
+ "counters": 11,
+ "counters_per_talk": 0.44,
+ "leaks": 5,
+ "executed": 10,
  "decided": 25,
- "executed_share": 0.36
+ "executed_share": 0.4
 }

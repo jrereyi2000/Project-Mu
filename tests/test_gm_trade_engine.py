@@ -588,13 +588,14 @@ def test_decided_counts_stalled_but_rejected_players_do_not():
 
 def test_simulate_season_with_talk_stall_stays_near_target():
     """The planner still reaches the season target at the old 25% breakdown assumption (the pre-P3-08 model);
-    P3-08 replaced that *default* with the measured 64% share, which plans ~13 a season (inside the 5-21 band)."""
+    P3-08 replaced that *default* with the measured share, which plans ~13 a season (inside the 5-21 band).
+    The constant's own value is pinned to the receipt by
+    `test_talk_stall_is_the_measured_2036_breakdown_share`."""
     old_mean = 18.56                                                # the pre-talk simulation, seed 0, 2000 seasons
     r = ge.simulate_season(0.6, 2000, detail=True, talk_stall=0.25)
     assert 18 <= r["mean"] <= 22
     assert abs(r["mean"] - old_mean) <= 2
     assert ge.simulate_season(0.6, 300, talk_stall=0.25) == ge.simulate_season(0.6, 300, talk_stall=0.25)
-    assert ge.TALK_STALL == _trade_flow_2036()["breakdown_share"]
 
 
 def test_player_jr_rejected_this_week_is_not_offered_again():
@@ -1003,11 +1004,14 @@ def _trade_flow_2036():
 
 def test_talk_stall_is_the_measured_2036_breakdown_share():
     """TALK_STALL is a measurement, not an assumption (P3-08): the 2036 weeks 4-8 replay on a scratch clone of
-    madden_2036 produced 16 STALLED of 25 CPU talks. The constant must follow that receipt, or --simulate-season
-    plans 16 executed trades for a window the live engine fills with 9."""
+    madden_2036 produced 15 STALLED of 25 CPU talks (60.0%) after the row-order fix (`a9ba5a1e`/`d6ce55fd`;
+    audit-q3 M-0962 showed the old 64.0% receipt was one physical layout). The constant still reads 0.64, taken
+    from that pre-fix layout: JR sets it from this re-measured receipt, so the test pins both facts and the
+    constant moves only with him (change the last line when he does)."""
     m = _trade_flow_2036()
-    assert m["talks"] == 25 and m["outcomes"]["AGREED"] == 9 and m["outcomes"]["STALLED"] == 16
-    assert abs(ge.TALK_STALL - m["breakdown_share"]) <= 0.01
+    assert m["talks"] == 25 and m["outcomes"]["AGREED"] == 10 and m["outcomes"]["STALLED"] == 15
+    assert m["breakdown_share"] == 0.6
+    assert ge.TALK_STALL == 0.64        # JR's call: 0.04 above the re-measured share, deliberately unchanged
 
 
 def test_pacing_model_lands_in_the_real_band_at_the_measured_breakdown():
@@ -1046,19 +1050,21 @@ def test_the_fixture_is_the_tools_raw_report():
 
 
 def test_the_measured_writer_fallback_share_is_under_the_plan_target():
-    """The writer's TEMPLATE share is measured, not assumed (P3-08): 57 LLM / 5 TEMPLATE lines on the replay, 8.1%,
-    under GM_TALK_VOICE_PLAN's 10% target. The 5 fallbacks were the repeated-phrase style rule."""
+    """The writer's TEMPLATE share is measured, not assumed (P3-08): 55 LLM / 6 TEMPLATE lines on the re-measured
+    replay, 9.8%, under GM_TALK_VOICE_PLAN's 10% target."""
     m = _trade_flow_2036()
     lines = m["message_lines"]
-    assert lines["LLM"] + lines["TEMPLATE"] == m["turns"] == 62
-    assert lines["template_share"] == 0.081 and lines["template_share"] <= 0.10
+    assert lines["LLM"] + lines["TEMPLATE"] == m["turns"] == 61
+    assert lines["LLM"] == 55 and lines["TEMPLATE"] == 6
+    assert lines["template_share"] == 0.098 and lines["template_share"] <= 0.10
 
 
 def test_the_measured_leak_draw_includes_the_stalled_stage():
     """The REJECT stall's terminal draw is part of the receipt (audit-p3-trade F1): the pin's replay drew no
-    STALLED-stage leak at all, this one draws the stage, and the total is the 6 in the fixture."""
+    STALLED-stage leak at all, this one draws the stage, and the total is the 5 in the re-measured fixture
+    (OPENED 1 / CLOSE 1 / STALLED 3 in the replay's own rows)."""
     m = _trade_flow_2036()
-    assert m["leaks"] == 6
-    # 15 of the 16 stalls end on a REJECT; the stage is seed-dependent, so the count is the observable
-    assert m["outcomes"]["STALLED"] == 16 and m["outcomes"]["AGREED"] == 9
+    assert m["leaks"] == 5
+    # 15 of the 15 stalls end on a REJECT; the stage is seed-dependent, so the count is the observable
+    assert m["outcomes"]["STALLED"] == 15 and m["outcomes"]["AGREED"] == 10
 
