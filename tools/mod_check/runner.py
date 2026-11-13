@@ -327,18 +327,37 @@ def _finish(driver: Any) -> tuple[dict, str | None]:
     return dict(finished), None
 
 
+def _handback_detail(handback: Mapping[str, Any] | None) -> str:
+    """``; handback at <screen>, screenshot <path>`` for a hand-back stop, else ''.
+
+    The pilot's ``--auto`` hand-back is a stop with a screen and a screenshot the operator has
+    to look at, so the report names both instead of only the exit code.
+    """
+    if not handback:
+        return ""
+    parts = []
+    if handback.get("screen"):
+        parts.append(f"at {handback['screen']}")
+    if handback.get("screenshot"):
+        parts.append(f"screenshot {handback['screenshot']}")
+    return ("; handback " + ", ".join(parts)) if parts else ""
+
+
 def _operational(finished: Mapping[str, Any], finish_error: str | None) -> dict:
     """Separate "the pixels were scored" from "the game was left and the PC is free".
 
     A missing or non-zero job exit, a stopped job, a missing ``result.json``, a finish timeout
     and an unconfirmed quit all mean the run is incomplete even when its pixel verdict passed.
+    A hand-back also names its screen and screenshot, so the run report says what to look at.
     """
     problems: list[str] = []
+    detail = _handback_detail(finished.get("handback"))
     if finish_error:
         problems.append(finish_error)
     code = finished.get("exit_code")
     if code is not None and int(code) != 0:
-        problems.append(f"watch-game exited {code}")
+        problems.append(f"watch-game exited {code}{detail}")
+
     for extra in finished.get("exit_codes") or []:
         if extra is not None and int(extra) != 0 and extra != code:
             problems.append(f"a watch-game invocation exited {extra}")
@@ -1107,8 +1126,9 @@ class PilotDriver:
     --hold-seconds <record_s + preroll + 20> --run-dir <this run's native dir> --ready-token T --auto``
     as a background process. ``--auto`` is explicit because the pilot is stepped by default
     (PILOT_STEP_ADVANCE_PLAN §8 D3=A): a batch driver wants the whole bounded route in one
-    process, and a step that stops hands back — exit 2 with ``handback.json``, whose screen,
-    reason and screenshot are reported as this job's ``why`` instead of a bare exit code.
+    process, and a step that stops hands back — exit 2, ``result.json`` with
+    ``status: "handback"`` and its own ``handback.json``, whose screen, reason and screenshot
+    are reported as this job's ``why`` and ``handback`` instead of a bare exit code.
     The job writes ``<native>/ready.json`` immediately before its hold;
     the marker carries the cue's anchor, route, screen, clock, hold deadline, pid and token T.
     The driver accepts it only from the process it started, only while that process is alive, and
@@ -1258,7 +1278,13 @@ class PilotDriver:
                 return
 
     def _collect_job(self, job: dict) -> dict:
-        """Wait (bounded) for one job, then take its own result.json and exit status."""
+        """Wait (bounded) for one job, then take its own result.json and exit status.
+
+        The job decorator always writes ``result.json`` — including on an ``--auto`` hand-back,
+        where ``status`` is ``"handback"`` and the exit code is 2 — and writes ``handback.json``
+        beside it. A hand-back's screen and screenshot are attached all the same, so the report
+        says where the run stopped and which frame to look at.
+        """
         process = job.get("process")
         if process is None:
             return {}
@@ -1286,7 +1312,18 @@ class PilotDriver:
         result = dict(result)
         result["exit_code"] = code
         result["job_status"] = result.get("status")
+        if result["job_status"] == "handback" or code == 2:
+            handback = self._read_handback(Path(job["dir"])) or self._handback_from(result)
+            if handback:
+                result["handback"] = handback
         return result
+
+    @staticmethod
+    def _handback_from(result: Mapping[str, Any]) -> dict | None:
+        """The hand-back fields ``result.json`` itself carries, when ``handback.json`` is gone."""
+        fields = ("status", "kind", "reason", "screen", "last_known", "screenshot", "next", "step", "time")
+        data = {key: result[key] for key in fields if result.get(key) not in (None, "")}
+        return data or None
 
     @staticmethod
     def _job_problem(job: dict, result: Mapping[str, Any]) -> str | None:
@@ -1294,14 +1331,15 @@ class PilotDriver:
 
         One shared rule for the live-hold gate and the final report: a missing result, a
         non-zero exit, a stopped/timeout job or an unconfirmed quit all mean the game is not
-        known to be released, so no later PC action may start.
+        known to be released, so no later PC action may start. A hand-back names its screen and
+        screenshot here too, so the operator knows what to look at.
         """
         if not result:
             return "wrote no result.json"
         code = result.get("exit_code")
         if code not in (None, 0):
             why = result.get("why") or result.get("reason")
-            return f"exited {code}" + (f": {why}" if why else "")
+            return f"exited {code}" + (f": {why}" if why else "") + _handback_detail(result.get("handback"))
         status = result.get("job_status")
         if status not in (None, "ok"):
             return f"reported {status}"
@@ -1504,6 +1542,9 @@ class PilotDriver:
                 "exit_code": last.get("exit_code"),
                 "exit_codes": [entry.get("exit_code") for entry in collected],
             }
+            handbacks = [entry["handback"] for entry in collected if entry.get("handback")]
+            if handbacks:
+                result["handback"] = handbacks[-1]
             written = [entry.get("autosave_written") for entry in collected
                        if entry.get("autosave_written") is not None]
             result["autosave_written"] = any(written) if written else self._autosave_seen()
