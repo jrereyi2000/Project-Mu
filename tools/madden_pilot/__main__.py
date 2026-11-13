@@ -5,7 +5,8 @@
     python3 -m tools.madden_pilot sim-season  --save CAREER-TUNE-<name> [--managed] [--to "week N"|regular-season-end|playoffs-end]
     python3 -m tools.madden_pilot advance     --save CAREER-TUNE-<name> [--no-quit]
     python3 -m tools.madden_pilot watch-game  --save CAREER-TUNE-<name> [--to kickoff|halftime] [--hold-seconds N]
-    python3 -m tools.madden_pilot boot-game   --save CAREER-TUNE-<name> [--to pregame|kickoff] [--pack P]
+    python3 -m tools.madden_pilot boot-game   --save CAREER-TUNE-<name> [--to pregame|kickoff] [--pack P] [--park-saves]
+    python3 -m tools.madden_pilot restore-saves [--manifest PATH]
     python3 -m tools.madden_pilot catch-up    --save CAREER-<name> [--to-week N] [--dsn ...]
     python3 -m tools.madden_pilot set-setting --path "Settings>Gameplay>Accel Clamp" --value Off
     python3 -m tools.madden_pilot verify-mods --check first_down_line
@@ -385,7 +386,11 @@ ROUTES = {
                  "GAMEDAY > highlight PLAY SEASON GAME > Space (this job's policy) > GAME_PREGAME_PIVOT > Space > "
                  "GAME_PREGAME_READY [--to pregame stops here] [--to kickoff: READY > ~40 s intro > "
                  "GAME_KICKOFF / GAME_KICKOFF_RECEIVE, no key] > hand back to JR (no kick, no play); on a timeout "
-                 "or an unrecognised screen: handback.json, no further key",
+                 "or an unrecognised screen: handback.json, no further key"
+                 "[--park-saves: park every other save in Mu Saves Parked/<stamp>/ first, read the one tile "
+                 "instead of searching, restore in a finally]",
+    "restore-saves": "move every save a parked boot moved back into the saves folder (newest unrestored park "
+                     "under Mu Saves Parked/, or --manifest PATH); never deletes or overwrites",
 }
 
 
@@ -441,6 +446,14 @@ def build_parser():
     s.add_argument("--no-launch", action="store_true", help="use the Madden that is already running")
     s.add_argument("--timeout", type=int, default=jobs.BOOT_GAME_TIMEOUT,
                    help=f"seconds for the game-start chain, GAMEDAY to the target (default {jobs.BOOT_GAME_TIMEOUT})")
+    s.add_argument("--park-saves", action="store_true",
+                   help="move every save but this one (and its autosave) into the sibling 'Mu Saves Parked/"
+                        "<timestamp>/' before launching, so CURRENT FRANCHISES has one save to load; always "
+                        "restored at the end (restore-saves if the run is killed)")
+    s = sub.add_parser("restore-saves", parents=[common],
+                       help="move a parked boot's saves back (crash recovery for boot-game --park-saves)")
+    s.add_argument("--manifest", help="a park folder or its manifest.json (default: the newest unrestored "
+                                      "park under the saves folder's sibling 'Mu Saves Parked/')")
     s = sub.add_parser("catch-up", parents=[common],
                        help="sim the real CAREER-* franchise one week at a time, waiting for the NFL mirror")
     s.add_argument("--save", required=True)
@@ -606,7 +619,12 @@ def _run(args, run_dir, catalog, fmt, out):
                   "madden_running": lambda: False, "manager_running": lambda: False}
         result = jobs.boot_game(pilot, save=args.save, pack=args.pack, to=args.to, franchise=args.franchise,
                                 managed=args.managed, watcher=watcher, launch=not args.no_launch,
-                                timeout=args.timeout, **kw)
+                                timeout=args.timeout, park=args.park_saves, **kw)
+    elif args.job == "restore-saves":
+        kw = {}
+        if args.dry_run:
+            kw = {"dry_run": True, "watcher": lambda: False}
+        result = jobs.restore_saves_job(pilot, park_dir=args.manifest, **kw)
     elif args.job == "catch-up":
         kw = {}
         if args.dry_run:

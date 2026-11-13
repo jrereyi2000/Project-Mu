@@ -454,6 +454,286 @@ def _allow_tile(pilot, tile):
     return tile
 
 
+# ------------------------------------------------------------------------------- saves parking
+# JR, 2026-11-13 (MADDEN_PILOT.md §5.1): boot-game should not have to FIND the save. If every other
+# save is parked in a sibling folder, CURRENT FRANCHISES has one save to load, so a lost arrow or a
+# stale tile cannot open the previous save. The parked folder is the home of the other saves while
+# a run is in progress; the saves folder temporarily holds only the one being booted.
+PARK_DIRNAME = "Mu Saves Parked"        # sibling of the saves folder
+PARK_MANIFEST = "manifest.json"         # what was moved, with name/size/mtime and the target
+PARK_RESTORED = "restored.json"         # the completion marker: a manifest without it is unrestored
+RESTORE_CMD = "python3 -m tools.madden_pilot restore-saves"
+# CURRENT FRANCHISES' own words, which are not tiles (the tiles themselves are save names).
+LIST_PHRASES = frozenset({"CURRENT FRANCHISES", "CREATE NEW LEAGUE", "CREATE NEW FRANCHISE"})
+
+
+def park_root(folder=None):
+    """The sibling folder that holds every save a park moved out of the saves folder."""
+    return (Path(folder) if folder else saves_dir()).parent / PARK_DIRNAME
+
+
+def _unrestored(park_dir):
+    return (Path(park_dir) / PARK_MANIFEST).is_file() and not (Path(park_dir) / PARK_RESTORED).is_file()
+
+
+def unrestored_park(folder=None):
+    """The newest park folder whose manifest has no completion marker, or None.
+
+    A park is finished when `restored.json` sits beside its manifest — after a restore, or after a
+    park that failed part-way and moved everything back. A crash leaves the manifest alone, so the
+    next run finds it here and restores before touching the saves folder."""
+    root = park_root(folder)
+    if not root.is_dir():
+        return None
+    runs = [p for p in root.iterdir() if p.is_dir() and _unrestored(p)]
+    runs.sort(key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
+    return runs[0] if runs else None
+
+
+def _new_park_dir(root):
+    """A fresh park folder for this run; a second park in the same second gets -2, -3, …"""
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    for n in range(1, 100):
+        candidate = root / (stamp if n == 1 else f"{stamp}-{n}")
+        try:
+            candidate.mkdir()
+            return candidate
+        except FileExistsError:
+            continue
+    raise OSError(f"could not make a new park folder under {root}")
+
+
+def _entry(path):
+    st = path.stat()
+    return {"name": path.name, "size": st.st_size, "mtime": st.st_mtime,
+            "mtime_iso": datetime.datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds")}
+
+
+def _write_json(path, data):
+    Path(path).write_text(json.dumps(data, indent=1, default=str))
+
+
+def _park_no(why, save=None, **extra):
+    return {"ok": False, "status": "refused", "why": why, "save": save, **extra}
+
+
+def _park_keep(save):
+    return {norm(save), norm(f"{save}-AUTOSAVE")}
+
+
+def park_saves(save, managed=False, folder=None, watch=None, dry_run=False, log=print):
+    """Move every entry in the saves folder except `save` and `<save>-AUTOSAVE` into a park folder.
+
+    `folder` is the folder Madden reads (`MADDEN_SAVES_DIR`, default the PC's saves folder); the park
+    goes to its sibling `Mu Saves Parked/<timestamp>/`. Each entry is moved by an atomic rename on the
+    same filesystem and recorded in the park's `manifest.json` (name, size, mtime, and which save this
+    run targets); nothing is ever deleted or overwritten.
+
+    Refusals (one line each, `{"ok": False, "why": …}`): a target `save_name_refusal` refuses (a
+    `CAREER-TUNE-*` clone or an allowed managed `CAREER-MU*`, never `CAREER-MUBASE`), a running
+    `pipeline.watch_save` (its folder scan would see the parked state), a park an earlier run left
+    unrestored (run `restore-saves` instead of parking over it), and a missing target.
+
+    A rename that fails part-way (a file open in Madden, say) moves back everything already moved and
+    returns a refusal naming the file; the park is marked finished so it never blocks the next run.
+    The count is checked both before and after: only the target and its autosave may be left."""
+    why = save_name_refusal(save, managed=managed, verb="booted into")
+    if why:
+        return _park_no(why, save=save)
+    folder = Path(folder) if folder else saves_dir()
+    if not folder.is_dir():
+        return _park_no(f"no saves folder at {folder}", save=save)
+    if (watch or watcher_running)():
+        return _park_no("pipeline.watch_save is running: its scan of the saves folder would see the "
+                        "parked state, so stop it first", save=save)
+    pending = unrestored_park(folder)
+    if pending is not None:
+        return _park_no(f"an earlier park is unrestored ({pending}): run `{RESTORE_CMD}` instead of "
+                        f"parking again", save=save, park_dir=str(pending))
+    if not (folder / save).is_file():
+        return _park_no(f"no save {save} in {folder}", save=save)
+    keep = _park_keep(save)
+    entries = sorted(folder.iterdir(), key=lambda p: p.name.upper())
+    moving = [p for p in entries if norm(p.name) not in keep]
+    kept = sorted(p.name for p in entries if norm(p.name) in keep)
+    counts = {"before": len(entries), "after": len(entries)}
+    if dry_run:
+        return {"ok": True, "dry_run": True, "save": save, "park_dir": None,
+                "moved": [p.name for p in moving], "kept": kept, "counts": counts}
+    if not moving:
+        # The folder already holds only the target: nothing to park, nothing to restore later.
+        return {"ok": True, "save": save, "park_dir": None, "moved": [], "kept": kept, "counts": counts}
+
+    park_dir = _new_park_dir(park_root(folder))
+    manifest = {
+        "parked_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "state": "moving", "target": save, "target_autosave": f"{save}-AUTOSAVE",
+        "saves_dir": str(folder), "park_dir": str(park_dir),
+        "entries": [_entry(p) for p in moving], "moved": [], "kept": kept,
+        "counts": {"before": counts["before"]},
+    }
+    _write_json(park_dir / PARK_MANIFEST, manifest)      # before the first rename: a crash is findable
+    moved = []
+    try:
+        for path in moving:
+            os.rename(path, park_dir / path.name)        # atomic: same filesystem
+            moved.append(path.name)
+    except OSError as exc:
+        back, stuck = [], []
+        for name in reversed(moved):
+            try:
+                os.rename(park_dir / name, folder / name)
+                back.append(name)
+            except OSError:
+                stuck.append(name)
+        reason = (f"could not move {path.name} out of the saves folder ({exc}); moved "
+                  f"{len(back)} file(s) back")
+        if stuck:
+            reason += f", but {len(stuck)} stayed parked: {', '.join(stuck)} — run `{RESTORE_CMD}`"
+        manifest.update(state="reversed", failed=path.name, error=str(exc), moved_back=back,
+                        stuck=stuck, counts={"before": counts["before"], "after": len(list(folder.iterdir()))})
+        _write_json(park_dir / PARK_MANIFEST, manifest)
+        _write_json(park_dir / PARK_RESTORED, {
+            "restored_at": datetime.datetime.now().isoformat(timespec="seconds"), "reversed": True,
+            "reason": reason, "moved_back": back, "stuck": stuck})
+        print(f"[pilot] {reason}", flush=True)
+        return _park_no(reason, save=save, park_dir=str(park_dir), moved=moved, moved_back=back, stuck=stuck)
+
+    left = sorted(p.name for p in folder.iterdir())
+    strays = [n for n in left if norm(n) not in keep]
+    if strays:
+        # Something appeared while the moves ran: never leave a half-parked folder. Put back what
+        # this park moved, and refuse with the names rather than guess at the newcomer.
+        back, stuck = [], []
+        for name in reversed(moved):
+            try:
+                os.rename(park_dir / name, folder / name)
+                back.append(name)
+            except OSError:
+                stuck.append(name)
+        reason = (f"the saves folder still holds {', '.join(strays)} after parking; moved "
+                  f"{len(back)} file(s) back")
+        manifest.update(state="reversed", strays=strays, moved_back=back, stuck=stuck, kept=left)
+        _write_json(park_dir / PARK_MANIFEST, manifest)
+        _write_json(park_dir / PARK_RESTORED, {
+            "restored_at": datetime.datetime.now().isoformat(timespec="seconds"), "reversed": True,
+            "reason": reason, "moved_back": back, "stuck": stuck, "strays": strays})
+        print(f"[pilot] {reason}", flush=True)
+        return _park_no(reason, save=save, park_dir=str(park_dir), moved=moved, moved_back=back,
+                        strays=strays, stuck=stuck)
+
+    manifest.update(state="parked", moved=moved, kept=left,
+                    counts={"before": counts["before"], "after": len(left)},
+                    verified=left == kept)
+    _write_json(park_dir / PARK_MANIFEST, manifest)
+    log(f"[pilot] parked {len(moved)} save(s) in {park_dir}; {folder} holds {', '.join(left)}")
+    return {"ok": True, "save": save, "park_dir": str(park_dir), "manifest": str(park_dir / PARK_MANIFEST),
+            "moved": moved, "kept": left, "counts": {"before": counts["before"], "after": len(left)},
+            "verified": left == kept}
+
+
+def restore_saves(park_dir=None, folder=None, watch=None, dry_run=False, log=print):
+    """Move every save a park holds back into the saves folder; nothing is deleted or overwritten.
+
+    `park_dir` is a park folder (or its `manifest.json`); without it the newest unrestored park under
+    the saves folder's sibling `Mu Saves Parked/` is restored, which is the crash-recovery path. A
+    park already marked finished is a no-op. Every destination is checked before the first rename, so
+    a conflict refuses the whole restore with the file named instead of half-restoring it.
+
+    Returns `{"ok": True, "restored": [names], "counts": …}` or `{"ok": False, "why": …}`."""
+    folder = Path(folder) if folder else saves_dir()
+    if park_dir is None:
+        park_dir = unrestored_park(folder)
+        if park_dir is None:
+            return {"ok": True, "park_dir": None, "restored": [], "note": "no unrestored park"}
+    park_dir = Path(park_dir)
+    if park_dir.is_file() and park_dir.name == PARK_MANIFEST:
+        park_dir = park_dir.parent
+    manifest_path = park_dir / PARK_MANIFEST
+    if not manifest_path.is_file():
+        return {"ok": False, "why": f"no {PARK_MANIFEST} in {park_dir}", "park_dir": str(park_dir)}
+    if not _unrestored(park_dir):
+        return {"ok": True, "park_dir": str(park_dir), "restored": [], "already": True}
+    if (watch or watcher_running)():
+        return {"ok": False, "park_dir": str(park_dir),
+                "why": "pipeline.watch_save is running: its scan of the saves folder would see the "
+                       "parked state, so stop it first"}
+    manifest = json.loads(manifest_path.read_text())
+    entries = manifest.get("entries") or []
+    plan, missing, conflicts = [], [], []
+    for entry in entries:
+        name = entry.get("name") if isinstance(entry, dict) else str(entry)
+        if not name:
+            continue
+        here, there = park_dir / name, folder / name
+        if here.exists():
+            (conflicts if there.exists() else plan).append(name)
+        elif not there.exists():
+            missing.append(name)          # in neither folder: never guess, never silently lose it
+    if conflicts:
+        return {"ok": False, "park_dir": str(park_dir),
+                "why": f"{', '.join(conflicts)} already in {folder} while the park holds a copy: not "
+                       f"overwriting it; move that file aside, then run `{RESTORE_CMD}`",
+                "conflicts": conflicts}
+    if missing:
+        return {"ok": False, "park_dir": str(park_dir),
+                "why": f"the park records {', '.join(missing)}, but the file is in neither {park_dir} "
+                       f"nor {folder}: not guessing; check the folder, then run `{RESTORE_CMD}`",
+                "missing": missing}
+    if dry_run:
+        return {"ok": True, "dry_run": True, "park_dir": str(park_dir), "restored": plan,
+                "counts": {"parked": len(plan)}}
+    restored = []
+    try:
+        for name in plan:
+            os.rename(park_dir / name, folder / name)
+            restored.append(name)
+    except OSError as exc:
+        for name in reversed(restored):                 # keep the state consistent: still parked
+            try:
+                os.rename(folder / name, park_dir / name)
+            except OSError:
+                pass
+        return {"ok": False, "park_dir": str(park_dir), "restored": [],
+                "why": f"could not move {name} back into {folder} ({exc}); {len(restored)} file(s) "
+                       f"re-parked: run `{RESTORE_CMD}`"}
+    left = len(list(folder.iterdir()))
+    expected = (manifest.get("counts") or {}).get("before")
+    done = {"restored_at": datetime.datetime.now().isoformat(timespec="seconds"), "restored": restored,
+            "target": manifest.get("target"), "counts": {"before": expected, "after": left},
+            "verified": left == expected}
+    _write_json(park_dir / PARK_RESTORED, done)
+    log(f"[pilot] restored {len(restored)} save(s) from {park_dir} into {folder} "
+        f"({left} entr{'y' if left == 1 else 'ies'})")
+    return {"ok": True, "park_dir": str(park_dir), "restored": restored,
+            "counts": {"before": expected, "after": left}, "verified": left == expected}
+
+
+def recover_park(folder=None, watch=None, dry_run=False, log=print):
+    """Start-up recovery for every job that touches the saves folder (M-1098, JR 2026-11-13).
+
+    A crash can leave the folder parked with the opt-in flag off, so this runs on every saves-folder
+    job's start, not on the parking path alone: the newest unrestored park is restored right away
+    (one line saying what came back), or — when restoring is unsafe — the job refuses and names the
+    exact `restore-saves` command. A clean folder is a single directory listing and prints nothing.
+
+    Returns `(info, why)`: `why` is the refusal line, or None."""
+    folder = Path(folder) if folder else saves_dir()
+    pending = unrestored_park(folder)
+    if pending is None:
+        return {}, None
+    if dry_run:
+        return {"park_dir": str(pending), "dry_run": True, "restored": []}, None
+    info = restore_saves(park_dir=pending, folder=folder, watch=watch)
+    if not info.get("ok"):
+        return info, (f"an earlier run left {pending} parked and it cannot be restored automatically "
+                      f"({info.get('why')}); run `{RESTORE_CMD}` before this job touches the saves "
+                      f"folder")
+    return info, None
+
+
 # ------------------------------------------------------------------------------- clone_save
 PRUNER = ROOT / "pipeline" / "save_reader" / "prune_capacity.mjs"
 
@@ -504,6 +784,9 @@ def clone_save(pilot, src=BASELINE_SAVE, dst=None, folder=None, dry_run=False, p
     one canonical CAREER-MU* save in place, and a second CAREER-MU* file would keep the real
     LeagueID while also sitting inside the watcher's CAREER-MU* scope."""
     folder = Path(folder) if folder else saves_dir()
+    recovered, park_why = recover_park(folder, dry_run=dry_run)
+    if park_why:
+        return _refuse(park_why, src=src, dst=dst)
     if dst and str(dst).upper().startswith(MANAGED_SAVE_PREFIX):
         return _refuse(f"{dst} is a managed save: it is the canonical franchise, driven in place by "
                        f"sim-season --managed and under the watcher's {MANAGED_SAVE_PREFIX}* scope; "
@@ -523,7 +806,7 @@ def clone_save(pilot, src=BASELINE_SAVE, dst=None, folder=None, dry_run=False, p
         if not p.name.upper().startswith(TUNE_SAVE_PREFIX):
             return _refuse(f"{p.name} exists and isn't {TUNE_SAVE_PREFIX}*; not overwriting", src=src, dst=dst)
     out = {"status": "ok", "src": str(src_path), "dst": str(dst_path), "overwrote": bool(existing),
-           "bytes": src_path.stat().st_size}
+           "bytes": src_path.stat().st_size, "park_recovery": recovered}
     if dry_run:
         print(f"[dry-run] would copy {src_path} -> {dst_path}", flush=True)
         return {**out, "copied": False}
@@ -1126,7 +1409,45 @@ def _leave_to_main_menu(pilot, max_backs=3):
     return pilot.look()[1]
 
 
-def _load_franchise(pilot, tile, save=None, folder=None):
+def _tile_shaped(text):
+    """A CURRENT FRANCHISES word that could be a save tile's name (not the list's own words)."""
+    text = str(text or "").strip()
+    if not (3 <= len(text) <= 40):
+        return False
+    if not any(c.isalpha() for c in text) or "/" in text or ":" in text:
+        return False
+    return norm(text) not in LIST_WORDS and norm(text) not in LIST_PHRASES
+
+
+def _sole_tile_load(pilot, tile, folder):
+    """Confirm the target tile directly when the saves folder holds only it (`--park-saves`).
+
+    With every other save parked there is nothing to search for, so the walk's sweep is skipped —
+    but the name is still read, because the OCR read is the safety net, not the search. Exactly two
+    names may be on the frame: the target and its autosave (Madden lists an autosave as a tile of
+    its own); the border must read on the target before Space. Anything unexpected — another save
+    still on disk, a tile the park did not leave behind, an unreadable border — returns None, and
+    the caller falls back to `_walk_to_tile`, which is the behaviour without the park."""
+    allowed = {norm(tile), norm(tile + "-AUTOSAVE")}
+    if any(norm(t) not in allowed for t in save_tiles(folder)):
+        return None                         # more than the target on disk: the walk's job
+    for word in pilot.frame.words:
+        if _tile_shaped(word.get("text")) and norm(word["text"]) not in allowed:
+            return None                     # a tile the park did not leave behind
+    for _ in range(3):
+        if pilot.highlighted(labels=[tile]) == tile:
+            return True
+        here = pilot.highlighted(labels=[tile, tile + "-AUTOSAVE"])
+        box = pilot.frame.find(here) if here else None
+        there = pilot.frame.find(tile)
+        if not (there and box) or abs(there[0] - box[0]) < 20:
+            return None
+        pilot.press("right" if there[0] > box[0] else "left")
+        pilot.look()
+    return pilot.highlighted(labels=[tile]) == tile
+
+
+def _load_franchise(pilot, tile, save=None, folder=None, solo=False):
     # Title -> main menu and the franchise load are long UNKNOWN splashes offline; goto's default
     # 20-look UNKNOWN limit (about 40 s) is too short for them.
     frame, screen = pilot.look()
@@ -1144,7 +1465,9 @@ def _load_franchise(pilot, tile, save=None, folder=None):
     _leave_to_main_menu(pilot)
     with patience(pilot, 180, 1.0):
         pilot.goto("FRANCHISE_LIST", timeout=180)
-    found = _walk_to_tile(pilot, tile, folder)
+    found = _sole_tile_load(pilot, tile, folder) if solo else None
+    if found is None:
+        found = _walk_to_tile(pilot, tile, folder)
     if not found:
         pilot.stop(f"couldn't find the {tile} tile in CURRENT FRANCHISES", Stuck)
     pilot.confirm_on("FRANCHISE_LIST", tile)
@@ -1207,6 +1530,9 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         return _refuse("pipeline.watch_save is running: stop it first (a clone keeps the real "
                        "franchise's LeagueID, so the watcher would ingest it)", save=save)
     folder = Path(folder) if folder else saves_dir()
+    recovered, park_why = recover_park(folder, watch=watcher, dry_run=getattr(pilot, "dry_run", False))
+    if park_why:
+        return _refuse(park_why, save=save)
     save_path, auto_path = folder / save, folder / f"{save}-AUTOSAVE"
     if folder.is_dir() and not save_path.is_file() and not getattr(pilot, "dry_run", False):
         return _refuse(f"no save {save} in {folder} (clone-save first)", save=save)
@@ -1283,7 +1609,8 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
     return {"status": "ok", "save": save, "to": to, "save_path": str(save_path), "autosave_path": str(auto_path),
             "start_week": progress.get("start_week"), "end_week": head.get("week"), "end_phase": head["phase"],
             "weeks_simmed": weeks, "saved": saved, "quit": quit, "managed": bool(managed),
-            "written": {k: (after[k] is not None and after[k] != before[k]) for k in after}}
+            "written": {k: (after[k] is not None and after[k] != before[k]) for k in after},
+            "park_recovery": recovered}
 
 
 # ------------------------------------------------------------------------------- advance
@@ -1303,6 +1630,9 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
         return _refuse("pipeline.watch_save is running: stop it first (a clone keeps the real "
                        "franchise's LeagueID, so the watcher would ingest it)", save=save)
     folder = Path(folder) if folder else saves_dir()
+    recovered, park_why = recover_park(folder, watch=watcher, dry_run=getattr(pilot, "dry_run", False))
+    if park_why:
+        return _refuse(park_why, save=save)
     save_path, auto_path = folder / save, folder / f"{save}-AUTOSAVE"
     if folder.is_dir() and not save_path.is_file() and not getattr(pilot, "dry_run", False):
         return _refuse(f"no save {save} in {folder} (clone-save first)", save=save)
@@ -1359,7 +1689,7 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
         pilot.goto("FRANCHISE_LIST")
     return {"status": "ok", "save": save, "franchise": pilot.loaded_franchise, "from": before,
             "to": after, "from_screen": screen0, "to_screen": landing, "quit": quit,
-            "written": written, "saved": "autosave"}
+            "written": written, "saved": "autosave", "park_recovery": recovered}
 
 
 # ------------------------------------------------------------------------------- watch_game
@@ -1898,6 +2228,9 @@ def watch_game(pilot, save=None, franchise=None, to="kickoff", hold_seconds=60, 
         return _refuse("pipeline.watch_save is running: stop it first (a clone keeps the real "
                        "franchise's LeagueID, so the watcher would ingest it)", save=save)
     folder = Path(folder) if folder else saves_dir()
+    recovered, park_why = recover_park(folder, watch=watcher, dry_run=getattr(pilot, "dry_run", False))
+    if park_why:
+        return _refuse(park_why, save=save)
     save_path, auto_path = folder / save, folder / f"{save}-AUTOSAVE"
     if folder.is_dir() and not save_path.is_file() and not getattr(pilot, "dry_run", False):
         return _refuse(f"no save {save} in {folder} (clone-save first)", save=save)
@@ -1935,7 +2268,8 @@ def watch_game(pilot, save=None, franchise=None, to="kickoff", hold_seconds=60, 
     return {"status": "ok", "save": save, "franchise": pilot.loaded_franchise, "to": target,
             "route": route, "hold_seconds": hold, "pack": pack, "clock": clock,
             "save_path": str(save_path), "autosave_path": str(auto_path),
-            "written": written, "autosave_written": written["autosave"], **leaving}
+            "written": written, "autosave_written": written["autosave"],
+            "park_recovery": recovered, **leaving}
 
 
 # ------------------------------------------------------------------------------- boot-game
@@ -1994,7 +2328,7 @@ def _boot_handback(pilot, error, **extra):
 def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None, managed=False,
               folder=None, progress=None, launch=True, timeout=BOOT_GAME_TIMEOUT,
               launch_timeout=LAUNCH_TIMEOUT, watcher=None, run=None, madden_running=None,
-              manager_running=None):
+              manager_running=None, park=False):
     """Boot straight into the user's game: launch → franchise → GAMEDAY → pregame, then hand back.
 
     V2_MASTER_PLAN §8 route 2 (CLOSE_OUT_CHECKLIST P8-12): Madden is driven only through the
@@ -2013,6 +2347,14 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     menu, the tile loaded, the hub is a regular-season game week that matches the save, and the
     game opened on the pivot. Any earlier screen (bye week, offseason, a hub reading a different
     week than the save) stops before PLAY SEASON GAME.
+
+    **Parking the other saves (`--park-saves`, opt-in):** before launching, every entry in the
+    saves folder except this save and its autosave is moved into the sibling `Mu Saves Parked/
+    <timestamp>/` with a JSON manifest, so CURRENT FRANCHISES has one save to load (`park_saves`).
+    The load then reads the one tile's name instead of searching for it (`_sole_tile_load`), and
+    the saves are moved back in a `finally` on every path — ok, hand-back, refusal, exception
+    (`_finish_park`). A park an earlier run left behind is restored first, flag or no flag
+    (`recover_park`). A crash leaves the saves parked: `python3 -m tools.madden_pilot restore-saves`.
 
     **Hand-back to JR:** a timeout or an unrecognised screen does not stop the run as a failure.
     It writes `run_dir/handback.json` (where the pilot stopped, the screenshot, and what JR does
@@ -2043,92 +2385,152 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     if timeout < 10:
         return _refuse(f"--timeout {timeout}s is too short for a game start (10 s minimum)", save=save)
     folder = Path(folder) if folder else saves_dir()
+    dry_run = bool(getattr(pilot, "dry_run", False))
+    recovered, why = recover_park(folder, watch=watcher, dry_run=dry_run)
+    if why:
+        return _refuse(why, save=save, park_recovery=recovered)
     save_path, auto_path = folder / save, folder / f"{save}-AUTOSAVE"
-    if folder.is_dir() and not save_path.is_file() and not getattr(pilot, "dry_run", False):
+    if folder.is_dir() and not save_path.is_file() and not dry_run:
         return _refuse(f"no save {save} in {folder} (clone-save first)", save=save)
     tile = tile_name(save)
     if str(save).upper().startswith(MANAGED_SAVE_PREFIX):
         _allow_tile(pilot, tile)          # its own tile on CURRENT FRANCHISES, nothing else
     progress.update(save=save, to=target, pack=pack, managed=bool(managed), franchise=franchise)
     checks = []
+    park_info = None
     try:
-        if launch:
-            screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running,
-                                                  launch_timeout, progress)
-            if refusal:
-                return _refuse(refusal, save=save, command=progress.get("command"),
-                               cwd=progress.get("cwd"))
-            checks.append({"check": "cold-boot", "screen": screen, "command": argv})
-        if franchise:
-            pilot.loaded_franchise = norm(tile_name(franchise))
-        else:
-            _load_franchise(pilot, tile, save=save, folder=folder)
-            checks.append({"check": "load", "tile": tile, "screen": pilot.screen,
-                           "franchise": pilot.loaded_franchise})
-        head = _week_now(pilot)
-        if head is None:
-            pilot.stop("boot-game: the hub is on a bye week, so there is no game to boot", Stuck)
-        if head.get("phase") != "WEEK" or not head.get("week") or not 1 <= int(head["week"]) <= 18:
-            pilot.stop(f"boot-game: the franchise is at {head.get('phase')}, not a regular-season "
-                       f"game week; there is no game to boot", Stuck)
-        latest = _latest_save(save_path, auto_path)
-        disk = None if getattr(pilot, "dry_run", False) or not latest.is_file() else _save_header(latest)
-        if disk and (disk.get("phase") != "WEEK" or not disk.get("week")):
-            # A real save header that is not a regular-season week cannot agree with a WEEK hub:
-            # Madden labels preseason weeks "2027. WEEK 1" exactly like a regular-season week, so
-            # only the save can tell them apart (M-0963 A2). The old check was skipped entirely
-            # when the disk phase was not WEEK, and boot_game then opened the wrong game.
-            at = disk.get("phase") or "an unreadable phase"
-            if disk.get("phase") == "WEEK":
-                at = "WEEK with no week number"
-            pilot.stop(f"boot-game: the hub reads {head.get('year')} WEEK {head['week']} but {save} "
-                       f"is at {at}; not starting the wrong game", Stuck)
-        if disk:
-            same_week = disk["week"] == head["week"]
-            same_year = not disk.get("year") or not head.get("year") or disk["year"] == head["year"]
-            if not (same_week and same_year):
+        if park:
+            park_info = park_saves(save, managed=managed, folder=folder, watch=watcher, dry_run=dry_run)
+            if not park_info.get("ok"):
+                return _refuse(park_info["why"], save=save, park=park_info)
+            checks.append({"check": "park", "moved": len(park_info.get("moved") or []),
+                           "park_dir": park_info.get("park_dir")})
+        solo = bool(park_info and park_info.get("ok"))
+        try:
+            if launch:
+                screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running,
+                                                      launch_timeout, progress)
+                if refusal:
+                    return _refuse(refusal, save=save, command=progress.get("command"),
+                                   cwd=progress.get("cwd"), park=park_info)
+                checks.append({"check": "cold-boot", "screen": screen, "command": argv})
+            if franchise:
+                pilot.loaded_franchise = norm(tile_name(franchise))
+            else:
+                _load_franchise(pilot, tile, save=save, folder=folder, solo=solo)
+                checks.append({"check": "load", "tile": tile, "screen": pilot.screen,
+                               "franchise": pilot.loaded_franchise, "solo": solo})
+            head = _week_now(pilot)
+            if head is None:
+                pilot.stop("boot-game: the hub is on a bye week, so there is no game to boot", Stuck)
+            if head.get("phase") != "WEEK" or not head.get("week") or not 1 <= int(head["week"]) <= 18:
+                pilot.stop(f"boot-game: the franchise is at {head.get('phase')}, not a regular-season "
+                           f"game week; there is no game to boot", Stuck)
+            latest = _latest_save(save_path, auto_path)
+            disk = None if dry_run or not latest.is_file() else _save_header(latest)
+            if disk and (disk.get("phase") != "WEEK" or not disk.get("week")):
+                # A real save header that is not a regular-season week cannot agree with a WEEK hub:
+                # Madden labels preseason weeks "2027. WEEK 1" exactly like a regular-season week, so
+                # only the save can tell them apart (M-0963 A2). The old check was skipped entirely
+                # when the disk phase was not WEEK, and boot_game then opened the wrong game.
+                at = disk.get("phase") or "an unreadable phase"
+                if disk.get("phase") == "WEEK":
+                    at = "WEEK with no week number"
                 pilot.stop(f"boot-game: the hub reads {head.get('year')} WEEK {head['week']} but {save} "
-                           f"holds {disk.get('year')} WEEK {disk['week']}; not starting the wrong game", Stuck)
-        checks.append({"check": "game-week", "year": head.get("year"), "week": head["week"],
-                       "save_week": (disk or {}).get("week")})
-        deadline = pilot.clock() + timeout
-        screen = _open_game(pilot, timeout=max(5.0, min(PREGAME_TIMEOUT, deadline - pilot.clock())))
-        checks.append({"check": "gameday", "screen": "HUB_GAMEDAY",
-                       "highlight": "PLAY SEASON GAME", "opened_on": screen})
-        note = None
-        clock = None
-        if target == "pregame":
-            checks.append({"check": "pregame", "screen": screen})
-            if screen != "GAME_PREGAME_READY":
-                note = ("the readiness screen was already past when the pilot looked; it pressed "
-                        "nothing further")
-        else:
-            if screen == "GAME_PREGAME_READY":
-                pilot.highlight("READY")
-                pilot.confirm_on("GAME_PREGAME_READY", "READY", wait=3.0)
-                screen = None
-            if screen is None:
-                _, screen = wait_known(pilot, ["GAME_KICKOFF", "GAME_KICKOFF_RECEIVE", "GAME_PLAY_CALL"],
-                                       timeout=max(5.0, min(GAME_INTRO_TIMEOUT, deadline - pilot.clock())),
-                                       poll=2.0, what="the kickoff")
-            checks.append({"check": "kickoff", "screen": screen})
-            clock = read_game_clock(pilot.frame)
-            if screen == "GAME_PLAY_CALL":
-                note = ("the game started on the receiving side and Madden had already advanced "
-                        "from the kickoff to the play call; the pilot pressed nothing there")
-        progress.update(end_screen=pilot.screen, clock=clock)
-        result = {"status": "ok", "save": save, "franchise": pilot.loaded_franchise, "to": target,
-                  "pack": pack, "screen": pilot.screen, "clock": clock, "managed": bool(managed),
-                  "launched": bool(launch), "screen_checks": checks, "handback": False,
-                  "football_key": "none: boot-game stops before the kickoff"}
-        if note:
-            result["note"] = note
-        return result
-    except Forbidden:
-        raise
-    except PilotStop as error:
-        return _boot_handback(pilot, error, save=save, to=target,
-                              franchise=pilot.loaded_franchise, screen_checks=checks)
+                           f"is at {at}; not starting the wrong game", Stuck)
+            if disk:
+                same_week = disk["week"] == head["week"]
+                same_year = not disk.get("year") or not head.get("year") or disk["year"] == head["year"]
+                if not (same_week and same_year):
+                    pilot.stop(f"boot-game: the hub reads {head.get('year')} WEEK {head['week']} but {save} "
+                               f"holds {disk.get('year')} WEEK {disk['week']}; not starting the wrong game", Stuck)
+            checks.append({"check": "game-week", "year": head.get("year"), "week": head["week"],
+                           "save_week": (disk or {}).get("week")})
+            deadline = pilot.clock() + timeout
+            screen = _open_game(pilot, timeout=max(5.0, min(PREGAME_TIMEOUT, deadline - pilot.clock())))
+            checks.append({"check": "gameday", "screen": "HUB_GAMEDAY",
+                           "highlight": "PLAY SEASON GAME", "opened_on": screen})
+            note = None
+            clock = None
+            if target == "pregame":
+                checks.append({"check": "pregame", "screen": screen})
+                if screen != "GAME_PREGAME_READY":
+                    note = ("the readiness screen was already past when the pilot looked; it pressed "
+                            "nothing further")
+            else:
+                if screen == "GAME_PREGAME_READY":
+                    pilot.highlight("READY")
+                    pilot.confirm_on("GAME_PREGAME_READY", "READY", wait=3.0)
+                    screen = None
+                if screen is None:
+                    _, screen = wait_known(pilot, ["GAME_KICKOFF", "GAME_KICKOFF_RECEIVE", "GAME_PLAY_CALL"],
+                                           timeout=max(5.0, min(GAME_INTRO_TIMEOUT, deadline - pilot.clock())),
+                                           poll=2.0, what="the kickoff")
+                checks.append({"check": "kickoff", "screen": screen})
+                clock = read_game_clock(pilot.frame)
+                if screen == "GAME_PLAY_CALL":
+                    note = ("the game started on the receiving side and Madden had already advanced "
+                            "from the kickoff to the play call; the pilot pressed nothing there")
+            progress.update(end_screen=pilot.screen, clock=clock)
+            result = {"status": "ok", "save": save, "franchise": pilot.loaded_franchise, "to": target,
+                      "pack": pack, "screen": pilot.screen, "clock": clock, "managed": bool(managed),
+                      "launched": bool(launch), "screen_checks": checks, "handback": False,
+                      "football_key": "none: boot-game stops before the kickoff", "park": park_info,
+                      "park_recovery": recovered}
+            if note:
+                result["note"] = note
+            return result
+        except Forbidden:
+            raise
+        except PilotStop as error:
+            return _boot_handback(pilot, error, save=save, to=target,
+                                  franchise=pilot.loaded_franchise, screen_checks=checks, park=park_info)
+    finally:
+        if park_info:
+            _finish_park(pilot, park_info, folder=folder, watch=watcher)
+
+
+def _finish_park(pilot, park_info, folder=None, watch=None):
+    """Put back every save `--park-saves` moved, and record the outcome in the run dir.
+
+    Runs in boot_game's `finally`, so the saves come back on every path — a hand-back, a refusal
+    after the launch, an exception. A restore that fails is never silent: it prints, sends its own
+    alert, and names the `restore-saves` command, because Madden cannot see a parked save folder."""
+    if park_info.get("moved") and not park_info.get("dry_run"):
+        outcome = restore_saves(park_dir=park_info.get("park_dir"), folder=folder, watch=watch)
+        park_info["restore"] = outcome
+        if not outcome.get("ok"):
+            message = (f"SAVES ARE PARKED: {park_info.get('park_dir')} was not restored "
+                       f"({outcome.get('why')}); run `{RESTORE_CMD}` before any other PC job")
+            print(f"[pilot] {message}", flush=True)
+            _send(pilot, message, ok=False)
+    try:
+        Path(pilot.run_dir).mkdir(parents=True, exist_ok=True)
+        (Path(pilot.run_dir) / "park.json").write_text(json.dumps(park_info, indent=1, default=str))
+    except OSError as exc:
+        print(f"[pilot] park record not written: {exc}", flush=True)
+
+
+# ------------------------------------------------------------------------------- restore-saves
+@job("restore-saves")
+def restore_saves_job(pilot, park_dir=None, folder=None, watcher=None, dry_run=False, progress=None):
+    """Move a parked run's saves back: the crash-recovery half of `boot-game --park-saves`.
+
+    Without `--manifest` the newest unrestored park under the saves folder's sibling
+    `Mu Saves Parked/` comes back. `--manifest` takes a park folder or its `manifest.json`. A clean
+    folder is a no-op. Nothing is deleted or overwritten, and a conflict refuses the whole restore
+    with the file named rather than half-restoring it (the same code path every pilot job's start
+    runs through `recover_park`)."""
+    info = restore_saves(park_dir=park_dir, folder=folder, watch=watcher, dry_run=dry_run)
+    if not info.get("ok"):
+        return _refuse(info.get("why") or "the park could not be restored", park=info)
+    if info.get("dry_run"):
+        return {"status": "ok", "dry_run": True, "park_dir": info.get("park_dir"),
+                "restored": info.get("restored") or [], "would_restore": len(info.get("restored") or [])}
+    return {"status": "ok", "park_dir": info.get("park_dir"), "restored": info.get("restored") or [],
+            "counts": info.get("counts"), "verified": info.get("verified"),
+            "already": bool(info.get("already")),
+            "note": info.get("note") if not info.get("restored") else None}
 
 
 # ------------------------------------------------------------------------------- catch_up
@@ -2271,6 +2673,9 @@ def catch_up(pilot, save=None, to_week=None, dsn=None, progress=None, *, watcher
     # else: _walk_to_tile still stops on any other tile's border).
     tile = _allow_tile(pilot, tile_name(save))
     folder = Path(folder) if folder else saves_dir()
+    recovered, park_why = recover_park(folder, watch=watcher, dry_run=getattr(pilot, "dry_run", False))
+    if park_why:
+        return _refuse(park_why, save=save)
     save_path, auto_path = folder / save, folder / f"{save}-AUTOSAVE"
     if folder.is_dir() and not save_path.is_file() and not getattr(pilot, "dry_run", False):
         return _refuse(f"no save {save} in {folder}", save=save)
@@ -2428,7 +2833,8 @@ def catch_up(pilot, save=None, to_week=None, dsn=None, progress=None, *, watcher
                 break
         progress.update(stopped_because=stopped)
         return {"status": "ok", "save": save, "season": season, "start_week": progress.get("start_week"),
-                "end_week": week, "weeks_simmed": weeks, "stopped_because": stopped, "to_week": to_week}
+                "end_week": week, "weeks_simmed": weeks, "stopped_because": stopped, "to_week": to_week,
+                "park_recovery": recovered}
     finally:
         if own:
             mirror.close()
