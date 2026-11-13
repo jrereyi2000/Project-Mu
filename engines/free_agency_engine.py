@@ -335,13 +335,13 @@ def facility_sensitivity(view, player, team, policy=None):
         reasons.append("persona_veteran_family_travel" if vet else "persona_loyal_family_travel")
         if vet and loyal:
             reasons.append("persona_loyal_family_travel")
-    ego = persona_ego(v)
+    ego, high = persona_ego(v), high_ego(v)
     penalty = 0.0
     worst = _worst_room(scores)
-    if ego >= HIGH_EGO and worst is not None and GRADES.index(worst) >= GRADES.index(EGO_ROOM_WORST):
+    if high and worst is not None and GRADES.index(worst) >= GRADES.index(EGO_ROOM_WORST):
         penalty = EGO_PENALTY
         reasons.append("high_ego_room_penalty")
-    refusal = bool(ego >= HIGH_EGO and score_to_grade(float(fac))[0] == REFUSAL_BAND)
+    refusal = bool(high and score_to_grade(float(fac))[0] == REFUSAL_BAND)
     if refusal:
         reasons.append("high_ego_facility_refusal")
     if not personal and not penalty and not refusal:
@@ -359,8 +359,9 @@ def _fingerprint(offer, player, team, market, persona, contract_context, policy)
 def offer_utility(offer, player, team, market, persona=None, *, contract_context=None, policy=None):
     """Score one offer for one player. offer: {team_id, player_id, years, total_value, bonus, guaranteed,
     projected_depth?, salary_by_year?}; player: {id, group, ovr, age, accrued_seasons?}; team: {team_id,
-    win_pct?, playoff_odds?, popularity_index?, direction?, facility_score?, projected_depth?: {pid: depth},
-    scheme_fit?: {pid: 0..1}}; market: a trade_value.fit_market dict, or None for the league-minimum market.
+    win_pct?, playoff_odds?, popularity_index?, direction?, facility_score?, facility_grades?,
+    projected_depth?: {pid: depth}, scheme_fit?: {pid: 0..1}}; market: a trade_value.fit_market dict, or None for
+    the league-minimum market.
     Returns {utility, financial, opportunity, contention, scheme, persona: 0.0}, plus facility only when
     facility_score is present. Without a policy (or mode off) persona is ignored (D4). With a shadow/active
     policy, persona is the core's contracts feature view and the result adds base_utility and policy_explanation
