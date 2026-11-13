@@ -37,16 +37,22 @@ Read `docs/reference/MADDEN_PILOT.md` first. It has the keys, every catalogued s
 .venv/bin/python3 -m tools.madden_pilot launch      [--pack "Mu Base"]
 .venv/bin/python3 -m tools.madden_pilot clone-save  [--from CAREER-MU2026] --to CAREER-TUNE-<name>
 .venv/bin/python3 -m tools.madden_pilot sim-season  --save CAREER-TUNE-<name> [--managed] --to "week N" | regular-season-end | playoffs-end
+                                                    [--step | --auto | --resume DIR]
 .venv/bin/python3 -m tools.madden_pilot catch-up    --save CAREER-<name> [--to-week N] [--dsn ...]
 .venv/bin/python3 -m tools.madden_pilot set-setting --path "A>B>Setting" --value V
 .venv/bin/python3 -m tools.madden_pilot verify-mods --check first_down_line
 .venv/bin/python3 -m tools.madden_pilot quit        [--franchise TUNE-<name>] [--allow-quit]
+.venv/bin/python3 -m tools.madden_pilot step-start  --mode watch-game|sim-season|advance --save CAREER-TUNE-<name>
+                                                    [--to T] [--run-dir DIR]
+.venv/bin/python3 -m tools.madden_pilot step-do     --run-dir DIR --action look|wait|key|confirm|goto|sim-chunk|write-ready|finish [args]
+.venv/bin/python3 -m tools.madden_pilot step-status --run-dir DIR
    common: [--run-dir DIR] [--dry-run]
 ```
 
 - Always run `--dry-run` first. It walks the planned route on a scripted fake Madden built from the catalog, prints every look and key, and touches nothing: no PC, no copy, no ntfy. Show JR the route summary (the first line) when you ask for the PC.
 - `clone-save` touches only the saves folder, not the screen. Madden lists saves newest first, and the copy gets a fresh time, so its tile comes first. Madden may only notice a new save when the franchise list is opened again.
-- Each job prints `result.json` and sends one ntfy summary. Exit code 0 means ok or pass, 2 means unknown, 1 means refused or stopped.
+- Each job prints `result.json` and sends one ntfy summary. Exit code 0 means ok or pass, 2 means unknown **or a hand-back** (`handback.json`: the run stopped at a step and is waiting for you, §"Stepping"), 1 means refused or stopped.
+- **Unattended runs pass `--auto`.** `watch-game`, `sim-season` and `advance` are stepped by default: with no flag one call runs one bounded step and hands back. A season in the background, or any loop that nobody is watching, adds `--auto` — the bounded loop to `result.json` — which is what `engines/tuning/*` and `tools/mod_check` pass. `--auto` still hands back (exit 2, `handback.json`) at a screen it will not press through; it never guesses.
 - Long runs (a season) go in the background. Don't poll; wait for the notification.
 
 ## Steps
@@ -55,10 +61,37 @@ Read `docs/reference/MADDEN_PILOT.md` first. It has the keys, every catalogued s
 2. **Ask JR** (the rules above): what, how long, minimize Claude, the top-left corner aborts, and the watcher must be stopped for sims but **running** for `catch-up`.
 3. **Run** the jobs one by one. After each one, read the `status` in its output.
 4. **On a stop** (`stopped`), read `stop.json` in the run dir and **view the screenshot** it names with the Read tool (it shows the PNG). The `steps/NNNN_<screen>.json` files next to it hold the OCR lines.
+   - Exit 2 with `handback.json` is not that: it is a step handing back, and "Stepping" above says how to continue it.
    - `Unknown`: a screen the catalog doesn't know. Go to "Growing the catalog".
    - `Stuck`: the screen didn't change as expected. Look at the last few steps' PNGs. Often the highlight wasn't where the pilot thought, or a press was lost while Madden lacked focus. Retry once. If it happens again, tell JR what you see.
    - `Forbidden`: a safety rule fired (delete, quit of a non-TUNE franchise, a forbidden key). Don't work around it. Tell JR.
 5. **Report** to JR: what ran, the result (for sims: weeks simmed, end week, whether the save was written: `written.save` / `written.autosave`), the run dir, and anything you added to the catalog.
+
+## Stepping (the pilot hands back to you)
+
+A stepped run is a conversation with the game, and the run directory is the session: every call
+reloads `step_state.json`, so step numbering, the screen you last saw and the loaded franchise
+carry across calls. `docs/reference/MADDEN_PILOT.md` §5.3 is the full contract; this is the loop.
+
+1. `step-start` opens the session: it refuses/checks first (save class, watcher, franchise tile),
+   takes one baseline look and writes `handback.json`.
+2. Read `handback.json`: `screen`, `reason`, `screenshot` (view the PNG with the Read tool), plus
+   `clock`, `time_words`, `week`, `ocr` and `next` — the legal `step-do` commands for that screen.
+3. Send **one** action: `step-do --run-dir DIR --action look|wait --seconds N|key --key NAME|
+   confirm --target LABEL|goto --target SCREEN|sim-chunk --kind K|write-ready`. Do what `next`
+   suggests unless the screenshot says otherwise.
+4. Repeat from 2. `step-status --run-dir DIR` re-reads the state without touching the PC.
+5. `step-do --action finish` closes the run: it quits the franchise (or the game), copies the
+   autosave and writes `result.json`.
+
+- **`--resume DIR`** continues a stepped run through the job itself (`sim-season --resume DIR`
+  …) instead of `step-do`.
+- **Exit 2 is the hand-back, not a failure.** A `Unknown`, `Stuck`, an unreadable selection or a
+  clockless screen removes any stale `stop.json` and leaves you in control; `stop.json` (exit 1)
+  is only a hard safety block. On a stopped session only `look`, `wait`, `write-ready` and
+  `finish` are allowed — see where you are, then leave or hand the PC back to JR.
+- The safety rules do not soften when you step: `never_select`, `forbidden_keys`, the quit-modal
+  refusals and the `PLAY SEASON GAME` gate are re-checked on **every** call.
 
 ## Growing the catalog (on UNKNOWN)
 

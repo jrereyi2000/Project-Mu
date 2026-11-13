@@ -117,7 +117,11 @@ Not mapped yet: the way back from a mode landing page to the main menu (the pilo
 `python3 -m tools.madden_pilot <job> [--run-dir DIR] [--dry-run]`. Each run gets `data/pilot_runs/<YYYY-MM-DD_HHMMSS>_<job>/` with:
 - `steps/NNNN_<screen>.png` and `.json`: every look, with its OCR lines;
 - `result.json`;
-- `stop.json` on a stop.
+- `stop.json` on a stop;
+- `handback.json` when a stepped run hands control back (§5.3), and `ready.json` immediately before a `watch-game` hold;
+
+and a stepped run (§5.3) also keeps `step_state.json` there, so the run directory — not the
+process — is the session.
 
 A Muse session started with `tools/muse_session.sh` **may run these jobs**: the two-step benchmark in [`MUSE_EMBER_ROTATION_PLAN.md`](../done/MUSE_EMBER_ROTATION_PLAN.md) passed on 2026-11-12 (gate and numbers in [`MUSE_EMBER_EVALUATION.md`](MUSE_EMBER_EVALUATION.md) §2–§3), and JR's decision is Muse Spark 1.3 on OpenCode Go. The catalog above is still the driver — a Muse session acts at the stops, it does not replace the routes.
 
@@ -136,6 +140,19 @@ Every job ends with one ntfy summary through `pipeline.notify`, on finish, refus
 | `set-setting --path "A>B>Setting" --value V` | Walks the path by OCR labels. Each hop needs a catalogued screen with the label in its `confirm_ok`, and the highlight moved onto the label. Then it presses Right on the last label until its row reads V, and goes back to where it started. | Stops as Unknown on any screen or label that isn't catalogued. No settings screen is catalogued yet. **Needs a main-menu Settings route:** vanilla, or Mu Base with Mu Franchise Menu 1.1. Mu Test (Mu Franchise Only) has no main-menu Settings (audit-2 L2, 2026-11-11). |
 | `verify-mods --check <name>` | Runs `tools/madden_pilot/checks/<name>.py`'s `run(pilot)` and returns pass, fail or unknown. `first_down_line` is a stub that returns unknown until a pre-snap screen and its route are catalogued (its docstring says what it needs). | Refuses names that aren't plain module names. |
 | `quit [--franchise TUNE-<x>] [--allow-quit]` | Hub → QUIT_CONFIRM → YES → franchise list. Does nothing on the franchise list. From a `boot-game` hand-over it starts with Backspace instead: `GAME_PREGAME_READY` → `GAME_PREGAME_PIVOT` → hub → the same dialog (measured 2026-11-12, `p4-03-ebx`), so the readiness screen can be left without starting the game. | Stops as Forbidden unless the franchise is `TUNE-*` (the hub doesn't show it, so pass `--franchise`) or `--allow-quit` (after JR says yes). |
+
+**Stepped, or one shot.** `watch-game`, `sim-season` and `advance` are **stepped by default**
+(PILOT_STEP_ADVANCE_PLAN §8 D3=A): with no flag, one invocation runs one bounded step and writes
+`handback.json`, leaving the screen to the agent. `--step` is the explicit spelling of that
+default; `--resume DIR` continues the run already in that directory (its `step_state.json` is
+reloaded, so `steps/` numbering and `last_known` carry on); and `--auto` runs the bounded loop to
+`result.json` in one process, which is what the batch callers pass
+(`engines/tuning/season_loop.py`, `engines/tuning/supersim_loop.py`, `tools/mod_check/runner.py`).
+`--auto` is not a promise to press through anything: an unreadable selection, a clock it cannot
+trust or a screen it has no route from still stops the loop with `handback.json` and exit 2, so an
+agent resumes the same `--run-dir`. `--boundary action|clock|play` (default `action`) picks the
+step granularity. `boot-game` and `catch-up` keep their own long-form behaviour. §5.3 is the whole
+contract.
 
 `--dry-run` replaces the Windows driver with `ScriptedMadden` (in `__main__.py`), a fake Madden built from the catalog:
 - each screen shows its `all` words, its first `any` word and its options;
@@ -251,11 +268,77 @@ is its own job, and the rules for it are measured, not guessed. They live in the
 - **Capture the segment**: `capture.capture(dir, seconds=600)` from before the last snap through
   the return to play. A halftime show is over three minutes.
 
+### 5.3 Stepping a run by hand (`step-start` / `step-do` / `step-status`)
+
+A run can be driven one bounded step per CLI call instead of one long script. The engine is
+`tools/madden_pilot/step_advance.py`, and the **run directory is the session**: every call reloads
+`step_state.json`, so `steps/NNNN_<screen>` numbering, `last_known`, the loaded franchise and the
+stop lock all carry across processes (and across an agent's turns).
+
+```bash
+python3 -m tools.madden_pilot step-start --mode watch-game|sim-season|advance --save CAREER-TUNE-X \
+        [--to TARGET] [--run-dir DIR] [--boundary action|clock|play] [--hold-seconds S] \
+        [--ready-token T] [--pack P] [--franchise TUNE-X] [--managed] [--dry-run]
+python3 -m tools.madden_pilot step-do --run-dir DIR --action <ACTION> [arguments] [--dry-run]
+python3 -m tools.madden_pilot step-status --run-dir DIR
+```
+
+`step-start` runs the safety checks **before** any look: `--mode` must be one of the three; the
+save class is the job's own (`CAREER-MUBASE` always refused; `CAREER-TUNE-*`, or a `CAREER-MU*`
+save only for `sim-season --managed`); a running `pipeline.watch_save` refuses; a `--franchise`
+must be the save's own class (`TUNE-*` for a clone, `MU*` for a managed save). Then it takes one
+baseline look (`steps/0001_…`) and writes `handback.json` with `status: "handback"`.
+
+| `--action` | Arguments | What one call does |
+|---|---|---|
+| `look` | — | One capture + OCR, plus clock and week; sends no input. |
+| `wait` | `--seconds 1..30 [--until-change]` | Polls at about 1 Hz until the screen, the clock or the non-ticker `time_words` change, so a transient black/loading frame is not read as a `Stuck` stop. |
+| `key` | `--key up\|down\|left\|right\|z\|c\|escape\|backspace\|pgup\|pgdn [--hold 0.1..2.0]` | One guarded key. Space and Enter are never accepted here — a label is only chosen through `confirm`. |
+| `confirm` | `--target LABEL`, or `--allow-space --on-words W… [--hold S]` | Space, only on a label whose highlight reads back on that frame and that is in the screen's allow-list (or on a frame holding the `--on-words` guard, at most 20 times a session). `PLAY SEASON GAME` only in `watch-game` mode; `EXIT TO DESKTOP` and `NO` are refused on a quit modal. |
+| `goto` | `--target SCREEN [--max-steps 1..8]` | One bounded route burst; stops on arrival, a refusal, or any `UNKNOWN`/unreadable frame. |
+| `sim-chunk` | `--kind week\|supersim-quarter\|supersim-cop\|supersim-play\|autosave-copy` | One logical advance unit (one week's FORCE ADVANCE + SIM AHEAD, one supersim jump + a bounded settle, or one autosave copy), then a hand-back with the clock and week. Never a 320-press blind loop. |
+| `write-ready` | `[--ready-token T] [--hold-seconds S]` | Writes `ready.json` (the mod-check driver's recording marker) with the current screen, clock and hold deadline; it takes the one look the marker needs. |
+| `finish` | `[--no-quit]` | Quits cleanly (`_quit_game`, or `_leave_franchise` plus the autosave copy), writes `result.json`, and marks the session `done`: later key/confirm/goto/sim-chunk calls refuse. |
+
+`step-status` never touches the PC: it returns `step_state.json`, `handback.json`, `result.json`
+and `stop.json` as one JSON object.
+
+**What the run directory holds.**
+
+- `step_state.json` — `version`, `session_id`, `mode`, `phase`, `save`, `target`, `pack`,
+  `managed`, `allow_play_season_game`, `step_count`, `boundary`, `status`
+  (`active`/`handback`/`done`), `loaded_franchise`, `last_known`, `last_screen`, `last_clock`
+  (`quarter`, `clock`, `quarter_num`, `seconds`, `source`), `last_week`, `last_action`,
+  `time_words`, `ocr`, `stopped`, `hold_seconds`, `ready_token`, `dry_run`, `history` (the last
+  200 actions) and `updated_at`; rewritten atomically (temp file + `os.replace`) on every call.
+- `handback.json` — a backward-compatible superset of `boot-game`'s hand-back: `status`, `kind`,
+  `reason`, `screen`, `last_known`, `screenshot`, `step`, `next` (the legal `step-do` commands for
+  that screen), `time`, plus `session_dir`, `mode`, `phase`, `target`, `last_action`, `clock`,
+  `time_words`, `week`, `ocr` (`lines`, `highlight`) and `stopped`. Written whenever a step
+  completes, hands back or pauses for an agent decision.
+- `result.json` — only a clean `finish` (or `--auto` reaching its goal), `status: "ok"`.
+- `stop.json` — **only** a hard safety block (a forbidden screen/time, a save-policy refusal, a
+  watcher conflict). A non-safety observation stop (`Unknown`, `Stuck`, an unreadable selection, a
+  clockless `GAME_KICKOFF_RECEIVE`) removes any stale `stop.json` and writes `handback.json`
+  instead, so the agent keeps control.
+
+**Exit codes.** `0` the run finished or the check passed; `2` `handback.json` was written
+(`step-start`, `step-do`, and `--auto`/`--step` stopping at a boundary) — the same convention as
+`boot-game`; `1` refused or a hard stop.
+
+**Safety across steps** (`StepGuard`, re-validated on **every** call, not just at start): the save
+class above; `watcher_running()`; the catalog's `never_select` and `forbidden_keys`;
+`EXIT TO DESKTOP`/`NO` on a quit modal; `PLAY SEASON GAME` refused outside `watch-game` mode; and
+the stop lock — a `stopped` session refuses `key`/`confirm`/`goto`/`sim-chunk` while still
+permitting `look`, `wait`, `write-ready` and `finish`, so an agent can see where it stopped and
+leave. A stopped or finished session is never reopened by a later call.
+
 ## 6. Safety rules
 
 - **Space** is only pressed through `confirm_on`, only on labels in the screen's `confirm_ok`, and, where the highlight can be read, only with the highlight on that label. **Arrows** are read from the selection where the frame shows one. A screen may declare `unreadable_selection: stop` (today only `GAME_PREGAME_READY`): there an unreadable selection is re-read once and then stops the run before the first arrow — the target's own box being readable is not enough — because a blind press lands the cursor on whatever row happens to be next (M-1000 finding 2 pressed 12 Downs onto a pregame hand-over's ADVANCED SETTINGS, one Space from the settings menu). Every other screen keeps the measured blind press, because some selected rows never OCR: `QUIT_CONFIRM`'s NO is absent from Windows OCR on most captured quit frames and one Down is the measured way onto YES (audit-cp M-1052, 2026-11-13).
 - **Roster cards and decisions** are never selected (`never_select`): Project Mu makes roster decisions through the save writer.
 - **Forbidden screens** (delete, and later online, store, sign-in) stop the run on sight. `forbidden_keys` (Q, E) are never pressed.
+- **A stepped run re-checks everything on every call.** `step-start` and every `step-do` re-validate the save class, a running watcher, `never_select`, `forbidden_keys`, the quit-modal refusals and the `PLAY SEASON GAME` mode gate **before** the action, keep a stop lock that refuses further input, and turn a non-safety stop into `handback.json` instead of pressing on (§5.3). Stepping changes when a press happens, never what may be pressed: `--auto` loops the same primitives, it does not widen them.
 - **Saves.** Only `CAREER-TUNE-*` saves are loaded, simmed or quit without JR, and never while `pipeline.watch_save` runs. A clone keeps the original's LeagueID, so the watcher would ingest it into the real franchise database. Two jobs drive a save outside that class, each only when told to: `catch-up` drives the real `CAREER-*` franchise, and only with the watcher running and under `CLAIM · Madden PC` (it refuses a watcher that isn't running, a TUNE clone, and a week that isn't CATCH_UP, and it allows exactly its own save's tile on CURRENT FRANCHISES for that run); **`sim-season --managed` (P7-00e, JR 2026-11-12)** accepts a `CAREER-MU*` managed save as an explicit second class, for the 2026–2033 CPU era's canonical `CAREER-MU2026`. The flag does not loosen the name rule — `CAREER-MU*` is refused without it, every other name is refused either way, and `CAREER-MUBASE` is refused even with it (hash-pinned, never simulated, P7-00a) — and it does not change the watcher rule (a managed run still needs `pipeline.watch_save` stopped; its weeks are ingested afterwards). It also lifts the TUNE-only quit guard for its own quit, because a managed save must quit to write its autosave and close the franchise for the league office; the lift applies only when the loaded franchise is the save's own tile (P7-00e F1). `clone-save`, `advance` and `watch-game` stay `CAREER-TUNE-*` only, and `clone-save` refuses a `CAREER-MU*` destination. **`boot-game` (P8-12)** takes `sim-season`'s two classes for the same reason and no other: it loads a save but never sims, quits or writes it, and it never starts a football play. **`boot-game --park-saves`** (§5.1) moves every other save into the sibling `Mu Saves Parked/<timestamp>/` for the run and moves it all back in a `finally`; **no other session starts a PC job while saves are parked** (the PC claim covers the machine), a killed run leaves them parked until `restore-saves`, and every saves-folder job (`launch` included) restores a leftover park at start-up. **`handback.json`** is the pilot's designed hand-back for `boot-game` (a timeout or an unrecognised screen): it leaves Madden exactly as it is and tells JR what to press next, where a stop would otherwise leave him to work out where the run gave up; once the park is back it also carries the park's restore.
 - **Asking first.** Every run asks JR before taking the PC, and says how long it takes. Quitting a non-TUNE franchise asks JR first.
 - **Starting a game belongs to two jobs.** `watch-game` starts one and kicks it off; it never calls a play: every control between the kickoff and the half's last snap is a supersim one, and the half's last snap is the only football key press (JR, 2026-11-12). Its `--to supersim` route also kicks off, then holds on the super-sim screen so a static mod-check segment is positioned rather than timed. `boot-game` (P8-12) also opens a game but **makes no football call at all**: its last key is the pivot's SELECT (or READY for `--to kickoff`), it never kicks off or calls a play, and on a timeout or an unknown screen it hands control back to JR (`handback.json`) instead of pressing on. `HUB_GAMEDAY` stays `ADVANCE WEEK` only; PLAY SEASON GAME is a per-run policy allowance in both jobs.
