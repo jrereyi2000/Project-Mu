@@ -760,6 +760,21 @@ independently (M-0999 H1) and routed it to `audit-queue`; this is the second mea
   `down`/`up` cycle loses the previous run's evidence — copy the log before restarting (as this walk did for the
   post-restart lines).
 
+**JR's decisions on F1/F2, 2026-11-13** (recorded here so the builder and the auditor read the same words; nothing
+below is open):
+
+1. **F1 is fixed two-sided.** The trade talk must let JR say what he wants back: each asset carries `from`/`to`,
+   `gm_talk._legs` honours the direction, and the GM's counter may add or drop from either side (`edits()` already
+   knows how to drop the GM's non-core asset). The inbox trade form gets a receive side.
+2. **"Talk to their GM" sends the first offer.** `gm_talk.start` uses `body["assets"]` to open the negotiation
+   (one POST, one model call) instead of opening an empty talk, and the thread's Make-offer form seeds from the last
+   package.
+3. **The offer form becomes the `#debug` card's shape** — a two-column checklist of both teams' players and picks with
+   the why-not reasons, not the free-text id boxes. JR's own surplus may be shown as the card shows it; the GM's
+   surplus never is.
+4. **F2 is 65.** `ROSTER_MAX_IN_SEASON` becomes `65`, the game's own limit and `transactions_engine.ROSTER_LIMIT`,
+   not 53.
+
 ### 10.8 Fixture writes, teardown and isolation
 
 **Bring-up and the restart** (the recipe is `docs/reference/P8_SCRATCH_FRANCHISE.md`):
