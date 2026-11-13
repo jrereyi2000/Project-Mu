@@ -421,7 +421,7 @@ The earlier walk's `RAN_OUT` after one answer was that fixture's room going quie
 | Step | Calls | In / out | Recorded in |
 |---|---|---|---|
 | `schedule_week(cur, 2026, 1)` narrowed to CAR's game 8 → conference **65** | 4 (3 reporters + 1 validation retry) | 141,551 / 507 | `press_conferences.calls` only (see below) |
-| the **No comment** answer's next round (2 reporters polled, 2 retries) | 4 | 141,718 / 582 | `llm_usage` 344–347, `source = press` |
+| the **No comment** answer's next round | 4 | 141,718 / 582 | `llm_usage` 344–347, `source = press` |
 | the **approve** verdicts | 3 | 1,430 / 318 | `llm_usage` 348–350, `source = press` |
 | **total** | **11** | **284,699 / 1,407** | `gemini-3.8-flash`, conference 65 reads `calls = 11` |
 
@@ -481,8 +481,9 @@ did not surface for that call); the call's effect was read back instead — `GET
    `True, True` in `server/press_api.py:110` at `2063143b`.
 2. **T3 reproduced on the current build** (§3.3): a published presser leaves the Command Center, 0 `.gc-podium`
    after Close and after reload. The design fix is JR's (`PRESSER_HISTORY_PLAN`).
-3. Low, for the record: the answer round polled 2 reporters and made 4 calls (two were validation retries), so a
-   "one more round" is up to 4 press calls, not 2; and the round after a **No comment** is the cheapest way to keep a
+3. Low, for the record: a continuation round after an answer cost **4** press calls here, with three reporters in the
+   room (`llm_usage` 344–347), and `MAX_ROUND_CALLS = 6` (`newsroom/press_room.py:56`) caps one round — so budget 4–6
+   calls per extra round, not 1; and the round after a **No comment** is the cheapest way to keep a
    room alive — no coach call is made for a no-comment answer (`_answer_user`, `:917`).
 
 ### 9.5 P8-10 was not advanced (no model spend allowed)
