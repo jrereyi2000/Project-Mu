@@ -116,14 +116,32 @@ def user_team_ids(cur) -> set:
         return set()
 
 
-def patience_terms(cur, *, views=None, skipped=None) -> dict:
-    """{team_id: {hot_seat_line_scale, min_tenure_delta}} for CPU teams with a reviewed owner.
+def patience_terms(cur, *, views=None, skipped=None, log=None, warnings=None) -> dict:
+    """{team_id: {hot_seat_line_scale, min_tenure_delta}} for CPU teams with a reviewed owner; never raising.
 
-    `skipped` threads owner_context.owner_views' skip list, so a reviewed-but-malformed profile leaves a trace
-    through the hot seats without changing their fail-soft/fail-loud behaviour (audit N1 of 7e4be81): an
-    unparseable file still raises from load_profiles exactly as before."""
+    JR's Godfather Q2 (M-1364/1365, fail soft with a logged warning): a malformed owner profile — a JSON parse
+    error in load_profiles, which empties every team's view, or a reviewed file that fails to build, which drops
+    only its own team — never raises out of a hot seat. The read fails to `{}` (or drops that team) and is logged
+    through `log` and appended to `warnings`; drafts stay silent and off-mode is unchanged (audit N1 of 7e4be81)."""
     from engines import owner_policy as op
-    by_team = team_owner_views(cur, exclude=user_team_ids(cur), views=views, skipped=skipped)
+    local = skipped if skipped is not None else []
+    try:
+        by_team = team_owner_views(cur, exclude=user_team_ids(cur), views=views, skipped=local)
+    except Exception as exc:  # noqa: BLE001 - an owner read never fails a hot seat
+        note = (f"owner patience terms unread ({type(exc).__name__}: {exc}); no owner term moves")
+        if warnings is not None:
+            warnings.append(note)
+        if log:
+            log(f"  {note}")
+        return {}
+    for team_or_file, kind, reason in local:
+        if kind != "malformed":
+            continue
+        note = f"owner patience terms: profile {team_or_file} skipped ({reason}); that owner is neutral"
+        if warnings is not None:
+            warnings.append(note)
+        if log:
+            log(f"  {note}")
     return {tid: op.patience(v) for tid, v in by_team.items()}
 
 

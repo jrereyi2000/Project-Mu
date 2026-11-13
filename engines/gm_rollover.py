@@ -417,14 +417,17 @@ def fill_vacant_gms(cur, season, llm=None, log=print):
     return out
 
 
-def _owner_state(cur, season, state, rep):
+def _owner_state(cur, season, state, rep, log=print):
     """The `owner_patience` overlay on the hot-seat rows (active: the owner's terms; shadow: record the comparison;
-    off: unchanged)."""
+    off: unchanged). A malformed owner profile fails soft with a logged warning (JR's Godfather Q2); `log` surfaces it."""
     from engines import owner_context as oc
     mode = oc.feature_mode(cur, "owner_patience")
     if mode == "off":
         return state
-    terms = oc.patience_terms(cur)
+    terms_warnings = []
+    terms = oc.patience_terms(cur, log=log, warnings=terms_warnings)
+    if terms_warnings:
+        rep["warnings"] = terms_warnings
     owned = [dict(r, owner=terms[r["team_id"]]) if r["team_id"] in terms and not r.get("user_controlled")
              else r for r in state["hot_seat_rows"]]
     rep["owner_mode"] = mode
@@ -550,7 +553,7 @@ def hot_seat_only(cur, season, llm=None, log=print):
     if state["hot_seat_decided"]:
         rep["skipped"] = "already decided"
         return rep
-    state = _owner_state(cur, season, state, rep)
+    state = _owner_state(cur, season, state, rep, log)
     fired = _fire_hot_seat(cur, season, rollover_actions(state)["hot_seat"], rep, llm, log, vacate_only=True)
     rep["fired_team_ids"] = fired
     return rep
@@ -563,7 +566,7 @@ def rollover(cur, season, llm=None, log=print):
     prior = season - 1
     state = read_state(cur, season)
     rep = {"season": season, "fired": [], "team_rows": 0, "directions": 0, "fo_carried": 0, "picks": 0, "used": 0}
-    state = _owner_state(cur, season, state, rep)
+    state = _owner_state(cur, season, state, rep, log)
     acts = rollover_actions(state)
     cur.execute("""UPDATE gm_trade_proposals SET status = 'EXPIRED', status_reason = 'the offseason is over'
                    WHERE season = %s AND status IN ('PROPOSED', 'APPROVED')""", (prior,))

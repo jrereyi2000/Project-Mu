@@ -407,7 +407,10 @@ def run(cur, season, log=print):
     from engines import owner_context as oc
     rep = {"season": season, "fired": [], "decided": []}
     mode = oc.feature_mode(cur, "owner_patience")
-    terms = oc.patience_terms(cur) if mode != "off" else {}
+    terms_warnings = []
+    terms = oc.patience_terms(cur, log=log, warnings=terms_warnings) if mode != "off" else {}
+    if terms_warnings:
+        rep["warnings"] = terms_warnings
     if mode != "off":
         rep["owner_mode"] = mode
         if mode == "shadow":

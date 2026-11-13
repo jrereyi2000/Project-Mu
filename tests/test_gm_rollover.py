@@ -442,6 +442,35 @@ def test_a_failing_owner_read_does_not_abort_the_hire(monkeypatch):
     assert "ROLLBACK TO SAVEPOINT GM_OWNER_VIEW" in cur.statements      # and the failed read was contained
 
 
+def test_owner_state_fails_soft_when_the_owner_read_raises(monkeypatch):
+    """Godfather N1 + JR's Q2 (M-1364/1365, fail soft with a logged warning): `_owner_state`'s `patience_terms`
+    read never raises out of the GM hot seat in shadow or active — a malformed owner profile completes the
+    overlay with no terms and a warning on the report, and off-mode is untouched."""
+    from engines import owner_context as oc
+
+    state = {"hot_seat_rows": [gm_row(1)], "hot_seat_decided": False}
+
+    def boom(c, *, exclude=(), views=None, skipped=None):
+        raise ValueError("malformed owner profile file")
+
+    monkeypatch.setattr(oc, "team_owner_views", boom)
+    monkeypatch.setattr(oc, "user_team_ids", lambda cur: set())
+
+    for mode in ("shadow", "active"):
+        rep = {"season": 2037}
+        monkeypatch.setattr(oc, "feature_mode", lambda c, f: mode)
+        out = gr._owner_state(None, 2037, state, rep, log=lambda m: None)
+        assert out == state and out["hot_seat_rows"][0].get("owner") is None   # no terms, never raised
+        assert rep["warnings"] == ["owner patience terms unread (ValueError: malformed owner profile file); "
+                                   "no owner term moves"]
+
+    # off-mode never reads the owner at all.
+    rep = {"season": 2037}
+    monkeypatch.setattr(oc, "feature_mode", lambda c, f: "off")
+    out = gr._owner_state(None, 2037, state, rep, log=lambda m: None)
+    assert out == state and "warnings" not in rep and "owner_mode" not in rep
+
+
 def test_a_fired_gm_is_bought_out_from_the_firing_season():
     """M-0150 M1: the settle used the stored remaining_years (last rolled for the previous league year) and started
     the schedule in the firing season, so a 4-year deal paid 5 seasons."""

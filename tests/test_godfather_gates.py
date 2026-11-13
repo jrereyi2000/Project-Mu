@@ -411,23 +411,38 @@ def test_godfather_surfaces_a_reviewed_malformed_profile_as_a_warning(monkeypatc
     assert logged == ["  " + warnings[0]]
 
 
-def test_patience_terms_threads_the_skipped_trace_without_taking_fail_soft_or_loud(monkeypatch):
-    """N1 of 7e4be81: patience_terms accepts and threads the `skipped` list, so a reviewed-but-malformed profile
-    leaves a trace through the hot seats without changing their behaviour — drafts stay silent, an unparseable file
-    still raises from load_profiles exactly as before (JR's Q2 decides soft vs loud, untouched here)."""
+def test_patience_terms_fails_soft_and_threads_the_skipped_trace(monkeypatch):
+    """N1 of 7e4be81 + JR's Godfather Q2 (M-1364/1365, fail soft with a logged warning): patience_terms never
+    raises. A JSON-parse error in the owner read returns `{}` and logs a warning (no owner term moves); a
+    reviewed-but-malformed profile is dropped and logged through `skipped`; drafts stay silent. Off-mode is the
+    caller's concern and unchanged."""
     from engines import owner_context as octx
     conn = _godfather_db()
     cur = FakeCursor(conn)
 
+    # The whole owner read fails (an unparseable <TEAM>.json makes load_profiles raise): never raises, returns {}.
     def raising(cur, *, exclude=(), views=None, skipped=None):
         raise ValueError("malformed owner profile file")
 
-    skipped = []
     monkeypatch.setattr(octx, "team_owner_views", raising)
-    try:
-        octx.patience_terms(cur, skipped=skipped)      # the loud side is unchanged
-        raise AssertionError("an unparseable file must still raise (loud side untouched)")
-    except ValueError:
-        pass
-    assert skipped == []                               # nothing was silently swallowed
+    warnings, logged = [], []
+    terms = octx.patience_terms(cur, skipped=[], log=logged.append, warnings=warnings)
+    assert terms == {}
+    assert warnings == ["owner patience terms unread (ValueError: malformed owner profile file); "
+                        "no owner term moves"]
+    assert logged == ["  " + warnings[0]]
+
+    # A reviewed-but-malformed profile drops only its own team and is logged through the skipped list.
+    def skipped_view(cur, *, exclude=(), views=None, skipped=None):
+        skipped.append(("CLE", "malformed", "KeyError: 'trait_evidence'"))
+        skipped.append(("XXX", "draft", "ValueError: owner:XXX: only approved or edited profiles"))
+        return {}
+
+    monkeypatch.setattr(octx, "team_owner_views", skipped_view)
+    warnings, logged = [], []
+    terms = octx.patience_terms(cur, log=logged.append, warnings=warnings)   # no skipped list passed
+    assert terms == {}
+    assert warnings == ["owner patience terms: profile CLE skipped (KeyError: 'trait_evidence'); "
+                        "that owner is neutral"]
+    assert logged == ["  " + warnings[0]]
 

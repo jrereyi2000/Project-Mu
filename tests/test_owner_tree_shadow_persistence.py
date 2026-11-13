@@ -378,7 +378,7 @@ def run_hot_seat(monkeypatch, mode):
     monkeypatch.setattr(chs, "playoff_results", lambda c, s: {})
     monkeypatch.setattr(chs, "_vacate_gm_seat", lambda *a, **k: None)
     monkeypatch.setattr(octx, "feature_mode", lambda c, f: mode)
-    monkeypatch.setattr(octx, "patience_terms", lambda c: terms)
+    monkeypatch.setattr(octx, "patience_terms", lambda c, **_: terms)
     rep = chs.run(cur, SEASON, log=lambda m: None)
     return cur, rep
 
@@ -404,6 +404,30 @@ def test_the_hot_seat_persists_owner_shadow_without_changing_fired(monkeypatch):
     assert not any("owner_shadow" in json.loads(r[5]) for r in off_cur.rows)
     # `fired` is the stored column, not the added key: identical in both modes.
     assert [r[4] for r in shadow_cur.rows] == [r[4] for r in off_cur.rows]
+
+
+def test_hot_seat_fails_soft_when_the_owner_read_raises(monkeypatch):
+    """Godfather N1 + JR's Q2 (M-1364/1365, fail soft with a logged warning): `coach_hot_seat.run`'s
+    `patience_terms` read never raises out of the hot seat in shadow or active — a malformed owner profile
+    completes the run with no terms and a `warnings` line on the report; off-mode is untouched."""
+    def boom(c, *, views=None, skipped=None, log=None, warnings=None):
+        warnings.append("owner patience terms unread (ValueError: malformed owner profile file); "
+                        "no owner term moves")
+        return {}
+
+    rows = [coach_row(1, 1, start=SEASON - 1)]
+    cur = HotSeatCur()
+    monkeypatch.setattr(chs, "decided", lambda c, s: False)
+    monkeypatch.setattr(chs, "ready", lambda c, s: True)
+    monkeypatch.setattr(chs, "read_rows", lambda c, s: [dict(r) for r in rows])
+    monkeypatch.setattr(chs, "playoff_results", lambda c, s: {})
+    monkeypatch.setattr(chs, "_vacate_gm_seat", lambda *a, **k: None)
+    monkeypatch.setattr(octx, "feature_mode", lambda c, f: "shadow")
+    monkeypatch.setattr(octx, "patience_terms", boom)
+
+    rep = chs.run(cur, SEASON, log=lambda m: None)      # never raises
+    assert rep["warnings"] == ["owner patience terms unread (ValueError: malformed owner profile file); "
+                               "no owner term moves"]
 
 
 # -------------------------------------------------------------------------------------------------- GM rollover ---
@@ -447,7 +471,7 @@ def run_gm(monkeypatch, mode, *, path):
     monkeypatch.setattr(gr, "_hire_gm", lambda c, season, prior, abbr, tid, llm, **k: {"vacated": True, "tier": "X"})
     monkeypatch.setattr(gr, "_settle_gm_contract", lambda *a, **k: None)
     monkeypatch.setattr(octx, "feature_mode", lambda c, f: mode)
-    monkeypatch.setattr(octx, "patience_terms", lambda c: {t: op.patience(PATIENT) for t in (1, 2, 3, 4)})
+    monkeypatch.setattr(octx, "patience_terms", lambda c, **_: {t: op.patience(PATIENT) for t in (1, 2, 3, 4)})
     rep = gr.hot_seat_only(cur, SEASON + 1, log=lambda m: None) if path == "hot_seat_only" \
         else gr.rollover(cur, SEASON + 1, log=lambda m: None)
     return cur, rep
