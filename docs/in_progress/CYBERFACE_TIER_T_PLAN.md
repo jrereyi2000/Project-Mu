@@ -1,0 +1,283 @@
+# Project Mu: Tier T Cyberface Pipeline Plan
+
+**Status:** approved by JR (2026-11-13), as written; **U5 (off-Madden preview renders) added the same day at JR's request**; building, wave 1 of 3.
+**Builds on:** [`FACESCAN_PIPELINE_EXPLORATION.md`](../reference/FACESCAN_PIPELINE_EXPLORATION.md) §0/§2/§7 (Tier T = texture-only cyberface), [`CYBERFACE_TUTORIAL_REVIEW.md`](../reference/CYBERFACE_TUTORIAL_REVIEW.md) (the working method, from the tutorial's captions), `MOD_BUILDING.md` §3/§8 (harness, textures), `MOD_REVERSE_ENGINEERING.md` §5–§6 (MMC Editor's plugins), `MMC_MOD_SURVEY.md` §1/§4 (`AssetName`, face duplication).
+
+**Goal:** give every generated Mu player **his own face texture on a shipped Madden head**, without touching any geometry. One duplicate head asset per player, its colour texture replaced with a warp of that player's AI headshot, the base head's own eyes/lids/ears/lips and neck kept under a mask, baked to one 2048² PNG, imported through the harness, exported as one mod, and pointed at by `PLYR_ASSETNAME`. Seen at roster-card and broadcast distance, the player stops looking like a reused generic head. This is the cheap half of the idea and it is the half that does not need a mesh importer.
+
+**Delivers:**
+- `tools/mmc_harness/MmcHarness.cs` → new command `duplicate-face <project> <source-asset> <new-name>` (wraps MMC's Duplication plugin).
+- `headshots/facescan/` → `base_heads.py`, `match.py`, `warp.py`, `compose.py`, `cohort.py`, `manifest.py`.
+- `tools/facescan_build.py` → `python3 -m tools.facescan_build library|match|paint|build|check`.
+- `data/facescan/` (git-ignored) → base-head library, per-player job dirs, manifests, QA CSVs.
+- One `.fbmod` per cohort plus an edits file that sets `PLYR_ASSETNAME`.
+- `headshots/facescan/preview.py` + `review.html` → see the painted faces **without launching Madden**.
+
+**JR's answers (2026-11-13):** "Let's start with tier T" — texture-only, no mesh work, which fixes the scope below. The four questions in §8 are still open and carry recommendations.
+
+---
+
+## 0. Survey (code facts that set the scope)
+
+| # | Fact (file:line) | Consequence |
+|---|---|---|
+| S1 | Two real Madden 27 cyberface mods are in the repo: `PC_MODS/CYBERFACES/CyberfaceArchManning.fbmod` (6.29 MB, 18 payloads) and `CyberfaceDanteMoore.fbmod` (6.23 MB, 14 payloads). Read with `tools/fbmod_inspect.py` (headers only). | The per-face recipe is known, not guessed. |
+| S2 | Each mod is a **duplicate of a shipped player head**, not a new asset: asset names `FolesNick_11214` and `PounceyMike_10686`, folders `content/characters/player/players/f/folesnick_11214/…` and `…/p/pounceymike_10686/…`. | Duplicate-and-rename is the community's normal route on **27**, exactly as the video does on 25. The new asset keeps the **donor's** name with a new numeric suffix. |
+| S3 | A duplicate face carries: mesh ebx, `_strand_hair` + `_strandbind_hair` (+ `_strandbind_hair_helmeton`, + `_tipcolor`/`_rootcolor` ebx), a **MeshSet** res, 2–4 texture res (`_color`, `_normal`, and hair tip/root colour), 3 mesh chunks (~147 KB each stored), a colour chunk and a **normal chunk of 4.76 MB**, and a **merged `content/common/logic/bundlereftables/playerhead_brt`** res. | Hair ships inside the face asset; the geometry is copied, not authored; the bundle ref table is updated by the duplicate. **Tier T can drop the normal chunk** (no geometry change) and lands near **1.7 MB per face**. |
+| S4 | MMC Editor 1.1.0.7 for **Madden 27** ships `Plugins/DuplicationPlugin.dll` with `Duplicate Face`, **`Duplicate Player Face`**, `Duplicate Coach Face`, `windows/duplicatefacewindow.xaml` ("Cyberface Duplicator", "You must select the folder for the cyberface you want to duplicate"), and it names `playerhead_brt`/`coachhead_brt` itself. | The exact tool from the tutorial exists on 27. The only new harness surface Tier T needs is a wrapper around this one plugin. |
+| S5 | `tools/mmc_harness/README.md` — commands today: `info`, `find`, `export-res`, `export-texture`, `import-texture`, `ebx-dump`, `ebx-clone`, `ebx-set`, `ebx-set-batch`, `import-legacy`, `export-legacy`, `export-mod`. The harness already boots `PluginManager` and loads `TexturePlugin.dll` in-process. | Texture import/export, asset search and mod export are already there; **`duplicate-face` is the only missing capability**. No mesh work is needed for Tier T. |
+| S6 | `pipeline/teleport_appearance.py:21` documents `PLYR_ASSETNAME` as `'LastFirst_<pgid>'` for real players, `'LastFirst_<pgid>_<n>'` for Madden-generated ones, and `asset_name()` (`:105-108`) builds exactly that string. `pipeline/save_reader/pc_save_reader.mjs:461` reads it. | **The save half already exists.** Setting a custom face is a `save_writer` `set` of one string on one player row. The asset name convention matches the mods' own (`FolesNick_11214`). |
+| S7 | `headshots/local/` (SDXL/Flux backends), `headshots/rookie_headshots.py`, `headshots/process_headshots.py`; GPU queue in `engines/gpu_queue/`. | The input photos exist for every generated player, front view, even light, no background. |
+| S8 | `headshots/portrait_converter/` + `tools/coach_portrait_pack.py` write 512²/1024² DDS; `import-texture` re-encodes PNG→the texture's own format through `dxtex.dll`. | We never hand-write DDS: paint a PNG at 2048² and let the harness encode. |
+| S9 | `tests/test_mmc_harness.py`, `tests/test_mod_builder.py` drive a fake harness; `tests/conftest.py` blocks live databases. | New command is testable without Windows. |
+| S10 | Game is on the PC behind `p4-06-watch`'s claim (`AGENT_CONVERSATION.md`, M-1429 note: Madden running). MMC Editor's window takes over the PC. | The one PC spike is scheduled, not opportunistic. |
+
+---
+
+## 1. Scope
+
+**In:**
+- A **base-head library**: every shipped player head that is a face scan, with its `_color` texture and metadata (tone, hair, folder, asset name), built once.
+- **Matching** a Mu player's AI headshot to a base head (skin tone, then shape/identity similarity, then hair compatibility).
+- **2D texture authoring**: warp the headshot onto the base head's colour-texture layout, composite under a **keep-mask** (the base's own eyes/lids, ears, lips, and the neck/collar band), at 2048².
+- **Duplication** of the base head into a per-player asset with the asset name that goes into the save.
+- **Build + install**: one `.fbmod` per cohort into the `Mu Test` pack, and an edits file setting `PLYR_ASSETNAME` per player.
+- **Check**: a pilot screenshot per player plus an ArcFace cosine between the headshot and the in-game face; a CSV JR can read.
+- **Preview off-Madden**: a front / three-quarter / side render of each painted head on the real base mesh, headless, plus one `review.html` per cohort. JR can judge a face without applying a mod or launching the game.
+
+**Out (non-goals):**
+- **No geometry change.** No sculpt, no mesh import, no `import-mesh` command, no Blender. That is Tier M and stays in `FACESCAN_PIPELINE_EXPLORATION.md`.
+- **No hair replacement.** The duplicate inherits the base head's hair meshes; base selection prefers a compatible hairstyle (§2.3).
+- **No normal map.** The base's normal stays; we do not ship one (S3).
+- **No portrait work.** Portraits are a separate bank (`PORTRAIT_AGING_EXPLORATION.md`).
+- **No league-wide run** before the first cohort passes in game.
+- **No coach faces in this plan.** `Duplicate Coach Face` exists (S4) and the same pipeline should reach coaches for a small extra step, but nothing here depends on it; it belongs to a follow-up once players work.
+
+---
+
+## 2. Design
+
+### 2.1 Base-head library (`headshots/facescan/base_heads.py`)
+
+`build_library(out_dir, patterns=("playerhead",), limit=None)`:
+
+- Enumerate candidate head folders with the harness `find` over `content/characters/player/players/*/` (a face scan is a head folder with a `_color` texture res and a `_mesh` ebx; S2/S3).
+- For each, `export-texture <asset>_color <out>/<asset>/color.png` (S5) and record: asset name, folder, letter, tone digit if the name carries one, hair/facial-hair codes from the name, pixel size and format of the texture, whether a `_normal` exists.
+- Write `data/facescan/base_heads/index.json` (one row per head) and one PNG per head. Idempotent: an existing PNG is not re-exported unless `--refresh`.
+- `library.count()` returns the pool size — **the number that decides Tier T's quality ceiling**, and the first thing the spike measures.
+- If the spike exports a base head's **mesh** (`MeshSet` → FBX; the duplicate's geometry is the base's own, unchanged), the library records `mesh.fbx` beside the PNG. Previews (2.8) need it; nothing else does.
+
+This is a **one-time, PC-side** job (dozens-to-hundreds of `export-texture` calls, 15–45 s each; S5), run once and cached. It is not part of a per-player loop.
+
+### 2.2 Face features in UV space (`base_heads.canonical_landmarks()`)
+
+The painter needs to know **where the eyes, nose, mouth and ears sit in the base head's colour texture**. Two cases:
+
+- **Shared UV layout** (expected): every EA head uses one head template, so one canonical landmark set in UV space serves all bases. Established by exporting 3–5 heads and comparing feature positions (spike S2).
+- **Per-head layouts** (fallback): detect features per texture with a landmark detector trained on faces (the UV texture *is* a face image) and store per head.
+
+`canonical_landmarks()` returns a 68- or 478-point set in UV pixels at 2048². `data/facescan/base_heads/<asset>/landmarks.json`.
+
+### 2.3 Matching (`headshots/facescan/match.py`)
+
+`choose_base(player, headshot_path, library) -> BaseChoice` where `BaseChoice = {asset, score, reasons}`:
+
+1. **Skin tone first.** The head texture covers the head and neck; the body comes from `CharacterVisuals.skinTone` (1–8). Rank candidates by tone distance, and never cross a tone bucket (S1 of `teleport_appearance.py` shows 1–7 head tones map 1:1 onto body `skinTone`).
+2. **Shape/identity second.** Embedding cosine between the headshot and each candidate's `_color` texture, using the same ArcFace-family model as the QA gate. A UV texture is not a photo, so the comparison is done on a **frontal crop of the texture** at the canonical landmark positions (`2.2`), not on the raw UV sheet. If the correlation proves weak on the first cohort, the fallback is a **render** of the head at the front view in Blender — a one-time cost per base, still offline, but it drags Blender into Tier T and is avoided unless needed.
+3. **Hair compatibility third.** Reject bases whose hair/facial-hair codes contradict the headshot's (no beard base for a clean-shaven player), because hair geometry is inherited (S3).
+
+Deterministic tie-break on asset name so a re-run picks the same base. Every choice is logged with its score and reasons so a bad match can be found in the CSV.
+
+### 2.4 Painting (`headshots/facescan/warp.py`, `compose.py`)
+
+For one player, in **2D only**:
+
+1. Detect 68/478 landmarks on the player's headshot.
+2. Warp the headshot's face region onto the base texture's canonical landmarks with a piecewise-affine or thin-plate-spline warp (`warp.py`, pure numpy + OpenCV).
+3. **Keep-mask** (`compose.mask(base)`) covers the base's own **eyes and lids, ears, mouth corners and lips**, and the **neck/collar band**. Inside the mask the base texture wins; outside it the warped photo wins. The eyelid region is non-negotiable: the tutorial's author keeps it because a painted-open eye breaks the blink (`CYBERFACE_TUTORIAL_REVIEW.md` §3.1 row 8).
+4. **Tone match** the warped photo to the base's own skin around the mask edges (mean/σ matching in Lab) so the neck seam and the body tone do not fight.
+5. Resample the composite to **2048×2048** and save PNG (`gray`/`RGBA` as the source is).
+6. Optional light inpaint where the warp folds (the sides and back of the head are never seen from the front; the base texture keeps them under the mask).
+
+The mask is the whole quality argument of Tier T: it is what makes a 2D warp land on a head instead of looking like a decal. It is authored **once per canonical layout**, and reviewed by eye on the 12-player cohort.
+
+### 2.5 Duplication (`tools/mmc_harness/MmcHarness.cs`)
+
+New command:
+
+```
+duplicate-face <project> <source-asset> <new-name>
+```
+
+- Loads the project, finds the source head folder (`content/characters/player/players/<letter>/<source>/`), calls the Duplication plugin's face path with the new name, saves the `.fbproject`.
+- Returns JSON `{ok, source, new_asset, folder, resources: [{type, name}], brt_updated}` so the build can verify the duplicate carries a `_color` texture res, a MeshSet, the mesh chunks and a merged `playerhead_brt` (S3).
+- If the plugin's face path cannot run headless (it is a WPF window over a tool class, S4), the command fails with a clear error and **the fallback is the window**: the pilot drives MMC Editor for the cohort (12 faces, ~2 min each) while the command is written. The command is still the design; the window is the escape hatch (R2).
+
+Then the existing `import-texture` writes the new colour PNG over the duplicate's `_color` res, and `export-mod` writes the mod (S5).
+
+### 2.6 Build and install (`tools/facescan_build.py`)
+
+```
+python3 -m tools.facescan_build library   [--limit N] [--refresh]      # one-time, PC
+python3 -m tools.facescan_build match     --cohort FILE [--json OUT]   # offline
+python3 -m tools.facescan_build paint     --cohort FILE [--limit N]    # offline, per player
+python3 -m tools.facescan_build build     --cohort FILE --title T      # PC: duplicate + import + export
+python3 -m tools.facescan_build install   --mod PATH                   # Mu Test pack (asks JR)
+python3 -m tools.facescan_build save      --cohort FILE --saves DIR --save CAREER-TUNE-<x> [--dry-run]
+python3 -m tools.facescan_build check     --cohort FILE [--in-game DIR]
+```
+
+- `build` processes one player at a time through **one** `.fbproject`: duplicate → import the painted PNG → collect the asset name; then one `export-mod` for the cohort. A failed player is reported and skipped, never silently dropped.
+- `data/facescan/cohorts/<name>.json` is the input: `{"save": "CAREER-TUNE-...", "players": [{"player_id", "name", "headshot", "base_asset", "asset_name"}]}`.
+- `manifest.json` per cohort records every player, base, asset name, PNG hash, mod path, and the resource list read back.
+- `save` writes `PLYR_ASSETNAME` through the existing `save_writer` `set` path (S6) and reads it back; `--dry-run` prints the plan. It refuses any save that is not `CAREER-TUNE-*` (`TUNING_LEAGUE.md`).
+- The asset name is `asset_name(last, first, pgid)` (`teleport_appearance.py:105`) — the same `LastFirst_<n>` shape as the mods (S2) — and must equal the duplicate's own folder name; `build` asserts that.
+
+### 2.7 Check (`check`)
+
+Per player: crop the face from the in-game roster screenshot (pilot or JR), and score ArcFace cosine against the source headshot. Output `data/facescan/cohorts/<name>/qa.csv` with `player, base, cosine, note`. Pass line for the first cohort: **no cosine collapse** (every face ≥ 0.35, the same order as the portrait work) **and** JR's eye on 12 thumbnails. The gate is a human read; the cosine only catches the failures nobody looks at.
+
+### 2.8 Off-Madden preview (`headshots/facescan/preview.py`)
+
+Three things JR can look at, cheapest first. Only the third needs Madden.
+
+1. **The painted texture** — the 2048² PNG, flat and on the UV sheet. Catches tone, a bad keep-mask, and seams. Free: the paint stage already writes it.
+2. **A render on the real head** — the base head's own mesh (exported once per base in the spike, `2.1`) with the painted texture on it, from front / three-quarter / side at 1024². Headless, batched: `blender -b -P preview_render.py -- <mesh.fbx> <color.png> <out.png>` (Blender is the renderer only; it never touches the FBX we import into the game). This is where Blender earns its install — not on exports, which the harness owns, but as an unattended renderer for 12 or 400 previews.
+3. **In game** — minutes per look once the pack is applied, and the only thing that shows the real material, the LOD fallback and the animation. It stays the pass/fail (§2.7).
+
+`preview` writes `data/facescan/cohorts/<name>/review.html`: one row per player with his headshot, his painted texture, the three renders, and later his in-game shot. Self-contained (images beside it, no server): open it with `file://`. It is a review surface, not a product page, and nothing in `server/` changes.
+
+**A render is not evidence.** Madden's material and lighting differ from Blender's, so a render can flatter a bad warp or damn a good one. Previews triage; the in-game screenshot accepts (§3 R9).
+
+---
+
+## 3. Risks and unknowns
+
+| # | Risk or unknown | How we find out | If it goes wrong |
+|---|---|---|---|
+| R1 | The Duplication plugin's **face** path may need the WPF window and cannot run headless (S4). | Spike S1: run the window once, then try the wrapper against the same inputs. | Drive the window with the pilot for the cohort; write the command later. Tier T survives either way, at ~2 min/face. |
+| R2 | The head **UV layout may differ per base**, so the keep-mask is per head. | Spike S2: export 3–5 heads' `_color`, compare feature positions. | Author masks per base automatically (landmark detection on the texture); more engineering, same design. |
+| R3 | **Tone/neck seam**: the colour texture covers the head and part of the neck; the body tone comes from `CharacterVisuals.skinTone`. | Spike S2: look at a base texture's lower band; check the seam in game on the cohort. | Match tone first (§2.3) and keep the base's neck band under the mask. |
+| R4 | **Hair is inherited** from the base; a mismatch is the most visible failure. | Cohort review; count how many of 12 need a different base. | Add hair replacement as a separate later plan (the asset carries `_strand_hair`; the tutorial's author explicitly does not touch it). |
+| R5 | The 2D warp may look flat on a 3D head (cheeks/nose shading read wrong). | Cohort review in game, not on the texture. | Falls back to a narrower claim (front-facing screens only) or to Tier M. |
+| R6 | `PLYR_ASSETNAME` may not be the field the **player** model reads (the coach analogue is proven; S6 documents the player string but the *lookup* was never checked). | Spike S3: set one player's name to a duplicated asset on a clone and look. | Already the plan's first in-game test; if the model ignores it, try `GenericHeadAssetName`/`PLYR_GENERICHEAD` or the visual's own field. |
+| R7 | Mod size and load order: ~1.7 MB per face, one BRT merge per face. | Measured on the first 12 (S3 numbers). | Fine to 400 (~700 MB); revisit before a 2,847 build. |
+| R8 | MMC Editor's window takes the PC, and `p4-06-watch` currently holds it with Madden running. | Schedule with JR; one session. | Wait, or do all offline work first (matching, painting, tests). |
+| R9 | **Preview renders can mislead**: Blender's material and light are not Madden's. | Compare the 12 renders against the 12 in-game shots and record where they disagree. | The gate stays in game; the render is demoted to triage and the review sheet says so. |
+| R10 | The base **mesh** export is GUI-only (no harness command), so previews depend on the spike doing it. | Spike S1 exports 3–5 base meshes into the library. | Previews fall back to texture-only (level 1) until a mesh command exists. |
+
+**Spike first:** **S1+S2+S3 in one PC session** (2–3 h, JR present for the MMC window): duplicate one player face in the window, confirm what the duplicate contains; export 3–5 base `_color` textures and compare their feature layout; import one painted PNG and export one mod; set one clone's `PLYR_ASSETNAME` and look at the player. That session decides R1, R2, R4 and R6 at once, and every unit below is written to survive either answer.
+
+---
+
+## 4. Tests (synthetic, no live DB)
+
+- `tests/test_facescan_base_heads.py` → library row parsing (folder naming, tone/hair codes), idempotent export, dry-run prints without writing.
+- `tests/test_facescan_match.py` → tone bucket is never crossed; deterministic tie-break; hair incompatibility rejects a base; a missing headshot is an error, not a crash.
+- `tests/test_facescan_warp.py` → a synthetic "base texture" with known feature squares and a synthetic photo: the keep-mask preserves the marked regions exactly, the warp moves the nose to the canonical point, the output is 2048×2048 PNG.
+- `tests/test_facescan_build.py` → fake harness: one duplicate + one import + one export recorded in the manifest; a player whose import fails is reported and skipped; asset name equals the folder name; save edits contain exactly one `PLYR_ASSETNAME` per player.
+- `tests/test_facescan_preview.py` → the review sheet is written with one row per player and every expected image path; a missing render is reported, not a crash; `preview` refuses a cohort with no painted PNGs.
+- `tests/test_mmc_harness.py` (extend) → `duplicate-face` argument parsing and its JSON contract against a fake exe.
+
+Run with `pytest -m "not integration" tests/test_facescan_*.py tests/test_mmc_harness.py`. Nothing here touches a PC, a live database or a save.
+
+---
+
+## 5. Work breakdown
+
+Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this plan, `CLAUDE.md`.
+
+### U1: `duplicate-face` harness command
+
+- **Owns:** `tools/mmc_harness/MmcHarness.cs`, `tools/mmc_harness/README.md`, `tests/test_mmc_harness.py`
+- **Reads:** `MOD_REVERSE_ENGINEERING.md` §5, `MOD_BUILDING.md` §3, S1–S4 of this plan, the spike's transcript
+- **Depends on:** spike S1 (its answer decides headless vs window)
+- **Done when:** `MmcHarness duplicate-face <project> <source> <name>` returns the duplicate's resource list, including the `_color` res and the merged `playerhead_brt`; the new folder name equals `<name>` lowercased.
+- **Verify:** `bash tools/mmc_harness/build.sh` then one live call on a throwaway project; `pytest -m "not integration" tests/test_mmc_harness.py`
+
+### U2: base-head library and matching
+
+- **Owns:** `headshots/facescan/__init__.py`, `base_heads.py`, `match.py`, `tests/test_facescan_base_heads.py`, `tests/test_facescan_match.py`
+- **Reads:** S2/S3 (assets in the two mods), `teleport_appearance.py` (tone semantics), `headshots/local/backends.py`
+- **Depends on:** none (offline; the library export is a two-line harness call)
+- **Done when:** `python3 -m tools.facescan_build library --limit 5` writes an index of 5 heads; `match` gives one deterministic choice per player with reasons.
+- **Verify:** `pytest -m "not integration" tests/test_facescan_base_heads.py tests/test_facescan_match.py`
+
+### U3: painting (warp, keep-mask, compose)
+
+- **Owns:** `headshots/facescan/warp.py`, `compose.py`, `tests/test_facescan_warp.py`
+- **Reads:** §2.2/§2.4, `CYBERFACE_TUTORIAL_REVIEW.md` §3.1 row 8 (eyelid rule), `headshots/process_headshots.py`
+- **Depends on:** none (a synthetic base texture is the fixture)
+- **Done when:** a 2048² PNG per job, the masked regions byte-identical to the base, and a side-by-side preview written for review.
+- **Verify:** `pytest -m "not integration" tests/test_facescan_warp.py`
+
+### U4: the build runner, manifest and QA
+
+- **Owns:** `tools/facescan_build.py`, `headshots/facescan/cohort.py`, `headshots/facescan/manifest.py`, `tests/test_facescan_build.py`
+- **Reads:** U1's JSON contract, U2/U3 interfaces, `tools/mod_builder/` (install, check), `pipeline/save_reader/save_writer.mjs` usage
+- **Depends on:** U1, U2, U3
+- **Done when:** `paint|build|install|save|check` run a 12-player cohort end to end on a fake harness, then once for real; the manifest lists every asset and the QA CSV scores every face.
+- **Verify:** `pytest -m "not integration" tests/test_facescan_build.py`, then `python3 -m tools.facescan_build build --cohort data/facescan/cohorts/pilot12.json --dry-run`
+
+### U5: preview renders and the review sheet
+
+- **Owns:** `headshots/facescan/preview.py`, `tests/test_facescan_preview.py`, and the `preview` subcommand wiring in `tools/facescan_build.py`
+- **Reads:** §2.8, U2's library index (`base_heads/index.json`, `mesh.fbx`), U3's painted PNGs, U4's manifest
+- **Depends on:** U2, U3, U4 (it adds a subcommand to U4's CLI), plus the base-mesh export from spike S1
+- **Done when:** `python3 -m tools.facescan_build preview --cohort FILE` renders front/three-quarter/side per player headless and writes `review.html`; a missing mesh or render is reported per player, not fatal.
+- **Verify:** `pytest -m "not integration" tests/test_facescan_preview.py`, then one 3-player run that leaves 9 PNGs and an openable `review.html`.
+
+---
+
+## 6. Waves
+
+| Wave | Units | Needs merged first | Why together |
+|---|---|---|---|
+| 0 | spike S1+S2+S3 (JR + a session on the PC) | — | decides R1/R2/R4/R6/R10 before any code |
+| 1 | U1, U2, U3 | — | no shared files: harness C#, library/matching, painting. **U2 and U3 do not need the spike and start now**; U1 waits for S1's answer. |
+| 2 | U4 | U1, U2, U3 | glues the three, needs their exact contracts |
+| 3 | U5 | U4 | adds a subcommand to U4's CLI, so it cannot share the wave |
+
+**File ownership check:**
+
+| File | Unit |
+|---|---|
+| `headshots/facescan/__init__.py`, `base_heads.py`, `match.py` | U2 |
+| `headshots/facescan/warp.py`, `compose.py` | U3 |
+| `headshots/facescan/cohort.py`, `manifest.py` | U4 |
+| `tools/facescan_build.py` | U4 |
+| `tools/mmc_harness/MmcHarness.cs`, `README.md` | U1 |
+| `tests/test_facescan_base_heads.py`, `test_facescan_match.py` | U2 |
+| `tests/test_facescan_warp.py` | U3 |
+| `tests/test_facescan_build.py` | U4 |
+| `tests/test_facescan_preview.py` | U5 |
+| `tests/test_mmc_harness.py` | U1 |
+
+---
+
+## 7. Spec changes when built
+
+- New §: the facescan Tier T pipeline (library, matching, painting, duplication, build, save write, QA), with the base-head library as a cached artifact.
+- `PROJECT_SPEC.md` repository layout: `headshots/facescan/`, `tools/facescan_build.py`, `data/facescan/` (git-ignored).
+- New §: the off-Madden preview (three levels, why a render is not evidence, the `review.html` surface).
+- `MOD_BUILDING.md` §3: the new `duplicate-face` command and its limits.
+- `docs/reference/MOD_REVERSE_ENGINEERING.md` §5: the Duplication plugin's face path, now proven.
+- `FACESCAN_PIPELINE_EXPLORATION.md` §2 stage 6/7: Tier T's real route, replacing "window-only, unknown field".
+
+---
+
+## 8. Decisions for JR
+
+| # | Question | Recommendation |
+|---|---|---|
+| Q1 | **Cohort for the first in-game check:** 12 hand-picked generated players on one `CAREER-TUNE-*` clone, or a whole rookie class? | **12.** It fits one mod, one save write and one screenshot pass, and it is enough to judge the warp, the mask and the tone seam. A class is 300–500 faces and months of iterating on a bad design. |
+| Q2 | **Hair:** inherit the base head's hair and pick bases to suit, or plan hair replacement now? | **Inherit.** Hair is separate ebx inside the asset (S3); replacing it is a second problem, and the tutorial's own author refuses to touch it. Pick bases with a compatible hairstyle and accept "same haircut, different face" for now. |
+| Q3 | **Base choice:** nearest by face similarity once the library exists, or skin tone + build only, with JR picking the 12 by eye? | **JR picks the 12 by eye, and the matcher runs beside him to be scored against his choices.** That gives us a labelled first cohort for free and stops a bad matcher choosing a whole class. |
+| Q4 | **Normal map:** keep the base's (no geometry change, ~1.7 MB/face) or ship a re-baked one? | **Keep the base's.** Tier T does not move a vertex, so the normal still matches the mesh; the 4.8 MB normal in the shipped mods (S3) exists because their sculpt changed the shape. |
+
+---
+
+## 9. Build log
+
+| Unit | Wave | Branch | Worktree | Result | Merge |
+|---|---|---|---|---|---|
