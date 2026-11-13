@@ -564,3 +564,50 @@ def test_shadow_records_the_sensitivities_without_changing_a_decision():
     assert sh_score["policy_explanation"]["adjusted_utility"] == act_score["utility"]
     assert act_score["utility"] < act_score["base_utility"]          # the sensitivities lower an active score
     assert "facility_persona" in act_score and act_score["facility_penalty"] == pytest.approx(-0.05)
+
+
+def test_shadow_trace_records_a_q2_refusal_as_the_shadow_reason():
+    """Audit M-1262 F3: a shadow REJECT must say the counterfactual was a Q2 refusal, not a bar miss."""
+    star = player(ovr=85, age=26)
+    bad = facility_team(0.0, **{k: "F-" for k in rce.CATEGORIES})       # composite 0.0 -> grade F-
+    good = facility_team(0.95)
+    view, inp = active(9, ())
+    shadow_policy = dict(inp["policy"], mode="shadow")
+    trace = {}
+    o = offer(star, team_id=30, mult=2.0)
+    status, _ = acceptance({"offer": o, "team": bad, "market": MARKET}, star, False, persona=view,
+                           contract_context=inp["context"], policy=shadow_policy, trace=trace)
+    # a shadow policy never turns the offer down itself; the recorded alternative is the refusal
+    assert status != "REJECT" or trace.get("refusal") is None
+    assert trace["shadow"]["status"] == "REJECT"
+    assert trace["shadow"]["refusal"] == "facility_f_high_ego"
+    assert trace["shadow"]["facility_sensitivity"]["refusal"] is True
+    # a shadow alternative that fails on the bar records no refusal key at all
+    plain = {}
+    acceptance({"offer": offer(star, team_id=31, mult=0.2), "team": good, "market": MARKET}, star, False,
+               persona=view, contract_context=inp["context"], policy=shadow_policy, trace=plain)
+    assert "refusal" not in plain["shadow"]
+
+
+def test_veteran_shift_is_measured_between_the_two_composites_not_the_stored_score():
+    """Audit M-1262 F4: a stored score that disagrees with the grades (a partial card, or F1's own 0.006) must not
+    move the veteran shift; only the grades do."""
+    veteran = player(age=32)
+    _view, inp = active(5, ())
+    # grades all A+ but a stored composite telling a different story: the personalisation has nothing to add
+    team = facility_team(0.20, **{k: "A+" for k in rce.CATEGORIES})
+    u = score(veteran, team, inp["view"], inp["policy"], inp["context"])
+    assert u["facility_persona"] == pytest.approx(1.0) and u["facility_sensitivity"]["weights_personalised"] is True
+    assert u["utility"] == pytest.approx(u["base_utility"])             # no shift from a mismatched stored score
+    # a partial grades dict: family/travel equal, so the shift is the difference over the present categories only
+    partial = dict(NEUTRAL_TEAM, facility_score=0.75, facility_grades={"team_travel": "F-", "family_treatment": "A+"})
+    scores = fae.facility_grade_scores(partial["facility_grades"])
+    personal = fae.facility_composite(scores, fae.FACILITY_WEIGHTS_PERSONAL)
+    baseline = fae.facility_composite(scores, rce.FACILITY_WEIGHTS)
+    assert personal == pytest.approx(0.50) and baseline == pytest.approx(0.40)
+    up = score(veteran, partial, inp["view"], inp["policy"], inp["context"])
+    assert up["facility_persona"] == pytest.approx(personal)
+    assert up["utility"] == pytest.approx(up["base_utility"] + W_DEFAULT["team"] * fae.ORG_FACILITY_W
+                                          * (personal - baseline), abs=1e-4)
+    # and the wave mode still agrees: no facility key at all for a player without the persona view
+    assert "facility_sensitivity" not in score(veteran, partial)
