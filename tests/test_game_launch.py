@@ -54,13 +54,11 @@ class LaunchTest(unittest.TestCase):
         process_check.set_process_check_mock(lambda: False)
         self.addCleanup(process_check.set_process_check_mock, None)
         os.environ.pop("MMC_MOD_MANAGER_EXE", None)
-        # an exported MU_LAUNCH_TASK must not change the cmd.exe tests (audit-h5 F4)
-        os.environ.pop("MU_LAUNCH_TASK", None)
 
     def test_refuses_with_pending_moves(self):
         cur = FakeCursor(pending=2)
         out = gl.launch("car", 2036, 5, cur=cur)
-        self.assertEqual(set(out), {"pack", "command", "started", "refused", "game", "launch_task"})
+        self.assertEqual(set(out), {"pack", "command", "started", "refused", "game"})
         self.assertFalse(out["started"])
         self.assertIn("2 pending moves", out["refused"])
         self.assertIn("franchise_pending_moves", cur.executed[0][0])
@@ -93,71 +91,29 @@ class LaunchTest(unittest.TestCase):
             out = gl.launch("CAR", 2036, 5, dry_run=True, cur=FakeCursor())
         self.assertIn('"D:\\Tools\\MMCModManager.exe"', out["command"])
 
-    def test_launch_task_override_runs_the_scheduled_task(self):
-        """MU_LAUNCH_TASK: the manager runs elevated from Task Scheduler, so a pack switch raises no UAC prompt.
+    def test_a_retired_launch_task_is_not_a_route(self):
+        """audit-h5 F1, JR 2026-11-13: MU_LAUNCH_TASK is retired, so it cannot change the launch.
 
-        The task's own `-launch` pack is read back and must be the requested one; a pack that only
-        the task knows would be reported as applied while another was loaded (audit-h5 F1)."""
+        On the parent (`12c976b1`) this same call returned `schtasks /run /tn …` after reading the
+        task's XML, and a blank value still had its own branch; a set or blank value now leaves the
+        plain cmd.exe command for the game's own pack."""
         pack = mod_packs.choose(GAME).pack_name
-        with mock.patch.dict("os.environ", {"MU_LAUNCH_TASK": "Mu Madden Research Launch"}), \
-                mock.patch.object(gl, "task_xml", lambda task, run=None: (
-                        f'<Exec><Command>C:\\M\\MMCModManager.exe</Command>'
-                        f'<Arguments>-launch &quot;{pack}&quot;</Arguments></Exec>')):
-            out = gl.launch("CAR", None, None, dry_run=True, cur=FakeCursor())
+        for value in ("Mu Madden Research Launch", "   "):
+            with mock.patch.dict("os.environ", {"MU_LAUNCH_TASK": value}):
+                out = gl.launch("CAR", None, None, dry_run=True, cur=FakeCursor())
             self.assertIsNone(out["refused"])
-            self.assertEqual(out["command"], f'{gl.schtasks_exe()} /run /tn "Mu Madden Research Launch"')
-            self.assertEqual(out["launch_task"], {"name": "Mu Madden Research Launch", "pack": pack,
-                                                  "verified": True})
-            self.assertEqual(gl.command_text(gl.command("C:\\M\\MMCModManager.exe", pack)),
-                             f'{gl.schtasks_exe()} /run /tn "Mu Madden Research Launch"')
+            self.assertEqual(out["command"],
+                             f'{gl.cmd_exe()} /c start "" "C:\\Madden27Modding\\MMC\\MMCModManager.exe" '
+                             f'-launch "{pack}"')
+            self.assertNotIn("schtasks", out["command"])
+            self.assertNotIn("launch_task", out)
+            self.assertEqual(gl.command("C:\\M\\MMCModManager.exe", pack)[1:3], ["/c", "start"])
 
-    def test_launch_task_with_another_pack_is_refused(self):
-        """schtasks /run cannot pass a pack: a task saved with Mu Tune cannot launch the game's pack."""
-        requested = mod_packs.choose(GAME).pack_name
-        with mock.patch.dict("os.environ", {"MU_LAUNCH_TASK": "Mu Madden Research Launch"}), \
-                mock.patch.object(gl, "task_xml", lambda task, run=None: (
-                        '<Arguments>-launch "Mu Tune"</Arguments>')):
-            out = gl.launch("CAR", None, None, dry_run=True, cur=FakeCursor())
-        self.assertIn("launches 'Mu Tune'", out["refused"])
-        self.assertIn(repr(requested), out["refused"])
-        self.assertFalse(out["started"])
-        self.assertEqual(out["launch_task"], {"name": "Mu Madden Research Launch", "pack": "Mu Tune",
-                                              "verified": False})
-        self.run_mock.assert_not_called()
-
-    def test_launch_task_that_cannot_be_read_is_refused(self):
-        with mock.patch.dict("os.environ", {"MU_LAUNCH_TASK": "Mu Madden Research Launch"}), \
-                mock.patch.object(gl, "task_xml", lambda task, run=None: ""):
-            out = gl.launch("CAR", 2036, 5, cur=FakeCursor())
-        self.assertIn("cannot be read", out["refused"])
-        self.assertIsNone(out["launch_task"]["pack"])
-        self.assertFalse(out["launch_task"]["verified"])
-        self.run_mock.assert_not_called()
-        self.assertEqual(self.written, [])
-
-    def test_a_blank_launch_task_is_no_task(self):
-        """"   " used to reach `schtasks /run /tn "   "` (audit-h5 F4)."""
-        with mock.patch.dict("os.environ", {"MU_LAUNCH_TASK": "   "}):
-            out = gl.launch("CAR", 2036, 5, dry_run=True, cur=FakeCursor())
-        self.assertIsNone(out["launch_task"])
-        self.assertEqual(out["command"], f'{gl.cmd_exe()} /c start "" "C:\\Madden27Modding\\MMC\\MMCModManager.exe" '
-                                         f'-launch "{out["pack"]}"')
-
-    def test_task_pack_reads_the_tasks_own_launch_argument(self):
-        self.assertEqual(gl.task_pack("t", xml='<Arguments>-launch "Mu Tune"</Arguments>'), "Mu Tune")
-        self.assertEqual(gl.task_pack("t", xml='<Arguments>-launch &quot;Mu Tune&quot;</Arguments>'), "Mu Tune")
-        self.assertEqual(gl.task_pack("t", xml="<Arguments>nothing</Arguments>"), "")
-        # schtasks /xml writes UTF-16 on the Windows side. The suite guard keeps the real query out
-        # of tests, so this reaches the unguarded decoder (kept on the guard's `__wrapped__`).
-        import subprocess
-        decode = gl.task_xml.__wrapped__
-        res = subprocess.CompletedProcess([], 0, stdout=(
-            '<Arguments>-launch "Mu SNF Full BCA"</Arguments>').encode("utf-16-le"), stderr=b"")
-        text = decode("t", run=lambda *a, **k: res)
-        self.assertIn('-launch "Mu SNF Full BCA"', text)
-        self.assertEqual(gl.task_pack("t", xml=text), "Mu SNF Full BCA")
-        failed = subprocess.CompletedProcess([], 1, stdout=b"", stderr=b"no task")
-        self.assertEqual(decode("t", run=lambda *a, **k: failed), "")
+    def test_the_launch_task_machinery_is_gone(self):
+        """Nothing can read MU_LAUNCH_TASK or query a task's XML any more (audit-h5 F1)."""
+        for name in ("launch_task", "task_xml", "task_pack", "task_provenance", "task_record",
+                     "TaskPackError", "schtasks_exe"):
+            self.assertFalse(hasattr(gl, name), name)
 
     def test_real_launch_writes_pack_and_starts(self):
         out = gl.launch("CAR", 2036, 5, cur=FakeCursor())

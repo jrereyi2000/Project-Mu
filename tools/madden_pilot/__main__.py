@@ -517,6 +517,10 @@ def build_parser():
                    help=f"seconds for the game-start chain, GAMEDAY to the target (default {jobs.BOOT_GAME_TIMEOUT}); "
                         f"the budget caps every wait in the chain and --to kickoff needs at least "
                         f"{jobs.KICKOFF_MIN_TIMEOUT}s (the measured intro is about 61 s)")
+    s.add_argument("--launch-timeout", type=float, default=jobs.LAUNCH_TIMEOUT,
+                   help="seconds for the launch half (Madden's window and first menu, at least "
+                        f"{jobs.LAUNCH_MIN_TIMEOUT}); a pack the game is not running needs a copy of ModData "
+                        f"first, so allow ~10 minutes (default {jobs.LAUNCH_TIMEOUT})")
     s.add_argument("--park-saves", action="store_true",
                    help="move every save but this one (and its autosave) into the sibling 'Mu Saves Parked/"
                         "<timestamp>/' before launching, so CURRENT FRANCHISES has one save to load; always "
@@ -776,7 +780,8 @@ def _run(args, run_dir, catalog, fmt, out):
                   "madden_running": lambda: False, "manager_running": lambda: False}
         result = jobs.boot_game(pilot, save=args.save, pack=args.pack, to=args.to, franchise=args.franchise,
                                 managed=args.managed, watcher=watcher, launch=not args.no_launch,
-                                timeout=args.timeout, park=args.park_saves, **kw)
+                                timeout=args.timeout, launch_timeout=args.launch_timeout,
+                                park=args.park_saves, **kw)
     elif args.job == "restore-saves":
         kw = {}
         if args.dry_run:

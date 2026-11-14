@@ -614,19 +614,6 @@ def no_live_madden_from_tests(monkeypatch):
     monkeypatch.setattr(process_check, "is_madden_running", guarded_running)
     monkeypatch.setattr(process_check, "madden_running_state", guarded_state)
 
-    try:
-        from pipeline import game_launch
-    except ImportError:                      # pragma: no cover - the package is always present
-        return
-
-    def guarded_task_xml(*args, **kwargs):
-        raise AssertionError(
-            "a test asked Windows for the MU_LAUNCH_TASK task's XML (schtasks /query). Inject "
-            "game_launch.task_xml (or task_pack's `xml=`) instead; only a live launch may query it.")
-
-    guarded_task_xml.__wrapped__ = game_launch.task_xml   # the decoding itself is still testable
-    monkeypatch.setattr(game_launch, "task_xml", guarded_task_xml)
-
 
 # ----------------------------------------------------------------- scratch Postgres (savepoint tests) ---
 SAVEPOINT_TEST_DSN_ENV = "INBOX_SAVEPOINT_TEST_DSN"

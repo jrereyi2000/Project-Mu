@@ -26,14 +26,6 @@ def notices(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_launch_task_env(monkeypatch):
-    """An exported MU_LAUNCH_TASK must not change a test's launch command (audit-h5 F4).
-
-    Tests that want the elevated task route set it themselves."""
-    monkeypatch.delenv("MU_LAUNCH_TASK", raising=False)
-
-
-@pytest.fixture(autouse=True)
 def no_real_watcher(monkeypatch):
     def boom():
         raise AssertionError("tests must not run the real watcher check")
@@ -686,60 +678,30 @@ def test_launch_command_fallback(monkeypatch):
         "/c", "start", "", "C:\\Tools\\MMCModManager.exe", "-launch", "Mu Base"]
 
 
-def test_launch_command_uses_the_task_when_mu_launch_task_is_set(monkeypatch):
-    """The declared elevation route (P4-06): schtasks /run on an elevated task, no UAC prompt.
+def test_launch_command_ignores_a_retired_launch_task(monkeypatch):
+    """audit-h5 F1, JR 2026-11-13: the launch always starts the requested pack.
 
-    The task's own `-launch` pack must be the requested one (audit-h5 F1); the XML read is injected,
-    so the test never asks Windows for the real task."""
-    from pipeline import game_launch
+    On the parent (`12c976b1`) this call went through `game_launch.command`, read the saved task's
+    XML (the suite guard refuses that in a test) and either returned `schtasks /run` or refused."""
     monkeypatch.setenv("MU_LAUNCH_TASK", "Mu Madden Research Launch")
-    monkeypatch.setattr(game_launch, "task_xml",
-                        lambda task, run=None: '<Arguments>-launch "Mu Tune"</Arguments>')
+    monkeypatch.setenv("MMC_MOD_MANAGER_EXE", "/mnt/c/Tools/MMCModManager.exe")
     command = jobs.launch_command("Mu Tune")
-    assert command[0].endswith("schtasks.exe") and command[1:] == [
-        "/run", "/tn", "Mu Madden Research Launch"]
+    assert command[0].endswith("cmd.exe") and command[1:] == [
+        "/c", "start", "", "C:\\Tools\\MMCModManager.exe", "-launch", "Mu Tune"]
 
 
-def test_launch_command_refuses_a_task_saved_with_another_pack(monkeypatch):
-    """A task that launches Mu Tune cannot start a job that asked for Mu Base (audit-h5 F1)."""
-    from pipeline import game_launch
-    monkeypatch.setenv("MU_LAUNCH_TASK", "Mu Madden Research Launch")
-    monkeypatch.setattr(game_launch, "task_xml",
-                        lambda task, run=None: '<Arguments>-launch "Mu Tune"</Arguments>')
-    with pytest.raises(game_launch.TaskPackError, match="launches 'Mu Tune'"):
-        jobs.launch_command("Mu Base")
-
-
-def test_launch_refuses_before_starting_when_the_task_pack_is_unverified(tmp_path, notices, monkeypatch):
-    """The receipt never reports a task's pack as applied unless the task's XML proved it."""
-    from pipeline import game_launch
+def test_launch_receipt_records_only_the_requested_pack(tmp_path, notices, monkeypatch):
+    """A launch with MU_LAUNCH_TASK exported starts and fingerprints the request's pack."""
     fake, _ = fake_madden(start="MAIN_MENU")
     ran = []
     monkeypatch.setenv("MU_LAUNCH_TASK", "Mu Madden Research Launch")
-    monkeypatch.setattr(game_launch, "task_xml",
-                        lambda task, run=None: '<Arguments>-launch "Mu Tune"</Arguments>')
-    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Base", run=ran.append,
-                      madden_running=lambda: False, manager_running=lambda: False)
-    assert out["status"] == "refused" and "launches 'Mu Tune'" in out["why"]
-    assert ran == [] and fake.keys == []
-    assert out["launch_task"] == {"name": "Mu Madden Research Launch", "pack": "Mu Tune", "verified": False}
-
-
-def test_launch_receipt_records_the_task_it_launched_through(tmp_path, notices, monkeypatch):
-    """A verified task launch records the task's own pack, so the receipt names what was applied."""
-    from pipeline import game_launch
-    fake, _ = fake_madden(start="MAIN_MENU")
-    ran = []
-    monkeypatch.setenv("MU_LAUNCH_TASK", "Mu Madden Research Launch")
-    monkeypatch.setattr(game_launch, "task_xml",
-                        lambda task, run=None: '<Arguments>-launch "Mu Test"</Arguments>')
     out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=ran.append,
                       madden_running=lambda: False, manager_running=lambda: False,
                       process_identity=lambda: None, fingerprint=lambda pack: {"pack": pack})
     assert out["status"] == "ok", out
-    assert out["launch_task"] == {"name": "Mu Madden Research Launch", "pack": "Mu Test", "verified": True}
+    assert "launch_task" not in out
     assert out["applied"] == {"pack": "Mu Test"} and out["applied_verified"]
-    assert ran[0][:3] == [jobs.launch_command("Mu Test")[0], "/run", "/tn"]
+    assert ran[0][-2:] == ["-launch", "Mu Test"]
 
 
 # ---------------------------------------------------------------- launch timeout and window filter
@@ -845,6 +807,21 @@ def test_cli_launch_passes_its_timeout_to_the_job(tmp_path, notices, monkeypatch
     assert cli.main(["launch", "--timeout", "900", "--dry-run", "--run-dir", str(tmp_path / "l")],
                     out=lambda line: None) == 0
     assert seen["timeout"] == 900.0
+
+
+def test_cli_boot_game_passes_its_launch_timeout_to_the_job(tmp_path, notices, monkeypatch):
+    """F2: boot-game's launch half had no flag, so a pack switch kept the fixed 300 s default."""
+    seen = {}
+
+    def fake_boot(pilot, **kw):
+        seen.update(kw)
+        return {"status": "ok", "save": kw.get("save")}
+
+    monkeypatch.setattr(jobs, "boot_game", fake_boot)
+    monkeypatch.setattr(jobs, "watcher_running", lambda: False)   # the dry run's own check
+    assert cli.main(["boot-game", "--save", "CAREER-TUNE-X", "--launch-timeout", "900", "--dry-run",
+                     "--run-dir", str(tmp_path / "b")], out=lambda line: None) == 0
+    assert seen["launch_timeout"] == 900.0
 
 
 # ---------------------------------------------------------------- set_setting
@@ -1915,6 +1892,19 @@ def test_boot_game_refuses_bad_saves_targets_and_a_mismatched_in_place_franchise
     assert out["status"] == "refused" and "10 s minimum" in out["why"]
     out = jobs.boot_game(p, save="CAREER-TUNE-X", watcher=lambda: True, folder=tmp_path / "none")
     assert out["status"] == "refused" and "watch_save" in out["why"]
+    assert fake.keys == [] and fake.looks == 0
+
+
+@pytest.mark.parametrize("bad", [0, 5, float("nan"), float("inf"), "soon"])
+def test_boot_game_refuses_a_bad_launch_timeout_before_starting(tmp_path, notices, bad):
+    """F2: the launch half's budget was unvalidated, so `nan`/`inf`/0 reached the window wait.
+
+    On the parent this call passed the value straight to `_start_madden`: `nan`/`inf` hung or
+    crashed in `patience()`, and 0/5 s gave up on the first poll after starting Madden."""
+    fake, _ = fake_madden()
+    out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", watcher=lambda: False,
+                         folder=tmp_path / "none", launch_timeout=bad)
+    assert out["status"] == "refused" and "--launch-timeout" in out["why"]
     assert fake.keys == [] and fake.looks == 0
 
 

@@ -890,17 +890,13 @@ def launch_command(pack):
     helpers when they import (its own launch() picks a per-game pack from the database, so the
     pilot only borrows the command), else built here the same way.
 
-    With MU_LAUNCH_TASK set, game_launch.command() reads the saved task's own `-launch` pack and
-    raises game_launch.TaskPackError when it is not `pack` (or cannot be read), because
-    `schtasks /run` cannot pass a pack of its own (audit-h5 F1). The ImportError fallback below
-    cannot verify that, so it refuses a task launch rather than start an unproven pack."""
+    The requested `pack` is the only pack this can start: the elevated task route that used to be
+    reachable through `MU_LAUNCH_TASK` is retired (audit-h5 F1, JR 2026-11-13), because
+    `schtasks /run` cannot pass a pack, so it began whichever pack its XML held while the receipt
+    reported the requested one."""
     try:
         from pipeline import game_launch
     except Exception:
-        if (os.environ.get("MU_LAUNCH_TASK") or "").strip():
-            raise RuntimeError(
-                "MU_LAUNCH_TASK is set but pipeline.game_launch could not be imported, so the saved "
-                f"task's pack cannot be verified: refusing to launch {pack!r} through it")
         exe = os.environ.get("MMC_MOD_MANAGER_EXE") or os.path.join(
             os.environ.get("MMC_MANAGER_DIR", DEFAULT_MANAGER_DIR), MANAGER_EXE)
         m = re.match(r"^/mnt/([a-zA-Z])(/.*)?$", exe)
@@ -1096,7 +1092,6 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
             "screen": screen, "cwd": progress.get("cwd"),
             "process": identity, "process_verified": bool(identity),
             "applied": applied, "applied_verified": bool(applied and applied.get("pack") == pack),
-            "launch_task": progress.get("launch_task"),
             "park_recovery": recovered}
 
 
@@ -1113,20 +1108,14 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
     **One wait budget** (audit-h5 F2): the window wait and the menu wait share `timeout`, measured
     from before the start, instead of each getting a fresh `timeout` (up to 2 × the caller's number).
 
-    **Launch-task provenance** (audit-h5 F1): a refused MU_LAUNCH_TASK pack (game_launch's
-    TaskPackError) is a refusal with nothing started, and a task launch records the task's own
-    verified pack in `progress["launch_task"]` for the receipt."""
+    The command always carries `pack`, and the receipt fingerprints that same pack (audit-h5 F1):
+    the retired `MU_LAUNCH_TASK` route could start a task's other pack under this name."""
     if run is None:
         run = lambda argv: subprocess.run(argv, check=True, cwd=launch_cwd())
     running = (madden_running or _madden_running)()
     argv = []
     if not running:
-        try:
-            argv = launch_command(pack)
-        except Exception as exc:              # noqa: BLE001 - an unbuildable command starts nothing
-            progress["launch_task"] = _launch_task_record(pack)
-            return None, argv, (f"couldn't build the launch command ({exc}); nothing was started")
-        progress["launch_task"] = _launch_task_record(pack)
+        argv = launch_command(pack)
     progress.update(pack=pack, command=argv, already_running=bool(running), cwd=launch_cwd())
     deadline = pilot.clock() + timeout
     if not running:
@@ -1145,15 +1134,6 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
     _wait_window(pilot, timeout, deadline=deadline)
     _, screen = wait_menu(pilot, max(1.0, deadline - pilot.clock()))
     return screen, argv, None
-
-
-def _launch_task_record(pack):
-    """The launch task's verified pack for the receipt, or None when no task is used."""
-    try:
-        from pipeline import game_launch
-        return game_launch.task_record(pack)
-    except Exception:                          # noqa: BLE001 - provenance is recorded, never guessed
-        return None
 
 
 # ------------------------------------------------------------------------------- sim_season
@@ -3105,6 +3085,11 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     (120 s) because the intro measured about 61 s and cannot be pressed through; a smaller budget
     is refused before any look or key. `--to pregame` keeps the 10 s floor.
 
+    **`--launch-timeout` is the launch half's own budget** (audit-h5 F2), a whole number of seconds
+    at least `LAUNCH_MIN_TIMEOUT`: the window and first-menu wait of the cold boot, which a pack
+    switch can stretch past the old fixed 300 s while it copies ModData. It is refused before the
+    saves folder or the manager when it cannot be met, the same way `launch --timeout` is.
+
     The save class is `sim-season`'s: `CAREER-TUNE-*` always, `CAREER-MU*` with `--managed` only
     (`CAREER-MUBASE` never). `--franchise` means that franchise is already loaded and must be the
     save's own tile, and the frame and the save's own header verify it (P8-12 F3): a hub that
@@ -3130,6 +3115,16 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
         return _refuse(f"--timeout must be a whole number of seconds, not {timeout!r}", save=save)
     if timeout < 10:
         return _refuse(f"--timeout {timeout}s is too short for a game start (10 s minimum)", save=save)
+    try:
+        launch_timeout = int(launch_timeout)
+    except (TypeError, ValueError, OverflowError):
+        return _refuse(f"--launch-timeout must be a whole number of seconds, not {launch_timeout!r}",
+                       save=save)
+    if launch_timeout < LAUNCH_MIN_TIMEOUT:
+        # audit-h5 F2: the launch half of the chain had no flag and an unvalidated 300 s default,
+        # so a pack switch (a ~4.3 GB ModData copy, ~6 min) timed out before the window appeared.
+        return _refuse(f"--launch-timeout {launch_timeout}s is too short to start Madden "
+                       f"({LAUNCH_MIN_TIMEOUT} s minimum)", save=save)
     if target == "kickoff" and timeout < KICKOFF_MIN_TIMEOUT:
         # P8-12 F6: the pilot cannot press through the broadcast intro, so a `--to kickoff` budget
         # under the measured READY -> kickoff time cannot succeed — it just burns the budget and

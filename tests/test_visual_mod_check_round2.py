@@ -1008,28 +1008,16 @@ def test_default_launch_passes_the_timeout_its_own_subprocess_allows(monkeypatch
     assert seen["command"][-2:] == ["--timeout", str(int(runner.LAUNCH_TIMEOUT_S))]
 
 
-def test_default_launch_refuses_a_task_that_applies_another_pack(monkeypatch):
-    """audit-h5 F1: the receipt's task provenance is checked, not only its requested `pack`."""
+def test_default_launch_ignores_a_retired_launch_task_receipt(monkeypatch):
+    """audit-h5 F1, JR 2026-11-13: MU_LAUNCH_TASK is retired, so its receipt field is history.
+
+    Receipts from before the retirement still carry `launch_task` (data/pilot_runs/*/result.json);
+    the launch's provenance is the pack it reports and fingerprints, never that field. On the parent
+    (`12c976b1`) this receipt was refused ("applies 'Mu Tune'")."""
     from pipeline.gpu_queue import process_check
     monkeypatch.setattr(process_check, "is_madden_running", lambda: False)
     receipt = {"status": "ok", "pack": "Mu Test", "already_running": False,
                "launch_task": {"name": "Mu Madden Research Launch", "pack": "Mu Tune", "verified": False}}
-
-    class Done:
-        returncode = 0
-        stderr = ""
-        stdout = json.dumps(receipt)
-
-    monkeypatch.setattr(runner.subprocess, "run", lambda *a, **k: Done())
-    with pytest.raises(runner.LaunchError, match="applies 'Mu Tune'"):
-        runner.default_launch("Mu Test", "/tmp/unused")
-
-
-def test_default_launch_accepts_a_verified_task_receipt(monkeypatch):
-    from pipeline.gpu_queue import process_check
-    monkeypatch.setattr(process_check, "is_madden_running", lambda: False)
-    receipt = {"status": "ok", "pack": "Mu Test", "already_running": False,
-               "launch_task": {"name": "Mu Madden Research Launch", "pack": "Mu Test", "verified": True}}
 
     class Done:
         returncode = 0
