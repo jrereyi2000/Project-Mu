@@ -19,6 +19,7 @@ render can flatter a bad warp or damn a good one. The previews triage; the in-ga
 """
 from __future__ import annotations
 
+import glob
 import html
 import os
 import re
@@ -40,6 +41,12 @@ BLENDER_RENDER = Path(__file__).resolve().with_name("blender_render.py")
 #: `MU_BLENDER` names the executable when it is not on `PATH` (a Windows Blender install, say).
 BLENDER_ENV = "MU_BLENDER"
 DEFAULT_BLENDER = "blender"
+#: Where a Windows Blender usually is, as WSL paths; tried in order after `MU_BLENDER` and `PATH`.
+BLENDER_FALLBACKS = (
+    "/mnt/c/Madden27Modding/blender-*/blender.exe",
+    "/mnt/c/Program Files/Blender Foundation/Blender */blender.exe",
+    "/mnt/c/Program Files/Blender Foundation/Blender/blender.exe",
+)
 BLENDER_TIMEOUT_S = 900
 #: `renderer(mesh_fbx, color_png, out_png, size, view) -> {ok, error}`; injected by tests.
 RenderAdapter = Callable[..., Any]
@@ -48,11 +55,38 @@ RenderAdapter = Callable[..., Any]
 # --- renderer -------------------------------------------------------------------------------------
 
 def blender_executable() -> str | None:
-    """The Blender executable on `PATH` (or `MU_BLENDER`), or None: the render fails per player."""
+    """The Blender executable: `MU_BLENDER`, then `PATH`, then the usual Windows installs.
+
+    Blender is a Windows program on this machine, so a WSL run reaches it through `/mnt/c`; the
+    search below means an install under `C:\\Madden27Modding` or `Program Files` works with no
+    environment at all. Returns None when nothing is found: the render then fails per player.
+    """
     candidate = os.environ.get(BLENDER_ENV) or DEFAULT_BLENDER
-    if not str(candidate).strip():
-        return None
-    return shutil.which(str(candidate)) or None
+    found = shutil.which(str(candidate)) if str(candidate).strip() else None
+    if found:
+        return found
+    for pattern in BLENDER_FALLBACKS:
+        matches = sorted(glob.glob(pattern))
+        if matches:
+            return matches[-1]
+    return None
+
+
+def _to_windows(path: Any) -> str:
+    """A Windows path for a Windows Blender. WSL paths mean nothing to a `/mnt/c` executable."""
+    text = str(path)
+    try:
+        out = subprocess.run(["wslpath", "-w", text], capture_output=True, text=True, timeout=30)
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.strip()
+    except Exception:
+        pass
+    return text
+
+
+def _is_windows_program(executable: str) -> bool:
+    lowered = executable.lower()
+    return lowered.endswith(".exe") or lowered.startswith("/mnt/")
 
 
 def blender_renderer(mesh_fbx: Any, color_png: Any, out_png: Any, size: int = 1024,
@@ -68,10 +102,13 @@ def blender_renderer(mesh_fbx: Any, color_png: Any, out_png: Any, size: int = 10
     if not BLENDER_RENDER.is_file():
         return {"ok": False, "error": f"the Blender render script is missing: {BLENDER_RENDER}"}
 
-    command = [
-        executable, "-b", "-P", str(BLENDER_RENDER), "--",
-        str(mesh_fbx), str(color_png), str(out_png), str(int(size)), str(view),
-    ]
+    if _is_windows_program(executable):
+        script = _to_windows(BLENDER_RENDER)
+        paths = [_to_windows(mesh_fbx), _to_windows(color_png), _to_windows(out_png)]
+    else:
+        script = str(BLENDER_RENDER)
+        paths = [str(mesh_fbx), str(color_png), str(out_png)]
+    command = [executable, "-b", "-P", script, "--", *paths, str(int(size)), str(view)]
     try:
         proc = subprocess.run(command, capture_output=True, text=True, timeout=BLENDER_TIMEOUT_S)
     except FileNotFoundError:

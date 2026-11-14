@@ -194,6 +194,7 @@ def test_render_cohort_one_row_and_one_png_per_player_per_view(tmp_path):
 def test_render_cohort_reports_a_missing_blender_per_player_without_raising(tmp_path, monkeypatch):
     monkeypatch.setenv(preview_lib.BLENDER_ENV, "mu-no-such-blender-binary")
     monkeypatch.setattr(preview_lib.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(preview_lib, "BLENDER_FALLBACKS", ())  # no Windows install either
     mesh = _mesh(tmp_path / "base" / "mesh.fbx")
     rows = [
         _player(101, "Keith Abney", headshot=_png(tmp_path / "hs101.png"),
@@ -440,3 +441,47 @@ def test_preview_manifest_painted_path_is_used_when_present(tmp_path):
     assert painted[101] == str(elsewhere)
     assert painted[102] == str(fixture["painted"] / "MooreDante_102.png")
     assert summary["missing_painted"] == []
+
+
+def test_blender_falls_back_to_a_windows_install(tmp_path, monkeypatch):
+    """A Blender that is not on PATH is still found where this machine keeps it (WSL -> /mnt/c)."""
+    monkeypatch.setenv(preview_lib.BLENDER_ENV, "mu-no-such-blender-binary")
+    monkeypatch.setattr(preview_lib.shutil, "which", lambda _name: None)
+    fake = tmp_path / "blender-9.9" / "blender.exe"
+    fake.parent.mkdir(parents=True)
+    fake.write_bytes(b"MZ")
+    monkeypatch.setattr(preview_lib, "BLENDER_FALLBACKS", (str(tmp_path / "blender-*" / "blender.exe"),))
+
+    assert preview_lib.blender_executable() == str(fake)
+
+    monkeypatch.setattr(preview_lib, "BLENDER_FALLBACKS", ())
+    assert preview_lib.blender_executable() is None
+
+
+def test_a_windows_blender_gets_windows_paths(tmp_path, monkeypatch):
+    """A .exe under /mnt/c cannot open a WSL path: the script and the three files are converted."""
+    seen = {}
+
+    class Done:
+        returncode = 0
+
+    def fake_run(command, **kwargs):
+        seen["command"] = list(command)
+        out.write_bytes(b"\x89PNG")   # the adapter then sees a file where it asked for one
+        return Done()
+
+    monkeypatch.setenv(preview_lib.BLENDER_ENV, "/mnt/c/fake/blender.exe")
+    monkeypatch.setattr(preview_lib.shutil, "which", lambda name: name)
+    monkeypatch.setattr(preview_lib, "_to_windows", lambda p: "C:\\mu\\" + str(p).rsplit("/", 1)[-1])
+    monkeypatch.setattr(preview_lib.subprocess, "run", fake_run)
+
+    out = tmp_path / "out.png"
+    result = preview_lib.blender_renderer(tmp_path / "m.fbx", tmp_path / "c.png", out, 512, "front")
+
+    assert result["ok"] is True
+    command = seen["command"]
+    assert command[3] == "C:\\mu\\blender_render.py"
+    assert command[5] == "C:\\mu\\m.fbx"
+    assert command[6] == "C:\\mu\\c.png"
+    assert command[7] == "C:\\mu\\out.png"
+    assert command[8:] == ["512", "front"]
