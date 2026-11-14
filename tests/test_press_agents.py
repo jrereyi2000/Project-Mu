@@ -881,3 +881,56 @@ def test_the_opener_fallback_is_not_trimmed_to_an_answers_length():
     assert len(press_agents._passing_sentences(long, {"name": "Dave Canales"}, state,
                                                press_agents.OPENING_MAX_WORDS).split()) > \
         press_agents.MAX_COACH_WORDS
+
+
+# ------------------------------------------------------------------- U3: the coach remembers his own pressers
+MEMORY = {
+    "quotes": [{"week": 5, "text": "We won that one 31-17 and the front seven set the tone."},
+               {"week": 4, "text": "The run defence has to be better."}],
+    "dodged": ["Coach, is your quarterback healthy?"],
+}
+
+
+def test_the_answer_prompt_carries_the_coachs_own_last_pressers():
+    fake = FakeLLM([json.dumps({"text": "We competed.", "mood": 3, "wants_to_end": False})])
+    press_agents.coach_turn(SUBJECT, make_state(memory=MEMORY), fake, "ANSWER")
+    prompt = fake.prompts[0]
+    assert "YOUR LAST PRESSERS" in prompt and "use them only if they fit" in prompt
+    assert "Week 5" in prompt and "31-17" in prompt
+    assert "is your quarterback healthy" in prompt
+
+
+def test_the_answer_prompt_omits_the_memory_when_there_is_none():
+    fake = FakeLLM([json.dumps({"text": "We competed.", "mood": 3, "wants_to_end": False})])
+    press_agents.coach_turn(SUBJECT, make_state(), fake, "ANSWER")
+    assert "YOUR LAST PRESSERS" not in fake.prompts[0]
+    fake = FakeLLM([json.dumps({"text": "We competed.", "mood": 3, "wants_to_end": False})])
+    press_agents.coach_turn(SUBJECT, make_state(memory={"quotes": [], "dodged": []}), fake, "ANSWER")
+    assert "YOUR LAST PRESSERS" not in fake.prompts[0]
+
+
+def test_the_opening_prompt_keeps_the_game_script_and_never_carries_the_memory():
+    sheet = make_sheet()
+    sheet["script"] = {"storyline": "Two fourth-quarter stops decided it.", "lead_changes": 5}
+    fake = FakeLLM([json.dumps({"text": "We competed and the players deserve the credit.",
+                                "mood": 3, "wants_to_end": False})])
+    press_agents.coach_turn(SUBJECT, make_state(sheet=sheet, memory=MEMORY), fake, "OPENING")
+    prompt = fake.prompts[0]
+    assert "HOW THE GAME TURNED" in prompt
+    assert "YOUR LAST PRESSERS" not in prompt
+
+
+def test_a_callback_quoting_a_remembered_score_passes_the_gate():
+    state = make_state(memory=MEMORY)
+    raw = {"text": "We won that one 31-17 and we did not flinch.", "mood": 3, "wants_to_end": False}
+    _reply, problems = press_agents._validate_coach_reply(raw, SUBJECT, state, "ANSWER")
+    assert problems == []
+    # The memory keys are derived, never written into the state's own sheet.
+    assert ["last_presser", "number_1", 31] not in state["sheet"]["numbers"]
+
+
+def test_an_invented_score_still_fails_the_gate():
+    state = make_state(memory=MEMORY)
+    raw = {"text": "We won that one 31-14 and we did not flinch.", "mood": 3, "wants_to_end": False}
+    _reply, problems = press_agents._validate_coach_reply(raw, SUBJECT, state, "ANSWER")
+    assert any("31-14" in problem for problem in problems), problems

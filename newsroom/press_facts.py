@@ -844,6 +844,10 @@ class _CheckContext:
         self.teams = sheet.get("teams") or []
         self.game = sheet.get("game") or {}
         self.numbers = {}
+        # The numbers the coach's own earlier pressers handed the model (COUNTERPART_MEMORY_PLAN §5 U3): the
+        # `last_presser` rows `counterpart_memory.history_sheet_keys` writes. Quoting one is a callback, not an
+        # invention, so the score and stat checks accept it; `numbers` keeps its own (stat, subject) shape.
+        self.memory_numbers = set()
         for row in sheet.get("numbers") or []:
             try:
                 stat, subject, value = row
@@ -851,6 +855,11 @@ class _CheckContext:
                 continue
             if value is not None:
                 self.numbers[(stat, subject)] = value
+            if stat == "last_presser" and str(subject).startswith("number_"):
+                try:
+                    self.memory_numbers.add(float(value))
+                except (TypeError, ValueError):
+                    continue
 
         self.person_by_norm = {}
         self.person_by_last = {}
@@ -1040,6 +1049,10 @@ class _CheckContext:
                     continue
             if not allowed:
                 continue
+            if a in self.memory_numbers and b in self.memory_numbers:
+                # An earlier presser's quoted score: both numbers came from the memory block itself, so naming
+                # the pair is a callback rather than a claim about tonight (COUNTERPART_MEMORY_PLAN §5 U3).
+                continue
             if (a, b) not in allowed and (b, a) not in allowed:
                 # A pair no team has scored is still a record when a team on the sheet holds it, and a 2-0 cannot
                 # be a football score. "get to 2-0" has no cue word, so it reaches here instead of the record path.
@@ -1123,6 +1136,10 @@ class _CheckContext:
             n = int(m.group(1))
             stat = _stat_key(m.group(2))
             if not stat:
+                continue
+            if n in self.memory_numbers:
+                # A number the coach's own earlier answer quoted; the memory block gave it to him, so it is not
+                # an invention (COUNTERPART_MEMORY_PLAN §5 U3).
                 continue
             subject = self._subject_before(text, m.start())
             if subject and subject.get("kind") == "coach":

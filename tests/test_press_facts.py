@@ -664,3 +664,42 @@ def test_a_verb_before_a_one_word_person_is_not_a_name():
     assert kinds(issues) == ["NAME"], "an unknown name is still flagged"
     issues = press_facts.check_line("Bryce Zebulon played clean football.", sheet, "Sean McDermott")
     assert kinds(issues) == ["NAME"], "a real first name does not launder an unknown surname"
+
+
+# ---- U3: the numbers a coach's own earlier pressers handed him (COUNTERPART_MEMORY_PLAN §5 U3) --------------
+def memory_sheet(*remembered):
+    """`qb_sheet` (MIA 30-20 NE) with point rows and one `last_presser` row per remembered number.
+
+    24 is neither Miami's game total nor one of its halves (17 and 13), so without the memory row it is a wrong
+    number; with it, quoting it is a callback to the coach's own earlier answer.
+    """
+    sheet = qb_sheet()
+    sheet["numbers"] = list(sheet["numbers"]) + [["points", "MIA", 30], ["points", "NE", 20]]
+    sheet["numbers"] += [["last_presser", f"number_{i}", value] for i, value in enumerate(remembered, 1)]
+    return sheet
+
+
+def test_memory_numbers_holds_the_last_presser_rows():
+    assert press_facts._CheckContext(qb_sheet(), "Sean McDermott").memory_numbers == set()
+    assert press_facts._CheckContext(memory_sheet(24), "Sean McDermott").memory_numbers == {24.0}
+
+
+def test_a_remembered_number_passes_a_stat_claim():
+    sheet = memory_sheet(24)
+    # Miami scored 30 in this game and 17 then 13 in its halves; 24 belongs to an earlier presser.
+    assert press_facts.check_line("Miami scored 24 points in the second half.", sheet, "Sean McDermott") == []
+    # A remembered number in a stat phrase the sheet disagrees with: 24 rushing yards against Miami's 152.
+    assert press_facts.check_line("We ran for 24 yards.", sheet, "Sean McDermott") == []
+
+
+def test_a_number_the_memory_does_not_hold_still_fails():
+    sheet = memory_sheet(24)
+    issues = press_facts.check_line("Miami scored 31 points in the second half.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "31 points"
+
+
+def test_a_remembered_score_passes_and_one_invented_number_in_it_still_fails():
+    sheet = memory_sheet(24, 17)
+    assert press_facts.check_line("We won that one 24-17.", sheet, "Sean McDermott") == []
+    issues = press_facts.check_line("We won that one 24-14.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "24-14"

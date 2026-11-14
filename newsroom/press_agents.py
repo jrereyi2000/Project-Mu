@@ -58,6 +58,8 @@ supplies them all::
       "controller": "AGENT" | "USER",
       "game_label": str,                   # optional; built from the sheet when absent
       "memory_blocks": {agent_id: str},    # optional prebuilt build_memory_block output
+      "memory": {"quotes": [{"week": int, "text": str}], "dodged": [str]},  # optional: the coach's own earlier
+                                           # pressers (counterpart_memory.coach_press_history), ANSWER turns only
       "relationship_contexts": {person_key: dict},  # optional pre-resolved relationship_context
       "skip_history": {person_key: {"hands": int, "picked": int}},  # from skip_history()
       "attendees": [agent_id | attendee],  # for end_condition's RAN_OUT
@@ -93,6 +95,7 @@ import random
 import re
 
 from newsroom import agent_memory, personas, press_facts
+from engines import counterpart_memory
 
 try:  # pure contract module; guarded so a missing relationships feature is neutral, not an exception
     from personality.relationship_events import RELATIONSHIP_SCHEMA_VERSION
@@ -167,7 +170,33 @@ def _subject(state):
 
 
 def _sheet(state):
-    return _get(state, "sheet") or {}
+    """The fact sheet, with the memory's own names and numbers made gate-legal when the state carries `memory`.
+
+    `counterpart_memory.history_sheet_keys` deep-copies, so the state's sheet is never mutated; the coach's quoted
+    names and the numbers his earlier answers used become legal to say again (COUNTERPART_MEMORY_PLAN §5 U3).
+    """
+    sheet = _get(state, "sheet") or {}
+    memory = _get(state, "memory")
+    if isinstance(memory, dict) and (memory.get("quotes") or memory.get("dodged")):
+        return _memory_sheet_keys(memory, sheet)
+    return sheet
+
+
+def _memory_sheet_keys(memory, sheet):
+    """`history_sheet_keys("coach", …)` over a sheet whose `names`/`numbers` may not be lists.
+
+    The adapter extends both lists in place; a sheet that carries an empty mapping (or anything else) for either
+    would raise, and the keys are a bonus: a malformed sheet leaves the turn without them, never fails it.
+    """
+    prepared = sheet
+    for key in ("names", "numbers"):
+        value = prepared.get(key)
+        if value is not None and not isinstance(value, list):
+            prepared = dict(prepared, **{key: []})
+    try:
+        return counterpart_memory.history_sheet_keys("coach", memory, prepared)
+    except Exception:  # noqa: BLE001 - memory keys must never break a turn
+        return sheet
 
 
 def _subject_name(subject):
@@ -938,6 +967,41 @@ def _script_lines(sheet):
             + "\n".join(lines))
 
 
+HISTORY_HEADING = "YOUR LAST PRESSERS (your own words and what you were asked; use them only if they fit)"
+
+
+def _memory_lines(memory):
+    """The coach's own earlier answers and the questions he refused, as prompt lines.
+
+    Quotes carry the week they were said; dodged questions are plain text, because `coach_press_history` records
+    only the question that went unanswered (COUNTERPART_MEMORY_PLAN §2.1).
+    """
+    lines = []
+    for quote in (memory or {}).get("quotes") or []:
+        text = str((quote or {}).get("text") or "").strip()
+        if not text:
+            continue
+        week = (quote or {}).get("week")
+        prefix = f"Week {week}: " if week is not None else ""
+        lines.append(f'{prefix}you said "{text}"')
+    for question in (memory or {}).get("dodged") or []:
+        text = str(question or "").strip()
+        if text:
+            lines.append(f'you were asked "{text}" and did not answer it')
+    return lines
+
+
+def _press_history_block(state, kind):
+    """`YOUR LAST PRESSERS` for an ANSWER turn only; the opener never gets it.
+
+    The 2026-11-13 read measured history 3-0 on GM replies and 0-3 on presser openers, so memory goes on answers
+    and not on the podium statement (COUNTERPART_MEMORY_PLAN §2.2, S10).
+    """
+    if str(kind or "").upper() != "ANSWER":
+        return ""
+    return counterpart_memory.history_block(_memory_lines(_get(state, "memory")), HISTORY_HEADING)
+
+
 def _coach_prompt(subject, state, kind):
     profile = _coach_profile(subject, state)
     sections = [
@@ -952,6 +1016,7 @@ def _coach_prompt(subject, state, kind):
         _coach_personality_block(subject, state),
         _mood_line(state),
         _script_lines(_sheet(state)) if str(kind or "").upper() == "OPENING" else "",
+        _press_history_block(state, kind),
         COACH_GUIDANCE,
         f"THE FACTS (the only numbers, scores, records and names you may use):\n{_sheet_json(_sheet(state))}",
         f"THE TRANSCRIPT SO FAR:\n{_render_transcript(_turns(state)) or '(nothing has been said yet)'}",

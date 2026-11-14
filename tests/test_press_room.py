@@ -631,6 +631,48 @@ class SessionTest(RoomTest):
         self.assertIn(new, press_room.decline_open_for_launch(self.cursor(), CAR, SEASON))
         self.assertEqual(self.db.conferences[new]["status"], "DECLINED")
 
+    # U3: the coach's own earlier pressers reach the ANSWER turn and only the ANSWER turn.
+    def test_the_answer_state_carries_the_coachs_own_last_pressers(self):
+        cid = self.conference(attendees=("beat_car",))
+        memory = {"quotes": [{"week": 4, "text": "We won that one 31-17."}],
+                  "dodged": ["Coach, is your quarterback healthy?"]}
+        seen = []
+        original = press_agents.coach_turn
+
+        def spy(subject, state, llm, kind):
+            seen.append((str(kind or "").upper(), state))
+            return original(subject, state, llm, kind)
+
+        model = ScriptedModel(passes_after=2)
+        with mock.patch.object(press_room.counterpart_memory, "coach_press_history",
+                               lambda cur, conference_id: memory), \
+                mock.patch.object(press_agents, "coach_turn", spy):
+            result = press_room.run_session(self.cursor(), cid, model)
+        self.assertEqual(result["status"], "CLOSED")
+        answers = [state for kind, state in seen if kind == "ANSWER"]
+        openings = [state for kind, state in seen if kind == "OPENING"]
+        self.assertTrue(answers and openings)
+        self.assertEqual(answers[0]["memory"], memory)
+        for state in openings:
+            self.assertNotIn("memory", state)
+        self.assertIn("YOUR LAST PRESSERS", next(c for c in model.calls if "YOUR TASK: Answer" in c))
+        self.assertFalse(any("YOUR LAST PRESSERS" in c for c in model.calls
+                             if "Give your opening statement" in c))
+
+    def test_a_failing_memory_read_leaves_the_presser_working(self):
+        cid = self.conference(attendees=("beat_car",))
+
+        def boom(cur, conference_id):
+            raise RuntimeError("press_turns is gone")
+
+        model = ScriptedModel(passes_after=2)
+        with mock.patch.object(press_room.counterpart_memory, "coach_press_history", boom):
+            result = press_room.run_session(self.cursor(), cid, model)
+        self.assertEqual(result["status"], "CLOSED")
+        answers = [t for t in self.db.turns.values() if t["conference_id"] == cid and t["kind"] == "ANSWER"]
+        self.assertTrue(answers)
+        self.assertFalse(any("YOUR LAST PRESSERS" in call for call in model.calls))
+
 
 class EffectsTest(RoomTest):
     def closed_conference(self):

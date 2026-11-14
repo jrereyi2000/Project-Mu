@@ -34,6 +34,8 @@ process-independent scratch state (the drafted first-round hands, pick counts, r
 it there is what makes ``pick_user`` instant and a reopened LIVE presser keep its raised hands.
 
 SQL statements carry a ``/* q:<tag> */`` marker, the project's convention for offline fake cursors in tests.
+The ANSWER turn's state also carries ``memory``: the coach's own earlier pressers this season
+(``counterpart_memory.coach_press_history``), read live per turn and never written here.
 """
 from __future__ import annotations
 
@@ -48,6 +50,7 @@ from concurrent.futures import ThreadPoolExecutor
 from psycopg.types.json import Jsonb
 
 from newsroom import agent_memory, press_agents, press_cast, press_facts
+from engines import counterpart_memory
 
 # --------------------------------------------------------------------------------------------- constants
 PRESS_WORKERS = 6                 # pressers run in parallel, §2.10
@@ -659,6 +662,18 @@ def _session_state(cur, row, attendees=None, turns=None, bag=None):
     }
 
 
+def _coach_memory(cur, conference_id):
+    """The coach's own earlier pressers, for his ANSWER turns; empty when the read cannot be made.
+
+    The reader guards its own missing tables (`press_conferences`, `press_turns`), but any failed read here is a
+    broken presser, and memory is a bonus: an empty history is a presser without yesterday, not an error.
+    """
+    try:
+        return counterpart_memory.coach_press_history(cur, conference_id)
+    except Exception:  # noqa: BLE001 - memory must never break the presser
+        return {"quotes": [], "dodged": []}
+
+
 def _last_answer_and_asker(turns):
     for turn in reversed(turns or []):
         if turn.get("speaker") == "SUBJECT" and str(turn.get("kind") or "").upper() in ("ANSWER", "NO_COMMENT"):
@@ -1039,6 +1054,7 @@ def run_session(cur_factory, conference_id, llm, user_answer=None):
         question, _kind, _tone = _ask(cur, row, bag, state, attendee, bag["drafts"][agent_id],
                                       pick.get("source") or "AGENT")
         state = _session_state(cur, row, bag=bag)
+        state["memory"] = _coach_memory(cur, row["id"])
         answer = _answer_ai(cur, row, bag, state, llm, question)
         state = _session_state(cur, row, bag=bag)
         reason = press_agents.end_condition(state)
