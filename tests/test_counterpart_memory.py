@@ -473,9 +473,9 @@ def test_coach_sheet_keys_put_the_quoted_score_and_stat_on_the_sheet():
     assert new["memory"]["quotes"] == ["We won 24-17 and Otis Jones had 4 sacks.",
                                        "They outplayed us, simple as that."]
     assert (24, 17) in ctx.memory_scores and (17, 24) in ctx.memory_scores
-    # Otis Jones is only in `names`, not on a roster, so this synthetic sheet cannot key his subject; the stat is
-    # still remembered by kind (subject None, verb-less "sacks", value 4) — audit-cp M-1550 F2
-    assert (None, "sacks", 4) in ctx.memory_stats
+    # First-person / unrostered quotes resolve to the speaker's default team ("KC" on coach_sheet()), so
+    # ("KC", "sacks", 4) is stored instead of (None, "sacks", 4) (N6).
+    assert ("KC", "sacks", 4) in ctx.memory_stats
 
     # The callback the coach may say, checked by the real checker: a line that points back at the earlier presser
     # may repeat its score and stat.
@@ -499,6 +499,17 @@ def test_coach_sheet_keys_dedupe_equal_numbers_and_keep_distinct_ones():
     ctx = press_facts._CheckContext(new, "Dave Canales")
     assert ctx.numbers[("last_presser", "number_1")] == 24      # the repeated 24 did not overwrite it
     assert ctx.numbers[("last_presser", "number_2")] == 17
+
+
+def test_coach_sheet_keys_first_person_memory_matches_callback():
+    history = {"quotes": [{"week": 4, "text": "We ran for 138 yards in the opener."}], "dodged": []}
+    new = cm.history_sheet_keys("coach", history, coach_sheet())
+    ctx = press_facts._CheckContext(new, "Andy Reid")
+    assert ("KC", "rush_yards", 138) in ctx.memory_stats
+    assert check_line("Last week I said we ran for 138 yards.", new, "Andy Reid") == []
+    assert check_line("Last week I said Kansas City ran for 138 yards.", new, "Andy Reid") == []
+    assert check_line("Last week I said we threw for 138 yards.", new, "Andy Reid")
+    assert check_line("We ran for 138 yards today.", new, "Andy Reid")
 
 
 def test_coach_sheet_keys_leave_an_unknown_kind_alone():

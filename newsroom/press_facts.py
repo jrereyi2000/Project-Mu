@@ -922,10 +922,13 @@ class _CheckContext:
                 stat = _stat_key(m.group(2))
                 if stat:
                     value = int(m.group(1))
-                    subject = self._subject_before(text, m.start())
-                    subject_key = self._memory_subject_key(subject)
-                    prefixed = self._prefixed_stat(stat, text[max(0, m.start() - 40):m.start()])
-                    self.memory_stats.add((subject_key, prefixed, value))
+                    subject = self._resolve_stat_subject(text, m.start())
+                    if subject is not None:
+                        sent_start = self._sentence_start(text, m.start())
+                        sent_end = self._sentence_end(text, m.end())
+                        before_ctx, local_ctx = self._stat_claim_context(text, m, sent_start, sent_end)
+                        prefixed = self._prefixed_stat(stat, _stat_category(before_ctx, local_ctx))
+                        self.memory_stats.add((self._memory_subject_key(subject), prefixed, value))
 
     def _register_person(self, name, subject):
         if not name:
@@ -974,6 +977,8 @@ class _CheckContext:
         r"someone|somebody|something|anyone|anybody|anything|nothing|nobody)\b", re.I)
     _TEAM_GROUP_RE = re.compile(
         r"^\s+and\s+(?:the\s+|his\s+|our\s+|this\s+|that\s+)?(?:offense|defense|team|unit|group)\b", re.I)
+    _PRONOUN_RE = re.compile(
+        r"\b(we|us|our|ours|ourselves|he|him|his|himself|they|them|their|theirs|themselves)\b", re.I)
 
     @staticmethod
     def _sentence_start(text, pos):
@@ -1037,6 +1042,79 @@ class _CheckContext:
             return subject
         return None
 
+    def _last_person_in(self, text, start, end):
+        if not self.person_pattern or start >= end:
+            return None
+        best = None
+        for m in self.person_pattern.finditer(text, start, end):
+            if not m.group(0)[:1].isupper():
+                continue
+            norm = _norm(m.group(0))
+            if norm == "will" and self._WILL_FOLLOW_RE.match(text[m.end():]):
+                continue
+            rank = (m.end(), len(norm.split()) >= 2)
+            if best is None or rank > best[0]:
+                best = (rank, self.person_map.get(norm))
+        return best[1] if best else None
+
+    def _last_team_in(self, text, start, end):
+        if not self.team_pattern or start >= end:
+            return None
+        best = None
+        for m in self.team_pattern.finditer(text, start, end):
+            if not m.group(0)[:1].isupper():
+                continue
+            if best is None or m.end() > best[0]:
+                best = (m.end(), self.team_map.get(_norm(m.group(0))))
+        if best and best[1]:
+            return {"kind": "team", "team": best[1]}
+        return None
+
+    def _resolve_subject(self, text, pos):
+        """Resolve an explicit subject in the current sentence, else follow pronouns before `pos`."""
+        subject = self._subject_before(text, pos)
+        if subject is not None:
+            return subject
+        sent_start = self._sentence_start(text, pos)
+        pronouns = list(self._PRONOUN_RE.finditer(text, sent_start, pos))
+        if not pronouns:
+            team = self._default_team()
+            return {"kind": "team", "team": team} if team else None
+        last_pron = pronouns[-1]
+        pron = last_pron.group(1).lower()
+        if pron in ("we", "us", "our", "ours", "ourselves"):
+            team = self._default_team()
+            return {"kind": "team", "team": team} if team else None
+        pron_start = last_pron.start()
+        prev_sent_start = None
+        if sent_start > 0:
+            prev_end = sent_start
+            while prev_end > 0 and text[prev_end - 1] in ".!? \t\n\r":
+                prev_end -= 1
+            prev_sent_start = self._sentence_start(text, prev_end)
+        if pron in ("he", "him", "his", "himself"):
+            person = self._last_person_in(text, sent_start, pron_start)
+            if person is None and prev_sent_start is not None:
+                person = self._last_person_in(text, prev_sent_start, sent_start)
+            return person
+        team_subj = self._last_team_in(text, sent_start, pron_start)
+        if team_subj is None and prev_sent_start is not None:
+            team_subj = self._last_team_in(text, prev_sent_start, sent_start)
+        if team_subj is not None:
+            return team_subj
+        spk_team = self._speaker_team()
+        if spk_team and len(self.teams) == 2:
+            opp = [t for t in self.teams if t is not spk_team]
+            if len(opp) == 1:
+                return {"kind": "team", "team": opp[0]}
+        return None
+
+    def _resolve_stat_subject(self, text, pos):
+        subject = self._resolve_subject(text, pos)
+        if subject and subject.get("kind") == "coach":
+            return {"kind": "team", "team": subject.get("team")}
+        return subject
+
     def _speaker_team(self):
         norm = _norm(self.speaker)
         last = _last(self.speaker)
@@ -1056,12 +1134,12 @@ class _CheckContext:
         return self.teams[0] if self.teams else None
 
     def _resolve_team(self, text, pos):
-        subject = self._subject_before(text, pos)
+        subject = self._resolve_subject(text, pos)
         if not subject:
-            return self._default_team()
+            return None
         if subject.get("kind") == "team":
             return subject["team"]
-        return subject.get("team") or self._default_team()
+        return subject.get("team")
 
     def _value(self, subject, aliases, want=None):
         """The recorded value for the first alias that has one — or, when `want` is given, an alias whose value is
@@ -1095,8 +1173,8 @@ class _CheckContext:
         r"\b(?:last (?:week|time|month|season|year|game|night|presser|answer|one)|earlier|previously|back then|"
         r"that (?:one|game|day|night|week|season|presser)|the week before|my last (?:presser|answer|word)|"
         r"years? ago|at the time)\b"
-        r"|(?:i (?:said|told|mentioned|was asked|had said|had told|'d said|'d told)|"
-        r"(?:as|like) i (?:said|told|mentioned|was asked|had said|had told|'d said|'d told))"
+        r"|\b(?:(?:as|like)\s+)?i(?:['’]d\s+(?:said|told)|\s+(?:said|told|mentioned|was asked|had said|had told))"
+        r"(?:\s+(?:to\s+)?(?:you(?:\s+guys)?|him|her|them|everyone|everybody|reporters|folks|the\s+(?:room|media|press)))?"
         r"(?=\s+(?:last\b|after\b|in week\b|that\b))", re.I)
     _WEEK_PAST = re.compile(r"\bin week (\d+)\b", re.I)
     _PRESENT_DAY = re.compile(
@@ -1110,25 +1188,21 @@ class _CheckContext:
             return subject["team"].get("abbr")
         return subject.get("name")
 
-    def _prefixed_stat(self, stat, context):
+    @staticmethod
+    def _stat_claim_context(text, m, sent_start, sent_end):
+        before_ctx = text[max(sent_start, m.start() - 40):m.start()].lower()
+        after_mod = re.match(r"^\s+(passing|rushing|receiving)\b", text[m.end():sent_end], re.I)
+        local_ctx = m.group(0).lower() + (f" {after_mod.group(1).lower()}" if after_mod else "")
+        return before_ctx, local_ctx
+
+    @staticmethod
+    def _prefixed_stat(stat, category):
         """The verb's specific stat ("pass_yards", "rush_yards", "rec_yards") for a yards/touchdowns claim, so a
         remembered "ran for 138" does not answer a "threw for 138" (audit-cp M-1550 F2)."""
         if stat == "yards":
-            if re.search(r"\b(threw|throw|throwing|pass|passing)\b", context):
-                return "pass_yards"
-            if re.search(r"\b(ran|run|running|rush|rushing)\b", context):
-                return "rush_yards"
-            if re.search(r"\b(caught|catch|catches|reception|receptions|rec|receiving)\b", context):
-                return "rec_yards"
-            return "yards"
+            return {"pass": "pass_yards", "rush": "rush_yards", "rec": "rec_yards"}.get(category, "yards")
         if stat == "touchdowns":
-            if re.search(r"\b(threw|throw|throwing|pass|passing)\b", context):
-                return "pass_tds"
-            if re.search(r"\b(ran|run|running|rush|rushing)\b", context):
-                return "rush_tds"
-            if re.search(r"\b(caught|catch|catches|reception|receptions|rec|receiving)\b", context):
-                return "rec_tds"
-            return "touchdowns"
+            return {"pass": "pass_tds", "rush": "rush_tds", "rec": "rec_tds"}.get(category, "touchdowns")
         return stat
 
     def _memory_callback(self, text, start, end):
@@ -1138,23 +1212,21 @@ class _CheckContext:
         may repeat them; "138 yards today" may not — it is a claim about tonight and is checked against tonight's
         sheet like any other (audit-cp M-1538 F2). The window is bound to the claim's own sentence, so a cue in a
         neighbouring sentence ("We won 24-17. Like I said last week, the defense travels.") is not a callback, and
-        "in week <current>" reads as a present-day claim, not a memory quote (audit-cp M-1550 F2).
+        "in week <current>" or a future week reads as non-past, not a memory quote (audit-cp M-1550 F2).
         """
-        before = text[:start]
-        sent_begin = max(before.rfind(sep) for sep in ('.', '!', '?'))
-        sent_begin = 0 if sent_begin == -1 else sent_begin + 1
-        cut = [text.find(sep, end) for sep in ('.', '!', '?')]
-        cut = [c for c in cut if c != -1]
-        sent_end = min(cut) if cut else len(text)
+        sent_begin = self._sentence_start(text, start)
+        sent_end = self._sentence_end(text, end)
         window = text[max(sent_begin, start - 70):min(sent_end, end + 40)]
         if self._PRESENT_DAY.search(window):
             return False
-        wk = self.game.get("week")
-        for m in self._WEEK_PAST.finditer(window):
-            if wk is not None and int(m.group(1)) == wk:
-                return False        # "in week <current>" is a claim about tonight
-            return True             # "in week <other>" points back at that week's presser
-        return bool(self._PAST_CUE.search(window))
+        raw_week = self.game.get("week")
+        current_week = raw_week if isinstance(raw_week, int) and not isinstance(raw_week, bool) else None
+        week_nums = [int(m.group(1)) for m in self._WEEK_PAST.finditer(window)]
+        if current_week is not None and any(n == current_week for n in week_nums):
+            return False
+        if self._PAST_CUE.search(window):
+            return True
+        return any(current_week is None or n < current_week for n in week_nums)
 
     # -- scores ----------------------------------------------------------------------------------------------
     def check_scores(self, text):
@@ -1218,7 +1290,8 @@ class _CheckContext:
         re.I,
     )
     _FOLLOW_PREFIX_RE = re.compile(
-        r"^\s*(?:(?:right|early|late|alone|all|just|only|total)\s+)*(?:in|during|for|of)\s+(?:the\s+)?",
+        r"^\s*(?:(?:right|early|late|alone|all|just|only|total)\s+)*"
+        r"(?:in|during|for|of|through|by(?:\s+the\s+end\s+of)?|at)\s+(?:the\s+)?",
         re.I,
     )
     _OPEN_CLAUSE_SPLIT_RE = re.compile(
@@ -1281,9 +1354,8 @@ class _CheckContext:
         qs = self.game.get("quarter_scores") or {}
         series = [qs.get(home) or [], qs.get(away) or []]
         if all(len(s) >= 4 for s in series):
-            # The final score, the full-game sum, and both halves: a true "we won the second half 24-6" reads as
-            # "no score recorded" without the half sums (plan §2.4, S5).
-            for start, stop in ((0, 4), (0, 2), (2, 4)):
+            # The final score, the full-game sum, both halves, each single quarter, and the 3-quarter sum.
+            for start, stop in ((0, 4), (0, 2), (2, 4), (0, 1), (1, 2), (2, 3), (3, 4), (0, 3)):
                 sums = [sum(s[start:stop]) for s in series]
                 scores.add((sums[0], sums[1]))
                 scores.add((sums[1], sums[0]))
@@ -1335,16 +1407,12 @@ class _CheckContext:
             stat = _stat_key(m.group(2))
             if not stat:
                 continue
-            subject = self._subject_before(text, m.start())
-            if subject and subject.get("kind") == "coach":
-                subject = {"kind": "team", "team": subject.get("team")}
-            if not subject:
-                team = self._default_team()
-                subject = {"kind": "team", "team": team} if team else None
-            # A remembered number answers only a claim of its own (subject, prefixed stat, value): the line must
-            # name the same man (or team) with the same verb ("ran" vs "threw"), or it is not a callback
-            # (audit-cp M-1550 F2). `subject` may be None when no person or team precedes the stat.
-            prefixed = self._prefixed_stat(stat, text[max(0, m.start() - 40):m.start()])
+            subject = self._resolve_stat_subject(text, m.start())
+            sent_start = self._sentence_start(text, m.start())
+            sent_end = self._sentence_end(text, m.end())
+            before_ctx, local_ctx = self._stat_claim_context(text, m, sent_start, sent_end)
+            cat = _stat_category(before_ctx, local_ctx)
+            prefixed = self._prefixed_stat(stat, cat)
             if subject is not None and (self._memory_subject_key(subject), prefixed, n) in self.memory_stats \
                     and self._memory_callback(text, m.start(), m.end()):
                 # A number and stat the coach's own earlier answer quoted, in a line pointing back at it: a
@@ -1352,26 +1420,13 @@ class _CheckContext:
                 continue
             if not subject:
                 continue
-            sent_start = self._sentence_start(text, m.start())
-            sent_end = self._sentence_end(text, m.end())
-            context = text[max(sent_start, m.start() - 40):m.start()].lower()
-            stat_context = context
-            if stat in ("yards", "touchdowns"):
-                after_mod = re.match(r"^\s+(passing|rushing|receiving)\b", text[m.end():sent_end].lower())
-                stat_context = f"{context} {m.group(0).lower()}" + (f" {after_mod.group(1)}" if after_mod else "")
+            stat_context = f"{before_ctx} {local_ctx}" if stat in ("yards", "touchdowns") else before_ctx
             around = text[max(sent_start, m.start() - 25):min(sent_end, m.end() + 25)].lower()
             per_game = bool(re.search(r"\b(averag\w*|per game|a game|per contest|a contest)\b", around))
             aliases, narrowed = _aliases(stat, stat_context, subject.get("kind"),
-                                         per_game=per_game, with_narrowed=True)
+                                         per_game=per_game, with_narrowed=True, category=cat)
             want = n if (subject.get("kind") == "player" and not narrowed) else None
             value = self._value(subject, aliases, want=want)
-            if value is None and subject.get("kind") == "player":
-                team = subject.get("team") or self._default_team()
-                if team:
-                    subject = {"kind": "team", "team": team}
-                    aliases, narrowed = _aliases(stat, stat_context, "team",
-                                                 per_game=per_game, with_narrowed=True)
-                    value = self._value(subject, aliases)
             if stat == "points" and subject.get("kind") == "team" and aliases == ["points"]:
                 period_pts = self._period_points(subject, text, m.start(), m.end(), sent_start, sent_end)
                 if period_pts is not None:
@@ -1379,6 +1434,8 @@ class _CheckContext:
                         out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), period_pts))
                     continue
             if value is None:
+                if subject.get("kind") == "player":
+                    out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), None))
                 continue
             if stat == "yards" and subject.get("kind") == "player" and not narrowed and \
                     re.search(r"\btotal\b", around):
@@ -1619,25 +1676,47 @@ def _stat_key(word):
     return None
 
 
-def _aliases(stat, context, kind, per_game=False, with_narrowed=False):
+_STAT_CATEGORY_RE = re.compile(
+    r"\b(?:"
+    r"(?P<pass>threw|throw|throwing|pass|passing)|"
+    r"(?P<rush>ran|run|running|rush|rushing)|"
+    r"(?P<rec>caught|catch|catches|reception|receptions|rec|receiving)"
+    r")\b",
+    re.I,
+)
+
+
+def _stat_category(before_ctx, local_ctx=""):
+    """Return 'pass', 'rush', or 'rec', preferring inline/trailing modifiers then the nearest preceding verb."""
+    if local_ctx:
+        m = _STAT_CATEGORY_RE.search(local_ctx)
+        if m:
+            return m.lastgroup
+    matches = list(_STAT_CATEGORY_RE.finditer(before_ctx))
+    return matches[-1].lastgroup if matches else None
+
+
+def _aliases(stat, context, kind, per_game=False, with_narrowed=False, category=None):
     narrowed = False
+    if stat in ("yards", "touchdowns") and category is None:
+        category = _stat_category(context)
     if stat == "yards":
-        if re.search(r"\b(threw|throw|throwing|pass|passing)\b", context):
+        if category == "pass":
             aliases, narrowed = ["pass_yards", "yards"], True
-        elif re.search(r"\b(ran|run|running|rush|rushing)\b", context):
+        elif category == "rush":
             aliases, narrowed = ["rush_yards", "yards"], True
-        elif re.search(r"\b(caught|catch|catches|reception|receptions|rec|receiving)\b", context):
+        elif category == "rec":
             aliases, narrowed = ["rec_yards", "yards"], True
         elif kind == "team":
             aliases = ["yards", "pass_yards", "rush_yards", "rec_yards"]
         else:
             aliases = ["pass_yards", "rush_yards", "rec_yards", "yards"]
     elif stat == "touchdowns":
-        if re.search(r"\b(threw|throw|throwing|pass|passing)\b", context):
+        if category == "pass":
             aliases, narrowed = ["pass_tds", "touchdowns"], True
-        elif re.search(r"\b(ran|run|running|rush|rushing)\b", context):
+        elif category == "rush":
             aliases, narrowed = ["rush_tds", "touchdowns"], True
-        elif re.search(r"\b(caught|catch|catches|reception|receptions|rec|receiving)\b", context):
+        elif category == "rec":
             aliases, narrowed = ["rec_tds", "touchdowns"], True
         else:
             aliases = ["touchdowns", "pass_tds", "rush_tds", "rec_tds", "def_tds"]

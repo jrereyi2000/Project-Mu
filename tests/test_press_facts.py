@@ -3,6 +3,7 @@
 No database: the cursor is a fake and the two readers that own connections (the box-score tool and the record-book
 week query) are patched. Run: pytest -m "not integration" tests/test_press_facts.py
 """
+import copy
 import re
 from unittest import mock
 
@@ -967,9 +968,9 @@ def test_f4_first_name_modal_and_team_group_and_defender_fallback():
         assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 128, line
     assert press_facts.check_line("will that hold up? We ran for 128 yards.", sheet, "Aaron Glenn") == []
 
-    # Defender with no offensive yardage falls back to his team instead of skipping.
+    # Defender with no offensive yardage flags with recorded=None instead of falling back to team (L1).
     issues = press_facts.check_line("Will McDonald ran for 300 yards.", sheet, "Aaron Glenn")
-    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 128
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] is None
     assert press_facts.check_line("Will McDonald had 1 sack.", sheet, "Aaron Glenn") == []
 
 
@@ -1052,4 +1053,149 @@ def test_n3_period_points_bind_only_to_attached_period():
 
     issues = press_facts.check_line("In the first half, we scored 22 points.", sheet, "Matt LaFleur")
     assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 16
+
+
+# ---- M-1581/M-1588 (H1, H2, L1-L3, C7) and M-1589 (N3-N6) -----------------------------------------------
+def test_h1_pronoun_stat_and_record_resolution():
+    sheet = real_game22_sheet()
+    # Two-sentence third-person singular/plural pronouns resolve to the prior sentence's player/team, never speaker's team.
+    for line, spk, expected in (
+        ("Breece was great. He ran for 128 yards.", "Aaron Glenn", 78),
+        ("Geno was sharp. He threw for 233 yards.", "Matt LaFleur", 219),
+        ("Breece? He ran for 128 yards.", "Aaron Glenn", 78),
+        ("I loved Geno today. His 233 passing yards were huge.", "Matt LaFleur", 219),
+        ("The Jets ran it well. They had 118 rushing yards.", "Matt LaFleur", 128),
+        ("The Jets played hard. Their record is 2-0.", "Matt LaFleur", "0-2"),
+        ("Will that hold up? We ran for 300 yards.", "Aaron Glenn", 128),
+    ):
+        issues = press_facts.check_line(line, sheet, spk)
+        assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == expected, line
+
+    for line, spk in (
+        ("Breece was great. He ran for 78 yards.", "Aaron Glenn"),
+        ("Geno was sharp. He threw for 219 yards.", "Matt LaFleur"),
+        ("Breece! He ran for 78 yards.", "Aaron Glenn"),
+        ("The Jets ran it well. They had 128 rushing yards.", "Matt LaFleur"),
+        ("Geno was sharp. Breece ran for 78 yards. He also had 34 receiving yards.", "Aaron Glenn"),
+        ("The Jets played hard. Their record is 0-2.", "Matt LaFleur"),
+        ("Will we be ready? We ran for 128 yards.", "Aaron Glenn"),
+        # Unresolved "He" never falls back to the speaker's team total (NYJ rush 128).
+        ("He ran for 128 yards.", "Aaron Glenn"),
+        ("Somebody stepped up. He ran for 300 yards.", "Aaron Glenn"),
+        ("Will that hold up? He ran for 300 yards.", "Aaron Glenn"),
+    ):
+        assert press_facts.check_line(line, sheet, spk) == [], line
+
+
+def test_h2_they_period_points_resolve_to_opponent():
+    sheet = real_game22_sheet()  # GB Q4 7, NYJ Q4 13
+    issues = press_facts.check_line("They scored 7 points in the fourth quarter.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 13
+    assert press_facts.check_line("They scored 13 points in the fourth quarter.", sheet, "Matt LaFleur") == []
+    assert press_facts.check_line("The Jets scored 13 points in the fourth quarter.", sheet, "Matt LaFleur") == []
+    issues = press_facts.check_line("The Jets scored 7 points in the fourth quarter.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 13
+
+
+def test_n3_memory_stat_trailing_and_inline_modifiers():
+    sheet = copy.deepcopy(real_game22_sheet())
+    sheet["memory"] = {"quotes": ["Geno Smith had 138 rushing yards in the opener."]}
+    issues = press_facts.check_line("Last week I said Geno Smith had 138 passing yards.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "138 passing yards"
+    assert press_facts.check_line("Last week I said Geno Smith had 138 rushing yards.", sheet, "Aaron Glenn") == []
+
+    sheet2 = copy.deepcopy(real_game22_sheet())
+    sheet2["memory"] = {"quotes": ["Geno Smith ran for 138 yards in the opener."]}
+    assert press_facts.check_line("Last week I said Geno Smith had 138 rushing yards.", sheet2, "Aaron Glenn") == []
+    issues = press_facts.check_line("Last week I said Geno Smith had 138 passing yards.", sheet2, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "138 passing yards"
+
+
+def test_n4_memory_callback_sentence_bounds_skip_decimals_and_abbrevs():
+    sheet = copy.deepcopy(real_game22_sheet())
+    sheet["memory"] = {"quotes": ["Geno Smith ran for 138 yards in the opener."]}
+    sheet["names"] = list(sheet["names"]) + ["Odell Beckham Jr."]
+    assert press_facts.check_line(
+        "Last week I said he averaged 5.5 a carry and Geno Smith ran for 138 yards.",
+        sheet, "Aaron Glenn",
+    ) == []
+    for bad in (
+        "Last week I said Geno Smith ran for 138 yards, 12.5 a carry, today.",
+        "Last week I said Geno Smith ran for 138 yards with Odell Beckham Jr. out tonight.",
+    ):
+        issues = press_facts.check_line(bad, sheet, "Aaron Glenn")
+        assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "138 yards", bad
+
+
+def test_n5_memory_callback_rejects_current_and_future_weeks():
+    sheet = copy.deepcopy(real_game22_sheet())
+    sheet["game"]["week"] = 2
+    sheet["memory"] = {"quotes": ["Geno Smith ran for 138 yards in the opener."]}
+    for bad in (
+        "Geno Smith ran for 138 yards in week 3.",
+        "Geno Smith ran for 138 yards in week 9.",
+        "Geno Smith ran for 138 yards in week 2.",
+    ):
+        issues = press_facts.check_line(bad, sheet, "Aaron Glenn")
+        assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "138 yards", bad
+    assert press_facts.check_line("Geno Smith ran for 138 yards in week 1.", sheet, "Aaron Glenn") == []
+
+
+def test_n6_memory_first_person_and_past_cue_variants():
+    sheet = copy.deepcopy(real_game22_sheet())
+    sheet["memory"] = {"quotes": ["We ran for 138 yards in the opener."]}
+    for ok in (
+        "Last week I said we ran for 138 yards.",
+        "Last week I said the Jets ran for 138 yards.",
+        "Like I told you after the opener, we ran for 138 yards.",
+        "As I'd told you after the opener, we ran for 138 yards.",
+    ):
+        assert press_facts.check_line(ok, sheet, "Aaron Glenn") == [], ok
+
+
+def test_l1_player_without_stat_value_flags_with_recorded_none():
+    sheet = copy.deepcopy(real_game22_sheet())
+    gb = next(t for t in sheet["teams"] if t["abbr"] == "GB")
+    nyj = next(t for t in sheet["teams"] if t["abbr"] == "NYJ")
+    gb["players"].extend([
+        _zero_defense_player("Micah Parsons", "REDG", "GB", def_tackles=2),
+        {"name": "Trey Smack", "position": "K", "team": "GB",
+         "line": {"kick_fgm": 0, "kick_fga": 2, "kick_xpm": 4, "kick_xpa": 4}, "season_averages": None},
+    ])
+    nyj["players"].append(
+        {"name": "Jason Sanders", "position": "K", "team": "NYJ",
+         "line": {"kick_fgm": 1, "kick_fga": 1, "kick_xpm": 1, "kick_xpa": 3}, "season_averages": None}
+    )
+    sheet["names"] = _names(sheet["teams"])
+    sheet["numbers"] = _numbers(sheet["teams"], sheet["game"]["final"])
+
+    for line, spk in (
+        ("Will McDonald had 375 yards.", "Aaron Glenn"),
+        ("Micah Parsons had 458 yards.", "Matt LaFleur"),
+        ("Jason Sanders threw for 219 yards.", "Aaron Glenn"),
+        ("Trey Smack ran for 118 yards.", "Matt LaFleur"),
+    ):
+        issues = press_facts.check_line(line, sheet, spk)
+        assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] is None, line
+    assert press_facts.check_line("Will McDonald and the defense had 3 sacks.", sheet, "Aaron Glenn") == []
+
+
+def test_l2_nearest_stat_verb_wins():
+    sheet = real_game22_sheet()
+    for line in (
+        "Against that pass defense, Geno ran for 219 yards.",
+        "Geno threw well and ran for 219 yards.",
+    ):
+        issues = press_facts.check_line(line, sheet, "Aaron Glenn")
+        assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 42, line
+
+
+def test_l3_single_quarter_scores_pass():
+    assert press_facts.check_line("We are 7-6 after one.", real_game22_sheet(), "Matt LaFleur") == []
+
+
+def test_c7_period_points_with_by_end_of_prefix():
+    assert press_facts.check_line(
+        "We put up 16 points by the end of the first half.", real_game22_sheet(), "Matt LaFleur"
+    ) == []
 
