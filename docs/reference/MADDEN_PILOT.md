@@ -317,7 +317,9 @@ and `stop.json` as one JSON object.
   (`active`/`handback`/`done`), `loaded_franchise`, `last_known`, `last_screen`, `last_clock`
   (`quarter`, `clock`, `quarter_num`, `seconds`, `source`), `last_week`, `last_action`,
   `time_words`, `ocr`, `stopped`, `hold_seconds`, `ready_token`, `dry_run`, `history` (the last
-  200 actions) and `updated_at`; rewritten atomically (temp file + `os.replace`) on every call.
+  200 actions) and `updated_at`; a tile load's `pending_load_verify` (set by the `FRANCHISE_LIST`
+  confirm, cleared when the hub it reaches has been checked against the save); rewritten
+  atomically (temp file + `os.replace`) on every call.
 - `handback.json` — a backward-compatible superset of `boot-game`'s hand-back: `status`, `kind`,
   `reason`, `screen`, `last_known`, `screenshot`, `step`, `next` (the legal `step-do` commands for
   that screen), `time`, plus `session_dir`, `mode`, `phase`, `target`, `last_action`, `clock`,
