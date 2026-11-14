@@ -188,7 +188,7 @@ def test_walk_away_and_leak_are_read_for_the_pair():
         (SEASON, 4, "OPENED", GM, {"teams": ["BUF", "NE"]}, 3),
     ]
     h = cm.gm_history(gm_cursor(negotiations=talks, leaks=leaks), SEASON, 9, USER, GM)
-    assert h["walk_aways"] == [{"season": SEASON, "week": 7, "outcome": "BUF"}]
+    assert h["walk_aways"] == [{"season": SEASON, "week": 7, "outcome": "BUF", "speaker_walked": True}]
     assert h["leaks"][0]["week"] == 6 and h["leaks"][0]["leaker"] == "KC"
 
 
@@ -232,15 +232,25 @@ def test_the_week_bound_is_in_the_sql_on_postgres(scratch_pg):
     week5 = cm.gm_history(cur, SEASON, 5, USER, GM)
     assert week5["walk_aways"] == [] and week5["leaks"] == []
     week10 = cm.gm_history(cur, SEASON, 10, USER, GM)
-    assert week10["walk_aways"] == [{"season": SEASON, "week": 9, "outcome": "BUF"}]
+    assert week10["walk_aways"] == [{"season": SEASON, "week": 9, "outcome": "BUF", "speaker_walked": True}]
     assert week10["leaks"][0]["week"] == 9 and week10["leaks"][0]["leaker"] == "KC"
 
 
 def test_a_walk_away_from_last_season_is_still_history():
     talks = [{"id": 2, "season": SEASON - 1, "week": 18, "user": USER, "gm": GM, "status": "WALKED_AWAY"}]
     h = cm.gm_history(gm_cursor(negotiations=talks), SEASON, 2, USER, GM)
-    assert h["walk_aways"] == [{"season": SEASON - 1, "week": 18, "outcome": "BUF"}]
+    assert h["walk_aways"] == [{"season": SEASON - 1, "week": 18, "outcome": "BUF", "speaker_walked": True}]
     assert "I walked away from you in week 18 of 2035." in h["lines"]
+
+
+def test_a_reversed_pair_walk_away_is_you_not_i():
+    # the pair is read both ways: BUF's GM (the row's gm side, team 1) walked away from KC, but KC's GM is the
+    # speaker, so it is "You walked away from me", never "I" (audit-cp M-1550 N2).
+    talks = [{"id": 5, "season": SEASON, "week": 3, "user": GM, "gm": USER, "status": "WALKED_AWAY"}]
+    h = cm.gm_history(gm_cursor(negotiations=talks), SEASON, 7, USER, GM)
+    assert h["walk_aways"][0]["speaker_walked"] is False
+    assert "You walked away from me in week 3." in h["lines"]
+    assert not any("I walked away" in line for line in h["lines"])
 
 
 def test_lines_are_spoken_facts_and_capped():
@@ -463,7 +473,9 @@ def test_coach_sheet_keys_put_the_quoted_score_and_stat_on_the_sheet():
     assert new["memory"]["quotes"] == ["We won 24-17 and Otis Jones had 4 sacks.",
                                        "They outplayed us, simple as that."]
     assert (24, 17) in ctx.memory_scores and (17, 24) in ctx.memory_scores
-    assert ("sacks", 4) in ctx.memory_stats
+    # Otis Jones is only in `names`, not on a roster, so this synthetic sheet cannot key his subject; the stat is
+    # still remembered by kind (subject None, verb-less "sacks", value 4) — audit-cp M-1550 F2
+    assert (None, "sacks", 4) in ctx.memory_stats
 
     # The callback the coach may say, checked by the real checker: a line that points back at the earlier presser
     # may repeat its score and stat.

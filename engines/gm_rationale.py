@@ -344,11 +344,13 @@ def parse_answer(text):
     return {k: d[k].strip() for k in ("headline", "rationale_a", "rationale_b")}
 
 
-def write_rationale(sheet, llm=None, league=None):
+def write_rationale(sheet, llm=None, league=None, timeout=None):
     """The LLM's headline and rationale when it answers and every field validates; else the template. The
-    result's source says which (rationale_source)."""
-    from engines.gm_llm import call
-    got = parse_answer(call(llm, prompt(sheet))) if llm is not None else None
+    result's source says which (rationale_source). `timeout` bounds the one call through `gm_talks.call_with_timeout`
+    (seconds; None means no bound), so the inbox's AGREE turn is never hung on an unbudgeted model call
+    (audit-cp M-1550 N1)."""
+    from engines.gm_talks import call_with_timeout
+    got = parse_answer(call_with_timeout(llm, prompt(sheet), timeout)) if llm is not None else None
     if got and all(validate_rationale(got[k], sheet, league)[0] for k in got):
         return dict(got, source="LLM")
     out = template(sheet)
@@ -358,9 +360,9 @@ def write_rationale(sheet, llm=None, league=None):
     return out
 
 
-def write_rationales(sheets, llm=None, league=None):
+def write_rationales(sheets, llm=None, league=None, timeout=None):
     """write_rationale for several sheets (the LLM's calls are metered by the gm_llm client; flush it after)."""
-    return [write_rationale(s, llm, league) for s in sheets]
+    return [write_rationale(s, llm, league, timeout) for s in sheets]
 
 
 def league_names(b):

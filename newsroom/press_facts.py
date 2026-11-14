@@ -866,18 +866,6 @@ class _CheckContext:
                     self.memory_numbers.add(float(value))
                 except (TypeError, ValueError):
                     continue
-        for quote in (sheet.get("memory") or {}).get("quotes") or []:
-            text = str(quote or "")
-            for m in re.finditer(r"\b(\d{1,3})\s*(?:-|–|—|to)\s*(\d{1,3})\b", text):
-                a, b = int(m.group(1)), int(m.group(2))
-                if a > 100 or b > 100:
-                    continue
-                self.memory_scores.add((a, b))
-                self.memory_scores.add((b, a))
-            for m in self.STAT_RE.finditer(text):
-                stat = _stat_key(m.group(2))
-                if stat:
-                    self.memory_stats.add((stat, int(m.group(1))))
 
         self.person_by_norm = {}
         self.person_by_last = {}
@@ -918,6 +906,26 @@ class _CheckContext:
 
         self.person_pattern, self.person_map = self._person_matcher()
         self.team_pattern, self.team_map = self._team_matcher()
+
+        # The remembered numbers, keyed by (subject, prefixed stat, value) once the person matcher exists: a
+        # remembered stat can only answer the same man (or team) with the same verb, so "ran for 138" cannot be
+        # answered by "threw for 138" or by another player's 138 (audit-cp M-1550 F2).
+        for quote in (sheet.get("memory") or {}).get("quotes") or []:
+            text = str(quote or "")
+            for m in re.finditer(r"\b(\d{1,3})\s*(?:-|–|—|to)\s*(\d{1,3})\b", text):
+                a, b = int(m.group(1)), int(m.group(2))
+                if a > 100 or b > 100:
+                    continue
+                self.memory_scores.add((a, b))
+                self.memory_scores.add((b, a))
+            for m in self.STAT_RE.finditer(text):
+                stat = _stat_key(m.group(2))
+                if stat:
+                    value = int(m.group(1))
+                    subject = self._subject_before(text, m.start())
+                    subject_key = self._memory_subject_key(subject)
+                    prefixed = self._prefixed_stat(stat, text[max(0, m.start() - 40):m.start()])
+                    self.memory_stats.add((subject_key, prefixed, value))
 
     def _register_person(self, name, subject):
         if not name:
@@ -1080,23 +1088,72 @@ class _CheckContext:
     # A line that points back at an earlier presser, and the words that date a claim to tonight. The memory block
     # quotes the coach's own words, so a callback may repeat its numbers; a present-day claim is checked against
     # tonight's sheet like any other, and a record is never answered from memory.
+    # A bare "I said" / "I told" is not a past cue: it must point at an earlier presser by naming a date, an
+    # "after", an "in week N" or a "that one/game" (audit-cp M-1550 F2). "in week N" is handled separately in
+    # `_memory_callback` so the current week reads as present, not past.
     _PAST_CUE = re.compile(
         r"\b(?:last (?:week|time|month|season|year|game|night|presser|answer|one)|earlier|previously|back then|"
-        r"that (?:one|game|day|night|week|season|presser)|i (?:said|told|mentioned|was asked)|as i said|"
-        r"like i said|the week before|in week \d+|my last (?:presser|answer|word)|years? ago|at the time)\b", re.I)
+        r"that (?:one|game|day|night|week|season|presser)|the week before|my last (?:presser|answer|word)|"
+        r"years? ago|at the time)\b"
+        r"|(?:i (?:said|told|mentioned|was asked|had said|had told|'d said|'d told)|"
+        r"(?:as|like) i (?:said|told|mentioned|was asked|had said|had told|'d said|'d told))"
+        r"(?=\s+(?:last\b|after\b|in week\b|that\b))", re.I)
+    _WEEK_PAST = re.compile(r"\bin week (\d+)\b", re.I)
     _PRESENT_DAY = re.compile(
         r"\b(?:tonight|today|this (?:week|game|afternoon|evening|season|one)|right now|so far)\b", re.I)
+
+    def _memory_subject_key(self, subject):
+        """The (subject, prefixed stat, value) key's subject: a player or coach by name, a team by abbr."""
+        if not subject:
+            return None
+        if subject.get("kind") == "team":
+            return subject["team"].get("abbr")
+        return subject.get("name")
+
+    def _prefixed_stat(self, stat, context):
+        """The verb's specific stat ("pass_yards", "rush_yards", "rec_yards") for a yards/touchdowns claim, so a
+        remembered "ran for 138" does not answer a "threw for 138" (audit-cp M-1550 F2)."""
+        if stat == "yards":
+            if re.search(r"\b(threw|throw|throwing|pass|passing)\b", context):
+                return "pass_yards"
+            if re.search(r"\b(ran|run|running|rush|rushing)\b", context):
+                return "rush_yards"
+            if re.search(r"\b(caught|catch|catches|reception|receptions|rec|receiving)\b", context):
+                return "rec_yards"
+            return "yards"
+        if stat == "touchdowns":
+            if re.search(r"\b(threw|throw|throwing|pass|passing)\b", context):
+                return "pass_tds"
+            if re.search(r"\b(ran|run|running|rush|rushing)\b", context):
+                return "rush_tds"
+            if re.search(r"\b(caught|catch|catches|reception|receptions|rec|receiving)\b", context):
+                return "rec_tds"
+            return "touchdowns"
+        return stat
 
     def _memory_callback(self, text, start, end):
         """True when the claim points back at an earlier presser and is not dated to tonight.
 
         The remembered numbers are the coach's own words from an earlier podium, so "last week I said 138 yards"
         may repeat them; "138 yards today" may not — it is a claim about tonight and is checked against tonight's
-        sheet like any other (audit-cp M-1538 F2).
+        sheet like any other (audit-cp M-1538 F2). The window is bound to the claim's own sentence, so a cue in a
+        neighbouring sentence ("We won 24-17. Like I said last week, the defense travels.") is not a callback, and
+        "in week <current>" reads as a present-day claim, not a memory quote (audit-cp M-1550 F2).
         """
-        window = text[max(0, start - 70):min(len(text), end + 40)]
+        before = text[:start]
+        sent_begin = max(before.rfind(sep) for sep in ('.', '!', '?'))
+        sent_begin = 0 if sent_begin == -1 else sent_begin + 1
+        cut = [text.find(sep, end) for sep in ('.', '!', '?')]
+        cut = [c for c in cut if c != -1]
+        sent_end = min(cut) if cut else len(text)
+        window = text[max(sent_begin, start - 70):min(sent_end, end + 40)]
         if self._PRESENT_DAY.search(window):
             return False
+        wk = self.game.get("week")
+        for m in self._WEEK_PAST.finditer(window):
+            if wk is not None and int(m.group(1)) == wk:
+                return False        # "in week <current>" is a claim about tonight
+            return True             # "in week <other>" points back at that week's presser
         return bool(self._PAST_CUE.search(window))
 
     # -- scores ----------------------------------------------------------------------------------------------
@@ -1278,16 +1335,21 @@ class _CheckContext:
             stat = _stat_key(m.group(2))
             if not stat:
                 continue
-            if (stat, n) in self.memory_stats and self._memory_callback(text, m.start(), m.end()):
-                # A number and stat the coach's own earlier answer quoted, in a line pointing back at it: a
-                # callback, not an invention (COUNTERPART_MEMORY_PLAN §5 U3; audit-cp M-1538 F2).
-                continue
             subject = self._subject_before(text, m.start())
             if subject and subject.get("kind") == "coach":
                 subject = {"kind": "team", "team": subject.get("team")}
             if not subject:
                 team = self._default_team()
                 subject = {"kind": "team", "team": team} if team else None
+            # A remembered number answers only a claim of its own (subject, prefixed stat, value): the line must
+            # name the same man (or team) with the same verb ("ran" vs "threw"), or it is not a callback
+            # (audit-cp M-1550 F2). `subject` may be None when no person or team precedes the stat.
+            prefixed = self._prefixed_stat(stat, text[max(0, m.start() - 40):m.start()])
+            if subject is not None and (self._memory_subject_key(subject), prefixed, n) in self.memory_stats \
+                    and self._memory_callback(text, m.start(), m.end()):
+                # A number and stat the coach's own earlier answer quoted, in a line pointing back at it: a
+                # callback, not an invention (COUNTERPART_MEMORY_PLAN §5 U3; audit-cp M-1538 F2).
+                continue
             if not subject:
                 continue
             sent_start = self._sentence_start(text, m.start())

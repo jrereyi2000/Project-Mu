@@ -717,7 +717,7 @@ def _jr_offer(cur, b, valuer, n, eng, note, llm, timeout=None, posture=None, his
         _set_status(cur, nid, "OPEN", patience_left=res["patience_left"])
     elif act == "ACCEPT":
         _add_turn(cur, nid, "GM", "ACCEPT", eng, j["su"], j["sg"], None, j["checks"], text, src, abbr)
-        pid = _agree(cur, b, valuer, nid, deal, llm, ignore_proposal)
+        pid = _agree(cur, b, valuer, nid, deal, llm, ignore_proposal, timeout=timeout)
         _set_status(cur, nid, "AGREED", "the GM accepted JR's offer", proposal_id=pid)
     elif act == "REJECT":
         _add_turn(cur, nid, "GM", "REJECT", None, None, None, j["mood"], None, text, src, abbr)
@@ -751,7 +751,7 @@ def accept_counter(cur, nid, llm=None, timeout=None, posture=None, ignore_propos
               "the GM no longer values it the same way"
         raise FrontOfficeError(409, f"the counter no longer works: {why}")
     _add_turn(cur, nid, "JR", "ACCEPT", eng, j["su"], j["sg"], None, j["checks"], None, None, _abbr(b))
-    pid = _agree(cur, b, valuer, nid, deal, llm, ignore_proposal)
+    pid = _agree(cur, b, valuer, nid, deal, llm, ignore_proposal, timeout=timeout)
     _set_status(cur, nid, "AGREED", "JR accepted the GM's counter", proposal_id=pid)
     return negotiation_json(cur, nid)
 
@@ -766,7 +766,7 @@ def close(cur, nid, note=None):
     return negotiation_json(cur, nid)
 
 
-def _agree(cur, b, valuer, nid, deal, llm, ignore_proposal=None):
+def _agree(cur, b, valuer, nid, deal, llm, ignore_proposal=None, timeout=None):
     """The agreed deal -> an APPROVED USER proposal (flag negotiated:<id>) with both GMs' rationale. Returns its id.
 
     The proposal the talk came from is superseded by this one (N1-R2, M-1131): it booked the same assets and stayed
@@ -778,7 +778,7 @@ def _agree(cur, b, valuer, nid, deal, llm, ignore_proposal=None):
     checks = ge.check_legality(deal, b, valuer)
     d = dict(deal, trigger="USER", legality=checks,
              hash=f"neg{nid}:" + ge.deal_hash(deal["a"], deal["b"], deal["assets"]))
-    rat = ge.rationale_for(b, d, llm)
+    rat = ge.rationale_for(b, d, llm, timeout=timeout)
     flags = [f"negotiated:{nid}"] + ge.release_flags(checks, b) + ge.llm_flags(rat)
     pid = ge.store(cur, b, d, valuer, rat, flags, origin="USER", status="APPROVED", trigger="USER")
     if pid is None:

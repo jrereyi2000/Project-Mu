@@ -690,7 +690,9 @@ def memory_sheet(quotes=(MEMORY_QUOTES[0],), numbers=(138, 24, 17)):
 def test_the_memory_block_gives_each_number_its_kind():
     ctx = press_facts._CheckContext(memory_sheet(), "Sean McDermott")
     assert ctx.memory_numbers == {138.0, 24.0, 17.0}            # the last_presser rows are still collected
-    assert ("yards", 138) in ctx.memory_stats                    # "Tua ran for 138 yards"
+    # a remembered stat is keyed by (subject, prefixed stat, value), so it cannot answer another man or verb
+    assert ("Tua Tagovailoa", "rush_yards", 138) in ctx.memory_stats    # "Tua ran for 138 yards"
+    assert ("yards", 138) not in ctx.memory_stats
     assert (24, 17) in ctx.memory_scores and (17, 24) in ctx.memory_scores
     assert press_facts._CheckContext(qb_sheet(), "Sean McDermott").memory_scores == set()
 
@@ -746,6 +748,54 @@ def test_bare_numbers_without_the_quotes_cannot_be_quoted():
     """A sheet with the old `last_presser` rows and no quotes has no kind to answer with."""
     sheet = memory_sheet(quotes=())
     assert press_facts.check_line("We ran for 138 yards in that one.", sheet, "Sean McDermott")
+
+
+# ---- audit-cp M-1550 F2: the ways a callback is bypassed, each keeps exactly one issue ------------------
+def test_a_cue_in_the_next_sentence_is_not_a_memory_callback():
+    # "last week" is in the sentence AFTER the score, so it cannot turn the score into a callback (audit-cp M-1550 F2).
+    sheet = memory_sheet()
+    issues = press_facts.check_line("We won 24-17. Like I said last week, the defense travels.", sheet,
+                                    "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "24-17"
+
+
+def test_a_bare_i_said_is_not_a_memory_callback():
+    # "I said all along" names no earlier presser, so the score keeps its issue (audit-cp M-1550 F2).
+    sheet = memory_sheet()
+    issues = press_facts.check_line("We beat them 24-17 on Sunday. I said all along this group would respond.",
+                                    sheet, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "24-17"
+
+
+def test_a_remembered_stat_needs_the_same_verb():
+    # the memory holds "ran for 138", so "threw for 138" is a different claim and keeps its issue
+    sheet = memory_sheet()
+    issues = press_facts.check_line("Like I said, Tua Tagovailoa threw for 138 yards.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "138 yards"
+
+
+def test_a_remembered_stat_needs_the_same_subject():
+    # the memory's 138 belongs to Tua, so another man's 138 is not a callback (audit-cp M-1550 F2)
+    sheet = memory_sheet()
+    sheet["teams"][0]["players"].append(_player("Jonathon Brooks", "HB", "MIA", rush_yards=36, yards=36))
+    sheet["numbers"] += [["rush_yards", "Jonathon Brooks", 36], ["yards", "Jonathon Brooks", 36]]
+    issues = press_facts.check_line("Like I said, Jonathon Brooks ran for 138 yards.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "138 yards"
+
+
+def test_in_week_current_is_not_a_memory_callback():
+    # "in week 2" on week 2 dates the claim to tonight; it is not a callback to an earlier presser
+    sheet = memory_sheet()
+    sheet["game"]["week"] = 2
+    issues = press_facts.check_line("We won 24-17 in week 2.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "24-17"
+
+
+def test_last_week_i_said_the_remembered_stat_still_passes():
+    # a true callback still works: "last week I said" names the earlier presser and the remembered stat rides it
+    sheet = memory_sheet()
+    assert press_facts.check_line("Last week I said Tua Tagovailoa ran for 138 yards, and I meant it.", sheet,
+                                  "Sean McDermott") == []
 
 
 # ---- voice-register F1, F2, F3, F4, F6, F9 (real-sheet-shaped helper, no data/* dependency) --------------

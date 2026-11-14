@@ -121,8 +121,12 @@ def gm_history(cur, season, week, user_team, gm_team):
                        ORDER BY n.season DESC, n.week DESC, n.id DESC LIMIT 1""",
                     (season, season, week, pair[0], pair[1], pair[1], pair[0]))
         for s, wk, u_id, g_id in cur.fetchall():
+            # `speaker_walked` is True only when this GM's own team ran out of patience (g_id == gm_team). The
+            # pair is read in both directions, so a WALKED_AWAY can be the OTHER club's GM walking away from this
+            # one — the line must then say "You walked away from me", not "I" (audit-cp M-1550 N2).
             out["walk_aways"].append({"season": s, "week": wk, "outcome": abbrs.get(u_id if g_id == gm_team
-                                                                                  else g_id)})
+                                                                                  else g_id),
+                                       "speaker_walked": g_id == gm_team})
 
         if _has_table(cur, _LEAKS):
             cur.execute("""SELECT l.season, l.week, l.stage, l.leaker_team_id, l.detail
@@ -229,7 +233,11 @@ def _gm_lines(history, season, user_abbr, gm_abbr):
             lines.append(f"Week {e['week']}: the deal went nowhere.")
     if history["walk_aways"]:
         e = history["walk_aways"][0]
-        lines.append(f"I walked away from you in {_week_phrase(e, season)}.")
+        if e.get("speaker_walked", True):
+            lines.append(f"I walked away from you in {_week_phrase(e, season)}.")
+        else:
+            # the pair was read the other way round: the other club's GM walked away, so the speaker says "you"
+            lines.append(f"You walked away from me in {_week_phrase(e, season)}.")
     if history["leaks"]:
         e = history["leaks"][0]
         lines.append(f"In {_week_phrase(e, season)}, word of your talks got out.")

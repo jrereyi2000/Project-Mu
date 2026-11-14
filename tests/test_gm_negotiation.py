@@ -421,8 +421,8 @@ def test_agree_queues_one_trade_pending_move(monkeypatch):
     from engines import gm_talks as gt
     monkeypatch.setattr(gt, "queue_trade_move", lambda cur, pid: calls.append(pid))
     monkeypatch.setattr(ge, "check_legality", lambda d, b, valuer=None, ignore_booking=(): {})
-    monkeypatch.setattr(ge, "rationale_for", lambda b, d, llm: {"rationale_a": "", "rationale_b": "",
-                                                                "headline": "", "source": "TEMPLATE"})
+    monkeypatch.setattr(ge, "rationale_for", lambda b, d, llm, timeout=None: {"rationale_a": "", "rationale_b": "",
+                                                                              "headline": "", "source": "TEMPLATE"})
     monkeypatch.setattr(ge, "release_flags", lambda checks, b: [])
     monkeypatch.setattr(ge, "llm_flags", lambda rat: [])
     monkeypatch.setattr(ge, "store", lambda *a, **k: 42)

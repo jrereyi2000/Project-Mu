@@ -2601,11 +2601,11 @@ def recheck_open(cur, b, dry_run=False, log=None, valuer=None):
     return out
 
 
-def rationale_for(b, deal, llm):
+def rationale_for(b, deal, llm, timeout=None):
     from engines.gm_rationale import league_names, write_rationale
     if llm is not None and "league_names" not in b:
         b["league_names"] = league_names(b)
-    return write_rationale(fact_sheet(b, deal), llm, b.get("league_names"))
+    return write_rationale(fact_sheet(b, deal), llm, b.get("league_names"), timeout=timeout)
 
 
 def print_proposal(b, d, rat, caps, flags, log=print):

@@ -96,6 +96,21 @@ def test_prompt_states_the_rule_and_the_sheet():
     assert parse_answer('{"headline": "x"}') is None
 
 
+def test_write_rationale_bounds_the_call_with_a_timeout(monkeypatch):
+    """The AGREE turn's rationale call must be time-budgeted like the writer's, not an unbudgeted third call
+    (audit-cp M-1550 N1): a timeout is passed to call_with_timeout and the model still answers."""
+    import engines.gm_talks as gt
+    seen = {}
+    monkeypatch.setattr(gt, "call_with_timeout", lambda llm, prompt, seconds: seen.__setitem__("seconds", seconds)
+                        or answer())
+    r = write_rationale(SHEET, llm=lambda p: answer(), league=LEAGUE, timeout=8.0)
+    assert seen["seconds"] == 8.0
+    assert r["source"] == "LLM"
+    # no timeout still makes the plain call (None falls through to gm_llm.call inside call_with_timeout)
+    r2 = write_rationale(SHEET, llm=lambda p: answer(), league=LEAGUE)
+    assert r2["source"] == "LLM"
+
+
 def test_league_names_from_books():
     b = {"players": {1: {"name": "Robbie Sellers"}}, "teams": {11: {"abbr": "CAR", "name": "Panthers", "city": "Carolina"}}}
     assert league_names(b) == {"players": {"ROBBIE SELLERS"}, "teams": {"CAR", "PANTHERS", "CAROLINA"}}
