@@ -634,3 +634,13 @@ def test_a_halfs_points_are_accepted_only_when_the_sentence_names_the_half():
     assert press_facts.check_line("Miami scored 17 points in the first half.", sheet, "Sean McDermott") == []
     issues = press_facts.check_line("Miami scored 17 points.", sheet, "Sean McDermott")
     assert kinds(issues) == ["NUMBER"], "without the half named, 17 is a wrong game total"
+
+
+def test_a_verb_before_a_one_word_place_is_not_a_name():
+    # "Atlanta" is a single capitalised word, so no candidate of its own exists to overlap; the window is a
+    # phrase. Before U5 this read as a man called "Give Atlanta".
+    sheet = qb_sheet()
+    assert press_facts.check_line("Give Miami credit, they made plays.", sheet, "Sean McDermott") == []
+    assert press_facts.check_line("Give New England credit, they made plays.", sheet, "Sean McDermott") == []
+    issues = press_facts.check_line("Give Zebulon credit, they made plays.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NAME"], "an unknown place still reads as an unknown name"

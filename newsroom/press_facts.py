@@ -1208,6 +1208,10 @@ class _CheckContext:
                 continue
             if any(_norm(w) in NAME_STOPWORDS for w, _, _ in words):
                 continue
+            # A one-word place or team never forms a candidate of its own, so "Give Atlanta" used to be read as
+            # a name: any word the sheet already knows as a place makes the window a phrase, not a person (U5).
+            if any(_norm(w) in self.place_terms for w, _, _ in words):
+                continue
             if norm in self.known_names or norm in self.place_terms:
                 accepted.append((start, end))
                 continue
