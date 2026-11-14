@@ -284,27 +284,40 @@ def test_the_handback_names_the_screen_the_game_is_actually_on(tmp_path, notices
 
 
 class SlowKickoff(Timed):
-    """READY's Space opens the broadcast intro as loading frames, and the fake holds them long
-    enough that a kickoff wait with only a few seconds of the chain left cannot reach the ball."""
+    """READY's Space opens the broadcast intro as loading frames (`looks` × 2 s poll)."""
+
+    INTRO_LOOKS = 40
 
     def on_key(self, name):
         ready = self.screen == "GAME_PREGAME_READY"
         super().on_key(name)
         if ready and self.screen != "GAME_PREGAME_READY":
-            self.pending = [LOADING] * 40
+            self.pending = [LOADING] * self.INTRO_LOOKS
 
 
-def test_the_kickoff_wait_gets_only_what_is_left_of_the_chain(tmp_path, notices, monkeypatch):
-    """F6-C (M1/M2): 50 s pregame and 50 s ready stages on a 120 s budget leave the kickoff its
-    remainder, not a fresh 150 s; with the intro still to come the run hands back inside 130 s.
-    (A mutant guard: green on the parent, red when a wait is handed the full number again.)"""
-    fake, out, state = late_chain(tmp_path, monkeypatch,
+class OverlongKickoff(SlowKickoff):
+    """Intro exceeding fixed 120 s `BOOT_INTRO_TIMEOUT` (each `pilot.look()` consumes 3 empty LOADING
+    frames across OCR_RETRIES over ~2.4 s per poll, so 180 frames exceed 120 s)."""
+
+    INTRO_LOOKS = 180
+
+
+def test_the_kickoff_wait_uses_fixed_120s_after_pre_ready_budget(tmp_path, notices, monkeypatch):
+    """D29 Q3: 50 s pregame and 50 s ready fit `--timeout 120` (pre-READY chain <= 120 s), and
+    the post-READY intro gets its own fixed `BOOT_INTRO_TIMEOUT` (120 s): 80 s intro succeeds
+    even though 100 + 80 > 120, while 130 s > 120 s still hands back cleanly."""
+    fake, out, state = late_chain(tmp_path / "ok", monkeypatch,
                                   {"the pregame": 50, "the ready screen": 50},
                                   to="kickoff", timeout=120.0, fake_cls=SlowKickoff)
-    assert out["status"] == "handback", out
+    assert out["status"] == "ok", out
     assert state["budgets"]["the ready screen"] <= 70.0, state["budgets"]
-    assert state["budgets"]["the kickoff"] <= 20.0, state["budgets"]
-    assert fake.t <= 130, fake.t
+    assert fake.t > 120.0 and fake.t <= 210.0, fake.t
+
+    fake2, out2, state2 = late_chain(tmp_path / "long", monkeypatch,
+                                     {"the pregame": 50, "the ready screen": 50},
+                                     to="kickoff", timeout=120.0, fake_cls=OverlongKickoff)
+    assert out2["status"] == "handback", out2
+    assert fake2.t <= 240.0, fake2.t
 
 
 # ------------------------------------------------------------------------- LV2

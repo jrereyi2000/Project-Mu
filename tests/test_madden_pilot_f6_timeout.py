@@ -125,29 +125,72 @@ def test_the_chain_cap_leaves_a_route_that_fits_alone(tmp_path, notices):
     assert out["screen_checks"][-1]["check"] == "pregame"
 
 
-# ---------------------------------------------------------------- half 2: the kickoff floor
-@pytest.mark.parametrize("timeout", [10, 20, 75, jobs.KICKOFF_MIN_TIMEOUT - 1])
-def test_to_kickoff_refuses_a_timeout_that_cannot_fit_the_measured_intro(tmp_path, notices, timeout):
-    """READY -> kickoff measured about 61 s live, so a budget under `KICKOFF_MIN_TIMEOUT` is refused
-    up front: `refused`, the floor named, no look and no key."""
-    fake = fake_madden()
-    _, out = boot(tmp_path, fake, franchise="TUNE-X", to="kickoff", timeout=timeout)
-    assert out["status"] == "refused", out
-    assert "--to kickoff" in out["why"] and str(jobs.KICKOFF_MIN_TIMEOUT) in out["why"], out
-    assert out["timeout"] == timeout
-    assert fake.keys == [] and fake.looks == 0              # nothing pressed, nothing even looked at
-    assert fake.t == 0.0                                    # and no waiting
-    assert fake.screen == "HUB_WEEKLY"                      # the PC is exactly where it was
-    assert result_json(tmp_path)["status"] == "refused"
-    assert any("cannot fit --to kickoff" in msg for msg, _ in notices)   # the warning says why
+# ---------------------------------------------------------------- half 2: D29 Q3 pre-READY vs fixed intro
+def test_to_kickoff_splits_pre_ready_timeout_from_fixed_120s_intro(tmp_path, notices, monkeypatch):
+    """D29 Q3: `--timeout` bounds only GAMEDAY -> READY; post-READY intro gets fixed 120 s.
+
+    Pre-READY takes 10 s (fits `--timeout 20`), then the post-READY intro takes 90 s (fits fixed
+    `BOOT_INTRO_TIMEOUT = 120`, even though 10 + 90 > 20) -> succeeds. Conversely, if the intro
+    exceeds 120 s (125 s), `--to kickoff` hands back even with `--timeout 300`.
+    """
+    class IntroDriver(ScriptedMadden):
+        pass
+
+    def fake_open(pilot, timeout=jobs.PREGAME_TIMEOUT, deadline=None):
+        assert deadline is not None
+        pilot.sleep(10.0)
+        pilot.go_now = None
+        return "GAME_PREGAME_READY"
+
+    fake = IntroDriver(CAT, start="HUB_GAMEDAY", tiles=["TUNE-X"], out=lambda s: None)
+    monkeypatch.setattr(jobs, "_open_game", fake_open)
+    monkeypatch.setattr(jobs, "_save_header", lambda *a, **kw: {"year": 2026, "phase": "WEEK", "week": 1})
+
+    def intro_90s(pilot, timeout=jobs.BOOT_INTRO_TIMEOUT, poll=2.0):
+        assert timeout == jobs.BOOT_INTRO_TIMEOUT == 120
+        pilot.sleep(90.0)
+        fake.screen = "GAME_KICKOFF"
+        return fake.call(["look"]), "GAME_KICKOFF", False
+
+    monkeypatch.setattr(jobs, "_wait_opening_graphics", intro_90s)
+    # Prepare fake frame transitions for READY confirm
+    def fake_confirm_on(self, expected, label, wait=3.0):
+        self.driver.keys.append("space")
+        self.screen = "GAME_PREGAME_READY"
+        return True
+
+    fake_p = make_pilot(tmp_path / "ok", fake)
+    monkeypatch.setattr(fake_p, "confirm_on", lambda *a, **kw: None)
+    monkeypatch.setattr(fake_p, "highlight", lambda *a, **kw: None)
+    out = jobs.boot_game(fake_p, save="CAREER-TUNE-X", franchise="TUNE-X", to="kickoff",
+                         timeout=20, watcher=lambda: False, folder=tmp_path / "none", launch=False)
+    assert out["status"] == "ok", out
+
+    # Now intro exceeds 120 s -> must hand back even when --timeout is 300
+    fake2 = IntroDriver(CAT, start="HUB_GAMEDAY", tiles=["TUNE-X"], out=lambda s: None)
+    observed = {}
+
+    def intro_too_long(pilot, timeout=jobs.BOOT_INTRO_TIMEOUT, poll=2.0):
+        observed["timeout"] = timeout
+        pilot.sleep(timeout)
+        pilot.stop(f"waited {timeout}s for the opening graphics, still on UNKNOWN", Stuck)
+
+    monkeypatch.setattr(jobs, "_wait_opening_graphics", intro_too_long)
+    fake_p2 = make_pilot(tmp_path / "slow", fake2)
+    monkeypatch.setattr(fake_p2, "confirm_on", lambda *a, **kw: None)
+    monkeypatch.setattr(fake_p2, "highlight", lambda *a, **kw: None)
+    out2 = jobs.boot_game(fake_p2, save="CAREER-TUNE-X", franchise="TUNE-X", to="kickoff",
+                          timeout=300, watcher=lambda: False, folder=tmp_path / "none", launch=False)
+    assert out2["status"] == "handback" and out2["kind"] == "Stuck", out2
+    assert observed["timeout"] == 120
 
 
-def test_to_pregame_keeps_its_own_ten_second_floor(tmp_path, notices):
-    """The kickoff floor is kickoff-only: `--to pregame` still starts on 10 s, and its own 10 s
-    floor is unchanged, so the refusal above cannot have moved the general floor."""
-    fake = fake_madden(start="FRANCHISE_LIST")
-    _, out = boot(tmp_path, fake, to="pregame", timeout=10)
-    assert out["status"] != "refused", out                   # it ran (and may hand back on time)
-    assert fake.keys                                         # the tile walk began: not refused
-    _, small = boot(tmp_path / "small", fake, to="pregame", timeout=9)
-    assert small["status"] == "refused" and "10 s minimum" in small["why"]
+def test_to_pregame_and_kickoff_both_share_the_ten_second_floor(tmp_path, notices):
+    """D29 Q3: `--to kickoff` no longer refuses 10-119 s; both targets share the 10 s floor."""
+    for to in ("pregame", "kickoff"):
+        fake = fake_madden(start="FRANCHISE_LIST")
+        _, out = boot(tmp_path / f"ok_{to}", fake, to=to, timeout=10)
+        assert out["status"] != "refused", (to, out)
+        assert fake.keys
+        _, small = boot(tmp_path / f"small_{to}", fake, to=to, timeout=9)
+        assert small["status"] == "refused" and "10 s minimum" in small["why"], (to, small)

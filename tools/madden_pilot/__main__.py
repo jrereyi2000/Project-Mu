@@ -406,8 +406,9 @@ ROUTES = {
                  "ERROR, BOOT_SPLASH, TITLE_SCREEN) > a menu > CURRENT FRANCHISES > highlight {tile} > Space > "
                  "PROGRESSION_WARNING (Proceed) > hub (must be a regular-season game week matching {save}) > "
                  "GAMEDAY > highlight PLAY SEASON GAME > Space (this job's policy) > GAME_PREGAME_PIVOT > Space > "
-                 "GAME_PREGAME_READY [--to pregame stops here] [--to kickoff: READY > ~40 s intro > "
-                 "GAME_KICKOFF / GAME_KICKOFF_RECEIVE, no key] > hand back to JR (no kick, no play); on a timeout "
+                 "GAME_PREGAME_READY [--to pregame stops here] [--to kickoff: READY > EA wipe > "
+                 "first opening-graphics frame (or GAME_KICKOFF / GAME_KICKOFF_RECEIVE if skipped), "
+                 "no key] > hand back to JR (no kick, no play); on a timeout "
                  "or an unrecognised screen: handback.json, no further key"
                  "[--park-saves: park every other save in Mu Saves Parked/<stamp>/ first, read the one tile "
                  "instead of searching, restore in a finally]",
@@ -508,15 +509,16 @@ def build_parser():
     s.add_argument("--pack", default=jobs.DEFAULT_PACK)
     s.add_argument("--to", default="pregame",
                    help="pregame (stop on the READY/readiness screen) or kickoff (also press READY, "
-                        "then stop on the kickoff itself; never kicks)")
-    s.add_argument("--franchise", help="the franchise already loaded (TUNE-<x> or MU<x>); must be the save's own tile")
+                        "wait out the blue EA loading wipe, and stop on the first opening-graphics "
+                        "frame — or GAME_KICKOFF/GAME_PLAY_CALL if skipped; never kicks)")
+    s.add_argument("--franchise", help="the TUNE-* franchise already loaded: must be the save's own tile (refused for CAREER-MU*)")
     s.add_argument("--managed", action="store_true",
                    help="allow a CAREER-MU* save (the canonical franchise) as well as CAREER-TUNE-*")
     s.add_argument("--no-launch", action="store_true", help="use the Madden that is already running")
     s.add_argument("--timeout", type=int, default=jobs.BOOT_GAME_TIMEOUT,
-                   help=f"seconds for the game-start chain, GAMEDAY to the target (default {jobs.BOOT_GAME_TIMEOUT}); "
-                        f"the budget caps every wait in the chain and --to kickoff needs at least "
-                        f"{jobs.KICKOFF_MIN_TIMEOUT}s (the measured intro is about 61 s)")
+                   help=f"seconds for the pre-READY game-start chain, GAMEDAY to READY (default {jobs.BOOT_GAME_TIMEOUT}); "
+                        f"on --to kickoff the broadcast intro after READY gets its own fixed "
+                        f"{jobs.BOOT_INTRO_TIMEOUT}s allowance (measured ~87 s live)")
     s.add_argument("--launch-timeout", type=float, default=jobs.LAUNCH_TIMEOUT,
                    help="seconds for the launch half (Madden's window and first menu, at least "
                         f"{jobs.LAUNCH_MIN_TIMEOUT}); a pack the game is not running needs a copy of ModData "

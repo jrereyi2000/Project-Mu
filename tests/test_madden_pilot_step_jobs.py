@@ -526,6 +526,55 @@ class StepCliTests(unittest.TestCase):
         self.assertFalse((self.run_dir / HANDBACK_FILE).exists())
         self.assertFalse((self.run_dir / STATE_FILE).exists())
 
+    def test_step_start_records_franchise_verified_in_step_state(self):
+        """N7: `start_step_session(..., franchise=...)` persists `franchise_verified` (`False`
+        without a confirming record or under `dry_run`, `True` when a live session agrees)."""
+        from tools.madden_pilot.__main__ import ScriptedMadden
+        from tools.madden_pilot.screens import load_catalog
+
+        cat = load_catalog()
+        # 1. No persisted record -> False
+        r1 = Path(self._tmp.name) / "r1"
+        f1 = ScriptedMadden(cat, start="HUB_WEEKLY", tiles=("TUNE-X",))
+        res1 = step_advance.start_step_session(
+            "advance", "CAREER-TUNE-X", r1, franchise="TUNE-X",
+            driver=f1, catalog=cat, watcher=lambda: False,
+            highlight_reader=lambda frame, labels, spec: f1.highlight,
+            sleep=f1.sleep, clock=f1.clock, dry_run=False,
+        )
+        self.assertEqual(res1["status"], "handback")
+        self.assertIs(StepState.load(r1).get("franchise_verified"), False)
+
+        # 2. Agreeing record, live -> True; dry_run with agreeing record -> still False
+        p_rec = navigate.Pilot(cat, Path(self._tmp.name) / "rec",
+                               driver=ScriptedMadden(cat, start="FRANCHISE_LIST", tiles=("TUNE-X",)),
+                               sleep=lambda s: None, clock=lambda: 0.0,
+                               highlight_reader=lambda frame, labels, spec: "TUNE-X")
+        p_rec.look()
+        p_rec.confirm_on("FRANCHISE_LIST", "TUNE-X")
+
+        r2 = Path(self._tmp.name) / "r2"
+        f2 = ScriptedMadden(cat, start="HUB_WEEKLY", tiles=("TUNE-X",))
+        res2 = step_advance.start_step_session(
+            "advance", "CAREER-TUNE-X", r2, franchise="TUNE-X",
+            driver=f2, catalog=cat, watcher=lambda: False,
+            highlight_reader=lambda frame, labels, spec: f2.highlight,
+            sleep=f2.sleep, clock=f2.clock, dry_run=False,
+        )
+        self.assertEqual(res2["status"], "handback")
+        self.assertIs(StepState.load(r2).get("franchise_verified"), True)
+
+        r3 = Path(self._tmp.name) / "r3"
+        f3 = ScriptedMadden(cat, start="HUB_WEEKLY", tiles=("TUNE-X",))
+        res3 = step_advance.start_step_session(
+            "advance", "CAREER-TUNE-X", r3, franchise="TUNE-X",
+            driver=f3, catalog=cat, watcher=lambda: False,
+            highlight_reader=lambda frame, labels, spec: f3.highlight,
+            sleep=f3.sleep, clock=f3.clock, dry_run=True,
+        )
+        self.assertEqual(res3["status"], "handback")
+        self.assertIs(StepState.load(r3).get("franchise_verified"), False)
+
 
 if __name__ == "__main__":
     unittest.main()

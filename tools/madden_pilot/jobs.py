@@ -145,13 +145,12 @@ READY_FILE = "ready.json"                 # written immediately before watch-gam
 WATCH_MAX_HOLD = 600                      # --hold-seconds' upper bound (the plan's 1..600)
 KICK_HOLD = 1.5                           # the kickoff is a Space hold, not a tap (JR, S-1)
 PREGAME_TIMEOUT = 90                      # seconds for one pregame press to land
-GAME_INTRO_TIMEOUT = 150                  # the unattended broadcast intro: about 61 s measured (P8-12 F6)
-# `--to kickoff` is refused below this, because a whole `--timeout` has to fit the intro the pilot
-# cannot press through. Measured READY -> kickoff on 2026-11-13 is about 61 s (run 041352, step
-# 0024 READY at 04:14:51 -> step 0039 kickoff at 04:15:52); the docs' "~40 s" was S-1's smaller
-# number. Add one pregame leg (the hub -> GAMEDAY -> pivot -> READY stretch PREGAME_TIMEOUT
-# allows 90 s for), and 120 s is the round floor that still leaves the intro its measured time.
-KICKOFF_MIN_TIMEOUT = 120                 # the smallest --timeout `--to kickoff` may use
+GAME_INTRO_TIMEOUT = 150                  # the unattended broadcast intro in watch-game
+# Post-READY opening-graphics / intro allowance for `boot-game --to kickoff` (D29 Q3): live on
+# 2026-11-14 measured ~87 s READY -> kickoff, and `--timeout` caps only the pre-READY stretch
+# (GAMEDAY -> GAME_PREGAME_READY + READY confirm); the intro after READY gets this fixed 120 s.
+BOOT_INTRO_TIMEOUT = 120
+KICKOFF_MIN_TIMEOUT = 120                 # historical constant; --to kickoff uses the 10 s pre-READY floor
 PAUSE_TIMEOUT = 30                        # seconds for Escape to open the pause menu
 SUPERSIM_TIMEOUT = 30                     # seconds for the pause menu to open the supersim screen
 SUPERSIM_SIM_TIMEOUT = 180                # one CHANGE OF POSSESSION runs about 2 min of clock
@@ -1516,6 +1515,23 @@ def _verify_named_franchise(pilot, save, franchise, head=_UNREAD, disk=_UNREAD, 
     return _verify_loaded(pilot, save, folder, head=head, disk=disk, doing=doing)
 
 
+def _franchise_verification(asserted, head, disk):
+    """Return `(verified, missing)` for an in-place run using N2 semantics.
+
+    Verified only when all three checks are readable and agreed: persisted confirmed tile
+    (`asserted`), hub header (`head`), and save header (`disk`). Unreadable items are listed
+    in `missing` (`tile`, `hub_header`, `save_header`).
+    """
+    missing = []
+    if not asserted:
+        missing.append("tile")
+    if head is None:
+        missing.append("hub_header")
+    if disk is None:
+        missing.append("save_header")
+    return (not missing) and _headers_agree(head, disk), missing
+
+
 def _tile_fold(text):
     """A tile name with OCR's look-alike glyphs folded (M-1349 F4, the M-1331 trap).
 
@@ -1846,6 +1862,7 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         _load_franchise(pilot, tile, save=save, folder=folder)
     head = _week_now(pilot, allow_unreadable=True)
     disk = _UNREAD
+    verified, missing = None, []
     if franchise:
         # P8-12 F3 (JR's ruling, M-1364 §4): an in-place run drives a franchise the operator says
         # is open. Read the truth off the hub the run just read and the save's own header — a
@@ -1854,6 +1871,7 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         disk = _save_header(_latest_save(save_path, auto_path))
         _verify_named_franchise(pilot, save, franchise, head=head, disk=disk, folder=folder,
                                 loaded=asserted, doing="sim")
+        verified, missing = _franchise_verification(asserted, head, disk)
     if head is None:
         head = disk if disk is not _UNREAD else _save_header(_latest_save(save_path, auto_path))
     if head is None:
@@ -1915,7 +1933,9 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
               "written": {k: (after[k] is not None and after[k] != before[k]) for k in after},
               "park_recovery": recovered}
     if franchise:
-        result["franchise_verified"] = bool(asserted)
+        result["franchise_verified"] = verified
+        if missing:
+            result["franchise_missing"] = missing
     return result
 
 
@@ -1961,16 +1981,19 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
             if screen0 in DRAFT_SCREENS:
                 break
     before_save = _save_header(_latest_save(save_path, auto_path))
+    hub_head = read_header(frame)
     # in the offseason the hub usually carries no phase word and its cards say things like "STAFF
     # SHAKE", so the save's own stage is the stop; the hub header is only used in season.
     before = before_save if (before_save or {}).get("phase") in ("OFFSEASON", "PRESEASON") \
-        else (read_header(frame) or before_save)
+        else (hub_head or before_save)
+    verified, missing = None, []
     if franchise:
         # P8-12 F3 (JR's ruling, M-1364 §4): this job presses the advance and then copies the
         # autosave over the named save, so an in-place run on the wrong franchise writes the wrong
         # save. Both reads are already in hand: the hub header (`frame`) and the save's own header.
-        _verify_named_franchise(pilot, save, franchise, head=read_header(frame), disk=before_save,
+        _verify_named_franchise(pilot, save, franchise, head=hub_head, disk=before_save,
                                 folder=folder, loaded=asserted, doing="advance")
+        verified, missing = _franchise_verification(asserted, hub_head, before_save)
     if screen0 not in HUBS:
         pilot.stop(f"advance: {screen0} is not a hub; no advance route is catalogued for it", Unknown)
     progress.update(save=save, from_screen=screen0, from_stop=before)
@@ -2008,7 +2031,9 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
               "to": after, "from_screen": screen0, "to_screen": landing, "quit": quit,
               "written": written, "saved": "autosave", "park_recovery": recovered}
     if franchise:
-        result["franchise_verified"] = bool(asserted)
+        result["franchise_verified"] = verified
+        if missing:
+            result["franchise_missing"] = missing
     return result
 
 
@@ -3056,6 +3081,80 @@ def _boot_handback(pilot, error, **extra):
     return payload
 
 
+_KICKOFF_FALLBACK_SCREENS = ("GAME_KICKOFF", "GAME_KICKOFF_RECEIVE", "GAME_PLAY_CALL")
+_EA_WIPE_RE = re.compile(r"\b(?:EA\s*SPORTS?|EASPORTS|SPORTS?|MADDEN(?:\s*NFL)?(?:\s*27)?)\b")
+
+
+def _frame_color_stats(png):
+    """Return `(blue_ratio, dark_ratio)` over a downscaled RGB sample of `png`, or None."""
+    if not png:
+        return None
+    try:
+        from PIL import Image
+        with Image.open(png) as opened:
+            raw = opened.convert("RGB").resize((32, 18)).tobytes()
+    except OSError:
+        return None
+    n = len(raw) // 3
+    if not n:
+        return None
+    blue = dark = 0
+    for i in range(0, len(raw), 3):
+        r, g, b = raw[i], raw[i + 1], raw[i + 2]
+        if b > r + 40 and b > g + 20:
+            blue += 1
+        if max(r, g, b) < 25:
+            dark += 1
+    return blue / n, dark / n
+
+
+def _is_wipe_or_blank(frame):
+    """True while an UNKNOWN frame after READY is still the EA loading wipe or a black fade."""
+    if frame is None:
+        return True
+    stats = _frame_color_stats(getattr(frame, "png", None))
+    if stats is not None:
+        blue_ratio, dark_ratio = stats
+        if blue_ratio >= 0.55:
+            return True
+        if dark_ratio >= 0.90 and not frame.lines:
+            return True
+        return False
+    # No PNG (dry-run ScriptedMadden / headless Frame): blank lines (`LOADING`) and wipe OCR stay
+    # transient; real opening-graphics text stops immediately.
+    if not frame.lines:
+        return True
+    return any(_EA_WIPE_RE.search(ln) for ln in getattr(frame, "_norm_lines", ()))
+
+
+def _wait_opening_graphics(pilot, timeout=BOOT_INTRO_TIMEOUT, poll=2.0):
+    """Wait after READY for the first opening-graphics frame (or kickoff if graphics skipped).
+
+    Skips lingering GAME_PREGAME_READY frames, the blue EA SPORTS / MADDEN 27 loading wipe, and
+    all-black transition frames; returns `(frame, screen, opening_graphics)` on the first
+    opening-graphics frame (`screen == UNKNOWN`) or on `_KICKOFF_FALLBACK_SCREENS` (D29 Q2).
+    """
+    end = pilot.clock() + timeout
+    with patience(pilot, timeout + 10 * poll, poll):
+        while True:
+            frame, screen = pilot.look()
+            if screen in _KICKOFF_FALLBACK_SCREENS:
+                return frame, screen, False
+            if screen == UNKNOWN and not _is_wipe_or_blank(frame):
+                return frame, screen, True
+            if pilot.clock() >= end:
+                if screen in IN_PLAY_SCREENS:
+                    pilot.stop(
+                        f"screen still unrecognised after {timeout}s waiting for the opening graphics",
+                        Unknown,
+                    )
+                pilot.stop(
+                    f"waited {timeout}s for the opening graphics, still on {screen}",
+                    Stuck,
+                )
+            pilot.sleep(poll)
+
+
 @job("boot-game")
 def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None, managed=False,
               folder=None, progress=None, launch=True, timeout=BOOT_GAME_TIMEOUT,
@@ -3068,8 +3167,9 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     route is `launch` (cold boot to a menu) → the save's own tile on CURRENT FRANCHISES → the
     saved franchise's hub (checked against the save's own week) → GAMEDAY → PLAY SEASON GAME →
     the pregame pivot. `--to pregame` (default) stops on the readiness screen (`READY`), the
-    first static pregame frame; `--to kickoff` also confirms READY and stops on the kickoff
-    itself (kicking or receiving view).
+    first static pregame frame; `--to kickoff` also confirms READY, waits out the blue
+    EA SPORTS / MADDEN 27 loading wipe, and stops on the very first opening-graphics frame (or on
+    GAME_KICKOFF / GAME_KICKOFF_RECEIVE / GAME_PLAY_CALL if visible graphics are skipped, D29 Q2).
 
     **It never makes a football call.** Its last key is a menu one (the pivot's SELECT, or READY
     for `--to kickoff`); it never kicks off, calls a play or snaps the ball. The kickoff's 1.5 s
@@ -3096,11 +3196,12 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     JR a game the pilot knows is the wrong one is not a hand-over. Callers treat `handback` as
     "JR has it now".
 
-    **`--timeout` caps the whole chain** (P8-12 F6), GAMEDAY to the target: every wait takes only
-    what is left of it, and a spent budget stops (which reaches JR as the hand-back above) instead
-    of running another wait's full allowance. `--to kickoff` needs at least `KICKOFF_MIN_TIMEOUT`
-    (120 s) because the intro measured about 61 s and cannot be pressed through; a smaller budget
-    is refused before any look or key. `--to pregame` keeps the 10 s floor.
+    **`--timeout` caps the pre-READY chain** (D29 Q3, P8-12 F6), GAMEDAY to READY: every
+    pre-READY wait takes only what is left of it (`_chain_budget`), no confirm is sent at or after
+    the deadline (`_chain_spent`), and a spent budget stops (which reaches JR as the hand-back
+    above) instead of running another wait's full allowance. `--to pregame` and `--to kickoff`
+    both share the 10 s pre-READY floor, while post-READY opening graphics / intro (`--to kickoff`)
+    gets its own fixed `BOOT_INTRO_TIMEOUT` (120 s; measured ~87 s live on 2026-11-14).
 
     **`--launch-timeout` is the launch half's own budget** (audit-h5 F2), a whole number of seconds
     at least `LAUNCH_MIN_TIMEOUT`: the window and first-menu wait of the cold boot, which a pack
@@ -3108,10 +3209,12 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     saves folder or the manager when it cannot be met, the same way `launch --timeout` is.
 
     The save class is `sim-season`'s: `CAREER-TUNE-*` always, `CAREER-MU*` with `--managed` only
-    (`CAREER-MUBASE` never). `--franchise` means that franchise is already loaded and must be the
-    save's own tile, and the frame and the save's own header verify it (P8-12 F3): a hub that
-    disagrees with the named save, or a franchise the pilot confirmed loading that is not the
-    named tile, is a safety stop. The watcher rule is unchanged: stop `pipeline.watch_save` first.
+    (`CAREER-MUBASE` never). `--franchise` means that franchise is already loaded (allowed only for
+    `CAREER-TUNE-*`; refused for `CAREER-MU*` per D29 Q1 because a same-week managed save cannot be
+    verified in place — load it from the tile instead). The franchise must be the save's own tile,
+    and the frame and the save's own header verify it (P8-12 F3): a hub that disagrees with the
+    named save, or a franchise the pilot confirmed loading that is not the named tile, is a
+    safety stop. The watcher rule is unchanged: stop `pipeline.watch_save` first.
     """
     why = save_name_refusal(save, managed=managed, verb="booted into")
     if why:
@@ -3120,6 +3223,12 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
         target = _boot_target(to)
     except ValueError as e:
         return _refuse(str(e), save=save)
+    if franchise and str(save or "").upper().startswith(MANAGED_SAVE_PREFIX):
+        return _refuse(
+            f"--franchise cannot be used with a managed save ({save}): boot-game must load it "
+            f"from the tile instead (cannot verify which CAREER-MU* save is loaded)",
+            save=save,
+        )
     if franchise and norm(tile_name(franchise)) != norm(tile_name(save)):
         return _refuse(f"a franchise may be booted in place only on the save's own tile "
                        f"({tile_name(save)}), not {franchise!r}", save=save)
@@ -3142,14 +3251,6 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
         # so a pack switch (a ~4.3 GB ModData copy, ~6 min) timed out before the window appeared.
         return _refuse(f"--launch-timeout {launch_timeout}s is too short to start Madden "
                        f"({LAUNCH_MIN_TIMEOUT} s minimum)", save=save)
-    if target == "kickoff" and timeout < KICKOFF_MIN_TIMEOUT:
-        # P8-12 F6: the pilot cannot press through the broadcast intro, so a `--to kickoff` budget
-        # under the measured READY -> kickoff time cannot succeed — it just burns the budget and
-        # hands back mid-intro. Refuse it up front, before a look or a key, and name the number.
-        return _refuse(f"--timeout {timeout}s cannot fit --to kickoff: READY to the kickoff measured "
-                       f"about 61 s live (2026-11-13), and the chain still has GAMEDAY to READY in "
-                       f"front of it, so --to kickoff needs at least {KICKOFF_MIN_TIMEOUT}s "
-                       f"(--to pregame still takes 10 s)", save=save, timeout=timeout)
     folder = Path(folder) if folder else saves_dir()
     dry_run = bool(getattr(pilot, "dry_run", False))
     recovered, why = recover_park(folder, watch=watcher, dry_run=dry_run)
@@ -3236,17 +3337,11 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                 # truth there is, and it is still checked.
                 _verify_loaded_tile(pilot, franchise, loaded=asserted, doing="boot")
             if franchise:
-                missing = []
-                if not asserted:
-                    missing.append("tile")
-                if head is None:
-                    missing.append("hub_header")
-                if disk is None:
-                    missing.append("save_header")
+                verified, missing = _franchise_verification(asserted, head, disk)
                 entry = {"check": "franchise", "named": tile, "in_place": True,
                          "pilot_loaded": asserted or None,
                          "save_week": (disk or {}).get("week"),
-                         "verified": (not missing) and _headers_agree(head, disk)}
+                         "verified": verified}
                 if missing:
                     entry["missing"] = missing
                 checks.append(entry)
@@ -3275,15 +3370,23 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                     _chain_spent(pilot, deadline, "READY")
                     pilot.confirm_on("GAME_PREGAME_READY", "READY", wait=3.0)
                     screen = None
+                opening_graphics = False
                 if screen is None:
-                    # the intro gets only what is left of the chain's one budget, never a fresh 150 s
-                    _, screen = wait_known(pilot, ["GAME_KICKOFF", "GAME_KICKOFF_RECEIVE", "GAME_PLAY_CALL"],
-                                           timeout=_chain_budget(pilot, deadline, GAME_INTRO_TIMEOUT,
-                                                                 "the kickoff"),
-                                           poll=2.0, what="the kickoff")
-                checks.append({"check": "kickoff", "screen": screen})
+                    # D29 Q2 + Q3: post-READY opening graphics / intro gets its own fixed 120 s
+                    # allowance (separate from the pre-READY `--timeout` budget) and stops on the
+                    # very first opening-graphics frame once the EA loading wipe clears.
+                    _, screen, opening_graphics = _wait_opening_graphics(
+                        pilot, timeout=BOOT_INTRO_TIMEOUT, poll=2.0,
+                    )
+                check = {"check": "kickoff", "screen": screen}
+                if opening_graphics:
+                    check["opening_graphics"] = True
+                checks.append(check)
                 clock = read_game_clock(pilot.frame)
-                if screen == "GAME_PLAY_CALL":
+                if opening_graphics:
+                    note = ("the broadcast opening graphics are playing out of READY (before kickoff); "
+                            "take over from here")
+                elif screen == "GAME_PLAY_CALL":
                     note = ("the game started on the receiving side and Madden had already advanced "
                             "from the kickoff to the play call; the pilot pressed nothing there")
             progress.update(end_screen=pilot.screen, clock=clock)
