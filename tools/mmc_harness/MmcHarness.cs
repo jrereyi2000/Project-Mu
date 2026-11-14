@@ -154,6 +154,7 @@ namespace MuHarness
     class HarnessException : Exception
     {
         public HarnessException(string msg) : base(msg) { }
+        public HarnessException(string msg, Exception inner) : base(msg, inner) { }
     }
 
     // ------------------------------------------------------------------ entry point
@@ -1709,7 +1710,9 @@ namespace MuHarness
             catch (TargetInvocationException ex)
             {
                 var inner = ex.InnerException == null ? ex : ex.InnerException;
-                throw new HarnessException(m.DeclaringType.Name + "." + m.Name + " failed: " + inner.GetType().Name + ": " + inner.Message);
+                throw new HarnessException(
+                    m.DeclaringType.Name + "." + m.Name + " failed: " + inner.GetType().Name + ": " + inner.Message,
+                    inner);
             }
         }
     }
@@ -2229,7 +2232,13 @@ namespace MuHarness
                 catch (Exception ex) { errors.Add("construct: " + Msg(ex)); continue; }
                 try
                 {
-                    Plugins.Invoke(export, exporter, meshSet, outPath, version, units, true, singleLod, skeleton, fileType, null);
+                    // ExportFBX loops over meshSets (it derives per-LOD exports from the list the
+                    // editor's Mesh Export builds); a null array NREs on the first Length read, and
+                    // an empty one IndexOutOfRanges on meshSets[0]. Pass the set we loaded.
+                    var meshSetType = Plugins.FindType("MeshSetPlugin", "MeshSet");
+                    var loadedSets = Array.CreateInstance(meshSetType, 1);
+                    loadedSets.SetValue(meshSet, 0);
+                    Plugins.Invoke(export, exporter, meshSet, outPath, version, units, true, singleLod, skeleton, fileType, loadedSets);
                     if (!File.Exists(outPath)) throw new HarnessException("FBXExporter wrote nothing to " + outPath);
                     var bytes = new FileInfo(outPath).Length;
                     if (bytes == 0) throw new HarnessException("FBXExporter wrote an empty file: " + outPath);
@@ -2239,7 +2248,7 @@ namespace MuHarness
                 }
                 catch (Exception ex)
                 {
-                    errors.Add((task == null ? "null task: " : "task window: ") + Msg(ex));
+                    errors.Add((task == null ? "null task: " : "task window: ") + Deep(ex));
                     try { if (File.Exists(outPath)) File.Delete(outPath); } catch { }
                 }
             }
@@ -2304,6 +2313,13 @@ namespace MuHarness
         {
             if (e is TargetInvocationException && e.InnerException != null) e = e.InnerException;
             return e.GetType().Name + ": " + e.Message;
+        }
+
+        /// <summary>Flatten to the innermost exception and its stack, for diagnosing a live call.</summary>
+        static string Deep(Exception e)
+        {
+            while (e.InnerException != null) e = e.InnerException;
+            return e.GetType().Name + ": " + e.Message + " @ " + e.StackTrace;
         }
     }
 }
