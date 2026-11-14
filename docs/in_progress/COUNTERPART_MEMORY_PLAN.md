@@ -169,8 +169,13 @@ Shared files (orchestrator only): `PROJECT_SPEC.md`, this plan, `CLAUDE.md`.
 
 ### U3: The coach remembers his own pressers
 
-- **Owns:** `newsroom/press_agents.py`, `newsroom/press_room.py`, `tests/test_press_agents.py`,
-  `tests/test_press_room.py`
+- **Owns:** `newsroom/press_agents.py`, `newsroom/press_room.py`, `newsroom/press_facts.py`,
+  `tests/test_press_agents.py`, `tests/test_press_room.py`, `tests/test_press_facts.py`
+- **Amended after U1 (orchestrator):** `press_facts.py` joins this unit. U1 found that the `last_presser`
+  number rows are inert: `_CheckContext` keys `numbers` by `(stat, subject)` and `check_line` never consults that
+  key, so a coach callback quoting an earlier game's score or stat still fails. The unit must collect the
+  `last_presser` values into an allowed set and accept a score or stat claim whose number is one of them — the
+  numbers the memory block itself gave the model — with a test that an invented number still fails.
 - **Depends on:** U1
 - **Done when:** an ANSWER turn's prompt carries up to three of the coach's own earlier answers and the dodged
   questions, an OPENING turn carries none, and `history_sheet_keys` makes a quoted score and a quoted stat pass
@@ -197,12 +202,14 @@ GM preference 3–0 history, opener 0–3.
 | `engines/gm_writer.py` | U2 |
 | `engines/inbox/kinds/gm_talk.py` | U2 |
 | `newsroom/press_agents.py` | U3 |
+| `newsroom/press_facts.py` | U3 |
 | `newsroom/press_room.py` | U3 |
 | `tests/test_counterpart_memory.py` | U1 |
 | `tests/test_gm_negotiation.py` | U2 |
 | `tests/test_gm_writer.py` | U2 |
 | `tests/test_inbox_kinds_gm_talk.py` | U2 |
 | `tests/test_press_agents.py` | U3 |
+| `tests/test_press_facts.py` | U3 |
 | `tests/test_press_room.py` | U3 |
 
 No path appears twice.
@@ -227,3 +234,4 @@ No path appears twice.
 
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
+| U1 memory readers | 1 | `u1-memory-readers` | `.claude/worktrees/u1-memory-readers` | merged; 19 tests; one follow-up for the per-value number keys | `551092a7` |
