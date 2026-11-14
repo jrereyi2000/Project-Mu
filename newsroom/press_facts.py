@@ -1033,9 +1033,11 @@ class _CheckContext:
                 recorded = {team.get("record_before"), team.get("record_after")} if team else set()
                 recorded.discard(None)
                 if f"{a}-{b}" not in recorded and f"{a}-{b}" not in self.record_pairs:
-                    out.append(_issue("NUMBER", m.start(), m.end(), m.group(0),
-                                      team.get("record_after") if team else None))
-                continue
+                    # A record claim no team holds may really be a score ("we were down 17-3 at the half"), so
+                    # fall through to the score path, which knows the halves, instead of failing it here (U5).
+                    pass
+                else:
+                    continue
             if not allowed:
                 continue
             if (a, b) not in allowed and (b, a) not in allowed:

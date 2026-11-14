@@ -106,7 +106,7 @@ PASSES_IN_A_ROW_DONE = 2         # a reporter who passes twice in a row is done
 
 MAX_REPORTER_WORDS = 60
 MAX_COACH_WORDS = 120               # ANSWER and CLOSING: a spoken answer is short
-OPENING_MAX_WORDS = 220             # the opener is 60-90 s at the podium, not a 120-word answer
+OPENING_MAX_WORDS = 240             # the opener is 60-90 s at the podium, not a 120-word answer
 MAX_REASON_WORDS = 30
 MAX_MEMORY_WORDS = 60
 

@@ -644,3 +644,14 @@ def test_a_verb_before_a_one_word_place_is_not_a_name():
     assert press_facts.check_line("Give New England credit, they made plays.", sheet, "Sean McDermott") == []
     issues = press_facts.check_line("Give Zebulon credit, they made plays.", sheet, "Sean McDermott")
     assert kinds(issues) == ["NAME"], "an unknown place still reads as an unknown name"
+
+
+def test_a_score_read_as_a_record_still_reads_as_a_score():
+    # "we were down 17-3 at the half" has a record-like cue and two small numbers; no team holds 17-3, so it must
+    # fall through to the score path, which knows the half (U5).
+    sheet = qb_sheet()          # MIA 10-7-3-10, NE 7-3-3-7: no half is 17-3, so this one is genuinely wrong
+    sheet["game"]["home"], sheet["game"]["away"] = {"abbr": "MIA"}, {"abbr": "NE"}
+    sheet["game"]["quarter_scores"] = {"MIA": [10, 7, 0, 3], "NE": [0, 3, 3, 0]}   # halftime MIA 17, NE 3
+    assert press_facts.check_line("We were down 17-3 at the half.", sheet, "Sean McDermott") == []
+    issues = press_facts.check_line("We were down 17-3 at the half.", qb_sheet(), "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"], "a half that does not add up is still caught"
