@@ -589,3 +589,48 @@ def test_a_record_no_team_holds_still_fails():
     issues = press_facts.check_line("We can get to 7-4.", synthetic_sheet(), "Sean McDermott")
     assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "7-4"
 
+
+
+# ---- U5: the four residuals the post-build read exposed (VOICE_REGISTER_AND_FACT_GATE_PLAN §10) -------------
+def test_a_players_bare_yards_use_the_field_he_actually_recorded():
+    sheet = qb_sheet(extra_players=[_player("Jalen Coker", "WR", "MIA", rec_yards=84, yards=84),
+                                    _player("Tommy Tremble", "TE", "MIA", rec_yards=72, yards=72)])
+    # A player's line carries 0 for every stat he did not record, so the old first-alias rule read 0 and failed.
+    assert press_facts.check_line("Jalen Coker made plays, 84 yards and a touchdown.",
+                                  sheet, "Adam Schefter") == []
+    assert press_facts.check_line("Tommy Tremble had 72 yards.", sheet, "Adam Schefter") == []
+    issues = press_facts.check_line("Jalen Coker had 45 yards.", sheet, "Adam Schefter")
+    assert kinds(issues) == ["NUMBER"], "a wrong number must still be caught"
+
+
+def test_a_players_total_yards_are_the_sum_of_his_three():
+    sheet = qb_sheet(extra_players=[_player("Bijan Robinson", "HB", "MIA", rush_yards=83, rec_yards=28,
+                                            yards=111)])
+    assert press_facts.check_line("Bijan had 111 total yards.", sheet, "Adam Schefter") == []
+
+
+def test_a_sentence_boundary_is_not_a_name():
+    sheet = qb_sheet()
+    # "Buffalo. Credit" is one capitalised run to the tokeniser; it is two sentences.
+    assert press_facts.check_line("Credit to Buffalo. Credit to our players for the fight.",
+                                  sheet, "Sean McDermott") == []
+
+
+def test_a_record_is_accepted_when_any_team_on_the_sheet_holds_it():
+    sheet = qb_sheet()
+    sheet["teams"][0]["record_before"], sheet["teams"][0]["record_after"] = "0-1", "0-2"
+    sheet["teams"][1]["record_before"], sheet["teams"][1]["record_after"] = "1-0", "2-0"
+    # The nearest team to "0-2" is the opponent (2-0); the coach's own team holds it.
+    assert press_facts.check_line("We came out flat and we're 0-2 because of it.",
+                                  sheet, "Sean McDermott") == []
+    issues = press_facts.check_line("We came out flat and we're 7-4 because of it.",
+                                    sheet, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"], "a record no team holds must still fail"
+
+
+def test_a_halfs_points_are_accepted_only_when_the_sentence_names_the_half():
+    sheet = qb_sheet()          # MIA 10-7-3-10: the first half is 17, the game is 30
+    sheet["numbers"] = list(sheet.get("numbers") or []) + [["points", "MIA", 30], ["points", "NE", 20]]
+    assert press_facts.check_line("Miami scored 17 points in the first half.", sheet, "Sean McDermott") == []
+    issues = press_facts.check_line("Miami scored 17 points.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"], "without the half named, 17 is a wrong game total"

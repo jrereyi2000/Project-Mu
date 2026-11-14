@@ -985,18 +985,26 @@ class _CheckContext:
             return subject["team"]
         return subject.get("team") or self._default_team()
 
-    def _value(self, subject, aliases):
+    def _value(self, subject, aliases, want=None):
+        """The recorded value for the first alias that has one — or, when `want` is given, an alias whose value is
+        exactly it. A player's line carries 0 for every stat he did not record, so without `want` a bare
+        "84 yards" resolved to `pass_yards: 0` and a true line failed (VOICE_REGISTER_AND_FACT_GATE_PLAN U5)."""
         if not subject:
             return None
         if subject.get("kind") == "team":
             key = subject["team"].get("abbr")
         else:
             key = subject.get("name")
+        first = None
         for stat in aliases:
             value = self.numbers.get((stat, key))
-            if value is not None:
+            if value is None:
+                continue
+            if want is not None and float(value) == float(want):
                 return value
-        return None
+            if first is None:
+                first = value
+        return first
 
     # -- scores ----------------------------------------------------------------------------------------------
     def check_scores(self, text):
@@ -1024,7 +1032,7 @@ class _CheckContext:
                 team = self._resolve_team(text, m.start())
                 recorded = {team.get("record_before"), team.get("record_after")} if team else set()
                 recorded.discard(None)
-                if f"{a}-{b}" not in recorded:
+                if f"{a}-{b}" not in recorded and f"{a}-{b}" not in self.record_pairs:
                     out.append(_issue("NUMBER", m.start(), m.end(), m.group(0),
                                       team.get("record_after") if team else None))
                 continue
@@ -1036,6 +1044,16 @@ class _CheckContext:
                 if f"{a}-{b}" in self.record_pairs and a <= 20 and b <= 20:
                     continue
                 out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), self._score_text()))
+        return out
+
+    def _half_points(self, subject):
+        """{points: True} for each half a team scored, from the quarter scores ("24 points in the second half")."""
+        out = {}
+        abbr = ((subject or {}).get("team") or {}).get("abbr")
+        series = (self.game.get("quarter_scores") or {}).get(abbr) or []
+        if len(series) >= 4:
+            for start, stop in ((0, 2), (2, 4)):
+                out[sum(series[start:stop])] = True
         return out
 
     def _recorded_scores(self):
@@ -1116,8 +1134,18 @@ class _CheckContext:
             around = text[max(0, m.start() - 25):min(len(text), m.end() + 25)].lower()
             per_game = bool(re.search(r"\b(averag\w*|per game|a game|per contest|a contest)\b", around))
             aliases = _aliases(stat, context, subject.get("kind"), per_game=per_game)
-            value = self._value(subject, aliases)
+            value = self._value(subject, aliases, want=n if subject.get("kind") == "player" else None)
             if value is None:
+                continue
+            if stat == "yards" and subject.get("kind") == "player" and \
+                    re.search(r"\btotal\b", around):
+                total = sum(self.numbers.get((k, subject.get("name"))) or 0
+                            for k in ("pass_yards", "rush_yards", "rec_yards"))
+                if total and int(total) == n:
+                    continue
+            if stat == "points" and subject.get("kind") == "team" and \
+                    re.search(r"\b(first|second|1st|2nd|3rd|fourth)\s+(?:half|quarter)\b|\bQ[1-4]\b", around) \
+                    and self._half_points(subject).get(n):
                 continue
             if int(value) != n:
                 out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), value))
@@ -1231,6 +1259,11 @@ def _capitalised_candidates(text):
             if gap and not re.fullmatch(r"\s+", gap):
                 runs.append(current)
                 current = []
+            # A full stop after a word longer than an abbreviation ends the sentence, not a name: "…Buffalo.
+            # Credit to them…" is not a man called "Buffalo. Credit" (U5). "St." / "Jr." / "T.J." keep going.
+            elif _ends_sentence(current[-1][0]) and not _is_abbreviation(current[-1][0]):
+                runs.append(current)
+                current = []
         if _is_capitalised(token[0]):
             current.append(token)
         else:
@@ -1248,6 +1281,16 @@ def _capitalised_candidates(text):
                     words = run[i:i + n]
                     out.append((words, words[0][1], words[-1][2]))
     return out
+
+
+def _is_abbreviation(word):
+    """A short capitalised word with a full stop: a title or initials (St., Jr., T.J.), never a sentence end."""
+    stripped = (word or "").rstrip(".")
+    return (word or "").endswith(".") and len(stripped) <= 3
+
+
+def _ends_sentence(word):
+    return (word or "").endswith(".")
 
 
 def _is_capitalised(word):
