@@ -235,3 +235,4 @@ No path appears twice.
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
 | U1 memory readers | 1 | `u1-memory-readers` | `.claude/worktrees/u1-memory-readers` | merged; 19 tests; one follow-up for the per-value number keys | `551092a7` |
+| U3 coach memory | 2 | `u3-coach-memory` | `.claude/worktrees/u3-coach-memory` | merged; 157 tests; a score pair needs both numbers remembered, and the streak branch stays out | `5f8ad79d` |
