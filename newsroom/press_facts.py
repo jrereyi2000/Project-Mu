@@ -851,7 +851,6 @@ class _CheckContext:
         # `N <stat>` phrase as `memory_stats` — read from the quotes `counterpart_memory.history_sheet_keys` puts
         # on the sheet, and a claim is only answered by its own kind, only when the line points back at the
         # earlier presser, and never when it is a record.
-        self.memory_numbers = set()
         self.memory_scores = set()
         self.memory_stats = set()
         for row in sheet.get("numbers") or []:
@@ -861,11 +860,6 @@ class _CheckContext:
                 continue
             if value is not None:
                 self.numbers[(stat, subject)] = value
-            if stat == "last_presser" and str(subject).startswith("number_"):
-                try:
-                    self.memory_numbers.add(float(value))
-                except (TypeError, ValueError):
-                    continue
 
         self.person_by_norm = {}
         self.person_by_last = {}
@@ -911,7 +905,7 @@ class _CheckContext:
         # remembered stat can only answer the same man (or team) with the same verb, so "ran for 138" cannot be
         # answered by "threw for 138" or by another player's 138 (audit-cp M-1550 F2).
         for quote in (sheet.get("memory") or {}).get("quotes") or []:
-            text = str(quote or "")
+            text = quote.get("text", "") if isinstance(quote, dict) else str(quote or "")
             for m in re.finditer(r"\b(\d{1,3})\s*(?:-|–|—|to)\s*(\d{1,3})\b", text):
                 a, b = int(m.group(1)), int(m.group(2))
                 if a > 100 or b > 100:
@@ -921,7 +915,7 @@ class _CheckContext:
             for m in self.STAT_RE.finditer(text):
                 stat = _stat_key(m.group(2))
                 if stat:
-                    value = int(m.group(1))
+                    value = float(m.group(1))
                     subject = self._resolve_memory_subject(text, m.start())
                     if subject is not None:
                         sent_start = self._sentence_start(text, m.start())
@@ -1012,8 +1006,8 @@ class _CheckContext:
                 return pos + m.start()
         return len(text)
 
-    def _subject_before(self, text, pos, window=6):
-        sent_start = self._sentence_start(text, pos)
+    def _subject_before_with_end(self, text, pos, window=6, start=None):
+        sent_start = self._sentence_start(text, pos) if start is None else start
         best = None
         if self.person_pattern:
             for m in self.person_pattern.finditer(text, sent_start, pos):
@@ -1038,13 +1032,16 @@ class _CheckContext:
                 if team_hit is None or m.end() > team_hit[0]:
                     team_hit = (m.end(), self.team_map.get(_norm(m.group(0))))
         if team_hit and (best is None or team_hit[0] >= best[0][0]):
-            return {"kind": "team", "team": team_hit[1]} if team_hit[1] else None
+            return ({"kind": "team", "team": team_hit[1]} if team_hit[1] else None), team_hit[0]
         if best:
             subject = best[1]
             if subject and subject.get("team") and self._TEAM_GROUP_RE.match(text[best[0][0]:pos]):
-                return {"kind": "team", "team": subject["team"]}
-            return subject
-        return None
+                return {"kind": "team", "team": subject["team"]}, best[0][0]
+            return subject, best[0][0]
+        return None, None
+
+    def _subject_before(self, text, pos, window=6):
+        return self._subject_before_with_end(text, pos, window=window)[0]
 
     def _last_person_in(self, text, start, end, kinds=None):
         if not self.person_pattern or start >= end:
@@ -1112,18 +1109,44 @@ class _CheckContext:
         if team_subj is not None:
             return team_subj
         # R2: a first-person group antecedent ("my/our/the <group>") makes a coach's "they/them" mean his own
-        # unit, not tonight's opponent — unless a pronoun (them/they/us/we) intervenes.
+        # unit, not tonight's opponent — unless a third-person pronoun (them/they/their) intervenes. Bare
+        # "the <group>" only counts when it is not preceded by they/them/their in the same sentence, not
+        # preceded by an opposing preposition (at/against/into/over/past/through/on/behind), and not followed by
+        # "of", "across", "on the other", or "over there".
         spk_team = self._speaker_team()
         if spk_team:
             seg = text[sent_start:pron_start]
             if prev_sent_start is not None:
                 seg = text[prev_sent_start:pron_start]
-            group_matches = list(re.finditer(
-                r"\b(?:my|our|the)\s+(?:offense|defense|line|team|guys|unit|group|d-line|o-line|secondary|front)\b",
-                seg, re.I))
+            group_matches = []
+            for gm in re.finditer(
+                r"\b(my|our|the)\s+(?:offense|defense|line|team|guys|unit|group|d-line|o-line|secondary|front)\b",
+                seg, re.I,
+            ):
+                if gm.group(1).lower() == "the":
+                    gm_sent_start = self._sentence_start(seg, gm.start())
+                    before_gm = seg[gm_sent_start:gm.start()]
+                    after_gm = seg[gm.end():]
+                    if re.search(r"\b(?:they|them|their)\b", before_gm, re.I):
+                        continue
+                    if re.search(r"\b(?:at|against|into|over|past|through|on|behind|to|for|with|from|around)\s+$",
+                                 before_gm, re.I):
+                        continue
+                    if re.match(r"^\s*(?:of\b|across\b|on\s+the\s+other\b|over\s+there\b)", after_gm, re.I):
+                        continue
+                    before_clause = re.split(r"[,;:]|\b(?:and|but|so)\b", before_gm, flags=re.I)[-1].strip()
+                    if before_clause and re.search(r"\b(?:we|i|you|they|he|she)\s+\w+", before_clause, re.I) \
+                            and not re.match(
+                                r"^\s*(?:was|were|is|are|has|have|had|did|does|do|can|could|would|will|"
+                                r"made|played|stepped|stood|kept|held|fought|moved|ran|gave|got|shut|"
+                                r"came|went|showed|brought|stopped|forced|created|dominated|controlled)\b",
+                                after_gm, re.I,
+                            ):
+                        continue
+                group_matches.append(gm)
             if group_matches:
                 between = seg[group_matches[-1].end():]
-                if not re.search(r"\b(?:them|they|us|we)\b", between, re.I):
+                if not re.search(r"\b(?:them|they|their)\b", between, re.I):
                     return {"kind": "team", "team": spk_team}
         if spk_team and len(self.teams) == 2:
             opp = [t for t in self.teams if t is not spk_team]
@@ -1152,58 +1175,117 @@ class _CheckContext:
     _COORD_STAT_VERB_RE = re.compile(
         r"^\s*(?:ran|rushed|threw|passed|had|caught|scored|posted|tallied|finished|averaged|went|completed)\b", re.I)
     _CONCESSIVE_OUR_RE = re.compile(
-        r"^\s+[a-z0-9'-]+\s+(?:gave\s+up|allowed|surrendered)\b", re.I)
+        r"^(?:\s+[\w'’-]+){1,3}?\s+(?:(?:has|have|had)\s+)?(?:only\s+|just\s+)?"
+        r"(?:gave\s+up|give\s+up|given\s+up|allowed|surrendered|(?:was|were|got)\s+(?:gashed|torched))\b", re.I)
+    _CONCESSIVE_WE_RE = re.compile(
+        r"^\s*(?:['’]ve\s+|have\s+|had\s+)?(?:only\s+|just\s+)?"
+        r"(?:gave\s+up|give\s+up|given\s+up|allowed|surrendered|(?:was|were|got)\s+(?:gashed|torched))\b", re.I)
+    _QUOTE_MASK_RE = re.compile(
+        r'"[^"]*(?:"|$)'
+        r'|“[^”]*(?:”|$)'
+        r"|(?<!\w)'(?!(?:til|em|cause|bout|twas|round)\b|n(?:\b|['’]))(?:[^']|(?<=\w)'(?=\w))*(?:'(?!\w)|$)"
+        r"|(?<!\w)‘(?!(?:til|em|cause|bout|twas|round)\b|n(?:\b|['’]))(?:[^’]|(?<=\w)’(?=\w))*(?:’(?!\w)|$)",
+        re.I,
+    )
+    _APPOSITIVE_RE = re.compile(
+        r",\s*(?:our|his|their|my|the|a|an)\s+"
+        r"(?!(?:[\w'’-]+\s+)*(?:gave|give|given|allowed|surrendered|ran|rushed|threw|passed|had|got|"
+        r"was|were|did|played|scored|won|lost)\b)"
+        r"(?:[a-z'’-]+\s+){0,2}[a-z'’-]+\s*,",
+        re.I,
+    )
+    _SUBJ_PRONOUN_RE = re.compile(r"\b(we|they|he)\b", re.I)
+    _UNROSTERED_SUBJ_RE = re.compile(
+        r"\b([A-Z][A-Za-z'’.-]+\s+[A-Z][A-Za-z'’.-]+)\s+"
+        r"(?:had|has|got|recorded|posted|tallied|finished\s+with|ran|rushed|threw|passed|caught|scored)\b"
+    )
+    _UNROSTERED_NON_NAMES = frozenset({
+        "the", "a", "an", "this", "that", "these", "those", "our", "my", "your", "their", "his", "her", "its",
+        "last", "next", "first", "second", "third", "fourth", "week", "game", "quarter", "half", "season",
+        "opener", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    })
+    _PUBLIC_FIGURES_NORM = frozenset(_norm(p) for p in PUBLIC_FIGURES)
 
     def _resolve_memory_subject(self, text, pos):
         """Resolve a stat's subject for a memory quote (COUNTERPART_MEMORY_PLAN §5 U3, audit-c1 N8).
 
         A memory quote is the same coach's own earlier words, so it can only be checked against a subject the
         quote itself names: an explicit person or team in the same clause (with a window wide enough for a
-        coordinated verb, so "Bryce Young threw for 300 and ran for 138" keys Bryce Young), or a first-person
-        subject pronoun ("we"/"our <noun>" with a non-concessive verb), which is that coach's own team. It
-        never uses the opponent or default-team fallbacks, because a quote from an earlier week's "they" is
-        that week's opponent, not tonight's."""
+        coordinated verb, so "Bryce Young threw for 300 and ran for 138" keys Bryce Young, and appositives
+        like ", our quarterback," do not split the clause), an unrostered two-word capitalised subject right
+        before a stat verb without "against/on/over us" (keyed to the speaker's default team per N6), or a
+        first-person subject pronoun ("we"/clause-initial "our <noun>" with a non-concessive verb). It never
+        uses the opponent or bare default-team fallbacks, because an earlier week's "they" is that week's
+        opponent, not tonight's."""
         sent_start = self._sentence_start(text, pos)
-        # Mask quoted spans in the sentence so pronouns inside quotes ("'we ran for 138'") are ignored.
+        sent_end = self._sentence_end(text, pos)
+        # Mask quoted spans (straight and curly, preserving contractions and elisions) and appositive
+        # comma-pairs so neither steals clause boundaries or subjects.
         sent_slice = text[sent_start:pos]
-        unquoted = re.sub(r"(?<!\w)'[^']*(?:'(?!\w)|$)|\"[^\"]*(?:\"|$)", lambda m: " " * len(m.group(0)), sent_slice)
-        # Find the start of the current clause (ignoring `and <stat_verb>` for coordinated predicates).
-        clause_start = sent_start
-        for bm in self._CLAUSE_BOUNDARY_RE.finditer(unquoted):
-            if bm.group(0).lower() == "and" and self._COORD_STAT_VERB_RE.match(unquoted[bm.end():]):
-                continue
-            clause_start = sent_start + bm.end()
-        clause_rel_start = clause_start - sent_start
-        clause_unquoted = unquoted[clause_rel_start:]
+        unquoted = self._QUOTE_MASK_RE.sub(lambda m: " " * len(m.group(0)), sent_slice)
+        masked_sent = self._APPOSITIVE_RE.sub(lambda m: " " * len(m.group(0)), unquoted)
 
-        pronouns = list(self._PRONOUN_RE.finditer(clause_unquoted))
-        subject = self._subject_before(text, pos, window=12)
-        if subject is not None:
-            # Verify no clause boundary or pronoun lies between the explicit subject and pos.
-            # _subject_before searches backwards from pos within sent_start; if there's a pronoun in
-            # clause_unquoted, or if the subject was before clause_start, reject it.
-            if not pronouns and (clause_start == sent_start or self._subject_before(
-                    text[clause_start:pos], pos - clause_start, window=12) is not None):
-                return subject
-        if not pronouns:
+        # Find the start of the current clause (ignoring `and <stat_verb>` for coordinated predicates).
+        clause_rel_start = 0
+        for bm in self._CLAUSE_BOUNDARY_RE.finditer(masked_sent):
+            if bm.group(0).lower() == "and" and self._COORD_STAT_VERB_RE.match(masked_sent[bm.end():]):
+                continue
+            clause_rel_start = bm.end()
+        clause_start = sent_start + clause_rel_start
+        clause_text = masked_sent[clause_rel_start:]
+
+        # Explicit subject in the clause wins if it ends at or after the last subject pronoun (we|they|he).
+        subj_pronouns = list(self._SUBJ_PRONOUN_RE.finditer(clause_text))
+        last_subj_pron_end = clause_rel_start + subj_pronouns[-1].end() if subj_pronouns else clause_rel_start
+        subject, subj_end = self._subject_before_with_end(
+            masked_sent, len(masked_sent), window=12, start=clause_rel_start
+        )
+        if subject is not None and subj_end >= last_subj_pron_end:
+            return subject
+
+        pronouns = list(self._PRONOUN_RE.finditer(clause_text))
+        for pm in reversed(pronouns):
+            pron = pm.group(1).lower()
+            if pron in ("us", "ours", "ourselves"):
+                continue
+            if pron == "our":
+                if re.search(r"\w", clause_text[:pm.start()]):
+                    continue
+                if self._CONCESSIVE_OUR_RE.match(clause_text[pm.end():]):
+                    return None
+                team = self._default_team()
+                return {"kind": "team", "team": team} if team else None
+            if pron == "we":
+                if self._CONCESSIVE_WE_RE.match(clause_text[pm.end():]):
+                    return None
+                team = self._default_team()
+                return {"kind": "team", "team": team} if team else None
+            if pron in ("he", "him", "his", "himself"):
+                pron_start = clause_start + pm.start()
+                person = self._last_person_in(text, sent_start, pron_start, kinds={"player"})
+                if person is None:
+                    prev_end = sent_start
+                    while prev_end > 0 and text[prev_end - 1] in ".!? \t\n\r":
+                        prev_end -= 1
+                    if prev_end > 0:
+                        person = self._last_person_in(text, self._sentence_start(text, prev_end), sent_start,
+                                                      kinds={"player"})
+                return person
+            # they/them/their/theirs/themselves — earlier week's opponent or ambiguous; do not store.
             return None
-        last_pron = pronouns[-1]
-        pron = last_pron.group(1).lower()
-        if pron == "we" or (pron == "our" and not self._CONCESSIVE_OUR_RE.match(clause_unquoted[last_pron.end():])):
-            team = self._default_team()
-            return {"kind": "team", "team": team} if team else None
-        if pron in ("he", "him", "his", "himself"):
-            pron_start = clause_start + last_pron.start()
-            person = self._last_person_in(text, sent_start, pron_start, kinds={"player"})
-            if person is None:
-                prev_end = sent_start
-                while prev_end > 0 and text[prev_end - 1] in ".!? \t\n\r":
-                    prev_end -= 1
-                if prev_end > 0:
-                    person = self._last_person_in(text, self._sentence_start(text, prev_end), sent_start,
-                                                  kinds={"player"})
-            return person
-        # they/them/their, object us, or concessive our — ambiguous or opponent; do not store.
+
+        # N6: an unrostered two-word capitalised subject right before a stat verb in the same clause (with no
+        # "against/on/over us" in the sentence) resolves to the speaker's default team, matching check_line's
+        # fallback for unrostered names while keeping opponent stats ("Saquon Barkley ... against us") unstored.
+        if not subj_pronouns and not re.search(r"\b(?:against|on|over)\s+us\b", text[sent_start:sent_end], re.I):
+            for um in self._UNROSTERED_SUBJ_RE.finditer(clause_text):
+                cand = um.group(1)
+                norm = _norm(cand)
+                parts = norm.split()
+                if len(parts) == 2 and norm not in self.place_terms and norm not in self._PUBLIC_FIGURES_NORM \
+                        and not any(w in self._UNROSTERED_NON_NAMES for w in parts):
+                    team = self._default_team()
+                    return {"kind": "team", "team": team} if team else None
         return None
 
     def _speaker_team(self):
@@ -1368,18 +1450,28 @@ class _CheckContext:
             if m.group(0).replace(" ", "").replace("to", "-") in ("3-4", "4-3") and \
                     re.search(r"^\s+(?:defense|front|scheme)\b", after, re.I):
                 continue
+            spk_team = self._speaker_team()
             first_person = bool(re.search(r"\b(?:we(?:'re| are)|our record)\b", before, re.I))
-            first_person_team = self._speaker_team() if first_person else None
-            record_like = first_person or bool(re.search(r"\b(now|stand|standing|their record)\b", before, re.I))
+            third_person = bool(re.search(r"\b(?:now|stand|standing|their record|they(?:'re| are))\b", before, re.I))
+            record_like = first_person or third_person
+            if first_person:
+                pinned_team = spk_team
+            elif third_person:
+                pinned_team = self._resolve_team(text, m.start())
+            else:
+                subj, subj_end = self._subject_before_with_end(text, m.start())
+                if subj is not None and not re.search(r"\b(?:we|us|our)\b", text[subj_end:m.start()], re.I):
+                    pinned_team = subj.get("team")
+                else:
+                    pinned_team = spk_team
             if record_like and a <= 20 and b <= 20:
-                team = first_person_team or self._resolve_team(text, m.start())
-                recorded = {team.get("record_before"), team.get("record_after")} if team else set()
+                recorded = {pinned_team.get("record_before"), pinned_team.get("record_after")} if pinned_team else set()
                 recorded.discard(None)
                 if f"{a}-{b}" in recorded:
                     continue
-                # A first-person record cue with an identified speaker's team must match that team's record or a
-                # recorded game or half score ("we're down 17-3 at the half"), never record_pairs. Third-person cues
-                # and unresolved speakers still fall back to record_pairs below.
+                # A record cue with an identified team must match that team's record or a recorded game/period
+                # score ("we're down 17-3 at the half"), never record_pairs across other teams. Only an
+                # unresolved team (pinned_team is None, e.g. speakerless/neutral) falls back to record_pairs.
             if not final_pairs:
                 continue
             if not record_like and (a, b) in self.memory_scores and \
@@ -1393,37 +1485,90 @@ class _CheckContext:
             period = self._score_period(text, m.start(), m.end())
             if period and ((a, b) in partial_by_period.get(period, ()) or
                            (b, a) in partial_by_period.get(period, ())):
-                # A half/quarter/3-quarter pair is a real period score only when the same sentence names that
+                # A half/quarter/3-quarter pair is a real period score only when the same clause names that
                 # exact period ("we led 23-9 after three"), never a bare "we won 23-9" or a mismatched period.
                 continue
-            # A pair no team has scored is still a record when a team on the sheet holds it, and a 2-0 cannot
-            # be a football score. "get to 2-0" has no cue word, so it reaches here; third-person cues and
-            # unresolved speakers also fall back here unless first_person_team pinned the speaker's team.
-            if not first_person_team and f"{a}-{b}" in self.record_pairs and a <= 20 and b <= 20:
-                continue
+            # D26: a cue-less record ("get to 2-0") when _speaker_team() is known checks ONLY that team's own
+            # records, never record_pairs across other teams. Unresolved speakers (pinned_team is None) still
+            # fall back to record_pairs across the sheet.
+            if a <= 20 and b <= 20:
+                if pinned_team is not None:
+                    pinned_rec = {pinned_team.get("record_before"), pinned_team.get("record_after")}
+                    pinned_rec.discard(None)
+                    if f"{a}-{b}" in pinned_rec:
+                        continue
+                elif f"{a}-{b}" in self.record_pairs:
+                    continue
             out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), self._score_text()))
         return out
 
     _SCORE_PERIOD_RULES = (
         ("H1", re.compile(
-            r"\b(?:(?:at|into|going\s+into)\s+(?:the\s+)?half|halftime|the\s+break|intermission|"
-            r"the\s+locker\s+room|(?:first|1st)\s+half)\b", re.I)),
-        ("H2", re.compile(r"\b(?:second|2nd)\s+half\b", re.I)),
+            r"\b(?:(?:at|into|going\s+into)\s+(?:the\s+)?half|(?<!after\s)halftime|the\s+break|intermission|"
+            r"the\s+locker\s+room|(?:first|1st)\s+half|"
+            r"(?:after|through|at\s+the\s+end\s+of)\s+(?:(?:the\s+)?(?:second|2nd)(?:\s+quarter)?|two|the\s+first\s+half))\b",
+            re.I)),
+        ("H2", re.compile(r"\b(?:(?:second|2nd)\s+half|after\s+halftime)\b", re.I)),
         ("3Q", re.compile(
-            r"\b(?:(?:after|through)\s+three|going\s+into\s+the\s+fourth(?:\s+quarter)?|"
-            r"heading\s+into\s+the\s+fourth(?:\s+quarter)?)\b", re.I)),
-        ("Q1", re.compile(r"\b(?:(?:in|won|lost)\s+the\s+(?:first|1st)\s+quarter|after\s+one)\b", re.I)),
-        ("Q2", re.compile(r"\b(?:(?:in|won|lost)\s+the\s+(?:second|2nd)\s+quarter|after\s+two)\b", re.I)),
+            r"\b(?:(?:after|through|at\s+the\s+end\s+of)\s+(?:(?:the\s+)?(?:third|3rd)(?:\s+quarters?)?|three)|"
+            r"(?:going|heading)\s+into\s+the\s+fourth(?:\s+quarter)?)\b", re.I)),
+        ("Q1", re.compile(
+            r"\b(?:(?:in|won|lost)\s+the\s+(?:first|1st)\s+quarter|"
+            r"(?:after|through|at\s+the\s+end\s+of)\s+(?:(?:the\s+)?(?:first|1st)(?:\s+quarter)?|one))\b", re.I)),
+        ("Q2", re.compile(r"\b(?:in|won|lost)\s+the\s+(?:second|2nd)\s+quarter\b", re.I)),
         ("Q3", re.compile(r"\b(?:in|won|lost)\s+the\s+(?:third|3rd)\s+quarter\b", re.I)),
         ("Q4", re.compile(r"\b(?:in|won|lost)\s+the\s+(?:fourth|4th)\s+quarter\b", re.I)),
     )
+    _SCORE_CLAUSE_SPLIT_RE = re.compile(r"[,;]|\b(?:and|but)\b", re.I)
 
     def _score_period(self, text, start, end):
-        """Return the period key (H1, H2, Q1–Q4, 3Q) named in the same sentence as the score, or None."""
-        sent = text[self._sentence_start(text, start):self._sentence_end(text, end)]
-        for period, rx in self._SCORE_PERIOD_RULES:
-            if rx.search(sent):
-                return period
+        """Return the period key (H1, H2, Q1–Q4, 3Q) bound to the score in its clause, or None."""
+        sent_start = self._sentence_start(text, start)
+        sent_end = self._sentence_end(text, end)
+        sent = text[sent_start:sent_end]
+        rel_start, rel_end = start - sent_start, end - sent_start
+
+        clauses = []
+        pos = 0
+        prev_sep = None
+        for bm in self._SCORE_CLAUSE_SPLIT_RE.finditer(sent):
+            clauses.append((pos, bm.start(), prev_sep))
+            pos = bm.end()
+            prev_sep = bm.group(0)
+        clauses.append((pos, len(sent), prev_sep))
+
+        idx = next((i for i, (cs, ce, _) in enumerate(clauses) if cs <= rel_start and rel_end <= ce), None)
+        if idx is None:
+            return None
+        cs, ce, prev_sep = clauses[idx]
+        clause = sent[cs:ce]
+        c_start, c_end = rel_start - cs, rel_end - cs
+
+        best = None
+        for order, (period, rx) in enumerate(self._SCORE_PERIOD_RULES):
+            for m in rx.finditer(clause):
+                if m.end() <= c_start:
+                    dist = c_start - m.end()
+                    after_score = False
+                elif m.start() >= c_end:
+                    dist = m.start() - c_end
+                    after_score = True
+                else:
+                    dist = 0
+                    after_score = False
+                rank = (dist, not after_score, order)
+                if best is None or rank < best[0]:
+                    best = (rank, period)
+        if best is not None:
+            return best[1]
+
+        if prev_sep == "," and idx > 0:
+            ps, pe, _ = clauses[idx - 1]
+            prev_clause = sent[ps:pe]
+            if not re.search(r"\b\d{1,3}\s*(?:-|–|—|to)\s*\d{1,3}\b", prev_clause):
+                for period, rx in self._SCORE_PERIOD_RULES:
+                    if rx.search(prev_clause):
+                        return period
         return None
 
     _PERIOD_RE = re.compile(
@@ -1539,7 +1684,7 @@ class _CheckContext:
 
     # -- N <stat> --------------------------------------------------------------------------------------------
     STAT_RE = re.compile(
-        r"(?<![\d.])(\d{1,3})\s+(?:(?:straight|consecutive)\s+)?"
+        r"(?<![\d.])(\d{1,3}(?:\.\d)?)\s+(?:(?:straight|consecutive)\s+)?"
         r"(?:(?:receiving|rushing|passing|total|offensive|scrimmage)\s+)?"
         r"(yards?|touchdowns?|tds?|interceptions?|ints?|picks?|sacks?|turnovers?|giveaways?|takeaways?|"
         r"catches?|receptions?|carries?|carry|field\s+goals?|fgs?|points?|wins?|losses?)\b", re.I)
@@ -1563,15 +1708,13 @@ class _CheckContext:
             value = self._value({"kind": "team", "team": team}, team_aliases) if team else None
             if value is None:
                 continue
-            # A per-game average is spoken rounded ("averaging 80 yards" for 79.6), so either truncation or the
-            # rounded integer is right; comparing only int() flagged correct roundings as fact errors.
             if n not in (int(value), round(float(value))):
                 out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), value))
 
         for m in self.STAT_RE.finditer(text):
             if any(s <= m.start() < e for s, e in streak_spans):
                 continue
-            n = int(m.group(1))
+            n = float(m.group(1))
             stat = _stat_key(m.group(2))
             if not stat:
                 continue
@@ -1605,12 +1748,25 @@ class _CheckContext:
                                          per_game=per_game, with_narrowed=True, category=cat)
             want = n if (subject.get("kind") == "player" and not narrowed) else None
             value = self._value(subject, aliases, want=want)
-            if stat == "points" and subject.get("kind") == "team" and aliases == ["points"]:
-                period_pts = self._period_points(subject, text, m.start(), m.end(), sent_start, sent_end)
-                if period_pts is not None:
-                    if int(period_pts) != n:
-                        out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), period_pts))
-                    continue
+            if stat == "points" and subject.get("kind") == "team" and aliases in (["points"], ["points_allowed", "points"]):
+                period_subject = subject
+                # Active "held <target> to N <period>" already resolves `subject` to the held target team;
+                # only flip to the opponent when the subject is the allowing defense (e.g. "allowed 9").
+                held_target = bool(re.search(
+                    r"\b(?:held|holding)\s+(?:(?:them|us|him|her|their|our)\b"
+                    r"|(?!opponents?\b|opposing\b|teams?\b|offenses?\b|everyone\b|people\b|everybody\b|any\b|all\b|other\b)"
+                    r"[a-z]+(?:\s+[a-z]+){0,2}\s+to\b)",
+                    stat_context,
+                ))
+                if aliases[0] == "points_allowed" and not held_target and len(self.teams) == 2:
+                    opp = [t for t in self.teams if t is not subject.get("team")]
+                    period_subject = {"kind": "team", "team": opp[0]} if len(opp) == 1 else None
+                if period_subject is not None:
+                    period_pts = self._period_points(period_subject, text, m.start(), m.end(), sent_start, sent_end)
+                    if period_pts is not None:
+                        if float(period_pts) != n:
+                            out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), period_pts))
+                        continue
             if value is None:
                 if subject.get("kind") == "player":
                     out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), None))
@@ -1619,9 +1775,13 @@ class _CheckContext:
                     re.search(r"\btotal\b", around):
                 total = sum(self.numbers.get((k, subject.get("name"))) or 0
                             for k in ("pass_yards", "rush_yards", "rec_yards"))
-                if total and int(total) == n:
+                if total and float(total) == n:
                     continue
-            if int(value) != n:
+            # A per-game average is spoken rounded ("averaging 80 yards" for 79.6), so exact decimal,
+            # truncated integer, or rounded integer are all accepted; non-average claims compare to 1 decimal.
+            if per_game and n.is_integer() and int(n) in (int(value), round(float(value))):
+                continue
+            if round(float(value), 1) != n:
                 out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), value))
         return out
 
@@ -1913,7 +2073,9 @@ def _aliases(stat, context, kind, per_game=False, with_narrowed=False, category=
     elif stat == "field_goals":
         aliases = ["field_goals", "kick_fgm"]
     elif stat == "points":
-        if re.search(r"\b(held|holding|allow|allowed|gave up|give up|giving up)\b", context):
+        passive_held = bool(re.search(r"\b(?:were|was|got|been|being)\s+held\b", context))
+        if (re.search(r"\b(?:holding|allow|allowed|gave\s+up|give\s+up|giving\s+up)\b", context)
+                or (re.search(r"\bheld\b", context) and not passive_held)):
             out = ["points_allowed", "points"]
             return (out, False) if with_narrowed else out
         if re.search(r"\b(?:won|lost|win|lose|winning|losing)\s+by\b|\bby\s*$", context):

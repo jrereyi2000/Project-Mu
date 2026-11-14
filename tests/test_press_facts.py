@@ -690,8 +690,10 @@ def memory_sheet(quotes=(MEMORY_QUOTES[0],), numbers=(138, 24, 17)):
 
 def test_the_memory_block_gives_each_number_its_kind():
     ctx = press_facts._CheckContext(memory_sheet(), "Sean McDermott")
-    assert ctx.memory_numbers == {138.0, 24.0, 17.0}            # the last_presser rows are still collected
-    # a remembered stat is keyed by (subject, prefixed stat, value), so it cannot answer another man or verb
+    # D20/D21 F2: dead raw memory_numbers set is removed; structured memory_stats / memory_scores hold kinds,
+    # while ("last_presser", "number_i") rows still populate ctx.numbers.
+    assert not hasattr(ctx, "memory_numbers")
+    assert ctx.numbers[("last_presser", "number_1")] == 138
     assert ("Tua Tagovailoa", "rush_yards", 138) in ctx.memory_stats    # "Tua ran for 138 yards"
     assert ("yards", 138) not in ctx.memory_stats
     assert (24, 17) in ctx.memory_scores and (17, 24) in ctx.memory_scores
@@ -1280,30 +1282,43 @@ def test_p2_bare_we_us_does_not_flip_they_to_speaker_team():
 
 
 def _car_atl_wk2_sheet(mem):
+    car = _team(
+        "Panthers", "Carolina", "CAR", home=False, record_before="0-1", record_after="0-2",
+        coach="Dave Canales",
+        players=[
+            _zero_offense_player("Bryce Young", "QB", "CAR", pass_yards=319, rush_yards=11, yards=330),
+            _zero_offense_player("Tetairoa McMillan", "WR", "CAR", rush_yards=3, rec_yards=43, yards=46),
+        ],
+        line={"yards": 518, "pass_yards": 319, "rush_yards": 119, "turnovers": 0, "takeaways": 1, "sacks": 1.0},
+    )
+    atl = _team(
+        "Falcons", "Atlanta", "ATL", home=True, record_before="1-0", record_after="2-0",
+        coach="Kevin Stefanski",
+        players=[
+            _zero_offense_player("Bijan Robinson", "HB", "ATL", rush_yards=83, rec_yards=28, yards=111),
+            _zero_offense_player("Drake London", "WR", "ATL", rush_yards=9, rec_yards=47, yards=56),
+        ],
+        line={"yards": 449, "pass_yards": 297, "rush_yards": 113, "turnovers": 1, "takeaways": 0, "sacks": 3.0},
+    )
+    teams = [car, atl]
+    final = {"home": 34, "away": 15}
+    numbers = _numbers(teams, final) + [
+        ["points", "CAR", 15], ["points", "ATL", 34],
+        ["points_allowed", "CAR", 34], ["points_allowed", "ATL", 15],
+        ["margin", "CAR", 19], ["margin", "ATL", 19],
+    ]
     return {
-        "game": {"week": 2},
-        "teams": [
-            {
-                "abbr": "CAR",
-                "name": "Carolina Panthers",
-                "coach": {"name": "Dave Canales"},
-                "players": [{"name": "Bryce Young", "rush_yards": 42}],
-                "line": {"rush_yards": 95},
-            },
-            {
-                "abbr": "ATL",
-                "name": "Atlanta Falcons",
-                "coach": {"name": "Raheem Morris"},
-                "players": [],
-                "line": {"rush_yards": 110},
-            },
-        ],
-        "numbers": [
-            ["rush_yards", "CAR", 95],
-            ["rush_yards", "ATL", 110],
-            ["rush_yards", "Bryce Young", 42],
-        ],
-        "memory": {"quotes": [{"text": mem}]},
+        "game": {
+            "week": 2,
+            "home": {"abbr": "ATL", "name": "Falcons", "city": "Atlanta"},
+            "away": {"abbr": "CAR", "name": "Panthers", "city": "Carolina"},
+            "final": final,
+            "quarter_scores": {"CAR": [6, 3, 6, 0, 0], "ATL": [7, 3, 14, 10, 0]},
+        },
+        "teams": teams,
+        "numbers": numbers,
+        "names": _names(teams),
+        "memory": {"quotes": [mem]} if mem else None,
     }
 
 
@@ -1314,13 +1329,18 @@ def test_p3_memory_subject_ignores_object_us_quotes_and_far_clauses():
         "Saquon Barkley had a big day against us, 138 rushing yards.",
         "Our defense gave up 138 rushing yards.",
         "Bryce Young was sacked twice and they still ran for 138 yards.",
-        "We knew Bryce Young would be under pressure, and we ran for 138 yards.",
         "Their coach told me, 'we ran for 138 yards and we'll do it again.'",
         "Bryce Young went down early, so Andy Dalton came in and ran for 138 yards.",
     ):
         s = _car_atl_wk2_sheet(mem)
         issues = press_facts.check_line("Last week I said we ran for 138 yards.", s, "Dave Canales")
         assert kinds(issues) == ["NUMBER"], mem
+
+    # Far-clause player name (M9b): "we ran" stays CAR, never Bryce Young.
+    s_far = _car_atl_wk2_sheet("We knew Bryce Young would be under pressure, and we ran for 138 yards.")
+    assert press_facts.check_line("Last week I said we ran for 138 yards.", s_far, "Dave Canales") == []
+    assert kinds(press_facts.check_line("Last week I said Bryce Young ran for 138 yards.",
+                                        s_far, "Dave Canales")) == ["NUMBER"]
 
     s_coord = _car_atl_wk2_sheet("Bryce Young threw for 300 and ran for 138 yards.")
     assert press_facts.check_line("Last week I said Bryce Young ran for 138 yards.", s_coord, "Dave Canales") == []
@@ -1336,13 +1356,23 @@ def test_p4_p5_week_past_and_leading_punct_abbrev():
     ):
         assert kinds(press_facts.check_line(bad, sheet, "Dave Canales")) == ["NUMBER"], bad
     assert press_facts.check_line("As I said after week 1, Bryce Young ran for 138 yards.", sheet, "Dave Canales") == []
-    assert press_facts.check_line(
-        "Like I said last week (vs. the Saints), Bryce Young ran for 138 yards.", sheet, "Dave Canales"
-    ) == []
+    for ok in (
+        "Like I said last week (vs. the Saints), Bryce Young ran for 138 yards.",
+        "Like I said last week [vs. the Saints], Bryce Young ran for 138 yards.",
+        "Like I said last week (e.g., against Atlanta), Bryce Young ran for 138 yards.",
+    ):
+        assert press_facts.check_line(ok, sheet, "Dave Canales") == [], ok
+    # ". \"Vs." starts a new sentence so "last week" in sentence 1 must not license sentence 2.
+    assert kinds(press_facts.check_line('I said that last week. "Vs. Atlanta," Bryce Young ran for 138 yards.',
+                                        sheet, "Dave Canales")) == ["NUMBER"]
 
 
 def test_p6_p7_leading_cumulative_period_and_decimal_sacks():
     sheet = real_game22_sheet()
+    baron = _zero_defense_player("Tyler Baron", "REDG", "NYJ", sacks=1.5)
+    sheet["teams"][1]["players"].append(baron)
+    sheet["names"] = _names(sheet["teams"])
+    sheet["numbers"] += [["sacks", "Tyler Baron", 1.5]]
     for line in (
         "By the end of the third quarter, we had 23 points.",
         "Through three quarters we had 23 points.",
@@ -1352,4 +1382,156 @@ def test_p6_p7_leading_cumulative_period_and_decimal_sacks():
     issues = press_facts.check_line("By the end of the third quarter, we had 7 points.", sheet, "Matt LaFleur")
     assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 23
 
-    assert press_facts.check_line("Honestly, he had 1.5 sacks.", sheet, "Matt LaFleur") == []
+    assert press_facts.check_line("Tyler Baron had 1.5 sacks.", sheet, "Aaron Glenn") == []
+    assert press_facts.check_line("Honestly, he had 1.5 sacks.", sheet, "Aaron Glenn") == []
+    issues = press_facts.check_line("Tyler Baron had 2.5 sacks.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 1.5
+    issues = press_facts.check_line("Honestly, he had 2.5 sacks.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] is None
+
+
+def test_n1_n2_n3_score_period_rules_after_two_and_per_clause_binding():
+    sheet = real_game22_sheet()  # GB 7-9-7-7 (H1 16, 3Q 23), NYJ 6-3-0-13 (H1 9, 3Q 9)
+    for ok in (
+        "We led 16-9 after two.",
+        "We led 16-9 after the second quarter.",
+        "We led 16-9 at the end of two.",
+        "We led 23-9 after the third.",
+        "We led 23-9 after the third quarter.",
+        "We led 7-6 after the first quarter.",
+        "We led 23-9 through the third.",
+        "We led 23-9 at the end of three.",
+        "We were up 7-6 after one, and we led 16-9 at the half.",
+        "We led 16-9 at the half and 23-9 after three.",
+        "We made adjustments at halftime and led 23-9 after three.",
+        "After halftime we outscored them 14-13 in the second half.",
+        "We won the second quarter 9-3.",
+    ):
+        assert press_facts.check_line(ok, sheet, "Matt LaFleur") == [], ok
+
+    for bad in (
+        "We led 9-3 after two.",
+        "We led 16-9 after the third.",
+        "We led 7-6 at the half and 23-9 after three.",
+        "We led 16-9 at the half and 16-9 after three.",
+        "We led 7-6 after one, and we led 7-6 at the half.",
+    ):
+        issues = press_facts.check_line(bad, sheet, "Matt LaFleur")
+        assert kinds(issues) == ["NUMBER"], bad
+
+
+def test_n4_n5_r4_group_subject_vs_object_and_they_resolution():
+    sheet = real_game22_sheet()  # GB rush 118 / takeaways 1; NYJ rush 128 / takeaways 0
+    for ok in (
+        "Our defense did everything we asked. They had 1 takeaway.",
+        "Our offense gave us a lift. They had 118 rushing yards.",
+        "The offense moved the ball. They had 118 rushing yards.",
+        "We controlled the line of scrimmage. They had 128 rushing yards.",
+        "We ran right at the defense. They had 128 rushing yards.",
+        "Credit to the team across the field. They had 128 rushing yards.",
+        "Hats off to the guys on the other sideline. They had 128 rushing yards.",
+        "We pushed the front around. They had 128 rushing yards.",
+        "The defense stood tall against them. They had 0 takeaways.",
+        "Breece Hall was great. Matt LaFleur said. He ran for 78 yards.",
+    ):
+        assert press_facts.check_line(ok, sheet, "Matt LaFleur") == [], ok
+
+    for bad in (
+        "Our offense gave us a lift. They had 128 rushing yards.",
+        "Our offense gave us a lift. They had 200 rushing yards.",
+        "We ran right at the defense. They had 118 rushing yards.",
+        "Credit to the team across the field. They had 118 rushing yards.",
+        "Matt LaFleur said. He ran for 118 yards.",
+        "Breece Hall was great. Matt LaFleur said. He ran for 118 yards.",
+    ):
+        issues = press_facts.check_line(bad, sheet, "Matt LaFleur")
+        assert kinds(issues) == ["NUMBER"], bad
+
+
+def test_n7_n8_n9_memory_subject_concessive_quotes_and_appositives():
+    # Concessive our/we phrases and quoted/far-clause memory must NOT grant "we ran for 138".
+    for mem in (
+        "Our run defense gave up 138 rushing yards.",
+        "Our defense was gashed for 138 rushing yards.",
+        "Our defense only allowed 138 rushing yards.",
+        "We gave up 138 rushing yards.",
+        "We allowed 138 rushing yards.",
+        "We surrendered 138 rushing yards.",
+        "They ran all over our defense for 138 yards.",
+        "Their coach told me, \u201cwe ran for 138 yards and we\u2019ll do it again.\u201d",
+        "Their coach told me, \u2018we ran for 138 yards.\u2019",
+        "Their coach told me, 'we're going to run for 138 yards.'",
+        "'Til we adjust, they're running for 138 yards.",
+    ):
+        s = _car_atl_wk2_sheet(mem)
+        issues = press_facts.check_line("Last week I said we ran for 138 yards.", s, "Dave Canales")
+        assert kinds(issues) == ["NUMBER"], mem
+
+    # M9b contrast: "We knew Bryce Young would be under pressure, and we ran for 138 yards." -> CAR, not Bryce Young!
+    s_m9b = _car_atl_wk2_sheet("We knew Bryce Young would be under pressure, and we ran for 138 yards.")
+    assert press_facts.check_line("Last week I said CAR ran for 138 yards.", s_m9b, "Dave Canales") == []
+    issues = press_facts.check_line("Last week I said Bryce Young ran for 138 yards.", s_m9b, "Dave Canales")
+    assert kinds(issues) == ["NUMBER"]
+
+    # N7 / N9 positives: object/possessive pronouns before explicit player/team & appositives & leading elision.
+    for mem, callback, wrong in (
+        ("Our coaches told us Bryce Young ran for 138 yards.",
+         "Last week I said Bryce Young ran for 138 yards.",
+         "Last week I said we ran for 138 yards."),
+        ("I told him Bryce Young ran for 138 yards.",
+         "Last week I said Bryce Young ran for 138 yards.",
+         "Last week I said we ran for 138 yards."),
+        ("Bryce Young, our quarterback, ran for 138 yards.",
+         "Last week I said Bryce Young ran for 138 yards.",
+         "Last week I said we ran for 138 yards."),
+        ("Against our defense, Bijan Robinson ran for 138 yards.",
+         "Last week I said Bijan Robinson ran for 138 yards.",
+         "Last week I said we ran for 138 yards."),
+        ("'Til we stopped 'em, we ran for 138 yards.",
+         "Last week I said we ran for 138 yards.",
+         "Last week I said Bryce Young ran for 138 yards."),
+    ):
+        s = _car_atl_wk2_sheet(mem)
+        assert press_facts.check_line(callback, s, "Dave Canales") == [], mem
+        assert kinds(press_facts.check_line(wrong, s, "Dave Canales")) == ["NUMBER"], mem
+
+
+def test_n6_unrostered_memory_subject_vs_against_us():
+    s_unrostered = _car_atl_wk2_sheet("We won 24-17 and Some Rookie had 4 sacks.")
+    assert press_facts.check_line("Last week I said Some Rookie had 4 sacks.", s_unrostered, "Dave Canales") == []
+    issues = press_facts.check_line("Last week I said Some Rookie had 9 sacks.", s_unrostered, "Dave Canales")
+    assert kinds(issues) == ["NUMBER"]
+
+    for mem in (
+        "Saquon Barkley had a big day against us, 138 rushing yards.",
+        "Saquon Barkley ran for 138 yards against us.",
+    ):
+        s_opp = _car_atl_wk2_sheet(mem)
+        issues = press_facts.check_line("Last week I said we ran for 138 yards.", s_opp, "Dave Canales")
+        assert kinds(issues) == ["NUMBER"], mem
+
+
+def test_n10_passive_held_and_active_held_object_use_points():
+    sheet = real_game22_sheet()  # GB H1=16, NYJ H1=9
+    assert press_facts.check_line("We were held to 9 points through the first half.", sheet, "Aaron Glenn") == []
+    issues = press_facts.check_line("We were held to 7 points through the first half.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 9
+
+    assert press_facts.check_line("We held them to 9 points in the first half.", sheet, "Matt LaFleur") == []
+    issues = press_facts.check_line("We held them to 16 points in the first half.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 9
+
+
+def test_d26_cueless_record_uses_speaker_team_only_when_resolved():
+    sheet = real_game22_sheet()  # GB 1-0->2-0 (LaFleur), NYJ 0-1->0-2 (Glenn)
+    assert press_facts.check_line("We can get to 2-0.", sheet, "Matt LaFleur") == []
+    assert press_facts.check_line("We get to 2-0 and move on.", sheet, "Matt LaFleur") == []
+    assert press_facts.check_line("They're 2-0 and they earned it.", sheet, "Aaron Glenn") == []
+    for spk in (None, "Rich Eisen"):
+        assert press_facts.check_line("We can get to 2-0.", sheet, spk) == [], spk
+
+    for bad in ("We can get to 2-0.", "We get to 2-0 and move on."):
+        issues = press_facts.check_line(bad, sheet, "Aaron Glenn")
+        assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "2-0", bad
+    issues = press_facts.check_line("Now they're 2-0.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "2-0"
