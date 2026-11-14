@@ -57,19 +57,21 @@ class FakeCursor:
             wanted = set(p[0])
             self._rows = [r for r in self.assets if r[0] in wanted]
         elif s.startswith("SELECT n.season, n.week"):
-            season, u1, g1, u2, g2 = p
+            season, season2, week, u1, g1, u2, g2 = p
             rows = [n for n in self.negotiations
-                    if n["status"] == "WALKED_AWAY" and n["season"] <= season
+                    if n["status"] == "WALKED_AWAY"
+                    and (n["season"] < season or (n["season"] == season2 and n["week"] < week))
                     and ((n["user"], n["gm"]) == (u1, g1) or (n["user"], n["gm"]) == (u2, g2))]
             rows.sort(key=lambda n: (-n["season"], -n["week"]))
             self._rows = [(n["season"], n["week"], n["user"], n["gm"]) for n in rows[:1]]
         elif s.startswith("SELECT l.season"):
-            season, u1, g1, u2, g2 = p
+            season, season2, week, u1, g1, u2, g2 = p
             talks = {n["id"]: n for n in self.negotiations}
             rows = []
             for r in self.leaks:
                 n = talks.get(r[5])
-                if not n or r[0] > season:
+                # the same bound the deals keep: a later season, or this season's current week, is not history
+                if not n or r[0] > season or (r[0] == season2 and r[1] >= week):
                     continue
                 if (n["user"], n["gm"]) in ((u1, g1), (u2, g2)):
                     rows.append(r)
@@ -110,6 +112,7 @@ def gm_cursor(**kw):
         (1, "PLAYER", "Otis Jones", "KC", "BUF", None, None, None),
         (1, "PICK", None, "BUF", "KC", 2037, 3, "KC"),
         (2, "PLAYER", "Grant Bayless", "BUF", "KC", None, None, None),
+        (2, "PLAYER", "Jourdan Lewis", "KC", "BUF", None, None, None),     # the man JR was after in the stall
         (5, "PLAYER", "Trent Vale", "KC", "BUF", None, None, None),
         (3, "PLAYER", "Nobody Future", "KC", "BUF", None, None, None),
         (4, "PLAYER", "Other Pair", "KC", "NE", None, None, None),
@@ -164,8 +167,8 @@ def test_a_stall_appears_newest_first():
     h = cm.gm_history(gm_cursor(), SEASON, 7, USER, GM)
     assert [s["week"] for s in h["stalls"]] == [4, 2]
     assert h["stalls"][0]["status"] == "REJECTED"
-    assert h["stalls"][0]["assets"][0] == {"kind": "player", "name": "Grant Bayless",
-                                           "from": "BUF", "to": "KC"}
+    assert [(a["kind"], a["name"], a["from"], a["to"]) for a in h["stalls"][0]["assets"]] == [
+        ("player", "Grant Bayless", "BUF", "KC"), ("player", "Jourdan Lewis", "KC", "BUF")]
 
 
 def test_a_later_week_is_not_history():
@@ -189,14 +192,67 @@ def test_walk_away_and_leak_are_read_for_the_pair():
     assert h["leaks"][0]["week"] == 6 and h["leaks"][0]["leaker"] == "KC"
 
 
+def test_a_walk_away_or_a_leak_after_this_week_is_not_history():
+    """The same bound the deals keep (audit-cp M-1538 F4): read at week 5, the week-9 walk-away does not exist yet
+    and the live talk's own week-5 leak is not something the GM may have heard about."""
+    talks = [
+        {"id": 1, "season": SEASON, "week": 5, "user": USER, "gm": GM, "status": "OPEN"},
+        {"id": 2, "season": SEASON, "week": 9, "user": USER, "gm": GM, "status": "WALKED_AWAY"},
+    ]
+    leaks = [(SEASON, 5, "OPENED", GM, {"teams": ["BUF", "KC"]}, 1),
+             (SEASON, 9, "CLOSE", GM, {"teams": ["BUF", "KC"]}, 2)]
+    h = cm.gm_history(gm_cursor(negotiations=talks, leaks=leaks), SEASON, 5, USER, GM)
+    assert h["walk_aways"] == [] and h["leaks"] == []
+    assert not any("walked away" in line or "word of your talks" in line for line in h["lines"])
+    # ... and one week later they are: the same rows, read at week 10
+    later = cm.gm_history(gm_cursor(negotiations=talks, leaks=leaks), SEASON, 10, USER, GM)
+    assert later["walk_aways"][0]["week"] == 9 and later["leaks"][0]["week"] == 9
+
+
+@pytest.mark.integration
+def test_the_week_bound_is_in_the_sql_on_postgres(scratch_pg):
+    """The offline fake above mirrors the reader's own SQL, so only the server shows the query's real filter: on the
+    parent the week-9 walk-away and the live talk's own week-5 leak came back when the league was in week 5
+    (audit-cp M-1538 F4)."""
+    cur = scratch_pg
+    cur.execute("CREATE TABLE teams (id integer, abbreviation text)")
+    cur.execute("CREATE TABLE gm_trade_proposals (id integer, season integer, week integer, status text, "
+                "team_a_id integer, team_b_id integer)")
+    cur.execute("CREATE TABLE gm_trade_negotiations (id integer, season integer, week integer, "
+                "user_team_id integer, gm_team_id integer, status text)")
+    cur.execute("CREATE TABLE gm_trade_leaks (id integer, season integer, week integer, stage text, "
+                "leaker_team_id integer, detail jsonb, negotiation_id integer)")
+    cur.execute("INSERT INTO teams VALUES (1, 'BUF'), (2, 'KC')")
+    cur.execute("INSERT INTO gm_trade_negotiations VALUES "
+                "(1, %s, 5, 1, 2, 'OPEN'), (2, %s, 9, 1, 2, 'WALKED_AWAY')", (SEASON, SEASON))
+    cur.execute("INSERT INTO gm_trade_leaks VALUES "
+                "(1, %s, 5, 'OPENED', 2, '{}'::jsonb, 1), (2, %s, 9, 'CLOSE', 2, '{}'::jsonb, 2)",
+                (SEASON, SEASON))
+
+    week5 = cm.gm_history(cur, SEASON, 5, USER, GM)
+    assert week5["walk_aways"] == [] and week5["leaks"] == []
+    week10 = cm.gm_history(cur, SEASON, 10, USER, GM)
+    assert week10["walk_aways"] == [{"season": SEASON, "week": 9, "outcome": "BUF"}]
+    assert week10["leaks"][0]["week"] == 9 and week10["leaks"][0]["leaker"] == "KC"
+
+
+def test_a_walk_away_from_last_season_is_still_history():
+    talks = [{"id": 2, "season": SEASON - 1, "week": 18, "user": USER, "gm": GM, "status": "WALKED_AWAY"}]
+    h = cm.gm_history(gm_cursor(negotiations=talks), SEASON, 2, USER, GM)
+    assert h["walk_aways"] == [{"season": SEASON - 1, "week": 18, "outcome": "BUF"}]
+    assert "I walked away from you in week 18 of 2035." in h["lines"]
+
+
 def test_lines_are_spoken_facts_and_capped():
     talks = [{"id": 2, "season": SEASON, "week": 7, "user": USER, "gm": GM, "status": "WALKED_AWAY"}]
     leaks = [(SEASON, 6, "CLOSE", GM, {"teams": ["BUF", "KC"]}, 2)]
     h = cm.gm_history(gm_cursor(negotiations=talks, leaks=leaks), SEASON, 8, USER, GM)
     assert len(h["lines"]) == cm.GM_LINE_LIMIT == 3
     assert h["lines"][0] == "Week 5: you sent a 2037 third for Otis Jones; it went through."
-    assert h["lines"][1] == "Week 4: a package for Grant Bayless went nowhere."
-    assert h["lines"][2] == "You walked away from him in week 7."
+    # the stall names the man JR wanted — the one the GM would have sent — not the one JR offered (F3)
+    assert h["lines"][1] == "Week 4: a package for Jourdan Lewis went nowhere."
+    # WALKED_AWAY is the GM's own walk-away, so the GM says "I", never "you" (F3)
+    assert h["lines"][2] == "I walked away from you in week 7."
     # a line never names a team or a player the entries do not carry
     assert "Other Pair" not in " ".join(h["lines"]) and "Nobody Future" not in " ".join(h["lines"])
 
@@ -270,6 +326,50 @@ def test_history_block_heading_then_one_dash_line_each():
                      "- You walked away in week 7.")
 
 
+# ------------------------------------------------------------------- the memory guards (real PostgreSQL, F5) ---
+# audit-cp M-1538 F5: on PostgreSQL a failed statement aborts the caller's whole transaction, so a guard that only
+# caught the exception left every later query raising `InFailedSqlTransaction` and the turn FAILED. The SQLite fake
+# cannot show it; these run in a throwaway schema of madden_test / a mu_scratch_* database.
+
+@pytest.mark.integration
+def test_a_failed_pair_memory_read_leaves_the_transaction_usable(scratch_pg):
+    from engines.inbox.kinds import gm_talk
+    cur = scratch_pg
+    cur.execute("CREATE TABLE gm_trade_proposals (id serial)")      # no season/week/status columns: the read fails
+    assert gm_talk._pair_history(cur, {"season": SEASON, "week": 5, "team_id": USER}, GM) == {}
+    cur.execute("SELECT 1")
+    assert cur.fetchone() == (1,)                                   # the turn can go on writing
+
+
+@pytest.mark.integration
+def test_a_failed_coach_memory_read_leaves_the_transaction_usable(scratch_pg):
+    from newsroom import press_room
+    cur = scratch_pg
+    cur.execute("CREATE TABLE press_conferences (id integer, season integer, week integer, team_id integer)")
+    assert press_room._coach_memory(cur, 1) == {"quotes": [], "dodged": []}
+    cur.execute("SELECT 1")
+    assert cur.fetchone() == (1,)
+
+
+@pytest.mark.integration
+def test_the_guards_still_read_when_the_tables_are_there(scratch_pg):
+    """The savepoint is not a short circuit: with the tables present the reader's own rows come back."""
+    from engines.inbox.kinds import gm_talk
+    cur = scratch_pg
+    for table in ("teams", "gm_trade_proposals"):
+        cur.execute(f"CREATE TABLE {table} (id integer)")
+    cur.execute("ALTER TABLE gm_trade_proposals ADD COLUMN season integer, ADD COLUMN week integer, "
+                "ADD COLUMN status text, ADD COLUMN team_a_id integer, ADD COLUMN team_b_id integer")
+    cur.execute("ALTER TABLE teams ADD COLUMN abbreviation text")
+    cur.execute("INSERT INTO teams VALUES (1, 'BUF'), (2, 'KC')")
+    cur.execute("INSERT INTO gm_trade_proposals (id, season, week, status, team_a_id, team_b_id) "
+                "VALUES (7, %s, 3, 'EXECUTED', 1, 2)", (SEASON,))
+    h = gm_talk._pair_history(cur, {"season": SEASON, "week": 5, "team_id": USER}, GM)
+    assert h["deals"] and h["deals"][0]["week"] == 3
+    cur.execute("SELECT 1")
+    assert cur.fetchone() == (1,)
+
+
 # ------------------------------------------------------------------------------------------------ sheet keys ---
 def gm_sheet():
     return {
@@ -290,7 +390,7 @@ def test_gm_sheet_keys_add_the_earlier_player_as_earlier():
     assert sheet == untouched                                   # never mutates the input
     assert new is not sheet
     earlier = [a for a in new["assets"] if a.get("earlier")]
-    assert [a["name"] for a in earlier] == ["Otis Jones", "Grant Bayless", "Trent Vale"]
+    assert [a["name"] for a in earlier] == ["Otis Jones", "Grant Bayless", "Jourdan Lewis", "Trent Vale"]
     assert earlier[0] == {"kind": "player", "name": "Otis Jones", "earlier": True, "from": "KC", "to": "BUF"}
     assert all(a["kind"] == "player" for a in earlier)          # picks need no entry
     assert sum(1 for a in new["assets"] if a["name"] == "Star Player") == 1
@@ -309,7 +409,8 @@ def test_gm_sheet_keys_do_not_duplicate_a_name_already_on_the_sheet():
     new = cm.history_sheet_keys("gm", history, sheet)
     assert sum(1 for a in new["assets"] if a["name"] == "Otis Jones") == 1
     # the other remembered players still arrive, and no pick is added as an asset
-    assert [a["name"] for a in new["assets"] if a.get("earlier")] == ["Grant Bayless", "Trent Vale"]
+    assert [a["name"] for a in new["assets"] if a.get("earlier")] == ["Grant Bayless", "Jourdan Lewis",
+                                                                         "Trent Vale"]
 
 
 def coach_sheet():
@@ -358,13 +459,20 @@ def test_coach_sheet_keys_put_the_quoted_score_and_stat_on_the_sheet():
     assert ctx.numbers[("last_presser", "number_3")] == 4
     assert len([k for k in ctx.numbers if k[0] == "last_presser"]) == 3
 
-    # The callback the coach may say, checked by the real checker. `check_line` keys `numbers` by (stat, subject),
-    # so the quoted score/stat below is legal because the quoted presser's own sheet carries it; the rows above
-    # are the history the checker will read once U3 teaches it `last_presser` (COUNTERPART_MEMORY_PLAN U3).
-    text = "We won 24-17 and Otis Jones had 4 sacks."
+    # The memory block's quotes ride on the sheet, so the checker knows each number's kind (audit-cp M-1538 F2).
+    assert new["memory"]["quotes"] == ["We won 24-17 and Otis Jones had 4 sacks.",
+                                       "They outplayed us, simple as that."]
+    assert (24, 17) in ctx.memory_scores and (17, 24) in ctx.memory_scores
+    assert ("sacks", 4) in ctx.memory_stats
+
+    # The callback the coach may say, checked by the real checker: a line that points back at the earlier presser
+    # may repeat its score and stat.
+    text = "Last week I said we won 24-17 and Otis Jones had 4 sacks."
+    assert check_line(text, new, "Andy Reid") == []
+    text = "We won that one 24-17, and Otis had 4 sacks."
     assert check_line(text, new, "Andy Reid") == []
     # an invented score or stat is still refused
-    invented = check_line("We won 31-10 and Otis Jones had 9 sacks.", new, "Andy Reid")
+    invented = check_line("Last week we won 31-10 and Otis Jones had 9 sacks.", new, "Andy Reid")
     assert invented, "an invented number must not pass"
     assert {issue["claim"] for issue in invented} == {"31-10", "9 sacks"}
 

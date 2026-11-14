@@ -844,10 +844,16 @@ class _CheckContext:
         self.teams = sheet.get("teams") or []
         self.game = sheet.get("game") or {}
         self.numbers = {}
-        # The numbers the coach's own earlier pressers handed the model (COUNTERPART_MEMORY_PLAN §5 U3): the
-        # `last_presser` rows `counterpart_memory.history_sheet_keys` writes. Quoting one is a callback, not an
-        # invention, so the score and stat checks accept it; `numbers` keeps its own (stat, subject) shape.
+        # The numbers the coach's own earlier pressers handed the model (COUNTERPART_MEMORY_PLAN §5 U3, corrected
+        # by audit-cp M-1538 F2). `numbers` keeps its own (stat, subject) shape and the `last_presser` rows stay
+        # for the records; but a bare value is not enough to answer a claim: the same figure can be a score, a
+        # stat or a record. So each remembered number keeps its kind — a score pair as `memory_scores`, an
+        # `N <stat>` phrase as `memory_stats` — read from the quotes `counterpart_memory.history_sheet_keys` puts
+        # on the sheet, and a claim is only answered by its own kind, only when the line points back at the
+        # earlier presser, and never when it is a record.
         self.memory_numbers = set()
+        self.memory_scores = set()
+        self.memory_stats = set()
         for row in sheet.get("numbers") or []:
             try:
                 stat, subject, value = row
@@ -860,6 +866,18 @@ class _CheckContext:
                     self.memory_numbers.add(float(value))
                 except (TypeError, ValueError):
                     continue
+        for quote in (sheet.get("memory") or {}).get("quotes") or []:
+            text = str(quote or "")
+            for m in re.finditer(r"\b(\d{1,3})\s*(?:-|–|—|to)\s*(\d{1,3})\b", text):
+                a, b = int(m.group(1)), int(m.group(2))
+                if a > 100 or b > 100:
+                    continue
+                self.memory_scores.add((a, b))
+                self.memory_scores.add((b, a))
+            for m in self.STAT_RE.finditer(text):
+                stat = _stat_key(m.group(2))
+                if stat:
+                    self.memory_stats.add((stat, int(m.group(1))))
 
         self.person_by_norm = {}
         self.person_by_last = {}
@@ -1015,6 +1033,29 @@ class _CheckContext:
                 first = value
         return first
 
+    # -- the coach's own earlier pressers (COUNTERPART_MEMORY_PLAN §5 U3, audit-cp M-1538 F2) -----------------
+    # A line that points back at an earlier presser, and the words that date a claim to tonight. The memory block
+    # quotes the coach's own words, so a callback may repeat its numbers; a present-day claim is checked against
+    # tonight's sheet like any other, and a record is never answered from memory.
+    _PAST_CUE = re.compile(
+        r"\b(?:last (?:week|time|month|season|year|game|night|presser|answer|one)|earlier|previously|back then|"
+        r"that (?:one|game|day|night|week|season|presser)|i (?:said|told|mentioned|was asked)|as i said|"
+        r"like i said|the week before|in week \d+|my last (?:presser|answer|word)|years? ago|at the time)\b", re.I)
+    _PRESENT_DAY = re.compile(
+        r"\b(?:tonight|today|this (?:week|game|afternoon|evening|season|one)|right now|so far)\b", re.I)
+
+    def _memory_callback(self, text, start, end):
+        """True when the claim points back at an earlier presser and is not dated to tonight.
+
+        The remembered numbers are the coach's own words from an earlier podium, so "last week I said 138 yards"
+        may repeat them; "138 yards today" may not — it is a claim about tonight and is checked against tonight's
+        sheet like any other (audit-cp M-1538 F2).
+        """
+        window = text[max(0, start - 70):min(len(text), end + 40)]
+        if self._PRESENT_DAY.search(window):
+            return False
+        return bool(self._PAST_CUE.search(window))
+
     # -- scores ----------------------------------------------------------------------------------------------
     def check_scores(self, text):
         out = []
@@ -1049,9 +1090,11 @@ class _CheckContext:
                     continue
             if not allowed:
                 continue
-            if a in self.memory_numbers and b in self.memory_numbers:
-                # An earlier presser's quoted score: both numbers came from the memory block itself, so naming
-                # the pair is a callback rather than a claim about tonight (COUNTERPART_MEMORY_PLAN §5 U3).
+            if not record_like and (a, b) in self.memory_scores and \
+                    self._memory_callback(text, m.start(), m.end()):
+                # An earlier presser's own score, quoted as a callback: both numbers came from the memory block in
+                # one pair, the line points back at that presser, and it is not a record
+                # (COUNTERPART_MEMORY_PLAN §5 U3; audit-cp M-1538 F2).
                 continue
             if (a, b) not in allowed and (b, a) not in allowed:
                 # A pair no team has scored is still a record when a team on the sheet holds it, and a 2-0 cannot
@@ -1137,9 +1180,9 @@ class _CheckContext:
             stat = _stat_key(m.group(2))
             if not stat:
                 continue
-            if n in self.memory_numbers:
-                # A number the coach's own earlier answer quoted; the memory block gave it to him, so it is not
-                # an invention (COUNTERPART_MEMORY_PLAN §5 U3).
+            if (stat, n) in self.memory_stats and self._memory_callback(text, m.start(), m.end()):
+                # A number and stat the coach's own earlier answer quoted, in a line pointing back at it: a
+                # callback, not an invention (COUNTERPART_MEMORY_PLAN §5 U3; audit-cp M-1538 F2).
                 continue
             subject = self._subject_before(text, m.start())
             if subject and subject.get("kind") == "coach":

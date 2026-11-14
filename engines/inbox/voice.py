@@ -20,7 +20,9 @@ pick the way he would out loud.
   write(...) -> (text, 'LLM' | 'TEMPLATE', appraisal | None)       compose without the extra JSON keys
   exchange(cur, kind, thread_id, option_id, payload, note, ...) -> thread    one JR turn, in §2.4's order:
         act -> JR's line -> the counterpart's reply -> the relationship event (outbox). A null option with a
-        note is talk (no engine act, no state/outcome change) unless the kind is in TYPED_TEXT_KINDS.
+        note is talk (no engine act, no state/outcome change) unless the kind is in TYPED_TEXT_KINDS. A kind
+        that declares `ACT_LLM` also receives the model in `act` (GM_TALK: its engine's reply writer is the one
+        that carries the pair's memory, so the model has to reach it — audit-cp M-1538 F1).
   default_llm()                                                    make_llm("inbox") unless MU_INBOX_LLM == '0';
                                                                    INBOX_MODEL names the model (a Go id reaches
                                                                    OpenCode Go, §2.3); unset is the GLM-5.3-Flash
@@ -492,7 +494,10 @@ def exchange(cur, kind, thread_id, option_id=None, payload=None, note=None, *, l
             raise InboxError(400, "a message needs words")
         result = _talk_result(before)
     else:
-        result = kind.act(cur, thread, option_id, payload or {}, note)       # 1. the engine decides
+        # 1. the engine decides. Only a kind that declares ACT_LLM takes the model: its engine writes the turn's
+        # line itself (GM_TALK's `gm_negotiation.gm_message`), and the pair's memory rides on that one prompt.
+        act_llm = {"llm": llm} if getattr(kind, "ACT_LLM", False) else {}
+        result = kind.act(cur, thread, option_id, payload or {}, note, **act_llm)
     store.add_message(cur, thread_id, "JR", _jr_body(kind, thread, option_id, payload, note, last_options), "JR",
                       option_id=option_id, engine_ref=result.engine_ref, at=when)
     if result.state is not None:

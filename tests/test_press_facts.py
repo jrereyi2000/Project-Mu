@@ -666,40 +666,83 @@ def test_a_verb_before_a_one_word_person_is_not_a_name():
     assert kinds(issues) == ["NAME"], "a real first name does not launder an unknown surname"
 
 
-# ---- U3: the numbers a coach's own earlier pressers handed him (COUNTERPART_MEMORY_PLAN §5 U3) --------------
-def memory_sheet(*remembered):
-    """`qb_sheet` (MIA 30-20 NE) with point rows and one `last_presser` row per remembered number.
+# ---- U3 + F2: the numbers a coach's own earlier pressers handed him (COUNTERPART_MEMORY_PLAN §5 U3) ----------
+# audit-cp M-1538 F2: a remembered value is not a licence to say anything. It answers only a claim of its own kind
+# (a score pair for a score, a stat for that stat), only in a line that points back at the earlier presser, and
+# never a record.
+MEMORY_QUOTES = ["We're on a roll. Tua ran for 138 yards in that one, and we won it 24-17 on the road."]
 
-    24 is neither Miami's game total nor one of its halves (17 and 13), so without the memory row it is a wrong
-    number; with it, quoting it is a callback to the coach's own earlier answer.
+
+def memory_sheet(quotes=(MEMORY_QUOTES[0],), numbers=(138, 24, 17)):
+    """`qb_sheet` (MIA 30-20 NE) with the coach's earlier pressers as the sheet's `memory` block.
+
+    138 rushing yards and the 24-17 score belong to an earlier presser: against tonight's sheet MIA ran for 152 and
+    nobody scored 24-17, so a line quoting either is a callback or a false claim, and the checker must tell them
+    apart. The `last_presser` rows are the shape `counterpart_memory.history_sheet_keys` writes beside the quotes.
     """
     sheet = qb_sheet()
     sheet["numbers"] = list(sheet["numbers"]) + [["points", "MIA", 30], ["points", "NE", 20]]
-    sheet["numbers"] += [["last_presser", f"number_{i}", value] for i, value in enumerate(remembered, 1)]
+    sheet["numbers"] += [["last_presser", f"number_{i}", value] for i, value in enumerate(numbers, 1)]
+    sheet["memory"] = {"quotes": [q for q in quotes if q]}
     return sheet
 
 
-def test_memory_numbers_holds_the_last_presser_rows():
-    assert press_facts._CheckContext(qb_sheet(), "Sean McDermott").memory_numbers == set()
-    assert press_facts._CheckContext(memory_sheet(24), "Sean McDermott").memory_numbers == {24.0}
+def test_the_memory_block_gives_each_number_its_kind():
+    ctx = press_facts._CheckContext(memory_sheet(), "Sean McDermott")
+    assert ctx.memory_numbers == {138.0, 24.0, 17.0}            # the last_presser rows are still collected
+    assert ("yards", 138) in ctx.memory_stats                    # "Tua ran for 138 yards"
+    assert (24, 17) in ctx.memory_scores and (17, 24) in ctx.memory_scores
+    assert press_facts._CheckContext(qb_sheet(), "Sean McDermott").memory_scores == set()
 
 
-def test_a_remembered_number_passes_a_stat_claim():
-    sheet = memory_sheet(24)
-    # Miami scored 30 in this game and 17 then 13 in its halves; 24 belongs to an earlier presser.
-    assert press_facts.check_line("Miami scored 24 points in the second half.", sheet, "Sean McDermott") == []
-    # A remembered number in a stat phrase the sheet disagrees with: 24 rushing yards against Miami's 152.
-    assert press_facts.check_line("We ran for 24 yards.", sheet, "Sean McDermott") == []
+def test_a_remembered_number_passes_only_as_a_callback():
+    sheet = memory_sheet()
+    # "in that one" points back at the earlier presser: the stat is legal there.
+    assert press_facts.check_line("Tua ran for 138 yards in that one.", sheet, "Sean McDermott") == []
+    # The same number with no such reference is a claim about tonight, and MIA ran for 152 (audit-cp F2).
+    issues = press_facts.check_line("Tua ran for 138 yards today.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "138 yards"
+    issues = press_facts.check_line("Tua ran for 138 yards.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"], "a present-tense claim is never answered from memory"
+
+
+def test_a_remembered_number_does_not_answer_another_kinds_claim():
+    # The audit's own case (real week-2 CAR sheet): Bryce Young threw 1 touchdown, and 24 was a *score* in the
+    # remembered answer — so "24 touchdowns" keeps its issue (audit-cp M-1538 F2).
+    sheet = memory_sheet(quotes=("We won it 24-17 on the road.",), numbers=(24, 17))
+    sheet["teams"][0]["players"].append(_player("Bryce Young", "QB", "MIA", pass_yards=319, rush_yards=11,
+                                                pass_tds=1, touchdowns=1))
+    sheet["numbers"] += [["pass_yards", "Bryce Young", 319], ["rush_yards", "Bryce Young", 11],
+                         ["pass_tds", "Bryce Young", 1], ["touchdowns", "Bryce Young", 1]]
+    issues = press_facts.check_line("Bryce Young threw for 24 touchdowns last week.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "24 touchdowns"
+
+
+def test_memory_never_answers_a_record():
+    sheet = memory_sheet()
+    # 17 and 1 are both remembered numbers, but "17-1" is a record, and a record is checked against the sheet.
+    for claim in ("We're 17-1.", "Last week we were 17-1."):
+        issues = press_facts.check_line(claim, sheet, "Sean McDermott")
+        assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "17-1"
 
 
 def test_a_number_the_memory_does_not_hold_still_fails():
-    sheet = memory_sheet(24)
-    issues = press_facts.check_line("Miami scored 31 points in the second half.", sheet, "Sean McDermott")
-    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "31 points"
+    sheet = memory_sheet()
+    issues = press_facts.check_line("We ran for 31 yards last week.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "31 yards"
 
 
-def test_a_remembered_score_passes_and_one_invented_number_in_it_still_fails():
-    sheet = memory_sheet(24, 17)
+def test_a_remembered_score_passes_only_as_a_callback():
+    sheet = memory_sheet()
     assert press_facts.check_line("We won that one 24-17.", sheet, "Sean McDermott") == []
+    issues = press_facts.check_line("We won 24-17 tonight.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "24-17"
+    # one invented number in a remembered pair still fails
     issues = press_facts.check_line("We won that one 24-14.", sheet, "Sean McDermott")
     assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "24-14"
+
+
+def test_bare_numbers_without_the_quotes_cannot_be_quoted():
+    """A sheet with the old `last_presser` rows and no quotes has no kind to answer with."""
+    sheet = memory_sheet(quotes=())
+    assert press_facts.check_line("We ran for 138 yards in that one.", sheet, "Sean McDermott")

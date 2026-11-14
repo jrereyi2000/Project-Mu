@@ -7,6 +7,14 @@ accepts a score or stat quoting a remembered number (a score pair only when both
 pair memory rides a new trailing `pair_history` keyword, because `history` at that layer is already the
 thread's last lines. One test outside every unit's files (`tests/test_inbox_api.py`'s fake
 `open_negotiation`) needed `pair_history=None`; the orchestrator added it.
+**Fixed after audit (audit-cp M-1538, F1–F5, 2026-11-13):** the GM half was inert — `gm_talk.act` called the
+engine with no model, so `gm_message` returned its template and the memory block was never built; the kind now
+declares `ACT_LLM` and hands the inbox's model through (§2.2's writer prompt is where the block lives). The
+checker's remembered numbers kept their kind, so a score cannot answer a stat phrase and neither answers a
+record, and only a line pointing back at the earlier presser may quote one: the four false claims the audit
+reproduced ("ran for 138 yards today", "threw for 24 touchdowns", "we won 24-17 tonight", "we're 17-1") keep
+their issue. The stall sentence names the player the GM would have sent, the walk-away speaks as the GM, and
+walk-aways and leaks carry the deals' `week` bound. Both memory reads sit in their own savepoint.
 **Builds on:** [`AGENT_LIVELINESS_BRAINSTORM.md`](../reference/AGENT_LIVELINESS_BRAINSTORM.md) §1.2, §4 lever 1 and
 §5.1 (E1/E2, both reads), [`VOICE_REGISTER_AND_FACT_GATE_PLAN.md`](../done/VOICE_REGISTER_AND_FACT_GATE_PLAN.md)
 (the batch that had to land first), PROJECT_SPEC §7.14 (press), §2.17 (`gm_writer`, `gm_rationale`,

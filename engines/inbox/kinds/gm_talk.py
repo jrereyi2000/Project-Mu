@@ -24,7 +24,9 @@ itself.
 The reply prompt also carries the pair's memory (`counterpart_memory.gm_history`, passed to the engine as
 `pair_history`): the earlier deals, stalled talks, walk-away and leak between JR and this GM, so a man who lost a
 deal to JR in week 4 opens week 9 by naming it (COUNTERPART_MEMORY_PLAN §2.2). It is separate from the thread's last
-lines, which stay exactly as they were.
+lines, which stay exactly as they were. `act` takes the inbox's model and hands it to the engine (the kind
+declares `ACT_LLM`), because that engine's own reply writer is the prompt the memory block is rendered into: with
+no model the engine returns its template and the memory never reaches one (audit-cp M-1538 F1).
 """
 import json
 import random
@@ -41,6 +43,10 @@ ACTOR_ROLES = ("GM",)
 CAN_START = True
 START_FORM = "team_pick"            # wave 4: the new-conversation picker's form
 VOICE = "a rival NFL general manager: direct, competitive, protective of your roster and your reputation"
+# `act` takes the inbox's model (voice.exchange hands it over for a kind that says so): gm_negotiation writes the
+# GM's turn line itself, and that prompt is the only one that carries the pair's memory. Without it the engine
+# answers with its template and `counterpart_memory` never reaches a model (audit-cp M-1538 F1).
+ACT_LLM = True
 
 # engine action -> the decision the inbox voice must convey
 INTENTS = {"ACCEPT": "AGREED", "COUNTER": "COUNTER", "REJECT": "REJECT", "WALK_AWAY": "WALK_AWAY"}
@@ -77,12 +83,17 @@ def _pair_history(cur, thread, gm_team_id):
     stalled talks, a walk-away and a leak, plus the spoken `lines` the writer quotes. This is the pair's memory, not
     this thread's lines (`_thread_history`); the negotiation takes it as `pair_history` because `history` is already
     the thread's last lines. An empty dict when the thread lacks a season/week or the read fails, so a reply always
-    goes out (COUNTERPART_MEMORY_PLAN §2.2)."""
+    goes out (COUNTERPART_MEMORY_PLAN §2.2). The read runs inside its own savepoint: on PostgreSQL a failed
+    statement aborts the caller's whole transaction, so a memory read that hit a missing table or column used to
+    leave the next query raising `InFailedSqlTransaction` and the turn FAILED (audit-cp M-1538 F5)."""
     if gm_team_id is None or thread.get("season") is None or thread.get("week") is None:
         return {}
     from engines import counterpart_memory
+    from engines.inbox import appraisal
     try:
-        return counterpart_memory.gm_history(cur, thread["season"], thread["week"], thread["team_id"], gm_team_id)
+        with appraisal._savepoint(cur):
+            return counterpart_memory.gm_history(cur, thread["season"], thread["week"], thread["team_id"],
+                                                 gm_team_id)
     except Exception:
         return {}
 
@@ -495,7 +506,11 @@ def _engine_ref(res):
     return ref
 
 
-def act(cur, thread, option_id, payload, note):
+def act(cur, thread, option_id, payload, note, llm=None):
+    """One JR turn on the engine. `llm` is the inbox's model (voice.exchange passes it because this kind declares
+    ACT_LLM): `gm_negotiation` writes the GM's turn line with it, and that writer's prompt is where the pair's
+    memory block lives. Without it the engine returns its template — the memory would be read, passed, and never
+    reach a model (audit-cp M-1538 F1)."""
     state = dict(thread.get("state") or {})
     user = _abbr(cur, thread["team_id"])
     gm_team_id = state.get("gm_team_id")
@@ -542,10 +557,10 @@ def act(cur, thread, option_id, payload, note):
         pair = _pair_history(cur, thread, gm_team_id)
         if nid is None:
             res = _engine_call(_negotiation().open_negotiation, cur, user, _abbr(cur, gm_team_id), legs, note,
-                               timeout=_llm_budget(), history=_thread_history(cur, thread),
+                               llm=llm, timeout=_llm_budget(), history=_thread_history(cur, thread),
                                ignore_proposal=ignore, pair_history=pair)
         else:
-            res = _engine_call(_negotiation().offer, cur, nid, legs, note, timeout=_llm_budget(),
+            res = _engine_call(_negotiation().offer, cur, nid, legs, note, llm=llm, timeout=_llm_budget(),
                                history=_thread_history(cur, thread), ignore_proposal=ignore, pair_history=pair)
         intent, facts, new_state = _from_result(cur, res, state, user)
         _leak_after(cur, res, thread, new_state)

@@ -667,11 +667,33 @@ def _coach_memory(cur, conference_id):
 
     The reader guards its own missing tables (`press_conferences`, `press_turns`), but any failed read here is a
     broken presser, and memory is a bonus: an empty history is a presser without yesterday, not an error.
+
+    The read runs inside its own savepoint. On PostgreSQL a failed statement aborts the caller's whole transaction,
+    so swallowing the error alone left every later query raising `InFailedSqlTransaction` and the presser FAILED
+    (audit-cp M-1538 F5). A cursor that cannot take a savepoint (a scripted cursor in tests) still reads as before.
     """
+    saved = _savepoint(cur, "press_memory")
     try:
-        return counterpart_memory.coach_press_history(cur, conference_id)
+        history = counterpart_memory.coach_press_history(cur, conference_id)
+        if saved:
+            cur.execute("RELEASE SAVEPOINT press_memory")
+        return history
     except Exception:  # noqa: BLE001 - memory must never break the presser
+        if saved:
+            try:
+                cur.execute("ROLLBACK TO SAVEPOINT press_memory")
+            except Exception:  # noqa: BLE001
+                pass
         return {"quotes": [], "dodged": []}
+
+
+def _savepoint(cur, name):
+    """True when the savepoint could be taken (a scripted cursor in tests cannot)."""
+    try:
+        cur.execute(f"SAVEPOINT {name}")
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _last_answer_and_asker(turns):

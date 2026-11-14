@@ -78,10 +78,16 @@ class Kind(Protocol):
     KIND: str
     COUNTERPART_TYPE: str
     ACTOR_ROLES: tuple = DEFAULT_ACTOR_ROLES     # optional; missing -> once per team with its first actor, or 'TEAM'
+    # A kind whose `act` takes the inbox's model declares ACT_LLM = True and is called as
+    # `act(cur, thread, option_id, payload, note, llm=...)`; every other kind is called without it. GM_TALK is the
+    # one that needs it: its engine (gm_negotiation) writes the GM's turn with the pair's memory, and without the
+    # model the engine returns its template and the memory never reaches a prompt (COUNTERPART_MEMORY_PLAN §2.2;
+    # audit-cp M-1538 F1).
+    ACT_LLM: bool = False
 
     def scan(self, cur, season, week, team) -> list[Trigger]: ...       # team carries 'actor'
     def options(self, cur, thread, last) -> list[dict]: ...
-    def act(self, cur, thread, option_id, payload, note) -> ActResult: ...
+    def act(self, cur, thread, option_id, payload, note, llm=None) -> ActResult: ...
     def template(self, intent, facts) -> str: ...
     def start(self, cur, team, body) -> Trigger: ...
 

@@ -762,26 +762,56 @@ def test_the_reply_path_passes_a_pair_history_on_open_talks_too(cur, monkeypatch
 
 
 def test_a_pair_with_a_deal_reaches_the_writer_as_a_memory_block(cur, monkeypatch):
-    """End to end down the kind's seam, with synthetic books instead of a database: the pair history the kind read
-    is what the writer's prompt quotes, and the earlier player rides on the sheet as `earlier`."""
+    """End to end down the kind's seam, through `voice.exchange` with a model, and with synthetic books instead of
+    a database: the model the inbox hands `act` is the one the engine's writer gets, the pair history the kind read
+    is what that writer's prompt quotes, and the earlier player rides on the sheet as `earlier`.
+
+    audit-cp M-1538 F1: the kind used to call the engine with no model, so `gm_message` returned its template and
+    the memory block was never built — this test fails on the parent at `seen["llm"]`/`seen["memory"]`.
+    """
+    import json
+
     from engines import counterpart_memory
     from engines.gm_negotiation import gm_message
     from tests.test_gm_trade_engine import star_books
     monkeypatch.setattr(counterpart_memory, "gm_history", lambda *a: PAIR)
     b = star_books()                                   # AAA (1) is JR's, BBB (2) has the GM
     seen = {}
-    monkeypatch.setattr("engines.gm_writer.write_line", lambda llm, **kw: seen.update(kw) or ("line", "LLM"))
+    prompts = []
+    monkeypatch.setattr("engines.gm_writer.write_line", lambda llm, **kw: seen.update(kw, llm=llm) or ("line", "LLM"))
 
     def fake_offer(c, nid, assets, note=None, llm=None, timeout=None, posture=None, history=None, pair_history=None,
                    ignore_proposal=None):
-        gm_message(b, "COUNTER", 1, 2, [], counter_assets=[], mood="CLOSE", llm=object(),
-                   pair_history=pair_history)
+        seen["engine_llm"] = llm
+        # exactly what the real `_jr_offer` does with the model it was handed
+        gm_message(b, "COUNTER", 1, 2, [], counter_assets=[], mood="CLOSE", llm=llm, pair_history=pair_history)
         return negotiation("COUNTER")
 
     monkeypatch.setattr(gm_negotiation, "offer", fake_offer)
+
+    def fake_llm(prompt):
+        prompts.append(prompt)
+        return json.dumps({"message": "Here's where we'd get it done."})
+
+    actors.take_control(cur, "CAR", "GM", "10")            # the thread's team is JR's, so it is writable
     t = make_thread(cur, state={"gm_team_id": 2, "negotiation_id": 5, "phase": "TALKS"},
                     source_ref="gm_talk:start:CAR:ATL")
-    gm_talk.act(cur, t, "MAKE_OFFER", {"players": [101]}, None)
+    voice.exchange(cur, gm_talk, t["id"], "MAKE_OFFER", {"players": [101]}, None, llm=fake_llm)
+    assert seen["engine_llm"] is fake_llm                    # the kind handed the engine the inbox's model
+    assert seen["llm"] is fake_llm                           # ... and the engine's writer got that same model
     assert "WHAT YOU TOLD HIM BEFORE" in seen["memory"]
     assert "Marcus Hale" in seen["memory"] and "Week 3" in seen["memory"]
     assert any(a.get("earlier") and a.get("name") == "Marcus Hale" for a in seen["sheet"]["assets"])
+
+
+def test_only_a_kind_that_declares_act_llm_is_called_with_the_model(cur):
+    """`voice.exchange` hands the model only to a kind that asks for it (ACT_LLM), so every other kind's `act`
+    keeps its five-argument shape and cannot be broken by the hand-off."""
+    import inspect
+
+    from engines.inbox.kinds import owner
+    assert getattr(gm_talk, "ACT_LLM", False) is True
+    assert getattr(owner, "ACT_LLM", False) is False
+    assert "llm" in inspect.signature(gm_talk.act).parameters
+    assert "llm" not in inspect.signature(owner.act).parameters
+    inspect.signature(gm_talk.act).bind(None, None, "MAKE_OFFER", {}, None, llm=lambda p: "")

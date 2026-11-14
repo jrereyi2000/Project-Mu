@@ -8,8 +8,9 @@ COUNTERPART_MEMORY_PLAN §2.1. Four pure readers over the tables the engine alre
   questions he refused or dodged.
 - `history_block(lines, heading)` — that summary as a prompt section.
 - `history_sheet_keys(kind, history, sheet)` — the same facts made gate-legal for `validate_rationale` (a GM's
-  earlier players on the sheet as `earlier: True`) and `press_facts.check_line` (a coach's quoted names on `names`
-  and each quoted number on `numbers` as `["last_presser", "number_<n>", v]`, one row per distinct value).
+  earlier players on the sheet as `earlier: True`) and `press_facts.check_line` (a coach's quoted names on `names`,
+  each quoted number on `numbers` as `["last_presser", "number_<n>", v]`, one row per distinct value, and the quotes
+  themselves as `memory.quotes`, so the checker knows which number was a score and which a stat — audit-cp M-1538 F2).
 
 Everything here is **read-only**: every statement is a SELECT, nothing is inserted, updated or committed, and a
 database that lacks one of the optional tables (`gm_trade_negotiations`, `gm_trade_leaks`, `press_turns`, …) gets
@@ -72,8 +73,11 @@ def gm_history(cur, season, week, user_team, gm_team):
     newest 3 `EXECUTED` proposals of this season with `week < week`; stalls are the newest 2 `REJECTED`, `EXPIRED`
     or `STALLED` ones; each carries `week`, `status`, `outcome` (the abbreviation of the team on the other side of
     the deal from `gm_team`) and `assets` (`kind` player|pick, `name`, `from`, `to`). The last walk-away and the
-    last leak come from `gm_trade_negotiations` / `gm_trade_leaks` for the pair. `lines` is at most
-    `GM_LINE_LIMIT` short sentences spoken by the GM, and every fact in them is one an entry carries.
+    last leak come from `gm_trade_negotiations` / `gm_trade_leaks` for the pair, and both are bounded the way the
+    deals are — a row from a later week or a later season is not a memory yet (`(season < s) OR (season = s AND
+    week < w)`), so a talk in week 5 cannot remember the week-9 walk-away or quote the live talk's own leak
+    (audit-cp M-1538 F4). `lines` is at most `GM_LINE_LIMIT` short sentences spoken by the GM, and every fact in
+    them is one an entry carries.
 
     Read-only: only SELECTs, and a database without the optional tables returns empty lists.
     """
@@ -110,11 +114,12 @@ def gm_history(cur, season, week, user_team, gm_team):
     if _has_table(cur, _NEGOTIATIONS):
         cur.execute("""SELECT n.season, n.week, n.user_team_id, n.gm_team_id
                        FROM gm_trade_negotiations n
-                       WHERE n.status = 'WALKED_AWAY' AND n.season <= %s
+                       WHERE n.status = 'WALKED_AWAY'
+                         AND (n.season < %s OR (n.season = %s AND n.week < %s))
                          AND ((n.user_team_id = %s AND n.gm_team_id = %s)
                               OR (n.user_team_id = %s AND n.gm_team_id = %s))
                        ORDER BY n.season DESC, n.week DESC, n.id DESC LIMIT 1""",
-                    (season, pair[0], pair[1], pair[1], pair[0]))
+                    (season, season, week, pair[0], pair[1], pair[1], pair[0]))
         for s, wk, u_id, g_id in cur.fetchall():
             out["walk_aways"].append({"season": s, "week": wk, "outcome": abbrs.get(u_id if g_id == gm_team
                                                                                   else g_id)})
@@ -123,11 +128,11 @@ def gm_history(cur, season, week, user_team, gm_team):
             cur.execute("""SELECT l.season, l.week, l.stage, l.leaker_team_id, l.detail
                            FROM gm_trade_leaks l
                            JOIN gm_trade_negotiations n ON n.id = l.negotiation_id
-                           WHERE l.season <= %s
+                           WHERE (l.season < %s OR (l.season = %s AND l.week < %s))
                              AND ((n.user_team_id = %s AND n.gm_team_id = %s)
                                   OR (n.user_team_id = %s AND n.gm_team_id = %s))
                            ORDER BY l.season DESC, l.week DESC, l.id DESC LIMIT 1""",
-                        (season, pair[0], pair[1], pair[1], pair[0]))
+                        (season, season, week, pair[0], pair[1], pair[1], pair[0]))
             for s, wk, stage, leaker, detail in cur.fetchall():
                 out["leaks"].append({"season": s, "week": wk, "stage": stage,
                                      "leaker": abbrs.get(leaker), "detail": detail or {}})
@@ -195,7 +200,12 @@ def _week_phrase(entry, season):
 
 
 def _gm_lines(history, season, user_abbr, gm_abbr):
-    """At most `GM_LINE_LIMIT` sentences: the newest deal, the newest stall, then a walk-away and a leak."""
+    """At most `GM_LINE_LIMIT` sentences: the newest deal, the newest stall, then a walk-away and a leak.
+
+    The stall names the player **JR wanted** — the one the GM would have sent (`from` the GM), not the one JR
+    offered — and the walk-away is the GM's own: `WALKED_AWAY` is only the GM running out of patience (JR ending
+    the talks is `CLOSED`), so it is "I walked away from you", never "you walked away" (audit-cp M-1538 F3).
+    """
     lines = []
     if history["deals"]:
         e = history["deals"][0]
@@ -212,14 +222,14 @@ def _gm_lines(history, season, user_abbr, gm_abbr):
         lines.append(f"Week {e['week']}: {body}; it went through.")
     if history["stalls"]:
         e = history["stalls"][0]
-        wanted = [a for a in e["assets"] if a.get("kind") == "player" and a.get("to") == gm_abbr]
+        wanted = [a for a in e["assets"] if a.get("kind") == "player" and a.get("from") == gm_abbr]
         if wanted:
             lines.append(f"Week {e['week']}: a package for {wanted[0]['name']} went nowhere.")
         else:
             lines.append(f"Week {e['week']}: the deal went nowhere.")
     if history["walk_aways"]:
         e = history["walk_aways"][0]
-        lines.append(f"You walked away from him in {_week_phrase(e, season)}.")
+        lines.append(f"I walked away from you in {_week_phrase(e, season)}.")
     if history["leaks"]:
         e = history["leaks"][0]
         lines.append(f"In {_week_phrase(e, season)}, word of your talks got out.")
@@ -309,7 +319,10 @@ def history_sheet_keys(kind, history, sheet):
     `kind == "coach"`: every name mentioned in the quotes is merged into `names`, and each distinct number in them
     is appended to `numbers` as `["last_presser", "number_1", <value>]`, `["last_presser", "number_2", <value>]`,
     … — a unique subject per value, because `press_facts._CheckContext` keys `numbers` by `(stat, subject)`, so a
-    single repeated `(stat, subject)` would keep only the last value.
+    single repeated `(stat, subject)` would keep only the last value. The quotes themselves also ride on the sheet
+    as `memory = {"quotes": [text, ...]}`: a bare value is not enough for the checker to know what was remembered,
+    so it reads each quote's own score pairs and `N <stat>` phrases and answers only a claim of that shape, only in
+    a line that points back at the earlier presser, and never a record (audit-cp M-1538 F2).
     """
     out = copy.deepcopy(sheet) if sheet is not None else {}
     if kind == "gm":
@@ -332,8 +345,11 @@ def history_sheet_keys(kind, history, sheet):
         known = {str(n).strip() for n in names}
         numbers = out.setdefault("numbers", [])
         seen_values = []
+        quotes = []
         for quote in (history or {}).get("quotes") or []:
             text = str(quote.get("text") or "")
+            if text.strip():
+                quotes.append(text)
             for name in _quote_names(text, out):
                 if name not in known:
                     known.add(name)
@@ -344,6 +360,9 @@ def history_sheet_keys(kind, history, sheet):
                     continue
                 seen_values.append(value)
                 numbers.append(["last_presser", f"number_{len(seen_values)}", value])
+        if quotes:
+            memory = out.get("memory") if isinstance(out.get("memory"), dict) else {}
+            out["memory"] = dict(memory, quotes=list(memory.get("quotes") or []) + quotes)
     return out
 
 
