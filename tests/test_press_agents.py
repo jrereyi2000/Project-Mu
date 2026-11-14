@@ -899,9 +899,90 @@ def test_a_stat_recital_reads_like_a_box_score_but_two_numbers_do_not():
 def test_the_opener_fallback_is_not_trimmed_to_an_answers_length():
     state = _opening_state()
     long = ". ".join(["We have to start faster than that"] * 60) + "."
-    assert len(press_agents._passing_sentences(long, {"name": "Dave Canales"}, state,
-                                               press_agents.OPENING_MAX_WORDS).split()) > \
-        press_agents.MAX_COACH_WORDS
+    out = press_agents._passing_sentences(long, {"name": "Dave Canales"}, state,
+                                          press_agents.OPENING_MAX_WORDS)
+    assert len(out.split()) > press_agents.MAX_COACH_WORDS
+    assert len(out.split()) <= press_agents.OPENING_MAX_WORDS
+    assert out.endswith(".")
+
+
+def test_opening_budget_is_pinned_at_240():
+    """D23: OPENING_MAX_WORDS is pinned at 240."""
+    assert press_agents.OPENING_MAX_WORDS == 240
+    exact = " ".join(["word"] * 240)
+    over = " ".join(["word"] * 241)
+    _, exact_problems = press_agents._validate_coach_reply(
+        coach_reply(exact), {"name": "Dave Canales"}, _opening_state(), "OPENING")
+    _, over_problems = press_agents._validate_coach_reply(
+        coach_reply(over), {"name": "Dave Canales"}, _opening_state(), "OPENING")
+    assert exact_problems == []
+    assert any("the limit is 240" in p for p in over_problems)
+
+
+def test_fallback_trims_to_last_whole_sentence_for_opening_answer_and_closing():
+    """D25: over-budget fallback keeps whole sentences up to the cap, never cutting mid-sentence."""
+    sentence_18 = " ".join(["We stayed together through every snap"] * 3) + "."
+    assert len(sentence_18.split()) == 18
+    opener_270 = " ".join([sentence_18] * 15)
+    opener_payload = json.dumps({"text": opener_270, "mood": 3, "wants_to_end": False})
+    opener_res = press_agents.coach_turn(
+        {"name": "Dave Canales"}, _opening_state(), FakeLLM([opener_payload, opener_payload]), "OPENING")
+    assert opener_res["source"] == "FALLBACK"
+    assert opener_res["retries"] == 1
+    assert len(opener_res["text"].split()) == 234
+    assert opener_res["text"].endswith(".")
+
+    sentence_12 = " ".join(["We have to execute better"] * 2) + " right here."
+    assert len(sentence_12.split()) == 12
+    answer_180 = " ".join([sentence_12] * 15)
+    answer_payload = json.dumps({"text": answer_180, "mood": 3, "wants_to_end": False})
+    for kind in ("ANSWER", "CLOSING"):
+        res = press_agents.coach_turn(
+            SUBJECT, make_state(), FakeLLM([answer_payload, answer_payload]), kind)
+        assert res["source"] == "FALLBACK"
+        assert len(res["text"].split()) == 120
+        assert res["text"].endswith(".")
+
+    single_runon = " ".join(["word"] * 130) + "."
+    runon_payload = json.dumps({"text": single_runon, "mood": 3, "wants_to_end": False})
+    runon_res = press_agents.coach_turn(
+        SUBJECT, make_state(), FakeLLM([runon_payload, runon_payload]), "ANSWER")
+    assert runon_res["source"] == "FALLBACK"
+    assert runon_res["text"] == press_agents.COACH_NON_ANSWER
+
+
+def test_coach_turn_wiring_and_statline_mutants():
+    """M-3: 200-word OPENING succeeds without retry; 300-word fallback stays in (120, 240]; 3-stat flags."""
+    clean_200 = " ".join(["We competed hard all night."] * 40)
+    assert len(clean_200.split()) == 200
+    fake_ok = FakeLLM([json.dumps({"text": clean_200, "mood": 4, "wants_to_end": False})])
+    ok_res = press_agents.coach_turn({"name": "Dave Canales"}, _opening_state(), fake_ok, "OPENING")
+    assert ok_res["source"] == "AGENT" and ok_res["retries"] == 0
+
+    sentence_15 = " ".join(["We stayed together on every drive"] * 2) + " right out there."
+    assert len(sentence_15.split()) == 15
+    over_300 = json.dumps({"text": " ".join([sentence_15] * 20), "mood": 3, "wants_to_end": False})
+    fb_res = press_agents.coach_turn(
+        {"name": "Dave Canales"}, _opening_state(), FakeLLM([over_300, over_300]), "OPENING")
+    assert fb_res["source"] == "FALLBACK"
+    assert press_agents.MAX_COACH_WORDS < len(fb_res["text"].split()) <= press_agents.OPENING_MAX_WORDS
+    assert fb_res["text"].endswith(".")
+
+    _, problems = press_agents._validate_coach_reply(
+        coach_reply("He had 98 yards, 9 catches and 2 touchdowns."), SUBJECT, make_state(), "ANSWER")
+    assert any("box score" in p for p in problems)
+
+
+def test_coach_prompt_carries_spoken_rule_in_rules():
+    """D28: the coach prompt's RULES section carries engines.spoken.SPOKEN_RULE."""
+    from engines.spoken import SPOKEN_RULE
+    for kind in ("OPENING", "ANSWER", "CLOSING"):
+        prompt = press_agents._coach_prompt(SUBJECT, make_state(), kind)
+        _, _, rules_part = prompt.partition("\n\nRULES:")
+        assert SPOKEN_RULE in rules_part, f"missing SPOKEN_RULE in {kind} RULES"
+    fake = FakeLLM([json.dumps({"text": "We competed.", "mood": 3, "wants_to_end": False})])
+    press_agents.coach_turn(SUBJECT, make_state(), fake, "ANSWER")
+    assert SPOKEN_RULE in fake.prompts[0].partition("\n\nRULES:")[2]
 
 
 # ------------------------------------------------------------------- U3: the coach remembers his own pressers
@@ -948,6 +1029,25 @@ def test_a_callback_quoting_a_remembered_score_passes_the_gate():
     assert problems == []
     # The memory keys are derived, never written into the state's own sheet.
     assert ["last_presser", "number_1", 31] not in state["sheet"]["numbers"]
+
+
+def test_the_facts_block_excludes_remembered_numbers_and_memory_quotes():
+    """D20 / M-1703 F-1: THE FACTS renders this week's sheet only; memory stays in YOUR LAST PRESSERS + gate."""
+    state = make_state(memory=MEMORY)
+    coach_prompt = press_agents._coach_prompt(SUBJECT, state, "ANSWER")
+    coach_facts = coach_prompt.split("THE FACTS (the only numbers")[1].split("THE TRANSCRIPT SO FAR")[0]
+    assert "last_presser" not in coach_facts
+    assert '"memory"' not in coach_facts
+    assert "front seven set the tone" not in coach_facts
+    assert "YOUR LAST PRESSERS" in coach_prompt and "31-17" in coach_prompt
+    assert press_agents.press_facts.check_line(
+        "Last week I said we won 31-17.", press_agents._sheet(state), SUBJECT["name"]) == []
+
+    reporter_prompt = press_agents._reporter_prompt(beat(), state)
+    reporter_facts = reporter_prompt.split("THE FACTS (the only numbers")[1].split("THE TRANSCRIPT SO FAR")[0]
+    assert "last_presser" not in reporter_facts
+    assert '"memory"' not in reporter_facts
+    assert "front seven set the tone" not in reporter_facts
 
 
 def test_an_invented_score_still_fails_the_gate():

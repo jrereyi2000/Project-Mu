@@ -1,7 +1,7 @@
 # Project Mu: Coach Opener and GM Ending Plan
 
 **Status:** built and on main (2026-11-13), approved by JR (2026-11-13); one unit, built inline.
-**As built:** the opener task, the 220-word budget, the `GAME SCRIPT` section, the box-score check, the card
+**As built:** the opener task, the 240-word budget (raised from 220 in `d913e999` and confirmed by D23), the `GAME SCRIPT` section, the box-score check, the card
 tic removal and the `check_style` ban are all in (`41aebb7d`). Two harness fixes came with the read: the
 experiment's coach gate did not pass the kind, so it judged openers against the 120-word answer limit
 (`tools/liveliness_experiment/cases.py`, `run.py`).
@@ -12,7 +12,7 @@ PROJECT_SPEC §7.14 (press conferences), §2.17 (`gm_writer`, `gm_voices`),
 **Goal:** make a coach's opening statement sound like a man telling the room how the game turned, not a
 box-score recital — and take the GM's "that is where I am at" ending out of the product.
 
-**Delivers:** `COACH_TASKS["OPENING"]` rewritten; a per-kind word budget (opener 220, answers 120); a
+**Delivers:** `COACH_TASKS["OPENING"]` rewritten; a per-kind word budget (opener 240, answers 120); a
 `GAME SCRIPT` prompt section for the opener; a "reads like a box score" check in the coach retry;
 the phrase removed from `gm_voices`' template card and banned in `gm_writer.check_style`.
 
@@ -48,7 +48,7 @@ the coach's full names for *opponents* (deliberate: a coach does name the other 
    or the sequence that decided it, what it says about your team right now, and the one correction you will
    make this week. Lead with the game, not the stat sheet — do not read out the box score, and use at most
    one number, and only if the point depends on it. Do not take questions yet."
-2. `OPENING_MAX_WORDS = 220`; `MAX_COACH_WORDS = 120` keeps answering and closing. `_validate_coach_reply`
+2. `OPENING_MAX_WORDS = 240` (raised from 220 in `d913e999`, pinned by D23); `MAX_COACH_WORDS = 120` keeps answering and closing. `_validate_coach_reply`
    gains `kind=None` and uses `OPENING_MAX_WORDS` when `kind == "OPENING"`; `coach_turn` passes the kind it
    already has.
 3. `_coach_prompt` adds a `GAME SCRIPT` section **for OPENING only**, rendered by `_script_lines(sheet)`:
@@ -111,7 +111,7 @@ before and after.
 
 | # | Question | Ruling |
 |---|---|---|
-| Q1 | Opener length: 220 words, or shorter? | JR asked for longer with more context; 220 is the proposal, and the read judges it. |
+| Q1 | Opener length: 220 or 240 words? | Confirmed at **240** (D23, 2026-11-13), matching `d913e999` (`OPENING_MAX_WORDS = 240`). |
 | Q2 | Ban "that is where I am at" only as an ending, or anywhere? | Anywhere — it is filler wherever it appears. |
 
 ## 9. Result of the read (2026-11-13, `glm-5.3-flash`, E1 + E2)

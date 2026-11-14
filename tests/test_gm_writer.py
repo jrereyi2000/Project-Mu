@@ -291,8 +291,34 @@ def test_a_timed_out_call_is_not_retried():
 
 
 def test_the_gm_line_may_not_end_where_i_am_at():
-    """JR 2026-11-13: the template card's old tic is banned wherever it appears."""
-    assert gw.check_style("That is where I am at.", [])[0] is False
-    assert gw.check_style("That's where I'm at.", [])[0] is False
+    """JR 2026-11-13 / D24: the template card's old tic and widened ending phrases are banned with ' or ’."""
+    banned = [
+        "That is where I am at.",
+        "That's where I'm at.",
+        "That\u2019s where I\u2019m at.",
+        "That's where we're at.",
+        "That\u2019s where we\u2019re at.",
+        "That is where we are at.",
+        "Here's where I'm at.",
+        "Here\u2019s where I\u2019m at.",
+        "Here is where I am at.",
+        "That's where I stand.",
+        "That\u2019s where I stand.",
+        "That is where I stand.",
+    ]
+    for line in banned:
+        ok, _ = gw.check_style(line, [])
+        assert ok is False, line
+    assert gw.check_style("Here's where we'd get it done.", [])[0] is True
     assert gw.check_style("Put a real number on the table or we are done.", [])[0] is True
+
+
+def test_write_line_rejects_curly_apostrophe_banned_ending():
+    seen = []
+    text, src = gw.write_line(
+        model(answer("That\u2019s where I\u2019m at."), answer("Here\u2019s where I\u2019m at."), seen=seen),
+        card_text=CARD, sheet=SHEET, history=HISTORY, move=MOVE, scene=SCENE, fallback="TEMPLATE LINE",
+    )
+    assert (text, src) == ("TEMPLATE LINE", "TEMPLATE")
+    assert len(seen) == 2 and "style" in seen[1]
 

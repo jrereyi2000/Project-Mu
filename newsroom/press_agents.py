@@ -96,6 +96,7 @@ import re
 
 from newsroom import agent_memory, personas, press_facts
 from engines import counterpart_memory
+from engines.spoken import SPOKEN_RULE
 
 try:  # pure contract module; guarded so a missing relationships feature is neutral, not an exception
     from personality.relationship_events import RELATIONSHIP_SCHEMA_VERSION
@@ -169,13 +170,18 @@ def _subject(state):
     return _get(state, "subject") or {}
 
 
+def _raw_sheet(state):
+    """This week's verified sheet alone, without memory-callback rows (D20)."""
+    return _get(state, "sheet") or {}
+
+
 def _sheet(state):
     """The fact sheet, with the memory's own names and numbers made gate-legal when the state carries `memory`.
 
     `counterpart_memory.history_sheet_keys` deep-copies, so the state's sheet is never mutated; the coach's quoted
     names and the numbers his earlier answers used become legal to say again (COUNTERPART_MEMORY_PLAN §5 U3).
     """
-    sheet = _get(state, "sheet") or {}
+    sheet = _raw_sheet(state)
     memory = _get(state, "memory")
     if isinstance(memory, dict) and (memory.get("quotes") or memory.get("dodged")):
         return _memory_sheet_keys(memory, sheet)
@@ -714,7 +720,7 @@ def _reporter_prompt(attendee, state):
         _relationship_block(attendee, state),
         (f"YOU ARE AT: Coach {_subject_name(subject)}'s postgame press conference after {_game_label(state)}.\n"
          f"{role_line}"),
-        f"THE FACTS (the only numbers, scores, records and names you may use):\n{_sheet_json(_sheet(state))}",
+        f"THE FACTS (the only numbers, scores, records and names you may use):\n{_sheet_json(_raw_sheet(state))}",
         f"THE TRANSCRIPT SO FAR:\n{_render_transcript(_turns(state)) or '(the coach has not spoken yet)'}",
         (f"YOUR TURN: you have raised your hand {hands} time(s) in this press conference and the coach has picked "
          f"you {picked} time(s)."),
@@ -974,7 +980,8 @@ def _memory_lines(memory):
     """The coach's own earlier answers and the questions he refused, as prompt lines.
 
     Quotes carry the week they were said; dodged questions are plain text, because `coach_press_history` records
-    only the question that went unanswered (COUNTERPART_MEMORY_PLAN §2.1).
+    only questions the coach explicitly refused (`NO_COMMENT`), not trailing unanswered questions
+    (COUNTERPART_MEMORY_PLAN §2.1, M-1703 F-3).
     """
     lines = []
     for quote in (memory or {}).get("quotes") or []:
@@ -1018,12 +1025,12 @@ def _coach_prompt(subject, state, kind):
         _script_lines(_sheet(state)) if str(kind or "").upper() == "OPENING" else "",
         _press_history_block(state, kind),
         COACH_GUIDANCE,
-        f"THE FACTS (the only numbers, scores, records and names you may use):\n{_sheet_json(_sheet(state))}",
+        f"THE FACTS (the only numbers, scores, records and names you may use):\n{_sheet_json(_raw_sheet(state))}",
         f"THE TRANSCRIPT SO FAR:\n{_render_transcript(_turns(state)) or '(nothing has been said yet)'}",
         f"YOUR TASK: {COACH_TASKS.get(kind, COACH_TASKS['ANSWER'])}",
         (f"RULES: at most {_word_limit(kind)} words. Use only numbers, scores, records and names that appear in the "
-         "fact sheet; never invent a stat, an injury detail or a name. Answer with exactly one JSON object, no "
-         "markdown and no text around it:\n"
+         f"fact sheet; never invent a stat, an injury detail or a name. {SPOKEN_RULE} Answer with exactly one "
+         "JSON object, no markdown and no text around it:\n"
          '{"text": "<what you say>", "mood": <1..5, 1 = irritated>, "wants_to_end": <true|false>}'),
     ]
     return "\n\n".join(section for section in sections if section)
@@ -1114,9 +1121,15 @@ def _passing_sentences(text, subject, state, limit=None):
              if sentence
              and not _check_text(sentence, sheet, speaker)
              and not _echo_problems(sentence, turns)]
-    result = " ".join(clean).strip()
-    # The trim follows the turn's own budget: an opener's fallback was being cut to an answer's 120 words.
-    return _trim_words(result, limit or MAX_COACH_WORDS) if result else ""
+    budget = limit or MAX_COACH_WORDS
+    # D25: fallback trims to the last whole sentence within budget, never mid-sentence.
+    kept = []
+    for sentence in clean:
+        candidate = " ".join([*kept, sentence])
+        if _word_count(candidate) > budget or len(candidate.split()) > budget:
+            break
+        kept.append(sentence)
+    return " ".join(kept).strip()
 
 
 def coach_turn(subject, state, llm, kind):
