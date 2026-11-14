@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import re
 import struct
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
@@ -204,18 +205,34 @@ def _texture_info(result: dict) -> dict[str, Any]:
 DEFAULT_ROSTER_PATH = Path(__file__).resolve().parents[2] / "data" / "tuning" / "seasons" / "p2e" / "snapshot.json"
 
 
-def _load_roster_head_tones(roster_path: Path | str | None = None) -> dict[str, dict]:
-    """Map lowercased player `asset_name` -> parsed `generic_head` codes from a roster snapshot."""
+def _warn(message: str, warnings: list[str] | None = None) -> None:
+    text = message if message.startswith("WARNING:") else f"WARNING: {message}"
+    print(text, file=sys.stderr)
+    if warnings is not None:
+        warnings.append(text)
+
+
+def _load_roster_tones_checked(
+    roster_path: Path | str | None = None,
+    warnings: list[str] | None = None,
+) -> tuple[dict[str, dict], bool]:
+    """Load lowercased `asset_name` -> parsed `generic_head` codes, warning on missing/invalid input."""
     path = Path(roster_path) if roster_path is not None else DEFAULT_ROSTER_PATH
     if not path.is_file():
-        return {}
+        _warn(f"WARNING: roster snapshot not found at {path}; null head tones will stay null", warnings)
+        return {}, True
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
+    except (OSError, json.JSONDecodeError) as exc:
+        _warn(f"WARNING: failed to read roster snapshot {path} ({exc}); null head tones will stay null", warnings)
+        return {}, True
     players = payload.get("players") if isinstance(payload, dict) else payload
     if not isinstance(players, list):
-        return {}
+        _warn(
+            f"WARNING: roster snapshot {path} has invalid shape ('players' is not a list); null head tones will stay null",
+            warnings,
+        )
+        return {}, True
     mapping: dict[str, dict] = {}
     for player in players:
         if not isinstance(player, dict):
@@ -230,7 +247,84 @@ def _load_roster_head_tones(roster_path: Path | str | None = None) -> dict[str, 
         codes = parse_head_name(gen)
         if codes.get("tone") is not None:
             mapping[asset.lower()] = codes
+    if not mapping:
+        _warn(f"WARNING: roster snapshot {path} yielded 0 valid head tone mappings", warnings)
+        return {}, True
+    return mapping, False
+
+
+def _load_roster_head_tones(roster_path: Path | str | None = None) -> dict[str, dict]:
+    """Map lowercased player `asset_name` -> parsed `generic_head` codes from a roster snapshot."""
+    mapping, _ = _load_roster_tones_checked(roster_path)
     return mapping
+
+
+def apply_roster_tones(
+    index: dict | list,
+    roster_path: Path | str | None = None,
+    *,
+    warnings: list[str] | None = None,
+) -> tuple[dict, int]:
+    """Fill null-tone rows in `index` from a roster snapshot's `generic_head` codes.
+
+    Returns `(updated_index, n_filled)` without mutating caller rows in place. Emits a `WARNING:`
+    to `sys.stderr` (and appends to `warnings` when provided) if the roster is missing, unreadable,
+    malformed, yields no valid mappings, or fills 0 null-tone rows.
+    """
+    if isinstance(index, list):
+        rows_key = "heads"
+        raw_rows = index
+        out_index: dict[str, Any] = {"heads": []}
+    elif isinstance(index, dict):
+        out_index = dict(index)
+        if "heads" in index and index["heads"] is not None:
+            rows_key = "heads"
+            raw_rows = index["heads"]
+        elif index.get("library") is not None:
+            rows_key = "library"
+            raw_rows = index["library"]
+        elif index.get("rows") is not None:
+            rows_key = "rows"
+            raw_rows = index["rows"]
+        else:
+            rows_key = "heads"
+            raw_rows = []
+    else:
+        raise FacescanError(f"library index must be a dict or list, got {type(index).__name__}")
+
+    roster_tones, load_warned = _load_roster_tones_checked(roster_path, warnings)
+
+    updated_rows: list[Any] = []
+    n_filled = 0
+    null_tone_rows = 0
+    for row in raw_rows:
+        if not isinstance(row, dict):
+            updated_rows.append(row)
+            continue
+        updated = dict(row)
+        if updated.get("tone") is None:
+            null_tone_rows += 1
+            asset_key = str(updated.get("asset") or "").strip().lower()
+            roster_codes = roster_tones.get(asset_key) if asset_key else None
+            if roster_codes is not None and roster_codes.get("tone") is not None:
+                updated["tone"] = roster_codes.get("tone")
+                updated["tone_source"] = "roster"
+                if updated.get("hair") is None:
+                    updated["hair"] = roster_codes.get("hair")
+                if updated.get("facial_hair") is None:
+                    updated["facial_hair"] = roster_codes.get("facial_hair")
+                n_filled += 1
+        updated_rows.append(updated)
+
+    if n_filled == 0 and null_tone_rows > 0 and not load_warned:
+        path = Path(roster_path) if roster_path is not None else DEFAULT_ROSTER_PATH
+        _warn(
+            f"WARNING: roster snapshot {path} matched 0 of {null_tone_rows} null-tone head(s)",
+            warnings,
+        )
+
+    out_index[rows_key] = updated_rows
+    return out_index, n_filled
 
 
 def build_library(
@@ -268,7 +362,6 @@ def build_library(
     if limit is not None:
         candidates = candidates[: max(0, int(limit))]
 
-    roster_tones = _load_roster_head_tones(roster_path)
     rows: list[dict] = []
     exported = reused = 0
     for candidate in candidates:
@@ -292,16 +385,6 @@ def build_library(
             size = (harness_size.get("width"), harness_size.get("height"))
         codes = parse_head_name(asset)
         tone_source: str | None = "asset_name" if codes["tone"] is not None else None
-        if codes["tone"] is None and asset.lower() in roster_tones:
-            roster_codes = roster_tones[asset.lower()]
-            codes = {
-                "tone": roster_codes.get("tone"),
-                "hair": codes["hair"] if codes["hair"] is not None else roster_codes.get("hair"),
-                "facial_hair": (
-                    codes["facial_hair"] if codes["facial_hair"] is not None else roster_codes.get("facial_hair")
-                ),
-            }
-            tone_source = "roster"
         rows.append({
             "asset": asset,
             "folder": candidate["folder"],
@@ -326,6 +409,9 @@ def build_library(
         "count": len(rows),
         "heads": rows,
     }
+    warnings: list[str] = []
+    index, n_filled = apply_roster_tones(index, roster_path, warnings=warnings)
+    rows = index["heads"]
     index_path = out / "index.json"
     index_path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
 
@@ -336,6 +422,8 @@ def build_library(
         "exported": exported,
         "reused": reused,
         "truncated": truncated,
+        "roster_tones": n_filled,
+        "warnings": warnings,
         "heads": rows,
     }
 

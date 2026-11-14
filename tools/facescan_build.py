@@ -1,7 +1,7 @@
 """Run the Tier T cyberface pipeline for a cohort (`docs/in_progress/CYBERFACE_TIER_T_PLAN.md` §2.6).
 
-    python3 -m tools.facescan_build library [--limit N] [--refresh] [--out-dir D] [--pattern P...]
-    python3 -m tools.facescan_build match   --cohort FILE [--library D] [--json OUT] [--no-embed] [--allow-generic]
+    python3 -m tools.facescan_build library [--limit N] [--refresh] [--out-dir D] [--pattern P...] [--roster FILE]
+    python3 -m tools.facescan_build match   --cohort FILE [--library D] [--json OUT] [--no-embed] [--allow-generic] [--roster FILE]
     python3 -m tools.facescan_build paint   --cohort FILE [--limit N] [--out-dir D] [--size N]
     python3 -m tools.facescan_build build   --cohort FILE [--dry-run]
     python3 -m tools.facescan_build save    --cohort FILE --saves DIR --save CAREER-TUNE-X [--dry-run]
@@ -233,6 +233,7 @@ def library_heads(
     out_dir: Path | str | None = None,
     patterns: Sequence[str] | None = None,
     harness: Callable[[list[str]], dict] | None = None,
+    roster_path: Path | str | None = None,
 ) -> dict:
     """Build or refresh the base-head library index and return a CLI summary."""
     target = _resolve(out_dir, data_dir() / "base_heads")
@@ -243,6 +244,7 @@ def library_heads(
         refresh=refresh,
         harness=harness,
         patterns=search,
+        roster_path=roster_path,
     )
     return {"command": "library", "ok": True, **result}
 
@@ -260,6 +262,7 @@ def match_cohort(
     no_embed: bool = False,
     allow_generic: bool = False,
     embed: Callable[[Path], Any] | None = None,
+    roster_path: Path | str | None = None,
 ) -> dict:
     """Choose base heads for a cohort via `plan_matches` and write the updated cohort JSON."""
     from headshots.facescan import match as match_lib  # noqa: PLC0415 - keeps CLI startup light
@@ -269,7 +272,9 @@ def match_cohort(
     raw_cohort = json.loads(cohort_file.read_text(encoding="utf-8"))
 
     library_dir = _resolve(library, data_dir() / "base_heads")
+    warnings: list[str] = []
     index = base_heads.load_index(library_dir)
+    index, n_filled = base_heads.apply_roster_tones(index, roster_path, warnings=warnings)
     match_index = index
     if not allow_generic:
         duplicable = [
@@ -279,7 +284,6 @@ def match_cohort(
         if duplicable:
             match_index = {**index, "heads": duplicable}
 
-    warnings: list[str] = []
     embed_fn = None if no_embed else embed
     if embed_fn is None and not no_embed:
         try:
@@ -316,6 +320,7 @@ def match_cohort(
         "save": cohort["save"],
         "library": str(library_dir),
         "embed": embed_fn is not None,
+        "roster_tones": n_filled,
         "count": len(planned["players"]),
         "matched": len(planned["players"]),
         "warnings": warnings,
@@ -1201,6 +1206,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     library_p.add_argument("--out-dir", help="base-head library folder (default data/facescan/base_heads)")
     library_p.add_argument("--pattern", action="extend", nargs="+", dest="patterns",
                            help="res search pattern(s) (default playerhead, content/characters/player/players/)")
+    library_p.add_argument("--roster", dest="roster_path",
+                           help="roster snapshot JSON for LastFirst_* skin tones (default data/tuning/seasons/p2e/snapshot.json)")
 
     match_p = sub.add_parser("match", help="choose base_asset per player and update cohort JSON (offline)")
     match_p.add_argument("--cohort", required=True)
@@ -1209,6 +1216,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     match_p.add_argument("--no-embed", action="store_true", help="match by tone + hair only (skip ArcFace)")
     match_p.add_argument("--allow-generic", action="store_true",
                          help="keep gen_* heads when duplicable LastFirst_<digits> heads exist")
+    match_p.add_argument("--roster", dest="roster_path",
+                         help="roster snapshot JSON for LastFirst_* skin tones (default data/tuning/seasons/p2e/snapshot.json)")
 
     paint = sub.add_parser("paint", help="paint the cohort's textures (offline)")
     paint.add_argument("--cohort", required=True)
@@ -1269,10 +1278,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.cmd == "library":
             summary = library_heads(limit=args.limit, refresh=args.refresh, out_dir=args.out_dir,
-                                    patterns=args.patterns)
+                                    patterns=args.patterns, roster_path=args.roster_path)
         elif args.cmd == "match":
             summary = match_cohort(args.cohort, library=args.library, out=args.out,
-                                   no_embed=args.no_embed, allow_generic=args.allow_generic)
+                                   no_embed=args.no_embed, allow_generic=args.allow_generic,
+                                   roster_path=args.roster_path)
         elif args.cmd == "paint":
             summary = paint_cohort(args.cohort, out_dir=args.out_dir, library=args.library,
                                    manifest_path=args.manifest, limit=args.limit, out_size=args.size)

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import shutil
 import stat
 import sys
@@ -427,5 +428,14 @@ def test_the_live_call_uses_the_verified_plugin_objects():
     assert "oldToNew" in src and "UpdateSBDTextures" in src
     # External pointers are repointed as well as name strings.
     assert "PointerRef" in src and "RootInstanceGuid" in src
-    # ExportFBX receives the MeshSet in loadedSets.
-    assert "loadedSets" in src
+    # ExportFBX receives a one-element MeshSet[] in loadedSets as its last argument.
+    export_match = re.search(
+        r'"ExportFBX",\s*9(?P<body>.*?)\n\s*catch\s*\([^)]*\)\s*\{\s*errors\.Add\(\(task',
+        src,
+        re.DOTALL,
+    )
+    assert export_match is not None
+    export_block = export_match.group("body")
+    assert re.search(r'\bArray\.CreateInstance\(\s*meshSetType\s*,\s*1\s*\)', export_block)
+    assert re.search(r'\bloadedSets\.SetValue\(\s*meshSet\s*,\s*0\s*\)', export_block)
+    assert re.search(r'\bPlugins\.Invoke\(\s*export\s*,[^;]*,\s*loadedSets\s*\)', export_block)

@@ -657,6 +657,7 @@ def test_library_cli_builds_index_via_harness(tmp_path, monkeypatch, capsys):
     out_dir = tmp_path / "base_heads"
     rc = build_cli.main([
         "library", "--limit", "1", "--refresh", "--out-dir", str(out_dir), "--pattern", "playerhead",
+        "--roster", str(tmp_path / "none.json"),
     ])
     assert rc == 0
     summary = json.loads(capsys.readouterr().out)
@@ -873,3 +874,92 @@ def test_check_cohort_skips_self_match_and_handles_missing_insightface(tmp_path,
     assert rows[0]["status"] == "OWED"
     assert "insightface unavailable" in rows[0]["note"]
     assert "WARNING: insightface unavailable" in capsys.readouterr().err
+
+
+def test_match_cli_roster_flag_fills_null_tone_rows(tmp_path, capsys):
+    lib = tmp_path / "library"
+    _library(lib, assets=("FolesNick_11214", "SmithJohn_22334"))
+    index = json.loads((lib / "index.json").read_text(encoding="utf-8"))
+    for row in index["heads"]:
+        row["tone"] = None
+        row["hair"] = None
+        row["facial_hair"] = None
+    (lib / "index.json").write_text(json.dumps(index), encoding="utf-8")
+
+    roster = tmp_path / "snapshot.json"
+    roster.write_text(json.dumps({
+        "players": [
+            {"appearance": {"asset_name": "FolesNick_11214", "generic_head": "gen_2_B_N_001"}},
+            {"appearance": {"asset_name": "SmithJohn_22334", "generic_head": "gen_6_B_B_002"}},
+        ]
+    }), encoding="utf-8")
+
+    hs = _png(tmp_path / "hs.png", 64, 64)
+    cohort_path = _cohort(tmp_path, [
+        {"player_id": 101, "name": "Test Player", "headshot": str(hs), "tone": 6},
+    ])
+    out_path = tmp_path / "matched.json"
+    rc = build_cli.main([
+        "match", "--cohort", str(cohort_path), "--library", str(lib),
+        "--json", str(out_path), "--no-embed", "--roster", str(roster),
+    ])
+    assert rc == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["roster_tones"] == 2
+    assert summary["warnings"] == []
+    assert summary["players"][0]["base_asset"] == "SmithJohn_22334"
+
+
+def test_real_cohort12_replan_never_crosses_a_tone_bucket(tmp_path):
+    from headshots.facescan import base_heads, match as match_lib
+
+    cohort_dir = ROOT / "data" / "facescan" / "cohorts" / "cohort_12"
+    lib_dir = ROOT / "data" / "facescan" / "base_heads"
+    snap_path = ROOT / "data" / "tuning" / "seasons" / "p2e" / "snapshot.json"
+    if not ((cohort_dir / "cohort.json").is_file() and (lib_dir / "index.json").is_file() and snap_path.is_file()):
+        pytest.skip("real cohort_12, base_heads library, or p2e snapshot not present")
+
+    raw = json.loads((cohort_dir / "cohort.json").read_text(encoding="utf-8"))
+    stripped_players = []
+    for p in raw["players"]:
+        entry = {k: v for k, v in p.items() if k not in ("base_asset", "match", "asset_name")}
+        stripped_players.append(entry)
+        hs_name = Path(str(entry["headshot"])).name
+        hs_src = cohort_dir / hs_name
+        hs_dst = tmp_path / hs_name
+        if hs_src.is_file() and not hs_dst.exists():
+            hs_dst.symlink_to(hs_src)
+        lm_src = cohort_dir / (hs_src.stem + ".landmarks.json")
+        lm_dst = tmp_path / lm_src.name
+        if lm_src.is_file() and not lm_dst.exists():
+            lm_dst.symlink_to(lm_src)
+
+    cohort_copy = tmp_path / "cohort.json"
+    cohort_copy.write_text(json.dumps({"save": raw["save"], "players": stripped_players}), encoding="utf-8")
+    out_cohort = tmp_path / "replanned.json"
+
+    summary = build_cli.match_cohort(
+        cohort_copy, library=lib_dir, out=out_cohort, no_embed=True, roster_path=snap_path,
+    )
+    assert summary["roster_tones"] == 23
+    assert summary["warnings"] == []
+
+    annotated, _ = base_heads.apply_roster_tones(base_heads.load_index(lib_dir), snap_path)
+    by_asset = {row["asset"]: row for row in annotated["heads"]}
+
+    def bucket_for(digit: int) -> str:
+        for bucket, digits in match_lib.TONE_DIGITS.items():
+            if digit in digits:
+                return bucket
+        raise AssertionError(f"unexpected tone digit {digit}")
+
+    replanned = json.loads(out_cohort.read_text(encoding="utf-8"))
+    assert len(replanned["players"]) == 12
+    for player in replanned["players"]:
+        picked = player["base_asset"]
+        row = by_asset[picked]
+        base_tone = row["tone"]
+        if base_tone is None:
+            base_tone = match_lib.infer_texture_tone(base_heads.color_path(annotated, row))
+        assert base_tone is not None
+        assert bucket_for(base_tone) == bucket_for(int(player["tone"]))

@@ -356,3 +356,91 @@ def test_choose_base_full_texture_fallback_adds_visible_note(tmp_path):
 
     res = match_lib.choose_base({"name": "P", "skin_tone": "light"}, hs, index, embed=fake_embed)
     assert any("full-sheet fallback" in r for r in res["reasons"])
+
+
+def test_frontal_crop_pads_border_so_border_rejecting_embedder_succeeds(tmp_path):
+    """F2: a detector that rejects faces touching the image border fails on an unpadded crop
+    but succeeds on `frontal_crop`'s 2*size padded canvas via `landmarks crop`."""
+    from PIL import Image
+
+    tex_dir = tmp_path / "gen_2_N_N_001"
+    tex_dir.mkdir(parents=True)
+    tex = tex_dir / "color.png"
+    sheet = np.zeros((256, 256, 3), dtype=np.uint8)
+    sheet[80:176, 80:176] = (210, 170, 150)
+    Image.fromarray(sheet, mode="RGB").save(tex, format="PNG")
+
+    points = [[96, 96], [160, 96], [128, 160]]
+    (tex_dir / "landmarks.json").write_text(
+        json.dumps({"image_size": [256, 256], "points": points}), encoding="utf-8",
+    )
+
+    hs = tmp_path / "hs.png"
+    hs_arr = np.zeros((128, 128, 3), dtype=np.uint8)
+    hs_arr[32:96, 32:96] = (210, 170, 150)
+    Image.fromarray(hs_arr, mode="RGB").save(hs, format="PNG")
+
+    def border_rejecting_embed(path: Path):
+        with Image.open(path) as im:
+            arr = np.asarray(im.convert("RGB"))
+        h, w = arr.shape[:2]
+        ys, xs = np.where(np.any(arr > 0, axis=2))
+        if xs.size == 0:
+            return np.array([], dtype=float)
+        x0, x1 = int(xs.min()), int(xs.max()) + 1
+        y0, y1 = int(ys.min()), int(ys.max()) + 1
+        if x0 <= 0 or y0 <= 0 or x1 >= w or y1 >= h:
+            return np.array([], dtype=float)
+        return np.array([1.0, 0.0], dtype=float)
+
+    # An unpadded crop fills the whole image, touching every border -> rejected ([]).
+    crop_size = 64
+    box = match._crop_box(points, 256, 256)
+    assert box is not None
+    unpadded = tmp_path / "unpadded.png"
+    with Image.open(tex) as im:
+        im.convert("RGB").crop(box).resize((crop_size, crop_size), Image.LANCZOS).save(unpadded, format="PNG")
+    assert border_rejecting_embed(unpadded).size == 0
+
+    # frontal_crop's 2*size padded canvas keeps the face patch off the borders -> accepted.
+    padded = tmp_path / "padded.png"
+    how, _ = match.frontal_crop(tex, padded, size=crop_size)
+    assert how == "landmarks"
+    assert border_rejecting_embed(padded).tolist() == [1.0, 0.0]
+
+    index = _index(tmp_path, [_row("gen_2_N_N_001", 2)])
+    choice = match.choose_base({"tone": "light"}, hs, index, embed=border_rejecting_embed, crop_size=crop_size)
+    assert choice["asset"] == "gen_2_N_N_001"
+    reasons_text = "\n".join(choice["reasons"])
+    assert "landmarks crop" in reasons_text
+    assert "full-sheet fallback" not in reasons_text
+
+
+def test_frontal_crop_yields_insightface_embeddings_for_most_real_heads(tmp_path):
+    """F2: across the real base_heads library, >=90% of frontal_crop outputs yield embeddings."""
+    from headshots.facescan import base_heads
+
+    root = Path(__file__).resolve().parents[1]
+    lib_dir = root / "data" / "facescan" / "base_heads"
+    index_path = lib_dir / "index.json"
+    if not index_path.is_file():
+        pytest.skip("real base_heads library not present")
+    if not (Path.home() / ".insightface" / "models" / "buffalo_l").is_dir():
+        pytest.skip("insightface buffalo_l model cache not present")
+    try:
+        embed = match.insightface_embedder()
+    except ImportError as exc:
+        pytest.skip(f"insightface unavailable: {exc}")
+
+    index = base_heads.load_index(index_path)
+    heads = index.get("heads") or []
+    assert heads
+    non_empty = 0
+    for row in heads:
+        tex = base_heads.color_path(index, row)
+        crop = tmp_path / f"{row['asset']}.png"
+        match.frontal_crop(tex, crop)
+        vec = np.asarray(embed(crop), dtype=float).ravel()
+        if vec.size > 0 and np.any(vec):
+            non_empty += 1
+    assert non_empty / len(heads) >= 0.90

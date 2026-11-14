@@ -82,7 +82,7 @@ def test_parse_head_name_with_and_without_codes():
 
 def test_build_library_writes_one_row_per_head(tmp_path):
     harness = FakeHarness(["gen_2_BM_G_005", "FolesNick_11214"], normals={"FolesNick_11214"})
-    result = base_heads.build_library(tmp_path / "lib", harness=harness)
+    result = base_heads.build_library(tmp_path / "lib", harness=harness, roster_path=tmp_path / "none.json")
 
     assert result["count"] == 2
     assert result["exported"] == 2 and result["reused"] == 0
@@ -115,23 +115,24 @@ def test_build_library_writes_one_row_per_head(tmp_path):
 def test_build_library_is_idempotent_and_refresh_reexports(tmp_path):
     harness = FakeHarness(["gen_1_N_N_001", "gen_4_H_N_002"])
     out = tmp_path / "lib"
+    no_roster = tmp_path / "none.json"
 
-    first = base_heads.build_library(out, harness=harness)
+    first = base_heads.build_library(out, harness=harness, roster_path=no_roster)
     assert first["exported"] == 2
     exports_after_first = len(harness.commands("export-texture"))
 
-    second = base_heads.build_library(out, harness=harness)
+    second = base_heads.build_library(out, harness=harness, roster_path=no_roster)
     assert second["reused"] == 2 and second["exported"] == 0
     assert len(harness.commands("export-texture")) == exports_after_first
 
-    refreshed = base_heads.build_library(out, harness=harness, refresh=True)
+    refreshed = base_heads.build_library(out, harness=harness, refresh=True, roster_path=no_roster)
     assert refreshed["exported"] == 2 and refreshed["reused"] == 0
     assert len(harness.commands("export-texture")) == exports_after_first + 2
 
 
 def test_build_library_limit_and_deterministic_order(tmp_path):
     harness = FakeHarness(["gen_5_N_N_004", "gen_2_B_G_003", "gen_9_N_N_001"])
-    result = base_heads.build_library(tmp_path / "lib", limit=2, harness=harness)
+    result = base_heads.build_library(tmp_path / "lib", limit=2, harness=harness, roster_path=tmp_path / "none.json")
     assert result["count"] == 2
     assert [row["asset"] for row in result["heads"]] == ["gen_2_B_G_003", "gen_5_N_N_004"]
     assert result["truncated"] is False
@@ -141,14 +142,14 @@ def test_build_library_without_a_harness_raises_facescan_harness_missing(tmp_pat
     # A missing wrapper module is the no-PC case: ImportError inside the call, not at import time.
     monkeypatch.setitem(sys.modules, "tools.mod_builder.harness", None)
     with pytest.raises(base_heads.FacescanHarnessMissing):
-        base_heads.build_library(tmp_path / "lib")
+        base_heads.build_library(tmp_path / "lib", roster_path=tmp_path / "none.json")
 
 
 def test_a_missing_harness_exe_is_facescan_harness_missing(tmp_path, monkeypatch):
     # The real wrapper, with its exe pointed at a path that does not exist: no PC needed.
     monkeypatch.setenv("MU_MMC_HARNESS", str(tmp_path / "MmcHarness.exe"))
     with pytest.raises(base_heads.FacescanHarnessMissing):
-        base_heads.build_library(tmp_path / "lib")
+        base_heads.build_library(tmp_path / "lib", roster_path=tmp_path / "none.json")
 
 
 def test_build_library_skips_folders_without_a_mesh(tmp_path):
@@ -159,14 +160,16 @@ def test_build_library_skips_folders_without_a_mesh(tmp_path):
                 result["matches"] = [m for m in result["matches"] if not m["name"].endswith("_mesh")]
             return result
 
-    result = base_heads.build_library(tmp_path / "lib", harness=HalfHarness(["gen_1_N_N_001"]))
+    result = base_heads.build_library(
+        tmp_path / "lib", harness=HalfHarness(["gen_1_N_N_001"]), roster_path=tmp_path / "none.json",
+    )
     assert result["count"] == 0
     assert result["exported"] == 0
 
 
 def test_load_index_and_count_round_trip(tmp_path):
     harness = FakeHarness(["gen_3_H_N_007"])
-    base_heads.build_library(tmp_path / "lib", harness=harness)
+    base_heads.build_library(tmp_path / "lib", harness=harness, roster_path=tmp_path / "none.json")
 
     index = base_heads.load_index(tmp_path / "lib")
     assert base_heads.count(index) == 1
@@ -213,10 +216,178 @@ def test_build_library_detects_existing_mesh_fbx(tmp_path):
     (lib / "gen_2_BM_G_005" / "mesh.fbx").write_bytes(b"fbx")
     harness = FakeHarness(["gen_2_BM_G_005", "gen_3_N_N_001"])
 
-    result = base_heads.build_library(lib, harness=harness)
+    result = base_heads.build_library(lib, harness=harness, roster_path=tmp_path / "none.json")
     rows = {row["asset"]: row for row in result["heads"]}
     assert rows["gen_2_BM_G_005"]["mesh_fbx"] == "gen_2_BM_G_005/mesh.fbx"
     assert rows["gen_3_N_N_001"]["mesh_fbx"] is None
+
+
+# --- roster tones (F1) ------------------------------------------------------------------------------
+
+def _write_snapshot(path: Path, entries: list[tuple[str, str]]) -> Path:
+    payload = {
+        "players": [
+            {"appearance": {"asset_name": asset, "generic_head": gen}}
+            for asset, gen in entries
+        ]
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return path
+
+
+def test_apply_roster_tones_build_library_and_match_cohort_with_tiny_snapshot(tmp_path):
+    from tools import facescan_build as build_cli
+
+    snapshot = _write_snapshot(tmp_path / "snapshot.json", [
+        ("FolesNick_11214", "gen_4_M_G_005"),
+        ("gen_2_BM_G_005", "gen_7_B_B_001"),
+    ])
+
+    # 1. apply_roster_tones directly (dict and list, without mutating input rows)
+    raw_rows = [
+        {"asset": "FolesNick_11214", "tone": None, "hair": None, "facial_hair": None, "tone_source": None},
+        {"asset": "gen_2_BM_G_005", "tone": 2, "hair": "BM", "facial_hair": "G", "tone_source": "asset_name"},
+        {"asset": "AbsentGuy_99999", "tone": None, "hair": None, "facial_hair": None, "tone_source": None},
+    ]
+    warnings: list[str] = []
+    updated, n_filled = base_heads.apply_roster_tones({"heads": raw_rows}, snapshot, warnings=warnings)
+    assert n_filled == 1
+    assert warnings == []
+    assert raw_rows[0]["tone"] is None, "caller rows must not be mutated"
+
+    by_asset = {row["asset"]: row for row in updated["heads"]}
+    assert by_asset["FolesNick_11214"]["tone"] == 4
+    assert by_asset["FolesNick_11214"]["tone_source"] == "roster"
+    assert by_asset["FolesNick_11214"]["hair"] == "M"
+    assert by_asset["FolesNick_11214"]["facial_hair"] == "G"
+    assert by_asset["gen_2_BM_G_005"]["tone"] == 2
+    assert by_asset["gen_2_BM_G_005"]["tone_source"] == "asset_name"
+    assert by_asset["AbsentGuy_99999"]["tone"] is None
+    assert by_asset["AbsentGuy_99999"]["tone_source"] is None
+
+    updated_from_list, n_from_list = base_heads.apply_roster_tones(raw_rows, snapshot)
+    assert n_from_list == 1
+    assert updated_from_list["heads"][0]["tone"] == 4
+
+    # 2. build_library(..., roster_path=...)
+    lib_dir = tmp_path / "lib"
+    harness = FakeHarness(["FolesNick_11214", "gen_2_BM_G_005", "AbsentGuy_99999"])
+    built = base_heads.build_library(lib_dir, harness=harness, roster_path=snapshot)
+    assert built["roster_tones"] == 1
+    assert built["warnings"] == []
+    built_rows = {row["asset"]: row for row in json.loads((lib_dir / "index.json").read_text())["heads"]}
+    assert built_rows["FolesNick_11214"]["tone"] == 4
+    assert built_rows["FolesNick_11214"]["tone_source"] == "roster"
+    assert built_rows["FolesNick_11214"]["hair"] == "M"
+    assert built_rows["FolesNick_11214"]["facial_hair"] == "G"
+    assert built_rows["gen_2_BM_G_005"]["tone_source"] == "asset_name"
+    assert built_rows["AbsentGuy_99999"]["tone"] is None
+    assert built_rows["AbsentGuy_99999"]["tone_source"] is None
+
+    # 3. match_cohort(..., roster_path=...) on an un-annotated index (null tones)
+    no_tone_lib = tmp_path / "no_tone_lib"
+    base_heads.build_library(no_tone_lib, harness=FakeHarness(["FolesNick_11214", "AbsentGuy_99999"]),
+                             roster_path=tmp_path / "none.json")
+    hs = _png(tmp_path / "hs.png", 64, 64, rgb=(160, 120, 90))
+    cohort = tmp_path / "cohort.json"
+    cohort.write_text(json.dumps({
+        "save": "CAREER-TUNE-TEST",
+        "players": [{"player_id": 101, "name": "Test Player", "headshot": str(hs), "tone": 4}],
+    }), encoding="utf-8")
+    summary = build_cli.match_cohort(
+        cohort, library=no_tone_lib, out=tmp_path / "matched.json", no_embed=True, roster_path=snapshot,
+    )
+    assert summary["roster_tones"] == 1
+    assert summary["warnings"] == []
+    assert summary["players"][0]["base_asset"] == "FolesNick_11214"
+
+
+def test_roster_warnings_on_missing_invalid_or_non_matching_roster(tmp_path, capsys):
+    from tools import facescan_build as build_cli
+
+    # Missing roster in build_library
+    missing = tmp_path / "missing_snapshot.json"
+    lib_dir = tmp_path / "lib"
+    harness = FakeHarness(["FolesNick_11214"], size=(64, 64), colour=(220, 190, 170))
+    built = base_heads.build_library(lib_dir, harness=harness, roster_path=missing)
+    err = capsys.readouterr().err
+    assert built["roster_tones"] == 0
+    assert len(built["warnings"]) == 1 and "WARNING:" in built["warnings"][0]
+    assert "WARNING:" in err
+
+    # Missing roster in match_cohort
+    hs = _png(tmp_path / "hs.png", 64, 64, rgb=(220, 190, 170))
+    cohort = tmp_path / "cohort.json"
+    cohort.write_text(json.dumps({
+        "save": "CAREER-TUNE-TEST",
+        "players": [{"player_id": 101, "name": "Test Player", "headshot": str(hs), "tone": 1}],
+    }), encoding="utf-8")
+    summary = build_cli.match_cohort(
+        cohort, library=lib_dir, out=tmp_path / "matched.json", no_embed=True, roster_path=missing,
+    )
+    err_match = capsys.readouterr().err
+    assert summary["roster_tones"] == 0
+    assert any("WARNING:" in w for w in summary["warnings"])
+    assert "WARNING:" in err_match
+
+    # Non-matching (valid JSON with other players, 0 matched null-tone rows)
+    other_snap = _write_snapshot(tmp_path / "other_snapshot.json", [("SomeoneElse_1", "gen_3_B_N_001")])
+    built_nonmatch = base_heads.build_library(
+        tmp_path / "lib2", harness=harness, roster_path=other_snap,
+    )
+    err_nonmatch = capsys.readouterr().err
+    assert built_nonmatch["roster_tones"] == 0
+    assert len(built_nonmatch["warnings"]) == 1 and "WARNING:" in built_nonmatch["warnings"][0]
+    assert "WARNING:" in err_nonmatch
+
+    summary_nonmatch = build_cli.match_cohort(
+        cohort, library=tmp_path / "lib2", out=tmp_path / "matched2.json", no_embed=True, roster_path=other_snap,
+    )
+    err_match_nonmatch = capsys.readouterr().err
+    assert summary_nonmatch["roster_tones"] == 0
+    assert any("WARNING:" in w for w in summary_nonmatch["warnings"])
+    assert "WARNING:" in err_match_nonmatch
+
+    # Empty roster (0 valid mappings) and malformed shape
+    empty_snap = tmp_path / "empty.json"
+    empty_snap.write_text(json.dumps({"players": []}), encoding="utf-8")
+    w_empty: list[str] = []
+    base_heads.apply_roster_tones({"heads": [{"asset": "FolesNick_11214", "tone": None}]}, empty_snap, warnings=w_empty)
+    assert len(w_empty) == 1 and "WARNING:" in w_empty[0]
+    assert "WARNING:" in capsys.readouterr().err
+
+    bad_shape = tmp_path / "bad_shape.json"
+    bad_shape.write_text(json.dumps({"players": {}}), encoding="utf-8")
+    w_bad: list[str] = []
+    base_heads.apply_roster_tones({"heads": [{"asset": "FolesNick_11214", "tone": None}]}, bad_shape, warnings=w_bad)
+    assert len(w_bad) == 1 and "WARNING:" in w_bad[0]
+    assert "WARNING:" in capsys.readouterr().err
+
+
+def test_real_library_apply_roster_tones_matches_all_named_heads():
+    root = Path(__file__).resolve().parents[1]
+    index_path = root / "data" / "facescan" / "base_heads" / "index.json"
+    roster_path = root / "data" / "tuning" / "seasons" / "p2e" / "snapshot.json"
+    if not (index_path.is_file() and roster_path.is_file()):
+        pytest.skip("real base_heads library or p2e snapshot not present")
+
+    index = base_heads.load_index(index_path)
+    roster_tones = base_heads._load_roster_head_tones(roster_path)
+    warnings: list[str] = []
+    updated, n_filled = base_heads.apply_roster_tones(index, roster_path, warnings=warnings)
+
+    heads = updated["heads"]
+    assert len(heads) == 25
+    assert n_filled == 23
+    assert warnings == []
+    for row in heads:
+        asset_l = row["asset"].lower()
+        if asset_l in roster_tones:
+            assert row["tone"] == roster_tones[asset_l]["tone"]
+            assert row["tone_source"] == "roster"
+        else:
+            assert row["tone"] is None
+            assert row.get("tone_source") is None
 
 
 # --- landmarks --------------------------------------------------------------------------------------
