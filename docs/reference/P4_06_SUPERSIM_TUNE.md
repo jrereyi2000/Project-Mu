@@ -75,7 +75,46 @@ between iterations of this run and only loosely comparable with P4-01's full wee
 
 ## 4. Results
 
-_(filled in as the iterations land)_
+Run of 2026-11-13, 19:04–21:08 EST: `supersim_loop --run p4tune --space data/p4/space.json --max-iters 5
+--repeats 3 --save CAREER-TUNE-PTUNE`, launched through `MU_LAUNCH_TASK='Mu Madden Research Launch'` (the task's
+own `-launch "Mu Tune"` read back, plus `datapath.old` → `ModData\Mu Tune`; applied pack verified three ways).
+**Three iterations scored; the fourth was aborted twice by the driver and never scored.** Lower is better.
+
+| iter | change (field, old → new) | score | seasons | gain | verdict | minutes |
+|---|---|---|---|---|---|---|
+| 0 | none (baseline: 81 fixed `base_ops` + 8 tuned fields) | **0.2180** | 0.210 / 0.232 / 0.212 | — | baseline | 22.6 |
+| 1 | `short_pass_yardage` 3 → 4 | **0.2117** | 0.221 / 0.214 / 0.200 | +2.9 % | kept, no gain (under the 3 % gate) | 22.3 |
+| 2 | `short_pass_yardage` 4 → 5 | **0.2103** | 0.222 / 0.190 / 0.219 | +0.7 % | kept, no gain | 23.0 |
+| 3 | `short_pass_yardage` 5 → 6 | — | — | — | aborted twice, not scored | — |
+
+**Best 0.2103** (`state.json`), a **3.5 %** improvement on the baseline; every iteration closed Madden gracefully
+(3.2–3.8 s) and all nine scored season runs were `status: ok`, 16 weeks each, 6.5–7.3 min.
+
+The misses barely move, and they are the same three families on every iteration. Baseline worst three
+(`sim` vs the 2015–2025 target band): `RB.rec_yards.rank25` **94** (229.8–304.9, score 1.809) ·
+`RB.rush_yards.p50` **1130** (722.0–871.7, 1.725) · `RB.rush_yards.rank25` **994** (702.3–822.0, 1.437), with
+`P.punt_yards.p50` 4814 (2819–3644) and `league.punt_yards_per_team_game` 284.9 (167.5–216.4) close behind.
+By iteration 1 `FRONT.def_tackles.p50` had replaced them at the top (47 vs 38.0–41.4); RB receiving reached 115.
+**So the remaining error is run-game volume, RB receiving and punting, not the short-pass length the space tuned
+first** — and the two `short_pass_yardage` steps that cleared 2 % but not 3 % are indistinguishable from the
+season-to-season spread (0.190–0.222), which is why the loop calls them "kept, no gain".
+
+**The stop was the driver, not the search.** Iteration 3 was attempted twice and both attempts died in
+`pilot_1` on `win_agent … UtilAcceptVsock:281: accept4 failed 110` (WSL2's per-process vsock relay to Windows):
+20:47:43 on a `look` at step 117, and 21:08:22 on a `look` at step 42. `pilot_0` had finished normally both times
+(16 weeks, 7.17 min / 6.96 min). The same error killed the 17:14 launch at step 0 and iteration 0's first
+attempt at 19:17 (key press, step 89) — **four occurrences in two hours**, against 32 older result/handback files
+carrying it since 2026-11-10. It is a relay failure under concurrent WSL→Windows calls, not a Madden, pack or
+save fault; the durable remedy is the test-time interop ban (audit-16 M-1493 N1/N2), not a pilot change.
+
+**Two loop-level findings worth keeping:**
+1. **`--save` is not optional for a run name with digits.** `CAREER-TUNE-p4tune`'s tile OCRs as `TUNE-UTUNE`
+   (`4` → `U`) and the walk stops with "couldn't find the TUNE-p4tune tile"; `--save CAREER-TUNE-PTUNE` loaded
+   first try. `config.json`'s `save` key is **output only** — `main()` never reads it, so omitting the flag on the
+   command line does not inherit the name from a previous attempt.
+2. **A "kept, no gain" step does move `best`** (0.2117 then 0.2103, both under the gate). That is JR's open
+   question from audit-11 (M-1443 M-2), and this run is the evidence: the best value drifted down by 0.0114 while
+   the noise floor is 0.03, so `best` now sits below what the run can actually resolve.
 
 ## 5. What was not done
 
