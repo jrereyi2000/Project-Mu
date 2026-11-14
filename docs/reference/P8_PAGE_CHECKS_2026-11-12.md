@@ -104,7 +104,7 @@ INBOX
 The inbox couldn't load (CAR isn't one of your teams in the franchise registry). Try again in a moment.
 ```
 
-The tab bar, header, “YOUR TEAM” badge, team picker and footer all render normally; there is no unread badge, no take-control panel, no list, no thread, no reply form, no new-conversation picker. Four requests 403 and four console errors follow (`InboxModule.tsx:806-816` is the `StateNote` branch).
+The tab bar, header, “YOUR TEAM” badge, team picker and footer all render normally; there is no unread badge, no take-control panel, no list, no thread, no reply form, no new-conversation picker. Four requests 403 and four console errors follow (`InboxModule.tsx:806-816` was the `StateNote` branch at this 2026-11-12 check; currently `InboxModule.tsx:960`, which routes empty `user_teams` refusals through `NoUserTeamNote`).
 
 **API, exactly:**
 
@@ -116,22 +116,22 @@ GET /api/franchise/CAR/inbox?limit=50&status=OPEN 403 (same)
 GET /api/franchise/CHI/inbox/actors               403 {"detail":"CHI isn't one of your teams in the franchise registry"}
 ```
 
-**Why (finding P8-08-F1, HIGH for this check).** The active registry entry is
+**Why (finding P8-08-F1, HIGH for this check — historical 2026-11-12 observation before the registry-gate fix).** The active registry entry was
 
 ```
 data/franchises.json → 1287775425: {db: madden_mu2026, name: mu2026, user_teams: []}
 ```
 
-and three call sites disagree about what an empty `user_teams` means:
+and at the 2026-11-12 snapshot three call sites disagreed about what an empty `user_teams` meant (since updated so `require_user_team` at `server/franchise_api.py:262-267` via `user_teams()` at `:256-259` and `user_team_refusal` also refuses every team 403):
 
-| Site | Empty list means |
+| Site | Empty list meant at 2026-11-12 check (now unified) |
 |---|---|
-| `server/inbox_api.py:84-88` (`_team`) and `engines/inbox/actors.py:122-127` (`_require_team`) | **refuse every team (403)** |
-| `server/franchise_api.py:255-258` (`require_user_team`) | allow every team (`if teams and …`) |
+| `server/inbox_api.py:83-94` (`_team`, `:84-88` at check) and `engines/inbox/actors.py:135-143` (`_require_team`, `:122-127` at check) | **refuse every team (403)** |
+| `server/franchise_api.py:262-267` (`require_user_team`, `:255-258` at check) | allowed every team historically (`if teams and …`); now refuses every team (403) |
 | `server/franchise_api.py:1100` (`overview.user_controlled`) | `True` for every team (`(not teams) or …`) |
 | `server/press_api.py` | GET never gates on it at all |
 
-So on this franchise the site prints **“YOUR TEAM”** for all 32 teams, the Game Center's “isn't one of your user teams: launching and every move will be refused (403)” warning can never appear (`GameCenterModule.tsx:321`), and only the inbox hard-fails — with a raw internal message instead of an empty state. The inbox tables exist and are empty (`inbox_threads` 0, `inbox_messages` 0, `controlled_personas` 0), so this is the registry gate, not missing schema.
+So on that 2026-11-12 franchise state the site printed **“YOUR TEAM”** for all 32 teams, the Game Center's “isn't one of your user teams: launching and every move will be refused (403)” warning (`GameCenterModule.tsx:340`, `:321` at check) could never appear, and only the inbox hard-failed — with a raw internal message instead of an empty state. The inbox tables exist and are empty (`inbox_threads` 0, `inbox_messages` 0, `controlled_personas` 0), so this was the registry gate, not missing schema.
 
 **What would let the check run** (either is a write, so neither was done here):
 1. Register a user team in the franchise registry (`user_teams: ["CAR"]`) — then the page opens on the **take-control panel**, because `controlled_personas` is empty; and
@@ -229,9 +229,9 @@ GET /api/franchise/CAR/press/history 200 {"conferences":[]}
 GET /api/franchise/CHI/press        200 {"conference":null,"opponent_presser":null}
 ```
 
-**Why.** `GameCenterModule.tsx:276-277` sets `podiumReady` only for `pressConference.controller === "USER"` with status SCHEDULED/LIVE/REVIEW, and `:306-317` renders the box and the button from that. `press_conferences` is empty on `madden_mu2026`; conferences are cast by `newsroom/press_room.py:1131 schedule_week()` (a write, and it drafts each user subject's first round of hands when a model is supplied). No `madden_*` database in the repo holds a USER conference: the only one with rows, `madden_press_scratch` (32), is all `controller = AGENT` (31 SCHEDULED, 1 CLOSED).
+**Why.** `GameCenterModule.tsx:291` (`:276-277` `podiumReady` at check) derives `mode = presserMode(pressConference)` only for `pressConference.controller === "USER"` with status SCHEDULED/LIVE/REVIEW, and `:321-335` (`:306-317` at check) renders the box and the button from that. `press_conferences` is empty on `madden_mu2026`; conferences are cast by `newsroom/press_room.py:1176 schedule_week()` (`:1131` at check; a write, and it drafts each user subject's first round of hands when a model is supplied). No `madden_*` database in the repo holds a USER conference: the only one with rows, `madden_press_scratch` (32), is all `controller = AGENT` (31 SCHEDULED, 1 CLOSED).
 
-**Not exercised, with reasons.** podium → pick reporter → answer → no-comment → end → edit → approve → review screen → history links are all **POST/PUT** (`server/press_api.py:149-198`) and need a conference that does not exist. Both the conference and the answers would write `press_conferences`/`press_turns` and spend model money on the reporter's and the coach's lines.
+**Not exercised, with reasons.** podium → pick reporter → answer → no-comment → end → edit → approve → review screen → history links are all **POST/PUT** (`server/press_api.py:141-189`, `:149-198` at check) and need a conference that does not exist. Both the conference and the answers would write `press_conferences`/`press_turns` and spend model money on the reporter's and the coach's lines.
 
 **What would let it run:** a franchise with a user team and one `schedule_week` cast (pressers exist for every game of the week, so a single run makes a podium), then the reply/answer flow, which is write-heavy by nature — that belongs in a scratch franchise, driven by whoever may write it.
 
