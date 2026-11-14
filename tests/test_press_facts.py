@@ -1079,12 +1079,20 @@ def test_h1_pronoun_stat_and_record_resolution():
         ("Geno was sharp. Breece ran for 78 yards. He also had 34 receiving yards.", "Aaron Glenn"),
         ("The Jets played hard. Their record is 0-2.", "Matt LaFleur"),
         ("Will we be ready? We ran for 128 yards.", "Aaron Glenn"),
-        # Unresolved "He" never falls back to the speaker's team total (NYJ rush 128).
+        # Unresolved "He" with a real player antecedent still passes through the player's line.
+        ("Honestly, he ran for 78 yards.", "Aaron Glenn"),  # Breece 78
+    ):
+        assert press_facts.check_line(line, sheet, spk) == [], line
+
+    # R3: an unresolved "he" is checked against the union of every player's value, so a number no one recorded
+    # flags (audit-hydrogen R3). 128 is NYJ's team total, not a single player's, so it flags under the union rule.
+    for line, spk in (
         ("He ran for 128 yards.", "Aaron Glenn"),
         ("Somebody stepped up. He ran for 300 yards.", "Aaron Glenn"),
         ("Will that hold up? He ran for 300 yards.", "Aaron Glenn"),
     ):
-        assert press_facts.check_line(line, sheet, spk) == [], line
+        issues = press_facts.check_line(line, sheet, spk)
+        assert kinds(issues) == ["NUMBER"], line
 
 
 def test_h2_they_period_points_resolve_to_opponent():
@@ -1198,4 +1206,27 @@ def test_c7_period_points_with_by_end_of_prefix():
     assert press_facts.check_line(
         "We put up 16 points by the end of the first half.", real_game22_sheet(), "Matt LaFleur"
     ) == []
+
+
+def test_r1_partial_score_pair_needs_a_period_cue():
+    sheet = real_game22_sheet()  # GB 30-22 NYJ final
+    for line in ("We won 23-9.", "It ended 7-6.", "We won 16-9."):
+        issues = press_facts.check_line(line, sheet, "Matt LaFleur")
+        assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == "GB 30-22 NYJ", line
+    issues = press_facts.check_line("The final was 13-7.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == "GB 30-22 NYJ"
+    # A period cue makes the same partial pair a real period score.
+    assert press_facts.check_line("We led 23-9 after three.", sheet, "Matt LaFleur") == []
+    assert press_facts.check_line("We are 7-6 after one.", sheet, "Matt LaFleur") == []
+    assert press_facts.check_line("We won 30-22.", sheet, "Matt LaFleur") == []
+
+
+def test_r5_cumulative_by_the_end_of_and_through_are_running_totals():
+    sheet = real_game22_sheet()  # GB 7,9,7,7 -> 23 through three
+    issues = press_facts.check_line("We had 7 points by the end of the third quarter.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 23
+    issues = press_facts.check_line("We had 7 points through the third quarter.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 23
+    assert press_facts.check_line("We had 23 points by the end of the third quarter.", sheet, "Matt LaFleur") == []
+    assert press_facts.check_line("We had 23 points through the third quarter.", sheet, "Matt LaFleur") == []
 
