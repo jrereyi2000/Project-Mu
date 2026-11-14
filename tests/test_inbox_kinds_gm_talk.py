@@ -482,7 +482,7 @@ def test_jr_line_names_the_legs_not_a_dict_repr(cur, monkeypatch):
                                {"type": "PLAYER", "player_id": 1989, "from": "ATL", "to": "CAR"}]},
                    note=None, llm=None)
     jr = store.messages(cur, t["id"])[0]
-    assert jr["author"] == "JR" and jr["body"] == "Offer: CAR sends 2027 R6 (CAR); ATL sends player 1989"
+    assert jr["author"] == "JR" and jr["body"] == "Offer: CAR sends their 2027 sixth; ATL sends player 1989"
     assert "{" not in jr["body"]
 
 

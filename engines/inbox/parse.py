@@ -173,7 +173,16 @@ def draft_summary(option_id, payload):
             if not isinstance(a, dict) or not a.get("from") or not a.get("to"):
                 continue
             if str(a.get("type") or "PLAYER").upper() == "PICK":
-                what = f"{a.get('draft_season')} R{a.get('round')} ({a.get('original_team') or a['from']})"
+                # JR's own confirmation line is speech, not a table (JR 2026-11-13): "their 2027 fourth", the
+                # same register the writer prompts now use (engines.spoken), while the Madden steps keep the
+                # exact `2027 R4 (CAR)` form.
+                from engines.spoken import spoken_pick
+                season, rnd = a.get("draft_season"), a.get("round")
+                orig = a.get("original_team") or a["from"]
+                what = (spoken_pick((season, rnd, orig if isinstance(orig, str) else None), "theirs",
+                                    origin=a["from"] if isinstance(orig, str) else None,
+                                    round_only=season is None)
+                        or f"{season} R{rnd}")
             else:
                 what = f"player {a.get('player_id')}"
             legs.append(f"{a['from']} sends {what}")

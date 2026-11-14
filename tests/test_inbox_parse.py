@@ -82,9 +82,22 @@ def test_a_trade_package_reads_as_legs_not_a_dict_repr():
     line = parse.draft_summary("MAKE_OFFER", {"assets": [
         {"type": "PICK", "draft_season": 2027, "round": 4, "original_team": "CAR", "from": "CAR", "to": "ATL"},
         {"type": "PLAYER", "player_id": 1989, "from": "ATL", "to": "CAR"}]})
-    assert line == "Offer: CAR sends 2027 R4 (CAR); ATL sends player 1989"
+    assert line == "Offer: CAR sends their 2027 fourth; ATL sends player 1989"
     assert "{" not in line and "'" not in line
     assert parse.draft_summary("OPEN_TALKS", {"assets": [
         {"type": "PLAYER", "player_id": 304, "from": "CAR", "to": "SEA"}]}) == "Offer: CAR sends player 304"
     # An unreadable package still falls back to the label, never to a repr.
     assert parse.draft_summary("MAKE_OFFER", {"assets": ["nope"]}) == "Offer"
+
+
+def test_the_draft_line_speaks_a_pick_out_loud():
+    """JR 2026-11-13: his own confirmation line is speech, not a table entry."""
+    line = parse.draft_summary("MAKE_OFFER", {"assets": [
+        {"type": "PICK", "from": "CAR", "to": "DET", "draft_season": 2027, "round": 4, "original_team": "CAR"},
+        {"type": "PICK", "from": "DET", "to": "CAR", "draft_season": 2028, "round": 1, "original_team": "NE"},
+    ]})
+    assert line == "Offer: CAR sends their 2027 fourth; DET sends their 2028 first (via NE)"
+    assert "R4 (" not in line and "R1 (" not in line
+    round_only = parse.draft_summary("MAKE_OFFER", {"assets": [
+        {"type": "PICK", "from": "CAR", "to": "DET", "round": 3}]})
+    assert round_only == "Offer: CAR sends their third"
