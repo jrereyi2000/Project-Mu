@@ -1040,12 +1040,13 @@ def _validate_coach_reply(raw, subject, state, kind=None):
     return {"text": text, "mood": mood, "wants_to_end": wants_to_end}, problems
 
 
-def _passing_sentences(text, subject, state):
+def _passing_sentences(text, subject, state, limit=None):
     sentences = re.split(r"(?<=[.!?])\s+", _clean_text(text))
     clean = [sentence for sentence in sentences if sentence and not _check_text(sentence, _sheet(state),
                                                                                 _subject_name(subject))]
     result = " ".join(clean).strip()
-    return _trim_words(result, MAX_COACH_WORDS) if result else ""
+    # The trim follows the turn's own budget: an opener's fallback was being cut to an answer's 120 words.
+    return _trim_words(result, limit or MAX_COACH_WORDS) if result else ""
 
 
 def coach_turn(subject, state, llm, kind):
@@ -1069,7 +1070,8 @@ def coach_turn(subject, state, llm, kind):
         raw = _reply_dict(_call_llm(llm, retry_prompt))
         reply, problems = _validate_coach_reply(raw, subject, state, kind)
         if problems:
-            fallback_text = _passing_sentences((reply or {}).get("text") or "", subject, state)
+            fallback_text = _passing_sentences((reply or {}).get("text") or "", subject, state,
+                                               _word_limit(kind))
             if not fallback_text:
                 fallback_text = COACH_NON_ANSWER
             issues = _check_text(fallback_text, _sheet(state), _subject_name(subject))
