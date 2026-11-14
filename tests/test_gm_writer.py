@@ -31,6 +31,9 @@ HISTORY = [
     {"team": "ATL", "action": "COUNTER", "message": "Then meet me in the middle and we'll shake."},
 ]
 CLEAN = "Hobbs is a problem off the edge. Send him over and let him hunt."
+# The pair's memory as gm_negotiation.gm_message renders it (counterpart_memory.history_block).
+MEMORY = ("WHAT YOU TOLD HIM BEFORE (your history with him; use it only if it fits)\n"
+          "- Week 4: you sent Marcus Hale for a 2037 fourth; it went through.")
 
 
 def answer(text):
@@ -166,6 +169,38 @@ def test_the_style_check_is_unchanged_by_the_spoken_rule():
     ok, why = gw.check_style("Look, I watched every snap he took. He can play.",
                              ["I watched every snap he took last season and he is a problem."])
     assert not ok and "repeats" in why
+
+
+def test_the_prompt_carries_the_memory_block_between_the_card_and_the_scene():
+    """COUNTERPART_MEMORY_PLAN §2.2: what he told him before is its own section, ahead of the scene."""
+    from engines.spoken import SPOKEN_RULE
+    prompt = gw._line_prompt(CARD, SHEET, HISTORY, MOVE, SCENE, 45, memory=MEMORY)
+    assert MEMORY in prompt
+    assert prompt.index(CARD) < prompt.index(SPOKEN_RULE) < prompt.index("WHAT YOU TOLD HIM BEFORE")
+    assert prompt.index("WHAT YOU TOLD HIM BEFORE") < prompt.index("SCENE:")
+    # the rest of the prompt is still the one it was
+    assert "FACT SHEET (JSON; the only facts you may state):" in prompt
+    assert HISTORY[-1]["message"] in prompt
+
+
+def test_without_a_memory_block_the_prompt_has_no_memory_section():
+    prompt = gw._line_prompt(CARD, SHEET, HISTORY, MOVE, SCENE, 45)
+    assert "WHAT YOU TOLD HIM BEFORE" not in prompt
+    assert prompt == gw._line_prompt(CARD, SHEET, HISTORY, MOVE, SCENE, 45, memory="")
+
+
+def test_the_writer_sends_the_memory_block_to_the_model():
+    seen = []
+    text, src = gw.write_line(model(answer(CLEAN), seen=seen), card_text=CARD, sheet=SHEET, history=HISTORY,
+                              move=MOVE, scene=SCENE, fallback="TEMPLATE LINE", memory=MEMORY)
+    assert (text, src) == (CLEAN, "LLM")
+    assert MEMORY in seen[0] and "SCENE:" in seen[0]
+
+
+def test_the_style_check_is_unaffected_by_a_memory_block():
+    """The block is prompt text only: a banned phrase is still rejected with a memory section in play."""
+    assert not gw.check_style("We care about efficiency above all.", [])[0]
+    assert gw.check_style(CLEAN, [])[0]
 
 
 def test_the_retry_prompt_carries_the_reason():

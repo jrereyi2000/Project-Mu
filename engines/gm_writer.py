@@ -4,7 +4,8 @@ The shared trade-talk line writer and its style contract (GM_TALK_VOICE_PLAN §2
 Both CPU-to-CPU talks (`engines/gm_talks.py`) and JR's inbox negotiations (`engines/gm_negotiation.py`) already
 let the engine pick the move and only ask a model to write the line. This module is the one place that line is
 written and checked: `write_line` builds the prompt from an already-rendered voice card, the scene, the fixed
-move, the fact sheet and the last three lines, asks for JSON `{"message": "..."}`, and keeps the answer only
+move, the fact sheet, the last three lines and (when the caller passes one) the counterpart-memory block that says
+what this man told him earlier, asks for JSON `{"message": "..."}`, and keeps the answer only
 when it passes both `gm_rationale.validate_rationale` (facts still bind) and `check_style` (short, spoken, no
 filler, no repetition). A failure retries once with the reason appended and then falls back to the caller's
 template; `llm=None` returns the template at once. The writer never picks or changes a move, and it does not
@@ -100,15 +101,20 @@ def _history_messages(history):
     return [msg for msg, _src, _team in _prior_messages(history)]
 
 
-def _line_prompt(card_text, sheet, history, move, scene, max_words):
+def _line_prompt(card_text, sheet, history, move, scene, max_words, memory=""):
     """The writer's one prompt: card, scene, fixed move, sheet JSON, the last three lines and the style rules.
-    (The caller renders `card_text` with `gm_voices.render_card`; this module never imports gm_voices.)"""
+    (The caller renders `card_text` with `gm_voices.render_card`; this module never imports gm_voices.) `memory` is
+    the rendered "what you told him before" block (counterpart_memory.history_block); when non-empty it is its own
+    section between the card and SCENE (COUNTERPART_MEMORY_PLAN §2.2)."""
     mv = move or {}
     sc = scene or {}
     lines = ["You are a general manager in a simulated NFL league, on the phone with another general manager "
              "about a trade. Speak in this man's voice and only his:",
              card_text or "",
              SPOKEN_RULE]
+
+    if memory and memory.strip():
+        lines.append(memory.strip())
 
     scene_bits = []
     if sc.get("week") is not None:
@@ -178,17 +184,18 @@ def _call(llm, prompt, timeout):
 
 # ------------------------------------------------------------------ write ----
 def write_line(llm, *, card_text, sheet, history, move, scene, fallback, max_words=45, timeout=None,
-               league=None):
+               league=None, memory=""):
     """(text, source). One model call writes a line from the card, scene, fixed move, fact sheet and the last
     three lines; it is kept only when `validate_rationale` and `check_style` both pass. A failure retries once
     with the reason appended, then returns `(fallback, "TEMPLATE")`. `source` is "LLM" or "TEMPLATE". With
     `llm=None` the fallback comes back at once. `timeout` uses `gm_talks.call_with_timeout`. `league` is the name
-    check `validate_rationale` runs against; without it a reply may name a team or player outside the deal."""
+    check `validate_rationale` runs against; without it a reply may name a team or player outside the deal.
+    `memory` is the rendered counterpart-memory block, rendered between the card and SCENE; empty by default."""
     if llm is None:
         return fallback, "TEMPLATE"
     from engines.gm_rationale import validate_rationale
 
-    prompt = _line_prompt(card_text, sheet, history, move, scene, max_words)
+    prompt = _line_prompt(card_text, sheet, history, move, scene, max_words, memory=memory)
     prior = (history or [])[-2:]
     why = None
     for _ in range(2):

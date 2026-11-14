@@ -271,17 +271,25 @@ def template_message(b, kind, user, gm, offer, counter_assets=None, mood=None, r
             f"{gets(counter_assets, gm)}.")
 
 
-def message_sheet(b, user, gm, offer, counter_assets=None, recent=None):
+def message_sheet(b, user, gm, offer, counter_assets=None, recent=None, history=None):
     """The fact sheet a GM reply may draw on: both teams and every asset of the offer and the counter. `recent`
     is the optional {player_id: [line, ...]} last-three-game map (gm_trade_engine.recent_form) the caller passes
-    so each player's `performance` carries his last three games (GM_TALK_VOICE_PLAN §2.6)."""
+    so each player's `performance` carries his last three games (GM_TALK_VOICE_PLAN §2.6). `history` is the pair's
+    memory (counterpart_memory.gm_history): when given, the sheet also carries it as `history` and the earlier
+    players land on `assets` with `earlier: True`, so a callback naming one passes `validate_rationale`
+    (COUNTERPART_MEMORY_PLAN §2.2). Without it the sheet is exactly what it was."""
     seen, assets = set(), []
     for x in list(offer) + list(counter_assets or []):
         if ge.asset_key(x) not in seen:
             seen.add(ge.asset_key(x))
             assets.append(x)
     from engines.gm_rationale import build_fact_sheet
-    return build_fact_sheet(b, {"a": user, "b": gm, "assets": assets, "trigger": "USER"}, recent=recent)
+    sheet = build_fact_sheet(b, {"a": user, "b": gm, "assets": assets, "trigger": "USER"}, recent=recent)
+    if history:
+        from engines import counterpart_memory
+        sheet = counterpart_memory.history_sheet_keys("gm", history, sheet)
+        sheet["history"] = history
+    return sheet
 
 
 def message_prompt(b, kind, user, gm, offer, counter_assets, mood, reasons, note, sheet, posture=None):
@@ -423,27 +431,35 @@ def _gm_card_text(b, gm):
     return gm_voices.render_card(card)
 
 
+MEMORY_HEADING = "WHAT YOU TOLD HIM BEFORE (your history with him; use it only if it fits)"
+
+
 def gm_message(b, kind, user, gm, offer, counter_assets=None, mood=None, reasons=(), note=None, llm=None,
-               league=None, timeout=None, posture=None, recent=None, history=None):
+               league=None, timeout=None, posture=None, recent=None, history=None, pair_history=None):
     """(text, source): the shared writer's line (gm_writer.write_line) from the GM's voice card, the v2 fact
     sheet and this turn's move and scene, else the template. The engine has already decided `kind`, `posture` and
     the assets, and the writer never changes them. `recent` is the {player_id: [line, ...]} last-three-game map
     from gm_trade_engine.recent_form. JR's `note`, when present, rides in the writer's `history` as the line he
     just said, so the GM answers it; `league` stays for old callers (the writer has no name check). timeout: the
-    reply-time budget (gm_talks.call_with_timeout), unchanged."""
+    reply-time budget (gm_talks.call_with_timeout), unchanged. `pair_history` is what this GM remembers of his
+    earlier dealings with JR (counterpart_memory.gm_history): it rides on the sheet so the earlier players are
+    gate-legal, and its spoken `lines` become the writer's memory block (COUNTERPART_MEMORY_PLAN §2.2)."""
     fallback = template_message(b, kind, user, gm, offer, counter_assets, mood, reasons)
     if llm is None:
         return fallback, "TEMPLATE"
+    from engines import counterpart_memory
     from engines.gm_writer import write_line
-    sheet = message_sheet(b, user, gm, offer, counter_assets, recent=recent)
+    sheet = message_sheet(b, user, gm, offer, counter_assets, recent=recent, history=pair_history)
     # The thread's last lines plus JR's note, so the repetition and restatement rules can see what the GM has
     # already said; without them he repeated himself every turn. The note rides last and only once.
     history = list(history or [])
     if note:
         history.append({"message": f"JR: {note[:500]}", "source": "USER"})
+    memory = counterpart_memory.history_block((pair_history or {}).get("lines") or [], MEMORY_HEADING)
     return write_line(llm, card_text=_gm_card_text(b, gm), sheet=sheet, history=history,
                       move=message_move(b, kind, user, gm, offer, counter_assets, posture),
-                      scene=message_scene(b, gm, sheet, mood), fallback=fallback, timeout=timeout, league=league)
+                      scene=message_scene(b, gm, sheet, mood), fallback=fallback, timeout=timeout, league=league,
+                      memory=memory)
 
 
 # --------------------------------------------------------------------- DB ----
@@ -593,12 +609,13 @@ def _abbr(b):
 
 
 def open_negotiation(cur, user_team, gm_team, assets, note=None, llm=None, timeout=None, posture=None,
-                     history=None, ignore_proposal=None):
+                     history=None, ignore_proposal=None, pair_history=None):
     """JR opens talks with a GM: his first offer and the GM's answer. user_team must be user-controlled, the GM's
     team must not be; one OPEN negotiation per pair; a GM who walked away won't reopen until the window moves.
     timeout: the reply-time budget; posture: force the GM's counter stance (MEET or HOLD) instead of the policy's;
     ignore_proposal: the proposal a talk was opened from (the inbox's TRADE_INTEREST), dropped from the books it
-    still appears in so its own package is not refused as booked by itself (N1)."""
+    still appears in so its own package is not refused as booked by itself (N1). `history` is the thread's last
+    lines; `pair_history` is the pair's memory (counterpart_memory.gm_history) the writer quotes."""
     expire_stale(cur)
     ids = _team_ids(cur)
     user, gm = _team(ids, user_team), _team(ids, gm_team)
@@ -629,12 +646,13 @@ def open_negotiation(cur, user_team, gm_team, assets, note=None, llm=None, timeo
                 (b["season"], b["week"], b["window"], stage, user, gm, patience, patience))
     nid = cur.fetchone()[0]
     return _jr_offer(cur, b, valuer, _neg(cur, nid), eng, note, llm, timeout, posture, history,
-                     ignore_proposal=ignore_proposal)
+                     ignore_proposal=ignore_proposal, pair_history=pair_history)
 
 
 def offer(cur, nid, assets, note=None, llm=None, timeout=None, posture=None, history=None,
-          ignore_proposal=None):
-    """JR's next offer in an OPEN negotiation. ignore_proposal: the proposal the talk was opened from (N1)."""
+          ignore_proposal=None, pair_history=None):
+    """JR's next offer in an OPEN negotiation. ignore_proposal: the proposal the talk was opened from (N1).
+    `pair_history` is the pair's memory, as on `open_negotiation`."""
     expire_stale(cur)
     n = _neg(cur, nid)
     if n["status"] != "OPEN":
@@ -642,7 +660,7 @@ def offer(cur, nid, assets, note=None, llm=None, timeout=None, posture=None, his
     b, valuer = _books_for(cur, ignore_proposal)
     eng = _engine_assets(cur, b, n["user_team_id"], n["gm_team_id"], assets)
     return _jr_offer(cur, b, valuer, n, eng, note, llm, timeout, posture, history,
-                     ignore_proposal=ignore_proposal)
+                     ignore_proposal=ignore_proposal, pair_history=pair_history)
 
 
 def _pick_counter_option(b, opts, gm, season, nid, turn_no, posture=None):
@@ -664,7 +682,7 @@ def _pick_counter_option(b, opts, gm, season, nid, turn_no, posture=None):
 
 
 def _jr_offer(cur, b, valuer, n, eng, note, llm, timeout=None, posture=None, history=None,
-              ignore_proposal=None):
+              ignore_proposal=None, pair_history=None):
     from engines.gm_rationale import league_names
     nid, user, gm = n["id"], n["user_team_id"], n["gm_team_id"]
     deal = {"a": user, "b": gm, "assets": eng}
@@ -690,7 +708,8 @@ def _jr_offer(cur, b, valuer, n, eng, note, llm, timeout=None, posture=None, his
     recent = ge.recent_form(cur, [x["player_id"] for x in list(eng) + list(counter_assets or [])
                                   if x.get("type") == "PLAYER"], b["season"], b["week"])
     text, src = gm_message(b, act, user, gm, eng, counter_assets, j["mood"], res["reasons"], note, llm,
-                           league, timeout=timeout, posture=posture, recent=recent, history=history)
+                           league, timeout=timeout, posture=posture, recent=recent, history=history,
+                           pair_history=pair_history)
     if act == "COUNTER":
         _add_turn(cur, nid, "GM", "COUNTER", c["assets"], c["su"], c["sg"], None, c["checks"], text, src, abbr,
                   actor_team_id=gm, options=options, choice=choice, choice_source="POLICY" if choice else None,
@@ -709,11 +728,11 @@ def _jr_offer(cur, b, valuer, n, eng, note, llm, timeout=None, posture=None, his
     return negotiation_json(cur, nid)
 
 
-def accept_counter(cur, nid, llm=None, timeout=None, posture=None, ignore_proposal=None):
+def accept_counter(cur, nid, llm=None, timeout=None, posture=None, ignore_proposal=None, pair_history=None):
     """JR takes the GM's last counter. It's re-judged against fresh books (a deal that is no longer legal, or no
-    longer clears the GM's floor, is refused and the talks stay open). timeout/posture are accepted for the inbox's
-    uniform entry-point signature; accepting writes no reply line. ignore_proposal: the proposal the talk was
-    opened from, dropped from the books while that proposal is still one of them (N1)."""
+    longer clears the GM's floor, is refused and the talks stay open). timeout/posture/pair_history are accepted for
+    the inbox's uniform entry-point signature; accepting writes no reply line. ignore_proposal: the proposal the talk
+    was opened from, dropped from the books while that proposal is still one of them (N1)."""
     expire_stale(cur)
     n = _neg(cur, nid)
     if n["status"] != "OPEN":
