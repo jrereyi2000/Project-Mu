@@ -172,6 +172,52 @@ def test_load_index_and_count_round_trip(tmp_path):
     assert base_heads.color_path(index, index["heads"][0]).is_file()
 
 
+def test_find_limit_covers_live_player_res_count():
+    assert base_heads.FIND_LIMIT >= 30460
+
+
+def test_collect_candidates_ignores_accessory_colors_and_prefers_exact_names():
+    folder = "content/characters/player/players/a/abanikandaisrael_22742"
+    matches = [
+        {"name": f"{folder}/abanikandaisrael_22742_color", "type": "Texture"},
+        {"name": f"{folder}/abanikandaisrael_22742_earrings_color", "type": "Texture"},
+        {"name": f"{folder}/abanikandaisrael_22742_hair_color", "type": "Texture"},
+        {"name": f"{folder}/abanikandaisrael_22742_eyelashes_color", "type": "Texture"},
+        {"name": f"{folder}/abanikandaisrael_22742_alt_color", "type": "Texture"},
+        {"name": f"{folder}/abanikandaisrael_22742_mesh", "type": "MeshSet"},
+        {"name": f"{folder}/abanikandaisrael_22742_hair_mesh", "type": "MeshSet"},
+        {"name": f"{folder}/abanikandaisrael_22742_hair_normal", "type": "Texture"},
+        {"name": f"{folder}/abanikandaisrael_22742_normal", "type": "Texture"},
+    ]
+    candidates = base_heads._collect_candidates(matches)
+    assert len(candidates) == 1
+    assert candidates[0]["color_res"] == f"{folder}/abanikandaisrael_22742_color"
+    assert candidates[0]["mesh_res"] == f"{folder}/abanikandaisrael_22742_mesh"
+    assert candidates[0]["has_normal"] is True
+
+
+def test_collect_candidates_drops_folder_with_only_accessory_colors():
+    folder = "content/characters/player/players/p/playertest_1"
+    matches = [
+        {"name": f"{folder}/playertest_1_hair_color", "type": "Texture"},
+        {"name": f"{folder}/playertest_1_earrings_color", "type": "Texture"},
+        {"name": f"{folder}/playertest_1_mesh", "type": "MeshSet"},
+    ]
+    assert base_heads._collect_candidates(matches) == []
+
+
+def test_build_library_detects_existing_mesh_fbx(tmp_path):
+    lib = tmp_path / "lib"
+    (lib / "gen_2_BM_G_005").mkdir(parents=True)
+    (lib / "gen_2_BM_G_005" / "mesh.fbx").write_bytes(b"fbx")
+    harness = FakeHarness(["gen_2_BM_G_005", "gen_3_N_N_001"])
+
+    result = base_heads.build_library(lib, harness=harness)
+    rows = {row["asset"]: row for row in result["heads"]}
+    assert rows["gen_2_BM_G_005"]["mesh_fbx"] == "gen_2_BM_G_005/mesh.fbx"
+    assert rows["gen_3_N_N_001"]["mesh_fbx"] is None
+
+
 # --- landmarks --------------------------------------------------------------------------------------
 
 def _points(n=68, offset=0.0, scale=1.0):

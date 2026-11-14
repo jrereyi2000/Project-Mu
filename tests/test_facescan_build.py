@@ -587,3 +587,205 @@ def test_cli_exits_2_on_a_bad_cohort(tmp_path):
     summary = json.loads(proc.stdout)
     assert summary["ok"] is False and summary["bad_cohort"] is True
     assert "save" in summary["error"]
+
+
+# --- duplicate resource selection -----------------------------------------------------------------
+
+def test_validate_duplicate_ignores_hair_and_earrings_colors():
+    payload = {
+        "ok": True,
+        "source": "gen_2_N_N_001",
+        "new_asset": "PlayerTest_1",
+        "folder": "content/characters/player/players/p/playertest_1",
+        "resources": [
+            {"type": "TextureAsset", "name": "content/.../playertest_1_hair_color"},
+            {"type": "TextureAsset", "name": "content/.../playertest_1_earrings_color"},
+            {"type": "MeshSet", "name": "playertest_1_mesh"},
+            {"type": "TextureAsset", "name": "content/.../playertest_1_color"},
+        ],
+    }
+    contract = build_cli._validate_duplicate(payload, "PlayerTest_1")
+    assert contract["color_resource"] == "content/.../playertest_1_color"
+
+
+def test_validate_duplicate_rejects_when_only_accessory_colors_exist():
+    from headshots.facescan.base_heads import FacescanError
+
+    payload = {
+        "ok": True,
+        "source": "gen_2_N_N_001",
+        "new_asset": "PlayerTest_1",
+        "folder": "content/characters/player/players/p/playertest_1",
+        "resources": [
+            {"type": "Texture", "name": "playertest_1_hair_color"},
+            {"type": "Texture", "name": "playertest_1_earrings_color"},
+            {"type": "Texture", "name": "playertest_1_eyelashes_color"},
+        ],
+    }
+    with pytest.raises(FacescanError) as info:
+        build_cli._validate_duplicate(payload, "PlayerTest_1")
+    assert "no _color resource" in str(info.value)
+
+
+# --- library & match CLI --------------------------------------------------------------------------
+
+def test_library_cli_builds_index_via_harness(tmp_path, monkeypatch, capsys):
+    calls = []
+
+    def fake_run(cmd):
+        calls.append(list(cmd))
+        if cmd[0] == "find":
+            return {
+                "ok": True,
+                "truncated": False,
+                "matches": [
+                    {"name": "content/characters/player/players/g/gen_2_N_N_001/gen_2_N_N_001_color",
+                     "type": "Texture"},
+                    {"name": "content/characters/player/players/g/gen_2_N_N_001/gen_2_N_N_001_mesh",
+                     "type": "MeshSet"},
+                ],
+            }
+        if cmd[0] == "export-texture":
+            _png(Path(cmd[2]), 16, 16)
+            return {"ok": True, "texture": {"width": 16, "height": 16}}
+        raise AssertionError(f"unexpected cmd: {cmd}")
+
+    import types
+    fake_harness_mod = types.SimpleNamespace(run=fake_run, HarnessError=RuntimeError)
+    monkeypatch.setitem(sys.modules, "tools.mod_builder.harness", fake_harness_mod)
+
+    out_dir = tmp_path / "base_heads"
+    rc = build_cli.main([
+        "library", "--limit", "1", "--refresh", "--out-dir", str(out_dir), "--pattern", "playerhead",
+    ])
+    assert rc == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["command"] == "library" and summary["ok"] is True
+    assert summary["count"] == 1 and summary["exported"] == 1
+    assert (out_dir / "index.json").is_file()
+    assert calls[0][1] == "playerhead"
+
+
+def test_match_cli_updates_cohort_for_paint_and_respects_json_out(tmp_path, capsys):
+    lib = tmp_path / "library"
+    _library(lib, assets=("gen_2_B_N_001", "gen_2_B_B_002"))
+    # Set distinct hair/facial_hair on the library rows so match chooses deterministically.
+    index = json.loads((lib / "index.json").read_text(encoding="utf-8"))
+    index["heads"][0]["facial_hair"] = "N"
+    index["heads"][1]["facial_hair"] = "B"
+    (lib / "index.json").write_text(json.dumps(index), encoding="utf-8")
+
+    hs = _headshot(tmp_path / "heads" / "101.png")
+    cohort_path = _cohort(tmp_path, [
+        {"player_id": 101, "name": "Keith Abney", "headshot": "heads/101.png",
+         "tone": "light", "facial_hair": "clean-shaven"},
+    ])
+    # Place headshot relative to cohort_path.parent
+    rel_hs = cohort_path.parent / "heads" / "101.png"
+    _headshot(rel_hs)
+
+    # First test --json OUT leaves original cohort untouched
+    alt_out = tmp_path / "other" / "matched.json"
+    rc = build_cli.main([
+        "match", "--cohort", str(cohort_path), "--library", str(lib),
+        "--json", str(alt_out), "--no-embed",
+    ])
+    assert rc == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["command"] == "match" and summary["embed"] is False
+    assert summary["players"][0]["base_asset"] == "gen_2_B_N_001"
+    assert "base_asset" not in json.loads(cohort_path.read_text(encoding="utf-8"))["players"][0]
+    assert json.loads(alt_out.read_text(encoding="utf-8"))["players"][0]["base_asset"] == "gen_2_B_N_001"
+
+    # Now update cohort in place and verify paint immediately works on it
+    rc2 = build_cli.main([
+        "match", "--cohort", str(cohort_path), "--library", str(lib), "--no-embed",
+    ])
+    assert rc2 == 0
+    _ = capsys.readouterr()
+    updated = json.loads(cohort_path.read_text(encoding="utf-8"))
+    assert updated["players"][0]["base_asset"] == "gen_2_B_N_001"
+    assert updated["players"][0]["asset_name"] == "AbneyKeith_101"
+    assert "match" in updated["players"][0]
+
+    paint_summary = build_cli.paint_cohort(
+        cohort_path, out_dir=tmp_path / "painted", library=lib,
+        manifest_path=tmp_path / "manifest.json", out_size=TEXTURE,
+    )
+    assert paint_summary["ok"] is True and paint_summary["painted"] == 1
+
+
+def test_match_cohort_uses_injected_embedder(tmp_path):
+    lib = tmp_path / "library"
+    _library(lib, assets=("gen_2_N_N_001", "gen_2_N_N_002"))
+    _png(lib / "gen_2_N_N_001" / "color.png", 64, 64, rgb=(10, 10, 200))
+    _png(lib / "gen_2_N_N_002" / "color.png", 64, 64, rgb=(200, 10, 10))
+
+    hs = _png(tmp_path / "hs.png", 64, 64, rgb=(200, 10, 10))
+    cohort_path = _cohort(tmp_path, [
+        {"player_id": 101, "name": "Keith Abney", "headshot": str(hs), "tone": "light"},
+    ])
+
+    def fake_embed(path):
+        from PIL import Image
+        with Image.open(path) as im:
+            px = np.asarray(im.convert("RGB"), dtype=float).mean(axis=(0, 1))
+        return px
+
+    summary = build_cli.match_cohort(cohort_path, library=lib, embed=fake_embed)
+    assert summary["embed"] is True
+    assert summary["players"][0]["base_asset"] == "gen_2_N_N_002"
+
+
+# --- check live scoring ---------------------------------------------------------------------------
+
+def test_check_cohort_live_scoring_with_injected_scorer_and_qa_precedence(tmp_path):
+    hs1 = _png(tmp_path / "heads" / "101.png", 32, 32)
+    hs2 = _png(tmp_path / "heads" / "102.png", 32, 32)
+    hs3 = _png(tmp_path / "heads" / "103.png", 32, 32)
+    hs4 = _png(tmp_path / "heads" / "104.png", 32, 32)
+
+    in_game = tmp_path / "in_game"
+    _png(in_game / "101.png", 32, 32)                     # qa.csv overrides scorer
+    _png(in_game / "MooreDante_102.webp", 32, 32)         # found by <asset_name>.webp
+    _png(in_game / "903.jpg", 32, 32)                     # found by <pgid>.jpg
+    explicit_shot = _png(tmp_path / "custom" / "104.png", 32, 32)
+
+    (in_game / "qa.csv").write_text("player_id,cosine\n101,0.55\n", encoding="utf-8")
+
+    cohort_path = _cohort(tmp_path, [
+        {"player_id": 101, "name": "Keith Abney", "headshot": str(hs1), "base_asset": "gen_2_N_N_001"},
+        {"player_id": 102, "name": "Dante Moore", "headshot": str(hs2), "base_asset": "gen_2_N_N_001"},
+        {"player_id": 103, "pgid": 903, "name": "Arch Manning", "headshot": str(hs3),
+         "base_asset": "gen_2_N_N_001"},
+        {"player_id": 104, "name": "Carson Beck", "headshot": str(hs4),
+         "base_asset": "gen_2_N_N_001", "screenshot": str(explicit_shot)},
+    ])
+
+    scorer_calls = []
+
+    def fake_scorer(headshot: Path, screenshot: Path):
+        scorer_calls.append((headshot.name, screenshot.name))
+        if headshot.name == "102.png":
+            return 0.42
+        if headshot.name == "103.png":
+            return 0.18
+        if headshot.name == "104.png":
+            return None  # no face detected
+        raise AssertionError(f"qa.csv should take precedence for {headshot}")
+
+    qa_csv = tmp_path / "out_qa.csv"
+    summary = build_cli.check_cohort(
+        cohort_path, in_game=in_game, out=qa_csv,
+        manifest_path=tmp_path / "manifest.json", scorer=fake_scorer,
+    )
+
+    assert [c[0] for c in scorer_calls] == ["102.png", "103.png", "104.png"]
+    rows = {row["player_id"]: row for row in csv.DictReader(qa_csv.open(encoding="utf-8"))}
+    assert rows["101"]["status"] == "OK" and rows["101"]["cosine"] == "0.5500"
+    assert rows["102"]["status"] == "OK" and rows["102"]["cosine"] == "0.4200"
+    assert rows["103"]["status"] == "FAILED" and rows["103"]["failed"] == "yes"
+    assert rows["103"]["cosine"] == "0.1800"
+    assert rows["104"]["status"] == "OWED" and rows["104"]["failed"] == "no"
+    assert "no face detected" in rows["104"]["note"]
+    assert summary["passed"] == 2 and summary["failed"] == 1 and summary["owed"] == ["Carson Beck"]

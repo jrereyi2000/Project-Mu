@@ -427,3 +427,5 @@ def test_the_live_call_uses_the_verified_plugin_objects():
     assert "oldToNew" in src and "UpdateSBDTextures" in src
     # External pointers are repointed as well as name strings.
     assert "PointerRef" in src and "RootInstanceGuid" in src
+    # ExportFBX receives the MeshSet in loadedSets.
+    assert "loadedSets" in src

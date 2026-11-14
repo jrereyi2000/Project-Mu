@@ -27,7 +27,7 @@ from __future__ import annotations
 import json
 import tempfile
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
 
@@ -197,6 +197,71 @@ def cosine(a: Any, b: Any) -> float:
     return float(np.dot(left, right) / norm) if norm else 0.0
 
 
+_RECOGNIZER: Callable[[np.ndarray], Any] | None = None
+
+
+def _insightface_recognizer() -> Callable[[np.ndarray], Any]:
+    """One lazy InsightFace `buffalo_l` recognizer (`detection` + `recognition`), on CPU."""
+    global _RECOGNIZER
+    if _RECOGNIZER is None:
+        from . import landmarks  # noqa: PLC0415 - heavy optional stack loaded lazily
+
+        _RECOGNIZER = landmarks.load_face_analysis(["detection", "recognition"])
+    return _RECOGNIZER
+
+
+def extract_embedding(
+    path: Path | str,
+    *,
+    recognizer: Callable[[np.ndarray], Any] | None = None,
+) -> np.ndarray | None:
+    """ArcFace embedding for the largest detected face in `path`, or None when no face is found."""
+    from . import landmarks  # noqa: PLC0415 - reuses _read_bgr and largest_face
+
+    image = landmarks._read_bgr(Path(path))
+    faces = (recognizer or _insightface_recognizer())(image)
+    best = landmarks.largest_face(faces)
+    if best is None:
+        return None
+    vec = getattr(best, "normed_embedding", None)
+    if vec is None:
+        vec = getattr(best, "embedding", None)
+    if vec is None:
+        return None
+    arr = np.asarray(vec, dtype=float).ravel()
+    return arr if arr.size > 0 else None
+
+
+def insightface_embedder(
+    *,
+    recognizer: Callable[[np.ndarray], Any] | None = None,
+) -> Callable[[Path], np.ndarray]:
+    """Return an `embed(path) -> np.ndarray` callable backed by InsightFace `buffalo_l`."""
+    rec = recognizer or _insightface_recognizer()
+
+    def embed(path: Path) -> np.ndarray:
+        vec = extract_embedding(path, recognizer=rec)
+        return vec if vec is not None else np.array([], dtype=float)
+
+    return embed
+
+
+def arcface_cosine(
+    image_a: Path | str,
+    image_b: Path | str,
+    *,
+    recognizer: Callable[[np.ndarray], Any] | None = None,
+) -> float | None:
+    """ArcFace cosine similarity between the largest face in `image_a` and `image_b`, or None."""
+    vec_a = extract_embedding(image_a, recognizer=recognizer)
+    if vec_a is None:
+        return None
+    vec_b = extract_embedding(image_b, recognizer=recognizer)
+    if vec_b is None:
+        return None
+    return cosine(vec_a, vec_b)
+
+
 # --- texture crops ---------------------------------------------------------------------------------
 
 def _crop_box(points: Any, width: int, height: int, margin: float = 0.25,
@@ -219,6 +284,15 @@ def _crop_box(points: Any, width: int, height: int, margin: float = 0.25,
     return left, top, right, bottom
 
 
+def _normalize_landmark_size(payload: Mapping[str, Any]) -> tuple[int, int] | None:
+    raw = payload.get("image_size") or payload.get("size")
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and raw > 0:
+        return (int(raw), int(raw))
+    if isinstance(raw, (list, tuple)) and len(raw) == 2 and raw[0] and raw[1]:
+        return (int(raw[0]), int(raw[1]))
+    return None
+
+
 def frontal_crop(texture: Path, out_png: Path, size: int = 224) -> tuple[str, tuple[int, int] | None]:
     """A frontal crop of one `_color` texture, saved at `size`². Returns (how, landmarks size).
 
@@ -229,12 +303,13 @@ def frontal_crop(texture: Path, out_png: Path, size: int = 224) -> tuple[str, tu
 
     landmarks = texture.with_name("landmarks.json")
     box = None
-    source_size = None
+    size_tuple: tuple[int, int] | None = None
     if landmarks.is_file():
         try:
             payload = json.loads(landmarks.read_text(encoding="utf-8"))
             points = payload.get("points")
-            source_size = payload.get("size")
+            if isinstance(payload, Mapping):
+                size_tuple = _normalize_landmark_size(payload)
         except (OSError, json.JSONDecodeError):
             points = None
     else:
@@ -244,15 +319,14 @@ def frontal_crop(texture: Path, out_png: Path, size: int = 224) -> tuple[str, tu
         rgb = image.convert("RGB")
         if points:
             scale = None
-            if source_size and len(source_size) == 2 and source_size[0] and source_size[1]:
-                scale = (rgb.width / float(source_size[0]), rgb.height / float(source_size[1]))
+            if size_tuple and size_tuple[0] and size_tuple[1]:
+                scale = (rgb.width / float(size_tuple[0]), rgb.height / float(size_tuple[1]))
             box = _crop_box(points, rgb.width, rgb.height, scale=scale)
         if box:
             rgb = rgb.crop(box)
         rgb = rgb.resize((size, size), Image.LANCZOS)
         out_png.parent.mkdir(parents=True, exist_ok=True)
         rgb.save(out_png, format="PNG")
-    size_tuple = (int(source_size[0]), int(source_size[1])) if source_size else None
     return ("landmarks" if box else "whole-sheet", size_tuple)
 
 

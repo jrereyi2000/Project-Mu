@@ -38,8 +38,24 @@ HEAD_NAME_RX = re.compile(r"^(?:gen[_-])?(\d)_([A-Za-z]+)_([A-Za-z]+)_(\d+)$")
 # Not all folder names are `playerhead*`; the plan's own mods live under
 # `content/characters/player/players/<letter>/<asset>/` (S2), so both patterns are searched.
 DEFAULT_PATTERNS: tuple[str, ...] = ("playerhead", "content/characters/player/players/")
-# The harness defaults `find` to 200 matches; a full head index is several thousand res.
-FIND_LIMIT = 20000
+# The harness defaults `find` to 200 matches; live `content/characters/player/players/` exceeds 30k res.
+FIND_LIMIT = 100000
+# Secondary/accessory texture suffixes inside a head folder that must never replace the face `_color`.
+ACCESSORY_COLOR_SUFFIXES: tuple[str, ...] = (
+    "_hair_color",
+    "_earrings_color",
+    "_eyelashes_color",
+    "_teeth_color",
+    "_tongue_color",
+    "_eyes_color",
+    "_beard_color",
+    "_brow_color",
+    "_eyebrow_color",
+    "_rootcolor",
+    "_tipcolor",
+    "_root_color",
+    "_tip_color",
+)
 # The UV sheet the painter writes: one 2048² PNG per face (CYBERFACE_TUTORIAL_REVIEW.md §1).
 UV_SIZE = 2048
 EXPECTED_LANDMARKS = 68
@@ -118,6 +134,15 @@ def _call(harness: Callable[[list[str]], dict], cmd: list[str]) -> dict:
 
 # --- library --------------------------------------------------------------------------------------
 
+def _prefer_exact(current: str | None, candidate: str, res_l: str, exact_res_l: str) -> str:
+    """Keep an exact `{asset}_*` match over any secondary match, regardless of `find` order."""
+    if res_l == exact_res_l:
+        return candidate
+    if current is not None and current.rsplit("/", 1)[-1].lower() == exact_res_l:
+        return current
+    return candidate if current is None else current
+
+
 def _collect_candidates(matches: Iterable[dict]) -> list[dict[str, Any]]:
     """Group `find --kind res` matches into head folders: one `_color` Texture and one `_mesh`
     MeshSet in the same folder, plus whether a `_normal` is there."""
@@ -127,15 +152,17 @@ def _collect_candidates(matches: Iterable[dict]) -> list[dict[str, Any]]:
         if not name or "/" not in name:
             continue
         folder, res = name.rsplit("/", 1)
+        asset_l = folder.rsplit("/", 1)[-1].lower()
         res_l = res.lower()
         kind = str(match.get("type") or "").strip()
         entry = folders.setdefault(folder, {"color": None, "mesh": None, "normal": None})
         if res_l.endswith("_color") and kind in ("", "Texture"):
-            entry["color"] = name
+            if not res_l.endswith(ACCESSORY_COLOR_SUFFIXES):
+                entry["color"] = _prefer_exact(entry["color"], name, res_l, f"{asset_l}_color")
         elif res_l.endswith("_mesh") and kind in ("", "MeshSet"):
-            entry["mesh"] = name
+            entry["mesh"] = _prefer_exact(entry["mesh"], name, res_l, f"{asset_l}_mesh")
         elif res_l.endswith("_normal") and kind in ("", "Texture"):
-            entry["normal"] = name
+            entry["normal"] = _prefer_exact(entry["normal"], name, res_l, f"{asset_l}_normal")
 
     heads = []
     for folder, entry in folders.items():
@@ -241,7 +268,7 @@ def build_library(
             "width": int(size[0]) if size and size[0] else None,
             "height": int(size[1]) if size and size[1] else None,
             "has_normal": candidate["has_normal"],
-            "mesh_fbx": None,  # the base mesh export is GUI-only (plan risk R10); a spike fills it
+            "mesh_fbx": f"{asset}/mesh.fbx" if (out / asset / "mesh.fbx").is_file() else None,
         })
 
     index = {

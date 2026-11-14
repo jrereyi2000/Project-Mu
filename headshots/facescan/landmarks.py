@@ -56,6 +56,19 @@ class LandmarkError(RuntimeError):
 _DETECTOR: Callable[[np.ndarray], Any] | None = None
 
 
+def load_face_analysis(allowed_modules: Sequence[str]) -> Callable[[np.ndarray], Any]:
+    """Build one InsightFace `buffalo_l` `FaceAnalysis` callable on CPU for `allowed_modules`."""
+    from insightface.app import FaceAnalysis  # noqa: PLC0415 - heavy optional stack
+
+    app = FaceAnalysis(
+        name="buffalo_l",
+        allowed_modules=list(allowed_modules),
+        providers=["CPUExecutionProvider"],
+    )
+    app.prepare(ctx_id=-1, det_size=(640, 640))
+    return app.get
+
+
 def insightface_detector() -> Callable[[np.ndarray], Any]:
     """The default detector: one lazy `FaceAnalysis` with detection + landmark_3d_68, on CPU.
 
@@ -64,16 +77,22 @@ def insightface_detector() -> Callable[[np.ndarray], Any]:
     """
     global _DETECTOR
     if _DETECTOR is None:
-        from insightface.app import FaceAnalysis
-
-        app = FaceAnalysis(
-            name="buffalo_l",
-            allowed_modules=["detection", "landmark_3d_68"],
-            providers=["CPUExecutionProvider"],
-        )
-        app.prepare(ctx_id=-1, det_size=(640, 640))
-        _DETECTOR = app.get
+        _DETECTOR = load_face_analysis(["detection", "landmark_3d_68"])
     return _DETECTOR
+
+
+def largest_face(faces: Iterable[Any] | None, *, min_score: float = MIN_SCORE) -> Any | None:
+    """Return the largest-area face with `det_score >= min_score`, or None."""
+    best, best_area = None, -1.0
+    for face in faces or []:
+        score = float(getattr(face, "det_score", 1.0) or 0.0)
+        if score < min_score:
+            continue
+        box = np.asarray(getattr(face, "bbox", [0, 0, 0, 0]), dtype=np.float64)
+        area = float((box[2] - box[0]) * (box[3] - box[1])) if box.size == 4 else 0.0
+        if area >= best_area:
+            best, best_area = face, area
+    return best
 
 
 def _read_bgr(path: Path) -> np.ndarray:
@@ -182,15 +201,7 @@ def detect(path: Path | str, *, detector: Callable[[np.ndarray], Any] | None = N
     image = _read_bgr(path)
     height, width = image.shape[:2]
     faces = (detector or insightface_detector())(image)
-    best, best_area = None, 0.0
-    for face in faces or []:
-        score = float(getattr(face, "det_score", 1.0) or 0.0)
-        if score < min_score:
-            continue
-        box = np.asarray(getattr(face, "bbox", [0, 0, 0, 0]), dtype=np.float64)
-        area = float((box[2] - box[0]) * (box[3] - box[1])) if box.size == 4 else 0.0
-        if area >= best_area:
-            best, best_area = face, area
+    best = largest_face(faces, min_score=min_score)
     if best is None:
         raise LandmarkError(f"no face found in {path} (score >= {min_score})")
 

@@ -182,3 +182,29 @@ def test_a_missing_texture_does_not_crash_the_identity_step(tmp_path):
 
     assert choice["asset"] == "gen_2_N_N_002"
     assert "texture missing" in "\n".join(choice["reasons"])
+
+
+def test_arcface_cosine_and_embedder_pick_largest_face_and_return_none_when_missing(tmp_path):
+    from types import SimpleNamespace
+
+    a = _png(tmp_path / "a.png", 32, 32, rgb=(255, 0, 0))
+    b = _png(tmp_path / "b.png", 32, 32, rgb=(0, 0, 255))
+    empty = _png(tmp_path / "empty.png", 32, 32, rgb=(0, 0, 0))
+
+    def fake_recognizer(image_bgr):
+        # `_read_bgr` loads BGR; (255, 0, 0) RGB is (0, 0, 255) BGR
+        mean = image_bgr.mean(axis=(0, 1))
+        if mean[2] > 200:
+            small = SimpleNamespace(det_score=0.95, bbox=[0, 0, 5, 5], normed_embedding=[0.0, 1.0])
+            large = SimpleNamespace(det_score=0.90, bbox=[0, 0, 20, 20], normed_embedding=[1.0, 0.0])
+            return [small, large]
+        if mean[0] > 200:
+            return [SimpleNamespace(det_score=0.90, bbox=[0, 0, 20, 20], normed_embedding=[0.8, 0.6])]
+        return []
+
+    assert match.arcface_cosine(a, b, recognizer=fake_recognizer) == pytest.approx(0.8)
+    assert match.arcface_cosine(a, empty, recognizer=fake_recognizer) is None
+
+    embed = match.insightface_embedder(recognizer=fake_recognizer)
+    assert embed(a).tolist() == pytest.approx([1.0, 0.0])
+    assert embed(empty).size == 0

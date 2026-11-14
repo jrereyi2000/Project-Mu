@@ -65,8 +65,8 @@ def _parse_argv(argv: list[str]) -> tuple[str, str, str, int, str]:
     return mesh, color, out, size, view
 
 
-def _ensure_principled(material, image):
-    """Give `material` a Principled BSDF whose base colour is `image`, keeping any it already has."""
+def _get_or_create_bsdf(material):
+    """Ensure `material` has a Principled BSDF node tree and return `(nodes, links, bsdf)`."""
     material.use_nodes = True
     tree = material.node_tree
     nodes, links = tree.nodes, tree.links
@@ -76,6 +76,12 @@ def _ensure_principled(material, image):
         bsdf = nodes.new("ShaderNodeBsdfPrincipled")
         output = nodes.new("ShaderNodeOutputMaterial")
         links.new(bsdf.outputs["BSDF"], output.inputs["Surface"])
+    return nodes, links, bsdf
+
+
+def _ensure_principled(material, image):
+    """Give `material` a Principled BSDF whose base colour is `image`, keeping any it already has."""
+    nodes, links, bsdf = _get_or_create_bsdf(material)
     texture = next(
         (node for node in nodes
          if node.type == "TEX_IMAGE" and getattr(node, "image", None) is image),
@@ -96,6 +102,57 @@ def _ensure_principled(material, image):
 def _painted_material(bpy, image, name="mu_facescan_paint"):
     material = bpy.data.materials.new(name)
     return _ensure_principled(material, image)
+
+
+def _cornea_material(bpy, name="mu_facescan_cornea"):
+    """A pale neutral cornea material for eye meshes so they read cleanly in previews."""
+    material = bpy.data.materials.new(name)
+    _nodes, _links, bsdf = _get_or_create_bsdf(material)
+    try:
+        bsdf.inputs["Base Color"].default_value = (0.75, 0.75, 0.75, 1.0)
+        bsdf.inputs["Roughness"].default_value = 0.25
+        bsdf.inputs["Metallic"].default_value = 0.0
+    except KeyError:
+        pass
+    return material
+
+
+def _assign_single_material(objects, material):
+    for obj in objects:
+        data = obj.data
+        if not data.materials:
+            data.materials.append(material)
+        else:
+            for slot_index in range(len(data.materials)):
+                data.materials[slot_index] = material
+
+
+def _partition_meshes(objects):
+    """Select LOD0 (falling back to all meshes), then split into `(head_objs, eye_objs)` and hide the rest."""
+    lod0 = [obj for obj in objects if "lod.000" in obj.name.lower()]
+    if lod0:
+        lod0_ids = {id(obj) for obj in lod0}
+        for obj in objects:
+            if id(obj) not in lod0_ids:
+                obj.hide_render = True
+        active = lod0
+    else:
+        active = list(objects)
+
+    head_objs = [obj for obj in active if "head" in obj.name.lower()]
+    if not head_objs:
+        return list(active), []
+
+    head_ids = {id(obj) for obj in head_objs}
+    eye_objs = []
+    for obj in active:
+        if id(obj) in head_ids:
+            continue
+        if "eyes" in obj.name.lower():
+            eye_objs.append(obj)
+        else:
+            obj.hide_render = True
+    return head_objs, eye_objs
 
 
 def _apply_texture(bpy, objects, image):
@@ -139,6 +196,8 @@ def _add_camera(bpy, scene, centre, dimensions, view):
 
     largest = max(float(dimensions.x), float(dimensions.y), float(dimensions.z), 1e-6)
     distance = largest * FRAMING
+    data.clip_start = max(1e-6, min(0.01, distance * 0.01))
+    data.clip_end = max(1000.0, distance * 100.0)
     angle = VIEW_ANGLES[view]
     offset = Vector((
         math.sin(angle) * distance,
@@ -227,20 +286,25 @@ def main() -> None:
     try:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         bpy.ops.import_scene.fbx(filepath=mesh)
+        bpy.context.view_layer.update()
 
         scene = bpy.context.scene
         objects = [obj for obj in scene.objects if obj.type == "MESH"]
         if not objects:
             _fail(f"no mesh objects imported from {mesh}")
 
+        head_objs, eye_objs = _partition_meshes(objects)
+
         image = bpy.data.images.load(color, check_existing=True)
         try:
             image.colorspace_settings.name = "sRGB"
         except (AttributeError, TypeError):
             pass
-        _apply_texture(bpy, objects, image)
+        _apply_texture(bpy, head_objs, image)
+        if eye_objs:
+            _assign_single_material(eye_objs, _cornea_material(bpy))
 
-        centre, dimensions = _world_bounds(objects)
+        centre, dimensions = _world_bounds(head_objs)
         _add_camera(bpy, scene, centre, dimensions, view)
         _light_rig(bpy, scene)
 

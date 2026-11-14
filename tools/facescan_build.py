@@ -1,9 +1,11 @@
 """Run the Tier T cyberface pipeline for a cohort (`docs/in_progress/CYBERFACE_TIER_T_PLAN.md` §2.6).
 
-    python3 -m tools.facescan_build paint --cohort FILE [--limit N] [--out-dir D] [--size N]
-    python3 -m tools.facescan_build build --cohort FILE [--dry-run]
-    python3 -m tools.facescan_build save  --cohort FILE --saves DIR --save CAREER-TUNE-X [--dry-run]
-    python3 -m tools.facescan_build check --cohort FILE [--in-game DIR]
+    python3 -m tools.facescan_build library [--limit N] [--refresh] [--out-dir D] [--pattern P...]
+    python3 -m tools.facescan_build match   --cohort FILE [--library D] [--json OUT] [--no-embed]
+    python3 -m tools.facescan_build paint   --cohort FILE [--limit N] [--out-dir D] [--size N]
+    python3 -m tools.facescan_build build   --cohort FILE [--dry-run]
+    python3 -m tools.facescan_build save    --cohort FILE --saves DIR --save CAREER-TUNE-X [--dry-run]
+    python3 -m tools.facescan_build check   --cohort FILE [--in-game DIR]
     python3 -m tools.facescan_build install --mod PATH [--pack "Mu Test"] [--dry-run]
     python3 -m tools.facescan_build preview --cohort FILE [--out-dir D] [--views V] [--size N] [--dry-run]
 
@@ -43,6 +45,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SAVE_WRITER = ROOT / "pipeline" / "save_reader" / "save_writer.mjs"
 #: Plan §2.7's pass line: every face at or above this ArcFace cosine (the portrait work's order).
 COSINE_FLOOR = 0.35
+COSINE_PASS_THRESHOLD = COSINE_FLOOR
 DEFAULT_AUTHOR = "Mu"
 DEFAULT_VERSION = "1.0"
 BASE_MANIFEST_NAME = "manifest.json"
@@ -151,6 +154,34 @@ def _require_ok(result: Any, command: str) -> dict:
     return result
 
 
+def _select_color_resource(resources: Sequence[Mapping[str, Any]], new_asset: str) -> str | None:
+    """Pick `{new_asset}_color` (preferring Texture/TextureAsset), else a non-accessory `_color`."""
+    exact_leaf = f"{new_asset.strip().lower()}_color"
+    texture_types = {"Texture", "TextureAsset"}
+    exact_non_tex: str | None = None
+    fallback_tex: str | None = None
+    fallback_non_tex: str | None = None
+    for entry in resources:
+        name = entry.get("name")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        leaf = name.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower()
+        if not leaf.endswith("_color"):
+            continue
+        is_tex = str(entry.get("type") or "").strip() in texture_types
+        if leaf == exact_leaf:
+            if is_tex:
+                return name
+            if exact_non_tex is None:
+                exact_non_tex = name
+        elif not leaf.endswith(base_heads.ACCESSORY_COLOR_SUFFIXES):
+            if is_tex and fallback_tex is None:
+                fallback_tex = name
+            elif not is_tex and fallback_non_tex is None:
+                fallback_non_tex = name
+    return exact_non_tex or fallback_tex or fallback_non_tex
+
+
 def _validate_duplicate(result: Any, asset_name: str) -> dict:
     """Check U1's JSON contract: `{ok, source, new_asset, folder, resources, brt_updated}`.
 
@@ -183,11 +214,7 @@ def _validate_duplicate(result: Any, asset_name: str) -> dict:
         for entry in raw_resources
         if isinstance(entry, Mapping)
     ]
-    colour = next(
-        (entry["name"] for entry in resources
-         if isinstance(entry.get("name"), str) and entry["name"].lower().endswith("_color")),
-        None,
-    )
+    colour = _select_color_resource(resources, new_asset)
     if not colour:
         names = ", ".join(str(entry.get("name")) for entry in resources) or "none"
         raise FacescanError(
@@ -195,6 +222,100 @@ def _validate_duplicate(result: Any, asset_name: str) -> dict:
             "there is no texture to import the painted face over"
         )
     return {"new_asset": new_asset, "folder": folder, "resources": resources, "color_resource": colour}
+
+
+# --- library & match ------------------------------------------------------------------------------
+
+def library_heads(
+    *,
+    limit: int | None = None,
+    refresh: bool = False,
+    out_dir: Path | str | None = None,
+    patterns: Sequence[str] | None = None,
+    harness: Callable[[list[str]], dict] | None = None,
+) -> dict:
+    """Build or refresh the base-head library index and return a CLI summary."""
+    target = _resolve(out_dir, data_dir() / "base_heads")
+    search = tuple(str(p) for p in patterns) if patterns else base_heads.DEFAULT_PATTERNS
+    result = base_heads.build_library(
+        target,
+        limit=limit,
+        refresh=refresh,
+        harness=harness,
+        patterns=search,
+    )
+    return {"command": "library", "ok": True, **result}
+
+
+def match_cohort(
+    cohort_path: Path | str,
+    *,
+    library: Path | str | None = None,
+    out: Path | str | None = None,
+    no_embed: bool = False,
+    embed: Callable[[Path], Any] | None = None,
+) -> dict:
+    """Choose base heads for a cohort via `plan_matches` and write the updated cohort JSON."""
+    from headshots.facescan import match as match_lib  # noqa: PLC0415 - keeps CLI startup light
+
+    cohort_file = Path(cohort_path)
+    cohort = cohort_lib.load_cohort(cohort_file)
+    raw_cohort = json.loads(cohort_file.read_text(encoding="utf-8"))
+
+    library_dir = _resolve(library, data_dir() / "base_heads")
+    index = base_heads.load_index(library_dir)
+
+    warnings: list[str] = []
+    embed_fn = None if no_embed else embed
+    if embed_fn is None and not no_embed:
+        try:
+            embed_fn = match_lib.insightface_embedder()
+        except Exception as exc:  # optional heavy stack or missing model cache
+            warnings.append(f"insightface embedder unavailable ({exc}); matching by tone + hair only")
+            embed_fn = None
+
+    def picker(player: dict, headshot: Path, lib_index: Any) -> dict:
+        return match_lib.choose_base(player, headshot, lib_index, embed=embed_fn)
+
+    planned = cohort_lib.plan_matches(cohort, index, choose=picker)
+
+    target = Path(out) if out else cohort_file
+    relocated = target.resolve().parent != cohort_file.resolve().parent
+    for raw_player, planned_player in zip(raw_cohort["players"], planned["players"]):
+        raw_player["base_asset"] = planned_player["base_asset"]
+        raw_player["asset_name"] = planned_player["asset_name"]
+        if "match" in planned_player:
+            raw_player["match"] = planned_player["match"]
+        if relocated and raw_player.get("headshot"):
+            raw_hs = Path(str(raw_player["headshot"]))
+            if not raw_hs.is_absolute() and not (target.parent / raw_hs).exists():
+                raw_player["headshot"] = planned_player["headshot"]
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(raw_cohort, indent=2) + "\n", encoding="utf-8")
+
+    return {
+        "command": "match",
+        "ok": True,
+        "cohort": str(cohort_file),
+        "out": str(target),
+        "save": cohort["save"],
+        "library": str(library_dir),
+        "embed": embed_fn is not None,
+        "count": len(planned["players"]),
+        "matched": len(planned["players"]),
+        "warnings": warnings,
+        "players": [
+            {
+                "player_id": player.get("player_id"),
+                "name": player.get("name"),
+                "asset_name": player.get("asset_name"),
+                "base_asset": player.get("base_asset"),
+                "score": (player.get("match") or {}).get("score"),
+            }
+            for player in planned["players"]
+        ],
+    }
 
 
 # --- paint ----------------------------------------------------------------------------------------
@@ -654,6 +775,46 @@ def _read_qa_rows(path: Path) -> dict[str, dict]:
     return rows
 
 
+SCREENSHOT_EXTS = (".png", ".jpg", ".webp")
+
+
+def _arcface_cosine(headshot: Path, screenshot: Path) -> float | None:
+    """Lazy InsightFace `buffalo_l` ArcFace cosine between `headshot` and `screenshot`."""
+    from headshots.facescan import match as match_lib  # noqa: PLC0415 - heavy optional stack
+
+    return match_lib.arcface_cosine(headshot, screenshot)
+
+
+def _find_screenshot(
+    player: Mapping[str, Any],
+    asset: str,
+    in_game: Path | None,
+    cohort_dir: Path,
+) -> str:
+    """Locate an in-game screenshot from `player['screenshot']` or `in_game/<id|asset>.{png,jpg,webp}`."""
+    if not in_game:
+        return ""
+    explicit = player.get("screenshot")
+    if isinstance(explicit, str) and explicit.strip():
+        raw = Path(explicit.strip())
+        candidates = [raw] if raw.is_absolute() else [in_game / raw, cohort_dir / raw]
+        for candidate in candidates:
+            if candidate.is_file():
+                return str(candidate)
+    pgid = cohort_lib.player_pgid(player)
+    player_id = player.get("player_id")
+    stems: list[str] = []
+    for stem in (str(pgid), asset, str(player_id)):
+        if stem and stem not in stems:
+            stems.append(stem)
+    for stem in stems:
+        for ext in SCREENSHOT_EXTS:
+            candidate = in_game / f"{stem}{ext}"
+            if candidate.is_file():
+                return str(candidate)
+    return ""
+
+
 def check_cohort(
     cohort_path: Path | str,
     *,
@@ -661,18 +822,20 @@ def check_cohort(
     qa_path: Path | str | None = None,
     manifest_path: Path | str | None = None,
     out: Path | str | None = None,
-    threshold: float = COSINE_FLOOR,
+    threshold: float = COSINE_PASS_THRESHOLD,
+    scorer: Callable[[Path, Path], float | None] | None = None,
 ) -> dict:
     """Score the pilot's screenshots into `qa.csv` and list who is still owed one.
 
-    A player is `OK` when an in-game PNG exists and a `qa.csv` cosine is at or above
-    `threshold`, `FAILED` when the cosine collapsed (or his build failed), and `OWED` when the
-    screenshot or the cosine is still missing. With no `--in-game` directory every player is
-    `OWED` with an empty screenshot cell: that CSV *is* the list of screenshots still owed. The
-    `failed` column is `yes` only for a measured failure, so "not checked yet" never reads as
-    "looked bad".
+    A player is `OK` when an in-game screenshot exists and a `qa.csv` or live-scored ArcFace
+    cosine is at or above `threshold`, `FAILED` when the cosine collapsed (or his build failed),
+    and `OWED` when the screenshot or the cosine is still missing (including when no face is
+    detected). With no `--in-game` directory every player is `OWED` with an empty screenshot
+    cell: that CSV *is* the list of screenshots still owed. The `failed` column is `yes` only
+    for a measured failure, so "not checked yet" never reads as "looked bad".
     """
     cohort = cohort_lib.load_cohort(cohort_path)
+    cohort_dir = Path(cohort_path).parent
     work = cohort_work_dir(cohort_path)
     manifest_path = _resolve(manifest_path, work / BASE_MANIFEST_NAME)
     out = _resolve(out, work / "qa.csv")
@@ -690,14 +853,10 @@ def check_cohort(
         earlier = prior.get(player_id) or {}
         asset = cohort_lib.player_asset_name(player)
         base = player.get("base_asset") or earlier.get("base_asset") or ""
-        screenshot = ""
-        if in_game:
-            for candidate in (in_game / f"{player_id}.png", in_game / f"{asset}.png"):
-                if candidate.is_file():
-                    screenshot = str(candidate)
-                    break
+        screenshot = _find_screenshot(player, asset, in_game, cohort_dir)
 
         cosine: float | None = None
+        status = ""
         note = ""
         if "ok" in earlier and not earlier.get("ok"):
             status = "FAILED"
@@ -706,25 +865,41 @@ def check_cohort(
             status = "OWED"
             note = "owed: no in-game screenshot"
         else:
-            qa = qa_rows.get(str(player_id)) or qa_rows.get(str(player.get("name") or "").lower())
-            if qa is None:
-                status = "OWED"
-                note = "owed: no qa.csv row for this player"
-            else:
+            pgid = cohort_lib.player_pgid(player)
+            qa = (
+                qa_rows.get(str(player_id))
+                or qa_rows.get(str(pgid))
+                or qa_rows.get(str(player.get("name") or "").lower())
+            )
+            if qa is not None:
                 raw_cosine = qa.get("cosine") or qa.get("arcface_cosine") or qa.get("score")
                 try:
                     cosine = float(raw_cosine)
                 except (TypeError, ValueError):
                     cosine = None
-                if cosine is None:
-                    status = "OWED"
-                    note = "owed: qa.csv row has no cosine"
-                elif cosine < float(threshold):
+
+            if cosine is None and in_game is not None:
+                headshot_path = Path(str(player.get("headshot") or ""))
+                screenshot_path = Path(screenshot)
+                if headshot_path.is_file() and screenshot_path.is_file():
+                    score_fn = scorer or _arcface_cosine
+                    scored = score_fn(headshot_path, screenshot_path)
+                    if scored is not None:
+                        cosine = float(scored)
+                    else:
+                        status = "OWED"
+                        note = "owed: no face detected for cosine scoring"
+
+            if cosine is not None:
+                if cosine < float(threshold):
                     status = "FAILED"
                     note = f"cosine {cosine:.3f} below the {float(threshold):.2f} floor"
                 else:
                     status = "OK"
                     note = f"cosine {cosine:.3f}"
+            elif not status:
+                status = "OWED"
+                note = "owed: no qa.csv row for this player" if qa is None else "owed: qa.csv row has no cosine"
 
         rows.append({
             "player_id": player_id,
@@ -989,6 +1164,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
+    library_p = sub.add_parser("library", help="export base heads into the local library (PC)")
+    library_p.add_argument("--limit", type=int, help="limit the number of heads exported")
+    library_p.add_argument("--refresh", action="store_true", help="re-export existing PNGs")
+    library_p.add_argument("--out-dir", help="base-head library folder (default data/facescan/base_heads)")
+    library_p.add_argument("--pattern", action="extend", nargs="+", dest="patterns",
+                           help="res search pattern(s) (default playerhead, content/characters/player/players/)")
+
+    match_p = sub.add_parser("match", help="choose base_asset per player and update cohort JSON (offline)")
+    match_p.add_argument("--cohort", required=True)
+    match_p.add_argument("--library", help="base-head library folder (default data/facescan/base_heads)")
+    match_p.add_argument("--json", dest="out", help="write updated cohort JSON here instead of overwriting --cohort")
+    match_p.add_argument("--no-embed", action="store_true", help="match by tone + hair only (skip ArcFace)")
+
     paint = sub.add_parser("paint", help="paint the cohort's textures (offline)")
     paint.add_argument("--cohort", required=True)
     paint.add_argument("--limit", type=int, help="paint only the first N players")
@@ -1046,7 +1234,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     try:
-        if args.cmd == "paint":
+        if args.cmd == "library":
+            summary = library_heads(limit=args.limit, refresh=args.refresh, out_dir=args.out_dir,
+                                    patterns=args.patterns)
+        elif args.cmd == "match":
+            summary = match_cohort(args.cohort, library=args.library, out=args.out,
+                                   no_embed=args.no_embed)
+        elif args.cmd == "paint":
             summary = paint_cohort(args.cohort, out_dir=args.out_dir, library=args.library,
                                    manifest_path=args.manifest, limit=args.limit, out_size=args.size)
         elif args.cmd == "build":

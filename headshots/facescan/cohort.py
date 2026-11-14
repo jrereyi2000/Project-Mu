@@ -192,15 +192,18 @@ def load_cohort(path: Path | str) -> dict:
         else:
             pgid = None
 
-        row = {
+        row = dict(entry)
+        row.update({
             "player_id": player_id,
             "name": name.strip(),
             "headshot": str(headshot_path),
             "base_asset": _optional_text(entry, "base_asset", where),
             "asset_name": _optional_text(entry, "asset_name", where),
-        }
+        })
         if pgid is not None:
             row["pgid"] = pgid
+        else:
+            row.pop("pgid", None)
         effective_pgid = player_pgid(row)
         if effective_pgid in seen_pgid:
             raise CohortError(
