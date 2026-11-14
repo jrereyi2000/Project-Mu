@@ -26,7 +26,6 @@ PIDFILE="$DIR/server.pid"
 LOG="$DIR/server.log"
 PY="$ROOT/.venv/bin/python"
 export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"   # run from any cwd (audit F3)
-DSN="host=localhost dbname=$DB user=postgres password=postgres"
 USER_TEAM=CAR
 
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; }
@@ -36,6 +35,10 @@ case "$DB" in
   mu_scratch_*) ;;
   *) echo "refusing to work on database '$DB' (must be mu_scratch_*)" >&2; exit 2 ;;
 esac
+if [[ ! "$DB" =~ ^[a-zA-Z0-9_]+$ ]]; then
+  echo "refusing to work on database '$DB' (must match ^[a-zA-Z0-9_]+$)" >&2
+  exit 2
+fi
 case "$SOURCE_DB" in
   mu_scratch_*|postgres|template*) echo "refusing to copy from '$SOURCE_DB'" >&2; exit 2 ;;
 esac
@@ -53,12 +56,12 @@ esac
 # reads; a registry under another checkout or MU_SCRATCH_DIR is scratch by construction, and this
 # script cannot know about it (M-0952 item 3c).
 LIVE_REGISTRY="$ROOT/data/franchises.json"
-if [ -e "$LIVE_REGISTRY" ] && [ "$(readlink -f "$REGISTRY")" = "$(readlink -f "$LIVE_REGISTRY")" ]; then
+if [ "$(readlink -m "$REGISTRY")" = "$(readlink -m "$LIVE_REGISTRY")" ]; then
   echo "refusing to write the live franchise registry ($LIVE_REGISTRY); set MU_SCRATCH_DIR elsewhere" >&2
   exit 2
 fi
 
-psql_t() { docker exec -i "$PG" psql -U postgres -d "${2:-postgres}" -tAc "$1"; }
+psql_t() { docker exec -i "$PG" psql -v ON_ERROR_STOP=1 -U postgres -d "${2:-postgres}" -tAc "$1"; }
 db_exists() { [ "$(psql_t "select 1 from pg_database where datname = '$DB'")" = "1" ]; }
 # `|| true` on both lines: under `set -o pipefail` a bare grep with no match would abort every caller (audit F1).
 listening_pid() { ss -ltnp 2>/dev/null | grep ":$PORT " | sed -n 's/.*pid=\([0-9]*\).*/\1/p' | head -1 || true; }
@@ -84,8 +87,8 @@ owns_listener() {
 stop_server() {
   local pid; pid=$(server_pid || true)
   if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-    if [ ! -f "$PIDFILE" ] && ! owns_listener "$pid"; then
-      echo "refusing to stop pid $pid on :$PORT: it is not this scratch server (no $PIDFILE)" >&2
+    if ! owns_listener "$pid"; then
+      echo "refusing to stop pid $pid on :$PORT: it is not this scratch server" >&2
       return 1
     fi
     kill "$pid" 2>/dev/null || true
@@ -101,9 +104,18 @@ stop_server() {
 
 copy_db() {
   echo "copying $SOURCE_DB -> $DB (pg_dump | psql, no CREATE DATABASE ... TEMPLATE)"
-  db_exists || psql_t "create database $DB" >/dev/null
-  docker exec "$PG" pg_dump -U postgres -d "$SOURCE_DB" \
-    | docker exec -i "$PG" psql -q -v ON_ERROR_STOP=1 -U postgres -d "$DB" >/dev/null
+  local created=0
+  if ! db_exists; then
+    psql_t "create database $DB" >/dev/null
+    created=1
+  fi
+  if ! docker exec "$PG" pg_dump -U postgres -d "$SOURCE_DB" \
+    | docker exec -i "$PG" psql -q -v ON_ERROR_STOP=1 -U postgres -d "$DB" >/dev/null; then
+    if [ "$created" -eq 1 ]; then
+      psql_t "drop database if exists $DB with (force)" >/dev/null || true
+    fi
+    return 1
+  fi
   local tables version
   tables=$(psql_t "select count(*) from information_schema.tables where table_schema='public'" "$DB")
   version=$(psql_t "select version from schema_migrations order by version desc limit 1" "$DB")
@@ -152,12 +164,13 @@ start_server() {
     fi
     sleep 0.5
   done
+  rm -f "$PIDFILE"
   echo ":$PORT did not come up; last log lines:" >&2
   tail -20 "$LOG" >&2
   return 1
 }
 
-json_field() { "$PY" -c "import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1"; }
+json_field() { "$PY" -c "import json,sys; d=json.load(sys.stdin); print(d.get(sys.argv[1]))" "$1"; }
 
 show_status() {
   echo "db:       $(db_exists && echo "$DB (present)" || echo "$DB (missing)")"
@@ -165,8 +178,8 @@ show_status() {
   echo "server:   $(server_up && echo "http://127.0.0.1:$PORT (pid $(server_pid))" || echo 'not running')"
   server_up || return 0
   local car chi inbox_car inbox_chi
-  car=$(curl -fsS "http://127.0.0.1:$PORT/api/franchise/$USER_TEAM/overview" | json_field "d.get('user_controlled')")
-  chi=$(curl -fsS "http://127.0.0.1:$PORT/api/franchise/CHI/overview" | json_field "d.get('user_controlled')")
+  car=$(curl -fsS "http://127.0.0.1:$PORT/api/franchise/$USER_TEAM/overview" | json_field "user_controlled")
+  chi=$(curl -fsS "http://127.0.0.1:$PORT/api/franchise/CHI/overview" | json_field "user_controlled")
   inbox_car=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/franchise/$USER_TEAM/inbox")
   inbox_chi=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/franchise/CHI/inbox")
   echo "check:    $USER_TEAM user_controlled=$car, CHI user_controlled=$chi, $USER_TEAM inbox=$inbox_car, CHI inbox=$inbox_chi"
@@ -191,7 +204,7 @@ print(json.dumps({"role": os.environ["ROLE"], "persona_id": c[0]["persona_id"]})
     *error*) echo "take-control: $body" >&2; return 1 ;;
   esac
   echo -n "take-control POST /api/franchise/$USER_TEAM/inbox/actors $body -> "
-  curl -s -w ' [%{http_code}]\n' -X POST "http://127.0.0.1:$PORT/api/franchise/$USER_TEAM/inbox/actors" \
+  curl -fsS -w ' [%{http_code}]\n' -X POST "http://127.0.0.1:$PORT/api/franchise/$USER_TEAM/inbox/actors" \
     -H 'Content-Type: application/json' -d "$body"
   echo "actors now: $(curl -fsS "http://127.0.0.1:$PORT/api/franchise/$USER_TEAM/inbox/actors")"
 }

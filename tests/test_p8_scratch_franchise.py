@@ -6,7 +6,14 @@ dropped or created, and no server is started.
 """
 from __future__ import annotations
 
+import http.server
+import json
+import os
+import socket
 import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -81,3 +88,81 @@ def test_a_real_database_override_is_refused(tmp_path: Path) -> None:
         assert result.returncode == 2, name
         assert "must be mu_scratch_*" in result.stderr
         assert not marker.exists()
+
+
+def test_invalid_mu_scratch_db_identifier_is_refused(tmp_path: Path) -> None:
+    result, marker = _run(tmp_path, "help", MU_SCRATCH_DB="mu_scratch_bad-name")
+
+    assert result.returncode == 2
+    assert "must match" in result.stderr
+    assert not marker.exists()
+
+
+def test_down_refuses_unrelated_listener_even_with_stale_pidfile(tmp_path: Path) -> None:
+    """F1: stale $PIDFILE + unrelated listener on :$PORT must refuse and leave listener alive."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+
+    proc = subprocess.Popen(
+        [sys.executable, "-c",
+         f"import socket, time; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); "
+         f"s.bind(('127.0.0.1', {port})); s.listen(1); time.sleep(30)"],
+    )
+    try:
+        # Wait until the listener is bound
+        for _ in range(40):
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.1):
+                    break
+            except OSError:
+                time.sleep(0.05)
+
+        scratch_dir = tmp_path / "scratch"
+        scratch_dir.mkdir(parents=True, exist_ok=True)
+        (scratch_dir / "server.pid").write_text("999999\n", encoding="utf-8")
+
+        result, _ = _run(tmp_path, "down", MU_SCRATCH_PORT=str(port))
+
+        assert result.returncode != 0
+        assert "not this scratch server" in result.stderr
+        assert proc.poll() is None, "unrelated listener was killed"
+    finally:
+        proc.terminate()
+        proc.wait(timeout=5)
+
+
+def test_take_control_fails_on_http_error(tmp_path: Path) -> None:
+    """F3: take-control must exit non-zero when POST /inbox/actors returns 403/500."""
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path.endswith("/overview"):
+                body = json.dumps({"user_controlled": True}).encode()
+            else:
+                body = json.dumps({"controlled": None, "candidates": [{"role": "GM", "persona_id": 1}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            self.send_response(403)
+            self.end_headers()
+            self.wfile.write(b'{"detail":"forbidden"}')
+
+        def log_message(self, *args):
+            pass
+
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = httpd.server_address[1]
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        # Stub ps/ss/kill? No, server_up checks server_pid -> listening_pid -> ss -ltnp.
+        # Since httpd runs in our own process, ss -ltnp sees our PID; we also need owns_listener
+        # not to block server_up (server_up doesn't call owns_listener, only stop_server does).
+        result, _ = _run(tmp_path, "take-control", "GM", MU_SCRATCH_PORT=str(port))
+        assert result.returncode != 0
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
