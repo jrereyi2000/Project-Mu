@@ -1230,3 +1230,126 @@ def test_r5_cumulative_by_the_end_of_and_through_are_running_totals():
     assert press_facts.check_line("We had 23 points by the end of the third quarter.", sheet, "Matt LaFleur") == []
     assert press_facts.check_line("We had 23 points through the third quarter.", sheet, "Matt LaFleur") == []
 
+
+
+def test_p1_period_scores_match_exact_period_in_sentence():
+    sheet = real_game22_sheet()
+    for line in (
+        "We won the third quarter 7-0.",
+        "It was 16-9 at the break.",
+        "We led 23-9 going into the fourth.",
+        "We went into the half up 16-9.",
+        "We went into the locker room up 16-9.",
+        "We led 16-9 at the half.",
+        "We led 23-9 after three.",
+    ):
+        assert press_facts.check_line(line, sheet, "Matt LaFleur") == [], line
+    assert press_facts.check_line("We won the fourth quarter 13-7.", sheet, "Aaron Glenn") == []
+
+    for bad in (
+        "We led 23-9 at the half.",
+        "We were up 7-6 at halftime.",
+        "We won 23-9. At the half it was close.",
+        "We won 23-9, and the second half was tough.",
+    ):
+        issues = press_facts.check_line(bad, sheet, "Matt LaFleur")
+        assert kinds(issues) == ["NUMBER"], bad
+        assert issues[0]["recorded"] == "GB 30-22 NYJ", bad
+
+
+def test_p2_bare_we_us_does_not_flip_they_to_speaker_team():
+    sheet = real_game22_sheet()
+    for line in (
+        "We played hard. They had 128 rushing yards.",
+        "We couldn't stop them early. They had 128 rushing yards.",
+        "We expected pressure and they had 3 sacks.",
+    ):
+        assert press_facts.check_line(line, sheet, "Matt LaFleur") == [], line
+    for line in (
+        "They beat us. They had 118 rushing yards.",
+        "We knew they would run. They had 118 rushing yards.",
+    ):
+        assert press_facts.check_line(line, sheet, "Aaron Glenn") == [], line
+
+    for bad, spk, rec in (
+        ("We played hard. They had 118 rushing yards.", "Matt LaFleur", 128),
+        ("They beat us. They had 128 rushing yards.", "Aaron Glenn", 118),
+    ):
+        issues = press_facts.check_line(bad, sheet, spk)
+        assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == rec, bad
+
+
+def _car_atl_wk2_sheet(mem):
+    return {
+        "game": {"week": 2},
+        "teams": [
+            {
+                "abbr": "CAR",
+                "name": "Carolina Panthers",
+                "coach": {"name": "Dave Canales"},
+                "players": [{"name": "Bryce Young", "rush_yards": 42}],
+                "line": {"rush_yards": 95},
+            },
+            {
+                "abbr": "ATL",
+                "name": "Atlanta Falcons",
+                "coach": {"name": "Raheem Morris"},
+                "players": [],
+                "line": {"rush_yards": 110},
+            },
+        ],
+        "numbers": [
+            ["rush_yards", "CAR", 95],
+            ["rush_yards", "ATL", 110],
+            ["rush_yards", "Bryce Young", 42],
+        ],
+        "memory": {"quotes": [{"text": mem}]},
+    }
+
+
+def test_p3_memory_subject_ignores_object_us_quotes_and_far_clauses():
+    mem_base = "We're 1-0 and Bryce Young ran for 138 yards."
+    for mem in (
+        "They ran all over us for 138 yards in the opener.",
+        "Saquon Barkley had a big day against us, 138 rushing yards.",
+        "Our defense gave up 138 rushing yards.",
+        "Bryce Young was sacked twice and they still ran for 138 yards.",
+        "We knew Bryce Young would be under pressure, and we ran for 138 yards.",
+        "Their coach told me, 'we ran for 138 yards and we'll do it again.'",
+        "Bryce Young went down early, so Andy Dalton came in and ran for 138 yards.",
+    ):
+        s = _car_atl_wk2_sheet(mem)
+        issues = press_facts.check_line("Last week I said we ran for 138 yards.", s, "Dave Canales")
+        assert kinds(issues) == ["NUMBER"], mem
+
+    s_coord = _car_atl_wk2_sheet("Bryce Young threw for 300 and ran for 138 yards.")
+    assert press_facts.check_line("Last week I said Bryce Young ran for 138 yards.", s_coord, "Dave Canales") == []
+    s_base = _car_atl_wk2_sheet(mem_base)
+    assert press_facts.check_line("Last week I said Bryce Young ran for 138 yards.", s_base, "Dave Canales") == []
+
+
+def test_p4_p5_week_past_and_leading_punct_abbrev():
+    sheet = _car_atl_wk2_sheet("We're 1-0 and Bryce Young ran for 138 yards.")
+    for bad in (
+        "As I said after week 3, Bryce Young ran for 138 yards.",
+        "Like I said in week two, Bryce Young ran for 138 yards.",
+    ):
+        assert kinds(press_facts.check_line(bad, sheet, "Dave Canales")) == ["NUMBER"], bad
+    assert press_facts.check_line("As I said after week 1, Bryce Young ran for 138 yards.", sheet, "Dave Canales") == []
+    assert press_facts.check_line(
+        "Like I said last week (vs. the Saints), Bryce Young ran for 138 yards.", sheet, "Dave Canales"
+    ) == []
+
+
+def test_p6_p7_leading_cumulative_period_and_decimal_sacks():
+    sheet = real_game22_sheet()
+    for line in (
+        "By the end of the third quarter, we had 23 points.",
+        "Through three quarters we had 23 points.",
+        "We had 16 points at the half.",
+    ):
+        assert press_facts.check_line(line, sheet, "Matt LaFleur") == [], line
+    issues = press_facts.check_line("By the end of the third quarter, we had 7 points.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 23
+
+    assert press_facts.check_line("Honestly, he had 1.5 sacks.", sheet, "Matt LaFleur") == []

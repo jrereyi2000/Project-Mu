@@ -985,6 +985,7 @@ class _CheckContext:
 
     @classmethod
     def _is_abbrev(cls, token):
+        token = token.lstrip("(\"'“‘[")
         stripped = token.rstrip(".")
         return bool(re.fullmatch(r"(?:[A-Z]\.){1,3}", token) or cls._LOW_ABBREV_RE.match(stripped) or (
             len(stripped) <= 3 and stripped[:1].isupper() and any(c.islower() for c in stripped)))
@@ -1110,17 +1111,20 @@ class _CheckContext:
             team_subj = self._last_team_in(text, prev_sent_start, sent_start)
         if team_subj is not None:
             return team_subj
-        # R2: a first-person group antecedent ("my/our <group>", "we/us", or "the <group>") makes a coach's
-        # "they/them" mean his own unit, not tonight's opponent.
+        # R2: a first-person group antecedent ("my/our/the <group>") makes a coach's "they/them" mean his own
+        # unit, not tonight's opponent — unless a pronoun (them/they/us/we) intervenes.
         spk_team = self._speaker_team()
         if spk_team:
             seg = text[sent_start:pron_start]
             if prev_sent_start is not None:
                 seg = text[prev_sent_start:pron_start]
-            if re.search(r"\b(?:my|our)\s+(?:offense|defense|line|team|guys|unit|group)\b", seg, re.I) or \
-                    re.search(r"\b(?:we|us)\b", seg, re.I) or \
-                    re.search(r"\bthe\s+(?:offense|defense|line|team|guys|unit|group)\b", seg, re.I):
-                return {"kind": "team", "team": spk_team}
+            group_matches = list(re.finditer(
+                r"\b(?:my|our|the)\s+(?:offense|defense|line|team|guys|unit|group|d-line|o-line|secondary|front)\b",
+                seg, re.I))
+            if group_matches:
+                between = seg[group_matches[-1].end():]
+                if not re.search(r"\b(?:them|they|us|we)\b", between, re.I):
+                    return {"kind": "team", "team": spk_team}
         if spk_team and len(self.teams) == 2:
             opp = [t for t in self.teams if t is not spk_team]
             if len(opp) == 1:
@@ -1144,27 +1148,52 @@ class _CheckContext:
                     return {"kind": "unresolved", "pronoun": "they"}
         return subject
 
+    _CLAUSE_BOUNDARY_RE = re.compile(r"[;,]|\b(?:and|but|so)\b", re.I)
+    _COORD_STAT_VERB_RE = re.compile(
+        r"^\s*(?:ran|rushed|threw|passed|had|caught|scored|posted|tallied|finished|averaged|went|completed)\b", re.I)
+    _CONCESSIVE_OUR_RE = re.compile(
+        r"^\s+[a-z0-9'-]+\s+(?:gave\s+up|allowed|surrendered)\b", re.I)
+
     def _resolve_memory_subject(self, text, pos):
         """Resolve a stat's subject for a memory quote (COUNTERPART_MEMORY_PLAN §5 U3, audit-c1 N8).
 
         A memory quote is the same coach's own earlier words, so it can only be checked against a subject the
-        quote itself names: an explicit person or team (with a window wide enough for a coordinated verb, so
-        "Bryce Young threw for 300 and ran for 138" keys Bryce Young), or a first-person subject pronoun
-        ("we"/"our <noun>"), which is that coach's own team. It never uses the opponent or default-team
-        fallbacks, because a quote from an earlier week's "they" is that week's opponent, not tonight's."""
+        quote itself names: an explicit person or team in the same clause (with a window wide enough for a
+        coordinated verb, so "Bryce Young threw for 300 and ran for 138" keys Bryce Young), or a first-person
+        subject pronoun ("we"/"our <noun>" with a non-concessive verb), which is that coach's own team. It
+        never uses the opponent or default-team fallbacks, because a quote from an earlier week's "they" is
+        that week's opponent, not tonight's."""
+        sent_start = self._sentence_start(text, pos)
+        # Mask quoted spans in the sentence so pronouns inside quotes ("'we ran for 138'") are ignored.
+        sent_slice = text[sent_start:pos]
+        unquoted = re.sub(r"(?<!\w)'[^']*(?:'(?!\w)|$)|\"[^\"]*(?:\"|$)", lambda m: " " * len(m.group(0)), sent_slice)
+        # Find the start of the current clause (ignoring `and <stat_verb>` for coordinated predicates).
+        clause_start = sent_start
+        for bm in self._CLAUSE_BOUNDARY_RE.finditer(unquoted):
+            if bm.group(0).lower() == "and" and self._COORD_STAT_VERB_RE.match(unquoted[bm.end():]):
+                continue
+            clause_start = sent_start + bm.end()
+        clause_rel_start = clause_start - sent_start
+        clause_unquoted = unquoted[clause_rel_start:]
+
+        pronouns = list(self._PRONOUN_RE.finditer(clause_unquoted))
         subject = self._subject_before(text, pos, window=12)
         if subject is not None:
-            return subject
-        sent_start = self._sentence_start(text, pos)
-        pronouns = list(self._PRONOUN_RE.finditer(text, sent_start, pos))
+            # Verify no clause boundary or pronoun lies between the explicit subject and pos.
+            # _subject_before searches backwards from pos within sent_start; if there's a pronoun in
+            # clause_unquoted, or if the subject was before clause_start, reject it.
+            if not pronouns and (clause_start == sent_start or self._subject_before(
+                    text[clause_start:pos], pos - clause_start, window=12) is not None):
+                return subject
         if not pronouns:
             return None
-        pron = pronouns[-1].group(1).lower()
-        if pron in ("we", "us", "our", "ours", "ourselves"):
+        last_pron = pronouns[-1]
+        pron = last_pron.group(1).lower()
+        if pron == "we" or (pron == "our" and not self._CONCESSIVE_OUR_RE.match(clause_unquoted[last_pron.end():])):
             team = self._default_team()
             return {"kind": "team", "team": team} if team else None
         if pron in ("he", "him", "his", "himself"):
-            pron_start = pronouns[-1].start()
+            pron_start = clause_start + last_pron.start()
             person = self._last_person_in(text, sent_start, pron_start, kinds={"player"})
             if person is None:
                 prev_end = sent_start
@@ -1174,8 +1203,7 @@ class _CheckContext:
                     person = self._last_person_in(text, self._sentence_start(text, prev_end), sent_start,
                                                   kinds={"player"})
             return person
-        # they/them/their — an earlier week's opponent or the coach's own unit; ambiguous for memory, do not
-        # store (never use the tonight-opponent or default-team fallbacks).
+        # they/them/their, object us, or concessive our — ambiguous or opponent; do not store.
         return None
 
     def _speaker_team(self):
@@ -1256,7 +1284,14 @@ class _CheckContext:
         r"|\b(?:(?:as|like)\s+)?i(?:['’]d\s+(?:said|told)|\s+(?:said|told|mentioned|was asked|had said|had told))"
         r"(?:\s+(?:to\s+)?(?:you(?:\s+guys)?|him|her|them|everyone|everybody|reporters|folks|the\s+(?:room|media|press)))?"
         r"(?=\s+(?:last\b|in week\b|after\s+(?:(?:the\s+)?(?:opener|season|presser)|last\b|week\s*\d+)))", re.I)
-    _WEEK_PAST = re.compile(r"\bin week (\d+)\b", re.I)
+    _WEEK_WORDS = {
+        "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+        "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+        "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
+    }
+    _WEEK_PAST = re.compile(
+        r"\b(?:in|after|since|from)\s+week\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|"
+        r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen)\b", re.I)
     _PRESENT_DAY = re.compile(
         r"\b(?:tonight|today|this (?:week|game|afternoon|evening|season|one)|right now|so far)\b", re.I)
 
@@ -1301,7 +1336,10 @@ class _CheckContext:
             return False
         raw_week = self.game.get("week")
         current_week = raw_week if isinstance(raw_week, int) and not isinstance(raw_week, bool) else None
-        week_nums = [int(m.group(1)) for m in self._WEEK_PAST.finditer(window)]
+        week_nums = [
+            int(m.group(1)) if m.group(1).isdigit() else self._WEEK_WORDS[m.group(1).lower()]
+            for m in self._WEEK_PAST.finditer(window)
+        ]
         # An "in week N" for the current or a future week is never a memory callback: only a strictly earlier
         # week reads as past (audit-c1 N5).
         if current_week is not None and any(n >= current_week for n in week_nums):
@@ -1313,7 +1351,7 @@ class _CheckContext:
     # -- scores ----------------------------------------------------------------------------------------------
     def check_scores(self, text):
         out = []
-        final_pairs, partial_pairs = self._recorded_scores()
+        final_pairs, partial_by_period = self._recorded_scores()
         for m in re.finditer(r"\b(\d{1,3})\s*(?:-|–|—|to)\s*(\d{1,3})\b", text):
             a, b = int(m.group(1)), int(m.group(2))
             if a > 100 or b > 100:
@@ -1352,10 +1390,11 @@ class _CheckContext:
                 continue
             if (a, b) in final_pairs or (b, a) in final_pairs:
                 continue
-            if ((a, b) in partial_pairs or (b, a) in partial_pairs) and \
-                    self._score_period_cue(text, m.start(), m.end()):
-                # A half/quarter/3-quarter pair is a real period score only when the claim names that period
-                # ("we led 23-9 after three"), never a bare "we won 23-9" (audit-hydrogen R1).
+            period = self._score_period(text, m.start(), m.end())
+            if period and ((a, b) in partial_by_period.get(period, ()) or
+                           (b, a) in partial_by_period.get(period, ())):
+                # A half/quarter/3-quarter pair is a real period score only when the same sentence names that
+                # exact period ("we led 23-9 after three"), never a bare "we won 23-9" or a mismatched period.
                 continue
             # A pair no team has scored is still a record when a team on the sheet holds it, and a 2-0 cannot
             # be a football score. "get to 2-0" has no cue word, so it reaches here; third-person cues and
@@ -1365,21 +1404,33 @@ class _CheckContext:
             out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), self._score_text()))
         return out
 
-    _SCORE_PERIOD_CUE_RE = re.compile(
-        r"\b(?:after\s+(?:one|two|three|four|the\s+(?:first|second|third|fourth)|the\s+\w+\s+quarter)|"
-        r"at\s+(?:the\s+)?half(?:time)?|through\s+(?:three|four|the\s+third)|"
-        r"in\s+the\s+(?:first|second|third|fourth)\s+quarter|"
-        r"the\s+(?:second|first)\s+half)\b", re.I)
+    _SCORE_PERIOD_RULES = (
+        ("H1", re.compile(
+            r"\b(?:(?:at|into|going\s+into)\s+(?:the\s+)?half|halftime|the\s+break|intermission|"
+            r"the\s+locker\s+room|(?:first|1st)\s+half)\b", re.I)),
+        ("H2", re.compile(r"\b(?:second|2nd)\s+half\b", re.I)),
+        ("3Q", re.compile(
+            r"\b(?:(?:after|through)\s+three|going\s+into\s+the\s+fourth(?:\s+quarter)?|"
+            r"heading\s+into\s+the\s+fourth(?:\s+quarter)?)\b", re.I)),
+        ("Q1", re.compile(r"\b(?:(?:in|won|lost)\s+the\s+(?:first|1st)\s+quarter|after\s+one)\b", re.I)),
+        ("Q2", re.compile(r"\b(?:(?:in|won|lost)\s+the\s+(?:second|2nd)\s+quarter|after\s+two)\b", re.I)),
+        ("Q3", re.compile(r"\b(?:in|won|lost)\s+the\s+(?:third|3rd)\s+quarter\b", re.I)),
+        ("Q4", re.compile(r"\b(?:in|won|lost)\s+the\s+(?:fourth|4th)\s+quarter\b", re.I)),
+    )
 
-    def _score_period_cue(self, text, start, end):
-        """True when the claim's span is followed or preceded by a period cue (audit-hydrogen R1)."""
-        before = text[max(0, start - 50):start]
-        after = text[end:min(len(text), end + 50)]
-        return bool(self._SCORE_PERIOD_CUE_RE.search(before) or self._SCORE_PERIOD_CUE_RE.search(after))
+    def _score_period(self, text, start, end):
+        """Return the period key (H1, H2, Q1–Q4, 3Q) named in the same sentence as the score, or None."""
+        sent = text[self._sentence_start(text, start):self._sentence_end(text, end)]
+        for period, rx in self._SCORE_PERIOD_RULES:
+            if rx.search(sent):
+                return period
+        return None
 
     _PERIOD_RE = re.compile(
         r"\b(?:"
         r"(?P<half_ord>first|1st|second|2nd)\s+half|"
+        r"(?P<half_bare>half(?:time)?)|"
+        r"(?P<three_q>three\s+quarters)|"
         r"(?P<q_ord>first|1st|second|2nd|third|3rd|fourth|4th)\s+quarter|"
         r"q(?P<q_num>[1-4])"
         r")\b",
@@ -1391,14 +1442,17 @@ class _CheckContext:
     )
     _FOLLOW_PREFIX_RE = re.compile(
         r"^\s*(?:(?:right|early|late|alone|all|just|only|total)\s+)*"
-        r"(?:in|during|for|of|through|by(?:\s+the\s+end\s+of)?|at)\s+(?:the\s+)?",
+        r"(?:in|during|for|of|through|by(?:\s+the\s+end\s+of)?|at(?:\s+the\s+end\s+of)?)\s+(?:the\s+)?",
         re.I,
     )
     _OPEN_CLAUSE_SPLIT_RE = re.compile(
         r"[;:—]|\b(?:and|but|or|while|though|although|when|once)\b",
         re.I,
     )
-    _OPEN_PREFIX_RE = re.compile(r"^\s*(?:(?:in|during|for)\s+)?(?:the\s+)?", re.I)
+    _OPEN_PREFIX_RE = re.compile(
+        r"^\s*(?:(?:in|during|for|through|by(?:\s+the\s+end\s+of)?|at(?:\s+the\s+end\s+of)?)\s+)?(?:the\s+)?",
+        re.I,
+    )
 
     _CUMULATIVE_PREFIX_RE = re.compile(r"\b(?:through|by|at)\b", re.I)
 
@@ -1436,10 +1490,12 @@ class _CheckContext:
         if not m:
             return None
         half_ord = (m.group("half_ord") or "").lower()
-        if half_ord in ("first", "1st"):
+        if half_ord in ("first", "1st") or m.group("half_bare"):
             return sum(series[0:2])
         if half_ord in ("second", "2nd"):
             return sum(series[0:4]) if cumulative else sum(series[2:4])
+        if m.group("three_q"):
+            return sum(series[0:3])
         q_ord = (m.group("q_ord") or "").lower()
         q_num = m.group("q_num")
         q_map = {"first": 0, "1st": 0, "1": 0, "second": 1, "2nd": 1, "2": 1,
@@ -1450,8 +1506,8 @@ class _CheckContext:
         return sum(series[0:idx + 1]) if cumulative else series[idx]
 
     def _recorded_scores(self):
-        """(final_pairs, partial_pairs). The final score is always allowed; a half, quarter or 3-quarter pair
-        is allowed only when the claim names that period (audit-hydrogen R1)."""
+        """(final_pairs, partial_by_period). The final score is always allowed; a half, quarter or 3-quarter
+        pair is allowed only when the same sentence names that exact period (audit-hydrogen R1)."""
         scores = set()
         home = (self.game.get("home") or {}).get("abbr")
         away = (self.game.get("away") or {}).get("abbr")
@@ -1462,13 +1518,15 @@ class _CheckContext:
             scores.add((as_, hs))
         qs = self.game.get("quarter_scores") or {}
         series = [qs.get(home) or [], qs.get(away) or []]
-        partial = set()
+        partial = {}
         if all(len(s) >= 4 for s in series):
-            # Halves, each single quarter, and the 3-quarter sum.
-            for start, stop in ((0, 2), (2, 4), (0, 1), (1, 2), (2, 3), (3, 4), (0, 3)):
+            for key, start, stop in (
+                ("H1", 0, 2), ("H2", 2, 4),
+                ("Q1", 0, 1), ("Q2", 1, 2), ("Q3", 2, 3), ("Q4", 3, 4),
+                ("3Q", 0, 3),
+            ):
                 sums = [sum(s[start:stop]) for s in series]
-                partial.add((sums[0], sums[1]))
-                partial.add((sums[1], sums[0]))
+                partial[key] = {(sums[0], sums[1]), (sums[1], sums[0])}
         return scores, partial
 
     def _score_text(self):
@@ -1481,7 +1539,7 @@ class _CheckContext:
 
     # -- N <stat> --------------------------------------------------------------------------------------------
     STAT_RE = re.compile(
-        r"\b(\d{1,3})\s+(?:(?:straight|consecutive)\s+)?"
+        r"(?<![\d.])(\d{1,3})\s+(?:(?:straight|consecutive)\s+)?"
         r"(?:(?:receiving|rushing|passing|total|offensive|scrimmage)\s+)?"
         r"(yards?|touchdowns?|tds?|interceptions?|ints?|picks?|sacks?|turnovers?|giveaways?|takeaways?|"
         r"catches?|receptions?|carries?|carry|field\s+goals?|fgs?|points?|wins?|losses?)\b", re.I)
