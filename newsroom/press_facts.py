@@ -1210,12 +1210,21 @@ class _CheckContext:
                 continue
             if any(_norm(w) in NAME_STOPWORDS for w, _, _ in words):
                 continue
-            # A one-word place or team never forms a candidate of its own, so "Give Atlanta" used to be read as
-            # a name: any word the sheet already knows as a place makes the window a phrase, not a person (U5).
-            if any(_norm(w) in self.place_terms for w, _, _ in words):
-                continue
             if norm in self.known_names or norm in self.place_terms:
                 accepted.append((start, end))
+                continue
+            # A one-word place, team or person never forms a candidate of its own, so "Give Atlanta" and "Credit
+            # Bryce" used to read as names. If the candidate minus its first word is a known place or person, the
+            # window is a verb plus a name, not a name; "Bryce Zebulon" is still flagged because Zebulon is not
+            # known (U5).
+            if any(_norm(w) in self.place_terms for w, _, _ in words):
+                continue
+            rest = _norm(" ".join(w for w, _, _ in words[1:]))
+            last = _norm(words[-1][0])
+            if rest and (rest in self.place_terms or rest in self.known_names or rest in self.person_by_norm
+                         or rest in self.person_by_first or rest in self.person_by_last):
+                continue
+            if last in self.person_by_first or last in self.person_by_last or last in self.place_terms:
                 continue
             candidates.append((start, end, text[start:end]))
         # A known 3-word name also yields its 2-word sub-windows ("Amon-Ra St.", "St. Brown"), and a verb before a

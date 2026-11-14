@@ -655,3 +655,12 @@ def test_a_score_read_as_a_record_still_reads_as_a_score():
     assert press_facts.check_line("We were down 17-3 at the half.", sheet, "Sean McDermott") == []
     issues = press_facts.check_line("We were down 17-3 at the half.", qb_sheet(), "Sean McDermott")
     assert kinds(issues) == ["NUMBER"], "a half that does not add up is still caught"
+
+
+def test_a_verb_before_a_one_word_person_is_not_a_name():
+    sheet = qb_sheet(extra_players=[_player("Bryce Young", "QB", "MIA", pass_yards=319, yards=319)])
+    assert press_facts.check_line("Credit Bryce, he played clean football.", sheet, "Sean McDermott") == []
+    issues = press_facts.check_line("Credit Zebulon, he played clean football.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NAME"], "an unknown name is still flagged"
+    issues = press_facts.check_line("Bryce Zebulon played clean football.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NAME"], "a real first name does not launder an unknown surname"
