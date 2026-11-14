@@ -318,13 +318,26 @@ def _close_madden(*, running=None, close=None, force=None, sleep=None, clock=Non
     force step imported it unconditionally, so its own unit test hard-killed the live Madden). A caller that
     injects `close` and `force` can never reach the PC.
 
+    The default `running` is the strict probe (audit-16 N3 / audit-11 M-3): `is_madden_running_checked` raises
+    `ProcessCheckUnknown` when `tasklist` fails, and that becomes a `StepFailed` — the close never fails open on
+    an unknown state, where the old probe fell to a WSL `pgrep` that reads False and the loop scored the
+    previous mod's pack.
+
     A refused graceful close falls back to the force kill (audit-11 F4): taskkill without /F exits nonzero
     ("can only be terminated forcefully") when it cannot close the process, and `win.call` turns that into
     `WinError` — which used to escape before the wait loop and kill the loop with Madden still up.
     """
     if running is None:
         from pipeline.gpu_queue import process_check
-        running = process_check.is_madden_running
+
+        def running():
+            # Never fail open (audit-16 N3 / audit-11 M-3): a tasklist that timed out used to fall
+            # to a WSL pgrep that reads False, so the close was skipped and the next iteration
+            # scored the previous mod. UNKNOWN is a stop, not "not running".
+            try:
+                return process_check.is_madden_running_checked()
+            except process_check.ProcessCheckUnknown as exc:
+                raise StepFailed(f"cannot tell whether Madden27.exe is still running: {exc}") from exc
     if not running():
         return False
     sleep = sleep or time.sleep

@@ -715,3 +715,57 @@ def test_hidden_windows_ignores_a_manager_window_titled_exactly_like_the_game(ag
                                                         1006: "MMCModManager.exe"}.get(pid))
     monkeypatch.setattr(agent, "elevated", lambda pid: False)
     assert [w["hwnd"] for w in agent.hidden_windows("^Madden NFL 27$")] == [5]
+
+
+# ---------------------------------------------------------------- audit-16 LOW-2 / audit-h5 F3
+def test_every_times_press_shares_one_deadline(agent, capsys, monkeypatch):
+    """LOW-2: the 40 s deadline used to be re-armed for every `--times` press, so `--times 2` could
+    spend ~2 × 40 s against `win.call`'s 60 s wrapper timeout. It is one budget for the command."""
+    clock = {"now": 0.0}
+    monkeypatch.setattr(agent, "time", types.SimpleNamespace(
+        sleep=lambda s: clock.__setitem__("now", clock["now"] + max(float(s), 0.01)),
+        monotonic=lambda: clock["now"]))
+    seen = []
+
+    def ensure(title_re, wait_s=20.0, deadline=None):
+        seen.append(deadline)
+        return _window()
+
+    monkeypatch.setattr(agent, "ensure_foreground", ensure)
+    monkeypatch.setattr(agent, "send_scan", lambda name, hold: None)
+    monkeypatch.setattr(agent, "in_abort_corner", lambda: False)
+
+    code, res = _run(agent, capsys, ["key", "--name", "down", "--times", "3", "--gap", "1"])
+    assert code == 0 and res["sent"] == 3
+    assert len(seen) == 3 and len(set(seen)) == 1, seen      # one budget, not one per press
+    assert clock["now"] <= agent.KEY_DEADLINE_S
+
+
+def test_find_window_drops_the_mod_manager_when_another_exe_is_unreadable(agent, monkeypatch):
+    """F3: `[MMCModManager.exe (elevated), exe=None]` used to keep the manager (`all(...)` False) and
+    refuse the manager as elevated instead of the unreadable window next to it."""
+    mgr = {**_window(), "hwnd": 11, "title": "Frosty Mod Manager: MMC Edition - 1.1.0.7 (Madden NFL 27\u2122)",
+           "exe": "MMCModManager.exe", "elevated": True}
+    unknown = {**_window(), "hwnd": 12, "title": "Madden NFL 27", "exe": None, "elevated": None}
+    monkeypatch.setattr(agent, "list_windows", lambda t: [mgr, unknown])
+    with pytest.raises(agent.AgentError) as refused:
+        agent.find_window("Madden NFL 27")
+    assert "Frosty" not in str(refused.value)      # the manager is dropped, not refused
+    assert refused.value.window_missing is not True
+
+
+def test_find_window_reports_no_window_when_every_match_names_another_exe(agent, monkeypatch):
+    mgr = {**_window(), "hwnd": 11, "exe": "MMCModManager.exe", "elevated": True}
+    term = {**_window(), "hwnd": 9, "exe": "WindowsTerminal.exe"}
+    monkeypatch.setattr(agent, "list_windows", lambda t: [mgr, term])
+    with pytest.raises(agent.AgentError) as missing:
+        agent.find_window("Madden NFL 27")
+    assert missing.value.window_missing is True
+
+
+def test_find_window_prefers_a_non_minimised_game_window(agent, monkeypatch):
+    """F3: `_wait_window` prefers a restored window; `find_window` used to take `matches[0]`."""
+    iconic = {**_window(foreground=False), "hwnd": 8, "minimized": True}
+    restored = {**_window(), "hwnd": 7, "minimized": False}
+    monkeypatch.setattr(agent, "list_windows", lambda t: [iconic, restored])
+    assert agent.find_window("Madden NFL 27")["hwnd"] == 7

@@ -2,6 +2,7 @@
 Offline: synthetic snapshots, no Madden, no pilot, no harness, no database. The supersim loop's CLI steps go through a
 fake runner."""
 import json
+from pathlib import Path
 import os
 import types
 
@@ -358,6 +359,40 @@ def test_an_injected_close_and_force_never_reach_the_driver(monkeypatch):
                              close=lambda: state.update(running=False), force=lambda: None,
                              sleep=sleep, clock=now)
     assert closed["closed"] == "graceful"
+
+
+def test_the_close_result_is_written_to_the_iteration_log(tmp_path):
+    """F6 (N5): `iteration()` records whether the close was graceful or forced; nothing checked it,
+    so a mutant that dropped `entry["close"]` survived."""
+    targets = {"meta": {"seasons": [2015, 2025]},
+               "stats": {"league.points_per_team_game": {"mean": 22.0, "lo": 21.0, "hi": 23.0, "n": 11}}}
+    tpath = tmp_path / "targets.json"
+    tpath.write_text(json.dumps(targets))
+    closed = {"closed": "forced", "waited_s": 91.0, "graceful_error": "terminated forcefully"}
+
+    def runner(cmd, **kw):
+        if cmd[0] == "node":
+            with open(cmd[cmd.index("--out") + 1], "w") as f:
+                json.dump(_sim_snapshot(), f)
+        return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
+    out = S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=runner,
+                targets_path=str(tpath), runs_dir=str(tmp_path / "runs"),
+                builds_root=str(tmp_path / "builds"), saves_dir="/saves", python="py",
+                report=lambda line: None, close_madden=lambda: dict(closed))
+    log = S.read_log(out["run_dir"])
+    assert log[0]["close"] == closed
+    raw = (Path(out["run_dir"]) / "log.jsonl").read_text()
+    assert '"closed": "forced"' in raw and '"waited_s": 91.0' in raw
+
+
+def test_close_madden_stops_when_the_probe_cannot_tell(monkeypatch):
+    """N3/M-3: a tasklist timeout is UNKNOWN, and the close must not read that as "not running"."""
+    from pipeline.gpu_queue import process_check
+    monkeypatch.setattr(process_check, "madden_running_state", lambda *a, **k: process_check.UNKNOWN)
+    with pytest.raises(S.StepFailed, match="cannot tell whether"):
+        S._close_madden(close=lambda: pytest.fail("nothing must be closed on an unknown state"),
+                        force=lambda: pytest.fail("nothing must be killed on an unknown state"))
 
 
 def _win_error(message):

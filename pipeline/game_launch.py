@@ -15,6 +15,14 @@ own copy of the packs over the file), writes and selects the pack (mod_packs.wri
 
 from WSL (cwd /mnt/c; `start` detaches it; the exe runs as Administrator, so Windows may ask for consent).
 
+With **MU_LAUNCH_TASK** set, the game is started through that saved Task Scheduler task instead
+(`schtasks /run /tn "<task>"`), because the manager needs elevation to re-point the game's `Data`
+link for a pack switch and an unattended run loses that to the UAC prompt. `schtasks /run` cannot
+pass arguments, so the task's own `-launch "<pack>"` is read back from its XML
+(`schtasks /query /tn <task> /xml`) and the launch is **refused** (`TaskPackError`) when the task
+launches another pack or its pack cannot be read; the result's `launch_task` records what the task
+will actually apply (audit-h5 F1, 2026-11-13).
+
 The manager's path: MMC_MOD_MANAGER_EXE (a WSL or Windows path to MMCModManager.exe) when set, else
 mod_packs' MMC_MANAGER_DIR (default mod_packs.DEFAULT_MANAGER_DIR) + MMCModManager.exe. WSL paths under /mnt/<drive>/
 become <DRIVE>:\\... for cmd.exe. The config: MMC_CONFIG, else mod_packs' search of the Windows user profiles.
@@ -102,7 +110,73 @@ def cmd_exe() -> str:
     return fallback if os.path.exists(fallback) else "cmd.exe"
 
 
-def command(exe: str, pack: str) -> list:
+class TaskPackError(RuntimeError):
+    """MU_LAUNCH_TASK is set but the task's own pack cannot be proven to be the requested one.
+
+    `schtasks /run` cannot pass arguments, so the task always launches the pack hardcoded in its
+    XML. Launching through it while asking for a different pack used to report the *requested* pack
+    as applied while the game loaded the task's (audit-h5 F1, 2026-11-13). Nothing is started then.
+    """
+
+
+def launch_task() -> str:
+    """MU_LAUNCH_TASK, stripped: the saved Task Scheduler task to launch through, or "" when unset.
+
+    A blank value ("   ") is unset, not a task name: it used to reach `schtasks /run /tn "   "`
+    (audit-h5 F4).
+    """
+    return (os.environ.get("MU_LAUNCH_TASK") or "").strip()
+
+
+def task_xml(task: str, run=None) -> str:
+    """The task's own XML as text, or "" when it cannot be read.
+
+    `schtasks /query /tn <task> /xml` writes UTF-16 (with or without a BOM on the WSL side); the
+    bytes are decoded here so the `-launch` argument can be read. Read-only, and injectable.
+    """
+    runner = run or subprocess.run
+    try:
+        res = runner([schtasks_exe(), "/query", "/tn", task, "/xml"], capture_output=True)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if getattr(res, "returncode", 1) != 0:
+        return ""
+    out = getattr(res, "stdout", "") or ""
+    if isinstance(out, bytes):
+        if out[:2] in (b"\xff\xfe", b"\xfe\xff"):
+            return out.decode("utf-16", "replace")
+        return out.decode("utf-16-le", "replace") if b"\x00" in out else out.decode("utf-8", "replace")
+    return str(out)
+
+
+def task_pack(task: str, run=None, xml=None) -> str:
+    """The pack named by the saved task's own `-launch` argument, or "" when it cannot be verified."""
+    text = task_xml(task, run=run) if xml is None else xml
+    m = re.search(r'-launch\s+(?:(?:&quot;|&#34;|"|\')\s*)?([^"<\'>&]+)', text or "", re.IGNORECASE)
+    return (m.group(1).strip() if m else "")
+
+
+def task_provenance(task: str, pack: str, run=None, xml=None) -> dict:
+    """What the saved task will launch, checked against `pack`; raises TaskPackError when it can't be
+    proven to be `pack`.
+
+    `{"name": <task>, "pack": <the task's own -launch pack>, "verified": True}` is what a caller
+    records as the launch's actual pack provenance — never the request (audit-h5 F1).
+    """
+    actual = task_pack(task, run=run, xml=xml)
+    if not actual:
+        raise TaskPackError(
+            f"MU_LAUNCH_TASK={task!r} is set but its -launch pack cannot be read (schtasks /query /tn "
+            f"{task!r} /xml): refusing to launch {pack!r} through it, because the task would start "
+            f"whatever pack it was saved with")
+    if actual.casefold() != (pack or "").casefold():
+        raise TaskPackError(
+            f"MU_LAUNCH_TASK={task!r} launches {actual!r}, not the requested {pack!r}: refusing, "
+            f"because schtasks /run cannot pass a different pack to the task")
+    return {"name": task, "pack": actual, "verified": True}
+
+
+def command(exe: str, pack: str, run=None) -> list:
     """How the game is started with `pack`: the manager's own `-launch`, or — with MU_LAUNCH_TASK — a
     saved Task Scheduler task that runs the manager elevated.
 
@@ -110,9 +184,13 @@ def command(exe: str, pack: str) -> list:
     is not the applied one, and an unattended run loses that to the UAC prompt's ~2 min timeout
     ("The operation was canceled by the user", Frosty's crashlog; P4-06, 2026-11-13). A task with
     RunLevel HighestAvailable starts the same command with no prompt. The task's own arguments carry
-    the pack (`-launch "<pack>"`), because `schtasks /run` cannot pass arguments of its own."""
-    task = os.environ.get("MU_LAUNCH_TASK")
+    the pack (`-launch "<pack>"`), because `schtasks /run` cannot pass arguments of its own — so the
+    task is only used when its own pack is the requested one (task_provenance), and TaskPackError
+    refuses the launch otherwise. `run` is the schtasks runner (injectable; tests never touch Windows).
+    """
+    task = launch_task()
     if task:
+        task_provenance(task, pack, run=run)
         return [schtasks_exe(), "/run", "/tn", task]
     return [cmd_exe(), "/c", "start", "", windows_path(exe), "-launch", pack]
 
@@ -140,8 +218,23 @@ def pending_moves(cur, team: str) -> int:
     return int(row[0] if row else 0)
 
 
-def _result(pack=None, cmd=None, started=False, refused=None, game=None) -> dict:
-    return {"pack": pack, "command": cmd, "started": started, "refused": refused, "game": game}
+def _result(pack=None, cmd=None, started=False, refused=None, game=None, launch_task_info=None) -> dict:
+    return {"pack": pack, "command": cmd, "started": started, "refused": refused, "game": game,
+            "launch_task": launch_task_info}
+
+
+def task_record(pack: str):
+    """The launch-task record for a result: what the task will launch, and whether it was verified.
+
+    `verified` is False when the XML could not be read or names another pack — the receipt then
+    says the request was never proven to be the applied pack (audit-h5 F1)."""
+    task = launch_task()
+    if not task:
+        return None
+    try:
+        return task_provenance(task, pack)
+    except TaskPackError:
+        return {"name": task, "pack": task_pack(task) or None, "verified": False}
 
 
 def _launch(cur, team: str, season, week, dry_run: bool) -> dict:
@@ -164,24 +257,28 @@ def _launch(cur, team: str, season, week, dry_run: bool) -> dict:
             "game_time": g.game_time, "game_type": g.game_type}
     choice = mod_packs.choose(g)
     pack = choice.pack_name
-    argv = command(manager_exe(), pack)
+    try:
+        argv = command(manager_exe(), pack)
+    except TaskPackError as e:
+        return _result(pack, refused=str(e), game=game, launch_task_info=task_record(pack))
     text = command_text(argv)
+    task_info = task_record(pack) if launch_task() else None
     try:
         path = mod_packs.config_path()
         entries = mod_packs.build_pack(mod_packs.base_pack(path), choice)
     except (SystemExit, OSError, KeyError, ValueError) as e:
-        return _result(pack, text, refused=f"mod pack: {e}", game=game)
+        return _result(pack, text, refused=f"mod pack: {e}", game=game, launch_task_info=task_info)
     if dry_run:
-        return _result(pack, text, game=game)
+        return _result(pack, text, game=game, launch_task_info=task_info)
     try:
         if mod_packs.manager_running():
             return _result(pack, text, refused="MMCModManager.exe is open; close it first (it saves its own copy "
-                                               "of the packs)", game=game)
+                                               "of the packs)", game=game, launch_task_info=task_info)
     except SystemExit as e:
-        return _result(pack, text, refused=str(e), game=game)
+        return _result(pack, text, refused=str(e), game=game, launch_task_info=task_info)
     mod_packs.write_pack(path, pack, entries)
     subprocess.run(argv, check=True, cwd=mod_packs_dir())
-    return _result(pack, text, started=True, game=game)
+    return _result(pack, text, started=True, game=game, launch_task_info=task_info)
 
 
 def _commit(cur) -> None:

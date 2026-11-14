@@ -632,10 +632,11 @@ class PlatformProcessCheckTest(unittest.TestCase):
         self.assertFalse(is_process_running(["Madden27.exe"]))
 
     @patch("pipeline.gpu_queue.process_check._process_check_mock", None)
+    @patch("pipeline.gpu_queue.process_check._windows_side_unreachable", return_value=False)
     @patch("pipeline.gpu_queue.process_check._find_tasklist_exe", return_value=None)
     @patch("shutil.which")
     @patch("subprocess.run")
-    def test_pgrep_detection_unix(self, mock_run, mock_which, mock_find):
+    def test_pgrep_detection_unix(self, mock_run, mock_which, mock_find, _wsl):
         def which_side_effect(cmd):
             if cmd == "pgrep":
                 return "/usr/bin/pgrep"
@@ -650,6 +651,48 @@ class PlatformProcessCheckTest(unittest.TestCase):
         # Process not found (returncode 1)
         mock_run.return_value = MagicMock(returncode=1)
         self.assertFalse(is_process_running(["Madden27"]))
+
+    @patch("pipeline.gpu_queue.process_check._process_check_mock", None)
+    @patch("pipeline.gpu_queue.process_check._windows_side_unreachable", return_value=False)
+    @patch("pipeline.gpu_queue.process_check._find_tasklist_exe",
+           return_value="/mnt/c/Windows/System32/tasklist.exe")
+    @patch("subprocess.run", side_effect=TimeoutError("tasklist hung"))
+    def test_a_tasklist_that_times_out_is_unknown_not_absent(self, mock_run, mock_find, _wsl):
+        """audit-16 N3 / audit-11 M-3: a failed Windows probe used to fall to a WSL pgrep that
+        reads False, so a close was skipped and a stale pack was scored."""
+        from pipeline.gpu_queue.process_check import (UNKNOWN, is_process_running,
+                                                      process_running_state)
+        self.assertEqual(process_running_state(["Madden27.exe"]), UNKNOWN)
+        self.assertFalse(is_process_running(["Madden27.exe"]))   # the old bool reads UNKNOWN as False
+
+    @patch("pipeline.gpu_queue.process_check._process_check_mock", None)
+    @patch("pipeline.gpu_queue.process_check._windows_side_unreachable", return_value=False)
+    @patch("pipeline.gpu_queue.process_check._find_tasklist_exe",
+           return_value="/mnt/c/Windows/System32/tasklist.exe")
+    @patch("subprocess.run")
+    def test_a_tasklist_nonzero_exit_is_unknown(self, mock_run, mock_find, _wsl):
+        mock_run.return_value = MagicMock(returncode=1, stdout="")
+        from pipeline.gpu_queue.process_check import UNKNOWN, process_running_state
+        self.assertEqual(process_running_state(["Madden27.exe"]), UNKNOWN)
+
+    @patch("pipeline.gpu_queue.process_check._process_check_mock", None)
+    @patch("pipeline.gpu_queue.process_check._find_tasklist_exe", return_value=None)
+    @patch("pipeline.gpu_queue.process_check._windows_side_unreachable", return_value=True)
+    def test_wsl_without_tasklist_is_unknown(self, _wsl, mock_find):
+        from pipeline.gpu_queue.process_check import UNKNOWN, process_running_state
+        self.assertEqual(process_running_state(["Madden27.exe"]), UNKNOWN)
+
+    @patch("pipeline.gpu_queue.process_check._process_check_mock", None)
+    @patch("pipeline.gpu_queue.process_check._windows_side_unreachable", return_value=False)
+    @patch("pipeline.gpu_queue.process_check._find_tasklist_exe", return_value=None)
+    @patch("shutil.which", return_value="/usr/bin/pgrep")
+    @patch("subprocess.run")
+    def test_a_pgrep_error_is_unknown_but_no_match_is_not_running(self, mock_run, mock_which, mock_find, _wsl):
+        from pipeline.gpu_queue.process_check import NOT_RUNNING, UNKNOWN, process_running_state
+        mock_run.return_value = MagicMock(returncode=1)      # no match
+        self.assertEqual(process_running_state(["Madden27"]), NOT_RUNNING)
+        mock_run.return_value = MagicMock(returncode=2)      # pgrep's own error
+        self.assertEqual(process_running_state(["Madden27"]), UNKNOWN)
 
 
 class ClaimAndRequeueTest(unittest.TestCase):

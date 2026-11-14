@@ -108,6 +108,7 @@ ADVANCE_STOP_TIMEOUT = 90          # seconds an `advance` waits for a catalogued
 SIM_TIMEOUT = 240                  # seconds for one NEXT WEEK (spike: under 20 s)
 LOAD_TIMEOUT = 120                 # seconds for a franchise to load (spike: about 25 s)
 LAUNCH_TIMEOUT = 300               # seconds for Madden's window and first menu
+LAUNCH_MIN_TIMEOUT = 10            # a launch budget under this cannot reach a menu (audit-h5 F2)
 CATCH_UP_WRITE_TIMEOUT = 15 * 60   # seconds to wait for the league office's WRITTEN mirror week
 CATCH_UP_POLL = 5.0                # seconds between nfl_mirror_weeks reads while waiting
 MAX_CATCH_UP_WEEKS = 30            # safety cap on one catch-up run (NFL_WEEKLY_MIRROR_PLAN §2.12)
@@ -887,17 +888,26 @@ def cmd_exe():
 def launch_command(pack):
     """cmd.exe /c start "" "<MMCModManager.exe>" -launch <pack>, through pipeline.game_launch's
     helpers when they import (its own launch() picks a per-game pack from the database, so the
-    pilot only borrows the command), else built here the same way."""
+    pilot only borrows the command), else built here the same way.
+
+    With MU_LAUNCH_TASK set, game_launch.command() reads the saved task's own `-launch` pack and
+    raises game_launch.TaskPackError when it is not `pack` (or cannot be read), because
+    `schtasks /run` cannot pass a pack of its own (audit-h5 F1). The ImportError fallback below
+    cannot verify that, so it refuses a task launch rather than start an unproven pack."""
     try:
         from pipeline import game_launch
-        return game_launch.command(game_launch.manager_exe(), pack)
     except Exception:
+        if (os.environ.get("MU_LAUNCH_TASK") or "").strip():
+            raise RuntimeError(
+                "MU_LAUNCH_TASK is set but pipeline.game_launch could not be imported, so the saved "
+                f"task's pack cannot be verified: refusing to launch {pack!r} through it")
         exe = os.environ.get("MMC_MOD_MANAGER_EXE") or os.path.join(
             os.environ.get("MMC_MANAGER_DIR", DEFAULT_MANAGER_DIR), MANAGER_EXE)
         m = re.match(r"^/mnt/([a-zA-Z])(/.*)?$", exe)
         if m:
             exe = f"{m.group(1).upper()}:" + (m.group(2) or "/").replace("/", "\\")
         return [cmd_exe(), "/c", "start", "", exe, "-launch", pack]
+    return game_launch.command(game_launch.manager_exe(), pack)
 
 
 def manager_dir():
@@ -1006,8 +1016,8 @@ def wait_menu(pilot, timeout, poll=2.0):
             pilot.sleep(poll)
 
 
-def _wait_window(pilot, timeout, poll=3.0):
-    end = pilot.clock() + timeout
+def _wait_window(pilot, timeout, poll=3.0, deadline=None):
+    end = deadline if deadline is not None else pilot.clock() + timeout
     while True:
         out = pilot._call(["windows", "--title", pilot.title])
         wins = out.get("windows", [])
@@ -1044,8 +1054,20 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     It is also a saves-folder job for start-up recovery (M-1098): Madden reads that folder the
     moment it starts, so an unrestored park from a crashed run is put back — or the launch is
     refused with the exact `restore-saves` command — before the manager runs at all (audit
-    M-1164 F2). The flag is not involved: the check runs whether or not a park was asked for."""
+    M-1164 F2). The flag is not involved: the check runs whether or not a park was asked for.
+
+    `timeout` is a whole number of seconds, at least `LAUNCH_MIN_TIMEOUT`, and it is **one budget**
+    for the window wait and the menu wait together; anything else is refused before the saves
+    folder, the manager or a key is touched (audit-h5 F2: `nan`/`inf` crashed in `patience()` and a
+    non-positive number started Madden and then gave up on its first poll)."""
     folder = Path(folder) if folder else saves_dir()
+    try:
+        timeout = int(timeout)
+    except (TypeError, ValueError, OverflowError):
+        return _refuse(f"--timeout must be a whole number of seconds, not {timeout!r}", pack=pack)
+    if timeout < LAUNCH_MIN_TIMEOUT:
+        return _refuse(f"--timeout {timeout}s is too short to start Madden "
+                       f"({LAUNCH_MIN_TIMEOUT} s minimum)", pack=pack)
     recovered, park_why = recover_park(folder, watch=watcher, dry_run=getattr(pilot, "dry_run", False))
     if park_why:
         return _refuse(park_why, park_recovery=recovered)
@@ -1074,6 +1096,7 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
             "screen": screen, "cwd": progress.get("cwd"),
             "process": identity, "process_verified": bool(identity),
             "applied": applied, "applied_verified": bool(applied and applied.get("pack") == pack),
+            "launch_task": progress.get("launch_task"),
             "park_recovery": recovered}
 
 
@@ -1085,12 +1108,27 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
     The default runner lives here, not only in `launch`: every caller that asks for a start gets
     one (M-0963 A1). `boot_game` passes its `run` straight through and the live CLI passes none, so
     with the default only in `launch` every real cold boot died on `run(argv)` with
-    `TypeError: 'NoneType' object is not callable` before result.json/handback.json were written."""
+    `TypeError: 'NoneType' object is not callable` before result.json/handback.json were written.
+
+    **One wait budget** (audit-h5 F2): the window wait and the menu wait share `timeout`, measured
+    from before the start, instead of each getting a fresh `timeout` (up to 2 × the caller's number).
+
+    **Launch-task provenance** (audit-h5 F1): a refused MU_LAUNCH_TASK pack (game_launch's
+    TaskPackError) is a refusal with nothing started, and a task launch records the task's own
+    verified pack in `progress["launch_task"]` for the receipt."""
     if run is None:
         run = lambda argv: subprocess.run(argv, check=True, cwd=launch_cwd())
     running = (madden_running or _madden_running)()
-    argv = launch_command(pack)
+    argv = []
+    if not running:
+        try:
+            argv = launch_command(pack)
+        except Exception as exc:              # noqa: BLE001 - an unbuildable command starts nothing
+            progress["launch_task"] = _launch_task_record(pack)
+            return None, argv, (f"couldn't build the launch command ({exc}); nothing was started")
+        progress["launch_task"] = _launch_task_record(pack)
     progress.update(pack=pack, command=argv, already_running=bool(running), cwd=launch_cwd())
+    deadline = pilot.clock() + timeout
     if not running:
         if (manager_running or _manager_running)():
             return None, argv, ("MMCModManager.exe is already open: close it and launch again — a second "
@@ -1104,9 +1142,18 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
             # result.json and no handback.json. It is a refusal: nothing was pressed.
             return None, argv, (f"couldn't start Madden with the MMC Mod Manager ({exc}); nothing was "
                                 f"pressed — check cmd.exe/PATH and the manager folder ({launch_cwd()})")
-    _wait_window(pilot, timeout)
-    _, screen = wait_menu(pilot, timeout)
+    _wait_window(pilot, timeout, deadline=deadline)
+    _, screen = wait_menu(pilot, max(1.0, deadline - pilot.clock()))
     return screen, argv, None
+
+
+def _launch_task_record(pack):
+    """The launch task's verified pack for the receipt, or None when no task is used."""
+    try:
+        from pipeline import game_launch
+        return game_launch.task_record(pack)
+    except Exception:                          # noqa: BLE001 - provenance is recorded, never guessed
+        return None
 
 
 # ------------------------------------------------------------------------------- sim_season

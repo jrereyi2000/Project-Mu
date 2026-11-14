@@ -456,7 +456,8 @@ def default_launch(pack: str, run_dir: str | Path, python: str | None = None,
                           "plan's test pack itself (an attached game's loaded pack cannot be "
                           "verified, plan R6)")
     command = [python or os.environ.get("MU_PILOT_PYTHON") or "python3", "-m",
-               "tools.madden_pilot", "launch", "--pack", str(pack), "--run-dir", str(run_dir)]
+               "tools.madden_pilot", "launch", "--pack", str(pack), "--run-dir", str(run_dir),
+               "--timeout", str(int(LAUNCH_TIMEOUT_S))]
     try:
         proc = subprocess.run(command, cwd=str(cwd or Path(__file__).resolve().parents[2]),
                               capture_output=True, text=True, timeout=LAUNCH_TIMEOUT_S)
@@ -471,6 +472,12 @@ def default_launch(pack: str, run_dir: str | Path, python: str | None = None,
         raise LaunchError(f"launch did not report ok: {receipt or 'no JSON result'}")
     if receipt.get("pack") != pack:
         raise LaunchError(f"launch reported pack {receipt.get('pack')!r}, not the plan's {pack!r}")
+    task = receipt.get("launch_task")
+    if task and (task.get("verified") is not True or task.get("pack") != pack):
+        # MU_LAUNCH_TASK provenance (audit-h5 F1): schtasks /run starts the pack its XML names, so
+        # a task whose own pack is not the plan's test pack is not this launch's provenance.
+        raise LaunchError(f"launch ran through task {task.get('name')!r}, which applies "
+                          f"{task.get('pack')!r}, not the plan's {pack!r}")
     if receipt.get("already_running") is not False:
         raise LaunchError("launch attached to an already-running Madden; its loaded pack is "
                           "unknown (plan R6)")

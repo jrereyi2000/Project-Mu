@@ -587,18 +587,45 @@ def no_live_madden_from_tests(monkeypatch):
         return
 
     real_running = process_check.is_madden_running
+    real_state = process_check.madden_running_state
 
-    def guarded_running():
+    def _pinned():
         # The module's own mock hook is the sanctioned way for a test to pin the answer
         # (`mock_process_running` / `set_process_check_mock`); it never runs tasklist.
-        if getattr(process_check, "_process_check_mock", None) is not None:
+        return getattr(process_check, "_process_check_mock", None) is not None
+
+    def guarded_running():
+        if _pinned():
             return real_running()
         raise AssertionError(
             "a test asked the PC whether Madden is running. Inject `running=` (or `close_madden=`) instead, "
             "or pin the answer with process_check.mock_process_running(...); the real probe is a tasklist "
             "call against the live game (audit-11 M-1442 F1).")
 
+    def guarded_state(*args, **kwargs):
+        # The three-state probe (audit-16 N3): `_close_madden`'s default now goes through it.
+        if _pinned():
+            return real_state(*args, **kwargs)
+        raise AssertionError(
+            "a test asked the PC whether Madden is running. Inject `running=` (or `close_madden=`) instead, "
+            "or pin the answer with process_check.mock_process_running(...); the real probe is a tasklist "
+            "call against the live game (audit-11 M-1442 F1).")
+
     monkeypatch.setattr(process_check, "is_madden_running", guarded_running)
+    monkeypatch.setattr(process_check, "madden_running_state", guarded_state)
+
+    try:
+        from pipeline import game_launch
+    except ImportError:                      # pragma: no cover - the package is always present
+        return
+
+    def guarded_task_xml(*args, **kwargs):
+        raise AssertionError(
+            "a test asked Windows for the MU_LAUNCH_TASK task's XML (schtasks /query). Inject "
+            "game_launch.task_xml (or task_pack's `xml=`) instead; only a live launch may query it.")
+
+    guarded_task_xml.__wrapped__ = game_launch.task_xml   # the decoding itself is still testable
+    monkeypatch.setattr(game_launch, "task_xml", guarded_task_xml)
 
 
 # ----------------------------------------------------------------- scratch Postgres (savepoint tests) ---

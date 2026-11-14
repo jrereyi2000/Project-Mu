@@ -26,6 +26,14 @@ def notices(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_launch_task_env(monkeypatch):
+    """An exported MU_LAUNCH_TASK must not change a test's launch command (audit-h5 F4).
+
+    Tests that want the elevated task route set it themselves."""
+    monkeypatch.delenv("MU_LAUNCH_TASK", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def no_real_watcher(monkeypatch):
     def boom():
         raise AssertionError("tests must not run the real watcher check")
@@ -679,11 +687,164 @@ def test_launch_command_fallback(monkeypatch):
 
 
 def test_launch_command_uses_the_task_when_mu_launch_task_is_set(monkeypatch):
-    """The declared elevation route (P4-06): schtasks /run on an elevated task, no UAC prompt."""
+    """The declared elevation route (P4-06): schtasks /run on an elevated task, no UAC prompt.
+
+    The task's own `-launch` pack must be the requested one (audit-h5 F1); the XML read is injected,
+    so the test never asks Windows for the real task."""
+    from pipeline import game_launch
     monkeypatch.setenv("MU_LAUNCH_TASK", "Mu Madden Research Launch")
+    monkeypatch.setattr(game_launch, "task_xml",
+                        lambda task, run=None: '<Arguments>-launch "Mu Tune"</Arguments>')
     command = jobs.launch_command("Mu Tune")
     assert command[0].endswith("schtasks.exe") and command[1:] == [
         "/run", "/tn", "Mu Madden Research Launch"]
+
+
+def test_launch_command_refuses_a_task_saved_with_another_pack(monkeypatch):
+    """A task that launches Mu Tune cannot start a job that asked for Mu Base (audit-h5 F1)."""
+    from pipeline import game_launch
+    monkeypatch.setenv("MU_LAUNCH_TASK", "Mu Madden Research Launch")
+    monkeypatch.setattr(game_launch, "task_xml",
+                        lambda task, run=None: '<Arguments>-launch "Mu Tune"</Arguments>')
+    with pytest.raises(game_launch.TaskPackError, match="launches 'Mu Tune'"):
+        jobs.launch_command("Mu Base")
+
+
+def test_launch_refuses_before_starting_when_the_task_pack_is_unverified(tmp_path, notices, monkeypatch):
+    """The receipt never reports a task's pack as applied unless the task's XML proved it."""
+    from pipeline import game_launch
+    fake, _ = fake_madden(start="MAIN_MENU")
+    ran = []
+    monkeypatch.setenv("MU_LAUNCH_TASK", "Mu Madden Research Launch")
+    monkeypatch.setattr(game_launch, "task_xml",
+                        lambda task, run=None: '<Arguments>-launch "Mu Tune"</Arguments>')
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Base", run=ran.append,
+                      madden_running=lambda: False, manager_running=lambda: False)
+    assert out["status"] == "refused" and "launches 'Mu Tune'" in out["why"]
+    assert ran == [] and fake.keys == []
+    assert out["launch_task"] == {"name": "Mu Madden Research Launch", "pack": "Mu Tune", "verified": False}
+
+
+def test_launch_receipt_records_the_task_it_launched_through(tmp_path, notices, monkeypatch):
+    """A verified task launch records the task's own pack, so the receipt names what was applied."""
+    from pipeline import game_launch
+    fake, _ = fake_madden(start="MAIN_MENU")
+    ran = []
+    monkeypatch.setenv("MU_LAUNCH_TASK", "Mu Madden Research Launch")
+    monkeypatch.setattr(game_launch, "task_xml",
+                        lambda task, run=None: '<Arguments>-launch "Mu Test"</Arguments>')
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=ran.append,
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      process_identity=lambda: None, fingerprint=lambda pack: {"pack": pack})
+    assert out["status"] == "ok", out
+    assert out["launch_task"] == {"name": "Mu Madden Research Launch", "pack": "Mu Test", "verified": True}
+    assert out["applied"] == {"pack": "Mu Test"} and out["applied_verified"]
+    assert ran[0][:3] == [jobs.launch_command("Mu Test")[0], "/run", "/tn"]
+
+
+# ---------------------------------------------------------------- launch timeout and window filter
+class _WindowPilot:
+    """The bits of a Pilot `_wait_window` uses: a driver, a clock, and a stop."""
+
+    title = "Madden NFL 27"
+
+    def __init__(self, frames):
+        self.frames = list(frames)
+        self.now = 0.0
+        self.calls = 0
+
+    def _call(self, cmd):
+        self.calls += 1
+        return {"ok": True, "windows": self.frames.pop(0) if len(self.frames) > 1 else self.frames[0]}
+
+    def clock(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += max(float(seconds), 0.01)
+
+    def stop(self, reason, kind=None, **kw):
+        raise kind(reason) if kind is not None else AssertionError(reason)
+
+
+MGREY_WINDOW = {"hwnd": 11, "title": "Frosty Mod Manager: MMC Edition - 1.1.0.7 (Madden NFL 27\u2122)",
+                "exe": "MMCModManager.exe", "minimized": False, "elevated": True}
+GAME_WINDOW = {"hwnd": 7, "title": "Madden NFL 27", "exe": "Madden27.exe", "minimized": False,
+               "elevated": False}
+
+
+def test_wait_window_keeps_polling_while_only_the_mod_manager_is_open():
+    """F4: the exe filter `beb31976` added had no test. The manager's title carries the game's name."""
+    pilot = _WindowPilot([[MGREY_WINDOW], [MGREY_WINDOW], [MGREY_WINDOW, GAME_WINDOW]])
+    assert jobs._wait_window(pilot, 30) == GAME_WINDOW
+    assert pilot.calls == 3
+
+
+def test_wait_window_returns_once_the_game_appears_and_prefers_a_restored_window():
+    iconic = {**GAME_WINDOW, "hwnd": 8, "minimized": True}
+    pilot = _WindowPilot([[MGREY_WINDOW], [iconic, GAME_WINDOW]])
+    assert jobs._wait_window(pilot, 30)["hwnd"] == 7
+
+
+def test_wait_window_keeps_a_window_whose_exe_cannot_be_read():
+    """A driver that reports no exe (and the fake drivers in tests) still matches the game."""
+    unknown = {"hwnd": 12, "title": "Madden NFL 27", "exe": None, "minimized": False}
+    assert jobs._wait_window(_WindowPilot([[unknown]]), 30) == unknown
+
+
+def test_wait_window_stops_after_its_budget_with_only_the_manager_open():
+    pilot = _WindowPilot([[MGREY_WINDOW]])
+    with pytest.raises(jobs.Stuck, match="no 'Madden NFL 27' window after 5s"):
+        jobs._wait_window(pilot, 5)
+    assert pilot.now >= 5
+
+
+@pytest.mark.parametrize("bad", [0, -5, float("nan"), float("inf"), "soon"])
+def test_launch_refuses_an_invalid_timeout_before_starting_anything(tmp_path, notices, bad):
+    """F2: nan/inf crashed in patience(); <= 0 started Madden and gave up on its first poll."""
+    fake, _ = fake_madden(start="MAIN_MENU")
+    ran = []
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=ran.append,
+                      madden_running=lambda: False, manager_running=lambda: False, timeout=bad,
+                      folder=tmp_path)
+    assert out["status"] == "refused" and "--timeout" in out["why"]
+    assert ran == [] and fake.keys == []
+
+
+def test_launch_gives_the_window_and_menu_waits_one_budget(tmp_path, notices, monkeypatch):
+    """F2: the two waits used to get a full `timeout` each, so a launch could take 2 × its number."""
+    fake, _ = fake_madden(start="MAIN_MENU")
+    pilot = make_pilot(tmp_path, fake)
+    seen = []
+
+    def wait_window(p, timeout, poll=3.0, deadline=None):
+        seen.append(("window", timeout))
+        p.sleep(timeout)                       # the window wait spends the whole budget
+
+    def wait_menu(p, timeout, poll=2.0):
+        seen.append(("menu", timeout))
+        return None, "MAIN_MENU"
+
+    monkeypatch.setattr(jobs, "_wait_window", wait_window)
+    monkeypatch.setattr(jobs, "wait_menu", wait_menu)
+    out = jobs.launch(pilot, pack="Mu Test", run=lambda argv: None, madden_running=lambda: False,
+                      manager_running=lambda: False, timeout=60)
+    assert out["status"] == "ok"
+    assert seen == [("window", 60), ("menu", 1.0)]     # nothing left, not another 60
+
+
+def test_cli_launch_passes_its_timeout_to_the_job(tmp_path, notices, monkeypatch):
+    """F4: `launch --timeout` had no test that it reaches jobs.launch."""
+    seen = {}
+
+    def fake_launch(pilot, **kw):
+        seen.update(kw)
+        return {"status": "ok", "pack": kw.get("pack")}
+
+    monkeypatch.setattr(jobs, "launch", fake_launch)
+    assert cli.main(["launch", "--timeout", "900", "--dry-run", "--run-dir", str(tmp_path / "l")],
+                    out=lambda line: None) == 0
+    assert seen["timeout"] == 900.0
 
 
 # ---------------------------------------------------------------- set_setting

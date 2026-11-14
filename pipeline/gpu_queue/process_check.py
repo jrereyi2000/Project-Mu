@@ -17,6 +17,23 @@ from typing import Callable, Generator, List, Mapping, Optional, Sequence, Union
 
 DEFAULT_MADDEN_PROCESS_NAMES = ["Madden27.exe", "Madden27", "madden27.exe"]
 
+# The three answers a probe can give. `UNKNOWN` is not `NOT_RUNNING`: on the PC the game is a
+# Windows process, so a WSL `pgrep` that sees nothing proves nothing, and a tasklist that timed out
+# proves nothing either. Callers that act on the answer (closing the game, launching it) must treat
+# UNKNOWN as "I do not know" (audit-16 N3, audit-11 M-3).
+RUNNING = "running"
+NOT_RUNNING = "not_running"
+UNKNOWN = "unknown"
+
+
+class ProcessCheckUnknown(RuntimeError):
+    """The probe could not tell whether the process is running (tasklist failed or timed out).
+
+    Raised by `is_madden_running_checked`; the older `is_madden_running` keeps its bool contract and
+    reads UNKNOWN as False for callers that only display it.
+    """
+
+
 # Global mock hook for testing
 _process_check_mock: Optional[Callable[[], bool]] = None
 
@@ -44,6 +61,12 @@ def mock_process_running(
         _process_check_mock = old_mock
 
 
+def _windows_side_unreachable() -> bool:
+    """True on WSL when no tasklist.exe could be found: the Linux process table cannot answer for a
+    Windows game, so the probe's answer is UNKNOWN (audit-16 N3)."""
+    return os.path.isdir("/mnt/c/Windows")
+
+
 def _find_tasklist_exe() -> Optional[str]:
     """Locate tasklist.exe on Windows or WSL2."""
     which_path = shutil.which("tasklist.exe")
@@ -55,14 +78,17 @@ def _find_tasklist_exe() -> Optional[str]:
     return None
 
 
-def is_process_running(process_names: Union[str, Sequence[str]]) -> bool:
-    """
-    Check if any process matching the given names is running on the host system.
-    Returns True if any match is found, False otherwise.
+def process_running_state(process_names: Union[str, Sequence[str]]) -> str:
+    """RUNNING / NOT_RUNNING / UNKNOWN for any of `process_names`.
+
+    The answer is UNKNOWN, never NOT_RUNNING, when it could not be read (audit-16 N3 / audit-11
+    M-3): a `tasklist.exe` that is present but fails or times out is not evidence that the game is
+    gone, and on WSL a `pgrep` that finds nothing cannot see a Windows process at all. Falling
+    back to `False` there made a close skip and a launch proceed on an unknown state.
     """
     global _process_check_mock
     if _process_check_mock is not None:
-        return bool(_process_check_mock())
+        return RUNNING if _process_check_mock() else NOT_RUNNING
 
     if isinstance(process_names, str):
         target_names = [process_names]
@@ -71,7 +97,7 @@ def is_process_running(process_names: Union[str, Sequence[str]]) -> bool:
 
     target_lowers = [name.strip().lower() for name in target_names if name.strip()]
     if not target_lowers:
-        return False
+        return NOT_RUNNING
 
     tasklist_bin = _find_tasklist_exe()
     if tasklist_bin:
@@ -84,15 +110,16 @@ def is_process_running(process_names: Union[str, Sequence[str]]) -> bool:
                 timeout=5.0,
                 check=False,
             )
-            if res.returncode == 0:
-                output_lower = res.stdout.lower()
-                for target in target_lowers:
-                    if target in output_lower:
-                        return True
-                return False
         except Exception:
-            # Fall through to unix tools if tasklist failed unexpectedly
-            pass
+            return UNKNOWN            # a Windows probe that could not run knows nothing
+        if getattr(res, "returncode", 1) != 0:
+            return UNKNOWN
+        output_lower = (res.stdout or "").lower()
+        return RUNNING if any(target in output_lower for target in target_lowers) else NOT_RUNNING
+
+    if _windows_side_unreachable():
+        # WSL with no reachable tasklist.exe: a Linux process table cannot answer for the game.
+        return UNKNOWN
 
     # Linux / macOS pgrep check
     pgrep_bin = shutil.which("pgrep")
@@ -108,11 +135,14 @@ def is_process_running(process_names: Union[str, Sequence[str]]) -> bool:
                     timeout=5.0,
                     check=False,
                 )
-                if res.returncode == 0:
-                    return True
             except Exception:
-                continue
-        return False
+                return UNKNOWN
+            code = getattr(res, "returncode", None)
+            if code == 0:
+                return RUNNING
+            if code != 1:             # pgrep: 2/3 are errors, not "no match"
+                return UNKNOWN
+        return NOT_RUNNING
 
     # Generic ps fallback
     ps_bin = shutil.which("ps")
@@ -125,30 +155,56 @@ def is_process_running(process_names: Union[str, Sequence[str]]) -> bool:
                 timeout=5.0,
                 check=False,
             )
-            if res.returncode == 0:
-                # Compare process names exactly, not full command lines
-                running_names = {line.strip().lower() for line in res.stdout.splitlines()}
-                if any(target in running_names for target in target_lowers):
-                    return True
         except Exception:
-            pass
+            return UNKNOWN
+        if getattr(res, "returncode", 1) != 0:
+            return UNKNOWN
+        # Compare process names exactly, not full command lines
+        running_names = {line.strip().lower() for line in (res.stdout or "").splitlines()}
+        return RUNNING if any(target in running_names for target in target_lowers) else NOT_RUNNING
 
-    return False
+    return UNKNOWN
+
+
+def is_process_running(process_names: Union[str, Sequence[str]]) -> bool:
+    """
+    Check if any process matching the given names is running on the host system.
+    Returns True if any match is found, False otherwise (UNKNOWN reads as False here; use
+    `process_running_state` or `is_madden_running_checked` when the answer decides an action).
+    """
+    return process_running_state(process_names) == RUNNING
+
+
+def _madden_names(process_names: Optional[Sequence[str]] = None) -> List[str]:
+    if process_names is not None:
+        return list(process_names)
+    env_names = os.environ.get("MADDEN_PROCESS_NAME")
+    if env_names:
+        return [n.strip() for n in env_names.split(",") if n.strip()]
+    return list(DEFAULT_MADDEN_PROCESS_NAMES)
+
+
+def madden_running_state(process_names: Optional[Sequence[str]] = None) -> str:
+    """RUNNING / NOT_RUNNING / UNKNOWN for Madden NFL 27 (see `process_running_state`)."""
+    return process_running_state(_madden_names(process_names))
 
 
 def is_madden_running(process_names: Optional[Sequence[str]] = None) -> bool:
     """
-    Check whether Madden NFL 27 is currently active on the system.
+    Check whether Madden NFL 27 is currently active on the system. UNKNOWN reads as False; use
+    `is_madden_running_checked` where the answer decides whether to close or launch the game.
     """
-    if process_names is not None:
-        names = list(process_names)
-    else:
-        env_names = os.environ.get("MADDEN_PROCESS_NAME")
-        if env_names:
-            names = [n.strip() for n in env_names.split(",") if n.strip()]
-        else:
-            names = list(DEFAULT_MADDEN_PROCESS_NAMES)
-    return is_process_running(names)
+    return madden_running_state(process_names) == RUNNING
+
+
+def is_madden_running_checked(process_names: Optional[Sequence[str]] = None) -> bool:
+    """`is_madden_running`, but UNKNOWN raises `ProcessCheckUnknown` instead of reading False."""
+    state = madden_running_state(process_names)
+    if state == UNKNOWN:
+        raise ProcessCheckUnknown(
+            "cannot tell whether Madden27.exe is running: the tasklist probe failed or timed out, "
+            "and a WSL process table cannot see the Windows game")
+    return state == RUNNING
 
 
 # A process's start time is what makes its PID an *identity*: Windows reuses PIDs, so a saved

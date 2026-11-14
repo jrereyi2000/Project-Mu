@@ -987,6 +987,59 @@ def test_default_launch_reads_a_real_multiline_receipt(monkeypatch):
     assert got["pack"] == "Mu Test" and got["process_verified"] is True
 
 
+def test_default_launch_passes_the_timeout_its_own_subprocess_allows(monkeypatch):
+    """audit-h5 F2: mod_check gave the subprocess 900 s but the pilot's launch gave up at 300."""
+    from pipeline.gpu_queue import process_check
+    monkeypatch.setattr(process_check, "is_madden_running", lambda: False)
+    seen = {}
+
+    class Failed:
+        returncode = 1
+        stdout = ""
+        stderr = "boom"
+
+    def run(command, **kw):
+        seen["command"] = command
+        return Failed()
+
+    monkeypatch.setattr(runner.subprocess, "run", run)
+    with pytest.raises(runner.LaunchError):
+        runner.default_launch("Mu Test", "/tmp/unused")
+    assert seen["command"][-2:] == ["--timeout", str(int(runner.LAUNCH_TIMEOUT_S))]
+
+
+def test_default_launch_refuses_a_task_that_applies_another_pack(monkeypatch):
+    """audit-h5 F1: the receipt's task provenance is checked, not only its requested `pack`."""
+    from pipeline.gpu_queue import process_check
+    monkeypatch.setattr(process_check, "is_madden_running", lambda: False)
+    receipt = {"status": "ok", "pack": "Mu Test", "already_running": False,
+               "launch_task": {"name": "Mu Madden Research Launch", "pack": "Mu Tune", "verified": False}}
+
+    class Done:
+        returncode = 0
+        stderr = ""
+        stdout = json.dumps(receipt)
+
+    monkeypatch.setattr(runner.subprocess, "run", lambda *a, **k: Done())
+    with pytest.raises(runner.LaunchError, match="applies 'Mu Tune'"):
+        runner.default_launch("Mu Test", "/tmp/unused")
+
+
+def test_default_launch_accepts_a_verified_task_receipt(monkeypatch):
+    from pipeline.gpu_queue import process_check
+    monkeypatch.setattr(process_check, "is_madden_running", lambda: False)
+    receipt = {"status": "ok", "pack": "Mu Test", "already_running": False,
+               "launch_task": {"name": "Mu Madden Research Launch", "pack": "Mu Test", "verified": True}}
+
+    class Done:
+        returncode = 0
+        stderr = ""
+        stdout = json.dumps(receipt)
+
+    monkeypatch.setattr(runner.subprocess, "run", lambda *a, **k: Done())
+    assert runner.default_launch("Mu Test", "/tmp/unused")["pack"] == "Mu Test"
+
+
 def test_pilot_driver_call_keeps_a_structured_multiline_result(monkeypatch, tmp_path):
     payload = {"status": "ok", "quit": True, "quit_route": "route",
                "end_screen": "FRANCHISE_LIST"}

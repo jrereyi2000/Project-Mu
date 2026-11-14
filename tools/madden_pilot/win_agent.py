@@ -26,9 +26,10 @@ Safety rules (spike P-a, plan R8):
   Madden27.exe was alive the next moment, 2026-11-13). ``wait_for_window`` re-enumerates for
   ``WINDOW_RETRY_S``, re-shows a hidden game window first, and ``key`` retries an unsent press up to
   ``KEY_WINDOW_ATTEMPTS`` times — both bounded, and the error is the old one when the budget runs out.
-  **One press has one deadline** (``KEY_DEADLINE_S`` 40 s, audit-11 F2): every retry shares it, so a
-  key cannot run past ``win.call``'s 60 s wrapper timeout, and ``--no-window-retry`` sends once (the
-  pilot uses it for Space, because a re-created window means a screen nobody classified).
+  **One command has one deadline** (``KEY_DEADLINE_S`` 40 s, audit-11 F2): every retry and every
+  ``--times`` press shares it, so a key command cannot run past ``win.call``'s 60 s wrapper timeout,
+  and ``--no-window-retry`` sends once (the pilot uses it for Space, because a re-created window
+  means a screen nobody classified).
 
 This module imports nothing from the repo; it is run as a script by file path.
 """
@@ -66,11 +67,12 @@ FOCUS_SETTLE_S = 1.5
 WINDOW_RETRY_S = 1.5
 WINDOW_RETRY_INTERVAL_S = 0.25
 KEY_WINDOW_ATTEMPTS = 3
-# One deadline for a whole press, retries included (audit-11 F2). Each retry used to be a fresh
-# `ensure_foreground` with its own 20 s focus budget, up to 4.5 s of focus overshoot and 1.5 s of
-# window wait, so one `key` could take ~78 s — past `win.call`'s 60 s kill, which then reported a
-# Stuck stop on the WSL side while the Windows side was still working. 40 s leaves the caller's
-# wrapper 20 s of room.
+# One deadline for a whole key command, retries and every `--times` press included (audit-11 F2,
+# audit-16 LOW-2). Each retry used to be a fresh `ensure_foreground` with its own 20 s focus budget,
+# up to 4.5 s of focus overshoot and 1.5 s of window wait, so one `key` could take ~78 s — past
+# `win.call`'s 60 s kill, which then reported a Stuck stop on the WSL side while the Windows side was
+# still working; re-arming it per `--times` press still gave 66.7 s for `--times 2`. 40 s leaves the
+# caller's wrapper 20 s of room.
 KEY_DEADLINE_S = 40.0
 MAX_TIMES = 100
 MAX_HOLD_S = 10.0
@@ -195,20 +197,35 @@ def find_window(title_re: str) -> dict:
     Refuses elevated (or unreadable) windows, and ignores a window that merely carries the game's
     name in its title without being the game — the Mod Manager's "... (Madden NFL 27™)", which is
     elevated when the saved launch task starts it. That window is not a window to act on, so it
-    reads as "no window yet" and a caller waiting for the game keeps waiting (P4-06, 2026-11-13)."""
+    reads as "no window yet" and a caller waiting for the game keeps waiting (P4-06, 2026-11-13).
+
+    The filter is the one `jobs._wait_window` uses (audit-h5 F3): a match whose exe is known and is
+    not Madden27.exe is dropped even when another match's exe cannot be read (`exe=None`, e.g. a
+    protected process). It used to keep the Mod Manager in that pair — `all(...)` was False — and
+    refuse `MMCModManager.exe` as an elevated window instead of reporting no game window. With
+    several game windows, a non-minimised one is preferred, as `_wait_window` does."""
     matches = list_windows(title_re)
     if not matches:
         raise AgentError(f"no window matches {title_re!r}", window_missing=True)
-    game = [w for w in matches if (w.get("exe") or "").lower() == "madden27.exe"]
+    game = [w for w in matches if _exe_base(w) == "madden27.exe"]
     if game:
         matches = game
-    elif all((w.get("exe") or "").strip() for w in matches):
-        # every match belongs to another program (a real exe we can name): none is the game
-        raise AgentError(f"no window matches {title_re!r}", window_missing=True)
+    else:
+        # Only windows whose owning program cannot be named stay eligible; every window that names
+        # another program (the Mod Manager included) is not the game.
+        matches = [w for w in matches if not _exe_base(w)]
+        if not matches:
+            raise AgentError(f"no window matches {title_re!r}", window_missing=True)
+    matches = [w for w in matches if not w.get("minimized")] or matches
     w = matches[0]
     if w.get("elevated") is not False:
         raise AgentError(f"refusing window {w['title']!r}: elevated={w.get('elevated')}", window=w)
     return w
+
+
+def _exe_base(w: dict) -> str:
+    """A window's owning exe as a lower-case basename: "C:\\x\\Madden27.exe" -> "madden27.exe"."""
+    return ((w.get("exe") or "").strip().replace("\\", "/").rsplit("/", 1)[-1]).lower()
 
 
 def hidden_windows(title_re: str) -> list[dict]:
@@ -514,14 +531,16 @@ def cmd_key(a) -> dict:
     attempts = 1 if getattr(a, "no_window_retry", False) else KEY_WINDOW_ATTEMPTS
     sent = 0
     retries = 0
+    # One deadline for the whole command (audit-11 F2, audit-16 LOW-2): every `--times` press and
+    # every retry shares it, so a `--times N` command cannot run past it either — the deadline used
+    # to be re-armed for each press, and a measured `--times 2` took 66.7 s against `win.call`'s
+    # 60 s wrapper timeout, which then reported a Stuck stop while the Windows side was still
+    # pressing. 40 s leaves the wrapper 20 s of room.
+    deadline = time.monotonic() + KEY_DEADLINE_S
     for i in range(a.times):
         if abort_requested():
             raise AgentError("abort: top-left corner or right mouse button held", sent=sent, aborted=True)
         error: AgentError | None = None
-        # One deadline for the whole press (audit-11 F2): every retry shares it, so a press cannot
-        # run past it — the retry used to be a fresh 20 s focus budget each time, and three of those
-        # outlasted `win.call`'s 60 s wrapper timeout.
-        deadline = time.monotonic() + KEY_DEADLINE_S
         for attempt in range(attempts):
             try:
                 ensure_foreground(a.title, deadline=deadline)
