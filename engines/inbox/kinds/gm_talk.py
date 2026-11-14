@@ -20,6 +20,11 @@ proposal and queued as a TRADE pending move for the league office (V2.11 §2.4/�
 The GM's reply has the inbox's 8 s model budget (`INBOX_LLM_BUDGET_S`), and every GM turn draws leaks through
 gm_talks.leak_events, stored in gm_trade_leaks and never mentioned in the thread. This kind never writes a trade
 itself.
+
+The reply prompt also carries the pair's memory (`counterpart_memory.gm_history`, passed to the engine as
+`pair_history`): the earlier deals, stalled talks, walk-away and leak between JR and this GM, so a man who lost a
+deal to JR in week 4 opens week 9 by naming it (COUNTERPART_MEMORY_PLAN §2.2). It is separate from the thread's last
+lines, which stay exactly as they were.
 """
 import json
 import random
@@ -65,6 +70,21 @@ def _thread_history(cur, thread, limit=3):
         source = "USER" if m.get("author") == "JR" else (m.get("body_source") or "TEMPLATE")
         out.append({"message": f"{who}: {m.get('body') or ''}", "source": source})
     return out
+
+
+def _pair_history(cur, thread, gm_team_id):
+    """What this GM remembers of his earlier dealings with JR's club (counterpart_memory.gm_history): past deals,
+    stalled talks, a walk-away and a leak, plus the spoken `lines` the writer quotes. This is the pair's memory, not
+    this thread's lines (`_thread_history`); the negotiation takes it as `pair_history` because `history` is already
+    the thread's last lines. An empty dict when the thread lacks a season/week or the read fails, so a reply always
+    goes out (COUNTERPART_MEMORY_PLAN §2.2)."""
+    if gm_team_id is None or thread.get("season") is None or thread.get("week") is None:
+        return {}
+    from engines import counterpart_memory
+    try:
+        return counterpart_memory.gm_history(cur, thread["season"], thread["week"], thread["team_id"], gm_team_id)
+    except Exception:
+        return {}
 
 
 def _engine_call(fn, *args, **kwargs):
@@ -519,13 +539,14 @@ def act(cur, thread, option_id, payload, note):
         # refused on `booking` (N1, M-1067). A one-sided package is a 400 from the engine in every window, before a
         # turn is written (JR 2026-11-13, Q3).
         ignore = state.get("proposal_id")
+        pair = _pair_history(cur, thread, gm_team_id)
         if nid is None:
             res = _engine_call(_negotiation().open_negotiation, cur, user, _abbr(cur, gm_team_id), legs, note,
                                timeout=_llm_budget(), history=_thread_history(cur, thread),
-                               ignore_proposal=ignore)
+                               ignore_proposal=ignore, pair_history=pair)
         else:
             res = _engine_call(_negotiation().offer, cur, nid, legs, note, timeout=_llm_budget(),
-                               history=_thread_history(cur, thread), ignore_proposal=ignore)
+                               history=_thread_history(cur, thread), ignore_proposal=ignore, pair_history=pair)
         intent, facts, new_state = _from_result(cur, res, state, user)
         _leak_after(cur, res, thread, new_state)
         facts["gm"] = thread.get("counterpart_name") or facts.get("gm")

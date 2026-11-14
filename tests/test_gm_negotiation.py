@@ -200,6 +200,72 @@ def test_message_sheet_passes_recent_to_build_fact_sheet(monkeypatch):
     assert seen["recent"] == recent and seen["deal"]["trigger"] == "USER"
 
 
+# ------------------------------- the pair's memory on the sheet (COUNTERPART_MEMORY_PLAN §2.2) ----
+EARLIER = 901                                   # a player JR had in a week-4 deal with this GM
+PAIR = {"deals": [{"week": 4, "status": "EXECUTED", "outcome": "BBB",
+                   "assets": [{"kind": "player", "name": "Marcus Hale", "from": "AAA", "to": "BBB"}]}],
+        "stalls": [], "walk_aways": [], "leaks": [],
+        "lines": ["Week 4: you sent Marcus Hale for a 2037 seventh; it went through."]}
+
+
+def named_books():
+    """The usual books with an earlier deal's player (Marcus Hale) and one this pair never dealt for."""
+    b, _ = setup(extra=[make_player(EARLIER, 1, "WR", 78), make_player(902, 1, "WR", 77)])
+    b["players"][EARLIER]["name"] = "Marcus Hale"
+    b["players"][902]["name"] = "Dana Reyes"
+    return b
+
+
+def test_message_sheet_carries_the_pair_history_and_its_earlier_players():
+    """The earlier deal is on the sheet twice: as `history` and as an `earlier` asset, so a callback naming Hale
+    is gate-legal even though he is not in this week's package."""
+    b = named_books()
+    offer = [pl(STAR, GM, JR), pk(7, JR, JR, GM)]
+    sheet = gn.message_sheet(b, JR, GM, offer, history=PAIR)
+    assert sheet["history"] is PAIR
+    earlier = [a for a in sheet["assets"] if a.get("earlier")]
+    assert earlier == [{"kind": "player", "name": "Marcus Hale", "earlier": True, "from": "AAA", "to": "BBB"}]
+    from engines.gm_rationale import league_names, validate_rationale
+    league = league_names(b)
+    ok, why = validate_rationale("Marcus Hale was on the table in week 4 and I am not doing that again.",
+                                 sheet, league)
+    assert ok, why
+    # a player from no deal at all still fails the name check
+    ok, why = validate_rationale("Marcus Hale was on the table in week 4; Dana Reyes was not.",
+                                 sheet, league)
+    assert not ok and "Dana Reyes" in why
+
+
+def test_message_sheet_without_history_is_exactly_the_sheet_it_was():
+    b = named_books()
+    offer = [pl(STAR, GM, JR), pk(7, JR, JR, GM)]
+    assert gn.message_sheet(b, JR, GM, offer) == gn.message_sheet(b, JR, GM, offer, history=None)
+    sheet = gn.message_sheet(b, JR, GM, offer)
+    assert "history" not in sheet and not any(a.get("earlier") for a in sheet["assets"])
+
+
+def test_gm_message_hands_the_writer_the_pair_history(monkeypatch):
+    """The engine's decisions are unchanged; the writer's prompt gains the memory block and the earlier asset."""
+    b = named_books()
+    offer = [pl(STAR, GM, JR), pk(7, JR, JR, GM)]
+    seen = {}
+    monkeypatch.setattr("engines.gm_writer.write_line", lambda llm, **kw: seen.update(kw) or ("line", "TEMPLATE"))
+    gn.gm_message(b, "COUNTER", JR, GM, offer, offer, "CLOSE", llm=object(), pair_history=PAIR)
+    assert "WHAT YOU TOLD HIM BEFORE" in seen["memory"] and "Marcus Hale" in seen["memory"]
+    assert seen["sheet"]["history"] is PAIR
+    assert any(a.get("earlier") and a.get("name") == "Marcus Hale" for a in seen["sheet"]["assets"])
+    assert seen["move"]["action"] == "COUNTER"              # the move is still the engine's
+
+
+def test_gm_message_without_pair_history_sends_no_memory_block(monkeypatch):
+    b = named_books()
+    offer = [pl(STAR, GM, JR), pk(7, JR, JR, GM)]
+    seen = {}
+    monkeypatch.setattr("engines.gm_writer.write_line", lambda llm, **kw: seen.update(kw) or ("line", "TEMPLATE"))
+    gn.gm_message(b, "COUNTER", JR, GM, offer, offer, "CLOSE", llm=object())
+    assert seen["memory"] == "" and "history" not in seen["sheet"]
+
+
 def test_inbox_reply_uses_the_shared_writer_and_the_gm_card(monkeypatch):
     b, _ = setup()
     b["players"][STAR]["name"] = "Tariq Woolen"
