@@ -737,6 +737,46 @@ def test_match_cohort_uses_injected_embedder(tmp_path):
     assert summary["players"][0]["base_asset"] == "gen_2_N_N_002"
 
 
+def test_match_cohort_prefers_duplicable_heads_and_falls_back_to_generic(tmp_path, capsys):
+    assert build_cli._is_duplicable_head("FolesNick_11214") is True
+    assert build_cli._is_duplicable_head("gen_2_N_N_001") is False
+    assert build_cli._is_duplicable_head("") is False
+    assert build_cli._is_duplicable_head(None) is False
+
+    # Mixed library: `gen_2_N_N_001` sorts alphabetically before `ZebraGuy_999`,
+    # yet match_cohort must filter down to duplicable LastFirst_<digits> heads by default.
+    mixed_lib = tmp_path / "mixed_library"
+    _library(mixed_lib, assets=("gen_2_N_N_001", "ZebraGuy_999"))
+    hs = _png(tmp_path / "hs.png", 64, 64)
+    cohort_path = _cohort(tmp_path, [
+        {"player_id": 101, "name": "Keith Abney", "headshot": str(hs), "tone": "light"},
+    ])
+
+    summary = build_cli.match_cohort(
+        cohort_path, library=mixed_lib, out=tmp_path / "duplicable_only.json", no_embed=True,
+    )
+    assert summary["players"][0]["base_asset"] == "ZebraGuy_999"
+
+    # With allow_generic=True (and CLI --allow-generic), gen_* heads stay eligible.
+    alt_out = tmp_path / "allow_generic.json"
+    rc = build_cli.main([
+        "match", "--cohort", str(cohort_path), "--library", str(mixed_lib),
+        "--json", str(alt_out), "--no-embed", "--allow-generic",
+    ])
+    assert rc == 0
+    cli_summary = json.loads(capsys.readouterr().out)
+    assert cli_summary["players"][0]["base_asset"] == "gen_2_N_N_001"
+
+    # Generic-only library: falls back to gen_* when no duplicable heads exist.
+    gen_lib = tmp_path / "generic_library"
+    _library(gen_lib, assets=("gen_2_N_N_001",))
+    fallback_out = tmp_path / "fallback.json"
+    fallback_summary = build_cli.match_cohort(
+        cohort_path, library=gen_lib, out=fallback_out, no_embed=True,
+    )
+    assert fallback_summary["players"][0]["base_asset"] == "gen_2_N_N_001"
+
+
 # --- check live scoring ---------------------------------------------------------------------------
 
 def test_check_cohort_live_scoring_with_injected_scorer_and_qa_precedence(tmp_path):

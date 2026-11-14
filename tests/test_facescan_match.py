@@ -208,3 +208,60 @@ def test_arcface_cosine_and_embedder_pick_largest_face_and_return_none_when_miss
     embed = match.insightface_embedder(recognizer=fake_recognizer)
     assert embed(a).tolist() == pytest.approx([1.0, 0.0])
     assert embed(empty).size == 0
+
+
+def _textured_png(path: Path, width: int = 64, height: int = 64, rgb=(220, 190, 170)) -> Path:
+    """Write a >=1KB 64x64 PNG with small deterministic noise so zlib does not shrink it <1KB."""
+    rng = np.random.default_rng(7)
+    base = np.array(rgb, dtype=np.int16).reshape(1, 1, 3)
+    arr = np.clip(base + rng.integers(-4, 5, size=(height, width, 3)), 0, 255).astype(np.uint8)
+    raw = b"".join(b"\x00" + arr[r].tobytes() for r in range(height))
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw, 9))
+        + chunk(b"IEND", b"")
+    )
+    return path
+
+
+def test_infer_texture_tone_and_choose_base_on_named_heads(tmp_path):
+    headshot = _png(tmp_path / "headshot.png")
+    light_tex = _textured_png(tmp_path / "FolesNick_11214" / "color.png", 64, 64, rgb=(220, 190, 170))
+    dark_tex = _textured_png(tmp_path / "SmithJohn_22334" / "color.png", 64, 64, rgb=(60, 42, 32))
+    tiny_tex = _png(tmp_path / "TinyStub_33445" / "color.png", 32, 32, rgb=(220, 190, 170))
+    assert light_tex.stat().st_size >= 1024
+    assert dark_tex.stat().st_size >= 1024
+    assert tiny_tex.stat().st_size < 1024
+
+    assert match.infer_texture_tone(light_tex) == 1
+    assert match.infer_texture_tone(dark_tex) == 7
+    assert match.infer_texture_tone(tiny_tex) is None
+    assert match.infer_texture_tone(tmp_path / "missing.png") is None
+
+    index = _index(tmp_path, [
+        _row("FolesNick_11214", None),
+        _row("SmithJohn_22334", None),
+    ])
+
+    light_choice = match.choose_base({"tone": "light"}, headshot, index)
+    assert light_choice["asset"] == "FolesNick_11214"
+    light_reasons = "\n".join(light_choice["reasons"])
+    assert "inferred tone 1" in light_reasons
+    assert "rejected SmithJohn_22334: inferred tone 7 outside bucket (1, 2)" in light_reasons
+
+    dark_choice = match.choose_base({"tone": "deep brown"}, headshot, index)
+    assert dark_choice["asset"] == "SmithJohn_22334"
+    dark_reasons = "\n".join(dark_choice["reasons"])
+    assert "inferred tone 7" in dark_reasons
+    assert "rejected FolesNick_11214: inferred tone 1 outside bucket (7,)" in dark_reasons
+
+    tiny_index = _index(tmp_path, [_row("TinyStub_33445", None)])
+    with pytest.raises(match.FacescanMatchError) as caught:
+        match.choose_base({"tone": "light"}, headshot, tiny_index)
+    assert "rejected TinyStub_33445: tone unknown, cannot sit in bucket (1, 2)" in caught.value.reasons

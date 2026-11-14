@@ -1,7 +1,7 @@
 """Run the Tier T cyberface pipeline for a cohort (`docs/in_progress/CYBERFACE_TIER_T_PLAN.md` §2.6).
 
     python3 -m tools.facescan_build library [--limit N] [--refresh] [--out-dir D] [--pattern P...]
-    python3 -m tools.facescan_build match   --cohort FILE [--library D] [--json OUT] [--no-embed]
+    python3 -m tools.facescan_build match   --cohort FILE [--library D] [--json OUT] [--no-embed] [--allow-generic]
     python3 -m tools.facescan_build paint   --cohort FILE [--limit N] [--out-dir D] [--size N]
     python3 -m tools.facescan_build build   --cohort FILE [--dry-run]
     python3 -m tools.facescan_build save    --cohort FILE --saves DIR --save CAREER-TUNE-X [--dry-run]
@@ -30,6 +30,7 @@ import csv
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -247,12 +248,18 @@ def library_heads(
     return {"command": "library", "ok": True, **result}
 
 
+def _is_duplicable_head(asset: str | None) -> bool:
+    """True when `asset` matches `MmcHarness duplicate-face`'s `LastFirst_<digits>` requirement."""
+    return bool(re.match(r"^[A-Za-z]+_[0-9]+$", asset or ""))
+
+
 def match_cohort(
     cohort_path: Path | str,
     *,
     library: Path | str | None = None,
     out: Path | str | None = None,
     no_embed: bool = False,
+    allow_generic: bool = False,
     embed: Callable[[Path], Any] | None = None,
 ) -> dict:
     """Choose base heads for a cohort via `plan_matches` and write the updated cohort JSON."""
@@ -264,6 +271,14 @@ def match_cohort(
 
     library_dir = _resolve(library, data_dir() / "base_heads")
     index = base_heads.load_index(library_dir)
+    match_index = index
+    if not allow_generic:
+        duplicable = [
+            r for r in index.get("heads", [])
+            if isinstance(r, Mapping) and _is_duplicable_head(r.get("asset"))
+        ]
+        if duplicable:
+            match_index = {**index, "heads": duplicable}
 
     warnings: list[str] = []
     embed_fn = None if no_embed else embed
@@ -277,7 +292,7 @@ def match_cohort(
     def picker(player: dict, headshot: Path, lib_index: Any) -> dict:
         return match_lib.choose_base(player, headshot, lib_index, embed=embed_fn)
 
-    planned = cohort_lib.plan_matches(cohort, index, choose=picker)
+    planned = cohort_lib.plan_matches(cohort, match_index, choose=picker)
 
     target = Path(out) if out else cohort_file
     relocated = target.resolve().parent != cohort_file.resolve().parent
@@ -1176,6 +1191,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     match_p.add_argument("--library", help="base-head library folder (default data/facescan/base_heads)")
     match_p.add_argument("--json", dest="out", help="write updated cohort JSON here instead of overwriting --cohort")
     match_p.add_argument("--no-embed", action="store_true", help="match by tone + hair only (skip ArcFace)")
+    match_p.add_argument("--allow-generic", action="store_true",
+                         help="keep gen_* heads when duplicable LastFirst_<digits> heads exist")
 
     paint = sub.add_parser("paint", help="paint the cohort's textures (offline)")
     paint.add_argument("--cohort", required=True)
@@ -1239,7 +1256,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                     patterns=args.patterns)
         elif args.cmd == "match":
             summary = match_cohort(args.cohort, library=args.library, out=args.out,
-                                   no_embed=args.no_embed)
+                                   no_embed=args.no_embed, allow_generic=args.allow_generic)
         elif args.cmd == "paint":
             summary = paint_cohort(args.cohort, out_dir=args.out_dir, library=args.library,
                                    manifest_path=args.manifest, limit=args.limit, out_size=args.size)

@@ -262,7 +262,57 @@ def arcface_cosine(
     return cosine(vec_a, vec_b)
 
 
-# --- texture crops ---------------------------------------------------------------------------------
+# --- texture tone & crops --------------------------------------------------------------------------
+
+_LSTAR_TONE_THRESHOLDS: tuple[tuple[float, int], ...] = (
+    (68.0, 1),
+    (63.0, 2),
+    (53.0, 3),
+    (42.5, 4),
+    (37.5, 5),
+    (34.0, 6),
+)
+
+
+def infer_texture_tone(texture: Path | str) -> int | None:
+    """Infer Frostbite skin tone 1..7 from a UV `_color` texture's central forehead patch.
+
+    Returns `None` when the file is missing, smaller than 1024 bytes (so tiny test stub PNGs
+    stay unknown), smaller than 64x64, or unreadable by Pillow.
+    """
+    path = Path(texture)
+    try:
+        if not path.is_file() or path.stat().st_size < 1024:
+            return None
+    except OSError:
+        return None
+
+    from PIL import Image  # noqa: PLC0415 - keeps module importable without Pillow
+
+    try:
+        with Image.open(path) as image:
+            if image.width < 64 or image.height < 64:
+                return None
+            rgb = np.asarray(image.convert("RGB"), dtype=float) / 255.0
+    except Exception:
+        return None
+
+    height, width = rgb.shape[:2]
+    r0, r1 = int(round(0.28 * height)), int(round(0.40 * height))
+    c0, c1 = int(round(0.42 * width)), int(round(0.58 * width))
+    patch = rgb[r0:r1, c0:c1]
+    if patch.size == 0:
+        return None
+
+    linear = np.where(patch <= 0.04045, patch / 12.92, ((patch + 0.055) / 1.055) ** 2.4)
+    luminance = 0.2126 * linear[..., 0] + 0.7152 * linear[..., 1] + 0.0722 * linear[..., 2]
+    y_med = max(0.0, float(np.median(luminance)))
+    l_star = 116.0 * float(np.cbrt(y_med)) - 16.0
+    for threshold, tone in _LSTAR_TONE_THRESHOLDS:
+        if l_star >= threshold:
+            return tone
+    return 7
+
 
 def _crop_box(points: Any, width: int, height: int, margin: float = 0.25,
               scale: tuple[float, float] | None = None) -> tuple[int, int, int, int] | None:
@@ -389,18 +439,34 @@ def choose_base(
             tone = int(tone) if tone not in (None, "") else None
         except (TypeError, ValueError):
             tone = None
+        inferred_tone = False
+        if tone is None:
+            texture_path = base_heads.color_path(index if isinstance(index, dict) else {}, row)
+            inferred = infer_texture_tone(texture_path)
+            if inferred is not None:
+                tone = inferred
+                inferred_tone = True
         if digits is None:
             tone_score = 0.5
         elif tone is None:
             rejections.append(f"rejected {asset}: tone unknown, cannot sit in bucket {digits}")
             continue
         elif tone not in digits:
-            rejections.append(f"rejected {asset}: tone digit {tone} outside bucket {digits}")
+            if inferred_tone:
+                rejections.append(f"rejected {asset}: inferred tone {tone} outside bucket {digits}")
+            else:
+                rejections.append(f"rejected {asset}: tone digit {tone} outside bucket {digits}")
             continue
         else:
             anchor = sum(digits) / len(digits)
             tone_score = 1.0 - min(1.0, abs(tone - anchor) / (HEAD_TONE_MAX - 1))
-        candidates.append({"row": row, "asset": asset, "tone": tone, "tone_score": tone_score})
+        candidates.append({
+            "row": row,
+            "asset": asset,
+            "tone": tone,
+            "tone_score": tone_score,
+            "inferred_tone": inferred_tone,
+        })
 
     if not candidates:
         raise FacescanMatchError(
@@ -412,7 +478,8 @@ def choose_base(
     for candidate in candidates:
         keep, facial_score, why = _facial_outcome(facial, candidate["row"].get("facial_hair"))
         if not keep:
-            rejections.append(f"rejected {candidate['asset']}: {why}")
+            suffix = f" (inferred tone {candidate['tone']})" if candidate.get("inferred_tone") else ""
+            rejections.append(f"rejected {candidate['asset']}: {why}{suffix}")
             continue
         candidate["facial_score"] = facial_score
         if why:
@@ -479,8 +546,13 @@ def choose_base(
     top = [c for c in order if c["score"] == choice["score"]]
 
     reasons.extend(sorted(rejections))
+    tone_label = (
+        f"inferred tone {choice['tone']}"
+        if choice.get("inferred_tone")
+        else f"tone digit {choice['tone']}"
+    )
     reasons.append(
-        f"choice: {choice['asset']} (score {choice['score']:.4f}, tone digit {choice['tone']})"
+        f"choice: {choice['asset']} (score {choice['score']:.4f}, {tone_label})"
     )
     if choice.get("identity_cosine") is not None:
         reasons.append(
