@@ -39,7 +39,10 @@ from. Two things about the artifacts matter before any number is trusted:
 > carrying **96 %** of the spread, CPU 5–6× real time. The blind set there is 24 shuffled pairs plus
 > the 6 machine-detected near-twin pairs, and the page now has an answer export. **Read that note;
 > the numbers below are the earlier revision** (the two agree on every trend, and differ in the
-> detail a larger cast exposes).
+> detail a larger cast exposes). **Follow-up 2026-11-13:** JR's ear said the voices "skew too high,
+> don't really sound like male voices"; the timbre cause and a deepening-dose A/B set are in
+> **`docs/reference/VOICE_EXPERIMENT_KOKORO_DEEPENING_2026-11-13.md`** (listen:
+> `data/reference/voice_experiment/dose/index.html`).
 
 ### 1.0 The 7-voice revision (kept for provenance)
 
