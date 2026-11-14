@@ -1055,3 +1055,38 @@ def test_an_invented_score_still_fails_the_gate():
     raw = {"text": "We won that one 31-14 and we did not flinch.", "mood": 3, "wants_to_end": False}
     _reply, problems = press_agents._validate_coach_reply(raw, SUBJECT, state, "ANSWER")
     assert any("31-14" in problem for problem in problems), problems
+
+
+def test_off_record_memory_quote_is_labelled_and_excluded_from_the_facts():
+    """D30: an off-the-record quote stays in memory, is labelled as off the record, and stays out of THE FACTS."""
+    memory = {
+        "quotes": [
+            {"week": 5, "text": "We won that one 31-17 and the front seven set the tone.", "off_record": False},
+            {"week": 4, "text": "We ran for 138 yards and the backup quarterback struggled.", "off_record": True},
+        ],
+        "dodged": [],
+    }
+    state = make_state(memory=memory)
+    coach_prompt = press_agents._coach_prompt(SUBJECT, state, "ANSWER")
+    assert "YOUR LAST PRESSERS" in coach_prompt
+    assert '- Week 5: you said "We won that one 31-17 and the front seven set the tone."' in coach_prompt
+    assert ('- Week 4: you said (off the record) '
+            '"We ran for 138 yards and the backup quarterback struggled."') in coach_prompt
+
+    coach_facts = coach_prompt.split("THE FACTS (the only numbers")[1].split("THE TRANSCRIPT SO FAR")[0]
+    assert "last_presser" not in coach_facts
+    assert '"memory"' not in coach_facts
+    assert "138" not in coach_facts
+    assert "backup quarterback struggled" not in coach_facts
+
+    reporter_prompt = press_agents._reporter_prompt(beat(), state)
+    reporter_facts = reporter_prompt.split("THE FACTS (the only numbers")[1].split("THE TRANSCRIPT SO FAR")[0]
+    assert "last_presser" not in reporter_facts
+    assert '"memory"' not in reporter_facts
+    assert "138" not in reporter_facts
+    assert "backup quarterback struggled" not in reporter_facts
+
+    assert press_agents.press_facts.check_line(
+        "Last week I said we ran for 138 yards.", press_agents._sheet(state), SUBJECT["name"]) == []
+    assert press_agents.press_facts.check_line(
+        "We ran for 138 yards today.", press_agents._sheet(state), SUBJECT["name"])

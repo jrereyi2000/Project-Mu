@@ -58,8 +58,9 @@ supplies them all::
       "controller": "AGENT" | "USER",
       "game_label": str,                   # optional; built from the sheet when absent
       "memory_blocks": {agent_id: str},    # optional prebuilt build_memory_block output
-      "memory": {"quotes": [{"week": int, "text": str}], "dodged": [str]},  # optional: the coach's own earlier
-                                           # pressers (counterpart_memory.coach_press_history), ANSWER turns only
+      "memory": {"quotes": [{"week": int, "text": str, "off_record": bool}], "dodged": [str]},  # optional: the
+                                           # coach's own earlier pressers (counterpart_memory.coach_press_history),
+                                           # ANSWER turns only
       "relationship_contexts": {person_key: dict},  # optional pre-resolved relationship_context
       "skip_history": {person_key: {"hands": int, "picked": int}},  # from skip_history()
       "attendees": [agent_id | attendee],  # for end_condition's RAN_OUT
@@ -979,9 +980,9 @@ HISTORY_HEADING = "YOUR LAST PRESSERS (your own words and what you were asked; u
 def _memory_lines(memory):
     """The coach's own earlier answers and the questions he refused, as prompt lines.
 
-    Quotes carry the week they were said; dodged questions are plain text, because `coach_press_history` records
-    only questions the coach explicitly refused (`NO_COMMENT`), not trailing unanswered questions
-    (COUNTERPART_MEMORY_PLAN §2.1, M-1703 F-3).
+    Quotes carry the week they were said and label off-the-record answers `(off the record)` (D30); dodged
+    questions are plain text, because `coach_press_history` records only questions the coach explicitly refused
+    (`NO_COMMENT`), not trailing unanswered questions (COUNTERPART_MEMORY_PLAN §2.1, M-1703 F-3).
     """
     lines = []
     for quote in (memory or {}).get("quotes") or []:
@@ -990,7 +991,8 @@ def _memory_lines(memory):
             continue
         week = (quote or {}).get("week")
         prefix = f"Week {week}: " if week is not None else ""
-        lines.append(f'{prefix}you said "{text}"')
+        label = " (off the record)" if (quote or {}).get("off_record") else ""
+        lines.append(f'{prefix}you said{label} "{text}"')
     for question in (memory or {}).get("dodged") or []:
         text = str(question or "").strip()
         if text:

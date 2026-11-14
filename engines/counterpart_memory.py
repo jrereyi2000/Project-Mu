@@ -248,11 +248,11 @@ def _gm_lines(history, season, user_abbr, gm_abbr):
 def coach_press_history(cur, conference_id):
     """The coach's own words from his earlier closed pressers this season.
 
-    `{'quotes': [{'week': int, 'text': str}], 'dodged': [str]}`: one quote per closed presser (his longest own
-    `ANSWER`, including `USER`-controlled pressers), newest presser first, at most `COACH_PRESSERS` pressers; and
-    up to two questions he explicitly refused (`SUBJECT` `NO_COMMENT`). Reporters' questions never become quotes,
-    and questions left open when a presser ends are not marked dodged. Empty shapes when the conference row or the
-    tables are missing.
+    `{'quotes': [{'week': int, 'text': str, 'off_record': bool}], 'dodged': [str]}`: one quote per closed presser
+    (his longest own `ANSWER`, including `USER`-controlled pressers, with `off_record` taken from the press turn's
+    `on_record` flag), newest presser first, at most `COACH_PRESSERS` pressers; and up to two questions he
+    explicitly refused (`SUBJECT` `NO_COMMENT`). Reporters' questions never become quotes, and questions left open
+    when a presser ends are not marked dodged. Empty shapes when the conference row or the tables are missing.
     """
     out = {"quotes": [], "dodged": []}
     if conference_id is None or not _has_table(cur, _CONFERENCES):
@@ -274,13 +274,26 @@ def coach_press_history(cur, conference_id):
         return out
 
     for cid, wk in pressers:
-        cur.execute("""SELECT seq, speaker, kind, text FROM press_turns
+        cur.execute("""SELECT seq, speaker, kind, text, on_record FROM press_turns
                        WHERE conference_id = %s ORDER BY seq""", (cid,))
-        turns = [{"seq": r[0], "speaker": r[1], "kind": r[2], "text": r[3]} for r in cur.fetchall()]
+        turns = [
+            {
+                "seq": r[0],
+                "speaker": r[1],
+                "kind": r[2],
+                "text": r[3],
+                "on_record": True if r[4] is None else bool(r[4]),
+            }
+            for r in cur.fetchall()
+        ]
         answers = [t for t in turns if t["speaker"] == "SUBJECT" and t["kind"] == "ANSWER" and t["text"]]
         if answers:
             longest = max(answers, key=lambda t: len(t["text"] or ""))
-            out["quotes"].append({"week": wk, "text": longest["text"].strip()})
+            out["quotes"].append({
+                "week": wk,
+                "text": longest["text"].strip(),
+                "off_record": not longest["on_record"],
+            })
         if len(out["dodged"]) < 2:
             for question in _dodged_questions(turns):
                 if len(out["dodged"]) >= 2:

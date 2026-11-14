@@ -29,7 +29,7 @@ class FakeCursor:
         self.negotiations = list(negotiations)    # {"id", "season", "week", "user", "gm", "status"}
         self.leaks = list(leaks)                  # (season, week, stage, leaker, detail, negotiation_id)
         self.conferences = list(conferences)      # {"id", "season", "week", "team_id", "subject_name"}
-        self.turns = list(turns)                  # (conference_id, seq, speaker, kind, text)
+        self.turns = list(turns)                  # (conference_id, seq, speaker, kind, text[, on_record])
         self.missing = set(missing)
         self.statements = []
         self._rows = []
@@ -84,12 +84,22 @@ class FakeCursor:
             team_id, season, week, current, subject_name, limit = p
             rows = [c for c in self.conferences
                     if c["team_id"] == team_id and c["season"] == season and c["week"] < week
-                    and c["id"] != current and c["subject_name"] == subject_name
-                    and ("AND status = 'CLOSED'" not in s or c.get("status", "CLOSED") == "CLOSED")]
+                    and c["id"] != current and c["subject_name"] == subject_name]
+            m_eq = re.search(r"\bstatus\s*=\s*'([^']+)'", s)
+            m_in = re.search(r"\bstatus\s+IN\s*\(([^)]+)\)", s, re.IGNORECASE)
+            if m_eq:
+                allowed = {m_eq.group(1)}
+                rows = [c for c in rows if c.get("status", "CLOSED") in allowed]
+            elif m_in:
+                allowed = set(re.findall(r"'([^']+)'", m_in.group(1)))
+                rows = [c for c in rows if c.get("status", "CLOSED") in allowed]
             rows.sort(key=lambda c: (-c["week"], -c["id"]))
             self._rows = [(c["id"], c["week"]) for c in rows[:limit]]
-        elif s.startswith("SELECT seq, speaker, kind, text"):
-            self._rows = [t[1:] for t in self.turns if t[0] == p[0]]
+        elif s.startswith("SELECT seq, speaker, kind, text, on_record FROM press_turns"):
+            self._rows = [
+                (t[1], t[2], t[3], t[4], t[5] if len(t) > 5 else True)
+                for t in self.turns if t[0] == p[0]
+            ]
         else:                                                # pragma: no cover - a new query needs a route
             raise AssertionError(f"unrouted SQL: {s}")
 
@@ -549,7 +559,7 @@ def test_coach_press_history_ignores_non_closed_pressers():
     cur = FakeCursor(conferences=conferences, turns=turns)
     h = cm.coach_press_history(cur, 50)
     assert h == {
-        "quotes": [{"week": 2, "text": "Week 2 closed answer."}],
+        "quotes": [{"week": 2, "text": "Week 2 closed answer.", "off_record": False}],
         "dodged": ["Week 2 refused?"],
     }
 
@@ -572,7 +582,107 @@ def test_user_closed_presser_open_question_not_dodged_and_answer_kept():
     cur = FakeCursor(conferences=conferences, turns=turns)
     h = cm.coach_press_history(cur, 68)
     assert h == {
-        "quotes": [{"week": 4, "text": "We protected the football and finished drives."}],
+        "quotes": [{"week": 4, "text": "We protected the football and finished drives.", "off_record": False}],
         "dodged": [],
     }
+
+
+def test_coach_press_history_records_off_record_flag():
+    """D30: off-the-record answers stay in coach memory with `off_record: True` taken from `on_record`."""
+    conferences = [
+        {"id": 70, "season": SEASON, "week": 5, "team_id": 1, "subject_name": "Andy Reid", "status": "LIVE"},
+        {"id": 69, "season": SEASON, "week": 4, "team_id": 1, "subject_name": "Andy Reid", "status": "CLOSED"},
+        {"id": 68, "season": SEASON, "week": 3, "team_id": 1, "subject_name": "Andy Reid", "status": "CLOSED"},
+    ]
+    turns = [
+        (69, 1, "REPORTER", "QUESTION", "What happened on third down?"),
+        (69, 2, "SUBJECT", "ANSWER", "Off the record, the protection broke down.", False),
+        (68, 1, "REPORTER", "QUESTION", "How was the defense?"),
+        (68, 2, "SUBJECT", "ANSWER", "They played fast all night.", True),
+    ]
+    h = cm.coach_press_history(FakeCursor(conferences=conferences, turns=turns), 70)
+    assert h == {
+        "quotes": [
+            {"week": 4, "text": "Off the record, the protection broke down.", "off_record": True},
+            {"week": 3, "text": "They played fast all night.", "off_record": False},
+        ],
+        "dodged": [],
+    }
+
+
+def test_fake_cursor_filters_status_regardless_of_sql_spelling():
+    """M-1703 F-2: FakeCursor filters on the `status` column for both `=` and `IN (...)` predicates."""
+    conferences = [
+        {"id": 1, "season": SEASON, "week": 2, "team_id": 1, "subject_name": "Andy Reid", "status": "CLOSED"},
+        {"id": 2, "season": SEASON, "week": 3, "team_id": 1, "subject_name": "Andy Reid", "status": "REVIEW"},
+    ]
+    cur = FakeCursor(conferences=conferences)
+    cur.execute(
+        "SELECT id, week FROM press_conferences WHERE team_id = %s AND season = %s "
+        "AND week < %s AND id <> %s AND subject_name = %s AND status IN ('CLOSED') LIMIT %s",
+        (1, SEASON, 5, 99, "Andy Reid", 3),
+    )
+    assert cur.fetchall() == [(1, 2)]
+
+
+@pytest.mark.integration
+def test_coach_press_history_on_postgres(scratch_pg):
+    """Real PostgreSQL check for `coach_press_history` (M-1703 F-2 & D30): CLOSED status filter, explicit-only
+    dodged questions (trailing open questions not dodged), and `on_record` -> `off_record` flag."""
+    cur = scratch_pg
+    cur.execute("CREATE TABLE press_conferences (id serial primary key, season integer, week integer, "
+                "team_id integer, subject_name text, controller text, status text)")
+    cur.execute("CREATE TABLE press_turns (id serial primary key, conference_id integer, seq integer, "
+                "speaker text, kind text, text text, source text, on_record boolean NOT NULL DEFAULT TRUE)")
+
+    def add_presser(week, status, controller="AGENT", turns=()):
+        cur.execute(
+            "INSERT INTO press_conferences (season, week, team_id, subject_name, controller, status) "
+            "VALUES (%s, %s, 9001, 'Audit Coach', %s, %s) RETURNING id",
+            (SEASON, week, controller, status),
+        )
+        cid = cur.fetchone()[0]
+        for seq, turn in enumerate(turns, 1):
+            speaker, kind, text = turn[:3]
+            on_record = turn[3] if len(turn) > 3 else True
+            source = "USER" if controller == "USER" and speaker == "SUBJECT" else "AGENT"
+            cur.execute(
+                "INSERT INTO press_turns (conference_id, seq, speaker, kind, text, source, on_record) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (cid, seq, speaker, kind, text, source, on_record),
+            )
+        return cid
+
+    add_presser(1, "CLOSED", "USER", [
+        ("REPORTER", "QUESTION", "Q1?"),
+        ("SUBJECT", "ANSWER", "JR words.", True),
+        ("REPORTER", "QUESTION", "Trailing?"),
+    ])
+    add_presser(2, "CLOSED", "AGENT", [
+        ("REPORTER", "QUESTION", "Job safe?"),
+        ("SUBJECT", "NO_COMMENT", "Next."),
+    ])
+    add_presser(3, "CLOSED", "USER", [
+        ("REPORTER", "QUESTION", "Off?"),
+        ("SUBJECT", "ANSWER", "Off-record note with 24-17.", False),
+    ])
+    for wk, st in ((4, "FAILED"), (5, "DECLINED"), (6, "REVIEW")):
+        add_presser(wk, st, "AGENT", [
+            ("REPORTER", "QUESTION", f"{st}?"),
+            ("SUBJECT", "ANSWER", f"{st} words."),
+        ])
+    now = add_presser(7, "SCHEDULED")
+
+    want = {
+        "quotes": [
+            {"week": 3, "text": "Off-record note with 24-17.", "off_record": True},
+            {"week": 1, "text": "JR words.", "off_record": False},
+        ],
+        "dodged": ["Job safe?"],
+    }
+    assert cm.coach_press_history(cur, now) == want
+
+    # Case B: only CLOSED pressers remain -> isolates trailing-question dodge & off_record from status filter.
+    cur.execute("DELETE FROM press_conferences WHERE team_id = 9001 AND status IN ('FAILED', 'DECLINED', 'REVIEW')")
+    assert cm.coach_press_history(cur, now) == want
 
