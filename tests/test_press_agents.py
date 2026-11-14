@@ -877,7 +877,7 @@ def test_a_stat_recital_reads_like_a_box_score_but_two_numbers_do_not():
 
 def test_the_opener_fallback_is_not_trimmed_to_an_answers_length():
     state = _opening_state()
-    long = ". ".join(["We have to start faster"] * 20) + "."
+    long = ". ".join(["We have to start faster than that"] * 60) + "."
     assert len(press_agents._passing_sentences(long, {"name": "Dave Canales"}, state,
                                                press_agents.OPENING_MAX_WORDS).split()) > \
         press_agents.MAX_COACH_WORDS
