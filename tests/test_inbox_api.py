@@ -480,7 +480,7 @@ def test_start_with_assets_makes_the_opening_offer(db, client, monkeypatch):
     counter = [{"type": "PLAYER", "player_id": 200, "from": "ATL", "to": "CAR"}]
 
     def fake_open(c, user, gm, assets, note=None, llm=None, timeout=None, posture=None, history=None,
-                  ignore_proposal=None):
+                  ignore_proposal=None, pair_history=None):
         calls.append((user, gm, assets, note))
         return {"id": 5, "season": 2026, "week": 5, "status": "OPEN", "proposal_id": None,
                 "turns": [{"turn_no": 1, "actor": "JR", "action": "OFFER", "assets": assets, "message": None},

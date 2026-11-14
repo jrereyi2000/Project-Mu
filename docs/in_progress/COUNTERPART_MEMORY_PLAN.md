@@ -1,6 +1,12 @@
 # Project Mu: Counterpart Memory Plan
 
-**Status:** approved by JR (2026-11-13); building, wave 1 of 2.
+**Status:** built and on main (2026-11-13), approved by JR (2026-11-13); three units, two waves.
+**As built:** U1's remembered-number rows needed a second fix before they meant anything (one row per
+distinct value), and `press_facts.check_line` had to learn them — so U3 took `press_facts.py` and now
+accepts a score or stat quoting a remembered number (a score pair only when both are remembered). U2's
+pair memory rides a new trailing `pair_history` keyword, because `history` at that layer is already the
+thread's last lines. One test outside every unit's files (`tests/test_inbox_api.py`'s fake
+`open_negotiation`) needed `pair_history=None`; the orchestrator added it.
 **Builds on:** [`AGENT_LIVELINESS_BRAINSTORM.md`](../reference/AGENT_LIVELINESS_BRAINSTORM.md) §1.2, §4 lever 1 and
 §5.1 (E1/E2, both reads), [`VOICE_REGISTER_AND_FACT_GATE_PLAN.md`](../done/VOICE_REGISTER_AND_FACT_GATE_PLAN.md)
 (the batch that had to land first), PROJECT_SPEC §7.14 (press), §2.17 (`gm_writer`, `gm_rationale`,
@@ -236,3 +242,4 @@ No path appears twice.
 |---|---|---|---|---|---|
 | U1 memory readers | 1 | `u1-memory-readers` | `.claude/worktrees/u1-memory-readers` | merged; 19 tests; one follow-up for the per-value number keys | `551092a7` |
 | U3 coach memory | 2 | `u3-coach-memory` | `.claude/worktrees/u3-coach-memory` | merged; 157 tests; a score pair needs both numbers remembered, and the streak branch stays out | `5f8ad79d` |
+| U2 GM memory | 2 | `u2-gm-memory` | `.claude/worktrees/u2-gm-memory` | merged; 120 tests; pair memory on a trailing `pair_history`, the thread's own lines untouched | `e9315f7d` |
