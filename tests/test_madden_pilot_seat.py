@@ -20,9 +20,36 @@ def _start_fake_seat(handler_cls):
 
 def test_seat_url_reads_env(monkeypatch):
     monkeypatch.delenv(win.SEAT_URL_ENV, raising=False)
+    monkeypatch.delenv(win.SEAT_LOCAL_ENV, raising=False)
     assert win.seat_url() is None
     monkeypatch.setenv(win.SEAT_URL_ENV, "  http://127.0.0.1:17420/  ")
     assert win.seat_url() == "http://127.0.0.1:17420"
+
+
+def test_seat_url_defaults_to_virtual_seat_when_bridge_healthy(monkeypatch):
+    monkeypatch.delenv(win.SEAT_URL_ENV, raising=False)
+    monkeypatch.delenv(win.SEAT_LOCAL_ENV, raising=False)
+    monkeypatch.setattr(win, "under_test", lambda: False)
+    monkeypatch.setattr(win, "_probe_seat", lambda url: url == win.DEFAULT_SEAT_URL)
+    assert win.seat_url() == win.DEFAULT_SEAT_URL
+
+    monkeypatch.setattr(win, "_probe_seat", lambda url: False)
+    assert win.seat_url() is None
+
+
+def test_seat_url_local_opt_out_skips_probe(monkeypatch):
+    probed = []
+    monkeypatch.setattr(win, "under_test", lambda: False)
+    monkeypatch.setattr(win, "_probe_seat", lambda url: probed.append(url) or True)
+
+    monkeypatch.setenv(win.SEAT_LOCAL_ENV, "1")
+    monkeypatch.delenv(win.SEAT_URL_ENV, raising=False)
+    assert win.seat_url() is None
+
+    monkeypatch.delenv(win.SEAT_LOCAL_ENV, raising=False)
+    monkeypatch.setenv(win.SEAT_URL_ENV, "local")
+    assert win.seat_url() is None
+    assert probed == []
 
 
 def test_win_call_routes_to_seat_bridge_and_converts_paths(monkeypatch, tmp_path):

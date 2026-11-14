@@ -392,3 +392,49 @@ G0 presentation research uses a separate local g0/research_catalog.json permitti
 ## 8. Spikes
 
 For a screen you need explored that the catalog doesn't know, request a spike rather than widening the pilot: one fresh session runs one written brief under a code guard (`tools/madden_pilot/spike.py`) — `spike-start`, `spike-look`, `spike-key`, `spike-confirm`, `spike-goto`, `spike-record`, `spike-check`, `spike-end` and the after-run `spike-analyze` — captures frames and clips, runs fixed asset checks, and posts a report for the requester to catalogue. The guard is above the pilot, not in the agent's judgement: caps, hard-stop words, key and confirm allow-lists, and TUNE-only saves. The brief format, the report format, the guard rules, the vision backends, the asset-check specs and a worked example are in [`MADDEN_SPIKE_AGENT.md`](MADDEN_SPIKE_AGENT.md); the skill is `/madden-spike <brief.json>`. The rules above still hold inside a spike: no roster cards, no online, no purchases, no deletes, and JR's yes before the PC.
+
+## 9. Aster Multiseat (Virtual Desktop Default & Multi-Seat Spawning)
+
+By default, `tools/madden_pilot` targets **Seat 2 (the virtual desktop)** rather than Seat 1 (JR's primary monitor), so automated launches, captures, and inputs never block or steal focus from the primary desktop.
+
+### 9.1 Default routing and overrides
+
+`tools/madden_pilot/win.py` (`seat_url()`) resolves the target seat in this order:
+1. **`MU_PILOT_LOCAL=1`** (or `MU_PILOT_SEAT_URL=local|none|0|false`): forces **Seat 1** (primary desktop, spawns `win_agent.py` directly from WSL).
+2. **`MU_PILOT_SEAT_URL=http://127.0.0.1:<port>`**: routes every `win.call(...)` and `jobs._default_launch_runner(...)` (`MMCModManager.exe -launch <pack>`) to that specific seat bridge.
+3. **Default (unset, outside `pytest`):** probes `GET http://127.0.0.1:17420/health` (`0.25 s` timeout). When Seat 2's bridge responds `{"ok": true}`, all pilot commands automatically run inside **Seat 2 (`MuAgent`)** on the virtual monitor (`VDD by MTT`). If Seat 2's bridge is not running, it falls back to Seat 1.
+
+Verify which seat is active before a run:
+
+```bash
+curl -s http://127.0.0.1:17420/health
+# {"ok": true, "user": "MuAgent", "session_id": 4, ...}
+```
+
+### 9.2 How Seat 2 is set up (`MuAgent`)
+
+- **Virtual Display & ASTER Workplace 2:** Virtual Display Driver (`C:\VirtualDisplayDriver\`, `VDD by MTT`, `<count>1</count>`) is assigned to ASTER Workplace 2 with auto-login user `MuAgent` and no physical keyboard/mouse. Seat 1 (`jrere`) keeps the physical `DELL P2723DE` and physical input devices.
+- **Seat 2 Pilot Bridge:** `tools/madden_pilot/seat2_bridge.py` runs inside `MuAgent`'s interactive session on `127.0.0.1:17420` (auto-started at `MuAgent` logon by the `MuPilotSeat2Bridge` scheduled task registered via `C:\Madden27Modding\MuPilot\start_seat2_bridge.ps1`).
+- **Live Audit Viewer (TightVNC Loopback):** `C:\Madden27Modding\MuPilot\seat2_vnc.ps1` (run in an Administrator PowerShell) stops the default Session-1 `tvnserver` service and attaches `tvnserver.exe -run` to Seat 2's desktop on `127.0.0.1:5902`. Open `C:\Program Files\TightVNC\tvnviewer.exe` → `127.0.0.1:5902` on Seat 1 to inspect Seat 2 live.
+- **Modded Launch Permissions & Saves:**
+  - `MuAgent` has `icacls` Modify (`M`) permissions on `C:\Program Files\EA Games\Madden NFL 27` and `ModData` so `MMCModManager.exe` and `Madden27.exe` run **non-elevated** inside Seat 2 (required by `win_agent.py`).
+  - `C:\Users\MuAgent\AppData\Local\MMC\manager_config.json` holds the pack definitions.
+  - `MuAgent`'s saves live in `C:\Users\MuAgent\Documents\Madden NFL 27\saves\` (isolated from `jrere`'s saves — copy `CAREER-TUNE-*` saves there before running `sim-season` or `boot-game` in Seat 2).
+
+### 9.3 Spawning another Madden session on a virtual desktop (multi-path testing)
+
+To run an additional isolated Madden session on its own virtual monitor (for example, Seat 3 alongside Seat 2, or Seat 2 alongside Seat 1):
+
+1. **Add a virtual monitor:** Set `<count>2</count>` in `C:\VirtualDisplayDriver\vdd_settings.xml` (and restart the VDD driver / reboot if needed) so Windows exposes a second `VDD by MTT` display.
+2. **Create an ASTER workplace & local user:** Create a local Windows account (e.g., `MuAgent2`), grant it `icacls` Modify on `Madden NFL 27` / `ModData`, copy `manager_config.json` to `C:\Users\MuAgent2\AppData\Local\MMC\`, and assign the new `VDD by MTT` display + auto-login `MuAgent2` to ASTER Workplace 3.
+3. **Start a seat bridge on a distinct port:** Inside that workplace's interactive session, start `seat2_bridge.py` with `MU_SEAT2_PORT=17421` (and optionally a TightVNC instance on a separate loopback port for viewing).
+4. **Target that seat from an agent:**
+   ```bash
+   MU_PILOT_SEAT_URL=http://127.0.0.1:17421 .venv/bin/python -m tools.madden_pilot launch --pack "Mu Tune"
+   ```
+   Each agent sets its own `MU_PILOT_SEAT_URL` so their `look`, `key`, `record`, and `boot-game` calls stay isolated to their assigned seat.
+
+**Concurrency caveats on one PC:**
+- **Board coordination:** `CLAIM · Madden PC` still governs shared host resources. Two agents may only run concurrently when they do not race on the same `Madden NFL 27` install or `ModData`/`datapath` file.
+- **Shared `datapath` & EA Desktop:** `MMCModManager.exe -launch <pack>` writes `C:\Program Files\EA Games\Madden NFL 27\datapath` and shares `ModData`, and EA Desktop normally permits one active session per EA account. Simultaneous modded sessions on one host require separate game installs / EA accounts (or running one session on Seat 2 while Seat 1 stays free for desktop work).
+

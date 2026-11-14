@@ -24,6 +24,9 @@ from typing import Any, Sequence
 
 DEFAULT_PYTHON = "/mnt/c/Madden27Modding/MuPilot/venv/Scripts/python.exe"
 SEAT_URL_ENV = "MU_PILOT_SEAT_URL"
+SEAT_LOCAL_ENV = "MU_PILOT_LOCAL"
+DEFAULT_SEAT_URL = "http://127.0.0.1:17420"
+SEAT_PROBE_TIMEOUT_S = 0.25
 AGENT = Path(__file__).resolve().with_name("win_agent.py")
 
 # Options whose value is a file path (converted to Windows form).
@@ -79,10 +82,34 @@ def python_path() -> str:
     return os.environ.get("MU_WIN_PYTHON") or DEFAULT_PYTHON
 
 
+def _probe_seat(url: str) -> bool:
+    """Return True when a Seat 2 HTTP bridge responds ``{"ok": true}`` on ``/health``."""
+    try:
+        with urllib.request.urlopen(f"{url}/health", timeout=SEAT_PROBE_TIMEOUT_S) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        return bool(isinstance(data, dict) and data.get("ok"))
+    except Exception:
+        return False
+
+
 def seat_url() -> str | None:
-    """Base URL of the Seat 2 HTTP bridge (e.g. ``http://127.0.0.1:17420``), else None."""
+    """Base URL of the virtual-desktop Seat bridge, else None for Seat 1 (primary desktop).
+
+    Defaults to ``http://127.0.0.1:17420`` whenever the Seat 2 bridge is reachable (so pilot
+    runs launch on the virtual display without blocking the primary desktop). Set
+    ``MU_PILOT_LOCAL=1`` (or ``MU_PILOT_SEAT_URL=local``) to force Seat 1, or set
+    ``MU_PILOT_SEAT_URL=http://127.0.0.1:<port>`` to target a specific seat.
+    """
+    if (os.environ.get(SEAT_LOCAL_ENV) or "").strip() == "1":
+        return None
     raw = (os.environ.get(SEAT_URL_ENV) or "").strip().rstrip("/")
-    return raw or None
+    if raw:
+        if raw.lower() in {"local", "none", "0", "false"}:
+            return None
+        return raw
+    if under_test():
+        return None
+    return DEFAULT_SEAT_URL if _probe_seat(DEFAULT_SEAT_URL) else None
 
 
 def _looks_windows(s: str) -> bool:
