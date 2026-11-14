@@ -9,7 +9,7 @@ COUNTERPART_MEMORY_PLAN §2.1. Four pure readers over the tables the engine alre
 - `history_block(lines, heading)` — that summary as a prompt section.
 - `history_sheet_keys(kind, history, sheet)` — the same facts made gate-legal for `validate_rationale` (a GM's
   earlier players on the sheet as `earlier: True`) and `press_facts.check_line` (a coach's quoted names on `names`
-  and quoted numbers on `numbers`).
+  and each quoted number on `numbers` as `["last_presser", "number_<n>", v]`, one row per distinct value).
 
 Everything here is **read-only**: every statement is a SELECT, nothing is inserted, updated or committed, and a
 database that lacks one of the optional tables (`gm_trade_negotiations`, `gm_trade_leaks`, `press_turns`, …) gets
@@ -306,8 +306,10 @@ def history_sheet_keys(kind, history, sheet):
     `kind == "gm"`: every player an earlier deal or stall involved is appended to `assets` as
     `{"kind": "player", "name": ..., "earlier": True, "from": ..., "to": ...}`, so `validate_rationale`'s name
     check accepts a reply that names him. A name already on the sheet is not added twice; picks need no entry.
-    `kind == "coach"`: every name mentioned in the quotes is merged into `names`, and every number in them is
-    appended to `numbers` as `["last_presser", "number", <value>]`.
+    `kind == "coach"`: every name mentioned in the quotes is merged into `names`, and each distinct number in them
+    is appended to `numbers` as `["last_presser", "number_1", <value>]`, `["last_presser", "number_2", <value>]`,
+    … — a unique subject per value, because `press_facts._CheckContext` keys `numbers` by `(stat, subject)`, so a
+    single repeated `(stat, subject)` would keep only the last value.
     """
     out = copy.deepcopy(sheet) if sheet is not None else {}
     if kind == "gm":
@@ -329,6 +331,7 @@ def history_sheet_keys(kind, history, sheet):
         names = out.setdefault("names", [])
         known = {str(n).strip() for n in names}
         numbers = out.setdefault("numbers", [])
+        seen_values = []
         for quote in (history or {}).get("quotes") or []:
             text = str(quote.get("text") or "")
             for name in _quote_names(text, out):
@@ -336,7 +339,11 @@ def history_sheet_keys(kind, history, sheet):
                     known.add(name)
                     names.append(name)
             for raw in re.findall(r"\d+(?:\.\d+)?", text):
-                numbers.append(["last_presser", "number", _number(raw)])
+                value = _number(raw)
+                if value in seen_values:
+                    continue
+                seen_values.append(value)
+                numbers.append(["last_presser", f"number_{len(seen_values)}", value])
     return out
 
 

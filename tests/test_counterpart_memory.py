@@ -11,6 +11,7 @@ import pytest
 
 from engines import counterpart_memory as cm
 from engines.gm_rationale import validate_rationale
+from newsroom import press_facts
 from newsroom.press_facts import check_line
 
 SEASON = 2036
@@ -344,20 +345,40 @@ def test_coach_sheet_keys_put_the_quoted_score_and_stat_on_the_sheet():
     new = cm.history_sheet_keys("coach", COACH_HISTORY, sheet)
     assert sheet == untouched                                   # never mutates the input
     assert new is not sheet
-    assert ["last_presser", "number", 24] in new["numbers"]
-    assert ["last_presser", "number", 17] in new["numbers"]
-    assert ["last_presser", "number", 4] in new["numbers"]
+    assert ["last_presser", "number_1", 24] in new["numbers"]
+    assert ["last_presser", "number_2", 17] in new["numbers"]
+    assert ["last_presser", "number_3", 4] in new["numbers"]
     assert "Otis Jones" in new["names"]                         # the quoted name is gate-legal now
 
+    # One row per distinct value with its own subject key: `press_facts._CheckContext` keys `numbers` by
+    # (stat, subject), so a repeated ("last_presser", "number") row would lose every value but the last.
+    ctx = press_facts._CheckContext(new, "Dave Canales")
+    assert ctx.numbers[("last_presser", "number_1")] == 24
+    assert ctx.numbers[("last_presser", "number_2")] == 17
+    assert ctx.numbers[("last_presser", "number_3")] == 4
+    assert len([k for k in ctx.numbers if k[0] == "last_presser"]) == 3
+
     # The callback the coach may say, checked by the real checker. `check_line` keys `numbers` by (stat, subject),
-    # so the quoted score/stat below is legal because the quoted presser's own sheet carries it; the history rows
-    # above are the audit trail the plan pins (and the shape press_facts would need to read a past score).
+    # so the quoted score/stat below is legal because the quoted presser's own sheet carries it; the rows above
+    # are the history the checker will read once U3 teaches it `last_presser` (COUNTERPART_MEMORY_PLAN U3).
     text = "We won 24-17 and Otis Jones had 4 sacks."
     assert check_line(text, new, "Andy Reid") == []
     # an invented score or stat is still refused
     invented = check_line("We won 31-10 and Otis Jones had 9 sacks.", new, "Andy Reid")
     assert invented, "an invented number must not pass"
     assert {issue["claim"] for issue in invented} == {"31-10", "9 sacks"}
+
+
+def test_coach_sheet_keys_dedupe_equal_numbers_and_keep_distinct_ones():
+    history = {"quotes": [{"week": 4, "text": "We won 24-17, after winning 24-10 the week before."}],
+               "dodged": []}
+    new = cm.history_sheet_keys("coach", history, coach_sheet())
+    rows = [r for r in new["numbers"] if r[0] == "last_presser"]
+    assert rows == [["last_presser", "number_1", 24], ["last_presser", "number_2", 17],
+                    ["last_presser", "number_3", 10]]
+    ctx = press_facts._CheckContext(new, "Dave Canales")
+    assert ctx.numbers[("last_presser", "number_1")] == 24      # the repeated 24 did not overwrite it
+    assert ctx.numbers[("last_presser", "number_2")] == 17
 
 
 def test_coach_sheet_keys_leave_an_unknown_kind_alone():
