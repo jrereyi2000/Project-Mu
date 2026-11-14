@@ -1,7 +1,8 @@
 """Owner wiring and the OWNER inbox kind (docs/done/OWNERS_SCOUTS_VOTERS_PLAN.md §2.3, §4, U5).
 
-Offline only: pure engine functions, the league office test fakes and fake cursors. Off (and shadow) must give
-today's results; active applies the owner terms; JR's teams never get one.
+Offline by default: pure engine functions, the league office test fakes and fake cursors. Off (and shadow) must give
+today's results; active applies the owner terms; JR's teams never get one. Plus one opt-in real-Postgres D15
+savepoint test gated on INBOX_SAVEPOINT_TEST_DSN (`scratch_pg`).
 """
 import pytest
 
@@ -380,6 +381,52 @@ def test_live_owner_views_warns_on_malformed_profile_and_rolls_back_sql_error(mo
     assert "SAVEPOINT owner_views" in sql_cur.sql
     assert "ROLLBACK TO SAVEPOINT owner_views" in sql_cur.sql
     assert "RELEASE SAVEPOINT owner_views" in sql_cur.sql
+
+
+def test_active_owner_read_sql_error_recovers_savepoint_and_keeps_tx_usable_pg(scratch_pg, monkeypatch, caplog):
+    """D15 / M-1701 INFO-2 (real Postgres, S2 + M2): a server UndefinedColumn in LiveFeatures.owner_views rolls back
+    only its savepoint, logs WARNING, records active-mode 'error' receipts for owner_spending and owner_meddling,
+    runs both SQL-using baselines cleanly, and leaves the outer transaction usable."""
+    cur = scratch_pg
+    cur.execute("CREATE TABLE teams (id INTEGER PRIMARY KEY, name TEXT, abbr_x TEXT)")
+    cur.execute("INSERT INTO teams (id, name, abbr_x) VALUES (1, 'team CAR', 'CAR'), (2, 'team CLE', 'CLE')")
+
+    base_moves = [{"kind": "sign", "team_id": 1, "player_id": 11, "offer_id": 1},
+                  {"kind": "sign", "team_id": 2, "player_id": 21, "offer_id": 2}]
+
+    def baseline_cpu(self, c, season, stage, wave, seed):
+        c.execute("SELECT count(*) FROM teams")
+        return [{"baseline": True, "teams": c.fetchone()[0]}]
+
+    def baseline_moves(self, decisions, offers):
+        self.cur.execute("SELECT count(*) FROM teams")
+        self.cur.fetchone()
+        return list(base_moves)
+
+    monkeypatch.setattr(lop.lo.Deps, "cpu_offers", baseline_cpu)
+    monkeypatch.setattr(lop.lo.Deps, "signings_from_decisions", baseline_moves)
+    monkeypatch.setattr(lop.lo.Deps, "user_team_ids", lambda self, c: set())
+
+    deps = lop.PersonalityDeps(cur, 1, tlop.snap_modes(owner_spending="active", owner_meddling="active"))
+    deps.begin_stage("FREE_AGENCY", SEASON, 25, 1, "s")
+
+    with caplog.at_level("WARNING"):
+        offers = deps.cpu_offers(cur, SEASON, "FREE_AGENCY", 1, "s")
+        kept = deps.signings_from_decisions([], [])
+
+    assert offers == [{"baseline": True, "teams": 2}]
+    assert kept == base_moves
+    receipts = {r["feature"]: r for r in deps.receipts}
+    assert set(receipts) == {"owner_spending", "owner_meddling"}
+    for feature in ("owner_spending", "owner_meddling"):
+        r = receipts[feature]
+        assert r["mode"] == "active"
+        assert r["status"] == "error"
+        assert "UndefinedColumn" in r["error"]
+    assert sum(rec.levelname == "WARNING" and "UndefinedColumn" in rec.getMessage() for rec in caplog.records) == 2
+
+    cur.execute("SELECT 1")
+    assert cur.fetchone() == (1,)
 
 
 # ---------------------------------------------------------------------------------------------- inbox OWNER ---
