@@ -942,3 +942,64 @@ def test_f6_period_points_match_exact_quarter_and_half():
         "We scored 13 points in the 2nd half.",
     ):
         assert press_facts.check_line(line, sheet, "Aaron Glenn") == [], line
+
+
+def test_n1_third_person_and_unresolved_speaker_record_cues():
+    sheet = real_game22_sheet()
+    assert press_facts.check_line("Now they're 0-2.", sheet, "Matt LaFleur") == []
+    assert press_facts.check_line("They stand at 2-0.", sheet, "Aaron Glenn") == []
+    for spk in (None, "Rich Eisen"):
+        assert press_facts.check_line("We're 2-0.", sheet, spk) == [], spk
+
+    issues = press_facts.check_line("We're 2-0 and we feel good about it.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "2-0"
+    issues = press_facts.check_line("Now they're 7-4.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "7-4"
+
+
+def test_n2_multiword_nfl_teams_starting_with_stopword_pass():
+    sheet = real_game22_sheet()
+    for line in (
+        "Kudos to the New York Jets.",
+        "The New York Jets played hard.",
+        "We beat the New York Jets today.",
+        "Credit the New York Jets.",
+        "Next up is the New England Patriots.",
+        "The New York Giants are next.",
+        "The New Orleans Saints are next.",
+    ):
+        assert press_facts.check_line(line, sheet, "Matt LaFleur") == [], line
+
+    for bad in ("Josh Allen was a problem all day.", "Dallas Goedert wasn't out there."):
+        issues = press_facts.check_line(bad, sheet, "Matt LaFleur")
+        assert kinds(issues) == ["NAME"], bad
+    issues = press_facts.check_line("Buffalo Johnson made a play.", synthetic_sheet(), "Sean McDermott")
+    assert kinds(issues) == ["NAME"] and issues[0]["claim"] == "Buffalo Johnson"
+
+
+def test_n3_period_points_bind_only_to_attached_period():
+    sheet = real_game22_sheet()  # GB 30, Qs [7, 9, 7, 7], halves 16, 14; NYJ 22, Qs [6, 3, 0, 13]
+    for line in (
+        "We scored 30 points after a slow first quarter.",
+        "After the first quarter, we scored 30 points.",
+        "In the first quarter we were slow, we scored 30 points.",
+        "In the first quarter we were slow, but we scored 30 points.",
+        "We scored 30 points and 16 came in the first half.",
+        "We scored 16 points in the first half and 14 points in the second half.",
+        "In the first half, we scored 16 points.",
+    ):
+        assert press_facts.check_line(line, sheet, "Matt LaFleur") == [], line
+
+    issues = press_facts.check_line(
+        "We scored 14 points in the first half and 16 points in the second half.",
+        sheet, "Matt LaFleur",
+    )
+    assert kinds(issues) == ["NUMBER", "NUMBER"]
+    assert [i["recorded"] for i in issues] == [16, 14]
+
+    issues = press_facts.check_line("We scored 9 points in the fourth quarter.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 13
+
+    issues = press_facts.check_line("In the first half, we scored 22 points.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 16
+

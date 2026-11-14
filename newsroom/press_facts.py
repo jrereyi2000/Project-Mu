@@ -1120,15 +1120,17 @@ class _CheckContext:
                     re.search(r"^\s+(?:defense|front|scheme)\b", after, re.I):
                 continue
             first_person = bool(re.search(r"\b(?:we(?:'re| are)|our record)\b", before, re.I))
+            first_person_team = self._speaker_team() if first_person else None
             record_like = first_person or bool(re.search(r"\b(now|stand|standing|their record)\b", before, re.I))
             if record_like and a <= 20 and b <= 20:
-                team = (self._speaker_team() if first_person else None) or self._resolve_team(text, m.start())
+                team = first_person_team or self._resolve_team(text, m.start())
                 recorded = {team.get("record_before"), team.get("record_after")} if team else set()
                 recorded.discard(None)
                 if f"{a}-{b}" in recorded:
                     continue
-                # A record-cued pair the team does not hold may still be a real score ("we're down 17-3 at the
-                # half"); only accept it when it matches a recorded game or half score, never via record_pairs.
+                # A first-person record cue with an identified speaker's team must match that team's record or a
+                # recorded game or half score ("we're down 17-3 at the half"), never record_pairs. Third-person cues
+                # and unresolved speakers still fall back to record_pairs below.
             if not allowed:
                 continue
             if not record_like and (a, b) in self.memory_scores and \
@@ -1139,8 +1141,9 @@ class _CheckContext:
                 continue
             if (a, b) not in allowed and (b, a) not in allowed:
                 # A pair no team has scored is still a record when a team on the sheet holds it, and a 2-0 cannot
-                # be a football score. "get to 2-0" has no cue word, so it reaches here instead of the record path.
-                if not record_like and f"{a}-{b}" in self.record_pairs and a <= 20 and b <= 20:
+                # be a football score. "get to 2-0" has no cue word, so it reaches here; third-person cues and
+                # unresolved speakers also fall back here unless first_person_team pinned the speaker's team.
+                if not first_person_team and f"{a}-{b}" in self.record_pairs and a <= 20 and b <= 20:
                     continue
                 out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), self._score_text()))
         return out
@@ -1153,20 +1156,50 @@ class _CheckContext:
         r")\b",
         re.I,
     )
+    _FOLLOW_BOUNDARY_RE = re.compile(
+        r"[,;:\n—]|\b(?:and|but|or|while|after|before|since|until|though|although|when|once)\b",
+        re.I,
+    )
+    _FOLLOW_PREFIX_RE = re.compile(
+        r"^\s*(?:(?:right|early|late|alone|all|just|only|total)\s+)*(?:in|during|for|of)\s+(?:the\s+)?",
+        re.I,
+    )
+    _OPEN_CLAUSE_SPLIT_RE = re.compile(
+        r"[;:—]|\b(?:and|but|or|while|though|although|when|once)\b",
+        re.I,
+    )
+    _OPEN_PREFIX_RE = re.compile(r"^\s*(?:(?:in|during|for)\s+)?(?:the\s+)?", re.I)
 
-    def _period_points(self, subject, around, target_pos=None):
-        """Points for the named half or quarter from `quarter_scores`, or None if no period is named/recorded."""
+    def _bound_period(self, text, claim_start, claim_end, sent_start, sent_end):
+        """Return the `_PERIOD_RE` match directly attached to a points claim, preferring a following period."""
+        after = text[claim_end:min(sent_end, claim_end + 40)]
+        boundary = self._FOLLOW_BOUNDARY_RE.search(after)
+        clause_after = after[:boundary.start()] if boundary else after
+        pm = self._FOLLOW_PREFIX_RE.match(clause_after)
+        if pm:
+            m = self._PERIOD_RE.match(clause_after, pm.end())
+            if m:
+                return m
+
+        before = text[sent_start:claim_start]
+        splits = list(self._OPEN_CLAUSE_SPLIT_RE.finditer(before))
+        clause_before = before[splits[-1].end():] if splits else before
+        pm = self._OPEN_PREFIX_RE.match(clause_before)
+        if pm:
+            m = self._PERIOD_RE.match(clause_before, pm.end())
+            if m and re.fullmatch(r"(?:\s*,)?[^,]*", clause_before[m.end():]):
+                return m
+        return None
+
+    def _period_points(self, subject, text, claim_start, claim_end, sent_start, sent_end):
+        """Points for the half or quarter directly bound to a points claim, or None if unbound/unrecorded."""
         abbr = ((subject or {}).get("team") or {}).get("abbr")
         series = (self.game.get("quarter_scores") or {}).get(abbr) or []
         if len(series) < 4:
             return None
-        matches = list(self._PERIOD_RE.finditer(around))
-        if not matches:
+        m = self._bound_period(text, claim_start, claim_end, sent_start, sent_end)
+        if not m:
             return None
-        if target_pos is not None and len(matches) > 1:
-            m = min(matches, key=lambda item: min(abs(item.start() - target_pos), abs(item.end() - target_pos)))
-        else:
-            m = matches[0]
         half_ord = (m.group("half_ord") or "").lower()
         if half_ord in ("first", "1st"):
             return sum(series[0:2])
@@ -1278,9 +1311,7 @@ class _CheckContext:
                                                  per_game=per_game, with_narrowed=True)
                     value = self._value(subject, aliases)
             if stat == "points" and subject.get("kind") == "team" and aliases == ["points"]:
-                period_start = max(sent_start, m.start() - 40)
-                period_around = text[period_start:min(sent_end, m.end() + 30)].lower()
-                period_pts = self._period_points(subject, period_around, target_pos=m.start() - period_start)
+                period_pts = self._period_points(subject, text, m.start(), m.end(), sent_start, sent_end)
                 if period_pts is not None:
                     if int(period_pts) != n:
                         out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), period_pts))
@@ -1368,10 +1399,10 @@ class _CheckContext:
             end = words[-1][2]
             if _inside_quotes(text, start):
                 continue
-            if any(_norm(w) in NAME_STOPWORDS for w, _, _ in words):
-                continue
             if norm in self.known_names or norm in self.person_by_norm or norm in self.place_terms:
                 accepted.append((start, end))
+                continue
+            if any(_norm(w) in NAME_STOPWORDS for w, _, _ in words):
                 continue
             # Only a known leading verb followed by a known person/place ("Credit Breece", "Give Miami") is a
             # verb-plus-name phrase rather than an invented full name ("Josh Allen", "Dallas Goedert").
