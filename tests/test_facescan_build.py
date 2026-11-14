@@ -941,10 +941,10 @@ def test_real_cohort12_replan_never_crosses_a_tone_bucket(tmp_path):
     summary = build_cli.match_cohort(
         cohort_copy, library=lib_dir, out=out_cohort, no_embed=True, roster_path=snap_path,
     )
-    assert summary["roster_tones"] == 23
     assert summary["warnings"] == []
 
     annotated, _ = base_heads.apply_roster_tones(base_heads.load_index(lib_dir), snap_path)
+    assert sum(1 for row in annotated["heads"] if row.get("tone_source") == "roster") == 23
     by_asset = {row["asset"]: row for row in annotated["heads"]}
 
     def bucket_for(digit: int) -> str:

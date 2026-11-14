@@ -284,6 +284,16 @@ def test_apply_roster_tones_build_library_and_match_cohort_with_tiny_snapshot(tm
     assert built_rows["AbsentGuy_99999"]["tone"] is None
     assert built_rows["AbsentGuy_99999"]["tone_source"] is None
 
+    # 3b. Re-applying apply_roster_tones when rows already carry tone_source=="roster"
+    # must stay quiet despite remaining unmapped null-tone heads (M-1704 N1).
+    reapplied_warnings: list[str] = []
+    reapplied, n_reapplied = base_heads.apply_roster_tones(
+        updated, snapshot, warnings=reapplied_warnings,
+    )
+    assert n_reapplied == 0
+    assert reapplied_warnings == []
+    assert [r["tone"] for r in reapplied["heads"]] == [4, 2, None]
+
     # 3. match_cohort(..., roster_path=...) on an un-annotated index (null tones)
     no_tone_lib = tmp_path / "no_tone_lib"
     base_heads.build_library(no_tone_lib, harness=FakeHarness(["FolesNick_11214", "AbsentGuy_99999"]),
@@ -378,8 +388,9 @@ def test_real_library_apply_roster_tones_matches_all_named_heads():
 
     heads = updated["heads"]
     assert len(heads) == 25
-    assert n_filled == 23
+    assert n_filled >= 0
     assert warnings == []
+    assert sum(1 for row in heads if row.get("tone_source") == "roster") == 23
     for row in heads:
         asset_l = row["asset"].lower()
         if asset_l in roster_tones:

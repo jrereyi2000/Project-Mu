@@ -297,11 +297,14 @@ def apply_roster_tones(
     updated_rows: list[Any] = []
     n_filled = 0
     null_tone_rows = 0
+    has_existing_roster_tones = False
     for row in raw_rows:
         if not isinstance(row, dict):
             updated_rows.append(row)
             continue
         updated = dict(row)
+        if updated.get("tone_source") == "roster":
+            has_existing_roster_tones = True
         if updated.get("tone") is None:
             null_tone_rows += 1
             asset_key = str(updated.get("asset") or "").strip().lower()
@@ -316,7 +319,7 @@ def apply_roster_tones(
                 n_filled += 1
         updated_rows.append(updated)
 
-    if n_filled == 0 and null_tone_rows > 0 and not load_warned:
+    if n_filled == 0 and null_tone_rows > 0 and not load_warned and not has_existing_roster_tones:
         path = Path(roster_path) if roster_path is not None else DEFAULT_ROSTER_PATH
         _warn(
             f"WARNING: roster snapshot {path} matched 0 of {null_tone_rows} null-tone head(s)",
