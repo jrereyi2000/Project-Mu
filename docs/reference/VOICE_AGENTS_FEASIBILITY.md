@@ -15,6 +15,23 @@ This version follows that direction. Premium cloud voices remain only as a refer
 **Status:** this is a feasibility study. Nothing is built or planned yet, the PC was not used, and no number below was
 measured on the PC. Author: `claude-opus-5-5 (agent-voice)`, 2026-11-13.
 
+**Measured since (2026-11-13).** The Kokoro experiment (`VOICE_EXPERIMENT_KOKORO_2026-11-13.md`; frozen run in
+`data/reference/voice_experiment_run_2026-11-13_36/`) ran most of §7 on a CPU and changes several claims below:
+
+| Question | Measured (36 voices: 30 players, 6 GMs) | Where this doc changes |
+|---|---|---|
+| Do blends stay distinct? | Acoustic separation is real — EER **11.4 %**, d′ 2.45 — with **12 of 1,260 pairs (1.0 %)** closer than two recordings of one person, or **11.7 %** on the loose reading. **JR's blind listen is still pending** and decides which reading applies to §7's 10 % line. | §3.3, §7 |
+| Is a weight-vector distance a good guard? | **No.** Recipe distance predicts acoustic distance only weakly (ρ ≈ 0.47–0.49), and 5 of the 6 closest-sounding pairs sit above the 0.25 redraw threshold. The guard has to check **rendered audio**. | §3.1, §9 |
+| Do pitch and rate widen the space? | Barely: the blend alone keeps **96.4 %** of the median voice-to-voice distance, so pitch and rate add **4 %** while risking "sounds processed". | §3.1, §3.3 |
+| Does it scale to 2,847 players? | Per conversation, yes (the guard costs 0–2 extra draws in a group of 6). League-wide, no: about **27–28 near-twins per player**, and capacity at a 10 % twin share is **36 voices**. | §3.3, §8 |
+| How fast is Kokoro on CPU? | **5–6× real time on 8 idle threads**; first audio 0.18 s ("Yeah."), 0.21 s ("Here is the thing."), **0.33 s** for a full sentence. Under load it is **slower than real time** (1.2–1.6 s per audio-second). | §2.1, §4.3 |
+| What does the guard cost? | ≈ **15 CPU-minutes** to render and check 2,847 voices; ≈ **2 CPU-hours** to pre-render their tics. | §3.1 |
+
+The run measured 36 voices, not 2,911. "Costs $0 and no listening time" was wrong on the second half: JR's
+blind listen is still the verdict, and the rendered-audio guard costs the CPU time above. The run is frozen
+(`FROZEN.txt` + `SHA256SUMS`, 168 wavs) so a rerun cannot move these numbers. JR's direction (local blended
+voices, no cloning) stands as written.
+
 **The short answer:**
 1. **It is feasible as a local, cascaded pipeline in the web UI:** JR's speech → text, the existing text agent, and a
    per-person blended voice (Kokoro-class, local).
@@ -22,9 +39,11 @@ measured on the PC. Author: `claude-opus-5-5 (agent-voice)`, 2026-11-13.
    cannot give 2,900 people distinct voices.
 2. **Running it is almost free.** All-local voices and speech-to-text cost **$0**. Replies come from `glm-5.3-flash` on the
    existing Go plan, at **under $0.25 a month** of its allowance. Daily use comes to **about $0–7 a month**, the top of the
-   range being a cloud speech-to-text fallback. **There is no one-off cost:** voices are generated from a recipe, not cast.
+   range being a cloud speech-to-text fallback. **There is no one-off money cost:** voices are generated from a recipe,
+   not cast (the measured one-off is CPU time, not dollars — see "Measured since").
 3. **Latency:** with push-to-talk and streamed replies, mouth to ear is **about 0.6–1.2 s** with a local reply model and
    **about 1–2 s** with GLM on Go. These are estimates; the reply model's time to first token has never been measured.
+   Kokoro's own first audio is now measured at **0.18–0.33 s on CPU** (§2.1).
 4. **It does not need the PC.** Neither the experiment nor the product needs the PC or its GPU (§4.3). Kokoro runs on a CPU,
    and GLM is a network call. Only an optional local-reply-model arm needs the PC's GPU.
 5. **Three things decide it:**
@@ -79,7 +98,7 @@ The table assumes push-to-talk, so no time is spent detecting the end of JR's sp
 |---|---|---|---|
 | STT on a short phrase | 0.2–0.4 s (Whisper turbo, GPU) / **unknown** on CPU | same | Not measured. On CPU, a smaller Whisper model or a cloud STT keeps this under 0.5 s |
 | **Reply's first sentence** (about 15 tokens) | **0.2–0.5 s** warm | **Unknown: probably 0.5–1.5 s** | Mu has measured only *whole* replies:<br>• `glm-5.3-flash` gives an inbox reply in **2.28 s p50 / 3.06 s p95** (`GLM_UNIFICATION_MEASUREMENTS.md` §2);<br>• a live inbox reply came back in 1.9 s (`LIVE_LEAGUE_CHECKS_2026-11-12.md`);<br>• the local `gemma4:12b` gave a 98-token press answer in **0.99 s** warm, but takes **79.5 s** to load cold (`PRESS_CONFERENCE_CORPUS.md` §7.2) |
-| Kokoro time to first audio | 0.05–0.2 s (GPU) / **unknown** on CPU | same | Vendor GPU benchmarks give 22 ms (RTX 5090) to 180 ms (RTX 3050). Kokoro is 82M parameters and claims faster than real time on CPU, which has **not been checked here** |
+| Kokoro time to first audio | 0.18–0.33 s (CPU, measured) | same | **Measured on CPU 2026-11-13:** 0.18 s for "Yeah.", 0.21 s for "Here is the thing.", 0.33 s for a full sentence; 5–6× real time on 8 threads, slower under load (`VOICE_EXPERIMENT_KOKORO_2026-11-13.md` §5). Vendor GPU benchmarks give 22–180 ms |
 | Network and playback buffer | 0.05 s | 0.05–0.15 s | |
 | **Mouth to ear** | **≈ 0.6–1.2 s** | **≈ 1–2 s** | Without streaming, the measured 2.3 s whole-reply time makes it about **3 s** |
 
@@ -139,17 +158,24 @@ No source audio is used for anyone, and nobody is cloned. Every voice is **gener
 Each person's voice is a small, deterministic recipe, seeded from their ID and stored in the database:
 - **2–3 base voices and their weights.** Kokoro's voices are style vectors, so a weighted mix of them is a new voice.
 - **A pitch offset and a speaking rate**, kept within a small range so the result does not sound processed.
+  **Measured 2026-11-13: they add only 4 % of the spread** (the blend alone keeps 96.4 %), so treat them as
+  character, not as a distinctness lever.
 - **Optional:** energy or expressiveness, where the model supports it.
 
 The same recipe always renders the same voice, across seasons and sessions. A new hire or rookie gets a recipe the moment
-they first speak. Recipes take no vendor slots, no fee and no casting: **2,911 voices cost $0 and no listening time.**
+they first speak. Recipes take no vendor slots and no fee: **2,911 voices cost $0 in vendor fees**. The measured cost
+is CPU time, not money: rendering and checking each voice costs ≈ **15 CPU-minutes** for the cast and pre-rendering
+their tics ≈ **2 CPU-hours**, and **JR's blind listen is still outstanding** (it decides whether the 1.0 % strict
+or 11.7 % loose reading of the distinctness test applies).
 
 Light constraints make the recipes sensible rather than random:
 - Draw the bases from the matching sex and accent pool.
 - Bias pitch by age (veterans and owners lower and slower, rookies brighter).
 - Optionally add region (home state or college) where a base voice with that accent exists.
 - **Keep the voices apart:** reject a new recipe that lands too close to anyone in the same team or the same conversation
-  (a simple distance between weight vectors), so a QB and his GM never share a voice.
+  (a simple distance between weight vectors), so a QB and his GM never share a voice. **Measured 2026-11-13: that guard
+  is too weak** — recipe distance predicts acoustic distance at only ρ ≈ 0.47–0.49, and 5 of the 6 closest-sounding
+  pairs sit above the 0.25 threshold, so the build must check **rendered audio** instead.
 
 ### 3.2 Rewriting the voice card from the voice
 
@@ -165,15 +191,19 @@ The voice card follows the voice, not the other way round.
 ### 3.3 Is the base corpus wide enough?
 
 This is the main open question.
-- **Kokoro's English corpus is thin on men.** From memory, not re-checked today: Kokoro v1.0 ships about **54 voices**, of
-  which only about **9 American and 4 British male** English ones. NFL players are nearly all men, so about 2,847 voices
+- **Kokoro's English corpus is thin on men.** Confirmed by the 2026-11-13 run: Kokoro v1.0 ships about **54 voices**,
+  of which exactly **9 American and 4 British male** English ones. NFL players are nearly all men, so about 2,847 voices
   would be blended from about **13 male bases**.
-- **Blending plus pitch and rate gives a large space**, but the number of blends a listener can tell apart is **unknown**.
+- **Blending gives a real space, but per-conversation, not league-wide.** Measured: 1.0 % of pairs are near-twins
+  (11.7 % on the loose reading), about **27–28 near-twins per player** at 2,847, and capacity at a 10 % twin share is
+  **36 voices** — while pitch and rate add only 4 %. A global "everyone unique" cast is out of reach with 9 bases.
 - **What matters is "distinct within a conversation".** JR hears a few voices at a time, so a backup in one team and a
-  backup in another sounding alike rarely matters.
+  backup in another sounding alike rarely matters. The measured per-conversation guard costs 0–2 extra draws in a group
+  of 6.
 
 **Ways to widen the corpus, all local and free:**
-1. **Pitch and rate**, in moderation. This is already part of the recipe.
+1. **Pitch and rate — measured as cosmetic, not a widening lever (4 % of the spread).** Keep them for character, not for
+   separation.
 2. **Create more base voices from text descriptions.** Parler-TTS (Apache-2.0, from memory) generates a voice from a
    description like "a gravelly older man, slow, slight Southern accent". Use it offline to create dozens of new base
    voices; Kokoro then blends them if they can be converted into its voice format, which is **unknown and needs checking**.
@@ -207,7 +237,7 @@ of the page the number came from, mostly secondary price trackers, not the vendo
 
 | Vendor / model | Price | Source date | Latency (time to first audio) | Notes |
 |---|---|---|---|---|
-| **Kokoro-82M** (local), **the choice** | $0 | — | **22–180 ms on GPU** (vendor benchmarks); under 1 GB VRAM; CPU **unknown** | Apache-2.0. Blendable voice packs. An OpenAI-compatible server image exists |
+| **Kokoro-82M** (local), **the choice** | $0 | — | **22–180 ms on GPU** (vendor benchmarks); under 1 GB VRAM; **CPU measured 5–6× real time, 0.18–0.33 s to first audio** | Apache-2.0. Blendable voice packs. An OpenAI-compatible server image exists |
 | **Parler-TTS** (local), base-voice maker | $0 | — | Slower than Kokoro (**unknown**); not for live use | Voices from text descriptions (§3.3) |
 | **Orpheus 3B** (local) | $0 | — | **Unknown** | Needs a GPU, about 6–8 GB at fp16 (estimate) |
 | **XTTS-v2** (local) | $0 | — | **Unknown** | Non-commercial licence |
@@ -236,7 +266,7 @@ of the page the number came from, mostly secondary price trackers, not the vendo
 
 | Part | Needs the PC's GPU? |
 |---|---|
-| Kokoro voices | No. 82M parameters, under 1 GB, runs on a CPU. Its CPU speed is **unknown** and is the first thing to time |
+| Kokoro voices | No. 82M parameters, under 1 GB, runs on a CPU. **Measured 5–6× real time on 8 idle threads** (0.18–0.33 s to first audio); slower than real time under heavy CPU load (`VOICE_EXPERIMENT_KOKORO_2026-11-13.md` §5) |
 | Replies from GLM on Go | No. It is a network call from wherever Mu's server runs |
 | Speech to text | No. A small local Whisper model on CPU, or Deepgram for about $7 a month |
 | Base-voice creation (Parler-TTS) | No. It is a one-off batch, slow on a CPU but run once |
@@ -302,7 +332,8 @@ route. The constraints are quality and latency.
 ### 6.4 If money were no object
 
 Spending more buys two things: **better-sounding voices** (premium cloud TTS for every line, ≈ $160–325 a month at
-2 hours a day) and **a faster, smarter reply model**. It buys no more distinct voices than the recipe route, because vendor
+2 hours a day if every minute is agent speech; on the 50/50 split this doc assumes, about $80–160) and **a faster,
+smarter reply model**. It buys no more distinct voices than the recipe route, because vendor
 voice slots are the limit there. The recommendation is to stay local and spend nothing unless the experiment says the
 blends sound too poor or too alike.
 
@@ -319,16 +350,23 @@ blends sound too poor or too alike.
      sounds processed.
    - **Pass if** fewer than about 10% of pairs clash and none sound processed. If it fails, add Parler-made base voices
      (§3.3) and repeat.
+   - **Run 2026-11-13 (machine part):** 1.0 % of pairs on the strict reading (pass), 11.7 % on the loose one (marginal
+     fail); nothing obviously processed. **JR's blind listen is still pending and is the verdict.**
 2. **Speed on CPU.** Log Kokoro's time to first audio and real-time factor on the CPU.
    **Pass if** time to first audio is under about 300 ms and synthesis runs faster than real time.
+   **Run 2026-11-13:** 5–6× real time on 8 threads, 0.18 s ("Yeah.") and 0.21 s ("Here is the thing.") — a pass for
+   short openers — but **0.33 s for a full sentence, so the 300 ms line is missed**; under load it is slower than real
+   time. Clause-level chunking plus pre-rendered fillers is the fix.
 3. **Reply latency.**
    - Stream ten inbox-style replies from `glm-5.3-flash` on Go and log the time to the first token and the first full
      sentence.
    - Optional: the same on the local `gemma4:12b`. This arm alone needs the PC's GPU.
    - **Pass if** p50 time to the first sentence is at most about 700 ms.
+   - **Not run.**
 4. **Names.** JR reads 20 sentences containing hard roster names. Run them through local Whisper, with the names as a
    prompt and without.
    **Pass if** names are at least 90% correct with the prompt.
+   **Not run.**
 
 **The verdict that follows:**
 - All pass: propose a push-to-talk build on the press conference and GM inbox.
@@ -340,8 +378,9 @@ blends sound too poor or too alike.
 
 1. **The base corpus is too narrow.** About 13 male English bases may not blend into voices JR can tell apart, or wide
    pitch and rate may sound processed. If extra base voices from Parler or another model can't fix that, "talk to any of
-   2,847 players" shrinks to "everyone sounds like one of a few dozen men". Per-conversation distinctness, which matters
-   most, is much more likely to survive than global distinctness.
+   2,847 players" shrinks to "everyone sounds like one of a few dozen men". **Measured 2026-11-13:** per-conversation
+   distinctness survives (the guard costs 0–2 extra draws), global distinctness does not (~27–28 near-twins per player,
+   capacity 36 voices at a 10 % twin share); pitch and rate add only 4 %.
 2. **Reply latency.** Only whole replies have been measured (2.28 s p50 for GLM). If Go's time to first token is above about
    1 s, or Go buffers instead of streaming, live calls feel like a walkie-talkie. The fallbacks are the local reply model on
    the PC's GPU (fast, but it contends with Madden) or asynchronous voice only.
@@ -415,5 +454,6 @@ Mu's own numbers:
 `docs/reference/GLM_UNIFICATION_MEASUREMENTS.md` §2,
 `docs/reference/LIVE_LEAGUE_CHECKS_2026-11-12.md`,
 `docs/reference/PRESS_CONFERENCE_CORPUS.md` §5.1 and §7.2,
-`docs/reference/LOCAL_VISION_LATENCY.md` §1,
+**`docs/reference/VOICE_EXPERIMENT_KOKORO_2026-11-13.md`** (the measured Kokoro run; frozen copy in
+`data/reference/voice_experiment_run_2026-11-13_36/`),
 `engines/gm_voices.py`, `data/gm_voices_2026.json`.

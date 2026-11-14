@@ -7,7 +7,11 @@ newsroom/press_agents._validate_coach_reply), registered as llm_compare validato
   PYTHONPATH=/home/jrereyi/Project-Mu python3 run.py e1 --models go:glm-5.3-flash
   PYTHONPATH=/home/jrereyi/Project-Mu python3 run.py e2 --models go:glm-5.3-flash go:muse-spark-1.3-contributor go:glm-5.3
 
-Writes $OUT/raw_<exp>_<modelslug>.json and the blind packet + key.
+Writes a new run directory `$OUT/<exp>_<YYYYmmdd_HHMMSS>/` holding `raw_<exp>_<modelslug>.json` and the
+blind packet + key. **Artifacts are never overwritten:** every file is created exclusively (an existing
+name fails the run) and left read-only, so the raw record a doc cites cannot be silently replaced
+(audit-16 F-1: the first E1 run's raw file was overwritten by a later rerun). `--out DIR` names the run
+directory explicitly and is refused when it already holds files.
 """
 import argparse
 import datetime
@@ -63,7 +67,7 @@ def register(task_name, gate_for_id):
 
 
 # --------------------------------------------------------------------------- E1
-def build_e1(models, out_dir):
+def build_e1(models, out_dir=None):
     """Returns inputs + the arm table. Seeds any missing week-1 opener with the first model."""
     global LEAGUE
     LEAGUE = cases.gm_league()
@@ -225,10 +229,31 @@ def write_packet(data, path, key_path, seed, arms_by_id):
         for v in p["versions"]:
             lines += [f"**{v['slot']}**", "", "> " + v["text"].replace("\n", "\n> "), ""]
         lines += ["Your call (rank / pick):", "", "---", ""]
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(lines))
-    with open(key_path, "w", encoding="utf-8") as fh:
-        json.dump({"seed": seed, "key": key}, fh, indent=2)
+    write_new(path, "\n".join(lines))
+    write_new(key_path, json.dumps({"seed": seed, "key": key}, indent=2))
+
+
+def write_new(path, text):
+    """Create `path` exclusively, then leave it read-only: a run never overwrites an artifact.
+
+    `open(..., "x")` refuses an existing name, so a second run cannot replace the raw file a doc
+    cites (audit-16 F-1). The mode change protects it from an accidental in-place edit as well.
+    """
+    with open(path, "x", encoding="utf-8") as fh:
+        fh.write(text)
+    os.chmod(path, 0o444)
+
+
+def run_dir_for(exp, out_arg, stamp):
+    """A fresh directory per run: an explicit `--out`, or `$OUT/<exp>_<stamp>`."""
+    if out_arg:
+        path = out_arg
+        if os.path.isdir(path) and os.listdir(path):
+            raise SystemExit(f"refusing to write into a non-empty output directory: {path}")
+    else:
+        path = os.path.join(OUT, f"{exp}_{stamp}")
+    os.makedirs(path, exist_ok=True)
+    return path
 
 
 def main():
@@ -236,28 +261,29 @@ def main():
     ap.add_argument("exp", choices=["e1", "e2"])
     ap.add_argument("--models", nargs="+", required=True)
     ap.add_argument("--seed", type=int, default=20261113)
-    ap.add_argument("--out", default=OUT)
+    ap.add_argument("--out", default=None,
+                    help="run directory (a fresh one is made by default: $OUT/<exp>_<stamp>)")
     args = ap.parse_args()
-    os.makedirs(args.out, exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    out_dir = run_dir_for(args.exp, args.out, stamp)
     lc.use_database_read_only(cases.DB36)
     register("e1_arm", None)
     register("e2_case", None)
 
     if args.exp == "e1":
-        inputs, arms, seeds, stamp = build_e1(args.models, args.out)
+        inputs, arms, seeds, _ = build_e1(args.models, out_dir)
     else:
-        inputs, arms, seeds, stamp = build_e2(), [], {}, datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        inputs, arms, seeds = build_e2(), [], {}
 
     data = lc.run_evaluation(f"{args.exp}_arm" if args.exp == "e1" else "e2_case", inputs, args.models)
     slug = re.sub(r"[^a-z0-9]+", "-", "-".join(m.replace("go:", "") for m in args.models))[:60]
-    raw_path = os.path.join(args.out, f"raw_{args.exp}_{slug}.json")
-    with open(raw_path, "w", encoding="utf-8") as fh:
-        json.dump({"data": data, "arms": arms, "seeds": seeds, "summary": summarise(data)}, fh, indent=2,
-                  default=str)
-    packet = os.path.join(args.out, f"packet_{args.exp}.md")
-    keyp = os.path.join(args.out, f"KEY_{args.exp}.json")
+    raw_path = os.path.join(out_dir, f"raw_{args.exp}_{slug}.json")
+    write_new(raw_path, json.dumps({"data": data, "arms": arms, "seeds": seeds,
+                                    "summary": summarise(data)}, indent=2, default=str))
+    packet = os.path.join(out_dir, f"packet_{args.exp}.md")
+    keyp = os.path.join(out_dir, f"KEY_{args.exp}.json")
     write_packet({"items": data["items"], "models": data["models"]}, packet, keyp, args.seed, arms)
-    print(f"\nraw    : {raw_path}\npacket : {packet}\nkey    : {keyp}")
+    print(f"\nrun dir: {out_dir}\nraw    : {raw_path}\npacket : {packet}\nkey    : {keyp}")
     print(json.dumps(summarise(data), indent=1)[:4000])
 
 

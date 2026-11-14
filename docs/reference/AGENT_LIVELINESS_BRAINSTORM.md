@@ -251,17 +251,21 @@ afternoon for about $1.50.
 100%); JR turned on Extra Usage and both ran in full: **E1** on `glm-5.3-flash`, **E2** on
 `glm-5.3-flash`, `muse-spark-1.3-contributor` and `glm-5.3`. Cost **$0.2196** (E1 $0.059041 including its
 two seeds, E2 $0.160535), plus an earlier `$0.0708` calibration pass on `gemini-3.8-flash` while Go was
-down — kept below because the callback pattern repeats on both models.
+down — kept below because the callback pattern repeats on both models. **E1's raw file was later overwritten**
+(§5.1.3), so its figures are as recorded rather than re-checkable; a fresh, immutable E1 re-run is in §5.1.3b.
 
 **Short answer to JR's question: on these two sites, "a better model" is not a lever you can buy, and
 memory does not work through the fact gate as it stands.**
 
 1. **Latency decides E2 before quality does.** Muse Spark's p95 is **33.2 s** and GLM-5.3's **13.2 s**
    against the **10 s** inbox budget; only `glm-5.3-flash` fits (3.75 s). The extra time is thinking tokens
-   (22,668 and 9,997 on the coach turns, ~0 on the flash). And it was not close on the read either:
+   **mostly on the inbox turns** — Muse 19,681 inbox / 2,987 coach, GLM-5.3 8,465 / 1,532, the flash ~0
+   (39) — and the 10 s budget applies to exactly those inbox turns. And it was not close on the read either:
    blind, JR gave the production model **7 of 12 firsts** against the flagship's 3.
 2. **On the presser the flagship costs 43× per call** — $0.146 vs $0.0034 for the same twelve prompts —
-   because the coach prompt is 33k–36k tokens.
+   mostly because the flash's three coach calls were **30,464 / 29,376 / 2,176 tokens served from cache**
+   against **9** for the flagship. The coach prompts themselves measure **30,650, 30,462 and 2,890 tokens**
+   (the Macdonald case is small), not "35k each".
 3. **Memory moved one thing: callbacks.** Six cases, one call an arm: **0 explicit callbacks as built, 1
    with the history block**. It did not change the template share in any way that survives production's own
    fallback path.
@@ -313,6 +317,11 @@ but the arm cannot be read as a voice test, and a voice re-read needs authored c
 
 #### 5.1.3 E1, measured (`glm-5.3-flash`, one call per arm, 12 calls + 2 seeds)
 
+> **Artifact note (audit-16 F-1).** This run's raw file, packets and keys were **overwritten at 17:27** by a
+> VOICE_OPENER rerun, because `tools/liveliness_experiment/run.py` wrote fixed filenames. The figures below are
+> as recorded at 15:41 and are **not re-checkable**; only the 14:47 Gemini calibration file survives. A new E1
+> run now exists at a timestamped directory (§5.1.3b), and the runner can no longer overwrite an artifact.
+
 | Arm | Strict gate pass | Coach turn once production's sentence filter runs | Explicit callbacks |
 |---|---|---|---|
 | A — as built | **1/6** | 6/6 keep 62–105 words (no template) | **0/6** |
@@ -332,8 +341,9 @@ but the arm cannot be read as a voice test, and a voice re-read needs authored c
 - Median 4.15 s, p95 **10.45 s**, max 17.75 s on a coach opener — over the 10 s inbox budget even on the
   production model, because these prompts are 59k–64k tokens.
 
-**On Gemini the same six cases gave 4/6 vs 4/6 and 0 vs 1 callback**, with the callback on the same case
-(`gm_sf_lar_w8`). Two models, same shape: memory surfaces once, and does not move the gate.
+**On Gemini the same six cases gave 4/6 vs 4/6 and 0 vs 1 callback** in the 14:47 calibration (before the gate
+fixes), with the callback on the same case (`gm_sf_lar_w8`). Two models, same shape: memory surfaces once, and
+does not move the gate. The post-fix Gemini re-run is §5.1.3b.
 
 **JR's blind read** (six cases, two shuffled versions, key withheld until he had ranked all six):
 
@@ -355,6 +365,36 @@ device. Two caveats matter more than the score:
   evidence that openers are the wrong place to look. The follow-up needs answer turns, which means a live
   week-2 presser or the generated-transcript route (both cheap; see §5.1.8).
 
+#### 5.1.3b The E1 re-run (2026-11-13 19:08, Gemini route), and the immutable artifacts
+
+The Go allowance is capped until 16 Nov, so E1 was re-run on **`gemini-3.8-flash:low`**. It wrote a **new**
+directory, `verify_output/liveliness_e1e2/e1_20261113_190813/` — never over the 14:47 files — and the runner
+now creates a fresh `$OUT/<exp>_<stamp>/`, opens every artifact exclusively (`open(..., "x")`) and leaves it
+read-only (`chmod 0444`), refusing a non-empty `--out`. **The 17:27 overwrite cannot recur.**
+
+This is not a replication of the 15:41 `glm-5.3-flash` run: it ran after the §5.1.5 gate fixes landed, so
+the gate it measures is the fixed one.
+
+| Arm | Strict gate pass | Coach words kept | Explicit callbacks |
+|---|---|---|---|
+| A — as built | **6/6** | 167–189 (no template) | **0/6** |
+| B — history + sheet keys | **6/6** | 152–173 (no template) | **2/6** |
+
+- **All twelve calls pass the gate now.** The 14:47 Gemini calibration failed four of twelve on exactly the
+  `Amon-Ra St.` and `"2-0"` defects §5.1.5 records as fixed; the re-run does not reproduce them, which is
+  evidence the fixes work — and a reason the old 4/6-vs-4/6 figure cannot be compared to 6/6-vs-6/6 as if
+  nothing else changed.
+- **Memory again surfaces only in the GM cases**, and in two of the three: `gm_car_kc_w7` — *"We couldn't
+  close anything back in week four, either"* — and `gm_sf_lar_w8` — *"You offered a fourth earlier this week
+  and now you want Otis for a fifth and a seventh?"* The coach arms carry no callback.
+- **Latency and cost:** median 3.35 s, p95 4.61 s, max 8.13 s (the Canales opener); 61.7k–63.9k input tokens
+  on the coach prompts; **$0.0586** for the twelve calls and **$0.0107** for the two seeds at the runner's
+  Gemini price table. No JR blind read was taken on this run.
+- **What it settles:** with a fixed gate, memory neither raises nor lowers strict-gate pass (6/6 both arms),
+  and it still produces the GM callbacks; the historical "history raises the gate pass" claim
+  (1/6 → 3/6) was a style-length effect that the gate fix removed. What it does **not** settle: anything
+  about JR's preference, and the coach-answer turn (§5.1.3's second caveat).
+
 #### 5.1.4 E2, measured (12 cases × 3 models; the p95 is the number that matters)
 
 | Model | Inbox gate | Coach gate (strict) | Coach words kept | Median | **p95** | Max | List cost, 12 calls |
@@ -364,14 +404,18 @@ device. Two caveats matter more than the score:
 | `glm-5.3` (flagship) | 8/9 | 0/3 | 45–99 | 8.95 s | **13.23 s** | 26.46 s | **$0.1457** |
 
 - **Against the 10 s inbox budget: Muse fails by 3.3× and the flagship by 1.3×.** The cause is thinking
-  tokens on the same prompts (22,668 and 9,997 against ~0). Both fall back to the template well before a
-  caller would notice anything but the wait, so the model's words are never heard.
-- **The press-site cost is the second wall**: $0.1457 of the flagship's $0.146 is the three coach prompts at
-  35k tokens each. At 32 pressers a week (12–14 coach turns each) that is **$82–$164/month** for the
-  flagship against **$9–$18** for the flash. §3.1's "single-digit dollars at 2–4× list" assumed ~300 calls a
-  month; a full press slate is ~1,660 coach calls.
-- The inbox prompts stay small (0.3–1.1k tokens), so the flagship *is* affordable there (~$0.0015 a call) —
-  it just does not fit the clock.
+  tokens on the same prompts, and they sit **mostly on the inbox turns** — Muse 19,681 inbox / 2,987 coach,
+  GLM-5.3 8,465 / 1,532, the flash ~0 (39 inbox). That is the surface the 10 s budget applies to. Both fall
+  back to the template well before a caller would notice anything but the wait, so the model's words are
+  never heard.
+- **The press-site cost is the second wall**: $0.1457 of the flagship's $0.146 is the three coach calls, on
+  measured prompts of **30,650, 30,462 and 2,890 tokens** (not 35k each). The 43× is mostly **caching**: the
+  flash's three calls had 30,464 / 29,376 / 2,176 tokens served from cache against 9 for the flagship. At 32
+  pressers a week (12–14 coach turns each, 1,660–1,940 calls a month) that **extrapolates, at list prices
+  with the cache each model actually got, to $76–$89/month** for the flagship against **$1.7–$2.0** for the
+  flash (or $7.6–$8.9 uncached). §3.1's "single-digit dollars at 2–4× list" assumed ~300 calls a month.
+- The inbox prompts stay small (**297–584 tokens**), so the flagship *is* affordable there (~**$0.0053** a
+  call) — it just does not fit the clock.
 - The one inbox failure the flash and the flagship share (`inbox_lb_reject`) is the contract-gate defect in
   §5.1.5, not the model: Muse passes it because it never used the phrase "final year".
 
@@ -402,8 +446,11 @@ to act on).
 
 #### 5.1.5 The gate is now the top lever, and it has five defects
 
-Every one of these was hit by at least two models in this run, and each turns a true line into a template or
-a vague one. They matter more than the model or the history block:
+Each of these turns a true line into a template or a vague one. Several were hit by more than one model, though
+the surviving files no longer let that be shown for every defect: some appear only in the 14:47 Gemini
+calibration, which is a separate run. They matter more than the model or the history block. All five were
+traced to code and fixed with tests in the VOICE_REGISTER_AND_FACT_GATE plan; the E1 re-run (§5.1.3b) now
+passes the gate on every arm.
 
 1. **CONTRACT replies cannot say "final year".** `validate_rationale` wants the player in `sheet["assets"]`,
    but `voice._sheet` fills `assets: []` for every kind except `GM_TALK`, while `contract` facts carry
@@ -511,7 +558,7 @@ change at all — which is why it belongs in the same batch as the stock phrases
    the move labels, plus the two instruction lines. Two of 62 texts leaked `2027 R2 (CAR)` and 20 of 62
    used a full name, so this is a small, safe, high-tell fix — and it asks nothing of the fact gate.
 4. **Drop lever 5 as posed.** The flagship lost JR's read (3 firsts to the flash's 7) as well as the clock
-   (p95 13.2 s) and the price ($82–164/month at full press volume). The one thread left is the presser:
+   (p95 13.2 s) and the price (~$76–89/month extrapolated at full press volume). The one thread left is the presser:
    Muse and the flagship both beat the flash on three coach answers — worth a proper E3-sized read on
    answer turns, not a routing change.
 5. **Lever 1 stays the plan, with a shape change**: the first unit is a *history → sheet-key adapter* (the
@@ -524,17 +571,22 @@ change at all — which is why it belongs in the same batch as the stock phrases
 
 #### 5.1.9 Where everything is
 
+- **E1 re-run (the only live E1 evidence):** `verify_output/liveliness_e1e2/e1_20261113_190813/` —
+  `raw_e1_gemini-3-8-flash-low.json`, `packet_e1.md` and `KEY_e1.json`, created exclusively and read-only.
+  The runner makes a stamped directory per run (`$OUT/<exp>_<stamp>/`) and refuses to overwrite (§5.1.3b).
 - Blind packets: `verify_output/liveliness_e1e2/packet_e1.md` (six cases, two shuffled versions) and
   `packet_e2.md` (twelve cases, three shuffled versions); their `KEY_*.json` files. Both reads are done and
-  recorded above; the keys are now only provenance.
+  recorded above; the keys are now only provenance. **These are the 15:41 packets**, kept as they are; the
+  17:27 files of the same names were the VOICE_OPENER rerun, not this experiment.
 - Raw call records (prompts, tokens, latency, gate verdicts, the two generated seeds):
-  `raw_e1_glm-5-3-flash.json`, `raw_e2_glm-5-3-flash-muse-spark-1-3-contributor-glm-5-3.json`, and the
-  earlier Gemini calibration pair (all git-ignored).
+  `raw_e2_glm-5-3-flash-muse-spark-1-3-contributor-glm-5-3.json`, the earlier Gemini calibration pair, and
+  the E1 re-run above (all git-ignored). **`raw_e1_glm-5-3-flash.json` is not the 15:41 E1 run** — it was
+  overwritten at 17:27, which is why §5.1.3's `glm-5.3-flash` figures are as-recorded only.
 - Case set and runner: `tools/liveliness_experiment/cases.py`, `tools/liveliness_experiment/run.py`
   (read-only on the databases; every connection carries `default_transaction_read_only`).
 - Cost: **$0.2196** for the run as specified (E1 $0.059041, E2 $0.160535) and **$0.2904** including the
-  earlier Gemini calibration, plus one aborted E2 start (a few calls, under $0.02). The $3 cap was never
-  approached.
+  earlier Gemini calibration, plus one aborted E2 start (a few calls, under $0.02). The E1 re-run (§5.1.3b)
+  cost a further **$0.0693** (12 calls $0.0586 + two seeds $0.0107). The $3 cap was never approached.
 
 
 
@@ -576,8 +628,9 @@ relationships policy** (`personality/relationships.py` with coefficients); no pl
 - How a flagship model *reads* on Mu's interactive prompts. **Answered (§5.1.4):** both are measured — its latency fails the budget
   (p95 13.2 s against 10 s) and JR's blind read put it **behind** `glm-5.3-flash` (3 firsts to 7, §5.1.4).
 - Whether ≈ 8 s presser rounds feel slow.
-- Live press volume and cost once every presser runs weekly: **now measured** — $82–164/month for a flagship
-  against $9–18 for `glm-5.3-flash` (§5.1.4).
+- Live press volume and cost once every presser runs weekly: **extrapolated from 12 calls, cache as observed**
+  — at list prices and 1,660–1,940 coach calls a month, $76–89/month for a flagship against $1.7–2.0 for
+  `glm-5.3-flash` with the cache it actually got ($7.6–8.9 uncached) (§5.1.4).
 - Whether the inbox's initiative (how often and when counterparts reach out) feels right.
 - Anything about live Agent Wire or article liveliness: no live week has been published (P8-02 live half,
   P8-03, P8-07).

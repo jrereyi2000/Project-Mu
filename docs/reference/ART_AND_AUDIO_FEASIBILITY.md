@@ -2,7 +2,7 @@
 
 **Status:** research only, 2026-11-13, session `illustrations-and-audio` (claude-opus-5-5), brief at board M-1415. Nothing was built, run or changed on the PC.
 
-**Price note:** the prices below were looked up on 2026-11-13. They come from third-party price aggregators (invideo.io Aug 2026, pricepertoken.com, assemblyai.com, aiagent-navi.com), not from the vendors' own price sheets. Prices marked *(memory)* come from my own knowledge, which stops at June 2026. Check each vendor's page before committing money. Model shutdown dates change quickly, so they are quoted where a source gave one.
+**Price note:** the prices below were looked up on 2026-11-13 through third-party price aggregators, not the vendors' own price sheets: invideo.io (Aug 2026), pricepertoken.com, assemblyai.com and aiagent-navi.com. **Only invideo.io carries a date**; the other three were read on 2026-11-13 without recording their page dates, and the first draft did not record which tracker gave each row, so each table's Source column gives the best provenance this draft has. Prices marked *(memory)* come from my own knowledge, which stops at June 2026. Check each vendor's page before committing money. Model shutdown dates change quickly, so they are quoted where a source gave one.
 
 ---
 
@@ -10,11 +10,11 @@
 
 ### A1. What the newsroom displays today
 
-- **There is no image field anywhere in the data path.** `news_feed` (`db/init_db.sql:2252-2284`) has headline, content, excerpt, slot, article_type, the Agent Wire columns and the fact-gate verdict, and no image column. The `/api` newsroom payload (`server/api.py:2295` `placeholder_hero`, `:2332`, `:3131`) puts articles into slots but carries no image URL.
+- **There is no image field anywhere in the data path.** `news_feed` (`db/init_db.sql:2252-2284`) has headline, content, excerpt, slot, article_type, the Agent Wire columns and the fact-gate verdict, and no image column. The `/api` newsroom slotted payload (`server/api.py:3129-3140`; `api.py` has no image field anywhere) puts articles into slots but carries no image URL.
 - **Home page hero:** one hard-coded Unsplash stock photo for every week (`Mu_Network/src/components/newsroom/NewsroomHomePage.tsx:95-99`, `photo-1634306320557…`, alt "Football player celebrating under stadium lights"). A celebration photo appears even when the hero story is about a loss. That is already a small version of the fact risk described in A7.
 - **Article page:** `data.image` is one of two hard-coded Unsplash URLs (`ArticlePage.tsx:58`, `:116`), rendered at `:183-186`. The figcaption is fixed text, "Week 17 brings the season's biggest questions into sharper focus", with an invented credit, **"GRIDIRON IMAGES"**, shown on every article in every week.
 - `src/` contains five Unsplash references. Unsplash's licence allows free use, so they are legal. They are generic placeholders, not art.
-- **Generated art that already exists:** player headshots (`static/players/<id>.webp`, 1,694 files, 86 MB) and coach headshots (`static/coaches/`). The pipeline that makes them (`headshots/local/backends.py`: Diffusers with SDXL/Flux, ComfyUI or a mock backend) and the nightly GPU queue (`pipeline/gpu_queue/`, where tier 2 is headshots and tier 3 is audio) are reusable. Article art would be a new job kind and needs no new infrastructure.
+- **Generated art that already exists:** player headshots (`static/players/<id>.webp`, 1,694 files, 86 MB) and a coach-headshot pipeline (`headshots/coach_headshots.py`, which writes `static/coaches/<coach_key>.webp`; **not yet run, so that directory does not exist**). The pipeline that makes them (`headshots/local/backends.py`: Diffusers with SDXL/Flux, ComfyUI or a mock backend) and the nightly GPU queue (`pipeline/gpu_queue/`, where tier 2 is headshots and tier 3 is audio) are reusable. Article art would be a new job kind and needs no new infrastructure.
 
 **Cheap fix that needs no AI:** take the caption from the article and drop "GRIDIRON IMAGES". That fixes the false credit even if nothing below goes ahead.
 
@@ -26,7 +26,7 @@
 | Per game | ~16 | Medium | Medium | No. Several articles cover the same game, so a per-article brief already covers it |
 | **Per team "mood plates", made once** | about 200 in total (32 teams × ~6 moods: triumph, heartbreak, grind, offseason, draft, front office) | **Very low**: no event is shown | Easy: made in one batch with one style | **Yes: the default for every article** |
 | Weekly set (cover plus section banners) | ~5 | Low | Easy | Optional extra |
-| Agent Wire posts | 126 | High (posts are fast reactions) | n/a | **No images, except MEME/PREVIEW post kinds, about 10% (~13 a week)**, and only if JR wants them |
+| Agent Wire posts | 126 | High (posts are fast reactions) | n/a | **No images, except MEME/PREVIEW post kinds, 4.0–4.7% (5–6 a week in 2026 W2–W3)**, and only if JR wants them |
 
 **Recommendation:** a two-layer system. (1) A one-off library of about 200 team mood plates is the fallback for every article and costs nothing per week. (2) Custom heroes only for the 4–6 slotted front-page stories, with up to 19 if the budget allows.
 
@@ -45,16 +45,17 @@
 3. **A style anchor.** On a local model, a small style LoRA trained on the approved mood plates is the strongest lock. On hosted models, use a reference image (gpt-image and Flux Kontext/Redux accept image references) taken from the approved plate set.
 4. **Generate 3 candidates and score them** with a cheap vision checker (A7) for whether the style matches and nothing is forbidden. Pick the best candidate automatically and keep the others for JR to swap in.
 
-### A5. Model options (prices per 1024² or ~1 MP image, aggregator snapshots, Aug–Nov 2026)
+### A5. Model options (prices per 1024² or ~1 MP image; read 2026-11-13, or memory ≤ 2026-06)
 
-| Model | Price | Notes |
-|---|---|---|
-| Google **Imagen 4 Fast / Standard** | $0.02 / $0.04 | Aggregators report that the Imagen 4 series was **scheduled to retire on 2026-08-17**. Confirm whether it is still served or which successor replaces it. Strong at photoreal, weaker at following a style |
-| Google Gemini image (Flash Image line) *(memory)* | ~$0.04 | Good at editing with a reference image, which helps consistency |
-| OpenAI **gpt-image** (gpt-image-1 / -2) | ~$0.005–0.011 (low) to ~$0.17–0.21 (high); landscape costs ~1.5× | Billed per token. The best at following prompts and composing a scene. Moderation refuses real people |
-| **Flux 2** via Fal or Replicate | klein ~$0.014–0.015; pro ~$0.03/MP; "Flux 2 Pro v1.1" ~$0.055 | The best price for the quality. Kontext/Redux reference modes help consistency |
-| SDXL via Fal or Replicate *(memory)* | ~$0.002–0.01 | Cheap, older, and needs a LoRA to look good |
-| **Local on the PC** (RTX 5070 Ti 16 GB) | $0 marginal | SDXL runs comfortably. Flux dev/schnell need fp8/NF4 to fit in 16 GB, at roughly 15–40 s per image *(memory, not measured)*. **Only possible when Madden is not running.** Run it through the existing nightly GPU queue as a tier-2-style job, next to headshots. Licences: Flux schnell is Apache-2.0; Flux dev is non-commercial, which is fine for a private app; SDXL is OpenRAIL |
+| Model | Price | Source | Notes |
+|---|---|---|---|
+| Google Gemini image (Flash Image line) | ~$0.04 | *(memory, ≤2026-06)* | Good at editing with a reference image, which helps consistency |
+| OpenAI **gpt-image** (gpt-image-1 / -2) | ~$0.005–0.011 (low) to ~$0.17–0.21 (high); landscape costs ~1.5× | aggregator, 2026-11-13 | Billed per token. The best at following prompts and composing a scene. Moderation refuses real people |
+| **Flux 2** via Fal or Replicate | klein ~$0.014–0.015; pro ~$0.03/MP; "Flux 2 Pro v1.1" ~$0.055 | aggregator, 2026-11-13 | The best price for the quality. Kontext/Redux reference modes help consistency |
+| SDXL via Fal or Replicate | ~$0.002–0.01 | *(memory, ≤2026-06)* | Cheap, older, and needs a LoRA to look good |
+| **Local on the PC** (RTX 5070 Ti 16 GB) | $0 marginal | *(memory, not measured)* | SDXL runs comfortably. Flux dev/schnell need fp8/NF4 to fit in 16 GB, at roughly 15–40 s per image. **Only possible when Madden is not running.** Run it through the existing nightly GPU queue as a tier-2-style job, next to headshots. Licences: Flux schnell is Apache-2.0; Flux dev is non-commercial, which is fine for a private app; SDXL is OpenRAIL |
+
+**Removed from the live list: Google Imagen 4 Fast/Standard** ($0.02 / $0.04, August 2026 aggregator snapshot). Aggregators reported the series **retired on 2026-08-17**, three months before this doc; its successor's price was not checked, so it is not an option to build on.
 
 **Recommendation:** make the mood-plate library locally (Flux schnell or SDXL with a style LoRA) at no cost. Make the weekly custom heroes with **Flux 2 via Fal**, or with local generation when it fits the nightly window. Keep gpt-image as the fallback when a scene is hard.
 
@@ -89,6 +90,8 @@ Mitigations, in order of value:
 4. Illustration, not photorealism (A3).
 
 ### A8. Cost lines (per week: 19 articles + 126 Agent Wire posts)
+
+**Volume source:** `madden_mu2026.news_feed`, 2026 W3, counted 2026-11-13: 19 articles (content_type ≠ `social`, no `post_kind`) and 126 Agent Wire posts. 2026 W2 was 14 and 129. The per-week figures below are that week's slate.
 
 | | Realistic | Money no object |
 |---|---|---|
@@ -126,25 +129,25 @@ Take last week's slotted articles and build the art brief from their structured 
 
 **TTS options:**
 
-| Engine | Price | 15-min episode | Notes |
-|---|---|---|---|
-| OpenAI gpt-4o-mini-tts | $0.60/M text in + $12/M audio out ≈ **$0.015/min** | ~$0.23 | Steerable delivery. Aggregators report it, together with tts-1 and tts-1-hd, on OpenAI's deprecation list for **2027-01-06**: check before building on it |
-| OpenAI tts-1 / tts-1-hd | $15 / $30 per M characters | ~$0.20 / $0.40 | Same reported shutdown date |
-| Google Gemini TTS (preview) | $1/M text in + $20/M audio out | ~$0.50 | Native multi-speaker dialogue. One source lists the preview models as **retiring 2026-11-17**, so a GA successor is needed |
-| ElevenLabs (Flash v2.5 to v3) | ~$40–200 per M characters, depending on plan and model; the figures disagree | ~$0.50–2.60 | Most expressive, with a dialogue mode |
-| **Local** (Kokoro-82M is Apache-2.0; multi-speaker models such as Dia, Sesame CSM and VibeVoice can be evaluated, licences vary) | $0 | $0 | Runs on the nightly queue at tier 3. Kokoro also runs on CPU. V3 lists F5-TTS, CosyVoice and ChatTTS as candidates |
+| Engine | Price | Source | 15-min episode | Notes |
+|---|---|---|---|---|
+| OpenAI gpt-4o-mini-tts | $0.60/M text in + $12/M audio out ≈ **$0.015/min** | aggregator, 2026-11-13 | ~$0.23 | Steerable delivery. Aggregators report it, together with tts-1 and tts-1-hd, on OpenAI's deprecation list for **2027-01-06**: check before building on it |
+| OpenAI tts-1 / tts-1-hd | $15 / $30 per M characters | aggregator, 2026-11-13 | ~$0.20 / $0.40 | Same reported shutdown date |
+| Google Gemini TTS (preview) | $1/M text in + $20/M audio out | aggregator, 2026-11-13 | ~$0.50 | Native multi-speaker dialogue. One source lists the preview models as **retiring 2026-11-17**, so a GA successor is needed |
+| ElevenLabs (Flash v2.5 to v3) | ~$40–200 per M characters, depending on plan and model; the figures disagree | aggregator, 2026-11-13 (figures disagree) | ~$0.50–2.60 | Most expressive, with a dialogue mode |
+| **Local** (Kokoro-82M is Apache-2.0; multi-speaker models such as Dia, Sesame CSM and VibeVoice can be evaluated, licences vary) | $0 | *(memory, not measured)* | $0 | Runs on the nightly queue at tier 3. Kokoro also runs on CPU (measured 5–6× real time, `VOICE_EXPERIMENT_KOKORO_2026-11-13.md`). V3 lists F5-TTS, CosyVoice and ChatTTS as candidates |
 
-**Per-episode cost:** script ~$0.05 (gemini-3.8-flash at $0.75/$3.75 per M, `newsroom/social_writer.py:16`) + TTS $0.23–0.50 = **~$0.30–0.55** in the cloud, or $0.05 with local TTS. Money no object: a frontier model writes the script (~$0.50) + ElevenLabs v3 (~$2.60) + an editing pass ≈ **$3–4 an episode**.
+**Per-episode cost:** script ~$0.05 (gemini-3.8-flash at $0.75/$3.75 per M, `newsroom/social_writer.py:16`) + TTS $0.23–0.50 = **~$0.30–0.55** in the cloud, or $0.05 with local TTS. Money no object: a frontier model writes the script (~$0.50) + ElevenLabs v3 (~$2.60) + an editing pass ≈ **$3–4 an episode**. **Note:** the script price **doubles on 2027-01-01** (`newsroom/social_writer.py:14`), so the script becomes ~$0.10 and a live commentary line ~$0.20–0.50 a game.
 
 ### B2. Live commentary of a game
 
 #### The source: structured feed, scorebug OCR, or vision
 
-**Mu already has a better source than both the scorebug and vision.** Madden rewrites **`INGAME-RESUMEDATA` after every play**, and `pipeline/ingame_resume.py` decodes it: score, clock, quarter, down and distance, ball spot, **every play with passer, runner, receiver, yards and points**, events (interception, sack), drives, injuries and each player's running stat line (PROJECT_SPEC line 153; checked 2026-10-30 on a played Panthers–Falcons game; V3_STUDIO_PLAN "Live Color Layer").
+**Mu already has a better source than both the scorebug and vision.** Madden rewrites **`INGAME-RESUMEDATA` after every play**, and `pipeline/ingame_resume.py` decodes it: score, clock, quarter, down and distance, ball spot, **every play with passer, runner, receiver, yards and points**, events (interception, sack), drives, injuries and each player's running stat line (`pipeline/ingame_resume.py:155-156`; the `ingame_resume.py` entry in PROJECT_SPEC's Repository Layout; checked 2026-10-30 on a played Panthers–Falcons game; V3_STUDIO_PLAN "Live Color Layer").
 
 | Source | Who did it? | Accuracy | Cost | GPU |
 |---|---|---|---|---|
-| **INGAME-RESUMEDATA poll** | Yes: player IDs, yards | Exact (it is Madden's own state) | $0 (reading a ~700 KB file) | None |
+| **INGAME-RESUMEDATA poll** | Yes: player IDs, yards | Exact (it is Madden's own state) | $0 (reading a ~700 KB file: 13 snapshots in `verify_output/save_snapshots/*_INGAME-RESUMEDATA`, 700,322 bytes each, 2026-10-30 01:31–01:41) | None |
 | Scorebug OCR (the pilot's reader, `tools/madden_pilot/sim.py`: possession, clock, the `1ST & xx` marker) | No: only score, clock, down | Good on a fixed layout, with known OCR traps | $0, but uses CPU for capture | None (Windows OCR) |
 | Vision LLM on frames | Guesses | Poor. `LOCAL_VISION_LATENCY.md` measured `qwen2.5vl:7b` at 0.49 screen-kind accuracy on menus, and gameplay is harder | Cloud: ~$0.001–0.01 a frame × 1–2 fps × an hour = $5–70 a game; local is free but needs a GPU | Heavy |
 
@@ -153,9 +156,9 @@ Take last week's slotted articles and build the art brief from their structured 
 #### JR's idea: watch the stream from another laptop
 
 - **The GPU conflict exists only if a model runs on the PC's GPU.** With the structured feed, a **cloud** LLM and **cloud** TTS, the commentary stack on the PC is a file poll and two HTTPS calls: no GPU and almost no CPU. **The laptop does not remove a conflict, because this design has none to remove.**
-- Streaming to a laptop **adds** load to the PC: an NVENC encode (a separate encoder block, usually a few percent of game performance) for Sunshine/Moonlight or Steam Remote Play. It also adds latency: ~50–200 ms over a LAN, or 2–10 s through Twitch or YouTube.
+- Streaming to a laptop **adds** load to the PC: an NVENC encode (a separate encoder block, usually a few percent of game performance *(memory, not measured)*) for Sunshine/Moonlight or Steam Remote Play. It also adds latency: ~50–200 ms over a LAN, or 2–10 s through Twitch or YouTube *(memory, not measured)*.
 - **When the laptop does help:** (a) if JR wants **local** models with no cloud cost (local LLM plus Kokoro TTS on the laptop; the PC shares `INGAME-RESUMEDATA` over an SMB share and the laptop polls it), or (b) if the laptop is simply where JR watches and listens. In both cases the laptop should read the **file**, not the video.
-- **Recommendation:** run the commentary from the PC (file poll + cloud calls) and play it out of the PC speakers, mixed with Madden's audio with the in-game commentary volume turned down (Madden's own play-by-play can only be swapped clip for clip with a mod, not removed live). Use the laptop only for a fully local, zero-cost variant.
+- **Recommendation:** run the commentary from the PC (file poll + cloud calls) and play it out of the PC speakers, mixed with Madden's audio with the in-game commentary volume turned down (Madden's own play-by-play can only be swapped clip for clip with a mod, not removed live *(unverified — no repo source found)*). Use the laptop only for a fully local, zero-cost variant.
 
 #### Latency budget
 
@@ -165,17 +168,17 @@ There are usually 15–30 s between snaps (V3 plan). Budget from the whistle to 
 |---|---|
 | Madden writes the file after the play | **unknown: must be measured** (it is written "after every play", which may be after the whistle or at the next play call) |
 | Poll interval | 0.25–0.5 s |
-| LLM first token (flash class, ~2k cached context, ~30-word line) | 0.4–1.5 s |
-| Streaming TTS first audio | 0.2–0.6 s |
+| LLM first token (flash class, ~2k cached context, ~30-word line) | 0.4–1.5 s *(memory, not measured)* |
+| Streaming TTS first audio | 0.2–0.6 s *(memory, not measured; Kokoro CPU measured 0.18–0.33 s, `VOICE_EXPERIMENT_KOKORO_2026-11-13.md` §5)* |
 | **Total, excluding the file delay** | **~1–2.5 s** |
 
 **It feels live if the first word comes within ~3 s of the whistle and the line ends before the next snap.** If a newer play appears in the file before a line has played, drop the stale line. Keep short stock reactions ready for big plays so the first sound is instant.
 
 #### STT
 
-**The structured design needs none.** STT is needed only for (a) JR talking back to the booth, or (b) transcribing Madden's own commentary so the colour layer doesn't repeat it. Options *(memory, verify)*: OpenAI gpt-4o-mini-transcribe ~$0.003/min, whisper-1 $0.006/min, Deepgram Nova-3 ~$0.004–0.008/min streaming, local faster-whisper $0 on CPU. A whole game is about 60–90 min, so cloud STT costs under $0.50 a game.
+**The structured design needs none.** STT is needed only for (a) JR talking back to the booth, or (b) transcribing Madden's own commentary so the colour layer doesn't repeat it. Options *(memory, verify)*: OpenAI gpt-4o-mini-transcribe ~$0.003/min, whisper-1 $0.006/min, Deepgram Nova-3 ~$0.004–0.008/min streaming, local faster-whisper $0 on CPU. A whole game is about 60–90 min, so cloud STT costs **about $0.25–0.55 a game** (whisper-1 at $0.006/min × 90 min = $0.54).
 
-#### Per-game cost (about 150 plays, about 1 h on screen)
+#### Per-game cost (about 150 plays *(estimate; the DB has no play-level table)*, about 1 h on screen)
 
 | | Realistic | Money no object |
 |---|---|---|
@@ -188,7 +191,7 @@ There are usually 15–30 s between snaps (V3 plan). Budget from the whistle to 
 
 | | Realistic | Money no object |
 |---|---|---|
-| Podcasts | 1 flagship a week ≈ **$1.50–2.50/month** cloud ($0.20 with local TTS) | Daily show + 32 weekly team shows on ElevenLabs ≈ $450/month |
+| Podcasts | 1 flagship a week ≈ **$1.50–2.50/month** cloud ($0.20 with local TTS) | Daily show + 32 weekly team shows on ElevenLabs ≈ **$500–680/month** (≈169 episodes × the doc's own $3–4 an episode; $450 only if team shows are shorter) |
 | Live commentary | 4–5 watched games a month ≈ **$1.50–2/month** | Every on-screen game (~30 a month, one at a time) ≈ $150–300/month |
 | Pregame, halftime and simmed-game recaps (V3 build order 1–3) | Included under podcasts, ~$0.05 each | ~$100/month |
 | **Total** | **~$3–5/month** | **~$700–850/month** |
@@ -201,8 +204,8 @@ There are usually 15–30 s between snaps (V3 plan). Budget from the whistle to 
 
 ### B5. Top infeasibility risks
 
-1. **INGAME-RESUMEDATA is not written, or is written late, in CPU-vs-CPU or watch mode.** It has only been confirmed on a game a human played. Fallback: the scorebug reader, which loses who did what.
-2. **Clashing with Madden's own commentary.** Madden cannot be stopped mid-line, so the colour layer must speak between plays, or Madden's commentary must be muted and Mu must call play-by-play too (two voices, more cost).
+1. **INGAME-RESUMEDATA is not written, or is written late, in CPU-vs-CPU or watch mode.** It has only been confirmed on **one played game (2026-10-30, `pipeline/ingame_resume.py:155-156`)**; it has never been checked in CPU-vs-CPU/watch or at `SPEED: SLOW`. Fallback: the scorebug reader, which loses who did what.
+2. **Clashing with Madden's own commentary.** Madden cannot be stopped mid-line *(unverified — no repo source)*, so the colour layer must speak between plays, or Madden's commentary must be muted and Mu must call play-by-play too (two voices, more cost).
 3. **TTS vendor churn:** reported shutdowns of OpenAI TTS (2027-01-06) and Gemini preview TTS (2026-11-17). Hide them behind PRE_PC_WORK_2 A3's `synthesize()` interface with a local fallback.
 4. **Listenability:** LLM banter repeats itself and sounds flat. This needs a variety memory (the lines already used this game and this season), and that is a writing problem more than a model problem.
 5. **Facts in the script:** a podcast or colour line can state something false, just as an article can. The script needs the same fact gate.

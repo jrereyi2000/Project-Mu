@@ -147,7 +147,7 @@ The cost doesn't decide anything here. Every route is cheap enough. Quality and 
 - Q3: Do real veterans age too, given the likeness point in §5.3, or only Mu-generated players?
 
 ### The one-portrait spike — JR wants it run (2026-11-13)
-JR: "we should also do the one portrait test, it's definitely possible because the MyFranchiseTool does it." This is JR's word to schedule the spike, which P8-15 (2026-11-12) had left unscheduled. `OPEN_DECISIONS.md` P8-15 should be updated by whoever runs it.
+JR: "we should also do the one portrait test, it's definitely possible because the MyFranchiseTool does it." This is JR's word to schedule the spike, which P8-15 (2026-11-12) had left unscheduled. **The P8-15 decision record is still stale** (`OPEN_DECISIONS.md:176-178` still says the spike is not scheduled); `orchestrator-3` owns that edit (audit-16 M1).
 - **Route 1, MyFranchise Tool custom-portrait import (try first):** import one Mu WebP→PNG/DDS headshot for one player, keyed by Portrait ID. Then check it on **Madden's own** player card, roster screen and presentation, not only inside MFT. V2 §10 leaves open whether Madden itself shows it, and that is the one thing to prove. If it does, MFT may replace the converter + MMC texture steps (V2 §10 steps 3–4).
 - **Route 2, MMC texture replace (if Route 1 only shows in MFT):** export one `library_icons_brt` portrait to learn its exact size and format, replace it with a `headshots/portrait_converter/` DDS, and load it in the Mu Test pack (`/build-mod`).
 - **Also record:** whether the bank accepts an ID it doesn't already contain (R4), which decides Mu-generated players' IDs and Route A′.
