@@ -960,10 +960,46 @@ class _CheckContext:
         return pattern, self.team_terms
 
     # -- subject resolution ----------------------------------------------------------------------------------
+    _WILL_FOLLOW_RE = re.compile(
+        r"^\s+(?:that|this|these|those|we|you|it|he|she|they|there|here|the|a|an|our|my|your|his|her|their|"
+        r"be|have|not|never|also|still|ever|just|only|all|any|some|no|everyone|everybody|everything|"
+        r"someone|somebody|something|anyone|anybody|anything|nothing|nobody)\b", re.I)
+    _TEAM_GROUP_RE = re.compile(
+        r"^\s+and\s+(?:the\s+|his\s+|our\s+|this\s+|that\s+)?(?:offense|defense|team|unit|group)\b", re.I)
+
+    @staticmethod
+    def _sentence_start(text, pos):
+        start = 0
+        for m in re.finditer(r"[.!?](?=\s|$)", text[:pos]):
+            if m.group(0) in ("!", "?"):
+                start = m.end()
+                continue
+            token = text[:m.end()].rsplit(None, 1)[-1]
+            stripped = token.rstrip(".")
+            is_abbrev = bool(re.fullmatch(r"(?:[A-Z]\.){1,3}", token) or (
+                len(stripped) <= 3 and stripped[:1].isupper() and any(c.islower() for c in stripped)))
+            if not is_abbrev:
+                start = m.end()
+        return start
+
+    @staticmethod
+    def _sentence_end(text, pos):
+        for m in re.finditer(r"[.!?](?=\s|$)", text[pos:]):
+            if m.group(0) in ("!", "?"):
+                return pos + m.start()
+            token = text[:pos + m.end()].rsplit(None, 1)[-1]
+            stripped = token.rstrip(".")
+            is_abbrev = bool(re.fullmatch(r"(?:[A-Z]\.){1,3}", token) or (
+                len(stripped) <= 3 and stripped[:1].isupper() and any(c.islower() for c in stripped)))
+            if not is_abbrev:
+                return pos + m.start()
+        return len(text)
+
     def _subject_before(self, text, pos, window=6):
+        sent_start = self._sentence_start(text, pos)
         best = None
         if self.person_pattern:
-            for m in self.person_pattern.finditer(text, 0, pos):
+            for m in self.person_pattern.finditer(text, sent_start, pos):
                 # A name in a coach's or GM's line is capitalised. A lowercase match is the common word ("will",
                 # "mark", "bill"), not the man, so it must not become the stat's subject.
                 if not m.group(0)[:1].isupper():
@@ -971,20 +1007,27 @@ class _CheckContext:
                 if len(_words_between(text[m.end():pos])) > window:
                     continue
                 norm = _norm(m.group(0))
+                if norm == "will" and self._WILL_FOLLOW_RE.match(text[m.end():]):
+                    continue
                 # A full name outranks a first or last name ending at the same place ("Tua Tagovailoa" over "Tua").
                 rank = (m.end(), len(norm.split()) >= 2)
                 if best is None or rank > best[0]:
                     best = (rank, self.person_map.get(norm))
         team_hit = None
         if self.team_pattern:
-            for m in self.team_pattern.finditer(text, 0, pos):
+            for m in self.team_pattern.finditer(text, sent_start, pos):
                 if len(_words_between(text[m.end():pos])) > window:
                     continue
                 if team_hit is None or m.end() > team_hit[0]:
                     team_hit = (m.end(), self.team_map.get(_norm(m.group(0))))
         if team_hit and (best is None or team_hit[0] >= best[0][0]):
             return {"kind": "team", "team": team_hit[1]} if team_hit[1] else None
-        return best[1] if best else None
+        if best:
+            subject = best[1]
+            if subject and subject.get("team") and self._TEAM_GROUP_RE.match(text[best[0][0]:pos]):
+                return {"kind": "team", "team": subject["team"]}
+            return subject
+        return None
 
     def _speaker_team(self):
         norm = _norm(self.speaker)
@@ -1076,18 +1119,16 @@ class _CheckContext:
             if m.group(0).replace(" ", "").replace("to", "-") in ("3-4", "4-3") and \
                     re.search(r"^\s+(?:defense|front|scheme)\b", after, re.I):
                 continue
-            record_like = bool(re.search(r"\b(we(?:'re| are)|now|stand|standing|our record|their record)\b",
-                                         before, re.I))
+            first_person = bool(re.search(r"\b(?:we(?:'re| are)|our record)\b", before, re.I))
+            record_like = first_person or bool(re.search(r"\b(now|stand|standing|their record)\b", before, re.I))
             if record_like and a <= 20 and b <= 20:
-                team = self._resolve_team(text, m.start())
+                team = (self._speaker_team() if first_person else None) or self._resolve_team(text, m.start())
                 recorded = {team.get("record_before"), team.get("record_after")} if team else set()
                 recorded.discard(None)
-                if f"{a}-{b}" not in recorded and f"{a}-{b}" not in self.record_pairs:
-                    # A record claim no team holds may really be a score ("we were down 17-3 at the half"), so
-                    # fall through to the score path, which knows the halves, instead of failing it here (U5).
-                    pass
-                else:
+                if f"{a}-{b}" in recorded:
                     continue
+                # A record-cued pair the team does not hold may still be a real score ("we're down 17-3 at the
+                # half"); only accept it when it matches a recorded game or half score, never via record_pairs.
             if not allowed:
                 continue
             if not record_like and (a, b) in self.memory_scores and \
@@ -1099,20 +1140,44 @@ class _CheckContext:
             if (a, b) not in allowed and (b, a) not in allowed:
                 # A pair no team has scored is still a record when a team on the sheet holds it, and a 2-0 cannot
                 # be a football score. "get to 2-0" has no cue word, so it reaches here instead of the record path.
-                if f"{a}-{b}" in self.record_pairs and a <= 20 and b <= 20:
+                if not record_like and f"{a}-{b}" in self.record_pairs and a <= 20 and b <= 20:
                     continue
                 out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), self._score_text()))
         return out
 
-    def _half_points(self, subject):
-        """{points: True} for each half a team scored, from the quarter scores ("24 points in the second half")."""
-        out = {}
+    _PERIOD_RE = re.compile(
+        r"\b(?:"
+        r"(?P<half_ord>first|1st|second|2nd)\s+half|"
+        r"(?P<q_ord>first|1st|second|2nd|third|3rd|fourth|4th)\s+quarter|"
+        r"q(?P<q_num>[1-4])"
+        r")\b",
+        re.I,
+    )
+
+    def _period_points(self, subject, around, target_pos=None):
+        """Points for the named half or quarter from `quarter_scores`, or None if no period is named/recorded."""
         abbr = ((subject or {}).get("team") or {}).get("abbr")
         series = (self.game.get("quarter_scores") or {}).get(abbr) or []
-        if len(series) >= 4:
-            for start, stop in ((0, 2), (2, 4)):
-                out[sum(series[start:stop])] = True
-        return out
+        if len(series) < 4:
+            return None
+        matches = list(self._PERIOD_RE.finditer(around))
+        if not matches:
+            return None
+        if target_pos is not None and len(matches) > 1:
+            m = min(matches, key=lambda item: min(abs(item.start() - target_pos), abs(item.end() - target_pos)))
+        else:
+            m = matches[0]
+        half_ord = (m.group("half_ord") or "").lower()
+        if half_ord in ("first", "1st"):
+            return sum(series[0:2])
+        if half_ord in ("second", "2nd"):
+            return sum(series[2:4])
+        q_ord = (m.group("q_ord") or "").lower()
+        q_num = m.group("q_num")
+        q_map = {"first": 0, "1st": 0, "1": 0, "second": 1, "2nd": 1, "2": 1,
+                 "third": 2, "3rd": 2, "3": 2, "fourth": 3, "4th": 3, "4": 3}
+        idx = q_map.get(q_ord or q_num)
+        return series[idx] if idx is not None else None
 
     def _recorded_scores(self):
         scores = set()
@@ -1192,23 +1257,42 @@ class _CheckContext:
                 subject = {"kind": "team", "team": team} if team else None
             if not subject:
                 continue
-            context = text[max(0, m.start() - 40):m.start()].lower()
-            around = text[max(0, m.start() - 25):min(len(text), m.end() + 25)].lower()
+            sent_start = self._sentence_start(text, m.start())
+            sent_end = self._sentence_end(text, m.end())
+            context = text[max(sent_start, m.start() - 40):m.start()].lower()
+            stat_context = context
+            if stat in ("yards", "touchdowns"):
+                after_mod = re.match(r"^\s+(passing|rushing|receiving)\b", text[m.end():sent_end].lower())
+                stat_context = f"{context} {m.group(0).lower()}" + (f" {after_mod.group(1)}" if after_mod else "")
+            around = text[max(sent_start, m.start() - 25):min(sent_end, m.end() + 25)].lower()
             per_game = bool(re.search(r"\b(averag\w*|per game|a game|per contest|a contest)\b", around))
-            aliases = _aliases(stat, context, subject.get("kind"), per_game=per_game)
-            value = self._value(subject, aliases, want=n if subject.get("kind") == "player" else None)
+            aliases, narrowed = _aliases(stat, stat_context, subject.get("kind"),
+                                         per_game=per_game, with_narrowed=True)
+            want = n if (subject.get("kind") == "player" and not narrowed) else None
+            value = self._value(subject, aliases, want=want)
+            if value is None and subject.get("kind") == "player":
+                team = subject.get("team") or self._default_team()
+                if team:
+                    subject = {"kind": "team", "team": team}
+                    aliases, narrowed = _aliases(stat, stat_context, "team",
+                                                 per_game=per_game, with_narrowed=True)
+                    value = self._value(subject, aliases)
+            if stat == "points" and subject.get("kind") == "team" and aliases == ["points"]:
+                period_start = max(sent_start, m.start() - 40)
+                period_around = text[period_start:min(sent_end, m.end() + 30)].lower()
+                period_pts = self._period_points(subject, period_around, target_pos=m.start() - period_start)
+                if period_pts is not None:
+                    if int(period_pts) != n:
+                        out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), period_pts))
+                    continue
             if value is None:
                 continue
-            if stat == "yards" and subject.get("kind") == "player" and \
+            if stat == "yards" and subject.get("kind") == "player" and not narrowed and \
                     re.search(r"\btotal\b", around):
                 total = sum(self.numbers.get((k, subject.get("name"))) or 0
                             for k in ("pass_yards", "rush_yards", "rec_yards"))
                 if total and int(total) == n:
                     continue
-            if stat == "points" and subject.get("kind") == "team" and \
-                    re.search(r"\b(first|second|1st|2nd|3rd|fourth)\s+(?:half|quarter)\b|\bQ[1-4]\b", around) \
-                    and self._half_points(subject).get(n):
-                continue
             if int(value) != n:
                 out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), value))
         return out
@@ -1225,7 +1309,8 @@ class _CheckContext:
             if not (re.search(r"\b(record|start(?:ed)?|starting|start)\b", before, re.I)
                     or re.search(r"^\s+(?:record|start)\b", after, re.I)):
                 continue
-            team = self._resolve_team(text, m.start())
+            first_person = bool(re.search(r"\bour record\b", before, re.I))
+            team = (self._speaker_team() if first_person else None) or self._resolve_team(text, m.start())
             if not team:
                 continue
             recorded = {team.get("record_before"), team.get("record_after")}
@@ -1254,6 +1339,21 @@ class _CheckContext:
         return out
 
     # -- names -----------------------------------------------------------------------------------------------
+    _LEADING_NAME_VERBS = frozenset({
+        "acknowledge", "applaud", "ask", "back", "beat", "bench", "blame", "blitz", "block", "call",
+        "check", "commend", "congratulate", "contain", "cover", "credit", "criticize", "cut",
+        "defeat", "defend", "double", "doubt", "draft", "expect", "fault", "feed", "find", "follow",
+        "forget", "get", "give", "guard", "halt", "hand", "handle", "help", "hit", "honor", "honour",
+        "keep", "kick", "know", "leave", "let", "limit", "make", "match", "miss", "need", "offer",
+        "pay", "play", "praise", "pressure", "protect", "punt", "put", "remember", "remind", "respect",
+        "sack", "salute", "see", "send", "shadow", "show", "shut", "sign", "sit", "slow", "start",
+        "stop", "support", "tackle", "take", "target", "tell", "thank", "trade", "trust", "use",
+        "visit", "want", "warn", "watch", "welcome", "wish",
+    })
+    _NFL_TEAM_PARTS = frozenset(
+        part for team in NFL_TEAMS for part in (_norm(team.rsplit(" ", 1)[0]), _norm(team.rsplit(" ", 1)[1]))
+    )
+
     def check_names(self, text):
         out, accepted, candidates = [], [], []
         for candidate in _capitalised_candidates(text):
@@ -1270,21 +1370,17 @@ class _CheckContext:
                 continue
             if any(_norm(w) in NAME_STOPWORDS for w, _, _ in words):
                 continue
-            if norm in self.known_names or norm in self.place_terms:
+            if norm in self.known_names or norm in self.person_by_norm or norm in self.place_terms:
                 accepted.append((start, end))
                 continue
-            # A one-word place, team or person never forms a candidate of its own, so "Give Atlanta" and "Credit
-            # Bryce" used to read as names. If the candidate minus its first word is a known place or person, the
-            # window is a verb plus a name, not a name; "Bryce Zebulon" is still flagged because Zebulon is not
-            # known (U5).
-            if any(_norm(w) in self.place_terms for w, _, _ in words):
-                continue
+            # Only a known leading verb followed by a known person/place ("Credit Breece", "Give Miami") is a
+            # verb-plus-name phrase rather than an invented full name ("Josh Allen", "Dallas Goedert").
+            first = _norm(words[0][0])
             rest = _norm(" ".join(w for w, _, _ in words[1:]))
-            last = _norm(words[-1][0])
-            if rest and (rest in self.place_terms or rest in self.known_names or rest in self.person_by_norm
-                         or rest in self.person_by_first or rest in self.person_by_last):
-                continue
-            if last in self.person_by_first or last in self.person_by_last or last in self.place_terms:
+            if first in self._LEADING_NAME_VERBS and rest and (
+                    rest in self.place_terms or rest in self._NFL_TEAM_PARTS or rest in self.known_names
+                    or rest in self.person_by_norm or rest in self.person_by_first
+                    or rest in self.person_by_last):
                 continue
             candidates.append((start, end, text[start:end]))
         # A known 3-word name also yields its 2-word sub-windows ("Amon-Ra St.", "St. Brown"), and a verb before a
@@ -1430,25 +1526,26 @@ def _stat_key(word):
     return None
 
 
-def _aliases(stat, context, kind, per_game=False):
+def _aliases(stat, context, kind, per_game=False, with_narrowed=False):
+    narrowed = False
     if stat == "yards":
         if re.search(r"\b(threw|throw|throwing|pass|passing)\b", context):
-            aliases = ["pass_yards", "yards"]
+            aliases, narrowed = ["pass_yards", "yards"], True
         elif re.search(r"\b(ran|run|running|rush|rushing)\b", context):
-            aliases = ["rush_yards", "yards"]
+            aliases, narrowed = ["rush_yards", "yards"], True
         elif re.search(r"\b(caught|catch|catches|reception|receptions|rec|receiving)\b", context):
-            aliases = ["rec_yards", "yards"]
+            aliases, narrowed = ["rec_yards", "yards"], True
         elif kind == "team":
             aliases = ["yards", "pass_yards", "rush_yards", "rec_yards"]
         else:
             aliases = ["pass_yards", "rush_yards", "rec_yards", "yards"]
     elif stat == "touchdowns":
         if re.search(r"\b(threw|throw|throwing|pass|passing)\b", context):
-            aliases = ["pass_tds", "touchdowns"]
+            aliases, narrowed = ["pass_tds", "touchdowns"], True
         elif re.search(r"\b(ran|run|running|rush|rushing)\b", context):
-            aliases = ["rush_tds", "touchdowns"]
+            aliases, narrowed = ["rush_tds", "touchdowns"], True
         elif re.search(r"\b(caught|catch|catches|reception|receptions|rec|receiving)\b", context):
-            aliases = ["rec_tds", "touchdowns"]
+            aliases, narrowed = ["rec_tds", "touchdowns"], True
         else:
             aliases = ["touchdowns", "pass_tds", "rush_tds", "rec_tds", "def_tds"]
     elif stat == "interceptions":
@@ -1467,19 +1564,21 @@ def _aliases(stat, context, kind, per_game=False):
         aliases = ["field_goals", "kick_fgm"]
     elif stat == "points":
         if re.search(r"\b(held|holding|allow|allowed|gave up|give up|giving up)\b", context):
-            return ["points_allowed", "points"]
+            out = ["points_allowed", "points"]
+            return (out, False) if with_narrowed else out
         if re.search(r"\b(?:won|lost|win|lose|winning|losing)\s+by\b|\bby\s*$", context):
-            return ["margin", "points"]
+            out = ["margin", "points"]
+            return (out, False) if with_narrowed else out
         aliases = ["points"]
     elif stat == "wins":
         aliases = ["wins"]
     elif stat == "losses":
         aliases = ["losses"]
     else:
-        return []
+        return ([], False) if with_narrowed else []
     if per_game:
-        return [f"season_{a}_pg" for a in aliases]
-    return aliases
+        aliases = [f"season_{a}_pg" for a in aliases]
+    return (aliases, narrowed) if with_narrowed else aliases
 
 
 def _city_name(team):

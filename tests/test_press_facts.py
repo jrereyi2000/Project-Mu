@@ -746,3 +746,199 @@ def test_bare_numbers_without_the_quotes_cannot_be_quoted():
     """A sheet with the old `last_presser` rows and no quotes has no kind to answer with."""
     sheet = memory_sheet(quotes=())
     assert press_facts.check_line("We ran for 138 yards in that one.", sheet, "Sean McDermott")
+
+
+# ---- voice-register F1, F2, F3, F4, F6, F9 (real-sheet-shaped helper, no data/* dependency) --------------
+def _zero_offense_player(name, pos, team, **overrides):
+    line = {
+        "pass_yards": 0, "pass_tds": 0, "interceptions": 0,
+        "rush_attempts": 0, "rush_yards": 0, "rush_tds": 0,
+        "receptions": 0, "rec_yards": 0, "rec_tds": 0, "fumbles": 0,
+        "def_tackles": None, "sacks": None, "def_ints": None, "def_tds": None,
+        "def_forced_fumbles": None, "def_fumble_recoveries": None,
+        "kick_fgm": None, "kick_fga": None, "kick_xpm": None, "kick_xpa": None,
+        "yards": 0, "touchdowns": 0,
+    }
+    line.update(overrides)
+    return {"name": name, "position": pos, "team": team, "line": line, "season_averages": None}
+
+
+def _zero_defense_player(name, pos, team, **overrides):
+    line = {
+        "pass_yards": None, "pass_tds": None, "interceptions": None,
+        "rush_attempts": None, "rush_yards": None, "rush_tds": None,
+        "receptions": None, "rec_yards": None, "rec_tds": None, "fumbles": None,
+        "def_tackles": 0, "sacks": 0.0, "def_ints": 0, "def_tds": 0,
+        "def_forced_fumbles": 0, "def_fumble_recoveries": 0,
+        "kick_fgm": None, "kick_fga": None, "kick_xpm": None, "kick_xpa": None,
+        "yards": None, "touchdowns": 0,
+    }
+    line.update(overrides)
+    return {"name": name, "position": pos, "team": team, "line": line, "season_averages": None}
+
+
+def real_game22_sheet():
+    """Game-22-shaped fact sheet with zero-filled player lines, distinct records, and quarter scores.
+
+    GB (away, 2-0) 30 @ NYJ (home, 0-2) 22; GB Qs [7, 9, 7, 7, 0], NYJ Qs [6, 3, 0, 13, 0].
+    """
+    gb = _team(
+        "Packers", "Green Bay", "GB", home=False, record_before="1-0", record_after="2-0",
+        coach="Matt LaFleur",
+        players=[
+            _zero_offense_player("Jordan Love", "QB", "GB", pass_yards=233, pass_tds=3,
+                                 rush_attempts=2, rush_yards=7, yards=240, touchdowns=3),
+            _zero_offense_player("Josh Jacobs", "HB", "GB", rush_attempts=19, rush_yards=91,
+                                 receptions=3, rec_yards=8, rec_tds=1, yards=99, touchdowns=1),
+            _zero_offense_player("Jayden Reed", "WR", "GB", rush_attempts=4, rush_yards=6, rush_tds=1,
+                                 receptions=6, rec_yards=92, rec_tds=1, yards=98, touchdowns=2),
+            _zero_offense_player("Josh Whyle", "TE", "GB", rush_attempts=2, rush_yards=5, yards=5),
+            _zero_defense_player("Edgerrin Cooper", "WILL", "GB", def_tackles=6, def_ints=1),
+        ],
+        line={"yards": 458, "pass_yards": 233, "rush_yards": 118, "turnovers": 0, "takeaways": 1, "sacks": 1.5},
+    )
+    nyj = _team(
+        "Jets", "New York", "NYJ", home=True, record_before="0-1", record_after="0-2",
+        coach="Aaron Glenn",
+        players=[
+            _zero_offense_player("Geno Smith", "QB", "NYJ", pass_yards=219, pass_tds=3, interceptions=1,
+                                 rush_attempts=7, rush_yards=42, yards=261, touchdowns=3),
+            _zero_offense_player("Breece Hall", "HB", "NYJ", rush_attempts=7, rush_yards=78,
+                                 receptions=3, rec_yards=34, rec_tds=1, yards=112, touchdowns=1),
+            _zero_offense_player("Braelon Allen", "HB", "NYJ", receptions=1, rec_yards=5, yards=5),
+            _zero_defense_player("Will McDonald IV", "LEDG", "NYJ", def_tackles=1, sacks=1.0),
+        ],
+        line={"yards": 375, "pass_yards": 219, "rush_yards": 128, "turnovers": 1, "takeaways": 0, "sacks": 3.0},
+    )
+    teams = [gb, nyj]
+    final = {"home": 22, "away": 30}
+    numbers = _numbers(teams, final) + [
+        ["points", "NYJ", 22], ["points", "GB", 30],
+        ["points_allowed", "NYJ", 30], ["points_allowed", "GB", 22],
+        ["margin", "NYJ", 8], ["margin", "GB", 8],
+    ]
+    return {
+        "game": {
+            "home": {"abbr": "NYJ", "name": "Jets", "city": "New York"},
+            "away": {"abbr": "GB", "name": "Packers", "city": "Green Bay"},
+            "final": final,
+            "quarter_scores": {"GB": [7, 9, 7, 7, 0], "NYJ": [6, 3, 0, 13, 0]},
+        },
+        "teams": teams,
+        "numbers": numbers,
+        "names": _names(teams),
+    }
+
+
+def test_f1_narrowed_stat_phrases_do_not_fall_back_to_totals():
+    sheet = real_game22_sheet()
+    # Narrowed yardage phrases must check the specific stat, never falling back to total yards.
+    for line, expected in (
+        ("Geno threw for 261 yards.", 219),
+        ("Geno had 261 passing yards.", 219),
+        ("Breece ran for 112 yards.", 78),
+        ("Breece caught passes for 112 yards.", 34),
+    ):
+        issues = press_facts.check_line(line, sheet, "Aaron Glenn")
+        assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == expected, line
+
+    # Narrowed touchdown phrases must check the specific TD stat, never total touchdowns.
+    for line, expected in (
+        ("Jayden Reed threw for 2 touchdowns.", 0),
+        ("Jayden Reed ran for 2 touchdowns.", 1),
+        ("Jayden Reed caught 2 touchdowns.", 1),
+    ):
+        issues = press_facts.check_line(line, sheet, "Matt LaFleur")
+        assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == expected, line
+
+    # Bare/total phrases and matching narrowed phrases still pass.
+    for line, spk in (
+        ("Breece had 78 yards.", "Aaron Glenn"),
+        ("Breece had 34 yards.", "Aaron Glenn"),
+        ("Breece had 112 total yards.", "Aaron Glenn"),
+        ("Geno threw for 219 yards.", "Aaron Glenn"),
+        ("Jayden Reed had 2 touchdowns.", "Matt LaFleur"),
+        ("Jayden Reed had 1 touchdown.", "Matt LaFleur"),
+    ):
+        assert press_facts.check_line(line, sheet, spk) == [], line
+
+
+def test_f2_first_person_record_uses_speaker_team_not_opponent():
+    sheet = real_game22_sheet()
+    # Glenn (NYJ 0-2) cannot claim GB's 2-0 record; LaFleur (GB 2-0) cannot claim NYJ's 0-2.
+    issues = press_facts.check_line("We're 2-0 and we feel good about it.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "2-0"
+    issues = press_facts.check_line("Green Bay played well. Our record is 2-0.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == "0-2"
+    issues = press_facts.check_line("We're sitting at 0-2 if we play like that.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "0-2"
+
+    assert press_facts.check_line("We're sitting at 0-2 and nobody is happy.", sheet, "Aaron Glenn") == []
+    assert press_facts.check_line("We're 2-0 and that's all that matters.", sheet, "Matt LaFleur") == []
+    assert press_facts.check_line("We get to 2-0 and move on.", sheet, "Matt LaFleur") == []
+    assert press_facts.check_line("We're down 16-9 at the half.", sheet, "Aaron Glenn") == []
+
+
+def test_f3_unknown_name_with_known_surname_or_place_is_flagged():
+    sheet = real_game22_sheet()
+    for invented in (
+        "Josh Allen was a problem all day.",
+        "Kyle Jacobs ran hard.",
+        "Allen Robinson had a big day.",
+        "Dallas Goedert wasn't out there.",
+    ):
+        issues = press_facts.check_line(invented, sheet, "Matt LaFleur")
+        assert kinds(issues) == ["NAME"], invented
+
+    # Known team city on sheet does not launder an invented surname.
+    issues = press_facts.check_line("Buffalo Johnson made a play.", synthetic_sheet(), "Sean McDermott")
+    assert kinds(issues) == ["NAME"] and issues[0]["claim"] == "Buffalo Johnson"
+
+    # Known leading verbs before known players or places still pass.
+    for legal in (
+        "Credit Breece, he ran hard.",
+        "Give Miami credit, they fought.",
+        "Give New England credit, they fought.",
+        "We beat New York. Credit to them, they fought.",
+    ):
+        assert press_facts.check_line(legal, sheet, "Matt LaFleur") == [], legal
+    assert press_facts.check_line("Give Maxx Crosby the credit.", synthetic_sheet(), "Sean McDermott") == []
+
+
+def test_f4_first_name_modal_and_team_group_and_defender_fallback():
+    sheet = real_game22_sheet()
+    assert press_facts.check_line("Geno and the offense put up 375 yards.", sheet, "Aaron Glenn") == []
+    issues = press_facts.check_line("Geno and the offense put up 500 yards.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 375
+
+    # Sentence-initial "Will" + modal/pronoun must not resolve to Will McDonald IV.
+    for line in ("Will that hold up? We ran for 300 yards.", "Will we run for 300 yards?"):
+        issues = press_facts.check_line(line, sheet, "Aaron Glenn")
+        assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 128, line
+    assert press_facts.check_line("will that hold up? We ran for 128 yards.", sheet, "Aaron Glenn") == []
+
+    # Defender with no offensive yardage falls back to his team instead of skipping.
+    issues = press_facts.check_line("Will McDonald ran for 300 yards.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 128
+    assert press_facts.check_line("Will McDonald had 1 sack.", sheet, "Aaron Glenn") == []
+
+
+def test_f6_period_points_match_exact_quarter_and_half():
+    sheet = real_game22_sheet()  # GB [7, 9, 7, 7] (halves 16, 14); NYJ [6, 3, 0, 13] (halves 9, 13; game 22)
+    # 9 is NYJ's 1st half, NOT Q4 (13); 22 is full game, NOT 1st half (9).
+    issues = press_facts.check_line("We scored 9 points in the fourth quarter.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 13
+    issues = press_facts.check_line("We scored 22 points in the first half.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 9
+    issues = press_facts.check_line("We scored 16 points in the second half.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 13
+
+    for line in (
+        "We scored 6 points in the first quarter.",
+        "We scored 3 points in Q2.",
+        "We scored 0 points in the third quarter.",
+        "We scored 13 points in the fourth quarter.",
+        "We scored 9 points in the 1st half.",
+        "We scored 13 points in the 2nd half.",
+    ):
+        assert press_facts.check_line(line, sheet, "Aaron Glenn") == [], line

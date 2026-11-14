@@ -443,3 +443,15 @@ def test_a_go_voice_reply_is_kept_when_it_checks_out(cur):
     text, source, ap = voice.write(cur, FakeKind(), gm_thread(cur), "COUNTER", FACTS, [], llm=llm)
     assert source == "LLM" and text == GOOD["message"] and ap["outcome"] == "positive"
     assert llm.client.calls[0][0] == "glm-5.3-flash"                 # the Go model wrote it
+
+
+def test_check_handles_gm_talk_scan_string_assets():
+    """F7: gm_talk.scan passes spoken label strings in facts['assets']; voice.check must not raise TypeError."""
+    facts = {
+        "gm": "Brett Veach", "team": "CAR", "other_team": "KC", "proposal_id": 1,
+        "headline": "a trade", "assets": ["Josh", "your 2027 second", "my 2027 third"],
+    }
+    assert voice.check("I like the deal, let's keep talking.", facts, "TALK") == (True, None)
+    assert voice.check("Josh is worth your 2027 second.", facts, "TALK") == (True, None)
+    ok, why = voice.check("Give us 4 picks for him.", facts, "TALK")
+    assert not ok and "number 4 not on the sheet" in why

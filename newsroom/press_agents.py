@@ -1107,8 +1107,13 @@ def _validate_coach_reply(raw, subject, state, kind=None):
 
 def _passing_sentences(text, subject, state, limit=None):
     sentences = re.split(r"(?<=[.!?])\s+", _clean_text(text))
-    clean = [sentence for sentence in sentences if sentence and not _check_text(sentence, _sheet(state),
-                                                                                _subject_name(subject))]
+    sheet = _sheet(state)
+    speaker = _subject_name(subject)
+    turns = _turns(state)
+    clean = [sentence for sentence in sentences
+             if sentence
+             and not _check_text(sentence, sheet, speaker)
+             and not _echo_problems(sentence, turns)]
     result = " ".join(clean).strip()
     # The trim follows the turn's own budget: an opener's fallback was being cut to an answer's 120 words.
     return _trim_words(result, limit or MAX_COACH_WORDS) if result else ""

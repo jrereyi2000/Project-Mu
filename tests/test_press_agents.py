@@ -831,6 +831,27 @@ def test_coach_bad_json_still_reports_shape_problems():
     assert problems == ["The reply was not a JSON object."]
 
 
+def test_coach_fallback_drops_repeated_echo_sentences():
+    state = make_state(transcript=[
+        {"turn_id": 1, "speaker": "REPORTER", "agent_id": "beat1", "kind": "QUESTION", "text": "What happened?"},
+        {"turn_id": 2, "speaker": "SUBJECT", "agent_id": "coach", "kind": "ANSWER",
+         "text": "That's on me. We competed."},
+        {"turn_id": 3, "speaker": "REPORTER", "agent_id": "beat1", "kind": "QUESTION", "text": "And the red zone?"},
+    ])
+    mixed = json.dumps({"text": "That's on me again. We have to finish drives.", "mood": 3, "wants_to_end": False})
+    fake = FakeLLM([mixed, mixed])
+    result = press_agents.coach_turn(SUBJECT, state, fake, "ANSWER")
+    assert result["source"] == "FALLBACK"
+    assert result["retries"] == 1
+    assert result["text"] == "We have to finish drives."
+
+    only_echo = json.dumps({"text": "That's on me again.", "mood": 3, "wants_to_end": False})
+    result_all_echo = press_agents.coach_turn(SUBJECT, state, FakeLLM([only_echo, only_echo]), "ANSWER")
+    assert result_all_echo["source"] == "FALLBACK"
+    assert result_all_echo["retries"] == 1
+    assert result_all_echo["text"] == press_agents.COACH_NON_ANSWER
+
+
 # ---- coach opener and stat-line check (VOICE_OPENER_AND_ENDING_PLAN §2) -------------------------------
 def _opening_state(sheet=None):
     sheet = sheet or {"game": {"final": {"home": 24, "away": 17}}, "teams": [{"abbr": "CAR", "home": True}],

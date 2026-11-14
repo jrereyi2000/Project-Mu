@@ -240,3 +240,18 @@ def test_a_small_invented_amount_does_not_ground_on_non_money_numbers():
     assert ok
     big = {"assets": [], "teams": {}, "cap": {"total_value": 88_000_000}, "recent": {}}
     assert validate_rationale("We will take on $88.0M.", big)[0]   # a plain sheet number still grounds it
+
+
+def test_validate_rationale_accepts_string_assets_without_crashing():
+    """F7: gm_talk.scan builds assets as spoken label strings, not asset dicts."""
+    sheet = {
+        "gm": "Brett Veach", "team": "CAR", "other_team": "KC", "proposal_id": 1,
+        "headline": "a trade", "assets": ["Josh", "your 2027 second", "my 2027 third"], "teams": {},
+    }
+    assert validate_rationale("I like the deal, let's keep talking.", sheet, LEAGUE) == (True, None)
+    assert validate_rationale("This is his final year.", sheet, LEAGUE) == (
+        False, "'final year' but no player in the deal is in his last year"
+    )
+    assert validate_rationale("George Crawford isn't part of this.", sheet, LEAGUE) == (
+        False, "player George Crawford isn't in the deal"
+    )

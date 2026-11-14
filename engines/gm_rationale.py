@@ -281,7 +281,7 @@ def _expiring_on_sheet(sheet):
     """True when the sheet shows someone in his last contract year: a player asset with ``years_left`` <= 1, or the
     sheet's own ``years_left`` (a contract thread's facts, which carry no player assets) <= 1."""
     for a in sheet.get("assets") or []:
-        if a.get("kind") == "player" and (a.get("years_left") or 99) <= 1:
+        if isinstance(a, dict) and a.get("kind") == "player" and (a.get("years_left") or 99) <= 1:
             return True
     years_left = sheet.get("years_left")
     return years_left is not None and years_left <= 1
@@ -313,7 +313,8 @@ def validate_rationale(text, sheet, league=None):
             return False, f"number {n} not on the sheet"
     up = " " + re.sub(r"[^A-Z0-9' ]", " ", text.upper()) + " "
     league = league or {}
-    on_sheet_players = {(a.get("name") or "").upper() for a in sheet.get("assets") or [] if a["kind"] == "player"}
+    on_sheet_players = {(a.get("name") or "").upper() for a in sheet.get("assets") or []
+                        if isinstance(a, dict) and a.get("kind") == "player"}
     for name in league.get("players", ()):
         if name and name not in on_sheet_players and f" {name} " in up:
             return False, f"player {name.title()} isn't in the deal"
