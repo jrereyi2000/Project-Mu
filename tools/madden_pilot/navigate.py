@@ -26,11 +26,13 @@ from collections import deque
 from pathlib import Path
 
 from tools.madden_pilot.screens import UNKNOWN, Frame, border_highlight, classify, label_match, norm
-from tools.madden_pilot import sim
+from tools.madden_pilot import sim, win
 
 ROOT = Path(__file__).resolve().parents[2]
 TITLE = "Madden NFL 27"
 TUNE_PREFIX = "TUNE-"
+_UNSET = object()
+_CLEAR_LOADED_SCREENS = ("FRANCHISE_LIST", "MAIN_MENU", "MAIN_MENU_RAIL", "FRANCHISE_LANDING")
 
 # JR (2026-11-13): in-game a Space TAP only moves the highlight; activation and the snap need a
 # HELD press (0.4 s measured). Out of game the 0.08 s tap is right, so the default follows
@@ -89,10 +91,91 @@ def send_notice(message, title="Madden pilot"):
         print(f"[pilot] notice not sent: {e}", flush=True)
 
 
+def _process_check():
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from pipeline.gpu_queue import process_check
+    return process_check
+
+
+def loaded_state_path(run_dir):
+    """Where the pilot persists the last confirmed franchise tile across CLI processes."""
+    override = os.environ.get("MU_PILOT_LOADED_FILE")
+    if override:
+        return Path(override)
+    if win.under_test():
+        return Path(run_dir).parent / ".loaded_franchise.json"
+    return ROOT / "data" / "pilot_runs" / ".loaded_franchise.json"
+
+
+_default_loaded_state_path = loaded_state_path
+
+
+def _madden_identity(process_identity=None):
+    if process_identity is not None:
+        return process_identity()
+    if win.under_test():
+        return None
+    return _process_check().madden_process_identity()
+
+
+def write_loaded_franchise(path, tile, process_identity=None):
+    """Persist `tile` and the current Madden process identity atomically."""
+    if path is None:
+        return
+    tile_norm = norm(tile or "")
+    if not tile_norm:
+        return
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "tile": tile_norm,
+        "time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "process": _madden_identity(process_identity),
+    }
+    tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(payload, indent=1))
+    tmp.replace(target)
+
+
+def clear_loaded_franchise(path):
+    """Remove any persisted loaded-franchise record."""
+    if path is None:
+        return
+    try:
+        Path(path).unlink()
+    except FileNotFoundError:
+        pass
+
+
+def read_loaded_franchise(path, process_identity=None):
+    """Read the persisted franchise tile if it matches the running Madden instance."""
+    if path is None:
+        return None
+    try:
+        data = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    tile = norm(data.get("tile") or "")
+    if not tile:
+        return None
+    saved_proc = data.get("process")
+    current_proc = _madden_identity(process_identity)
+    if saved_proc is not None or current_proc is not None:
+        if not _process_check().same_process_identity(saved_proc, current_proc):
+            return None
+    elif not win.under_test():
+        return None
+    return tile
+
+
 class Pilot:
     def __init__(self, catalog, run_dir, driver=None, *, title=TITLE, policy=None, unknown_limit=20,
                  stuck_limit=3, highlight_reader=None, sleep=time.sleep, clock=time.monotonic,
-                 initial_step=0, initial_last_known=None, initial_loaded_franchise=None):
+                 initial_step=0, initial_last_known=None, initial_loaded_franchise=None,
+                 loaded_state_path=_UNSET, process_identity=None):
         """policy: {screen: [labels]} extra confirm_ok labels; naming a `forbidden_confirm`
         screen here allows exactly those labels on it. highlight_reader(frame, labels, spec)
         overrides the screenshot reader for 'border' screens (tests).
@@ -123,7 +206,18 @@ class Pilot:
         self.last_png = None
         self.unknown_run = 0
         self.cursor = None                 # hint only: never authorizes a press (F7)
-        self.loaded_franchise = initial_loaded_franchise
+        self.process_identity = process_identity
+        if loaded_state_path is _UNSET:
+            self.loaded_state_path = _default_loaded_state_path(self.run_dir)
+        elif loaded_state_path is not None:
+            self.loaded_state_path = Path(loaded_state_path)
+        else:
+            self.loaded_state_path = None
+        if initial_loaded_franchise is None and self.loaded_state_path is not None:
+            self.loaded_franchise = read_loaded_franchise(
+                self.loaded_state_path, process_identity=self.process_identity)
+        else:
+            self.loaded_franchise = initial_loaded_franchise
         self.allow_quit = False
         (self.run_dir / "steps").mkdir(parents=True, exist_ok=True)
 
@@ -180,6 +274,10 @@ class Pilot:
                 frame.png = str(dst)
             except OSError:
                 pass
+        if screen in _CLEAR_LOADED_SCREENS:
+            self.loaded_franchise = None
+            if self.loaded_state_path is not None and not getattr(self, "dry_run", False):
+                clear_loaded_franchise(self.loaded_state_path)
         (steps / f"{self.step:04d}_{screen}.json").write_text(json.dumps(
             {"step": self.step, "screen": screen, "png": frame.png, "lines": frame.lines,
              "words": frame.words, "hash": getattr(frame, "hash", None),
@@ -398,6 +496,9 @@ class Pilot:
         self.press("select", wait=wait, _confirm=True)
         if spec.get("loads_franchise"):
             self.loaded_franchise = norm(label)
+            if self.loaded_state_path is not None and not getattr(self, "dry_run", False):
+                write_loaded_franchise(self.loaded_state_path, self.loaded_franchise,
+                                       process_identity=self.process_identity)
         return True
 
     # ------------------------------------------------------------------- goto

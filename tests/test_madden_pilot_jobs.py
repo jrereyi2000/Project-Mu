@@ -191,7 +191,9 @@ def test_sim_managed_sims_the_canonical_save_and_allows_only_its_tile(tmp_path, 
     assert out["status"] == "ok", out
     assert out["save"] == "CAREER-MU2026" and out["managed"] is True
     assert (out["start_week"], out["end_week"], out["weeks_simmed"]) == (1, 3, 2)
-    assert p.loaded_franchise == "MU2026"
+    assert p.loaded_franchise is None                      # quit to FRANCHISE_LIST cleared it
+    assert any(json.loads(s.read_text()).get("loaded_franchise") == "MU2026"
+               for s in (tmp_path / "steps").glob("*.json"))
     assert p.policy == {"FRANCHISE_LIST": ["MU2026"]}       # its own tile, nothing else
     assert fake.screen == "FRANCHISE_LIST" and fake.week == 3
     assert result_json(tmp_path)["managed"] is True
@@ -236,7 +238,9 @@ def test_sim_managed_sims_an_already_loaded_managed_franchise_in_place(tmp_path,
     fake, _ = fake_madden(start="HUB_WEEKLY", tiles=("MU2026",))
     p, out = _managed_sim(tmp_path, fake, franchise="MU2026", to="week 2", managed=True)
     assert out["status"] == "ok", out
-    assert out["weeks_simmed"] == 1 and p.loaded_franchise == "MU2026"
+    assert out["weeks_simmed"] == 1 and p.loaded_franchise is None
+    assert any(json.loads(s.read_text()).get("loaded_franchise") == "MU2026"
+               for s in (tmp_path / "steps").glob("*.json"))
     # the in-place class follows the save: a TUNE tile is still refused for a managed save
     fake2, _ = fake_madden(start="HUB_WEEKLY")
     out = jobs.sim_season(make_pilot(tmp_path / "tune", fake2), save="CAREER-MU2026", franchise="TUNE-X",
@@ -391,7 +395,9 @@ def test_sim_to_week_3_with_coach_progress_repeats(tmp_path, notices):
     assert (out["start_week"], out["end_week"], out["weeks_simmed"]) == (1, 3, 2)
     assert out["saved"] == "autosave"
     assert fake.screen == "FRANCHISE_LIST" and fake.week == 3
-    assert p.loaded_franchise == "TUNE-X"
+    assert p.loaded_franchise is None
+    assert any(json.loads(s.read_text()).get("loaded_franchise") == "TUNE-X"
+               for s in (tmp_path / "steps").glob("*.json"))
     # two NEXT WEEKs, each followed by three COACH PROGRESS continues
     assert log.count("  key   space     ADVANCE_MENU on FORCE ADVANCE -> COACH_PROGRESS") == 2
     assert sum(1 for ln in log if ln.startswith("  key   space     COACH_PROGRESS")) == 6
@@ -2471,3 +2477,162 @@ def test_the_walk_keeps_approaching_after_a_blind_border_read(tmp_path, notices)
     p.look()
     assert jobs._walk_to_tile(p, "MU2026", saves) is True
     assert "space" not in fake.keys
+
+
+# ---------------------------------------------------------------- P8-12 F3 N1-N4
+def _confirm_tile(tmp_path, tile, **pilot_kw):
+    fake, _ = fake_madden(start="FRANCHISE_LIST", tiles=(tile,))
+    p = make_pilot(tmp_path, fake, **pilot_kw)
+    if not str(tile).upper().startswith("TUNE-"):
+        jobs._allow_tile(p, tile)
+    p.look()
+    p.confirm_on("FRANCHISE_LIST", tile)
+    return p
+
+
+def test_persisted_franchise_blocks_in_place_jobs_across_fresh_pilots(tmp_path, notices, monkeypatch):
+    """N1: a tile confirmed by one CLI process persists to `.loaded_franchise.json` and stops a
+    fresh process's `boot-game`, `sim-season`, and `quit` if `--franchise` names another tile."""
+    saves = _tile_saves(tmp_path, ["MU2026", "MUBASE", "TUNE-X"])
+    monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 1})
+    _confirm_tile(tmp_path / "p1", "MUBASE")
+
+    for name, fn, kw in (
+        ("boot", jobs.boot_game, {"save": "CAREER-MU2026", "managed": True, "franchise": "MU2026",
+                                 "watcher": lambda: False, "folder": saves, "launch": False}),
+        ("sim", jobs.sim_season, {"save": "CAREER-MU2026", "to": "week 2", "managed": True,
+                                  "franchise": "MU2026", "watcher": lambda: False, "folder": saves}),
+        ("quit", jobs.quit_franchise, {"franchise": "TUNE-X"}),
+    ):
+        fake, _ = fake_madden(start="HUB_WEEKLY", tiles=("MUBASE",))
+        run_dir = tmp_path / name
+        out = fn(make_pilot(run_dir, fake), **kw)
+        assert out["status"] == "stopped" and out["kind"] == "Stuck", (name, out)
+        assert fake.keys == [], (name, fake.keys)
+        assert (run_dir / "stop.json").is_file()
+        assert not (run_dir / "handback.json").exists()
+
+
+def test_stale_process_identity_is_ignored_and_boot_game_reports_unverified(tmp_path, notices, monkeypatch):
+    """N1 + N2: a persisted tile from an earlier Madden process is stale, so a fresh process
+    ignores it rather than blocking, and marks `boot-game`'s `franchise` check unverified."""
+    saves = _tile_saves(tmp_path, ["MU2026", "MUBASE"])
+    monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 1})
+    _confirm_tile(tmp_path / "p1", "MUBASE",
+                  process_identity=lambda: {"pid": 101, "started": 1000.0, "name": "Madden27.exe"})
+
+    fake, _ = fake_madden(start="HUB_WEEKLY", tiles=("MU2026",))
+    p2 = make_pilot(tmp_path / "boot", fake,
+                    process_identity=lambda: {"pid": 202, "started": 2000.0, "name": "Madden27.exe"})
+    out = jobs.boot_game(p2, save="CAREER-MU2026", managed=True, franchise="MU2026",
+                         watcher=lambda: False, folder=saves, launch=False)
+    assert out["status"] == "ok", out
+    fc = [c for c in out["screen_checks"] if c.get("check") == "franchise"][0]
+    assert fc["pilot_loaded"] is None
+    assert fc["verified"] is False
+    assert "tile" in fc["missing"]
+
+
+def test_fresh_process_in_place_wrong_franchise_is_not_reported_verified(tmp_path, notices, monkeypatch):
+    """N2: in-place `boot-game` with no persisted tile must not report `verified: True`."""
+    saves = _tile_saves(tmp_path, ["MU2026", "MUBASE"])
+    monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 1})
+    fake, _ = fake_madden(start="HUB_WEEKLY", tiles=("MUBASE",))
+    out = jobs.boot_game(make_pilot(tmp_path / "boot", fake), save="CAREER-MU2026", managed=True,
+                         franchise="MU2026", watcher=lambda: False, folder=saves, launch=False)
+    assert out["status"] == "ok", out
+    fc = [c for c in out["screen_checks"] if c.get("check") == "franchise"][0]
+    assert fc["pilot_loaded"] is None
+    assert fc["verified"] is False
+    assert fc["missing"] == ["tile"]
+
+    fake_dry, _ = fake_madden(start="HUB_WEEKLY", tiles=("MUBASE",))
+    p_dry = make_pilot(tmp_path / "boot_dry", fake_dry)
+    p_dry.dry_run = True
+    out_dry = jobs.boot_game(p_dry, save="CAREER-MU2026", managed=True, franchise="MU2026",
+                             watcher=lambda: False, folder=saves, launch=False)
+    fc_dry = [c for c in out_dry["screen_checks"] if c.get("check") == "franchise"][0]
+    assert fc_dry["verified"] is False
+    assert fc_dry["missing"] == ["tile", "save_header"]
+
+
+def test_sim_season_managed_in_place_succeeds_when_persisted_tile_agrees(tmp_path, notices, monkeypatch):
+    """P8-17 counter-test: matching persisted tile + save + `--franchise` succeeds."""
+    saves = _tile_saves(tmp_path, ["MU2026"])
+    monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 1})
+    _confirm_tile(tmp_path / "p1", "MU2026")
+    fake, _ = fake_madden(start="HUB_WEEKLY", tiles=("MU2026",))
+    out = jobs.sim_season(make_pilot(tmp_path / "sim_ok", fake), save="CAREER-MU2026", to="week 2",
+                          managed=True, franchise="MU2026", watcher=lambda: False, folder=saves)
+    assert out["status"] == "ok", out
+    assert (out["start_week"], out["end_week"], out["weeks_simmed"]) == (1, 2, 1)
+
+
+def test_watch_game_in_place_stops_on_wrong_persisted_tile(tmp_path, notices):
+    """N4 mutant killer 1: `watch-game --franchise` stops with 0 keys on persisted mismatch."""
+    saves = _tile_saves(tmp_path, ["TUNE-X", "TUNE-Y"])
+    _confirm_tile(tmp_path / "p1", "TUNE-Y")
+    fake, _ = fake_madden(start="HUB_GAMEDAY", tiles=("TUNE-Y",))
+    run_dir = tmp_path / "watch"
+    out = jobs.watch_game(make_pilot(run_dir, fake), save="CAREER-TUNE-X", franchise="TUNE-X",
+                          hold_seconds=2, watcher=lambda: False, folder=saves)
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert fake.keys == []
+    assert (run_dir / "stop.json").is_file()
+    assert not (run_dir / "handback.json").exists()
+
+
+def test_boot_game_with_unreadable_save_header_still_stops_on_disagreeing_tile(tmp_path, notices, monkeypatch):
+    """N4 mutant killer 2: `boot-game` with `_save_header` returning None still stops on tile mismatch."""
+    saves = _tile_saves(tmp_path, ["MU2026", "MUBASE"])
+    monkeypatch.setattr(jobs, "_save_header", lambda path: None)
+    _confirm_tile(tmp_path / "p1", "MUBASE")
+    fake, _ = fake_madden(start="HUB_WEEKLY", tiles=("MUBASE",))
+    run_dir = tmp_path / "boot_none"
+    out = jobs.boot_game(make_pilot(run_dir, fake), save="CAREER-MU2026", managed=True,
+                         franchise="MU2026", watcher=lambda: False, folder=saves, launch=False)
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert fake.keys == []
+    assert (run_dir / "stop.json").is_file()
+    assert not (run_dir / "handback.json").exists()
+
+
+def test_sim_season_in_place_stops_when_hub_and_save_weeks_disagree(tmp_path, notices, monkeypatch):
+    """N4 mutant killer 3: `sim-season --franchise` stops when hub WEEK 2 != save WEEK 1."""
+    saves = _tile_saves(tmp_path, ["MU2026"])
+    monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 1})
+    _confirm_tile(tmp_path / "p1", "MU2026")
+    fake, _ = fake_madden(start="HUB_WEEKLY", tiles=("MU2026",), week=2)
+    run_dir = tmp_path / "sim_week"
+    out = jobs.sim_season(make_pilot(run_dir, fake), save="CAREER-MU2026", to="week 3",
+                          managed=True, franchise="MU2026", watcher=lambda: False, folder=saves)
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert fake.keys == []
+    assert (run_dir / "stop.json").is_file()
+    assert not (run_dir / "handback.json").exists()
+
+
+def test_persisted_franchise_cleared_on_list_menu_and_cold_boot(tmp_path, notices):
+    """N1: looking at `FRANCHISE_LIST`/`MAIN_MENU` or a cold boot clears persisted franchise."""
+    p1 = _confirm_tile(tmp_path / "p1", "TUNE-X")
+    state_file = tmp_path / ".loaded_franchise.json"
+    assert state_file.is_file()
+
+    # FRANCHISE_LIST clears it
+    fake_list, _ = fake_madden(start="FRANCHISE_LIST", tiles=("TUNE-X",))
+    p2 = make_pilot(tmp_path / "p2", fake_list)
+    assert p2.loaded_franchise == "TUNE-X"
+    p2.look()
+    assert p2.loaded_franchise is None
+    assert not state_file.exists()
+
+    # Cold boot in _start_madden clears it even if wait_menu lands on a non-menu screen
+    _confirm_tile(tmp_path / "p3", "TUNE-X")
+    assert state_file.is_file()
+    fake_boot, _ = fake_madden(start="HUB_WEEKLY", tiles=("TUNE-X",))
+    p4 = make_pilot(tmp_path / "p4", fake_boot)
+    assert p4.loaded_franchise == "TUNE-X"
+    screen, _, refusal = jobs._start_madden(
+        p4, None, lambda argv: None, lambda: False, lambda: False, 5, {})
+    assert refusal is None and screen == "HUB_WEEKLY"
+    assert p4.loaded_franchise is None and not state_file.exists()

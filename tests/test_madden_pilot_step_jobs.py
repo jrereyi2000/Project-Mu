@@ -495,6 +495,37 @@ class StepCliTests(unittest.TestCase):
                                        {"quarter": "2ND", "quarter_num": 2, "seconds": 8}),
                          {"action": "step-status"})
 
+    def test_step_start_stops_when_persisted_franchise_disagrees(self):
+        """N1: `step-start --franchise MU2026` must refuse/stop before driving when another
+        process persisted `"MUBASE"` into `.loaded_franchise.json`."""
+        from tools.madden_pilot.__main__ import ScriptedMadden
+        from tools.madden_pilot.screens import load_catalog
+
+        cat = load_catalog()
+        fake1 = ScriptedMadden(cat, start="FRANCHISE_LIST", tiles=("MUBASE",))
+        p1 = navigate.Pilot(cat, Path(self._tmp.name) / "p1", driver=fake1,
+                            sleep=fake1.sleep, clock=fake1.clock,
+                            highlight_reader=lambda frame, labels, spec: fake1.highlight)
+        jobs._allow_tile(p1, "MUBASE")
+        p1.look()
+        p1.confirm_on("FRANCHISE_LIST", "MUBASE")
+
+        fake2 = ScriptedMadden(cat, start="HUB_WEEKLY", tiles=("MUBASE",))
+        res = step_advance.start_step_session(
+            "sim-season", "CAREER-MU2026", self.run_dir,
+            managed=True, franchise="MU2026",
+            driver=fake2, catalog=cat, watcher=lambda: False,
+            highlight_reader=lambda frame, labels, spec: fake2.highlight,
+            sleep=fake2.sleep, clock=fake2.clock, dry_run=False,
+        )
+        self.assertEqual(res["status"], "refused")
+        self.assertTrue(res.get("stopped"))
+        self.assertEqual(res["kind"], "Stuck")
+        self.assertEqual(fake2.keys, [])
+        self.assertTrue((self.run_dir / STOP_FILE).is_file())
+        self.assertFalse((self.run_dir / HANDBACK_FILE).exists())
+        self.assertFalse((self.run_dir / STATE_FILE).exists())
+
 
 if __name__ == "__main__":
     unittest.main()

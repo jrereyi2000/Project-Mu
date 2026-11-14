@@ -650,7 +650,8 @@ def dry_pilot(catalog, run_dir, args, out=print):
         tiles = ["ALLUSER-AUTOSAVE", tile] + (["TUNE-SPIKE"] if tile != "TUNE-SPIKE" else [])
     fake = ScriptedMadden(catalog, start=start, tiles=tiles, intro=intro, out=out)
     pilot = Pilot(catalog, run_dir, driver=fake, sleep=fake.sleep, clock=fake.clock,
-                  highlight_reader=lambda frame, labels, spec: fake.highlight)
+                  highlight_reader=lambda frame, labels, spec: fake.highlight,
+                  loaded_state_path=None)
     pilot.dry_run = True
     navigate.send_notice = lambda message, title="Madden pilot": out(f"[dry-run] stop notice (not sent): {message}")
     return pilot, fake
@@ -1053,7 +1054,8 @@ def _spike_pilot(args, brief, catalog, run_dir):
             tiles.insert(0, tile)
     fake = ScriptedMadden(catalog, start="FRANCHISE_LIST", tiles=tiles, out=_stderr)
     pilot = Pilot(catalog, run_dir, driver=fake, sleep=fake.sleep, clock=fake.clock,
-                  highlight_reader=lambda frame, labels, spec: fake.highlight)
+                  highlight_reader=lambda frame, labels, spec: fake.highlight,
+                  loaded_state_path=None)
     pilot.dry_run = True
     navigate.send_notice = lambda message, title="Madden pilot": _stderr(
         f"[dry-run] stop notice (not sent): {message}")

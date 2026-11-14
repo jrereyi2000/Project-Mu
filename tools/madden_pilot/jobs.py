@@ -65,7 +65,9 @@ import sys
 import time
 from pathlib import Path
 
-from tools.madden_pilot.navigate import ROOT, TITLE, Forbidden, PilotStop, Stuck, Unknown, same_option
+from tools.madden_pilot.navigate import (
+    ROOT, TITLE, Forbidden, PilotStop, Stuck, Unknown, clear_loaded_franchise, same_option,
+)
 from tools.madden_pilot.screens import UNKNOWN, extract_clock, label_match, norm
 from tools.madden_pilot import header_band, sim
 
@@ -1131,6 +1133,9 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
             # result.json and no handback.json. It is a refusal: nothing was pressed.
             return None, argv, (f"couldn't start Madden with the MMC Mod Manager ({exc}); nothing was "
                                 f"pressed — check cmd.exe/PATH and the manager folder ({launch_cwd()})")
+        pilot.loaded_franchise = None
+        if getattr(pilot, "loaded_state_path", None) is not None and not getattr(pilot, "dry_run", False):
+            clear_loaded_franchise(pilot.loaded_state_path)
     _wait_window(pilot, timeout, deadline=deadline)
     _, screen = wait_menu(pilot, max(1.0, deadline - pilot.clock()))
     return screen, argv, None
@@ -1993,9 +1998,10 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
             (_mtime(auto_path) or 0) > (_mtime(save_path) or 0):
         shutil.copy2(auto_path, save_path)          # Madden's autosave is the save (never Tab)
         written = {"save": True}
+    loaded = pilot.loaded_franchise
     if quit:
         pilot.goto("FRANCHISE_LIST")
-    return {"status": "ok", "save": save, "franchise": pilot.loaded_franchise, "from": before,
+    return {"status": "ok", "save": save, "franchise": loaded, "from": before,
             "to": after, "from_screen": screen0, "to_screen": landing, "quit": quit,
             "written": written, "saved": "autosave", "park_recovery": recovered}
 
@@ -2951,12 +2957,13 @@ def watch_game(pilot, save=None, franchise=None, to="kickoff", hold_seconds=60, 
             take = recorded["box"].get("result")
             progress.update(record=take)
     progress.update(route=route, end_screen=screen, clock=clock)
+    loaded = pilot.loaded_franchise
     leaving = {"quit": False, "end_screen": screen}
     if quit:
         leaving = _leave_franchise(pilot, save)
     after = {"save": _mtime(save_path), "autosave": _mtime(auto_path)}
     written = {k: (after[k] is not None and after[k] != before[k]) for k in after}
-    return {"status": "ok", "save": save, "franchise": pilot.loaded_franchise, "to": target,
+    return {"status": "ok", "save": save, "franchise": loaded, "to": target,
             "route": route, "hold_seconds": hold, "pack": pack, "clock": clock, "record": take,
             "save_path": str(save_path), "autosave_path": str(auto_path),
             "written": written, "autosave_written": written["autosave"],
@@ -3219,10 +3226,20 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                 # truth there is, and it is still checked.
                 _verify_loaded_tile(pilot, franchise, loaded=asserted, doing="boot")
             if franchise:
-                checks.append({"check": "franchise", "named": tile, "in_place": True,
-                               "pilot_loaded": asserted or None,
-                               "save_week": (disk or {}).get("week"),
-                               "verified": _headers_agree(head, disk)})
+                missing = []
+                if not asserted:
+                    missing.append("tile")
+                if head is None:
+                    missing.append("hub_header")
+                if disk is None:
+                    missing.append("save_header")
+                entry = {"check": "franchise", "named": tile, "in_place": True,
+                         "pilot_loaded": asserted or None,
+                         "save_week": (disk or {}).get("week"),
+                         "verified": (not missing) and _headers_agree(head, disk)}
+                if missing:
+                    entry["missing"] = missing
+                checks.append(entry)
             checks.append({"check": "game-week", "year": head.get("year"), "week": head["week"],
                            "save_week": (disk or {}).get("week")})
             deadline = pilot.clock() + timeout
@@ -3768,8 +3785,9 @@ def _quit_from_title(pilot, screen, allow_quit=False):
     reporting `quit: false` while `goto` quietly does it (audit-11 LV2 finding 1)."""
     _, seen = wait_menu(pilot, TITLE_QUIT_TIMEOUT)
     if seen in HUBS:
+        loaded = pilot.loaded_franchise
         pilot.goto("FRANCHISE_LIST", allow_quit=allow_quit)
-        return {"screen": "FRANCHISE_LIST", "quit": True, "franchise": pilot.loaded_franchise,
+        return {"screen": "FRANCHISE_LIST", "quit": True, "franchise": loaded,
                 "quit_route": "title", "start_screen": screen,
                 "why": (f"Madden was on {screen} and the prompt led to a hub, so a franchise was "
                         "loaded after all; it was quit with the catalogued route to CURRENT "
@@ -3813,8 +3831,9 @@ def _quit_now(pilot, franchise=None, allow_quit=False):
         if screen in BOOT_SCREENS:
             return _quit_from_title(pilot, screen, allow_quit=allow_quit)
         # not the title after all: a load frame on the way to the hub. Fall through.
+    loaded = pilot.loaded_franchise
     pilot.goto("FRANCHISE_LIST", allow_quit=allow_quit)
-    return {"screen": "FRANCHISE_LIST", "quit": True, "franchise": pilot.loaded_franchise}
+    return {"screen": "FRANCHISE_LIST", "quit": True, "franchise": loaded}
 
 
 @job("quit")

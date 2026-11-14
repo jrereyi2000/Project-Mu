@@ -60,7 +60,9 @@ import time
 from pathlib import Path
 
 from tools.madden_pilot import screens, sim
-from tools.madden_pilot.navigate import Forbidden, Pilot, PilotStop, Stuck, Unknown
+from tools.madden_pilot.navigate import (
+    Forbidden, Pilot, PilotStop, Stuck, Unknown, loaded_state_path, read_loaded_franchise,
+)
 from tools.madden_pilot.screens import UNKNOWN, label_match, load_catalog, norm
 
 STATE_FILE = "step_state.json"
@@ -750,7 +752,11 @@ def _pilot(state, catalog, driver=None, highlight_reader=None, sleep=None, clock
         kwargs["sleep"] = sleep
     if clock is not None:
         kwargs["clock"] = clock
+    if state.get("dry_run"):
+        kwargs["loaded_state_path"] = None
     pilot = Pilot(catalog, state.run_dir, driver=driver, **kwargs)
+    if state.get("dry_run"):
+        pilot.dry_run = True
     if state.get("mode") == "watch-game" and state.get("allow_play_season_game"):
         # PLAY SEASON GAME is a per-run policy allowance, exactly as watch-game does it: the
         # catalog's HUB_GAMEDAY confirm_ok never widens (spike S-1). The mode is checked here
@@ -1503,7 +1509,18 @@ def start_step_session(mode, save, run_dir, *, target=None, pack=None, managed=F
         why = _franchise_refusal(save, franchise)
         if why:
             return _refusal(state, why)
-        state.set(loaded_franchise=norm(_tile(franchise)))
+        named = norm(_tile(franchise))
+        if not dry_run:
+            persisted = read_loaded_franchise(loaded_state_path(run_dir))
+            if persisted and persisted != named:
+                return _block(
+                    state,
+                    f"step-start: the franchise the pilot loaded is {persisted}, but --franchise "
+                    f"names {named}; a load that disagrees with the named franchise is never "
+                    f"driven — look at the screen and name the franchise that is really open",
+                    kind="Stuck", persist_state=False,
+                )
+        state.set(loaded_franchise=named)
     # The safety checks themselves (the plan's order: save class, then the watcher).
     for why, kind in ((guard.save_refusal(), "Forbidden"),
                       (guard.watcher_refusal(), "Forbidden")):
