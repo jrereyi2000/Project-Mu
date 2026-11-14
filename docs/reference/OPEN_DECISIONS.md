@@ -476,15 +476,19 @@ checks the speaker's team via `_speaker_team()`.
 
 ### D27 · Voice register Q-E — `round_only` is never passed: is the model picking the pick form intended?
 **DECIDED 2026-11-14 — "A for 9 and 10" (JR), confirming option (a).**
-**The current one-pass behaviour is right — `round_only` was a misfeature.** The gate judges the whole presser as
-one pass, not round-by-round, and the dead `round_only` flag (`newsroom/press_facts.py:1079`, `:108els|...`) is
-**hard-removed** from `coach_gate`'s signature. A presser is one conversation, so the whole exchange is gated
-consistently; no caller ever passed the flag, and the model picking the pick form across the whole presser is
-intended.
-**What it unblocks.** Voice-register F4/L-1 (a builder item): the builder removes the dead `round_only` parameter and
-documents the gate as one-pass.
-**Evidence.** `data/audit_reports/audit-cp/voice-register-874046b/report.md` §F4, §L-1; `newsroom/press_facts.py:1079`.
-**First step.** A builder drops `round_only` from the signature and updates the gate's docstring to one-pass.
+**The current one-pass behaviour is right — the presser is gated as one conversation.** A presser is one
+conversation, so the model picking the pick form across the whole presser is intended.
+**Correction (2026-11-14, `builder-19` in `5bc5cc6c`): the defect this entry named does not exist.** There is no
+`coach_gate` in `newsroom/`, `newsroom/press_facts.py:1079` is `_CheckContext._resolve_subject`, and the flag the
+entry called dead is **live**: `engines/spoken.py:59` defines `spoken_pick(pick, whose, origin=None, round_only=False)`,
+called from `engines/inbox/parse.py:184` (`round_only=season is None`, per D3
+`VOICE_REGISTER_AND_FACT_GATE_PLAN.md:324`) and covered by `tests/test_spoken.py:61`
+(`test_round_only_drops_the_year`) and `tests/test_inbox_parse.py:101`. **It stays** — removing it would break draft
+pick formatting. The `audit-c1` `795887e4` HIGH-1 text that this entry carried was written against the wrong file.
+**What it unblocks.** Nothing in code: the gate already behaves as decided. D27 is closed as a documentation
+correction; no builder item remains.
+**Evidence.** `5bc5cc6c`; `engines/spoken.py:59`; `engines/inbox/parse.py:184`; board M-1731.
+**First step.** None — verified, no code change.
 
 ---
 
