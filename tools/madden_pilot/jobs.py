@@ -69,7 +69,7 @@ from tools.madden_pilot.navigate import (
     ROOT, TITLE, Forbidden, PilotStop, Stuck, Unknown, clear_loaded_franchise, same_option,
 )
 from tools.madden_pilot.screens import UNKNOWN, extract_clock, label_match, norm
-from tools.madden_pilot import header_band, sim
+from tools.madden_pilot import header_band, sim, win
 
 DEFAULT_SAVES_DIR = "/mnt/c/Users/jrere/Documents/Madden NFL 27/saves/"
 TUNE_SAVE_PREFIX = "CAREER-TUNE-"
@@ -1069,7 +1069,7 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     if park_why:
         return _refuse(park_why, park_recovery=recovered)
     if run is None:
-        run = lambda argv: subprocess.run(argv, check=True, cwd=launch_cwd())
+        run = _default_launch_runner(pack)
     screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress)
     if refusal:
         return _refuse(refusal, **progress)
@@ -1096,6 +1096,14 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
             "park_recovery": recovered}
 
 
+def _default_launch_runner(pack):
+    """Return the default callable that starts MMC Mod Manager for `pack` (Seat 2 or local)."""
+    if win.seat_url() is not None:
+        exe_win = win.to_windows_path(os.path.join(manager_dir(), MANAGER_EXE))
+        return lambda _argv: win.call(["run", "--exe", exe_win, "--args", "-launch", pack])
+    return lambda argv: subprocess.run(argv, check=True, cwd=launch_cwd())
+
+
 def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress):
     """The launch half of `launch`, shared with boot-game: start Madden with `pack` unless it
     already runs, wait for its window, then press through the catalogued cold boot to a menu.
@@ -1112,7 +1120,7 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
     The command always carries `pack`, and the receipt fingerprints that same pack (audit-h5 F1):
     the retired `MU_LAUNCH_TASK` route could start a task's other pack under this name."""
     if run is None:
-        run = lambda argv: subprocess.run(argv, check=True, cwd=launch_cwd())
+        run = _default_launch_runner(pack)
     running = (madden_running or _madden_running)()
     argv = []
     if not running:
@@ -1126,7 +1134,7 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
                                 "so the pack is never applied")
         try:
             run(argv)
-        except (OSError, subprocess.CalledProcessError) as exc:
+        except (OSError, subprocess.CalledProcessError, win.WinError) as exc:
             # M-1349 F1: a missing cmd.exe/manger folder or a non-zero exit is not a PilotStop, so
             # it used to escape `boot_game`/`launch` and the `@job` wrapper as a traceback with no
             # result.json and no handback.json. It is a refusal: nothing was pressed.

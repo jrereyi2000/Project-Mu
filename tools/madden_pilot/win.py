@@ -17,10 +17,13 @@ import math
 import os
 import shutil
 import subprocess
+import urllib.error
+import urllib.request
 from pathlib import Path, PurePath
 from typing import Any, Sequence
 
 DEFAULT_PYTHON = "/mnt/c/Madden27Modding/MuPilot/venv/Scripts/python.exe"
+SEAT_URL_ENV = "MU_PILOT_SEAT_URL"
 AGENT = Path(__file__).resolve().with_name("win_agent.py")
 
 # Options whose value is a file path (converted to Windows form).
@@ -74,6 +77,12 @@ def refuse_under_test(cmd: Sequence[Any]) -> None:
 
 def python_path() -> str:
     return os.environ.get("MU_WIN_PYTHON") or DEFAULT_PYTHON
+
+
+def seat_url() -> str | None:
+    """Base URL of the Seat 2 HTTP bridge (e.g. ``http://127.0.0.1:17420``), else None."""
+    raw = (os.environ.get(SEAT_URL_ENV) or "").strip().rstrip("/")
+    return raw or None
 
 
 def _looks_windows(s: str) -> bool:
@@ -178,22 +187,67 @@ def timeout_for(cmd: Sequence[Any], timeout: float | None = None) -> float:
     return max(DEFAULT_TIMEOUT_S, seconds + RECORD_TIMEOUT_SLACK_S)
 
 
+def _call_seat(url: str, cmd: Sequence[Any], wait: float) -> dict:
+    """Send one converted ``win_agent`` command to the Seat 2 HTTP bridge."""
+    name = str(cmd[0]) if cmd else "?"
+    payload = json.dumps({"args": convert_args(cmd), "timeout": wait}).encode("utf-8")
+    req = urllib.request.Request(
+        f"{url}/call",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    body = ""
+    try:
+        with urllib.request.urlopen(req, timeout=wait + 5.0) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")
+        try:
+            err_json = json.loads(body)
+        except json.JSONDecodeError:
+            raise WinError(f"seat bridge {name} HTTP {exc.code}: {body.strip()[-500:]}") from exc
+        if isinstance(err_json, dict):
+            raise WinError(
+                f"win_agent {name} failed: {err_json.get('error', f'HTTP {exc.code}')}",
+                result=err_json,
+            ) from exc
+        raise WinError(f"seat bridge {name} HTTP {exc.code}: {body.strip()[-500:]}") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise WinError(f"seat bridge {name} unreachable at {url}: {exc}") from exc
+
+    try:
+        result = json.loads(body)
+    except json.JSONDecodeError as exc:
+        raise WinError(f"seat bridge {name} returned non-JSON: {body.strip()[-500:]}") from exc
+    if not isinstance(result, dict):
+        raise WinError(f"seat bridge {name} returned non-object JSON")
+    if not result.get("ok"):
+        raise WinError(f"win_agent {name} failed: {result.get('error', 'unknown error')}", result=result)
+    return result
+
+
 def call(cmd: list[str], timeout: float | None = None) -> dict:
     """Run one win_agent command and return its JSON result (``ok`` is true).
 
     `timeout` defaults per command: a `record` burst gets its own `--seconds` plus slack (so a
-    10-minute capture is possible), everything else keeps the historical 60 s.
+    10-minute capture is possible), everything else keeps the historical 60 s. When
+    ``MU_PILOT_SEAT_URL`` is set, commands are sent to that Seat 2 HTTP bridge instead of
+    spawning a Session-1 Windows process.
 
     Inside a test this refuses before anything runs: never ``kill``/``run`` (it would end or start the
     real Madden), and no command at all without ``MU_ALLOW_WIN_IN_TESTS=1``.
     """
     refuse_under_test(cmd)
+    wait = timeout_for(cmd, timeout)
+    bridge = seat_url()
+    if bridge is not None:
+        return _call_seat(bridge, cmd, wait)
     py = python_path()
     if not os.path.isfile(py):
         raise WinError(f"Windows Python not found at {py} (set MU_WIN_PYTHON)")
     argv = [py, to_windows_path(AGENT), *convert_args(cmd)]
     name = str(cmd[0]) if cmd else "?"
-    wait = timeout_for(cmd, timeout)
     try:
         proc = subprocess.run(argv, capture_output=True, text=True, timeout=wait,
                               cwd=os.path.dirname(os.path.abspath(py)))
