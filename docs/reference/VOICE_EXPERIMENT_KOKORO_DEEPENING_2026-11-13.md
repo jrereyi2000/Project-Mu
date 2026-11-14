@@ -90,17 +90,28 @@ measured F0/centroid/tilt under every clip. Measured medians:
   sideways. If the winning dose needs every voice to stay dark, bias the base *weights* toward
   `am_onyx` specifically rather than the whole dark pool.
 
-**Recommendation to listen for:** pick the dose where the *bright young players* (Tyquan,
-Olaivavega, Jack) sound like adult men without sounding processed. That is the dose to make the
-new default (`CURRENT_DOSE` in `voices.py`) and re-render the full 36 with.
+**Recommendation → shipped (2026-11-13):** JR listened to the dose A/B page and chose **`strong`**.
+It is now the default (`CURRENT_DOSE = "strong"` in `voices.py`: pitch intercept −0.85, dark-pool
+0.70). The full 36 re-rendered under strong is at **`data/reference/voice_experiment_strong36/`**
+(listen: `index.html`) — players F0 median **103 Hz** (p10 90, p90 133) vs the baseline 124 Hz, pitch
+offsets averaging **−0.94** vs +0.22. Distinctness was not re-measured there; it is a listen set. One
+caveat carried from §3: the base-reweighting is stochastic, so a couple of GM voices (a handful at
+133–141 Hz) redrew brighter — the pitch lever is the reliable one, and if any specific voice must stay
+dark its blend should bias toward `am_onyx` by hand.
+
+**Follow-up on accents:** JR also flagged that deepened voices still all sound the same accent — correct;
+the 9-base American pool fixes pronunciation. The scouting of accent-capable TTS is in
+**`docs/reference/VOICE_ACCENT_SCOUT_2026-11-13.md`**: country accents (British/Indian/Australian) are cheap
+(MeloTTS, MIT), US *regional* accents need voice cloning (bigger project).
 
 ---
 
 ## Artifacts
 - `data/reference/voice_experiment/measurement/timbre.json` — 9-base and 36-voice timbre baseline
 - `data/reference/voice_experiment/dose/index.html` + `dose.json` + 24 wavs — the A/B page
+- `data/reference/voice_experiment_strong36/` — the full 36 re-rendered under `strong` (listen: `index.html`)
 - `voices.py` — dose profiles (`DOSES`, `CURRENT_DOSE`), `_base_pool`, updated `_weights`/`_pitch_rate`/`make_recipe`
-- `dose_compare.py`, `timbre.py`, `analyse_timbre.py` — the scratch in `/home/jrereyi/.cache/mu-voice-exp/experiment/`
+- `dose_compare.py`, `render_strong36.py`, `timbre.py`, `analyse_timbre.py` — the scratch in `/home/jrereyi/.cache/mu-voice-exp/experiment/`
 
 Not committed to `main` (voice experiment scratch, per the feasibility-doc pattern); the dose
 pages and recipes live under `data/reference/` (git-ignored).

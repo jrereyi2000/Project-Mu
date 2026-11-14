@@ -42,7 +42,10 @@ from. Two things about the artifacts matter before any number is trusted:
 > detail a larger cast exposes). **Follow-up 2026-11-13:** JR's ear said the voices "skew too high,
 > don't really sound like male voices"; the timbre cause and a deepening-dose A/B set are in
 > **`docs/reference/VOICE_EXPERIMENT_KOKORO_DEEPENING_2026-11-13.md`** (listen:
-> `data/reference/voice_experiment/dose/index.html`).
+> `data/reference/voice_experiment/dose/index.html`). JR chose the **`strong`** dose; the full 36
+> re-rendered under it is `data/reference/voice_experiment_strong36/`. He also flagged that the voices
+> still all share one accent — the accent-capable TTS scouting is in
+> **`docs/reference/VOICE_ACCENT_SCOUT_2026-11-13.md`**.
 
 ### 1.0 The 7-voice revision (kept for provenance)
 
