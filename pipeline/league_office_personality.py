@@ -32,7 +32,8 @@ records the adjusted result (computed as if active) in `receipts`; an adjusted-p
 fails the write. Development learning is the exception: its progression events are written while they are
 prepared, so it is not run twice; the development policy's own shadow mode records the comparison in the
 progression receipt and changes nothing. **active** returns the adjusted result; an adjusted-path error fails the
-plan (the league office records the failure and writes nothing).
+plan (the league office records the failure and writes nothing), except owner-read errors in `owner_spending` and
+`owner_meddling`, which fail soft (log a warning, record `'error'`, and continue with the baseline, D15).
 
   deps_for(cur, snapshot) -> Deps          PersonalityDeps when any feature beyond producers is not off, else Deps()
   default_deps(cur) -> Deps                the switchboard snapshot for league_state's league, then deps_for
@@ -45,9 +46,12 @@ the same deps without reading the switchboard again. The feature calls themselve
 from __future__ import annotations
 
 from copy import deepcopy
+import logging
 
 from personality import features as pf
 from pipeline import league_office as lo
+
+log = logging.getLogger(__name__)
 
 CONTRACT_FEATURES = ('contracts_ambition', 'contracts_relationships')
 OWNER_FEATURES = ('owner_spending', 'owner_meddling')
@@ -274,7 +278,24 @@ class LiveFeatures:
     def owner_views(self, cur, exclude=()):
         """{team_id: owner view} for CPU teams with a reviewed owner profile (engines/owner_context)."""
         from engines import owner_context as oc
-        return oc.team_owner_views(cur, exclude=set(exclude) | oc.user_team_ids(cur))
+        skipped = []
+        saved = _savepoint(cur, 'owner_views')
+        try:
+            views = oc.team_owner_views(cur, exclude=set(exclude) | oc.user_team_ids(cur), skipped=skipped)
+            if saved:
+                cur.execute('RELEASE SAVEPOINT owner_views')
+        except Exception:
+            if saved:
+                try:
+                    cur.execute('ROLLBACK TO SAVEPOINT owner_views')
+                    cur.execute('RELEASE SAVEPOINT owner_views')
+                except Exception:  # noqa: BLE001
+                    pass
+            raise
+        for team_or_file, kind, reason in skipped:
+            if kind == 'malformed':
+                log.warning('owner views: profile %s skipped (%s); that owner is neutral', team_or_file, reason)
+        return views
 
     def owner_vetoes_used(self, cur, season, team_id):
         from engines import owner_context as oc
@@ -620,9 +641,9 @@ class PersonalityDeps(lo.Deps):
         from engines import transactions_engine as te
         try:
             spending = {t: op.spending(v) for t, v in self._owner_views(cur).items()}
-        except Exception as e:      # noqa: BLE001
-            if mode == 'active':
-                raise
+        except Exception as e:      # noqa: BLE001 - owner reads fail soft in both shadow and active (D15)
+            log.warning('owner_spending (%s) owner read failed (%s: %s); falling back to baseline cpu_offers',
+                        mode, type(e).__name__, e)
             self.record('owner_spending', mode, 'error', what=f'free_agency:{wave}', error=f'{type(e).__name__}: {e}')
             return super().cpu_offers(cur, season, stage, wave, seed)
 
@@ -665,9 +686,9 @@ class PersonalityDeps(lo.Deps):
         tick = week if isinstance(week, int) and 1 <= week <= 32 else OFFSEASON_TICK
         try:
             views = self._owner_views(cur)
-        except Exception as e:      # noqa: BLE001
-            if mode == 'active':
-                raise
+        except Exception as e:      # noqa: BLE001 - owner reads fail soft in both shadow and active (D15)
+            log.warning('owner_meddling (%s) owner read failed (%s: %s); keeping baseline signings',
+                        mode, type(e).__name__, e)
             self.record('owner_meddling', mode, 'error', what='signings', error=f'{type(e).__name__}: {e}')
             return moves
         kept, reviewed = [], []

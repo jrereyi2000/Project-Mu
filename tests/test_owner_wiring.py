@@ -276,6 +276,112 @@ def test_owner_features_are_in_the_personality_report():
     assert {"owner_spending", "owner_meddling"} <= set(lop.LEAGUE_OFFICE_FEATURES)
 
 
+def test_cpu_offers_active_owner_read_error_logs_records_and_falls_back(caplog):
+    """D15 / NEW-3: an active-mode owner-read error in cpu_offers logs, records 'error', and falls back."""
+    class BrokenFeatures(OwnerFeatures):
+        def owner_views(self, cur, exclude=()):
+            raise RuntimeError("broken owner profiles")
+
+    deps = tlop.PDeps(tlop.snap_modes(owner_spending="active"), features=BrokenFeatures(),
+                      cpu=[{"team_id": 1, "baseline": True}])
+    deps.begin_stage("FREE_AGENCY", SEASON, 25, 1, "s")
+    with caplog.at_level("WARNING"):
+        out = deps.cpu_offers(None, SEASON, "FREE_AGENCY", 1, "s")
+    assert out == [{"team_id": 1, "baseline": True}]
+    assert deps.receipts[-1]["feature"] == "owner_spending"
+    assert deps.receipts[-1]["mode"] == "active"
+    assert deps.receipts[-1]["status"] == "error"
+    assert "RuntimeError: broken owner profiles" in deps.receipts[-1]["error"]
+    assert any(r.levelname == "WARNING" and "broken owner profiles" in r.getMessage() for r in caplog.records)
+
+
+def test_meddling_active_owner_read_error_logs_records_and_keeps_signings(monkeypatch, caplog):
+    """D15 / NEW-3: an active-mode owner-read error in signings_from_decisions logs, records 'error', and keeps moves."""
+    class BrokenFeatures(OwnerFeatures):
+        def owner_views(self, cur, exclude=()):
+            raise RuntimeError("broken owner views")
+
+    deps = tlop.PDeps(tlop.snap_modes(owner_meddling="active"), features=BrokenFeatures())
+    deps.begin_stage("FREE_AGENCY", SEASON, 25, 1, "s")
+    moves = [sign(1, 11), sign(2, 21)]
+    monkeypatch.setattr(lop.lo.Deps, "signings_from_decisions", lambda self, d, o: moves)
+    with caplog.at_level("WARNING"):
+        kept = deps.signings_from_decisions([], [])
+    assert kept == moves
+    assert deps.receipts[-1]["feature"] == "owner_meddling"
+    assert deps.receipts[-1]["mode"] == "active"
+    assert deps.receipts[-1]["status"] == "error"
+    assert "RuntimeError: broken owner views" in deps.receipts[-1]["error"]
+    assert any(r.levelname == "WARNING" and "broken owner views" in r.getMessage() for r in caplog.records)
+
+
+def test_free_agency_plan_active_owner_read_error_completes_without_aborting(monkeypatch, tmp_path, caplog):
+    """D15 end-to-end: a broken owner profile file in active mode never aborts step_free_agency."""
+    from personality import owner_profiles as opf
+    from tests import test_league_office as tlo
+
+    (tmp_path / "CLE.json").write_text("{not valid json")
+    monkeypatch.setattr(opf, "PROFILE_DIR", str(tmp_path))
+
+    snap = tlo.snapshot("OffSeason", "OffSeason", 2, 1)
+    c = {"length": 2, "current_year": 0, "salary_by_year": [3_000_000, 3_000_000], "bonus_by_year": [0, 0]}
+    offers = [{"team_id": tlo.CHI, "player_id": tlo.pid(4), "contract": c, "offer_id": 55}]
+    decisions = [{"player_id": tlo.pid(4), "team_id": tlo.CHI, "offer_index": 0, "status": "ACCEPT"}]
+    deps = tlop.PDeps(tlop.snap_modes(owner_spending="active", owner_meddling="active"), snap,
+                      features=lop.LiveFeatures(), cpu=offers, decisions=decisions)
+    deps.signings_from_decisions = lambda d, o: lop.PersonalityDeps.signings_from_decisions(deps, d, o)
+    with caplog.at_level("WARNING"):
+        p = tlo.plan("FREE_AGENCY", snap, deps, state=dict(tlo.STATE, spare_contract_rows=1))
+    assert p["errors"] == []
+    assert [s["pgid"] for s in p["edits"]["sign"]] == [4]
+    errors = {r["feature"]: r for r in p["summary"]["personality"]["receipts"] if r["status"] == "error"}
+    assert set(errors) == {"owner_spending", "owner_meddling"}
+    assert all(r["mode"] == "active" and "JSONDecodeError" in r["error"] for r in errors.values())
+    assert sum(r.levelname == "WARNING" for r in caplog.records) >= 2
+
+
+def test_live_owner_views_warns_on_malformed_profile_and_rolls_back_sql_error(monkeypatch, tmp_path, caplog):
+    """LiveFeatures.owner_views warns on reviewed-but-malformed profiles and isolates SQL errors in a savepoint."""
+    import json
+    from personality import owner_profiles as opf
+    from tests import test_owner_profiles as top
+
+    (tmp_path / "CAR.json").write_text(json.dumps(top.profile()))
+    bad = top.profile()
+    bad.update(team="CLE", key="owner:CLE")
+    del bad["trait_evidence"]
+    (tmp_path / "CLE.json").write_text(json.dumps(bad))
+    monkeypatch.setattr(opf, "PROFILE_DIR", str(tmp_path))
+
+    cur = Cur({"FROM teams": [(1, "CAR"), (2, "CLE")], "gm_team_settings": []})
+    with caplog.at_level("WARNING"):
+        views = lop.LiveFeatures().owner_views(cur)
+    assert list(views) == [1]
+    assert any(r.levelname == "WARNING" and "CLE" in r.getMessage() for r in caplog.records)
+
+    class SqlFailCur:
+        def __init__(self):
+            self.sql = []
+
+        def execute(self, sql, params=()):
+            self.sql.append(" ".join(sql.split()))
+            if "FROM teams" in sql:
+                raise RuntimeError("relation teams does not exist")
+
+        def fetchone(self):
+            return (False,)
+
+        def fetchall(self):
+            return []
+
+    sql_cur = SqlFailCur()
+    with pytest.raises(RuntimeError, match="relation teams does not exist"):
+        lop.LiveFeatures().owner_views(sql_cur)
+    assert "SAVEPOINT owner_views" in sql_cur.sql
+    assert "ROLLBACK TO SAVEPOINT owner_views" in sql_cur.sql
+    assert "RELEASE SAVEPOINT owner_views" in sql_cur.sql
+
+
 # ---------------------------------------------------------------------------------------------- inbox OWNER ---
 TEAM = {"team_id": 1, "abbr": "CAR", "season": SEASON, "week": 1, "offseason_stage": None, "actors": []}
 
