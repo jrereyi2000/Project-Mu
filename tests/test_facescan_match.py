@@ -287,3 +287,72 @@ def test_choose_base_falls_back_to_full_texture_when_crop_has_no_embedding(tmp_p
     assert "on the full-texture crop" in "\n".join(choice["reasons"])
     assert tex_a.is_file() and tex_b.is_file()
 
+
+
+def test_choose_base_rejects_bright_texture_when_library_tone_is_4(tmp_path):
+    """F1: library tone (from roster) overrides bright texture; tone-4 head is rejected for tone-2 player."""
+    from PIL import Image
+    from headshots.facescan import match as match_lib
+
+    tex = tmp_path / "bright_tone4" / "color.png"
+    tex.parent.mkdir(parents=True)
+    Image.new("RGB", (64, 64), (245, 225, 210)).save(tex, format="PNG")
+    index = {
+        "root": str(tmp_path),
+        "heads": [
+            {"asset": "bright_tone4", "tone": 4, "tone_source": "roster", "color_png": "bright_tone4/color.png"},
+            {"asset": "gen_2_N_N_001", "tone": 2, "tone_source": "asset_name", "color_png": "gen_2_N_N_001/color.png"},
+        ],
+    }
+    hs = tmp_path / "hs.png"
+    hs.write_bytes(b"fake")
+    res = match_lib.choose_base({"name": "Player", "skin_tone": 2}, hs, index)
+    assert res["asset"] == "gen_2_N_N_001"
+    assert any("bright_tone4" in r and "rejected" in r for r in res["reasons"])
+
+
+def test_frontal_crop_pads_canvas_and_handles_list_landmarks(tmp_path):
+    """F2 & F8: frontal_crop pads to 2*size so faces don't touch the border, and ignores list landmarks."""
+    from PIL import Image
+    from headshots.facescan import match as match_lib
+
+    tex = tmp_path / "head" / "color.png"
+    tex.parent.mkdir(parents=True)
+    Image.new("RGB", (128, 128), (180, 140, 120)).save(tex, format="PNG")
+    lm = tex.with_name("landmarks.json")
+    lm.write_text(json.dumps({"image_size": [128, 128], "points": [[40, 40], [88, 40], [64, 88]]}), encoding="utf-8")
+
+    out = tmp_path / "crop.png"
+    how, _ = match_lib.frontal_crop(tex, out, size=64)
+    assert how == "landmarks"
+    with Image.open(out) as im:
+        assert im.size == (128, 128)
+
+    # F8: list-valued landmarks.json must not raise AttributeError
+    lm.write_text(json.dumps([1, 2, 3]), encoding="utf-8")
+    how2, _ = match_lib.frontal_crop(tex, out, size=64)
+    assert how2 == "whole-sheet"
+
+
+def test_choose_base_full_texture_fallback_adds_visible_note(tmp_path):
+    """F2: when crop yields no face and full-texture fallback runs, the reason line notes it visibly."""
+    from PIL import Image
+    from headshots.facescan import match as match_lib
+
+    tex = tmp_path / "gen_2_N_N_001" / "color.png"
+    tex.parent.mkdir(parents=True)
+    Image.new("RGB", (64, 64), (180, 140, 120)).save(tex, format="PNG")
+    index = {
+        "root": str(tmp_path),
+        "heads": [{"asset": "gen_2_N_N_001", "tone": 2, "color_png": "gen_2_N_N_001/color.png"}],
+    }
+    hs = tmp_path / "hs.png"
+    Image.new("RGB", (64, 64), (180, 140, 120)).save(hs, format="PNG")
+
+    def fake_embed(path):
+        if Path(path).name == "color.png" or Path(path).name == "hs.png":
+            return [1.0, 0.0]
+        return [0.0, 0.0]
+
+    res = match_lib.choose_base({"name": "P", "skin_tone": "light"}, hs, index, embed=fake_embed)
+    assert any("full-sheet fallback" in r for r in res["reasons"])

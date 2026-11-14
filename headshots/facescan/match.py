@@ -277,14 +277,10 @@ _LSTAR_TONE_THRESHOLDS: tuple[tuple[float, int], ...] = (
 def infer_texture_tone(texture: Path | str) -> int | None:
     """Infer Frostbite skin tone 1..7 from a UV `_color` texture's pure forehead patch.
 
-    Returns `None` when the file is missing, smaller than 1024 bytes (so tiny test stub PNGs
-    stay unknown), smaller than 64x64, or unreadable by Pillow.
+    Returns `None` when the file is missing, smaller than 64x64, or unreadable by Pillow.
     """
     path = Path(texture)
-    try:
-        if not path.is_file() or path.stat().st_size < 1024:
-            return None
-    except OSError:
+    if not path.is_file():
         return None
 
     from PIL import Image  # noqa: PLC0415 - keeps module importable without Pillow
@@ -357,9 +353,11 @@ def frontal_crop(texture: Path, out_png: Path, size: int = 224) -> tuple[str, tu
     if landmarks.is_file():
         try:
             payload = json.loads(landmarks.read_text(encoding="utf-8"))
-            points = payload.get("points")
             if isinstance(payload, Mapping):
+                points = payload.get("points")
                 size_tuple = _normalize_landmark_size(payload)
+            else:
+                points = None
         except (OSError, json.JSONDecodeError):
             points = None
     else:
@@ -373,8 +371,12 @@ def frontal_crop(texture: Path, out_png: Path, size: int = 224) -> tuple[str, tu
                 scale = (rgb.width / float(size_tuple[0]), rgb.height / float(size_tuple[1]))
             box = _crop_box(points, rgb.width, rgb.height, scale=scale)
         if box:
-            rgb = rgb.crop(box)
-        rgb = rgb.resize((size, size), Image.LANCZOS)
+            rgb = rgb.crop(box).resize((size, size), Image.LANCZOS)
+            canvas = Image.new("RGB", (size * 2, size * 2), (0, 0, 0))
+            canvas.paste(rgb, (size // 2, size // 2))
+            rgb = canvas
+        else:
+            rgb = rgb.resize((size, size), Image.LANCZOS)
         out_png.parent.mkdir(parents=True, exist_ok=True)
         rgb.save(out_png, format="PNG")
     return ("landmarks" if box else "whole-sheet", size_tuple)
@@ -440,7 +442,7 @@ def choose_base(
         except (TypeError, ValueError):
             tone = None
         inferred_tone = False
-        if tone is None:
+        if digits is not None and tone is None:
             texture_path = base_heads.color_path(index if isinstance(index, dict) else {}, row)
             inferred = infer_texture_tone(texture_path)
             if inferred is not None:
@@ -559,8 +561,10 @@ def choose_base(
         f"choice: {choice['asset']} (score {choice['score']:.4f}, {tone_label})"
     )
     if choice.get("identity_cosine") is not None:
+        crop_kind = choice.get("crop", "frontal")
+        note = " (full-sheet fallback: no face in landmark crop)" if crop_kind == "full-texture" else ""
         reasons.append(
-            f"identity: cosine {choice['identity_cosine']:+.4f} on the {choice.get('crop', 'frontal')} crop"
+            f"identity: cosine {choice['identity_cosine']:+.4f} on the {crop_kind} crop{note}"
         )
     else:
         reasons.append("identity: no embedder, choice is tone + hair only")

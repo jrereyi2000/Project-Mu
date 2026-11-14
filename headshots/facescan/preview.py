@@ -54,6 +54,10 @@ RenderAdapter = Callable[..., Any]
 
 # --- renderer -------------------------------------------------------------------------------------
 
+def _is_windows_path(text: str) -> bool:
+    return (len(text) >= 2 and text[1] == ":" and text[0].isalpha()) or text.startswith("\\\\")
+
+
 def blender_executable() -> str | None:
     """The Blender executable: `MU_BLENDER`, then `PATH`, then the usual Windows installs.
 
@@ -61,8 +65,19 @@ def blender_executable() -> str | None:
     search below means an install under `C:\\Madden27Modding` or `Program Files` works with no
     environment at all. Returns None when nothing is found: the render then fails per player.
     """
-    candidate = os.environ.get(BLENDER_ENV) or DEFAULT_BLENDER
-    found = shutil.which(str(candidate)) if str(candidate).strip() else None
+    env_val = os.environ.get(BLENDER_ENV, "").strip()
+    if env_val:
+        if _is_windows_path(env_val):
+            try:
+                out = subprocess.run(["wslpath", "-u", env_val], capture_output=True, text=True, timeout=30)
+                if out.returncode == 0 and out.stdout.strip():
+                    env_val = out.stdout.strip()
+                else:
+                    return None
+            except (OSError, subprocess.SubprocessError):
+                return None
+        return shutil.which(env_val)
+    found = shutil.which(DEFAULT_BLENDER)
     if found:
         return found
     for pattern in BLENDER_FALLBACKS:
@@ -75,13 +90,16 @@ def blender_executable() -> str | None:
 def _to_windows(path: Any) -> str:
     """A Windows path for a Windows Blender. WSL paths mean nothing to a `/mnt/c` executable."""
     text = str(path)
+    if _is_windows_path(text):
+        return text
     try:
         out = subprocess.run(["wslpath", "-w", text], capture_output=True, text=True, timeout=30)
-        if out.returncode == 0 and out.stdout.strip():
-            return out.stdout.strip()
-    except Exception:
-        pass
-    return text
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(f"wslpath -w failed for {text}: {exc}") from exc
+    if out.returncode == 0 and out.stdout.strip():
+        return out.stdout.strip()
+    detail = (out.stderr or out.stdout or "").strip() or f"exit {out.returncode}"
+    raise RuntimeError(f"wslpath -w failed for {text}: {detail}")
 
 
 def _is_windows_program(executable: str) -> bool:
@@ -102,9 +120,13 @@ def blender_renderer(mesh_fbx: Any, color_png: Any, out_png: Any, size: int = 10
     if not BLENDER_RENDER.is_file():
         return {"ok": False, "error": f"the Blender render script is missing: {BLENDER_RENDER}"}
 
+    Path(str(out_png)).parent.mkdir(parents=True, exist_ok=True)
     if _is_windows_program(executable):
-        script = _to_windows(BLENDER_RENDER)
-        paths = [_to_windows(mesh_fbx), _to_windows(color_png), _to_windows(out_png)]
+        try:
+            script = _to_windows(BLENDER_RENDER)
+            paths = [_to_windows(mesh_fbx), _to_windows(color_png), _to_windows(out_png)]
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            return {"ok": False, "error": str(exc)}
     else:
         script = str(BLENDER_RENDER)
         paths = [str(mesh_fbx), str(color_png), str(out_png)]

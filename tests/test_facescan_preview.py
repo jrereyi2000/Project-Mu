@@ -192,7 +192,7 @@ def test_render_cohort_one_row_and_one_png_per_player_per_view(tmp_path):
 
 
 def test_render_cohort_reports_a_missing_blender_per_player_without_raising(tmp_path, monkeypatch):
-    monkeypatch.setenv(preview_lib.BLENDER_ENV, "mu-no-such-blender-binary")
+    monkeypatch.delenv(preview_lib.BLENDER_ENV, raising=False)
     monkeypatch.setattr(preview_lib.shutil, "which", lambda _name: None)
     monkeypatch.setattr(preview_lib, "BLENDER_FALLBACKS", ())  # no Windows install either
     mesh = _mesh(tmp_path / "base" / "mesh.fbx")
@@ -445,7 +445,7 @@ def test_preview_manifest_painted_path_is_used_when_present(tmp_path):
 
 def test_blender_falls_back_to_a_windows_install(tmp_path, monkeypatch):
     """A Blender that is not on PATH is still found where this machine keeps it (WSL -> /mnt/c)."""
-    monkeypatch.setenv(preview_lib.BLENDER_ENV, "mu-no-such-blender-binary")
+    monkeypatch.delenv(preview_lib.BLENDER_ENV, raising=False)
     monkeypatch.setattr(preview_lib.shutil, "which", lambda _name: None)
     fake = tmp_path / "blender-9.9" / "blender.exe"
     fake.parent.mkdir(parents=True)
@@ -485,6 +485,61 @@ def test_a_windows_blender_gets_windows_paths(tmp_path, monkeypatch):
     assert command[6] == "C:\\mu\\c.png"
     assert command[7] == "C:\\mu\\out.png"
     assert command[8:] == ["512", "front"]
+
+
+def test_to_windows_errors_and_passthrough(tmp_path, monkeypatch):
+    """_to_windows passes Windows paths through and raises cleanly on wslpath failure."""
+    assert preview_lib._to_windows("C:\\mu\\out.png") == "C:\\mu\\out.png"
+
+    def raise_fnf(*args, **kwargs):
+        raise FileNotFoundError("wslpath")
+
+    monkeypatch.setattr(preview_lib.subprocess, "run", raise_fnf)
+    with pytest.raises(RuntimeError, match="wslpath -w failed"):
+        preview_lib._to_windows("/home/user/out.png")
+
+    class FailProc:
+        returncode = 1
+        stdout = ""
+        stderr = "bad path"
+
+    monkeypatch.setattr(preview_lib.subprocess, "run", lambda *a, **kw: FailProc())
+    with pytest.raises(RuntimeError, match="bad path"):
+        preview_lib._to_windows("/home/user/out.png")
+
+    def raise_timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd="wslpath", timeout=30)
+
+    monkeypatch.setattr(preview_lib.subprocess, "run", raise_timeout)
+    with pytest.raises(RuntimeError, match="wslpath -w failed"):
+        preview_lib._to_windows("/home/user/out.png")
+
+    monkeypatch.setenv(preview_lib.BLENDER_ENV, "/mnt/c/fake/blender.exe")
+    monkeypatch.setattr(preview_lib.shutil, "which", lambda name: name)
+    res = preview_lib.blender_renderer(tmp_path / "m.fbx", tmp_path / "c.png", tmp_path / "sub" / "out.png")
+    assert res["ok"] is False
+    assert "wslpath -w failed" in res["error"]
+
+
+def test_blender_executable_explicit_env_ignores_fallbacks(tmp_path, monkeypatch):
+    """Explicit MU_BLENDER never falls back to BLENDER_FALLBACKS."""
+    fallback = tmp_path / "blender.exe"
+    fallback.write_bytes(b"")
+    monkeypatch.setattr(preview_lib, "BLENDER_FALLBACKS", (str(fallback),))
+    monkeypatch.setattr(preview_lib.shutil, "which", lambda name: None)
+    monkeypatch.setenv(preview_lib.BLENDER_ENV, "/nonexistent/blender")
+
+    assert preview_lib.blender_executable() is None
+
+    class OkProc:
+        returncode = 0
+        stdout = "/mnt/c/Blender/blender.exe\n"
+        stderr = ""
+
+    monkeypatch.setenv(preview_lib.BLENDER_ENV, "C:\\Blender\\blender.exe")
+    monkeypatch.setattr(preview_lib.subprocess, "run", lambda *a, **kw: OkProc())
+    monkeypatch.setattr(preview_lib.shutil, "which", lambda name: name if name == "/mnt/c/Blender/blender.exe" else None)
+    assert preview_lib.blender_executable() == "/mnt/c/Blender/blender.exe"
 
 
 # --- blender_render -------------------------------------------------------------------------------

@@ -829,3 +829,47 @@ def test_check_cohort_live_scoring_with_injected_scorer_and_qa_precedence(tmp_pa
     assert rows["104"]["status"] == "OWED" and rows["104"]["failed"] == "no"
     assert "no face detected" in rows["104"]["note"]
     assert summary["passed"] == 2 and summary["failed"] == 1 and summary["owed"] == ["Carson Beck"]
+
+
+def test_check_cohort_skips_self_match_and_handles_missing_insightface(tmp_path, capsys):
+    """F3 & F4: headshot in in_game is OWED without calling scorer; missing insightface writes qa.csv all OWED."""
+    in_game = tmp_path / "in_game"
+    in_game.mkdir()
+    hs = in_game / "101.webp"
+    hs.write_bytes(b"fake-webp")
+
+    cohort_path = tmp_path / "cohort.json"
+    cohort_path.write_text(json.dumps({
+        "save": "CAREER-TUNE-X",
+        "players": [{"player_id": 101, "name": "Self Match", "headshot": str(hs), "base_asset": "gen_2_N_N_001"}],
+    }), encoding="utf-8")
+
+    calls = []
+    qa_csv = tmp_path / "qa_self.csv"
+    summary = build_cli.check_cohort(
+        cohort_path, in_game=in_game, out=qa_csv,
+        manifest_path=tmp_path / "manifest.json",
+        scorer=lambda h, s: calls.append((h, s)) or 0.99,
+    )
+    assert calls == []
+    assert summary["owed"] == ["Self Match"]
+
+    # F4: missing insightface
+    shot = in_game / "101.png"
+    shot.write_bytes(b"fake-png")
+    qa_csv2 = tmp_path / "qa_no_if.csv"
+
+    def raise_missing(h, s):
+        raise ModuleNotFoundError("No module named 'insightface'")
+
+    summary2 = build_cli.check_cohort(
+        cohort_path, in_game=in_game, out=qa_csv2,
+        manifest_path=tmp_path / "manifest.json",
+        scorer=raise_missing,
+    )
+    assert summary2["owed"] == ["Self Match"]
+    assert qa_csv2.is_file()
+    rows = list(csv.DictReader(qa_csv2.open(encoding="utf-8")))
+    assert rows[0]["status"] == "OWED"
+    assert "insightface unavailable" in rows[0]["note"]
+    assert "WARNING: insightface unavailable" in capsys.readouterr().err

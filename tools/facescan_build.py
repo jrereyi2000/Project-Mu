@@ -46,7 +46,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SAVE_WRITER = ROOT / "pipeline" / "save_reader" / "save_writer.mjs"
 #: Plan §2.7's pass line: every face at or above this ArcFace cosine (the portrait work's order).
 COSINE_FLOOR = 0.35
-COSINE_PASS_THRESHOLD = COSINE_FLOOR
 DEFAULT_AUTHOR = "Mu"
 DEFAULT_VERSION = "1.0"
 BASE_MANIFEST_NAME = "manifest.json"
@@ -800,32 +799,41 @@ def _arcface_cosine(headshot: Path, screenshot: Path) -> float | None:
     return match_lib.arcface_cosine(headshot, screenshot)
 
 
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return a.resolve() == b.resolve()
+    except OSError:
+        return False
+
+
 def _find_screenshot(
     player: Mapping[str, Any],
     asset: str,
     in_game: Path | None,
     cohort_dir: Path,
 ) -> str:
-    """Locate an in-game screenshot from `player['screenshot']` or `in_game/<id|asset>.{png,jpg,webp}`."""
+    """Locate an in-game screenshot from `player['screenshot']` or `in_game/<asset|id>.{png,jpg,webp}`."""
     if not in_game:
         return ""
+    headshot_raw = str(player.get("headshot") or "").strip()
+    headshot_path = Path(headshot_raw) if headshot_raw else None
     explicit = player.get("screenshot")
     if isinstance(explicit, str) and explicit.strip():
         raw = Path(explicit.strip())
         candidates = [raw] if raw.is_absolute() else [in_game / raw, cohort_dir / raw]
         for candidate in candidates:
-            if candidate.is_file():
+            if candidate.is_file() and (headshot_path is None or not _same_file(candidate, headshot_path)):
                 return str(candidate)
     pgid = cohort_lib.player_pgid(player)
     player_id = player.get("player_id")
     stems: list[str] = []
-    for stem in (str(pgid), asset, str(player_id)):
+    for stem in (asset, str(pgid), str(player_id)):
         if stem and stem not in stems:
             stems.append(stem)
     for stem in stems:
         for ext in SCREENSHOT_EXTS:
             candidate = in_game / f"{stem}{ext}"
-            if candidate.is_file():
+            if candidate.is_file() and (headshot_path is None or not _same_file(candidate, headshot_path)):
                 return str(candidate)
     return ""
 
@@ -837,7 +845,7 @@ def check_cohort(
     qa_path: Path | str | None = None,
     manifest_path: Path | str | None = None,
     out: Path | str | None = None,
-    threshold: float = COSINE_PASS_THRESHOLD,
+    threshold: float = COSINE_FLOOR,
     scorer: Callable[[Path, Path], float | None] | None = None,
 ) -> dict:
     """Score the pilot's screenshots into `qa.csv` and list who is still owed one.
@@ -898,12 +906,20 @@ def check_cohort(
                 screenshot_path = Path(screenshot)
                 if headshot_path.is_file() and screenshot_path.is_file():
                     score_fn = scorer or _arcface_cosine
-                    scored = score_fn(headshot_path, screenshot_path)
-                    if scored is not None:
-                        cosine = float(scored)
-                    else:
+                    try:
+                        scored = score_fn(headshot_path, screenshot_path)
+                    except (ImportError, ModuleNotFoundError) as exc:
+                        if not locals().get("_warned_no_insightface"):
+                            print(f"WARNING: insightface unavailable ({exc}); marking remaining rows OWED", file=sys.stderr)
+                            _warned_no_insightface = True
                         status = "OWED"
-                        note = "owed: no face detected for cosine scoring"
+                        note = "owed: insightface unavailable"
+                    else:
+                        if scored is not None:
+                            cosine = float(scored)
+                        else:
+                            status = "OWED"
+                            note = "owed: no face detected for cosine scoring"
 
             if cosine is not None:
                 if cosine < float(threshold):

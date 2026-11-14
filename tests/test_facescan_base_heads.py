@@ -16,6 +16,7 @@ import pytest
 from headshots.facescan import base_heads
 
 ROW_KEYS = {
+    "tone_source",
     "asset", "folder", "letter", "tone", "hair", "facial_hair",
     "color_png", "width", "height", "has_normal", "mesh_fbx",
 }

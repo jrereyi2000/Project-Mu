@@ -201,6 +201,38 @@ def _texture_info(result: dict) -> dict[str, Any]:
     return texture if isinstance(texture, dict) else {}
 
 
+DEFAULT_ROSTER_PATH = Path(__file__).resolve().parents[2] / "data" / "tuning" / "seasons" / "p2e" / "snapshot.json"
+
+
+def _load_roster_head_tones(roster_path: Path | str | None = None) -> dict[str, dict]:
+    """Map lowercased player `asset_name` -> parsed `generic_head` codes from a roster snapshot."""
+    path = Path(roster_path) if roster_path is not None else DEFAULT_ROSTER_PATH
+    if not path.is_file():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    players = payload.get("players") if isinstance(payload, dict) else payload
+    if not isinstance(players, list):
+        return {}
+    mapping: dict[str, dict] = {}
+    for player in players:
+        if not isinstance(player, dict):
+            continue
+        appearance = player.get("appearance") or {}
+        if not isinstance(appearance, dict):
+            continue
+        asset = str(appearance.get("asset_name") or "").strip()
+        gen = str(appearance.get("generic_head") or "").strip()
+        if not asset or not gen:
+            continue
+        codes = parse_head_name(gen)
+        if codes.get("tone") is not None:
+            mapping[asset.lower()] = codes
+    return mapping
+
+
 def build_library(
     out_dir: Path | str,
     limit: int | None = None,
@@ -208,6 +240,7 @@ def build_library(
     *,
     harness: Callable[[list[str]], dict] | None = None,
     patterns: Sequence[str] = DEFAULT_PATTERNS,
+    roster_path: Path | str | None = None,
 ) -> dict:
     """Build (or refresh) the base-head library under `out_dir` and return its index.
 
@@ -235,6 +268,7 @@ def build_library(
     if limit is not None:
         candidates = candidates[: max(0, int(limit))]
 
+    roster_tones = _load_roster_head_tones(roster_path)
     rows: list[dict] = []
     exported = reused = 0
     for candidate in candidates:
@@ -257,11 +291,23 @@ def build_library(
         if size is None and harness_size:
             size = (harness_size.get("width"), harness_size.get("height"))
         codes = parse_head_name(asset)
+        tone_source: str | None = "asset_name" if codes["tone"] is not None else None
+        if codes["tone"] is None and asset.lower() in roster_tones:
+            roster_codes = roster_tones[asset.lower()]
+            codes = {
+                "tone": roster_codes.get("tone"),
+                "hair": codes["hair"] if codes["hair"] is not None else roster_codes.get("hair"),
+                "facial_hair": (
+                    codes["facial_hair"] if codes["facial_hair"] is not None else roster_codes.get("facial_hair")
+                ),
+            }
+            tone_source = "roster"
         rows.append({
             "asset": asset,
             "folder": candidate["folder"],
             "letter": candidate["letter"],
             "tone": codes["tone"],
+            "tone_source": tone_source,
             "hair": codes["hair"],
             "facial_hair": codes["facial_hair"],
             "color_png": f"{asset}/color.png",
