@@ -6,6 +6,9 @@ environment — only `GEMINI_API_KEY`, which this experiment never used. Six her
 twelve mood plates for the **week-3 slotted articles of 2026**, generated on JR's RTX 5070 Ti.
 
 **Look at them here:** `data/reference/article_art/site/index.html` (open in a browser).
+**Update 2026-11-14:** §9 reruns the same briefs on **FLUX.2-klein-4B** — that is the engine
+to use, and everything in §7's verdict below should be read through §9. Its page is
+`data/reference/article_art/site/exp2.html`.
 Source candidates: `data/reference/article_art/raw/`. Git-ignored; nothing in `Mu_Network/src`
 changed.
 
@@ -142,15 +145,26 @@ was downloaded for this experiment), or it needs the picture *not* to be a portr
 
 ## 6. Did anything imply something untrue that a checker missed?
 
-The checker was me reading all 76 frames, not an independent model, and that is a limitation
-worth stating: a single model reviewing its own pipeline's output is not a gate. With that
-caveat, the failures it caught by hand were the **Nike swoosh and NIKE wordmark** on
-`heartbreak-ind` c1–c2 and the **three stripes** on `heartbreak-phi` (real companies' marks on
-a fictitious team's equipment), the **number-shaped marks** on 501's c2/c3,
-and **footballs that read as fruit or bread** in a team's red. Those are exactly the cases a
-fixed yes/no vision prompt (`any text or numbers? any logo? any face? an injury?`) would catch
-for ~$0.001 an image — the cheapest part of this whole idea, and the one thing this run did
-**not** do (no Gemini call was made; the only key present was left unused).
+This section first said no checker ran. **That was wrong, and the correction matters:** an
+independent check did run, on the same 18 picks, by the session that generated them
+(`exp-article-art`, board M-1476) — a `gemini-3.8-flash` vision pass at **~$0.02** for the
+set. It flagged **5 of 18** images: one jersey number, two trademarks (the Nike swoosh), one
+"wrong ball", one "broken perspective", and scored the set **mood 3.1/5, composition 3.2/5**.
+Its ArcFace numbers on the identity picks (0.159 and 0.092) independently land where this
+session's did, which is further evidence that the face metric is the wrong tool here.
+
+So two different readers, one of them a separate model, agree on the specific failures I found
+by hand — the **NIKE swoosh and wordmark** on `heartbreak-ind` c1–c2, the **three stripes** on
+`heartbreak-phi`, and the **number-shaped marks** on 501's c2/c3 — and the vision pass adds two
+I had not named: a ball that reads as the wrong object and a broken perspective. Neither
+reader flagged anything as implying a false *event*: no celebration on a loss, no trophy on a
+preview, no injury, no readable score.
+
+That is the useful result: a fixed yes/no vision prompt at ~$0.001 an image
+(`any text or numbers? any logo? any face? an injury? does the mood match win or loss?`) would
+have caught **every** concrete failure in this set for about two cents a week, and it is the
+cheapest part of the whole idea. The failure mode to design against is not a checker that
+misses a false event; it is a pipeline that ships a trademark because nobody ran the checker.
 
 ## 7. Is it worth doing weekly?
 
@@ -194,3 +208,97 @@ At that cost it is clearly worth doing weekly *for the articles whose picture is
 
 Everything under `data/reference/article_art/` is git-ignored; the only tracked file is this
 note. No `PROJECT_SPEC.md` change: the experiment adds no production code path.
+
+---
+
+## 9. Follow-up, 2026-11-14: the same briefs on FLUX.2-klein-4B
+
+The first pass used SDXL at 1024×576. Three of its weaknesses were engine choices, not art
+choices, so this pass reruns **the same six hero briefs and the same twelve plates, same seeds**
+on `black-forest-labs/FLUX.2-klein-4B` — already in the HF cache (23 GB), with
+`Flux2KleinPipeline` in the installed diffusers 0.42.1. **$0, no download, no cloud call.**
+
+| | exp 1 (SDXL 1.0) | exp 2 (FLUX.2-klein 4B) |
+|---|---|---|
+| Resolution | 1024×576 (off SDXL's native bucket) | **1344×768** (1.75:1) |
+| Prompt | CLIP, **truncated at 77 tokens** — the style block lost its tail | Qwen3 encoder, **512 tokens**, whole brief lands |
+| Steps / guidance | 34 / CFG 7.0 (needed a negative prompt) | **4 / 1.0**, distilled (negative prompt is inert) |
+| Loading | fp16, 8.84 GiB peak | 8-bit transformer (bitsandbytes), **3.2 GiB peak** in torch's allocator |
+| Time | 5.0 s an image | **20–27 s** an image (edits 30 s) |
+| Generated | 76 images over the session | **38 images in ~16 min of generation** (~20 with model loads) |
+| WebP | 50 KB mean | **142 KB** mean at the larger size |
+
+*(VRAM note for anyone reusing the card: `nvidia-smi` in this WSL setup reports a flat
+8.7 GiB whether the card is idle or loaded and does not track our allocations; `torch`'s
+`mem_get_info` and allocator peak are the numbers to trust.)*
+
+### What improved
+
+- **Objects are now the objects.** The `grind` cart holds footballs with laces — the exact
+  picture that came out as apples and bread rolls on SDXL. Same brief, same palette, same seed
+  family.
+- **Trademarks are gone.** `heartbreak-phi`, the plate that shipped three-stripe Adidas
+  branding in exp 1, now renders a pair of **plain unbranded boots**; `heartbreak-ind` swapped
+  its Nike swooshes for a plain shoe. Not one of the twelve plates carries a logo or a word.
+- **The paint holds.** These read as painted editorial illustration, not "AI image": visible
+  gouache and canvas, honest shadows, and the muted palette actually follows the team colours.
+  The borrowed-time obelisk is the picture the brief asked for, fractures and all.
+- **Composition follows the brief.** Empty stadium bowl under a bruised sky for the lookahead;
+  war room with pinned index cards; tunnel run for the Taylor piece. Exp 1 needed three
+  candidates to find one that agreed with its brief; here all six do.
+
+### The new failure, and the fix
+
+Distilled klein runs at guidance 1.0, so **there is no negative prompt** — "no jersey numbers,
+no logos" in the positive prompt is a request the model honours or ignores, and on any player
+in uniform it usually ignores it. Exp 2's raw output carried **jersey numbers** (12, 17, 7), a
+**sleeve surname**, an NFL shield at the collar and a swoosh on a shoulder. The disused
+SDXL negative prompt would have suppressed some of that; klein cannot use one.
+
+The fix is klein's **editing mode**, and it works: take the frame that passed everything else
+and repaint the offence (`image=[frame]`, four steps, 30 s). "Repaint the jersey plain: remove
+the number on the chest, the crest at the collar and the shoulder logo" removed all of it from
+`identity-496`, `identity-497` and `hero-501` while keeping the face, the pose, the light and
+the brushwork. `hero-501`'s jumbotron lettering also went. So banned content on klein is a
+**post-pass, not a prompt**: generate → vision/OCR check → edit the offending region → re-check.
+
+One caveat found in the same run: an edit is only safe when the subject is already right. Run
+on a *generic* helmeted portrait, the same instruction removed the helmet and re-imagined the
+face; run on the reference-driven portrait, it kept the likeness. Edit after identity is
+established, not instead of it.
+
+### Identity heroes: the route that works
+
+**Multi-reference is the answer.** Klein takes the headshot as a reference image
+(`image=[headshot]`) and paints a new 1344×768 scene around the face — "the same face and hair
+as the reference photograph", tunnel behind, wide space right. 24 s, then the 30 s edit pass to
+strip the crest. Both identity heroes now keep a recognisable likeness **and** show a scene;
+that is precisely the trade exp 1 measured as impossible (keep the face *or* paint the scene).
+
+Do not read a cosine for it. §5's finding stands — ArcFace scores painted output below its
+own different-person baseline — so the verdict here is the same one a reader gives: these two
+are the players in their own tunnel.
+
+### New defect, before a plate library is built
+
+The twelve plates contain **six compositions**. A mood's two teams differ only in the palette,
+so the model converges: `heartbreak-ind` and `heartbreak-phi` are the same shoe on the same
+bench in different colour, and `front-office-mia`/`-ten` differ only in grading. The library
+needs a per-team **composition** variant list, not a per-team palette swap.
+
+### Revised verdict
+
+**Adopt klein, with the edit pass and a two-reader gate.** For 19 articles a week at 3
+candidates: 57 × 25 s ≈ **24 minutes of GPU**, $0, ~8 MB of WebP — plus one 30 s edit per image
+that carries a person or a uniform. The cost is still the selection, not the silicon. The
+sequence that produced the pictures in `site/exp2.html` is:
+
+1. brief from structured facts (as exp 1 — no prose, no invention);
+2. klein, 1344×768, 3 candidates, long prompt;
+3. pick by eye, then a vision/OCR check for text, numbers and marks;
+4. edit pass on anything flagged;
+5. ship, with the mood plate as the fallback.
+
+The two things exp 1 got wrong that klein fixes are worth naming, because they were not taste
+calls: **the prompt was being cut in half**, and **the picture was being made at the wrong
+size**.
