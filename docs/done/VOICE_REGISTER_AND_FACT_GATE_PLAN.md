@@ -340,3 +340,22 @@ confirmation card. U4 left both alone deliberately: the card is what JR confirms
 advantage there, and `parse.draft_summary` rebuilds that same form for the stored line. The cost is that a
 GM's history quotes JR saying `2027 R2 (CAR)`, so a GM may echo it. Decide with the audit: keep the card exact
 and accept the echo, or speak `draft_summary` too.
+
+## 11. U5, the four residuals: built (2026-11-13)
+
+`09623560`, `b27adda5`, `2d3a0a4`-series (all on main). What changed, each with a negative test:
+
+| Residual | Fix |
+|---|---|
+| A player's bare "84 yards" read `0` | `_value` takes `want` for a player subject and prefers the alias holding the number he said (a player's line carries 0 for every stat he did not record) |
+| "111 total yards" | the sum of pass + rush + rec when the sentence says "total" |
+| `"Buffalo. Credit"` read as a name | a full stop after a word longer than an abbreviation ends the sentence; `St.` / `Jr.` / `T.J.` still continue |
+| `"Give Atlanta"` / `"Credit Bryce"` read as names | a one-word place or person is never its own candidate; a window whose remainder after the first word is a known place or person is a phrase |
+| "we're 0-2" read against the opponent's 2-0 | a record is accepted when any team on the sheet holds it |
+| "we were down 17-3 at the half" read as a record | a record-like pair no team holds falls through to the score path, which knows the halves |
+| "24 points in the second half" | a half's total is accepted only when the sentence names the half or the quarter |
+| the opener's fallback trimmed to 120 | `_passing_sentences` takes the turn's own limit |
+
+**Read after U5 (`glm-5.3-flash`, E1, one call an arm): 10/12.** The two remaining failures are openers at
+254 and 265 words against the 240 cap — production retries once with the limit, which is the path every
+over-long answer already takes.
