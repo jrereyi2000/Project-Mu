@@ -488,6 +488,14 @@ def test_coach_sheet_keys_put_the_quoted_score_and_stat_on_the_sheet():
     assert invented, "an invented number must not pass"
     assert {issue["claim"] for issue in invented} == {"31-10", "9 sacks"}
 
+    # Opponent-against-us memory must NOT be keyed onto the speaker's team (N6 negative).
+    opp_history = {"quotes": [{"week": 4, "text": "Saquon Barkley had a big day against us, 138 rushing yards."}],
+                   "dodged": []}
+    opp_new = cm.history_sheet_keys("coach", opp_history, coach_sheet())
+    opp_ctx = press_facts._CheckContext(opp_new, "Andy Reid")
+    assert ("KC", "rush_yards", 138.0) not in opp_ctx.memory_stats
+    assert check_line("Last week I said we ran for 138 yards.", opp_new, "Andy Reid")
+
 
 def test_coach_sheet_keys_dedupe_equal_numbers_and_keep_distinct_ones():
     history = {"quotes": [{"week": 4, "text": "We won 24-17, after winning 24-10 the week before."}],
