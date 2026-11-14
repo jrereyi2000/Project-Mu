@@ -341,6 +341,12 @@ but the arm cannot be read as a voice test, and a voice re-read needs authored c
 - Median 4.15 s, p95 **10.45 s**, max 17.75 s on a coach opener — over the 10 s inbox budget even on the
   production model, because these prompts are 59k–64k tokens.
 
+**Post-build reads (2026-11-13, after the voice-register batch).** The prompts changed, so the two E1 reads
+below were repeated: the GM arm went **3–0 to the history block** and the presser openers 2–1 to the as-built
+arm, i.e. history 4, as built 2 (recorded in `docs/done/VOICE_OPENER_AND_ENDING_PLAN.md` §9). The first read,
+taken before the batch, was 3–3. The callback the history block supplies now lands on the side with something
+concrete to say, which is the strongest signal for lever 1 in this document.
+
 **On Gemini the same six cases gave 4/6 vs 4/6 and 0 vs 1 callback** in the 14:47 calibration (before the gate
 fixes), with the callback on the same case (`gm_sf_lar_w8`). Two models, same shape: memory surfaces once, and
 does not move the gate. The post-fix Gemini re-run is §5.1.3b.
