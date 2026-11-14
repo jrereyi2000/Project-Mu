@@ -67,7 +67,11 @@ db_exists() { [ "$(psql_t "select 1 from pg_database where datname = '$DB'")" = 
 listening_pid() { ss -ltnp 2>/dev/null | grep ":$PORT " | sed -n 's/.*pid=\([0-9]*\).*/\1/p' | head -1 || true; }
 server_pid() {
   local pid; pid=$([ -f "$PIDFILE" ] && cat "$PIDFILE" || true)
-  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then echo "$pid"; else listening_pid; fi
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    if owns_listener "$pid"; then echo "$pid"; return 0; fi
+    rm -f "$PIDFILE"
+  fi
+  listening_pid
   return 0
 }
 server_up() {

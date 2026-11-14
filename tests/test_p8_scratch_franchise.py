@@ -13,6 +13,7 @@ import socket
 import subprocess
 import sys
 import threading
+import pytest
 import time
 from pathlib import Path
 
@@ -132,8 +133,13 @@ def test_down_refuses_unrelated_listener_even_with_stale_pidfile(tmp_path: Path)
         proc.wait(timeout=5)
 
 
-def test_take_control_fails_on_http_error(tmp_path: Path) -> None:
-    """F3: take-control must exit non-zero when POST /inbox/actors returns 403/500."""
+@pytest.mark.parametrize("status_code", [403, 500])
+def test_take_control_fails_on_http_error(tmp_path: Path, status_code: int) -> None:
+    """F3/N1: take-control must exit 22 when POST /inbox/actors returns 403/500."""
+    if not (REPO_ROOT / ".venv" / "bin" / "python").exists():
+        pytest.skip("REPO_ROOT/.venv/bin/python is missing in bare worktree")
+    posted = False
+
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path.endswith("/overview"):
@@ -146,9 +152,11 @@ def test_take_control_fails_on_http_error(tmp_path: Path) -> None:
             self.wfile.write(body)
 
         def do_POST(self):
-            self.send_response(403)
+            nonlocal posted
+            posted = True
+            self.send_response(status_code)
             self.end_headers()
-            self.wfile.write(b'{"detail":"forbidden"}')
+            self.wfile.write(b'{"detail":"error"}')
 
         def log_message(self, *args):
             pass
@@ -158,11 +166,35 @@ def test_take_control_fails_on_http_error(tmp_path: Path) -> None:
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     try:
-        # Stub ps/ss/kill? No, server_up checks server_pid -> listening_pid -> ss -ltnp.
-        # Since httpd runs in our own process, ss -ltnp sees our PID; we also need owns_listener
-        # not to block server_up (server_up doesn't call owns_listener, only stop_server does).
         result, _ = _run(tmp_path, "take-control", "GM", MU_SCRATCH_PORT=str(port))
-        assert result.returncode != 0
+        assert posted is True
+        assert result.returncode == 22
+        assert f"[{status_code}]" in result.stdout or f"error: {status_code}" in result.stderr
+        assert "actors now" not in result.stdout
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_down_removes_stale_recycled_pidfile_when_no_listener(tmp_path: Path) -> None:
+    """N2: a pidfile naming a live unrelated pid with no listener is treated as stale."""
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+
+    sleeper = subprocess.Popen(["sleep", "30"])
+    try:
+        scratch_dir = tmp_path / "scratch"
+        scratch_dir.mkdir(parents=True, exist_ok=True)
+        pidfile = scratch_dir / "server.pid"
+        pidfile.write_text(f"{sleeper.pid}\n", encoding="utf-8")
+
+        result, _ = _run(tmp_path, "down", MU_SCRATCH_PORT=str(port))
+
+        assert result.returncode == 0
+        assert not pidfile.exists()
+        assert sleeper.poll() is None, "unrelated process was killed"
+    finally:
+        sleeper.terminate()
+        sleeper.wait(timeout=5)

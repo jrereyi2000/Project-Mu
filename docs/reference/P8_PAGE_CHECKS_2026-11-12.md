@@ -35,7 +35,7 @@ or `madden_mu2026`.
 **One mechanical note the walk needs.** The built site hardcodes its API host as
 `API_BASE = http://${window.location.hostname}:8000` (`Mu_Network/src/api.ts:3`), so a page served from `:8011`
 still calls `:8000`. The harness therefore **rewrote every `127.0.0.1:8000` request to `127.0.0.1:8011`** at the
-browser's network layer (27 requests per pass, `blocked: []` — no non-GET was attempted at all). Any future scratch-server
+browser's network layer (27 requests per pass, `blocked: []` — no browser non-GET was attempted; `take-control` ran via `curl`). Any future scratch-server
 walk has to do the same, or it is reading the live database.
 
 **Steps.** `#franchise-inbox?team=CAR` at 1440×900 and 900×900 → screenshot → read the module text → read every

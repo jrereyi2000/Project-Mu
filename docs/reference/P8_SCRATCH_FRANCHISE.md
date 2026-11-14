@@ -39,7 +39,7 @@ tools/p8_scratch_franchise.sh drop     # stop :8011 and DROP DATABASE mu_scratch
 ```
 
 `up` on an already-running scratch is a no-op apart from the checks. `refresh` is the way back to a clean copy after a
-walk has left state behind. Env overrides: `MU_SCRATCH_SOURCE_DB` (default `madden_mu2026`), `MU_PG_CONTAINER`
+walk has left state behind. Env overrides: `MU_SCRATCH_SOURCE_DB` (default `madden_mu2026`), `MU_SCRATCH_DB` (default `mu_scratch_p808`; must match `mu_scratch_*` and `^[a-zA-Z0-9_]+$`), `MU_PG_CONTAINER`
 (default `madden-db`), `MU_SCRATCH_DIR` (default `/tmp/opencode/p808`), `MU_SCRATCH_PORT` (default `8011`).
 
 ### The same steps by hand
