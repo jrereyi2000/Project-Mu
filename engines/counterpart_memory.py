@@ -246,12 +246,13 @@ def _gm_lines(history, season, user_abbr, gm_abbr):
 
 # ---------------------------------------------------------------------------------------------- coach press ---
 def coach_press_history(cur, conference_id):
-    """The coach's own words from his earlier pressers this season.
+    """The coach's own words from his earlier closed pressers this season.
 
-    `{'quotes': [{'week': int, 'text': str}], 'dodged': [str]}`: one quote per presser (his longest own `ANSWER`),
-    newest presser first, at most `COACH_PRESSERS` pressers; and up to two questions he refused (`NO_COMMENT`) or
-    that no SUBJECT turn answered. Reporters' questions never become quotes. Empty shapes when the conference row
-    or the tables are missing.
+    `{'quotes': [{'week': int, 'text': str}], 'dodged': [str]}`: one quote per closed presser (his longest own
+    `ANSWER`, including `USER`-controlled pressers), newest presser first, at most `COACH_PRESSERS` pressers; and
+    up to two questions he explicitly refused (`SUBJECT` `NO_COMMENT`). Reporters' questions never become quotes,
+    and questions left open when a presser ends are not marked dodged. Empty shapes when the conference row or the
+    tables are missing.
     """
     out = {"quotes": [], "dodged": []}
     if conference_id is None or not _has_table(cur, _CONFERENCES):
@@ -265,6 +266,7 @@ def coach_press_history(cur, conference_id):
 
     cur.execute("""SELECT id, week FROM press_conferences
                    WHERE team_id = %s AND season = %s AND week < %s AND id <> %s AND subject_name = %s
+                     AND status = 'CLOSED'
                    ORDER BY week DESC, id DESC LIMIT %s""",
                 (team_id, season, week, conference_id, subject_name, COACH_PRESSERS))
     pressers = cur.fetchall()
@@ -289,19 +291,19 @@ def coach_press_history(cur, conference_id):
 
 
 def _dodged_questions(turns):
-    """The reporter questions a presser's turns show were refused or left unanswered, in order."""
+    """The reporter questions a presser's turns show the coach explicitly refused (`NO_COMMENT`), in order."""
     out = []
     for i, t in enumerate(turns):
         if t["speaker"] != "REPORTER" or t["kind"] not in ("QUESTION", "FOLLOW_UP") or not t["text"]:
             continue
-        answered = False
+        refused = False
         for later in turns[i + 1:]:
             if later["speaker"] == "SUBJECT" and later["kind"] in ("ANSWER", "NO_COMMENT"):
-                answered = later["kind"] == "ANSWER"
+                refused = later["kind"] == "NO_COMMENT"
                 break
             if later["speaker"] == "REPORTER" and later["kind"] in ("QUESTION", "FOLLOW_UP"):
                 break
-        if not answered:
+        if refused:
             out.append(t["text"].strip())
     return out
 

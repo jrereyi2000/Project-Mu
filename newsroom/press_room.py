@@ -1449,10 +1449,14 @@ def answer_user(cur, conference_id, turn_id, text, no_comment):
 
 
 def end_user(cur, conference_id):
-    """LIVE -> REVIEW ("That's all, thanks"). Returns the Conference."""
+    """LIVE -> REVIEW ("That's all, thanks"). Clears any un-answered picked question and returns the Conference."""
     row = _conference_row_or_404(cur, conference_id)
     _require_user(row)
     _require_status(row, "LIVE")
+    bag = _bag(row)
+    if bag.get("picked_turn_id") is not None:
+        bag["picked_turn_id"] = None
+        _save_patience(cur, row["id"], bag)
     _save_status(cur, row["id"], "REVIEW", row.get("end_reason") or "SUBJECT_ENDED")
     return build_conference(cur, conference_id, include_hands=False)
 

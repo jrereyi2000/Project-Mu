@@ -1142,3 +1142,34 @@ def test_press_model_decides_the_provider(monkeypatch):
     assert (sent["model"], sent["provider"]) == ("glm-5.3-flash", "go")
     assert (llm.calls, llm.input_tokens, llm.output_tokens) == (1, 3, 2)
 
+
+def test_end_user_clears_picked_turn_and_open_question_is_not_dodged():
+    """Clicking "That's all, thanks" with a picked question still on the podium clears `picked_turn_id`, moves to
+    REVIEW/SUBJECT_ENDED, approves to CLOSED, and never marks that trailing open question as dodged."""
+    from engines import counterpart_memory
+
+    test = _StandaloneRoom()
+    test.setUp()
+    cid = test.conference(attendees=("beat_car", "nat_1"), controller="USER", patience=None)
+    model = ScriptedModel()
+    first = press_room.run_session(test.cursor(), cid, model)
+    q1 = press_room.pick_user(test.cursor(), cid, first["awaiting_pick"][0]["agent_id"])
+    with mock.patch.object(press_room, "_user_llm", lambda: model):
+        resumed = press_room.answer_user(test.cursor(), cid, q1["id"], "We ran the ball well.", False)
+
+    next_agent = resumed["hands"][0]["agent_id"]
+    q2 = press_room.pick_user(test.cursor(), cid, next_agent)
+    assert test.db.conferences[cid]["patience"]["picked_turn_id"] == q2["id"]
+
+    review = press_room.end_user(test.cursor(), cid)
+    assert review["status"] == "REVIEW"
+    assert review["end_reason"] == "SUBJECT_ENDED"
+    assert test.db.conferences[cid]["patience"]["picked_turn_id"] is None
+
+    closed = press_room.approve(test.cursor(), cid)
+    assert closed["status"] == "CLOSED"
+
+    turns = sorted((t for t in test.db.turns.values() if t["conference_id"] == cid), key=lambda t: t["seq"])
+    assert counterpart_memory._dodged_questions(turns) == []
+
+

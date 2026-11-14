@@ -84,7 +84,8 @@ class FakeCursor:
             team_id, season, week, current, subject_name, limit = p
             rows = [c for c in self.conferences
                     if c["team_id"] == team_id and c["season"] == season and c["week"] < week
-                    and c["id"] != current and c["subject_name"] == subject_name]
+                    and c["id"] != current and c["subject_name"] == subject_name
+                    and ("AND status = 'CLOSED'" not in s or c.get("status", "CLOSED") == "CLOSED")]
             rows.sort(key=lambda c: (-c["week"], -c["id"]))
             self._rows = [(c["id"], c["week"]) for c in rows[:limit]]
         elif s.startswith("SELECT seq, speaker, kind, text"):
@@ -295,9 +296,9 @@ def test_coach_quotes_are_his_answers_not_the_reporters_questions():
     assert "First one." not in texts                                     # capped at COACH_PRESSERS pressers
 
 
-def test_dodged_questions_are_the_refusals_and_the_unanswered():
+def test_dodged_questions_are_only_explicit_refusals():
     h = cm.coach_press_history(coach_cursor(), 30)
-    assert h["dodged"] == ["Is your job safe?", "Any update on the injury?"]
+    assert h["dodged"] == ["Is your job safe?"]
 
 
 def test_the_first_presser_remembers_nothing():
@@ -523,3 +524,55 @@ def test_coach_sheet_keys_first_person_memory_matches_callback():
 def test_coach_sheet_keys_leave_an_unknown_kind_alone():
     sheet = coach_sheet()
     assert cm.history_sheet_keys("owner", COACH_HISTORY, sheet) == sheet
+
+
+def test_coach_press_history_ignores_non_closed_pressers():
+    conferences = [
+        {"id": 50, "season": SEASON, "week": 7, "team_id": 1, "subject_name": "Andy Reid", "status": "SCHEDULED"},
+        {"id": 51, "season": SEASON, "week": 6, "team_id": 1, "subject_name": "Andy Reid", "status": "DECLINED"},
+        {"id": 52, "season": SEASON, "week": 5, "team_id": 1, "subject_name": "Andy Reid", "status": "FAILED"},
+        {"id": 53, "season": SEASON, "week": 4, "team_id": 1, "subject_name": "Andy Reid", "status": "LIVE"},
+        {"id": 54, "season": SEASON, "week": 3, "team_id": 1, "subject_name": "Andy Reid", "status": "REVIEW"},
+        {"id": 55, "season": SEASON, "week": 2, "team_id": 1, "subject_name": "Andy Reid", "status": "CLOSED"},
+    ]
+    turns = []
+    for cid in (51, 52, 53, 54):
+        turns.append((cid, 1, "REPORTER", "QUESTION", f"Refused in {cid}?"))
+        turns.append((cid, 2, "SUBJECT", "NO_COMMENT", "Next question."))
+        turns.append((cid, 3, "REPORTER", "QUESTION", f"Quote in {cid}?"))
+        turns.append((cid, 4, "SUBJECT", "ANSWER", f"Non-closed answer {cid}."))
+    turns.append((55, 1, "REPORTER", "QUESTION", "Week 2 closed?"))
+    turns.append((55, 2, "SUBJECT", "ANSWER", "Week 2 closed answer."))
+    turns.append((55, 3, "REPORTER", "QUESTION", "Week 2 refused?"))
+    turns.append((55, 4, "SUBJECT", "NO_COMMENT", "No comment."))
+
+    cur = FakeCursor(conferences=conferences, turns=turns)
+    h = cm.coach_press_history(cur, 50)
+    assert h == {
+        "quotes": [{"week": 2, "text": "Week 2 closed answer."}],
+        "dodged": ["Week 2 refused?"],
+    }
+
+
+def test_user_closed_presser_open_question_not_dodged_and_answer_kept():
+    """D19 + F7: JR's typed USER answer stays in coach memory, while a trailing picked question left open when
+    clicking 'That's all, thanks' (`CLOSED`) does not surface as dodged."""
+    conferences = [
+        {"id": 68, "season": SEASON, "week": 6, "team_id": 1, "subject_name": "Mike Evans", "controller": "USER",
+         "status": "LIVE"},
+        {"id": 47, "season": SEASON, "week": 4, "team_id": 1, "subject_name": "Mike Evans", "controller": "USER",
+         "status": "CLOSED", "end_reason": "SUBJECT_ENDED"},
+    ]
+    turns = [
+        (47, 1, "SUBJECT", "OPENING", "Good team win."),
+        (47, 2, "REPORTER", "QUESTION", "Coach, what worked in the fourth quarter?"),
+        (47, 3, "SUBJECT", "ANSWER", "We protected the football and finished drives."),
+        (47, 4, "REPORTER", "QUESTION", "Coach, Devin Lloyd had three catches — what does he do for this offense?"),
+    ]
+    cur = FakeCursor(conferences=conferences, turns=turns)
+    h = cm.coach_press_history(cur, 68)
+    assert h == {
+        "quotes": [{"week": 4, "text": "We protected the football and finished drives."}],
+        "dodged": [],
+    }
+
