@@ -243,3 +243,22 @@ No path appears twice.
 | U1 memory readers | 1 | `u1-memory-readers` | `.claude/worktrees/u1-memory-readers` | merged; 19 tests; one follow-up for the per-value number keys | `551092a7` |
 | U3 coach memory | 2 | `u3-coach-memory` | `.claude/worktrees/u3-coach-memory` | merged; 157 tests; a score pair needs both numbers remembered, and the streak branch stays out | `5f8ad79d` |
 | U2 GM memory | 2 | `u2-gm-memory` | `.claude/worktrees/u2-gm-memory` | merged; 120 tests; pair memory on a trailing `pair_history`, the thread's own lines untouched | `e9315f7d` |
+
+## 10. Acceptance check (2026-11-13, read-only on `madden_mu2026`)
+
+The experiment harness predates the real path — its GM cases splice a hand-built block into the prompt and its
+coach cases pass a `state` with no `memory` — so re-running it measures the old shape, not this build. The check
+that does exercise the build, on the live franchise database:
+
+| Surface | Result |
+|---|---|
+| `gm_history(cur, 2026, 4, 12, 15)` (the GB–JAX pair) | 1 stall, assets `Jourdan Lewis` + `2027 R6 (GB)`, line *"Week 3: the deal went nowhere."* |
+| `coach_press_history(cur, 68)` (Canales, week 2) | 1 quote from week 1 (*"Three turnovers in a one-possession game…"*) and 1 dodged question |
+| ANSWER prompt with that memory | carries `YOUR LAST PRESSERS` |
+| OPENING prompt with the same state | does **not** carry it |
+| `press_room` read failure | empty memory, presser continues (unit test) |
+| `validate_rationale` on a callback naming an earlier player | accepted (unit test, `earlier: True` on the sheet) |
+| `check_line` on a callback quoting a remembered number | accepted; an invented number still fails (unit test) |
+
+The data is thin, and that is the finding rather than a fault: only one 2026 coach has two played pressers, and
+the 2036 archive has none. A live season fills this in as it runs.
