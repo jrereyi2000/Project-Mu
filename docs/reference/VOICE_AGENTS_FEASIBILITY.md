@@ -20,16 +20,19 @@ measured on the PC. Author: `claude-opus-5-5 (agent-voice)`, 2026-11-13.
 
 | Question | Measured (36 voices: 30 players, 6 GMs) | Where this doc changes |
 |---|---|---|
-| Do blends stay distinct? | Acoustic separation is real — EER **11.4 %**, d′ 2.45 — with **12 of 1,260 pairs (1.0 %)** closer than two recordings of one person, or **11.7 %** on the loose reading. **JR's blind listen is still pending** and decides which reading applies to §7's 10 % line. | §3.3, §7 |
+| Do blends stay distinct? | Acoustic separation is real — EER **11.4 %**, d′ 2.45. **12 of 1,260 directed trials (1.0 %)** are closer than two recordings of one person — **10 of 630 person pairs (1.6 %)** — or **11.7 %** on the loose reading. **JR's blind listen is still pending** and decides which reading applies to §7's 10 % line. | §3.3, §7 |
 | Is a weight-vector distance a good guard? | **No.** Recipe distance predicts acoustic distance only weakly (ρ ≈ 0.47–0.49), and 5 of the 6 closest-sounding pairs sit above the 0.25 redraw threshold. The guard has to check **rendered audio**. | §3.1, §9 |
 | Do pitch and rate widen the space? | Barely: the blend alone keeps **96.4 %** of the median voice-to-voice distance, so pitch and rate add **4 %** while risking "sounds processed". | §3.1, §3.3 |
 | Does it scale to 2,847 players? | Per conversation, yes (the guard costs 0–2 extra draws in a group of 6). League-wide, no: about **27–28 near-twins per player**, and capacity at a 10 % twin share is **36 voices**. | §3.3, §8 |
 | How fast is Kokoro on CPU? | **5–6× real time on 8 idle threads**; first audio 0.18 s ("Yeah."), 0.21 s ("Here is the thing."), **0.33 s** for a full sentence. Under load it is **slower than real time** (1.2–1.6 s per audio-second). | §2.1, §4.3 |
-| What does the guard cost? | ≈ **15 CPU-minutes** to render and check 2,847 voices; ≈ **2 CPU-hours** to pre-render their tics. | §3.1 |
+| What does the guard cost? | ≈ **15 wall-minutes** (≈ **106 CPU-minutes**) to render and check 2,847 voices; ≈ **2 wall-hours** (≈ **13 CPU-hours**) to pre-render their tics. | §3.1 |
 
 The run measured 36 voices, not 2,911. "Costs $0 and no listening time" was wrong on the second half: JR's
 blind listen is still the verdict, and the rendered-audio guard costs the CPU time above. The run is frozen
-(`FROZEN.txt` + `SHA256SUMS`, 168 wavs) so a rerun cannot move these numbers. JR's direction (local blended
+(`FROZEN.txt` + `SHA256SUMS`, 168 wavs) so a rerun cannot move these numbers. **The Kokoro note itself is
+PARTIAL** (audit-16 M-1494: its frozen wavs re-score 11 near-twin trials / 8 voices against the note's 12 / 9,
+because scoring ran on float audio while the wavs are PCM_16), so treat these as the run's own summary, and
+the note's correction as the authority if the two disagree. JR's direction (local blended
 voices, no cloning) stands as written.
 
 **The short answer:**
@@ -164,9 +167,10 @@ Each person's voice is a small, deterministic recipe, seeded from their ID and s
 
 The same recipe always renders the same voice, across seasons and sessions. A new hire or rookie gets a recipe the moment
 they first speak. Recipes take no vendor slots and no fee: **2,911 voices cost $0 in vendor fees**. The measured cost
-is CPU time, not money: rendering and checking each voice costs ≈ **15 CPU-minutes** for the cast and pre-rendering
-their tics ≈ **2 CPU-hours**, and **JR's blind listen is still outstanding** (it decides whether the 1.0 % strict
-or 11.7 % loose reading of the distinctness test applies).
+is CPU time, not money: rendering and checking each voice costs ≈ **15 wall-minutes** (≈106 CPU-minutes) for the
+cast and pre-rendering their tics ≈ **2 wall-hours** (≈13 CPU-hours), and **JR's blind listen is still outstanding**
+(it decides whether the 1.0 % strict — 1.6 % per person pair — or 11.7 % loose reading of the distinctness test
+applies).
 
 Light constraints make the recipes sensible rather than random:
 - Draw the bases from the matching sex and accent pool.
@@ -194,9 +198,10 @@ This is the main open question.
 - **Kokoro's English corpus is thin on men.** Confirmed by the 2026-11-13 run: Kokoro v1.0 ships about **54 voices**,
   of which exactly **9 American and 4 British male** English ones. NFL players are nearly all men, so about 2,847 voices
   would be blended from about **13 male bases**.
-- **Blending gives a real space, but per-conversation, not league-wide.** Measured: 1.0 % of pairs are near-twins
-  (11.7 % on the loose reading), about **27–28 near-twins per player** at 2,847, and capacity at a 10 % twin share is
-  **36 voices** — while pitch and rate add only 4 %. A global "everyone unique" cast is out of reach with 9 bases.
+- **Blending gives a real space, but per-conversation, not league-wide.** Measured: 1.0 % of directed trials are
+  near-twins (1.6 % per person pair; 11.7 % on the loose reading), about **27–28 near-twins per player** at 2,847, and
+  capacity at a 10 % twin share is **36 voices** — while pitch and rate add only 4 %. A global "everyone unique" cast
+  is out of reach with 9 bases.
 - **What matters is "distinct within a conversation".** JR hears a few voices at a time, so a backup in one team and a
   backup in another sounding alike rarely matters. The measured per-conversation guard costs 0–2 extra draws in a group
   of 6.
@@ -350,8 +355,9 @@ blends sound too poor or too alike.
      sounds processed.
    - **Pass if** fewer than about 10% of pairs clash and none sound processed. If it fails, add Parler-made base voices
      (§3.3) and repeat.
-   - **Run 2026-11-13 (machine part):** 1.0 % of pairs on the strict reading (pass), 11.7 % on the loose one (marginal
-     fail); nothing obviously processed. **JR's blind listen is still pending and is the verdict.**
+   - **Run 2026-11-13 (machine part):** 1.0 % of directed trials (1.6 % per person pair) on the strict reading — a
+     pass — and 11.7 % on the loose one — a marginal fail; nothing obviously processed. **JR's blind listen is still
+     pending and is the verdict.**
 2. **Speed on CPU.** Log Kokoro's time to first audio and real-time factor on the CPU.
    **Pass if** time to first audio is under about 300 ms and synthesis runs faster than real time.
    **Run 2026-11-13:** 5–6× real time on 8 threads, 0.18 s ("Yeah.") and 0.21 s ("Here is the thing.") — a pass for
