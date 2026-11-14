@@ -265,17 +265,17 @@ def arcface_cosine(
 # --- texture tone & crops --------------------------------------------------------------------------
 
 _LSTAR_TONE_THRESHOLDS: tuple[tuple[float, int], ...] = (
-    (68.0, 1),
-    (63.0, 2),
-    (53.0, 3),
-    (42.5, 4),
-    (37.5, 5),
-    (34.0, 6),
+    (60.0, 1),
+    (55.5, 2),
+    (48.0, 3),
+    (40.0, 4),
+    (33.0, 5),
+    (27.0, 6),
 )
 
 
 def infer_texture_tone(texture: Path | str) -> int | None:
-    """Infer Frostbite skin tone 1..7 from a UV `_color` texture's central forehead patch.
+    """Infer Frostbite skin tone 1..7 from a UV `_color` texture's pure forehead patch.
 
     Returns `None` when the file is missing, smaller than 1024 bytes (so tiny test stub PNGs
     stay unknown), smaller than 64x64, or unreadable by Pillow.
@@ -298,8 +298,8 @@ def infer_texture_tone(texture: Path | str) -> int | None:
         return None
 
     height, width = rgb.shape[:2]
-    r0, r1 = int(round(0.28 * height)), int(round(0.40 * height))
-    c0, c1 = int(round(0.42 * width)), int(round(0.58 * width))
+    r0, r1 = int(round(0.21 * height)), int(round(0.26 * height))
+    c0, c1 = int(round(0.44 * width)), int(round(0.56 * width))
     patch = rgb[r0:r1, c0:c1]
     if patch.size == 0:
         return None
@@ -522,7 +522,11 @@ def choose_base(
                 candidate["identity"] = 0.5
                 candidate["identity_note"] = f"texture unreadable ({exc})"
                 continue
-            similarity = cosine(headshot_vector, embed(crop))
+            cand_vec = np.asarray(embed(crop), dtype=float).ravel()
+            if not np.any(cand_vec) and texture.is_file():
+                cand_vec = np.asarray(embed(texture), dtype=float).ravel()
+                how = "full-texture"
+            similarity = cosine(headshot_vector, cand_vec)
             candidate["identity"] = (similarity + 1.0) / 2.0
             candidate["identity_cosine"] = similarity
             candidate["crop"] = how

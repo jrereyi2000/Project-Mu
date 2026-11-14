@@ -265,3 +265,25 @@ def test_infer_texture_tone_and_choose_base_on_named_heads(tmp_path):
     with pytest.raises(match.FacescanMatchError) as caught:
         match.choose_base({"tone": "light"}, headshot, tiny_index)
     assert "rejected TinyStub_33445: tone unknown, cannot sit in bucket (1, 2)" in caught.value.reasons
+
+
+def test_choose_base_falls_back_to_full_texture_when_crop_has_no_embedding(tmp_path):
+    headshot = _png(tmp_path / "headshot.png")
+    tex_a = _png(tmp_path / "AlphaOne_10001" / "color.png", 64, 64, rgb=(210, 180, 160))
+    tex_b = _png(tmp_path / "BetaTwo_10002" / "color.png", 64, 64, rgb=(215, 185, 165))
+    index = _index(tmp_path, [_row("AlphaOne_10001", 1), _row("BetaTwo_10002", 1)])
+
+    def embed(path: Path):
+        p = Path(path)
+        if p == headshot:
+            return [1.0, 0.0]
+        if p.name == "color.png":
+            return [0.2, 0.98] if p.parent.name == "AlphaOne_10001" else [0.95, 0.31]
+        return np.array([], dtype=np.float32)
+
+    choice = match.choose_base({"tone": "light"}, headshot, index, embed=embed)
+
+    assert choice["asset"] == "BetaTwo_10002"
+    assert "on the full-texture crop" in "\n".join(choice["reasons"])
+    assert tex_a.is_file() and tex_b.is_file()
+
