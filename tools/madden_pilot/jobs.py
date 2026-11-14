@@ -1909,11 +1909,14 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         lifted = bool(managed) and norm(pilot.loaded_franchise or "") == norm(tile_name(save))
         pilot.goto("FRANCHISE_LIST", allow_quit=lifted)
     after = {"save": _mtime(save_path), "autosave": _mtime(auto_path)}
-    return {"status": "ok", "save": save, "to": to, "save_path": str(save_path), "autosave_path": str(auto_path),
-            "start_week": progress.get("start_week"), "end_week": head.get("week"), "end_phase": head["phase"],
-            "weeks_simmed": weeks, "saved": saved, "quit": quit, "managed": bool(managed),
-            "written": {k: (after[k] is not None and after[k] != before[k]) for k in after},
-            "park_recovery": recovered}
+    result = {"status": "ok", "save": save, "to": to, "save_path": str(save_path), "autosave_path": str(auto_path),
+              "start_week": progress.get("start_week"), "end_week": head.get("week"), "end_phase": head["phase"],
+              "weeks_simmed": weeks, "saved": saved, "quit": quit, "managed": bool(managed),
+              "written": {k: (after[k] is not None and after[k] != before[k]) for k in after},
+              "park_recovery": recovered}
+    if franchise:
+        result["franchise_verified"] = bool(asserted)
+    return result
 
 
 # ------------------------------------------------------------------------------- advance
@@ -2001,9 +2004,12 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
     loaded = pilot.loaded_franchise
     if quit:
         pilot.goto("FRANCHISE_LIST")
-    return {"status": "ok", "save": save, "franchise": loaded, "from": before,
-            "to": after, "from_screen": screen0, "to_screen": landing, "quit": quit,
-            "written": written, "saved": "autosave", "park_recovery": recovered}
+    result = {"status": "ok", "save": save, "franchise": loaded, "from": before,
+              "to": after, "from_screen": screen0, "to_screen": landing, "quit": quit,
+              "written": written, "saved": "autosave", "park_recovery": recovered}
+    if franchise:
+        result["franchise_verified"] = bool(asserted)
+    return result
 
 
 # ------------------------------------------------------------------------------- watch_game
@@ -2906,12 +2912,13 @@ def watch_game(pilot, save=None, franchise=None, to="kickoff", hold_seconds=60, 
     before = {"save": _mtime(save_path), "autosave": _mtime(auto_path)}
     tile = tile_name(save)
     progress.update(save=save, to=target, pack=pack, hold_seconds=hold, route=target)
+    tile_verified = False
     if franchise:
         # P8-12 F3: the tile the pilot confirmed loading is checked against the named one — the
         # read it already has. watch-game makes no hub-header read of its own before it presses
         # PLAY SEASON GAME (it goes straight to `_start_game`), so the save-side half is left to
         # the load path and to `advance`, which do read one.
-        _verify_loaded_tile(pilot, franchise, doing="watch")
+        tile_verified = bool(_verify_loaded_tile(pilot, franchise, doing="watch"))
         pilot.loaded_franchise = norm(tile_name(franchise))
     else:
         _load_franchise(pilot, tile, save=save, folder=folder)
@@ -2963,11 +2970,14 @@ def watch_game(pilot, save=None, franchise=None, to="kickoff", hold_seconds=60, 
         leaving = _leave_franchise(pilot, save)
     after = {"save": _mtime(save_path), "autosave": _mtime(auto_path)}
     written = {k: (after[k] is not None and after[k] != before[k]) for k in after}
-    return {"status": "ok", "save": save, "franchise": loaded, "to": target,
-            "route": route, "hold_seconds": hold, "pack": pack, "clock": clock, "record": take,
-            "save_path": str(save_path), "autosave_path": str(auto_path),
-            "written": written, "autosave_written": written["autosave"],
-            "park_recovery": recovered, **leaving}
+    result = {"status": "ok", "save": save, "franchise": loaded, "to": target,
+              "route": route, "hold_seconds": hold, "pack": pack, "clock": clock, "record": take,
+              "save_path": str(save_path), "autosave_path": str(auto_path),
+              "written": written, "autosave_written": written["autosave"],
+              "park_recovery": recovered, **leaving}
+    if franchise:
+        result["franchise_verified"] = tile_verified
+    return result
 
 
 # ------------------------------------------------------------------------------- boot-game
@@ -3818,22 +3828,31 @@ def _quit_now(pilot, franchise=None, allow_quit=False):
     that route from one pressed Space on a hub and then quit the franchise by accident, while the
     result said nothing had been quit (audit-11 LV2 finding 1). When the screen turns out to be a
     hub after all, the normal franchise route runs and `quit` is true."""
+    tile_verified = False
     if franchise:
         # P8-12 F3: quitting writes <save>-AUTOSAVE, so the wrong franchise here is the most
         # expensive wrong one. The tile the pilot confirmed loading is the read it already has.
-        _verify_loaded_tile(pilot, franchise, doing="quit")
+        tile_verified = bool(_verify_loaded_tile(pilot, franchise, doing="quit"))
         pilot.loaded_franchise = norm(tile_name(franchise))
     _, screen = pilot.look()
     if screen == "FRANCHISE_LIST":
-        return {"screen": screen, "quit": False, "why": "already on the franchise list"}
-    if screen in BOOT_SCREENS:
+        res = {"screen": screen, "quit": False, "why": "already on the franchise list"}
+    elif screen in BOOT_SCREENS:
         screen = _boot_holds(pilot, screen)
         if screen in BOOT_SCREENS:
-            return _quit_from_title(pilot, screen, allow_quit=allow_quit)
+            res = _quit_from_title(pilot, screen, allow_quit=allow_quit)
+        else:
+            loaded = pilot.loaded_franchise
+            pilot.goto("FRANCHISE_LIST", allow_quit=allow_quit)
+            res = {"screen": "FRANCHISE_LIST", "quit": True, "franchise": loaded}
+    else:
         # not the title after all: a load frame on the way to the hub. Fall through.
-    loaded = pilot.loaded_franchise
-    pilot.goto("FRANCHISE_LIST", allow_quit=allow_quit)
-    return {"screen": "FRANCHISE_LIST", "quit": True, "franchise": loaded}
+        loaded = pilot.loaded_franchise
+        pilot.goto("FRANCHISE_LIST", allow_quit=allow_quit)
+        res = {"screen": "FRANCHISE_LIST", "quit": True, "franchise": loaded}
+    if franchise:
+        res["franchise_verified"] = tile_verified
+    return res
 
 
 @job("quit")

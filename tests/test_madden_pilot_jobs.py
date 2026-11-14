@@ -2636,3 +2636,49 @@ def test_persisted_franchise_cleared_on_list_menu_and_cold_boot(tmp_path, notice
         p4, None, lambda argv: None, lambda: False, lambda: False, 5, {})
     assert refusal is None and screen == "HUB_WEEKLY"
     assert p4.loaded_franchise is None and not state_file.exists()
+
+
+def test_persisted_franchise_cleared_on_main_menu_and_landing(tmp_path, notices):
+    """N6 (P2b): looking at `MAIN_MENU` or `FRANCHISE_LANDING` clears persisted franchise."""
+    state_file = tmp_path / ".loaded_franchise.json"
+    for idx, screen in enumerate(("MAIN_MENU", "FRANCHISE_LANDING")):
+        _confirm_tile(tmp_path / f"c{idx}", "TUNE-X")
+        assert state_file.is_file()
+        fake, _ = fake_madden(start=screen, tiles=("TUNE-X",))
+        p = make_pilot(tmp_path / f"p{idx}", fake)
+        assert p.loaded_franchise == "TUNE-X"
+        p.look()
+        assert p.loaded_franchise is None
+        assert not state_file.exists()
+
+
+def test_read_loaded_franchise_both_unknown_outside_tests(tmp_path, monkeypatch):
+    """N6 (P3b): outside tests, both identities unreadable (None) reads as unknown."""
+    from tools.madden_pilot.navigate import read_loaded_franchise, write_loaded_franchise
+
+    state_file = tmp_path / ".loaded_franchise.json"
+    write_loaded_franchise(state_file, "TUNE-X", process_identity=lambda: None)
+    monkeypatch.setattr("tools.madden_pilot.win.under_test", lambda: False)
+    assert read_loaded_franchise(state_file, process_identity=lambda: None) is None
+
+
+def test_in_place_sim_season_reports_franchise_verified(tmp_path, notices):
+    """N5: in-place sim-season reports franchise_verified=False without record, True with."""
+    folder = tmp_path / "saves"
+    folder.mkdir()
+    (folder / "CAREER-TUNE-X").write_bytes(b"fake")
+
+    fake1, _ = fake_madden(start="HUB_WEEKLY", week=1, year=2026, tiles=("TUNE-X",))
+    p1 = make_pilot(tmp_path / "p1", fake1)
+    r1 = jobs.sim_season(p1, save="CAREER-TUNE-X", to="week 1", franchise="TUNE-X",
+                         folder=folder, quit=False, watcher=lambda: False)
+    assert r1["status"] == "ok"
+    assert r1["franchise_verified"] is False
+
+    _confirm_tile(tmp_path / "c", "TUNE-X")
+    fake2, _ = fake_madden(start="HUB_WEEKLY", week=1, year=2026, tiles=("TUNE-X",))
+    p2 = make_pilot(tmp_path / "p2", fake2)
+    r2 = jobs.sim_season(p2, save="CAREER-TUNE-X", to="week 1", franchise="TUNE-X",
+                         folder=folder, quit=False, watcher=lambda: False)
+    assert r2["status"] == "ok"
+    assert r2["franchise_verified"] is True

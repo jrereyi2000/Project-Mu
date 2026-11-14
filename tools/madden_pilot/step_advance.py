@@ -1510,6 +1510,7 @@ def start_step_session(mode, save, run_dir, *, target=None, pack=None, managed=F
         if why:
             return _refusal(state, why)
         named = norm(_tile(franchise))
+        persisted = None
         if not dry_run:
             persisted = read_loaded_franchise(loaded_state_path(run_dir))
             if persisted and persisted != named:
@@ -1520,7 +1521,7 @@ def start_step_session(mode, save, run_dir, *, target=None, pack=None, managed=F
                     f"driven — look at the screen and name the franchise that is really open",
                     kind="Stuck", persist_state=False,
                 )
-        state.set(loaded_franchise=named)
+        state.set(loaded_franchise=named, franchise_verified=bool(persisted))
     # The safety checks themselves (the plan's order: save class, then the watcher).
     for why, kind in ((guard.save_refusal(), "Forbidden"),
                       (guard.watcher_refusal(), "Forbidden")):
