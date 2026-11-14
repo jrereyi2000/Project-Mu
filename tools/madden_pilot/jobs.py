@@ -2472,24 +2472,34 @@ def _wait_sim(pilot, timeout, poll=2.0):
             pilot.sleep(poll)
 
 
-def _supersim_press(pilot, label, timeout=SUPERSIM_PLAY_TIMEOUT):
+def _supersim_press(pilot, label, timeout=SUPERSIM_PLAY_TIMEOUT, reopen_menu_on_timeout=True):
     """Confirm one sim control on SUPERSIM_MENU, wait out the sim it runs, and re-open the menu.
 
     Returns (frame, screen). A sim that hands real play back is not a stop: the pause menu is
     reopened so the recipe keeps simming, and no play is called (JR's control rule).
+
+    `reopen_menu_on_timeout=False` hands the timed-out frame back as it is instead of re-pausing
+    to find the menu: a step session's `sim-chunk` has its own 30 s budget, and an Escape plus a
+    second `PAUSE_TIMEOUT` after that budget is exactly the block it exists to avoid (audit M6).
     """
     _supersim_menu(pilot)
     _pin_highlight(pilot, label)
     pilot.confirm_on("SUPERSIM_MENU", label, wait=3.0)
     frame, screen = _wait_sim(pilot, timeout)
     if screen not in SIM_SCREENS:
+        if not reopen_menu_on_timeout:
+            return frame, screen
         frame = _supersim_menu(pilot)
         screen = pilot.screen
     return frame, screen
 
 
-def _supersim_jump(pilot, label, timeout=SUPERSIM_SIM_TIMEOUT):
-    """JUMP FORWARD → `label` (NEXT QUARTER, CHANGE OF POSSESSION, END OF GAME), waited out."""
+def _supersim_jump(pilot, label, timeout=SUPERSIM_SIM_TIMEOUT, reopen_menu_on_timeout=True):
+    """JUMP FORWARD → `label` (NEXT QUARTER, CHANGE OF POSSESSION, END OF GAME), waited out.
+
+    `reopen_menu_on_timeout=False` is `_supersim_press`'s rule: a caller with its own budget gets
+    the frame the timeout landed on, never a re-pause and a second wait (audit M6).
+    """
     _supersim_menu(pilot)
     _pin_highlight(pilot, "JUMP FORWARD")
     pilot.confirm_on("SUPERSIM_MENU", "JUMP FORWARD", wait=2.0)
@@ -2499,6 +2509,8 @@ def _supersim_jump(pilot, label, timeout=SUPERSIM_SIM_TIMEOUT):
     pilot.confirm_on("SUPERSIM_JUMP_FORWARD", label, wait=3.0)
     frame, screen = _wait_sim(pilot, timeout)
     if screen not in SIM_SCREENS:
+        if not reopen_menu_on_timeout:
+            return frame, screen
         frame = _supersim_menu(pilot)
         screen = pilot.screen
     return frame, screen

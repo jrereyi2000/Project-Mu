@@ -38,6 +38,11 @@ LINES = {
                    "2nd", "2:54", "SELECT", "BACK"],
     "SUPERSIM_MENU": ["CUSTOM PLAY OPTIONS", "JUMP TO NEXT PLAY", "JUMP FORWARD", "SPEED: FAST",
                       "BACK"],
+    # S-1's jump modal: CHANGE OF POSSESSION is the top row and what an arrival selects.
+    "SUPERSIM_JUMP_FORWARD": ["CHANGE OF POSSESSION", "NEXT QUARTER", "END OF GAME", "BACK"],
+    # A sim that never clears: the animating super-sim view, where a chunk's wait times out.
+    "SIM_LIVE": ["JUMP TO NEXT PLAY", "SPEED: FAST", "BACK OPTIONS"],
+    "PROGRESSION_WARNING": ["PROGRESSION WARNING", "PROCEED WITHOUT PROGRESSION", "CANCEL"],
     "QUIT_CONFIRM": TABS + ["WARNING", "Are you sure you want to quit?", "YES", "NO", "SELECT"],
     "QUIT_GAME_CONFIRM": ["EXIT GAME", "Are you sure you want to exit the game?",
                           "YES - EXIT TO DESKTOP", "YES - EXIT TO MENU"],
@@ -57,6 +62,8 @@ OPTIONS = {
     "PAUSE_MENU": (["RESUME", "INSTANT REPLAY", "VIEW HIGHLIGHTS", "CALL TIMEOUT", "CHALLENGE PLAY",
                     "SUPER", "CELEBRATIONS", "STATS", "COACHING", "OPTIONS", "QUIT GAME"], 0),
     "SUPERSIM_MENU": (["CUSTOM PLAY OPTIONS", "JUMP TO NEXT PLAY", "JUMP FORWARD"], 0),
+    "SUPERSIM_JUMP_FORWARD": (["CHANGE OF POSSESSION", "NEXT QUARTER", "END OF GAME"], 0),
+    "PROGRESSION_WARNING": (["PROCEED WITHOUT PROGRESSION", "CANCEL"], 0),
     "QUIT_CONFIRM": (["YES", "NO"], 1),
     "QUIT_GAME_CONFIRM": (["YES - EXIT TO DESKTOP", "YES - EXIT TO MENU", "NO"], 2),
     "GAME_PREGAME_READY": (["READY", "VIEW SUPERSTAR X-FACTORS", "ADVANCED SETTINGS",
@@ -1074,35 +1081,56 @@ class M1349PivotShadowTests(Harness):
 # --------------------------------------------------------------------------------------------
 # M-1281's deferred tail (M6-M10, L1-L13). One test per finding; each fails on the parent code.
 SPACED_LINES = ["CUSTOM PLAY OPTIONS", "JUMP", "2 : 12", "2ND", "WEEK 10"]
-SUPERSIM_JUMP_MOVES = {
-    ("SUPERSIM_MENU", "space"): "SUPERSIM_JUMP_FORWARD",
-    ("SUPERSIM_JUMP_FORWARD", "space"): "BLANK",
+# The sim never clears: a confirmed sim control lands in SIM_LIVE and stays there, so `_wait_sim`
+# runs its whole budget on a live (never a settled supersim) frame. JUMP FORWARD is the modal;
+# the play jump starts the sim itself, which is the frame that animates.
+SIM_NEVER_CLEARS = {
+    ("SUPERSIM_MENU", "space"): lambda h: ("SUPERSIM_JUMP_FORWARD"
+                                           if h == "JUMP FORWARD" else "SIM_LIVE"),
+    ("SUPERSIM_JUMP_FORWARD", "space"): "SIM_LIVE",
 }
 
 
 class M6SimChunkTimeoutTests(Harness):
-    """M6: a supersim chunk gives up at 30 s instead of the pilot's 180 s block."""
+    """M6: a supersim chunk gives up at 30 s instead of the pilot's 180 s block.
+
+    Each test starts on SUPERSIM_MENU so `start` succeeds, then lets the sim run and never
+    settle: the chunk must enter `_wait_sim`, spend only `SIM_CHUNK_TIMEOUT` there, press no
+    Escape and wait no second `PAUSE_TIMEOUT` afterwards. On the parent these block for the
+    helper's own 180 s, and the reopened menu adds its 30 s on top.
+    """
+
+    def _chunk(self, kind):
+        pc = FakePC("SUPERSIM_MENU", moves={**MOVES, **SIM_NEVER_CLEARS})
+        self.start("watch-game", "CAREER-TUNE-V043", pc=pc)
+        looks, pressed = pc.looks, len(pc.keys)
+        started = self.clock.t
+        result = self.step("sim-chunk", pc, kind=kind)
+        return pc, result, self.clock.t - started, looks, pressed
 
     def test_a_supersim_quarter_chunk_gives_up_inside_the_chunk_budget(self):
-        pc = FakePC("SUPERSIM_MENU", moves={**MOVES, **SUPERSIM_JUMP_MOVES})
-        pc.queue = ["BLANK"] * 400           # the sim never clears: every look is a transition
-        self.start("watch-game", "CAREER-TUNE-V043", pc=pc)
-        started = self.clock.t
-        result = self.step("sim-chunk", pc, kind="supersim-quarter")
-        elapsed = self.clock.t - started
+        pc, result, elapsed, looks, pressed = self._chunk("supersim-quarter")
         self.assertEqual(result["status"], "handback", result)
-        # 30 s chunk + the menu settles it lands in; the parent waited SUPERSIM_SIM_TIMEOUT (180).
+        self.assertGreater(pc.looks, looks, "the chunk never looked at the sim it was waiting out")
+        # Startup looks + 30 s of chunk + the menu settles, never another 30 s pause wait.
         self.assertLessEqual(elapsed, 45, f"the chunk blocked {elapsed:.0f}s")
         self.assertEqual(step_advance.SIM_CHUNK_TIMEOUT, 30)
+        self.assertNotIn("esc", pc.keys[pressed:],
+                         "a timed-out chunk pressed Escape after its budget")
 
     def test_a_whole_drive_chunk_uses_the_same_budget(self):
-        pc = FakePC("SUPERSIM_MENU", moves={**MOVES, **SUPERSIM_JUMP_MOVES})
-        pc.queue = ["BLANK"] * 400
-        self.start("watch-game", "CAREER-TUNE-V043", pc=pc)
-        started = self.clock.t
-        result = self.step("sim-chunk", pc, kind="supersim-cop")
+        pc, result, elapsed, looks, pressed = self._chunk("supersim-cop")
         self.assertEqual(result["status"], "handback", result)
-        self.assertLessEqual(self.clock.t - started, 45)
+        self.assertGreater(pc.looks, looks, "the chunk never looked at the sim it was waiting out")
+        self.assertLessEqual(elapsed, 45, f"the chunk blocked {elapsed:.0f}s")
+        self.assertNotIn("esc", pc.keys[pressed:])
+
+    def test_one_play_chunk_uses_the_same_budget(self):
+        pc, result, elapsed, looks, pressed = self._chunk("supersim-play")
+        self.assertEqual(result["status"], "handback", result)
+        self.assertGreater(pc.looks, looks, "the chunk never looked at the sim it was waiting out")
+        self.assertLessEqual(elapsed, 45, f"the chunk blocked {elapsed:.0f}s")
+        self.assertNotIn("esc", pc.keys[pressed:])
 
 
 class M7SuggestNeverSimsBlindTests(Harness):
@@ -1134,8 +1162,13 @@ class M7SuggestNeverSimsBlindTests(Harness):
 
     def test_the_jump_list_is_not_pressed_past_the_half_or_inside_one_play(self):
         state = self._state("halftime")
-        for clock in ({"quarter_num": 3, "seconds": 600}, {"quarter_num": 2, "seconds": 60},
-                      None):
+        # Every clock inside SIM_DRIVE_BUDGET_S of Q2 (91..600 s included) is one play at a time:
+        # a CHANGE OF POSSESSION there is a whole drive that can run through the half (M7).
+        for clock in ({"quarter_num": 3, "seconds": 600},
+                      {"quarter_num": 2, "seconds": 600},
+                      {"quarter_num": 2, "seconds": 300},
+                      {"quarter_num": 2, "seconds": 120},
+                      {"quarter_num": 2, "seconds": 60}, None):
             with self.subTest(clock=clock):
                 self.assertEqual(suggest_next_step(state, {"screen": "SUPERSIM_JUMP_FORWARD",
                                                            "clock": clock}),
@@ -1143,6 +1176,19 @@ class M7SuggestNeverSimsBlindTests(Harness):
         self.assertEqual(suggest_next_step(state, {"screen": "SUPERSIM_JUMP_FORWARD",
                                                    "clock": {"quarter_num": 2, "seconds": 900}}),
                          {"action": "confirm", "target": "CHANGE OF POSSESSION"})
+
+    def test_a_quarter_without_its_seconds_never_suggests_a_quarter_sim(self):
+        state = self._state("halftime")
+        half_read = {"quarter_num": 1, "seconds": None}
+        for screen in ("SUPERSIM_MENU", "SUPERSIM_JUMP_FORWARD"):
+            with self.subTest(screen=screen):
+                self.assertEqual(suggest_next_step(state, {"screen": screen,
+                                                           "clock": half_read}),
+                                 {"action": "step-status"})
+        # A whole clock in the same quarter still sims, and `sim-chunk` is still the answer.
+        self.assertEqual(suggest_next_step(state, {"screen": "SUPERSIM_MENU",
+                                                   "clock": {"quarter_num": 1, "seconds": 400}}),
+                         {"action": "sim-chunk", "kind": "supersim-quarter"})
 
     def test_a_stale_state_clock_is_not_used_when_the_frame_has_none(self):
         state = self._state("halftime")
@@ -1326,10 +1372,10 @@ class L8StateVersionTests(Harness):
 class L13AfterLoadCheckTests(Harness):
     """L13: the stepped tile load checks the hub header against the save, as `jobs` does."""
 
-    def _load(self, pc):
+    def _load(self, pc, **over):
         moves = {**MOVES, ("FRANCHISE_LIST", "space"): "HUB_WEEKLY"}
         pc.moves = moves
-        self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+        self.start("advance", "CAREER-TUNE-TEST", pc=pc, **over)
         return self.step("confirm", pc, target="TUNE-TEST")
 
     def test_a_hub_whose_week_differs_from_the_save_is_a_safety_stop(self):
@@ -1354,6 +1400,50 @@ class L13AfterLoadCheckTests(Harness):
             result = self._load(pc)
         self.assertEqual(result["status"], "handback", result)
         self.assertFalse((self.run_dir / STOP_FILE).exists())
+
+    def test_the_warning_between_the_list_and_the_hub_still_verifies_the_load(self):
+        """The real load route: FRANCHISE_LIST -> PROGRESSION_WARNING -> HUB_WEEKLY (L13).
+
+        The frame after the tile's Space is the progression warning, whose header is None, so
+        `_verify_loaded` passes trivially there; the check has to wait for the hub and catch a
+        wrong save on the warning's own confirm.
+        """
+        from tools.madden_pilot import jobs
+        pc = FakePC("FRANCHISE_LIST", moves={
+            **MOVES,
+            ("FRANCHISE_LIST", "space"): "PROGRESSION_WARNING",
+            ("PROGRESSION_WARNING", "space"): "HUB_WEEKLY",
+        })
+        with mock.patch.object(jobs, "_latest_save", lambda *a, **k: Path("/nonexistent")), \
+                mock.patch.object(jobs, "_save_header",
+                                  lambda path: {"year": 2026, "phase": "WEEK", "week": 2}):
+            self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+            first = self.step("confirm", pc, target="TUNE-TEST")
+            self.assertEqual(first["status"], "handback", first)
+            self.assertEqual(first["screen"], "PROGRESSION_WARNING")
+            self.assertFalse((self.run_dir / STOP_FILE).exists())
+            second = self.step("confirm", pc, target="PROCEED WITHOUT PROGRESSION")
+        self.assertEqual(second["status"], "refused", second)
+        self.assertTrue(second["stopped"], second)
+        self.assertIn("wrong save", second["why"])
+        self.assertTrue((self.run_dir / STOP_FILE).is_file())
+        self.assertTrue(self.state().get("stopped"))
+
+    def test_an_unreadable_saves_folder_after_space_is_a_safety_stop(self):
+        """Space already went to the tile, so a failed saves read is not a caller error (L13)."""
+        from tools.madden_pilot import jobs
+
+        def boom():
+            raise OSError("no saves folder")
+
+        pc = FakePC("FRANCHISE_LIST", moves={**MOVES,
+                                             ("FRANCHISE_LIST", "space"): "HUB_WEEKLY"})
+        with mock.patch.object(jobs, "saves_dir", boom):
+            result = self._load(pc, folder=None)
+        self.assertEqual(result["status"], "refused", result)
+        self.assertNotEqual(result["kind"], "Argument", result)
+        self.assertTrue(result["stopped"], result)
+        self.assertTrue((self.run_dir / STOP_FILE).is_file())
 
 
 if __name__ == "__main__":

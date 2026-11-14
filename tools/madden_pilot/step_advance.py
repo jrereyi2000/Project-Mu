@@ -1114,6 +1114,9 @@ def _after_load_refusal(pilot, state):
     wrong season under the intended save's name. `jobs._verify_loaded` is the same check the
     in-process jobs make (the hub header's year/week against the save file's own header), raised
     as a safety stop — which `execute_step` keeps a stop, never a hand-back.
+
+    It runs only after Space went to the tile, so an unreadable saves folder is a safety stop, not
+    an argument refusal: `StepArgument` promises nothing was pressed (audit L13, error type).
     """
     save = state.get("save")
     folder = state.get("folder") or None
@@ -1122,13 +1125,31 @@ def _after_load_refusal(pilot, state):
     if folder is None:
         try:
             folder = str(_jobs().saves_dir())
-        except Exception as exc:                 # no saves folder: nothing to compare against
-            raise StepArgument(f"can't find the saves folder to check the load ({exc}); look "
-                               f"first and confirm the load yourself")
+        except Exception as exc:                 # no saves folder: the load cannot be checked
+            pilot.stop(f"the tile was confirmed but the saves folder cannot be read, so the load "
+                       f"cannot be checked against {save} ({exc}); not driving a load nobody "
+                       f"verified", Stuck, safety=True)
     verify = getattr(_jobs(), "_verify_loaded", None)
     if not callable(verify):                    # an older pilot build: nothing to run
         return
     verify(pilot, save, folder)
+
+
+def _pending_load_check(pilot, state):
+    """Verify a confirmed tile load once its hub is actually on screen (audit L13).
+
+    `_do_confirm` sets `pending_load_verify` on FRANCHISE_LIST; the frame right after Space is
+    often PROGRESSION_WARNING or a blank transition frame, whose header is None and which
+    `_verify_loaded` passes trivially. The flag stays set until a hub arrives, whichever later
+    step lands there (`confirm` on the warning, a `wait`, a `look`, a `goto`), so the year/week is
+    still checked against the save before the session drives on.
+    """
+    if not state.get("pending_load_verify"):
+        return
+    if pilot.screen not in HUB_SCREENS:
+        return
+    state.set(pending_load_verify=False)
+    _after_load_refusal(pilot, state)
 
 
 def _do_confirm(pilot, state, guard, opts):
@@ -1152,12 +1173,14 @@ def _do_confirm(pilot, state, guard, opts):
             if tile:
                 pilot.highlight(tile, limit=8)
         pilot.confirm_on(pilot.screen, opts["target"], wait=1.0)
+    if loading:
+        # The load is not verified until a hub is on screen (L13): the frame after Space can be
+        # the progression warning (header None) or a blank transition, so `_pending_load_check`
+        # runs `_verify_loaded` on whichever later step arrives at the hub. The flag is set only
+        # after Space actually went to the tile.
+        state.set(pending_load_verify=True)
     arg = opts.get("target") or f"space on {' '.join(opts.get('on_words') or [])}"
     pilot.look()
-    if loading:
-        # A tile load is not done when the tile is confirmed: the hub that comes up must be the
-        # save that was named (L13).
-        _after_load_refusal(pilot, state)
     return {"reason": f"step complete: confirmed {arg!r} on {pilot.screen}", "arg": arg}
 
 
@@ -1185,7 +1208,9 @@ def _do_sim_chunk(pilot, state, guard, opts):
     A supersim chunk waits at most `SIM_CHUNK_TIMEOUT` (30 s) for the sim to clear: the pilot's
     own helper defaults to 180 s for one `NEXT QUARTER`/`CHANGE OF POSSESSION`, and a step that
     blocks four minutes cannot hand back the screen it is on (plan §3 risk 2, audit M-1281 M6).
-    What the timeout lands on is handed back as it is; nothing re-presses to "finish" the chunk.
+    What the timeout lands on is handed back as it is; nothing re-presses to "finish" the chunk —
+    `reopen_menu_on_timeout=False` stops `jobs` from re-pausing (Escape + another 30 s wait) when
+    the wait timed out on a live or blank frame.
     """
     jobs = _jobs()
     kind = opts["kind"]
@@ -1196,9 +1221,11 @@ def _do_sim_chunk(pilot, state, guard, opts):
             jobs._sim_one_week(pilot)
         elif kind in ("supersim-quarter", "supersim-cop"):
             label = "NEXT QUARTER" if kind == "supersim-quarter" else "CHANGE OF POSSESSION"
-            jobs._supersim_jump(pilot, label, timeout=SIM_CHUNK_TIMEOUT)
+            jobs._supersim_jump(pilot, label, timeout=SIM_CHUNK_TIMEOUT,
+                                reopen_menu_on_timeout=False)
         elif kind == "supersim-play":
-            jobs._supersim_press(pilot, "JUMP TO NEXT PLAY", timeout=SIM_CHUNK_TIMEOUT)
+            jobs._supersim_press(pilot, "JUMP TO NEXT PLAY", timeout=SIM_CHUNK_TIMEOUT,
+                                 reopen_menu_on_timeout=False)
         else:                                      # autosave-copy
             out["copy"] = _copy_autosave(state.get("save"), opts.get("folder"))
     except AttributeError as exc:                  # jobs' private helpers missing: hand back
@@ -1668,6 +1695,7 @@ def _execute_locked(run_dir, action, *, target=None, key=None, hold=None, second
         pilot = _pilot(state, catalog, driver=driver, highlight_reader=highlight_reader,
                        sleep=sleep, clock=clock)
         outcome = HANDLERS[action](pilot, state, guard, opts)
+        _pending_load_check(pilot, state)          # a tile load is checked where it lands (L13)
     except StepArgument as exc:
         return _refusal(state, str(exc))
     except StepRefused as exc:
@@ -1832,7 +1860,9 @@ def _in_game_suggestion(state, screen, quarter, seconds):
       Inside the target quarter a whole drive (`CHANGE OF POSSESSION`) is only pressed while more
       than `jobs.SIM_DRIVE_BUDGET_S` is left — a drive is about two minutes of clock, and a
       `NEXT QUARTER` there would be the press that crosses the half (audit M7: it kept simming
-      past halftime); with less than that it is one play per press.
+      past halftime); with less than that it is one play per press. The same budget governs the
+      jump list's `CHANGE OF POSSESSION`, and **both** halves of the clock are needed before any
+      target suggests a sim: a quarter read without its seconds is never "far out".
     * **Target `supersim`** — no quarter to stop at, but still no press on a clock it cannot read.
 
     Every suggestion is a supersim control or an observation, never a football key, and each one
@@ -1848,6 +1878,15 @@ def _in_game_suggestion(state, screen, quarter, seconds):
         if not readable:
             return {"action": "step-status"}
         return {"action": "sim-chunk", "kind": "supersim-play"}
+    if not readable:
+        # `sim.sim_step_for` reads a quarter without its seconds as "far out" and answers
+        # "coarse", which used to turn a half-read clock into a whole `NEXT QUARTER` sim (M7).
+        # Every target needs both halves of the clock before any press is suggested.
+        return {"action": "step-status"}
+    try:
+        here = int(quarter)
+    except (TypeError, ValueError):
+        return {"action": "step-status"}
     step = sim.sim_step_for({"quarter": quarter, "seconds": seconds}, want)
     if step == "stop":
         if screen == "SUPERSIM_MENU" and isinstance(seconds, int) and 0 < seconds <= 30:
@@ -1857,12 +1896,12 @@ def _in_game_suggestion(state, screen, quarter, seconds):
     if screen == "SUPERSIM_JUMP_FORWARD":
         # The jump list only offers whole-quarter and whole-drive jumps, so it is only ever
         # pressed while a coarse step is allowed; otherwise the caller backs out to the menu.
-        if step == "coarse":
+        # A whole drive (`CHANGE OF POSSESSION`) is a coarse step inside the target quarter even
+        # when `sim_step_for` allows one, so it takes the same budget as `SUPERSIM_MENU`'s
+        # `supersim-cop`: more than `jobs.SIM_DRIVE_BUDGET_S` must be left, or the drive can run
+        # through the boundary and skip the segment this run exists to record (M7).
+        if step == "coarse" and not (here == want and int(seconds) <= _drive_budget()):
             return {"action": "confirm", "target": "CHANGE OF POSSESSION"}
-        return {"action": "step-status"}
-    try:
-        here = int(quarter)
-    except (TypeError, ValueError):
         return {"action": "step-status"}
     if step == "coarse" and here < want:
         return {"action": "sim-chunk", "kind": "supersim-quarter"}
