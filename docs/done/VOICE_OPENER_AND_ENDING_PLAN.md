@@ -126,3 +126,13 @@ before and after.
 
 The two over-length openers (224, 236 words) are the only new rejection class; production retries once with the
 limit, which is the same path every over-long answer already takes.
+
+### JR's read of this packet (2026-11-13, after the build)
+
+"These are a lot better." Picks, decoded: opener 1 → as built, 2 → **history**, 3 → as built; GM 4 → **history**,
+5 → **history**, 6 → **history**. So **history 4, as built 2**, and 3–0 on the GM replies — the first clean sweep
+for the history arm since the build, and it comes back on the side where the callback has something to say.
+
+What the read confirms: the opener redesign landed (JR asked for longer, story-led statements and accepted all
+three pairs), and the ban left the GM endings better, not merely different — every reply now closes on the
+number instead of a shrug.
