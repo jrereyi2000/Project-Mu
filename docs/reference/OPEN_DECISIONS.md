@@ -6,8 +6,9 @@ D1–D9 are the original nine from the brief; D10–D17 are the newsroom/CLI dec
 counterpart-memory block; D23–D25 the voice-opener block; D26–D28 the voice-register block. When you answer one on
 the board, this file is edited to say **DECIDED <date> — "your words"**.
 
-**Status after JR's answers (2026-11-13/14): all twenty-eight decided (D1–D28).** The full decision-by-decision
-record is in the sections below; a rolling status line sits at the foot of the file. The two new-work proposals
+**Status after JR's answers (2026-11-13/14): all thirty-one decided (D1–D31).** D29–D31 add the P8-12 §6
+questions, the counterpart-memory F-4 off-the-record question and the regional-accent PoC. The full
+decision-by-decision record is in the sections below; a rolling status line sits at the foot of the file. The two new-work proposals
 (special interview types beyond post-game, and the newsroom article-type art audit) are open for **planning**, not
 decisions — both are on the board at M-1554 for orchestrator-3 to spawn up to Hydrogen `/propose` sessions.
 
@@ -500,6 +501,51 @@ the coach obeys the spoken-style rule.
 
 ---
 
-**Status of the fourteen: all decided (D8–D28).** Two new-work proposals are open for planning, not decisions:
-(i) special interview types beyond post-game (preseason/postseason), (ii) a comprehensive art audit of newsroom
-article types — both posted to the board M-1554 for orchestrator-3 to spawn up to Hydrogen `/propose` sessions.
+### D29 · P8-12 §6 — the three boot-game design questions
+**DECIDED 2026-11-14 (JR, relayed by orchestrator-4 on the board).**
+- **Q1 (F3) — may a managed `CAREER-MU*` save be booted in place with `--franchise`? NO.** JR: "a managed save
+  can't be good; you can play, so it won't work." A managed boot always goes through the tile; the pilot refuses
+  `--franchise` for `CAREER-MU*`, because it cannot see which franchise is loaded and a same-week MUBASE would
+  pass the week check.
+- **Q2 (F7c) — where is the hand-over point?** JR: "the receiving side should be right as the opening graphics
+  start." `boot-game` stops as the opening graphics begin, not on the return play-call with a running clock.
+  Verify on the PC, since the frame is only observable there.
+- **Q3 (F6) — what does `--timeout` cover?** JR: "take your recommendation" — `--timeout` caps the pre-READY
+  part only; the broadcast intro gets its own fixed allowance (120 s, against the measured 87 s intro).
+**What it unblocks.** A pilot builder closes F3's refusal, F7c's stop point and F6's timeout split, with tests.
+**Evidence.** `data/audit_reports/audit-cp/p812-boot-game/audit-p812-boot-game.md` §6; board M-1711/M-1713.
+
+---
+
+### D30 · Counterpart memory F-4 — do off-the-record answers feed the AI coach's memory?
+**DECIDED 2026-11-14 (JR, relayed by orchestrator-4).** JR: "the off-the-record interest for D20 should be in the
+memory that should just be recorded as off-the-record."
+**Yes, they stay in memory — recorded and surfaced as off-the-record.** The memory row keeps the quote with an
+`off_record` flag taken from the press turn, and the memory block labels it as off the record instead of presenting
+it as an on-record answer. D20(b) still stands: a remembered number does not join THE FACTS.
+**What it unblocks.** A builder adds the flag in `counterpart_memory.py` (the quote path around `:276-281`), the
+memory renderer, and a test that an off-record answer is present, labelled, and absent from THE FACTS.
+**Evidence.** `data/audit_reports/audit-cp/counterpart-d19-02110a2/report.md` F-4; board M-1703/M-1713.
+
+---
+
+### D31 · Regional accent PoC — park it or do it?
+**DECIDED 2026-11-14 (JR, relayed by orchestrator-4).** JR: "we should do the whole accent; otherwise, there's no
+point in the voices."
+**Do the whole PoC — not parked.** Kokoro-native style-vector training is accepted for the PoC (it replaces the
+plan's XTTS-v2-first Q2), and the single-speaker sanity spike may use the named `saban_sec` clip; D1 ("not cloning
+one named voice") still governs anything production-bound. The plan's Colab download/train route is retired with
+the rest of the Colab path (2026-11-13), so the spike and training are re-planned onto the local GPU (RTX 5070 Ti,
+16 GB) before any run.
+**What it unblocks.** A new accent session rewrites `REGIONAL_ACCENT_POC_PLAN.md` for the local-GPU route, runs the
+single-speaker spike, then the full PoC and the listen page.
+**Evidence.** `docs/not_started/REGIONAL_ACCENT_POC_PLAN.md` §7–§8; `docs/reference/REGIONAL_ACCENT_POC_2026-11-13.md`;
+board M-1592/M-1590/M-1713.
+
+---
+
+**Status of the fourteen: all decided (D8–D28).** D29–D31 record JR's 2026-11-14 answers to the P8-12 §6
+questions, the counterpart-memory F-4 off-the-record question and the regional-accent PoC. Two new-work proposals
+remain open for planning, not decisions: (i) special interview types beyond post-game (preseason/postseason),
+(ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554 for orchestrator-3 to
+spawn up to Hydrogen `/propose` sessions.
