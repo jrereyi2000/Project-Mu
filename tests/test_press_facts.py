@@ -407,9 +407,13 @@ def test_unquoted_place_and_team_names_are_not_people(sheet):
 
 
 def test_points_allowed_and_margin_are_not_team_points(sheet):
-    assert press_facts.check_line("They held us to 24 points.", sheet, "Sean McDermott") == []
-    issues = press_facts.check_line("They held us to 17 points.", sheet, "Sean McDermott")
+    assert press_facts.check_line("We allowed 24 points.", sheet, "Sean McDermott") == []
+    issues = press_facts.check_line("We allowed 17 points.", sheet, "Sean McDermott")
     assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 24
+    assert press_facts.check_line("We held opponents to 24 points.", sheet, "Sean McDermott") == []
+    assert press_facts.check_line("We held them to 24 points.", sheet, "Sean McDermott") == []
+    issues = press_facts.check_line("They held us to 24 points.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 27
     assert press_facts.check_line("We lost by 3 points.", sheet, "Sean McDermott") == []
     issues = press_facts.check_line("We lost by 10 points.", sheet, "Sean McDermott")
     assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 3
@@ -1535,3 +1539,284 @@ def test_d26_cueless_record_uses_speaker_team_only_when_resolved():
         assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "2-0", bad
     issues = press_facts.check_line("Now they're 2-0.", sheet, "Matt LaFleur")
     assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "2-0"
+
+
+# ---- audit-c1 NEW-1..NEW-8 + C3/C5/Q8 real-sheet tests (self-contained, no data/* dependency) ----------
+def _real_game22_with_league_sheet():
+    sheet = real_game22_sheet()
+    sheet["league"] = {
+        "other_results": [
+            "DET 27, BUF 31", "CAR 15, ATL 34", "MIN 14, CHI 28", "PHI 10, TEN 6",
+            "PIT 27, NE 30", "CLE 14, TB 41", "NO 9, BAL 23", "CIN 24, HOU 10",
+            "JAX 3, DEN 31", "LV 17, LAC 14", "WAS 12, DAL 9", "SEA 17, AZ 23",
+            "MIA 6, SF 40", "IND 42, KC 0", "NYG 21, LAR 24",
+        ],
+        "top_standings": ["ATL 2-0", "BUF 2-0", "CHI 2-0", "GB 2-0", "IND 2-0"],
+        "playoff_picture": None,
+    }
+    return sheet
+
+
+def _real_car_atl_wk2_sheet(mem):
+    car = _team(
+        "Panthers", "Carolina", "CAR", home=False, record_before="0-1", record_after="0-2",
+        coach="Dave Canales",
+        players=[
+            _zero_offense_player("Chris Brazzell II", "WR", "CAR", receptions=1, rec_yards=13, yards=13),
+            _zero_offense_player("Jonathon Brooks", "HB", "CAR", rush_attempts=8, rush_yards=36,
+                                 receptions=1, rec_yards=11, yards=47),
+            _zero_offense_player("Jalen Coker", "WR", "CAR", receptions=6, rec_yards=84, rec_tds=1,
+                                 yards=84, touchdowns=1),
+            _zero_offense_player("A.J. Dillon", "HB", "CAR", rush_attempts=10, rush_yards=59,
+                                 receptions=1, rec_yards=-3, fumbles=1, yards=56),
+            _zero_offense_player("Trevor Etienne", "HB", "CAR", rush_attempts=3, rush_yards=10,
+                                 rush_tds=1, yards=10, touchdowns=1),
+            _zero_offense_player("Xavier Legette", "WR", "CAR", receptions=4, rec_yards=61, yards=61),
+            _zero_offense_player("Tetairoa McMillan", "WR", "CAR", rush_attempts=2, rush_yards=3,
+                                 receptions=4, rec_yards=43, yards=46),
+            _zero_offense_player("John Metchie III", "WR", "CAR", receptions=5, rec_yards=42, yards=42),
+            _zero_offense_player("Ja'Tavion Sanders", "TE", "CAR", receptions=2, rec_yards=-4, yards=-4),
+            _zero_offense_player("Tommy Tremble", "TE", "CAR", receptions=4, rec_yards=72, yards=72),
+            _zero_offense_player("Bryce Young", "QB", "CAR", pass_yards=319, pass_tds=1,
+                                 rush_attempts=6, rush_yards=11, yards=330, touchdowns=1),
+            _zero_defense_player("Bobby Brown III", "DT", "CAR", def_tackles=2, sacks=0.5),
+            _zero_defense_player("Derrick Brown", "DT", "CAR", def_tackles=2, def_tfl=1),
+            _zero_defense_player("Claudin Cherelus", "SAM", "CAR", def_tackles=5),
+            _zero_defense_player("Akayleb Evans", "CB", "CAR", def_tackles=3),
+            _zero_defense_player("Ryan Fitzgerald", "K", "CAR", kick_fgm=1, kick_fga=4, kick_xpa=1),
+            _zero_defense_player("Trevis Gipson", "REDG", "CAR", def_tackles=1),
+            _zero_defense_player("Jaycee Horn", "CB", "CAR", def_tackles=4),
+            _zero_defense_player("Lee Hunter", "DT", "CAR", def_tackles=3),
+            _zero_defense_player("Mike Jackson", "CB", "CAR", def_tackles=3),
+            _zero_defense_player("Jackson Kuwatch", "MIKE", "CAR", def_tackles=4),
+            _zero_defense_player("Will Lee III", "CB", "CAR", def_tackles=1),
+            _zero_defense_player("Devin Lloyd", "MIKE", "CAR", def_tackles=3),
+            _zero_defense_player("Tre'von Moehrig", "FS", "CAR", def_tackles=4),
+            _zero_defense_player("Nick Scott", "SS", "CAR", def_tackles=8),
+            _zero_defense_player("Nic Scourton", "LEDG", "CAR", def_tackles=3, def_tfl=1),
+            _zero_defense_player("Isaiah Simmons", "FS", "CAR", def_tackles=1, def_ints=1),
+            _zero_defense_player("Chau Smith-Wade", "CB", "CAR", def_tackles=3),
+            _zero_defense_player("Princely Umanmielen", "REDG", "CAR", def_tackles=2, sacks=0.5),
+            _zero_defense_player("Trevin Wallace", "WILL", "CAR", def_tackles=3),
+            _zero_defense_player("Tershawn Wharton", "DT", "CAR", def_tackles=4, def_forced_fumbles=1),
+        ],
+        line={"yards": 518, "pass_yards": 319, "rush_yards": 119, "turnovers": 0, "takeaways": 1, "sacks": 1.0},
+    )
+    atl = _team(
+        "Falcons", "Atlanta", "ATL", home=True, record_before="1-0", record_after="2-0",
+        coach="Kevin Stefanski",
+        players=[
+            _zero_offense_player("Zachariah Branch", "WR", "ATL", receptions=3, rec_yards=26, yards=26),
+            _zero_offense_player("Dylan Drummond", "WR", "ATL", receptions=3, rec_yards=41, yards=41),
+            _zero_offense_player("Austin Hooper", "TE", "ATL", receptions=1, rec_yards=51, rec_tds=1,
+                                 yards=51, touchdowns=1),
+            _zero_offense_player("Drake London", "WR", "ATL", rush_attempts=5, rush_yards=9,
+                                 receptions=7, rec_yards=47, yards=56),
+            _zero_offense_player("Kyle Pitts Sr", "TE", "ATL", receptions=3, rec_yards=59, yards=59),
+            _zero_offense_player("Brian Robinson Jr", "HB", "ATL", rush_attempts=4, rush_yards=17, yards=17),
+            _zero_offense_player("Bijan Robinson", "HB", "ATL", rush_attempts=11, rush_yards=83, rush_tds=1,
+                                 receptions=2, rec_yards=28, rec_tds=1, yards=111, touchdowns=2),
+            _zero_offense_player("Tua Tagovailoa", "QB", "ATL", pass_yards=297, pass_tds=3, interceptions=1,
+                                 rush_attempts=2, rush_yards=3, fumbles=1, yards=300, touchdowns=3),
+            _zero_offense_player("Olamide Zaccheaus", "WR", "ATL", rush_attempts=1, rush_yards=1,
+                                 receptions=3, rec_yards=45, rec_tds=1, yards=46, touchdowns=1),
+            _zero_defense_player("Troy Andersen", "MIKE", "ATL", def_tackles=1, def_forced_fumbles=1),
+            _zero_defense_player("Jessie Bates III", "FS", "ATL", def_tackles=2),
+            _zero_defense_player("JD Bertrand", "SAM", "ATL", def_tackles=2),
+            _zero_defense_player("Billy Bowman Jr", "CB", "ATL", def_tackles=4),
+            _zero_defense_player("Sydney Brown", "SS", "ATL", def_tackles=3),
+            _zero_defense_player("Kendal Daniels", "WILL", "ATL", def_tackles=3),
+            _zero_defense_player("Divine Deablo", "MIKE", "ATL", def_tackles=6),
+            _zero_defense_player("Samson Ebukam", "REDG", "ATL", def_tackles=5, sacks=0.5),
+            _zero_defense_player("Nick Folk", "K", "ATL", kick_fgm=2, kick_fga=2, kick_xpm=4, kick_xpa=4),
+            _zero_defense_player("Da'Shawn Hand", "DT", "ATL", def_tackles=3),
+            _zero_defense_player("Christian Harris", "WILL", "ATL", def_tackles=10, sacks=0.5),
+            _zero_defense_player("Zach Harrison", "DT", "ATL", def_tackles=3, sacks=1.0),
+            _zero_defense_player("Mike Hughes", "CB", "ATL", def_tackles=2),
+            _zero_defense_player("James Pearce Jr", "REDG", "ATL", def_tackles=1),
+            _zero_defense_player("Clark Phillips III", "CB", "ATL", def_tackles=1),
+            _zero_defense_player("Maason Smith", "DT", "ATL", def_tackles=3),
+            _zero_defense_player("A.J. Terrell Jr", "CB", "ATL", def_tackles=7),
+            _zero_defense_player("Avieon Terrell", "CB", "ATL", def_tackles=5, def_tfl=1),
+            _zero_defense_player("Cameron Thomas", "LEDG", "ATL", def_tackles=2),
+            _zero_defense_player("Bralen Trice", "REDG", "ATL", def_tackles=3, sacks=1.0, def_tfl=1),
+            _zero_defense_player("Jalon Walker", "LEDG", "ATL", def_tackles=1),
+            _zero_defense_player("Xavier Watts", "SS", "ATL", def_tackles=6),
+        ],
+        line={"yards": 449, "pass_yards": 297, "rush_yards": 113, "turnovers": 1, "takeaways": 0, "sacks": 3.0},
+    )
+    teams = [car, atl]
+    final = {"home": 34, "away": 15}
+    numbers = _numbers(teams, final) + [
+        ["points", "CAR", 15], ["points", "ATL", 34],
+        ["points_allowed", "CAR", 34], ["points_allowed", "ATL", 15],
+        ["margin", "CAR", 19], ["margin", "ATL", 19],
+    ]
+    return {
+        "game": {
+            "week": 2,
+            "home": {"abbr": "ATL", "name": "Falcons", "city": "Atlanta"},
+            "away": {"abbr": "CAR", "name": "Panthers", "city": "Carolina"},
+            "final": final,
+            "quarter_scores": {"CAR": [6, 3, 6, 0, 0], "ATL": [7, 3, 14, 10, 0]},
+        },
+        "teams": teams,
+        "numbers": numbers,
+        "names": _names(teams),
+        "league": {
+            "other_results": [
+                "DET 27, BUF 31", "MIN 14, CHI 28", "PHI 10, TEN 6", "PIT 27, NE 30",
+                "GB 30, NYJ 22", "CLE 14, TB 41", "NO 9, BAL 23", "CIN 24, HOU 10",
+                "JAX 3, DEN 31", "LV 17, LAC 14", "WAS 12, DAL 9", "SEA 17, AZ 23",
+                "MIA 6, SF 40", "IND 42, KC 0", "NYG 21, LAR 24",
+            ],
+            "top_standings": ["ATL 2-0", "BUF 2-0", "CHI 2-0", "GB 2-0", "IND 2-0"],
+            "playoff_picture": None,
+        },
+        "memory": {"quotes": [mem]} if mem else None,
+    }
+
+
+def test_new1_period_cue_across_intervening_comma_clause():
+    sheet = real_game22_sheet()
+    for good in (
+        "Going into the fourth, after all that, we led 23-9.",
+        "We led 16-9, which felt good, at the half.",
+        "At halftime, and after a long talk, we led 16-9.",
+        "We scored 14 points after halftime.",
+    ):
+        assert press_facts.check_line(good, sheet, "Matt LaFleur") == [], good
+
+    for bad, claim in (
+        ("Going into the fourth, after all that, we led 16-9.", "16-9"),
+        ("We led 23-9, which felt good, at the half.", "23-9"),
+        ("We scored 10 points after halftime.", "10 points"),
+    ):
+        issues = press_facts.check_line(bad, sheet, "Matt LaFleur")
+        assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == claim, bad
+
+
+def test_new2_period_cues_ignore_non_period_nouns():
+    sheet = real_game22_sheet()
+    for bad, spk, claim in (
+        ("After two weeks we lost 16-9.", "Aaron Glenn", "16-9"),
+        ("We lost 16-9 after two turnovers.", "Aaron Glenn", "16-9"),
+        ("We led 7-6 after one series.", "Matt LaFleur", "7-6"),
+    ):
+        issues = press_facts.check_line(bad, sheet, spk)
+        assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == claim, bad
+
+    for good in (
+        "We led 16-9 through two.",
+        "After one quarter we led 7-6.",
+        "We were 1-0 after one week.",
+    ):
+        assert press_facts.check_line(good, sheet, "Matt LaFleur") == [], good
+
+
+def test_new3_the_group_complement_verb_agnostic():
+    sheet = real_game22_sheet()
+    for good in (
+        "I thought the defense responded. They had 1 takeaway.",
+        "I loved how the defense flew around. They had 1 takeaway.",
+        "I thought the offense found a rhythm. They had 118 rushing yards.",
+        "We ran the ball at the defense. They had 128 rushing yards.",
+    ):
+        assert press_facts.check_line(good, sheet, "Matt LaFleur") == [], good
+
+    issues = press_facts.check_line("I thought the defense responded. They had 0 takeaways.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 1
+    issues = press_facts.check_line("We ran the ball at the defense. They had 118 rushing yards.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 128
+
+
+def test_new4_unrostered_memory_subject_rejects_opponents_and_non_names():
+    for mem, claim in (
+        ("Patrick Mahomes threw for 300 yards.", "Like I said last week, we threw for 300 yards."),
+        ("Head Coach had 4 sacks.", "Like I said last week, we had 4 sacks."),
+        ("Arrowhead Stadium had 4 sacks.", "Like I said last week, we had 4 sacks."),
+        ("Our very young secondary group gave up 138 rushing yards.", "Last week I said we had 138 rushing yards."),
+    ):
+        s_bad = _real_car_atl_wk2_sheet(mem)
+        issues = press_facts.check_line(claim, s_bad, "Dave Canales")
+        assert kinds(issues) == ["NUMBER"], mem
+
+    for mem in (
+        "Otis Jones had 4 sacks for us.",
+        "We won 24-17 and Otis Jones had 4 sacks.",
+    ):
+        s_good = _real_car_atl_wk2_sheet(mem)
+        assert press_facts.check_line("Like I said last week, we had 4 sacks.", s_good, "Dave Canales") == [], mem
+        issues = press_facts.check_line("Like I said last week, we had 9 sacks.", s_good, "Dave Canales")
+        assert kinds(issues) == ["NUMBER"], mem
+
+
+def test_new5_active_held_target_overrides_r2_holder_subject():
+    sheet = real_game22_sheet()
+    for good, spk in (
+        ("Our defense held them to 9 points in the first half.", "Matt LaFleur"),
+        ("Our defense held them to 16 points in the first half.", "Aaron Glenn"),
+        ("The defense held them to 0 points in the third quarter.", "Matt LaFleur"),
+    ):
+        assert press_facts.check_line(good, sheet, spk) == [], (spk, good)
+
+    for bad, spk, rec in (
+        ("Our defense held them to 16 points in the first half.", "Matt LaFleur", 9),
+        ("Our defense held them to 0 points in the third quarter.", "Aaron Glenn", 7),
+        ("The defense held them to 7 points in the third quarter.", "Matt LaFleur", 0),
+    ):
+        issues = press_facts.check_line(bad, sheet, spk)
+        assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == rec, (spk, bad)
+
+
+def test_new6_non_period_active_held_target_reads_points_not_points_allowed():
+    sheet = real_game22_sheet()
+    for good, spk in (
+        ("We held them to 22 points.", "Matt LaFleur"),
+        ("Our defense held the Jets to 22 points.", "Matt LaFleur"),
+        ("We held the Jets to 22 points.", "Matt LaFleur"),
+        ("We were held to 22 points.", "Aaron Glenn"),
+    ):
+        assert press_facts.check_line(good, sheet, spk) == [], (spk, good)
+
+    for bad, spk in (
+        ("We held them to 30 points.", "Matt LaFleur"),
+        ("We held the Jets to 30 points.", "Matt LaFleur"),
+        ("We were held to 30 points.", "Aaron Glenn"),
+    ):
+        issues = press_facts.check_line(bad, sheet, spk)
+        assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 22, (spk, bad)
+
+
+def test_new7_off_sheet_team_not_pinned_to_speaker():
+    sheet = _real_game22_with_league_sheet()
+    for good, spk in (
+        ("Chicago got to 2-0 this week.", "Aaron Glenn"),
+        ("Chicago is now 2-0.", "Aaron Glenn"),
+        ("Green Bay, as we knew, got to 2-0.", "Aaron Glenn"),
+        ("Indianapolis got to 2-0 by beating Kansas City 42-0.", "Aaron Glenn"),
+        ("Atlanta is now 2-0 and so is Green Bay.", "Aaron Glenn"),
+        ("Atlanta improved to 2-0.", "Matt LaFleur"),
+    ):
+        assert press_facts.check_line(good, sheet, spk) == [], (spk, good)
+
+    for bad, spk, claim in (
+        ("Atlanta improved to 0-2.", "Aaron Glenn", "0-2"),
+        ("Chicago fell to 0-2.", "Matt LaFleur", "0-2"),
+        ("Chicago started 0-2.", "Aaron Glenn", "0-2"),
+        ("We can get to 0-2.", "Matt LaFleur", "0-2"),
+    ):
+        issues = press_facts.check_line(bad, sheet, spk)
+        assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == claim, (spk, bad)
+
+
+def test_new8_leading_apostrophe_before_digits_does_not_open_quote():
+    for mem in ("Since the '90s we ran for 138 yards.", "Back in '19, we ran for 138 yards."):
+        s_ok = _real_car_atl_wk2_sheet(mem)
+        assert press_facts.check_line("Last week I said we ran for 138 yards.", s_ok, "Dave Canales") == [], mem
+        issues = press_facts.check_line("Last week I said we ran for 145 yards.", s_ok, "Dave Canales")
+        assert kinds(issues) == ["NUMBER"], mem
+
+    s_quoted = _real_car_atl_wk2_sheet('We heard \'em say "we ran for 138 yards" all week.')
+    issues = press_facts.check_line("Last week I said we ran for 138 yards.", s_quoted, "Dave Canales")
+    assert kinds(issues) == ["NUMBER"]
