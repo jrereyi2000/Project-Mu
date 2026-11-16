@@ -17,7 +17,7 @@
 |---|---|---|
 | **P8-08** inbox | **Re-walked and passing on a scratch franchise (2026-11-12 21:52, §2.1); blocked on the live franchise as found (§2.4)** | On `:8011` / `mu_scratch_p808` (`user_teams: ["CAR"]`): the list renders **4 WAITING_JR threads** (1 VISION, 3 CONTRACT), badge **YOUR TEAM**, tab count **4**, a thread opens with its reply options, and **CHI is refused** with `CHI isn't one of your user teams (CAR)` on all four inbox GETs. On the live franchise the earlier pass saw only “The inbox couldn't load (CAR isn't one of your teams in the franchise registry)”: the registry then had `user_teams: []`, which the pre-fix `server/inbox_api.py:84-88` refused for every team. Fixed in `7d8c244f`; §2.2 and §2.3 note two small follow-ups. |
 | **P8-09** presser | **Re-walked and passing on the scratch franchise (2026-11-12 21:56, §3.1); blocked on the live franchise as found (§3.6)** | `:8011` with one approved cast: the podium block and **Go to the podium** render at 900 and 1440; start → pick → answer → review → edit (PUT 200, `SAVED`) → approve → published, with the history-links block. `No comment` and `That's all, thanks` rendered but were not pressable — the cast's single drafted round ran out after the first answer (§3.4). Cost: 12 press calls / 27,980 in / 1,396 out in the scratch DB. |
-| **P8-10** Trade Machine + League Talks | **Partial** — package built; transcript read on scratch data; 409 not hit | Trade Machine walked: 95 players + next-3-drafts picks per side, ticking a player and a pick updates both “You send / You receive” counters and enables **Evaluate trade** / **Talk to their GM**. Neither was clicked (both POST). League Talks on the **live** DB is the correct empty state (`{"talks":[]}`). The transcript view was exercised for real against `madden_tune_p2h` (5 published CPU talks) through a second read-only API: 5 rows, `<details>` opens to turns with posture badges, asset lines, quotes and a FINAL DEAL block, no overflow at 1440 or 900. |
+| **P8-10** Trade Machine + League Talks | **Completed 2026-11-12 in §9.7** (the 409 exercised on its own scratch copy); both of its findings are fixed — see §13 | Trade Machine walked: 95 players + next-3-drafts picks per side, ticking a player and a pick updates both “You send / You receive” counters and enables **Evaluate trade** / **Talk to their GM**. Neither was clicked (both POST). League Talks on the **live** DB is the correct empty state (`{"talks":[]}`). The transcript view was exercised for real against `madden_tune_p2h` (5 published CPU talks) through a second read-only API: 5 rows, `<details>` opens to turns with posture badges, asset lines, quotes and a FINAL DEAL block, no overflow at 1440 or 900. |
 | **P8-11** Command Center sweep | **Swept; defects found, none fixed (no code fixes in this lane)** | All 11 modules at 2560×1440, 1920×1080, 1440×900 and 900×900; all 11 tab links navigate and set `aria-current`; the team picker persists and falls back correctly. Two real layout defects (F1, F2 below), two legibility observations. |
 
 ---
@@ -178,17 +178,19 @@ widths. The write half ran **once** (the scratch DB may only be spent once: the 
 (`gemini-3.8-flash`) — the 3 calls of the approved cast plus **9** for this walk (the picked question, the answer round,
 and the approve's reporter verdicts). Conference 1 reads `calls = 12`; nothing was spent anywhere else.
 
-**3.2 Observation (LOW).** The approve notice (`Mu_Network/src/components/franchise/PressConferencePanel.tsx:547-549`)
-prints one sentence for two independent flags: with `effects_started: true` and `wakeup_started: false` it still says
-"the reporters' verdicts **and the beat writers' wakeup** are running". Here it said that while no wakeup was running
-(the fixture's server has `NEWSROOM_AUTO_LOCAL_WAKEUP=0` — see 3.5). Split it, or name only the flags that are true.
+**3.2 Observation (LOW) — resolved, §13.** The approve notice printed one sentence for two independent flags: with
+`effects_started: true` and `wakeup_started: false` it still said "the reporters' verdicts **and the beat writers'
+wakeup** are running". Here it said that while no wakeup was running (the fixture's server has
+`NEWSROOM_AUTO_LOCAL_WAKEUP=0` — see 3.5). `approveNotice` (`PressConferencePanel.tsx`, M-0979 T2 `fdfb490d`) now names
+only what started, and the two flags are the truth since the server fix in §13 (`server/press_api.py`,
+`_start_close_and_wakeup`).
 
-**3.3 Observation (LOW, design).** Once a presser is `CLOSED`, `podiumReady` is false
-(`GameCenterModule.tsx:277`, `PODIUM_STATUSES` = SCHEDULED/LIVE/REVIEW) and the block leaves the page — measured: after
-`Close` and a reload the Game Center has **zero** `.gc-podium` elements. The transcript and the week's other pressers
-stay readable only while the panel is still open; there is no way back to a published presser from the Command Center.
-That is the behaviour the code comment asks for ("approving a presser must make it disappear"), so this is a note for
-the design, not a defect: a "published pressers" link into `/press/history` would close the gap.
+**3.3 Observation (LOW, design) — closed by `PRESSER_HISTORY_PLAN`, §13.** Once a presser was `CLOSED`,
+`podiumReady` was false (`PODIUM_STATUSES` = SCHEDULED/LIVE/REVIEW) and the block left the page — measured: after
+`Close` and a reload the Game Center had **zero** `.gc-podium` elements, and the transcript stayed readable only while
+the panel was open. The Command Center now keeps a quiet published box with **Read the Week N presser** →
+`#press-<id>` and **All pressers** → `#press` (`presserMode`, `GameCenterModule.tsx:291, :320-338`), and the presser
+page reads `GET /api/press/{id}`, which answers only for a CLOSED row (§13).
 
 **3.4 Not pressable in this fixture — `No comment` and `That's all, thanks`.** Both buttons rendered (see the
 picked-question state: `NO COMMENT · THAT'S ALL, THANKS · ANSWER`, and `THAT'S ALL, THANKS` in the hands state) but
@@ -470,7 +472,8 @@ did not surface for that call); the call's effect was read back instead — `GET
 
 ### 9.4 Findings this walk adds (not fixed here)
 
-1. **The wakeup flag itself is a lie, not just the notice — `server/press_api.py:110`.** `_start_close_and_wakeup`
+1. **The wakeup flag itself is a lie, not just the notice — `server/press_api.py:110`. FIXED 2026-11-16, §13.**
+   `_start_close_and_wakeup`
    returns `True, True` unconditionally, so `wakeup_started` is `true` even when `maybe_start_team_wakeup` refused
    (here: `NEWSROOM_AUTO_LOCAL_WAKEUP=0`; no article, no non-press model row). The frontend fix in M-0979 T2
    (`approveNotice`) can only be right if the server reports the real answer; the fix should thread
@@ -480,7 +483,8 @@ did not surface for that call); the call's effect was read back instead — `GET
    sentence seen was the old one; the **flag** is what no frontend change can fix, and it is still
    `True, True` in `server/press_api.py:110` at `2063143b`.
 2. **T3 reproduced on the current build** (§3.3): a published presser leaves the Command Center, 0 `.gc-podium`
-   after Close and after reload. The design fix is JR's (`PRESSER_HISTORY_PLAN`).
+   after Close and after reload. The design fix is JR's (`PRESSER_HISTORY_PLAN`) — **built 2026-11-12, verified
+   2026-11-16, §13.**
 3. Low, for the record: a continuation round after an answer cost **4** press calls here, with three reporters in the
    room (`llm_usage` 344–347), and `MAX_ROUND_CALLS = 6` (`newsroom/press_room.py:56`) caps one round — so budget 4–6
    calls per extra round, not 1; and the round after a **No comment** is the cheapest way to keep a
@@ -549,7 +553,7 @@ Every request went to `:8012`; nothing to `:8000` or any other host.
   `store.create_thread` before `voice.compose`.
 - **`llm_usage` gained 0 rows** (`343 → 343`, no `source = 'inbox'` row anywhere) — which is finding 1, not a zero
   spend.
-1. **Inbox model calls are never written to `llm_usage`.** `engines/gm_llm.make_llm` returns `GeminiText`, which
+1. **Inbox model calls are never written to `llm_usage`. FIXED in `366ffebc` (2026-11-13), §13.** `engines/gm_llm.make_llm` returns `GeminiText`, which
    counts every call in a `db.llm_usage.UsageMeter` and writes it only from `flush()`; nothing under
    `engines/inbox/` or `server/inbox_api.py` calls `flush()` (or `record()`). Measured: a call was provably issued
    (the budget line above) and no row appeared; the live `madden_mu2026` has **no** `source = 'inbox'` row at all
@@ -558,7 +562,8 @@ Every request went to `:8012`; nothing to `:8000` or any other host.
    (`start` / `reply` / `detail` in `server/inbox_api.py`), or take the `generate_text(..., return_usage=True)` route
    that logs each call. **Acceptance:** one inbox POST and one reply each leave an `llm_usage` row with
    `source = 'inbox'` and the tokens the client reported.
-2. **The GM's opening line is the template on this box because the call misses the 4.0 s budget.** `[inbox] model
+2. **The GM's opening line is the template on this box because the call misses the 4.0 s budget. ANSWERED by JR
+   the same night: 10.0 s (`dc961851`), §13.** `[inbox] model
    past the 4.0s budget` was printed on the real opening reply, so every trade talk here started with *"I'm
    listening…"* rather than the GM's own words. The 4.0 s figure came from P1-09's spike (p50 1.99 s, p95 2.46 s,
    max 2.50 s on a filled CONTRACT prompt). This is what P8-16 is measuring (`p8-16-live-feel`, M-0992) — **handed
@@ -1008,3 +1013,33 @@ $ rm -f /tmp/opencode/p808/franchises.json{,.lock}          -> registry gone
 `inbox_messages` 7, `controlled_personas` 1, `gm_trade_negotiations` 0, `gm_trade_proposals` 0,
 `franchise_pending_moves` 0; `:8000` answers 200; `data/franchises.json` still `user_teams: []`. No save, no PC, no
 Madden.
+
+---
+
+## 13. Later fixes — the findings above that have since been closed (2026-11-16, `builder-24`)
+
+This section is a correction, not a new walk: the measurements above stand as they were taken on 2026-11-12, and
+every row here was re-read against current `main` (`202b6adc`) offline — no browser, no PC, no live database write.
+It exists because §1, §3.2, §3.3, §9.4 and §9.7.1 still read as open defects that no longer are.
+
+| Where it was recorded | Finding | State now, and what closed it |
+|---|---|---|
+| §3.2, §9.4 item 1 | The approve flags are a lie: `_start_close_and_wakeup` returned `True, True` whatever happened | **FIXED `de61ea1c`.** Each flag is set only when its part ran: `effects_started` when `close_effects` returned, `wakeup_started` when `maybe_start_team_wakeup` returned true (a refusal is `false`). `server/press_api.py:93` (`PRESS_EFFECTS_WAIT_S = 10.0`), `:96` (`_EffectsRun`), `:111` (`_start_close_and_wakeup`), `:223` (`approve_press`, which also returns the new `effects_note`). A failure or an unfinished part is named in `effects_note` and logged as `[press] <id>: …` |
+| §3.2 | The approve notice names a wakeup that may not be running | **FIXED earlier, M-0979 T2 `fdfb490d`**: `approveNotice` (`PressConferencePanel.tsx:41`) names only the parts whose flag is true — and since `de61ea1c` the flag is the truth |
+| §3.3, §9.4 item 2 (T3) | A CLOSED presser leaves the Command Center with no way back | **BUILT `fa8ec507` + `986447ec`** (PRESSER_HISTORY_PLAN U1–U4), follow-ups `d550f5b5`, `0b4a0fa9`, `0df4958a`. The box keeps a quiet published case: `presserMode` (`PressView.tsx:20-25`) returns `"read"` only for a `USER` `CLOSED` row, and `GameCenterModule.tsx:291, :321-335` renders **Read the Week N presser** → `#press-<id>` plus **All pressers** → `#press`. The page is read-only: `components/press/api.ts` only ever GETs `GET /api/press/{id}`, and that route 404s unless the row is CLOSED (`server/press_api.py:230-235`) |
+| §9.7.1 finding 1 | Inbox model calls never reach `llm_usage` | **FIXED `366ffebc`**: `_flush_usage` (`server/inbox_api.py:109`) is called in the `finally` of `start` (`:515`), `reply` (`:485`) and the draft route (`:448`); a logging failure is printed and never breaks the request |
+| §9.7.1 finding 2 | The GM's opening line falls back to its template past the 4.0 s budget | **JR raised the budget the same night: `dc961851`**, `INBOX_LLM_BUDGET_S = 10.0` (`engines/inbox/voice.py:45`). The measurement still stands as the reason; whether 10 s is enough is P8-16's walk, not this row's |
+| §9.4 item 1 (the swallow the comment described) | `maybe_start_team_wakeup` needs dict rows or the wakeup never starts | **Already fixed `187ed273` (2026-11-09), before this walk**: `row_factory=dict_row` in `server/press_api.py:134` and `newsroom/press_room.py:2166`; guarded by `tests/test_press_api.py::test_approve_runs_the_beat_wakeup_on_a_dict_cursor` |
+
+**Evidence run for this section (offline, worktree `.local/share/opencode/worktree/404d9f/builder-24-presser`, `202b6adc` + `de61ea1c`):**
+`tests/test_press_api.py` **21 passed** at `de61ea1c` and **7 failed / 14 passed with the parent's
+`server/press_api.py` swapped in** (the six new `EffectsRunTest` cases and `test_approve_reports_effects_and_wakeup`
+— the pre-fix function returns a 2-tuple and a constant `True, True`); `tests/test_press_api.py`,
+`test_press_archive_api.py`, `test_press_wiring.py`, `test_press_history_entry.py`, `test_press_archive_ui.py`,
+`test_press_room.py` **118 passed**; `tests/test_inbox_api.py -k "flush or usage"` **2 passed** (the P8-16 F3
+guards); `tsc --noEmit` and `vite build` clean except the pre-existing `GlobalSearchModal.tsx:106` type error that
+`main` also has.
+
+**Still open, and not this section's to close:** the approve panel does not yet *show* `effects_note` (the notice
+reads from the two flags only); `docs/CLOSE_OUT_CHECKLIST.md` rows P8-09/P8-10 (`:60`, `:61`, `:498`) still describe
+both findings as open — they belong to the docs bookkeeping session that owns that file.

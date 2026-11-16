@@ -3,6 +3,9 @@
 No live database: the DB cursor answers the two reads the GET makes, every press_room lifecycle function is
 patched, and the shapes are checked against Mu_Network/src/types/press.ts (§2.11).
 """
+import contextlib
+import io
+import threading
 import unittest
 from unittest import mock
 
@@ -13,6 +16,7 @@ from newsroom import press_room
 from server import press_api
 
 SEASON, WEEK = 2036, 5
+REAL_THREAD = threading.Thread      # captured before any test patches `threading.Thread` in the module under test
 CAR, ATL = 1, 2
 
 CONF = {"id": 7, "season": SEASON, "week": WEEK, "game_id": 100, "team": "CAR", "opponent": "ATL",
@@ -205,12 +209,15 @@ class LifecycleTest(ApiTest):
     def test_approve_reports_effects_and_wakeup(self):
         self.conf = dict(CLOSED_CONF)
         with mock.patch.object(press_api.press_room, "approve", lambda cur, cid: self.conf), \
-                mock.patch.object(press_api, "_start_close_and_wakeup", lambda cid, team, s, w: (True, True)):
+                mock.patch.object(press_api, "_start_close_and_wakeup",
+                                  lambda cid, team, s, w: (True, False, "beat wakeup: boom")):
             response = self.status("post", "/api/franchise/CAR/press/7/approve", json={})
         self.assertEqual(response.status_code, 200)
         body = response.json()
-        self.assertEqual(set(body), {"conference", "effects_started", "wakeup_started"})
-        self.assertEqual((body["effects_started"], body["wakeup_started"]), (True, True))
+        # P8-09: the two flags are what each background part actually reached, and a failure travels with a reason
+        self.assertEqual(set(body), {"conference", "effects_started", "wakeup_started", "effects_note"})
+        self.assertEqual((body["effects_started"], body["wakeup_started"]), (True, False))
+        self.assertEqual(body["effects_note"], "beat wakeup: boom")
 
     def test_history_returns_closed_conferences(self):
         with mock.patch.object(press_api.press_room, "history_ids", lambda cur, s, w: [7]):
@@ -275,3 +282,128 @@ def test_approve_runs_the_beat_wakeup_on_a_dict_cursor(monkeypatch):
     monkeypatch.setattr(api, "maybe_start_team_wakeup", lambda cur, tid, season: seen.setdefault("woke", tid))
     pa._start_close_and_wakeup(1, {"id": 12}, 2026, 5)
     assert seen["row_factory"] is dict_row and seen.get("woke") == 12 and seen.get("committed")
+
+
+class _SyncThread:                                     # runs the background work inline, so the outcome is ready
+    def __init__(self, target, **kw):
+        self.target = target
+
+    def start(self):
+        self.target()
+
+
+class _FakeConn:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def cursor(self):
+        return self
+
+    def commit(self):
+        self.committed = True
+
+
+class EffectsRunTest(unittest.TestCase):
+    """P8-09: `_start_close_and_wakeup` reports what each part actually reached, never a constant `True, True`.
+
+    Pre-fix the function returned `(True, True)` whatever happened, so `close_effects` raising and the wakeup
+    raising (or refusing) all read as success in `POST .../approve` and in the panel's approve notice.
+    """
+
+    def setUp(self):
+        self.close = mock.patch.object(press_api.press_room, "close_effects", lambda *a, **k: None)
+        self.close.start()
+        self.conn = mock.patch.object(press_api.psycopg, "connect", lambda *a, **k: _FakeConn())
+        self.conn.start()
+        self.thread = mock.patch.object(press_api.threading, "Thread", _SyncThread)
+        self.thread.start()
+        import server.api as api
+        self.api = api
+        self.wake = mock.patch.object(api, "maybe_start_team_wakeup", lambda cur, tid, season: True)
+        self.wake.start()
+        self.addCleanup(mock.patch.stopall)
+
+    def test_success_reports_both_parts(self):
+        effects, wakeup, note = press_api._start_close_and_wakeup(7, {"id": CAR}, SEASON, WEEK)
+        self.assertEqual((effects, wakeup, note), (True, True, None))
+
+    def test_a_refused_wakeup_is_false_without_a_reason(self):
+        """`maybe_start_team_wakeup` returning False is the designed answer (auto-wakeup off, coverage existing,
+        the presser still holding it) — the flag is honest and there is nothing to report as a failure."""
+        self.wake.stop()
+        self.wake = mock.patch.object(self.api, "maybe_start_team_wakeup", lambda cur, tid, season: False)
+        self.wake.start()
+        effects, wakeup, note = press_api._start_close_and_wakeup(7, {"id": CAR}, SEASON, WEEK)
+        self.assertEqual((effects, wakeup, note), (True, False, None))
+
+    def test_failing_close_effects_is_false_with_a_reason_and_a_log_line(self):
+        self.close.stop()
+        self.close = mock.patch.object(press_api.press_room, "close_effects",
+                                       mock.Mock(side_effect=RuntimeError("judgments blew up")))
+        self.close.start()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            effects, wakeup, note = press_api._start_close_and_wakeup(7, {"id": CAR}, SEASON, WEEK)
+        self.assertFalse(effects, "a failed close_effects must not report effects_started")
+        self.assertTrue(wakeup, "the wakeup is an independent part and still runs")
+        self.assertIn("press effects", note)
+        self.assertIn("judgments blew up", note)
+        self.assertIn("[press] 7: press effects", out.getvalue(), "the failure must be in the log too")
+
+    def test_failing_wakeup_is_false_with_a_reason_and_a_log_line(self):
+        self.wake.stop()
+        self.wake = mock.patch.object(self.api, "maybe_start_team_wakeup",
+                                      mock.Mock(side_effect=RuntimeError("no dict cursor")))
+        self.wake.start()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            effects, wakeup, note = press_api._start_close_and_wakeup(7, {"id": CAR}, SEASON, WEEK)
+        self.assertTrue(effects)
+        self.assertFalse(wakeup, "a raising wakeup must not report wakeup_started")
+        self.assertIn("beat wakeup", note)
+        self.assertIn("no dict cursor", note)
+        self.assertIn("[press] 7: beat wakeup", out.getvalue())
+
+    def test_both_failing_names_each_part(self):
+        self.close.stop()
+        self.close = mock.patch.object(press_api.press_room, "close_effects",
+                                       mock.Mock(side_effect=RuntimeError("effects")))
+        self.close.start()
+        self.wake.stop()
+        self.wake = mock.patch.object(self.api, "maybe_start_team_wakeup",
+                                      mock.Mock(side_effect=RuntimeError("wakeup")))
+        self.wake.start()
+        effects, wakeup, note = press_api._start_close_and_wakeup(7, {"id": CAR}, SEASON, WEEK)
+        self.assertEqual((effects, wakeup), (False, False))
+        self.assertIn("press effects", note)
+        self.assertIn("beat wakeup", note)
+
+    def test_a_hung_part_is_reported_as_unfinished_not_as_started(self):
+        """The request must not claim a part it stopped waiting for; the wait is bounded so it can't hang."""
+        created = []
+
+        class RecordingThread:                     # a real thread, recorded so the test can let it finish
+            def __init__(self, target=None, **kw):
+                self.thread = REAL_THREAD(target=target, **kw)
+                created.append(self.thread)
+
+            def start(self):
+                self.thread.start()
+
+        self.thread.stop()
+        self.thread = mock.patch.object(press_api.threading, "Thread", RecordingThread)
+        self.thread.start()
+        gate = threading.Event()
+        self.close.stop()
+        self.close = mock.patch.object(press_api.press_room, "close_effects", lambda *a, **k: gate.wait(5.0))
+        self.close.start()
+        with mock.patch.object(press_api, "PRESS_EFFECTS_WAIT_S", 0.01):
+            effects, wakeup, note = press_api._start_close_and_wakeup(7, {"id": CAR}, SEASON, WEEK)
+        self.assertEqual((effects, wakeup), (False, False))
+        self.assertIn("still running", note)
+        gate.set()                                 # let the worker finish while the fakes are still in place
+        for thread in created:
+            thread.join(5.0)
