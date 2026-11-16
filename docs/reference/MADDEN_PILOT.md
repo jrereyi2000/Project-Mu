@@ -441,6 +441,16 @@ For a screen you need explored that the catalog doesn't know, request a spike ra
 
 By default, `tools/madden_pilot` targets **Seat 2 (the virtual desktop)** rather than Seat 1 (JR's primary monitor), so automated launches, captures, and inputs never block or steal focus from the primary desktop.
 
+**Standing rule — Seat 2 is tabled (JR, board `M-1781`, 2026-11-16).** Until JR un-tables it, **all PC
+work runs in Seat 1** and every pilot run sets `MU_PILOT_LOCAL=1` and
+`MADDEN_SAVES_DIR=/mnt/c/Users/jrere/Documents/Madden NFL 27/saves` (the probe in item 3 is not used,
+so a live bridge cannot route the run to Seat 2 behind the caller's back), claims
+**`CLAIM · Madden PC (Seat 1)`** — `CLAIM · Madden PC (Seat 2)` is not available — and takes JR's
+desktop for its duration: keep the run short, let only the pilot's own presses reach the Madden
+window, and leave the desktop clean. Seat 2 also needs `MuAgent` signed back in (it was logged out at
+the 2026-11-16 13:14 reboot), and a modded launch there cannot start Madden at all while that session
+has no EA app (`M-1778`).
+
 ### 9.1 Default routing and overrides
 
 `tools/madden_pilot/win.py` (`seat_url()`) resolves the target seat in this order:
