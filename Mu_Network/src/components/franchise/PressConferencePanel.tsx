@@ -37,6 +37,10 @@ export function useTeamPresser(teamAbbr: string): [PressResponse | null, () => v
  * independent flags, and the wakeup is held whenever `NEWSROOM_AUTO_LOCAL_WAKEUP` is off, the week already has its
  * `Local Beat` coverage, or the season isn't the current one — so naming both whenever either was true promised a
  * wakeup the server had refused.
+ *
+ * A failed or unfinished part is not described here: the server sends it in `effects_note` (P8-09,
+ * `de61ea1c`) and the panel renders that sentence under the notice, quietly. This function's answer
+ * is unchanged by it.
  */
 export function approveNotice(effectsStarted: boolean, wakeupStarted: boolean): string {
   if (effectsStarted && wakeupStarted) {
@@ -88,6 +92,9 @@ export const PRESS_CSS = `
 .pc-pill.l { color: var(--white); background: var(--red); }
 .pc-pill.t { color: var(--ink); background: var(--gray-100); }
 .pc-tier { padding: 2px 6px; border-radius: 3px; color: var(--white); background: var(--ink); font: 700 var(--fs-10) var(--font-mono); letter-spacing: .05em; text-transform: uppercase; }
+/* The approve response's own note (P8-09, de61ea1c): a quiet warning, not an error — a part of the
+   background work failed or was still running when the server's 10 s wait ran out. */
+.pc-note { margin: 0 0 12px; padding: 8px 12px; color: #55575d; background: #fff4d6; border-left: 3px solid #e0a800; font: 600 var(--fs-10)/1.5 var(--font-mono); }
 .pc-section { margin-bottom: 22px; }
 .pc-section h3, .pc-card h3, .pc-review h3, .pc-links h3 { margin: 0 0 10px; color: var(--text-muted); font: 700 var(--fs-10) var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
 .pc-section h3 span, .pc-card h3 span, .pc-links h3 span { margin-left: 6px; color: var(--gray-300); }
@@ -324,6 +331,10 @@ export default function PressConferencePanel({ teamAbbr, onClose }: { teamAbbr: 
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The approve response's own sentence about a part that failed or outlived the server's wait (P8-09,
+  // `de61ea1c`): `null` on a clean run, so a finished approve shows only the notice above. It is shown
+  // beside the notice, never folded into it — `approveNotice` keeps reading the two flags.
+  const [effectsNote, setEffectsNote] = useState<string | null>(null);
   const [opening, setOpening] = useState("");
   const [answerText, setAnswerText] = useState("");
 
@@ -462,6 +473,7 @@ export default function PressConferencePanel({ teamAbbr, onClose }: { teamAbbr: 
     if (!res) return;
     updateConference(res.conference);
     setNotice(approveNotice(res.effects_started, res.wakeup_started));
+    setEffectsNote(res.effects_note ?? null);
   };
 
   return (
@@ -496,6 +508,7 @@ export default function PressConferencePanel({ teamAbbr, onClose }: { teamAbbr: 
 
         {actionError && <p className="fr-warn" role="alert">{actionError}</p>}
         {notice && <p className="fr-ok" role="status">{notice}</p>}
+        {effectsNote && <p className="pc-note" role="status">{effectsNote}</p>}
         {busy && busy !== "answer" && <p className="fo-basis" role="status">{busyLabel(busy)}</p>}
 
         {state.status !== "ready" && <StateNote state={state} what="the postgame presser" />}

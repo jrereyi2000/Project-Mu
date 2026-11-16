@@ -10,7 +10,7 @@ before this run; nothing had been driven against Madden.
 | Acceptance item | Result | Evidence |
 |---|---|---|
 | `boot-game` on a `CAREER-TUNE-*` clone, `--to pregame` | **PASS** | `data/pilot_runs/2026-11-12_210421_boot-game` |
-| the same with `--to kickoff` | **PASS** after the fix (§3 recheck); failed twice before it | `data/pilot_runs/2026-11-12_234514_boot-game` |
+| the same with `--to kickoff` | **PASS** after the fix (§3 recheck); failed twice before it | `data/pilot_runs/2026-11-13_041352_boot-game` (the current pass, on code that includes the per-screen READY stop), `…_234514_boot-game` (the first pass) |
 | `--managed` on `CAREER-MU2026` | **PASS** | `…_212105_boot-game` |
 | one forced hand-back, read as a usable `handback.json` | **PASS** | `…_211300_boot-game` (postseason clone), `…_211121_boot-game` (interop flake) |
 | stock CLI front door cold-boots Madden | **FAIL — blocking `TypeError`** | `…_210028_boot-game` |
@@ -111,12 +111,21 @@ SETTINGS) is unchanged. **The live leg is still owed** — no PC was used for th
 
 **Re-measured live, same day:** `boot-game --save CAREER-TUNE-BOOT26 --to kickoff` (Mu Base, stock CLI) →
 cold boot → tile → hub 2026 WEEK 1 → GAMEDAY → PLAY SEASON GAME → `GAME_PREGAME_READY` (step 0024, READY's
-fill read) → READY through `confirm_on` → the ~40 s intro (steps 0032–0040, `UNKNOWN`) → **`GAME_KICKOFF_RECEIVE`**,
+fill read) → READY through `confirm_on` → the intro → **`GAME_KICKOFF_RECEIVE`**,
 `status: ok`, `handback: false`, `football_key: none`, 1.83 min (`data/pilot_runs/2026-11-12_234514_boot-game`).
 The scorebug OCR on the final frame reads the 0-0 team line but not the quarter/clock, so `result.json`'s
 `clock` is `null`; the screen is the catalogued receiving kickoff. `quit --franchise TUNE-BOOT26` from that
 kickoff has no route and stops `Stuck` without pressing anything (`…_234915_quit`), so the run is left for JR
 to play from, which is the job's designed end state.
+
+**The kickoff pass to read first is `…_041352` (2026-11-13), not the one above** (audit-cp §4.1): it is the
+only kickoff pass on code that includes `bd0436ac`'s per-screen `unreadable_selection: stop`. Same route —
+`launched: true` with the cold-boot check on `FRANCHISE_LIST`, tile `TUNE-BOOT26`, hub 2026 WEEK 1 = the save's
+week, `GAMEDAY` → `PLAY SEASON GAME`, READY read at step 0024, one Space, then `GAME_KICKOFF_RECEIVE` with
+`handback: false` and `football_key: none`, 2.0 min. The intro ran **~61 s**, measured from the frames
+(`steps/0024_GAME_PREGAME_READY.png` 04:14:51 → `steps/0039_GAME_KICKOFF_RECEIVE.png` 04:15:52; `234514`'s own
+frames give ~58 s, 23:46:05 → 23:47:03). The "~40 s intro" this section used to say was therefore low; §7
+records the allowance `--to kickoff` now waits under.
 
 ## 4. Hand-back: usable
 
@@ -155,10 +164,38 @@ Two cosmetic flaws:
 
 ## 6. Not tested
 
-- The ~40 s intro and the kickoff view: measured on 2026-11-12 after the READY fix — the intro runs
-  unattended and the job stops on `GAME_KICKOFF_RECEIVE` (§3 recheck). The kicking view (`GAME_KICKOFF`) has
-  still not been the landing of a run, because this clone's game opens on the receiving side.
+- The intro and the kickoff view: measured on 2026-11-12 after the READY fix, and again on 2026-11-13 in
+  `…_041352` — ~61 s on that run's frames (§3); the intro runs unattended and the job stops on
+  `GAME_KICKOFF_RECEIVE`. The kicking view (`GAME_KICKOFF`) has still not been the landing of a run, because
+  this clone's game opens on the receiving side.
 - Playing from the hand-over: not part of the acceptance and not attempted; the job's last key is a menu one and
   no football key was pressed in any run (`football_key: none` in both passes).
 - The managed run was driven in place (`--franchise MU2026`, `--no-launch`) after the first attempt flaked during
-  the tile walk; the load path itself is the clone's, verified in the same hour.
+  the tile walk; the load path itself is the clone's, verified in the same hour. **That approach is no longer
+  available:** D29 Q1 (`88922802`) refuses `--franchise` on a `CAREER-MU*` save, so a managed boot loads the
+  franchise from its own tile — §7.
+
+## 7. Current behaviour, and the corrections this record needed (D29, `88922802`)
+
+The runs above are the measurements as they were taken. What the job does now, so a later reader does not read
+this page as the code's current contract:
+
+- **`--timeout` caps the pre-READY chain only.** GAMEDAY → READY spends one budget (`_chain_budget`,
+  `tools/madden_pilot/jobs.py:2222`), every pre-READY wait takes only what is left of it, and no confirm is sent
+  at or after the deadline. The 10 s floor is enforced before anything starts (`jobs.py:3421`).
+- **The post-READY intro has its own fixed allowance**, `BOOT_INTRO_TIMEOUT = 120` (`jobs.py:169`), against the
+  ~87 s READY → kickoff measured live on 2026-11-14 (`jobs.py:3378`) — so the ~61 s measured here sits inside it.
+  `--to kickoff` stops on the first opening-graphics frame once the EA loading wipe clears (an `UNKNOWN` frame,
+  `_wait_opening_graphics`, `jobs.py:3304`) or on `GAME_KICKOFF` / `GAME_KICKOFF_RECEIVE` / `GAME_PLAY_CALL` when
+  visible graphics are skipped (`_KICKOFF_FALLBACK_SCREENS`, `jobs.py:3258`, used at `:3315`).
+- **D29 Q1 refuses `--franchise` on a `CAREER-MU*` save** (`jobs.py:3404-3409`, wording: "`--franchise` cannot
+  be used with a managed save … boot-game must load it from the tile instead"), because a same-week managed save
+  cannot be verified in place. The `--franchise` path is for a `CAREER-TUNE-*` save's own tile only, and the
+  earlier "do not refuse, verify the loaded tile instead" ruling is superseded.
+- **N7–N9: the `franchise` check reports `franchise_verified` and `franchise_missing`** on that in-place path —
+  `true` only when the persisted confirmed tile, the hub header and the save header were all read and agreed, and
+  `franchise_missing` naming any source that could not be read (`boot_game`'s block `jobs.py:3521-3527`, the shared
+  read `_franchise_verification` at `:1687`).
+- **Both kickoff runs record `launched: true`** with the cold-boot check on `FRANCHISE_LIST`, so this page does
+  not call them warm starts (audit-cp §4.1 said they were warm; the run dirs' own `result.json` says otherwise —
+  flagged for the auditor rather than repeated here).

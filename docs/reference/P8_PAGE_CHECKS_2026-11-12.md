@@ -1025,7 +1025,7 @@ It exists because §1, §3.2, §3.3, §9.4 and §9.7.1 still read as open defect
 | Where it was recorded | Finding | State now, and what closed it |
 |---|---|---|
 | §3.2, §9.4 item 1 | The approve flags are a lie: `_start_close_and_wakeup` returned `True, True` whatever happened | **FIXED `de61ea1c`.** Each flag is set only when its part ran: `effects_started` when `close_effects` returned, `wakeup_started` when `maybe_start_team_wakeup` returned true (a refusal is `false`). `server/press_api.py:93` (`PRESS_EFFECTS_WAIT_S = 10.0`), `:96` (`_EffectsRun`), `:111` (`_start_close_and_wakeup`), `:223` (`approve_press`, which also returns the new `effects_note`). A failure or an unfinished part is named in `effects_note` and logged as `[press] <id>: …` |
-| §3.2 | The approve notice names a wakeup that may not be running | **FIXED earlier, M-0979 T2 `fdfb490d`**: `approveNotice` (`PressConferencePanel.tsx:41`) names only the parts whose flag is true — and since `de61ea1c` the flag is the truth |
+| §3.2 | The approve notice names a wakeup that may not be running | **FIXED earlier, M-0979 T2 `fdfb490d`**: `approveNotice` (`PressConferencePanel.tsx:45`) names only the parts whose flag is true — and since `de61ea1c` the flag is the truth |
 | §3.3, §9.4 item 2 (T3) | A CLOSED presser leaves the Command Center with no way back | **BUILT `fa8ec507` + `986447ec`** (PRESSER_HISTORY_PLAN U1–U4), follow-ups `d550f5b5`, `0b4a0fa9`, `0df4958a`. The box keeps a quiet published case: `presserMode` (`PressView.tsx:20-25`) returns `"read"` only for a `USER` `CLOSED` row, and `GameCenterModule.tsx:291, :321-335` renders **Read the Week N presser** → `#press-<id>` plus **All pressers** → `#press`. The page is read-only: `components/press/api.ts` only ever GETs `GET /api/press/{id}`, and that route 404s unless the row is CLOSED (`server/press_api.py:230-235`) |
 | §9.7.1 finding 1 | Inbox model calls never reach `llm_usage` | **FIXED `366ffebc`**: `_flush_usage` (`server/inbox_api.py:109`) is called in the `finally` of `start` (`:515`), `reply` (`:485`) and the draft route (`:448`); a logging failure is printed and never breaks the request |
 | §9.7.1 finding 2 | The GM's opening line falls back to its template past the 4.0 s budget | **JR raised the budget the same night: `dc961851`**, `INBOX_LLM_BUDGET_S = 10.0` (`engines/inbox/voice.py:45`). The measurement still stands as the reason; whether 10 s is enough is P8-16's walk, not this row's |
@@ -1040,6 +1040,8 @@ It exists because §1, §3.2, §3.3, §9.4 and §9.7.1 still read as open defect
 guards); `tsc --noEmit` and `vite build` clean except the pre-existing `GlobalSearchModal.tsx:106` type error that
 `main` also has.
 
-**Still open, and not this section's to close:** the approve panel does not yet *show* `effects_note` (the notice
-reads from the two flags only); `docs/CLOSE_OUT_CHECKLIST.md` rows P8-09/P8-10 (`:60`, `:61`, `:498`) still describe
-both findings as open — they belong to the docs bookkeeping session that owns that file.
+**Closed since this section was written:** the approve panel now *shows* `effects_note` (a quiet `pc-note` line
+under the notice, `PressConferencePanel.tsx:511`, set from `res.effects_note` in `approve` at `:476` — the two
+flags and `approveNotice` are untouched; guards `tests/test_press_panel_note.py`, 3 of them red before the
+change), and `docs/CLOSE_OUT_CHECKLIST.md` rows P8-09/P8-10 (`:60`, `:61`, `:498`) no longer describe these
+findings as open. Nothing in this section is left open for a builder.
