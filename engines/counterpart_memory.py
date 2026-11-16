@@ -343,9 +343,11 @@ def history_sheet_keys(kind, history, sheet):
     is appended to `numbers` as `["last_presser", "number_1", <value>]`, `["last_presser", "number_2", <value>]`,
     … — a unique subject per value, because `press_facts._CheckContext` keys `numbers` by `(stat, subject)`, so a
     single repeated `(stat, subject)` would keep only the last value. The quotes themselves also ride on the sheet
-    as `memory = {"quotes": [text, ...]}`: a bare value is not enough for the checker to know what was remembered,
-    so it reads each quote's own score pairs and `N <stat>` phrases and answers only a claim of that shape, only in
-    a line that points back at the earlier presser, and never a record (audit-cp M-1538 F2).
+    as `memory = {"quotes": [{"text": ..., "week": ...}, ...]}`: a bare value is not enough for the checker to know
+    what was remembered, so it reads each quote's own score pairs and `N <stat>` phrases and answers only a claim
+    of that shape, only in a line that points back at the earlier presser, and never a record (audit-cp M-1538 F2).
+    Each quote keeps its `week` so an explicit numeric callback ("in week N") is not answered by a quote said in
+    another week (D32, JR 2026-11-16).
     """
     out = copy.deepcopy(sheet) if sheet is not None else {}
     if kind == "gm":
@@ -372,7 +374,9 @@ def history_sheet_keys(kind, history, sheet):
         for quote in (history or {}).get("quotes") or []:
             text = str(quote.get("text") or "")
             if text.strip():
-                quotes.append(text)
+                # D32: keep the week the quote was said, so `press_facts` can refuse an explicit "in week N" that
+                # names a different week; a fuzzy phrase ("last week") stays unverified.
+                quotes.append({"text": text, "week": quote.get("week")})
             for name in _quote_names(text, out):
                 if name not in known:
                     known.add(name)
