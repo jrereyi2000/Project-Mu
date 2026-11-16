@@ -561,6 +561,26 @@ def test_quit_game_is_never_confirmable_on_the_pause_menu(tmp_path, notices):
     assert fake.screen == "SUPERSIM_MENU"
 
 
+def test_progression_warning_confirms_only_proceed(tmp_path, notices):
+    # D13 / audit-h LOW-2: the EA offline notice is auto-confirmed on every save class and
+    # PROCEED WITHOUT PROGRESSION is its only confirmed target, so no walk may cancel out of
+    # the franchise load. CANCEL stays in `options` because it is drawn — the highlight check
+    # must still see it — but it is not a confirm, so the entry has one way on.
+    s = CAT["screens"]["PROGRESSION_WARNING"]
+    assert s["confirm_ok"] == ["PROCEED WITHOUT PROGRESSION"]
+    assert "CANCEL" in s["options"]
+    assert [step for steps in s["exits"].values() for step in steps
+            if step[0] == "confirm"] == [["confirm", "PROCEED WITHOUT PROGRESSION"]]
+    fake = FakeMadden("PROGRESSION_WARNING")
+    p = make_pilot(tmp_path, fake)
+    p.look()
+    with pytest.raises(Forbidden):
+        p.confirm_on("PROGRESSION_WARNING", "CANCEL")
+    assert fake.keys == [] and fake.screen == "PROGRESSION_WARNING"
+    p.confirm_on("PROGRESSION_WARNING", "PROCEED WITHOUT PROGRESSION")
+    assert fake.keys == ["space"]
+
+
 def test_the_pause_menu_from_spike_s1_ocr_is_recognised():
     # the exact OCR lines of S-1's pause frame (run/steps/0048_UNKNOWN.json): INSTANT REPLAY and
     # VIEW HIGHLIGHTS did not read, CHALLENGE PLAY read as one word, SUPER SIM as one line

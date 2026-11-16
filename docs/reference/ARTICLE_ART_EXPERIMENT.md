@@ -2,7 +2,8 @@
 
 The A9 experiment from [ART_AND_AUDIO_FEASIBILITY.md](ART_AND_AUDIO_FEASIBILITY.md#a9-cheapest-decisive-experiment-about-1-and-one-hour-no-madden),
 run locally instead of on Flux 2 (Fal) because **no Fal or Replicate key exists** in this
-environment — only `GEMINI_API_KEY`, which this experiment never used. Six hero images and
+environment — only `GEMINI_API_KEY`, which no image generation here used (the one paid call is
+the ~$0.02 `gemini-3.8-flash` vision check recorded in §6). Six hero images and
 twelve mood plates for the **week-3 slotted articles of 2026**, generated on JR's RTX 5070 Ti.
 
 **Look at them here:** `data/reference/article_art/site/index.html` (open in a browser).
@@ -20,7 +21,7 @@ changed.
 |---|---|
 | Model | `stabilityai/stable-diffusion-xl-base-1.0`, fp16, from the local HF cache (offline) |
 | Sampler | DPM-Solver++ (Karras), 34 steps, CFG 7.0, 1024×576 |
-| Money | **$0.** No API call of any kind. ~10 minutes of a 350 W card ≈ **$0.01 of electricity** |
+| Money | **$0 for image generation.** No API call of any kind for the images; the only spend in the experiment is the `gemini-3.8-flash` vision check in §6 (**~$0.02**). ~10 minutes of a 350 W card ≈ **$0.01 of electricity** |
 | GPU time | **271 s** for 54 candidate images (mean 5.0 s; heroes 4.3 s, plates 5.4 s) + ~190 s for the first pass + ~2 min of identity probes = **under 10 minutes of generation** (the experiment's wall clock was ~45 min: the rest was looking at the frames and writing this) |
 | Peak VRAM | **8.84 GiB** (fits beside a game on the 16 GB card; Madden was not running) |
 | Output | 18 chosen images → 18 WebP, **mean 50 KB** (27–80 KB), 0.88 MB total; 36.7 MB of PNG originals kept off the site |
@@ -204,6 +205,10 @@ At that cost it is clearly worth doing weekly *for the articles whose picture is
 | `data/reference/article_art/raw/` | all 54 candidates (`-c1/-c2/-c3`), plus `pass1/` (first pass) |
 | `data/reference/article_art/identity/` | the feathered identity probes and their ArcFace numbers |
 | `data/reference/article_art/site/index.html` | the static preview JR should open |
+| `data/reference/article_art/site/exp2.html` | §9's FLUX.2-klein-4B preview page |
+| `data/reference/article_art/exp2/flux_art.py`, `exp2/flux_edit.py` | §9's generators: text-to-image and edit passes on `FLUX.2-klein-4B` |
+| `data/reference/article_art/exp2/site2.py` | renders `site/exp2.html` |
+| `data/reference/article_art/exp2/run-*.out`, `exp2/log-*.json`, `exp2/flux_smoke.out` | §9's run logs and per-image timings/VRAM records |
 | `data/reference/article_art/site.py` | renders that preview with the newsroom's own tokens |
 
 Everything under `data/reference/article_art/` is git-ignored; the only tracked file is this

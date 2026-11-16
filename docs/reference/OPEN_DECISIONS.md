@@ -1,10 +1,11 @@
 # Open decisions — only JR can make these
 
 **Written 2026-11-12 by `deepseek-v4.1-flash (decide-e)`. Briefs only: nothing built, merged, or applied.**
-Twenty-eight calls across the decision blocks; each is recorded **DECIDED <date> — "your words"** as it is answered.
-D1–D9 are the original nine from the brief; D10–D17 are the newsroom/CLI decisions; D18–D22 are the
-counterpart-memory block; D23–D25 the voice-opener block; D26–D28 the voice-register block. When you answer one on
-the board, this file is edited to say **DECIDED <date> — "your words"**.
+Thirty-two calls across the decision blocks; each is recorded **DECIDED <date> — "your words"** as it is answered.
+D1–D9 are the original nine from the brief; D10–D17 are the pilot, `mod_check`, league-office, P4-07 and
+newsroom-timing decisions; D18–D22 are the counterpart-memory block; D23–D25 the voice-opener block; D26–D28 the
+voice-register block; D29–D32 the P8-12 §6, counterpart-memory F-4, regional-accent and press-facts INF-1 calls.
+When you answer one on the board, this file is edited to say **DECIDED <date> — "your words"**.
 
 **Status after JR's answers (2026-11-13/14/16): all thirty-two decided (D1–D32).** D29–D32 add the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC and press-facts INF-1. The full
@@ -219,11 +220,18 @@ season is provisional until that verdict (`audit-queue`, M-0865).
 is needed — that is what is built.** The **120 s `KICKOFF_MIN_TIMEOUT` floor is unchanged** (M-1417: the measured
 READY → kickoff intro is about 61 s, and `--to kickoff` below 120 s is refused before any look or key); nothing in
 this answer loosens it, and nothing here asks for more slack.
+**SUPERSEDED FOR `--to kickoff` by D29 Q3 (`88922802`) — read that entry with this one.** `--timeout` now caps the
+**pre-READY** stretch (GAMEDAY → `GAME_PREGAME_READY` plus the READY confirm), with a 10 s floor for both `--to`
+targets, and the broadcast intro after READY gets its own fixed `BOOT_INTRO_TIMEOUT = 120` s (`KICKOFF_MIN_TIMEOUT`
+stays only as a historical constant). The whole-chain sentence above still describes the waits before READY; reading
+D10 alone gives the superseded rule.
 **What is left is builder work, not a call:** F6-A (the 90 s GAMEDAY hop retry), F6-B (no press at or after the
 deadline — audit-11 M-1441 F2 still PARTIAL), F6-C (the hand-back names the real screen).
-**Evidence.** `tools/madden_pilot/jobs.py:139-152` (the 61 s measurement in the comment), `:2016`, `:2082-2109`
-(the chain deadline), `:3084-3136` (the refusal); board M-1376, M-1417; audit-11 M-1441.
-**First step.** None. Do not reopen unless JR changes the floor.
+**Evidence.** `tools/madden_pilot/jobs.py:149-153` (the measured intro and `BOOT_INTRO_TIMEOUT`), `:2061-2079`
+(`_chain_budget`), `:2081-2115` (`_budget_stop`/`_chain_spent`), `:3092`/`:3096`
+(`_KICKOFF_FALLBACK_SCREENS`/`_frame_color_stats`), `:3249-3251` (the `--timeout` refusals); board M-1376, M-1417,
+M-1660 (the 87 s intro measurement); audit-11 M-1441; `88922802`.
+**First step.** None. Do not reopen unless JR changes the floor or the intro allowance.
 
 ---
 
@@ -247,7 +255,7 @@ M-1396 Q1, M-1416 §1, M-1767 MED-3.
 ### D12 · `mod_check` — refuse a re-run into the same `--run-dir`?
 **DECIDED 2026-11-13 — "I agree with your recommendation." (JR), confirming board M-1416 §2.**
 Two layers, recorded precisely:
-- **The mod-check pilot-driver job directory** (`watch-game/NN_<target>`, `tools/mod_check/runner.py:1404`) is
+- **The mod-check pilot-driver job directory** (`watch-game/NN_<target>`, `tools/mod_check/runner.py:1418-1421`) is
   **refused** if it already holds a previous job's steps, and **no auto-suffix is picked** for the caller — it names
   the worn directory and tells the caller to pick a fresh `--run-dir`, the same way the pilot does (M-1416 §2, JR
   2026-11-13: "2) Yes refuse").
@@ -255,8 +263,9 @@ Two layers, recorded precisely:
   fresh directory, and same-second allocations are suffixed numerically (`-2`, `-3`…), so two invocations never
   share steps. That is the layer that *may* auto-suffix; the evidence-protection refusal lives only on the inner
   job dir.
-**Evidence.** `tools/mod_check/runner.py:1397-1404` (the worn job-dir refusal), `:446-465` and `--reuse-launch`;
-board M-1396 Q2, M-1416 §2; audit-11 M-1441 (mod_check refusal CLOSED).
+**Evidence.** `tools/mod_check/runner.py:411-420` (`_worn_job_dir`) and `:1418-1421` (the refusal that names the
+worn dir), `:825-829` (`_run_allocation`, the `-2`/`-3` suffix) and `--reuse-launch`; board M-1396 Q2, M-1416 §2;
+audit-11 M-1441 (mod_check refusal CLOSED).
 **First step.** None — the code already matches.
 
 ---
@@ -268,11 +277,12 @@ towards your objectives or cosmetic unlocks … **PROCEED WITHOUT PROGRESSION / 
 every save class (`CAREER-MU*` and `CAREER-TUNE-*` alike). The dialog is **EA's offline-services notice, not Mu's
 progression engine**, so it is always safe to press through; it never changes Mu's tuning.
 **What the code does today and must keep doing:** the screen is catalogued with `PROCEED WITHOUT PROGRESSION` as
-its only confirmed target, the load dialog suggests that confirm, and `_in_game_suggestion` maps the screen to
-`confirm --target "PROCEED WITHOUT PROGRESSION"` (`tools/madden_pilot/jobs.py:1762-1763`,
-`tools/madden_pilot/step_advance.py:855`, `:1822`, `catalog.json:560-572`).
+its only confirmed target (`catalog.json`'s `confirm_ok` names it and nothing else, so the walk refuses `CANCEL`),
+the load dialog suggests that confirm, and `_in_game_suggestion` maps the screen to
+`confirm --target "PROCEED WITHOUT PROGRESSION"` (`tools/madden_pilot/jobs.py:1791-1792`,
+`tools/madden_pilot/step_advance.py:859`, `:1840`, `catalog.json:560-603`).
 **Evidence.** Board M-1413 (the correction to an earlier "stop and hand back" that was wrong on the reasoning),
-M-1416 §3; `catalog.json` `PROGRESSION_WARNING`; `step_advance.py:1822`.
+M-1416 §3; `catalog.json` `PROGRESSION_WARNING`; `step_advance.py:1840`.
 **First step.** None — the code already matches.
 
 ---
@@ -294,7 +304,8 @@ took the title route on a single look, and saved frames taken with a franchise l
 - **Only the live confirmation of the title route on a free PC is owed** — that is a `Madden PC` run, not a
   decision.
 **Evidence.** Board M-1413 §1, M-1441 F1 (the danger), M-1466/M-1491 (`ce711031`), M-1491/audit-h5 (CLOSED);
-`tools/madden_pilot/jobs.py:3708-3709`, `tools/madden_pilot/navigate.py:357-380`.
+`tools/madden_pilot/jobs.py:106` (`BOOT_HOLD_LOOKS`), `:3876` (`_boot_holds`), `:3893` (`_quit_from_title`),
+`:3926` (`_quit_now`); `tools/madden_pilot/navigate.py:471`/`:485` (`confirm_needs`).
 **First step.** None — the route is built, tested and auditor-closed; the live PC check is the only open, owed
 as a run.
 
@@ -304,14 +315,13 @@ as a run.
 **DECIDED 2026-11-13 — "Yes" (JR), confirming board M-1413 §2.**
 M-1365 §7's **fail-soft is a league-wide rule, not scoped to the carousel and hot seats alone**: it covers the
 league office's two active-mode owner-read re-raises too — **log, warn, never abort the cycle**.
-**What is now buildable (not a decision):** `pipeline/league_office_personality.py:618-627` (`cpu_offers`,
-free-agency wave) and `:665-670` (`signings_from_decisions`, signings) each have an `if mode == 'active': raise`
-branch; those two become the same record-and-continue path the other mode already uses. The audit had flagged it
-as "JR's call, don't build" until this answer.
-**Evidence.** Board M-1365 §7, M-1413 §2, audit-cp (NEW-3); `pipeline/league_office_personality.py:618-627`,
-`:665-670`.
-**First step.** A builder replaces the two active-mode `raise`s with the record-and-continue path. (Recorded
-here only; no code touched by this session.)
+**What was buildable (not a decision) — and is now built:** `pipeline/league_office_personality.py:636-670`
+(`cpu_offers`, free-agency wave) and `:677-721` (`signings_from_decisions`, signings) were the two active-mode
+owner-read paths; `611ee3d9` replaced their `if mode == 'active': raise` branches with the same record-and-continue
+path the other mode already uses. The audit had flagged it as "JR's call, don't build" until this answer.
+**Evidence.** Board M-1365 §7, M-1413 §2, audit-cp (NEW-3); `pipeline/league_office_personality.py:636-670`,
+`:677-721`; `611ee3d9`.
+**First step.** None — the fail-soft path landed in `611ee3d9`; nothing is left to build.
 
 ---
 
@@ -335,14 +345,15 @@ settled; the RUN is now under way.** The newsroom §6 acceptance is **one real w
 on the Gemini route, with the press-conference stage INSIDE "a full week"** — the number is a full media+press
 week, not media alone (board M-1413 §3, JR: "7 time a week when free with Gemini, press stage is part of a full
 week"). The recipe `docs/reference/NEWSROOM_PARALLEL_WEEK4_TIMING.md` (rev 2, `1824ac39`) reads exactly that way.
-**Live state (board M-1545/M-1546):** at JR's go ("You can take the PC" / "if not then yes it can be done"),
+**Live state (board M-1545/M-1546, `newsroom-timing`'s pair — a same-numbered `audit-cp`/`debug-vsock-personal`
+pair also exists, so read both by sender):** at JR's go ("You can take the PC" / "if not then yes it can be done"),
 `newsroom-timing` took the `Madden PC`, put **`Mu Base`** back on, simmed `CAREER-MU2026` to **week 4** in place
 (`start_week 3 → end_week 4`, verified by re-read), released the PC (graceful close), and the timed
 `watch_save --once` (Gemini route, default 20/15 workers, freeze on, press child polled) is **running detached
 now** — the measured ingest→freeze and full-week figures are still owed as the report. `Mu Tune` deltas stay in
 their pack (D16).
-**Evidence.** Board M-1413 §3, M-1544 (rev 2), M-1545 (the PC claim), M-1546 (pack switch, sim, run start),
-M-1547 (this session); `docs/reference/NEWSROOM_PARALLEL_WEEK4_TIMING.md:1-80`, §9.
+**Evidence.** Board M-1413 §3, M-1544 (rev 2), M-1545 (the PC claim), M-1546 (pack switch, sim, run start), M-1547
+(this session) — all four `newsroom-timing`'s postings; `docs/reference/NEWSROOM_PARALLEL_WEEK4_TIMING.md:1-80`, §9.
 **First step.** None from JR — the go is given and the run is in flight; the numbers land as `newsroom-timing`'s
 report.
 
@@ -354,11 +365,11 @@ A GM's **pair-memory stops at the current league year** — it does not reach ba
 is the *live* negotiation (what was told/offered in this deal), not a career ledger; walk-aways and leaks already
 span seasons (M-1548 F4), but the **deal facts themselves stay current-season bound**. The plan's Q3 (cross-season
 deal memory) is **not built**, and this ruling keeps it unbuilt.
-**What it unblocks.** `COUNTERPART_MEMORY_PLAN`'s F6 LOW fix, queued behind this: the builder leaves deals
-season-bound and does not extend pair memory to earlier seasons.
-**Evidence.** `data/audit_reports/audit-cp/counterpart-memory-d09c6b8/report.md` Q3 (not built); M-1548 F4
+**What it unblocks.** `COUNTERPART_MEMORY_PLAN`'s **F6** (the cross-season deal-memory finding — F6 is this entry,
+F7 is D19): F6 is **no change**, because the season-bound rule is exactly what the answer keeps.
+**Evidence.** `data/audit_reports/audit-cp/counterpart-memory-d09c6b8/report.md` F6 (plan Q3 not built); M-1548 F4
 (walk-aways/leaks already span seasons); `engines/counterpart_memory.py`.
-**First step.** A builder closes F6 with the season-bound rule as-is.
+**First step.** None — F6 closes as no change; pair memory stays season-bound.
 
 ---
 
@@ -370,12 +381,14 @@ coach is "the best approximation of me" — so it should remember what JR said a
 later pressers, the same way it callbacks to engine-written lines. This is the coach-presser analogue of the GM
 pair-memory; it means the presser's `_coach_memory` (M-1548 F5) is built from **both** engine lines and JR's
 spoken answers, not engine lines alone.
-**What it unblocks.** `COUNTERPART_MEMORY_PLAN` F6 (queued behind it): the builder extends the coach memory source
-to include JR's USER presser words.
-**Evidence.** `data/audit_reports/audit-cp/counterpart-memory-d09c6b8/report.md` Q2; M-1548 F5; the presser
-`_coach_memory` path in `newsroom/press_room.py`.
-**First step.** A builder makes JR's presser words feed the coach memory (a source-flag at minimum), keeping the
-fact-gate semantics the same as engine lines.
+**What it unblocks.** `COUNTERPART_MEMORY_PLAN` **F7** (the finding for a USER-controlled presser — F6 is the
+cross-season case in D18): the coach memory has to keep JR's own quoted answers and must not read a question left
+open when he closed the presser as one he dodged. **`02110a25` closed it**: `coach_press_history` is scoped to
+`status='CLOSED'` (so USER pressers stay in memory, per this answer) and `_dodged_questions` counts only an explicit
+`SUBJECT NO_COMMENT` refusal.
+**Evidence.** `data/audit_reports/audit-cp/counterpart-memory-d09c6b8/report.md` F7; M-1548 F5; `02110a25`
+(`engines/counterpart_memory.py`); the presser `_coach_memory` path in `newsroom/press_room.py`.
+**First step.** None — `02110a25` landed the USER-presser-preserving scope and the narrower dodge rule.
 
 ---
 
@@ -385,10 +398,13 @@ fact-gate semantics the same as engine lines.
 stays on the separate memory-callback path (`_memory_callback`, `memory_scores`/`memory_stats`), where it passes
 only as a callback to an earlier presser, never as a bare present-tense claim. Mixing memory into THE FACTS would
 let a remembered number be laundered as if it were measured tonight.
-**What it unblocks.** `COUNTERPART_MEMORY_PLAN` F6 (queued behind it): the builder keeps the callback path as-is and
-does not add memory numbers to THE FACTS.
-**Evidence.** M-1548 F2; `newsroom/press_facts.py` (`memory_scores`, `memory_stats`, `_memory_callback`).
-**First step.** A builder closes F6 with the callback-only rule unchanged.
+**What it unblocks.** The `THE FACTS` boundary itself, not F6: audit-cp's re-check found `_sheet(state)` still
+merged memory into THE FACTS (`counterpart-d19-02110a2` F-1), and **`44f38bf1` fixed it** — the prompt's THE FACTS block is
+rendered from `_raw_sheet`, while `_sheet` stays the gate's legality view. No number changes path.
+**Evidence.** M-1548 F2; `data/audit_reports/audit-cp/counterpart-d19-02110a2/report.md` F-1; `44f38bf1`
+(`newsroom/press_agents.py:174`, `:724`, `:1030`); `newsroom/press_facts.py` (`memory_scores`, `memory_stats`,
+`_memory_callback`).
+**First step.** None — `44f38bf1` landed the raw-sheet split; the callback-only rule is unchanged.
 
 ---
 
@@ -398,10 +414,10 @@ does not add memory numbers to THE FACTS.
 presser (M-1548 F2's `_memory_callback`), never as a bare present-tense claim. A present-tense "we run for 138
 yards" is checked against **tonight's sheet**, and memory never answers a record. The gate's job is to catch
 invented numbers, so a remembered number must point back at the earlier presser to clear it.
-**What it unblocks.** `COUNTERPART_MEMORY_PLAN` F6 (queued behind it): the builder keeps the callback-only,
-present-tense-conservative rule exactly as built.
+**What it unblocks.** Nothing in code: the gate already behaves as decided (M-1548 F2's rule). Like D18, this entry
+is **no change** — it is not the F6 finding.
 **Evidence.** M-1548 F2; `newsroom/press_facts.py` (`_memory_callback`, `memory_scores`, `memory_stats`).
-**First step.** A builder closes F6 with the rule unchanged.
+**First step.** None — the callback-only, present-tense-conservative rule stays exactly as built.
 
 ---
 
@@ -422,16 +438,16 @@ the per-call budget structure otherwise as-is.
 
 ### D23 · Voice opener Q-A — opener budget 220 or 240?
 **DECIDED 2026-11-13 — "b)" (JR), confirming option (b).**
-**The opener budget is 240 words — what the code already has** (`newsroom/press_agents.py:112`,
-`OPENING_MAX_WORDS = 240`, raised in `d913e999` because openers ran 133–236). The **spec and plan are updated to
-240** to match the code (`PROJECT_SPEC.md:763,:3303`, the plan's Status/§2.2/§9), superseding JR's earlier 220
-ruling. The model overshoots whatever cap it is given (at 220: 224/236; at 240: 249–273), so the constant is set at
-240 and the docs catch up.
+**The opener budget is 240 words — what the code already has** (`newsroom/press_agents.py:114`,
+`OPENING_MAX_WORDS = 240`, raised in `d913e999` because openers ran 133–236; `:112` is `MAX_REPORTER_WORDS = 60`).
+The **spec and plan are updated to 240** to match the code (`PROJECT_SPEC.md:778` for the plan's layout line and
+`:3329` for §7.14's opener budget), superseding JR's earlier 220 ruling. The model overshoots whatever cap it is
+given (at 220: 224/236; at 240: 249–273), so the constant is set at 240 and the docs catch up.
 **What it unblocks.** Voice-opener M-1: a builder pins `OPENING_MAX_WORDS = 240` with a test, and syncs the spec/plan
 rows to it. (Whether to also prompt a few words under the hard cap is a separate tweak, not ruled here.)
 **Evidence.** `data/audit_reports/audit-cp/voice-opener-41aebb7/report.md` §M-1 (the cap-run table);
-`newsroom/press_agents.py:112`.
-**First step.** A builder pins the constant at 240, adds the pinning test, and matches the spec/plan to it.
+`newsroom/press_agents.py:114`.
+**First step.** None — `44f38bf1` pinned the constant at 240 with a test and synced the spec/plan.
 
 ---
 
@@ -440,11 +456,13 @@ rows to it. (Whether to also prompt a few words under the hard cap is a separate
 **Widen the banned-ending rule, and fix the typographic apostrophe.** The coach-presser ending ban catches
 "That's where we're at" / "That's where I stand" and now also **"that's where we're at", "here's where I'm at",
 "that's where I stand"**; and the matcher's char class is fixed so the **curly apostrophe `’` is caught too**, not
-just the straight `'` (`engines/gm_writer.py:23-24` currently misses "That's where I'm at" rendered with `’`).
-**What it unblocks.** Voice-opener M-2/L-1: a builder widens the phrase list, fixes the apostrophe char class, and
-adds the tests.
-**Evidence.** `data/audit_reports/audit-cp/voice-opener-41aebb7/report.md` §Q-B, §L-1; `engines/gm_writer.py:23-24`.
-**First step.** A builder widens the ban phrases and the `['’]` class, with a test for the curly-apostrophe form.
+just the straight `'` (`engines/gm_writer.py:23-24` missed "That's where I'm at" rendered with `’`; **`44f38bf1`
+widened `STYLE_BANNED` at `:25-30` to catch both**).
+**What it unblocks.** Voice-opener M-2/L-1: the wider phrase list, the apostrophe char class and the tests all
+landed in `44f38bf1`.
+**Evidence.** `data/audit_reports/audit-cp/voice-opener-41aebb7/report.md` §Q-B, §L-1; `engines/gm_writer.py:25-30`;
+`44f38bf1`.
+**First step.** None — `44f38bf1` landed the ban phrases, the `['’]` class and the curly-apostrophe test.
 
 ---
 
@@ -453,14 +471,14 @@ adds the tests.
 **No — the fallback cuts to the last WHOLE sentence that fits, never mid-sentence.** When the model's opener is
 over budget and the retry also overshoots, the cut lands on a completed sentence, accepting **slightly under** the
 word cap rather than a clean break that stops mid-thought. `_passing_sentences → _trim_words`
-(`newsroom/press_agents.py:1049, :516-518`) is changed to keep whole sentences until the next one would exceed the
-budget; ANSWER/CLOSING fallbacks (which cut at 120) follow the same rule. The audit's repro ("…We stayed together
-when it got") is fixed — it must end with ".".
-**What it unblocks.** Voice-opener M-2: a builder cuts to the last whole sentence, with the audit's 15-sentence
-× 18-word test (limit 240 → 13 sentences, 234 words, ends with ".").
+(`newsroom/press_agents.py:1117` → `:552`) keeps whole sentences until the next one would exceed the
+budget; ANSWER/CLOSING fallbacks (which cut at 120) follow the same rule. **`44f38bf1` landed it.** The audit's
+repro ("…We stayed together when it got") is fixed — it must end with ".".
+**What it unblocks.** Voice-opener M-2: the whole-sentence cut and the audit's 15-sentence
+× 18-word test (limit 240 → 13 sentences, 234 words, ends with ".") are in `44f38bf1`'s tests.
 **Evidence.** `data/audit_reports/audit-cp/voice-opener-41aebb7/report.md` §M-2 (the mid-sentence repro);
-`newsroom/press_agents.py:1049, :516-518`.
-**First step.** A builder switches the trim to whole sentences and adds the sentence-boundary test.
+`newsroom/press_agents.py:1117, :552`; `44f38bf1`.
+**First step.** None — `44f38bf1` switched the trim to whole sentences with the sentence-boundary test.
 
 ---
 
@@ -472,7 +490,7 @@ means the coach's own team. The gate's `_speaker_team()` is the resolver for a c
 **What it unblocks.** Voice-register F2 (a builder item): the builder fixes the record path so a cue-less claim
 checks the speaker's team via `_speaker_team()`.
 **Evidence.** `data/audit_reports/audit-cp/voice-register-874046b/report.md` §F2 (the opponent-record regression),
-`:1035`; `newsroom/press_facts.py:1035`.
+`:1035`; `newsroom/press_facts.py:1407` (`_speaker_team`; `team_hit` is at `:1118`).
 **First step.** A builder makes a cue-less record resolve to the speaker's team and adds the F2 tests on real
 `sheet_22.json`.
 
@@ -499,13 +517,16 @@ correction; no builder item remains.
 ### D28 · Voice register Q-F — should the coach prompt carry `SPOKEN_RULE`?
 **DECIDED 2026-11-14 — "A for 9 and 10" (JR), confirming option (a).**
 **Yes — wire `SPOKEN_RULE` into the coach prompt's rule section so the coach actually follows the spoken-style
-rule.** The variable is written today (`newsroom/press_facts.py:1068`) but never read by the model; since it is
-exactly the how-the-coach-speaks rule the voice-register block is about, the prompt is made to act on it rather than
-leave it dead weight.
-**What it unblocks.** Voice-register L-3 (a builder item): the builder puts `SPOKEN_RULE` into the prompt's rules so
-the coach obeys the spoken-style rule.
-**Evidence.** `data/audit_reports/audit-cp/voice-register-874046b/report.md` §L-3; `newsroom/press_facts.py:1068`.
-**First step.** A builder includes `SPOKEN_RULE` in the prompt's rule section and adds a probe test.
+rule.** `SPOKEN_RULE` is defined in `engines/spoken.py:17` and was already read by the GM writer
+(`engines/gm_writer.py:119`) and the inbox voice (`engines/inbox/voice.py:311`); the real gap was the presser's
+coach prompt. **`44f38bf1` wired it**: `newsroom/press_agents.py:100` imports it and `:1034` puts it in `RULES`, so
+the coach now obeys the same spoken-style rule as the other two writers.
+**What it unblocks.** Voice-register L-3: closed by `44f38bf1`.
+**Evidence.** `data/audit_reports/audit-cp/voice-register-874046b/report.md` `Q3` (under "Design questions for JR",
+`:43`); `engines/spoken.py:17`; `newsroom/press_agents.py:100, :1034`; `44f38bf1`. The
+`newsroom/press_facts.py:1068` and "`§L-3`" citations this entry used to carry named the wrong file and a section the
+report does not have — `press_facts.py` has no `SPOKEN_RULE` in it at all.
+**First step.** None — implemented in `44f38bf1`.
 
 ---
 
@@ -519,9 +540,11 @@ the coach obeys the spoken-style rule.
   start." `boot-game` stops as the opening graphics begin, not on the return play-call with a running clock.
   Verify on the PC, since the frame is only observable there.
 - **Q3 (F6) — what does `--timeout` cover?** JR: "take your recommendation" — `--timeout` caps the pre-READY
-  part only; the broadcast intro gets its own fixed allowance (120 s, against the measured 87 s intro).
+  part only; the broadcast intro gets its own fixed allowance (120 s, against the measured 87 s intro). **D10 above
+  is annotated accordingly: its whole-chain sentence is superseded for `--to kickoff` by this answer.**
 **What it unblocks.** A pilot builder closes F3's refusal, F7c's stop point and F6's timeout split, with tests.
-**Evidence.** `data/audit_reports/audit-cp/p812-boot-game/audit-p812-boot-game.md` §6; board M-1711/M-1713.
+**Evidence.** `data/audit_reports/audit-cp/p812-boot-game/audit-p812-boot-game.md` §6; board M-1660 (the 87 s
+READY → kickoff intro), M-1717 (JR's answer, relayed by `orchestrator-4`); `88922802`.
 
 ---
 
@@ -533,7 +556,7 @@ memory that should just be recorded as off-the-record."
 it as an on-record answer. D20(b) still stands: a remembered number does not join THE FACTS.
 **What it unblocks.** A builder adds the flag in `counterpart_memory.py` (the quote path around `:276-281`), the
 memory renderer, and a test that an off-record answer is present, labelled, and absent from THE FACTS.
-**Evidence.** `data/audit_reports/audit-cp/counterpart-d19-02110a2/report.md` F-4; board M-1703/M-1713.
+**Evidence.** `data/audit_reports/audit-cp/counterpart-d19-02110a2/report.md` F-4; board M-1703, M-1717.
 
 ---
 
@@ -547,8 +570,9 @@ the rest of the Colab path (2026-11-13), so the spike and training are re-planne
 16 GB) before any run.
 **What it unblocks.** A new accent session rewrites `REGIONAL_ACCENT_POC_PLAN.md` for the local-GPU route, runs the
 single-speaker spike, then the full PoC and the listen page.
-**Evidence.** `docs/not_started/REGIONAL_ACCENT_POC_PLAN.md` §7–§8; `docs/reference/REGIONAL_ACCENT_POC_2026-11-13.md`;
-board M-1592/M-1590/M-1713.
+**Evidence.** `docs/reference/REGIONAL_ACCENT_POC_2026-11-13.md` (the committed decision note); the plan,
+`docs/not_started/REGIONAL_ACCENT_POC_PLAN.md` §7–§8, is **untracked WIP** in the shared working tree until the
+accent session commits it, so a citation to it does not resolve in git; board M-1583, M-1592, M-1717.
 
 ---
 
@@ -568,7 +592,7 @@ and adds a test with negatives.
 
 ---
 
-**Status of the fourteen: all decided (D8–D28).** D29–D32 record JR's 2026-11-14/16 answers to the P8-12 §6
+**Status of the thirty-two: all decided (D1–D32).** D29–D32 record JR's 2026-11-14/16 answers to the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC and press-facts INF-1. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
