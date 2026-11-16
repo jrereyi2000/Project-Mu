@@ -11,6 +11,14 @@ and P8-17 (tonight's close-out), P1-09's budget, P1-11's apply, and the rows the
 (P3-04, P3-08, P4-01, P4-03, P4-04, P5-01, P6-03, P7-00e, P8-04, P8-05, P8-06, P8-06b). Rows still
 carrying 2026-11-12 evidence are **not** re-measured by this pass — they are the checklist's to re-tick, not mine.
 
+**Brought current 2026-11-16 by `deepseek-v4.1-flash (builder-25)`** (docs batch, board M-1789), against `main` at
+`202b6adc`: **P5-13** (it said NOT FOUND and is not — `31a087b0` with `7e4be81e`/`b8ec481f` builds the owner gate,
+so only the shadow measurement is owed), **P8-12** (D29 Q1/Q2/Q3 in `88922802`, the
+`franchise_verified`/`franchise_missing` checks N7–N9, `--timeout`'s pre-READY scope and the Seat 1 rule from board
+M-1781) and **P8-17** (its findings were already on `main`; the row no longer claims a confirmed root cause,
+M-1420's wording). No database, no PC and no test run in this pass beyond the pilot's own offline suite; every
+changed row names the commit or the `file:line` it rests on.
+
 This is an **inventory, not an audit**. Auditing is postponed (JR has no Codex quota, board M-0642) and a
 DeepSeek-routed session never audits. Nothing here is a verdict on whether a thing is *right*.
 
@@ -414,7 +422,7 @@ and merged but not re-checked after later changes.
 | P5-10 | Owner family (5 features) | NOT FOUND |
 | P5-11 | `scout_directors` + `media_voters` | NOT FOUND |
 | P5-12 | Facility personality sensitivities + Q2 refusal | NOT FOUND |
-| P5-13 | Godfather gates, part 2 | NOT FOUND |
+| P5-13 | Godfather gates, part 2 | IMPLEMENTED (built, gated report-only and on `main`, `31a087b0`+`7e4be81e`+`b8ec481f`; the shadow measurement is owed) |
 | P5-14 | Cumulative league | NOT FOUND |
 
 **Evidence**
@@ -428,10 +436,25 @@ and merged but not re-checked after later changes.
   (the switchboard's record-keeping unit) was audited and CLOSED 2026-11-12** (`audit-p5-01a`, M-0817/M-0818) with
   one LOW left open (a database with no `schema_migrations` table tracebacks instead of refusing,
   `personality/features.py:329`).
+- **P5-13** — **IMPLEMENTED, report-only (2026-11-13, `31a087b0`, hardened by `7e4be81e`/`b8ec481f`).** The
+  `DEEP_POCKETS` + `HEADLINE_HUNTER` half is its own gate: `engines/coaching_carousel.py:405` (`godfather_owner_gate`)
+  requires **both** traits of `GODFATHER_TRAITS` (`:402`; one alone blocks and the record names the missing half)
+  plus `GODFATHER_CASH` (`:395`), and `:427` (`godfather_owner_views`) is the cycle's single owner read — inside
+  its own `SAVEPOINT`, never raising, so a malformed profile is a warning rather than a dead cycle. A `2027_02_02`
+  database (applied on `madden_test`/`madden_mu2026` 2026-11-09) can measure the branch with the owner features
+  off, shadowing or active, and the outcome is report-only in `report['godfather']` and the `tree_<season>.json`
+  sidecar: no firing, hire or offer changes. Tests: `tests/test_godfather_gates.py:229-424` (8 owner cases, 17 in
+  the file; `pytest tests/test_godfather_gates.py` on 2026-11-16 = **16 passed, 1 skipped**). **Owed: the
+  shadow-season measurement only** — the shadow season is stopped (JR 2026-11-13), which is why its checklist row
+  moved ☐ → ◐ and not to ☑. The checklist's "needs `2027_02_02` applied" half is satisfied and no code is owed.
 - **P5-02…P5-14** — NOT FOUND: no shadow-season run, no per-feature report, no adjusted/versioned constants.
   `personality.features show` on `madden_mu2026` reports 20 features, 20 `off`, and
   `personality_feature_clearances` has 0 rows. The engines themselves exist (the checklist's §7.2 report columns
-  are engine-level features, off by default), so these are "not started", not "not built". **The report layer they
+  are engine-level features, off by default), so these are "not started", not "not built". **P5-13 is the
+  exception: its gate is built and gated (see above); P5-12's facility sensitivities and F-refusal are built in
+  `free_agency_engine` but inert until the facility grades reach `plan_offers` (the wave-2 P5-12 wiring batch), so
+  P5-12 stays open.**
+  **The report layer they
   will be read through landed 2026-11-13** (`421fbe9d`, `fix-p5-report-findings`: the feature readers over their
   own shadow evidence — audited PARTIAL by `audit-h2`, M-1170, with one MED `F10` in
   `feature_readers_owners.py:438`), so each item now has a report to read; none of them has a season to read yet.
@@ -528,12 +551,12 @@ and merged but not re-checked after later changes.
 | P8-09 | Presser page visual check | PASS (all 8 steps; no-comment / end pressed 2026-11-12) |
 | P8-10 | Trade Machine + League Talks visual check | PASS (all 4 steps; 409 exercised 2026-11-12) |
 | P8-11 | Command Center layout sweep | IMPLEMENTED (closed 2026-11-13; collector exits 0) |
-| P8-12 | Boot straight into the game | PARTIAL (pregame and kickoff both pass live; the build's first audit is owed, and `--park-saves` has F1 HIGH / F2–F3 MED open, M-1164) |
+| P8-12 | Boot straight into the game | PARTIAL (both live legs pass — pregame 2026-11-12, kickoff 2026-11-13; its first full audit is in with every finding fixed (`1f4fc744`, `82df3c4d`, D29 `88922802`) and awaits `audit-c1`; the one live piece owed is D29 Q2's opening-graphics stop, M-1785) |
 | P8-13 | Dynamic presentation mod — production integration | PARTIAL |
 | P8-14 | Mods for playability | PARTIAL |
 | P8-15 | In-game portraits (optional/deferred) | NOT FOUND |
 | P8-16 | Interactivity latency with the live model | PASS (all three surfaces; the inbox trade path re-walked after `366ffebc`, Q3 fixed `2beda8f9`) |
-| P8-17 | Full week's pipeline wall time | PARTIAL (root cause fixed `d1fe9387`; the live timed week is owed) |
+| P8-17 | Full week's pipeline wall time | PARTIAL (the live timed week is done: 22 min 31 s, acceptable, M-1348; its 2 MED + 5 LOW were already on `main` — `47b87452`/`938ec974`, rechecked by `audit-c1`; waits on the auditor's verification recheck, not on new code) |
 
 **Evidence**
 
@@ -603,21 +626,27 @@ and merged but not re-checked after later changes.
   `--selftest` is **17/17**; on the two affected routes the collector exits 0 at 1440 and 900 where `09c9282b^`
   exits 4 with 4 hard rows (checklist P8-11; `audit-h2` audited `09c9282b` CLOSED, M-1163). JR's open question was
   answered 2026-11-13: the **104 rung as the clamp maximum** is what he meant, not a flat 104 px at 1440.
-- **P8-12** — **PARTIAL: both live halves now pass, and the build's first full audit is owed.** The `boot-game`
-  pilot job routes launch → cold boot → the save's own tile → the game-week check → GAMEDAY → PLAY SEASON GAME,
-  stopping on `GAME_PREGAME_READY` (`--to pregame`) or, after READY, on the kickoff (`--to kickoff`); it never
-  kicks, calls a play or snaps, and a timeout or unknown screen writes `handback.json` and exits 2 (guide
-  `docs/reference/MADDEN_PILOT.md` §4–§6; report `P8_12_BOOT_GAME_LIVE_ACCEPTANCE.md`). Live on the real PC:
-  `--to pregame` on `CAREER-TUNE-BOOT26` **and** `--managed` on `CAREER-MU2026` both reached the pregame with
-  `handback: false` (2026-11-12); the stock CLI's cold-boot `TypeError` was closed at `af41950c`, and the unreadable
-  READY stop at `bd0436ac`. **The kickoff half PASSES live 2026-11-13** (`p8-12-kickoff-run`,
-  `data/pilot_runs/2026-11-13_041352_boot-game`): READY read and pressed once, the ~40 s intro, then
-  `GAME_KICKOFF_RECEIVE` with `football_key: none`, `handback: false`. What the checklist still wants is the
-  `boot-game` build's first full auditor pass. **The job's `--park-saves` half is PARTIAL too, a separate open
-  item:** its audit (`7de55102`, M-1164) found **F1 HIGH** (`LIST_WORDS` omits `BACK`, so the sole-tile load
-  never runs on a real `FRANCHISE_LIST` frame and `solo` reports the wrong value) and **F2–F3 MED** (`launch`
-  skips the start-up `recover_park`; the stuck-marker and rollback-filename bugs), plus 3 LOW. **Do not default
-  `--park-saves`** until those are fixed and re-audited.
+- **P8-12** — **PARTIAL: both live legs pass, the first full audit's findings are all fixed, and one live piece (D29
+  Q2) is owed.** The `boot-game` pilot job routes launch → cold boot → the save's own tile → the game-week check →
+  GAMEDAY → PLAY SEASON GAME, stopping on `GAME_PREGAME_READY` (`--to pregame`) or, after READY, as the opening
+  graphics begin (`--to kickoff`, D29 Q2); it never kicks, calls a play or snaps, and a timeout or unknown screen
+  writes `handback.json` and exits 2 (guide `docs/reference/MADDEN_PILOT.md` §4–§6; report
+  `P8_12_BOOT_GAME_LIVE_ACCEPTANCE.md`). Live on the real PC: `--to pregame` on `CAREER-TUNE-BOOT26` **and**
+  `--managed` on `CAREER-MU2026` both reached the pregame with `handback: false` (2026-11-12); the stock CLI's
+  cold-boot `TypeError` was closed at `af41950c`, and the unreadable READY stop at `bd0436ac`. **The kickoff leg
+  PASSES live 2026-11-13** (`p8-12-kickoff-run`, `data/pilot_runs/2026-11-13_041352_boot-game`): READY read and
+  pressed once, the ~61 s intro, then `GAME_KICKOFF_RECEIVE` with `football_key: none`, `handback: false`. **The
+  build's first full audit is in** (2026-11-13, `audit-cp`, `data/audit_reports/audit-cp/p812-boot-game/`: PARTIAL,
+  3 MED, no HIGH) **and its findings are fixed:** F1 (unguarded `run(argv)`) and F4/F5/F7–F9 at `1f4fc744`, F2's
+  re-run evidence at `82df3c4d`, F3 as D29 Q1 and F6 as D29 Q3 (`88922802`), with `franchise_verified` /
+  `franchise_missing` from N7–N9 (`boot_game`'s block `tools/madden_pilot/jobs.py:3348-3355`, the shared read `_franchise_verification` at `:1526`); `--timeout` caps the pre-READY chain and
+  the post-READY intro has its own fixed 120 s (`BOOT_INTRO_TIMEOUT`, `jobs.py:149-152`). `audit-c1` is verifying
+  `88922802`. **Owed: one live `boot-game --to kickoff` run for D29 Q2** — two Seat 1 attempts never saw a Madden
+  window because EA Desktop was stuck critical-offline and had no window of its own (M-1783/M-1785); JR restarted
+  it at 13:54 and a pilot session re-runs the same command. **`--park-saves` is no longer an open item:** the
+  M-1164 findings (F1 HIGH `LIST_WORDS`, F2–F3 MED) were closed at `bd35b65c` and audited CLOSED. **Seat 1:** every
+  run sets `MU_PILOT_LOCAL=1` and claims `CLAIM · Madden PC (Seat 1)` while Seat 2 stays tabled (M-1781,
+  `MADDEN_PILOT.md` §9.1).
 - **P8-13** — **PARTIAL**: the research is in `docs/in_progress/DYNAMIC_PRESENTATION_{HANDOFF,RESEARCH,
   RESOURCE_AUDIT}.md` and `docs/not_started/DYNAMIC_PRESENTATION_MOD_PLAN.md`; no production integration code,
   and the item's "CBS banner layouts / night-package gaps / pack-vs-static" questions are still open there.
@@ -646,20 +675,26 @@ and merged but not re-checked after later changes.
   (`_engine_assets` raises `400 SIDES_MESSAGE` before any negotiation row or turn; `counter_options.consider`
   requires both clubs), with **N1-R1/N1-R2** closed in the same commit (`audit-h2`, M-1165). Q1's phrase half
   (`Q1-F`) and the draft `Send` (`InboxModule.tsx:736`, the client half) stay open; the server's 400 is the guard.
-- **P8-17** — **PARTIAL: the root cause is fixed, the live timed week is owed.** Measured 2026-11-12: after
-  simming 2026 week 1 on the live franchise, `watch_save --once` spent **8 min 10 s** through load + engines +
-  inbox/scouting/archive + league office (272 games, save written, run 1 `WRITTEN`); the media step then went
-  silent for 12 min and was cut off at 21 min 28 s. **`d1fe9387`** fixed the two causes — the step's progress used
-  bare `print()`, block-buffered into the ingest child's log and discarded when the run was killed, and no
-  media-step client had an HTTP timeout. The step now logs `[Newsroom] stage: …` before each stage with a 60 s
-  heartbeat and a run duration, and every media call, connect and lock is bounded (`MU_MEDIA_CALL_TIMEOUT_S` 300 s,
-  `MU_MEDIA_DB_CONNECT_TIMEOUT_S` 30 s, `MU_MEDIA_DB_LOCK_TIMEOUT_S` 120 s). The audit's F6 (the SIGTERM test could
-  not lean on the runner's buffering) closed at **`6b7468d5`** (`audit-h2`, M-1162). The 12 silent minutes are also
-  explained: that week's media slate *did* complete on the old code (14 articles + 15 tweets, 343 `llm_usage`
-  rows), ~4 min after the parent was killed — the ingest child outlived the parent, so its output was discarded,
-  not a hang. **Still owed: the live timed re-run** — `watch_save --once` on the same save with nothing else on
-  the machine; it needs the save at week 3 (a managed sim, JR's call), because `madden_mu2026` and the save are
-  both at week 2.
+- **P8-17** — **PARTIAL: the live timed week is done and acceptable, and the row waits on the auditor's recheck, not
+  on a confirmed root cause.** Measured 2026-11-12: after simming 2026 week 1 on the live franchise,
+  `watch_save --once` spent **8 min 10 s** through load + engines + inbox/scouting/archive + league office (272
+  games, save written, run 1 `WRITTEN`); the media step then went silent for 12 min and was cut off at 21 min 28 s.
+  **`d1fe9387` guarded two ways the silence could have happened** — the step's progress used bare `print()`,
+  block-buffered into the ingest child's log and discarded when the run was killed, and no media-step client had an
+  HTTP timeout — but that commit is hardening, not a diagnosis, so **no root cause is recorded as confirmed**
+  (M-1420's F7 wording; the checklist row now says the same). The step now logs `[Newsroom] stage: …` before each
+  stage with a 60 s heartbeat and a run duration, and every media call, connect and lock is bounded
+  (`MU_MEDIA_CALL_TIMEOUT_S` 300 s, `MU_MEDIA_DB_CONNECT_TIMEOUT_S` 30 s, `MU_MEDIA_DB_LOCK_TIMEOUT_S` 120 s). The
+  audit's F6 (the SIGTERM test could not lean on the runner's buffering) closed at **`6b7468d5`** (`audit-h2`,
+  M-1162); its 2 MED + 5 LOW were already on `main` (`47b87452`, `78ed2136`, `938ec974`, `6b7468d5`), and
+  `fix-p8-17-findings` verified all seven at HEAD `d33e0c84` with the audit's own repros and landed nothing new
+  (M-1420/M-1421). **The live timed week is DONE 2026-11-13** (`p8-17-week3-timed-2`, M-1348): one managed week
+  moved `CAREER-MU2026`/`madden_mu2026` to 2026 week 3, then a detached timed `watch_save --once` ran **1,351 s
+  (22 min 31 s), exit 0** — load 16 s, engines 34 s, league office 46 s (run 2 `WRITTEN`), media 1,250.7 s (93%),
+  freeze 2 s; `news_feed` 29→288, `llm_usage` 343→980; verdict acceptable
+  ([`P8_17_WEEK3_TIMING.md`](P8_17_WEEK3_TIMING.md)). The earlier 12 silent minutes are also explained: that week's
+  media slate *did* complete on the old code (14 articles + 15 tweets, 343 `llm_usage` rows), ~4 min after the
+  parent was killed — the ingest child outlived the parent, so its output was discarded, not a hang.
 
 ---
 
@@ -719,7 +754,7 @@ P8-03 but have no row in this traceability table; and one ("Mid-season head-coac
 | 28 | CPU owner facility-upgrade AI | P1-23 | landed |
 | 29 | Staff-contracts migration not applied | P1-01 / P1-04 | landed |
 | 30 | Staff-contract producer not wired | P1-22 | landed |
-| 31 | Godfather trigger gates | P1-27 / P5-13 | P1-27 landed; P5-13 open |
+| 31 | Godfather trigger gates | P1-27 / P5-13 | P1-27 landed; P5-13 built, report-only (`31a087b0`), shadow measurement owed |
 | 32 | Post-unilateral trade flow re-measure | P1-25 / P3-08 | P3-08 open |
 | 33 | Trade Finder misses rival overpay | — (no gate) | open by design |
 | **—** | **Mid-season head-coach firings** (FOLLOW_UPS, added after the P3-07 audit) | **not mapped** | **open** — Appendix A needs a row 34 |
