@@ -40,7 +40,8 @@ _CLEAR_LOADED_SCREENS = ("FRANCHISE_LIST", "MAIN_MENU", "MAIN_MENU_RAIL", "FRANC
 GAME_HOLD_S = 0.4
 TAP_HOLD_S = 0.08
 OCR_RETRIES = 2
-GAME_STATE_SCREENS = ("GAME_PREGAME_PIVOT", "GAME_PREGAME_READY", "GAME_KICKOFF",
+GAME_STATE_SCREENS = ("GAME_PREGAME_PIVOT", "GAME_PREGAME_PRIMETIME",
+                      "GAME_PREGAME_READY", "GAME_KICKOFF",
                       "GAME_KICKOFF_RECEIVE", "GAME_PLAY_CALL", "PAUSE_MENU", "SUPERSIM_MENU",
                       "SUPERSIM_JUMP_FORWARD",
                       # 2026-11-13 (M-1284 M4): the three screens the steering wiring added are
@@ -48,6 +49,8 @@ GAME_STATE_SCREENS = ("GAME_PREGAME_PIVOT", "GAME_PREGAME_READY", "GAME_KICKOFF"
                       "SIM_LIVE", "PENALTY", "GAME_PLAY_MODES")
 # GAME_PREGAME_PIVOT is the matchup screen a boot enters the game on: its only control is an
 # OCR-less SELECT hint, so a tap there does nothing either (audit-h4 R2/R8, 2026-11-13).
+# GAME_PREGAME_PRIMETIME is the same card on a frame where OCR did not read its BACK footer
+# (M-1801, 2026-11-16), so it needs the same held press.
 
 
 def same_option(one, other):

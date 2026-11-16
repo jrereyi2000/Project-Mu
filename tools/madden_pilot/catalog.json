@@ -339,13 +339,54 @@
       "todo": true
     },
     "GAME_PREGAME_PIVOT": {
-      "note": "Spike S-1: the full-screen pregame pivot card a season game opens on (both team logos, AWAY/HOME, OVR, the two teams' key players, the stadium). Its only control is a SELECT hint at the bottom left that does not OCR as a label, so there is no confirm label: watch-game presses Space once with press('select', _confirm=True), the same allowance the spike's guard needed as allow_space. Anchored on OVR + BACK with every hub word excluded, because a GAMEDAY frame also reads OVR and BACK (S-1's own hub frame). Measured 2026-11-12 (p4-03-ebx, data/pilot_runs/2026-11-12_232400_p403-pregame-back-probe): one Back returns to HUB_GAMEDAY, which is the second half of backing a boot-game hand-over out to the franchise list. Space is the only key that would open the game; this screen is never confirmed by a route that is leaving. 2026-11-13 (M-1340 N2, M-1349): the in-game sim screens are listed AFTER this one and their own footers can also read OVR and BACK, so this anchor excludes their cues - SIM_LIVE's JUMP TO NEXT PLAY/SPEED, the penalty's DECLINE, the play-mode chooser's four PLAY rows, and the front-end music menu's MUSIC/SONGS. No real pivot or kickoff frame carries any of them (24/24 and 12/12 checked in data/audit_reports/audit-cp/wave0-605ae5f/pivot_shadow.main.out). The bare word FLAG is deliberately NOT excluded: the probe overlay's own 'CBS layout flag' line sits on real pivot frames.",
+      "note": "Spike S-1: the full-screen pregame pivot card a season game opens on (both team logos, AWAY/HOME, OVR, the two teams' key players, the stadium). Its only control is a SELECT hint at the bottom left that does not OCR as a label, so there is no confirm label: watch-game presses Space once with press('select', _confirm=True), the same allowance the spike's guard needed as allow_space. Anchored on OVR + BACK with every hub word excluded, because a GAMEDAY frame also reads OVR and BACK (S-1's own hub frame). Measured 2026-11-12 (p4-03-ebx, data/pilot_runs/2026-11-12_232400_p403-pregame-back-probe): one Back returns to HUB_GAMEDAY, which is the second half of backing a boot-game hand-over out to the franchise list. Space is the only key that would open the game; this screen is never confirmed by a route that is leaving. 2026-11-13 (M-1340 N2, M-1349): the in-game sim screens are listed AFTER this one and their own footers can also read OVR and BACK, so this anchor excludes their cues - SIM_LIVE's JUMP TO NEXT PLAY/SPEED, the penalty's DECLINE, the play-mode chooser's four PLAY rows, and the front-end music menu's MUSIC/SONGS. No real pivot or kickoff frame carries any of them (24/24 and 12/12 checked in data/audit_reports/audit-cp/wave0-605ae5f/pivot_shadow.main.out). The bare word FLAG is deliberately NOT excluded: the probe overlay's own 'CBS layout flag' line sits on real pivot frames. 2026-11-16 (M-1801): this anchor needs OCR to read the card's BACK footer, and on the same card Windows OCR sometimes reads neither BACK nor SELECT (the Sunday Night Primetime presentation, data/pilot_runs/2026-11-16_140831_boot-game/steps/0065_UNKNOWN.png); GAME_PREGAME_PRIMETIME below carries exactly those frames with the same unlabelled SELECT.",
       "all": [
         "OVR",
         "BACK"
       ],
       "any": [],
       "none": [
+        "MANAGE ROSTER",
+        "CURRENT FRANCHISES",
+        "ADVANCE WEEK",
+        "PLAY SEASON GAME",
+        "RESUME",
+        "QUIT GAME",
+        "KICKOFF",
+        "READY",
+        "JUMPTONEXTPLAY",
+        "JUMP TO NEXT PLAY",
+        "SPEED",
+        "DECLINE",
+        "PLAY KEY MOMENTS",
+        "PLAY FULL GAME",
+        "PLAY ALL OFFENSE",
+        "PLAY ALL DEFENSE",
+        "MUSIC",
+        "SONGS",
+        "COACH SUGGESTIONS",
+        "CUSTOM PLAY OPTIONS"
+      ],
+      "options": [],
+      "highlight": null,
+      "confirm_ok": [],
+      "exits": {
+        "HUB_GAMEDAY": [
+          [
+            "back",
+            1
+          ]
+        ]
+      }
+    },
+    "GAME_PREGAME_PRIMETIME": {
+      "note": "The SAME pregame presentation card as GAME_PREGAME_PIVOT, catalogued separately for the frames where Windows OCR does not read its BACK footer (M-1801, 2026-11-16). The card is the Sunday Night Primetime presentation: AWAY OVR <n> <TEAM> vs <TEAM> OVR <n>, the SUNDAY NIGHT PRIMETIME plaque, a loading glyph, and SELECT / BACK along the bottom. Neither the plaque nor the footer labels are ordinary text -- on data/pilot_runs/2026-11-16_140831_boot-game/steps/0065_UNKNOWN.png OCR read only the top player ribbons, 'OVR', '85 Lions' and 'PANTHERS 80'; no BACK, no SELECT, no SUNDAY, no PRIMETIME -- so the pivot's OVR + BACK anchor could not match and the run sat on the card for over three minutes with the game loaded. It is listed AFTER GAME_PREGAME_PIVOT so a frame that does read BACK keeps the pivot (and its measured Back exit), and BEFORE TITLE_SCREEN, because on the same card OCR read 'MADDEN' off the plaque logo on 2 of the 38 card frames in the corpus and the title's *MADDEN* wildcard claimed them. The anchor is the same evidence the pivot uses minus BACK: OVR present, BACK absent, and every hub/in-game/exclusion word absent. Measured across 8,870 saved looks in data/pilot_runs (2026-11-16): it fits exactly the 38 primetime-card frames (the 36 that recorded UNKNOWN plus those 2 TITLE_SCREEN false positives) and no other frame; every other OVR frame in the corpus carries one of the `none` words (the hub's player cards read 'MANAGE ROSTER' too). Its only control is the same unlabelled SELECT, pressed with press('select', _confirm=True) exactly as GAME_PREGAME_PIVOT's is; watch-game and boot-game both go through jobs._open_game, so the card is opened, not stopped on. BACK is the card's only other control and it is listed for route completeness, but it is NOT a safe way out: on 2026-11-16 one Back from this card made Madden sim week 4 in memory (hub came back WEEK 5 BYE, L 34-15) and wrote nothing to disk (M-1801), so a run that finds itself here mid-game should close Madden rather than quit.",
+      "all": [
+        "OVR"
+      ],
+      "any": [],
+      "none": [
+        "BACK",
         "MANAGE ROSTER",
         "CURRENT FRANCHISES",
         "ADVANCE WEEK",
@@ -802,9 +843,9 @@
       }
     },
     "DRAFT_HUB": {
-      "note": "Seen 2026-11-10 (P2-02): draft week replaces the GAMEDAY and WEEKLY HUB tabs with a DRAFT tab next to MANAGE ROSTER (JR). It holds the NFL DRAFT logo and one START THE NFL DRAFT button. Project Mu writes the picks into the save first; the pilot opens the draft and then simulates it (JR: 'click Draft and then click Simulate Draft'). Anchored on the draft-week tab row plus the word START: the button's white-on-grey text OCRs as just START (2026-11-10, p2g), and the tab row is the only place DRAFT appears without GAMEDAY or WEEKLY HUB.",
+      "note": "Seen 2026-11-10 (P2-02): draft week replaces the GAMEDAY and WEEKLY HUB tabs with a DRAFT tab next to MANAGE ROSTER (JR). It holds the NFL DRAFT logo and one START THE NFL DRAFT button. Project Mu writes the picks into the save first; the pilot opens the draft and then simulates it (JR: 'click Draft and then click Simulate Draft'). Anchored on the draft-week tab row plus the word START: the button's white-on-grey text OCRs as just START (2026-11-10, p2g), and the tab row is the only place DRAFT appears without GAMEDAY or WEEKLY HUB. The tab-row word is `*ROSTER*` so the highlighted tab's blur cannot drop it (same fix as HUB_WEEKLY, M-1790, 2026-11-16).",
       "all": [
-        "MANAGE ROSTER"
+        "*ROSTER*"
       ],
       "any": [
         "START"
@@ -984,9 +1025,9 @@
       }
     },
     "HUB_GAMEDAY": {
-      "note": "Spike b8, e1: the GAMEDAY tab (MATCHUP). Buttons left to right: [WEEKLY RECAP after a played week], ADVANCE WEEK, PLAY SEASON GAME (order changes between weeks; the highlight is a white border). Space only on ADVANCE WEEK. MATCHUP is NOT a matching word any more (2026-11-10): the News Center ticker says 'matchup' on every hub tab, so a blank Weekly Hub frame matched here, the pilot pressed C to reach HUB_WEEKLY and landed on MANAGE ROSTER instead.",
+      "note": "Spike b8, e1: the GAMEDAY tab (MATCHUP). Buttons left to right: [WEEKLY RECAP after a played week], ADVANCE WEEK, PLAY SEASON GAME (order changes between weeks; the highlight is a white border). Space only on ADVANCE WEEK. MATCHUP is NOT a matching word any more (2026-11-10): the News Center ticker says 'matchup' on every hub tab, so a blank Weekly Hub frame matched here, the pilot pressed C to reach HUB_WEEKLY and landed on MANAGE ROSTER instead. Its tab-row anchor is `*ROSTER*` for the same reason HUB_WEEKLY's is (M-1790, 2026-11-16): the highlighted tab blurs the tab-row word beside it, so the GAMEDAY tab is what a hub eases onto after Z and its anchor must not depend on the full MANAGE ROSTER reading.",
       "all": [
-        "MANAGE ROSTER"
+        "*ROSTER*"
       ],
       "any": [
         "ADVANCE WEEK",
@@ -1099,9 +1140,9 @@
       }
     },
     "HUB_WEEKLY": {
-      "note": "Spike b1, d1: the WEEKLY HUB tab (2026. WEEK 1 / VS BEARS). Its cards (roster decisions included) are optional content, never selected (JR, 2026-10-30); Space on one opens ROSTER_DECISION_PROMPT, so Space is never pressed here. Q = HOLD TO DELEGATE (forbidden until delegation is a deliberate policy). The hub doesn't show the save name. Anchored on the whole tab row 2026-11-10 (P2-01): the highlighted WEEKLY HUB tab reads as nothing in OCR (step 0045 of 2026-11-10_015210_sim-season), so requiring it flipped the loaded hub to UNKNOWN.",
+      "note": "Spike b1, d1: the WEEKLY HUB tab (2026. WEEK 1 / VS BEARS). Its cards (roster decisions included) are optional content, never selected (JR, 2026-10-30); Space on one opens ROSTER_DECISION_PROMPT, so Space is never pressed here. Q = HOLD TO DELEGATE (forbidden until delegation is a deliberate policy). The hub doesn't show the save name. Anchored on the whole tab row 2026-11-10 (P2-01): the highlighted WEEKLY HUB tab reads as nothing in OCR (step 0045 of 2026-11-10_015210_sim-season), so requiring it flipped the loaded hub to UNKNOWN. 2026-11-16 (M-1790, M-1801): the tab-row word must not depend on which tab is highlighted either. With the WEEKLY HUB tab highlighted, Windows OCR reads MANAGE ROSTER as just ROSTER (data/pilot_runs/2026-11-16_140206_quit/steps/0001_UNKNOWN.png: 'GAMEDAY / WEEK / VS LIONS (1-2-0) / ... / ROSTER / COACH CENTRAL / LEAGUE / OPTIONS'), so the old `MANAGE ROSTER` anchor could not match and a loaded hub read UNKNOWN -- quit then spent three runs of 21 looks on a screen it could not classify. The anchor is now the wildcard `*ROSTER*`, which matches ROSTER, MANAGE ROSTER, and the glued MANAGEROSTER the tab row also OCRs, and nothing else: replayed over all 8,870 saved looks in data/pilot_runs it changes exactly the 63 unreadable hub frames to HUB_WEEKLY and no other frame.",
       "all": [
-        "MANAGE ROSTER"
+        "*ROSTER*"
       ],
       "any": [
         "WEEKLY HUB",

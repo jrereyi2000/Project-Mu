@@ -1,0 +1,483 @@
+{
+ "step": 1,
+ "screen": "UNKNOWN",
+ "png": "hub_tab_highlighted_0001.png",
+ "lines": [
+  "GAMEDAY",
+  "WEEK",
+  "VS LIONS (1-2-0)",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "News Center",
+  "UCK",
+  "ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "62/65",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "Elite quarterbacks Josh Allen and Drake Maye battle as the Bills take on the Patriots",
+  "a [C] LCANALES",
+  "SUNDAY",
+  "1:00 PM CT",
+  "PROFILEUUVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    194,
+    23,
+    70,
+    19
+   ],
+   "line": 0
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    320,
+    135,
+    33,
+    15
+   ],
+   "line": 1
+  },
+  {
+   "text": "VS",
+   "box": [
+    281,
+    154,
+    24,
+    22
+   ],
+   "line": 2
+  },
+  {
+   "text": "LIONS",
+   "box": [
+    311,
+    154,
+    54,
+    22
+   ],
+   "line": 2
+  },
+  {
+   "text": "(1-2-0)",
+   "box": [
+    371,
+    151,
+    73,
+    28
+   ],
+   "line": 2
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    176,
+    683,
+    147,
+    37
+   ],
+   "line": 3
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    174,
+    728,
+    161,
+    35
+   ],
+   "line": 4
+  },
+  {
+   "text": "Training",
+   "box": [
+    175,
+    783,
+    66,
+    17
+   ],
+   "line": 5
+  },
+  {
+   "text": "Complete",
+   "box": [
+    247,
+    783,
+    81,
+    17
+   ],
+   "line": 5
+  },
+  {
+   "text": "News",
+   "box": [
+    145,
+    887,
+    87,
+    23
+   ],
+   "line": 6
+  },
+  {
+   "text": "Center",
+   "box": [
+    244,
+    887,
+    98,
+    24
+   ],
+   "line": 6
+  },
+  {
+   "text": "UCK",
+   "box": [
+    426,
+    957,
+    30,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    488,
+    23,
+    55,
+    19
+   ],
+   "line": 8
+  },
+  {
+   "text": "COACH",
+   "box": [
+    583,
+    23,
+    48,
+    19
+   ],
+   "line": 9
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    635,
+    23,
+    65,
+    19
+   ],
+   "line": 9
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    736,
+    23,
+    53,
+    19
+   ],
+   "line": 10
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    824,
+    23,
+    63,
+    19
+   ],
+   "line": 11
+  },
+  {
+   "text": "62/65",
+   "box": [
+    1380,
+    22,
+    47,
+    22
+   ],
+   "line": 12
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    536,
+    687,
+    152,
+    39
+   ],
+   "line": 13
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    535,
+    734,
+    166,
+    36
+   ],
+   "line": 14
+  },
+  {
+   "text": "Training",
+   "box": [
+    535,
+    791,
+    68,
+    18
+   ],
+   "line": 15
+  },
+  {
+   "text": "Complete",
+   "box": [
+    610,
+    791,
+    83,
+    18
+   ],
+   "line": 15
+  },
+  {
+   "text": "Elite",
+   "box": [
+    479,
+    896,
+    35,
+    13
+   ],
+   "line": 16
+  },
+  {
+   "text": "quarterbacks",
+   "box": [
+    520,
+    896,
+    112,
+    17
+   ],
+   "line": 16
+  },
+  {
+   "text": "Josh",
+   "box": [
+    637,
+    896,
+    40,
+    13
+   ],
+   "line": 16
+  },
+  {
+   "text": "Allen",
+   "box": [
+    682,
+    896,
+    40,
+    13
+   ],
+   "line": 16
+  },
+  {
+   "text": "and",
+   "box": [
+    728,
+    896,
+    29,
+    13
+   ],
+   "line": 16
+  },
+  {
+   "text": "Drake",
+   "box": [
+    764,
+    896,
+    48,
+    13
+   ],
+   "line": 16
+  },
+  {
+   "text": "Maye",
+   "box": [
+    818,
+    896,
+    43,
+    17
+   ],
+   "line": 16
+  },
+  {
+   "text": "battle",
+   "box": [
+    867,
+    896,
+    48,
+    13
+   ],
+   "line": 16
+  },
+  {
+   "text": "as",
+   "box": [
+    921,
+    899,
+    18,
+    10
+   ],
+   "line": 16
+  },
+  {
+   "text": "the",
+   "box": [
+    944,
+    896,
+    27,
+    13
+   ],
+   "line": 16
+  },
+  {
+   "text": "Bills",
+   "box": [
+    977,
+    896,
+    31,
+    13
+   ],
+   "line": 16
+  },
+  {
+   "text": "take",
+   "box": [
+    1013,
+    896,
+    36,
+    13
+   ],
+   "line": 16
+  },
+  {
+   "text": "on",
+   "box": [
+    1055,
+    899,
+    19,
+    10
+   ],
+   "line": 16
+  },
+  {
+   "text": "the",
+   "box": [
+    1080,
+    896,
+    27,
+    13
+   ],
+   "line": 16
+  },
+  {
+   "text": "Patriots",
+   "box": [
+    1112,
+    896,
+    67,
+    13
+   ],
+   "line": 16
+  },
+  {
+   "text": "a",
+   "box": [
+    1519,
+    26,
+    17,
+    14
+   ],
+   "line": 17
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1553,
+    23,
+    16,
+    18
+   ],
+   "line": 17
+  },
+  {
+   "text": "LCANALES",
+   "box": [
+    1578,
+    26,
+    73,
+    14
+   ],
+   "line": 17
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1626,
+    881,
+    37,
+    11
+   ],
+   "line": 18
+  },
+  {
+   "text": "1:00",
+   "box": [
+    1593,
+    896,
+    38,
+    23
+   ],
+   "line": 19
+  },
+  {
+   "text": "PM",
+   "box": [
+    1637,
+    896,
+    28,
+    23
+   ],
+   "line": 19
+  },
+  {
+   "text": "CT",
+   "box": [
+    1671,
+    896,
+    23,
+    23
+   ],
+   "line": 19
+  },
+  {
+   "text": "PROFILEUUVAILABLE",
+   "box": [
+    1487,
+    958,
+    142,
+    15
+   ],
+   "line": 20
+  }
+ ],
+ "hash": "7c400070f0f0f8c0",
+ "loaded_franchise": "TUNE-BOOTA",
+ "source": "data/pilot_runs/2026-11-16_140206_quit/steps/0001_UNKNOWN.*"
+}

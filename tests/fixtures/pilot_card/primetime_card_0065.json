@@ -1,0 +1,212 @@
+{
+ "step": 65,
+ "screen": "UNKNOWN",
+ "png": "primetime_card_0065.png",
+ "lines": [
+  "GIBBS BROWN",
+  "X A. HUTCHINSON",
+  "85 Lions",
+  "ov",
+  "D. BROWN",
+  "J. HORN",
+  "MmEK \u2022",
+  "D. LLOYD",
+  "OVR",
+  "PANTHERS 80"
+ ],
+ "words": [
+  {
+   "text": "GIBBS",
+   "box": [
+    153,
+    43,
+    37,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "BROWN",
+   "box": [
+    288,
+    43,
+    48,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "X",
+   "box": [
+    366,
+    44,
+    23,
+    17
+   ],
+   "line": 1
+  },
+  {
+   "text": "A.",
+   "box": [
+    393,
+    43,
+    12,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "HUTCHINSON",
+   "box": [
+    410,
+    43,
+    83,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "85",
+   "box": [
+    134,
+    863,
+    64,
+    64
+   ],
+   "line": 2
+  },
+  {
+   "text": "Lions",
+   "box": [
+    254,
+    830,
+    150,
+    97
+   ],
+   "line": 2
+  },
+  {
+   "text": "ov",
+   "box": [
+    137,
+    830,
+    40,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "D.",
+   "box": [
+    1414,
+    43,
+    12,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "BROWN",
+   "box": [
+    1431,
+    43,
+    47,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "J.",
+   "box": [
+    1536,
+    43,
+    9,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "HORN",
+   "box": [
+    1549,
+    43,
+    35,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "MmEK",
+   "box": [
+    929,
+    705,
+    70,
+    18
+   ],
+   "line": 6
+  },
+  {
+   "text": "\u2022",
+   "box": [
+    1006,
+    707,
+    4,
+    4
+   ],
+   "line": 6
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    43,
+    12,
+    16
+   ],
+   "line": 7
+  },
+  {
+   "text": "LLOYD",
+   "box": [
+    1659,
+    43,
+    38,
+    16
+   ],
+   "line": 7
+  },
+  {
+   "text": "OVR",
+   "box": [
+    1596,
+    830,
+    59,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "PANTHERS",
+   "box": [
+    1269,
+    863,
+    271,
+    64
+   ],
+   "line": 9
+  },
+  {
+   "text": "80",
+   "box": [
+    1590,
+    863,
+    67,
+    64
+   ],
+   "line": 9
+  }
+ ],
+ "hash": "0081e1e17f3f7e1c",
+ "loaded_franchise": "TUNE-BOOTA",
+ "source": "data/pilot_runs/2026-11-16_140831_boot-game/steps/0065_UNKNOWN.*"
+}

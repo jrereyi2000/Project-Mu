@@ -162,6 +162,10 @@ READY_FILE = "ready.json"                 # written immediately before watch-gam
 WATCH_MAX_HOLD = 600                      # --hold-seconds' upper bound (the plan's 1..600)
 KICK_HOLD = 1.5                           # the kickoff is a Space hold, not a tap (JR, S-1)
 PREGAME_TIMEOUT = 90                      # seconds for one pregame press to land
+# The pregame presentation card as its two catalogued readings: GAME_PREGAME_PIVOT when OCR read
+# its BACK footer, GAME_PREGAME_PRIMETIME when it did not (M-1801, 2026-11-16). Same card, same one
+# unlabelled SELECT, so `_open_game` presses it for either.
+PREGAME_SELECT_SCREENS = ("GAME_PREGAME_PIVOT", "GAME_PREGAME_PRIMETIME")
 GAME_INTRO_TIMEOUT = 150                  # the unattended broadcast intro in watch-game
 # Post-READY opening-graphics / intro allowance for `boot-game --to kickoff` (D29 Q3): live on
 # 2026-11-14 measured ~87 s READY -> kickoff, and `--timeout` caps only the pre-READY stretch
@@ -2284,6 +2288,12 @@ def _open_game(pilot, timeout=PREGAME_TIMEOUT, deadline=None):
     label, so its Space is pressed directly; READY, if it comes next, is left to the caller.
     Returns the screen the game opened on (normally GAME_PREGAME_READY).
 
+    The card is two catalogued screens because Windows OCR reads its BACK footer only sometimes
+    (M-1801, 2026-11-16): GAME_PREGAME_PIVOT when BACK is read, GAME_PREGAME_PRIMETIME when it is
+    not. Both are the same presentation card with the same one unlabelled control, so both take
+    the identical SELECT press here — before that, a frame without BACK read UNKNOWN and the run
+    sat on the card until the chain budget ran out.
+
     `deadline` is the chain's one budget (P8-12 F6): each wait takes only what is left of it
     (`_chain_budget`), so `--timeout` caps the whole route instead of every wait separately.
     """
@@ -2305,10 +2315,11 @@ def _open_game(pilot, timeout=PREGAME_TIMEOUT, deadline=None):
     # The cursor keys are harmless; the confirming key is the one that must never cross (F6-B).
     _chain_spent(pilot, deadline, "PLAY SEASON GAME")
     pilot.confirm_on("HUB_GAMEDAY", "PLAY SEASON GAME", wait=2.5)
-    _, screen = wait_known(pilot, ["GAME_PREGAME_PIVOT", "GAME_PREGAME_READY"],
+    _, screen = wait_known(pilot, ["GAME_PREGAME_PIVOT", "GAME_PREGAME_PRIMETIME",
+                                   "GAME_PREGAME_READY"],
                            _chain_budget(pilot, deadline, timeout, "the pregame"), poll=1.0,
                            what="the pregame")
-    if screen == "GAME_PREGAME_PIVOT":
+    if screen in PREGAME_SELECT_SCREENS:
         _chain_spent(pilot, deadline, "the pregame pivot's SELECT")
         pilot.press("select", _confirm=True, wait=2.5)
         _, screen = wait_known(pilot, start_screens,
@@ -3183,6 +3194,9 @@ HANDBACK_FILE = "handback.json"           # boot-game's one ending file (instead
 # key is always a menu one, so every one of these is a state he can play from.
 HANDBACK_NEXT = {
     "GAME_PREGAME_PIVOT": "press Space once to open the readiness screen, then Space on READY",
+    "GAME_PREGAME_PRIMETIME": ("press Space once to open the readiness screen, then Space on READY "
+                               "(do NOT press Back: on this card it sims the game in memory, "
+                               "M-1801)"),
     "GAME_PREGAME_READY": "press Space on READY to start the intro, then kick off yourself",
     "GAME_KICKOFF": "hold Space about 1.5 s to kick off",
     "GAME_KICKOFF_RECEIVE": ("the CPU kicks on its own, but the play clock is running here: pick a "

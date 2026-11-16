@@ -24,7 +24,8 @@ Safety is re-validated on **every** call, not just at start (plan §2.5):
 * the catalog's `never_select` and `forbidden_keys`, `EXIT TO DESKTOP`/`NO` on a quit modal, and
   `PLAY SEASON GAME` outside watch-game mode are refused before any key is sent;
 * `confirm --allow-space` presses Space only on the measured screens whose control has no OCR
-  label (`ALLOW_SPACE_SCREENS`: `GAME_PREGAME_PIVOT` and the `GAME_KICKOFF` hold), never on
+  label (`ALLOW_SPACE_SCREENS`: `GAME_PREGAME_PIVOT`, the `GAME_PREGAME_PRIMETIME` card reading
+  where OCR did not see its BACK footer, and the `GAME_KICKOFF` hold), never on
   `UNKNOWN`, a screen with a named label, a quit guard or a franchise load (Q1 is open, so
   `GAME_PLAY_CALL` is refused);
 * a `stopped` session refuses every action that sends a key, and allows only the no-key
@@ -84,8 +85,10 @@ INPUT_ACTIONS = ("key", "confirm", "goto", "sim-chunk")
 SAFE_WHEN_STOPPED = ("look", "wait", "step-status")
 # The only screens where a word-guarded Space may be pressed without a named label: both are
 # measured screens whose own control does not OCR as a label (plan §2.2). Q1 (the half's last
-# snap on GAME_PLAY_CALL) is open, so that screen is not here.
-ALLOW_SPACE_SCREENS = ("GAME_PREGAME_PIVOT", "GAME_KICKOFF")
+# snap on GAME_PLAY_CALL) is open, so that screen is not here. GAME_PREGAME_PRIMETIME is the pregame
+# presentation card on a frame where OCR read no BACK footer (M-1801, 2026-11-16): the same card as
+# GAME_PREGAME_PIVOT with the same unlabelled SELECT, so it takes the same word-guarded press.
+ALLOW_SPACE_SCREENS = ("GAME_PREGAME_PIVOT", "GAME_PREGAME_PRIMETIME", "GAME_KICKOFF")
 
 KEY_NAMES = frozenset({"up", "down", "left", "right", "z", "c", "escape", "esc",
                        "backspace", "pgup", "pgdn"})
@@ -106,7 +109,8 @@ WEEK_SIM_MODES = ("sim-season", "advance")
 SUPERSIM_MODES = ("watch-game",)
 # Screens that only exist inside a game, and the one that only exists outside it: a `goto` may not
 # cross that line, because the other mode's screen is not what this session's route is for (L6).
-GAME_SCREENS = ("GAME_PREGAME_PIVOT", "GAME_PREGAME_READY", "GAME_KICKOFF", "GAME_KICKOFF_RECEIVE",
+GAME_SCREENS = ("GAME_PREGAME_PIVOT", "GAME_PREGAME_PRIMETIME", "GAME_PREGAME_READY",
+                "GAME_KICKOFF", "GAME_KICKOFF_RECEIVE",
                 "GAME_PLAY_CALL", "GAME_PLAY_MODES", "PAUSE_MENU", "SUPERSIM_MENU",
                 "SUPERSIM_JUMP_FORWARD", "SIM_LIVE", "PENALTY")
 SEASON_SCREENS = ("ADVANCE_MENU",)
@@ -850,6 +854,10 @@ def _next_commands(state, observation):
         out = [f"{base} wait --seconds 5 --until-change", f"{base} look"]
     elif screen == "GAME_PREGAME_PIVOT":
         out = [f'{base} confirm --allow-space --on-words "OVR" "BACK"']
+    elif screen == "GAME_PREGAME_PRIMETIME":
+        # The same card with its BACK footer unread: BACK is not on the frame to name, and it is
+        # the one word that must NOT be asked for (M-1801).
+        out = [f'{base} confirm --allow-space --on-words "OVR"']
     elif screen == "GAME_PREGAME_READY":
         out = [f'{base} confirm --target "READY"']
     elif screen == "GAME_KICKOFF":
@@ -1604,7 +1612,7 @@ def _phase_for(mode, screen, current=None):
     if screen is None:
         return current
     if mode == "watch-game":
-        if screen in ("GAME_PREGAME_PIVOT", "GAME_PREGAME_READY"):
+        if screen in ("GAME_PREGAME_PIVOT", "GAME_PREGAME_PRIMETIME", "GAME_PREGAME_READY"):
             return "PREGAME"
         if screen in ("GAME_KICKOFF", "GAME_KICKOFF_RECEIVE"):
             return "KICKOFF"
@@ -1834,6 +1842,9 @@ def session_status(run_dir):
 NEXT_BY_SCREEN = {
     "GAME_PREGAME_PIVOT": {"action": "confirm", "allow_space": True,
                            "on_words": ["OVR", "BACK"]},
+    # M-1801: the same card whose BACK footer OCR did not read (the primetime presentation).
+    "GAME_PREGAME_PRIMETIME": {"action": "confirm", "allow_space": True,
+                               "on_words": ["OVR"]},
     "GAME_PREGAME_READY": {"action": "confirm", "target": "READY"},
     # MED-3: the dialog a tile load opens next. Proceed is what every measured load confirms
     # (`jobs._load_franchise`); the suggestion never offers CANCEL.
