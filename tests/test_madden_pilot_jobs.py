@@ -767,6 +767,104 @@ def test_wait_window_stops_after_its_budget_with_only_the_manager_open():
     assert pilot.now >= 5
 
 
+# ------------------------------------------------- a manager that exits with no window (M-1783)
+def _manager(*states):
+    """A manager poller that walks `states` and then repeats the last one."""
+    left = list(states)
+
+    def poll():
+        return left.pop(0) if len(left) > 1 else left[0]
+
+    return poll
+
+
+def test_wait_window_hands_back_soon_after_the_manager_exits_with_no_window(tmp_path, monkeypatch):
+    """M-1783: MMC exited at ~13:36 on 2026-11-16 and the run burned ~6.5 of its 10 minutes on a
+    window that could not come — EA Desktop had dropped the launch. Once the manager has been seen
+    running and is then gone, the wait gives it a short grace and stops naming the EA client."""
+    monkeypatch.setenv("MU_EA_LOG_DIR", str(tmp_path / "no-ea-here"))
+    pilot = _WindowPilot([[]])                    # no window at any look
+    with pytest.raises(jobs.Stuck, match="MMC Mod Manager exited .* ago and no 'Madden NFL 27' window"):
+        jobs._wait_window(pilot, 600, manager_running=_manager(True, False), grace=10)
+    assert pilot.now < 60                          # not the 600 s budget
+    assert pilot.now >= 10
+
+
+def test_wait_window_returns_the_window_when_the_manager_exits_after_starting_the_game(
+        tmp_path, monkeypatch):
+    """The ordinary case: MMC applies the pack, exits, and Madden's window arrives inside the grace.
+    That is a launch, not a hand-back."""
+    monkeypatch.setenv("MU_EA_LOG_DIR", str(tmp_path / "no-ea-here"))
+    pilot = _WindowPilot([[], [], [GAME_WINDOW]])
+    assert jobs._wait_window(pilot, 600, manager_running=_manager(True, False, False),
+                             grace=10) == GAME_WINDOW
+
+
+def test_wait_window_keeps_its_budget_while_the_manager_is_still_working(tmp_path, monkeypatch):
+    """A pack switch copies ~4.3 GB, so a running manager keeps the whole --launch-timeout."""
+    monkeypatch.setenv("MU_EA_LOG_DIR", str(tmp_path / "no-ea-here"))
+    pilot = _WindowPilot([[]])
+    with pytest.raises(jobs.Stuck, match="no 'Madden NFL 27' window after 30s"):
+        jobs._wait_window(pilot, 30, manager_running=_manager(True), grace=10)
+    assert pilot.now >= 30
+
+
+def test_wait_window_without_a_manager_poller_is_unchanged():
+    """No manager to watch (Madden already running, or a caller that started nothing): the old wait,
+    exactly as it was, with no early stop."""
+    pilot = _WindowPilot([[]])
+    with pytest.raises(jobs.Stuck, match="no 'Madden NFL 27' window after 12s"):
+        jobs._wait_window(pilot, 12, manager_running=None)
+    assert pilot.now >= 12
+
+
+def test_ea_launch_diagnosis_reads_the_newest_launch_helper_log(tmp_path):
+    """The hand-back says WHY the window never came: EA's own helper log carries the GameLaunch and
+    criticalOffline lines (M-1783), so a few of them travel with the stop."""
+    logs = tmp_path / "Logs"
+    logs.mkdir()
+    old = logs / "EALauncher.log"
+    old.write_text("[old] act GameLaunch but stale\n")
+    new = logs / "EALaunchHelper.log"
+    new.write_text("\n".join([
+        "noise line",
+        'Telemetry Event [dci.prot.info]: act":"GameLaunch","id_list":"16425895"',
+        'Telemetry Event [game.launch.strt]: "authenticated":false,"criticalOffline":true',
+        'rtpLaunchPending = true',
+        "another noise line",
+    ]) + "\n")
+    os.utime(old, (1000, 1000))
+    os.utime(new, (2000, 2000))
+
+    found = jobs.ea_launch_diagnosis(directory=logs)
+    assert found is not None
+    assert found["dir"] == str(logs) and found["file"] == str(new)
+    assert len(found["lines"]) == 3
+    text = " ".join(found["lines"])
+    assert "GameLaunch" in text and "criticalOffline" in text and "rtpLaunchPending" in text
+    assert "noise" not in text
+
+
+def test_ea_launch_diagnosis_is_omitted_when_there_are_no_logs(tmp_path, monkeypatch):
+    """No log directory (or no logs in it) is simply absent: the field never invents one."""
+    monkeypatch.setenv("MU_EA_LOG_DIR", str(tmp_path / "missing"))
+    assert jobs.ea_log_dir() == tmp_path / "missing"
+    assert jobs.ea_launch_diagnosis() is None
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert jobs.ea_launch_diagnosis(directory=empty) is None
+
+
+def test_ea_log_dir_defaults_to_the_saves_folder_s_own_windows_user(tmp_path, monkeypatch):
+    """Without the override the logs are found from the saves path's user, so no operator input."""
+    monkeypatch.delenv("MU_EA_LOG_DIR", raising=False)
+    saves = tmp_path / "Users" / "jrere" / "Documents" / "Madden NFL 27" / "saves"
+    monkeypatch.setenv("MADDEN_SAVES_DIR", str(saves))
+    assert jobs.ea_log_dir() == (tmp_path / "Users" / "jrere" / Path(*jobs.EA_LOG_SUBDIR))
+    monkeypatch.setenv("MADDEN_SAVES_DIR", "/tmp/nowhere/at/all")
+    assert jobs.ea_log_dir() is None
+
+
 @pytest.mark.parametrize("bad", [0, -5, float("nan"), float("inf"), "soon"])
 def test_launch_refuses_an_invalid_timeout_before_starting_anything(tmp_path, notices, bad):
     """F2: nan/inf crashed in patience(); <= 0 started Madden and gave up on its first poll."""
@@ -779,13 +877,26 @@ def test_launch_refuses_an_invalid_timeout_before_starting_anything(tmp_path, no
     assert ran == [] and fake.keys == []
 
 
+@pytest.mark.parametrize("bad", [0, -5, float("nan"), float("inf"), "soon"])
+def test_launch_refuses_an_invalid_launch_grace_before_starting_anything(tmp_path, notices, bad):
+    """The manager-exit grace is a budget like the others (M-1783): nan/inf/<= 0 is refused before
+    the saves folder, the manager or a key is touched."""
+    fake, _ = fake_madden(start="MAIN_MENU")
+    ran = []
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=ran.append,
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      launch_grace=bad, folder=tmp_path)
+    assert out["status"] == "refused" and "--launch-grace" in out["why"], out
+    assert ran == [] and fake.keys == []
+
+
 def test_launch_gives_the_window_and_menu_waits_one_budget(tmp_path, notices, monkeypatch):
     """F2: the two waits used to get a full `timeout` each, so a launch could take 2 × its number."""
     fake, _ = fake_madden(start="MAIN_MENU")
     pilot = make_pilot(tmp_path, fake)
     seen = []
 
-    def wait_window(p, timeout, poll=3.0, deadline=None):
+    def wait_window(p, timeout, poll=3.0, deadline=None, **_kw):
         seen.append(("window", timeout))
         p.sleep(timeout)                       # the window wait spends the whole budget
 
@@ -802,7 +913,7 @@ def test_launch_gives_the_window_and_menu_waits_one_budget(tmp_path, notices, mo
 
 
 def test_cli_launch_passes_its_timeout_to_the_job(tmp_path, notices, monkeypatch):
-    """F4: `launch --timeout` had no test that it reaches jobs.launch."""
+    """F4: `launch --timeout` had no test that it reaches jobs.launch (`--launch-grace` either)."""
     seen = {}
 
     def fake_launch(pilot, **kw):
@@ -810,9 +921,9 @@ def test_cli_launch_passes_its_timeout_to_the_job(tmp_path, notices, monkeypatch
         return {"status": "ok", "pack": kw.get("pack")}
 
     monkeypatch.setattr(jobs, "launch", fake_launch)
-    assert cli.main(["launch", "--timeout", "900", "--dry-run", "--run-dir", str(tmp_path / "l")],
-                    out=lambda line: None) == 0
-    assert seen["timeout"] == 900.0
+    assert cli.main(["launch", "--timeout", "900", "--launch-grace", "45", "--dry-run",
+                     "--run-dir", str(tmp_path / "l")], out=lambda line: None) == 0
+    assert seen["timeout"] == 900.0 and seen["launch_grace"] == 45.0
 
 
 def test_cli_boot_game_passes_its_launch_timeout_to_the_job(tmp_path, notices, monkeypatch):
@@ -825,9 +936,10 @@ def test_cli_boot_game_passes_its_launch_timeout_to_the_job(tmp_path, notices, m
 
     monkeypatch.setattr(jobs, "boot_game", fake_boot)
     monkeypatch.setattr(jobs, "watcher_running", lambda: False)   # the dry run's own check
-    assert cli.main(["boot-game", "--save", "CAREER-TUNE-X", "--launch-timeout", "900", "--dry-run",
+    assert cli.main(["boot-game", "--save", "CAREER-TUNE-X", "--launch-timeout", "900",
+                     "--launch-grace", "45", "--dry-run",
                      "--run-dir", str(tmp_path / "b")], out=lambda line: None) == 0
-    assert seen["launch_timeout"] == 900.0
+    assert seen["launch_timeout"] == 900.0 and seen["launch_grace"] == 45.0
 
 
 # ---------------------------------------------------------------- set_setting
@@ -1878,6 +1990,45 @@ def test_boot_game_hands_back_on_an_unrecognised_screen(tmp_path, notices):
     assert handback["kind"] == "Unknown" and handback["step"] > 0
     # it never pressed a key after the frame went unrecognised
     assert fake.key_log[-1]["screen"] == "GAME_PREGAME_PIVOT"
+
+
+def test_boot_game_hands_back_with_the_ea_log_diagnosis_when_the_manager_exits(
+        tmp_path, notices, monkeypatch):
+    """M-1783 end to end: the Mod Manager applied the pack, exited, and EA dropped the launch. The
+    hand-back is quick (the grace, not --launch-timeout) and carries EA's own log tail, so the
+    operator is told which thing to check instead of reading "no window after 600s"."""
+    logs = tmp_path / "Logs"
+    logs.mkdir()
+    (logs / "EALaunchHelper.log").write_text(
+        'INFO Telemetry Event [dci.prot.info]: [{"act":"GameLaunch","id_list":"16425895"}]\n'
+        'INFO Telemetry Event [game.launch.strt]: [{"authenticated":false,"criticalOffline":true}]\n')
+    monkeypatch.setenv("MU_EA_LOG_DIR", str(logs))
+
+    class WindowlessMadden(ScriptedMadden):
+        """Madden never appears: every window query comes back empty."""
+
+        def call(self, cmd):
+            if cmd[0] == "windows":
+                return {"ok": True, "windows": []}
+            return super().call(cmd)
+
+    fake = WindowlessMadden(CAT, start="FRANCHISE_LIST", tiles=["TUNE-X"], out=lambda s: None)
+    out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", watcher=lambda: False,
+                         folder=tmp_path / "none", run=lambda argv: None, madden_running=lambda: False,
+                         manager_running=_manager(False, True, False), launch_timeout=600,
+                         launch_grace=10, timeout=30)
+
+    assert out["status"] == "handback" and out["kind"] == "Stuck", out
+    assert "MMC Mod Manager exited" in out["reason"] and "EA Desktop" in out["reason"]
+    assert out["minutes"] < 1                       # the grace, not the 600 s launch budget
+    diagnosis = out["launch_diagnosis"]
+    assert diagnosis["file"] == str(logs / "EALaunchHelper.log")
+    text = " ".join(diagnosis["lines"])
+    assert "GameLaunch" in text and "criticalOffline" in text
+    handback = json.loads((tmp_path / "handback.json").read_text())
+    assert handback["status"] == "handback" and handback["launch_diagnosis"] == diagnosis
+    assert not (tmp_path / "stop.json").exists()    # one ending file, not two
+    assert fake.keys == []                          # nothing was pressed at a game that was not there
 
 
 def test_boot_game_refuses_bad_saves_targets_and_a_mismatched_in_place_franchise(tmp_path, notices):

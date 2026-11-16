@@ -111,6 +111,23 @@ SIM_TIMEOUT = 240                  # seconds for one NEXT WEEK (spike: under 20 
 LOAD_TIMEOUT = 120                 # seconds for a franchise to load (spike: about 25 s)
 LAUNCH_TIMEOUT = 300               # seconds for Madden's window and first menu
 LAUNCH_MIN_TIMEOUT = 10            # a launch budget under this cannot reach a menu (audit-h5 F2)
+# The Mod Manager applies the pack itself and then hands the launch to EA Desktop (M-1783). Once
+# MMCModManager.exe has exited, the game either appears within a few seconds or EA dropped it —
+# waiting out the rest of `--launch-timeout` (600 s on a pack switch) tells nobody anything, so a
+# manager that has been seen running and is now gone gets this grace for the window, then the run
+# hands back naming the EA client instead. `--launch-grace` overrides it, validated like the
+# launch budgets below.
+MANAGER_EXIT_GRACE = 60            # seconds to keep waiting once MMCModManager.exe has exited
+MANAGER_GRACE_MIN = 10             # a grace under this cannot cover EA's own window hand-off
+# EA Desktop's own launch logs are the only place a dropped launch says why (M-1783): the client
+# can be signed in, windowless and `criticalOffline`, and nothing on the box reports that.
+EA_LOG_DIR_ENV = "MU_EA_LOG_DIR"   # overrides the directory the diagnosis reads
+EA_LOG_FILES = ("EALaunchHelper.log", "EALauncher.log", "EADesktop.log")
+EA_LOG_SUBDIR = ("AppData", "Local", "Electronic Arts", "EA Desktop", "Logs")
+EA_LOG_TAIL_LINES = 400            # how much of the newest log is scanned
+EA_LOG_MATCH_LINES = 6             # how many matching lines the hand-back keeps
+EA_LOG_LINE_MAX = 400              # a log line's own cap in result.json
+EA_LOG_TOKENS = ("criticaloffline", "gamelaunch", "rtp")
 CATCH_UP_WRITE_TIMEOUT = 15 * 60   # seconds to wait for the league office's WRITTEN mirror week
 CATCH_UP_POLL = 5.0                # seconds between nfl_mirror_weeks reads while waiting
 MAX_CATCH_UP_WEEKS = 30            # safety cap on one catch-up run (NFL_WEEKLY_MIRROR_PLAN §2.12)
@@ -427,6 +444,10 @@ def job(name):
                 else:
                     result = {**progress, "status": "stopped", "kind": e.kind, "reason": e.reason,
                               "screen": e.info.get("screen"), "screenshot": e.info.get("screenshot")}
+                    if e.info.get("launch_diagnosis"):
+                        # `launch` has no hand-back path: a launch that never got a window still
+                        # says what EA's own log said (M-1783).
+                        result["launch_diagnosis"] = e.info["launch_diagnosis"]
             result = {"job": name, **result, "started": started,
                       "minutes": round((time.monotonic() - t0) / 60, 2),
                       "run_dir": str(pilot.run_dir)}
@@ -1013,8 +1034,27 @@ def wait_menu(pilot, timeout, poll=2.0):
             pilot.sleep(poll)
 
 
-def _wait_window(pilot, timeout, poll=3.0, deadline=None):
+def _wait_window(pilot, timeout, poll=3.0, deadline=None, manager_running=None,
+                 grace=MANAGER_EXIT_GRACE):
+    """Wait for Madden's window, and stop early when the Mod Manager has given up on it.
+
+    `manager_running` is the process poller for MMCModManager.exe when **this run started it**
+    (`None` when there is no manager to watch): the manager applies the pack and then hands the
+    launch to EA Desktop, so once it has been seen running and is then gone with no Madden window,
+    the launch was dropped. Waiting out the rest of `--launch-timeout` (600 s on a pack switch,
+    M-1783: MMC exited at ~13:36 and ~6.5 of the 10 minutes were spent on a window that could not
+    come) is replaced by `grace` seconds, then a stop naming the thing to check — the EA client
+    and its launch helper — with EA's own log tail folded in (`ea_launch_diagnosis`).
+
+    The early stop never fires while the manager is still working (a pack switch copies ~4.3 GB),
+    never before the manager has been seen at all (a slow start is the launch budget's business,
+    and a machine that cannot read tasklist reads a manager that is always gone), and never when
+    the window appears inside the grace — a manager that legitimately exits after starting the
+    game is the ordinary case and returns the window, not a stop.
+    """
     end = deadline if deadline is not None else pilot.clock() + timeout
+    seen_running = False
+    gone_since = None
     while True:
         out = pilot._call(["windows", "--title", pilot.title])
         wins = out.get("windows", [])
@@ -1030,14 +1070,116 @@ def _wait_window(pilot, timeout, poll=3.0, deadline=None):
         wins = [w for w in wins if not w.get("minimized")] or wins
         if wins:
             return wins[0]
-        if pilot.clock() >= end:
-            pilot.stop(f"no {pilot.title!r} window after {timeout}s", Stuck)
+        now = pilot.clock()
+        if now >= end:
+            _no_window_stop(pilot, f"no {pilot.title!r} window after {timeout}s")
+        if manager_running is not None:
+            if manager_running():
+                seen_running, gone_since = True, None
+            elif seen_running:
+                if gone_since is None:
+                    gone_since = now
+                elif now - gone_since >= grace:
+                    _no_window_stop(
+                        pilot,
+                        f"MMC Mod Manager exited {int(round(now - gone_since))}s ago and no "
+                        f"{pilot.title!r} window appeared: it finished the pack and handed the "
+                        f"launch to EA Desktop, so check the EA client and its launch helper "
+                        f"(EALauncher.log / EALaunchHelper.log under the EA Desktop Logs folder) "
+                        f"before retrying — the Mod Manager itself exited cleanly",
+                    )
         pilot.sleep(poll)
+
+
+def _no_window_stop(pilot, reason):
+    """Stop a launch with no window, carrying EA's own log tail when it can be read.
+
+    The stop is unchanged (it writes stop.json, sends its alert and raises `Stuck`); the diagnosis
+    is added to the raised stop's info on the way out, so `boot_game`'s hand-back and the batch
+    wrapper both report it. It is read-only and best-effort: no log, no field."""
+    try:
+        pilot.stop(reason, Stuck)
+    except PilotStop as error:
+        try:
+            diagnosis = ea_launch_diagnosis()
+        except Exception:                 # noqa: BLE001 - a diagnosis never replaces the stop
+            diagnosis = None
+        if diagnosis:
+            error.info["launch_diagnosis"] = diagnosis
+        raise
+
+
+def ea_log_dir():
+    """The EA Desktop log directory: `MU_EA_LOG_DIR`, else the Windows user's own.
+
+    The saves folder already names that user (`/mnt/c/Users/<name>/Documents/Madden NFL 27/saves`),
+    so the logs are found without asking the operator; a machine with no such path returns None
+    and the hand-back simply omits the diagnosis."""
+    override = os.environ.get(EA_LOG_DIR_ENV)
+    if override:
+        return Path(override)
+    parts = Path(saves_dir()).parts
+    for i, part in enumerate(parts):
+        if part.lower() == "users" and i + 1 < len(parts):
+            return Path(*parts[:i + 2], *EA_LOG_SUBDIR)
+    return None
+
+
+def ea_launch_diagnosis(directory=None, files=EA_LOG_FILES):
+    """Best-effort, read-only tail of EA's own launch logs, or None when there are none.
+
+    M-1783: EA Desktop in Seat 1 was signed in and `criticalOffline` — no window at all — and when
+    MMC's launch reached it the helper sent `GameLaunch` to BGS, set `rtpLaunchPending` and never
+    got anything back before its own 20 s timeout. Nothing on the box reports that state, so the
+    evidence is in these logs after the failure. Read-only: no write, no key, no stop, and a log
+    that cannot be read is simply absent. See MADDEN_PILOT.md §5.4 for why a pre-run "is EA
+    launchable?" check is not the answer."""
+    root = Path(directory) if directory is not None else ea_log_dir()
+    if root is None or not root.is_dir():
+        return None
+    present = []
+    for name in files:
+        path = root / name
+        try:
+            if path.is_file():
+                present.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    if not present:
+        return None
+    mtime, path = max(present, key=lambda item: item[0])
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        return None
+    lines = [line.strip() for line in text.splitlines()[-EA_LOG_TAIL_LINES:]]
+    hits = [line for line in lines if line and any(t in line.lower() for t in EA_LOG_TOKENS)]
+    return {"dir": str(root), "file": str(path),
+            "mtime": datetime.datetime.fromtimestamp(mtime).isoformat(timespec="seconds"),
+            "lines": [line[:EA_LOG_LINE_MAX] for line in hits[-EA_LOG_MATCH_LINES:]]}
+
+
+
+def _launch_grace(value):
+    """`--launch-grace` as a whole number of seconds, or ``(None, why)``.
+
+    Validated like the launch budgets (audit-h5 F2): `nan`/`inf`/`<= 0` and anything that is not a
+    number are refused before the saves folder, the manager or a key is touched, and a grace under
+    `MANAGER_GRACE_MIN` is too short to cover EA's own window hand-off."""
+    try:
+        grace = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None, f"--launch-grace must be a whole number of seconds, not {value!r}"
+    if grace < MANAGER_GRACE_MIN:
+        return None, (f"--launch-grace {grace}s is too short to cover the EA launch hand-off "
+                      f"({MANAGER_GRACE_MIN} s minimum)")
+    return grace, None
 
 
 @job("launch")
 def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUNCH_TIMEOUT, progress=None,
-           manager_running=None, process_identity=None, fingerprint=None, folder=None, watcher=None):
+           manager_running=None, process_identity=None, fingerprint=None, folder=None, watcher=None,
+           launch_grace=MANAGER_EXIT_GRACE):
     """Start Madden through the MMC Mod Manager with `pack` (unless Madden already runs), wait
     for its window, then press through the cold boot (ACCOUNT ERROR, splash, title) to a menu:
     the vanilla main menu, the Franchise panel a one-mode menu such as Mu Franchise Only opens
@@ -1056,7 +1198,13 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     `timeout` is a whole number of seconds, at least `LAUNCH_MIN_TIMEOUT`, and it is **one budget**
     for the window wait and the menu wait together; anything else is refused before the saves
     folder, the manager or a key is touched (audit-h5 F2: `nan`/`inf` crashed in `patience()` and a
-    non-positive number started Madden and then gave up on its first poll)."""
+    non-positive number started Madden and then gave up on its first poll).
+
+    `launch_grace` (`--launch-grace`, default `MANAGER_EXIT_GRACE`) is how long the window wait
+    keeps going after MMCModManager.exe has been seen running and has exited: the manager hands
+    the launch to EA Desktop, so a manager that is gone with no window means EA dropped it, and
+    the job stops then — naming the EA client, with EA's own log tail in `launch_diagnosis`
+    (M-1783) — instead of waiting out the rest of `--timeout`."""
     folder = Path(folder) if folder else saves_dir()
     try:
         timeout = int(timeout)
@@ -1065,12 +1213,16 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     if timeout < LAUNCH_MIN_TIMEOUT:
         return _refuse(f"--timeout {timeout}s is too short to start Madden "
                        f"({LAUNCH_MIN_TIMEOUT} s minimum)", pack=pack)
+    launch_grace, why = _launch_grace(launch_grace)
+    if why:
+        return _refuse(why, pack=pack)
     recovered, park_why = recover_park(folder, watch=watcher, dry_run=getattr(pilot, "dry_run", False))
     if park_why:
         return _refuse(park_why, park_recovery=recovered)
     if run is None:
         run = _default_launch_runner(pack)
-    screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress)
+    screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress,
+                                          launch_grace=launch_grace)
     if refusal:
         return _refuse(refusal, **progress)
     # Provenance for a later same-process fixture (F6): the Windows PID + start time make the
@@ -1104,7 +1256,8 @@ def _default_launch_runner(pack):
     return lambda argv: subprocess.run(argv, check=True, cwd=launch_cwd())
 
 
-def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress):
+def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress,
+                  launch_grace=MANAGER_EXIT_GRACE):
     """The launch half of `launch`, shared with boot-game: start Madden with `pack` unless it
     already runs, wait for its window, then press through the catalogued cold boot to a menu.
     Returns ``(screen, argv, refusal)``; `refusal` is the manager-open message, else None.
@@ -1127,11 +1280,15 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
         argv = launch_command(pack)
     progress.update(pack=pack, command=argv, already_running=bool(running), cwd=launch_cwd())
     deadline = pilot.clock() + timeout
+    manager = None
     if not running:
         if (manager_running or _manager_running)():
             return None, argv, ("MMCModManager.exe is already open: close it and launch again — a second "
                                 "`start` only focuses the open window (and two managers race over ModData), "
                                 "so the pack is never applied")
+        # The manager is watched only when this run started it: an early hand-back (M-1783) is about
+        # a manager that exited after handing the launch to EA, never about a manager nobody started.
+        manager = manager_running or _manager_running
         try:
             run(argv)
         except (OSError, subprocess.CalledProcessError, win.WinError) as exc:
@@ -1143,7 +1300,7 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
         pilot.loaded_franchise = None
         if getattr(pilot, "loaded_state_path", None) is not None and not getattr(pilot, "dry_run", False):
             clear_loaded_franchise(pilot.loaded_state_path)
-    _wait_window(pilot, timeout, deadline=deadline)
+    _wait_window(pilot, timeout, deadline=deadline, manager_running=manager, grace=launch_grace)
     _, screen = wait_menu(pilot, max(1.0, deadline - pilot.clock()))
     return screen, argv, None
 
@@ -3083,6 +3240,11 @@ def _boot_handback(pilot, error, **extra):
         "next": next_text or _handback_next(screen),
         "time": datetime.datetime.now().isoformat(timespec="seconds"),
     }
+    diagnosis = error.info.get("launch_diagnosis")
+    if diagnosis:
+        # The launch never got a window and EA's own log said why (M-1783): read-only, and present
+        # only when the logs could be read at all.
+        payload["launch_diagnosis"] = diagnosis
     Path(pilot.run_dir).mkdir(parents=True, exist_ok=True)
     (Path(pilot.run_dir) / HANDBACK_FILE).write_text(json.dumps(payload, indent=1, default=str))
     (Path(pilot.run_dir) / "stop.json").unlink(missing_ok=True)
@@ -3167,7 +3329,7 @@ def _wait_opening_graphics(pilot, timeout=BOOT_INTRO_TIMEOUT, poll=2.0):
 def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None, managed=False,
               folder=None, progress=None, launch=True, timeout=BOOT_GAME_TIMEOUT,
               launch_timeout=LAUNCH_TIMEOUT, watcher=None, run=None, madden_running=None,
-              manager_running=None, park=False):
+              manager_running=None, park=False, launch_grace=MANAGER_EXIT_GRACE):
     """Boot straight into the user's game: launch → franchise → GAMEDAY → pregame, then hand back.
 
     V2_MASTER_PLAN §8 route 2 (CLOSE_OUT_CHECKLIST P8-12): Madden is driven only through the
@@ -3215,6 +3377,10 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     at least `LAUNCH_MIN_TIMEOUT`: the window and first-menu wait of the cold boot, which a pack
     switch can stretch past the old fixed 300 s while it copies ModData. It is refused before the
     saves folder or the manager when it cannot be met, the same way `launch --timeout` is.
+    **`--launch-grace`** (default `MANAGER_EXIT_GRACE`, 60 s) is the short budget after the Mod
+    Manager has exited with no Madden window: the manager hands the launch to EA Desktop, so that
+    is a dropped launch, and the hand-back names the EA client with EA's own log tail in
+    `launch_diagnosis` instead of spending the rest of `--launch-timeout` (M-1783).
 
     The save class is `sim-season`'s: `CAREER-TUNE-*` always, `CAREER-MU*` with `--managed` only
     (`CAREER-MUBASE` never). `--franchise` means that franchise is already loaded (allowed only for
@@ -3259,6 +3425,9 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
         # so a pack switch (a ~4.3 GB ModData copy, ~6 min) timed out before the window appeared.
         return _refuse(f"--launch-timeout {launch_timeout}s is too short to start Madden "
                        f"({LAUNCH_MIN_TIMEOUT} s minimum)", save=save)
+    launch_grace, why = _launch_grace(launch_grace)
+    if why:
+        return _refuse(why, save=save)
     folder = Path(folder) if folder else saves_dir()
     dry_run = bool(getattr(pilot, "dry_run", False))
     recovered, why = recover_park(folder, watch=watcher, dry_run=dry_run)
@@ -3284,7 +3453,7 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
         try:
             if launch:
                 screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running,
-                                                      launch_timeout, progress)
+                                                      launch_timeout, progress, launch_grace=launch_grace)
                 if refusal:
                     return _refuse(refusal, save=save, command=progress.get("command"),
                                    cwd=progress.get("cwd"), park=park_info)
