@@ -315,6 +315,125 @@ def test_import_universe_refuses_a_second_universe_for_the_league(monkeypatch):
     assert count(c, 'persona_lifecycle_universes') == 1
 
 
+# ---------- import identities (the reviewed manifest for a tuning database) ----------
+
+def import_identities(cur, m, **kw):
+    args = dict(league_id=str(m['universe']['league_id']), snapshot_sha256=L.snapshot_sha256(snapshot()),
+                expected_hash=m['manifest_sha256'], review_receipt=review(m))
+    args.update(kw)
+    return S.import_identities(cur, m, **args)
+
+
+def players_table(cur, rows):
+    """The game schema's one table this store reads: players.id -> players.madden_pgid (as the ingest writes it)."""
+    cur.conn.execute('CREATE TABLE players (id INTEGER PRIMARY KEY, player_name TEXT, madden_pgid INTEGER)')
+    for player_id, pgid in rows:
+        cur.conn.execute('INSERT INTO players (id, player_name, madden_pgid) VALUES (?, ?, ?)',
+                         (player_id, 'Player %s' % player_id, pgid))
+
+
+def test_import_identities_applies_a_reviewed_manifest_and_replays(monkeypatch):
+    cur = stamped(monkeypatch)
+    m = manifest_for()
+    r = import_identities(cur, m)
+    assert r['counts']['initialized'] == 5 and not r['replay']
+    assert count(cur, 'persona_core_profiles') == 5 and count(cur, 'persona_lifecycle_people') == 5
+    assert count(cur, 'persona_lifecycle_universes') == 1          # the apply registers the universe itself
+    assert import_identities(cur, m)['replay'] is True
+    assert count(cur, 'persona_lifecycle_batches') == 1 and count(cur, 'persona_core_profiles') == 5
+
+
+def test_import_identities_applies_after_register(monkeypatch):
+    cur = stamped(monkeypatch)
+    u = universe()
+    S.import_universe(cur, u, league_id='LEAGUE-1', snapshot_sha256=u['initial_snapshot_sha256'])
+    assert import_identities(cur, manifest_for())['counts']['initialized'] == 5
+    assert count(cur, 'persona_lifecycle_universes') == 1
+
+
+def test_import_identities_refuses_a_snapshot_from_another_league(monkeypatch):
+    cur = stamped(monkeypatch)
+    m = manifest_for()
+    with pytest.raises(L.StaleError, match='snapshot is for league OTHER'):
+        import_identities(cur, m, league_id='OTHER')
+    assert count(cur, 'persona_core_profiles') == 0 and count(cur, 'persona_lifecycle_universes') == 0
+
+
+def test_import_identities_refuses_a_manifest_previewed_from_another_snapshot(monkeypatch):
+    cur = stamped(monkeypatch)
+    m = manifest_for()
+    with pytest.raises(L.StaleError, match='previewed from a different snapshot'):
+        import_identities(cur, m, snapshot_sha256='e' * 64)
+    assert count(cur, 'persona_core_profiles') == 0
+
+
+def test_import_identities_refuses_a_database_stamped_for_another_league(monkeypatch):
+    c = stamped(monkeypatch, stamp='OTHER-LEAGUE')
+    with pytest.raises(L.StaleError, match='stamped for league OTHER-LEAGUE'):
+        import_identities(c, manifest_for())
+    assert count(c, 'persona_core_profiles') == 0 and count(c, 'persona_lifecycle_universes') == 0
+
+
+def test_import_identities_refuses_a_database_with_no_league_stamp(monkeypatch):
+    c = stamped(monkeypatch, stamp=None)
+    with pytest.raises(L.StaleError, match='madden_league_id is not set'):
+        import_identities(c, manifest_for())
+    assert count(c, 'persona_core_profiles') == 0
+
+
+def test_import_identities_refuses_a_league_registered_to_another_universe(monkeypatch):
+    c = stamped(monkeypatch)
+    other = L.new_universe('LEAGUE-1', L.snapshot_sha256(snapshot()), 2026)
+    S.import_universe(c, other, league_id='LEAGUE-1', snapshot_sha256=other['initial_snapshot_sha256'])
+    with pytest.raises(L.StaleError, match='registered to'):
+        import_identities(c, manifest_for())
+    assert count(c, 'persona_core_profiles') == 0
+
+
+def test_bind_db_players_joins_the_loaded_players_to_their_save_pgid_identity(monkeypatch):
+    cur = stamped(monkeypatch)
+    m = manifest_for()
+    import_identities(cur, m)
+    uid = m['universe']['universe_id']
+    players_table(cur, [(11, 101), (12, 102), (13, 103), (14, 999), (15, None)])
+    got = S.bind_db_players(cur, uid, cutoff=START, receipt=dict(evidence='fixture join'))
+    assert got == dict(universe_id=uid, bound=3, already=0, no_binding=1, no_pgid=1)
+    assert store.resolve_alias(cur, uid, 'player', 'db-player', '11').persona_id == by_pgid(m, 101)[0]['persona_id']
+    assert S.resolve_person(cur, uid, 'player', 'db-player', '11', cutoff=START, feature='x')['status'] == 'ready'
+    again = S.bind_db_players(cur, uid, cutoff=START, receipt=dict(evidence='fixture join'))
+    assert (again['bound'], again['already']) == (0, 3)
+    assert count(cur, 'persona_lifecycle_bindings') == 13           # 10 from the manifest + 3 db-player
+    assert count(cur, 'persona_core_aliases') == 13
+
+
+def test_bind_db_players_is_atomic_and_never_overwrites_another_person(monkeypatch):
+    cur = stamped(monkeypatch)
+    m = manifest_for()
+    import_identities(cur, m)
+    uid = m['universe']['universe_id']
+    players_table(cur, [(11, 101), (12, 102)])
+    S.bind_person(cur, uid, 'player', by_pgid(m, 101)[0]['source_person_id'],
+                  [dict(namespace='db-player', external_id='12')], cutoff=START, receipt=dict(x=1))
+    with pytest.raises(L.StaleError):                                # row 12's pgid belongs to another identity
+        S.bind_db_players(cur, uid, cutoff=START, receipt=dict(evidence='fixture join'))
+    assert count(cur, 'persona_lifecycle_bindings') == 11            # the batch binding rolled back with it
+    assert store.resolve_alias(cur, uid, 'player', 'db-player', '11') is None
+
+
+def test_bind_db_players_needs_a_registered_universe_and_the_players_table(monkeypatch):
+    cur = stamped(monkeypatch)
+    players_table(cur, [(11, 101)])
+    with pytest.raises(L.StaleError, match='not registered'):
+        S.bind_db_players(cur, universe()['universe_id'], cutoff=START, receipt=dict(x=1))
+    m = manifest_for()
+    import_identities(cur, m)
+    cur.conn.execute('DROP TABLE players')
+    with pytest.raises(L.StaleError, match='players table is missing'):
+        S.bind_db_players(cur, m['universe']['universe_id'], cutoff=START, receipt=dict(x=1))
+    with pytest.raises(L.LifecycleError, match='receipt'):
+        S.bind_db_players(cur, m['universe']['universe_id'], cutoff=START, receipt={})
+
+
 # ---------- revert ----------
 
 def test_revert_removes_exclusive_rows_and_keeps_receipt(cur):

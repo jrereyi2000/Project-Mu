@@ -8,6 +8,10 @@ or the same insert path for a reviewed/JR-edited profile before first use); noth
   apply_lifecycle    a reviewed `personality-lifecycle-v1` manifest, exactly once (same payload replays its receipt)
   import_universe    register a universe in its own database from this snapshot (tuning DBs; idempotent, refuses
                      a league stamp or snapshot fingerprint that disagrees)
+  import_identities  a reviewed identities manifest into a tuning database, with import_universe's league and
+                     snapshot refusals (the save load's `apply_lifecycle` plus the database's own evidence)
+  bind_db_players    bind `db-player` for the players this database has loaded (the save load's binding as its
+                     own step, for a database ingested before its identities existed)
   revert_batch       undo a batch only while nothing has used what it created
   export_state       the universe's lifecycle state, the `existing` input of lifecycle.plan_lifecycle
   resolve_person     scoped alias -> {status, identity, view, ...}; missing/unknown neutral, corruption raises
@@ -156,6 +160,37 @@ def import_universe(cur, universe, *, league_id, snapshot_sha256):
     register_universe(cur, universe)
     return dict(universe_id=universe['universe_id'], league_id=league,
                 initial_snapshot_sha256=universe['initial_snapshot_sha256'], reused=reused)
+
+
+def import_identities(cur, manifest, *, league_id, snapshot_sha256, expected_hash, review_receipt):
+    """A reviewed identities manifest into a tuning database, with the league and snapshot checks `register` makes.
+
+    `apply_lifecycle` is the reviewed apply the save load uses: it checks the manifest against its own hash and
+    the review receipt, but it cannot see the save the manifest was previewed from, so on a database the save load
+    is not part of (a tuning database is ingested days before its identities exist) it would trust the manifest's
+    universe record on its own. This puts the record and the database's own evidence together the way
+    `import_universe` does, before anything is written: the universe must name the snapshot's league, the manifest
+    must have been previewed from that snapshot, the database must be stamped for that league (an unset stamp
+    means no save was ever loaded), and the league must not already be registered to another universe (a universe
+    this database has already registered must be the same record, which `register_universe` refuses otherwise).
+    Then the manifest applies; a universe this database has not registered yet is registered by the apply itself.
+    Replays and `--dry-run` are `apply_lifecycle`'s."""
+    universe = (manifest or {}).get('universe')
+    L.validate_universe(universe)
+    league = str(universe['league_id'])
+    if str(league_id) != league:
+        raise L.StaleError(f'universe is for league {league}, the snapshot is for league {league_id}')
+    if str((manifest.get('input_hashes') or {}).get('snapshot')) != str(snapshot_sha256):
+        raise L.StaleError('manifest was previewed from a different snapshot: preview and review again')
+    stamp = _league_stamp(cur)
+    if stamp is None:
+        raise L.StaleError("league_state.madden_league_id is not set (load this database's save first)")
+    if stamp != league:
+        raise L.StaleError(f'database is stamped for league {stamp}, manifest universe is {league}')
+    other = universe_for_league(cur, league)
+    if other is not None and str(other['universe_id']) != str(universe['universe_id']):
+        raise L.StaleError(f'league {league} is registered to {other["universe_id"]}')
+    return apply_lifecycle(cur, manifest, expected_hash=expected_hash, review_receipt=review_receipt)
 
 
 # ---------- export ----------
@@ -328,6 +363,54 @@ def bind_person(cur, universe_id, role, source_person_id, aliases, *, cutoff, re
         if stored['state'] == 'quarantined':
             raise L.StaleError('person is quarantined')
         return [b for b in (_insert_binding(cur, universe_id, role, spid, a, cutoff, receipt) for a in aliases) if b]
+
+
+def bind_db_players(cur, universe_id, *, cutoff, receipt):
+    """Bind `db-player` for the players this database has loaded: the save load's binding as its own step.
+
+    `pipeline/load_save.load_personality` binds `db-player` while it applies a reviewed manifest, matching the
+    rows it just wrote on `players.madden_pgid`. A tuning database is ingested before its reviewed identities
+    exist, so its load never had a manifest to bind against; this joins the rows it did write to the universe's
+    open `save-pgid:<lifetime>` bindings, so a held relationship envelope's `db-player` subject resolves. Only
+    verified pairs are bound: the pgid's own binding is the evidence (never a name, a team, a position or a row
+    order), a player the universe has no pgid binding for is counted and left alone (`no_binding`), and a player
+    id already bound to another person raises rather than being overwritten. Already-bound pairs are no-ops, so a
+    re-run reports `already`. Returns {universe_id, bound, already, no_binding, no_pgid}."""
+    cutoff = L.validate_cutoff(cutoff)
+    if not isinstance(receipt, dict) or not receipt:
+        raise L.LifecycleError('a durable receipt is required')
+    with store._savepoint(cur):
+        _lock_universe(cur, universe_id)
+        universe = get_universe(cur, universe_id)
+        if universe is None:
+            raise L.StaleError('universe is not registered')
+        if 'madden_pgid' not in _columns(cur, 'players'):
+            raise L.StaleError("players table is missing (load this database's save first)")
+        cur.execute('''SELECT external_id, source_person_id FROM persona_lifecycle_bindings WHERE universe_id=%s
+                       AND role='player' AND namespace=%s AND valid_to IS NULL''',
+                    (universe_id, L.pgid_namespace(universe)))
+        by_pgid = {str(ext): str(spid) for ext, spid in cur.fetchall()}
+        cur.execute('''SELECT external_id, source_person_id FROM persona_lifecycle_bindings WHERE universe_id=%s
+                       AND role='player' AND namespace='db-player' ''', (universe_id,))
+        bound_now = {str(ext): str(spid) for ext, spid in cur.fetchall()}
+        cur.execute('SELECT id, madden_pgid FROM players ORDER BY id')
+        counts = dict(bound=0, already=0, no_binding=0, no_pgid=0)
+        for player_id, pgid in cur.fetchall():
+            if pgid is None:
+                counts['no_pgid'] += 1
+                continue
+            spid = by_pgid.get(str(pgid))
+            if spid is None:
+                counts['no_binding'] += 1
+                continue
+            if bound_now.get(str(player_id)) == spid:
+                counts['already'] += 1
+                continue
+            bind_person(cur, universe_id, 'player', spid,
+                        [dict(namespace='db-player', external_id=str(player_id))], cutoff=cutoff, receipt=receipt)
+            bound_now[str(player_id)] = spid
+            counts['bound'] += 1
+        return dict(universe_id=universe_id, **counts)
 
 
 def close_binding(cur, universe_id, role, namespace, external_id, *, cutoff):

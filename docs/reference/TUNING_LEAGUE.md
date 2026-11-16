@@ -82,16 +82,87 @@ different snapshot is refused (which is the point — it catches "registered fro
   profile and a `db-player` alias, which is the reviewed lifecycle import (`preview` → review → `apply`, then a
   save load to bind the player IDs; `docs/done/PERSONALITY_DRAFT_INTEGRATION_PLAN.md` §2.6). Until then the queue
   moves from `universe_unregistered` to `subject_unresolved` and appends nothing.
-- **The drain, once identities exist:** the next producers tick flushes the queue, or drain it at once:
+
+### Import the reviewed identities, then bind `db-player` (JR 2026-11-16)
+
+A tuning database is ingested **before** its reviewed identities exist, so its load observed only: no
+`persona_core_profiles`, no `persona_core_aliases`, and every held envelope's subject (a `db-player` id) is
+unresolved. The identities come from the same reviewed path the live franchise uses — `preview` → **JR's review** →
+`apply` — plus one step a live load does for you and a tuning ingest never had the chance to:
+binding `db-player` for the players that ingest already wrote.
 
 ```bash
+DSN="host=localhost dbname=madden_tune_p502 user=postgres password=postgres"   # the run's madden_tune_* database
+SNAP="captures/2026-11-13_111130/save.json"   # the snapshot this database was ingested from (same file as register)
+UID="$(python3 -c "import json;print(json.load(open('/tmp/opencode/universe.json'))['universe_id'])")"
+
+# 1. the state this database is in: the preview's `existing` input (it has seeded legacy GM persona rows)
+.venv/bin/python3 -m tools.personality_inventory export --universe "$UID" --dsn "$DSN" \
+    --out /tmp/opencode/export.json
+
+# 2. the manifest JR reviews (exit 3 means some people are still unclassified; the manifest is still written)
+.venv/bin/python3 -m tools.personality_inventory preview --snapshot "$SNAP" \
+    --universe /tmp/opencode/universe.json --classifications /tmp/opencode/classifications.json \
+    --cutoff /tmp/opencode/cutoff.json --existing /tmp/opencode/export.json --out /tmp/opencode/manifest.json
+
+# 3. the reviewed apply; --snapshot is the evidence `register` insists on, re-checked before any write
+.venv/bin/python3 -m tools.personality_inventory apply --manifest /tmp/opencode/manifest.json \
+    --review /tmp/opencode/review.json --expect-hash <manifest_sha256> --snapshot "$SNAP" --dsn "$DSN"
+
+# 4. the binding the ingest could not make: players.madden_pgid → the manifest's save-pgid identities
+.venv/bin/python3 -m tools.personality_inventory bind-players --manifest /tmp/opencode/manifest.json --dsn "$DSN"
+
+# 5. drain: the next producers tick flushes the queue, or drain it at once
 .venv/bin/python3 -m engines.relationship_producers flush --dsn "$DSN"
+#    (or: .venv/bin/python3 -m engines.relationship_producers run --season 2026 --tick 3 --dsn "$DSN")
 ```
 
-Measured on a copy of `madden_tune_p5_02` (2026-11-16, `builder-26`): 4,639 rows held `universe_unregistered` and
-0 relationship events before; after `register` + one `flush`, 0 rows `universe_unregistered` and 4,639
-`subject_unresolved` (no identities yet); with ten of those subjects given identities, one `run --season 2026
---tick 3` appended 30 held rows and wrote 50 `persona_relationship_events` for the universe. The copy was dropped.
+- **This is the reviewed path, and only that path.** `classifications.json` is JR's receipts (which scope —
+  `roster:2026`, `class:2027`, `staff:<role>`, `person:player:<uuid>` — is generated, real or unknown); the manifest
+  is what a reviewer edits and approves, and `validate --rehash` recomputes the hashes after an edit. There is no
+  auto-generation command for a database: a person the manifest does not classify stays `pending`, and its
+  envelopes stay `subject_unresolved`. **`--dry-run`** on steps 3 and 4 rolls the whole transaction back, and
+  `preview` writes only `--out`, so the whole sequence can be rehearsed before JR approves it.
+- **`export` first.** The tuning database already has legacy persona rows (the seeded GMs, `legacy_persona_ids` in
+  the export), so a preview without `--existing` preconditions the manifest on an empty lifecycle state and `apply`
+  refuses it with `lifecycle state changed since preview; preview and review again`. Export, preview from that
+  export, apply — all three on the same unchanged database.
+- **`--snapshot` is checked the way `register` checks it** (`lifecycle_store.import_identities`, exit 4, the reason
+  printed, before any write): the manifest's universe must name that snapshot's league; the manifest must have been
+  previewed from that snapshot (its `input_hashes.snapshot`); `league_state.madden_league_id` must be set and equal
+  (an unset stamp means no save was ever loaded); and the league must not already be registered to another universe.
+  The apply registers the universe if this database has none, so steps 1–4 work whether or not you ran `register`
+  first.
+- **`bind-players` binds only verified pairs**: `players.madden_pgid` (the value the ingest matched on) to the
+  universe's open `save-pgid:<lifetime>` binding. It reports `no_binding` for a player the manifest did not
+  classify, `no_pgid` for a row without a pgid, and raises (rolling the pass back) if a player id already belongs to
+  another person. Idempotent: a re-run reports `already`.
+- **What it writes:** one `persona_core_profiles`/sliders/traits row per initialized person, its
+  `persona_lifecycle_people` row, its lifecycle bindings (source-person, save-pgid, db-player) with the matching
+  `persona_core_aliases`, and one `persona_lifecycle_batches` row — plus the universe row if it was not registered.
+- **The drain, once identities exist:** the next producers tick flushes the queue, or `flush` drains it at once.
+
+Measured on a scratch copy of `madden_tune_p5_02` (2026-11-16, `builder-28`; snapshot
+`captures/2026-11-13_111130/save.json`, league 1287775425, `roster:2026` classified generated for the proof only):
+
+| | before | `apply --snapshot` | `bind-players` | one `run --season 2026 --tick 3` |
+|---|---:|---:|---:|---:|
+| `persona_lifecycle_universes` | 0 | 1 | 1 | 1 |
+| `persona_core_profiles` | 0 | 2,847 | 2,847 | 2,847 |
+| `persona_core_aliases` `db-player` | 0 | 0 | 2,847 | 2,847 |
+| `relationship_pending_events` `universe_unregistered` | 4,639 | 0 | 0 | 0 |
+| `reason = 'subject_unresolved'` | 0 | 4,639 | 4,639 | **0** |
+| `status = 'APPENDED'` | 0 | 0 | 0 | **4,639** |
+| `persona_relationship_events` | 0 | 0 | 0 | **6,968** |
+
+The apply alone moves nothing appending-ward (the universe exists, the subjects still have no `db-player` id); the
+binding makes them resolvable; one tick then appends all 4,639 held envelopes and writes 6,968 ledger events (the
+4,639 flushed plus the tick's own 2,329). The scratch database was dropped afterwards. `builder-26` measured the
+same register step alone: 4,639 `universe_unregistered` → 0 and 4,639 `subject_unresolved`, with no events.
+
+The full reviewed import — the classifications JR actually signs — is **JR's to approve**, database by database. A
+tuning run that needs the trust graph measures P5 against a database whose identities were imported this way, and
+the shadow report may not claim more than that.
 
 ## 3. Create, reset, drop
 

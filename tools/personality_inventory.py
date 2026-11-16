@@ -14,8 +14,17 @@ postgres; personality/lifecycle_store.py is imported only here; --dry-run rolls 
 
   python -m tools.personality_inventory export --universe ID --dsn DSN --out export.json
   python -m tools.personality_inventory register --universe universe.json --snapshot save.json --dsn DSN [--dry-run]
-  python -m tools.personality_inventory apply --manifest PATH --review PATH --expect-hash HASH --dsn DSN [--dry-run]
+  python -m tools.personality_inventory apply --manifest PATH --review PATH --expect-hash HASH --dsn DSN
+        [--snapshot save.json] [--dry-run]
+  python -m tools.personality_inventory bind-players --manifest PATH --dsn DSN [--dry-run]
   python -m tools.personality_inventory revert --batch ID --expect-after-hash HASH --review PATH --dsn DSN [--dry-run]
+
+A tuning database takes the reviewed import in four commands: `export` its current state (the preview's
+`--existing` input), `preview` a manifest from the same save snapshot and have JR review it, `apply --snapshot`
+(the manifest's league, the snapshot it was previewed from and this database's league stamp are re-checked the way
+`register` checks them) and `bind-players` (the loaded players' `db-player` ids, which a tuning load never had a
+manifest to bind). Nothing here generates an identity: a person the reviewed manifest does not classify stays
+pending.
 
 Exit codes: 0 valid/applied; 2 invalid input or version; 3 unresolved classification/identity (preview still
 writes the reviewable manifest); 4 stale/conflict/schema/profile failure.
@@ -132,9 +141,27 @@ def cmd_register(a):
 
 def cmd_apply(a):
     manifest, review = _load(a.manifest), _load(a.review)
-    receipt = _db(a, lambda store, cur: store.apply_lifecycle(cur, manifest, expected_hash=a.expect_hash,
-                                                               review_receipt=review))
+    if a.snapshot:
+        snapshot = _load(a.snapshot)
+        league, fingerprint = _snapshot_league(snapshot), L.snapshot_sha256(snapshot)
+        receipt = _db(a, lambda store, cur: store.import_identities(
+            cur, manifest, league_id=league, snapshot_sha256=fingerprint, expected_hash=a.expect_hash,
+            review_receipt=review))
+    else:
+        receipt = _db(a, lambda store, cur: store.apply_lifecycle(cur, manifest, expected_hash=a.expect_hash,
+                                                                  review_receipt=review))
     print(json.dumps(dict(receipt, dry_run=a.dry_run), sort_keys=True, indent=1, default=str))
+    return L.EXIT_OK
+
+
+def cmd_bind_players(a):
+    manifest = _load(a.manifest)
+    universe = L.validate_universe(manifest.get('universe'))
+    receipt = dict(evidence='db-player join', batch_id=manifest['manifest_sha256'],
+                   source='tools.personality_inventory bind-players')
+    result = _db(a, lambda store, cur: store.bind_db_players(cur, universe['universe_id'],
+                                                             cutoff=manifest['cutoff'], receipt=receipt))
+    print(json.dumps(dict(result, dry_run=a.dry_run), sort_keys=True, indent=1, default=str))
     return L.EXIT_OK
 
 
@@ -187,9 +214,18 @@ def parser():
     p.add_argument('--manifest', required=True)
     p.add_argument('--review', required=True)
     p.add_argument('--expect-hash', required=True)
+    p.add_argument('--snapshot', help='the save snapshot the manifest was previewed from: its league is checked '
+                                      'against the manifest universe, the manifest against that fingerprint, and '
+                                      'the database against that league stamp')
     p.add_argument('--dsn', required=True)
     p.add_argument('--dry-run', action='store_true')
     p.set_defaults(func=cmd_apply)
+    p = sub.add_parser('bind-players', help='database: bind db-player for the loaded players an applied manifest '
+                                            'has a save-pgid identity for (a tuning load had no manifest)')
+    p.add_argument('--manifest', required=True)
+    p.add_argument('--dsn', required=True)
+    p.add_argument('--dry-run', action='store_true')
+    p.set_defaults(func=cmd_bind_players)
     p = sub.add_parser('revert', help='database: revert an applied batch')
     p.add_argument('--batch', required=True)
     p.add_argument('--expect-after-hash', required=True)

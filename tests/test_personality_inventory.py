@@ -118,6 +118,8 @@ def test_database_commands_require_explicit_dsn():
         cli.parser().parse_args(['apply', '--manifest', 'm', '--review', 'r', '--expect-hash', 'h'])
     with pytest.raises(SystemExit):
         cli.parser().parse_args(['register', '--universe', 'u.json', '--snapshot', 's.json'])
+    with pytest.raises(SystemExit):
+        cli.parser().parse_args(['bind-players', '--manifest', 'm'])       # no --dsn: never the active franchise
 
 
 # ---------- register (database, from this snapshot) ----------
@@ -236,3 +238,131 @@ def test_help_runs_without_database():
     assert 'psycopg' not in subprocess.run(
         [sys.executable, '-c', 'import sys, tools.personality_inventory; print(sorted(sys.modules))'],
         cwd=ROOT, capture_output=True, text=True, timeout=60).stdout
+
+
+# ---------- apply --snapshot / bind-players (the reviewed import a tuning database takes) ----------
+
+DSN = 'host=localhost dbname=fixture user=postgres'
+
+
+def reviewed(files, tmp_path):
+    """A previewed manifest from `files`, and JR's review receipt naming its hash."""
+    assert cli.main(preview_args(files)) == L.EXIT_OK
+    manifest = json.loads(files['out'].read_text())
+    path = tmp_path / 'review.json'
+    path.write_text(json.dumps(dict(reviewer='JR', reviewed_manifest_sha256=manifest['manifest_sha256'],
+                                    decision='approve', reason='fixture review', reviewed_at='2026-11-04')))
+    return manifest, path
+
+
+def apply_args(files, review, **extra):
+    args = ['apply', '--manifest', str(files['out']), '--review', str(review),
+            '--expect-hash', json.loads(files['out'].read_text())['manifest_sha256'], '--dsn', DSN]
+    for k, v in extra.items():
+        args += ['--' + k] + ([] if v is True else [str(v)])
+    return args
+
+
+def bind_args(files, **extra):
+    args = ['bind-players', '--manifest', str(files['out']), '--dsn', DSN]
+    for k, v in extra.items():
+        args += ['--' + k] + ([] if v is True else [str(v)])
+    return args
+
+
+def loaded_players(database, rows):
+    """The game schema's players rows a tuning ingest wrote (id, madden_pgid)."""
+    database.cur.conn.execute('CREATE TABLE players (id INTEGER PRIMARY KEY, player_name TEXT, madden_pgid INTEGER)')
+    for player_id, pgid in rows:
+        database.cur.conn.execute('INSERT INTO players VALUES (?, ?, ?)', (player_id, 'Player %s' % player_id, pgid))
+
+
+def test_apply_with_the_snapshot_imports_the_reviewed_manifest(files, database, tmp_path, capsys):
+    base = dict(files)
+    manifest, review = reviewed(base, tmp_path)
+    assert cli.main(apply_args(base, review, snapshot=files['snapshot'])) == L.EXIT_OK
+    out = json.loads(capsys.readouterr().out)
+    assert out['counts']['initialized'] == 5 and out['dry_run'] is False
+    assert database.commits == 1 and universes(database) == 1
+    assert cli.main(apply_args(base, review, snapshot=files['snapshot'])) == L.EXIT_OK
+    assert json.loads(capsys.readouterr().out)['replay'] is True
+
+
+def test_apply_without_the_snapshot_is_the_plain_reviewed_apply(files, database, tmp_path, capsys):
+    """The real franchise's load path passes no snapshot; the CLI keeps that route and only adds `--snapshot`."""
+    base = dict(files)
+    manifest, review = reviewed(base, tmp_path)
+    assert cli.main(apply_args(base, review)) == L.EXIT_OK
+    assert json.loads(capsys.readouterr().out)['counts']['initialized'] == 5
+
+
+def test_apply_dry_run_writes_nothing(files, database, tmp_path, capsys):
+    base = dict(files)
+    manifest, review = reviewed(base, tmp_path)
+    assert cli.main(apply_args(base, review, snapshot=files['snapshot'], **{'dry-run': True})) == L.EXIT_OK
+    assert json.loads(capsys.readouterr().out)['dry_run'] is True
+    assert database.rollbacks == 1 and database.commits == 0
+    assert database.cur.conn.execute('SELECT count(*) FROM persona_core_profiles').fetchone()[0] == 0
+    assert universes(database) == 0
+
+
+def test_apply_refuses_a_snapshot_from_another_league(files, database, tmp_path, capsys):
+    base = dict(files)
+    manifest, review = reviewed(base, tmp_path)
+    snap = json.loads(files['snapshot'].read_text())
+    snap['franchise']['league_id'] = 'LEAGUE-2'
+    other = tmp_path / 'other-league.json'
+    other.write_text(json.dumps(snap))
+    assert cli.main(apply_args(base, review, snapshot=other)) == L.EXIT_CONFLICT
+    assert 'universe is for league LEAGUE-1, the snapshot is for league LEAGUE-2' in capsys.readouterr().err
+    assert universes(database) == 0
+
+
+def test_apply_refuses_a_snapshot_the_manifest_was_not_previewed_from(files, database, tmp_path, capsys):
+    base = dict(files)
+    manifest, review = reviewed(base, tmp_path)
+    snap = json.loads(files['snapshot'].read_text())
+    snap['players'] = snap['players'][:-1]                      # same league, a different save
+    other = tmp_path / 'later-save.json'
+    other.write_text(json.dumps(snap))
+    assert cli.main(apply_args(base, review, snapshot=other)) == L.EXIT_CONFLICT
+    assert 'previewed from a different snapshot' in capsys.readouterr().err
+    assert universes(database) == 0
+
+
+@pytest.mark.parametrize('database', ['OTHER-LEAGUE'], indirect=True)
+def test_apply_refuses_a_database_stamped_for_another_league(files, database, tmp_path, capsys):
+    base = dict(files)
+    manifest, review = reviewed(base, tmp_path)
+    assert cli.main(apply_args(base, review, snapshot=files['snapshot'])) == L.EXIT_CONFLICT
+    assert 'stamped for league OTHER-LEAGUE' in capsys.readouterr().err
+    assert universes(database) == 0
+
+
+def test_bind_players_binds_the_loaded_players_and_replays(files, database, tmp_path, capsys):
+    base = dict(files)
+    manifest, review = reviewed(base, tmp_path)
+    assert cli.main(apply_args(base, review, snapshot=files['snapshot'])) == L.EXIT_OK
+    capsys.readouterr()
+    loaded_players(database, [(11, 101), (12, 102), (13, 4040)])   # 4040 is not in the reviewed manifest
+    assert cli.main(bind_args(base)) == L.EXIT_OK
+    out = json.loads(capsys.readouterr().out)
+    assert (out['bound'], out['already'], out['no_binding'], out['no_pgid']) == (2, 0, 1, 0)
+    assert out['universe_id'] == manifest['universe']['universe_id']
+    assert cli.main(bind_args(base)) == L.EXIT_OK
+    assert json.loads(capsys.readouterr().out)['already'] == 2
+    row = database.cur.conn.execute("SELECT count(*) FROM persona_lifecycle_bindings "
+                                    "WHERE namespace='db-player'").fetchone()[0]
+    assert row == 2
+
+
+def test_bind_players_dry_run_reports_without_binding(files, database, tmp_path, capsys):
+    base = dict(files)
+    manifest, review = reviewed(base, tmp_path)
+    assert cli.main(apply_args(base, review, snapshot=files['snapshot'])) == L.EXIT_OK
+    capsys.readouterr()
+    loaded_players(database, [(11, 101)])
+    assert cli.main(bind_args(base, **{'dry-run': True})) == L.EXIT_OK
+    out = json.loads(capsys.readouterr().out)
+    assert out['dry_run'] is True and out['bound'] == 1
+    assert database.rollbacks == 1

@@ -6,6 +6,12 @@ the two halves of the fix on a real PostgreSQL: `lifecycle_store.import_universe
 (idempotent, refusing a disagreeing league stamp or fingerprint), and the producers' drain step then appends what
 the missing universe was holding.
 
+The second case is the rest of the tuning path: registering a universe only moves the queue to
+`subject_unresolved`, because a tuning database is ingested before its reviewed identities exist. It applies a
+reviewed manifest through `import_identities` (the league, previewed-snapshot and league-stamp checks `register`
+makes) and binds `db-player` for the players the ingest already wrote (`bind_db_players`) — then the same drain
+appends.
+
 Opt-in: set `PERSONALITY_UNIVERSE_TEST_DSN` to `madden_test` or a `mu_scratch_*` database built from
 `db/init_db.sql` (`host=localhost dbname=mu_scratch_builder_26_test user=postgres password=postgres`). Everything
 runs inside one transaction that is rolled back, on a synthetic league ID of this test's own, so the database's
@@ -110,3 +116,72 @@ def test_the_scratch_guard_refuses_the_live_databases():
     for name in ('madden', 'madden_2036', 'madden_mu2026', 'postgres'):
         with pytest.raises(BaseException):
             _scratch(f'host=localhost dbname={name} user=postgres password=postgres')
+
+
+@pytest.mark.skipif(not DSN, reason='set PERSONALITY_UNIVERSE_TEST_DSN to madden_test or a mu_scratch_* database')
+def test_the_reviewed_identities_import_and_the_db_player_binding_drain_the_queue():
+    """The tuning database's own path: a reviewed manifest, then the db-player binding its ingest never made.
+
+    A tuning database is ingested before its identities exist, so its load never applied a manifest and never
+    bound `db-player`. This runs the four steps a tuning run takes (export the state, preview, the reviewed apply
+    with the snapshot's league and fingerprint re-checked, bind the loaded players) on a real PostgreSQL, and
+    shows the held queue appending instead of moving to `subject_unresolved`.
+    """
+    import psycopg
+    from engines.relationship_producers import run as runner, store, sources
+    from personality import store as core_store
+    from tests.test_personality_lifecycle import START, manifest_for, snapshot
+
+    _scratch(DSN)
+    snap = snapshot(league=str(LEAGUE))
+    universe = L.new_universe(str(LEAGUE), L.snapshot_sha256(snap), 2026, universe_uuid=UNIVERSE_UUID)
+    uid = universe['universe_id']
+    conn = psycopg.connect(DSN, autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute('UPDATE league_state SET madden_league_id = %s WHERE id = 1', (LEAGUE,))
+            # One player this database has loaded, with the pgid the reviewed manifest also classifies (101).
+            cur.execute('SELECT coalesce(max(id), 0) + 1000 FROM players')
+            player_id = cur.fetchone()[0]
+            cur.execute("INSERT INTO players (id, player_name, madden_pgid) VALUES (%s, 'Mu Drain Player', 101)",
+                        (player_id,))
+            envs = runner.build_events({'season': 2026, 'tick': 1, 'source': 'SAVE',
+                                        'roster': {str(player_id): 5}, 'window': [[2026, 1]]})
+            assert envs[0]['subject_alias'] == {'role': 'player', 'namespace': 'db-player',
+                                                'external_id': str(player_id)}
+            team_id = int(envs[0]['target']['team_key'].split(':')[1])
+            cur.execute("INSERT INTO teams (id, name, abbreviation) VALUES (%s, 'Mu Drain Test', 'MUD') "
+                        'ON CONFLICT DO NOTHING', (team_id,))
+            held = store.append_or_hold(cur, envs, league_id=LEAGUE, universe_id=None,
+                                        team_registry=sources.team_registry(cur))
+            assert held['hold_reasons'] == {'universe_unregistered': 1}
+
+            # The reviewed import: previewed against this database's own exported state, applied with the
+            # snapshot evidence `register` insists on (its league, the manifest's previewed fingerprint, the stamp).
+            manifest = manifest_for(snap, uni=universe, existing=S.export_state(cur, uid))
+            review = dict(reviewer='JR', reviewed_manifest_sha256=manifest['manifest_sha256'], decision='approve',
+                          reason='drain test', reviewed_at='2026-11-16')
+            applied = S.import_identities(cur, manifest, league_id=str(LEAGUE),
+                                          snapshot_sha256=L.snapshot_sha256(snap),
+                                          expected_hash=manifest['manifest_sha256'], review_receipt=review)
+            assert applied['counts']['initialized'] == 5 and not applied['replay']
+            # Identities alone are not enough: the subject is a db-player id and nothing has bound one yet.
+            unresolved = runner.flush(cur)
+            assert unresolved['appended'] == 0 and unresolved['hold_reasons'] == {'subject_unresolved': 1}
+
+            bound = S.bind_db_players(cur, uid, cutoff=START,
+                                      receipt=dict(evidence='drain test join', batch_id=applied['batch_id']))
+            assert bound['bound'] == 1 and bound['already'] == 0
+            starter = [p for p in manifest['people'] if p['source'].get('pgid') == 101][0]
+            assert core_store.resolve_alias(cur, uid, 'player', 'db-player', str(player_id)).persona_id == \
+                starter['persona_id']
+            drained = runner.flush(cur)
+            assert (drained['appended'], drained['hold_reasons']) == (1, {})
+            assert _count(cur, 'SELECT count(*) FROM persona_relationship_events WHERE universe_id = %s',
+                          (uid,)) >= 1
+            # A second binding pass and a second drain find nothing new.
+            assert S.bind_db_players(cur, uid, cutoff=START, receipt=dict(x=1))['bound'] == 0
+            assert runner.flush(cur)['appended'] == 0
+    finally:
+        conn.rollback()                  # the test's league, universe, identities and events never persist
+        conn.close()
