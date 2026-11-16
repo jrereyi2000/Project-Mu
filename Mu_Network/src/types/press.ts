@@ -201,8 +201,12 @@ export type PressApproveRequest = Record<string, never>;
 
 export type PressApproveResponse = {
   conference: Conference;
+  /** True only when the judgments, memories and relationship events actually ran to the end (P8-09). */
   effects_started: boolean;
+  /** True only when the team beat wakeup actually started; a refusal is honestly `false`. */
   wakeup_started: boolean;
+  /** `null` on a clean run, else the sentence naming what failed or was still running (P8-09). */
+  effects_note: string | null;
 };
 
 // ---- GET /{abbr}/press/history?season=&week= -----------------------------------------------------------------

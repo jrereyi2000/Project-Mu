@@ -11,7 +11,8 @@ The routers are NOT mounted here (they are mounted in ``server/api.py``: ``route
 ``archive_router`` at ``/api/press``). Errors are FastAPI ``{"detail": string}``:
 400 a bad body or an unraised hand, 403 an AI-controlled team, 404 an unknown team / conference / turn, 409 a
 wrong state. Every request opens its own connection (psycopg's context commits on success); the judgments and
-the beat wakeup on approve run in a background thread, never inside the request JR waits on.
+the beat wakeup on approve run in a background thread, and the request waits only for that thread's *outcome*
+(both parts are database work that starts other work) so the two flags it returns are the truth, not a constant.
 """
 import os
 import threading
@@ -89,27 +90,67 @@ def _owned_conference(cur, abbr: str, conference_id: int):
     return team, row
 
 
+PRESS_EFFECTS_WAIT_S = 10.0
+
+
+class _EffectsRun:
+    """One approve's two background parts and the outcome each actually reached.
+
+    The worker thread writes a part's field only when that part ran to the end, collects a failure in `errors`, and
+    sets `done` last. P8-09: the pair used to be a constant ``True, True``, so anything the thread's swallowed
+    ``except`` ate still read as success in the response and in the approve notice.
+    """
+
+    def __init__(self):
+        self.done = threading.Event()
+        self.effects_started = False
+        self.wakeup_started = False
+        self.errors: list[str] = []
+
+
 def _start_close_and_wakeup(conference_id: int, team: dict, season: int, week: int):
-    """Run the judgments/memories/events, then the team beat wakeup, in a daemon thread. Returns the flags."""
+    """Run the judgments/memories/events, then the team beat wakeup, in a daemon thread.
+
+    Returns ``(effects_started, wakeup_started, note)``. Each flag is True only when that part **ran and
+    returned**: ``close_effects`` for the judgments/memories/events, and a truthy ``maybe_start_team_wakeup`` for
+    the beat (a refusal — `NEWSROOM_AUTO_LOCAL_WAKEUP` off, the week already has its Local Beat, the presser still
+    holding the wakeup — is False with no note, because it is the designed answer, not a failure). `note` is None
+    on a clean run, otherwise the sentence naming what failed or was still running when the request stopped
+    waiting, and the same line goes to the log. A failed part still retries: the presser is already CLOSED and
+    `_effects_pending_ids` re-runs the effects of a CLOSED presser whose `effects_applied` is false.
+    """
+    run = _EffectsRun()
+
     def work():
         try:
             press_room.close_effects(CONN_INFO, conference_id, None)
-        except Exception:  # noqa: BLE001 - the presser is already CLOSED; effects can retry on the next run
-            pass
+            run.effects_started = True
+        except Exception as exc:  # noqa: BLE001 - the presser is already CLOSED; effects can retry on the next run
+            run.errors.append(f"press effects: {exc!r}")
         try:
             from server.api import maybe_start_team_wakeup
             # maybe_start_team_wakeup reads dict rows (it is written for server.api's dict_row pool); a default
-            # tuple cursor raises TypeError here inside the swallowed except, so the wakeup never started.
+            # tuple cursor raises TypeError here, so the wakeup never started.
             with psycopg.connect(CONN_INFO, row_factory=dict_row) as conn:
                 with conn.cursor() as cur:
-                    maybe_start_team_wakeup(cur, team["id"], season)
+                    run.wakeup_started = bool(maybe_start_team_wakeup(cur, team["id"], season))
                 conn.commit()
-        except Exception:  # noqa: BLE001 - U7 wires the wakeup; U6 alone simply skips it
-            pass
+        except Exception as exc:  # noqa: BLE001 - U7 wires the wakeup; U6 alone simply skips it
+            run.errors.append(f"beat wakeup: {exc!r}")
+        finally:
+            for error in run.errors:
+                print(f"[press] {conference_id}: {error}", flush=True)
+            run.done.set()
 
     thread = threading.Thread(target=work, name=f"press-effects-{conference_id}", daemon=True)
     thread.start()
-    return True, True
+    # The wait is bounded and the thread is a daemon: a hung database can never hold the approve request open, and
+    # a part that hadn't finished is reported as such rather than claimed as started.
+    if not run.done.wait(PRESS_EFFECTS_WAIT_S):
+        note = f"press effects for {conference_id} still running after {PRESS_EFFECTS_WAIT_S:g}s"
+        print(f"[press] {note}", flush=True)
+        return False, False, note
+    return run.effects_started, run.wakeup_started, ("; ".join(run.errors) or None)
 
 
 # --------------------------------------------------------------------------------------------- endpoints
@@ -183,10 +224,10 @@ def approve_press(abbr: str, conference_id: int):
     with _connect() as conn, conn.cursor() as cur:
         team, row = _owned_conference(cur, abbr, conference_id)
         conference = _guard(lambda: press_room.approve(cur, conference_id))
-        effects_started, wakeup_started = _start_close_and_wakeup(
+        effects_started, wakeup_started, note = _start_close_and_wakeup(
             conference_id, team, int(row.get("season") or 0), int(row.get("week") or 0))
         return {"conference": conference, "effects_started": effects_started,
-                "wakeup_started": wakeup_started}
+                "wakeup_started": wakeup_started, "effects_note": note}
 
 
 @router.get("/{abbr}/press/history")
