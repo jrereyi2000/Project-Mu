@@ -6,8 +6,8 @@ D1–D9 are the original nine from the brief; D10–D17 are the newsroom/CLI dec
 counterpart-memory block; D23–D25 the voice-opener block; D26–D28 the voice-register block. When you answer one on
 the board, this file is edited to say **DECIDED <date> — "your words"**.
 
-**Status after JR's answers (2026-11-13/14): all thirty-one decided (D1–D31).** D29–D31 add the P8-12 §6
-questions, the counterpart-memory F-4 off-the-record question and the regional-accent PoC. The full
+**Status after JR's answers (2026-11-13/14/16): all thirty-two decided (D1–D32).** D29–D32 add the P8-12 §6
+questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC and press-facts INF-1. The full
 decision-by-decision record is in the sections below; a rolling status line sits at the foot of the file. The two new-work proposals
 (special interview types beyond post-game, and the newsroom article-type art audit) are open for **planning**, not
 decisions — both are on the board at M-1554 for orchestrator-3 to spawn up to Hydrogen `/propose` sessions.
@@ -229,14 +229,18 @@ deadline — audit-11 M-1441 F2 still PARTIAL), F6-C (the hand-back names the re
 
 ### D11 · LOW-C — may `--auto` reuse a run directory?
 **DECIDED 2026-11-13 — "yes reuse anywhere." (JR, twice), confirming and widening board M-1416 §1.**
-`--auto` **may REUSE a run directory — anywhere, no refuse rule** (not just the tuning loops). A directory holding
-only `handback.json`/`result.json` is not treated as occupied; the tuning loops (`season_loop`, `supersim_loop`)
-keep their reuse; and the existing refusal of a directory that already holds a real session (`step_state.json`) or
-its `steps/` frames **stays exactly as it is** — that is the evidence-protection rule, not the reuse rule.
-**LOW-C is closed as not-a-defect.**
-**Evidence.** `tools/madden_pilot/__main__.py:695-720`, `tools/madden_pilot/step_advance.py:1383-1398`; board
-M-1396 Q1, M-1416 §1.
-**First step.** None — the code already matches.
+**Scope corrected 2026-11-16 — option (a), "tuning-only" (JR, answering `audit-h` M-1767 MED-3): `--auto` may
+REUSE a run directory for the tuning loops (`season_loop`, `supersim_loop`), which is what the code does.** The
+earlier "anywhere, no refuse rule" sentence in this entry was a relay error: it contradicted the same entry's
+evidence-protection line and the code, which still refuses an occupied `--run-dir` on a `--auto` step run
+(`tools/madden_pilot/__main__.py:697-720`, `_step_flag_refusal`).
+**What stays exactly as it is (evidence protection, not the reuse rule):** a directory holding a real session
+(`step_state.json`) or its `steps/` frames is refused; a directory holding only `handback.json`/`result.json` is not
+treated as occupied.
+**LOW-C is closed as not-a-defect — no code change.**
+**Evidence.** `tools/madden_pilot/__main__.py:697-720`, `tools/madden_pilot/step_advance.py:1383-1398`; board
+M-1396 Q1, M-1416 §1, M-1767 MED-3.
+**First step.** None — the code already matches; the wording is corrected here.
 
 ---
 
@@ -548,8 +552,24 @@ board M-1592/M-1590/M-1713.
 
 ---
 
-**Status of the fourteen: all decided (D8–D28).** D29–D31 record JR's 2026-11-14 answers to the P8-12 §6
-questions, the counterpart-memory F-4 off-the-record question and the regional-accent PoC. Two new-work proposals
-remain open for planning, not decisions: (i) special interview types beyond post-game (preseason/postseason),
-(ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554 for orchestrator-3 to
-spawn up to Hydrogen `/propose` sessions.
+### D32 · press-facts INF-1 — does a memory callback's "in week N" have to match the quote's week?
+**DECIDED 2026-11-16 — option (c) (JR, answering `audit-c1` INF-1 in M-1747/M-1759).**
+**Yes for explicit numeric week references only.** A callback that says "in week N" (or an equivalent explicit
+number) must match the week the remembered quote was recorded in; a mismatch is a fact error. **Fuzzy phrases stay
+unverified** — "last week", "the opener", "after the bye" and similar remain colour, because resolving them reliably
+would trade a real hole for false rejects. Today `_memory_callback` checks only the stat and the subject, so a
+week-1 quote answers "Like I said in week 3" (`data/audit_reports/audit-c1/press-facts-75a1081/w8_week_check_fix.out`,
+same at the parent).
+**What it unblocks.** The press-facts fix batch (`M-1759` NEW-9/NEW-3b/NEW-4b/NEW-2b + §7.14) also adds the numeric
+week comparison and its tests.
+**Evidence.** `newsroom/press_facts.py` `_memory_callback`; `data/audit_reports/audit-c1/press-facts-eeddecd/`.
+**First step.** A builder compares an explicit "in week N" against the quote's `week`, leaves fuzzy phrases alone,
+and adds a test with negatives.
+
+---
+
+**Status of the fourteen: all decided (D8–D28).** D29–D32 record JR's 2026-11-14/16 answers to the P8-12 §6
+questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC and press-facts INF-1. Two
+new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
+(preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
+for orchestrator-3 to spawn up to Hydrogen `/propose` sessions.
