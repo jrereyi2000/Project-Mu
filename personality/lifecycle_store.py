@@ -6,6 +6,8 @@ the caller's transaction (plan S2). Profiles are created only through personalit
 or the same insert path for a reviewed/JR-edited profile before first use); nothing here redraws a profile.
 
   apply_lifecycle    a reviewed `personality-lifecycle-v1` manifest, exactly once (same payload replays its receipt)
+  import_universe    register a universe in its own database from this snapshot (tuning DBs; idempotent, refuses
+                     a league stamp or snapshot fingerprint that disagrees)
   revert_batch       undo a batch only while nothing has used what it created
   export_state       the universe's lifecycle state, the `existing` input of lifecycle.plan_lifecycle
   resolve_person     scoped alias -> {status, identity, view, ...}; missing/unknown neutral, corruption raises
@@ -126,6 +128,34 @@ def register_universe(cur, universe):
                  universe['start_season'], Jsonb(universe['start_cutoff']), universe['manifest_version'],
                  Jsonb(universe)))
     return universe
+
+
+def import_universe(cur, universe, *, league_id, snapshot_sha256):
+    """Register a universe in this database from its own starting snapshot (a tuning or scratch database).
+
+    `league_id` and `snapshot_sha256` are the caller's re-derivation from the same snapshot `new_universe` was
+    built from, so a record that does not belong to this snapshot or this database is refused before any write:
+    a different league, a different fingerprint, a database with no league stamp (the save was never loaded) and
+    a database stamped for another league all raise StaleError with the reason. Re-running the identical record
+    is a no-op that reports `reused: True`; a changed record for the same universe or league is a conflict
+    (register_universe's rules). Returns the receipt
+    {universe_id, league_id, initial_snapshot_sha256, reused}."""
+    L.validate_universe(universe)
+    league = str(universe['league_id'])
+    if str(league_id) != league:
+        raise L.StaleError(f'universe is for league {league}, the snapshot is for league {league_id}')
+    if str(snapshot_sha256) != universe['initial_snapshot_sha256']:
+        raise L.StaleError(f'universe initial_snapshot_sha256 {universe["initial_snapshot_sha256"]} is not this '
+                           f"snapshot's fingerprint {snapshot_sha256} (build the universe from this snapshot)")
+    stamp = _league_stamp(cur)
+    if stamp is None:
+        raise L.StaleError("league_state.madden_league_id is not set (load this database's save first)")
+    if stamp != league:
+        raise L.StaleError(f'database is stamped for league {stamp}, universe is {league}')
+    reused = get_universe(cur, universe['universe_id']) is not None
+    register_universe(cur, universe)
+    return dict(universe_id=universe['universe_id'], league_id=league,
+                initial_snapshot_sha256=universe['initial_snapshot_sha256'], reused=reused)
 
 
 # ---------- export ----------

@@ -13,6 +13,7 @@ Database (an explicit --dsn is required: never DATABASE_URL or the active franch
 postgres; personality/lifecycle_store.py is imported only here; --dry-run rolls back):
 
   python -m tools.personality_inventory export --universe ID --dsn DSN --out export.json
+  python -m tools.personality_inventory register --universe universe.json --snapshot save.json --dsn DSN [--dry-run]
   python -m tools.personality_inventory apply --manifest PATH --review PATH --expect-hash HASH --dsn DSN [--dry-run]
   python -m tools.personality_inventory revert --batch ID --expect-after-hash HASH --review PATH --dsn DSN [--dry-run]
 
@@ -75,12 +76,16 @@ def cmd_compare(a):
     return L.EXIT_OK if diff['same'] else L.EXIT_CONFLICT
 
 
-def cmd_universe(a):
-    snapshot = _load(a.snapshot)
+def _snapshot_league(snapshot):
     league = (snapshot.get('franchise') or {}).get('league_id')
     if league is None:
         raise L.LifecycleError('snapshot has no franchise.league_id (reader too old)')
-    _write(a.out, L.new_universe(league, L.snapshot_sha256(snapshot), a.start_season))
+    return str(league)
+
+
+def cmd_universe(a):
+    snapshot = _load(a.snapshot)
+    _write(a.out, L.new_universe(_snapshot_league(snapshot), L.snapshot_sha256(snapshot), a.start_season))
     return L.EXIT_OK
 
 
@@ -113,6 +118,15 @@ def _db(a, work):
 
 def cmd_export(a):
     _write(a.out, _db(a, lambda store, cur: store.export_state(cur, a.universe)))
+    return L.EXIT_OK
+
+
+def cmd_register(a):
+    universe, snapshot = _load(a.universe), _load(a.snapshot)
+    league = _snapshot_league(snapshot)
+    receipt = _db(a, lambda store, cur: store.import_universe(cur, universe, league_id=league,
+                                                               snapshot_sha256=L.snapshot_sha256(snapshot)))
+    print(json.dumps(dict(receipt, dry_run=a.dry_run), sort_keys=True, indent=1, default=str))
     return L.EXIT_OK
 
 
@@ -163,6 +177,12 @@ def parser():
     p.add_argument('--dsn', required=True)
     p.add_argument('--out', required=True)
     p.set_defaults(func=cmd_export)
+    p = sub.add_parser('register', help='database: register this snapshot\'s universe (idempotent)')
+    p.add_argument('--universe', required=True)
+    p.add_argument('--snapshot', required=True)
+    p.add_argument('--dsn', required=True)
+    p.add_argument('--dry-run', action='store_true')
+    p.set_defaults(func=cmd_register)
     p = sub.add_parser('apply', help='database: apply a reviewed manifest')
     p.add_argument('--manifest', required=True)
     p.add_argument('--review', required=True)

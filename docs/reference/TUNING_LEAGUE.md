@@ -50,6 +50,49 @@ Consequence of having no registry entry: a tuning database has **no user team**,
 notifications and the next-week mod pack are skipped. That is correct for a tuning league — every decision in it
 is a CPU decision, which is exactly what P5 measures.
 
+### Register the lifecycle universe (P5-02's blocker, JR 2026-11-16)
+
+A tuning database starts with **no registered personality lifecycle universe**, so every relationship envelope the
+producers find is held `universe_unregistered`, `persona_relationship_events` stays empty, and a shadow season
+measures the held queue instead of the trust graph. JR's ruling: register the universe in the tuning database —
+`relationship_producers flush` alone is not a fix (with no universe it holds everything again). It is a
+per-database step, done from that run's own save snapshot:
+
+```bash
+DSN="host=localhost dbname=madden_tune_p502 user=postgres password=postgres"   # the run's madden_tune_* database
+SNAP="captures/2026-11-13_111130/save.json"  # the reader snapshot this database was ingested from: watch_save's
+                                             # captures/<timestamp>/save.json, or the run's data/tuning/seasons/<run>/snapshot.json
+
+.venv/bin/python3 -m tools.personality_inventory universe --snapshot "$SNAP" --out /tmp/opencode/universe.json
+.venv/bin/python3 -m tools.personality_inventory register --universe /tmp/opencode/universe.json \
+    --snapshot "$SNAP" --dsn "$DSN"
+```
+
+The fingerprint is an identity anchor, not a re-read: keep the file you registered with, because a re-run with a
+different snapshot is refused (which is the point — it catches "registered from the wrong save").
+
+- **Idempotent.** Re-running the same pair prints `"reused": true` and writes nothing; `--dry-run` rolls back.
+- **Refused, exit 4, reason printed:** a universe built for another league than the snapshot; a universe whose
+  `initial_snapshot_sha256` is not this snapshot's fingerprint (wrong save, or the universe was built before it);
+  a database whose `league_state.madden_league_id` is unset (no save loaded yet) or names another league; a changed
+  record for a universe already registered (registrations are immutable); a second universe for the same league.
+- **What it writes:** one `persona_lifecycle_universes` row — the `mu:<uuid>` that `read_contract_activation`,
+  `league_office_personality` and the producers all key on. Nothing else.
+- **What it does not do:** it creates no identities. Held envelopes only append once their subject has a core
+  profile and a `db-player` alias, which is the reviewed lifecycle import (`preview` → review → `apply`, then a
+  save load to bind the player IDs; `docs/done/PERSONALITY_DRAFT_INTEGRATION_PLAN.md` §2.6). Until then the queue
+  moves from `universe_unregistered` to `subject_unresolved` and appends nothing.
+- **The drain, once identities exist:** the next producers tick flushes the queue, or drain it at once:
+
+```bash
+.venv/bin/python3 -m engines.relationship_producers flush --dsn "$DSN"
+```
+
+Measured on a copy of `madden_tune_p5_02` (2026-11-16, `builder-26`): 4,639 rows held `universe_unregistered` and
+0 relationship events before; after `register` + one `flush`, 0 rows `universe_unregistered` and 4,639
+`subject_unresolved` (no identities yet); with ten of those subjects given identities, one `run --season 2026
+--tick 3` appended 30 held rows and wrote 50 `persona_relationship_events` for the universe. The copy was dropped.
+
 ## 3. Create, reset, drop
 
 Use the repo's virtualenv: `.venv/bin/python3`.

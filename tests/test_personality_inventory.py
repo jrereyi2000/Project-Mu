@@ -116,6 +116,117 @@ def test_database_commands_require_explicit_dsn():
         cli.parser().parse_args(['export', '--universe', 'mu:x', '--out', 'x.json'])
     with pytest.raises(SystemExit):
         cli.parser().parse_args(['apply', '--manifest', 'm', '--review', 'r', '--expect-hash', 'h'])
+    with pytest.raises(SystemExit):
+        cli.parser().parse_args(['register', '--universe', 'u.json', '--snapshot', 's.json'])
+
+
+# ---------- register (database, from this snapshot) ----------
+
+class FakeConn:
+    """The psycopg connection surface tools.personality_inventory._db uses, over the SQLite cursor."""
+    def __init__(self, cur):
+        self.cur, self.commits, self.rollbacks, self.closed = cur, 0, 0, False
+
+    class _Ctx:
+        def __init__(self, cur):
+            self.cur = cur
+
+        def __enter__(self):
+            return self.cur
+
+        def __exit__(self, *exc):
+            return False
+
+    def cursor(self):
+        return FakeConn._Ctx(self.cur)
+
+    def commit(self):
+        self.commits += 1
+        self.cur.conn.commit()
+
+    def rollback(self):
+        self.rollbacks += 1
+        self.cur.conn.rollback()
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.fixture
+def database(monkeypatch, request):
+    """A SQLite build of the real migrations whose league_state stamp is `mark.stamp` (default LEAGUE-1)."""
+    from personality import lifecycle_store as S
+    from tests.test_personality_lifecycle_store import Cursor, build_db
+    stamp = getattr(request, 'param', 'LEAGUE-1')
+    cur = Cursor(build_db(stamp=stamp))
+    cur.conn.execute('BEGIN')          # sqlite autocommit: an explicit transaction so a dry run's rollback undoes
+    monkeypatch.setattr(S, '_columns',
+                        lambda cursor, table: {r[1] for r in cursor.conn.execute(f'PRAGMA table_info({table})')})
+    conn = FakeConn(cur)
+    monkeypatch.setattr(cli, '_connect', lambda dsn: conn)
+    return conn
+
+
+def register_args(files, **extra):
+    args = ['register', '--universe', str(files['universe']), '--snapshot', str(files['snapshot']),
+            '--dsn', 'host=localhost dbname=fixture user=postgres']
+    for k, v in extra.items():
+        args += ['--' + k] + ([] if v is True else [str(v)])
+    return args
+
+
+def universes(conn):
+    return conn.cur.conn.execute('SELECT count(*) FROM persona_lifecycle_universes').fetchone()[0]
+
+
+def test_register_imports_the_snapshot_universe_once(files, database, capsys):
+    assert cli.main(register_args(files)) == L.EXIT_OK
+    first = json.loads(capsys.readouterr().out)
+    assert first == dict(universe_id=json.loads(files['universe'].read_text())['universe_id'],
+                         league_id='LEAGUE-1', initial_snapshot_sha256=L.snapshot_sha256(snapshot()),
+                         reused=False, dry_run=False)
+    assert universes(database) == 1 and database.commits == 1
+    assert cli.main(register_args(files)) == L.EXIT_OK
+    assert json.loads(capsys.readouterr().out)['reused'] is True
+    assert universes(database) == 1
+
+
+def test_register_dry_run_writes_nothing(files, database, capsys):
+    assert cli.main(register_args(files, **{'dry-run': True})) == L.EXIT_OK
+    assert json.loads(capsys.readouterr().out)['dry_run'] is True
+    assert database.rollbacks == 1 and database.commits == 0 and universes(database) == 0
+
+
+def test_register_refuses_a_universe_from_another_snapshot(files, database, capsys):
+    other = L.new_universe('LEAGUE-2', L.snapshot_sha256(snapshot()), 2026)
+    files['universe'].write_text(json.dumps(other))
+    assert cli.main(register_args(files)) == L.EXIT_CONFLICT
+    err = capsys.readouterr().err
+    assert 'universe is for league LEAGUE-2, the snapshot is for league LEAGUE-1' in err
+    assert universes(database) == 0
+
+
+def test_register_refuses_a_snapshot_fingerprint_mismatch(files, database, capsys):
+    u = json.loads(files['universe'].read_text())
+    u['initial_snapshot_sha256'] = 'e' * 64
+    files['universe'].write_text(json.dumps(u))
+    assert cli.main(register_args(files)) == L.EXIT_CONFLICT
+    assert 'fingerprint' in capsys.readouterr().err
+    assert universes(database) == 0
+
+
+@pytest.mark.parametrize('database', ['OTHER-LEAGUE'], indirect=True)
+def test_register_refuses_a_database_stamped_for_another_league(files, database, capsys):
+    assert cli.main(register_args(files)) == L.EXIT_CONFLICT
+    assert 'stamped for league OTHER-LEAGUE' in capsys.readouterr().err
+    assert universes(database) == 0
+
+
+@pytest.mark.parametrize('database', [None], indirect=True)
+def test_register_refuses_a_database_with_no_league_stamp(files, database, capsys):
+    assert cli.main(register_args(files)) == L.EXIT_CONFLICT
+    assert 'madden_league_id is not set' in capsys.readouterr().err
+    assert universes(database) == 0
 
 
 def test_help_runs_without_database():

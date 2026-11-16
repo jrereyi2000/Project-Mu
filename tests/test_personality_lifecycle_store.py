@@ -237,6 +237,84 @@ def test_universe_registration_is_immutable(cur):
         S.register_universe(cur, other)
 
 
+# ---------- import (register from this snapshot) ----------
+
+def stamped(monkeypatch, stamp='LEAGUE-1'):
+    """A cursor over a database whose league_state carries `stamp` (None: never loaded)."""
+    c = Cursor(build_db(stamp=stamp))
+    monkeypatch.setattr(S, '_columns',
+                        lambda cursor, table: {r[1] for r in cursor.conn.execute(f'PRAGMA table_info({table})')})
+    return c
+
+
+def test_import_universe_registers_once_and_replays(monkeypatch):
+    c = stamped(monkeypatch)
+    u = universe()
+    got = S.import_universe(c, u, league_id='LEAGUE-1', snapshot_sha256=u['initial_snapshot_sha256'])
+    assert got == dict(universe_id=u['universe_id'], league_id='LEAGUE-1',
+                       initial_snapshot_sha256=u['initial_snapshot_sha256'], reused=False)
+    assert count(c, 'persona_lifecycle_universes') == 1
+    again = S.import_universe(c, u, league_id='LEAGUE-1', snapshot_sha256=u['initial_snapshot_sha256'])
+    assert again['reused'] is True
+    assert count(c, 'persona_lifecycle_universes') == 1
+
+
+def test_import_universe_registers_on_a_stamped_database(monkeypatch):
+    c = stamped(monkeypatch, stamp='LEAGUE-1')
+    u = universe()
+    assert S.import_universe(c, u, league_id='LEAGUE-1',
+                             snapshot_sha256=u['initial_snapshot_sha256'])['reused'] is False
+
+
+def test_import_universe_refuses_a_snapshot_from_another_league(cur):
+    u = universe()
+    with pytest.raises(L.StaleError, match='snapshot is for league OTHER'):
+        S.import_universe(cur, u, league_id='OTHER', snapshot_sha256=u['initial_snapshot_sha256'])
+    assert count(cur, 'persona_lifecycle_universes') == 0
+
+
+def test_import_universe_refuses_a_different_snapshot_fingerprint(cur):
+    u = universe()
+    with pytest.raises(L.StaleError, match='fingerprint'):
+        S.import_universe(cur, u, league_id='LEAGUE-1', snapshot_sha256='c' * 64)
+    assert count(cur, 'persona_lifecycle_universes') == 0
+
+
+def test_import_universe_refuses_a_database_stamped_for_another_league(monkeypatch):
+    c = stamped(monkeypatch, stamp='OTHER-LEAGUE')
+    u = universe()
+    with pytest.raises(L.StaleError, match='stamped for league OTHER-LEAGUE'):
+        S.import_universe(c, u, league_id='LEAGUE-1', snapshot_sha256=u['initial_snapshot_sha256'])
+    assert count(c, 'persona_lifecycle_universes') == 0
+
+
+def test_import_universe_refuses_a_database_with_no_league_stamp(cur):
+    u = universe()
+    with pytest.raises(L.StaleError, match='madden_league_id is not set'):
+        S.import_universe(cur, u, league_id='LEAGUE-1', snapshot_sha256=u['initial_snapshot_sha256'])
+    assert count(cur, 'persona_lifecycle_universes') == 0
+
+
+def test_import_universe_refuses_a_changed_record_for_the_same_universe(monkeypatch):
+    c = stamped(monkeypatch)
+    u = universe()
+    S.import_universe(c, u, league_id='LEAGUE-1', snapshot_sha256=u['initial_snapshot_sha256'])
+    changed = dict(u, initial_snapshot_sha256='d' * 64)
+    with pytest.raises(L.StaleError, match='immutable'):
+        S.import_universe(c, changed, league_id='LEAGUE-1', snapshot_sha256='d' * 64)
+    assert count(c, 'persona_lifecycle_universes') == 1
+
+
+def test_import_universe_refuses_a_second_universe_for_the_league(monkeypatch):
+    c = stamped(monkeypatch)
+    u = universe()
+    S.import_universe(c, u, league_id='LEAGUE-1', snapshot_sha256=u['initial_snapshot_sha256'])
+    other = L.new_universe('LEAGUE-1', u['initial_snapshot_sha256'], 2026)
+    with pytest.raises(L.StaleError, match='registered to'):
+        S.import_universe(c, other, league_id='LEAGUE-1', snapshot_sha256=u['initial_snapshot_sha256'])
+    assert count(c, 'persona_lifecycle_universes') == 1
+
+
 # ---------- revert ----------
 
 def test_revert_removes_exclusive_rows_and_keeps_receipt(cur):

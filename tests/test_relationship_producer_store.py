@@ -111,6 +111,12 @@ class FakeCursor:
                 row = self.pending[(league, s, f)]
                 if row['status'] == 'PENDING':
                     row.update(status=status, reason=r)
+        elif text.startswith('UPDATE relationship_pending_events SET reason=k.r'):
+            sids, facets, reasons, league = params
+            for s, f, r in zip(sids, facets, reasons):
+                row = self.pending[(league, s, f)]
+                if row['status'] == 'PENDING':
+                    row['reason'] = r
         elif text.startswith('UPDATE relationship_pending_events'):
             league, sids, facets = params
             for s, f in zip(sids, facets):
@@ -314,6 +320,27 @@ def test_flush_without_universe_or_store_appends_nothing(monkeypatch, aliases):
     assert store.flush_pending(cur, LEAGUE, None, REGISTRY)['hold_reasons'] == {'universe_unregistered': 1}
     monkeypatch.setitem(sys.modules, 'personality.relationship_store', None)
     assert store.flush_pending(cur, LEAGUE, UNIVERSE, REGISTRY)['hold_reasons'] == {'relationship_store_missing': 1}
+
+
+def test_flush_persists_the_reason_it_held_a_row_for(rel_store, aliases):
+    """A registered universe moves the stored reason off universe_unregistered (the tuning DB's drain proof)."""
+    cur = FakeCursor()
+    store.append_or_hold(cur, [env(2)], league_id=LEAGUE, universe_id=None, team_registry=REGISTRY)
+    (key, held), = cur.pending.items()
+    assert held['reason'] == 'universe_unregistered'
+    result = store.flush_pending(cur, LEAGUE, UNIVERSE, REGISTRY)
+    assert result['hold_reasons'] == {'subject_unresolved': 1}
+    assert cur.pending[key]['reason'] == 'subject_unresolved'      # not the reason it was first held for
+    assert cur.pending[key]['status'] == 'PENDING'
+
+
+def test_flush_without_a_universe_rewrites_the_stored_reason(rel_store, aliases):
+    cur = FakeCursor()
+    store.append_or_hold(cur, [env(2)], league_id=LEAGUE, universe_id=UNIVERSE, team_registry=REGISTRY)
+    (key, held), = cur.pending.items()
+    assert held['reason'] == 'subject_unresolved'
+    assert store.flush_pending(cur, LEAGUE, None, REGISTRY)['hold_reasons'] == {'universe_unregistered': 1}
+    assert cur.pending[key]['reason'] == 'universe_unregistered'
 
 
 def test_flush_orders_correction_after_its_original_within_a_tick(rel_store, aliases):

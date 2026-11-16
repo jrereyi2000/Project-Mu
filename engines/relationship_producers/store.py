@@ -384,8 +384,27 @@ def _pending_order(row):
             envelope.get('kind') == 'correction', row['source_event_id'], row['facet_key'])
 
 
+def _held_reasons(cur, league_id, pairs):
+    """Persist the reason each still-PENDING row is held for (the inbox outbox's twin, appraisal._set_reason).
+
+    Without this the column keeps the reason a row was first held for, so a database whose universe was just
+    registered still reads `universe_unregistered` after a flush re-examined every row and held it for its
+    identity instead."""
+    if not pairs:
+        return
+    cur.execute('''UPDATE relationship_pending_events SET reason=k.r
+                   FROM unnest(%s::text[], %s::text[], %s::text[]) AS k(s,f,r)
+                   WHERE league_id=%s AND status='PENDING'
+                     AND source_event_id=k.s AND facet_key=k.f''',
+                ([row['source_event_id'] for row, _ in pairs], [row['facet_key'] for row, _ in pairs],
+                 [why for _, why in pairs], league_id))
+
+
 def flush_pending(cur, league_id, universe_id, team_registry):
-    """Append held events whose subject now resolves, oldest first, and mark them APPENDED."""
+    """Append held events whose subject now resolves, oldest first, and mark them APPENDED.
+
+    Rows the flush re-examines and leaves PENDING get their current hold reason written to `reason`, so the
+    table reports why a row is held now rather than why it was first held."""
     cur.execute('''SELECT source_event_id, facet_key, envelope, created_at FROM relationship_pending_events
                    WHERE league_id=%s AND status='PENDING'
                    ORDER BY created_at, source_event_id, facet_key FOR UPDATE''', (league_id,))
@@ -398,13 +417,15 @@ def flush_pending(cur, league_id, universe_id, team_registry):
 
     reason, rel_store = _hold_reason(universe_id)
     if reason is not None:
+        _held_reasons(cur, league_id, [(row, reason) for row in rows])
         return {'appended': 0, 'pending': len(rows), 'hold_reasons': {reason: len(rows)} if rows else {},
                 'receipt': None}
 
-    ready, reasons = [], {}
+    ready, stuck, reasons = [], [], {}
     for row in rows:
         event, why = _resolve(cur, row['envelope'], universe_id)
         if event is None:
+            stuck.append((row, why))
             reasons[why] = reasons.get(why, 0) + 1
         else:
             ready.append((row, event))
@@ -431,6 +452,7 @@ def flush_pending(cur, league_id, universe_id, team_registry):
                                  [row['facet_key'] for row, _ in group], [why for _, why in group], league_id))
     for _, why in retry + dropped:
         reasons[why] = reasons.get(why, 0) + 1
+    _held_reasons(cur, league_id, stuck)
     return {'appended': len(accepted), 'duplicates': len((receipt or {}).get('duplicates') or []),
             'pending': len(rows) - len(accepted) - len(dropped), 'rejected': len(retry) + len(dropped),
             'dropped': len(dropped), 'hold_reasons': reasons, 'receipt': receipt}
