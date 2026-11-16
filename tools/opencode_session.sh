@@ -48,11 +48,13 @@ fi
 export MU_AGENT_CLASS=deepseek
 export MU_AGENT_HARNESS=opencode
 export MU_AGENT_MODEL=deepseek-v4.1-flash
-# JR added a DeepSeek API token on 2026-11-13 and told builders to use it while the OpenCode Go
-# weekly quota is out: the direct provider `deepseek` (model `deepseek/deepseek-flash`, DeepSeek
-# V4.1 Flash) bills that token and accepts a minted session, unlike the free tier. Switch back to
-# opencode-go/deepseek-v4.1-flash when the Go week resets, if JR wants the allowance route again.
-export MU_OPENCODE_MODEL="${MU_OPENCODE_MODEL:-deepseek/deepseek-flash}"
+# Route history: JR added a DeepSeek API token on 2026-11-13 and told builders to use it while the
+# OpenCode Go weekly quota was out, so the default was the direct provider `deepseek`
+# (model `deepseek/deepseek-flash`). That token is now empty (`Insufficient Balance` on the first
+# request, 2026-11-16) and the Go allowance is live again, so the default is back on
+# `opencode-go/deepseek-v4.1-flash` (JR, 2026-11-16). Set MU_OPENCODE_MODEL to take either route;
+# `tools/spawn_agent.sh` scrubs it for a child, so a spawned session always gets this default.
+export MU_OPENCODE_MODEL="${MU_OPENCODE_MODEL:-opencode-go/deepseek-v4.1-flash}"
 
 if [ -z "${MU_OPENCODE_SESSION:-}" ]; then
   MU_OPENCODE_SESSION="ses_mu_$(date +%s)_$(printf '%05d' $((RANDOM % 100000)))"
