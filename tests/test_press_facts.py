@@ -4,7 +4,9 @@ No database: the cursor is a fake and the two readers that own connections (the 
 week query) are patched. Run: pytest -m "not integration" tests/test_press_facts.py
 """
 import copy
+import json
 import re
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -1820,3 +1822,187 @@ def test_new8_leading_apostrophe_before_digits_does_not_open_quote():
     s_quoted = _real_car_atl_wk2_sheet('We heard \'em say "we ran for 138 yards" all week.')
     issues = press_facts.check_line("Last week I said we ran for 138 yards.", s_quoted, "Dave Canales")
     assert kinds(issues) == ["NUMBER"]
+
+
+# ---- audit-c1 M-1759 recheck: NEW-9 / NEW-3b / NEW-4b / NEW-2b, the bare held margin, and D32 -------------------
+# The real audit sheets live in the git-ignored `data/` tree, so these tests skip cleanly when it is not checked out
+# and otherwise read the JSON the auditor ran against (game 22: GB 30-22 NYJ; CAR@ATL week 2).
+_AUDIT_DATA = Path(__file__).resolve().parents[1] / "data" / "audit_reports"
+
+
+def _audit_json(*parts):
+    path = _AUDIT_DATA.joinpath(*parts)
+    if not path.exists():
+        pytest.skip(f"audit sheet not present: {path}")
+    return json.loads(path.read_text())
+
+
+def _game22_json_sheet():
+    return copy.deepcopy(_audit_json("audit-hydrogen", "voice-register-aa53d8f", "sheet_22.json"))
+
+
+def _car_atl_json_sheet(quote=None, week=1, game_week=None):
+    sheet = copy.deepcopy(_audit_json("audit-cp", "press-facts-106019d", "sheet_car_atl_wk2.json"))
+    if game_week is not None:
+        sheet["game"]["week"] = game_week
+    if quote is not None:
+        sheet["memory"] = {"quotes": [{"week": week, "text": quote}], "dodged": []}
+    return sheet
+
+
+def test_new9_off_sheet_pin_is_the_clause_subject():
+    """NEW-9: a location or a verb's object is not an off-sheet team the claim is about."""
+    sheet = _game22_json_sheet()             # Glenn = NYJ 0-2, LaFleur = GB 2-0; league block from the real sheet
+    for line, spk, claim in (
+        ("In Detroit we got to 3-0.", "Aaron Glenn", "3-0"),                    # Detroit is the venue
+        ("Back in Houston we got to 4-0.", "Matt LaFleur", "4-0"),
+        ("Philadelphia beat Tennessee 13-6.", "Aaron Glenn", "13-6"),          # real 10-6
+        ("Detroit is now 5-0.", "Aaron Glenn", "5-0"),                         # no standings row
+        ("Chicago and Detroit both won, Chicago 31-27.", "Aaron Glenn", "31-27"),
+        ("Atlanta beat Carolina 15-7.", "Aaron Glenn", "15-7"),                # pinned to CAR, the object
+        ("The Bucs beat Cleveland 14-7.", "Aaron Glenn", "14-7"),
+    ):
+        issues = press_facts.check_line(line, sheet, spk)
+        assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == claim, (spk, line, issues)
+
+    # Negatives: real league rows and a first-person subject keep answering, and the subject team's own record is used.
+    for line, spk in (
+        ("Philadelphia beat Tennessee 10-6.", "Aaron Glenn"),
+        ("Chicago beat Minnesota 28-14.", "Aaron Glenn"),
+        ("Indianapolis beat Kansas City 42-0.", "Matt LaFleur"),
+        ("The Bucs beat Cleveland 41-14.", "Aaron Glenn"),
+        ("Chicago got to 2-0 this week.", "Aaron Glenn"),
+        ("Chicago is now 2-0.", "Aaron Glenn"),
+        ("Green Bay, as we knew, got to 2-0.", "Aaron Glenn"),
+        ("Atlanta is now 2-0 and so is Green Bay.", "Aaron Glenn"),
+        ("In Detroit we won 30-22.", "Matt LaFleur"),
+    ):
+        assert press_facts.check_line(line, sheet, spk) == [], (spk, line)
+
+
+def test_new3b_complement_verb_beats_the_punctuation_test():
+    """NEW-3b: "I thought the defense, honestly, was great" is the coach's unit however it is punctuated."""
+    sheet = _game22_json_sheet()             # GB takeaways 1 / NYJ 0; GB rush 118 / NYJ 128
+    for line in (
+        "I thought the defense, honestly, was great. They had 1 takeaway.",
+        "I thought the defense in the second half was great. They had 1 takeaway.",
+        "I thought the defense up front was great. They had 1 takeaway.",
+        "I saw how the defense flew around. They had 1 takeaway.",
+    ):
+        assert press_facts.check_line(line, sheet, "Matt LaFleur") == [], line
+
+    # Negatives: an object reading still points at the opponent, and a wrong number still flags.
+    for line in (
+        "I thought the defense played well. They had 0 takeaways.",     # GB has 1
+        "We challenged the defense to step up. They had 118 rushing yards.",   # NYJ ran for 128
+        "We attacked the defense early. They had 1 takeaway.",          # NYJ has 0
+        "We hit the defense hard. They had 118 rushing yards.",         # NYJ ran for 128
+        "We ran right at the defense. They had 118 rushing yards.",
+        "I thought the offense found a rhythm. They had 0 rushing yards.",
+    ):
+        issues = press_facts.check_line(line, sheet, "Matt LaFleur")
+        assert kinds(issues) == ["NUMBER"], (line, issues)
+
+
+def test_new4b_first_person_anchor_is_bound_to_the_stats_clause():
+    """NEW-4b: "we" in another clause does not make an opponent's stat the speaker's own."""
+    claim = "Like I said last week, we threw for 300 yards."
+    for quote in (
+        "We lost and Patrick Mahomes threw for 300 yards.",
+        "We played hard, but Josh Allen threw for 300 yards.",
+        "Josh Allen threw for 300 yards and we could not stop him.",
+        "Our guys tried, but Josh Allen threw for 300 yards.",
+        "With us down 10, Josh Allen threw for 300 yards.",
+    ):
+        issues = press_facts.check_line(claim, _car_atl_json_sheet(quote), "Dave Canales")
+        assert kinds(issues) == ["NUMBER"], (quote, issues)
+
+    # Negatives: the first-person clause in the stat's own clause (or coordinated with it) still answers.
+    sacks = "Like I said last week, we had 4 sacks."
+    for quote in (
+        "Otis Jones had 4 sacks for us.",
+        "We won and Otis Jones had 4 sacks.",
+        "We won 24-17 and Otis Jones had 4 sacks.",
+    ):
+        sheet = _car_atl_json_sheet(quote)
+        assert press_facts.check_line(sacks, sheet, "Dave Canales") == [], quote
+    # an opposing byline is still not the speaker's man
+    sheet = _car_atl_json_sheet("We lost and Derrick Henry had 4 sacks.")
+    issues = press_facts.check_line(sacks, sheet, "Dave Canales")
+    assert kinds(issues) == ["NUMBER"], issues
+    # the invented callback still flags
+    sheet = _car_atl_json_sheet("We won 24-17 and Otis Jones had 4 sacks.")
+    issues = press_facts.check_line("Like I said last week, we had 9 sacks.", sheet, "Dave Canales")
+    assert kinds(issues) == ["NUMBER"], issues
+
+
+def test_new2b_bare_period_count_needs_a_period_word():
+    """NEW-2b: "after two" is halftime only when the count ends the clause or names quarters/halves."""
+    sheet = _game22_json_sheet()
+    for line in (
+        "We led 16-9 after two field goals.",
+        "We led 16-9 after two touchdowns.",
+        "We led 16-9 after two scores.",
+        "We led 7-6 after one touchdown.",
+        "We led 16-9 after two picks.",
+        "We led 16-9 after two series.",
+        "After two weeks we lost 16-9.",
+    ):
+        issues = press_facts.check_line(line, sheet, "Matt LaFleur")
+        assert kinds(issues) == ["NUMBER"], (line, issues)
+
+    for line in (
+        "We led 16-9 after two quarters.",
+        "We led 23-9 after three quarters.",
+        "We led 7-6 after one quarter.",
+        "We led 16-9 after the second quarter.",
+        "We led 30-22 after two halves.",
+        "We led 16-9 after two.",
+        "It was 7-6 after one and 16-9 at the half.",
+        "After one quarter we led 7-6.",
+    ):
+        assert press_facts.check_line(line, sheet, "Matt LaFleur") == [], line
+
+
+def test_bare_held_on_to_win_is_a_margin_not_points_allowed():
+    """"held on to win by N" and "held serve" are not holding claims (they used to read N against points_allowed)."""
+    sheet = _game22_json_sheet()             # GB 30-22: margin 8, points_allowed 22
+    assert press_facts.check_line("We held on to win by 8 points.", sheet, "Matt LaFleur") == []
+    issues = press_facts.check_line("We held on to win by 14 points.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 8, issues
+    assert press_facts.check_line("We held serve and scored 30 points.", sheet, "Matt LaFleur") == []
+    # NEW-5/NEW-6 semantics untouched
+    assert press_facts.check_line("They held us to 22 points.", sheet, "Aaron Glenn") == []
+    issues = press_facts.check_line("They held us to 30 points.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 22, issues
+
+
+def test_d32_numeric_week_callback_must_match_the_quote_week():
+    """D32: "in week N" must name the week the remembered quote was said; fuzzy phrases stay unverified."""
+    quote = "Last week I said Bryce Young ran for 138 yards."
+
+    def check(text, quote_week):
+        # game week 13, so every week 1-12 reference is a past-tense callback candidate
+        return kinds(press_facts.check_line(
+            text, _car_atl_json_sheet(quote, week=quote_week, game_week=13), "Dave Canales"))
+
+    assert check("Like I said in week 12, Bryce Young ran for 138 yards.", 12) == []
+    assert check("Like I said in week 1, Bryce Young ran for 138 yards.", 1) == []
+    # mismatches are fact errors, even though the week is genuinely in the past
+    assert check("Like I said in week 12, Bryce Young ran for 138 yards.", 1) == ["NUMBER"]
+    assert check("Like I said in week 3, Bryce Young ran for 138 yards.", 1) == ["NUMBER"]
+    assert check("Like I said in week 3, Bryce Young ran for 138 yards.", 12) == ["NUMBER"]
+    # fuzzy phrases carry no numeric week and stay unverified
+    assert check("Like I said last week, Bryce Young ran for 138 yards.", 1) == []
+    assert check("Like I said after the opener, Bryce Young ran for 138 yards.", 7) == []
+
+    # the score half of the memory answers the same rule
+    score_quote = "We won 24-17 and Otis Jones had 4 sacks."
+
+    def check_score(text, quote_week):
+        return kinds(press_facts.check_line(
+            text, _car_atl_json_sheet(score_quote, week=quote_week, game_week=13), "Dave Canales"))
+
+    assert check_score("Like I said in week 12, we won 24-17.", 12) == []
+    assert check_score("Like I said in week 12, we won 24-17.", 1) == ["NUMBER"]
+    assert check_score("Like I said last week, we won 24-17.", 1) == []

@@ -910,6 +910,10 @@ class _CheckContext:
         # earlier presser, and never when it is a record.
         self.memory_scores = set()
         self.memory_stats = set()
+        # D32: the week each remembered quote was said, so an explicit "in week N" in a callback must name it.
+        # Fuzzy phrases ("last week", "the opener") stay unverified.
+        self.memory_score_weeks = {}
+        self.memory_stat_weeks = {}
         for row in sheet.get("numbers") or []:
             try:
                 stat, subject, value = row
@@ -989,12 +993,17 @@ class _CheckContext:
         # answered by "threw for 138" or by another player's 138 (audit-cp M-1550 F2).
         for quote in (sheet.get("memory") or {}).get("quotes") or []:
             text = quote.get("text", "") if isinstance(quote, dict) else str(quote or "")
+            raw_week = quote.get("week") if isinstance(quote, dict) else None
+            quote_week = raw_week if isinstance(raw_week, int) and not isinstance(raw_week, bool) else None
             for m in re.finditer(r"\b(\d{1,3})\s*(?:-|–|—|to)\s*(\d{1,3})\b", text):
                 a, b = int(m.group(1)), int(m.group(2))
                 if a > 100 or b > 100:
                     continue
                 self.memory_scores.add((a, b))
                 self.memory_scores.add((b, a))
+                if quote_week is not None:
+                    self.memory_score_weeks.setdefault((a, b), set()).add(quote_week)
+                    self.memory_score_weeks.setdefault((b, a), set()).add(quote_week)
             for m in self.STAT_RE.finditer(text):
                 stat = _stat_key(m.group(2))
                 if stat:
@@ -1005,7 +1014,10 @@ class _CheckContext:
                         sent_end = self._sentence_end(text, m.end())
                         before_ctx, local_ctx = self._stat_claim_context(text, m, sent_start, sent_end)
                         prefixed = self._prefixed_stat(stat, _stat_category(before_ctx, local_ctx))
-                        self.memory_stats.add((self._memory_subject_key(subject), prefixed, value))
+                        key = (self._memory_subject_key(subject), prefixed, value)
+                        self.memory_stats.add(key)
+                        if quote_week is not None:
+                            self.memory_stat_weeks.setdefault(key, set()).add(quote_week)
 
     def _register_person(self, name, subject):
         if not name:
@@ -1222,19 +1234,29 @@ class _CheckContext:
                         continue
                     before_clause = re.split(r"[,;:]|\b(?:and|but|so)\b", before_gm, flags=re.I)[-1].strip()
                     if before_clause and re.search(r"\b(?:we|i|you|they|he|she)\s+\w+", before_clause, re.I):
+                        # NEW-3b: the complement predicate verb is tested FIRST, so "I thought the defense,
+                        # honestly, was great", "I thought the defense in the second half was great" and "I thought
+                        # the defense up front was great" are the coach's own unit however the group is punctuated.
+                        # Two skip branches follow: without a complement verb the group after a subject+verb is that
+                        # verb's object ("We challenged the defense to step up", "We hit the defense hard",
+                        # "We attacked the defense early"), and even with one a bare object-lookahead skips it.
+                        if not re.search(
+                            r"\b(?:thought|think|felt|feel|said|say|saw|see|heard|hear|knew|know|"
+                            r"believed|believe|noticed|notice|realized|realize|hoped|hope|"
+                            r"watched|watch|(?:loved|liked|hated|watched|saw)\s+how)(?:\s+that)?\s*$",
+                            before_clause, re.I,
+                        ):
+                            continue
                         if re.match(
                             r"^\s*(?:$|[.,;:!?—–-]|"
                             r"(?:in|on|at|to|for|with|from|by|of|off|out|around|away|back|down|over|under|"
                             r"through|into|onto|across|against|about|before|after|during|until|up|"
                             r"the|a|an|this|that|these|those|my|our|their|his|her|its)\b)",
                             after_gm, re.I,
-                        ):
-                            continue
-                        if not re.search(
-                            r"\b(?:thought|think|felt|feel|said|say|saw|see|heard|hear|knew|know|"
-                            r"believed|believe|noticed|notice|realized|realize|hoped|hope|"
-                            r"watched|watch|(?:loved|liked|hated|watched|saw)\s+how)(?:\s+that)?\s*$",
-                            before_clause, re.I,
+                        ) and not re.search(
+                            r"\b(?:was|were|is|are|had|has|have|played|responded|flew|looked|stepped|held|"
+                            r"stopped|tackled|covered|rushed|attacked|swarmed|battled|came|kept|stayed)\b",
+                            re.split(r"[.;:!?]", after_gm, maxsplit=1)[0], re.I,
                         ):
                             continue
                 group_matches.append(gm)
@@ -1274,6 +1296,11 @@ class _CheckContext:
     _CONCESSIVE_WE_RE = re.compile(
         r"^\s*(?:['’]ve\s+|have\s+|had\s+)?(?:only\s+|just\s+)?"
         r"(?:gave\s+up|give\s+up|given\s+up|allowed|surrendered|(?:was|were|got)\s+(?:gashed|torched))\b", re.I)
+    # NEW-4b: a first-person clause that reports a loss reads as the opponent's game, so a coordinated name in the
+    # next clause is not the coach's own man ("We lost and Patrick Mahomes threw for 300 yards").
+    _COORD_LOSS_RE = re.compile(
+        r"\b(?:lost|lose|losing|loss|lost again|fell|dropped|came\s+up\s+short|didn'?t\s+win|"
+        r"couldn'?t\s+win|got\s+beat|were\s+beaten)\b", re.I)
     _QUOTE_MASK_RE = re.compile(
         r'"[^"]*(?:"|$)'
         r'|“[^”]*(?:”|$)'
@@ -1342,10 +1369,12 @@ class _CheckContext:
 
         # Find the start of the current clause (ignoring `and <stat_verb>` for coordinated predicates).
         clause_rel_start = 0
+        last_bound = None
         for bm in self._CLAUSE_BOUNDARY_RE.finditer(masked_sent):
             if bm.group(0).lower() == "and" and self._COORD_STAT_VERB_RE.match(masked_sent[bm.end():]):
                 continue
             clause_rel_start = bm.end()
+            last_bound = bm
         clause_start = sent_start + clause_rel_start
         clause_text = masked_sent[clause_rel_start:]
 
@@ -1389,11 +1418,37 @@ class _CheckContext:
             # they/them/their/theirs/themselves — earlier week's opponent or ambiguous; do not store.
             return None
 
-        # N6 / NEW-4: an unrostered two-word capitalised subject right before a stat verb in the same clause
-        # resolves to the speaker's default team only when the sentence carries a non-concessive first-person
-        # anchor (e.g. "for us" or "We won ...") and no opposing "against/on/over us|our".
-        sent_unquoted = self._QUOTE_MASK_RE.sub(lambda m: " " * len(m.group(0)), sent_full)
-        if not subj_pronouns and self._has_first_person_anchor(sent_unquoted):
+        # N6 / NEW-4 / NEW-4b: an unrostered two-word capitalised subject right before a stat verb resolves to the
+        # speaker's default team only when the STAT'S OWN CLAUSE carries a non-concessive first-person anchor
+        # (e.g. "for us", "Our line had ...", "we ran ...") and no opposing "against/on/over us|our". A first-person
+        # word in another clause does not carry: "We lost and Patrick Mahomes threw for 300 yards" is not the
+        # speaker's passing total. The one exception is the coordinated first-person clause the plan locks
+        # (M-1589): a clause led by "we"/"our" and joined by a bare "and" carries across ("We won 24-17 and Otis
+        # Jones had 4 sacks"), unless that clause reports a loss — "We lost and Mahomes threw for 300" reads as
+        # the opponent, not the coach's own man.
+        sent_masked_full = self._APPOSITIVE_RE.sub(
+            lambda m: " " * len(m.group(0)),
+            self._QUOTE_MASK_RE.sub(lambda m: " " * len(m.group(0)), sent_full),
+        )
+        clause_end = len(sent_masked_full)
+        for bm in self._CLAUSE_BOUNDARY_RE.finditer(sent_masked_full, rel_pos):
+            if bm.group(0).lower() == "and" and self._COORD_STAT_VERB_RE.match(sent_masked_full[bm.end():]):
+                continue
+            clause_end = bm.start()
+            break
+        clause_span = sent_masked_full[clause_rel_start:clause_end]
+        anchor = self._has_first_person_anchor(clause_span)
+        if not anchor and last_bound is not None and last_bound.group(0).lower() == "and":
+            prev_end = 0
+            for bm in self._CLAUSE_BOUNDARY_RE.finditer(sent_masked_full[:last_bound.start()]):
+                if bm.group(0).lower() == "and" and self._COORD_STAT_VERB_RE.match(sent_masked_full[bm.end():]):
+                    continue
+                prev_end = bm.end()
+            prev_clause = sent_masked_full[prev_end:last_bound.start()]
+            if re.match(r"^\s*(?:we|our|my)\b", prev_clause, re.I) \
+                    and not self._COORD_LOSS_RE.search(prev_clause):
+                anchor = self._has_first_person_anchor(prev_clause)
+        if not subj_pronouns and anchor:
             for um in self._UNROSTERED_SUBJ_RE.finditer(clause_text):
                 cand = um.group(1)
                 norm = _norm(cand)
@@ -1518,7 +1573,7 @@ class _CheckContext:
             return {"pass": "pass_tds", "rush": "rush_tds", "rec": "rec_tds"}.get(category, "touchdowns")
         return stat
 
-    def _memory_callback(self, text, start, end):
+    def _memory_callback(self, text, start, end, quote_weeks=None):
         """True when the claim points back at an earlier presser and is not dated to tonight.
 
         The remembered numbers are the coach's own words from an earlier podium, so "last week I said 138 yards"
@@ -1526,6 +1581,10 @@ class _CheckContext:
         sheet like any other (audit-cp M-1538 F2). The window is bound to the claim's own sentence, so a cue in a
         neighbouring sentence ("We won 24-17. Like I said last week, the defense travels.") is not a callback, and
         "in week <current>" or a future week reads as non-past, not a memory quote (audit-cp M-1550 F2).
+
+        D32: an EXPLICIT numeric week ("in week N", "after week N") must name the week the remembered quote was
+        actually said — a week-1 quote cannot be introduced as "in week 12" (`quote_weeks` is that key's weeks).
+        A fuzzy phrase ("last week", "the opener", "after the bye") stays unverified colour.
         """
         sent_begin = self._sentence_start(text, start)
         sent_end = self._sentence_end(text, end)
@@ -1541,6 +1600,9 @@ class _CheckContext:
         # An "in week N" for the current or a future week is never a memory callback: only a strictly earlier
         # week reads as past (audit-c1 N5).
         if current_week is not None and any(n >= current_week for n in week_nums):
+            return False
+        # D32: a named week the quote was not said in is a fact error, not a callback.
+        if week_nums and quote_weeks and not any(n in quote_weeks for n in week_nums):
             return False
         if self._PAST_CUE.search(window):
             return True
@@ -1560,8 +1622,8 @@ class _CheckContext:
         re.I,
     )
 
-    def _off_sheet_teams_in(self, text, start, end):
-        """Return [(match_end, canonical_abbr), ...] for off-sheet NFL teams in text[start:end]."""
+    def _off_sheet_teams_in_spans(self, text, start, end):
+        """Return [(match_start, match_end, canonical_abbr), ...] for off-sheet NFL teams in text[start:end]."""
         person_spans = []
         if self.person_pattern:
             for pm in self.person_pattern.finditer(text, start, end):
@@ -1583,16 +1645,20 @@ class _CheckContext:
             # Don't mistake a player's surname (e.g. "Malik Washington") for an off-sheet city.
             if " " not in tok and any(ps <= m.start() and m.end() <= pe for ps, pe in person_spans):
                 continue
-            hits.append((m.end(), abbr))
+            hits.append((m.start(), m.end(), abbr))
         for m in _NFL_ABBR_RE.finditer(text, start, end):
             tok = m.group(0)
             if not tok.isupper():
                 continue
             abbr = _NFL_ABBR_CANON.get(tok, tok)
             if abbr not in self.on_sheet_abbrs:
-                hits.append((m.end(), abbr))
-        hits.sort(key=lambda h: h[0])
+                hits.append((m.start(), m.end(), abbr))
+        hits.sort(key=lambda h: h[1])
         return hits
+
+    def _off_sheet_teams_in(self, text, start, end):
+        """Return [(match_end, canonical_abbr), ...] for off-sheet NFL teams in text[start:end]."""
+        return [(e, abbr) for _, e, abbr in self._off_sheet_teams_in_spans(text, start, end)]
 
     def _score_pin_target(self, text, pos, sent_start, first_person, third_person):
         """Return ('off_sheet', abbr) or ('team', team_dict_or_None) for a score/record span at `pos`."""
@@ -1603,14 +1669,25 @@ class _CheckContext:
         for bm in self._CLAUSE_BOUNDARY_RE.finditer(masked):
             clause_rel = bm.end()
 
-        off_hits = self._off_sheet_teams_in(masked, clause_rel, len(masked))
-        off_last = off_hits[-1] if off_hits else None
         subj, subj_end = self._subject_before_with_end(masked, len(masked), window=12, start=clause_rel)
 
-        if off_last is not None and (subj_end is None or off_last[0] > subj_end):
-            # Keep an explicit off-sheet NFL team unless a trailing first-person cue ("we're", "our record") follows it.
-            if not re.search(r"\b(?:we(?:'re| are)|our record)\b", masked[off_last[0]:], re.I):
-                return "off_sheet", off_last[1]
+        # NEW-9: only an off-sheet NFL team in the CLAUSE SUBJECT position pins the claim to the league. A city
+        # after a preposition ("in Detroit", "back in Houston", "since Denver"), an opponent in the verb's object
+        # slot ("Philadelphia beat Tennessee") or a verb phrase ("the Bucs beat Cleveland") is the venue or the
+        # opponent, not the team the numbers are about; leaving it unpinned falls through to the speaker's team
+        # (D26) or to a resolved on-sheet team instead of skipping every check.
+        off_subject = None
+        for hit_start, hit_end, abbr in self._off_sheet_teams_in_spans(masked, clause_rel, len(masked)):
+            before_hit = masked[clause_rel:hit_start]
+            if not re.match(r"^\s*(?:(?:the|a|an|that|this|these|those)\s+)?$", before_hit, re.I):
+                continue
+            if re.search(r"\b(?:we(?:'re| are)|our record)\b", masked[hit_end:], re.I):
+                continue               # "Green Bay ... and we're 2-0" — the first-person cue wins
+            off_subject = (hit_end, abbr)
+            break
+
+        if off_subject is not None:
+            return "off_sheet", off_subject[1]
 
         if subj is not None:
             if not re.search(r"\b(?:we|us|our)\b", masked[subj_end:], re.I):
@@ -1658,10 +1735,10 @@ class _CheckContext:
 
             if pin_kind == "off_sheet" and a <= 20 and b <= 20:
                 off_rec = self.off_sheet_records.get(pin_val)
-                if off_rec is None:
+                if off_rec is not None and f"{a}-{b}" == off_rec:
                     continue
-                if f"{a}-{b}" == off_rec:
-                    continue
+                # NEW-9: an off-sheet team with no league row must not end the check (`continue` swallowed
+                # "Detroit is now 5-0"); it falls through to `league.other_results` and then to the issue.
 
             if record_like and pin_kind == "team" and a <= 20 and b <= 20:
                 recorded = {pinned_team.get("record_before"), pinned_team.get("record_after")} if pinned_team else set()
@@ -1674,17 +1751,22 @@ class _CheckContext:
             if not final_pairs:
                 continue
             if not record_like and (a, b) in self.memory_scores and \
-                    self._memory_callback(text, m.start(), m.end()):
+                    self._memory_callback(text, m.start(), m.end(),
+                                          self.memory_score_weeks.get((a, b))):
                 # An earlier presser's own score, quoted as a callback: both numbers came from the memory block in
                 # one pair, the line points back at that presser, and it is not a record
-                # (COUNTERPART_MEMORY_PLAN §5 U3; audit-cp M-1538 F2).
+                # (COUNTERPART_MEMORY_PLAN §5 U3; audit-cp M-1538 F2). An explicit "in week N" must name the
+                # week the quote was said (D32).
                 continue
             if (a, b) in final_pairs or (b, a) in final_pairs:
                 continue
             if self.other_results:
                 off_in_sent = {abbr for _, abbr in self._off_sheet_teams_in(text, sent_start, sent_end)}
-                if off_in_sent and any(
-                    ((a, b) in pairs and (t1 in off_in_sent or t2 in off_in_sent))
+                pin_abbr = pin_val if pin_kind == "off_sheet" else None
+                # NEW-9: when the claim is pinned to an off-sheet team, only a result involving THAT team answers
+                # it ("the Bucs beat Cleveland 41-14" is TB's result, not any row that names either club).
+                if (off_in_sent or pin_abbr) and any(
+                    ((a, b) in pairs and (pin_abbr in (t1, t2) if pin_abbr else (t1 in off_in_sent or t2 in off_in_sent)))
                     for t1, t2, pairs in self.other_results
                 ):
                     continue
@@ -1709,27 +1791,31 @@ class _CheckContext:
             out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), self._score_text()))
         return out
 
-    _NON_PERIOD_NOUN_LOOKAHEAD = (
-        r"(?!\s+(?:weeks?|games?|drives?|series|possessions?|plays?|turnovers?|downs?|snaps?|"
-        r"seasons?|years?|minutes?|seconds?)\b)"
+    # NEW-2b: a bare count ("after one/two/three") is a period only when the clause ends there (end of sentence,
+    # a punctuation mark, or a clause join such as "and"/"but"/"so") or the count is followed by quarter(s),
+    # half/halves — a whitelist, so "after two field goals", "after two touchdowns", "after two scores", "after
+    # one touchdown", "after two picks" and "after two series" stay non-periods instead of reading as halftime.
+    _PERIOD_COUNT_LOOKAHEAD = (
+        r"(?=\s*(?:$|[.,;:!?—–)]|\b(?:and|but|so)\b|\b(?:quarters?|half|halves)\b))"
     )
+    # Q1 (the first quarter) also accepts a bare "one", but "one half" is halftime, never the first quarter.
+    _Q1_COUNT_LOOKAHEAD = r"(?=\s*(?:$|[.,;:!?—–)]|\b(?:and|but|so)\b|\bquarters?\b))"
     _SCORE_PERIOD_RULES = (
         ("H1", re.compile(
             r"\b(?:(?:at|into|going\s+into)\s+(?:the\s+)?half|(?<!after\s)halftime|the\s+break|intermission|"
             r"the\s+locker\s+room|(?:first|1st)\s+half|"
             r"(?:after|through|at\s+the\s+end\s+of)\s+(?:(?:the\s+)?(?:second|2nd)(?:\s+quarter)?|two|"
-            r"the\s+first\s+half)" + _NON_PERIOD_NOUN_LOOKAHEAD + r")\b",
+            r"the\s+first\s+half)" + _PERIOD_COUNT_LOOKAHEAD + r")\b",
             re.I)),
         ("H2", re.compile(r"\b(?:(?:second|2nd)\s+half|after\s+halftime)\b", re.I)),
         ("3Q", re.compile(
             r"\b(?:(?:after|through|at\s+the\s+end\s+of)\s+(?:(?:the\s+)?(?:third|3rd)(?:\s+quarters?)?|three)"
-            + _NON_PERIOD_NOUN_LOOKAHEAD + r"|"
+            + _PERIOD_COUNT_LOOKAHEAD + r"|"
             r"(?:going|heading)\s+into\s+the\s+fourth(?:\s+quarter)?)\b", re.I)),
         ("Q1", re.compile(
             r"\b(?:(?:in|won|lost)\s+the\s+(?:first|1st)\s+quarter|"
             r"(?:after|through|at\s+the\s+end\s+of)\s+(?:(?:the\s+)?(?:first|1st)(?:\s+quarter)?|one)"
-            r"(?!\s+(?:weeks?|games?|drives?|series|possessions?|plays?|turnovers?|downs?|snaps?|"
-            r"seasons?|years?|minutes?|seconds?|half|halves)\b))\b", re.I)),
+            + _Q1_COUNT_LOOKAHEAD + r")\b", re.I)),
         ("Q2", re.compile(r"\b(?:in|won|lost)\s+the\s+(?:second|2nd)\s+quarter\b", re.I)),
         ("Q3", re.compile(r"\b(?:in|won|lost)\s+the\s+(?:third|3rd)\s+quarter\b", re.I)),
         ("Q4", re.compile(r"\b(?:in|won|lost)\s+the\s+(?:fourth|4th)\s+quarter\b", re.I)),
@@ -1983,9 +2069,12 @@ class _CheckContext:
             cat = _stat_category(before_ctx, local_ctx)
             prefixed = self._prefixed_stat(stat, cat)
             if subject is not None and (self._memory_subject_key(subject), prefixed, n) in self.memory_stats \
-                    and self._memory_callback(text, m.start(), m.end()):
+                    and self._memory_callback(text, m.start(), m.end(),
+                                              self.memory_stat_weeks.get((self._memory_subject_key(subject),
+                                                                          prefixed, n))):
                 # A number and stat the coach's own earlier answer quoted, in a line pointing back at it: a
-                # callback, not an invention (COUNTERPART_MEMORY_PLAN §5 U3; audit-cp M-1538 F2).
+                # callback, not an invention (COUNTERPART_MEMORY_PLAN §5 U3; audit-cp M-1538 F2). An explicit
+                # "in week N" must name the week the quote was said (D32).
                 continue
             if subject is not None and subject.get("kind") == "unresolved":
                 # R3: an unresolved pronoun is checked against the union — every player for "he", both teams
@@ -2393,8 +2482,11 @@ def _aliases(stat, context, kind, per_game=False, with_narrowed=False, category=
         aliases = ["field_goals", "kick_fgm"]
     elif stat == "points":
         passive_held = bool(re.search(r"\b(?:were|was|got|been|being)\s+held\b", context))
+        # "held on to win by 8" and "held serve" are not holding claims: the bare `held` in them must not map a
+        # following `N points` to points_allowed (NEW-5/NEW-6 keep `held <target> to N` and the passive forms).
+        holding = bool(re.search(r"\bheld\b(?!\s+(?:on|onto|serve|the\s+lead|the\s+ball)\b)", context))
         if (re.search(r"\b(?:holding|allow|allowed|gave\s+up|give\s+up|giving\s+up)\b", context)
-                or (re.search(r"\bheld\b", context) and not passive_held)):
+                or (holding and not passive_held)):
             out = ["points_allowed", "points"]
             return (out, False) if with_narrowed else out
         if re.search(r"\b(?:won|lost|win|lose|winning|losing)\s+by\b|\bby\s*$", context):

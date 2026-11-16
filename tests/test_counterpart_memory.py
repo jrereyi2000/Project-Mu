@@ -480,9 +480,10 @@ def test_coach_sheet_keys_put_the_quoted_score_and_stat_on_the_sheet():
     assert ctx.numbers[("last_presser", "number_3")] == 4
     assert len([k for k in ctx.numbers if k[0] == "last_presser"]) == 3
 
-    # The memory block's quotes ride on the sheet, so the checker knows each number's kind (audit-cp M-1538 F2).
-    assert new["memory"]["quotes"] == ["We won 24-17 and Otis Jones had 4 sacks.",
-                                       "They outplayed us, simple as that."]
+    # The memory block's quotes ride on the sheet, so the checker knows each number's kind (audit-cp M-1538 F2),
+    # and each quote keeps its week so an explicit "in week N" callback is checkable (D32).
+    assert new["memory"]["quotes"] == [{"text": "We won 24-17 and Otis Jones had 4 sacks.", "week": 4},
+                                       {"text": "They outplayed us, simple as that.", "week": 2}]
     assert (24, 17) in ctx.memory_scores and (17, 24) in ctx.memory_scores
     # First-person / unrostered quotes resolve to the speaker's default team ("KC" on coach_sheet()), so
     # ("KC", "sacks", 4) is stored instead of (None, "sacks", 4) (N6).
@@ -529,6 +530,22 @@ def test_coach_sheet_keys_first_person_memory_matches_callback():
     assert check_line("Last week I said Kansas City ran for 138 yards.", new, "Andy Reid") == []
     assert check_line("Last week I said we threw for 138 yards.", new, "Andy Reid")
     assert check_line("We ran for 138 yards today.", new, "Andy Reid")
+
+
+def test_coach_sheet_keys_carry_the_quote_week_for_an_explicit_callback():
+    """D32: an explicit "in week N" must name the week the remembered quote was said; a fuzzy phrase is colour."""
+    history = {"quotes": [{"week": 1, "text": "We ran for 138 yards in the opener."}], "dodged": []}
+    new = cm.history_sheet_keys("coach", history, coach_sheet())
+    assert new["memory"]["quotes"] == [{"text": "We ran for 138 yards in the opener.", "week": 1}]
+    ctx = press_facts._CheckContext(new, "Andy Reid")
+    assert ctx.memory_stat_weeks[("KC", "rush_yards", 138)] == {1}
+    # the week it was said still answers
+    assert check_line("Like I said in week 1, we ran for 138 yards.", new, "Andy Reid") == []
+    # another past week is a fact error, not a callback
+    bad = check_line("Like I said in week 2, we ran for 138 yards.", new, "Andy Reid")
+    assert bad and [issue["claim"] for issue in bad] == ["138 yards"]
+    # a fuzzy phrase stays unverified (D32: only explicit numbers are checked)
+    assert check_line("Like I said last week, we ran for 138 yards.", new, "Andy Reid") == []
 
 
 def test_coach_sheet_keys_leave_an_unknown_kind_alone():
