@@ -1,0 +1,501 @@
+{
+ "step": 22,
+ "screen": "HUB_WEEKLY",
+ "png": "hub_week4_mangled_0022.png",
+ "lines": [
+  "GAMEDAY",
+  "MANAGE ROSTER",
+  "2026: WEEK a",
+  "VS LIONS (1-2-0)",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "62/65",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "News Center",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "Week 3 AFC Defensive Player of the Week WILL Jamien Sherwood (5 Tackles, O TFL)",
+  "BACK",
+  "[C] D. CANALES",
+  "THURSDAY",
+  "8:15 ET",
+  "PROFILEUNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    149,
+    25,
+    74,
+    20
+   ],
+   "line": 0
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    393,
+    25,
+    66,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    463,
+    25,
+    59,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "2026:",
+   "box": [
+    242,
+    144,
+    37,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    283,
+    144,
+    36,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "a",
+   "box": [
+    322,
+    144,
+    7,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "VS",
+   "box": [
+    241,
+    165,
+    26,
+    24
+   ],
+   "line": 3
+  },
+  {
+   "text": "LIONS",
+   "box": [
+    273,
+    165,
+    58,
+    24
+   ],
+   "line": 3
+  },
+  {
+   "text": "(1-2-0)",
+   "box": [
+    338,
+    162,
+    78,
+    30
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    565,
+    25,
+    51,
+    20
+   ],
+   "line": 4
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    621,
+    25,
+    69,
+    20
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    729,
+    25,
+    57,
+    20
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    823,
+    25,
+    67,
+    20
+   ],
+   "line": 6
+  },
+  {
+   "text": "62/65",
+   "box": [
+    1419,
+    24,
+    50,
+    23
+   ],
+   "line": 7
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    130,
+    746,
+    162,
+    41
+   ],
+   "line": 8
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    128,
+    795,
+    178,
+    40
+   ],
+   "line": 9
+  },
+  {
+   "text": "Training",
+   "box": [
+    129,
+    856,
+    73,
+    19
+   ],
+   "line": 10
+  },
+  {
+   "text": "Complete",
+   "box": [
+    209,
+    856,
+    89,
+    19
+   ],
+   "line": 10
+  },
+  {
+   "text": "News",
+   "box": [
+    96,
+    950,
+    93,
+    25
+   ],
+   "line": 11
+  },
+  {
+   "text": "Center",
+   "box": [
+    202,
+    950,
+    105,
+    25
+   ],
+   "line": 11
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    520,
+    731,
+    157,
+    40
+   ],
+   "line": 12
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    518,
+    779,
+    173,
+    38
+   ],
+   "line": 13
+  },
+  {
+   "text": "Training",
+   "box": [
+    519,
+    838,
+    71,
+    19
+   ],
+   "line": 14
+  },
+  {
+   "text": "Complete",
+   "box": [
+    597,
+    838,
+    86,
+    19
+   ],
+   "line": 14
+  },
+  {
+   "text": "Week",
+   "box": [
+    453,
+    959,
+    49,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "3",
+   "box": [
+    508,
+    959,
+    10,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "AFC",
+   "box": [
+    524,
+    959,
+    38,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "Defensive",
+   "box": [
+    568,
+    959,
+    87,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "Player",
+   "box": [
+    661,
+    959,
+    54,
+    18
+   ],
+   "line": 15
+  },
+  {
+   "text": "of",
+   "box": [
+    722,
+    959,
+    19,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "the",
+   "box": [
+    747,
+    959,
+    28,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "Week",
+   "box": [
+    780,
+    959,
+    49,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "WILL",
+   "box": [
+    834,
+    959,
+    44,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "Jamien",
+   "box": [
+    884,
+    959,
+    63,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "Sherwood",
+   "box": [
+    954,
+    959,
+    91,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "(5",
+   "box": [
+    1052,
+    959,
+    17,
+    18
+   ],
+   "line": 15
+  },
+  {
+   "text": "Tackles,",
+   "box": [
+    1076,
+    959,
+    71,
+    18
+   ],
+   "line": 15
+  },
+  {
+   "text": "O",
+   "box": [
+    1154,
+    959,
+    10,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "TFL)",
+   "box": [
+    1171,
+    959,
+    39,
+    18
+   ],
+   "line": 15
+  },
+  {
+   "text": "BACK",
+   "box": [
+    397,
+    1025,
+    32,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1603,
+    25,
+    18,
+    19
+   ],
+   "line": 17
+  },
+  {
+   "text": "D.",
+   "box": [
+    1631,
+    28,
+    13,
+    15
+   ],
+   "line": 17
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1648,
+    28,
+    61,
+    15
+   ],
+   "line": 17
+  },
+  {
+   "text": "THURSDAY",
+   "box": [
+    1676,
+    943,
+    53,
+    12
+   ],
+   "line": 18
+  },
+  {
+   "text": "8:15",
+   "box": [
+    1651,
+    960,
+    37,
+    23
+   ],
+   "line": 19
+  },
+  {
+   "text": "ET",
+   "box": [
+    1730,
+    960,
+    22,
+    23
+   ],
+   "line": 19
+  },
+  {
+   "text": "PROFILEUNAVAILABLE",
+   "box": [
+    1534,
+    1026,
+    151,
+    15
+   ],
+   "line": 20
+  }
+ ],
+ "hash": "7c0000e0f0f0f8c3"
+}

@@ -41,7 +41,7 @@ AMBIGUOUS = 0.85          # best / second-best template distance above this: not
 INK = 150                 # grey level of the header's white numerals on the hub's dark band
 REGULAR_WEEKS = 18        # a regular-season week is 1-18; anything else is not a week
 
-_YEAR = re.compile(r"20\d\d\.?")
+_YEAR = re.compile(r"20\d\d[.:,]?")
 _WEEK = re.compile(r"WEEK")
 # The sim overlay's own sentence, never the header (M-1395 LV1).
 OVERLAY_WORDS = ("SIMULATING", "ADVANCING")
@@ -95,11 +95,18 @@ def anchor(frame):
     the header and read the overlay's own digits from (M-1395 LV1). A frame holding the overlay
     anchors nothing at all.
 
-    The colon form (``2027: WEEK``) does not anchor, and that is deliberate: the preseason hub
-    draws the same header, so a colon header with no digit word is left to the phase paths and
-    the caller's save (``PRESEASON``), never read as regular-season week N — a ``--to week N``
-    started in the preseason must not see preseason week N as regular week N and stop early.
-    Where OCR reads the digit, ``_WEEK_RE`` takes ``2026: WEEK 7`` as it always did."""
+    The colon form (``2027: WEEK``) does not anchor *on its own*, and that is deliberate: the
+    preseason hub draws the same header, so a colon header with no digit word is left to the
+    phase paths and the caller's save (``PRESEASON``), never read as regular-season week N — a
+    ``--to week N`` started in the preseason must not see preseason week N as regular week N and
+    stop early. Where OCR reads the digit, ``_WEEK_RE`` takes ``2026: WEEK 7`` as it always did.
+
+    **A mangled digit still anchors** (M-1790, 2026-11-16): the live week-4 hub read its digit as
+    ``a`` — ``2026: WEEK a`` — and OCR printed that one glyph in the digit's own cell, so the line
+    is the header and the cell has a numeral in it. The words then carry the year, ``WEEK`` and one
+    single-character token that is not a digit, which anchors (either separator) and the glyph is
+    read from the pixels like a dropped one. A word of two or more characters there is a sentence,
+    not a digit cell, and never anchors."""
     if overlay(frame):
         return None, None
     groups = {}
@@ -111,11 +118,19 @@ def anchor(frame):
         for index, word in enumerate(words):
             if not _YEAR.fullmatch(str(word.get("text") or "").strip()):
                 continue
-            if index + 1 != len(words) - 1:
-                continue                      # the year has to sit right before the last word
+            if index + 1 >= len(words):
+                continue                      # a year with nothing after it is not the header
             if not _WEEK.fullmatch(str(words[index + 1].get("text") or "").strip().upper()):
-                continue                      # ... which has to be WEEK
-            return word, words[index + 1]
+                continue                      # ... the word right after it has to be WEEK
+            rest = words[index + 2:]
+            if not rest:
+                if str(word.get("text") or "").strip().endswith(":"):
+                    continue                  # the preseason guard: colon + no digit word
+                return word, words[index + 1]     # the digit was dropped: the band's own job
+            mangled = str(rest[0].get("text") or "").strip()
+            if len(rest) != 1 or len(mangled) != 1 or mangled.isdigit():
+                continue                  # a sentence after WEEK, or OCR did read the digit
+            return word, words[index + 1]     # one mangled glyph in the digit cell (M-1790)
     return None, None
 
 
@@ -217,13 +232,14 @@ def read_band_header(frame):
     """{"year", "phase": "WEEK", "week"} read from the header band, or None.
 
     Only for the failed look `read_header` is documented on: a line that is the header and
-    nothing else (the year word, then bare ``WEEK``) and no digit word. Whatever is uncertain
-    gives None, so the caller's hand-back and every other header path stay as they were."""
+    nothing else (the year word, then ``WEEK``) and no digit word — or one single mangled glyph
+    where the digit is drawn (M-1790). Whatever is uncertain gives None, so the caller's
+    hand-back and every other header path stay as they were."""
     year, week = anchor(frame)
     if year is None:
         return None
     week_number = digits_from_band(getattr(frame, "png", None), year["box"], week["box"])
     if week_number is None:
         return None
-    return {"year": int(_YEAR.match(str(year["text"]).strip()).group(0).rstrip(".")),
+    return {"year": int(_YEAR.match(str(year["text"]).strip()).group(0).rstrip(".:,")),
             "phase": "WEEK", "week": week_number}

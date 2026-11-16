@@ -309,8 +309,12 @@ def read_header(frame):
         m = _PHASE_RE.search(str(line).upper())
         if m:
             phase = norm(m.group(2))
-            if phase == "WEEK":
-                continue          # a regular-season line whose number OCR dropped: the band's job
+            if phase.split()[:1] == ["WEEK"]:
+                # A regular-season header whose digit OCR mangled into a word or glyph
+                # ("2026: WEEK a", live week 4, M-1790) is not a phase of its own: the band
+                # reads the digit's own cell, and with no cell read the caller's next look or
+                # hand-back applies. Only a real phase word is returned.
+                continue
             return {"year": int(m.group(1)), "phase": phase, "week": None}
     band = header_band.read_band_header(frame)
     if band:

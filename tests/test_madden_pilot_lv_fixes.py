@@ -108,6 +108,59 @@ def test_the_header_band_never_reads_a_number_that_is_not_the_week():
     assert jobs.read_header(blank) is None
 
 
+# ---------------------------------------------------------------- M-1790 [MED]
+def test_a_mangled_week_digit_is_read_from_its_own_cell():
+    """M-1790: the live week-4 hub's digit came back as `a` — `2026: WEEK a` — and the phase
+    reader took `WEEK A` for a phase of its own, so `boot-game` stopped "the franchise is at WEEK
+    A, not a regular-season game week" on a regular-season week and handed back
+    (`data/pilot_runs/2026-11-16_135843_boot-game`, `CAREER-TUNE-BOOTA` at 2026 week 4).
+
+    The frame is that run's own look. OCR put one glyph in the digit's cell, so the band reads the
+    cell's pixels exactly as it does a dropped digit, and the header is a regular-season week."""
+    frame = fixture_frame("hub_week4_mangled_0022")
+
+    header = next(line for line in frame.lines if line.upper().startswith("2026"))
+    assert header == "2026: WEEK a" and not re.search(r"20\d\d\W*WEEK\s*[0-9IL|!O]{1,2}\b", header.upper())
+    assert header_band.anchor(frame)[0] is not None           # the mangled glyph anchors
+    assert jobs.read_header(frame) == {"year": 2026, "phase": "WEEK", "week": 4}
+
+
+def test_a_week_phase_with_a_mangled_digit_is_never_a_phase():
+    """The old reader returned `{"phase": "WEEK A"}` for those words, which every caller reads as
+    a postseason-style phase and stops on. With no pixels to read the cell from (a frame saved
+    without its PNG) the answer is None — the caller's own hand-back — never a phase."""
+    words = [{"text": "2026:", "box": [242, 144, 37, 16], "line": 0},
+             {"text": "WEEK", "box": [283, 144, 36, 16], "line": 0},
+             {"text": "a", "box": [322, 144, 7, 16], "line": 0}]
+    assert jobs.read_header(Frame(None, words, ["2026: WEEK a"])) is None
+
+
+def test_a_colon_header_with_no_digit_word_still_does_not_anchor():
+    """The preseason guard is unchanged: a colon header whose digit word OCR dropped is left to
+    the phase paths and the caller's save, never read as regular-season week N. Only a glyph in
+    the digit's own cell (M-1790) makes the band read it."""
+    png = str(FIXTURES / "hub_week4_mangled_0022.png")
+    dropped = Frame(png, [{"text": "2026:", "box": [242, 144, 37, 16], "line": 0},
+                          {"text": "WEEK", "box": [283, 144, 36, 16], "line": 0}],
+                    ["2026: WEEK"])
+    assert header_band.anchor(dropped) == (None, None)
+    assert header_band.read_band_header(dropped) is None
+    assert jobs.read_header(dropped) is None
+
+
+def test_a_word_after_WEEK_is_a_sentence_not_a_digit_cell():
+    """Only one single-character token may stand in the digit's cell: a real word after WEEK is a
+    sentence (the sim overlay's, a news line's), and neither the anchor nor the band takes it."""
+    png = str(FIXTURES / "hub_week4_mangled_0022.png")
+    sentence = Frame(png, [{"text": "2026.", "box": [242, 144, 37, 16], "line": 0},
+                           {"text": "WEEK", "box": [283, 144, 36, 16], "line": 0},
+                           {"text": "OF", "box": [322, 144, 20, 16], "line": 0},
+                           {"text": "FOOTBALL", "box": [346, 144, 70, 16], "line": 0}],
+                     ["2026. WEEK OF FOOTBALL"])
+    assert header_band.anchor(sentence) == (None, None)
+    assert jobs.read_header(sentence) is None
+
+
 # ---------------------------------------------------------------- LV1 [HIGH, recheck F1]
 @pytest.mark.parametrize("name", ["hub_overlay_0168", "preseason_overlay_0016",
                                   "preseason_overlay_0015", "load_under_overlay_0149"])
