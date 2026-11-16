@@ -179,23 +179,25 @@ Two cosmetic flaws:
 
 The runs above are the measurements as they were taken. What the job does now, so a later reader does not read
 this page as the code's current contract:
+(Both kickoff passes and every line number below are as of `a3d5f0da`; the pilot commits move the lines, so each
+one names its symbol too.)
 
 - **`--timeout` caps the pre-READY chain only.** GAMEDAY → READY spends one budget (`_chain_budget`,
-  `tools/madden_pilot/jobs.py:2222`), every pre-READY wait takes only what is left of it, and no confirm is sent
-  at or after the deadline. The 10 s floor is enforced before anything starts (`jobs.py:3421`).
-- **The post-READY intro has its own fixed allowance**, `BOOT_INTRO_TIMEOUT = 120` (`jobs.py:169`), against the
-  ~87 s READY → kickoff measured live on 2026-11-14 (`jobs.py:3378`) — so the ~61 s measured here sits inside it.
+  `tools/madden_pilot/jobs.py:2226`), every pre-READY wait takes only what is left of it, and no confirm is sent
+  at or after the deadline. The 10 s floor is enforced before anything starts (`jobs.py:3435`).
+- **The post-READY intro has its own fixed allowance**, `BOOT_INTRO_TIMEOUT = 120` (`jobs.py:173`), against the
+  ~87 s READY → kickoff measured live on 2026-11-14 (`jobs.py:3392`) — so the ~61 s measured here sits inside it.
   `--to kickoff` stops on the first opening-graphics frame once the EA loading wipe clears (an `UNKNOWN` frame,
-  `_wait_opening_graphics`, `jobs.py:3304`) or on `GAME_KICKOFF` / `GAME_KICKOFF_RECEIVE` / `GAME_PLAY_CALL` when
-  visible graphics are skipped (`_KICKOFF_FALLBACK_SCREENS`, `jobs.py:3258`, used at `:3315`).
-- **D29 Q1 refuses `--franchise` on a `CAREER-MU*` save** (`jobs.py:3404-3409`, wording: "`--franchise` cannot
+  `_wait_opening_graphics`, `jobs.py:3318`) or on `GAME_KICKOFF` / `GAME_KICKOFF_RECEIVE` / `GAME_PLAY_CALL` when
+  visible graphics are skipped (`_KICKOFF_FALLBACK_SCREENS`, `jobs.py:3272`, used at `:3329`).
+- **D29 Q1 refuses `--franchise` on a `CAREER-MU*` save** (`jobs.py:3418-3423`, wording: "`--franchise` cannot
   be used with a managed save … boot-game must load it from the tile instead"), because a same-week managed save
   cannot be verified in place. The `--franchise` path is for a `CAREER-TUNE-*` save's own tile only, and the
   earlier "do not refuse, verify the loaded tile instead" ruling is superseded.
 - **N7–N9: the `franchise` check reports `franchise_verified` and `franchise_missing`** on that in-place path —
   `true` only when the persisted confirmed tile, the hub header and the save header were all read and agreed, and
-  `franchise_missing` naming any source that could not be read (`boot_game`'s block `jobs.py:3521-3527`, the shared
-  read `_franchise_verification` at `:1687`).
+  `franchise_missing` naming any source that could not be read (`boot_game`'s block `jobs.py:3535-3541`, the shared
+  read `_franchise_verification` at `:1691`).
 - **Both kickoff runs record `launched: true`** with the cold-boot check on `FRANCHISE_LIST`, so this page does
   not call them warm starts (audit-cp §4.1 said they were warm; the run dirs' own `result.json` says otherwise —
   flagged for the auditor rather than repeated here).
