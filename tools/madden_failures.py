@@ -67,13 +67,18 @@ MASK_RULES: Sequence[Tuple[str, str]] = (
     (r"no window matches ['\"^][^'\"$]*['\"$]", "no window matches <window>"),
     (r"refusing window '[^']*'", "refusing window <window>"),
     (r"\bno ['\"]\^?[^'\"]*Madden[^'\"]*\$?['\"] window", "no <window> window"),
+    # The Mod Manager's own dialog title in the launch-stall stop ("its window still reads '...'"),
+    # so two manager dialogs are one signature rather than one each.
+    (r"its window still reads '[^']*'", "its window still reads <window>"),
     # A week header dict.
     (r"\{'year'.*?\}", "<header>"),
     (r"\['[A-Z_]+'(?:, '[A-Z_]+')*\]", "[<screens>]"),
-    # Durations and counts: "after 600s", "76.85998995400041s", "for 21 looks", "in 3 tries".
+    # Durations and counts: "after 600s", "76.85998995400041s", "for 21 looks", "in 3 tries",
+    # "still on HUB_GAMEDAY after 12 tries toward ...".
     (r"\b\d+(?:\.\d+)?\s*s\b", "<seconds>"),
     (r"for \d+ looks", "for <count> looks"),
     (r"in \d+ tries", "in <count> tries"),
+    (r"after \d+ tries", "after <count> tries"),
     # Save and tile names: CAREER-MU2026, TUNE-NF1, MU2026, TUNE-*.
     (r"\b(?:CAREER|TUNE)-[A-Za-z0-9-]+\*?", "<save>"),
     (r"\bMU20\d\d\b", "<save>"),
@@ -150,6 +155,11 @@ CLASSES: Sequence[Class] = (
         (r"Windows Python not found",),
     ),
     # --- no game window ever appears -------------------------------------------------
+    Class(
+        "mmc-moddata-leftover",
+        "MMC Mod Manager is alive but has made no progress for <seconds>",
+        (r"^MMC Mod Manager is alive but has made no progress",),
+    ),
     Class(
         "launch-no-window",
         "no <window> window after <seconds>",
@@ -239,6 +249,12 @@ CLASSES: Sequence[Class] = (
         (r"^couldn't find the .* tile in CURRENT FRANCHISES",),
     ),
     # --- navigation ------------------------------------------------------------------
+    # A load whose last game was left unfinished: catalogued, and no job presses either label.
+    Class(
+        "resume-game-prompt",
+        "RESUME_GAME_PROMPT on a load (RESUME or DELETE, and no job presses either)",
+        (r"RESUME_GAME_PROMPT",),
+    ),
     Class(
         "no-route",
         "no route from <screen> to <screen>",
@@ -248,6 +264,22 @@ CLASSES: Sequence[Class] = (
         "goto-timeout",
         "goto <screen> timed out on <screen>",
         (r"^goto .* timed out on ",),
+    ),
+    # --- the no-progress counters: the same screen look after look ----------------------
+    Class(
+        "idle-timeout",
+        "still on <screen> after <count> tries toward <target>",
+        (r"^still on .* after <count> tries toward ",),
+    ),
+    Class(
+        "idle-timeout",
+        "stall: two identical looks on <screen> changed nothing",
+        (r"^stall: two identical looks on ",),
+    ),
+    Class(
+        "idle-timeout",
+        "waited <seconds> for <what>, still on <screen>",
+        (r"^waited <seconds> for .*, still on ",),
     ),
     # --- the safety refusals -----------------------------------------------------------
     Class(

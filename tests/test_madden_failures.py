@@ -327,6 +327,142 @@ def test_a_reason_that_does_not_read_still_groups_by_its_kind(tmp_path):
     assert run.masked == ""
 
 
+# --- the 2026-11-17 follow-up rows (builder-40): the failures the corpus cannot yet show ------
+MODDATA_STALL = (
+    "MMC Mod Manager is alive but has made no progress for {seconds}s (it has written nothing "
+    "under ModData for {seconds}s and its window still reads '{window}'): it is waiting on its own "
+    "prompt — most often the elevated symlink step"
+)
+RESUME_HANDBACK = "no route from RESUME_GAME_PROMPT to FRANCHISE_LIST"
+
+
+@pytest.fixture
+def followup_tree(tmp_path):
+    """One run dir per new signature: the ModData stall twice, the resume prompt, the counters."""
+    root = tmp_path / "followup_runs"
+    root.mkdir()
+    write_run(
+        root,
+        "2026-11-17_060000_boot-game",
+        failure("a", MODDATA_STALL.format(seconds=240, window="Frosty Mod Manager"), minutes=4.0),
+        record_name="handback.json",
+    )
+    write_run(
+        root,
+        "2026-11-17_060100_boot-game",
+        failure("b", MODDATA_STALL.format(seconds=90, window="Frosty Mod Manager (Madden NFL 27™)"),
+                minutes=1.5),
+        record_name="handback.json",
+    )
+    write_run(root, "2026-11-17_060200_boot-game", failure("c", RESUME_HANDBACK, minutes=2.0),
+              record_name="handback.json")
+    write_run(root, "2026-11-17_060300_sim-season",
+              failure("d", "still on HUB_GAMEDAY after 4 tries toward FRANCHISE_LIST", minutes=1.0),
+              record_name="stop.json")
+    write_run(root, "2026-11-17_060400_sim-season",
+              failure("e", "still on HUB_GAMEDAY after 12 tries toward FRANCHISE_LIST", minutes=2.0),
+              record_name="stop.json")
+    write_run(
+        root,
+        "2026-11-17_060500_advance",
+        failure("f", "stall: two identical looks on FRANCHISE_LIST changed nothing; the step engine "
+                     "pressed nothing more", kind="Stall", status="handback", minutes=0.5),
+        record_name="handback.json",
+    )
+    write_run(root, "2026-11-17_060600_launch",
+              failure("g", "waited 300s for a menu, still on BOOT_SPLASH", minutes=5.0),
+              record_name="stop.json")
+    return root
+
+
+def test_a_leftover_moddata_stall_is_one_signature_whatever_its_seconds_and_dialog(tmp_path):
+    """Two stalls with different durations and manager dialogs are one signature (M-1838, M-1859)."""
+    root = tmp_path / "pilot_runs"
+    root.mkdir()
+    write_run(root, "2026-11-17_060000_boot-game",
+              failure("a", MODDATA_STALL.format(seconds=240, window="Frosty Mod Manager")),
+              record_name="handback.json")
+    write_run(root, "2026-11-17_060100_boot-game",
+              failure("b", MODDATA_STALL.format(seconds=90, window="Frosty Mod Manager (Madden NFL 27™)")),
+              record_name="handback.json")
+    (group,) = mf.group(mf.scan(str(root)).failures)
+    assert group.key == "mmc-moddata-leftover"
+    assert group.count == 2
+    # The dialog's own title is a slot, like every other window title.
+    assert "its window still reads <window>" in group.failures[0].masked
+    assert mf.mask(MODDATA_STALL.format(seconds=240, window="a")) == mf.mask(
+        MODDATA_STALL.format(seconds=90, window="b")
+    )
+
+
+def test_the_resume_prompt_is_its_own_class_and_a_real_route_gap_stays_no_route(tmp_path):
+    """It is a catalogued screen, not a missing hop (M-1859, `2026-11-17_045353_boot-game`)."""
+    root = tmp_path / "pilot_runs"
+    root.mkdir()
+    write_run(root, "2026-11-17_060000_boot-game", failure("a", RESUME_HANDBACK),
+              record_name="handback.json")
+    write_run(root, "2026-11-17_060100_quit",
+              failure("b", "no route from GAME_PLAY_CALL to FRANCHISE_LIST"), record_name="stop.json")
+    keys = {f.run_name: f.key for f in mf.scan(str(root)).failures}
+    assert keys["2026-11-17_060000_boot-game"] == "resume-game-prompt"
+    assert keys["2026-11-17_060100_quit"] == "no-route"
+    # …and the `waited` form of the same dialog belongs to the same class.
+    write_run(root, "2026-11-17_060200_boot-game",
+              failure("c", "waited 180s for a hub, still on RESUME_GAME_PROMPT"),
+              record_name="handback.json")
+    keys = {f.run_name: f.key for f in mf.scan(str(root)).failures}
+    assert keys["2026-11-17_060200_boot-game"] == "resume-game-prompt"
+
+
+def test_the_no_progress_counters_group_by_count_not_by_the_number(followup_tree):
+    """`still on … after N tries` counts, a two-identical-look stall and a `waited` are one class."""
+    failures = mf.scan(str(followup_tree)).failures
+    by_name = {f.run_name: f for f in failures}
+    for name in ("2026-11-17_060300_sim-season", "2026-11-17_060400_sim-season",
+                 "2026-11-17_060500_advance", "2026-11-17_060600_launch"):
+        assert by_name[name].key == "idle-timeout", name
+    # 4 tries and 12 tries are one signature; the stall and the waited are their own rows.
+    same = {f.signature for f in failures if f.run_name.endswith(("_sim-season",))}
+    assert same == {"Stuck · still on <screen> after <count> tries toward <target>"}
+    assert by_name["2026-11-17_060400_sim-season"].masked == (
+        "still on HUB_GAMEDAY after <count> tries toward FRANCHISE_LIST"
+    )
+    assert by_name["2026-11-17_060600_launch"].masked == "waited <seconds> for a menu, still on BOOT_SPLASH"
+
+
+def test_the_shipped_guide_classifies_every_new_signature(followup_tree):
+    """The real guide, not a fixture one: a class the guide lacks would make `--check` exit 1."""
+    assert mf.main(["--root", str(followup_tree), "--check"]) == 0
+    groups = mf.group(mf.scan(str(followup_tree)).failures)
+    assert {g.key for g in groups} == {"mmc-moddata-leftover", "resume-game-prompt", "idle-timeout"}
+    assert len(groups) == 5  # two ModData stalls are one; three kinds of counter signature
+
+
+def test_an_unattributed_signature_still_prints_unclassified(followup_tree, capsys):
+    """A new class must not make the tool swallow a failure nobody has explained."""
+    write_run(followup_tree, "2026-11-17_060700_verify-mods",
+              failure("h", "the mod check read a colour nobody has seen before", minutes=0.2),
+              record_name="stop.json")
+    assert mf.main(["--root", str(followup_tree), "--check"]) == 1
+    out = capsys.readouterr().out
+    assert "unclassified — investigate" in out
+    assert "a colour nobody has seen before" in out
+    # Exactly the one nobody attributed: every other run in the tree has a row.
+    assert "1 unclassified signature(s)" in out
+
+
+def test_the_new_guide_rows_are_complete_and_the_pointer_rows_are_not_signatures():
+    rows = mf.parse_guide(str(GUIDE))
+    for key in ("mmc-moddata-leftover", "resume-game-prompt", "idle-timeout"):
+        assert key in {cls.key for cls in mf.CLASSES}, f"{key} has no class"
+    for key in ("autosave-name-truncated", "manage-rosier-hub", "profile-unavailable-title"):
+        assert key in rows, f"{key} has no guide row"
+        # These three cannot be signatures: no stop or hand-back carries them, so there is
+        # nothing for `--check` to flag and no class may claim them.
+        assert key not in {cls.key for cls in mf.CLASSES}, f"{key} is a pointer row, not a class"
+        assert "builder-39" in rows[key].get("fix", "") or "naming rule" in rows[key].get("status", ""), key
+
+
 # --- the shipped pair: the tool and the real guide cannot drift apart -------------------
 REPO = Path(__file__).resolve().parents[1]
 GUIDE = REPO / "docs" / "reference" / "MADDEN_FAILURES.md"
