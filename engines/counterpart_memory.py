@@ -4,8 +4,9 @@ COUNTERPART_MEMORY_PLAN §2.1. Four pure readers over the tables the engine alre
 
 - `gm_history(cur, season, week, user_team, gm_team)` — the pair's executed deals and failed talks this season, the
   last walk-away and the last leak, plus a short spoken summary (`lines`) the GM prompt can quote.
-- `coach_press_history(cur, conference_id)` — the coach's own answers from his earlier pressers this season, and the
-  questions he refused or dodged.
+- `coach_press_history(cur, conference_id)` — the coach's own answers from his earlier CLOSED pressers this season
+  (each with an `off_record` flag taken from the press turn), and the questions he explicitly refused
+  (`NO_COMMENT`), never a question still open when a presser ends.
 - `history_block(lines, heading)` — that summary as a prompt section.
 - `history_sheet_keys(kind, history, sheet)` — the same facts made gate-legal for `validate_rationale` (a GM's
   earlier players on the sheet as `earlier: True`) and `press_facts.check_line` (a coach's quoted names on `names`,

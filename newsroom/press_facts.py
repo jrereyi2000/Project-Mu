@@ -135,7 +135,7 @@ NAME_STOPWORDS = {
     "the", "a", "an", "this", "that", "these", "those", "there", "here", "where", "when", "why", "how", "what",
     "who", "which", "whose", "we", "you", "they", "he", "she", "it", "i", "our", "your", "their", "his", "her",
     "its", "my", "and", "but", "so", "or", "if", "because", "as", "at", "by", "for", "from", "in", "into", "of",
-    "on", "to", "with", "without", "about", "after", "before", "during", "over", "under", "again", "also",
+    "on", "to", "with", "without", "about", "after", "before", "during", "over", "under", "since", "again", "also",
     "then", "now", "still", "just", "only", "even", "very", "really", "much", "more", "most", "some", "any",
     "all", "every", "each", "both", "either", "neither", "another", "other", "same", "different", "first",
     "second", "third", "fourth", "last", "next", "previous", "one", "two", "three", "four", "five", "six",
@@ -1343,6 +1343,24 @@ class _CheckContext:
                 return True
         return False
 
+    # A stat under a modal is a prediction or a counterfactual, not something the coach reported happening:
+    # "We knew Travis Kelce would have 4 sacks" never made it a fact (F3), so nothing is stored for it.
+    _MODAL_PREDICTION_RE = re.compile(
+        r"\b(?:would|could|should|might|may|will)\s+(?:not\s+)?"
+        r"(?:have|had|be|get|score|sack|run|rush|throw|pass|catch|win|lose|finish)\b", re.I)
+    # A quotation the coach attributes to himself is his own words: "'We ran for 138 yards,' I told them",
+    # '"We ran for 138 yards," is what I said', 'I said it then: "we ran for 138 yards."' (Q1–Q3).
+    _SELF_QUOTE_ATTR_RE = re.compile(
+        r"\bI\s+(?:told|said|asked|wrote|answered|put\s+it)\b|\bis\s+what\s+I\s+said\b|"
+        r"\bwhat\s+I\s+(?:said|told)\b", re.I)
+
+    def _quote_is_self_attributed(self, sent, quote_match):
+        """True when a quoted span quotes the coach's own words (first person, attributed to him in the sentence)."""
+        if not re.search(r"\b(?:we|our|my|I)\b", quote_match.group(0), re.I):
+            return False
+        outside = sent[:quote_match.start()] + " " + sent[quote_match.end():]
+        return bool(self._SELF_QUOTE_ATTR_RE.search(outside))
+
     def _resolve_memory_subject(self, text, pos):
         """Resolve a stat's subject for a memory quote (COUNTERPART_MEMORY_PLAN §5 U3, audit-c1 N8).
 
@@ -1358,13 +1376,20 @@ class _CheckContext:
         sent_end = self._sentence_end(text, pos)
         sent_full = text[sent_start:sent_end]
         rel_pos = pos - sent_start
+        quoted_own = False
         for qm in self._QUOTE_MASK_RE.finditer(sent_full):
             if qm.start() <= rel_pos < qm.end():
-                return None
+                if not self._quote_is_self_attributed(sent_full, qm):
+                    return None
+                # The coach's own quoted words ("'We ran for 138 yards,' I told them") are his words: they are
+                # normalised like unquoted text instead of being masked away (Q1–Q3).
+                quoted_own = True
+                break
         # Mask quoted spans (straight and curly, preserving contractions and elisions) and appositive
         # comma-pairs so neither steals clause boundaries or subjects.
         sent_slice = text[sent_start:pos]
-        unquoted = self._QUOTE_MASK_RE.sub(lambda m: " " * len(m.group(0)), sent_slice)
+        unquoted = sent_slice if quoted_own else \
+            self._QUOTE_MASK_RE.sub(lambda m: " " * len(m.group(0)), sent_slice)
         masked_sent = self._APPOSITIVE_RE.sub(lambda m: " " * len(m.group(0)), unquoted)
 
         # Find the start of the current clause (ignoring `and <stat_verb>` for coordinated predicates).
@@ -1377,6 +1402,9 @@ class _CheckContext:
             last_bound = bm
         clause_start = sent_start + clause_rel_start
         clause_text = masked_sent[clause_rel_start:]
+
+        if self._MODAL_PREDICTION_RE.search(clause_text):
+            return None
 
         # Explicit subject in the clause wins if it ends at or after the last subject pronoun (we|they|he).
         subj_pronouns = list(self._SUBJ_PRONOUN_RE.finditer(clause_text))
@@ -1621,6 +1649,7 @@ class _CheckContext:
         r"in the (?:division|conference|playoffs)|at home|on the road|against)\b",
         re.I,
     )
+    _VENUE_AFTER_RE = re.compile(r"^\s+(?:at\s+home|on\s+the\s+road)\b", re.I)
 
     def _off_sheet_teams_in_spans(self, text, start, end):
         """Return [(match_start, match_end, canonical_abbr), ...] for off-sheet NFL teams in text[start:end]."""
@@ -1721,7 +1750,10 @@ class _CheckContext:
             before = text[max(0, m.start() - 40):m.start()]
             after = text[m.end():m.end() + 30]
             if self._NON_SCORE_BEFORE_RE.search(before) or self._NON_SCORE_AFTER_RE.match(after):
-                continue                      # the record check owns this span
+                # "8-1 at home" is a home record; "30-22 at home" is a score (T10), so the bare venue words
+                # only disambiguate a record-sized pair.
+                if not (self._VENUE_AFTER_RE.match(after) and (a > 20 or b > 20)):
+                    continue                      # the record check owns this span
             if m.group(0).replace(" ", "").replace("to", "-") in ("3-4", "4-3") and \
                     re.search(r"^\s+(?:defense|front|scheme)\b", after, re.I):
                 continue
@@ -1759,6 +1791,10 @@ class _CheckContext:
                 # week the quote was said (D32).
                 continue
             if (a, b) in final_pairs or (b, a) in final_pairs:
+                # A "we won/lost N-M" carrying the game's own final score must have the speaker's side right:
+                # the losing coach claiming "we won 30-22" is the same fact error a wrong score is (T10).
+                if self._score_result_wrong_side(text, m.start(), sent_start, a, b):
+                    out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), self._score_text()))
                 continue
             if self.other_results:
                 off_in_sent = {abbr for _, abbr in self._off_sheet_teams_in(text, sent_start, sent_end)}
@@ -1790,6 +1826,39 @@ class _CheckContext:
                     continue
             out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), self._score_text()))
         return out
+
+    # T10: the number's own clause says the coach won or lost this pair, so the speaker's side of the game's own
+    # final score decides whether the claim is true ("In Detroit we won 30-22" from the coach who lost 22-30).
+    _SCORE_WON_RE = re.compile(r"\b(?:we|our)\b[^.;!?]{0,25}?\b(?:won|win|beats?|beat|victory)\b", re.I)
+    _SCORE_LOST_RE = re.compile(
+        r"\b(?:we|our)\b[^.;!?]{0,25}?\b(?:lost|lose|losing|fell|dropped|were\s+beaten)\b", re.I)
+
+    def _score_result_wrong_side(self, text, claim_start, sent_start, a, b):
+        """True when the clause says the speaker won/lost a pair that is the game's final score the other way."""
+        won = bool(self._SCORE_WON_RE.search(text[max(sent_start, claim_start - 40):claim_start]))
+        lost = bool(self._SCORE_LOST_RE.search(text[max(sent_start, claim_start - 40):claim_start]))
+        if not (won or lost) or a == b:
+            return False
+        spk = self._speaker_team()
+        home_abbr = (self.game.get("home") or {}).get("abbr")
+        away_abbr = (self.game.get("away") or {}).get("abbr")
+        final = self.game.get("final") or {}
+        hs, as_ = final.get("home"), final.get("away")
+        if spk is None or hs is None or as_ is None:
+            return False
+        if (a, b) == (as_, hs):
+            away_score, home_score = a, b
+        elif (a, b) == (hs, as_):
+            away_score, home_score = b, a
+        else:
+            return False
+        if spk.get("abbr") == home_abbr:
+            mine, theirs = home_score, away_score
+        elif spk.get("abbr") == away_abbr:
+            mine, theirs = away_score, home_score
+        else:
+            return False
+        return (won and mine < theirs) or (lost and mine > theirs)
 
     # NEW-2b: a bare count ("after one/two/three") is a period only when the clause ends there (end of sentence,
     # a punctuation mark, or a clause join such as "and"/"but"/"so") or the count is followed by quarter(s),
@@ -2097,6 +2166,15 @@ class _CheckContext:
             value = self._value(subject, aliases, want=want)
             if stat == "points" and subject.get("kind") == "team" and aliases in (["points"], ["points_allowed", "points"]):
                 period_subject = subject
+                if self._coordinated_first_person_points(text, m.start(), sent_start):
+                    # H3 / NEW-5 / NEW-6: the number's own predicate is the coach's ("… and scored 30 points"),
+                    # so a `held <object>` in the earlier clause did not hold these points and its object is not
+                    # this number's subject: the speaker scored them. A `held <target> to N` that owns its own
+                    # number (same clause) is untouched by this branch.
+                    subject = {"kind": "team", "team": self._default_team()} if self._default_team() else subject
+                    period_subject = subject
+                    aliases = ["points"]
+                    value = self._value(subject, aliases)
                 # Active "held <target> to N" fixes both subject and metric: the held target owns those points
                 # (either period or full-game), rather than the target's own points_allowed or R2's holder.
                 held_subj = self._held_target(text, m.start(), sent_start)
@@ -2131,6 +2209,27 @@ class _CheckContext:
             if round(float(value), 1) != n:
                 out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), value))
         return out
+
+    # A coordinated first-person predicate that scores points: the `and <verb>` clause the number sits in hangs
+    # from a first-person clause ("We held them out of the end zone and scored 30 points"). A comma or a full
+    # clause break before it means the number has its own subject and this does not apply.
+    _POINTS_SCORE_VERB_RE = re.compile(
+        r"^\s*(?:scored|posted|put\s+up|tallied|finished\s+with|had|won|beat)\b", re.I)
+    _CLAUSE_SPLIT_RE = re.compile(r"[,;:]|\b(?:and|but|so)\b", re.I)
+
+    def _coordinated_first_person_points(self, text, claim_start, sent_start):
+        """True when the number's own clause is a first-person scoring predicate hanging from a `we/our` clause.
+
+        H3: "We held them out of the end zone and scored 30 points" — the coach scored those points, so neither
+        the earlier `held` (its clause names the opponent) nor that clause's object pronoun owns them.
+        """
+        parts = [p for p in self._CLAUSE_SPLIT_RE.split(text[sent_start:claim_start]) if p.strip()]
+        if len(parts) < 2:
+            return False
+        own, prev = parts[-1], parts[-2]
+        if not self._POINTS_SCORE_VERB_RE.match(own):
+            return False
+        return bool(re.search(r"\b(?:we|our|my)\b", prev, re.I))
 
     def _held_target(self, text, claim_start, sent_start):
         """Resolve `<target>` to a team dict in active `held/holding <target> to N`; None otherwise."""

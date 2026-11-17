@@ -2006,3 +2006,115 @@ def test_d32_numeric_week_callback_must_match_the_quote_week():
     assert check_score("Like I said in week 12, we won 24-17.", 12) == []
     assert check_score("Like I said in week 12, we won 24-17.", 1) == ["NUMBER"]
     assert check_score("Like I said last week, we won 24-17.", 1) == []
+
+
+# ---- builder-31: probe_v6's leftovers — H3, T8, T10, F3 and Q1–Q3 (M-1795 / M-1776) -------------------------
+# Synthetic sheets on purpose (real_game22_sheet / _real_car_atl_wk2_sheet), so these run in a clean worktree
+# instead of skipping on the git-ignored `data/` tree (audit-c1 L-7).
+
+def test_h3_a_held_clause_does_not_own_a_coordinated_points_claim():
+    """H3: "We held them out of the end zone and scored 30 points" is the coach's own 30 points."""
+    sheet = real_game22_sheet()              # GB (LaFleur) 30-22 NYJ; GB points_allowed 22
+    for line in (
+        "We held them out of the end zone and scored 30 points.",
+        "We held them to a field goal and scored 30 points.",
+        "We held them out of the end zone, and scored 30 points.",
+    ):
+        assert press_facts.check_line(line, sheet, "Matt LaFleur") == [], line
+
+    # The number is still checked: the coach scored 30, not 20.
+    for line, recorded in (
+        ("We held them out of the end zone and scored 20 points.", 30),
+        ("We held them to a field goal and scored 20 points.", 30),
+        ("We held them out of the end zone, and scored 20 points.", 30),
+    ):
+        issues = press_facts.check_line(line, sheet, "Matt LaFleur")
+        assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == recorded, (line, issues)
+
+    # NEW-5 / NEW-6 are untouched: a same-clause `held <target> to N` still owns its own number, and the bare
+    # `held on` / `held serve` forms are still not holding claims.
+    assert press_facts.check_line("We held them to 22 points.", sheet, "Matt LaFleur") == []
+    issues = press_facts.check_line("We held them to 30 points.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 22, issues
+    assert press_facts.check_line("They held us to 22 points.", sheet, "Aaron Glenn") == []
+    issues = press_facts.check_line("They held us to 30 points.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 22, issues
+    assert press_facts.check_line("We held on to win by 8 points.", sheet, "Matt LaFleur") == []
+    assert press_facts.check_line("We held serve and scored 30 points.", sheet, "Matt LaFleur") == []
+    # a coordinated predicate whose clause is not first-person keeps the opponent as the scorer (GB 30-22: both
+    # numbers are right for NYJ here, so a misfire that handed "22" to the speaker would flag it)
+    assert press_facts.check_line("They held us to 30 points and scored 22 points.", sheet, "Matt LaFleur") == []
+
+
+def test_t8_since_a_city_is_not_an_invented_name():
+    """T8: "Since Denver, we're 2-0" is a temporal reference, not a name; the record is still checked (T9)."""
+    sheet = real_game22_sheet()              # LaFleur's GB is 2-0
+    assert press_facts.check_line("Since Denver, we're 2-0.", sheet, "Matt LaFleur") == []
+    issues = press_facts.check_line("Since Denver, we're 5-0.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "5-0", issues
+    # a city used as a claim's subject is still the record check's business
+    issues = press_facts.check_line("In Detroit we got to 3-0.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "3-0", issues
+
+
+def test_t10_the_losing_coach_cannot_claim_the_win_with_the_score():
+    """T10: the game's own final score is not enough — the speaker's side of it has to be right."""
+    sheet = real_game22_sheet()              # GB 30-22 NYJ: LaFleur won, Glenn lost
+    assert press_facts.check_line("In Detroit we won 30-22.", sheet, "Matt LaFleur") == []
+    assert press_facts.check_line("We won 30-22.", sheet, "Matt LaFleur") == []
+    assert press_facts.check_line("We lost 22-30.", sheet, "Aaron Glenn") == []
+    for line in (
+        "In Detroit we won 30-22.",
+        "We won 22-30.",
+        "We won 22-30 on Sunday.",
+    ):
+        issues = press_facts.check_line(line, sheet, "Aaron Glenn")
+        assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == "GB 30-22 NYJ", (line, issues)
+    for line in ("We lost 30-22.", "We lost 30-22 at home."):
+        issues = press_facts.check_line(line, sheet, "Matt LaFleur")
+        assert kinds(issues) == ["NUMBER"], (line, issues)
+    # no won/lost claim: the same final score still answers, and a neutral speaker is not side-checked
+    assert press_facts.check_line("It ended 30-22.", sheet, "Matt LaFleur") == []
+    assert press_facts.check_line("Adam Schefter here: they won 30-22.", sheet, "Adam Schefter") == []
+
+
+def test_f3_a_predicted_stat_is_not_a_remembered_fact():
+    """F3: "We knew Travis Kelce would have 4 sacks" never became the coach's own 4 sacks."""
+    claim = "Like I said last week, we had 4 sacks."
+    for quote in (
+        "We knew Travis Kelce would have 4 sacks.",
+        "We thought Travis Kelce could have 4 sacks.",
+    ):
+        sheet = _real_car_atl_wk2_sheet(quote)
+        issues = press_facts.check_line(claim, sheet, "Dave Canales")
+        assert kinds(issues) == ["NUMBER"], (quote, issues)
+    # what he did report is still remembered
+    for quote in ("We had 4 sacks.", "Otis Jones had 4 sacks for us."):
+        sheet = _real_car_atl_wk2_sheet(quote)
+        assert press_facts.check_line(claim, sheet, "Dave Canales") == [], quote
+        issues = press_facts.check_line("Like I said last week, we had 9 sacks.", sheet, "Dave Canales")
+        assert kinds(issues) == ["NUMBER"], (quote, issues)
+
+
+def test_q1_q3_a_first_person_quotation_the_coach_owns_counts_as_his_words():
+    """Q1–Q3: a quotation the coach attributes to himself is his own words, so the callback is legal."""
+    claim = "Last week I said we ran for 138 yards."
+    for quote in (
+        "'We ran for 138 yards,' I told them.",
+        '"We ran for 138 yards," is what I said.',
+        'I said it then: "we ran for 138 yards."',
+    ):
+        sheet = _real_car_atl_wk2_sheet(quote)
+        assert press_facts.check_line(claim, sheet, "Dave Canales") == [], quote
+        issues = press_facts.check_line("Last week I said we ran for 145 yards.", sheet, "Dave Canales")
+        assert kinds(issues) == ["NUMBER"], (quote, issues)
+
+    # Q4 and the other-attribution negatives: someone else's words are still not the coach's
+    for quote in (
+        'He said "we ran for 138 yards" about his team.',
+        "We heard 'em say \"we ran for 138 yards\" all week.",
+        "Their coach told me, 'we ran for 138 yards and we'll do it again.'",
+    ):
+        sheet = _real_car_atl_wk2_sheet(quote)
+        issues = press_facts.check_line(claim, sheet, "Dave Canales")
+        assert kinds(issues) == ["NUMBER"], (quote, issues)
