@@ -24,7 +24,7 @@ printf 'MU_OPENCODE_MODEL=%s\\n' "${MU_OPENCODE_MODEL:-}"
 printf 'MU_OPENCODE_SESSION=%s\\n' "${MU_OPENCODE_SESSION:-}"
 """
 
-DEFAULT_MODEL = "deepseek/deepseek-flash"
+DEFAULT_MODEL = "opencode-go/deepseek-v4.1-flash"
 SESSION_RE = re.compile(r"^ses_mu_\d{10}_\d{5}$")
 
 

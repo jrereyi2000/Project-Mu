@@ -1,4 +1,36 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "deepseek/deepseek-flash"
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "provider": {
+    "deepseek": {
+      "name": "DeepSeek",
+      "options": {
+        "apiKey": "${DEEPSEEK_API_KEY}"
+      },
+      "models": {
+        "deepseek-chat": {
+          "name": "DeepSeek V4"
+        }
+      }
+    },
+    "tokenlab": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Token Lab",
+      "options": {
+        "baseURL": "https://api.tokenlab.amd.com/v1",
+        "apiKey": "${TOKENLAB_API_KEY}"
+      },
+      "models": {
+        "DeepSeek-V4-Flash": {
+          "name": "Token Lab DeepSeek Flash"
+        },
+        "Gemma-4-31B-IT": {
+          "name": "Token Lab Gemma 4 31B IT"
+        },
+        "Qwen3.8-27B": {
+          "name": "Token Lab Qwen3.8 27B"
+        }
+      }
+    }
+  }
 }

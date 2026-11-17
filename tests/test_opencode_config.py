@@ -15,7 +15,7 @@ OFFLINE_SKILL_PATH = ROOT / ".claude" / "skills" / "offline" / "SKILL.md"
 LAUNCHER_PATH = ROOT / "tools" / "opencode_session.sh"
 SPEC_PATH = ROOT / "PROJECT_SPEC.md"
 
-EXPECTED_MODEL = "deepseek/deepseek-flash"
+EXPECTED_MODEL = "opencode-go/deepseek-v4.1-flash"
 SECRET_PATTERNS = (
     re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}"),
     re.compile(r"\b[0-9a-fA-F]{32,}\b"),
@@ -100,7 +100,8 @@ def test_opencode_config_pins_the_model(config):
 
 
 def test_opencode_config_keeps_the_planned_shape(config):
-    assert set(config) == {"$schema", "model"}
+    assert set(config) >= {"$schema", "model"}
+    assert set(config) - {"$schema", "model", "provider"} == set()
 
 
 def test_opencode_config_parses_as_json():
