@@ -1,21 +1,24 @@
 # Madden pilot failures
 
-The pilot's failures are not 104 different bugs. They are a few dozen **signatures** that
+The pilot's failures are not a hundred different bugs. They are a few dozen **signatures** that
 recur, and every session used to re-diagnose them from zero. This is the index of them: what
 each one looks like, why it happens, what to do about it, and which run dir, board message or
 commit closed it.
 
-`data/pilot_runs` on 2026-11-17 04:30 held **380 run dirs**:
+`data/pilot_runs` on 2026-11-17 **05:05** held **383 dirs** (the corpus grows while a live session
+runs, so treat these as a snapshot; the tool prints the live numbers):
 
 | what the dir holds | count | minutes |
 |---|---|---|
 | `result.json`, `status: ok` | 193 | 98.4 |
-| `result.json`, not ok (`stopped` 76, `handback` 21, `refused` 7) | 104 | 147.8 |
-| `stop.json` only — no `result.json` written | 7 | (unrecorded) |
+| `result.json`, not ok (`stopped` 76, `handback` 23, `refused` 7) | 106 | 164.5 |
+| `stop.json` only — no `result.json` written | 8 | (unrecorded) |
 | `handback.json` only, `kind: StepHandback` (a stepped session starting; **not** a failure) | 1 | — |
 | no record at all — the run was killed before it wrote one | 75 | (unrecorded) |
+| not a run dir — a hand-made probe or capture folder, counted apart | 2 | — |
 
-So the failures cost **more time than the successes**: 148 minutes against 98. That is the
+So the failures cost **more time than the successes**: 164.5 minutes against 98. At the
+brief's own 04:30 reading it was 147.8 against 98.4, and the gap has only widened. That is the
 number this index exists to bring down.
 
 ## 1. Using the index
@@ -45,13 +48,13 @@ start from its cause and fix instead of re-deriving them. If it is unclassified,
 (keyed by the class key in `tools/madden_failures.py`, or hand it to the docs builder) and cite
 the index in your board NOTICE.
 
-The `Seen` column is the corpus count at seeding (2026-11-17); the tool prints the live number.
+The `Seen` column is the corpus count at seeding (2026-11-17 05:05); the tool prints the live number.
 
 ## 2. The index
 
 | Key | Symptom | Seen | Cause | Fix | Evidence | Status |
 |---|---|---|---|---|---|---|
-| `incomplete-run` | `incomplete · no result/stop/handback record (the run was killed)` | 75 | the run's process died before it wrote a record: an operator Ctrl-C, a WSL or tmux/session death, a killed window | nothing in the pilot to fix; the dir and its `steps/` are the only evidence, and the index names it so a killed run is never read as a stop | `2026-11-10_021341_sim-season` (steps only); newest `2026-11-17_042851_boot-game` | OPEN — not a stop. A count this high means runs are being killed, not stopping: check which session owned them |
+| `incomplete-run` | `incomplete · no result/stop/handback record (the run was killed)` | 73 | the run's process died before it wrote a record: an operator Ctrl-C, a WSL or tmux/session death, a killed window | nothing in the pilot to fix; the dir and its `steps/` are the only evidence, and the index names it so a killed run is never read as a stop | `2026-11-10_021341_sim-season` (steps only); newest `2026-11-17_042851_boot-game` | OPEN — not a stop. A count this high means runs are being killed, not stopping: check which session owned them |
 | `driver-vsock` | `driver failed: win_agent printed no JSON (WSL vsock accept4 failed)` | 16 | the WSL↔Windows interop relay dies mid-call (`<3>WSL (pid - ) ERROR: UtilAcceptVsock:281: accept4 failed 110`), so no JSON comes back and the pilot has no screen | a **read-only** retry (`windows`/`focus`/`look`/`kill`, 3 tries, 4 s backoff, never `key`) is in flight with `builder-34`; the `.wslconfig`/sysctl side is JR's machine step | `2026-11-13_171406_launch`; `WSL_VSOCK_INTEROP.md` (`de6199c6`); M-1838 | FIXED as far as code goes (`187c2e21`, `builder-34`): the read-only retry is on main, not yet seen in a live run; the machine settings in `WSL_VSOCK_INTEROP.md` §6 are still JR's |
 | `unrecognised-screen` | `unrecognised screen for <count> looks` | 12 | Windows OCR reads a frame the catalog has no anchor for — a faded or scrolling row, an overlay, a presentation card — so every look is UNKNOWN | capture the frame, classify it, add a `catalog.json` entry (the spike flow, `MADDEN_PILOT.md` §8) | `2026-11-16_140551_quit/steps/0021_UNKNOWN.png`; M-1793 (WEEK A), M-1801 (the primetime card) | OPEN — the biggest class that is not a driver failure; `builder-37` owns the catalog batch |
 | `driver-no-window` | `driver failed: no window matches <window>` | 8 | the game window is genuinely not there: never started, was closed, or crashed | no fix should hide it — there is nothing to press. Check `Madden27.exe` and the launch rows | `2026-11-13_160330_launch/steps/0004_ACCOUNT_ERROR.png` | BY DESIGN (an honest stop) |

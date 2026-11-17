@@ -152,6 +152,22 @@ def test_ok_runs_and_step_handbacks_are_not_failures(tmp_path):
     assert scan.ok_minutes == pytest.approx(2.0)
 
 
+def test_a_capture_folder_is_not_a_killed_run(tmp_path):
+    """`data/pilot_runs` also holds hand-made capture folders; they are not failures."""
+    root = tmp_path / "pilot_runs"
+    root.mkdir()
+    capture = root / "2026-11-13_halftime-v043"
+    capture.mkdir()
+    (capture / "RUN_NOTES.md").write_text("notes", encoding="utf-8")
+    (capture / "boot").mkdir()
+    # A hand-made probe folder IS a run: it writes steps/, even without a job-style name.
+    write_run(root, "2026-11-10_draftlook", None, steps=["0001_FRANCHISE_LIST.png"])
+    scan = mf.scan(str(root))
+    assert scan.not_a_run == 1
+    assert scan.no_record == 1
+    assert [f.run_name for f in scan.failures] == ["2026-11-10_draftlook"]
+
+
 def test_a_run_with_no_record_is_its_own_signature_with_its_last_frame(tree):
     groups = {g.key: g for g in mf.group(mf.scan(str(tree)).failures)}
     incomplete = groups["incomplete-run"]

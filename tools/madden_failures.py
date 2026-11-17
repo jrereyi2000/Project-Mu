@@ -345,7 +345,9 @@ class RunScan:
     ok_minutes: float = 0.0
     failed_minutes: float = 0.0
     no_record: int = 0
+    not_a_run: int = 0
     step_handback: int = 0
+    scanned: int = 0
 
 
 def _read_json(path: str) -> Optional[Dict[str, Any]]:
@@ -428,6 +430,21 @@ def scan_run(run_dir: str, started_from_name: str) -> Optional[Failure]:
     )
 
 
+RUN_DIR_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{6}_")
+
+
+def is_run_dir(run_dir: str) -> bool:
+    """A pilot run dir writes `steps/`, and its name is `<YYYY-MM-DD_HHMMSS>_<job>`.
+
+    `data/pilot_runs` also holds hand-made probe and capture folders (`*_halftime-v043`, a
+    `*_pilot-menu_capture` of scripts). They are not runs, so a folder with no record and
+    neither a `steps/` nor a job-style name is counted apart instead of as a killed run.
+    """
+    if os.path.isdir(os.path.join(run_dir, "steps")):
+        return True
+    return bool(RUN_DIR_NAME.match(os.path.basename(run_dir.rstrip(os.sep))))
+
+
 def run_dirs(root: str) -> List[str]:
     try:
         names = sorted(os.listdir(root))
@@ -443,6 +460,7 @@ def scan(root: str = DEFAULT_ROOT, since: Optional[str] = None) -> RunScan:
         name = os.path.basename(run_dir)
         if since and not _since_matches(name, since):
             continue
+        result.scanned += 1
         record: Optional[Dict[str, Any]] = None
         record_name = ""
         for file_name in RECORD_FILES:
@@ -451,6 +469,9 @@ def scan(root: str = DEFAULT_ROOT, since: Optional[str] = None) -> RunScan:
                 record_name = file_name
                 break
         if record is None:
+            if not is_run_dir(run_dir):
+                result.not_a_run += 1
+                continue
             result.no_record += 1
             result.not_ok += 1
             result.failures.append(
@@ -640,13 +661,13 @@ def _cell(text: str, width: int) -> str:
 
 def render(scan_result: RunScan, groups: Sequence[Group], guide: Dict[str, Dict[str, str]]) -> str:
     lines: List[str] = []
-    total_runs = scan_result.ok + scan_result.not_ok
     lines.append(
-        f"pilot runs: {total_runs} dirs · {scan_result.result_runs} result.json "
+        f"pilot runs: {scan_result.scanned} dirs scanned · {scan_result.result_runs} result.json "
         f"({scan_result.ok} ok in {scan_result.ok_minutes:.1f} min, {scan_result.result_not_ok} not-ok "
         f"in {scan_result.result_failed_minutes:.1f} min) · "
         f"{scan_result.other_record_dirs} stop/handback only · "
         f"{scan_result.step_handback} step handback · {scan_result.no_record} with no record"
+        + (f" · {scan_result.not_a_run} not a run dir" if scan_result.not_a_run else "")
     )
     lines.append(
         f"failures: {scan_result.not_ok} in {len(groups)} signature(s), {scan_result.failed_minutes:.1f} min"
@@ -758,7 +779,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "since": args.since,
             "guide": args.guide,
             "runs": {
-                "scanned": scan_result.ok + scan_result.not_ok,
+                "scanned": scan_result.scanned,
                 "ok": scan_result.ok,
                 "not_ok": scan_result.not_ok,
                 "result_json_runs": scan_result.result_runs,
@@ -768,6 +789,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "result_json_failed_minutes": round(scan_result.result_failed_minutes, 2),
                 "stop_or_handback_only": scan_result.other_record_dirs,
                 "no_record": scan_result.no_record,
+                "not_a_run": scan_result.not_a_run,
                 "step_handbacks": scan_result.step_handback,
             },
             "unclassified": len(unclassified),
