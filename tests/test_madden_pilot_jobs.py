@@ -818,6 +818,100 @@ def test_wait_window_without_a_manager_poller_is_unchanged():
     assert pilot.now >= 12
 
 
+# --------------------------------------- a manager alive with no progress (Tier T, M-1838)
+MDIALOG_WINDOW = {"hwnd": 13, "title": "Frosty Mod Manager", "exe": "MMCModManager.exe",
+                  "minimized": False, "elevated": True}
+
+
+def test_a_manager_alive_with_nothing_advancing_is_a_handback_naming_the_elevation(tmp_path, monkeypatch):
+    """M-1838: MMC's elevated symlink step was cancelled, it sat on a modal `Frosty Mod Manager`
+    dialog (410×175), and the pilot spent 20 minutes inside `cmd.exe /c start` because the window wait
+    never ran. A live manager that writes nothing for `--launch-stall` must stop there instead."""
+    monkeypatch.setenv("MU_EA_LOG_DIR", str(tmp_path / "no-ea-here"))
+    pilot = _WindowPilot([[MDIALOG_WINDOW]])          # the manager's own modal dialog, no game
+    with pytest.raises(jobs.Stuck, match="alive but has made no progress") as error:
+        jobs._wait_window(pilot, 1200, manager_running=lambda: True, stall=240,
+                          manager_progress=lambda: (0, 0))
+    assert pilot.now >= 240 and pilot.now < 300       # ~4 min, not the 20-minute budget
+    assert "elevat" in str(error.value).lower() and "administrator" in str(error.value).lower()
+
+
+def test_a_manager_that_keeps_writing_is_not_cut_short():
+    """A pack switch copies ~4.3 GB over ~6 minutes: every poll that finds new work resets the clock,
+    so the whole `--launch-timeout` is still available and only the budget ends the wait."""
+    counts = iter(range(100000))
+    pilot = _WindowPilot([[]])
+    with pytest.raises(jobs.Stuck, match="no 'Madden NFL 27' window after 1200s"):
+        jobs._wait_window(pilot, 1200, manager_running=lambda: True, stall=240,
+                          manager_progress=lambda: (next(counts), 0))
+    assert pilot.now >= 1200                          # not the 4-minute stall
+
+
+def test_a_manager_with_nothing_readable_keeps_the_whole_launch_budget():
+    """No ModData tree, no manager log and no window to watch: the cap never fires on a guess."""
+    pilot = _WindowPilot([[]])
+    with pytest.raises(jobs.Stuck, match="no 'Madden NFL 27' window after 30s"):
+        jobs._wait_window(pilot, 30, manager_running=lambda: True, stall=240,
+                          manager_progress=lambda: None)
+    assert pilot.now >= 30
+
+
+def test_a_manager_whose_window_changes_once_then_freezes_still_stops_at_the_stall():
+    """The modal dialog appearing is one more change; after it nothing changes at all (M-1838)."""
+    titles = iter([[], [MDIALOG_WINDOW], [MDIALOG_WINDOW]])
+    pilot = _WindowPilot([[]])
+    pilot._call = lambda cmd: {"ok": True, "windows": next(titles, [MDIALOG_WINDOW])}
+    with pytest.raises(jobs.Stuck, match="has made no progress"):
+        jobs._wait_window(pilot, 1200, manager_running=lambda: True, stall=240,
+                          manager_progress=lambda: (0, 0))
+    assert 240 <= pilot.now < 330
+
+
+def test_manager_progress_counts_the_pack_s_own_moddata_tree_and_its_logs(tmp_path):
+    """The fingerprint is the file count plus the newest mtime: an empty but created pack folder is
+    readable (the Tier T stall), and a write or a new manager log advances it."""
+    moddata = tmp_path / "ModData"
+    pack = moddata / "Mu Test"
+    pack.mkdir(parents=True)
+    manager = tmp_path / "mmc"
+    manager.mkdir()
+    empty = jobs.manager_progress("Mu Test", directory=manager, moddata=moddata)
+    assert empty == (0, 0)
+    (pack / "assets").mkdir()
+    (pack / "assets" / "one").write_text("x")
+    moved = jobs.manager_progress("Mu Test", directory=manager, moddata=moddata)
+    assert moved is not None and moved[0] == 1 and moved[1] > 0
+    (manager / "run.bat").write_text("mklink ...")
+    os.utime(manager / "run.bat", (1_700_000_000, 1_700_000_000))
+    later = jobs.manager_progress("Mu Test", directory=manager, moddata=moddata)
+    assert later[0] == 2 and later[1] >= 1_700_000_000 * 10**9
+
+
+def test_manager_progress_is_none_when_neither_source_can_be_read(tmp_path):
+    """A changed install path is not a stall: the wait keeps its own budget rather than guessing."""
+    assert jobs.manager_progress("Mu Test", directory=tmp_path / "no-mmc",
+                                 moddata=tmp_path / "no-moddata") is None
+
+
+def test_moddata_dir_follows_the_override_and_the_measured_default(monkeypatch):
+    monkeypatch.delenv("MU_MODDATA_DIR", raising=False)
+    assert jobs.moddata_dir() == Path("/mnt/c", *jobs.MODDATA_SUBPATH)
+    monkeypatch.setenv("MU_MODDATA_DIR", r"D:\Games\Madden NFL 27\ModData")
+    assert jobs.moddata_dir() == Path("/mnt/d/Games/Madden NFL 27/ModData")
+
+
+@pytest.mark.parametrize("bad", [0, -5, float("nan"), float("inf"), "soon"])
+def test_launch_refuses_an_invalid_launch_stall_before_starting_anything(tmp_path, notices, bad):
+    """The stall cap is a budget like the others: nothing is started for one that cannot be met."""
+    fake, _ = fake_madden(start="MAIN_MENU")
+    ran = []
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=ran.append,
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      launch_stall=bad, folder=tmp_path)
+    assert out["status"] == "refused" and "--launch-stall" in out["why"], out
+    assert ran == [] and fake.keys == []
+
+
 def test_ea_launch_diagnosis_reads_the_newest_launch_helper_log(tmp_path):
     """The hand-back says WHY the window never came: EA's own helper log carries the GameLaunch and
     criticalOffline lines (M-1783), so a few of them travel with the stop."""
@@ -921,9 +1015,10 @@ def test_cli_launch_passes_its_timeout_to_the_job(tmp_path, notices, monkeypatch
         return {"status": "ok", "pack": kw.get("pack")}
 
     monkeypatch.setattr(jobs, "launch", fake_launch)
-    assert cli.main(["launch", "--timeout", "900", "--launch-grace", "45", "--dry-run",
-                     "--run-dir", str(tmp_path / "l")], out=lambda line: None) == 0
+    assert cli.main(["launch", "--timeout", "900", "--launch-grace", "45", "--launch-stall", "300",
+                     "--dry-run", "--run-dir", str(tmp_path / "l")], out=lambda line: None) == 0
     assert seen["timeout"] == 900.0 and seen["launch_grace"] == 45.0
+    assert seen["launch_stall"] == 300.0
 
 
 def test_cli_boot_game_passes_its_launch_timeout_to_the_job(tmp_path, notices, monkeypatch):
@@ -937,9 +1032,10 @@ def test_cli_boot_game_passes_its_launch_timeout_to_the_job(tmp_path, notices, m
     monkeypatch.setattr(jobs, "boot_game", fake_boot)
     monkeypatch.setattr(jobs, "watcher_running", lambda: False)   # the dry run's own check
     assert cli.main(["boot-game", "--save", "CAREER-TUNE-X", "--launch-timeout", "900",
-                     "--launch-grace", "45", "--dry-run",
+                     "--launch-grace", "45", "--launch-stall", "300", "--dry-run",
                      "--run-dir", str(tmp_path / "b")], out=lambda line: None) == 0
     assert seen["launch_timeout"] == 900.0 and seen["launch_grace"] == 45.0
+    assert seen["launch_stall"] == 300.0
 
 
 # ---------------------------------------------------------------- set_setting
@@ -2027,6 +2123,39 @@ def test_boot_game_hands_back_with_the_ea_log_diagnosis_when_the_manager_exits(
     assert "GameLaunch" in text and "criticalOffline" in text
     handback = json.loads((tmp_path / "handback.json").read_text())
     assert handback["status"] == "handback" and handback["launch_diagnosis"] == diagnosis
+
+
+def test_boot_game_hands_back_after_four_minutes_of_a_live_manager_with_no_progress(
+        tmp_path, notices, monkeypatch):
+    """M-1838 end to end: MMC is alive on its modal dialog and nothing it writes advances, so the
+    boot hands back in ~4 minutes naming the elevation — not after the 20-minute launch budget."""
+    monkeypatch.setenv("MU_MODDATA_DIR", str(tmp_path / "ModData"))     # created by nobody
+    manager = tmp_path / "mmc"
+    manager.mkdir()
+    monkeypatch.setenv("MMC_MANAGER_DIR", str(manager))                 # no run.bat, no logs
+
+    class WindowlessMadden(ScriptedMadden):
+        """Madden never appears: only MMC's own dialog is in the window list."""
+
+        def call(self, cmd):
+            if cmd[0] == "windows":
+                return {"ok": True, "windows": [MDIALOG_WINDOW]}
+            return super().call(cmd)
+
+    fake = WindowlessMadden(CAT, start="FRANCHISE_LIST", tiles=["TUNE-X"], out=lambda s: None)
+    out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", watcher=lambda: False,
+                         folder=tmp_path / "none", run=lambda argv: None, madden_running=lambda: False,
+                         manager_running=_manager(False, True), launch_timeout=1200,
+                         launch_stall=240, launch_grace=10, timeout=30)
+
+    assert out["status"] == "handback" and out["kind"] == "Stuck", out
+    assert "no progress" in out["reason"] and "elevat" in out["reason"].lower()
+    assert out["launch_stall"]["seconds"] == 240      # the stall, not the 1,200 s launch budget
+    assert "administrator" in out["next"].lower()
+    handback = json.loads((tmp_path / "handback.json").read_text())
+    assert handback["status"] == "handback"
+    assert handback["launch_stall"]["windows"] == ["Frosty Mod Manager"]
+    assert "approve MMC's elevation prompt" in handback["next"]
     assert not (tmp_path / "stop.json").exists()    # one ending file, not two
     assert fake.keys == []                          # nothing was pressed at a game that was not there
 

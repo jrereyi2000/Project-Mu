@@ -472,6 +472,11 @@ def build_parser():
                    help="seconds to keep waiting after MMCModManager.exe has exited with no Madden window "
                         f"(at least {jobs.MANAGER_GRACE_MIN}, default {jobs.MANAGER_EXIT_GRACE}): the manager "
                         "hands the launch to EA Desktop, so a manager that is gone means EA dropped it")
+    s.add_argument("--launch-stall", type=float, default=jobs.LAUNCH_STALL,
+                   help="seconds MMCModManager.exe may stay alive without writing anything before the launch "
+                        f"stops as a hand-back naming the prompt it is waiting on (at least "
+                        f"{jobs.LAUNCH_STALL_MIN}, default {jobs.LAUNCH_STALL}); most often the elevated "
+                        "symlink step, which MMC reports as 'The operation was canceled by the user'")
     s = sub.add_parser("clone-save", parents=[common], help="copy a save to CAREER-TUNE-<name>")
     s.add_argument("--from", dest="src", default=jobs.BASELINE_SAVE)
     s.add_argument("--to", dest="dst", required=True)
@@ -532,6 +537,11 @@ def build_parser():
                         f"(at least {jobs.MANAGER_GRACE_MIN}, default {jobs.MANAGER_EXIT_GRACE}); the "
                         "hand-back names the EA client with its own log tail instead of spending the rest "
                         "of --launch-timeout")
+    s.add_argument("--launch-stall", type=float, default=jobs.LAUNCH_STALL,
+                   help="seconds MMCModManager.exe may stay alive without writing anything before the boot "
+                        f"hands back naming the prompt it is waiting on (at least {jobs.LAUNCH_STALL_MIN}, "
+                        f"default {jobs.LAUNCH_STALL}); most often MMC's elevated symlink step, which reports "
+                        "'The operation was canceled by the user' when the elevation is not approved")
     s.add_argument("--park-saves", action="store_true",
                    help="move every save but this one (and its autosave) into the sibling 'Mu Saves Parked/"
                         "<timestamp>/' before launching, so CURRENT FRANCHISES has one save to load; always "
@@ -755,7 +765,7 @@ def _run(args, run_dir, catalog, fmt, out):
                   "madden_running": lambda: False}
             watcher = lambda: False  # noqa: E731 - a dry run neither probes nor restores
         result = jobs.launch(pilot, pack=args.pack, watcher=watcher, timeout=args.timeout,
-                             launch_grace=args.launch_grace, **kw)
+                             launch_grace=args.launch_grace, launch_stall=args.launch_stall, **kw)
     elif args.job == "clone-save":
         result = jobs.clone_save(pilot, src=args.src, dst=args.dst, dry_run=args.dry_run)
     elif args.job == "sim-season":
@@ -794,7 +804,8 @@ def _run(args, run_dir, catalog, fmt, out):
         result = jobs.boot_game(pilot, save=args.save, pack=args.pack, to=args.to, franchise=args.franchise,
                                 managed=args.managed, watcher=watcher, launch=not args.no_launch,
                                 timeout=args.timeout, launch_timeout=args.launch_timeout,
-                                launch_grace=args.launch_grace, park=args.park_saves, **kw)
+                                launch_grace=args.launch_grace, launch_stall=args.launch_stall,
+                                park=args.park_saves, **kw)
     elif args.job == "restore-saves":
         kw = {}
         if args.dry_run:

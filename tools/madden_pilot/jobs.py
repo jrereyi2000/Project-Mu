@@ -119,6 +119,20 @@ LAUNCH_MIN_TIMEOUT = 10            # a launch budget under this cannot reach a m
 # launch budgets below.
 MANAGER_EXIT_GRACE = 60            # seconds to keep waiting once MMCModManager.exe has exited
 MANAGER_GRACE_MIN = 10             # a grace under this cannot cover EA's own window hand-off
+# A live manager that writes nothing is stuck, not working (Tier T, M-1838, 2026-11-17). MMC ran
+# its elevated symlink step, the elevation was never approved ("The operation was canceled by the
+# user"), and the manager then sat on a modal `Frosty Mod Manager` dialog with an empty
+# `ModData\Mu Test`. Because WSL interop waits on the whole process tree, the pilot spent 20 minutes
+# inside `cmd.exe /c start`: `_wait_window` never ran, so `--launch-timeout 900` could not expire and
+# `--launch-grace` never applied (it only fires once the manager has **exited**). While the manager
+# is alive the window wait now samples what it writes; nothing advancing for this long is a
+# hand-back naming the elevation, not a wait to the end of the launch budget.
+LAUNCH_STALL = 240                 # seconds a live manager may make no progress before the wait stops
+LAUNCH_STALL_MIN = 30              # a stall under this could cut a genuine pack copy short
+MODDATA_DIR_ENV = "MU_MODDATA_DIR"  # overrides the ModData root (the manager's per-pack folder)
+MODDATA_SUBPATH = ("Program Files", "EA Games", "Madden NFL 27", "ModData")   # under /mnt/c
+STALL_SCAN_MAX = 5000              # file entries recorded per sample; a pack switch writes thousands
+MANAGER_OWN_FILES = ("run.bat",)   # MMC's own per-launch script, written before it applies the pack
 # EA Desktop's own launch logs are the only place a dropped launch says why (M-1783): the client
 # can be signed in, windowless and `criticalOffline`, and nothing on the box reports that.
 EA_LOG_DIR_ENV = "MU_EA_LOG_DIR"   # overrides the directory the diagnosis reads
@@ -974,6 +988,97 @@ def _madden_running():
     return process_check.is_madden_running()
 
 
+def _wsl_form(path):
+    """A Windows path (`C:\\Games\\…`) in WSL form (`/mnt/c/Games/…`); anything else unchanged."""
+    m = re.match(r"^([a-zA-Z]):[\\/](.*)$", str(path))
+    if m:
+        return "/mnt/" + m.group(1).lower() + "/" + m.group(2).replace("\\", "/")
+    return str(path)
+
+
+def moddata_dir():
+    """The ModData root the Mod Manager fills (`<game>\\ModData`), in WSL form.
+
+    `MU_MODDATA_DIR` overrides it (a test, or a game installed elsewhere); otherwise it is the
+    measured path the 2026-11-17 Tier T run's `ModData\\Mu Test` sat under."""
+    override = os.environ.get(MODDATA_DIR_ENV)
+    if override:
+        return Path(_wsl_form(override))
+    return Path("/mnt/c", *MODDATA_SUBPATH)
+
+
+def _scan_work(root, limit=STALL_SCAN_MAX):
+    """(file count, newest mtime in ns) of everything under `root`, or None when unreadable.
+
+    Bounded (`limit` entries) and read-only: it is sampled once per window poll, so a 4.3 GB pack's
+    tree is never walked whole again and again. A directory's own mtime counts too, because creating
+    a file moves it before the file itself is finished. An existing but empty folder is `(0, 0)`,
+    not None: the Tier T manager had created `ModData\\Mu Test` and then stopped writing into it,
+    which is exactly the stall to catch."""
+    count, newest, readable = 0, 0, False
+    stack = [str(root)]
+    while stack and count < limit:
+        folder = stack.pop()
+        try:
+            with os.scandir(folder) as entries:
+                readable = True
+                for entry in entries:
+                    try:
+                        newest = max(newest, entry.stat(follow_symlinks=False).st_mtime_ns)
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(entry.path)
+                        else:
+                            count += 1
+                    except OSError:
+                        continue
+                    if count >= limit:
+                        break
+        except OSError:
+            continue
+    return (count, newest) if readable else None
+
+
+def _scan_manager_files(directory, limit=64):
+    """(count, newest mtime in ns) of the manager's own launch script and logs, or None."""
+    count, newest, readable = 0, 0, False
+    try:
+        with os.scandir(directory) as entries:
+            readable = True
+            for entry in entries:
+                name = entry.name.lower()
+                if not (name in MANAGER_OWN_FILES or name.startswith("crashlog") or name.endswith(".log")):
+                    continue
+                try:
+                    newest = max(newest, entry.stat(follow_symlinks=False).st_mtime_ns)
+                except OSError:
+                    continue
+                count += 1
+                if count >= limit:
+                    break
+    except OSError:
+        return None
+    return (count, newest) if readable else None
+
+
+def manager_progress(pack=None, directory=None, moddata=None):
+    """A fingerprint of what a live Mod Manager is writing for `pack`, or None when nothing is readable.
+
+    Two read-only sources: the pack's own `ModData/<pack>` tree (the executor fills it with the links
+    it makes) and the manager's own `run.bat`/`*.log`/`crashlog*` files in its folder. A pack switch
+    (a ~4.3 GB copy) advances the count and the newest mtime continuously; a manager waiting on a
+    dialog does not (Tier T, M-1838). None means the wait has nothing to watch, so it keeps the whole
+    `--launch-timeout` — the cap never fires on a machine where neither path can be read."""
+    root = Path(moddata) if moddata is not None else moddata_dir()
+    if pack:
+        root = root / str(pack)
+    written = _scan_work(root)
+    own = _scan_manager_files(Path(directory) if directory is not None else Path(manager_dir()))
+    sources = [s for s in (written, own) if s is not None]
+    if not sources:
+        return None
+    return (sum(s[0] for s in sources), max(s[1] for s in sources))
+
+
 def wait_known(pilot, screens, timeout, poll=2.0, what=None):
     """Look until one of `screens` shows. UNKNOWN frames (loading, intros, sim progress) are
     waited out; at `timeout` the stop is Unknown when the screen is still unrecognised, else
@@ -1043,7 +1148,7 @@ def wait_menu(pilot, timeout, poll=2.0):
 
 
 def _wait_window(pilot, timeout, poll=3.0, deadline=None, manager_running=None,
-                 grace=MANAGER_EXIT_GRACE):
+                 grace=MANAGER_EXIT_GRACE, stall=LAUNCH_STALL, manager_progress=None):
     """Wait for Madden's window, and stop early when the Mod Manager has given up on it.
 
     `manager_running` is the process poller for MMCModManager.exe when **this run started it**
@@ -1059,13 +1164,24 @@ def _wait_window(pilot, timeout, poll=3.0, deadline=None, manager_running=None,
     and a machine that cannot read tasklist reads a manager that is always gone), and never when
     the window appears inside the grace — a manager that legitimately exits after starting the
     game is the ordinary case and returns the window, not a stop.
+
+    **A manager that is alive but makes no progress is the other failure** (Tier T, M-1838): MMC
+    waited on its own unapproved elevation with an empty `ModData\\<pack>` and nothing changed for
+    20 minutes. With `stall` seconds (`--launch-stall`) and a `manager_progress` probe (default
+    `manager_progress(pack)`, passed by `_start_madden`), the wait samples what the manager is
+    writing and what its windows show; a changed sample resets the clock, an unchanged one for
+    `stall` seconds stops as a hand-back naming the elevation. It never fires with no probe or no
+    readable sample: there is then nothing to judge the manager by, and the launch budget rules.
     """
     end = deadline if deadline is not None else pilot.clock() + timeout
     seen_running = False
     gone_since = None
+    last_sample = None
+    stalled_since = None
     while True:
         out = pilot._call(["windows", "--title", pilot.title])
         wins = out.get("windows", [])
+        sample = _stall_sample(manager_progress, wins)
         # The Mod Manager's own window carries "(Madden NFL 27™)" in its title and, started by the
         # elevated launch task, is not a window the pilot may act on: only Madden27.exe counts as
         # the game. A window whose owning exe is unknown stays eligible, so a driver that reports
@@ -1084,6 +1200,11 @@ def _wait_window(pilot, timeout, poll=3.0, deadline=None, manager_running=None,
         if manager_running is not None:
             if manager_running():
                 seen_running, gone_since = True, None
+                if stall and sample is not None:
+                    if sample != last_sample:
+                        last_sample, stalled_since = sample, now
+                    elif stalled_since is not None and now - stalled_since >= stall:
+                        _manager_stall_stop(pilot, now - stalled_since, sample)
             elif seen_running:
                 if gone_since is None:
                     gone_since = now
@@ -1097,6 +1218,56 @@ def _wait_window(pilot, timeout, poll=3.0, deadline=None, manager_running=None,
                         f"before retrying — the Mod Manager itself exited cleanly",
                     )
         pilot.sleep(poll)
+
+
+def _stall_sample(probe, windows):
+    """One manager-progress sample: what it writes plus the titles it shows, or None when unreadable.
+
+    The window titles are part of it because the Tier T manager put up a modal `Frosty Mod Manager`
+    dialog: the dialog appearing is one more change, and then nothing changes at all. The probe is a
+    plain callable so `_wait_window`'s own tests drive it without a filesystem."""
+    if probe is None:
+        return None
+    try:
+        written = probe()
+    except Exception:                    # noqa: BLE001 - a failed probe is "nothing to watch", never a stop
+        return None
+    if written is None:
+        return None
+    return (tuple(written), tuple(str(w.get("title") or "") for w in windows))
+
+
+def _manager_stall_stop(pilot, stalled, sample):
+    """Stop a launch whose live Mod Manager has made no progress for `--launch-stall` seconds.
+
+    M-1838 is the reason the elevation is named: MMC's elevated symlink step reported "The
+    operation was canceled by the user", the manager then sat on a modal dialog, and the launch was
+    not failing but *asking JR for a permission*. In `boot-game` this stop is the designed
+    hand-back (exit 2); `launch` reports the same reason as a stop. The sample travels on the stop's
+    `info` so the hand-back records what was watched, not just that time passed."""
+    written, titles = sample
+    showing = next((title for title in titles if title), "")
+    detail = f"it has written nothing under ModData for {int(round(stalled))}s"
+    if showing:
+        detail += f" and its window still reads {showing!r}"
+    next_text = ("approve MMC's elevation prompt (or start MMC as administrator, apply the pack "
+                 "yourself), then launch again")
+    try:
+        pilot.stop(
+            f"MMC Mod Manager is alive but has made no progress for {int(round(stalled))}s "
+            f"({detail}): it is waiting on its own prompt — most often the elevated symlink step, "
+            f"which reports 'The operation was canceled by the user' when the elevation is not "
+            f"approved. {next_text[0].upper()}{next_text[1:]}",
+            Stuck,
+        )
+    except PilotStop as error:
+        error.info["launch_stall"] = {
+            "seconds": int(round(stalled)),
+            "files": int(written[0]) if written else None,
+            "windows": list(titles),
+            "next": next_text,
+        }
+        raise
 
 
 def _no_window_stop(pilot, reason):
@@ -1184,10 +1355,26 @@ def _launch_grace(value):
     return grace, None
 
 
+def _launch_stall(value):
+    """`--launch-stall` as a whole number of seconds, or ``(None, why)``.
+
+    The manager-alive-no-progress cap (M-1838) is a budget like the other two, so it is validated
+    before the saves folder, the manager or a key is touched. It is refused under
+    `LAUNCH_STALL_MIN`: a shorter one could cut a genuine pack copy (thousands of files) short."""
+    try:
+        stall = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None, f"--launch-stall must be a whole number of seconds, not {value!r}"
+    if stall < LAUNCH_STALL_MIN:
+        return None, (f"--launch-stall {stall}s is too short to tell a working pack copy from a "
+                      f"manager waiting on a prompt ({LAUNCH_STALL_MIN} s minimum)")
+    return stall, None
+
+
 @job("launch")
 def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUNCH_TIMEOUT, progress=None,
            manager_running=None, process_identity=None, fingerprint=None, folder=None, watcher=None,
-           launch_grace=MANAGER_EXIT_GRACE):
+           launch_grace=MANAGER_EXIT_GRACE, launch_stall=LAUNCH_STALL):
     """Start Madden through the MMC Mod Manager with `pack` (unless Madden already runs), wait
     for its window, then press through the cold boot (ACCOUNT ERROR, splash, title) to a menu:
     the vanilla main menu, the Franchise panel a one-mode menu such as Mu Franchise Only opens
@@ -1212,7 +1399,12 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     keeps going after MMCModManager.exe has been seen running and has exited: the manager hands
     the launch to EA Desktop, so a manager that is gone with no window means EA dropped it, and
     the job stops then — naming the EA client, with EA's own log tail in `launch_diagnosis`
-    (M-1783) — instead of waiting out the rest of `--timeout`."""
+    (M-1783) — instead of waiting out the rest of `--timeout`.
+
+    `launch_stall` (`--launch-stall`, default `LAUNCH_STALL`) is the manager-alive counterpart
+    (M-1838): a manager that is running but writing nothing for that long is waiting on its own
+    prompt (most often the elevated symlink step), and the job stops naming what to approve rather
+    than sitting in `cmd.exe /c start` for the whole launch budget."""
     folder = Path(folder) if folder else saves_dir()
     try:
         timeout = int(timeout)
@@ -1224,13 +1416,16 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     launch_grace, why = _launch_grace(launch_grace)
     if why:
         return _refuse(why, pack=pack)
+    launch_stall, why = _launch_stall(launch_stall)
+    if why:
+        return _refuse(why, pack=pack)
     recovered, park_why = recover_park(folder, watch=watcher, dry_run=getattr(pilot, "dry_run", False))
     if park_why:
         return _refuse(park_why, park_recovery=recovered)
     if run is None:
         run = _default_launch_runner(pack)
     screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress,
-                                          launch_grace=launch_grace)
+                                          launch_grace=launch_grace, launch_stall=launch_stall)
     if refusal:
         return _refuse(refusal, **progress)
     # Provenance for a later same-process fixture (F6): the Windows PID + start time make the
@@ -1265,7 +1460,7 @@ def _default_launch_runner(pack):
 
 
 def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress,
-                  launch_grace=MANAGER_EXIT_GRACE):
+                  launch_grace=MANAGER_EXIT_GRACE, launch_stall=LAUNCH_STALL):
     """The launch half of `launch`, shared with boot-game: start Madden with `pack` unless it
     already runs, wait for its window, then press through the catalogued cold boot to a menu.
     Returns ``(screen, argv, refusal)``; `refusal` is the manager-open message, else None.
@@ -1308,7 +1503,9 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
         pilot.loaded_franchise = None
         if getattr(pilot, "loaded_state_path", None) is not None and not getattr(pilot, "dry_run", False):
             clear_loaded_franchise(pilot.loaded_state_path)
-    _wait_window(pilot, timeout, deadline=deadline, manager_running=manager, grace=launch_grace)
+    _wait_window(pilot, timeout, deadline=deadline, manager_running=manager, grace=launch_grace,
+                 stall=launch_stall,
+                 manager_progress=(lambda: manager_progress(pack)) if manager else None)
     _, screen = wait_menu(pilot, max(1.0, deadline - pilot.clock()))
     return screen, argv, None
 
@@ -3263,6 +3460,12 @@ def _boot_handback(pilot, error, **extra):
         # The launch never got a window and EA's own log said why (M-1783): read-only, and present
         # only when the logs could be read at all.
         payload["launch_diagnosis"] = diagnosis
+    started_stall = error.info.get("launch_stall")
+    if started_stall:
+        # A live manager that is waiting on a prompt is a launch JR can finish by approving it
+        # (M-1838): the hand-back says which permission, not "take over from the screen".
+        payload["launch_stall"] = started_stall
+        payload["next"] = started_stall.get("next") or payload["next"]
     Path(pilot.run_dir).mkdir(parents=True, exist_ok=True)
     (Path(pilot.run_dir) / HANDBACK_FILE).write_text(json.dumps(payload, indent=1, default=str))
     (Path(pilot.run_dir) / "stop.json").unlink(missing_ok=True)
@@ -3347,7 +3550,8 @@ def _wait_opening_graphics(pilot, timeout=BOOT_INTRO_TIMEOUT, poll=2.0):
 def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None, managed=False,
               folder=None, progress=None, launch=True, timeout=BOOT_GAME_TIMEOUT,
               launch_timeout=LAUNCH_TIMEOUT, watcher=None, run=None, madden_running=None,
-              manager_running=None, park=False, launch_grace=MANAGER_EXIT_GRACE):
+              manager_running=None, park=False, launch_grace=MANAGER_EXIT_GRACE,
+              launch_stall=LAUNCH_STALL):
     """Boot straight into the user's game: launch → franchise → GAMEDAY → pregame, then hand back.
 
     V2_MASTER_PLAN §8 route 2 (CLOSE_OUT_CHECKLIST P8-12): Madden is driven only through the
@@ -3399,6 +3603,10 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     Manager has exited with no Madden window: the manager hands the launch to EA Desktop, so that
     is a dropped launch, and the hand-back names the EA client with EA's own log tail in
     `launch_diagnosis` instead of spending the rest of `--launch-timeout` (M-1783).
+    **`--launch-stall`** (default `LAUNCH_STALL`, 240 s) is the manager-alive counterpart
+    (M-1838): a manager that is running but has written nothing for that long is waiting on its
+    own prompt, most often MMC's elevated symlink step, and the hand-back names the elevation
+    instead of waiting out the launch budget.
 
     The save class is `sim-season`'s: `CAREER-TUNE-*` always, `CAREER-MU*` with `--managed` only
     (`CAREER-MUBASE` never). `--franchise` means that franchise is already loaded (allowed only for
@@ -3446,6 +3654,9 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     launch_grace, why = _launch_grace(launch_grace)
     if why:
         return _refuse(why, save=save)
+    launch_stall, why = _launch_stall(launch_stall)
+    if why:
+        return _refuse(why, save=save)
     folder = Path(folder) if folder else saves_dir()
     dry_run = bool(getattr(pilot, "dry_run", False))
     recovered, why = recover_park(folder, watch=watcher, dry_run=dry_run)
@@ -3471,7 +3682,8 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
         try:
             if launch:
                 screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running,
-                                                      launch_timeout, progress, launch_grace=launch_grace)
+                                                      launch_timeout, progress, launch_grace=launch_grace,
+                                                      launch_stall=launch_stall)
                 if refusal:
                     return _refuse(refusal, save=save, command=progress.get("command"),
                                    cwd=progress.get("cwd"), park=park_info)

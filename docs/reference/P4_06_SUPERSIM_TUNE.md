@@ -106,6 +106,10 @@ season-to-season spread (0.190–0.222), which is why the loop calls them "kept,
 attempt at 19:17 (key press, step 89) — **four occurrences in two hours**, against 32 older result/handback files
 carrying it since 2026-11-10. It is a relay failure under concurrent WSL→Windows calls, not a Madden, pack or
 save fault; the durable remedy is the test-time interop ban (audit-16 M-1493 N1/N2), not a pilot change.
+**Since 2026-11-17 the read side is mitigated in code** (`builder-34`, M-1838): `win.call` retries a
+`windows`/`focus`/`look`/`kill` whose call ended in `accept4 failed 110` with no JSON, up to 3 tries with a
+4 s backoff — never a `key`, which still hands back. The machine settings that address the cause are JR's
+step in `WSL_VSOCK_INTEROP.md` §6.
 
 **Two loop-level findings worth keeping:**
 1. **`--save` is not optional for a run name with digits.** `CAREER-TUNE-p4tune`'s tile OCRs as `TUNE-UTUNE`

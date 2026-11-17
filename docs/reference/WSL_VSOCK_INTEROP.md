@@ -107,6 +107,10 @@ Heavy CPU/GPU experiment jobs and full test suites raised memory use and fragmen
 ### 5.3 Product, small: retry the interop signature in `win.call` (builder)
 When `proc.stdout` has no JSON and the stderr/stdout contains `UtilAcceptVsock` / `accept4 failed 110`, retry up to 3 times with a 3–5 s backoff, which gives compaction time to work. Retry only **idempotent** commands (`windows`, `focus`, `look`, `kill` by name). **Do not auto-retry `key`, `run` or `record`.** It is not known whether the Windows process ran when the relay timed out, so a retry could double-press or double-launch. For those, hand back as today. *Risk:* low. It masks the symptom without removing it, and the retry has to stay inside the step's own deadline.
 
+**Implemented 2026-11-17 (`builder-34`, board M-1841/M-1838).** `tools/madden_pilot/win.py` now retries exactly that class: no JSON **and** one of the markers `UtilAcceptVsock` / `accept4 failed 110` (a bare no-JSON failure is not retried — a broken agent is not the relay), up to `RETRY_ATTEMPTS` = 3 tries with a `RETRY_BACKOFF_S` = 4 s pause, and every attempt and pause stays inside the call's own `timeout` deadline (`RETRY_MIN_ATTEMPT_S` = 1 s of budget left, else the last error goes back). Which verbs: `win.RETRYABLE_VERBS` is `windows`, `focus`, `look` and `kill` by name — `kill` of a name with no process is a no-op, so a repeat is harmless. `key` is **never** retried (the press may already have happened, so a second one double-presses), and neither are `run` (a second process), `record` (it would overwrite the frames it already wrote) or any verb not listed: a new command opts in deliberately. The Seat 2 HTTP bridge path is not retried — that is HTTP, not a per-call hvsocket relay. Log line per retry: `[pilot] win_agent <verb>: WSL interop relay failed (…); retrying (n/2)`.
+
+What it does **not** cover: it cannot make a `key` that died in the relay safe (that still hands back), it does not shrink the 4 order-7 rings per call, and it does not touch the cause. **The next step, only if this is not enough, is §5.4(A)'s persistent stdio `win_agent`** (4 rings once per session instead of per command, plus ~1.1 s off every press). Applied: nothing on the machine — §6 is JR's.
+
 ### 5.4 Architectural: one long-lived win_agent (removes the whole class)
 Start the Windows Python **once** per pilot session and send it commands, instead of one interop process per command. That means 4 hvsocket rings allocated once instead of four per call, and it also saves ~1.1 s of `python.exe` start-up on every press and look (a large share of a season's driver time). There are two ways to build it:
 
@@ -115,7 +119,46 @@ Start the Windows Python **once** per pilot session and send it commands, instea
 
 **Recommendation:** apply 5.1 + 5.2 now. They are config and policy only, and they address the actual cause. Have a builder land 5.3 (small and safe) and then 5.4(A), which removes the per-command exposure and speeds up the driver. Keep 5.4(B) for when something other than `win.py` (for example a second tool) needs the agent. Until 5.1 is applied, the error should be expected whenever the box runs heavy jobs during a pilot run.
 
-## 6. Sources
+## 6. JR's steps on the machine (not applied by the builder)
+
+These are the machine-level half of the fix, and they need `sudo` and a WSL restart, so a builder
+does not apply them (`builder-34`, 2026-11-17: code only, `.wslconfig` untouched). The order is the
+order of §5.1.
+
+1. **Guest sysctls — keep order-7 blocks available.** Create `/etc/sysctl.d/90-mu-hvsock.conf`:
+   ```
+   vm.compaction_proactiveness = 20     # kernel default; WSL ships 0 — background compaction keeps high-order blocks free
+   vm.watermark_boost_factor = 15000    # kernel default; WSL ships 0 — reclaim harder after fragmentation events
+   vm.min_free_kbytes = 262144          # 256 MB headroom on a 12 GB VM (was 44 MB) — the Normal zone sat at ~45 MB at every failure
+   ```
+   Apply without a reboot: `sudo sysctl --system`, then check `cat /proc/sys/vm/compaction_proactiveness`
+   (20), `…/min_free_kbytes` (262144) and `head -3 /proc/buddyinfo` (the order-7+ columns should
+   stay populated). *Cost:* 256 MB less usable RAM and some background compaction CPU.
+
+2. **`.wslconfig` — reclaim the page cache that fragments the heap.** In `C:\Users\<you>\.wslconfig`,
+   under the existing `[experimental]` section (which already holds `hostAddressLoopback=true`):
+   ```
+   [experimental]
+   autoMemoryReclaim=dropCache
+   swap=8GB
+   ```
+   `autoMemoryReclaim=dropCache` is the one that matters: the 6–8 GB of page cache was the main
+   fragmenter. The current file has no `swap` line, so WSL's default 3 GB applies — swap was never
+   full at a failure (2.3–2.5 GB of 3 GB free), so a larger swap is optional headroom, not the fix.
+   **It takes effect only after `wsl --shutdown`** from Windows, which stops every running WSL
+   session (including agent sessions): do it when the box is quiet.
+
+3. **Verify after the next P4-06 run.** `grep -c 'page allocation failure: order:7' <dmesg since boot>`
+   should be 0 during the run, `compact_fail`/`compact_stall` in `/proc/vmstat` should fall, and no
+   result file should carry `accept4 failed 110`. If a failure still appears, the code-side retry in
+   §5.3 has already absorbed the read-side ones; a `key` that dies there still hands back, and the
+   next step is §5.4(A)'s persistent agent, not another machine setting.
+
+4. **Operations rule (§5.2), unchanged.** The `Madden PC` claim should also mean no `exp-*` jobs and
+   no `pytest tests/` on the box during a pilot run: those are what fragmented the heap at every
+   cluster.
+
+## 7. Sources
 - Measurements: this session (dmesg, `/proc/buddyinfo`, `/proc/vmstat`, `/sys/bus/vmbus/devices`, timing runs), 2026-11-13.
 - Same error, different trigger: <https://claudeissues.com/issue/53250-claude-desktop-cowork-vm-startup-permanently-breaks-wsl2-interop-vsock-accept4-f>, <https://forum.cursor.com/t/cursor-dev-containers-leak-wsl-relay-vsock-sessions-until-wsl-connections-fail/166066>.
 - hv_sock ring sizing (ARM64 patch, April 2026, touching how hv_sock sizes its rings; not read in full, cited as a pointer only): <https://lore.kernel.ime.usp.br/netdev/20260428125339.13963-1-hamzamahfooz@linux.microsoft.com/>.

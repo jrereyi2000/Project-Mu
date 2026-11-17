@@ -138,6 +138,111 @@ def test_default_interpreter(win, monkeypatch):
     assert win.python_path() == "/mnt/c/Madden27Modding/MuPilot/venv/Scripts/python.exe"
 
 
+# ---------------------------------------------- the WSL interop flake (WSL_VSOCK_INTEROP.md §5.3)
+INTEROP_STDERR = ("<3>WSL (12345 - relay) ERROR: CreateProcessCommon:559: execvpe(/bin/true) failed: "
+                  "No such file or directory\n<3>WSL (12345) ERROR: UtilAcceptVsock:281: "
+                  "accept4 failed 110")
+
+
+class _Proc:
+    def __init__(self, stdout="", stderr="", returncode=0):
+        self.stdout, self.stderr, self.returncode = stdout, stderr, returncode
+
+
+@pytest.fixture
+def fake_run(win, monkeypatch):
+    """A fake `subprocess.run` that walks `script` (one _Proc per call) and records every call."""
+    calls = []
+    sleeps = []
+    # The wrapper converts its own agent path before running anything; pin that so the fake sees
+    # only the win_agent calls this test is about.
+    monkeypatch.setattr(win, "to_windows_path", lambda path: "C:\\fake\\" + str(path).rsplit("/", 1)[-1])
+
+    def install(script):
+        def run(argv, **_kw):
+            calls.append(argv)
+            item = script[min(len(calls) - 1, len(script) - 1)]
+            if isinstance(item, Exception):
+                raise item
+            return item
+        monkeypatch.setattr(win.subprocess, "run", run)
+        monkeypatch.setattr(win.time, "sleep", sleeps.append)
+        return calls, sleeps
+
+    return install
+
+
+def test_an_interop_failure_on_a_read_is_retried_and_succeeds(win, fake_run):
+    """`accept4 failed 110` with no JSON is WSL's relay, not the command: a `look` changes nothing by
+    running twice, so it is sent again after the backoff and its result is returned."""
+    calls, sleeps = fake_run([_Proc(stderr=INTEROP_STDERR, returncode=1),
+                              _Proc(stdout=json.dumps({"ok": True, "windows": []}))])
+    out = win.call(["look", "--title", "Madden NFL 27"])
+    assert out == {"ok": True, "windows": []}
+    assert len(calls) == 2 and sleeps == [win.RETRY_BACKOFF_S]
+
+
+@pytest.mark.parametrize("verb", ["key", "run", "record", "echo"])
+def test_an_interop_failure_on_a_key_a_launch_or_a_record_is_never_retried(win, fake_run, verb):
+    """A press may already have happened and a `run` may already have launched: a retry could
+    double-press or double-launch (the doc's idempotency rule). `record` would overwrite frames."""
+    if verb in win.TEST_FORBIDDEN_VERBS:
+        pytest.skip(f"{verb} is refused inside a test before any fake run")
+    calls, sleeps = fake_run([_Proc(stderr=INTEROP_STDERR, returncode=1)])
+    with pytest.raises(win.WinError, match="no JSON") as error:
+        win.call([verb])
+    assert len(calls) == 1 and sleeps == []
+    assert error.value.interop is True
+
+
+def test_a_key_is_never_retried_even_though_a_read_is(win, fake_run):
+    calls, sleeps = fake_run([_Proc(stderr=INTEROP_STDERR, returncode=1),
+                              _Proc(stdout=json.dumps({"ok": True}))])
+    with pytest.raises(win.WinError, match="accept4 failed 110"):
+        win.call(["key", "--key", "space"])
+    assert len(calls) == 1 and sleeps == []
+
+
+def test_the_retry_is_bounded_and_hands_back_the_last_error(win, fake_run):
+    calls, sleeps = fake_run([_Proc(stderr=INTEROP_STDERR, returncode=1)])
+    with pytest.raises(win.WinError, match="no JSON"):
+        win.call(["windows"])
+    assert len(calls) == win.RETRY_ATTEMPTS
+    assert len(sleeps) == win.RETRY_ATTEMPTS - 1
+
+
+def test_a_plain_no_json_failure_is_not_retried(win, fake_run):
+    """A broken agent is not the interop relay: only the marker's own failure class is retried."""
+    calls, sleeps = fake_run([_Proc(stdout="hello", returncode=1)])
+    with pytest.raises(win.WinError, match="no JSON"):
+        win.call(["look"])
+    assert len(calls) == 1 and sleeps == []
+
+
+def test_only_the_idempotent_verbs_are_retryable(win):
+    for verb in ("windows", "focus", "look", "kill"):
+        assert win.retryable([verb]) is True
+    for verb in ("key", "run", "record", "step-do", ""):
+        assert win.retryable([verb]) is False
+
+
+def test_a_retry_stays_inside_the_call_s_own_deadline(win, fake_run, monkeypatch):
+    """The retry may not outlive the step: once the call's budget is spent, the last error goes back
+    instead of another attempt."""
+    clock = {"now": 0.0}
+    calls = []
+    monkeypatch.setattr(win.time, "monotonic", lambda: clock["now"])
+    monkeypatch.setattr(win.time, "sleep", lambda seconds: clock.__setitem__("now", clock["now"] + seconds))
+    def run(argv, **_kw):
+        calls.append(argv)
+        clock["now"] += 20.0                     # each relay failure costs its measured ~10-20 s
+        return _Proc(stderr=INTEROP_STDERR, returncode=1)
+    monkeypatch.setattr(win.subprocess, "run", run)
+    with pytest.raises(win.WinError, match="no JSON"):
+        win.call(["look"], timeout=30)
+    assert len(calls) < win.RETRY_ATTEMPTS        # the deadline, not the attempt count, ended it
+
+
 # ---------------------------------------------------------------- the test interlock (audit-11 F1)
 def test_a_test_can_never_kill_or_start_madden(win, monkeypatch):
     """Not even with the opt-in: ending or starting the live game is never a test's business."""

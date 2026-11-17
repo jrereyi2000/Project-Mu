@@ -17,6 +17,7 @@ import math
 import os
 import shutil
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path, PurePath
@@ -48,14 +49,28 @@ UNDER_TEST_ENV = "PYTEST_CURRENT_TEST"
 ALLOW_IN_TESTS_ENV = "MU_ALLOW_WIN_IN_TESTS"
 TEST_FORBIDDEN_VERBS = frozenset({"kill", "run"})
 
+# WSL's interop relay fails intermittently when the guest heap is fragmented: each call opens four
+# hvsocket channels and each needs a contiguous 512 KiB ring, so the allocation can fail and the
+# relay gives up about 10 s later with `UtilAcceptVsock:281: accept4 failed 110`
+# (docs/reference/WSL_VSOCK_INTEROP.md §1, §5.3). The Windows process may or may not have run, so
+# only commands that change nothing by running twice are retried: a `key` retried could double-press
+# and a `run` could launch a second process.
+VSOCK_MARKERS = ("UtilAcceptVsock", "accept4 failed 110")
+RETRYABLE_VERBS = frozenset({"windows", "focus", "look", "kill"})
+RETRY_ATTEMPTS = 3                  # the first try plus at most two more
+RETRY_BACKOFF_S = 4.0               # gives the guest kernel time to compact between attempts
+RETRY_MIN_ATTEMPT_S = 1.0           # no attempt starts with less of the call's own budget left
+
 
 class WinError(Exception):
     """win_agent failed: missing interpreter, timeout, nonzero exit, bad output or ``ok: false``."""
 
-    def __init__(self, message: str, result: dict | None = None, stderr: str = ""):
+    def __init__(self, message: str, result: dict | None = None, stderr: str = "",
+                 interop: bool = False):
         super().__init__(message)
         self.result = result
         self.stderr = stderr
+        self.interop = interop          # the WSL interop relay failed, not the Windows command
 
 
 def under_test() -> bool:
@@ -254,6 +269,54 @@ def _call_seat(url: str, cmd: Sequence[Any], wait: float) -> dict:
     return result
 
 
+def retryable(cmd: Sequence[Any]) -> bool:
+    """Whether a failed `cmd` may be sent a second time (WSL_VSOCK_INTEROP.md §5.3).
+
+    Only commands that change nothing by running twice: `windows`, `focus`, `look` and `kill` by
+    name (killing a name with no process is a no-op). **Never** `key` — the Windows press may have
+    happened before the relay timed out, so a retry would double-press — and never `run` (it would
+    start a second process) or `record` (it would overwrite the frames it already wrote). An unknown
+    verb is not retried either: a new command has to opt in here, deliberately."""
+    return bool(cmd) and str(cmd[0]) in RETRYABLE_VERBS
+
+
+def _interop_failure(text: str, parsed: dict | None) -> bool:
+    """True when this run has no JSON and carries WSL's own interop failure signature."""
+    if parsed is not None:
+        return False
+    return any(marker in (text or "") for marker in VSOCK_MARKERS)
+
+
+def _run_local(argv: list[str], name: str, wait: float) -> dict:
+    """One `python.exe win_agent.py …` run; returns its JSON result (``ok`` true).
+
+    A missing JSON with the interop signature is flagged ``interop`` so `call` can retry a read;
+    every other failure is raised as it always was."""
+    try:
+        proc = subprocess.run(argv, capture_output=True, text=True, timeout=wait,
+                              cwd=os.path.dirname(os.path.abspath(argv[0])))
+    except subprocess.TimeoutExpired as e:
+        stderr = e.stderr.decode(errors="replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
+        stdout = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+        raise WinError(f"win_agent {name} timed out after {wait}s", stderr=stderr,
+                       interop=_interop_failure(f"{stdout}\n{stderr}", None)) from e
+    except OSError as e:
+        raise WinError(f"could not run {argv[0]}: {e}") from e
+
+    result = _parse_result(proc.stdout or "")
+    if result is None:
+        stdout, stderr = proc.stdout or "", proc.stderr or ""
+        raise WinError(f"win_agent {name} printed no JSON (exit {proc.returncode}): "
+                       f"{stdout.strip()[-500:]} {stderr.strip()[-500:]}",
+                       stderr=stderr, interop=_interop_failure(f"{stdout}\n{stderr}", None))
+    if not result.get("ok"):
+        raise WinError(f"win_agent {name} failed: {result.get('error', 'unknown error')}",
+                       result=result, stderr=proc.stderr)
+    if proc.returncode != 0:
+        raise WinError(f"win_agent {name} exited {proc.returncode}", result=result, stderr=proc.stderr)
+    return result
+
+
 def call(cmd: list[str], timeout: float | None = None) -> dict:
     """Run one win_agent command and return its JSON result (``ok`` is true).
 
@@ -264,7 +327,13 @@ def call(cmd: list[str], timeout: float | None = None) -> dict:
 
     Inside a test this refuses before anything runs: never ``kill``/``run`` (it would end or start the
     real Madden), and no command at all without ``MU_ALLOW_WIN_IN_TESTS=1``.
-    """
+
+    **The WSL interop flake is retried for reads only** (WSL_VSOCK_INTEROP.md §5.3): a command in
+    `RETRYABLE_VERBS` whose run printed no JSON with `UtilAcceptVsock`/`accept4 failed 110` is sent
+    again, up to `RETRY_ATTEMPTS` tries, after a `RETRY_BACKOFF_S` pause that lets the guest kernel
+    compact. Every attempt stays inside the call's own `timeout` deadline, and a `key`/`run`/`record`
+    (or any other verb) is **never** retried. The retry masks the symptom; the machine settings in
+    that doc's §6 are the actual remedy, and one long-lived agent is the next step (§5.4)."""
     refuse_under_test(cmd)
     wait = timeout_for(cmd, timeout)
     bridge = seat_url()
@@ -275,23 +344,22 @@ def call(cmd: list[str], timeout: float | None = None) -> dict:
         raise WinError(f"Windows Python not found at {py} (set MU_WIN_PYTHON)")
     argv = [py, to_windows_path(AGENT), *convert_args(cmd)]
     name = str(cmd[0]) if cmd else "?"
-    try:
-        proc = subprocess.run(argv, capture_output=True, text=True, timeout=wait,
-                              cwd=os.path.dirname(os.path.abspath(py)))
-    except subprocess.TimeoutExpired as e:
-        stderr = e.stderr.decode(errors="replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
-        raise WinError(f"win_agent {name} timed out after {wait}s", stderr=stderr) from e
-    except OSError as e:
-        raise WinError(f"could not run {py}: {e}") from e
-
-    result = _parse_result(proc.stdout or "")
-    if result is None:
-        raise WinError(f"win_agent {name} printed no JSON (exit {proc.returncode}): "
-                       f"{(proc.stdout or '').strip()[-500:]} {(proc.stderr or '').strip()[-500:]}",
-                       stderr=proc.stderr)
-    if not result.get("ok"):
-        raise WinError(f"win_agent {name} failed: {result.get('error', 'unknown error')}",
-                       result=result, stderr=proc.stderr)
-    if proc.returncode != 0:
-        raise WinError(f"win_agent {name} exited {proc.returncode}", result=result, stderr=proc.stderr)
-    return result
+    attempts = RETRY_ATTEMPTS if retryable(cmd) else 1
+    deadline = time.monotonic() + wait
+    last: WinError | None = None
+    for attempt in range(1, attempts + 1):
+        limit = wait
+        if attempt > 1:
+            remaining = deadline - time.monotonic()
+            if remaining <= RETRY_MIN_ATTEMPT_S:
+                raise last                  # no budget left for another try: hand back the last error
+            time.sleep(min(RETRY_BACKOFF_S, max(0.0, remaining - RETRY_MIN_ATTEMPT_S)))
+            limit = max(RETRY_MIN_ATTEMPT_S, deadline - time.monotonic())
+        try:
+            return _run_local(argv, name, limit)
+        except WinError as error:
+            if not error.interop or attempt >= attempts:
+                raise
+            last = error
+            print(f"[pilot] win_agent {name}: WSL interop relay failed ({error.stderr.strip()[-160:]}); "
+                  f"retrying ({attempt}/{attempts - 1})", flush=True)
