@@ -516,7 +516,7 @@ def test_q2_refusal_is_recorded_on_the_wave_decision_and_he_signs_elsewhere():
 
 
 def test_off_missing_profile_or_no_grades_is_byte_identical_to_today():
-    """The regression guard: nothing fires without an active policy, a stored profile, or both facility keys."""
+    """The regression guard: nothing fires without an active policy, a stored profile, or the grades."""
     p = player(age=32)
     team = facility_team(0.75, team_travel="F-", family_treatment="F-", locker_room="D")
     plain = score(p, team)
@@ -535,11 +535,16 @@ def test_off_missing_profile_or_no_grades_is_byte_identical_to_today():
     assert with_missing.pop("policy_explanation").pop("fingerprint")
     assert without_grades.pop("policy_explanation").pop("fingerprint")
     assert with_missing == without_grades
-    # 4. grades but no composite score, or a composite but no grades: no sensitivity either
-    assert "facility_sensitivity" not in score(p, dict(NEUTRAL_TEAM, facility_grades=GOOD), inp["view"],
-                                               inp["policy"], inp["context"])
+    # 4. the categories are the input (P5-12's wave wiring hands these); a composite alone is not, and a card whose
+    #    grades all match gives the same composite either way, so nothing moves
     assert "facility_sensitivity" not in score(p, dict(NEUTRAL_TEAM, facility_score=0.75), inp["view"],
                                                inp["policy"], inp["context"])
+    grades_only = score(p, dict(NEUTRAL_TEAM, facility_grades=GOOD), inp["view"], inp["policy"], inp["context"])
+    assert grades_only["facility_sensitivity"]["weights_personalised"] is True
+    assert grades_only["facility_sensitivity"]["reasons"] == ["persona_loyal_family_travel",
+                                                              "persona_veteran_family_travel"]
+    bare = score(p, dict(NEUTRAL_TEAM), inp["view"], inp["policy"], inp["context"])
+    assert grades_only["utility"] == bare["utility"]
     # 5. a neutral player (no ego, no loyalty, no veteran age) on a graded team: the baseline weights stand
     _nv, neutral_inp = active(5, ["MONEY_FIRST"])
     neutral = score(player(age=25), team, neutral_inp["view"], neutral_inp["policy"], neutral_inp["context"])
@@ -611,3 +616,30 @@ def test_veteran_shift_is_measured_between_the_two_composites_not_the_stored_sco
                                           * (personal - baseline), abs=1e-4)
     # and the wave mode still agrees: no facility key at all for a player without the persona view
     assert "facility_sensitivity" not in score(veteran, partial)
+
+
+def test_the_grades_alone_supply_what_the_shift_and_the_refusal_read():
+    """P5-12's wave wiring hands only the categories (transactions_engine.plan_offers), never the stored composite:
+    the sensitivity derives the baseline over the same grades for both the Q2 refusal and the veteran shift, and a
+    team dict carrying neither key still sees nothing."""
+    high = player(ovr=85, age=25)
+    f_team = dict(NEUTRAL_TEAM, facility_grades={k: "F" for k in rce.CATEGORIES})
+    _view, inp = active(9, ())
+    trace = {}
+    status, counter = acceptance({"offer": offer(high, mult=2.0), "team": f_team, "market": MARKET}, high, False,
+                                 persona=inp["view"], contract_context=inp["context"], policy=inp["policy"],
+                                 trace=trace)
+    assert (status, counter) == ("REJECT", None) and trace["refusal"] == "facility_f_high_ego"
+    # the same card with no composite: the derived baseline is what the refusal band reads
+    f_team_score = score(high, f_team, inp["view"], inp["policy"], inp["context"])
+    assert f_team_score["facility_sensitivity"]["refusal"] is True
+    assert "facility" not in f_team_score                       # the base modifier stays off without the composite
+    # a veteran on a bad travel/family card: the shift is measured from the grades' own baseline
+    veteran = player(age=32)
+    graded = dict(NEUTRAL_TEAM, facility_grades=dict(GOOD, team_travel="F-", family_treatment="F-"))
+    u = score(veteran, graded, inp["view"], inp["policy"], inp["context"])
+    assert u["facility_persona"] == pytest.approx(0.50)
+    assert u["utility"] == pytest.approx(u["base_utility"] + W_DEFAULT["team"] * fae.ORG_FACILITY_W * (0.50 - 0.75),
+                                         abs=1e-6)
+    # no grades at all: exactly the pre-P5 arithmetic
+    assert "facility_sensitivity" not in score(veteran, NEUTRAL_TEAM, inp["view"], inp["policy"], inp["context"])

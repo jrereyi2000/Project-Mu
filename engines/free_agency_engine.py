@@ -35,8 +35,10 @@ sha256 of a seed string (no global random state), so a run is reproducible for i
                  score; a shadow policy adds the same keys with `applied: False` and records the alternative in
                  policy_explanation (it never refuses). The veteran shift is measured between the two composites
                  over the same grades, not against a stored score. With the policy off, the view missing or no
-                 facility input, nothing changes: the arithmetic is exactly the pre-P5 one (facility_sensitivity
-                 returns None).
+                 grades, nothing changes: the arithmetic is exactly the pre-P5 one (facility_sensitivity returns
+                 None). The grades are team["facility_grades"] alone - the input transactions_engine.plan_offers /
+                 market_needs hand the wave, street and UDFA paths - so the base S_org facility modifier stays
+                 contention-only there and the policy-off path is byte-identical.
   S_scheme       team["scheme_fit"][player_id] in 0..1, else 0.5.
 
   acceptance     ACCEPT when U >= bar; bar = 0.68 + 0.005 (ovr - 75) clamped to [0.55, 0.80], minus 0.15 in
@@ -319,10 +321,13 @@ def facility_sensitivity(view, player, team, policy=None):
     stored contracts view), or the team carries no facility input. None means the caller must produce exactly the
     pre-P5 arithmetic.
 
-    The team dict supplies the report card the way the base modifier already reads it: team["facility_score"] (the
-    composite in [0, 1]) and team["facility_grades"] ({category: letter grade or score}, report_card_engine's eight
-    categories). Returns {weights_personalised, facility_score (the personalised composite or None), penalty,
-    refusal, ego, reasons}. The refusal is acceptance's to apply, so a shadow policy never turns an offer down."""
+    The team dict supplies the report card's categories: team["facility_grades"] ({category: letter grade or score},
+    report_card_engine's eight categories), the input `transactions_engine.plan_offers` now hands to the wave path.
+    team["facility_score"] (the stored composite in [0, 1]) is read when present, for the base modifier and for the
+    F-grade refusal; without it the refusal reads the composite over the same grades, so the wave path needs only
+    the categories (and the base S_org term stays contention-only there). Returns {weights_personalised,
+    facility_score (the personalised composite or None), penalty, refusal, ego, reasons}. The refusal is
+    acceptance's to apply, so a shadow policy never turns an offer down."""
     if not _policy_on(policy):
         return None
     v = view if isinstance(view, dict) and view.get("status") == "stored" else None
@@ -330,11 +335,14 @@ def facility_sensitivity(view, player, team, policy=None):
         return None
     fac = team.get("facility_score")
     grades = team.get("facility_grades")
-    if fac is None or not isinstance(grades, dict) or not grades:
+    if not isinstance(grades, dict) or not grades:
         return None
     scores = facility_grade_scores(grades)
     if not scores:
         return None
+    # The composite the Q2 refusal is measured on: the stored score when the caller has one, else the baseline
+    # composite over these same grades (the value the veteran/LOYAL shift is already measured from, F4).
+    composite = float(fac) if fac is not None else facility_baseline(team)
     reasons = []
     vet = (player.get("age") or 27) >= VET_AGE
     loyal = LOYAL_TRAIT in set(v.get("traits") or ())
@@ -351,7 +359,7 @@ def facility_sensitivity(view, player, team, policy=None):
     if high and worst is not None and GRADES.index(worst) >= GRADES.index(EGO_ROOM_WORST):
         penalty = EGO_PENALTY
         reasons.append("high_ego_room_penalty")
-    refusal = bool(high and score_to_grade(float(fac))[0] == REFUSAL_BAND)
+    refusal = bool(high and score_to_grade(float(composite))[0] == REFUSAL_BAND)
     if refusal:
         reasons.append("high_ego_facility_refusal")
     if not personal and not penalty and not refusal:

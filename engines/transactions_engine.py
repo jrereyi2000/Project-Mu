@@ -565,8 +565,11 @@ def plan_offers(league, stage, wave, seed, *, spending=None):
     one who would start), to the free agent with the best value at the offer price among those of wave tier <= wave;
     the offers' league-year cap hits together fit its room (2% buffer), so
     even if every offer is accepted the team stays under the cap and the limit. Offers carry `team` (offer_utility's
-    team dict) and `market` (the trade-value fit) for free_agency_engine.run_wave. spending: the module docstring
-    (a team's owner knobs replace the three constants for that team)."""
+    team dict) and `market` (the trade-value fit) for free_agency_engine.run_wave. The team dict carries the report
+    card's categories (`facility_grades`) but never the composite: the §2.2 personality facility sensitivities
+    (P5-12) read the categories, and leaving `facility_score` out keeps the base S_org term - and so every decision
+    with the contract policy off - exactly what it was. spending: the module docstring (a team's owner knobs
+    replace the three constants for that team)."""
     T, fits = league["target"], league["fits"]
     ros = rosters(league)
     ctxs = contexts(league, ros)
@@ -586,7 +589,8 @@ def plan_offers(league, stage, wave, seed, *, spending=None):
             continue
         total_need = sum(ctx["needs_map"].values()) or 1.0
         team = {"team_id": t, "win_pct": ctx["win_pct"], "direction": ctx["direction"],
-                "popularity_index": ctx.get("popularity_index"), "projected_depth": {}}
+                "popularity_index": ctx.get("popularity_index"), "projected_depth": {},
+                "facility_grades": ctx.get("facility_grades")}
         taken = set()
         groups = [(n["group"], n["score"]) for n in ctx["needs"]]
         groups += [(g, 0.0) for g in SLOTS if g not in ctx["needs_map"]]
@@ -634,14 +638,15 @@ def plan_offers(league, stage, wave, seed, *, spending=None):
 
 def market_needs(league):
     """The `needs` dict free_agency_engine.street_market / udfa_market take, with roster_spots under ROSTER_LIMIT
-    (0 when the team can't afford a minimum deal)."""
+    (0 when the team can't afford a minimum deal) and the report card's categories (`facility_grades`, what the
+    P5-12 personality facility sensitivities read; never the composite, so the base S_org term is unchanged)."""
     out = {}
     for t, ctx in contexts(league).items():
         afford = ctx["cap_room"] >= ce.minimum_salary(0, ctx["cap"])
         out[t] = {"needs": dict(ctx["needs_map"]), "starter_ovr": dict(ctx["starter_ovr"]),
                   "roster_spots": max(0, ROSTER_LIMIT - ctx["roster_count"]) if afford else 0,
                   "win_pct": ctx["win_pct"], "direction": ctx["direction"],
-                  "popularity_index": ctx.get("popularity_index")}
+                  "popularity_index": ctx.get("popularity_index"), "facility_grades": ctx.get("facility_grades")}
     return out
 
 

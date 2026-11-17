@@ -648,3 +648,88 @@ def test_evaluate_voluntary_contract_passes_the_grades_into_the_utility():
     plain = pcc.evaluate_voluntary_contract(lg, ctx, p, terms, contract_inputs=inp, seed="s")
     assert "facility_sensitivity" not in plain["score"]
     assert plain["score"]["utility"] > got["score"]["utility"]
+
+
+# ------------------------------- P5-12's wave wiring: plan_offers' team dicts get the grades ----
+from engines import free_agency_engine as fae                                            # noqa: E402
+
+BAD_TRAVEL = dict(CARD, team_travel="F-", family_treatment="F-")
+
+
+def graded_league(pool, card=BAD_TRAVEL):
+    """base_league with every team's report card present (the shape fetch_teams gives plan_offers)."""
+    lg = base_league(pool)
+    for t in TEAMS:
+        lg["teams"][t]["facility_grades"] = dict(card)
+    return lg
+
+
+def strip_grades(offers):
+    """The same offers as the parent commit built them (no facility input in the team dicts)."""
+    return [dict(o, team={k: v for k, v in o["team"].items() if k != "facility_grades"}) for o in offers]
+
+
+def projection(decision):
+    return (decision["status"], decision["team_id"], decision["utility"], decision["counter"])
+
+
+def test_plan_offers_and_market_needs_carry_the_grades_but_never_the_composite():
+    """P5-12's missing input: the team dicts the wave (and the UDFA market) receive carry the report card's
+    categories. The stored composite is deliberately left out - it would move the base S_org term, and with it
+    every decision, with no contract policy at all."""
+    lg = graded_league([fa(901, "WR", 82)])
+    lg["teams"][2]["facility_grades"] = None
+    offers = te.plan_offers(lg, "FREE_AGENCY", 3, "s")
+    teams = {o["team_id"]: o["team"] for o in offers}
+    assert teams[1]["facility_grades"] == BAD_TRAVEL and teams[2]["facility_grades"] is None
+    assert {o["team_id"] for o in offers} >= {1, 2}
+    assert all("facility_score" not in th for th in teams.values())
+    needs = te.market_needs(lg)
+    assert needs[1]["facility_grades"] == BAD_TRAVEL and needs[2]["facility_grades"] is None
+    assert "facility_score" not in needs[1]
+
+
+def test_the_grades_move_a_planned_offer_only_under_an_active_policy():
+    """The acceptance: `plan_offers` -> `run_wave` is byte-identical with the contract policy off (and with a
+    shadow one the decision is the base one), and an active policy's veteran family/travel weighting moves the
+    same offer by exactly the F4 shift over the grades: 0.20 team weight x 0.30 facility share x (0.50 - 0.75)."""
+    pool = [fa(901, "WR", 84, age=32)]
+    offers = te.plan_offers(graded_league(pool), "FREE_AGENCY", 3, "s")
+    bare = strip_grades(offers)
+    assert offers and len(bare) == len(offers)
+
+    def decide(os, inputs=None):
+        return run_wave(pool, os, 3, "s", contract_inputs=inputs)[0]
+
+    graded_plain, bare_plain = decide(offers), decide(bare)
+    assert projection(graded_plain) == projection(bare_plain)            # no inputs: inert
+    assert projection(decide(offers, {901: pinputs(901, "off", ["LOYAL"])})) == projection(bare_plain)
+    assert projection(decide(offers, {901: pinputs(901, "shadow", ["LOYAL"])})) == projection(bare_plain)
+
+    shift = fae.W_DEFAULT["team"] * fae.ORG_FACILITY_W * (0.50 - 0.75)
+    active = decide(offers, {901: pinputs(901, "active", ["LOYAL"])})
+    active_bare = decide(bare, {901: pinputs(901, "active", ["LOYAL"])})
+    assert active["utility"] == pytest.approx(active_bare["utility"] + shift, abs=1e-4)
+    assert active["utility"] < active_bare["utility"]                     # the F- travel/family card costs him
+    # and the sensitivity is what produced it: the shadow alternative on the same offer is base + the shift,
+    # which is the active utility
+    shadow = decide(offers, {901: pinputs(901, "shadow", ["LOYAL"])})
+    cand = [c for c in shadow["candidates"] if c["team_id"] == active["team_id"]][0]
+    assert cand["policy"]["adjusted_utility"] == pytest.approx(cand["utility"] + shift, abs=1e-4)
+    assert cand["policy"]["adjusted_utility"] == pytest.approx(active["utility"], abs=1e-6)
+
+
+def test_a_high_ego_player_refuses_an_f_graded_team_through_the_planned_wave():
+    """The Q2 refusal the wave path could not reach before: a planned offer from a carded team is refused by a
+    high-ego player under an active policy, recorded on the decision - and never without the grades."""
+    pool = [fa(901, "WR", 88)]
+    offers = te.plan_offers(graded_league(pool, {k: "F" for k in rce.CATEGORIES}), "FREE_AGENCY", 3, "s")
+    inp = pinputs(901, "active")
+    inp["view"]["sliders"] = {"confidence": 9}
+    d = run_wave(pool, offers, 3, "s", contract_inputs={901: inp})[0]
+    assert d["status"] == "REJECT" and d["counter"] is None
+    assert d["refusals"] and {r["reason"] for r in d["refusals"]} == {"facility_f_high_ego"}
+    assert {r["team_id"] for r in d["refusals"]} == {o["team_id"] for o in offers}
+    bare = run_wave(pool, strip_grades(offers), 3, "s", contract_inputs={901: inp})[0]
+    assert "refusals" not in bare and bare["status"] != "REJECT"
+    assert "refusals" not in run_wave(pool, offers, 3, "s")[0]

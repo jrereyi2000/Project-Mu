@@ -19,6 +19,15 @@ M-1781) and **P8-17** (its findings were already on `main`; the row no longer cl
 M-1420's wording). No database, no PC and no test run in this pass beyond the pilot's own offline suite; every
 changed row names the commit or the `file:line` it rests on.
 
+**Brought current 2026-11-17 by `deepseek-v4.1-flash (builder-32)`** (bug-fix batch, board M-1828), against `main`
+at `aeb78ba3`: **P5-12** (the table still said NOT FOUND; it was built `73959905` and is now wired — `builder-32`
+puts the report card's categories in the team dicts `transactions_engine.plan_offers`/`market_needs` hand the
+`free_agency_engine` wave, street and UDFA paths, so `facility_sensitivity` can fire; the policy-off path stays
+byte-identical because the composite is not passed, proved in `tests/test_transactions_engine.py`). **P5-13** was
+re-read against `main`: the gate and its 17 tests are unchanged and nothing offline is left to build — the owed
+shadow measurement needs a live/shadow season, which is why its row stays at the shadow-measurement caveat. No
+database, no PC; every changed row names the commit or test it rests on.
+
 This is an **inventory, not an audit**. Auditing is postponed (JR has no Codex quota, board M-0642) and a
 DeepSeek-routed session never audits. Nothing here is a verdict on whether a thing is *right*.
 
@@ -421,7 +430,7 @@ and merged but not re-checked after later changes.
 | P5-09 | `player_loop` | NOT FOUND |
 | P5-10 | Owner family (5 features) | NOT FOUND |
 | P5-11 | `scout_directors` + `media_voters` | NOT FOUND |
-| P5-12 | Facility personality sensitivities + Q2 refusal | NOT FOUND |
+| P5-12 | Facility personality sensitivities + Q2 refusal | IMPLEMENTED (built `73959905` 2026-11-13; wired into the wave/street/UDFA team dicts 2026-11-17 `builder-32`; gated on personality activation, shadow measurement owed) |
 | P5-13 | Godfather gates, part 2 | IMPLEMENTED (built, gated report-only and on `main`, `31a087b0`+`7e4be81e`+`b8ec481f`; the shadow measurement is owed) |
 | P5-14 | Cumulative league | NOT FOUND |
 
@@ -447,13 +456,17 @@ and merged but not re-checked after later changes.
   the file; `pytest tests/test_godfather_gates.py` on 2026-11-16 = **16 passed, 1 skipped**). **Owed: the
   shadow-season measurement only** — the shadow season is stopped (JR 2026-11-13), which is why its checklist row
   moved ☐ → ◐ and not to ☑. The checklist's "needs `2027_02_02` applied" half is satisfied and no code is owed.
+  Re-read 2026-11-17 (`builder-32`, board M-1828): the gate and `tests/test_godfather_gates.py` (16 passed, 1
+  skipped) are unchanged on `main` at `aeb78ba3`, so a P5-13 batch has nothing offline left to build — the owed
+  shadow measurement needs a live/shadow season and was not proxied.
 - **P5-02…P5-14** — NOT FOUND: no shadow-season run, no per-feature report, no adjusted/versioned constants.
   `personality.features show` on `madden_mu2026` reports 20 features, 20 `off`, and
   `personality_feature_clearances` has 0 rows. The engines themselves exist (the checklist's §7.2 report columns
   are engine-level features, off by default), so these are "not started", not "not built". **P5-13 is the
   exception: its gate is built and gated (see above); P5-12's facility sensitivities and F-refusal are built in
-  `free_agency_engine` but inert until the facility grades reach `plan_offers` (the wave-2 P5-12 wiring batch), so
-  P5-12 stays open.**
+  `free_agency_engine` and, since 2026-11-17 (`builder-32`), wired — `plan_offers`/`market_needs` hand the wave,
+  street and UDFA paths the report card's categories — so like P5-13 what remains is a season with the feature on,
+  which is why P5-12 stays unmeasured too.**
   **The report layer they
   will be read through landed 2026-11-13** (`421fbe9d`, `fix-p5-report-findings`: the feature readers over their
   own shadow evidence — audited PARTIAL by `audit-h2`, M-1170, with one MED `F10` in
@@ -750,7 +763,7 @@ P8-03 but have no row in this traceability table; and one ("Mid-season head-coac
 | 24 | Report-card migration not applied | P1-01 / P1-04 | landed |
 | 25 | Report-card producer not wired | P1-20 | landed |
 | 26 | Report-card article scheduling | P1-21 | landed |
-| 27 | Facility sensitivities + Q2 refusal | P5-12 | open (gated) |
+| 27 | Facility sensitivities + Q2 refusal | P5-12 | IMPLEMENTED (`73959905`), wired into the wave path 2026-11-17; gated on personality activation, shadow measurement owed |
 | 28 | CPU owner facility-upgrade AI | P1-23 | landed |
 | 29 | Staff-contracts migration not applied | P1-01 / P1-04 | landed |
 | 30 | Staff-contract producer not wired | P1-22 | landed |
