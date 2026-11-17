@@ -599,7 +599,7 @@
       }
     },
     "PROGRESSION_WARNING": {
-      "note": "Spike b6: loading a franchise offline. Drawn over CURRENT FRANCHISES, so it comes before FRANCHISE_LIST. Proceed is highlighted on arrival; the franchise loads in about 25 s. CANCEL is drawn but is never a catalog confirm: PROCEED WITHOUT PROGRESSION is the entry's only confirmed target (D13, audit-h LOW-2), so no walk may cancel out of the load.",
+      "note": "Spike b6: loading a franchise offline. Drawn over CURRENT FRANCHISES, so it comes before FRANCHISE_LIST. Proceed is highlighted on arrival; the franchise loads in about 25 s. PROCEED WITHOUT PROGRESSION is the only confirm a load or step suggestion takes; CANCEL is the catalogued back-out to FRANCHISE_LIST that goto/quit takes (it is drawn, so the highlight check reads it, and it loads nothing). Both are catalog confirms because a confirm step must be in confirm_ok (D13, M-1792 NEW-A).",
       "all": [
         "PROGRESSION WARNING"
       ],
@@ -616,7 +616,8 @@
       "nav": "vertical",
       "highlight": "border",
       "confirm_ok": [
-        "PROCEED WITHOUT PROGRESSION"
+        "PROCEED WITHOUT PROGRESSION",
+        "CANCEL"
       ],
       "exits": {
         "HUB_WEEKLY": [
@@ -627,6 +628,16 @@
           [
             "confirm",
             "PROCEED WITHOUT PROGRESSION"
+          ]
+        ],
+        "FRANCHISE_LIST": [
+          [
+            "highlight",
+            "CANCEL"
+          ],
+          [
+            "confirm",
+            "CANCEL"
           ]
         ]
       }

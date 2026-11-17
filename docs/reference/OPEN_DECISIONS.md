@@ -276,13 +276,20 @@ The `PROGRESSION_WARNING` dialog — "Unable to connect to EA servers. You will 
 towards your objectives or cosmetic unlocks … **PROCEED WITHOUT PROGRESSION / CANCEL**" — is **auto-confirmed** on
 every save class (`CAREER-MU*` and `CAREER-TUNE-*` alike). The dialog is **EA's offline-services notice, not Mu's
 progression engine**, so it is always safe to press through; it never changes Mu's tuning.
-**What the code does today and must keep doing:** the screen is catalogued with `PROCEED WITHOUT PROGRESSION` as
-its only confirmed target (`catalog.json`'s `confirm_ok` names it and nothing else, so the walk refuses `CANCEL`),
-the load dialog suggests that confirm, and `_in_game_suggestion` maps the screen to
-`confirm --target "PROCEED WITHOUT PROGRESSION"` (`tools/madden_pilot/jobs.py:1791-1792`,
-`tools/madden_pilot/step_advance.py:859`, `:1840`, `catalog.json:560-603`).
+**What the code does and must keep doing:** the screen is catalogued with **two** confirms, and the two play
+different parts. `PROCEED WITHOUT PROGRESSION` is the only **confirm** a load or a step suggestion makes — it is what
+`jobs._load_franchise` presses after the tile's Space and what the stepped engine names
+(`tools/madden_pilot/jobs.py:1954-1957`, `tools/madden_pilot/step_advance.py:867-869`, `:1849-1851`). `CANCEL` is the
+**back-out only**: it is the catalogued exit that returns to `CURRENT FRANCHISES` and loads nothing
+(`FRANCHISE_LIST` = `highlight CANCEL` → `confirm CANCEL` in `catalog.json:601-644`), which is the way out of the
+dialog for a `goto`/`quit` that reached it. Both labels stay drawn in `options`, so the border check reads whichever
+one is highlighted before Space. A confirm step has to be in `confirm_ok`, so both are there; the rule that keeps
+them apart is that no load and no step suggestion ever names `CANCEL`. Removing the `CANCEL` exit is what went wrong
+once already (M-1774 `ca0c8a5b`): the route back to the list then went Proceed → hub → Back → quit YES, which loaded
+the franchise and quit it, writing `<save>-AUTOSAVE` (M-1792 NEW-A).
 **Evidence.** Board M-1413 (the correction to an earlier "stop and hand back" that was wrong on the reasoning),
-M-1416 §3; `catalog.json` `PROGRESSION_WARNING`; `step_advance.py:1840`.
+M-1416 §3; M-1792 NEW-A and its six-line repro (`data/audit_reports/audit-c1/docs-ca0c8a5/`);
+`catalog.json` `PROGRESSION_WARNING`; `step_advance.py:1849-1851`.
 **First step.** None — the code already matches.
 
 ---

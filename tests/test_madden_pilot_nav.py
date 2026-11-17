@@ -561,24 +561,59 @@ def test_quit_game_is_never_confirmable_on_the_pause_menu(tmp_path, notices):
     assert fake.screen == "SUPERSIM_MENU"
 
 
-def test_progression_warning_confirms_only_proceed(tmp_path, notices):
-    # D13 / audit-h LOW-2: the EA offline notice is auto-confirmed on every save class and
-    # PROCEED WITHOUT PROGRESSION is its only confirmed target, so no walk may cancel out of
-    # the franchise load. CANCEL stays in `options` because it is drawn — the highlight check
-    # must still see it — but it is not a confirm, so the entry has one way on.
+def test_progression_warning_backs_out_through_cancel_never_a_quit(tmp_path, notices):
+    # D13 / M-1792 NEW-A: PROCEED WITHOUT PROGRESSION is the only confirm a load or a step
+    # suggestion takes, and CANCEL is the catalogued back-out to CURRENT FRANCHISES. It has to
+    # be a catalog confirm: with a single (Proceed) exit, plan()'s breadth-first search reached
+    # FRANCHISE_LIST only through hub -> Back -> quit YES, which loads the franchise and then
+    # quits it (writing `<save>-AUTOSAVE`) wherever the quit guard allows, and stops Forbidden
+    # where it does not. Both labels stay in `options` because both are drawn, so the highlight
+    # check still reads the border before the arrow.
     s = CAT["screens"]["PROGRESSION_WARNING"]
-    assert s["confirm_ok"] == ["PROCEED WITHOUT PROGRESSION"]
-    assert "CANCEL" in s["options"]
-    assert [step for steps in s["exits"].values() for step in steps
-            if step[0] == "confirm"] == [["confirm", "PROCEED WITHOUT PROGRESSION"]]
+    assert s["confirm_ok"] == ["PROCEED WITHOUT PROGRESSION", "CANCEL"]
+    assert s["options"] == ["PROCEED WITHOUT PROGRESSION", "CANCEL"]
+    assert s["exits"]["FRANCHISE_LIST"] == [["highlight", "CANCEL"], ["confirm", "CANCEL"]]
+    assert s["exits"]["HUB_WEEKLY"] == [["highlight", "PROCEED WITHOUT PROGRESSION"],
+                                       ["confirm", "PROCEED WITHOUT PROGRESSION"]]
+    plan = navigate.Pilot(CAT, tmp_path).plan("PROGRESSION_WARNING", "FRANCHISE_LIST")
+    assert plan == [("PROGRESSION_WARNING", "FRANCHISE_LIST",
+                     [["highlight", "CANCEL"], ["confirm", "CANCEL"]])], plan
+
+
+@pytest.mark.parametrize("loaded,allow_quit", [(None, False), ("TUNE-SPIKE", False), ("ALLUSER", True)])
+def test_the_progression_warning_route_back_is_down_then_space(tmp_path, notices, loaded, allow_quit):
+    # The auditor's six repro lines (M-1792 NEW-A): every combination — nothing loaded, a loaded
+    # TUNE clone, and a loaded franchise with the quit guard lifted — must leave the dialog the
+    # same way: one Down to CANCEL and Space. The pre-fix catalog stopped `Forbidden` with
+    # nothing loaded and pressed `space, backspace, up, space` (Proceed, hub, Back, quit YES)
+    # with a franchise loaded; a quit is the one thing this route must never reach.
     fake = FakeMadden("PROGRESSION_WARNING")
     p = make_pilot(tmp_path, fake)
-    p.look()
-    with pytest.raises(Forbidden):
-        p.confirm_on("PROGRESSION_WARNING", "CANCEL")
-    assert fake.keys == [] and fake.screen == "PROGRESSION_WARNING"
-    p.confirm_on("PROGRESSION_WARNING", "PROCEED WITHOUT PROGRESSION")
+    p.loaded_franchise = loaded
+    p.goto("FRANCHISE_LIST", allow_quit=allow_quit)
+    assert fake.keys == ["down", "space"]
+    assert fake.screen == "FRANCHISE_LIST"
+    assert "backspace" not in fake.keys and "up" not in fake.keys
+    # the list is what clears the loaded-franchise marker: the route ended there, so nothing
+    # was loaded on the way and nothing had to be quit
+    assert p.loaded_franchise is None
+    assert not (tmp_path / "stop.json").exists()
+
+
+def test_progression_warning_still_confirms_proceed_for_the_load_and_the_step(tmp_path, notices):
+    # The other half of NEW-A: restoring CANCEL must not turn the load into a refusal or a
+    # back-out. A walk to the hub confirms Proceed, and the stepped engine's own suggestion for
+    # this screen names Proceed alone.
+    from tools.madden_pilot import step_advance
+
+    fake = FakeMadden("PROGRESSION_WARNING")
+    p = make_pilot(tmp_path, fake)
+    p.goto("HUB_WEEKLY")
     assert fake.keys == ["space"]
+    assert fake.screen == "HUB_WEEKLY"
+    assert step_advance.suggest_next_step({"mode": "advance"},
+                                          {"screen": "PROGRESSION_WARNING"}) == {
+        "action": "confirm", "target": "PROCEED WITHOUT PROGRESSION"}
 
 
 def test_the_pause_menu_from_spike_s1_ocr_is_recognised():
