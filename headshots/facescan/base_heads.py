@@ -64,6 +64,16 @@ EXPECTED_LANDMARKS = 68
 # mean across heads (2048 px sheet; 40 px is 2%, roughly an eyelid).
 LANDMARK_TOLERANCE_PX = 40.0
 
+# A head folder's resources are named for the head: `abanikandaIsrael_22741_color`,
+# `abanikandaIsrael_22741_mesh`. Some heads also hold an accessory whose own name carries a
+# DIFFERENT number — `abanikandaIsrael_22742_earrings_normal` sits in `abanikandaIsrael_22741/` —
+# so the rule keys on the head's letters plus an optional `_<digits>`, never on the exact head name
+# (M-1838: the exact-name rule refused 2 of 12 faces on the live build). A resource named for other
+# letters is foreign and still refused. The harness mirrors this rule in
+# `tools/mmc_harness/MmcHarness.cs` (`FaceDuplicate.Suffix`).
+HEAD_LETTERS_RX = re.compile(r"^([A-Za-z]+)")
+HEAD_NUMBER_RX = re.compile(r"^_[0-9]+")
+
 
 class FacescanError(RuntimeError):
     """A facescan step cannot proceed; the message names the missing input."""
@@ -99,6 +109,42 @@ def _letter(folder: str, asset: str) -> str:
     if len(parent) == 1 and parent.isalpha():
         return parent.lower()
     return asset[:1].lower()
+
+
+def head_leaf_parts(leaf: str, head: str) -> tuple[str, str] | None:
+    """`(prefix, suffix)` when `leaf` is named for the head's folder, else None.
+
+    `head` is the folder's own name (`abanikandaIsrael_22741`, or a new name like
+    `corbettaustin_13177`). A leaf belongs to the folder when it starts with the head's LETTERS and
+    then an optional `_<digits>` and an optional `_…` suffix, so
+    `abanikandaIsrael_22742_earrings_normal` belongs to `abanikandaIsrael_22741` (its own number
+    differs — the live refusal in M-1838) while `folesnick_11214_color` does not. The prefix is what
+    the leaf actually starts with, so a caller renaming a folder can rewrite that string too.
+    """
+    text = str(leaf or "").strip()
+    name = str(head or "").strip()
+    if not text or not name:
+        return None
+    letters = name.rsplit("_", 1)[0] if re.search(r"_[0-9]+$", name) else name
+    if not letters.isalpha():
+        return None
+    match = HEAD_LETTERS_RX.match(text)
+    if not match or match.group(1).lower() != letters.lower():
+        return None
+    prefix = match.group(1)
+    suffix = text[match.end():]
+    number = HEAD_NUMBER_RX.match(suffix)
+    if number:
+        prefix += number.group(0)
+        suffix = suffix[number.end():]
+    if suffix and (not suffix.startswith("_") or suffix[1:2].isdigit()):
+        return None
+    return prefix, suffix
+
+
+def is_head_own_resource(leaf: str, head: str) -> bool:
+    """True when a resource leaf may live in `head`'s folder (see `head_leaf_parts`)."""
+    return head_leaf_parts(leaf, head) is not None
 
 
 # --- harness --------------------------------------------------------------------------------------
@@ -146,8 +192,14 @@ def _prefer_exact(current: str | None, candidate: str, res_l: str, exact_res_l: 
 
 def _collect_candidates(matches: Iterable[dict]) -> list[dict[str, Any]]:
     """Group `find --kind res` matches into head folders: one `_color` Texture and one `_mesh`
-    MeshSet in the same folder, plus whether a `_normal` is there."""
-    folders: dict[str, dict[str, str | None]] = {}
+    MeshSet in the same folder, plus whether a `_normal` is there.
+
+    Every resource leaf in the folder is checked against `is_head_own_resource`; the ones named for
+    other letters are returned as `foreign_resources`, because the harness's `duplicate-face`
+    refuses such a folder and a head the build cannot duplicate should be visible before a 17-minute
+    run rather than after it (M-1838).
+    """
+    folders: dict[str, dict[str, Any]] = {}
     for match in matches:
         name = str(match.get("name") or "").strip().strip("/")
         if not name or "/" not in name:
@@ -156,7 +208,10 @@ def _collect_candidates(matches: Iterable[dict]) -> list[dict[str, Any]]:
         asset_l = folder.rsplit("/", 1)[-1].lower()
         res_l = res.lower()
         kind = str(match.get("type") or "").strip()
-        entry = folders.setdefault(folder, {"color": None, "mesh": None, "normal": None})
+        entry = folders.setdefault(
+            folder, {"color": None, "mesh": None, "normal": None, "leaves": set()}
+        )
+        entry["leaves"].add(res)
         if res_l.endswith("_color") and kind in ("", "Texture"):
             if not res_l.endswith(ACCESSORY_COLOR_SUFFIXES):
                 entry["color"] = _prefer_exact(entry["color"], name, res_l, f"{asset_l}_color")
@@ -179,6 +234,9 @@ def _collect_candidates(matches: Iterable[dict]) -> list[dict[str, Any]]:
             "color_res": entry["color"],
             "mesh_res": entry["mesh"],
             "has_normal": entry["normal"] is not None,
+            "foreign_resources": sorted(
+                leaf for leaf in entry["leaves"] if not is_head_own_resource(leaf, asset)
+            ),
         })
     # Deterministic order: the index, a `--limit` run and a re-run all see the same heads.
     return sorted(heads, key=lambda head: (head["asset"].lower(), head["folder"].lower()))
@@ -400,6 +458,7 @@ def build_library(
             "width": int(size[0]) if size and size[0] else None,
             "height": int(size[1]) if size and size[1] else None,
             "has_normal": candidate["has_normal"],
+            "foreign_resources": candidate["foreign_resources"],
             "mesh_fbx": f"{asset}/mesh.fbx" if (out / asset / "mesh.fbx").is_file() else None,
         })
 
@@ -451,6 +510,23 @@ def load_index(path: Path | str) -> dict:
 def count(index: dict | list) -> int:
     """Pool size — the number that decides Tier T's quality ceiling (plan §2.1)."""
     return len(index if isinstance(index, list) else index.get("heads") or [])
+
+
+def unowned_tone_assets(index: dict | list) -> list[str]:
+    """The heads no roster player owns: `tone` still null after `apply_roster_tones` (D33 Q1a).
+
+    The match keeps them at `tone: null`, never picks one for a player who has a tone, and flags the
+    missing tone in `qa.csv` when one is picked for a player who has none. Nothing infers a tone for
+    them — not the texture's brightness and not a name that carries no code.
+    """
+    rows = index if isinstance(index, list) else (index.get("heads") or [])
+    assets: list[str] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if row.get("tone") in (None, ""):
+            assets.append(str(row.get("asset") or ""))
+    return sorted(asset for asset in assets if asset)
 
 
 def color_path(index: dict, row: dict) -> Path:

@@ -9,18 +9,27 @@ The order is the plan's, and each step can veto:
    `medium tan`, `medium-deep brown`, `deep brown`) maps onto a fixed set of digits
    (`TONE_DIGITS`, teleport_appearance.py:40-42); a base outside that set is rejected, because the
    head texture and the body are tinted together and a cross-tone seam is the most visible failure.
-2. **Shape/identity second.** A cosine between an ArcFace-family embedding of the headshot and of a
-   *frontal crop* of each candidate's `_color` texture — the crop taken from the canonical UV
-   landmarks (`base_heads.canonical_landmarks`) because the raw UV sheet is not a photo (plan §2.2).
-   The embedder is always injected (`embed(path) -> np.ndarray`); there is no model download and no
-   network. With no embedder the choice is tone + hair only, and the reasons say so.
-3. **Hair and facial hair third.** Hair geometry is inherited from the base (plan S3), so a bearded
-   base is rejected for a clean-shaven player; other hair/facial-hair mismatches are penalised, not
-   rejected, because the head-name codes are unconfirmed and only narrow the choice
-   (teleport_appearance.py:30-33).
+2. **Base compatibility second.** Hair geometry is inherited from the base (plan S3), so a bearded
+   base is rejected for a clean-shaven player; other hair/facial-hair mismatches lower the
+   compatibility score, which decides the choice, because the base's own hair is the player's hair.
+   The head-name codes are unconfirmed and only narrow the choice (teleport_appearance.py:30-33).
+3. **Identity last, as a tie-breaker only (D33 Q2, option (c)).** A cosine between an ArcFace-family
+   embedding of the headshot and of a *frontal crop* of each candidate's `_color` texture — the crop
+   taken from the canonical UV landmarks (`base_heads.canonical_landmarks`) because the raw UV sheet
+   is not a photo (plan §2.2). Measured, it carries no identity (M-1648 F2: mean -0.07 against the
+   headshot), so it no longer ranks: it separates only two candidates that already agree on tone and
+   compatibility, and the score itself is still recorded so the term can be measured later. The
+   embedder is always injected (`embed(path) -> np.ndarray`); there is no model download and no
+   network. With no embedder the order is tone, compatibility, asset name, and the reasons say so.
 
-The tie-break is the asset name, ascending, so a re-run picks the same head. Every rejected
-candidate is named in `reasons`, with the reason, so a bad match is visible in the CSV (plan §2.3).
+**No invented tone (D33 Q1, option (a)).** A head's tone comes from the roster (`tone_source:
+"roster"`) or from a `gen_*` asset name the game itself ships (`tone_source: "asset_name"`); a head no
+roster player owns stays `tone: null`, is never picked for a player who has a tone, and is flagged in
+`qa.csv` when it is picked for a player who has none. A texture's brightness is not a tone.
+
+The tie-break after tone and compatibility is the identity cosine (inside one bucket only), then the
+asset name ascending, so a re-run picks the same head. Every rejected candidate is named in `reasons`,
+with the reason, so a bad match is visible in the CSV (plan §2.3).
 """
 from __future__ import annotations
 
@@ -187,6 +196,39 @@ def _hair_outcome(kind: str | None, base_hair: Any) -> tuple[float, str | None]:
     return 0.3, f"base hair '{''.join(sorted(letters))}' is not '{kind}'"
 
 
+# --- ranking (D33 Q2, option (c)) -------------------------------------------------------------------
+# Tone (the hard bucket above) and base compatibility decide; the identity score is only a
+# tie-breaker inside the bucket and is recorded for measurement. Base compatibility keeps the 2:1
+# hair:facial-hair ratio the recorded composite uses (0.10 : 0.05): the hair is what is inherited
+# and seen from the front, the beard only narrows the pool.
+HAIR_COMPAT_WEIGHT = 2.0
+FACIAL_COMPAT_WEIGHT = 1.0
+
+
+def _compat_score(candidate: Mapping[str, Any]) -> float:
+    """Base compatibility in 0-1: the base's own hair and facial-hair codes, hair weighted 2:1."""
+    hair = float(candidate.get("hair_score") or 0.0)
+    facial = float(candidate.get("facial_score") or 0.0)
+    total = HAIR_COMPAT_WEIGHT + FACIAL_COMPAT_WEIGHT
+    return (HAIR_COMPAT_WEIGHT * hair + FACIAL_COMPAT_WEIGHT * facial) / total
+
+
+def _rank_key(candidate: Mapping[str, Any]) -> tuple:
+    """The order `choose_base` sorts by: tone, then compatibility, then identity, then the name.
+
+    The first three entries are the rank (a tie on them is reported); the identity entry is 0 when
+    no embedder ran, so an unmeasured candidate sorts on its name alone and never on a guess.
+    """
+    identity = candidate.get("identity")
+    return (
+        -float(candidate.get("tone_score") or 0.0),
+        -float(candidate.get("compat") or 0.0),
+        -float(identity if identity is not None else 0.0),
+        str(candidate.get("asset") or "").lower(),
+        str(candidate.get("asset") or ""),
+    )
+
+
 def cosine(a: Any, b: Any) -> float:
     """Cosine similarity of two embeddings; a zero vector scores 0 instead of dividing by zero."""
     left = np.asarray(a, dtype=float).ravel()
@@ -275,7 +317,12 @@ _LSTAR_TONE_THRESHOLDS: tuple[tuple[float, int], ...] = (
 
 
 def infer_texture_tone(texture: Path | str) -> int | None:
-    """Infer Frostbite skin tone 1..7 from a UV `_color` texture's pure forehead patch.
+    """Measure Frostbite skin tone 1..7 from a UV `_color` texture's pure forehead patch.
+
+    **Measurement only (D33 Q1, option (a)):** the matcher never calls this. JR's ruling is
+    that a head's tone comes from the roster or from the game's own name code and that no tone is
+    invented, because this guess disagrees with the roster for 8 of 25 real heads (M-1621 F1). It
+    stays as the offline yardstick for measuring that disagreement.
 
     Returns `None` when the file is missing, smaller than 64x64, or unreadable by Pillow.
     """
@@ -406,10 +453,14 @@ def choose_base(
     """Pick one base head for `player` from `index`, returning `{"asset", "score", "reasons"}`.
 
     `player` may carry `tone` (a headshot bracket such as `"light"` or a head digit), `head_tone`, or
-    `skin_tone`/`skinTone` 1-8, plus `hair` and `facial_hair`. `embed(path) -> np.ndarray` is an
-    injected ArcFace-family embedder; without one the choice uses tone and hair only, and the reasons
-    say so. Raises `FacescanMatchError` for a missing headshot, an empty library, or no candidate
-    inside the player's tone bucket.
+    `skin_tone`/`skinTone` 1-8, plus `hair` and `facial_hair`. The choice is ranked on tone, then base
+    compatibility, then (only as a tie-breaker) the identity cosine, then the asset name (D33 Q2,
+    option (c)); `score` is the composite that carries the identity term and is recorded, not ranked.
+    `embed(path) -> np.ndarray` is an injected ArcFace-family embedder; without one the identity
+    entry is 0 for every candidate and the reasons say so. A row with `tone: null` (a head no roster
+    player owns) is never picked for a player who has a tone, and the tone is never inferred (D33
+    Q1, option (a)). Raises `FacescanMatchError` for a missing headshot, an empty library, or no
+    candidate inside the player's tone bucket.
     """
     if not isinstance(player, dict):
         raise TypeError(f"player must be a dict, got {type(player).__name__}")
@@ -430,7 +481,8 @@ def choose_base(
     reasons: list[str] = [tone_line]
     rejections: list[str] = []
 
-    # 1. Skin tone: hard filter, never across a bucket.
+    # 1. Skin tone: hard filter, never across a bucket. A head with no tone is never picked for a
+    # player who has one (D33 Q1a): the tone is not guessed from the texture or the name.
     candidates: list[dict] = []
     for row in rows:
         asset = str(row.get("asset") or "")
@@ -441,23 +493,16 @@ def choose_base(
             tone = int(tone) if tone not in (None, "") else None
         except (TypeError, ValueError):
             tone = None
-        inferred_tone = False
-        if digits is not None and tone is None:
-            texture_path = base_heads.color_path(index if isinstance(index, dict) else {}, row)
-            inferred = infer_texture_tone(texture_path)
-            if inferred is not None:
-                tone = inferred
-                inferred_tone = True
         if digits is None:
             tone_score = 0.5
         elif tone is None:
-            rejections.append(f"rejected {asset}: tone unknown, cannot sit in bucket {digits}")
+            rejections.append(
+                f"rejected {asset}: tone unknown (no roster head owns it, tone not inferred), "
+                f"cannot sit in bucket {digits}"
+            )
             continue
         elif tone not in digits:
-            if inferred_tone:
-                rejections.append(f"rejected {asset}: inferred tone {tone} outside bucket {digits}")
-            else:
-                rejections.append(f"rejected {asset}: tone digit {tone} outside bucket {digits}")
+            rejections.append(f"rejected {asset}: tone digit {tone} outside bucket {digits}")
             continue
         else:
             anchor = sum(digits) / len(digits)
@@ -467,7 +512,6 @@ def choose_base(
             "asset": asset,
             "tone": tone,
             "tone_score": tone_score,
-            "inferred_tone": inferred_tone,
         })
 
     if not candidates:
@@ -475,13 +519,12 @@ def choose_base(
             f"no base head in tone bucket {digits} (library has {len(rows)} heads)", rejections
         )
 
-    # 3a. Facial hair can veto before any embedding work is done.
+    # 2a. Facial hair can veto before any embedding work is done.
     kept: list[dict] = []
     for candidate in candidates:
         keep, facial_score, why = _facial_outcome(facial, candidate["row"].get("facial_hair"))
         if not keep:
-            suffix = f" (inferred tone {candidate['tone']})" if candidate.get("inferred_tone") else ""
-            rejections.append(f"rejected {candidate['asset']}: {why}{suffix}")
+            rejections.append(f"rejected {candidate['asset']}: {why}")
             continue
         candidate["facial_score"] = facial_score
         if why:
@@ -499,7 +542,7 @@ def choose_base(
         if headshot_vector.size == 0:
             raise FacescanMatchError(f"embedder returned an empty vector for {headshot_path}")
 
-    # 2. Identity on a frontal crop, 3b. hair preference.
+    # 2b. Hair compatibility, 3. identity (a tie-breaker only since D33 Q2c).
     with tempfile.TemporaryDirectory(prefix="facescan-match-") as tmp:
         tmp_dir = Path(tmp)
         for candidate in kept:
@@ -533,9 +576,12 @@ def choose_base(
             candidate["identity_cosine"] = similarity
             candidate["crop"] = how
 
-    # 4. Score, then a deterministic tie-break on the asset name.
+    # 3. Score (recorded) and rank (tone, compatibility, identity, name) — D33 Q2, option (c). The
+    # composite still carries the identity term for measurement, but it no longer orders anything:
+    # ArcFace on a UV texture is noise (M-1648 F2), so it must not outvote the base's own hair.
     for candidate in kept:
         identity = candidate.get("identity")
+        candidate["compat"] = round(_compat_score(candidate), 6)
         if identity is None:
             score = (0.75 * candidate["tone_score"]
                      + 0.15 * candidate["hair_score"]
@@ -547,27 +593,28 @@ def choose_base(
                      + 0.05 * candidate["facial_score"])
         candidate["score"] = round(float(score), 6)
 
-    order = sorted(kept, key=lambda c: (-c["score"], c["asset"].lower(), c["asset"]))
+    order = sorted(kept, key=_rank_key)
     choice = order[0]
-    top = [c for c in order if c["score"] == choice["score"]]
+    top = [c for c in order if _rank_key(c)[:3] == _rank_key(choice)[:3]]
 
     reasons.extend(sorted(rejections))
-    tone_label = (
-        f"inferred tone {choice['tone']}"
-        if choice.get("inferred_tone")
-        else f"tone digit {choice['tone']}"
-    )
+    tone_label = f"tone digit {choice['tone']}" if choice["tone"] is not None else "tone unknown"
     reasons.append(
         f"choice: {choice['asset']} (score {choice['score']:.4f}, {tone_label})"
+    )
+    reasons.append(
+        f"rank: {tone_label}, base compatibility {choice['compat']:.2f} "
+        f"(hair {choice['hair_score']:.2f}, facial {choice['facial_score']:.2f})"
     )
     if choice.get("identity_cosine") is not None:
         crop_kind = choice.get("crop", "frontal")
         note = " (full-sheet fallback: no face in landmark crop)" if crop_kind == "full-texture" else ""
         reasons.append(
-            f"identity: cosine {choice['identity_cosine']:+.4f} on the {crop_kind} crop{note}"
+            f"identity: cosine {choice['identity_cosine']:+.4f} on the {crop_kind} crop{note} "
+            "(tie-break only, not ranked)"
         )
     else:
-        reasons.append("identity: no embedder, choice is tone + hair only")
+        reasons.append("identity: no embedder, choice is tone + compatibility only")
     # Every candidate's caveat is named, chosen or not, so a bad pool is visible in the CSV.
     for candidate in sorted(kept, key=lambda c: c["asset"].lower()):
         for key, label in (("hair_note", "hair"), ("facial_note", "facial"), ("identity_note", "identity")):
@@ -575,8 +622,8 @@ def choose_base(
                 reasons.append(f"{label}: {candidate['asset']}: {candidate[key]}")
     if len(top) > 1:
         reasons.append(
-            f"tie-break: {len(top)} candidates at {choice['score']:.4f}, asset name ascending -> "
-            f"{choice['asset']}"
+            f"tie-break: {len(top)} candidates at the same tone and compatibility, "
+            f"identity then asset name ascending -> {choice['asset']}"
         )
 
     return {"asset": choice["asset"], "score": choice["score"], "reasons": reasons}

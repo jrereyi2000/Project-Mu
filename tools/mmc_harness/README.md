@@ -71,12 +71,17 @@ The command repeats what the window drives, through the plugin's own code:
    or Texture resource and its chunks, and calls `AddToBRT(newEntry, entry)`. The new name is
    `<new-name>` lowercased, under `content/characters/player/players/<first letter>/<new-name
    lowercased>/`, and each entry keeps its own suffix (`_mesh`, `_strand_hair`, `_color`, `_normal`,
-   ...).
+   ...). **A resource belongs to the folder when it starts with the head's letters and then an
+   optional `_<digits>` and an optional `_…` suffix** — `abanikandaIsrael_22742_earrings_normal`
+   belongs to `abanikandaIsrael_22741/` because some heads hold an accessory whose own name carries a
+   different number (the live refusal in M-1838), and the accessory's prefix is rewritten to the new
+   head name with the rest. A resource named for other letters is still refused as foreign.
 3. Copy any resource the extensions did not cover with `DuplicationTool.DuplicateRes` (the entry's
    own `ResourceType`).
 4. Rewrite what names the source: the copies' name strings (CString and string fields, `ResourceRef`
    names) and their external ebx pointers (file GUID + root instance GUID) — full asset names first,
-   then the folder, then the bare head name. `references_rewritten` counts both.
+   then the folder, then every head-name prefix the folder's resources start with (the head's own and
+   an accessory's other number), longest first. `references_rewritten` counts both.
 5. If `content/common/logic/bundlereftables/playerhead_brt` did not come back modified from step 2,
    call `DuplicationTool.AddToBRT(newMesh, oldMesh)` directly. `brt_updated` is the table's own
    modified state, not a prediction.

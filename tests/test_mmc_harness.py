@@ -439,3 +439,37 @@ def test_the_live_call_uses_the_verified_plugin_objects():
     assert re.search(r'\bArray\.CreateInstance\(\s*meshSetType\s*,\s*1\s*\)', export_block)
     assert re.search(r'\bloadedSets\.SetValue\(\s*meshSet\s*,\s*0\s*\)', export_block)
     assert re.search(r'\bPlugins\.Invoke\(\s*export\s*,[^;]*,\s*loadedSets\s*\)', export_block)
+
+
+def test_duplicate_face_accepts_an_accessory_named_for_a_neighbouring_number():
+    """M-1838: `abanikandaIsrael_22742_earrings_normal` sits in `abanikandaIsrael_22741/` and the
+    exact-name prefix check refused the whole head. A resource belongs to the folder when it starts
+    with the head's letters and then an optional `_<digits>`; a foreign name is still refused.
+
+    The same rule in Python is `base_heads.head_leaf_parts`, covered on the real names in
+    `tests/test_facescan_base_heads.py`; this pins the C# to the same shape, because the refusal the
+    live build hit comes from here and cannot run offline.
+    """
+    src = MMC.read_text()
+    suffix_match = re.search(
+        r"static string Suffix\(string name, string folder, string baseName, out string prefix\)\s*\{(?P<body>.*?)\n        \}",
+        src,
+        re.DOTALL,
+    )
+    assert suffix_match is not None, "FaceDuplicate.Suffix must take the leaf's real prefix"
+    body = suffix_match.group("body")
+    # It keys on the head's letters, not on the exact head name.
+    assert "HeadLetters" in body and "HeadLeaf" in body
+    assert "leaf.StartsWith(baseName" not in body
+    # The prefix returned is what the leaf really starts with, so the rewrite can follow it.
+    assert "prefix = parts.Groups[1].Value + parts.Groups[2].Value" in body
+    assert "does not start with the head's name" in body and "not supported" in body
+    # The leaf shape allows letters + an optional _<digits> + an optional _… suffix.
+    assert re.search(
+        r'Regex\(\"\^\(\[A-Za-z\]\+\)\(_\[0-9\]\+\)\?\(_\[A-Za-z_\]\[A-Za-z0-9_\]\*\)\?\$\"', src
+    ), "the HeadLeaf pattern must accept an accessory's own number and still anchor the end"
+    # Every prefix the folder's resources start with is rewritten, not just the head name.
+    assert "headPrefixes" in src
+    assert "foreach (var headName in headPrefixes.OrderByDescending(p => p.Length))" in src
+    assert "Suffix(entry.Name, folder, baseName, out prefix)" in src
+    assert "pairs.Add(new KeyValuePair<string, string>(baseName, newBase));" not in src

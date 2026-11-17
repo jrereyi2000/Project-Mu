@@ -18,7 +18,7 @@ from headshots.facescan import base_heads
 ROW_KEYS = {
     "tone_source",
     "asset", "folder", "letter", "tone", "hair", "facial_hair",
-    "color_png", "width", "height", "has_normal", "mesh_fbx",
+    "color_png", "width", "height", "has_normal", "foreign_resources", "mesh_fbx",
 }
 
 
@@ -330,7 +330,9 @@ def test_roster_warnings_on_missing_invalid_or_non_matching_roster(tmp_path, cap
     cohort = tmp_path / "cohort.json"
     cohort.write_text(json.dumps({
         "save": "CAREER-TUNE-TEST",
-        "players": [{"player_id": 101, "name": "Test Player", "headshot": str(hs), "tone": 1}],
+        # No tone on the player: with no roster snapshot the only head stays `tone: null`, and
+        # D33 Q1(a) forbids inventing one, so a toned player would have no candidate at all.
+        "players": [{"player_id": 101, "name": "Test Player", "headshot": str(hs)}],
     }), encoding="utf-8")
     summary = build_cli.match_cohort(
         cohort, library=lib_dir, out=tmp_path / "matched.json", no_embed=True, roster_path=missing,
@@ -471,3 +473,82 @@ def test_canonical_landmarks_reports_unresolved_asset(tmp_path):
     assert result["layout"] == "unresolved"
     assert result["unresolved"] == ["gen_1_N_N_001"]
     assert not (out / "gen_1_N_N_001" / "landmarks.json").exists()
+
+
+# --- the head-folder naming rule (M-1838: the accessory whose own name carries another number) ----
+
+# Real names from the live run (data/facescan/cohorts/buf_12/live_run_report.md §3): the head the
+# build refused, and the accessory resource that made it refuse.
+LIVE_HEAD = "abanikandaIsrael_22741"
+LIVE_FOLDER = "content/characters/player/players/a/abanikandaisrael_22741"
+LIVE_RESOURCES = [
+    "abanikandaIsrael_22741_color",
+    "abanikandaIsrael_22741_mesh",
+    "abanikandaIsrael_22741_normal",
+    "abanikandaIsrael_22741_strand_hair",
+    "abanikandaIsrael_22742_earrings_normal",
+]
+
+
+def test_the_accessory_with_its_own_number_belongs_to_the_head_folder():
+    assert base_heads.is_head_own_resource("abanikandaIsrael_22742_earrings_normal", LIVE_HEAD)
+    prefix, suffix = base_heads.head_leaf_parts("abanikandaIsrael_22742_earrings_normal", LIVE_HEAD)
+    assert prefix == "abanikandaIsrael_22742"
+    assert suffix == "_earrings_normal"
+    for leaf in LIVE_RESOURCES:
+        assert base_heads.is_head_own_resource(leaf, LIVE_HEAD), leaf
+    # The suffix is taken against the SOURCE head, so the duplicate's accessory is named for the
+    # duplicate: `Suffix` returns `_earrings_normal` and the harness writes `newBase + suffix`.
+    prefix, suffix = base_heads.head_leaf_parts("abanikandaIsrael_22742_earrings_normal", LIVE_HEAD)
+    assert "corbettaustin_13177" + suffix == "corbettaustin_13177_earrings_normal"
+
+
+def test_a_resource_named_for_another_head_is_foreign():
+    for leaf in ("folesnick_11214_color", "playerhead_brt", "abanikanda_22741_color", ""):
+        assert not base_heads.is_head_own_resource(leaf, LIVE_HEAD), leaf
+    assert base_heads.head_leaf_parts("abanikandaIsrael_22741x_color", LIVE_HEAD) is None
+
+
+def test_collect_candidates_records_foreign_resources():
+    matches = [
+        {"name": f"{LIVE_FOLDER}/{leaf}", "type": "Texture" if leaf.endswith(("color", "normal")) else "MeshSet"}
+        for leaf in LIVE_RESOURCES
+    ]
+    heads = base_heads._collect_candidates(matches)
+    # The harness reports folders lowercased while a resource keeps its own casing.
+    assert [head["asset"].lower() for head in heads] == [LIVE_HEAD.lower()]
+    assert heads[0]["foreign_resources"] == []
+
+    # A folder that also carries a res named for another head cannot be duplicated by the harness.
+    stranger = f"{LIVE_FOLDER}/someoneelse_99999_color"
+    heads = base_heads._collect_candidates(matches + [{"name": stranger, "type": "Texture"}])
+    assert heads[0]["foreign_resources"] == ["someoneelse_99999_color"]
+
+
+def test_build_library_records_a_foreign_resource_on_the_row(tmp_path):
+    harness = FakeHarness(["abanikandaIsrael_22741"], size=(16, 16))
+    built = base_heads.build_library(tmp_path / "lib", harness=harness, roster_path=tmp_path / "none.json")
+    assert built["heads"][0]["foreign_resources"] == []
+
+
+def test_unowned_tone_assets_lists_only_the_heads_no_roster_player_owns():
+    index = {"heads": [
+        {"asset": "BassTyler_21170", "tone": 1, "tone_source": "roster"},
+        {"asset": "AbramJohnathan_20459", "tone": None},
+        {"asset": "gen_3_B_N_001", "tone": 3, "tone_source": "asset_name"},
+    ]}
+    assert base_heads.unowned_tone_assets(index) == ["AbramJohnathan_20459"]
+
+
+def test_real_library_unowned_heads_stay_null_and_are_named():
+    root = Path(__file__).resolve().parents[1]
+    index_path = root / "data" / "facescan" / "base_heads" / "index.json"
+    roster_path = root / "data" / "tuning" / "seasons" / "p2e" / "snapshot.json"
+    if not (index_path.is_file() and roster_path.is_file()):
+        pytest.skip("real base_heads library or p2e snapshot not present")
+
+    annotated, _ = base_heads.apply_roster_tones(base_heads.load_index(index_path), roster_path)
+
+    unowned = base_heads.unowned_tone_assets(annotated)
+    assert len(unowned) == 2, unowned     # Abram and Beathard are owned by no p2e roster player
+    assert all(row["tone"] is None for row in annotated["heads"] if row["asset"] in unowned)

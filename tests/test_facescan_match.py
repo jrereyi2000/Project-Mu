@@ -141,7 +141,7 @@ def test_without_an_embedder_the_choice_is_tone_and_hair_only(tmp_path):
     assert choice["asset"] == "gen_2_N_N_002"
     text = "\n".join(choice["reasons"])
     assert "no embedder" in text
-    assert "tone + hair only" in text
+    assert "tone + compatibility only" in text
 
 
 def test_identity_uses_a_frontal_crop_when_an_embedder_is_injected(tmp_path):
@@ -230,8 +230,8 @@ def _textured_png(path: Path, width: int = 64, height: int = 64, rgb=(220, 190, 
     return path
 
 
-def test_infer_texture_tone_and_choose_base_on_named_heads(tmp_path):
-    headshot = _png(tmp_path / "headshot.png")
+def test_infer_texture_tone_is_a_measurement_only(tmp_path):
+    """D33 Q1a: the CIELAB guess survives as a yardstick, and the matcher never uses it."""
     light_tex = _textured_png(tmp_path / "FolesNick_11214" / "color.png", 64, 64, rgb=(220, 190, 170))
     dark_tex = _textured_png(tmp_path / "SmithJohn_22334" / "color.png", 64, 64, rgb=(60, 42, 32))
     tiny_tex = _png(tmp_path / "TinyStub_33445" / "color.png", 32, 32, rgb=(220, 190, 170))
@@ -243,28 +243,43 @@ def test_infer_texture_tone_and_choose_base_on_named_heads(tmp_path):
     assert match.infer_texture_tone(dark_tex) == 7
     assert match.infer_texture_tone(tiny_tex) is None
     assert match.infer_texture_tone(tmp_path / "missing.png") is None
+    assert "measurement only" in (match.infer_texture_tone.__doc__ or "").lower()
+    src = Path(match.__file__).read_text(encoding="utf-8")
+    body = src.split("def choose_base(", 1)[1]
+    assert "infer_texture_tone(" not in body
 
+
+def test_a_head_with_no_roster_tone_is_rejected_not_inferred(tmp_path):
+    """D33 Q1(a): a head no roster player owns keeps `tone: null` and is never picked for a toned
+    player, even when its texture would have been guessed into the player's bucket and its identity
+    is the best in the library."""
+    headshot = _png(tmp_path / "headshot.png", 256, 256, rgb=(255, 0, 0))
+    _textured_png(tmp_path / "FolesNick_11214" / "color.png", 64, 64, rgb=(220, 190, 170))
+    _textured_png(tmp_path / "RosterHead_22001" / "color.png", 64, 64, rgb=(140, 120, 100))
     index = _index(tmp_path, [
-        _row("FolesNick_11214", None),
-        _row("SmithJohn_22334", None),
+        _row("FolesNick_11214", None),          # no roster player owns this head
+        _row("RosterHead_22001", 2),            # roster tone
     ])
 
-    light_choice = match.choose_base({"tone": "light"}, headshot, index)
-    assert light_choice["asset"] == "FolesNick_11214"
-    light_reasons = "\n".join(light_choice["reasons"])
-    assert "inferred tone 1" in light_reasons
-    assert "rejected SmithJohn_22334: inferred tone 7 outside bucket (1, 2)" in light_reasons
+    def embed(path: Path):
+        p = Path(path)
+        if p == headshot:
+            return np.array([1.0, 0.0])
+        if p.name == "color.png":
+            return np.array([1.0, 0.0]) if p.parent.name == "FolesNick_11214" else np.array([0.0, 1.0])
+        return np.array([1.0, 0.0])
 
-    dark_choice = match.choose_base({"tone": "deep brown"}, headshot, index)
-    assert dark_choice["asset"] == "SmithJohn_22334"
-    dark_reasons = "\n".join(dark_choice["reasons"])
-    assert "inferred tone 7" in dark_reasons
-    assert "rejected FolesNick_11214: inferred tone 1 outside bucket (7,)" in dark_reasons
+    choice = match.choose_base({"tone": "light"}, headshot, index, embed=embed)
 
-    tiny_index = _index(tmp_path, [_row("TinyStub_33445", None)])
+    assert choice["asset"] == "RosterHead_22001"
+    text = "\n".join(choice["reasons"])
+    assert "rejected FolesNick_11214: tone unknown (no roster head owns it, tone not inferred)" in text
+    assert "inferred tone" not in text
+
+    unowned_only = _index(tmp_path, [_row("FolesNick_11214", None)])
     with pytest.raises(match.FacescanMatchError) as caught:
-        match.choose_base({"tone": "light"}, headshot, tiny_index)
-    assert "rejected TinyStub_33445: tone unknown, cannot sit in bucket (1, 2)" in caught.value.reasons
+        match.choose_base({"tone": "light"}, headshot, unowned_only)
+    assert "tone unknown (no roster head owns it, tone not inferred)" in "\n".join(caught.value.reasons)
 
 
 def test_choose_base_falls_back_to_full_texture_when_crop_has_no_embedding(tmp_path):
@@ -444,3 +459,82 @@ def test_frontal_crop_yields_insightface_embeddings_for_most_real_heads(tmp_path
         if vec.size > 0 and np.any(vec):
             non_empty += 1
     assert non_empty / len(heads) >= 0.90
+
+
+# --- D33 Q2 (option (c)): tone and base compatibility rank; identity only breaks a tie -------------
+
+
+def _identity_embedder(headshot: Path, cosines: dict[str, float]):
+    """An embedder that scores `headshot` against each base's `color.png` at the chosen cosine."""
+    from PIL import Image  # noqa: PLC0415 - only these tests need to read the crops
+
+    def embed(path: Path):
+        p = Path(path)
+        if p == headshot:
+            return np.array([1.0, 0.0])
+        if p.name != "color.png":
+            return np.array([], dtype=float)  # force the full-texture fallback, where the name is known
+        given = cosines[p.parent.name]
+        return np.array([given, float(np.sqrt(max(0.0, 1.0 - given * given)))])
+    return embed
+
+
+def test_base_compatibility_outranks_the_identity_score(tmp_path):
+    """Q2(c): a base whose inherited hair matches wins even when the identity cosine prefers another."""
+    headshot = _png(tmp_path / "headshot.png")
+    _png(tmp_path / "gen_2_H_N_001" / "color.png", 64, 64)   # long hair: incompatible with 'short'
+    _png(tmp_path / "gen_2_B_N_002" / "color.png", 64, 64)   # short hair: compatible
+    index = _index(tmp_path, [
+        _row("gen_2_H_N_001", 2, hair="H", facial_hair="N"),
+        _row("gen_2_B_N_002", 2, hair="B", facial_hair="N"),
+    ])
+    embed = _identity_embedder(headshot, {"gen_2_H_N_001": 1.0, "gen_2_B_N_002": -1.0})
+
+    choice = match.choose_base(
+        {"tone": 2, "hair": "short", "facial_hair": "clean-shaven"}, headshot, index, embed=embed
+    )
+
+    assert choice["asset"] == "gen_2_B_N_002"
+    text = "\n".join(choice["reasons"])
+    assert "base compatibility 1.00" in text
+    assert "tie-break only, not ranked" in text
+    # The composite that still carries the identity term is recorded for later measurement.
+    assert choice["score"] == pytest.approx(0.65, abs=1e-6)
+
+
+def test_identity_breaks_a_tie_between_equally_compatible_bases(tmp_path):
+    """Q2(c): inside one bucket, with compatibility equal, the higher identity cosine still wins."""
+    headshot = _png(tmp_path / "headshot.png")
+    _png(tmp_path / "gen_2_B_N_003" / "color.png", 64, 64)
+    _png(tmp_path / "gen_2_B_N_004" / "color.png", 64, 64)
+    index = _index(tmp_path, [
+        _row("gen_2_B_N_003", 2, hair="B", facial_hair="N"),
+        _row("gen_2_B_N_004", 2, hair="B", facial_hair="N"),
+    ])
+    embed = _identity_embedder(headshot, {"gen_2_B_N_003": -0.5, "gen_2_B_N_004": 0.9})
+
+    choice = match.choose_base(
+        {"tone": 2, "hair": "short", "facial_hair": "clean-shaven"}, headshot, index, embed=embed
+    )
+
+    assert choice["asset"] == "gen_2_B_N_004"
+
+
+def test_another_tone_bucket_is_never_picked_whatever_its_identity(tmp_path):
+    """Q2(c): tone is the bucket, so the best-looking base outside it cannot win; identity is
+    only ever compared inside one bucket."""
+    headshot = _png(tmp_path / "headshot.png")
+    _png(tmp_path / "gen_2_B_N_005" / "color.png", 64, 64)
+    _png(tmp_path / "gen_4_B_N_006" / "color.png", 64, 64)
+    index = _index(tmp_path, [
+        _row("gen_2_B_N_005", 2, hair="B", facial_hair="N"),
+        _row("gen_4_B_N_006", 4, hair="B", facial_hair="N"),
+    ])
+    embed = _identity_embedder(headshot, {"gen_2_B_N_005": -1.0, "gen_4_B_N_006": 1.0})
+
+    choice = match.choose_base(
+        {"tone": 2, "hair": "short", "facial_hair": "clean-shaven"}, headshot, index, embed=embed
+    )
+
+    assert choice["asset"] == "gen_2_B_N_005"
+    assert "rejected gen_4_B_N_006: tone digit 4 outside bucket (2,)" in "\n".join(choice["reasons"])

@@ -768,7 +768,8 @@ def test_match_cohort_prefers_duplicable_heads_and_falls_back_to_generic(tmp_pat
     cli_summary = json.loads(capsys.readouterr().out)
     assert cli_summary["players"][0]["base_asset"] == "gen_2_N_N_001"
 
-    # Generic-only library: falls back to gen_* when no duplicable heads exist.
+    # Generic-only library: falls back to gen_* when no duplicable heads exist — and the fallback
+    # is RECORDED, not silent (D33 Q4/F6, option (b)).
     gen_lib = tmp_path / "generic_library"
     _library(gen_lib, assets=("gen_2_N_N_001",))
     fallback_out = tmp_path / "fallback.json"
@@ -776,6 +777,20 @@ def test_match_cohort_prefers_duplicable_heads_and_falls_back_to_generic(tmp_pat
         cohort_path, library=gen_lib, out=fallback_out, no_embed=True,
     )
     assert fallback_summary["players"][0]["base_asset"] == "gen_2_N_N_001"
+    assert fallback_summary["gen_fallback"]["count"] == 1
+    reason = fallback_summary["gen_fallback"]["reason"]
+    assert "no duplicable LastFirst_<digits> head" in reason
+    assert "generated (gen_*) bases used" in reason
+    assert "WARNING:" in capsys.readouterr().err
+    recorded = json.loads(fallback_out.read_text(encoding="utf-8"))["players"][0]
+    assert recorded["match"]["gen_fallback"] == reason
+    # A mixed library is not a fallback at all.
+    assert "gen_fallback" not in (summary.get("gen_fallback") or {}) or summary["gen_fallback"]["count"] == 0
+    assert json.loads((tmp_path / "duplicable_only.json").read_text(encoding="utf-8"))[
+        "players"][0].get("match", {}).get("gen_fallback") is None
+    # An explicit --allow-generic pick is recorded with its own reason.
+    allowed = json.loads(alt_out.read_text(encoding="utf-8"))["players"][0]
+    assert "--allow-generic" in allowed["match"]["gen_fallback"]
 
 
 # --- check live scoring ---------------------------------------------------------------------------
@@ -958,8 +973,71 @@ def test_real_cohort12_replan_never_crosses_a_tone_bucket(tmp_path):
     for player in replanned["players"]:
         picked = player["base_asset"]
         row = by_asset[picked]
-        base_tone = row["tone"]
-        if base_tone is None:
-            base_tone = match_lib.infer_texture_tone(base_heads.color_path(annotated, row))
-        assert base_tone is not None
-        assert bucket_for(base_tone) == bucket_for(int(player["tone"]))
+        # D33 Q1a: no invented tone, so every pick for a toned player carries a ROSTER tone.
+        assert row["tone"] is not None, f"{picked} has no roster tone"
+        assert bucket_for(row["tone"]) == bucket_for(int(player["tone"]))
+    # The two heads no roster player owns stay null and are named, never picked here.
+    assert len(summary["unowned_tones"]) == 2, summary["unowned_tones"]
+    assert not set(summary["unowned_tones"]) & {player["base_asset"] for player in replanned["players"]}
+    assert summary["gen_fallback"]["count"] == 0
+
+
+# --- D33 Q4/F6b and Q1a: the QA CSV records a gen fallback and a base with no roster tone ----------
+
+def _index_with_unowned_head(lib: Path) -> dict:
+    """`_library` plus one shipped head no roster player owns (`tone: null`)."""
+    index = _library(lib, assets=("gen_2_N_N_001",))
+    folder = lib / "AbramJohnathan_20459"
+    folder.mkdir(parents=True, exist_ok=True)
+    _png(folder / "color.png", 32, 32, (150, 108, 86))
+    index["heads"].append({
+        "asset": "AbramJohnathan_20459",
+        "folder": "content/characters/player/players/a/abramjohnathan_20459",
+        "letter": "a",
+        "tone": None,
+        "hair": None,
+        "facial_hair": None,
+        "color_png": "AbramJohnathan_20459/color.png",
+        "width": 32,
+        "height": 32,
+        "has_normal": True,
+        "mesh_fbx": None,
+    })
+    index["count"] = len(index["heads"])
+    (lib / "index.json").write_text(json.dumps(index), encoding="utf-8")
+    return index
+
+
+def test_check_records_a_gen_fallback_and_a_base_with_no_roster_tone(tmp_path):
+    hs1 = _png(tmp_path / "heads" / "101.png", 32, 32)
+    hs2 = _png(tmp_path / "heads" / "102.png", 32, 32)
+    lib = tmp_path / "lib"
+    _index_with_unowned_head(lib)
+    reason = ("no duplicable LastFirst_<digits> head in the library (2 heads, all generic); "
+              "generated (gen_*) bases used")
+    cohort_path = _cohort(tmp_path, [
+        {"player_id": 101, "name": "Keith Abney", "headshot": str(hs1),
+         "base_asset": "gen_2_N_N_001", "match": {"score": 0.8123, "gen_fallback": reason}},
+        {"player_id": 102, "name": "Johnathan Abram", "headshot": str(hs2),
+         "base_asset": "AbramJohnathan_20459", "match": {"score": 0.5}},
+    ])
+
+    summary = build_cli.check_cohort(
+        cohort_path, out=tmp_path / "qa.csv", manifest_path=tmp_path / "manifest.json",
+        library=lib, roster_path=tmp_path / "none.json",
+    )
+
+    rows = {row["player_id"]: row for row in csv.DictReader((tmp_path / "qa.csv").open(encoding="utf-8"))}
+    assert set(rows) == {"101", "102"}
+    assert rows["101"]["base_source"] == build_cli.BASE_SOURCE_GEN_FALLBACK
+    assert rows["101"]["base_tone"] == "2"
+    assert rows["101"]["match_score"] == "0.8123"
+    assert rows["101"]["note"].startswith("owed: no in-game screenshot; ")
+    assert f"gen_fallback: {reason}" in rows["101"]["note"]
+    # A head no roster player owns: the tone cell stays empty and the row says why, never a guess.
+    assert rows["102"]["base_source"] == build_cli.BASE_SOURCE_MATCHED
+    assert rows["102"]["base_tone"] == ""
+    assert "no roster tone (null), unknown and not inferred" in rows["102"]["note"]
+    assert rows["102"]["match_score"] == "0.5000"
+    assert summary["gen_fallback"] == ["Keith Abney"]
+    assert summary["tone_unknown"] == ["Johnathan Abram"]

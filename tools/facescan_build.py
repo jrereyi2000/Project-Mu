@@ -264,7 +264,13 @@ def match_cohort(
     embed: Callable[[Path], Any] | None = None,
     roster_path: Path | str | None = None,
 ) -> dict:
-    """Choose base heads for a cohort via `plan_matches` and write the updated cohort JSON."""
+    """Choose base heads for a cohort via `plan_matches` and write the updated cohort JSON.
+
+    A generated (`gen_*`) base is a **fallback, and it is recorded** (D33 Q4/F6, option (b)): the
+    matcher runs on duplicable `LastFirst_<digits>` heads whenever the library has any, and when it
+    has none the generated heads are used with `gen_fallback` on each affected player's `match` and
+    in this summary. `--allow-generic` chooses them on purpose and is recorded too. Nothing refuses.
+    """
     from headshots.facescan import match as match_lib  # noqa: PLC0415 - keeps CLI startup light
 
     cohort_file = Path(cohort_path)
@@ -275,15 +281,25 @@ def match_cohort(
     warnings: list[str] = []
     index = base_heads.load_index(library_dir)
     index, n_filled = base_heads.apply_roster_tones(index, roster_path, warnings=warnings)
+    unowned = base_heads.unowned_tone_assets(index)
     match_index = index
-    if not allow_generic:
+    gen_fallback_reason: str | None = None
+    if allow_generic:
+        gen_fallback_reason = (
+            "--allow-generic: generated (gen_*) bases are allowed for this run"
+        )
+    else:
         duplicable = [
             r for r in index.get("heads", [])
             if isinstance(r, Mapping) and _is_duplicable_head(r.get("asset"))
         ]
         if duplicable:
             match_index = {**index, "heads": duplicable}
-
+        else:
+            gen_fallback_reason = (
+                f"no duplicable LastFirst_<digits> head in the library "
+                f"({base_heads.count(index)} heads, all generic); generated (gen_*) bases used"
+            )
     embed_fn = None if no_embed else embed
     if embed_fn is None and not no_embed:
         try:
@@ -296,6 +312,22 @@ def match_cohort(
         return match_lib.choose_base(player, headshot, lib_index, embed=embed_fn)
 
     planned = cohort_lib.plan_matches(cohort, match_index, choose=picker)
+
+    # A face whose base is a generated head is marked on the player, so `check` records it in
+    # qa.csv as `gen_fallback` with the reason (D33 Q4b) — a reviewed pick or an old plan included.
+    gen_fallback_players: list[dict] = []
+    for player in planned["players"]:
+        base = player.get("base_asset")
+        if not base or _is_duplicable_head(base):
+            continue
+        match = dict(player.get("match") or {})
+        match["gen_fallback"] = gen_fallback_reason or (
+            f"base {base} is a generated (gen_*) head, not a duplicable LastFirst_<digits> head"
+        )
+        player["match"] = match
+        gen_fallback_players.append({"name": player.get("name"), "base_asset": base})
+    if gen_fallback_players and gen_fallback_reason:
+        print(f"WARNING: {gen_fallback_reason}", file=sys.stderr)
 
     target = Path(out) if out else cohort_file
     relocated = target.resolve().parent != cohort_file.resolve().parent
@@ -321,6 +353,12 @@ def match_cohort(
         "library": str(library_dir),
         "embed": embed_fn is not None,
         "roster_tones": n_filled,
+        "unowned_tones": unowned,
+        "gen_fallback": {
+            "count": len(gen_fallback_players),
+            "reason": gen_fallback_reason,
+            "players": gen_fallback_players,
+        },
         "count": len(planned["players"]),
         "matched": len(planned["players"]),
         "warnings": warnings,
@@ -767,9 +805,12 @@ def save_cohort(
 # --- check ----------------------------------------------------------------------------------------
 
 QA_COLUMNS = (
-    "player_id", "name", "asset_name", "base_asset", "headshot",
-    "screenshot", "cosine", "status", "failed", "note",
+    "player_id", "name", "asset_name", "base_asset", "base_tone", "base_source", "match_score",
+    "headshot", "screenshot", "cosine", "status", "failed", "note",
 )
+#: `base_source` values: a duplicable shipped head, or a generated one (D33 Q4/F6, option (b)).
+BASE_SOURCE_MATCHED = "matched"
+BASE_SOURCE_GEN_FALLBACK = "gen_fallback"
 
 
 def _read_qa_rows(path: Path) -> dict[str, dict]:
@@ -850,6 +891,8 @@ def check_cohort(
     qa_path: Path | str | None = None,
     manifest_path: Path | str | None = None,
     out: Path | str | None = None,
+    library: Path | str | None = None,
+    roster_path: Path | str | None = None,
     threshold: float = COSINE_FLOOR,
     scorer: Callable[[Path, Path], float | None] | None = None,
 ) -> dict:
@@ -861,6 +904,12 @@ def check_cohort(
     detected). With no `--in-game` directory every player is `OWED` with an empty screenshot
     cell: that CSV *is* the list of screenshots still owed. The `failed` column is `yes` only
     for a measured failure, so "not checked yet" never reads as "looked bad".
+
+    Three columns are the D33 record, filled from the cohort and the base-head library: `base_tone`
+    is the base's skin-tone digit, left **empty** when no roster player owns the head and the tone is
+    therefore unknown (Q1a: it is flagged, never inferred); `base_source` is `gen_fallback` for a
+    generated base with the reason in `note` (Q4b); `match_score` is the matcher's recorded composite
+    (Q2c: identity is a tie-break, the score is kept for measurement).
     """
     cohort = cohort_lib.load_cohort(cohort_path)
     cohort_dir = Path(cohort_path).parent
@@ -870,6 +919,19 @@ def check_cohort(
     prior: dict[Any, Mapping[str, Any]] = {}
     if manifest_path.is_file():
         prior = {row["player_id"]: row for row in manifest_lib.read_manifest(manifest_path)["results"]}
+
+    library_dir = _resolve(library, data_dir() / "base_heads")
+    heads: dict[str, Mapping[str, Any]] = {}
+    try:
+        index = base_heads.load_index(library_dir)
+        index, _ = base_heads.apply_roster_tones(index, roster_path)
+        heads = {
+            str(row.get("asset")).lower(): row
+            for row in index.get("heads") or []
+            if isinstance(row, Mapping)
+        }
+    except Exception as exc:  # no library yet: the tone columns stay empty, the run continues
+        print(f"WARNING: no base-head index at {library_dir}: {exc}", file=sys.stderr)
 
     in_game = Path(in_game) if in_game else None
     qa_source = Path(qa_path) if qa_path else (in_game / "qa.csv" if in_game else None)
@@ -882,6 +944,26 @@ def check_cohort(
         asset = cohort_lib.player_asset_name(player)
         base = player.get("base_asset") or earlier.get("base_asset") or ""
         screenshot = _find_screenshot(player, asset, in_game, cohort_dir)
+
+        head = heads.get(str(base).lower()) if base else None
+        base_tone = ""
+        if head is not None and head.get("tone") not in (None, ""):
+            try:
+                base_tone = str(int(head["tone"]))
+            except (TypeError, ValueError):
+                base_tone = ""
+        base_source = (
+            BASE_SOURCE_GEN_FALLBACK
+            if base and not _is_duplicable_head(base)
+            else BASE_SOURCE_MATCHED
+        )
+        player_match = player.get("match") if isinstance(player.get("match"), Mapping) else {}
+        match_score = ""
+        try:
+            if player_match.get("score") is not None:
+                match_score = f"{float(player_match['score']):.4f}"
+        except (TypeError, ValueError):
+            match_score = ""
 
         cosine: float | None = None
         status = ""
@@ -937,11 +1019,26 @@ def check_cohort(
                 status = "OWED"
                 note = "owed: no qa.csv row for this player" if qa is None else "owed: qa.csv row has no cosine"
 
+        # The D33 flags, kept in the same row: a base with no roster tone is named, never guessed
+        # (Q1a), and a generated base says so with its reason (Q4/F6b).
+        notes = [note] if note else []
+        if head is not None and not base_tone:
+            notes.append(f"tone: base head {base} has no roster tone (null), unknown and not inferred")
+        if base_source == BASE_SOURCE_GEN_FALLBACK:
+            reason = player_match.get("gen_fallback") or (
+                f"base {base} is a generated (gen_*) head, not a duplicable LastFirst_<digits> head"
+            )
+            notes.append(f"gen_fallback: {reason}")
+        note = "; ".join(notes)
+
         rows.append({
             "player_id": player_id,
             "name": player.get("name") or "",
             "asset_name": asset,
             "base_asset": base,
+            "base_tone": base_tone,
+            "base_source": base_source,
+            "match_score": match_score,
             "headshot": player.get("headshot") or "",
             "screenshot": screenshot,
             "cosine": "" if cosine is None else f"{cosine:.4f}",
@@ -963,10 +1060,15 @@ def check_cohort(
         "in_game": str(in_game) if in_game else None,
         "qa_source": str(qa_source) if qa_source else None,
         "csv": str(out),
+        "library": str(library_dir),
         "count": len(rows),
         "passed": sum(1 for row in rows if row["status"] == "OK"),
         "failed": sum(1 for row in rows if row["status"] == "FAILED"),
         "owed": [row["name"] for row in rows if row["status"] == "OWED"],
+        "gen_fallback": [
+            row["name"] for row in rows if row["base_source"] == BASE_SOURCE_GEN_FALLBACK
+        ],
+        "tone_unknown": [row["name"] for row in rows if not row["base_tone"] and row["base_asset"]],
         "players": rows,
     }
 
@@ -1254,6 +1356,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     check.add_argument("--qa", help="qa.csv with a cosine column (default <in-game>/qa.csv)")
     check.add_argument("--manifest")
     check.add_argument("--out", help="QA CSV path (default data/facescan/cohorts/<stem>/qa.csv)")
+    check.add_argument("--library", help="base-head library folder for base_tone/base_source "
+                                        "(default data/facescan/base_heads)")
+    check.add_argument("--roster", dest="roster_path",
+                       help="roster snapshot JSON for base-head tones (default data/tuning/seasons/p2e/snapshot.json)")
     check.add_argument("--threshold", type=float, default=COSINE_FLOOR)
 
     install = sub.add_parser("install", help="copy a built mod into the Mod Manager's pack")
@@ -1300,6 +1406,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.cmd == "check":
             summary = check_cohort(args.cohort, in_game=args.in_game, qa_path=args.qa,
                                    manifest_path=args.manifest, out=args.out,
+                                   library=args.library, roster_path=args.roster_path,
                                    threshold=args.threshold)
         elif args.cmd == "preview":
             summary = preview_cohort(args.cohort, out_dir=args.out_dir, views=args.views,

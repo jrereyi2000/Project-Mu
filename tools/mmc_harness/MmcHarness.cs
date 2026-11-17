@@ -1736,6 +1736,13 @@ namespace MuHarness
     {
         static readonly System.Text.RegularExpressions.Regex NameShape =
             new System.Text.RegularExpressions.Regex("^[A-Za-z]+_[0-9]+$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        // The head's letters (`abanikandaIsrael_22741` -> `abanikandaIsrael`) and a folder resource
+        // leaf as letters, an optional _<digits> (the head's own, or an accessory's other number) and
+        // an optional _… suffix. Mirrored by headshots/facescan/base_heads.py `head_leaf_parts`.
+        static readonly System.Text.RegularExpressions.Regex HeadLetters =
+            new System.Text.RegularExpressions.Regex("^([A-Za-z]+)", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        static readonly System.Text.RegularExpressions.Regex HeadLeaf =
+            new System.Text.RegularExpressions.Regex("^([A-Za-z]+)(_[0-9]+)?(_[A-Za-z_][A-Za-z0-9_]*)?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
         static object toolReceiver;
 
@@ -1766,9 +1773,15 @@ namespace MuHarness
             var duplicated = new List<EbxAssetEntry>();
             var oldToNew = new Dictionary<Guid, Guid>();
             var fileMap = new Dictionary<Guid, EbxAssetEntry>();
+            // Every name the folder's own resources start with: the head name, and any accessory
+            // whose own name carries a different number (abanikandaIsrael_22742_…). Each maps to
+            // the new head name for the string rewrite, so a reference to an accessory follows it.
+            var headPrefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { baseName };
             foreach (var entry in srcEbx)
             {
-                var target = dest + "/" + newBase + Suffix(entry.Name, folder, baseName);
+                string prefix;
+                var target = dest + "/" + newBase + Suffix(entry.Name, folder, baseName, out prefix);
+                headPrefixes.Add(prefix);
                 var oldFileGuid = Boot.Am.GetEbx(entry, false).FileGuid;
                 var added = DuplicateEbx(entry, target);
                 map[entry.Name] = added.Name ?? target;
@@ -1784,7 +1797,9 @@ namespace MuHarness
             int resCopied = 0;
             foreach (var entry in srcRes)
             {
-                var target = dest + "/" + newBase + Suffix(entry.Name, folder, baseName);
+                string prefix;
+                var target = dest + "/" + newBase + Suffix(entry.Name, folder, baseName, out prefix);
+                headPrefixes.Add(prefix);
                 if (haveRes.Contains(target)) continue;
                 Console.Error.WriteLine("harness: duplicate-face res " + entry.Name + " -> " + target);
                 DuplicateRes(entry, target);
@@ -1800,7 +1815,8 @@ namespace MuHarness
             foreach (var kv in map) pairs.Add(new KeyValuePair<string, string>(kv.Key, kv.Value));
             pairs.Sort((a, b) => b.Key.Length.CompareTo(a.Key.Length));
             pairs.Add(new KeyValuePair<string, string>(folder, dest));
-            pairs.Add(new KeyValuePair<string, string>(baseName, newBase));
+            foreach (var headName in headPrefixes.OrderByDescending(p => p.Length))
+                pairs.Add(new KeyValuePair<string, string>(headName, newBase));
             var rewriter = new StringReferences(pairs, fileMap);
             foreach (var added in duplicated)
             {
@@ -2032,12 +2048,28 @@ namespace MuHarness
             return folder;
         }
 
-        static string Suffix(string name, string folder, string baseName)
+        /// <summary>
+        /// A folder resource's leaf after the head's letters and number, or a refusal.
+        /// A head folder's resources are named for the head — abanikandaIsrael_22741_color — but
+        /// some heads also hold an accessory whose own name carries a DIFFERENT number:
+        /// abanikandaIsrael_22742_earrings_normal sits in abanikandaIsrael_22741/ and the live build
+        /// refused the whole head for it (tier-t-live-3, M-1838). The rule is therefore the head's
+        /// LETTERS plus an optional _&lt;digits&gt; and an optional _… suffix, never the exact head
+        /// name; a resource named for other letters is still foreign and refused. `prefix` is the
+        /// name the leaf really starts with, so the caller can rewrite that string too.
+        /// </summary>
+        static string Suffix(string name, string folder, string baseName, out string prefix)
         {
             var leaf = name.Substring(folder.Length + 1);
-            if (!leaf.StartsWith(baseName, StringComparison.OrdinalIgnoreCase))
-                throw new HarnessException("asset " + name + " does not start with the head's name " + baseName + "; this head layout is not supported");
-            return leaf.Substring(baseName.Length);
+            var head = HeadLetters.Match(baseName);
+            var parts = HeadLeaf.Match(leaf);
+            if (!head.Success
+                || !parts.Success
+                || !string.Equals(parts.Groups[1].Value, head.Groups[1].Value, StringComparison.OrdinalIgnoreCase))
+                throw new HarnessException("asset " + name + " does not start with the head's name " + baseName
+                    + " or its letters with an adjacent number; this head layout is not supported");
+            prefix = parts.Groups[1].Value + parts.Groups[2].Value;
+            return parts.Groups[3].Value;
         }
     }
 
