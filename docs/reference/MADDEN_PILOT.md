@@ -97,9 +97,9 @@ already landed — builder-27's `*ROSTER*` hub anchor and `GAME_PREGAME_PRIMETIM
 `ACCOUNT_ERROR` and `*MADDEN*` title entries — and this batch adds the title's `SPORTS` reading,
 which takes `2026-11-10_013439`'s first look back to `TITLE_SCREEN`. What is left (013439's two load
 frames, 014233's 21 and 022212's one) is not a menu at all — it is a load — so cataloguing it as a
-screen would be wrong:
-a load frame takes no key, and calling a load the title is how the pilot would start pressing on a
-picture that is still streaming. Those frames get a **signature** instead: `classify()` still
+screen would be wrong: a load frame takes no key, and calling a load the title is how the pilot
+would start pressing on a picture that is still streaming. Those frames get a **signature**
+instead: `classify()` still
 answers `UNKNOWN`, nothing can press on them, and `screens.unknown_signature()` names the frame so
 a stop, `stop.json`, `handback.json` and `result.json` say *what* it was:
 
