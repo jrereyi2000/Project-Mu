@@ -12,6 +12,14 @@ through `_required`. `line_is` exists for a word that also appears inside a long
 receiving kickoff's standalone KICKOFF banner is not the same evidence as "(11:00 Q1) KICKOFF ON
 CHI 35".
 
+An entry may also carry `also`, a list of other measured OCR readings of the same screen; a
+reading supplies only `all`/`any`, and the entry's own `none`/`line_is` stay enforced.
+
+`catalog["unknowns"]` is the other side of classification: frames that are recognised but are
+deliberately not screens (a load, the sim overlay, another window, a blank capture).
+`classify` still answers UNKNOWN for them and `unknown_signature` names them, so a stop says what
+the frame was instead of handing back a bare UNKNOWN.
+
 `extract_clock` reads the scorebug's quarter and game clock off the frame, either on one OCR
 line, on two lines of the same row (quarter left, clock right) or stacked vertically (the
 `HudFranchiseNative` layout, clock above the quarter word). `extract_time_words` reports the raw
@@ -169,26 +177,62 @@ def _required(frame, phrase):
     return any(fnmatch.fnmatchcase(text, pat) for text in texts if text)
 
 
-def matches(frame, spec):
+def _reading(frame, spec):
+    """One `all`/`any` requirement set: every `all` word and at least one `any` word, if any."""
     if not all(_required(frame, w) for w in spec.get("all", [])):
+        return False
+    anys = spec.get("any", [])
+    return not anys or any(_required(frame, w) for w in anys)
+
+
+def matches(frame, spec):
+    """The screen's `none` and `line_is` hold, and its primary or any `also` reading holds.
+
+    An `also` entry is another measured OCR reading of the same screen (TITLE_SCREEN's
+    `SPORTS / PRESS ANY BUTTON` frames, 2026-11-17). It carries only `all`/`any`: the screen's
+    own exclusions and whole-line rules are enforced for every reading, so a reading can only
+    widen what the screen looks like, never what it is.
+    """
+    if any(_required(frame, w) for w in spec.get("none", [])):
         return False
     if not all(frame.line_is(w) for w in spec.get("line_is", [])):
         return False
-    anys = spec.get("any", [])
-    if anys and not any(_required(frame, w) for w in anys):
-        return False
-    return not any(_required(frame, w) for w in spec.get("none", []))
+    return any(_reading(frame, reading) for reading in [spec, *(spec.get("also") or [])])
 
 
 def classify(frame, catalog):
     """The first catalog screen the frame matches, else UNKNOWN. A screen with neither
-    `all` nor `any` words never matches."""
+    `all` nor `any` words and no `also` reading never matches."""
     for name, spec in catalog["screens"].items():
-        if not spec.get("all") and not spec.get("any"):
+        if not spec.get("all") and not spec.get("any") and not spec.get("also"):
             continue
         if matches(frame, spec):
             return name
     return UNKNOWN
+
+
+def unknown_signature(frame, catalog):
+    """`(name, entry)` for the catalogued known-unknown this UNKNOWN frame matches, else `(None, None)`.
+
+    `catalog["unknowns"]` holds the frames that are recognised but are deliberately **not**
+    screens — a load, a sim overlay, another window, a blank capture — so `classify` still answers
+    UNKNOWN for them and nothing can press a key on one. Naming them is what turns a bare
+    `unrecognised screen for 21 looks` into a cause (`MADDEN_LOAD_ART`, `SIM_ADVANCING`, …): the
+    pilot waits the same number of looks, and the stop/hand-back, `tools/madden_failures.py` and
+    the next session all read what the frame actually was.
+
+    An entry is matched with the same `matches()` a screen uses, plus `blank: true` for a frame
+    with no OCR words and no lines at all (checked last, and never against a frame with text).
+    The order of the block is the order of precedence; the first match wins.
+    """
+    for name, entry in (catalog.get("unknowns") or {}).items():
+        if entry.get("blank"):
+            if not frame.words and not any(str(line).strip() for line in frame.lines):
+                return name, entry
+            continue
+        if matches(frame, entry):
+            return name, entry
+    return None, None
 
 
 def _row_run(px, row, x_center, width, bright):

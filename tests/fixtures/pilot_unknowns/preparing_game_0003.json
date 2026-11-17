@@ -1,0 +1,1363 @@
+{
+ "step": 3,
+ "screen": "UNKNOWN",
+ "png": null,
+ "lines": [
+  "Frostbite",
+  "Warning: Read Before laying",
+  "A very small percentag of individuals may experience e ileptic seizures\u2022hen exposed to ertai light patterns r flashing ligh s. Exposure to certain p rns or backgrounds",
+  "a computer",
+  "screen, or while playing video games, may induce an epil ptic seizur\u00d6in these indlviduals. ertaih conditions ma i uce previ sly undetected epileptic symptoms even in persons who have \u2022",
+  "no history of prior seizures or If you, or anyone in your family, have an epileptic condition, consult yourp y cian prior to playing. If you experience any of the following symptoms while",
+  "playing a video or computer game dizziness, altered viSion,ye or muscle twitches, loss awareness, disorientation, any involuntary movement, or convulsions - IMMEDIATELY discontinue",
+  "use and consult your physician before resuming play.",
+  "PREPARING GAME",
+  "COMPLETED",
+  "ELECTRONIC ARTS INC."
+ ],
+ "words": [
+  {
+   "text": "Frostbite",
+   "box": [
+    127,
+    1037,
+    66,
+    13
+   ],
+   "line": 0
+  },
+  {
+   "text": "Warning:",
+   "box": [
+    211,
+    945,
+    67,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "Read",
+   "box": [
+    284,
+    944,
+    38,
+    14
+   ],
+   "line": 1
+  },
+  {
+   "text": "Before",
+   "box": [
+    328,
+    944,
+    50,
+    13
+   ],
+   "line": 1
+  },
+  {
+   "text": "laying",
+   "box": [
+    395,
+    945,
+    44,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "A",
+   "box": [
+    211,
+    964,
+    12,
+    12
+   ],
+   "line": 2
+  },
+  {
+   "text": "very",
+   "box": [
+    227,
+    967,
+    34,
+    13
+   ],
+   "line": 2
+  },
+  {
+   "text": "small",
+   "box": [
+    265,
+    964,
+    39,
+    12
+   ],
+   "line": 2
+  },
+  {
+   "text": "percentag",
+   "box": [
+    310,
+    964,
+    88,
+    17
+   ],
+   "line": 2
+  },
+  {
+   "text": "of",
+   "box": [
+    404,
+    963,
+    14,
+    13
+   ],
+   "line": 2
+  },
+  {
+   "text": "individuals",
+   "box": [
+    423,
+    964,
+    81,
+    12
+   ],
+   "line": 2
+  },
+  {
+   "text": "may",
+   "box": [
+    509,
+    967,
+    32,
+    13
+   ],
+   "line": 2
+  },
+  {
+   "text": "experience",
+   "box": [
+    546,
+    964,
+    85,
+    15
+   ],
+   "line": 2
+  },
+  {
+   "text": "e",
+   "box": [
+    636,
+    967,
+    8,
+    9
+   ],
+   "line": 2
+  },
+  {
+   "text": "ileptic",
+   "box": [
+    656,
+    963,
+    45,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "seizures\u2022hen",
+   "box": [
+    706,
+    959,
+    110,
+    18
+   ],
+   "line": 2
+  },
+  {
+   "text": "exposed",
+   "box": [
+    821,
+    964,
+    65,
+    15
+   ],
+   "line": 2
+  },
+  {
+   "text": "to",
+   "box": [
+    891,
+    964,
+    15,
+    12
+   ],
+   "line": 2
+  },
+  {
+   "text": "ertai",
+   "box": [
+    921,
+    963,
+    33,
+    13
+   ],
+   "line": 2
+  },
+  {
+   "text": "light",
+   "box": [
+    970,
+    964,
+    32,
+    15
+   ],
+   "line": 2
+  },
+  {
+   "text": "patterns",
+   "box": [
+    1007,
+    964,
+    63,
+    15
+   ],
+   "line": 2
+  },
+  {
+   "text": "r",
+   "box": [
+    1086,
+    967,
+    5,
+    9
+   ],
+   "line": 2
+  },
+  {
+   "text": "flashing",
+   "box": [
+    1096,
+    963,
+    59,
+    17
+   ],
+   "line": 2
+  },
+  {
+   "text": "ligh",
+   "box": [
+    1161,
+    964,
+    26,
+    15
+   ],
+   "line": 2
+  },
+  {
+   "text": "s.",
+   "box": [
+    1194,
+    967,
+    11,
+    9
+   ],
+   "line": 2
+  },
+  {
+   "text": "Exposure",
+   "box": [
+    1211,
+    964,
+    72,
+    15
+   ],
+   "line": 2
+  },
+  {
+   "text": "to",
+   "box": [
+    1288,
+    964,
+    15,
+    12
+   ],
+   "line": 2
+  },
+  {
+   "text": "certain",
+   "box": [
+    1308,
+    964,
+    53,
+    12
+   ],
+   "line": 2
+  },
+  {
+   "text": "p",
+   "box": [
+    1366,
+    967,
+    9,
+    12
+   ],
+   "line": 2
+  },
+  {
+   "text": "rns",
+   "box": [
+    1406,
+    967,
+    24,
+    9
+   ],
+   "line": 2
+  },
+  {
+   "text": "or",
+   "box": [
+    1435,
+    967,
+    16,
+    9
+   ],
+   "line": 2
+  },
+  {
+   "text": "backgrounds",
+   "box": [
+    1456,
+    963,
+    100,
+    17
+   ],
+   "line": 2
+  },
+  {
+   "text": "a",
+   "box": [
+    1585,
+    966,
+    8,
+    10
+   ],
+   "line": 3
+  },
+  {
+   "text": "computer",
+   "box": [
+    1598,
+    964,
+    76,
+    15
+   ],
+   "line": 3
+  },
+  {
+   "text": "screen,",
+   "box": [
+    211,
+    986,
+    56,
+    11
+   ],
+   "line": 4
+  },
+  {
+   "text": "or",
+   "box": [
+    273,
+    986,
+    16,
+    10
+   ],
+   "line": 4
+  },
+  {
+   "text": "while",
+   "box": [
+    293,
+    982,
+    40,
+    14
+   ],
+   "line": 4
+  },
+  {
+   "text": "playing",
+   "box": [
+    339,
+    983,
+    53,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "video",
+   "box": [
+    398,
+    983,
+    41,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "games,",
+   "box": [
+    444,
+    986,
+    56,
+    13
+   ],
+   "line": 4
+  },
+  {
+   "text": "may",
+   "box": [
+    505,
+    986,
+    32,
+    13
+   ],
+   "line": 4
+  },
+  {
+   "text": "induce",
+   "box": [
+    542,
+    983,
+    51,
+    13
+   ],
+   "line": 4
+  },
+  {
+   "text": "an",
+   "box": [
+    598,
+    986,
+    18,
+    9
+   ],
+   "line": 4
+  },
+  {
+   "text": "epil",
+   "box": [
+    621,
+    983,
+    26,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "ptic",
+   "box": [
+    659,
+    983,
+    27,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "seizur\u00d6in",
+   "box": [
+    691,
+    980,
+    73,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "these",
+   "box": [
+    769,
+    983,
+    43,
+    12
+   ],
+   "line": 4
+  },
+  {
+   "text": "indlviduals.",
+   "box": [
+    817,
+    983,
+    84,
+    13
+   ],
+   "line": 4
+  },
+  {
+   "text": "ertaih",
+   "box": [
+    919,
+    980,
+    43,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "conditions",
+   "box": [
+    968,
+    982,
+    79,
+    14
+   ],
+   "line": 4
+  },
+  {
+   "text": "ma",
+   "box": [
+    1053,
+    986,
+    22,
+    9
+   ],
+   "line": 4
+  },
+  {
+   "text": "i",
+   "box": [
+    1089,
+    982,
+    3,
+    13
+   ],
+   "line": 4
+  },
+  {
+   "text": "uce",
+   "box": [
+    1113,
+    984,
+    27,
+    12
+   ],
+   "line": 4
+  },
+  {
+   "text": "previ",
+   "box": [
+    1146,
+    983,
+    37,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "sly",
+   "box": [
+    1203,
+    982,
+    21,
+    17
+   ],
+   "line": 4
+  },
+  {
+   "text": "undetected",
+   "box": [
+    1229,
+    983,
+    88,
+    13
+   ],
+   "line": 4
+  },
+  {
+   "text": "epileptic",
+   "box": [
+    1322,
+    983,
+    66,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "symptoms",
+   "box": [
+    1392,
+    983,
+    81,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "even",
+   "box": [
+    1478,
+    986,
+    36,
+    10
+   ],
+   "line": 4
+  },
+  {
+   "text": "in",
+   "box": [
+    1520,
+    982,
+    11,
+    13
+   ],
+   "line": 4
+  },
+  {
+   "text": "persons",
+   "box": [
+    1537,
+    986,
+    62,
+    12
+   ],
+   "line": 4
+  },
+  {
+   "text": "who",
+   "box": [
+    1603,
+    983,
+    33,
+    13
+   ],
+   "line": 4
+  },
+  {
+   "text": "have",
+   "box": [
+    1642,
+    983,
+    35,
+    12
+   ],
+   "line": 4
+  },
+  {
+   "text": "\u2022",
+   "box": [
+    1685,
+    988,
+    3,
+    2
+   ],
+   "line": 4
+  },
+  {
+   "text": "no",
+   "box": [
+    212,
+    1005,
+    18,
+    10
+   ],
+   "line": 5
+  },
+  {
+   "text": "history",
+   "box": [
+    236,
+    1001,
+    52,
+    17
+   ],
+   "line": 5
+  },
+  {
+   "text": "of",
+   "box": [
+    292,
+    1001,
+    16,
+    14
+   ],
+   "line": 5
+  },
+  {
+   "text": "prior",
+   "box": [
+    312,
+    1002,
+    36,
+    15
+   ],
+   "line": 5
+  },
+  {
+   "text": "seizures",
+   "box": [
+    353,
+    1002,
+    64,
+    13
+   ],
+   "line": 5
+  },
+  {
+   "text": "or",
+   "box": [
+    422,
+    1005,
+    15,
+    10
+   ],
+   "line": 5
+  },
+  {
+   "text": "If",
+   "box": [
+    515,
+    1001,
+    9,
+    13
+   ],
+   "line": 5
+  },
+  {
+   "text": "you,",
+   "box": [
+    528,
+    1005,
+    31,
+    13
+   ],
+   "line": 5
+  },
+  {
+   "text": "or",
+   "box": [
+    565,
+    1005,
+    16,
+    10
+   ],
+   "line": 5
+  },
+  {
+   "text": "anyone",
+   "box": [
+    586,
+    1005,
+    55,
+    12
+   ],
+   "line": 5
+  },
+  {
+   "text": "in",
+   "box": [
+    647,
+    1002,
+    11,
+    12
+   ],
+   "line": 5
+  },
+  {
+   "text": "your",
+   "box": [
+    663,
+    1005,
+    35,
+    12
+   ],
+   "line": 5
+  },
+  {
+   "text": "family,",
+   "box": [
+    702,
+    1002,
+    48,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "have",
+   "box": [
+    756,
+    1002,
+    36,
+    13
+   ],
+   "line": 5
+  },
+  {
+   "text": "an",
+   "box": [
+    797,
+    1005,
+    17,
+    9
+   ],
+   "line": 5
+  },
+  {
+   "text": "epileptic",
+   "box": [
+    820,
+    1001,
+    65,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "condition,",
+   "box": [
+    890,
+    1001,
+    75,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "consult",
+   "box": [
+    970,
+    1002,
+    57,
+    12
+   ],
+   "line": 5
+  },
+  {
+   "text": "yourp",
+   "box": [
+    1031,
+    1005,
+    48,
+    13
+   ],
+   "line": 5
+  },
+  {
+   "text": "y",
+   "box": [
+    1090,
+    1005,
+    8,
+    12
+   ],
+   "line": 5
+  },
+  {
+   "text": "cian",
+   "box": [
+    1111,
+    1002,
+    31,
+    13
+   ],
+   "line": 5
+  },
+  {
+   "text": "prior",
+   "box": [
+    1147,
+    1002,
+    36,
+    15
+   ],
+   "line": 5
+  },
+  {
+   "text": "to",
+   "box": [
+    1188,
+    1003,
+    15,
+    12
+   ],
+   "line": 5
+  },
+  {
+   "text": "playing.",
+   "box": [
+    1208,
+    1001,
+    58,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "If",
+   "box": [
+    1272,
+    1001,
+    9,
+    13
+   ],
+   "line": 5
+  },
+  {
+   "text": "you",
+   "box": [
+    1285,
+    1004,
+    27,
+    13
+   ],
+   "line": 5
+  },
+  {
+   "text": "experience",
+   "box": [
+    1318,
+    1002,
+    85,
+    15
+   ],
+   "line": 5
+  },
+  {
+   "text": "any",
+   "box": [
+    1408,
+    1004,
+    27,
+    14
+   ],
+   "line": 5
+  },
+  {
+   "text": "of",
+   "box": [
+    1440,
+    1001,
+    14,
+    13
+   ],
+   "line": 5
+  },
+  {
+   "text": "the",
+   "box": [
+    1459,
+    1001,
+    24,
+    13
+   ],
+   "line": 5
+  },
+  {
+   "text": "following",
+   "box": [
+    1488,
+    1001,
+    69,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "symptoms",
+   "box": [
+    1563,
+    1002,
+    80,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "while",
+   "box": [
+    1647,
+    1001,
+    41,
+    14
+   ],
+   "line": 5
+  },
+  {
+   "text": "playing",
+   "box": [
+    212,
+    1021,
+    54,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "a",
+   "box": [
+    271,
+    1024,
+    8,
+    10
+   ],
+   "line": 6
+  },
+  {
+   "text": "video",
+   "box": [
+    284,
+    1020,
+    42,
+    14
+   ],
+   "line": 6
+  },
+  {
+   "text": "or",
+   "box": [
+    331,
+    1024,
+    16,
+    10
+   ],
+   "line": 6
+  },
+  {
+   "text": "computer",
+   "box": [
+    351,
+    1021,
+    76,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "game",
+   "box": [
+    431,
+    1024,
+    43,
+    12
+   ],
+   "line": 6
+  },
+  {
+   "text": "dizziness,",
+   "box": [
+    496,
+    1020,
+    73,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "altered",
+   "box": [
+    575,
+    1021,
+    53,
+    13
+   ],
+   "line": 6
+  },
+  {
+   "text": "viSion,ye",
+   "box": [
+    633,
+    1020,
+    80,
+    22
+   ],
+   "line": 6
+  },
+  {
+   "text": "or",
+   "box": [
+    718,
+    1024,
+    16,
+    10
+   ],
+   "line": 6
+  },
+  {
+   "text": "muscle",
+   "box": [
+    739,
+    1021,
+    54,
+    13
+   ],
+   "line": 6
+  },
+  {
+   "text": "twitches,",
+   "box": [
+    798,
+    1020,
+    69,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "loss",
+   "box": [
+    873,
+    1021,
+    29,
+    13
+   ],
+   "line": 6
+  },
+  {
+   "text": "awareness,",
+   "box": [
+    927,
+    1024,
+    87,
+    12
+   ],
+   "line": 6
+  },
+  {
+   "text": "disorientation,",
+   "box": [
+    1020,
+    1020,
+    109,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "any",
+   "box": [
+    1134,
+    1024,
+    27,
+    13
+   ],
+   "line": 6
+  },
+  {
+   "text": "involuntary",
+   "box": [
+    1166,
+    1020,
+    85,
+    17
+   ],
+   "line": 6
+  },
+  {
+   "text": "movement,",
+   "box": [
+    1256,
+    1021,
+    85,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "or",
+   "box": [
+    1346,
+    1024,
+    16,
+    10
+   ],
+   "line": 6
+  },
+  {
+   "text": "convulsions",
+   "box": [
+    1367,
+    1020,
+    91,
+    14
+   ],
+   "line": 6
+  },
+  {
+   "text": "-",
+   "box": [
+    1463,
+    1027,
+    5,
+    2
+   ],
+   "line": 6
+  },
+  {
+   "text": "IMMEDIATELY",
+   "box": [
+    1473,
+    1021,
+    108,
+    12
+   ],
+   "line": 6
+  },
+  {
+   "text": "discontinue",
+   "box": [
+    1586,
+    1020,
+    89,
+    14
+   ],
+   "line": 6
+  },
+  {
+   "text": "use",
+   "box": [
+    212,
+    1043,
+    26,
+    9
+   ],
+   "line": 7
+  },
+  {
+   "text": "and",
+   "box": [
+    243,
+    1040,
+    28,
+    12
+   ],
+   "line": 7
+  },
+  {
+   "text": "consult",
+   "box": [
+    277,
+    1040,
+    56,
+    13
+   ],
+   "line": 7
+  },
+  {
+   "text": "your",
+   "box": [
+    337,
+    1043,
+    35,
+    13
+   ],
+   "line": 7
+  },
+  {
+   "text": "physician",
+   "box": [
+    377,
+    1040,
+    71,
+    16
+   ],
+   "line": 7
+  },
+  {
+   "text": "before",
+   "box": [
+    454,
+    1039,
+    49,
+    13
+   ],
+   "line": 7
+  },
+  {
+   "text": "resuming",
+   "box": [
+    509,
+    1040,
+    71,
+    16
+   ],
+   "line": 7
+  },
+  {
+   "text": "play.",
+   "box": [
+    585,
+    1040,
+    34,
+    16
+   ],
+   "line": 7
+  },
+  {
+   "text": "PREPARING",
+   "box": [
+    1741,
+    950,
+    77,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "GAME",
+   "box": [
+    1823,
+    950,
+    39,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "COMPLETED",
+   "box": [
+    1770,
+    974,
+    62,
+    12
+   ],
+   "line": 9
+  },
+  {
+   "text": "ELECTRONIC",
+   "box": [
+    1756,
+    1026,
+    75,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "ARTS",
+   "box": [
+    1834,
+    1026,
+    32,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "INC.",
+   "box": [
+    1870,
+    1026,
+    24,
+    17
+   ],
+   "line": 10
+  }
+ ],
+ "hash": "000001ffffff3f00",
+ "loaded_franchise": null,
+ "source": "data/pilot_runs/2026-11-13_150621_launch/steps/0003_UNKNOWN.png"
+}

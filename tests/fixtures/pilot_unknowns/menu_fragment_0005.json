@@ -1,0 +1,22 @@
+{
+ "step": 5,
+ "screen": "UNKNOWN",
+ "png": null,
+ "lines": [
+  "BACK"
+ ],
+ "words": [
+  {
+   "text": "BACK",
+   "box": [
+    105,
+    1280,
+    36,
+    18
+   ],
+   "line": 0
+  }
+ ],
+ "loaded_franchise": "TUNE-P2G",
+ "source": "data/pilot_runs/2026-11-10_175542_quit/steps/0005_UNKNOWN.png"
+}

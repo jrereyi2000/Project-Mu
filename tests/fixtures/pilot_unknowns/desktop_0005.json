@@ -1,0 +1,156 @@
+{
+ "step": 5,
+ "screen": "UNKNOWN",
+ "png": null,
+ "lines": [
+  "Claude",
+  "Next board task",
+  "Next board ta",
+  "The season is",
+  "fix. It should n"
+ ],
+ "words": [
+  {
+   "text": "Claude",
+   "box": [
+    2040,
+    1082,
+    55,
+    13
+   ],
+   "line": 0
+  },
+  {
+   "text": "Next",
+   "box": [
+    2004,
+    1139,
+    37,
+    13
+   ],
+   "line": 1
+  },
+  {
+   "text": "board",
+   "box": [
+    2047,
+    1139,
+    46,
+    13
+   ],
+   "line": 1
+  },
+  {
+   "text": "task",
+   "box": [
+    2099,
+    1139,
+    33,
+    13
+   ],
+   "line": 1
+  },
+  {
+   "text": "Next",
+   "box": [
+    2005,
+    1195,
+    41,
+    15
+   ],
+   "line": 2
+  },
+  {
+   "text": "board",
+   "box": [
+    2054,
+    1194,
+    52,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "ta",
+   "box": [
+    2113,
+    1196,
+    17,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "The",
+   "box": [
+    2003,
+    1222,
+    34,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "season",
+   "box": [
+    2043,
+    1227,
+    62,
+    11
+   ],
+   "line": 3
+  },
+  {
+   "text": "is",
+   "box": [
+    2113,
+    1221,
+    13,
+    17
+   ],
+   "line": 3
+  },
+  {
+   "text": "fix.",
+   "box": [
+    2003,
+    1249,
+    25,
+    17
+   ],
+   "line": 4
+  },
+  {
+   "text": "It",
+   "box": [
+    2036,
+    1251,
+    11,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "should",
+   "box": [
+    2054,
+    1250,
+    60,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "n",
+   "box": [
+    2123,
+    1255,
+    9,
+    11
+   ],
+   "line": 4
+  }
+ ],
+ "loaded_franchise": "TUNE-P2G",
+ "source": "data/pilot_runs/2026-11-10_165906_quit/steps/0005_UNKNOWN.png"
+}

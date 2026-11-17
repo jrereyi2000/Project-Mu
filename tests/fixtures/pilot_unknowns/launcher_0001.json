@@ -1,0 +1,238 @@
+{
+ "step": 1,
+ "screen": "UNKNOWN",
+ "png": "launcher_0001.png",
+ "lines": [
+  "C:\\Program Files\\EA Games\\N",
+  "Handling LCUs...",
+  "Done .",
+  "Launching game now...",
+  "This window will stay open until you close the game.",
+  "o",
+  "x"
+ ],
+ "words": [
+  {
+   "text": "C:\\Program",
+   "box": [
+    67,
+    31,
+    94,
+    17
+   ],
+   "line": 0
+  },
+  {
+   "text": "Files\\EA",
+   "box": [
+    168,
+    30,
+    64,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "Games\\N",
+   "box": [
+    238,
+    31,
+    74,
+    15
+   ],
+   "line": 0
+  },
+  {
+   "text": "Handling",
+   "box": [
+    13,
+    77,
+    109,
+    23
+   ],
+   "line": 1
+  },
+  {
+   "text": "LCUs...",
+   "box": [
+    139,
+    78,
+    92,
+    17
+   ],
+   "line": 1
+  },
+  {
+   "text": "Done",
+   "box": [
+    13,
+    106,
+    54,
+    17
+   ],
+   "line": 2
+  },
+  {
+   "text": ".",
+   "box": [
+    73,
+    119,
+    4,
+    4
+   ],
+   "line": 2
+  },
+  {
+   "text": "Launching",
+   "box": [
+    13,
+    133,
+    123,
+    23
+   ],
+   "line": 3
+  },
+  {
+   "text": "game",
+   "box": [
+    153,
+    139,
+    54,
+    17
+   ],
+   "line": 3
+  },
+  {
+   "text": "now...",
+   "box": [
+    224,
+    139,
+    77,
+    12
+   ],
+   "line": 3
+  },
+  {
+   "text": "This",
+   "box": [
+    13,
+    161,
+    54,
+    18
+   ],
+   "line": 4
+  },
+  {
+   "text": "window",
+   "box": [
+    83,
+    161,
+    83,
+    18
+   ],
+   "line": 4
+  },
+  {
+   "text": "will",
+   "box": [
+    181,
+    161,
+    54,
+    18
+   ],
+   "line": 4
+  },
+  {
+   "text": "stay",
+   "box": [
+    252,
+    163,
+    53,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "open",
+   "box": [
+    321,
+    167,
+    53,
+    17
+   ],
+   "line": 4
+  },
+  {
+   "text": "until",
+   "box": [
+    391,
+    161,
+    68,
+    18
+   ],
+   "line": 4
+  },
+  {
+   "text": "you",
+   "box": [
+    474,
+    167,
+    42,
+    17
+   ],
+   "line": 4
+  },
+  {
+   "text": "close",
+   "box": [
+    531,
+    161,
+    68,
+    18
+   ],
+   "line": 4
+  },
+  {
+   "text": "the",
+   "box": [
+    614,
+    161,
+    41,
+    18
+   ],
+   "line": 4
+  },
+  {
+   "text": "game.",
+   "box": [
+    671,
+    167,
+    64,
+    17
+   ],
+   "line": 4
+  },
+  {
+   "text": "o",
+   "box": [
+    1619,
+    24,
+    15,
+    15
+   ],
+   "line": 5
+  },
+  {
+   "text": "x",
+   "box": [
+    1688,
+    24,
+    15,
+    15
+   ],
+   "line": 6
+  }
+ ],
+ "loaded_franchise": null,
+ "source": "data/pilot_runs/2026-11-11_pilot-menu_capture/steps/0001_UNKNOWN.png"
+}

@@ -1,0 +1,124 @@
+{
+ "step": 23,
+ "screen": "UNKNOWN",
+ "png": null,
+ "lines": [
+  "EASPORTS",
+  "Simulating 2026 Regular Season Week 1",
+  "ADVANCING TO NEXT WEEK"
+ ],
+ "words": [
+  {
+   "text": "EASPORTS",
+   "box": [
+    8,
+    128,
+    155,
+    27
+   ],
+   "line": 0
+  },
+  {
+   "text": "Simulating",
+   "box": [
+    200,
+    1044,
+    117,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "2026",
+   "box": [
+    326,
+    1044,
+    53,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "Regular",
+   "box": [
+    388,
+    1044,
+    86,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "Season",
+   "box": [
+    480,
+    1044,
+    80,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "Week",
+   "box": [
+    568,
+    1044,
+    62,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "1",
+   "box": [
+    636,
+    1044,
+    6,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "ADVANCING",
+   "box": [
+    199,
+    1071,
+    187,
+    43
+   ],
+   "line": 2
+  },
+  {
+   "text": "TO",
+   "box": [
+    396,
+    1071,
+    40,
+    43
+   ],
+   "line": 2
+  },
+  {
+   "text": "NEXT",
+   "box": [
+    448,
+    1072,
+    78,
+    42
+   ],
+   "line": 2
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    535,
+    1072,
+    92,
+    42
+   ],
+   "line": 2
+  }
+ ],
+ "loaded_franchise": "TUNE-P2A",
+ "source": "data/pilot_runs/2026-11-10_022212_sim-season/steps/0023_UNKNOWN.png"
+}

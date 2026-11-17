@@ -25,7 +25,8 @@ import time
 from collections import deque
 from pathlib import Path
 
-from tools.madden_pilot.screens import UNKNOWN, Frame, border_highlight, classify, label_match, norm
+from tools.madden_pilot.screens import (UNKNOWN, Frame, border_highlight, classify, label_match, norm,
+                                        unknown_signature)
 from tools.madden_pilot import sim, win
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -637,10 +638,29 @@ class Pilot:
         `safety=True` marks a refusal that is not an observation stop — a policy said no and the
         run must not carry on as if a screen was merely hard to pass. A batch run (`--auto`)
         treats it exactly like `Forbidden`: a stop, never a hand-back (M-1349 MED-1).
+
+        A stop while the last frame is UNKNOWN names the frame's catalogued known-unknown
+        signature, if it has one (`screens.unknown_signature`): the reason gains
+        `[MADDEN_LOAD_ART: the MADDEN/EA SPORTS load art with no prompt; …]`, and stop.json also
+        carries `unknown_signature` and `unknown_reason` as fields. Every artefact that copies
+        the reason (`handback.json`'s, `result.json`'s) therefore names it too. Nothing else
+        changes — the look budget is the same, and a signature never authorizes a key (it is not
+        a screen). The 2026-11-17 corpus replay is why: the twelve `unrecognised screen for 21
+        looks` runs spent their budget on loads and overlays, and every one of them handed back a
+        bare UNKNOWN that told the next session nothing.
         """
+        signature = None
+        if self.screen == UNKNOWN:
+            name, entry = unknown_signature(self.frame, self.catalog)
+            if name:
+                signature = (name, entry)
+                reason = f"{reason} [{name}: {entry.get('reason') or 'a known-unknown frame'}]"
         info = {"kind": kind.kind, "reason": reason, "screen": self.screen, "last_known": self.last_known,
                 "step": self.step, "screenshot": self.last_png, "loaded_franchise": self.loaded_franchise,
                 "time": datetime.datetime.now().isoformat(timespec="seconds")}
+        if signature:
+            info["unknown_signature"] = signature[0]
+            info["unknown_reason"] = signature[1].get("reason")
         if safety:
             info["safety"] = True
         (self.run_dir / "stop.json").write_text(json.dumps(info, indent=1))

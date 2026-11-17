@@ -341,13 +341,21 @@ def test_parse_layout():
 
 # --------------------------------------------------------------------------- labels
 def test_build_labels_maps_catalog_screens_and_presentation(tmp_path):
+    """A catalog screen's own `selected` row is read from the frame and labelled.
+
+    The frame is synthetic, so it has to draw a selection the reader accepts: `border_highlight`
+    needs **both** border runs of an outline to span the label (one run on one side only is a
+    neighbour's rule and reads nothing — audit-h4's containment rule), so the drawn outline is one
+    white line above the label and one below it, both spanning it, as Madden draws a row."""
     from PIL import ImageDraw
 
     steps = tmp_path / "runs" / "2026-11-11_1200_test" / "steps"
     steps.mkdir(parents=True)
     frame = steps / "0007_HUB_GAMEDAY.png"
     image = Image.new("RGB", (200, 120), (20, 20, 30))
-    ImageDraw.Draw(image).rectangle([20, 60, 180, 62], fill=(255, 255, 255))
+    draw = ImageDraw.Draw(image)
+    draw.rectangle([20, 60, 180, 62], fill=(255, 255, 255))      # the outline's top run
+    draw.rectangle([20, 80, 180, 82], fill=(255, 255, 255))      # ... and its bottom run
     image.save(frame)
     frame.with_suffix(".json").write_text(json.dumps({"words": [
         {"text": "ADVANCE WEEK", "box": [20, 63, 160, 15], "line": 0},

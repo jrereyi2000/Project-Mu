@@ -1,0 +1,53 @@
+{
+ "step": 1,
+ "screen": "TITLE_SCREEN",
+ "png": "title_sports_0001.png",
+ "lines": [
+  "SPORTS",
+  "PRESS ANY BUTTON"
+ ],
+ "words": [
+  {
+   "text": "SPORTS",
+   "box": [
+    416,
+    690,
+    114,
+    23
+   ],
+   "line": 0
+  },
+  {
+   "text": "PRESS",
+   "box": [
+    726,
+    801,
+    54,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "ANY",
+   "box": [
+    784,
+    801,
+    35,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "BUTTON",
+   "box": [
+    824,
+    801,
+    67,
+    20
+   ],
+   "line": 1
+  }
+ ],
+ "loaded_franchise": null,
+ "source": "data/pilot_runs/2026-11-10_013439_sim-season/steps/0001_TITLE_SCREEN.png"
+}

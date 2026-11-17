@@ -1,0 +1,134 @@
+{
+ "step": 27,
+ "screen": "UNKNOWN",
+ "png": null,
+ "lines": [
+  "BANK OF AMERICA 4%;- STADIUM",
+  "BANK OF AMERICA STADIUM@",
+  "CHARLOTTE, NORTH CAROLINA"
+ ],
+ "words": [
+  {
+   "text": "BANK",
+   "box": [
+    841,
+    627,
+    43,
+    10
+   ],
+   "line": 0
+  },
+  {
+   "text": "OF",
+   "box": [
+    890,
+    627,
+    20,
+    10
+   ],
+   "line": 0
+  },
+  {
+   "text": "AMERICA",
+   "box": [
+    915,
+    627,
+    75,
+    10
+   ],
+   "line": 0
+  },
+  {
+   "text": "4%;-",
+   "box": [
+    994,
+    620,
+    34,
+    18
+   ],
+   "line": 0
+  },
+  {
+   "text": "STADIUM",
+   "box": [
+    1034,
+    627,
+    75,
+    11
+   ],
+   "line": 0
+  },
+  {
+   "text": "BANK",
+   "box": [
+    807,
+    855,
+    54,
+    28
+   ],
+   "line": 1
+  },
+  {
+   "text": "OF",
+   "box": [
+    868,
+    855,
+    23,
+    28
+   ],
+   "line": 1
+  },
+  {
+   "text": "AMERICA",
+   "box": [
+    897,
+    855,
+    92,
+    28
+   ],
+   "line": 1
+  },
+  {
+   "text": "STADIUM@",
+   "box": [
+    996,
+    854,
+    116,
+    29
+   ],
+   "line": 1
+  },
+  {
+   "text": "CHARLOTTE,",
+   "box": [
+    841,
+    888,
+    95,
+    26
+   ],
+   "line": 2
+  },
+  {
+   "text": "NORTH",
+   "box": [
+    942,
+    888,
+    53,
+    22
+   ],
+   "line": 2
+  },
+  {
+   "text": "CAROLINA",
+   "box": [
+    1001,
+    888,
+    79,
+    22
+   ],
+   "line": 2
+  }
+ ],
+ "loaded_franchise": "TUNE-BOOT26",
+ "source": "data/pilot_runs/2026-11-12_234514_boot-game/steps/0027_UNKNOWN.png"
+}

@@ -1,0 +1,242 @@
+{
+ "step": 1,
+ "screen": "PRACTICE_TYPE",
+ "png": null,
+ "lines": [
+  "D. BROWN",
+  "BACK",
+  "J. HORN",
+  "D. LLOYD",
+  "D. BROWN",
+  "PRACTICE TYPE",
+  "Please select practice type.",
+  "NORMAL",
+  "OFFENSE ONLY",
+  "KICK OFF",
+  "HORN LLOYD"
+ ],
+ "words": [
+  {
+   "text": "D.",
+   "box": [
+    142,
+    44,
+    12,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "BROWN",
+   "box": [
+    159,
+    44,
+    48,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "BACK",
+   "box": [
+    203,
+    1055,
+    32,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "J.",
+   "box": [
+    266,
+    44,
+    9,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "HORN",
+   "box": [
+    280,
+    44,
+    35,
+    16
+   ],
+   "line": 2
+  },
+  {
+   "text": "D.",
+   "box": [
+    375,
+    44,
+    12,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "LLOYD",
+   "box": [
+    392,
+    44,
+    38,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "D.",
+   "box": [
+    1405,
+    44,
+    12,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "BROWN",
+   "box": [
+    1422,
+    44,
+    48,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    835,
+    657,
+    160,
+    41
+   ],
+   "line": 5
+  },
+  {
+   "text": "TYPE",
+   "box": [
+    1003,
+    658,
+    82,
+    39
+   ],
+   "line": 5
+  },
+  {
+   "text": "Please",
+   "box": [
+    817,
+    727,
+    68,
+    17
+   ],
+   "line": 6
+  },
+  {
+   "text": "select",
+   "box": [
+    891,
+    727,
+    63,
+    17
+   ],
+   "line": 6
+  },
+  {
+   "text": "practice",
+   "box": [
+    961,
+    727,
+    84,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "type.",
+   "box": [
+    1052,
+    728,
+    51,
+    20
+   ],
+   "line": 6
+  },
+  {
+   "text": "NORMAL",
+   "box": [
+    924,
+    814,
+    73,
+    20
+   ],
+   "line": 7
+  },
+  {
+   "text": "OFFENSE",
+   "box": [
+    906,
+    869,
+    67,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "ONLY",
+   "box": [
+    977,
+    869,
+    37,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "KICK",
+   "box": [
+    927,
+    925,
+    35,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "OFF",
+   "box": [
+    966,
+    925,
+    28,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "HORN",
+   "box": [
+    1543,
+    44,
+    35,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "LLOYD",
+   "box": [
+    1655,
+    44,
+    38,
+    16
+   ],
+   "line": 10
+  }
+ ],
+ "loaded_franchise": "TUNE-P2E",
+ "source": "data/pilot_runs/2026-11-10_143053_quit/steps/0001_PRACTICE_TYPE.png"
+}

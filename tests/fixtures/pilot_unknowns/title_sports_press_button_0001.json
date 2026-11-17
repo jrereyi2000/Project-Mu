@@ -1,0 +1,43 @@
+{
+ "step": 1,
+ "screen": "TITLE_SCREEN",
+ "png": null,
+ "lines": [
+  "SPORTS",
+  "PRESS BUTTON"
+ ],
+ "words": [
+  {
+   "text": "SPORTS",
+   "box": [
+    416,
+    690,
+    114,
+    23
+   ],
+   "line": 0
+  },
+  {
+   "text": "PRESS",
+   "box": [
+    726,
+    801,
+    54,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "BUTTON",
+   "box": [
+    824,
+    801,
+    68,
+    20
+   ],
+   "line": 1
+  }
+ ],
+ "loaded_franchise": null,
+ "source": "data/pilot_runs/2026-11-10_013418_sim-season/steps/0001_TITLE_SCREEN.png"
+}

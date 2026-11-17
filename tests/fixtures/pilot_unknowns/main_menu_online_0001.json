@@ -1,0 +1,435 @@
+{
+ "step": 1,
+ "screen": "UNKNOWN",
+ "png": null,
+ "lines": [
+  "SPORTS",
+  "SELECT",
+  "LEVEL",
+  "Max. Level Reached",
+  "TEAM PASS",
+  "COMPETITIVE",
+  "RANKED PLAY AFRIEND",
+  "ONLINE H2H",
+  "Climb the rankings and go head-to-head against players in an online match,",
+  "or invite others with Play a Friend and play together.",
+  "ONLINE",
+  "HELP",
+  "EXIT",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "SPORTS",
+   "box": [
+    52,
+    54,
+    35,
+    7
+   ],
+   "line": 0
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "LEVEL",
+   "box": [
+    165,
+    47,
+    49,
+    14
+   ],
+   "line": 2
+  },
+  {
+   "text": "Max.",
+   "box": [
+    318,
+    142,
+    39,
+    15
+   ],
+   "line": 3
+  },
+  {
+   "text": "Level",
+   "box": [
+    364,
+    142,
+    45,
+    15
+   ],
+   "line": 3
+  },
+  {
+   "text": "Reached",
+   "box": [
+    416,
+    142,
+    78,
+    15
+   ],
+   "line": 3
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    187,
+    184,
+    53,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "PASS",
+   "box": [
+    247,
+    184,
+    51,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "COMPETITIVE",
+   "box": [
+    144,
+    443,
+    86,
+    16
+   ],
+   "line": 5
+  },
+  {
+   "text": "RANKED",
+   "box": [
+    265,
+    443,
+    48,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "PLAY",
+   "box": [
+    349,
+    443,
+    30,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "AFRIEND",
+   "box": [
+    382,
+    443,
+    56,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "ONLINE",
+   "box": [
+    142,
+    494,
+    400,
+    59
+   ],
+   "line": 7
+  },
+  {
+   "text": "H2H",
+   "box": [
+    574,
+    494,
+    222,
+    58
+   ],
+   "line": 7
+  },
+  {
+   "text": "Climb",
+   "box": [
+    144,
+    576,
+    60,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "the",
+   "box": [
+    211,
+    576,
+    34,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "rankings",
+   "box": [
+    253,
+    576,
+    89,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "and",
+   "box": [
+    349,
+    576,
+    37,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "go",
+   "box": [
+    394,
+    580,
+    25,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "head-to-head",
+   "box": [
+    427,
+    576,
+    140,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "against",
+   "box": [
+    575,
+    576,
+    76,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "players",
+   "box": [
+    659,
+    576,
+    75,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "in",
+   "box": [
+    742,
+    576,
+    15,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "an",
+   "box": [
+    765,
+    580,
+    23,
+    12
+   ],
+   "line": 8
+  },
+  {
+   "text": "online",
+   "box": [
+    796,
+    576,
+    63,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "match,",
+   "box": [
+    867,
+    576,
+    69,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "or",
+   "box": [
+    144,
+    603,
+    21,
+    12
+   ],
+   "line": 9
+  },
+  {
+   "text": "invite",
+   "box": [
+    172,
+    599,
+    55,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "others",
+   "box": [
+    234,
+    599,
+    68,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "with",
+   "box": [
+    308,
+    599,
+    44,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "Play",
+   "box": [
+    361,
+    599,
+    42,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "a",
+   "box": [
+    410,
+    603,
+    10,
+    12
+   ],
+   "line": 9
+  },
+  {
+   "text": "Friend",
+   "box": [
+    428,
+    599,
+    65,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "and",
+   "box": [
+    501,
+    599,
+    37,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "play",
+   "box": [
+    547,
+    599,
+    41,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "together.",
+   "box": [
+    595,
+    599,
+    97,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "ONLINE",
+   "box": [
+    172,
+    866,
+    72,
+    24
+   ],
+   "line": 10
+  },
+  {
+   "text": "HELP",
+   "box": [
+    203,
+    1043,
+    30,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "EXIT",
+   "box": [
+    442,
+    1043,
+    26,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 13
+  }
+ ],
+ "loaded_franchise": "TUNE-P2H",
+ "source": "data/pilot_runs/2026-11-10_195622_quit/steps/0001_UNKNOWN.png"
+}

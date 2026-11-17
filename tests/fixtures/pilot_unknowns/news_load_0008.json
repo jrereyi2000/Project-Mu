@@ -1,0 +1,266 @@
+{
+ "step": 8,
+ "screen": "UNKNOWN",
+ "png": null,
+ "lines": [
+  "EASPORTS",
+  "News Center",
+  "BREAKING NEWS! O",
+  "WEDNESDAY",
+  "got it done in the end and have extended key LG Joe Thuney for the next 4 year"
+ ],
+ "words": [
+  {
+   "text": "EASPORTS",
+   "box": [
+    10,
+    26,
+    151,
+    29
+   ],
+   "line": 0
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 1
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 1
+  },
+  {
+   "text": "BREAKING",
+   "box": [
+    381,
+    968,
+    131,
+    31
+   ],
+   "line": 2
+  },
+  {
+   "text": "NEWS!",
+   "box": [
+    519,
+    968,
+    89,
+    31
+   ],
+   "line": 2
+  },
+  {
+   "text": "O",
+   "box": [
+    632,
+    958,
+    50,
+    50
+   ],
+   "line": 2
+  },
+  {
+   "text": "WEDNESDAY",
+   "box": [
+    1684,
+    960,
+    61,
+    12
+   ],
+   "line": 3
+  },
+  {
+   "text": "got",
+   "box": [
+    751,
+    977,
+    30,
+    18
+   ],
+   "line": 4
+  },
+  {
+   "text": "it",
+   "box": [
+    788,
+    976,
+    10,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "done",
+   "box": [
+    805,
+    976,
+    45,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "in",
+   "box": [
+    856,
+    976,
+    13,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "the",
+   "box": [
+    876,
+    976,
+    29,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "end",
+   "box": [
+    911,
+    976,
+    32,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "and",
+   "box": [
+    950,
+    976,
+    32,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "have",
+   "box": [
+    989,
+    976,
+    42,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "extended",
+   "box": [
+    1037,
+    976,
+    84,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "key",
+   "box": [
+    1128,
+    976,
+    30,
+    19
+   ],
+   "line": 4
+  },
+  {
+   "text": "LG",
+   "box": [
+    1164,
+    976,
+    24,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "Joe",
+   "box": [
+    1195,
+    976,
+    34,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "Thuney",
+   "box": [
+    1235,
+    976,
+    66,
+    19
+   ],
+   "line": 4
+  },
+  {
+   "text": "for",
+   "box": [
+    1307,
+    976,
+    26,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "the",
+   "box": [
+    1340,
+    976,
+    29,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "next",
+   "box": [
+    1375,
+    977,
+    38,
+    14
+   ],
+   "line": 4
+  },
+  {
+   "text": "4",
+   "box": [
+    1419,
+    976,
+    11,
+    15
+   ],
+   "line": 4
+  },
+  {
+   "text": "year",
+   "box": [
+    1435,
+    980,
+    39,
+    15
+   ],
+   "line": 4
+  }
+ ],
+ "loaded_franchise": "TUNE-P2A",
+ "source": "data/pilot_runs/2026-11-10_015728_sim-season/steps/0008_UNKNOWN.png"
+}

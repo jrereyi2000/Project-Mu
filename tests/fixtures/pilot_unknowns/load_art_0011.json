@@ -1,0 +1,22 @@
+{
+ "step": 11,
+ "screen": "UNKNOWN",
+ "png": "load_art_0011.png",
+ "lines": [
+  "SPORTS"
+ ],
+ "words": [
+  {
+   "text": "SPORTS",
+   "box": [
+    456,
+    572,
+    148,
+    31
+   ],
+   "line": 0
+  }
+ ],
+ "loaded_franchise": null,
+ "source": "data/pilot_runs/2026-11-10_014233_sim-season/steps/0011_UNKNOWN.png"
+}

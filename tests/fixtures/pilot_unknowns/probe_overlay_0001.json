@@ -1,0 +1,476 @@
+{
+ "step": 1,
+ "screen": "UNKNOWN",
+ "png": null,
+ "lines": [
+  "FOX",
+  "MU CHANNEL STARTUP PROBE",
+  "rentTheme",
+  "WeekType",
+  "CalendarYear",
+  "CalendatM\u00e5nt",
+  "Match channel",
+  "CBS layout flag",
+  "-iafiimeOfDay\u2014",
+  "HUO",
+  "Preplay",
+  "WEEK 10",
+  "THEME NORMAL",
+  ".EMeekType_ReguIar",
+  "2026",
+  "oreH \u00e5_St dard",
+  "MANMIELEN",
+  "11:00",
+  "1ST",
+  "\u20ac1",
+  "IO D. CANALES",
+  "ST IO",
+  "SAINTS",
+  "HOLD@",
+  "ap; keep 2-high shell pre-snap for deception."
+ ],
+ "words": [
+  {
+   "text": "FOX",
+   "box": [
+    1675,
+    59,
+    77,
+    34
+   ],
+   "line": 0
+  },
+  {
+   "text": "MU",
+   "box": [
+    464,
+    122,
+    42,
+    24
+   ],
+   "line": 1
+  },
+  {
+   "text": "CHANNEL",
+   "box": [
+    519,
+    122,
+    129,
+    24
+   ],
+   "line": 1
+  },
+  {
+   "text": "STARTUP",
+   "box": [
+    660,
+    122,
+    129,
+    24
+   ],
+   "line": 1
+  },
+  {
+   "text": "PROBE",
+   "box": [
+    799,
+    122,
+    89,
+    27
+   ],
+   "line": 1
+  },
+  {
+   "text": "rentTheme",
+   "box": [
+    242,
+    163,
+    156,
+    26
+   ],
+   "line": 2
+  },
+  {
+   "text": "WeekType",
+   "box": [
+    218,
+    201,
+    153,
+    34
+   ],
+   "line": 3
+  },
+  {
+   "text": "CalendarYear",
+   "box": [
+    199,
+    239,
+    200,
+    26
+   ],
+   "line": 4
+  },
+  {
+   "text": "CalendatM\u00e5nt",
+   "box": [
+    185,
+    273,
+    201,
+    34
+   ],
+   "line": 5
+  },
+  {
+   "text": "Match",
+   "box": [
+    188,
+    314,
+    89,
+    26
+   ],
+   "line": 6
+  },
+  {
+   "text": "channel",
+   "box": [
+    289,
+    314,
+    113,
+    26
+   ],
+   "line": 6
+  },
+  {
+   "text": "CBS",
+   "box": [
+    185,
+    354,
+    54,
+    24
+   ],
+   "line": 7
+  },
+  {
+   "text": "layout",
+   "box": [
+    251,
+    352,
+    89,
+    37
+   ],
+   "line": 7
+  },
+  {
+   "text": "flag",
+   "box": [
+    351,
+    352,
+    54,
+    34
+   ],
+   "line": 7
+  },
+  {
+   "text": "-iafiimeOfDay\u2014",
+   "box": [
+    220,
+    386,
+    282,
+    38
+   ],
+   "line": 8
+  },
+  {
+   "text": "HUO",
+   "box": [
+    268,
+    430,
+    54,
+    24
+   ],
+   "line": 9
+  },
+  {
+   "text": "Preplay",
+   "box": [
+    342,
+    929,
+    96,
+    24
+   ],
+   "line": 10
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    19,
+    1055,
+    56,
+    10
+   ],
+   "line": 11
+  },
+  {
+   "text": "10",
+   "box": [
+    81,
+    1055,
+    23,
+    10
+   ],
+   "line": 11
+  },
+  {
+   "text": "THEME",
+   "box": [
+    652,
+    165,
+    93,
+    24
+   ],
+   "line": 12
+  },
+  {
+   "text": "NORMAL",
+   "box": [
+    763,
+    164,
+    119,
+    25
+   ],
+   "line": 12
+  },
+  {
+   "text": ".EMeekType_ReguIar",
+   "box": [
+    580,
+    201,
+    336,
+    34
+   ],
+   "line": 13
+  },
+  {
+   "text": "2026",
+   "box": [
+    717,
+    241,
+    85,
+    24
+   ],
+   "line": 14
+  },
+  {
+   "text": "oreH",
+   "box": [
+    662,
+    430,
+    65,
+    24
+   ],
+   "line": 15
+  },
+  {
+   "text": "\u00e5_St",
+   "box": [
+    748,
+    428,
+    61,
+    31
+   ],
+   "line": 15
+  },
+  {
+   "text": "dard",
+   "box": [
+    847,
+    428,
+    63,
+    26
+   ],
+   "line": 15
+  },
+  {
+   "text": "MANMIELEN",
+   "box": [
+    564,
+    598,
+    86,
+    16
+   ],
+   "line": 16
+  },
+  {
+   "text": "11:00",
+   "box": [
+    898,
+    918,
+    125,
+    29
+   ],
+   "line": 17
+  },
+  {
+   "text": "1ST",
+   "box": [
+    931,
+    958,
+    54,
+    23
+   ],
+   "line": 18
+  },
+  {
+   "text": "\u20ac1",
+   "box": [
+    1086,
+    512,
+    29,
+    38
+   ],
+   "line": 19
+  },
+  {
+   "text": "IO",
+   "box": [
+    1122,
+    826,
+    22,
+    22
+   ],
+   "line": 20
+  },
+  {
+   "text": "D.",
+   "box": [
+    1153,
+    827,
+    17,
+    20
+   ],
+   "line": 20
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1174,
+    827,
+    77,
+    20
+   ],
+   "line": 20
+  },
+  {
+   "text": "ST",
+   "box": [
+    1054,
+    868,
+    37,
+    19
+   ],
+   "line": 21
+  },
+  {
+   "text": "IO",
+   "box": [
+    1126,
+    864,
+    33,
+    23
+   ],
+   "line": 21
+  },
+  {
+   "text": "SAINTS",
+   "box": [
+    1770,
+    105,
+    75,
+    18
+   ],
+   "line": 22
+  },
+  {
+   "text": "HOLD@",
+   "box": [
+    1756,
+    820,
+    77,
+    29
+   ],
+   "line": 23
+  },
+  {
+   "text": "ap;",
+   "box": [
+    1320,
+    879,
+    20,
+    12
+   ],
+   "line": 24
+  },
+  {
+   "text": "keep",
+   "box": [
+    1345,
+    876,
+    35,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "2-high",
+   "box": [
+    1385,
+    876,
+    44,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "shell",
+   "box": [
+    1434,
+    876,
+    32,
+    12
+   ],
+   "line": 24
+  },
+  {
+   "text": "pre-snap",
+   "box": [
+    1471,
+    879,
+    67,
+    12
+   ],
+   "line": 24
+  },
+  {
+   "text": "for",
+   "box": [
+    1544,
+    876,
+    22,
+    12
+   ],
+   "line": 24
+  },
+  {
+   "text": "deception.",
+   "box": [
+    1570,
+    876,
+    78,
+    15
+   ],
+   "line": 24
+  }
+ ],
+ "loaded_franchise": "TUNE-HALF",
+ "source": "data/pilot_runs/2026-11-13_halftime-capture-2/drive/steps/0001_UNKNOWN.png"
+}
