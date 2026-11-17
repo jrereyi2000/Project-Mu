@@ -1,6 +1,6 @@
 # The parallel newsroom's first real week (2026 week 4): recipe, expected number, cost
 
-**Status: NOT RUN. The route is decided; only the PC is still needed (§9).**
+**Status: RUN DONE — measured 2026-11-13, 21:54:36 → 22:28:04 EST, on the Gemini route.**
 This is the acceptance recipe for `NEWSROOM_PARALLELIZATION_PLAN` §6 — "time one real week on
 `CAREER-MU2026` with the new defaults, the same way P8-17 did, and record the media time next to
 M-1348's 1,250.7 s". Written by `newsroom-timing` (deepseek-v4.1-flash) on 2026-11-13 as an
@@ -26,6 +26,12 @@ investigation: nothing was run, no media budget was spent, no PC was taken and `
 
 The baseline it is measured against is `docs/reference/P8_17_WEEK3_TIMING.md` (2026 week 3: 1,351 s wall,
 media 1,250.7 s of which 203 s was week 2's Agent Wire debt).
+
+**Revision 3 (2026-11-13 22:30 EST) — the run, measured.**
+The recipe ran on 2026-11-13 (PC 21:49–21:52, timed `watch_save --once` 21:54:36 → 22:23:52, press child
+22:23:57 → 22:28:04), all on `gemini-3.8-flash`, default workers 20/15, retry 4. **Headline: the parallel
+newsroom was SLOWER, not faster — ingest→freeze 1,756 s = 29 m 16 s (P8-17: 1,351 s, 22 m 31 s), i.e. +405 s.**
+Full details and the split in §6.
 
 ## 1. Which week can be measured — 2026 week 4, and no other
 
@@ -253,45 +259,75 @@ P8-17-comparable one) and **full week = that + the press span** (JR's "press is 
 
 ## 6. Expected wall time and where the delta comes from
 
-Old = P8-17, measured. New = this run on **the Gemini route** (JR's ruling), estimated from the plan's §2.6
-figures and P8-17's measured split. The GLM column is kept only as the record of what the production route
-would do after the Nov 15 reset.
+Old = P8-17, measured. **Measured = this run, 2026-11-13 (revision 3).** Estimated = what revision 2
+predicted on the Gemini route.
 
-| Stage | P8-17 (week 3) | New, Gemini (the run) | (production GLM, later) |
+| Stage | P8-17 (week 3) | **Measured (the run)** | Estimated (rev 2) |
 |---|---|---|---|
 | Snapshot + route | 2 s | ~2 s | ~2 s |
 | `load_save` (16 new games) | 16 s | ~16 s | ~16 s |
-| Engines (7, 7b, 7c, 7d) | 34 s | ~34 s | ~34 s |
-| League office (run 3, writes the save) | 46 s | ~46 s | ~46 s |
-| **Media** | **1,250.7 s** (of which 203 s back-fill) | **~300–370 s** | ~360–480 s |
-| — connect/plan/lock/dispatcher/memories/relationships | 11 s | 11 s | 11 s |
-| — national + fantasy articles | 408 + 403 s **in series**, 5 workers each | one pool of 19 at 20 workers ≈ **200–260 s** | ≈ 260–350 s |
+| Engines + league office (7→7e, run 3) | 34 + 46 s | 80 s (21:54:53→21:56:37) | ~80 s |
+| **Media** | **1,250.7 s** (of which 203 s back-fill) | **~1,632 s** (21:56:37→22:23:49) | ~300–370 s |
+| — connect/plan/lock/dispatcher/memories | 11 s | ~11 s | 11 s |
+| — national + fantasy articles | 408 + 403 s **in series**, 5 workers | one pool of 19 at 20 workers, **18 saved / 1 failed / 19 requeued**, ≈ **1,500 s** | ~200–260 s |
 | — week 2 Agent Wire back-fill | 203 s | **0 s** (nothing owed) | 0 s |
-| — Agent Wire, this week | 226 s at 5 workers | **~80–110 s** at 15 | ~80–110 s |
-| Freeze + tail | 2 s | ~2 s | ~2 s |
-| **Week, ingest → freeze** | **1,351 s = 22 m 31 s** | **~400–470 s ≈ 6.7–7.8 min** | ~460–580 s |
-| Press stage (detached child, polled) | not in P8-17's 1,351 s; 63 calls over **25 s** | **~30–120 s** (fails fast, see risk 6) | ~30–120 s |
-| **Full week (JR's definition)** | — | **~430–590 s ≈ 7.2–9.8 min** | ~490–700 s |
+| — Agent Wire, this week | 226 s at 5 workers | **~132 s** at 15 (112 posts, $0.49) | ~80–110 s |
+| Freeze + tail | 2 s | ~2 s (22:23:51) | ~2 s |
+| **Week, ingest → freeze** | **1,351 s = 22 m 31 s** | **1,756 s = 29 m 16 s** | ~400–470 s |
+| Press stage (detached child) | not in the 1,351 s; 63 calls over **25 s** | **~247 s** (22:23:57→22:28:04), 297 calls, week 3, 29/32 failed | ~30–120 s |
+| **Full week (JR's definition)** | — | **~2,003 s ≈ 33 m 23 s** (1,756 + 247) | ~430–590 s |
 
-**Delta:** against the 1,351 s headline, **−880 to −950 s (14.7–15.8 min)** for ingest→freeze, and **−760 to
-−920 s** on the full-week definition. Against P8-17's clean week (1,147 s, 19.1 min), **−570 to −750 s
-(9.5–12.5 min)**. Media recorded next to the 1,250.7 s: **~300–370 s**.
+**Delta — the parallel newsroom was SLOWER, not faster, on the real Gemini route.**
+- **ingest → freeze: +405 s** (1,756 vs 1,351 s). Against P8-17's *clean* week (1,147 s, the 203 s debt
+  removed), **+609 s**.
+- **Full week: ~2,003 s ≈ 33 m 23 s** vs the ~7–10 min the plan's §2.6 estimate promised.
 
-**Where it comes from, honestly attributed:**
-1. **The fantasy slate no longer queues behind the national one** — up to **403 s** of stage time disappears.
-   This is the largest single item, and it is the plan's S13 fix.
-2. **Larger pool, one wave instead of two** — 10 national articles at 5 workers were two waves (~204 s each);
-   19 at 20 workers is one wave, so the article stage collapses toward the slowest single article.
-3. **Agent Wire at 15 workers instead of 5** — 226 s → ~80–110 s. The serial floor is now prompt building
-   (`social_publish._Writer.write` builds every prompt one at a time before any call, plan R6): ~25–40 s of
-   the remaining wire time is that, not the model.
-4. **The 203 s back-fill** does not recur — but that is week 2's debt being paid, **not** the parallelization.
-   It must be reported separately, exactly as P8-17 did.
+**Where the delta went wrong — the 20-wide pool hit Gemini's rate limit, and the retry policy absorbed
+every 429 at enormous wall-time cost (the single honest finding of the run):**
+1. **The article stage was ~1,500 s, ~7× the ~200–260 s estimate.** All 20 workers launched; within seconds
+   Gemini returned `429 RESOURCE_EXHAUSTED` — `generate_content_paid_tier_2_input_token_count, limit:
+   3,000,000` input tokens **per minute** on Tier 2. Every 429 fired the new requeue (`⚡ Retrying 19
+   article(s) after a rate limit (2 workers)`), so the pool effectively became a **serial 2-worker** crawl:
+   each article retried with exponential backoff 2→60 s, and the `📊 articles: 18 saved, 1 failed, 19
+   requeued` line shows 19 articles were requeued at least once. **NP-H1 (`20856a37`) worked exactly as
+   designed** — the 429s were recognised and retried, where before this commit they never fired on Gemini —
+   but the fix proves the point: the 20-wide default is **far** beyond what the Tier-2 quota allows, so the
+   parallelism it buys is entirely spent on rate-limit backoff.
+2. **One article (Slot 1) was lost** — 18 of 19 saved surfaces. The requeue recovered the rest but not it;
+   `--force` would write a fresh block. This is the `failed_no_articles` edge, but per-article, so the week
+   did not `exit 1`; the missing article must be found and back-filled before the week is a true slate.
+3. **The articles that did save had a mixed gate:** 11/18 `clean`, 5 `rewritten`, 2 `flagged` (see §6.1).
+4. **Agent Wire was the one stage that beat its old self** — ~132 s at 15 workers vs 226 s at 5, 112 posts,
+   $0.49. Its serial floor (prompt building, plan R6) now dominates, as predicted.
+5. **The press stage was inside the number and mostly failed** (see §6.1) — 29/32 pressers failed, running
+   for **week 3** (the `press_week` "latest week with completed games" logic), and it was ~10× P8-17's span
+   because it retried: 297 calls / 15.13 M input tokens vs P8-17's 63 / 3.28 M.
 
-**The uncertainty that matters:** the estimate assumes a Gemini article is ~200–260 s at 20-wide, which is
-P8-17's measured per-wave time. If Gemini's automatic function calling serialises on the writer's shared tool
-set, or the key throttles, the top of the range wins. (For contrast, the only GLM data point — 14 national
-articles at 5 workers in 13.8 min — reads ~275 s per article, why the production route would be slower.)
+**Cost — well over the ~$6.5 estimate.** Estimated from `llm_usage` at `article_model_compare.py:48`
+Gemini prices (in $0.75/M, out+think $3.75/M): **media ~$13.78** (16.52 M input) + **press ~$11.49**
+(15.13 M input) = **~$25.29 total**. The media is ~3× the estimate because every 429 re-sent a full prompt;
+the press is ~4.5× P8-17's because it retried instead of failing fast.
+
+**What did NOT happen:** the 203 s back-fill did not recur (0 s, correctly), the fantasy slate did not queue
+behind the national one (one pool, one stage — the S13 fix is real), and the run's route, workers and retry
+were all the defaults under test. The failure is not the code's mechanics — it is that **20-wide exceeds the
+Gemini Tier-2 per-minute quota by an order of magnitude**, so on this route the parallelization is
+self-defeating. A sane default for Gemini is ~4–6 workers; 20 is worse than the old 5.
+
+**The uncertainty that mattered** (revision 2): it assumed a Gemini article is ~200–260 s at 20-wide,
+quoting P8-17's per-wave time. That assumption was wrong on the first-order effect — the per-minute input
+token cap, not per-request latency, is what governs — so the run crawled at ~2 effective workers.
+
+**§6.1 Detail (measured):**
+- `news_feed` week 4: **18 articles** (national Hero, Slots 2–8, Standalone + fantasy Hero, 1–3, Shelf
+  1–5; **Slot 1 missing**) and **112 tweets**. Week 3 had 19 articles / 126 tweets, so week 4 is **short
+  one article**.
+- Fact gate: `clean` on Hero, Slots 2,3,4,5,8, Standalone, Fantasy 1,2,3, Shelf 3 (11); `rewritten` on
+  Slot 7, Fantasy Hero, Shelf 1,4,5 (5); `flagged` on Slot 6, Shelf 2 (2).
+- `league_office_runs`: run 3 = `WRITTEN` (week 4). Freeze `captures/freezes/madden_mu2026/2026_w04`.
+- Agent Wire: `📊` 112 posts saved, 0 not saved, 20 trends, $0.4899.
+- Press table: week 3 → **29 FAILED, 3 CLOSED** (the week-4 pressers all failed on the open bugs).
+- DB connections stayed low (max ~3 during the run) — no `max_connections` pressure.
 
 ## 7. Risks
 
@@ -344,24 +380,21 @@ still-missing Mu Fantasy slate. The press stage **is** in the number now, report
 
 ## 9. What is still needed
 
-**Yes — the PC, and it is the only thing left.** Route, budget and the press definition are decided
-(M-1413 §3): the Gemini route, ~$6.5 cash, press inside a full week. Three things to settle with JR first:
+**Nothing — the run is done (revision 3).** The PC, the budget and the route were all settled and executed
+2026-11-13: `Mu Base` was put back on and the managed sim advanced the franchise to week 4 (M-1545/M-1546),
+and the timed `watch_save --once` ran to completion on the Gemini route. What is left is **decision, not
+run**:
 
-1. **The PC, for ~10–15 minutes, not the 0.6 minutes the sim alone takes.** The tuning session left
-   **`Mu Tune` applied** (`datapath.old` → `ModData\Mu Tune`), so the run must first put `Mu Base` back on
-   (`launch --pack "Mu Base" --timeout 600`): a Frosty `ModData` copy of ~4–10 minutes, and it can raise a UAC
-   prompt JR approves by hand. Then the managed sim (~0.6 min measured) and its quit. **Simming the live
-   franchise's week under `Mu Tune` would put tuning-modified games into the real league and would not be
-   comparable with P8-17**, which ran under `Mu Base`, so the switch is not optional.
-   The PC is free right now: `p4-06-watch-3` released it at 21:15 EST (M-1508), `Madden27.exe` was closed
-   gracefully, no watcher/pilot/press is running, and no session holds or has queued a claim. Taking it delays
-   a P4-06 restart, so hold it for exactly that window and `RELEASE` immediately.
-2. **A confirmation that ~$6.5 of Gemini cash is the budget** for this one run (media ~$4.0 + press ~$2.5),
-   and that the press stage should be counted while it is known to fail 30/32 — the alternative is to report
-   the press span and flag the failure instead of letting it inflate the headline.
-3. **A yes on the `Mu Tune` → `Mu Base` switch itself**, because it changes what the next tuning run has to do
-   (the deltas stay in the `Mu Tune` pack per M-1413 §4; only the applied pack changes back).
+1. **The 20-wide default is wrong for Gemini** — the article stage crawled at ~2 effective workers under the
+   Tier-2 per-minute input-token cap. The next tuning step is to lower `MU_MEDIA_ARTICLE_WORKERS` (a sane
+   ~4–6) and re-time, or to accept that the parallelization only pays on the GLM/Go route where the quota is
+   an allowance not a per-minute token cap. This is JR's call.
+2. **Slot 1 is missing from week 4** (18/19 articles) — the requeue recovered the rest but not it. A
+   `--force` back-fill (which reserves a fresh block) or leaving the gap, is JR's call.
+3. **The press stage still fails 29/32 and targets week 3**, and it is now inside the number (§6) — the open
+   press bugs (audit-cp M-1539/M-1540) own that. Not this run's fault; reported, not hidden.
 
-If JR would rather have the production number, the same recipe with no model env at all runs after the Go
-weekly reset on Nov 15 19:00 EST for $0 cash — but it is a *different* number, not a replacement for this one,
-and it still needs the same PC window.
+The production (GLM/Go, $0 cash) number is still available after the Nov 15 19:00 EST Go weekly reset, with
+no model env and the **same 20-wide default it is testing** — and given the Gemini result, it is the number
+that actually matters for the acceptance row, because only it exercises the Go path the 20-wide default is
+meant for.
