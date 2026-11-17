@@ -1,17 +1,24 @@
 # `pilot_playeredit` fixtures (builder-39, 2026-11-17)
 
 The frames behind the guarded Tier T acceptance route: `HUB_OPTIONS → USER_TEAMS → ACTIONS`,
-`ROSTER_LIST → PLAYER_CARD → PLAYER_EDIT → APPEARANCE → HEAD`, the `DONE EDITING` dialog that
-defaults to **SAVE CHANGES**, and the two OCR anchors from M-1865.
+`HUB_ROSTER → INJURY_LIST → PLAYER_CARD → PLAYER_EDIT → APPEARANCE → HEAD`, the `DONE EDITING`
+dialog that defaults to **SAVE CHANGES**, and the two OCR anchors from M-1865.
 
-Every frame is a **saved** capture, not a drawing:
+Every frame is a **saved** capture, not a drawing: tier-t-live-3's `_nav` frames, this batch's
+live run on Seat 1 (`CAREER-TUNE-PTUNE-FACES`), or a look from `data/pilot_runs`.
 
 | Fixture | Frame | What it proves |
 |---|---|---|
 | `user_teams` | `data/facescan/cohorts/buf_12/in_game/_nav/0031.png` | the 32-user list, first row (`A. Reid`) outlined |
+| `user_teams_live` | `data/pilot_runs/2026-11-17_playeredit_teams/steps/0011_USER_TEAMS.json` | the same list reached live through `HUB_OPTIONS` |
 | `user_team_actions` | `…/_nav/0032.png` | the ACTIONS menu with **SWITCH TO THIS CHARACTER** selected |
 | `hub_options_user_settings` | `…/_nav/0029.png` | the OPTIONS tab, `USER SETTINGS` selected |
 | `hub_options_user_teams` | `…/_nav/0030.png` | the same page with `USER TEAMS` selected |
+| `hub_options_live` | `…/2026-11-17_playeredit_teams/steps/0005_HUB_OPTIONS.json` | the OPTIONS page reached live |
+| `hub_options_corpus_0010` | `data/pilot_runs/2026-11-10_130335_advance/steps/0010_HUB_OTHER.json` | the same page, recorded as `HUB_OTHER` by an older run |
+| `hub_roster` | `data/pilot_runs/2026-11-17_playeredit_ring/steps/0003_HUB_OTHER.json` | the MANAGE ROSTER page (tab row `MANAGEROSTER`) |
+| `hub_roster_roster_row` | `…/2026-11-17_playeredit_list/steps/0013_HUB_ROSTER.json` | the same page **while ROSTER is selected** — its own word is gone from OCR |
+| `injury_list` | `…/2026-11-17_playeredit_try/steps/0005_GAME_PREGAME_PIVOT.json` | the injury report's player list, which read as `GAME_PREGAME_PIVOT` on the parent |
 | `player_card_edit_selected` | `…/_nav/0023.png` | the player card with the rail's `EDIT PLAYER` selected |
 | `player_card_release_hover` | `…/_nav/0028.png` | the same card with a dim hover on `RELEASE` (nothing confirmable) |
 | `player_edit_info` | `…/_nav/0024.png` | EDIT PLAYER on its PLAYER INFO tab (a form: nothing pressed) |
@@ -25,6 +32,6 @@ Every frame is a **saved** capture, not a drawing:
 Each `.json` is Windows OCR of that exact frame (`win_agent.ocr`: lines plus words with their
 boxes), with `size` and, where a **border read** is proved, the frame's own pixels in a
 `png` beside it. The PNGs are the same pixels converted to 8-bit greyscale — the only form
-`screens.border_highlight` reads (`Image.convert("L")`) — which keeps the fixture at 3.6 MB
-instead of 9 MB. Nothing here is a synthetic frame: a hand-drawn box would prove nothing about
+`screens.border_highlight` reads (`Image.convert("L")`) — which keeps the fixture at 6 MB
+instead of 14 MB. Nothing here is a synthetic frame: a hand-drawn box would prove nothing about
 Madden's own selection rectangle.
