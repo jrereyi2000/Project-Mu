@@ -1,6 +1,6 @@
 ---
-name: state
-description: Report Project Mu's current state for the orchestrator in one place — where the code is, what the builder and auditor queues hold, what is ready for a builder next, which session holds the PC and what PC item comes next, the blockers and questions only JR can clear, and the close-out checklist's counts. Use when JR runs /state, when a session takes over as orchestrator, or before deciding what to launch next.
+name: projectstate
+description: Report Project Mu's current state for the orchestrator in one place — where the code is, what the builder and auditor queues hold, what is ready for a builder next, which session holds the PC and what PC item comes next, the blockers and questions only JR can clear, and the close-out checklist's counts. Use when JR runs /projectstate (or /ps), when a session takes over as orchestrator, or before deciding what to launch next. Includes the live usage of every model route, via /musage.
 argument-hint: "[--brief | --full]"
 ---
 
@@ -67,6 +67,13 @@ Mark the ones that are **file-disjoint** from each other, so they can run as one
   (D29 Q2, Tier T), then acceptance (P8-13, P8-15), then tuning runs (P4-06 → P4-07 → P4-08). Say what the run needs
   (save copy, pack, elevation, JR's eye) and roughly how long it takes.
 
+### D2. Route usage (from /musage)
+Run `python3 -m tools.musage --timeout 30` and put its table in the report — it asks each route the way JR does
+(`claude -p "/usage"`, the personal account, `agy -p "/usage"` for Hydrogen/Argon, `codex exec "/status"`, and
+`tools.go_usage` for OpenCode Go). Say which routes have headroom and which are exhausted, because that decides what
+can be launched (`/musage` alone gives the same table). Antigravity's percentages are converted from the **remaining**
+figures `agy` prints.
+
 ### E. Blockers and questions for JR
 Only things an agent cannot decide: open decisions, approvals (elevation, roster cards, spend), quota top-ups,
 identity manifests, and ambiguous rulings. **Never invent a decision for him**; if a builder is waiting on an answer,
@@ -91,6 +98,7 @@ on JR. Do not move a status letter.
 **Ready for a builder:** 1..n (item — files — source — acceptance)
 **PC:** holder … · next item … (prereqs, ~time)
 **Blockers for JR:** …
+**Routes:** <the /musage table, one line per route>
 **Close-out:** ☑ n · ◐ n · ☐ n — open: …
 **Hygiene:** stale claims, uncommitted files, duplicated numbers, quota
 ```
