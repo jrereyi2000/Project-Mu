@@ -35,7 +35,16 @@ FIXTURES = Path(__file__).with_name("fixtures") / "pilot_playeredit"
 CORPUS = Path(__file__).resolve().parents[1] / "data" / "pilot_runs"
 # This batch's live captures (git-ignored, like the whole corpus) are the frames these entries were
 # measured on, so the "no saved look is claimed" replay skips them and runs over the history.
-LIVE_PREFIX = "2026-11-17_playeredit"
+# Two runs are this entry's own (M-1892): `builder-39`'s playeredit walk, and `tier-t-capture`'s
+# 2026-11-17 route runs, which walk the same screens (`INJURY_LIST` → `PLAYER_CARD` →
+# `PLAYER_EDIT` → `APPEARANCE`, plus `USER_TEAMS`/`USER_TEAM_ACTIONS`) by design. Any *other*
+# saved look of these screens is still a regression, which is what the replay is for.
+LIVE_MARKERS = ("2026-11-17_playeredit", "_tier_t_")
+
+
+def _own_capture(run):
+    """Whether `run` is one of this entry's own live captures, not a historical look."""
+    return any(marker in run for marker in LIVE_MARKERS)
 
 ROUTE_SCREENS = ("HUB_OPTIONS", "HUB_ROSTER", "USER_TEAMS", "USER_TEAM_ACTIONS", "INJURY_LIST",
                  "PLAYER_CARD", "PLAYER_EDIT", "PLAYER_EDIT_APPEARANCE", "PLAYER_EDIT_EXIT")
@@ -468,7 +477,7 @@ def test_no_saved_look_in_the_corpus_is_claimed_by_a_new_screen():
     claimed = {}
     for path in sorted(glob.glob(str(CORPUS / "*" / "steps" / "*.json"))):
         run = path.split("/pilot_runs/")[1].split("/")[0]
-        if run.startswith(LIVE_PREFIX):        # this batch's own captures, which do hold them
+        if _own_capture(run):                  # this batch's own captures, which do hold them
             continue
         doc = json.loads(Path(path).read_text())
         frame = Frame(doc.get("png"), doc.get("words") or [], doc.get("lines") or [],
@@ -499,7 +508,7 @@ def test_the_corpus_replay_names_only_the_two_anchor_frames():
     rosier, loads = [], []
     for path in sorted(glob.glob(str(CORPUS / "*" / "steps" / "*.json"))):
         run = path.split("/pilot_runs/")[1].split("/")[0]
-        if run.startswith(LIVE_PREFIX):
+        if _own_capture(run):
             continue
         doc = json.loads(Path(path).read_text())
         frame = Frame(doc.get("png"), doc.get("words") or [], doc.get("lines") or [],
