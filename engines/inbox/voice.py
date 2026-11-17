@@ -355,11 +355,18 @@ def intent_ok(text, intent):
 
 
 def check(text, facts, intent, kind=None, league=None):
-    """(ok, why): validate_rationale against the sheet, the kind's validate hook, the intent check."""
+    """(ok, why): validate_rationale against the sheet, the kind's validate hook, the D24 ending ban, the intent."""
     from engines.gm_rationale import validate_rationale
     ok, why = validate_rationale(text, _sheet(facts), league)
     if not ok:
         return False, why
+    # D24 (JR 2026-11-17, M-1828): the inbox counterpart's voice carries the same filler-ending ban as the GM
+    # writer, so "that's where we're at" -- and the no-apostrophe "thats where im at" -- fall back to the template
+    # here as they do in `gm_writer.check_style`.
+    from engines.gm_writer import STYLE_BANNED
+    banned = STYLE_BANNED.search(text or "")
+    if banned:
+        return False, f"banned phrase '{banned.group(0)}'"
     hook = getattr(kind, "validate", None)
     if callable(hook):
         got = hook(text, facts)

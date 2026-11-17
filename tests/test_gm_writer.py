@@ -313,6 +313,25 @@ def test_the_gm_line_may_not_end_where_i_am_at():
     assert gw.check_style("Put a real number on the table or we are done.", [])[0] is True
 
 
+def test_the_ending_ban_catches_the_no_apostrophe_spellings_too():
+    """JR 2026-11-17 (M-1828, audit-c1 INFO-3): "thats where im at" is the same phrase as "that's where I'm at"."""
+    for line in (
+        "thats where im at.",
+        "That is where im at.",                # no apostrophe, same words
+        "Thats where we are at.",
+        "That's  where  I'm  at.",              # doubled spaces
+        "heres where im at.",
+        "Thats where i stand.",
+    ):
+        ok, why = gw.check_style(line, [])
+        assert ok is False and "banned phrase" in why, (line, ok, why)
+    # and the phrase alone, mid-line, wherever it appears
+    ok, _ = gw.check_style("I have said it before and thats where im at with this team.", [])
+    assert ok is False
+    # a look-alike that is not the phrase still passes
+    assert gw.check_style("That is where the ball was.", [])[0] is True
+
+
 def test_write_line_rejects_curly_apostrophe_banned_ending():
     seen = []
     text, src = gw.write_line(

@@ -995,6 +995,11 @@ class _CheckContext:
             text = quote.get("text", "") if isinstance(quote, dict) else str(quote or "")
             raw_week = quote.get("week") if isinstance(quote, dict) else None
             quote_week = raw_week if isinstance(raw_week, int) and not isinstance(raw_week, bool) else None
+            if isinstance(quote, dict) and quote.get("off_record"):
+                # D30 + JR 2026-11-17 (M-1828, audit-c1 MED-1): the coach may not repeat or refer to his own
+                # off-the-record remark on the record, so an off-record quote supports no callback at all — no
+                # score, no stat, whatever it said.
+                continue
             for m in re.finditer(r"\b(\d{1,3})\s*(?:-|–|—|to)\s*(\d{1,3})\b", text):
                 a, b = int(m.group(1)), int(m.group(2))
                 if a > 100 or b > 100:

@@ -455,3 +455,20 @@ def test_check_handles_gm_talk_scan_string_assets():
     assert voice.check("Josh is worth your 2027 second.", facts, "TALK") == (True, None)
     ok, why = voice.check("Give us 4 picks for him.", facts, "TALK")
     assert not ok and "number 4 not on the sheet" in why
+
+
+def test_the_filler_ending_ban_reaches_the_inbox_voice(cur):
+    """JR 2026-11-17 (M-1828, audit-c1 INFO-3): the inbox counterpart's voice carries D24's ending ban too."""
+    thread = gm_thread(cur)
+    for message in (
+        "That's where we're at.",
+        "Here is where I am at.",
+        "thats where im at.",
+        "That's  where  I'm  at.",
+    ):
+        text, source, _ = voice.write(cur, FakeKind(), thread, "COUNTER", FACTS, [],
+                                      llm=FakeLLM(dict(GOOD, message=message)))
+        assert source == "TEMPLATE" and text.startswith("[COUNTER]"), message
+    # the same reply without the filler is kept
+    _text, source, _ = voice.write(cur, FakeKind(), thread, "COUNTER", FACTS, [], llm=FakeLLM(GOOD))
+    assert source == "LLM"

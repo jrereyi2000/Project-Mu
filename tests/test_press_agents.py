@@ -1058,7 +1058,10 @@ def test_an_invented_score_still_fails_the_gate():
 
 
 def test_off_record_memory_quote_is_labelled_and_excluded_from_the_facts():
-    """D30: an off-the-record quote stays in memory, is labelled as off the record, and stays out of THE FACTS."""
+    """D30: an off-the-record quote stays in memory, is labelled as off the record, and stays out of THE FACTS.
+
+    JR 2026-11-17 (M-1828, audit-c1 MED-1): he may not repeat or refer to it on the record either, so the block
+    carries the rule and the gate refuses an on-record callback that only the off-record quote supports."""
     memory = {
         "quotes": [
             {"week": 5, "text": "We won that one 31-17 and the front seven set the tone.", "off_record": False},
@@ -1086,7 +1089,15 @@ def test_off_record_memory_quote_is_labelled_and_excluded_from_the_facts():
     assert "138" not in reporter_facts
     assert "backup quarterback struggled" not in reporter_facts
 
+    # the rule JR added to D30 rides in the same block, right under the labelled quote
+    assert ("- anything marked off the record stays between us: never repeat or refer to it in public, "
+            "and do not use its numbers or names as your own") in coach_prompt
+    # and the gate now refuses the callback: an off-record remark supports no on-record number (JR 2026-11-17)
+    issues = press_agents.press_facts.check_line(
+        "Last week I said we ran for 138 yards.", press_agents._sheet(state), SUBJECT["name"])
+    assert [i["kind"] for i in issues] == ["NUMBER"] and issues[0]["claim"] == "138 yards", issues
+    # the on-record quote in the same memory still answers
     assert press_agents.press_facts.check_line(
-        "Last week I said we ran for 138 yards.", press_agents._sheet(state), SUBJECT["name"]) == []
+        "Last week I said we won 31-17.", press_agents._sheet(state), SUBJECT["name"]) == []
     assert press_agents.press_facts.check_line(
         "We ran for 138 yards today.", press_agents._sheet(state), SUBJECT["name"])

@@ -470,9 +470,21 @@ just the straight `'` (`engines/gm_writer.py:23-24` missed "That's where I'm at"
 widened `STYLE_BANNED` at `:25-30` to catch both**).
 **What it unblocks.** Voice-opener M-2/L-1: the wider phrase list, the apostrophe char class and the tests all
 landed in `44f38bf1`.
-**Evidence.** `data/audit_reports/audit-cp/voice-opener-41aebb7/report.md` §Q-B, §L-1; `engines/gm_writer.py:25-30`;
-`44f38bf1`.
-**First step.** None — `44f38bf1` landed the ban phrases, the `['’]` class and the curly-apostrophe test.
+**Extended 2026-11-17 — JR (relayed by `orchestrator-4` in M-1828, answering `audit-c1` M-1795 INFO-3): the
+inbox GM voice gets the same ban, and the no-apostrophe spellings must be caught.** `engines/gm_writer.STYLE_BANNED`
+now reads the apostrophe as optional and the whitespace as flexible, so `thats where im at`, `That is where im at`,
+`Thats where we are at`, `heres where im at` and a double-spaced `That's  where  I'm  at` are the same banned phrase
+as `That's where I'm at`; and `engines/inbox/voice.check` runs the same pattern before it keeps a model reply, so a
+counterpart's `"That's where we're at."` falls back to its template like the GM writer's line does. Built in `M-1829`'s
+press-facts batch (tests: `test_the_ending_ban_catches_the_no_apostrophe_spellings_too`,
+`test_the_filler_ending_ban_reaches_the_inbox_voice`). The ban's scope (anywhere in the line) and the phrase list are
+unchanged.
+**Evidence.** `data/audit_reports/audit-cp/voice-opener-41aebb7/report.md` §Q-B, §L-1; `data/audit_reports/audit-c1/
+press-voice-hydrogen/d24_edges.out` (INFO-3: `thats where im at` and a double space get past the old pattern; only
+`gm_writer.check_style` enforced it); `engines/gm_writer.py:22-37`, `engines/inbox/voice.py:check`; `44f38bf1`;
+M-1795, M-1828.
+**First step.** None — `44f38bf1` landed the ban phrases and the curly-apostrophe class; the 2026-11-17 extension is
+built and needs no further work.
 
 ---
 
@@ -576,6 +588,22 @@ present, labelled and absent from THE FACTS.
 **Evidence.** `data/audit_reports/audit-cp/counterpart-d19-02110a2/report.md` F-4; board M-1703, M-1717;
 `engines/counterpart_memory.py:251-252`, `:295`; `016216e7`.
 **First step.** None — landed in `016216e7`; nothing is left to build.
+
+**Ruled 2026-11-17 — JR (relayed by `orchestrator-4` in M-1828, answering `audit-c1` M-1795 MED-1): the coach may
+NOT repeat or refer to his own off-the-record remark on the record — FORBIDDEN.** D30's first half stands (the
+remark stays in memory, flagged and labelled), and the second half is now explicit: nothing in an off-record remark
+is gate-legal. `history_sheet_keys` (`engines/counterpart_memory.py`) keeps `off_record` on each `memory.quotes`
+entry and adds none of an off-record quote's names or `last_presser` numbers to the sheet; `press_facts._CheckContext`
+answers no score or stat callback from an off-record quote; and `press_agents._memory_lines` states the rule under
+the labelled quote ("anything marked off the record stays between us: never repeat or refer to it in public, and do
+not use its numbers or names as your own"). So `"Like I said back in week 3, we beat them 27-20."` flags when 27-20
+was said off the record, while an on-record quote in the same memory still answers.
+**Evidence.** `data/audit_reports/audit-c1/press-voice-hydrogen/report.md` MED-1 (repro 1 and the real-schema repro
+2), `probe_off_record.py`/`realschema_off_record.py`; `engines/counterpart_memory.py:337-395` (the coach branch),
+`newsroom/press_facts.py` (the memory registration), `newsroom/press_agents.py:980-1006`; M-1795, M-1828.
+**First step.** None — built with the press-facts batch (`tests/test_press_facts.py::test_med1_an_off_the_record_
+remark_cannot_come_back_on_the_record`, `tests/test_counterpart_memory.py::test_off_record_quote_keeps_its_flag_and_
+adds_no_gate_legal_facts`, the updated `test_off_record_memory_quote_is_labelled_and_excluded_from_the_facts`).
 
 ---
 

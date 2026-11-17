@@ -374,10 +374,15 @@ def history_sheet_keys(kind, history, sheet):
         quotes = []
         for quote in (history or {}).get("quotes") or []:
             text = str(quote.get("text") or "")
+            off_record = bool(quote.get("off_record"))
             if text.strip():
                 # D32: keep the week the quote was said, so `press_facts` can refuse an explicit "in week N" that
-                # names a different week; a fuzzy phrase ("last week") stays unverified.
-                quotes.append({"text": text, "week": quote.get("week")})
+                # names a different week; a fuzzy phrase ("last week") stays unverified. D30 + JR 2026-11-17
+                # (M-1828): the quote also keeps its `off_record` flag, and nothing in an off-the-record remark is
+                # gate-legal — no names, no numbers, no callback — because the coach may not repeat it in public.
+                quotes.append({"text": text, "week": quote.get("week"), "off_record": off_record})
+            if off_record:
+                continue
             for name in _quote_names(text, out):
                 if name not in known:
                     known.add(name)

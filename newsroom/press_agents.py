@@ -982,9 +982,12 @@ def _memory_lines(memory):
 
     Quotes carry the week they were said and label off-the-record answers `(off the record)` (D30); dodged
     questions are plain text, because `coach_press_history` records only questions the coach explicitly refused
-    (`NO_COMMENT`), not trailing unanswered questions (COUNTERPART_MEMORY_PLAN §2.1, M-1703 F-3).
+    (`NO_COMMENT`), not trailing unanswered questions (COUNTERPART_MEMORY_PLAN §2.1, M-1703 F-3). When any quote
+    is off the record, the block states the rule D30 now carries (JR 2026-11-17, M-1828): he never repeats or
+    refers to it in public, and the gate refuses an on-record claim that only an off-record quote supports.
     """
     lines = []
+    off_record = False
     for quote in (memory or {}).get("quotes") or []:
         text = str((quote or {}).get("text") or "").strip()
         if not text:
@@ -992,11 +995,15 @@ def _memory_lines(memory):
         week = (quote or {}).get("week")
         prefix = f"Week {week}: " if week is not None else ""
         label = " (off the record)" if (quote or {}).get("off_record") else ""
+        off_record = off_record or bool((quote or {}).get("off_record"))
         lines.append(f'{prefix}you said{label} "{text}"')
     for question in (memory or {}).get("dodged") or []:
         text = str(question or "").strip()
         if text:
             lines.append(f'you were asked "{text}" and did not answer it')
+    if off_record:
+        lines.append("anything marked off the record stays between us: never repeat or refer to it in public, "
+                     "and do not use its numbers or names as your own")
     return lines
 
 

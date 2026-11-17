@@ -482,8 +482,9 @@ def test_coach_sheet_keys_put_the_quoted_score_and_stat_on_the_sheet():
 
     # The memory block's quotes ride on the sheet, so the checker knows each number's kind (audit-cp M-1538 F2),
     # and each quote keeps its week so an explicit "in week N" callback is checkable (D32).
-    assert new["memory"]["quotes"] == [{"text": "We won 24-17 and Otis Jones had 4 sacks.", "week": 4},
-                                       {"text": "They outplayed us, simple as that.", "week": 2}]
+    assert new["memory"]["quotes"] == [
+        {"text": "We won 24-17 and Otis Jones had 4 sacks.", "week": 4, "off_record": False},
+        {"text": "They outplayed us, simple as that.", "week": 2, "off_record": False}]
     assert (24, 17) in ctx.memory_scores and (17, 24) in ctx.memory_scores
     # First-person / unrostered quotes resolve to the speaker's default team ("KC" on coach_sheet()), so
     # ("KC", "sacks", 4) is stored instead of (None, "sacks", 4) (N6).
@@ -536,7 +537,8 @@ def test_coach_sheet_keys_carry_the_quote_week_for_an_explicit_callback():
     """D32: an explicit "in week N" must name the week the remembered quote was said; a fuzzy phrase is colour."""
     history = {"quotes": [{"week": 1, "text": "We ran for 138 yards in the opener."}], "dodged": []}
     new = cm.history_sheet_keys("coach", history, coach_sheet())
-    assert new["memory"]["quotes"] == [{"text": "We ran for 138 yards in the opener.", "week": 1}]
+    assert new["memory"]["quotes"] == [
+        {"text": "We ran for 138 yards in the opener.", "week": 1, "off_record": False}]
     ctx = press_facts._CheckContext(new, "Andy Reid")
     assert ctx.memory_stat_weeks[("KC", "rush_yards", 138)] == {1}
     # the week it was said still answers
@@ -703,3 +705,22 @@ def test_coach_press_history_on_postgres(scratch_pg):
     cur.execute("DELETE FROM press_conferences WHERE team_id = 9001 AND status IN ('FAILED', 'DECLINED', 'REVIEW')")
     assert cm.coach_press_history(cur, now) == want
 
+
+
+def test_off_record_quote_keeps_its_flag_and_adds_no_gate_legal_facts():
+    """JR 2026-11-17 (M-1828, audit-c1 MED-1): an off-record remark is never gate-legal, not even its names."""
+    history = {"quotes": [
+        {"week": 3, "text": "Between us, Otis Jones had 4 sacks and we won 27-20.", "off_record": True},
+        {"week": 2, "text": "We won 31-17 and the front seven set the tone.", "off_record": False},
+    ], "dodged": []}
+    new = cm.history_sheet_keys("coach", history, coach_sheet())
+    assert new["memory"]["quotes"] == [
+        {"text": "Between us, Otis Jones had 4 sacks and we won 27-20.", "week": 3, "off_record": True},
+        {"text": "We won 31-17 and the front seven set the tone.", "week": 2, "off_record": False}]
+    rows = [r for r in new["numbers"] if r[0] == "last_presser"]
+    assert rows == [["last_presser", "number_1", 31], ["last_presser", "number_2", 17]]
+    assert "Otis Jones" not in new["names"]
+    # the on-record quote's score still answers; the off-record one's does not
+    assert check_line("Like I said in week 2, we won 31-17.", new, "Andy Reid") == []
+    issues = check_line("Like I said in week 3, we won 27-20.", new, "Andy Reid")
+    assert [i["kind"] for i in issues] == ["NUMBER"], issues

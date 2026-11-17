@@ -22,10 +22,14 @@ from engines.spoken import SPOKEN_RULE
 # JR 2026-11-13 / D24: "that is where I am at" / "that's where we're at" / "here's where I'm at" /
 # "that's where I stand" are filler endings, banned wherever they appear, with straight or curly apostrophes
 # (the phrase is the template card's own old tic, so a card or a model reaching for it is the same problem).
+# JR 2026-11-17 (M-1828, audit-c1 INFO-3): the no-apostrophe and double-spaced spellings ("thats where im at")
+# are the same phrase, so the apostrophes are optional and the whitespace is flexible. The inbox GM voice
+# (`engines/inbox/voice.check`) enforces this same pattern.
 STYLE_BANNED = re.compile(
     r"\b(efficiency|asset value|framework|process|leverage|value proposition|"
     r"market efficiency|floor[- ]raising)\b|"
-    r"\b(?:that|here)(?:['’]s| is) where (?:(?:i(?:['’]m| am)|we(?:['’]re| are)) at|i stand)\b",
+    r"\b(?:that|here)(?:['’]?s| is)\s+where\s+"
+    r"(?:(?:i(?:['’]?m| am)|we(?:['’]?re| are))\s+at|i\s+stand)\b",
     re.I,
 )
 ELLIPSIS_RE = re.compile(r"\.\.\.|…")

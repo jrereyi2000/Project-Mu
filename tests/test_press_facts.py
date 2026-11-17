@@ -2118,3 +2118,50 @@ def test_q1_q3_a_first_person_quotation_the_coach_owns_counts_as_his_words():
         sheet = _real_car_atl_wk2_sheet(quote)
         issues = press_facts.check_line(claim, sheet, "Dave Canales")
         assert kinds(issues) == ["NUMBER"], (quote, issues)
+
+
+def test_med1_an_off_the_record_remark_cannot_come_back_on_the_record():
+    """JR 2026-11-17 (M-1828, audit-c1 MED-1): the coach may not repeat or refer to his own off-record remark.
+
+    `history_sheet_keys` keeps the quote's `off_record` flag, adds none of its names or numbers to the sheet, and
+    `press_facts` answers no callback from it -- while the on-record quote in the same memory still answers.
+    """
+    from engines import counterpart_memory as cm
+
+    history = {
+        "quotes": [
+            {"week": 3, "text": "Between us, we beat them 27-20 because their left tackle is hurt.",
+             "off_record": True},
+            {"week": 2, "text": "We won that one 31-17 and the front seven set the tone.", "off_record": False},
+        ],
+        "dodged": [],
+    }
+    base = _real_car_atl_wk2_sheet(None)
+    base["game"]["week"] = 13                   # so both remembered weeks are genuinely in the past
+    sheet = cm.history_sheet_keys("coach", history, base)
+    # the flag rides on the quote, and nothing off the record became gate-legal
+    assert sheet["memory"]["quotes"][0]["off_record"] is True
+    assert sheet["memory"]["quotes"][1]["off_record"] is False
+    assert "27" not in [str(r[2]) for r in sheet["numbers"] if r[0] == "last_presser"]
+    assert "31" in [str(r[2]) for r in sheet["numbers"] if r[0] == "last_presser"]
+
+    # the on-record quote still answers its own callback
+    assert press_facts.check_line("Like I said back in week 2, we won 31-17.", sheet, "Dave Canales") == []
+    # the off-record one does not, in any phrasing
+    for line in (
+        "Like I said back in week 3, we beat them 27-20.",
+        "Last time out I told you we beat them 27-20.",
+        "Like I told you last week, we beat them 27-20.",
+    ):
+        issues = press_facts.check_line(line, sheet, "Dave Canales")
+        assert kinds(issues) == ["NUMBER"], (line, issues)
+    # and it is not a present-day claim either (D21 untouched)
+    assert kinds(press_facts.check_line("We beat them 27-20 tonight.", sheet, "Dave Canales")) == ["NUMBER"]
+
+    # an off-record quote alone supports nothing at all
+    only_off = cm.history_sheet_keys(
+        "coach", {"quotes": [{"week": 3, "text": "Between us, we beat them 27-20.", "off_record": True}],
+                  "dodged": []}, base)
+    ctx = press_facts._CheckContext(only_off, "Dave Canales")
+    assert ctx.memory_stats == set() and ctx.memory_scores == set()
+    assert ctx.memory_stat_weeks == {} and ctx.memory_score_weeks == {}
