@@ -7,7 +7,7 @@ newsroom-timing decisions; D18–D22 are the counterpart-memory block; D23–D25
 voice-register block; D29–D32 the P8-12 §6, counterpart-memory F-4, regional-accent and press-facts INF-1 calls.
 When you answer one on the board, this file is edited to say **DECIDED <date> — "your words"**.
 
-**Status after JR's answers (2026-11-13/14/16): all thirty-two decided (D1–D32).** D29–D32 add the P8-12 §6
+**Status after JR's answers (2026-11-13/14/16): all thirty-three decided (D1–D33).** D29–D33 add the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC and press-facts INF-1. The full
 decision-by-decision record is in the sections below; a rolling status line sits at the foot of the file. The two new-work proposals
 (special interview types beyond post-game, and the newsroom article-type art audit) are open for **planning**, not
@@ -643,8 +643,28 @@ the real press path.
 
 ---
 
-**Status of the thirty-two: all decided (D1–D32).** D29–D32 record JR's 2026-11-14/16 answers to the P8-12 §6
-questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC and press-facts INF-1. Two
+---
+
+### D33 · Tier T audit — Q1 tone for unowned heads, Q2 identity in the match score, Q4 gen fallback
+**DECIDED 2026-11-17 (JR, answering `audit-cp`'s M-1621/M-1650 questions).**
+- **Q1 — option (a).** A base head that no roster player owns keeps `tone: null` and is never picked for a
+  roster-owned player. When a player has no roster head at all the full-texture fallback runs as it does today, and the
+  missing tone is flagged in `qa.csv` rather than inferred from the asset name. No invented tone.
+- **Q2 — option (c).** The identity score stops ranking: tone (and base compatibility) decide, and identity is used
+  **only as a tie-breaker inside one tone bucket**. The score is still recorded so it can be measured later.
+- **Q4/F6 — option (b).** The silent `gen_*` fallback ends: a generated base is recorded in `qa.csv` as
+  `gen_fallback` with its reason, so the in-game check knows which faces are donors and which are generated. It does
+  not refuse.
+**What it unblocks.** The facescan builder that closes `audit-cp`'s Q1/Q2/Q4 and the build refusal tier-t-live-3 found
+(the `core` accessory resource named for a different head number).
+**Evidence.** `data/audit_reports/audit-cp/facescan-aa4b9c7/report.md`; `data/facescan/cohorts/buf_12/live_run_report.md`
+(board M-1838); `headshots/facescan/{match,base_heads,preview}.py`.
+**First step.** A builder implements (a)/(c)/(b) with tests red on the parent, and fixes the head-name prefix check.
+
+---
+
+**Status of the thirty-three: all decided (D1–D33).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
+questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
 for orchestrator-3 to spawn up to Hydrogen `/propose` sessions.
