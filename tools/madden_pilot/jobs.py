@@ -67,8 +67,9 @@ from pathlib import Path
 
 from tools.madden_pilot.navigate import (
     ROOT, TITLE, Forbidden, PilotStop, Stuck, Unknown, clear_loaded_franchise, same_option,
+    read_loaded_franchise as navigate_read_loaded,
 )
-from tools.madden_pilot.screens import UNKNOWN, extract_clock, label_match, norm
+from tools.madden_pilot.screens import UNKNOWN, extract_clock, label_match, norm, unknown_signature
 from tools.madden_pilot import header_band, sim, win
 
 DEFAULT_SAVES_DIR = "/mnt/c/Users/jrere/Documents/Madden NFL 27/saves/"
@@ -130,6 +131,14 @@ MANAGER_GRACE_MIN = 10             # a grace under this cannot cover EA's own wi
 # hand-back naming the elevation, not a wait to the end of the launch budget.
 LAUNCH_STALL = 240                 # seconds a live manager may make no progress before the wait stops
 LAUNCH_STALL_MIN = 30              # a stall under this could cut a genuine pack copy short
+# A cold boot that gets its window and then never leaves the load is the other long blind wait
+# (M-1865 Scope C; M-1863 §4; MADDEN_PILOT.md §5.7). Run 014233 showed the MADDEN/EA load art for
+# 21 looks (73 s) with nothing changing, and the menu wait still had the rest of its 600 s budget
+# to burn: a load that will never finish cost the launch budget instead of a hand-back. The menu
+# wait now samples the frame it is looking at — the discovery-side twin of `--launch-stall`'s
+# file/mtime/window-title sample — and stops once that has not changed for `--load-stall` seconds.
+LOAD_STALL = 120                   # seconds a stationary pre-menu frame may sit before the hand-back
+LOAD_STALL_MIN = 60                # the measured healthy load is ~25 s; a shorter cap is a guess
 MODDATA_DIR_ENV = "MU_MODDATA_DIR"  # overrides the ModData root (the manager's per-pack folder)
 MODDATA_SUBPATH = ("Program Files", "EA Games", "Madden NFL 27", "ModData")   # under /mnt/c
 STALL_SCAN_MAX = 5000              # file entries recorded per sample; a pack switch writes thousands
@@ -143,6 +152,19 @@ EA_LOG_TAIL_LINES = 400            # how much of the newest log is scanned
 EA_LOG_MATCH_LINES = 6             # how many matching lines the hand-back keeps
 EA_LOG_LINE_MAX = 400              # a log line's own cap in result.json
 EA_LOG_TOKENS = ("criticaloffline", "gamelaunch", "rtp")
+# ------------------------------------------------------------------------ preflight (M-1843)
+# Before anything launches, the states that doom a live run are named and refused in seconds
+# instead of being discovered after ten minutes (M-1783's blind EA wait, M-1838's 20-minute
+# manager hang, M-1843's queued preflight). Everything here is read-only: no key, no write, no
+# start. Each check answers with what it saw, so `result.json` records a healthy start as well as
+# a refusal.
+EA_PROCESS = "EADesktop.exe"        # what MMC hands the launch to; no client, no window
+GAME_PROCESS = "Madden27.exe"       # the game itself (a drive job needs it running)
+TASKLIST_FALLBACK = "/mnt/c/Windows/System32/tasklist.exe"   # cmd.exe's own folder (M-1331)
+PREFLIGHT_LOG_LINES = 400           # how much of EA's newest log decides `criticalOffline`
+MANAGER_OPEN_WHY = ("MMCModManager.exe is already open: close it and launch again — a second "
+                    "`start` only focuses the open window (and two managers race over ModData), so "
+                    "the pack is never applied")
 CATCH_UP_WRITE_TIMEOUT = 15 * 60   # seconds to wait for the league office's WRITTEN mirror week
 CATCH_UP_POLL = 5.0                # seconds between nfl_mirror_weeks reads while waiting
 MAX_CATCH_UP_WEEKS = 30            # safety cap on one catch-up run (NFL_WEEKLY_MIRROR_PLAN §2.12)
@@ -425,6 +447,17 @@ def _summary(name, result):
               "check", "route", "minutes", "to", "screen"):
         if result.get(k) not in (None, "", []):
             bits.append(f"{k} {result[k]}")
+    summary = result.get("preflight") or {}
+    if summary:
+        # A healthy start is recorded as well as a refusal (M-1843): the checks and their answers
+        # ride on result.json, and this one line says what the machine looked like.
+        if summary.get("skipped"):
+            bits.append(f"preflight skipped ({summary['skipped']})")
+        elif summary.get("ok"):
+            bits.append(f"preflight ok ({len(summary.get('checks') or [])} checks)")
+        else:
+            failed = [c for c in (summary.get("checks") or []) if c.get("answer") == "refused"]
+            bits.append(f"preflight refused at {(failed[-1] if failed else {}).get('check', '?')}")
     if result.get("next"):
         bits.append(f"next: {result['next']}")
     if result.get("screenshot"):
@@ -471,6 +504,11 @@ def job(name):
                         # `launch` has no hand-back path: a launch that never got a window still
                         # says what EA's own log said (M-1783).
                         result["launch_diagnosis"] = e.info["launch_diagnosis"]
+                    for key in ("launch_stall", "load_stall"):
+                        # The same rule for the two "the launch was given up early" stops (M-1838,
+                        # M-1865 Scope C): `launch` reports the stop, so its evidence rides on it.
+                        if e.info.get(key):
+                            result[key] = e.info[key]
             result = {"job": name, **result, "started": started,
                       "minutes": round((time.monotonic() - t0) / 60, 2),
                       "run_dir": str(pilot.run_dir)}
@@ -1098,7 +1136,7 @@ def wait_known(pilot, screens, timeout, poll=2.0, what=None):
             pilot.sleep(poll)
 
 
-def wait_menu(pilot, timeout, poll=2.0):
+def wait_menu(pilot, timeout, poll=2.0, stall=LOAD_STALL):
     """Look until a menu is up, pressing through the catalogued boot on the way.
 
     A cold boot is not a passive wait: the MMC ACCOUNT ERROR, the EA/MADDEN splash and the
@@ -1113,19 +1151,38 @@ def wait_menu(pilot, timeout, poll=2.0):
     readable UI, then one Space onto the MMC ACCOUNT_ERROR (the title's own PRESS ANY BUTTON,
     unreadable there) — so `EA_MUSIC` gets Back once, and at most `BOOT_BLIND_PRESSES` blind
     Spaces are allowed on the frame that follows it, never twice in a row.
+
+    **A load that will never finish hands back early** (M-1865 Scope C; MADDEN_PILOT.md §5.7):
+    `stall` (`--load-stall`, default `LOAD_STALL` 120 s) is how long the frame the wait is looking
+    at may stay *identical* — screen name, known-unknown signature and OCR lines — before the wait
+    stops. Run 014233 sat on one MADDEN/EA load frame for 21 looks (73 s) with a 600 s launch
+    budget still to burn, and the same budget was spent on nothing. A changed screen, signature or
+    word resets the clock, so a load that is still moving keeps the whole budget, and a load that
+    is not moving costs `stall` seconds instead of the launch budget. The stop is a hand-back in
+    `boot-game` (it carries `load_stall`), and `launch` reports the same reason as a stop; nothing
+    is pressed after it. The frame *hash* is deliberately not part of the sample: an animation
+    moves the pixels while the load goes nowhere, and it would reset the clock forever.
     """
     end = pilot.clock() + timeout
     blind = 0
     was_music = False
+    last_sample, stalled_since = None, None
     with patience(pilot, timeout + 10 * poll, poll):
         while True:
             frame, screen = pilot.look()
             if screen in MENU_SCREENS:
                 return frame, screen
-            if pilot.clock() >= end:
+            now = pilot.clock()
+            if now >= end:
                 if screen == UNKNOWN:
                     pilot.stop(f"screen still unrecognised after {timeout}s waiting for a menu", Unknown)
                 pilot.stop(f"waited {timeout}s for a menu, still on {screen}", Stuck)
+            if stall:
+                sample = _frame_sample(pilot)
+                if sample != last_sample:
+                    last_sample, stalled_since = sample, now
+                elif stalled_since is not None and now - stalled_since >= stall:
+                    _load_stall_stop(pilot, now - stalled_since, sample)
             if screen in BOOT_SCREENS:
                 pilot.confirm_on(screen, "PRESS ANY BUTTON", wait=2.0)
                 was_music = False
@@ -1146,6 +1203,53 @@ def wait_menu(pilot, timeout, poll=2.0):
                 blind += 1
                 continue
             pilot.sleep(poll)
+
+
+def _frame_sample(pilot):
+    """One load-progress sample: the screen, its known-unknown signature and its OCR words.
+
+    The twin of `_stall_sample`'s file/mtime/window-title fingerprint on the discovery side: what
+    the pilot can actually read off the frame it is waiting on. Two looks with the same screen,
+    the same signature and the same normalised lines are the same picture going nowhere; a changed
+    one is progress (`wait_menu` resets its clock on it). The frame hash is not used on purpose —
+    an animation moves the pixels while the load goes nowhere, and it would reset the clock
+    forever."""
+    screen = pilot.screen
+    signature = ""
+    if screen == UNKNOWN:
+        try:
+            signature = (unknown_signature(pilot.frame, pilot.catalog) or (None, None))[0] or ""
+        except Exception:                     # noqa: BLE001 - a sample never hides the wait
+            signature = ""
+    lines = tuple(getattr(pilot.frame, "_norm_lines", ()) or ())
+    return (screen, signature, lines)
+
+
+def _load_stall_stop(pilot, stalled, sample):
+    """Stop a launch whose pre-menu frame has not changed for `--load-stall` seconds.
+
+    M-1865 Scope C: the load art is not a screen (no key may be pressed on it), so the menu wait
+    could only sit there until the launch budget ran out. Naming the screen and the frame's own
+    signature turns that into a hand-back in `boot-game` (exit 2) with `load_stall` on the stop —
+    the screen, the seconds and what was watched — well before `--launch-timeout` is gone. Nothing
+    was pressed after it, and the run dir keeps the frames either way."""
+    screen, signature, lines = sample
+    what = signature or ("an unreadable frame" if not lines else "".join(f" {ln}" for ln in lines[:2]).strip())
+    next_text = ("the game is stuck on its load: close it (and EA Desktop if it shows no window) and "
+                 "launch again; the pilot pressed nothing more")
+    reason = (f"the pre-menu frame has not changed for {int(round(stalled))}s "
+              f"({screen}{f' [{signature}]' if signature else ''}): the load is not progressing, so "
+              f"the launch was given up early instead of spending the rest of --launch-timeout")
+    if what and not signature:
+        reason += f" (it reads {what[:120]!r})"
+    try:
+        pilot.stop(reason, Stuck)
+    except PilotStop as error:
+        error.info["load_stall"] = {
+            "seconds": int(round(stalled)), "screen": screen, "signature": signature or None,
+            "lines": list(lines[:6]), "next": next_text,
+        }
+        raise
 
 
 def _wait_window(pilot, timeout, poll=3.0, deadline=None, manager_running=None,
@@ -1372,10 +1476,396 @@ def _launch_stall(value):
     return stall, None
 
 
+def _load_stall(value):
+    """`--load-stall` as a whole number of seconds, or ``(None, why)``.
+
+    Validated like the launch budgets, before the saves folder, the manager or a key is touched.
+    Refused under `LOAD_STALL_MIN`: the measured healthy cold boot is ~25 s, so anything shorter is
+    a guess that would cut a slow disk's load short."""
+    try:
+        stall = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None, f"--load-stall must be a whole number of seconds, not {value!r}"
+    if stall < LOAD_STALL_MIN:
+        return None, (f"--load-stall {stall}s is too short to tell a slow load from a hung one "
+                      f"({LOAD_STALL_MIN} s minimum)")
+    return stall, None
+
+
+# ------------------------------------------------------------------------------ the preflight
+def machine_evidence():
+    """Whether this process may judge the machine. False under pytest, which never touches JR's PC.
+
+    The preflight's probes are injected in a test (the same rule `navigate._madden_identity`
+    follows), so a unit test proves every check against fakes and a test run can never read a live
+    process list, window list or EA log by accident."""
+    return not win.under_test()
+
+
+def _tasklist():
+    """`tasklist.exe`, resolved for the M-1331 trap: a bare name is not on WSL's default PATH."""
+    found = shutil.which("tasklist.exe")
+    if found:
+        return found
+    return TASKLIST_FALLBACK if os.path.exists(TASKLIST_FALLBACK) else "tasklist.exe"
+
+
+def process_running(names, runner=None):
+    """``{name: bool}`` for each image name in `names`, or None when the process list is unreadable.
+
+    One `tasklist /FO CSV /NH` call for the whole preflight, read-only, and None — never a guess —
+    on a machine that cannot run tasklist (a Linux box, CI, a test)."""
+    names = list(names)
+    if not machine_evidence():
+        return None
+    try:
+        out = (runner or subprocess.run)([_tasklist(), "/FO", "CSV", "/NH"],
+                                        capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if getattr(out, "returncode", 0) not in (0, None):
+        return None
+    seen = set()
+    for line in (getattr(out, "stdout", "") or "").splitlines():
+        first = line.split(",", 1)[0].strip().strip('"').casefold()
+        if first:
+            seen.add(first)
+    return {name: name.casefold() in seen for name in names}
+
+
+def _windows_by_exe(process_name, caller=None):
+    """`[(title, minimized)]` for the visible windows owned by `process_name`, or None if unreadable.
+
+    `win.call(["windows"])` is the driver's own list (title, exe, minimized), so the preflight reads
+    the same evidence a driving session sees. A window whose owning exe cannot be read is not
+    claimed by any process name: the check only says what it can prove."""
+    if not machine_evidence():
+        return None
+    try:
+        out = (caller or win.call)(["windows"])
+    except Exception:                         # noqa: BLE001 - unreadable is not a refusal
+        return None
+    windows = out.get("windows") if isinstance(out, dict) else None
+    if windows is None:
+        return None
+    wanted = str(process_name).casefold()
+    found = []
+    for w in windows:
+        exe = ((w.get("exe") or "").replace("\\", "/").rsplit("/", 1)[-1]).casefold()
+        if exe == wanted:
+            found.append(((w.get("title") or "").strip(), bool(w.get("minimized"))))
+    return found
+
+
+def ea_main_window(process_name=EA_PROCESS, caller=None):
+    """EA Desktop's own main window title: `""` when it has none, None when unreadable.
+
+    M-1783's stuck client was signed in with **no window at all** (`MainWindowTitle` empty), so
+    "no window" is an answer the check can act on; a list it cannot read is not."""
+    windows = _windows_by_exe(process_name, caller)
+    if windows is None:
+        return None
+    for title, minimized in windows:
+        if title and not minimized:
+            return title
+    return ""
+
+
+def ea_critical_offline(directory=None):
+    """`{"value": bool, "file": str}` from EA's newest log's own `criticalOffline` field, or None.
+
+    The field is what the launch helper and `EADesktop.log` both write (2026-11-16: the helper
+    carried `"authenticated":false,"criticalOffline":true`; the client's own log read
+    `authenticated:true, criticalOffline:true`). It is the last reading in the tail that counts —
+    a client that recovered writes `false` afterwards. Read-only: no file is created or changed."""
+    if not machine_evidence():
+        return None
+    root = Path(directory) if directory is not None else ea_log_dir()
+    if root is None or not root.is_dir():
+        return None
+    files = []
+    for name in EA_LOG_FILES:
+        path = root / name
+        try:
+            if path.is_file():
+                files.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    for _, path in sorted(files, reverse=True):
+        try:
+            lines = path.read_text(errors="replace").splitlines()[-PREFLIGHT_LOG_LINES:]
+        except OSError:
+            continue
+        for line in reversed(lines):
+            flat = re.sub(r"\s+", "", line).lower()
+            if '"criticaloffline":' in flat:
+                value = flat.split('"criticaloffline":', 1)[1].startswith("true")
+                return {"value": value, "file": str(path)}
+    return None
+
+
+def ea_client_state(directory=None, processes=None, window=None, offline=None, caller=None):
+    """EA Desktop's launchability evidence: process, main window title and `criticalOffline`.
+
+    `process` is True/False/None (None: the process list is unreadable), `window` is the main
+    window's title, `""` for no window, None when the window list is unreadable, and
+    `critical_offline` is True/False/None from EA's own log. Nothing here decides anything by
+    itself: `machine_preflight` reads the three together, because neither alone separates a
+    healthy client from a stuck one (MADDEN_PILOT.md §5.4)."""
+    procs = process_running([EA_PROCESS]) if processes is None else processes
+    running = None if procs is None else bool(procs.get(EA_PROCESS))
+    title = ea_main_window(caller=caller) if window is None else window
+    offline_info = ea_critical_offline(directory) if offline is None else offline
+    return {"process": running, "window": title,
+            "critical_offline": (None if offline_info is None
+                                 else bool(offline_info.get("value"))),
+            "log": None if not offline_info else offline_info.get("file")}
+
+
+def pack_state(pack, reader=None, moddata=None):
+    """What the manager's own config says about `pack`, and the ModData state it is about to touch.
+
+    `present` is the answer that matters: `-launch <pack>` refuses a pack the config does not hold,
+    so nothing is applied and no window appears. `packs`/`selected` say which pack the manager has
+    selected, and `moddata` (files, newest mtime) says whether this pack's tree already exists —
+    `Mu Base` is never written by a run that applies another pack on top of it (M-1838)."""
+    if reader is None:
+        if not machine_evidence():
+            return None
+        def reader():
+            from pipeline import mod_packs
+            path = mod_packs.config_path()
+            with open(path, encoding="utf-8-sig") as fh:
+                game = json.load(fh)["Games"][mod_packs.GAME_PROFILE]
+            return {"config": str(path), "packs": sorted((game.get("Packs") or {})),
+                    "selected": (game.get("Options") or {}).get("SelectedPack")}
+    try:
+        info = reader()
+    except Exception:                         # noqa: BLE001 - unreadable is not a refusal
+        return None
+    if not isinstance(info, dict):
+        return None
+    packs = [str(name) for name in (info.get("packs") or [])]
+    root = Path(moddata) if moddata is not None else moddata_dir()
+    written = _scan_work(root / str(pack)) if machine_evidence() else None
+    return {"pack": pack, "present": str(pack) in packs, "packs": packs,
+            "selected": info.get("selected"), "config": info.get("config"),
+            "writes_base": str(pack) == DEFAULT_PACK,
+            "moddata": None if written is None else {"path": str(root / str(pack)),
+                                                     "files": written[0],
+                                                     "newest_ns": written[1]}}
+
+
+def loaded_record_state(save, path, reader=None):
+    """The persisted loaded-franchise record against `save`: clean, stale or a real contradiction.
+
+    The record pins the Madden instance that wrote it (`process`: the PID + start time), and only a
+    record that is pinned **and** still matches the running game can contradict the requested save —
+    then the pilot would be told to load `save` while `tile` is open, and that is worth refusing.
+    A record with no instance in it (an older writer, or one written where the identity could not be
+    read) is `stale`: the launch clears it on the way past, so it is recorded, never refused."""
+    if path is None:
+        return {"path": None, "tile": None, "answer": "none"}
+    try:
+        data = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return {"path": str(path), "tile": None, "answer": "none"}
+    raw = norm(data.get("tile") or "") if isinstance(data, dict) else ""
+    if not raw:
+        return {"path": str(path), "tile": None, "answer": "none"}
+    wanted = norm(tile_name(save or ""))
+    if not wanted or raw == wanted:
+        return {"path": str(path), "tile": raw, "answer": "ok" if wanted else "none"}
+    pinned = isinstance(data, dict) and bool(data.get("process"))
+    active = False
+    if pinned:
+        try:
+            active = bool((reader or navigate_read_loaded)(path))
+        except Exception:                     # noqa: BLE001 - unreadable identity is not a refusal
+            active = False
+    if active:
+        return {"path": str(path), "tile": raw, "answer": "contradicts", "save": tile_name(save)}
+    return {"path": str(path), "tile": raw, "answer": "stale", "save": tile_name(save),
+            "note": "left by an earlier Madden instance; the launch clears it"}
+
+
+def _probe(value, default):
+    """An injected probe (`False`, a callable, a dict) or the live default when it is None."""
+    if value is None:
+        try:
+            return default()
+        except Exception:                     # noqa: BLE001 - a failed probe is "unknown"
+            return None
+    if callable(value):
+        try:
+            return value()
+        except Exception:                     # noqa: BLE001
+            return None
+    return value
+
+
+def _default_game_running():
+    """Whether Madden27.exe is running, or None when this process may not read the machine."""
+    if not machine_evidence():
+        return None
+    return _madden_running()
+
+
+def _default_manager_running():
+    """Whether MMCModManager.exe is open, or None when this process may not read the machine."""
+    if not machine_evidence():
+        return None
+    return _manager_running()
+
+
+def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, enabled=True,
+                      ea=None, manager=None, madden=None, packs=None, record=None):
+    """Check the machine before anything launches, and answer with what each check saw.
+
+    Six checks, in the order a doomed run fails (M-1843 item 2; `MADDEN_PILOT.md` §5.7):
+
+    * `game` — a drive job (`sim-season`, `advance`) needs `Madden27.exe` running; a launch job
+      does not, and records whether it found one (it then only waits for its menu).
+    * `ea-client` — `EADesktop.exe` present, with a main window, and not stuck in the
+      `criticalOffline` state its own log reports. A missing client is a refusal (nothing can hand
+      the launch over). A client with **no window and `criticalOffline: true`** is M-1783's stuck
+      client and is a refusal too. Either reading alone is not: on 2026-11-16 a client without a
+      window launched fine, and the helper's `criticalOffline` was true on a launch that worked,
+      so only the pair refuses and the rest is recorded (§5.4 keeps its "no pre-run probe" rule).
+    * `mod-manager` — no `MMCModManager.exe` left open: `start` only focuses it, so the pack is
+      never applied.
+    * `pack` — the requested pack is in the manager's `manager_config.json`, with the `ModData`
+      state it is about to touch and whether it writes `Mu Base`.
+    * `saves` — the folder the run will use exists, can be listed, and holds the requested save.
+    * `loaded-record` — `data/pilot_runs/.loaded_franchise.json` does not name a different
+      franchise that the running game actually has open (a stale record is recorded, not refused).
+
+    A check whose evidence cannot be read answers `unknown` and never refuses: a machine that
+    cannot run `tasklist`, or a test process, keeps the run's own budgets (the same boundary
+    `--launch-grace`/`--launch-stall` keep). `enabled=False` (`--no-preflight`) and a dry run
+    return a skipped summary. Returns ``{"ok", "checks", "refusal", "skipped"}``; a refusal is the
+    one named cause, in `refusal`."""
+    dry = bool(getattr(pilot, "dry_run", False))
+    if not enabled:
+        return {"ok": True, "skipped": "--no-preflight", "checks": [], "refusal": None}
+    if dry:
+        return {"ok": True, "skipped": "dry run", "checks": [], "refusal": None}
+    folder = Path(folder) if folder else saves_dir()
+    checks = []
+
+    def answer(name, verdict, **detail):
+        checks.append({"check": name, "answer": verdict, **detail})
+
+    def refuse(why):
+        return {"ok": False, "checks": checks, "refusal": why}
+
+    game = _probe(madden, _default_game_running)
+    answer("game", "unknown" if game is None else "ok",
+           running=game, process=GAME_PROCESS)
+    if not launching and game is False:
+        return refuse(
+            f"Madden is not running ({GAME_PROCESS}): this job drives the game already on screen "
+            f"— launch it first (`launch` / `boot-game`), or pass --franchise on a resumed session")
+
+    if launching and game is not True:
+        state = ea if ea is not None else ea_client_state()
+        detail = {"process": state.get("process"), "window": state.get("window"),
+                  "critical_offline": state.get("critical_offline"), "log": state.get("log")}
+        if state.get("process") is False:
+            answer("ea-client", "refused", **detail)
+            return refuse(
+                f"EA Desktop ({EA_PROCESS}) is not running: the Mod Manager hands the launch to "
+                f"it, so no Madden window can appear — start EA Desktop, sign in, then launch")
+        if state.get("process") is None or state.get("window") is None:
+            answer("ea-client", "unknown", **detail)
+        elif state.get("window") == "" and state.get("critical_offline") is True:
+            answer("ea-client", "refused", **detail)
+            return refuse(
+                f"EA Desktop is running with no main window and its own log says "
+                f"criticalOffline ({(state.get('log') or 'its log')!s}): it cannot launch a game — "
+                f"restart EA Desktop and sign in, then launch again")
+        elif state.get("window") == "":
+            answer("ea-client", "warn", **detail,
+                   note="no main window, and no log says criticalOffline: recorded, not refused")
+        else:
+            answer("ea-client", "ok", **detail)
+
+        open_manager = _probe(manager, _default_manager_running)
+        answer("mod-manager", "unknown" if open_manager is None else "ok",
+               running=open_manager, process=MANAGER_EXE)
+        if open_manager:
+            return refuse(MANAGER_OPEN_WHY)
+
+        state = pack_state(pack) if packs is None else packs
+        if pack:
+            detail = dict(state or {"pack": pack, "present": None})
+            if state is None:
+                answer("pack", "unknown", pack=pack)
+            elif not state.get("present"):
+                answer("pack", "refused", **detail)
+                return refuse(
+                    f"the pack {pack!r} is not in the Mod Manager's config "
+                    f"({state.get('config') or 'manager_config.json'}): `-launch` would apply "
+                    f"nothing and no window would appear — add it to the pack list, or ask for one "
+                    f"of {', '.join(state.get('packs') or []) or 'the packs it holds'}")
+            else:
+                answer("pack", "ok", **detail)
+
+    exists = folder.is_dir()
+    readable = exists and _can_list(folder)
+    if not exists and machine_evidence():
+        answer("saves", "refused", folder=str(folder), exists=False)
+        return refuse(
+            f"the saves folder {folder} does not exist: MADDEN_SAVES_DIR (or the default) names "
+            f"the folder Madden reads, and no save can be listed from it — point it at the saves "
+            f"folder Madden uses")
+    if exists and not readable:
+        answer("saves", "refused", folder=str(folder), exists=True, readable=False)
+        return refuse(f"the saves folder {folder} cannot be listed: check its permissions")
+    entry = {"check": "saves", "folder": str(folder), "exists": exists, "readable": readable,
+             "env": os.environ.get("MADDEN_SAVES_DIR") or None,
+             "answer": "ok" if exists else "unknown"}
+    if save:
+        save_path = folder / str(save)
+        entry["save"] = str(save)
+        entry["present"] = save_path.is_file() if exists else None
+        if exists and not save_path.is_file():
+            entry["answer"] = "refused"
+            checks.append(entry)
+            return refuse(f"no save {save} in {folder} (clone-save first)")
+    checks.append(entry)
+
+    recorded = (record if record is not None
+                else loaded_record_state(save, getattr(pilot, "loaded_state_path", None)))
+    if recorded.get("answer") == "contradicts":
+        answer("loaded-record", "refused", **recorded)
+        return refuse(
+            f"{tile_name(save)} was asked for but the running game has "
+            f"{recorded.get('tile')!r} open ({recorded.get('path')}): quit that franchise first, or "
+            f"boot {recorded.get('tile')!r} instead")
+    answer("loaded-record", recorded.get("answer") or "none", **recorded)
+    return {"ok": True, "checks": checks, "refusal": None, "skipped": None}
+
+
+def _can_list(folder):
+    """Whether `folder` can be listed: an unreadable saves folder is a named refusal, not a wait."""
+    try:
+        with os.scandir(folder):
+            return True
+    except OSError:
+        return False
+
+
+def _preflight_refusal(summary, **extra):
+    """`_refuse` for a preflight that said no, carrying every check's answer on the refusal."""
+    return _refuse(summary.get("refusal") or "preflight refused the run", preflight=summary, **extra)
+
+
 @job("launch")
 def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUNCH_TIMEOUT, progress=None,
            manager_running=None, process_identity=None, fingerprint=None, folder=None, watcher=None,
-           launch_grace=MANAGER_EXIT_GRACE, launch_stall=LAUNCH_STALL):
+           launch_grace=MANAGER_EXIT_GRACE, launch_stall=LAUNCH_STALL, load_stall=LOAD_STALL,
+           preflight=True, preflight_state=None):
     """Start Madden through the MMC Mod Manager with `pack` (unless Madden already runs), wait
     for its window, then press through the cold boot (ACCOUNT ERROR, splash, title) to a menu:
     the vanilla main menu, the Franchise panel a one-mode menu such as Mu Franchise Only opens
@@ -1405,7 +1895,14 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     `launch_stall` (`--launch-stall`, default `LAUNCH_STALL`) is the manager-alive counterpart
     (M-1838): a manager that is running but writing nothing for that long is waiting on its own
     prompt (most often the elevated symlink step), and the job stops naming what to approve rather
-    than sitting in `cmd.exe /c start` for the whole launch budget."""
+    than sitting in `cmd.exe /c start` for the whole launch budget.
+
+    `load_stall` (`--load-stall`, default `LOAD_STALL`) is the other early hand-back (M-1865
+    Scope C): once the window is up, a pre-menu frame that stays identical for that long is a load
+    that is not progressing, and the job stops naming the screen instead of spending the rest of
+    `--timeout` on it. `preflight` (`--no-preflight` turns it off) is the machine check that runs
+    before anything starts (M-1843): EA Desktop, a leftover Mod Manager, the saves folder, the
+    loaded-franchise record and the requested pack, each answered in `result["preflight"]`."""
     folder = Path(folder) if folder else saves_dir()
     try:
         timeout = int(timeout)
@@ -1420,13 +1917,24 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     launch_stall, why = _launch_stall(launch_stall)
     if why:
         return _refuse(why, pack=pack)
+    load_stall, why = _load_stall(load_stall)
+    if why:
+        return _refuse(why, pack=pack)
+    # The preflight (M-1843): a doomed launch is named here in seconds, before the saves folder is
+    # touched, the manager started or a key pressed. `--no-preflight` skips it; a dry run always does.
+    checked = machine_preflight(pilot, pack=pack, folder=folder, launching=True, enabled=preflight,
+                                **(preflight_state or {}))
+    progress.update(preflight=checked)
+    if not checked.get("ok"):
+        return _preflight_refusal(checked, pack=pack)
     recovered, park_why = recover_park(folder, watch=watcher, dry_run=getattr(pilot, "dry_run", False))
     if park_why:
         return _refuse(park_why, park_recovery=recovered)
     if run is None:
         run = _default_launch_runner(pack)
     screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress,
-                                          launch_grace=launch_grace, launch_stall=launch_stall)
+                                          launch_grace=launch_grace, launch_stall=launch_stall,
+                                          load_stall=load_stall)
     if refusal:
         return _refuse(refusal, **progress)
     # Provenance for a later same-process fixture (F6): the Windows PID + start time make the
@@ -1449,7 +1957,7 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
             "screen": screen, "cwd": progress.get("cwd"),
             "process": identity, "process_verified": bool(identity),
             "applied": applied, "applied_verified": bool(applied and applied.get("pack") == pack),
-            "park_recovery": recovered}
+            "park_recovery": recovered, "preflight": checked}
 
 
 def _default_launch_runner(pack):
@@ -1461,7 +1969,8 @@ def _default_launch_runner(pack):
 
 
 def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress,
-                  launch_grace=MANAGER_EXIT_GRACE, launch_stall=LAUNCH_STALL):
+                  launch_grace=MANAGER_EXIT_GRACE, launch_stall=LAUNCH_STALL,
+                  load_stall=LOAD_STALL):
     """The launch half of `launch`, shared with boot-game: start Madden with `pack` unless it
     already runs, wait for its window, then press through the catalogued cold boot to a menu.
     Returns ``(screen, argv, refusal)``; `refusal` is the manager-open message, else None.
@@ -1487,9 +1996,7 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
     manager = None
     if not running:
         if (manager_running or _manager_running)():
-            return None, argv, ("MMCModManager.exe is already open: close it and launch again — a second "
-                                "`start` only focuses the open window (and two managers race over ModData), "
-                                "so the pack is never applied")
+            return None, argv, MANAGER_OPEN_WHY
         # The manager is watched only when this run started it: an early hand-back (M-1783) is about
         # a manager that exited after handing the launch to EA, never about a manager nobody started.
         manager = manager_running or _manager_running
@@ -1507,7 +2014,7 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
     _wait_window(pilot, timeout, deadline=deadline, manager_running=manager, grace=launch_grace,
                  stall=launch_stall,
                  manager_progress=(lambda: manager_progress(pack)) if manager else None)
-    _, screen = wait_menu(pilot, max(1.0, deadline - pilot.clock()))
+    _, screen = wait_menu(pilot, max(1.0, deadline - pilot.clock()), stall=load_stall)
     return screen, argv, None
 
 
@@ -2174,7 +2681,7 @@ def _mtime(path):
 
 @job("sim-season")
 def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=None, quit=True, progress=None,
-               franchise=None, managed=False):
+               franchise=None, managed=False, preflight=True, preflight_state=None):
     """Load CAREER-TUNE-<name> from the franchise list, sim with NEXT WEEK until `to`, create a
     savepoint, and quit back to the franchise list. Refuses other saves and a running watcher
     before touching the PC. `franchise` (a TUNE-* tile name) says that franchise is already
@@ -2185,7 +2692,12 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
     FRANCHISES for the run. CAREER-MUBASE stays refused (P7-00a). The watcher rule is unchanged:
     a managed run still needs `pipeline.watch_save` stopped and ingests its weeks afterwards.
     `franchise` must be the save's own tile on a managed run (P7-00e F1), and the quit guard is
-    lifted only when the loaded franchise is that tile."""
+    lifted only when the loaded franchise is that tile.
+
+    **The preflight** (M-1843, `--no-preflight` to skip) runs before anything is loaded or pressed:
+    this job drives the game already on screen, so its machine checks are `Madden27.exe` running,
+    the saves folder holding `--save`, and the loaded-franchise record not naming another franchise
+    the running game has open. Its answers ride on `result.json` as well as on a refusal."""
     why = save_name_refusal(save, managed=managed, verb="simmed")
     if why:
         return _refuse(why, save=save)
@@ -2214,6 +2726,13 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
     save_path, auto_path = folder / save, folder / f"{save}-AUTOSAVE"
     if folder.is_dir() and not save_path.is_file() and not getattr(pilot, "dry_run", False):
         return _refuse(f"no save {save} in {folder} (clone-save first)", save=save)
+    # The preflight (M-1843): this job drives the game already on screen, so its machine checks are
+    # "Madden is running", the saves folder and the loaded-franchise record.
+    checked = machine_preflight(pilot, save=save, folder=folder, launching=False, enabled=preflight,
+                                **(preflight_state or {}))
+    progress.update(preflight=checked)
+    if not checked.get("ok"):
+        return _preflight_refusal(checked, save=save)
     before = {"save": _mtime(save_path), "autosave": _mtime(auto_path)}
     tile = tile_name(save)
     if managed and str(save).upper().startswith(MANAGED_SAVE_PREFIX):
@@ -2302,7 +2821,7 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
               "start_week": progress.get("start_week"), "end_week": head.get("week"), "end_phase": head["phase"],
               "weeks_simmed": weeks, "saved": saved, "quit": quit, "managed": bool(managed),
               "written": {k: (after[k] is not None and after[k] != before[k]) for k in after},
-              "park_recovery": recovered}
+              "park_recovery": recovered, "preflight": checked}
     if franchise:
         result["franchise_verified"] = verified
         if missing:
@@ -2312,13 +2831,18 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
 
 # ------------------------------------------------------------------------------- advance
 @job("advance")
-def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=None, progress=None):
+def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=None, progress=None,
+            preflight=True, preflight_state=None):
     """Advance a CAREER-TUNE-* franchise exactly ONE stop: a regular-season week, a playoff round or
     one offseason stage (P2-03). It reads the stop before and after, copies Madden's autosave over
     the named save, and quits to the franchise list so the league office can write the file.
 
     One advance is one press of the advance action: the stage loop never sims through the
-    offseason (TUNING_LEAGUE.md §6). `franchise` says the TUNE-* franchise is already loaded."""
+    offseason (TUNING_LEAGUE.md §6). `franchise` says the TUNE-* franchise is already loaded.
+
+    **The preflight** (M-1843, `--no-preflight` to skip) runs before the first press: a running
+    `Madden27.exe`, the saves folder holding `--save`, and the loaded-franchise record, with its
+    answers on `result.json` as well as on a refusal."""
     if not save or not str(save).upper().startswith(TUNE_SAVE_PREFIX) or not _valid_save_name(save):
         return _refuse(f"only {TUNE_SAVE_PREFIX}* saves are advanced, not {save!r}", save=save)
     if franchise and not norm(tile_name(franchise)).startswith("TUNE"):
@@ -2333,6 +2857,13 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
     save_path, auto_path = folder / save, folder / f"{save}-AUTOSAVE"
     if folder.is_dir() and not save_path.is_file() and not getattr(pilot, "dry_run", False):
         return _refuse(f"no save {save} in {folder} (clone-save first)", save=save)
+    # The preflight (M-1843): `advance` drives the game already on screen, exactly as `sim-season`
+    # does, so the same machine checks apply before it presses anything.
+    checked = machine_preflight(pilot, save=save, folder=folder, launching=False, enabled=preflight,
+                                **(preflight_state or {}))
+    progress.update(preflight=checked)
+    if not checked.get("ok"):
+        return _preflight_refusal(checked, save=save)
     if franchise:
         # P8-12 F3: the flag says the TUNE-* franchise is open; what the pilot loaded itself says
         # whether it is (kept before the flag is written over it, for the check below).
@@ -2400,7 +2931,8 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
         pilot.goto("FRANCHISE_LIST")
     result = {"status": "ok", "save": save, "franchise": loaded, "from": before,
               "to": after, "from_screen": screen0, "to_screen": landing, "quit": quit,
-              "written": written, "saved": "autosave", "park_recovery": recovered}
+              "written": written, "saved": "autosave", "park_recovery": recovered,
+              "preflight": checked}
     if franchise:
         result["franchise_verified"] = verified
         if missing:
@@ -3467,6 +3999,12 @@ def _boot_handback(pilot, error, **extra):
         # (M-1838): the hand-back says which permission, not "take over from the screen".
         payload["launch_stall"] = started_stall
         payload["next"] = started_stall.get("next") or payload["next"]
+    load_stall = error.info.get("load_stall")
+    if load_stall:
+        # The game got its window and then sat on one unchanged frame (M-1865 Scope C): the
+        # hand-back names the screen and the signature instead of "check the screenshot".
+        payload["load_stall"] = load_stall
+        payload["next"] = load_stall.get("next") or payload["next"]
     Path(pilot.run_dir).mkdir(parents=True, exist_ok=True)
     (Path(pilot.run_dir) / HANDBACK_FILE).write_text(json.dumps(payload, indent=1, default=str))
     (Path(pilot.run_dir) / "stop.json").unlink(missing_ok=True)
@@ -3552,7 +4090,7 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
               folder=None, progress=None, launch=True, timeout=BOOT_GAME_TIMEOUT,
               launch_timeout=LAUNCH_TIMEOUT, watcher=None, run=None, madden_running=None,
               manager_running=None, park=False, launch_grace=MANAGER_EXIT_GRACE,
-              launch_stall=LAUNCH_STALL):
+              launch_stall=LAUNCH_STALL, load_stall=LOAD_STALL, preflight=True, preflight_state=None):
     """Boot straight into the user's game: launch → franchise → GAMEDAY → pregame, then hand back.
 
     V2_MASTER_PLAN §8 route 2 (CLOSE_OUT_CHECKLIST P8-12): Madden is driven only through the
@@ -3608,6 +4146,12 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     (M-1838): a manager that is running but has written nothing for that long is waiting on its
     own prompt, most often MMC's elevated symlink step, and the hand-back names the elevation
     instead of waiting out the launch budget.
+    **`--load-stall`** (default `LOAD_STALL`, 120 s) hands back when the game's own pre-menu frame
+    has not changed for that long (M-1865 Scope C): the window came up and the load is not moving,
+    so the hand-back names the screen and the frame's signature (`load_stall` on `handback.json`)
+    instead of spending the rest of `--launch-timeout`. **The preflight** (M-1843, `--no-preflight`
+    to skip) checks the machine before the saves are parked or anything starts, and its answers
+    ride on `result.json` as well as on a refusal.
 
     The save class is `sim-season`'s: `CAREER-TUNE-*` always, `CAREER-MU*` with `--managed` only
     (`CAREER-MUBASE` never). `--franchise` means that franchise is already loaded (allowed only for
@@ -3658,7 +4202,17 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     launch_stall, why = _launch_stall(launch_stall)
     if why:
         return _refuse(why, save=save)
+    load_stall, why = _load_stall(load_stall)
+    if why:
+        return _refuse(why, save=save)
     folder = Path(folder) if folder else saves_dir()
+    # The preflight (M-1843): the machine's state is judged before the saves are parked, the
+    # manager started or a key pressed, and its answers ride on result.json and on a refusal.
+    checked = machine_preflight(pilot, pack=pack, save=save, folder=folder, launching=bool(launch),
+                                enabled=preflight, **(preflight_state or {}))
+    progress.update(preflight=checked)
+    if not checked.get("ok"):
+        return _preflight_refusal(checked, save=save, to=target)
     dry_run = bool(getattr(pilot, "dry_run", False))
     recovered, why = recover_park(folder, watch=watcher, dry_run=dry_run)
     if why:
@@ -3684,7 +4238,7 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
             if launch:
                 screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running,
                                                       launch_timeout, progress, launch_grace=launch_grace,
-                                                      launch_stall=launch_stall)
+                                                      launch_stall=launch_stall, load_stall=load_stall)
                 if refusal:
                     return _refuse(refusal, save=save, command=progress.get("command"),
                                    cwd=progress.get("cwd"), park=park_info)
@@ -3804,7 +4358,7 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                       "already_running": bool(progress.get("already_running")),
                       "screen_checks": checks, "handback": False,
                       "football_key": "none: boot-game stops before the kickoff", "park": park_info,
-                      "park_recovery": recovered}
+                      "park_recovery": recovered, "preflight": checked}
             if note:
                 result["note"] = note
             return result

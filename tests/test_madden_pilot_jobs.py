@@ -912,6 +912,101 @@ def test_launch_refuses_an_invalid_launch_stall_before_starting_anything(tmp_pat
     assert ran == [] and fake.keys == []
 
 
+# ------------------------------------------------- the known load hang (M-1865 Scope C)
+class MovingLoad(ScriptedMadden):
+    """A load whose frame keeps changing (`looks` looks) and then lands on the main menu.
+
+    The measured healthy load moves: the art gives way to the splash, the splash to the title. A
+    fake that changes one word per look is the same evidence, and it must keep the whole budget."""
+
+    def __init__(self, *args, looks=40, **kw):
+        self.moving = looks
+        super().__init__(*args, **kw)
+
+    def call(self, cmd):
+        if cmd[0] != "look":
+            return super().call(cmd)
+        if self.moving <= 0:
+            self.go("MAIN_MENU")
+            return super().call(cmd)
+        self.moving -= 1
+        out = super().call(cmd)
+        return {**out, "words": [*out["words"],
+                                 {"text": f"LOADSTEP{self.moving}", "box": [0, 0, 10, 10], "line": 90}]}
+
+
+def test_launch_gives_up_on_a_load_that_stops_moving_well_inside_the_budget(tmp_path, notices):
+    """M-1865 Scope C: run 014233 sat on one load frame for 21 looks with 600 s of budget to burn."""
+    fake, _ = fake_madden(start="EA SPORTS TITLE")       # the MADDEN/EA load art: no catalog words
+    out = jobs.launch(make_pilot(tmp_path, fake), run=lambda argv: None, madden_running=lambda: False,
+                      manager_running=lambda: False, folder=tmp_path, timeout=600)
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert "has not changed for" in out["reason"] and "the load is not progressing" in out["reason"]
+    assert out["load_stall"]["seconds"] >= jobs.LOAD_STALL
+    assert out["load_stall"]["screen"] == "UNKNOWN"
+    assert fake.clock() < jobs.LOAD_STALL * 3 < 600       # early, not the launch budget
+    assert "space" not in fake.keys                      # a load takes no key
+
+
+def test_a_load_that_keeps_moving_keeps_the_whole_launch_budget(tmp_path, notices):
+    # 100 looks at the menu wait's 2 s poll is 200 s: past the 120 s cap, so only a load whose frame
+    # keeps changing survives it, which is the boundary the cap promises.
+    fake = MovingLoad(CAT, start="EA SPORTS TITLE", tiles=["TUNE-X"], out=lambda s: None, looks=100)
+    out = jobs.launch(make_pilot(tmp_path, fake), run=lambda argv: None, madden_running=lambda: False,
+                      manager_running=lambda: False, folder=tmp_path, timeout=600)
+    assert out["status"] == "ok" and out["screen"] == "MAIN_MENU", out
+    assert fake.clock() > jobs.LOAD_STALL
+
+
+def test_boot_game_hands_back_with_the_load_stall_evidence(tmp_path, notices):
+    fake, _ = fake_madden(start="EA SPORTS TITLE")
+    out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", watcher=lambda: False,
+                         folder=tmp_path / "none", run=lambda argv: None, madden_running=lambda: False,
+                         manager_running=lambda: False, launch_timeout=600, timeout=30)
+    assert out["status"] == "handback" and out["kind"] == "Stuck", out
+    assert out["load_stall"]["seconds"] >= jobs.LOAD_STALL
+    assert "close it" in out["next"] and "pressed nothing" in out["next"]
+    handback = json.loads((tmp_path / "handback.json").read_text())
+    assert handback["status"] == "handback"
+    assert handback["load_stall"]["signature"] == "MADDEN_LOAD_ART"     # the frame is named
+    assert "MADDEN_LOAD_ART" in out["reason"]
+    assert not (tmp_path / "stop.json").exists()
+    assert fake.keys == []
+
+
+@pytest.mark.parametrize("bad", [0, -5, float("nan"), float("inf"), "soon", 30])
+def test_launch_refuses_an_invalid_load_stall_before_starting_anything(tmp_path, notices, bad):
+    fake, _ = fake_madden(start="MAIN_MENU")
+    ran = []
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=ran.append,
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      load_stall=bad, folder=tmp_path)
+    assert out["status"] == "refused" and "--load-stall" in out["why"], out
+    assert ran == [] and fake.keys == []
+
+
+def test_the_load_sample_is_the_readable_frame_not_the_picture_hash():
+    """Screen, known-unknown signature and OCR lines: an animation that changes the pixels but not
+    the words is not progress the pilot can believe, and the picture hash is not in the sample."""
+
+    class SamplePilot:
+        catalog = CAT
+
+        def __init__(self, screen, lines, hash_):
+            self.screen = screen
+            self.frame = Frame(None, [], lines)
+            self.frame.hash = hash_
+
+    load = SamplePilot("UNKNOWN", ["EA SPORTS", "MADDEN 27"], "aaa")
+    other = SamplePilot("UNKNOWN", ["EA SPORTS", "MADDEN 27"], "bbb")
+    assert jobs._frame_sample(load) == jobs._frame_sample(other)
+    moved = SamplePilot("UNKNOWN", ["PREPARING GAME"], "aaa")
+    assert jobs._frame_sample(load) != jobs._frame_sample(moved)
+    blank_a = SamplePilot("UNKNOWN", [], "aaa")
+    blank_b = SamplePilot("UNKNOWN", [], "zzz")
+    assert jobs._frame_sample(blank_a) == jobs._frame_sample(blank_b)
+
+
 def test_ea_launch_diagnosis_reads_the_newest_launch_helper_log(tmp_path):
     """The hand-back says WHY the window never came: EA's own helper log carries the GameLaunch and
     criticalOffline lines (M-1783), so a few of them travel with the stop."""
@@ -994,7 +1089,7 @@ def test_launch_gives_the_window_and_menu_waits_one_budget(tmp_path, notices, mo
         seen.append(("window", timeout))
         p.sleep(timeout)                       # the window wait spends the whole budget
 
-    def wait_menu(p, timeout, poll=2.0):
+    def wait_menu(p, timeout, poll=2.0, stall=None):
         seen.append(("menu", timeout))
         return None, "MAIN_MENU"
 

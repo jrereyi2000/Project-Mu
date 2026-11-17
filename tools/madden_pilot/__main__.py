@@ -454,6 +454,25 @@ class _Parser(argparse.ArgumentParser):
         self.exit(1, f"{self.prog}: error: {message}\n")
 
 
+def _preflight_flags(parser, load_stall=False):
+    """`--no-preflight` on every job that acts on a live game, and `--load-stall` on a launching one.
+
+    The preflight (M-1843; `MADDEN_PILOT.md` §5.7) reads the machine — EA Desktop's process,
+    main window and `criticalOffline` field, a leftover Mod Manager, the saves folder, the
+    loaded-franchise record and the requested pack — and refuses a doomed run in seconds with one
+    named cause. `--no-preflight` is the opt-out for a machine whose evidence is known to be
+    wrong. `--load-stall` is the menu wait's cap on one unchanged frame (M-1865 Scope C).
+    """
+    parser.add_argument("--no-preflight", action="store_true",
+                        help="skip the preflight checks (EA Desktop, leftover Mod Manager, saves folder, "
+                             "loaded-franchise record, pack) instead of refusing a doomed run in seconds")
+    if load_stall:
+        parser.add_argument("--load-stall", type=float, default=jobs.LOAD_STALL,
+                            help="seconds the pre-menu frame may stay identical before the launch hands "
+                                 f"back instead of spending the rest of the budget on a load that is not "
+                                 f"progressing (at least {jobs.LOAD_STALL_MIN}, default {jobs.LOAD_STALL})")
+
+
 def build_parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--run-dir", help="where steps/, result.json and stop.json go "
@@ -477,6 +496,7 @@ def build_parser():
                         f"stops as a hand-back naming the prompt it is waiting on (at least "
                         f"{jobs.LAUNCH_STALL_MIN}, default {jobs.LAUNCH_STALL}); most often the elevated "
                         "symlink step, which MMC reports as 'The operation was canceled by the user'")
+    _preflight_flags(s, load_stall=True)
     s = sub.add_parser("clone-save", parents=[common], help="copy a save to CAREER-TUNE-<name>")
     s.add_argument("--from", dest="src", default=jobs.BASELINE_SAVE)
     s.add_argument("--to", dest="dst", required=True)
@@ -490,11 +510,13 @@ def build_parser():
     s.add_argument("--no-quit", action="store_true", help="stay in the franchise after the savepoint")
     s.add_argument("--franchise", help="the franchise already loaded, e.g. TUNE-P2A: sim it in place "
                    "instead of going back to CURRENT FRANCHISES (the hub doesn't show the save name)")
+    _preflight_flags(s)
     _step_flags(s)
     s = sub.add_parser("advance", parents=[common], help="advance a CAREER-TUNE-* franchise exactly one stop")
     s.add_argument("--save", help="the CAREER-TUNE-* save (not needed with --resume: it is in the state)")
     s.add_argument("--no-quit", action="store_true", help="stay in the franchise after the advance")
     s.add_argument("--franchise", help="the TUNE-* franchise already loaded: advance it in place")
+    _preflight_flags(s)
     _step_flags(s)
     s = sub.add_parser("watch-game", parents=[common],
                        help="start a CAREER-TUNE-* season game and hold still while it is recorded")
@@ -542,6 +564,7 @@ def build_parser():
                         f"hands back naming the prompt it is waiting on (at least {jobs.LAUNCH_STALL_MIN}, "
                         f"default {jobs.LAUNCH_STALL}); most often MMC's elevated symlink step, which reports "
                         "'The operation was canceled by the user' when the elevation is not approved")
+    _preflight_flags(s, load_stall=True)
     s.add_argument("--park-saves", action="store_true",
                    help="move every save but this one (and its autosave) into the sibling 'Mu Saves Parked/"
                         "<timestamp>/' before launching, so CURRENT FRANCHISES has one save to load; always "
@@ -765,7 +788,8 @@ def _run(args, run_dir, catalog, fmt, out):
                   "madden_running": lambda: False}
             watcher = lambda: False  # noqa: E731 - a dry run neither probes nor restores
         result = jobs.launch(pilot, pack=args.pack, watcher=watcher, timeout=args.timeout,
-                             launch_grace=args.launch_grace, launch_stall=args.launch_stall, **kw)
+                             launch_grace=args.launch_grace, launch_stall=args.launch_stall,
+                             load_stall=args.load_stall, preflight=not args.no_preflight, **kw)
     elif args.job == "clone-save":
         result = jobs.clone_save(pilot, src=args.src, dst=args.dst, dry_run=args.dry_run)
     elif args.job == "sim-season":
@@ -775,13 +799,14 @@ def _run(args, run_dir, catalog, fmt, out):
                 out("[dry-run] WARNING: pipeline.watch_save is running; a live run would refuse")
             watcher = lambda: False  # noqa: E731
         result = jobs.sim_season(pilot, save=args.save, to=args.to, watcher=watcher, quit=not args.no_quit,
-                                 franchise=args.franchise, managed=args.managed)
+                                 franchise=args.franchise, managed=args.managed,
+                                 preflight=not args.no_preflight)
     elif args.job == "advance":
         watcher = jobs.watcher_running
         if args.dry_run:
             watcher = lambda: False  # noqa: E731
         result = jobs.advance(pilot, save=args.save, watcher=watcher, quit=not args.no_quit,
-                              franchise=args.franchise)
+                              franchise=args.franchise, preflight=not args.no_preflight)
     elif args.job == "watch-game":
         watcher = jobs.watcher_running
         if args.dry_run:
@@ -805,6 +830,7 @@ def _run(args, run_dir, catalog, fmt, out):
                                 managed=args.managed, watcher=watcher, launch=not args.no_launch,
                                 timeout=args.timeout, launch_timeout=args.launch_timeout,
                                 launch_grace=args.launch_grace, launch_stall=args.launch_stall,
+                                load_stall=args.load_stall, preflight=not args.no_preflight,
                                 park=args.park_saves, **kw)
     elif args.job == "restore-saves":
         kw = {}
