@@ -31,6 +31,9 @@ from engines.spoken import spoken_name, spoken_pick
 
 TURNS_PER_RUN = 4           # turns one run plays per talk (estimates, tuned on a replay: plan §3 R2)
 TALK_MAX_TURNS = 8          # turns a talk may ever play
+AGREE_RATIONALE_BUDGET_S = 10.0   # the agreed deal's rationale: one model call, bounded (D22, JR 2026-11-13 —
+                                  # the same 10 s per-call budget the inbox's own paths pass, voice.INBOX_LLM_BUDGET_S;
+                                  # no turn-wide deadline, so a slow GM answer costs time, never a hang)
 MAX_CARRY = 1               # a talk may carry over once (D5)
 CARRY_P_CLOSE = 0.6
 ANCHOR_BASE = 0.2
@@ -647,12 +650,19 @@ def _stall(cur, b, valuer, talk, offer_assets, reason, status="STALLED"):
 
 
 def _agree(cur, b, valuer, talk, offer_assets, llm):
-    """Store the agreed deal APPROVED (flags talks:<id> + auto_approved) and agree the talk. Returns the id."""
+    """Store the agreed deal APPROVED (flags talks:<id> + auto_approved) and agree the talk. Returns the id.
+
+    The rationale is **one bounded model call** (D22, JR 2026-11-13 — "b"). The negotiation entry points already
+    pass the inbox's budget down (`gm_negotiation._agree`), but this call passed none, so
+    `gm_rationale.write_rationale` reached `call_with_timeout(llm, prompt, None)`, which falls through to an
+    unbounded `gm_llm.call`: a model that never answered hung the run's whole week. At the budget it returns the
+    template, exactly as every other talks/negotiation path does; the per-call budget structure is otherwise
+    unchanged, and there is no turn-wide deadline (audit-cp M-1550 N1)."""
     nid = talk["id"]
     deal = {"a": _initiator(talk), "b": talk["gm_team_id"], "assets": offer_assets,
             "trigger": talk.get("trigger_kind") or "NEED"}
     checks = _ge().check_legality(deal, b, valuer)
-    rat = _ge().rationale_for(b, deal, llm)
+    rat = _ge().rationale_for(b, deal, llm, timeout=AGREE_RATIONALE_BUDGET_S)
     flags = ([f"talks:{nid}", "auto_approved"] + list(talk.get("flags") or [])
              + _ge().release_flags(checks, b) + _ge().llm_flags(rat))
     pid = _ge().store(cur, b, deal, valuer, rat, flags, origin="ENGINE", status="APPROVED",

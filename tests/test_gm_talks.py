@@ -275,8 +275,8 @@ def test_an_anchor_met_with_no_patience_stalls():
 def test_a_breakdown_stores_a_stalled_proposal(monkeypatch):
     b, v = setup()
     calls = {}
-    monkeypatch.setattr(ge, "rationale_for", lambda b, d, llm: {"rationale_a": "", "rationale_b": "",
-                                                                "headline": "", "source": "TEMPLATE"})
+    monkeypatch.setattr(ge, "rationale_for", lambda b, d, llm, timeout=None: {
+        "rationale_a": "", "rationale_b": "", "headline": "", "source": "TEMPLATE"})
     monkeypatch.setattr(ge, "store", lambda *a, **k: (calls.update(kwargs=k, args=a), 9)[1])
     cur = ScriptedCur(lambda sql, params: [])
     assert gt._stall(cur, b, v, dict(TALK, flags=["stage:3", "shape:RENTAL"]), OPENING, "broke down") == 9
@@ -289,8 +289,8 @@ def test_an_agreement_stores_approved_with_the_talk_flags(monkeypatch):
     b, v = setup()
     seen = {}
     monkeypatch.setattr(ge, "check_legality", lambda d, b, valuer=None: {})
-    monkeypatch.setattr(ge, "rationale_for", lambda b, d, llm: {"rationale_a": "", "rationale_b": "",
-                                                                "headline": "", "source": "TEMPLATE"})
+    monkeypatch.setattr(ge, "rationale_for", lambda b, d, llm, timeout=None: {
+        "rationale_a": "", "rationale_b": "", "headline": "", "source": "TEMPLATE"})
     monkeypatch.setattr(ge, "release_flags", lambda checks, b: [])
     monkeypatch.setattr(ge, "llm_flags", lambda rat: [])
     monkeypatch.setattr(ge, "store", lambda *a, **k: (seen.update(kwargs=k, flags=a[5]), 9)[1])
@@ -305,8 +305,8 @@ def test_an_agreement_carries_the_deals_flags_and_a_resumed_talk_with_none_still
     b, v = setup()
     seen = {}
     monkeypatch.setattr(ge, "check_legality", lambda d, b, valuer=None: {})
-    monkeypatch.setattr(ge, "rationale_for", lambda b, d, llm: {"rationale_a": "", "rationale_b": "",
-                                                                "headline": "", "source": "TEMPLATE"})
+    monkeypatch.setattr(ge, "rationale_for", lambda b, d, llm, timeout=None: {
+        "rationale_a": "", "rationale_b": "", "headline": "", "source": "TEMPLATE"})
     monkeypatch.setattr(ge, "release_flags", lambda checks, b: [])
     monkeypatch.setattr(ge, "llm_flags", lambda rat: [])
     monkeypatch.setattr(ge, "store", lambda *a, **k: (seen.update(flags=a[5]), 9)[1])
@@ -433,8 +433,8 @@ def _reject_talk():
 def _advance_reject(monkeypatch, b, v, turns, store=None, leaks=None):
     monkeypatch.setattr(gt, "_turns", lambda cur, nid: list(turns))
     monkeypatch.setattr(gt, "record_leaks", leaks or (lambda *a, **k: 0))
-    monkeypatch.setattr(ge, "rationale_for", lambda b, d, llm: {"rationale_a": "", "rationale_b": "",
-                                                                "headline": "", "source": "TEMPLATE"})
+    monkeypatch.setattr(ge, "rationale_for", lambda b, d, llm, timeout=None: {
+        "rationale_a": "", "rationale_b": "", "headline": "", "source": "TEMPLATE"})
     monkeypatch.setattr(ge, "store", store or (lambda *a, **k: 9))
     return gt.advance_talk(
         ScriptedCur(lambda sql, params: [(3,)] if "max(turn_no)" in sql else []), b, v,
@@ -495,8 +495,8 @@ def _run_limit_stall(monkeypatch, store=None, extra=None):
     turns, stored = _run_limit_turns()
     monkeypatch.setattr(gt, "_turns", lambda cur, nid: list(turns))
     monkeypatch.setattr(gt, "carry_allowed", lambda *a, **k: False)
-    monkeypatch.setattr(ge, "rationale_for", lambda b, d, llm: {"rationale_a": "", "rationale_b": "",
-                                                                "headline": "", "source": "TEMPLATE"})
+    monkeypatch.setattr(ge, "rationale_for", lambda b, d, llm, timeout=None: {
+        "rationale_a": "", "rationale_b": "", "headline": "", "source": "TEMPLATE"})
     monkeypatch.setattr(ge, "store", store or (lambda *a, **k: 9))
     for name, fn in dict({"leak_events": lambda *a, **k: []}, **(extra or {})).items():
         monkeypatch.setattr(gt, name, fn)
@@ -706,6 +706,37 @@ def test_call_with_timeout_returns_none_on_a_slow_fake():
     assert gt.call_with_timeout(lambda p: (time.sleep(0.2), "late")[1], "p", 0.05) is None
     assert gt.call_with_timeout(lambda p: "fast", "p", 1) == "fast"
     assert gt.call_with_timeout(None, "p", 1) is None
+
+
+def test_the_agree_rationale_is_one_bounded_call_that_falls_back_to_the_template(monkeypatch):
+    """D22 (JR 2026-11-13, "b"; audit-cp M-1550 N1): the agreed deal's rationale is one model call with a budget.
+
+    `_agree` passed no timeout to `gm_trade_engine.rationale_for`, so `gm_rationale.write_rationale` reached
+    `call_with_timeout(llm, prompt, None)`, which falls through to the unbounded `gm_llm.call` — a model that never
+    answered could hang a run's whole week. On the parent the fake below is slept through in full (0.6 s) and the
+    turn cannot complete until it returns; with the budget the call is cut, the template speaks and the turn ends.
+    A slow GM answer still costs time (no turn-wide deadline), it just cannot cost forever."""
+    b, v = setup()
+    seen = {}
+    monkeypatch.setattr(ge, "check_legality", lambda d, b, valuer=None: {})
+    monkeypatch.setattr(ge, "release_flags", lambda checks, b: [])
+    monkeypatch.setattr(ge, "llm_flags", lambda rat: [])
+    monkeypatch.setattr(ge, "store", lambda *a, **k: (seen.update(args=a), 9)[1])
+    monkeypatch.setattr(gt, "AGREE_RATIONALE_BUDGET_S", 0.05, raising=False)   # raising=False: the parent has no
+    # constant at all, and this test must fail there for the unbounded call, not for the missing name
+
+    def slow(prompt):                                     # a model that outlasts the budget and never answers
+        time.sleep(0.6)
+        return '{"headline": "x", "rationale_a": "y", "rationale_b": "z"}'
+
+    t0 = time.monotonic()
+    pid = gt._agree(ScriptedCur(lambda sql, params: []), b, v, TALK, OPENING, slow)
+    elapsed = time.monotonic() - t0
+    assert pid == 9                                       # the turn completed
+    assert elapsed < 0.4, f"the rationale call was not bounded: {elapsed:.3f}s"
+    rat = seen["args"][4]                                 # _agree(cur, b, deal, valuer, rat, flags, ...)
+    assert rat["source"] == "TEMPLATE"                    # the template speaks, as on every other path
+    assert rat["headline"] and rat["rationale_a"]
 
 
 def queue_router(exists=True):
