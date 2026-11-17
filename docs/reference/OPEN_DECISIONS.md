@@ -227,27 +227,30 @@ stays only as a historical constant). The whole-chain sentence above still descr
 D10 alone gives the superseded rule.
 **What is left is builder work, not a call:** F6-A (the 90 s GAMEDAY hop retry), F6-B (no press at or after the
 deadline — audit-11 M-1441 F2 still PARTIAL), F6-C (the hand-back names the real screen).
-**Evidence.** `tools/madden_pilot/jobs.py:149-153` (the measured intro and `BOOT_INTRO_TIMEOUT`), `:2061-2079`
-(`_chain_budget`), `:2081-2115` (`_budget_stop`/`_chain_spent`), `:3092`/`:3096`
-(`_KICKOFF_FALLBACK_SCREENS`/`_frame_color_stats`), `:3249-3251` (the `--timeout` refusals); board M-1376, M-1417,
-M-1660 (the 87 s intro measurement); audit-11 M-1441; `88922802`.
+**Evidence.** `tools/madden_pilot/jobs.py:169-174` (the measured intro and `BOOT_INTRO_TIMEOUT`), `:2226-2245`
+(`_chain_budget`), `:2246-2262` (`_budget_stop`/`_chain_spent`), `:3272`/`:3276`
+(`_KICKOFF_FALLBACK_SCREENS`/`_frame_color_stats`), `:3434-3435` and `:1220-1223` (the `--timeout` refusals); board
+M-1376, M-1417, **M-1659** (L3: 87.27 s READY → kickoff — the figure is M-1659's, not M-1660's); audit-11 M-1441;
+`88922802`.
 **First step.** None. Do not reopen unless JR changes the floor or the intro allowance.
 
 ---
 
 ### D11 · LOW-C — may `--auto` reuse a run directory?
 **DECIDED 2026-11-13 — "yes reuse anywhere." (JR, twice), confirming and widening board M-1416 §1.**
-**Scope corrected 2026-11-16 — option (a), "tuning-only" (JR, answering `audit-h` M-1767 MED-3): `--auto` may
-REUSE a run directory for the tuning loops (`season_loop`, `supersim_loop`), which is what the code does.** The
-earlier "anywhere, no refuse rule" sentence in this entry was a relay error: it contradicted the same entry's
-evidence-protection line and the code, which still refuses an occupied `--run-dir` on a `--auto` step run
-(`tools/madden_pilot/__main__.py:697-720`, `_step_flag_refusal`).
+**Narrowed 2026-11-16 — JR chose option (a): `--auto` may reuse a run directory for the tuning loops
+(`season_loop`, `supersim_loop`), which is what the code does (JR in chat, relayed by `orchestrator-4` in M-1769,
+answering `audit-h` M-1767 MED-3; it supersedes the wider 2026-11-13 reading above).** The wider sentence this entry
+used to carry — reuse with no refuse rule at all — is not what the 2026-11-16 answer says, and it contradicted the
+evidence-protection line below and the code, which still refuses an occupied `--run-dir` on a `--auto` step run
+(`tools/madden_pilot/__main__.py:706-730`, `_step_flag_refusal`).
 **What stays exactly as it is (evidence protection, not the reuse rule):** a directory holding a real session
 (`step_state.json`) or its `steps/` frames is refused; a directory holding only `handback.json`/`result.json` is not
 treated as occupied.
 **LOW-C is closed as not-a-defect — no code change.**
-**Evidence.** `tools/madden_pilot/__main__.py:697-720`, `tools/madden_pilot/step_advance.py:1383-1398`; board
-M-1396 Q1, M-1416 §1, M-1767 MED-3.
+**Evidence.** `tools/madden_pilot/__main__.py:706-730`, `tools/madden_pilot/step_advance.py:1391`, `:1415`
+(`_start_refusal`, `occupied_reason`); board
+M-1396 Q1, M-1416 §1, M-1767 MED-3, M-1769.
 **First step.** None — the code already matches; the wording is corrected here.
 
 ---
@@ -494,12 +497,13 @@ repro ("…We stayed together when it got") is fixed — it must end with ".".
 **A cue-less record claim ("we're N-M", "get to 2-0") resolves to the SPEAKER's team — never another team on the
 sheet.** The regression where "we're N-M" accepted the opponent's record is closed: a first-person record always
 means the coach's own team. The gate's `_speaker_team()` is the resolver for a cue-less record.
-**What it unblocks.** Voice-register F2 (a builder item): the builder fixes the record path so a cue-less claim
-checks the speaker's team via `_speaker_team()`.
+**What it unblocks.** Voice-register F2 (closed in `7d2fcc7d`): the record path resolves a cue-less claim to the
+speaker's team via `_speaker_team()`, and F2's tests run on real `sheet_22.json`. The cue-less record now checks only
+`pinned_team`'s own `record_before`/`record_after`; an unresolved speaker still falls back to the sheet's
+`record_pairs`, and an off-sheet NFL team still checks league standings.
 **Evidence.** `data/audit_reports/audit-cp/voice-register-874046b/report.md` §F2 (the opponent-record regression),
-`:1035`; `newsroom/press_facts.py:1407` (`_speaker_team`; `team_hit` is at `:1118`).
-**First step.** A builder makes a cue-less record resolve to the speaker's team and adds the F2 tests on real
-`sheet_22.json`.
+`:1035`; `newsroom/press_facts.py:1462` (`_speaker_team`), `:1780-1789` (the D26 record check); `7d2fcc7d`.
+**First step.** None — landed in `7d2fcc7d`; nothing is left to build.
 
 ---
 
@@ -549,9 +553,13 @@ report does not have — `press_facts.py` has no `SPOKEN_RULE` in it at all.
 - **Q3 (F6) — what does `--timeout` cover?** JR: "take your recommendation" — `--timeout` caps the pre-READY
   part only; the broadcast intro gets its own fixed allowance (120 s, against the measured 87 s intro). **D10 above
   is annotated accordingly: its whole-chain sentence is superseded for `--to kickoff` by this answer.**
-**What it unblocks.** A pilot builder closes F3's refusal, F7c's stop point and F6's timeout split, with tests.
-**Evidence.** `data/audit_reports/audit-cp/p812-boot-game/audit-p812-boot-game.md` §6; board M-1660 (the 87 s
-READY → kickoff intro), M-1717 (JR's answer, relayed by `orchestrator-4`); `88922802`.
+**What it unblocks.** All three were built in `88922802`: F3's refusal, F7c's stop point and F6's timeout split, with
+tests. The live check Q2 asked for was then run on 2026-11-16 and is recorded in `c543e6b1`
+(`data/pilot_runs/2026-11-16_161242_boot-game`: `opening_graphics: true`, READY → stop 18.4 s against the 120 s
+`BOOT_INTRO_TIMEOUT`), so nothing on D29 is still owed.
+**Evidence.** `data/audit_reports/audit-cp/p812-boot-game/audit-p812-boot-game.md` §6; board **M-1659** (L3: 87.27 s
+READY → kickoff — the figure is M-1659's, not M-1660's), M-1717 (JR's answer, relayed by `orchestrator-4`), M-1826
+(the live Q2 pass); `88922802`, `c543e6b1`.
 
 ---
 
@@ -561,9 +569,13 @@ memory that should just be recorded as off-the-record."
 **Yes, they stay in memory — recorded and surfaced as off-the-record.** The memory row keeps the quote with an
 `off_record` flag taken from the press turn, and the memory block labels it as off the record instead of presenting
 it as an on-record answer. D20(b) still stands: a remembered number does not join THE FACTS.
-**What it unblocks.** A builder adds the flag in `counterpart_memory.py` (the quote path around `:276-281`), the
-memory renderer, and a test that an off-record answer is present, labelled, and absent from THE FACTS.
-**Evidence.** `data/audit_reports/audit-cp/counterpart-d19-02110a2/report.md` F-4; board M-1703, M-1717.
+**What it unblocks.** Counterpart-memory F-4 (built in `016216e7`): the quote path carries the flag —
+`engines/counterpart_memory.py:295` records `"off_record": not longest["on_record"]` from the press turn, documented
+at `:251-252` — the memory renderer labels the quote as off the record, and the tests prove an off-record answer is
+present, labelled and absent from THE FACTS.
+**Evidence.** `data/audit_reports/audit-cp/counterpart-d19-02110a2/report.md` F-4; board M-1703, M-1717;
+`engines/counterpart_memory.py:251-252`, `:295`; `016216e7`.
+**First step.** None — landed in `016216e7`; nothing is left to build.
 
 ---
 
@@ -584,18 +596,22 @@ accent session commits it, so a citation to it does not resolve in git; board M-
 ---
 
 ### D32 · press-facts INF-1 — does a memory callback's "in week N" have to match the quote's week?
-**DECIDED 2026-11-16 — option (c) (JR, answering `audit-c1` INF-1 in M-1747/M-1759).**
+**DECIDED 2026-11-16 — option (c) (JR, answering `audit-c1` INF-1 in M-1747/M-1759), relayed by `orchestrator-4` in
+M-1769: an explicit numeric "in week N" callback must match the week its quote was recorded in, and fuzzy phrases
+stay unverified.**
 **Yes for explicit numeric week references only.** A callback that says "in week N" (or an equivalent explicit
 number) must match the week the remembered quote was recorded in; a mismatch is a fact error. **Fuzzy phrases stay
 unverified** — "last week", "the opener", "after the bye" and similar remain colour, because resolving them reliably
-would trade a real hole for false rejects. Today `_memory_callback` checks only the stat and the subject, so a
-week-1 quote answers "Like I said in week 3" (`data/audit_reports/audit-c1/press-facts-75a1081/w8_week_check_fix.out`,
-same at the parent).
-**What it unblocks.** The press-facts fix batch (`M-1759` NEW-9/NEW-3b/NEW-4b/NEW-2b + §7.14) also adds the numeric
-week comparison and its tests.
-**Evidence.** `newsroom/press_facts.py` `_memory_callback`; `data/audit_reports/audit-c1/press-facts-eeddecd/`.
-**First step.** A builder compares an explicit "in week N" against the quote's `week`, leaves fuzzy phrases alone,
-and adds a test with negatives.
+would trade a real hole for false rejects. Before `202b6adc`, `_memory_callback` checked only the stat and the
+subject, so a week-1 quote answered "Like I said in week 3"
+(`data/audit_reports/audit-c1/press-facts-75a1081/w8_week_check_fix.out`, same at the parent).
+**What it unblocks.** The press-facts fix batch (`M-1759` NEW-9/NEW-3b/NEW-4b/NEW-2b + §7.14) added the numeric week
+comparison and its negatives, and `history_sheet_keys` now keeps each quote's `week` so the comparison is live through
+the real press path.
+**Evidence.** `newsroom/press_facts.py:1576-1610` (`_memory_callback`; the explicit-week rule is at `:1586-1605`),
+`engines/counterpart_memory.py:336` (`history_sheet_keys` keeps the quote's week, `997524c7`);
+`data/audit_reports/audit-c1/press-facts-eeddecd/`; `9508fae5`, `997524c7`, merged as `202b6adc`.
+**First step.** None — built in `202b6adc` (`9508fae5` + `997524c7`); nothing is left to build.
 
 ---
 
