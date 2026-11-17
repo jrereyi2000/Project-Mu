@@ -433,6 +433,20 @@ what was watched. `launch` reports the same reason as a stop.
   `LAUNCH_STALL_MIN` (30), with `nan`/`inf`/`<= 0` refused before the saves folder, the manager or a
   key is touched.
 
+### 5.6 Before debugging a stop or a hand-back: the failure index
+
+Every stop and hand-back in `data/pilot_runs` is already one of a few dozen **signatures**, and the
+same ones recur, so **before you debug one, run the index**:
+`.venv/bin/python3 -m tools.madden_failures --since <the day of your wave>` groups the corpus by
+signature (kind plus the reason with window titles, seconds, counts, save names, pids and paths
+masked to slots, so `after 600s` and `after 300s` are one row) and prints the count, first/last
+seen, minutes burnt, the newest example run dir with its frame, and the curated row for it from
+[`MADDEN_FAILURES.md`](MADDEN_FAILURES.md) — symptom, cause, fix, evidence and status; the
+`launch-no-window` row is where §5.4's and §5.5's two causes are told apart. `--json` is the machine
+form and `--check` exits non-zero when a signature has no guide row, so a new class is visible
+instead of being repeated blindly: when that happens, add the class to `tools/madden_failures.py`
+and a row to the guide (or hand it to the docs builder) and cite the index in your board NOTICE.
+
 ## 6. Safety rules
 
 - **Space** is only pressed through `confirm_on`, only on labels in the screen's `confirm_ok`, and, where the highlight can be read, only with the highlight on that label. **Arrows** are read from the selection where the frame shows one. A screen may declare `unreadable_selection: stop` (today only `GAME_PREGAME_READY`): there an unreadable selection is re-read once and then stops the run before the first arrow — the target's own box being readable is not enough — because a blind press lands the cursor on whatever row happens to be next (M-1000 finding 2 pressed 12 Downs onto a pregame hand-over's ADVANCED SETTINGS, one Space from the settings menu). Every other screen keeps the measured blind press, because some selected rows never OCR: `QUIT_CONFIRM`'s NO is absent from Windows OCR on most captured quit frames and one Down is the measured way onto YES (audit-cp M-1052, 2026-11-13).

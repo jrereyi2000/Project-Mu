@@ -91,6 +91,7 @@ carry across calls. `docs/reference/MADDEN_PILOT.md` §5.3 is the full contract;
   is only a hard safety block. On a stopped session only `look`, `wait` and `step-status` are
   allowed (nothing that presses a key, and no leave path yet) — look at where it stopped, then
   hand the PC back to JR.
+- **Before debugging a stop or a hand-back, run the index:** `.venv/bin/python3 -m tools.madden_failures --since <the day of your wave>` groups every past failure by signature with its cause, fix and status (`docs/reference/MADDEN_FAILURES.md`); if your signature is unclassified, add a row there (or hand it to the docs builder) and cite the index in your NOTICE. `MADDEN_PILOT.md` §5.6 is the same rule.
 - The safety rules do not soften when you step: `never_select`, `forbidden_keys`, the quit-modal
   refusals and the `PLAY SEASON GAME` gate are re-checked on **every** call.
 
