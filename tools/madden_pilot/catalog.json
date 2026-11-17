@@ -1094,7 +1094,7 @@
       }
     },
     "HUB_ROSTER": {
-      "note": "The MANAGE ROSTER hub tab, split out of HUB_OTHER for the player-card route (MEASURED LIVE 2026-11-17, builder-39, `CAREER-TUNE-PTUNE-FACES`: `data/pilot_runs/2026-11-17_playeredit_ring/steps/0003_HUB_OTHER.png`, the page whose tab row OCRs `MANAGEROSTER`): a left menu — ADJUST LINEUP, ROSTER, CONTRACTS, DEPTH CHART, TEAM SALARY, INJURY REPORT, TRADE, FREE AGENCY, SCOUTING, FORMATION SUBS, AUTO SUBS, TEAM SCHEMES — over the team's status and mindset cards. Only INJURY REPORT is confirmable: it opens the injured-player list, which changes nothing and carries `SELECT VIEW PLAYER CARD`. ADJUST LINEUP opens the lineup editor, TRADE and FREE AGENCY open negotiations and the rest are more edit surfaces, so they are refused. **ROSTER itself cannot be a guarded confirm:** its own label does not OCR while selected (the frame between ADJUST LINEUP and CONTRACTS reads no ROSTER word at all), so the border reader has nothing to anchor on and the route would have to press blind. This page is also why the route needed a name: HUB_OTHER calls three different pages the same thing, so a walk could not tell MANAGE ROSTER from LEAGUE or COACH CENTRAL, which is what made it reachable only intermittently by hand (tier-t-live-3, M-1868 §3). Listed before HUB_OTHER, whose reading it takes over; the tab row is a ring and Z walks it one page left (GAMEDAY, WEEKLY HUB, MANAGE ROSTER, COACH CENTRAL, LEAGUE, OPTIONS, measured with one press per look).",
+      "note": "The MANAGE ROSTER hub tab, split out of HUB_OTHER for the player-card route (MEASURED LIVE 2026-11-17, builder-39, `CAREER-TUNE-PTUNE-FACES`: `data/pilot_runs/2026-11-17_playeredit_ring/steps/0003_HUB_OTHER.png`, the page whose tab row OCRs `MANAGEROSTER`): a left menu — ADJUST LINEUP, ROSTER, CONTRACTS, DEPTH CHART, TEAM SALARY, INJURY REPORT, TRADE, FREE AGENCY, SCOUTING, FORMATION SUBS, AUTO SUBS, TEAM SCHEMES — over the team's status and mindset cards. Only INJURY REPORT is confirmable: it opens the injured-player list, which changes nothing and carries `SELECT VIEW PLAYER CARD`. ADJUST LINEUP opens the lineup editor, TRADE and FREE AGENCY open negotiations and the rest are more edit surfaces, so they are refused. **ROSTER itself cannot be a guarded confirm, and the route does not need it (decided 2026-11-17, builder-42, M-1878):** its own label does not OCR while selected — on `data/pilot_runs/2026-11-17_playeredit_list/steps/0013_HUB_ROSTER.json` the left rail reads ADJUST LINEUP (y=139) then CONTRACTS (y=265) with nothing in the 52-px row between them, which is ROSTER, so neither the label nor `border_highlight` has anything to anchor on and a confirm there would have to press blind. The catalogued card route opens INJURY REPORT instead, whose INJURY_LIST carries `SELECT VIEW PLAYER CARD`; nothing in the pilot reads the ROSTER row's label and nothing presses on it, and the full roster list it opens stays an unmapped route (unmeasured, not guessed — and M-1882 found the injury list only lists injured players, so a route that needs a whole roster needs its own measured screen). This page is also why the route needed a name: HUB_OTHER calls three different pages the same thing, so a walk could not tell MANAGE ROSTER from LEAGUE or COACH CENTRAL, which is what made it reachable only intermittently by hand (tier-t-live-3, M-1868 §3). Listed before HUB_OTHER, whose reading it takes over; the tab row is a ring and Z walks it one page left (GAMEDAY, WEEKLY HUB, MANAGE ROSTER, COACH CENTRAL, LEAGUE, OPTIONS, measured with one press per look).",
       "all": [
         "GAMEDAY",
         "ADJUST LINEUP"
@@ -1305,7 +1305,7 @@
       }
     },
     "HUB_OTHER": {
-      "note": "The MANAGE ROSTER, COACH CENTRAL, LEAGUE and OPTIONS hub tabs. Anchored on GAMEDAY plus the tab PAGE's own words (2026-11-10): requiring COACH CENTRAL failed when OCR garbled it ('COACHCENTUL'), and the page then matched HUB_GAMEDAY instead and the pilot walked itself onto another tab. Z steps back one tab toward GAMEDAY.",
+      "note": "The hub tabs that have no name of their own: COACH CENTRAL, LEAGUE, and any page whose own words only partly read. Anchored on GAMEDAY plus the tab PAGE's own words (2026-11-10): requiring COACH CENTRAL failed when OCR garbled it ('COACHCENTUL'), and the page then matched HUB_GAMEDAY instead and the pilot walked itself onto another tab. Z steps back one tab toward GAMEDAY. 2026-11-17 (builder-42, M-1878's two measured gaps): the two pages were being read as HUB_WEEKLY, because the hub's own anchor (`*ROS*ER*` on the tab row) is shared by every hub page and its `any` list takes any tab row's words. The pages' OWN menu words are now here -- COACH CENTRAL's `MY STAFF` / `STAFF PROGRESS` / `WEEKLY ABILITIES LOADOUT` / `STAFF ABILITIES` / `TRAINER ABILITIES`, LEAGUE's `NFL STANDINGS` / `LEAGUE TRANSACTIONS` / `LEAGUE HISTORY` -- and HUB_WEEKLY refuses them by name. On draft week the GAMEDAY tab is replaced by DRAFT (DRAFT_HUB), so the `also` reading repeats the same page words under `DRAFT` instead of `GAMEDAY`; the page is the same screen, only its tab row changed. Replayed over all 9,081 saved looks it moves 11 frames from HUB_WEEKLY to here (9 COACH CENTRAL, 2 LEAGUE) and no other frame.",
       "all": [
         "GAMEDAY"
       ],
@@ -1315,7 +1315,32 @@
         "TEAM SALARY",
         "STATS & AWARDS",
         "LEAGUE SETTINGS",
-        "USER SETTINGS"
+        "USER SETTINGS",
+        "MY STAFF",
+        "STAFF PROGRESS",
+        "WEEKLY ABILITIES LOADOUT",
+        "STAFF ABILITIES",
+        "TRAINER ABILITIES",
+        "NFL STANDINGS",
+        "LEAGUE TRANSACTIONS",
+        "LEAGUE HISTORY"
+      ],
+      "also": [
+        {
+          "all": [
+            "DRAFT"
+          ],
+          "any": [
+            "MY STAFF",
+            "STAFF PROGRESS",
+            "WEEKLY ABILITIES LOADOUT",
+            "STAFF ABILITIES",
+            "TRAINER ABILITIES",
+            "NFL STANDINGS",
+            "LEAGUE TRANSACTIONS",
+            "LEAGUE HISTORY"
+          ]
+        }
       ],
       "none": [],
       "highlight": null,
@@ -1569,7 +1594,7 @@
       }
     },
     "HUB_WEEKLY": {
-      "note": "Spike b1, d1: the WEEKLY HUB tab (2026. WEEK 1 / VS BEARS). Its cards (roster decisions included) are optional content, never selected (JR, 2026-10-30); Space on one opens ROSTER_DECISION_PROMPT, so Space is never pressed here. Q = HOLD TO DELEGATE (forbidden until delegation is a deliberate policy). The hub doesn't show the save name. Anchored on the whole tab row 2026-11-10 (P2-01): the highlighted WEEKLY HUB tab reads as nothing in OCR (step 0045 of 2026-11-10_015210_sim-season), so requiring it flipped the loaded hub to UNKNOWN. 2026-11-16 (M-1790, M-1801): the tab-row word must not depend on which tab is highlighted either. With the WEEKLY HUB tab highlighted, Windows OCR reads MANAGE ROSTER as just ROSTER (data/pilot_runs/2026-11-16_140206_quit/steps/0001_UNKNOWN.png: 'GAMEDAY / WEEK / VS LIONS (1-2-0) / ... / ROSTER / COACH CENTRAL / LEAGUE / OPTIONS'), so the old `MANAGE ROSTER` anchor could not match and a loaded hub read UNKNOWN -- quit then spent three runs of 21 looks on a screen it could not classify. The anchor is now the wildcard `*ROSTER*`, which matches ROSTER, MANAGE ROSTER, and the glued MANAGEROSTER the tab row also OCRs, and nothing else: replayed over all 8,870 saved looks in data/pilot_runs it changes exactly the 63 unreadable hub frames to HUB_WEEKLY and no other frame. 2026-11-17 (builder-39, M-1865's leftover): the tab row also OCRs MANAGE ROSTER as **MANAGE ROSIER** (`data/pilot_runs/2026-11-10_024158_sim-season/steps/0115_UNKNOWN.json`, the one saved look in the corpus that reads it, over a hub under the sim overlay), which `*ROSTER*` cannot match. The anchor is therefore `*ROS*ER*`: it accepts ROSTER, MANAGE ROSTER, MANAGEROSTER and ROSIER, and still demands the literal ROS and a final ER, so PROSPECTS, CROSS and a bare ROS are not enough. Replayed over all 8,332 saved looks in data/pilot_runs it changes exactly that one frame (UNKNOWN to HUB_WEEKLY) and no other frame.",
+      "note": "Spike b1, d1: the WEEKLY HUB tab (2026. WEEK 1 / VS BEARS). Its cards (roster decisions included) are optional content, never selected (JR, 2026-10-30); Space on one opens ROSTER_DECISION_PROMPT, so Space is never pressed here. Q = HOLD TO DELEGATE (forbidden until delegation is a deliberate policy). The hub doesn't show the save name. Anchored on the whole tab row 2026-11-10 (P2-01): the highlighted WEEKLY HUB tab reads as nothing in OCR (step 0045 of 2026-11-10_015210_sim-season), so requiring it flipped the loaded hub to UNKNOWN. 2026-11-16 (M-1790, M-1801): the tab-row word must not depend on which tab is highlighted either. With the WEEKLY HUB tab highlighted, Windows OCR reads MANAGE ROSTER as just ROSTER (data/pilot_runs/2026-11-16_140206_quit/steps/0001_UNKNOWN.png: 'GAMEDAY / WEEK / VS LIONS (1-2-0) / ... / ROSTER / COACH CENTRAL / LEAGUE / OPTIONS'), so the old `MANAGE ROSTER` anchor could not match and a loaded hub read UNKNOWN -- quit then spent three runs of 21 looks on a screen it could not classify. The anchor is now the wildcard `*ROSTER*`, which matches ROSTER, MANAGE ROSTER, and the glued MANAGEROSTER the tab row also OCRs, and nothing else: replayed over all 8,870 saved looks in data/pilot_runs it changes exactly the 63 unreadable hub frames to HUB_WEEKLY and no other frame. 2026-11-17 (builder-39, M-1865's leftover): the tab row also OCRs MANAGE ROSTER as **MANAGE ROSIER** (`data/pilot_runs/2026-11-10_024158_sim-season/steps/0115_UNKNOWN.json`, the one saved look in the corpus that reads it, over a hub under the sim overlay), which `*ROSTER*` cannot match. The anchor is therefore `*ROS*ER*`: it accepts ROSTER, MANAGE ROSTER, MANAGEROSTER and ROSIER, and still demands the literal ROS and a final ER, so PROSPECTS, CROSS and a bare ROS are not enough. Replayed over all 8,332 saved looks in data/pilot_runs it changes exactly that one frame (UNKNOWN to HUB_WEEKLY) and no other frame. 2026-11-17 (builder-42, M-1878's two measured gaps): the tab-row anchor is shared by **every** hub page, so the hub was also claiming two pages it is not — the COACH CENTRAL page (its own rail MY STAFF / STAFF PROGRESS / WEEKLY ABILITIES LOADOUT) and the LEAGUE page (NFL STANDINGS / LEAGUE TRANSACTIONS / LEAGUE HISTORY) on the weeks their tab row also reads a word in this `any` list. Those page words are now in `none`, so the page falls to HUB_OTHER, which is the catalog's name for a hub tab with no name of its own. Replayed over all 9,081 saved looks in data/pilot_runs it changes exactly 11 frames, all HUB_WEEKLY to HUB_OTHER (9 COACH CENTRAL, 2 LEAGUE, and none of them becomes UNKNOWN), and no other frame.",
       "all": [
         "*ROS*ER*"
       ],
@@ -1605,7 +1630,15 @@
         "PROGRESSION WARNING",
         "READY TO ADVANCE",
         "FORCE ADVANCE",
-        "SIM TO MIDSEASON"
+        "SIM TO MIDSEASON",
+        "MY STAFF",
+        "STAFF PROGRESS",
+        "WEEKLY ABILITIES LOADOUT",
+        "STAFF ABILITIES",
+        "TRAINER ABILITIES",
+        "NFL STANDINGS",
+        "LEAGUE TRANSACTIONS",
+        "LEAGUE HISTORY"
       ],
       "nav": "horizontal",
       "highlight": "border",

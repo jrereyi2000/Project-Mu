@@ -1,0 +1,1153 @@
+{
+ "source": "data/pilot_runs/2026-11-10_130335_advance/steps/0013_HUB_WEEKLY.json",
+ "screen": "HUB_WEEKLY",
+ "lines": [
+  "LIVEEVENT",
+  "MY STAFF",
+  "ABILITIES",
+  "PLAYSHEETS",
+  "GOALS",
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MANAGE ROSTER",
+  "DAVE",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "A p p R OVA L",
+  "CANALES",
+  "COACH",
+  "BREAKDOWN",
+  "50",
+  "APPROVAL",
+  "COACH",
+  "PLAYERS",
+  "FANS",
+  "MEDIA",
+  "OPTIONS",
+  "PLAYSHEETS",
+  "6 [C] D. CANALES",
+  "LVL",
+  "STAFF PROGRESS",
+  "BRADLEY IDZIK",
+  "OFF. COORDINATOR",
+  "EJIROEVERO",
+  "DEF. COORDINATOR",
+  "TRAINER",
+  "TRAINER ABILITIES",
+  "Nickel Mug Playsheet",
+  "Unlocks at Level 40",
+  "6",
+  "5",
+  "30",
+  "WEEKLY ABILITIES LOADOUT",
+  "STAFF ABILITIES",
+  "Unlocks at Unlocks at Unlocks at",
+  "21",
+  "31",
+  "4-2-5 Playsheet",
+  "-.1",
+  "Unlocks at Level 26",
+  "News Center",
+  "BREAKING NEWS! O",
+  "Malik Nabers signs the extension offer from the Giants, keeping the pass catcher ho",
+  "BACK",
+  "FREE AGENT FRENZY",
+  "IO HRS",
+  "ADVANCE HOUR",
+  "REMAINING",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "LIVEEVENT",
+   "box": [
+    134,
+    25,
+    85,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "MY",
+   "box": [
+    54,
+    151,
+    26,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "STAFF",
+   "box": [
+    84,
+    151,
+    53,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "ABILITIES",
+   "box": [
+    42,
+    213,
+    75,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "PLAYSHEETS",
+   "box": [
+    43,
+    265,
+    98,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "GOALS",
+   "box": [
+    43,
+    317,
+    49,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    259,
+    25,
+    76,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    373,
+    25,
+    61,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "HUB",
+   "box": [
+    438,
+    25,
+    31,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    512,
+    25,
+    67,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    583,
+    25,
+    60,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "DAVE",
+   "box": [
+    471,
+    129,
+    77,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "COACH",
+   "box": [
+    678,
+    26,
+    58,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    741,
+    26,
+    78,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    850,
+    25,
+    58,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "A",
+   "box": [
+    312,
+    308,
+    15,
+    12
+   ],
+   "line": 11
+  },
+  {
+   "text": "p",
+   "box": [
+    330,
+    308,
+    12,
+    12
+   ],
+   "line": 11
+  },
+  {
+   "text": "p",
+   "box": [
+    345,
+    308,
+    12,
+    12
+   ],
+   "line": 11
+  },
+  {
+   "text": "R",
+   "box": [
+    360,
+    308,
+    12,
+    12
+   ],
+   "line": 11
+  },
+  {
+   "text": "OVA",
+   "box": [
+    374,
+    308,
+    46,
+    12
+   ],
+   "line": 11
+  },
+  {
+   "text": "L",
+   "box": [
+    423,
+    308,
+    11,
+    12
+   ],
+   "line": 11
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    470,
+    154,
+    236,
+    66
+   ],
+   "line": 12
+  },
+  {
+   "text": "COACH",
+   "box": [
+    469,
+    239,
+    52,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "BREAKDOWN",
+   "box": [
+    442,
+    308,
+    152,
+    12
+   ],
+   "line": 14
+  },
+  {
+   "text": "50",
+   "box": [
+    397,
+    430,
+    65,
+    72
+   ],
+   "line": 15
+  },
+  {
+   "text": "APPROVAL",
+   "box": [
+    376,
+    525,
+    105,
+    25
+   ],
+   "line": 16
+  },
+  {
+   "text": "COACH",
+   "box": [
+    589,
+    436,
+    35,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "PLAYERS",
+   "box": [
+    589,
+    478,
+    54,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "FANS",
+   "box": [
+    589,
+    520,
+    31,
+    16
+   ],
+   "line": 19
+  },
+  {
+   "text": "MEDIA",
+   "box": [
+    589,
+    562,
+    39,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    946,
+    25,
+    68,
+    21
+   ],
+   "line": 21
+  },
+  {
+   "text": "PLAYSHEETS",
+   "box": [
+    913,
+    744,
+    83,
+    16
+   ],
+   "line": 22
+  },
+  {
+   "text": "6",
+   "box": [
+    1579,
+    28,
+    18,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 23
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "LVL",
+   "box": [
+    1545,
+    28,
+    24,
+    7
+   ],
+   "line": 24
+  },
+  {
+   "text": "STAFF",
+   "box": [
+    1331,
+    308,
+    72,
+    12
+   ],
+   "line": 25
+  },
+  {
+   "text": "PROGRESS",
+   "box": [
+    1410,
+    308,
+    124,
+    12
+   ],
+   "line": 25
+  },
+  {
+   "text": "BRADLEY",
+   "box": [
+    1419,
+    362,
+    88,
+    26
+   ],
+   "line": 26
+  },
+  {
+   "text": "IDZIK",
+   "box": [
+    1512,
+    362,
+    52,
+    26
+   ],
+   "line": 26
+  },
+  {
+   "text": "OFF.",
+   "box": [
+    1419,
+    402,
+    27,
+    16
+   ],
+   "line": 27
+  },
+  {
+   "text": "COORDINATOR",
+   "box": [
+    1451,
+    402,
+    94,
+    16
+   ],
+   "line": 27
+  },
+  {
+   "text": "EJIROEVERO",
+   "box": [
+    1419,
+    467,
+    119,
+    26
+   ],
+   "line": 28
+  },
+  {
+   "text": "DEF.",
+   "box": [
+    1419,
+    507,
+    25,
+    16
+   ],
+   "line": 29
+  },
+  {
+   "text": "COORDINATOR",
+   "box": [
+    1449,
+    507,
+    94,
+    16
+   ],
+   "line": 29
+  },
+  {
+   "text": "TRAINER",
+   "box": [
+    1419,
+    612,
+    53,
+    16
+   ],
+   "line": 30
+  },
+  {
+   "text": "TRAINER",
+   "box": [
+    1553,
+    744,
+    55,
+    16
+   ],
+   "line": 31
+  },
+  {
+   "text": "ABILITIES",
+   "box": [
+    1612,
+    744,
+    62,
+    16
+   ],
+   "line": 31
+  },
+  {
+   "text": "Nickel",
+   "box": [
+    1262,
+    790,
+    42,
+    12
+   ],
+   "line": 32
+  },
+  {
+   "text": "Mug",
+   "box": [
+    1309,
+    790,
+    30,
+    15
+   ],
+   "line": 32
+  },
+  {
+   "text": "Playsheet",
+   "box": [
+    1344,
+    790,
+    72,
+    15
+   ],
+   "line": 32
+  },
+  {
+   "text": "Unlocks",
+   "box": [
+    1253,
+    848,
+    49,
+    9
+   ],
+   "line": 33
+  },
+  {
+   "text": "at",
+   "box": [
+    1306,
+    848,
+    12,
+    9
+   ],
+   "line": 33
+  },
+  {
+   "text": "Level",
+   "box": [
+    1324,
+    848,
+    33,
+    9
+   ],
+   "line": 33
+  },
+  {
+   "text": "40",
+   "box": [
+    1361,
+    848,
+    16,
+    9
+   ],
+   "line": 33
+  },
+  {
+   "text": "6",
+   "box": [
+    1821,
+    196,
+    20,
+    41
+   ],
+   "line": 34
+  },
+  {
+   "text": "5",
+   "box": [
+    1811,
+    379,
+    19,
+    40
+   ],
+   "line": 35
+  },
+  {
+   "text": "30",
+   "box": [
+    1787,
+    588,
+    41,
+    41
+   ],
+   "line": 36
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    312,
+    706,
+    88,
+    12
+   ],
+   "line": 37
+  },
+  {
+   "text": "ABILITIES",
+   "box": [
+    404,
+    706,
+    100,
+    12
+   ],
+   "line": 37
+  },
+  {
+   "text": "LOADOUT",
+   "box": [
+    511,
+    706,
+    100,
+    12
+   ],
+   "line": 37
+  },
+  {
+   "text": "STAFF",
+   "box": [
+    313,
+    744,
+    40,
+    16
+   ],
+   "line": 38
+  },
+  {
+   "text": "ABILITIES",
+   "box": [
+    357,
+    744,
+    62,
+    16
+   ],
+   "line": 38
+  },
+  {
+   "text": "Unlocks",
+   "box": [
+    596,
+    800,
+    55,
+    12
+   ],
+   "line": 39
+  },
+  {
+   "text": "at",
+   "box": [
+    656,
+    800,
+    14,
+    12
+   ],
+   "line": 39
+  },
+  {
+   "text": "Unlocks",
+   "box": [
+    686,
+    800,
+    56,
+    12
+   ],
+   "line": 39
+  },
+  {
+   "text": "at",
+   "box": [
+    747,
+    800,
+    14,
+    12
+   ],
+   "line": 39
+  },
+  {
+   "text": "Unlocks",
+   "box": [
+    777,
+    800,
+    56,
+    12
+   ],
+   "line": 39
+  },
+  {
+   "text": "at",
+   "box": [
+    838,
+    800,
+    14,
+    12
+   ],
+   "line": 39
+  },
+  {
+   "text": "21",
+   "box": [
+    737,
+    816,
+    13,
+    12
+   ],
+   "line": 40
+  },
+  {
+   "text": "31",
+   "box": [
+    829,
+    816,
+    13,
+    12
+   ],
+   "line": 41
+  },
+  {
+   "text": "4-2-5",
+   "box": [
+    970,
+    790,
+    38,
+    12
+   ],
+   "line": 42
+  },
+  {
+   "text": "Playsheet",
+   "box": [
+    1013,
+    790,
+    72,
+    15
+   ],
+   "line": 42
+  },
+  {
+   "text": "-.1",
+   "box": [
+    885,
+    828,
+    33,
+    30
+   ],
+   "line": 43
+  },
+  {
+   "text": "Unlocks",
+   "box": [
+    961,
+    848,
+    49,
+    9
+   ],
+   "line": 44
+  },
+  {
+   "text": "at",
+   "box": [
+    1014,
+    848,
+    12,
+    9
+   ],
+   "line": 44
+  },
+  {
+   "text": "Level",
+   "box": [
+    1033,
+    848,
+    32,
+    9
+   ],
+   "line": 44
+  },
+  {
+   "text": "26",
+   "box": [
+    1070,
+    848,
+    15,
+    9
+   ],
+   "line": 44
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 45
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 45
+  },
+  {
+   "text": "BREAKING",
+   "box": [
+    381,
+    968,
+    131,
+    31
+   ],
+   "line": 46
+  },
+  {
+   "text": "NEWS!",
+   "box": [
+    519,
+    968,
+    89,
+    31
+   ],
+   "line": 46
+  },
+  {
+   "text": "O",
+   "box": [
+    632,
+    958,
+    50,
+    50
+   ],
+   "line": 46
+  },
+  {
+   "text": "Malik",
+   "box": [
+    711,
+    976,
+    44,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "Nabers",
+   "box": [
+    761,
+    976,
+    65,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "signs",
+   "box": [
+    832,
+    976,
+    46,
+    19
+   ],
+   "line": 47
+  },
+  {
+   "text": "the",
+   "box": [
+    884,
+    976,
+    29,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "extension",
+   "box": [
+    919,
+    976,
+    86,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "offer",
+   "box": [
+    1012,
+    976,
+    45,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "from",
+   "box": [
+    1064,
+    976,
+    43,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "the",
+   "box": [
+    1114,
+    976,
+    29,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "Giants,",
+   "box": [
+    1149,
+    976,
+    61,
+    18
+   ],
+   "line": 47
+  },
+  {
+   "text": "keeping",
+   "box": [
+    1217,
+    976,
+    69,
+    19
+   ],
+   "line": 47
+  },
+  {
+   "text": "the",
+   "box": [
+    1293,
+    976,
+    29,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "pass",
+   "box": [
+    1328,
+    980,
+    42,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "catcher",
+   "box": [
+    1376,
+    976,
+    69,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "ho",
+   "box": [
+    1452,
+    976,
+    24,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "BACK",
+   "box": [
+    387,
+    1043,
+    32,
+    16
+   ],
+   "line": 48
+  },
+  {
+   "text": "FREE",
+   "box": [
+    1571,
+    957,
+    45,
+    26
+   ],
+   "line": 49
+  },
+  {
+   "text": "AGENT",
+   "box": [
+    1620,
+    957,
+    66,
+    26
+   ],
+   "line": 49
+  },
+  {
+   "text": "FRENZY",
+   "box": [
+    1692,
+    957,
+    75,
+    26
+   ],
+   "line": 49
+  },
+  {
+   "text": "IO",
+   "box": [
+    1832,
+    957,
+    21,
+    26
+   ],
+   "line": 50
+  },
+  {
+   "text": "HRS",
+   "box": [
+    1859,
+    957,
+    39,
+    26
+   ],
+   "line": 50
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    1570,
+    991,
+    57,
+    16
+   ],
+   "line": 51
+  },
+  {
+   "text": "HOUR",
+   "box": [
+    1631,
+    991,
+    35,
+    16
+   ],
+   "line": 51
+  },
+  {
+   "text": "REMAINING",
+   "box": [
+    1833,
+    991,
+    69,
+    16
+   ],
+   "line": 52
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 53
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 53
+  }
+ ],
+ "size": null
+}

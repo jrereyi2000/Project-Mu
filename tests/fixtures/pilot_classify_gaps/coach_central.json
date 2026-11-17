@@ -1,0 +1,1035 @@
+{
+ "source": "data/pilot_runs/2026-11-17_playeredit_list/steps/0001_HUB_WEEKLY.json",
+ "screen": "HUB_WEEKLY",
+ "lines": [
+  "GAMEDAY",
+  "MY STAFF",
+  "ABILITIES",
+  "PLAYSHEETS",
+  "GOALS",
+  "WEEKLY HUB",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "63/65",
+  "STAFF PROGRESS",
+  "BRADLEY IDZIK",
+  "OFF. COORDINATOR",
+  "DARREN YOUNG",
+  "DEF. COORDINATOR",
+  "HAROLD LLOYD",
+  "TRAINER",
+  "4",
+  "[C] D. CANALES",
+  "DAVE",
+  "CANALES",
+  "COACH",
+  "APPROVAL BREAKDOWN",
+  "COACH",
+  "APPROVAL",
+  "PLAYERS",
+  "FANS",
+  "MEDIA",
+  "WEEKLY ABILITIES LOADOUT",
+  "STAFF ABILITIES",
+  "Unlocks at Unlocks at Unlocks at",
+  "21",
+  "31",
+  "PLAYSHEETS",
+  "Nickel Mug Playsheet",
+  "Unlocks at Level 26",
+  "4-2-5 Playsheet",
+  "Unlocks at Level 40",
+  "News Center",
+  ":owboys got little from C. Lamb as his 53 yards prevented any competition with T. McLaurin and the Commanders",
+  "BACK",
+  "TRAINER ABILITIES",
+  "SUNDAY",
+  "4:05 ET",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "MY",
+   "box": [
+    54,
+    151,
+    26,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "STAFF",
+   "box": [
+    84,
+    151,
+    53,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "ABILITIES",
+   "box": [
+    42,
+    213,
+    75,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "PLAYSHEETS",
+   "box": [
+    43,
+    265,
+    98,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "GOALS",
+   "box": [
+    43,
+    317,
+    49,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    248,
+    25,
+    61,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "HUB",
+   "box": [
+    313,
+    25,
+    31,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    387,
+    25,
+    67,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    458,
+    25,
+    60,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "COACH",
+   "box": [
+    553,
+    26,
+    58,
+    20
+   ],
+   "line": 7
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    616,
+    26,
+    78,
+    20
+   ],
+   "line": 7
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1428,
+    24,
+    50,
+    24
+   ],
+   "line": 10
+  },
+  {
+   "text": "STAFF",
+   "box": [
+    1331,
+    308,
+    72,
+    12
+   ],
+   "line": 11
+  },
+  {
+   "text": "PROGRESS",
+   "box": [
+    1410,
+    308,
+    124,
+    12
+   ],
+   "line": 11
+  },
+  {
+   "text": "BRADLEY",
+   "box": [
+    1419,
+    362,
+    88,
+    26
+   ],
+   "line": 12
+  },
+  {
+   "text": "IDZIK",
+   "box": [
+    1512,
+    362,
+    52,
+    26
+   ],
+   "line": 12
+  },
+  {
+   "text": "OFF.",
+   "box": [
+    1419,
+    402,
+    27,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "COORDINATOR",
+   "box": [
+    1451,
+    402,
+    94,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "DARREN",
+   "box": [
+    1419,
+    467,
+    77,
+    26
+   ],
+   "line": 14
+  },
+  {
+   "text": "YOUNG",
+   "box": [
+    1502,
+    467,
+    68,
+    26
+   ],
+   "line": 14
+  },
+  {
+   "text": "DEF.",
+   "box": [
+    1419,
+    507,
+    25,
+    16
+   ],
+   "line": 15
+  },
+  {
+   "text": "COORDINATOR",
+   "box": [
+    1449,
+    507,
+    94,
+    16
+   ],
+   "line": 15
+  },
+  {
+   "text": "HAROLD",
+   "box": [
+    1419,
+    572,
+    78,
+    26
+   ],
+   "line": 16
+  },
+  {
+   "text": "LLOYD",
+   "box": [
+    1503,
+    572,
+    58,
+    26
+   ],
+   "line": 16
+  },
+  {
+   "text": "TRAINER",
+   "box": [
+    1419,
+    612,
+    53,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "4",
+   "box": [
+    1578,
+    28,
+    19,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 19
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 19
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 19
+  },
+  {
+   "text": "DAVE",
+   "box": [
+    471,
+    129,
+    77,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    470,
+    154,
+    236,
+    66
+   ],
+   "line": 21
+  },
+  {
+   "text": "COACH",
+   "box": [
+    469,
+    239,
+    52,
+    21
+   ],
+   "line": 22
+  },
+  {
+   "text": "APPROVAL",
+   "box": [
+    312,
+    308,
+    122,
+    12
+   ],
+   "line": 23
+  },
+  {
+   "text": "BREAKDOWN",
+   "box": [
+    442,
+    308,
+    152,
+    12
+   ],
+   "line": 23
+  },
+  {
+   "text": "COACH",
+   "box": [
+    589,
+    436,
+    35,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "APPROVAL",
+   "box": [
+    376,
+    525,
+    105,
+    25
+   ],
+   "line": 25
+  },
+  {
+   "text": "PLAYERS",
+   "box": [
+    589,
+    478,
+    54,
+    16
+   ],
+   "line": 26
+  },
+  {
+   "text": "FANS",
+   "box": [
+    589,
+    520,
+    31,
+    16
+   ],
+   "line": 27
+  },
+  {
+   "text": "MEDIA",
+   "box": [
+    589,
+    562,
+    39,
+    16
+   ],
+   "line": 28
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    312,
+    706,
+    88,
+    12
+   ],
+   "line": 29
+  },
+  {
+   "text": "ABILITIES",
+   "box": [
+    404,
+    706,
+    100,
+    12
+   ],
+   "line": 29
+  },
+  {
+   "text": "LOADOUT",
+   "box": [
+    511,
+    706,
+    100,
+    12
+   ],
+   "line": 29
+  },
+  {
+   "text": "STAFF",
+   "box": [
+    313,
+    744,
+    40,
+    16
+   ],
+   "line": 30
+  },
+  {
+   "text": "ABILITIES",
+   "box": [
+    357,
+    744,
+    62,
+    16
+   ],
+   "line": 30
+  },
+  {
+   "text": "Unlocks",
+   "box": [
+    595,
+    800,
+    56,
+    12
+   ],
+   "line": 31
+  },
+  {
+   "text": "at",
+   "box": [
+    656,
+    800,
+    14,
+    12
+   ],
+   "line": 31
+  },
+  {
+   "text": "Unlocks",
+   "box": [
+    686,
+    800,
+    56,
+    12
+   ],
+   "line": 31
+  },
+  {
+   "text": "at",
+   "box": [
+    747,
+    800,
+    14,
+    12
+   ],
+   "line": 31
+  },
+  {
+   "text": "Unlocks",
+   "box": [
+    777,
+    800,
+    56,
+    12
+   ],
+   "line": 31
+  },
+  {
+   "text": "at",
+   "box": [
+    838,
+    800,
+    14,
+    12
+   ],
+   "line": 31
+  },
+  {
+   "text": "21",
+   "box": [
+    737,
+    816,
+    13,
+    12
+   ],
+   "line": 32
+  },
+  {
+   "text": "31",
+   "box": [
+    829,
+    816,
+    13,
+    12
+   ],
+   "line": 33
+  },
+  {
+   "text": "PLAYSHEETS",
+   "box": [
+    913,
+    744,
+    83,
+    16
+   ],
+   "line": 34
+  },
+  {
+   "text": "Nickel",
+   "box": [
+    970,
+    790,
+    42,
+    12
+   ],
+   "line": 35
+  },
+  {
+   "text": "Mug",
+   "box": [
+    1017,
+    790,
+    30,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "Playsheet",
+   "box": [
+    1052,
+    790,
+    72,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "Unlocks",
+   "box": [
+    961,
+    848,
+    49,
+    9
+   ],
+   "line": 36
+  },
+  {
+   "text": "at",
+   "box": [
+    1014,
+    848,
+    12,
+    9
+   ],
+   "line": 36
+  },
+  {
+   "text": "Level",
+   "box": [
+    1033,
+    848,
+    32,
+    9
+   ],
+   "line": 36
+  },
+  {
+   "text": "26",
+   "box": [
+    1070,
+    848,
+    15,
+    9
+   ],
+   "line": 36
+  },
+  {
+   "text": "4-2-5",
+   "box": [
+    1262,
+    790,
+    38,
+    12
+   ],
+   "line": 37
+  },
+  {
+   "text": "Playsheet",
+   "box": [
+    1305,
+    790,
+    72,
+    15
+   ],
+   "line": 37
+  },
+  {
+   "text": "Unlocks",
+   "box": [
+    1254,
+    848,
+    48,
+    9
+   ],
+   "line": 38
+  },
+  {
+   "text": "at",
+   "box": [
+    1306,
+    848,
+    12,
+    9
+   ],
+   "line": 38
+  },
+  {
+   "text": "Level",
+   "box": [
+    1325,
+    848,
+    32,
+    9
+   ],
+   "line": 38
+  },
+  {
+   "text": "40",
+   "box": [
+    1361,
+    848,
+    16,
+    9
+   ],
+   "line": 38
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 39
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 39
+  },
+  {
+   "text": ":owboys",
+   "box": [
+    444,
+    976,
+    74,
+    19
+   ],
+   "line": 40
+  },
+  {
+   "text": "got",
+   "box": [
+    524,
+    977,
+    30,
+    18
+   ],
+   "line": 40
+  },
+  {
+   "text": "little",
+   "box": [
+    561,
+    976,
+    38,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "from",
+   "box": [
+    605,
+    976,
+    43,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "C.",
+   "box": [
+    655,
+    976,
+    16,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "Lamb",
+   "box": [
+    678,
+    976,
+    49,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "as",
+   "box": [
+    734,
+    980,
+    20,
+    11
+   ],
+   "line": 40
+  },
+  {
+   "text": "his",
+   "box": [
+    760,
+    976,
+    24,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "53",
+   "box": [
+    790,
+    976,
+    22,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "yards",
+   "box": [
+    818,
+    976,
+    51,
+    19
+   ],
+   "line": 40
+  },
+  {
+   "text": "prevented",
+   "box": [
+    875,
+    976,
+    92,
+    19
+   ],
+   "line": 40
+  },
+  {
+   "text": "any",
+   "box": [
+    974,
+    980,
+    31,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "competition",
+   "box": [
+    1011,
+    976,
+    108,
+    19
+   ],
+   "line": 40
+  },
+  {
+   "text": "with",
+   "box": [
+    1125,
+    976,
+    38,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "T.",
+   "box": [
+    1170,
+    976,
+    15,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "McLaurin",
+   "box": [
+    1192,
+    976,
+    81,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "and",
+   "box": [
+    1280,
+    976,
+    32,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "the",
+   "box": [
+    1319,
+    976,
+    29,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "Commanders",
+   "box": [
+    1354,
+    976,
+    122,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "BACK",
+   "box": [
+    387,
+    1043,
+    32,
+    16
+   ],
+   "line": 41
+  },
+  {
+   "text": "TRAINER",
+   "box": [
+    1553,
+    744,
+    55,
+    16
+   ],
+   "line": 42
+  },
+  {
+   "text": "ABILITIES",
+   "box": [
+    1612,
+    744,
+    62,
+    16
+   ],
+   "line": 42
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1695,
+    960,
+    40,
+    12
+   ],
+   "line": 43
+  },
+  {
+   "text": "4:05",
+   "box": [
+    1660,
+    977,
+    44,
+    24
+   ],
+   "line": 44
+  },
+  {
+   "text": "ET",
+   "box": [
+    1747,
+    977,
+    22,
+    24
+   ],
+   "line": 44
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 45
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 45
+  }
+ ],
+ "size": null
+}
