@@ -1,0 +1,30 @@
+# `pilot_playeredit` fixtures (builder-39, 2026-11-17)
+
+The frames behind the guarded Tier T acceptance route: `HUB_OPTIONS → USER_TEAMS → ACTIONS`,
+`ROSTER_LIST → PLAYER_CARD → PLAYER_EDIT → APPEARANCE → HEAD`, the `DONE EDITING` dialog that
+defaults to **SAVE CHANGES**, and the two OCR anchors from M-1865.
+
+Every frame is a **saved** capture, not a drawing:
+
+| Fixture | Frame | What it proves |
+|---|---|---|
+| `user_teams` | `data/facescan/cohorts/buf_12/in_game/_nav/0031.png` | the 32-user list, first row (`A. Reid`) outlined |
+| `user_team_actions` | `…/_nav/0032.png` | the ACTIONS menu with **SWITCH TO THIS CHARACTER** selected |
+| `hub_options_user_settings` | `…/_nav/0029.png` | the OPTIONS tab, `USER SETTINGS` selected |
+| `hub_options_user_teams` | `…/_nav/0030.png` | the same page with `USER TEAMS` selected |
+| `player_card_edit_selected` | `…/_nav/0023.png` | the player card with the rail's `EDIT PLAYER` selected |
+| `player_card_release_hover` | `…/_nav/0028.png` | the same card with a dim hover on `RELEASE` (nothing confirmable) |
+| `player_edit_info` | `…/_nav/0024.png` | EDIT PLAYER on its PLAYER INFO tab (a form: nothing pressed) |
+| `player_edit_appearance_head` | `…/_nav/0025.png` | APPEARANCE → the lit 3D head (`HEAD` selected) |
+| `player_edit_exit_default` | `…/_nav/0026.png` | `DONE EDITING` with **SAVE CHANGES** highlighted |
+| `player_edit_exit_discard` | `…/_nav/0027.png` | the same dialog after one Down: **DISCARD CHANGES** highlighted |
+| `hub_manage_rosier_0115` | `data/pilot_runs/2026-11-10_024158_sim-season/steps/0115_UNKNOWN.json` | a hub whose tab row OCR read `MANAGE ROSIER` |
+| `profile_load_0026`, `profile_load_0025`, `profile_load_0015` | `data/pilot_runs/2026-11-12_210534_boot-game/steps/0026_UNKNOWN.json`, `…/2026-11-12_231400_boot-game/steps/0025_UNKNOWN.json`, `…/2026-11-16_135843_boot-game/steps/0015_UNKNOWN.json` | the MADDEN 27 boot art with only the EA profile bar readable |
+| `hub_footer_0017` | `data/pilot_runs/2026-11-10_122848_sim-season/steps/0017_UNKNOWN.json` | a **hub** whose anchors all failed (`PROFILE UNAVAILABLE` footer only) — must not be named the load |
+
+Each `.json` is Windows OCR of that exact frame (`win_agent.ocr`: lines plus words with their
+boxes), with `size` and, where a **border read** is proved, the frame's own pixels in a
+`png` beside it. The PNGs are the same pixels converted to 8-bit greyscale — the only form
+`screens.border_highlight` reads (`Image.convert("L")`) — which keeps the fixture at 3.6 MB
+instead of 9 MB. Nothing here is a synthetic frame: a hand-drawn box would prove nothing about
+Madden's own selection rectangle.

@@ -5,13 +5,14 @@
     "Words are what Windows OCR read in spikes P-a and P-b (C:/Madden27Modding/MuPilot/spike/). Matching is upper-case, punctuation-blind and bounded by whole words inside one OCR line.",
     "classify() takes the FIRST screen whose 'all' words are all present, at least one 'any' word is present (when 'any' is listed), no 'none' word is present and every 'line_is' phrase is one whole OCR line, so order matters: most specific first. 'line_is' exists for the same word inside a longer ticker line: the receiving kickoff's standalone KICKOFF banner is not '(...) KICKOFF ON CHI 35'.",
     "keys: logical names used in exits and press(); select is Space and is only ever pressed through confirm_on().",
-    "exits: {TARGET: [step, ...]}. A step is [key, times] (a logical or raw key), ['hold', KEY] (hold the key ~1.2 s, for Madden's HOLD TO DELEGATE), ['highlight', LABEL] (move the highlight onto LABEL along 'nav') or ['confirm', LABEL] (confirm_on this screen with LABEL).",
+    "exits: {TARGET: [step, ...]}. A step is [key, times] (a logical or raw key), ['hold', KEY] (hold the key ~1.2 s, for Madden's HOLD TO DELEGATE), ['highlight', LABEL] (move the highlight onto LABEL along 'nav'), ['walk', LABEL] (press 'nav''s forward key once per look until LABEL reads as the selection — for a menu whose selected row OCRs in two fragments, as HUB_ROSTER's AUTO SUBS does, where the direction read of ['highlight'] is unreliable; bounded to one lap, and a label that never reads is a stop with no Space), ['discard', 1] (PLAYER_EDIT_EXIT only: navigate.Pilot.discard_changes, which moves to DISCARD CHANGES, reads the border back and only then presses), ['confirm', LABEL] (confirm_on this screen with LABEL) or ['dismiss', 1] (Space on a dialog whose safe default is not an allow-listed label).",
     "confirm_ok: the labels Space may accept on this screen (fnmatch patterns, e.g. TUNE-*). An empty list means Space is never pressed here.",
     "options / default / nav: the choices on the screen in on-screen order, the one highlighted on arrival, and the axis the arrow keys move along (vertical: up/down, horizontal: left/right).",
     "aliases: {CATALOG LABEL: [other real OCR readings of the SAME row]}. A measured truncated label ('JUMP TO NEXT' for JUMP TO NEXT PLAY, 2026-11-12) can still be recognized, without letting any generic phrase match a different action; the selection reader still requires containment.",
     "also: [reading, ...] — another measured OCR reading of the SAME screen, tried when the primary 'all'/'any' does not match. A reading carries only its own 'all' and 'any'; the screen's own 'none' and 'line_is' are always enforced, so a reading widens what the screen can look like, never what it is. TITLE_SCREEN uses it for the frames whose OCR reads the EA SPORTS roundel as `SPORTS` and none of the MADDEN word (2026-11-17).",
     "unknowns: {SIGNATURE: {...}} — frames that are recognised but deliberately NOT screens: a load, an overlay, another window, or a frame with no text. They are never classified and never take a key; classify() still answers UNKNOWN and screens.unknown_signature() names the signature, so a stop says `unrecognised screen for 21 looks [MADDEN_LOAD_ART: the MADDEN/EA SPORTS load art with no prompt; …]` instead of handing back a bare UNKNOWN. Fields: 'all'/'any'/'none' (the same matcher as a screen), or 'blank': true for a frame with no OCR words and no lines (checked last), plus 'note' (the evidence and the frame it was measured on) and 'reason' (the one line the stop carries). Order matters: the first matching signature wins.",
-    "highlight: how to tell which option is highlighted. 'border' = Madden draws a white outline (and on dialogs a light fill) around the selected option, so the screenshot is read: the required label box must lie INSIDE the selected rectangle (a filled row containing the text, or an outline whose two border runs both span the label with agreeing left edges), and two or more candidate labels inside one region is ambiguous and reads as None (screens.border_highlight; 'border_reach' sets how far above/below the label box to look, as a fraction of the height, default 0.06). 'ocr_order' = the selection is read the same way from the frame; the catalog's index is a hint only and NEVER authorizes a press (F7/F9). null = no options; Space just continues. unreadable_selection: 'stop' = when nothing on this screen reads as selected, highlight() re-reads the frame once WITHOUT pressing and then stops Stuck instead of sending an arrow from an unknown cursor; unset (every other screen) keeps the old behaviour, because some screens' selected row never OCRs (QUIT_CONFIRM's NO is absent from Windows OCR on 110 of 159 captured quit frames) and one blind arrow is the measured way onto YES — offline recheck 2026-11-13, audit-cp M-1052.",
+    "confirm_needs_highlight: false by default; true forces confirm_on's border read even for a screen with no 'options', because its confirmable thing is a live row the caller names (USER_TEAMS' character, INJURY_LIST's player). Without it a wildcard 'confirm_ok' would press Space on whatever row happened to be selected.",
+ "highlight: how to tell which option is highlighted. 'border' = Madden draws a white outline (and on dialogs a light fill) around the selected option, so the screenshot is read: the required label box must lie INSIDE the selected rectangle (a filled row containing the text, or an outline whose two border runs both span the label with agreeing left edges), and two or more candidate labels inside one region is ambiguous and reads as None (screens.border_highlight; 'border_reach' sets how far above/below the label box to look, as a fraction of the height, default 0.06). 'ocr_order' = the selection is read the same way from the frame; the catalog's index is a hint only and NEVER authorizes a press (F7/F9). null = no options; Space just continues. unreadable_selection: 'stop' = when nothing on this screen reads as selected, highlight() re-reads the frame once WITHOUT pressing and then stops Stuck instead of sending an arrow from an unknown cursor; unset (every other screen) keeps the old behaviour, because some screens' selected row never OCRs (QUIT_CONFIRM's NO is absent from Windows OCR on 110 of 159 captured quit frames) and one blind arrow is the measured way onto YES — offline recheck 2026-11-13, audit-cp M-1052.",
     "Flags: forbidden (whole screen: stop on sight), forbidden_keys (keys never pressed here, e.g. q = Delete on the franchise list), forbidden_confirm (Space is refused here unless the pilot is given a policy for this screen), quit_guard (the confirm label that quits a franchise; refused unless the loaded franchise starts with TUNE- or allow_quit is passed, because quitting writes <save>-AUTOSAVE), loads_franchise (confirming here loads the highlighted franchise), wait_or_back (a video: Backspace steps through it and the frames between are UNKNOWN), repeat (how many times the pilot may land on this same screen in a row while leaving it, e.g. three progress tabs), never_select (Space is never pressed here; no policy can lift it), no_route (never a goto target or a hop), todo (not seen yet or not fully mapped; words are guesses)."
   ],
   "keys": {
@@ -22,6 +23,37 @@
     "savepoint": "tab"
   },
   "screens": {
+    "INJURY_LIST": {
+      "note": "The injury report's player list (MEASURED LIVE 2026-11-17, builder-39, `data/pilot_runs/2026-11-17_playeredit_try/steps/0005_GAME_PREGAME_PIVOT.png`, reached from HUB_ROSTER's INJURY REPORT row): a table of the injured players (NAME, CONV, POS, OVR, INJURY, LEN, IR, RET) with the selected player's card preview on the right and a footer `SELECT VIEW PLAYER CARD / C SORT / BACK`. It is a player list — the plain ROSTER row of HUB_ROSTER opens the full one, but its selected label does not OCR at all (MEASURED: the frame between ADJUST LINEUP and CONTRACTS carries no ROSTER word, so the border reader has no label to anchor on and a guarded confirm there is impossible) — so this is the reachable list with the card action. **It read as GAME_PREGAME_PIVOT on the parent catalog**, which is why it is listed FIRST: it carries OVR and BACK, the pivot's two anchors, and the pilot would otherwise press SELECT on a roster list as if it were the pregame card. Space acts on the selected row (`SELECT VIEW PLAYER CARD`), so the confirm is the row the caller names — the same shape as USER_TEAMS — and `confirm_needs_highlight` still requires the border on that exact row. Nothing on the list changes state.",
+      "all": [
+        "VIEW PLAYER CARD"
+      ],
+      "any": [
+        "INJURY",
+        "DURATION",
+        "CURRENT STATUS",
+        "PLAYER NAME"
+      ],
+      "none": [
+        "CURRENT FRANCHISES",
+        "DONE EDITING"
+      ],
+      "options": [],
+      "nav": "vertical",
+      "highlight": "border",
+      "confirm_ok": [
+        "*"
+      ],
+      "confirm_needs_highlight": true,
+      "exits": {
+        "HUB_ROSTER": [
+          [
+            "back",
+            1
+          ]
+        ]
+      }
+    },
     "QUIT_GAME_CONFIRM": {
       "note": "MEASURED 2026-11-12 (live_quit_once/steps/0002_UNKNOWN.*, one visually established QUIT GAME press under the TUNE policy): heading EXIT GAME, question 'Are you sure you want to exit the game?', top row YES - EXIT TO DESKTOP, middle row YES - EXIT TO MENU, bottom row NO selected by default (NO is entirely absent from Windows OCR). Its own heading/question is the discriminator; the pause menu's expanded QUIT GAME tooltip ('Any unsaved progress will be lost.') is NOT this screen and classifies as PAUSE_MENU (F11). Only YES - EXIT TO MENU may ever be confirmed: DESKTOP is destructive and NO cancels, and watch-game adds the one MENU label to its per-run policy (F11). Selection is read by containment (screens.border_highlight): the filled NO row is below the MENU text, so MENU is never credited with NO's highlight when NO is unreadable — the guard moves the selection and re-reads it instead. MEASURED 2026-11-12 (live): YES - EXIT TO MENU lands on HUB_WEEKLY (the franchise is still loaded), from which the normal TUNE quit reaches CURRENT FRANCHISES. The screen keeps no catalogued exit: watch-game waits for the landing, reports it, and finishes a loaded hub through that quit rather than inventing a route.",
       "all": [
@@ -804,6 +836,384 @@
       ],
       "exits": {}
     },
+    "PLAYER_EDIT_EXIT": {
+      "note": "The dialog Backspace raises on Madden's EDIT PLAYER screen (MEASURED 2026-11-17, builder-39, on tier-t-live-3's own frames `data/facescan/cohorts/buf_12/in_game/_nav/0026.png` / `0027.png`): `DONE EDITING / Would you like to save your changes?` with three rows, SAVE CHANGES, DISCARD CHANGES and CONTINUE EDITING. **SAVE CHANGES is highlighted on arrival** (`0026`, read through screens.border_highlight with the dialog's own PNGs), so one Space there writes the edit into the save file. Two frames with the SAME OCR text (`0026`, `0027`) differ only in which row carries the light fill, which is why the guard is a pixel border read and not a word: the route moves to DISCARD CHANGES, reads the border back, and only then presses (navigate.Pilot.discard_changes; an unreadable selection is a stop, never a guess). SAVE CHANGES is not in confirm_ok, so no policy can press it; CONTINUE EDITING is (it only closes the dialog and keeps editing) and is never the arrival default. Windows OCR reads the third row as `CONTINUE`, so the catalog label carries that alias.",
+      "all": [
+        "DONE EDITING"
+      ],
+      "any": [
+        "SAVE CHANGES",
+        "DISCARD CHANGES",
+        "CONTINUE",
+        "WOULD YOU LIKE TO SAVE YOUR CHANGES"
+      ],
+      "none": [],
+      "options": [
+        "SAVE CHANGES",
+        "DISCARD CHANGES",
+        "CONTINUE EDITING"
+      ],
+      "default": "SAVE CHANGES",
+      "nav": "vertical",
+      "highlight": "border",
+      "aliases": {
+        "CONTINUE EDITING": [
+          "CONTINUE"
+        ]
+      },
+      "confirm_ok": [
+        "DISCARD CHANGES",
+        "CONTINUE EDITING"
+      ],
+      "exits": {
+        "PLAYER_CARD": [
+          [
+            "discard",
+            1
+          ]
+        ],
+        "PLAYER_EDIT_APPEARANCE": [
+          [
+            "highlight",
+            "CONTINUE EDITING"
+          ],
+          [
+            "confirm",
+            "CONTINUE EDITING"
+          ]
+        ]
+      }
+    },
+    "USER_TEAM_ACTIONS": {
+      "note": "The ACTIONS menu Space opens on a row of OPTIONS > USER TEAMS (MEASURED 2026-11-17, builder-39, `_nav/0032.png`): heading ACTIONS, prompt `Select an action:`, and six rows — SWITCH TO THIS CHARACTER, TOGGLE AUTOPILOT, MAKE LEAGUE OWNER, CLEAR CAP PENALTIES, MAKE COMMISSIONER, RAISE MORALE TO 50 (tier-t-live-3 measured the same six, M-1868). **Exactly one is confirmable: SWITCH TO THIS CHARACTER**, which re-points the franchise's user and is in-memory until the franchise is saved. The other five are live league state changes (autopilot, league owner, cap penalties, commissioner, morale) and are refused by `confirm_ok`, so no job or policy can press them. Windows OCR splits AUTOPILOT on this frame (`TOGGLE AUTO PILOT`) and garbles MORALE (`RAISE MOULE TO 50`); both are `aliases`, so the rows are still read as the actions they are. The menu draws over the user list, so this entry is listed before USER_TEAMS, whose `LEGACY SCORE` anchor stays readable behind it. SWITCH TO THIS CHARACTER has no exit edge: it changes state, so a route ends there and the next look classifies whatever the game shows; Back returns to the list.",
+      "all": [
+        "SELECT AN ACTION"
+      ],
+      "any": [
+        "SWITCH TO THIS CHARACTER",
+        "TOGGLE AUTO PILOT",
+        "MAKE LEAGUE OWNER",
+        "CLEAR CAP PENALTIES",
+        "MAKE COMMISSIONER",
+        "RAISE MOULE TO 50"
+      ],
+      "none": [],
+      "options": [
+        "SWITCH TO THIS CHARACTER",
+        "TOGGLE AUTOPILOT",
+        "MAKE LEAGUE OWNER",
+        "CLEAR CAP PENALTIES",
+        "MAKE COMMISSIONER",
+        "RAISE MORALE TO 50"
+      ],
+      "default": "SWITCH TO THIS CHARACTER",
+      "nav": "vertical",
+      "highlight": "border",
+      "aliases": {
+        "TOGGLE AUTOPILOT": [
+          "TOGGLE AUTO PILOT"
+        ],
+        "RAISE MORALE TO 50": [
+          "RAISE MOULE TO 50"
+        ]
+      },
+      "confirm_ok": [
+        "SWITCH TO THIS CHARACTER"
+      ],
+      "exits": {
+        "USER_TEAMS": [
+          [
+            "back",
+            1
+          ]
+        ]
+      }
+    },
+    "PLAYER_EDIT_APPEARANCE": {
+      "note": "Madden's EDIT PLAYER screen on its APPEARANCE tab (MEASURED 2026-11-17, builder-39, `_nav/0025.png`): a large lit 3D close-up of the head (the acceptance surface Tier T was missing), with the tab row PLAYER INFO / PERSONA / RATINGS / CONTRACT / APPAREL / APPEARANCE and a two-row panel, HEAD (selected) and PHYSIQUE. This is the screen a face capture needs and nothing on it may be pressed: Space enters the head chooser, which is a save edit, so the screen is `never_select` (no policy can lift it) and `confirm_ok` is empty. The only key a route takes here is Backspace, which raises PLAYER_EDIT_EXIT; the pilot reads the head from the frame itself. Anchored on PHYSIQUE, which no other catalogued screen shows.",
+      "all": [
+        "PHYSIQUE"
+      ],
+      "any": [
+        "HEAD",
+        "APPEARANCE"
+      ],
+      "none": [
+        "DONE EDITING",
+        "FIRST NAME",
+        "HANDEDNESS"
+      ],
+      "options": [
+        "HEAD",
+        "PHYSIQUE"
+      ],
+      "default": "HEAD",
+      "nav": "vertical",
+      "highlight": "border",
+      "never_select": true,
+      "confirm_ok": [],
+      "exits": {
+        "PLAYER_EDIT_EXIT": [
+          [
+            "back",
+            1
+          ]
+        ]
+      }
+    },
+    "PLAYER_EDIT": {
+      "note": "Madden's EDIT PLAYER screen on its PLAYER INFO tab (MEASURED 2026-11-17, builder-39, `_nav/0024.png`): a full 3D character render over a form — FIRST NAME, LAST NAME, POSITION, JERSEY #, HANDEDNESS, COLLEGE, AGE — with the tab row PLAYER INFO / PERSONA / RATINGS / CONTRACT / APPAREL / APPEARANCE and a SELECT / ROTATE / BACK footer. Every field here writes into the save, so nothing on this screen is confirmable: Space is refused by `never_select` (no policy can lift it) and `confirm_ok` is empty. The form is reached from PLAYER_CARD's own EDIT PLAYER rail row; Backspace raises PLAYER_EDIT_EXIT, whose default is SAVE CHANGES, so a route leaves through `Pilot.discard_changes`. Anchored on HANDEDNESS, a form row no other screen shows (the `FILL OUT YOUR INFO` heading is styled and does not OCR).",
+      "all": [
+        "HANDEDNESS"
+      ],
+      "any": [
+        "FIRST NAME",
+        "LAST NAME",
+        "JERSEY",
+        "COLLEGE",
+        "APPEARANCE"
+      ],
+      "none": [
+        "DONE EDITING",
+        "CURRENT FRANCHISES"
+      ],
+      "options": [],
+      "nav": "vertical",
+      "highlight": null,
+      "never_select": true,
+      "forbidden_keys": [
+        "tab",
+        "q"
+      ],
+      "confirm_ok": [],
+      "exits": {
+        "PLAYER_EDIT_EXIT": [
+          [
+            "back",
+            1
+          ]
+        ]
+      }
+    },
+    "PLAYER_CARD": {
+      "note": "A player's card, opened from the roster list (MEASURED 2026-11-17, builder-39, `_nav/0023.png` with EDIT PLAYER selected and `0028.png` with the rail's own dim hover on RELEASE): the tabs OVERVIEW / PERSONA / PROGRESSION HISTORY / ABILITIES / TRAITS, the player's name, PLAYER PROFILE, PLAYER ARCHETYPES and CORE ATTRIBUTES, and a left rail GOALS, VIEW IN DEPTH CHART, STATS & CONTRACTS, REMOVE AS CAPTAIN, ADD TO TRADE BLOCK, TRADE AWAY, RELEASE, EDIT PLAYER. Only EDIT PLAYER is confirmable: it opens the editor and changes nothing by itself. RELEASE, TRADE AWAY and ADD TO TRADE BLOCK are live roster changes and are refused by `confirm_ok`; Space needs the border on EDIT PLAYER first, so a card that only *looks* highlighted gets no press (`0028` reads GOALS off the rail's own bright icon and confirms nothing). Windows OCR glues or splits several rail labels (VIP\" IN DEPTH / CHART, CONTRACTS, REMOVEAS CAPTAIN, TRADEAWAY) and those readings are `aliases` of the labels they name.",
+      "all": [
+        "PLAYER PROFILE"
+      ],
+      "any": [
+        "PLAYER ARCHETYPES",
+        "PLAYER ABILITIES",
+        "CORE ATTRIBUTES",
+        "PROGRESSION HISTORY",
+        "EDIT PLAYER"
+      ],
+      "none": [
+        "CURRENT FRANCHISES"
+      ],
+      "options": [
+        "GOALS",
+        "VIEW IN DEPTH CHART",
+        "STATS & CONTRACTS",
+        "REMOVE AS CAPTAIN",
+        "ADD TO TRADE BLOCK",
+        "TRADE AWAY",
+        "RELEASE",
+        "EDIT PLAYER"
+      ],
+      "nav": "vertical",
+      "highlight": "border",
+      "aliases": {
+        "VIEW IN DEPTH CHART": [
+          "VIP\" IN DEPTH",
+          "IN DEPTH CHART"
+        ],
+        "STATS & CONTRACTS": [
+          "CONTRACTS"
+        ],
+        "REMOVE AS CAPTAIN": [
+          "REMOVEAS CAPTAIN"
+        ],
+        "TRADE AWAY": [
+          "TRADEAWAY"
+        ]
+      },
+      "confirm_ok": [
+        "EDIT PLAYER"
+      ],
+      "exits": {
+        "PLAYER_EDIT": [
+          [
+            "highlight",
+            "EDIT PLAYER"
+          ],
+          [
+            "confirm",
+            "EDIT PLAYER"
+          ]
+        ],
+        "INJURY_LIST": [
+          [
+            "back",
+            1
+          ]
+        ]
+      }
+    },
+    "USER_TEAMS": {
+      "note": "OPTIONS > USER TEAMS, the league's user list (MEASURED 2026-11-17, builder-39, `_nav/0031.png`): a full-screen table of the league's 32 users — USER NAME, AUTO, CHARACTER, COMMISSIONER, READY, POS, TEAM NAME, LEGACY SCORE, SALARY CAP PEN — with the selected row outlined, a coach portrait card above it, and a SELECT / C SORT / E NEW CHARACTER / BACK footer. Space on a row opens USER_TEAM_ACTIONS for that character and changes nothing itself, so the confirm is the row the caller names (the same shape as FRANCHISE_LIST's `TUNE-*` tile): `confirm_ok` is the wildcard `*`, and `confirm_on` still needs the border read on that exact row before any Space, so an unreadable or different selection never presses. The state changes live one screen deeper, where `confirm_ok` is a single label. `e` (NEW CHARACTER) and `q` are forbidden: E creates a character. The highlight is a thin outline around the whole wide row, which the border reader finds by pairing its two border runs (`0031` reads A. Reid). Reached from HUB_OPTIONS; Back returns there.",
+      "all": [
+        "LEGACY SCORE"
+      ],
+      "any": [
+        "SALARY CAP PEN",
+        "CHARACTER",
+        "NEW CHARACTER"
+      ],
+      "none": [
+        "DONE EDITING",
+        "SELECT AN ACTION"
+      ],
+      "options": [],
+      "nav": "vertical",
+      "highlight": "border",
+      "confirm_ok": [
+        "*"
+      ],
+      "confirm_needs_highlight": true,
+      "forbidden_keys": [
+        "e",
+        "q"
+      ],
+      "exits": {
+        "HUB_OPTIONS": [
+          [
+            "back",
+            1
+          ]
+        ]
+      }
+    },
+    "HUB_ROSTER": {
+      "note": "The MANAGE ROSTER hub tab, split out of HUB_OTHER for the player-card route (MEASURED LIVE 2026-11-17, builder-39, `CAREER-TUNE-PTUNE-FACES`: `data/pilot_runs/2026-11-17_playeredit_ring/steps/0003_HUB_OTHER.png`, the page whose tab row OCRs `MANAGEROSTER`): a left menu — ADJUST LINEUP, ROSTER, CONTRACTS, DEPTH CHART, TEAM SALARY, INJURY REPORT, TRADE, FREE AGENCY, SCOUTING, FORMATION SUBS, AUTO SUBS, TEAM SCHEMES — over the team's status and mindset cards. Only INJURY REPORT is confirmable: it opens the injured-player list, which changes nothing and carries `SELECT VIEW PLAYER CARD`. ADJUST LINEUP opens the lineup editor, TRADE and FREE AGENCY open negotiations and the rest are more edit surfaces, so they are refused. **ROSTER itself cannot be a guarded confirm:** its own label does not OCR while selected (the frame between ADJUST LINEUP and CONTRACTS reads no ROSTER word at all), so the border reader has nothing to anchor on and the route would have to press blind. This page is also why the route needed a name: HUB_OTHER calls three different pages the same thing, so a walk could not tell MANAGE ROSTER from LEAGUE or COACH CENTRAL, which is what made it reachable only intermittently by hand (tier-t-live-3, M-1868 §3). Listed before HUB_OTHER, whose reading it takes over; the tab row is a ring and Z walks it one page left (GAMEDAY, WEEKLY HUB, MANAGE ROSTER, COACH CENTRAL, LEAGUE, OPTIONS, measured with one press per look).",
+      "all": [
+        "GAMEDAY",
+        "ADJUST LINEUP"
+      ],
+      "any": [
+        "DEPTH CHART",
+        "TEAM SALARY",
+        "INJURY REPORT",
+        "TEAM SCHEMES"
+      ],
+      "none": [
+        "CURRENT FRANCHISES",
+        "DONE EDITING"
+      ],
+      "options": [
+        "ADJUST LINEUP",
+        "ROSTER",
+        "CONTRACTS",
+        "DEPTH CHART",
+        "TEAM SALARY",
+        "INJURY REPORT",
+        "TRADE",
+        "FREE AGENCY",
+        "SCOUTING",
+        "FORMATION SUBS",
+        "AUTO SUBS",
+        "TEAM SCHEMES"
+      ],
+      "nav": "vertical",
+      "highlight": "border",
+      "aliases": {
+        "ADJUST LINEUP": [
+          "ADJUSTLINEUP"
+        ],
+        "DEPTH CHART": [
+          "DEPTHCHART"
+        ],
+        "TEAM SALARY": [
+          "TEAMSALARY"
+        ],
+        "FORMATION SUBS": [
+          "FORMATION",
+          "FORMA SUBS",
+          "FORMA"
+        ],
+        "AUTO SUBS": [
+          "AUTO"
+        ]
+      },
+      "confirm_ok": [
+        "INJURY REPORT"
+      ],
+      "exits": {
+        "INJURY_LIST": [
+          [
+            "walk",
+            "INJURY REPORT"
+          ],
+          [
+            "confirm",
+            "INJURY REPORT"
+          ]
+        ],
+        "HUB_WEEKLY": [
+          [
+            "tab_prev",
+            1
+          ]
+        ]
+      }
+    },
+    "HUB_OPTIONS": {
+      "note": "The OPTIONS hub tab, split out of HUB_OTHER for the guarded USER TEAMS route (MEASURED 2026-11-17, builder-39, `_nav/0029.png` and `0030.png`): the tab row reads GAMEDAY / WEEKLY HUB / MANAGE ROSTER / COACHCENTUL / LEAGUE and **nothing for OPTIONS** (a highlighted tab does not OCR), so the page is anchored on GAMEDAY plus its own first menu entry, USER SETTINGS — which Windows OCR glues on one frame and splits on the other (`USERSETTINGS`, `USER SETTINGS`), a reading label_match already accepts. The menu is USER SETTINGS, LEAGUE SETTINGS, GAME OPTIONS, XP RATE SLIDERS, GAMEPLAY SLIDERS, USER TEAMS, DEMAND RELEASE, RETIRE. Only USER TEAMS is confirmable: it opens the user list and changes nothing. Listed before HUB_OTHER, whose USER SETTINGS reading it takes over; HUB_OTHER keeps the word as the fallback for a frame that reads only part of the menu. The page is a hub (`jobs.HUBS`, `step_advance.HUB_SCREENS`), and its own key is the tab row's: Z moves one tab left (measured), which is how a route reaches it.",
+      "all": [
+        "GAMEDAY",
+        "USER SETTINGS"
+      ],
+      "any": [],
+      "none": [
+        "CURRENT FRANCHISES",
+        "PROGRESSION WARNING",
+        "READY TO ADVANCE",
+        "DONE EDITING"
+      ],
+      "options": [
+        "USER SETTINGS",
+        "LEAGUE SETTINGS",
+        "GAME OPTIONS",
+        "XP RATE SLIDERS",
+        "GAMEPLAY SLIDERS",
+        "USER TEAMS",
+        "DEMAND RELEASE",
+        "RETIRE"
+      ],
+      "default": "USER SETTINGS",
+      "nav": "vertical",
+      "highlight": "border",
+      "confirm_ok": [
+        "USER TEAMS"
+      ],
+      "exits": {
+        "USER_TEAMS": [
+          [
+            "highlight",
+            "USER TEAMS"
+          ],
+          [
+            "confirm",
+            "USER TEAMS"
+          ]
+        ],
+        "HUB_OTHER": [
+          [
+            "tab_prev",
+            1
+          ]
+        ]
+      }
+    },
     "FRANCHISE_LIST": {
       "note": "Spike b5: CURRENT FRANCHISES. Tiles show save names without CAREER- (TUNE-SPIKE, ALLUSER, ...), newest first; Left/Right move; the highlight is a white border. Q = DELETE.",
       "all": [
@@ -1038,7 +1448,7 @@
       }
     },
     "HUB_GAMEDAY": {
-      "note": "Spike b8, e1: the GAMEDAY tab (MATCHUP). Buttons left to right: [WEEKLY RECAP after a played week], ADVANCE WEEK, PLAY SEASON GAME (order changes between weeks; the highlight is a white border). Space only on ADVANCE WEEK. MATCHUP is NOT a matching word any more (2026-11-10): the News Center ticker says 'matchup' on every hub tab, so a blank Weekly Hub frame matched here, the pilot pressed C to reach HUB_WEEKLY and landed on MANAGE ROSTER instead. Its tab-row anchor is `*ROSTER*` for the same reason HUB_WEEKLY's is (M-1790, 2026-11-16): the highlighted tab blurs the tab-row word beside it, so the GAMEDAY tab is what a hub eases onto after Z and its anchor must not depend on the full MANAGE ROSTER reading.",
+      "note": "Spike b8, e1: the GAMEDAY tab (MATCHUP). Buttons left to right: [WEEKLY RECAP after a played week], ADVANCE WEEK, PLAY SEASON GAME (order changes between weeks; the highlight is a white border). Space only on ADVANCE WEEK. MATCHUP is NOT a matching word any more (2026-11-10): the News Center ticker says 'matchup' on every hub tab, so a blank Weekly Hub frame matched here, the pilot pressed C to reach HUB_WEEKLY and landed on MANAGE ROSTER instead. Its tab-row anchor is `*ROSTER*` for the same reason HUB_WEEKLY's is (M-1790, 2026-11-16): the highlighted tab blurs the tab-row word beside it, so the GAMEDAY tab is what a hub eases onto after Z and its anchor must not depend on the full MANAGE ROSTER reading. 2026-11-17 (builder-39, the live guarded route): the tab row is a ring and **Z is the reliable key** — MEASURED on `CAREER-TUNE-PTUNE-FACES`, one press at a time with a look after each: Z from the WEEKLY HUB reached GAMEDAY, Z from GAMEDAY wrapped to the **OPTIONS** page, Z from OPTIONS reached the LEAGUE page (HUB_OTHER), and six presses returned to the page they started on. C is not reliable: on the same run one C moved one tab and another moved three (WEEKLY HUB to MANAGE ROSTER, MANAGE ROSTER to OPTIONS, OPTIONS to GAMEDAY), which is tier-t-live-3's doubled tab press (M-1868 §3). So the route to the OPTIONS page is `tab_prev` and nothing else: GAMEDAY to HUB_OPTIONS is one Z, and `goto` re-plans after every press, so a dropped or doubled press is just another hop in the ring.",
       "all": [
         "*ROSTER*"
       ],
@@ -1075,6 +1485,12 @@
         "HUB_WEEKLY": [
           [
             "tab_next",
+            1
+          ]
+        ],
+        "HUB_OPTIONS": [
+          [
+            "tab_prev",
             1
           ]
         ],
@@ -1153,9 +1569,9 @@
       }
     },
     "HUB_WEEKLY": {
-      "note": "Spike b1, d1: the WEEKLY HUB tab (2026. WEEK 1 / VS BEARS). Its cards (roster decisions included) are optional content, never selected (JR, 2026-10-30); Space on one opens ROSTER_DECISION_PROMPT, so Space is never pressed here. Q = HOLD TO DELEGATE (forbidden until delegation is a deliberate policy). The hub doesn't show the save name. Anchored on the whole tab row 2026-11-10 (P2-01): the highlighted WEEKLY HUB tab reads as nothing in OCR (step 0045 of 2026-11-10_015210_sim-season), so requiring it flipped the loaded hub to UNKNOWN. 2026-11-16 (M-1790, M-1801): the tab-row word must not depend on which tab is highlighted either. With the WEEKLY HUB tab highlighted, Windows OCR reads MANAGE ROSTER as just ROSTER (data/pilot_runs/2026-11-16_140206_quit/steps/0001_UNKNOWN.png: 'GAMEDAY / WEEK / VS LIONS (1-2-0) / ... / ROSTER / COACH CENTRAL / LEAGUE / OPTIONS'), so the old `MANAGE ROSTER` anchor could not match and a loaded hub read UNKNOWN -- quit then spent three runs of 21 looks on a screen it could not classify. The anchor is now the wildcard `*ROSTER*`, which matches ROSTER, MANAGE ROSTER, and the glued MANAGEROSTER the tab row also OCRs, and nothing else: replayed over all 8,870 saved looks in data/pilot_runs it changes exactly the 63 unreadable hub frames to HUB_WEEKLY and no other frame.",
+      "note": "Spike b1, d1: the WEEKLY HUB tab (2026. WEEK 1 / VS BEARS). Its cards (roster decisions included) are optional content, never selected (JR, 2026-10-30); Space on one opens ROSTER_DECISION_PROMPT, so Space is never pressed here. Q = HOLD TO DELEGATE (forbidden until delegation is a deliberate policy). The hub doesn't show the save name. Anchored on the whole tab row 2026-11-10 (P2-01): the highlighted WEEKLY HUB tab reads as nothing in OCR (step 0045 of 2026-11-10_015210_sim-season), so requiring it flipped the loaded hub to UNKNOWN. 2026-11-16 (M-1790, M-1801): the tab-row word must not depend on which tab is highlighted either. With the WEEKLY HUB tab highlighted, Windows OCR reads MANAGE ROSTER as just ROSTER (data/pilot_runs/2026-11-16_140206_quit/steps/0001_UNKNOWN.png: 'GAMEDAY / WEEK / VS LIONS (1-2-0) / ... / ROSTER / COACH CENTRAL / LEAGUE / OPTIONS'), so the old `MANAGE ROSTER` anchor could not match and a loaded hub read UNKNOWN -- quit then spent three runs of 21 looks on a screen it could not classify. The anchor is now the wildcard `*ROSTER*`, which matches ROSTER, MANAGE ROSTER, and the glued MANAGEROSTER the tab row also OCRs, and nothing else: replayed over all 8,870 saved looks in data/pilot_runs it changes exactly the 63 unreadable hub frames to HUB_WEEKLY and no other frame. 2026-11-17 (builder-39, M-1865's leftover): the tab row also OCRs MANAGE ROSTER as **MANAGE ROSIER** (`data/pilot_runs/2026-11-10_024158_sim-season/steps/0115_UNKNOWN.json`, the one saved look in the corpus that reads it, over a hub under the sim overlay), which `*ROSTER*` cannot match. The anchor is therefore `*ROS*ER*`: it accepts ROSTER, MANAGE ROSTER, MANAGEROSTER and ROSIER, and still demands the literal ROS and a final ER, so PROSPECTS, CROSS and a bare ROS are not enough. Replayed over all 8,332 saved looks in data/pilot_runs it changes exactly that one frame (UNKNOWN to HUB_WEEKLY) and no other frame.",
       "all": [
-        "*ROSTER*"
+        "*ROS*ER*"
       ],
       "any": [
         "WEEKLY HUB",
@@ -1746,6 +2162,34 @@
         "SUBS",
         "SCOREHUD",
         "HUD STANDARD"
+      ]
+    },
+    "EA_PROFILE_LOAD": {
+      "note": "The SAME MADDEN 27 / EA SPORTS boot-and-load art as MADDEN_LOAD_ART, on the frames whose OCR reads none of the art at all and only the EA profile bar: `PROFILE UNAVAILABLE` alone (`data/pilot_runs/2026-11-12_210534_boot-game/steps/0026_UNKNOWN.png` and `2026-11-12_231400_boot-game/steps/0025_UNKNOWN.png`, both plain UNKNOWN until now) or with that bar's own hints (`SELECT HELP` / `PROFILEUNAVAILABLE`, `2026-11-16_135843_boot-game/steps/0015_UNKNOWN.png`). All three are the same picture: the blue MADDEN NFL 27 load bed with the profile bar under it and NO PRESS ANY BUTTON. It is a load, not a menu, and it stays unclassified as a screen for two measured reasons: every hub carries `PROFILE UNAVAILABLE` in its own footer, so a reading would also claim hubs; and TITLE_SCREEN's `confirm_needs` accepts `PROFILE UNAVAILABLE`, so cataloguing it as the title would let one Space be pressed on a load — exactly the audit-11 LV2 finding. A hub whose anchors all failed (`SELECT HOLD TO DELEGATE CREATESAVEPOINT BACK / PROFILE UNAVAILABLE`, `2026-11-10_122848_sim-season/steps/0017_UNKNOWN.json`) is excluded by the `none` list and keeps MENU_FRAGMENT. Replayed over all 8,332 saved looks in data/pilot_runs it changes exactly these three frames and no other frame.",
+      "reason": "the MADDEN/EA SPORTS boot art with the EA profile bar (PROFILE UNAVAILABLE, nothing else readable); it is a load, not a menu — if it stays on screen the load hung",
+      "any": [
+        "PROFILE UNAVAILABLE"
+      ],
+      "none": [
+        "PRESS ANY BUTTON",
+        "PRESS BUTTON",
+        "ACCOUNT ERROR",
+        "NEWS CENTER",
+        "SIMULATING",
+        "ADVANCING",
+        "GAMEDAY",
+        "WEEKLY HUB",
+        "*ROSTER*",
+        "COACH CENTRAL",
+        "ADVANCE WEEK",
+        "PLAY SEASON GAME",
+        "LVL",
+        "CURRENT FRANCHISES",
+        "LEVEL",
+        "TEAM PASS",
+        "HOLD TO DELEGATE",
+        "CREATE SAVEPOINT",
+        "CREATESAVEPOINT"
       ]
     },
     "MENU_FRAGMENT": {

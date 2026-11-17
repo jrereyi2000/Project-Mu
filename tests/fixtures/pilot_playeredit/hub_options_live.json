@@ -1,0 +1,516 @@
+{
+ "source": "data/pilot_runs/2026-11-17_playeredit_teams/steps/0005_HUB_OPTIONS.json",
+ "note": "OCR: Windows OCR of the live capture (builder-39, 2026-11-17, CAREER-TUNE-PTUNE-FACES).",
+ "size": null,
+ "lines": [
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MANAGE ROSTER",
+  "COACHCENTUL",
+  "LEAGUE",
+  "OPTIONS",
+  "c",
+  "63/65",
+  "Menu",
+  "USERSETTINGS",
+  "LEAGUE SETTINGS",
+  "GAMEOPTIONS",
+  "XPRATESLIDERS",
+  "GAMEPLAY SLIDERS",
+  "USER TEAMS",
+  "DEMAND RELEASE",
+  "RETIRE",
+  "News Center",
+  "Top Performer: Cardinals QB Jacoby Brissett: 24/35, 292 Passing Yards, 2 TDs",
+  "BACK",
+  "4 [C] D. CANALES",
+  "LVL",
+  "RAIDERS",
+  "SUNDAY",
+  "PROFILE UNAVAILABLE",
+  "CT"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    248,
+    25,
+    61,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "HUB",
+   "box": [
+    313,
+    25,
+    31,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    387,
+    25,
+    67,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    458,
+    25,
+    60,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACHCENTUL",
+   "box": [
+    562,
+    25,
+    127,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    729,
+    25,
+    58,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    817,
+    26,
+    79,
+    20
+   ],
+   "line": 5
+  },
+  {
+   "text": "c",
+   "box": [
+    930,
+    28,
+    14,
+    16
+   ],
+   "line": 6
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1428,
+    24,
+    50,
+    24
+   ],
+   "line": 7
+  },
+  {
+   "text": "Menu",
+   "box": [
+    39,
+    164,
+    45,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "USERSETTINGS",
+   "box": [
+    54,
+    255,
+    136,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    43,
+    317,
+    58,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "SETTINGS",
+   "box": [
+    105,
+    317,
+    77,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "GAMEOPTIONS",
+   "box": [
+    43,
+    369,
+    117,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "XPRATESLIDERS",
+   "box": [
+    42,
+    421,
+    130,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "GAMEPLAY",
+   "box": [
+    43,
+    473,
+    84,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "SLIDERS",
+   "box": [
+    131,
+    473,
+    62,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "USER",
+   "box": [
+    43,
+    525,
+    39,
+    21
+   ],
+   "line": 14
+  },
+  {
+   "text": "TEAMS",
+   "box": [
+    86,
+    525,
+    55,
+    21
+   ],
+   "line": 14
+  },
+  {
+   "text": "DEMAND",
+   "box": [
+    43,
+    577,
+    66,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "RELEASE",
+   "box": [
+    114,
+    577,
+    65,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "RETIRE",
+   "box": [
+    43,
+    629,
+    53,
+    21
+   ],
+   "line": 16
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 17
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 17
+  },
+  {
+   "text": "Top",
+   "box": [
+    445,
+    976,
+    35,
+    19
+   ],
+   "line": 18
+  },
+  {
+   "text": "Performer:",
+   "box": [
+    487,
+    976,
+    98,
+    15
+   ],
+   "line": 18
+  },
+  {
+   "text": "Cardinals",
+   "box": [
+    592,
+    976,
+    84,
+    15
+   ],
+   "line": 18
+  },
+  {
+   "text": "QB",
+   "box": [
+    682,
+    976,
+    26,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "Jacoby",
+   "box": [
+    715,
+    976,
+    67,
+    19
+   ],
+   "line": 18
+  },
+  {
+   "text": "Brissett:",
+   "box": [
+    788,
+    976,
+    74,
+    15
+   ],
+   "line": 18
+  },
+  {
+   "text": "24/35,",
+   "box": [
+    869,
+    976,
+    56,
+    18
+   ],
+   "line": 18
+  },
+  {
+   "text": "292",
+   "box": [
+    932,
+    976,
+    32,
+    15
+   ],
+   "line": 18
+  },
+  {
+   "text": "Passing",
+   "box": [
+    971,
+    976,
+    69,
+    19
+   ],
+   "line": 18
+  },
+  {
+   "text": "Yards,",
+   "box": [
+    1046,
+    976,
+    56,
+    18
+   ],
+   "line": 18
+  },
+  {
+   "text": "2",
+   "box": [
+    1109,
+    976,
+    9,
+    15
+   ],
+   "line": 18
+  },
+  {
+   "text": "TDs",
+   "box": [
+    1125,
+    976,
+    36,
+    15
+   ],
+   "line": 18
+  },
+  {
+   "text": "BACK",
+   "box": [
+    387,
+    1043,
+    32,
+    16
+   ],
+   "line": 19
+  },
+  {
+   "text": "4",
+   "box": [
+    1578,
+    28,
+    19,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 20
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "LVL",
+   "box": [
+    1545,
+    28,
+    24,
+    7
+   ],
+   "line": 21
+  },
+  {
+   "text": "RAIDERS",
+   "box": [
+    1514,
+    948,
+    75,
+    11
+   ],
+   "line": 22
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1695,
+    960,
+    40,
+    12
+   ],
+   "line": 23
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "CT",
+   "box": [
+    1746,
+    977,
+    25,
+    24
+   ],
+   "line": 25
+  }
+ ],
+ "png": "hub_options_live.png"
+}

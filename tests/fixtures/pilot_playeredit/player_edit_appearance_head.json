@@ -1,0 +1,185 @@
+{
+ "source": "data/facescan/cohorts/buf_12/in_game/_nav/0025.png",
+ "note": "OCR: Windows OCR of the saved frame (builder-39, 2026-11-17).",
+ "size": [
+  1920,
+  1080
+ ],
+ "lines": [
+  "PLAYER INFO",
+  "PERSONA",
+  "RATINGS",
+  "CONTRACT",
+  "APPAREL",
+  "APPEARANCE",
+  "c",
+  "63/65",
+  "4 [C] D. CANALES",
+  "HEAD",
+  "PHYSIQUE",
+  "BACK"
+ ],
+ "words": [
+  {
+   "text": "PLAYER",
+   "box": [
+    128,
+    24,
+    57,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "INFO",
+   "box": [
+    189,
+    24,
+    35,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "PERSONA",
+   "box": [
+    265,
+    24,
+    71,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "RATINGS",
+   "box": [
+    375,
+    24,
+    68,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "CONTRACT",
+   "box": [
+    482,
+    24,
+    85,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "APPAREL",
+   "box": [
+    605,
+    24,
+    68,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "APPEARANCE",
+   "box": [
+    703,
+    25,
+    116,
+    20
+   ],
+   "line": 5
+  },
+  {
+   "text": "c",
+   "box": [
+    852,
+    29,
+    14,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1428,
+    24,
+    50,
+    24
+   ],
+   "line": 7
+  },
+  {
+   "text": "4",
+   "box": [
+    1578,
+    28,
+    19,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "HEAD",
+   "box": [
+    205,
+    123,
+    47,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "PHYSIQUE",
+   "box": [
+    211,
+    194,
+    76,
+    25
+   ],
+   "line": 10
+  },
+  {
+   "text": "BACK",
+   "box": [
+    315,
+    1043,
+    32,
+    16
+   ],
+   "line": 11
+  }
+ ],
+ "png": "player_edit_appearance_head.png"
+}

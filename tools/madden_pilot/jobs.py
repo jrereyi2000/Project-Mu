@@ -87,7 +87,8 @@ _PYTHON_EXE = re.compile(r"python(?:\d+(?:\.\d+)*)?(?:\.exe)?", re.I)
 
 # Every screen a loaded franchise can open on. A live event takes the focus on load: at the Free
 # agency frenzy Madden opens the LIVE EVENT tab, not GAMEDAY (2026-11-10).
-HUBS = ("HUB_WEEKLY", "HUB_GAMEDAY", "HUB_OTHER", "HUB_WEEKLY_DRAFT_CARD", "HUB_BYE", "LIVE_EVENT_FRENZY",
+HUBS = ("HUB_WEEKLY", "HUB_GAMEDAY", "HUB_OTHER", "HUB_OPTIONS", "HUB_WEEKLY_DRAFT_CARD", "HUB_BYE",
+        "LIVE_EVENT_FRENZY",
         "LIVE_EVENT_FRENZY_MODAL", "FREE_AGENCY_ENDED", "DRAFT_HUB", "DRAFT_LAUNCH")
 # What a launch may land on. The main menu's Franchise panel reads as FRANCHISE_LANDING, and a
 # one-mode menu (Mu Franchise Only) has no other panel, so it reads as FRANCHISE_LANDING too

@@ -1,0 +1,309 @@
+{
+ "source": "data/facescan/cohorts/buf_12/in_game/_nav/0027.png",
+ "note": "OCR: Windows OCR of the saved frame (builder-39, 2026-11-17).",
+ "size": [
+  1920,
+  1080
+ ],
+ "lines": [
+  "INFO",
+  "PERSONA",
+  "RATINGS",
+  "CONTRACT",
+  "APPAREL",
+  "APPEARANCE",
+  "c",
+  "DONE EDITING",
+  "63/65",
+  "4 [C] D. CANALES",
+  "PHYSIQUE",
+  "Would you like to save your changes?",
+  "SAVE CHANGES",
+  "DISCARD CHANGES",
+  "CONTINUE",
+  "SELECT"
+ ],
+ "words": [
+  {
+   "text": "INFO",
+   "box": [
+    189,
+    24,
+    34,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "PERSONA",
+   "box": [
+    265,
+    24,
+    70,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "RATINGS",
+   "box": [
+    375,
+    24,
+    67,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "CONTRACT",
+   "box": [
+    482,
+    24,
+    85,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "APPAREL",
+   "box": [
+    605,
+    24,
+    67,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "APPEARANCE",
+   "box": [
+    703,
+    25,
+    116,
+    20
+   ],
+   "line": 5
+  },
+  {
+   "text": "c",
+   "box": [
+    852,
+    29,
+    14,
+    15
+   ],
+   "line": 6
+  },
+  {
+   "text": "DONE",
+   "box": [
+    845,
+    645,
+    90,
+    41
+   ],
+   "line": 7
+  },
+  {
+   "text": "EDITING",
+   "box": [
+    944,
+    645,
+    132,
+    41
+   ],
+   "line": 7
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1428,
+    24,
+    50,
+    24
+   ],
+   "line": 8
+  },
+  {
+   "text": "4",
+   "box": [
+    1578,
+    28,
+    19,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "PHYSIQUE",
+   "box": [
+    211,
+    194,
+    75,
+    25
+   ],
+   "line": 10
+  },
+  {
+   "text": "Would",
+   "box": [
+    763,
+    715,
+    66,
+    17
+   ],
+   "line": 11
+  },
+  {
+   "text": "you",
+   "box": [
+    836,
+    720,
+    37,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "like",
+   "box": [
+    881,
+    715,
+    33,
+    17
+   ],
+   "line": 11
+  },
+  {
+   "text": "to",
+   "box": [
+    920,
+    716,
+    21,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "save",
+   "box": [
+    948,
+    720,
+    47,
+    12
+   ],
+   "line": 11
+  },
+  {
+   "text": "your",
+   "box": [
+    1002,
+    720,
+    46,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "changes?",
+   "box": [
+    1056,
+    715,
+    100,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "SAVE",
+   "box": [
+    902,
+    801,
+    40,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "CHANGES",
+   "box": [
+    946,
+    801,
+    73,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "DISCARD",
+   "box": [
+    878,
+    858,
+    76,
+    20
+   ],
+   "line": 13
+  },
+  {
+   "text": "CHANGES",
+   "box": [
+    959,
+    858,
+    82,
+    20
+   ],
+   "line": 13
+  },
+  {
+   "text": "CONTINUE",
+   "box": [
+    888,
+    913,
+    79,
+    21
+   ],
+   "line": 14
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 15
+  }
+ ],
+ "png": "player_edit_exit_discard.png"
+}

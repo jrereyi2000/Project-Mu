@@ -1,0 +1,534 @@
+{
+ "source": "data/facescan/cohorts/buf_12/in_game/_nav/0030.png",
+ "note": "OCR: Windows OCR of the saved frame (builder-39, 2026-11-17).",
+ "size": [
+  1920,
+  1080
+ ],
+ "lines": [
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MANAGE ROSTER",
+  "COACHCENTUL",
+  "LEAGUE",
+  "63/65",
+  "Menu",
+  "USER SETTINGS",
+  "LEAGUE SETTINGS",
+  "GAMEOPTIONS",
+  "XPRATESLIDERS",
+  "GAMEPLAY SLIDERS",
+  "USER TEAMS",
+  "DEMAND RELEASE",
+  "RETIRE",
+  "News Center",
+  "3 interceptions by the Rams defense made for an easy win against J. Dart and the Giants",
+  "BACK",
+  "4 [C] D. CANALES",
+  "1:00 PMET",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    248,
+    25,
+    61,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "HUB",
+   "box": [
+    313,
+    25,
+    31,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    387,
+    25,
+    67,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    458,
+    25,
+    60,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACHCENTUL",
+   "box": [
+    562,
+    25,
+    127,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    729,
+    25,
+    58,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1428,
+    24,
+    50,
+    24
+   ],
+   "line": 5
+  },
+  {
+   "text": "Menu",
+   "box": [
+    39,
+    164,
+    45,
+    20
+   ],
+   "line": 6
+  },
+  {
+   "text": "USER",
+   "box": [
+    43,
+    243,
+    39,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "SETTINGS",
+   "box": [
+    86,
+    243,
+    77,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    43,
+    295,
+    58,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "SETTINGS",
+   "box": [
+    105,
+    295,
+    77,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "GAMEOPTIONS",
+   "box": [
+    43,
+    347,
+    117,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "XPRATESLIDERS",
+   "box": [
+    42,
+    399,
+    130,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "GAMEPLAY",
+   "box": [
+    43,
+    451,
+    84,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "SLIDERS",
+   "box": [
+    131,
+    451,
+    62,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "USER",
+   "box": [
+    54,
+    515,
+    44,
+    20
+   ],
+   "line": 12
+  },
+  {
+   "text": "TEAMS",
+   "box": [
+    102,
+    515,
+    60,
+    20
+   ],
+   "line": 12
+  },
+  {
+   "text": "DEMAND",
+   "box": [
+    43,
+    577,
+    66,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "RELEASE",
+   "box": [
+    114,
+    577,
+    65,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "RETIRE",
+   "box": [
+    43,
+    629,
+    53,
+    21
+   ],
+   "line": 14
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 15
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 15
+  },
+  {
+   "text": "3",
+   "box": [
+    445,
+    976,
+    10,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "interceptions",
+   "box": [
+    462,
+    976,
+    120,
+    19
+   ],
+   "line": 16
+  },
+  {
+   "text": "by",
+   "box": [
+    588,
+    976,
+    21,
+    19
+   ],
+   "line": 16
+  },
+  {
+   "text": "the",
+   "box": [
+    615,
+    976,
+    29,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "Rams",
+   "box": [
+    650,
+    976,
+    50,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "defense",
+   "box": [
+    706,
+    976,
+    73,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "made",
+   "box": [
+    785,
+    976,
+    50,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "for",
+   "box": [
+    841,
+    976,
+    26,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "an",
+   "box": [
+    874,
+    980,
+    20,
+    11
+   ],
+   "line": 16
+  },
+  {
+   "text": "easy",
+   "box": [
+    901,
+    980,
+    41,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "win",
+   "box": [
+    947,
+    976,
+    30,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "against",
+   "box": [
+    984,
+    976,
+    65,
+    19
+   ],
+   "line": 16
+  },
+  {
+   "text": "J.",
+   "box": [
+    1056,
+    976,
+    14,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "Dart",
+   "box": [
+    1077,
+    976,
+    39,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "and",
+   "box": [
+    1123,
+    976,
+    32,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "the",
+   "box": [
+    1162,
+    976,
+    29,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "Giants",
+   "box": [
+    1197,
+    976,
+    58,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "BACK",
+   "box": [
+    387,
+    1043,
+    32,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "4",
+   "box": [
+    1578,
+    28,
+    19,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 18
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "1:00",
+   "box": [
+    1661,
+    977,
+    41,
+    24
+   ],
+   "line": 19
+  },
+  {
+   "text": "PMET",
+   "box": [
+    1708,
+    977,
+    59,
+    24
+   ],
+   "line": 19
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 20
+  }
+ ],
+ "png": "hub_options_user_teams.png"
+}

@@ -1,0 +1,30 @@
+{
+ "source": "data/pilot_runs/2026-11-12_210534_boot-game/steps/0026_UNKNOWN.json",
+ "note": "OCR: the saved look copied from data/pilot_runs (builder-39, 2026-11-17).",
+ "size": null,
+ "lines": [
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 0
+  }
+ ]
+}

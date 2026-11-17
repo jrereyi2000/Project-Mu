@@ -1,0 +1,510 @@
+{
+ "source": "data/pilot_runs/2026-11-17_playeredit_try/steps/0005_GAME_PREGAME_PIVOT.json",
+ "note": "OCR: Windows OCR of the live capture (builder-39, 2026-11-17, CAREER-TUNE-PTUNE-FACES).",
+ "size": null,
+ "lines": [
+  "PANTHERS",
+  "LCTRL",
+  "NAME",
+  "J.Coker",
+  "VIEW PLAYER CARD",
+  "L SHIFT",
+  "COW",
+  "BACK",
+  "POS",
+  "PLAYER NAME",
+  "REI",
+  "(O",
+  "INJURY",
+  "Dislocated Elbow",
+  "LEN",
+  "2 - a Weeks",
+  "OVR",
+  "JALEN",
+  "COKER",
+  "WR I Deep Threat",
+  "Normal",
+  "HEALTH",
+  "CURRENT STATUS",
+  "OUT",
+  "DURATION",
+  "2 - a WEEKS",
+  "INJURY",
+  "DISLOCATED ELBOW",
+  "Borderline Starter",
+  "SORT"
+ ],
+ "words": [
+  {
+   "text": "PANTHERS",
+   "box": [
+    118,
+    132,
+    81,
+    20
+   ],
+   "line": 0
+  },
+  {
+   "text": "LCTRL",
+   "box": [
+    71,
+    135,
+    28,
+    10
+   ],
+   "line": 1
+  },
+  {
+   "text": "NAME",
+   "box": [
+    67,
+    188,
+    38,
+    17
+   ],
+   "line": 2
+  },
+  {
+   "text": "J.Coker",
+   "box": [
+    67,
+    247,
+    58,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "VIEW",
+   "box": [
+    94,
+    1043,
+    32,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "PLAYER",
+   "box": [
+    131,
+    1043,
+    45,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "CARD",
+   "box": [
+    181,
+    1043,
+    33,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "L",
+   "box": [
+    322,
+    136,
+    4,
+    9
+   ],
+   "line": 5
+  },
+  {
+   "text": "SHIFT",
+   "box": [
+    327,
+    135,
+    25,
+    10
+   ],
+   "line": 5
+  },
+  {
+   "text": "COW",
+   "box": [
+    392,
+    188,
+    36,
+    17
+   ],
+   "line": 6
+  },
+  {
+   "text": "BACK",
+   "box": [
+    374,
+    1043,
+    32,
+    16
+   ],
+   "line": 7
+  },
+  {
+   "text": "POS",
+   "box": [
+    522,
+    188,
+    25,
+    17
+   ],
+   "line": 8
+  },
+  {
+   "text": "PLAYER",
+   "box": [
+    1294,
+    141,
+    45,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "NAME",
+   "box": [
+    1344,
+    141,
+    35,
+    16
+   ],
+   "line": 9
+  },
+  {
+   "text": "REI",
+   "box": [
+    1358,
+    188,
+    21,
+    17
+   ],
+   "line": 10
+  },
+  {
+   "text": "(O",
+   "box": [
+    1792,
+    144,
+    45,
+    45
+   ],
+   "line": 11
+  },
+  {
+   "text": "INJURY",
+   "box": [
+    897,
+    188,
+    43,
+    17
+   ],
+   "line": 12
+  },
+  {
+   "text": "Dislocated",
+   "box": [
+    802,
+    247,
+    85,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "Elbow",
+   "box": [
+    892,
+    247,
+    48,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "LEN",
+   "box": [
+    1116,
+    188,
+    23,
+    17
+   ],
+   "line": 14
+  },
+  {
+   "text": "2",
+   "box": [
+    1043,
+    248,
+    10,
+    20
+   ],
+   "line": 15
+  },
+  {
+   "text": "-",
+   "box": [
+    1058,
+    256,
+    7,
+    4
+   ],
+   "line": 15
+  },
+  {
+   "text": "a",
+   "box": [
+    1071,
+    248,
+    9,
+    20
+   ],
+   "line": 15
+  },
+  {
+   "text": "Weeks",
+   "box": [
+    1085,
+    247,
+    55,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "OVR",
+   "box": [
+    1460,
+    197,
+    38,
+    9
+   ],
+   "line": 16
+  },
+  {
+   "text": "JALEN",
+   "box": [
+    1450,
+    363,
+    38,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "COKER",
+   "box": [
+    1451,
+    384,
+    111,
+    41
+   ],
+   "line": 18
+  },
+  {
+   "text": "WR",
+   "box": [
+    1480,
+    435,
+    25,
+    12
+   ],
+   "line": 19
+  },
+  {
+   "text": "I",
+   "box": [
+    1515,
+    436,
+    2,
+    10
+   ],
+   "line": 19
+  },
+  {
+   "text": "Deep",
+   "box": [
+    1526,
+    435,
+    38,
+    15
+   ],
+   "line": 19
+  },
+  {
+   "text": "Threat",
+   "box": [
+    1570,
+    435,
+    49,
+    12
+   ],
+   "line": 19
+  },
+  {
+   "text": "Normal",
+   "box": [
+    1496,
+    481,
+    51,
+    12
+   ],
+   "line": 20
+  },
+  {
+   "text": "HEALTH",
+   "box": [
+    1451,
+    527,
+    48,
+    16
+   ],
+   "line": 21
+  },
+  {
+   "text": "CURRENT",
+   "box": [
+    1451,
+    589,
+    60,
+    16
+   ],
+   "line": 22
+  },
+  {
+   "text": "STATUS",
+   "box": [
+    1516,
+    589,
+    51,
+    16
+   ],
+   "line": 22
+  },
+  {
+   "text": "OUT",
+   "box": [
+    1451,
+    611,
+    35,
+    22
+   ],
+   "line": 23
+  },
+  {
+   "text": "DURATION",
+   "box": [
+    1451,
+    651,
+    67,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "2",
+   "box": [
+    1451,
+    673,
+    10,
+    22
+   ],
+   "line": 25
+  },
+  {
+   "text": "-",
+   "box": [
+    1467,
+    683,
+    7,
+    3
+   ],
+   "line": 25
+  },
+  {
+   "text": "a",
+   "box": [
+    1480,
+    673,
+    10,
+    22
+   ],
+   "line": 25
+  },
+  {
+   "text": "WEEKS",
+   "box": [
+    1495,
+    673,
+    61,
+    22
+   ],
+   "line": 25
+  },
+  {
+   "text": "INJURY",
+   "box": [
+    1451,
+    713,
+    44,
+    16
+   ],
+   "line": 26
+  },
+  {
+   "text": "DISLOCATED",
+   "box": [
+    1451,
+    735,
+    107,
+    22
+   ],
+   "line": 27
+  },
+  {
+   "text": "ELBOW",
+   "box": [
+    1564,
+    735,
+    61,
+    22
+   ],
+   "line": 27
+  },
+  {
+   "text": "Borderline",
+   "box": [
+    1640,
+    435,
+    74,
+    12
+   ],
+   "line": 28
+  },
+  {
+   "text": "Starter",
+   "box": [
+    1719,
+    435,
+    55,
+    12
+   ],
+   "line": 28
+  },
+  {
+   "text": "SORT",
+   "box": [
+    277,
+    1043,
+    34,
+    16
+   ],
+   "line": 29
+  }
+ ],
+ "png": "injury_list.png"
+}

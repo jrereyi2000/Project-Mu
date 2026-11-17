@@ -1,0 +1,344 @@
+{
+ "source": "data/pilot_runs/2026-11-10_024158_sim-season/steps/0115_UNKNOWN.json",
+ "note": "OCR: the saved look copied from data/pilot_runs (builder-39, 2026-11-17).",
+ "size": null,
+ "lines": [
+  "z",
+  "GAMEDAY",
+  "WEEKLY",
+  "MANAGE ROSIER",
+  "COACHCENTRAI",
+  "64/85",
+  "GAMEDAY",
+  "WEEK U",
+  "Bank of America Stadium@",
+  "Partly Cloudy",
+  "S [C] D.CANALES",
+  "CAROLINA",
+  "NEW ORLEANS",
+  "Simulating 2026 Regular Season Week 14",
+  "ADVANCING TO NEXT WEEK"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    84,
+    123,
+    13,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    120,
+    89,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    258,
+    119,
+    63,
+    22
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    404,
+    120,
+    69,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "ROSIER",
+   "box": [
+    479,
+    119,
+    62,
+    22
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACHCENTRAI",
+   "box": [
+    588,
+    120,
+    133,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "64/85",
+   "box": [
+    1507,
+    119,
+    52,
+    24
+   ],
+   "line": 5
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    893,
+    218,
+    89,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    949,
+    337,
+    52,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "U",
+   "box": [
+    1006,
+    337,
+    18,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "Bank",
+   "box": [
+    873,
+    766,
+    45,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "of",
+   "box": [
+    925,
+    766,
+    19,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "America",
+   "box": [
+    951,
+    766,
+    78,
+    15
+   ],
+   "line": 8
+  },
+  {
+   "text": "Stadium@",
+   "box": [
+    1037,
+    766,
+    96,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "Partly",
+   "box": [
+    958,
+    829,
+    55,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "Cloudy",
+   "box": [
+    1020,
+    829,
+    65,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "S",
+   "box": [
+    1665,
+    122,
+    18,
+    17
+   ],
+   "line": 10
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1702,
+    119,
+    18,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "D.CANALES",
+   "box": [
+    1731,
+    122,
+    83,
+    17
+   ],
+   "line": 10
+  },
+  {
+   "text": "CAROLINA",
+   "box": [
+    1753,
+    772,
+    79,
+    22
+   ],
+   "line": 11
+  },
+  {
+   "text": "NEW",
+   "box": [
+    174,
+    772,
+    37,
+    22
+   ],
+   "line": 12
+  },
+  {
+   "text": "ORLEANS",
+   "box": [
+    216,
+    772,
+    72,
+    22
+   ],
+   "line": 12
+  },
+  {
+   "text": "Simulating",
+   "box": [
+    200,
+    1044,
+    117,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "2026",
+   "box": [
+    326,
+    1044,
+    53,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "Regular",
+   "box": [
+    388,
+    1044,
+    86,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "Season",
+   "box": [
+    480,
+    1044,
+    80,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "Week",
+   "box": [
+    568,
+    1044,
+    62,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "14",
+   "box": [
+    636,
+    1044,
+    20,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "ADVANCING",
+   "box": [
+    199,
+    1071,
+    187,
+    43
+   ],
+   "line": 14
+  },
+  {
+   "text": "TO",
+   "box": [
+    396,
+    1071,
+    40,
+    43
+   ],
+   "line": 14
+  },
+  {
+   "text": "NEXT",
+   "box": [
+    448,
+    1072,
+    78,
+    42
+   ],
+   "line": 14
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    535,
+    1072,
+    92,
+    42
+   ],
+   "line": 14
+  }
+ ]
+}

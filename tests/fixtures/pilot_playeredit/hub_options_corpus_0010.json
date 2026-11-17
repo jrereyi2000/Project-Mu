@@ -1,0 +1,637 @@
+{
+ "source": "data/pilot_runs/2026-11-10_130335_advance/steps/0010_HUB_OTHER.json",
+ "note": "OCR: the saved look copied from data/pilot_runs (builder-39, 2026-11-17). Recorded as HUB_OTHER; it is the OPTIONS page, so it is the second measured HUB_OPTIONS frame.",
+ "size": null,
+ "lines": [
+  "LIVEEVENT",
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "c",
+  "Menu",
+  "USERSETTINGS",
+  "LEAGUE SETTINGS",
+  "GAMEOPTIONS",
+  "XPRATESLIDERS",
+  "GAMEPLAY SLIDERS",
+  "USER TEAMS",
+  "DEMAND RELEASE",
+  "RETIRE",
+  "News Center",
+  "BREAKING NEWS!",
+  "BACK",
+  "e Maye will remain the Patriots' quarterback after the two sides agree on a new deal",
+  "6 [C] D. CANALES",
+  "LVL",
+  "FREE AGENT FRENZY",
+  "IO HRS",
+  "ADVANCE HOUR",
+  "REMAINING",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "LIVEEVENT",
+   "box": [
+    134,
+    25,
+    85,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    259,
+    25,
+    76,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    373,
+    25,
+    61,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "HUB",
+   "box": [
+    438,
+    25,
+    31,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    512,
+    25,
+    67,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    583,
+    25,
+    60,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "COACH",
+   "box": [
+    687,
+    25,
+    52,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    744,
+    25,
+    70,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    854,
+    25,
+    58,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    942,
+    26,
+    79,
+    20
+   ],
+   "line": 6
+  },
+  {
+   "text": "c",
+   "box": [
+    1055,
+    29,
+    14,
+    15
+   ],
+   "line": 7
+  },
+  {
+   "text": "Menu",
+   "box": [
+    39,
+    164,
+    45,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "USERSETTINGS",
+   "box": [
+    54,
+    255,
+    136,
+    20
+   ],
+   "line": 9
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    43,
+    317,
+    58,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "SETTINGS",
+   "box": [
+    105,
+    317,
+    77,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "GAMEOPTIONS",
+   "box": [
+    43,
+    369,
+    117,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "XPRATESLIDERS",
+   "box": [
+    42,
+    421,
+    130,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "GAMEPLAY",
+   "box": [
+    43,
+    473,
+    84,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "SLIDERS",
+   "box": [
+    131,
+    473,
+    62,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "USER",
+   "box": [
+    43,
+    525,
+    39,
+    21
+   ],
+   "line": 14
+  },
+  {
+   "text": "TEAMS",
+   "box": [
+    86,
+    525,
+    55,
+    21
+   ],
+   "line": 14
+  },
+  {
+   "text": "DEMAND",
+   "box": [
+    43,
+    577,
+    66,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "RELEASE",
+   "box": [
+    114,
+    577,
+    65,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "RETIRE",
+   "box": [
+    43,
+    629,
+    53,
+    21
+   ],
+   "line": 16
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 17
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 17
+  },
+  {
+   "text": "BREAKING",
+   "box": [
+    381,
+    968,
+    131,
+    31
+   ],
+   "line": 18
+  },
+  {
+   "text": "NEWS!",
+   "box": [
+    519,
+    968,
+    89,
+    31
+   ],
+   "line": 18
+  },
+  {
+   "text": "BACK",
+   "box": [
+    387,
+    1043,
+    32,
+    16
+   ],
+   "line": 19
+  },
+  {
+   "text": "e",
+   "box": [
+    710,
+    980,
+    10,
+    11
+   ],
+   "line": 20
+  },
+  {
+   "text": "Maye",
+   "box": [
+    726,
+    976,
+    47,
+    19
+   ],
+   "line": 20
+  },
+  {
+   "text": "will",
+   "box": [
+    778,
+    976,
+    27,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "remain",
+   "box": [
+    812,
+    976,
+    60,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "the",
+   "box": [
+    879,
+    976,
+    29,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "Patriots'",
+   "box": [
+    914,
+    976,
+    76,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "quarterback",
+   "box": [
+    997,
+    976,
+    112,
+    19
+   ],
+   "line": 20
+  },
+  {
+   "text": "after",
+   "box": [
+    1115,
+    976,
+    44,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "the",
+   "box": [
+    1166,
+    976,
+    29,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "two",
+   "box": [
+    1201,
+    977,
+    34,
+    14
+   ],
+   "line": 20
+  },
+  {
+   "text": "sides",
+   "box": [
+    1242,
+    976,
+    46,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "agree",
+   "box": [
+    1294,
+    980,
+    52,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "on",
+   "box": [
+    1352,
+    980,
+    21,
+    11
+   ],
+   "line": 20
+  },
+  {
+   "text": "a",
+   "box": [
+    1380,
+    980,
+    9,
+    11
+   ],
+   "line": 20
+  },
+  {
+   "text": "new",
+   "box": [
+    1396,
+    980,
+    37,
+    11
+   ],
+   "line": 20
+  },
+  {
+   "text": "deal",
+   "box": [
+    1439,
+    976,
+    36,
+    15
+   ],
+   "line": 20
+  },
+  {
+   "text": "6",
+   "box": [
+    1579,
+    28,
+    18,
+    16
+   ],
+   "line": 21
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 21
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 21
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 21
+  },
+  {
+   "text": "LVL",
+   "box": [
+    1545,
+    28,
+    24,
+    7
+   ],
+   "line": 22
+  },
+  {
+   "text": "FREE",
+   "box": [
+    1571,
+    957,
+    45,
+    26
+   ],
+   "line": 23
+  },
+  {
+   "text": "AGENT",
+   "box": [
+    1620,
+    957,
+    66,
+    26
+   ],
+   "line": 23
+  },
+  {
+   "text": "FRENZY",
+   "box": [
+    1692,
+    957,
+    75,
+    26
+   ],
+   "line": 23
+  },
+  {
+   "text": "IO",
+   "box": [
+    1832,
+    957,
+    21,
+    26
+   ],
+   "line": 24
+  },
+  {
+   "text": "HRS",
+   "box": [
+    1859,
+    957,
+    39,
+    26
+   ],
+   "line": 24
+  },
+  {
+   "text": "ADVANCE",
+   "box": [
+    1570,
+    991,
+    57,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "HOUR",
+   "box": [
+    1631,
+    991,
+    35,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "REMAINING",
+   "box": [
+    1833,
+    991,
+    69,
+    16
+   ],
+   "line": 26
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 27
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 27
+  }
+ ]
+}

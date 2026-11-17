@@ -1,0 +1,325 @@
+{
+ "source": "data/facescan/cohorts/buf_12/in_game/_nav/0024.png",
+ "note": "OCR: Windows OCR of the saved frame (builder-39, 2026-11-17).",
+ "size": [
+  1920,
+  1080
+ ],
+ "lines": [
+  "z",
+  "PLAYERINFO",
+  "FIRST NAME",
+  "LAST NAME",
+  "POSITION",
+  "JERSEY #",
+  "HANDEDNESS",
+  "COLLEGE",
+  "AGE",
+  "PERSONA",
+  "BACK",
+  "RATINGS",
+  "CONTRACT",
+  "DERRICK",
+  "BROWN",
+  "RIGHT",
+  "AUBURN",
+  "APPAREL",
+  "28/40",
+  "APPEARANCE",
+  "63/65",
+  "4 [C] D. CANALES",
+  "35"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    72,
+    28,
+    12,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "PLAYERINFO",
+   "box": [
+    119,
+    25,
+    108,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "FIRST",
+   "box": [
+    142,
+    217,
+    49,
+    20
+   ],
+   "line": 2
+  },
+  {
+   "text": "NAME",
+   "box": [
+    196,
+    217,
+    50,
+    20
+   ],
+   "line": 2
+  },
+  {
+   "text": "LAST",
+   "box": [
+    142,
+    272,
+    38,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "NAME",
+   "box": [
+    185,
+    272,
+    45,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "POSITION",
+   "box": [
+    142,
+    328,
+    72,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "JERSEY",
+   "box": [
+    142,
+    384,
+    55,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "#",
+   "box": [
+    201,
+    384,
+    14,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "HANDEDNESS",
+   "box": [
+    142,
+    440,
+    103,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "COLLEGE",
+   "box": [
+    142,
+    496,
+    66,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "AGE",
+   "box": [
+    141,
+    552,
+    31,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "PERSONA",
+   "box": [
+    261,
+    24,
+    71,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "BACK",
+   "box": [
+    315,
+    1043,
+    32,
+    16
+   ],
+   "line": 10
+  },
+  {
+   "text": "RATINGS",
+   "box": [
+    371,
+    24,
+    68,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "CONTRACT",
+   "box": [
+    478,
+    24,
+    85,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "DERRICK",
+   "box": [
+    497,
+    217,
+    74,
+    20
+   ],
+   "line": 13
+  },
+  {
+   "text": "BROWN",
+   "box": [
+    505,
+    272,
+    57,
+    21
+   ],
+   "line": 14
+  },
+  {
+   "text": "RIGHT",
+   "box": [
+    510,
+    440,
+    46,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "AUBURN",
+   "box": [
+    501,
+    496,
+    64,
+    21
+   ],
+   "line": 16
+  },
+  {
+   "text": "APPAREL",
+   "box": [
+    601,
+    24,
+    68,
+    21
+   ],
+   "line": 17
+  },
+  {
+   "text": "28/40",
+   "box": [
+    587,
+    551,
+    52,
+    24
+   ],
+   "line": 18
+  },
+  {
+   "text": "APPEARANCE",
+   "box": [
+    708,
+    24,
+    103,
+    21
+   ],
+   "line": 19
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1428,
+    24,
+    50,
+    24
+   ],
+   "line": 20
+  },
+  {
+   "text": "4",
+   "box": [
+    1578,
+    28,
+    19,
+    16
+   ],
+   "line": 21
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 21
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 21
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 21
+  },
+  {
+   "text": "35",
+   "box": [
+    1210,
+    344,
+    153,
+    125
+   ],
+   "line": 22
+  }
+ ]
+}

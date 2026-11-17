@@ -1,0 +1,583 @@
+"""builder-39 (2026-11-17): the guarded EDIT PLAYER / USER TEAMS route (Tier T's acceptance surface).
+
+Offline only. Every frame is a saved capture copied into `tests/fixtures/pilot_playeredit/`
+(README there names each one); no PC, no database, no save write.
+
+The brief (M-1871 §2, from tier-t-live-3's M-1866/M-1868 and builder-37's M-1865 leftovers):
+
+* **`HUB_OPTIONS → USER_TEAMS`** — catalogue the 32-user list and its `ACTIONS` menu, with
+  **exactly one** allowed confirm (`SWITCH TO THIS CHARACTER`). Autopilot, league owner, cap
+  penalties, commissioner and morale are live league state changes and must be **refused**.
+* **`ROSTER_LIST → PLAYER_CARD → PLAYER_EDIT → APPEARANCE → HEAD`** — the 3D head Tier T was
+  missing. Nothing on those screens is confirmable: no field edit, no SAVE, no TRIM.
+* **`DONE EDITING`** — its default is `SAVE CHANGES`. The route must move to `DISCARD CHANGES`,
+  read the border back, and only then press; an unreadable read is a stop, not a guess.
+* two OCR anchors from M-1865: the hub's `MANAGE ROSIER` tab row and the `PROFILE UNAVAILABLE`
+  boot frame (which is a load, **not** the title — see `EA_PROFILE_LOAD`).
+
+The tests come in that order, and every one of them is red on the parent catalog: on the parent
+these frames classify `UNKNOWN`, so no screen name, no allow-list and no Discard rule exist.
+"""
+import copy
+import json
+from pathlib import Path
+
+import pipeline.notify
+import pytest
+
+from tools.madden_pilot import jobs, step_advance
+from tools.madden_pilot.navigate import TAP_HOLD_S, Forbidden, Pilot, Stuck, Unknown
+from tools.madden_pilot.screens import (UNKNOWN, Frame, border_highlight, classify, load_catalog,
+                                        unknown_signature)
+
+CAT = load_catalog()
+FIXTURES = Path(__file__).with_name("fixtures") / "pilot_playeredit"
+CORPUS = Path(__file__).resolve().parents[1] / "data" / "pilot_runs"
+# This batch's live captures (git-ignored, like the whole corpus) are the frames these entries were
+# measured on, so the "no saved look is claimed" replay skips them and runs over the history.
+LIVE_PREFIX = "2026-11-17_playeredit"
+
+ROUTE_SCREENS = ("HUB_OPTIONS", "HUB_ROSTER", "USER_TEAMS", "USER_TEAM_ACTIONS", "INJURY_LIST",
+                 "PLAYER_CARD", "PLAYER_EDIT", "PLAYER_EDIT_APPEARANCE", "PLAYER_EDIT_EXIT")
+USER_ACTIONS = ("SWITCH TO THIS CHARACTER", "TOGGLE AUTOPILOT", "MAKE LEAGUE OWNER",
+                "CLEAR CAP PENALTIES", "MAKE COMMISSIONER", "RAISE MORALE TO 50")
+
+
+def fixture_frame(name):
+    """A saved look as `screens.Frame`: its own words, lines, size and (when kept) its own PNG."""
+    doc = json.loads((FIXTURES / f"{name}.json").read_text())
+    png = str(FIXTURES / doc["png"]) if doc.get("png") else None
+    return Frame(png, doc.get("words") or [], doc.get("lines") or [], doc.get("size"))
+
+
+def words_frame(lines, png=None):
+    words = []
+    for i, line in enumerate(lines):
+        for j, word in enumerate(str(line).split()):
+            words.append({"text": word, "box": [100 + 120 * j, 40 * i, 100, 30], "line": i})
+    return Frame(png, words)
+
+
+class _FrameDriver:
+    """Shows a frame sequence and records every key. No PC, no window.
+
+    `frames` is a list; the last one repeats. That is how the Discard rule is proved: the dialog
+    arrives on the default (`SAVE CHANGES`), the pilot's one arrow is followed by the *moved*
+    frame (`DISCARD CHANGES`), and only then may Space go in.
+    """
+
+    def __init__(self, frames):
+        self.frames = list(frames)
+        self.keys, self.looks = [], 0
+
+    def call(self, cmd):
+        if cmd[0] == "look":
+            self.looks += 1
+            frame = self.frames[min(len(self.frames) - 1, self.looks - 1)]
+            return {"ok": True, "words": frame.words, "lines": frame.lines,
+                    "size": frame.size, "png": frame.png}
+        if cmd[0] == "key":
+            self.keys.append((cmd[cmd.index("--name") + 1], float(cmd[cmd.index("--hold") + 1])))
+            return {"ok": True}
+        return {"ok": False, "error": f"unknown command {cmd[0]}"}
+
+    @property
+    def presses(self):
+        return [name for name, _ in self.keys]
+
+
+@pytest.fixture(autouse=True)
+def no_real_notice(monkeypatch):
+    sent = []
+    monkeypatch.setattr(pipeline.notify, "notify", lambda msg, **kw: sent.append((msg, kw)) or True)
+    return sent
+
+
+def _pilot(tmp_path, frames, **kwargs):
+    driver = _FrameDriver(frames if isinstance(frames, list) else [frames])
+    pilot = Pilot(CAT, tmp_path / "run", driver=driver, sleep=lambda s: None,
+                  clock=lambda: 0.0, **kwargs)
+    return pilot, driver
+
+
+# --------------------------------------------------------------- the screens classify
+CLASSIFIED = [
+    ("hub_options_user_settings", "HUB_OPTIONS"),
+    ("hub_options_live", "HUB_OPTIONS"),
+    ("hub_roster", "HUB_ROSTER"),
+    ("injury_list", "INJURY_LIST"),
+    ("user_teams_live", "USER_TEAMS"),
+    ("hub_options_user_teams", "HUB_OPTIONS"),
+    ("user_teams", "USER_TEAMS"),
+    ("user_team_actions", "USER_TEAM_ACTIONS"),
+    ("player_card_edit_selected", "PLAYER_CARD"),
+    ("player_card_release_hover", "PLAYER_CARD"),
+    ("player_edit_info", "PLAYER_EDIT"),
+    ("player_edit_appearance_head", "PLAYER_EDIT_APPEARANCE"),
+    ("player_edit_exit_default", "PLAYER_EDIT_EXIT"),
+    ("player_edit_exit_discard", "PLAYER_EDIT_EXIT"),
+]
+
+
+@pytest.mark.parametrize("fixture,screen", CLASSIFIED)
+def test_each_route_screen_classifies_on_its_own_saved_frame(fixture, screen):
+    """Red on the parent: every one of these frames classified UNKNOWN (none of the names existed)."""
+    assert screen in CAT["screens"], f"{screen} is not catalogued"
+    assert classify(fixture_frame(fixture), CAT) == screen
+
+
+def test_the_options_page_is_not_swallowed_by_the_hub_or_by_weekly():
+    """HUB_OPTIONS is listed before HUB_OTHER and HUB_WEEKLY, so the OPTIONS tab is reachable.
+
+    Both frames carry the tab row (`MANAGE ROSTER`, which HUB_WEEKLY anchors on through
+    `*ROS*ER*`) and the GAMEDAY word, so only the catalog ORDER keeps them on their own page."""
+    order = list(CAT["screens"])
+    assert order.index("HUB_OPTIONS") < order.index("HUB_OTHER") < order.index("HUB_WEEKLY")
+    assert classify(fixture_frame("hub_options_user_teams"), CAT) == "HUB_OPTIONS"
+
+
+def test_the_actions_menu_is_listed_before_the_user_list_it_draws_over():
+    """The ACTIONS modal leaves `LEGACY SCORE` and `SALARY CAP PEN` readable behind it."""
+    order = list(CAT["screens"])
+    assert order.index("USER_TEAM_ACTIONS") < order.index("USER_TEAMS")
+    frame = fixture_frame("user_team_actions")
+    assert frame.has("LEGACY SCORE") and frame.has("SALARY CAP PEN")
+    assert classify(frame, CAT) == "USER_TEAM_ACTIONS"
+
+
+def test_the_edit_dialog_is_listed_before_the_edit_screens_it_draws_over():
+    order = list(CAT["screens"])
+    assert order.index("PLAYER_EDIT_EXIT") < order.index("PLAYER_EDIT_APPEARANCE")
+    assert order.index("PLAYER_EDIT_EXIT") < order.index("PLAYER_EDIT")
+
+
+# ------------------------------------------------------- USER TEAMS: one allowed confirm
+def test_the_actions_menu_allows_exactly_one_confirm():
+    """`SWITCH TO THIS CHARACTER` and nothing else — the allow-list IS the guard."""
+    assert CAT["screens"]["USER_TEAM_ACTIONS"]["confirm_ok"] == ["SWITCH TO THIS CHARACTER"]
+
+
+@pytest.mark.parametrize("action", [a for a in USER_ACTIONS if a != "SWITCH TO THIS CHARACTER"])
+def test_each_live_state_change_is_forbidden(tmp_path, action):
+    """Autopilot / league owner / cap penalties / commissioner / morale: refused, never pressed.
+
+    Red on the parent: the screen did not exist, so there was no allow-list to refuse with."""
+    pilot, driver = _pilot(tmp_path, fixture_frame("user_team_actions"))
+    pilot.look()
+    with pytest.raises(Forbidden):
+        pilot.confirm_on("USER_TEAM_ACTIONS", action)
+    assert driver.keys == [], driver.keys
+
+
+def test_switching_characters_is_the_one_press_the_menu_allows(tmp_path):
+    """The allowed confirm really does press, once, with the border read on it first."""
+    pilot, driver = _pilot(tmp_path, fixture_frame("user_team_actions"))
+    pilot.look()
+    pilot.confirm_on("USER_TEAM_ACTIONS", "SWITCH TO THIS CHARACTER")
+    assert driver.keys == [("space", TAP_HOLD_S)], driver.keys
+
+
+def test_a_fuzzy_action_label_is_still_refused(tmp_path):
+    """The pattern match cannot be widened by a near miss (`SWITCH TO THIS CHARACTERS`)."""
+    pilot, driver = _pilot(tmp_path, fixture_frame("user_team_actions"))
+    pilot.look()
+    with pytest.raises(Forbidden):
+        pilot.confirm_on("USER_TEAM_ACTIONS", "MAKE LEAGUE OWNER SWITCH TO THIS CHARACTER")
+    assert driver.keys == []
+
+
+def test_the_menu_carries_no_exit_that_presses_a_change(tmp_path):
+    """No route edge leaves the ACTIONS menu by confirming anything: switching ends the route."""
+    spec = CAT["screens"]["USER_TEAM_ACTIONS"]
+    steps = [step for edge in spec["exits"].values() for step in edge]
+    assert steps == [["back", 1]], steps
+
+
+def test_space_on_the_user_list_only_opens_the_row_it_names(tmp_path):
+    """`USER_TEAMS` confirms the row the caller names (like CURRENT FRANCHISES' tile), never
+    another row: the border must be read on that exact label first."""
+    pilot, driver = _pilot(tmp_path, fixture_frame("user_teams"))
+    pilot.look()
+    assert pilot.highlighted(labels=["A. Reid", "J. Harbaugh"]) == "A. Reid"
+    pilot.confirm_on("USER_TEAMS", "A. Reid")
+    assert driver.presses == ["space"]
+    assert CAT["screens"]["USER_TEAMS"]["forbidden_keys"] == ["e", "q"]
+
+
+def test_the_user_list_refuses_a_press_when_the_border_is_on_another_row(tmp_path):
+    """`confirm_ok` is a wildcard here, so the border read is what stops a wrong press."""
+    pilot, driver = _pilot(tmp_path, fixture_frame("user_teams"))
+    pilot.look()
+    with pytest.raises(Stuck):
+        pilot.confirm_on("USER_TEAMS", "J. Brady")
+    assert driver.keys == [], driver.keys
+
+
+def test_new_character_is_a_forbidden_key_on_the_user_list(tmp_path):
+    """E creates a character (`E NEW CHARACTER` in the footer): never pressed."""
+    pilot, driver = _pilot(tmp_path, fixture_frame("user_teams"))
+    pilot.look()
+    with pytest.raises(Forbidden):
+        pilot.press("e")
+    assert driver.keys == []
+
+
+# ------------------------------------------------ EDIT PLAYER: nothing is confirmable
+@pytest.mark.parametrize("fixture,screen", [("player_edit_info", "PLAYER_EDIT"),
+                                            ("player_edit_appearance_head", "PLAYER_EDIT_APPEARANCE")])
+@pytest.mark.parametrize("label", ["SAVE CHANGES", "FIRST NAME", "HEAD", "PHYSIQUE", "SELECT",
+                                   "TRIM", "CONTINUE"])
+def test_nothing_on_the_edit_screens_can_be_confirmed(tmp_path, fixture, screen, label):
+    """Every field, SAVE, TRIM and the head chooser are refused: `never_select` and an empty list."""
+    pilot, driver = _pilot(tmp_path, fixture_frame(fixture))
+    pilot.look()
+    with pytest.raises(Forbidden):
+        pilot.confirm_on(screen, label)
+    assert driver.keys == [], driver.keys
+
+
+def test_the_edit_screens_are_never_select_so_no_policy_can_lift_it():
+    for screen in ("PLAYER_EDIT", "PLAYER_EDIT_APPEARANCE"):
+        spec = CAT["screens"][screen]
+        assert spec["never_select"] is True and spec["confirm_ok"] == []
+    pilot_catalog = copy.deepcopy(CAT)
+    driver = _FrameDriver([fixture_frame("player_edit_info")])
+    pilot = Pilot(pilot_catalog, Path("/tmp") / "mu-b39-policy-run", driver=driver,
+                  sleep=lambda s: None, clock=lambda: 0.0,
+                  policy={"PLAYER_EDIT": ["SAVE CHANGES"]})
+    pilot.look()
+    assert pilot.confirm_ok("PLAYER_EDIT") == []
+    with pytest.raises(Forbidden):
+        pilot.confirm_on("PLAYER_EDIT", "SAVE CHANGES")
+    assert driver.keys == []
+
+
+def test_the_player_card_never_confirms_a_roster_change(tmp_path):
+    """RELEASE / TRADE AWAY / ADD TO TRADE BLOCK are live roster writes and are not confirmable."""
+    assert CAT["screens"]["PLAYER_CARD"]["confirm_ok"] == ["EDIT PLAYER"]
+    for label in ("RELEASE", "TRADE AWAY", "ADD TO TRADE BLOCK", "REMOVE AS CAPTAIN"):
+        pilot, driver = _pilot(tmp_path, fixture_frame("player_card_release_hover"))
+        pilot.look()
+        with pytest.raises(Forbidden):
+            pilot.confirm_on("PLAYER_CARD", label)
+        assert driver.keys == [], driver.keys
+
+
+def test_the_player_card_needs_the_border_on_edit_player_before_space(tmp_path):
+    """The 0028 frame's only bright rail row is the GOALS icon, so EDIT PLAYER is not confirmed."""
+    pilot, driver = _pilot(tmp_path, fixture_frame("player_card_release_hover"))
+    pilot.look()
+    with pytest.raises(Stuck):
+        pilot.confirm_on("PLAYER_CARD", "EDIT PLAYER")
+    assert driver.keys == []
+    pilot, driver = _pilot(tmp_path, fixture_frame("player_card_edit_selected"))
+    pilot.look()
+    pilot.confirm_on("PLAYER_CARD", "EDIT PLAYER")
+    assert driver.presses == ["space"]
+
+
+# ---------------------------------------------------------- DONE EDITING: discard, verified
+def test_the_exit_dialog_defaults_to_save_and_save_is_never_confirmable(tmp_path):
+    """The measured default is SAVE CHANGES (`0026.md`'s own border) and Space may not take it."""
+    frame = fixture_frame("player_edit_exit_default")
+    assert border_highlight(frame, CAT["screens"]["PLAYER_EDIT_EXIT"]["options"]) == "SAVE CHANGES"
+    pilot, driver = _pilot(tmp_path, frame)
+    pilot.look()
+    with pytest.raises(Forbidden):
+        pilot.confirm_on("PLAYER_EDIT_EXIT", "SAVE CHANGES")
+    assert driver.keys == []
+
+
+def test_the_route_moves_to_discard_and_only_then_presses(tmp_path):
+    """The whole rule in one run: default frame, one arrow, the moved frame, then Space.
+
+    Red on the parent: the dialog was UNKNOWN, so there was no discard route at all."""
+    frames = [fixture_frame("player_edit_exit_default"), fixture_frame("player_edit_exit_discard")]
+    pilot, driver = _pilot(tmp_path, frames)
+    pilot.look()
+    pilot.discard_changes()
+    assert driver.keys == [("down", TAP_HOLD_S), ("space", TAP_HOLD_S)], driver.keys
+    assert driver.looks >= 2      # the default frame, then the moved one
+
+
+def test_the_route_never_presses_space_on_the_default_frame(tmp_path):
+    """A driver that keeps showing SAVE CHANGES: the arrow moves, Space never lands on SAVE."""
+    pilot, driver = _pilot(tmp_path, fixture_frame("player_edit_exit_default"))
+    pilot.look()
+    with pytest.raises(Stuck):
+        pilot.discard_changes(limit=2)
+    assert "space" not in driver.presses, driver.keys
+    assert driver.presses and set(driver.presses) == {"down"}
+
+
+def test_an_unreadable_selection_is_a_stop_not_a_guess(tmp_path):
+    """No PNG (the reader can read nothing): no arrow, no Space, a stop naming the dialog.
+
+    This is the case that must never fall back to "the default is probably fine": the default is
+    SAVE CHANGES."""
+    doc = json.loads((FIXTURES / "player_edit_exit_default.json").read_text())
+    frame = Frame(None, doc["words"], doc["lines"], doc["size"])
+    pilot, driver = _pilot(tmp_path, frame)
+    pilot.look()
+    with pytest.raises(Stuck):
+        pilot.discard_changes()
+    assert driver.keys == [], driver.keys
+
+
+def test_the_dialog_route_is_the_catalogued_exit_to_the_card():
+    """`goto PLAYER_CARD` from the dialog runs the discard step, not a bare Back."""
+    steps = CAT["screens"]["PLAYER_EDIT_EXIT"]["exits"]["PLAYER_CARD"]
+    assert steps == [["discard", 1]]
+
+
+# ---------------------------------------------------------------- the tab route to OPTIONS
+def test_the_options_page_is_a_hub_for_the_load_and_step_engines():
+    """A load that lands on the OPTIONS tab is still a hub (it is one of the tab row's pages).
+
+    Red on the parent in a different way: the name did not exist, and an uncatalogued page is what
+    made `quit`/`boot-game` wait out their budgets (M-1790's class)."""
+    assert "HUB_OPTIONS" in jobs.HUBS
+    assert "HUB_OPTIONS" in step_advance.HUB_SCREENS
+
+
+def test_user_teams_is_one_hop_from_the_options_page_and_its_only_confirm():
+    """USER TEAMS is highlighted by position and confirmed by name; nothing else on the page is."""
+    assert CAT["screens"]["HUB_OPTIONS"]["confirm_ok"] == ["USER TEAMS"]
+    steps = CAT["screens"]["HUB_OPTIONS"]["exits"]["USER_TEAMS"]
+    assert steps == [["highlight", "USER TEAMS"], ["confirm", "USER TEAMS"]]
+
+
+def test_the_options_page_confirms_user_teams_off_the_moved_frame(tmp_path):
+    frames = [fixture_frame("hub_options_user_settings"), fixture_frame("hub_options_user_teams")]
+    pilot, driver = _pilot(tmp_path, frames)
+    pilot.look()
+    assert pilot.highlighted() == "USER SETTINGS"
+    pilot.highlight("USER TEAMS")
+    pilot.confirm_on("HUB_OPTIONS", "USER TEAMS")
+    assert driver.presses == ["down", "space"], driver.keys
+
+
+def test_the_route_from_the_user_list_back_is_backspace_not_a_switch():
+    assert CAT["screens"]["USER_TEAMS"]["exits"] == {"HUB_OPTIONS": [["back", 1]]}
+    assert CAT["screens"]["PLAYER_EDIT"]["exits"] == {"PLAYER_EDIT_EXIT": [["back", 1]]}
+    assert CAT["screens"]["PLAYER_CARD"]["exits"]["INJURY_LIST"] == [["back", 1]]
+    assert CAT["screens"]["PLAYER_EDIT_APPEARANCE"]["exits"] == {"PLAYER_EDIT_EXIT": [["back", 1]]}
+
+
+# --------------------------------------------------- the two OCR anchors left by M-1865
+def test_a_hub_whose_tab_row_reads_manage_rosier_is_a_hub():
+    """`2026-11-10_024158_sim-season/steps/0115`: the tab row OCR'd MANAGE ROSIER, so the hub's
+    own anchor missed and the run read UNKNOWN. Red on the parent: UNKNOWN."""
+    frame = fixture_frame("hub_manage_rosier_0115")
+    assert frame.has("MANAGE ROSIER") and not frame.has("MANAGE ROSTER")
+    assert classify(frame, CAT) == "HUB_WEEKLY"
+
+
+@pytest.mark.parametrize("reading", ["ROSTER", "MANAGE ROSTER", "MANAGEROSTER", "ROSIER",
+                                     "MANAGE ROSIER"])
+def test_the_hub_anchor_still_reads_every_measured_tab_row(reading):
+    """The wildcard widened by one measured misread, not into a general "any word with ROS"."""
+    lines = ["GAMEDAY", reading, "COACH CENTRAL", "LEAGUE", "OPTIONS", "2026. WEEK 10",
+             "@ SAINTS (4-4-0)", "BACK"]
+    assert classify(words_frame(lines), CAT) == "HUB_WEEKLY"
+
+
+def test_the_hub_anchor_does_not_become_a_general_ros_wildcard():
+    """PROSPECTS, CROSS and a bare ROS are not a tab row word: the literal ER is required."""
+    for word in ("PROSPECTS", "CROSS", "ROS", "FROST"):
+        lines = ["GAMEDAY", word, "2026. WEEK 10", "@ SAINTS (4-4-0)", "BACK"]
+        assert classify(words_frame(lines), CAT) != "HUB_WEEKLY", word
+
+
+@pytest.mark.parametrize("fixture", ["profile_load_0026", "profile_load_0025", "profile_load_0015"])
+def test_the_profile_unavailable_boot_frame_is_named_and_is_not_a_screen(fixture):
+    """`PROFILE UNAVAILABLE` alone is the MADDEN boot art with the EA profile bar: a load.
+
+    It is deliberately NOT a TITLE_SCREEN reading: the title's `confirm_needs` accepts
+    `PROFILE UNAVAILABLE`, so a title reading would let one Space be pressed on a load (the
+    audit-11 LV2 finding), and every hub carries that footer too. Red on the parent: plain
+    UNKNOWN with no signature."""
+    frame = fixture_frame(fixture)
+    assert classify(frame, CAT) == UNKNOWN
+    assert unknown_signature(frame, CAT)[0] == "EA_PROFILE_LOAD"
+    assert "load" in unknown_signature(frame, CAT)[1]["reason"]
+
+
+def test_a_hub_that_only_reads_the_profile_footer_is_not_named_the_load():
+    """`2026-11-10_122848/0017` is a hub whose anchors all failed (`HOLD TO DELEGATE` footer).
+
+    A signature that claimed it would hide a real anchor gap, so the exclusions keep it a
+    MENU_FRAGMENT."""
+    frame = fixture_frame("hub_footer_0017")
+    assert unknown_signature(frame, CAT)[0] == "MENU_FRAGMENT"
+
+
+def test_the_profile_footer_alone_never_makes_a_hub_the_load():
+    """A hub frame (tab row + footer) is a hub whatever its footer says."""
+    lines = ["GAMEDAY", "WEEKLY HUB", "MANAGE ROSTER", "LEAGUE", "OPTIONS", "2026. WEEK 10",
+             "VS BEARS (0-0-0)", "PROFILE UNAVAILABLE"]
+    frame = words_frame(lines)
+    assert classify(frame, CAT) == "HUB_WEEKLY"
+    assert unknown_signature(frame, CAT) == (None, None)
+
+
+# ------------------------------------------------------------------ the safety invariants
+def test_the_new_screens_are_menu_screens_so_they_tap():
+    """The held-press rule is the same as everywhere on a hub: a menu tap, not the in-game hold."""
+    for screen in ROUTE_SCREENS:
+        pilot, _ = _pilot(Path("/tmp") / "mu-b39-hold", fixture_frame("user_teams"))
+        assert pilot.hold_for(screen) == TAP_HOLD_S, screen
+
+
+def test_no_new_entry_can_press_a_key_by_itself():
+    """A confirm outside `confirm_on` is refused on every new screen; none is `forbidden`."""
+    for screen in ROUTE_SCREENS:
+        spec = CAT["screens"][screen]
+        assert not spec.get("forbidden"), screen
+        assert not spec.get("forbidden_confirm"), screen
+
+
+def test_the_route_walks_from_the_options_page_to_the_head_and_back_out():
+    """`plan()`: OPTIONS → USER TEAMS is one hop, and the edit screens route to the discard dialog.
+
+    The full walk is proved live; this pins the graph the walk follows."""
+    pilot, _ = _pilot(Path("/tmp") / "mu-b39-plan", fixture_frame("user_teams"))
+    assert pilot.plan("HUB_OPTIONS", "USER_TEAMS") == [
+        ("HUB_OPTIONS", "USER_TEAMS", [["highlight", "USER TEAMS"], ["confirm", "USER TEAMS"]])]
+    assert pilot.plan("PLAYER_CARD", "PLAYER_EDIT") == [
+        ("PLAYER_CARD", "PLAYER_EDIT", [["highlight", "EDIT PLAYER"], ["confirm", "EDIT PLAYER"]])]
+    assert pilot.plan("PLAYER_EDIT", "PLAYER_CARD") == [
+        ("PLAYER_EDIT", "PLAYER_EDIT_EXIT", [["back", 1]]),
+        ("PLAYER_EDIT_EXIT", "PLAYER_CARD", [["discard", 1]])]
+    assert pilot.plan("PLAYER_EDIT_APPEARANCE", "PLAYER_CARD") == [
+        ("PLAYER_EDIT_APPEARANCE", "PLAYER_EDIT_EXIT", [["back", 1]]),
+        ("PLAYER_EDIT_EXIT", "PLAYER_CARD", [["discard", 1]])]
+
+
+# ------------------------------------------- the corpus guard (skipped when runs are absent)
+@pytest.mark.skipif(not CORPUS.is_dir(), reason="data/pilot_runs is git-ignored and absent")
+def test_no_saved_look_in_the_corpus_is_claimed_by_a_new_screen():
+    """The 8,332 saved looks hold no frame of these screens, so none may classify as one.
+
+    Two exceptions are measured and intended, and both are pages the old catalog called
+    `HUB_OTHER`: `HUB_ROSTER` claims 46 saved looks (the MANAGE ROSTER page, every one of them
+    recorded as HUB_OTHER before) and `HUB_OPTIONS` claims one (`2026-11-10_130335_advance/steps/
+    0010`). No other new entry claims a single historical look, so none of them shadows an
+    existing screen. This is the whole-corpus proof."""
+    import glob
+    claimed = {}
+    for path in sorted(glob.glob(str(CORPUS / "*" / "steps" / "*.json"))):
+        run = path.split("/pilot_runs/")[1].split("/")[0]
+        if run.startswith(LIVE_PREFIX):        # this batch's own captures, which do hold them
+            continue
+        doc = json.loads(Path(path).read_text())
+        frame = Frame(doc.get("png"), doc.get("words") or [], doc.get("lines") or [],
+                      doc.get("size"))
+        screen = classify(frame, CAT)
+        if screen in ROUTE_SCREENS:
+            claimed.setdefault(screen, []).append(Path(path).parent.parent.name + "/" + Path(path).name)
+    assert set(claimed) == {"HUB_ROSTER", "HUB_OPTIONS"}, claimed
+    assert len(claimed["HUB_ROSTER"]) == 46, len(claimed["HUB_ROSTER"])
+    assert claimed["HUB_OPTIONS"] == ["2026-11-10_130335_advance/0010_HUB_OTHER.json"], claimed
+
+
+def test_the_second_measured_options_page_is_the_same_screen():
+    """A 2026-11-10 run's OPTIONS page (recorded HUB_OTHER then) is the same page as `_nav/0029`."""
+    frame = fixture_frame("hub_options_corpus_0010")
+    assert frame.has("USER SETTINGS") and frame.has("USER TEAMS")
+    assert classify(frame, CAT) == "HUB_OPTIONS"
+
+
+@pytest.mark.skipif(not CORPUS.is_dir(), reason="data/pilot_runs is git-ignored and absent")
+def test_the_corpus_replay_names_only_the_two_anchor_frames():
+    """The anchor half of the corpus proof: exactly the one `MANAGE ROSIER` hub and the three
+    `PROFILE UNAVAILABLE` load frames change class, and nothing else gains a signature.
+
+    Their counts are pinned (1 hub, 3 loads) — a widening that caught a fourth frame would have to
+    come with the frame that justified it."""
+    import glob
+    rosier, loads = [], []
+    for path in sorted(glob.glob(str(CORPUS / "*" / "steps" / "*.json"))):
+        run = path.split("/pilot_runs/")[1].split("/")[0]
+        if run.startswith(LIVE_PREFIX):
+            continue
+        doc = json.loads(Path(path).read_text())
+        frame = Frame(doc.get("png"), doc.get("words") or [], doc.get("lines") or [],
+                      doc.get("size"))
+        if frame.has("MANAGE ROSIER"):
+            rosier.append((path, classify(frame, CAT)))
+        name, _ = unknown_signature(frame, CAT)
+        if name == "EA_PROFILE_LOAD":
+            loads.append(path)
+    assert [screen for _, screen in rosier] == ["HUB_WEEKLY"], rosier
+    assert len(loads) == 3, loads
+
+
+# --------------------------------------------- the injury report is a list, not the pregame card
+def test_the_injury_report_list_is_not_the_pregame_pivot():
+    """On the parent catalog this frame read GAME_PREGAME_PIVOT, because a player list carries
+    OVR and BACK — the pivot's two anchors — and `watch-game` would have pressed SELECT on a
+    roster. Red on the parent: that is exactly what it returned."""
+    frame = fixture_frame("injury_list")
+    assert frame.has("OVR") and frame.has("BACK") and frame.has("VIEW PLAYER CARD")
+    assert classify(frame, CAT) == "INJURY_LIST"
+    assert list(CAT["screens"])[0] == "INJURY_LIST", "it must stay ahead of GAME_PREGAME_PIVOT"
+
+
+def test_the_injury_list_confirms_only_the_row_it_names(tmp_path):
+    """Space is `SELECT VIEW PLAYER CARD` on the selected row, so the row is the label to verify."""
+    assert CAT["screens"]["INJURY_LIST"]["confirm_ok"] == ["*"]
+    pilot, driver = _pilot(tmp_path, fixture_frame("injury_list"))
+    pilot.look()
+    assert pilot.highlighted(labels=["J.Coker"]) == "J.Coker"
+    pilot.confirm_on("INJURY_LIST", "J.Coker")
+    assert driver.presses == ["space"]
+    pilot, driver = _pilot(tmp_path, fixture_frame("injury_list"))
+    pilot.look()
+    with pytest.raises(Stuck):
+        pilot.confirm_on("INJURY_LIST", "Derrick Brown")      # a player who is not the selected row
+    assert driver.keys == []
+
+
+# ------------------------------------------------- the manage-roster page and its own row limits
+def test_the_manage_roster_page_is_named_and_only_the_injury_report_is_confirmable():
+    """HUB_OTHER called three pages the same thing; this one is MANAGE ROSTER (tab row MANAGEROSTER)."""
+    frame = fixture_frame("hub_roster")
+    assert frame.has("ADJUST LINEUP") and frame.has("MANAGEROSTER")
+    assert classify(frame, CAT) == "HUB_ROSTER"
+    assert CAT["screens"]["HUB_ROSTER"]["confirm_ok"] == ["INJURY REPORT"]
+    order = list(CAT["screens"])
+    assert order.index("HUB_ROSTER") < order.index("HUB_OTHER") < order.index("HUB_WEEKLY")
+
+
+def test_the_roster_row_cannot_be_a_guarded_confirm_because_its_label_does_not_ocr():
+    """The measured reason the route opens INJURY REPORT instead of ROSTER: when ROSTER is the
+    selected row its own word is not on the frame at all, so no border read can anchor on it.
+
+    `roster_row_unreadable` is the live frame captured while ROSTER was selected (the step between
+    ADJUST LINEUP and CONTRACTS); it carries no ROSTER word."""
+    doc = json.loads((FIXTURES / "hub_roster_roster_row.json").read_text())
+    frame = Frame(str(FIXTURES / doc["png"]) if doc.get("png") else None,
+                  doc.get("words") or [], doc.get("lines") or [], doc.get("size"))
+    assert not frame.has("ROSTER")
+    assert border_highlight(frame, ["ROSTER"]) is None
+    assert border_highlight(frame, CAT["screens"]["HUB_ROSTER"]["options"]) is None
+
+
+def test_walking_a_menu_to_a_row_that_never_reads_is_a_stop_with_no_space(tmp_path):
+    """`walk_to` fixes the direction and re-reads; a label that never appears sends no key but the
+    nav one, and never Space."""
+    pilot, driver = _pilot(tmp_path, fixture_frame("hub_roster"))
+    pilot.look()
+    with pytest.raises(Stuck):
+        pilot.walk_to("ROSTER", limit=3)
+    assert driver.presses and set(driver.presses) == {"down"}, driver.keys
+
+
+def test_walking_a_menu_stops_on_the_row_it_reaches(tmp_path):
+    """One press at a time, and it stops as soon as the target reads."""
+    frames = [fixture_frame("hub_roster")]
+    pilot, driver = _pilot(tmp_path, frames)
+    pilot.look()
+    pilot.walk_to("ADJUST LINEUP", limit=3)      # already selected on this frame
+    assert driver.keys == []

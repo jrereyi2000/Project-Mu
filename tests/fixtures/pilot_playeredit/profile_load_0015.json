@@ -1,0 +1,41 @@
+{
+ "source": "data/pilot_runs/2026-11-16_135843_boot-game/steps/0015_UNKNOWN.json",
+ "note": "OCR: the saved look copied from data/pilot_runs (builder-39, 2026-11-17).",
+ "size": null,
+ "lines": [
+  "SELECT HELP",
+  "PROFILEUNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "SELECT",
+   "box": [
+    110,
+    1025,
+    45,
+    15
+   ],
+   "line": 0
+  },
+  {
+   "text": "HELP",
+   "box": [
+    216,
+    1025,
+    30,
+    15
+   ],
+   "line": 0
+  },
+  {
+   "text": "PROFILEUNAVAILABLE",
+   "box": [
+    1534,
+    1026,
+    151,
+    15
+   ],
+   "line": 1
+  }
+ ]
+}

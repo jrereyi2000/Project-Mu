@@ -1,0 +1,484 @@
+{
+ "source": "data/facescan/cohorts/buf_12/in_game/_nav/0032.png",
+ "note": "OCR: Windows OCR of the saved frame (builder-39, 2026-11-17).",
+ "size": [
+  1920,
+  1080
+ ],
+ "lines": [
+  "LEGACY SCORE: 12660",
+  "AUTO",
+  "READY",
+  "ACTIONS",
+  "Select an action:",
+  "POS",
+  "TEAM NAME",
+  "v LEGACY SCORE",
+  "USER NAME",
+  "SALARY CAP PEN.",
+  "USER NAME",
+  "SELECT",
+  "CHARACTER",
+  "COMMISSIONER",
+  "SWITCH TO THIS CHARACTER",
+  "TOGGLE AUTO PILOT",
+  "MAKE LEAGUE OWNER",
+  "CLEAR CAP PENALTIES",
+  "MAKE COMMISSIONER",
+  "RAISE MOULE TO 50",
+  "BACK"
+ ],
+ "words": [
+  {
+   "text": "LEGACY",
+   "box": [
+    616,
+    147,
+    59,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "SCORE:",
+   "box": [
+    679,
+    147,
+    53,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "12660",
+   "box": [
+    739,
+    148,
+    54,
+    20
+   ],
+   "line": 0
+  },
+  {
+   "text": "AUTO",
+   "box": [
+    427,
+    365,
+    34,
+    17
+   ],
+   "line": 1
+  },
+  {
+   "text": "READY",
+   "box": [
+    958,
+    365,
+    42,
+    17
+   ],
+   "line": 2
+  },
+  {
+   "text": "ACTIONS",
+   "box": [
+    886,
+    477,
+    147,
+    41
+   ],
+   "line": 3
+  },
+  {
+   "text": "Select",
+   "box": [
+    874,
+    547,
+    66,
+    18
+   ],
+   "line": 4
+  },
+  {
+   "text": "an",
+   "box": [
+    947,
+    552,
+    22,
+    12
+   ],
+   "line": 4
+  },
+  {
+   "text": "action:",
+   "box": [
+    977,
+    547,
+    67,
+    17
+   ],
+   "line": 4
+  },
+  {
+   "text": "POS",
+   "box": [
+    1100,
+    365,
+    25,
+    17
+   ],
+   "line": 5
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    1203,
+    365,
+    36,
+    17
+   ],
+   "line": 6
+  },
+  {
+   "text": "NAME",
+   "box": [
+    1244,
+    365,
+    38,
+    17
+   ],
+   "line": 6
+  },
+  {
+   "text": "v",
+   "box": [
+    1384,
+    367,
+    10,
+    8
+   ],
+   "line": 7
+  },
+  {
+   "text": "LEGACY",
+   "box": [
+    1397,
+    365,
+    48,
+    17
+   ],
+   "line": 7
+  },
+  {
+   "text": "SCORE",
+   "box": [
+    1449,
+    365,
+    42,
+    17
+   ],
+   "line": 7
+  },
+  {
+   "text": "USER",
+   "box": [
+    1772,
+    318,
+    31,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "NAME",
+   "box": [
+    1808,
+    318,
+    35,
+    16
+   ],
+   "line": 8
+  },
+  {
+   "text": "SALARY",
+   "box": [
+    1592,
+    365,
+    48,
+    17
+   ],
+   "line": 9
+  },
+  {
+   "text": "CAP",
+   "box": [
+    1644,
+    365,
+    24,
+    17
+   ],
+   "line": 9
+  },
+  {
+   "text": "PEN.",
+   "box": [
+    1673,
+    365,
+    28,
+    17
+   ],
+   "line": 9
+  },
+  {
+   "text": "USER",
+   "box": [
+    87,
+    365,
+    33,
+    17
+   ],
+   "line": 10
+  },
+  {
+   "text": "NAME",
+   "box": [
+    124,
+    365,
+    38,
+    17
+   ],
+   "line": 10
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 11
+  },
+  {
+   "text": "CHARACTER",
+   "box": [
+    611,
+    365,
+    77,
+    17
+   ],
+   "line": 12
+  },
+  {
+   "text": "COMMISSIONER",
+   "box": [
+    740,
+    365,
+    104,
+    17
+   ],
+   "line": 13
+  },
+  {
+   "text": "SWITCH",
+   "box": [
+    836,
+    634,
+    69,
+    20
+   ],
+   "line": 14
+  },
+  {
+   "text": "TO",
+   "box": [
+    910,
+    634,
+    22,
+    20
+   ],
+   "line": 14
+  },
+  {
+   "text": "THIS",
+   "box": [
+    937,
+    634,
+    40,
+    20
+   ],
+   "line": 14
+  },
+  {
+   "text": "CHARACTER",
+   "box": [
+    982,
+    634,
+    103,
+    20
+   ],
+   "line": 14
+  },
+  {
+   "text": "TOGGLE",
+   "box": [
+    885,
+    689,
+    59,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "AUTO",
+   "box": [
+    947,
+    689,
+    43,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "PILOT",
+   "box": [
+    994,
+    689,
+    41,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "MAKE",
+   "box": [
+    877,
+    745,
+    44,
+    21
+   ],
+   "line": 16
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    925,
+    745,
+    58,
+    21
+   ],
+   "line": 16
+  },
+  {
+   "text": "OWNER",
+   "box": [
+    987,
+    745,
+    56,
+    21
+   ],
+   "line": 16
+  },
+  {
+   "text": "CLEAR",
+   "box": [
+    877,
+    801,
+    48,
+    21
+   ],
+   "line": 17
+  },
+  {
+   "text": "CAP",
+   "box": [
+    929,
+    801,
+    30,
+    21
+   ],
+   "line": 17
+  },
+  {
+   "text": "PENALTIES",
+   "box": [
+    963,
+    801,
+    81,
+    21
+   ],
+   "line": 17
+  },
+  {
+   "text": "MAKE",
+   "box": [
+    875,
+    857,
+    44,
+    21
+   ],
+   "line": 18
+  },
+  {
+   "text": "COMMISSIONER",
+   "box": [
+    923,
+    857,
+    122,
+    21
+   ],
+   "line": 18
+  },
+  {
+   "text": "RAISE",
+   "box": [
+    881,
+    913,
+    44,
+    21
+   ],
+   "line": 19
+  },
+  {
+   "text": "MOULE",
+   "box": [
+    929,
+    913,
+    63,
+    21
+   ],
+   "line": 19
+  },
+  {
+   "text": "TO",
+   "box": [
+    996,
+    913,
+    20,
+    21
+   ],
+   "line": 19
+  },
+  {
+   "text": "50",
+   "box": [
+    1020,
+    913,
+    19,
+    21
+   ],
+   "line": 19
+  },
+  {
+   "text": "BACK",
+   "box": [
+    203,
+    1043,
+    32,
+    16
+   ],
+   "line": 20
+  }
+ ],
+ "png": "user_team_actions.png"
+}

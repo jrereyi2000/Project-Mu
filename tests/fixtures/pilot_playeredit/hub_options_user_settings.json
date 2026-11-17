@@ -1,0 +1,544 @@
+{
+ "source": "data/facescan/cohorts/buf_12/in_game/_nav/0029.png",
+ "note": "OCR: Windows OCR of the saved frame (builder-39, 2026-11-17).",
+ "size": [
+  1920,
+  1080
+ ],
+ "lines": [
+  "GAMEDAY",
+  "WEEKLY HUB",
+  "MANAGE ROSTER",
+  "COACHCENTUL",
+  "LEAGUE",
+  "63/65",
+  "Menu",
+  "USERSETTINGS",
+  "LEAGUE SETTINGS",
+  "GAMEOPTIONS",
+  "W UTE SLIDERS",
+  "GAMEPLAY SLIDERS",
+  "USER TEAMS",
+  "DEMAND RELEASE",
+  "RETIRE",
+  "News Center",
+  "TreVeyon Henderson ran into the endzone 3 times to lead the Patriots to a win over the Steelers",
+  "BACK",
+  "4 [C] D. CANALES",
+  "THURSDAY",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    248,
+    25,
+    61,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "HUB",
+   "box": [
+    313,
+    25,
+    31,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    387,
+    25,
+    67,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    458,
+    25,
+    60,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACHCENTUL",
+   "box": [
+    562,
+    25,
+    127,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    729,
+    25,
+    58,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1428,
+    24,
+    50,
+    24
+   ],
+   "line": 5
+  },
+  {
+   "text": "Menu",
+   "box": [
+    39,
+    164,
+    45,
+    20
+   ],
+   "line": 6
+  },
+  {
+   "text": "USERSETTINGS",
+   "box": [
+    54,
+    255,
+    136,
+    20
+   ],
+   "line": 7
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    43,
+    317,
+    58,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "SETTINGS",
+   "box": [
+    105,
+    317,
+    77,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "GAMEOPTIONS",
+   "box": [
+    43,
+    369,
+    117,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "W",
+   "box": [
+    42,
+    421,
+    20,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "UTE",
+   "box": [
+    66,
+    421,
+    40,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "SLIDERS",
+   "box": [
+    110,
+    421,
+    62,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "GAMEPLAY",
+   "box": [
+    43,
+    473,
+    84,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "SLIDERS",
+   "box": [
+    131,
+    473,
+    62,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "USER",
+   "box": [
+    43,
+    525,
+    39,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "TEAMS",
+   "box": [
+    86,
+    525,
+    55,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "DEMAND",
+   "box": [
+    43,
+    577,
+    66,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "RELEASE",
+   "box": [
+    114,
+    577,
+    65,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "RETIRE",
+   "box": [
+    43,
+    629,
+    53,
+    21
+   ],
+   "line": 14
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 15
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 15
+  },
+  {
+   "text": "TreVeyon",
+   "box": [
+    445,
+    976,
+    88,
+    19
+   ],
+   "line": 16
+  },
+  {
+   "text": "Henderson",
+   "box": [
+    540,
+    976,
+    97,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "ran",
+   "box": [
+    644,
+    980,
+    28,
+    11
+   ],
+   "line": 16
+  },
+  {
+   "text": "into",
+   "box": [
+    679,
+    976,
+    33,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "the",
+   "box": [
+    719,
+    976,
+    29,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "endzone",
+   "box": [
+    754,
+    976,
+    77,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "3",
+   "box": [
+    837,
+    976,
+    10,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "times",
+   "box": [
+    854,
+    976,
+    49,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "to",
+   "box": [
+    909,
+    977,
+    18,
+    14
+   ],
+   "line": 16
+  },
+  {
+   "text": "lead",
+   "box": [
+    934,
+    976,
+    36,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "the",
+   "box": [
+    977,
+    976,
+    29,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "Patriots",
+   "box": [
+    1012,
+    976,
+    73,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "to",
+   "box": [
+    1091,
+    977,
+    18,
+    14
+   ],
+   "line": 16
+  },
+  {
+   "text": "a",
+   "box": [
+    1116,
+    980,
+    9,
+    11
+   ],
+   "line": 16
+  },
+  {
+   "text": "win",
+   "box": [
+    1131,
+    976,
+    30,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "over",
+   "box": [
+    1168,
+    980,
+    39,
+    11
+   ],
+   "line": 16
+  },
+  {
+   "text": "the",
+   "box": [
+    1214,
+    976,
+    29,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "Steelers",
+   "box": [
+    1249,
+    976,
+    75,
+    15
+   ],
+   "line": 16
+  },
+  {
+   "text": "BACK",
+   "box": [
+    387,
+    1043,
+    32,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "4",
+   "box": [
+    1578,
+    28,
+    19,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 18
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 18
+  },
+  {
+   "text": "THURSDAY",
+   "box": [
+    1689,
+    960,
+    53,
+    12
+   ],
+   "line": 19
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 20
+  }
+ ],
+ "png": "hub_options_user_settings.png"
+}

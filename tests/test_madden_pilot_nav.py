@@ -202,7 +202,8 @@ def test_catalog_holds_spike_screens_and_pc_keys():
             assert target in s, (name, target)
             assert not s[target].get("no_route"), (name, target)
             for step in steps:
-                assert step[0] in ("highlight", "confirm", "hold") or isinstance(step[1], int)
+                assert step[0] in ("highlight", "confirm", "hold", "walk", "discard",
+                                   "dismiss") or isinstance(step[1], int)
                 if step[0] == "confirm":
                     assert any(label_match(step[1], ok) for ok in spec["confirm_ok"]), (name, step)
 
@@ -268,9 +269,12 @@ def test_classify_the_news_ticker_never_makes_a_weekly_hub_the_gameday_tab():
 
 
 def test_classify_a_manage_roster_page_even_when_coach_central_is_garbled():
+    # builder-39 (2026-11-17): the MANAGE ROSTER page has its own name now (HUB_ROSTER), so a walk
+    # can tell it from the LEAGUE and COACH CENTRAL pages HUB_OTHER still covers; the garbled
+    # COACHCENTUL on its tab row is irrelevant to either reading.
     lines = ["GAMEDAY", "WEEKLY HUB", "MANAGE ROSTER", "COACHCENTUL", "LEAGUE", "OPTIONS",
              "ADJUST LINEUP", "ROSTER", "CONTRACTS", "DEPTH CHART", "TEAM SALARY", "BACK"]
-    assert classify(frame_of(lines), CAT) == "HUB_OTHER"
+    assert classify(frame_of(lines), CAT) == "HUB_ROSTER"
 
 
 def test_classify_order_all_any_none():

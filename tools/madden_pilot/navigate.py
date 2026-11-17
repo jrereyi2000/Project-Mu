@@ -400,6 +400,34 @@ class Pilot:
                                     aliases=spec.get("aliases"))
         return None
 
+    def walk_to(self, label, limit=None):
+        """Press the screen's forward key until `label` reads as the selection; stop when it does.
+
+        Some menus have rows whose own label OCRs in two lines, so the *current* row can read as
+        a fragment and `highlight` then steps in the wrong direction (MEASURED 2026-11-17 on
+        `HUB_ROSTER`, whose `AUTO SUBS` row reads `AUTO` while its neighbour reads `FORMATION` /
+        `SUBS`; `highlight` ping-ponged between two rows there). The walk fixes the direction
+        instead of reading it: one key, re-classify after every press, and stop the moment the
+        target reads. Wrapping menus are fine (one lap reaches every row); a target that still
+        does not read after a full lap plus a press is a stop, and no Space is sent.
+        """
+        screen = self.screen
+        spec = self.spec()
+        fwd, _ = self._nav_keys(spec)
+        n = int(limit or (len(spec.get("options") or []) + 1))
+        for _ in range(n):
+            cur = self.highlighted()
+            if cur is not None and same_option(cur, label):
+                return
+            self.press(fwd)
+            self.look()
+            if self.screen != screen:
+                self.stop(f"walking the highlight to {label} left {screen} for {self.screen}",
+                          Stuck)
+        cur = self.highlighted()
+        if cur is None or not same_option(cur, label):
+            self.stop(f"couldn't walk the highlight to {label} on {screen} (read {cur!r})", Stuck)
+
     def highlight(self, label, limit=12):
         """Move the highlight onto `label` with the arrow keys along the screen's `nav` axis."""
         screen = self.screen
@@ -490,7 +518,14 @@ class Pilot:
         if needs and (self.frame is None or not any(self.frame.has(word) for word in needs)):
             self.stop(f"{screen} does not carry its own prompt ({' / '.join(needs)}) on this frame, "
                       f"so {label!r} is not confirmed there", Forbidden)
-        if spec.get("highlight") and (spec.get("options") or spec.get("loads_franchise") or self.policy.get(screen)):
+        # `confirm_needs_highlight` forces the border read on a screen whose confirmable row is a
+        # live name rather than a catalog option (USER_TEAMS: the caller names the character and
+        # the border must be on that row before Space opens its ACTIONS menu). Without it the read
+        # is skipped when there are no `options`, which is how a wildcard allow-list would press.
+        needs_highlight = bool(spec.get("confirm_needs_highlight")) or (
+            spec.get("highlight") and (spec.get("options") or spec.get("loads_franchise")
+                                      or self.policy.get(screen)))
+        if needs_highlight:
             labels = list(spec.get("options") or [])
             if not any(label_match(label, o) for o in labels):
                 labels.append(label)
@@ -537,17 +572,55 @@ class Pilot:
             self.look()
         self.press(self.key_name("select"), _confirm=True)
 
+    def discard_changes(self, screen="PLAYER_EDIT_EXIT", label="DISCARD CHANGES", limit=4):
+        """Leave Madden's EDIT PLAYER dialog through DISCARD CHANGES, never through its default.
+
+        The `DONE EDITING / Would you like to save your changes?` dialog highlights **SAVE
+        CHANGES** on arrival (measured 2026-11-17, `_nav/0026.png`), so one Space is a save edit
+        written into the franchise. Two frames of that dialog carry the SAME OCR text and differ
+        only in which row is lit (`0026` / `0027`), so the only safe way across is the pixel border
+        read: move onto DISCARD CHANGES, read the border back, and only then press.
+
+        A selection that cannot be read is a stop, never a guess — there is no blind arrow and no
+        blind Space here, because the one thing on this screen that must not be pressed sits under
+        the cursor. `confirm_on` repeats the read before Space, so a frame that changes under the
+        move is refused rather than confirmed.
+        """
+        if self.screen != screen:
+            self.look()
+        if self.screen != screen:
+            self.stop(f"discard_changes expected {screen}, on {self.screen}", Stuck)
+        cur = self.highlighted()
+        if cur is None:
+            # One re-read in case the frame was mid-settle (the same rule as unreadable_selection).
+            if self.frame.png:
+                self.look()
+                if self.screen != screen:
+                    self.stop(f"re-reading {screen} landed on {self.screen}", Stuck)
+                cur = self.highlighted()
+            if cur is None:
+                self.stop(f"selection on {screen} is unreadable; {label!r} is not shown selected "
+                          f"and no key is pressed (Space here defaults to SAVE CHANGES)", Stuck)
+        if not same_option(cur, label):
+            self.highlight(label, limit=limit)
+        self.confirm_on(screen, label)
+        return True
+
     def _run_steps(self, screen, steps):
         for step in steps:
             op, arg = step[0], step[1]
             if op == "highlight":
                 self.highlight(arg)
+            elif op == "walk":
+                self.walk_to(arg)
             elif op == "confirm":
                 self.confirm_on(screen, arg)
             elif op == "hold":
                 self.press(arg, hold=2.0, wait=1.5)
             elif op == "dismiss":
                 self.dismiss()
+            elif op == "discard":
+                self.discard_changes(screen)
             else:
                 self.press(op, times=int(arg))
 
