@@ -14,6 +14,7 @@ class RunTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.calls = []
+        self.optional_steps = []   # Step 7e (shadow ballots): run, but not part of the `calls` ordering
         self.notices = []
         p = mock.patch.multiple(
             wc, CAPTURES=self.tmp, LOCK_PATH=os.path.join(self.tmp, ".lock"),
@@ -30,6 +31,9 @@ class RunTest(unittest.TestCase):
             step_coach_hot_seat=lambda season: None,   # Step 7d: never the live coaching carousel
             step_gm_hot_seat=lambda season: None,      # Step 7d: never the live GM hot seat
             step_season_archive=lambda season: None,   # Step 7d: never the live season archive
+            # Step 7e: never the live shadow ballots (they connect to award_ballots themselves); recorded apart
+            # from `calls`, which stays the ordering of the capture/load/engines/articles steps.
+            step_media_voters=lambda season, week=None: self.optional_steps.append((season, week)),
             step_preseason_engines=lambda season: self.calls.append(f"preseason_engines {season}"),
             step_rookie_headshots=lambda season: self.calls.append(f"rookie_headshots {season}"),
             step_articles=lambda season, week=None: (self.calls.append(f"articles {week}" if week else "articles"),
@@ -93,6 +97,12 @@ class RunTest(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(folder, "schedule.csv")))
         titles = [t for t, _ in self.notices]
         self.assertEqual(titles, ["Mu: capture starting", "Mu: your turn", "Mu: week done"])
+
+    def test_weekly_run_reaches_the_shadow_ballot_step_without_a_database(self):
+        """Step 7e (shadow ballots) runs on a weekly run: it is the step that connects on its own, so the mock
+        above is what keeps this suite offline. It asks for the league week itself (week=None)."""
+        self.assertEqual(self.start("r6"), 0)
+        self.assertEqual(self.optional_steps, [(2035, None)])
 
     def test_roster_scan_runs_capture_extract_load_and_skips_articles(self):
         os.makedirs(os.path.join(self.tmp, "ros1"))

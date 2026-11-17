@@ -19,6 +19,17 @@ def wait_for(client, job_id, status, timeout=10):
     raise AssertionError(f"job {job_id} never reached {status}")
 
 
+def wait_for_log(client, job_id, text, timeout=10):
+    """Wait until the job's own log shows `text`. A bounded wait on what the job reports it is doing, so a
+    loaded machine can't win a race the test meant to lose only on purpose."""
+    end = time.time() + timeout
+    while time.time() < end:
+        if text in client.get(f"/api/debug/jobs/{job_id}/log").json()["log"]:
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"job {job_id} never logged {text!r}")
+
+
 class JobsTest(unittest.TestCase):
     def setUp(self):
         app = FastAPI()
@@ -90,10 +101,16 @@ class JobsTest(unittest.TestCase):
         self.assertEqual(job["exit_code"], 3)
 
     def test_stop(self):
-        self.script = "import time\ntry:\n    time.sleep(30)\nexcept KeyboardInterrupt:\n    print('interrupted'); raise SystemExit(130)"
+        # The marker is printed from *inside* the try, so seeing it proves the child is past its interpreter
+        # start-up with the KeyboardInterrupt handler reachable. A fixed sleep here was the race: a SIGINT that
+        # arrives while `sh` is still forking the child (or python is still starting) is swallowed by the shell's
+        # own `trap : INT` or lands before the try, and the job then runs its 30 s sleep to exit 0 — "done", not
+        # "stopped" (probed: delays under ~10 ms give 0/1/"no exit file", 50 ms gives 130).
+        self.script = ("import time\ntry:\n    print('sleeping', flush=True)\n    time.sleep(30)\n"
+                       "except KeyboardInterrupt:\n    print('interrupted'); raise SystemExit(130)")
         job_id = self.start()
         wait_for(self.client, job_id, "running")
-        time.sleep(0.5)                     # let the dummy reach its sleep
+        wait_for_log(self.client, job_id, "sleeping")     # the dummy is inside its sleep, handler installed
         self.assertEqual(self.client.post(f"/api/debug/jobs/{job_id}/stop", headers=self.h).status_code, 200)
         job = wait_for(self.client, job_id, "stopped")
         self.assertEqual(job["exit_code"], 130)
