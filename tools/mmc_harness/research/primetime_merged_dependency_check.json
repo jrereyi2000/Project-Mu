@@ -1,0 +1,4848 @@
+{
+ "scope": "Merged primetime pregame IBX against the TNF/SNF/MNF v2.3 source headers: direct graph references plus the shared-name dependency closure; payload SHA-1s are the headers' declared record signatures.",
+ "merged": {
+  "sha256": "161d7c03b1bed52b9409428452e0b235fea6d183d8420834f58bd94a71905e8d",
+  "bytes": 17948,
+  "string_table_names": 121,
+  "inline_tokens": 110,
+  "referenced_names": 116,
+  "file": "verify_output/dynamic_presentation/2026-11-01/r5/primetime_pregame/merged_primetime_candidate.bin"
+ },
+ "branches": {
+  "SNF": {
+   "keys": 196,
+   "ibx": "verify_output/dynamic_presentation/2026-11-01/r5/primetime_pregame/snf.bin",
+   "mod": "/mnt/c/Madden27Modding/MMC_Modding_Tools_v1.1.0.7/MMC_ModManager_v1.1.0.7/Mods/Madden27/m27_SNF_presentation_mod_2.3.fbmod"
+  },
+  "MNF": {
+   "keys": 219,
+   "ibx": "verify_output/dynamic_presentation/2026-11-01/r5/primetime_pregame/mnf.bin",
+   "mod": "/mnt/c/Madden27Modding/MMC_Modding_Tools_v1.1.0.7/MMC_ModManager_v1.1.0.7/Mods/Madden27/m27_MNF_Presentation_mod_2.3.fbmod"
+  },
+  "TNF": {
+   "keys": 182,
+   "ibx": "verify_output/dynamic_presentation/2026-11-01/r5/primetime_pregame/tnf.bin",
+   "mod": "/mnt/c/Madden27Modding/MMC_Modding_Tools_v1.1.0.7/MMC_ModManager_v1.1.0.7/Mods/Madden27/m27_TNF_presentation_mod_2.3.fbmod"
+  }
+ },
+ "direct_references": [
+  {
+   "name": "L3_PreGame_MatchUp_SN",
+   "matches": [
+    {
+     "key": [
+      "ebx",
+      "content/broadcastgraphics/videobg/high/l3_pregame_matchup_sn_bg_high"
+     ],
+     "payloads": {
+      "SNF": [
+       "36d7812bd33d0a39f4ab90a2951db2c2f6c559a6"
+      ]
+     },
+     "verdict": "single-provider"
+    }
+   ]
+  },
+  {
+   "name": "L3_PreGame_MatchUp_TN",
+   "matches": [
+    {
+     "key": [
+      "ebx",
+      "content/broadcastgraphics/videobg/high/l3_pregame_matchup_tn_bg_high"
+     ],
+     "payloads": {
+      "TNF": [
+       "b5b3142b8bd6343fd545c58c129066a9fb671a74"
+      ]
+     },
+     "verdict": "single-provider"
+    }
+   ]
+  },
+  {
+   "name": "PRG_Sizzle_Flow_p",
+   "matches": [
+    {
+     "key": [
+      "res",
+      "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p"
+     ],
+     "payloads": {
+      "SNF": [
+       "70e9946b3f0acbf85f1263d64eab1996ad468e3f"
+      ],
+      "MNF": [
+       "292c6dafb73f00e9069ccc1516d69353693ab41f"
+      ],
+      "TNF": [
+       "e4de408cac19ebfc0219eb6d8f288826a23938a6"
+      ]
+     },
+     "verdict": "CONFLICT"
+    }
+   ]
+  }
+ ],
+ "shared_slots": [
+  {
+   "key": [
+    "chunk",
+    "02c365b3-e8cf-b248-15f4-72c50bbf8e8d"
+   ],
+   "payloads": {
+    "SNF": [
+     "f68f9f632b597c0e6c4c4f696679babe8ae49004"
+    ],
+    "MNF": [
+     "3c2df0b97ca50c3640d669177c4a831565c3ab20"
+    ],
+    "TNF": [
+     "de6612e37d8a822c7f2f1f76067b013f2d3f59c6"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "chunk",
+    "2f6de780-c7f5-6ccd-d9c3-633878b59251"
+   ],
+   "payloads": {
+    "SNF": [
+     "4d81be87c611ede5e0ac9a8ffc793fb520d4d5d9"
+    ],
+    "MNF": [
+     "cf749acbd062c912a433513c5ccc8c39f03d3040"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "chunk",
+    "4ea6749a-badb-dca9-251d-7de73433a491"
+   ],
+   "payloads": {
+    "SNF": [
+     "84a29df468f8d9186cf6d71e6cf79c22a0cb762a"
+    ],
+    "MNF": [
+     "3c2df0b97ca50c3640d669177c4a831565c3ab20"
+    ],
+    "TNF": [
+     "de6612e37d8a822c7f2f1f76067b013f2d3f59c6"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "chunk",
+    "68e97c69-4f94-2d12-0d95-3f01e2bcf6d5"
+   ],
+   "payloads": {
+    "SNF": [
+     "7bb8563ef6770c5979ba61f7a5b1f9fe06b5cb05"
+    ],
+    "MNF": [
+     "e718f7841a47aadfd7a1c70ae038ce5508a46c59"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "chunk",
+    "75692318-7297-132e-796d-9fbb03ffc8c5"
+   ],
+   "payloads": {
+    "SNF": [
+     "976d426dae13c8b6961edde0005b2f67590122ca"
+    ],
+    "MNF": [
+     "6e6222819d30e1efc34b18acd309f249e489198b"
+    ],
+    "TNF": [
+     "ba37110412c731ae10cdb2f57526237fc8f8dfec"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "chunk",
+    "8eced891-56dc-99c5-26fe-c08873d37ef5"
+   ],
+   "payloads": {
+    "SNF": [
+     "b439a30b95f42e3d92f1420831739820fa2e92f7"
+    ],
+    "MNF": [
+     "6e6222819d30e1efc34b18acd309f249e489198b"
+    ],
+    "TNF": [
+     "d77c69eeac9874b4f6933137bfe51f660ffe32d1"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "chunk",
+    "9f3d585b-7341-05dd-02a9-65d596d9c8f5"
+   ],
+   "payloads": {
+    "SNF": [
+     "976d426dae13c8b6961edde0005b2f67590122ca"
+    ],
+    "MNF": [
+     "85e41dc5bf5dcb9f7b55a971acd6cb6ce42f8858"
+    ],
+    "TNF": [
+     "ba37110412c731ae10cdb2f57526237fc8f8dfec"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "chunk",
+    "bc863eec-e562-3ffc-23cf-5bbc5155d14d"
+   ],
+   "payloads": {
+    "SNF": [
+     "bf761f47b39bdcb2184ac3dbfeabbe057bd5fb43"
+    ],
+    "MNF": [
+     "6b9ff6e0de57cf9555ad0ab624710d619e4d1493"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "chunk",
+    "cc83a941-4f54-9a40-ccd5-8802160bca29"
+   ],
+   "payloads": {
+    "SNF": [
+     "4d81be87c611ede5e0ac9a8ffc793fb520d4d5d9"
+    ],
+    "MNF": [
+     "cf749acbd062c912a433513c5ccc8c39f03d3040"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "chunk",
+    "ebdd28d9-b23c-0b77-f94b-dd0642a1b36d"
+   ],
+   "payloads": {
+    "SNF": [
+     "5ed70a026fa3b6d757faa91403bf0be62047d686"
+    ],
+    "MNF": [
+     "e718f7841a47aadfd7a1c70ae038ce5508a46c59"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_avicii_levels_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "7a69509aff35b668d9b577a90329b0f037e5f821"
+    ],
+    "MNF": [
+     "466c737d413368730e7af5da9cd262c75ac705b4"
+    ],
+    "TNF": [
+     "18f0e53e55a34d914ae58f51f72a77887b1b5985"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_deemula_madeitoutalive_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "daaf99c32a3544a65fe894458c43509dcac8b7a1"
+    ],
+    "MNF": [
+     "c6b55180115d32c8b948b10476f490bc101d4b93"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_frenchmontana_eversinceyouleftme_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "f45620fb88feefd05a777e8ecb7394424f2ffcb2"
+    ],
+    "MNF": [
+     "fa0e4ac17fb8984bfcbee03cc96ad983f4f01690"
+    ],
+    "TNF": [
+     "8d68c426aa5799558a535951d341b3cf14c75ca7"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_grizxlevity_popoff_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "db7c34d528db2551d483ea1645c7192835829e0f"
+    ],
+    "MNF": [
+     "be71d564c53db359e0b207d77c3770014f6cf8a0"
+    ],
+    "TNF": [
+     "e482b3b4c7332f1f8ad363545feda80c4e302826"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_hitboyxthealchemist_businessmerger_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "96ed8fe060e74f920c76aa872fbea8e71c84d51b"
+    ],
+    "MNF": [
+     "4a879af368f566228affbd0cee4b4004d522200c"
+    ],
+    "TNF": [
+     "03baf4aead4ea4a148c8ce8e68bb45eb1815b327"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_macklemorexryanlewis_cantholdus_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "ce4a075aa964f46fe4a9c00acd593342bf830aab"
+    ],
+    "MNF": [
+     "bcaebd04621d21eebbabb5a9ca9612c919776c5d"
+    ],
+    "TNF": [
+     "759df6575f37660cfdef4a65ca42a3e0737a3989"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_nasxdjpremier_gitready_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "fedc7e935dd41a254c6a8f48caace626c1f7569b"
+    ],
+    "MNF": [
+     "e2964713070bab213b0ad94183e2ceb047595b27"
+    ],
+    "TNF": [
+     "3c4b6eda1cefa611536ffe2cfe8bf7bbec680d8c"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_nipseyhussle_lasttimethaticheccd_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "4bfcb21295f3be102d4d7c3252a6b0cdf13f2d12"
+    ],
+    "MNF": [
+     "48dcf67238047a82aa3fc7e7c6d63eb380c65867"
+    ],
+    "TNF": [
+     "f2c5efdea5f224a86e3adaa21ed6fa2222206b24"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_sampathegreatxmwanje_cantholdus_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "de50ed2ff45fcc8f29344baa836ed8ba16074b50"
+    ],
+    "MNF": [
+     "cef1193b9d50dada21f248e6bc7972e21cab9890"
+    ],
+    "TNF": [
+     "d9c8de4333222c82cd6d8dc6e06d5c2e50323abd"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamedefeat_krisbowers_79bpm_body_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "bd6f901187bb078cd620e04aee113f792448ebd6"
+    ],
+    "MNF": [
+     "efb7c711580df8fbca471a2aafc1a88d44106cb0"
+    ],
+    "TNF": [
+     "44cde8128645cd9600df1f89d45f01a64fb5803c"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamedefeat_krisbowers_79bpm_intro_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "5b5036d7a962dfb4e37ecccc9fc02e589c6dabed"
+    ],
+    "MNF": [
+     "83207404d6c541d9bcf38fb7f20025309bc1fb76"
+    ],
+    "TNF": [
+     "693a6394297584d1b049247d075514dc539ed770"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamedefeat_krisbowers_79bpm_outro_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "c8dd5c99b6aff2316180796ee8b717eca445e4c3"
+    ],
+    "MNF": [
+     "bebd953ba011008448120ab1266b1b5e12406150"
+    ],
+    "TNF": [
+     "64523434a023084106c62cf8311b1f1f610d9579"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamevictory_krisbowers_79bpm_body_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "eb96ea00e2b50320df4b62e23ac36a41192db335"
+    ],
+    "MNF": [
+     "75f0797d325a95671207e01e32f2c2df27d337df"
+    ],
+    "TNF": [
+     "571789ab21ebf600af9d4d3aa876140553a1f1ba"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamevictory_krisbowers_79bpm_intro_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "49768a003d19180f93e540dabe866332092fc2c8"
+    ],
+    "MNF": [
+     "ad97469426db4004fce43c3a9fcfa75c6205cc58"
+    ],
+    "TNF": [
+     "4742f44dfa7df4ba245f35c0e76b83478fc0b652"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamevictory_krisbowers_79bpm_outro_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "7f9b4a24d77da39b05e9d7d54d6e12c531aeb6e1"
+    ],
+    "MNF": [
+     "ef87f458e3845b2d804746dde3d477f8403ade50"
+    ],
+    "TNF": [
+     "9987847e936fda9042aab08a9390d1660dc25767"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_halftime_maintheme_intro_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "febcddf4f7392b31a3c5f2fa4b27345e0ffe978d"
+    ],
+    "MNF": [
+     "3f084687f8c99324b143e4d834bd7194f4a9eb51"
+    ],
+    "TNF": [
+     "389b8efb7e45d79c693c2563d4115a4fec14c779"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_halftime_maintheme_loop_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "0c93d2eb539c170d3abb993e923245a3822019fd"
+    ],
+    "MNF": [
+     "6dfff2367fa14b036a3f7a32fa81f187603c1619"
+    ],
+    "TNF": [
+     "650f1eb2fd24e21dc40624eed9e27dbf98b6ed7e"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_pregame_maintheme_body_hero_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "dc8059883183a85f07ed1eed65921185b86d9eb3"
+    ],
+    "MNF": [
+     "ff1ed4f8d679c29a5b04e1c3fc51b99795c6f373"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_pregame_maintheme_intro_hero_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "7356e06bcb0983de4a2e6d566a9f2826fe8e5641"
+    ],
+    "MNF": [
+     "e958f00259fcf91c321997b42a4a952618a8a80e"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_quarterbreak1st_maintheme_intro"
+   ],
+   "payloads": {
+    "SNF": [
+     "90d796c8f9ed803631aa5878ed88574a23960617"
+    ],
+    "MNF": [
+     "a508fe1f76752c3681579090b089b450820b1976"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_quarterbreak1st_maintheme_loop"
+   ],
+   "payloads": {
+    "SNF": [
+     "a17c4021f7a64120c77b7faca4cbf20c801e9fcb"
+    ],
+    "MNF": [
+     "7d4aa9b7438f4f85297ccc073e1d66242286911f"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_quarterbreak3rd_maintheme_intro"
+   ],
+   "payloads": {
+    "SNF": [
+     "68da3afaa7b3770e78846fa3780e7b642504907f"
+    ],
+    "MNF": [
+     "d56bd55d126badb49a6851bf25f98f149c7729b3"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_quarterbreak3rd_maintheme_loop"
+   ],
+   "payloads": {
+    "SNF": [
+     "f14f3c8ecb4c40062a4eed17593fd1f37dba9d89"
+    ],
+    "MNF": [
+     "789eebb6ad37a11e04fe75c69b87dfae9dad4a36"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_halftime_primetime_mnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "ed2e3fd192b9efc9a407eb2d99009a39db9c6369"
+    ],
+    "MNF": [
+     "5da3f4cadb5d1138ac7f9b8979e83678ca091196"
+    ],
+    "TNF": [
+     "02b898e2001160ae5728167e38e433b84c63b14c"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_halftime_primetime_snf"
+   ],
+   "payloads": {
+    "SNF": [
+     "5f45926b6a957c815c7e049b8a6e3598c20f9d96"
+    ],
+    "MNF": [
+     "dac069a2fbbd3dc0d83fa24d8ce9340a1c4ccd20"
+    ],
+    "TNF": [
+     "b5b98ec9e21c7d5710114caedf056ab6361f482f"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_halftime_primetime_tnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "28c0f68a3101f11e87007ec5023f41550c7ff252"
+    ],
+    "MNF": [
+     "bb780696fd265925d3249059294055e9b9172363"
+    ],
+    "TNF": [
+     "5ae0a67af74f979391ea03c1a7ccfbcf3abb3827"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_body_mnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "4ea0169fc8bdc63b08895c6a532fa1336375df15"
+    ],
+    "MNF": [
+     "bd91a94468a683afe104de787f9b90b31467489a"
+    ],
+    "TNF": [
+     "279d9405ab4625740cb26da6922240636f5ebe9c"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_body_snf"
+   ],
+   "payloads": {
+    "SNF": [
+     "6729ec9312624c8424a625c420d18a1fd75d08bc"
+    ],
+    "MNF": [
+     "f4f60692bbb55b0ec5b5cac35e3055d9fe552632"
+    ],
+    "TNF": [
+     "a468e513286edc84451d1af6754c6e9f0573cfc2"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_body_tnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "86385b18b937ea33976941ec8308b69ba94042e7"
+    ],
+    "MNF": [
+     "8017f6b98f55806619baa72bd0366a401b881349"
+    ],
+    "TNF": [
+     "70a4afd69810b533ed8aa0a9d352ea675f1b6160"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_intro_mnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "26ca2c4324c22518f28f70ec8a85c23d1c6445f9"
+    ],
+    "MNF": [
+     "71c02b8f7fc4bd807052c9ad379215bd7f08f396"
+    ],
+    "TNF": [
+     "5896f3f6932cd9f5bb5c601e9045562187720739"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_intro_snf"
+   ],
+   "payloads": {
+    "SNF": [
+     "d3d5dd16a285c3761cdd3b046fc6a840771dd551"
+    ],
+    "MNF": [
+     "184b95c1f8b3bea6ccfb10a76077958329883eda"
+    ],
+    "TNF": [
+     "8a64786df43accb6366f13c4a666362e23b417c4"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_intro_tnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "6543ab8257a804abe5233741cac5f977c2790352"
+    ],
+    "MNF": [
+     "06ab9557dae25a2d0e9eddd8f9b545cfc5609a33"
+    ],
+    "TNF": [
+     "7f60e6a97e1e687da4265322f177e9d82bd5135f"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_outro_mnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "2b735d7a9f5e45afca4b8670ed93ad929bf07dd3"
+    ],
+    "MNF": [
+     "3e4bdf80cc455ffa9f9558bb739d6fb31b716e52"
+    ],
+    "TNF": [
+     "ad79f7cc3dcd6f1fb9a9693c15169e699ba10262"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_outro_snf"
+   ],
+   "payloads": {
+    "SNF": [
+     "36893a38e74047e47765b7f61bd25a98bfdec27d"
+    ],
+    "MNF": [
+     "bb507be625e633773515ee8fafe93693f73eae90"
+    ],
+    "TNF": [
+     "4b4891679345f0d24a6576efe6120e1611df6b3e"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_outro_tnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "6265863748dfd96be8f34480fbfd200656b46c70"
+    ],
+    "MNF": [
+     "363ac0134da2791cfd55f8efe3ef2ee4950cf8a8"
+    ],
+    "TNF": [
+     "15f7f9c77ec053fd5662da29e784e2a31f37b60a"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_body_mnf"
+   ],
+   "payloads": {
+    "MNF": [
+     "12fd043279c8aca5f8f2a0fb948bc5f4d83e2f79"
+    ],
+    "TNF": [
+     "f6464273296857e7031d5d8223c725bb0515ad5c"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_body_snf"
+   ],
+   "payloads": {
+    "SNF": [
+     "ee6b6e348e000b2f6684a4dc65b25c131840ab27"
+    ],
+    "MNF": [
+     "116f7179b3142050018f78bc9f58e92f3525c2b8"
+    ],
+    "TNF": [
+     "7bb7505c8acb57e5e0da74572b8d6c4886f0b791"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_body_tnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "7b9a0a76339c49ddbaf07098521c22db4bd736b5"
+    ],
+    "MNF": [
+     "e8c53450d4580cf048da1b0eacd1c1ae6942fb6f"
+    ],
+    "TNF": [
+     "5eeeef3f3249b2706b529c34c18a7b5cac9b4d4e"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_intro_mnf"
+   ],
+   "payloads": {
+    "MNF": [
+     "ec8a30158b7bd8978fa69b44d18cf5a5bc1fa80d"
+    ],
+    "TNF": [
+     "1e41503c42d1b4260eaf6cc9acb5725f43cbb508"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_intro_snf"
+   ],
+   "payloads": {
+    "SNF": [
+     "39d541ca832498fb160105267998327f3f4a9dc9"
+    ],
+    "MNF": [
+     "c9b182469c8a3cd70f7bccf33278bf8684c5af25"
+    ],
+    "TNF": [
+     "5698d68f8bc9dcdcc1a3949016b0f4ec7eafec7a"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_intro_tnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "5ca9a4e218c73d40774d4bf6067d99d8fd58301f"
+    ],
+    "MNF": [
+     "ce22d39e5107d2a568caed40957fa0bea0a6be1e"
+    ],
+    "TNF": [
+     "dfb67104606f4c0a67f3740f543cfa03c7316250"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_body_mnf"
+   ],
+   "payloads": {
+    "MNF": [
+     "9f2a62bb6f3d4c55cf5090ac9f67f2b8e89216a6"
+    ],
+    "TNF": [
+     "b0ca0a7711bea3e2d7d7263662183d5ee07ddd47"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_body_snf"
+   ],
+   "payloads": {
+    "SNF": [
+     "95a6854283a3d55266b890d9564b047c8c7cbca5"
+    ],
+    "MNF": [
+     "d2e7b9edfbc086c6163def9eff76986cc974cc2d"
+    ],
+    "TNF": [
+     "22541e97282315529a9948f9fa6541c13b2c44d4"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_body_tnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "6403b207a4f81cdcd86741afa65098066a55282e"
+    ],
+    "MNF": [
+     "4024dd9570250239ee8b51de1714cb242bd98d4a"
+    ],
+    "TNF": [
+     "81e25316ce87dbbd168e33b9b67a0f7c3d3e394e"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_intro_mnf"
+   ],
+   "payloads": {
+    "MNF": [
+     "9543bc1647648fa30d6e2a9f204374d092de8fce"
+    ],
+    "TNF": [
+     "332876c6ef5f5db56ade5b9c9a31f2caf82058e2"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_intro_snf"
+   ],
+   "payloads": {
+    "SNF": [
+     "32c09b283f18bc681cdc691cee0d74cefa59f570"
+    ],
+    "MNF": [
+     "1b7ca7c01f851233d6f804a0bb3abb46d45a09e2"
+    ],
+    "TNF": [
+     "11f67e229bb588f42e3478aebac72302166ace37"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_intro_tnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "7878e828bd3fd62ead84236d471ebfb3b6316939"
+    ],
+    "MNF": [
+     "8d40dac9d3616867f61378bf54d24e7082767c93"
+    ],
+    "TNF": [
+     "b33c16d15a791c2f9dcc10d85ec8335484e79881"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/weeklyrecap/upm_chapav34_16_international_statement_main_track_bell_dexter_intro"
+   ],
+   "payloads": {
+    "SNF": [
+     "b8e370636876bad2d3264df556e86edd6adca51a"
+    ],
+    "MNF": [
+     "8fd149d01e3a276850bbd6bac90c932b3182768c"
+    ],
+    "TNF": [
+     "4fe7c99c01cdbe0c61ef398bebcf225e54e7a5cc"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/weeklyrecap/upm_chapav34_16_international_statement_main_track_bell_dexter_loop"
+   ],
+   "payloads": {
+    "SNF": [
+     "f54afa258d9611e2a4497e7b279cfbe8eb827d2f"
+    ],
+    "MNF": [
+     "4d5799c4e48dfb1dd5ae03715d0683a84fa9346c"
+    ],
+    "TNF": [
+     "36e67c67273191c858944e5bffac96ef255e2986"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/weeklyrecap/upm_fc1_41_powersurge_instrumental_long_nelson_1393165_intro_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "a565a29e4ba05d3e270b75a58f85684d9a81957d"
+    ],
+    "MNF": [
+     "074b8656a485efe0c3982cf103b7fddba2919d1c"
+    ],
+    "TNF": [
+     "a7186dedaafa02cda3fb6811addb5cea8c649095"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "ebx",
+    "sound/coreaudio/samples/music/broadcast/weeklyrecap/upm_fc1_41_powersurge_instrumental_long_nelson_1393165_loop_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "fb68150264fbd8b16b5333bb272ec927cd17ef46"
+    ],
+    "MNF": [
+     "bbdbc0eefdbc658c2a1d7a34e929943a63aef047"
+    ],
+    "TNF": [
+     "c8ed67132216bcb409b05f28d52123c2c5b710bd"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "content/broadcastgraphics/textures/logos/gametype/logo_generic"
+   ],
+   "payloads": {
+    "SNF": [
+     "a7dcf6c7315e0204c892ffd1f0e60574cbe9a067"
+    ],
+    "MNF": [
+     "7c08179d8a0a115ef1637ad32f404512ae973e50"
+    ],
+    "TNF": [
+     "284c2bcc07cf45baa5c4cefadc683dbe1b697ef5"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "content/broadcastgraphics/textures/logos/general/logo_eas"
+   ],
+   "payloads": {
+    "SNF": [
+     "abacef3bd5585726b3743f7183a017ff3dba728c"
+    ],
+    "MNF": [
+     "5b3574fd96f7ff8bdf15bf4830763795dd73dd2e"
+    ],
+    "TNF": [
+     "313a2b96489cc5f08db57c50527feaef97be3d41"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "content/broadcastgraphics/textures/logos/general/logo_eas_madden_black"
+   ],
+   "payloads": {
+    "SNF": [
+     "5bc0284caf641358e0374a03cac3f399d343bb52"
+    ],
+    "MNF": [
+     "9de7778ae4b15b6da36254c7061311ef6fff4dba"
+    ],
+    "TNF": [
+     "5f14f3f274e249c3c623f4fd13d3b12f162f4461"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "content/broadcastgraphics/textures/logos/general/logo_eas_madden_white"
+   ],
+   "payloads": {
+    "SNF": [
+     "073afa12a2786d353408f66d8c4b700e419438d1"
+    ],
+    "MNF": [
+     "1b8e9d5a5090dc41ee099f08f719f6f48b23487b"
+    ],
+    "TNF": [
+     "7013438b516a422a46d42f8b80e3635778b83bd4"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "content/broadcastgraphics/textures/logos/general/logo_nfl"
+   ],
+   "payloads": {
+    "SNF": [
+     "d0813b893d682e856e4a8857bd9e5ced464bdf9e"
+    ],
+    "MNF": [
+     "8c0b268d341619e8d3f2f81b4277fdeb18207bbd"
+    ],
+    "TNF": [
+     "915205d3b90790afe3993c2c814a0b57c13c03ca"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "content/ui/imageassetlibraries/global/icons/assets/logos/logos_icon_logos_eas_madden_nfl_logo_bw"
+   ],
+   "payloads": {
+    "SNF": [
+     "a09d9b4b4664c5d203297beab6b5d0b11f7d41f5"
+    ],
+    "MNF": [
+     "a09d9b4b4664c5d203297beab6b5d0b11f7d41f5"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "identical"
+  },
+  {
+   "key": [
+    "res",
+    "content/ui/imageassetlibraries/global/icons/assets/logos/logos_icon_logos_eas_madden_nfl_logo_color"
+   ],
+   "payloads": {
+    "SNF": [
+     "ecb594c9855903d5f0d65ec34caaf7b05ac07174"
+    ],
+    "MNF": [
+     "ecb594c9855903d5f0d65ec34caaf7b05ac07174"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "identical"
+  },
+  {
+   "key": [
+    "res",
+    "content/ui/imageassetlibraries/global/icons/assets/logos/logos_icon_logos_eas_madden_nfl_logo_white"
+   ],
+   "payloads": {
+    "SNF": [
+     "b6633d0afea6183b7484113777bef5f003efdb1b"
+    ],
+    "MNF": [
+     "b6633d0afea6183b7484113777bef5f003efdb1b"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "identical"
+  },
+  {
+   "key": [
+    "res",
+    "content/ui/imageassetlibraries/global/icons/assets/logos/logos_icon_logos_eas_madden_nfl_logo_white_color"
+   ],
+   "payloads": {
+    "SNF": [
+     "60cad40c167aad646e3a4f94b1cb14d3c93acee1"
+    ],
+    "MNF": [
+     "60cad40c167aad646e3a4f94b1cb14d3c93acee1"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "identical"
+  },
+  {
+   "key": [
+    "res",
+    "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p"
+   ],
+   "payloads": {
+    "SNF": [
+     "70e9946b3f0acbf85f1263d64eab1996ad468e3f"
+    ],
+    "MNF": [
+     "292c6dafb73f00e9069ccc1516d69353693ab41f"
+    ],
+    "TNF": [
+     "e4de408cac19ebfc0219eb6d8f288826a23938a6"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "muse/broadcastpresentation/assets/packages/timeout/2min_music_p"
+   ],
+   "payloads": {
+    "MNF": [
+     "c8053c6081f3fff88dbeebfc2903065f504942c0"
+    ],
+    "TNF": [
+     "6e7c72ad6c8832e2352436ec3b1f690de3c9abcb"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "muse/broadcastpresentation/assets/packages/timeout/two_minute_offline_p"
+   ],
+   "payloads": {
+    "SNF": [
+     "677e1a6116e51e9504851a8e7ff60b07672cd7e3"
+    ],
+    "MNF": [
+     "55c0e76136764393ec5fc5d8b670ada8c33a9a04"
+    ],
+    "TNF": [
+     "08abfd16de44d8b06856c6060959833e7853ef98"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "muse/broadcastpresentation/assets/packages/timeout/two_minute_p"
+   ],
+   "payloads": {
+    "SNF": [
+     "afe2f0a330727686895e86e1952817da0db13a49"
+    ],
+    "MNF": [
+     "d21c7dd0244ef57ccaecd44786fa4f2751a5e069"
+    ],
+    "TNF": [
+     "683a444b76060449bb777296f1a6fd697cb1cc6c"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "presentation/banners/screens/maddenhero/textures/gamescoresmall/logo_eamaddennfl_mh"
+   ],
+   "payloads": {
+    "SNF": [
+     "692c67308bf698534474fd4b8bbedeb16774ca3b"
+    ],
+    "MNF": [
+     "692c67308bf698534474fd4b8bbedeb16774ca3b"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "identical"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_avicii_levels_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "d7d9febcd039551c8e360aec5350663c41b134d6"
+    ],
+    "MNF": [
+     "49192d528991f2a7830b1fd1b3604dec4e35682d"
+    ],
+    "TNF": [
+     "bb659acfb0c01d0fbd2d630702496663c866bd8e"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_deemula_madeitoutalive_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "e8d43d87a9341a064ab058e50132627b56d89ee7"
+    ],
+    "MNF": [
+     "f9832bec57b1384fc6f774732c0c57b46da3a8ef"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_frenchmontana_eversinceyouleftme_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "4f4f41a403600a2d8757b29187c1f5a51f065200"
+    ],
+    "MNF": [
+     "cb000c41406acfa5f4a19b1a00e364f2c57c0f11"
+    ],
+    "TNF": [
+     "77c44dd8e6365e04f954c20f7702dcb47b07be7c"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_grizxlevity_popoff_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "c2ebcb10d9ebf351c313316b92d1aefb6fee308a"
+    ],
+    "MNF": [
+     "22f137bc60418ccc84abfba640f082abbbd87278"
+    ],
+    "TNF": [
+     "ee59e1efa9686680a9eebe68b78ab430f7dde5f6"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_hitboyxthealchemist_businessmerger_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "8df40a933d5edec1415e46f9416f2da09d95401d"
+    ],
+    "MNF": [
+     "0336cc40f5b4ead6dd53bfd694067b13d6a0ffc7"
+    ],
+    "TNF": [
+     "c2dfa8e6188af49aa9a7e7064857a1bcb4edc108"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_macklemorexryanlewis_cantholdus_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "f56304717d0cc3e4d79ab8ce5d626b7f972fd01b"
+    ],
+    "MNF": [
+     "f46a9db4c01733dca079aa2b39bb2af9e15bb976"
+    ],
+    "TNF": [
+     "ef53fb8869eaec48dc4c840d0dd493d344a35c10"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_nasxdjpremier_gitready_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "0929743ab9f8a4e8b3a8c9c73bdb12448a5f4f1a"
+    ],
+    "MNF": [
+     "a6606e51c0e70047c29b62e7ff3b49656fd57e5f"
+    ],
+    "TNF": [
+     "b0e7d591888fa95507cd8a0e1bd05ecba248d31b"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_nipseyhussle_lasttimethaticheccd_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "42945ac46bcf2cff804445bec42d4c8c1934f42b"
+    ],
+    "MNF": [
+     "9c6282ca4b1bc2955529e4dae32c2c19f0567201"
+    ],
+    "TNF": [
+     "043009bc52b831cf1b43e1a094a96b0f5ef8aa2f"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_sampathegreatxmwanje_cantholdus_instrumental_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "66a0191582f069d4a4daddcc2321066d2a29bd66"
+    ],
+    "MNF": [
+     "0e1bcbd3ed466b165136396c8e2f677ab84f9114"
+    ],
+    "TNF": [
+     "960448eda766017ee6fe6ea03de690ca80fce8b0"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamedefeat_krisbowers_79bpm_body_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "6b0abe6b5614cd5fbda16c22b23c09ce5ae10892"
+    ],
+    "MNF": [
+     "a966bee6d3b816914c3c94c7714e740c44e00b6e"
+    ],
+    "TNF": [
+     "e26ecc0f9117db883a0c88eb34be61d4371a769c"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamedefeat_krisbowers_79bpm_intro_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "f07f8dc6c1ce45174147f6bd609f48369eaad08b"
+    ],
+    "MNF": [
+     "4f2de609c8655c552f13e9277df06e9447a4717d"
+    ],
+    "TNF": [
+     "0c480912d8a2ba10618dd509fc76a0cbe5f5c0fd"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamedefeat_krisbowers_79bpm_outro_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "f07cefafab87482d27f671d78b66eb719db7d0ea"
+    ],
+    "MNF": [
+     "d7c7fea7acf06f1e2c34ce253a89b3acf67cc429"
+    ],
+    "TNF": [
+     "35ff09cd22bdea896312a9106fc1b7b193a5ac9f"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamevictory_krisbowers_79bpm_body_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "773c8901cd4cd7e9359eef318015dcd67c820434"
+    ],
+    "MNF": [
+     "d6b21c5c59dbb287a32a2dacf26e86e004a9cce1"
+    ],
+    "TNF": [
+     "ec8d2ee732be610054841ecfb0022da54da99029"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamevictory_krisbowers_79bpm_intro_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "c478965b46cd8e9c1cbcb9c0787076c92d7080e1"
+    ],
+    "MNF": [
+     "eb5f68ae4432983388c609afbac4369097927f0b"
+    ],
+    "TNF": [
+     "a53ebb010395982d4132e4c24600f928cf916a29"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamevictory_krisbowers_79bpm_outro_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "3ab9fb96d61a861dc16cdaf0533a5970a16d1787"
+    ],
+    "MNF": [
+     "02c9815fe9a255bd6877348e8cc27472ebdb3ea4"
+    ],
+    "TNF": [
+     "4b7611fbbf36ace4b53d0cabb4b559cd9670997c"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_halftime_maintheme_intro_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "20c92b2117890471f873a1fdce6de721b18f1f4c"
+    ],
+    "MNF": [
+     "b7cfaf4b1810dbfe5660ef0ab28f59254255bc77"
+    ],
+    "TNF": [
+     "375416d9153aee9880b47a78ea78230138863cac"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_halftime_maintheme_loop_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "f60e7bb15327e1d6ab7c1bde6c63f109eb6bc55a"
+    ],
+    "MNF": [
+     "a5390b03489a4006f0a881a06f08d80082d4ded4"
+    ],
+    "TNF": [
+     "e95dce8d553d2d4f596085048d6bf57e9b95f96d"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_pregame_maintheme_body_hero_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "0a8e98ff62f4a1790a1f2e689084a4d347abcdac"
+    ],
+    "MNF": [
+     "c264477a3388b639855d2dfb60c28d4e0f3b0752"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_pregame_maintheme_intro_hero_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "9d9640f963cb5922d59247098c6425463af40019"
+    ],
+    "MNF": [
+     "2c150cc176cb85dcb73835fc6027eebc9f2ade0d"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_quarterbreak1st_maintheme_intro"
+   ],
+   "payloads": {
+    "SNF": [
+     "78a1e221d695a8bfa790e0e79c1d4eca6c05302b"
+    ],
+    "MNF": [
+     "2e8d7b624937f92ca3a88e6a9684db11ed3e5238"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_quarterbreak1st_maintheme_loop"
+   ],
+   "payloads": {
+    "SNF": [
+     "422e6b246071defb62d24b5adbd863f2a02b086f"
+    ],
+    "MNF": [
+     "4bddac002dcf5502c72f2ac16bbdf31327cd1814"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_quarterbreak3rd_maintheme_intro"
+   ],
+   "payloads": {
+    "SNF": [
+     "163cd33b1c98132bdf070845a569c7618c60e3fe"
+    ],
+    "MNF": [
+     "2005856b965d13a62bea508b8e7f20ade60f2416"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_quarterbreak3rd_maintheme_loop"
+   ],
+   "payloads": {
+    "SNF": [
+     "fbbea65f4a1243c603aff19764cefcdf3a8be1d3"
+    ],
+    "MNF": [
+     "ba9a19888379ee56f7a233644482ae182a4b8d4a"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_halftime_primetime_mnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "3870037027fb7e46aa8ef5cae61a5646b1360aa7"
+    ],
+    "MNF": [
+     "fe84345b1a3622f6ac4b0965feb8f25148c96d1a"
+    ],
+    "TNF": [
+     "37b5a283718cb826abb4c24841bff2bbdbcb2c88"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_halftime_primetime_snf"
+   ],
+   "payloads": {
+    "SNF": [
+     "56f9b04f0b8e8b93c7f52e328628c8579327cc93"
+    ],
+    "MNF": [
+     "2d12ca4a27dff79a97e19ca5492410677374e74a"
+    ],
+    "TNF": [
+     "93aa70c6108aeb79a18c0228834162177b8806f0"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_halftime_primetime_tnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "d8938a22c9d6081bc028518c7d4b35223be19b8a"
+    ],
+    "MNF": [
+     "9e1751622dc9bd2b64eb0bd29580496c811fd4d6"
+    ],
+    "TNF": [
+     "1f7fb3e5f81755a1e1c8850f5d74521a74c7b375"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_body_mnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "8734936dad12a491f6525f1fa8aa5c1922b840a4"
+    ],
+    "MNF": [
+     "834b4be314653f3ba20a5bef85fec59bd5f8f95f"
+    ],
+    "TNF": [
+     "6843c8057399cf3d46823d80d559bf0545b4bd11"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_body_snf"
+   ],
+   "payloads": {
+    "SNF": [
+     "fa1f5298920f222ac0d08ee59bce3b32d0cdbccb"
+    ],
+    "MNF": [
+     "56d6bc10fc0998af11f3e9ace44110a1c3829325"
+    ],
+    "TNF": [
+     "57eeecad7f3830bcc38ec73bdd38857257cfdd64"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_body_tnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "aed31f7cf4c597d5f2aed83ac2f3f8418ed471fe"
+    ],
+    "MNF": [
+     "68060f32225508fca59824583bc86aaf209c1963"
+    ],
+    "TNF": [
+     "e7a4e582c974d24fc55809398cfad98fc6c2a05c"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_intro_mnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "56209ca614ce38625cb12d4b64aa42bd688e395a"
+    ],
+    "MNF": [
+     "294152488afee9f58c4d724ca6faa480706ae186"
+    ],
+    "TNF": [
+     "f4e1413fa82afa8edbf96c6212e12241f28952ac"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_intro_snf"
+   ],
+   "payloads": {
+    "SNF": [
+     "06450a5ecdacb0a34f8d82d42ae52b7601b1b98b"
+    ],
+    "MNF": [
+     "fcdfbcc47dc8c80971a02967096ec19a4be29cad"
+    ],
+    "TNF": [
+     "115e5465b333659ca9a5e448886b19f3cd5ad96b"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_intro_tnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "20e59df5972927ee3a831f92103027b5b4d70162"
+    ],
+    "MNF": [
+     "0d8949565c8c55d831dde5123476d73fa653d2b0"
+    ],
+    "TNF": [
+     "ef65ed0fde1dbacb5a77c2a5b0c397f1f9471741"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_outro_mnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "d8022a9b157765dbb307b2c3109822e1de2052e2"
+    ],
+    "MNF": [
+     "52a19a697fde62d431906b9d59fd04aa26328159"
+    ],
+    "TNF": [
+     "8033c96f82f161044aaf0498f47244f8e9d6d72f"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_outro_snf"
+   ],
+   "payloads": {
+    "SNF": [
+     "638d087276ce8e90f0cb6f4b4c0dc9da2fd69c5e"
+    ],
+    "MNF": [
+     "ad4aa0c0707ad279eacac8e71fba3c47f63309fa"
+    ],
+    "TNF": [
+     "0475485955d0c1f3bf764be1df4ed8cecf90c201"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_outro_tnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "d0bc0d263b984ba6dbf061bba114c9c54e57e0cf"
+    ],
+    "MNF": [
+     "6578fdc70b68e6adfd41d47e8a1c87792ad2a1db"
+    ],
+    "TNF": [
+     "0fa233e97ecc433d68bd83d20a9b051311970a1f"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_body_mnf"
+   ],
+   "payloads": {
+    "MNF": [
+     "5163e173658c582bf1015ca6977c7fa370f1c98b"
+    ],
+    "TNF": [
+     "3b84850491ea8d1584f8dfa25ef4c9432d641bbd"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_body_snf"
+   ],
+   "payloads": {
+    "SNF": [
+     "de2af058fecf65379308ef673fe229e84c43fc77"
+    ],
+    "MNF": [
+     "41c91561aeda6d1834ae0fa3ddae6f481e34a782"
+    ],
+    "TNF": [
+     "89cfbf28bc9e6487e1a7c5055bb466b632066c17"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_body_tnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "68b73d74c0d8cb515eecf5dd7bfa4884ab4785dd"
+    ],
+    "MNF": [
+     "a45b208d2413d7411167c9732da0182b1909eca4"
+    ],
+    "TNF": [
+     "9be00c686c3c9741448302f5417c2f74f290f549"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_intro_mnf"
+   ],
+   "payloads": {
+    "MNF": [
+     "38b36b5f850b08ae3b96e0af09029eebe4b2d46f"
+    ],
+    "TNF": [
+     "b58d50086088ff44eb1fd0945cc921a2eea3fade"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_intro_snf"
+   ],
+   "payloads": {
+    "SNF": [
+     "94c7d5dea17453fad8f28516407ec07df4cdb95e"
+    ],
+    "MNF": [
+     "714d2d29b67c044c1c763b32e2c705bfdf8b18d6"
+    ],
+    "TNF": [
+     "a88f1047383448faf0d3fcba60c8cb7e4fba14a8"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_intro_tnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "95011031df03e73f37738b11ff1095925f26f78f"
+    ],
+    "MNF": [
+     "4b3d78f54ca778d660e3266b46bd592481896e7b"
+    ],
+    "TNF": [
+     "b87d43477fd0bfab0bc26f620f04d5ffba5d6bfb"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_body_mnf"
+   ],
+   "payloads": {
+    "MNF": [
+     "fc47f75d2798d5d530d76281b3a9afa29bf8455a"
+    ],
+    "TNF": [
+     "9341ead819085a6555d0a90d5981eaacc713f176"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_body_snf"
+   ],
+   "payloads": {
+    "SNF": [
+     "64c926af3021a2616446b759a0022032fe7f895a"
+    ],
+    "MNF": [
+     "dbc53ca1285c6b3b65aa137eb9afff93e9123cce"
+    ],
+    "TNF": [
+     "9f680d05dbaee9cdedd957548c05c45baff965d8"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_body_tnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "0a8621170a524251f9138375245fc23337ea9ba3"
+    ],
+    "MNF": [
+     "dbe2d34cd290f925e2f47922b6ee4fc12bd1dd37"
+    ],
+    "TNF": [
+     "c29578b89aa9dc02103cb2c3a0ce51268a3d5014"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_intro_mnf"
+   ],
+   "payloads": {
+    "MNF": [
+     "bb500b18d2b497cb518e929f6fb3b6012299868d"
+    ],
+    "TNF": [
+     "b94788ac9c1e1d94f72fa1d7be7520545ff71a54"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_intro_snf"
+   ],
+   "payloads": {
+    "SNF": [
+     "c0364c6eb51a9c67b16198d50e8005beb13a25a4"
+    ],
+    "MNF": [
+     "d812bc25483f90fdfa255742739366045e2dc44a"
+    ],
+    "TNF": [
+     "be6ef2c9e6d771a5e21009360e0cf762e188046e"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_intro_tnf"
+   ],
+   "payloads": {
+    "SNF": [
+     "0c7933088cebc612bb17faac49821cd934a192d8"
+    ],
+    "MNF": [
+     "25d94f383624e183d6e1e341c99b95ed9e017c50"
+    ],
+    "TNF": [
+     "237b8a7dfbe692aa92cbff8951158c99a606a23a"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/weeklyrecap/upm_chapav34_16_international_statement_main_track_bell_dexter_intro"
+   ],
+   "payloads": {
+    "SNF": [
+     "5563e892f718df57b99e707fbcd6a3a3521aa6c8"
+    ],
+    "MNF": [
+     "9e0aa976ea8eeb6f65c9d4e22cdbf93c3a604446"
+    ],
+    "TNF": [
+     "866768e42c895bde05090708e66b778e1bc8483e"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/weeklyrecap/upm_chapav34_16_international_statement_main_track_bell_dexter_loop"
+   ],
+   "payloads": {
+    "SNF": [
+     "704347180a0f5be530cb01e9ff790febdbeb6b02"
+    ],
+    "MNF": [
+     "8db98966ae55ec42e3378b839d6a6e43f3940014"
+    ],
+    "TNF": [
+     "fa72ab3aa85c977d55e0f0e2810d9fff9314c361"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/weeklyrecap/upm_fc1_41_powersurge_instrumental_long_nelson_1393165_intro_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "9220ffbdd2bc97997cf0f6f813aaa68cf4860129"
+    ],
+    "MNF": [
+     "2ee01dbabbbf2972019acc53c19e4510c2017a6b"
+    ],
+    "TNF": [
+     "4b195b5ef0fd101757ffa2a2e42b16351ad44fd1"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  },
+  {
+   "key": [
+    "res",
+    "sound/coreaudio/samples/music/broadcast/weeklyrecap/upm_fc1_41_powersurge_instrumental_long_nelson_1393165_loop_nwa"
+   ],
+   "payloads": {
+    "SNF": [
+     "80f6444c5466e326681b42deec2239ac0c4bd6de"
+    ],
+    "MNF": [
+     "a8043bfb0216a67a80d81463ed795790ce53dfa8"
+    ],
+    "TNF": [
+     "6b049985edc653b40503610e4e6512bf3ea83b56"
+    ]
+   },
+   "branches": [
+    "MNF",
+    "SNF",
+    "TNF"
+   ],
+   "verdict": "CONFLICT"
+  }
+ ],
+ "summary": {
+  "shared_names": 126,
+  "identical_names": 5,
+  "conflict_names": 121,
+  "direct_conflicts": 1,
+  "conflicts_by_top_folder": {
+   "(chunk guid / unnamed)": 10,
+   "content": 5,
+   "muse": 4,
+   "sound": 102
+  },
+  "conflicts": [
+   {
+    "key": [
+     "chunk",
+     "02c365b3-e8cf-b248-15f4-72c50bbf8e8d"
+    ],
+    "payloads": {
+     "SNF": [
+      "f68f9f632b597c0e6c4c4f696679babe8ae49004"
+     ],
+     "MNF": [
+      "3c2df0b97ca50c3640d669177c4a831565c3ab20"
+     ],
+     "TNF": [
+      "de6612e37d8a822c7f2f1f76067b013f2d3f59c6"
+     ]
+    }
+   },
+   {
+    "key": [
+     "chunk",
+     "2f6de780-c7f5-6ccd-d9c3-633878b59251"
+    ],
+    "payloads": {
+     "SNF": [
+      "4d81be87c611ede5e0ac9a8ffc793fb520d4d5d9"
+     ],
+     "MNF": [
+      "cf749acbd062c912a433513c5ccc8c39f03d3040"
+     ]
+    }
+   },
+   {
+    "key": [
+     "chunk",
+     "4ea6749a-badb-dca9-251d-7de73433a491"
+    ],
+    "payloads": {
+     "SNF": [
+      "84a29df468f8d9186cf6d71e6cf79c22a0cb762a"
+     ],
+     "MNF": [
+      "3c2df0b97ca50c3640d669177c4a831565c3ab20"
+     ],
+     "TNF": [
+      "de6612e37d8a822c7f2f1f76067b013f2d3f59c6"
+     ]
+    }
+   },
+   {
+    "key": [
+     "chunk",
+     "68e97c69-4f94-2d12-0d95-3f01e2bcf6d5"
+    ],
+    "payloads": {
+     "SNF": [
+      "7bb8563ef6770c5979ba61f7a5b1f9fe06b5cb05"
+     ],
+     "MNF": [
+      "e718f7841a47aadfd7a1c70ae038ce5508a46c59"
+     ]
+    }
+   },
+   {
+    "key": [
+     "chunk",
+     "75692318-7297-132e-796d-9fbb03ffc8c5"
+    ],
+    "payloads": {
+     "SNF": [
+      "976d426dae13c8b6961edde0005b2f67590122ca"
+     ],
+     "MNF": [
+      "6e6222819d30e1efc34b18acd309f249e489198b"
+     ],
+     "TNF": [
+      "ba37110412c731ae10cdb2f57526237fc8f8dfec"
+     ]
+    }
+   },
+   {
+    "key": [
+     "chunk",
+     "8eced891-56dc-99c5-26fe-c08873d37ef5"
+    ],
+    "payloads": {
+     "SNF": [
+      "b439a30b95f42e3d92f1420831739820fa2e92f7"
+     ],
+     "MNF": [
+      "6e6222819d30e1efc34b18acd309f249e489198b"
+     ],
+     "TNF": [
+      "d77c69eeac9874b4f6933137bfe51f660ffe32d1"
+     ]
+    }
+   },
+   {
+    "key": [
+     "chunk",
+     "9f3d585b-7341-05dd-02a9-65d596d9c8f5"
+    ],
+    "payloads": {
+     "SNF": [
+      "976d426dae13c8b6961edde0005b2f67590122ca"
+     ],
+     "MNF": [
+      "85e41dc5bf5dcb9f7b55a971acd6cb6ce42f8858"
+     ],
+     "TNF": [
+      "ba37110412c731ae10cdb2f57526237fc8f8dfec"
+     ]
+    }
+   },
+   {
+    "key": [
+     "chunk",
+     "bc863eec-e562-3ffc-23cf-5bbc5155d14d"
+    ],
+    "payloads": {
+     "SNF": [
+      "bf761f47b39bdcb2184ac3dbfeabbe057bd5fb43"
+     ],
+     "MNF": [
+      "6b9ff6e0de57cf9555ad0ab624710d619e4d1493"
+     ]
+    }
+   },
+   {
+    "key": [
+     "chunk",
+     "cc83a941-4f54-9a40-ccd5-8802160bca29"
+    ],
+    "payloads": {
+     "SNF": [
+      "4d81be87c611ede5e0ac9a8ffc793fb520d4d5d9"
+     ],
+     "MNF": [
+      "cf749acbd062c912a433513c5ccc8c39f03d3040"
+     ]
+    }
+   },
+   {
+    "key": [
+     "chunk",
+     "ebdd28d9-b23c-0b77-f94b-dd0642a1b36d"
+    ],
+    "payloads": {
+     "SNF": [
+      "5ed70a026fa3b6d757faa91403bf0be62047d686"
+     ],
+     "MNF": [
+      "e718f7841a47aadfd7a1c70ae038ce5508a46c59"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_avicii_levels_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "7a69509aff35b668d9b577a90329b0f037e5f821"
+     ],
+     "MNF": [
+      "466c737d413368730e7af5da9cd262c75ac705b4"
+     ],
+     "TNF": [
+      "18f0e53e55a34d914ae58f51f72a77887b1b5985"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_deemula_madeitoutalive_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "daaf99c32a3544a65fe894458c43509dcac8b7a1"
+     ],
+     "MNF": [
+      "c6b55180115d32c8b948b10476f490bc101d4b93"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_frenchmontana_eversinceyouleftme_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "f45620fb88feefd05a777e8ecb7394424f2ffcb2"
+     ],
+     "MNF": [
+      "fa0e4ac17fb8984bfcbee03cc96ad983f4f01690"
+     ],
+     "TNF": [
+      "8d68c426aa5799558a535951d341b3cf14c75ca7"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_grizxlevity_popoff_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "db7c34d528db2551d483ea1645c7192835829e0f"
+     ],
+     "MNF": [
+      "be71d564c53db359e0b207d77c3770014f6cf8a0"
+     ],
+     "TNF": [
+      "e482b3b4c7332f1f8ad363545feda80c4e302826"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_hitboyxthealchemist_businessmerger_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "96ed8fe060e74f920c76aa872fbea8e71c84d51b"
+     ],
+     "MNF": [
+      "4a879af368f566228affbd0cee4b4004d522200c"
+     ],
+     "TNF": [
+      "03baf4aead4ea4a148c8ce8e68bb45eb1815b327"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_macklemorexryanlewis_cantholdus_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "ce4a075aa964f46fe4a9c00acd593342bf830aab"
+     ],
+     "MNF": [
+      "bcaebd04621d21eebbabb5a9ca9612c919776c5d"
+     ],
+     "TNF": [
+      "759df6575f37660cfdef4a65ca42a3e0737a3989"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_nasxdjpremier_gitready_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "fedc7e935dd41a254c6a8f48caace626c1f7569b"
+     ],
+     "MNF": [
+      "e2964713070bab213b0ad94183e2ceb047595b27"
+     ],
+     "TNF": [
+      "3c4b6eda1cefa611536ffe2cfe8bf7bbec680d8c"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_nipseyhussle_lasttimethaticheccd_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "4bfcb21295f3be102d4d7c3252a6b0cdf13f2d12"
+     ],
+     "MNF": [
+      "48dcf67238047a82aa3fc7e7c6d63eb380c65867"
+     ],
+     "TNF": [
+      "f2c5efdea5f224a86e3adaa21ed6fa2222206b24"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_sampathegreatxmwanje_cantholdus_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "de50ed2ff45fcc8f29344baa836ed8ba16074b50"
+     ],
+     "MNF": [
+      "cef1193b9d50dada21f248e6bc7972e21cab9890"
+     ],
+     "TNF": [
+      "d9c8de4333222c82cd6d8dc6e06d5c2e50323abd"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamedefeat_krisbowers_79bpm_body_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "bd6f901187bb078cd620e04aee113f792448ebd6"
+     ],
+     "MNF": [
+      "efb7c711580df8fbca471a2aafc1a88d44106cb0"
+     ],
+     "TNF": [
+      "44cde8128645cd9600df1f89d45f01a64fb5803c"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamedefeat_krisbowers_79bpm_intro_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "5b5036d7a962dfb4e37ecccc9fc02e589c6dabed"
+     ],
+     "MNF": [
+      "83207404d6c541d9bcf38fb7f20025309bc1fb76"
+     ],
+     "TNF": [
+      "693a6394297584d1b049247d075514dc539ed770"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamedefeat_krisbowers_79bpm_outro_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "c8dd5c99b6aff2316180796ee8b717eca445e4c3"
+     ],
+     "MNF": [
+      "bebd953ba011008448120ab1266b1b5e12406150"
+     ],
+     "TNF": [
+      "64523434a023084106c62cf8311b1f1f610d9579"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamevictory_krisbowers_79bpm_body_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "eb96ea00e2b50320df4b62e23ac36a41192db335"
+     ],
+     "MNF": [
+      "75f0797d325a95671207e01e32f2c2df27d337df"
+     ],
+     "TNF": [
+      "571789ab21ebf600af9d4d3aa876140553a1f1ba"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamevictory_krisbowers_79bpm_intro_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "49768a003d19180f93e540dabe866332092fc2c8"
+     ],
+     "MNF": [
+      "ad97469426db4004fce43c3a9fcfa75c6205cc58"
+     ],
+     "TNF": [
+      "4742f44dfa7df4ba245f35c0e76b83478fc0b652"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamevictory_krisbowers_79bpm_outro_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "7f9b4a24d77da39b05e9d7d54d6e12c531aeb6e1"
+     ],
+     "MNF": [
+      "ef87f458e3845b2d804746dde3d477f8403ade50"
+     ],
+     "TNF": [
+      "9987847e936fda9042aab08a9390d1660dc25767"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_halftime_maintheme_intro_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "febcddf4f7392b31a3c5f2fa4b27345e0ffe978d"
+     ],
+     "MNF": [
+      "3f084687f8c99324b143e4d834bd7194f4a9eb51"
+     ],
+     "TNF": [
+      "389b8efb7e45d79c693c2563d4115a4fec14c779"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_halftime_maintheme_loop_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "0c93d2eb539c170d3abb993e923245a3822019fd"
+     ],
+     "MNF": [
+      "6dfff2367fa14b036a3f7a32fa81f187603c1619"
+     ],
+     "TNF": [
+      "650f1eb2fd24e21dc40624eed9e27dbf98b6ed7e"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_pregame_maintheme_body_hero_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "dc8059883183a85f07ed1eed65921185b86d9eb3"
+     ],
+     "MNF": [
+      "ff1ed4f8d679c29a5b04e1c3fc51b99795c6f373"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_pregame_maintheme_intro_hero_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "7356e06bcb0983de4a2e6d566a9f2826fe8e5641"
+     ],
+     "MNF": [
+      "e958f00259fcf91c321997b42a4a952618a8a80e"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_quarterbreak1st_maintheme_intro"
+    ],
+    "payloads": {
+     "SNF": [
+      "90d796c8f9ed803631aa5878ed88574a23960617"
+     ],
+     "MNF": [
+      "a508fe1f76752c3681579090b089b450820b1976"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_quarterbreak1st_maintheme_loop"
+    ],
+    "payloads": {
+     "SNF": [
+      "a17c4021f7a64120c77b7faca4cbf20c801e9fcb"
+     ],
+     "MNF": [
+      "7d4aa9b7438f4f85297ccc073e1d66242286911f"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_quarterbreak3rd_maintheme_intro"
+    ],
+    "payloads": {
+     "SNF": [
+      "68da3afaa7b3770e78846fa3780e7b642504907f"
+     ],
+     "MNF": [
+      "d56bd55d126badb49a6851bf25f98f149c7729b3"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_quarterbreak3rd_maintheme_loop"
+    ],
+    "payloads": {
+     "SNF": [
+      "f14f3c8ecb4c40062a4eed17593fd1f37dba9d89"
+     ],
+     "MNF": [
+      "789eebb6ad37a11e04fe75c69b87dfae9dad4a36"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_halftime_primetime_mnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "ed2e3fd192b9efc9a407eb2d99009a39db9c6369"
+     ],
+     "MNF": [
+      "5da3f4cadb5d1138ac7f9b8979e83678ca091196"
+     ],
+     "TNF": [
+      "02b898e2001160ae5728167e38e433b84c63b14c"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_halftime_primetime_snf"
+    ],
+    "payloads": {
+     "SNF": [
+      "5f45926b6a957c815c7e049b8a6e3598c20f9d96"
+     ],
+     "MNF": [
+      "dac069a2fbbd3dc0d83fa24d8ce9340a1c4ccd20"
+     ],
+     "TNF": [
+      "b5b98ec9e21c7d5710114caedf056ab6361f482f"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_halftime_primetime_tnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "28c0f68a3101f11e87007ec5023f41550c7ff252"
+     ],
+     "MNF": [
+      "bb780696fd265925d3249059294055e9b9172363"
+     ],
+     "TNF": [
+      "5ae0a67af74f979391ea03c1a7ccfbcf3abb3827"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_body_mnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "4ea0169fc8bdc63b08895c6a532fa1336375df15"
+     ],
+     "MNF": [
+      "bd91a94468a683afe104de787f9b90b31467489a"
+     ],
+     "TNF": [
+      "279d9405ab4625740cb26da6922240636f5ebe9c"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_body_snf"
+    ],
+    "payloads": {
+     "SNF": [
+      "6729ec9312624c8424a625c420d18a1fd75d08bc"
+     ],
+     "MNF": [
+      "f4f60692bbb55b0ec5b5cac35e3055d9fe552632"
+     ],
+     "TNF": [
+      "a468e513286edc84451d1af6754c6e9f0573cfc2"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_body_tnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "86385b18b937ea33976941ec8308b69ba94042e7"
+     ],
+     "MNF": [
+      "8017f6b98f55806619baa72bd0366a401b881349"
+     ],
+     "TNF": [
+      "70a4afd69810b533ed8aa0a9d352ea675f1b6160"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_intro_mnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "26ca2c4324c22518f28f70ec8a85c23d1c6445f9"
+     ],
+     "MNF": [
+      "71c02b8f7fc4bd807052c9ad379215bd7f08f396"
+     ],
+     "TNF": [
+      "5896f3f6932cd9f5bb5c601e9045562187720739"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_intro_snf"
+    ],
+    "payloads": {
+     "SNF": [
+      "d3d5dd16a285c3761cdd3b046fc6a840771dd551"
+     ],
+     "MNF": [
+      "184b95c1f8b3bea6ccfb10a76077958329883eda"
+     ],
+     "TNF": [
+      "8a64786df43accb6366f13c4a666362e23b417c4"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_intro_tnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "6543ab8257a804abe5233741cac5f977c2790352"
+     ],
+     "MNF": [
+      "06ab9557dae25a2d0e9eddd8f9b545cfc5609a33"
+     ],
+     "TNF": [
+      "7f60e6a97e1e687da4265322f177e9d82bd5135f"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_outro_mnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "2b735d7a9f5e45afca4b8670ed93ad929bf07dd3"
+     ],
+     "MNF": [
+      "3e4bdf80cc455ffa9f9558bb739d6fb31b716e52"
+     ],
+     "TNF": [
+      "ad79f7cc3dcd6f1fb9a9693c15169e699ba10262"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_outro_snf"
+    ],
+    "payloads": {
+     "SNF": [
+      "36893a38e74047e47765b7f61bd25a98bfdec27d"
+     ],
+     "MNF": [
+      "bb507be625e633773515ee8fafe93693f73eae90"
+     ],
+     "TNF": [
+      "4b4891679345f0d24a6576efe6120e1611df6b3e"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_outro_tnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "6265863748dfd96be8f34480fbfd200656b46c70"
+     ],
+     "MNF": [
+      "363ac0134da2791cfd55f8efe3ef2ee4950cf8a8"
+     ],
+     "TNF": [
+      "15f7f9c77ec053fd5662da29e784e2a31f37b60a"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_body_mnf"
+    ],
+    "payloads": {
+     "MNF": [
+      "12fd043279c8aca5f8f2a0fb948bc5f4d83e2f79"
+     ],
+     "TNF": [
+      "f6464273296857e7031d5d8223c725bb0515ad5c"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_body_snf"
+    ],
+    "payloads": {
+     "SNF": [
+      "ee6b6e348e000b2f6684a4dc65b25c131840ab27"
+     ],
+     "MNF": [
+      "116f7179b3142050018f78bc9f58e92f3525c2b8"
+     ],
+     "TNF": [
+      "7bb7505c8acb57e5e0da74572b8d6c4886f0b791"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_body_tnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "7b9a0a76339c49ddbaf07098521c22db4bd736b5"
+     ],
+     "MNF": [
+      "e8c53450d4580cf048da1b0eacd1c1ae6942fb6f"
+     ],
+     "TNF": [
+      "5eeeef3f3249b2706b529c34c18a7b5cac9b4d4e"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_intro_mnf"
+    ],
+    "payloads": {
+     "MNF": [
+      "ec8a30158b7bd8978fa69b44d18cf5a5bc1fa80d"
+     ],
+     "TNF": [
+      "1e41503c42d1b4260eaf6cc9acb5725f43cbb508"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_intro_snf"
+    ],
+    "payloads": {
+     "SNF": [
+      "39d541ca832498fb160105267998327f3f4a9dc9"
+     ],
+     "MNF": [
+      "c9b182469c8a3cd70f7bccf33278bf8684c5af25"
+     ],
+     "TNF": [
+      "5698d68f8bc9dcdcc1a3949016b0f4ec7eafec7a"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_intro_tnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "5ca9a4e218c73d40774d4bf6067d99d8fd58301f"
+     ],
+     "MNF": [
+      "ce22d39e5107d2a568caed40957fa0bea0a6be1e"
+     ],
+     "TNF": [
+      "dfb67104606f4c0a67f3740f543cfa03c7316250"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_body_mnf"
+    ],
+    "payloads": {
+     "MNF": [
+      "9f2a62bb6f3d4c55cf5090ac9f67f2b8e89216a6"
+     ],
+     "TNF": [
+      "b0ca0a7711bea3e2d7d7263662183d5ee07ddd47"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_body_snf"
+    ],
+    "payloads": {
+     "SNF": [
+      "95a6854283a3d55266b890d9564b047c8c7cbca5"
+     ],
+     "MNF": [
+      "d2e7b9edfbc086c6163def9eff76986cc974cc2d"
+     ],
+     "TNF": [
+      "22541e97282315529a9948f9fa6541c13b2c44d4"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_body_tnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "6403b207a4f81cdcd86741afa65098066a55282e"
+     ],
+     "MNF": [
+      "4024dd9570250239ee8b51de1714cb242bd98d4a"
+     ],
+     "TNF": [
+      "81e25316ce87dbbd168e33b9b67a0f7c3d3e394e"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_intro_mnf"
+    ],
+    "payloads": {
+     "MNF": [
+      "9543bc1647648fa30d6e2a9f204374d092de8fce"
+     ],
+     "TNF": [
+      "332876c6ef5f5db56ade5b9c9a31f2caf82058e2"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_intro_snf"
+    ],
+    "payloads": {
+     "SNF": [
+      "32c09b283f18bc681cdc691cee0d74cefa59f570"
+     ],
+     "MNF": [
+      "1b7ca7c01f851233d6f804a0bb3abb46d45a09e2"
+     ],
+     "TNF": [
+      "11f67e229bb588f42e3478aebac72302166ace37"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_intro_tnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "7878e828bd3fd62ead84236d471ebfb3b6316939"
+     ],
+     "MNF": [
+      "8d40dac9d3616867f61378bf54d24e7082767c93"
+     ],
+     "TNF": [
+      "b33c16d15a791c2f9dcc10d85ec8335484e79881"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/weeklyrecap/upm_chapav34_16_international_statement_main_track_bell_dexter_intro"
+    ],
+    "payloads": {
+     "SNF": [
+      "b8e370636876bad2d3264df556e86edd6adca51a"
+     ],
+     "MNF": [
+      "8fd149d01e3a276850bbd6bac90c932b3182768c"
+     ],
+     "TNF": [
+      "4fe7c99c01cdbe0c61ef398bebcf225e54e7a5cc"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/weeklyrecap/upm_chapav34_16_international_statement_main_track_bell_dexter_loop"
+    ],
+    "payloads": {
+     "SNF": [
+      "f54afa258d9611e2a4497e7b279cfbe8eb827d2f"
+     ],
+     "MNF": [
+      "4d5799c4e48dfb1dd5ae03715d0683a84fa9346c"
+     ],
+     "TNF": [
+      "36e67c67273191c858944e5bffac96ef255e2986"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/weeklyrecap/upm_fc1_41_powersurge_instrumental_long_nelson_1393165_intro_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "a565a29e4ba05d3e270b75a58f85684d9a81957d"
+     ],
+     "MNF": [
+      "074b8656a485efe0c3982cf103b7fddba2919d1c"
+     ],
+     "TNF": [
+      "a7186dedaafa02cda3fb6811addb5cea8c649095"
+     ]
+    }
+   },
+   {
+    "key": [
+     "ebx",
+     "sound/coreaudio/samples/music/broadcast/weeklyrecap/upm_fc1_41_powersurge_instrumental_long_nelson_1393165_loop_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "fb68150264fbd8b16b5333bb272ec927cd17ef46"
+     ],
+     "MNF": [
+      "bbdbc0eefdbc658c2a1d7a34e929943a63aef047"
+     ],
+     "TNF": [
+      "c8ed67132216bcb409b05f28d52123c2c5b710bd"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "content/broadcastgraphics/textures/logos/gametype/logo_generic"
+    ],
+    "payloads": {
+     "SNF": [
+      "a7dcf6c7315e0204c892ffd1f0e60574cbe9a067"
+     ],
+     "MNF": [
+      "7c08179d8a0a115ef1637ad32f404512ae973e50"
+     ],
+     "TNF": [
+      "284c2bcc07cf45baa5c4cefadc683dbe1b697ef5"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "content/broadcastgraphics/textures/logos/general/logo_eas"
+    ],
+    "payloads": {
+     "SNF": [
+      "abacef3bd5585726b3743f7183a017ff3dba728c"
+     ],
+     "MNF": [
+      "5b3574fd96f7ff8bdf15bf4830763795dd73dd2e"
+     ],
+     "TNF": [
+      "313a2b96489cc5f08db57c50527feaef97be3d41"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "content/broadcastgraphics/textures/logos/general/logo_eas_madden_black"
+    ],
+    "payloads": {
+     "SNF": [
+      "5bc0284caf641358e0374a03cac3f399d343bb52"
+     ],
+     "MNF": [
+      "9de7778ae4b15b6da36254c7061311ef6fff4dba"
+     ],
+     "TNF": [
+      "5f14f3f274e249c3c623f4fd13d3b12f162f4461"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "content/broadcastgraphics/textures/logos/general/logo_eas_madden_white"
+    ],
+    "payloads": {
+     "SNF": [
+      "073afa12a2786d353408f66d8c4b700e419438d1"
+     ],
+     "MNF": [
+      "1b8e9d5a5090dc41ee099f08f719f6f48b23487b"
+     ],
+     "TNF": [
+      "7013438b516a422a46d42f8b80e3635778b83bd4"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "content/broadcastgraphics/textures/logos/general/logo_nfl"
+    ],
+    "payloads": {
+     "SNF": [
+      "d0813b893d682e856e4a8857bd9e5ced464bdf9e"
+     ],
+     "MNF": [
+      "8c0b268d341619e8d3f2f81b4277fdeb18207bbd"
+     ],
+     "TNF": [
+      "915205d3b90790afe3993c2c814a0b57c13c03ca"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p"
+    ],
+    "payloads": {
+     "SNF": [
+      "70e9946b3f0acbf85f1263d64eab1996ad468e3f"
+     ],
+     "MNF": [
+      "292c6dafb73f00e9069ccc1516d69353693ab41f"
+     ],
+     "TNF": [
+      "e4de408cac19ebfc0219eb6d8f288826a23938a6"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "muse/broadcastpresentation/assets/packages/timeout/2min_music_p"
+    ],
+    "payloads": {
+     "MNF": [
+      "c8053c6081f3fff88dbeebfc2903065f504942c0"
+     ],
+     "TNF": [
+      "6e7c72ad6c8832e2352436ec3b1f690de3c9abcb"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "muse/broadcastpresentation/assets/packages/timeout/two_minute_offline_p"
+    ],
+    "payloads": {
+     "SNF": [
+      "677e1a6116e51e9504851a8e7ff60b07672cd7e3"
+     ],
+     "MNF": [
+      "55c0e76136764393ec5fc5d8b670ada8c33a9a04"
+     ],
+     "TNF": [
+      "08abfd16de44d8b06856c6060959833e7853ef98"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "muse/broadcastpresentation/assets/packages/timeout/two_minute_p"
+    ],
+    "payloads": {
+     "SNF": [
+      "afe2f0a330727686895e86e1952817da0db13a49"
+     ],
+     "MNF": [
+      "d21c7dd0244ef57ccaecd44786fa4f2751a5e069"
+     ],
+     "TNF": [
+      "683a444b76060449bb777296f1a6fd697cb1cc6c"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_avicii_levels_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "d7d9febcd039551c8e360aec5350663c41b134d6"
+     ],
+     "MNF": [
+      "49192d528991f2a7830b1fd1b3604dec4e35682d"
+     ],
+     "TNF": [
+      "bb659acfb0c01d0fbd2d630702496663c866bd8e"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_deemula_madeitoutalive_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "e8d43d87a9341a064ab058e50132627b56d89ee7"
+     ],
+     "MNF": [
+      "f9832bec57b1384fc6f774732c0c57b46da3a8ef"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_frenchmontana_eversinceyouleftme_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "4f4f41a403600a2d8757b29187c1f5a51f065200"
+     ],
+     "MNF": [
+      "cb000c41406acfa5f4a19b1a00e364f2c57c0f11"
+     ],
+     "TNF": [
+      "77c44dd8e6365e04f954c20f7702dcb47b07be7c"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_grizxlevity_popoff_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "c2ebcb10d9ebf351c313316b92d1aefb6fee308a"
+     ],
+     "MNF": [
+      "22f137bc60418ccc84abfba640f082abbbd87278"
+     ],
+     "TNF": [
+      "ee59e1efa9686680a9eebe68b78ab430f7dde5f6"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_hitboyxthealchemist_businessmerger_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "8df40a933d5edec1415e46f9416f2da09d95401d"
+     ],
+     "MNF": [
+      "0336cc40f5b4ead6dd53bfd694067b13d6a0ffc7"
+     ],
+     "TNF": [
+      "c2dfa8e6188af49aa9a7e7064857a1bcb4edc108"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_macklemorexryanlewis_cantholdus_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "f56304717d0cc3e4d79ab8ce5d626b7f972fd01b"
+     ],
+     "MNF": [
+      "f46a9db4c01733dca079aa2b39bb2af9e15bb976"
+     ],
+     "TNF": [
+      "ef53fb8869eaec48dc4c840d0dd493d344a35c10"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_nasxdjpremier_gitready_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "0929743ab9f8a4e8b3a8c9c73bdb12448a5f4f1a"
+     ],
+     "MNF": [
+      "a6606e51c0e70047c29b62e7ff3b49656fd57e5f"
+     ],
+     "TNF": [
+      "b0e7d591888fa95507cd8a0e1bd05ecba248d31b"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_nipseyhussle_lasttimethaticheccd_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "42945ac46bcf2cff804445bec42d4c8c1934f42b"
+     ],
+     "MNF": [
+      "9c6282ca4b1bc2955529e4dae32c2c19f0567201"
+     ],
+     "TNF": [
+      "043009bc52b831cf1b43e1a094a96b0f5ef8aa2f"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/endofgame/m27_bcst_eog_sampathegreatxmwanje_cantholdus_instrumental_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "66a0191582f069d4a4daddcc2321066d2a29bd66"
+     ],
+     "MNF": [
+      "0e1bcbd3ed466b165136396c8e2f677ab84f9114"
+     ],
+     "TNF": [
+      "960448eda766017ee6fe6ea03de690ca80fce8b0"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamedefeat_krisbowers_79bpm_body_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "6b0abe6b5614cd5fbda16c22b23c09ce5ae10892"
+     ],
+     "MNF": [
+      "a966bee6d3b816914c3c94c7714e740c44e00b6e"
+     ],
+     "TNF": [
+      "e26ecc0f9117db883a0c88eb34be61d4371a769c"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamedefeat_krisbowers_79bpm_intro_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "f07f8dc6c1ce45174147f6bd609f48369eaad08b"
+     ],
+     "MNF": [
+      "4f2de609c8655c552f13e9277df06e9447a4717d"
+     ],
+     "TNF": [
+      "0c480912d8a2ba10618dd509fc76a0cbe5f5c0fd"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamedefeat_krisbowers_79bpm_outro_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "f07cefafab87482d27f671d78b66eb719db7d0ea"
+     ],
+     "MNF": [
+      "d7c7fea7acf06f1e2c34ce253a89b3acf67cc429"
+     ],
+     "TNF": [
+      "35ff09cd22bdea896312a9106fc1b7b193a5ac9f"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamevictory_krisbowers_79bpm_body_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "773c8901cd4cd7e9359eef318015dcd67c820434"
+     ],
+     "MNF": [
+      "d6b21c5c59dbb287a32a2dacf26e86e004a9cce1"
+     ],
+     "TNF": [
+      "ec8d2ee732be610054841ecfb0022da54da99029"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamevictory_krisbowers_79bpm_intro_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "c478965b46cd8e9c1cbcb9c0787076c92d7080e1"
+     ],
+     "MNF": [
+      "eb5f68ae4432983388c609afbac4369097927f0b"
+     ],
+     "TNF": [
+      "a53ebb010395982d4132e4c24600f928cf916a29"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/endofgame/mx_bcst_superbowl_endofgamevictory_krisbowers_79bpm_outro_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "3ab9fb96d61a861dc16cdaf0533a5970a16d1787"
+     ],
+     "MNF": [
+      "02c9815fe9a255bd6877348e8cc27472ebdb3ea4"
+     ],
+     "TNF": [
+      "4b7611fbbf36ace4b53d0cabb4b559cd9670997c"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_halftime_maintheme_intro_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "20c92b2117890471f873a1fdce6de721b18f1f4c"
+     ],
+     "MNF": [
+      "b7cfaf4b1810dbfe5660ef0ab28f59254255bc77"
+     ],
+     "TNF": [
+      "375416d9153aee9880b47a78ea78230138863cac"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_halftime_maintheme_loop_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "f60e7bb15327e1d6ab7c1bde6c63f109eb6bc55a"
+     ],
+     "MNF": [
+      "a5390b03489a4006f0a881a06f08d80082d4ded4"
+     ],
+     "TNF": [
+      "e95dce8d553d2d4f596085048d6bf57e9b95f96d"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_pregame_maintheme_body_hero_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "0a8e98ff62f4a1790a1f2e689084a4d347abcdac"
+     ],
+     "MNF": [
+      "c264477a3388b639855d2dfb60c28d4e0f3b0752"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_pregame_maintheme_intro_hero_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "9d9640f963cb5922d59247098c6425463af40019"
+     ],
+     "MNF": [
+      "2c150cc176cb85dcb73835fc6027eebc9f2ade0d"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_quarterbreak1st_maintheme_intro"
+    ],
+    "payloads": {
+     "SNF": [
+      "78a1e221d695a8bfa790e0e79c1d4eca6c05302b"
+     ],
+     "MNF": [
+      "2e8d7b624937f92ca3a88e6a9684db11ed3e5238"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_quarterbreak1st_maintheme_loop"
+    ],
+    "payloads": {
+     "SNF": [
+      "422e6b246071defb62d24b5adbd863f2a02b086f"
+     ],
+     "MNF": [
+      "4bddac002dcf5502c72f2ac16bbdf31327cd1814"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_quarterbreak3rd_maintheme_intro"
+    ],
+    "payloads": {
+     "SNF": [
+      "163cd33b1c98132bdf070845a569c7618c60e3fe"
+     ],
+     "MNF": [
+      "2005856b965d13a62bea508b8e7f20ade60f2416"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/hero/mx_broadcast_quarterbreak3rd_maintheme_loop"
+    ],
+    "payloads": {
+     "SNF": [
+      "fbbea65f4a1243c603aff19764cefcdf3a8be1d3"
+     ],
+     "MNF": [
+      "ba9a19888379ee56f7a233644482ae182a4b8d4a"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_halftime_primetime_mnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "3870037027fb7e46aa8ef5cae61a5646b1360aa7"
+     ],
+     "MNF": [
+      "fe84345b1a3622f6ac4b0965feb8f25148c96d1a"
+     ],
+     "TNF": [
+      "37b5a283718cb826abb4c24841bff2bbdbcb2c88"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_halftime_primetime_snf"
+    ],
+    "payloads": {
+     "SNF": [
+      "56f9b04f0b8e8b93c7f52e328628c8579327cc93"
+     ],
+     "MNF": [
+      "2d12ca4a27dff79a97e19ca5492410677374e74a"
+     ],
+     "TNF": [
+      "93aa70c6108aeb79a18c0228834162177b8806f0"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_halftime_primetime_tnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "d8938a22c9d6081bc028518c7d4b35223be19b8a"
+     ],
+     "MNF": [
+      "9e1751622dc9bd2b64eb0bd29580496c811fd4d6"
+     ],
+     "TNF": [
+      "1f7fb3e5f81755a1e1c8850f5d74521a74c7b375"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_body_mnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "8734936dad12a491f6525f1fa8aa5c1922b840a4"
+     ],
+     "MNF": [
+      "834b4be314653f3ba20a5bef85fec59bd5f8f95f"
+     ],
+     "TNF": [
+      "6843c8057399cf3d46823d80d559bf0545b4bd11"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_body_snf"
+    ],
+    "payloads": {
+     "SNF": [
+      "fa1f5298920f222ac0d08ee59bce3b32d0cdbccb"
+     ],
+     "MNF": [
+      "56d6bc10fc0998af11f3e9ace44110a1c3829325"
+     ],
+     "TNF": [
+      "57eeecad7f3830bcc38ec73bdd38857257cfdd64"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_body_tnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "aed31f7cf4c597d5f2aed83ac2f3f8418ed471fe"
+     ],
+     "MNF": [
+      "68060f32225508fca59824583bc86aaf209c1963"
+     ],
+     "TNF": [
+      "e7a4e582c974d24fc55809398cfad98fc6c2a05c"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_intro_mnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "56209ca614ce38625cb12d4b64aa42bd688e395a"
+     ],
+     "MNF": [
+      "294152488afee9f58c4d724ca6faa480706ae186"
+     ],
+     "TNF": [
+      "f4e1413fa82afa8edbf96c6212e12241f28952ac"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_intro_snf"
+    ],
+    "payloads": {
+     "SNF": [
+      "06450a5ecdacb0a34f8d82d42ae52b7601b1b98b"
+     ],
+     "MNF": [
+      "fcdfbcc47dc8c80971a02967096ec19a4be29cad"
+     ],
+     "TNF": [
+      "115e5465b333659ca9a5e448886b19f3cd5ad96b"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_intro_tnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "20e59df5972927ee3a831f92103027b5b4d70162"
+     ],
+     "MNF": [
+      "0d8949565c8c55d831dde5123476d73fa653d2b0"
+     ],
+     "TNF": [
+      "ef65ed0fde1dbacb5a77c2a5b0c397f1f9471741"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_outro_mnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "d8022a9b157765dbb307b2c3109822e1de2052e2"
+     ],
+     "MNF": [
+      "52a19a697fde62d431906b9d59fd04aa26328159"
+     ],
+     "TNF": [
+      "8033c96f82f161044aaf0498f47244f8e9d6d72f"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_outro_snf"
+    ],
+    "payloads": {
+     "SNF": [
+      "638d087276ce8e90f0cb6f4b4c0dc9da2fd69c5e"
+     ],
+     "MNF": [
+      "ad4aa0c0707ad279eacac8e71fba3c47f63309fa"
+     ],
+     "TNF": [
+      "0475485955d0c1f3bf764be1df4ed8cecf90c201"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_pregame_primetime_outro_tnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "d0bc0d263b984ba6dbf061bba114c9c54e57e0cf"
+     ],
+     "MNF": [
+      "6578fdc70b68e6adfd41d47e8a1c87792ad2a1db"
+     ],
+     "TNF": [
+      "0fa233e97ecc433d68bd83d20a9b051311970a1f"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_body_mnf"
+    ],
+    "payloads": {
+     "MNF": [
+      "5163e173658c582bf1015ca6977c7fa370f1c98b"
+     ],
+     "TNF": [
+      "3b84850491ea8d1584f8dfa25ef4c9432d641bbd"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_body_snf"
+    ],
+    "payloads": {
+     "SNF": [
+      "de2af058fecf65379308ef673fe229e84c43fc77"
+     ],
+     "MNF": [
+      "41c91561aeda6d1834ae0fa3ddae6f481e34a782"
+     ],
+     "TNF": [
+      "89cfbf28bc9e6487e1a7c5055bb466b632066c17"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_body_tnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "68b73d74c0d8cb515eecf5dd7bfa4884ab4785dd"
+     ],
+     "MNF": [
+      "a45b208d2413d7411167c9732da0182b1909eca4"
+     ],
+     "TNF": [
+      "9be00c686c3c9741448302f5417c2f74f290f549"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_intro_mnf"
+    ],
+    "payloads": {
+     "MNF": [
+      "38b36b5f850b08ae3b96e0af09029eebe4b2d46f"
+     ],
+     "TNF": [
+      "b58d50086088ff44eb1fd0945cc921a2eea3fade"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_intro_snf"
+    ],
+    "payloads": {
+     "SNF": [
+      "94c7d5dea17453fad8f28516407ec07df4cdb95e"
+     ],
+     "MNF": [
+      "714d2d29b67c044c1c763b32e2c705bfdf8b18d6"
+     ],
+     "TNF": [
+      "a88f1047383448faf0d3fcba60c8cb7e4fba14a8"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak1st_primetime_intro_tnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "95011031df03e73f37738b11ff1095925f26f78f"
+     ],
+     "MNF": [
+      "4b3d78f54ca778d660e3266b46bd592481896e7b"
+     ],
+     "TNF": [
+      "b87d43477fd0bfab0bc26f620f04d5ffba5d6bfb"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_body_mnf"
+    ],
+    "payloads": {
+     "MNF": [
+      "fc47f75d2798d5d530d76281b3a9afa29bf8455a"
+     ],
+     "TNF": [
+      "9341ead819085a6555d0a90d5981eaacc713f176"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_body_snf"
+    ],
+    "payloads": {
+     "SNF": [
+      "64c926af3021a2616446b759a0022032fe7f895a"
+     ],
+     "MNF": [
+      "dbc53ca1285c6b3b65aa137eb9afff93e9123cce"
+     ],
+     "TNF": [
+      "9f680d05dbaee9cdedd957548c05c45baff965d8"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_body_tnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "0a8621170a524251f9138375245fc23337ea9ba3"
+     ],
+     "MNF": [
+      "dbe2d34cd290f925e2f47922b6ee4fc12bd1dd37"
+     ],
+     "TNF": [
+      "c29578b89aa9dc02103cb2c3a0ce51268a3d5014"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_intro_mnf"
+    ],
+    "payloads": {
+     "MNF": [
+      "bb500b18d2b497cb518e929f6fb3b6012299868d"
+     ],
+     "TNF": [
+      "b94788ac9c1e1d94f72fa1d7be7520545ff71a54"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_intro_snf"
+    ],
+    "payloads": {
+     "SNF": [
+      "c0364c6eb51a9c67b16198d50e8005beb13a25a4"
+     ],
+     "MNF": [
+      "d812bc25483f90fdfa255742739366045e2dc44a"
+     ],
+     "TNF": [
+      "be6ef2c9e6d771a5e21009360e0cf762e188046e"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/primetime/mx_broadcast_quarterbreak3rd_primetime_intro_tnf"
+    ],
+    "payloads": {
+     "SNF": [
+      "0c7933088cebc612bb17faac49821cd934a192d8"
+     ],
+     "MNF": [
+      "25d94f383624e183d6e1e341c99b95ed9e017c50"
+     ],
+     "TNF": [
+      "237b8a7dfbe692aa92cbff8951158c99a606a23a"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/weeklyrecap/upm_chapav34_16_international_statement_main_track_bell_dexter_intro"
+    ],
+    "payloads": {
+     "SNF": [
+      "5563e892f718df57b99e707fbcd6a3a3521aa6c8"
+     ],
+     "MNF": [
+      "9e0aa976ea8eeb6f65c9d4e22cdbf93c3a604446"
+     ],
+     "TNF": [
+      "866768e42c895bde05090708e66b778e1bc8483e"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/weeklyrecap/upm_chapav34_16_international_statement_main_track_bell_dexter_loop"
+    ],
+    "payloads": {
+     "SNF": [
+      "704347180a0f5be530cb01e9ff790febdbeb6b02"
+     ],
+     "MNF": [
+      "8db98966ae55ec42e3378b839d6a6e43f3940014"
+     ],
+     "TNF": [
+      "fa72ab3aa85c977d55e0f0e2810d9fff9314c361"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/weeklyrecap/upm_fc1_41_powersurge_instrumental_long_nelson_1393165_intro_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "9220ffbdd2bc97997cf0f6f813aaa68cf4860129"
+     ],
+     "MNF": [
+      "2ee01dbabbbf2972019acc53c19e4510c2017a6b"
+     ],
+     "TNF": [
+      "4b195b5ef0fd101757ffa2a2e42b16351ad44fd1"
+     ]
+    }
+   },
+   {
+    "key": [
+     "res",
+     "sound/coreaudio/samples/music/broadcast/weeklyrecap/upm_fc1_41_powersurge_instrumental_long_nelson_1393165_loop_nwa"
+    ],
+    "payloads": {
+     "SNF": [
+      "80f6444c5466e326681b42deec2239ac0c4bd6de"
+     ],
+     "MNF": [
+      "a8043bfb0216a67a80d81463ed795790ce53dfa8"
+     ],
+     "TNF": [
+      "6b049985edc653b40503610e4e6512bf3ea83b56"
+     ]
+    }
+   }
+  ]
+ },
+ "verdict": "CONFLICT",
+ "limits": [
+  "Header SHA-1 equality is declared payload identity, not decoded equivalence or per-scene activation.",
+  "Chunk payloads are compared under their chunk names; an anonymous chunk owned by two media records is not linked here.",
+  "A name only one branch provides cannot conflict in this check, even when that branch's payload differs from vanilla."
+ ]
+}

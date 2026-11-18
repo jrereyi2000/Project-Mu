@@ -1,0 +1,560 @@
+{
+ "asset": "Presentation/Banners/RimeBannerWidgetChooser",
+ "type": "LogicPrefabBlueprint",
+ "file_guid": "fa7cc2ab-6206-11ee-9de6-ea79453a3dc8",
+ "slice_of": "verify_output/dynamic_presentation/2026-11-01/banner_widget_chooser_expanded.json",
+ "source_sha256": "1a41f4f77e5f12a84e9b720b6f676f830109f585e9045c745246b110dd2a660f",
+ "slice": "root.EventConnections[26].Target.Fields, keeping original indices (others null), plus Objects[5] (the AssetResolveEntityData that names broadcast_banners_brt)",
+ "root": {
+  "Objects": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   {
+    "$type": "AssetResolveEntityData",
+    "$guid": "00000000-0000-0000-0000-000000000004",
+    "LoadQueue": "",
+    "BundleRefTables": [
+     {
+      "$external": "Presentation/Banners/Bundling/broadcast_banners_brt",
+      "file_guid": "aec61583-cdbf-11ee-b298-d0975a009620",
+      "class_guid": "3e7b84a1-14e1-e07f-7325-5f3029597b33"
+     }
+    ],
+    "Resolves": [
+     {
+      "$type": "ResolveDesc",
+      "AssetTypeRef": {
+       "$type": "TypeInfoRef",
+       "Asset": null,
+       "TypeInfo": {
+        "$TypeRef": "TypeRef 'RimeWidgetBlueprint'"
+       }
+      },
+      "PropertyPrefix": "",
+      "AssetNames": [
+       "{0}"
+      ],
+      "TokenType": "ResolveTokenType_String",
+      "TokenCount": 1,
+      "AllowMissing": false,
+      "ImplicitLoadedAsset": false
+     }
+    ],
+    "AutoLoad": false,
+    "Flags": 194136399,
+    "__Id": "AssetResolveEntityData",
+    "__InstanceGuid": {
+     "$type": "AssetClassGuid",
+     "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+     "InternalId": 4,
+     "IsExported": false
+    }
+   }
+  ],
+  "EventConnections": [
+   {
+    "$note": "index 26 in the source",
+    "Target": {
+     "$type": "InterfaceDescriptorData",
+     "$guid": "00000000-0000-0000-0000-0000000000ad",
+     "Fields": [
+      {
+       "$type": "DataField",
+       "BoxedValue": {
+        "$BoxedValueRef": "BoxedValueRef '(null)'",
+        "value": null
+       },
+       "ValueType": {
+        "$type": "TypeInfoRef",
+        "Asset": null,
+        "TypeInfo": {
+         "$TypeRef": "TypeRef 'RimeBannerTypes'"
+        }
+       },
+       "AccessType": "FieldAccessType_Target",
+       "Id": -772454711,
+       "ValueTypeIsArray": false,
+       "Name": "0xd1f546c9"
+      },
+      {
+       "$type": "DataField",
+       "BoxedValue": {
+        "$BoxedValueRef": "BoxedValueRef '(null)'",
+        "value": null
+       },
+       "ValueType": {
+        "$type": "TypeInfoRef",
+        "Asset": null,
+        "TypeInfo": {
+         "$TypeRef": "TypeRef 'RimeWidgetBlueprint'"
+        }
+       },
+       "AccessType": "FieldAccessType_Source",
+       "Id": -2068193729,
+       "ValueTypeIsArray": false,
+       "Name": "0x84b9de3f"
+      },
+      {
+       "$type": "DataField",
+       "BoxedValue": {
+        "$BoxedValueRef": "BoxedValueRef '(null)'",
+        "value": null
+       },
+       "ValueType": {
+        "$type": "TypeInfoRef",
+        "Asset": null,
+        "TypeInfo": {
+         "$TypeRef": "TypeRef 'ThemeType'"
+        }
+       },
+       "AccessType": "FieldAccessType_Source",
+       "Id": 1145985213,
+       "ValueTypeIsArray": false,
+       "Name": "0x444e58bd"
+      },
+      {
+       "$type": "DataField",
+       "BoxedValue": {
+        "$BoxedValueRef": "BoxedValueRef '(null)'",
+        "value": null
+       },
+       "ValueType": {
+        "$type": "TypeInfoRef",
+        "Asset": null,
+        "TypeInfo": {
+         "$TypeRef": "TypeRef 'WeekType_DBE'"
+        }
+       },
+       "AccessType": "FieldAccessType_Source",
+       "Id": -234270335,
+       "ValueTypeIsArray": false,
+       "Name": "0xf2095181"
+      },
+      {
+       "$type": "DataField",
+       "BoxedValue": {
+        "$BoxedValueRef": "BoxedValueRef 'Pointer'",
+        "value": {
+         "$type": "FootballMetaReferenceAsset",
+         "$guid": "00000000-0000-0000-0000-000000000036",
+         "__Id": "FootballMetaReferenceAsset",
+         "AssetName": "GenericStatBanner",
+         "Guid": "00000000-0000-0000-0000-000000000000",
+         "__InstanceGuid": {
+          "$type": "AssetClassGuid",
+          "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+          "InternalId": 54,
+          "IsExported": false
+         }
+        }
+       },
+       "ValueType": {
+        "$type": "TypeInfoRef",
+        "Asset": null,
+        "TypeInfo": {
+         "$TypeRef": "TypeRef 'FootballMetaReferenceAsset'"
+        }
+       },
+       "AccessType": "FieldAccessType_Target",
+       "Id": 1729286994,
+       "ValueTypeIsArray": false,
+       "Name": "0x6712d352"
+      },
+      {
+       "$type": "DataField",
+       "BoxedValue": {
+        "$BoxedValueRef": "BoxedValueRef 'Pointer'",
+        "value": {
+         "$type": "FootballMetaReferenceAsset",
+         "$guid": "00000000-0000-0000-0000-000000000083",
+         "__Id": "FootballMetaReferenceAsset",
+         "AssetName": "Mad_Player_Comparison",
+         "Guid": "00000000-0000-0000-0000-000000000000",
+         "__InstanceGuid": {
+          "$type": "AssetClassGuid",
+          "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+          "InternalId": 131,
+          "IsExported": false
+         }
+        }
+       },
+       "ValueType": {
+        "$type": "TypeInfoRef",
+        "Asset": null,
+        "TypeInfo": {
+         "$TypeRef": "TypeRef 'FootballMetaReferenceAsset'"
+        }
+       },
+       "AccessType": "FieldAccessType_Target",
+       "Id": -276045958,
+       "ValueTypeIsArray": false,
+       "Name": "0xef8bdf7a"
+      },
+      {
+       "$type": "DataField",
+       "BoxedValue": {
+        "$BoxedValueRef": "BoxedValueRef 'Pointer'",
+        "value": {
+         "$type": "FootballMetaReferenceAsset",
+         "$guid": "00000000-0000-0000-0000-00000000008f",
+         "__Id": "FootballMetaReferenceAsset",
+         "AssetName": "PlayerGrading_PostGameBannerWidget",
+         "Guid": "00000000-0000-0000-0000-000000000000",
+         "__InstanceGuid": {
+          "$type": "AssetClassGuid",
+          "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+          "InternalId": 143,
+          "IsExported": false
+         }
+        }
+       },
+       "ValueType": {
+        "$type": "TypeInfoRef",
+        "Asset": null,
+        "TypeInfo": {
+         "$TypeRef": "TypeRef 'FootballMetaReferenceAsset'"
+        }
+       },
+       "AccessType": "FieldAccessType_Target",
+       "Id": 40244511,
+       "ValueTypeIsArray": false,
+       "Name": "0x0266151f"
+      },
+      {
+       "$type": "DataField",
+       "BoxedValue": {
+        "$BoxedValueRef": "BoxedValueRef 'Pointer'",
+        "value": {
+         "$type": "FootballMetaReferenceAsset",
+         "$guid": "00000000-0000-0000-0000-00000000004c",
+         "__Id": "FootballMetaReferenceAsset",
+         "AssetName": "StudioSetVideoBoardBanner",
+         "Guid": "00000000-0000-0000-0000-000000000000",
+         "__InstanceGuid": {
+          "$type": "AssetClassGuid",
+          "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+          "InternalId": 76,
+          "IsExported": false
+         }
+        }
+       },
+       "ValueType": {
+        "$type": "TypeInfoRef",
+        "Asset": null,
+        "TypeInfo": {
+         "$TypeRef": "TypeRef 'FootballMetaReferenceAsset'"
+        }
+       },
+       "AccessType": "FieldAccessType_Target",
+       "Id": -1233470521,
+       "ValueTypeIsArray": false,
+       "Name": "0xb67abbc7"
+      },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      {
+       "$type": "DataField",
+       "BoxedValue": {
+        "$BoxedValueRef": "BoxedValueRef 'Pointer'",
+        "value": {
+         "$type": "FootballMetaReferenceAsset",
+         "$guid": "00000000-0000-0000-0000-00000000008a",
+         "__Id": "FootballMetaReferenceAsset",
+         "AssetName": "GameScoreSmallBannerWidget_MH",
+         "Guid": "00000000-0000-0000-0000-000000000000",
+         "__InstanceGuid": {
+          "$type": "AssetClassGuid",
+          "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+          "InternalId": 138,
+          "IsExported": false
+         }
+        }
+       },
+       "ValueType": {
+        "$type": "TypeInfoRef",
+        "Asset": null,
+        "TypeInfo": {
+         "$TypeRef": "TypeRef 'FootballMetaReferenceAsset'"
+        }
+       },
+       "AccessType": "FieldAccessType_Target",
+       "Id": -1916717193,
+       "ValueTypeIsArray": false,
+       "Name": "0x8dc13777"
+      },
+      null,
+      null,
+      {
+       "$type": "DataField",
+       "BoxedValue": {
+        "$BoxedValueRef": "BoxedValueRef 'CString'",
+        "value": "[RimeBannerWidgetChooser] Unhandled Visual Type: "
+       },
+       "ValueType": {
+        "$type": "TypeInfoRef",
+        "Asset": null,
+        "TypeInfo": {
+         "$TypeRef": "TypeRef 'CString'"
+        }
+       },
+       "AccessType": "FieldAccessType_Target",
+       "Id": 1137862156,
+       "ValueTypeIsArray": false,
+       "Name": "0x43d2660c"
+      },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      {
+       "$type": "DataField",
+       "BoxedValue": {
+        "$BoxedValueRef": "BoxedValueRef 'Pointer'",
+        "value": {
+         "$type": "FootballMetaReferenceAsset",
+         "$guid": "00000000-0000-0000-0000-000000000065",
+         "__Id": "FootballMetaReferenceAsset",
+         "AssetName": "GameScoreSmallBannerWidget_MN",
+         "Guid": "00000000-0000-0000-0000-000000000000",
+         "__InstanceGuid": {
+          "$type": "AssetClassGuid",
+          "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+          "InternalId": 101,
+          "IsExported": false
+         }
+        }
+       },
+       "ValueType": {
+        "$type": "TypeInfoRef",
+        "Asset": null,
+        "TypeInfo": {
+         "$TypeRef": "TypeRef 'FootballMetaReferenceAsset'"
+        }
+       },
+       "AccessType": "FieldAccessType_Target",
+       "Id": 60496100,
+       "ValueTypeIsArray": false,
+       "Name": "0x039b18e4"
+      },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      {
+       "$type": "DataField",
+       "BoxedValue": {
+        "$BoxedValueRef": "BoxedValueRef 'Pointer'",
+        "value": {
+         "$type": "FootballMetaReferenceAsset",
+         "$guid": "00000000-0000-0000-0000-00000000005a",
+         "__Id": "FootballMetaReferenceAsset",
+         "AssetName": "GameScoreSmallBannerWidget_SN",
+         "Guid": "00000000-0000-0000-0000-000000000000",
+         "__InstanceGuid": {
+          "$type": "AssetClassGuid",
+          "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+          "InternalId": 90,
+          "IsExported": false
+         }
+        }
+       },
+       "ValueType": {
+        "$type": "TypeInfoRef",
+        "Asset": null,
+        "TypeInfo": {
+         "$TypeRef": "TypeRef 'FootballMetaReferenceAsset'"
+        }
+       },
+       "AccessType": "FieldAccessType_Target",
+       "Id": 419003382,
+       "ValueTypeIsArray": false,
+       "Name": "0x18f97bf6"
+      },
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      {
+       "$type": "DataField",
+       "BoxedValue": {
+        "$BoxedValueRef": "BoxedValueRef 'Pointer'",
+        "value": {
+         "$type": "FootballMetaReferenceAsset",
+         "$guid": "00000000-0000-0000-0000-00000000005c",
+         "__Id": "FootballMetaReferenceAsset",
+         "AssetName": "GameScoreSmallBannerWidget_TN",
+         "Guid": "00000000-0000-0000-0000-000000000000",
+         "__InstanceGuid": {
+          "$type": "AssetClassGuid",
+          "ExportedGuid": "00000000-0000-0000-0000-000000000000",
+          "InternalId": 92,
+          "IsExported": false
+         }
+        }
+       },
+       "ValueType": {
+        "$type": "TypeInfoRef",
+        "Asset": null,
+        "TypeInfo": {
+         "$TypeRef": "TypeRef 'FootballMetaReferenceAsset'"
+        }
+       },
+       "AccessType": "FieldAccessType_Target",
+       "Id": 841099854,
+       "ValueTypeIsArray": false,
+       "Name": "0x32222a4e"
+      },
+      null,
+      null,
+      null,
+      {
+       "$type": "DataField",
+       "BoxedValue": {
+        "$BoxedValueRef": "BoxedValueRef 'CString'",
+        "value": "[RimeBannerWidgetChooser] Unhandled Theme Type: "
+       },
+       "ValueType": {
+        "$type": "TypeInfoRef",
+        "Asset": null,
+        "TypeInfo": {
+         "$TypeRef": "TypeRef 'CString'"
+        }
+       },
+       "AccessType": "FieldAccessType_Target",
+       "Id": 1255970825,
+       "ValueTypeIsArray": false,
+       "Name": "0x4adc9809"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

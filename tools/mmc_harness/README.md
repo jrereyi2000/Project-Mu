@@ -174,7 +174,7 @@ The editor DLLs also hold code that decrypts other authors' mods. The harness mu
 - Each call reloads the whole asset index (15-45 s). Batch work into one project and as few calls as you can.
 - `duplicate-face` and `export-mesh` reach MMC's plugin DLLs (`Plugins/DuplicationPlugin.dll`, `Plugins/MeshSetPlugin.dll`) by reflection, and neither has had its first live call yet. A duplicate is checked by reading its `resources` back (mesh, `_color` texture, `playerhead_brt`), an export by the file's size; see the section above.
 
-`ebx-dump` preserves the `$BoxedValueRef` display string and adds a recursively expanded `value` member, including pointer references. Null boxed defaults remain null.
+`ebx-dump` preserves the `$BoxedValueRef` display string and adds a recursively expanded `value` member, including pointer references. Null boxed defaults remain null. It also writes a `resolved` member beside them — `category`, `kind` (`null` / `string` / `meta_reference` / `pointer` / `struct`), `name` (a meta-reference's `AssetName`, or a `CString`'s text), `asset_type` and `value_guid` — because the display string is only the box's category (`BoxedValueRef 'Pointer'` for every reference). The nested `value` stays untouched. Bundle membership is **not** resolved by the dump: a `BundleRefTable` asset carries only a `$ResourceRef` and empty `AssetLookups`/`Assets`, and its payload's name→bundle entries are not decoded. `python3 -m tools.mmc_harness.boxed_values` reads either shape back, and `python3 -m tools.mmc_harness.primetime_merge_check` compares a merged IBX's names against source headers.
 
 ## Native presentation research probe
 

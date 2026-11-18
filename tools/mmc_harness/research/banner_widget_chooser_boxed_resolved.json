@@ -1,0 +1,1426 @@
+{
+ "asset": "Presentation/Banners/RimeBannerWidgetChooser",
+ "source": "verify_output/dynamic_presentation/2026-11-01/banner_widget_chooser_expanded.json",
+ "boxed": [
+  {
+   "display": "BoxedValueRef '(null)'",
+   "category": "(null)",
+   "kind": "null",
+   "name": null,
+   "asset_type": null,
+   "value_guid": null,
+   "path": ".root.EventConnections[26].Target.Fields[0].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef '(null)'",
+   "category": "(null)",
+   "kind": "null",
+   "name": null,
+   "asset_type": null,
+   "value_guid": null,
+   "path": ".root.EventConnections[26].Target.Fields[1].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef '(null)'",
+   "category": "(null)",
+   "kind": "null",
+   "name": null,
+   "asset_type": null,
+   "value_guid": null,
+   "path": ".root.EventConnections[26].Target.Fields[2].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef '(null)'",
+   "category": "(null)",
+   "kind": "null",
+   "name": null,
+   "asset_type": null,
+   "value_guid": null,
+   "path": ".root.EventConnections[26].Target.Fields[3].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "GenericStatBanner",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000036",
+   "path": ".root.EventConnections[26].Target.Fields[4].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "Mad_Player_Comparison",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000083",
+   "path": ".root.EventConnections[26].Target.Fields[5].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerGrading_PostGameBannerWidget",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000008f",
+   "path": ".root.EventConnections[26].Target.Fields[6].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "StudioSetVideoBoardBanner",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000004c",
+   "path": ".root.EventConnections[26].Target.Fields[7].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "DriveStarterBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000079",
+   "path": ".root.EventConnections[26].Target.Fields[8].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "MUTCardBanner_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000001d",
+   "path": ".root.EventConnections[26].Target.Fields[9].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "WeatherBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000080",
+   "path": ".root.EventConnections[26].Target.Fields[10].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000095",
+   "path": ".root.EventConnections[26].Target.Fields[11].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "ScoreByQuarterBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000020",
+   "path": ".root.EventConnections[26].Target.Fields[12].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "EndOfQuarterBanner_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000071",
+   "path": ".root.EventConnections[26].Target.Fields[13].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "HalftimeScheduleBanner",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000044",
+   "path": ".root.EventConnections[26].Target.Fields[14].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayOffHuntBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000003f",
+   "path": ".root.EventConnections[26].Target.Fields[15].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "MUT_TeamNameBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000002c",
+   "path": ".root.EventConnections[26].Target.Fields[16].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayoffBracketBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000006d",
+   "path": ".root.EventConnections[26].Target.Fields[17].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "KeyInjuryListBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000064",
+   "path": ".root.EventConnections[26].Target.Fields[18].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "HalftimeTeamStats",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000004d",
+   "path": ".root.EventConnections[26].Target.Fields[19].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerRanking_AwardProjection_BannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000050",
+   "path": ".root.EventConnections[26].Target.Fields[20].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "GenericNFLNameplateWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000028",
+   "path": ".root.EventConnections[26].Target.Fields[21].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "ScoringSummaryBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000060",
+   "path": ".root.EventConnections[26].Target.Fields[22].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "CommentatorBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000009d",
+   "path": ".root.EventConnections[26].Target.Fields[23].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "WeekMatchupMinimalBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000014",
+   "path": ".root.EventConnections[26].Target.Fields[24].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "DraftClassBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000092",
+   "path": ".root.EventConnections[26].Target.Fields[25].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "KickRangeBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000084",
+   "path": ".root.EventConnections[26].Target.Fields[26].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "MvpBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000069",
+   "path": ".root.EventConnections[26].Target.Fields[27].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "RookieDraftInfoBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000026",
+   "path": ".root.EventConnections[26].Target.Fields[28].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "SSSD_POTG_BannerWidget",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000039",
+   "path": ".root.EventConnections[26].Target.Fields[29].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "SSSD_FinalScore_BannerWidget",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000075",
+   "path": ".root.EventConnections[26].Target.Fields[30].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerRecordBrokenBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000051",
+   "path": ".root.EventConnections[26].Target.Fields[31].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "MascotLegendGuestTagBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000008d",
+   "path": ".root.EventConnections[26].Target.Fields[32].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "LowerThirdListBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000009c",
+   "path": ".root.EventConnections[26].Target.Fields[33].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "ConferenceChampionsBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-0000000000a3",
+   "path": ".root.EventConnections[26].Target.Fields[34].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "HalftimeGameReportSlabBannerWidget",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000013",
+   "path": ".root.EventConnections[26].Target.Fields[35].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "Banner_Gameday_Short",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000004a",
+   "path": ".root.EventConnections[26].Target.Fields[36].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "DivisionStandingsBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-0000000000a6",
+   "path": ".root.EventConnections[26].Target.Fields[37].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "DriveStarterBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-0000000000a1",
+   "path": ".root.EventConnections[26].Target.Fields[38].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "GameScoreSmallBannerWidget_MH",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000008a",
+   "path": ".root.EventConnections[26].Target.Fields[39].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerBannerWidget_HALFTIME",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000007d",
+   "path": ".root.EventConnections[26].Target.Fields[40].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "StudioWall_HT_ATL_Flat",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-0000000000a7",
+   "path": ".root.EventConnections[26].Target.Fields[41].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'CString'",
+   "category": "CString",
+   "kind": "string",
+   "name": "[RimeBannerWidgetChooser] Unhandled Visual Type: ",
+   "asset_type": null,
+   "value_guid": null,
+   "path": ".root.EventConnections[26].Target.Fields[42].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "GenericStatBanner",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000048",
+   "path": ".root.EventConnections[26].Target.Fields[43].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "Mad_Player_Comparison",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000001f",
+   "path": ".root.EventConnections[26].Target.Fields[44].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerGrading_PostGameBannerWidget",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000063",
+   "path": ".root.EventConnections[26].Target.Fields[45].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "StudioSetVideoBoardBanner",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000056",
+   "path": ".root.EventConnections[26].Target.Fields[46].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "DriveStarterBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000062",
+   "path": ".root.EventConnections[26].Target.Fields[47].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "MUTCardBanner_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000003c",
+   "path": ".root.EventConnections[26].Target.Fields[48].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "ScoreByQuarterbannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000042",
+   "path": ".root.EventConnections[26].Target.Fields[49].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000030",
+   "path": ".root.EventConnections[26].Target.Fields[50].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "WeatherBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000011",
+   "path": ".root.EventConnections[26].Target.Fields[51].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "EndOfQuarterBanner_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000094",
+   "path": ".root.EventConnections[26].Target.Fields[52].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "HalftimeScheduleBanner",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000066",
+   "path": ".root.EventConnections[26].Target.Fields[53].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayOffHuntBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000081",
+   "path": ".root.EventConnections[26].Target.Fields[54].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "MUT_TeamNameBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000086",
+   "path": ".root.EventConnections[26].Target.Fields[55].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayoffBracketBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-0000000000a2",
+   "path": ".root.EventConnections[26].Target.Fields[56].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "KeyInjuryListBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000007b",
+   "path": ".root.EventConnections[26].Target.Fields[57].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "HalftimeTeamStats",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000005d",
+   "path": ".root.EventConnections[26].Target.Fields[58].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerRanking_AwardProjection_BannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000091",
+   "path": ".root.EventConnections[26].Target.Fields[59].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "GenericNFLNameplateWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000001b",
+   "path": ".root.EventConnections[26].Target.Fields[60].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "ScoringSummaryBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000047",
+   "path": ".root.EventConnections[26].Target.Fields[61].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "CommentatorBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000034",
+   "path": ".root.EventConnections[26].Target.Fields[62].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "DraftClassBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000074",
+   "path": ".root.EventConnections[26].Target.Fields[63].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "WeekMatchupMinimalBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000006b",
+   "path": ".root.EventConnections[26].Target.Fields[64].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "KickRangeBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000003a",
+   "path": ".root.EventConnections[26].Target.Fields[65].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "MvpBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000022",
+   "path": ".root.EventConnections[26].Target.Fields[66].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "SSSD_POTG_BannerWidget",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000031",
+   "path": ".root.EventConnections[26].Target.Fields[67].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "SSSD_FinalScore_BannerWidget",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000082",
+   "path": ".root.EventConnections[26].Target.Fields[68].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "MascotLegendGuestTagBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000040",
+   "path": ".root.EventConnections[26].Target.Fields[69].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "LowerThirdListBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000004f",
+   "path": ".root.EventConnections[26].Target.Fields[70].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerRecordBrokenBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000052",
+   "path": ".root.EventConnections[26].Target.Fields[71].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "ConferenceChampionsBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-0000000000a4",
+   "path": ".root.EventConnections[26].Target.Fields[72].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "HalftimeGameReportSlabBannerWidget",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000001c",
+   "path": ".root.EventConnections[26].Target.Fields[73].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "DivisionStandingsBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000003e",
+   "path": ".root.EventConnections[26].Target.Fields[74].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "DriveStarterBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000002d",
+   "path": ".root.EventConnections[26].Target.Fields[75].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "GameScoreSmallBannerWidget_MN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000065",
+   "path": ".root.EventConnections[26].Target.Fields[76].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "Banner_Gameday_Short",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000002e",
+   "path": ".root.EventConnections[26].Target.Fields[77].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerBannerWidget_HALFTIME",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000093",
+   "path": ".root.EventConnections[26].Target.Fields[78].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "StudioWall_HT_ATL_Flat",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000061",
+   "path": ".root.EventConnections[26].Target.Fields[79].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "GenericStatBanner",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000090",
+   "path": ".root.EventConnections[26].Target.Fields[80].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "Mad_Player_Comparison",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000009f",
+   "path": ".root.EventConnections[26].Target.Fields[81].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerGrading_PostGameBannerWidget",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000035",
+   "path": ".root.EventConnections[26].Target.Fields[82].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "StudioSetVideoBoardBanner",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000023",
+   "path": ".root.EventConnections[26].Target.Fields[83].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "DriveStarterBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000085",
+   "path": ".root.EventConnections[26].Target.Fields[84].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "MUTCardBanner_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000007f",
+   "path": ".root.EventConnections[26].Target.Fields[85].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "ScoreByQuarterBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000057",
+   "path": ".root.EventConnections[26].Target.Fields[86].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000021",
+   "path": ".root.EventConnections[26].Target.Fields[87].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "WeatherBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000003b",
+   "path": ".root.EventConnections[26].Target.Fields[88].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "EndOfQuarterBanner_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000089",
+   "path": ".root.EventConnections[26].Target.Fields[89].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "HalftimeScheduleBanner",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000077",
+   "path": ".root.EventConnections[26].Target.Fields[90].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayOffHuntBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000087",
+   "path": ".root.EventConnections[26].Target.Fields[91].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "MUT_TeamNameBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000009e",
+   "path": ".root.EventConnections[26].Target.Fields[92].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayoffBracketBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000025",
+   "path": ".root.EventConnections[26].Target.Fields[93].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "KeyInjuryListBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000046",
+   "path": ".root.EventConnections[26].Target.Fields[94].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "HalftimeTeamStats",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000096",
+   "path": ".root.EventConnections[26].Target.Fields[95].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerRanking_AwardProjection_BannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000005f",
+   "path": ".root.EventConnections[26].Target.Fields[96].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "GenericNFLNameplateWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-0000000000a5",
+   "path": ".root.EventConnections[26].Target.Fields[97].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "ScoringSummaryBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000032",
+   "path": ".root.EventConnections[26].Target.Fields[98].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "CommentatorBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000058",
+   "path": ".root.EventConnections[26].Target.Fields[99].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "WeekMatchupMinimalBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000045",
+   "path": ".root.EventConnections[26].Target.Fields[100].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "DraftClassBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000078",
+   "path": ".root.EventConnections[26].Target.Fields[101].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "KickRangeBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000007a",
+   "path": ".root.EventConnections[26].Target.Fields[102].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "MvpBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-0000000000a0",
+   "path": ".root.EventConnections[26].Target.Fields[103].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "RookieDraftInfoBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000073",
+   "path": ".root.EventConnections[26].Target.Fields[104].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "SSSD_POTG_BannerWidget",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000018",
+   "path": ".root.EventConnections[26].Target.Fields[105].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "SSSD_FinalScore_BannerWidget",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000008e",
+   "path": ".root.EventConnections[26].Target.Fields[106].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "MascotLegendGuestTagBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000098",
+   "path": ".root.EventConnections[26].Target.Fields[107].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "LowerThirdListBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000072",
+   "path": ".root.EventConnections[26].Target.Fields[108].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerRecordBrokenBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000017",
+   "path": ".root.EventConnections[26].Target.Fields[109].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "ConferenceChampionsBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000008c",
+   "path": ".root.EventConnections[26].Target.Fields[110].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "HalftimeGameReportSlabBannerWidget",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000027",
+   "path": ".root.EventConnections[26].Target.Fields[111].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "DivisionStandingsBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000005b",
+   "path": ".root.EventConnections[26].Target.Fields[112].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "DriveStarterBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000053",
+   "path": ".root.EventConnections[26].Target.Fields[113].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "GameScoreSmallBannerWidget_SN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000005a",
+   "path": ".root.EventConnections[26].Target.Fields[114].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "Banner_Gameday_Short",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000009b",
+   "path": ".root.EventConnections[26].Target.Fields[115].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerBannerWidget_HALFTIME",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000067",
+   "path": ".root.EventConnections[26].Target.Fields[116].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "StudioWall_HT_ATL_Flat",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000006c",
+   "path": ".root.EventConnections[26].Target.Fields[117].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "GenericStatBanner",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000029",
+   "path": ".root.EventConnections[26].Target.Fields[118].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "Mad_Player_Comparison",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000002a",
+   "path": ".root.EventConnections[26].Target.Fields[119].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerGrading_PostGameBannerWidget",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000009a",
+   "path": ".root.EventConnections[26].Target.Fields[120].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "StudioSetVideoBoardBanner",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000002b",
+   "path": ".root.EventConnections[26].Target.Fields[121].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "DriveStarterBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000038",
+   "path": ".root.EventConnections[26].Target.Fields[122].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "MUTCardBanner_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000033",
+   "path": ".root.EventConnections[26].Target.Fields[123].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "ScoreByQuarterBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000008b",
+   "path": ".root.EventConnections[26].Target.Fields[124].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000002f",
+   "path": ".root.EventConnections[26].Target.Fields[125].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "WeatherBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000007c",
+   "path": ".root.EventConnections[26].Target.Fields[126].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "EndOfQuarterBanner_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000004b",
+   "path": ".root.EventConnections[26].Target.Fields[127].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "HalftimeScheduleBanner",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000088",
+   "path": ".root.EventConnections[26].Target.Fields[128].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayOffHuntBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000006a",
+   "path": ".root.EventConnections[26].Target.Fields[129].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "MUT_TeamNameBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000006e",
+   "path": ".root.EventConnections[26].Target.Fields[130].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayoffBracketBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000004e",
+   "path": ".root.EventConnections[26].Target.Fields[131].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "KeyInjuryListBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000016",
+   "path": ".root.EventConnections[26].Target.Fields[132].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "HalftimeTeamStats",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000099",
+   "path": ".root.EventConnections[26].Target.Fields[133].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerRanking_AwardProjection_BannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000097",
+   "path": ".root.EventConnections[26].Target.Fields[134].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "GenericNFLNameplateWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000049",
+   "path": ".root.EventConnections[26].Target.Fields[135].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "ScoringSummaryBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000043",
+   "path": ".root.EventConnections[26].Target.Fields[136].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "CommentatorBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000024",
+   "path": ".root.EventConnections[26].Target.Fields[137].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "WeekMatchupMinimalBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000006f",
+   "path": ".root.EventConnections[26].Target.Fields[138].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "DraftClassBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000041",
+   "path": ".root.EventConnections[26].Target.Fields[139].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "KickRangeBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000059",
+   "path": ".root.EventConnections[26].Target.Fields[140].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "MvpBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000055",
+   "path": ".root.EventConnections[26].Target.Fields[141].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "RookieDraftInfoBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000007e",
+   "path": ".root.EventConnections[26].Target.Fields[142].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "SSSD_POTG_BannerWidget",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000068",
+   "path": ".root.EventConnections[26].Target.Fields[143].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "SSSD_FinalScore_BannerWidget",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000012",
+   "path": ".root.EventConnections[26].Target.Fields[144].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "MascotLegendGuestTagBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000076",
+   "path": ".root.EventConnections[26].Target.Fields[145].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "LowerThirdListBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000003d",
+   "path": ".root.EventConnections[26].Target.Fields[146].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerRecordBrokenBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000037",
+   "path": ".root.EventConnections[26].Target.Fields[147].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "ConferenceChampionsBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000001e",
+   "path": ".root.EventConnections[26].Target.Fields[148].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "HalftimeGameReportSlabBannerWidget",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000070",
+   "path": ".root.EventConnections[26].Target.Fields[149].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "DivisionStandingsBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000019",
+   "path": ".root.EventConnections[26].Target.Fields[150].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "DriveStarterBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000015",
+   "path": ".root.EventConnections[26].Target.Fields[151].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "GameScoreSmallBannerWidget_TN",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000005c",
+   "path": ".root.EventConnections[26].Target.Fields[152].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "Banner_Gameday_Short",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000005e",
+   "path": ".root.EventConnections[26].Target.Fields[153].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "PlayerBannerWidget_HALFTIME",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-00000000001a",
+   "path": ".root.EventConnections[26].Target.Fields[154].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'Pointer'",
+   "category": "Pointer",
+   "kind": "meta_reference",
+   "name": "StudioWall_HT_ATL_Flat",
+   "asset_type": "FootballMetaReferenceAsset",
+   "value_guid": "00000000-0000-0000-0000-000000000054",
+   "path": ".root.EventConnections[26].Target.Fields[155].BoxedValue"
+  },
+  {
+   "display": "BoxedValueRef 'CString'",
+   "category": "CString",
+   "kind": "string",
+   "name": "[RimeBannerWidgetChooser] Unhandled Theme Type: ",
+   "asset_type": null,
+   "value_guid": null,
+   "path": ".root.EventConnections[26].Target.Fields[156].BoxedValue"
+  }
+ ],
+ "summary": {
+  "boxed": 157,
+  "null": 4,
+  "meta_reference": 151,
+  "string": 2,
+  "named": 153
+ }
+}

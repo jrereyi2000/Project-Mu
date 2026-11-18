@@ -1,0 +1,108 @@
+{
+ "symbol": "GameScoreSmallBannerWidget_SN",
+ "asset": "Presentation/Banners/Screens/SundayNight/GameScoreSmallBannerWidget_SN",
+ "type": "RimeWidgetBlueprint",
+ "file_guid": "bdf27a32-57ab-404e-bf0e-579635621a3c",
+ "textures": [
+  "Content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/HIDE_FILLgss",
+  "Content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/HIDE_OUTLINEgss",
+  "content/broadcastgraphics/textures/LowerThirds/LowerThird_TD_LaserFlareFX",
+  "content/characters/common/textures/logos/NFL_logo_color",
+  "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/BottompanelGameScore",
+  "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/Inner_panels0015Left",
+  "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/Inner_panels0015Right",
+  "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/LightLeft",
+  "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/LightRight",
+  "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/Main_panelGameScore",
+  "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/SHOW_FILLgs",
+  "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/SHOW_OUTLINEgs",
+  "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/Top_panelGameScore",
+  "content/ui/Texture/Presentation/Banners/SundayNight/Textures/PlayerStats/Dashes",
+  "content/ui/Texture/Presentation/Banners/SundayNight/Textures/PlayerStats/SNP"
+ ],
+ "texture_refs": [
+  [
+   ".Object.Layers[0].Elements[0].Elements[0].Texture",
+   "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/Main_panelGameScore"
+  ],
+  [
+   ".Object.Layers[0].Elements[0].Elements[1].Elements[0].Texture",
+   "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/Inner_panels0015Right"
+  ],
+  [
+   ".Object.Layers[0].Elements[0].Elements[1].Elements[1].Texture",
+   "content/characters/common/textures/logos/NFL_logo_color"
+  ],
+  [
+   ".Object.Layers[0].Elements[0].Elements[1].Elements[2].Texture",
+   "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/LightRight"
+  ],
+  [
+   ".Object.Layers[0].Elements[0].Elements[2].Elements[0].Texture",
+   "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/Inner_panels0015Left"
+  ],
+  [
+   ".Object.Layers[0].Elements[0].Elements[2].Elements[1].Texture",
+   "content/characters/common/textures/logos/NFL_logo_color"
+  ],
+  [
+   ".Object.Layers[0].Elements[0].Elements[2].Elements[2].Texture",
+   "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/LightLeft"
+  ],
+  [
+   ".Object.Layers[0].Elements[0].Elements[4].Elements[0].Texture",
+   "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/BottompanelGameScore"
+  ],
+  [
+   ".Object.Layers[0].Elements[0].Elements[4].Elements[2].Elements[0].Texture",
+   "content/ui/Texture/Presentation/Banners/SundayNight/Textures/PlayerStats/Dashes"
+  ],
+  [
+   ".Object.Layers[0].Elements[0].Elements[4].Elements[3].Elements[0].Texture",
+   "content/ui/Texture/Presentation/Banners/SundayNight/Textures/PlayerStats/Dashes"
+  ],
+  [
+   ".Object.Layers[0].Elements[0].Elements[4].Elements[4].Texture",
+   "content/ui/Texture/Presentation/Banners/SundayNight/Textures/PlayerStats/SNP"
+  ],
+  [
+   ".Object.Layers[0].Elements[0].Elements[5].Elements[0].Texture",
+   "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/Top_panelGameScore"
+  ],
+  [
+   ".Object.Layers[0].Elements[0].Elements[6].Texture",
+   "content/broadcastgraphics/textures/LowerThirds/LowerThird_TD_LaserFlareFX"
+  ],
+  [
+   ".Object.Layers[0].Elements[1].Elements[0].Texture",
+   "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/SHOW_OUTLINEgs"
+  ],
+  [
+   ".Object.Layers[0].Elements[1].Elements[1].Texture",
+   "content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/SHOW_FILLgs"
+  ],
+  [
+   ".Object.Layers[0].Elements[1].Elements[2].Texture",
+   "Content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/HIDE_OUTLINEgss"
+  ],
+  [
+   ".Object.Layers[0].Elements[1].Elements[3].Texture",
+   "Content/ui/Texture/Presentation/Banners/SundayNight/Textures/GameScore/HIDE_FILLgss"
+  ]
+ ],
+ "bundle_ref_tables": [
+  "Presentation/Banners/Bundling/broadcast_banners_brt"
+ ],
+ "bundles_named_by_payload": [
+  "_broadcast_banners_brt"
+ ],
+ "bundle": "_broadcast_banners_brt",
+ "bundle_resolution": "payload-names-one-bundle",
+ "per_name_bundle_map": false,
+ "symbol_in_bundle_ref_table": true,
+ "bundle_ref_table_textures": [],
+ "limits": [
+  "The bundle is the one the BundleRefTable payload names; a per-name bundle index needs the payload's entry records decoded, which neither the dumper nor this reader does.",
+  "Textures are the widget graph's named references; they resolve through their own bundles."
+ ]
+}

@@ -1,0 +1,229 @@
+"""Resolve the boxed / meta-reference values in an `ebx-dump` export.
+
+The dumper's display field for a boxed value is only the box's category — `BoxedValueRef 'Pointer'`
+for every reference, including the chooser's four score-widget interface defaults — so a reader had
+to know that `value.$type == FootballMetaReferenceAsset` means `value.AssetName`. `tools/mmc_harness/
+MmcHarness.cs` now writes a `resolved` block beside the old field, and this module is the reader side
+of that contract: it resolves a dump that has the block, and derives the same answer from a dump that
+predates it.
+
+What it does **not** resolve is a meta-reference's bundle: the name a box holds lives in the EBX, but
+the name→bundle table lives in the `BundleRefTable`'s **res** payload (`broadcast_banner_bundles.bin`, a
+non-IBX1 binary this dumper does not decode; the BRT asset itself only carries a `$ResourceRef` and
+empty `AssetLookups`/`Assets`). `variant_dependencies` therefore reports the one bundle the payload
+names and says plainly that a per-name map is not decoded. See
+`docs/in_progress/DYNAMIC_PRESENTATION_RESEARCH.md`, "Boxed / meta-reference values".
+
+    python3 -m tools.mmc_harness.boxed_values <dump.json> [--out resolved.json]
+    python3 -m tools.mmc_harness.boxed_values variant <widget.json> <textures.json> \
+        [--symbol NAME] [--brt-names FILE] [--out variant.json]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+DISPLAY_PREFIX = "BoxedValueRef '"
+
+
+def category_of(display: object) -> str | None:
+    """`"BoxedValueRef 'Pointer'"` -> `"Pointer"`; anything else -> None."""
+    if not isinstance(display, str) or not display.startswith(DISPLAY_PREFIX) or not display.endswith("'"):
+        return None
+    return display[len(DISPLAY_PREFIX):-1]
+
+
+def resolve_node(node: dict) -> dict:
+    """One `{"$BoxedValueRef": ..., "value": ...}` node -> its resolved entry (no path)."""
+    display = node.get("$BoxedValueRef")
+    category = category_of(display)
+    resolved = node.get("resolved")
+    if isinstance(resolved, dict) and isinstance(resolved.get("kind"), str):
+        # The dumper already resolved it; trust it and fill only what it omitted.
+        return {
+            "display": display,
+            "category": resolved.get("category") or category,
+            "kind": resolved["kind"],
+            "name": resolved.get("name"),
+            "asset_type": resolved.get("asset_type") or resolved.get("type"),
+            "value_guid": resolved.get("value_guid") or resolved.get("guid"),
+        }
+    value = node.get("value")
+    entry = {"display": display, "category": category, "kind": "null", "name": None,
+             "asset_type": None, "value_guid": None}
+    if value is None:
+        return entry
+    if isinstance(value, str):
+        entry.update(kind="string", name=value)
+        return entry
+    if isinstance(value, dict):
+        entry["asset_type"] = value.get("$type")
+        entry["value_guid"] = value.get("$guid")
+        if isinstance(value.get("AssetName"), str):
+            entry.update(kind="meta_reference", name=value["AssetName"])
+        elif category == "Pointer":
+            entry["kind"] = "pointer"
+        else:
+            entry["kind"] = "struct" if value.get("$type") else "value"
+        return entry
+    # A leaf (number/bool) boxed value carries no name.
+    entry.update(kind="value", name=None)
+    return entry
+
+
+def resolve_export(document: dict) -> dict:
+    """Every boxed value in an `ebx-dump` document, in document order, with its path."""
+    boxed: list[dict] = []
+
+    def walk(node: object, path: str) -> None:
+        if isinstance(node, dict):
+            if "$BoxedValueRef" in node:
+                entry = resolve_node(node)
+                entry["path"] = path
+                boxed.append(entry)
+                return
+            for key, value in node.items():
+                walk(value, f"{path}.{key}")
+        elif isinstance(node, list):
+            for i, value in enumerate(node):
+                walk(value, f"{path}[{i}]")
+
+    walk(document, "")
+    return {
+        "asset": document.get("asset"),
+        "source": document.get("source"),
+        "boxed": boxed,
+        "summary": {
+            "boxed": len(boxed),
+            **dict(Counter(entry["kind"] for entry in boxed)),
+            "named": sum(1 for entry in boxed if entry["name"] is not None),
+        },
+    }
+
+
+def brt_summary(brt_dump: dict, payload_names: tuple[str, ...] | list[str] = ()) -> dict:
+    """What the BRT asset dump + its exported resource payload say about bundles.
+
+    `payload_names` is the name table read out of the exported resource (`broadcast_banner_bundles.bin`);
+    this module does not decode the payload's entry records, so it can name the bundles the table
+    mentions but not map one asset name to one bundle.
+    """
+    root = brt_dump.get("root") or {}
+    res = root.get("BundleRefTableResource") or {}
+    names = [n for n in payload_names if n]
+    return {
+        "asset": brt_dump.get("asset"),
+        "resource_ref": res.get("$ResourceRef"),
+        "asset_lookups": len(root.get("AssetLookups") or []),
+        "assets": len(root.get("Assets") or []),
+        "bundle_ref_tables": [brt_dump["asset"]] if brt_dump.get("asset") else [],
+        "payload_names": names,
+        "payload_bundles": sorted({n for n in names if n.casefold().endswith("_brt")}),
+    }
+
+
+def variant_dependencies(widget: dict, texture_refs, symbol: str | None = None, brt: dict | None = None) -> dict:
+    """One banner variant's dependency list: the widget asset, its textures, and its bundle table.
+
+    `texture_refs` is the widget dump's `[path, asset-name]` list (`*_texture_refs.json`). `brt` is
+    `brt_summary(...)` for the bundle ref table the widget resolves through.
+    """
+    asset = widget.get("asset")
+    if not asset:
+        raise ValueError("variant needs the widget dump's 'asset' name")
+    textures = sorted({name for _path, name in texture_refs if name})
+    names = [n for n in (brt or {}).get("payload_names", []) if n]
+    lowered = {n.casefold() for n in names}
+    bundles = sorted({n for n in names if n.casefold().endswith("_brt")})
+    bundle = bundles[0] if len(bundles) == 1 else None
+    return {
+        "symbol": symbol,
+        "asset": asset,
+        "type": widget.get("type"),
+        "file_guid": widget.get("file_guid"),
+        "textures": textures,
+        "texture_refs": [[path, name] for path, name in texture_refs],
+        "bundle_ref_tables": list((brt or {}).get("bundle_ref_tables", [])),
+        "bundles_named_by_payload": bundles,
+        "bundle": bundle,
+        "bundle_resolution": "payload-names-one-bundle" if bundle else "unresolved",
+        "per_name_bundle_map": False,
+        "symbol_in_bundle_ref_table": bool(symbol) and symbol.casefold() in lowered,
+        "bundle_ref_table_textures": sorted(n for n in textures if n.casefold() in lowered),
+        "limits": [
+            "The bundle is the one the BundleRefTable payload names; a per-name bundle index needs the "
+            "payload's entry records decoded, which neither the dumper nor this reader does.",
+            "Textures are the widget graph's named references; they resolve through their own bundles.",
+        ],
+    }
+
+
+def read_names(path: Path) -> list[str]:
+    """The printable name runs of a binary payload (diagnostic only, order preserved, deduped)."""
+    data = Path(path).read_bytes()
+    names: list[str] = []
+    seen = set()
+    run = bytearray()
+    for byte in data + b"\x00":
+        if 0x20 < byte < 0x7F:
+            run.append(byte)
+            continue
+        if len(run) >= 4:
+            name = run.decode("latin-1")
+            if name not in seen:
+                seen.add(name)
+                names.append(name)
+        run.clear()
+    return names
+
+
+def _load(path: str) -> dict:
+    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("command", nargs="?", default="dump", choices=["dump", "variant"])
+    ap.add_argument("paths", nargs="*")
+    ap.add_argument("--out")
+    ap.add_argument("--symbol")
+    ap.add_argument("--brt-dump", help="the BundleRefTable asset dump (banner_bundles-style JSON)")
+    ap.add_argument("--brt-names", help="a text file of resource-payload names, one per line")
+    args = ap.parse_args(argv)
+
+    if args.command == "dump":
+        if len(args.paths) != 1:
+            ap.error("dump needs exactly one <dump.json>")
+        document = _load(args.paths[0])
+        report = resolve_export(document)
+        report["source"] = report.get("source") or args.paths[0]
+    else:
+        if len(args.paths) != 2:
+            ap.error("variant needs <widget.json> <textures.json>")
+        widget = _load(args.paths[0])
+        refs = _load(args.paths[1])
+        payload = []
+        if args.brt_names:
+            payload = [line.strip() for line in Path(args.brt_names).read_text().splitlines() if line.strip()]
+        if args.brt_dump:
+            brt = brt_summary(_load(args.brt_dump), payload)
+        elif payload:
+            brt = {"bundle_ref_tables": [], "payload_names": payload}
+        else:
+            brt = None
+        report = variant_dependencies(widget, refs, symbol=args.symbol, brt=brt)
+
+    text = json.dumps(report, indent=1) + "\n"
+    if args.out:
+        Path(args.out).write_text(text)
+        print(f"wrote {args.out}")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

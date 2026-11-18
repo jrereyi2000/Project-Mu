@@ -1383,6 +1383,7 @@ namespace MuHarness
                 var boxed = new JObj().Set("$BoxedValueRef", v.ToString());
                 var value = t.GetProperty("Value");
                 if (value != null) boxed.Set("value", Dump(value.GetValue(v, null), path + ".value", depth + 1));
+                boxed.Set("resolved", ResolveBoxed(v));
                 return boxed;
             }
             if (t.Name == "ResourceRef" || t.Name == "FileRef" || t.Name == "TypeRef" || t.Name == "EbxImportReference")
@@ -1429,6 +1430,47 @@ namespace MuHarness
                 shown = vals;
             }
             ColorFields.Add(new JObj().Set("path", path).Set("type", t.Name).Set("value", shown));
+        }
+
+        /// <summary>
+        /// Resolve a BoxedValueRef to the name a reader needs. The box's own ToString() is only its
+        /// category ("BoxedValueRef 'Pointer'"), so the chooser's four score-widget interface defaults
+        /// all read as "Pointer" and the name had to be fished out of the nested value node. Emit
+        /// kind/name/asset_type beside the old display field instead. Bundle membership is NOT
+        /// resolved here: it lives in the BundleRefTable's res payload, which this dumper does not
+        /// decode (see DYNAMIC_PRESENTATION_RESEARCH.md, "Boxed / meta-reference values").
+        /// </summary>
+        static JObj ResolveBoxed(object boxed)
+        {
+            var t = boxed.GetType();
+            var display = boxed.ToString() ?? "";
+            const string prefix = "BoxedValueRef '";
+            var category = display;
+            if (category.StartsWith(prefix) && category.EndsWith("'"))
+                category = category.Substring(prefix.Length, category.Length - prefix.Length - 1);
+            var o = new JObj().Set("category", category);
+            var vp = t.GetProperty("Value");
+            object raw = null;
+            if (vp != null) { try { raw = vp.GetValue(boxed, null); } catch (Exception) { } }
+            if (raw == null) return o.Set("kind", "null");
+            var rt = raw.GetType();
+            if (rt.Name == "CString") return o.Set("kind", "string").Set("name", raw.ToString());
+            var name = rt.GetProperty("AssetName");
+            if (name != null)
+            {
+                o.Set("kind", "meta_reference").Set("asset_type", rt.Name);
+                try
+                {
+                    var named = name.GetValue(raw, null);
+                    o.Set("name", named == null ? null : named.ToString());
+                }
+                catch (Exception) { }
+                var guid = rt.GetMethod("GetInstanceGuid", Type.EmptyTypes);
+                if (guid != null) { try { o.Set("value_guid", guid.Invoke(raw, null).ToString()); } catch (Exception) { } }
+                return o;
+            }
+            if (category == "Pointer") return o.Set("kind", "pointer");
+            return o.Set("kind", "struct");
         }
 
         object DumpPointer(object pr, string path, int depth)
