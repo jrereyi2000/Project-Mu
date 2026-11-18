@@ -53,4 +53,12 @@ Model: claude-sonnet-5
 
 Use the committing agent's own model ID (`claude-sonnet-5`, `claude-opus-5-5`, `claude-haiku-5-5`, `claude-fable-5-1`), not the display name. A subagent that makes the commit records its own model, not the orchestrator's, and the orchestrator records the model it was told the unit ran on. If the model is unknown, write `Model: unknown` — never guess.
 
+**Committing a shared file (JR, 2026-11-18).** `git commit --only <path>` commits the **working-tree version of the whole file**, so when another session has uncommitted hunks in it, that commit sweeps them — content lands, attribution is wrong, and the other session can no longer prove its diff (incidents `7773aec9` and `057715c1`). For any shared file (`PROJECT_SPEC.md` above all) commit through the helper:
+
+```
+python3 -m tools.commit_paths --paths <files> [--include-range PROJECT_SPEC.md:START-END] -m "<msg>"
+```
+
+It splices only the claimed hunks onto `HEAD`, stages them in a temporary index, commits with a compare-and-swap so a racing commit is never reverted, and leaves the other session's hunks uncommitted. `--list` shows the hunks and their line ranges; `--check <sha>` warns when a commit swept hunks it did not claim. Use `git commit --only` only when no other session's work is in the file.
+
 **DeepSeek-routed sessions (JR, 2026-11-07):** use the [DeepSeek skill](.claude/skills/deepseek/SKILL.md) for attribution when the launcher or JR confirms the backend.

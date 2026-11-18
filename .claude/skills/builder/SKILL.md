@@ -71,7 +71,7 @@ Label override: $ARGUMENTS
    - Never touch `madden_2036`.
 7. **Spec:** update `PROJECT_SPEC.md` in the same commit for anything the fix changes that the spec describes (CLAUDE.md). Edit only the sections you touch, because other sessions edit it too.
 8. **Commit by path, never the whole index.** The main checkout is shared, and other sessions stage work in it.
-   - Commit with `git commit --only -m "<msg>" -- <your paths>`, after `git status --porcelain` right before it. Whole-index commits have swept other sessions' staged work into unrelated commits (M-0134, M-0136).
+   - Commit with `git commit --only -m "<msg>" -- <your paths>`, after `git status --porcelain` right before it — **except for a file another session is also editing** (`PROJECT_SPEC.md` most often): there `git commit --only` commits the whole working-tree file and sweeps their hunks (incidents `7773aec9`, `057715c1`). Use `python3 -m tools.commit_paths --paths <files> [--include-range PROJECT_SPEC.md:START-END] -m "<msg>"`, which commits only your claimed hunks on a temporary index with a compare-and-swap, and `--list`/`--check <sha>` to see and verify them. Whole-index commits have also swept other sessions' staged work into unrelated commits (M-0134, M-0136).
    - Message: `fix(<scope>): <what>`, with a body naming the findings closed (for example `chunk 9 B3, M-0150 N1`), ending with `Model: <your model id>`.
    - If you're on `main`, nothing else is needed. If not, merge into `main` at once (CLAUDE.md). Don't push.
 9. **Post the result** as a NOTICE to `audit`. Include:
