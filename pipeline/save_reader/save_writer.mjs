@@ -17,7 +17,8 @@
 //               "lists": [{"pgid": 456, "list": "Roster", "contract": {...}}]}],
 //    "lists": [{"pgid": 789, "team_index": 3, "list": "PracticeSquad"},
 //              {"pgid": 790, "team_index": 3, "list": "Roster", "contract": {"Length": 2, "SalaryYear0": 80, ...}}],
-//    "depthCharts": [{"team_index": 3, "slots": {"QB": [22686, 9123], ...}}]}
+//    "depthCharts": [{"team_index": 3, "slots": {"QB": [22686, 9123], ...}}],
+//    "userTeam": {"team_index": 2}}
 // (pgid = Player.PresentationId, field names as in the save's Player table; a staff pgid is Coach.PresentationId).
 // * "players" sets Player fields. An edit's optional "contract" block, {"Length": 4, "CurrentYear": 0, "SalaryYear0":
 //   1050, ...}, sets fields of the player's own PlayerContract record in place (contract_edits.mjs; money in $10,000
@@ -41,6 +42,14 @@
 //   promotion needs a contract block and takes a free/empty PlayerContract row, a demotion clears his contract
 //   reference. TeamIndex stays; roster counts, League.FreeAgents and depth charts follow.
 // * "depthCharts" replaces depth-chart positions with up to 6 rostered players each (depth_chart.mjs).
+// * "userTeam" re-points this franchise's user team without moving a coach (staff.mjs, option (c) 2026-11-17): the
+//   user is the single live FranchiseUser row with AdminLevel Owner; the target team's own row (or the user's row when
+//   the target has none) takes the four links league_setup.mjs sets (Team.UserCharacter, FranchiseUser.UserEntity,
+//   FranchiseUser.Team, Coach.IsUserControlled) and the old team's four are cleared. Only the two head coaches'
+//   IsUserControlled can change; no Coach row moves. Every link is read back and reported. It is idempotent (a save
+//   already re-pointed gets no write at all), works only on a CAREER-TUNE-* source (never CAREER-MU*), cannot be
+//   combined with a "staff" block, and refuses while Madden27.exe runs unless --confirm-franchise-closed (or
+//   LEAGUE_OFFICE_FRANCHISE_CLOSED=1), the league office's own franchise-closed guard.
 // A player may appear in only one of release / sign / trade / lists, and a signed, traded or list-changed player's
 // "players" edit may not set a field the move sets (TeamIndex, ContractStatus, ...). One exception is a declared
 // switch: the same pgid in "release" and in a "sign" item with "switch": true, to a different team than the player's
@@ -58,6 +67,7 @@
 // links: a contract is edited through its record) and OverallRating's recalculation are out of scope: Madden, not the
 // library, recomputes OVR, which is a PC check.
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'fs';
+import { execFileSync } from 'child_process';
 import { tmpdir } from 'os';
 import { basename, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
@@ -66,7 +76,8 @@ import { encodeRef, fieldMeta, fieldValueError } from './lib.mjs';
 import { contractRecordOf, planContractEdits } from './contract_edits.mjs';
 import { applyRecordEdits, planRecordEdits, verifyRecordEdits } from './record_edits.mjs';
 import { applyRelease, planRelease, releaseSummary, verifyRelease } from './release.mjs';
-import { applyStaff, planStaff, staffSummary, verifyStaff } from './staff.mjs';
+import { applyStaff, applyUserTeam, planStaff, planUserTeam, staffSummary, userTeamSummary, verifyStaff,
+  verifyUserTeam } from './staff.mjs';
 import { applySign, planSign, refreshPlan, signSummary, verifySign } from './sign.mjs';
 import { applyTrade, planTrade, tradeSummary, verifyTrade } from './trade.mjs';
 import { applyListChanges, listChangeSummary, planListChanges, verifyListChanges } from './list_change.mjs';
@@ -173,6 +184,53 @@ function avoidSwitchDealReuse(sign, release, switchPgids) {
   return errors;
 }
 
+// The Windows process probe for the userTeam guard: tasklist.exe can see the game from WSL
+// (pipeline/gpu_queue/process_check.py's rule), pgrep answers on a Linux host, and a host that can answer neither reads
+// UNKNOWN rather than "closed". A test may pass its own probe through `maddenState`.
+export function maddenRunningState(probe) {
+  if (probe) return probe();
+  const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
+  for (const bin of ['/mnt/c/Windows/System32/tasklist.exe', 'tasklist.exe']) {
+    try {
+      const out = String(run(bin, ['/FO', 'CSV', '/NH'])).toLowerCase();
+      return out.includes('madden27') ? 'running' : 'not_running';
+    } catch { /* try the next probe */ }
+  }
+  // A WSL host with no working tasklist cannot see the Windows game: UNKNOWN, never "closed" (process_check.py).
+  if (existsSync('/mnt/c/Windows')) return 'unknown';
+  try {
+    run('pgrep', ['-i', '-x', 'madden27']);
+    return 'running';
+  } catch (e) {
+    if (e?.status === 1) return 'not_running';
+  }
+  return 'unknown';
+}
+
+// The userTeam block's own guards, checked before a save is opened: a CAREER-TUNE-* source only (never CAREER-MU*, a
+// clone keeps the real franchise's LeagueID), and no write while Madden27.exe runs (the league office's
+// franchise-closed rule: a loaded franchise would write its own state back over the copy).
+export function userTeamGuards(inputPath, { confirmed = false, maddenState } = {}) {
+  const errors = [];
+  const name = basename(resolve(inputPath));
+  if (!name.startsWith('CAREER-TUNE-')) {
+    errors.push(`refusing the userTeam re-point on ${name}: only a CAREER-TUNE-* clone may be re-pointed, never `
+      + 'CAREER-MU* (docs/reference/TUNING_LEAGUE.md)');
+  }
+  if (!confirmed) {
+    const state = maddenRunningState(maddenState);
+    if (state !== 'not_running') {
+      errors.push(`refusing the userTeam re-point while Madden27.exe may be running (${state}): save and quit to the `
+        + 'main menu, then pass --confirm-franchise-closed (or LEAGUE_OFFICE_FRANCHISE_CLOSED=1)');
+    }
+  }
+  return errors;
+}
+
+const FRANCHISE_CLOSED_ENV = 'LEAGUE_OFFICE_FRANCHISE_CLOSED';
+const franchiseClosedConfirmed = flag =>
+  Boolean(flag) || ['1', 'true', 'yes'].includes(String(process.env[FRANCHISE_CLOSED_ENV] ?? '').trim().toLowerCase());
+
 async function playerTable(franchise) {
   const all = franchise.getAllTablesByName('Player');
   for (const t of all) await t.readRecords();
@@ -207,11 +265,21 @@ export function planEdits(table, edits) {
   return { targets, errors };
 }
 
-export async function writeSave(inputPath, edits, outPath, { overwriteOut = false } = {}) {
+export async function writeSave(inputPath, edits, outPath, { overwriteOut = false, confirmFranchiseClosed = false,
+  maddenState } = {}) {
   const input = resolve(inputPath);
   const out = resolve(outPath);
   if (out === input) throw new Error('--out must not be the input save');
   if (existsSync(out) && !overwriteOut) throw new Error(`${out} exists (pass --overwrite-out to replace it)`);
+  // The user re-point's own guards run before the save is opened, so a refused write touches nothing.
+  if (edits?.userTeam !== undefined && edits?.userTeam !== null) {
+    const guards = userTeamGuards(input, {
+      confirmed: franchiseClosedConfirmed(confirmFranchiseClosed), maddenState });
+    if ((edits.staff ?? []).length) {
+      guards.push('a userTeam block may not be combined with a staff block (a head-coach seat re-points the same links)');
+    }
+    if (guards.length) throw new Error(`userTeam refused, nothing written:\n  ${guards.join('\n  ')}`);
+  }
 
   const dir = mkdtempSync(join(tmpdir(), 'mu-write-'));
   try {
@@ -236,6 +304,9 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     // create order is internal (staff.mjs).
     const staff = edits.staff?.length ? await planStaff(franchise, edits.staff) : null;
     errors.push(...(staff?.errors ?? []));
+    const userTeam = edits.userTeam === undefined || edits.userTeam === null
+      ? null : await planUserTeam(franchise, edits.userTeam);
+    errors.push(...(userTeam?.errors ?? []));
     const release = edits.release?.length
       ? await planRelease(franchise, edits.release, { exclude: new Set(targets.map(t => t.pgid)) }) : null;
     errors.push(...(release?.errors ?? []));
@@ -287,9 +358,21 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     const depth = edits.depthCharts?.length ? await planDepthCharts(franchise, edits.depthCharts, { roster }) : null;
     errors.push(...(depth?.errors ?? []));
     if (errors.length) throw new Error(`edits refused, nothing written:\n  ${errors.join('\n  ')}`);
+    // Re-pointing a save that already carries exactly these links is a no-op: the output is a byte-identical copy, not
+    // a re-encoded save (the idempotency the userTeam block promises).
+    const otherWork = (edits.players ?? []).length + (edits.records ?? []).length + (edits.staff ?? []).length
+      + (edits.release ?? []).length + (edits.sign ?? []).length + (edits.trade ?? []).length
+      + (edits.lists ?? []).length + (edits.depthCharts ?? []).length;
+    if (userTeam && !otherWork && userTeam.plan.changes.length === 0) {
+      copyFileSync(input, out);
+      return { out, players: 0, fields: 0, contracts: 0, records: 0, recordFields: 0, staff: null, release: null,
+        sign: null, trade: null, lists: null, depthCharts: null, switches: [],
+        userTeam: { ...userTeamSummary(userTeam.plan), unchanged: true }, verified: true };
+    }
     for (const t of targets) t.record[t.key] = t.value;
     applyRecordEdits(records.targets);
     if (staff) await applyStaff(staff.plan);
+    if (userTeam) applyUserTeam(userTeam.plan);
     if (release && !releasedEarly) applyRelease(release.plan);
     if (sign) applySign(sign.plan);
     if (trade) applyTrade(trade.plan);
@@ -331,6 +414,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     }
     mismatches.push(...await verifyRecordEdits(check, records.targets));
     if (staff) mismatches.push(...await verifyStaff(check, staff.plan));
+    if (userTeam) mismatches.push(...await verifyUserTeam(check, userTeam.plan));
     if (release) mismatches.push(...await verifyRelease(check, release.plan));
     if (sign) mismatches.push(...await verifySign(check, sign.plan));
     if (trade) mismatches.push(...await verifyTrade(check, trade.plan));
@@ -350,6 +434,7 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
       release: release ? releaseSummary(release.plan) : null, sign: sign ? signSummary(sign.plan) : null,
       trade: trade ? tradeSummary(trade.plan) : null, lists: lists ? listChangeSummary(lists.plan) : null,
       depthCharts: depth ? depthChartSummary(depth.plan) : null,
+      userTeam: userTeam ? userTeamSummary(userTeam.plan) : null,
       switches, verified: true };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -357,10 +442,11 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
 }
 
 function parseArgs(argv) {
-  const args = { save: null, edits: null, out: null, overwriteOut: false };
+  const args = { save: null, edits: null, out: null, overwriteOut: false, confirmFranchiseClosed: false };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--out') args.out = argv[++i];
     else if (argv[i] === '--overwrite-out') args.overwriteOut = true;
+    else if (argv[i] === '--confirm-franchise-closed') args.confirmFranchiseClosed = true;
     else if (!args.save) args.save = argv[i];
     else if (!args.edits) args.edits = argv[i];
   }
@@ -370,7 +456,8 @@ function parseArgs(argv) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const a = parseArgs(process.argv.slice(2));
   if (!a.save || !a.edits || !a.out) {
-    console.error('usage: node save_writer.mjs <CAREER-save> <edits.json> --out <new-save> [--overwrite-out]');
+    console.error('usage: node save_writer.mjs <CAREER-save> <edits.json> --out <new-save> [--overwrite-out] '
+      + '[--confirm-franchise-closed]');
     process.exit(2);
   }
   try {
@@ -385,6 +472,16 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     if (report.trade) console.error(`traded: ${report.trade.players} players, ${report.trade.picks} picks ${JSON.stringify(report.trade)}`);
     if (report.lists) console.error(`list changes: ${report.lists.changed} (${report.lists.promoted} promoted, ${report.lists.demoted} demoted) ${JSON.stringify(report.lists)}`);
     if (report.depthCharts) console.error(`depth charts: ${report.depthCharts.positions} positions on ${report.depthCharts.teams} teams ${JSON.stringify(report.depthCharts)}`);
+    if (report.userTeam) {
+      const u = report.userTeam;
+      const ref = r => (r ? `${r.table}:${r.row}` : 'none');
+      console.error(`user team: ${u.re_pointed ? `re-pointed ${u.from.team} -> ${u.to.team}` : `${u.to.team} already the user team (no change)`}`
+        + `; head coach ${u.head_coach.name} (pgid ${u.head_coach.pgid}); read back `
+        + `Team.UserCharacter=${ref(u.links['Team.UserCharacter'])}, `
+        + `FranchiseUser.UserEntity=${ref(u.links['FranchiseUser.UserEntity'])}, `
+        + `FranchiseUser.Team=${ref(u.links['FranchiseUser.Team'])}, `
+        + `Coach.IsUserControlled=${u.links['Coach.IsUserControlled']}`);
+    }
   } catch (e) {
     console.error(e.message);
     process.exit(1);

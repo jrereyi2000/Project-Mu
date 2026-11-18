@@ -39,6 +39,12 @@
 //   * Team head coaches store OffensiveScheme/DefensiveScheme as references into the team-specific static table 16485;
 //     coordinators use the 16384 SCHEME_ROWS. Playbook and scheme refs come from Spike A §7.3.
 //
+// The save writer's "userTeam" block lives here too (option (c), 2026-11-17): it re-points the franchise's user team
+// without moving a coach. The franchise's user is the single live FranchiseUser row whose AdminLevel is Owner — Team.
+// UserCharacter is no help on a Mu clone, where league_setup.mjs sets it on all 32 teams. planUserTeam resolves that
+// row, writes the four links league_setup.mjs sets on the target team and its head coach, clears the same four on the
+// old team, and verifies each one on the written file. See `planUserTeam` below.
+//
 // Spike C (2026-11-10, in game with JR): the created record is accepted and selectable with no crash, and a
 // created head coach shows on the staff screen. Portrait 0 with Portrait_Force_Silhouette = true renders no
 // portrait at all, so a coach without a face now carries the game's own placeholder (7999) instead. Still to see:
@@ -1003,5 +1009,202 @@ export function staffSummary(plan) {
     created: plan.creates.length,
     by_team: byTeam,
     presentation_ids: plan.creates.map(c => ({ key: c.key, row: c.row, presentation_id: c.presentationId })),
+  };
+}
+
+// ---- the user re-point (save_writer.mjs's "userTeam" block; option (c), 2026-11-17) ----
+//
+// The franchise's user is the single live FranchiseUser row whose AdminLevel is Owner. On a Mu clone every team has a
+// user row and a Team.UserCharacter (league_setup.mjs), so neither can name the user; the Owner marker is what
+// discriminates — measured on CAREER-TUNE-BUF26 (row 0, Panthers/Dave Canales, Owner; the 31 rows setup added are
+// AdminLevel None) and on CAREER-DEBUGWEEK10, whose Owner marker sits on CIN's own row. The mode moves the user to
+// another team without moving a coach: the target team's own live row (or the user's row itself when the target has
+// none) takes the Owner marker and the four links league_setup.mjs sets, the old team's four links are cleared, and
+// only the two head coaches' IsUserControlled can change. No other Coach field and no other record is touched.
+
+const REF_BITS = /^[01]{32}$/;
+const refEquals = (a, b) => { const x = decodeRef(a); const y = decodeRef(b); return (!x && !y) || sameRef(x, y); };
+
+// Plans the re-point without changing anything: { plan, errors }. Nothing is planned unless every resolution succeeds,
+// so a refusal writes nothing.
+export async function planUserTeam(franchise, item) {
+  const errors = [];
+  const tables = moveTables(franchise);
+  const coachTable = await tables.byName('Coach');
+  const teamTable = await tables.byName('Team');
+  const fuTable = await tables.byName('FranchiseUser');
+  const plan = { coachTable: coachTable?.header.tableId ?? null, teamTable: teamTable?.header.tableId ?? null,
+    franchiseUserTable: fuTable?.header.tableId ?? null, from: null, to: null, links: null, cleared: null,
+    changes: [], expected: [] };
+  if (!coachTable || !teamTable) { errors.push('userTeam: no Coach/Team table'); return { plan, errors }; }
+  if (!fuTable) { errors.push('userTeam: no FranchiseUser table'); return { plan, errors }; }
+  if (!item || typeof item !== 'object' || Array.isArray(item)) {
+    errors.push('userTeam: must be an object like {"team_index": 7}');
+    return { plan, errors };
+  }
+  for (const k of Object.keys(item)) if (k !== 'team_index') errors.push(`userTeam: unknown field ${k}`);
+  if (!isInt(item.team_index) || item.team_index < 0 || item.team_index >= FREE_AGENT_TEAM) {
+    errors.push('userTeam: team_index must be an integer 0-31');
+    return { plan, errors };
+  }
+  const where = `userTeam team ${item.team_index}`;
+  const teams = [];
+  teamTable.records.forEach((r, row) => {
+    if (!r.isEmpty && isInt(r.TeamIndex) && r.TeamIndex >= 0 && r.TeamIndex < FREE_AGENT_TEAM) {
+      teams.push({ record: r, row, teamIndex: r.TeamIndex });
+    }
+  });
+  const to = teams.find(t => t.teamIndex === item.team_index);
+  if (!to) { errors.push(`${where}: no team ${item.team_index}`); return { plan, errors }; }
+  const TID = plan.teamTable, CID = plan.coachTable;
+  const teamRef = row => encodeRef(TID, row);
+
+  // The target team must have a head coach to point user wiring at.
+  const toSeat = decodeRef(to.record.HeadCoach);
+  const toCoach = toSeat && coachTable.records[toSeat.row];
+  if (!toSeat || toSeat.table !== CID || !toCoach || toCoach.isEmpty) {
+    errors.push(`${where}: ${teamLabel(to, to.teamIndex)} has no head coach to point the user at`);
+    return { plan, errors };
+  }
+
+  // The current user: exactly one Owner row, whose team and coach both resolve and agree with that team's seat.
+  const live = fuTable.records.map((r, row) => ({ r, row })).filter(x => !x.r.isEmpty);
+  const owners = live.filter(x => x.r.AdminLevel === 'Owner');
+  if (owners.length !== 1) {
+    errors.push(`userTeam: the current user is unresolvable: ${owners.length} FranchiseUser rows have AdminLevel Owner (expected 1)`);
+    return { plan, errors };
+  }
+  const user = owners[0];
+  const fromRef = decodeRef(user.r.Team);
+  const from = fromRef && fromRef.table === TID ? teams.find(t => t.row === fromRef.row) : null;
+  if (!from) {
+    errors.push('userTeam: the current user is unresolvable: its FranchiseUser.Team is not a real team');
+    return { plan, errors };
+  }
+  const entity = decodeRef(user.r.UserEntity);
+  const oldCoach = entity && entity.table === CID ? coachTable.records[entity.row] : null;
+  if (!entity || !oldCoach || oldCoach.isEmpty) {
+    errors.push('userTeam: the current user is unresolvable: its FranchiseUser.UserEntity is not a live coach');
+    return { plan, errors };
+  }
+  if (!sameRef(decodeRef(from.record.HeadCoach), entity)) {
+    errors.push(`userTeam: the current user is unresolvable: ${teamLabel(from, from.teamIndex)}'s head coach is not the user's coach`);
+    return { plan, errors };
+  }
+  const oldCharacter = decodeRef(from.record.UserCharacter);
+  if (oldCharacter && !sameRef(oldCharacter, entity)) {
+    errors.push(`userTeam: the current user is unresolvable: ${teamLabel(from, from.teamIndex)}'s UserCharacter is not its head coach`);
+    return { plan, errors };
+  }
+
+  // The row that will carry the user at the target: the target team's own live row, else the user's own row moved.
+  const atTarget = live.filter(x => {
+    const d = decodeRef(x.r.Team);
+    return d && d.table === TID && d.row === to.row;
+  });
+  if (atTarget.length > 1) {
+    errors.push(`${where}: ${atTarget.length} FranchiseUser rows point at the team`);
+    return { plan, errors };
+  }
+  const toUser = atTarget[0] ?? null;
+  const movingRow = !toUser;                       // no row at the target: the user's own row changes team
+  const sameRow = !movingRow && toUser.row === user.row;
+  const seatRef = encodeRef(CID, toSeat.row);
+  const coachName = c => `${c.FirstName ?? ''} ${c.LastName ?? ''}`.trim();
+
+  plan.from = { team_index: from.teamIndex, team: teamLabel(from, from.teamIndex), user_row: user.row,
+    head_coach: { row: entity.row, pgid: oldCoach.PresentationId, name: coachName(oldCoach) } };
+  plan.to = { team_index: to.teamIndex, team: teamLabel(to, to.teamIndex), user_row: (toUser ?? user).row,
+    head_coach: { row: toSeat.row, pgid: toCoach.PresentationId, name: coachName(toCoach) } };
+  plan.links = {
+    'Team.UserCharacter': { table: CID, row: toSeat.row },
+    'FranchiseUser.UserEntity': { table: CID, row: toSeat.row },
+    'FranchiseUser.Team': { table: TID, row: to.row },
+    'Coach.IsUserControlled': true,
+  };
+  plan.cleared = from.teamIndex === to.teamIndex ? null : {
+    'Team.UserCharacter': null, 'FranchiseUser.UserEntity': null, 'FranchiseUser.Team': null,
+    'Coach.IsUserControlled': false,
+  };
+
+  const want = (label, tableId, row, record, key, value) =>
+    plan.expected.push({ label, tableId, row, record, key, value });
+  // The target's four links (the row that carries the user, and its head coach).
+  const toRow = toUser ? toUser.r : user.r;
+  const toUserRow = toUser ? toUser.row : user.row;
+  want(`${plan.to.team} Team.UserCharacter`, TID, to.row, to.record, 'UserCharacter', seatRef);
+  want(`${plan.to.team} FranchiseUser.UserEntity`, plan.franchiseUserTable, toUserRow, toRow, 'UserEntity', seatRef);
+  want(`${plan.to.team} FranchiseUser.Team`, plan.franchiseUserTable, toUserRow, toRow, 'Team', teamRef(to.row));
+  want(`${plan.to.team} Coach.IsUserControlled`, CID, toSeat.row, toCoach, 'IsUserControlled', true);
+  // The target's own row takes the Owner marker; a moved user row already has it.
+  if (toUser && !sameRow) {
+    want(`${plan.to.team} FranchiseUser.AdminLevel`, plan.franchiseUserTable, toUserRow, toRow, 'AdminLevel', 'Owner');
+  }
+  // The old team's four links, cleared — but only when the user is really leaving that team, and only on the old
+  // team's own user row (a moved row is the target's row now, so clearing it would undo the move).
+  if (from.teamIndex !== to.teamIndex) {
+    want(`${plan.from.team} Team.UserCharacter`, TID, from.row, from.record, 'UserCharacter', NO_REF);
+    want(`${plan.from.team} Coach.IsUserControlled`, CID, entity.row, oldCoach, 'IsUserControlled', false);
+    if (toUser && !sameRow) {
+      want(`${plan.from.team} FranchiseUser.UserEntity`, plan.franchiseUserTable, user.row, user.r, 'UserEntity', NO_REF);
+      want(`${plan.from.team} FranchiseUser.Team`, plan.franchiseUserTable, user.row, user.r, 'Team', NO_REF);
+      want(`${plan.from.team} FranchiseUser.AdminLevel`, plan.franchiseUserTable, user.row, user.r, 'AdminLevel', 'None');
+    }
+  }
+
+  for (const e of plan.expected) {
+    const already = REF_BITS.test(e.value) ? refEquals(e.record[e.key], e.value) : e.record[e.key] === e.value;
+    if (already) continue;
+    plan.changes.push(e);
+    // References are checked by encodeRef's own shape; every other field through the save's schema.
+    if (REF_BITS.test(e.value)) continue;
+    const meta = fieldMeta(e.record, e.key);
+    const err = meta ? fieldValueError(meta, e.value) : 'no such field';
+    if (err) errors.push(`${where}: ${e.label} ${e.key} = ${JSON.stringify(e.value)}: ${err}`);
+  }
+  // A same-team plan can only be the no-op: its links must already read as written, or the save is inconsistent.
+  if (from.teamIndex === to.teamIndex && plan.changes.length) {
+    errors.push(`userTeam: ${plan.to.team} is already the user team, but its links are not consistent`);
+  }
+  return { plan, errors };
+}
+
+// Applies a planned re-point: the changed links only (a save already re-pointed has none).
+export function applyUserTeam(plan) {
+  for (const c of plan.changes) c.record[c.key] = c.value;
+}
+
+// Re-reads every intended link from the written file and names each one that does not read back.
+export async function verifyUserTeam(check, plan) {
+  const bad = [];
+  if (!plan.expected.length) return bad;
+  const tables = moveTables(check);
+  for (const e of plan.expected) {
+    const table = await tables.byId(e.tableId);
+    const record = table?.records?.[e.row];
+    if (!record) { bad.push(`userTeam ${e.label}: row ${e.row} of table ${e.tableId} is missing`); continue; }
+    if (REF_BITS.test(e.value)) {
+      if (!refEquals(record[e.key], e.value)) bad.push(`userTeam ${e.label}: wrote ${e.value}, read ${record[e.key]}`);
+      continue;
+    }
+    const meta = fieldMeta(record, e.key);
+    const stored = v => (meta?.enumValues ? meta.enumValues[v] : v);
+    if (stored(record[e.key]) !== stored(e.value)) bad.push(`userTeam ${e.label}: wrote ${e.value}, read ${record[e.key]}`);
+  }
+  return bad;
+}
+
+// What the userTeam block did, for the writer's report: the team it moved from and to, the head coach it points at, and
+// each of the four links with its read-back value.
+export function userTeamSummary(plan) {
+  if (!plan.to) return null;
+  return {
+    re_pointed: plan.changes.length > 0,
+    from: plan.from,
+    to: plan.to,
+    head_coach: plan.to.head_coach,
+    links: plan.links,
+    cleared: plan.cleared,
+    fields_changed: plan.changes.length,
   };
 }
