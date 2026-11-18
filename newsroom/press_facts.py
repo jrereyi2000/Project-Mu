@@ -1423,11 +1423,18 @@ class _CheckContext:
     _SELF_QUOTE_ATTR_RE = re.compile(
         r"\bI\s+(?:told|said|asked|wrote|answered|put\s+it)\b|\bis\s+what\s+I\s+said\b|"
         r"\bwhat\s+I\s+(?:said|told)\b", re.I)
-    # Someone else's attribution right beside the quote is the quote's owner, even when the coach mentions
-    # himself in a later clause: "…," their coach said, and I told him congratulations" (audit-h Batch C MED-1).
-    _OTHER_QUOTE_ATTR_RE = re.compile(
-        r"\b(?:he|she|they|their|his|her|him|someone|somebody|reporters?|coach|coaches|everyone|everybody)\b"
-        r"[^,.;:!?]{0,30}?\b(?:said|says|told|tells|asked|asks|wrote|writes|mentioned|mentions)\b", re.I)
+    # The reporting verbs a quotation's attribution can use, and the words that are not a speaker.
+    _QUOTE_REPORT_VERB_RE = re.compile(
+        r"\b(?:said|says|say|told|tells|tell|asked|asks|ask|wrote|writes|write|mentioned|mentions|"
+        r"answered|answers)\b", re.I)
+    _REPORT_ADVERB_RE = re.compile(
+        r"^(?:also|just|then|now|today|tonight|yesterday|earlier|later|again|still|only|even|recently|once)$",
+        re.I)
+    _REPORT_OBJECT_RE = re.compile(r"^(?:me|us|him|her|them|you)$", re.I)
+    _SUBJECT_PRONOUNS = frozenset({
+        "i", "we", "our", "my", "he", "she", "they", "their", "them", "it", "its", "you", "your", "his", "her",
+        "him",
+    })
     # A quote's attribution lives in the clause that touches it, across at most the comma between them.
     _ATTR_CLAUSE_BREAK_RE = re.compile(
         r"[,;:.!?]|\b(?:and|but|so|though|although|while|which|who|because)\b", re.I)
@@ -1445,12 +1452,56 @@ class _CheckContext:
         before = self._ATTR_CLAUSE_BREAK_RE.split(before)[-1]
         return f"{before} {after}"
 
+    def _reporting_subject(self, window, verb_start):
+        """The subject of the reporting verb ending at `verb_start`, or None.
+
+        The nearest word before the verb decides it, so "told me" (an object pronoun) still looks back to the
+        verb's real subject and "is what I said" resolves to "I"; a proper name takes its own first name too
+        ("Arthur Smith"). This is what lets a quotation's owner be read off the attribution that touches it
+        instead of any "I" further away in the sentence (audit-h Batch C MED-1)."""
+        words = [m.group(0) for m in re.finditer(r"[A-Za-z][\w'’.-]*", window[:verb_start])]
+        tokens = []
+        for token in reversed(words):
+            if self._REPORT_ADVERB_RE.match(token):
+                continue
+            if not tokens and self._REPORT_OBJECT_RE.match(token):
+                continue
+            if tokens and token[:1].islower() and token.lower() not in self._SUBJECT_PRONOUNS:
+                break
+            tokens.append(token)
+            if len(tokens) >= 3:
+                break
+        if not tokens:
+            return None
+        nearest = tokens[0]
+        low = nearest.lower()
+        if low in self._SUBJECT_PRONOUNS or not nearest[:1].isupper():
+            return low
+        name = [nearest]
+        for token in tokens[1:]:
+            if token[:1].isupper() and _norm(token) not in NAME_STOPWORDS:
+                name.insert(0, token)
+            else:
+                break
+        return " ".join(name)
+
+    def _other_quote_speaker(self, window):
+        """True when an attribution touching the quote names someone other than the coach.
+
+        A proper name counts as much as a pronoun or a role ("Arthur Smith said", "their coach said"), so a
+        nested or distant "I told them" cannot adopt someone else's quotation (audit-h Batch C MED-1)."""
+        for vm in self._QUOTE_REPORT_VERB_RE.finditer(window):
+            subject = self._reporting_subject(window, vm.start())
+            if subject and subject not in ("i", "we", "our", "my", "us"):
+                return True
+        return False
+
     def _quote_is_self_attributed(self, sent, quote_match):
         """True when a quoted span quotes the coach's own words (first person, attributed to him in the sentence)."""
         if not re.search(r"\b(?:we|our|my|I)\b", quote_match.group(0), re.I):
             return False
         window = self._quote_attribution(sent, quote_match)
-        if self._OTHER_QUOTE_ATTR_RE.search(window):
+        if self._other_quote_speaker(window):
             return False
         return bool(self._SELF_QUOTE_ATTR_RE.search(window))
 
@@ -2006,8 +2057,13 @@ class _CheckContext:
         r"wouldn'?t|would\s+not|shouldn'?t|should\s+not|could\s+have|could'?ve|would\s+have|would'?ve|"
         r"might\s+have|might'?ve|almost|nearly)\b", re.I)
 
+    # A coach writes the apostrophe his keyboard gives him, so a contraction is read straight or curly: "We
+    # didn’t win 30-22" is as negated as "We didn't win 30-22" (audit-h Batch C MED-2).
+    _APOSTROPHE_RE = re.compile(r"[’‘`´]")
+
     def _score_side_claim(self, clause, pattern):
         """True when the claim's own clause says it and does not negate or hedge the verb."""
+        clause = self._APOSTROPHE_RE.sub("'", clause)
         found = False
         for m in pattern.finditer(clause):
             if self._SCORE_NEGATION_RE.search(clause[:m.end()]):
@@ -2015,10 +2071,44 @@ class _CheckContext:
             found = True
         return found
 
-    def _score_result_wrong_side(self, text, claim_start, sent_start, a, b):
-        """True when the clause says the speaker won/lost a pair that is the game's final score the other way."""
+    # A subjectless predicate inherits the subject of the nearest clause that has one, so "We played hard and won
+    # 30-22" is the coach's claim; a clause with its own subject ("they beat us 30-22", "Green Bay won") is never
+    # carried into (audit-h Batch C MED-2).
+    _SCORE_SUBJECT_RE = re.compile(
+        r"^\s*(?P<subj>we|our|my|i|they|them|their|he|she|it|its|us|you)\b", re.I)
+    _SCORE_NAME_SUBJECT_RE = re.compile(r"^\s*([A-Z][\w'’.-]*)")
+
+    def _score_side_subject(self, clause, sentence_initial=False):
+        """"first" for a first-person subject, "other" for anyone else, None for a subjectless predicate.
+
+        A capitalised word opening the sentence may be the verb itself ("Ran out the clock, and won"), so only a
+        mid-sentence capitalised word is read as a name."""
+        clause = self._APOSTROPHE_RE.sub("'", clause or "")
+        m = self._SCORE_SUBJECT_RE.match(clause)
+        if m:
+            return "first" if m.group("subj").lower() in ("we", "our", "my", "i") else "other"
+        if not sentence_initial:
+            m = self._SCORE_NAME_SUBJECT_RE.match(clause)
+            if m and _norm(m.group(1)) not in NAME_STOPWORDS:
+                return "other"
+        return None
+
+    def _score_side_clause(self, text, claim_start, sent_start):
+        """The claim's own clause, with a subjectless predicate given the first-person subject it inherits."""
         parts = [part for part in self._SCORE_SIDE_CLAUSE_RE.split(text[sent_start:claim_start]) if part.strip()]
         clause = parts[-1] if parts else ""
+        if self._score_side_subject(clause, sentence_initial=len(parts) <= 1) is None:
+            for index in range(len(parts) - 2, -1, -1):
+                subject = self._score_side_subject(parts[index], sentence_initial=index == 0)
+                if subject == "first":
+                    return f"we {clause}"
+                if subject == "other":
+                    break
+        return clause
+
+    def _score_result_wrong_side(self, text, claim_start, sent_start, a, b):
+        """True when the clause says the speaker won/lost a pair that is the game's final score the other way."""
+        clause = self._score_side_clause(text, claim_start, sent_start)
         won = self._score_side_claim(clause, self._SCORE_WON_RE)
         lost = self._score_side_claim(clause, self._SCORE_LOST_RE)
         if not (won or lost) or a == b:
@@ -2418,6 +2508,21 @@ class _CheckContext:
     # The subject a clause opens with decides whose predicate the chained clause is.
     _POINTS_CLAUSE_SUBJECT_RE = re.compile(
         r"^\s*(?:(?:and|but|so|then)\s+)?(?P<subj>we|our|my|they|them|their|he|she|it|its)\b", re.I)
+    _POINTS_NAMED_SUBJECT_RE = re.compile(r"^\s*(?:(?:and|but|so|then)\s+)?([A-Z][\w'’.-]*)")
+
+    def _points_clause_subject(self, clause):
+        """"first" for a first-person subject, "other" for anyone named, None for a subjectless clause.
+
+        A team or a man named at the start of a clause is a new subject, so "…, then Green Bay got settled and
+        scored 22 points" is Green Bay's number, not the coach's, even after a first-person `we held them`
+        (audit-h Batch C MED-3)."""
+        m = self._POINTS_CLAUSE_SUBJECT_RE.match(clause)
+        if m:
+            return "first" if m.group("subj").lower() in ("we", "our", "my") else "other"
+        named = self._POINTS_NAMED_SUBJECT_RE.match(clause)
+        if named and _norm(named.group(1)) not in NAME_STOPWORDS:
+            return "other"
+        return None
 
     def _coordinated_first_person_points(self, text, claim_start, sent_start, claim_end=None, sent_end=None):
         """True when the number's own clause is a first-person scoring predicate hanging from a `we/our` clause.
@@ -2425,8 +2530,10 @@ class _CheckContext:
         H3: "We held them out of the end zone and scored 30 points" — the coach scored those points, so neither
         the earlier `held` (its clause names the opponent) nor that clause's object pronoun owns them. The chain
         runs back through every clause of the sentence until a clause's own subject settles it, so a middle clause
-        with no subject ("…, stayed disciplined, and scored 30 points") is not a wall; a passive tail after the
-        number says the other side scored it, so `had` in "had 30 points put up on us" is nobody's claim (MED-3).
+        with no subject ("…, stayed disciplined, and scored 30 points") is not a wall; a clause that names a new
+        subject — a team after "then", say — ends the chain with the predicate his, not the coach's; and a passive
+        tail after the number says the other side scored it, so `had` in "had 30 points put up on us" is nobody's
+        claim (audit-h Batch C MED-3).
         """
         if claim_end is not None and sent_end is not None and \
                 self._passive_points_tail(text, claim_end, sent_end):
@@ -2438,10 +2545,10 @@ class _CheckContext:
         if not self._POINTS_SCORE_VERB_RE.match(own):
             return False
         for prev in reversed(parts[:-1]):
-            subj = self._POINTS_CLAUSE_SUBJECT_RE.match(prev)
-            if subj is None:
+            subject = self._points_clause_subject(prev)
+            if subject is None:
                 continue
-            return subj.group("subj").lower() in ("we", "our", "my")
+            return subject == "first"
         return False
 
     @classmethod
@@ -2610,12 +2717,12 @@ class _CheckContext:
         r"(touchdowns?|interceptions?|picks?|fumbles?|sacks?)\b")
 
     def _event_name(self, text, m):
-        """The name inside an EVENT_RE match, with leading stopwords/titles/verbs stripped, and its own span.
+        """The name inside an EVENT_RE match, with leading stopwords/titles/verbs peeled off.
 
         `EVENT_RE` takes up to three capitalised words before `'s`, so "But Jordan Love's interceptions" and
         "On Sunday Love's fumbles" carry the sentence's own opener; the name is what is left once those are
-        peeled off, and the span travels with it so a surname match is checked against its own neighbours
-        (audit-h Batch H B-2)."""
+        peeled off (audit-h Batch H B-2). `_event_subject` then decides whether the remaining words name a roster
+        man or someone whose name merely shares a half."""
         raw = m.group(1)
         base = m.start(1)
         tokens = [(t.group(0), base + t.start(), base + t.end())
@@ -2624,24 +2731,36 @@ class _CheckContext:
             tokens.pop(0)
         if not tokens:
             return None
-        return " ".join(t for t, _, _ in tokens), tokens[0][1], tokens[-1][2]
+        return " ".join(t for t, _, _ in tokens)
+
+    def _event_subject(self, name):
+        """The player an event phrase names, or None.
+
+        A roster name captured whole answers directly. Otherwise the captured words must be the tail of that
+        roster name — a bare surname ("Love") or a multi-token suffix ("St. Brown" of Amon-Ra St. Brown) — and
+        never a conflicting prefix: "Justin Love" beside Jordan Love and "Lamar Jackson" beside Darrell
+        Jackson Jr. name other men, so their interceptions are not the roster man's (audit-h Batch H B-2)."""
+        norm = _norm(name)
+        subject = self.person_by_norm.get(norm)
+        if subject is not None:
+            return subject
+        subject = self.person_by_last.get(_last(name))
+        if subject is None:
+            return None
+        have = norm.split()
+        want = _norm(subject.get("name") or "").split()
+        if not have or len(have) > len(want) or want[-len(have):] != have:
+            return None
+        return subject
 
     def check_events(self, text):
         out = []
         for m in self.EVENT_RE.finditer(text):
-            found = self._event_name(text, m)
-            if found is None:
+            name = self._event_name(text, m)
+            if name is None:
                 continue
-            name, name_start, name_end = found
             event = m.group(2).lower()
-            subject = self.person_by_norm.get(_norm(name))
-            if subject is None:
-                # A bare surname, or a leading half that is its own name's ("St. Brown"), may still answer — but
-                # only when the sentence does not supply a different half ("Derrick Henry's" is not Brown).
-                subject = self.person_by_last.get(_last(name))
-                if subject is not None and not self._short_name_ok(
-                        text, name_start, name_end, subject, _last(name)):
-                    subject = None
+            subject = self._event_subject(name)
             if not subject or subject.get("kind") != "player":
                 continue
             line = subject["player"].get("line") or {}

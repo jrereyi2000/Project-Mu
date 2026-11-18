@@ -2491,3 +2491,159 @@ def test_med3_a_passive_points_tail_is_the_opponents_score_and_a_chain_still_rea
     issues = press_facts.check_line(
         "We held them out of the end zone, stayed disciplined, and scored 22 points.", sheet, "Matt LaFleur")
     assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 30, issues
+
+
+# ---- builder-66: audit-codex `fbb4c7cf` PARTIAL (event attribution, quote ownership, score clauses) ----------
+# The report's adjacent production cases (audit-codex press.md, B-2 / MED-1 / MED-2 / MED-3). Each synthetic
+# fixture runs in a clean worktree; the archived sheets are asserted too where `data/` is checked out.
+
+def event_conflict_sheet():
+    """`love_sheet` with the roster Jackson at ZERO interceptions and a multi-token St. Brown at zero fumbles.
+
+    The shipped B-2 negatives let a conflicting surname pass by luck (Mike Jackson's def_ints is 1), so a wrong
+    resolution produced no visible event; this sheet forces the conflict to have a zero to report."""
+    s = love_sheet()
+    gb = s["teams"][0]
+    for p in gb["players"]:
+        if p["name"] == "Mike Jackson":
+            p["line"]["def_ints"] = 0
+    gb["players"].append(_zero_offense_player("Amon-Ra St. Brown", "WR", "GB", receptions=4, rec_yards=55,
+                                              fumbles=0, yards=55))
+    s["names"] = _names(s["teams"])
+    return s
+
+
+def test_b2_a_conflicting_first_name_is_not_a_roster_surname_event():
+    """B-2: "Justin Love" is Jordan's teammate's neighbour, not Jordan, and "Lamar Jackson" is not the roster
+    Jackson — even when the surname has a zero in the event column. The old lookup validated the word before
+    the whole captured phrase ("nothing" before Justin/Lamar) instead of before the surname."""
+    sheet = event_conflict_sheet()
+    ctx = press_facts._CheckContext(sheet, "Matt LaFleur")
+    for line in (
+        "Justin Love's interceptions hurt us.",
+        "And Justin Love's interceptions hurt us.",
+        "Lamar Jackson's interceptions hurt us.",
+        "And Lamar Jackson's interceptions hurt us.",
+    ):
+        assert ctx.check_events(line) == [], line
+
+
+def test_b2_the_surnames_own_span_still_reports_a_verified_zero():
+    """B-2: peeling the sentence's opener leaves the surname's own span, so a real zero still flags, and a
+    multi-token suffix ("St. Brown") still answers the roster man."""
+    sheet = event_conflict_sheet()
+    ctx = press_facts._CheckContext(sheet, "Matt LaFleur")
+    for line, claim in (
+        ("And Jordan Love's interceptions hurt us.", "And Jordan Love's interceptions"),
+        ("Then Love's interceptions hurt us.", "Then Love's interceptions"),
+        ("But Amon-Ra St. Brown's fumbles killed us.", "Amon-Ra St. Brown's fumbles"),
+    ):
+        issues = ctx.check_events(line)
+        assert [(i["kind"], i["claim"], i["recorded"]) for i in issues] == [("EVENT", claim, 0)], (line, issues)
+    assert [(i["kind"], i["claim"]) for i in press_facts.check_line(
+        "Then Love's interceptions hurt us.", sheet, "Matt LaFleur")] == [("EVENT", "Then Love's interceptions")]
+    # A one-token surname suffix of a three-token roster name still answers it ("St. Brown" of Amon-Ra …).
+    st_brown = synthetic_sheet()
+    for p in st_brown["teams"][0]["players"]:
+        if p["name"] == "Amon-Ra St. Brown":
+            p["line"]["fumbles"] = 0
+    events = press_facts._CheckContext(st_brown, "Adam Schefter").check_events("Then St. Brown's fumbles killed us.")
+    assert [(i["kind"], i["claim"], i["recorded"]) for i in events] == [
+        ("EVENT", "Then St. Brown's fumbles", 0)], events
+
+
+def test_b2_the_archived_game22_sheet_keeps_the_conflicting_names_out():
+    """B-2 against the saved real sheet (Jordan Love, Darrell Jackson Jr. with zero interceptions)."""
+    ctx = press_facts._CheckContext(_game22_json_sheet(), "Matt LaFleur")
+    for line in (
+        "Justin Love's interceptions hurt us.",
+        "And Justin Love's interceptions hurt us.",
+        "Lamar Jackson's interceptions hurt us.",
+    ):
+        assert ctx.check_events(line) == [], line
+
+
+def test_med1_a_named_speaker_keeps_his_quotation_out_of_the_coachs_memory():
+    """MED-1: the reporting verb that touches the quote and its own subject decide who owns it, so a distant
+    "I told" / "I said" cannot adopt a proper name's quotation."""
+    claim = "Last week I said we ran for 138 yards."
+    for quote in (
+        '“We ran for 138 yards,” Arthur Smith said while I took notes.',
+        '“We ran for 138 yards,” Arthur Smith said when I told him to recap the game.',
+        'I told him to listen when Arthur Smith said “we ran for 138 yards.”',
+        'I said Arthur Smith told me “we ran for 138 yards.”',
+    ):
+        sheet = _real_car_atl_wk2_sheet(quote)
+        ctx = press_facts._CheckContext(sheet, "Dave Canales")
+        assert ("CAR", "rush_yards", 138.0) not in ctx.memory_stats, quote
+        issues = press_facts.check_line(claim, sheet, "Dave Canales")
+        assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 119, (quote, issues)
+
+    # The coach's own three forms still store and answer, and the other-speaker masking stays.
+    for quote in (
+        "'We ran for 138 yards,' I told them.",
+        '"We ran for 138 yards," is what I said.',
+        'I said it then: "we ran for 138 yards."',
+    ):
+        sheet = _real_car_atl_wk2_sheet(quote)
+        assert ("CAR", "rush_yards", 138.0) in press_facts._CheckContext(sheet, "Dave Canales").memory_stats, quote
+        assert press_facts.check_line(claim, sheet, "Dave Canales") == [], quote
+    for quote in ('He said "we ran for 138 yards" about his team.',
+                  "We heard 'em say \"we ran for 138 yards\" all week."):
+        sheet = _real_car_atl_wk2_sheet(quote)
+        assert ("CAR", "rush_yards", 138.0) not in press_facts._CheckContext(sheet,
+                                                                             "Dave Canales").memory_stats, quote
+
+
+def test_med1_the_archived_car_atl_sheet_keeps_the_named_speakers_quote_out():
+    """MED-1 against the saved real CAR–ATL sheet."""
+    sheet = _car_atl_json_sheet('“We ran for 138 yards,” Arthur Smith said when I told him to recap the game.')
+    assert ("CAR", "rush_yards", 138.0) not in press_facts._CheckContext(sheet, "Dave Canales").memory_stats
+    issues = press_facts.check_line("Last week I said we ran for 138 yards.", sheet, "Dave Canales")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 119, issues
+
+
+def test_med2_a_subjectless_predicate_inherits_a_first_person_claim_and_curly_negation_is_read():
+    """MED-2: "We played hard and won 30-22" is a claim; its negation is read with either apostrophe."""
+    sheet = real_game22_sheet()              # GB (LaFleur) 30-22 NYJ (Glenn)
+    for line in (
+        "We played hard and won 30-22.",
+        "We controlled the ball, ran out the clock, and won 30-22.",
+        "We played hard and came out on top 30-22.",
+        "We played hard and defeated them 30-22.",
+    ):
+        issues = press_facts.check_line(line, sheet, "Aaron Glenn")
+        assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == "GB 30-22 NYJ", (line, issues)
+    # The same claims are true for the coach who won them.
+    for line in ("We played hard and won 30-22.", "We controlled the ball, ran out the clock, and won 30-22."):
+        assert press_facts.check_line(line, sheet, "Matt LaFleur") == [], line
+
+    # A negated, curlicue, counterfactual or independently asserted result is still no claim.
+    for line, speaker in (
+        ("We didn’t win 30-22.", "Aaron Glenn"),
+        ("We didn't win 30-22.", "Aaron Glenn"),
+        ("We’ve never lost 30-22.", "Matt LaFleur"),
+        ("We didn't win, they beat us 30-22.", "Aaron Glenn"),
+        ("We didn't lose, we won 30-22.", "Matt LaFleur"),
+        ("We could have lost this one, but we won 30-22.", "Matt LaFleur"),
+        ("They played hard and won 30-22.", "Aaron Glenn"),
+    ):
+        assert press_facts.check_line(line, sheet, speaker) == [], (speaker, line)
+
+
+def test_med3_a_named_team_after_then_breaks_the_first_person_points_chain():
+    """MED-3: "…, then Green Bay got settled and scored 22 points" is Green Bay's number (30), not the coach's."""
+    sheet = real_game22_sheet()              # GB (LaFleur) 30, NYJ (Glenn) 22
+    assert press_facts.check_line(
+        "We held them out of the end zone, then Green Bay got settled and scored 30 points.",
+        sheet, "Aaron Glenn") == []
+    issues = press_facts.check_line(
+        "We held them out of the end zone, then Green Bay got settled and scored 22 points.", sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 30, issues
+    # A subjectless middle clause still chains to the coach, and the third-person H3 rule is untouched.
+    assert press_facts.check_line(
+        "We held them out of the end zone, stayed disciplined, and scored 30 points.", sheet, "Matt LaFleur") == []
+    issues = press_facts.check_line(
+        "We held them out of the end zone, stayed disciplined, and scored 22 points.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 30, issues
+    assert press_facts.check_line("They held us to 30 points and scored 22 points.", sheet, "Matt LaFleur") == []
