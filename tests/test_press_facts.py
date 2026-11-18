@@ -2281,3 +2281,213 @@ def test_inf5_the_recalled_quote_keeps_the_same_average_rule_as_the_sheet():
     # A stat that is not an average keeps the exact rule: the remembered 1.5 is not "2 sacks".
     issues = press_facts.check_line("Last week Tua had 2 sacks.", s, "Sean McDermott")
     assert kinds(issues) == ["NUMBER"]
+
+
+# ---- builder-56: Batch H (B-1/B-2 INF-4, C-1..C-4 INF-5) and Batch C's press half (MED-1/2/3) --------------
+# audit-h's findings (board M-1952 §3, M-1955 MED-1..3). Each test is red on `13900ec6`, the commit whose INF-4 /
+# INF-5 regressions they close, and every one of them runs on a synthetic sheet so a clean worktree sees it.
+
+def love_sheet():
+    """Game 22's sheet with the audit's numbers: Jordan Love threw for 219 against a 250-yard team line.
+
+    It carries the roster-name collisions the INF-4 guard was written for (Derrick Brown / Mike Jackson beside
+    Derrick Henry / Lamar Jackson), so a fix that simply stops checking the neighbouring word shows up here.
+    """
+    s = real_collision_sheet()
+    gb = s["teams"][0]
+    for p in gb["players"]:
+        if p["name"] == "Jordan Love":
+            p["line"]["pass_yards"] = 219
+    gb["line"]["pass_yards"] = 250
+    gb["line"]["sacks"] = 3.0
+    s["numbers"] = _numbers(s["teams"], s["game"]["final"]) + [
+        ["points", "NYJ", 22], ["points", "GB", 30],
+        ["points_allowed", "NYJ", 30], ["points_allowed", "GB", 22],
+        ["margin", "NYJ", 8], ["margin", "GB", 8],
+    ]
+    s["memory"] = None
+    return s
+
+
+def test_b1_a_word_that_is_not_a_name_half_does_not_contradict_a_surname():
+    """B-1: "And Love", "On Sunday Love", "QB Love" are Love's own line, never the team's.
+
+    The INF-4 guard read any capitalised word before a surname as a conflicting first name, so the stat check fell
+    back to the team total (250) and the memory quote was dropped (audit-h Batch H B-1)."""
+    sheet = love_sheet()                     # Jordan Love 219, GB team line 250
+    for line in (
+        "And Love threw for 219 yards.",
+        "But Love threw for 219 yards.",
+        "Then Love threw for 219 yards.",
+        "On Sunday Love threw for 219 yards.",
+        "Honestly Love threw for 219 yards.",
+        "QB Love threw for 219 yards.",
+    ):
+        assert press_facts.check_line(line, sheet, "Matt LaFleur") == [], line
+    # The number is still checked against Love's own line, never the team's: 250 is the team total.
+    for line in ("And Love threw for 250 yards.", "QB Love threw for 250 yards."):
+        issues = press_facts.check_line(line, sheet, "Matt LaFleur")
+        assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 219, (line, issues)
+    # A coordinator's surname is still his own after his title.
+    assert press_facts.check_line("Coach LaFleur is 2-0.", sheet, "Matt LaFleur") == []
+
+    # And the quote is remembered against Love, not dropped.
+    s = love_sheet()
+    s["memory"] = {"quotes": [{"week": 2, "text": "But Love threw for 219 yards."}]}
+    ctx = press_facts._CheckContext(s, "Matt LaFleur")
+    assert ("Jordan Love", "pass_yards", 219.0) in ctx.memory_stats
+    assert press_facts.check_line("Like I said last week, Love threw for 219 yards.", s, "Matt LaFleur") == []
+
+
+def test_b1_a_stopword_after_a_first_name_does_not_contradict_it():
+    """B-1: "Derrick I thought had 1 sack" is Derrick Brown, not the team and not an unmatched first name.
+
+    `_NAME_TAIL_RE` captured "I" as a surname half and refused the match; it also matched with `\\s*`, so a word
+    with no space between never counted as a boundary (audit-h Batch H B-1)."""
+    sheet = love_sheet()                     # Derrick Brown 1.0 sack, GB team line 3.0
+    assert press_facts.check_line("Derrick I thought had 1 sack.", sheet, "Matt LaFleur") == []
+    issues = press_facts.check_line("Derrick I thought had 3 sacks.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 1.0, \
+        "the player's own line answers, not the team's 3.0"
+    # The guard still refuses a real conflicting half: "Derrick Henry" is not Derrick Brown.
+    assert press_facts.check_line("Derrick Henry ran for 138 yards.", sheet, "Matt LaFleur") != []
+    ctx = press_facts._CheckContext(sheet, "Matt LaFleur")
+    assert ctx._subject_before("Derrick Henry ran for 138 yards.", 33) in (None, {"kind": "team"})
+
+
+def test_b2_an_event_survives_a_sentence_opening_word_before_the_name():
+    """B-2: "But Jordan Love's interceptions", "Then Love's", "And Josh Jacobs's" are still checked.
+
+    `check_events` refused the surname fallback whenever the captured name held a space, so a leading stopword
+    silently skipped the event entirely (audit-h Batch H B-2)."""
+    sheet = love_sheet()                     # Love 0 interceptions, Jacobs 0 fumbles
+    for line, claim in (
+        ("But Jordan Love's interceptions hurt us.", "But Jordan Love's interceptions"),
+        ("Then Love's interceptions hurt us.", "Then Love's interceptions"),
+        ("And Love's interceptions hurt us.", "And Love's interceptions"),
+        ("On Sunday Love's interceptions hurt us.", "On Sunday Love's interceptions"),
+        ("And Josh Jacobs's fumbles killed us.", "And Josh Jacobs's fumbles"),
+    ):
+        issues = press_facts.check_line(line, sheet, "Matt LaFleur")
+        assert [(i["kind"], i["claim"], i["recorded"]) for i in issues] == [("EVENT", claim, 0)], (line, issues)
+
+    # Someone else's surname is still not the roster man's: the number of the event check is unchanged.
+    ctx = press_facts._CheckContext(sheet, "Matt LaFleur")
+    for line in ("Derrick Henry's touchdowns killed us.", "Lamar Jackson's interceptions hurt us."):
+        assert ctx.check_events(line) == [], line
+
+
+def test_c1_in_a_game_we_lost_is_not_a_per_game_average():
+    """C-1: "350 yards in a game we lost" is a season total, so the quote and its callback keep one key.
+
+    Matching the bare "a game" keyed the quote as `season_pass_yards_pg`, so the callback looked up `pass_yards`
+    and failed — and the other way round (audit-h Batch H C-1)."""
+    sheet = qb_sheet()
+    sheet["memory"] = {"quotes": [{"week": 2, "text": "Last week Tua threw for 350 yards in a game we lost."}]}
+    ctx = press_facts._CheckContext(sheet, "Sean McDermott")
+    assert ("Tua Tagovailoa", "pass_yards", 350.0) in ctx.memory_stats
+    assert not any(key[1].endswith("_pg") for key in ctx.memory_stats), "a game we lost is not an average"
+    assert press_facts.check_line("Like I said last week, Tua threw for 350 yards.", sheet, "Sean McDermott") == []
+
+    reverse = qb_sheet()
+    reverse["memory"] = {"quotes": [{"week": 2, "text": "Last week Tua threw for 350 yards."}]}
+    assert press_facts.check_line("Like I said last week, Tua threw for 350 yards in a game we lost.",
+                                  reverse, "Sean McDermott") == []
+    # A real average still reads as one, however the game is mentioned.
+    averaged = qb_sheet()
+    averaged["memory"] = {"quotes": [{"week": 2, "text": "Last week Tua averaged 1.5 sacks in a game we lost."}]}
+    assert ("Tua Tagovailoa", "season_sacks_pg", 1.5) in press_facts._CheckContext(averaged,
+                                                                                  "Sean McDermott").memory_stats
+
+
+def test_c2_an_unresolved_pronoun_average_takes_the_average_rule():
+    """C-2: "He is averaging 1/2/1.5 sacks a game" answers a 1.5 season average; 3 does not.
+
+    The unresolved-pronoun branch checked the raw `sacks` key with exact equality, so every average claim failed
+    (audit-h Batch H C-2)."""
+    sheet = average_sheet(1.5)
+    for claim in ("He is averaging 1 sack a game.", "He is averaging 2 sacks a game.",
+                  "He is averaging 1.5 sacks a game."):
+        assert press_facts.check_line(claim, sheet, "Sean McDermott") == [], claim
+    issues = press_facts.check_line("He is averaging 3 sacks a game.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "3 sacks"
+
+
+def test_c3_two_weeks_hold_the_same_averaged_integer():
+    """C-3: a week-2 quote of 1.5 and a week-3 quote of 2.0 answer "in week 2 … 2 sacks".
+
+    The recall path took one key out of a set, so it could only ever confirm one of the two weeks (audit-h C-3).
+    """
+    sheet = qb_sheet()
+    sheet["game"]["week"] = 4
+    sheet["memory"] = {"quotes": [
+        {"week": 2, "text": "In week 2 Tua averaged 1.5 sacks a game."},
+        {"week": 3, "text": "In week 3 Tua averaged 2.0 sacks a game."},
+    ]}
+    ctx = press_facts._CheckContext(sheet, "Sean McDermott")
+    assert ("Tua Tagovailoa", "season_sacks_pg", 2.0) in ctx.memory_stats
+    assert ("Tua Tagovailoa", "season_sacks_pg", 1.5) in ctx.memory_stats
+    assert press_facts.check_line("In week 2 Tua averaged 2 sacks a game.", sheet, "Sean McDermott") == []
+    assert press_facts.check_line("In week 2 Tua averaged 1 sack a game.", sheet, "Sean McDermott") == []
+    assert press_facts.check_line("In week 3 Tua averaged 2 sacks a game.", sheet, "Sean McDermott") == []
+    # D32 still holds: a week neither quote was said in is a fact error, not a callback.
+    issues = press_facts.check_line("In week 1 Tua averaged 2 sacks a game.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"]
+    # …and the week that holds the other quote cannot launder a number it never said.
+    issues = press_facts.check_line("In week 3 Tua averaged 1 sack a game.", sheet, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"]
+
+
+def test_med1_only_the_quotation_its_own_attribution_tags_is_the_coachs():
+    """MED-1: a later "and I told him" does not make someone else's quotation the coach's own words.
+
+    The attribution search ran over the whole sentence and then unmasked every quote in it (audit-h M-1955,
+    `7ab474ba` Q1–Q3)."""
+    claim = "Last week I said we ran for 138 yards."
+    for quote in (
+        '"We ran for 138 yards," their coach said, and I told him congratulations.',
+        'He said "we ran for 138 yards" and I said nothing.',
+        "Their coach said 'we ran for 138 yards' - that's what I told my guys to remember.",
+        'He said "we ran for 138 yards" and "good job," I told him.',
+    ):
+        sheet = _real_car_atl_wk2_sheet(quote)
+        issues = press_facts.check_line(claim, sheet, "Dave Canales")
+        assert kinds(issues) == ["NUMBER"], (quote, issues)
+    # The coach's own three forms are still his words (the Q1–Q3 positives).
+    for quote in (
+        "'We ran for 138 yards,' I told them.",
+        '"We ran for 138 yards," is what I said.',
+        'I said it then: "we ran for 138 yards."',
+    ):
+        sheet = _real_car_atl_wk2_sheet(quote)
+        assert press_facts.check_line(claim, sheet, "Dave Canales") == [], quote
+
+
+def test_med2_a_negated_or_previous_clause_result_is_not_this_scores_claim():
+    """MED-2: "we didn't lose, we won" and "we didn't win, they beat us" carry no false side; the ordinary ways of
+    saying you won still do."""
+    sheet = real_game22_sheet()              # GB (LaFleur) 30-22 NYJ (Glenn)
+    for line, speaker in (
+        ("We didn't lose, we won 30-22.", "Matt LaFleur"),
+        ("We could have lost this one, but we won 30-22.", "Matt LaFleur"),
+        ("We didn't win, they beat us 30-22.", "Aaron Glenn"),
+    ):
+        assert press_facts.check_line(line, sheet, speaker) == [], (speaker, line)
+    for line in ("We came out on top 30-22.", "We defeated them 30-22."):
+        issues = press_facts.check_line(line, sheet, "Aaron Glenn")
+        assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == "GB 30-22 NYJ", (line, issues)
+
+
+def test_med3_a_passive_points_tail_is_the_opponents_score_and_a_chain_still_reaches_we():
+    """MED-3: "had 30 points put up on us" is points allowed, and a three-clause chain still ends in "we scored"."""
+    sheet = real_game22_sheet()              # GB (LaFleur) 30, NYJ (Glenn) 22
+    assert press_facts.check_line("We watched film all week and had 30 points put up on us anyway.",
+                                  sheet, "Aaron Glenn") == []
+    issues = press_facts.check_line("We watched film all week and had 22 points put up on us anyway.",
+                                    sheet, "Aaron Glenn")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 30, issues
+    assert press_facts.check_line(
+        "We held them out of the end zone, stayed disciplined, and scored 30 points.", sheet, "Matt LaFleur") == []
+    issues = press_facts.check_line(
+        "We held them out of the end zone, stayed disciplined, and scored 22 points.", sheet, "Matt LaFleur")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["recorded"] == 30, issues

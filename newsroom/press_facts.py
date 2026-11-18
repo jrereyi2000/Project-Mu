@@ -151,6 +151,12 @@ NAME_STOPWORDS = {
     "new", "last", "this", "next",
     "offense", "defense", "quarter", "half", "overtime", "red", "zone", "goal", "line", "field", "two-point",
     "two", "point", "points", "play", "game", "season", "week", "injury", "report", "depth", "chart",
+    # Positions, titles and shorthand that open or sit beside a phrase without being a name: "QB Love",
+    # "Coach Saleh", "veteran Brown" are one man each (audit-h Batch H B-1). They are stopwords, so `check_names`
+    # also skips "QB Love" as an invented full name and `_short_name_ok` never reads one as a name half.
+    "qb", "rb", "hb", "fb", "wr", "te", "ol", "ot", "og", "c", "dl", "de", "dt", "nt", "lb", "ilb", "olb", "mlb",
+    "cb", "db", "fs", "ss", "k", "p", "ls", "ed", "edge", "s", "dc", "oc", "hc", "gm", "rookie", "vet", "veteran",
+    "captain", "starter", "backup", "pro", "all-pro",
 }
 
 STANDARD_PLAYER_KEYS = (
@@ -1151,8 +1157,27 @@ class _CheckContext:
     def _subject_before(self, text, pos, window=6):
         return self._subject_before_with_end(text, pos, window=window)[0]
 
-    _NAME_TAIL_RE = re.compile(r"\s*([A-Z][\w'’.-]*)")
+    _NAME_TAIL_RE = re.compile(r"\s+([A-Z][\w'’.-]*)")
     _NAME_HEAD_RE = re.compile(r"([A-Z][\w'’.-]*)\s*$")
+
+    def _name_stop_token(self, token):
+        """True for a capitalised word that sits beside a name without being one of its halves.
+
+        "And Love", "But Love", "Then Love", "Sunday Love", "Honestly Love", "QB Love" and "Coach Saleh" are all
+        one man's name, not a conflicting first name: a conjunction, adverb, day, position or title next to a
+        surname (or a first name) is the sentence's own word (audit-h Batch H B-1)."""
+        norm = _norm(token)
+        if not norm:
+            return True
+        return (norm in NAME_STOPWORDS or norm in self._LEADING_NAME_VERBS or norm in self.place_terms
+                or norm in self._NFL_TEAM_PARTS)
+
+    def _name_half_conflicts(self, token, halves):
+        """True when the word beside a one-word match is a DIFFERENT name half ("Derrick Henry", not Brown)."""
+        norm = _norm(token)
+        if not norm or norm in halves:
+            return False
+        return not self._name_stop_token(token)
 
     def _short_name_ok(self, text, start, end, subject, matched):
         """False when the sentence's own words contradict a first- or surname-only match (M-1747 INF-4).
@@ -1163,7 +1188,10 @@ class _CheckContext:
         the sentence supplies the missing half of a full name and that half is a DIFFERENT name: "Derrick Henry"
         is not Derrick Brown, "Lamar Jackson" is not Mike Jackson. An explicit full-name match is untouched, and
         so is a bare surname with no first name beside it ("Henry ran for 138" stays ambiguous rather than
-        borrowed)."""
+        borrowed).
+
+        A neighbour that is not a name half at all never counts as one: "And Love threw for 219" is Love's own
+        line, and "QB Love" / "Coach Saleh" name the same man as "Love" / "Saleh" (audit-h Batch H B-1)."""
         words = _norm(subject.get("name") or matched).split()
         if len(words) < 2:
             return True
@@ -1172,10 +1200,10 @@ class _CheckContext:
             return True
         if norm == words[0]:                                   # a first name: the next word is its surname
             tail = self._NAME_TAIL_RE.match(text, end)
-            return not (tail and _norm(tail.group(1)) not in words[1:])
+            return not (tail and self._name_half_conflicts(tail.group(1), words[1:]))
         if norm == words[-1]:                                  # a surname: the word before it is its first name
             head = self._NAME_HEAD_RE.search(text, 0, start)
-            return not (head and _norm(head.group(1)) not in words[:-1])
+            return not (head and self._name_half_conflicts(head.group(1), words[:-1]))
         return True
 
     def _last_person_in(self, text, start, end, kinds=None):
@@ -1395,13 +1423,36 @@ class _CheckContext:
     _SELF_QUOTE_ATTR_RE = re.compile(
         r"\bI\s+(?:told|said|asked|wrote|answered|put\s+it)\b|\bis\s+what\s+I\s+said\b|"
         r"\bwhat\s+I\s+(?:said|told)\b", re.I)
+    # Someone else's attribution right beside the quote is the quote's owner, even when the coach mentions
+    # himself in a later clause: "…," their coach said, and I told him congratulations" (audit-h Batch C MED-1).
+    _OTHER_QUOTE_ATTR_RE = re.compile(
+        r"\b(?:he|she|they|their|his|her|him|someone|somebody|reporters?|coach|coaches|everyone|everybody)\b"
+        r"[^,.;:!?]{0,30}?\b(?:said|says|told|tells|asked|asks|wrote|writes|mentioned|mentions)\b", re.I)
+    # A quote's attribution lives in the clause that touches it, across at most the comma between them.
+    _ATTR_CLAUSE_BREAK_RE = re.compile(
+        r"[,;:.!?]|\b(?:and|but|so|though|although|while|which|who|because)\b", re.I)
+    _ATTR_LEAD_RE = re.compile(r"^[\s'\"”’‘,;:—–-]+")
+    _ATTR_TRAIL_RE = re.compile(r"[\s'\"“”‘’,;:—–-]+$")
+
+    def _quote_attribution(self, sent, quote_match):
+        """The words that tag this quote: the clause right after it (past the comma) and the one right before.
+
+        A sentence may say who said what in several clauses; only the attribution that touches the quotation
+        owns it, so "He said ‹quote› and I said nothing" is his words, not the coach's (audit-h Batch C MED-1)."""
+        after = self._ATTR_LEAD_RE.sub("", sent[quote_match.end():])
+        after = self._ATTR_CLAUSE_BREAK_RE.split(after, 1)[0]
+        before = self._ATTR_TRAIL_RE.sub("", sent[:quote_match.start()])
+        before = self._ATTR_CLAUSE_BREAK_RE.split(before)[-1]
+        return f"{before} {after}"
 
     def _quote_is_self_attributed(self, sent, quote_match):
         """True when a quoted span quotes the coach's own words (first person, attributed to him in the sentence)."""
         if not re.search(r"\b(?:we|our|my|I)\b", quote_match.group(0), re.I):
             return False
-        outside = sent[:quote_match.start()] + " " + sent[quote_match.end():]
-        return bool(self._SELF_QUOTE_ATTR_RE.search(outside))
+        window = self._quote_attribution(sent, quote_match)
+        if self._OTHER_QUOTE_ATTR_RE.search(window):
+            return False
+        return bool(self._SELF_QUOTE_ATTR_RE.search(window))
 
     def _resolve_memory_subject(self, text, pos):
         """Resolve a stat's subject for a memory quote (COUNTERPART_MEMORY_PLAN §5 U3, audit-c1 N8).
@@ -1418,20 +1469,26 @@ class _CheckContext:
         sent_end = self._sentence_end(text, pos)
         sent_full = text[sent_start:sent_end]
         rel_pos = pos - sent_start
-        quoted_own = False
+        quoted_own = None
         for qm in self._QUOTE_MASK_RE.finditer(sent_full):
             if qm.start() <= rel_pos < qm.end():
                 if not self._quote_is_self_attributed(sent_full, qm):
                     return None
                 # The coach's own quoted words ("'We ran for 138 yards,' I told them") are his words: they are
-                # normalised like unquoted text instead of being masked away (Q1–Q3).
-                quoted_own = True
+                # normalised like unquoted text instead of being masked away (Q1–Q3) — but only THAT quotation:
+                # another quote later in the sentence stays masked and cannot lend its subject or its numbers
+                # (audit-h Batch C MED-1).
+                quoted_own = qm
                 break
         # Mask quoted spans (straight and curly, preserving contractions and elisions) and appositive
         # comma-pairs so neither steals clause boundaries or subjects.
         sent_slice = text[sent_start:pos]
-        unquoted = sent_slice if quoted_own else \
-            self._QUOTE_MASK_RE.sub(lambda m: " " * len(m.group(0)), sent_slice)
+        unquoted = self._QUOTE_MASK_RE.sub(lambda m: " " * len(m.group(0)), sent_slice)
+        if quoted_own is not None:
+            own_end = min(len(sent_slice), quoted_own.end())
+            if own_end > quoted_own.start():
+                unquoted = (unquoted[:quoted_own.start()] + sent_slice[quoted_own.start():own_end]
+                            + unquoted[own_end:])
         masked_sent = self._APPOSITIVE_RE.sub(lambda m: " " * len(m.group(0)), unquoted)
 
         # Find the start of the current clause (ignoring `and <stat_verb>` for coordinated predicates).
@@ -1576,20 +1633,23 @@ class _CheckContext:
                 first = value
         return first
 
-    def _any_player_value(self, stat, value):
-        """True when any player on the sheet recorded exactly `value` for `stat` (R3's union check for "he")."""
+    def _any_player_value(self, stat, claim, per_game=False):
+        """True when any player on the sheet recorded `claim` for `stat` (R3's union check for "he").
+
+        An average compares by the average rule, never by exact equality: "He is averaging 1 sack a game" has
+        to answer a 1.5 season average just as the named-subject path does (audit-h Batch C C-2)."""
         for t in self.teams:
             for p in t.get("players") or []:
                 v = self.numbers.get((stat, p.get("name")))
-                if v is not None and float(v) == float(value):
+                if v is not None and _claim_matches(claim, v, per_game=per_game):
                     return True
         return False
 
-    def _any_team_value(self, stat, value):
-        """True when either team recorded exactly `value` for `stat` (R3's union check for "they")."""
+    def _any_team_value(self, stat, claim, per_game=False):
+        """True when either team recorded `claim` for `stat` (R3's union check for "they"), by the same rule."""
         for t in self.teams:
             v = self.numbers.get((stat, t.get("abbr")))
-            if v is not None and float(v) == float(value):
+            if v is not None and _claim_matches(claim, v, per_game=per_game):
                 return True
         return False
 
@@ -1653,29 +1713,56 @@ class _CheckContext:
             key = f"season_{key}_pg"
         return key
 
-    @staticmethod
-    def _stat_speaks_average(text, sent_start, claim_start, sent_end, claim_end, width=25):
+    # A per-game average is spoken as "averaging N", "N per game" or "N a game". The bare "a game" only counts
+    # when nothing in front of it makes it a game the stat happened IN: "350 yards in a game we lost" is a season
+    # total, not an average (audit-h Batch C C-1).
+    _AVERAGE_WORD_RE = re.compile(r"\baverag\w*\b|\bper\s+(?:game|contest)\b", re.I)
+    _A_GAME_RE = re.compile(r"\b(?:a|an)\s+(?:game|contest)\b", re.I)
+    _GAME_EVENT_BEFORE_RE = re.compile(
+        r"(?:\b(?:in|into|at|on|of|for|from|during|after|before|through|won|lost|played|plays?|had|has|have|"
+        r"was|were|is|are|this|that|these|those|one|the|every|each|any|another|same|a|an)\s+)$", re.I)
+
+    @classmethod
+    def _stat_speaks_average(cls, text, sent_start, claim_start, sent_end, claim_end, width=25):
         """True when the claim's own words speak a per-game average ("averaging", "a game", "per contest").
 
         The same window `check_stat_phrases` has always used for the sheet's per-game aliases, now shared with
-        the recall path's key so a remembered average and a claimed average cannot disagree (M-1747 INF-5)."""
-        around = text[max(sent_start, claim_start - width):min(sent_end, claim_end + width)].lower()
-        return bool(re.search(r"\b(averag\w*|per game|a game|per contest|a contest)\b", around))
+        the recall path's key so a remembered average and a claimed average cannot disagree (M-1747 INF-5).
 
-    def _remembered_key(self, subject_key, stat_key, n, per_game=False):
-        """The remembered key a claim answers, or None. A stat must quote the remembered number exactly; an
-        average takes the same truncated/rounded-up whole number the sheet's per-game path takes, so a coach who
-        said "averaging 1.5" may repeat it as "averaging 2" and the gate agrees with itself (M-1747 INF-5)."""
+        "a game" counts only when it is not the game the stat happened in: "Tua threw for 350 yards in a game we
+        lost" is a season total, and keying it as a per-game average broke the recall symmetry both ways
+        (audit-h Batch C C-1)."""
+        around = text[max(sent_start, claim_start - width):min(sent_end, claim_end + width)]
+        if cls._AVERAGE_WORD_RE.search(around):
+            return True
+        for m in cls._A_GAME_RE.finditer(around):
+            if not cls._GAME_EVENT_BEFORE_RE.search(around[:m.start()]):
+                return True
+        return False
+
+    def _remembered_keys(self, subject_key, stat_key, n, per_game=False):
+        """Every remembered key a claim answers: the exact one, and (for an average) each averaged key whose
+        spoken number the claim repeats, so a coach who said "averaging 1.5" last week and "averaging 2.0" the
+        week before is answered at either week and at both whole numbers (M-1747 INF-5, audit-h Batch C C-3)."""
         if subject_key is None:
-            return None
+            return []
+        keys = []
         exact = (subject_key, stat_key, n)
         if exact in self.memory_stats:
-            return exact
-        if per_game and n.is_integer():
+            keys.append(exact)
+        if per_game:
             for key in self.memory_stats:
-                if key[0] == subject_key and key[1] == stat_key and _claim_matches(n, key[2], per_game=True):
-                    return key
-        return None
+                if key not in keys and key[0] == subject_key and key[1] == stat_key and \
+                        _claim_matches(n, key[2], per_game=True):
+                    keys.append(key)
+        return keys
+
+    def _remembered_weeks(self, keys):
+        """Every week one of the remembered keys was said in (empty when the sheet dates none of them)."""
+        weeks = set()
+        for key in keys:
+            weeks |= set(self.memory_stat_weeks.get(key) or ())
+        return weeks
 
     def _memory_callback(self, text, start, end, quote_weeks=None):
         """True when the claim points back at an earlier presser and is not dated to tonight.
@@ -1905,14 +1992,35 @@ class _CheckContext:
 
     # T10: the number's own clause says the coach won or lost this pair, so the speaker's side of the game's own
     # final score decides whether the claim is true ("In Detroit we won 30-22" from the coach who lost 22-30).
-    _SCORE_WON_RE = re.compile(r"\b(?:we|our)\b[^.;!?]{0,25}?\b(?:won|win|beats?|beat|victory)\b", re.I)
+    # The claim's own clause only: a previous clause's "lost" is not this pair's, a negated or counterfactual verb
+    # ("we didn't lose, we won", "we could have lost this one, but we won") says nothing about the result, and the
+    # ordinary ways of saying you won are as much a claim as "won" (audit-h Batch C MED-2).
+    _SCORE_WON_RE = re.compile(
+        r"\b(?:we|our)\b[^.;!?]{0,25}?\b(?:won|win|beats?|beat|victory|defeated?|topped|edged|prevailed|"
+        r"came\s+out\s+on\s+top)\b", re.I)
     _SCORE_LOST_RE = re.compile(
         r"\b(?:we|our)\b[^.;!?]{0,25}?\b(?:lost|lose|losing|fell|dropped|were\s+beaten)\b", re.I)
+    _SCORE_SIDE_CLAUSE_RE = re.compile(r"[,;:]|\b(?:and|but|so|though|although|while|however)\b", re.I)
+    _SCORE_NEGATION_RE = re.compile(
+        r"\b(?:not|never|didn'?t|did\s+not|doesn'?t|does\s+not|don'?t|do\s+not|couldn'?t|could\s+not|"
+        r"wouldn'?t|would\s+not|shouldn'?t|should\s+not|could\s+have|could'?ve|would\s+have|would'?ve|"
+        r"might\s+have|might'?ve|almost|nearly)\b", re.I)
+
+    def _score_side_claim(self, clause, pattern):
+        """True when the claim's own clause says it and does not negate or hedge the verb."""
+        found = False
+        for m in pattern.finditer(clause):
+            if self._SCORE_NEGATION_RE.search(clause[:m.end()]):
+                continue
+            found = True
+        return found
 
     def _score_result_wrong_side(self, text, claim_start, sent_start, a, b):
         """True when the clause says the speaker won/lost a pair that is the game's final score the other way."""
-        won = bool(self._SCORE_WON_RE.search(text[max(sent_start, claim_start - 40):claim_start]))
-        lost = bool(self._SCORE_LOST_RE.search(text[max(sent_start, claim_start - 40):claim_start]))
+        parts = [part for part in self._SCORE_SIDE_CLAUSE_RE.split(text[sent_start:claim_start]) if part.strip()]
+        clause = parts[-1] if parts else ""
+        won = self._score_side_claim(clause, self._SCORE_WON_RE)
+        lost = self._score_side_claim(clause, self._SCORE_LOST_RE)
         if not (won or lost) or a == b:
             return False
         spk = self._speaker_team()
@@ -2216,24 +2324,28 @@ class _CheckContext:
             # The memory key is the claim's kind of number (a stat, or an average when the claim speaks one),
             # exactly as the quote's own phrase was keyed when it was remembered (M-1747 INF-5).
             per_game = self._stat_speaks_average(text, sent_start, m.start(), sent_end, m.end())
-            memory_key = self._remembered_key(
+            memory_keys = self._remembered_keys(
                 self._memory_subject_key(subject),
                 self._memory_stat_key(stat, before_ctx, local_ctx, per_game),
                 n, per_game)
-            if memory_key is not None and self._memory_callback(
-                    text, m.start(), m.end(), self.memory_stat_weeks.get(memory_key)):
+            if memory_keys and self._memory_callback(
+                    text, m.start(), m.end(), self._remembered_weeks(memory_keys) or None):
                 # A number and stat the coach's own earlier answer quoted, in a line pointing back at it: a
                 # callback, not an invention (COUNTERPART_MEMORY_PLAN §5 U3; audit-cp M-1538 F2). An explicit
-                # "in week N" must name the week the quote was said (D32).
+                # "in week N" must name the week the quote was said (D32), so every key that answers the number
+                # contributes its week: two quotes in different weeks may hold the same averaged integer
+                # (audit-h Batch C C-3).
                 continue
             if subject is not None and subject.get("kind") == "unresolved":
                 # R3: an unresolved pronoun is checked against the union — every player for "he", both teams
-                # for "they" — so an impossible number is flagged even without a named subject.
+                # for "they" — so an impossible number is flagged even without a named subject. An average is
+                # checked against the season average with the same rule every average takes (audit-h C-2).
+                stat_key = f"season_{prefixed}_pg" if per_game else prefixed
                 if subject["pronoun"] == "he":
-                    if not self._any_player_value(prefixed, n):
+                    if not self._any_player_value(stat_key, n, per_game=per_game):
                         out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), None))
                 else:
-                    if not self._any_team_value(prefixed, n):
+                    if not self._any_team_value(stat_key, n, per_game=per_game):
                         out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), None))
                 continue
             if not subject:
@@ -2245,7 +2357,7 @@ class _CheckContext:
             value = self._value(subject, aliases, want=want)
             if stat == "points" and subject.get("kind") == "team" and aliases in (["points"], ["points_allowed", "points"]):
                 period_subject = subject
-                if self._coordinated_first_person_points(text, m.start(), sent_start):
+                if self._coordinated_first_person_points(text, m.start(), sent_start, m.end(), sent_end):
                     # H3 / NEW-5 / NEW-6: the number's own predicate is the coach's ("… and scored 30 points"),
                     # so a `held <object>` in the earlier clause did not hold these points and its object is not
                     # this number's subject: the speaker scored them. A `held <target> to N` that owns its own
@@ -2253,6 +2365,11 @@ class _CheckContext:
                     subject = {"kind": "team", "team": self._default_team()} if self._default_team() else subject
                     period_subject = subject
                     aliases = ["points"]
+                    value = self._value(subject, aliases)
+                elif self._passive_points_tail(text, m.end(), sent_end):
+                    # "had 30 points put up on us": the opponent scored those points, so the number is the
+                    # speaker's points allowed, not his own score (audit-h Batch C MED-3).
+                    aliases = ["points_allowed", "points"]
                     value = self._value(subject, aliases)
                 # Active "held <target> to N" fixes both subject and metric: the held target owns those points
                 # (either period or full-game), rather than the target's own points_allowed or R2's holder.
@@ -2294,20 +2411,43 @@ class _CheckContext:
     _POINTS_SCORE_VERB_RE = re.compile(
         r"^\s*(?:scored|posted|put\s+up|tallied|finished\s+with|had|won|beat)\b", re.I)
     _CLAUSE_SPLIT_RE = re.compile(r"[,;:]|\b(?:and|but|so)\b", re.I)
+    # A passive tail says the OPPONENT scored the number: "had 30 points put up on us", "had 22 hung on us".
+    _PASSIVE_POINTS_TAIL_RE = re.compile(
+        r"^\s*(?:[\w'’-]+\s+){0,3}?(?:put\s+up\s+(?:on|against)\s+us|scored\s+(?:on|against)\s+us|"
+        r"hung\s+(?:on|against|by)\s+us|dropped\s+(?:on|against|by)\s+us|allowed\b)", re.I)
+    # The subject a clause opens with decides whose predicate the chained clause is.
+    _POINTS_CLAUSE_SUBJECT_RE = re.compile(
+        r"^\s*(?:(?:and|but|so|then)\s+)?(?P<subj>we|our|my|they|them|their|he|she|it|its)\b", re.I)
 
-    def _coordinated_first_person_points(self, text, claim_start, sent_start):
+    def _coordinated_first_person_points(self, text, claim_start, sent_start, claim_end=None, sent_end=None):
         """True when the number's own clause is a first-person scoring predicate hanging from a `we/our` clause.
 
         H3: "We held them out of the end zone and scored 30 points" — the coach scored those points, so neither
-        the earlier `held` (its clause names the opponent) nor that clause's object pronoun owns them.
+        the earlier `held` (its clause names the opponent) nor that clause's object pronoun owns them. The chain
+        runs back through every clause of the sentence until a clause's own subject settles it, so a middle clause
+        with no subject ("…, stayed disciplined, and scored 30 points") is not a wall; a passive tail after the
+        number says the other side scored it, so `had` in "had 30 points put up on us" is nobody's claim (MED-3).
         """
+        if claim_end is not None and sent_end is not None and \
+                self._passive_points_tail(text, claim_end, sent_end):
+            return False
         parts = [p for p in self._CLAUSE_SPLIT_RE.split(text[sent_start:claim_start]) if p.strip()]
         if len(parts) < 2:
             return False
-        own, prev = parts[-1], parts[-2]
+        own = parts[-1]
         if not self._POINTS_SCORE_VERB_RE.match(own):
             return False
-        return bool(re.search(r"\b(?:we|our|my)\b", prev, re.I))
+        for prev in reversed(parts[:-1]):
+            subj = self._POINTS_CLAUSE_SUBJECT_RE.match(prev)
+            if subj is None:
+                continue
+            return subj.group("subj").lower() in ("we", "our", "my")
+        return False
+
+    @classmethod
+    def _passive_points_tail(cls, text, claim_end, sent_end):
+        """True when the words after the number say the opponent scored it ("put up on us", "scored on us")."""
+        return bool(cls._PASSIVE_POINTS_TAIL_RE.match(text[claim_end:sent_end]))
 
     def _held_target(self, text, claim_start, sent_start):
         """Resolve `<target>` to a team dict in active `held/holding <target> to N`; None otherwise."""
@@ -2469,14 +2609,38 @@ class _CheckContext:
         r"(?<![\w'’])([A-Z][\w'’.-]*(?:\s+[A-Z][\w'’.-]*){0,2})['’]s\s+"
         r"(touchdowns?|interceptions?|picks?|fumbles?|sacks?)\b")
 
+    def _event_name(self, text, m):
+        """The name inside an EVENT_RE match, with leading stopwords/titles/verbs stripped, and its own span.
+
+        `EVENT_RE` takes up to three capitalised words before `'s`, so "But Jordan Love's interceptions" and
+        "On Sunday Love's fumbles" carry the sentence's own opener; the name is what is left once those are
+        peeled off, and the span travels with it so a surname match is checked against its own neighbours
+        (audit-h Batch H B-2)."""
+        raw = m.group(1)
+        base = m.start(1)
+        tokens = [(t.group(0), base + t.start(), base + t.end())
+                  for t in re.finditer(r"[A-Z][\w'’.-]*", raw)]
+        while tokens and self._name_stop_token(tokens[0][0]):
+            tokens.pop(0)
+        if not tokens:
+            return None
+        return " ".join(t for t, _, _ in tokens), tokens[0][1], tokens[-1][2]
+
     def check_events(self, text):
         out = []
         for m in self.EVENT_RE.finditer(text):
-            name, event = m.group(1), m.group(2).lower()
+            found = self._event_name(text, m)
+            if found is None:
+                continue
+            name, name_start, name_end = found
+            event = m.group(2).lower()
             subject = self.person_by_norm.get(_norm(name))
-            if subject is None and " " not in _norm(name):        # a bare surname must not answer another first name
+            if subject is None:
+                # A bare surname, or a leading half that is its own name's ("St. Brown"), may still answer — but
+                # only when the sentence does not supply a different half ("Derrick Henry's" is not Brown).
                 subject = self.person_by_last.get(_last(name))
-                if not self._short_name_ok(text, m.start(), m.end(), subject or {}, _last(name)):
+                if subject is not None and not self._short_name_ok(
+                        text, name_start, name_end, subject, _last(name)):
                     subject = None
             if not subject or subject.get("kind") != "player":
                 continue
@@ -2702,11 +2866,6 @@ def _round(value):
     if value is None:
         return None
     return round(float(value), 1)
-
-
-def _is_average_key(stat):
-    """True for a per-game average row (`fact_sheet` writes `<stat>_pg` under a `season_` prefix)."""
-    return bool(stat) and stat.startswith("season_") and stat.endswith("_pg")
 
 
 def _averaged_values(value):
