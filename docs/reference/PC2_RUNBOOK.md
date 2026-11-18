@@ -128,7 +128,9 @@ pgrep -af "pipeline.watch_save" || echo "no writer running"
 
 1. **Check the box is fit to run**: `EADesktop.exe` has a main window and offline mode is **off** (§3), no
    leftover `MMCModManager.exe`, and the saves folder is the one `MADDEN_SAVES_DIR` names. The pilot's preflight
-   refuses most of this in seconds; the offline-mode check is the one it cannot yet make.
+   refuses most of this in seconds, and now covers offline mode too: its `ea-offline-mode` row reads EA's own
+   `"offline"` telemetry field and stops with *turn EA Desktop's offline mode off (client online) and launch
+   again* (no readable evidence passes, with a note).
 2. **Pull before every run** — a run on an un-pulled tree is not evidence:
    ```bash
    git -C /home/jrereyi/Project-Mu pull --ff-only
