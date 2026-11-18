@@ -443,6 +443,9 @@ def _send(pilot, message, ok):
 def _summary(name, result):
     st = result.get("status")
     bits = [f"{name}: {st}"]
+    if result.get("machine"):
+        # Which box this ran on: a second box's run must be told apart in the alert too.
+        bits.append(f"machine {result['machine']}")
     for k in ("why", "reason", "save", "season", "weeks_simmed", "end_week", "stopped_because", "pack", "dst",
               "check", "route", "minutes", "to", "screen"):
         if result.get(k) not in (None, "", []):
@@ -511,7 +514,7 @@ def job(name):
                         # on it.
                         if e.info.get(key):
                             result[key] = e.info[key]
-            result = {"job": name, **result, "started": started,
+            result = {"job": name, "machine": pilot_machine(pilot), **result, "started": started,
                       "minutes": round((time.monotonic() - t0) / 60, 2),
                       "run_dir": str(pilot.run_dir)}
             if getattr(pilot, "dry_run", False):
@@ -1495,6 +1498,15 @@ def _load_stall(value):
 
 
 # ------------------------------------------------------------------------------ the preflight
+def pilot_machine(pilot=None):
+    """The box a run is on: the pilot's own once-resolved name, else this process's.
+
+    `MU_PILOT_MACHINE` (else the host, `win.machine_name`) is resolved once per pilot — a stepped
+    call reloads its pilot, and every call on one box answers the same name — so a job can stamp
+    `result.json`, `handback.json` and the preflight without asking anything per artefact."""
+    return getattr(pilot, "machine", None) or win.machine_name()
+
+
 def machine_evidence():
     """Whether this process may judge the machine. False under pytest, which never touches JR's PC.
 
@@ -1749,9 +1761,11 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
     one named cause, in `refusal`."""
     dry = bool(getattr(pilot, "dry_run", False))
     if not enabled:
-        return {"ok": True, "skipped": "--no-preflight", "checks": [], "refusal": None}
+        return {"ok": True, "skipped": "--no-preflight", "checks": [], "refusal": None,
+                "machine": pilot_machine(pilot)}
     if dry:
-        return {"ok": True, "skipped": "dry run", "checks": [], "refusal": None}
+        return {"ok": True, "skipped": "dry run", "checks": [], "refusal": None,
+                "machine": pilot_machine(pilot)}
     folder = Path(folder) if folder else saves_dir()
     checks = []
 
@@ -1759,7 +1773,7 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
         checks.append({"check": name, "answer": verdict, **detail})
 
     def refuse(why):
-        return {"ok": False, "checks": checks, "refusal": why}
+        return {"ok": False, "checks": checks, "refusal": why, "machine": pilot_machine(pilot)}
 
     game = _probe(madden, _default_game_running)
     answer("game", "unknown" if game is None else "ok",
@@ -1846,7 +1860,8 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
             f"{recorded.get('tile')!r} open ({recorded.get('path')}): quit that franchise first, or "
             f"boot {recorded.get('tile')!r} instead")
     answer("loaded-record", recorded.get("answer") or "none", **recorded)
-    return {"ok": True, "checks": checks, "refusal": None, "skipped": None}
+    return {"ok": True, "checks": checks, "refusal": None, "skipped": None,
+            "machine": pilot_machine(pilot)}
 
 
 def _can_list(folder):
@@ -4069,6 +4084,7 @@ def _boot_handback(pilot, error, **extra):
         kind = "Driver"
     payload = {
         "status": "handback", **extra,
+        "machine": pilot_machine(pilot),
         "kind": kind, "reason": error.reason,
         "screen": error.info.get("screen"), "last_known": error.info.get("last_known"),
         "screenshot": error.info.get("screenshot"), "step": error.info.get("step"),

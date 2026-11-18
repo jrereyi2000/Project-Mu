@@ -62,7 +62,7 @@ import shutil
 import time
 from pathlib import Path
 
-from tools.madden_pilot import screens, sim
+from tools.madden_pilot import screens, sim, win
 from tools.madden_pilot.navigate import (
     CONTINUE_LABEL, CONTINUE_SCREEN, Forbidden, Pilot, PilotStop, Stuck, Unknown,
     loaded_state_path, read_loaded_franchise,
@@ -835,6 +835,7 @@ def _handback_payload(state, observation, *, reason, kind="StepHandback", last_a
     """
     return {
         "status": "handback",
+        "machine": win.machine_name(),
         "kind": kind,
         "reason": reason,
         "screen": observation.get("screen"),
@@ -1025,6 +1026,7 @@ def _write_stop(state, *, reason, kind="Forbidden", observation=None, persist_st
         state.set(stopped=f"{kind}: {reason}", status="stopped")
     payload = {
         "status": "stopped",
+        "machine": win.machine_name(),
         "kind": kind,
         "reason": reason,
         "screen": observation.get("screen"),
@@ -1044,6 +1046,7 @@ def _write_stop(state, *, reason, kind="Forbidden", observation=None, persist_st
 def _write_result(state, observation, *, reason, quit=True, extra=None):
     payload = {
         "status": "ok",
+        "machine": win.machine_name(),
         "job": state.get("mode"),
         "mode": state.get("mode"),
         "session_id": state.get("session_id"),

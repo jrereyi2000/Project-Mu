@@ -374,6 +374,10 @@ class Pilot:
         self.run_dir = Path(run_dir)
         self.driver = driver
         self.title = title
+        # Which box this run is on, resolved once (win.machine_name: `MU_PILOT_MACHINE`, else the
+        # host). Every artefact it writes names it — stop.json here, result.json/handback.json in
+        # jobs — so a second box's runs can never be read as this one's.
+        self.machine = win.machine_name()
         self.policy = policy or {}
         self.unknown_limit = unknown_limit
         self.stuck_limit = stuck_limit
@@ -1118,6 +1122,7 @@ class Pilot:
                 reason = f"{reason} [{name}: {entry.get('reason') or 'a known-unknown frame'}]"
         info = {"kind": kind.kind, "reason": reason, "screen": self.screen, "last_known": self.last_known,
                 "step": self.step, "screenshot": self.last_png, "loaded_franchise": self.loaded_franchise,
+                "machine": self.machine,
                 "time": datetime.datetime.now().isoformat(timespec="seconds")}
         if signature:
             info["unknown_signature"] = signature[0]

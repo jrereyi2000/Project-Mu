@@ -15,7 +15,9 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import shutil
+import socket
 import subprocess
 import time
 import urllib.error
@@ -29,6 +31,13 @@ SEAT_LOCAL_ENV = "MU_PILOT_LOCAL"
 DEFAULT_SEAT_URL = "http://127.0.0.1:17420"
 SEAT_PROBE_TIMEOUT_S = 0.25
 AGENT = Path(__file__).resolve().with_name("win_agent.py")
+
+# Which box a run happened on (JR, 2026-11-17: a second PC is coming for ~two months, and two
+# boxes driving the pilot must never be confused). Every artefact a run writes carries this name,
+# so a failure index can group by box and a board claim can name the box it holds.
+MACHINE_ENV = "MU_PILOT_MACHINE"   # what a second box sets (`pc2`); never a per-run prompt
+MACHINE_HOSTS = {"jean-rafael": "pc1"}   # this box's own host name -> its short pilot name
+MACHINE_NAME_MAX = 32              # a short, stable name, not a host FQDN
 
 # Options whose value is a file path (converted to Windows form).
 PATH_OPTIONS = {"--out", "--small", "--dir", "--exe"}
@@ -105,6 +114,37 @@ def _probe_seat(url: str) -> bool:
         return bool(isinstance(data, dict) and data.get("ok"))
     except Exception:
         return False
+
+
+def _machine_slug(text: str) -> str:
+    """A short, stable form of a name: lower case, punctuation collapsed to one `-` each."""
+    slug = re.sub(r"[^a-z0-9]+", "-", str(text or "").strip().lower()).strip("-")
+    return slug[:MACHINE_NAME_MAX].strip("-")
+
+
+def machine_name(env=None, host=None) -> str:
+    """This box's short, stable pilot name, resolved once: `MU_PILOT_MACHINE`, else the host's.
+
+    A second box sets ``MU_PILOT_MACHINE=pc2`` (once, in the environment, never per run) and every
+    artefact it writes says so; on a box that names nothing, the host name decides, so two boxes
+    are still told apart with no configuration at all. ``MACHINE_HOSTS`` maps the host names that
+    have a short pilot name — this box's `Jean-Rafael` is `pc1` — and any other host is its own
+    lower-cased, punctuation-collapsed name. The override goes through the same normalisation, so
+    `PC2` and `pc2` cannot become two boxes. Never empty: an unreadable host reads `unknown`.
+    """
+    env = os.environ if env is None else env
+    raw = (env.get(MACHINE_ENV) or "").strip()
+    if raw:
+        slug = _machine_slug(raw)
+        if slug:                              # punctuation alone proves nothing: the host decides
+            return slug
+    if host is None:
+        try:
+            host = socket.gethostname()
+        except OSError:                       # a host that cannot name itself is not a name
+            host = ""
+    slug = _machine_slug(host)
+    return MACHINE_HOSTS.get(slug) or slug or "unknown"
 
 
 def seat_url() -> str | None:

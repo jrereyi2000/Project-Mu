@@ -578,3 +578,63 @@ def test_the_guides_table_rows_are_not_shifted_by_a_stray_pipe():
 def test_the_tools_defaults_are_the_repository_paths():
     assert Path(mf.DEFAULT_GUIDE) == Path("docs/reference/MADDEN_FAILURES.md")
     assert Path(mf.DEFAULT_ROOT) == Path("data/pilot_runs")
+
+# ---------------------------------------------------------------- the box a run happened on
+# A second PC runs the pilot too (JR, 2026-11-17), so every record may name its box and the table
+# shows it per signature: one column, `-` when no record in the group names one. `--check`'s
+# verdict is unchanged — the guide decides classification, never the box.
+def _machine_failure(reason, machine=None, **kw):
+    record = failure("m", reason, **kw)
+    if machine is not None:
+        record["machine"] = machine
+    return record
+
+
+def test_the_machine_is_read_and_a_signature_groups_both_boxes(tmp_path):
+    root = tmp_path / "pilot_runs"
+    root.mkdir()
+    write_run(root, "2026-11-10_020000_boot-game", _machine_failure(NO_WINDOW.format(seconds=600), "pc1"))
+    write_run(root, "2026-11-12_030000_boot-game", _machine_failure(NO_WINDOW.format(seconds=300), "pc2"))
+    write_run(root, "2026-11-13_040000_boot-game", _machine_failure(NO_WINDOW.format(seconds=120)))
+    scan = mf.scan(str(root))
+    (group,) = mf.group(scan.failures)          # the box is not part of the signature
+    assert group.key == "launch-no-window"
+    assert group.machines == ["pc1", "pc2"]
+    assert group.machine_column == "pc1,pc2"
+    assert [(f.run_name, f.machine) for f in group.failures] == [
+        ("2026-11-10_020000_boot-game", "pc1"),
+        ("2026-11-12_030000_boot-game", "pc2"),
+        ("2026-11-13_040000_boot-game", ""),   # an older record simply has no field
+    ]
+    (row,) = mf.rows([group], {})
+    assert row["machine"] == "pc1,pc2" and row["machines"] == ["pc1", "pc2"]
+
+
+def test_a_group_with_no_machine_prints_a_dash(tmp_path):
+    root = tmp_path / "pilot_runs"
+    root.mkdir()
+    write_run(root, "2026-11-10_020000_boot-game", _machine_failure("something nobody has seen before"))
+    (group,) = mf.group(mf.scan(str(root)).failures)
+    assert group.machines == [] and group.machine_column == "-"
+    assert mf.rows([group], {})[0]["machine"] == "-"
+
+
+def test_the_table_has_one_machine_column(tree, tmp_path, capsys):
+    assert mf.main(["--root", str(tree), "--guide", str(guide_file(tmp_path))]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    header = next(line for line in lines if line.startswith("count"))
+    assert "machine" in header and header.index("machine") > header.index("count")
+    # The fixture tree's records carry no field: every row's cell is the dash, never blank.
+    no_window = next(line for line in lines if "no <window> window after" in line)
+    assert " - " in f" {no_window} "
+
+
+def test_the_machine_never_changes_the_check_verdict(tree, tmp_path):
+    """`--check` still exits on an unclassified signature, never on a box."""
+    guide = guide_file(
+        tmp_path,
+        ("launch-no-window", "OPEN"),
+        ("driver-vsock", "OPEN"),
+        ("incomplete-run", "OPEN"),
+    )
+    assert mf.main(["--root", str(tree), "--guide", str(guide), "--check"]) == 1

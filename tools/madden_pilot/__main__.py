@@ -46,7 +46,7 @@ import sys
 import time
 from pathlib import Path
 
-from tools.madden_pilot import jobs, navigate, spike, step_advance, vision
+from tools.madden_pilot import jobs, navigate, spike, step_advance, vision, win
 from tools.madden_pilot.navigate import ROOT, TITLE, Pilot
 from tools.madden_pilot.screens import UNKNOWN, Frame, classify, load_catalog, norm
 
@@ -1044,7 +1044,8 @@ def _stderr(message):
 
 def _spike_contract(job, **over):
     """The section 2.5 JSON shape: every key always present, extras merged in."""
-    data = {"ok": True, "job": job, "step": 0, "steps_left": 0, "minutes_left": 0.0,
+    data = {"ok": True, "job": job, "machine": win.machine_name(),
+            "step": 0, "steps_left": 0, "minutes_left": 0.0,
             "screen": None, "lines": [], "highlight": None, "png": None, "refused": None,
             "stopped": None}
     data.update(over)

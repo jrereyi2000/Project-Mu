@@ -186,9 +186,18 @@ Not mapped yet: the way back from a mode landing page to the main menu (the pilo
 - `result.json`;
 - `stop.json` on a stop;
 - `handback.json` when a stepped run hands control back (§5.3), and `ready.json` immediately before a `watch-game` hold;
+- **`machine`** — every one of those records carries this box's short, stable pilot name as a top-level field (`result.json`, `stop.json`, `handback.json`, and the preflight summary inside `result.json`), resolved once per run and never prompted for: `MU_PILOT_MACHINE` when it is set, else the host's own name (`pc1` on JR's box, any other host its own lower-cased name), so the second PC's artefacts can never be read as this one's;
 
 and a stepped run (§5.3) also keeps `step_state.json` there, so the run directory — not the
 process — is the session.
+
+**Two boxes, two rules.** A second PC runs the pilot for a while (JR, 2026-11-17), so a run's
+records name the box it happened on and no run may be ambiguous about it: **never the same save
+on both boxes** (a save and its `-AUTOSAVE` are written by whichever Madden loaded it, and a load
+on the second box would race the first's write), and **one database writer** (only one box's
+`pipeline.watch_save` ingests a franchise database; the other box reads it, or writes a database
+of its own). A board claim names the box too — `CLAIM · Madden PC (pc2)` — so nobody drives a
+second box's Madden believing it is the first's.
 
 A Muse session started with `tools/muse_session.sh` **may run these jobs**: the two-step benchmark in [`MUSE_EMBER_ROTATION_PLAN.md`](../done/MUSE_EMBER_ROTATION_PLAN.md) passed on 2026-11-12 (gate and numbers in [`MUSE_EMBER_EVALUATION.md`](MUSE_EMBER_EVALUATION.md) §2–§3), and JR's decision is Muse Spark 1.3 on OpenCode Go. The catalog above is still the driver — a Muse session acts at the stops, it does not replace the routes.
 
@@ -519,6 +528,9 @@ seen, minutes burnt, the newest example run dir with its frame, and the curated 
 form and `--check` exits non-zero when a signature has no guide row, so a new class is visible
 instead of being repeated blindly: when that happens, add the class to `tools/madden_failures.py`
 and a row to the guide (or hand it to the docs builder) and cite the index in your board NOTICE.
+Its table's **`machine`** column groups a signature by the box that produced it (`pc1`, `pc2`, or
+`pc1,pc2` for both; `-` for a record that predates the field), so the second PC's failures are
+never read as this box's.
 
 ### 5.7 Before anything launches: the preflight, and a load that stops moving
 

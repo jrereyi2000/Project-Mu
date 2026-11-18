@@ -393,6 +393,7 @@ class Failure:
     frame: Optional[str]
     record: str
     started: str
+    machine: str = ""   # the box the run happened on (builder-49)
     key: str = ""
     signature: str = ""
 
@@ -492,6 +493,7 @@ def scan_run(run_dir: str, started_from_name: str) -> Optional[Failure]:
         frame=_frame(record, run_dir),
         record=record_name,
         started=str(record.get("started") or started_from_name),
+        machine=str(record.get("machine") or ""),
         key=key,
         signature=signature,
     )
@@ -671,6 +673,16 @@ class Group:
     def classified(self) -> bool:
         return bool(self.key)
 
+    @property
+    def machines(self) -> List[str]:
+        """The boxes this signature was seen on, without repeats, in name order."""
+        return sorted({f.machine for f in self.failures if f.machine})
+
+    @property
+    def machine_column(self) -> str:
+        """The table's `machine` cell: the boxes, or `-` when no record names one."""
+        return ",".join(self.machines) or "-"
+
 
 def group(failures: Iterable[Failure]) -> List[Group]:
     """Group failures by (kind, signature), biggest class first."""
@@ -703,6 +715,8 @@ def rows(groups: Sequence[Group], guide: Dict[str, Dict[str, str]]) -> List[Dict
                 "latest_run": latest.run_name,
                 "latest_frame": latest.frame,
                 "latest_reason": latest.masked,
+                "machine": grp.machine_column,
+                "machines": grp.machines,
                 "runs": [f.run_name for f in sorted(grp.failures, key=lambda f: f.run_name)],
                 # A row is the classification: a key the guide has no row for is still an
                 # investigation, and so is a row whose status nobody filled in.
@@ -746,6 +760,8 @@ def render(scan_result: RunScan, groups: Sequence[Group], guide: Dict[str, Dict[
     header = (
         _cell("count", 5)
         + "  "
+        + _cell("machine", 10)
+        + "  "
         + _cell("signature", 62)
         + "  "
         + _cell("first", 24)
@@ -768,6 +784,8 @@ def render(scan_result: RunScan, groups: Sequence[Group], guide: Dict[str, Dict[
             unclassified += 1
         lines.append(
             _cell(str(grp.count), 5)
+            + "  "
+            + _cell(grp.machine_column, 10)
             + "  "
             + _cell(grp.signature, 62)
             + "  "
