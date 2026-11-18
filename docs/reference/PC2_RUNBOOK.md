@@ -147,28 +147,51 @@ export MMC_CONFIG=/mnt/c/Users/<pc2 user>/AppData/Local/MMC/manager_config.json
 python3 -m tools.madden_pilot clone-save --from CAREER-TUNE-P2-<src> --to CAREER-TUNE-P2-ACC
 
 # 2. preflight -> cold boot -> tile -> hub week check -> GAME_PREGAME_READY
+#    It stops ON the readiness card and presses nothing that starts a game.
 python3 -m tools.madden_pilot boot-game --save CAREER-TUNE-P2-ACC --to pregame
 
-# 3. one week, exactly one stop
-python3 -m tools.madden_pilot advance --save CAREER-TUNE-P2-ACC --auto
+# 3. back out of that card to CURRENT FRANCHISES (Back > YES)
+#    NEVER run `advance` while the card is up. The card's own next action is READY, and READY
+#    starts a live football game: `step_advance.suggest_next_step` hands a stepped run
+#    {action: confirm, target: READY} on GAME_PREGAME_READY, so it would press READY and kick off.
+#    `quit` takes the catalogued way out of the card (READY -> pivot -> GAMEDAY -> QUIT_CONFIRM ->
+#    FRANCHISE_LIST) and presses nothing that kicks off. `--franchise` is the loaded franchise's
+#    tile name: CURRENT FRANCHISES drops the save's `CAREER-` prefix, so `CAREER-TUNE-P2-ACC` is
+#    the tile `TUNE-P2-ACC`.
+python3 -m tools.madden_pilot quit --franchise TUNE-P2-ACC
 
-# 4. back out to the franchise list
-python3 -m tools.madden_pilot quit --save CAREER-TUNE-P2-ACC
+# 4. one week, exactly one stop: loads the tile again from the franchise list it is sitting on,
+#    advances one stop, copies Madden's autosave over the save, and quits to the list itself
+python3 -m tools.madden_pilot advance --save CAREER-TUNE-P2-ACC --auto
 ```
+
+Every command on this page that a CLI describes was checked against its own `--help` at `11ecaeeb`
+(2026-11-18, `builder-60`): the pilot's `clone-save --from/--to`, `boot-game --save/--to pregame`,
+`quit --franchise`, `advance --save/--auto` (`quit` has no `--save`); `tools.facescan_build preview
+--cohort --dry-run`; `newsroom.weekly_run --week --dry-run`; `tools.madden_failures --root/--check`;
+`pytest -p no:cacheprovider -m "not integration"`; and the layout checker was run, not guessed. The
+Windows-only steps (`robocopy`, `icacls`, `tasklist`) are their tools' own documented forms.
 
 Pass marks, read from the run dirs under `data/pilot_runs/`:
 
 | step | what must be true |
 |---|---|
-| `boot-game` | `status: ok`, `handback: false`, `football_key: none`; `screen_checks` cold-boot, load, game-week, gameday and pregame all read; the hub week equals the save's week |
-| `advance` | `status: ok`; the hub header moved one stop; `CAREER-TUNE-P2-ACC-AUTOSAVE` was written |
-| `quit` | `status: ok` on `FRANCHISE_LIST`; no Madden window left |
+| `boot-game` | `status: ok`, `handback: false`, `football_key: none`; `screen_checks` cold-boot, load, game-week, gameday and pregame all read, with the last one's `screen` `GAME_PREGAME_READY` (or its `note` saying the readiness screen was already past and nothing further was pressed); the hub week equals the save's week |
+| `quit` | `status: ok`, `screen: FRANCHISE_LIST`, `quit: true` (with `franchise_verified: true`). **Madden is still running** — the pilot never closes it to the desktop (EXIT MADDEN's `YES - EXIT TO DESKTOP` is never chosen). The evidence is the same window/process read the pilot uses, and it must show the game: `tasklist /FO CSV /NH` (the preflight's own read) still lists `Madden27.exe`, and the pilot's window list (`python3 -c "from tools.madden_pilot import win; print(win.call(['windows']))"`) still shows the `Madden NFL 27` window on the franchise list. A missing window is a finding, not a pass |
+| `advance` | `status: ok`, `from_screen` a hub and `to_screen` `FRANCHISE_LIST` with `quit: true`; the hub header moved one stop; `CAREER-TUNE-P2-ACC-AUTOSAVE` was written and copied over the save |
 | pack | `applied_verified: true` when the run started the game |
 | box | the run dir carries the box's own machine id (`MU_PILOT_MACHINE=pc2`) |
 
 Then post the board NOTICE with the run dirs, release `CLAIM · Madden PC (PC-2)`, and record the
 pack fingerprint PC-2 launched with. A refusal or hand-back is a result too — it names what to fix,
 which is the point of the run.
+
+**One caveat on step 3.** The card has two catalogued readings, and the one where OCR reads no
+`BACK` (`GAME_PREGAME_PRIMETIME`) exits straight to the hub; on 2026-11-16 one Back from that
+reading made Madden sim a week in memory and write nothing to disk (M-1801, `MADDEN_PILOT.md`'s
+screen row). The `advance` pass mark is what catches it: its `from` stop is the hub before the
+advance, so if the week had already moved, the run is a finding rather than a pass, and the box is
+not trusted until that is understood.
 
 ## 8. What PC-2 does with **no** Madden licence
 
@@ -181,7 +204,7 @@ PC-2 earns its keep offline; none of this needs the game, EA or the pack.
 | Blender renders from exported meshes | `blender -b -P headshots/facescan/blender_render.py -- <mesh.fbx> <color.png> <out.png> 1024 front` (views `front`, `three_quarter`, `side`; no network, EEVEE with a Cycles fallback), or the cohort form `python3 -m tools.facescan_build preview --cohort <cohort.json> --dry-run` first, then without `--dry-run` |
 | Newsroom generation against the one DB | `DATABASE_URL="host=localhost dbname=madden_mu2026 user=postgres password=postgres" python3 -m newsroom.weekly_run --week N --dry-run`, then the same without `--dry-run` (a real publish is a write — one writer rule, §5) |
 | A scratch Postgres | `docker exec madden-db psql -U postgres -c 'CREATE DATABASE mu_scratch_<label>_test'`, then `DATABASE_URL="host=localhost dbname=mu_scratch_<label>_test user=postgres password=postgres"`; drop it with `docker exec madden-db psql -U postgres -c 'DROP DATABASE mu_scratch_<label>_test'` |
-| Docs, indexes, specs | `python3 -m tools.madden_failures --root /home/jrereyi/Project-Mu/data/pilot_runs`, `python3 -m tools.check_spec_layout` |
+| Docs, indexes, specs | `python3 -m tools.madden_failures --root /home/jrereyi/Project-Mu/data/pilot_runs` for the failure index (`--check` exits 1 on an unclassified signature); the spec-layout checker is **not** a repo module — it is the auditor's scratch script, run as `python3 data/audit_reports/audit-cp/p8-scratch-635cf92/check_spec_layout.py /home/jrereyi/Project-Mu`, and it prints its missing / duplicate / glued counts |
 
 `headshots/facescan` renders from **exported** meshes and painted textures: the export itself is a
 game job (`tools.facescan_build library`/`build` on the licensed box), the render is not.

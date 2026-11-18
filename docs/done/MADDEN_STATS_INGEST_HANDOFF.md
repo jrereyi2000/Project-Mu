@@ -1,5 +1,19 @@
 # MADDEN_STATS_INGEST_HANDOFF
 
+**Status: RETIRED — the plan is built and in `docs/done/` (2026-11-11).** This note is history, not
+a work item: it was written by the session that spiked the plan and handed the build on
+(`stats-ingest`, 2026-11-10/11), and `stats-ingest-2` then built it in one wave.
+- Approval and the move to `docs/in_progress/`: `2172f287`.
+- U1 (save reader `READER_VERSION` 10, `career_stats`): `b44daa37` (merged `b3cb417e`).
+- U3 (`engines/advanced_metrics.py`, reference-doc corrections): `8510b7ec` (merged `96d6c74f`).
+- U2 (migration `2027_02_25_madden_stat_counters.sql`, views, loader): `e8c668cf` (merged `53a48dd0`).
+- Spec wave 1 (`§3.3`, `§2.23`): `3de9366f`; the plan marked done and moved to `docs/done/`: `e08b5ea4`.
+- Post-build fix batch: `d3d4e294` (merge of the follow-up batch's H3/M1/L5 fixes and its docs).
+Nothing below is pending. The current state is in `docs/done/MADDEN_STATS_INGEST_PLAN.md` (its
+Status and "As built" lines), `PROJECT_SPEC.md` §3.3 and §2.23, and `engines/advanced_metrics.py`.
+
+---
+
 **From:** `deepseek-v4.1-flash (stats-ingest)`, 2026-11-10 23:56 – 2026-11-11 01:45 EST.
 **Why this session ended:** JR asked for a handoff because its context was filling, before wave 1 started. **No code was written, no migration applied, no database touched, no Madden PC use.** The only edits are the plan doc and this handoff.
 
@@ -29,7 +43,7 @@ Read-only over copies of `CAREER-MU2026` (2026, week 0) and `CAREER-TUNE-P2G` (2
 
 **Metric status after the spike (31 doc §4 metrics):** 15 OK + 1 new (QB aDOT) + `coverage_rating_lite` + 3 BLOCKED + 13 IMPOSSIBLE (4.4.5 splits into an OK stop rate and an impossible per-run-snap stuff rate). The chat answer to JR lists every metric with its reason.
 
-## 3. Next steps — run `/execute-plan docs/not_started/MADDEN_STATS_INGEST_PLAN.md`
+## 3. Next steps (done 2026-11-11 — kept as the record of how the build ran)
 
 1. Confirm the go-ahead with JR (AskUserQuestion), then follow the skill exactly:
    - `git mv` the plan to `docs/in_progress/`, set the Status line, append `## 9. Build log` (table), add the plan to the `docs/in_progress/` list in `PROJECT_SPEC.md`'s Repository Layout, commit `docs(<scope>): approve <NAME> and move to docs/in_progress`, record `BASE_SHA`.
