@@ -1,0 +1,997 @@
+{
+ "source": "data/pilot_runs/2026-11-17_2235_tier_t_verdict/steps/0148_HUB_WEEKLY.json",
+ "note": "OCR: tier-t-verdict's fresh-load Weekly Hub (M-1928 \u00a75), the frame one C was pressed on to reach 0149_HUB_ROSTER. No png: this look pins the screen and the edge, not a border read.",
+ "size": null,
+ "lines": [
+  "GAMEDAY",
+  "2026 WEEK 3",
+  "MANAGE ROSTER",
+  "COACHCENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "\u2022 24/35, 292 Passing Yards, 2 TDs",
+  "63/65",
+  "-7",
+  "SCOUTING:",
+  "4 [C] D. CANALES",
+  "@BROWNS (1-1-0)",
+  "COKER FACES",
+  "MULTI-WEEK",
+  "INJURY",
+  "Jalen Coker - WR (76) is expecte",
+  "to miss at least 4 weeks with a",
+  "Dislocated Elbow injury.",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"We'll place Coker on Injured",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "REGIONAL FOCUS",
+  "Assign your regional scouts a",
+  "position to focus their evaluation",
+  "efforts on",
+  "Reserve.\"",
+  "News Center",
+  "SELECT",
+  "Top Performer: Cardinals QB Jacoby Brissett.",
+  "CREATESAVEPOINT BACK",
+  "1:00 ET",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "2026",
+   "box": [
+    229,
+    147,
+    34,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    271,
+    147,
+    36,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "3",
+   "box": [
+    311,
+    147,
+    6,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    383,
+    25,
+    67,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    454,
+    25,
+    60,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACHCENTRAL",
+   "box": [
+    558,
+    25,
+    127,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    910,
+    744,
+    160,
+    41
+   ],
+   "line": 6
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    908,
+    793,
+    176,
+    39
+   ],
+   "line": 7
+  },
+  {
+   "text": "Training",
+   "box": [
+    909,
+    853,
+    72,
+    19
+   ],
+   "line": 8
+  },
+  {
+   "text": "Complete",
+   "box": [
+    988,
+    853,
+    88,
+    19
+   ],
+   "line": 8
+  },
+  {
+   "text": "\u2022",
+   "box": [
+    860,
+    981,
+    2,
+    2
+   ],
+   "line": 9
+  },
+  {
+   "text": "24/35,",
+   "box": [
+    869,
+    976,
+    56,
+    18
+   ],
+   "line": 9
+  },
+  {
+   "text": "292",
+   "box": [
+    932,
+    976,
+    32,
+    15
+   ],
+   "line": 9
+  },
+  {
+   "text": "Passing",
+   "box": [
+    971,
+    976,
+    69,
+    19
+   ],
+   "line": 9
+  },
+  {
+   "text": "Yards,",
+   "box": [
+    1046,
+    976,
+    56,
+    18
+   ],
+   "line": 9
+  },
+  {
+   "text": "2",
+   "box": [
+    1109,
+    976,
+    9,
+    15
+   ],
+   "line": 9
+  },
+  {
+   "text": "TDs",
+   "box": [
+    1125,
+    976,
+    36,
+    15
+   ],
+   "line": 9
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1428,
+    24,
+    50,
+    24
+   ],
+   "line": 10
+  },
+  {
+   "text": "-7",
+   "box": [
+    1414,
+    245,
+    10,
+    10
+   ],
+   "line": 11
+  },
+  {
+   "text": "SCOUTING:",
+   "box": [
+    1307,
+    702,
+    180,
+    41
+   ],
+   "line": 12
+  },
+  {
+   "text": "4",
+   "box": [
+    1578,
+    28,
+    19,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 13
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "@BROWNS",
+   "box": [
+    229,
+    168,
+    115,
+    24
+   ],
+   "line": 14
+  },
+  {
+   "text": "(1-1-0)",
+   "box": [
+    351,
+    165,
+    73,
+    30
+   ],
+   "line": 14
+  },
+  {
+   "text": "COKER",
+   "box": [
+    114,
+    467,
+    115,
+    42
+   ],
+   "line": 15
+  },
+  {
+   "text": "FACES",
+   "box": [
+    238,
+    467,
+    102,
+    42
+   ],
+   "line": 15
+  },
+  {
+   "text": "MULTI-WEEK",
+   "box": [
+    115,
+    517,
+    224,
+    41
+   ],
+   "line": 16
+  },
+  {
+   "text": "INJURY",
+   "box": [
+    115,
+    567,
+    118,
+    41
+   ],
+   "line": 17
+  },
+  {
+   "text": "Jalen",
+   "box": [
+    114,
+    637,
+    48,
+    15
+   ],
+   "line": 18
+  },
+  {
+   "text": "Coker",
+   "box": [
+    170,
+    637,
+    54,
+    15
+   ],
+   "line": 18
+  },
+  {
+   "text": "-",
+   "box": [
+    231,
+    646,
+    6,
+    2
+   ],
+   "line": 18
+  },
+  {
+   "text": "WR",
+   "box": [
+    243,
+    637,
+    31,
+    15
+   ],
+   "line": 18
+  },
+  {
+   "text": "(76)",
+   "box": [
+    281,
+    637,
+    36,
+    20
+   ],
+   "line": 18
+  },
+  {
+   "text": "is",
+   "box": [
+    324,
+    637,
+    14,
+    15
+   ],
+   "line": 18
+  },
+  {
+   "text": "expecte",
+   "box": [
+    344,
+    638,
+    75,
+    19
+   ],
+   "line": 18
+  },
+  {
+   "text": "to",
+   "box": [
+    114,
+    660,
+    19,
+    14
+   ],
+   "line": 19
+  },
+  {
+   "text": "miss",
+   "box": [
+    140,
+    659,
+    41,
+    15
+   ],
+   "line": 19
+  },
+  {
+   "text": "at",
+   "box": [
+    187,
+    660,
+    18,
+    14
+   ],
+   "line": 19
+  },
+  {
+   "text": "least",
+   "box": [
+    212,
+    659,
+    43,
+    15
+   ],
+   "line": 19
+  },
+  {
+   "text": "4",
+   "box": [
+    261,
+    659,
+    12,
+    15
+   ],
+   "line": 19
+  },
+  {
+   "text": "weeks",
+   "box": [
+    278,
+    659,
+    60,
+    15
+   ],
+   "line": 19
+  },
+  {
+   "text": "with",
+   "box": [
+    343,
+    659,
+    39,
+    15
+   ],
+   "line": 19
+  },
+  {
+   "text": "a",
+   "box": [
+    389,
+    663,
+    10,
+    11
+   ],
+   "line": 19
+  },
+  {
+   "text": "Dislocated",
+   "box": [
+    114,
+    680,
+    98,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "Elbow",
+   "box": [
+    219,
+    680,
+    57,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "injury.",
+   "box": [
+    282,
+    680,
+    51,
+    20
+   ],
+   "line": 20
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    190,
+    754,
+    88,
+    22
+   ],
+   "line": 21
+  },
+  {
+   "text": "Cole",
+   "box": [
+    189,
+    780,
+    33,
+    12
+   ],
+   "line": 22
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    231,
+    780,
+    81,
+    15
+   ],
+   "line": 22
+  },
+  {
+   "text": "I",
+   "box": [
+    317,
+    779,
+    2,
+    17
+   ],
+   "line": 22
+  },
+  {
+   "text": "GM",
+   "box": [
+    324,
+    780,
+    25,
+    12
+   ],
+   "line": 22
+  },
+  {
+   "text": "\"We'll",
+   "box": [
+    114,
+    819,
+    47,
+    15
+   ],
+   "line": 23
+  },
+  {
+   "text": "place",
+   "box": [
+    169,
+    819,
+    49,
+    20
+   ],
+   "line": 23
+  },
+  {
+   "text": "Coker",
+   "box": [
+    224,
+    819,
+    55,
+    15
+   ],
+   "line": 23
+  },
+  {
+   "text": "on",
+   "box": [
+    286,
+    823,
+    22,
+    11
+   ],
+   "line": 23
+  },
+  {
+   "text": "Injured",
+   "box": [
+    316,
+    819,
+    61,
+    20
+   ],
+   "line": 23
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    512,
+    744,
+    160,
+    41
+   ],
+   "line": 24
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    510,
+    793,
+    176,
+    39
+   ],
+   "line": 25
+  },
+  {
+   "text": "Training",
+   "box": [
+    511,
+    853,
+    72,
+    19
+   ],
+   "line": 26
+  },
+  {
+   "text": "Complete",
+   "box": [
+    590,
+    853,
+    88,
+    19
+   ],
+   "line": 26
+  },
+  {
+   "text": "REGIONAL",
+   "box": [
+    1308,
+    750,
+    162,
+    41
+   ],
+   "line": 27
+  },
+  {
+   "text": "FOCUS",
+   "box": [
+    1478,
+    750,
+    107,
+    41
+   ],
+   "line": 27
+  },
+  {
+   "text": "Assign",
+   "box": [
+    1306,
+    811,
+    60,
+    19
+   ],
+   "line": 28
+  },
+  {
+   "text": "your",
+   "box": [
+    1372,
+    815,
+    40,
+    15
+   ],
+   "line": 28
+  },
+  {
+   "text": "regional",
+   "box": [
+    1419,
+    811,
+    71,
+    19
+   ],
+   "line": 28
+  },
+  {
+   "text": "scouts",
+   "box": [
+    1497,
+    812,
+    61,
+    14
+   ],
+   "line": 28
+  },
+  {
+   "text": "a",
+   "box": [
+    1564,
+    815,
+    9,
+    11
+   ],
+   "line": 28
+  },
+  {
+   "text": "position",
+   "box": [
+    1307,
+    832,
+    71,
+    19
+   ],
+   "line": 29
+  },
+  {
+   "text": "to",
+   "box": [
+    1385,
+    833,
+    18,
+    14
+   ],
+   "line": 29
+  },
+  {
+   "text": "focus",
+   "box": [
+    1410,
+    832,
+    51,
+    15
+   ],
+   "line": 29
+  },
+  {
+   "text": "their",
+   "box": [
+    1467,
+    832,
+    40,
+    15
+   ],
+   "line": 29
+  },
+  {
+   "text": "evaluation",
+   "box": [
+    1514,
+    832,
+    91,
+    15
+   ],
+   "line": 29
+  },
+  {
+   "text": "efforts",
+   "box": [
+    1307,
+    853,
+    64,
+    15
+   ],
+   "line": 30
+  },
+  {
+   "text": "on",
+   "box": [
+    1377,
+    857,
+    21,
+    11
+   ],
+   "line": 30
+  },
+  {
+   "text": "Reserve.\"",
+   "box": [
+    114,
+    841,
+    86,
+    15
+   ],
+   "line": 31
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 32
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 32
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 33
+  },
+  {
+   "text": "Top",
+   "box": [
+    445,
+    976,
+    35,
+    19
+   ],
+   "line": 34
+  },
+  {
+   "text": "Performer:",
+   "box": [
+    487,
+    976,
+    98,
+    15
+   ],
+   "line": 34
+  },
+  {
+   "text": "Cardinals",
+   "box": [
+    592,
+    976,
+    84,
+    15
+   ],
+   "line": 34
+  },
+  {
+   "text": "QB",
+   "box": [
+    682,
+    976,
+    26,
+    16
+   ],
+   "line": 34
+  },
+  {
+   "text": "Jacoby",
+   "box": [
+    715,
+    976,
+    67,
+    19
+   ],
+   "line": 34
+  },
+  {
+   "text": "Brissett.",
+   "box": [
+    788,
+    976,
+    74,
+    15
+   ],
+   "line": 34
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    387,
+    1043,
+    121,
+    16
+   ],
+   "line": 35
+  },
+  {
+   "text": "BACK",
+   "box": [
+    571,
+    1043,
+    32,
+    16
+   ],
+   "line": 35
+  },
+  {
+   "text": "1:00",
+   "box": [
+    1661,
+    977,
+    41,
+    24
+   ],
+   "line": 36
+  },
+  {
+   "text": "ET",
+   "box": [
+    1745,
+    977,
+    22,
+    24
+   ],
+   "line": 36
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 37
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 37
+  }
+ ]
+}

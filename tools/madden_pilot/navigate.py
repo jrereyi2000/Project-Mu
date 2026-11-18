@@ -257,6 +257,11 @@ def row_band_between(frame, above, below, bright=ROW_BRIGHT, cover=ROW_FILL_COVE
 # on a page the ring has dropped, so the walk does not try: the supported input is a save whose
 # user team is already the target (a separate live session persists one), and the pilot refuses
 # to plan the page after a switch it made itself.
+#
+# The ring's clean-load edge is catalogued: `HUB_WEEKLY` → `HUB_ROSTER` on one `tab_next` (C),
+# measured 2026-11-17 (`0148_HUB_WEEKLY` → `0149_HUB_ROSTER`, board M-1928 §5). That is the very
+# press this break double-registers, which is why the refusal below gates it too: a plan may
+# never use the edge once `user_switched` is set.
 MANAGE_ROSTER_SCREENS = ("HUB_ROSTER", "ROSTER_LIST", "INJURY_LIST")
 SWITCH_CHARACTER = "SWITCH TO THIS CHARACTER"
 # The landing page's CONTINUE resumes whichever franchise was played last (it is the card the

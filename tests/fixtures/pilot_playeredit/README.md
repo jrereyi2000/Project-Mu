@@ -30,6 +30,9 @@ live run on Seat 1 (`CAREER-TUNE-PTUNE-FACES`), or a look from `data/pilot_runs`
 | `hub_manage_rosier_0115` | `data/pilot_runs/2026-11-10_024158_sim-season/steps/0115_UNKNOWN.json` | a hub whose tab row OCR read `MANAGE ROSIER` |
 | `profile_load_0026`, `profile_load_0025`, `profile_load_0015` | `data/pilot_runs/2026-11-12_210534_boot-game/steps/0026_UNKNOWN.json`, `…/2026-11-12_231400_boot-game/steps/0025_UNKNOWN.json`, `…/2026-11-16_135843_boot-game/steps/0015_UNKNOWN.json` | the MADDEN 27 boot art with only the EA profile bar readable |
 | `hub_footer_0017` | `data/pilot_runs/2026-11-10_122848_sim-season/steps/0017_UNKNOWN.json` | a **hub** whose anchors all failed (`PROFILE UNAVAILABLE` footer only) — must not be named the load |
+| `choose_team_0075` | `data/pilot_runs/2026-11-17_2235_tier_t_verdict/steps/0075_CHOOSE_TEAM.json` | `CHOOSE_TEAM`, the create-character team grid a `USER_TEAMS` overshoot opened; the next saved look (`0076`) is the Weekly Hub, which is the Back edge builder-61 catalogued (2026-11-18) |
+| `hub_weekly_clean_ring` | `data/pilot_runs/2026-11-17_2235_tier_t_verdict/steps/0148_HUB_WEEKLY.json` | the fresh-load Weekly Hub one `C` was pressed on to reach `0149_HUB_ROSTER` — the measured clean-ring edge `HUB_WEEKLY → HUB_ROSTER` |
+| `player_card_goals_selected_0158` (+ PNG) | `data/pilot_runs/2026-11-17_2235_tier_t_verdict/steps/0158_PLAYER_CARD.json` | the card that stopped on `highlight on PLAYER_CARD is 'GOALS', not 'EDIT PLAYER'` (M-1954 §5): a real `PLAYER_CARD` whose rail selection sits on `GOALS`, proved on its own pixels — builder-61, 2026-11-18 |
 
 Each `.json` is Windows OCR of that exact frame (`win_agent.ocr`: lines plus words with their
 boxes), with `size` and, where a **border read** is proved, the frame's own pixels in a

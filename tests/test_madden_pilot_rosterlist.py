@@ -247,16 +247,73 @@ def test_every_other_roster_row_is_still_refused(tmp_path, label):
     assert driver.keys == [], driver.keys
 
 
-def test_the_route_to_the_roster_list_uses_only_the_reliable_tab_key(tmp_path):
-    """Z all the way (C moves one tab or three), then the two steps that open the list."""
-    pilot, _ = _pilot(tmp_path, fixture_frame("hub_roster"))
+def test_the_walk_to_manage_roster_is_one_c_from_the_weekly_hub(tmp_path):
+    """M-1928 §5, on tier-t-verdict's fresh load: one `C` from WEEKLY HUB IS MANAGE ROSTER.
+
+    The four-Z walk this file used to pin is not a walk `goto` can finish: two of its hops are
+    pages the catalog names `HUB_OTHER` (COACH CENTRAL, then LEAGUE), so a hop that changed nothing
+    but the page's name waits out its own settle budget, and the page was reachable only
+    intermittently. The measured clean-ring edge (`0148_HUB_WEEKLY` → `0149_HUB_ROSTER`,
+    `proof/08_hub_roster_c_ring.png`) replaces it: one verified press and one look.
+
+    Red on the parent: the plan is four `tab_prev` hops.
+    """
+    pilot, _ = _pilot(tmp_path, fixture_frame("hub_weekly_clean_ring"))
+    assert pilot.plan("HUB_WEEKLY", "HUB_ROSTER") == [
+        ("HUB_WEEKLY", "HUB_ROSTER", [["tab_next", 1]])]
     path = pilot.plan("HUB_WEEKLY", "ROSTER_LIST")
-    assert path, "the list must be reachable from the Weekly Hub"
-    steps = [step for _, _, edge in path for step in edge]
-    assert ["tab_next", 1] not in steps, "C is never the tab walk (M-1868 §3)"
-    assert all(step == ["tab_prev", 1] for step in steps[:-2]), steps
-    assert steps[-2:] == [["highlight", "ROSTER"], ["confirm", "ROSTER"]], steps
-    assert path[-1][0] == "HUB_ROSTER" and path[-1][1] == "ROSTER_LIST"
+    assert path == [
+        ("HUB_WEEKLY", "HUB_ROSTER", [["tab_next", 1]]),
+        ("HUB_ROSTER", "ROSTER_LIST", [["highlight", "ROSTER"], ["confirm", "ROSTER"]])], path
+
+
+def test_c_is_the_roster_edge_only_and_z_still_walks_the_rest(tmp_path):
+    """C is one tab *here*, and nowhere else: the general tab walk stays Z (M-1868 §3).
+
+    `HUB_WEEKLY` is the one page whose next tab is a page the catalog names, so it is the only
+    page given a `tab_next` edge. Every other route keeps the Z walk, which the ring measures one
+    press and one look at a time.
+    """
+    tab_next_pages = sorted(
+        screen for screen, body in CAT["screens"].items()
+        if any(steps == [["tab_next", 1]] for steps in (body.get("exits") or {}).values()))
+    assert tab_next_pages == ["HUB_GAMEDAY", "HUB_WEEKLY"], tab_next_pages
+    assert CAT["screens"]["HUB_WEEKLY"]["exits"]["HUB_ROSTER"] == [["tab_next", 1]]
+    pilot, _ = _pilot(tmp_path, fixture_frame("hub_weekly_clean_ring"))
+    assert pilot.plan("HUB_WEEKLY", "HUB_OPTIONS") == [
+        ("HUB_WEEKLY", "HUB_GAMEDAY", [["tab_prev", 1]]),
+        ("HUB_GAMEDAY", "HUB_OPTIONS", [["tab_prev", 1]])]
+
+
+def test_goto_from_the_weekly_hub_presses_c_once_then_opens_the_list(tmp_path):
+    """Executed, not planned: C once, then the roster row's own Down + Space (A2 F1).
+
+    Red on the parent: the first press is `z` (a four-Z walk to a page the ring then cannot name).
+    """
+    frames = [fixture_frame("hub_weekly_clean_ring"), fixture_frame("hub_roster_adjust_row"),
+              fixture_frame("hub_roster_roster_row"), roster_words_frame()]
+    pilot, driver = _pilot(tmp_path, frames)
+    pilot.goto("ROSTER_LIST", timeout=30)
+    assert driver.presses == ["c", "down", "space"], driver.presses
+    assert pilot.screen == "ROSTER_LIST"
+
+
+def test_the_c_edge_is_refused_after_a_switch_before_any_press(tmp_path):
+    """The edge is the exact press M-1892 FINDING B measured double-registering after a switch.
+
+    So the pilot that made the switch refuses to plan it, exactly as it refuses the Z walk: no
+    route, and not one key sent. This is the guard on the new edge — on the parent it passed for
+    the other reason (the edge did not exist), so it is pinned here to prove the new route cannot
+    become a way around builder-44's refusal.
+    """
+    pilot, driver = _pilot(tmp_path, fixture_frame("user_team_actions"))
+    pilot.look()
+    pilot.confirm_on("USER_TEAM_ACTIONS", "SWITCH TO THIS CHARACTER")
+    assert pilot.plan("HUB_WEEKLY", "HUB_ROSTER") is None
+    presses_after_switch = list(driver.presses)
+    with pytest.raises(Forbidden):
+        pilot.goto("HUB_ROSTER", timeout=5)
+    assert driver.presses == presses_after_switch, "the refusal sends no key"
 
 
 def test_the_walk_into_the_roster_list_presses_down_then_space(tmp_path):

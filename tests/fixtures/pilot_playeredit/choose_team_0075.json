@@ -1,0 +1,762 @@
+{
+ "source": "data/pilot_runs/2026-11-17_2235_tier_t_verdict/steps/0075_CHOOSE_TEAM.json",
+ "note": "OCR: tier-t-verdict's live CHOOSE_TEAM look (M-1928 defect 3, builder-61 2026-11-18). One look before 0076_HUB_WEEKLY, the frame its Backspace exit lands on. No png: this entry is pinned on classification and its exit, and nothing reads the border on a team grid.",
+ "size": null,
+ "lines": [
+  "OFFLINE > NFL PRESEASON ROSIER > CHOOSE TEAM >",
+  "CUSTOMIZE",
+  "RAIDERS",
+  "RANDOM TEAM BACK",
+  "CAROLINA",
+  "PANTHERS",
+  "2025 Record: 8-9",
+  "owner O",
+  "J. HORN",
+  "D. BROWN",
+  "2026 NFL RANKING",
+  "Passing",
+  "Rushing",
+  "Blocking",
+  "Pass Rush",
+  "Coverage",
+  "Team Speed",
+  "MIKE 1 86",
+  "D. LLOYD",
+  "30th",
+  "19th",
+  "14th",
+  "5th",
+  "14th",
+  "19th",
+  "T. MCMILLAN",
+  "FRANCHISE INFO",
+  "Division",
+  "Status",
+  "Salary Cap",
+  "LG185WR",
+  "D. LEWIS",
+  "NFC South",
+  "Playoff Hopeful",
+  "952.1M",
+  "HIDDEN",
+  "2",
+  "I-FACTOR",
+  "0",
+  "SUPERSTAR",
+  "STAR",
+  "8",
+  "NORMAL"
+ ],
+ "words": [
+  {
+   "text": "OFFLINE",
+   "box": [
+    77,
+    40,
+    52,
+    15
+   ],
+   "line": 0
+  },
+  {
+   "text": ">",
+   "box": [
+    146,
+    40,
+    10,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "NFL",
+   "box": [
+    172,
+    40,
+    23,
+    15
+   ],
+   "line": 0
+  },
+  {
+   "text": "PRESEASON",
+   "box": [
+    199,
+    40,
+    72,
+    15
+   ],
+   "line": 0
+  },
+  {
+   "text": "ROSIER",
+   "box": [
+    276,
+    40,
+    50,
+    15
+   ],
+   "line": 0
+  },
+  {
+   "text": ">",
+   "box": [
+    344,
+    40,
+    10,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "CHOOSE",
+   "box": [
+    370,
+    40,
+    56,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    430,
+    40,
+    38,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": ">",
+   "box": [
+    486,
+    40,
+    10,
+    17
+   ],
+   "line": 0
+  },
+  {
+   "text": "CUSTOMIZE",
+   "box": [
+    512,
+    40,
+    76,
+    15
+   ],
+   "line": 1
+  },
+  {
+   "text": "RAIDERS",
+   "box": [
+    559,
+    865,
+    63,
+    9
+   ],
+   "line": 2
+  },
+  {
+   "text": "RANDOM",
+   "box": [
+    95,
+    1043,
+    55,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    155,
+    1043,
+    34,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "BACK",
+   "box": [
+    252,
+    1043,
+    32,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "CAROLINA",
+   "box": [
+    1034,
+    150,
+    75,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "PANTHERS",
+   "box": [
+    1036,
+    180,
+    275,
+    66
+   ],
+   "line": 5
+  },
+  {
+   "text": "2025",
+   "box": [
+    1552,
+    239,
+    36,
+    12
+   ],
+   "line": 6
+  },
+  {
+   "text": "Record:",
+   "box": [
+    1593,
+    239,
+    57,
+    12
+   ],
+   "line": 6
+  },
+  {
+   "text": "8-9",
+   "box": [
+    1660,
+    239,
+    26,
+    12
+   ],
+   "line": 6
+  },
+  {
+   "text": "owner",
+   "box": [
+    1062,
+    263,
+    50,
+    12
+   ],
+   "line": 7
+  },
+  {
+   "text": "O",
+   "box": [
+    1125,
+    257,
+    24,
+    24
+   ],
+   "line": 7
+  },
+  {
+   "text": "J.",
+   "box": [
+    1045,
+    505,
+    14,
+    24
+   ],
+   "line": 8
+  },
+  {
+   "text": "HORN",
+   "box": [
+    1064,
+    505,
+    55,
+    24
+   ],
+   "line": 8
+  },
+  {
+   "text": "D.",
+   "box": [
+    820,
+    505,
+    20,
+    24
+   ],
+   "line": 9
+  },
+  {
+   "text": "BROWN",
+   "box": [
+    845,
+    505,
+    77,
+    24
+   ],
+   "line": 9
+  },
+  {
+   "text": "2026",
+   "box": [
+    819,
+    592,
+    63,
+    12
+   ],
+   "line": 10
+  },
+  {
+   "text": "NFL",
+   "box": [
+    890,
+    592,
+    43,
+    12
+   ],
+   "line": 10
+  },
+  {
+   "text": "RANKING",
+   "box": [
+    941,
+    592,
+    103,
+    12
+   ],
+   "line": 10
+  },
+  {
+   "text": "Passing",
+   "box": [
+    820,
+    636,
+    88,
+    24
+   ],
+   "line": 11
+  },
+  {
+   "text": "Rushing",
+   "box": [
+    820,
+    682,
+    92,
+    24
+   ],
+   "line": 12
+  },
+  {
+   "text": "Blocking",
+   "box": [
+    820,
+    728,
+    95,
+    24
+   ],
+   "line": 13
+  },
+  {
+   "text": "Pass",
+   "box": [
+    820,
+    774,
+    53,
+    19
+   ],
+   "line": 14
+  },
+  {
+   "text": "Rush",
+   "box": [
+    882,
+    774,
+    56,
+    19
+   ],
+   "line": 14
+  },
+  {
+   "text": "Coverage",
+   "box": [
+    819,
+    820,
+    111,
+    24
+   ],
+   "line": 15
+  },
+  {
+   "text": "Team",
+   "box": [
+    819,
+    866,
+    64,
+    19
+   ],
+   "line": 16
+  },
+  {
+   "text": "Speed",
+   "box": [
+    892,
+    866,
+    71,
+    24
+   ],
+   "line": 16
+  },
+  {
+   "text": "MIKE",
+   "box": [
+    1247,
+    480,
+    30,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "1",
+   "box": [
+    1282,
+    477,
+    2,
+    20
+   ],
+   "line": 17
+  },
+  {
+   "text": "86",
+   "box": [
+    1290,
+    479,
+    18,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "D.",
+   "box": [
+    1251,
+    505,
+    19,
+    24
+   ],
+   "line": 18
+  },
+  {
+   "text": "LLOYD",
+   "box": [
+    1276,
+    505,
+    59,
+    24
+   ],
+   "line": 18
+  },
+  {
+   "text": "30th",
+   "box": [
+    1195,
+    636,
+    57,
+    19
+   ],
+   "line": 19
+  },
+  {
+   "text": "19th",
+   "box": [
+    1201,
+    682,
+    51,
+    19
+   ],
+   "line": 20
+  },
+  {
+   "text": "14th",
+   "box": [
+    1201,
+    728,
+    51,
+    19
+   ],
+   "line": 21
+  },
+  {
+   "text": "5th",
+   "box": [
+    1212,
+    774,
+    40,
+    19
+   ],
+   "line": 22
+  },
+  {
+   "text": "14th",
+   "box": [
+    1201,
+    820,
+    51,
+    19
+   ],
+   "line": 23
+  },
+  {
+   "text": "19th",
+   "box": [
+    1201,
+    866,
+    51,
+    19
+   ],
+   "line": 24
+  },
+  {
+   "text": "T.",
+   "box": [
+    1440,
+    505,
+    16,
+    24
+   ],
+   "line": 25
+  },
+  {
+   "text": "MCMILLAN",
+   "box": [
+    1461,
+    505,
+    106,
+    24
+   ],
+   "line": 25
+  },
+  {
+   "text": "FRANCHISE",
+   "box": [
+    1337,
+    592,
+    132,
+    12
+   ],
+   "line": 26
+  },
+  {
+   "text": "INFO",
+   "box": [
+    1477,
+    592,
+    53,
+    12
+   ],
+   "line": 26
+  },
+  {
+   "text": "Division",
+   "box": [
+    1337,
+    636,
+    88,
+    19
+   ],
+   "line": 27
+  },
+  {
+   "text": "Status",
+   "box": [
+    1336,
+    677,
+    74,
+    19
+   ],
+   "line": 28
+  },
+  {
+   "text": "Salary",
+   "box": [
+    1336,
+    718,
+    72,
+    24
+   ],
+   "line": 29
+  },
+  {
+   "text": "Cap",
+   "box": [
+    1415,
+    718,
+    45,
+    24
+   ],
+   "line": 29
+  },
+  {
+   "text": "LG185WR",
+   "box": [
+    1678,
+    477,
+    75,
+    20
+   ],
+   "line": 30
+  },
+  {
+   "text": "D.",
+   "box": [
+    1671,
+    505,
+    20,
+    24
+   ],
+   "line": 31
+  },
+  {
+   "text": "LEWIS",
+   "box": [
+    1696,
+    505,
+    63,
+    24
+   ],
+   "line": 31
+  },
+  {
+   "text": "NFC",
+   "box": [
+    1634,
+    637,
+    53,
+    18
+   ],
+   "line": 32
+  },
+  {
+   "text": "South",
+   "box": [
+    1695,
+    636,
+    74,
+    19
+   ],
+   "line": 32
+  },
+  {
+   "text": "Playoff",
+   "box": [
+    1570,
+    677,
+    90,
+    24
+   ],
+   "line": 33
+  },
+  {
+   "text": "Hopeful",
+   "box": [
+    1670,
+    677,
+    98,
+    24
+   ],
+   "line": 33
+  },
+  {
+   "text": "952.1M",
+   "box": [
+    1683,
+    716,
+    85,
+    23
+   ],
+   "line": 34
+  },
+  {
+   "text": "HIDDEN",
+   "box": [
+    1343,
+    841,
+    48,
+    16
+   ],
+   "line": 35
+  },
+  {
+   "text": "2",
+   "box": [
+    1361,
+    867,
+    12,
+    24
+   ],
+   "line": 36
+  },
+  {
+   "text": "I-FACTOR",
+   "box": [
+    1427,
+    841,
+    67,
+    16
+   ],
+   "line": 37
+  },
+  {
+   "text": "0",
+   "box": [
+    1455,
+    867,
+    12,
+    24
+   ],
+   "line": 38
+  },
+  {
+   "text": "SUPERSTAR",
+   "box": [
+    1516,
+    841,
+    77,
+    16
+   ],
+   "line": 39
+  },
+  {
+   "text": "STAR",
+   "box": [
+    1632,
+    841,
+    33,
+    16
+   ],
+   "line": 40
+  },
+  {
+   "text": "8",
+   "box": [
+    1643,
+    867,
+    12,
+    24
+   ],
+   "line": 41
+  },
+  {
+   "text": "NORMAL",
+   "box": [
+    1716,
+    841,
+    55,
+    16
+   ],
+   "line": 42
+  }
+ ]
+}

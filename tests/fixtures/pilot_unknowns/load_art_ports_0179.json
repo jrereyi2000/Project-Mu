@@ -1,0 +1,41 @@
+{
+ "source": "data/pilot_runs/2026-11-17_2235_tier_t_verdict/steps/0179_UNKNOWN.json",
+ "note": "OCR: the load art drawn while the player card re-opens out of DONE EDITING (tier-t-verdict, step 0179, between 0178_PLAYER_EDIT_EXIT and 0180_PLAYER_CARD). The roundel split into FAS PORTS, so the SPORTS/MADDEN wildcards missed it (builder-61, 2026-11-18). The same reading in two historical looks: 2026-11-12_234514_boot-game/0040 and 2026-11-13_audit-cp_L3_kickoff/0010.",
+ "size": null,
+ "lines": [
+  "FAS PORTS",
+  "\u00abo\u00bb"
+ ],
+ "words": [
+  {
+   "text": "FAS",
+   "box": [
+    54,
+    66,
+    63,
+    24
+   ],
+   "line": 0
+  },
+  {
+   "text": "PORTS",
+   "box": [
+    119,
+    72,
+    85,
+    26
+   ],
+   "line": 0
+  },
+  {
+   "text": "\u00abo\u00bb",
+   "box": [
+    99,
+    988,
+    101,
+    44
+   ],
+   "line": 1
+  }
+ ]
+}

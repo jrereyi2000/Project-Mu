@@ -858,7 +858,7 @@
       }
     },
     "CHOOSE_TEAM": {
-      "note": "Spike P-a look1: the in-franchise create-new-character team choice (OFFLINE > NFL PRESEASON ROSTER > CHOOSE TEAM > CUSTOMIZE). E = Random Team. Nothing is ever chosen here; Back's target wasn't seen.",
+      "note": "Spike P-a look1: the in-franchise create-new-character team choice (OFFLINE > NFL PRESEASON ROSTER > CHOOSE TEAM > CUSTOMIZE). E = Random Team. Nothing is ever chosen here, and no Space is ever allowed on it (`forbidden_confirm`, so no policy can pick a team): its own footer row is `RANDOM TEAM BACK`, so leaving needs no confirm. **Back's target was unseen until 2026-11-17** and the entry had `exits: {}`, so a `walk`/`highlight` that overshot off the bottom of `USER_TEAMS` and landed here was a dead end (tier-t-verdict, M-1928 defect 3). The measured exit is now catalogued from that run's own frames: `data/pilot_runs/2026-11-17_2235_tier_t_verdict/steps/0074_CHOOSE_TEAM.json` and `0075_CHOOSE_TEAM.json` (the screen, before and after a key inside the grid) and `0076_HUB_WEEKLY.json` right after it, so one Backspace leaves the create-character flow for the hub — the flow it was opened from, not the `USER_TEAMS` list the overshoot started on (an audit expected `USER_TEAMS`/`HUB_OPTIONS`; the saved frames say the hub, and `goto` re-plans on whatever the press actually lands on, so the edge is a way out, never a route into this screen — nothing exits to `CHOOSE_TEAM`, so a plan can never choose one).",
       "all": [
         "CHOOSE TEAM"
       ],
@@ -874,7 +874,14 @@
       "forbidden_keys": [
         "e"
       ],
-      "exits": {}
+      "exits": {
+        "HUB_WEEKLY": [
+          [
+            "back",
+            1
+          ]
+        ]
+      }
     },
     "PLAYER_EDIT_EXIT": {
       "note": "The dialog Backspace raises on Madden's EDIT PLAYER screen (MEASURED 2026-11-17, builder-39, on tier-t-live-3's own frames `data/facescan/cohorts/buf_12/in_game/_nav/0026.png` / `0027.png`): `DONE EDITING / Would you like to save your changes?` with three rows, SAVE CHANGES, DISCARD CHANGES and CONTINUE EDITING. **SAVE CHANGES is highlighted on arrival** (`0026`, read through screens.border_highlight with the dialog's own PNGs), so one Space there writes the edit into the save file. Two frames with the SAME OCR text (`0026`, `0027`) differ only in which row carries the light fill, which is why the guard is a pixel border read and not a word: the route moves to DISCARD CHANGES, reads the border back, and only then presses (navigate.Pilot.discard_changes; an unreadable selection is a stop, never a guess). SAVE CHANGES is not in confirm_ok, so no policy can press it; CONTINUE EDITING is (it only closes the dialog and keeps editing) and is never the arrival default. Windows OCR reads the third row as `CONTINUE`, so the catalog label carries that alias.",
@@ -1663,7 +1670,7 @@
       }
     },
     "HUB_WEEKLY": {
-      "note": "Spike b1, d1: the WEEKLY HUB tab (2026. WEEK 1 / VS BEARS). Its cards (roster decisions included) are optional content, never selected (JR, 2026-10-30); Space on one opens ROSTER_DECISION_PROMPT, so Space is never pressed here. Q = HOLD TO DELEGATE (forbidden until delegation is a deliberate policy). The hub doesn't show the save name. Anchored on the whole tab row 2026-11-10 (P2-01): the highlighted WEEKLY HUB tab reads as nothing in OCR (step 0045 of 2026-11-10_015210_sim-season), so requiring it flipped the loaded hub to UNKNOWN. 2026-11-16 (M-1790, M-1801): the tab-row word must not depend on which tab is highlighted either. With the WEEKLY HUB tab highlighted, Windows OCR reads MANAGE ROSTER as just ROSTER (data/pilot_runs/2026-11-16_140206_quit/steps/0001_UNKNOWN.png: 'GAMEDAY / WEEK / VS LIONS (1-2-0) / ... / ROSTER / COACH CENTRAL / LEAGUE / OPTIONS'), so the old `MANAGE ROSTER` anchor could not match and a loaded hub read UNKNOWN -- quit then spent three runs of 21 looks on a screen it could not classify. The anchor is now the wildcard `*ROSTER*`, which matches ROSTER, MANAGE ROSTER, and the glued MANAGEROSTER the tab row also OCRs, and nothing else: replayed over all 8,870 saved looks in data/pilot_runs it changes exactly the 63 unreadable hub frames to HUB_WEEKLY and no other frame. 2026-11-17 (builder-39, M-1865's leftover): the tab row also OCRs MANAGE ROSTER as **MANAGE ROSIER** (`data/pilot_runs/2026-11-10_024158_sim-season/steps/0115_UNKNOWN.json`, the one saved look in the corpus that reads it, over a hub under the sim overlay), which `*ROSTER*` cannot match. The anchor is therefore `*ROS*ER*`: it accepts ROSTER, MANAGE ROSTER, MANAGEROSTER and ROSIER, and still demands the literal ROS and a final ER, so PROSPECTS, CROSS and a bare ROS are not enough. Replayed over all 8,332 saved looks in data/pilot_runs it changes exactly that one frame (UNKNOWN to HUB_WEEKLY) and no other frame. 2026-11-17 (builder-42, M-1878's two measured gaps): the tab-row anchor is shared by **every** hub page, so the hub was also claiming two pages it is not — the COACH CENTRAL page (its own rail MY STAFF / STAFF PROGRESS / WEEKLY ABILITIES LOADOUT) and the LEAGUE page (NFL STANDINGS / LEAGUE TRANSACTIONS / LEAGUE HISTORY) on the weeks their tab row also reads a word in this `any` list. Those page words are now in `none`, so the page falls to HUB_OTHER, which is the catalog's name for a hub tab with no name of its own. Replayed over all 9,081 saved looks in data/pilot_runs it changes exactly 11 frames, all HUB_WEEKLY to HUB_OTHER (9 COACH CENTRAL, 2 LEAGUE, and none of them becomes UNKNOWN), and no other frame.",
+      "note": "Spike b1, d1: the WEEKLY HUB tab (2026. WEEK 1 / VS BEARS). Its cards (roster decisions included) are optional content, never selected (JR, 2026-10-30); Space on one opens ROSTER_DECISION_PROMPT, so Space is never pressed here. Q = HOLD TO DELEGATE (forbidden until delegation is a deliberate policy). The hub doesn't show the save name. Anchored on the whole tab row 2026-11-10 (P2-01): the highlighted WEEKLY HUB tab reads as nothing in OCR (step 0045 of 2026-11-10_015210_sim-season), so requiring it flipped the loaded hub to UNKNOWN. 2026-11-16 (M-1790, M-1801): the tab-row word must not depend on which tab is highlighted either. With the WEEKLY HUB tab highlighted, Windows OCR reads MANAGE ROSTER as just ROSTER (data/pilot_runs/2026-11-16_140206_quit/steps/0001_UNKNOWN.png: 'GAMEDAY / WEEK / VS LIONS (1-2-0) / ... / ROSTER / COACH CENTRAL / LEAGUE / OPTIONS'), so the old `MANAGE ROSTER` anchor could not match and a loaded hub read UNKNOWN -- quit then spent three runs of 21 looks on a screen it could not classify. The anchor is now the wildcard `*ROSTER*`, which matches ROSTER, MANAGE ROSTER, and the glued MANAGEROSTER the tab row also OCRs, and nothing else: replayed over all 8,870 saved looks in data/pilot_runs it changes exactly the 63 unreadable hub frames to HUB_WEEKLY and no other frame. 2026-11-17 (builder-39, M-1865's leftover): the tab row also OCRs MANAGE ROSTER as **MANAGE ROSIER** (`data/pilot_runs/2026-11-10_024158_sim-season/steps/0115_UNKNOWN.json`, the one saved look in the corpus that reads it, over a hub under the sim overlay), which `*ROSTER*` cannot match. The anchor is therefore `*ROS*ER*`: it accepts ROSTER, MANAGE ROSTER, MANAGEROSTER and ROSIER, and still demands the literal ROS and a final ER, so PROSPECTS, CROSS and a bare ROS are not enough. Replayed over all 8,332 saved looks in data/pilot_runs it changes exactly that one frame (UNKNOWN to HUB_WEEKLY) and no other frame. 2026-11-17 (builder-42, M-1878's two measured gaps): the tab-row anchor is shared by **every** hub page, so the hub was also claiming two pages it is not — the COACH CENTRAL page (its own rail MY STAFF / STAFF PROGRESS / WEEKLY ABILITIES LOADOUT) and the LEAGUE page (NFL STANDINGS / LEAGUE TRANSACTIONS / LEAGUE HISTORY) on the weeks their tab row also reads a word in this `any` list. Those page words are now in `none`, so the page falls to HUB_OTHER, which is the catalog's name for a hub tab with no name of its own. Replayed over all 9,081 saved looks in data/pilot_runs it changes exactly 11 frames, all HUB_WEEKLY to HUB_OTHER (9 COACH CENTRAL, 2 LEAGUE, and none of them becomes UNKNOWN), and no other frame. 2026-11-17 (builder-61, tier-t-verdict's fresh load): the page's only tab edge was `tab_prev` (Z), so `HUB_ROSTER` could only be planned as four Z hops, two of them through pages that share one name (`HUB_OTHER` = COACH CENTRAL and LEAGUE) — `goto`'s settle waits out its own budget on the hop that changes nothing, which is why the page was reachable only intermittently. One `C` from this page lands on MANAGE ROSTER on a clean ring (`data/pilot_runs/2026-11-17_2235_tier_t_verdict/steps/0148_HUB_WEEKLY.json` → `0149_HUB_ROSTER.json`, `proof/08_hub_roster_c_ring.png`), so that edge is catalogued as `tab_next` → `HUB_ROSTER`, one verified press and one look. It is the very press M-1892 FINDING B measured double-registering after a live `SWITCH TO THIS CHARACTER`, so `Pilot.tab_refusal` gates it exactly as it gates every other route to that page: a pilot that made the switch itself refuses to plan `HUB_ROSTER`/`ROSTER_LIST`/`INJURY_LIST` and sends no key. Diagram: C is one tab here and is not the general walk (Z stays the walk the other pages plan).",
       "all": [
         "*ROS*ER*"
       ],
@@ -1722,6 +1729,12 @@
         "HUB_GAMEDAY": [
           [
             "tab_prev",
+            1
+          ]
+        ],
+        "HUB_ROSTER": [
+          [
+            "tab_next",
             1
           ]
         ],
@@ -2207,11 +2220,12 @@
       ]
     },
     "MADDEN_LOAD_ART": {
-      "note": "The MADDEN 27 / EA SPORTS load art with no prompt and no menu: the screen a franchise or mode load draws while it streams the next shot (`data/pilot_runs/2026-11-10_014233_sim-season/steps/0003_UNKNOWN.png` … `0023_UNKNOWN.png` — 21 `SPORTS`-only looks, 73 s, then the run stopped Unknown; 130 saved looks in the corpus). It is deliberately NOT a catalog entry: a live field frame also carries an `EASPORTS` watermark, and a load frame that reads like the title is exactly what `TITLE_SCREEN`'s `none` list and `confirm_needs` were written to keep a key off. When it stays on screen the load hung, and the stop now says so.",
+      "note": "The MADDEN 27 / EA SPORTS load art with no prompt and no menu: the screen a franchise or mode load draws while it streams the next shot (`data/pilot_runs/2026-11-10_014233_sim-season/steps/0003_UNKNOWN.png` … `0023_UNKNOWN.png` — 21 `SPORTS`-only looks, 73 s, then the run stopped Unknown; 130 saved looks in the corpus). It is deliberately NOT a catalog entry: a live field frame also carries an `EASPORTS` watermark, and a load frame that reads like the title is exactly what `TITLE_SCREEN`'s `none` list and `confirm_needs` were written to keep a key off. When it stays on screen the load hung, and the stop now says so. **2026-11-17 (builder-61):** the same art is drawn for a second or two when the player card re-opens out of `DONE EDITING`, and on that frame Windows OCR split the roundel into two words — `FAS PORTS` with a lone `«o»` glyph (`data/pilot_runs/2026-11-17_2235_tier_t_verdict/steps/0179_UNKNOWN.png`, the one saved look between `0178_PLAYER_EDIT_EXIT` and `0180_PLAYER_CARD`). A standalone `PORTS` token is that reading and only that reading (every other saved look reads `SPORTS`/`EASPORTS`/`FAS` glued into one word), so it joins the entry's `any` list; replayed over the corpus it names exactly that one frame, which stays UNKNOWN and takes no key. It is a transient frame, not a card variant.",
       "reason": "the MADDEN/EA SPORTS load art with no prompt; it is a load, not a menu — if it stays on screen the load hung",
       "any": [
         "*SPORTS*",
-        "*MADDEN*"
+        "*MADDEN*",
+        "PORTS"
       ],
       "none": [
         "PRESS ANY BUTTON",

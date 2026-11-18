@@ -404,6 +404,75 @@ def test_the_route_from_the_user_list_back_is_backspace_not_a_switch():
     assert CAT["screens"]["PLAYER_EDIT_APPEARANCE"]["exits"] == {"PLAYER_EDIT_EXIT": [["back", 1]]}
 
 
+# --------------------------------------- the create-character grid an overshoot can open
+def test_the_team_grid_has_a_way_out_again(tmp_path):
+    """M-1928 defect 3: one Down past USER_TEAMS' last row opens CHOOSE_TEAM, which had no exit.
+
+    The exit is catalogued from tier-t-verdict's own frames — `0075_CHOOSE_TEAM` is the grid and
+    `0076_HUB_WEEKLY` is the very next saved look — so one Backspace leaves the create-character
+    flow for the hub. (An audit expected `USER_TEAMS`/`HUB_OPTIONS`; the frames say the hub. It
+    does not matter for safety: nothing exits *into* this screen, so the edge is only ever a way
+    out, and `goto` re-plans on whatever the press actually lands on.)
+
+    Red on the parent: `exits` is `{}`, so `plan` answered None and `goto` stopped with no key.
+    """
+    assert classify(fixture_frame("choose_team_0075"), CAT) == "CHOOSE_TEAM"
+    assert CAT["screens"]["CHOOSE_TEAM"]["exits"] == {"HUB_WEEKLY": [["back", 1]]}
+    assert not [screen for screen, body in CAT["screens"].items()
+                if "CHOOSE_TEAM" in (body.get("exits") or {})], "no route plans into the grid"
+    pilot, driver = _pilot(tmp_path, [fixture_frame("choose_team_0075"),
+                                      fixture_frame("hub_weekly_clean_ring")])
+    pilot.goto("HUB_WEEKLY", timeout=30)
+    assert driver.presses == ["backspace"], driver.presses
+    assert pilot.screen == "HUB_WEEKLY"
+
+
+def test_nothing_on_the_team_grid_can_pick_a_team(tmp_path):
+    """Leaving is Backspace; choosing is the one thing this screen must never do.
+
+    `confirm_ok` is empty and `forbidden_confirm` is set, so no policy can lift a Space, and E
+    (Random Team) stays forbidden. This is the guard that must keep passing: the new exit beside
+    it may not turn into a way to pick a team (it passed on the parent too — builder-39's rule is
+    unchanged; only the exit is new).
+    """
+    spec = CAT["screens"]["CHOOSE_TEAM"]
+    assert spec["confirm_ok"] == [] and spec["forbidden_confirm"] is True
+    assert spec["forbidden_keys"] == ["e"]
+    pilot, driver = _pilot(tmp_path, fixture_frame("choose_team_0075"))
+    pilot.look()
+    for label in ("RANDOM TEAM", "BACK", "CUSTOMIZE", "PANTHERS"):
+        with pytest.raises(Forbidden):
+            pilot.confirm_on("CHOOSE_TEAM", label)
+    assert driver.keys == [], driver.keys
+
+
+def test_the_card_that_stopped_on_its_rail_is_a_real_card_not_a_transient_frame():
+    """M-1954 §5's follow-up, answered on the frame itself: step `0158` IS a player card.
+
+    The saved look is `PLAYER_CARD` on its OVERVIEW tab (rail GOALS … EDIT PLAYER, PLAYER PROFILE,
+    CORE ATTRIBUTES), so no anchor is added and none is missing — the class was right all along.
+    What failed was the walk: the card opens with its rail's **GOALS** row selected, and
+    `border_highlight` on the frame's own pixels reads GOALS, so the route's `EDIT PLAYER` is
+    never credited and the guard refuses. The frame is pinned here so a future anchor change that
+    loses the card would fail this test (builder-61, 2026-11-18).
+    """
+    frame = fixture_frame("player_card_goals_selected_0158")
+    assert classify(frame, CAT) == "PLAYER_CARD"
+    assert frame.has("GOALS") and frame.has("EDIT PLAYER") and frame.has("PLAYER PROFILE")
+    assert border_highlight(frame, CAT["screens"]["PLAYER_CARD"]["options"],
+                            aliases=CAT["screens"]["PLAYER_CARD"].get("aliases")) == "GOALS"
+
+
+def test_the_stopped_card_presses_nothing(tmp_path):
+    """And the guard's answer is the right one: no Space on a card whose rail it cannot verify."""
+    pilot, driver = _pilot(tmp_path, fixture_frame("player_card_goals_selected_0158"))
+    pilot.look()
+    with pytest.raises(Stuck) as stop:
+        pilot.confirm_on("PLAYER_CARD", "EDIT PLAYER")
+    assert "GOALS" in str(stop.value)
+    assert driver.keys == [], driver.keys
+
+
 # --------------------------------------------------- the two OCR anchors left by M-1865
 def test_a_hub_whose_tab_row_reads_manage_rosier_is_a_hub():
     """`2026-11-10_024158_sim-season/steps/0115`: the tab row OCR'd MANAGE ROSIER, so the hub's

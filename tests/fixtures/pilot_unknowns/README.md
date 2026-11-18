@@ -26,5 +26,6 @@ pixel dimensions.
 | `stadium_card_0027` | `2026-11-12_234514_boot-game/steps/0027_UNKNOWN.png` | The opening-graphics stadium card. Signature `OPENING_GRAPHICS` — UNKNOWN on purpose (D29 Q2). |
 | `desktop_0005` | `2026-11-10_165906_quit/steps/0005_UNKNOWN.png` | Another window's text (`NEXT BOARD TASK`), captured while Madden was not the window read. Signature `DESKTOP_WINDOW`. |
 | `menu_fragment_0005` | `2026-11-10_175542_quit/steps/0005_UNKNOWN.png` | A menu frame whose only readable word is its own `BACK` footer. Signature `MENU_FRAGMENT`. |
+| `load_art_ports_0179` | `2026-11-17_2235_tier_t_verdict/steps/0179_UNKNOWN.png` | The load art drawn while the player card re-opens out of `DONE EDITING`, on the frame whose OCR split the roundel into `FAS PORTS` (builder-61, 2026-11-18). Signature `MADDEN_LOAD_ART` through its standalone `PORTS` reading; stays UNKNOWN. |
 
 `BLANK_FRAME` needs no fixture: the tests build a frame with no words and no lines.

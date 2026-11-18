@@ -154,6 +154,7 @@ def test_a_stepped_session_on_the_title_is_told_to_press_its_prompt():
 # ------------------------------------------------------- the known-unknowns (the signatures)
 KNOWN_UNKNOWNS = [
     ("load_art_0011", "MADDEN_LOAD_ART"),
+    ("load_art_ports_0179", "MADDEN_LOAD_ART"),
     ("sim_advancing_0023", "SIM_ADVANCING"),
     ("news_load_0008", "NEWS_LOAD"),
     ("launcher_0001", "LAUNCHER_CONSOLE"),
@@ -201,6 +202,54 @@ def test_a_known_unknown_can_never_authorise_a_key():
     names = set(CAT["unknowns"])
     for lines in ([], ["SPORTS"], ["BACK"], ["NEWS CENTER", "BREAKING NEWS"]):
         assert classify(words_frame(lines), CAT) not in names
+
+
+def test_the_split_roundel_is_the_same_load_art():
+    """builder-61, 2026-11-18: `FAS PORTS` is the EASPORTS roundel read as two words.
+
+    The card that re-opens out of `DONE EDITING` draws the MADDEN 27 load art for a frame or two;
+    on tier-t-verdict's step 0179 Windows OCR split the logo (`FAS PORTS` plus a lone glyph), so
+    the `*SPORTS*`/`*MADDEN*` readings missed it and the frame stayed unnamed. A standalone `PORTS`
+    token is that reading and only that reading — every other saved look reads `SPORTS` or
+    `EASPORTS` as one word.
+
+    Red on the parent: UNKNOWN with no signature.
+    """
+    frame = fixture_frame("load_art_ports_0179")
+    assert [word["text"] for word in frame.words] == ["FAS", "PORTS", "«o»"]
+    assert classify(frame, CAT) == UNKNOWN
+    name, entry = unknown_signature(frame, CAT)
+    assert name == "MADDEN_LOAD_ART"
+    assert entry["reason"] == CAT["unknowns"]["MADDEN_LOAD_ART"]["reason"]
+
+
+@pytest.mark.skipif(not CORPUS.is_dir(), reason="data/pilot_runs is git-ignored and absent")
+def test_the_ports_reading_names_exactly_three_saved_frames():
+    """The corpus count for the reading: this batch's card-reload frame plus two older loads.
+
+    A `PORTS` token is not a licence to name a menu. Four saved looks carry the word: the three
+    load-art frames gain the name, and the fourth is a live play-call screen (`POWER WING / PORTS
+    & CONCEPT` over `COACH SUGGESTIONS`) — already classified, so the registry is never asked, and
+    the entry's own `none` list (`COACH SUGGESTIONS`, `PLAYSHEETS`, `1ST`) would refuse it anyway.
+    """
+    import glob
+    carriers, named = [], []
+    for path in sorted(glob.glob(str(CORPUS / "*" / "steps" / "*.json"))):
+        doc = json.loads(Path(path).read_text())
+        if not any((word.get("text") or "").strip().upper() == "PORTS"
+                   for word in doc.get("words") or []):
+            continue
+        frame = Frame(doc.get("png"), doc.get("words") or [], doc.get("lines") or [],
+                      doc.get("size"))
+        carriers.append(path.split("/pilot_runs/")[1])
+        if classify(frame, CAT) == UNKNOWN:
+            named.append((path.split("/pilot_runs/")[1], unknown_signature(frame, CAT)[0]))
+    assert len(carriers) == 4, carriers
+    assert len(named) == 3, named
+    assert all(name == "MADDEN_LOAD_ART" for _, name in named), named
+    play_call = Frame(None, [{"text": "PORTS"}, {"text": "COACH SUGGESTIONS"},
+                             {"text": "PLAYSHEETS"}])
+    assert unknown_signature(play_call, CAT)[0] != "MADDEN_LOAD_ART"
 
 
 # ------------------------------------------------------------- the stop a run actually writes
