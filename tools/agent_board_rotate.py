@@ -7,7 +7,8 @@ docs/agent_board_archive/ (git-ignored, like the board) and keep their M- number
 - the last --keep-last messages (default 40), by position in the file, not by timestamp;
 - every CLAIM its owner hasn't released: no later message from the same label with RELEASE in its Kind that cites it,
   and no later SIGN-OFF from that label, and no SIGN-OFF in the claim's own Kind (a message that signs off holds
-  nothing, M-0862);
+  nothing, M-0862) — unless an orchestrator's RELEASE cites it and the claim is stale (older than
+  STALE_CLAIM_HOURS, its label silent since, no SIGN-OFF), which is how a dead session's claim is cleared;
 - every HANDOFF (or its older spelling HANDOVER) or QUESTION no later message from another label cites;
 - anything named with --keep.
 
@@ -26,7 +27,7 @@ import os
 import re
 import sys
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 BOARD = "/home/jrereyi/Project-Mu/AGENT_CONVERSATION.md"
 ARCHIVE_DIR = "/home/jrereyi/Project-Mu/docs/agent_board_archive"
@@ -50,6 +51,10 @@ RANGE_RE = re.compile(r"M-(\d{4})\s*(?:…|\.\.\.?|–|—|-|to)\s*M-(\d{4})")
 # One home for the board's older spellings of a kind: parse_kinds normalises them, so every reader of a Kind (this
 # tool's open-item rules and the sign-off hint) sees the same token.
 KIND_ALIASES = {"HANDOVER": "HANDOFF"}
+# The orchestrator's label, "deepseek-v4.1-flash (orchestrator-4)". It may record the release of a claim whose owner
+# is gone; STALE_CLAIM_HOURS is how long the owner must have been silent for that to be allowed (JR, 2026-11-17).
+ORCHESTRATOR_RE = re.compile(r"\(orchestrator-\d+\)")
+STALE_CLAIM_HOURS = 24
 
 
 @dataclass
@@ -113,12 +118,48 @@ def split_board(text):
     return header, msgs
 
 
-def open_items(msgs):
+def message_time(m):
+    """The message's own stamp as a naive local datetime, or None when it has none readable.
+
+    The board carries a few unreadable stamps (`2026-11-11 08:0?`, the literal `${NOW}` of an unexpanded heredoc).
+    An unreadable stamp is never evidence of staleness, so every caller that asks "is this old?" keeps the claim.
+    """
+    stamp = header_fields(m.text)[1]
+    try:
+        return datetime.strptime(stamp[:16], "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+
+
+def released_by_orchestrator(m, later, now):
+    """True when an orchestrator's RELEASE cites this CLAIM and the claim is stale (JR, 2026-11-17).
+
+    The board header's rule is "only the owner or the orchestrator releases a claim", but open_items honoured only
+    the owner — a later message from the claim's *own* label. So an orchestrator recording the death of
+    `builder-9`'s or `p2-tuning`'s claim changed nothing, and those claims stayed for ever: the floor of ~84 open
+    messages that stopped every rotation from shrinking the file (M-1828 recorded four such releases and none of
+    them took effect; M-1848 and M-1911 counted the cost).
+
+    Staleness is what makes it safe, and every part of it is required: the claim is older than
+    STALE_CLAIM_HOURS, its own label has posted nothing after it, and no SIGN-OFF from that label (the ordinary
+    rule already releases that case, so it never reaches here). A live session's claim cannot be dropped by
+    another session's notice, and an unreadable stamp proves nothing, so the claim stays.
+    """
+    if not any(ORCHESTRATOR_RE.search(n.label) and "RELEASE" in n.kinds and m.num in n.refs for n in later):
+        return False
+    if any(n.label == m.label for n in later):
+        return False
+    born = message_time(m)
+    return born is not None and now - born >= timedelta(hours=STALE_CLAIM_HOURS)
+
+
+def open_items(msgs, now=None):
     """{index: reason} for CLAIMs, HANDOFFs and QUESTIONs that still look open.
 
     Kinds are read from parse_kinds, so HANDOVER has already been normalised to HANDOFF and this is the only place
     the open-item rules live.
     """
+    now = now or datetime.now()
     reasons = {}
     for i, m in enumerate(msgs):
         later = msgs[i + 1 :]
@@ -131,6 +172,8 @@ def open_items(msgs):
                 n.label == m.label and ("SIGN-OFF" in n.kinds or ("RELEASE" in n.kinds and m.num in n.refs))
                 for n in later
             )
+            if not released:
+                released = released_by_orchestrator(m, later, now)
             if not released:
                 reasons[i] = f"CLAIM by {m.label}, not released"
         if "HANDOFF" in m.kinds or "QUESTION" in m.kinds:

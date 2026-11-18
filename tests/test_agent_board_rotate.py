@@ -1,5 +1,7 @@
 """tools/agent_board_rotate.py: what stays on the board, and that no message is lost."""
 
+from datetime import datetime, timedelta
+
 from tools import agent_board_rotate as rot
 
 HEADER = "# Agent Conversation\n\nrules\n\n---\n\n"
@@ -174,3 +176,68 @@ def test_a_reference_after_a_multi_kind_header_stays_out_of_the_kinds():
     # "**Kind:** NOTICE · CLAIM · **Re:** M-0001 (CLAIM)" must not read the Re: text or its "(CLAIM)" as kinds.
     _head, msgs = rot.split_board(board(msg(1, "a (x)", "NOTICE / RELEASE · **Re:** M-0000 (CLAIM)")))
     assert (msgs[0].kind, msgs[0].kinds, msgs[0].refs) == ("NOTICE / RELEASE", ("NOTICE", "RELEASE"), {"M-0000"})
+
+
+def stamped(num, sender, kind, stamp, body="", to="all"):
+    return f"## M-{num:04d} · {stamp} · from: {sender} · to: {to}\n**Kind:** {kind} · **Re:** —\n{body}\n\n"
+
+
+def hours_ago(hours):
+    return (datetime.now() - timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M EST")
+
+
+def test_an_orchestrators_release_drops_a_stale_claim(tmp_path):
+    # JR, 2026-11-17: the header says "only the owner or the orchestrator releases a claim", but only the owner's
+    # release was honoured, so a dead session's claim stayed on the board for ever (the ~84-message floor).
+    text = board(
+        stamped(1, "deepseek-v4.1-flash (builder-9)", "CLAIM", hours_ago(30), "files: f.py"),
+        stamped(2, "deepseek-v4.1-flash (orchestrator-4)", "RELEASE", hours_ago(1),
+                "M-0001 released: that session died in the restart, nothing is held."),
+        stamped(3, "x (y)", "NOTICE", hours_ago(0.5)),
+    )
+    live, archived = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0003"]
+    assert nums(archived) == ["M-0001", "M-0002"]
+
+
+def test_an_orchestrators_release_keeps_a_claim_its_owner_still_works_from(tmp_path):
+    text = board(
+        stamped(1, "deepseek-v4.1-flash (builder-9)", "CLAIM", hours_ago(30), "files: f.py"),
+        stamped(2, "deepseek-v4.1-flash (builder-9)", "NOTICE", hours_ago(2), "still on it"),
+        stamped(3, "deepseek-v4.1-flash (orchestrator-4)", "RELEASE", hours_ago(1), "released M-0001"),
+        stamped(4, "x (y)", "NOTICE", hours_ago(0.5)),
+    )
+    live, _ = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0001", "M-0004"]
+
+
+def test_an_orchestrators_release_keeps_a_claim_younger_than_the_stale_window(tmp_path):
+    text = board(
+        stamped(1, "deepseek-v4.1-flash (builder-9)", "CLAIM", hours_ago(2), "files: f.py"),
+        stamped(2, "deepseek-v4.1-flash (orchestrator-4)", "RELEASE", hours_ago(1), "released M-0001"),
+        stamped(3, "x (y)", "NOTICE", hours_ago(0.5)),
+    )
+    live, _ = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0001", "M-0003"]
+
+
+def test_only_an_orchestrator_can_release_another_labels_claim(tmp_path):
+    # A builder releasing a claim it did not take must not clear it, however old the claim is.
+    text = board(
+        stamped(1, "deepseek-v4.1-flash (builder-9)", "CLAIM", hours_ago(30), "files: f.py"),
+        stamped(2, "deepseek-v4.1-flash (builder-3)", "RELEASE", hours_ago(1), "released M-0001"),
+        stamped(3, "x (y)", "NOTICE", hours_ago(0.5)),
+    )
+    live, _ = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0001", "M-0003"]
+
+
+def test_an_unreadable_stamp_proves_no_staleness(tmp_path):
+    # The board has "${NOW}" (an unexpanded heredoc) and "2026-11-11 08:0?" stamps; neither is evidence of age.
+    text = board(
+        stamped(1, "deepseek-v4.1-flash (builder-9)", "CLAIM", "${NOW}", "files: f.py"),
+        stamped(2, "deepseek-v4.1-flash (orchestrator-4)", "RELEASE", hours_ago(1), "released M-0001"),
+        stamped(3, "x (y)", "NOTICE", hours_ago(0.5)),
+    )
+    live, _ = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0001", "M-0003"]
