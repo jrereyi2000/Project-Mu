@@ -62,6 +62,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -88,7 +89,8 @@ _PYTHON_EXE = re.compile(r"python(?:\d+(?:\.\d+)*)?(?:\.exe)?", re.I)
 
 # Every screen a loaded franchise can open on. A live event takes the focus on load: at the Free
 # agency frenzy Madden opens the LIVE EVENT tab, not GAMEDAY (2026-11-10).
-HUBS = ("HUB_WEEKLY", "HUB_GAMEDAY", "HUB_OTHER", "HUB_OPTIONS", "HUB_WEEKLY_DRAFT_CARD", "HUB_BYE",
+HUBS = ("HUB_WEEKLY", "HUB_GAMEDAY", "HUB_OTHER", "HUB_OPTIONS", "HUB_ROSTER", "HUB_WEEKLY_DRAFT_CARD",
+        "HUB_BYE",
         "LIVE_EVENT_FRENZY",
         "LIVE_EVENT_FRENZY_MODAL", "FREE_AGENCY_ENDED", "DRAFT_HUB", "DRAFT_LAUNCH")
 # What a launch may land on. The main menu's Franchise panel reads as FRANCHISE_LANDING, and a
@@ -139,6 +141,10 @@ LAUNCH_STALL_MIN = 30              # a stall under this could cut a genuine pack
 # file/mtime/window-title sample — and stops once that has not changed for `--load-stall` seconds.
 LOAD_STALL = 120                   # seconds a stationary pre-menu frame may sit before the hand-back
 LOAD_STALL_MIN = 60                # the measured healthy load is ~25 s; a shorter cap is a guess
+# How long `_start_madden` waits for the launch callable itself before it hands the launch to the
+# window wait (audit A1 HIGH-1). A runner that has not returned by then is a launch still in
+# progress — `cmd.exe /c start` on a blocked MMC is exactly that — and the caps above judge it.
+LAUNCH_SETTLE = 0.25               # seconds to wait for an immediate launch failure to surface
 MODDATA_DIR_ENV = "MU_MODDATA_DIR"  # overrides the ModData root (the manager's per-pack folder)
 MODDATA_SUBPATH = ("Program Files", "EA Games", "Madden NFL 27", "ModData")   # under /mnt/c
 STALL_SCAN_MAX = 5000              # file entries recorded per sample; a pack switch writes thousands
@@ -1937,6 +1943,13 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     load_stall, why = _load_stall(load_stall)
     if why:
         return _refuse(why, pack=pack)
+    # Start-up recovery first (audit A1 MED-1, the same order `sim-season` and `advance` use): a
+    # crashed run's park is put back before the preflight judges the saves folder. `launch` passes
+    # no save, so its own `saves` check cannot trip on a parked file, but the order must not depend
+    # on that: one rule for every saves-folder job.
+    recovered, park_why = recover_park(folder, watch=watcher, dry_run=getattr(pilot, "dry_run", False))
+    if park_why:
+        return _refuse(park_why, park_recovery=recovered)
     # The preflight (M-1843): a doomed launch is named here in seconds, before the saves folder is
     # touched, the manager started or a key pressed. `--no-preflight` skips it; a dry run always does.
     checked = machine_preflight(pilot, pack=pack, folder=folder, launching=True, enabled=preflight,
@@ -1944,9 +1957,6 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     progress.update(preflight=checked)
     if not checked.get("ok"):
         return _preflight_refusal(checked, pack=pack)
-    recovered, park_why = recover_park(folder, watch=watcher, dry_run=getattr(pilot, "dry_run", False))
-    if park_why:
-        return _refuse(park_why, park_recovery=recovered)
     if run is None:
         run = _default_launch_runner(pack)
     screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress,
@@ -1978,11 +1988,68 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
 
 
 def _default_launch_runner(pack):
-    """Return the default callable that starts MMC Mod Manager for `pack` (Seat 2 or local)."""
+    """Return the default callable that starts MMC Mod Manager for `pack` (Seat 2 or local).
+
+    **Seat 1 starts the launch detached** (audit A1 HIGH-1). `cmd.exe /c start "<MMC>" -launch
+    <pack>` is a WSL interop call, and WSL waits on the whole descendant process tree: with MMC
+    blocked on an unapproved elevation (M-1838) the old `subprocess.run(argv, check=True)` sat
+    inside that call for 20 minutes, so nothing downstream ever ran — not `_wait_window`, not
+    `--launch-stall`, not `--launch-grace`, not `--launch-timeout`. The start is now handed to a
+    detached child (own session, stdin/stdout/stderr dropped) and this call returns; the window
+    wait owns the budget, and `_start_madden` runs even this short wait off the calling thread.
+
+    A start that cannot happen at all still reads as the refusal it always did: `Popen` raises
+    `FileNotFoundError` for a missing `cmd.exe`, and a command line that exits at once with a
+    non-zero code is a `CalledProcessError` — both are caught by `_start_madden` inside
+    `LAUNCH_SETTLE`, because a bad command fails in milliseconds. A child still alive after
+    that is a launch in progress, not a failure.
+    """
     if win.seat_url() is not None:
         exe_win = win.to_windows_path(os.path.join(manager_dir(), MANAGER_EXE))
         return lambda _argv: win.call(["run", "--exe", exe_win, "--args", "-launch", pack])
-    return lambda argv: subprocess.run(argv, check=True, cwd=launch_cwd())
+
+    def start(argv):
+        proc = subprocess.Popen(argv, cwd=launch_cwd(), stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                start_new_session=True)
+        try:
+            code = proc.wait(timeout=LAUNCH_SETTLE)
+        except subprocess.TimeoutExpired:
+            return                       # alive and working: the caps judge the launch from here
+        if code:
+            raise subprocess.CalledProcessError(code, argv)
+    return start
+
+
+class _LaunchRun:
+    """Run the launch callable off the caller's thread so the launch caps can observe it.
+
+    The runner itself can block for the whole launch (`cmd.exe /c start` waits on MMC's process
+    tree, and a caller may inject a runner of its own): called inline, `_start_madden` never
+    reached `_wait_window`, which is where `--launch-stall`/`--launch-grace`/`--launch-timeout`
+    live (audit A1 HIGH-1). Here the call runs on a daemon thread, `_start_madden` waits only
+    `LAUNCH_SETTLE` for an immediate failure, and the window wait starts either way.
+    """
+
+    def __init__(self, run, argv):
+        self.error = None
+        self._done = threading.Event()
+        self.thread = threading.Thread(target=self._body, args=(run, argv), daemon=True,
+                                       name="pilot-launch")
+        self.thread.start()
+
+    def _body(self, run, argv):
+        try:
+            run(argv)
+        except BaseException as exc:     # noqa: BLE001 - reported to `_start_madden` as the refusal
+            self.error = exc
+        finally:
+            self._done.set()
+
+    def settled(self, seconds=LAUNCH_SETTLE):
+        """The runner's own exception when it has already failed, else None."""
+        self._done.wait(max(0.0, seconds))
+        return self.error if self._done.is_set() else None
 
 
 def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress,
@@ -1999,6 +2066,11 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
 
     **One wait budget** (audit-h5 F2): the window wait and the menu wait share `timeout`, measured
     from before the start, instead of each getting a fresh `timeout` (up to 2 × the caller's number).
+
+    **The start runs off this thread** (audit A1 HIGH-1): a runner that blocks — `cmd.exe /c
+    start` on an MMC waiting for an elevation — must not keep the caps from seeing it. Only an
+    immediate failure (`LAUNCH_SETTLE`) is read as the refusal below; a runner still alive after
+    that is a launch in progress and the window wait's own caps judge it.
 
     The command always carries `pack`, and the receipt fingerprints that same pack (audit-h5 F1):
     the retired `MU_LAUNCH_TASK` route could start a task's other pack under this name."""
@@ -2017,14 +2089,9 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
         # The manager is watched only when this run started it: an early hand-back (M-1783) is about
         # a manager that exited after handing the launch to EA, never about a manager nobody started.
         manager = manager_running or _manager_running
-        try:
-            run(argv)
-        except (OSError, subprocess.CalledProcessError, win.WinError) as exc:
-            # M-1349 F1: a missing cmd.exe/manger folder or a non-zero exit is not a PilotStop, so
-            # it used to escape `boot_game`/`launch` and the `@job` wrapper as a traceback with no
-            # result.json and no handback.json. It is a refusal: nothing was pressed.
-            return None, argv, (f"couldn't start Madden with the MMC Mod Manager ({exc}); nothing was "
-                                f"pressed — check cmd.exe/PATH and the manager folder ({launch_cwd()})")
+        why = _launch_refusal(_LaunchRun(run, argv).settled())
+        if why:
+            return None, argv, why
         pilot.loaded_franchise = None
         if getattr(pilot, "loaded_state_path", None) is not None and not getattr(pilot, "dry_run", False):
             clear_loaded_franchise(pilot.loaded_state_path)
@@ -2033,6 +2100,22 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
                  manager_progress=(lambda: manager_progress(pack)) if manager else None)
     _, screen = wait_menu(pilot, max(1.0, deadline - pilot.clock()), stall=load_stall)
     return screen, argv, None
+
+
+def _launch_refusal(error):
+    """The M-1349 F1 refusal for a launch that could not start, or None.
+
+    A missing cmd.exe/manager folder (`OSError`) or a non-zero exit is not a `PilotStop`, so it
+    used to escape `boot_game`/`launch` and the `@job` wrapper as a traceback with no result.json
+    and no handback.json. It is a refusal: nothing was pressed. Anything else the runner raised is
+    re-raised: a bug in a caller's runner is not a machine state.
+    """
+    if error is None:
+        return None
+    if not isinstance(error, (OSError, subprocess.CalledProcessError, win.WinError)):
+        raise error
+    return (f"couldn't start Madden with the MMC Mod Manager ({error}); nothing was "
+            f"pressed — check cmd.exe/PATH and the manager folder ({launch_cwd()})")
 
 
 # ------------------------------------------------------------------------------- sim_season
@@ -4316,6 +4399,14 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     if why:
         return _refuse(why, save=save)
     folder = Path(folder) if folder else saves_dir()
+    # Start-up recovery first (audit A1 MED-1): a crashed run leaves the other saves in
+    # `Mu Saves Parked/<timestamp>/`, and the preflight's own `saves` check refuses the requested
+    # save when it is one of them ("clone-save first") — before `recover_park` could put it back.
+    # `sim-season` and `advance` already recover first; this job now does too.
+    dry_run = bool(getattr(pilot, "dry_run", False))
+    recovered, why = recover_park(folder, watch=watcher, dry_run=dry_run)
+    if why:
+        return _refuse(why, save=save, park_recovery=recovered)
     # The preflight (M-1843): the machine's state is judged before the saves are parked, the
     # manager started or a key pressed, and its answers ride on result.json and on a refusal.
     checked = machine_preflight(pilot, pack=pack, save=save, folder=folder, launching=bool(launch),
@@ -4323,13 +4414,10 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     progress.update(preflight=checked)
     if not checked.get("ok"):
         return _preflight_refusal(checked, save=save, to=target)
-    dry_run = bool(getattr(pilot, "dry_run", False))
-    recovered, why = recover_park(folder, watch=watcher, dry_run=dry_run)
-    if why:
-        return _refuse(why, save=save, park_recovery=recovered)
     save_path, auto_path = folder / save, folder / f"{save}-AUTOSAVE"
     if folder.is_dir() and not save_path.is_file() and not dry_run:
-        return _refuse(f"no save {save} in {folder} (clone-save first)", save=save)
+        return _refuse(f"no save {save} in {folder} (clone-save first)", save=save,
+                       preflight=checked)
     tile = tile_name(save)
     if str(save).upper().startswith(MANAGED_SAVE_PREFIX):
         _allow_tile(pilot, tile)          # its own tile on CURRENT FRANCHISES, nothing else
@@ -4340,7 +4428,7 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
         if park:
             park_info = park_saves(save, managed=managed, folder=folder, watch=watcher, dry_run=dry_run)
             if not park_info.get("ok"):
-                return _refuse(park_info["why"], save=save, park=park_info)
+                return _refuse(park_info["why"], save=save, park=park_info, preflight=checked)
             checks.append({"check": "park", "moved": len(park_info.get("moved") or []),
                            "park_dir": park_info.get("park_dir")})
         solo_requested = bool(park_info and park_info.get("ok"))
@@ -4351,7 +4439,7 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                                                       launch_stall=launch_stall, load_stall=load_stall)
                 if refusal:
                     return _refuse(refusal, save=save, command=progress.get("command"),
-                                   cwd=progress.get("cwd"), park=park_info)
+                                   cwd=progress.get("cwd"), park=park_info, preflight=checked)
                 already = bool(progress.get("already_running"))
                 checks.append({"check": "menu" if already else "cold-boot", "screen": screen,
                                "command": argv, "already_running": already})
@@ -4370,7 +4458,7 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                     return _refuse(
                         f"a franchise is already loaded ({pre}): pass --franchise {tile} (or its "
                         f"tile) or quit it first; the pilot pressed nothing", save=save, screen=pre,
-                        park=park_info)
+                        park=park_info, preflight=checked)
                 # the flag is what the load actually did, not that a park ran: a frame the
                 # one-tile read cannot vouch for falls back to the walk, and `solo` says so
                 solo = _load_franchise(pilot, tile, save=save, folder=folder, solo=solo_requested)
@@ -4481,7 +4569,8 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                 # here" and exit 2 — i.e. tell JR to play the wrong game. It stays a stop.
                 raise
             return _boot_handback(pilot, error, save=save, to=target,
-                                  franchise=pilot.loaded_franchise, screen_checks=checks, park=park_info)
+                                  franchise=pilot.loaded_franchise, screen_checks=checks,
+                                  park=park_info, preflight=checked)
     finally:
         if park_info:
             _finish_park(pilot, park_info, folder=folder, watch=watcher)

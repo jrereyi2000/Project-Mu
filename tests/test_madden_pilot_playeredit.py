@@ -25,7 +25,8 @@ from pathlib import Path
 import pipeline.notify
 import pytest
 
-from tools.madden_pilot import jobs, step_advance
+from tools.madden_pilot import jobs, step_advance, vision_bench
+from tools.madden_pilot.__main__ import ScriptedMadden
 from tools.madden_pilot.navigate import TAP_HOLD_S, Forbidden, Pilot, Stuck, Unknown
 from tools.madden_pilot.screens import (UNKNOWN, Frame, border_highlight, classify, load_catalog,
                                         unknown_signature)
@@ -351,6 +352,34 @@ def test_the_options_page_is_a_hub_for_the_load_and_step_engines():
     assert "HUB_OPTIONS" in step_advance.HUB_SCREENS
 
 
+def test_the_manage_roster_page_is_a_hub_in_all_three_tables():
+    """audit A1 HIGH-2: `HUB_ROSTER` was split out of `HUB_OTHER` and left out of every hub table.
+
+    The split added `HUB_OPTIONS` to the three places a hub is named and forgot `HUB_ROSTER`, so
+    every path that opens or lands on the MANAGE ROSTER page broke: `_load_franchise` waited 120 s
+    for a hub that was on screen, `advance` refused it as "not a hub", `boot_game` skipped its
+    "a franchise is already loaded" guard, `quit`/`wait_menu`/`_week_now` did not see a hub, and
+    `vision_bench` lost the benchmark kind of 46 saved frames.
+
+    Red on the parent: all three assertions.
+    """
+    assert "HUB_ROSTER" in jobs.HUBS
+    assert "HUB_ROSTER" in step_advance.HUB_SCREENS
+    assert vision_bench.KIND_BY_SCREEN["HUB_ROSTER"] == "hub"
+
+
+def test_a_load_that_lands_on_the_manage_roster_page_is_recognised_as_a_hub(tmp_path):
+    """`_load_franchise` waits for one of `HUBS`: on the page it waited out the whole 120 s.
+
+    Red on the parent: `Stuck: waited 5s for [...], still on HUB_ROSTER`.
+    """
+    fake = ScriptedMadden(CAT, start="HUB_ROSTER", tiles=("TUNE-X",), out=lambda s: None)
+    pilot = Pilot(CAT, tmp_path / "run", driver=fake, sleep=fake.sleep, clock=fake.clock,
+                  highlight_reader=lambda frame, labels, spec: fake.highlight)
+    _, screen = jobs.wait_known(pilot, list(jobs.HUBS), 5)
+    assert screen == "HUB_ROSTER"
+
+
 def test_user_teams_is_one_hop_from_the_options_page_and_its_only_confirm():
     """USER TEAMS is highlighted by position and confirmed by name; nothing else on the page is."""
     assert CAT["screens"]["HUB_OPTIONS"]["confirm_ok"] == ["USER TEAMS"]
@@ -466,6 +495,32 @@ def test_the_route_walks_from_the_options_page_to_the_head_and_back_out():
 
 
 # ------------------------------------------- the corpus guard (skipped when runs are absent)
+def _corpus_claimed_route_screens(root):
+    """Saved looks under `root` that classify as a route screen, keyed by that screen.
+
+    The replay is over the **history**: a frame the run itself recorded as one of these screens
+    was captured *after* the catalog knew it (the pilot writes the classifier's own answer), so it
+    is not a look the new entry could be shadowing. That structural rule is what keeps the guard
+    from breaking on every future live run — `LIVE_MARKERS` only covers the runs named when the
+    test was written, and `tier-t-unblock-session` already broke it once (audit A1 MED-2).
+    """
+    import glob
+    claimed = {}
+    for path in sorted(glob.glob(str(Path(root) / "*" / "steps" / "*.json"))):
+        run = Path(path).parent.parent.name
+        if _own_capture(run):                  # this entry's own captures, which do hold them
+            continue
+        doc = json.loads(Path(path).read_text())
+        if doc.get("screen") in ROUTE_SCREENS:  # recorded as the screen: a post-catalog look
+            continue
+        frame = Frame(doc.get("png"), doc.get("words") or [], doc.get("lines") or [],
+                      doc.get("size"))
+        screen = classify(frame, CAT)
+        if screen in ROUTE_SCREENS:
+            claimed.setdefault(screen, []).append(f"{run}/{Path(path).name}")
+    return claimed
+
+
 @pytest.mark.skipif(not CORPUS.is_dir(), reason="data/pilot_runs is git-ignored and absent")
 def test_no_saved_look_in_the_corpus_is_claimed_by_a_new_screen():
     """The 8,332 saved looks hold no frame of these screens, so none may classify as one.
@@ -474,22 +529,31 @@ def test_no_saved_look_in_the_corpus_is_claimed_by_a_new_screen():
     `HUB_OTHER`: `HUB_ROSTER` claims 46 saved looks (the MANAGE ROSTER page, every one of them
     recorded as HUB_OTHER before) and `HUB_OPTIONS` claims one (`2026-11-10_130335_advance/steps/
     0010`). No other new entry claims a single historical look, so none of them shadows an
-    existing screen. This is the whole-corpus proof."""
-    import glob
-    claimed = {}
-    for path in sorted(glob.glob(str(CORPUS / "*" / "steps" / "*.json"))):
-        run = path.split("/pilot_runs/")[1].split("/")[0]
-        if _own_capture(run):                  # this batch's own captures, which do hold them
-            continue
-        doc = json.loads(Path(path).read_text())
-        frame = Frame(doc.get("png"), doc.get("words") or [], doc.get("lines") or [],
-                      doc.get("size"))
-        screen = classify(frame, CAT)
-        if screen in ROUTE_SCREENS:
-            claimed.setdefault(screen, []).append(Path(path).parent.parent.name + "/" + Path(path).name)
+    existing screen. This is the whole-corpus proof, against the live `data/pilot_runs`."""
+    claimed = _corpus_claimed_route_screens(CORPUS)
     assert set(claimed) == {"HUB_ROSTER", "HUB_OPTIONS"}, claimed
     assert len(claimed["HUB_ROSTER"]) == 46, len(claimed["HUB_ROSTER"])
     assert claimed["HUB_OPTIONS"] == ["2026-11-10_130335_advance/0010_HUB_OTHER.json"], claimed
+
+
+def test_a_live_run_that_records_the_new_screens_is_not_a_regression(tmp_path):
+    """audit A1 MED-2 on a synthetic corpus: a post-catalog run is skipped, a historical one is not.
+
+    Red on the parent: the guard only knew the run names hardcoded in `LIVE_MARKERS`, so the first
+    run with a new name (`tier-t-unblock-session`) failed the suite by walking the route it was
+    written to walk.
+    """
+    def write_run(name, screen, fixture="hub_roster"):
+        steps = tmp_path / name / "steps"
+        steps.mkdir(parents=True)
+        doc = json.loads((FIXTURES / f"{fixture}.json").read_text())
+        doc["screen"] = screen
+        (steps / f"0001_{screen}.json").write_text(json.dumps(doc))
+
+    write_run("2026-11-10_130335_advance", "HUB_OTHER")        # historical: recorded HUB_OTHER
+    write_run("2030-01-01_120000_some-later-session", "HUB_ROSTER")
+    claimed = _corpus_claimed_route_screens(tmp_path)
+    assert claimed["HUB_ROSTER"] == ["2026-11-10_130335_advance/0001_HUB_OTHER.json"]
 
 
 def test_the_second_measured_options_page_is_the_same_screen():

@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -563,6 +564,122 @@ def test_sim_never_loads_a_non_tune_tile(tmp_path, notices):
 
 
 # ---------------------------------------------------------------- launch
+def fake_launcher(monkeypatch, code=0):
+    """The default Seat-1 launcher's own start, as a test can see it (audit A1 HIGH-1).
+
+    `_default_launch_runner` starts MMC through a detached `Popen` (WSL interop waits on the
+    manager's whole process tree, so a blocking `subprocess.run` kept the launch caps from ever
+    running), then waits at most `LAUNCH_SETTLE` for an immediate failure. This patches `Popen`
+    and returns the `(argv, kwargs)` it was called with.
+    """
+    calls = []
+
+    class Proc:
+        def __init__(self, argv, **kw):
+            self.argv = list(argv)
+            calls.append((list(argv), kw))
+
+        def wait(self, timeout=None):
+            if code is None:
+                raise subprocess.TimeoutExpired(self.argv, timeout)
+            return code
+
+    monkeypatch.setattr(jobs.subprocess, "Popen", Proc)
+    return calls
+
+
+def test_the_default_seat_one_runner_starts_mmc_and_does_not_wait_on_it(tmp_path, monkeypatch):
+    """audit A1 HIGH-1: the live launch start is detached, not a waiting `subprocess.run`.
+
+    Red on the parent: `_default_launch_runner` returned `subprocess.run(argv, check=True, ...)`,
+    which on WSL waits on the whole descendant tree — MMC blocked on its own elevation prompt held
+    it for 20 minutes (M-1838), so no launch cap could ever fire."""
+    monkeypatch.setattr(jobs.win, "seat_url", lambda: None)
+    calls = fake_launcher(monkeypatch, code=None)          # still running: the normal case
+    run = jobs._default_launch_runner("Mu Test")
+    argv = jobs.launch_command("Mu Test")
+    assert run(argv) is None                               # returns while the launch runs on
+    started, kw = calls[0]
+    assert started == argv
+    assert kw["cwd"] == jobs.launch_cwd() and kw["start_new_session"] is True
+    assert kw["stdin"] is subprocess.DEVNULL and kw["stderr"] is subprocess.DEVNULL
+    assert "timeout" not in kw
+
+
+def test_the_default_seat_one_runner_still_names_a_start_that_cannot_happen(monkeypatch):
+    """A bad command line fails at once and is the same refusal it always was (M-1349 F1)."""
+    monkeypatch.setattr(jobs.win, "seat_url", lambda: None)
+    fake_launcher(monkeypatch, code=3)
+    with pytest.raises(subprocess.CalledProcessError):
+        jobs._default_launch_runner("Mu Test")(["cmd.exe", "/c", "start"])
+
+
+def test_a_launch_that_cannot_start_is_a_refusal_not_a_traceback(tmp_path, notices, monkeypatch):
+    """`launch` with no runner of its own reports the start failure on result.json."""
+    monkeypatch.setattr(jobs.win, "seat_url", lambda: None)
+    fake_launcher(monkeypatch, code=3)
+    fake, _ = fake_madden(start="MAIN_MENU")
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=None,
+                      madden_running=lambda: False, manager_running=lambda: False)
+    assert out["status"] == "refused", out
+    assert "couldn't start Madden with the MMC Mod Manager" in out["why"]
+    assert result_json(tmp_path)["status"] == "refused"
+
+
+def test_launch_stall_fires_while_the_runner_is_still_blocked(tmp_path, notices, monkeypatch):
+    """audit A1 HIGH-1, the whole point: the caps see a launch that never returns.
+
+    M-1838's hang was *inside* `cmd.exe /c start` (WSL interop waits on the whole process tree),
+    and `_start_madden` called `run(argv)` before `_wait_window`, so `--launch-stall`,
+    `--launch-grace` and `--launch-timeout` were all dead until it returned (measured: 1200 s,
+    `launch_stall=None`). Here the runner blocks like that one and never touches the job's clock;
+    the boot hands back at ~240 s naming the elevation.
+
+    Red on the parent: the blocking `run` was called inline, so the whole 1200 s launch budget
+    was spent inside it and `out["launch_stall"]` was None.
+    """
+    monkeypatch.setenv("MU_MODDATA_DIR", str(tmp_path / "ModData"))
+    manager = tmp_path / "mmc"
+    manager.mkdir()
+    monkeypatch.setenv("MMC_MANAGER_DIR", str(manager))
+
+    class WindowlessMadden(ScriptedMadden):
+        def call(self, cmd):
+            if cmd[0] == "windows":
+                return {"ok": True, "windows": [MDIALOG_WINDOW]}
+            return super().call(cmd)
+
+    fake = WindowlessMadden(CAT, start="FRANCHISE_LIST", tiles=["TUNE-X"], out=lambda s: None)
+    start = fake.clock()
+    release = threading.Event()
+    finished = threading.Event()
+
+    def blocking_run(argv):                # the real runner: blocked inside cmd.exe /c start
+        try:
+            release.wait(30)
+        finally:
+            finished.set()
+
+    try:
+        out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X",
+                             watcher=lambda: False, folder=tmp_path / "none", run=blocking_run,
+                             madden_running=lambda: False, manager_running=_manager(False, True),
+                             launch_timeout=1200, launch_stall=240, launch_grace=10, timeout=30)
+        # The caps judged a launch that had not returned: the job did not wait the runner out.
+        # This is the whole finding — on the parent the start was called inline, so this job could
+        # only return after `blocking_run` had finished (`finished` set, 30 s later).
+        blocked_at_return = not finished.is_set()
+    finally:
+        release.set()
+    elapsed = fake.clock() - start
+    assert out["status"] == "handback", out
+    assert out.get("launch_stall"), "the stall cap never fired while the runner was blocked"
+    assert out["launch_stall"]["seconds"] >= 240
+    assert "elevat" in out["reason"].lower()
+    assert elapsed <= 300, f"hand-back came after {elapsed}s, not ~240s"
+    assert blocked_at_return, "the job waited the blocking runner out instead of ringing the caps"
+
+
 def test_launch_runs_manager_and_waits_for_menu(tmp_path, notices):
     fake, _ = fake_madden(start="MAIN_MENU", intro=3)
     ran = []
@@ -578,20 +695,20 @@ def test_launch_runs_the_manager_from_its_own_folder(tmp_path, notices, monkeypa
     # 2026-11-12: launched with cwd=/mnt/c, Frosty's executor failed to load the pack ("errors
     # occurred while attempting to load the following mod") and no Madden window ever appeared;
     # the same -launch from the manager's own folder applied cleanly and started the game.
+    # audit A1 HIGH-1: the start is detached, so the call is a `Popen`, never a waiting `run`.
     fake, _ = fake_madden(start="MAIN_MENU")
-    calls = []
-
-    def fake_run(argv, **kwargs):
-        calls.append((argv, kwargs))
-
-    monkeypatch.setattr(jobs.subprocess, "run", fake_run)
+    calls = fake_launcher(monkeypatch)
     out = jobs.launch(make_pilot(tmp_path, fake), run=None, madden_running=lambda: False,
                       manager_running=lambda: False, process_identity=lambda: None,
                       fingerprint=lambda pack: None)
 
     assert out["status"] == "ok", out
     assert len(calls) == 1
-    assert calls[0][1]["cwd"] == jobs.launch_cwd() == jobs.DEFAULT_MANAGER_DIR
+    argv, kw = calls[0]
+    assert kw["cwd"] == jobs.launch_cwd() == jobs.DEFAULT_MANAGER_DIR
+    assert kw["start_new_session"] is True                    # detached: no descendant tree wait
+    assert kw["stdin"] is subprocess.DEVNULL and kw["stdout"] is subprocess.DEVNULL
+    assert argv == jobs.launch_command("Mu Base")
     assert out["cwd"] == jobs.DEFAULT_MANAGER_DIR
 
 
@@ -631,7 +748,7 @@ def test_launch_presses_through_the_cold_boot_splash(tmp_path, notices):
     # so a live launch on Mu Test stopped Unknown with the splash on screen (2026-11-11).
     fake, _ = fake_madden(start="BOOT_SPLASH")
     out = jobs.launch(make_pilot(tmp_path, fake), run=lambda argv: None, madden_running=lambda: False,
-                      timeout=60)
+                      manager_running=lambda: False, timeout=60)
     assert out["status"] == "ok" and out["screen"] == "MAIN_MENU", out
     assert fake.keys[0] == "space"
 
@@ -640,7 +757,7 @@ def test_launch_dismisses_the_mmc_account_error(tmp_path, notices):
     # the MMC mod warning is drawn over the splash; its OK is the focused default
     fake, _ = fake_madden(start="ACCOUNT_ERROR")
     out = jobs.launch(make_pilot(tmp_path, fake), run=lambda argv: None, madden_running=lambda: False,
-                      timeout=60)
+                      manager_running=lambda: False, timeout=60)
     assert out["status"] == "ok" and out["screen"] == "MAIN_MENU", out
     assert "space" in fake.keys
 
@@ -657,14 +774,15 @@ def test_launch_accepts_a_one_mode_menu(tmp_path, notices):
 
     fake = OneMode(CAT, start="BOOT_SPLASH", tiles=["TUNE-X"], out=lambda s: None)
     out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=lambda argv: None,
-                      madden_running=lambda: False, timeout=60)
+                      madden_running=lambda: False, manager_running=lambda: False, timeout=60)
     assert out["status"] == "ok" and out["screen"] == "FRANCHISE_LANDING", out
     assert fake.keys and fake.keys[0] == "space"
 
 
 def test_launch_stops_unknown_on_unrecognised_screen(tmp_path, notices):
     fake, _ = fake_madden(start="EA SPORTS TITLE")    # no catalog words
-    out = jobs.launch(make_pilot(tmp_path, fake), run=lambda argv: None, madden_running=lambda: False, timeout=60)
+    out = jobs.launch(make_pilot(tmp_path, fake), run=lambda argv: None, madden_running=lambda: False,
+                      manager_running=lambda: False, timeout=60)
     assert out["status"] == "stopped" and out["kind"] == "Unknown"
     assert out["screen"] == "UNKNOWN" and "/steps/" in out["screenshot"]
 
@@ -1303,6 +1421,9 @@ def test_cli_dry_run_sim_season_managed(tmp_path, notices, monkeypatch):
 
 
 def test_cli_dry_run_launch_and_others(tmp_path, notices, monkeypatch):
+    # An offline test must not read JR's live PC: a stray MMCModManager.exe (the M-1838 leftover
+    # pair) made every dry-run launch refuse. The probe is injected, as `_madden_running` is.
+    monkeypatch.setattr(jobs, "_manager_running", lambda: False)
     lines = []
     assert cli.main(["launch", "--pack", "Mu Base", "--dry-run", "--run-dir", str(tmp_path / "l")],
                     out=lines.append) == 0
@@ -2065,13 +2186,7 @@ def test_boot_game_defaults_its_own_runner_so_a_live_cold_boot_starts(tmp_path, 
     # M-0963 A1: the live CLI passes no runner, so boot_game(..., run=None) must still start
     # Madden itself. Before the fix `_start_madden` called run(argv) with None and every real
     # cold boot died with TypeError: 'NoneType' object is not callable.
-    started = []
-
-    def fake_run(argv, **kw):
-        started.append((list(argv), kw))
-        return subprocess.CompletedProcess(argv, 0)
-
-    monkeypatch.setattr(jobs.subprocess, "run", fake_run)
+    started = fake_launcher(monkeypatch)
     monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 1})
     fake, _ = fake_madden(start="BOOT_SPLASH", tiles=("TUNE-X",))
     out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", watcher=lambda: False,
@@ -2079,21 +2194,15 @@ def test_boot_game_defaults_its_own_runner_so_a_live_cold_boot_starts(tmp_path, 
                          manager_running=lambda: False)
     assert out["status"] == "ok", out
     assert [argv for argv, _ in started] == [jobs.launch_command(jobs.DEFAULT_PACK)]
-    assert started[0][1] == {"check": True, "cwd": jobs.launch_cwd()}
+    assert started[0][1]["cwd"] == jobs.launch_cwd()
+    assert started[0][1]["start_new_session"] is True
     assert out["screen_checks"][0]["command"] == jobs.launch_command(jobs.DEFAULT_PACK)
 
 
 def test_cli_live_boot_game_reaches_the_launch_call_without_a_runner(tmp_path, notices, monkeypatch):
     # M-0963 A1, the front door: `python3 -m tools.madden_pilot boot-game --save ...` with no
     # --dry-run builds no runner at all (`kw = {}`), so the job must supply the default.
-    started = []
-
-    def fake_run(argv, **kw):
-        started.append((list(argv), kw))
-        # returncode 1 so the read-only process probes read False
-        return subprocess.CompletedProcess(argv, 1)
-
-    monkeypatch.setattr(jobs.subprocess, "run", fake_run)
+    started = fake_launcher(monkeypatch)
     # The suite-wide guard stops the real tasklist probe (audit-11 F1): inject the answer instead.
     monkeypatch.setattr(jobs, "_madden_running", lambda: False)
     monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 1})
@@ -2109,7 +2218,7 @@ def test_cli_live_boot_game_reaches_the_launch_call_without_a_runner(tmp_path, n
                   out=lambda line: None)
     assert rc == 0
     launch = [kw for argv, kw in started if argv == jobs.launch_command(jobs.DEFAULT_PACK)]
-    assert launch == [{"check": True, "cwd": jobs.launch_cwd()}]
+    assert len(launch) == 1 and launch[0]["cwd"] == jobs.launch_cwd()
     assert result_json(tmp_path)["screen_checks"][0]["check"] == "cold-boot"
 
 

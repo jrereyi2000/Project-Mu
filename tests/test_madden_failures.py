@@ -481,7 +481,12 @@ EA_OFFLINE = (
     "launch a game — restart EA Desktop and sign in, then launch again"
 )
 NEW_CLASSES = ("load-stall", "covered-window", "refused-ea-critical-offline",
-               "forbidden-space-other-screen", "highlight-unreadable")
+               "forbidden-space-other-screen", "highlight-unreadable",
+               "forbidden-not-allowed-confirm", "highlight-wrong-row")
+# Batch A1's own live captures (audit M-1953 MED-3): the row that refused a hub label, and the
+# player-card walk that stopped on the wrong row. Both were unclassified at `84756965`.
+REFUSED_CONFIRM = "'CONTRACTS' isn't an allowed confirm on HUB_ROSTER"
+WRONG_ROW = ("highlight on PLAYER_CARD is 'GOALS', not 'EDIT PLAYER'; not confirming")
 
 
 @pytest.fixture
@@ -509,6 +514,10 @@ def late_tree(tmp_path):
               failure("f", "highlight on FRANCHISE_LIST is unreadable and 'TUNE-BUF28' has no "
                            "on-screen box; not pressing"),
               record_name="stop.json")
+    write_run(root, "2026-11-17_playeredit_list",
+              failure("g", REFUSED_CONFIRM, kind="Forbidden"), record_name="stop.json")
+    write_run(root, "2026-11-17_2235_tier_t_verdict",
+              failure("h", WRONG_ROW), record_name="stop.json")
     return root
 
 
@@ -522,6 +531,8 @@ def test_the_late_signatures_are_classified_and_the_seconds_do_not_split_them(la
     assert failures["2026-11-17_222854_launch"].key == "refused-ea-critical-offline"
     assert failures["tier-t-unblock-dismiss"].key == "forbidden-space-other-screen"
     assert failures["2026-11-17_2235_buf27_verdict"].key == "highlight-unreadable"
+    assert failures["2026-11-17_playeredit_list"].key == "forbidden-not-allowed-confirm"
+    assert failures["2026-11-17_2235_tier_t_verdict"].key == "highlight-wrong-row"
     # TITLE_SCREEN keeps its own, older class: the generic row is listed after it.
     assert failures["2026-11-10_013418_sim-season"].key == "forbidden-space-title-screen"
 
@@ -534,7 +545,9 @@ def test_the_late_rows_ship_with_their_classes_and_a_clean_check(late_tree):
     cited = {"load-stall": "561e503e", "covered-window": "561e503e",
              "refused-ea-critical-offline": "1f0fcb33",
              "forbidden-space-other-screen": "561e503e",
-             "highlight-unreadable": "tile-not-found"}
+             "highlight-unreadable": "tile-not-found",
+             "forbidden-not-allowed-confirm": "ROSTER_LIST",
+             "highlight-wrong-row": "the guard is right"}
     for key in NEW_CLASSES:
         assert key in keys, f"{key} has no class"
         assert key in rows, f"{key} has no guide row"

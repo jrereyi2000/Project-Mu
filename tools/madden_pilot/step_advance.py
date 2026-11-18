@@ -132,9 +132,10 @@ PHASES = {
     "sim-season": ("LOAD", "ADVANCE_WEEK", "AUTOSAVE", "QUIT", "DONE"),
     "advance": ("LOAD", "SINGLE_STOP", "AUTOSAVE", "QUIT", "DONE"),
 }
-HUB_SCREENS = ("HUB_WEEKLY", "HUB_GAMEDAY", "HUB_OTHER", "HUB_OPTIONS", "HUB_WEEKLY_DRAFT_CARD", "HUB_BYE",
+HUB_SCREENS = ("HUB_WEEKLY", "HUB_GAMEDAY", "HUB_OTHER", "HUB_OPTIONS", "HUB_ROSTER",
+               "HUB_WEEKLY_DRAFT_CARD", "HUB_BYE",
                "LIVE_EVENT_FRENZY", "LIVE_EVENT_FRENZY_MODAL", "FREE_AGENCY_ENDED", "DRAFT_HUB",
-               "DRAFT_LAUNCH", "HUB_WEEKLY_DRAFT_CARD")
+               "DRAFT_LAUNCH")
 MENU_LANDINGS = ("FRANCHISE_LIST", "MAIN_MENU", "MAIN_MENU_RAIL", "FRANCHISE_LANDING")
 
 _SAVE_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_\-]*")
@@ -995,12 +996,31 @@ def _next_commands(state, observation):
     return out
 
 
+def _cover_block(exc):
+    """The covering-window block a `PilotStop` carries, or None (audit A2 F4).
+
+    `Pilot.look` names the foreign window drawn over Madden (`navigate._covered`) and puts the
+    block on the stop's `info`; `jobs._boot_handback` copies it onto the hand-back. The step engine
+    used to drop it — the stop became a generic "take over from the screen" with the cover and its
+    own `next` gone — so both `PilotStop` handlers now hand it over through `_write_handback`.
+    """
+    return (getattr(exc, "info", None) or {}).get("cover") or None
+
+
 def _write_handback(state, observation, *, reason, kind="StepHandback", last_action=None,
-                    extra=None):
+                    extra=None, cover=None):
     payload = _handback_payload(state, observation, reason=reason, kind=kind,
                                 last_action=last_action)
     if extra:
         payload.update(extra)
+    if cover:
+        # The same `cover` block `jobs._boot_handback` writes, and its guidance first in `next`:
+        # "close EA Splash Screen …" is the one thing that can be done on such a frame, and the
+        # generic commands (`step-do … look`) would only re-read the other window's picture.
+        payload["cover"] = cover
+        hint = cover.get("next")
+        if hint:
+            payload["next"] = [hint, *payload["next"]]
     _atomic_write(Path(state.run_dir) / HANDBACK_FILE, payload)
     if not state.get("stopped"):
         # stop.json is the hard-block record: a look/wait taken to inspect a stop keeps it (M1).
@@ -1678,7 +1698,7 @@ def start_step_session(mode, save, run_dir, *, target=None, pack=None, managed=F
         observation = _observation(pilot) if pilot.frame is not None else {}
         _sync_state(state, pilot, observation)
         return _write_handback(state, observation, reason=exc.reason,
-                               kind=getattr(exc, "kind", "Stuck"))
+                               kind=getattr(exc, "kind", "Stuck"), cover=_cover_block(exc))
     try:
         observation = _observation(pilot)
         _sync_state(state, pilot, observation)
@@ -1882,7 +1902,7 @@ def _execute_locked(run_dir, action, *, target=None, key=None, hold=None, second
                         elapsed=(clock or time.monotonic)() - t0, before_screen=before_screen,
                         ok=False)
         return _write_handback(state, observation, reason=exc.reason,
-                               kind=getattr(exc, "kind", "Stuck"))
+                               kind=getattr(exc, "kind", "Stuck"), cover=_cover_block(exc))
     except Exception as exc:
         # Anything the pilot/jobs code did not raise as a PilotStop still hands back (M3): the
         # caller must not be left with an escaped exception and an unsynced step count.

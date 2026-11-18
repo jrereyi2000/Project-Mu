@@ -248,15 +248,54 @@ def test_every_other_roster_row_is_still_refused(tmp_path, label):
 
 
 def test_the_route_to_the_roster_list_uses_only_the_reliable_tab_key(tmp_path):
-    """Z all the way (C moves one tab or three), then the one confirm that opens the list."""
+    """Z all the way (C moves one tab or three), then the two steps that open the list."""
     pilot, _ = _pilot(tmp_path, fixture_frame("hub_roster"))
     path = pilot.plan("HUB_WEEKLY", "ROSTER_LIST")
     assert path, "the list must be reachable from the Weekly Hub"
     steps = [step for _, _, edge in path for step in edge]
     assert ["tab_next", 1] not in steps, "C is never the tab walk (M-1868 §3)"
-    assert all(step == ["tab_prev", 1] for step in steps[:-1]), steps
-    assert steps[-1] == ["confirm", "ROSTER"], steps
+    assert all(step == ["tab_prev", 1] for step in steps[:-2]), steps
+    assert steps[-2:] == [["highlight", "ROSTER"], ["confirm", "ROSTER"]], steps
     assert path[-1][0] == "HUB_ROSTER" and path[-1][1] == "ROSTER_LIST"
+
+
+def test_the_walk_into_the_roster_list_presses_down_then_space(tmp_path):
+    """audit A2 F1, executed rather than planned: ADJUST LINEUP → ROSTER → ROSTER_LIST.
+
+    The page opens with the border on `ADJUST LINEUP`, and `ROSTER`'s own word vanishes the moment
+    it is selected, so the old exit (`[["confirm", "ROSTER"]]`) stopped `Stuck` with 0 keys pressed
+    and a `[["highlight", "ROSTER"], ["confirm", "ROSTER"]]` exit would have moved onto the row and
+    then stopped on its own target (`highlight` never read the geometry).
+
+    Red on the parent: `Stuck` with `keys: []`, then `Stuck` after `down` with no Space.
+    """
+    frames = [fixture_frame("hub_roster_adjust_row"), fixture_frame("hub_roster_roster_row"),
+              roster_words_frame()]
+    pilot, driver = _pilot(tmp_path, frames)
+    pilot.goto("ROSTER_LIST", timeout=30)
+    assert driver.presses == ["down", "space"], driver.presses
+    assert pilot.screen == "ROSTER_LIST"
+
+
+def test_highlight_reads_the_geometry_row_as_highlighted(tmp_path):
+    """`highlight("ROSTER")` on the frame where it IS selected presses nothing (A2 F1's second half).
+
+    Red on the parent: `Stuck | highlight on HUB_ROSTER is unreadable and 'ROSTER' has no
+    on-screen box; not pressing`.
+    """
+    pilot, driver = _pilot(tmp_path, fixture_frame("hub_roster_roster_row"))
+    pilot.look()
+    pilot.highlight("ROSTER")
+    assert driver.presses == []
+
+
+def test_highlight_still_refuses_a_frame_neither_row_can_prove(tmp_path):
+    """The geometry rule is not a licence to press blind: a neighbour's sliver still never confirms."""
+    pilot, driver = _pilot(tmp_path, fixture_frame("hub_roster_contracts_row"))
+    pilot.look()
+    with pytest.raises(Stuck):
+        pilot.highlight("ROSTER")
+    assert "space" not in driver.presses, driver.presses
 
 
 def test_the_manage_roster_page_has_an_edge_onto_it_at_last(tmp_path):
@@ -302,6 +341,29 @@ def test_the_refusal_covers_the_list_the_page_opens(tmp_path):
         pilot.goto("ROSTER_LIST", timeout=5)
     assert pilot.plan("HUB_WEEKLY", "ROSTER_LIST") is None
     assert driver.presses == ["space"]
+
+
+def test_the_refusal_covers_the_injury_report_behind_the_same_tab(tmp_path):
+    """audit A2 F2: `INJURY_LIST` is reachable only behind `HUB_ROSTER`, and it was not named.
+
+    `MANAGE_ROSTER_SCREENS` held `HUB_ROSTER`/`ROSTER_LIST` only, so after a switch
+    `pilot.tab_refusal("INJURY_LIST")` was None, `plan("HUB_WEEKLY", "INJURY_LIST")` returned the
+    five-hop ring walk *through* the dropped page, and `goto` pressed `z` on the broken ring
+    instead of refusing. The plan now also refuses a hop *through* a dropped page.
+
+    Red on the parent: `Stuck | goto INJURY_LIST timed out on HUB_WEEKLY`, with `['z']` sent.
+    """
+    pilot, driver = _pilot(tmp_path, fixture_frame("user_team_actions"))
+    pilot.look()
+    pilot.confirm_on("USER_TEAM_ACTIONS", "SWITCH TO THIS CHARACTER")
+    assert pilot.tab_refusal("INJURY_LIST") == TAB_RING_BREAK.format(target="INJURY_LIST")
+    assert pilot.plan("HUB_WEEKLY", "INJURY_LIST") is None
+    presses_after_switch = list(driver.presses)
+    with pytest.raises(Forbidden) as stop:
+        pilot.goto("INJURY_LIST", timeout=5)
+    assert driver.presses == presses_after_switch, "the refusal sends no key"
+    assert read_stop(tmp_path)["safety"] is True
+    assert stop.value.reason == TAB_RING_BREAK.format(target="INJURY_LIST")
 
 
 def test_a_switch_does_not_block_the_rest_of_the_hub(tmp_path):

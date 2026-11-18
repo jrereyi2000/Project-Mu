@@ -272,13 +272,16 @@ def test_only_the_roster_row_is_confirmable_by_geometry():
     assert CAT["screens"]["HUB_ROSTER"]["row_anchors"] == {
         "ROSTER": ["ADJUST LINEUP", "CONTRACTS"]}
     assert CAT["screens"]["HUB_ROSTER"]["confirm_ok"] == ["INJURY REPORT", "ROSTER"]
-    # The row is confirmed by name, never walked to or highlighted: both readers need the label.
+    # The row is read by geometry, so it may only be walked to or highlighted on the one screen
+    # whose `row_anchors` maps it: `Pilot.highlight` refuses a row it cannot prove selected, and
+    # the geometry is that proof (audit A2 F1). Nowhere else may a step name it at all.
     for name, spec in CAT["screens"].items():
         assert "ROSTER" not in (spec.get("aliases") or {}), name
         for edge in (spec.get("exits") or {}).values():
             for step in edge:
-                if step[0] in ("walk", "highlight"):
-                    assert str(step[1]).upper() != "ROSTER", (name, step)
+                if step[0] in ("walk", "highlight") and str(step[1]).upper() == "ROSTER":
+                    assert name == "HUB_ROSTER", (name, step)
+                    assert (spec.get("row_anchors") or {}).get("ROSTER"), (name, step)
 
 
 def test_the_selected_roster_frame_carries_its_neighbours_and_no_label():

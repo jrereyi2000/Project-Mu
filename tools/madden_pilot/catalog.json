@@ -1213,6 +1213,10 @@
         ],
         "ROSTER_LIST": [
           [
+            "highlight",
+            "ROSTER"
+          ],
+          [
             "confirm",
             "ROSTER"
           ]

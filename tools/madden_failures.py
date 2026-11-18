@@ -270,6 +270,14 @@ CLASSES: Sequence[Class] = (
         "highlight on <screen> is unreadable and <label> has no on-screen box; not pressing",
         (r"^highlight on .* is unreadable and .* has no on-screen box",),
     ),
+    # `confirm_on`'s read-back: the arrow walk reached the screen but the border sat on a different
+    # row, so nothing was pressed (measured 2026-11-17 on PLAYER_CARD, where the highlight read
+    # 'GOALS' instead of 'EDIT PLAYER' — the frame's own row geometry, not the guard, was wrong).
+    Class(
+        "highlight-wrong-row",
+        "highlight on <screen> is '<read>', not '<label>'; not confirming",
+        (r"^highlight on .* is .*, not .*; not confirming",),
+    ),
     # A load whose last game was left unfinished: catalogued, and no job presses either label.
     Class(
         "resume-game-prompt",

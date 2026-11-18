@@ -162,3 +162,80 @@ def test_boot_game_hands_back_naming_the_covering_window(tmp_path, notices):
     assert handback["cover"]["exe"] == "EALaunchHelper.exe"
     assert not (tmp_path / "stop.json").exists()             # a hand-back, not a hard stop
     assert fake.keys == []
+
+
+# ------------------------------------------- click-through overlays are not covers (A2 F3)
+# Measured on PC-1 (`cover_ignored.jsonl`): NVIDIA's overlay is full-screen, above every window,
+# relaunches within a second of being killed, and takes no input — `WS_DISABLED` (style
+# "0x9c000000") plus a layered, transparent extended style ("0x80020").
+NVIDIA = {"title": "NVIDIA GeForce Overlay DT", "pid": 61480, "exe": "NVIDIA Overlay.exe",
+          "minimized": False, "rect": [0, 0, 2559, 1440], "style": "0x9c000000",
+          "exstyle": "0x80020"}
+
+
+def test_a_disabled_click_through_overlay_is_not_a_cover():
+    """audit A2 F3: the overlay's own styles say nothing can be read from under it.
+
+    Red on the parent: `covering_window` returned the overlay dict for every look, so every
+    changed or UNKNOWN frame on that box stopped as "a foreign window covers the game".
+    """
+    assert covering_window([NVIDIA, GAME]) is None              # WS_DISABLED + transparent
+    assert covering_window([{**NVIDIA, "exstyle": "0x0"}, GAME]) is None        # WS_DISABLED alone
+    assert covering_window([{**NVIDIA, "style": "0x94000000", "exstyle": "0x20"}, GAME]) is None
+    assert covering_window([{**NVIDIA, "style": "0x94000000", "exstyle": "0x80020"}, GAME]) is None
+
+
+def test_the_splash_and_a_real_dialog_are_still_covers():
+    """The filter is the styles, never an exe allow-list: an opaque splash or a modal dialog stays.
+
+    `EA Splash Screen` carries neither style, and neither does a real `Frosty Mod Manager` dialog.
+    """
+    assert covering_window([SPLASH, GAME])["title"] == "EA Splash Screen"
+    dialog = {**SPLASH, "title": "Frosty Mod Manager", "exe": "MMCModManager.exe",
+              "style": "0x94cf0000", "exstyle": "0x00040000"}
+    assert covering_window([dialog, GAME])["title"] == "Frosty Mod Manager"
+
+
+def test_a_window_with_no_style_reported_is_still_a_cover():
+    """A driver that answers no style (or an old window dict) is not evidence of an overlay."""
+    assert covering_window([SPLASH, GAME])["fraction"] == 1.0
+    assert covering_window([{**SPLASH, "style": "not-a-number"}, GAME])["title"] == "EA Splash Screen"
+
+
+def test_an_overlay_does_not_stop_a_look_and_the_frame_is_read(tmp_path):
+    """Through one look: the overlay is in the list, the hub still classifies as the hub."""
+    fake = fake_madden("HUB_WEEKLY", windows=[NVIDIA, GAME])
+    pilot = make_pilot(tmp_path, fake)
+    frame, screen = pilot.look()
+    assert screen == "HUB_WEEKLY" and fake.keys == []
+
+
+# ------------------------------------------ the step engine's cover hand-back (A2 F4)
+def test_a_stepped_session_hands_back_the_cover_and_its_next(tmp_path, notices):
+    """audit A2 F4: `step_advance` caught a cover stop and dropped `cover` and `cover["next"]`.
+
+    In a stepped session (`step-start`/`step-do`/`--auto`) the frame that is another window's
+    picture handed back "take over from the screen" with `next` the generic `wait … --until-change`
+    / `look` commands, and no cover block anywhere: the reader could not tell a splash from a
+    stuck load, which is exactly what M-1905 built the block for.
+
+    Red on the parent: `cover` in the result and in `handback.json` was False, and `next[0]` was
+    a `step-do … look`.
+    """
+    from tools.madden_pilot import step_advance
+
+    fake = fake_madden("HUB_WEEKLY", windows=[SPLASH, GAME])
+    run = tmp_path / "step"
+    out = step_advance.start_step_session(
+        "advance", "CAREER-TUNE-X", run, driver=fake, watcher=lambda: False,
+        sleep=fake.sleep, clock=fake.clock,
+        highlight_reader=lambda frame, labels, spec: fake.highlight)
+    assert out["status"] == "handback", out
+    assert out["kind"] == "Stuck"
+    assert out["cover"]["title"] == "EA Splash Screen"
+    assert out["cover"]["fraction"] == 1.0
+    assert "close EA Splash Screen" in out["next"][0]
+    handback = json.loads((run / "handback.json").read_text())
+    assert handback["cover"]["exe"] == "EALaunchHelper.exe"
+    assert "close EA Splash Screen" in handback["next"][0]
+    assert not (run / "stop.json").exists()          # folded into the hand-back, as jobs does

@@ -163,8 +163,8 @@ Arrows are the catalog's exits. `goto(target)` takes the shortest route and plan
 - **Out of a recap:** WEEKLY_RECAP → Backspace (repeated) → HUB_GAMEDAY.
 - **Out of a roster prompt:** ROSTER_DECISION_PROMPT → Backspace → HUB_WEEKLY.
 - **The guarded Tier T acceptance route (2026-11-17, builder-39):** hub → **Z** one page left at a time through the tab ring (GAMEDAY → OPTIONS → LEAGUE → COACH CENTRAL → MANAGE ROSTER → WEEKLY HUB, measured with one press and one look per hop; **C is not used**, it moves one tab or three) → `HUB_OPTIONS` → highlight `USER TEAMS` (border checked) → Space → `USER_TEAMS` (read the list; Space on a named row opens its ACTIONS, where **only `SWITCH TO THIS CHARACTER`** is allowed and autopilot, league owner, cap penalties, commissioner and morale are refused) → Back → `HUB_OPTIONS` → Z → LEAGUE → Z → COACH CENTRAL → Z → `HUB_ROSTER` → `['walk', 'INJURY REPORT']` and Space → `INJURY_LIST` → confirm the player's own row → `PLAYER_CARD` → highlight `EDIT PLAYER` (border checked) → Space → `PLAYER_EDIT` → five C presses → `PLAYER_EDIT_APPEARANCE` (the lit 3D head — capture here, press nothing) → Back → `PLAYER_EDIT_EXIT` → **`discard_changes()`**: move to `DISCARD CHANGES`, read the border back, then Space → `PLAYER_CARD`. The live proof is `data/pilot_runs/2026-11-17_playeredit_*` (frames `…_teams/0005`, `0011`; `…_try/0005`; `…_edit/0010`, `0015`; `…_out/0002` SAVE highlighted, `0003` DISCARD highlighted). **Never** quit the franchise to leave: close Madden with the driver's graceful kill so nothing is written.
-- **The roster list — a healthy player (2026-11-17, builder-44):** hub → **Z** through the ring, which is the measured route (GAMEDAY → OPTIONS → LEAGUE → COACH CENTRAL → MANAGE ROSTER → WEEKLY HUB, one press and one look per hop) → `HUB_ROSTER` → confirm **`ROSTER`** → `ROSTER_LIST` → confirm the player's own row (`SELECT VIEW PLAYER CARD`, border checked) → `PLAYER_CARD` → on as the Tier T route above. `Pilot.plan("HUB_WEEKLY", "ROSTER_LIST")` is the graph (four `tab_prev` hops and one confirm; `HUB_OTHER` gained the Z edge onto MANAGE ROSTER, which nothing had before). **`ROSTER` is confirmed from its selection rectangle, not its label:** while it is selected its own word is not on the frame, so `Pilot.confirm_on` falls back to the one row-height bright band between `ADJUST LINEUP` and `CONTRACTS` (`row_anchors`) — and only when the label's box is absent, the band is 184–241 px (58 px) in that 126-px gap, and `ROSTER` is in `confirm_ok`. A neighbour's selection (18–19 px sliver in the same gap) or a missing PNG is a **stop with no Space**; `walk`/`highlight` still cannot read the row, and `CONTRACTS`, `DEPTH CHART` and the rest stay refused. `ROSTER_LIST` itself is `todo` (unseen): its anchors are the widget's measured cues and the first live look must confirm them.
-- **A live-switched session cannot reach MANAGE ROSTER (measured 2026-11-17, M-1892 FINDING B):** after `SWITCH TO THIS CHARACTER` one tab press toward MANAGE ROSTER registers twice and the page is passed in under 150 ms; the ring then reads GAMEDAY → WEEKLY HUB → COACH CENTRAL → LEAGUE → OPTIONS, and switching back does **not** restore it for the rest of the loaded session. `Pilot.goto` therefore **refuses to plan** `HUB_ROSTER`/`ROSTER_LIST` after a switch it made itself (`Pilot.tab_refusal`: a `Forbidden` stop with `safety: true`, written before the first look, so not one key is sent). The supported input is a save whose **user team is already the target** — a live session persists the switch into a clone and the capture pass then walks the ring normally. The guarded `SWITCH TO THIS CHARACTER` and `DISCARD CHANGES` rules are unchanged; the pilot only records that the switch happened.
+- **The roster list — a healthy player (2026-11-17, builder-44):** hub → **Z** through the ring, which is the measured route (GAMEDAY → OPTIONS → LEAGUE → COACH CENTRAL → MANAGE ROSTER → WEEKLY HUB, one press and one look per hop) → `HUB_ROSTER` → highlight+confirm **`ROSTER`** → `ROSTER_LIST` → confirm the player's own row (`SELECT VIEW PLAYER CARD`, border checked) → `PLAYER_CARD` → on as the Tier T route above. `Pilot.plan("HUB_WEEKLY", "ROSTER_LIST")` is the graph (four `tab_prev` hops, then `highlight ROSTER` and `confirm ROSTER`; `HUB_OTHER` gained the Z edge onto MANAGE ROSTER, which nothing had before). **The page opens with the border on `ADJUST LINEUP`**, so the exit carries the `highlight` step: confirming `ROSTER` straight off the arrival frame sent no key and stopped (audit A2 F1). **`ROSTER` is confirmed from its selection rectangle, not its label:** while it is selected its own word is not on the frame, so `Pilot.confirm_on` falls back to the one row-height bright band between `ADJUST LINEUP` and `CONTRACTS` (`row_anchors`) — and only when the label's box is absent, the band is 184–241 px (58 px) in that 126-px gap, and `ROSTER` is in `confirm_ok`. `Pilot.highlight` makes the same read: a row proved selected by that geometry counts as highlighted, so the walk does not stop on the row it has just reached. A neighbour's selection (18–19 px sliver in the same gap) or a missing PNG is a **stop with no Space**, and `CONTRACTS`, `DEPTH CHART` and the rest stay refused. `ROSTER_LIST` itself is `todo` (unseen): its anchors are the widget's measured cues and the first live look must confirm them. **The MANAGE ROSTER page is a hub** (`jobs.HUBS`, `step_advance.HUB_SCREENS`, `vision_bench.KIND_BY_SCREEN`): it was split out of `HUB_OTHER` and left out of those three tables, so a load that landed on it waited out `_load_franchise`'s budget and `advance` refused it as "not a hub" (audit A1 HIGH-2).
+- **A live-switched session cannot reach MANAGE ROSTER (measured 2026-11-17, M-1892 FINDING B):** after `SWITCH TO THIS CHARACTER` one tab press toward MANAGE ROSTER registers twice and the page is passed in under 150 ms; the ring then reads GAMEDAY → WEEKLY HUB → COACH CENTRAL → LEAGUE → OPTIONS, and switching back does **not** restore it for the rest of the loaded session. `Pilot.goto` therefore **refuses to plan** `HUB_ROSTER`/`ROSTER_LIST`/**`INJURY_LIST`** after a switch it made itself (`Pilot.tab_refusal`: a `Forbidden` stop with `safety: true`, written before the first look, so not one key is sent) — the injury report is behind the same dropped page and was missing from `MANAGE_ROSTER_SCREENS`, so the walk planned five hops *through* it and pressed `z` on the broken ring (audit A2 F2); `Pilot.plan` also skips a hop through any page the refusal names, so a child screen added under `HUB_ROSTER` later cannot be planned through it either. The supported input is a save whose **user team is already the target** — a live session persists the switch into a clone and the capture pass then walks the ring normally. The guarded `SWITCH TO THIS CHARACTER` and `DISCARD CHANGES` rules are unchanged; the pilot only records that the switch happened.
 - **Skip a live event** (free agency, and the UDFA event after the draft): the advance is locked, so ADVANCE_LOCKED →
   Space on OK → Z to LIVE_EVENT_FRENZY → hold Escape → LIVE_EVENT_FRENZY_MODAL → Down onto SIMULATE TO END OF FRENZY →
   Space → FREE_AGENCY_ENDED → Space on OK → C to GAMEDAY. The route to ADVANCE_MENU goes through the event, so the
@@ -515,6 +515,18 @@ what was watched. `launch` reports the same reason as a stop.
   `LAUNCH_STALL_MIN` (30), with `nan`/`inf`/`<= 0` refused before the saves folder, the manager or a
   key is touched.
 
+**The cap has to be able to run at all** (audit A1 HIGH-1). It could not: `_start_madden` called the
+launch runner **inline** before `_wait_window`, and on Seat 1 that runner was
+`subprocess.run(cmd.exe /c start …)`, which WSL keeps inside until the whole descendant tree is gone.
+With MMC blocked on its prompt the call sat for 20 minutes, so `--launch-stall`, `--launch-grace` and
+`--launch-timeout` were all dead until it returned (measured: 1200 s, `launch_stall: None`). Two
+changes, both kept: the Seat-1 start is **detached** (`Popen` with its own session and
+stdin/stdout/stderr dropped, so interop returns as soon as the command is issued; a start that cannot
+happen at all still fails inside `LAUNCH_SETTLE` and reads as the same refusal), and the runner is
+called on a **daemon thread** so the window wait — and the caps in it — starts either way. An
+injected runner that blocks is judged the same way; only a failure within `LAUNCH_SETTLE` (0.25 s)
+is a refusal.
+
 ### 5.6 Before debugging a stop or a hand-back: the failure index
 
 Every stop and hand-back in `data/pilot_runs` is already one of a few dozen **signatures**, and the
@@ -541,7 +553,11 @@ appeared (`M-1865` Scope C, run `014233`'s 21 identical load-art looks).
 **The preflight** (`jobs.machine_preflight`, M-1843 item 2) runs at the start of `launch`,
 `boot-game`, `sim-season` and `advance`, **before the saves folder is touched, the manager started
 or a key pressed**, and refuses a doomed run with one named cause. `--no-preflight` skips it; a dry
-run always does. Its checks, in the order a doomed run fails:
+run always does. **Start-up park recovery runs before it** (audit A1 MED-1): a run that crashed
+with `--park-saves` left the other saves in `Mu Saves Parked/<timestamp>/`, and the `saves` check
+would refuse the very save `recover_park` was about to put back — `boot-game` and `launch` now
+recover first, the order `sim-season` and `advance` already used. Its checks, in the order a doomed
+run fails:
 
 | Check | Reads | Refuses when |
 |---|---|---|
@@ -554,7 +570,10 @@ run always does. Its checks, in the order a doomed run fails:
 
 Every check's answer (`ok`, `warn`, `unknown`, `refused`, `skipped`) and what it read travel on
 `result.json`'s **`preflight`**, so a healthy start is recorded as well as a refusal, and the ntfy
-summary carries one line (`preflight ok (6 checks)`, `preflight refused at ea-client`).
+summary carries one line (`preflight ok (6 checks)`, `preflight refused at ea-client`). That
+includes `boot-game`'s own hand-backs and its refusals after the preflight (`park`, `launch`, "a
+franchise is already loaded"): they are returned by the job, not swallowed as a `PilotStop`, so the
+block is passed to them explicitly (audit A1 LOW-2).
 
 **The boundaries are the point**, and they are §5.4's: a check whose evidence cannot be read
 answers `unknown` and never refuses. That covers a box that cannot run `tasklist`, a driver that
@@ -603,6 +622,17 @@ process) covering at least `COVER_MIN_FRACTION` (0.5) of the client area is a co
 notification or the taskbar strip never reaches it, and a window listed *behind* the game covers
 nothing however much the rects overlap.
 
+**A window that takes no input is not a cover** (audit A2 F3, M-1917). `win_agent._window_info` now
+reports the window's extended style beside its style (`style`, `exstyle`), and a window whose style
+carries `WS_DISABLED` (`0x08000000`) or whose extended style carries `WS_EX_TRANSPARENT`
+(`0x00000020`) is skipped: it is drawn by the DWM but nothing can land in it, and the pixels under
+it are still Madness's. That is NVIDIA's `NVIDIA GeForce Overlay DT` (`NVIDIA Overlay.exe`, measured
+live: `style="0x9c000000"`, `exstyle="0x80020"` = layered + click-through, full-screen, above every
+window, respawned within a second of being killed), which sat over the game and turned every changed
+or UNKNOWN frame on that box into "a foreign window covers the game". The filter is the styles, never
+an exe allow-list: `EA Splash Screen` and a real `Frosty Mod Manager` dialog carry neither flag and
+are still named, and a driver that reports no style is treated as no claim.
+
 **A covered frame is never believed.** It is saved as `steps/NNNN_COVERED.png`/`.json` (with the
 discarded classification and the cover block beside it, so the evidence survives), it is **not**
 classified as a screen, its picture is **not** read for a known-unknown signature (`stop()`
@@ -611,7 +641,10 @@ title and exe, the share of the client area it covers, and what to do — close 
 and, when it is EA's launch helper showing an offline notice, dismiss that notice or close the helper
 and check EA Desktop's connection. It arrives as the `cover` block (`title`, `exe`, `pid`,
 `fraction`, `rect`, `game_rect`, `next`) on the stop, so `boot-game`'s `handback.json` and `launch`'s
-`result.json` both carry it, with `next` from the block rather than "check the screenshot".
+`result.json` both carry it, with `next` from the block rather than "check the screenshot". A
+**stepped** session (`step-start`/`step-do`/`--auto`) hands it back the same way (audit A2 F4):
+`handback.json` carries the `cover` block and its guidance is the **first** entry of `next`, before
+the generic `step-do … look`/`wait` commands, instead of being dropped with the stop.
 
 **What it costs.** The probe runs on the two frames where a cover can arrive unseen — one that reads
 UNKNOWN (the measured false hand-back) and one whose picture changed since the last look — so a

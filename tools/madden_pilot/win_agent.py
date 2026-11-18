@@ -173,6 +173,10 @@ def _window_info(hwnd: int) -> dict:
         "minimized": bool(win32gui.IsIconic(hwnd)),
         "elevated": elevated(pid),
         "style": hex(win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE) & 0xFFFFFFFF),
+        # The extended style is what tells a click-through overlay (NVIDIA's, M-1917) from a real
+        # splash or dialog: `WS_EX_TRANSPARENT`/`WS_EX_LAYERED` windows are drawn above the game
+        # but take no input and never replace Madden's picture (audit A2 F3).
+        "exstyle": hex(win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE) & 0xFFFFFFFF),
     }
 
 

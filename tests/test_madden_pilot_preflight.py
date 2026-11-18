@@ -443,3 +443,53 @@ def test_every_wired_job_takes_the_no_preflight_and_load_stall_flags():
     assert launch.load_stall == 90
     boot = parser.parse_args(["boot-game", "--save", "CAREER-TUNE-X"])
     assert boot.load_stall == jobs.LOAD_STALL
+
+
+# ------------------------------------------------- the preflight's place in the run order
+def test_boot_game_recovers_a_crashed_park_before_the_preflight_judges_the_saves(tmp_path, notices):
+    """audit A1 MED-1: `boot_game` ran `machine_preflight` before `recover_park`.
+
+    A `boot-game --park-saves` run that crashes leaves the other saves in `Mu Saves Parked/
+    <timestamp>/`. The next run is refused by its own preflight — "no save CAREER-TUNE-B in the
+    saves folder (clone-save first)" — for a save that is simply parked, and `recover_park` (which
+    would have put it back) never ran. `sim-season` and `advance` already recover first.
+
+    Red on the parent: the refusal above, with `CAREER-TUNE-B` still parked.
+    """
+    fake, _ = fake_madden(start="FRANCHISE_LIST", tiles=("TUNE-B",))
+    folder = tmp_path / "saves"
+    folder.mkdir()
+    (folder / "CAREER-TUNE-A").write_bytes(b"a")
+    (folder / "CAREER-TUNE-B").write_bytes(b"b")
+    parked = jobs.park_saves("CAREER-TUNE-A", folder=folder, watch=lambda: False)
+    assert parked["ok"] and parked["moved"] == ["CAREER-TUNE-B"], parked
+    assert not (folder / "CAREER-TUNE-B").exists()          # the crashed run left it parked
+    out = jobs.boot_game(make_pilot(tmp_path / "run", fake), save="CAREER-TUNE-B",
+                         watcher=lambda: False, folder=folder, run=lambda argv: None,
+                         madden_running=lambda: False, manager_running=lambda: False,
+                         preflight_state=healthy(folder, pack="Mu Test"))
+    assert (folder / "CAREER-TUNE-B").exists(), "recover_park did not run before the preflight"
+    assert "clone-save first" not in str(out.get("why") or ""), out
+    assert out["status"] != "refused", out
+    assert out["park_recovery"] and out["preflight"]["ok"] is True
+
+
+def test_a_post_preflight_refusal_keeps_the_preflight_on_result_json(tmp_path, notices):
+    """audit A1 LOW-2: `boot_game`'s own refusals after the preflight dropped its answers.
+
+    `MADDEN_PILOT.md` §5.7: every check's answer travels on `result.json`'s `preflight`. `@job`
+    only merges `progress` when a `PilotStop` escapes, and `boot_game` returns these refusals
+    itself, so the field vanished exactly where a reader needs it.
+
+    Red on the parent: `"preflight" in result.json` was False.
+    """
+    fake, _ = fake_madden(start="HUB_WEEKLY")
+    (tmp_path / "CAREER-TUNE-X").write_bytes(b"x")
+    out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", watcher=lambda: False,
+                         folder=tmp_path, run=lambda argv: None, madden_running=lambda: False,
+                         manager_running=lambda: False,
+                         preflight_state=healthy(tmp_path, save="CAREER-TUNE-X", pack="Mu Test"))
+    assert out["status"] == "refused" and "already loaded" in out["why"], out
+    saved = result_json(tmp_path)
+    assert saved["preflight"]["ok"] is True
+    assert "preflight" in out and out["preflight"]["ok"] is True

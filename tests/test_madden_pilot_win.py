@@ -874,3 +874,29 @@ def test_find_window_prefers_a_non_minimised_game_window(agent, monkeypatch):
     restored = {**_window(), "hwnd": 7, "minimized": False}
     monkeypatch.setattr(agent, "list_windows", lambda t: [iconic, restored])
     assert agent.find_window("Madden NFL 27")["hwnd"] == 7
+
+
+def test_window_info_reports_the_extended_style(agent, monkeypatch):
+    """audit A2 F3: without `exstyle` the pilot cannot tell an overlay from a splash.
+
+    `covering_window` skips a window whose extended style carries `WS_EX_TRANSPARENT` (NVIDIA's
+    click-through overlay) and one whose style carries `WS_DISABLED`; `_window_info` recorded
+    `GWL_STYLE` only, so the extended read was never available on the wire.
+    """
+    agent.win32con.GWL_STYLE = -16
+    agent.win32con.GWL_EXSTYLE = -20
+    monkeypatch.setattr(agent.win32process, "GetWindowThreadProcessId", lambda h: (0, 4242),
+                        raising=False)
+    monkeypatch.setattr(agent.win32gui, "GetClientRect", lambda h: (0, 0, 1920, 1080), raising=False)
+    monkeypatch.setattr(agent.win32gui, "ClientToScreen", lambda h, pt: (8, 31), raising=False)
+    monkeypatch.setattr(agent.win32gui, "GetWindowText", lambda h: "Madden NFL 27", raising=False)
+    monkeypatch.setattr(agent.win32gui, "GetForegroundWindow", lambda: 7, raising=False)
+    monkeypatch.setattr(agent.win32gui, "IsIconic", lambda h: False, raising=False)
+    styles = {-16: 0x14000000, -20: 0x00080020}
+    monkeypatch.setattr(agent.win32gui, "GetWindowLong",
+                        lambda h, which: styles[which], raising=False)
+    monkeypatch.setattr(agent, "exe_name", lambda pid: "Madden27.exe")
+    monkeypatch.setattr(agent, "elevated", lambda pid: False)
+    info = agent._window_info(7)
+    assert info["style"] == "0x14000000"
+    assert info["exstyle"] == "0x80020"                  # WS_EX_LAYERED | WS_EX_TRANSPARENT

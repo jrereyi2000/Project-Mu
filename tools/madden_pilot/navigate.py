@@ -109,6 +109,35 @@ def rect_covered(inner, outer):
     return ((right - left) * (bottom - top)) / (iw * ih)
 
 
+def _style_flag(window, name):
+    """One `GWL_*STYLE` value as an int, or 0 when the driver did not report it.
+
+    `win_agent._window_info` records `style` and `exstyle` as hex strings; a test's own window
+    dict (and a driver too old to answer) may omit either. A missing style is "no claim", never a
+    filter match — the same rule the rest of the probe keeps.
+    """
+    value = window.get(name)
+    try:
+        return int(str(value), 16) if isinstance(value, str) else int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+# A window that cannot take a click is not covering Madden, whatever its rect: it is drawn by the
+# DWM but nothing can land in it, and Madden's own picture is still what `look` grabs (audit A2
+# F3, M-1917). NVIDIA's `NVIDIA GeForce Overlay DT` is exactly that: full-screen, WS_DISABLED
+# (`0x9c000000` = WS_POPUP | WS_VISIBLE | WS_DISABLED | WS_CLIPSIBLINGS) **and** layered +
+# click-through, so it sat above the game permanently and stopped every changed frame.
+WS_DISABLED = 0x08000000           # the window takes no input at all
+WS_EX_TRANSPARENT = 0x00000020     # mouse clicks fall through to whatever is underneath
+COVER_IGNORED_STYLES = ((WS_DISABLED, "style"), (WS_EX_TRANSPARENT, "exstyle"))
+
+
+def _not_drawn_over_the_game(window):
+    """True when `window` carries a style that says it cannot receive input (an overlay)."""
+    return any(_style_flag(window, attr) & flag for flag, attr in COVER_IGNORED_STYLES)
+
+
 def covering_window(windows, title=TITLE, minimum=COVER_MIN_FRACTION):
     """The foreign top-level window drawn over Madden's client area, or None.
 
@@ -117,7 +146,10 @@ def covering_window(windows, title=TITLE, minimum=COVER_MIN_FRACTION):
     the game's own entry is therefore drawn over it; one listed after is behind it and covers
     nothing, however much their rects overlap. The game window itself and any other window of
     Madden's own process are skipped (a game's own hidden/re-created window is not a foreign one),
-    as is a minimised window, which the DWM does not draw.
+    as is a minimised window, which the DWM does not draw, and a **disabled or click-through**
+    one (`WS_DISABLED`, `WS_EX_TRANSPARENT`): an overlay in that state cannot take a press and
+    does not replace Madden's picture (audit A2 F3, M-1917's NVIDIA overlay). A real splash or
+    dialog carries neither style, so `EA Splash Screen` is still named.
 
     The answer is a dict (`title`, `exe`, `pid`, `fraction`, `rect`, `game_rect`) only when the
     overlap reaches `minimum` of the client area — a tooltip, a notification or the taskbar strip
@@ -147,6 +179,8 @@ def covering_window(windows, title=TITLE, minimum=COVER_MIN_FRACTION):
             continue
         if game_pid is not None and window.get("pid") == game_pid:
             continue                      # the game's own window, not a foreign one
+        if _not_drawn_over_the_game(window):
+            continue                      # a disabled/click-through overlay: nothing under it
         fraction = rect_covered(game_rect, window.get("rect") or [])
         if fraction >= minimum:
             return {"title": str(window.get("title") or "(untitled window)"),
@@ -223,7 +257,7 @@ def row_band_between(frame, above, below, bright=ROW_BRIGHT, cover=ROW_FILL_COVE
 # on a page the ring has dropped, so the walk does not try: the supported input is a save whose
 # user team is already the target (a separate live session persists one), and the pilot refuses
 # to plan the page after a switch it made itself.
-MANAGE_ROSTER_SCREENS = ("HUB_ROSTER", "ROSTER_LIST")
+MANAGE_ROSTER_SCREENS = ("HUB_ROSTER", "ROSTER_LIST", "INJURY_LIST")
 SWITCH_CHARACTER = "SWITCH TO THIS CHARACTER"
 # The landing page's CONTINUE resumes whichever franchise was played last (it is the card the
 # profile's own last-loaded save fills in), so the pilot's standing rule is that it never guesses:
@@ -714,7 +748,14 @@ class Pilot:
             self.stop(f"couldn't walk the highlight to {label} on {screen} (read {cur!r})", Stuck)
 
     def highlight(self, label, limit=12):
-        """Move the highlight onto `label` with the arrow keys along the screen's `nav` axis."""
+        """Move the highlight onto `label` with the arrow keys along the screen's `nav` axis.
+
+        A label whose own word vanishes while it is selected (`HUB_ROSTER`'s `ROSTER`, read by the
+        selection rectangle between its anchors) counts as already highlighted when
+        `_row_confirm_ok` proves it (audit A2 F1): the same read `confirm_on` makes, so the two can
+        never disagree — without it the arrow moved the cursor correctly and the walk then stopped
+        on the row it had just reached, with no Space ever sent.
+        """
         screen = self.screen
         spec = self.spec()
         fwd, back = self._nav_keys(spec)
@@ -723,6 +764,8 @@ class Pilot:
             labels = opts if any(label_match(label, o) for o in opts) else opts + [label]
             cur = self.highlighted(labels=labels)
             if cur is not None and same_option(cur, label):
+                return
+            if self._row_confirm_ok(label, screen):
                 return
             if cur is None and spec.get("unreadable_selection") == "stop":
                 # This screen says an unreadable selection is a dead end, not a starting point
@@ -937,6 +980,10 @@ class Pilot:
             s = q.popleft()
             for nxt, steps in (self.spec(s).get("exits") or {}).items():
                 if nxt in prev or nxt not in self.screens or self.spec(nxt).get("no_route"):
+                    continue
+                if self.tab_refusal(nxt):
+                    # A hop *through* a page the switched ring dropped is no route either (audit
+                    # A2 F2): checking only the target planned the walk across the broken tab.
                     continue
                 prev[nxt] = (s, steps)
                 if nxt == target:
