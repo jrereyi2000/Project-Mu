@@ -228,6 +228,13 @@ def test_check_says_a_helper_commit_is_exactly_its_claim(repo, tmp_path):
     assert cp.main(["--check", sha]) == 0
 
 
+def test_check_is_clean_for_a_new_file_the_claim_named(repo, tmp_path):
+    """A new file has no hunks to claim, so --check compares its size, not a hunk list."""
+    (repo / "new.py").write_text("one\ntwo\n")
+    assert cp.main(["--paths", "new.py", "--message-file", commit_message(tmp_path)]) == 0
+    assert cp.main(["--check", out(repo, "rev-parse", "HEAD")]) == 0
+
+
 def test_check_warns_on_a_plain_only_commit_that_swept_a_shared_file(repo, tmp_path):
     """The incident shape: one commit, two far-apart hunks in a shared file, no claim."""
     write(repo / "PROJECT_SPEC.md", numbered(200, "spec row"))

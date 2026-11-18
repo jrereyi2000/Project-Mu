@@ -726,6 +726,15 @@ def check(args):
             )
         for path in sorted(committed & claimed):
             want = receipt["paths"][path]
+            if want.get("new_file"):
+                # a new file has no hunks to claim: compare its size instead
+                added = numstat[path][0]
+                if added != str(want["numstat"][0]):
+                    warnings.append(
+                        "%s: a new file the claim named is not the new file the commit added "
+                        "(claimed +%d, commit +%s)" % (path, want["numstat"][0], added)
+                    )
+                continue
             got = [
                 {
                     "old_start": h.old_start,
