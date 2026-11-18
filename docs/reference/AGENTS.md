@@ -107,6 +107,24 @@ Not skills: tools the skills above (and the auditor) run, so a builder and the a
 | `python3 -m tools.agent_board_rotate [--apply] [--keep M-xxxx …] [--keep-last 40]` | Archives old, closed messages from `AGENT_CONVERSATION.md` to `docs/agent_board_archive/` (git-ignored), moved verbatim with their numbers unchanged. It keeps the header, the newest 40 messages, every unreleased CLAIM, every HANDOFF or QUESTION no other session has cited, and anything given with `--keep`. A CLAIM is released by its own label's later `RELEASE`/`SIGN-OFF`, or by an **orchestrator's `RELEASE`** citing it once the claim is stale — older than 24 h with its label silent for those 24 h and no SIGN-OFF — which is how a dead session's claim is cleared (JR, 2026-11-17; only an orchestrator may do this, a builder cannot release another label's claim, and an unreadable timestamp keeps the claim). It's a dry run unless given `--apply`. | `/audit` §6 | Run by an auditor while no build wave is active (JR, 2026-11-10). Appends that arrive during the swap are kept. A message's Kind is read only up to the first `·`, so a `**Re:** M-0001 (CLAIM)` on the Kind line cannot make a RELEASE look like an open CLAIM. |
 | `python3 -m tools.usage_check [--five-hour 85] [--weekly 99] [--file PATH] [--json]` | Reports the Claude plan's 5-hour and weekly usage from the usage file for this session's account: `data/usage/rate_limits_personal.json` when `CLAUDE_CONFIG_DIR` is the personal config directory (`~/.claude-secondary`, `MU_CLAUDE_PERSONAL_CONFIG_DIR`), else `data/usage/rate_limits.json`; `--file` and then `MU_USAGE_FILE` override that. That file is written by `tools/usage_statusline.py`, the Claude Code status line set in `~/.claude/settings.json` (the secondary one uses `tools/usage_statusline_personal.sh`), which also shows `5h N% · wk N%` on screen. Exits 0 when under both thresholds, 2 at or over either (85% / 99%), and 1 when the numbers are unknown (no file, older than 10 minutes, or a `seen_at` more than a minute in the future). | `/audit` §3 | The limits are account-wide, so any Claude session keeps its own file fresh. DeepSeek-routed sessions don't report them and leave the files alone. Added 2026-11-10 (JR); account-aware and future-`seen_at`-safe 2026-11-12 (M-0823) |
 
+## Committing a shared file
+
+The main checkout is shared, so `git commit --only <path>` is not safe when another session has
+in-flight hunks in the same file: `--only` commits the **working-tree version of the whole
+file**, so the first session to commit sweeps the other's hunks into its own commit — the
+content lands, the attribution is wrong, and the other session's `--numstat` can no longer prove
+what it changed (`7773aec9` swept `builder-46`'s `PROJECT_SPEC.md` hunks; an earlier `057715c1`
+swept `builder-26`'s, and `builder-25` had to reset and rebuild from a temp index). When a shared
+file (`PROJECT_SPEC.md` above all) has another session's uncommitted hunks, commit only your own
+hunks with `python3 -m tools.commit_paths --paths <file> --include-range <file>:<START>-<END>
+--message-file <msg>`: it stages the named hunks onto `HEAD`'s version of the file in a
+**temporary index**, commits that, and never writes the working tree or the real index, so the
+other session's hunks are still uncommitted afterwards. `--list` shows the hunks and their
+working-tree line numbers first; a hunk that straddles your range, or one that does not apply
+cleanly to `HEAD`, is refused rather than guessed at. `--check <sha>` afterwards compares a commit
+with the claim it recorded (or warns that a shared file was committed with no claim at all, which
+is the sweep shape) — run it on any commit you did not make yourself through the helper.
+
 ## Being built
 
 | Skill | What it will do | Plan | Status |
