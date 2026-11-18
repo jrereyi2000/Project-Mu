@@ -61,6 +61,23 @@ def _png(path: Path, width: int = 32, height: int = 32, rgb=(200, 40, 40)) -> Pa
     return path
 
 
+HEAD_FRAME_FIXTURE = ROOT / "tests" / "fixtures" / "facescan_appearance_head.png"
+
+
+def _head_frame(path: Path) -> Path:
+    """Write the real `APPEARANCE -> HEAD` frame fixture at `path`, in that path's own format.
+
+    A `check` screenshot is only scored when `headshots.facescan.ingame.head_crop` can find the
+    head in it (plan §2.7), so the check tests use the crop-tested fixture rather than a flat PNG.
+    """
+    from PIL import Image  # noqa: PLC0415 - only the frame fixture needs it
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with Image.open(HEAD_FRAME_FIXTURE) as image:
+        image.convert("RGB").save(path)
+    return path
+
+
 def _png_size(path: Path) -> tuple[int, int]:
     head = path.read_bytes()[:24]
     assert head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR"
@@ -802,10 +819,10 @@ def test_check_cohort_live_scoring_with_injected_scorer_and_qa_precedence(tmp_pa
     hs4 = _png(tmp_path / "heads" / "104.png", 32, 32)
 
     in_game = tmp_path / "in_game"
-    _png(in_game / "101.png", 32, 32)                     # qa.csv overrides scorer
-    _png(in_game / "MooreDante_102.webp", 32, 32)         # found by <asset_name>.webp
-    _png(in_game / "903.jpg", 32, 32)                     # found by <pgid>.jpg
-    explicit_shot = _png(tmp_path / "custom" / "104.png", 32, 32)
+    _head_frame(in_game / "101.png")                      # qa.csv overrides scorer
+    _head_frame(in_game / "MooreDante_102.webp")          # found by <asset_name>.webp
+    _head_frame(in_game / "903.jpg")                      # found by <pgid>.jpg
+    explicit_shot = _head_frame(tmp_path / "custom" / "104.png")
 
     (in_game / "qa.csv").write_text("player_id,cosine\n101,0.55\n", encoding="utf-8")
 
@@ -872,7 +889,7 @@ def test_check_cohort_skips_self_match_and_handles_missing_insightface(tmp_path,
 
     # F4: missing insightface
     shot = in_game / "101.png"
-    shot.write_bytes(b"fake-png")
+    _head_frame(shot)
     qa_csv2 = tmp_path / "qa_no_if.csv"
 
     def raise_missing(h, s):

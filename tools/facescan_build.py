@@ -14,8 +14,10 @@ texture and landmarks and the headshot's landmark JSON beside it. `build` is PC-
 `duplicate-face` per player, one `import-texture` over the duplicate's `_color` resource, then
 one `export-mod` for the cohort; `--dry-run` prints those commands and touches no harness. `save`
 writes `PLYR_ASSETNAME` through `pipeline/save_reader/save_writer.mjs` and refuses any save that
-is not `CAREER-TUNE-*` (`docs/reference/TUNING_LEAGUE.md`). `check` turns the in-game screenshots
-and a `qa.csv` cosine into the QA CSV, and lists the players still owed a screenshot. `preview` is
+is not `CAREER-TUNE-*` (`docs/reference/TUNING_LEAGUE.md`). `check` crops the head out of each
+in-game screenshot (`headshots.facescan.ingame`) before scoring it — a frame that is not an
+`APPEARANCE -> HEAD` render is owed with the reason, never scored — turns those cosines and a
+`qa.csv` cosine into the QA CSV, and lists the players still owed a screenshot. `preview` is
 offline and optional: it renders front/three-quarter/side per player through Blender (per-player
 failure, never a crash, when Blender is missing) and writes the cohort's `review.html`.
 
@@ -38,6 +40,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from headshots.facescan import base_heads
 from headshots.facescan import cohort as cohort_lib
+from headshots.facescan import ingame
 from headshots.facescan import manifest as manifest_lib
 from headshots.facescan.base_heads import FacescanError, FacescanHarnessMissing
 from headshots.facescan.cohort import CohortError
@@ -806,7 +809,7 @@ def save_cohort(
 
 QA_COLUMNS = (
     "player_id", "name", "asset_name", "base_asset", "base_tone", "base_source", "match_score",
-    "headshot", "screenshot", "cosine", "status", "failed", "note",
+    "headshot", "screenshot", "crop_box", "cosine", "score_kind", "status", "failed", "note",
 )
 #: `base_source` values: a duplicable shipped head, or a generated one (D33 Q4/F6, option (b)).
 BASE_SOURCE_MATCHED = "matched"
@@ -905,6 +908,13 @@ def check_cohort(
     cell: that CSV *is* the list of screenshots still owed. The `failed` column is `yes` only
     for a measured failure, so "not checked yet" never reads as "looked bad".
 
+    A live score is a **head-to-headshot** cosine: the capture is the whole 1080p screen, so
+    `headshots.facescan.ingame.head_crop` crops the head out of the `APPEARANCE -> HEAD` page
+    first and a frame that is not one (a menu, a list, a modal) is `OWED` with the refusal in
+    `note` — never scored. `crop_box` records the box in the frame's pixels, the `screenshot`
+    column the source frame, and `score_kind` what the number is (`head_to_headshot`, `qa_csv`
+    for a supplied row, `no_score`). The crops are kept beside the CSV in `crops/`.
+
     Three columns are the D33 record, filled from the cohort and the base-head library: `base_tone`
     is the base's skin-tone digit, left **empty** when no roster player owns the head and the tone is
     therefore unknown (Q1a: it is flagged, never inferred); `base_source` is `gen_fallback` for a
@@ -968,6 +978,8 @@ def check_cohort(
         cosine: float | None = None
         status = ""
         note = ""
+        crop_box = ""
+        score_kind = ingame.SCORE_NONE
         if "ok" in earlier and not earlier.get("ok"):
             status = "FAILED"
             note = f"build failed: {earlier.get('error') or 'unknown error'}"
@@ -987,26 +999,40 @@ def check_cohort(
                     cosine = float(raw_cosine)
                 except (TypeError, ValueError):
                     cosine = None
+                if cosine is not None:
+                    score_kind = ingame.SCORE_QA_CSV
 
             if cosine is None and in_game is not None:
                 headshot_path = Path(str(player.get("headshot") or ""))
                 screenshot_path = Path(screenshot)
                 if headshot_path.is_file() and screenshot_path.is_file():
-                    score_fn = scorer or _arcface_cosine
-                    try:
-                        scored = score_fn(headshot_path, screenshot_path)
-                    except (ImportError, ModuleNotFoundError) as exc:
-                        if not locals().get("_warned_no_insightface"):
-                            print(f"WARNING: insightface unavailable ({exc}); marking remaining rows OWED", file=sys.stderr)
-                            _warned_no_insightface = True
+                    # The capture is the whole screen: crop the head before anything is scored, and
+                    # refuse a frame that is not a head render. No score is better than a wrong one.
+                    crop_path = out.parent / "crops" / f"{player_id or pgid}.png"
+                    crop = ingame.head_crop(screenshot_path, out_png=crop_path)
+                    if not crop.ok:
                         status = "OWED"
-                        note = "owed: insightface unavailable"
+                        note = f"owed: no head crop — {crop.reason}"
                     else:
-                        if scored is not None:
-                            cosine = float(scored)
-                        else:
+                        crop_box = crop.box_csv
+                        score_fn = scorer or _arcface_cosine
+                        try:
+                            scored = score_fn(headshot_path, Path(crop.out or crop_path))
+                        except (ImportError, ModuleNotFoundError) as exc:
+                            if not locals().get("_warned_no_insightface"):
+                                print(f"WARNING: insightface unavailable ({exc}); marking remaining rows OWED", file=sys.stderr)
+                                _warned_no_insightface = True
                             status = "OWED"
-                            note = "owed: no face detected for cosine scoring"
+                            score_kind = ingame.SCORE_NONE
+                            note = "owed: insightface unavailable"
+                        else:
+                            if scored is not None:
+                                cosine = float(scored)
+                                score_kind = ingame.SCORE_HEAD_TO_HEADSHOT
+                            else:
+                                status = "OWED"
+                                score_kind = ingame.SCORE_NONE
+                                note = "owed: no face detected in the head crop"
 
             if cosine is not None:
                 if cosine < float(threshold):
@@ -1017,6 +1043,7 @@ def check_cohort(
                     note = f"cosine {cosine:.3f}"
             elif not status:
                 status = "OWED"
+                score_kind = ingame.SCORE_NONE
                 note = "owed: no qa.csv row for this player" if qa is None else "owed: qa.csv row has no cosine"
 
         # The D33 flags, kept in the same row: a base with no roster tone is named, never guessed
@@ -1041,7 +1068,9 @@ def check_cohort(
             "match_score": match_score,
             "headshot": player.get("headshot") or "",
             "screenshot": screenshot,
+            "crop_box": crop_box,
             "cosine": "" if cosine is None else f"{cosine:.4f}",
+            "score_kind": score_kind,
             "status": status,
             "failed": "yes" if status == "FAILED" else "no",
             "note": note,
@@ -1069,6 +1098,7 @@ def check_cohort(
             row["name"] for row in rows if row["base_source"] == BASE_SOURCE_GEN_FALLBACK
         ],
         "tone_unknown": [row["name"] for row in rows if not row["base_tone"] and row["base_asset"]],
+        "no_score": [row["name"] for row in rows if row["score_kind"] == ingame.SCORE_NONE],
         "players": rows,
     }
 
