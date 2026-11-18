@@ -2529,7 +2529,9 @@ def find_packages(b, valuer, player_id, buyers=None, per_team=3):
             continue
         x = {"type": "PLAYER", "player_id": player_id, "from": seller, "to": buyer}
         if in_season:
-            deals = rental_packages(b, buyer, seller, x) + swap_packages(b, valuer, buyer, seller, x)
+            # The same call the weekly search makes (shaped_buy_deals / shaped_sell_deals): a taxed pair's seller
+            # may ask a round earlier, and a diagnostic that hid that package would not show the engine's deals.
+            deals = rental_packages(b, buyer, seller, x, True) + swap_packages(b, valuer, buyer, seller, x)
             if (p["ovr"] or 0) >= BLOCKBUSTER_OVR:
                 deals += blockbuster_packages(b, buyer, seller, x)
         else:

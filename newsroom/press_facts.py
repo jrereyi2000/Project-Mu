@@ -14,6 +14,7 @@ cannot call a mark broken that the writer tools rank.
 """
 from __future__ import annotations
 
+import math
 import re
 from engines.relationship_producers.rules import FIRING_LINE, HOT_SEAT_PRESSURE
 
@@ -1018,8 +1019,10 @@ class _CheckContext:
                         sent_start = self._sentence_start(text, m.start())
                         sent_end = self._sentence_end(text, m.end())
                         before_ctx, local_ctx = self._stat_claim_context(text, m, sent_start, sent_end)
-                        prefixed = self._prefixed_stat(stat, _stat_category(before_ctx, local_ctx))
-                        key = (self._memory_subject_key(subject), prefixed, value)
+                        key = (self._memory_subject_key(subject),
+                               self._memory_stat_key(stat, before_ctx, local_ctx,
+                                                     self._stat_speaks_average(text, sent_start, m.start(),
+                                                                               sent_end, m.end())), value)
                         self.memory_stats.add(key)
                         if quote_week is not None:
                             self.memory_stat_weeks.setdefault(key, set()).add(quote_week)
@@ -1120,10 +1123,15 @@ class _CheckContext:
                 norm = _norm(m.group(0))
                 if norm == "will" and self._WILL_FOLLOW_RE.match(text[m.end():]):
                     continue
-                # A full name outranks a first or last name ending at the same place ("Tua Tagovailoa" over "Tua").
+                # A full name outranks a first or last name ending at the same place ("Tua Tagovailoa" over "Tua"),
+                # and a one-word match the sentence contradicts (Derrick Henry keyed to Derrick Brown) is no match
+                # at all (M-1747 INF-4).
+                subj = self.person_map.get(norm)
+                if not self._short_name_ok(text, m.start(), m.end(), subj or {}, norm):
+                    continue
                 rank = (m.end(), len(norm.split()) >= 2)
                 if best is None or rank > best[0]:
-                    best = (rank, self.person_map.get(norm))
+                    best = (rank, subj)
         team_hit = None
         if self.team_pattern:
             for m in self.team_pattern.finditer(text, sent_start, pos):
@@ -1143,6 +1151,33 @@ class _CheckContext:
     def _subject_before(self, text, pos, window=6):
         return self._subject_before_with_end(text, pos, window=window)[0]
 
+    _NAME_TAIL_RE = re.compile(r"\s*([A-Z][\w'’.-]*)")
+    _NAME_HEAD_RE = re.compile(r"([A-Z][\w'’.-]*)\s*$")
+
+    def _short_name_ok(self, text, start, end, subject, matched):
+        """False when the sentence's own words contradict a first- or surname-only match (M-1747 INF-4).
+
+        Roster names collide: the real sheets carry Derrick Brown and Mike Jackson, so "Derrick Henry ran for
+        138" used to key the wrong man — by his shared first name or his shared surname — and the coach's
+        earlier words were remembered against a player the quote never named. A one-word match is refused when
+        the sentence supplies the missing half of a full name and that half is a DIFFERENT name: "Derrick Henry"
+        is not Derrick Brown, "Lamar Jackson" is not Mike Jackson. An explicit full-name match is untouched, and
+        so is a bare surname with no first name beside it ("Henry ran for 138" stays ambiguous rather than
+        borrowed)."""
+        words = _norm(subject.get("name") or matched).split()
+        if len(words) < 2:
+            return True
+        norm = _norm(matched)
+        if " " in norm:
+            return True
+        if norm == words[0]:                                   # a first name: the next word is its surname
+            tail = self._NAME_TAIL_RE.match(text, end)
+            return not (tail and _norm(tail.group(1)) not in words[1:])
+        if norm == words[-1]:                                  # a surname: the word before it is its first name
+            head = self._NAME_HEAD_RE.search(text, 0, start)
+            return not (head and _norm(head.group(1)) not in words[:-1])
+        return True
+
     def _last_person_in(self, text, start, end, kinds=None):
         if not self.person_pattern or start >= end:
             return None
@@ -1154,6 +1189,8 @@ class _CheckContext:
             if norm == "will" and self._WILL_FOLLOW_RE.match(text[m.end():]):
                 continue
             subj = self.person_map.get(norm)
+            if not self._short_name_ok(text, m.start(), m.end(), subj or {}, norm):
+                continue
             if kinds and subj and subj.get("kind") not in kinds:
                 continue
             rank = (m.end(), len(norm.split()) >= 2)
@@ -1605,6 +1642,40 @@ class _CheckContext:
         if stat == "touchdowns":
             return {"pass": "pass_tds", "rush": "rush_tds", "rec": "rec_tds"}.get(category, "touchdowns")
         return stat
+
+    @classmethod
+    def _memory_stat_key(cls, stat, before_ctx, local_ctx, per_game=False):
+        """The unified stat key of a remembered `N <stat>` phrase: the verb's own stat, and the `season_<stat>_pg`
+        key when the quote itself speaks an average ("Tua averaged 2 sacks"), so the recall path and the sheet
+        path agree about what kind of number it was (M-1747 INF-5)."""
+        key = cls._prefixed_stat(stat, _stat_category(before_ctx, local_ctx))
+        if per_game:
+            key = f"season_{key}_pg"
+        return key
+
+    @staticmethod
+    def _stat_speaks_average(text, sent_start, claim_start, sent_end, claim_end, width=25):
+        """True when the claim's own words speak a per-game average ("averaging", "a game", "per contest").
+
+        The same window `check_stat_phrases` has always used for the sheet's per-game aliases, now shared with
+        the recall path's key so a remembered average and a claimed average cannot disagree (M-1747 INF-5)."""
+        around = text[max(sent_start, claim_start - width):min(sent_end, claim_end + width)].lower()
+        return bool(re.search(r"\b(averag\w*|per game|a game|per contest|a contest)\b", around))
+
+    def _remembered_key(self, subject_key, stat_key, n, per_game=False):
+        """The remembered key a claim answers, or None. A stat must quote the remembered number exactly; an
+        average takes the same truncated/rounded-up whole number the sheet's per-game path takes, so a coach who
+        said "averaging 1.5" may repeat it as "averaging 2" and the gate agrees with itself (M-1747 INF-5)."""
+        if subject_key is None:
+            return None
+        exact = (subject_key, stat_key, n)
+        if exact in self.memory_stats:
+            return exact
+        if per_game and n.is_integer():
+            for key in self.memory_stats:
+                if key[0] == subject_key and key[1] == stat_key and _claim_matches(n, key[2], per_game=True):
+                    return key
+        return None
 
     def _memory_callback(self, text, start, end, quote_weeks=None):
         """True when the claim points back at an earlier presser and is not dated to tonight.
@@ -2142,10 +2213,15 @@ class _CheckContext:
             before_ctx, local_ctx = self._stat_claim_context(text, m, sent_start, sent_end)
             cat = _stat_category(before_ctx, local_ctx)
             prefixed = self._prefixed_stat(stat, cat)
-            if subject is not None and (self._memory_subject_key(subject), prefixed, n) in self.memory_stats \
-                    and self._memory_callback(text, m.start(), m.end(),
-                                              self.memory_stat_weeks.get((self._memory_subject_key(subject),
-                                                                          prefixed, n))):
+            # The memory key is the claim's kind of number (a stat, or an average when the claim speaks one),
+            # exactly as the quote's own phrase was keyed when it was remembered (M-1747 INF-5).
+            per_game = self._stat_speaks_average(text, sent_start, m.start(), sent_end, m.end())
+            memory_key = self._remembered_key(
+                self._memory_subject_key(subject),
+                self._memory_stat_key(stat, before_ctx, local_ctx, per_game),
+                n, per_game)
+            if memory_key is not None and self._memory_callback(
+                    text, m.start(), m.end(), self.memory_stat_weeks.get(memory_key)):
                 # A number and stat the coach's own earlier answer quoted, in a line pointing back at it: a
                 # callback, not an invention (COUNTERPART_MEMORY_PLAN §5 U3; audit-cp M-1538 F2). An explicit
                 # "in week N" must name the week the quote was said (D32).
@@ -2163,8 +2239,6 @@ class _CheckContext:
             if not subject:
                 continue
             stat_context = f"{before_ctx} {local_ctx}" if stat in ("yards", "touchdowns") else before_ctx
-            around = text[max(sent_start, m.start() - 25):min(sent_end, m.end() + 25)].lower()
-            per_game = bool(re.search(r"\b(averag\w*|per game|a game|per contest|a contest)\b", around))
             aliases, narrowed = _aliases(stat, stat_context, subject.get("kind"),
                                          per_game=per_game, with_narrowed=True, category=cat)
             want = n if (subject.get("kind") == "player" and not narrowed) else None
@@ -2202,16 +2276,15 @@ class _CheckContext:
                     out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), None))
                 continue
             if stat == "yards" and subject.get("kind") == "player" and not narrowed and \
-                    re.search(r"\btotal\b", around):
+                    re.search(r"\btotal\b", text[max(sent_start, m.start() - 25):min(sent_end, m.end() + 25)].lower()):
                 total = sum(self.numbers.get((k, subject.get("name"))) or 0
                             for k in ("pass_yards", "rush_yards", "rec_yards"))
                 if total and float(total) == n:
                     continue
-            # A per-game average is spoken rounded ("averaging 80 yards" for 79.6), so exact decimal,
-            # truncated integer, or rounded integer are all accepted; non-average claims compare to 1 decimal.
-            if per_game and n.is_integer() and int(n) in (int(value), round(float(value))):
-                continue
-            if round(float(value), 1) != n:
+            # A per-game average is spoken as a whole number ("averaging 2 sacks" for 1.5), so a whole-number
+            # claim takes the average truncated or rounded up, and an exact decimal claim compares to 1 decimal:
+            # one rule for every average stat, the same one the recall path uses (M-1747 INF-5).
+            if not _claim_matches(n, value, per_game):
                 out.append(_issue("NUMBER", m.start(), m.end(), m.group(0), value))
         return out
 
@@ -2400,7 +2473,11 @@ class _CheckContext:
         out = []
         for m in self.EVENT_RE.finditer(text):
             name, event = m.group(1), m.group(2).lower()
-            subject = self.person_by_norm.get(_norm(name)) or self.person_by_last.get(_last(name))
+            subject = self.person_by_norm.get(_norm(name))
+            if subject is None and " " not in _norm(name):        # a bare surname must not answer another first name
+                subject = self.person_by_last.get(_last(name))
+                if not self._short_name_ok(text, m.start(), m.end(), subject or {}, _last(name)):
+                    subject = None
             if not subject or subject.get("kind") != "player":
                 continue
             line = subject["player"].get("line") or {}
@@ -2625,6 +2702,35 @@ def _round(value):
     if value is None:
         return None
     return round(float(value), 1)
+
+
+def _is_average_key(stat):
+    """True for a per-game average row (`fact_sheet` writes `<stat>_pg` under a `season_` prefix)."""
+    return bool(stat) and stat.startswith("season_") and stat.endswith("_pg")
+
+
+def _averaged_values(value):
+    """The values a spoken average claim may carry for a recorded average (M-1747 INF-5).
+
+    A coach speaks an average as a whole number — "averaging 2 sacks" for 1.5 — so a whole-number claim matches
+    the average truncated (`floor`) or rounded UP (`ceil`), the same rule in both directions and for every
+    average stat; `round()` is not used, because banker's rounding made 1.5 take 1 and 2 while 0.5 took 0 and
+    flagged the 1. An exact decimal claim keeps comparing to one decimal place.
+    """
+    v = float(value)
+    return {float(math.floor(v)), float(math.ceil(v)), round(v, 1)}
+
+
+def _claim_matches(claim, value, per_game=False):
+    """True when a spoken number is the recorded value: exact for a recorded stat, the average rule for a
+    per-game average. One function so the recall path and the sheet path cannot disagree (M-1747 INF-5)."""
+    n = float(claim)
+    if not per_game:
+        return round(float(value), 1) == n
+    if n.is_integer():
+        return n in _averaged_values(value)
+    return round(float(value), 1) == n
+
 
 
 def _sum_present(*values):

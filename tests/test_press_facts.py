@@ -2165,3 +2165,119 @@ def test_med1_an_off_the_record_remark_cannot_come_back_on_the_record():
     ctx = press_facts._CheckContext(only_off, "Dave Canales")
     assert ctx.memory_stats == set() and ctx.memory_scores == set()
     assert ctx.memory_stat_weeks == {} and ctx.memory_score_weeks == {}
+
+
+# ---- INF-4 (M-1747, pre-existing): a memory quote's name is checked against its own first name --------------
+# A roster surname (or first name) must not answer a quote that names someone else: the real sheets carry
+# "Derrick Brown" and "Mike Jackson", so a quote about "Derrick Henry" or "Lamar Jackson" keyed the wrong man
+# and the coach's own earlier words were remembered against his roster. The resolver checks the words around the
+# match now: an explicit first+surname match wins, and a surname- or first-name-only match is refused when the
+# quote names a different first or surname.
+COLLISION_QUOTES = [
+    {"text": "Derrick Henry ran for 138 yards in that one.", "week": 5},
+    {"text": "Lamar Jackson threw for 300 yards in that one.", "week": 5},
+    {"text": "Geno Smith threw for 219 yards in that one.", "week": 5},
+]
+
+
+def real_collision_sheet():
+    """Game 22's real sheet plus the two roster names a quote can collide with, and the quotes themselves."""
+    s = copy.deepcopy(real_game22_sheet())
+    gb, nyj = s["teams"]
+    gb["players"].append(_zero_defense_player("Derrick Brown", "DT", "GB", def_tackles=4, sacks=1.0))
+    gb["players"].append(_zero_defense_player("Mike Jackson", "CB", "GB", def_tackles=3, def_ints=1))
+    nyj["players"].append(_zero_offense_player("Isaiah Davis", "HB", "NYJ", rush_attempts=3, rush_yards=18, yards=18))
+    s["names"] = list(s["names"]) + ["Derrick Henry", "Lamar Jackson", "Derrick Brown", "Mike Jackson",
+                                     "Isaiah Davis"]
+    s["memory"] = {"quotes": list(COLLISION_QUOTES)}
+    return s
+
+
+def test_inf4_a_memory_quote_about_another_man_is_not_remembered_for_a_roster_surname():
+    ctx = press_facts._CheckContext(real_collision_sheet(), "Matt LaFleur")
+    # Neither quote's number may be keyed to the roster man who only shares part of the name.
+    assert not any(name in ("Derrick Brown", "Mike Jackson") for name, _, _ in ctx.memory_stats)
+    assert ("Derrick Brown", "rush_yards", 138.0) not in ctx.memory_stats
+    assert ("Mike Jackson", "pass_yards", 300.0) not in ctx.memory_stats
+
+
+def test_inf4_a_memory_quote_about_another_man_is_a_claim_about_tonight():
+    s = real_collision_sheet()
+    # No remembered kind exists for these men, so the number is a claim about tonight: the callback wording
+    # changes nothing and the NUMBER issue stays exactly as it is unscoped.
+    for plain, callback in (("Derrick Henry ran for 138 yards.", "Like I said, Derrick Henry ran for 138 yards."),
+                            ("Lamar Jackson threw for 300 yards.", "Like I said, Lamar Jackson threw for 300 yards.")):
+        bare, dated = press_facts.check_line(plain, s, "Matt LaFleur"), \
+            press_facts.check_line(callback, s, "Matt LaFleur")
+        assert kinds(dated) == kinds(bare), callback
+        assert [(i["kind"], i["claim"]) for i in dated] == [(i["kind"], i["claim"]) for i in bare]
+        assert any(i["kind"] == "NUMBER" and i["claim"].endswith("yards") for i in dated), callback
+
+
+def test_inf4_the_quote_that_names_the_roster_man_still_resolves():
+    s = real_collision_sheet()
+    ctx = press_facts._CheckContext(s, "Matt LaFleur")
+    # The control: the quote names a man who IS on the sheet, in full, so his 219 passes as a callback.
+    assert ("Geno Smith", "pass_yards", 219.0) in ctx.memory_stats
+    assert press_facts.check_line("Like I said, Geno Smith threw for 219 yards.", s, "Matt LaFleur") == []
+    # And a surname-only reference to the single Smith still works, as it always has.
+    assert ("Geno Smith", "pass_yards", 219.0) in press_facts._CheckContext(s, "Matt LaFleur").memory_stats
+
+
+# ---- INF-5 (M-1747, pre-existing): one rule for an average, whichever path checks it ----------------------
+# A coach speaks an average as a whole number: "averaging 2 sacks" for a 1.5 average. The checker accepted the
+# truncated OR the Python-rounded int (`round(1.5) == 2`, banker's), so 1.5 took 1 and 2 while 0.5 took 0 and
+# flagged the 1 a coach would say — a half-sack average answered differently in each direction. A whole-number
+# claim now matches the average truncated or rounded UP, consistently, and an exact decimal claim is unchanged.
+def average_sheet(sacks=1.5, pass_yards=79.6):
+    """`qb_sheet` with Tua's earlier-game per-game averages on the sheet (the shape `fact_sheet` writes)."""
+    s = qb_sheet()
+    s["teams"][0]["players"][0]["season_averages"] = {"games": 2, "sacks": sacks, "pass_yards": pass_yards}
+    s["numbers"] = list(s["numbers"]) + [["season_sacks_pg", "Tua Tagovailoa", sacks],
+                                         ["season_pass_yards_pg", "Tua Tagovailoa", pass_yards]]
+    return s
+
+
+@pytest.mark.parametrize("sacks,claim,ok", [
+    (1.5, "Tua is averaging 1 sack a game.", True),        # truncated
+    (1.5, "Tua is averaging 2 sacks a game.", True),       # rounded up
+    (1.5, "Tua is averaging 0 sacks a game.", False),
+    (1.5, "Tua is averaging 3 sacks a game.", False),
+    (0.5, "Tua is averaging 0 sacks a game.", True),       # truncated
+    (0.5, "Tua is averaging 1 sack a game.", True),        # rounded up: the direction that used to flag
+    (0.5, "Tua is averaging 2 sacks a game.", False),
+])
+def test_inf5_a_whole_number_average_is_truncated_or_rounded_the_same_way_both_directions(sacks, claim, ok):
+    issues = press_facts.check_line(claim, average_sheet(sacks), "Sean McDermott")
+    assert (issues == []) is ok, claim
+
+
+def test_inf5_an_exact_decimal_average_still_compares_exactly():
+    s = average_sheet(1.5, 79.6)
+    assert press_facts.check_line("Tua is averaging 1.5 sacks a game.", s, "Sean McDermott") == []
+    assert press_facts.check_line("Tua is averaging 79.6 yards a game.", s, "Sean McDermott") == []
+    issues = press_facts.check_line("Tua is averaging 1.6 sacks a game.", s, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "1.6 sacks", "a decimal does not round"
+    issues = press_facts.check_line("Tua is averaging 79.7 yards a game.", s, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "79.7 yards"
+
+
+def test_inf5_the_recalled_quote_keeps_the_same_average_rule_as_the_sheet():
+    """The memory path and the per-game path must not disagree about the same spoken average.
+
+    Tua's sheet carries no earlier-game average here (his first game), so the only average the gate knows is the
+    one he said at the earlier podium: "averaging 1.5 sacks". Repeating it as "averaging 2" is the same rounded
+    whole number the sheet path accepts for a 1.5 average, and "averaging 3" is not.
+    """
+    s = qb_sheet()
+    s["memory"] = {"quotes": [{"text": "Last week Tua averaged 1.5 sacks a game.", "week": 2}]}
+    ctx = press_facts._CheckContext(s, "Sean McDermott")
+    assert ("Tua Tagovailoa", "season_sacks_pg", 1.5) in ctx.memory_stats, \
+        "a remembered average keeps its per-game kind"
+    assert press_facts.check_line("Last week Tua averaged 1.5 sacks a game.", s, "Sean McDermott") == []
+    assert press_facts.check_line("Last week Tua averaged 2 sacks a game.", s, "Sean McDermott") == []
+    issues = press_facts.check_line("Last week Tua averaged 3 sacks a game.", s, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"] and issues[0]["claim"] == "3 sacks"
+    # A stat that is not an average keeps the exact rule: the remembered 1.5 is not "2 sacks".
+    issues = press_facts.check_line("Last week Tua had 2 sacks.", s, "Sean McDermott")
+    assert kinds(issues) == ["NUMBER"]

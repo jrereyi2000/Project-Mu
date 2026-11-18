@@ -246,3 +246,49 @@ def test_last_healthy_center_stays():
     b = books(extra=[c1, c2, rt], injuries={950: {"weeks_remaining": 1, "is_ir": True}})
     chk = ge.depth_check(d, b)
     assert not chk["ok"] and "AAA no healthy C left" in chk["detail"]
+
+
+def test_trade_finder_shows_the_rival_overpay_ladder_package():
+    """The #debug Trade Finder makes the same `include_overpay` call the weekly search does.
+
+    For a taxed buyer–seller pair (same conference, both in the race) the ladder prices one round earlier, so the
+    finder must generate and try that package. An untaxed pair keeps exactly the packages it showed before: the
+    default ladder, not one deal fewer. `rival_ladder_step` is untouched; only the finder's argument changes.
+    """
+    from unittest import mock
+
+    seen = {}
+    real = ge.rental_packages
+    for taxed in (True, False):
+        b = books(direction_a="CONTEND", direction_b="CONTEND" if taxed else "RETOOL",
+                  extra=[p(82, age=29, end=2037)])
+        b["teams"][1].update(conference="AFC", division="AFC East")
+        b["teams"][2].update(conference="AFC", division="AFC North")
+        b["wl"] = {1: (3, 1), 2: (1, 3)}                  # the seller is losing and in the race either way
+        b = ge.finish_books(b)
+        assert ge.rival_ladder_step(b, 2, 1) == (1 if taxed else 0)
+        calls = []
+
+        def spy(*args, **kw):
+            calls.append(args[4] if len(args) > 4 else kw.get("include_overpay"))
+            return real(*args, **kw)
+        with mock.patch.object(ge, "rental_packages", side_effect=spy):
+            res = ge.find_packages(b, ge.Valuer(b, FITS), 900)
+        seen[taxed] = (b, calls, res["teams"][0])
+
+    main = lambda d: min(a["pick"][1] for a in d["assets"] if a["from"] == 1)
+    target = {"type": "PLAYER", "player_id": 900, "from": 2, "to": 1}
+    for taxed in (True, False):
+        b, calls, team = seen[taxed]
+        assert calls and all(c is True for c in calls), "the finder asks for the overpay ladder on every team"
+        stepped = ge.rental_packages(b, 1, 2, target, True)
+        plain = ge.rental_packages(b, 1, 2, target)
+        extra = [d for d in stepped if d not in plain]
+        if taxed:
+            assert team["tried"] > len(plain), "the extra stepped package is tried"
+            assert extra and {main(d) for d in extra} == {3}
+            assert team["best_miss"] and main(team["best_miss"]) == 3
+            assert "shape" not in team["best_miss"]["failed"], "priced and legal, only the GMs' value decides"
+        else:
+            assert stepped == plain, "an untaxed pair's ladder is the default one, package for package"
+            assert not any(d["shape"] == "RENTAL" and main(d) < 4 for d in team["viable"])
