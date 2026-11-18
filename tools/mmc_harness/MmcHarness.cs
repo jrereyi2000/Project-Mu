@@ -1437,8 +1437,10 @@ namespace MuHarness
         /// category ("BoxedValueRef 'Pointer'"), so the chooser's four score-widget interface defaults
         /// all read as "Pointer" and the name had to be fished out of the nested value node. Emit
         /// kind/name/asset_type/value_guid beside the old display field instead. The kinds are the
-        /// contract `tools/mmc_harness/boxed_values.py` reads, and both sides must agree: "null",
-        /// "string" (CString and Enum, name = the text), "meta_reference" (name = AssetName),
+        /// contract `tools/mmc_harness/boxed_values.py` reads, and both sides must agree on what
+        /// `Dump` actually writes: "null" (no value, or a Null PointerRef, which `DumpPointer`
+        /// serialises as null), "string" (CString, Enum, and a raw CLR string or Guid, which `Dump`
+        /// serialises as a JSON string; name = the text), "meta_reference" (name = AssetName),
         /// "pointer" (an external PointerRef: name = the target asset, value_guid = its file GUID),
         /// "value" (a leaf number/bool, no name) and "struct" (anything else). Bundle membership is
         /// NOT resolved here: it lives in the BundleRefTable's res payload, which this dumper does
@@ -1478,21 +1480,31 @@ namespace MuHarness
                 // A PointerRef box is the box's own asset reference (ScoreHud_Standard in the scoreHud
                 // widgets). External carries the target's file GUID, resolved to its name the same way
                 // DumpPointer does; internal has no asset name and stays unnamed rather than invented.
+                // A Null pointer is what `DumpPointer` writes as a null value, so it is the empty box
+                // and not a reference: `resolve_node` answers `null` for it too.
+                string pointerType = null;
+                try { pointerType = Boot.Member(raw, "Type").ToString(); } catch (Exception) { }
+                if (pointerType == "Null") return o.Set("kind", "null");
                 o.Set("kind", "pointer");
-                try
+                if (pointerType == "External")
                 {
-                    if (Boot.Member(raw, "Type").ToString() == "External")
+                    try
                     {
                         var ext = Boot.Member(raw, "External");
                         var fileGuid = (Guid)Boot.Member(ext, "FileGuid");
                         try { var e = Boot.Am.GetEbxEntry(fileGuid); if (e != null) o.Set("name", e.Name); } catch { }
                         o.Set("value_guid", fileGuid.ToString());
                     }
+                    catch (Exception) { }
                 }
-                catch (Exception) { }
                 return o;
             }
             if (rt.IsEnum) return o.Set("kind", "string").Set("name", raw.ToString());
+            // `Dump` serialises a CLR string and a Guid as JSON strings, so the reader answers
+            // `string` + the text for both; classifying them as `value` would disagree with the
+            // export the reader actually sees.
+            if (rt == typeof(string) || rt == typeof(Guid))
+                return o.Set("kind", "string").Set("name", raw.ToString());
             if (EbxReflect.IsLeaf(rt)) return o.Set("kind", "value").Set("name", null);
             return o.Set("kind", "struct");
         }

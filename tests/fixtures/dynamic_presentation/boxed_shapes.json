@@ -1,0 +1,156 @@
+{
+ "description": "The boxed-value shapes a reader meets, each in the encodings the dumper has written: 'old' is a node with no `resolved` block (the export before the block existed), 'legacy' adds the pointer stub the harness at 2870c155 wrote (`category` + `kind` only, with `DumpPointer`'s name and file GUID left in `value`), and 'new' adds the complete block EbxDumper.ResolveBoxed writes at 1009c91b and after. Synthetic, from `EbxDumper.Dump`/`DumpPointer`/`ResolveBoxed` in tools/mmc_harness/MmcHarness.cs; the real captures that exercise the same shapes are tests/fixtures/dynamic_presentation/chooser_boxed_slice.json and the git-ignored verify_output/ dumps.",
+ "shapes": [
+  {
+   "shape": "external_pointer",
+   "expected": {
+    "category": "Pointer",
+    "kind": "pointer",
+    "name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_MH",
+    "asset_type": null,
+    "value_guid": "356cff80-4fcf-11ed-8289-bfca7f413c71"
+   },
+   "value": {
+    "$external": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_MH",
+    "file_guid": "356cff80-4fcf-11ed-8289-bfca7f413c71",
+    "class_guid": "00000000-0000-0000-0000-000000000000"
+   },
+   "display": "BoxedValueRef 'Pointer'",
+   "resolved_legacy": {"category": "Pointer", "kind": "pointer"},
+   "resolved_new": {
+    "category": "Pointer",
+    "kind": "pointer",
+    "name": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_MH",
+    "value_guid": "356cff80-4fcf-11ed-8289-bfca7f413c71"
+   }
+  },
+  {
+   "shape": "external_pointer_unnamed",
+   "expected": {
+    "category": "Pointer",
+    "kind": "pointer",
+    "name": null,
+    "asset_type": null,
+    "value_guid": "12f0a1c4-4fcf-11ed-8289-bfca7f413c71"
+   },
+   "value": {
+    "$external": null,
+    "file_guid": "12f0a1c4-4fcf-11ed-8289-bfca7f413c71",
+    "class_guid": "30f42904-830b-5e90-e6b5-dd4a5a7cfce6"
+   },
+   "display": "BoxedValueRef 'Pointer'",
+   "resolved_legacy": {"category": "Pointer", "kind": "pointer"},
+   "resolved_new": {
+    "category": "Pointer",
+    "kind": "pointer",
+    "value_guid": "12f0a1c4-4fcf-11ed-8289-bfca7f413c71"
+   }
+  },
+  {
+   "shape": "enum",
+   "expected": {
+    "category": "ScoreHud",
+    "kind": "string",
+    "name": "ScoreHud_Standard",
+    "asset_type": null,
+    "value_guid": null
+   },
+   "value": "ScoreHud_Standard",
+   "display": "BoxedValueRef 'ScoreHud'",
+   "resolved_new": {"category": "ScoreHud", "kind": "string", "name": "ScoreHud_Standard"}
+  },
+  {
+   "shape": "guid",
+   "expected": {
+    "category": "Guid",
+    "kind": "string",
+    "name": "356cff80-4fcf-11ed-8289-bfca7f413c71",
+    "asset_type": null,
+    "value_guid": null
+   },
+   "value": "356cff80-4fcf-11ed-8289-bfca7f413c71",
+   "display": "BoxedValueRef 'Guid'",
+   "resolved_new": {"category": "Guid", "kind": "string", "name": "356cff80-4fcf-11ed-8289-bfca7f413c71"}
+  },
+  {
+   "shape": "numeric_value",
+   "expected": {
+    "category": "Int32",
+    "kind": "value",
+    "name": null,
+    "asset_type": null,
+    "value_guid": null
+   },
+   "value": 2,
+   "display": "BoxedValueRef 'Int32'",
+   "resolved_new": {"category": "Int32", "kind": "value", "name": null}
+  },
+  {
+   "shape": "bool_value",
+   "expected": {
+    "category": "Boolean",
+    "kind": "value",
+    "name": null,
+    "asset_type": null,
+    "value_guid": null
+   },
+   "value": true,
+   "display": "BoxedValueRef 'Boolean'",
+   "resolved_new": {"category": "Boolean", "kind": "value", "name": null}
+  },
+  {
+   "shape": "null_pointer",
+   "expected": {
+    "category": "Pointer",
+    "kind": "null",
+    "name": null,
+    "asset_type": null,
+    "value_guid": null
+   },
+   "value": null,
+   "display": "BoxedValueRef 'Pointer'",
+   "resolved_legacy": {"category": "Pointer", "kind": "pointer"},
+   "resolved_new": {"category": "Pointer", "kind": "null"}
+  },
+  {
+   "shape": "meta_reference",
+   "expected": {
+    "category": "Pointer",
+    "kind": "meta_reference",
+    "name": "GameScoreSmallBannerWidget_MH",
+    "asset_type": "FootballMetaReferenceAsset",
+    "value_guid": "bdf27a32-57ab-404e-bf0e-579635621a3c"
+   },
+   "value": {
+    "$type": "FootballMetaReferenceAsset",
+    "$guid": "bdf27a32-57ab-404e-bf0e-579635621a3c",
+    "AssetName": "GameScoreSmallBannerWidget_MH"
+   },
+   "display": "BoxedValueRef 'Pointer'",
+   "resolved_new": {
+    "category": "Pointer",
+    "kind": "meta_reference",
+    "asset_type": "FootballMetaReferenceAsset",
+    "name": "GameScoreSmallBannerWidget_MH",
+    "value_guid": "bdf27a32-57ab-404e-bf0e-579635621a3c"
+   }
+  },
+  {
+   "shape": "boxed_string",
+   "expected": {
+    "category": "String",
+    "kind": "string",
+    "name": "[RimeBannerWidgetChooser] Unhandled Visual Type: ",
+    "asset_type": null,
+    "value_guid": null
+   },
+   "value": "[RimeBannerWidgetChooser] Unhandled Visual Type: ",
+   "display": "BoxedValueRef 'String'",
+   "resolved_new": {
+    "category": "String",
+    "kind": "string",
+    "name": "[RimeBannerWidgetChooser] Unhandled Visual Type: "
+   }
+  }
+ ]
+}

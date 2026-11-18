@@ -137,6 +137,104 @@ def test_an_enum_box_and_a_primitive_box_are_string_and_value():
         assert (entry["kind"], entry["name"], entry["value_guid"]) == ("value", None, None)
 
 
+# ---------------------------------------------------------------- old and new encodings of each shape
+
+SHAPES = FIXTURES / "boxed_shapes.json"
+ENTRY_KEYS = ("category", "kind", "name", "asset_type", "value_guid")
+
+
+def shapes():
+    return load(SHAPES)["shapes"]
+
+
+def shape_doc(shape, encoding):
+    node = {"$BoxedValueRef": shape["display"], "value": shape["value"]}
+    if encoding != "old":
+        node["resolved"] = shape["resolved_new" if encoding == "new" else "resolved_legacy"]
+    return {"root": {"$type": "Root", "V": node}}
+
+
+def shape_entry(shape, encoding):
+    return bv.resolve_export(shape_doc(shape, encoding))["boxed"][0]
+
+
+def test_the_shape_fixture_covers_the_report_s_cases():
+    assert {s["shape"] for s in shapes()} == {
+        "external_pointer", "external_pointer_unnamed", "enum", "guid", "numeric_value",
+        "bool_value", "null_pointer", "meta_reference", "boxed_string"}
+
+
+def test_every_shape_answers_the_same_with_and_without_a_resolved_block():
+    """One answer per shape, whichever encoding the export carries: a dump with the dumper's
+    `resolved` block and a dump that predates it resolve to the same `kind`/`name`/`value_guid`."""
+    for shape in shapes():
+        for encoding in ("old", "new"):
+            entry = shape_entry(shape, encoding)
+            assert {k: entry[k] for k in ENTRY_KEYS} == shape["expected"], (shape["shape"], encoding)
+
+
+def test_a_legacy_pointer_block_still_answers_the_name_and_file_guid():
+    """2870c155 emitted only `category` + `kind: pointer` into `resolved` for a PointerRef, while
+    `DumpPointer` already wrote `$external` + `file_guid` into `value`. The name and GUID must come
+    back from there; an unnamed external target stays unnamed with its GUID, and a Null pointer
+    stays the empty box."""
+    legacy = [s for s in shapes() if "resolved_legacy" in s]
+    assert {s["shape"] for s in legacy} == {"external_pointer", "external_pointer_unnamed", "null_pointer"}
+    for shape in legacy:
+        entry = shape_entry(shape, "legacy")
+        assert {k: entry[k] for k in ENTRY_KEYS} == shape["expected"], shape["shape"]
+
+
+def test_a_populated_pointer_block_is_not_overwritten_from_the_raw_value():
+    doc = {"root": {"$type": "Root", "V": {
+        "$BoxedValueRef": "BoxedValueRef 'Pointer'",
+        "value": {"$external": "FromValue", "file_guid": "11111111-1111-1111-1111-111111111111"},
+        "resolved": {"category": "Pointer", "kind": "pointer", "name": "FromDumper",
+                     "value_guid": "22222222-2222-2222-2222-222222222222"}}}}
+    entry = bv.resolve_export(doc)["boxed"][0]
+    assert (entry["name"], entry["value_guid"]) == ("FromDumper", "22222222-2222-2222-2222-222222222222")
+
+
+def test_an_unrelated_emitted_kind_is_left_alone():
+    """Only a `pointer` answer is filled from an external value: another emitted kind is final."""
+    doc = {"root": {"$type": "Root", "V": {
+        "$BoxedValueRef": "BoxedValueRef 'Pointer'",
+        "value": {"$external": "Ignored", "file_guid": "11111111-1111-1111-1111-111111111111"},
+        "resolved": {"category": "Pointer", "kind": "meta_reference", "name": "Kept"}}}}
+    entry = bv.resolve_export(doc)["boxed"][0]
+    assert (entry["kind"], entry["name"], entry["value_guid"]) == ("meta_reference", "Kept", None)
+
+
+def _external_pointer_nodes(node, path=""):
+    if isinstance(node, dict):
+        if "$BoxedValueRef" in node:
+            value = node.get("value")
+            if isinstance(value, dict) and "file_guid" in value:
+                yield path, node
+            return
+        for key, value in node.items():
+            yield from _external_pointer_nodes(value, f"{path}.{key}")
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            yield from _external_pointer_nodes(value, f"{path}[{i}]")
+
+
+@pytest.mark.skipif(not VERIFY.is_dir(), reason="verify_output/ is a git-ignored capture tree")
+def test_a_real_capture_pointer_with_the_prior_harness_stub_keeps_its_name_and_guid():
+    """A real old dump read with the prior harness's `resolved` stub added answers what it answers
+    without one: `network_watermark_widget.json`'s 12 external pointers keep their names and GUIDs."""
+    doc = load(VERIFY / "dynamic_presentation" / "2026-11-01" / "network_watermark_widget.json")
+    pointers = list(_external_pointer_nodes(doc))
+    assert len(pointers) == 12
+    for path, node in pointers:
+        stub = dict(node)
+        stub["resolved"] = {"category": "Pointer", "kind": "pointer"}
+        entry = bv.resolve_export({"root": {"V": stub}})["boxed"][0]
+        assert entry["kind"] == "pointer", path
+        assert entry["name"] == node["value"]["$external"], path
+        assert entry["value_guid"] == node["value"]["file_guid"], path
+
+
 def test_the_csharp_resolver_emits_the_same_kinds():
     """The C# cannot compile here, so pin the `ResolveBoxed` branch per kind. Both sides must agree:
     pointer (external, with name + value_guid), string (CString and Enum), value (a leaf), null,
@@ -150,11 +248,27 @@ def test_the_csharp_resolver_emits_the_same_kinds():
     assert "EbxReflect.IsLeaf(rt)" in block and 'o.Set("kind", "value")' in block
     # The external PointerRef branch: pointer, its name resolved from the file GUID, the GUID kept.
     assert 'rt.Name == "PointerRef"' in block
-    assert 'Boot.Member(raw, "Type").ToString() == "External"' in block
+    assert 'Boot.Member(raw, "Type").ToString()' in block and '== "External"' in block
     assert 'GetEbxEntry(fileGuid)' in block
     assert 'o.Set("value_guid", fileGuid.ToString())' in block
     assert 'o.Set("kind", "struct")' in block
     assert 'o.Set("kind", "null")' in block
+
+
+def test_the_csharp_resolver_follows_the_serialised_types():
+    """`Dump` writes a CLR string and a Guid as JSON strings and a Null `PointerRef` as null, so
+    `ResolveBoxed` must answer `string`/`string`/`null` there, which is what the reader answers for
+    the same value. **This C# change is unbuilt**: there is no csc/Windows route in this Linux
+    sandbox, so the branches are pinned by source, not compiled."""
+    src = (ROOT / "tools" / "mmc_harness" / "MmcHarness.cs").read_text()
+    block = src[src.index("static JObj ResolveBoxed(object boxed)"):]
+    block = block[:block.index("\n        object DumpPointer")]
+    assert block.index("rt == typeof(string) || rt == typeof(Guid)") < block.index("EbxReflect.IsLeaf(rt)")
+    assert 'o.Set("kind", "string").Set("name", raw.ToString())' in block
+    assert 'pointerType == "Null"' in block
+    assert 'return o.Set("kind", "null")' in block
+    # The external pointer branch keeps its order: the kind is pointer before the External test.
+    assert block.index('o.Set("kind", "pointer")') < block.index('pointerType == "External"')
 
 
 @pytest.mark.skipif(not VERIFY.is_dir(), reason="verify_output/ is a git-ignored capture tree")

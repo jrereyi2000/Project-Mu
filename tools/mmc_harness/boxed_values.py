@@ -5,7 +5,9 @@ for every reference, including the chooser's four score-widget interface default
 to know that `value.$type == FootballMetaReferenceAsset` means `value.AssetName`. `tools/mmc_harness/
 MmcHarness.cs` now writes a `resolved` block beside the old field, and this module is the reader side
 of that contract: it resolves a dump that has the block, and derives the same answer from a dump that
-predates it.
+predates it. A dump whose block is the harness before 1009c91b's pointer stub (only `category` and
+`kind: pointer`) still carries the target's name and file GUID in `value`; those two fields are
+filled from it, so old and new exports answer the same shape.
 
 What it does **not** resolve is a meta-reference's bundle: the name a box holds lives in the EBX, but
 the name→bundle table lives in the `BundleRefTable`'s **res** payload (`broadcast_banner_bundles.bin`, a
@@ -41,9 +43,10 @@ def resolve_node(node: dict) -> dict:
     display = node.get("$BoxedValueRef")
     category = category_of(display)
     resolved = node.get("resolved")
+    value = node.get("value")
     if isinstance(resolved, dict) and isinstance(resolved.get("kind"), str):
         # The dumper already resolved it; trust it and fill only what it omitted.
-        return {
+        entry = {
             "display": display,
             "category": resolved.get("category") or category,
             "kind": resolved["kind"],
@@ -51,7 +54,22 @@ def resolve_node(node: dict) -> dict:
             "asset_type": resolved.get("asset_type") or resolved.get("type"),
             "value_guid": resolved.get("value_guid") or resolved.get("guid"),
         }
-    value = node.get("value")
+        if entry["kind"] == "pointer" and isinstance(value, dict) and (
+                "$external" in value or "file_guid" in value):
+            # The harness before this contract wrote only `category` + `kind: pointer` into
+            # `resolved` for a PointerRef, while `DumpPointer` already carried the target's name
+            # and file GUID in `value`; a dump from that harness must answer what it answers
+            # without the block. Fill the two fields only when the block omitted them.
+            if entry["name"] is None:
+                entry["name"] = value.get("$external")
+            if entry["value_guid"] is None:
+                entry["value_guid"] = value.get("file_guid")
+        elif entry["kind"] == "pointer" and value is None:
+            # `DumpPointer` writes a Null PointerRef as null, so a box whose value is null is the
+            # empty box the old exports report as `kind: null`; an emitted `pointer` beside a null
+            # value is the older classifier, not a reference.
+            entry["kind"] = "null"
+        return entry
     entry = {"display": display, "category": category, "kind": "null", "name": None,
              "asset_type": None, "value_guid": None}
     if value is None:
