@@ -8,6 +8,70 @@ P6-03 still owns the full ledger. The section below is the first entry, written 
 (**P3-08**, 2026-11-12, re-measured the same night by `p3-08-remeasure` after audit-q3's M-0962); the other
 constants are added at P6-03.
 
+## The ledger's machinery (built 2026-11-17, P6-03's table/writer/CLI — the P6 *run* still waits on P5)
+
+The record lives in two tables, not in this file: `tuning_ledger` and `tuning_ledger_freezes`, from
+`db/migrations/2027_03_01_tuning_ledger.sql` (mirrored in `db/init_db.sql`). This document stays the human-readable
+receipt beside them; the tables are what "every frozen constant, its value, its version and the report/run that set
+it" is queried from.
+
+### One row per (constant, version)
+
+- `tuning_ledger(id, constant_name, value, value_type, unit, version, season, scope, report_path, run_label,
+  set_by, set_at, note)` has `UNIQUE (constant_name, version)`. That pair **is** the contract: one row records one
+  constant's value at one version. Recording the same pair again is refused unless `--replace` overwrites that row
+  in place (same `id`, new `set_at`), so a misrecorded entry is corrected rather than duplicated.
+- `value_type` is one of `int`, `float`, `bool`, `enum` and comes from the constant's **declaration** in
+  `engines/tuning/tuning_ledger.py` (`DECLARED`), not from what the value looks like. A constant that is not
+  declared is refused: a value whose type cannot be checked is not a ledger entry. `value` is the canonical text —
+  a float is recorded `0.60` → `0.6`, a bool `TRUE` → `true` — so `diff` never reports formatting as a move.
+- `report_path` and `run_label` are arguments, never inferred: the ledger records the receipt it was given. `set_by`
+  is the argument, else `MU_SET_BY`, else `MU_AGENT_MODEL`, and there is no literal `JR` fallback.
+- `tuning_ledger_freezes(version PRIMARY KEY, frozen_by, frozen_at, report_path, run_label, note)` is P6-05's
+  declaration. A version is frozen **whole**: once frozen, its rows cannot be replaced and no new constant can be
+  added under it. A change after the freeze needs a new version — that is the change-control rule.
+- The latest row of each constant is the newest `set_at`, ties broken by `id`, indexed by `tuning_ledger_latest`
+  (`constant_name, set_at DESC, id DESC`).
+
+### Commands
+
+Writes go to a `mu_scratch_*` database only (the tuning tools' shared rule) and print the target they wrote to.
+Reads run anywhere.
+
+```
+python3 -m tools.tuning_ledger add --constant NAME --value V --version V1 \
+        [--unit u] [--season N] [--scope s] [--report PATH] [--run LABEL] [--note TEXT] \
+        [--replace] [--set-by WHO]
+python3 -m tools.tuning_ledger show  [--constant NAME] [--version V1] [--json]
+python3 -m tools.tuning_ledger diff  V1 V2 [--json]
+python3 -m tools.tuning_ledger freeze --version V [--report PATH] [--run LABEL] [--note TEXT] [--replace]
+```
+
+- `add` validates the value against the declaration, refuses a duplicate pair without `--replace`, and prints the
+  row and its receipt.
+- `show` prints the latest row per constant (default), one constant's latest, or every row of one version.
+- `diff` prints what changed, was added or was removed between two versions — the table P6-05's freeze declaration
+  cites.
+- `freeze` marks a version frozen; a second declaration of the same version needs `--replace`.
+- Exit codes: 0 ok, 1 a ledger conflict (duplicate without `--replace`, a frozen version, a version with no rows),
+  2 bad input (missing or non-scratch DSN, undeclared constant, a value its type refuses, bad arguments).
+- The store (`engines/tuning/tuning_ledger.py`) is caller-owned-transaction and never commits; the CLI owns the
+  connection. Tests: `tests/test_tuning_ledger.py` (offline over SQLite through the shared fake cursor, plus a real
+  PostgreSQL case when `MU_TUNING_LEDGER_TEST_DSN` names a `mu_scratch_*` database).
+
+### Adding the next frozen constant
+
+1. Declare it once in `engines/tuning/tuning_ledger.py`:
+   `declare("NAME", "float" | "int" | "bool" | "enum", unit=..., values=(...) for an enum, description=...)` —
+   or add the entry to the `DECLARED` registry written out there.
+2. Record it under the version the run produced, with the report and run label that justify it:
+   `add --constant NAME --value ... --version <V> --report <path> --run <label>`.
+3. Add its human-readable entry to this document (the table below is the shape).
+4. At P6-05, `freeze --version <V>` and cite `diff <previous> <V>` in the declaration.
+
+Nothing is frozen for real constants yet: P6-03's run waits on P5, and this machinery records whatever that run
+produces.
+
 ## Trade flow — `TALK_STALL` (`engines/gm_trade_engine.py`)
 
 | Version | Value | Date | Source | State |
