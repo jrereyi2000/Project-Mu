@@ -1845,8 +1845,14 @@ def pack_state(pack, reader=None, moddata=None, install=None):
     if not isinstance(info, dict):
         return None
     packs = [str(name) for name in (info.get("packs") or [])]
-    root = Path(moddata) if moddata is not None else (
-        Path(install) / "ModData" if install else moddata_dir())
+    if moddata is not None:
+        root = Path(moddata)
+    elif install and not os.environ.get(MODDATA_DIR_ENV):
+        # The direct route reads the install its own exe names; `MU_MODDATA_DIR` is the documented
+        # override and still wins, and the MMC route (no exe) keeps the measured default.
+        root = Path(install) / "ModData"
+    else:
+        root = moddata_dir()
     written = _scan_work(root / str(pack)) if machine_evidence() else None
     return {"pack": pack, "present": str(pack) in packs, "packs": packs,
             "selected": info.get("selected"), "config": info.get("config"),

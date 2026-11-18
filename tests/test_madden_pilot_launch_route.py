@@ -599,3 +599,16 @@ def test_the_last_marker_on_a_line_follows_the_lines_text_order():
 def test_no_logs_and_no_config_is_no_evidence(monkeypatch, tmp_path):
     offline_ready(monkeypatch)
     assert jobs.ea_offline_mode(tmp_path / "EA Desktop" / "Logs") is None
+
+
+def test_the_exes_install_names_the_tree_unless_mu_moddata_dir_overrides_it(monkeypatch, tmp_path):
+    """The proof is read from the install the exe names; `MU_MODDATA_DIR` still wins, as everywhere."""
+    exe = applied_install(tmp_path)
+    machine_config(monkeypatch, tmp_path, "Mu Test")
+    assert jobs.direct_exe_state("Mu Test", str(exe))["applied"] is True
+    other = tmp_path / "elsewhere" / "ModData"
+    (other / "Mu Test").mkdir(parents=True)
+    monkeypatch.setenv(jobs.MODDATA_DIR_ENV, str(other))
+    empty = jobs.direct_exe_state("Mu Test", str(exe))
+    assert empty["applied"] is False
+    assert "holds no files" in jobs.direct_exe_refusal("Mu Test", empty)

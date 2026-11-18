@@ -485,7 +485,8 @@ with no manager to watch, there is nothing for them to observe on this route (§
 **It proves the pack is applied, it does not trust MMC's selection** (audit-codex P1, 2026-11-18,
 M-1995). The route runs no manager, so nothing applies anything for it: before a key or a start it
 reads, from the supplied exe's own install, (a) the manager's `manager_config.json` holds the pack,
-(b) `<install>\ModData\<pack>` exists and holds files, and (c) `datapath.old` beside the exe names
+(b) `<install>\ModData\<pack>` exists and holds files (or `MU_MODDATA_DIR`'s root, the documented
+override, when it is set), and (c) `datapath.old` beside the exe names
 **that same** pack — the record the game itself reads (`docs/reference/NEWSROOM_PARALLEL_WEEK4_TIMING.md:24`,
 `docs/reference/P4_06_SUPERSIM_TUNE.md:80`). The config's `SelectedPack` is explicitly not the
 applied pack (`pipeline/mod_packs.py`), and two populated `ModData` folders cannot say which one the
