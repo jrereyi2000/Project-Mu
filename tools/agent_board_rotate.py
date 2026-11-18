@@ -141,14 +141,21 @@ def released_by_orchestrator(m, later, now):
     them took effect; M-1848 and M-1911 counted the cost).
 
     Staleness is what makes it safe, and every part of it is required: the claim is older than
-    STALE_CLAIM_HOURS, its own label has posted nothing after it, and no SIGN-OFF from that label (the ordinary
-    rule already releases that case, so it never reaches here). A live session's claim cannot be dropped by
-    another session's notice, and an unreadable stamp proves nothing, so the claim stays.
+    STALE_CLAIM_HOURS, its label has posted nothing in the last STALE_CLAIM_HOURS, and there is no SIGN-OFF from
+    that label (the ordinary rule already releases that case, so it never reaches here). Silence is measured over
+    the window, not "since this exact claim": a label that died after its fifth claim leaves all five dead, and
+    requiring silence since each one left the older four on the board for ever (the simulation of 2026-11-17 kept
+    45 of them with a per-claim rule and 8 with this one). A live session's claim cannot be dropped by another
+    session's notice, and an unreadable stamp proves nothing, so the claim stays.
     """
     if not any(ORCHESTRATOR_RE.search(n.label) and "RELEASE" in n.kinds and m.num in n.refs for n in later):
         return False
-    if any(n.label == m.label for n in later):
-        return False
+    for n in later:
+        if n.label != m.label:
+            continue
+        spoken = message_time(n)
+        if spoken is None or now - spoken < timedelta(hours=STALE_CLAIM_HOURS):
+            return False
     born = message_time(m)
     return born is not None and now - born >= timedelta(hours=STALE_CLAIM_HOURS)
 

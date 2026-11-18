@@ -241,3 +241,17 @@ def test_an_unreadable_stamp_proves_no_staleness(tmp_path):
     )
     live, _ = run(tmp_path, text, "--apply", "--keep-last", "1")
     assert nums(live) == ["M-0001", "M-0003"]
+
+
+def test_an_orchestrators_release_clears_every_claim_of_a_label_that_died(tmp_path):
+    # A label that dies after several claims leaves every one dead. Silence is the last 24 h, not "since this
+    # exact claim": a per-claim rule stranded the older ones for ever (simulated on the live board 2026-11-17).
+    text = board(
+        stamped(1, "deepseek-v4.1-flash (builder-9)", "CLAIM", hours_ago(70), "files: f.py"),
+        stamped(2, "deepseek-v4.1-flash (builder-9)", "CLAIM", hours_ago(40), "files: g.py"),
+        stamped(3, "deepseek-v4.1-flash (orchestrator-4)", "RELEASE", hours_ago(1), "released M-0001 M-0002"),
+        stamped(4, "x (y)", "NOTICE", hours_ago(0.5)),
+    )
+    live, archived = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0004"]
+    assert nums(archived) == ["M-0001", "M-0002", "M-0003"]
