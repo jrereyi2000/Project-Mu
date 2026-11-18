@@ -16,9 +16,11 @@ in captures/social_compare/. `both` also writes a blind scoring sheet: every pos
 a per-post random order, with the answer key kept aside in a `_key.json` beside it. `--score SHEET` reads a
 human's filled-in sheet against that key and tallies old vs new, so a week can be blind-read for the cost of no
 model call at all. `--sheet-from RESULTS` re-emits a sheet and key from a comparison JSON a real run already
-saved, with a chosen `--seed` (the same seed always gives the same layout). `--dry-run` builds and saves the
-prompt pairs without any model call (useful for checking the pairing offline). A real model call stays opt-in
-and budgeted: no call happens without `--models` actually running, and never in `--score` or `--sheet-from`.
+saved, with a chosen `--seed` (the same seed always gives the same layout); a saved `--dry-run` is refused, an
+unknown `--sheet-model` is refused, and a pair with a missing or errored reading is left out of the sheet and
+counted, so no blank cell can be voted on. `--dry-run` builds and saves the prompt pairs without any model call
+(useful for checking the pairing offline). A real model call stays opt-in and budgeted: no call happens without
+`--models` actually running, and never in `--score` or `--sheet-from`.
 
   python3 tools/social_model_compare.py --prompts both --db "host=localhost dbname=madden_2036 user=postgres password=postgres"
   python3 tools/social_model_compare.py --prompts both --dry-run --db "..."
@@ -174,20 +176,58 @@ def _sheet_cell(text: str) -> str:
 SCORE_WINNERS = {"a": "A", "b": "B", "tie": "tie"}
 
 
+def _table_row(line: str) -> list:
+    """The cells of one Markdown table row, honouring an escaped pipe (`\\|`) inside a cell."""
+    body = line.strip()
+    if body.startswith("|"):
+        body = body[1:]
+    if body.endswith("|") and not body.endswith("\\|"):
+        body = body[:-1]
+    cells, buf, i = [], [], 0
+    while i < len(body):
+        if body[i] == "\\" and i + 1 < len(body) and body[i + 1] == "|":
+            buf.append("|")
+            i += 2
+            continue
+        if body[i] == "|":
+            cells.append("".join(buf).strip())
+            buf = []
+            i += 1
+            continue
+        buf.append(body[i])
+        i += 1
+    cells.append("".join(buf).strip())
+    return cells
+
+
 def parse_score_table(text: str) -> dict:
-    """`{post number: "A" | "B" | "tie"}` from a sheet's filled-in Scores table (blank means unread)."""
+    """`{post number: "A" | "B" | "tie"}` from a sheet's filled-in Scores table (blank means unread).
+
+    A row is respected with an escaped pipe (`| 1 | A | left \\| right |`) and with a raw one (`| 1 | A | a | b |`):
+    the first cell is the post number, the second the winner, and the rest is the note, so a valid vote never reads
+    as unread because of what its note holds. Reading-table rows fall out because their second cell is the
+    `model · kind` label, not a winner."""
     reads = {}
     for line in text.splitlines():
-        line = line.strip()
-        if not line.startswith("|"):
+        if not line.strip().startswith("|"):
             continue
-        cells = [c.strip() for c in line.strip("|").split("|")]
-        if len(cells) != 3 or not cells[0].isdigit():
-            continue                      # the reading table has four cells; only the Scores table is scored
+        cells = _table_row(line)
+        if len(cells) < 2 or not cells[0].isdigit():
+            continue                      # header/separator rows; the Scores table is the one scored
         winner = SCORE_WINNERS.get(cells[1].lower())
         if winner:
             reads[int(cells[0])] = winner
     return reads
+
+
+def _complete_pair(post: dict, model: str, prompts: str) -> bool:
+    """True when a post has BOTH readings for this model and neither is an error entry."""
+    by_model = post.get("by_model") or {}
+    for side in ("old", "new"):
+        entry = by_model.get(side_key(side, model, prompts)) if model else {}
+        if not entry or entry.get("error") or not (entry.get("text") or "").strip():
+            return False
+    return True
 
 
 def save_blind_markdown(path: str, results: dict, season: int, week: int, prompts: str, seed=None,
@@ -196,10 +236,27 @@ def save_blind_markdown(path: str, results: dict, season: int, week: int, prompt
 
     Each post's two readings sit in one row, columns A and B in a per-post random order drawn from the seed; the
     Scores table at the end is what `--score` reads. One model per sheet (the run's first unless `model` names
-    another), so a score row is never a vote between two models at once. Returns the two paths and the layout."""
+    another), so a score row is never a vote between two models at once. Only a COMPLETE pair is written — both
+    sides read, neither an error; an incomplete pair gets no reading row, no Scores row, no key entry and no
+    layout, and the sheet says how many were omitted. A saved `--dry-run` has no readings at all and is refused.
+    Returns the two paths, the layout, and the pair counts."""
+    if results.get("dry_run"):
+        sys.exit(f"{path} would be written from a --dry-run result; a blind sheet needs readings from a real run "
+                 f"(run the comparison for real first, not --dry-run)")
     posts = results.get("posts") or []
-    models = [model] if model else (results.get("models") or [None])[:1]
-    layout = blind_layout(season, week, len(posts), seed=seed)
+    known = results.get("models") or []
+    if model and model not in known:
+        sys.exit(f"--sheet-model {model} is not one of this run's models ({', '.join(map(str, known)) or 'none'}); "
+                 f"a model with no readings cannot be scored")
+    models = [model] if model else (known or [None])[:1]
+    sheet_model = models[0]
+    complete = [post for post in posts if _complete_pair(post, sheet_model, prompts)]
+    if not complete:
+        sys.exit(f"no complete pair for {sheet_model or 'this run'}: every post has a missing reading or an "
+                 f"error, so there is nothing to score")
+    count = max(post["n"] for post in posts)
+    full_layout = blind_layout(season, week, count, seed=seed)
+    layout = {post["n"]: full_layout[post["n"]] for post in complete}
     key_path = key_path or key_path_for(path)
     lines = [f"# Agent Wire prompt A/B, {season} Week {week} (blind)", "",
              "The same assignment written with each prompt version. Each post's two readings are in a random "
@@ -207,24 +264,26 @@ def save_blind_markdown(path: str, results: dict, season: int, week: int, prompt
              "B; the answer key is kept aside in `" + os.path.basename(key_path) + "` and is not shown here.", "",
              "| # | model · kind | A | B |", "|---|---|---|---|"]
     key_posts = {}
-    for post in posts:
+    for post in complete:
         n = post["n"]
         key_posts[str(n)] = {"kind": post.get("kind"), "subject": post.get("subject")}
         by_model = post.get("by_model") or {}
-        for model in models:
-            cells = []
-            for label in ("A", "B"):
-                side = layout[n][label]
-                entry = by_model.get(side_key(side, model, prompts), {}) if model else {}
-                cells.append(_sheet_cell(entry.get("text") or entry.get("error") or "(no reading)"))
-            label = f"{post.get('kind')}" + (f" · {model}" if model else "")
-            lines.append(f"| {n} | {label} | {cells[0]} | {cells[1]} |")
+        cells = []
+        for label in ("A", "B"):
+            side = layout[n][label]
+            entry = by_model.get(side_key(side, sheet_model, prompts), {}) if sheet_model else {}
+            cells.append(_sheet_cell(entry.get("text") or ""))
+        kind = f"{post.get('kind')}" + (f" · {sheet_model}" if sheet_model else "")
+        lines.append(f"| {n} | {kind} | {cells[0]} | {cells[1]} |")
+    omitted = len(posts) - len(complete)
+    if omitted:
+        lines += ["", f"{omitted} pair(s) omitted: no reading on one side"]
     lines += ["", "## Scores", "",
               "Read each pair, then write `A`, `B` or `tie` in the winner column; leave it blank to skip the pair. "
               "Then tally the sheet:", "",
               f"    python3 -m tools.social_model_compare --score {path}", "",
               "| # | winner | note |", "|---|---|---|"]
-    for post in posts:
+    for post in complete:
         lines.append(f"| {post['n']} |  |  |")
     with open(path, "w") as f:
         f.write("\n".join(lines) + "\n")
@@ -233,7 +292,8 @@ def save_blind_markdown(path: str, results: dict, season: int, week: int, prompt
            "layout": {str(n): sides for n, sides in layout.items()}, "posts": key_posts}
     with open(key_path, "w") as f:
         json.dump(key, f, indent=1, ensure_ascii=False)
-    return {"sheet": path, "key": key_path, "layout": layout}
+    return {"sheet": path, "key": key_path, "layout": layout,
+            "pairs": len(complete), "incomplete": omitted}
 
 
 def score_sheet(sheet_path: str, key_path: str = None) -> dict:
@@ -294,6 +354,9 @@ def sheet_from_results(results_path: str, out_path: str = None, seed=None, key_p
     """A blind sheet and key rebuilt from a saved comparison JSON, with no database and no model call."""
     with open(results_path) as f:
         results = json.load(f)
+    if results.get("dry_run"):
+        sys.exit(f"{results_path} was written with --dry-run; a blind sheet needs readings from a real run "
+                 f"(run the comparison for real first, not --dry-run)")
     if results.get("prompts") != "both":
         sys.exit(f"{results_path} was written with --prompts {results.get('prompts')}; a blind sheet needs 'both'")
     if not results.get("posts"):

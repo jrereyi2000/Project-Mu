@@ -119,6 +119,86 @@ class TestBlindSheet:
         with pytest.raises(SystemExit, match="run the comparison for real"):
             SMC.sheet_from_results(str(saved))
 
+    def test_a_dry_run_json_with_posts_and_no_readings_is_refused(self, tmp_path):
+        """The audit's MED: a saved dry run has posts, so the posts check alone let it through with empty cells."""
+        saved = tmp_path / "dry_posts.json"
+        data = results_json()                       # posts ARE present...
+        data["dry_run"] = True
+        for post in data["posts"]:
+            post["by_model"] = {}                   # ...but no side was ever read
+        saved.write_text(json.dumps(data))
+        with pytest.raises(SystemExit) as exc:
+            SMC.sheet_from_results(str(saved))
+        message = str(exc.value)
+        assert "--dry-run" in message and "real run" in message
+
+    def test_an_unknown_sheet_model_is_refused(self, tmp_path):
+        saved = tmp_path / "run.json"
+        saved.write_text(json.dumps(results_json(models=("m1",))))
+        with pytest.raises(SystemExit, match="not one of this run's models"):
+            SMC.sheet_from_results(str(saved), model="m2")
+
+
+class TestIncompletePairs:
+    """The audit's MED: an unread side produced a blank cell that could be voted on as if it were a pair."""
+
+    def partial(self, posts=2):
+        results = results_json(posts=posts)
+        results["posts"][1]["by_model"]["new:m"] = {"error": "RuntimeError: boom", "text": ""}
+        return results
+
+    def test_an_incomplete_pair_gets_no_row_no_score_row_and_is_counted(self, tmp_path):
+        path = tmp_path / "sheet.md"
+        written = SMC.save_blind_markdown(str(path), self.partial(), 2035, 9, "both", seed=7)
+        assert written["pairs"] == 1 and written["incomplete"] == 1
+        sheet = path.read_text()
+        assert "1 pair(s) omitted: no reading on one side" in sheet
+        assert not any(line.startswith("| 2 |") for line in sheet.splitlines())
+        key = json.loads((tmp_path / "sheet_key.json").read_text())
+        assert sorted(key["layout"]) == ["1"] and sorted(key["posts"]) == ["1"]
+
+    def test_a_hand_added_vote_for_an_omitted_pair_is_unknown_and_decides_nothing(self, tmp_path):
+        path = tmp_path / "sheet.md"
+        SMC.save_blind_markdown(str(path), self.partial(), 2035, 9, "both", seed=7)
+        path.write_text(path.read_text() + "\n| 2 | A | read it anyway |\n")
+        result = SMC.score_sheet(str(path))
+        assert result["pairs"] == 1
+        assert result["unknown_numbers"] == [2]
+        assert result["decided"] == 0
+        assert result["counts"]["unread"] == 1
+
+    def test_a_sheet_with_no_complete_pair_is_refused_not_written(self, tmp_path):
+        results = results_json(posts=2)
+        for post in results["posts"]:
+            post["by_model"] = {}
+        path = tmp_path / "empty.md"
+        with pytest.raises(SystemExit, match="no complete pair"):
+            SMC.save_blind_markdown(str(path), results, 2035, 9, "both", seed=7)
+        assert not path.exists()
+
+    def test_a_vote_with_an_escaped_pipe_in_its_note_tallies_once(self, tmp_path):
+        path = tmp_path / "sheet.md"
+        written = SMC.save_blind_markdown(str(path), results_json(posts=1), 2035, 9, "both", seed=7)
+        path.write_text(path.read_text().replace("| 1 |  |  |", r"| 1 | A | left \| right |"))
+        result = SMC.score_sheet(str(path))
+        expected = written["layout"][1]["A"]
+        assert result["decided"] == 1
+        assert result["counts"][expected] == 1
+        assert result["counts"]["unread"] == 0
+
+
+class TestScoreTablePipes:
+    def test_parse_score_table_keeps_escaped_and_raw_pipe_notes(self):
+        text = ("| # | winner | note |\n|---|---|---|\n"
+                "| 1 | A | left \\| right |\n"          # escaped pipe in the note
+                "| 2 | b | raw | pipe |\n"               # raw, unescaped pipes in the note
+                "| 3 | tie | plain |\n"
+                "| 4 |  | blank |\n")
+        assert SMC.parse_score_table(text) == {1: "A", 2: "B", 3: "tie"}
+        # a reading row has four cells and its second is the model label, never a winner
+        assert SMC.parse_score_table("| # | model · kind | A | B |\n|---|---|---|---|\n"
+                                     "| 1 | REACTION · a | some text | other text |\n") == {}
+
 
 class TestScoreSheet:
     def fill(self, path, winners):

@@ -8,14 +8,15 @@ never writes.
 
 Season mode gates the plan's §2.6 targets — distinct two-word openers ≥ 85% for REACTION, forward-looking ≥ 30%
 of the week, posts citing 3+ numbers ≤ 15%. A `--thresholds` file overrides any of them and can add
-`min_distinct_openers: {OVERALL: …}` and `max_mean_trigram_overlap`. The archive baseline stays available as the
-comparison set: a database run reads the whole archive (the S5 check), and `--baseline-sample` gives a recorded
-one.
+`min_distinct_openers: {OVERALL: …}` and `max_mean_trigram_overlap`. The archive baseline (the S5 check and the
+per-gate comparison) needs its own source: `--archive-db DSN` for a separate read-only database, or
+`--baseline-sample FILE` for a recorded set. A database run never reuses its own database as the archive; without
+either flag the report says the baseline was not measured.
 
-  python3 -m tools.social_quality_report --db "host=localhost dbname=madden_2036 user=postgres password=postgres" --season 2036
+  python3 -m tools.social_quality_report --dsn "$DSN" --archive-db "$ARCHIVE_DSN" --season 2036
   python3 -m tools.social_quality_report --dsn "$DSN" --season 2036 --weeks 3-9 --json /tmp/report.json
   python3 -m tools.social_quality_report --dsn "$DSN" --season 2036 --thresholds docs/reference/p8_targets.json --require-pass
-  python3 -m tools.social_quality_report --sample captures/social_sample_2036.json --season 2036
+  python3 -m tools.social_quality_report --sample captures/social_sample_2036.json --baseline-sample captures/archive.json --season 2036
 
 `--sample` takes a recorded posts JSON (a list of post dicts, or `{"posts": [...]}`), so a season is measurable
 from a capture with no live database; the DSN path stays opt-in. `--require-pass` exits 1 when a gate fails
@@ -34,6 +35,7 @@ import os
 import re
 import statistics
 import sys
+import urllib.parse
 
 CLOSING_PUNCTUATION = ".?!…"
 FORWARD_KINDS = {"PICKS", "SEASON_CALL", "PREVIEW", "HOT_TAKE"}
@@ -51,6 +53,10 @@ TARGETS = {"min_distinct_openers": {"REACTION": 0.85},
            "min_forward_share": 0.30,
            "max_share_3plus_numbers": 0.15}
 EXTRA_THRESHOLD_KEYS = ("max_mean_trigram_overlap",)
+
+# Why a report can have no S5 baseline: the comparison set needs a source of its own, never the target database.
+BASELINE_UNAVAILABLE = ("no independent archive set, so the S5 checks have nothing to compare against; pass "
+                        "--archive-db DSN (a separate read-only database) or --baseline-sample FILE with --sample")
 
 
 class SchemaMissing(Exception):
@@ -337,6 +343,34 @@ def compare_to_archive(gates_: list, archive_posts: list, thresholds: dict) -> l
 
 
 # ---------------------------------------------------------------------------------------- sources ---
+def _dsn_parts(dsn: str) -> dict:
+    """The dbname/host of a libpq DSN or a postgres URL. The password is never read out."""
+    text = (dsn or "").strip()
+    if not text:
+        return {}
+    if "://" in text:
+        parts = urllib.parse.urlsplit(text)
+        return {"host": parts.hostname or "", "dbname": parts.path.lstrip("/").split("?", 1)[0]}
+    out = {}
+    for match in re.finditer(r"(\w+)\s*=\s*(?:'((?:[^'\\]|\\.)*)'|([^\s]*))", text):
+        out[match.group(1).lower()] = match.group(2) if match.group(2) is not None else match.group(3)
+    return out
+
+
+def safe_source(dsn: str) -> str:
+    """A source identifier safe to print and to write to JSON: `dbname@host`, never the password or the DSN.
+
+    The audit found the report copying a whole DSN (password included) into `db` and `source`. A source is
+    identified by its database and host only; an unparseable DSN reads as `(database)`, never echoed back."""
+    if not (dsn or "").strip():
+        return ""
+    parts = _dsn_parts(dsn)
+    dbname, host = parts.get("dbname") or "", parts.get("host") or ""
+    if not dbname and not host:
+        return "(database)"
+    return f"{dbname or '?'}@{host or 'localhost'}"
+
+
 def load_sample(path: str) -> list:
     """A recorded posts JSON (a list, or `{"posts": [...]}`) as the report's post dicts, with no database."""
     with open(path) as f:
@@ -359,8 +393,11 @@ def scope_posts(posts: list, season: int = None, weeks=None) -> list:
 
 
 def build_report(posts: list, archive_posts: list = None, db: str = None, season: int = None,
-                 weeks=None, thresholds: dict = None, source: str = None) -> dict:
-    """The full JSON report: the requested scope, the gates, the persona spread, and the S5 baseline check."""
+                 weeks=None, thresholds: dict = None, source: str = None, archive_source: str = None) -> dict:
+    """The full JSON report: the requested scope, the gates, the persona spread, and the S5 baseline check.
+
+    The baseline is only measured when `archive_posts` is an independent comparison set; with None the report says
+    so explicitly (`baseline.available` false plus a `why`), with no checks and no comparison to fake up."""
     thresholds = thresholds or load_thresholds()
     report = {
         "generated": datetime.datetime.now().isoformat(timespec="seconds"),
@@ -391,9 +428,12 @@ def build_report(posts: list, archive_posts: list = None, db: str = None, season
                             "expected_posts": expected_posts, "expected_openers": expected_openers,
                             "match": got.get("posts", 0) == expected_posts and
                                      got.get("distinct_openers", 0) == expected_openers}
-        report["baseline"] = {"posts": archive["posts"], "overall": archive,
+        report["baseline"] = {"available": True, "source": archive_source,
+                              "posts": archive["posts"], "overall": archive,
                               "by_kind": archive_by_kind, "checks": checks}
         report["comparison"] = compare_to_archive(report["gates"], archive_posts, thresholds)
+    else:
+        report["baseline"] = {"available": False, "why": BASELINE_UNAVAILABLE}
     return report
 
 
@@ -509,15 +549,17 @@ def print_report(report: dict, out=None):
             line += f"; under {spread['min_posts']} posts: {', '.join(spread['thin_personas'][:6])}"
         print(line, file=out)
     print_gates(report, out)
-    baseline = report.get("baseline")
-    if baseline:
-        print("\nnote: S5 counted the whole archive stored in madden_2036 (both seasons); the table above is the "
-              "requested season only.", file=out)
-        print(f"\nS5 baseline (whole database, all seasons; {baseline['posts']} posts, measured 2026-10-31):", file=out)
+    baseline = report.get("baseline") or {}
+    if baseline.get("available"):
+        source = baseline.get("source") or "the comparison set"
+        print("\nnote: S5 counted the whole archive; the table above is the requested season only.", file=out)
+        print(f"\nS5 baseline (comparison set: {source}; {baseline['posts']} posts, measured 2026-10-31):", file=out)
         for kind, c in baseline["checks"].items():
             status = "PASS" if c["match"] else "FAIL"
             print(f"  {kind:<13} {c['posts']} posts / {c['openers']} distinct two-word openers "
                   f"(expected {c['expected_posts']}/{c['expected_openers']})  {status}", file=out)
+    elif baseline:
+        print(f"\nS5 baseline was not measured: {baseline.get('why', 'no archive source')}.", file=out)
 
 
 def print_gates(report: dict, out=None):
@@ -567,6 +609,8 @@ def main(argv=None) -> int:
     ap.add_argument("--db", "--dsn", dest="db",
                     help="Postgres DSN, read-only (e.g. 'host=localhost dbname=madden_2036 user=postgres password=postgres')")
     ap.add_argument("--sample", help="recorded posts JSON (a list, or {\"posts\": [...]}) instead of a database")
+    ap.add_argument("--archive-db", metavar="DSN",
+                    help="a separate, read-only Postgres database holding the archive used as the S5 comparison set")
     ap.add_argument("--baseline-sample", help="recorded posts JSON for the comparison set (archive) instead of the database's")
     ap.add_argument("--season", type=int, help="season to report (default: every season in the source)")
     ap.add_argument("--weeks", help="week range to report, e.g. 3-9 or 7")
@@ -580,8 +624,10 @@ def main(argv=None) -> int:
         ap.error("give --db/--dsn for a read-only database read, or --sample for a recorded posts JSON")
     if args.db and args.sample:
         ap.error("give either --db/--dsn or --sample, not both")
+    if args.archive_db and args.sample:
+        ap.error("--archive-db goes with --db/--dsn; a sample run takes --baseline-sample")
     if args.baseline_sample and not args.sample:
-        ap.error("--baseline-sample goes with --sample; a database run reads its own archive as the comparison set")
+        ap.error("--baseline-sample goes with --sample; a database run takes --archive-db for its comparison set")
     try:
         weeks = parse_weeks(args.weeks)
         thresholds = load_thresholds(args.thresholds)
@@ -596,7 +642,8 @@ def main(argv=None) -> int:
             ap.error(str(exc))
         posts = scope_posts(all_posts, args.season, weeks)
         report = build_report(posts, archive, db=None, season=args.season, weeks=weeks, thresholds=thresholds,
-                              source=args.sample)
+                              source=args.sample,
+                              archive_source=args.baseline_sample if archive is not None else None)
         print_report(report)
         if args.json:
             _write_json(args.json, report)
@@ -604,19 +651,19 @@ def main(argv=None) -> int:
 
     import psycopg
 
+    ident = safe_source(args.db)
     conn = psycopg.connect(args.db)
     try:
         _read_only(conn)
         posts = load_posts(conn, args.season, weeks)
-        try:
-            archive = load_posts(conn, None, None)
-        except SchemaMissing:
-            archive = None
     except SchemaMissing as exc:
-        report = {"generated": datetime.datetime.now().isoformat(timespec="seconds"), "db": args.db,
-                  "source": args.db, "season": args.season, "weeks": None, "posts": 0, "missing": str(exc),
+        report = {"generated": datetime.datetime.now().isoformat(timespec="seconds"), "db": ident,
+                  "source": ident, "season": args.season, "weeks": None, "posts": 0, "missing": str(exc),
                   "overall": {}, "by_kind": {}, "kind_mix": {}, "accounts": {}, "by_archetype": {},
-                  "persona_spread": {}, "by_week": {}, "targets": thresholds, "gates": [], "passed": None}
+                  "persona_spread": {}, "by_week": {}, "targets": thresholds, "gates": [], "passed": None,
+                  "baseline": {"available": False,
+                               "why": "the target database's news_feed could not be read, so there was no "
+                                      "archive to measure either"}}
         print_report(report)
         if args.json:
             _write_json(args.json, report)
@@ -624,7 +671,30 @@ def main(argv=None) -> int:
     finally:
         conn.close()
 
-    report = build_report(posts, archive, db=args.db, season=args.season, weeks=weeks, thresholds=thresholds)
+    # The archive is an independent source, never this run's own database read a second time.
+    archive, archive_source, archive_why = None, None, None
+    if args.archive_db:
+        archive_source = safe_source(args.archive_db)
+        archive_conn = None
+        try:
+            archive_conn = psycopg.connect(args.archive_db)
+        except Exception as exc:                       # noqa: BLE001 - reported, never a traceback with the DSN
+            archive_why = f"archive database {archive_source} could not be opened ({type(exc).__name__})"
+        if archive_conn is not None:
+            try:
+                _read_only(archive_conn)
+                archive = load_posts(archive_conn, None, None)
+            except SchemaMissing as exc:
+                archive_why = f"archive database {archive_source} has no news_feed table ({exc})"
+            finally:
+                archive_conn.close()
+        if archive is None:
+            archive_source = None
+
+    report = build_report(posts, archive, db=ident, season=args.season, weeks=weeks, thresholds=thresholds,
+                          source=ident, archive_source=archive_source)
+    if archive_why:
+        report["baseline"]["why"] = archive_why
     print_report(report)
     if args.json:
         _write_json(args.json, report)
