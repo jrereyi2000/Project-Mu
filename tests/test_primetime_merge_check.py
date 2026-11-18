@@ -20,6 +20,8 @@ import pytest
 from tools.mmc_harness import primetime_merge_check as pmc
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "dynamic_presentation"
+ROOT = Path(__file__).resolve().parents[1]
+VERIFY = ROOT / "verify_output"
 
 MERGED = FIXTURES / "merged_primetime_candidate.bin"
 SNF = FIXTURES / "snf.bin"
@@ -33,14 +35,25 @@ SHA256 = {
     TNF.name: "96e82df30908b00c62ec6ce0440fd86b478c1ac95e45f85af4af0c54597ef532",
 }
 
+L3_SYMBOLS = ("L3_PreGame_MatchUp_TN", "L3_PreGame_MatchUp_SN", "L3_PreGame_MatchUp_MN")
+
+
+def packed_uint(value: int) -> bytes:
+    """One IBX1 packed big-endian uint, as the real assets write counts and string lengths."""
+    if value < 0x40:
+        return bytes([value])
+    if value < 0x4000:
+        return bytes([0x40 | (value >> 8), value & 0xFF])
+    assert value < 0x400000
+    return bytes([0x80 | (value >> 16), (value >> 8) & 0xFF, value & 0xFF])
+
 
 def make_ibx(names: list[str]) -> bytes:
-    """The measured IBX1 layout: magic, flags, a u8 string count, then u8-length strings."""
-    out = bytearray(b"IBX1" + bytes([0x40, len(names)]))
+    """The measured IBX1 layout: magic, a packed-uint count, then NUL-terminated entries."""
+    out = bytearray(b"IBX1" + packed_uint(len(names)))
     for name in names:
         raw = name.encode("latin-1")
-        assert len(raw) < 256
-        out += bytes([len(raw)]) + raw
+        out += packed_uint(len(raw)) + raw + b"\x00"
     return bytes(out)
 
 
@@ -61,39 +74,132 @@ def sha256(path: Path) -> str:
 
 
 def test_string_table_reads_the_measured_layout():
+    """Packed count 119 (`0x40 0x77`), entries NUL-terminated, table ends at byte 2297."""
     raw = SNF.read_bytes()
-    names = pmc.read_names(raw)
+    assert raw[4:6] == b"\x40\x77"
+    names, end = pmc.read_string_table(raw)
     assert len(names) == 119
-    assert names[:5] == ["ProcessGraph.ProcessGraph", "", "name", "", "PRG_Sizzle_Flow_p"]
+    assert end == 2297
+    assert names[:5] == ["ProcessGraph.ProcessGraph", "name", "PRG_Sizzle_Flow_p", "DisplayCategory", "pregame"]
+    assert names.count("") == 1  # the one genuinely empty entry, not 59 interleaved ones
     assert "PresentationTheme" in names
-    # The network symbol is inline in the body, not a string-table entry (measured below).
-    assert "L3_PreGame_MatchUp_SN" not in names
-    assert "L3_PreGame_MatchUp_SN" in pmc.scan_tokens(raw)
+    # The network symbol is a string-table entry, and it is not truncated away.
+    assert names[116] == "L3_PreGame_MatchUp_SN"
+    assert names[118] == "ID_Team_SN"
+    assert names[60] == "M27_SDEdit_Runout_Texans_01"
     # A file that is not IBX1 is refused, not guessed at.
     with pytest.raises(ValueError, match="IBX1"):
-        pmc.read_names(b"FROSTY\x00\x01" + raw[7:])
+        pmc.read_names(b"FROSTY\x00\x01" + raw[5:])
 
 
-def test_merged_names_are_the_snf_table_plus_the_tnf_clip():
+def test_merged_names_are_the_snf_table_plus_the_two_network_symbols():
+    """121 entries: SNF's 119 followed by the TN and MN matchup symbols."""
     snf = pmc.read_names(SNF.read_bytes())
-    merged = pmc.read_names(MERGED.read_bytes())
+    merged, end = pmc.read_string_table(MERGED.read_bytes())
     assert len(merged) == 121
-    assert set(merged) - set(snf) == {"M27_SDEdit_Runout_Texans_01"}
-    assert set(snf) - set(merged) == set()
+    assert end == 2343
+    assert merged.count("") == 1
+    assert merged[:119] == snf
+    assert merged[119:] == ["L3_PreGame_MatchUp_TN", "L3_PreGame_MatchUp_MN"]
 
 
-def test_the_three_network_symbols_live_inline_in_the_merged_body():
-    """The merged candidate keeps SNF's string table and writes the TN/MN symbols inline, so a
-    string-table-only scan would miss two of the three branches (the reason the tool also scans
-    the body)."""
-    tokens = pmc.scan_tokens(MERGED.read_bytes())
-    for symbol in ("L3_PreGame_MatchUp_TN", "L3_PreGame_MatchUp_SN", "L3_PreGame_MatchUp_MN"):
-        assert symbol in tokens, symbol
-    # And each source names only its own matchup symbol.
-    for path, symbol in ((SNF, "L3_PreGame_MatchUp_SN"), (MNF, "L3_PreGame_MatchUp_MN"), (TNF, "L3_PreGame_MatchUp_TN")):
-        tokens = pmc.scan_tokens(path.read_bytes())
-        assert symbol in tokens
-        assert sum(1 for s in ("L3_PreGame_MatchUp_TN", "L3_PreGame_MatchUp_SN", "L3_PreGame_MatchUp_MN") if s in tokens) == 1
+def test_the_three_network_symbols_are_string_table_entries():
+    """All three networks' symbols are in the tables — SN in SNF's, MN in MNF's, TN in TNF's, and
+    all three in the merged candidate. Nothing is inline, so a table-only scan is the whole set."""
+    per_file = ((SNF, "L3_PreGame_MatchUp_SN"), (MNF, "L3_PreGame_MatchUp_MN"), (TNF, "L3_PreGame_MatchUp_TN"))
+    for path, symbol in per_file:
+        names, _end = pmc.read_string_table(path.read_bytes())
+        assert symbol in names, path.name
+        assert sum(1 for s in L3_SYMBOLS if s in names) == 1, path.name
+    merged = pmc.read_names(MERGED.read_bytes())
+    assert all(symbol in merged for symbol in L3_SYMBOLS)
+
+
+def test_no_asset_token_lives_past_the_string_table():
+    """The body after the table carries no printable asset token, so the name set is the table."""
+    for path in (MERGED, SNF, MNF, TNF):
+        raw = path.read_bytes()
+        names, end = pmc.read_string_table(raw)
+        assert pmc.scan_tokens(raw, end) == [], path.name
+        assert set(pmc.scan_tokens(raw, end)) <= set(names)
+
+
+# ---------------------------------------------------------------- the packed-uint encoding
+
+def test_packed_uint_covers_all_three_widths():
+    assert pmc._read_packed_uint(b"\x00", 0) == (0, 1)
+    assert pmc._read_packed_uint(b"\x2d\x00", 0) == (45, 1)  # context_param_mapping.bin's count
+    assert pmc._read_packed_uint(b"\x40\x77", 0) == (119, 2)  # snf.bin's count
+    assert pmc._read_packed_uint(b"\x40\x79", 0) == (121, 2)  # merged's count
+    assert pmc._read_packed_uint(b"\x40\x65", 0) == (101, 2)  # a 101-byte string length
+    assert pmc._read_packed_uint(b"\x80\x01\x39", 0) == (313, 3)  # f51935bc….bin's count
+    assert pmc._read_packed_uint(b"zz\x40\x77", 2) == (119, 4)
+    with pytest.raises(ValueError, match="packed uint"):
+        pmc._read_packed_uint(b"\x40", 0)
+    with pytest.raises(ValueError, match="packed uint"):
+        pmc._read_packed_uint(b"\xc0\x01\x02\x03", 0)
+
+
+@pytest.mark.parametrize("count", [0, 1, 5, 63, 64, 70, 119, 121])
+def test_a_synthetic_table_round_trips_any_count(count):
+    names = [f"Presentation/Name_{i:03d}" for i in range(count)]
+    assert pmc.read_string_table(make_ibx(names)) == (names, len(make_ibx(names)))
+
+
+def test_a_string_longer_than_63_bytes_uses_a_two_byte_length():
+    long_name = "Content/" + "x" * 94  # 102 bytes
+    raw = make_ibx(["short", long_name])
+    assert packed_uint(102) == b"\x40\x66"
+    assert b"\x40\x66" + long_name.encode("latin-1") in raw
+    names, end = pmc.read_string_table(raw)
+    assert names == ["short", long_name]
+    assert end == len(raw)
+
+
+def test_a_table_entry_without_its_nul_terminator_is_refused():
+    raw = b"IBX1" + packed_uint(1) + packed_uint(5) + b"abcde"  # no \x00, and short
+    with pytest.raises(ValueError, match="truncated|NUL"):
+        pmc.read_string_table(raw)
+    unterminated = b"IBX1" + packed_uint(2) + packed_uint(1) + b"a" + b"\x00" + packed_uint(1) + b"b" + b"X"
+    with pytest.raises(ValueError, match="NUL-terminated"):
+        pmc.read_string_table(unterminated)
+
+
+def test_a_truncated_ibx1_header_is_refused():
+    with pytest.raises(ValueError, match="truncated"):
+        pmc.read_string_table(b"IBX1")
+
+
+@pytest.mark.skipif(not VERIFY.is_dir(), reason="verify_output/ is a git-ignored capture tree")
+def test_every_retained_ibx1_asset_parses_non_empty():
+    """All 74 real IBX1 assets under verify_output/ — 32 of which the old u8-count reader returned
+    `[]` for — parse to at least one name and a table inside the file."""
+    ibx = sorted(p for p in VERIFY.rglob("*.bin") if p.read_bytes()[:4] == b"IBX1")
+    assert len(ibx) == 74
+    empty, bad = [], []
+    for path in ibx:
+        try:
+            names, end = pmc.read_string_table(path.read_bytes())
+        except ValueError as exc:  # pragma: no cover - the assertion below names the file
+            bad.append((path, str(exc)))
+            continue
+        if not names or end > path.stat().st_size:
+            empty.append(path)
+    assert not bad, bad
+    assert not empty, empty
+
+
+@pytest.mark.skipif(not VERIFY.is_dir(), reason="verify_output/ is a git-ignored capture tree")
+def test_two_retained_assets_pin_the_packed_count_and_length():
+    """A table below 64 (`context_param_mapping.bin`, 45) and one with a 101-byte entry
+    (`prg_custom_intros_s.vanilla.bin`, 65 names)."""
+    base = VERIFY / "dynamic_presentation" / "2026-11-01"
+    names, _end = pmc.read_string_table((base / "context_param_mapping.bin").read_bytes())
+    assert len(names) == 45
+    intros, _end = pmc.read_string_table(
+        (base / "r5" / "holiday_routing" / "prg_custom_intros_s.vanilla.bin").read_bytes())
+    assert len(intros) == 65
+    assert len(intros[60]) == 101
 
 
 # ---------------------------------------------------------------- the conflict rule
@@ -124,7 +230,36 @@ def test_a_shared_name_with_identical_payloads_passes():
     report = pmc.check(make_ibx(["logo_generic"]), indexes)
     assert report["verdict"] == "PASS"
     assert report["summary"]["conflict_names"] == 0
-    assert {s["verdict"] for s in report["shared_slots"]} == {"identical"}
+    assert {s["verdict"] for s in report["shared_slots"]} == {"header_identical"}
+    assert report["summary"]["header_identical_names"] == 1
+
+
+def test_a_header_identical_texture_is_never_called_safe_to_layer():
+    """A texture's `res` header can match while its DDS pixels are a separate anonymous chunk, so
+    the report says `header_identical` (and says why in `limits`), never "identical"/"safe"."""
+    indexes = {
+        "SNF": index({"res": {"content/ui/logos/logo_bw": "same"}}),
+        "MNF": index({"res": {"content/ui/logos/logo_bw": "same"}}),
+    }
+    report = pmc.check(make_ibx(["logo_bw"]), indexes)
+    assert report["shared_slots"][0]["verdict"] == "header_identical"
+    assert "identical_names" not in report["summary"]
+    assert "safe to layer" in " ".join(report["limits"])
+    assert "descriptor record only" in " ".join(report["limits"])
+
+
+def test_the_report_counts_the_merged_string_table():
+    indexes = {
+        "SNF": index({"ebx": {"content/broadcastgraphics/videobg/high/l3_pregame_matchup_sn_bg_high": "sn"}}),
+        "TNF": index({"ebx": {"muse/broadcastpresentation/assets/packages/pregame/prg_sizzle_flow_p": "tnf"}}),
+    }
+    report = pmc.check(MERGED.read_bytes(), indexes)
+    assert report["merged"]["string_table_names"] == 121
+    assert report["merged"]["string_table_end"] == 2343
+    assert report["merged"]["inline_tokens"] == 0
+    names = {ref["name"] for ref in report["direct_references"]}
+    assert "L3_PreGame_MatchUp_SN" in names
+    assert "PRG_Sizzle_Flow_p" in names
 
 
 def test_a_name_only_one_branch_provides_is_not_a_conflict():

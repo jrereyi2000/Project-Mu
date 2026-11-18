@@ -10,12 +10,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from tools.mmc_harness import boxed_values as bv
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "dynamic_presentation"
 SLICE = FIXTURES / "chooser_boxed_slice.json"
 TEXTURES = ROOT / "tests" / "fixtures" / "dynamic_presentation" / "score_widget_sn_texture_refs.json"
+VERIFY = ROOT / "verify_output"
 
 
 def load(path: Path):
@@ -46,7 +49,8 @@ def test_the_display_text_is_only_a_category_but_the_name_resolves():
 
 
 def test_the_interface_defaults_are_the_four_theme_score_widgets():
-    """Events[26]'s interface defaults 39/76/114/152 are the MH/MN/SN/TN pins the research traced."""
+    """`EventConnections[0]`'s interface defaults (indices 39/76/114/152 of the underlying export's
+    `EventConnections[26]`, spliced into the slice's slot 0) are the MH/MN/SN/TN pins."""
     report = bv.resolve_export(load(SLICE))
     names = {e["name"] for e in report["boxed"] if e["kind"] == "meta_reference"}
     assert {"GameScoreSmallBannerWidget_MH", "GameScoreSmallBannerWidget_MN",
@@ -89,6 +93,91 @@ def test_a_pointer_without_a_name_is_reported_not_invented():
     entry = bv.resolve_export(doc)["boxed"][0]
     assert entry["kind"] == "pointer"
     assert entry["name"] is None
+
+
+# ---------------------------------------------------------------- the other real box shapes
+
+EXTERNAL_POINTER = {"root": {"$type": "Root", "V": {"$BoxedValueRef": "BoxedValueRef 'Pointer'",
+                                                    "value": {"$external": "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_MH",
+                                                              "file_guid": "356cff80-4fcf-11ed-8289-bfca7f413c71",
+                                                              "class_guid": "00000000-0000-0000-0000-000000000000"}}}}
+
+
+def test_an_external_pointer_box_keeps_its_name_and_file_guid():
+    """`EbxDumper.DumpPointer` writes an external `PointerRef` as `$external` + `file_guid`; the
+    name it carries is the box's own asset (ScoreHud_MH), not a meta-reference."""
+    entry = bv.resolve_export(EXTERNAL_POINTER)["boxed"][0]
+    assert entry["category"] == "Pointer"
+    assert entry["kind"] == "pointer"
+    assert entry["name"] == "UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_MH"
+    assert entry["value_guid"] == "356cff80-4fcf-11ed-8289-bfca7f413c71"
+
+
+def test_an_external_pointer_whose_name_did_not_resolve_keeps_its_guid():
+    doc = {"root": {"$type": "Root", "V": {"$BoxedValueRef": "BoxedValueRef 'Pointer'",
+                                           "value": {"$external": None, "file_guid": "356cff80-4fcf-11ed-8289-bfca7f413c71",
+                                                     "class_guid": "00000000-0000-0000-0000-000000000000"}}}}
+    entry = bv.resolve_export(doc)["boxed"][0]
+    assert entry["kind"] == "pointer"
+    assert entry["name"] is None
+    assert entry["value_guid"] == "356cff80-4fcf-11ed-8289-bfca7f413c71"
+
+
+def test_an_enum_box_and_a_primitive_box_are_string_and_value():
+    """The dumper serialises an Enum via `ToString()` and a leaf primitive as itself, so an Enum box
+    reads `string` + its name and an Int32/Boolean box reads `value` with no name."""
+    enum_doc = {"root": {"$type": "Root", "V": {"$BoxedValueRef": "BoxedValueRef 'ScoreHud'",
+                                                "value": "ScoreHud_Standard"}}}
+    entry = bv.resolve_export(enum_doc)["boxed"][0]
+    assert (entry["category"], entry["kind"], entry["name"]) == ("ScoreHud", "string", "ScoreHud_Standard")
+    for value in (1, 1.5, False):
+        prim_doc = {"root": {"$type": "Root", "V": {"$BoxedValueRef": "BoxedValueRef 'Int32'",
+                                                    "value": value}}}
+        entry = bv.resolve_export(prim_doc)["boxed"][0]
+        assert (entry["kind"], entry["name"], entry["value_guid"]) == ("value", None, None)
+
+
+def test_the_csharp_resolver_emits_the_same_kinds():
+    """The C# cannot compile here, so pin the `ResolveBoxed` branch per kind. Both sides must agree:
+    pointer (external, with name + value_guid), string (CString and Enum), value (a leaf), null,
+    meta_reference and struct."""
+    src = (ROOT / "tools" / "mmc_harness" / "MmcHarness.cs").read_text()
+    block = src[src.index("static JObj ResolveBoxed(object boxed)"):]
+    block = block[:block.index("\n        object DumpPointer")]
+    assert 'rt.Name == "CString"' in block
+    assert 'o.Set("kind", "string").Set("name", raw.ToString())' in block  # the CString branch
+    assert "rt.IsEnum" in block and 'o.Set("kind", "string").Set("name", raw.ToString())' in block
+    assert "EbxReflect.IsLeaf(rt)" in block and 'o.Set("kind", "value")' in block
+    # The external PointerRef branch: pointer, its name resolved from the file GUID, the GUID kept.
+    assert 'rt.Name == "PointerRef"' in block
+    assert 'Boot.Member(raw, "Type").ToString() == "External"' in block
+    assert 'GetEbxEntry(fileGuid)' in block
+    assert 'o.Set("value_guid", fileGuid.ToString())' in block
+    assert 'o.Set("kind", "struct")' in block
+    assert 'o.Set("kind", "null")' in block
+
+
+@pytest.mark.skipif(not VERIFY.is_dir(), reason="verify_output/ is a git-ignored capture tree")
+def test_every_external_pointer_box_in_the_real_dumps_gets_its_name():
+    """`network_watermark_widget.json` carries 12 external PointerRef boxes and
+    `scorehud_wrapper.json` 10; before this fix every one read `kind: pointer, name: None`."""
+    expected = {"network_watermark_widget.json": 12, "scorehud_wrapper.json": 10,
+                "scorehud_teamscore_sn.json": 2}
+    base = VERIFY / "dynamic_presentation" / "2026-11-01"
+    for name, count in expected.items():
+        report = bv.resolve_export(load(base / name))
+        pointers = [e for e in report["boxed"] if e["kind"] == "pointer"]
+        assert len(pointers) == count, name
+        assert all(p["name"] for p in pointers), name
+        assert all(p["value_guid"] for p in pointers), name
+        assert report["summary"]["named"] >= count, name
+
+
+@pytest.mark.skipif(not VERIFY.is_dir(), reason="verify_output/ is a git-ignored capture tree")
+def test_the_chooser_resolution_is_unchanged_by_the_pointer_fix():
+    base = VERIFY / "dynamic_presentation" / "2026-11-01"
+    report = bv.resolve_export(load(base / "banner_widget_chooser_expanded.json"))
+    assert report["summary"] == {"boxed": 157, "null": 4, "meta_reference": 151, "string": 2, "named": 153}
 
 
 def test_the_variant_dependency_list_is_the_widget_plus_its_one_bundle():

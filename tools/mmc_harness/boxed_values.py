@@ -60,6 +60,13 @@ def resolve_node(node: dict) -> dict:
         entry.update(kind="string", name=value)
         return entry
     if isinstance(value, dict):
+        if "$external" in value or "file_guid" in value:
+            # An external PointerRef, as `EbxDumper.DumpPointer` writes it: the asset it points at
+            # (`$external`, null when the file GUID's name is not in the asset manager) and that
+            # file GUID. `MmcHarness.ResolveBoxed` emits the same `kind`/`name`/`value_guid`.
+            entry.update(kind="pointer", name=value.get("$external"),
+                         value_guid=value.get("file_guid"))
+            return entry
         entry["asset_type"] = value.get("$type")
         entry["value_guid"] = value.get("$guid")
         if isinstance(value.get("AssetName"), str):

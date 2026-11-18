@@ -7,13 +7,16 @@ a real packaging conflict: one mod, one payload per name, so one of the three op
 the wrong clip. This tool lists the names, compares the payload SHA-1 each source mod declares in
 its header, and separates:
 
-* **direct references** — names the merged graph itself writes (its string table plus the inline
-  symbol tokens), matched case-insensitively against the three headers;
+* **direct references** — names the merged graph itself writes (its string table, plus any inline
+  symbol tokens past the table), matched case-insensitively against the three headers;
 * **shared slots** — every `(type, name)` replaced by two or more of the three source mods, which is
   the dependency closure the merged graph implies (generic logos, timeout packages, the chooser RES).
 
 A name only one branch provides cannot conflict (there is nothing to choose between). A name two
-branches provide with the same SHA-1 is safe. Anything else is a `CONFLICT`.
+branches provide with the same SHA-1 is *header-identical*, not "safe": for a texture that is the
+`res` descriptor record only (dimensions, format, mip metadata, `ChunkId`), while the DDS pixels
+live in a separate anonymous `chunk` record this check does not link (see `limits`). Anything
+else is a `CONFLICT`.
 
     python3 -m tools.mmc_harness.primetime_merge_check MERGED.bin \
         --branch SNF=snf.bin:path/to/m27_SNF_presentation_mod_2.3.fbmod \
@@ -43,41 +46,75 @@ TOKEN = re.compile(rb"[A-Za-z0-9_./\-]{6,}")
 MIN_TOKEN = 6
 
 
-def read_names(data: bytes) -> list[str]:
-    """The IBX1 string table as measured on the r5 assets.
+def _read_packed_uint(data: bytes, pos: int) -> tuple[int, int]:
+    """One Frostbite packed big-endian uint, as IBX1 writes its counts and string lengths.
 
-    Layout: `IBX1`, one flags byte, a u8 count, then `count` entries of `u8 length` + bytes. Every
-    r5 asset (SNF/MNF/TNF/merged/vanilla) round-trips exactly under this layout; a file without the
-    magic is refused rather than guessed at.
+    The top two bits of the leading byte say how many bytes follow: `00xxxxxx` is `0..63` in one
+    byte, `01xxxxxx yy` is `64..16,383` in two (`0x40 0x77` = 119, `0x40 0x79` = 121) and
+    `10xxxxxx yyyy` is three (measured: `0x80 0x01 0x39` = 313 in `f51935bc….bin`). `11xxxxxx`
+    appears in neither a count nor a length, so it is refused rather than guessed at.
+    """
+    if pos >= len(data):
+        raise ValueError("truncated IBX1 packed uint")
+    first = data[pos]
+    extra = first >> 6
+    value = first & 0x3F
+    pos += 1
+    if extra == 3:
+        raise ValueError("invalid IBX1 packed uint")
+    if pos + extra > len(data):
+        raise ValueError("truncated IBX1 packed uint")
+    for _ in range(extra):
+        value = (value << 8) | data[pos]
+        pos += 1
+    return value, pos
+
+
+def read_string_table(data: bytes) -> tuple[list[str], int]:
+    """The IBX1 string table and the offset just past its last entry.
+
+    Layout, measured across all 74 real `IBX1` assets under `verify_output/`: `IBX1`, one flags
+    byte, a packed-uint count, then `count` entries of `<packed-uint length><bytes>\\x00` — each
+    entry NUL-terminated. A file without the magic, a truncated table, or an entry without its
+    terminator is refused rather than guessed at.
+
+    The count is not `data[5]`: below 64 it is one byte at offset 4 and `data[5]` is the first
+    entry's length, and at 64 and above it is two bytes — reading it as a byte is what made a
+    table of 119 or 121 entries read as half a table of empty strings.
     """
     if data[:4] != MAGIC:
         raise ValueError("not an IBX1 asset (missing the IBX1 magic)")
-    if len(data) < 6:
+    if len(data) < 5:
         raise ValueError("truncated IBX1 header")
-    count = data[5]
-    pos = 6
+    count, pos = _read_packed_uint(data, 4)
     names: list[str] = []
     for _ in range(count):
-        if pos >= len(data):
-            raise ValueError("truncated IBX1 string table")
-        length = data[pos]
-        pos += 1
-        if pos + length > len(data):
+        length, pos = _read_packed_uint(data, pos)
+        if pos + length + 1 > len(data):
             raise ValueError("truncated IBX1 string")
+        if data[pos + length] != 0:
+            raise ValueError("IBX1 string entry is not NUL-terminated")
         names.append(data[pos:pos + length].decode("latin-1"))
-        pos += length
-    return names
+        pos += length + 1
+    return names, pos
 
 
-def scan_tokens(data: bytes) -> list[str]:
-    """Inline printable tokens in an IBX body, deduped in order.
+def read_names(data: bytes) -> list[str]:
+    """The IBX1 string table's entries, in order."""
+    return read_string_table(data)[0]
 
-    The merged candidate keeps SNF's string table and writes the `L3_PreGame_MatchUp_TN/MN` symbols
-    inline, so the string table alone is not the graph's name set.
+
+def scan_tokens(data: bytes, start: int = 0) -> list[str]:
+    """Inline printable tokens from `start` to the end of the file, deduped in order.
+
+    Called on the bytes past the string table (`read_string_table`'s offset) it is a diagnostic:
+    a graph symbol no table entry names would show up here. Measured on the r5 assets it is
+    empty — every `L3_PreGame_MatchUp_*` symbol is a string-table entry — so a table-only name
+    set is the whole name set.
     """
     out: list[str] = []
     seen = set()
-    for match in TOKEN.finditer(data):
+    for match in TOKEN.finditer(data[start:]):
         token = match.group().decode("latin-1")
         if len(token) < MIN_TOKEN or token in seen:
             continue
@@ -108,7 +145,10 @@ def _verdict(payloads: dict[str, list[str]]) -> str:
     if len(payloads) < 2:
         return "single-provider"
     distinct = {sha1 for sha1s in payloads.values() for sha1 in sha1s}
-    return "identical" if len(distinct) == 1 else "CONFLICT"
+    # "header_identical" is exactly what is measured: the two headers declare the same payload
+    # signature for this (type, name). For a texture that is the `res` descriptor record only; its
+    # pixels are a separate anonymous `chunk` (see `limits`), so this is never "safe to layer".
+    return "header_identical" if len(distinct) == 1 else "CONFLICT"
 
 
 def compare_shared(indexes: dict[str, dict[tuple[str, str], tuple[str, ...]]]) -> list[dict]:
@@ -159,8 +199,8 @@ def graph_references(names: list[str], indexes: dict[str, dict[tuple[str, str], 
 def check(merged: bytes, indexes: dict[str, dict[tuple[str, str], tuple[str, ...]]],
           graph_names: list[str] | None = None) -> dict:
     """The whole report: merged name set, direct references, shared slots, verdict."""
-    table = read_names(merged)
-    tokens = scan_tokens(merged)
+    table, table_end = read_string_table(merged)
+    tokens = scan_tokens(merged, table_end)
     referenced = sorted(set(table) | set(tokens))
     if graph_names is not None:
         referenced = sorted(set(referenced) | set(graph_names))
@@ -185,6 +225,7 @@ def check(merged: bytes, indexes: dict[str, dict[tuple[str, str], tuple[str, ...
             "sha256": hashlib.sha256(merged).hexdigest(),
             "bytes": len(merged),
             "string_table_names": len(table),
+            "string_table_end": table_end,
             "inline_tokens": len(tokens),
             "referenced_names": len(referenced),
         },
@@ -195,7 +236,7 @@ def check(merged: bytes, indexes: dict[str, dict[tuple[str, str], tuple[str, ...
         "shared_slots": shared,
         "summary": {
             "shared_names": len(shared),
-            "identical_names": sum(1 for slot in shared if slot["verdict"] == "identical"),
+            "header_identical_names": sum(1 for slot in shared if slot["verdict"] == "header_identical"),
             "conflict_names": len(conflicts),
             "direct_conflicts": len(direct_conflicts),
             "conflicts_by_top_folder": dict(sorted(by_folder.items())),
@@ -204,6 +245,10 @@ def check(merged: bytes, indexes: dict[str, dict[tuple[str, str], tuple[str, ...
         "verdict": "CONFLICT" if conflicts or direct_conflicts else "PASS",
         "limits": [
             "Header SHA-1 equality is declared payload identity, not decoded equivalence or per-scene activation.",
+            "A `header_identical` `res` (texture) match is the descriptor record only — dimensions, format, mip "
+            "metadata and `ChunkId` — and the DDS pixels are a separate anonymous `chunk` record, so no shared "
+            "texture is safe to layer on this check alone; cross-check a chunk-owners sidecar (e.g. a "
+            "`*_source_graphics/coverage.json`) before treating one as reusable.",
             "Chunk payloads are compared under their chunk names; an anonymous chunk owned by two media "
             "records is not linked here.",
             "A name only one branch provides cannot conflict in this check, even when that branch's payload "
@@ -251,7 +296,7 @@ def main(argv=None) -> int:
         Path(args.json).write_text(text)
     summary = report["summary"]
     print(f"verdict: {report['verdict']} — {summary['shared_names']} shared names "
-          f"({summary['conflict_names']} conflicting, {summary['identical_names']} identical), "
+          f"({summary['conflict_names']} conflicting, {summary['header_identical_names']} header-identical), "
           f"{summary['direct_conflicts']} direct reference conflict(s)")
     for conflict in summary["conflicts"][:10]:
         print("  CONFLICT " + conflict["key"][0] + " " + conflict["key"][1])

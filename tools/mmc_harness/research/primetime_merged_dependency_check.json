@@ -4,8 +4,9 @@
   "sha256": "161d7c03b1bed52b9409428452e0b235fea6d183d8420834f58bd94a71905e8d",
   "bytes": 17948,
   "string_table_names": 121,
-  "inline_tokens": 110,
-  "referenced_names": 116,
+  "string_table_end": 2343,
+  "inline_tokens": 0,
+  "referenced_names": 121,
   "file": "verify_output/dynamic_presentation/2026-11-01/r5/primetime_pregame/merged_primetime_candidate.bin"
  },
  "branches": {
@@ -22,7 +23,7 @@
   "TNF": {
    "keys": 182,
    "ibx": "verify_output/dynamic_presentation/2026-11-01/r5/primetime_pregame/tnf.bin",
-   "mod": "/mnt/c/Madden27Modding/MMC_Modding_Tools_v1.1.0.7/MMC_ModManager_v1.1.0.7/Mods/Madden27/m27_TNF_presentation_mod_2.3.fbmod"
+   "mod": "/mnt/c/Madden27Modding/MMC_Modding_Tools_v1.1.0.7/MMC_ModManager_v1.1.0.7/Mods/Madden27/m27_TNF_Presentation_mod_2.3.fbmod"
   }
  },
  "direct_references": [
@@ -1556,7 +1557,7 @@
     "MNF",
     "SNF"
    ],
-   "verdict": "identical"
+   "verdict": "header_identical"
   },
   {
    "key": [
@@ -1575,7 +1576,7 @@
     "MNF",
     "SNF"
    ],
-   "verdict": "identical"
+   "verdict": "header_identical"
   },
   {
    "key": [
@@ -1594,7 +1595,7 @@
     "MNF",
     "SNF"
    ],
-   "verdict": "identical"
+   "verdict": "header_identical"
   },
   {
    "key": [
@@ -1613,7 +1614,7 @@
     "MNF",
     "SNF"
    ],
-   "verdict": "identical"
+   "verdict": "header_identical"
   },
   {
    "key": [
@@ -1720,7 +1721,7 @@
     "MNF",
     "SNF"
    ],
-   "verdict": "identical"
+   "verdict": "header_identical"
   },
   {
    "key": [
@@ -2854,7 +2855,7 @@
  ],
  "summary": {
   "shared_names": 126,
-  "identical_names": 5,
+  "header_identical_names": 5,
   "conflict_names": 121,
   "direct_conflicts": 1,
   "conflicts_by_top_folder": {
@@ -4842,6 +4843,7 @@
  "verdict": "CONFLICT",
  "limits": [
   "Header SHA-1 equality is declared payload identity, not decoded equivalence or per-scene activation.",
+  "A `header_identical` `res` (texture) match is the descriptor record only \u2014 dimensions, format, mip metadata and `ChunkId` \u2014 and the DDS pixels are a separate anonymous `chunk` record, so no shared texture is safe to layer on this check alone; cross-check a chunk-owners sidecar (e.g. a `*_source_graphics/coverage.json`) before treating one as reusable.",
   "Chunk payloads are compared under their chunk names; an anonymous chunk owned by two media records is not linked here.",
   "A name only one branch provides cannot conflict in this check, even when that branch's payload differs from vanilla."
  ]

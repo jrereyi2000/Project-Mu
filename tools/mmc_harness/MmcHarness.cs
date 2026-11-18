@@ -1436,9 +1436,13 @@ namespace MuHarness
         /// Resolve a BoxedValueRef to the name a reader needs. The box's own ToString() is only its
         /// category ("BoxedValueRef 'Pointer'"), so the chooser's four score-widget interface defaults
         /// all read as "Pointer" and the name had to be fished out of the nested value node. Emit
-        /// kind/name/asset_type beside the old display field instead. Bundle membership is NOT
-        /// resolved here: it lives in the BundleRefTable's res payload, which this dumper does not
-        /// decode (see DYNAMIC_PRESENTATION_RESEARCH.md, "Boxed / meta-reference values").
+        /// kind/name/asset_type/value_guid beside the old display field instead. The kinds are the
+        /// contract `tools/mmc_harness/boxed_values.py` reads, and both sides must agree: "null",
+        /// "string" (CString and Enum, name = the text), "meta_reference" (name = AssetName),
+        /// "pointer" (an external PointerRef: name = the target asset, value_guid = its file GUID),
+        /// "value" (a leaf number/bool, no name) and "struct" (anything else). Bundle membership is
+        /// NOT resolved here: it lives in the BundleRefTable's res payload, which this dumper does
+        /// not decode (see DYNAMIC_PRESENTATION_RESEARCH.md, "Boxed / meta-reference values").
         /// </summary>
         static JObj ResolveBoxed(object boxed)
         {
@@ -1469,7 +1473,27 @@ namespace MuHarness
                 if (guid != null) { try { o.Set("value_guid", guid.Invoke(raw, null).ToString()); } catch (Exception) { } }
                 return o;
             }
-            if (category == "Pointer") return o.Set("kind", "pointer");
+            if (rt.Name == "PointerRef")
+            {
+                // A PointerRef box is the box's own asset reference (ScoreHud_Standard in the scoreHud
+                // widgets). External carries the target's file GUID, resolved to its name the same way
+                // DumpPointer does; internal has no asset name and stays unnamed rather than invented.
+                o.Set("kind", "pointer");
+                try
+                {
+                    if (Boot.Member(raw, "Type").ToString() == "External")
+                    {
+                        var ext = Boot.Member(raw, "External");
+                        var fileGuid = (Guid)Boot.Member(ext, "FileGuid");
+                        try { var e = Boot.Am.GetEbxEntry(fileGuid); if (e != null) o.Set("name", e.Name); } catch { }
+                        o.Set("value_guid", fileGuid.ToString());
+                    }
+                }
+                catch (Exception) { }
+                return o;
+            }
+            if (rt.IsEnum) return o.Set("kind", "string").Set("name", raw.ToString());
+            if (EbxReflect.IsLeaf(rt)) return o.Set("kind", "value").Set("name", null);
             return o.Set("kind", "struct");
         }
 
