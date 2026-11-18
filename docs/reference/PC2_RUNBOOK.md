@@ -76,6 +76,12 @@ icacls "C:\Program Files\EA Games\Madden NFL 27\ModData" /grant "MuPC2:(OI)(CI)M
   `EA Splash Screen` that then covers the game (the Tier T false hand-back, `MADDEN_FAILURES.md`
   `covered-window`). Simultaneous play needs a second copy of the game on the second account, not a
   second window on one account.
+- **EA Desktop must be ONLINE (offline mode OFF) and have a main window before any automated run.** Measured by JR
+  (2026-11-18): with offline mode on, `EALaunchHelper.exe` opens its shared RTP splash and never receives the
+  launch-complete event (its own telemetry reads `authenticated:false, criticalOffline:true`), so the splash sits
+  over Madden for the whole session — the frames are the splash and the OCR is the splash. Turning offline mode off
+  dismissed it and the game was visible. The pilot's `covered-window` probe names the splash if it appears
+  (`MADDEN_FAILURES.md`), but the check that avoids the run is this one.
 - Sign-in check is the launch preflight's `ea-client` row (`result.json` → `preflight.checks`). A
   windowless `EADesktop.exe` whose log says `criticalOffline` **refuses** the launch; that is right
   about the state and can be wrong about the outcome (`MADDEN_FAILURES.md`
@@ -120,17 +126,20 @@ pgrep -af "pipeline.watch_save" || echo "no writer running"
 
 ## 6. Claim, pull, run, release
 
-1. **Pull before every run** — a run on an un-pulled tree is not evidence:
+1. **Check the box is fit to run**: `EADesktop.exe` has a main window and offline mode is **off** (§3), no
+   leftover `MMCModManager.exe`, and the saves folder is the one `MADDEN_SAVES_DIR` names. The pilot's preflight
+   refuses most of this in seconds; the offline-mode check is the one it cannot yet make.
+2. **Pull before every run** — a run on an un-pulled tree is not evidence:
    ```bash
    git -C /home/jrereyi/Project-Mu pull --ff-only
    git -C /home/jrereyi/Project-Mu status --porcelain   # your own edits only
    ```
-2. **Claim the box on the board** (they are separate resources):
+3. **Claim the box on the board** (they are separate resources):
    `CLAIM · Madden PC (PC-1)` or `CLAIM · Madden PC (PC-2)`. One session per box; `Seat 1`/`Seat 2`
    wording stays PC-1's (Seat 2 is tabled).
-3. **Run short and leave the desktop clean**: only the pilot's own presses reach the Madden window,
+4. **Run short and leave the desktop clean**: only the pilot's own presses reach the Madden window,
    the game is closed or handed over deliberately, no pack installed outside a brief.
-4. **RELEASE the claim even when the run is cut short** — a claimed box with no release blocks the
+5. **RELEASE the claim even when the run is cut short** — a claimed box with no release blocks the
    other one.
 
 ## 7. Acceptance run
