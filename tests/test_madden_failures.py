@@ -481,7 +481,7 @@ EA_OFFLINE = (
     "launch a game — restart EA Desktop and sign in, then launch again"
 )
 NEW_CLASSES = ("load-stall", "covered-window", "refused-ea-critical-offline",
-               "forbidden-space-other-screen")
+               "forbidden-space-other-screen", "highlight-unreadable")
 
 
 @pytest.fixture
@@ -505,6 +505,10 @@ def late_tree(tmp_path):
     write_run(root, "2026-11-10_013418_sim-season",
               failure("e", "Space on TITLE_SCREEN outside confirm_on", kind="Forbidden"),
               record_name="stop.json")
+    write_run(root, "2026-11-17_2235_buf27_verdict",
+              failure("f", "highlight on FRANCHISE_LIST is unreadable and 'TUNE-BUF28' has no "
+                           "on-screen box; not pressing"),
+              record_name="stop.json")
     return root
 
 
@@ -517,6 +521,7 @@ def test_the_late_signatures_are_classified_and_the_seconds_do_not_split_them(la
     assert failures["2026-11-17_222958_launch"].key == "covered-window"
     assert failures["2026-11-17_222854_launch"].key == "refused-ea-critical-offline"
     assert failures["tier-t-unblock-dismiss"].key == "forbidden-space-other-screen"
+    assert failures["2026-11-17_2235_buf27_verdict"].key == "highlight-unreadable"
     # TITLE_SCREEN keeps its own, older class: the generic row is listed after it.
     assert failures["2026-11-10_013418_sim-season"].key == "forbidden-space-title-screen"
 
@@ -526,10 +531,14 @@ def test_the_late_rows_ship_with_their_classes_and_a_clean_check(late_tree):
     assert mf.main(["--root", str(late_tree), "--check"]) == 0
     rows = mf.parse_guide(str(GUIDE))
     keys = {cls.key for cls in mf.CLASSES}
+    cited = {"load-stall": "561e503e", "covered-window": "561e503e",
+             "refused-ea-critical-offline": "1f0fcb33",
+             "forbidden-space-other-screen": "561e503e",
+             "highlight-unreadable": "tile-not-found"}
     for key in NEW_CLASSES:
         assert key in keys, f"{key} has no class"
         assert key in rows, f"{key} has no guide row"
-        assert "561e503e" in rows[key]["fix"] or "1f0fcb33" in rows[key]["fix"], key
+        assert cited[key] in rows[key]["fix"], key
 
 
 # --- the shipped pair: the tool and the real guide cannot drift apart -------------------

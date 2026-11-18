@@ -263,6 +263,13 @@ CLASSES: Sequence[Class] = (
         (r"^couldn't find the .* tile in CURRENT FRANCHISES",),
     ),
     # --- navigation ------------------------------------------------------------------
+    # The blind-press refusal: neither the selection nor the target label has a box on the
+    # frame, so an arrow now would press onto whatever the cursor happens to sit on.
+    Class(
+        "highlight-unreadable",
+        "highlight on <screen> is unreadable and <label> has no on-screen box; not pressing",
+        (r"^highlight on .* is unreadable and .* has no on-screen box",),
+    ),
     # A load whose last game was left unfinished: catalogued, and no job presses either label.
     Class(
         "resume-game-prompt",
