@@ -292,6 +292,13 @@ CLASSES: Sequence[Class] = (
         "Space on TITLE_SCREEN outside confirm_on",
         (r"^[Ss]pace on TITLE_SCREEN",),
     ),
+    # Any label a screen's own allow-list refuses (HUB_ROSTER's CONTRACTS, ADJUST LINEUP, …): the
+    # guard is right and the route is what was wrong (builder-44, M-1892's guide row).
+    Class(
+        "forbidden-not-allowed-confirm",
+        "'<label>' isn't an allowed confirm on <screen>",
+        (r"isn't an allowed confirm on ",),
+    ),
     Class(
         "refused-mmc-open",
         "MMCModManager.exe is already open",

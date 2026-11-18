@@ -1,0 +1,441 @@
+"""builder-44 (2026-11-17): the roster list behind `HUB_ROSTER`'s own `ROSTER` row, the row
+confirm that reads the selection's geometry, and the post-switch tab-ring refusal.
+
+Offline only. Every frame is a saved capture in `tests/fixtures/pilot_playeredit/` (its README
+names each one); no PC, no database, no save write.
+
+The brief (M-1898, from tier-t-capture's two findings in M-1892):
+
+* **FINDING A — the injury report can never show a healthy player.** `INJURY_LIST` is the injury
+  table (its four saved looks are the same one-row `J.Coker` report), so the route to a healthy
+  cohort player has to go through the full roster list that `HUB_ROSTER`'s own `ROSTER` row
+  opens. That row cannot be confirmed by its label — when it is selected its own word is not on
+  the frame — so the confirm reads the **selection rectangle between its two neighbours**
+  (`row_anchors`: `ADJUST LINEUP` above, `CONTRACTS` below). A read that cannot prove that shape
+  is a stop with **no Space**, never a blind press.
+* **FINDING B — the switch breaks the tab that leads there.** After `SWITCH TO THIS CHARACTER` a
+  tab press toward MANAGE ROSTER registers twice and the page is passed in under 150 ms, and the
+  loaded session never lands on it again (switching back did not restore it). The walk therefore
+  **refuses to plan** the page after a switch it made itself, and the supported input is a save
+  whose user team is already the target. The guarded `SWITCH TO THIS CHARACTER` and
+  `DISCARD CHANGES` rules are untouched.
+
+Every test here is red on the parent: there is no `ROSTER_LIST`, no `row_anchors`, no
+`row_band_between`, no `user_switched`, and `HUB_ROSTER` refuses `ROSTER` outright.
+"""
+import json
+import re
+from pathlib import Path
+
+import pipeline.notify
+import pytest
+
+from tools import madden_failures as mf
+from tools.madden_pilot.navigate import (Forbidden, Pilot, Stuck, TAP_HOLD_S, TAB_RING_BREAK,
+                                         row_band_between)
+from tools.madden_pilot.screens import Frame, border_highlight, classify, load_catalog
+
+CAT = load_catalog()
+FIXTURES = Path(__file__).with_name("fixtures") / "pilot_playeredit"
+CORPUS = Path(__file__).resolve().parents[1] / "data" / "pilot_runs"
+REPO = Path(__file__).resolve().parents[1]
+GUIDE = REPO / "docs" / "reference" / "MADDEN_FAILURES.md"
+# This wave's own live captures (git-ignored, like the whole corpus) are the frames these entries
+# were measured on, so the "no saved look is claimed" replay skips them and runs over the history.
+# `tier-t-unblock` (M-1898) is the same wave's PC session, loading a save for this very route.
+LIVE_MARKERS = ("2026-11-17_playeredit", "_tier_t_", "tier-t-unblock")
+
+ROSTER_ROWS = ("ADJUST LINEUP", "ROSTER", "CONTRACTS", "DEPTH CHART", "TEAM SALARY", "TRADE",
+               "FREE AGENCY", "SCOUTING", "FORMATION SUBS", "AUTO SUBS", "TEAM SCHEMES")
+
+
+def _own_capture(run):
+    return any(marker in run for marker in LIVE_MARKERS)
+
+
+def fixture_frame(name):
+    """A saved look as `screens.Frame`: its own words, lines, size and (when kept) its own PNG."""
+    doc = json.loads((FIXTURES / f"{name}.json").read_text())
+    png = str(FIXTURES / doc["png"]) if doc.get("png") else None
+    return Frame(png, doc.get("words") or [], doc.get("lines") or [], doc.get("size"))
+
+
+def words_frame(lines):
+    """Words only, laid out in reading order — classification and guards, never a border read."""
+    words = []
+    for i, line in enumerate(lines):
+        for j, word in enumerate(str(line).split()):
+            words.append({"text": word, "box": [100 + 120 * j, 40 * i, 100, 30], "line": i})
+    return Frame(None, words)
+
+
+def roster_words_frame():
+    """The list widget's OWN measured words with the injury table's columns removed.
+
+    Not a drawing of a screen: it is `injury_list`'s own OCR, minus the injury report's columns,
+    so the anchor set can be proved to read the roster shape and to leave the injury frame alone.
+    It is a shape test; the screen itself still needs its first live look (`todo`).
+    """
+    drop = re.compile(r"INJURY|DURATION|CURRENT STATUS|CONV|^LEN$|^IR$|^RET$|Dislocated|Weeks")
+    doc = json.loads((FIXTURES / "injury_list.json").read_text())
+    lines = [line for line in doc["lines"] if not drop.search(str(line).upper())]
+    return words_frame(lines)
+
+
+class _FrameDriver:
+    """Shows a frame (or a sequence; the last one repeats) and records every key. No PC."""
+
+    def __init__(self, frames):
+        self.frames = list(frames)
+        self.keys, self.looks = [], 0
+
+    def call(self, cmd):
+        if cmd[0] == "look":
+            self.looks += 1
+            frame = self.frames[min(len(self.frames) - 1, self.looks - 1)]
+            return {"ok": True, "words": frame.words, "lines": frame.lines,
+                    "size": frame.size, "png": frame.png}
+        if cmd[0] == "key":
+            self.keys.append((cmd[cmd.index("--name") + 1], float(cmd[cmd.index("--hold") + 1])))
+            return {"ok": True}
+        return {"ok": False, "error": f"unknown command {cmd[0]}"}
+
+    @property
+    def presses(self):
+        return [name for name, _ in self.keys]
+
+
+@pytest.fixture(autouse=True)
+def no_real_notice(monkeypatch):
+    sent = []
+    monkeypatch.setattr(pipeline.notify, "notify", lambda msg, **kw: sent.append((msg, kw)) or True)
+    return sent
+
+
+def _pilot(tmp_path, frames, **kwargs):
+    driver = _FrameDriver(frames if isinstance(frames, list) else [frames])
+    pilot = Pilot(CAT, tmp_path / "run", driver=driver, sleep=lambda s: None,
+                  clock=lambda: 0.0, **kwargs)
+    return pilot, driver
+
+
+# ------------------------------------------------------- A1: the roster list is catalogued
+def test_the_roster_list_is_catalogued_and_says_it_is_unseen():
+    """`ROSTER_LIST` exists, is listed before INJURY_LIST, and its `todo` records the gap.
+
+    Red on the parent: there was no such entry, and the row that opens it refused to press."""
+    assert "ROSTER_LIST" in CAT["screens"]
+    order = list(CAT["screens"])
+    assert order.index("ROSTER_LIST") < order.index("INJURY_LIST")
+    spec = CAT["screens"]["ROSTER_LIST"]
+    assert spec["todo"] is True, "an unmeasured screen must say so"
+    assert "not seen" in spec["note"].lower() or "NOT SEEN" in spec["note"], spec["note"]
+    assert spec["all"] == ["VIEW PLAYER CARD"]
+
+
+def test_the_roster_list_opens_only_a_player_card():
+    """One control, and it is the row the caller names: no edit, trade, release or advance.
+
+    `confirm_ok` is the wildcard only because the row is a live name (like USER_TEAMS and
+    INJURY_LIST); the two readers below are what actually hold the press back."""
+    spec = CAT["screens"]["ROSTER_LIST"]
+    assert spec["confirm_ok"] == ["*"]
+    assert spec["confirm_needs_highlight"] is True, "the border must be on the named row"
+    assert spec["confirm_needs"] == ["VIEW PLAYER CARD"], "the footer must be on the frame"
+    assert spec["exits"] == {"HUB_ROSTER": [["back", 1]]}, "the only way out is Back"
+    assert not spec.get("forbidden") and not spec.get("never_select")
+
+
+def test_the_injury_report_keeps_its_own_name_and_its_frame():
+    """The measured injury frame is still INJURY_LIST — the roster entry may not take it.
+
+    Red on the parent: the entry did not exist, so there was nothing to shadow it with."""
+    frame = fixture_frame("injury_list")
+    assert frame.has("INJURY") and frame.has("CURRENT STATUS")
+    assert classify(frame, CAT) == "INJURY_LIST"
+
+
+def test_the_roster_shape_reads_as_the_roster_list_and_the_injury_frame_does_not():
+    """The widget's own cues plus the absence of the injury columns is the roster list.
+
+    Both screens are the same table with the same footer, so only the columns tell them apart;
+    this is the shape the first live look must confirm (`todo`)."""
+    assert classify(roster_words_frame(), CAT) == "ROSTER_LIST"
+    assert classify(fixture_frame("injury_list"), CAT) == "INJURY_LIST"
+
+
+def test_a_frame_that_is_not_the_list_is_never_pressed_on(tmp_path):
+    """A stale or wrong frame cannot take Space: the confirm stops where it is, pressing nothing."""
+    pilot, driver = _pilot(tmp_path, words_frame(["GAMEDAY", "ADJUST LINEUP", "CONTRACTS"]))
+    pilot.look()
+    assert pilot.screen != "ROSTER_LIST"
+    with pytest.raises(Stuck):
+        pilot.confirm_on("ROSTER_LIST", "J.Coker")
+    assert driver.keys == [], driver.keys
+
+
+def test_a_roster_list_frame_with_no_pixels_cannot_confirm_anything(tmp_path):
+    """The border read is the only proof of the row, and it needs the frame's own pixels."""
+    doc = json.loads((FIXTURES / "injury_list.json").read_text())
+    frame = Frame(None, doc["words"], doc["lines"], doc["size"])
+    pilot, driver = _pilot(tmp_path, frame)
+    pilot.look()
+    with pytest.raises(Stuck):
+        pilot.confirm_on("INJURY_LIST", "J.Coker")
+    assert driver.keys == [], driver.keys
+
+
+# --------------------------------------------------- A2: the ROSTER row, by its geometry
+def test_the_roster_row_is_selected_by_its_rectangle_not_by_its_label():
+    """`0013`: ROSTER's word is absent, the border reader answers None, and the band is one row.
+
+    Measured: the bright band runs 184-241 px, wholly inside the 126-px gap between ADJUST
+    LINEUP (y=139) and CONTRACTS (y=265)."""
+    frame = fixture_frame("hub_roster_roster_row")
+    assert not frame.has("ROSTER")
+    assert border_highlight(frame, ["ROSTER"]) is None
+    assert border_highlight(frame, CAT["screens"]["HUB_ROSTER"]["options"]) is None
+    band = row_band_between(frame, "ADJUST LINEUP", "CONTRACTS")
+    assert band == (184, 241), band
+
+
+def test_the_roster_row_confirm_presses_space_exactly_once(tmp_path):
+    """The whole rule in one run: the row is the one between the anchors, then one tap."""
+    pilot, driver = _pilot(tmp_path, fixture_frame("hub_roster_roster_row"))
+    pilot.look()
+    assert pilot.screen == "HUB_ROSTER"
+    pilot.confirm_on("HUB_ROSTER", "ROSTER")
+    assert driver.keys == [("space", TAP_HOLD_S)], driver.keys
+
+
+@pytest.mark.parametrize("fixture,selected", [("hub_roster_adjust_row", "ADJUST LINEUP"),
+                                              ("hub_roster_contracts_row", "CONTRACTS"),
+                                              ("hub_roster", "ADJUST LINEUP")])
+def test_a_selection_on_a_neighbour_row_is_refused(tmp_path, fixture, selected):
+    """The row above or below leaves only its own 18-19 px edge inside the gap: refuse it.
+
+    Red on the parent: there was no geometry read at all, so the row's neighbours could only be
+    told apart by a label the selected row does not draw."""
+    frame = fixture_frame(fixture)
+    assert row_band_between(frame, "ADJUST LINEUP", "CONTRACTS") is None
+    pilot, driver = _pilot(tmp_path, frame)
+    pilot.look()
+    with pytest.raises(Stuck):
+        pilot.confirm_on(pilot.screen, "ROSTER")
+    assert driver.keys == [], driver.keys
+
+
+def test_a_roster_row_with_no_pixels_is_a_stop_not_a_guess(tmp_path):
+    """A saved look without its PNG can prove nothing about the rectangle: no key at all."""
+    doc = json.loads((FIXTURES / "hub_roster_roster_row.json").read_text())
+    frame = Frame(None, doc["words"], doc["lines"], doc["size"])
+    pilot, driver = _pilot(tmp_path, frame)
+    pilot.look()
+    with pytest.raises(Stuck):
+        pilot.confirm_on("HUB_ROSTER", "ROSTER")
+    assert driver.keys == [], driver.keys
+
+
+@pytest.mark.parametrize("label", [r for r in ROSTER_ROWS
+                                   if r not in ("ROSTER", "INJURY REPORT")])
+def test_every_other_roster_row_is_still_refused(tmp_path, label):
+    """ADJUST LINEUP, CONTRACTS, DEPTH CHART and the rest are edit or contract surfaces."""
+    pilot, driver = _pilot(tmp_path, fixture_frame("hub_roster_roster_row"))
+    pilot.look()
+    with pytest.raises(Forbidden):
+        pilot.confirm_on("HUB_ROSTER", label)
+    assert driver.keys == [], driver.keys
+
+
+def test_the_route_to_the_roster_list_uses_only_the_reliable_tab_key(tmp_path):
+    """Z all the way (C moves one tab or three), then the one confirm that opens the list."""
+    pilot, _ = _pilot(tmp_path, fixture_frame("hub_roster"))
+    path = pilot.plan("HUB_WEEKLY", "ROSTER_LIST")
+    assert path, "the list must be reachable from the Weekly Hub"
+    steps = [step for _, _, edge in path for step in edge]
+    assert ["tab_next", 1] not in steps, "C is never the tab walk (M-1868 §3)"
+    assert all(step == ["tab_prev", 1] for step in steps[:-1]), steps
+    assert steps[-1] == ["confirm", "ROSTER"], steps
+    assert path[-1][0] == "HUB_ROSTER" and path[-1][1] == "ROSTER_LIST"
+
+
+def test_the_manage_roster_page_has_an_edge_onto_it_at_last(tmp_path):
+    """Nothing used to exit to HUB_ROSTER, so the page was reachable only by a hand press."""
+    pilot, _ = _pilot(tmp_path, fixture_frame("hub_roster"))
+    assert pilot.plan("HUB_OTHER", "HUB_ROSTER") == [
+        ("HUB_OTHER", "HUB_ROSTER", [["tab_prev", 1]])]
+    assert pilot.plan("HUB_ROSTER", "HUB_WEEKLY") == [
+        ("HUB_ROSTER", "HUB_WEEKLY", [["tab_prev", 1]])]
+
+
+def test_the_card_backs_out_to_whichever_list_opened_it():
+    """A card opened from the roster list backs out to it, not to the injury list."""
+    assert CAT["screens"]["PLAYER_CARD"]["exits"]["INJURY_LIST"] == [["back", 1]]
+    assert CAT["screens"]["PLAYER_CARD"]["exits"]["ROSTER_LIST"] == [["back", 1]]
+
+
+# ------------------------------------------------------------ B: the tab ring after a switch
+def test_a_switch_then_the_roster_plan_is_refused_before_any_press(tmp_path):
+    """The measured break, refused at the walk's own door: one press (the switch) and nothing else.
+
+    Red on the parent: `goto` pressed on the ring and looped or stopped on a Stuck far from the
+    cause."""
+    pilot, driver = _pilot(tmp_path, fixture_frame("user_team_actions"))
+    pilot.look()
+    pilot.confirm_on("USER_TEAM_ACTIONS", "SWITCH TO THIS CHARACTER")
+    assert pilot.user_switched is True
+    presses_after_switch = list(driver.presses)
+    with pytest.raises(Forbidden) as stop:
+        pilot.goto("HUB_ROSTER", timeout=5)
+    assert driver.presses == presses_after_switch, "the refusal sends no key"
+    assert "MANAGE ROSTER" in stop.value.reason
+    assert TAB_RING_BREAK.format(target="HUB_ROSTER") == stop.value.reason
+    assert read_stop(tmp_path)["safety"] is True
+
+
+def test_the_refusal_covers_the_list_the_page_opens(tmp_path):
+    """`ROSTER_LIST` is behind the same tab page, so it is refused with it."""
+    pilot, driver = _pilot(tmp_path, fixture_frame("user_team_actions"))
+    pilot.look()
+    pilot.confirm_on("USER_TEAM_ACTIONS", "SWITCH TO THIS CHARACTER")
+    with pytest.raises(Forbidden):
+        pilot.goto("ROSTER_LIST", timeout=5)
+    assert pilot.plan("HUB_WEEKLY", "ROSTER_LIST") is None
+    assert driver.presses == ["space"]
+
+
+def test_a_switch_does_not_block_the_rest_of_the_hub(tmp_path):
+    """Only the dropped page is refused: the other tabs keep their routes."""
+    pilot, _ = _pilot(tmp_path, fixture_frame("user_team_actions"))
+    pilot.look()
+    pilot.confirm_on("USER_TEAM_ACTIONS", "SWITCH TO THIS CHARACTER")
+    assert pilot.tab_refusal("HUB_OPTIONS") is None
+    assert pilot.tab_refusal("HUB_WEEKLY") is None
+    assert pilot.plan("HUB_GAMEDAY", "HUB_OPTIONS") == [
+        ("HUB_GAMEDAY", "HUB_OPTIONS", [["tab_prev", 1]])]
+
+
+def test_a_pilot_that_did_not_switch_plans_the_roster_route(tmp_path):
+    """The supported input — a save whose user team is already the target — is not blocked."""
+    pilot, _ = _pilot(tmp_path, fixture_frame("hub_roster"))
+    assert pilot.user_switched is False
+    assert pilot.tab_refusal("HUB_ROSTER") is None
+    assert pilot.goto  # the walk is available; nothing here presses
+
+
+def test_the_guarded_switch_and_discard_rules_are_unchanged():
+    """The brief's own constraint: this batch observes the switch, it does not loosen it."""
+    assert CAT["screens"]["USER_TEAM_ACTIONS"]["confirm_ok"] == ["SWITCH TO THIS CHARACTER"]
+    assert CAT["screens"]["PLAYER_EDIT_EXIT"]["confirm_ok"] == ["DISCARD CHANGES",
+                                                               "CONTINUE EDITING"]
+    assert CAT["screens"]["PLAYER_EDIT_EXIT"]["exits"]["PLAYER_CARD"] == [["discard", 1]]
+    assert CAT["screens"]["PLAYER_CARD"]["confirm_ok"] == ["EDIT PLAYER"]
+    assert CAT["screens"]["PLAYER_EDIT"]["never_select"] is True
+
+
+@pytest.mark.parametrize("action", ["TOGGLE AUTOPILOT", "MAKE LEAGUE OWNER",
+                                    "CLEAR CAP PENALTIES", "MAKE COMMISSIONER",
+                                    "RAISE MORALE TO 50"])
+def test_the_switch_menu_still_refuses_every_other_action(tmp_path, action):
+    pilot, driver = _pilot(tmp_path, fixture_frame("user_team_actions"))
+    pilot.look()
+    with pytest.raises(Forbidden):
+        pilot.confirm_on("USER_TEAM_ACTIONS", action)
+    assert driver.keys == []
+    assert pilot.user_switched is False, "a refused action is not a switch"
+
+
+# ------------------------------------------------------------- the corpus (git-ignored) proof
+@pytest.mark.skipif(not CORPUS.is_dir(), reason="data/pilot_runs is git-ignored and absent")
+def test_no_saved_look_in_the_corpus_is_claimed_by_the_roster_list():
+    """Every historical look keeps the class it had; the new entry claims none of them.
+
+    Measured over the corpus outside this wave's own live runs: 0 looks classify `ROSTER_LIST`,
+    and `INJURY_LIST` keeps exactly the injury looks it had (4 of them, all this wave's).
+    """
+    import glob
+    claimed, injury = [], []
+    for path in sorted(glob.glob(str(CORPUS / "*" / "steps" / "*.json"))):
+        run = path.split("/pilot_runs/")[1].split("/")[0]
+        if _own_capture(run):
+            continue
+        doc = json.loads(Path(path).read_text())
+        frame = Frame(doc.get("png"), doc.get("words") or [], doc.get("lines") or [],
+                      doc.get("size"))
+        screen = classify(frame, CAT)
+        if screen == "ROSTER_LIST":
+            claimed.append(path)
+        elif screen == "INJURY_LIST":
+            injury.append(path)
+    assert claimed == [], claimed
+    assert injury == [], injury       # every injury look in the corpus is this wave's own
+
+
+@pytest.mark.skipif(not CORPUS.is_dir(), reason="data/pilot_runs is git-ignored and absent")
+def test_the_roster_row_geometry_reads_only_the_one_measured_selection():
+    """Replayed over this wave's saved HUB_ROSTER looks, the band reads only the ROSTER selection.
+
+    Three saved looks carry it — `playeredit_list/0013`, `playeredit_step/0001` and
+    `tier_t_freshroute/0025`, the same page captured three times — and each is the one where
+    ROSTER's own word is gone and the label reader answers None. The count is pinned: a rule that
+    widened would have to bring the frame that justified it.
+    """
+    import glob
+    banded = {}
+    for path in sorted(glob.glob(str(CORPUS / "*" / "steps" / "*_HUB_ROSTER.json"))):
+        run = path.split("/pilot_runs/")[1].split("/")[0]
+        if not _own_capture(run):
+            continue
+        doc = json.loads(Path(path).read_text())
+        frame = Frame(doc.get("png"), doc.get("words") or [], doc.get("lines") or [],
+                      doc.get("size"))
+        band = row_band_between(frame, "ADJUST LINEUP", "CONTRACTS")
+        if band is not None:
+            banded[f"{run}/{Path(path).name}"] = {
+                "band": list(band),
+                "label_reads": frame.has("ROSTER"),
+                "border": border_highlight(frame, CAT["screens"]["HUB_ROSTER"]["options"]),
+            }
+    assert sorted(banded) == [
+        "2026-11-17_074627_tier_t_freshroute/0025_HUB_ROSTER.json",
+        "2026-11-17_playeredit_list/0013_HUB_ROSTER.json",
+        "2026-11-17_playeredit_step/0001_HUB_ROSTER.json",
+    ], sorted(banded)
+    for name, read in banded.items():
+        assert read["band"] == [184, 241], (name, read)
+        assert read["label_reads"] is False, (name, read)
+        assert read["border"] is None, (name, read)
+
+
+def read_stop(tmp_path):
+    return json.loads((tmp_path / "run" / "stop.json").read_text())
+
+
+# ------------------------------------------------------------- C: the guide row and its class
+def test_the_guide_row_names_the_refusal_and_points_at_the_roster_route():
+    """MADDEN_FAILURES.md: what causes it, the safe next step, and a pointer to the route."""
+    rows = mf.parse_guide(str(GUIDE))
+    assert "forbidden-not-allowed-confirm" in rows, sorted(rows)
+    row = rows["forbidden-not-allowed-confirm"]
+    text = " ".join(row.values()).upper()
+    assert "CONTRACTS" in text and "HUB_ROSTER" in text
+    assert "ROSTER" in row["fix"].upper()
+    assert "M-1892" in row["evidence"] or "2026-11-17_playeredit_list" in row["evidence"]
+    assert any(word in row["status"] for word in ("BY DESIGN", "OPEN", "FIXED"))
+
+
+def test_the_real_stop_is_classified_by_that_row():
+    """The corpus' one instance (`2026-11-17_playeredit_list`) is unclassified on the parent."""
+    key, signature = mf.classify("Forbidden", mf.mask(
+        "'CONTRACTS' isn't an allowed confirm on HUB_ROSTER"))
+    assert key == "forbidden-not-allowed-confirm", signature
+    assert "Forbidden · " in signature and "allowed confirm" in signature
+
+
+def test_the_class_is_generic_but_never_catches_a_different_refusal():
+    """A `Forbidden` on anything else keeps its own class or stays unclassified."""
+    for reason in ("Space on HUB_WEEKLY outside confirm_on",
+                   "refusing to quit franchise (unknown)",
+                   "highlight on HUB_ROSTER is None, not 'ROSTER'; not confirming"):
+        key, _ = mf.classify("Forbidden", mf.mask(reason))
+        assert key != "forbidden-not-allowed-confirm", reason

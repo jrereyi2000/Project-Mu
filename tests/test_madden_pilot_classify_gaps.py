@@ -16,11 +16,14 @@ plus an `also` reading for the weeks the `GAMEDAY` tab is replaced by `DRAFT`. I
 screen name**, because `jobs.HUBS` (the set a franchise load may land on) is not this batch's file
 and `HUB_OTHER` is already in it: a load that lands on either page keeps working.
 
-**Gap 2 — `ROSTER`'s selected label does not OCR.** The decision, with the frame that proves it:
-that row cannot be a guarded confirm (nothing to anchor a border read on), and the catalogued
-card route does not need it — it opens `INJURY REPORT` → `INJURY_LIST` → `PLAYER_CARD`. The
-decision is recorded in the catalog note and `MADDEN_PILOT.md`, and pinned here: a failed read is
-a stop with no Space, and nothing in the catalog walks, highlights or confirms that row.
+**Gap 2 — `ROSTER`'s selected label does not OCR.** The label cannot anchor a border read, so
+builder-42 recorded the row as unreadable and the route as unmapped (M-1878) — superseded by
+builder-44: the injury report can never show a healthy player (M-1892 FINDING A), so the row *is*
+the route, and it is confirmed from the **selection rectangle between its two anchors**
+(`row_anchors`: `ADJUST LINEUP` above, `CONTRACTS` below, measured 184-241 px on
+`0013_HUB_ROSTER`). The decision is recorded in the catalog note and `MADDEN_PILOT.md`, and pinned
+here: the label readers still stop, the geometry refuses a neighbour's border, and no other screen
+gains an anchor. `tests/test_madden_pilot_rosterlist.py` proves the confirm itself.
 """
 import glob
 import json
@@ -209,12 +212,16 @@ def test_both_pages_stay_hubs_a_franchise_load_may_land_on():
 
 
 def test_the_page_a_load_lands_on_can_still_reach_the_hub():
-    """A hub tab is left with Z (the measured ring), and nothing on it is confirmable."""
+    """A hub tab is left with Z (the measured ring), and nothing on it is confirmable.
+
+    Both edges are the same one press: Z toward GAMEDAY, and — since builder-44 — Z one page left
+    onto MANAGE ROSTER (`HUB_ROSTER`), which the ring reaches from COACH CENTRAL. Which page the
+    load landed on is re-planned after the press, never assumed."""
     spec = CAT["screens"]["HUB_OTHER"]
     assert spec["confirm_ok"] == []
     steps = [step for edge in spec["exits"].values() for step in edge]
-    assert steps == [["tab_prev", 1]], steps
-    assert "HUB_GAMEDAY" in spec["exits"]
+    assert steps == [["tab_prev", 1], ["tab_prev", 1]], steps
+    assert set(spec["exits"]) == {"HUB_GAMEDAY", "HUB_ROSTER"}
 
 
 @pytest.mark.parametrize("fixture", ["coach_central", "coach_central_draft_week",
@@ -241,36 +248,44 @@ def test_the_page_can_reach_the_weekly_hub_in_two_presses(tmp_path):
 
 # --------------------------------------- gap 2: the ROSTER row, decided and pinned
 def test_the_roster_decision_is_recorded_where_a_route_writer_reads_it():
-    """The decision (M-1878, this batch): the row cannot be read, the route does not need it, and
-    the full roster list it opens is unmapped rather than guessed.
+    """The decision (builder-44, 2026-11-17): the row's LABEL cannot be read, so its selection is
+    read from the rectangle between its two anchors, and that is what opens `ROSTER_LIST`.
 
-    Red on the parent: the note only said the label does not OCR, so a later session could still
-    read it as "an anchor to find" instead of a settled limit."""
+    builder-42's "the route does not need it" (M-1878) is superseded: the injury report can never
+    show a healthy player (M-1892 FINDING A), so the row is the route. Red on the parent: the note
+    said the row could not be confirmed at all."""
     note = CAT["screens"]["HUB_ROSTER"]["note"]
-    assert "does not need it" in note
-    assert "INJURY REPORT" in note and "INJURY_LIST" in note
+    assert "not by its label" in note
+    assert "row_anchors" in note and "ROSTER_LIST" in note
     assert "0013_HUB_ROSTER" in note, "the measured frame is named"
-    assert "52-px" in note, "the row's geometry is recorded for whoever needs it later"
-    assert "unmapped" in note
+    assert "52-px" in note, "the row's geometry is recorded for whoever needs it"
+    assert "184-241" in note, "the measured selection rectangle is recorded"
 
 
-def test_no_route_walks_highlights_or_confirms_the_roster_row():
-    """Nothing in the catalog tries to read the row: no exit step names it, and it is not an
-    allowed confirm or an alias (a failed read must be a stop, never a press)."""
+def test_only_the_roster_row_is_confirmable_by_geometry():
+    """One screen, one row, and no other: the anchors are on HUB_ROSTER's own ROSTER."""
     for name, spec in CAT["screens"].items():
-        assert "ROSTER" not in (spec.get("confirm_ok") or []), name
+        anchors = spec.get("row_anchors") or {}
+        if name != "HUB_ROSTER":
+            assert anchors == {}, (name, anchors)
+            assert "ROSTER" not in (spec.get("confirm_ok") or []), name
+    assert CAT["screens"]["HUB_ROSTER"]["row_anchors"] == {
+        "ROSTER": ["ADJUST LINEUP", "CONTRACTS"]}
+    assert CAT["screens"]["HUB_ROSTER"]["confirm_ok"] == ["INJURY REPORT", "ROSTER"]
+    # The row is confirmed by name, never walked to or highlighted: both readers need the label.
+    for name, spec in CAT["screens"].items():
         assert "ROSTER" not in (spec.get("aliases") or {}), name
         for edge in (spec.get("exits") or {}).values():
             for step in edge:
-                if step[0] in ("walk", "highlight", "confirm"):
+                if step[0] in ("walk", "highlight"):
                     assert str(step[1]).upper() != "ROSTER", (name, step)
-    assert CAT["screens"]["HUB_ROSTER"]["confirm_ok"] == ["INJURY REPORT"]
 
 
 def test_the_selected_roster_frame_carries_its_neighbours_and_no_label():
     """`2026-11-17_playeredit_list/steps/0013`: on the one look where ROSTER is the selection, the
     rail reads `ADJUST LINEUP` (y=139) and `CONTRACTS` (y=265) and **nothing** in the 52-px row
-    between them. That gap is the recorded geometry; it is not read today."""
+    between them. That gap is what the geometry reads (via `row_anchors`); the label reader still
+    cannot, and is still allowed to say so."""
     frame = fixture_frame("hub_roster_roster_row", ROSTER_FIXTURES)
     assert frame.has("ADJUST LINEUP") and frame.has("CONTRACTS")
     assert not frame.has("ROSTER")

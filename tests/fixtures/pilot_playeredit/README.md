@@ -17,7 +17,9 @@ live run on Seat 1 (`CAREER-TUNE-PTUNE-FACES`), or a look from `data/pilot_runs`
 | `hub_options_live` | `…/2026-11-17_playeredit_teams/steps/0005_HUB_OPTIONS.json` | the OPTIONS page reached live |
 | `hub_options_corpus_0010` | `data/pilot_runs/2026-11-10_130335_advance/steps/0010_HUB_OTHER.json` | the same page, recorded as `HUB_OTHER` by an older run |
 | `hub_roster` | `data/pilot_runs/2026-11-17_playeredit_ring/steps/0003_HUB_OTHER.json` | the MANAGE ROSTER page (tab row `MANAGEROSTER`) |
-| `hub_roster_roster_row` | `…/2026-11-17_playeredit_list/steps/0013_HUB_ROSTER.json` | the same page **while ROSTER is selected** — its own word is gone from OCR |
+| `hub_roster_roster_row` | `…/2026-11-17_playeredit_list/steps/0013_HUB_ROSTER.json` | the same page **while ROSTER is selected** — its own word is gone from OCR; the selection rectangle is one 58-px band wholly between `ADJUST LINEUP` and `CONTRACTS`, which is how its confirm is read (builder-44) |
+| `hub_roster_adjust_row` | `…/2026-11-17_playeredit_list/steps/0012_HUB_ROSTER.json` | the row **above** selected (`ADJUST LINEUP`) with `ROSTER` readable: the gap holds only an 18-px sliver of that row's outline, so the ROSTER row is **not** credited (builder-44) |
+| `hub_roster_contracts_row` | `…/2026-11-17_playeredit_list/steps/0014_HUB_ROSTER.json` | the row **below** selected (`CONTRACTS`) with `ROSTER` readable: the gap holds only a 19-px sliver of that row's fill, so the ROSTER row is **not** credited (builder-44) |
 | `injury_list` | `…/2026-11-17_playeredit_try/steps/0005_GAME_PREGAME_PIVOT.json` | the injury report's player list, which read as `GAME_PREGAME_PIVOT` on the parent |
 | `player_card_edit_selected` | `…/_nav/0023.png` | the player card with the rail's `EDIT PLAYER` selected |
 | `player_card_release_hover` | `…/_nav/0028.png` | the same card with a dim hover on `RELEASE` (nothing confirmable) |

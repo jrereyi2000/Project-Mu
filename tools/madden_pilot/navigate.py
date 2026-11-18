@@ -62,6 +62,94 @@ def same_option(one, other):
     return norm(one) in supers and norm(other) in supers
 
 
+# ------------------------------------------------------- a selected row with no label
+# Madden's left-rail menus draw the selection as a white outline (or a light fill) around the
+# selected row, and on `HUB_ROSTER` the SELECTED row's own word does not OCR at all (measured
+# 2026-11-17 on `data/pilot_runs/2026-11-17_playeredit_list/steps/0013_HUB_ROSTER.json`: the rail
+# reads ADJUST LINEUP at y=139 and CONTRACTS at y=265 with nothing in the 52-px row between them).
+# `screens.border_highlight` needs the label's own OCR box to anchor on, so it can only answer
+# None there. The rectangle itself *is* readable, though: on that frame it is a bright band
+# 184-241 px (58 px, one row's height) wholly inside the 126-px gap between the two anchors. The
+# rule below reads exactly that and nothing else, so a selection on a NEIGHBOUR cannot be credited
+# to the unreadable row: on 0012 and the ring's 0003 (ADJUST LINEUP selected) the same gap holds a
+# 18-px sliver of that row's outline, and on 0014 (CONTRACTS selected) a 19-px sliver of its
+# fill — both refused by the height rule, and 0015 (no rail row selected) holds nothing at all.
+ROW_BAND_TOLERANCE = 24     # rows the fill and its border parts may be apart and still be one band
+ROW_BAND_LOW = 0.6          # a selection band is one row tall: between this much ...
+ROW_BAND_HIGH = 1.4         # ... and this much of the anchor pitch (the row between the anchors)
+ROW_FILL_COVER = 0.85       # fraction of the anchors' own x-span a selection row must light up
+ROW_BRIGHT = 170            # the same white threshold screens.border_highlight uses
+
+
+def row_band_between(frame, above, below, bright=ROW_BRIGHT, cover=ROW_FILL_COVER,
+                     gap=ROW_BAND_TOLERANCE):
+    """`(top, bottom)` of the ONE selection rectangle wholly between two rail labels, else None.
+
+    `above` and `below` are the two readable labels with exactly one row between them (the row
+    whose own label is gone). The band must lie entirely inside that gap — so a neighbour's top
+    or bottom border, which straddles its own label, is never inside — and be one row's height,
+    where the pitch is measured from the two anchors themselves (no absolute pixel figure, so it
+    holds at another resolution). Anything else — no image, one anchor missing, a gap with two
+    bands or a band of the wrong height — returns None, and the caller stops without a key.
+    """
+    if frame is None or not getattr(frame, "png", None) or not Path(frame.png).exists():
+        return None
+    a, b = frame.find(above), frame.find(below)
+    if not a or not b:
+        return None
+    top_edge, bottom_edge = float(a[1] + a[3]), float(b[1])
+    if bottom_edge <= top_edge:
+        return None
+    try:
+        from PIL import Image
+        with Image.open(frame.png) as opened:
+            img = opened.convert("L")
+            width, height = img.size
+            px = img.load()
+    except Exception:                      # no image/Pillow: no geometry, so no press
+        return None
+    x0 = max(0, int(min(a[0], b[0])))
+    x1 = min(width, int(max(a[0] + a[2], b[0] + b[2])))
+    if x1 - x0 < 8:
+        return None
+    lit_rows = []
+    for row in range(max(0, int(top_edge) + 1), min(height, int(bottom_edge))):
+        lit = sum(1 for column in range(x0, x1) if px[column, row] >= bright)
+        if lit / (x1 - x0) >= cover:
+            lit_rows.append(row)
+    bands: list[list[int]] = []
+    for row in lit_rows:
+        if bands and row - bands[-1][-1] <= gap:
+            bands[-1].append(row)
+        else:
+            bands.append([row])
+    if len(bands) != 1:
+        return None
+    band = bands[0]
+    pitch = (bottom_edge - float(a[1])) / 2.0      # one row sits between the two anchors
+    tall = band[-1] - band[0] + 1
+    if not (ROW_BAND_LOW * pitch <= tall <= ROW_BAND_HIGH * pitch):
+        return None
+    return band[0], band[-1]
+
+
+# The tab ring (measured 2026-11-17: GAMEDAY → WEEKLY HUB → MANAGE ROSTER → COACH CENTRAL →
+# LEAGUE → OPTIONS). After an in-game `SWITCH TO THIS CHARACTER` a tab press toward MANAGE ROSTER
+# registers twice and the page is passed in under 150 ms, and the page cannot be entered again for
+# the rest of that loaded session — switching back to the other character did not restore it
+# (tier-t-capture, board M-1892 FINDING B). A walk that re-anchors after every press cannot land
+# on a page the ring has dropped, so the walk does not try: the supported input is a save whose
+# user team is already the target (a separate live session persists one), and the pilot refuses
+# to plan the page after a switch it made itself.
+MANAGE_ROSTER_SCREENS = ("HUB_ROSTER", "ROSTER_LIST")
+SWITCH_CHARACTER = "SWITCH TO THIS CHARACTER"
+TAB_RING_BREAK = (
+    "refusing to plan {target} after SWITCH TO THIS CHARACTER: measured 2026-11-17 a tab press "
+    "toward MANAGE ROSTER registers twice and the page is passed in under 150 ms, and the loaded "
+    "session never lands on it again (M-1892 FINDING B). A save whose user team is already the "
+    "target is the supported input — a separate session persists one — not a live switch.")
+
+
 class PilotStop(Exception):
     """The run stopped; `info` is what was written to stop.json."""
     kind = "Stop"
@@ -223,6 +311,11 @@ class Pilot:
         else:
             self.loaded_franchise = initial_loaded_franchise
         self.allow_quit = False
+        # True once THIS pilot has confirmed `SWITCH TO THIS CHARACTER`. It is session state, not
+        # a setting: the switch is in memory in the game, so a new process cannot know about one
+        # an earlier process made, and the ring break (`TAB_RING_BREAK`) is a property of the
+        # loaded session, not of the file.
+        self.user_switched = False
         (self.run_dir / "steps").mkdir(parents=True, exist_ok=True)
 
     # ------------------------------------------------------------------ basics
@@ -400,6 +493,30 @@ class Pilot:
                                     aliases=spec.get("aliases"))
         return None
 
+    def row_selected_between(self, above, below, frame=None):
+        """True when one row's selection rectangle is wholly between the `above`/`below` labels.
+
+        This is the read for a menu row whose own label does not OCR while it is selected (the
+        measured `HUB_ROSTER` ROSTER row). It never presses: the caller still goes through
+        `confirm_on`, whose allow-list decides whether the row may be confirmed at all.
+        """
+        return row_band_between(frame or self.frame, above, below) is not None
+
+    def _row_confirm_ok(self, label, screen=None):
+        """Whether `label` is selected by geometry because its own word is not on the frame.
+
+        Only the composition the catalog measured: the screen lists `label` in `row_anchors` as
+        the row between two other labels, the label's own OCR box is **absent** (if it reads, the
+        ordinary border read decides and this never runs), and exactly one row-height selection
+        rectangle sits inside that gap.
+        """
+        anchors = (self.spec(screen).get("row_anchors") or {}).get(label)
+        if not anchors or len(anchors) != 2 or self.frame is None:
+            return False
+        if self.frame.find(label) is not None:
+            return False
+        return self.row_selected_between(anchors[0], anchors[1])
+
     def walk_to(self, label, limit=None):
         """Press the screen's forward key until `label` reads as the selection; stop when it does.
 
@@ -530,9 +647,18 @@ class Pilot:
             if not any(label_match(label, o) for o in labels):
                 labels.append(label)
             cur = self.highlighted(labels=labels)
+            if (cur is None or not same_option(cur, label)) and self._row_confirm_ok(label, screen):
+                # The row's own word is gone and its selection rectangle is the only thing on the
+                # frame that says which row it is (`row_anchors`, measured on HUB_ROSTER). A
+                # neighbour's border is never inside that gap, and an unreadable read is a stop.
+                cur = label
             if cur is None or not same_option(cur, label):
                 self.stop(f"highlight on {screen} is {cur!r}, not {label!r}; not confirming", Stuck)
         self.press("select", wait=wait, _confirm=True)
+        if screen == "USER_TEAM_ACTIONS" and same_option(label, SWITCH_CHARACTER):
+            # Recorded, not acted on: the guarded switch itself is unchanged. Its one measured
+            # consequence is the tab ring (TAB_RING_BREAK), which `goto` then refuses to walk.
+            self.user_switched = True
         if spec.get("loads_franchise"):
             self.loaded_franchise = norm(label)
             if self.loaded_state_path is not None and not getattr(self, "dry_run", False):
@@ -541,10 +667,28 @@ class Pilot:
         return True
 
     # ------------------------------------------------------------------- goto
+    def tab_refusal(self, target):
+        """Why this walk may not plan `target` from a switched session, or None.
+
+        The tab ring is the only way onto the MANAGE ROSTER page, and after this pilot confirmed
+        `SWITCH TO THIS CHARACTER` the ring no longer carries that page (`TAB_RING_BREAK`, measured
+        M-1892 FINDING B). A press is not a fix for a page the game has dropped, so the walk
+        refuses before it sends one.
+        """
+        if self.user_switched and target in MANAGE_ROSTER_SCREENS:
+            return TAB_RING_BREAK.format(target=target)
+        return None
+
     def plan(self, start, target):
-        """Shortest list of (screen, next_screen, steps) over the catalog's exits, or None."""
+        """Shortest list of (screen, next_screen, steps) over the catalog's exits, or None.
+
+        None also means "no route from here": `start == target` is the empty list, and a target
+        the switched session's ring can no longer reach (MANAGE ROSTER) has no route either.
+        """
         if start == target:
             return []
+        if self.tab_refusal(target):
+            return None
         if self.spec(target).get("no_route"):
             return None
         prev = {start: None}
@@ -635,6 +779,9 @@ class Pilot:
         """
         self.allow_quit = allow_quit
         try:
+            refused = self.tab_refusal(target)
+            if refused:
+                self.stop(refused, Forbidden, safety=True)
             end = self.clock() + timeout
             frame, screen = self.look()
             same, backs, prev, unknown_run, hops = 0, 0, None, 0, 0

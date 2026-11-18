@@ -23,8 +23,48 @@
     "savepoint": "tab"
   },
   "screens": {
+    "ROSTER_LIST": {
+      "note": "The team's full roster list — the page `HUB_ROSTER`'s own `ROSTER` row opens, and the only route to a HEALTHY player (`INJURY_LIST` is the injury report and can never list one: M-1892 FINDING A). **NOT SEEN YET (`todo`): no saved look of it exists in the corpus.** Every saved look that carries the list widget's own cues (`VIEW PLAYER CARD`, `PLAYER NAME`, `SORT`) is the injury report — the four `2026-11-17_*` injury looks — so this entry is built from the widget its sibling `INJURY_LIST` does show, and the first live look must confirm or correct it before a capture pass relies on it. Measured on `tests/fixtures/pilot_playeredit/injury_list` (the same list): the footer `SELECT VIEW PLAYER CARD / SORT / BACK`, the `PLAYER NAME` card-preview column and the selected row's own card preview. Inferred, and the reason this entry is `todo`: that the plain roster draws the same footer and preview, and that its table columns are not the injury report's — the `none` list holds the injury table's own words (CONV, INJURY, LEN, IR, RET, CURRENT STATUS, DURATION), which is what keeps an injury frame out of here, and it is why this entry is listed BEFORE `INJURY_LIST`: a roster frame then reads here, and an injury frame falls through to its own entry unchanged (replayed over every saved look outside this wave's own live runs it claims none). Space acts on the selected row — `SELECT VIEW PLAYER CARD`, nothing else — so the confirm is the row the caller names, the same shape as `USER_TEAMS` and `INJURY_LIST`: `confirm_ok` is the wildcard but `confirm_needs_highlight` demands the border on that exact row and `confirm_needs` demands the footer word on the frame, so a frame that is not this list can never take a press. Nothing here edits, trades, releases or advances; Back returns to `HUB_ROSTER`.",
+      "all": [
+        "VIEW PLAYER CARD"
+      ],
+      "any": [
+        "PLAYER NAME",
+        "SORT"
+      ],
+      "none": [
+        "CONV",
+        "INJURY",
+        "LEN",
+        "IR",
+        "RET",
+        "CURRENT STATUS",
+        "DURATION",
+        "CURRENT FRANCHISES",
+        "DONE EDITING"
+      ],
+      "options": [],
+      "nav": "vertical",
+      "highlight": "border",
+      "confirm_ok": [
+        "*"
+      ],
+      "confirm_needs": [
+        "VIEW PLAYER CARD"
+      ],
+      "confirm_needs_highlight": true,
+      "exits": {
+        "HUB_ROSTER": [
+          [
+            "back",
+            1
+          ]
+        ]
+      },
+      "todo": true
+    },
     "INJURY_LIST": {
-      "note": "The injury report's player list (MEASURED LIVE 2026-11-17, builder-39, `data/pilot_runs/2026-11-17_playeredit_try/steps/0005_GAME_PREGAME_PIVOT.png`, reached from HUB_ROSTER's INJURY REPORT row): a table of the injured players (NAME, CONV, POS, OVR, INJURY, LEN, IR, RET) with the selected player's card preview on the right and a footer `SELECT VIEW PLAYER CARD / C SORT / BACK`. It is a player list — the plain ROSTER row of HUB_ROSTER opens the full one, but its selected label does not OCR at all (MEASURED: the frame between ADJUST LINEUP and CONTRACTS carries no ROSTER word, so the border reader has no label to anchor on and a guarded confirm there is impossible) — so this is the reachable list with the card action. **It read as GAME_PREGAME_PIVOT on the parent catalog**, which is why it is listed FIRST: it carries OVR and BACK, the pivot's two anchors, and the pilot would otherwise press SELECT on a roster list as if it were the pregame card. Space acts on the selected row (`SELECT VIEW PLAYER CARD`), so the confirm is the row the caller names — the same shape as USER_TEAMS — and `confirm_needs_highlight` still requires the border on that exact row. Nothing on the list changes state.",
+      "note": "The injury report's player list (MEASURED LIVE 2026-11-17, builder-39, `data/pilot_runs/2026-11-17_playeredit_try/steps/0005_GAME_PREGAME_PIVOT.png`, reached from HUB_ROSTER's INJURY REPORT row): a table of the injured players (NAME, CONV, POS, OVR, INJURY, LEN, IR, RET) with the selected player's card preview on the right and a footer `SELECT VIEW PLAYER CARD / C SORT / BACK`. It is a player list — the plain `ROSTER` row of HUB_ROSTER opens the full one, which is now catalogued as `ROSTER_LIST` — so this is the read-only list that carries the card action for the injury report. **Two frames of the same widget, told apart by their own columns:** the injury table always draws CONV / INJURY / LEN / IR / RET / CURRENT STATUS / DURATION, and `ROSTER_LIST` (listed before this screen) refuses every one of those words, so an injury frame falls through to here unchanged while a roster frame stops there. **It read as GAME_PREGAME_PIVOT on the parent catalog**, which is why it is listed FIRST: it carries OVR and BACK, the pivot's two anchors, and the pilot would otherwise press SELECT on a roster list as if it were the pregame card. Space acts on the selected row (`SELECT VIEW PLAYER CARD`), so the confirm is the row the caller names — the same shape as USER_TEAMS — and `confirm_needs_highlight` still requires the border on that exact row. Nothing on the list changes state.",
       "all": [
         "VIEW PLAYER CARD"
       ],
@@ -996,7 +1036,7 @@
       }
     },
     "PLAYER_CARD": {
-      "note": "A player's card, opened from the roster list (MEASURED 2026-11-17, builder-39, `_nav/0023.png` with EDIT PLAYER selected and `0028.png` with the rail's own dim hover on RELEASE): the tabs OVERVIEW / PERSONA / PROGRESSION HISTORY / ABILITIES / TRAITS, the player's name, PLAYER PROFILE, PLAYER ARCHETYPES and CORE ATTRIBUTES, and a left rail GOALS, VIEW IN DEPTH CHART, STATS & CONTRACTS, REMOVE AS CAPTAIN, ADD TO TRADE BLOCK, TRADE AWAY, RELEASE, EDIT PLAYER. Only EDIT PLAYER is confirmable: it opens the editor and changes nothing by itself. RELEASE, TRADE AWAY and ADD TO TRADE BLOCK are live roster changes and are refused by `confirm_ok`; Space needs the border on EDIT PLAYER first, so a card that only *looks* highlighted gets no press (`0028` reads GOALS off the rail's own bright icon and confirms nothing). Windows OCR glues or splits several rail labels (VIP\" IN DEPTH / CHART, CONTRACTS, REMOVEAS CAPTAIN, TRADEAWAY) and those readings are `aliases` of the labels they name.",
+      "note": "A player's card, opened from the roster list (MEASURED 2026-11-17, builder-39, `_nav/0023.png` with EDIT PLAYER selected and `0028.png` with the rail's own dim hover on RELEASE): the tabs OVERVIEW / PERSONA / PROGRESSION HISTORY / ABILITIES / TRAITS, the player's name, PLAYER PROFILE, PLAYER ARCHETYPES and CORE ATTRIBUTES, and a left rail GOALS, VIEW IN DEPTH CHART, STATS & CONTRACTS, REMOVE AS CAPTAIN, ADD TO TRADE BLOCK, TRADE AWAY, RELEASE, EDIT PLAYER. Only EDIT PLAYER is confirmable: it opens the editor and changes nothing by itself. RELEASE, TRADE AWAY and ADD TO TRADE BLOCK are live roster changes and are refused by `confirm_ok`; Space needs the border on EDIT PLAYER first, so a card that only *looks* highlighted gets no press (`0028` reads GOALS off the rail's own bright icon and confirms nothing). Windows OCR glues or splits several rail labels (VIP\" IN DEPTH / CHART, CONTRACTS, REMOVEAS CAPTAIN, TRADEAWAY) and those readings are `aliases` of the labels they name. Back leaves to whichever list opened the card — `INJURY_LIST` or `ROSTER_LIST` — so both edges are the same Backspace and `goto` re-plans on the page it actually lands on (builder-44, 2026-11-17).",
       "all": [
         "PLAYER PROFILE"
       ],
@@ -1056,6 +1096,12 @@
             "back",
             1
           ]
+        ],
+        "ROSTER_LIST": [
+          [
+            "back",
+            1
+          ]
         ]
       }
     },
@@ -1094,7 +1140,7 @@
       }
     },
     "HUB_ROSTER": {
-      "note": "The MANAGE ROSTER hub tab, split out of HUB_OTHER for the player-card route (MEASURED LIVE 2026-11-17, builder-39, `CAREER-TUNE-PTUNE-FACES`: `data/pilot_runs/2026-11-17_playeredit_ring/steps/0003_HUB_OTHER.png`, the page whose tab row OCRs `MANAGEROSTER`): a left menu — ADJUST LINEUP, ROSTER, CONTRACTS, DEPTH CHART, TEAM SALARY, INJURY REPORT, TRADE, FREE AGENCY, SCOUTING, FORMATION SUBS, AUTO SUBS, TEAM SCHEMES — over the team's status and mindset cards. Only INJURY REPORT is confirmable: it opens the injured-player list, which changes nothing and carries `SELECT VIEW PLAYER CARD`. ADJUST LINEUP opens the lineup editor, TRADE and FREE AGENCY open negotiations and the rest are more edit surfaces, so they are refused. **ROSTER itself cannot be a guarded confirm, and the route does not need it (decided 2026-11-17, builder-42, M-1878):** its own label does not OCR while selected — on `data/pilot_runs/2026-11-17_playeredit_list/steps/0013_HUB_ROSTER.json` the left rail reads ADJUST LINEUP (y=139) then CONTRACTS (y=265) with nothing in the 52-px row between them, which is ROSTER, so neither the label nor `border_highlight` has anything to anchor on and a confirm there would have to press blind. The catalogued card route opens INJURY REPORT instead, whose INJURY_LIST carries `SELECT VIEW PLAYER CARD`; nothing in the pilot reads the ROSTER row's label and nothing presses on it, and the full roster list it opens stays an unmapped route (unmeasured, not guessed — and M-1882 found the injury list only lists injured players, so a route that needs a whole roster needs its own measured screen). This page is also why the route needed a name: HUB_OTHER calls three different pages the same thing, so a walk could not tell MANAGE ROSTER from LEAGUE or COACH CENTRAL, which is what made it reachable only intermittently by hand (tier-t-live-3, M-1868 §3). Listed before HUB_OTHER, whose reading it takes over; the tab row is a ring and Z walks it one page left (GAMEDAY, WEEKLY HUB, MANAGE ROSTER, COACH CENTRAL, LEAGUE, OPTIONS, measured with one press per look).",
+      "note": "The MANAGE ROSTER hub tab, split out of HUB_OTHER for the player-card route (MEASURED LIVE 2026-11-17, builder-39, `CAREER-TUNE-PTUNE-FACES`: `data/pilot_runs/2026-11-17_playeredit_ring/steps/0003_HUB_OTHER.png`, the page whose tab row OCRs `MANAGEROSTER`): a left menu — ADJUST LINEUP, ROSTER, CONTRACTS, DEPTH CHART, TEAM SALARY, INJURY REPORT, TRADE, FREE AGENCY, SCOUTING, FORMATION SUBS, AUTO SUBS, TEAM SCHEMES — over the team's status and mindset cards. Only INJURY REPORT is confirmable: it opens the injured-player list, which changes nothing and carries `SELECT VIEW PLAYER CARD`. ADJUST LINEUP opens the lineup editor, TRADE and FREE AGENCY open negotiations and the rest are more edit surfaces, so they are refused. **`ROSTER` is confirmable by the selection's own geometry, not by its label (MEASURED 2026-11-17, builder-44; this replaces builder-42's 'the route does not need it', M-1878, because the injury report can never show a healthy player — M-1892 FINDING A):** while ROSTER is the selected row its own word is not on the frame at all — on `data/pilot_runs/2026-11-17_playeredit_list/steps/0013_HUB_ROSTER.json` the left rail reads ADJUST LINEUP (y=139) then CONTRACTS (y=265) and nothing in the 52-px row between them — so `border_highlight` (which needs the label's own OCR box) can only answer None and a confirm anchored on the label would have to press blind. The selection **rectangle** is readable on its own: on that frame it is one bright band 184-241 px (58 px tall, one row) wholly inside the 126-px gap between the two anchors, while a selection on a NEIGHBOUR leaves only a 18-19 px sliver inside that gap (0003 and 0012 with ADJUST LINEUP selected, 0014 with CONTRACTS selected) and 0015 leaves nothing. `row_anchors` therefore maps `ROSTER` to `[ADJUST LINEUP, CONTRACTS]`, and `Pilot.confirm_on` accepts that row **only** when the label's own OCR box is absent, exactly one band of one row's height sits inside the gap, and ROSTER is in `confirm_ok` — any other read is a stop with no Space. Opening it gives `ROSTER_LIST`, the route to a healthy player. `ADJUST LINEUP`, `CONTRACTS` and `DEPTH CHART` stay refused: each opens an edit or a contract surface. This page is also why the route needed a name: HUB_OTHER calls three different pages the same thing, so a walk could not tell MANAGE ROSTER from LEAGUE or COACH CENTRAL, which is what made it reachable only intermittently by hand (tier-t-live-3, M-1868 §3). Listed before HUB_OTHER, whose reading it takes over; the tab row is a ring and Z walks it one page left (GAMEDAY, WEEKLY HUB, MANAGE ROSTER, COACH CENTRAL, LEAGUE, OPTIONS, measured with one press per look).",
       "all": [
         "GAMEDAY",
         "ADJUST LINEUP"
@@ -1145,8 +1191,15 @@
         ]
       },
       "confirm_ok": [
-        "INJURY REPORT"
+        "INJURY REPORT",
+        "ROSTER"
       ],
+      "row_anchors": {
+        "ROSTER": [
+          "ADJUST LINEUP",
+          "CONTRACTS"
+        ]
+      },
       "exits": {
         "INJURY_LIST": [
           [
@@ -1156,6 +1209,12 @@
           [
             "confirm",
             "INJURY REPORT"
+          ]
+        ],
+        "ROSTER_LIST": [
+          [
+            "confirm",
+            "ROSTER"
           ]
         ],
         "HUB_WEEKLY": [
@@ -1305,7 +1364,7 @@
       }
     },
     "HUB_OTHER": {
-      "note": "The hub tabs that have no name of their own: COACH CENTRAL, LEAGUE, and any page whose own words only partly read. Anchored on GAMEDAY plus the tab PAGE's own words (2026-11-10): requiring COACH CENTRAL failed when OCR garbled it ('COACHCENTUL'), and the page then matched HUB_GAMEDAY instead and the pilot walked itself onto another tab. Z steps back one tab toward GAMEDAY. 2026-11-17 (builder-42, M-1878's two measured gaps): the two pages were being read as HUB_WEEKLY, because the hub's own anchor (`*ROS*ER*` on the tab row) is shared by every hub page and its `any` list takes any tab row's words. The pages' OWN menu words are now here -- COACH CENTRAL's `MY STAFF` / `STAFF PROGRESS` / `WEEKLY ABILITIES LOADOUT` / `STAFF ABILITIES` / `TRAINER ABILITIES`, LEAGUE's `NFL STANDINGS` / `LEAGUE TRANSACTIONS` / `LEAGUE HISTORY` -- and HUB_WEEKLY refuses them by name. On draft week the GAMEDAY tab is replaced by DRAFT (DRAFT_HUB), so the `also` reading repeats the same page words under `DRAFT` instead of `GAMEDAY`; the page is the same screen, only its tab row changed. Replayed over all 9,081 saved looks it moves 11 frames from HUB_WEEKLY to here (9 COACH CENTRAL, 2 LEAGUE) and no other frame.",
+      "note": "The hub tabs that have no name of their own: COACH CENTRAL, LEAGUE, and any page whose own words only partly read. Anchored on GAMEDAY plus the tab PAGE's own words (2026-11-10): requiring COACH CENTRAL failed when OCR garbled it ('COACHCENTUL'), and the page then matched HUB_GAMEDAY instead and the pilot walked itself onto another tab. Z steps back one tab toward GAMEDAY. 2026-11-17 (builder-42, M-1878's two measured gaps): the two pages were being read as HUB_WEEKLY, because the hub's own anchor (`*ROS*ER*` on the tab row) is shared by every hub page and its `any` list takes any tab row's words. The pages' OWN menu words are now here -- COACH CENTRAL's `MY STAFF` / `STAFF PROGRESS` / `WEEKLY ABILITIES LOADOUT` / `STAFF ABILITIES` / `TRAINER ABILITIES`, LEAGUE's `NFL STANDINGS` / `LEAGUE TRANSACTIONS` / `LEAGUE HISTORY` -- and HUB_WEEKLY refuses them by name. On draft week the GAMEDAY tab is replaced by DRAFT (DRAFT_HUB), so the `also` reading repeats the same page words under `DRAFT` instead of `GAMEDAY`; the page is the same screen, only its tab row changed. Replayed over all 9,081 saved looks it moves 11 frames from HUB_WEEKLY to here (9 COACH CENTRAL, 2 LEAGUE) and no other frame. **2026-11-17 (builder-44):** Z is also the edge onto MANAGE ROSTER (`HUB_ROSTER`, the page the healthy-player route needs). The ring runs … → MANAGE ROSTER → COACH CENTRAL → LEAGUE → …, so one Z from COACH CENTRAL lands on MANAGE ROSTER (measured, one press per page) and one Z from LEAGUE lands on COACH CENTRAL — still this screen, which `goto` re-plans from, so the walk keeps pressing Z until it is on the page. Nothing here is confirmed; the edge only exists so a route can be planned to a page that had no edge onto it.",
       "all": [
         "GAMEDAY"
       ],
@@ -1349,6 +1408,12 @@
       "todo": true,
       "exits": {
         "HUB_GAMEDAY": [
+          [
+            "tab_prev",
+            1
+          ]
+        ],
+        "HUB_ROSTER": [
           [
             "tab_prev",
             1

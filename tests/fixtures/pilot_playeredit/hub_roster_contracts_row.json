@@ -1,0 +1,1538 @@
+{
+ "source": "data/pilot_runs/2026-11-17_playeredit_list/steps/0014_HUB_ROSTER.json",
+ "note": "OCR: the live frame captured while CONTRACTS was the selected row and ROSTER's own word did read (builder-39, 2026-11-17). The selection is the row BELOW the unreadable one.",
+ "size": null,
+ "lines": [
+  "GAMEDAY",
+  "ADJUST LINEUP",
+  "ROSTER",
+  "CONTRACTS",
+  "DEPTH CHART",
+  "TEAM SALARY",
+  "INJURY REPORT",
+  "TRADE",
+  "FREE AGENCY",
+  "SCOUTING",
+  "FORMA TION SUBS",
+  "AUTO SUBS",
+  "TEAM SCHEMES",
+  "WEEKLY HUB",
+  "MANAGEROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "63/65",
+  "MINDSET & FOCUS",
+  "DERRICK",
+  "BROWN",
+  "4 [C] D. CANALES",
+  "CAROLINA",
+  "PANTHERS",
+  "UPGRADES:O V PLAYERINJURIES:I",
+  "TEAM STATUS",
+  "FOCUS: Winning",
+  "CAP SPACE",
+  "$52.1M",
+  "• Cap Space",
+  "• Players Salaries",
+  "• Reserve",
+  "• Dead Cap",
+  "• Incentive Credits",
+  "CONTRACT NEGOTIATIONS",
+  "$52.1M",
+  "$280M",
+  "$22.1M",
+  "$24.8M",
+  "$0",
+  "FREE AGENT NEGOTIATIONS",
+  "GENERAL DISCUSSIONS",
+  "I-ZI",
+  "15",
+  "O",
+  "News Center",
+  "TreVeyon Henderson ran into the endzone 3 times to lead the Patriots to a win over the Steelers",
+  "BACK",
+  "MINDSET",
+  ": Comfortable with his current situation.",
+  "FOCUS: Personal Accolades",
+  "JAYCEE",
+  "HORN",
+  "MINDSET",
+  ": Comfortable with his current situation.",
+  "FOCUS: Financial",
+  "DEVIN",
+  "LLOYD MIKE",
+  "MINDSET",
+  ": Comfortable with his current situation.",
+  "FOCUS: Financial",
+  "TETAIROA",
+  "MCMILLAN",
+  "MINDSET: Comfortable with his current situation.",
+  "SUNDAY",
+  "CT",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    134,
+    25,
+    76,
+    21
+   ],
+   "line": 0
+  },
+  {
+   "text": "ADJUST",
+   "box": [
+    42,
+    139,
+    60,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "LINEUP",
+   "box": [
+    107,
+    139,
+    53,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    43,
+    191,
+    60,
+    21
+   ],
+   "line": 2
+  },
+  {
+   "text": "CONTRACTS",
+   "box": [
+    54,
+    255,
+    107,
+    20
+   ],
+   "line": 3
+  },
+  {
+   "text": "DEPTH",
+   "box": [
+    43,
+    317,
+    50,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "CHART",
+   "box": [
+    98,
+    317,
+    51,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    43,
+    369,
+    44,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "SALARY",
+   "box": [
+    92,
+    369,
+    58,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "INJURY",
+   "box": [
+    43,
+    421,
+    53,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "REPORT",
+   "box": [
+    100,
+    421,
+    58,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "TRADE",
+   "box": [
+    43,
+    473,
+    51,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "FREE",
+   "box": [
+    43,
+    525,
+    36,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "AGENCY",
+   "box": [
+    82,
+    525,
+    63,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "SCOUTING",
+   "box": [
+    43,
+    577,
+    80,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "FORMA",
+   "box": [
+    43,
+    629,
+    54,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "TION",
+   "box": [
+    99,
+    629,
+    36,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "SUBS",
+   "box": [
+    140,
+    629,
+    41,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "AUTO",
+   "box": [
+    42,
+    681,
+    43,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "SUBS",
+   "box": [
+    89,
+    681,
+    41,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    43,
+    733,
+    44,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "SCHEMES",
+   "box": [
+    92,
+    733,
+    74,
+    21
+   ],
+   "line": 12
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    248,
+    25,
+    61,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "HUB",
+   "box": [
+    313,
+    25,
+    31,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "MANAGEROSTER",
+   "box": [
+    377,
+    26,
+    147,
+    20
+   ],
+   "line": 14
+  },
+  {
+   "text": "COACH",
+   "box": [
+    558,
+    25,
+    52,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    615,
+    25,
+    70,
+    21
+   ],
+   "line": 15
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    725,
+    25,
+    58,
+    21
+   ],
+   "line": 16
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    68,
+    21
+   ],
+   "line": 17
+  },
+  {
+   "text": "63/65",
+   "box": [
+    1428,
+    24,
+    50,
+    24
+   ],
+   "line": 18
+  },
+  {
+   "text": "MINDSET",
+   "box": [
+    1356,
+    322,
+    105,
+    12
+   ],
+   "line": 19
+  },
+  {
+   "text": "&",
+   "box": [
+    1468,
+    322,
+    16,
+    12
+   ],
+   "line": 19
+  },
+  {
+   "text": "FOCUS",
+   "box": [
+    1492,
+    322,
+    79,
+    12
+   ],
+   "line": 19
+  },
+  {
+   "text": "DERRICK",
+   "box": [
+    1468,
+    361,
+    54,
+    16
+   ],
+   "line": 20
+  },
+  {
+   "text": "BROWN",
+   "box": [
+    1468,
+    383,
+    74,
+    26
+   ],
+   "line": 21
+  },
+  {
+   "text": "4",
+   "box": [
+    1578,
+    28,
+    19,
+    16
+   ],
+   "line": 22
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1615,
+    25,
+    18,
+    20
+   ],
+   "line": 22
+  },
+  {
+   "text": "D.",
+   "box": [
+    1643,
+    28,
+    13,
+    16
+   ],
+   "line": 22
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1660,
+    28,
+    62,
+    16
+   ],
+   "line": 22
+  },
+  {
+   "text": "CAROLINA",
+   "box": [
+    325,
+    139,
+    155,
+    16
+   ],
+   "line": 23
+  },
+  {
+   "text": "PANTHERS",
+   "box": [
+    326,
+    163,
+    275,
+    66
+   ],
+   "line": 24
+  },
+  {
+   "text": "UPGRADES:O",
+   "box": [
+    360,
+    245,
+    100,
+    21
+   ],
+   "line": 25
+  },
+  {
+   "text": "V",
+   "box": [
+    503,
+    244,
+    28,
+    24
+   ],
+   "line": 25
+  },
+  {
+   "text": "PLAYERINJURIES:I",
+   "box": [
+    540,
+    245,
+    142,
+    21
+   ],
+   "line": 25
+  },
+  {
+   "text": "TEAM",
+   "box": [
+    324,
+    322,
+    64,
+    12
+   ],
+   "line": 26
+  },
+  {
+   "text": "STATUS",
+   "box": [
+    396,
+    322,
+    91,
+    12
+   ],
+   "line": 26
+  },
+  {
+   "text": "FOCUS:",
+   "box": [
+    1743,
+    361,
+    46,
+    16
+   ],
+   "line": 27
+  },
+  {
+   "text": "Winning",
+   "box": [
+    1794,
+    361,
+    53,
+    20
+   ],
+   "line": 27
+  },
+  {
+   "text": "CAP",
+   "box": [
+    356,
+    598,
+    25,
+    16
+   ],
+   "line": 28
+  },
+  {
+   "text": "SPACE",
+   "box": [
+    386,
+    598,
+    41,
+    16
+   ],
+   "line": 28
+  },
+  {
+   "text": "$52.1M",
+   "box": [
+    359,
+    625,
+    66,
+    28
+   ],
+   "line": 29
+  },
+  {
+   "text": "•",
+   "box": [
+    492,
+    568,
+    10,
+    10
+   ],
+   "line": 30
+  },
+  {
+   "text": "Cap",
+   "box": [
+    509,
+    566,
+    35,
+    19
+   ],
+   "line": 30
+  },
+  {
+   "text": "Space",
+   "box": [
+    551,
+    566,
+    57,
+    19
+   ],
+   "line": 30
+  },
+  {
+   "text": "•",
+   "box": [
+    492,
+    594,
+    10,
+    10
+   ],
+   "line": 31
+  },
+  {
+   "text": "Players",
+   "box": [
+    509,
+    592,
+    61,
+    19
+   ],
+   "line": 31
+  },
+  {
+   "text": "Salaries",
+   "box": [
+    576,
+    592,
+    66,
+    15
+   ],
+   "line": 31
+  },
+  {
+   "text": "•",
+   "box": [
+    492,
+    620,
+    10,
+    10
+   ],
+   "line": 32
+  },
+  {
+   "text": "Reserve",
+   "box": [
+    509,
+    618,
+    73,
+    15
+   ],
+   "line": 32
+  },
+  {
+   "text": "•",
+   "box": [
+    492,
+    646,
+    10,
+    10
+   ],
+   "line": 33
+  },
+  {
+   "text": "Dead",
+   "box": [
+    509,
+    644,
+    46,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "Cap",
+   "box": [
+    562,
+    644,
+    35,
+    19
+   ],
+   "line": 33
+  },
+  {
+   "text": "•",
+   "box": [
+    492,
+    672,
+    10,
+    10
+   ],
+   "line": 34
+  },
+  {
+   "text": "Incentive",
+   "box": [
+    510,
+    670,
+    69,
+    15
+   ],
+   "line": 34
+  },
+  {
+   "text": "Credits",
+   "box": [
+    585,
+    670,
+    57,
+    15
+   ],
+   "line": 34
+  },
+  {
+   "text": "CONTRACT",
+   "box": [
+    344,
+    774,
+    71,
+    16
+   ],
+   "line": 35
+  },
+  {
+   "text": "NEGOTIATIONS",
+   "box": [
+    420,
+    774,
+    97,
+    16
+   ],
+   "line": 35
+  },
+  {
+   "text": "$52.1M",
+   "box": [
+    680,
+    564,
+    61,
+    19
+   ],
+   "line": 36
+  },
+  {
+   "text": "$280M",
+   "box": [
+    678,
+    590,
+    63,
+    19
+   ],
+   "line": 37
+  },
+  {
+   "text": "$22.1M",
+   "box": [
+    681,
+    616,
+    60,
+    19
+   ],
+   "line": 38
+  },
+  {
+   "text": "$24.8M",
+   "box": [
+    676,
+    642,
+    65,
+    19
+   ],
+   "line": 39
+  },
+  {
+   "text": "$0",
+   "box": [
+    717,
+    668,
+    24,
+    19
+   ],
+   "line": 40
+  },
+  {
+   "text": "FREE",
+   "box": [
+    670,
+    774,
+    31,
+    16
+   ],
+   "line": 41
+  },
+  {
+   "text": "AGENT",
+   "box": [
+    705,
+    774,
+    43,
+    16
+   ],
+   "line": 41
+  },
+  {
+   "text": "NEGOTIATIONS",
+   "box": [
+    753,
+    774,
+    97,
+    16
+   ],
+   "line": 41
+  },
+  {
+   "text": "GENERAL",
+   "box": [
+    996,
+    774,
+    58,
+    16
+   ],
+   "line": 42
+  },
+  {
+   "text": "DISCUSSIONS",
+   "box": [
+    1058,
+    774,
+    89,
+    16
+   ],
+   "line": 42
+  },
+  {
+   "text": "I-ZI",
+   "box": [
+    569,
+    804,
+    47,
+    48
+   ],
+   "line": 43
+  },
+  {
+   "text": "15",
+   "box": [
+    895,
+    805,
+    47,
+    47
+   ],
+   "line": 44
+  },
+  {
+   "text": "O",
+   "box": [
+    1389,
+    797,
+    30,
+    46
+   ],
+   "line": 45
+  },
+  {
+   "text": "News",
+   "box": [
+    80,
+    967,
+    95,
+    25
+   ],
+   "line": 46
+  },
+  {
+   "text": "Center",
+   "box": [
+    188,
+    967,
+    107,
+    26
+   ],
+   "line": 46
+  },
+  {
+   "text": "TreVeyon",
+   "box": [
+    445,
+    976,
+    88,
+    19
+   ],
+   "line": 47
+  },
+  {
+   "text": "Henderson",
+   "box": [
+    540,
+    976,
+    97,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "ran",
+   "box": [
+    644,
+    980,
+    28,
+    11
+   ],
+   "line": 47
+  },
+  {
+   "text": "into",
+   "box": [
+    679,
+    976,
+    33,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "the",
+   "box": [
+    719,
+    976,
+    29,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "endzone",
+   "box": [
+    754,
+    976,
+    77,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "3",
+   "box": [
+    837,
+    976,
+    10,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "times",
+   "box": [
+    854,
+    976,
+    49,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "to",
+   "box": [
+    909,
+    977,
+    18,
+    14
+   ],
+   "line": 47
+  },
+  {
+   "text": "lead",
+   "box": [
+    934,
+    976,
+    36,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "the",
+   "box": [
+    977,
+    976,
+    29,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "Patriots",
+   "box": [
+    1012,
+    976,
+    73,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "to",
+   "box": [
+    1091,
+    977,
+    18,
+    14
+   ],
+   "line": 47
+  },
+  {
+   "text": "a",
+   "box": [
+    1116,
+    980,
+    9,
+    11
+   ],
+   "line": 47
+  },
+  {
+   "text": "win",
+   "box": [
+    1131,
+    976,
+    30,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "over",
+   "box": [
+    1168,
+    980,
+    39,
+    11
+   ],
+   "line": 47
+  },
+  {
+   "text": "the",
+   "box": [
+    1214,
+    976,
+    29,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "Steelers",
+   "box": [
+    1249,
+    976,
+    75,
+    15
+   ],
+   "line": 47
+  },
+  {
+   "text": "BACK",
+   "box": [
+    387,
+    1043,
+    32,
+    16
+   ],
+   "line": 48
+  },
+  {
+   "text": "MINDSET",
+   "box": [
+    1467,
+    424,
+    69,
+    12
+   ],
+   "line": 49
+  },
+  {
+   "text": ":",
+   "box": [
+    1537,
+    428,
+    2,
+    8
+   ],
+   "line": 50
+  },
+  {
+   "text": "Comfortable",
+   "box": [
+    1544,
+    424,
+    95,
+    12
+   ],
+   "line": 50
+  },
+  {
+   "text": "with",
+   "box": [
+    1643,
+    424,
+    31,
+    12
+   ],
+   "line": 50
+  },
+  {
+   "text": "his",
+   "box": [
+    1679,
+    424,
+    20,
+    12
+   ],
+   "line": 50
+  },
+  {
+   "text": "current",
+   "box": [
+    1704,
+    424,
+    54,
+    12
+   ],
+   "line": 50
+  },
+  {
+   "text": "situation.",
+   "box": [
+    1763,
+    424,
+    68,
+    12
+   ],
+   "line": 50
+  },
+  {
+   "text": "FOCUS:",
+   "box": [
+    1677,
+    499,
+    46,
+    16
+   ],
+   "line": 51
+  },
+  {
+   "text": "Personal",
+   "box": [
+    1729,
+    498,
+    52,
+    17
+   ],
+   "line": 51
+  },
+  {
+   "text": "Accolades",
+   "box": [
+    1785,
+    498,
+    63,
+    17
+   ],
+   "line": 51
+  },
+  {
+   "text": "JAYCEE",
+   "box": [
+    1467,
+    499,
+    44,
+    16
+   ],
+   "line": 52
+  },
+  {
+   "text": "HORN",
+   "box": [
+    1468,
+    521,
+    53,
+    26
+   ],
+   "line": 53
+  },
+  {
+   "text": "MINDSET",
+   "box": [
+    1467,
+    562,
+    69,
+    12
+   ],
+   "line": 54
+  },
+  {
+   "text": ":",
+   "box": [
+    1537,
+    566,
+    2,
+    8
+   ],
+   "line": 55
+  },
+  {
+   "text": "Comfortable",
+   "box": [
+    1544,
+    562,
+    95,
+    12
+   ],
+   "line": 55
+  },
+  {
+   "text": "with",
+   "box": [
+    1643,
+    562,
+    31,
+    12
+   ],
+   "line": 55
+  },
+  {
+   "text": "his",
+   "box": [
+    1679,
+    562,
+    20,
+    12
+   ],
+   "line": 55
+  },
+  {
+   "text": "current",
+   "box": [
+    1704,
+    562,
+    54,
+    12
+   ],
+   "line": 55
+  },
+  {
+   "text": "situation.",
+   "box": [
+    1763,
+    562,
+    68,
+    12
+   ],
+   "line": 55
+  },
+  {
+   "text": "FOCUS:",
+   "box": [
+    1740,
+    637,
+    46,
+    16
+   ],
+   "line": 56
+  },
+  {
+   "text": "Financial",
+   "box": [
+    1792,
+    636,
+    55,
+    17
+   ],
+   "line": 56
+  },
+  {
+   "text": "DEVIN",
+   "box": [
+    1468,
+    637,
+    35,
+    16
+   ],
+   "line": 57
+  },
+  {
+   "text": "LLOYD",
+   "box": [
+    1468,
+    659,
+    58,
+    26
+   ],
+   "line": 58
+  },
+  {
+   "text": "MIKE",
+   "box": [
+    1550,
+    659,
+    47,
+    26
+   ],
+   "line": 58
+  },
+  {
+   "text": "MINDSET",
+   "box": [
+    1467,
+    700,
+    69,
+    12
+   ],
+   "line": 59
+  },
+  {
+   "text": ":",
+   "box": [
+    1537,
+    704,
+    2,
+    8
+   ],
+   "line": 60
+  },
+  {
+   "text": "Comfortable",
+   "box": [
+    1544,
+    700,
+    95,
+    12
+   ],
+   "line": 60
+  },
+  {
+   "text": "with",
+   "box": [
+    1643,
+    700,
+    31,
+    12
+   ],
+   "line": 60
+  },
+  {
+   "text": "his",
+   "box": [
+    1679,
+    700,
+    20,
+    12
+   ],
+   "line": 60
+  },
+  {
+   "text": "current",
+   "box": [
+    1704,
+    700,
+    54,
+    12
+   ],
+   "line": 60
+  },
+  {
+   "text": "situation.",
+   "box": [
+    1763,
+    700,
+    68,
+    12
+   ],
+   "line": 60
+  },
+  {
+   "text": "FOCUS:",
+   "box": [
+    1740,
+    775,
+    46,
+    16
+   ],
+   "line": 61
+  },
+  {
+   "text": "Financial",
+   "box": [
+    1792,
+    774,
+    55,
+    17
+   ],
+   "line": 61
+  },
+  {
+   "text": "TETAIROA",
+   "box": [
+    1468,
+    775,
+    62,
+    16
+   ],
+   "line": 62
+  },
+  {
+   "text": "MCMILLAN",
+   "box": [
+    1468,
+    797,
+    102,
+    26
+   ],
+   "line": 63
+  },
+  {
+   "text": "MINDSET:",
+   "box": [
+    1467,
+    838,
+    72,
+    12
+   ],
+   "line": 64
+  },
+  {
+   "text": "Comfortable",
+   "box": [
+    1544,
+    838,
+    95,
+    12
+   ],
+   "line": 64
+  },
+  {
+   "text": "with",
+   "box": [
+    1643,
+    838,
+    31,
+    12
+   ],
+   "line": 64
+  },
+  {
+   "text": "his",
+   "box": [
+    1679,
+    838,
+    20,
+    12
+   ],
+   "line": 64
+  },
+  {
+   "text": "current",
+   "box": [
+    1704,
+    838,
+    54,
+    12
+   ],
+   "line": 64
+  },
+  {
+   "text": "situation.",
+   "box": [
+    1763,
+    838,
+    68,
+    12
+   ],
+   "line": 64
+  },
+  {
+   "text": "SUNDAY",
+   "box": [
+    1695,
+    960,
+    40,
+    12
+   ],
+   "line": 65
+  },
+  {
+   "text": "CT",
+   "box": [
+    1746,
+    977,
+    25,
+    24
+   ],
+   "line": 66
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1544,
+    1044,
+    56,
+    16
+   ],
+   "line": 67
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1604,
+    1044,
+    94,
+    16
+   ],
+   "line": 67
+  }
+ ],
+ "png": "hub_roster_contracts_row.png"
+}

@@ -39,7 +39,9 @@ CORPUS = Path(__file__).resolve().parents[1] / "data" / "pilot_runs"
 # 2026-11-17 route runs, which walk the same screens (`INJURY_LIST` → `PLAYER_CARD` →
 # `PLAYER_EDIT` → `APPEARANCE`, plus `USER_TEAMS`/`USER_TEAM_ACTIONS`) by design. Any *other*
 # saved look of these screens is still a regression, which is what the replay is for.
-LIVE_MARKERS = ("2026-11-17_playeredit", "_tier_t_")
+# `tier-t-unblock` (M-1898, builder-44's wave) is the same live session class: it loads a save for
+# this route, so its own looks are this wave's captures too.
+LIVE_MARKERS = ("2026-11-17_playeredit", "_tier_t_", "tier-t-unblock")
 
 
 def _own_capture(run):
@@ -530,7 +532,10 @@ def test_the_injury_report_list_is_not_the_pregame_pivot():
     frame = fixture_frame("injury_list")
     assert frame.has("OVR") and frame.has("BACK") and frame.has("VIEW PLAYER CARD")
     assert classify(frame, CAT) == "INJURY_LIST"
-    assert list(CAT["screens"])[0] == "INJURY_LIST", "it must stay ahead of GAME_PREGAME_PIVOT"
+    order = list(CAT["screens"])
+    assert order.index("INJURY_LIST") < order.index("GAME_PREGAME_PIVOT"), \
+        "it must stay ahead of GAME_PREGAME_PIVOT"
+    assert order[:2] == ["ROSTER_LIST", "INJURY_LIST"], order[:2]
 
 
 def test_the_injury_list_confirms_only_the_row_it_names(tmp_path):
@@ -549,22 +554,27 @@ def test_the_injury_list_confirms_only_the_row_it_names(tmp_path):
 
 
 # ------------------------------------------------- the manage-roster page and its own row limits
-def test_the_manage_roster_page_is_named_and_only_the_injury_report_is_confirmable():
-    """HUB_OTHER called three pages the same thing; this one is MANAGE ROSTER (tab row MANAGEROSTER)."""
+def test_the_manage_roster_page_is_named_and_only_two_rows_are_confirmable():
+    """HUB_OTHER called three pages the same thing; this one is MANAGE ROSTER (tab row MANAGEROSTER).
+
+    The injury report and, since builder-44, the roster row (whose own label is unreadable while
+    it is selected — confirmed from the selection rectangle between its neighbours, proved in
+    `tests/test_madden_pilot_rosterlist.py`)."""
     frame = fixture_frame("hub_roster")
     assert frame.has("ADJUST LINEUP") and frame.has("MANAGEROSTER")
     assert classify(frame, CAT) == "HUB_ROSTER"
-    assert CAT["screens"]["HUB_ROSTER"]["confirm_ok"] == ["INJURY REPORT"]
+    assert CAT["screens"]["HUB_ROSTER"]["confirm_ok"] == ["INJURY REPORT", "ROSTER"]
     order = list(CAT["screens"])
     assert order.index("HUB_ROSTER") < order.index("HUB_OTHER") < order.index("HUB_WEEKLY")
 
 
-def test_the_roster_row_cannot_be_a_guarded_confirm_because_its_label_does_not_ocr():
-    """The measured reason the route opens INJURY REPORT instead of ROSTER: when ROSTER is the
-    selected row its own word is not on the frame at all, so no border read can anchor on it.
+def test_the_roster_row_is_not_readable_by_its_label_or_by_the_border_on_it():
+    """The measured reason the label reader can never confirm ROSTER: when ROSTER is the selected
+    row its own word is not on the frame at all, so `border_highlight` has nothing to anchor on.
 
-    `roster_row_unreadable` is the live frame captured while ROSTER was selected (the step between
-    ADJUST LINEUP and CONTRACTS); it carries no ROSTER word."""
+    `hub_roster_roster_row` is the live frame captured while ROSTER was selected (the step between
+    ADJUST LINEUP and CONTRACTS). builder-44's geometry read is what confirms it, and it is
+    deliberately NOT this reader: `tests/test_madden_pilot_rosterlist.py` owns that proof."""
     doc = json.loads((FIXTURES / "hub_roster_roster_row.json").read_text())
     frame = Frame(str(FIXTURES / doc["png"]) if doc.get("png") else None,
                   doc.get("words") or [], doc.get("lines") or [], doc.get("size"))
