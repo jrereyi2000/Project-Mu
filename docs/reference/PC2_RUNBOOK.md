@@ -1,0 +1,187 @@
+# PC-2 runbook
+
+The second box, for about two months (JR, 2026-11-17). PC-2 is a **copy of PC-1's Windows side**,
+not a second opinion on it: same install paths, same pack files, its own Windows user, its own EA
+account, its own saves, and **one database writer between the two boxes**. Every command below is
+run from the repo root in WSL unless it says Windows.
+
+The rules it enforces are measured ones, not preferences: `MADDEN_PILOT.md` §9 (seats and what a
+second session needs), §5.7 (the launch preflight), §9.1's seat routing, `MOD_INSTALL.md` (the pack
+format), and the autosave-name limit in `MADDEN_FAILURES.md`.
+
+## 1. Same install, pinned versions
+
+| what | PC-1 value to copy |
+|---|---|
+| Game | `C:\Program Files\EA Games\Madden NFL 27` |
+| MMC Mod Manager | `C:\Madden27Modding\MMC_Modding_Tools_v1.1.0.7\MMC_ModManager_v1.1.0.7\MMCModManager.exe` (**v1.1.0.7**) |
+| MMC packs | `C:\Users\<pc2 user>\AppData\Local\MMC\manager_config.json` |
+| MuPilot venv | `C:\Madden27Modding\MuPilot\venv`, from `tools/madden_pilot/requirements-win.txt` (`MU_WIN_PYTHON`) |
+| Saves | `C:\Users\<pc2 user>\Documents\Madden NFL 27\saves` |
+| Mods | `...\MMC_Manager_v1.1.0.7\Mods\Madden27\*.fbmod` |
+
+Checks, in order:
+
+```bash
+# the venv exists (a missing one is the driver's own "Windows Python not found" refusal)
+ls -d /mnt/c/Madden27Modding/MuPilot/venv/Scripts
+
+# the manager is the same build
+ls /mnt/c/Madden27Modding/MMC_Modding_Tools_v1.1.0.7/MMC_ModManager_v1.1.0.7/MMCModManager.exe
+
+# MMC's config is auto-found only when exactly ONE user profile has one; on a two-user box set it
+export MMC_CONFIG=/mnt/c/Users/<pc2 user>/AppData/Local/MMC/manager_config.json
+```
+
+## 2. Packs verified by manifest hash
+
+`pipeline.mod_packs.pack_fingerprint(name)` is the pack's identity: its ordered entry list plus
+every enabled `.fbmod`'s **size and mtime**. A pack copied without its timestamps has a different
+fingerprint, so copy with `robocopy /COPY:DAT` and never re-download a `.fbmod` "to be safe".
+
+```bash
+# PC-1, once, to record the reference hash
+python3 -c "from pipeline import mod_packs; print(mod_packs.pack_fingerprint('Mu Base'))"
+```
+
+```powershell
+robocopy \\PC1\C$\Madden27Modding\MMC_Modding_Tools_v1.1.0.7\MMC_ModManager_v1.1.0.7\Mods C:\Madden27Modding\MMC_Modding_Tools_v1.1.0.7\MMC_ModManager_v1.1.0.7\Mods /COPY:DAT /E
+```
+
+```bash
+# PC-2: the same command under the same MMC_CONFIG must print the SAME hash
+python3 -c "from pipeline import mod_packs; print(mod_packs.pack_fingerprint('Mu Base'))"
+```
+
+- **A different hash means the pack is not trusted**: do not run with it. Re-copy the `.fbmod`s,
+  compare again, and only then launch. A run's own receipt is `result.json`'s `applied` block with
+  `applied_verified: true` (`launch`, §5.7); a refused or stopped run has none.
+- MMC's `SelectedPack` is **not** the applied pack — `-launch <pack>` applies the named pack. Read
+  the name in the command, not in the config's selection.
+- One modded launch at a time per install: two managers race over `ModData`, and a pack switch
+  copies ~4.3 GB (`MADDEN_FAILURES.md` `mmc-moddata-leftover`).
+
+## 3. Its own Windows user and its own EA sign-in
+
+- Create the local user (for example `MuPC2`), sign in once, and grant Modify on the game and
+  `ModData` so MMC and Madden run **non-elevated** inside that session:
+
+```powershell
+icacls "C:\Program Files\EA Games\Madden NFL 27" /grant "MuPC2:(OI)(CI)M"
+icacls "C:\Program Files\EA Games\Madden NFL 27\ModData" /grant "MuPC2:(OI)(CI)M"
+```
+
+- **Sign PC-2 in with its own EA account.** One account has one active session: a second box on the
+  same account gets EA's `EC:10007` "logged in on another device", and that notice is drawn on the
+  `EA Splash Screen` that then covers the game (the Tier T false hand-back, `MADDEN_FAILURES.md`
+  `covered-window`). Simultaneous play needs a second copy of the game on the second account, not a
+  second window on one account.
+- Sign-in check is the launch preflight's `ea-client` row (`result.json` → `preflight.checks`). A
+  windowless `EADesktop.exe` whose log says `criticalOffline` **refuses** the launch; that is right
+  about the state and can be wrong about the outcome (`MADDEN_FAILURES.md`
+  `refused-ea-critical-offline`), so if the game is known-good, `--no-preflight` is the debug path,
+  not the normal one.
+
+## 4. Own saves folder, per-box save names
+
+- PC-2's saves are its own folder. Every run on PC-2 exports:
+
+```bash
+export MU_PILOT_LOCAL=1                 # Seat 1 of THIS box; Seat 2 stays tabled
+export MU_PILOT_MACHINE=pc2             # this box's identity, set once, never per run
+export MADDEN_SAVES_DIR=/mnt/c/Users/<pc2 user>/Documents/Madden NFL 27/saves
+```
+
+- **Every clone on PC-2 is named `CAREER-TUNE-P2-<name>`**, letters and digits only — no `0`/`O`
+  or `1`/`I` pairs, because the franchise tile is OCR input. Keep the whole name **≤ 22
+  characters**: Madden truncates the autosave at 31 including `-AUTOSAVE` (`MADDEN_FAILURES.md`
+  `autosave-name-truncated`), and a truncated pair silently breaks the copy-over and the park.
+- Never copy an `-AUTOSAVE` file or `PROFILE-MADDEN` from PC-1 to PC-2: the profile carries PC-1's
+  user-team wiring (measured, M-1905), and a stray autosave is what makes a load pick the wrong
+  state.
+- After every run: the folder holds `<save>` and exactly `<save>-AUTOSAVE`.
+
+## 5. One database writer only
+
+`pipeline/watch_save` is the only writer of league weeks (load → engines → league office →
+articles). **One box runs it at a time.**
+
+```bash
+# who is writing? (on the WSL host that owns the daemon)
+pgrep -af "pipeline.watch_save" || echo "no writer running"
+```
+
+- PC-2 must see `no writer running` (or PC-1 must see it stopped) before its own run. The pilot
+  refuses while it runs — `refused · pipeline.watch_save is running` — because a `CAREER-TUNE-*`
+  clone keeps the real franchise's LeagueID and the watcher would ingest it.
+- Both boxes point `DATABASE_URL` at the **same** Postgres (`madden-db`); engines, the league
+  office and the newsroom write there, so they are never run from two boxes on one week.
+- Scratch databases are `mu_scratch_<label>_test` inside `madden-db` and are dropped when done.
+
+## 6. Claim, pull, run, release
+
+1. **Pull before every run** — a run on an un-pulled tree is not evidence:
+   ```bash
+   git -C /home/jrereyi/Project-Mu pull --ff-only
+   git -C /home/jrereyi/Project-Mu status --porcelain   # your own edits only
+   ```
+2. **Claim the box on the board** (they are separate resources):
+   `CLAIM · Madden PC (PC-1)` or `CLAIM · Madden PC (PC-2)`. One session per box; `Seat 1`/`Seat 2`
+   wording stays PC-1's (Seat 2 is tabled).
+3. **Run short and leave the desktop clean**: only the pilot's own presses reach the Madden window,
+   the game is closed or handed over deliberately, no pack installed outside a brief.
+4. **RELEASE the claim even when the run is cut short** — a claimed box with no release blocks the
+   other one.
+
+## 7. Acceptance run
+
+Run this once on a fresh PC-2, and again after any Windows, EA or pack change. It is the smallest
+route that proves the box end to end.
+
+```bash
+export MU_PILOT_LOCAL=1 MU_PILOT_MACHINE=pc2
+export MADDEN_SAVES_DIR=/mnt/c/Users/<pc2 user>/Documents/Madden NFL 27/saves
+export MMC_CONFIG=/mnt/c/Users/<pc2 user>/AppData/Local/MMC/manager_config.json
+
+# 1. a short-named clone to work on (never the source save)
+python3 -m tools.madden_pilot clone-save --from CAREER-TUNE-P2-<src> --to CAREER-TUNE-P2-ACC
+
+# 2. preflight -> cold boot -> tile -> hub week check -> GAME_PREGAME_READY
+python3 -m tools.madden_pilot boot-game --save CAREER-TUNE-P2-ACC --to pregame
+
+# 3. one week, exactly one stop
+python3 -m tools.madden_pilot advance --save CAREER-TUNE-P2-ACC --auto
+
+# 4. back out to the franchise list
+python3 -m tools.madden_pilot quit --save CAREER-TUNE-P2-ACC
+```
+
+Pass marks, read from the run dirs under `data/pilot_runs/`:
+
+| step | what must be true |
+|---|---|
+| `boot-game` | `status: ok`, `handback: false`, `football_key: none`; `screen_checks` cold-boot, load, game-week, gameday and pregame all read; the hub week equals the save's week |
+| `advance` | `status: ok`; the hub header moved one stop; `CAREER-TUNE-P2-ACC-AUTOSAVE` was written |
+| `quit` | `status: ok` on `FRANCHISE_LIST`; no Madden window left |
+| pack | `applied_verified: true` when the run started the game |
+| box | the run dir carries the box's own machine id (`MU_PILOT_MACHINE=pc2`) |
+
+Then post the board NOTICE with the run dirs, release `CLAIM · Madden PC (PC-2)`, and record the
+pack fingerprint PC-2 launched with. A refusal or hand-back is a result too — it names what to fix,
+which is the point of the run.
+
+## 8. What PC-2 does with **no** Madden licence
+
+PC-2 earns its keep offline; none of this needs the game, EA or the pack.
+
+| job | command |
+|---|---|
+| Offline test suite | `python3 -m pytest -p no:cacheprovider -m "not integration"` |
+| Save-reader suite (Node) | `cd pipeline/save_reader && npm test` |
+| Blender renders from exported meshes | `blender -b -P headshots/facescan/blender_render.py -- <mesh.fbx> <color.png> <out.png> 1024 front` (views `front`, `three_quarter`, `side`; no network, EEVEE with a Cycles fallback), or the cohort form `python3 -m tools.facescan_build preview --cohort <cohort.json> --dry-run` first, then without `--dry-run` |
+| Newsroom generation against the one DB | `DATABASE_URL="host=localhost dbname=madden_mu2026 user=postgres password=postgres" python3 -m newsroom.weekly_run --week N --dry-run`, then the same without `--dry-run` (a real publish is a write — one writer rule, §5) |
+| A scratch Postgres | `docker exec madden-db psql -U postgres -c 'CREATE DATABASE mu_scratch_<label>_test'`, then `DATABASE_URL="host=localhost dbname=mu_scratch_<label>_test user=postgres password=postgres"`; drop it with `docker exec madden-db psql -U postgres -c 'DROP DATABASE mu_scratch_<label>_test'` |
+| Docs, indexes, specs | `python3 -m tools.madden_failures --root /home/jrereyi/Project-Mu/data/pilot_runs`, `python3 -m tools.check_spec_layout` |
+
+`headshots/facescan` renders from **exported** meshes and painted textures: the export itself is a
+game job (`tools.facescan_build library`/`build` on the licensed box), the render is not.

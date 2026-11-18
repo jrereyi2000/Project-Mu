@@ -165,6 +165,20 @@ CLASSES: Sequence[Class] = (
         "no <window> window after <seconds>",
         (r"^no <window> window after",),
     ),
+    # --- the window is there but never reaches a menu ---------------------------------
+    # `--load-stall`'s cap on one unchanged pre-menu frame (M-1903/M-1905). Its three
+    # instances were EA's `EA Splash Screen` covering the game, not a Madden load, which
+    # `covered-window` now names first (561e503e).
+    Class(
+        "load-stall",
+        "the pre-menu frame has not changed for <seconds> (the load is not progressing)",
+        (r"^the pre-menu frame has not changed for ",),
+    ),
+    Class(
+        "covered-window",
+        "a foreign window covers the game: <window> covers <share>% of Madden's client area",
+        (r"^a foreign window covers the game",),
+    ),
     # --- the screen is not recognised -------------------------------------------------
     Class(
         "unrecognised-screen",
@@ -292,6 +306,13 @@ CLASSES: Sequence[Class] = (
         "Space on TITLE_SCREEN outside confirm_on",
         (r"^[Ss]pace on TITLE_SCREEN",),
     ),
+    # The same refusal on any other screen whose exits are all `dismiss` (ACCOUNT_ERROR):
+    # the guard is right, and `dismiss` is the action that passes it (561e503e).
+    Class(
+        "forbidden-space-other-screen",
+        "Space on <screen> outside confirm_on",
+        (r"^[Ss]pace on .* outside confirm_on",),
+    ),
     # Any label a screen's own allow-list refuses (HUB_ROSTER's CONTRACTS, ADJUST LINEUP, …): the
     # guard is right and the route is what was wrong (builder-44, M-1892's guide row).
     Class(
@@ -303,6 +324,13 @@ CLASSES: Sequence[Class] = (
         "refused-mmc-open",
         "MMCModManager.exe is already open",
         (r"^MMCModManager\.exe is already open",),
+    ),
+    # The launch preflight's EA check (builder-41's six checks): named in seconds instead of
+    # the 10-minute `no window after 600s` it used to cost (§3 cause 1).
+    Class(
+        "refused-ea-critical-offline",
+        "EA Desktop is running with no main window and its own log says criticalOffline",
+        (r"^EA Desktop is running with no main window",),
     ),
     Class(
         "refused-mmc-missing",

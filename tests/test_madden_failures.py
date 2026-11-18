@@ -463,6 +463,75 @@ def test_the_new_guide_rows_are_complete_and_the_pointer_rows_are_not_signatures
         assert "builder-39" in rows[key].get("fix", "") or "naming rule" in rows[key].get("status", ""), key
 
 
+# --- the 2026-11-17 late rows (builder-48): the launch/load and step-engine signatures --------
+LOAD_STALL = (
+    "the pre-menu frame has not changed for {seconds}s (UNKNOWN [MADDEN_LOAD_ART]): the load is "
+    "not progressing, so the launch was given up early instead of spending the rest of "
+    "--launch-timeout [MADDEN_LOAD_ART: the MADDEN/EA SPORTS load art with no prompt; it is a "
+    "load, not a menu — if it stays on screen the load hung]"
+)
+COVER = (
+    "a foreign window covers the game: EA Splash Screen (EALaunchHelper.exe) covers 100% of "
+    "Madden's client area, so this frame is that window's picture, not Madden's; the pilot "
+    "pressed nothing more"
+)
+EA_OFFLINE = (
+    "EA Desktop is running with no main window and its own log says criticalOffline "
+    "(/mnt/c/Users/jrere/AppData/Local/Electronic Arts/EA Desktop/Logs/EADesktop.log): it cannot "
+    "launch a game — restart EA Desktop and sign in, then launch again"
+)
+NEW_CLASSES = ("load-stall", "covered-window", "refused-ea-critical-offline",
+               "forbidden-space-other-screen")
+
+
+@pytest.fixture
+def late_tree(tmp_path):
+    """One run dir per signature this batch attributed, plus the refusal that stays specific."""
+    root = tmp_path / "late_runs"
+    root.mkdir()
+    write_run(root, "tier-t-unblock-launch",
+              failure("a", LOAD_STALL.format(seconds=120), job="launch", minutes=2.97),
+              record_name="stop.json")
+    write_run(root, "tier-t-unblock-launch3",
+              failure("b", LOAD_STALL.format(seconds=182), job="launch", minutes=4.01),
+              record_name="stop.json")
+    write_run(root, "2026-11-17_222958_launch",
+              failure("c", COVER, job="launch", minutes=0.85), record_name="stop.json")
+    write_run(root, "2026-11-17_222854_launch",
+              {"job": "launch", "status": "refused", "why": EA_OFFLINE, "minutes": 0.05})
+    write_run(root, "tier-t-unblock-dismiss",
+              failure("d", "Space on ACCOUNT_ERROR outside confirm_on", kind="Forbidden"),
+              record_name="stop.json")
+    write_run(root, "2026-11-10_013418_sim-season",
+              failure("e", "Space on TITLE_SCREEN outside confirm_on", kind="Forbidden"),
+              record_name="stop.json")
+    return root
+
+
+def test_the_late_signatures_are_classified_and_the_seconds_do_not_split_them(late_tree):
+    """A stall at 120 s and 182 s is one signature; the covering window is its own class."""
+    failures = {f.run_name: f for f in mf.scan(str(late_tree)).failures}
+    assert failures["tier-t-unblock-launch"].key == "load-stall"
+    assert failures["tier-t-unblock-launch3"].key == "load-stall"
+    assert failures["tier-t-unblock-launch"].signature == failures["tier-t-unblock-launch3"].signature
+    assert failures["2026-11-17_222958_launch"].key == "covered-window"
+    assert failures["2026-11-17_222854_launch"].key == "refused-ea-critical-offline"
+    assert failures["tier-t-unblock-dismiss"].key == "forbidden-space-other-screen"
+    # TITLE_SCREEN keeps its own, older class: the generic row is listed after it.
+    assert failures["2026-11-10_013418_sim-season"].key == "forbidden-space-title-screen"
+
+
+def test_the_late_rows_ship_with_their_classes_and_a_clean_check(late_tree):
+    """The real guide, not a fixture: the pair is what makes `--check` exit 0."""
+    assert mf.main(["--root", str(late_tree), "--check"]) == 0
+    rows = mf.parse_guide(str(GUIDE))
+    keys = {cls.key for cls in mf.CLASSES}
+    for key in NEW_CLASSES:
+        assert key in keys, f"{key} has no class"
+        assert key in rows, f"{key} has no guide row"
+        assert "561e503e" in rows[key]["fix"] or "1f0fcb33" in rows[key]["fix"], key
+
+
 # --- the shipped pair: the tool and the real guide cannot drift apart -------------------
 REPO = Path(__file__).resolve().parents[1]
 GUIDE = REPO / "docs" / "reference" / "MADDEN_FAILURES.md"

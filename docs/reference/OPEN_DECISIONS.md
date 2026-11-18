@@ -659,7 +659,7 @@ the real press path.
 (the `core` accessory resource named for a different head number).
 **Evidence.** `data/audit_reports/audit-cp/facescan-aa4b9c7/report.md`; `data/facescan/cohorts/buf_12/live_run_report.md`
 (board M-1838); `headshots/facescan/{match,base_heads,preview}.py`.
-**First step.** A builder implements (a)/(c)/(b) with tests red on the parent, and fixes the head-name prefix check.
+**First step.** None — landed in `9f9b2f81` (`builder-35`, 2026-11-17): (a)/(c)/(b) are applied in the files named under Evidence, with 15 tests red on the parent `187c2e21` (the `duplicate-face` head-name prefix check included).
 
 ---
 
