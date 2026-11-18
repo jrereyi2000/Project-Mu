@@ -138,15 +138,19 @@ def mu_group_of(position):
 
 # ------------------------------------------------------------------ pure extractors
 
-def coach_changes(tenures, season):
+def coach_changes(tenures, season, midseason_fires=()):
     """Head-coach changes around `season` from (team_id, coach_id, start_season, end_season|None) rows.
 
     The first coach of a season is the earliest-starting tenure covering it, the last the latest (the same
-    rule the real metric gets from the first and last game's coach). Returns
+    rule the real metric gets from the first and last game's coach). `midseason_fires` are the team ids the coach
+    hot seat fired in season under `phase = 'MIDSEASON'` (engines/coach_hot_seat.midseason_seat, JR's rule of
+    2026-11-17): his tenure closes at the season and his successor starts the next one, so there is no second
+    tenure inside the season to count — the hot-seat decision is the mid-season change. Returns
       between_seasons  teams whose last coach of `season` is not the first coach of `season + 1` — the hires
                        the season's Black Monday and hiring cycle made — plus teams whose coach's tenure ends
                        in `season` with no successor hired yet (an unfilled vacancy is still a change)
-      midseason        teams with two or more distinct head coaches inside `season`
+      midseason        teams with two or more distinct head coaches inside `season`, plus the teams fired
+                       mid-season by the coach hot seat
       teams            teams with a head coach in `season`
       vacancies        teams counted above whose successor had not been hired (a hiring cycle still running)
     """
@@ -171,8 +175,9 @@ def coach_changes(tenures, season):
         elif last_end == season:            # the coach left and no successor has been hired yet
             between += 1
             vacancies += 1
-    mid = sum(1 for first, last, _end in cur.values() if first != last)
-    return {"between_seasons": between, "midseason": mid, "teams": len(cur), "vacancies": vacancies}
+    mid = {t for t, (first, last, _end) in cur.items() if first != last}
+    mid |= {t for t in midseason_fires if t in cur}
+    return {"between_seasons": between, "midseason": len(mid), "teams": len(cur), "vacancies": vacancies}
 
 
 def trade_counts(rows, season, last_week=REGULAR_WEEKS):
@@ -474,25 +479,29 @@ def read_season_facts(cur, seasons):
 
 
 def read_hiring_cycle(cur, seasons):
-    """{season: {"hot_seat_rows", "hc_hires"}} — the evidence that a season's hiring cycle ran.
+    """{season: {"hot_seat_rows", "hc_hires", "midseason_fires"}} — the evidence that a season's hiring cycle ran.
 
-    `coach_hot_seat` holds one row per team once Black Monday has decided (fired true or false), so any rows
-    for a season prove the cycle ran; `staff_moves` HC HIRED rows are the hires it produced. A season with no
-    hot-seat rows (--no-offseason, or a walk that stopped before the offseason) cannot be scored.
+    `coach_hot_seat` holds a row per team once Black Monday has decided (fired true or false), so any rows
+    for a season prove the cycle ran; `staff_moves` HC HIRED rows are the hires it produced; `midseason_fires`
+    lists the teams a `phase = 'MIDSEASON'` row fired while the season was under way (JR's rule, 2026-11-17). A
+    season with no hot-seat rows (--no-offseason, or a walk that stopped before the offseason) cannot be scored.
     """
     seasons = sorted(set(seasons))
-    out = {s: {"hot_seat_rows": 0, "hc_hires": 0} for s in seasons}
+    out = {s: {"hot_seat_rows": 0, "hc_hires": 0, "midseason_fires": []} for s in seasons}
     if not seasons:
         return out
     if table_exists(cur, "coach_hot_seat"):
         for s, n in _fetch(cur, "SELECT season, count(*) FROM coach_hot_seat "
                                 "WHERE season = ANY(%s) GROUP BY 1", (seasons,)):
-            out.setdefault(s, {"hot_seat_rows": 0, "hc_hires": 0})["hot_seat_rows"] = int(n)
+            out.setdefault(s, {"hot_seat_rows": 0, "hc_hires": 0, "midseason_fires": []})["hot_seat_rows"] = int(n)
+        for s, t in _fetch(cur, "SELECT season, team_id FROM coach_hot_seat "
+                                "WHERE season = ANY(%s) AND phase = 'MIDSEASON' AND fired", (seasons,)):
+            out.setdefault(s, {"hot_seat_rows": 0, "hc_hires": 0, "midseason_fires": []})["midseason_fires"].append(t)
     if table_exists(cur, "staff_moves"):
         for s, n in _fetch(cur, "SELECT season, count(*) FROM staff_moves "
                                 "WHERE role = 'HC' AND action = 'HIRED' AND season = ANY(%s) GROUP BY 1",
                            (seasons,)):
-            out.setdefault(s, {"hot_seat_rows": 0, "hc_hires": 0})["hc_hires"] = int(n)
+            out.setdefault(s, {"hot_seat_rows": 0, "hc_hires": 0, "midseason_fires": []})["hc_hires"] = int(n)
     return out
 
 
@@ -793,7 +802,7 @@ def extract(cur, season, league_current_season=None):
 
     cc_by_season = {}
     for s in window:
-        entry = coach_changes(tenures, s)
+        entry = coach_changes(tenures, s, midseason_fires=(hiring.get(s) or {}).get("midseason_fires") or ())
         entry.update(hiring.get(s) or {})
         entry.update(facts.get(s) or {})
         cc_by_season[s] = entry
@@ -1031,8 +1040,8 @@ def compare_decisions(observed, targets):
         (b.get("lo"), b.get("hi")), (b.get("lo"), b.get("hi")),
         f"{b.get('lo')}–{b.get('hi')} each season and on the 3-season mean",
         missing_detail=missing_cc, note=vac_note))
-    # A3.midseason is report-only (JR, 2026-11-10): Mu fires at Black Monday / playoff exit, so 0 is expected
-    # until an in-season firing is added; it is shown but never gets a ✓ or ✗.
+    # A3.midseason stays report-only (JR, 2026-11-10) until he rules on the interim head coach and turns the gate
+    # on; the count now measures Mu's MIDSEASON phase (coach_hot_seat.midseason_seat, JR's rule of 2026-11-17).
     if no_season:
         gates.append(Gate("A3.midseason", "Teams with a mid-season HC change", "—",
                           f"{m.get('lo')}–{m.get('hi')} (report only)", REPORT_ONLY,
@@ -1041,8 +1050,8 @@ def compare_decisions(observed, targets):
         gates.append(Gate("A3.midseason", "Teams with a mid-season HC change",
                           _series_observed(mid_series, lambda v: f"{v:g}"),
                           f"{m.get('lo')}–{m.get('hi')} (report only)", REPORT_ONLY,
-                          "Mu fires at Black Monday / playoff exit, so 0 is expected unless an in-season "
-                          "firing is added"))
+                          "the coach hot seat's MIDSEASON phase (severe underperformance by a not newly hired "
+                          "coach) plus any second tenure inside the season; report-only until JR turns the gate on"))
 
     # A4 trades — gated only when the weekly league office actually ran, on three consecutive seasons
     tr = observed["trades"]

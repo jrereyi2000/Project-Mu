@@ -574,3 +574,25 @@ class TestCoachingPacketTrees(unittest.TestCase):
         with patch("engines.coaching_tree_facts.tree_context", lambda *a, **k: None):
             packet = svc.mu_coaching_packet(self._cursor(), 2030)
         self.assertIsNone(packet["head_coach_hires"][0]["coaching_tree"])
+
+    def test_a_midseason_firing_is_not_reported_as_a_playoff_exit(self):
+        # JR's third hot-seat phase (2026-11-17): the packet names how the opening was made.
+        import newsroom.offseason_service as svc
+        moves = [{"id": 1, "season": 2030, "team_id": 3, "role": "HC", "action": "HIRED", "person": "Ann Head",
+                  "slant": "OFFENSIVE", "source": "POACHED", "inputs": None, "from_team": "BBB", "from_role": "OC",
+                  "notes": None, "team": "AAA", "team_name": "A Team", "offensive_scheme": "West Coast",
+                  "defensive_scheme": "4-3"}]
+        results = [[], [{"team_id": 3, "coach_name": "Old Coach", "phase": "MIDSEASON"}], moves, []]
+
+        class Cur:
+            connection = None
+
+            def execute(self, *a):
+                self.rows = results.pop(0) if results else []
+
+            def fetchall(self):
+                return self.rows
+
+        with patch("engines.coaching_tree_facts.tree_context", lambda *a, **k: None):
+            packet = svc.mu_coaching_packet(Cur(), 2030)
+        self.assertEqual(packet["head_coach_hires"][0]["outgoing_coach"]["fired"], "mid-season")

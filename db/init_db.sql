@@ -2060,7 +2060,7 @@ CREATE TABLE IF NOT EXISTS coach_hot_seat (
     fired BOOLEAN NOT NULL DEFAULT false,
     inputs JSONB NOT NULL,
     decided_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    phase VARCHAR(12) NOT NULL DEFAULT 'BLACK_MONDAY' CHECK (phase IN ('BLACK_MONDAY', 'PLAYOFF_EXIT')),
+    phase VARCHAR(12) NOT NULL DEFAULT 'BLACK_MONDAY' CHECK (phase IN ('BLACK_MONDAY', 'MIDSEASON', 'PLAYOFF_EXIT')),
     PRIMARY KEY (season, team_id)
 );
 
@@ -4393,5 +4393,6 @@ INSERT INTO schema_migrations (version, filename, checksum, source) VALUES
     ('2027_02_29_stats_counter_season_games', '2027_02_29_stats_counter_season_games.sql', 'ff13b1669af51461b5017d24a967b1c890aca5f389bb328f6686e9b904193151', 'init_db.sql'),
     ('2027_02_30_fact_gate', '2027_02_30_fact_gate.sql', 'aad7cc6d2b9a4f676ec556a8881c1cf3341aff3a9bc81694345c5986b4123b58', 'init_db.sql'),
     ('2027_02_31_p5_shadow_observability', '2027_02_31_p5_shadow_observability.sql', '2f42ea74b043e4fda0f1faf0d9db0ac8258e360028cab29c38d3b0082b6e602c', 'init_db.sql'),
-    ('2027_03_01_tuning_ledger', '2027_03_01_tuning_ledger.sql', '333760e0164b0f3a40c33b10d97cc3b5412a041714b2221f0ed71450b5171d3e', 'init_db.sql')
+    ('2027_03_01_tuning_ledger', '2027_03_01_tuning_ledger.sql', '333760e0164b0f3a40c33b10d97cc3b5412a041714b2221f0ed71450b5171d3e', 'init_db.sql'),
+    ('2027_03_02_coach_hot_seat_midseason', '2027_03_02_coach_hot_seat_midseason.sql', '7adf2fc4ddb8d41ca3df3594d6b7edfa397898d4d3742952916336c96efb1274', 'init_db.sql')
 ON CONFLICT (version) DO NOTHING;

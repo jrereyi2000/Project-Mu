@@ -122,6 +122,18 @@ def test_coach_changes_matches_the_p2g_shape():
     assert out["vacancies"] == 0
 
 
+def test_coach_changes_counts_a_hot_seat_midseason_firing():
+    # JR's rule (2026-11-17): the MIDSEASON phase closes the fired coach's tenure at 2026 and the successor starts
+    # 2027, so there is no second tenure inside 2026 -- the register's own coach_hot_seat row is the change.
+    tenures = [(1, 10, 2020, 2026), (1, 11, 2027, None),
+               (2, 20, 2020, 2026)]                    # fired mid-season, no successor yet (a vacancy too)
+    out = C.coach_changes(tenures, 2026, midseason_fires=[1, 2])
+    assert out["midseason"] == 2
+    assert out["teams"] == 2
+    # A team the hot seat did not fire, and a fire with no tenure row, contribute nothing.
+    assert C.coach_changes(tenures, 2026, midseason_fires=[7])["midseason"] == 0
+
+
 def test_an_unfilled_vacancy_is_still_a_change():
     # F8: the coach's tenure ends in 2026 and the walk stopped before a successor was hired
     out = C.coach_changes([(1, 10, 2020, 2026)], 2026)

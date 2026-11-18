@@ -634,9 +634,11 @@ def step_gm_hot_seat(season):
 
 
 def step_coach_hot_seat(season):
-    """engines/coaching_carousel.py (Step 7d): whatever of the coaching carousel is ready, once each: Black Monday
-    head-coach firings (the Week 18 run, before the Week 19 articles), a playoff team's coach once it is out, the
-    coordinator review of every team whose coach kept his job, and the hiring cycle once the Super Bowl is complete.
+    """engines/coaching_carousel.py (Step 7d): whatever of the coaching carousel is ready, once each: a mid-season
+    firing under JR's rule while the regular season is under way (severe under-performance by a not newly hired
+    coach, coach_hot_seat.midseason_seat, phase MIDSEASON), Black Monday head-coach firings (the Week 18 run, before
+    the Week 19 articles), a playoff team's coach once it is out, the coordinator review of every team whose coach
+    kept his job, and the hiring cycle once the Super Bowl is complete.
     Runs for league_state's season and the one before it (the league may already have rolled over), only seasons
     coaching_carousel.owns (from FIRST_SEASON 2026 on, never madden_2036's manifest-staffed 2035). Mu writes the
     staff itself (COACH_SAVE_WRITES_PLAN §2.6): one notice lists the coaches the next staff write will release,

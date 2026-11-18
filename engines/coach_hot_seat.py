@@ -5,13 +5,17 @@ Run through engines/coaching_carousel.run (the weekly run's Step 7d) or by hand:
 
   python3 -m engines.coach_hot_seat [--season S] [--dry-run]
 
-Two phases, each decided once per team:
+Three phases, each decided once per team:
+- MIDSEASON: while the regular season is under way, a coach who is not newly hired and whose team is in a severe slide
+  (0-8 / 1-7 / 2-6 at the evidence bar, score above the end-of-season line) is fired (midseason_seat); JR's rule of
+  2026-11-17, at most MIDSEASON_MAX_FIRES a season — the A3 0-3 mid-season band.
 - BLACK_MONDAY: when every regular-season game is complete and the Wild Card matchups are loaded (the Week 18 run),
   the teams that missed the playoffs (hot_seat), so the Week 19 articles already see the firings.
 - PLAYOFF_EXIT: each playoff team once it is eliminated or wins the Super Bowl (the playoff and postgame runs): a
   contender that went out early, again, can lose its coach (contender_seat).
 A fired coach's tenure closes at the season just finished; the hiring cycle (engines/coaching_carousel.py) names his
-replacement after the Super Bowl. hot_seat() and contender_seat() are pure; a second run changes nothing.
+replacement after the Super Bowl, for a mid-season firing exactly as for a Black Monday one. hot_seat(),
+midseason_seat() and contender_seat() are pure; a second run changes nothing.
 
 Owner patience (switchboard `owner_patience`, engines/owner_policy.patience; OWNERS_SCOUTS_VOTERS_PLAN §2.3, U5): a
 row may carry `owner` {hot_seat_line_scale, min_tenure_delta}; its line is HOT_SEAT_LINE x the scale and its minimum
@@ -40,6 +44,12 @@ MAX_EXIT_FIRES = 2                 # playoff coaches are fired far less often
 EXIT_MIN_TENURE = 3                # a playoff coach gets at least three seasons
 CONTENDER_EXPECTED_WINS = 10.0     # a contender: this many expected wins or CONTENDER_WINS wins
 CONTENDER_WINS = 12
+MIDSEASON_MIN_GAMES = 8            # JR's mid-season rule: no decision before this many games played
+MIDSEASON_SEVERE_WINS = 2          # severe: at most this many wins ...
+MIDSEASON_SEVERE_LOSSES = 6        # ... with at least this many losses (an 0-8, 1-7 or 2-6 start)
+MIDSEASON_SEVERE_MARGIN = 0.5      # the severe bar sits this far above the owner's (Black Monday) line
+MIDSEASON_MAX_FIRES = 3            # at most this many mid-season firings a season (the A3 target's 0-3)
+REGULAR_WEEKS = 18                 # a completed week below this is still the regular season (weeks 1-18)
 
 
 def _history(r, season):
@@ -62,6 +72,38 @@ def _owner_terms(r, min_tenure):
     return line, max(1, min_tenure + int(own.get("min_tenure_delta", 0))), dict(own)
 
 
+def _seat_terms(r, season):
+    """The Black Monday score's parts for one row: (wins, losses, expected_wins, tenure, losing run, seasons
+    without a playoff trip, terms). hot_seat and midseason_seat share it, so the severe mid-season bar is measured
+    on exactly the same score as the end-of-season decision."""
+    wins, losses = r.get("wins") or 0, r.get("losses") or 0
+    exp = r.get("expected_wins")
+    start = r.get("start_season") or season
+    tenure = season - start + 1
+    hist = _history(r, season)
+    run = 1 if wins < losses else 0
+    while run and hist.get(season - run, {}).get("wins") is not None \
+            and hist[season - run]["wins"] < hist[season - run]["losses"]:
+        run += 1
+    dry = 0                                            # seasons under him since his last playoff trip, this one too
+    while season - dry >= start and not (dry and hist.get(season - dry, {}).get("playoffs")):
+        if dry and season - dry not in hist:
+            break
+        dry += 1
+    last = hist.get(season - 1, {})
+    terms = {"record": round(0.2 * (PAR_WINS - wins), 3),
+             "shortfall": round(min(1.0, max(-0.5, (exp - wins) / 3)), 3) if exp is not None else 0.0,
+             "losing_run": 0.6 if run >= 3 else 0.3 if run == 2 else 0.0,
+             "drought": round(min(0.5, 0.1 * (dry - 2)), 3) if dry > 2 else 0.0,
+             "playoffs_before": -0.4 if tenure >= 2 and last.get("playoffs") else 0.0,
+             "deep_run": -0.3 if any(hist.get(s, {}).get("result") in DEEP_RUN
+                                     for s in (season - 1, season - 2)) else 0.0,
+             "second_season": -0.3 if tenure == 2 else 0.0,
+             "super_bowl": -1.0 if (r.get("super_bowl_win") is not None
+                                    and season - r["super_bowl_win"] < SUPER_BOWL_YEARS) else 0.0}
+    return wins, losses, exp, tenure, run, dry, terms
+
+
 def hot_seat(rows, season, max_fires=MAX_FIRES, min_fires=MIN_FIRES):
     """Pure. rows: [{team_id, abbr, coach_id, coach_name, start_season, wins, losses, expected_wins, made_playoffs,
     history ([{season, wins, losses, playoffs, result}] of his earlier seasons with the team; or wins_before,
@@ -79,32 +121,8 @@ def hot_seat(rows, season, max_fires=MAX_FIRES, min_fires=MIN_FIRES):
     first, at most max_fires. Returns {team_id: {coach_id, score, fire, inputs}}."""
     out = {}
     for r in rows:
-        wins, losses = r.get("wins") or 0, r.get("losses") or 0
-        exp = r.get("expected_wins")
-        start = r.get("start_season") or season
-        tenure = season - start + 1
-        hist = _history(r, season)
-        run = 1 if wins < losses else 0
-        while run and hist.get(season - run, {}).get("wins") is not None \
-                and hist[season - run]["wins"] < hist[season - run]["losses"]:
-            run += 1
-        dry = 0                                        # seasons under him since his last playoff trip, this one too
-        while season - dry >= start and not (dry and hist.get(season - dry, {}).get("playoffs")):
-            if dry and season - dry not in hist:
-                break
-            dry += 1
-        last = hist.get(season - 1, {})
+        wins, losses, exp, tenure, run, dry, terms = _seat_terms(r, season)
         line, min_tenure, own = _owner_terms(r, MIN_TENURE)
-        terms = {"record": round(0.2 * (PAR_WINS - wins), 3),
-                 "shortfall": round(min(1.0, max(-0.5, (exp - wins) / 3)), 3) if exp is not None else 0.0,
-                 "losing_run": 0.6 if run >= 3 else 0.3 if run == 2 else 0.0,
-                 "drought": round(min(0.5, 0.1 * (dry - 2)), 3) if dry > 2 else 0.0,
-                 "playoffs_before": -0.4 if tenure >= 2 and last.get("playoffs") else 0.0,
-                 "deep_run": -0.3 if any(hist.get(s, {}).get("result") in DEEP_RUN
-                                         for s in (season - 1, season - 2)) else 0.0,
-                 "second_season": -0.3 if tenure == 2 else 0.0,
-                 "super_bowl": -1.0 if (r.get("super_bowl_win") is not None
-                                        and season - r["super_bowl_win"] < SUPER_BOWL_YEARS) else 0.0}
         score = round(sum(terms.values()), 3)
         p = min(0.95, max(0.0, 0.4 + 0.4 * (score - line)))
         draw = random.Random(f"coachseat:{season}:{r['abbr']}").random()
@@ -137,6 +155,63 @@ def hot_seat(rows, season, max_fires=MAX_FIRES, min_fires=MIN_FIRES):
         out[t]["fire"] = False
         out[t]["inputs"]["capped"] = True
     return out
+
+
+def midseason_seat(rows, season, max_fires=MIDSEASON_MAX_FIRES):
+    """Pure. JR's rule (2026-11-17): a head coach may be fired mid-season only for severe underperformance, and
+    only if he is not newly hired. rows: hot_seat's fields for `season` while its regular season is under way, plus
+    `fired` (he was already fired in any phase this season). The conditions:
+    - not newly hired: tenure >= MIN_TENURE seasons (an owner's `min_tenure_delta` still applies), so his first
+      season with the team is exempt;
+    - enough evidence: at least MIDSEASON_MIN_GAMES games played;
+    - severe: wins <= MIDSEASON_SEVERE_WINS with at least MIDSEASON_SEVERE_LOSSES losses (an 0-8, 1-7 or 2-6
+      start) and the Black Monday score (hot_seat's own terms, shared through _seat_terms) at or above the owner's
+      line + MIDSEASON_SEVERE_MARGIN -- a bar above the end-of-season line, not the same one;
+    - a coach already fired in any phase is not decided twice, and JR's teams are never fired.
+    There is no seeded draw: the facts fire him. The worst scores first, at most max_fires a season. Returns
+    {team_id: {coach_id, score, fire, inputs}} in hot_seat's shape (there is no draw, so inputs.p and
+    inputs.draw are None; inputs.games, inputs.severe and inputs.line carry the mid-season evidence)."""
+    out = {}
+    for r in rows:
+        wins, losses, exp, tenure, run, dry, terms = _seat_terms(r, season)
+        games = wins + losses
+        line, min_tenure, own = _owner_terms(r, MIN_TENURE)
+        severe_line = round(line + MIDSEASON_SEVERE_MARGIN, 3)
+        score = round(sum(terms.values()), 3)
+        severe = (wins <= MIDSEASON_SEVERE_WINS and losses >= MIDSEASON_SEVERE_LOSSES)
+        why_not = ("already fired" if r.get("fired") else
+                   "JR's team" if r.get("user_controlled") else
+                   f"tenure under {min_tenure} seasons" if tenure < min_tenure else
+                   f"{games} games played" if games < MIDSEASON_MIN_GAMES else
+                   f"{wins}-{losses}, not severe" if not severe else
+                   "below the severe line" if score < severe_line else None)
+        out[r["team_id"]] = {"coach_id": r["coach_id"], "score": score, "fire": why_not is None,
+                             "inputs": {"coach": r.get("coach_name"), "wins": wins, "losses": losses,
+                                        "expected_wins": exp, "tenure": tenure, "terms": terms,
+                                        "losing_run": run, "seasons_without_playoffs": dry,
+                                        "made_playoffs": bool(r.get("made_playoffs")), "games": games,
+                                        "severe": severe, "line": severe_line, "p": None, "draw": None,
+                                        "safe": why_not}}
+        if own is not None:
+            out[r["team_id"]]["inputs"]["owner"] = dict(own, line=line, min_tenure=min_tenure)
+    fired = sorted((t for t, v in out.items() if v["fire"]), key=lambda t: (-out[t]["score"], t))
+    for t in fired[max(0, max_fires):]:
+        out[t]["fire"] = False
+        out[t]["inputs"]["capped"] = True
+    return out
+
+
+def midseason_ready(cur, season):
+    """True while `season`'s regular season is under way: the latest completed regular-season week is at least
+    MIDSEASON_MIN_GAMES and before the last one (REGULAR_WEEKS), and no playoff game is complete."""
+    cur.execute("""SELECT max(week) FILTER (WHERE game_type = 'REGULAR_SEASON' AND status = 'COMPLETED'),
+                          count(*) FILTER (WHERE game_type <> 'REGULAR_SEASON' AND status = 'COMPLETED')
+                   FROM games WHERE season = %s""", (season,))
+    row = cur.fetchone()
+    if not row:
+        return False
+    week, playoffs = row
+    return bool(week) and MIDSEASON_MIN_GAMES <= week < REGULAR_WEEKS and not playoffs
 
 
 def contender_seat(rows, season, max_fires=MAX_EXIT_FIRES):
@@ -400,10 +475,11 @@ def _decide(rows, decide, mode, terms, rep, phase):
 
 
 def run(cur, season, log=print):
-    """Decide what is ready of `season`'s hot seat inside the caller's transaction: Black Monday once, then each
-    playoff team once it is out. Returns {season, status, fired: [{team, coach, score, phase}] (new this run),
-    decided: [team ids decided this run]}; status 'not ready' before Black Monday. With owner_patience not off
-    the report also carries owner_mode (and owner_shadow in shadow)."""
+    """Decide what is ready of `season`'s hot seat inside the caller's transaction: the mid-season phase while the
+    regular season is under way (every week from MIDSEASON_MIN_GAMES games; only firings are written, each once), then
+    Black Monday once, then each playoff team once it is out. Returns {season, status, fired: [{team, coach, score,
+    phase}] (new this run), decided: [team ids decided this run]}; status 'not ready' before Black Monday. With
+    owner_patience not off the report also carries owner_mode (and owner_shadow in shadow)."""
     from engines import owner_context as oc
     rep = {"season": season, "fired": [], "decided": []}
     mode = oc.feature_mode(cur, "owner_patience")
@@ -415,13 +491,34 @@ def run(cur, season, log=print):
         rep["owner_mode"] = mode
         if mode == "shadow":
             rep["owner_shadow"] = []
+    # A coach fired in any phase is never decided again (weekly_capture runs this step every week).
+    cur.execute("SELECT team_id FROM coach_hot_seat WHERE season = %s AND fired", (season,))
+    fired_teams = {r[0] for r in cur.fetchall()}
+    if midseason_ready(cur, season):
+        # JR's rule (2026-11-17): severe underperformance only, not a newly hired coach, at most
+        # MIDSEASON_MAX_FIRES a season (inside MAX_SEASON_FIRES). Only a firing is written: a non-fired hot-seat row
+        # is the trigger the coordinator review (review_coordinators) and ready_to_hire key on, so a receipt per
+        # evaluated team here would start coordinator reviews in week 9.
+        left = min(MIDSEASON_MAX_FIRES, MAX_SEASON_FIRES - len(fired_teams))
+        if left > 0:
+            rows = read_rows(cur, season)
+            for r in rows:
+                r["fired"] = r["team_id"] in fired_teams
+            decisions = _decide(rows, lambda rs: midseason_seat(rs, season, left), mode, terms, rep, "MIDSEASON")
+            fires = {t: h for t, h in decisions.items() if h["fire"]}
+            if fires:
+                _store(cur, season, "MIDSEASON", rows, fires, rep, log)
+                fired_teams |= set(fires)
     if not decided(cur, season):
         if not ready(cur, season):
             rep["status"] = "not ready"
             return rep
-        rows = [r for r in read_rows(cur, season) if not r["made_playoffs"]]
+        rows = [r for r in read_rows(cur, season)
+                if not r["made_playoffs"] and r["team_id"] not in fired_teams]
         _store(cur, season, "BLACK_MONDAY", rows,
-               _decide(rows, lambda rs: hot_seat(rs, season), mode, terms, rep, "BLACK_MONDAY"), rep, log)
+               _decide(rows, lambda rs: hot_seat(rs, season, max_fires=max(0, MAX_FIRES - len(fired_teams))),
+                       mode, terms, rep, "BLACK_MONDAY"), rep, log)
+
     cur.execute("SELECT team_id FROM coach_hot_seat WHERE season = %s", (season,))
     done = {r[0] for r in cur.fetchall()}
     res = playoff_results(cur, season)

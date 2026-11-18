@@ -163,10 +163,16 @@ Populations as described in §0.2. Careers end 2015–2024.
 
 Derived from `home_coach`/`away_coach` on every regular-season game, so it is exact rather than reported.
 
-- **Mu source:** `coach_tenures` (`start_season`/`end_season`) and `coaching_carousel` firings.
+- **Mu source:** `coach_tenures` (`start_season`/`end_season`) and `coaching_carousel` firings; the mid-season
+  count also reads `coach_hot_seat` (`phase = 'MIDSEASON'`, `fired`).
 - **Primary suspect:** `engines/coach_hot_seat.py` thresholds; `owner_patience` config once shadowing.
-- **Mid-season changes are report-only, not a gate (JR, 2026-11-10).** Mu doesn't fire head coaches mid-season
-  yet; that is a follow-up. The between-seasons count stays a gate.
+- **Mid-season changes are measured, and the gate stays off for now (JR, 2026-11-10).** Mu fires head coaches
+  mid-season under JR's rule of 2026-11-17 (`midseason_seat`, phase `MIDSEASON`): severe underperformance only
+  (0-8 / 1-7 / 2-6 at the 8-game evidence bar, score at or above the Black Monday line + 0.5), never a coach in his
+  first `MIN_TENURE` seasons, at most 3 a season. The report counts those firings (a mid-season firing closes the
+  tenure at the season and the successor starts the next, so it cannot be seen as a second tenure), so the 0-3 band
+  is now measurable; the verdict stays report-only until JR rules on an interim head coach and turns the gate on.
+  The between-seasons count stays a gate.
 
 ### A4. Trades
 

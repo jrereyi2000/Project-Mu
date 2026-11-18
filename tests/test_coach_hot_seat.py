@@ -6,8 +6,10 @@ Run: python3 -m unittest tests.test_coach_hot_seat
 """
 import random
 import unittest
+from unittest import mock
 
-from engines.coach_hot_seat import MAX_EXIT_FIRES, MAX_FIRES, MIN_FIRES, contender_seat, hot_seat
+from engines.coach_hot_seat import (MIDSEASON_MAX_FIRES, REGULAR_WEEKS, MAX_EXIT_FIRES, MAX_FIRES, MIN_FIRES,
+                                    contender_seat, hot_seat, midseason_ready, midseason_seat)
 from engines.coaching_carousel import (APPEAL_WEIGHTS, FIRST_SEASON, coordinator_candidacy, coordinator_seat,
                                       opening_appeal, owns, percentiles, pick)
 from newsroom.offseason_service import hot_seat_warnings
@@ -325,3 +327,178 @@ class SettleFullControlTests(unittest.TestCase):
         # zeroed is in no payroll, so the buyout carries 2036-2037: two seasons. Not the stored three.
         self.assertEqual(buyout, 20_000_000)
         self.assertEqual((total, fired, years), (buyout, SEASON, 2))
+
+
+class MidseasonTests(unittest.TestCase):
+    """JR's rule (2026-11-17): a head coach may be fired mid-season only for severe underperformance, and only if he
+    is not newly hired. `midseason_seat` is pure, in hot_seat's shape, and files phase MIDSEASON. A team's games
+    played are wins + losses (Madden's regular-season record), so the evidence bar is the point of each record below:
+    the brief's 0-6 case is only six games and is proven not-fired on the bar, and the tenure boundary is proven at
+    0-8, the first winless record that clears MIDSEASON_MIN_GAMES."""
+
+    def row(self, team_id=1, wins=0, losses=8, **kw):
+        r = coach(team_id, wins, 8.0)
+        r.update({"start_season": SEASON - 2, "losses": losses})   # coach() sets losses = 17 - wins
+        r.update(kw)
+        return r
+
+    def test_a_severe_start_in_his_first_season_never_fires(self):
+        h = midseason_seat([self.row(start_season=SEASON)], SEASON)[1]
+        self.assertFalse(h["fire"])
+        self.assertEqual(h["inputs"]["safe"], "tenure under 2 seasons")
+        self.assertEqual(h["inputs"]["wins"], 0)
+
+    def test_a_severe_start_in_his_third_season_fires(self):
+        h = midseason_seat([self.row()], SEASON)[1]
+        self.assertEqual(h["inputs"]["tenure"], 3)
+        self.assertTrue(h["fire"])
+        self.assertIsNone(h["inputs"]["safe"])
+        self.assertEqual((h["inputs"]["games"], h["inputs"]["severe"]), (8, True))
+        # 0-6 is six games: the evidence bar, checked before the tenure rule, holds him for now.
+        early = midseason_seat([self.row(wins=0, losses=6)], SEASON)[1]
+        self.assertFalse(early["fire"])
+        self.assertEqual(early["inputs"]["safe"], "6 games played")
+
+    def test_the_severe_record_and_the_severe_score(self):
+        h = midseason_seat([self.row(wins=2, losses=6)], SEASON)[1]
+        self.assertTrue(h["fire"])                                   # 2-6 at the evidence bar: score 2.3
+        self.assertEqual(h["score"], 2.3)
+        # The severe bar is the Black Monday line + MIDSEASON_SEVERE_MARGIN, so a 2-6 team with a low expected
+        # record is held.
+        low = midseason_seat([self.row(wins=2, losses=6, expected_wins=1.0)], SEASON)[1]
+        self.assertFalse(low["fire"])
+        self.assertEqual(low["inputs"]["safe"], "below the severe line")
+        # 4-6 is not severe, and 2-5 has only seven games.
+        self.assertEqual(midseason_seat([self.row(wins=4, losses=6)], SEASON)[1]["inputs"]["safe"],
+                         "4-6, not severe")
+        self.assertEqual(midseason_seat([self.row(wins=2, losses=5)], SEASON)[1]["inputs"]["safe"],
+                         "7 games played")
+
+    def test_the_league_cap_is_three_worst_first(self):
+        rows = [self.row(team_id=1, wins=0, losses=8),                       # 2.7
+                self.row(team_id=2, wins=1, losses=7),                       # 2.5
+                self.row(team_id=3, wins=2, losses=6),                       # 2.3
+                self.row(team_id=4, wins=0, losses=8, super_bowl_win=SEASON - 2)]   # 2.7 - 1.0 = 1.7
+        out = midseason_seat(rows, SEASON)
+        self.assertEqual(sum(1 for h in out.values() if h["fire"]), MIDSEASON_MAX_FIRES)
+        self.assertEqual(sorted(t for t, h in out.items() if h["fire"]), [1, 2, 3])
+        self.assertTrue(out[4]["inputs"].get("capped"))                       # the worst score is capped
+        self.assertFalse(any(h["fire"] for h in midseason_seat(rows, SEASON, max_fires=0).values()))
+
+    def test_jr_then_already_fired_then_idempotent(self):
+        jr = midseason_seat([self.row(user_controlled=True)], SEASON)[1]
+        self.assertFalse(jr["fire"])
+        self.assertEqual(jr["inputs"]["safe"], "JR's team")
+        done = midseason_seat([self.row(fired=True)], SEASON)[1]
+        self.assertFalse(done["fire"])
+        self.assertEqual(done["inputs"]["safe"], "already fired")
+        rows = [self.row(team_id=t, wins=0, losses=8) for t in (1, 2)]
+        self.assertEqual(midseason_seat(rows, SEASON), midseason_seat(rows, SEASON))
+
+    def test_the_owners_tenure_delta_still_applies(self):
+        own = {"min_tenure_delta": 1}
+        second = midseason_seat([self.row(start_season=SEASON - 1, owner=own)], SEASON)[1]
+        self.assertFalse(second["fire"])                                      # tenure 2 < 2 + 1
+        self.assertEqual(second["inputs"]["safe"], "tenure under 3 seasons")
+        third = midseason_seat([self.row(start_season=SEASON - 2, owner=own)], SEASON)[1]
+        self.assertTrue(third["fire"])
+        self.assertEqual(third["inputs"]["owner"]["min_tenure"], 3)
+
+    def test_the_black_monday_phases_are_untouched(self):
+        # The shared score helper must not drift: hot_seat's own terms and score are what they were.
+        hist = [{"season": SEASON - 2, "wins": 6, "losses": 11, "playoffs": False, "result": "MISSED"},
+                {"season": SEASON - 1, "wins": 5, "losses": 12, "playoffs": False, "result": "MISSED"}]
+        h = hot_seat([coach(1, 4, 8.0, history=hist)], SEASON, min_fires=0)[1]
+        self.assertEqual(h["score"], 2.6)
+        self.assertEqual(h["inputs"]["terms"]["record"], 0.9)
+
+
+class MidseasonWireTests(unittest.TestCase):
+    """The weekly step's third phase (coach_hot_seat.run, called by weekly_capture.step_coach_hot_seat every week):
+    only a firing is written, once, and the two existing phases never decide that coach again."""
+
+    def row(self, team_id=1, wins=0, losses=8, **kw):
+        r = coach(team_id, wins, 8.0, start_season=SEASON - 2, **kw)
+        r["losses"] = losses
+        return r
+
+    class Cur:
+        def __init__(self, fired=(), done=()):
+            self.fired, self.done, self._rows, self._row = list(fired), list(done), [], None
+
+        def execute(self, q, a=None):
+            s = " ".join(str(q).split())
+            if s.startswith("SELECT team_id FROM coach_hot_seat WHERE season = %s AND fired"):
+                self._rows = [(t,) for t in self.fired]
+            elif s.startswith("SELECT team_id FROM coach_hot_seat WHERE season = %s"):
+                self._rows = [(t,) for t in self.done]
+            else:
+                self._rows, self._row = [], (0,)
+
+        def fetchall(self):
+            return self._rows
+
+        def fetchone(self):
+            return self._row
+
+    def run_with(self, cur, rows, *, mid=True, black_decided=False, ready=False, store):
+        from engines import coach_hot_seat as chs
+        from engines import owner_context as oc
+        with mock.patch.object(oc, "feature_mode", return_value="off"), \
+                mock.patch.object(chs, "midseason_ready", return_value=mid), \
+                mock.patch.object(chs, "read_rows", return_value=[dict(r) for r in rows]), \
+                mock.patch.object(chs, "decided", return_value=black_decided), \
+                mock.patch.object(chs, "ready", return_value=ready), \
+                mock.patch.object(chs, "_store", side_effect=store) as st, \
+                mock.patch.object(chs, "playoff_results", return_value={}):
+            rep = chs.run(cur, SEASON, log=lambda *a: None)
+        return rep, st
+
+    def test_only_a_firing_is_filed_as_a_midseason_row(self):
+        stored = []
+
+        def store(cur, season, phase, rows, decisions, rep, log):
+            stored.append((phase, sorted(decisions)))
+
+        cur = self.Cur()
+        rep, st = self.run_with(cur, [self.row(1, 0, 8), self.row(2, 4, 4)], store=store)
+        self.assertEqual(stored, [("MIDSEASON", [1])])            # 2-4 is not severe, so no receipt row for him
+        self.assertEqual(rep["status"], "not ready")              # Black Monday waits for the Wild Card games
+
+    def test_black_monday_never_decides_a_midseason_firing_again(self):
+        seen = {}
+
+        def store(cur, season, phase, rows, decisions, rep, log):
+            seen.setdefault(phase, []).append(sorted(decisions))
+
+        def fake_hot_seat(rs, season, **kw):
+            seen["rows"] = sorted(r["team_id"] for r in rs)
+            return {}
+
+        from engines import coach_hot_seat as chs
+        cur = self.Cur(fired=(1,), done=(1,))
+        with mock.patch.object(chs, "hot_seat", fake_hot_seat):
+            rep, st = self.run_with(cur, [self.row(1, 0, 8), self.row(2, 6, 11)], store=store,
+                                    black_decided=False, ready=True)
+        self.assertEqual(seen["rows"], [2])                       # team 1 was fired mid-season: not read again
+        self.assertNotIn("MIDSEASON", seen)                       # and the second run files nothing
+        self.assertEqual(seen["BLACK_MONDAY"], [[]])
+
+    def test_midseason_ready_is_the_regular_season_only(self):
+        from engines.coach_hot_seat import midseason_ready
+
+        class Week:
+            def __init__(self, week, playoffs=0):
+                self.row = (week, playoffs)
+
+            def execute(self, q, a=None):
+                pass
+
+            def fetchone(self):
+                return self.row
+
+        self.assertTrue(midseason_ready(Week(9), SEASON))
+        self.assertFalse(midseason_ready(Week(7), SEASON))         # before the evidence bar
+        self.assertFalse(midseason_ready(Week(REGULAR_WEEKS), SEASON))   # the Week 18 run is Black Monday's
+        self.assertFalse(midseason_ready(Week(9, playoffs=1), SEASON))   # the playoffs have started
+        self.assertFalse(midseason_ready(Week(None), SEASON))

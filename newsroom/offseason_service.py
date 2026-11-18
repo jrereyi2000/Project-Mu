@@ -343,6 +343,7 @@ def mu_coaching_packet(cur, season: int) -> Dict[str, Any]:
             "team": m["team"], "team_name": m["team_name"],
             "outgoing_coach": {"coach_name": out["coach_name"] if out else None,
                                "fired": "on Black Monday" if out and out["phase"] == "BLACK_MONDAY" else
+                                        "mid-season" if out and out["phase"] == "MIDSEASON" else
                                         "after his team's playoff exit" if out else None,
                                "final_season_record": rec.get("regular_season"),
                                "final_playoff_record": rec.get("playoffs")},
