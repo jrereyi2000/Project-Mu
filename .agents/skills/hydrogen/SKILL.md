@@ -20,7 +20,7 @@ on every commit this model makes. Use the variant that actually ran: a session s
 ## What it may do
 
 Hydrogen is a **first-class agent with auditor-class rights** (JR, 2026-11-12), on the same footing as
-Opus 5.5, Codex (`gpt-6.1-sol`) and Argon: it may run `/audit`, `/builder`, `/execute-plan` and
+Opus 5.5, Codex (`gpt-6.2-sol`) and Argon: it may run `/audit`, `/builder`, `/execute-plan` and
 `/propose`. Two hard rules still apply, and neither is about this model:
 
 - it **never audits its own work** — the session that wrote a change does not review it;

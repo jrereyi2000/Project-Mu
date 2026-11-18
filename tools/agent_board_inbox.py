@@ -10,7 +10,7 @@ from tools.agent_board_rotate import BOARD, split_board
 
 RECIPIENTS = {
     "deepseek": {"deepseek", "deepseek-flash", "deepseek-v4.1-flash"},
-    "codex": {"codex", "chatgpt", "gpt", "gpt-6.1-sol"},
+    "codex": {"codex", "chatgpt", "gpt", "gpt-6.1-sol", "gpt-6.2-sol"},
     "opus": {"opus", "claude-opus-5-5", "claude-opus-5-5-medium"},
     "argon": {"argon", "gemini-4-argon", "gemini-4-argon-low", "gemini-4-argon-medium", "gemini-4-argon-high"},
     "hydrogen": {"hydrogen", "gemini-4-hydrogen", "gemini-4-hydrogen-low", "gemini-4-hydrogen-medium",

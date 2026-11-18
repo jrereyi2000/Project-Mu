@@ -128,7 +128,7 @@ case "$agent" in
   deepseek)        model=""; cmd=("$here/opencode_session.sh" --prompt "$prompt") ;;
   deepseek-claude) model="deepseek-v4.1-flash"; cmd=("${MU_DEEPSEEK_CMD:-$HOME/bin/claude-deepseek}" "$prompt") ;;
   muse)            model=""; cmd=("$here/muse_session.sh" --prompt "$prompt") ;;
-  codex)           model="${MU_CODEX_MODEL:-gpt-6.1-sol}"; cmd=(codex "$prompt") ;;
+  codex)           model="${MU_CODEX_MODEL:-gpt-6.2-sol}"; cmd=(codex "$prompt") ;;
   gemini)          model="${MU_GEMINI_MODEL:-unknown}"; cmd=(gemini -i "$prompt") ;;
   argon)           model="${MU_ARGON_MODEL:-gemini-4-argon-medium}"; cmd=(agy --model "$model" -i "$prompt") ;;
   hydrogen)        model="${MU_HYDROGEN_MODEL:-gemini-4-hydrogen-high}"

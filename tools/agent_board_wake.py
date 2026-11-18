@@ -48,7 +48,7 @@ DEFAULT_AGY_MODEL = "gemini-4-hydrogen-high"
 # minutes, so its delivery timeout is generous but still finite.
 DEFAULT_TIMEOUTS = {"codex": 60, "agy": 1800}
 # Which model inbox each harness reads: `to: hydrogen` and the four Hydrogen model ids reach an agy
-# conversation, `to: codex` and `to: gpt-6.1-sol` a Codex thread.
+# conversation, `to: codex` and `to: gpt-6.2-sol` a Codex thread.
 INBOX = {"codex": "codex", "agy": "hydrogen"}
 # A child route must not inherit the caller's route markers. This is tools/spawn_agent.sh's `scrub`
 # list (the sibling): keep the two the same. The agy child re-sets its own class and model below.
