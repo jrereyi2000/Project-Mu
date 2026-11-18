@@ -17,19 +17,25 @@ import re
 
 from engines.spoken import SPOKEN_RULE
 
-# Words and phrases that turn a spoken line into analyst filler. `market efficiency` and `efficiency` are the
-# same word; the pattern keeps both named because the plan lists them.
 # JR 2026-11-13 / D24: "that is where I am at" / "that's where we're at" / "here's where I'm at" /
 # "that's where I stand" are filler endings, banned wherever they appear, with straight or curly apostrophes
 # (the phrase is the template card's own old tic, so a card or a model reaching for it is the same problem).
 # JR 2026-11-17 (M-1828, audit-c1 INFO-3): the no-apostrophe and double-spaced spellings ("thats where im at")
-# are the same phrase, so the apostrophes are optional and the whitespace is flexible. The inbox GM voice
-# (`engines/inbox/voice.check`) enforces this same pattern.
-STYLE_BANNED = re.compile(
-    r"\b(efficiency|asset value|framework|process|leverage|value proposition|"
-    r"market efficiency|floor[- ]raising)\b|"
+# are the same phrase, so the apostrophes are optional and the whitespace is flexible.
+# This is the one class of the style ban the inbox GM voice shares (`engines/inbox/voice.check` imports it): the
+# analyst-filler words below police the GM's own line, not a counterpart's, so they stay out of the inbox.
+ENDING_FILLER_BANNED = re.compile(
     r"\b(?:that|here)(?:['’]?s| is)\s+where\s+"
     r"(?:(?:i(?:['’]?m| am)|we(?:['’]?re| are))\s+at|i\s+stand)\b",
+    re.I,
+)
+
+# Words and phrases that turn a spoken line into analyst filler. `market efficiency` and `efficiency` are the
+# same word; the pattern keeps both named because the plan lists them. The GM's line is held to this whole list;
+# the inbox voice is held only to ENDING_FILLER_BANNED (Batch C HIGH-1, M-1955).
+STYLE_BANNED = re.compile(
+    r"\b(efficiency|asset value|framework|process|leverage|value proposition|"
+    r"market efficiency|floor[- ]raising)\b|" + ENDING_FILLER_BANNED.pattern,
     re.I,
 )
 ELLIPSIS_RE = re.compile(r"\.\.\.|…")

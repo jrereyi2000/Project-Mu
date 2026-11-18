@@ -360,11 +360,12 @@ def check(text, facts, intent, kind=None, league=None):
     ok, why = validate_rationale(text, _sheet(facts), league)
     if not ok:
         return False, why
-    # D24 (JR 2026-11-17, M-1828): the inbox counterpart's voice carries the same filler-ending ban as the GM
-    # writer, so "that's where we're at" -- and the no-apostrophe "thats where im at" -- fall back to the template
-    # here as they do in `gm_writer.check_style`.
-    from engines.gm_writer import STYLE_BANNED
-    banned = STYLE_BANNED.search(text or "")
+    # D24 (JR 2026-11-17, M-1828): the inbox counterpart's voice carries the filler-ending ban, so "that's where
+    # we're at" -- and the no-apostrophe "thats where im at" -- fall back to the template here as they do in
+    # `gm_writer.check_style`. Only that class: `STYLE_BANNED`'s analyst words (process, leverage, framework,
+    # efficiency, ...) police the GM's own line and are routine vocabulary for a counterpart (Batch C HIGH-1).
+    from engines.gm_writer import ENDING_FILLER_BANNED
+    banned = ENDING_FILLER_BANNED.search(text or "")
     if banned:
         return False, f"banned phrase '{banned.group(0)}'"
     hook = getattr(kind, "validate", None)

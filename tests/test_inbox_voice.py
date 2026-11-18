@@ -7,7 +7,7 @@ import pytest
 
 from engines.inbox import InboxError, actors, store, voice
 from engines.inbox.kinds import gm_talk
-from engines.inbox.registry import ActResult
+from engines.inbox.registry import ActResult, kinds
 from engines.llm_provider import GoText
 from engines.spoken import SPOKEN_RULE
 from tests.test_inbox_store import InboxDB, thread_row
@@ -472,3 +472,68 @@ def test_the_filler_ending_ban_reaches_the_inbox_voice(cur):
     # the same reply without the filler is kept
     _text, source, _ = voice.write(cur, FakeKind(), thread, "COUNTER", FACTS, [], llm=FakeLLM(GOOD))
     assert source == "LLM"
+
+
+# Batch C HIGH-1 (audit-h M-1955): the inbox voice carries D24's ending-filler ban alone. `gm_writer.STYLE_BANNED`
+# also bans the analyst words the GM's own line may not use, but those are routine vocabulary for a counterpart, so
+# importing the whole pattern rejected ordinary sentences in every one of the nine kinds.
+NINE_KINDS = ("CONTRACT", "GM_TALK", "OWNER", "PRESS", "PROSPECT", "REPORTER", "ROLE_TALK", "SCOUT", "VISION")
+DOMAIN_SENTENCES = (
+    "We can work through the process if the framework is fair.",
+    "There is leverage and efficiency in this, and the market efficiency is real.",
+    "Let's keep talking about the framework; that is my process.",
+    "The process is simple: bring the leverage, keep the framework tight.",
+    "Our value proposition and the asset value are floor-raising, not efficiency.",
+)
+ENDING_FILLERS = (
+    "That's where we're at.",
+    "Here's where I'm at.",
+    "That's where I stand.",
+    "That\u2019s where we\u2019re at.",          # curly apostrophes
+    "Here\u2019s where I\u2019m at.",
+    "That\u2019s where I stand.",
+    "thats where im at",                       # no apostrophe
+    "thats where we are at",
+    "heres where im at",
+    "That's  where  I'm  at.",                 # doubled spaces
+)
+
+
+@pytest.mark.parametrize("kind_name", NINE_KINDS)
+def test_domain_vocabulary_is_not_banned_in_the_inbox_voice(kind_name):
+    """A counterpart may say process, leverage, framework, efficiency: `voice.check` is not the GM's style gate."""
+    kind = kinds()[kind_name]
+    for message in DOMAIN_SENTENCES:
+        assert voice.check(message, {}, "TALK", kind) == (True, None), (kind_name, message)
+
+
+@pytest.mark.parametrize("kind_name", NINE_KINDS)
+def test_every_ending_filler_still_falls_back_in_every_inbox_kind(kind_name):
+    """D24 reaches all nine kinds, in the straight, curly and no-apostrophe spellings."""
+    kind = kinds()[kind_name]
+    for message in ENDING_FILLERS:
+        ok, why = voice.check(message, {}, "TALK", kind)
+        assert not ok and "banned phrase" in why, (kind_name, message, ok, why)
+    # a look-alike that is not the phrase still passes
+    assert voice.check("That is where the ball was.", {}, "TALK", kind) == (True, None)
+
+
+def test_the_inbox_ban_is_the_ending_filler_class_not_the_whole_gm_style_list():
+    """The split constant: `STYLE_BANNED` keeps the GM's analyst words, `ENDING_FILLER_BANNED` is the shared class."""
+    from engines.gm_writer import ENDING_FILLER_BANNED, STYLE_BANNED
+    for phrase in ("process", "leverage", "framework", "efficiency", "market efficiency",
+                   "asset value", "value proposition", "floor-raising"):
+        assert ENDING_FILLER_BANNED.search(f"our {phrase}") is None, phrase
+        assert STYLE_BANNED.search(f"our {phrase}") is not None, phrase            # the GM's line is unchanged
+    for filler in ENDING_FILLERS:
+        assert ENDING_FILLER_BANNED.search(filler), filler
+        assert STYLE_BANNED.search(filler), filler
+
+
+def test_a_reply_that_says_process_or_leverage_is_kept(cur):
+    """The boundary on the reply path: the same words that fall back at the GM writer reach JR from the inbox."""
+    thread = gm_thread(cur)
+    for message in ("We can work through the process.", "There is leverage in the framework."):
+        text, source, _ = voice.write(cur, FakeKind(), thread, "COUNTER", FACTS, [],
+                                      llm=FakeLLM(dict(GOOD, message=message)))
+        assert source == "LLM" and text == message, message
