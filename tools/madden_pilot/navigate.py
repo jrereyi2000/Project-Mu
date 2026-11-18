@@ -74,6 +74,88 @@ def same_option(one, other):
 # to the unreadable row: on 0012 and the ring's 0003 (ADJUST LINEUP selected) the same gap holds a
 # 18-px sliver of that row's outline, and on 0014 (CONTRACTS selected) a 19-px sliver of its
 # fill — both refused by the height rule, and 0015 (no rail row selected) holds nothing at all.
+
+# ------------------------------------------------- a foreign window over the game
+# `look` grabs Madden's client rect with mss, so it captures whatever is on top of it. On
+# 2026-11-17 four launches handed back `UNKNOWN [MADDEN_LOAD_ART]` (`--load-stall` at 120, 243,
+# 182 and 90 s) while the truth was EA's own full-screen `EA Splash Screen` sitting over Madden:
+# OCR read the splash's MADDEN 27 promo art, which is the same words the load-art signature
+# matches, and behind it the game was at PRESS ANY BUTTON every time
+# (`data/pilot_runs/tier-t-unblock-frames/REPORT.md` FINDING 1, frames `01`/`03`/`09`). A frame
+# that is another window's picture is no Madden screen at all, so the pilot names the covering
+# window instead of blaming the load.
+COVER_MIN_FRACTION = 0.5    # a foreign window covering this much of the client area is "covering"
+GAME_EXE = "madden27.exe"   # the same filter `jobs._wait_window` and win_agent use
+
+
+def rect_covered(inner, outer):
+    """Fraction (0..1) of rect `inner` that rect `outer` covers; 0.0 for a degenerate rect.
+
+    Rects are `[x, y, w, h]` in screen pixels, which is what win_agent's `windows` reports:
+    `GetClientRect` + `ClientToScreen`, so a window's own rect IS its client area and the two are
+    comparable without any border arithmetic.
+    """
+    try:
+        ix, iy, iw, ih = (float(v) for v in inner[:4])
+        ox, oy, ow, oh = (float(v) for v in outer[:4])
+    except (TypeError, ValueError):
+        return 0.0
+    if iw <= 0 or ih <= 0 or ow <= 0 or oh <= 0:
+        return 0.0
+    left, top = max(ix, ox), max(iy, oy)
+    right, bottom = min(ix + iw, ox + ow), min(iy + ih, oy + oh)
+    if right <= left or bottom <= top:
+        return 0.0
+    return ((right - left) * (bottom - top)) / (iw * ih)
+
+
+def covering_window(windows, title=TITLE, minimum=COVER_MIN_FRACTION):
+    """The foreign top-level window drawn over Madden's client area, or None.
+
+    `windows` is win_agent's `windows` list: every visible top-level window with its title, pid,
+    exe and client rect, **in EnumWindows order, which is topmost first**. A window listed before
+    the game's own entry is therefore drawn over it; one listed after is behind it and covers
+    nothing, however much their rects overlap. The game window itself and any other window of
+    Madden's own process are skipped (a game's own hidden/re-created window is not a foreign one),
+    as is a minimised window, which the DWM does not draw.
+
+    The answer is a dict (`title`, `exe`, `pid`, `fraction`, `rect`, `game_rect`) only when the
+    overlap reaches `minimum` of the client area — a tooltip, a notification or the taskbar strip
+    never does, and a partly-covered frame below the threshold is still read as Madden's own
+    (the measured captures are all-or-nothing: a full-screen 2560x1440 Qt splash). None means "no
+    window I can name covers the game", never "the picture is fine".
+    """
+    rows = [w for w in (windows or []) if isinstance(w, dict)]
+    if not rows:
+        return None
+    game, game_index = None, None
+    for index, window in enumerate(rows):
+        if str(window.get("exe") or "").lower() == GAME_EXE:
+            game, game_index = window, index
+            break
+    if game is None:
+        for index, window in enumerate(rows):
+            if label_match(window.get("title") or "", title):
+                game, game_index = window, index
+                break
+    if game is None or not game.get("rect"):
+        return None                       # no game window in the list: nothing to compare against
+    game_pid = game.get("pid")
+    game_rect = list(game["rect"])
+    for window in rows[:game_index]:      # topmost first: these are drawn ABOVE the game
+        if window.get("minimized"):
+            continue
+        if game_pid is not None and window.get("pid") == game_pid:
+            continue                      # the game's own window, not a foreign one
+        fraction = rect_covered(game_rect, window.get("rect") or [])
+        if fraction >= minimum:
+            return {"title": str(window.get("title") or "(untitled window)"),
+                    "exe": window.get("exe"), "pid": window.get("pid"),
+                    "fraction": round(fraction, 3), "rect": list(window.get("rect") or []),
+                    "game_rect": game_rect}
+    return None
+
+
 ROW_BAND_TOLERANCE = 24     # rows the fill and its border parts may be apart and still be one band
 ROW_BAND_LOW = 0.6          # a selection band is one row tall: between this much ...
 ROW_BAND_HIGH = 1.4         # ... and this much of the anchor pitch (the row between the anchors)
@@ -143,6 +225,13 @@ def row_band_between(frame, above, below, bright=ROW_BRIGHT, cover=ROW_FILL_COVE
 # to plan the page after a switch it made itself.
 MANAGE_ROSTER_SCREENS = ("HUB_ROSTER", "ROSTER_LIST")
 SWITCH_CHARACTER = "SWITCH TO THIS CHARACTER"
+# The landing page's CONTINUE resumes whichever franchise was played last (it is the card the
+# profile's own last-loaded save fills in), so the pilot's standing rule is that it never guesses:
+# it is pressed only when the target is provable, by `continue_proof`'s two reads, and what the hub
+# says afterwards is checked by `jobs.verify_continued` (JR approved the guarded press on
+# 2026-11-17, board M-1907 option (a); the measured card is in M-1905 FINDING 2).
+CONTINUE_SCREEN = "FRANCHISE_LANDING"
+CONTINUE_LABEL = "CONTINUE"
 TAB_RING_BREAK = (
     "refusing to plan {target} after SWITCH TO THIS CHARACTER: measured 2026-11-17 a tab press "
     "toward MANAGE ROSTER registers twice and the page is passed in under 150 ms, and the loaded "
@@ -316,6 +405,10 @@ class Pilot:
         # an earlier process made, and the ring break (`TAB_RING_BREAK`) is a property of the
         # loaded session, not of the file.
         self.user_switched = False
+        # The read that allowed a CONTINUE press on FRANCHISE_LANDING, once one is made: the job or
+        # step that issues it keeps it with the frame so the after-press check can say what it
+        # relied on (M-1907 option (a)).
+        self.continue_proof_used = None
         (self.run_dir / "steps").mkdir(parents=True, exist_ok=True)
 
     # ------------------------------------------------------------------ basics
@@ -337,10 +430,76 @@ class Pilot:
             self.stop(f"driver refused {cmd[0]}: {out}", Stuck)
         return out
 
+    def covered(self):
+        """The foreign window drawn over Madden's client area right now, or None.
+
+        A read, never a press: the driver's own `windows` list (win_agent: title, pid, exe and
+        client rect, topmost first). Every failure — a driver that cannot answer, a dry run's
+        fake, an unreadable list — answers None, because "no readable window list" is not
+        evidence that something covers the game, and a cover answer must never be invented.
+        """
+        try:
+            out = self.driver.call(["windows"])
+        except Exception:                     # noqa: BLE001 - a probe never ends a run by itself
+            return None
+        if not isinstance(out, dict) or out.get("ok") is False:
+            return None
+        try:
+            return covering_window(out.get("windows") or [], title=self.title)
+        except Exception:                     # noqa: BLE001 - a malformed list is no window list
+            return None
+
+    def _covered(self, frame, cover):
+        """Record a frame that is another window's picture and hand back naming that window.
+
+        The frame is saved (as `NNNN_COVERED.png`/`.json`, so the evidence survives) and then the
+        run stops with the window's own title and what to do about it. Nothing is classified, no
+        known-unknown signature is read off the picture and `last_known` is left alone: the pixels
+        belong to the other window, so every reading of them would be a reading of the wrong thing.
+        """
+        steps = self.run_dir / "steps"
+        dst = steps / f"{self.step:04d}_COVERED.png"
+        png = Path(frame.png)
+        if png.exists():
+            try:
+                if png.resolve().parent == steps.resolve():
+                    png.replace(dst)
+                else:
+                    shutil.copyfile(png, dst)
+                frame.png = str(dst)
+            except OSError:
+                pass
+        (steps / f"{self.step:04d}_COVERED.json").write_text(json.dumps(
+            {"step": self.step, "screen": "COVERED", "png": frame.png, "lines": frame.lines,
+             "words": frame.words, "hash": getattr(frame, "hash", None), "cover": cover,
+             "loaded_franchise": self.loaded_franchise}, indent=1))
+        self.frame, self.screen, self.last_png = frame, UNKNOWN, frame.png
+        who = cover.get("title") or "(untitled window)"
+        exe = f" ({cover['exe']})" if cover.get("exe") else ""
+        percent = int(round(float(cover.get("fraction") or 0) * 100))
+        next_text = (f"close {who}{exe} (or wait for it to finish) and re-run: it, not Madden, is "
+                     f"what the frame shows. If it is EA Desktop's launch helper showing an offline "
+                     f"notice, dismiss that notice or close the helper, then check EA Desktop's "
+                     f"connection — the game behind it was ready. The pilot pressed nothing.")
+        self.stop(f"a foreign window covers the game: {who}{exe} covers {percent}% of Madden's "
+                  f"client area, so this frame is that window's picture, not Madden's; the pilot "
+                  f"pressed nothing more",
+                  Stuck, read_signature=False,
+                  info_extra={"cover": {**cover, "next": next_text}})
+
     def look(self):
         """Capture, OCR and classify one frame; saves the step. Returns (frame, screen).
         Stops on a forbidden screen, or after more than unknown_limit UNKNOWN looks in a row
-        (unless the last known screen is a video that is being backed through)."""
+        (unless the last known screen is a video that is being backed through).
+
+        A frame that another window is drawn over is never believed (`COVER_MIN_FRACTION`,
+        `covering_window`): the capture is Madden's client rect, so a foreign window on top of it
+        supplies the pixels. The probe runs on the two frames where that can happen unseen — one
+        that reads UNKNOWN (the measured false `MADDEN_LOAD_ART` hand-backs were a splash's promo
+        art) and one whose picture changed (a window that has just appeared over the game) — and
+        answers None without a second driver call on a steady run of recognised looks.
+        """
+        previous = self.screen if self.screen is not None else self.last_known
         self.step += 1
         steps = self.run_dir / "steps"
         out_png = steps / f"{self.step:04d}_look.png"
@@ -360,6 +519,11 @@ class Pilot:
             if attempt < OCR_RETRIES:
                 self.sleep(0.2)
         screen = classify(frame, self.catalog)
+        if screen == UNKNOWN or screen != previous:
+            cover = self.covered()
+            if cover:
+                self._covered(frame, cover)
+                return frame, UNKNOWN          # unreachable: `stop` always raises
         png = Path(frame.png)
         dst = steps / f"{self.step:04d}_{screen}.png"
         if png.exists():
@@ -595,6 +759,65 @@ class Pilot:
         self.stop(f"couldn't highlight {label} on {screen}", Stuck)
 
     # ---------------------------------------------------------------- confirm
+    def continue_proof(self, target=None, frame=None):
+        """The read that makes `CONTINUE` on FRANCHISE_LANDING provable for `target`, or None.
+
+        `CONTINUE` resumes whichever franchise the profile played last, so pressing it on a guess
+        could open and then sim a league nobody asked for. Two reads can make the target provable,
+        and only these two (M-1907 option (a); the card is measured in M-1905 FINDING 2):
+
+        * the **persisted tile record** (`loaded_state_path`, tied to this Madden process) names
+          the same tile as `target` — a franchise this pilot itself confirmed loading;
+        * the **landing card's own last-loaded label** reads the save's own name, its
+          `<save>-AUTOSAVE`, or the save's tile name, on the frame in front of us.
+
+        `target` is the save this session drives (`CAREER-TUNE-X`) or its tile (`TUNE-X`). A long
+        clone's autosave is *truncated* by Madden (`CAREER-TUNE-PTUNE-FACE-AUTOSAVE`, M-1868), so
+        it matches neither name and is not provable — the rule is a read, never a resemblance.
+        Returns `{"source": "record"|"label", "tile": …, "recorded"/"label": …}` or None.
+        """
+        name = norm(target or "")
+        if not name:
+            return None
+        tile = name[len("CAREER-"):] if name.startswith("CAREER-") else name
+        recorded = self.loaded_franchise
+        if self.loaded_state_path is not None:
+            fresh = read_loaded_franchise(self.loaded_state_path,
+                                          process_identity=self.process_identity)
+            if fresh:
+                recorded = fresh
+        if recorded and norm(recorded) in (tile, name):
+            return {"source": "record", "tile": tile, "recorded": norm(recorded)}
+        frame = frame if frame is not None else self.frame
+        if frame is not None:
+            for label in (name, f"{name}-AUTOSAVE", tile):
+                if frame.has(label):
+                    return {"source": "label", "tile": tile, "label": norm(label)}
+        return None
+
+    def continue_refusal(self, target=None):
+        """Why `CONTINUE` may not be pressed on this frame for `target`, or None when it may.
+
+        The message names both reads it made, so a refused press says what was on the frame and
+        what the record held instead of "not allowed": the caller can then take CREATE / LOAD and
+        the save's own tile, which loads a known franchise rather than the profile's last one.
+        """
+        if self.screen != CONTINUE_SCREEN:
+            return f"CONTINUE is pressable only on {CONTINUE_SCREEN}, not {self.screen}"
+        if not target:
+            return ("CONTINUE resumes whichever franchise was played last, so it needs the save "
+                    "(or tile) the caller expects, and the pilot never guesses one")
+        proof = self.continue_proof(target, frame=self.frame)
+        if proof is None:
+            recorded = norm(self.loaded_franchise or "") or "nothing"
+            return (f"refusing CONTINUE for {target!r}: it resumes whichever franchise was played "
+                    f"last, and neither read proves this one — the persisted tile record names "
+                    f"{recorded} and the landing card's last-loaded label does not read "
+                    f"{norm(target)} (nor its -AUTOSAVE). Take CREATE / LOAD and the save's own "
+                    f"tile instead")
+        self.continue_proof_used = proof
+        return None
+
     def confirm_ok(self, screen):
         spec = self.spec(screen)
         extra = self.policy.get(screen, [])
@@ -613,19 +836,32 @@ class Pilot:
         return (f"refusing to quit franchise {self.loaded_franchise or '(unknown)'}: quitting writes "
                 f"<save>-AUTOSAVE; only TUNE-* franchises quit without allow_quit=True")
 
-    def confirm_on(self, screen, label, wait=1.0):
+    def confirm_on(self, screen, label, wait=1.0, continue_for=None):
         """Press Space on `screen` only if `label` is allowed there (confirm_ok or policy) and,
         where the highlight can be read, is the highlighted option. Anything else stops.
 
         A screen whose spec carries `confirm_needs` must also show one of those words on the frame
         before any Space: the title's PRESS ANY BUTTON prompt is what says a logo-only frame really
         is the title, so a saved frame from a loaded franchise (or a hub under the sim overlay) that
-        only *looks* like the title gets no key at all (audit-11 LV2 finding 1)."""
+        only *looks* like the title gets no key at all (audit-11 LV2 finding 1).
+
+        `continue_for` is FRANCHISE_LANDING's one addition (M-1907 option (a)): the save or tile the
+        caller expects CONTINUE to resume. With it, CONTINUE is allowed **only** when
+        `continue_refusal` finds one of its two proofs; without it CONTINUE is refused exactly as
+        before. The proof travels on `self.continue_proof_used` for the caller's after-press check.
+        """
         if self.screen != screen:
             self.look()
         if self.screen != screen:
             self.stop(f"confirm_on expected {screen}, on {self.screen}", Stuck)
-        if not any(label_match(label, ok) for ok in self.confirm_ok(screen)):
+        allowed = any(label_match(label, ok) for ok in self.confirm_ok(screen))
+        if (not allowed and screen == CONTINUE_SCREEN and continue_for
+                and same_option(label, CONTINUE_LABEL)):
+            why = self.continue_refusal(continue_for)
+            if why:
+                self.stop(why, Forbidden)
+            allowed = True
+        if not allowed:
             self.stop(f"{label!r} isn't an allowed confirm on {screen}", Forbidden)
         refused = self._quit_refused(screen, label)
         if refused:
@@ -851,7 +1087,7 @@ class Pilot:
             self.sleep(poll)
 
     # ------------------------------------------------------------------- stop
-    def stop(self, reason, kind=Stuck, safety=False):
+    def stop(self, reason, kind=Stuck, safety=False, read_signature=True, info_extra=None):
         """Write run_dir/stop.json, send an ntfy notice, and raise `kind` (Stuck, Unknown,
         Forbidden).
 
@@ -868,9 +1104,14 @@ class Pilot:
         a screen). The 2026-11-17 corpus replay is why: the twelve `unrecognised screen for 21
         looks` runs spent their budget on loads and overlays, and every one of them handed back a
         bare UNKNOWN that told the next session nothing.
+
+        `read_signature=False` is the one frame whose pixels are not Madden's at all: a foreign window
+        covers the client area (`_covered`), so the picture is read for no signature — calling it
+        `MADDEN_LOAD_ART` when it is EA's splash is exactly the false hand-back this rule fixes.
+        `info_extra` rides onto stop.json (the cover block, and whatever copies it).
         """
         signature = None
-        if self.screen == UNKNOWN:
+        if self.screen == UNKNOWN and read_signature:
             name, entry = unknown_signature(self.frame, self.catalog)
             if name:
                 signature = (name, entry)
@@ -881,6 +1122,8 @@ class Pilot:
         if signature:
             info["unknown_signature"] = signature[0]
             info["unknown_reason"] = signature[1].get("reason")
+        if info_extra:
+            info.update(info_extra)
         if safety:
             info["safety"] = True
         (self.run_dir / "stop.json").write_text(json.dumps(info, indent=1))

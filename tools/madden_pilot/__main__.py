@@ -16,7 +16,7 @@
     python3 -m tools.madden_pilot step-start  --mode watch-game|sim-season|advance --save CAREER-TUNE-<name>
                                               [--to T] [--pack P] [--franchise F] [--managed]
                                               [--hold-seconds N] [--ready-token T] [--boundary action|clock|play]
-    python3 -m tools.madden_pilot step-do     --run-dir DIR --action look|wait|key|confirm|goto|sim-chunk|write-ready|finish ...
+    python3 -m tools.madden_pilot step-do     --run-dir DIR --action look|wait|key|confirm|dismiss|goto|sim-chunk|write-ready|finish ...
     python3 -m tools.madden_pilot step-status --run-dir DIR
   the three stepped jobs take no flag = one step and a hand-back (exit 2, handback.json);
   `--step` spells that default out, `--resume DIR` continues a stepped run in DIR (one step, then

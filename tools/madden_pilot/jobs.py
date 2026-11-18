@@ -504,9 +504,11 @@ def job(name):
                         # `launch` has no hand-back path: a launch that never got a window still
                         # says what EA's own log said (M-1783).
                         result["launch_diagnosis"] = e.info["launch_diagnosis"]
-                    for key in ("launch_stall", "load_stall"):
-                        # The same rule for the two "the launch was given up early" stops (M-1838,
-                        # M-1865 Scope C): `launch` reports the stop, so its evidence rides on it.
+                    for key in ("launch_stall", "load_stall", "cover"):
+                        # The same rule for the "the launch was given up early" stops (M-1838,
+                        # M-1865 Scope C) and for a foreign window covering the game (M-1905
+                        # FINDING 1, builder-46): `launch` reports the stop, so its evidence rides
+                        # on it.
                         if e.info.get(key):
                             result[key] = e.info[key]
             result = {"job": name, **result, "started": started,
@@ -2393,6 +2395,91 @@ def _verify_named_franchise(pilot, save, franchise, head=_UNREAD, disk=_UNREAD, 
     return _verify_loaded(pilot, save, folder, head=head, disk=disk, doing=doing)
 
 
+# ------------------------------------------------- a guarded CONTINUE on FRANCHISE_LANDING
+# M-1907 option (a), JR's approval 2026-11-17: the landing page's CONTINUE opens the franchise the
+# profile played last *without a save write*, which is the only route to a hub that opens as the
+# Bills today (a tile load re-applies the save's own user, M-1905 FINDING 2). The press itself is
+# `Pilot.continue_refusal`'s two proofs; what follows is this side — the hub, checked.
+_CARD_WEEK = re.compile(r"^WEEK\s*(\d+)\s*(?:VS\.?)?\s*(?:@)?\s*([A-Z][A-Z' ]*)$")
+_CARD_NAME = re.compile(r"^CAREER-[A-Z0-9_\-]+$")
+
+
+def landing_card(frame):
+    """What FRANCHISE_LANDING's own CONTINUE card names: its save label, week and opponent.
+
+    Measured 2026-11-17 (`data/pilot_runs/tier-t-unblock-coldload2/steps/0004_FRANCHISE_LANDING.json`
+    and `tier-t-unblock-session/steps/0006_FRANCHISE_LANDING.json`): the card draws
+    `BILLS (2-0) / Joe Brady / CONTINUE / WEEK 3 VS CHARGERS / CAREER-TUNE-BUF26-AUTOSAVE`, i.e. the
+    save's own name and the franchise's last game. This reads those two, and nothing else: a field
+    it cannot read is None, never a guess. It is evidence for the after-press check, not a guard —
+    the guard is `Pilot.continue_proof`.
+    """
+    card = {"save": None, "week": None, "opponent": None}
+    if frame is None:
+        return card
+    for line in getattr(frame, "lines", ()) or ():
+        text = norm(line)
+        if card["save"] is None and _CARD_NAME.match(text):
+            card["save"] = text
+            continue
+        match = _CARD_WEEK.match(text)
+        if match and card["week"] is None:
+            card["week"] = int(match.group(1))
+            card["opponent"] = norm(match.group(2)) or None
+    return card
+
+
+def verify_continued(pilot, save, folder=None, card=None, head=_UNREAD, disk=_UNREAD):
+    """Stop unless CONTINUE opened the franchise this session meant (M-1907 option (a)).
+
+    The press is only allowed when the target is provable (`Pilot.continue_refusal`); this is the
+    other half — what the hub says afterwards, read on the frame the step already has. The hub
+    draws no franchise name (`_verify_loaded_tile`), so the check is the reads that exist:
+
+    * the hub header must read at all (a year and a phase, or a week) — a header-less hub is no
+      proof that the right league opened, so it is a stop rather than a pass;
+    * it must agree with the save's own header (`_headers_agree`) — a different week or season is
+      a **stop** (`Stuck`, `safety=True`), because simming a wrong league is the one thing this
+      guard exists to prevent;
+    * when the landing card named a week and an opponent, the hub must show that week in its header
+      and that opponent on the frame: the card's last-loaded labels are the card's own claim, and
+      the hub is where it is either true or not.
+
+    Returns the hub header it checked. An unreadable save header is left to `_verify_loaded`'s own
+    rule (there is nothing to compare), which every caller of this also runs.
+    """
+    head = read_header(pilot.frame) if head is _UNREAD else head
+    if head is None:
+        pilot.stop(f"CONTINUE resumed a franchise, but the hub header names no week or phase, so "
+                   f"{save} is not proven to be the league on screen: refusing to drive it",
+                   Stuck, safety=True)
+    if disk is _UNREAD:
+        disk = None
+        if folder:
+            base = Path(folder)
+            latest = _latest_save(base / str(save), base / f"{save}-AUTOSAVE")
+            if latest.is_file():          # no file, nothing to read: `_verify_loaded`'s own rule
+                disk = _save_header(latest)
+    if disk is not None and not _headers_agree(head, disk):
+        pilot.stop(f"CONTINUE resumed {head.get('year')} {head.get('phase')} "
+                   f"{head.get('week') if head.get('phase') == 'WEEK' else ''}, but {save} holds "
+                   f"{disk.get('year')} {disk.get('phase')} "
+                   f"{disk.get('week') if disk.get('phase') == 'WEEK' else ''}: refusing to sim "
+                   f"the wrong save", Stuck, safety=True)
+    card = card or {}
+    if card.get("week") is not None and head.get("week") != card["week"]:
+        pilot.stop(f"CONTINUE resumed a hub reading {head.get('year')} {head.get('phase')} "
+                   f"{head.get('week') if head.get('phase') == 'WEEK' else ''}, but the landing "
+                   f"card named WEEK {card['week']}: the league on screen is not the one the card "
+                   f"offered", Stuck, safety=True)
+    opponent = card.get("opponent")
+    if opponent and not pilot.frame.has(opponent):
+        pilot.stop(f"CONTINUE resumed a hub that does not show {opponent}, the opponent the "
+                   f"landing card named for WEEK {card.get('week')}: the league on screen is not "
+                   f"the one the card offered", Stuck, safety=True)
+    return head
+
+
 def _franchise_verification(asserted, head, disk):
     """Return `(verified, missing)` for an in-place run using N2 semantics.
 
@@ -4005,6 +4092,13 @@ def _boot_handback(pilot, error, **extra):
         # hand-back names the screen and the signature instead of "check the screenshot".
         payload["load_stall"] = load_stall
         payload["next"] = load_stall.get("next") or payload["next"]
+    cover = error.info.get("cover")
+    if cover:
+        # The frame is another window's picture, not Madden's (M-1905 FINDING 1, builder-46):
+        # the hand-back names that window and what to do about it, and says so in its own block
+        # so nothing downstream can read the frame as load art or as a screen.
+        payload["cover"] = cover
+        payload["next"] = cover.get("next") or payload["next"]
     Path(pilot.run_dir).mkdir(parents=True, exist_ok=True)
     (Path(pilot.run_dir) / HANDBACK_FILE).write_text(json.dumps(payload, indent=1, default=str))
     (Path(pilot.run_dir) / "stop.json").unlink(missing_ok=True)

@@ -52,6 +52,13 @@ LINES = {
                     "ARE YOU SURE YOU WANT TO EXIT MADDEN"],
     "GAME_PREGAME_PIVOT": ["OVR", "BACK", "AWAY", "HOME", "CHIEFS", "BEARS"],
     "GAME_KICKOFF": ["KICKOFF", "DEEP KICK", "PLACEMENT", "POWER SQUIB", "1ST 11:00"],
+    # the MMC warning a cold boot lands on: its only control is the focused OK (catalog: dismiss)
+    "ACCOUNT_ERROR": ["ACCOUNT ERROR", "Mods require being offline", "OK"],
+    "TITLE_SCREEN": ["MADDEN NFL 27", "PRESS ANY BUTTON"],
+    # the franchise landing page's own CONTINUE card (measured 2026-11-17, M-1905 FINDING 2)
+    "FRANCHISE_LANDING": ["FRANCHISE", "BILLS (2-0)", "Joe Brady", "CONTINUE",
+                          "WEEK 1 VS BEARS", "CAREER-TUNE-TEST-AUTOSAVE", "CREATE / LOAD",
+                          "SEARCH"],
     "NOISE": ["CalendarYear", "HUD"],             # words on the frame, but no catalogued screen
     "BLANK": [],                                  # a transient empty frame: classifies UNKNOWN
 }
@@ -68,6 +75,7 @@ OPTIONS = {
     "QUIT_GAME_CONFIRM": (["YES - EXIT TO DESKTOP", "YES - EXIT TO MENU", "NO"], 2),
     "GAME_PREGAME_READY": (["READY", "VIEW SUPERSTAR X-FACTORS", "ADVANCED SETTINGS",
                             "EDIT UNIFORMS"], 0),
+    "FRANCHISE_LANDING": (["CONTINUE", "CREATE / LOAD", "SEARCH"], 0),
 }
 MOVES = {
     ("HUB_GAMEDAY", "space"): lambda h: ("GAME_PREGAME_READY" if h == "PLAY SEASON GAME"
@@ -78,6 +86,9 @@ MOVES = {
     ("QUIT_CONFIRM", "space"): lambda h: "FRANCHISE_LIST" if h == "YES" else "HUB_WEEKLY",
     ("GAME_PLAY_CALL", "esc"): "PAUSE_MENU",
     ("PAUSE_MENU", "space"): lambda h: "SUPERSIM_MENU" if h in ("SUPER", "SUPER SIM") else "PAUSE_MENU",
+    ("ACCOUNT_ERROR", "space"): "TITLE_SCREEN",
+    ("FRANCHISE_LANDING", "space"): lambda h: ("HUB_WEEKLY" if h == "CONTINUE"
+                                               else "FRANCHISE_LIST"),
 }
 
 
@@ -111,7 +122,8 @@ class FakePC:
     is how a transient transition frame is reproduced without a screenshot.
     """
 
-    def __init__(self, screen="HUB_GAMEDAY", moves=None):
+    def __init__(self, screen="HUB_GAMEDAY", moves=None, lines=None):
+        self.lines = dict(LINES if lines is None else lines)
         self.screen = screen
         self.idx = 0
         self.go(screen)
@@ -143,7 +155,7 @@ class FakePC:
             with open(out, "wb") as handle:
                 handle.write(b"png")
             return {"ok": True, "png": out, "size": [2560, 1440],
-                    "words": list(frame_of(LINES[self.screen]).words)}
+                    "words": list(frame_of(self.lines[self.screen]).words)}
         if cmd[0] == "key":
             name = cmd[cmd.index("--name") + 1]
             times = int(cmd[cmd.index("--times") + 1]) if "--times" in cmd else 1
@@ -1444,6 +1456,156 @@ class L13AfterLoadCheckTests(Harness):
         self.assertNotEqual(result["kind"], "Argument", result)
         self.assertTrue(result["stopped"], result)
         self.assertTrue((self.run_dir / STOP_FILE).is_file())
+
+
+class AccountErrorTests(Harness):
+    """`ACCOUNT_ERROR` is catalogued with a `dismiss` exit; a stepped run can now take it (M-1905).
+
+    From a cold boot a stepped session died on the MMC warning: `confirm` refuses every label there
+    (its `confirm_ok` is empty) and `key` refuses Space, so `next` offered only look/finish.
+    """
+
+    def test_a_stepped_session_dismisses_account_error_and_continues(self):
+        pc, started = self.start("advance", "CAREER-TUNE-TEST", pc=FakePC("ACCOUNT_ERROR"))
+        self.assertEqual(started["screen"], "ACCOUNT_ERROR")
+        self.assertTrue(any("--action dismiss" in command for command in self.handback()["next"]),
+                        self.handback()["next"])
+        result = self.step("dismiss", pc)
+        self.assertEqual(result["status"], "handback", result)
+        self.assertIn("dismissed ACCOUNT_ERROR", result["reason"])
+        self.assertEqual(result["screen"], "TITLE_SCREEN")
+        self.assertEqual(pc.keys, ["space"])              # one Space, on the dialog's focused OK
+        self.assertFalse((self.run_dir / STOP_FILE).exists())
+        self.assertEqual(self.state().get("last_screen"), "TITLE_SCREEN")
+
+    def test_dismiss_is_refused_on_a_screen_that_does_not_hold_one(self):
+        pc, _ = self.start("advance", "CAREER-TUNE-TEST", pc=FakePC("HUB_GAMEDAY"))
+        result = self.step("dismiss", pc)
+        self.assertEqual(result["status"], "refused", result)
+        self.assertIn("not a screen whose exit is `dismiss`", result["why"])
+        self.assertEqual(pc.keys, [], "no key may be pressed on a screen with no dismiss exit")
+
+    def test_space_is_still_never_a_step_key(self):
+        pc, _ = self.start("advance", "CAREER-TUNE-TEST", pc=FakePC("ACCOUNT_ERROR"))
+        result = self.step("key", pc, key="space")
+        self.assertEqual(result["status"], "refused", result)
+        self.assertIn("--action confirm", result["why"])
+        self.assertEqual(pc.keys, [])
+
+
+class ContinueTests(Harness):
+    """The guarded `CONTINUE` on FRANCHISE_LANDING (M-1907 option (a); M-1905 FINDING 2)."""
+
+    CARD = LINES["FRANCHISE_LANDING"]
+
+    def _landing(self, lines=None):
+        return FakePC("FRANCHISE_LANDING", lines={**LINES, "FRANCHISE_LANDING": lines or self.CARD})
+
+    def test_continue_is_refused_when_nothing_proves_the_target(self):
+        other = ["FRANCHISE", "PANTHERS (0-2)", "Dave Canales", "CONTINUE", "WEEK 1 VS BEARS",
+                 "CAREER-TUNE-OTHER-AUTOSAVE", "CREATE / LOAD", "SEARCH"]
+        pc, _ = self.start("advance", "CAREER-TUNE-TEST", pc=self._landing(other))
+        result = self.step("confirm", pc, target="CONTINUE")
+        self.assertEqual(result["status"], "refused", result)
+        self.assertIn("refusing CONTINUE", result["why"])
+        self.assertIn("CAREER-TUNE-OTHER-AUTOSAVE", result["why"] + " " + self.handback()["ocr"].__str__())
+        self.assertEqual(pc.keys, [], "a guessed CONTINUE never presses")
+        # a refused input stops the session (the engine's `_block`), exactly as the old
+        # "'CONTINUE' isn't an allowed confirm" refusal did — nothing about the route changes
+        self.assertTrue(result["stopped"], result)
+        self.assertTrue((self.run_dir / STOP_FILE).is_file())
+
+    def test_continue_is_allowed_when_the_card_reads_this_saves_name(self):
+        pc, _ = self.start("advance", "CAREER-TUNE-TEST", pc=self._landing())
+        result = self.step("confirm", pc, target="CONTINUE")
+        self.assertEqual(result["status"], "handback", result)
+        self.assertIn("confirmed", result["reason"])
+        self.assertEqual(result["screen"], "HUB_WEEKLY")
+        self.assertEqual(pc.keys, ["space"])
+
+    def test_the_persisted_tile_record_can_be_the_proof(self):
+        """The other read: a record this pilot confirmed, tied to the running game (never a guess)."""
+        (self.root / ".loaded_franchise.json").write_text(
+            json.dumps({"tile": "TUNE-TEST", "process": None}))
+        pilot = navigate.Pilot(CATALOG, self.root / "plain", driver=FakePC("FRANCHISE_LANDING"),
+                               sleep=self.clock.sleep, clock=self.clock)
+        self.assertEqual(pilot.continue_proof("CAREER-TUNE-TEST")["source"], "record")
+        self.assertIsNone(pilot.continue_proof("CAREER-TUNE-OTHER"))
+        # a record may not be pressed on once a look on the landing page has cleared it: the card
+        # is then the only proof, and an unproven target is still refused
+        self.assertIsNone(navigate.Pilot(CATALOG, self.root / "plain2",
+                                         driver=FakePC("FRANCHISE_LANDING", lines={
+                                             **LINES,
+                                             "FRANCHISE_LANDING": ["FRANCHISE", "CONTINUE",
+                                                                  "CREATE / LOAD", "SEARCH"]}),
+                                         sleep=self.clock.sleep, clock=self.clock,
+                                         loaded_state_path=None)
+                          .continue_proof("CAREER-TUNE-TEST"))
+
+    def test_a_hub_that_names_another_week_is_a_safety_stop(self):
+        """Never sim a wrong league: the card named WEEK 3, the hub that opened reads WEEK 1."""
+        card = ["FRANCHISE", "BILLS (2-0)", "Joe Brady", "CONTINUE", "WEEK 3 VS BEARS",
+                "CAREER-TUNE-TEST-AUTOSAVE", "CREATE / LOAD", "SEARCH"]
+        pc, _ = self.start("advance", "CAREER-TUNE-TEST", pc=self._landing(card))
+        result = self.step("confirm", pc, target="CONTINUE")
+        self.assertEqual(result["status"], "refused", result)
+        self.assertTrue(result["stopped"], result)
+        self.assertIn("WEEK 3", result["why"])
+        self.assertNotEqual(result["kind"], "StepHandback", "a wrong league is a stop, not a hand-back")
+        self.assertTrue((self.run_dir / STOP_FILE).is_file())
+        stop = json.loads((self.run_dir / STOP_FILE).read_text())
+        self.assertIn("the league on screen is not the one the card offered", stop["reason"])
+        self.assertTrue(self.state().get("stopped"))
+
+    def test_a_hub_with_no_header_is_a_safety_stop(self):
+        headerless = [ln for ln in LINES["HUB_WEEKLY"] if ln != "2026. WEEK 1"]
+        pc = self._landing()
+        pc.lines = {**LINES, "FRANCHISE_LANDING": self.CARD, "HUB_WEEKLY": headerless}
+        pc, _ = self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+        result = self.step("confirm", pc, target="CONTINUE")
+        self.assertEqual(result["status"], "refused", result)
+        self.assertTrue(result["stopped"], result)
+        self.assertIn("no week or phase", result["why"])
+
+
+    def test_a_truncated_autosave_name_is_not_a_proof(self):
+        """Madden shortens `<save>-AUTOSAVE` for a long clone (M-1868), so that label proves nothing."""
+        truncated = ["FRANCHISE", "PANTHERS (0-2)", "Dave Canales", "CONTINUE", "WEEK 1 VS BEARS",
+                     "CAREER-TUNE-PTUNE-FACE-AUTOSAVE", "CREATE / LOAD", "SEARCH"]
+        pc, _ = self.start("advance", "CAREER-TUNE-PTUNE-FACES", pc=self._landing(truncated))
+        result = self.step("confirm", pc, target="CONTINUE")
+        self.assertEqual(result["status"], "refused", result)
+        self.assertIn("refusing CONTINUE", result["why"])
+        self.assertEqual(pc.keys, [])
+
+    def test_confirm_on_still_refuses_continue_without_a_target(self):
+        """No `continue_for`, no new route: the old plain refusal, byte for byte."""
+        pilot = navigate.Pilot(CATALOG, self.root / "direct", driver=self._landing(),
+                               sleep=self.clock.sleep, clock=self.clock,
+                               highlight_reader=lambda frame, labels, spec: "CONTINUE")
+        pilot.look()
+        with self.assertRaises(navigate.Forbidden) as raised:
+            pilot.confirm_on("FRANCHISE_LANDING", "CONTINUE")
+        self.assertEqual(raised.exception.reason,
+                         "'CONTINUE' isn't an allowed confirm on FRANCHISE_LANDING")
+        self.assertEqual(pilot.driver.keys, [])
+
+    def test_continue_proof_names_the_read_it_used(self):
+        pilot = navigate.Pilot(CATALOG, self.root / "direct2", driver=self._landing(),
+                               sleep=self.clock.sleep, clock=self.clock,
+                               highlight_reader=lambda frame, labels, spec: "CONTINUE")
+        pilot.look()
+        proof = pilot.continue_proof("CAREER-TUNE-TEST")
+        self.assertEqual(proof["source"], "label")
+        self.assertEqual(proof["label"], "CAREER-TUNE-TEST-AUTOSAVE")
+
+    def test_the_landing_handback_offers_continue_and_create_load(self):
+        _, started = self.start("advance", "CAREER-TUNE-TEST", pc=self._landing())
+        next_commands = self.handback()["next"]
+        self.assertTrue(any('--target "CONTINUE"' in command for command in next_commands),
+                        next_commands)
+        self.assertTrue(any('--target "CREATE / LOAD"' in command for command in next_commands),
+                        next_commands)
 
 
 if __name__ == "__main__":

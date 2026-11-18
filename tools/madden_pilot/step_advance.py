@@ -23,6 +23,8 @@ Safety is re-validated on **every** call, not just at start (plan §2.5):
   by default);
 * the catalog's `never_select` and `forbidden_keys`, `EXIT TO DESKTOP`/`NO` on a quit modal, and
   `PLAY SEASON GAME` outside watch-game mode are refused before any key is sent;
+* `dismiss` presses Space only on a screen whose catalogued way on is a `dismiss` step
+  (`ACCOUNT_ERROR`'s focused OK, the warning a cold boot lands on), so a stepped run can pass it;
 * `confirm --allow-space` presses Space only on the measured screens whose control has no OCR
   label (`ALLOW_SPACE_SCREENS`: `GAME_PREGAME_PIVOT`, the `GAME_PREGAME_PRIMETIME` card reading
   where OCR did not see its BACK footer, and the `GAME_KICKOFF` hold), never on
@@ -62,7 +64,8 @@ from pathlib import Path
 
 from tools.madden_pilot import screens, sim
 from tools.madden_pilot.navigate import (
-    Forbidden, Pilot, PilotStop, Stuck, Unknown, loaded_state_path, read_loaded_franchise,
+    CONTINUE_LABEL, CONTINUE_SCREEN, Forbidden, Pilot, PilotStop, Stuck, Unknown,
+    loaded_state_path, read_loaded_franchise,
 )
 from tools.madden_pilot.screens import UNKNOWN, label_match, load_catalog, norm
 
@@ -77,9 +80,10 @@ STATE_VERSION = 1
 
 MODES = ("watch-game", "sim-season", "advance")
 BOUNDARIES = ("action", "clock", "play")
-ACTIONS = ("look", "wait", "key", "confirm", "goto", "sim-chunk", "write-ready", "finish")
+ACTIONS = ("look", "wait", "key", "confirm", "dismiss", "goto", "sim-chunk", "write-ready",
+           "finish")
 # Actions that send input (a stopped or finished session refuses these).
-INPUT_ACTIONS = ("key", "confirm", "goto", "sim-chunk")
+INPUT_ACTIONS = ("key", "confirm", "dismiss", "goto", "sim-chunk")
 # Actions still allowed on a stopped session. Only the ones that press nothing: Q2 (may a stopped
 # session write the recording marker or leave?) is open, so `write-ready` and `finish` are out.
 SAFE_WHEN_STOPPED = ("look", "wait", "step-status")
@@ -658,6 +662,11 @@ class StepGuard:
             if not (label_match(target, tile) or label_match(target, save)):
                 return (f"this session drives {save}; confirming {target!r} on FRANCHISE_LIST "
                         f"would load another save")
+        if screen == CONTINUE_SCREEN and label == norm(CONTINUE_LABEL):
+            # CONTINUE resumes whichever franchise the profile played last: allowed only when this
+            # session's own save is provable (`Pilot.continue_proof`'s two reads), and the hub is
+            # verified after the press (`jobs.verify_continued`). M-1907 option (a).
+            return pilot.continue_refusal(self.state.get("save"))
         if label == norm(PLAY_SEASON_GAME) and not (
                 self.state.get("mode") == "watch-game"
                 and self.state.get("allow_play_season_game")):
@@ -668,6 +677,46 @@ class StepGuard:
             return (f"{target!r} isn't an allowed confirm on {screen} "
                     f"(allowed: {', '.join(allowed) if allowed else 'none'})")
         return None
+
+    def dismiss_refusal(self, pilot):
+        """Why this session may not `dismiss` the screen it is on, or None.
+
+        `dismiss` is Space on a dialog whose safe default is its one way on and whose button has no
+        allow-listed label: `ACCOUNT_ERROR` ("Mods require being offline …", focused OK) is the
+        measured one, and the catalog already says so with its `dismiss` exit. A stepped run that
+        met it from a cold boot could not pass it — `confirm` refuses every label there (its
+        `confirm_ok` is empty) and `key` refuses Space — so its own `next` list offered only
+        `look`/`finish` and the run died on the warning (tier-t-unblock, M-1905).
+
+        The allow-list is the catalog's own `dismiss` exits, never a screen name in this module: a
+        screen a `dismiss` is not catalogued for is refused with no key sent.
+        """
+        screen = pilot.screen
+        if screen is None:
+            return "no screen has been read yet; look before dismissing"
+        spec = pilot.spec(screen)
+        if spec.get("forbidden"):
+            return f"{screen} is a forbidden screen; nothing is dismissed on it"
+        allowed = self.dismiss_screens()
+        if screen not in allowed:
+            return (f"{screen} is not a screen whose exit is `dismiss` "
+                    f"({', '.join(allowed) if allowed else 'none'}): Space is pressed only on a "
+                    f"catalogued dialog whose focused default is its one way on")
+        if spec.get("never_select"):
+            return f"{screen} is never_select: nothing is dismissed on it"
+        if spec.get("quit_guard") or spec.get("loads_franchise"):
+            return f"{screen} guards a quit or a franchise load; Space is not pressed on it"
+        banned = {pilot.key_name(k).lower() for k in (spec.get("forbidden_keys") or [])}
+        banned |= {str(k).lower() for k in (spec.get("forbidden_keys") or [])}
+        if pilot.key_name("select").lower() in banned:
+            return f"Space is a forbidden key on {screen}: nothing is dismissed there"
+        return None
+
+    def dismiss_screens(self):
+        """The catalogued screens whose way on is a `dismiss` step (`ACCOUNT_ERROR`)."""
+        return tuple(name for name, spec in self.screens.items()
+                     if any(step and step[0] == "dismiss"
+                            for steps in (spec.get("exits") or {}).values() for step in steps))
 
     def _allow_space_refusal(self, pilot, spec, target, on_words):
         if target:
@@ -808,6 +857,7 @@ def _handback_payload(state, observation, *, reason, kind="StepHandback", last_a
 
 
 _SINGLE_EXIT = {}
+_DISMISS_ONLY = {}
 
 
 def _single_confirm_exit(screen):
@@ -836,6 +886,21 @@ def _single_confirm_exit(screen):
                 label = target
     _SINGLE_EXIT[screen] = label
     return label
+
+
+def _single_dismiss_exit(screen):
+    """True when every way on from `screen` is one `dismiss` step (`ACCOUNT_ERROR`'s focused OK).
+
+    The catalog decides, not a screen name in this module: a dialog whose only exit is a `dismiss`
+    is exactly the one `step-do --action dismiss` is for. Cached with `_SINGLE_EXIT`.
+    """
+    if screen in _DISMISS_ONLY:
+        return _DISMISS_ONLY[screen]
+    spec = (load_catalog().get("screens") or {}).get(screen) or {}
+    exits = list((spec.get("exits") or {}).values())
+    _DISMISS_ONLY[screen] = bool(exits) and all(
+        len(steps) == 1 and str(steps[0][0]) == "dismiss" for steps in exits)
+    return _DISMISS_ONLY[screen]
 
 
 def _next_commands(state, observation):
@@ -867,6 +932,11 @@ def _next_commands(state, observation):
     elif screen == "PROGRESSION_WARNING":
         # MED-3: the dialog behind a tile load; Proceed is the only label the step engine names.
         out = [f'{base} confirm --target "PROCEED WITHOUT PROGRESSION"']
+    elif _single_dismiss_exit(screen):
+        # The MMC ACCOUNT ERROR's one control is its focused OK, which has no allow-listed label:
+        # `dismiss` is the step engine's press for it (tier-t-unblock, M-1905). Without this entry a
+        # stepped cold boot offered only look/finish and died on the warning.
+        out = [f"{base} dismiss"]
     elif screen == "COACH_PROGRESS":
         # MED-A: the ability recap drawn after a simmed week. Its one measured exit is CONTINUE
         # (`catalog.json`: COACH_PROGRESS -> HUB_WEEKLY by `confirm CONTINUE`); without it the
@@ -904,6 +974,12 @@ def _next_commands(state, observation):
         out = []
         if tile:
             out = [f'{base} confirm --target "{tile}"', f"{base} key --key right"]
+    elif screen == "FRANCHISE_LANDING":
+        # CONTINUE is offered because it is the one route that opens the profile's own franchise
+        # with no save write (M-1907 (a)); the confirm itself re-reads the frame and refuses unless
+        # this session's save is provable, so the suggestion is safe to print. CREATE / LOAD stays
+        # the route that loads a named tile instead of the profile's last-played one.
+        out = [f'{base} confirm --target "CONTINUE"', f'{base} confirm --target "CREATE / LOAD"']
     else:
         label = _single_confirm_exit(screen)
         if label:
@@ -1157,7 +1233,23 @@ def _pending_load_check(pilot, state):
     `_verify_loaded` passes trivially. The flag stays set until a hub arrives, whichever later
     step lands there (`confirm` on the warning, a `wait`, a `look`, a `goto`), so the year/week is
     still checked against the save before the session drives on.
+
+    A **CONTINUE** on FRANCHISE_LANDING is checked the same way and one step harder (M-1907 (a)):
+    `pending_continue_verify` remembers the card that was pressed and `jobs.verify_continued`
+    requires the hub's header to read and to agree with the save *and* with that card — a wrong
+    league is a safety stop, never a sim.
     """
+    if state.get("pending_continue_verify") and pilot.screen in HUB_SCREENS:
+        state.set(pending_continue_verify=False)
+        jobs = _jobs()
+        folder = state.get("folder") or None
+        if folder is None:
+            try:
+                folder = str(jobs.saves_dir())
+            except Exception:                 # no saves folder: the header check still runs
+                folder = None
+        jobs.verify_continued(pilot, state.get("save"), folder,
+                              card=state.get("continue_card"))
     if not state.get("pending_load_verify"):
         return
     if pilot.screen not in HUB_SCREENS:
@@ -1172,7 +1264,11 @@ def _do_confirm(pilot, state, guard, opts):
                                 on_words=opts.get("on_words"))
     if why:
         raise StepRefused(why)
+    jobs = _jobs()
     loading = pilot.screen == "FRANCHISE_LIST" and not opts.get("allow_space")
+    continuing = (pilot.screen == CONTINUE_SCREEN and not opts.get("allow_space")
+                  and label_match(opts.get("target") or "", CONTINUE_LABEL))
+    card = jobs.landing_card(pilot.frame) if continuing else None
     if opts.get("allow_space"):
         pilot.press("select", hold=opts.get("hold") or 0.08, _confirm=True)
         state.set(space_presses=int(state.get("space_presses") or 0) + 1)
@@ -1186,7 +1282,14 @@ def _do_confirm(pilot, state, guard, opts):
             tile = _tile(state.get("save"))
             if tile:
                 pilot.highlight(tile, limit=8)
-        pilot.confirm_on(pilot.screen, opts["target"], wait=1.0)
+        pilot.confirm_on(pilot.screen, opts["target"], wait=1.0,
+                         continue_for=(state.get("save") if continuing else None))
+    if continuing:
+        # The proof the press relied on and the card it pressed, kept for the hub check that
+        # `_pending_load_check` runs on whichever later step first reaches a hub (M-1907 (a)).
+        state.set(pending_continue_verify=True)
+        state.set(continue_card=card)
+        state.set(continue_proof=getattr(pilot, "continue_proof_used", None))
     if loading:
         # The load is not verified until a hub is on screen (L13): the frame after Space can be
         # the progression warning (header None) or a blank transition, so `_pending_load_check`
@@ -1196,6 +1299,26 @@ def _do_confirm(pilot, state, guard, opts):
     arg = opts.get("target") or f"space on {' '.join(opts.get('on_words') or [])}"
     pilot.look()
     return {"reason": f"step complete: confirmed {arg!r} on {pilot.screen}", "arg": arg}
+
+
+def _do_dismiss(pilot, state, guard, opts):
+    """Space on a catalogued dialog whose one way on is its focused default (`ACCOUNT_ERROR`).
+
+    The step engine's missing key (tier-t-unblock, M-1905): a cold boot lands on the MMC warning,
+    its only control is the focused OK, and `confirm`/`key` both refuse Space there — so a stepped
+    run from a cold boot could never leave it. `Pilot.dismiss` is the same press `wait_menu` makes
+    on this screen; the guard above decides whether this screen may take it at all.
+    """
+    pilot.look()
+    why = guard.dismiss_refusal(pilot)
+    if why:
+        raise StepRefused(why)
+    screen = pilot.screen
+    pilot.dismiss()                               # the frame just read is the one it presses on
+    state.set(dismisses=int(state.get("dismisses") or 0) + 1)
+    pilot.look()
+    return {"reason": f"step complete: dismissed {screen} (Space on its focused default), now on "
+                      f"{pilot.screen}", "arg": screen}
 
 
 def _do_goto(pilot, state, guard, opts):
@@ -1296,8 +1419,8 @@ def _do_finish(pilot, state, guard, opts):
 
 
 HANDLERS = {"look": _do_look, "wait": _do_wait, "key": _do_key, "confirm": _do_confirm,
-            "goto": _do_goto, "sim-chunk": _do_sim_chunk, "write-ready": _do_write_ready,
-            "finish": _do_finish}
+            "dismiss": _do_dismiss, "goto": _do_goto, "sim-chunk": _do_sim_chunk,
+            "write-ready": _do_write_ready, "finish": _do_finish}
 
 
 def _look_stalled(state):

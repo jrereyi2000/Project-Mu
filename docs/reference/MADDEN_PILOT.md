@@ -368,7 +368,8 @@ overwrite a run's frames. Then it takes one baseline look (`steps/0001_…`) and
 | `look` | — | One capture + OCR, plus clock and week; sends no input. |
 | `wait` | `--seconds 1..30 [--until-change]` | Polls at about 1 Hz until the screen, the clock or the non-ticker `time_words` change, so a transient black/loading frame is not read as a `Stuck` stop. |
 | `key` | `--key up\|down\|left\|right\|z\|c\|escape\|backspace\|pgup\|pgdn [--hold 0.1..2.0]` | One guarded key. Space and Enter are never accepted here — a label is only chosen through `confirm`. |
-| `confirm` | `--target LABEL`, or `--allow-space --on-words W… [--hold S]` | Space, only on a label whose highlight reads back on that frame and that is in the screen's allow-list. `--allow-space` is the word-guarded form for the measured screens whose control has no OCR label (`GAME_PREGAME_PIVOT`, `GAME_PREGAME_PRIMETIME` and the `GAME_KICKOFF` hold): it presses only on a frame holding the `--on-words` and not the excluded words, at most 20 times a session — never on `UNKNOWN`, a named-label screen, a quit guard or a franchise load. On the card's `GAME_PREGAME_PRIMETIME` reading the words are `OVR` alone, because the frame that made it a separate screen is the frame whose `BACK` footer OCR missed, and `BACK` is the one word that must never be asked for there (M-1801). `PLAY SEASON GAME` only in `watch-game` mode; `EXIT TO DESKTOP` and `NO` are refused on a quit modal. A confirm on `FRANCHISE_LIST` also checks **what loaded**: `jobs._verify_loaded`'s year/week-against-the-save rule runs on whichever later step first reaches a `HUB_*` screen, so it still fires when `PROGRESSION_WARNING` or a blank transition frame sits between the tile and the hub (a wrong save is a safety stop, `stop.json`), and an unreadable saves folder after Space is a safety stop rather than an argument refusal. |
+| `confirm` | `--target LABEL`, or `--allow-space --on-words W… [--hold S]` | Space, only on a label whose highlight reads back on that frame and that is in the screen's allow-list. `--allow-space` is the word-guarded form for the measured screens whose control has no OCR label (`GAME_PREGAME_PIVOT`, `GAME_PREGAME_PRIMETIME` and the `GAME_KICKOFF` hold): it presses only on a frame holding the `--on-words` and not the excluded words, at most 20 times a session — never on `UNKNOWN`, a named-label screen, a quit guard or a franchise load. On the card's `GAME_PREGAME_PRIMETIME` reading the words are `OVR` alone, because the frame that made it a separate screen is the frame whose `BACK` footer OCR missed, and `BACK` is the one word that must never be asked for there (M-1801). `PLAY SEASON GAME` only in `watch-game` mode; `EXIT TO DESKTOP` and `NO` are refused on a quit modal. A confirm on `FRANCHISE_LIST` also checks **what loaded**: `jobs._verify_loaded`'s year/week-against-the-save rule runs on whichever later step first reaches a `HUB_*` screen, so it still fires when `PROGRESSION_WARNING` or a blank transition frame sits between the tile and the hub (a wrong save is a safety stop, `stop.json`), and an unreadable saves folder after Space is a safety stop rather than an argument refusal. **`CONTINUE` on `FRANCHISE_LANDING`** is the one new allowance (M-1907 option (a), builder-46): it is allowed only when this session's own save is **provable** — the persisted tile record names the same tile, or the landing card's own last-loaded label reads the save's name, its `<save>-AUTOSAVE` or its tile (`navigate.Pilot.continue_proof`) — and the hub it resumes is then checked by `jobs.verify_continued`: the header must read and agree with the save **and** with the card (a truncated autosave label, a header-less hub or another week is a safety stop, never a sim). Without a target it is refused exactly as before (`'CONTINUE' isn't an allowed confirm on FRANCHISE_LANDING`). |
+| `dismiss` | — | Space on a dialog whose catalogued way on is a `dismiss` step and whose focused default is its only control — today `ACCOUNT_ERROR` ("Mods require being offline …", OK). Without it a stepped cold boot could not pass the MMC warning at all: its `confirm_ok` is empty, so `confirm` refused every label, and `key` refuses Space (M-1905; builder-46). The allow-list is the catalog's own `dismiss` exits, never a screen name in the engine; a screen without one is refused and presses nothing. |
 | `goto` | `--target SCREEN [--max-steps 1..8]` | One bounded route burst; stops on arrival, a refusal, or any `UNKNOWN`/unreadable frame. |
 | `sim-chunk` | `--kind week\|supersim-quarter\|supersim-cop\|supersim-play\|autosave-copy` | One logical advance unit (one week's FORCE ADVANCE + SIM AHEAD, one supersim jump, or one autosave copy), then a hand-back with the clock and week. A supersim kind waits at most `SIM_CHUNK_TIMEOUT` (30 s) for the sim to clear and hands back the frame the wait lands on — no Escape and no second pause wait after the budget — instead of the helper's 180 s blind block. Never a 320-press blind loop. |
 | `write-ready` | `[--ready-token T] [--hold-seconds S]` | Writes `ready.json` (the mod-check driver's recording marker) with the current screen, clock and hold deadline; it takes the one look the marker needs. |
@@ -406,12 +407,18 @@ and `stop.json` as one JSON object.
 
 **Safety across steps** (`StepGuard`, re-validated on **every** call, not just at start): the save
 class above; `watcher_running()`; the catalog's `never_select` and `forbidden_keys`;
-`EXIT TO DESKTOP`/`NO` on a quit modal; `PLAY SEASON GAME` refused outside `watch-game` mode; and
-the stop lock — a `stopped` session refuses every action that presses a key or writes the marker,
+`EXIT TO DESKTOP`/`NO` on a quit modal; `PLAY SEASON GAME` refused outside `watch-game` mode;
+`dismiss` allowed only on a screen whose catalogued way on is a `dismiss` exit (`ACCOUNT_ERROR`), and
+`CONTINUE` on `FRANCHISE_LANDING` only when this session's save is provable (see the action table);
+and the stop lock — a `stopped` session refuses every action that presses a key or writes the marker,
 allowing only the no-key `look`, `wait` and `step-status` (there is no leave path yet: whether a
 stopped session may `finish` or `write-ready` is an open question for JR), and a `done` session
 stays done through a `look` while input on it is refused without writing a new `stop.json`. A
 stopped or finished session is never reopened by a later call.
+
+`handback.json`'s `next` list names the two presses a stepped run has no option for otherwise: a
+`dismiss` on `ACCOUNT_ERROR`, and, on `FRANCHISE_LANDING`, `CONTINUE` (the guard re-reads the frame
+and refuses it when the save is not provable) beside `CREATE / LOAD`.
 
 ### 5.4 A launch that never gets a window (`--launch-grace`, `launch_diagnosis`)
 
@@ -565,6 +572,39 @@ its meaning — `--load-stall` can only *shorten* a wait whose frame has stopped
 load that is still moving, and the default is about five times the measured healthy load (~25 s).
 The franchise load after a tile is confirmed keeps its own bounded waits (`LOAD_TIMEOUT`, 120 s),
 so a hang there already hands back inside two minutes.
+
+### 5.8 A window over the game is not a load (`COVER_MIN_FRACTION`, the `cover` block)
+
+`look` grabs **Madden's client rect** with mss, so it captures whatever is drawn on top of it. On
+2026-11-17 that made four launches hand back `UNKNOWN [MADDEN_LOAD_ART]` (`--load-stall` at 120, 243,
+182 and 90 s) while the truth was **`EALaunchHelper.exe`'s full-screen `EA Splash Screen` over the
+game**, with EA Desktop's `EC:10007` "logged in on another device" notice drawn over it: OCR read
+the splash's own MADDEN 27 promo art, which is exactly the words the load-art signature matches, and
+behind it the game was at PRESS ANY BUTTON every time (`data/pilot_runs/tier-t-unblock-frames/`
+`REPORT.md` FINDING 1, frames `01`→`03`, `09`; builder-46, M-1905).
+
+**The rule** (`navigate.covering_window`, `Pilot.covered`): while a frame is read, Madden's client
+window is compared with the other top-level windows — the same `win.call(["windows"])` list §5.7's
+preflight uses, which is in **EnumWindows order, topmost first**, so a window listed *before* the
+game is drawn over it. A visible, non-minimised foreign window (not another window of Madden's own
+process) covering at least `COVER_MIN_FRACTION` (0.5) of the client area is a cover. A tooltip, a
+notification or the taskbar strip never reaches it, and a window listed *behind* the game covers
+nothing however much the rects overlap.
+
+**A covered frame is never believed.** It is saved as `steps/NNNN_COVERED.png`/`.json` (with the
+discarded classification and the cover block beside it, so the evidence survives), it is **not**
+classified as a screen, its picture is **not** read for a known-unknown signature (`stop()`
+`read_signature=False`), and `last_known` is left alone. The stop names the covering window's own
+title and exe, the share of the client area it covers, and what to do — close it (or wait for it),
+and, when it is EA's launch helper showing an offline notice, dismiss that notice or close the helper
+and check EA Desktop's connection. It arrives as the `cover` block (`title`, `exe`, `pid`,
+`fraction`, `rect`, `game_rect`, `next`) on the stop, so `boot-game`'s `handback.json` and `launch`'s
+`result.json` both carry it, with `next` from the block rather than "check the screenshot".
+
+**What it costs.** The probe runs on the two frames where a cover can arrive unseen — one that reads
+UNKNOWN (the measured false hand-back) and one whose picture changed since the last look — so a
+steady run of recognised looks still costs one driver call each. A stepped call has no in-process
+screen, so its `last_known` from `step_state.json` stands in for "the picture did not change".
 
 ## 6. Safety rules
 
