@@ -20,6 +20,9 @@ exactly as it found it, so the other session's hunks are still uncommitted after
     # see what would be claimed, and change nothing
     python3 -m tools.commit_paths --paths PROJECT_SPEC.md --list
 
+    # a deletion, or both halves of a `git mv` (the old path is the deletion, the new one a file)
+    python3 -m tools.commit_paths --paths docs/not_started/PLAN.md docs/in_progress/PLAN.md -m "..."
+
     # was a commit clean, or did it sweep someone else's hunks?
     python3 -m tools.commit_paths --check 7773aec9
 
@@ -32,20 +35,29 @@ that file). A hunk cannot be split: if your line and another session's are adjac
 unchanged line between them, git reports one hunk and this tool will claim both -- it prints
 every staged hunk first, so run `--list` and look.
 
-How it is built. The tool reads `HEAD`'s version of each path, splices only the claimed hunks
-onto it, writes that blob into a **temporary index** (`GIT_INDEX_FILE`), verifies that the diff
-between `HEAD` and the staged tree is exactly the claim, and commits that index. The real index
-and the working tree are never written, so another session's staged entries and uncommitted
-hunks survive; afterwards the tool refreshes the real index entry for each committed path only
-when that entry was still `HEAD`'s own (nothing had staged it), which is what keeps `git status`
-showing just the other session's work.
+How it is built. The tool reads the **base** commit (`HEAD` at the start of the run) for each
+path, splices only the claimed hunks onto that base's version, writes the result into a
+**temporary index** (`GIT_INDEX_FILE`), verifies that the diff between the base and the staged
+tree is exactly the claim, and commits that index. Nothing is read against the live `HEAD` after
+the base is taken: a session that commits while this one is being built would otherwise move every
+hunk's line numbers and land the claim in the wrong place (the plan/build race, H2). A **tracked
+path that is gone from disk is a deletion**, claimed as a deletion and staged with
+`update-index --force-remove` -- staging it as a modification used to commit an empty file over
+it, and that is what a `git mv` did to its old path (H1); a `git mv` therefore lands as a
+deletion plus a new file when both paths are named.
 
-It refuses, committing nothing, when a claimed hunk does not apply cleanly to `HEAD` (its
-removed lines are not `HEAD`'s lines at that position), when a range covers no changed line or
+The real index and the working tree are never written, so another session's staged entries and
+uncommitted hunks survive; afterwards the tool refreshes the real index entry for each committed
+path only when that entry was still the base's own (nothing had staged it), which is what keeps
+`git status` showing just the other session's work. A deletion's entry is removed from the index
+the same way.
+
+It refuses, committing nothing, when a claimed hunk does not apply cleanly to the base (its
+removed lines are not the base's lines at that position), when a range covers no changed line or
 cuts through a hunk, when the path is binary, unmerged, a symlink or a submodule, and when the
 commit message has no `Model:` trailer. The branch moves with a compare-and-swap
 (`update-ref HEAD <new> <old>`), so a commit another session lands while this one is being built
-makes it re-read the diff and rebuild rather than write a tree built on the old `HEAD` -- which a
+makes it re-read the diff and rebuild rather than write a tree built on the old base -- which a
 plain `git commit` from a staged temp index would do, silently reverting that session's commit.
 `--check` is best effort: a commit this helper made leaves a claim receipt under
 `<git-common-dir>/mu_commit_paths/<sha>.json`, and `--check` compares the commit with it; a
@@ -172,12 +184,17 @@ def parse_hunks(diff):
     return hunks, False
 
 
-def path_hunks(path):
-    proc = git("diff", "--no-color", "--no-ext-diff", "-U0", "HEAD", "--", path, check=False)
+def path_hunks(path, base="HEAD"):
+    """The uncommitted hunks of `path`, read against `base` (never the moving `HEAD`).
+
+    `base` is the commit the whole claim is built on, read once before the diff (H2); comparing
+    against `HEAD` let another session's commit land between the plan and the build and moved
+    every hunk's line numbers without the plan noticing."""
+    proc = git("diff", "--no-color", "--no-ext-diff", "-U0", base, "--", path, check=False)
     if proc.returncode != 0:
         raise Refused(
-            "cannot diff %s against HEAD: %s"
-            % (path, proc.stderr.decode("utf-8", "replace").strip())
+            "cannot diff %s against %s: %s"
+            % (path, base, proc.stderr.decode("utf-8", "replace").strip())
         )
     hunks, binary = parse_hunks(proc.stdout)
     if binary:
@@ -240,14 +257,24 @@ class PathPlan:
     path: str
     hunks: list = field(default_factory=list)  # list[(index, Hunk)]
     new_file: bool = False
+    deleted: bool = False
     mode: str = "100644"
     lines: int = 0
     added: int = 0
     removed: int = 0
+    base: str = ""
 
 
 def plan_paths(args):
-    """Work out exactly what each path will commit, refusing anything ambiguous."""
+    """Work out exactly what each path will commit, refusing anything ambiguous.
+
+    The commit the claim is read against is taken **once, at the top** (H2): `git diff`, the
+    `ls-tree` entry and the base blob all use that same commit, so a commit another session lands
+    while the claim is being built cannot move a hunk to a different line without the compare-
+    and-swap seeing it and rebuilding. A tracked path that is gone from disk is planned as a
+    **deletion** and staged with `update-index --force-remove` (H1): staging it as a
+    modification would commit an empty file over it."""
+    base = head_sha()
     ranges = {}
     order = []
     for spec in args.paths or []:
@@ -276,8 +303,8 @@ def plan_paths(args):
     for path in order:
         if "," in path:
             raise Refused("%s: a path with a comma cannot be staged safely here" % path)
-        entry = git_out("ls-tree", "HEAD", "--", path)
-        plan = PathPlan(path=path)
+        entry = git_out("ls-tree", base, "--", path)
+        plan = PathPlan(path=path, base=base)
         if not entry:
             if not os.path.exists(path):
                 raise Refused("%s is not in HEAD and not on disk" % path)
@@ -301,7 +328,18 @@ def plan_paths(args):
                 % (path, mode, "symlink" if mode == "120000" else "submodule or special")
             )
         plan.mode = mode
-        hunks = path_hunks(path)
+        if not os.path.lexists(path):
+            # A tracked path gone from disk is a deletion, not an edit: staging it as a
+            # modification would write an empty blob over the file (H1). `git mv` is this plus a
+            # new file at the destination, so both halves land when both paths are named.
+            if ranges.get(path):
+                print("note: %s is deleted, so the whole file is claimed (ranges ignored)" % path,
+                      file=sys.stderr)
+            plan.deleted = True
+            plan.removed = len(base_blob(path, plan)[0])
+            plans.append(plan)
+            continue
+        hunks = path_hunks(path, base)
         spans = ranges.get(path) or []
         if not hunks:
             if spans:
@@ -332,8 +370,11 @@ def plan_paths(args):
 
 
 def base_blob(path, plan):
-    """HEAD's bytes for a path, as (content lines, ends with newline)."""
-    sha = git_out("rev-parse", "HEAD:%s" % path)
+    """The claim's base commit's bytes for a path, as (content lines, ends with newline).
+
+    `plan.base` is the commit read once when the claim was planned, not the live `HEAD`: a commit
+    that landed since then would otherwise change the lines a hunk is spliced onto (H2)."""
+    sha = git_out("rev-parse", "%s:%s" % (plan.base or "HEAD", path))
     raw = git("cat-file", "blob", sha).stdout
     if not raw:
         return [], True
@@ -424,6 +465,7 @@ def write_receipt(sha, plans):
         for plan in plans:
             paths[plan.path] = {
                 "new_file": plan.new_file,
+                "deleted": plan.deleted,
                 "numstat": [plan.added, plan.removed],
                 "hunks": [
                     {
@@ -464,6 +506,10 @@ def describe(plans, out=None):
             print("  %s  new file, committed whole" % plan.path, file=out)
             total += 1
             continue
+        if plan.deleted:
+            print("  %s  deleted (+0 -%d)" % (plan.path, plan.removed), file=out)
+            total += 1
+            continue
         print(
             "  %s  %d hunk(s) claimed (+%d -%d)"
             % (plan.path, len(plan.hunks), plan.added, plan.removed),
@@ -477,6 +523,9 @@ def print_hunks(plan, out=None):
     out = out or sys.stdout
     if plan.new_file:
         print("  %s: new file (every line is yours)" % plan.path, file=out)
+        return
+    if plan.deleted:
+        print("  %s: deleted (committed as a deletion, not an empty file)" % plan.path, file=out)
         return
     for index, hunk in plan.hunks:
         low, high = hunk.new_span
@@ -523,32 +572,33 @@ def commit(args):
             "GIT_INDEX_FILE is set in this environment; this tool stages in its own temporary "
             "index and would otherwise touch that one. Unset it and run again"
         )
-    plans = plan_paths(args)
 
-    if args.dry_run:
-        print("dry run -- nothing staged, nothing committed:")
-        for plan in plans:
-            print_hunks(plan)
-        describe(plans)
-        return 0
-
-    message = read_message(args)
-    if not TRAILER_RE.search(message) and not args.allow_missing_trailer:
-        raise Refused(
-            "the commit message has no `Model: <id>` trailer (CLAUDE.md requires one). Add it, "
-            "or pass --allow-missing-trailer if this is not a project commit"
-        )
-
-    print("staging only the claimed hunks:")
-    for plan in plans:
-        print_hunks(plan)
-
-    # Another session may commit between reading HEAD and writing our commit; a plain `git
-    # commit` would then land a tree built on the old HEAD and silently revert the other
-    # commit. So the branch is moved with a compare-and-swap (`update-ref HEAD new old`) and
-    # the whole claim is re-read and rebuilt if HEAD moved.
+    # Another session may commit while this one is being built; a plain `git commit` would then
+    # land a tree built on the old HEAD and silently revert the other commit. So **the base is
+    # read first** and the claim is planned against it (H2: the diff, the `ls-tree` entry and the
+    # base blobs all use that one commit -- planning against the moving `HEAD` and reading
+    # `before` afterwards let a raced commit shift every hunk's line numbers), and the branch is
+    # moved with a compare-and-swap (`update-ref HEAD new old`), so a commit that lands in the
+    # window makes this rebuild from the new base rather than write a stale tree.
     for attempt in range(1, 4):
         before = head_sha()
+        plans = plan_paths(args)
+        if attempt == 1:  # a retry has already printed the claim and read the message
+            if args.dry_run:
+                print("dry run -- nothing staged, nothing committed:")
+                for plan in plans:
+                    print_hunks(plan)
+                describe(plans)
+                return 0
+            message = read_message(args)
+            if not TRAILER_RE.search(message) and not args.allow_missing_trailer:
+                raise Refused(
+                    "the commit message has no `Model: <id>` trailer (CLAUDE.md requires one). "
+                    "Add it, or pass --allow-missing-trailer if this is not a project commit"
+                )
+            print("staging only the claimed hunks:")
+            for plan in plans:
+                print_hunks(plan)
         sha = build_and_move(plans, message, before)
         if sha:
             break
@@ -557,7 +607,6 @@ def commit(args):
             "%d of 3)" % (before[:8], attempt),
             file=sys.stderr,
         )
-        plans = plan_paths(args)
     else:
         raise Refused(
             "HEAD kept moving while the claim was built (another session is committing); "
@@ -569,7 +618,8 @@ def commit(args):
     print("committed %s" % sha)
     for plan in plans:
         print("  %s  +%d -%d%s" % (plan.path, plan.added, plan.removed,
-                                   " (new file)" if plan.new_file else ""))
+                                   " (new file)" if plan.new_file else
+                                   " (deleted)" if plan.deleted else ""))
     refresh_real_index(plans, before, sha)
     print("")
     print("The working tree was not written; the hunks you did not claim are still uncommitted.")
@@ -578,6 +628,12 @@ def commit(args):
 
 def build_and_move(plans, message, before):
     """Stage the claim onto `before` and move the branch; None when HEAD had moved."""
+    base = (plans[0].base if plans else "") or before
+    if base != before:
+        # The claim was read against a different commit than the one this build would extend
+        # (another session committed between the two reads). Never build on one base and CAS on
+        # another: report the move so the caller re-plans.
+        return None
     tmp_index = os.path.join(tempfile.mkdtemp(prefix="mu_commit_paths_"), "index")
     env = dict(os.environ)
     env["GIT_INDEX_FILE"] = tmp_index
@@ -585,6 +641,19 @@ def build_and_move(plans, message, before):
         subprocess.run(["git", "read-tree", before], env=env, check=True,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         for plan in plans:
+            if plan.deleted:
+                # Remove the entry outright: caching an empty blob for the old path would commit
+                # an empty file over it (H1).
+                proc = subprocess.run(
+                    ["git", "update-index", "--force-remove", "--", plan.path],
+                    env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                )
+                if proc.returncode != 0:
+                    raise Refused(
+                        "could not stage the deletion of %s: %s"
+                        % (plan.path, proc.stderr.decode("utf-8", "replace").strip())
+                    )
+                continue
             if plan.new_file:
                 blob = git_out("hash-object", "-w", "--path=%s" % plan.path, plan.path)
             else:
@@ -683,6 +752,19 @@ def refresh_real_index(plans, before, sha):
         current = git_out("ls-files", "-s", "--", plan.path)
         now = git_out("ls-tree", sha, "--", plan.path)
         now_sha = now.split()[2] if now else ""
+        before_sha = before_entry.split()[2] if before_entry else ""
+        if plan.deleted:
+            # The commit removed the path; the real index still holds the old blob, which
+            # `git status` would show as a staged deletion (the same shape as a staged revert).
+            if current and current.split()[1] == before_sha:
+                git("update-index", "--force-remove", "--", plan.path)
+            else:
+                print(
+                    "  note: %s had something staged in the real index; left it alone (git "
+                    "status still shows it)" % plan.path,
+                    file=sys.stderr,
+                )
+            continue
         if plan.new_file:
             if current:
                 print(
@@ -764,6 +846,22 @@ def check(args):
             )
         for path in sorted(committed & claimed):
             want = receipt["paths"][path]
+            if want.get("deleted"):
+                # A claimed deletion: the commit must remove the path and drop exactly the lines
+                # the claim counted, not commit an empty file (H1).
+                added, removed = numstat[path]
+                if removed != str(want["numstat"][1]) and removed != "-":
+                    warnings.append(
+                        "%s: a deletion the claim named removed %s line(s), the claim counted %d"
+                        % (path, removed, want["numstat"][1])
+                    )
+                present = git("cat-file", "-e", "%s:%s" % (full, path), check=False)
+                if present.returncode == 0:
+                    warnings.append(
+                        "%s: the claim names a deletion, but the commit still carries the path"
+                        % path
+                    )
+                continue
             if want.get("new_file"):
                 # a new file has no hunks to claim: compare its size instead
                 added = numstat[path][0]
@@ -802,7 +900,12 @@ def check(args):
     for path in sorted(numstat):
         added, removed = numstat[path]
         hunks = per_path.get(path, [])
-        print("  %s  +%s -%s  %d hunk(s)" % (path, added, removed, len(hunks)))
+        kind = ""
+        if receipt and (receipt.get("paths", {}).get(path) or {}).get("deleted"):
+            kind = "  deleted"
+        elif receipt and (receipt.get("paths", {}).get(path) or {}).get("new_file"):
+            kind = "  new file"
+        print("  %s  +%s -%s  %d hunk(s)%s" % (path, added, removed, len(hunks), kind))
         for group in clusters(hunks, args.cluster_gap):
             print("    HEAD lines %d-%d" % (group[0], group[1]))
         if not receipt and path in set(args.shared):

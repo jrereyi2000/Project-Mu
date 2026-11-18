@@ -238,6 +238,104 @@ def test_a_commit_that_lands_mid_build_is_not_reverted(repo, tmp_path, monkeypat
     assert "+MINE A" not in sh(repo, "show", "--format=", "HEAD^").stdout
 
 
+# ------------------------------------------------------------------ deletions and moves
+
+
+def test_a_deleted_file_is_committed_as_a_deletion_not_an_empty_file(repo, tmp_path):
+    """H1: a tracked path gone from disk used to commit an empty blob over it, exit 0."""
+    (repo / "f.txt").unlink()
+    base = out(repo, "rev-parse", "HEAD")
+
+    assert cp.main(["--paths", "f.txt", "--message-file", commit_message(tmp_path)]) == 0
+
+    sha = out(repo, "rev-parse", "HEAD")
+    assert sha != base
+    assert sh(repo, "cat-file", "-e", "HEAD:f.txt", check=False).returncode != 0
+    assert out(repo, "show", "--format=", "--name-status", "HEAD").split() == ["D", "f.txt"]
+    # the deletion is a deletion, not a zero-byte file
+    numstat = out(repo, "show", "--format=", "--numstat", "HEAD")
+    assert numstat.split("\t")[0] == "0" and numstat.split("\t")[1] == "40"
+    # the real index was refreshed too, so nothing reads as a staged revert afterwards
+    assert out(repo, "status", "--porcelain") == ""
+    assert out(repo, "diff", "--cached", "--name-only") == ""
+    # and --check reads the receipt's deletion claim
+    receipt = json.loads((repo / ".git" / "mu_commit_paths" / ("%s.json" % sha)).read_text())
+    assert receipt["paths"]["f.txt"]["deleted"] is True
+    assert cp.main(["--check", sha]) == 0
+
+
+def test_git_mv_commits_both_halves(repo, tmp_path):
+    """H1: `git mv` used to commit an empty old path plus the new file."""
+    sh(repo, "mv", "f.txt", "g.txt")
+
+    assert cp.main(["--paths", "f.txt", "g.txt", "--message-file", commit_message(tmp_path)]) == 0
+
+    status = out(repo, "show", "--format=", "--name-status", "HEAD").splitlines()
+    # one commit carries both halves; git may render the pair as a rename (R100) or as D + A,
+    # and either is the deletion + add this helper built
+    assert len(status) == 1 and "g.txt" in status[0]
+    assert sh(repo, "cat-file", "-e", "HEAD:f.txt", check=False).returncode != 0
+    assert out(repo, "show", "HEAD:g.txt") == out(repo, "show", "HEAD^:f.txt")
+    assert out(repo, "status", "--porcelain") == ""
+    assert out(repo, "diff", "--cached", "--name-only") == ""
+
+
+def test_the_plan_and_the_build_use_one_base(repo, tmp_path, monkeypatch):
+    """H2: another session's commit between the plan and the build must not move my hunk.
+
+    The race the auditor reproduced: the diff is read against the old HEAD, the other session
+    then commits an insertion, and the claim's line numbers shift by one. The result must be a
+    correct placement (rebuilt against the new base) or a refusal -- never a misplaced hunk."""
+    lines = numbered(20)
+    new = lines[:1] + ["THEIRS\n"] + lines[1:15] + ["MINE\n"] + lines[15:]
+    write(repo / "f.txt", new)
+
+    def other_commits():
+        head = sh(repo, "show", "HEAD:f.txt").stdout.splitlines(True)
+        blob = subprocess.run(
+            ["git", "hash-object", "-w", "--stdin"], cwd=str(repo), check=True,
+            input="".join(head[:1] + ["THEIRS\n"] + head[1:]),
+            capture_output=True, text=True,
+        ).stdout.strip()
+        env = dict(os.environ, GIT_INDEX_FILE=str(repo / ".git" / "other_idx"))
+        subprocess.run(["git", "read-tree", "HEAD"], cwd=str(repo), env=env, check=True,
+                       capture_output=True)
+        subprocess.run(["git", "update-index", "--cacheinfo", "100644,%s,f.txt" % blob],
+                       cwd=str(repo), env=env, check=True, capture_output=True)
+        tree = subprocess.run(["git", "write-tree"], cwd=str(repo), env=env, check=True,
+                              capture_output=True, text=True).stdout.strip()
+        c = subprocess.run(["git", "commit-tree", tree, "-p", "HEAD", "-m", "theirs"],
+                           cwd=str(repo), check=True, capture_output=True, text=True).stdout.strip()
+        sh(repo, "update-ref", "HEAD", c)
+
+    real = cp.plan_paths
+    state = {"n": 0}
+
+    def racing(args):
+        plans = real(args)
+        state["n"] += 1
+        if state["n"] == 1:
+            other_commits()
+        return plans
+
+    monkeypatch.setattr(cp, "plan_paths", racing)
+    code = cp.main(["--paths", "f.txt", "--include-range", "f.txt:17-17",
+                    "--message-file", commit_message(tmp_path)])
+
+    committed = out(repo, "show", "HEAD:f.txt").splitlines()
+    assert committed.count("THEIRS") == 1, committed
+    assert committed.count("MINE") == 1, committed
+    if code == 0:
+        # the rebuilt claim knows THEIRS is now HEAD's line 2: MINE follows line 15
+        assert committed.index("MINE") == committed.index("line 15") + 1, committed
+        assert state["n"] == 2                         # it re-read the diff and rebuilt
+        # the real index here still holds the *other* session's older entry (it committed through
+        # its own temp index), so the helper correctly leaves it alone rather than overwriting it
+    else:
+        assert code == 1
+        assert "MINE" not in committed
+
+
 # ------------------------------------------------------------------ check mode
 
 
