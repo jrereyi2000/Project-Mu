@@ -12,11 +12,18 @@ cost line says "Go allowance (not $0 free)" instead of a $0.00 that reads as fre
 
 Prompt A/B (docs/done/AGENT_WIRE_VOICE_PLAN.md §2.6): `--prompts old|new|both` writes the same sampled
 assignments with the pre-U2 post writer (loaded from git at OLD_WRITER_REV) and/or the current one, side by side
-in captures/social_compare/. `both` also writes a blind-read Markdown file with the answer key at the end.
-`--dry-run` builds and saves the prompt pairs without any model call (useful for checking the pairing offline).
+in captures/social_compare/. `both` also writes a blind scoring sheet: every post's two readings side by side in
+a per-post random order, with the answer key kept aside in a `_key.json` beside it. `--score SHEET` reads a
+human's filled-in sheet against that key and tallies old vs new, so a week can be blind-read for the cost of no
+model call at all. `--sheet-from RESULTS` re-emits a sheet and key from a comparison JSON a real run already
+saved, with a chosen `--seed` (the same seed always gives the same layout). `--dry-run` builds and saves the
+prompt pairs without any model call (useful for checking the pairing offline). A real model call stays opt-in
+and budgeted: no call happens without `--models` actually running, and never in `--score` or `--sheet-from`.
 
   python3 tools/social_model_compare.py --prompts both --db "host=localhost dbname=madden_2036 user=postgres password=postgres"
   python3 tools/social_model_compare.py --prompts both --dry-run --db "..."
+  python3 tools/social_model_compare.py --sheet-from captures/social_compare/2035_w9_...json --seed 7
+  python3 tools/social_model_compare.py --score captures/social_compare/2035_w9_..._blind.md --score-out /tmp/reads.json
 """
 import argparse
 import collections
@@ -138,33 +145,167 @@ def build_prompt(writer, assignment, account, persona, team_name, memory_block="
     return writer.build_post_prompt(assignment, account, persona, team_name, memory_block, parent)
 
 
-def save_blind_markdown(path: str, results: dict, season: int, week: int, prompts: str):
-    """Old/new posts side by side under A/B labels, answer key at the end (JR's blind read)."""
-    flip = random.Random(f"{season}-{week}").random() < 0.5
-    blind = {"A": "old", "B": "new"} if flip else {"A": "new", "B": "old"}
+def _seed_tag(season: int, week: int, seed=None) -> str:
+    """The layout seed's label: a given seed, else the season and week (so a rerun of a week matches)."""
+    return str(seed) if seed is not None else f"{season}-{week}"
+
+
+def blind_layout(season: int, week: int, n: int, seed=None) -> dict:
+    """`{post number: {"A": side, "B": side}}` — each post's two readings in a random order.
+
+    The same seed always draws the same layout, so a sheet can be regenerated and a saved read still scores; the
+    season and week are part of the draw so two weeks do not share one pattern."""
+    tag = _seed_tag(season, week, seed)
+    rng = random.Random(f"social-blind:{tag}:{season}:{week}:{n}")
+    return {i: ({"A": "old", "B": "new"} if rng.random() < 0.5 else {"A": "new", "B": "old"})
+            for i in range(1, n + 1)}
+
+
+def key_path_for(sheet_path: str) -> str:
+    """`…_blind.md` -> `…_blind_key.json`: the answer key kept beside the sheet."""
+    return os.path.splitext(sheet_path)[0] + "_key.json"
+
+
+def _sheet_cell(text: str) -> str:
+    """A post inside a Markdown table cell: pipes escaped, line breaks kept visible."""
+    return (text or "").replace("|", "\\|").replace("\r", "").replace("\n", "<br>").strip()
+
+
+SCORE_WINNERS = {"a": "A", "b": "B", "tie": "tie"}
+
+
+def parse_score_table(text: str) -> dict:
+    """`{post number: "A" | "B" | "tie"}` from a sheet's filled-in Scores table (blank means unread)."""
+    reads = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if len(cells) != 3 or not cells[0].isdigit():
+            continue                      # the reading table has four cells; only the Scores table is scored
+        winner = SCORE_WINNERS.get(cells[1].lower())
+        if winner:
+            reads[int(cells[0])] = winner
+    return reads
+
+
+def save_blind_markdown(path: str, results: dict, season: int, week: int, prompts: str, seed=None,
+                        key_path: str = None, model: str = None) -> dict:
+    """Write the blind scoring sheet and its answer key (`…_key.json`, never shown in the sheet).
+
+    Each post's two readings sit in one row, columns A and B in a per-post random order drawn from the seed; the
+    Scores table at the end is what `--score` reads. One model per sheet (the run's first unless `model` names
+    another), so a score row is never a vote between two models at once. Returns the two paths and the layout."""
+    posts = results.get("posts") or []
+    models = [model] if model else (results.get("models") or [None])[:1]
+    layout = blind_layout(season, week, len(posts), seed=seed)
+    key_path = key_path or key_path_for(path)
     lines = [f"# Agent Wire prompt A/B, {season} Week {week} (blind)", "",
-             "The same assignment written with each prompt version. Read A against B; the answer key is at the end.", ""]
-    for post in results["posts"]:
-        lines.append(f"## {post['n']}. {post['kind']} — {post['subject']}")
-        lines.append("")
-        for model in results["models"]:
-            if len(results["models"]) > 1:
-                lines.append(f"### {model}")
-                lines.append("")
+             "The same assignment written with each prompt version. Each post's two readings are in a random "
+             "order, drawn per post from the sheet's seed, so the order itself gives nothing away. Read A against "
+             "B; the answer key is kept aside in `" + os.path.basename(key_path) + "` and is not shown here.", "",
+             "| # | model · kind | A | B |", "|---|---|---|---|"]
+    key_posts = {}
+    for post in posts:
+        n = post["n"]
+        key_posts[str(n)] = {"kind": post.get("kind"), "subject": post.get("subject")}
+        by_model = post.get("by_model") or {}
+        for model in models:
+            cells = []
             for label in ("A", "B"):
-                key = side_key(blind[label], model, prompts)
-                out = post["by_model"].get(key, {})
-                text = out.get("text") or out.get("error") or ""
-                lines.append(f"**{label}:** {text}")
-                lines.append("")
-        lines.append("---")
-        lines.append("")
-    lines.append(f"Answer key: A = {blind['A']}, B = {blind['B']}")
+                side = layout[n][label]
+                entry = by_model.get(side_key(side, model, prompts), {}) if model else {}
+                cells.append(_sheet_cell(entry.get("text") or entry.get("error") or "(no reading)"))
+            label = f"{post.get('kind')}" + (f" · {model}" if model else "")
+            lines.append(f"| {n} | {label} | {cells[0]} | {cells[1]} |")
+    lines += ["", "## Scores", "",
+              "Read each pair, then write `A`, `B` or `tie` in the winner column; leave it blank to skip the pair. "
+              "Then tally the sheet:", "",
+              f"    python3 -m tools.social_model_compare --score {path}", "",
+              "| # | winner | note |", "|---|---|---|"]
+    for post in posts:
+        lines.append(f"| {post['n']} |  |  |")
     with open(path, "w") as f:
-        f.write("\n".join(lines))
+        f.write("\n".join(lines) + "\n")
+    key = {"season": season, "week": week, "seed": _seed_tag(season, week, seed), "prompts": prompts,
+           "models": models, "sheet": os.path.abspath(path),
+           "layout": {str(n): sides for n, sides in layout.items()}, "posts": key_posts}
+    with open(key_path, "w") as f:
+        json.dump(key, f, indent=1, ensure_ascii=False)
+    return {"sheet": path, "key": key_path, "layout": layout}
 
 
-def main():
+def score_sheet(sheet_path: str, key_path: str = None) -> dict:
+    """Tally a filled-in blind sheet against its answer key: old vs new, ties, unread, and per kind."""
+    key_path = key_path or key_path_for(sheet_path)
+    if not os.path.exists(key_path):
+        raise FileNotFoundError(f"no answer key at {key_path}; pass --key, or regenerate the sheet with --seed")
+    with open(key_path) as f:
+        key = json.load(f)
+    with open(sheet_path) as f:
+        reads = parse_score_table(f.read())
+    layout = {int(n): sides for n, sides in (key.get("layout") or {}).items()}
+    posts = key.get("posts") or {}
+    counts = {"old": 0, "new": 0, "tie": 0, "unread": 0}
+    by_kind, detail = {}, {}
+    for n, sides in sorted(layout.items()):
+        kind = (posts.get(str(n)) or {}).get("kind") or "UNKNOWN"
+        winner = reads.get(n)
+        if winner in ("A", "B"):
+            version = sides.get(winner) or "unread"
+        elif winner == "tie":
+            version = "tie"
+        else:
+            version = "unread"
+        counts[version] = counts.get(version, 0) + 1
+        row = by_kind.setdefault(kind, {"old": 0, "new": 0, "tie": 0, "unread": 0})
+        row[version] += 1
+        detail[n] = {"winner": winner, "version": version, "kind": kind}
+    decided = counts["old"] + counts["new"]
+    return {"sheet": os.path.abspath(sheet_path), "key": os.path.abspath(key_path),
+            "season": key.get("season"), "week": key.get("week"), "seed": key.get("seed"),
+            "prompts": key.get("prompts"), "pairs": len(layout), "counts": counts, "decided": decided,
+            "new_share_of_decided": round(counts["new"] / decided, 4) if decided else None,
+            "by_kind": by_kind, "unknown_numbers": sorted(n for n in reads if n not in layout), "reads": detail}
+
+
+def print_scores(result: dict, out=None):
+    out = out or sys.stdout
+    season = result.get("season")
+    week = result.get("week")
+    print(f"Blind read — season {season if season is not None else '?'} "
+          f"week {week if week is not None else '?'}, {result['pairs']} pairs "
+          f"(seed {result.get('seed')})", file=out)
+    counts = result["counts"]
+    print(f"  old {counts['old']}, new {counts['new']}, tie {counts['tie']}, unread {counts['unread']}", file=out)
+    share = result.get("new_share_of_decided")
+    print(f"  new share of the {result['decided']} decided reads: "
+          f"{share * 100:.1f}%" if share is not None else "  no pair read yet", file=out)
+    for kind, row in sorted(result["by_kind"].items()):
+        print(f"  {kind:<22} new {row['new']}, old {row['old']}, tie {row['tie']}, unread {row['unread']}", file=out)
+    if result.get("unknown_numbers"):
+        print(f"  score rows with no pair in the key: {result['unknown_numbers']}", file=out)
+    print(f"  key: {result['key']}", file=out)
+
+
+def sheet_from_results(results_path: str, out_path: str = None, seed=None, key_path: str = None,
+                       model: str = None) -> dict:
+    """A blind sheet and key rebuilt from a saved comparison JSON, with no database and no model call."""
+    with open(results_path) as f:
+        results = json.load(f)
+    if results.get("prompts") != "both":
+        sys.exit(f"{results_path} was written with --prompts {results.get('prompts')}; a blind sheet needs 'both'")
+    if not results.get("posts"):
+        sys.exit(f"{results_path} holds no posts; run the comparison for real first (not --dry-run)")
+    out_path = out_path or os.path.splitext(results_path)[0] + "_blind.md"
+    directory = os.path.dirname(os.path.abspath(out_path))
+    os.makedirs(directory, exist_ok=True)
+    return save_blind_markdown(out_path, results, results.get("season"), results.get("week"),
+                               results.get("prompts"), seed=seed, key_path=key_path, model=model)
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser(description="Write the same 20 Agent Wire posts with each model, for review.")
     ap.add_argument("--season", type=int, default=2035)
     ap.add_argument("--week", type=int, default=9)
@@ -174,8 +315,34 @@ def main():
                     help="write with the pre-U2 prompt (old), the current prompt (new), or both")
     ap.add_argument("--db", help="Postgres DSN to read (default: the DatabaseHandler connection)")
     ap.add_argument("--dry-run", action="store_true", help="build and save the prompt pairs; make no model calls")
-    ap.add_argument("--out", help="output JSON (default: captures/social_compare/<season>_w<week>_<time>.json)")
-    args = ap.parse_args()
+    ap.add_argument("--out", help="output JSON (default: captures/social_compare/<season>_w<week>_<time>.json); "
+                                  "with --sheet-from, the sheet path")
+    ap.add_argument("--seed", help="seed for the blind sheet's per-post A/B order (default: season-week)")
+    ap.add_argument("--sheet-model", help="model the blind sheet compares (default: the run's first model)")
+    ap.add_argument("--sheet-from", metavar="RESULTS_JSON",
+                    help="write a blind scoring sheet and its key from a saved comparison JSON; no DB, no model call")
+    ap.add_argument("--score", metavar="SHEET", help="tally a filled-in blind sheet against its _key.json")
+    ap.add_argument("--key", help="answer key for --score (default: the sheet's _key.json)")
+    ap.add_argument("--score-out", help="write the --score tally to this JSON file")
+    args = ap.parse_args(argv)
+
+    if args.score:
+        try:
+            result = score_sheet(args.score, args.key)
+        except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
+            sys.exit(str(exc))
+        print_scores(result)
+        if args.score_out:
+            os.makedirs(os.path.dirname(os.path.abspath(args.score_out)), exist_ok=True)
+            with open(args.score_out, "w") as f:
+                json.dump(result, f, indent=1, ensure_ascii=False)
+            print(f"Reads: {args.score_out}")
+        return
+    if args.sheet_from:
+        written = sheet_from_results(args.sheet_from, out_path=args.out, seed=args.seed, model=args.sheet_model)
+        print(f"Blind sheet: {written['sheet']}")
+        print(f"Answer key: {written['key']}")
+        return
 
     from newsroom.tool_loop.go_transport import is_go_model
     gemini_models = [m for m in args.models if not is_go_model(m)]
@@ -322,8 +489,11 @@ def main():
     print(f"Saved: {out}")
     if args.prompts == "both" and not args.dry_run:
         md = os.path.splitext(out)[0] + ".md"
-        save_blind_markdown(md, results, args.season, args.week, args.prompts)
-        print(f"Blind read: {md}")
+        written = save_blind_markdown(md, results, args.season, args.week, args.prompts, seed=args.seed,
+                                      model=args.sheet_model)
+        print(f"Blind sheet: {written['sheet']}")
+        print(f"Answer key (kept aside): {written['key']}")
+        print(f"Score it with: python3 -m tools.social_model_compare --score {written['sheet']}")
 
 
 def cost_text(model: str, rows: list) -> str:

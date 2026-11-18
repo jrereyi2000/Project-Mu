@@ -1,4 +1,6 @@
 """Unit tests for tools/social_quality_report.py (AGENT_WIRE_VOICE_PLAN §2.6, §2.7 rule 6). No database."""
+import json
+
 import pytest
 
 from tools import social_quality_report as q
@@ -168,3 +170,138 @@ class TestMissingSchema:
 
         assert q._is_schema_error(UndefinedTable('relation "news_feed" does not exist'))
         assert not q._is_schema_error(ValueError("bad dsn"))
+
+
+# ------------------------------------------------------------------ season mode (recorded sample) ---
+def sample_posts():
+    """A tiny known season: 4 REACTION posts with 3 distinct openers, 2 forward-looking kinds, 1 post
+    citing 3+ numbers, over 2 weeks and 2 personas."""
+    return [
+        post("we lost again", kind="REACTION", persona="DIE_HARD_FAN", agent="A", week=1),
+        post("We lost again.", kind="REACTION", persona="DIE_HARD_FAN", agent="B", week=1),
+        post("next week will be different", kind="REACTION", persona="PUNDIT", agent="C", week=1),
+        post("3 picks, 2 scores, 1 upset", kind="PICKS", persona="PUNDIT", agent="C", week=1),
+        post("defense is cooked", kind="REACTION", persona="DIE_HARD_FAN", agent="A", week=2),
+        post("bills at chiefs, 27-24", kind="PREVIEW", persona="PUNDIT", agent="C", week=2),
+    ]
+
+
+class TestSeasonGates:
+    def test_gates_on_the_known_season(self):
+        rows = {g["gate"]: g for g in q.gates(sample_posts(), q.load_thresholds())}
+        reaction = rows["distinct two-word openers, REACTION"]
+        assert reaction["count"] == 3 and reaction["posts"] == 4
+        assert reaction["value"] == pytest.approx(0.75)
+        assert reaction["needed"] == 4                     # ceil(0.85 * 4) = 4
+        assert reaction["passed"] is False
+        forward = rows["forward-looking share"]
+        assert forward["count"] == 3 and forward["posts"] == 6     # PICKS, PREVIEW, and "next week ... will"
+        assert forward["value"] == pytest.approx(0.5) and forward["passed"] is True
+        three = rows["posts citing 3+ numbers"]
+        assert three["count"] == 1 and three["posts"] == 6
+        assert three["value"] == pytest.approx(0.1667)
+        assert three["needed"] == 0                        # floor(0.15 * 6) = 0
+        assert three["passed"] is False
+
+    def test_no_posts_reads_na_not_fail(self):
+        rows = q.gates([], q.load_thresholds())
+        assert all(g["passed"] is None for g in rows)
+        assert q.passes_all(rows) is None
+        assert q.passes_all(q.gates(sample_posts(), q.load_thresholds())) is False
+
+    def test_a_scope_without_the_gated_kind_is_na(self):
+        picks_only = [p for p in sample_posts() if p["post_kind"] == "PICKS"]
+        reaction = next(g for g in q.gates(picks_only, q.load_thresholds())
+                        if g["gate"].endswith("REACTION"))
+        assert reaction["posts"] == 0 and reaction["passed"] is None
+
+    def test_persona_spread(self):
+        spread = q.persona_spread(sample_posts(), min_posts=3)
+        assert spread["personas"]["DIE_HARD_FAN"]["posts"] == 3
+        assert spread["personas"]["DIE_HARD_FAN"]["opener_ratio"] == pytest.approx(2 / 3, abs=0.0001)
+        assert spread["personas"]["PUNDIT"]["opener_ratio"] == 1.0
+        assert spread["opener_ratio"]["min"] == pytest.approx(2 / 3, abs=0.0001)
+        assert spread["opener_ratio"]["max"] == 1.0
+        assert spread["thin_personas"] == []
+
+    def test_thresholds_file_overrides_and_adds_gates(self, tmp_path):
+        path = tmp_path / "thresholds.json"
+        path.write_text(json.dumps({"min_distinct_openers": {"REACTION": 0.5, "OVERALL": 0.8},
+                                    "max_share_3plus_numbers": 0.2,
+                                    "max_mean_trigram_overlap": 0.9}))
+        thresholds = q.load_thresholds(str(path))
+        rows = {g["gate"]: g for g in q.gates(sample_posts(), thresholds)}
+        assert rows["distinct two-word openers, REACTION"]["passed"] is True
+        assert rows["distinct two-word openers, OVERALL"]["passed"] is True
+        assert rows["posts citing 3+ numbers"]["passed"] is True
+        assert rows["mean pairwise trigram overlap (within a week)"]["passed"] is True
+        # the plan's forward gate is untouched by a file that does not name it
+        assert rows["forward-looking share"]["target"] == 0.30
+
+    def test_a_bad_thresholds_file_is_refused(self, tmp_path):
+        unknown = tmp_path / "unknown.json"
+        unknown.write_text(json.dumps({"min_vibes": 0.5}))
+        with pytest.raises(ValueError, match="unknown threshold key"):
+            q.load_thresholds(str(unknown))
+        out_of_range = tmp_path / "range.json"
+        out_of_range.write_text(json.dumps({"min_forward_share": 1.5}))
+        with pytest.raises(ValueError, match="between 0 and 1"):
+            q.load_thresholds(str(out_of_range))
+
+    def test_comparison_set_is_the_archive(self):
+        archive = [post("same thing every week", kind="REACTION", agent="A", season=2035),
+                   post("nobody can tackle", kind="REACTION", agent="B", season=2035)]
+        report = q.build_report(sample_posts(), archive_posts=archive, season=2036)
+        comparison = {c["gate"]: c for c in report["comparison"]}
+        assert comparison["distinct two-word openers, REACTION"]["season"] == pytest.approx(0.75)
+        assert comparison["distinct two-word openers, REACTION"]["archive"] == 1.0
+        assert report["baseline"]["checks"]["REACTION"]["posts"] == 2
+        assert report["baseline"]["checks"]["REACTION"]["match"] is False    # not the S5 archive
+
+
+class TestSeasonCli:
+    def write_sample(self, tmp_path):
+        path = tmp_path / "sample.json"
+        path.write_text(json.dumps({"posts": sample_posts()}))
+        return path
+
+    def test_sample_run_needs_no_database_and_writes_json(self, tmp_path, capsys):
+        sample = self.write_sample(tmp_path)
+        out = tmp_path / "report.json"
+        code = q.main(["--sample", str(sample), "--season", "2036", "--json", str(out)])
+        assert code == 0
+        text = capsys.readouterr().out
+        assert "gates (AGENT_WIRE_VOICE_PLAN §2.6" in text
+        assert "distinct two-word openers, REACTION" in text
+        assert "FAIL" in text and "overall: FAIL" in text
+        report = json.loads(out.read_text())
+        assert report["source"] == str(sample) and report["season"] == 2036
+        assert report["posts"] == 6
+        assert report["passed"] is False
+        assert {g["gate"] for g in report["gates"]} == {
+            "distinct two-word openers, REACTION", "forward-looking share", "posts citing 3+ numbers"}
+
+    def test_season_and_weeks_scope_a_sample(self, tmp_path):
+        sample = self.write_sample(tmp_path)
+        posts = q.scope_posts(q.load_sample(str(sample)), 2036, (1, 1))
+        assert len(posts) == 4
+        assert q.scope_posts(q.load_sample(str(sample)), 2035) == []
+
+    def test_require_pass_sets_the_exit_code(self, tmp_path):
+        sample = self.write_sample(tmp_path)
+        assert q.main(["--sample", str(sample), "--season", "2036", "--require-pass"]) == 1
+        lenient = tmp_path / "lenient.json"
+        lenient.write_text(json.dumps({"min_distinct_openers": {"REACTION": 0.5}, "max_share_3plus_numbers": 0.2}))
+        assert q.main(["--sample", str(sample), "--season", "2036", "--thresholds", str(lenient),
+                       "--require-pass"]) == 0
+
+    def test_source_is_required(self):
+        with pytest.raises(SystemExit) as exc:
+            q.main(["--season", "2036"])
+        assert exc.value.code == 2
+
+    def test_a_sample_holds_posts(self, tmp_path):
+        empty = tmp_path / "empty.json"
+        empty.write_text(json.dumps({"posts": []}))
+        with pytest.raises(ValueError, match="no posts"):
+            q.load_sample(str(empty))

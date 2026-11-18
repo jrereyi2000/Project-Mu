@@ -2,11 +2,24 @@
 
 Measures one season of Agent Wire posts against the S5 baseline: repetition (distinct two-word openers and
 within-week trigram overlap), how much of the week looks ahead, how number-heavy posts are, the kind mix and
-posts per account, and the real-tweet shape metrics (median words per archetype, posts without closing
-punctuation, numbers per post). Reads the database only; never writes.
+posts per account, the real-tweet shape metrics (median words per archetype, posts without closing
+punctuation, numbers per post), and how far apart the personas are (persona spread). Reads the database only;
+never writes.
+
+Season mode gates the plan's §2.6 targets — distinct two-word openers ≥ 85% for REACTION, forward-looking ≥ 30%
+of the week, posts citing 3+ numbers ≤ 15%. A `--thresholds` file overrides any of them and can add
+`min_distinct_openers: {OVERALL: …}` and `max_mean_trigram_overlap`. The archive baseline stays available as the
+comparison set: a database run reads the whole archive (the S5 check), and `--baseline-sample` gives a recorded
+one.
 
   python3 -m tools.social_quality_report --db "host=localhost dbname=madden_2036 user=postgres password=postgres" --season 2036
-  python3 -m tools.social_quality_report --db "$DSN" --season 2036 --weeks 3-9 --json /tmp/report.json
+  python3 -m tools.social_quality_report --dsn "$DSN" --season 2036 --weeks 3-9 --json /tmp/report.json
+  python3 -m tools.social_quality_report --dsn "$DSN" --season 2036 --thresholds docs/reference/p8_targets.json --require-pass
+  python3 -m tools.social_quality_report --sample captures/social_sample_2036.json --season 2036
+
+`--sample` takes a recorded posts JSON (a list of post dicts, or `{"posts": [...]}`), so a season is measurable
+from a capture with no live database; the DSN path stays opt-in. `--require-pass` exits 1 when a gate fails
+(absent data reads as n/a and does not fail it).
 
 The S5 baseline was measured over the whole archive stored in `madden_2036` (both the 2035 and 2036 seasons):
 2,467 posts, REACTION 553 posts with 317 distinct two-word openers, PLAYER 160/72, BEAT_INJURY 88/40. The
@@ -16,6 +29,7 @@ season (and week range, when given).
 import argparse
 import datetime
 import json
+import math
 import os
 import re
 import statistics
@@ -30,6 +44,13 @@ UNSAFE = re.compile(r"[^a-z0-9 ]")
 
 # S5 (AGENT_WIRE_VOICE_PLAN §0, measured 2026-10-31 over the whole archive): kind -> (posts, distinct openers).
 S5_BASELINE = {"REACTION": (553, 317), "PLAYER": (160, 72), "BEAT_INJURY": (88, 40)}
+
+# The plan's §2.6 targets (estimates JR confirms after the first run). A --thresholds file overrides these;
+# min_distinct_openers also takes a kind map, `OVERALL` being every post in scope.
+TARGETS = {"min_distinct_openers": {"REACTION": 0.85},
+           "min_forward_share": 0.30,
+           "max_share_3plus_numbers": 0.15}
+EXTRA_THRESHOLD_KEYS = ("max_mean_trigram_overlap",)
 
 
 class SchemaMissing(Exception):
@@ -176,12 +197,175 @@ def by_week(posts: list) -> dict:
             for key, group in sorted(groups.items())}
 
 
+# ------------------------------------------------------------------------------------- persona spread ---
+def _spread(values: list):
+    """min / p25 / median / p75 / max of a small list (None when it is empty)."""
+    vals = sorted(v for v in values if v is not None)
+    if not vals:
+        return None
+
+    def at(q):
+        pos = (len(vals) - 1) * q
+        lo, hi = math.floor(pos), math.ceil(pos)
+        return round(vals[lo] + (vals[hi] - vals[lo]) * (pos - lo), 4)
+
+    return {"min": round(vals[0], 4), "p25": at(0.25), "median": round(statistics.median(vals), 4),
+            "p75": at(0.75), "max": round(vals[-1], 4), "n": len(vals)}
+
+
+def persona_spread(posts: list, min_posts: int = 3) -> dict:
+    """How each persona reads, and how far apart the personas are.
+
+    Per persona: posts, distinct openers and opener ratio, forward share, 3+ number share, median words. The
+    spread across personas' opener ratios is taken over the personas with at least `min_posts` posts (all of them
+    when none reaches that), so one two-post persona cannot read as the whole room. `thin_personas` names the
+    personas below the line."""
+    groups = {}
+    for p in posts:
+        groups.setdefault(p.get("persona") or "UNKNOWN", []).append(p)
+    rows = {}
+    for name, group in sorted(groups.items()):
+        m = metrics(group)
+        rows[name] = {"posts": m["posts"], "distinct_openers": m["distinct_openers"],
+                      "opener_ratio": m["opener_ratio"], "forward_share": m["forward_share"],
+                      "share_3plus_numbers": m["share_3plus_numbers"],
+                      "words_per_post_median": m["words_per_post_median"]}
+    thick = [r["opener_ratio"] for r in rows.values() if r["posts"] >= min_posts]
+    if not thick:
+        thick = [r["opener_ratio"] for r in rows.values()]
+    return {"min_posts": min_posts, "personas": rows,
+            "opener_ratio": _spread(thick),
+            "posts": _spread([r["posts"] for r in rows.values()]),
+            "thin_personas": sorted(n for n, r in rows.items() if r["posts"] < min_posts)}
+
+
+# ----------------------------------------------------------------------------------------- gates ---
+def _rate(name: str, value) -> float:
+    try:
+        rate = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a number between 0 and 1, not {value!r}") from None
+    if not 0 <= rate <= 1:
+        raise ValueError(f"{name} must be between 0 and 1, not {rate}")
+    return rate
+
+
+def load_thresholds(path: str = None) -> dict:
+    """The plan's §2.6 targets, with a thresholds file's keys merged over them.
+
+    File shape (every key optional; the ones given override the plan's):
+      {"min_distinct_openers": {"REACTION": 0.85, "OVERALL": 0.75},
+       "min_forward_share": 0.30, "max_share_3plus_numbers": 0.15,
+       "max_mean_trigram_overlap": 0.12}
+    A bare number for `min_distinct_openers` is the OVERALL gate."""
+    thresholds = {"min_distinct_openers": dict(TARGETS["min_distinct_openers"]),
+                  "min_forward_share": TARGETS["min_forward_share"],
+                  "max_share_3plus_numbers": TARGETS["max_share_3plus_numbers"]}
+    if not path:
+        return thresholds
+    with open(path) as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: thresholds must be a JSON object")
+    known = set(TARGETS) | set(EXTRA_THRESHOLD_KEYS)
+    unknown = sorted(set(data) - known)
+    if unknown:
+        raise ValueError(f"{path}: unknown threshold key(s) {', '.join(unknown)}; known: {', '.join(sorted(known))}")
+    for key, value in data.items():
+        if key == "min_distinct_openers":
+            if isinstance(value, dict):
+                for kind, rate in value.items():
+                    thresholds[key][str(kind).upper()] = _rate(f"min_distinct_openers.{kind}", rate)
+            else:
+                thresholds[key]["OVERALL"] = _rate(key, value)
+        else:
+            thresholds[key] = _rate(key, value)
+    return thresholds
+
+
+def _gate(name: str, comparator: str, target: float, value, count=None, posts=None, unit: str = "share") -> dict:
+    """One pass/fail row. `posts` 0 means the scope is empty, which reads n/a rather than a failure."""
+    passed = None
+    needed = None
+    if posts:
+        passed = value >= target if comparator == ">=" else value <= target
+        needed = math.ceil(target * posts - 1e-9) if comparator == ">=" else math.floor(target * posts + 1e-9)
+    return {"gate": name, "comparator": comparator, "target": target, "value": value, "count": count,
+            "posts": posts, "needed": needed, "unit": unit, "passed": passed}
+
+
+def gates(posts: list, thresholds: dict) -> list:
+    """Apply the §2.6 targets (and any extra gate in `thresholds`) to a season's posts."""
+    by_kind = _by_kind(posts)
+    out = []
+    for kind, target in thresholds.get("min_distinct_openers", {}).items():
+        group = posts if kind == "OVERALL" else by_kind.get(kind, [])
+        m = metrics(group)
+        out.append(_gate(f"distinct two-word openers, {kind}", ">=", target, m["opener_ratio"],
+                         m["distinct_openers"], m["posts"]))
+    overall = metrics(posts)
+    out.append(_gate("forward-looking share", ">=", thresholds["min_forward_share"], overall["forward_share"],
+                     overall["forward_looking"], overall["posts"]))
+    out.append(_gate("posts citing 3+ numbers", "<=", thresholds["max_share_3plus_numbers"],
+                     overall["share_3plus_numbers"], overall["posts_3plus_numbers"], overall["posts"]))
+    if "max_mean_trigram_overlap" in thresholds:
+        overlap = mean_pairwise_overlap(posts)
+        out.append(_gate("mean pairwise trigram overlap (within a week)", "<=",
+                         thresholds["max_mean_trigram_overlap"], overlap, None,
+                         len(posts) if overlap is not None else 0, unit="value"))
+    return out
+
+
+def passes_all(gates_: list):
+    """True when every gate with data passed, False when one failed, None when no gate has data."""
+    with_data = [g for g in gates_ if g["passed"] is not None]
+    if not with_data:
+        return None
+    return all(g["passed"] for g in with_data)
+
+
+def compare_to_archive(gates_: list, archive_posts: list, thresholds: dict) -> list:
+    """Each gate's season value next to the same gate on the archive (the comparison set)."""
+    archive_gates = {g["gate"]: g for g in gates(archive_posts, thresholds)}
+    out = []
+    for gate in gates_:
+        other = archive_gates.get(gate["gate"], {})
+        season_value, archive_value = gate["value"], other.get("value")
+        delta = round(season_value - archive_value, 4) if season_value is not None and archive_value is not None else None
+        out.append({"gate": gate["gate"], "season": season_value, "archive": archive_value, "delta": delta})
+    return out
+
+
+# ---------------------------------------------------------------------------------------- sources ---
+def load_sample(path: str) -> list:
+    """A recorded posts JSON (a list, or `{"posts": [...]}`) as the report's post dicts, with no database."""
+    with open(path) as f:
+        data = json.load(f)
+    if isinstance(data, dict):
+        data = data.get("posts", [])
+    if not isinstance(data, list):
+        raise ValueError(f"{path}: a sample is a JSON list of posts or {{\"posts\": [...]}}")
+    posts = [p for p in data if isinstance(p, dict)]
+    if not posts:
+        raise ValueError(f"{path}: the sample holds no posts")
+    return posts
+
+
+def scope_posts(posts: list, season: int = None, weeks=None) -> list:
+    """The requested season and week range, for a recorded sample (a database read filters in SQL)."""
+    return [p for p in posts
+            if (season is None or p.get("season") == season)
+            and (not weeks or weeks[0] <= (p.get("week") if p.get("week") is not None else 0) <= weeks[1])]
+
+
 def build_report(posts: list, archive_posts: list = None, db: str = None, season: int = None,
-                 weeks=None) -> dict:
-    """The full JSON report: the requested scope plus the archive-wide S5 baseline check."""
+                 weeks=None, thresholds: dict = None, source: str = None) -> dict:
+    """The full JSON report: the requested scope, the gates, the persona spread, and the S5 baseline check."""
+    thresholds = thresholds or load_thresholds()
     report = {
         "generated": datetime.datetime.now().isoformat(timespec="seconds"),
         "db": db,
+        "source": source or db,
         "season": season,
         "weeks": f"{weeks[0]}-{weeks[1]}" if weeks else None,
         "posts": len(posts),
@@ -190,8 +374,13 @@ def build_report(posts: list, archive_posts: list = None, db: str = None, season
         "kind_mix": kind_mix(posts),
         "accounts": account_counts(posts),
         "by_archetype": archetype_metrics(posts),
+        "persona_spread": persona_spread(posts),
         "by_week": by_week(posts),
+        "targets": thresholds,
+        "gates": gates(posts, thresholds),
+        "passed": None,
     }
+    report["passed"] = passes_all(report["gates"])
     if archive_posts is not None:
         archive = summarize(archive_posts)
         archive_by_kind = {kind: summarize(group) for kind, group in _by_kind(archive_posts).items()}
@@ -204,6 +393,7 @@ def build_report(posts: list, archive_posts: list = None, db: str = None, season
                                      got.get("distinct_openers", 0) == expected_openers}
         report["baseline"] = {"posts": archive["posts"], "overall": archive,
                               "by_kind": archive_by_kind, "checks": checks}
+        report["comparison"] = compare_to_archive(report["gates"], archive_posts, thresholds)
     return report
 
 
@@ -272,7 +462,8 @@ def _pct(value) -> str:
 
 def print_report(report: dict, out=None):
     out = out or sys.stdout
-    print(f"Agent Wire quality report — season {report['season']}"
+    season = report["season"] if report.get("season") is not None else "all"
+    print(f"Agent Wire quality report — season {season}"
           f"{' weeks ' + report['weeks'] if report.get('weeks') else ''}, {report['posts']} posts", file=out)
     if report.get("missing"):
         print(f"cannot read news_feed: {report['missing']}", file=out)
@@ -307,6 +498,17 @@ def print_report(report: dict, out=None):
     if arch:
         print("median words by archetype: " + ", ".join(
             f"{k} {v['words_per_post_median']:.0f}" for k, v in sorted(arch.items())), file=out)
+    spread = report.get("persona_spread")
+    if spread and spread.get("personas"):
+        line = f"persona spread: {len(spread['personas'])} personas"
+        band = spread.get("opener_ratio")
+        if band:
+            line += (f", opener ratio {_pct(band['min'])}–{_pct(band['max'])} "
+                     f"(median {_pct(band['median'])}, {band['n']} with {spread['min_posts']}+ posts)")
+        if spread.get("thin_personas"):
+            line += f"; under {spread['min_posts']} posts: {', '.join(spread['thin_personas'][:6])}"
+        print(line, file=out)
+    print_gates(report, out)
     baseline = report.get("baseline")
     if baseline:
         print("\nnote: S5 counted the whole archive stored in madden_2036 (both seasons); the table above is the "
@@ -316,6 +518,37 @@ def print_report(report: dict, out=None):
             status = "PASS" if c["match"] else "FAIL"
             print(f"  {kind:<13} {c['posts']} posts / {c['openers']} distinct two-word openers "
                   f"(expected {c['expected_posts']}/{c['expected_openers']})  {status}", file=out)
+
+
+def print_gates(report: dict, out=None):
+    """The §2.6 target table, with the archive's value next to each gate when there is one."""
+    out = out or sys.stdout
+    gates_ = report.get("gates") or []
+    if not gates_:
+        return
+    comparison = {c["gate"]: c for c in report.get("comparison") or []}
+    print("\ngates (AGENT_WIRE_VOICE_PLAN §2.6; estimates for JR to confirm):", file=out)
+    for gate in gates_:
+        target = (f"{gate['comparator']} {_pct(gate['target'])}" if gate["unit"] == "share"
+                  else f"{gate['comparator']} {gate['target']:.3f}")
+        if gate["posts"]:
+            if gate["unit"] == "share":
+                got = f"{gate['count']}/{gate['posts']} = {_pct(gate['value'])}"
+                if gate["needed"] is not None:
+                    got += f" (needs {gate['needed']}/{gate['posts']})"
+            else:
+                got = f"{gate['value']:.3f}"
+        else:
+            got = "no posts"
+        status = "PASS" if gate["passed"] else "FAIL" if gate["passed"] is False else "n/a"
+        line = f"  {gate['gate']:<46}{target:>12}   {got:<34}{status}"
+        other = comparison.get(gate["gate"])
+        if other and other["archive"] is not None:
+            archive = _pct(other["archive"]) if gate["unit"] == "share" else f"{other['archive']:.3f}"
+            line += f"  (archive {archive})"
+        print(line, file=out)
+    print(f"  overall: {'PASS' if report.get('passed') else 'FAIL — at least one gate is short'}"
+          if report.get("passed") is not None else "  overall: n/a — no gate has data", file=out)
 
 
 def _read_only(conn):
@@ -329,17 +562,45 @@ def _read_only(conn):
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Measure Agent Wire post repetition, mix and shape (read-only).")
-    ap.add_argument("--db", required=True, help="Postgres DSN (e.g. 'host=localhost dbname=madden_2036 user=postgres password=postgres')")
-    ap.add_argument("--season", type=int, required=True, help="season to report")
+    ap = argparse.ArgumentParser(description="Measure Agent Wire post repetition, mix and shape, and gate the "
+                                             "AGENT_WIRE_VOICE_PLAN §2.6 targets (read-only).")
+    ap.add_argument("--db", "--dsn", dest="db",
+                    help="Postgres DSN, read-only (e.g. 'host=localhost dbname=madden_2036 user=postgres password=postgres')")
+    ap.add_argument("--sample", help="recorded posts JSON (a list, or {\"posts\": [...]}) instead of a database")
+    ap.add_argument("--baseline-sample", help="recorded posts JSON for the comparison set (archive) instead of the database's")
+    ap.add_argument("--season", type=int, help="season to report (default: every season in the source)")
     ap.add_argument("--weeks", help="week range to report, e.g. 3-9 or 7")
+    ap.add_argument("--thresholds", help="JSON gate file (default: the plan's §2.6 targets)")
+    ap.add_argument("--require-pass", action="store_true",
+                    help="exit 1 when a gate with data fails (a gate with no posts reads n/a and does not fail)")
     ap.add_argument("--json", help="write the full report to this JSON file")
     args = ap.parse_args(argv)
 
+    if not args.db and not args.sample:
+        ap.error("give --db/--dsn for a read-only database read, or --sample for a recorded posts JSON")
+    if args.db and args.sample:
+        ap.error("give either --db/--dsn or --sample, not both")
+    if args.baseline_sample and not args.sample:
+        ap.error("--baseline-sample goes with --sample; a database run reads its own archive as the comparison set")
     try:
         weeks = parse_weeks(args.weeks)
-    except ValueError as exc:
+        thresholds = load_thresholds(args.thresholds)
+    except (ValueError, OSError, json.JSONDecodeError) as exc:
         ap.error(str(exc))
+
+    if args.sample:
+        try:
+            all_posts = load_sample(args.sample)
+            archive = load_sample(args.baseline_sample) if args.baseline_sample else None
+        except (ValueError, OSError, json.JSONDecodeError) as exc:
+            ap.error(str(exc))
+        posts = scope_posts(all_posts, args.season, weeks)
+        report = build_report(posts, archive, db=None, season=args.season, weeks=weeks, thresholds=thresholds,
+                              source=args.sample)
+        print_report(report)
+        if args.json:
+            _write_json(args.json, report)
+        return 1 if args.require_pass and report["passed"] is False else 0
 
     import psycopg
 
@@ -353,8 +614,9 @@ def main(argv=None) -> int:
             archive = None
     except SchemaMissing as exc:
         report = {"generated": datetime.datetime.now().isoformat(timespec="seconds"), "db": args.db,
-                  "season": args.season, "weeks": None, "posts": 0, "missing": str(exc), "overall": {},
-                  "by_kind": {}, "kind_mix": {}, "accounts": {}, "by_archetype": {}, "by_week": {}}
+                  "source": args.db, "season": args.season, "weeks": None, "posts": 0, "missing": str(exc),
+                  "overall": {}, "by_kind": {}, "kind_mix": {}, "accounts": {}, "by_archetype": {},
+                  "persona_spread": {}, "by_week": {}, "targets": thresholds, "gates": [], "passed": None}
         print_report(report)
         if args.json:
             _write_json(args.json, report)
@@ -362,11 +624,11 @@ def main(argv=None) -> int:
     finally:
         conn.close()
 
-    report = build_report(posts, archive, db=args.db, season=args.season, weeks=weeks)
+    report = build_report(posts, archive, db=args.db, season=args.season, weeks=weeks, thresholds=thresholds)
     print_report(report)
     if args.json:
         _write_json(args.json, report)
-    return 0
+    return 1 if args.require_pass and report["passed"] is False else 0
 
 
 def _write_json(path: str, report: dict):
