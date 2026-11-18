@@ -42,12 +42,16 @@ showing just the other session's work.
 
 It refuses, committing nothing, when a claimed hunk does not apply cleanly to `HEAD` (its
 removed lines are not `HEAD`'s lines at that position), when a range covers no changed line or
-cuts through a hunk, when the path is binary, unmerged, a symlink or a submodule, and when
-`HEAD` moves while it works. `--check` is best effort: a commit this helper made leaves a claim
-receipt under `<git-common-dir>/mu_commit_paths/<sha>.json`, and `--check` compares the commit
-with it; a commit made with plain `git commit` has no receipt, so `--check` can only warn that a
-shared file was committed without a claim (that is the sweep shape) and show the hunks and
-numstat for a human to compare with the author's own.
+cuts through a hunk, when the path is binary, unmerged, a symlink or a submodule, and when the
+commit message has no `Model:` trailer. The branch moves with a compare-and-swap
+(`update-ref HEAD <new> <old>`), so a commit another session lands while this one is being built
+makes it re-read the diff and rebuild rather than write a tree built on the old `HEAD` -- which a
+plain `git commit` from a staged temp index would do, silently reverting that session's commit.
+`--check` is best effort: a commit this helper made leaves a claim receipt under
+`<git-common-dir>/mu_commit_paths/<sha>.json`, and `--check` compares the commit with it; a
+commit made with plain `git commit` has no receipt, so `--check` can only warn that a shared
+file was committed without a claim (that is the sweep shape) and show the hunks and numstat for
+a human to compare with the author's own.
 
 Exit codes: 0 committed / listed / check clean, 1 refused or check warned, 2 usage error.
 """
@@ -519,7 +523,6 @@ def commit(args):
             "GIT_INDEX_FILE is set in this environment; this tool stages in its own temporary "
             "index and would otherwise touch that one. Unset it and run again"
         )
-    before = head_sha()
     plans = plan_paths(args)
 
     if args.dry_run:
@@ -540,15 +543,47 @@ def commit(args):
     for plan in plans:
         print_hunks(plan)
 
-    tmp_index = os.path.join(
-        tempfile.mkdtemp(prefix="mu_commit_paths_"), "index"
-    )
+    # Another session may commit between reading HEAD and writing our commit; a plain `git
+    # commit` would then land a tree built on the old HEAD and silently revert the other
+    # commit. So the branch is moved with a compare-and-swap (`update-ref HEAD new old`) and
+    # the whole claim is re-read and rebuilt if HEAD moved.
+    for attempt in range(1, 4):
+        before = head_sha()
+        sha = build_and_move(plans, message, before)
+        if sha:
+            break
+        print(
+            "note: HEAD moved from %s while the claim was built; re-reading the diff (attempt "
+            "%d of 3)" % (before[:8], attempt),
+            file=sys.stderr,
+        )
+        plans = plan_paths(args)
+    else:
+        raise Refused(
+            "HEAD kept moving while the claim was built (another session is committing); "
+            "nothing was committed -- run again"
+        )
+
+    write_receipt(sha, plans)
+    print("")
+    print("committed %s" % sha)
+    for plan in plans:
+        print("  %s  +%d -%d%s" % (plan.path, plan.added, plan.removed,
+                                   " (new file)" if plan.new_file else ""))
+    refresh_real_index(plans, before, sha)
+    print("")
+    print("The working tree was not written; the hunks you did not claim are still uncommitted.")
+    return 0
+
+
+def build_and_move(plans, message, before):
+    """Stage the claim onto `before` and move the branch; None when HEAD had moved."""
+    tmp_index = os.path.join(tempfile.mkdtemp(prefix="mu_commit_paths_"), "index")
     env = dict(os.environ)
     env["GIT_INDEX_FILE"] = tmp_index
     try:
-        subprocess.run(["git", "read-tree", "HEAD"], env=env, check=True,
+        subprocess.run(["git", "read-tree", before], env=env, check=True,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        staged = []
         for plan in plans:
             if plan.new_file:
                 blob = git_out("hash-object", "-w", "--path=%s" % plan.path, plan.path)
@@ -577,40 +612,43 @@ def commit(args):
                     "could not stage %s: %s"
                     % (plan.path, proc.stderr.decode("utf-8", "replace").strip())
                 )
-            staged.append((plan, blob))
-
-        if head_sha() != before:
-            raise Refused(
-                "HEAD moved from %s to %s while the claim was built; nothing was committed "
-                "(re-read the diff and claim again)" % (before[:8], head_sha()[:8])
-            )
-
-        proc = subprocess.run(
-            ["git", "commit", "--quiet", "--file", "-"],
-            env=env,
-            input=message.encode("utf-8"),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+        tree = subprocess.run(
+            ["git", "write-tree"], env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
-        if proc.returncode != 0:
+        if tree.returncode != 0:
             raise Refused(
-                "git commit failed: %s"
-                % proc.stderr.decode("utf-8", "replace").strip()
+                "could not write the tree: %s"
+                % tree.stderr.decode("utf-8", "replace").strip()
             )
+        tree_sha = tree.stdout.decode().strip()
     finally:
         shutil.rmtree(os.path.dirname(tmp_index), ignore_errors=True)
 
-    sha = head_sha()
-    write_receipt(sha, plans)
-    print("")
-    print("committed %s" % sha)
-    for plan in plans:
-        print("  %s  +%d -%d%s" % (plan.path, plan.added, plan.removed,
-                                   " (new file)" if plan.new_file else ""))
-    refresh_real_index(plans, before, sha)
-    print("")
-    print("The working tree was not written; the hunks you did not claim are still uncommitted.")
-    return 0
+    made = subprocess.run(
+        ["git", "commit-tree", tree_sha, "-p", before, "-F", "-"],
+        input=message.encode("utf-8"),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if made.returncode != 0:
+        raise Refused(
+            "could not create the commit: %s"
+            % made.stderr.decode("utf-8", "replace").strip()
+        )
+    sha = made.stdout.decode().strip()
+    moved = subprocess.run(
+        ["git", "update-ref", "-m", "commit_paths: %s" % message.splitlines()[0][:60],
+         "HEAD", sha, before],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    if moved.returncode != 0:
+        return None
+    # `commit-tree` writes the commit but runs no hooks; run the repository's own post-commit
+    # hook (tools/git-hooks/post-commit, the commit auditor) the way `git commit` would.
+    subprocess.run(["git", "hook", "run", "--ignore-missing", "post-commit"],
+                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return sha
 
 
 def read_message(args):

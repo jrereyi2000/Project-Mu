@@ -214,7 +214,43 @@ def test_an_ambient_git_index_file_is_refused(repo, tmp_path, monkeypatch):
     assert out(repo, "rev-parse", "HEAD") == base
 
 
+def test_a_commit_that_lands_mid_build_is_not_reverted(repo, tmp_path, monkeypatch):
+    """Another session committing between the read and the move must not lose its commit."""
+    two_sessions_one_file(repo)
+    real = cp.build_and_move
+    state = {"raced": False}
+
+    def racing(plans, message, before):
+        if not state["raced"]:
+            state["raced"] = True
+            (repo / "theirs.txt").write_text("another session's commit\n")
+            sh(repo, "add", "theirs.txt")
+            sh(repo, "commit", "-q", "-m", "another session")
+            return None  # the branch moved, exactly as update-ref's compare-and-swap says
+        return real(plans, message, before)
+
+    monkeypatch.setattr(cp, "build_and_move", racing)
+    assert cp.main(["--paths", "f.txt", "--include-range", "f.txt:5-5",
+                    "--message-file", commit_message(tmp_path)]) == 0
+    assert state["raced"]
+    assert out(repo, "ls-tree", "--name-only", "HEAD", "theirs.txt") == "theirs.txt"
+    assert "+MINE A" in sh(repo, "show", "--format=", "HEAD").stdout
+    assert "+MINE A" not in sh(repo, "show", "--format=", "HEAD^").stdout
+
+
 # ------------------------------------------------------------------ check mode
+
+
+def test_build_and_move_refuses_when_the_branch_moved_underneath(repo, tmp_path):
+    """The compare-and-swap: a tree built on the old HEAD is never written over a newer one."""
+    two_sessions_one_file(repo)
+    before = out(repo, "rev-parse", "HEAD")
+    plans = cp.plan_paths(cp.build_parser().parse_args(["--paths", "f.txt"]))
+    (repo / "theirs.txt").write_text("x\n")
+    sh(repo, "add", "theirs.txt")
+    sh(repo, "commit", "-q", "-m", "another session")
+    assert cp.build_and_move(plans, MESSAGE, before) is None
+    assert out(repo, "show", "--format=", "--name-only", "HEAD") == "theirs.txt"
 
 
 def test_check_says_a_helper_commit_is_exactly_its_claim(repo, tmp_path):
