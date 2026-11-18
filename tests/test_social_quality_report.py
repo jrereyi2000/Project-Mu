@@ -305,3 +305,194 @@ class TestSeasonCli:
         empty.write_text(json.dumps({"posts": []}))
         with pytest.raises(ValueError, match="no posts"):
             q.load_sample(str(empty))
+
+
+# ------------------------------------------- the S5 baseline needs its own source (audit f9d4e6f5, HIGH) ---
+DB_COLUMNS = ("season", "week", "post_kind", "content", "persona", "agent_id")
+TARGET_DSN = "host=localhost dbname=madden_2036 user=postgres password=hunter2xyz"
+ARCHIVE_DSN = "host=localhost dbname=madden_archive user=postgres password=S3cret-arch"
+
+
+def _letters(n: int) -> str:
+    """A distinct all-letter word for an index (digits collapse in two_word_opener, letters do not)."""
+    out = ""
+    n += 1
+    while n:
+        n, remainder = divmod(n - 1, 26)
+        out += chr(ord("a") + remainder)
+    return out
+
+
+def s5_archive_posts():
+    """An archive population whose per-kind counts match S5_BASELINE exactly (801 posts, 317/72/40 openers)."""
+    out = []
+    for kind, (total, openers) in q.S5_BASELINE.items():
+        for i in range(total):
+            out.append(post(f"{_letters(i if i < openers else i % openers)} play", kind=kind,
+                            agent="ARCHIVE", season=2035, week=1))
+    return out
+
+
+class FakeDescription:
+    def __init__(self, name):
+        self.name = name
+
+
+class FakeCursor:
+    def __init__(self, rows, fail=False):
+        self.rows, self.fail = rows, fail
+        self.description = [FakeDescription(c) for c in DB_COLUMNS]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=None):
+        if self.fail and sql.lstrip().upper().startswith("SELECT"):
+            raise q.SchemaMissing('relation "news_feed" does not exist')
+
+    def fetchall(self):
+        return [tuple(row.get(c) for c in DB_COLUMNS) for row in self.rows]
+
+
+class FakeConn:
+    """One fake read-only connection: records whether it was closed and what it returned."""
+
+    def __init__(self, rows=None, fail=False):
+        self.rows, self.fail = rows or [], fail
+        self.autocommit = False
+        self.closed = False
+
+    def cursor(self):
+        return FakeCursor(self.rows, self.fail)
+
+    def close(self):
+        self.closed = True
+
+
+class TestArchiveSource:
+    """The audit's HIGH: a DB run re-read its own database, unfiltered, and called it the archive."""
+
+    def write(self, tmp_path, name, posts):
+        path = tmp_path / name
+        path.write_text(json.dumps({"posts": posts}))
+        return path
+
+    def target_posts(self):
+        return [post("we lost again", kind="REACTION", agent="A"),
+                post("defense is cooked", kind="REACTION", agent="B")]
+
+    def test_the_baseline_comes_from_the_archive_sample_not_the_target(self, tmp_path):
+        target = self.write(tmp_path, "target.json", self.target_posts())
+        archive = self.write(tmp_path, "archive.json", s5_archive_posts())
+        out = tmp_path / "report.json"
+        assert q.main(["--sample", str(target), "--baseline-sample", str(archive), "--season", "2036",
+                       "--json", str(out)]) == 0
+        report = json.loads(out.read_text())
+        assert report["posts"] == 2                                    # the target is the target...
+        assert report["baseline"]["available"] is True
+        assert report["baseline"]["source"] == str(archive)            # ...the baseline is the archive
+        assert report["baseline"]["posts"] == sum(n for n, _ in q.S5_BASELINE.values()) == 801
+        assert report["baseline"]["posts"] != report["posts"]
+        for kind, (expected_posts, expected_openers) in q.S5_BASELINE.items():
+            check = report["baseline"]["checks"][kind]
+            assert check["posts"] == expected_posts and check["openers"] == expected_openers
+            assert check["match"] is True
+        assert report["baseline"]["by_kind"]["REACTION"]["posts"] == 553
+        assert report["comparison"]                                     # the per-gate comparison is kept
+
+    def test_a_sample_without_a_baseline_sample_is_explicitly_unavailable(self, tmp_path, capsys):
+        target = self.write(tmp_path, "target.json", self.target_posts())
+        out = tmp_path / "report.json"
+        assert q.main(["--sample", str(target), "--season", "2036", "--json", str(out)]) == 0
+        report = json.loads(out.read_text())
+        assert report["posts"] == 2
+        assert report["baseline"]["available"] is False
+        assert "--archive-db" in report["baseline"]["why"] and "--baseline-sample" in report["baseline"]["why"]
+        assert "checks" not in report["baseline"] and "comparison" not in report
+        assert "S5 baseline was not measured" in capsys.readouterr().out
+
+    def test_a_db_run_reads_the_archive_through_its_own_connection(self, tmp_path, monkeypatch, capsys):
+        psycopg = pytest.importorskip("psycopg")
+        target_rows = self.target_posts()
+        archive_rows = s5_archive_posts()
+        conns = []
+
+        def fake_connect(dsn):
+            conn = FakeConn(target_rows if not conns else archive_rows)
+            conns.append(conn)
+            return conn
+
+        monkeypatch.setattr(psycopg, "connect", fake_connect)
+        out = tmp_path / "report.json"
+        assert q.main(["--db", TARGET_DSN, "--archive-db", ARCHIVE_DSN, "--season", "2036",
+                       "--json", str(out)]) == 0
+        assert len(conns) == 2 and all(c.closed for c in conns)          # two sources, both closed
+        assert conns[1].rows is archive_rows                             # the baseline came from the second
+        report = json.loads(out.read_text())
+        assert report["posts"] == 2
+        assert report["baseline"]["available"] is True
+        assert report["baseline"]["source"] == "madden_archive@localhost"
+        assert report["baseline"]["posts"] == 801
+        assert all(c["match"] for c in report["baseline"]["checks"].values())
+        assert report["comparison"]
+        text = out.read_text()
+        assert "hunter2xyz" not in text and "S3cret-arch" not in text and "password=" not in text
+        assert "madden_2036@localhost" in text
+        capsys.readouterr()
+
+    def test_a_db_run_without_an_archive_db_never_invents_a_baseline(self, tmp_path, monkeypatch, capsys):
+        psycopg = pytest.importorskip("psycopg")
+        conns = []
+
+        def fake_connect(dsn):
+            conns.append(FakeConn(self.target_posts()))
+            return conns[-1]
+
+        monkeypatch.setattr(psycopg, "connect", fake_connect)
+        out = tmp_path / "report.json"
+        assert q.main(["--db", TARGET_DSN, "--season", "2036", "--json", str(out)]) == 0
+        assert len(conns) == 1                                           # its own database is not read twice
+        report = json.loads(out.read_text())
+        assert report["posts"] == 2
+        assert report["baseline"]["available"] is False
+        assert "checks" not in report["baseline"] and "comparison" not in report
+        printed = capsys.readouterr().out
+        assert "S5 baseline was not measured" in printed
+        assert "--archive-db" in printed and "--baseline-sample" in printed
+        assert "hunter2xyz" not in out.read_text()
+
+    def test_a_missing_schema_is_readable_report_only_and_has_no_fake_baseline(self, tmp_path, monkeypatch, capsys):
+        psycopg = pytest.importorskip("psycopg")
+        monkeypatch.setattr(psycopg, "connect", lambda dsn: FakeConn(fail=True))
+        out = tmp_path / "report.json"
+        assert q.main(["--db", TARGET_DSN, "--json", str(out)]) == 0     # report-only, exit 0
+        report = json.loads(out.read_text())
+        assert report["missing"] and report["posts"] == 0
+        assert report["baseline"]["available"] is False
+        assert "checks" not in report["baseline"] and "comparison" not in report
+        printed = capsys.readouterr().out
+        assert "cannot read news_feed" in printed
+        assert "hunter2xyz" not in out.read_text() and "password=" not in out.read_text()
+
+    def test_an_archive_db_without_the_schema_is_unavailable_not_the_target(self, tmp_path, monkeypatch):
+        psycopg = pytest.importorskip("psycopg")
+        calls = []
+
+        def fake_connect(dsn):
+            calls.append(dsn)
+            return FakeConn(self.target_posts(), fail=len(calls) > 1)
+
+        monkeypatch.setattr(psycopg, "connect", fake_connect)
+        out = tmp_path / "report.json"
+        assert q.main(["--db", TARGET_DSN, "--archive-db", ARCHIVE_DSN, "--season", "2036",
+                       "--json", str(out)]) == 0
+        assert len(calls) == 2
+        report = json.loads(out.read_text())
+        assert report["posts"] == 2
+        assert report["baseline"]["available"] is False
+        assert "madden_archive@localhost" in report["baseline"]["why"]
+        assert "S3cret-arch" not in out.read_text()
+
