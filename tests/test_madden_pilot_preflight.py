@@ -64,6 +64,7 @@ def packs_with(*names, selected="Mu Base"):
 
 def healthy(folder, save=None, pack="Mu Test"):
     return dict(ea=EA_OK, manager=False, madden=False, packs=packs_with(pack, "Mu Base"),
+                offline=False,
                 record={"path": None, "tile": None, "answer": "none"})
 
 
@@ -89,9 +90,11 @@ def test_a_healthy_machine_passes_and_every_check_reports_its_answer(tmp_path):
                          launching=True, manager=False, madden=False)
     assert summary["ok"] and summary["refusal"] is None
     names = [c["check"] for c in summary["checks"]]
-    assert names == ["game", "ea-client", "mod-manager", "pack", "saves", "loaded-record"]
+    assert names == ["game", "ea-client", "ea-offline-mode", "mod-manager", "pack", "saves",
+                     "loaded-record"]
     by = {c["check"]: c for c in summary["checks"]}
     assert by["ea-client"]["answer"] == "ok" and by["ea-client"]["window"] == "EA"
+    assert by["ea-offline-mode"]["answer"] == "ok" and by["ea-offline-mode"]["offline_mode"] is False
     assert by["mod-manager"]["answer"] == "ok" and by["mod-manager"]["running"] is False
     assert by["pack"]["answer"] == "ok" and by["pack"]["present"] is True
     assert by["saves"]["answer"] == "ok" and by["saves"]["present"] is True

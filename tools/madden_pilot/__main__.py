@@ -1,11 +1,11 @@
 """Madden pilot CLI (docs/done/MADDEN_PILOT_AND_TUNING_PLAN.md section 2.3).
 
-    python3 -m tools.madden_pilot launch      [--pack "Mu Base"]
+    python3 -m tools.madden_pilot launch      [--pack "Mu Base"] [--direct-exe PATH]
     python3 -m tools.madden_pilot clone-save  [--from CAREER-MU2026] --to CAREER-TUNE-<name>
     python3 -m tools.madden_pilot sim-season  --save CAREER-TUNE-<name> [--managed] [--to "week N"|regular-season-end|playoffs-end]
     python3 -m tools.madden_pilot advance     --save CAREER-TUNE-<name> [--no-quit]
     python3 -m tools.madden_pilot watch-game  --save CAREER-TUNE-<name> [--to kickoff|halftime] [--hold-seconds N]
-    python3 -m tools.madden_pilot boot-game   --save CAREER-TUNE-<name> [--to pregame|kickoff] [--pack P] [--park-saves]
+    python3 -m tools.madden_pilot boot-game   --save CAREER-TUNE-<name> [--to pregame|kickoff] [--pack P] [--park-saves] [--direct-exe PATH]
     python3 -m tools.madden_pilot restore-saves [--manifest PATH]
     python3 -m tools.madden_pilot catch-up    --save CAREER-<name> [--to-week N] [--dsn ...]
     python3 -m tools.madden_pilot set-setting --path "Settings>Gameplay>Accel Clamp" --value Off
@@ -385,7 +385,9 @@ ROUTES = {
                 "ADVANCE WEEK > FORCE ADVANCE > sim > Backspace > QUIT_CONFIRM (YES) > main menu > wait for "
                 "nfl_mirror_weeks WRITTEN > reload > ... until the first LIVE week (or --to-week)",
     "launch": "MMCModManager.exe -launch {pack} > wait for the Madden window > press through ACCOUNT ERROR, "
-              "splash and title > a menu (MAIN_MENU, FRANCHISE_LANDING or FRANCHISE_LIST)",
+              "splash and title > a menu (MAIN_MENU, FRANCHISE_LANDING or FRANCHISE_LIST); "
+              "--direct-exe PATH starts Madden27.exe itself after the applied pack is verified, with no "
+              "EALauncher/RTP handoff (launch_route: direct-exe)",
     "quit": "hub > Backspace > QUIT_CONFIRM (YES, TUNE-* or --allow-quit only) > FRANCHISE_LIST",
     "set-setting": "walk {path} by OCR labels on catalogued screens > Right until the row reads {value} > back",
     "verify-mods": "run checks/{check}.py",
@@ -411,7 +413,8 @@ ROUTES = {
                  "no key] > hand back to JR (no kick, no play); on a timeout "
                  "or an unrecognised screen: handback.json, no further key"
                  "[--park-saves: park every other save in Mu Saves Parked/<stamp>/ first, read the one tile "
-                 "instead of searching, restore in a finally]",
+                 "instead of searching, restore in a finally]"
+                 "[--direct-exe PATH: the same boot on the direct route, launch_route: direct-exe]",
     "restore-saves": "move every save a parked boot moved back into the saves folder (newest unrestored park "
                      "under Mu Saves Parked/, or --manifest PATH); never deletes or overwrites",
 }
@@ -454,11 +457,26 @@ class _Parser(argparse.ArgumentParser):
         self.exit(1, f"{self.prog}: error: {message}\n")
 
 
+def _direct_exe_flag(parser):
+    """`--direct-exe` on the two launching jobs: opt in to the no-RTP direct start (M-1987).
+
+    Off by default and never implied: the route skips the Mod Manager's own launch, so it is only
+    useful for the offline-friendly experiment and every receipt says which route ran
+    (`launch_route`). The value is the game's own exe (a Windows or WSL path); the job refuses
+    before pressing any key when it is not there or when the requested pack is not applied.
+    """
+    parser.add_argument("--direct-exe", metavar="PATH",
+                        help="start the game's own exe (Madden27.exe) after the pack is applied, "
+                             "instead of MMCModManager -launch (no EALauncher/RTP hand-off; the "
+                             "possible route round EA Desktop's offline-mode splash). Opt-in, and "
+                             "the result records launch_route: direct-exe")
+
+
 def _preflight_flags(parser, load_stall=False):
     """`--no-preflight` on every job that acts on a live game, and `--load-stall` on a launching one.
 
-    The preflight (M-1843; `MADDEN_PILOT.md` §5.7) reads the machine — EA Desktop's process,
-    main window and `criticalOffline` field, a leftover Mod Manager, the saves folder, the
+    The preflight (M-1843; `MADDEN_PILOT.md` §5.7) reads the machine — EA Desktop's process, main
+    window, `criticalOffline` field and offline mode, a leftover Mod Manager, the saves folder, the
     loaded-franchise record and the requested pack — and refuses a doomed run in seconds with one
     named cause. `--no-preflight` is the opt-out for a machine whose evidence is known to be
     wrong. `--load-stall` is the menu wait's cap on one unchanged frame (M-1865 Scope C).
@@ -496,6 +514,7 @@ def build_parser():
                         f"stops as a hand-back naming the prompt it is waiting on (at least "
                         f"{jobs.LAUNCH_STALL_MIN}, default {jobs.LAUNCH_STALL}); most often the elevated "
                         "symlink step, which MMC reports as 'The operation was canceled by the user'")
+    _direct_exe_flag(s)
     _preflight_flags(s, load_stall=True)
     s = sub.add_parser("clone-save", parents=[common], help="copy a save to CAREER-TUNE-<name>")
     s.add_argument("--from", dest="src", default=jobs.BASELINE_SAVE)
@@ -564,6 +583,7 @@ def build_parser():
                         f"hands back naming the prompt it is waiting on (at least {jobs.LAUNCH_STALL_MIN}, "
                         f"default {jobs.LAUNCH_STALL}); most often MMC's elevated symlink step, which reports "
                         "'The operation was canceled by the user' when the elevation is not approved")
+    _direct_exe_flag(s)
     _preflight_flags(s, load_stall=True)
     s.add_argument("--park-saves", action="store_true",
                    help="move every save but this one (and its autosave) into the sibling 'Mu Saves Parked/"
@@ -789,7 +809,8 @@ def _run(args, run_dir, catalog, fmt, out):
             watcher = lambda: False  # noqa: E731 - a dry run neither probes nor restores
         result = jobs.launch(pilot, pack=args.pack, watcher=watcher, timeout=args.timeout,
                              launch_grace=args.launch_grace, launch_stall=args.launch_stall,
-                             load_stall=args.load_stall, preflight=not args.no_preflight, **kw)
+                             load_stall=args.load_stall, preflight=not args.no_preflight,
+                             direct_exe=args.direct_exe, **kw)
     elif args.job == "clone-save":
         result = jobs.clone_save(pilot, src=args.src, dst=args.dst, dry_run=args.dry_run)
     elif args.job == "sim-season":
@@ -831,7 +852,7 @@ def _run(args, run_dir, catalog, fmt, out):
                                 timeout=args.timeout, launch_timeout=args.launch_timeout,
                                 launch_grace=args.launch_grace, launch_stall=args.launch_stall,
                                 load_stall=args.load_stall, preflight=not args.no_preflight,
-                                park=args.park_saves, **kw)
+                                park=args.park_saves, direct_exe=args.direct_exe, **kw)
     elif args.job == "restore-saves":
         kw = {}
         if args.dry_run:

@@ -158,6 +158,37 @@ EA_LOG_TAIL_LINES = 400            # how much of the newest log is scanned
 EA_LOG_MATCH_LINES = 6             # how many matching lines the hand-back keeps
 EA_LOG_LINE_MAX = 400              # a log line's own cap in result.json
 EA_LOG_TOKENS = ("criticaloffline", "gamelaunch", "rtp")
+# EA Desktop's OFFLINE MODE is a different state from `criticalOffline`, and the one that ruins a
+# run (JR's measurement, 2026-11-18, M-1917): with offline mode on, `EALaunchHelper.exe` opens its
+# shared RTP splash and never receives the launch-complete event, so the splash sits over Madden for
+# the whole session — every frame and OCR line is the splash. Turning offline mode off dismissed it.
+# The state is EA's own: its client logs every event with an `"offline": true|false` field
+# (`EADesktop.log` / `EADesktopVerbose.log`; measured on JR's box 2026-11-18: 90 `true` readings
+# through the offline session, then `false` on every heartbeat after the fix), and the last reading
+# wins. That is the signal this probe reads. **The helper's shared-RTP-splash lines are NOT one**:
+# `rtp_shared_splash` is a statsig gate that is true and `Splash window started` is logged on every
+# launch, including the online ones measured the same morning (`"offline":false` on the same event),
+# so using them would refuse healthy runs. Read-only, bounded, and no evidence at all is a pass.
+EA_OFFLINE_LOG_GLOBS = ("EADesktop*.log", "IGO_EADesktop_*.log")
+EA_OFFLINE_CONFIG_GLOBS = ("*.json", "*.cfg", "*.ini", "settings/*.json")
+EA_OFFLINE_FILES_MAX = 40          # bounded scan: how many candidate files are opened at most
+EA_OFFLINE_FRESH_S = 1800          # a log not written for this long says nothing about now
+# The keys EA writes the state under, and the values they carry. `criticalOffline` is a different
+# field and is read by `ea_critical_offline`; matching the quoted key keeps the two apart.
+_EA_OFFLINE_KEY_RE = re.compile(
+    r'"(?:offlinemode|isoffline|offline)"\s*:\s*"?'
+    r'(enabled|disabled|true|false|yes|no|on|off|1|0)\b', re.IGNORECASE)
+_EA_OFFLINE_PLAIN_RE = re.compile(
+    r'(?<![a-z])(?:offlinemode|isoffline)\s*[:=]\s*"?'
+    r'(enabled|disabled|true|false|yes|no|on|off|1|0)\b', re.IGNORECASE)
+EA_OFFLINE_WORDS = (("enabled", True), ("disabled", False), ("true", True), ("false", False),
+                    ("yes", True), ("no", False), ("on", True), ("off", False), ("1", True),
+                    ("0", False))
+# The direct route's opt-in (`--direct-exe`, M-1987): MMC applies the pack once, then the game's own
+# exe is started with no `EALauncher`/RTP hand-off, which is the possible route round the offline-mode
+# splash. The receipt always names the route (`mmc` or `direct-exe`), so a direct start is never read
+# as an MMC launch.
+DIRECT_EXE_NAME = "Madden27.exe"    # the exe the direct route starts (GAME_PROCESS below)
 # ------------------------------------------------------------------------ preflight (M-1843)
 # Before anything launches, the states that doom a live run are named and refused in seconds
 # instead of being discovered after ten minutes (M-1783's blind EA wait, M-1838's 20-minute
@@ -453,7 +484,7 @@ def _summary(name, result):
         # Which box this ran on: a second box's run must be told apart in the alert too.
         bits.append(f"machine {result['machine']}")
     for k in ("why", "reason", "save", "season", "weeks_simmed", "end_week", "stopped_because", "pack", "dst",
-              "check", "route", "minutes", "to", "screen"):
+              "check", "route", "launch_route", "minutes", "to", "screen"):
         if result.get(k) not in (None, "", []):
             bits.append(f"{k} {result[k]}")
     summary = result.get("preflight") or {}
@@ -1624,6 +1655,132 @@ def ea_critical_offline(directory=None):
     return None
 
 
+def _recent_files(root, patterns, limit=EA_OFFLINE_FILES_MAX, fresh_s=None, now=None):
+    """The existing files under `root` matching `patterns`, newest first, bounded, or `[]`.
+
+    Read-only and cheap: EA's own folders hold a handful of logs and config files, and a probe
+    that cannot list them is simply no evidence (never a refusal). `fresh_s` keeps only files
+    written within that many seconds — a log nobody has written for half an hour says nothing
+    about the client's state now."""
+    if root is None:
+        return []
+    now = time.time() if now is None else now
+    found = {}
+    for pattern in patterns:
+        try:
+            matches = list(root.glob(pattern))
+        except (OSError, ValueError):
+            continue
+        for path in matches:
+            try:
+                if not path.is_file():
+                    continue
+                mtime = path.stat().st_mtime
+            except OSError:
+                continue
+            if fresh_s is not None and now - mtime > fresh_s:
+                continue
+            found[path] = mtime
+    return [path for path, _ in sorted(found.items(), key=lambda item: item[1], reverse=True)[:limit]]
+
+
+def offline_marker_value(line):
+    """The boolean one offline-mode marker on a log or config line states, or None.
+
+    EA writes `"offline": true` beside `"criticalOffline": true` in the same telemetry event, so the
+    key has to be matched whole: `criticalOffline` is a different field (M-1917's caveat) and never
+    decides offline mode. The last marker on the line wins; a marker with no recognisable value
+    says nothing."""
+    text = str(line)
+    values = [m.group(1).lower() for m in _EA_OFFLINE_KEY_RE.finditer(text)]
+    values += [m.group(1).lower() for m in _EA_OFFLINE_PLAIN_RE.finditer(text)]
+    if not values:
+        return None
+    last = values[-1]
+    for word, value in EA_OFFLINE_WORDS:
+        if last == word:
+            return value
+    return None
+
+
+def _last_offline_reading(paths):
+    """`(value, path)` for the last offline-mode marker across `paths`, newest file first, or None.
+
+    The last reading wins the way `ea_critical_offline`'s does: a client that came back online
+    writes `false` after the `true` that put it there."""
+    for path in paths:
+        try:
+            lines = path.read_text(errors="replace").splitlines()[-PREFLIGHT_LOG_LINES:]
+        except OSError:
+            continue
+        for line in reversed(lines):
+            value = offline_marker_value(line)
+            if value is not None:
+                return value, path
+    return None
+
+
+def ea_offline_mode(directory=None, config_root=None):
+    """EA Desktop's offline-mode evidence, or None when nothing readable says anything.
+
+    JR's measurement (2026-11-18, M-1917): offline mode on leaves `EALaunchHelper.exe`'s shared RTP
+    splash over Madden for the whole session, so this is the state a preflight should catch. Two
+    read-only sources, strongest first:
+
+    * the client's own log — `EADesktop*.log` and `IGO_EADesktop_<pid>.log` in the EA Desktop
+      `Logs` folder (`MU_EA_LOG_DIR`, else the Windows user the saves folder names): EA writes
+      `"offline": true|false` on its telemetry events, and the **last** reading in the newest file
+      that has one wins. Only a log written within `EA_OFFLINE_FRESH_S` (30 min) counts, so a stale
+      `true` from a session that ended cannot refuse a healthy client.
+    * the client's config under `AppData\\Local\\Electronic Arts\\EA Desktop\\` (JSON/ini/cfg), for
+      a build that writes an `offlineMode`/`isOffline` setting rather than logging it.
+
+    **The helper's `rtp_shared_splash` / `Shared RTP splash` lines are deliberately not a source**:
+    measured on this box 2026-11-18, the gate is `true` and `Splash window started` is logged on
+    every launch, including online ones whose own event says `"offline":false`, so treating the
+    splash as offline mode would refuse healthy runs.
+
+    Returns `{"value": bool, "evidence": str, "source": "log"|"config", "file": str}`, or None
+    when no source can be read or none carries a marker: **no evidence is a pass**, never a
+    refusal. Nothing is written, created or started."""
+    if not machine_evidence():
+        return None
+    logs = Path(directory) if directory is not None else ea_log_dir()
+    if logs is not None and not logs.is_dir():
+        logs = None
+    if logs is not None:
+        reading = _last_offline_reading(
+            _recent_files(logs, EA_OFFLINE_LOG_GLOBS, fresh_s=EA_OFFLINE_FRESH_S))
+        if reading is not None:
+            value, path = reading
+            return {"value": value, "source": "log", "file": str(path),
+                    "evidence": f"EA Desktop's own log states offline mode {str(value).lower()}"}
+    root = Path(config_root) if config_root is not None else (
+        logs.parent if logs is not None else None)
+    if root is not None and root.is_dir():
+        reading = _last_offline_reading(_recent_files(root, EA_OFFLINE_CONFIG_GLOBS))
+        if reading is not None:
+            value, path = reading
+            return {"value": value, "source": "config", "file": str(path),
+                    "evidence": f"EA Desktop's own config states offline mode {str(value).lower()}"}
+    return None
+
+
+def offline_detail(info):
+    """A preflight row's detail for `ea_offline_mode`'s answer (or an injected one).
+
+    `offline_mode` is True/False/None (None: nothing readable says anything); the evidence line and
+    the file it came from ride beside it so `result.json` says what the refusal was based on."""
+    if info is None:
+        return {"offline_mode": None, "evidence": None, "file": None, "source": None}
+    if isinstance(info, dict):
+        value = info.get("value")
+        return {"offline_mode": None if value is None else bool(value),
+                "evidence": info.get("evidence"), "file": info.get("file"),
+                "source": info.get("source")}
+    return {"offline_mode": bool(info), "evidence": None, "file": None, "source": "injected"}
+
+
 def ea_client_state(directory=None, processes=None, window=None, offline=None, caller=None):
     """EA Desktop's launchability evidence: process, main window title and `criticalOffline`.
 
@@ -1739,10 +1896,11 @@ def _default_manager_running():
 
 
 def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, enabled=True,
-                      ea=None, manager=None, madden=None, packs=None, record=None):
+                      ea=None, manager=None, madden=None, packs=None, record=None, offline=None,
+                      ea_handoff=True):
     """Check the machine before anything launches, and answer with what each check saw.
 
-    Six checks, in the order a doomed run fails (M-1843 item 2; `MADDEN_PILOT.md` §5.7):
+    Seven checks, in the order a doomed run fails (M-1843 item 2; `MADDEN_PILOT.md` §5.7):
 
     * `game` — a drive job (`sim-season`, `advance`) needs `Madden27.exe` running; a launch job
       does not, and records whether it found one (it then only waits for its menu).
@@ -1752,6 +1910,11 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
       client and is a refusal too. Either reading alone is not: on 2026-11-16 a client without a
       window launched fine, and the helper's `criticalOffline` was true on a launch that worked,
       so only the pair refuses and the rest is recorded (§5.4 keeps its "no pre-run probe" rule).
+    * `ea-offline-mode` — the client is not in **offline mode** (JR, 2026-11-18, M-1917):
+      `ea_offline_mode` reads EA's own `"offline": true|false` field from the client log (or an
+      `offlineMode`/`isOffline` config key), and a positive reading refuses with "turn EA Desktop's
+      offline mode off", because offline mode leaves the helper's splash over Madden for the whole
+      run. A negative reading is `ok`; no readable evidence is `unknown` — recorded, never refused.
     * `mod-manager` — no `MMCModManager.exe` left open: `start` only focuses it, so the pack is
       never applied.
     * `pack` — the requested pack is in the manager's `manager_config.json`, with the `ModData`
@@ -1759,6 +1922,10 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
     * `saves` — the folder the run will use exists, can be listed, and holds the requested save.
     * `loaded-record` — `data/pilot_runs/.loaded_franchise.json` does not name a different
       franchise that the running game actually has open (a stale record is recorded, not refused).
+
+    `ea_handoff=False` is the direct route (`--direct-exe`, §5.4): the game is started itself, not
+    handed to EA Desktop, so both EA checks answer `skipped` instead of judging a client the run
+    does not use.
 
     A check whose evidence cannot be read answers `unknown` and never refuses: a machine that
     cannot run `tasklist`, or a test process, keeps the run's own budgets (the same boundary
@@ -1790,27 +1957,54 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
             f"— launch it first (`launch` / `boot-game`), or pass --franchise on a resumed session")
 
     if launching and game is not True:
-        state = ea if ea is not None else ea_client_state()
-        detail = {"process": state.get("process"), "window": state.get("window"),
-                  "critical_offline": state.get("critical_offline"), "log": state.get("log")}
-        if state.get("process") is False:
-            answer("ea-client", "refused", **detail)
-            return refuse(
-                f"EA Desktop ({EA_PROCESS}) is not running: the Mod Manager hands the launch to "
-                f"it, so no Madden window can appear — start EA Desktop, sign in, then launch")
-        if state.get("process") is None or state.get("window") is None:
-            answer("ea-client", "unknown", **detail)
-        elif state.get("window") == "" and state.get("critical_offline") is True:
-            answer("ea-client", "refused", **detail)
-            return refuse(
-                f"EA Desktop is running with no main window and its own log says "
-                f"criticalOffline ({(state.get('log') or 'its log')!s}): it cannot launch a game — "
-                f"restart EA Desktop and sign in, then launch again")
-        elif state.get("window") == "":
-            answer("ea-client", "warn", **detail,
-                   note="no main window, and no log says criticalOffline: recorded, not refused")
+        if not ea_handoff:
+            answer("ea-client", "skipped",
+                   note="the direct route starts the game itself, not through EA Desktop")
+            answer("ea-offline-mode", "skipped",
+                   note="the direct route starts the game itself, so EA's offline mode cannot "
+                        "cover the run")
         else:
-            answer("ea-client", "ok", **detail)
+            state = ea if ea is not None else ea_client_state()
+            detail = {"process": state.get("process"), "window": state.get("window"),
+                      "critical_offline": state.get("critical_offline"), "log": state.get("log")}
+            if state.get("process") is False:
+                answer("ea-client", "refused", **detail)
+                return refuse(
+                    f"EA Desktop ({EA_PROCESS}) is not running: the Mod Manager hands the launch to "
+                    f"it, so no Madden window can appear — start EA Desktop, sign in, then launch")
+            if state.get("process") is None or state.get("window") is None:
+                answer("ea-client", "unknown", **detail)
+            elif state.get("window") == "" and state.get("critical_offline") is True:
+                answer("ea-client", "refused", **detail)
+                return refuse(
+                    f"EA Desktop is running with no main window and its own log says "
+                    f"criticalOffline ({(state.get('log') or 'its log')!s}): it cannot launch a game — "
+                    f"restart EA Desktop and sign in, then launch again")
+            elif state.get("window") == "":
+                answer("ea-client", "warn", **detail,
+                       note="no main window, and no log says criticalOffline: recorded, not refused")
+            else:
+                answer("ea-client", "ok", **detail)
+
+            # Offline mode is the state that leaves EA's own splash over the game for the whole run
+            # (JR, 2026-11-18, M-1917), so it is refused in seconds — and no readable evidence is
+            # a pass, never a false refusal.
+            offline_info = _probe(offline, ea_offline_mode)
+            detail = offline_detail(offline_info)
+            if offline_info is None:
+                answer("ea-offline-mode", "unknown", **detail,
+                       note="no readable offline-mode evidence: recorded, not refused")
+            elif detail["offline_mode"]:
+                answer("ea-offline-mode", "refused", **detail)
+                where = f", {detail['file']}" if detail.get("file") else ""
+                return refuse(
+                    f"EA Desktop is in offline mode ({detail.get('evidence') or 'its own state'}"
+                    f"{where}): turn EA Desktop's offline mode off (client online) and launch "
+                    f"again — with it on, EALaunchHelper opens its shared RTP splash and never "
+                    f"receives the launch-complete event, so the splash covers Madden for the "
+                    f"whole run")
+            else:
+                answer("ea-offline-mode", "ok", **detail)
 
         open_manager = _probe(manager, _default_manager_running)
         answer("mod-manager", "unknown" if open_manager is None else "ok",
@@ -1888,7 +2082,7 @@ def _preflight_refusal(summary, **extra):
 def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUNCH_TIMEOUT, progress=None,
            manager_running=None, process_identity=None, fingerprint=None, folder=None, watcher=None,
            launch_grace=MANAGER_EXIT_GRACE, launch_stall=LAUNCH_STALL, load_stall=LOAD_STALL,
-           preflight=True, preflight_state=None):
+           preflight=True, preflight_state=None, direct_exe=None, packs=None):
     """Start Madden through the MMC Mod Manager with `pack` (unless Madden already runs), wait
     for its window, then press through the cold boot (ACCOUNT ERROR, splash, title) to a menu:
     the vanilla main menu, the Franchise panel a one-mode menu such as Mu Franchise Only opens
@@ -1925,7 +2119,13 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     that is not progressing, and the job stops naming the screen instead of spending the rest of
     `--timeout` on it. `preflight` (`--no-preflight` turns it off) is the machine check that runs
     before anything starts (M-1843): EA Desktop, a leftover Mod Manager, the saves folder, the
-    loaded-franchise record and the requested pack, each answered in `result["preflight"]`."""
+    loaded-franchise record and the requested pack, each answered in `result["preflight"]`.
+
+    `direct_exe` (`--direct-exe`, opt-in; M-1987) starts the game's own exe after MMC has applied
+    the pack once, instead of `MMCModManager -launch`, so there is no `EALauncher`/RTP hand-off and
+    no EA hand-off for the preflight to judge (`ea_handoff=False` for its two EA checks). The route
+    refuses up front when the exe or the pack's applied `ModData` state is missing, and the receipt
+    always says which route ran: `launch_route` is `"direct-exe"` or `"mmc"`."""
     folder = Path(folder) if folder else saves_dir()
     try:
         timeout = int(timeout)
@@ -1953,15 +2153,13 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     # The preflight (M-1843): a doomed launch is named here in seconds, before the saves folder is
     # touched, the manager started or a key pressed. `--no-preflight` skips it; a dry run always does.
     checked = machine_preflight(pilot, pack=pack, folder=folder, launching=True, enabled=preflight,
-                                **(preflight_state or {}))
+                                ea_handoff=direct_exe is None, **(preflight_state or {}))
     progress.update(preflight=checked)
     if not checked.get("ok"):
         return _preflight_refusal(checked, pack=pack)
-    if run is None:
-        run = _default_launch_runner(pack)
     screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress,
                                           launch_grace=launch_grace, launch_stall=launch_stall,
-                                          load_stall=load_stall)
+                                          load_stall=load_stall, direct_exe=direct_exe, packs=packs)
     if refusal:
         return _refuse(refusal, **progress)
     # Provenance for a later same-process fixture (F6): the Windows PID + start time make the
@@ -1982,6 +2180,8 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     applied = applied if isinstance(applied, dict) else None
     return {"status": "ok", "pack": pack, "command": argv, "already_running": progress.get("already_running"),
             "screen": screen, "cwd": progress.get("cwd"),
+            "launch_route": progress.get("launch_route"), "launch_caps": progress.get("launch_caps"),
+            "direct_exe": progress.get("direct_exe"), "direct_state": progress.get("direct_state"),
             "process": identity, "process_verified": bool(identity),
             "applied": applied, "applied_verified": bool(applied and applied.get("pack") == pack),
             "park_recovery": recovered, "preflight": checked}
@@ -2021,6 +2221,107 @@ def _default_launch_runner(pack):
     return start
 
 
+def _windows_form(path):
+    """A WSL path (`/mnt/c/...`) in Windows form (`C:\\...`); anything else is returned unchanged.
+
+    The mirror of `_wsl_form`, kept string-only so building the direct route's command needs no
+    `wslpath` call (the same reason `launch_command` converts the manager's path itself)."""
+    m = re.match(r"^/mnt/([a-zA-Z])(/.*)?$", str(path))
+    if m:
+        return f"{m.group(1).upper()}:" + (m.group(2) or "/").replace("/", "\\")
+    return str(path)
+
+
+def direct_exe_command(exe):
+    """How the direct route starts the game: `cmd.exe /c start "" "<Madden27.exe>"`, nothing else.
+
+    No Mod Manager and no `EALauncher`/RTP hand-off — the possible route round EA Desktop's
+    offline-mode splash (M-1987). The pack the game loads is whatever MMC applied last, which is
+    why the route refuses unless that applied state is still there."""
+    return [cmd_exe(), "/c", "start", "", _windows_form(exe)]
+
+
+def direct_exe_dir(exe):
+    """The folder to start the game from: its own, because Madden resolves its data files there."""
+    path = str(exe or "")
+    if re.match(r"^[a-zA-Z]:[\\/]", path):
+        folder = path.rsplit("\\", 1)[0] if "\\" in path else path.rsplit("/", 1)[0]
+        return folder or None
+    folder = os.path.dirname(os.path.abspath(path)) if path else ""
+    return folder or None
+
+
+def direct_exe_state(pack, exe, packs=None, moddata=None):
+    """Whether the direct route can start `pack` from `exe`, and what it found.
+
+    The route skips the Mod Manager, so the pack must already be applied **by** it: the manager's
+    config must hold `pack` and `ModData/<pack>` must hold files. Each field is True/False/None,
+    None meaning "unreadable", and only a positive False is a refusal — a machine that cannot read
+    the manager config or `ModData` must not block a route whose own evidence is missing."""
+    path = str(exe) if exe else ""
+    exists = None
+    if path:
+        try:
+            exists = Path(path).is_file()
+        except OSError:
+            exists = None
+    state = packs if packs is not None else pack_state(pack, moddata=moddata)
+    written = state.get("moddata") if isinstance(state, dict) else None
+    applied = None
+    if isinstance(written, dict):
+        applied = bool((written.get("files") or 0) > 0)
+    return {"route": "direct-exe", "exe": path or None, "exists": exists, "pack": pack,
+            "present": None if not isinstance(state, dict) else bool(state.get("present")),
+            "applied": applied, "moddata": written}
+
+
+def direct_exe_refusal(pack, state):
+    """Why the direct route cannot start, or None when it can (checked before any key or start).
+
+    Four named refusals: no exe named, an exe that is not on disk, a pack the manager does not
+    hold, and a pack with no applied `ModData` tree. The apply itself is MMC's, once — the route
+    only verifies that it happened, because starting the exe is what skips the manager."""
+    if not state.get("exe"):
+        return ("the direct route (--direct-exe) names no executable: pass the installed "
+                f"{DIRECT_EXE_NAME}")
+    if state.get("exists") is False:
+        return (f"the direct route's exe {state['exe']} is not on this machine: pass the "
+                f"installed {DIRECT_EXE_NAME} (a Windows or WSL path)")
+    if state.get("present") is False:
+        return (f"the direct route needs the pack {pack!r} applied, and the Mod Manager's config "
+                f"does not hold it: add it and apply it through MMC once, then launch again")
+    if state.get("applied") is False:
+        return (f"the direct route needs the pack {pack!r} already applied, and "
+                f"{(state.get('moddata') or {}).get('path') or 'its ModData tree'} holds no files: "
+                f"apply it through MMC once (`launch --pack {pack}` applies and starts it), then "
+                f"start with --direct-exe")
+    return None
+
+
+def _direct_exe_runner(exe):
+    """The default callable that starts the game's own exe (Seat 2 or local).
+
+    The direct twin of `_default_launch_runner`: a detached child with its own session and its
+    streams dropped, so WSL interop returns as soon as the command is issued and `_wait_window`'s
+    caps judge the launch from there. A start that cannot happen at all still fails inside
+    `LAUNCH_SETTLE` and reads as the same refusal (`_launch_refusal`)."""
+    if win.seat_url() is not None:
+        exe_win = win.to_windows_path(exe)
+        return lambda _argv: win.call(["run", "--exe", exe_win])
+
+    def start(argv):
+        proc = subprocess.Popen(argv, cwd=direct_exe_dir(exe), stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                start_new_session=True)
+        try:
+            code = proc.wait(timeout=LAUNCH_SETTLE)
+        except subprocess.TimeoutExpired:
+            return                       # alive and running: the caps judge the launch from here
+        if code:
+            raise subprocess.CalledProcessError(code, argv)
+    return start
+
+
 class _LaunchRun:
     """Run the launch callable off the caller's thread so the launch caps can observe it.
 
@@ -2054,7 +2355,7 @@ class _LaunchRun:
 
 def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress,
                   launch_grace=MANAGER_EXIT_GRACE, launch_stall=LAUNCH_STALL,
-                  load_stall=LOAD_STALL):
+                  load_stall=LOAD_STALL, direct_exe=None, packs=None):
     """The launch half of `launch`, shared with boot-game: start Madden with `pack` unless it
     already runs, wait for its window, then press through the catalogued cold boot to a menu.
     Returns ``(screen, argv, refusal)``; `refusal` is the manager-open message, else None.
@@ -2073,14 +2374,34 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
     that is a launch in progress and the window wait's own caps judge it.
 
     The command always carries `pack`, and the receipt fingerprints that same pack (audit-h5 F1):
-    the retired `MU_LAUNCH_TASK` route could start a task's other pack under this name."""
-    if run is None:
-        run = _default_launch_runner(pack)
+    the retired `MU_LAUNCH_TASK` route could start a task's other pack under this name.
+
+    **`direct_exe` is the opt-in direct route** (M-1987, `--direct-exe`): the game's own exe is
+    started instead of `MMCModManager -launch`, so there is no `EALauncher`/RTP hand-off. Because
+    MMC is what applies the pack, the route first proves the apply is still there
+    (`direct_exe_state`/`direct_exe_refusal`) and refuses before anything is started when the exe
+    or that state is missing. There is no manager to watch, so `--launch-grace`/`--launch-stall`
+    have nothing to observe on this route; the window and menu budgets are the same ones, and the
+    four caps are recorded with the route on `result.json` (`launch_route`, `launch_caps`)."""
+    route = "direct-exe" if direct_exe is not None else "mmc"
     running = (madden_running or _madden_running)()
+    progress.update(launch_route=route,
+                    launch_caps={"timeout": timeout, "grace": launch_grace, "stall": launch_stall,
+                                 "load_stall": load_stall})
+    if route == "direct-exe":
+        progress.update(direct_exe=str(direct_exe),
+                        direct_state=direct_exe_state(pack, direct_exe, packs=packs))
+        if not running:
+            why = direct_exe_refusal(pack, progress["direct_state"])
+            if why:
+                return None, [], why
+    if run is None:
+        run = _direct_exe_runner(direct_exe) if route == "direct-exe" else _default_launch_runner(pack)
     argv = []
     if not running:
-        argv = launch_command(pack)
-    progress.update(pack=pack, command=argv, already_running=bool(running), cwd=launch_cwd())
+        argv = direct_exe_command(direct_exe) if route == "direct-exe" else launch_command(pack)
+    cwd = direct_exe_dir(direct_exe) if route == "direct-exe" else launch_cwd()
+    progress.update(pack=pack, command=argv, already_running=bool(running), cwd=cwd)
     deadline = pilot.clock() + timeout
     manager = None
     if not running:
@@ -2088,7 +2409,9 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
             return None, argv, MANAGER_OPEN_WHY
         # The manager is watched only when this run started it: an early hand-back (M-1783) is about
         # a manager that exited after handing the launch to EA, never about a manager nobody started.
-        manager = manager_running or _manager_running
+        # The direct route starts no manager at all, so its window wait has nothing to watch.
+        if route != "direct-exe":
+            manager = manager_running or _manager_running
         why = _launch_refusal(_LaunchRun(run, argv).settled())
         if why:
             return None, argv, why
@@ -4283,7 +4606,8 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
               folder=None, progress=None, launch=True, timeout=BOOT_GAME_TIMEOUT,
               launch_timeout=LAUNCH_TIMEOUT, watcher=None, run=None, madden_running=None,
               manager_running=None, park=False, launch_grace=MANAGER_EXIT_GRACE,
-              launch_stall=LAUNCH_STALL, load_stall=LOAD_STALL, preflight=True, preflight_state=None):
+              launch_stall=LAUNCH_STALL, load_stall=LOAD_STALL, preflight=True, preflight_state=None,
+              direct_exe=None, packs=None):
     """Boot straight into the user's game: launch → franchise → GAMEDAY → pregame, then hand back.
 
     V2_MASTER_PLAN §8 route 2 (CLOSE_OUT_CHECKLIST P8-12): Madden is driven only through the
@@ -4345,6 +4669,12 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     instead of spending the rest of `--launch-timeout`. **The preflight** (M-1843, `--no-preflight`
     to skip) checks the machine before the saves are parked or anything starts, and its answers
     ride on `result.json` as well as on a refusal.
+
+    **`--direct-exe`** (opt-in; M-1987) runs the launch half on the direct route instead: the
+    pack's applied state is verified, then the game's own exe is started with no
+    `EALauncher`/RTP hand-off (see `launch`). `result.json` records `launch_route`
+    (`"direct-exe"` or `"mmc"`) and the four launch caps, so a direct boot is never read as an
+    MMC launch (and its `--launch-grace`/`--launch-stall` have no manager to watch).
 
     The save class is `sim-season`'s: `CAREER-TUNE-*` always, `CAREER-MU*` with `--managed` only
     (`CAREER-MUBASE` never). `--franchise` means that franchise is already loaded (allowed only for
@@ -4410,7 +4740,8 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     # The preflight (M-1843): the machine's state is judged before the saves are parked, the
     # manager started or a key pressed, and its answers ride on result.json and on a refusal.
     checked = machine_preflight(pilot, pack=pack, save=save, folder=folder, launching=bool(launch),
-                                enabled=preflight, **(preflight_state or {}))
+                                enabled=preflight, ea_handoff=direct_exe is None,
+                                **(preflight_state or {}))
     progress.update(preflight=checked)
     if not checked.get("ok"):
         return _preflight_refusal(checked, save=save, to=target)
@@ -4436,10 +4767,15 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
             if launch:
                 screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running,
                                                       launch_timeout, progress, launch_grace=launch_grace,
-                                                      launch_stall=launch_stall, load_stall=load_stall)
+                                                      launch_stall=launch_stall, load_stall=load_stall,
+                                                      direct_exe=direct_exe, packs=packs)
                 if refusal:
                     return _refuse(refusal, save=save, command=progress.get("command"),
-                                   cwd=progress.get("cwd"), park=park_info, preflight=checked)
+                                   cwd=progress.get("cwd"), launch_route=progress.get("launch_route"),
+                                   launch_caps=progress.get("launch_caps"),
+                                   direct_exe=progress.get("direct_exe"),
+                                   direct_state=progress.get("direct_state"), park=park_info,
+                                   preflight=checked)
                 already = bool(progress.get("already_running"))
                 checks.append({"check": "menu" if already else "cold-boot", "screen": screen,
                                "command": argv, "already_running": already})
@@ -4458,7 +4794,10 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                     return _refuse(
                         f"a franchise is already loaded ({pre}): pass --franchise {tile} (or its "
                         f"tile) or quit it first; the pilot pressed nothing", save=save, screen=pre,
-                        park=park_info, preflight=checked)
+                        command=progress.get("command"), launch_route=progress.get("launch_route"),
+                        launch_caps=progress.get("launch_caps"), direct_exe=progress.get("direct_exe"),
+                        direct_state=progress.get("direct_state"), park=park_info,
+                        preflight=checked)
                 # the flag is what the load actually did, not that a park ran: a frame the
                 # one-tile read cannot vouch for falls back to the walk, and `solo` says so
                 solo = _load_franchise(pilot, tile, save=save, folder=folder, solo=solo_requested)
@@ -4554,6 +4893,10 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                       "pack": pack, "screen": pilot.screen, "clock": clock, "managed": bool(managed),
                       "launched": bool(launch) and not bool(progress.get("already_running")),
                       "already_running": bool(progress.get("already_running")),
+                      "launch_route": progress.get("launch_route"),
+                      "launch_caps": progress.get("launch_caps"),
+                      "direct_exe": progress.get("direct_exe"),
+                      "direct_state": progress.get("direct_state"),
                       "screen_checks": checks, "handback": False,
                       "football_key": "none: boot-game stops before the kickoff", "park": park_info,
                       "park_recovery": recovered, "preflight": checked}
