@@ -173,14 +173,19 @@ EA_OFFLINE_LOG_GLOBS = ("EADesktop*.log", "IGO_EADesktop_*.log")
 EA_OFFLINE_CONFIG_GLOBS = ("*.json", "*.cfg", "*.ini", "settings/*.json")
 EA_OFFLINE_FILES_MAX = 40          # bounded scan: how many candidate files are opened at most
 EA_OFFLINE_FRESH_S = 1800          # a log not written for this long says nothing about now
-# The keys EA writes the state under, and the values they carry. `criticalOffline` is a different
-# field and is read by `ea_critical_offline`; matching the quoted key keeps the two apart.
+# The keys each source documents, and the values they carry. The client's telemetry writes
+# `"offline": true|false`; a config build writes `offlineMode`/`isOffline`. A bare `offline` in a
+# config file, or `offlineMode` in a telemetry event, is not this state (audit-codex P3, M-1995):
+# the two sources are matched against their own keys only. `criticalOffline` is a different field
+# and is read by `ea_critical_offline`; matching the quoted key keeps the two apart.
+EA_OFFLINE_LOG_KEYS = ("offline",)
+EA_OFFLINE_CONFIG_KEYS = ("offlinemode", "isoffline")
 _EA_OFFLINE_KEY_RE = re.compile(
-    r'"(?:offlinemode|isoffline|offline)"\s*:\s*"?'
-    r'(enabled|disabled|true|false|yes|no|on|off|1|0)\b', re.IGNORECASE)
+    r'"(?P<key>offline|offlinemode|isoffline)"\s*:\s*"?'
+    r'(?P<value>enabled|disabled|true|false|yes|no|on|off|1|0)\b', re.IGNORECASE)
 _EA_OFFLINE_PLAIN_RE = re.compile(
-    r'(?<![a-z])(?:offlinemode|isoffline)\s*[:=]\s*"?'
-    r'(enabled|disabled|true|false|yes|no|on|off|1|0)\b', re.IGNORECASE)
+    r'(?<![a-z])(?P<key>offline|offlinemode|isoffline)\s*[:=]\s*"?'
+    r'(?P<value>enabled|disabled|true|false|yes|no|on|off|1|0)\b', re.IGNORECASE)
 EA_OFFLINE_WORDS = (("enabled", True), ("disabled", False), ("true", True), ("false", False),
                     ("yes", True), ("no", False), ("on", True), ("off", False), ("1", True),
                     ("0", False))
@@ -1684,26 +1689,34 @@ def _recent_files(root, patterns, limit=EA_OFFLINE_FILES_MAX, fresh_s=None, now=
     return [path for path, _ in sorted(found.items(), key=lambda item: item[1], reverse=True)[:limit]]
 
 
-def offline_marker_value(line):
-    """The boolean one offline-mode marker on a log or config line states, or None.
+def offline_marker_value(line, keys=None):
+    """The boolean the last offline-mode marker on a log or config line states, or None.
 
     EA writes `"offline": true` beside `"criticalOffline": true` in the same telemetry event, so the
     key has to be matched whole: `criticalOffline` is a different field (M-1917's caveat) and never
-    decides offline mode. The last marker on the line wins; a marker with no recognisable value
-    says nothing."""
+    decides offline mode. `keys` restricts the markers to the keys the caller's **source**
+    documents (`EA_OFFLINE_LOG_KEYS` for a log, `EA_OFFLINE_CONFIG_KEYS` for a config), so a
+    generic `offline` flag in some config file cannot refuse a healthy client (audit-codex P3).
+    JSON and plain `key: value` markers are both read, and the last marker **in the line's own text
+    order** wins, whichever shape it is written in; a marker with no recognisable value says
+    nothing."""
     text = str(line)
-    values = [m.group(1).lower() for m in _EA_OFFLINE_KEY_RE.finditer(text)]
-    values += [m.group(1).lower() for m in _EA_OFFLINE_PLAIN_RE.finditer(text)]
-    if not values:
+    wanted = {str(key).lower() for key in (keys or EA_OFFLINE_LOG_KEYS + EA_OFFLINE_CONFIG_KEYS)}
+    found = []
+    for regex in (_EA_OFFLINE_KEY_RE, _EA_OFFLINE_PLAIN_RE):
+        for match in regex.finditer(text):
+            if match.group("key").lower() in wanted:
+                found.append((match.start(), match.group("value").lower()))
+    if not found:
         return None
-    last = values[-1]
+    last = max(found)[1]
     for word, value in EA_OFFLINE_WORDS:
         if last == word:
             return value
     return None
 
 
-def _last_offline_reading(paths):
+def _last_offline_reading(paths, keys=None):
     """`(value, path)` for the last offline-mode marker across `paths`, newest file first, or None.
 
     The last reading wins the way `ea_critical_offline`'s does: a client that came back online
@@ -1714,7 +1727,7 @@ def _last_offline_reading(paths):
         except OSError:
             continue
         for line in reversed(lines):
-            value = offline_marker_value(line)
+            value = offline_marker_value(line, keys=keys)
             if value is not None:
                 return value, path
     return None
@@ -1733,7 +1746,12 @@ def ea_offline_mode(directory=None, config_root=None):
       that has one wins. Only a log written within `EA_OFFLINE_FRESH_S` (30 min) counts, so a stale
       `true` from a session that ended cannot refuse a healthy client.
     * the client's config under `AppData\\Local\\Electronic Arts\\EA Desktop\\` (JSON/ini/cfg), for
-      a build that writes an `offlineMode`/`isOffline` setting rather than logging it.
+      a build that writes an `offlineMode`/`isOffline` setting rather than logging it. A bare
+      `offline` key there is not this setting and is ignored (audit-codex P3).
+
+    The expected `Logs` path is what names the Windows user, so the **config is still looked for
+    when the `Logs` folder does not exist** (a client that has logged little or nothing has a
+    config worth reading). The answer's `file` names the file it was read from.
 
     **The helper's `rtp_shared_splash` / `Shared RTP splash` lines are deliberately not a source**:
     measured on this box 2026-11-18, the gate is `true` and `Splash window started` is logged on
@@ -1746,23 +1764,25 @@ def ea_offline_mode(directory=None, config_root=None):
     if not machine_evidence():
         return None
     logs = Path(directory) if directory is not None else ea_log_dir()
-    if logs is not None and not logs.is_dir():
-        logs = None
-    if logs is not None:
+    if logs is not None and logs.is_dir():
         reading = _last_offline_reading(
-            _recent_files(logs, EA_OFFLINE_LOG_GLOBS, fresh_s=EA_OFFLINE_FRESH_S))
+            _recent_files(logs, EA_OFFLINE_LOG_GLOBS, fresh_s=EA_OFFLINE_FRESH_S),
+            keys=EA_OFFLINE_LOG_KEYS)
         if reading is not None:
             value, path = reading
             return {"value": value, "source": "log", "file": str(path),
-                    "evidence": f"EA Desktop's own log states offline mode {str(value).lower()}"}
+                    "evidence": f"EA Desktop's own log ({Path(path).name}) states offline mode "
+                                f"{str(value).lower()}"}
     root = Path(config_root) if config_root is not None else (
         logs.parent if logs is not None else None)
     if root is not None and root.is_dir():
-        reading = _last_offline_reading(_recent_files(root, EA_OFFLINE_CONFIG_GLOBS))
+        reading = _last_offline_reading(_recent_files(root, EA_OFFLINE_CONFIG_GLOBS),
+                                        keys=EA_OFFLINE_CONFIG_KEYS)
         if reading is not None:
             value, path = reading
             return {"value": value, "source": "config", "file": str(path),
-                    "evidence": f"EA Desktop's own config states offline mode {str(value).lower()}"}
+                    "evidence": f"EA Desktop's own config ({Path(path).name}) states offline "
+                                f"mode {str(value).lower()}"}
     return None
 
 
@@ -1799,13 +1819,15 @@ def ea_client_state(directory=None, processes=None, window=None, offline=None, c
             "log": None if not offline_info else offline_info.get("file")}
 
 
-def pack_state(pack, reader=None, moddata=None):
+def pack_state(pack, reader=None, moddata=None, install=None):
     """What the manager's own config says about `pack`, and the ModData state it is about to touch.
 
     `present` is the answer that matters: `-launch <pack>` refuses a pack the config does not hold,
     so nothing is applied and no window appears. `packs`/`selected` say which pack the manager has
     selected, and `moddata` (files, newest mtime) says whether this pack's tree already exists —
-    `Mu Base` is never written by a run that applies another pack on top of it (M-1838)."""
+    `Mu Base` is never written by a run that applies another pack on top of it (M-1838). `active`
+    is the pack the game itself reads, from `datapath.old` beside `install`'s exe: the direct route
+    needs it because `selected` is not the applied pack (audit-codex P1, M-1995)."""
     if reader is None:
         if not machine_evidence():
             return None
@@ -1818,19 +1840,21 @@ def pack_state(pack, reader=None, moddata=None):
                     "selected": (game.get("Options") or {}).get("SelectedPack")}
     try:
         info = reader()
-    except Exception:                         # noqa: BLE001 - unreadable is not a refusal
+    except (SystemExit, Exception):           # noqa: B014 - `config_path` raises SystemExit
         return None
     if not isinstance(info, dict):
         return None
     packs = [str(name) for name in (info.get("packs") or [])]
-    root = Path(moddata) if moddata is not None else moddata_dir()
+    root = Path(moddata) if moddata is not None else (
+        Path(install) / "ModData" if install else moddata_dir())
     written = _scan_work(root / str(pack)) if machine_evidence() else None
     return {"pack": pack, "present": str(pack) in packs, "packs": packs,
             "selected": info.get("selected"), "config": info.get("config"),
             "writes_base": str(pack) == DEFAULT_PACK,
             "moddata": None if written is None else {"path": str(root / str(pack)),
                                                      "files": written[0],
-                                                     "newest_ns": written[1]}}
+                                                     "newest_ns": written[1]},
+            "active": applied_pack_name(install) if install else None}
 
 
 def loaded_record_state(save, path, reader=None):
@@ -1911,10 +1935,12 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
       window launched fine, and the helper's `criticalOffline` was true on a launch that worked,
       so only the pair refuses and the rest is recorded (§5.4 keeps its "no pre-run probe" rule).
     * `ea-offline-mode` — the client is not in **offline mode** (JR, 2026-11-18, M-1917):
-      `ea_offline_mode` reads EA's own `"offline": true|false` field from the client log (or an
-      `offlineMode`/`isOffline` config key), and a positive reading refuses with "turn EA Desktop's
-      offline mode off", because offline mode leaves the helper's splash over Madden for the whole
-      run. A negative reading is `ok`; no readable evidence is `unknown` — recorded, never refused.
+      `ea_offline_mode` reads EA's own `"offline": true|false` field from the client log, else only
+      an `offlineMode`/`isOffline` key in its config (read even when the `Logs` folder is absent;
+      a generic `offline` key is not this setting, audit-codex P3), and a positive reading refuses
+      with "turn EA Desktop's offline mode off", because offline mode leaves the helper's splash
+      over Madden for the whole run. A negative reading is `ok`; no readable evidence is
+      `unknown` — recorded, never refused.
     * `mod-manager` — no `MMCModManager.exe` left open: `start` only focuses it, so the pack is
       never applied.
     * `pack` — the requested pack is in the manager's `manager_config.json`, with the `ModData`
@@ -2124,8 +2150,11 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     `direct_exe` (`--direct-exe`, opt-in; M-1987) starts the game's own exe after MMC has applied
     the pack once, instead of `MMCModManager -launch`, so there is no `EALauncher`/RTP hand-off and
     no EA hand-off for the preflight to judge (`ea_handoff=False` for its two EA checks). The route
-    refuses up front when the exe or the pack's applied `ModData` state is missing, and the receipt
-    always says which route ran: `launch_route` is `"direct-exe"` or `"mmc"`."""
+    proves the apply before a key or a start — the manager holds the pack, `ModData/<pack>` under the
+    exe's own install holds files, and `datapath.old` names that same pack — and refuses when any
+    of it is missing, unreadable or names another pack, under `--no-preflight` too. The receipt
+    always says which route ran: `launch_route` is `"direct-exe"` or `"mmc"`, with `launch_caps`
+    beside it even on a refusal."""
     folder = Path(folder) if folder else saves_dir()
     try:
         timeout = int(timeout)
@@ -2156,7 +2185,11 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
                                 ea_handoff=direct_exe is None, **(preflight_state or {}))
     progress.update(preflight=checked)
     if not checked.get("ok"):
-        return _preflight_refusal(checked, pack=pack)
+        # A refusal before `_start_madden` still records the requested route and its caps, so a
+        # refused direct start is never read as an MMC one (audit-codex P2, M-1995).
+        route, caps = _launch_receipt(direct_exe, timeout, launch_grace, launch_stall, load_stall)
+        return _preflight_refusal(checked, pack=pack, launch_route=route, launch_caps=caps,
+                                  direct_exe=None if direct_exe is None else str(direct_exe))
     screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress,
                                           launch_grace=launch_grace, launch_stall=launch_stall,
                                           load_stall=load_stall, direct_exe=direct_exe, packs=packs)
@@ -2232,69 +2265,155 @@ def _windows_form(path):
     return str(path)
 
 
+def local_path(path):
+    """The one canonical **local** (WSL) path for a supplied Windows or WSL path, absolute.
+
+    Every seat starts the game through WSL interop, so a Windows-form argument (`C:\\Games\\…`,
+    which the runbook advertises) has to be mapped to `/mnt/c/Games/…` before anything stats it,
+    reads beside it or hands it to a Linux `Popen`, and a relative argument has to be made
+    absolute before the start command is built, because the child runs inside the game's own
+    folder (audit-codex P2, M-1995). An empty argument stays empty."""
+    text = str(path or "")
+    if not text:
+        return ""
+    return os.path.abspath(_wsl_form(text))
+
+
 def direct_exe_command(exe):
     """How the direct route starts the game: `cmd.exe /c start "" "<Madden27.exe>"`, nothing else.
 
     No Mod Manager and no `EALauncher`/RTP hand-off — the possible route round EA Desktop's
     offline-mode splash (M-1987). The pack the game loads is whatever MMC applied last, which is
-    why the route refuses unless that applied state is still there."""
-    return [cmd_exe(), "/c", "start", "", _windows_form(exe)]
+    why the route refuses unless that applied state is proven (`direct_exe_state`). The exe is
+    absolute and in Windows form: the child is started with the game's folder as its working
+    directory, so a relative argument would resolve inside that folder and start the wrong file."""
+    local = local_path(exe)
+    return [cmd_exe(), "/c", "start", "", _windows_form(local if local else exe)]
 
 
 def direct_exe_dir(exe):
-    """The folder to start the game from: its own, because Madden resolves its data files there."""
-    path = str(exe or "")
-    if re.match(r"^[a-zA-Z]:[\\/]", path):
-        folder = path.rsplit("\\", 1)[0] if "\\" in path else path.rsplit("/", 1)[0]
-        return folder or None
-    folder = os.path.dirname(os.path.abspath(path)) if path else ""
-    return folder or None
+    """The folder to start the game from, in **local** form: what a Linux `Popen(cwd=…)` can enter.
+
+    It is the game's own folder, because Madden resolves its data files there — and it has to be
+    the WSL form of it: the old code returned `C:\\Games` for a Windows-form exe, which a Linux
+    `Popen` cannot change into (audit-codex P2)."""
+    local = local_path(exe)
+    return os.path.dirname(local) if local else None
 
 
-def direct_exe_state(pack, exe, packs=None, moddata=None):
+DATAPATH_OLD = "datapath.old"    # MMC's own record of the pack the game actually reads
+
+
+def applied_pack_name(install):
+    """The pack `install` has applied, from MMC's own `datapath.old` beside the exe, or None.
+
+    MMC renames the vanilla data path and leaves `datapath.old` naming the pack's `ModData`
+    folder (`ModData\\Mu Tune`); the game reads that folder because of it
+    (`docs/reference/NEWSROOM_PARALLEL_WEEK4_TIMING.md:24`,
+    `docs/reference/P4_06_SUPERSIM_TUNE.md:80`). It is the project's only measured evidence of
+    **which** pack is applied: the manager's `SelectedPack` is explicitly not the applied pack
+    (`pipeline/mod_packs.py` `pack_fingerprint`), and two populated `ModData` folders cannot say
+    which one the game will read (audit-codex P1, M-1995). A file that names no `ModData` pack is
+    no answer at all. Read-only; a missing file is simply no answer."""
+    if not install:
+        return None
+    try:
+        text = Path(install, DATAPATH_OLD).read_text(errors="replace").strip().strip('"')
+    except OSError:
+        return None
+    parts = [part for part in re.split(r"[\\/]+", text.strip().rstrip("\\/")) if part]
+    lowered = [part.lower() for part in parts]
+    if "moddata" not in lowered:
+        return None
+    rest = parts[lowered.index("moddata") + 1:]
+    return rest[0] if rest else None
+
+
+def direct_exe_state(pack, exe, packs=None, moddata=None, reader=None):
     """Whether the direct route can start `pack` from `exe`, and what it found.
 
-    The route skips the Mod Manager, so the pack must already be applied **by** it: the manager's
-    config must hold `pack` and `ModData/<pack>` must hold files. Each field is True/False/None,
-    None meaning "unreadable", and only a positive False is a refusal — a machine that cannot read
-    the manager config or `ModData` must not block a route whose own evidence is missing."""
-    path = str(exe) if exe else ""
+    The route skips the Mod Manager, so nothing applies the pack for it: it needs positive
+    evidence that `pack` is the pack the game reads **now**. Four pieces, all read from the
+    supplied exe's own install (a different install has a different `ModData`):
+
+    * `exists` — the exe on the local filesystem (`local_path`, so Windows and WSL forms both work);
+    * `present` — the manager's config holds the pack;
+    * `moddata` — `<install>/ModData/<pack>` can be read and holds files;
+    * `active` — `datapath.old` names that same pack.
+
+    `applied` is True only when the tree holds files *and* `active` is this pack. Each field is
+    True/False/None, where None means "unreadable", and for this route an unknown is a refusal
+    like a negative: MMC's own launch may proceed on no proof (it applies the pack as it starts),
+    but a direct start would silently run whatever was applied last (audit-codex P1)."""
+    local = local_path(exe) if exe else None
     exists = None
-    if path:
+    if local:
         try:
-            exists = Path(path).is_file()
+            exists = Path(local).is_file()
         except OSError:
             exists = None
-    state = packs if packs is not None else pack_state(pack, moddata=moddata)
+    install = Path(local).parent if local else None
+    state = packs if packs is not None else pack_state(
+        pack, reader=reader, moddata=moddata, install=install)
     written = state.get("moddata") if isinstance(state, dict) else None
+    active = state.get("active") if isinstance(state, dict) else None
+    files = written.get("files") if isinstance(written, dict) else None
     applied = None
-    if isinstance(written, dict):
-        applied = bool((written.get("files") or 0) > 0)
-    return {"route": "direct-exe", "exe": path or None, "exists": exists, "pack": pack,
+    if files is not None:
+        if files <= 0:
+            applied = False
+        elif active is not None:
+            applied = norm(active) == norm(pack)
+    return {"route": "direct-exe", "exe": str(exe) if exe else None, "local": local,
+            "install": str(install) if install else None, "exists": exists, "pack": pack,
             "present": None if not isinstance(state, dict) else bool(state.get("present")),
-            "applied": applied, "moddata": written}
+            "applied": applied, "active": active, "moddata": written,
+            "config": state.get("config") if isinstance(state, dict) else None}
 
 
 def direct_exe_refusal(pack, state):
     """Why the direct route cannot start, or None when it can (checked before any key or start).
 
-    Four named refusals: no exe named, an exe that is not on disk, a pack the manager does not
-    hold, and a pack with no applied `ModData` tree. The apply itself is MMC's, once — the route
-    only verifies that it happened, because starting the exe is what skips the manager."""
+    The apply itself is MMC's, once — the route only proves that it happened, because starting the
+    exe is what skips the manager. Unknown is a refusal here, not a pass: a config that cannot be
+    read, a `ModData` tree that cannot be read, or an applied-pack identity that is missing or
+    names another pack all mean the route cannot show what the game will load (audit-codex P1).
+    Each message names what to fix."""
     if not state.get("exe"):
         return ("the direct route (--direct-exe) names no executable: pass the installed "
                 f"{DIRECT_EXE_NAME}")
     if state.get("exists") is False:
         return (f"the direct route's exe {state['exe']} is not on this machine: pass the "
-                f"installed {DIRECT_EXE_NAME} (a Windows or WSL path)")
+                f"installed {DIRECT_EXE_NAME} (a Windows or WSL path; it is read as "
+                f"{state.get('local') or 'that path'})")
+    written = state.get("moddata") if isinstance(state.get("moddata"), dict) else {}
+    files = written.get("files")
+    if state.get("present") is None:
+        return (f"the direct route could not read the Mod Manager's config "
+                f"({state.get('config') or 'manager_config.json'}), so it cannot prove the pack "
+                f"{pack!r} is applied: start through MMC once (`launch --pack {pack}`) applies it, "
+                f"or point MMC_CONFIG at the manager's own config, then launch again")
     if state.get("present") is False:
         return (f"the direct route needs the pack {pack!r} applied, and the Mod Manager's config "
                 f"does not hold it: add it and apply it through MMC once, then launch again")
-    if state.get("applied") is False:
+    if state.get("moddata") is None or files is None:
+        return (f"the direct route could not read the pack {pack!r}'s applied tree "
+                f"({(state.get('install') or 'the game install')}\\ModData\\{pack}), so it cannot "
+                f"prove the pack is applied: apply it through MMC once (`launch --pack {pack}` "
+                f"applies and starts it), or point MU_MODDATA_DIR at that install, then launch again")
+    if files <= 0:
         return (f"the direct route needs the pack {pack!r} already applied, and "
-                f"{(state.get('moddata') or {}).get('path') or 'its ModData tree'} holds no files: "
-                f"apply it through MMC once (`launch --pack {pack}` applies and starts it), then "
-                f"start with --direct-exe")
+                f"{written.get('path') or 'its ModData tree'} holds no files: apply it through MMC "
+                f"once (`launch --pack {pack}` applies and starts it), then start with --direct-exe")
+    if state.get("active") is None:
+        return (f"the direct route cannot prove which pack is applied: "
+                f"{(state.get('install') or 'the game install')}\\{DATAPATH_OLD} is missing or "
+                f"names no ModData pack, so the start could load whatever MMC applied last — apply "
+                f"{pack!r} through MMC once, then launch again")
+    if norm(state.get("active")) != norm(pack):
+        return (f"the pack MMC has applied is {state['active']!r}, not {pack!r} "
+                f"({(state.get('install') or 'the game install')}\\{DATAPATH_OLD}): apply {pack!r} "
+                f"through MMC once (`launch --pack {pack}`), then start with --direct-exe")
     return None
 
 
@@ -2304,9 +2423,10 @@ def _direct_exe_runner(exe):
     The direct twin of `_default_launch_runner`: a detached child with its own session and its
     streams dropped, so WSL interop returns as soon as the command is issued and `_wait_window`'s
     caps judge the launch from there. A start that cannot happen at all still fails inside
-    `LAUNCH_SETTLE` and reads as the same refusal (`_launch_refusal`)."""
+    `LAUNCH_SETTLE` and reads as the same refusal (`_launch_refusal`). Both seats get the path in
+    the form they need: the local child the canonical local one, the seat bridge the Windows one."""
     if win.seat_url() is not None:
-        exe_win = win.to_windows_path(exe)
+        exe_win = win.to_windows_path(local_path(exe))
         return lambda _argv: win.call(["run", "--exe", exe_win])
 
     def start(argv):
@@ -2353,6 +2473,17 @@ class _LaunchRun:
         return self.error if self._done.is_set() else None
 
 
+def _launch_receipt(direct_exe, timeout, launch_grace, launch_stall, load_stall):
+    """The route and the four caps a launch records — for `_start_madden` and a preflight refusal.
+
+    A launch that is refused *before* `_start_madden` (the preflight, M-1843) still records which
+    route was asked for and what the caps were, so a refused direct start is never read as an MMC
+    one (audit-codex P2, M-1995)."""
+    return ("direct-exe" if direct_exe is not None else "mmc",
+            {"timeout": timeout, "grace": launch_grace, "stall": launch_stall,
+             "load_stall": load_stall})
+
+
 def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress,
                   launch_grace=MANAGER_EXIT_GRACE, launch_stall=LAUNCH_STALL,
                   load_stall=LOAD_STALL, direct_exe=None, packs=None):
@@ -2379,15 +2510,15 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
     **`direct_exe` is the opt-in direct route** (M-1987, `--direct-exe`): the game's own exe is
     started instead of `MMCModManager -launch`, so there is no `EALauncher`/RTP hand-off. Because
     MMC is what applies the pack, the route first proves the apply is still there
-    (`direct_exe_state`/`direct_exe_refusal`) and refuses before anything is started when the exe
-    or that state is missing. There is no manager to watch, so `--launch-grace`/`--launch-stall`
-    have nothing to observe on this route; the window and menu budgets are the same ones, and the
-    four caps are recorded with the route on `result.json` (`launch_route`, `launch_caps`)."""
-    route = "direct-exe" if direct_exe is not None else "mmc"
+    (`direct_exe_state`/`direct_exe_refusal`: config membership, a nonempty `ModData/<pack>` under
+    the exe's own install, and `datapath.old` naming that same pack) and refuses before anything
+    is started when any of it is missing or unreadable. There is no manager to watch, so
+    `--launch-grace`/`--launch-stall` have nothing to observe on this route; the window and menu
+    budgets are the same ones, and the four caps are recorded with the route on `result.json`
+    (`launch_route`, `launch_caps`)."""
+    route, caps = _launch_receipt(direct_exe, timeout, launch_grace, launch_stall, load_stall)
     running = (madden_running or _madden_running)()
-    progress.update(launch_route=route,
-                    launch_caps={"timeout": timeout, "grace": launch_grace, "stall": launch_stall,
-                                 "load_stall": load_stall})
+    progress.update(launch_route=route, launch_caps=caps)
     if route == "direct-exe":
         progress.update(direct_exe=str(direct_exe),
                         direct_state=direct_exe_state(pack, direct_exe, packs=packs))
@@ -2412,7 +2543,8 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
         # The direct route starts no manager at all, so its window wait has nothing to watch.
         if route != "direct-exe":
             manager = manager_running or _manager_running
-        why = _launch_refusal(_LaunchRun(run, argv).settled())
+        why = _launch_refusal(_LaunchRun(run, argv).settled(),
+                              direct_exe if route == "direct-exe" else None)
         if why:
             return None, argv, why
         pilot.loaded_franchise = None
@@ -2425,18 +2557,25 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
     return screen, argv, None
 
 
-def _launch_refusal(error):
+def _launch_refusal(error, direct_exe=None):
     """The M-1349 F1 refusal for a launch that could not start, or None.
 
     A missing cmd.exe/manager folder (`OSError`) or a non-zero exit is not a `PilotStop`, so it
     used to escape `boot_game`/`launch` and the `@job` wrapper as a traceback with no result.json
     and no handback.json. It is a refusal: nothing was pressed. Anything else the runner raised is
     re-raised: a bug in a caller's runner is not a machine state.
-    """
+
+    `direct_exe` names the route the failure came from: a direct start that cannot happen names
+    that exe and the folder it runs in, never the Mod Manager, which the route never starts
+    (audit-codex P2, M-1995)."""
     if error is None:
         return None
     if not isinstance(error, (OSError, subprocess.CalledProcessError, win.WinError)):
         raise error
+    if direct_exe is not None:
+        return (f"couldn't start {direct_exe} on the direct route ({error}); nothing was pressed "
+                f"— check that the game's exe and its folder ({direct_exe_dir(direct_exe)}) are "
+                f"readable from this seat")
     return (f"couldn't start Madden with the MMC Mod Manager ({error}); nothing was "
             f"pressed — check cmd.exe/PATH and the manager folder ({launch_cwd()})")
 
@@ -4671,10 +4810,12 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     ride on `result.json` as well as on a refusal.
 
     **`--direct-exe`** (opt-in; M-1987) runs the launch half on the direct route instead: the
-    pack's applied state is verified, then the game's own exe is started with no
-    `EALauncher`/RTP hand-off (see `launch`). `result.json` records `launch_route`
-    (`"direct-exe"` or `"mmc"`) and the four launch caps, so a direct boot is never read as an
-    MMC launch (and its `--launch-grace`/`--launch-stall` have no manager to watch).
+    pack's applied state is proven before a key (manager config, a nonempty `ModData/<pack>` under
+    the exe's own install, and `datapath.old` naming that same pack), then the game's own exe is
+    started with no `EALauncher`/RTP hand-off (see `launch`). `result.json` records `launch_route`
+    (`"direct-exe"` or `"mmc"`) and the four launch caps — on a refusal before the launch too — so
+    a direct boot is never read as an MMC launch (and its `--launch-grace`/`--launch-stall` have no
+    manager to watch).
 
     The save class is `sim-season`'s: `CAREER-TUNE-*` always, `CAREER-MU*` with `--managed` only
     (`CAREER-MUBASE` never). `--franchise` means that franchise is already loaded (allowed only for
@@ -4744,7 +4885,13 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                                 **(preflight_state or {}))
     progress.update(preflight=checked)
     if not checked.get("ok"):
-        return _preflight_refusal(checked, save=save, to=target)
+        # The refusal records the requested route and caps even though `_start_madden` never ran
+        # (audit-codex P2, M-1995): a refused direct boot is never read as an MMC launch.
+        route, caps = _launch_receipt(direct_exe, launch_timeout, launch_grace, launch_stall,
+                                      load_stall)
+        return _preflight_refusal(checked, save=save, to=target, launch_route=route,
+                                  launch_caps=caps,
+                                  direct_exe=None if direct_exe is None else str(direct_exe))
     save_path, auto_path = folder / save, folder / f"{save}-AUTOSAVE"
     if folder.is_dir() and not save_path.is_file() and not dry_run:
         return _refuse(f"no save {save} in {folder} (clone-save first)", save=save,

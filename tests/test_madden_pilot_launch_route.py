@@ -13,6 +13,7 @@ Two additions to the pilot, both offline here and both proved against fakes:
 No PC, no database, no pack: every probe is injected or points at a temp directory, and
 `jobs.machine_evidence` is false under pytest.
 """
+import json
 import os
 
 import pytest
@@ -46,12 +47,16 @@ def telemetry(offline, authenticated=True, critical=False):
             '"params":{"sdur":300}}]')
 
 
-def applied_pack(pack="Mu Test", files=326, present=True):
-    """A pack the manager holds, with its applied `ModData` tree where the direct route needs it."""
+def applied_pack(pack="Mu Test", files=326, present=True, active=True):
+    """A pack the manager holds, with its applied `ModData` tree where the direct route needs it.
+
+    `active` is `datapath.old`'s reading: True (the default) means it names `pack`, False means
+    nothing proves which pack is applied, and a string is the pack it wrongly names."""
     state = packs_with(pack, "Mu Base") if present else {
         "pack": pack, "present": False, "packs": ["Mu Base"], "selected": "Mu Base",
         "config": "/mnt/c/manager_config.json", "writes_base": False, "moddata": None}
     state["moddata"] = {"path": f"/mnt/c/ModData/{pack}", "files": files, "newest_ns": 1}
+    state["active"] = pack if active is True else (None if active is False else active)
     return state
 
 
@@ -289,17 +294,19 @@ def test_an_mmc_launch_still_records_the_mmc_route(tmp_path, notices):
 def test_boot_game_runs_the_direct_route_and_records_it(tmp_path, notices):
     exe = direct_exe(tmp_path)
     (tmp_path / "CAREER-TUNE-X").write_bytes(b"x")
-    fake, _ = fake_madden(start="HUB_WEEKLY")
+    fake, _ = fake_madden(start="BOOT_SPLASH", tiles=("ALLUSER", "TUNE-X"))
     ran = []
-    out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", watcher=lambda: False,
-                         folder=tmp_path, run=ran.append, madden_running=lambda: False,
-                         manager_running=lambda: False, direct_exe=str(exe),
-                         packs=applied_pack("Mu Test"),
-                         preflight_state=dict(healthy(tmp_path, pack="Mu Test"),
+    out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", pack="Mu Test",
+                         watcher=lambda: False, folder=tmp_path / "none", run=ran.append,
+                         madden_running=lambda: False, manager_running=lambda: False,
+                         direct_exe=str(exe), packs=applied_pack("Mu Test"),
+                         preflight_state=dict(healthy(tmp_path / "none", pack="Mu Test"),
                                               packs=applied_pack("Mu Test")))
+    assert out["status"] == "ok", out
     assert out["launch_route"] == "direct-exe", out
-    assert out["command"] == jobs.direct_exe_command(str(exe)) and ran == [out["command"]]
-    assert out["screen"] == "HUB_WEEKLY" and out["direct_state"]["applied"] is True
+    cold = {c["check"]: c for c in out["screen_checks"]}["cold-boot"]
+    assert cold["command"] == jobs.direct_exe_command(str(exe)) and ran == [cold["command"]]
+    assert out["screen"] == "GAME_PREGAME_READY" and out["direct_state"]["applied"] is True
 
 
 def test_both_launching_jobs_take_the_direct_exe_flag():
@@ -319,4 +326,276 @@ def test_the_direct_command_starts_the_game_itself():
     assert argv[:4] == [jobs.cmd_exe(), "/c", "start", ""]
     assert argv[4].endswith(r"Madden NFL 27\Madden27.exe") and not argv[4].startswith("/mnt")
     assert jobs.direct_exe_dir("/mnt/c/Games/Madden27.exe") == "/mnt/c/Games"
-    assert jobs.direct_exe_dir(r"C:\Games\Madden27.exe") == r"C:\Games"
+    # A Windows-form exe is read on the local filesystem and its folder is the WSL form a Linux
+    # `Popen(cwd=…)` can enter — never `C:\Games`, which no WSL process can change into
+    # (audit-codex P2, M-1995).
+    assert jobs.direct_exe_dir(r"C:\Games\Madden27.exe") == "/mnt/c/Games"
+    assert jobs.local_path(r"C:\Games\Madden27.exe") == "/mnt/c/Games/Madden27.exe"
+
+
+# ------------------------------------------------- audit-codex P1 (M-1995): the applied-pack proof
+def applied_install(tmp_path, pack="Mu Test", datapath="ModData\\%s" % "Mu Test", files=1):
+    """A real temp game install: the exe, an applied `ModData/<pack>` tree and `datapath.old`.
+
+    `datapath=None` leaves the identity record out (nothing proves which pack is applied)."""
+    install = tmp_path / "game"
+    (install / "ModData" / pack).mkdir(parents=True, exist_ok=True)
+    for index in range(files):
+        (install / "ModData" / pack / f"link{index}.dat").write_bytes(b"x")
+    exe = install / "Madden27.exe"
+    exe.write_bytes(b"MZ")
+    if datapath is not None:
+        (install / jobs.DATAPATH_OLD).write_text(datapath + "\n")
+    return exe
+
+
+def machine_config(monkeypatch, tmp_path, *packs, selected="Mu Base"):
+    """The manager's own config, injected through `mod_packs.config_path` (the real reader path)."""
+    from pipeline import mod_packs
+    config = tmp_path / "manager_config.json"
+    config.write_text(json.dumps({"Games": {mod_packs.GAME_PROFILE: {
+        "Packs": {name: "a.fbmod:True" for name in packs},
+        "Options": {"SelectedPack": selected}}}}))
+    monkeypatch.setattr(mod_packs, "config_path", lambda: str(config))
+    monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
+    return config
+
+
+def test_a_known_applied_pack_on_the_exes_own_install_runs_once(monkeypatch, tmp_path, notices):
+    """The proof is read from the supplied exe's install — not the box's default ModData root."""
+    exe = applied_install(tmp_path)
+    machine_config(monkeypatch, tmp_path, "Mu Test", "Mu Base")
+    fake, _ = fake_madden(start="MAIN_MENU")
+    ran = []
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=ran.append,
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      folder=tmp_path, direct_exe=str(exe), preflight=False)
+    assert out["status"] == "ok", out
+    assert ran == [out["command"]]
+    state = out["direct_state"]
+    assert state["applied"] is True and state["active"] == "Mu Test"
+    assert state["moddata"]["path"] == str(tmp_path / "game" / "ModData" / "Mu Test")
+    assert out["launch_route"] == "direct-exe"
+
+
+def test_a_direct_start_without_an_applied_tree_is_refused(monkeypatch, tmp_path, notices):
+    """The audit's case: an absent `ModData/<pack>` tree used to read as `applied: None` and start."""
+    exe = applied_install(tmp_path)
+    (tmp_path / "game" / "ModData" / "Mu Test").rename(tmp_path / "elsewhere")
+    machine_config(monkeypatch, tmp_path, "Mu Test")
+    fake, _ = fake_madden(start="MAIN_MENU")
+    ran = []
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=ran.append,
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      folder=tmp_path, direct_exe=str(exe), preflight=False)
+    assert out["status"] == "refused", out
+    assert "could not read the pack 'Mu Test'" in out["why"]
+    assert ran == [] and fake.keys == [] and fake.looks == 0
+    assert out["launch_route"] == "direct-exe" and out["launch_caps"]["timeout"]
+    assert out["direct_state"]["applied"] is None
+
+
+def test_a_direct_start_with_an_unreadable_config_is_refused(monkeypatch, tmp_path, notices):
+    exe = applied_install(tmp_path)
+    from pipeline import mod_packs
+    monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
+    monkeypatch.setattr(mod_packs, "config_path",
+                        lambda: (_ for _ in ()).throw(SystemExit("no manager_config.json")))
+    fake, _ = fake_madden(start="MAIN_MENU")
+    ran = []
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=ran.append,
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      folder=tmp_path, direct_exe=str(exe), preflight=False)
+    assert out["status"] == "refused", out
+    assert "could not read the Mod Manager's config" in out["why"]
+    assert ran == [] and fake.keys == []
+    assert out["direct_state"]["present"] is None
+
+
+def test_a_direct_start_with_no_applied_pack_identity_is_refused(monkeypatch, tmp_path, notices):
+    """A populated tree is not proof: two `ModData` folders cannot say which one the game reads."""
+    exe = applied_install(tmp_path, datapath=None)
+    (tmp_path / "game" / "ModData" / "Mu Base").mkdir()
+    (tmp_path / "game" / "ModData" / "Mu Base" / "old.dat").write_bytes(b"x")
+    machine_config(monkeypatch, tmp_path, "Mu Test", "Mu Base")
+    (tmp_path / "CAREER-TUNE-X").write_bytes(b"x")
+    fake, _ = fake_madden(start="HUB_WEEKLY")
+    ran = []
+    out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", watcher=lambda: False,
+                         folder=tmp_path, run=ran.append, madden_running=lambda: False,
+                         manager_running=lambda: False, direct_exe=str(exe), preflight=False)
+    assert out["status"] == "refused", out
+    assert "cannot prove which pack is applied" in out["why"] and jobs.DATAPATH_OLD in out["why"]
+    assert ran == [] and fake.keys == []
+    assert out["launch_route"] == "direct-exe"
+
+
+def test_a_direct_start_with_another_pack_applied_is_refused(monkeypatch, tmp_path, notices):
+    exe = applied_install(tmp_path, datapath="ModData\\Mu Base")
+    machine_config(monkeypatch, tmp_path, "Mu Test", "Mu Base")
+    fake, _ = fake_madden(start="MAIN_MENU")
+    ran = []
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=ran.append,
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      folder=tmp_path, direct_exe=str(exe), preflight=False)
+    assert out["status"] == "refused", out
+    assert "'Mu Base', not 'Mu Test'" in out["why"]
+    assert ran == [] and fake.keys == []
+
+
+# ------------------------------------------- audit-codex P2 (M-1995): Windows paths, seat or local
+def test_a_windows_form_exe_is_read_through_the_local_mapping(monkeypatch, tmp_path):
+    """A Windows-form `--direct-exe` is stat-ed on `/mnt/c/...` and started as `C:\\...`.
+
+    The pair of fake mappings is the normalisation the real `_wsl_form`/`_windows_form` do for a
+    drive letter, without needing a real `C:` under pytest."""
+    exe = applied_install(tmp_path)
+    original_wsl, original_windows = jobs._wsl_form, jobs._windows_form
+    monkeypatch.setattr(jobs, "_wsl_form", lambda path: (
+        str(exe) if str(path).lower() == r"c:\games\madden27.exe" else original_wsl(path)))
+    monkeypatch.setattr(jobs, "_windows_form", lambda path: (
+        r"C:\Games\Madden27.exe" if str(path) == str(exe) else original_windows(path)))
+    state = jobs.direct_exe_state("Mu Test", r"C:\Games\Madden27.exe",
+                                  packs=applied_pack("Mu Test"))
+    assert state["exists"] is True and state["local"] == str(exe)
+    assert state["install"] == str(exe.parent)
+    # The folder a Linux Popen enters is the WSL form; the argument cmd.exe gets is absolute and
+    # in Windows form. The old code did neither (audit-codex P2).
+    assert jobs.direct_exe_dir(r"C:\Games\Madden27.exe") == str(exe.parent)
+    assert jobs.direct_exe_command(r"C:\Games\Madden27.exe")[4] == r"C:\Games\Madden27.exe"
+
+
+def test_a_relative_exe_is_started_absolute_from_the_game_folder(monkeypatch, tmp_path):
+    """The start command runs with the game's folder as cwd, so its exe must be absolute."""
+    (tmp_path / "game").mkdir()
+    exe = tmp_path / "game" / "Madden27.exe"
+    exe.write_bytes(b"MZ")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(jobs.win, "seat_url", lambda: None)
+    seen = {}
+
+    class Alive:
+        def wait(self, timeout=None):
+            raise jobs.subprocess.TimeoutExpired("cmd.exe", timeout)
+
+    def fake_popen(argv, **kwargs):
+        seen.update(argv=list(argv), **kwargs)
+        return Alive()
+
+    monkeypatch.setattr(jobs.subprocess, "Popen", fake_popen)
+    relative = os.path.join("game", "Madden27.exe")
+    jobs._direct_exe_runner(relative)(jobs.direct_exe_command(relative))
+    assert seen["cwd"] == str(tmp_path / "game")
+    assert os.path.isabs(seen["argv"][4]) and seen["argv"][4].endswith("game/Madden27.exe")
+
+
+def test_a_bad_windows_path_refuses_before_a_start_and_names_the_local_path(tmp_path, notices):
+    fake, _ = fake_madden(start="MAIN_MENU")
+    ran = []
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=ran.append,
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      folder=tmp_path, direct_exe=r"C:\Nope\Madden27.exe",
+                      packs=applied_pack("Mu Test"), preflight=False)
+    assert out["status"] == "refused", out
+    assert "is not on this machine" in out["why"]
+    assert "/mnt/c/Nope/Madden27.exe" in out["why"]
+    assert ran == [] and fake.keys == []
+
+
+def test_a_failed_direct_start_names_the_exe_and_folder_not_the_manager(tmp_path, notices):
+    exe = applied_install(tmp_path)
+    fake, _ = fake_madden(start="MAIN_MENU")
+
+    def boom(argv):
+        raise FileNotFoundError(2, "no such file", argv[0])
+
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=boom,
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      folder=tmp_path, direct_exe=str(exe),
+                      packs=applied_pack("Mu Test"), preflight=False)
+    assert out["status"] == "refused", out
+    assert str(exe) in out["why"] and str(exe.parent) in out["why"]
+    assert "MMC Mod Manager" not in out["why"]
+
+
+def test_a_leftover_manager_refusal_carries_the_route_and_caps_on_both_jobs(tmp_path, notices):
+    """A refusal before `_start_madden` still says which route was asked for (audit-codex P2)."""
+    exe = applied_install(tmp_path)
+    state = applied_pack("Mu Test")
+    fake, _ = fake_madden(start="MAIN_MENU")
+    ran = []
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=ran.append,
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      folder=tmp_path, direct_exe=str(exe), packs=state,
+                      preflight_state=dict(healthy(tmp_path), packs=state, manager=True))
+    assert out["status"] == "refused" and "MMCModManager.exe is already open" in out["why"]
+    assert out["launch_route"] == "direct-exe" and out["direct_exe"] == str(exe)
+    assert out["launch_caps"] == {"timeout": jobs.LAUNCH_TIMEOUT, "grace": jobs.MANAGER_EXIT_GRACE,
+                                 "stall": jobs.LAUNCH_STALL, "load_stall": jobs.LOAD_STALL}
+    assert ran == [] and fake.keys == []
+    (tmp_path / "CAREER-TUNE-X").write_bytes(b"x")
+    boot_fake, _ = fake_madden(start="HUB_WEEKLY")
+    boot_ran = []
+    boot = jobs.boot_game(make_pilot(tmp_path, boot_fake), save="CAREER-TUNE-X",
+                          watcher=lambda: False, folder=tmp_path, run=boot_ran.append,
+                          madden_running=lambda: False, manager_running=lambda: False,
+                          direct_exe=str(exe), packs=state,
+                          preflight_state=dict(healthy(tmp_path, save="CAREER-TUNE-X"),
+                                               packs=state, manager=True))
+    assert boot["status"] == "refused" and "MMCModManager.exe is already open" in boot["why"]
+    assert boot["launch_route"] == "direct-exe" and boot["direct_exe"] == str(exe)
+    assert boot["launch_caps"]["timeout"] == jobs.LAUNCH_TIMEOUT
+    assert boot_ran == [] and boot_fake.keys == []
+
+
+# ----------------------------------------------- audit-codex P3 (M-1995): the config fallback
+def test_the_config_is_read_when_the_logs_folder_is_absent(monkeypatch, tmp_path):
+    """The Logs path names the Windows user; losing it lost a real `offlineMode` reading."""
+    offline_ready(monkeypatch)
+    root = tmp_path / "EA Desktop"
+    root.mkdir()
+    (root / "settings.json").write_text('{"offlineMode": true}\n')
+    monkeypatch.setenv(jobs.EA_LOG_DIR_ENV, str(root / "Logs"))
+    state = jobs.ea_offline_mode()
+    assert state["value"] is True and state["source"] == "config"
+    assert state["file"].endswith("settings.json")
+    # And the preflight refuses on it, naming the file it read.
+    pilot = make_pilot(tmp_path, fake_madden()[0])
+    summary = run_checks(pilot, tmp_path, offline=state)
+    assert summary["ok"] is False and "settings.json" in summary["refusal"]
+
+
+def test_a_generic_offline_flag_in_a_config_is_not_offline_mode(monkeypatch, tmp_path):
+    """Only the documented config keys (`offlineMode`/`isOffline`) are this state."""
+    offline_ready(monkeypatch)
+    config = tmp_path / "cfg"
+    config.mkdir()
+    (config / "settings.json").write_text('{"offline": true}\n')
+    assert jobs.ea_offline_mode(tmp_path / "no-logs", config_root=config) is None
+
+
+def test_a_fresh_log_reading_beats_an_offline_config(monkeypatch, tmp_path):
+    offline_ready(monkeypatch)
+    logs = tmp_path / "Logs"
+    logs.mkdir()
+    (logs / "EADesktop.log").write_text(telemetry(False) + "\n")
+    (tmp_path / "settings.json").write_text('{"offlineMode": true}\n')
+    state = jobs.ea_offline_mode(logs)
+    assert state["value"] is False and state["source"] == "log"
+
+
+def test_the_last_marker_on_a_line_follows_the_lines_text_order():
+    assert jobs.offline_marker_value('offline: true {"offline": false}',
+                                     keys=jobs.EA_OFFLINE_LOG_KEYS) is False
+    assert jobs.offline_marker_value('{"offline": false} offline: true',
+                                     keys=jobs.EA_OFFLINE_LOG_KEYS) is True
+    # A log's telemetry key is not a config's setting, and the reverse.
+    assert jobs.offline_marker_value('{"offline": true}',
+                                     keys=jobs.EA_OFFLINE_CONFIG_KEYS) is None
+    assert jobs.offline_marker_value('offlineMode: true',
+                                     keys=jobs.EA_OFFLINE_LOG_KEYS) is None
+
+
+def test_no_logs_and_no_config_is_no_evidence(monkeypatch, tmp_path):
+    offline_ready(monkeypatch)
+    assert jobs.ea_offline_mode(tmp_path / "EA Desktop" / "Logs") is None

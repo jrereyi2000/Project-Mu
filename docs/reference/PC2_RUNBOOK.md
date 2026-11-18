@@ -131,8 +131,9 @@ pgrep -af "pipeline.watch_save" || echo "no writer running"
 1. **Check the box is fit to run**: `EADesktop.exe` has a main window and offline mode is **off** (§3), no
    leftover `MMCModManager.exe`, and the saves folder is the one `MADDEN_SAVES_DIR` names. The pilot's preflight
    refuses most of this in seconds, and now covers offline mode too: its `ea-offline-mode` row reads EA's own
-   `"offline"` telemetry field and stops with *turn EA Desktop's offline mode off (client online) and launch
-   again* (no readable evidence passes, with a note).
+   `"offline"` telemetry field, else only the documented `offlineMode`/`isOffline` keys in EA's config (read even
+   when EA's `Logs` folder is absent, and the row's `file` names the file it read), and stops with *turn EA
+   Desktop's offline mode off (client online) and launch again* (no readable evidence passes, with a note).
 2. **Pull before every run** — a run on an un-pulled tree is not evidence:
    ```bash
    git -C /home/jrereyi/Project-Mu pull --ff-only
@@ -197,7 +198,7 @@ Pass marks, read from the run dirs under `data/pilot_runs/`:
 | `boot-game` | `status: ok`, `handback: false`, `football_key: none`; `screen_checks` cold-boot, load, game-week, gameday and pregame all read, with the last one's `screen` `GAME_PREGAME_READY` (or its `note` saying the readiness screen was already past and nothing further was pressed); the hub week equals the save's week |
 | `quit` | `status: ok`, `screen: FRANCHISE_LIST`, `quit: true`. `franchise_verified` is evidence, not a pass mark: a fresh `quit` CLI has loaded no tile in its own process, so it reports `franchise_verified: false` (no safety stop — nothing disagreed, it simply had no read) and that is expected. Identity comes from the **boot receipt**: `boot-game`'s own `franchise_verified: true` and the hub week it recorded, taken when the pilot confirmed the tile it loaded; `quit` in the same process (a `--resume`, or a job that just loaded the tile) reports `true` and must be read that way. A fresh `quit` that reports `true` is fine too. **Madden is still running** — the pilot never closes it to the desktop (EXIT MADDEN's `YES - EXIT TO DESKTOP` is never chosen). The evidence is the same window/process read the pilot uses, and it must show the game: `tasklist /FO CSV /NH` (the preflight's own read) still lists `Madden27.exe`, and the pilot's window list (`python3 -c "from tools.madden_pilot import win; print(win.call(['windows']))"`) still shows the `Madden NFL 27` window on the franchise list. A missing window is a finding, not a pass |
 | `advance` | `status: ok`, `from_screen` a hub and `to_screen` `FRANCHISE_LIST` with `quit: true`; the hub header moved one stop; `CAREER-TUNE-P2-ACC-AUTOSAVE` was written and copied over the save |
-| pack | `applied_verified: true` when the run started the game |
+| pack | `applied_verified: true` when the run started the game; on `--direct-exe` also `launch_route: "direct-exe"` with `direct_state.applied: true` and `direct_state.active` naming the pack `datapath.old` gave — the route refuses before a key otherwise (§5.4 of `MADDEN_PILOT.md`) |
 | box | the run dir carries the box's own machine id (`MU_PILOT_MACHINE=pc2`) |
 
 Then post the board NOTICE with the run dirs, release `CLAIM · Madden PC (PC-2)`, and record the
