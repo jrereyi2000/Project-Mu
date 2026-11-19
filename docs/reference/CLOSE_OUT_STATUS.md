@@ -121,10 +121,13 @@ and merged but not re-checked after later changes.
   2026-11-08).
 - **P0-3** — recorded in the checklist row itself; `data/tuning/progression_fit_seed{0,1,2}.md` were produced
   with 5 seasons / budget 200 (the md headers carry the run settings).
-- **P0-4** — **PARTIAL by design**: the provider half is real (`newsroom/tool_loop/openai_loop.py`,
+- **P0-4** — **SETTLED**: the provider half is real (`newsroom/tool_loop/openai_loop.py`,
   `newsroom/tool_loop/go_transport.py`, `tools/go_usage.py` all exist; `docs/reference/MODEL_ROUTING_EVALUATION.md`
-  is on `main`), the model-per-job half is the open P8-06 decision. `engines/llm_provider.py` still defaults to
-  Gemini.
+  is on `main`), and the model-per-job half was decided as P8-06: `glm-5.3-flash` on OpenCode Go writes the
+  articles and every decision / short-call site, with `gemini-3.8-flash` kept as the explicit fallback. P8-06a
+  (`9e3fa084`, 2026-11-19) moved the last two site defaults (`engines/gm_llm.DEFAULT_MODEL` and
+  `newsroom/config/social_desk.json`'s `model`). `engines/llm_provider.py` still answers `gemini` when nothing
+  names a provider — that is its caller-agnostic default, not a site default, and every site above names Go.
 - **P0-5** — all three landed: P1-06 (below), P1-09 (below), P1-07 (below).
 - **P0-6** — `data/baselines/CAREER-MUBASE.sha256` and `data/baselines/CAREER-MUBASE.pristine` exist; the
   sha256 pins the PC save path. `madden_mu2026.league_state` = `current_season 2026`, `current_week 1`,
@@ -614,8 +617,8 @@ and merged but not re-checked after later changes.
   (`engines/gm_llm.DEFAULT_MODEL`, `newsroom/config/social_desk.json`'s `model`), so Agent Wire, season memories,
   press conferences, the inbox voice and the GM short calls all reach Go with no provider env. Each site's env var
   still wins and Gemini is the explicit fallback. The decision is an **allowance** one: the short-text evidence in
-  `GLM_UNIFICATION_MEASUREMENTS.md` is unchanged (Agent Wire trails on GLM 35–46, three sites unread), so the
-  per-archetype prompt pass and the blind re-read in its §9 are still owed.
+  `GLM_UNIFICATION_MEASUREMENTS.md` is unchanged (Agent Wire trails on GLM — Gemini 46 / GLM 35, GLM last on 11 of
+  20 — with three sites unread), so the per-archetype prompt pass and the blind re-read in its §9 are still owed.
 - **P8-07** — NOT FOUND.
 - **P8-08 / P8-09** — walked by `p8-08-walk` on 2026-11-12 (`ffacb880`, report §2.1/§3.1) against the disposable
   scratch franchise (`mu_scratch_p808`, `user_teams: ["CAR"]`, dropped after the walk). **P8-08 PASS**: 4 WAITING_JR
