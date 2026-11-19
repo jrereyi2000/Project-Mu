@@ -420,110 +420,115 @@ This is the outline of a future `/propose`. It is not a plan.
 ## 10. Gemini TTS generation & Google voice spike (2026-11-19)
 
 **Session:** `voice-google-spike` (`gemini-4-hydrogen-high`), bounded spike with a $1.00 cloud spend cap (`M-2118`,
-`M-2141`–`M-2143`). **No production code changed; no PC/Madden/DB touched.**
+`M-2141`–`M-2143`, `M-2157`–`M-2158`). **No production code changed; no PC/Madden/DB touched.** Initial run hit
+`402` on depleted prepay credits; JR topped up AI Studio, after which all synthesis, TTFA, multi-speaker, and Live runs completed.
 
 ### What this changes
 
 1. **The study's Google TTS row (§4.1: `Chirp 3 HD` at $30 / 1M chars, no voice design) is superseded.** Google's Gemini
    TTS generation (`gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts`) ships native **Voice Design** (natural-language
-   prompt → persistent `voice_...` ID), remixing, and replication on `POST /v1beta/voices` at roughly **$0.0091–$0.0136 / 1k chars**
-   through 2026-12-31 (**$0.0183–$0.0273 / 1k** from 2027-01-01) — **5.5–11× cheaper today than ElevenLabs ($0.05–$0.10 / 1k)**.
-2. **"Google has no duplex path" is superseded for prebuilt voices.** `models/gemini-3.8-live` (`bidiGenerateContent`)
-   provides bidirectional real-time audio with barge-in, **but** Live API is restricted to prebuilt voices; custom
-   designed `voice_...` IDs cannot run on `gemini-3.8-live` and still require cascaded streaming (`interactions.create(..., stream=True)` + LiveKit/Pipecat) for Phase 2 duplex.
+   prompt → persistent `voice_...` ID), remixing, and replication on `POST /v1beta/voices` at a measured **$0.0117–$0.0168 / 1k chars**
+   (mean **$0.0143 / 1k** Flash, **~$0.0122–$0.0129 / 1k** Flash-Lite) through 2026-12-31 (**$0.024–$0.029 / 1k** from 2027-01-01) —
+   **3–8× cheaper today than ElevenLabs ($0.05–$0.10 / 1k)**.
+2. **"Google has no duplex path" is superseded for prebuilt voices, and confirmed closed for custom voices.**
+   `models/gemini-3.8-live` (`bidiGenerateContent`) gave **0.717 s TTFA** on prebuilt `Kore`, **but** explicitly rejected a
+   designed `voice_...` ID with **`APIError 1007: Replicated voice is not supported for this model.`** Custom designed
+   voices still require cascaded streaming (`interactions.create(..., stream=True)`, measured **1.14–1.70 s TTFA** nominal) + LiveKit/Pipecat for Phase 2 duplex.
 3. **Scale ceiling is 200 stored custom voices per project**, not unlimited. That covers the ~64 GM/owner/media cast
    comfortably, but 2,847 roster players cannot each hold a `voice_...` slot — at scale, players must draw from the
-   **217 `en-US` Extended Voice Library** voices (plus remixing / per-conversation assignment).
+   **217 `en-US` Extended Voice Library** voices (plus remixing / per-conversation assignment) or Kokoro blends.
 
 ### 10.1 Verified access, model IDs & SDK call shapes (`google-genai 2.34.0`)
 
 Tested against `.env` (`GEMINI_API_KEY`) on 2026-11-19 (`v1beta` via `genai.Client(api_key=..., http_options={"api_version": "v1beta"})`):
 
-| Model ID | Reported `version` | Preview / role | `supported_actions` | Synthesis status on `.env` key |
+| Model ID | Reported `version` | Role / features | `supported_actions` | Live smoke result (post top-up) |
 |---|---|---|---|---|
-| `models/gemini-3.8-flash-tts` | `3.8-flash-tts` | Design ✔, replication ✔, remixing ✔, multi-speaker ✔ (130 langs, expressive/studio) | `generateContent`, `countTokens`, `batchGenerateContent` | **402 `RESOURCE_EXHAUSTED`** (prepay depleted) |
-| `models/gemini-3.8-flash-lite-tts` | `3.8-flash-lite-tts` | Same feature row (101 langs, cheaper/faster single-speaker) | `generateContent`, `countTokens`, `batchGenerateContent` | **402 `RESOURCE_EXHAUSTED`** (prepay depleted) |
-| `models/gemini-3.1-flash-tts-preview` | `3.1-flash-tts-preview` | Preview; no voice design/replication | `generateContent`, `countTokens`, `batchGenerateContent` | **402 `RESOURCE_EXHAUSTED`** (prepay depleted) |
-| `models/gemini-2.5-pro-preview-tts` | `gemini-2.5-pro-preview-tts-2025-05-19` | Older preview; no voice design/replication | `countTokens`, `generateContent`, `batchGenerateContent` | **402 `RESOURCE_EXHAUSTED`** (prepay depleted) |
-| `models/gemini-3.8-live` | `3.1-flash-live-03-2026` | Bidirectional Live API (prebuilt voices only) | `bidiGenerateContent` | **APIError `1011`** (prepay depleted) |
+| `models/gemini-3.8-flash-tts` | `3.8-flash-tts` | Design ✔, replication ✔, remixing ✔, multi-speaker ✔ (130 langs, expressive/studio) | `generateContent`, `countTokens`, `batchGenerateContent` | **OK** (`interactions.create` unary, `stream=True`, 2-speaker) |
+| `models/gemini-3.8-flash-lite-tts` | `3.8-flash-lite-tts` | Same feature row (101 langs, cheaper single-speaker) | `generateContent`, `countTokens`, `batchGenerateContent` | **OK** (`interactions.create` unary + `stream=True`, renders 3.8 `voice_...` IDs) |
+| `models/gemini-3.1-flash-tts-preview` | `3.1-flash-tts-preview` | Preview; no voice design/replication | `generateContent`, `countTokens`, `batchGenerateContent` | **OK** (`generate_content` prebuilt `Kore`: 3.192 s wall, 2.84 s audio, `$0.000726`) |
+| `models/gemini-2.5-pro-preview-tts` | `gemini-2.5-pro-preview-tts-2025-05-19` | Older preview; no voice design/replication | `countTokens`, `generateContent`, `batchGenerateContent` | **OK** (`generate_content` prebuilt `Kore`: 4.079 s wall, 3.09 s audio, `$0.001548`) |
+| `models/gemini-3.8-live` | `3.1-flash-live-03-2026` | Bidirectional Live API (prebuilt voices only) | `bidiGenerateContent` | **OK** prebuilt `Kore` (0.717 s TTFA); **1007 rejected** custom `voice_...` |
 
-**Exact API call shapes verified in SDK / against `v1beta`:**
-- **Voice library (`GET /v1beta/voices` — succeeded):** `client.voices.list(language_code=["en-US"], page_size=100)`
-  returned **217 `en-US` prebuilt voices** (`East Coast` 52, `Northwest` 42, `General American` 30, `Inland Southern` 27,
-  `Gulf Coast` 24, `West Coast` 24, `Midwest` 16, `Portuguese-Accented English` 2), plus 30 core studio voices (`Kore`, `Puck`, `Charon`, `Algenib`, etc.).
-- **Voice design (`POST /v1beta/voices` — succeeded 5/5 calls even at $0 prepay):**
-  `client.voices.create(voice={"type": "prompted", "display_name": ..., "gender": ..., "accent": ..., "language_code": "en-US", "prompted": {"input": ...}}, store=True)`
-  (`store=True` is mandatory for `type="prompted"`; omitting `store` returns `INVALID_ARGUMENT`). Returns `voice_<id>`,
-  `expire_time` (1-year inactivity TTL, extended on use/remix), `usage`, and a `sample_audio` 24 kHz mono 16-bit `audio/wav` audition clip.
-- **TTS synthesis (`POST /v1beta/interactions` and `generate_content` — blocked by `402`):**
-  `client.interactions.create(model="gemini-3.8-flash-lite-tts", input=[{"type": "user_input", "content": [{"type": "text", "text": "...", "annotations": [{"type": "speech_metadata", "style": "..."}]}]}], response_format={"type": "audio"}, generation_config={"speech_config": [{"voice": voice_id}]})`
-  (or `stream=True` for `step.delta` `audio/l16` chunks; `generate_content` with `response_modalities=["AUDIO"]` and `SpeechConfig` also hits the endpoint). Both returned exact `402 RESOURCE_EXHAUSTED`:
-  `Your prepayment credits are depleted. Please go to AI Studio at https://ai.studio/projects to manage your project and billing.`
+**Exact API call shapes verified live:**
+- **Voice library (`GET /v1beta/voices`):** `client.voices.list(language_code=["en-US"], page_size=100)` returned **217 `en-US` prebuilt voices**
+  (`East Coast` 52, `Northwest` 42, `General American` 30, `Inland Southern` 27, `Gulf Coast` 24, `West Coast` 24,
+  `Midwest` 16, `Portuguese-Accented English` 2), plus 30 studio voices (`Kore`, `Puck`, `Charon`, `Fenrir`, `Algenib`, etc.).
+- **Voice design (`POST /v1beta/voices`):** `client.voices.create(voice={"type": "prompted", "display_name": ..., "gender": ..., "accent": ..., "language_code": "en-US", "prompted": {"input": ...}}, store=True)`
+  (`store=True` is mandatory for `type="prompted"`). Returns `voice_<id>`, `expire_time` (1-year inactivity TTL), `usage`, and a 24 kHz mono 16-bit `audio/wav` audition clip.
+- **TTS synthesis (`POST /v1beta/interactions`, `v1beta` required):**
+  `client.interactions.create(model="gemini-3.8-flash-tts", input=[{"type": "user_input", "content": [{"type": "text", "text": "..."}]}], response_format={"type": "audio", "mime_type": "audio/wav"}, generation_config={"speech_config": [{"voice": voice_id}]})`.
+  Streaming passes `stream=True` + `mime_type="audio/l16", sample_rate=24000` and reads `event_type == "step.delta"` (`delta.type == "audio"`). Native 2-speaker dialogue passes `speech_config: {"speakers": [{"speaker": ..., "voice": ...}, ...]}` with `speech_metadata` annotations on each text part.
 
-### 10.2 Voice design & accent control (`gm_voices.py` register briefs)
+### 10.2 Voice design, register briefs, accent control & names/numbers (`data/reference/voice_spike/`)
 
-Four voices were designed from 2–3 sentence register briefs (speech terms, cadence, timbre, region — no named-person
-cloning, compliant with D1) via `client.voices.create(..., store=True)` and saved under `data/reference/voice_spike/`
-(git-ignored; manifest in `data/reference/voice_spike/created_voices.json`):
+Four voices were designed from 2–3 sentence `gm_voices.py`-vocabulary register briefs (speech terms, cadence, timbre, region — no cloning, D1-compliant), then tested on ~15-word football lines carrying NFL first names, years, and spoken draft picks (`engines/spoken.py` style). Manifests: `created_voices.json`, `spike_report.json`.
 
-| File (`data/reference/voice_spike/`) | Voice ID | Brief / Role & Accent | Create wall (s) | Preview WAV (24 kHz) | Audio tokens (`usage`) | Measured tok/s |
-|---|---|---|---|---|---|---|
-| `design_01_southern_coach_preview.wav` | `voice_aazbq4fytd3d` | Older Southern head coach (`Inland Southern`, gravelly baritone, unhurried pauses) | 17.17 | 28.80 s (1.39 MB) | 720 audio (+235 in, 369 thought) | **25.00** |
-| `design_02_northeast_gm_preview.wav` | `voice_g8dxn3e2duut` | Clipped Northeast GM (`East Coast`, female, fast, cuts off filler, impatient tempo) | 12.74 | 15.16 s (735 KB) | 379 audio (+225 in, 173 thought) | **25.00** |
-| `design_03_westcoast_oc_preview.wav` | `voice_f620jrbezt9z` | Young West-Coast OC (`West Coast`, bright tenor, quick bursts, California vowels) | 16.62 | 28.84 s (1.39 MB) | 721 audio (+216 in, 270 thought) | **25.00** |
-| `design_04_neutral_coach_preview.wav` | `voice_futz3wd0junm` | Neutral control (`General American`, identical age/baritone/cadence brief as `design_01` without Southern drawl) | 20.99 | 47.76 s (2.30 MB) | 1,194 audio (+239 in, 233 thought) | **25.00** |
+**Design previews (`client.voices.create`):**
 
-*(A fifth 54.88 s probe voice `voice_0qcekyxdmo0i` was created and deleted via `client.voices.delete` during shape verification; the four `spike-*` voices remain stored, using 4 of the 200 project slots.)*
-
-**Firsthand listen notes on the audition previews:**
-- All three register briefs produced distinct, natural, non-robotic football personas (the API generates its own in-character audition monologue matching the prompt — e.g. clock/draft urgency on `northeast_gm`, route/protection energy on `westcoast_oc`, slow halftime-style admonition on `southern_coach`).
-- **Accent control (`design_01` vs. `design_04`):** Both kept the same deep, gravelly older-man baritone and unhurried pause structure, while `design_01` carried a clear, non-cartoonish Inland Southern drawl and `design_04` spoke clean General American. **Accent is directly designable from a register brief without cloning a person.**
-- **What stays unverified due to `402`:** rendering the **exact same 15-word football line** (`engines/spoken.py` names, numbers, and spoken picks like `"your 2028 first"`) across all four voices and across `flash` vs. `flash-lite`.
-
-### 10.3 Pricing, token equivalence & cost per 1,000 characters
-
-Measured token equivalence across all four `VoiceOutput.usage` records above: **exactly 25.00 audio tokens per second** of generated speech (`720/28.80`, `379/15.16`, `721/28.84`, `1194/47.76`).
-
-Official Gemini API standard pricing (`ai.google.dev/gemini-api/docs/pricing`, checked 2026-11-19; **Batch halves output audio rates**):
-
-| Model | Text input / 1M | Audio output / 1M (through 2026-12-31) | Audio output / 1M (from 2027-01-01) | Cost / 10 s audio (250 tok) | Derived cost / 1k chars *(basis below)* |
+| Preview WAV (`data/reference/voice_spike/`) | Voice ID | Brief / Role & Accent | Create wall | Preview duration | `usage` tokens |
 |---|---|---|---|---|---|
-| `gemini-3.8-flash-lite-tts` | $0.50 (2026) / $1.00 (2027) | **$6.00** | $12.00 | $0.0015 (2026) / $0.0030 (2027) | **~$0.0091** (2026) / **~$0.0183** (2027) |
-| `gemini-3.8-flash-tts` | $0.50 (2026) / $1.00 (2027) | **$9.00** | $18.00 | $0.00225 (2026) / $0.0045 (2027) | **~$0.0136** (2026) / **~$0.0273** (2027) |
-| `gemini-3.1-flash-tts-preview` | $2.00 (Nov) / $4.00 (Dec+) | $10.00 (Nov) / $20.00 (Dec+) | $20.00 | $0.0025 → $0.0050 | ~$0.0155 → ~$0.0311 |
-| ElevenLabs Flash v2.5 / Multilingual | — | — | — | — | **$0.05–$0.10** (§4.1) |
-| Kokoro-82M (local) | — | — | — | — | **$0** (CPU time only) |
+| `design_01_southern_coach_preview.wav` | `voice_aazbq4fytd3d` | Older Southern head coach (`Inland Southern`, gravelly baritone, unhurried pauses) | 17.17 s | 28.80 s | 235 in / 720 audio out / 369 thought |
+| `design_02_northeast_gm_preview.wav` | `voice_g8dxn3e2duut` | Clipped Northeast GM (`East Coast`, female, fast, cuts filler, impatient) | 12.74 s | 15.16 s | 225 in / 379 audio out / 173 thought |
+| `design_03_westcoast_oc_preview.wav` | `voice_f620jrbezt9z` | Young West-Coast OC (`West Coast`, bright tenor, quick bursts, California vowels) | 16.62 s | 28.84 s | 216 in / 721 audio out / 270 thought |
+| `design_04_neutral_coach_preview.wav` | `voice_futz3wd0junm` | Neutral control (`General American`, identical brief as `design_01` without drawl) | 20.99 s | 47.76 s | 239 in / 1,194 audio out / 233 thought |
 
-**Derivation basis (since synthesis hit `402`):** ~150 wpm conversational speech ≈ 1,000 characters ≈ **60 s of audio** = **1,500 output audio tokens** (at the verified 25 tok/s rate), plus ~250–300 input text tokens (~$0.00013–$0.00015 at $0.50/1M, ~$0.00028 at $1.00/1M). On a 10-minute GM call (~4,500 chars / ~5 min agent speech, §6.2), Gemini 3.8 TTS costs **~$0.04–$0.06** in 2026 (**~$0.08–$0.12** in 2027) vs. **$0.23–$0.45** on ElevenLabs and **$0** on Kokoro.
+**Rendered 15-word football lines (`interactions.create`):**
 
-**Spike spend:** **$0.00** charged to prepayment credits (prepay balance was already $0, gating all synthesis calls with `402`; the four `voices.create` design previews totaled 915 input tokens and 3,014 audio output tokens, equal to **~$0.0276** at `gemini-3.8-flash-tts` standard rates if billed).
+| Rendered WAV (`data/reference/voice_spike/`) | Model & Voice | Line (chars) | Wall (s) | Audio (s) | Tokens (in / audio) | Cost (USD) |
+|---|---|---|---|---|---|---|
+| `line_01_southern_coach_flash.wav` | `3.8-flash-tts` · `voice_aazbq4fytd3d` | *"Look, Malik, we are not moving our 2028 first for a backup cornerback today."* (76) | 137.82 *(stall)* | 5.52 s | 22 / 138 | $0.001253 |
+| `line_02_northeast_gm_flash.wav` | `3.8-flash-tts` · `voice_g8dxn3e2duut` | *"Give me a yes or a no on Trevor, not three rounds of maybe today."* (65) | 2.97 s | 3.44 s | 18 / 86 | $0.000783 |
+| `line_03_westcoast_oc_flash.wav` | `3.8-flash-tts` · `voice_f620jrbezt9z` | *"On third and six, Ja'Marr cleared the safety by two steps right out of motion."* (78) | 3.67 s | 4.00 s | 21 / 100 | $0.000910 |
+| `line_04_neutral_coach_flash.wav` | `3.8-flash-tts` · `voice_futz3wd0junm` | Same 76-char Malik / `2028 first` line as `line_01` (accent control) | 3.93 s | 5.64 s | 22 / 141 | $0.001280 |
+| `line_05_southern_coach_lite.wav` | `3.8-flash-lite-tts` · `voice_aazbq4fytd3d` | Same 76-char Malik / `2028 first` line as `line_01` (`flash-lite` A/B) | 3.22 s | 6.48 s | 22 / 162 | $0.000983 |
+
+**Firsthand listen verdict on all rendered lines:**
+- **Voice identity & register fit:** Each `voice_...` kept the exact persona from its audition preview onto the new line (`southern_coach` deep gravelly drawl, `northeast_gm` brisk clipped female East Coast, `westcoast_oc` energetic young West Coast tenor).
+- **Accent control (`line_01` vs. `line_04`):** Both held the same older gravelly baritone timbre; `line_01` kept a natural, non-cartoonish Inland Southern drawl while `line_04` stayed clean General American. **Accent is reliably designable without cloning.**
+- **Names, numbers & picks (`engines/spoken.py`):** `"Malik"`, `"2028 first"` (*"twenty twenty-eight first"*), `"Trevor"`, `"Ja'Marr"`, `"third and six"`, `"fourteen points"` all pronounced cleanly with zero stumbles on both `flash` and `flash-lite`.
+- **`flash` vs. `flash-lite` (`line_01` vs. `line_05`):** `flash-lite` rendered the custom `voice_aazbq4fytd3d` identity and Southern drawl cleanly, paused slightly longer (`6.48 s` vs `5.52 s`), and cost 22% less on that line (33% less per audio token).
+
+### 10.3 Measured latency, tail stalls, token equivalence & cost per 1,000 characters
+
+- **Verified token equivalence:** Across all 9 unary `3.8` responses (`voices.create` + `interactions.create`), audio output tokens equal **exactly 25.00 tokens/second** (`138/5.52`, `86/3.44`, `100/4.00`, `141/5.64`, `162/6.48`, `300/12.00`).
+- **Measured streaming TTFA (`interactions.create(..., stream=True)`, 3 runs each on 70–76 char lines, `audio/l16`):**
+  - **`gemini-3.8-flash-lite-tts`:** TTFA **`1.139 s`**, **`1.193 s`**, **`135.285 s`** *(tail outlier)*; total wall `2.837 s`, `2.664 s`, `136.719 s` (`stream_lite_sample.wav` saved from run 1).
+  - **`gemini-3.8-flash-tts`:** TTFA **`1.405 s`**, **`1.618 s`**, **`1.703 s`**; total wall `2.966 s`, `2.954 s`, `3.797 s`.
+  - **Tail-stall caveat:** 2 of 11 `interactions.create` calls (`line_01` at `137.82 s` and `flash-lite` stream run 3 at `135.29 s`) stalled ~135 s before returning — any production wrapper needs a short request timeout (e.g. 6–8 s) + retry.
+  - **Comparison vs. Kokoro:** Even nominal streaming TTFA (**1.14–1.70 s**) is **3.5–9× slower** than Kokoro CPU's measured **0.18–0.33 s**, so live calls still benefit from pre-rendered per-voice fillers (§2.1).
+- **Measured cost per 1,000 characters** (`ai.google.dev/gemini-api/docs/pricing`, checked 2026-11-19; Batch halves audio out):
+
+| Model | Input / 1M | Audio out / 1M (2026 → 2027) | Measured 2026 cost / 1k chars *(basis)* | 2027 cost / 1k chars |
+|---|---|---|---|---|
+| `gemini-3.8-flash-lite-tts` | $0.50 → $1.00 | **$6.00** → $12.00 | **~$0.0122–$0.0129** *(17.76 s / 220 chars streamed; 6.48 s / 76 chars unary)* | ~$0.0244–$0.0259 |
+| `gemini-3.8-flash-tts` | $0.50 → $1.00 | **$9.00** → $18.00 | **$0.0117–$0.0168** *(mean **$0.0143** across `line_01..04`)* | ~$0.0286 |
+| ElevenLabs Flash v2.5 / Multilingual | — | — | **$0.05–$0.10** (§4.1) | $0.05–$0.10 |
+| Kokoro-82M (local) | — | — | **$0** (CPU time only) | $0 |
+
+- **Exact total spike spend:** **`~$0.021` billed synthesis** (`$0.013641` logged across legacy/unary/multi-speaker runs + `~$0.0063` across the 6 streamed runs at 25 tok/s + `~$0.0007` Live audio) plus `$0.0276` list-equivalent on the 4 `voices.create` previews — **~$0.048 total** inside the $1.00 cap.
 
 ### 10.4 Free tier evaluation
 
-Asked separately by JR on 2026-11-19:
+Asked by JR on 2026-11-19:
+- **No Free Tier on 3.8 TTS:** Google's official pricing table lists Free Tier as **Not available** for `gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts`, `gemini-3.1-flash-tts-preview`, and `gemini-2.5-pro-preview-tts` (only `gemini-2.5-flash-preview-tts`, which lacks Voice Design, offers a Free Tier).
+- **Prepay projects never fall back:** Before top-up, `.env`'s prepay-enabled key returned **`402 RESOURCE_EXHAUSTED`** on all synthesis/Live calls rather than using a free tier (only `voices.create` succeeded at $0 balance).
+- **Terms & rate limits:** Google's Unpaid Services terms permit human review and model training on Free Tier prompts/audio (disqualifying private franchise/save text), and Free Tier RPM/RPD caps (~5 RPM / ~20–100 RPD) exhaust in ~1 conversation. Paid Tier (~$0.012–$0.014 / 1k chars) is non-training.
 
-1. **No Free Tier on the 3.8 TTS models:** Google's official pricing table (`ai.google.dev/gemini-api/docs/pricing`) lists Free Tier as **Not available** for `gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts`, `gemini-3.1-flash-tts-preview`, and `gemini-2.5-pro-preview-tts` (only `gemini-2.5-flash-preview-tts`, which lacks Voice Design/Replication/Remixing, lists a Free Tier).
-2. **Prepay-depleted keys do not fall back to Free Tier:** `.env`'s `GEMINI_API_KEY` sits on a prepay project with `$0` balance, so even models with a free tier return **`402 RESOURCE_EXHAUSTED`** on `generateContent`, `interactions.create`, and `live.connect`. (Only `POST /v1beta/voices` design creation ran without prepay balance.)
-3. **Privacy / training terms:** Under Google's Gemini API Terms, **Free Tier / Unpaid Services inputs and outputs may be reviewed by humans and used to train Google products** (same boundary documented in `GEMINI_4_HYDROGEN_EVALUATION.md` for code/saves). Paid Tier is non-training.
-4. **Rate limits:** Free-tier TTS/Flash projects carry tight caps (~5 RPM, ~20–100 RPD), which a single press conference (~12–24 turns) or GM call (~20 turns) would exhaust.
+### 10.5 Duplex, Live API & multi-speaker exchange
 
-**Bottom line on Free Tier:** Not viable for Project Mu production (unavailable on 3.8 TTS, trains on data, exhausted in ~1 conversation) and cannot run the 3.8 synthesis spike. A small AI Studio prepay top-up (e.g., $5, <$0.05 needed for this spike) is the only clean path to finish the live synthesis tests.
+- **Live API (`gemini-3.8-live`):** Prebuilt `Kore` (`live_prebuilt_kore.wav`, 2.20 s) connected in **0.302 s** with **0.717 s TTFA**, **but** passing `voice_aazbq4fytd3d` failed with `APIError: 1007 None. Replicated voice is not supported for this model.` Live API cannot drive designed GM/coach voices directly.
+- **Multi-speaker exchange:**
+  - `multispeaker_presser_flash.wav` (native 2-speaker `Kore` + `Fenrir` on `gemini-3.8-flash-tts`): **5.871 s wall**, **12.00 s** audio, 46 in + 300 out = **$0.002723**. Natural reporter/coach turn-taking, **but prebuilt voices only** and capped at 2 speakers.
+  - `multispeaker_custom_concat.wav` (prebuilt `Kore` reporter + custom `voice_aazbq4fytd3d` coach concatenated from `audio/l16` with a 250 ms gap): **8.462 s wall**, **15.62 s** audio, **$0.003435**. Clean, natural presser exchange while keeping custom designed voices.
 
-### 10.5 Streaming, duplex & multi-speaker limits
+### 10.6 Recommendation for JR (evidence only — not decided)
 
-- **Unidirectional streaming (`interactions.create(..., stream=True)`):** Documented to stream `step.delta` events with `audio/l16` chunks for low-TTFA cascaded synthesis. **TTFA is unmeasured** due to `402` (could not beat or verify against Kokoro's measured 0.18–0.33 s CPU TTFA).
-- **Phase 2 duplex / barge-in (`gemini-3.8-live`):** Confirmed present (`bidiGenerateContent`, `ver=3.1-flash-live-03-2026`), **but supports prebuilt voices only** — custom designed `voice_...` IDs are not supported on Live API. Using designed GM/coach voices with barge-in still requires LiveKit/Pipecat + `interactions.create(stream=True)` (or `glm-5.3-flash` → `gemini-3.8-flash-lite-tts`).
-- **Multi-speaker:** Documented support is **capped at 2 speakers and prebuilt voices only**. A presser or inbox exchange using custom designed `voice_...` voices must synthesize turn-by-turn (requesting headerless `audio/l16`) and concatenate. **Unrendered** due to `402`.
-
-### 10.6 Summary recommendation for JR (evidence only — not decided)
-
-- **Does Gemini TTS beat ElevenLabs?** On the evidence so far, **yes on cost and design fit**: 5.5–11× cheaper in 2026 (2–5.5× in 2027), direct Voice Design from `gm_voices.py` register briefs, clean Southern vs. neutral accent control without cloning, and 217 `en-US` prebuilt voices. Still **unproven on `.env` due to `402`**: streaming TTFA, NFL name/number/pick pronunciation reliability (`engines/spoken.py`), `flash` vs. `flash-lite` quality gap, and dialogue naturalness.
-- **Does Gemini TTS replace the Kokoro accent route for voice design at scale?**
-  - **For the ~64 named cast (GMs, owners, coaches, media):** **Strong candidate to replace Kokoro + accent training** (fits well under the 200-voice cap, zero GPU/Colab training needed, natural regional accents verified in the 4 previews), **if** JR accepts ~$0.01/1k chars cloud spend and streaming TTFA proves under ~0.5 s.
-  - **For all 2,847 players:** **Not by individual Voice Design** (200-slot hard cap prevents 2,847 designed voices; players would share from the 217 `en-US` library voices or Kokoro local blends at $0).
-- **Next step (for JR to call):**
-  1. **If continuing the Google trial:** Top up AI Studio prepay credits (minimum $5; ~$0.05 needed) and run a short follow-up script against the 4 already-created `voice_...` IDs to render the 15-word `spoken.py` test lines (`flash` vs. `flash-lite`), measure `stream=True` TTFA, and render the 2-speaker presser exchange.
-  2. **If staying $0 / local:** Keep Kokoro (D31) and review JR's pending blind listen on the frozen 36-voice and regional accent sets.
+- **vs. ElevenLabs:** On our criteria, **Gemini 3.8 TTS wins on cost (3–8× cheaper in 2026), register-brief voice design, and accent control without cloning**, and handled NFL names/numbers/picks (`Malik`, `Ja'Marr`, `2028 first`, `third and six`) cleanly in every test line. Its main caveats are **1.14–1.70 s nominal TTFA** (needs pre-rendered fillers + 6–8 s retry timeouts to guard against occasional ~135 s stalls) and the **200 custom-voice project cap**.
+- **vs. Kokoro accent route (D31):**
+  - **For the ~64 named cast (GMs, owners, coaches, media):** **Strong candidate to replace Kokoro + Colab/GPU accent training** — fits easily under 200 slots, eliminates accent training entirely, and works with `flash-lite` at ~$0.012 / 1k chars (~$0.05 per 10-minute call).
+  - **For 2,847 players:** **Does not replace Kokoro/library by individual design** (hard 200-slot limit); at-scale player voices would either share from the **217 `en-US` library voices** or stay on local Kokoro blends ($0, 0.18–0.33 s CPU TTFA).
+- **Next step (for JR to call):** Listen to `data/reference/voice_spike/` (`line_01..05` and `multispeaker_custom_concat.wav` vs `multispeaker_presser_flash.wav`) against the frozen Kokoro samples, and choose whether to adopt Gemini 3.8 (`flash-lite` + custom `voice_...` for the named cast, library or Kokoro for players) or stay local on Kokoro (D31).
 
 ## Sources (checked 2026-11-13)
 
