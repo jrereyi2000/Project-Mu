@@ -497,6 +497,7 @@ namespace MuHarness
             "  info\n" +
             "  export-res <asset-name-or-hex-rid> <out.bin>\n" +
             "  find <pattern> [--kind ebx|res|chunk|legacy] [--limit N]\n" +
+            "  bundles [pattern] [--limit N]\n" +
             "  export-legacy <legacy/file/path> <out.bin>\n" +
             "  import-legacy <project.fbproject> <legacy/file/path> <in.bin>\n" +
             "  export-texture <asset> <out.png|out.dds|out.tga> [--project P]\n" +
@@ -504,6 +505,9 @@ namespace MuHarness
             "  ebx-dump <asset> <out.json> [--project P]\n" +
             "  hud-away-probe <project.fbproject> <mu/research/afc-hud> <comma-separated-afc-ids> [--rebuild]\n" +
             "  ebx-clone <project.fbproject> <source> <mu/research/destination>\n" +
+            "  ebx-rewire <project.fbproject> <asset> <from-asset> <to-asset> [--allow-none]\n" +
+            "  texture-clone <project.fbproject> <source-ebx> <mu/research/destination> [--res NAME] [--bundle B[,B]]\n" +
+            "  res-clone <project.fbproject> <source-ebx> <mu/research/destination> [--res NAME] [--bundle B[,B]] [--zero-meta] [--register-font]\n" +
             "  ebx-set <project.fbproject> <asset> <field.path[0].x> <value>\n" +
             "  ebx-set-batch <project.fbproject> <ops.tsv>   (lines: asset<TAB>path<TAB>value; one boot, one save)\n" +
             "  duplicate-face <project.fbproject> <source-head-folder> <LastFirst_N>\n" +
@@ -520,7 +524,8 @@ namespace MuHarness
             for (int i = 1; i < args.Length; i++)
             {
                 var a = args[i];
-                if (a == "--raw" || a == "--rebuild" || a == "--legacy" || a == "--single-lod") { flags.Add(a); continue; }
+                if (a == "--raw" || a == "--rebuild" || a == "--legacy" || a == "--single-lod" ||
+                    a == "--register-font" || a == "--zero-meta" || a == "--allow-none") { flags.Add(a); continue; }
                 if (a.StartsWith("--") && a.Length > 2)
                 {
                     if (i + 1 >= args.Length) throw new HarnessException("missing value for " + a);
@@ -536,11 +541,20 @@ namespace MuHarness
                 case "export-legacy": Need(pos, 2, "export-legacy <legacy/file/path> <out.bin>"); return ExportLegacy(pos[0], pos[1]);
                 case "import-legacy": Need(pos, 3, "import-legacy <project> <legacy/file/path> <in.bin>"); return ImportLegacy(pos[0], pos[1], pos[2]);
                 case "find": Need(pos, 1, "find <pattern>"); return Find(pos[0], Opt(opts, "kind", null), int.Parse(Opt(opts, "limit", "200")));
+                case "bundles": return Bundles(pos.Count == 0 ? "" : pos[0], int.Parse(Opt(opts, "limit", "200")));
                 case "export-texture": Need(pos, 2, "export-texture <asset> <out>"); return ExportTexture(pos[0], pos[1], Opt(opts, "project", null));
                 case "import-texture": Need(pos, 3, "import-texture <project> <asset> <in>"); return ImportTexture(pos[0], pos[1], pos[2], flags.Contains("--raw"));
                 case "ebx-dump": Need(pos, 2, "ebx-dump <asset> <out.json>"); return EbxDump(pos[0], pos[1], Opt(opts, "project", null));
                 case "hud-away-probe": Need(pos, 3, "hud-away-probe <project> <mu/research/afc-hud> <afc-ids>"); return HudAwayProbe(pos[0], pos[1], pos[2], flags.Contains("--rebuild"));
                 case "ebx-clone": Need(pos, 3, "ebx-clone <project> <source> <mu/research/destination>"); return EbxClone(pos[0], pos[1], pos[2]);
+                case "ebx-rewire": Need(pos, 4, "ebx-rewire <project> <asset> <from-asset> <to-asset>"); return EbxRewire(pos[0], pos[1], pos[2], pos[3], flags.Contains("--allow-none"));
+                case "texture-clone":
+                    Need(pos, 3, "texture-clone <project> <source-ebx> <mu/research/destination>");
+                    return CloneWithResource(pos[0], pos[1], pos[2], Opt(opts, "res", null), Opt(opts, "bundle", null), true, false, false);
+                case "res-clone":
+                    Need(pos, 3, "res-clone <project> <source-ebx> <mu/research/destination>");
+                    return CloneWithResource(pos[0], pos[1], pos[2], Opt(opts, "res", null), Opt(opts, "bundle", null), false,
+                        flags.Contains("--zero-meta"), flags.Contains("--register-font"));
                 case "ebx-set": Need(pos, 4, "ebx-set <project> <asset> <path> <value>"); return EbxSet(pos[0], pos[1], pos[2], pos[3]);
                 case "ebx-set-batch": Need(pos, 2, "ebx-set-batch <project> <ops.tsv>"); return EbxSetBatch(pos[0], pos[1]);
                 case "duplicate-face": Need(pos, 3, "duplicate-face <project> <source-head-folder> <LastFirst_N>"); return FaceDuplicate.Run(pos[0], pos[1], pos[2]);
@@ -696,6 +710,30 @@ namespace MuHarness
         static int LegacyModifiedCount()
         {
             return Boot.LegacyManager == null ? 0 : Boot.Am.EnumerateCustomAssets("legacy", true).Count();
+        }
+
+        // Bundle names and the ids GetBundleId resolves, so a placement can be named before a clone
+        // (the asset manager's bundle ids are its own indices; a mod header numbers bundles itself).
+        static JObj Bundles(string pattern, int limit)
+        {
+            Boot.Start();
+            var matcher = MakeMatcher(pattern);
+            var found = new List<object>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool truncated = false;
+            foreach (var type in new[] { BundleType.None, BundleType.BlueprintBundle, BundleType.SharedBundle, BundleType.SubLevel })
+            {
+                foreach (var entry in Boot.Am.EnumerateBundles(type, false))
+                {
+                    if (!matcher(entry.Name) || !seen.Add(entry.Name)) continue;
+                    if (found.Count >= limit) { truncated = true; break; }
+                    found.Add(new JObj().Set("name", entry.Name).Set("bundle_id", Boot.Am.GetBundleId(entry.Name))
+                        .Set("type", entry.Type.ToString()));
+                }
+                if (truncated) break;
+            }
+            return new JObj().Set("ok", true).Set("pattern", pattern).Set("count", found.Count)
+                .Set("truncated", truncated).Set("bundles", found);
         }
 
         static Func<string, bool> MakeMatcher(string pattern)
@@ -1021,6 +1059,494 @@ namespace MuHarness
                 .Set("object_count", clone.Objects.Count()).Set("exported_identity_map", identities)
                 .Set("bundle_ids", bundles).Set("external_dependencies_shared", clone.Dependencies.Select(g => g.ToString()).ToArray())
                 .Set("is_added", added.IsAdded).Set("modified_assets", Boot.Am.GetModifiedCount());
+        }
+
+        /// <summary>
+        /// Rewrites every external PointerRef in one project asset from one asset's root to another's.
+        /// The probe consumers point at their textures (and at child widgets) through plain external
+        /// pointers; a clone only helps if the consumer is moved onto it, and the path to a pointer
+        /// inside a boxed interface field is not reachable with the ebx-set dotted path.
+        /// Only references whose ClassGuid is the from-asset's root are rewritten; a pointer to one of
+        /// its internal objects is counted as skipped (it needs an object-level map).
+        /// </summary>
+        static JObj EbxRewire(string projectPath, string assetName, string fromAsset, string toAsset, bool allowNone)
+        {
+            Boot.Start();
+            Boot.RequireInitfs();
+            var project = Projects.Open(projectPath);
+            var entry = Ebx(assetName);
+            var fromEntry = Ebx(fromAsset);
+            var toEntry = Ebx(toAsset);
+            var fromObj = Boot.Am.GetEbx(fromEntry, false);
+            var toObj = Boot.Am.GetEbx(toEntry, false);
+            var ebx = Boot.Am.GetEbx(entry, false);
+            int replaced = 0, skipped = 0;
+            MapDeep(ebx.RootObject, delegate(object value)
+            {
+                var ptr = value as FrostySdk.Ebx.PointerRef?;
+                if (!ptr.HasValue || ptr.Value.Type != PointerRefType.External) return null;
+                var ext = ptr.Value.External;
+                if (ext.FileGuid != fromObj.FileGuid) return null;
+                if (ext.ClassGuid != fromObj.RootInstanceGuid) { skipped++; return null; }
+                replaced++;
+                return new FrostySdk.Ebx.PointerRef(new EbxImportReference { FileGuid = toObj.FileGuid, ClassGuid = toObj.RootInstanceGuid });
+            }, 0);
+            if (replaced == 0 && !allowNone)
+                throw new HarnessException(assetName + " has no external pointer to the root of " + fromEntry.Name +
+                    (skipped > 0 ? " (" + skipped + " pointer(s) target one of its internal objects)" : ""));
+            ebx.Update();
+            Boot.Am.ModifyEbx(entry.Name, ebx);
+            Projects.Save(project, projectPath);
+            return new JObj().Set("ok", true).Set("project", projectPath).Set("asset", entry.Name)
+                .Set("from", fromEntry.Name).Set("from_file_guid", fromObj.FileGuid.ToString())
+                .Set("to", toEntry.Name).Set("to_file_guid", toObj.FileGuid.ToString())
+                .Set("to_root_guid", toObj.RootInstanceGuid.ToString())
+                .Set("pointers_replaced", replaced).Set("pointers_skipped_other_class", skipped)
+                .Set("modified_assets", Boot.Am.GetModifiedCount());
+        }
+
+        /// <summary>
+        /// The missing half of `ebx-clone`: clone one ebx asset AND the single resource it owns, with a
+        /// new resource name, a new resource ID and (for a Texture) a new anonymous chunk. Ported from
+        /// the v41 research harness (verify_output/dynamic_presentation/2026-11-01/r5/V41BuildHarness.cs,
+        /// CombineHudSelective): the Texture RES must carry AssetNameHash = HashString64(new name, true),
+        /// its chunk H32 must be Fnv1 of the new resource name (lower-cased) and its H64 this profile's
+        /// HashString64 (Frosty's LinkAsset recomputes it), or the game refuses the asset. A Font RES
+        /// (0x063994C5) owns no chunk at all: its payload is the raw SFNT and its 16-byte resource meta
+        /// is all zero.
+        /// `texture` says which of the two shapes is expected; the res type is checked, not trusted.
+        /// Bundles: `--bundle a,b` places the ebx, its resource and its chunk in those bundles; without
+        /// it each keeps the source's own bundle memberships.
+        /// </summary>
+        static JObj CloneWithResource(string projectPath, string source, string destination, string resName,
+            string bundlesCsv, bool texture, bool zeroMeta, bool registerFont)
+        {
+            destination = Norm(destination);
+            if (!destination.StartsWith("mu/research/", StringComparison.OrdinalIgnoreCase))
+                throw new HarnessException("clone destination must be a new asset under mu/research/");
+            Boot.Start();
+            Boot.RequireInitfs();
+            var project = Projects.Open(projectPath);
+            if (Boot.Am.GetEbxEntry(destination) != null) throw new HarnessException("destination already exists: " + destination);
+            var srcEntry = Ebx(source);
+            var srcAsset = Boot.Am.GetEbx(srcEntry, false);
+            var srcRes = ResourceOf(srcEntry);
+            if (srcRes == null) throw new HarnessException(srcEntry.Name + " owns no resource to clone");
+            bool isTexture = srcRes.ResType == 0x6BDE20BA;
+            if (texture && !isTexture)
+                throw new HarnessException(srcEntry.Name + " owns resource type 0x" + srcRes.ResType.ToString("X8") + ", not a texture (0x6BDE20BA); use res-clone");
+            if (!texture && isTexture)
+                throw new HarnessException(srcEntry.Name + " owns a texture (0x6BDE20BA); use texture-clone so its chunk and name hash are carried");
+            if (string.IsNullOrEmpty(resName)) resName = destination.ToLowerInvariant();
+            resName = Norm(resName).ToLowerInvariant();
+            if (!resName.StartsWith("mu/research/", StringComparison.OrdinalIgnoreCase))
+                throw new HarnessException("the clone's resource must be a new name under mu/research/, not " + resName);
+            if (Boot.Am.GetResEntry(resName) != null) throw new HarnessException("resource name already exists: " + resName);
+            int[] given = BundleIds(bundlesCsv);
+
+            ulong newRid = Ulid("MuPackagingProbe/res/" + resName);
+            if (newRid == 0 || Boot.Am.GetResEntry(newRid) != null)
+                throw new HarnessException("derived resource id collides: 0x" + newRid.ToString("X16"));
+            byte[] payload = ReadRes(srcRes);
+            if (zeroMeta && (srcRes.ResMeta == null || srcRes.ResMeta.Length != 16))
+                throw new HarnessException("--zero-meta needs 16-byte resource meta; the source has " +
+                    (srcRes.ResMeta == null ? 0 : srcRes.ResMeta.Length) + " bytes");
+
+            string kind;
+            ulong oldHash = 0, newHash = 0;
+            Guid srcChunkId = Guid.Empty, newChunkId = Guid.Empty;
+            int chunkOffset = -1, hashOffset = -1;
+            byte[] chunkBytes = null;
+            ChunkAssetEntry newChunk = null;
+            if (isTexture)
+            {
+                kind = "texture";
+                var tex = Boot.Am.GetResAs<Texture>(srcRes, null);
+                srcChunkId = tex.ChunkId;
+                oldHash = tex.AssetNameHash;
+                ulong expected = unchecked((ulong)Utils.HashString64(srcRes.Name, true));
+                if (expected != 0 && oldHash != expected)
+                    throw new HarnessException("the source texture's embedded name hash 0x" + oldHash.ToString("X16") +
+                        " is not HashString64(" + srcRes.Name + "), so a rename cannot be verified");
+                newHash = unchecked((ulong)Utils.HashString64(resName, true));
+                newChunkId = StableGuid("MuPackagingProbe/chunk/" + resName);
+                if (Boot.Am.GetChunkEntry(newChunkId) != null) throw new HarnessException("derived chunk id collides: " + newChunkId);
+                var srcChunk = Boot.Am.GetChunkEntry(srcChunkId);
+                if (srcChunk == null) throw new HarnessException("source texture's chunk " + srcChunkId + " is not in the asset manager");
+                chunkBytes = ReadChunk(srcChunk);
+                chunkOffset = IndexOfUnique(payload, srcChunkId.ToByteArray(), "the source chunk id in the texture RES");
+                byte[] oldHashBytes = BitConverter.GetBytes(oldHash);
+                hashOffset = IndexOfUnique(payload, oldHashBytes,
+                    "the source name hash 0x" + oldHash.ToString("X16") + " in the texture RES");
+                var added = Boot.Am.AddChunk(chunkBytes, newChunkId, null, given ?? Membership(srcChunk));
+                if (added != newChunkId) throw new HarnessException("AddChunk returned " + added + ", not the derived " + newChunkId);
+                newChunk = Boot.Am.GetChunkEntry(newChunkId);
+                if (newChunk == null) throw new HarnessException("the added chunk is not readable back");
+                newChunk.ModifiedEntry.H32 = Frosty.Hash.Fnv1.HashString(resName.ToLowerInvariant());
+                // Madden's own chunk naming is the profile's Utils.HashString64(name, lowercase), which is
+                // the same value as the Texture RES AssetNameHash; Frosty recomputes it in LinkAsset, so
+                // setting the Fnv1 value here would only be overwritten. Verified again after LinkAsset.
+                newChunk.ModifiedEntry.H64 = Utils.HashString64(resName, true);
+                newChunk.ModifiedEntry.LogicalOffset = srcChunk.LogicalOffset;
+                newChunk.ModifiedEntry.LogicalSize = srcChunk.LogicalSize;
+                newChunk.ModifiedEntry.FirstMip = srcChunk.FirstMip;
+                Patch(payload, chunkOffset, newChunkId.ToByteArray());
+                Patch(payload, hashOffset, BitConverter.GetBytes(newHash));
+            }
+            else
+            {
+                kind = "resource";
+                // A Font RES carries the raw SFNT and no chunk at all. Keep the payload byte for byte;
+                // the only thing that changes is the resource name, its id and (with --zero-meta) the meta.
+                if (payload.Length < 4 || payload[0] != 0 || payload[1] != 1 || payload[2] != 0 || payload[3] != 0)
+                    throw new HarnessException("the source resource is not an SFNT (no 0x00010000 header): " + srcRes.Name);
+            }
+
+            var res = new ResAssetEntry();
+            ((AssetEntry)res).Name = resName;
+            res.ResRid = newRid;
+            res.ResType = srcRes.ResType;
+            res.ResMeta = zeroMeta ? new byte[16] : srcRes.ResMeta;
+            res.IsAdded = true;
+            res.IsDirty = true;
+            res.AddedBundles.AddRange(given ?? Membership(srcRes));
+            Boot.Am.AddRes(res);
+            Boot.Am.ModifyRes(newRid, payload, res.ResMeta);
+            if (newChunk != null) res.LinkAsset(newChunk);
+
+            // Read the new payload back: the game reads the resource, not the file this verb wrote.
+            var readback = Boot.Am.GetResEntry(newRid);
+            if (readback == null) throw new HarnessException("the cloned resource is not readable back by id");
+            if (texture)
+            {
+                using (var tex = Boot.Am.GetResAs<Texture>(readback, null))
+                {
+                    if (tex.ChunkId != newChunkId) throw new HarnessException("read-back chunk id is " + tex.ChunkId);
+                    if (tex.AssetNameHash != newHash)
+                        throw new HarnessException("read-back AssetNameHash is 0x" + tex.AssetNameHash.ToString("X16"));
+                }
+                if (newChunk.ModifiedEntry.H32 != Frosty.Hash.Fnv1.HashString(resName.ToLowerInvariant()) ||
+                    newChunk.ModifiedEntry.H64 != Utils.HashString64(resName, true))
+                    throw new HarnessException("the new chunk's name hashes did not stick: h32=" + newChunk.ModifiedEntry.H32 +
+                        " h64=" + newChunk.ModifiedEntry.H64 + " (Frosty recomputes H64 in LinkAsset as HashString64(name, true))");
+            }
+
+            var newFileGuid = StableGuid("MuPackagingProbe/ebx/" + destination);
+            if (Boot.Am.GetEbxEntry(newFileGuid) != null) throw new HarnessException("derived file guid collides: " + newFileGuid);
+            var clone = SerializeClone(srcAsset);
+            clone.SetFileGuid(newFileGuid);
+            var identityMap = new List<object>();
+            foreach (var obj in clone.Objects)
+            {
+                var get = obj.GetType().GetMethod("GetInstanceGuid", Type.EmptyTypes);
+                var set = obj.GetType().GetMethod("SetInstanceGuid", new[] { typeof(FrostySdk.Ebx.AssetClassGuid) });
+                if (get == null || set == null) throw new HarnessException("object lacks SDK identity methods: " + obj.GetType().Name);
+                var old = (FrostySdk.Ebx.AssetClassGuid)get.Invoke(obj, null);
+                if (!old.IsExported) continue;
+                var next = new FrostySdk.Ebx.AssetClassGuid(
+                    StableGuid("MuPackagingProbe/class/" + srcAsset.FileGuid + "/" + old.ExportedGuid), old.InternalId);
+                set.Invoke(obj, new object[] { next });
+                identityMap.Add(new JObj().Set("old", old.ExportedGuid.ToString()).Set("new", next.ExportedGuid.ToString()));
+            }
+            object oldName, newName; Type nameType;
+            EbxPath.Set(clone.RootObject, "Name", destination, out oldName, out newName, out nameType);
+            int resRefs = 0;
+            MapDeep(clone.RootObject, delegate(object value)
+            {
+                var rr = value as FrostySdk.Ebx.ResourceRef?;
+                if (!rr.HasValue) return null;
+                ulong rid = rr.Value;
+                if (rid != srcRes.ResRid) return null;
+                resRefs++;
+                return new FrostySdk.Ebx.ResourceRef(newRid);
+            }, 0);
+            if (resRefs == 0)
+                throw new HarnessException("the clone would not reference its new resource: no ResourceRef to 0x" +
+                    srcRes.ResRid.ToString("X16") + " on " + srcEntry.Name);
+            int selfRefs = 0;
+            MapDeep(clone.RootObject, delegate(object value)
+            {
+                var ptr = value as FrostySdk.Ebx.PointerRef?;
+                if (!ptr.HasValue || ptr.Value.Type != PointerRefType.External) return null;
+                if (ptr.Value.External.FileGuid != srcAsset.FileGuid) return null;
+                selfRefs++;
+                return new FrostySdk.Ebx.PointerRef(new EbxImportReference
+                {
+                    FileGuid = newFileGuid,
+                    ClassGuid = MapIdentity(clone, srcAsset, ptr.Value.External.ClassGuid)
+                });
+            }, 0);
+            clone.Update();
+            var ebxBundles = given ?? Membership(srcEntry);
+            if (ebxBundles.Length == 0) throw new HarnessException("the source asset has no bundle membership; pass --bundle");
+            var addedEbx = Boot.Am.AddEbx(destination, clone, ebxBundles);
+            addedEbx.LinkAsset(res);
+
+            int fontsRegistered = 0;
+            if (registerFont)
+            {
+                if (clone.RootObject.GetType().Name != "RimeTtfAsset")
+                    throw new HarnessException("--register-font needs a RimeTtfAsset, not " + clone.RootObject.GetType().Name);
+                var configEntry = Ebx("global/rime/rimefontconfig");
+                var config = Boot.Am.GetEbx(configEntry, false);
+                var bundles = (IList)Boot.Member(config.RootObject, "FontBundles");
+                if (bundles.Count != 1) throw new HarnessException("unexpected rimefontconfig layout: " + bundles.Count + " font bundles");
+                var fonts = (IList)Boot.Member(bundles[0], "Fonts");
+                foreach (var existing in fonts)
+                {
+                    var ptr = (FrostySdk.Ebx.PointerRef)existing;
+                    if (ptr.Type == PointerRefType.External && ptr.External.FileGuid == clone.FileGuid)
+                        throw new HarnessException("the clone is already registered in rimefontconfig");
+                }
+                fonts.Add(new FrostySdk.Ebx.PointerRef(new EbxImportReference { FileGuid = clone.FileGuid, ClassGuid = clone.RootInstanceGuid }));
+                config.Update();
+                Boot.Am.ModifyEbx(configEntry.Name, config);
+                fontsRegistered = 1;
+            }
+
+            Projects.Save(project, projectPath);
+            return new JObj().Set("ok", true).Set("project", projectPath).Set("kind", kind)
+                .Set("source", srcEntry.Name).Set("source_file_guid", srcAsset.FileGuid.ToString())
+                .Set("source_res", srcRes.Name).Set("source_res_rid", srcRes.ResRid.ToString("X16"))
+                .Set("source_res_type", "0x" + srcRes.ResType.ToString("X8"))
+                .Set("source_chunk", isTexture ? srcChunkId.ToString() : "")
+                .Set("destination", addedEbx.Name).Set("file_guid", clone.FileGuid.ToString())
+                .Set("root_guid", clone.RootInstanceGuid.ToString())
+                .Set("dest_res", resName).Set("dest_res_rid", newRid.ToString("X16"))
+                .Set("dest_chunk", isTexture ? newChunkId.ToString() : "")
+                .Set("chunk_h32", isTexture ? (object)newChunk.ModifiedEntry.H32 : "")
+                .Set("chunk_h64", isTexture ? (object)newChunk.ModifiedEntry.H64 : "")
+                .Set("chunk_h64_rule", "Utils.HashString64(dest_res, lowercase) — Frosty's LinkAsset recomputes it; it equals the Texture RES AssetNameHash")
+                .Set("asset_name_hash_old", isTexture ? (object)("0x" + oldHash.ToString("X16")) : "")
+                .Set("asset_name_hash_new", isTexture ? (object)("0x" + newHash.ToString("X16")) : "")
+                .Set("texture_res_offset_chunk", isTexture ? (object)chunkOffset : "")
+                .Set("texture_res_offset_name_hash", isTexture ? (object)hashOffset : "")
+                .Set("res_meta_hex", Hex(res.ResMeta))
+                .Set("res_bytes", payload.Length).Set("res_sha256", Sha256(payload))
+                .Set("chunk_bytes", isTexture ? (object)chunkBytes.Length : "")
+                .Set("chunk_sha256", isTexture ? Sha256(chunkBytes) : "")
+                .Set("bundle_ids", ebxBundles).Set("bundle_names", BundleNames(ebxBundles))
+                .Set("resource_bundle_ids", given ?? Membership(res))
+                .Set("resource_refs_rewritten", resRefs)
+                .Set("self_pointers_rewritten", selfRefs)
+                .Set("font_registered", fontsRegistered > 0)
+                .Set("exported_identity_map", identityMap)
+                .Set("modified_assets", Boot.Am.GetModifiedCount());
+        }
+
+        static Guid MapIdentity(EbxAsset clone, EbxAsset source, Guid oldExported)
+        {
+            // The clone keeps the source's object order (SerializeClone checks the count), so the object
+            // that used to carry `oldExported` is at the same index with its new exported GUID.
+            var src = source.Objects.ToList();
+            var dst = clone.Objects.ToList();
+            if (src.Count != dst.Count) throw new HarnessException("clone object count changed under the identity map");
+            for (int i = 0; i < src.Count; i++)
+            {
+                var gm = src[i].GetType().GetMethod("GetInstanceGuid", Type.EmptyTypes);
+                if (gm == null) continue;
+                var id = (FrostySdk.Ebx.AssetClassGuid)gm.Invoke(src[i], null);
+                if (!id.IsExported || id.ExportedGuid != oldExported) continue;
+                var next = (FrostySdk.Ebx.AssetClassGuid)dst[i].GetType().GetMethod("GetInstanceGuid", Type.EmptyTypes).Invoke(dst[i], null);
+                return next.ExportedGuid;
+            }
+            throw new HarnessException("self-pointer targets exported object " + oldExported + ", which the clone does not carry");
+        }
+
+        static EbxAsset SerializeClone(EbxAsset original)
+        {
+            EbxAsset clone;
+            using (var buffer = new MemoryStream())
+            {
+                using (var writer = EbxBaseWriter.CreateProjectWriter(buffer, EbxWriteFlags.IncludeTransient, true))
+                    writer.WriteAsset(original);
+                buffer.Position = 0;
+                bool riff = buffer.Length >= 4 && Encoding.ASCII.GetString(buffer.GetBuffer(), 0, 4) == "RIFF";
+                using (var reader = EbxReader.CreateProjectReader(buffer, Boot.Fs, true, riff))
+                    clone = reader.ReadAsset<EbxAsset>();
+            }
+            if (!clone.IsValid || clone.Objects.Count() != original.Objects.Count())
+                throw new HarnessException("clone serialization did not preserve the object count");
+            return clone;
+        }
+
+        /// <summary>
+        /// Walks an ebx graph in place, replacing what `map` returns non-null for. Internal pointers are
+        /// followed (widget elements are reachable only through them) with a visited set so a cycle
+        /// cannot recurse forever; an external pointer is replaced if `map` says so and never followed.
+        /// </summary>
+        static object MapDeep(object value, Func<object, object> map, int depth)
+        {
+            return MapDeep(value, map, depth, new HashSet<object>(new RefEq()));
+        }
+
+        sealed class RefEq : IEqualityComparer<object>
+        {
+            public new bool Equals(object a, object b) { return ReferenceEquals(a, b); }
+            public int GetHashCode(object o) { return RuntimeHelpers.GetHashCode(o); }
+        }
+
+        static object MapDeep(object value, Func<object, object> map, int depth, HashSet<object> seen)
+        {
+            if (value == null) return null;
+            if (depth > 128) throw new HarnessException("ebx graph traversal exceeded depth 128");
+            var replaced = map(value);
+            if (replaced != null) return replaced;
+            var t = value.GetType();
+            if (EbxReflect.IsLeaf(t) || value is byte[]) return value;
+            if (t.Name == "TypeRef" || t.Name == "TypeInfoRef" || t.Name == "AssetClassGuid" || t.Name == "CString") return value;
+            if (value is FrostySdk.Ebx.PointerRef)
+            {
+                var ptr = (FrostySdk.Ebx.PointerRef)value;
+                // Do NOT pre-add the target to `seen`: the recursive call's own check marks it, and
+                // pre-adding would make that check skip the object's fields entirely.
+                if (ptr.Type == PointerRefType.Internal && ptr.Internal != null)
+                {
+                    MapDeep(ptr.Internal, map, depth + 1, seen);
+                }
+                return value;
+            }
+            if (!t.IsValueType && !seen.Add(value)) return value;
+            if (value is FrostySdk.Ebx.BoxedValueRef)
+            {
+                var box = (FrostySdk.Ebx.BoxedValueRef)value;
+                var inner = MapDeep(box.Value, map, depth + 1, seen);
+                if (!ReferenceEquals(inner, box.Value)) box.SetValue(inner);
+                return box;
+            }
+            var list = value as IList;
+            if (list != null)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var next = MapDeep(list[i], map, depth + 1, seen);
+                    if (!ReferenceEquals(next, list[i])) list[i] = next;
+                }
+                return value;
+            }
+            foreach (var p in EbxReflect.Fields(t))
+            {
+                object current;
+                try { current = p.GetValue(value, null); }
+                catch { continue; }
+                var next = MapDeep(current, map, depth + 1, seen);
+                if (!ReferenceEquals(next, current) && p.CanWrite) p.SetValue(value, next, null);
+            }
+            return value;
+        }
+
+        static ResAssetEntry ResourceOf(EbxAssetEntry ebx)
+        {
+            var byName = Boot.Am.GetResEntry(ebx.Name);
+            if (byName != null) return byName;
+            var root = Boot.Am.GetEbx(ebx, false).RootObject;
+            foreach (var p in EbxReflect.Fields(root.GetType()).Where(x => x.PropertyType == typeof(FrostySdk.Ebx.ResourceRef)))
+            {
+                ulong rid = (FrostySdk.Ebx.ResourceRef)p.GetValue(root, null);
+                var entry = rid == 0 ? null : Boot.Am.GetResEntry(rid);
+                if (entry != null) return entry;
+            }
+            return null;
+        }
+
+        static int[] BundleIds(string csv)
+        {
+            if (string.IsNullOrEmpty(csv)) return null;
+            var ids = new List<int>();
+            foreach (var raw in csv.Split(','))
+            {
+                var name = raw.Trim();
+                if (name.Length == 0) continue;
+                int id = Boot.Am.GetBundleId(Norm(name));
+                if (id < 0) throw new HarnessException("bundle not found: " + name);
+                if (!ids.Contains(id)) ids.Add(id);
+            }
+            if (ids.Count == 0) throw new HarnessException("--bundle names no bundle");
+            return ids.ToArray();
+        }
+
+        static int[] Membership(AssetEntry entry)
+        {
+            return entry.Bundles.Concat(entry.AddedBundles).Except(entry.RemBundles).Distinct().ToArray();
+        }
+
+        static string[] BundleNames(int[] ids)
+        {
+            return ids.Select(id =>
+            {
+                var b = Boot.Am.GetBundleEntry(id);
+                return b == null ? id.ToString() : b.Name;
+            }).ToArray();
+        }
+
+        static byte[] ReadRes(ResAssetEntry entry)
+        {
+            using (var input = Boot.Am.GetRes(entry))
+            using (var mem = new MemoryStream())
+            {
+                input.CopyTo(mem);
+                return mem.ToArray();
+            }
+        }
+
+        static byte[] ReadChunk(ChunkAssetEntry entry)
+        {
+            using (var input = Boot.Am.GetChunk(entry))
+            using (var mem = new MemoryStream())
+            {
+                input.CopyTo(mem);
+                return mem.ToArray();
+            }
+        }
+
+        static int IndexOfUnique(byte[] haystack, byte[] needle, string what)
+        {
+            int found = -1, count = 0;
+            for (int i = 0; i + needle.Length <= haystack.Length; i++)
+            {
+                bool match = true;
+                for (int j = 0; j < needle.Length; j++)
+                    if (haystack[i + j] != needle[j]) { match = false; break; }
+                if (!match) continue;
+                count++;
+                if (found < 0) found = i;
+            }
+            if (count == 0) throw new HarnessException("cannot find " + what + " (the clone would not be identifiable)");
+            if (count > 1) throw new HarnessException("found " + what + " " + count + " times (ambiguous to patch)");
+            return found;
+        }
+
+        static void Patch(byte[] data, int offset, byte[] bytes)
+        {
+            if (offset < 0 || offset + bytes.Length > data.Length) throw new HarnessException("patch offset " + offset + " is outside the payload");
+            Array.Copy(bytes, 0, data, offset, bytes.Length);
+        }
+
+        static Guid StableGuid(string seed)
+        {
+            using (var md5 = System.Security.Cryptography.MD5.Create())
+                return new Guid(md5.ComputeHash(Encoding.UTF8.GetBytes("MuPackagingProbe/" + seed)));
+        }
+
+        static ulong Ulid(string seed)
+        {
+            var bytes = StableGuid(seed).ToByteArray();
+            ulong value = BitConverter.ToUInt64(bytes, 0);
+            return value == 0 ? BitConverter.ToUInt64(bytes, 8) : value;
+        }
+
+        static string Hex(byte[] bytes)
+        {
+            if (bytes == null) return "";
+            var sb = new StringBuilder(bytes.Length * 2);
+            foreach (var b in bytes) sb.Append(b.ToString("x2"));
+            return sb.ToString();
+        }
+
+        static string Sha256(byte[] bytes)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return Hex(sha.ComputeHash(bytes));
         }
 
         static JObj EbxSet(string projectPath, string asset, string path, string value)

@@ -32,13 +32,17 @@ PATH_ARGS: dict[str, tuple[int, ...]] = {
     "ebx-set": (1,),
     "ebx-set-batch": (1, 2),
     "ebx-clone": (1,),
+    "ebx-rewire": (1,),
+    "texture-clone": (1,),
+    "res-clone": (1,),
     "hud-away-probe": (1,),
     "duplicate-face": (1,),
     "export-mesh": (2,),
     "export-mod": (1, 2),
 }
 # Options that take a value (so their value isn't counted as a positional argument).
-VALUE_OPTIONS = {"--kind", "--limit", "--title", "--author", "--version", "--category", "--description"}
+VALUE_OPTIONS = {"--kind", "--limit", "--title", "--author", "--version", "--category", "--description",
+                 "--res", "--bundle"}
 # Options whose value is a path.
 PATH_OPTIONS = {"--project"}
 
