@@ -259,6 +259,57 @@ core_initial_values = cp.core_initial_values
 persona_for = cp.persona_for
 
 
+def ensure_owners(cur, season, *, index=None, dry_run=False) -> dict:
+    """Seed the 32 `team_owners` rows from OWNERS_DATA — Project Mu's own owner data, never a save.
+
+    JR 2026-11-19: owners are maintained outside the save, only in Project Mu, so the owner seat is Mu's to fill.
+    One row per team: `team_id` from `teams.abbreviation`, `owner_name`, `profile_key` `owner:<TEAM>` and the
+    owner's own first season as `start_season` (OWNERS_DATA). Idempotent and safe to re-run:
+    - a row for the same (team, start_season) is reused, whatever its end date;
+    - else an active row (end_season NULL) already in place for the team is reused, never duplicated;
+    - else one row is inserted, and a team with no `teams` row or an owner who starts after `season` is reported
+      as skipped rather than invented.
+
+    Writes only inside the caller's transaction (the CLI rolls it back for `--dry-run`). Returns
+    {season, teams, seeded: [{team, id, owner_name, start_season}], reused: [...], skipped: [...]}."""
+    index = owner_index() if index is None else index
+    season = int(season)
+    cur.execute('SELECT id, abbreviation FROM teams')
+    by_abbr = {str(abbr).strip().upper(): tid for tid, abbr in cur.fetchall()}
+    report = dict(season=season, teams=len(by_abbr), seeded=[], reused=[], skipped=[])
+    for team, row in sorted(index.items()):
+        name, start = row['name'], int(row['start_season'])
+        if start > season:
+            report['skipped'].append(dict(team=team, reason=f'his tenure starts in {start}, after {season}'))
+            continue
+        team_id = by_abbr.get(team.upper())
+        if team_id is None:
+            report['skipped'].append(dict(team=team, reason='no teams row with this abbreviation'))
+            continue
+        cur.execute('SELECT id, owner_name, start_season, end_season FROM team_owners '
+                    'WHERE team_id = %s AND start_season = %s', (team_id, start))
+        hit = cur.fetchone()
+        if hit is not None:
+            report['reused'].append(dict(team=team, id=hit[0], owner_name=hit[1], start_season=hit[2],
+                                         reason='this owner row already exists'))
+            continue
+        cur.execute('SELECT id, owner_name, start_season FROM team_owners '
+                    'WHERE team_id = %s AND end_season IS NULL ORDER BY start_season DESC LIMIT 1', (team_id,))
+        active = cur.fetchone()
+        if active is not None:
+            report['reused'].append(dict(team=team, id=active[0], owner_name=active[1], start_season=active[2],
+                                         reason='an active owner row is already in place'))
+            continue
+        cur.execute('INSERT INTO team_owners (team_id, owner_name, profile_key, start_season) '
+                    'VALUES (%s, %s, %s, %s) RETURNING id', (team_id, name, f'owner:{team}', start))
+        new_id = cur.fetchone()[0]
+        report['seeded'].append(dict(team=team, id=new_id, owner_name=name, start_season=start))
+    report['dry_run'] = bool(dry_run)
+    report['counts'] = dict(seeded=len(report['seeded']), reused=len(report['reused']),
+                            skipped=len(report['skipped']))
+    return report
+
+
 def lifecycle_entries(docs) -> list[dict]:
     """The reviewed owner manifest: one entry per approved or edited file, sorted by key."""
     out = []

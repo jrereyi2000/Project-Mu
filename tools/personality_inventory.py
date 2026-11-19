@@ -14,6 +14,9 @@ postgres; personality/lifecycle_store.py is imported only here; --dry-run rolls 
 
   python -m tools.personality_inventory export --universe ID --dsn DSN --out export.json
   python -m tools.personality_inventory register --universe universe.json --snapshot save.json --dsn DSN [--dry-run]
+  python -m tools.personality_inventory staff --dsn DSN --out staff.json [--coaches|--owners|--gms]
+        [--receipts-out receipts.json] [--season 2026] [--universe ID] [--dry-run] [--allow-unresolved]
+  python -m tools.personality_inventory owners --dsn DSN [--season 2026] [--dry-run]
   python -m tools.personality_inventory apply --manifest PATH --review PATH --expect-hash HASH --dsn DSN
         [--snapshot save.json] [--dry-run]
   python -m tools.personality_inventory bind-players --manifest PATH --dsn DSN [--dry-run]
@@ -28,6 +31,12 @@ manifest's own applied batch (its cutoff and universe are read back from the bat
 unapplied, fabricated or reverted manifest writes nothing. Nothing here generates an identity: a person the
 reviewed manifest does not classify stays pending.
 
+Staff (JR 2026-11-19, personality/staff_registry.py) are the same intake for coaches, owners and GMs: `owners`
+seeds the 32 `team_owners` rows from OWNERS_DATA (Project Mu's own owner data — never a save), then `staff`
+resolves each reviewed profile's `seed_ref` to its database row, writes the `--staff` entries and their
+classification receipts, and prints a per-role resolved/unresolved table. It exits 3 when anything is unresolved,
+so a half-resolved staff file cannot be shipped silently (`--allow-unresolved` says so on purpose).
+
 Exit codes: 0 valid/applied; 2 invalid input or version; 3 unresolved classification/identity (preview still
 writes the reviewable manifest); 4 stale/conflict/schema/profile failure.
 """
@@ -36,9 +45,10 @@ import json
 import sys
 from pathlib import Path
 
-from personality import core, lifecycle as L
+from personality import coach_profiles as cp, core, lifecycle as L, owner_profiles as op, staff_registry as SR
 
 REFUSED_DATABASES = ('madden_2036', 'postgres', 'template0', 'template1')
+STAFF_ROLES = ('coach', 'owner', 'gm')
 
 
 def _load(path):
@@ -171,6 +181,159 @@ def cmd_revert(a):
     return L.EXIT_OK
 
 
+# ------------------------------------------------------------------------------------ staff intake ---
+
+def _staff_sources(cur, season):
+    """Every database row a staff intake resolves against, read once: the team abbreviations, the head coaches and
+    coordinators **in place in `season`** (a tenure that started by then and has not ended), each team's active
+    owner (KIND: team_owners, which Project Mu maintains — never a save) and the GM tenure rows, plus the
+    registered lifecycle universes."""
+    season = int(season)
+    window = (season, season)
+    cur.execute('SELECT id, abbreviation FROM teams')
+    teams = {str(abbr).strip().upper(): tid for tid, abbr in cur.fetchall()}
+    cur.execute('''SELECT c.id, c.coach_name, t.abbreviation
+                   FROM coaches c JOIN coach_tenures ct ON ct.coach_id = c.id JOIN teams t ON t.id = ct.team_id
+                   WHERE ct.start_season <= %s AND (ct.end_season IS NULL OR ct.end_season >= %s)
+                   ORDER BY c.id''', window)
+    coaches = {}
+    for cid, name, abbr in cur.fetchall():
+        coaches.setdefault((str(abbr).strip().upper(), name), cid)
+    cur.execute('''SELECT co.id, co.coordinator_name, t.abbreviation, ct.role
+                   FROM coordinators co JOIN coordinator_tenures ct ON ct.coordinator_id = co.id
+                   JOIN teams t ON t.id = ct.team_id
+                   WHERE ct.start_season <= %s AND (ct.end_season IS NULL OR ct.end_season >= %s)
+                   ORDER BY co.id''', window)
+    coordinators = {}
+    for cid, name, abbr, role in cur.fetchall():
+        coordinators.setdefault((str(abbr).strip().upper(), role, name), cid)
+    cur.execute('''SELECT o.id, o.owner_name, t.abbreviation
+                   FROM team_owners o JOIN teams t ON t.id = o.team_id
+                   WHERE o.start_season <= %s AND (o.end_season IS NULL OR o.end_season >= %s)
+                   ORDER BY o.start_season, o.id''', window)
+    owners = {}
+    for oid, name, abbr in cur.fetchall():
+        owners[str(abbr).strip().upper()] = (oid, name)
+    cur.execute('''SELECT g.id, g.gm_name, g.bio_source, g.start_season, t.abbreviation
+                   FROM gm_profiles g JOIN teams t ON t.id = g.team_id
+                   WHERE g.start_season <= %s AND (g.end_season IS NULL OR g.end_season >= %s)
+                   ORDER BY g.id''', window)
+    gms = [dict(id=r[0], gm_name=r[1], bio_source=r[2], start_season=r[3], team=r[4]) for r in cur.fetchall()]
+    cur.execute('SELECT universe_id FROM persona_lifecycle_universes ORDER BY universe_id')
+    return dict(season=season, teams=len(teams), coaches=coaches, coordinators=coordinators, owners=owners,
+                gms=gms, universes=[str(r[0]) for r in cur.fetchall()])
+
+
+def _coach_resolve(sources, why):
+    """resolve(seed_ref) for a coach profile file: the `coaches` row (HC) or `coordinators` row (OC/DC) in place."""
+    season = sources['season']
+
+    def resolve(ref):
+        team, role, name = (ref.get('team') or '').upper(), ref.get('role'), ref.get('name')
+        if not team or not role or not name:
+            return None
+        key = f'coach:{team}:{role}'
+        if role == 'HC':
+            cid = sources['coaches'].get((team, name))
+            reason = f'no coaches row for {name} with a head-coach tenure at {team} in {season}'
+            namespace = 'db-coach'
+        else:
+            cid = sources['coordinators'].get((team, role, name))
+            reason = f'no coordinators row for {name} as {role} at {team} in {season}'
+            namespace = 'db-coordinator'
+        if cid is None:
+            why[key] = reason
+            return None
+        return dict(namespace=namespace, external_id=str(cid))
+    return resolve
+
+
+def _owner_resolve(sources, why):
+    """resolve(seed_ref) for an owner profile file: the team's active `team_owners` row."""
+    season = sources['season']
+
+    def resolve(ref):
+        team = (ref.get('team') or '').upper()
+        key = f'owner:{team}'
+        hit = sources['owners'].get(team)
+        if hit is None:
+            why[key] = (f'no team_owners row for {team} in {season} '
+                        f'(run `personality_inventory owners` to seed the 32 owners from OWNERS_DATA)')
+            return None
+        owner_id, owner_name = hit
+        if ref.get('name') and owner_name != ref['name']:
+            why[key] = f'team_owners row {owner_id} names {owner_name}, the reviewed profile names {ref["name"]}'
+            return None
+        return dict(namespace='db-owner', external_id=str(owner_id))
+    return resolve
+
+
+def _single_universe(universes, explicit=None):
+    """The lifecycle universe a staff intake belongs to: `--universe`, or the one the database registers."""
+    if explicit:
+        return explicit
+    if len(universes) == 1:
+        return universes[0]
+    if not universes:
+        raise L.LifecycleError('no personality lifecycle universe is registered in this database '
+                               '(register one, or pass --universe)')
+    raise L.LifecycleError(f'{len(universes)} universes are registered; pass --universe to choose one')
+
+
+def _staff_report(wanted, entries, unresolved, why, extra):
+    counts = {role: dict(entries=sum(1 for e in entries if e['role'] == role),
+                         unresolved=sum(1 for u in unresolved if u['role'] == role)) for role in wanted}
+    lines = []
+    for role in wanted:
+        c = counts[role]
+        lines.append(f"staff {role}: {c['entries']} resolved, {c['unresolved']} unresolved")
+    for u in unresolved:
+        lines.append(f"  UNRESOLVED {u['role']} {u['key']} {u['name']}: {why.get(u['key'], u.get('reason'))}")
+    print('\n'.join(lines))
+    summary = dict(counts=counts, unresolved=len(unresolved), **extra)
+    print(json.dumps(summary, sort_keys=True), file=sys.stderr)
+    return summary
+
+
+def cmd_staff(a):
+    if not a.dry_run and not a.out:
+        raise L.LifecycleError('--out is required to write the staff file (or pass --dry-run)')
+    sources = _db(a, lambda store, cur: _staff_sources(cur, a.season))
+    universe = _single_universe(sources['universes'], a.universe)
+    wanted = [r for r in STAFF_ROLES if {'coach': a.coaches, 'owner': a.owners, 'gm': a.gms}[r]] or list(STAFF_ROLES)
+    coach_docs = cp.load_profiles(a.coach_profiles) if a.coach_profiles else cp.load_profiles()
+    owner_docs = op.load_profiles(a.owner_profiles) if a.owner_profiles else op.load_profiles()
+    why, entries, unresolved = {}, [], []
+    if 'coach' in wanted:
+        e, u = SR.coach_entries(coach_docs, universe, _coach_resolve(sources, why))
+        entries += e
+        unresolved += u
+    if 'owner' in wanted:
+        e, u = SR.owner_entries(owner_docs, universe, _owner_resolve(sources, why))
+        entries += e
+        unresolved += u
+    if 'gm' in wanted:
+        entries += SR.gm_entries(sources['gms'], universe)
+    receipts = SR.staff_receipts(coach_docs, owner_docs, universe, effective_at=a.effective_at)
+    extra = dict(universe=universe, season=sources['season'], dry_run=bool(a.dry_run), **SR.fingerprint(entries, receipts))
+    summary = _staff_report(wanted, entries, unresolved, why, extra)
+    if summary['unresolved'] and not a.allow_unresolved:
+        print(f"personality_inventory: {summary['unresolved']} staff unresolved, nothing written "
+              f"(pass --allow-unresolved to write the file without them)", file=sys.stderr)
+        return L.EXIT_UNRESOLVED
+    if not a.dry_run:
+        _write(a.out, entries)
+        if a.receipts_out:
+            _write(a.receipts_out, dict(receipts=receipts))
+    return L.EXIT_OK
+
+
+def cmd_owners(a):
+    report = _db(a, lambda store, cur: op.ensure_owners(cur, a.season, dry_run=a.dry_run))
+    print(json.dumps(report, sort_keys=True, indent=1, default=str))
+    return L.EXIT_OK
+
+
 def parser():
     ap = argparse.ArgumentParser(prog='python -m tools.personality_inventory', description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -202,6 +365,30 @@ def parser():
     p.add_argument('--dsn', required=True)
     p.add_argument('--out', required=True)
     p.set_defaults(func=cmd_export)
+    p = sub.add_parser('staff', help='database: resolve the reviewed coach/owner/GM registry into the --staff '
+                                     'entries the preview takes, with their classification receipts')
+    p.add_argument('--dsn', required=True)
+    p.add_argument('--out', help='staff.json for preview --staff (omit with --dry-run)')
+    p.add_argument('--receipts-out', help='receipts.json for preview --classifications')
+    p.add_argument('--coaches', action='store_true', help='only the reviewed coaches')
+    p.add_argument('--owners', action='store_true', help='only the reviewed owners')
+    p.add_argument('--gms', action='store_true', help='only the GM tenure rows')
+    p.add_argument('--season', type=int, default=2026, help='the season whose staff is in place (default 2026)')
+    p.add_argument('--universe', help='the lifecycle universe (default: the one this database registers)')
+    p.add_argument('--coach-profiles', help='coach profile directory (default: %s)' % cp.PROFILE_DIR)
+    p.add_argument('--owner-profiles', help='owner profile directory (default: %s)' % op.PROFILE_DIR)
+    p.add_argument('--effective-at', default=SR.LEAGUE_START,
+                   help='the receipts\' effective_at (default: the 2026 league start, %s)' % SR.LEAGUE_START)
+    p.add_argument('--allow-unresolved', action='store_true',
+                   help='write the file even when a seed_ref does not resolve (exit 0)')
+    p.add_argument('--dry-run', action='store_true', help='resolve and report, write nothing')
+    p.set_defaults(func=cmd_staff)
+    p = sub.add_parser('owners', help='database: seed the 32 team_owners rows from OWNERS_DATA (idempotent; Project '
+                                     'Mu\'s own owner data, never a save)')
+    p.add_argument('--dsn', required=True)
+    p.add_argument('--season', type=int, default=2026, help='the season the owners are in place for (default 2026)')
+    p.add_argument('--dry-run', action='store_true')
+    p.set_defaults(func=cmd_owners)
     p = sub.add_parser('register', help='database: register this snapshot\'s universe (idempotent)')
     p.add_argument('--universe', required=True)
     p.add_argument('--snapshot', required=True)
