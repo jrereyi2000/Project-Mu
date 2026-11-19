@@ -1,0 +1,1078 @@
+"""Unified presentation builder driver and offline Mu_Presentation.fbmod export (U4).
+
+Implements OWNED_PRESENTATION_MOD_PLAN.md §2.3, §2.4, §2.5, and §5 U4:
+- ``plan_build(specs, build_dir, staged_receipt=None, afc_ids=DEFAULT_AFC_IDS)``:
+  builds the deterministic ordered harness step list over a fresh
+  ``<build_dir>/mu_presentation.fbproject`` (res-clone -> ebx-clone -> ebx-set ->
+  texture-clone -> import-texture -> widget ebx-clone -> ebx-rewire ->
+  hud-conference-route -> ebx-dump --project -> export-mod), plus explicit
+  ``manual_or_deferred_step`` entries for ``flow_res`` / ``movie_chunk`` / raw
+  media CAS specs that have no direct MmcHarness import verb.
+- ``verify_exported_fbmod(...)``: parses the exported ``.fbmod`` via
+  ``tools.fbmod_inspect.parse_fbmod`` and enforces ``FMENC001`` encryption on
+  every non-empty payload, required bundle presence (``1513049150``,
+  ``1904190826``), zero unnamespaced replacements of conflicting shared textures
+  or timeout flows, and optional game-build / fingerprint header matching.
+- ``build_acceptance_markdown(receipt)``: emits the Seat-1 PC acceptance brief
+  reusing §2.5 of ``OWNED_PRESENTATION_MOD_PLAN.md``.
+- ``run_build(...)``: drives validation, ``MmcHarness info`` preflight, staging,
+  fresh-project assembly, export, header + preflight verification, and receipt /
+  acceptance emission (or a pure ``dry_run=True`` plan with no disk/harness I/O).
+- ``install_brief(...)``: refuses ``Mu Base`` unconditionally; in dry mode emits
+  the Seat-1 ``CLAIM · Madden PC (Seat 1)`` install command + acceptance brief
+  without touching ``Mods/`` or ``manager_config.json``; with ``apply=True``
+  delegates to ``tools.mod_builder.install.install``.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import re
+import shlex
+import struct
+from typing import Any, Callable, Sequence
+
+from tools import fbmod_inspect
+from tools.mod_builder import harness as mod_harness
+from tools.mod_builder import install as mod_install
+
+from . import preflight
+from .manifest import (
+    CONFLICTING_SHARED_TEXTURES,
+    CONFLICTING_TIMEOUT_FLOWS,
+    AssetSpec,
+    generate_default_manifest,
+    load_manifest,
+    validate_manifest,
+)
+from .stage import sha256_file, stage_assets
+
+DEFAULT_BUILD_DIR = Path("data/mod_builds/mu_presentation")
+DEFAULT_AFC_IDS = "2,3,4,5,8,9,10,12,17,18,22,23,25,29,30,32"
+DEFAULT_AFC_HUD_ASSET = "mu/presentation/cbs/ScoreHud_MH_CBS"
+
+SCOREHUD_WRAPPER_ASSET = "UI/Screen/InGame/ScoreHud/ScoreHudWrapper"
+SCOREHUD_MH_VANILLA = "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh"
+RIMEFONTCONFIG_ASSET = "global/rime/rimefontconfig"
+
+REQUIRED_BUNDLES: tuple[int, ...] = (1513049150, 1904190826)
+
+MOD_TITLE = "Mu Presentation"
+MOD_AUTHOR = "JR (Project Mu)"
+MOD_VERSION = "1.0"
+MOD_CATEGORY = "Presentation"
+MOD_DESCRIPTION = (
+    "Project Mu owned 5-network NFL presentation package "
+    "(CBS/FOX/TNF/SNF/MNF scorebugs, fonts, watermarks, banners, quarter cards)."
+)
+
+_ROOT_SCOREHUD_SOURCES: frozenset[str] = frozenset(
+    {
+        "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh",
+        "ui/screen/ingame/scorehud/eatheme/customhud/thursdaynight/scorehud_tn",
+        "ui/screen/ingame/scorehud/eatheme/customhud/sundaynight/scorehud_sn",
+        "ui/screen/ingame/scorehud/eatheme/customhud/mondaynight/scorehud_mn",
+    }
+)
+_CONFLICTING_TEXTURES_SET = frozenset(CONFLICTING_SHARED_TEXTURES)
+_CONFLICTING_TIMEOUT_SET = frozenset(CONFLICTING_TIMEOUT_FLOWS)
+_SAFE_SLUG_RE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+class BuildError(RuntimeError):
+    """Raised when presentation build planning or execution fails."""
+
+
+class BuildVerificationError(BuildError):
+    """Raised when exported .fbmod or preflight verification fails."""
+
+    def __init__(self, message: str, *, errors: list[str] | None = None) -> None:
+        super().__init__(message)
+        self.errors: list[str] = list(errors or [message])
+
+
+def _norm(path: str) -> str:
+    return path.strip().lower()
+
+
+def _safe_filename(name: str) -> str:
+    return _SAFE_SLUG_RE.sub("_", name.replace("/", "__")).strip("_") or "asset"
+
+
+def _validate_afc_ids(afc_ids: str) -> str:
+    if not isinstance(afc_ids, str) or not afc_ids.strip():
+        raise BuildError("afc_ids must be a non-empty comma-separated list of team presentation IDs")
+    parts = [p.strip() for p in afc_ids.split(",") if p.strip()]
+    parsed: list[int] = []
+    for part in parts:
+        try:
+            val = int(part)
+        except ValueError as exc:
+            raise BuildError(f"invalid team ID {part!r} in afc_ids={afc_ids!r}") from exc
+        if not (1 <= val <= 32):
+            raise BuildError(f"team ID {val} out of range 1..32 in afc_ids={afc_ids!r}")
+        parsed.append(val)
+    if len(parsed) != 16 or len(set(parsed)) != 16:
+        raise BuildError(
+            f"afc_ids must contain exactly 16 unique IDs in 1..32, got {len(parsed)} ({len(set(parsed))} unique)"
+        )
+    return ",".join(str(v) for v in parsed)
+
+
+def _resolve_afc_hud_asset(
+    specs: Sequence[AssetSpec],
+    explicit_afc_hud: str | None = None,
+) -> str:
+    """Resolve and verify the cloned AFC ScoreHud_MH target present in ``specs``."""
+    cloned_dests = {
+        _norm(s.dest_asset): s.dest_asset
+        for s in specs
+        if s.kind == "ebx_clone" and s.dest_asset.strip()
+    }
+    if explicit_afc_hud is not None:
+        key = _norm(explicit_afc_hud)
+        if key not in cloned_dests:
+            raise BuildError(
+                f"required AFC HUD asset {explicit_afc_hud!r} is missing from manifest specs"
+            )
+        return cloned_dests[key]
+
+    # Prefer canonical mu/presentation/cbs/ScoreHud_MH_CBS when present in specs.
+    canonical_key = _norm(DEFAULT_AFC_HUD_ASSET)
+    if canonical_key in cloned_dests:
+        return cloned_dests[canonical_key]
+
+    # Fall back to the CBS ebx_clone of vanilla ScoreHud_MH in generate_default_manifest().
+    for spec in specs:
+        if (
+            spec.network == "cbs"
+            and spec.asset_class == "scorebug"
+            and spec.kind == "ebx_clone"
+            and _norm(spec.source_vanilla) == SCOREHUD_MH_VANILLA
+            and _norm(spec.dest_asset).startswith("mu/presentation/")
+        ):
+            return spec.dest_asset
+
+    raise BuildError(
+        f"manifest is missing cloned AFC ScoreHud_MH asset: expected {DEFAULT_AFC_HUD_ASSET!r} "
+        f"(or a CBS ebx_clone of {SCOREHUD_MH_VANILLA!r})"
+    )
+
+
+def _resolve_staged_path(
+    spec: AssetSpec,
+    build_path: Path,
+    staged_by_key: dict[str, str],
+) -> Path:
+    if spec.key in staged_by_key:
+        return Path(staged_by_key[spec.key])
+    if spec.swap_override:
+        return Path(spec.swap_override)
+    suffix = Path(spec.payload_rel).suffix if spec.payload_rel else ".bin"
+    safe_key = _SAFE_SLUG_RE.sub("_", spec.key).strip("_") or "asset"
+    return build_path / "work" / "staged" / spec.network / spec.asset_class / f"{safe_key}{suffix}"
+
+
+def _match_font_for_style(
+    style_spec: AssetSpec,
+    fonts_by_network: dict[str, list[AssetSpec]],
+) -> str | None:
+    explicit = style_spec.metadata.get("font_asset_path")
+    if isinstance(explicit, str) and explicit.strip():
+        return explicit.strip()
+
+    net_fonts = fonts_by_network.get(style_spec.network, [])
+    if not net_fonts:
+        return None
+
+    style_stem = style_spec.dest_asset.rsplit("/", 1)[-1].lower()
+    prefix = style_stem.split("_", 1)[0]
+    for font in net_fonts:
+        font_stem = font.dest_asset.rsplit("/", 1)[-1].lower()
+        if font_stem == prefix or font_stem.startswith(prefix + "_"):
+            return font.dest_asset
+
+    # Vanilla Nordt font styles keep their vanilla FontAssetPath unless overridden.
+    if style_stem.startswith("nordt"):
+        return None
+    if len(net_fonts) == 1:
+        return net_fonts[0].dest_asset
+    return None
+
+
+def _step(
+    *,
+    phase: str,
+    verb: str,
+    command: list[str],
+    reason: str,
+    asset_key: str | None = None,
+    dest_asset: str | None = None,
+    network: str | None = None,
+    kind: str = "harness",
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "phase": phase,
+        "kind": kind,
+        "verb": verb,
+        "command": list(command),
+        "asset_key": asset_key,
+        "dest_asset": dest_asset,
+        "network": network,
+        "reason": reason,
+    }
+    if extra:
+        out.update(extra)
+    return out
+
+
+def plan_build(
+    specs: Sequence[AssetSpec],
+    build_dir: str | Path,
+    staged_receipt: dict[str, Any] | None = None,
+    afc_ids: str = DEFAULT_AFC_IDS,
+    *,
+    afc_hud_asset: str | None = None,
+) -> list[dict[str, Any]]:
+    """Produce the deterministic ordered build plan over a fresh ``.fbproject``.
+
+    Ordering:
+        (a) ``res-clone`` for ``font_ttf`` (``--zero-meta --register-font``)
+        (b) ``ebx-clone`` + ``ebx-set`` (``FontLookup[0].FontAssetPath``) for ``font_style``
+        (c) ``texture-clone`` + ``import-texture`` for ``texture_clone`` and
+            ``import-texture`` for ``texture_import``
+        (d) ``ebx-clone`` for cloned HUD/watermark/quarter_card/banner/ticker
+            widgets + ``ebx-rewire`` where needed
+        (e) ``hud-conference-route`` on ``UI/Screen/InGame/ScoreHud/ScoreHudWrapper``
+            pointing ``afc_ids`` to the verified CBS ``ScoreHud_MH`` clone
+        (f) ``ebx-dump --project`` readback verification for routed consumers
+        (g) ``export-mod`` to ``<build_dir>/mu_presentation.fbmod``
+        (+) ``manual_or_deferred_step`` entries for ``flow_res`` / ``movie_chunk`` /
+            raw media CAS specs without a direct MmcHarness import verb.
+    """
+    errors = validate_manifest(specs)
+    if errors:
+        raise BuildError(
+            f"Manifest validation failed ({len(errors)} error(s)): " + "; ".join(errors[:5])
+        )
+
+    normalized_afc_ids = _validate_afc_ids(afc_ids)
+    resolved_afc_hud = _resolve_afc_hud_asset(specs, explicit_afc_hud=afc_hud_asset)
+
+    build_path = Path(build_dir)
+    project_path = build_path / "mu_presentation.fbproject"
+    fbmod_path = build_path / "mu_presentation.fbmod"
+    readback_dir = build_path / "work" / "readback"
+
+    staged_by_key: dict[str, str] = {}
+    if staged_receipt and isinstance(staged_receipt.get("entries"), list):
+        for entry in staged_receipt["entries"]:
+            if isinstance(entry, dict) and entry.get("key") and entry.get("staged_path"):
+                staged_by_key[str(entry["key"])] = str(entry["staged_path"])
+
+    steps: list[dict[str, Any]] = []
+    deferred: list[dict[str, Any]] = []
+
+    font_ttf_specs = [s for s in specs if s.asset_class == "font_ttf" and s.kind == "res_clone"]
+    font_style_specs = [s for s in specs if s.asset_class == "font_style" and s.kind == "ebx_clone"]
+    texture_clone_specs = [s for s in specs if s.kind == "texture_clone"]
+    texture_import_specs = [s for s in specs if s.kind == "texture_import"]
+    widget_clone_specs = [
+        s
+        for s in specs
+        if s.kind == "ebx_clone" and s.asset_class != "font_style"
+    ]
+
+    fonts_by_network: dict[str, list[AssetSpec]] = {}
+    for font_spec in font_ttf_specs:
+        fonts_by_network.setdefault(font_spec.network, []).append(font_spec)
+
+    # (a) res-clone for font_ttf (--zero-meta --register-font)
+    for spec in font_ttf_specs:
+        cmd = [
+            "res-clone",
+            str(project_path),
+            spec.source_vanilla,
+            spec.dest_asset,
+            "--zero-meta",
+            "--register-font",
+        ]
+        if spec.res_name:
+            cmd.extend(["--res", spec.res_name])
+        if spec.bundles:
+            cmd.extend(["--bundle", ",".join(spec.bundles)])
+        steps.append(
+            _step(
+                phase="font_ttf",
+                verb="res-clone",
+                command=cmd,
+                asset_key=spec.key,
+                dest_asset=spec.dest_asset,
+                network=spec.network,
+                reason=f"Clone Font RES + RimeTtfAsset ({spec.font_family or spec.dest_asset}) and register in rimefontconfig",
+            )
+        )
+
+    # (b) ebx-clone + ebx-set (FontLookup[0].FontAssetPath) for font_style
+    for spec in font_style_specs:
+        steps.append(
+            _step(
+                phase="font_style",
+                verb="ebx-clone",
+                command=["ebx-clone", str(project_path), spec.source_vanilla, spec.dest_asset],
+                asset_key=spec.key,
+                dest_asset=spec.dest_asset,
+                network=spec.network,
+                reason=f"Clone RimeFontStyle {spec.dest_asset}",
+            )
+        )
+    for spec in font_style_specs:
+        target_font = _match_font_for_style(spec, fonts_by_network)
+        if target_font is not None:
+            steps.append(
+                _step(
+                    phase="font_style",
+                    verb="ebx-set",
+                    command=[
+                        "ebx-set",
+                        str(project_path),
+                        spec.dest_asset,
+                        "FontLookup[0].FontAssetPath",
+                        target_font,
+                    ],
+                    asset_key=spec.key,
+                    dest_asset=spec.dest_asset,
+                    network=spec.network,
+                    reason=f"Point {spec.dest_asset} FontLookup[0].FontAssetPath to {target_font}",
+                )
+            )
+
+    # (c) texture-clone + import-texture for texture_clone, and import-texture for texture_import
+    for spec in texture_clone_specs:
+        cmd = ["texture-clone", str(project_path), spec.source_vanilla, spec.dest_asset]
+        if spec.res_name:
+            cmd.extend(["--res", spec.res_name])
+        if spec.bundles:
+            cmd.extend(["--bundle", ",".join(spec.bundles)])
+        steps.append(
+            _step(
+                phase="texture",
+                verb="texture-clone",
+                command=cmd,
+                asset_key=spec.key,
+                dest_asset=spec.dest_asset,
+                network=spec.network,
+                reason=f"Clone TextureAsset + RES + chunk to {spec.dest_asset}",
+            )
+        )
+    for spec in texture_clone_specs:
+        staged_path = _resolve_staged_path(spec, build_path, staged_by_key)
+        steps.append(
+            _step(
+                phase="texture",
+                verb="import-texture",
+                command=["import-texture", str(project_path), spec.dest_asset, str(staged_path)],
+                asset_key=spec.key,
+                dest_asset=spec.dest_asset,
+                network=spec.network,
+                reason=f"Import staged pixels into cloned texture {spec.dest_asset}",
+            )
+        )
+    for spec in texture_import_specs:
+        staged_path = _resolve_staged_path(spec, build_path, staged_by_key)
+        steps.append(
+            _step(
+                phase="texture",
+                verb="import-texture",
+                command=["import-texture", str(project_path), spec.dest_asset, str(staged_path)],
+                asset_key=spec.key,
+                dest_asset=spec.dest_asset,
+                network=spec.network,
+                reason=f"Import staged pixels into texture {spec.dest_asset}",
+            )
+        )
+
+    # (d) ebx-clone for cloned HUD/watermark/quarter_card/banner/ticker widgets + ebx-rewire
+    for spec in widget_clone_specs:
+        steps.append(
+            _step(
+                phase="widget_clone",
+                verb="ebx-clone",
+                command=["ebx-clone", str(project_path), spec.source_vanilla, spec.dest_asset],
+                asset_key=spec.key,
+                dest_asset=spec.dest_asset,
+                network=spec.network,
+                reason=f"Clone {spec.asset_class} widget {spec.dest_asset}",
+            )
+        )
+
+    rewire_seen: set[tuple[str, str, str]] = set()
+
+    def _add_rewire(
+        consumer: str,
+        from_asset: str,
+        to_asset: str,
+        *,
+        asset_key: str,
+        network: str,
+        allow_none: bool = True,
+        reason: str,
+    ) -> None:
+        sig = (_norm(consumer), _norm(from_asset), _norm(to_asset))
+        if sig in rewire_seen or _norm(from_asset) == _norm(to_asset):
+            return
+        rewire_seen.add(sig)
+        cmd = ["ebx-rewire", str(project_path), consumer, from_asset, to_asset]
+        if allow_none:
+            cmd.append("--allow-none")
+        steps.append(
+            _step(
+                phase="rewire",
+                verb="ebx-rewire",
+                command=cmd,
+                asset_key=asset_key,
+                dest_asset=consumer,
+                network=network,
+                reason=reason,
+            )
+        )
+
+    # Explicit metadata["rewire"] directives on any widget spec.
+    for spec in widget_clone_specs:
+        raw_rewires = spec.metadata.get("rewire")
+        if isinstance(raw_rewires, list):
+            for item in raw_rewires:
+                if isinstance(item, dict) and item.get("from") and item.get("to"):
+                    _add_rewire(
+                        spec.dest_asset,
+                        str(item["from"]),
+                        str(item["to"]),
+                        asset_key=spec.key,
+                        network=spec.network,
+                        allow_none=not bool(item.get("required", False)),
+                        reason=f"Rewire {spec.dest_asset} from {item['from']} to {item['to']}",
+                    )
+                elif isinstance(item, (list, tuple)) and len(item) == 2:
+                    _add_rewire(
+                        spec.dest_asset,
+                        str(item[0]),
+                        str(item[1]),
+                        asset_key=spec.key,
+                        network=spec.network,
+                        allow_none=True,
+                        reason=f"Rewire {spec.dest_asset} from {item[0]} to {item[1]}",
+                    )
+
+    # Automatic same-network rewiring for watermark widgets -> watermark textures, and
+    # root ScoreHud widgets -> cloned child scorebug widgets & textures.
+    routed_consumers: list[str] = [SCOREHUD_WRAPPER_ASSET, resolved_afc_hud]
+    for spec in widget_clone_specs:
+        if spec.asset_class == "watermark":
+            routed_consumers.append(spec.dest_asset)
+            wm_textures = [
+                t
+                for t in (*texture_clone_specs, *texture_import_specs)
+                if t.network == spec.network
+                and t.asset_class == "watermark"
+                and _norm(t.source_vanilla) != _norm(t.dest_asset)
+            ]
+            for tex in wm_textures:
+                _add_rewire(
+                    spec.dest_asset,
+                    tex.source_vanilla,
+                    tex.dest_asset,
+                    asset_key=spec.key,
+                    network=spec.network,
+                    allow_none=True,
+                    reason=f"Rewire watermark widget {spec.dest_asset} to cloned watermark {tex.dest_asset}",
+                )
+        elif spec.asset_class == "scorebug" and (
+            _norm(spec.source_vanilla) in _ROOT_SCOREHUD_SOURCES
+            or _norm(spec.dest_asset) == _norm(resolved_afc_hud)
+        ):
+            routed_consumers.append(spec.dest_asset)
+            child_widgets = [
+                w
+                for w in widget_clone_specs
+                if w.network == spec.network
+                and w.asset_class == "scorebug"
+                and _norm(w.dest_asset) != _norm(spec.dest_asset)
+                and _norm(w.source_vanilla) != _norm(w.dest_asset)
+            ]
+            for child in child_widgets:
+                _add_rewire(
+                    spec.dest_asset,
+                    child.source_vanilla,
+                    child.dest_asset,
+                    asset_key=spec.key,
+                    network=spec.network,
+                    allow_none=True,
+                    reason=f"Rewire {spec.dest_asset} child widget {child.source_vanilla} -> {child.dest_asset}",
+                )
+            hud_textures = [
+                t
+                for t in (*texture_clone_specs, *texture_import_specs)
+                if t.network == spec.network
+                and t.asset_class == "scorebug"
+                and _norm(t.source_vanilla) != _norm(t.dest_asset)
+            ]
+            for tex in hud_textures:
+                _add_rewire(
+                    spec.dest_asset,
+                    tex.source_vanilla,
+                    tex.dest_asset,
+                    asset_key=spec.key,
+                    network=spec.network,
+                    allow_none=True,
+                    reason=f"Rewire {spec.dest_asset} texture {tex.source_vanilla} -> {tex.dest_asset}",
+                )
+
+    # (e) hud-conference-route on ScoreHudWrapper pointing AFC IDs to verified AFC HUD clone
+    steps.append(
+        _step(
+            phase="conference_route",
+            verb="hud-conference-route",
+            command=[
+                "hud-conference-route",
+                str(project_path),
+                resolved_afc_hud,
+                normalized_afc_ids,
+            ],
+            asset_key="shared.scorehud_wrapper",
+            dest_asset=SCOREHUD_WRAPPER_ASSET,
+            network="shared",
+            reason=(
+                f"Wire {SCOREHUD_WRAPPER_ASSET} conference router for AFC IDs "
+                f"({normalized_afc_ids}) -> {resolved_afc_hud}"
+            ),
+            extra={"afc_hud_asset": resolved_afc_hud, "afc_ids": normalized_afc_ids},
+        )
+    )
+
+    # (f) ebx-dump --project readback verification for routed consumers
+    seen_consumers: set[str] = set()
+    for consumer in routed_consumers:
+        c_norm = _norm(consumer)
+        if c_norm in seen_consumers:
+            continue
+        seen_consumers.add(c_norm)
+        dump_out = readback_dir / f"{_safe_filename(consumer)}.json"
+        steps.append(
+            _step(
+                phase="readback",
+                verb="ebx-dump",
+                command=[
+                    "ebx-dump",
+                    consumer,
+                    str(dump_out),
+                    "--project",
+                    str(project_path),
+                ],
+                asset_key=None,
+                dest_asset=consumer,
+                network="shared" if c_norm == _norm(SCOREHUD_WRAPPER_ASSET) else None,
+                reason=f"Read back routed consumer {consumer} from project before export",
+                extra={"out_path": str(dump_out)},
+            )
+        )
+
+    # (g) export-mod <project> <build_dir>/mu_presentation.fbmod ...
+    steps.append(
+        _step(
+            phase="export",
+            verb="export-mod",
+            command=[
+                "export-mod",
+                str(project_path),
+                str(fbmod_path),
+                "--title",
+                MOD_TITLE,
+                "--author",
+                MOD_AUTHOR,
+                "--version",
+                MOD_VERSION,
+                "--category",
+                MOD_CATEGORY,
+                "--description",
+                MOD_DESCRIPTION,
+            ],
+            asset_key=None,
+            dest_asset=str(fbmod_path),
+            network="shared",
+            reason=f"Export encrypted FMENC001 presentation package to {fbmod_path}",
+        )
+    )
+
+    # Record flow_res, movie_chunk, and raw CAS ebx_edit specs explicitly as deferred steps
+    # (never silently dropped and never inventing non-existent MmcHarness verbs).
+    handled_inplace = {_norm(SCOREHUD_WRAPPER_ASSET), _norm(RIMEFONTCONFIG_ASSET)}
+    for spec in specs:
+        if spec.kind in ("flow_res", "movie_chunk") or (
+            spec.kind == "ebx_edit" and _norm(spec.dest_asset) not in handled_inplace
+        ):
+            staged_path = _resolve_staged_path(spec, build_path, staged_by_key)
+            if spec.kind == "flow_res":
+                why = (
+                    f"PresentationFlow RES ({spec.dest_asset}) has no direct MmcHarness "
+                    "import-res verb; apply staged IBX1 payload via follow-up harness verb or MMC Editor"
+                )
+            elif spec.kind == "movie_chunk":
+                why = (
+                    f"Movie media chunk ({spec.dest_asset}) has no direct MmcHarness "
+                    "import-chunk verb; apply staged CAS chunk via follow-up harness verb or MMC Editor"
+                )
+            else:
+                why = (
+                    f"In-place {spec.asset_class} EBX payload ({spec.dest_asset}) has no direct "
+                    "MmcHarness raw-EBX import verb; apply staged payload via follow-up harness verb or MMC Editor"
+                )
+            deferred.append(
+                _step(
+                    phase="deferred",
+                    kind="manual_or_deferred_step",
+                    verb="deferred",
+                    command=[],
+                    asset_key=spec.key,
+                    dest_asset=spec.dest_asset,
+                    network=spec.network,
+                    reason=why,
+                    extra={
+                        "asset_class": spec.asset_class,
+                        "spec_kind": spec.kind,
+                        "staged_path": str(staged_path),
+                    },
+                )
+            )
+
+    steps.extend(deferred)
+    return steps
+
+
+def verify_exported_fbmod(
+    fbmod_path: str | Path,
+    expected_game_build: int | None = None,
+    expected_fingerprint: str | None = None,
+    required_bundles: Sequence[int] | None = REQUIRED_BUNDLES,
+) -> dict[str, Any]:
+    """Verify an exported ``.fbmod`` via ``tools.fbmod_inspect.parse_fbmod``.
+
+    Checks:
+    - All non-empty payloads start with ``FMENC001`` (``payload_magic``).
+    - Every ID in ``required_bundles`` is present across resources.
+    - Zero unnamespaced replacements of ``CONFLICTING_SHARED_TEXTURES`` or
+      ``CONFLICTING_TIMEOUT_FLOWS``.
+    - Header ``game_version`` / ``header_hash`` match ``expected_game_build`` /
+      ``expected_fingerprint`` when supplied.
+
+    Raises ``BuildVerificationError`` if any check fails.
+    """
+    path = Path(fbmod_path)
+    if not path.is_file():
+        raise BuildVerificationError(f"exported .fbmod not found: {path}")
+
+    try:
+        mod = fbmod_inspect.parse_fbmod(path)
+    except (OSError, ValueError, struct.error, IndexError) as exc:
+        raise BuildVerificationError(f"failed to parse .fbmod '{path}': {exc}") from exc
+
+    resources = mod.get("resources") or []
+    errors: list[str] = []
+    unencrypted: list[str] = []
+    conflicting: list[str] = []
+    bundle_counts: Counter[int] = Counter()
+    type_counts: Counter[str] = Counter()
+    non_empty_payloads = 0
+    encrypted_payloads = 0
+
+    for res in resources:
+        rtype = str(res.get("type") or "")
+        type_counts[rtype] += 1
+        for bid in res.get("bundles") or []:
+            bundle_counts[int(bid)] += 1
+
+        if res.get("index", -1) >= 0 and int(res.get("data_size") or 0) > 0:
+            non_empty_payloads += 1
+            if res.get("payload_magic") == fbmod_inspect.ENCRYPTED_MAGIC:
+                encrypted_payloads += 1
+            else:
+                unencrypted.append(str(res.get("name") or f"index:{res.get('index')}"))
+
+        if rtype not in ("embedded", "bundle"):
+            name_norm = _norm(str(res.get("name") or ""))
+            if name_norm in _CONFLICTING_TEXTURES_SET or name_norm in _CONFLICTING_TIMEOUT_SET:
+                conflicting.append(str(res.get("name") or ""))
+
+    if unencrypted:
+        errors.append(
+            f"unencrypted payload(s) missing FMENC001 magic ({len(unencrypted)}): "
+            + ", ".join(unencrypted[:5])
+        )
+
+    req_list = [int(b) for b in (required_bundles or ())]
+    missing_bundles = [b for b in req_list if b not in bundle_counts]
+    if missing_bundles:
+        errors.append(
+            f"missing required bundle ID(s) {missing_bundles} (found {sorted(bundle_counts)})"
+        )
+
+    if conflicting:
+        errors.append(
+            f"forbidden unnamespaced replacement of conflicting shared asset(s) ({len(conflicting)}): "
+            + ", ".join(sorted(set(conflicting))[:5])
+        )
+
+    if expected_game_build is not None and mod.get("game_version") != int(expected_game_build):
+        errors.append(
+            f"header game_version {mod.get('game_version')} != expected_game_build {int(expected_game_build)}"
+        )
+
+    if expected_fingerprint is not None:
+        exp_fp = str(expected_fingerprint).strip().lower()
+        got_fp = str(mod.get("header_hash") or "").strip().lower()
+        if got_fp != exp_fp:
+            errors.append(f"header_hash {got_fp!r} != expected_fingerprint {exp_fp!r}")
+
+    if errors:
+        raise BuildVerificationError(
+            f".fbmod verification failed for {path}: " + "; ".join(errors),
+            errors=errors,
+        )
+
+    return {
+        "ok": True,
+        "path": str(path),
+        "title": mod.get("title"),
+        "author": mod.get("author"),
+        "version": mod.get("version"),
+        "category": mod.get("category"),
+        "profile": mod.get("profile"),
+        "format": mod.get("format"),
+        "game_version": mod.get("game_version"),
+        "header_hash": mod.get("header_hash"),
+        "file_size": mod.get("file_size"),
+        "data_count": mod.get("data_count"),
+        "resource_count": len(resources),
+        "resources_by_type": dict(type_counts),
+        "bundles": {str(k): v for k, v in sorted(bundle_counts.items())},
+        "required_bundles_checked": req_list,
+        "non_empty_payloads": non_empty_payloads,
+        "encrypted_payloads": encrypted_payloads,
+        "unencrypted_payloads": [],
+        "conflicting_replacements": [],
+    }
+
+
+def build_acceptance_markdown(receipt: dict[str, Any]) -> str:
+    """Emit the Seat-1 PC acceptance brief reusing §2.5 of OWNED_PRESENTATION_MOD_PLAN.md."""
+    fbmod_path = receipt.get("fbmod_path") or str(DEFAULT_BUILD_DIR / "mu_presentation.fbmod")
+    fbmod_sha = receipt.get("fbmod_sha256") or "(pending build)"
+    info = receipt.get("info") if isinstance(receipt.get("info"), dict) else {}
+    preflight_res = receipt.get("preflight") if isinstance(receipt.get("preflight"), dict) else {}
+    inspect_res = receipt.get("inspect") if isinstance(receipt.get("inspect"), dict) else {}
+    deferred_steps = receipt.get("deferred_steps") if isinstance(receipt.get("deferred_steps"), list) else []
+
+    game_build = info.get("game_build") or inspect_res.get("game_version") or "unknown"
+    fingerprint = info.get("fingerprint") or inspect_res.get("header_hash") or "unknown"
+    verdict = preflight_res.get("verdict") or "not run"
+    manifest_count = receipt.get("manifest_count")
+
+    lines = [
+        "# Mu Presentation (`Mu_Presentation.fbmod`) — Seat-1 PC Acceptance Brief",
+        "",
+        "Generated from `OWNED_PRESENTATION_MOD_PLAN.md` §2.5. Execute only inside a "
+        "`CLAIM · Madden PC (Seat 1)` session with `MMCModManager.exe` closed before install.",
+        "",
+        "## Build Artifact Summary",
+        "",
+        f"- **Artifact:** `{fbmod_path}` (install name: `Mu_Presentation.fbmod`)",
+        f"- **SHA-256:** `{fbmod_sha}`",
+        f"- **Game build / fingerprint:** `{game_build}` / `{fingerprint}`",
+        f"- **Preflight verdict:** `{verdict}`",
+        f"- **Manifest specs:** `{manifest_count if manifest_count is not None else 'n/a'}` "
+        f"(deferred manual/follow-up entries: `{len(deferred_steps)}`)",
+        "",
+        "## Pre-Launch & Install Gate",
+        "",
+        "1. Verify build stamp before launching Madden 27:",
+        "   ```bash",
+        f"   python3 -m tools.presentation_builder check-stamp --mod {fbmod_path}",
+        "   ```",
+        "2. Confirm `MMCModManager.exe` is closed, then install into `Mu Test` (never modify `Mu Base`):",
+        "   ```bash",
+        f"   python3 -m tools.presentation_builder install-brief --mod {fbmod_path} --pack \"Mu Test\" --apply",
+        "   ```",
+        "",
+        "## §2.5 Acceptance Matrix (One Madden Process, No Pack Swaps or Restarts)",
+        "",
+        "All five rows below must pass before Build 1 is signed off:",
+        "",
+        "1. **Cold startup & base stability:** Launch `Mu_Presentation.fbmod` alone first, reach "
+        "`FRANCHISE_LANDING`, and hold **>90 s**; then install in `Mu Test` and pass **2 consecutive "
+        "launches** (`MADDEN_FAILURES.md` §6 — treat 1 isolated base crash off the 40-mod stack as "
+        "noise unless repeated twice in a row).",
+        "2. **Same-stadium AFC → NFC → AFC switching (`CAREER-TUNE-PRES-R3CF` / `G0`):** Run "
+        "`DEN at CAR` (CBS) → `CAR at NO` (FOX) → `BAL at CAR` (CBS) in one Madden process without "
+        "pack changes or restarts; verify scorebug, watermark, and fonts switch cleanly with zero "
+        "stale network leakage. Keep JR's Quick Play / Advanced Settings **`First Choice = Receive`** "
+        "rule on any Quick Play control (`MOD_APPLIED_ASSET_RECOVERY.md`).",
+        "3. **5-network coverage (`CBS`, `FOX`, `TNF`, `SNF`, `MNF`):** Verify scorebugs, watermarks, "
+        "night openings (`prg_sizzle_flow_p`), and **AFC-away night precedence** (a `CBS` away team "
+        "in a night slot still shows `TNF`/`SNF`/`MNF`, never CBS).",
+        "4. **Holiday bypass:** Verify `Halloween` (`CAR at GB`) and `Thanksgiving` (`CAR at TB`) "
+        "retain the Madden holiday theme while weekday/time predicates route broadcast graphics "
+        "cleanly, and ordinary afternoon fallback works afterward.",
+        "5. **Halftime & replay controls (`DYNAMIC_PRESENTATION_HANDOFF.md`):** Run "
+        "`Texans at Browns` (CBS, full + skipped halftime) and `Panthers at Saints` (FOX, full + "
+        "skipped halftime) in one process: 1 appropriate intro, clean report + outro on full playback "
+        "(no mixed CBS/FOX outro), correct wipe on skip, and ordinary replay-in/out wipes (`v0.37` "
+        "reference).",
+        "",
+    ]
+    if deferred_steps:
+        lines.extend(
+            [
+                "## Deferred / Manual Steps Recorded in This Build",
+                "",
+                f"This build recorded **{len(deferred_steps)}** manifest entry/entries without a "
+                "direct MmcHarness import verb (`flow_res`, `movie_chunk`, or raw media CAS EBX). "
+                "See `build_receipt.json` (`deferred_steps`) for exact staged paths.",
+                "",
+            ]
+        )
+    return "\n".join(lines)
+
+
+def _harness_sha256() -> tuple[str, str | None]:
+    exe = mod_harness.harness_path()
+    exe_path = Path(exe)
+    try:
+        if exe_path.is_file():
+            return exe, sha256_file(exe_path)
+    except OSError:
+        pass
+    return exe, None
+
+
+def run_build(
+    *,
+    manifest_path: str | Path | None = None,
+    build_dir: str | Path | None = None,
+    assets_root: str | Path | None = None,
+    afc_ids: str = DEFAULT_AFC_IDS,
+    dry_run: bool = False,
+    skip_preflight: bool = False,
+    harness_runner: Callable[[list[str]], dict[str, Any]] | None = None,
+    info_data: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build ``Mu_Presentation.fbmod`` offline from a fresh ``.fbproject`` (or emit a dry-run plan)."""
+    build_path = Path(build_dir) if build_dir is not None else DEFAULT_BUILD_DIR
+    project_path = build_path / "mu_presentation.fbproject"
+    fbmod_path = build_path / "mu_presentation.fbmod"
+
+    if manifest_path is not None:
+        specs = load_manifest(manifest_path)
+    else:
+        specs = generate_default_manifest(assets_root=assets_root)
+
+    errors = validate_manifest(specs)
+    if errors:
+        raise BuildError(
+            f"Manifest validation failed ({len(errors)} error(s)): " + "; ".join(errors[:5])
+        )
+
+    if dry_run:
+        steps = plan_build(specs, build_path, staged_receipt=None, afc_ids=afc_ids)
+        deferred_steps = [s for s in steps if s["kind"] == "manual_or_deferred_step"]
+        return {
+            "ok": True,
+            "dry_run": True,
+            "build_dir": str(build_path),
+            "project_path": str(project_path),
+            "fbmod_path": str(fbmod_path),
+            "manifest_path": str(manifest_path) if manifest_path is not None else None,
+            "manifest_count": len(specs),
+            "afc_ids": _validate_afc_ids(afc_ids),
+            "step_count": len(steps),
+            "harness_step_count": sum(1 for s in steps if s["kind"] == "harness"),
+            "deferred_step_count": len(deferred_steps),
+            "steps": steps,
+            "deferred_steps": deferred_steps,
+        }
+
+    runner = harness_runner or mod_harness.run
+    if info_data is not None:
+        info = dict(info_data)
+    else:
+        info = runner(["info"])
+
+    if not isinstance(info, dict):
+        raise BuildVerificationError("MmcHarness info did not return a JSON object")
+
+    if not skip_preflight and info.get("ebx_readable") is not True:
+        raise BuildVerificationError(
+            f"MmcHarness info reports ebx_readable={info.get('ebx_readable')!r} (WRITER_BLOCKED); "
+            "cannot build EBX graphs without initfs readability"
+        )
+
+    staged_receipt = stage_assets(
+        specs,
+        build_path / "work",
+        assets_root=assets_root,
+        validate=False,
+    )
+
+    build_path.mkdir(parents=True, exist_ok=True)
+    (build_path / "work" / "readback").mkdir(parents=True, exist_ok=True)
+    # Delete any stale .fbproject so every build starts from a fresh vanilla graph.
+    if project_path.exists():
+        project_path.unlink()
+
+    planned_steps = plan_build(specs, build_path, staged_receipt=staged_receipt, afc_ids=afc_ids)
+    executed_steps: list[dict[str, Any]] = []
+    deferred_steps: list[dict[str, Any]] = []
+
+    for step in planned_steps:
+        if step["kind"] == "manual_or_deferred_step":
+            entry = {**step, "status": "deferred", "result": None}
+            deferred_steps.append(entry)
+            executed_steps.append(entry)
+            continue
+        res = runner(step["command"])
+        executed_steps.append({**step, "status": "ok", "result": res})
+
+    inspect_summary = verify_exported_fbmod(
+        fbmod_path,
+        expected_game_build=None if skip_preflight else info.get("game_build"),
+        expected_fingerprint=None if skip_preflight else info.get("fingerprint"),
+    )
+
+    preflight_result = preflight.check_stamp(fbmod_path, info=info)
+    if not skip_preflight and preflight_result.get("verdict") != preflight.VERDICT_MATCH:
+        reasons = "; ".join(preflight_result.get("reasons") or [])
+        raise BuildVerificationError(
+            f"post-export preflight failed with verdict {preflight_result.get('verdict')!r}: {reasons}",
+            errors=list(preflight_result.get("reasons") or []),
+        )
+
+    fbmod_sha256 = sha256_file(fbmod_path)
+    harness_exe, harness_sha256 = _harness_sha256()
+    acceptance_path = build_path / "ACCEPTANCE.md"
+    receipt_path = build_path / "build_receipt.json"
+
+    receipt: dict[str, Any] = {
+        "schema_version": 1,
+        "ok": True,
+        "dry_run": False,
+        "built_at_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "build_dir": str(build_path),
+        "project_path": str(project_path),
+        "fbmod_path": str(fbmod_path),
+        "fbmod_sha256": fbmod_sha256,
+        "harness_path": harness_exe,
+        "harness_sha256": harness_sha256,
+        "manifest_path": str(manifest_path) if manifest_path is not None else None,
+        "manifest_count": len(specs),
+        "afc_ids": _validate_afc_ids(afc_ids),
+        "info": info,
+        "staging": {
+            "receipt_path": staged_receipt.get("receipt_path"),
+            "total_specs": staged_receipt.get("total_specs"),
+            "staged_files": staged_receipt.get("staged_files"),
+            "baseline_count": staged_receipt.get("baseline_count"),
+            "override_count": staged_receipt.get("override_count"),
+            "structural_count": staged_receipt.get("structural_count"),
+        },
+        "inspect": inspect_summary,
+        "preflight": preflight_result,
+        "preflight_skipped": bool(skip_preflight),
+        "step_count": len(executed_steps),
+        "harness_step_count": sum(1 for s in executed_steps if s["kind"] == "harness"),
+        "deferred_step_count": len(deferred_steps),
+        "steps": executed_steps,
+        "deferred_steps": deferred_steps,
+        "acceptance_path": str(acceptance_path),
+        "receipt_path": str(receipt_path),
+    }
+
+    acceptance_path.write_text(build_acceptance_markdown(receipt), encoding="utf-8")
+    receipt_path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    return receipt
+
+
+def _presentation_target_name(mod_path: Path) -> str:
+    if mod_path.name.lower() == "mu_presentation.fbmod":
+        return "Mu_Presentation.fbmod"
+    return mod_install.target_name(str(mod_path))
+
+
+def install_brief(
+    *,
+    mod_path: str | Path | None = None,
+    pack: str = mod_install.DEFAULT_PACK,
+    apply: bool = False,
+) -> dict[str, Any]:
+    """Emit the Seat-1 PC install brief (or install into a test pack when ``apply=True``).
+
+    Always refuses ``pack == "Mu Base"`` (case-insensitive). When ``apply=False``,
+    never invokes ``tools.mod_builder.install.install`` and never touches ``Mods/``
+    or ``manager_config.json``.
+    """
+    pack_norm = (pack or "").strip()
+    if not pack_norm or pack_norm.lower() == "mu base":
+        raise mod_install.InstallError(
+            "refusing to target 'Mu Base': JR keeps that pack by hand; use 'Mu Test' or another test pack"
+        )
+
+    resolved_mod = Path(mod_path) if mod_path is not None else DEFAULT_BUILD_DIR / "mu_presentation.fbmod"
+    target_filename = _presentation_target_name(resolved_mod)
+    preflight_cmd = f"python3 -m tools.presentation_builder check-stamp --mod {shlex.quote(str(resolved_mod))}"
+    install_cmd = (
+        f"python3 -m tools.presentation_builder install-brief "
+        f"--mod {shlex.quote(str(resolved_mod))} --pack {shlex.quote(pack_norm)} --apply"
+    )
+
+    receipt_for_md: dict[str, Any] = {
+        "fbmod_path": str(resolved_mod),
+        "build_dir": str(resolved_mod.parent),
+    }
+    sibling_receipt = resolved_mod.parent / "build_receipt.json"
+    if sibling_receipt.is_file():
+        try:
+            loaded = json.loads(sibling_receipt.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                receipt_for_md = loaded
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    acceptance_md = build_acceptance_markdown(receipt_for_md)
+    result: dict[str, Any] = {
+        "ok": True,
+        "applied": False,
+        "mod_path": str(resolved_mod),
+        "target_name": target_filename,
+        "pack": pack_norm,
+        "claim_required": "CLAIM · Madden PC (Seat 1)",
+        "prerequisites": [
+            "Hold CLAIM · Madden PC (Seat 1) before installing or launching Madden 27",
+            "Close MMCModManager.exe before running --apply",
+            f"Run preflight stamp check: {preflight_cmd}",
+        ],
+        "preflight_command": preflight_cmd,
+        "install_command": install_cmd,
+        "acceptance_summary": acceptance_md,
+    }
+
+    if apply:
+        installed = mod_install.install(
+            str(resolved_mod),
+            pack=pack_norm,
+            name=target_filename,
+        )
+        result["applied"] = True
+        result["install_result"] = installed
+
+    return result
