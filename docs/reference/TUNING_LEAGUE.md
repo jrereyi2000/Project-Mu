@@ -197,6 +197,16 @@ hash, `e609e273…` — moves, because the tuning database holds 32 legacy GM pe
 `--existing` manifest is the one **reviewed and applied**, after a fresh backup: without it `apply` refuses
 `lifecycle state changed since preview`.
 
+**Applied 2026-11-19 (`p5-apply-2`)** on JR's "P5-02 looks good", the database's only write since `register`:
+backup `data/tuning/backups/p5_02-20261119_110448.sql.gz` (1,790,149 B, sha256 `d665c80f…`, 205 tables), the
+export re-hashed to `1ddfb6be…` (the precondition, so no fresh preview was needed), `apply` **initialized 3,236**
+in 1 m 23 s (`batch_id` `e609e273…`, `after_sha256` `d4eeadf5…`, 0 pending, 0 quarantined — the dry run first was
+byte-identical), `bind-players` **bound 2,847** (0 `no_binding`, 0 `no_pgid`), and one `producers flush`
+**appended all 4,639** held envelopes. Measured after: **3,236 `persona_core_profiles`**, 3,236 `ready` people, 9,319
+`persona_core_aliases` (3,236 `save-pgid:1` + 3,236 `source-person` + 2,847 `db-player`), **4,639 `APPENDED` / 0
+held**, **4,639 `persona_relationship_events`**, one `applied` batch, the universe still 1. A second `flush` appended
+**0** — idempotent. Full receipt: `data/tuning/seasons/p5-02/REVIEW.md` §10. No save was opened.
+
 **Out of scope, one unit for a builder: "staff into the lifecycle".** JR wants GMs in the lifecycle and owners from
 Project Mu's own data, and the profiles are ready — `personality/coach_profiles.lifecycle_entries()` and
 `personality/owner_profiles.lifecycle_entries()` emit 96 coach and 32 owner entries, all `approved` by JR 2026-11-07 —
