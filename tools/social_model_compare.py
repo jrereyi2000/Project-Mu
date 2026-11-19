@@ -20,7 +20,10 @@ saved, with a chosen `--seed` (the same seed always gives the same layout); a sa
 unknown `--sheet-model` is refused, and a pair with a missing or errored reading is left out of the sheet and
 counted, so no blank cell can be voted on. `--dry-run` builds and saves the prompt pairs without any model call
 (useful for checking the pairing offline). A real model call stays opt-in and budgeted: no call happens without
-`--models` actually running, and never in `--score` or `--sheet-from`.
+`--models` actually running, and never in `--score` or `--sheet-from`. A live run is capped at $1 by default
+(`--max-spend-usd`, JR 2026-11-19): its projected cost — the prompts already built, the tool's own prices and the
+writer's one possible rewrite — is checked **before** the first call, an over-ceiling run refuses and names the
+projection, and the saved JSON's `spend` records the ceiling, the projection and the actual cost.
 
   python3 tools/social_model_compare.py --prompts both --db "host=localhost dbname=madden_2036 user=postgres password=postgres"
   python3 tools/social_model_compare.py --prompts both --dry-run --db "..."
@@ -31,6 +34,7 @@ import argparse
 import collections
 import datetime
 import json
+import math
 import os
 import random
 import subprocess
@@ -54,6 +58,15 @@ OLD_WRITER_REV = "0b73ab5"
 QUOTA = [("REACTION", 6), ("PERFORMANCE", 3), ("BEAT", 2), ("STANDINGS", 1), ("PREVIEW", 2),
          ("MEME", 2), ("SHARE", 2)]
 REPLIES = 2
+
+# A live run's spend ceiling (JR, 2026-11-19): $1 a run unless --max-spend-usd says otherwise. The projection is
+# made before any call from the prompts the run has already built: a prompt token is ~4 characters, a reply is at
+# most the post's own length (MAX_CHARS), and write_post makes at most one rewrite, so each post is projected as
+# two calls. The prices are the tool's own (newsroom.social_writer.PRICES through its cost_usd), so a Go or
+# unpriced model projects $0.
+DEFAULT_MAX_SPEND_USD = 1.00
+CHARS_PER_TOKEN = 4
+REWRITE_TAIL_TOKENS = 40
 
 
 def sample(plan: dict) -> list:
@@ -368,6 +381,50 @@ def sheet_from_results(results_path: str, out_path: str = None, seed=None, key_p
                                results.get("prompts"), seed=seed, key_path=key_path, model=model)
 
 
+def estimate_usage(system: str, prompt: str) -> dict:
+    """The tokens one post request is projected to use, from the text the run has already built.
+
+    Only a projection for the spend guard, never a measurement: ~4 characters a token in, and the writer's own
+    post limit (`MAX_CHARS`) out."""
+    return {"input": math.ceil(len(system or "") / CHARS_PER_TOKEN) + math.ceil(len(prompt or "") / CHARS_PER_TOKEN),
+            "cached": 0, "output": math.ceil(new_writer.MAX_CHARS / CHARS_PER_TOKEN), "thinking": 0}
+
+
+def projected_cost(model: str, pairs) -> float:
+    """One model's projected USD over its requests: each prompt once plus the writer's one possible rewrite.
+
+    The prices come from the tool's own table (`newsroom.social_writer.cost_usd`), so a Go allowance or an
+    unpriced model projects $0 and a priced model projects its list price."""
+    total = 0.0
+    for system, prompt in pairs:
+        usage = estimate_usage(system, prompt)
+        total += new_writer.cost_usd(model, usage)
+        rewrite = {"input": usage["input"] + usage["output"] + REWRITE_TAIL_TOKENS, "cached": 0,
+                   "output": usage["output"], "thinking": 0}
+        total += new_writer.cost_usd(model, rewrite)
+    return total
+
+
+def project_spend(models, pairs_by_side: dict) -> dict:
+    """The live run's projected USD by model and in all, before any call (JR, 2026-11-19)."""
+    by_model = {model: round(sum(projected_cost(model, pairs_by_side[side]) for side in pairs_by_side), 6)
+                for model in models}
+    return {"by_model": by_model, "total": round(sum(by_model.values()), 6),
+            "calls": sum(len(pairs) for pairs in pairs_by_side.values()) * len(models)}
+
+
+def check_spend(projection: dict, ceiling: float) -> None:
+    """Refuse a live run whose projection is over its ceiling, before any model call is made.
+
+    `--dry-run` calls nothing and skips this; a live run stops here with the projected cost named, so a price
+    mistake never turns into a bill (JR, 2026-11-19: $1 a run)."""
+    if projection["total"] <= ceiling + 1e-9:
+        return
+    by_model = ", ".join(f"{model} ${cost:.4f}" for model, cost in projection["by_model"].items())
+    sys.exit(f"projected cost ${projection['total']:.4f} for {projection['calls']} calls ({by_model}) exceeds "
+             f"--max-spend-usd ${ceiling:.2f}: no model call was made (raise --max-spend-usd or use --dry-run)")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Write the same 20 Agent Wire posts with each model, for review.")
     ap.add_argument("--season", type=int, default=2035)
@@ -378,6 +435,9 @@ def main(argv=None):
                     help="write with the pre-U2 prompt (old), the current prompt (new), or both")
     ap.add_argument("--db", help="Postgres DSN to read (default: the DatabaseHandler connection)")
     ap.add_argument("--dry-run", action="store_true", help="build and save the prompt pairs; make no model calls")
+    ap.add_argument("--max-spend-usd", type=float, default=DEFAULT_MAX_SPEND_USD, metavar="USD",
+                    help=f"refuse a live run whose projected cost is over this (default {DEFAULT_MAX_SPEND_USD:.2f}); "
+                         f"--dry-run is unchanged")
     ap.add_argument("--out", help="output JSON (default: captures/social_compare/<season>_w<week>_<time>.json); "
                                   "with --sheet-from, the sheet path")
     ap.add_argument("--seed", help="seed for the blind sheet's per-post A/B order (default: season-week)")
@@ -477,12 +537,6 @@ def main(argv=None):
                               "team_id": au["team_id"], "subject": {"type": "post", "id": None, "label": f"reply to #{i + 1}"},
                               "window": "", "facts": picks[i]["facts"]} for i, au in reply_pairs]
 
-    client = None
-    if not args.dry_run and gemini_models:
-        # A Go-only list needs no Gemini client at all: write_post builds Go's from OPENCODE_GO_API_KEY.
-        from google import genai
-        client = genai.Client(api_key=key)
-
     results = {"season": args.season, "week": args.week, "models": args.models, "memory": not args.no_memory,
                "prompts": args.prompts, "dry_run": args.dry_run,
                "created": datetime.datetime.now().isoformat(timespec="seconds"), "posts": []}
@@ -492,23 +546,45 @@ def main(argv=None):
                                  "agent_id": a["agent_id"], "handle": acct["handle"], "display_name": acct["display_name"],
                                  "archetype": acct["archetype"], "reply_to": None, "by_model": {}})
 
+    # The reply prompts are built once (with an empty parent, as the dry run pairs them) so the spend guard can
+    # project every request before any call; the live loop rebuilds each one against its model's own parent text.
+    reply_prompt_pairs = {}
+    for side in sides:
+        writer = writers[side]
+        replies = []
+        for j, (parent_idx, author) in enumerate(reply_pairs):
+            acct = by_id[author["agent_id"]]
+            team = ctx["teams"].get(acct.get("team_id") or -1, {}).get("name")
+            sysmsg, prompt = build_prompt(
+                writer, reply_assignments[j], acct, personas.get(acct["archetype"], ""), team, "",
+                {"handle": results["posts"][parent_idx]["handle"],
+                 "display_name": results["posts"][parent_idx]["display_name"], "text": ""})
+            replies.append({"n": len(picks) + j + 1, "kind": "REPLY", "system": sysmsg, "prompt": prompt})
+        reply_prompt_pairs[side] = replies
+
+    # Every request the run would make, per prompt side: the guard below is the only thing between the prompts and
+    # the first model call (JR, 2026-11-19: $1 a run).
+    pairs_by_side = {side: [(system, prompt) for system, prompt in prompts_by_side[side]]
+                           + [(reply["system"], reply["prompt"]) for reply in reply_prompt_pairs[side]]
+                     for side in sides}
+    projection = None
+    if not args.dry_run:
+        projection = project_spend(args.models, pairs_by_side)
+        check_spend(projection, args.max_spend_usd)
+
+    client = None
+    if not args.dry_run and gemini_models:
+        # A Go-only list needs no Gemini client at all: write_post builds Go's from OPENCODE_GO_API_KEY.
+        from google import genai
+        client = genai.Client(api_key=key)
+
     if args.dry_run:
         results["prompt_pairs"] = {}
         for side in sides:
-            writer = writers[side]
             base = [{"n": i + 1, "kind": picks[i]["kind"], "system": s, "prompt": p}
                     for i, (s, p) in enumerate(prompts_by_side[side])]
-            replies = []
-            for j, (parent_idx, author) in enumerate(reply_pairs):
-                acct = by_id[author["agent_id"]]
-                team = ctx["teams"].get(acct.get("team_id") or -1, {}).get("name")
-                sysmsg, prompt = build_prompt(
-                    writer, reply_assignments[j], acct, personas.get(acct["archetype"], ""), team, "",
-                    {"handle": results["posts"][parent_idx]["handle"],
-                     "display_name": results["posts"][parent_idx]["display_name"], "text": ""})
-                replies.append({"n": len(picks) + j + 1, "kind": "REPLY", "system": sysmsg, "prompt": prompt})
             results["prompt_pairs"][side] = {"writer_rev": OLD_WRITER_REV if side == "old" else "working tree",
-                                             "base": base, "replies": replies}
+                                             "base": base, "replies": reply_prompt_pairs[side]}
         print(f"Dry run: built {len(sides)} prompt side(s) x {len(picks)} assignments "
               f"(+{len(reply_assignments)} replies); no model calls.")
     else:
@@ -534,6 +610,7 @@ def main(argv=None):
                     post = results["posts"][len(picks) + j]
                     post["reply_to"] = parent_idx + 1
                     post["by_model"][key_] = _safe(writer, client, model, sysmsg, prompt)
+        actual_by_model = collections.defaultdict(float)
         for side in sides:
             for model in args.models:
                 key_ = side_key(side, model, args.prompts)
@@ -541,8 +618,15 @@ def main(argv=None):
                 rows = [p["by_model"][key_] for p in results["posts"] if "usage" in p["by_model"].get(key_, {})]
                 tok = lambda k: sum(r["usage"][k] for r in rows)
                 flagged = sum(1 for r in rows if r["problems"])
+                actual_by_model[model] += sum(r.get("cost_usd") or 0.0 for r in rows)
                 print(f"{label}: {len(rows)} posts, {cost_text(model, rows)}, input {tok('input')}, "
                       f"output {tok('output')}, thinking {tok('thinking')} tokens; {flagged} flagged")
+        actual = round(sum(actual_by_model.values()), 6)
+        results["spend"] = {"ceiling_usd": args.max_spend_usd, "projected_usd": projection["total"],
+                            "actual_usd": actual, "calls_projected": projection["calls"],
+                            "by_model_projected": projection["by_model"],
+                            "by_model_actual": {model: round(cost, 6) for model, cost in actual_by_model.items()}}
+        print(f"Spend: projected ${projection['total']:.4f}, actual ${actual:.4f} of ${args.max_spend_usd:.2f} ceiling")
 
     out = args.out or os.path.join(ROOT, "captures", "social_compare",
                                    f"{args.season}_w{args.week}_{datetime.datetime.now():%Y%m%d_%H%M%S}.json")

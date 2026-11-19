@@ -19,8 +19,10 @@ either flag the report says the baseline was not measured.
   python3 -m tools.social_quality_report --sample captures/social_sample_2036.json --baseline-sample captures/archive.json --season 2036
 
 `--sample` takes a recorded posts JSON (a list of post dicts, or `{"posts": [...]}`), so a season is measurable
-from a capture with no live database; the DSN path stays opt-in. `--require-pass` exits 1 when a gate fails
-(absent data reads as n/a and does not fail it).
+from a capture with no live database; the DSN path stays opt-in. `--require-pass` exits 1 when a gate with data
+fails; an empty selection reads n/a (not a failure), prints why, and exits 0 (JR, 2026-11-19). The archive must be
+an independent source: `--archive-db` naming the same database as `--dsn` (after normalising key order, whitespace,
+quoting and the password) is refused rather than silently compared with itself (JR, 2026-11-19).
 
 The S5 baseline was measured over the whole archive stored in `madden_2036` (both the 2035 and 2036 seasons):
 2,467 posts, REACTION 553 posts with 317 distinct two-word openers, PLAYER 160/72, BEAT_INJURY 88/40. The
@@ -57,6 +59,9 @@ EXTRA_THRESHOLD_KEYS = ("max_mean_trigram_overlap",)
 # Why a report can have no S5 baseline: the comparison set needs a source of its own, never the target database.
 BASELINE_UNAVAILABLE = ("no independent archive set, so the S5 checks have nothing to compare against; pass "
                         "--archive-db DSN (a separate read-only database) or --baseline-sample FILE with --sample")
+
+# An empty selection is a scope with nothing in it, not a short gate: every gate reads n/a and --require-pass passes.
+EMPTY_SELECTION_REASON = "the selection holds no posts; an empty selection is not a failure"
 
 
 class SchemaMissing(Exception):
@@ -350,7 +355,12 @@ def _dsn_parts(dsn: str) -> dict:
         return {}
     if "://" in text:
         parts = urllib.parse.urlsplit(text)
-        return {"host": parts.hostname or "", "dbname": parts.path.lstrip("/").split("?", 1)[0]}
+        try:
+            port = str(parts.port or "")
+        except ValueError:                              # a malformed port is not an identity
+            port = ""
+        return {"host": parts.hostname or "", "port": port,
+                "dbname": parts.path.lstrip("/").split("?", 1)[0]}
     out = {}
     for match in re.finditer(r"(\w+)\s*=\s*(?:'((?:[^'\\]|\\.)*)'|([^\s]*))", text):
         out[match.group(1).lower()] = match.group(2) if match.group(2) is not None else match.group(3)
@@ -369,6 +379,26 @@ def safe_source(dsn: str) -> str:
     if not dbname and not host:
         return "(database)"
     return f"{dbname or '?'}@{host or 'localhost'}"
+
+
+def same_database(one: str, other: str) -> bool:
+    """True when two DSNs name the same database on the same server, so one cannot be the other's archive.
+
+    M-2058 N4: `--archive-db` equal to `--dsn` restored the silent self-comparison the HIGH fixed. A database's
+    identity is its dbname, host and port: key order, whitespace, quoting, the user and the password are not part
+    of it, and a `postgres://` URL naming the same db matches its key=value form. An unparseable DSN (no dbname)
+    is compared as written, and an empty one names nothing."""
+    left, right = (one or "").strip(), (other or "").strip()
+    if not left or not right:
+        return False
+    a, b = _dsn_parts(left), _dsn_parts(right)
+    db_a, db_b = (a.get("dbname") or "").strip(), (b.get("dbname") or "").strip()
+    if not db_a or not db_b:
+        return left == right
+    host = lambda parts: ((parts.get("host") or "").strip().lower() or "localhost")
+    port = lambda parts: str(parts.get("port") or "").strip()
+    return db_a == db_b and host(a) == host(b) and port(a) == port(b)
+
 
 
 def load_sample(path: str) -> list:
@@ -416,6 +446,7 @@ def build_report(posts: list, archive_posts: list = None, db: str = None, season
         "targets": thresholds,
         "gates": gates(posts, thresholds),
         "passed": None,
+        "empty_selection": not posts,
     }
     report["passed"] = passes_all(report["gates"])
     if archive_posts is not None:
@@ -589,8 +620,16 @@ def print_gates(report: dict, out=None):
             archive = _pct(other["archive"]) if gate["unit"] == "share" else f"{other['archive']:.3f}"
             line += f"  (archive {archive})"
         print(line, file=out)
-    print(f"  overall: {'PASS' if report.get('passed') else 'FAIL — at least one gate is short'}"
-          if report.get("passed") is not None else "  overall: n/a — no gate has data", file=out)
+    if report.get("passed") is not None:
+        print(f"  overall: {'PASS' if report.get('passed') else 'FAIL — at least one gate is short'}", file=out)
+    else:
+        print(f"  overall: n/a — no gate has data{_na_reason(report)}", file=out)
+
+
+def _na_reason(report: dict) -> str:
+    """The `n/a` line's reason: an empty selection passes --require-pass and says why (JR, 2026-11-19)."""
+    return f" ({EMPTY_SELECTION_REASON})" if report.get("empty_selection") else ""
+
 
 
 def _read_only(conn):
@@ -628,6 +667,10 @@ def main(argv=None) -> int:
         ap.error("--archive-db goes with --db/--dsn; a sample run takes --baseline-sample")
     if args.baseline_sample and not args.sample:
         ap.error("--baseline-sample goes with --sample; a database run takes --archive-db for its comparison set")
+    if args.db and args.archive_db and same_database(args.db, args.archive_db):
+        ap.error(f"--archive-db names the same database as --db/--dsn ({safe_source(args.db)}); the S5 comparison "
+                 f"set has to be an independent source, so one database cannot be both the target and its own "
+                 f"archive (JR, 2026-11-19)")
     try:
         weeks = parse_weeks(args.weeks)
         thresholds = load_thresholds(args.thresholds)

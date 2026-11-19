@@ -295,6 +295,26 @@ class TestSeasonCli:
         assert q.main(["--sample", str(sample), "--season", "2036", "--thresholds", str(lenient),
                        "--require-pass"]) == 0
 
+    def test_an_empty_selection_passes_with_na_and_the_reason(self, tmp_path, capsys):
+        """JR, 2026-11-19: no data is not a failed gate; the report says n/a, says why, and --require-pass exits 0."""
+        sample = self.write_sample(tmp_path)
+        out = tmp_path / "empty.json"
+        assert q.main(["--sample", str(sample), "--season", "2040", "--require-pass", "--json", str(out)]) == 0
+        text = capsys.readouterr().out
+        assert "overall: n/a — no gate has data" in text
+        assert "empty selection is not a failure" in text
+        report = json.loads(out.read_text())
+        assert report["posts"] == 0 and report["passed"] is None
+        assert report["empty_selection"] is True
+        assert all(g["passed"] is None for g in report["gates"])
+
+    def test_a_short_gate_still_fails_where_an_empty_selection_passes(self, tmp_path):
+        """The other half of the rule: an empty scope passes, a scope with posts that misses a gate still exits 1."""
+        sample = self.write_sample(tmp_path)
+        empty = q.main(["--sample", str(sample), "--season", "2040", "--require-pass"])
+        full = q.main(["--sample", str(sample), "--season", "2036", "--require-pass"])
+        assert empty == 0 and full == 1
+
     def test_source_is_required(self):
         with pytest.raises(SystemExit) as exc:
             q.main(["--season", "2036"])
@@ -495,4 +515,38 @@ class TestArchiveSource:
         assert report["baseline"]["available"] is False
         assert "madden_archive@localhost" in report["baseline"]["why"]
         assert "S3cret-arch" not in out.read_text()
+
+    def test_an_archive_db_equal_to_the_target_is_refused(self, monkeypatch, capsys):
+        """JR, 2026-11-19: one database may not be both the target and its own archive (M-2058 N4)."""
+        psycopg = pytest.importorskip("psycopg")
+        calls = []
+        monkeypatch.setattr(psycopg, "connect", lambda dsn: calls.append(dsn) or FakeConn(self.target_posts()))
+        with pytest.raises(SystemExit) as exc:
+            q.main(["--db", TARGET_DSN, "--archive-db", TARGET_DSN, "--season", "2036"])
+        assert exc.value.code == 2
+        error = capsys.readouterr().err
+        assert "same database" in error and "madden_2036@localhost" in error
+        assert calls == []                                   # refused before any connection, never a self-comparison
+
+    def test_the_same_database_written_differently_is_still_the_same_database(self):
+        """Key order, whitespace, quoting, the user and the password are not part of a database's identity."""
+        assert q.same_database(TARGET_DSN, TARGET_DSN)
+        assert q.same_database(TARGET_DSN, "  password=other   dbname=madden_2036  user=postgres\n host=localhost ")
+        assert q.same_database(TARGET_DSN, "postgresql://postgres:secret@localhost/madden_2036")
+        assert q.same_database("host=localhost dbname=x", "dbname=x")
+        assert not q.same_database(TARGET_DSN, ARCHIVE_DSN)
+        assert not q.same_database("host=other dbname=madden_2036", TARGET_DSN)
+        assert not q.same_database(TARGET_DSN, "")
+
+    def test_the_archive_must_name_a_database_other_than_the_targets(self, monkeypatch, capsys):
+        """The CLI refusal covers the same DSN written in a different order, before any connection."""
+        psycopg = pytest.importorskip("psycopg")
+        calls = []
+        monkeypatch.setattr(psycopg, "connect", lambda dsn: calls.append(dsn) or FakeConn(self.target_posts()))
+        reordered = "dbname=madden_2036   host=localhost user=postgres password=S3cret-arch"
+        with pytest.raises(SystemExit) as exc:
+            q.main(["--db", TARGET_DSN, "--archive-db", reordered, "--season", "2036"])
+        assert exc.value.code == 2 and calls == []
+        assert "same database" in capsys.readouterr().err
+
 
