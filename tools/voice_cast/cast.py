@@ -214,7 +214,13 @@ def _is_stock(row) -> bool:
 
 # ------------------------------------------------------------------------------------- roles ---
 def _gm_rows(cur, season, teams, material):
-    """One row per team whose GM tenure is open at `season` (the shape of engines/gm_personas.read_open).
+    """One row per team whose GM tenure is **open** at `season` (the shape of engines/gm_personas.read_open).
+
+    The filter is the engine's, not `start_season <= season` (JR's ruling relayed in M-2219, closing audit-c1 F1):
+    a tenure is the team's GM while it has no end season, or one that has not passed, which is why the 32 real
+    tenures stamped `start_season = 2030` are the 2026 league's GMs instead of nobody. The ordering prefers a tenure
+    that has already begun at `season` over one that starts later, then the newest — so the mid-season replacement
+    still wins the seat the season he takes over (see `test_a_closed_tenure_and_the_next_one_do_not_both_get_a_seat`).
 
     A GM's register is the authored card itself, so `voice` stays None — brief.py reads `voice_card` for a GM — and
     the card's own `samples` are passed along when it has them. The tenure's 0-1 traits come from `gm_profiles`'
@@ -223,8 +229,9 @@ def _gm_rows(cur, season, teams, material):
     cur.execute("""SELECT g.id, g.gm_name, g.start_season, t.abbreviation, g.voice_card, g.voice_card_source,
                           g.aggressiveness, g.risk_appetite, g.pick_affinity, g.youth_bias
                    FROM gm_profiles g JOIN teams t ON t.id = g.team_id
-                   WHERE g.start_season <= %s AND (g.end_season IS NULL OR g.end_season >= %s)
-                   ORDER BY t.abbreviation, g.start_season DESC, g.id DESC""", (season, season))
+                   WHERE g.end_season IS NULL OR g.end_season >= %s
+                   ORDER BY t.abbreviation, (g.start_season <= %s) DESC, g.start_season DESC, g.id DESC""",
+                (season, season))
     rows, seen = [], set()
     for (gm_id, name, _start, abbr, card, card_source,
          aggressiveness, risk_appetite, pick_affinity, youth_bias) in cur.fetchall():
@@ -287,16 +294,23 @@ def _media_rows(cur, teams, teams_by_id, material, archetypes, notes):
     """The national media personas (designed) plus every team's beat reporters (stock, Q1).
 
     A media voice is the archetype's `voice` in newsroom/config/agent_personas.json — the same register for every
-    person filed under that archetype, the beat included."""
+    person filed under that archetype, the beat included. A national is an archetype **the press pool places in a
+    tier** (JR, 2026-11-19, F2): the pool file's `excluded` list — fans, memes, the stats desk, the panel and the
+    tweet-only duplicates — gets no seat and therefore no voice, which is what keeps Schefter and Bayless from each
+    holding two."""
     memories = _agent_memories(cur, notes)
     first_by_archetype = {}
     for memory in memories:                     # first agent_memories row per archetype, as the press cast reads it
         first_by_archetype.setdefault(str(memory["archetype"] or "").upper(), memory)
 
-    rows = []
+    nationals = _national_pool(notes)
+    rows, skipped = [], []
     for persona_id in sorted(material.get("writer", {})):
         if persona_id.strip().upper() == BEAT_ARCHETYPE:
             continue        # the beat's template, not a person: the beat seats come from agent_memories below
+        if nationals and persona_id.strip().upper() not in nationals:
+            skipped.append(persona_id)
+            continue
         persona = material["writer"][persona_id]
         known = first_by_archetype.get(persona_id.upper()) or {}
         display_name = known.get("display_name") or _humanise(persona_id)
@@ -306,6 +320,9 @@ def _media_rows(cur, teams, teams_by_id, material, archetypes, notes):
                                       voice=_archetype_voice(archetypes, persona_id, notes),
                                       archetype=persona_id, handle=known.get("handle"),
                                       persona_id=persona_id)))
+    if skipped:
+        notes.append(f"{len(skipped)} writer archetype(s) are not in press_pool.json's tiers "
+                     f"({', '.join(skipped)}): the pool's excluded list gets no media seat (JR, 2026-11-19)")
 
     beats = [m for m in memories
              if str(m["archetype"] or "").upper() == BEAT_ARCHETYPE and m["assigned_team_id"] is not None]
@@ -341,15 +358,18 @@ def _media_rows(cur, teams, teams_by_id, material, archetypes, notes):
 def _coach_rows(cur, season, teams, material, profiles, notes):
     """One row per team whose head-coach tenure is open at `season`; coaches answer at the presser, so they speak.
 
-    The register is the reviewed head-coach profile for the club (`coach:<TEAM>:HC`)."""
+    Open tenure is the same rule as a GM's (M-2219): no end season, or one that has not passed — never
+    `start_season <= season`, which dropped every tenure the data had stamped ahead of the league. The register is
+    the reviewed head-coach profile for the club (`coach:<TEAM>:HC`), matched to the man the tenure names."""
     if not (_has_table(cur, "coaches") and _has_table(cur, "coach_tenures")):
         notes.append("no coaches/coach_tenures table: head coaches are absent from the cast")
         return []
     cur.execute("""SELECT c.id, c.coach_name, c.slant, c.offensive_scheme, c.defensive_scheme, t.abbreviation
                    FROM coach_tenures ct JOIN coaches c ON c.id = ct.coach_id
                    JOIN teams t ON t.id = ct.team_id
-                   WHERE ct.start_season <= %s AND (ct.end_season IS NULL OR ct.end_season >= %s)
-                   ORDER BY t.abbreviation, ct.start_season DESC, c.id DESC""", (season, season))
+                   WHERE ct.end_season IS NULL OR ct.end_season >= %s
+                   ORDER BY t.abbreviation, (ct.start_season <= %s) DESC, ct.start_season DESC, c.id DESC""",
+                (season, season))
     rows, seen = [], set()
     for coach_id, name, slant, offense, defense, abbr in cur.fetchall():
         abbr = str(abbr or "").strip().upper()
@@ -528,6 +548,29 @@ def _archetype_voice(archetypes, archetype, notes):
         notes.append(f"no voice for archetype {archetype} in newsroom/config/agent_personas.json: "
                      f"the brief falls back to its own wording")
     return voice
+
+
+def _national_pool(notes):
+    """The archetypes `newsroom/config/press_pool.json` places in a tier — the 27 nationals (F2, JR 2026-11-19).
+
+    The pool is the authority on who gets a national seat: its `tiers` are the seats, and its `excluded` list
+    (fans, memes, the stats desk, the panel, and the tweet-only duplicates of people already placed) is the set
+    that must not be cast. Read through `newsroom.press_cast`'s own loader, so the file has one reader; a file
+    that cannot be read is a note and an empty set, and an empty set means "cast every persona as before" —
+    a broken pool must not silently empty the national half of the cast.
+    """
+    try:
+        from newsroom import press_cast
+        pool = press_cast.load_pool()
+    except Exception as exc:                    # noqa: BLE001 - optional config, the cast must still build
+        notes.append(f"newsroom/config/press_pool.json unreadable ({exc}): every writer persona is cast as "
+                     f"before, excluded ones included")
+        return set()
+    tiers = pool.get("tiers") or {}
+    names = {str(name).strip().upper() for names in tiers.values() for name in (names or ())}
+    if not names:
+        notes.append("press_pool.json places no archetype in a tier: every writer persona is cast as before")
+    return names
 
 
 def _text(value):

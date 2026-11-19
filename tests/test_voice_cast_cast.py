@@ -498,3 +498,56 @@ def test_a_cardless_gm_is_briefed_from_his_own_traits_not_a_blank_template():
     own = gm_voices.template_card(aggressive["brief_input"]["gm_traits"])["register"]
     assert made["register"] == own
     assert made["register"] != blank
+
+
+# ---------- open tenure, not a start season (F1, JR via M-2219) ----------
+
+def test_an_open_tenure_is_cast_even_when_its_start_is_stamped_ahead_of_the_season():
+    """audit-c1 F1 / JR: every real `gm_profiles` row starts in 2030, so `start_season <= season` gave 2026 no GM.
+
+    The rule is the engine's — no end season, or one that has not passed — and the persona stamp is data, not
+    the rule."""
+    cur = build_db()
+    cur.execute("UPDATE gm_profiles SET start_season = 2030")
+    cur.execute("UPDATE coach_tenures SET start_season = 2030")
+
+    assert keys(cast(cur, 2027, roles=("gm",)), "gm") == ["gm:20", "gm:10"]
+    assert sorted(keys(cast(cur, 2027, roles=("coach",)), "coach")) == ["coach:41", "coach:42"]
+    assert sorted(keys(cast(cur, 2030, roles=("gm",)), "gm")) == ["gm:10", "gm:20"]
+
+    cur.execute("UPDATE gm_profiles SET end_season = 2026 WHERE id = 10")     # a closed tenure is still closed
+    assert keys(cast(cur, 2027, roles=("gm",)), "gm") == ["gm:20"]
+
+
+def test_a_tenure_that_has_begun_beats_one_that_starts_later_for_the_same_seat():
+    cur = build_db()
+    cur.execute("INSERT INTO gm_profiles (id, team_id, gm_name, start_season, end_season) "
+                "VALUES (11, 1, 'Next Year Hire', 2027, NULL)")
+    assert keys(cast(cur, 2026, roles=("gm",)), "gm") == ["gm:20", "gm:10"]   # not the 2027 hire
+    assert keys(cast(cur, 2027, roles=("gm",)), "gm") == ["gm:20", "gm:11"]   # the new hire takes the seat
+
+
+# ---------- the press pool decides who is a national (F2, JR via M-2219) ----------
+
+def test_only_the_press_pools_tier_archetypes_get_a_media_seat():
+    """audit-c1 F2 / JR: the pool's `excluded` list gets no seat, so Schefter and Bayless hold one voice each."""
+    from newsroom import press_cast
+
+    pool = press_cast.load_pool()
+    tier = [name for names in pool["tiers"].values() for name in names]
+    excluded = list(pool["excluded"])
+    assert len(tier) == 27 and len(excluded) == 12
+
+    cur = build_db()
+    for name in tier + excluded:
+        cur.execute("INSERT OR IGNORE INTO persona_sliders (persona_type, persona_id, temperament, sociability, "
+                    "confidence, openness, warmth, drive) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    ("writer", name, *SLIDERS))
+
+    rows = cast(cur, 2027, roles=("media",))
+    designed = {row["person_key"] for row in rows if row["voice_source"] == "design"}
+    assert len(designed) == 27
+    assert designed == {f"media:{name}" for name in tier}
+    for name in excluded:
+        assert f"media:{name}" not in designed
+    assert any("excluded list gets no media seat" in note for note in rows.notes)
