@@ -13,6 +13,8 @@ The routers are NOT mounted here (they are mounted in ``server/api.py``: ``route
 wrong state. Every request opens its own connection (psycopg's context commits on success); the judgments and
 the beat wakeup on approve run in a background thread, and the request waits only for that thread's *outcome*
 (both parts are database work that starts other work) so the two flags it returns are the truth, not a constant.
+Approve commits its CLOSED transition *before* it dispatches that thread (P8-09): the parts run on their own
+connections, which only see CLOSED once it is committed.
 """
 import os
 import threading
@@ -91,6 +93,9 @@ def _owned_conference(cur, abbr: str, conference_id: int):
 
 
 PRESS_EFFECTS_WAIT_S = 10.0
+# The `close_effects` statuses that mean the judgments/memories/events are on: it ran them (`ok`), or an earlier
+# run already did and nothing was duplicated (`already`). Any other status means they did not happen (P8-09).
+EFFECTS_APPLIED_STATUSES = ("ok", "already")
 
 
 class _EffectsRun:
@@ -112,19 +117,32 @@ def _start_close_and_wakeup(conference_id: int, team: dict, season: int, week: i
     """Run the judgments/memories/events, then the team beat wakeup, in a daemon thread.
 
     Returns ``(effects_started, wakeup_started, note)``. Each flag is True only when that part **ran and
-    returned**: ``close_effects`` for the judgments/memories/events, and a truthy ``maybe_start_team_wakeup`` for
-    the beat (a refusal — `NEWSROOM_AUTO_LOCAL_WAKEUP` off, the week already has its Local Beat, the presser still
-    holding the wakeup — is False with no note, because it is the designed answer, not a failure). `note` is None
-    on a clean run, otherwise the sentence naming what failed or was still running when the request stopped
-    waiting, and the same line goes to the log. A failed part still retries: the presser is already CLOSED and
+    returned**: ``close_effects`` reporting ``ok`` or ``already`` (the effects applied now, or by an earlier run —
+    nothing duplicated) for the judgments/memories/events, and a truthy ``maybe_start_team_wakeup`` for the beat
+    (a refusal — `NEWSROOM_AUTO_LOCAL_WAKEUP` off, the week already has its Local Beat, the presser still holding
+    the wakeup — is False with no note, because it is the designed answer, not a failure). `note` is None on a
+    clean run, otherwise the sentence naming what failed or was still running when the request stopped waiting,
+    and the same line goes to the log. A failed part still retries: the presser is already CLOSED and
     `_effects_pending_ids` re-runs the effects of a CLOSED presser whose `effects_applied` is false.
+
+    Call this only after the presser's CLOSED transition is committed (P8-09): the parts run on their own
+    connections, and under READ COMMITTED a worker dispatched on the request's open transaction reads the
+    previous REVIEW row, so `close_effects` answers ``not_closed`` and the wakeup holds for a presser that is
+    in fact closed.
     """
     run = _EffectsRun()
 
     def work():
         try:
-            press_room.close_effects(CONN_INFO, conference_id, None)
-            run.effects_started = True
+            result = press_room.close_effects(CONN_INFO, conference_id, None)
+            status = str((result.get("status") if isinstance(result, dict) else "") or "").strip().lower()
+            if status in EFFECTS_APPLIED_STATUSES:
+                run.effects_started = True
+            else:
+                # P8-09: a worker dispatched before the CLOSED commit read the previous REVIEW row and got
+                # ``not_closed`` back, which the wrapper still reported as ``effects_started: true``.
+                run.errors.append(f"press effects: close_effects returned {status or 'no status'!r}, "
+                                  f"not applied")
         except Exception as exc:  # noqa: BLE001 - the presser is already CLOSED; effects can retry on the next run
             run.errors.append(f"press effects: {exc!r}")
         try:
@@ -224,10 +242,15 @@ def approve_press(abbr: str, conference_id: int):
     with _connect() as conn, conn.cursor() as cur:
         team, row = _owned_conference(cur, abbr, conference_id)
         conference = _guard(lambda: press_room.approve(cur, conference_id))
-        effects_started, wakeup_started, note = _start_close_and_wakeup(
-            conference_id, team, int(row.get("season") or 0), int(row.get("week") or 0))
-        return {"conference": conference, "effects_started": effects_started,
-                "wakeup_started": wakeup_started, "effects_note": note}
+        # P8-09: the two background parts open their own connections, and READ COMMITTED only shows them the
+        # REVIEW -> CLOSED transition once it is committed. Commit first, then dispatch: before this, the worker
+        # read the previous REVIEW, `close_effects` answered "not_closed", the response still said
+        # effects_started, and the wakeup held for a presser that was in fact closed.
+        conn.commit()
+    effects_started, wakeup_started, note = _start_close_and_wakeup(
+        conference_id, team, int(row.get("season") or 0), int(row.get("week") or 0))
+    return {"conference": conference, "effects_started": effects_started,
+            "wakeup_started": wakeup_started, "effects_note": note}
 
 
 @router.get("/{abbr}/press/history")

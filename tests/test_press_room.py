@@ -702,6 +702,16 @@ class EffectsTest(RoomTest):
         self.assertEqual(again["status"], "already")
         self.assertEqual(len(self.db.memories), 2)
 
+    def test_a_review_presser_reports_not_closed_and_writes_nothing(self):
+        """P8-09's root cause in the engine: on a row that is not CLOSED/DECLINED yet (approve's worker used to
+        read the previous REVIEW row), `close_effects` answers `not_closed` and applies nothing. The caller must
+        read that status; it is the only thing that distinguishes it from `ok`."""
+        cid = self.conference(attendees=("beat_car",), status="REVIEW")
+        result = press_room._close_effects_cur(self.cursor(), cid, ScriptedModel())
+        self.assertEqual(result, {"status": "not_closed", "judged": 0, "memories": 0, "events": 0})
+        self.assertEqual(self.db.memories, [])
+        self.assertIsNone(next(a["judgment"] for a in self.db.attendees if a["conference_id"] == cid))
+
     def test_declined_presser_is_appraised_and_remembered(self):
         cid = self.conference(attendees=("beat_car",), status="DECLINED")
         result = press_room._close_effects_cur(self.cursor(), cid, ScriptedModel())

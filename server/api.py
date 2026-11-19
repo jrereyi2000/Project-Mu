@@ -98,7 +98,11 @@ def start_local_wakeup(team_id: int, season: int, week: int, label: str = "") ->
 def _presser_holds_wakeup(cur, team_id: int, season: int) -> bool:
     """True while the team's presser for its last completed game is SCHEDULED, LIVE or REVIEW, and it is a user
     team's: JR's beat coverage waits until he takes the podium or declines (PRESS_CONFERENCE_PLAN §2.2). Missing
-    press tables, no completed game or no presser all mean False, so old behaviour stands."""
+    press tables, no completed game or no presser all mean False, so old behaviour stands.
+
+    It reads that status from the database on its own connection, so a caller closing a presser must commit the
+    new status first (P8-09: approve commits REVIEW -> CLOSED, then dispatches the wakeup; dispatching on its open
+    transaction made this read REVIEW and hold the wakeup for a presser that was closed)."""
     try:
         cur.execute("SELECT to_regclass('press_conferences') IS NOT NULL AS press_installed;")
         row = cur.fetchone()

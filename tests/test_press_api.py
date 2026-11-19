@@ -225,6 +225,28 @@ class LifecycleTest(ApiTest):
         self.assertEqual(set(body), {"conferences"})
         self.assertEqual(body["conferences"][0]["id"], 7)
 
+    def test_approve_commits_the_closed_transition_before_it_dispatches(self):
+        """P8-09: the worker runs on its own connection under READ COMMITTED, so the REVIEW -> CLOSED transition
+        must be committed *before* it starts. Pre-fix the dispatch happened inside the request's open transaction,
+        the worker read REVIEW, `close_effects` answered `not_closed`, and the response still said
+        `effects_started: true`."""
+        self.conf = dict(CLOSED_CONF)
+        seen = {}
+
+        def dispatch(cid, team, season, week):
+            seen["commits_at_dispatch"] = self.conn.commits
+            seen["approved"] = True
+            return True, True, None
+
+        with mock.patch.object(press_api.press_room, "approve", lambda cur, cid: self.conf), \
+                mock.patch.object(press_api, "_start_close_and_wakeup", dispatch):
+            response = self.status("post", "/api/franchise/CAR/press/7/approve", json={})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(seen.get("approved"))
+        self.assertGreaterEqual(seen["commits_at_dispatch"], 1,
+                               "the CLOSED transition must be committed before the worker is started")
+        self.assertIsNone(response.json()["effects_note"])
+
     def test_conference_must_belong_to_the_team(self):
         self.row = dict(ROW, team_id=ATL)
         response = self.status("post", "/api/franchise/CAR/press/7/start", json={})
@@ -278,7 +300,7 @@ def test_approve_runs_the_beat_wakeup_on_a_dict_cursor(monkeypatch):
 
     monkeypatch.setattr(pa.psycopg, "connect", fake_connect)
     monkeypatch.setattr(pa.threading, "Thread", SyncThread)
-    monkeypatch.setattr(press_room, "close_effects", lambda *a, **k: None)
+    monkeypatch.setattr(press_room, "close_effects", lambda *a, **k: {"status": "ok"})
     monkeypatch.setattr(api, "maybe_start_team_wakeup", lambda cur, tid, season: seen.setdefault("woke", tid))
     pa._start_close_and_wakeup(1, {"id": 12}, 2026, 5)
     assert seen["row_factory"] is dict_row and seen.get("woke") == 12 and seen.get("committed")
@@ -314,7 +336,8 @@ class EffectsRunTest(unittest.TestCase):
     """
 
     def setUp(self):
-        self.close = mock.patch.object(press_api.press_room, "close_effects", lambda *a, **k: None)
+        self.close = mock.patch.object(press_api.press_room, "close_effects",
+                                       lambda *a, **k: {"status": "ok"})
         self.close.start()
         self.conn = mock.patch.object(press_api.psycopg, "connect", lambda *a, **k: _FakeConn())
         self.conn.start()
@@ -329,6 +352,45 @@ class EffectsRunTest(unittest.TestCase):
     def test_success_reports_both_parts(self):
         effects, wakeup, note = press_api._start_close_and_wakeup(7, {"id": CAR}, SEASON, WEEK)
         self.assertEqual((effects, wakeup, note), (True, True, None))
+
+    def test_not_closed_is_false_with_a_note(self):
+        """P8-09: the worker used to run before approve's CLOSED commit, so `close_effects` read REVIEW and
+        returned `{"status": "not_closed"}`; the wrapper still answered `effects_started: true`. A status that is
+        not `ok`/`already` means nothing was applied, and the note must name it."""
+        self.close.stop()
+        self.close = mock.patch.object(press_api.press_room, "close_effects",
+                                       lambda *a, **k: {"status": "not_closed", "judged": 0,
+                                                        "memories": 0, "events": 0})
+        self.close.start()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            effects, wakeup, note = press_api._start_close_and_wakeup(7, {"id": CAR}, SEASON, WEEK)
+        self.assertFalse(effects, "not_closed means the effects did not run")
+        self.assertTrue(wakeup, "the wakeup is an independent part and still runs")
+        self.assertIn("press effects", note)
+        self.assertIn("not_closed", note)
+        self.assertIn("[press] 7: press effects", out.getvalue())
+
+    def test_already_applied_counts_as_applied(self):
+        """An earlier run applied the effects and wrote `effects_applied`: `already` is success, and it is the
+        reason a retry never duplicates them."""
+        self.close.stop()
+        self.close = mock.patch.object(press_api.press_room, "close_effects",
+                                       lambda *a, **k: {"status": "already", "judged": 0,
+                                                        "memories": 0, "events": 0})
+        self.close.start()
+        effects, wakeup, note = press_api._start_close_and_wakeup(7, {"id": CAR}, SEASON, WEEK)
+        self.assertEqual((effects, wakeup, note), (True, True, None))
+
+    def test_a_return_without_a_status_is_not_success(self):
+        """A return that carries no status says nothing about the effects, so it is reported, not assumed."""
+        self.close.stop()
+        self.close = mock.patch.object(press_api.press_room, "close_effects", lambda *a, **k: None)
+        self.close.start()
+        effects, wakeup, note = press_api._start_close_and_wakeup(7, {"id": CAR}, SEASON, WEEK)
+        self.assertFalse(effects)
+        self.assertIn("press effects", note)
+        self.assertIn("no status", note)
 
     def test_a_refused_wakeup_is_false_without_a_reason(self):
         """`maybe_start_team_wakeup` returning False is the designed answer (auto-wakeup off, coverage existing,
@@ -398,7 +460,8 @@ class EffectsRunTest(unittest.TestCase):
         self.thread.start()
         gate = threading.Event()
         self.close.stop()
-        self.close = mock.patch.object(press_api.press_room, "close_effects", lambda *a, **k: gate.wait(5.0))
+        self.close = mock.patch.object(press_api.press_room, "close_effects",
+                                       lambda *a, **k: gate.wait(5.0) and {"status": "ok"})
         self.close.start()
         with mock.patch.object(press_api, "PRESS_EFFECTS_WAIT_S", 0.01):
             effects, wakeup, note = press_api._start_close_and_wakeup(7, {"id": CAR}, SEASON, WEEK)

@@ -1689,7 +1689,13 @@ def _close_effects_cur(cur, conference_id, llm):
 
 
 def close_effects(conn_info, conference_id, llm=None):
-    """Run the §2.8 judgments, PRESS memories and relationship-event envelopes once, on CLOSED or DECLINED."""
+    """Run the §2.8 judgments, PRESS memories and relationship-event envelopes once, on CLOSED or DECLINED.
+
+    The status it returns is the truth and the caller must read it: ``ok`` (applied now), ``already`` (an earlier
+    run applied them; nothing is duplicated), ``not_closed`` (the row is still SCHEDULED/LIVE/REVIEW). Call it
+    only once the lifecycle change is committed: it reads on its own connection under READ COMMITTED, so a
+    caller that dispatches while its own transaction is open hands it the previous status (P8-09, where approve
+    started it before its CLOSED commit and got ``not_closed``)."""
     meter = _meter(llm)
     with _connect(conn_info) as conn:
         with conn.cursor() as cur:
