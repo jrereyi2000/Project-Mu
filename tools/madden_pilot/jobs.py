@@ -38,7 +38,11 @@ A CAREER-TUNE-* clone's sha256 is a guard (JR 2026-11-19, M-2113 decision 7; MAD
 puts it on the receipt (`save_sha256`, `save_sha`, `save_sha256_after`) and records what the run
 left in `data/pilot_runs/.save_shas.json`, and a clone another writer changed is refused with both
 hashes named unless `--allow-changed-save`. The managed CAREER-MU* class is not guarded, and the
-clone's own `-AUTOSAVE` pair is not the guard (every advance rewrites it).
+clone's own `-AUTOSAVE` pair is not the guard (every advance rewrites it). Mu's own writers
+re-record the clone they wrote (JR D36: `record_save_sha`, used by the league office, the season
+loop's ingest and `facescan_build save`), a crash records `status: crashed` instead of leaving the
+pre-run sha, and a registry that exists but cannot be read is refused rather than replaced
+(`SaveShasError`), one writer at a time under a lock file.
 
 catch_up is the opposite of sim_season (NFL_WEEKLY_MIRROR_PLAN.md section 2.12): the real
 CAREER-* franchise, with pipeline.watch_save running. It sims one week, saves, quits to the main
@@ -70,6 +74,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -604,6 +609,15 @@ def job(name):
                         # on it.
                         if e.info.get(key):
                             result[key] = e.info[key]
+            except BaseException:
+                # A crash — not a stop — after the run got past the guard still wrote the clone
+                # (the AUTOSAVE copy happens before anything is pressed): record it as `crashed`,
+                # or the next legitimate run is refused for a change this run made (M-2160 F2).
+                # `_finish_save_sha` is safe here: it only touches the registry and the receipt.
+                _finish_save_sha(pilot, {"job": name, "status": "crashed", "started": started,
+                                         "minutes": round((time.monotonic() - t0) / 60, 2),
+                                         "run_dir": str(getattr(pilot, "run_dir", ""))})
+                raise
             result = {"job": name, "machine": pilot_machine(pilot), **result, "started": started,
                       "minutes": round((time.monotonic() - t0) / 60, 2),
                       "run_dir": str(pilot.run_dir)}
@@ -672,6 +686,11 @@ def _allow_tile(pilot, tile):
 # and a second only for a run that may have written the named save, to record what it left.
 SAVE_SHAS_ENV = "MU_PILOT_SAVE_SHAS"
 SAVE_SHAS_NAME = ".save_shas.json"
+SHA256_RE = re.compile(r"[0-9a-f]{64}")
+
+
+class SaveShasError(RuntimeError):
+    """The clone-sha registry exists but cannot be read as a registry (missing is not an error)."""
 
 
 def save_shas_path(run_dir=None):
@@ -683,8 +702,12 @@ def save_shas_path(run_dir=None):
     override = os.environ.get(SAVE_SHAS_ENV)
     if override:
         return Path(override)
-    if win.under_test() and run_dir is not None:
-        return Path(run_dir) / SAVE_SHAS_NAME
+    if win.under_test():
+        if run_dir is not None:
+            return Path(run_dir) / SAVE_SHAS_NAME
+        # A sanctioned writer (the league office, the season loop, `facescan_build save`) records
+        # with no run dir of its own: a test must still never write the live registry.
+        return Path(tempfile.gettempdir()) / f"mu_save_shas_test_{os.getpid()}.json"
     return ROOT / "data" / "pilot_runs" / SAVE_SHAS_NAME
 
 
@@ -701,29 +724,112 @@ def sha256_file(path, chunk=1 << 20):
 
 
 def read_save_shas(path):
-    """The recorded {SAVE: {...}} registry; an unreadable or older file reads as empty."""
+    """The recorded {SAVE: {...}} registry; a file that is not there reads as empty.
+
+    A file that is there and cannot be parsed — truncated by a killed writer, hand-edited, or not
+    a registry at all — raises `SaveShasError` instead of reading as empty (audit-c1 M-2160 F3):
+    empty would make every clone read `first`, and the next write would replace every other
+    clone's record with the one it happened to hold."""
+    target = Path(path)
     try:
-        data = json.loads(Path(path).read_text())
-    except (OSError, ValueError, TypeError):
+        text = target.read_text()
+    except FileNotFoundError:
         return {}
-    return data if isinstance(data, dict) else {}
+    except (OSError, TypeError) as e:
+        raise SaveShasError(f"{target}: {e}") from e
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        raise SaveShasError(f"{target}: not valid JSON ({e})") from e
+    why = _invalid_registry(data)
+    if why:
+        raise SaveShasError(f"{target}: {why}")
+    return data
+
+
+def _invalid_registry(data):
+    """Why `data` is not a clone-sha registry, or None."""
+    if not isinstance(data, dict):
+        return "not a JSON object"
+    for key, entry in data.items():
+        if not isinstance(key, str) or not key:
+            return "a key is not a save name"
+        if not isinstance(entry, dict):
+            return f"{key}: the entry is not an object"
+        sha = entry.get("sha256")
+        if sha is not None and not (isinstance(sha, str) and SHA256_RE.fullmatch(sha)):
+            return f"{key}: sha256 is not a sha256 hex digest"
+    return None
+
+
+@contextlib.contextmanager
+def _registry_lock(target):
+    """One writer at a time on the registry (audit-c1 M-2160 F4): a lock file, never a daemon.
+
+    `flock` on a sibling `.lock` file, so two pilot processes (or two threads of one) read, merge
+    and replace the registry one after the other instead of each writing only the entries it read.
+    Where `fcntl` does not exist the atomic replace still leaves a whole file, just not a merged
+    one; the registry is never left half-written."""
+    lock_path = Path(target).with_name(f".{Path(target).name}.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(lock_path, "a+")
+    try:
+        try:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        except (ImportError, OSError):
+            pass
+        yield
+    finally:
+        try:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        except (ImportError, OSError):
+            pass
+        handle.close()
 
 
 def write_save_sha(path, save, sha, **fields):
-    """Record `save`'s sha256 atomically, keeping the other saves' entries."""
+    """Record `save`'s sha256 atomically, keeping the other saves' entries.
+
+    The read, the merge and the replace happen under the registry's lock, and a registry that
+    cannot be read raises `SaveShasError` rather than being replaced by a file holding one entry:
+    a write never replaces a file it could not read (audit-c1 M-2160 F3/F4)."""
     if path is None or not save or not sha:
         return
-    data = read_save_shas(path)
-    data[str(save).upper()] = {
-        "save": save, "sha256": sha,
-        "time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-        **fields,
-    }
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
-    tmp.replace(target)
+    with _registry_lock(target):
+        data = read_save_shas(target)
+        data[str(save).upper()] = {
+            "save": save, "sha256": sha,
+            "time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+            **fields,
+        }
+        tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
+        tmp.replace(target)
+
+
+def record_save_sha(save, save_path=None, *, registry=None, run_dir=None, status="ok",
+                    job="sanctioned-writer"):
+    """Re-record a CAREER-TUNE-* clone's sha after a writer Mu sanctions wrote it (JR D36).
+
+    The league office's verified replacement, the season loop's ingest and `facescan_build save`
+    write a clone themselves, so the next pilot run must read `unchanged` instead of refusing a
+    change nobody accounted for. Only the clone class is recorded — the managed `CAREER-MU*` saves
+    are driven in place and are not guarded. Returns the sha recorded, or None when there is no
+    clone file to hash (nothing was written, so nothing is recorded); a registry that cannot be
+    read raises `SaveShasError` so the caller reports it and the next run refuses."""
+    if not str(save or "").upper().startswith(TUNE_SAVE_PREFIX):
+        return None
+    path = Path(save_path) if save_path is not None else saves_dir() / str(save)
+    sha = sha256_file(path)
+    if sha is None:
+        return None
+    write_save_sha(registry if registry is not None else save_shas_path(run_dir), save, sha,
+                   status=status, job=job, run_dir=str(run_dir or ""))
+    return sha
 
 
 def clone_sha_state(pilot, save, save_path, save_shas=None, allow_changed_save=False):
@@ -743,7 +849,15 @@ def clone_sha_state(pilot, save, save_path, save_shas=None, allow_changed_save=F
              "previous": None, "answer": "missing", "allowed": False}
     if sha is None:
         return state, None
-    recorded = read_save_shas(registry).get(save.upper()) or {}
+    try:
+        recorded = read_save_shas(registry).get(save.upper()) or {}
+    except SaveShasError as e:
+        # Fail closed (M-2160 F3): a registry that can't be read is a refusal that names the file,
+        # not an empty record that makes this clone `first` and wipes the others on the next write.
+        state["answer"] = "unreadable"
+        return state, (f"{save}: the clone-sha registry cannot be read ({e}). Nothing was "
+                       f"written and nothing is recorded; fix or remove that file (or point "
+                       f"{SAVE_SHAS_ENV} at another one) before running against a clone again")
     previous = recorded.get("sha256") if isinstance(recorded, dict) else None
     state["previous"] = previous
     if previous is None:
@@ -819,9 +933,18 @@ def _finish_save_sha(pilot, result):
         state["after"] = after
         if after != state.get("sha256"):
             result["save_sha256_after"] = after
-    write_save_sha(pending["registry"], pending["save"], after or state.get("sha256"),
-                   status=result.get("status"), job=result.get("job"),
-                   run_dir=str(getattr(pilot, "run_dir", "")))
+    try:
+        write_save_sha(pending["registry"], pending["save"], after or state.get("sha256"),
+                       status=result.get("status"), job=result.get("job"),
+                       run_dir=str(getattr(pilot, "run_dir", "")))
+    except SaveShasError as e:
+        # The run happened; the record could not be written. Say so on the receipt and in the log
+        # (the next run's guard reads the same file and refuses, naming it — M-2160 F3).
+        state["recorded"] = False
+        state["record_error"] = str(e)
+        result["save_sha_error"] = str(e)
+        print(f"[pilot] the clone-sha registry was not written: {e}", flush=True)
+        return
     state["recorded"] = True
 
 
@@ -1211,10 +1334,15 @@ def clone_save(pilot, src=BASELINE_SAVE, dst=None, folder=None, dry_run=False, p
     # A fresh clone is the first sha guard record for it (JR 2026-11-19, M-2113 decision 7): the
     # first run against it compares with what this copy actually wrote, not with an empty slot.
     sha = sha256_file(dst_path)
+    out = {**out, "copied": True, "pruned": pruned, "prune": prune_detail, "save_sha256": sha}
     if sha:
-        write_save_sha(save_shas_path(getattr(pilot, "run_dir", None)), dst, sha, status="ok",
-                       job="clone-save", run_dir=str(getattr(pilot, "run_dir", "")))
-    return {**out, "copied": True, "pruned": pruned, "prune": prune_detail, "save_sha256": sha}
+        try:
+            write_save_sha(save_shas_path(getattr(pilot, "run_dir", None)), dst, sha, status="ok",
+                           job="clone-save", run_dir=str(getattr(pilot, "run_dir", "")))
+        except SaveShasError as e:      # the copy is made; the record is not, and the guard says why
+            out["save_sha_error"] = str(e)
+            print(f"[pilot] the clone-sha registry was not written: {e}", flush=True)
+    return out
 
 
 # ------------------------------------------------------------------------------- launch

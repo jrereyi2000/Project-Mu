@@ -997,17 +997,25 @@ def _step_verb(args, run_dir, catalog, out):
         out(json.dumps(refusal, indent=1, default=str))
         return 1
     if args.job == "step-start":
-        result = step_advance.start_step_session(
-            args.mode, args.save, run_dir, target=args.to, pack=args.pack,
-            managed=args.managed, boundary=args.boundary, hold_seconds=args.hold_seconds,
-            ready_token=args.ready_token, franchise=args.franchise, catalog=catalog,
-            watcher=watcher, dry_run=args.dry_run, **kwargs)
+        try:
+            result = step_advance.start_step_session(
+                args.mode, args.save, run_dir, target=args.to, pack=args.pack,
+                managed=args.managed, boundary=args.boundary, hold_seconds=args.hold_seconds,
+                ready_token=args.ready_token, franchise=args.franchise, catalog=catalog,
+                watcher=watcher, dry_run=args.dry_run, **kwargs)
+        except BaseException:
+            _finish_sha(args, {"status": "crashed", "job": args.job, "run_dir": str(run_dir)})
+            raise
     else:
-        result = step_advance.execute_step(
-            run_dir, args.action, target=args.target, key=args.key, hold=args.hold,
-            seconds=args.seconds, until_change=args.until_change, allow_space=args.allow_space,
-            on_words=args.on_words, max_steps=args.max_steps, kind=args.kind,
-            catalog=catalog, watcher=watcher, **kwargs)
+        try:
+            result = step_advance.execute_step(
+                run_dir, args.action, target=args.target, key=args.key, hold=args.hold,
+                seconds=args.seconds, until_change=args.until_change, allow_space=args.allow_space,
+                on_words=args.on_words, max_steps=args.max_steps, kind=args.kind,
+                catalog=catalog, watcher=watcher, **kwargs)
+        except BaseException:
+            _finish_sha(args, {"status": "crashed", "job": args.job, "run_dir": str(run_dir)})
+            raise
     if args.dry_run:
         _persist_dry_fake(run_dir, kwargs.get("driver"))
     _finish_sha(args, result)
@@ -1079,19 +1087,27 @@ def _step_job(args, run_dir, catalog, out):
         out(json.dumps(refusal, indent=1, default=str))
         return 1
     if runner.state is None:
-        result = step_advance.start_step_session(
-            args.job, args.save, run_dir, target=getattr(args, "to", None),
-            pack=getattr(args, "pack", None), managed=bool(getattr(args, "managed", False)),
-            boundary=args.boundary, hold_seconds=getattr(args, "hold_seconds", None),
-            ready_token=getattr(args, "ready_token", None),
-            franchise=getattr(args, "franchise", None), catalog=catalog, watcher=watcher,
-            dry_run=args.dry_run, **kwargs)
+        try:
+            result = step_advance.start_step_session(
+                args.job, args.save, run_dir, target=getattr(args, "to", None),
+                pack=getattr(args, "pack", None), managed=bool(getattr(args, "managed", False)),
+                boundary=args.boundary, hold_seconds=getattr(args, "hold_seconds", None),
+                ready_token=getattr(args, "ready_token", None),
+                franchise=getattr(args, "franchise", None), catalog=catalog, watcher=watcher,
+                dry_run=args.dry_run, **kwargs)
+        except BaseException:
+            _finish_sha(args, {"status": "crashed", "job": args.job, "run_dir": str(run_dir)})
+            raise
     elif runner.state.get("status") == "done":
         result = {"status": "done", "why": "the session already finished (result.json); "
                                            "start a new step-start for a new run",
                   "session_dir": str(run_dir), "mode": runner.state.get("mode")}
     else:
-        result = runner.step_once()
+        try:
+            result = runner.step_once()
+        except BaseException:
+            _finish_sha(args, {"status": "crashed", "job": args.job, "run_dir": str(run_dir)})
+            raise
     if args.dry_run:
         _persist_dry_fake(run_dir, kwargs.get("driver"))
     _finish_sha(args, result)

@@ -802,6 +802,17 @@ def save_cohort(
         raise FacescanError(f"save_writer failed (exit {proc.returncode}): {tail}")
     summary["applied"] = True
     summary["writer_output"] = (proc.stdout or "").strip()[-2000:]
+    # The written file is a CAREER-TUNE-* clone, so the pilot's sha guard follows it (JR D36,
+    # M-2160 F1): the next pilot job on it reads `unchanged` instead of refusing this write. A
+    # registry that cannot be read is reported, never a reason to fail a write that happened.
+    try:
+        from tools.madden_pilot import jobs as pilot_jobs
+        sha = pilot_jobs.record_save_sha(out_name, out_path, status="ok", job="facescan-save")
+    except Exception as e:          # noqa: BLE001 - the save is written; the record is not
+        summary["save_sha_error"] = str(e)
+    else:
+        if sha:
+            summary["save_sha256"] = sha
     return summary
 
 

@@ -3189,6 +3189,33 @@ def replace_save(src, dest):
     os.replace(tmp, dest)
 
 
+def record_clone_sha(save_path, report=None, *, job="league-office"):
+    """Re-record a CAREER-TUNE-* clone's sha after this run's verified write (JR D36, M-2160 F1).
+
+    The clone's own sha256 is the pilot's guard (MADDEN_PILOT.md §5.9): a pilot job refuses a clone
+    another writer changed. The league office IS Mu's own writer, so once the replacement has been
+    read back and its sha256 checked it records what it left, and the next `advance` reads
+    `unchanged` instead of being refused. Only the clone class is recorded — the managed
+    `CAREER-MU*` saves are driven in place and are not guarded. A registry that cannot be read
+    (M-2160 F3) is reported on the report and in the log and never fails a write that already
+    happened: the next pilot run then refuses, naming the file."""
+    name = os.path.basename(str(save_path))
+    if not name.upper().startswith("CAREER-TUNE-"):
+        return None
+    try:
+        from tools.madden_pilot import jobs as pilot_jobs
+        sha = pilot_jobs.record_save_sha(name, save_path, status="ok", job=job)
+    except Exception as e:          # noqa: BLE001 - the save is written; the record is not
+        log.warning("the clone-sha registry was not updated for %s: %s", name, e)
+        if report is not None:
+            report["save_sha_error"] = str(e)
+        return None
+    if report is not None and sha:
+        report["save_sha256"] = sha
+        report["save_sha_job"] = job
+    return sha
+
+
 # --------------------------------------------------- the operation record ----
 def plan_record(plan):
     """What record_written needs, as JSON (stored with the operation so --recover can finish the run)."""
@@ -3483,6 +3510,7 @@ def run(cur, snapshot, save_path, stage="auto", dry_run=False, confirm_franchise
         op.update(phase="REPLACED", output_sha256=output_sha)
         _store_operation(cur, run_id, op, plan["summary"])
         conn.commit()
+        record_clone_sha(save_path, report)     # a TUNE clone's guard follows this write (D36)
         acknowledged = _acknowledge(cur, deps, op, save_path, output_sha)
         record_written(cur, plan, run_id, deps)
         op.update(phase="ACKNOWLEDGED", acknowledged_events=acknowledged)
@@ -3543,6 +3571,7 @@ def recover(cur, run_id, save_path=None, deps=None, out=print):
     replaced_sha = op.get("output_sha256") or op.get("candidate_sha256")
     if replaced_sha and current == replaced_sha:
         acknowledged = _acknowledge(cur, deps, op, path, current)
+        record_clone_sha(path, job="league-office-recover")   # the replacement this run finished (D36)
         record_plan = plan_from_record(op["record"], row["edits"])
         record_written(cur, record_plan, run_id, deps)
         op.update(phase="ACKNOWLEDGED", output_sha256=current, acknowledged_events=acknowledged, recovered=True)

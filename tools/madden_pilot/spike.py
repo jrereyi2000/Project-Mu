@@ -1113,6 +1113,14 @@ def _bare_result(*, ok: bool, refused: str | None = None, **extra) -> dict:
     return data
 
 
+class _ShaShim:
+    """What `jobs`' clone-sha guard needs from a run: its run dir and whether it is a dry run."""
+
+    def __init__(self, run_dir, dry_run):
+        self.run_dir = str(run_dir)
+        self.dry_run = bool(dry_run)
+
+
 def start(brief: Brief, pilot, state_path, *, dry_run=False, watcher=None, saves_folder=None,
           describe_fn=None, clock=time.monotonic, launch=None, wait_window=None, wait_menu=None,
           load=None, goto=None):
@@ -1135,6 +1143,17 @@ def start(brief: Brief, pilot, state_path, *, dry_run=False, watcher=None, saves
         folder = Path(saves_folder) if saves_folder else jobs.saves_dir()
         if not (folder / brief.save).is_file():
             return None, _bare_result(ok=False, refused=f"no save {brief.save} in {folder}")
+        # A spike loads the brief's CAREER-TUNE-* clone, so it passes the pilot's own sha guard
+        # (audit-c1 M-2160 F5): a clone another writer changed is refused with both hashes named,
+        # before the launch, the load or any key. The receipt carries the sha the spike started on.
+        shim = _ShaShim(state_path.parent, dry_run)
+        state, why = jobs.clone_sha_state(shim, brief.save, folder / brief.save)
+        if why:
+            return None, _bare_result(ok=False, save_sha=state, save_sha256=state.get("sha256"),
+                                      refused=f"{why} (a spike has no --allow-changed-save: "
+                                              f"clone-save a fresh one)")
+    else:
+        shim = None
 
     guard = SpikeGuard(brief, pilot, state_path, clock=clock, describe_fn=describe_fn)
     guard.reset()
@@ -1173,7 +1192,13 @@ def start(brief: Brief, pilot, state_path, *, dry_run=False, watcher=None, saves
     if not looked["ok"]:
         return guard, looked
     guard._save()
-    return guard, guard._result(ok=True)
+    result = guard._result(ok=True)
+    if shim is not None:
+        # The receipt carries the clone's sha and the record says what the spike left it at, so the
+        # next pilot job reads `unchanged` (§5.9) instead of refusing a run nothing accounted for.
+        result["job"] = "spike-start"
+        jobs._finish_save_sha(shim, result)
+    return guard, result
 
 
 def end(brief: Brief, guard: SpikeGuard, report_path, run_dir, *, quit_to_list=None,

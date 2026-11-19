@@ -339,7 +339,19 @@ def ingest(run, *, runner=None, python=None, environ=None, auto_init=True, saves
            "--no-articles", "--no-freeze"]
     if auto_init:
         cmd.append("--auto-init")
-    return _run_cmd(runner, cmd, f"ingest into {db_for(run)}", env=_ingest_env(environ))
+    result = _run_cmd(runner, cmd, f"ingest into {db_for(run)}", env=_ingest_env(environ))
+    # The clone's sha guard follows Mu's own write (JR 2026-11-19 D36, audit-c1 M-2160 F1): the
+    # league office replaces the clone with its verified decisions, so the next `advance` must read
+    # `unchanged` instead of being refused. The league office records its own replacement too; this
+    # records what the loop's step left (a no-op when the sha did not move), and it never lets a
+    # registry problem hide the step that already ran — the next advance refuses and names the file.
+    try:
+        from tools.madden_pilot import jobs as pilot_jobs
+        pilot_jobs.record_save_sha(save_for(run), save_path, status="ok", job="season-loop-ingest")
+    except Exception as e:      # noqa: BLE001 - the ingest succeeded; the guard record is reported
+        print(f"[season_loop] the clone-sha registry was not updated for {save_for(run)}: {e}",
+              flush=True)
+    return result
 
 
 def snapshot(run, out_path, *, runner=None, saves_dir=None):

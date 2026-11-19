@@ -4,9 +4,17 @@ A `CAREER-TUNE-*` clone's own sha256 is the guard: every job that names one reco
 receipt, and a run against a clone that no longer hashes to what the last run left is refused with
 both hashes named before it launches or presses a key — unless `--allow-changed-save`, whose use
 the receipt records. No PC, no database: the scripted fake Madden and a temporary saves folder.
+
+The second half is audit-c1 M-2160 (JR's D36 ruling): Mu's own writers — the league office, the
+season loop's ingest and `facescan_build save` — re-record the clone they wrote, a crash records
+`crashed` in a `finally`, a registry that cannot be read fails closed, one writer at a time holds
+the registry, and a spike passes the same guard.
 """
+import argparse
 import hashlib
 import json
+import threading
+import time
 
 import pytest
 
@@ -284,3 +292,341 @@ def test_the_changed_save_refusal_is_one_signature_with_a_guide_row():
     assert key == "refused-changed-save", (key, signature)
     rows = mf.parse_guide()
     assert "refused-changed-save" in rows, "the guide has no row for the new refusal"
+
+
+# ============================================== F1 · Mu's own writers re-record the clone
+# audit-c1 M-2160 F1, JR's D36: the league office, the season loop's ingest and `facescan_build
+# save` are Mu's sanctioned writers. After their verified write they re-record the clone, so the
+# next job reads `unchanged` and the guard keeps refusing only a FOREIGN change.
+
+def test_the_league_office_re_records_the_clone_it_replaced(tmp_path, notices, registry):
+    """The real `league_office.run` over a TUNE clone: its replacement becomes the guard's record."""
+    from pipeline import league_office as lo
+    from tests.test_league_office import FakeCursor, _release_deps, snapshot
+
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    clone = saves / "CAREER-TUNE-X"
+    clone.write_bytes(b"ORIGINAL SAVE")
+    jobs.write_save_sha(registry, "CAREER-TUNE-X", sha(clone), status="ok", job="advance",
+                        run_dir="/earlier")
+
+    deps = _release_deps()
+    cur = FakeCursor()
+    deps.snap, deps.cur = snapshot(), cur
+    deps.seen["save"] = str(clone)
+    out = []
+    lo.run(cur, snapshot(), str(clone), "auto", deps=deps, out=out.append,
+           confirm_franchise_closed=True)
+
+    assert clone.read_bytes() == b"WRITTEN COPY"                 # the league office wrote the clone
+    written = sha(clone)
+    receipt = json.loads(out[-1])
+    assert receipt["status"] == "WRITTEN" and receipt["save_sha256"] == written
+    assert receipt["save_sha_job"] == "league-office"
+    recorded = jobs.read_save_shas(registry)["CAREER-TUNE-X"]
+    assert recorded["sha256"] == written and recorded["job"] == "league-office"
+    state, why = jobs.clone_sha_state(make_pilot(tmp_path / "run", fake_madden()[0]),
+                                      "CAREER-TUNE-X", clone)
+    assert why is None and state["answer"] == "unchanged"
+
+
+def test_the_league_office_leaves_a_managed_save_unrecorded(tmp_path, notices, registry):
+    """`CAREER-MU*` is driven in place, not guarded (P7-00e): the league office records no sha."""
+    from pipeline import league_office as lo
+    from tests.test_league_office import FakeCursor, _release_deps, snapshot
+
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    managed = saves / "CAREER-MU2026"
+    managed.write_bytes(b"ORIGINAL SAVE")
+    deps = _release_deps()
+    cur = FakeCursor()
+    deps.snap, deps.cur = snapshot(), cur
+    out = []
+    lo.run(cur, snapshot(), str(managed), "auto", deps=deps, out=out.append,
+           confirm_franchise_closed=True)
+    assert managed.read_bytes() == b"WRITTEN COPY"
+    assert "save_sha256" not in json.loads(out[-1])
+    assert not registry.exists() or "CAREER-MU2026" not in jobs.read_save_shas(registry)
+
+
+def test_the_league_office_reports_a_registry_it_cannot_read(tmp_path, notices, registry):
+    """A write never fails because the registry is broken, and it never talks over that file (F3)."""
+    from pipeline import league_office as lo
+    from tests.test_league_office import FakeCursor, _release_deps, snapshot
+
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    clone = saves / "CAREER-TUNE-X"
+    clone.write_bytes(b"ORIGINAL SAVE")
+    corrupt = '{"CAREER-TUNE-OTHER": {"sha256": "' + "c" * 64 + '"}, "CAREER-TUNE-X": {"sha256": "ab'
+    registry.write_text(corrupt)
+    deps = _release_deps()
+    cur = FakeCursor()
+    deps.snap, deps.cur = snapshot(), cur
+    out = []
+    lo.run(cur, snapshot(), str(clone), "auto", deps=deps, out=out.append,
+           confirm_franchise_closed=True)
+    receipt = json.loads(out[-1])
+    assert receipt["status"] == "WRITTEN" and clone.read_bytes() == b"WRITTEN COPY"
+    assert str(registry) in receipt["save_sha_error"]
+    assert registry.read_text() == corrupt                      # never replaced by one entry
+
+
+def test_a_sanctioned_reseed_takes_the_next_advance_to_unchanged(tmp_path, notices, registry):
+    """audit-c1's acceptance test as written: advance → sanctioned replace → advance is ok/unchanged."""
+    saves, clone = saves_with_clone(tmp_path)
+    first = jobs.advance(make_pilot(tmp_path / "run-1", fake_madden(tiles=("TUNE-X",))[0]),
+                         save="CAREER-TUNE-X", watcher=lambda: False, folder=saves)
+    assert first["status"] == "ok" and first["save_sha"]["answer"] == "first"
+
+    clone.write_bytes(b"the league office's verified write")
+    assert jobs.record_save_sha("CAREER-TUNE-X", clone, status="ok",
+                                job="league-office") == sha(clone)
+
+    second = jobs.advance(make_pilot(tmp_path / "run-2", fake_madden(tiles=("TUNE-X",))[0]),
+                          save="CAREER-TUNE-X", watcher=lambda: False, folder=saves)
+    assert second["status"] == "ok", second
+    assert second["save_sha"]["answer"] == "unchanged"
+    assert second["save_sha"]["previous"] == sha(clone)
+
+
+def test_a_season_loop_runs_through_the_league_office_without_allow_changed_save(
+        tmp_path, notices, registry, monkeypatch):
+    """The loop's own step: advance → ingest (the sanctioned write) → advance, no escape flag."""
+    import types
+
+    from engines.tuning import season_loop as L
+
+    saves, clone = saves_with_clone(tmp_path)
+    jobs.write_save_sha(registry, "CAREER-TUNE-X", sha(clone), status="ok", job="clone-save")
+    answers, commands = [], []
+
+    def fake_advance(run, *, runner=None, python=None, run_dir=None):
+        state, why = jobs.clone_sha_state(_Shim(run_dir), "CAREER-TUNE-X", clone)
+        answers.append(state["answer"])
+        if why:                                   # what the pilot's guard would have returned
+            return {"status": "refused", "why": why}
+        clone.write_bytes(clone.read_bytes() + b"+one stop")       # the pilot's own write
+        phase = "WEEK" if len(answers) < 4 else "PRESEASON"
+        return {"status": "ok", "to": {"phase": phase, "week": len(answers)}}
+
+    def runner(cmd, **kw):
+        commands.append([str(c) for c in cmd])
+        if "pipeline.watch_save" in cmd:               # the ingest is the sanctioned write
+            clone.write_bytes(b"the league office's decisions")
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(L, "advance", fake_advance)
+    stops = L.walk_season("X", runner=runner, python="py", max_weeks=5,
+                          saves_dir=str(saves))
+    assert len(stops) == 4 and all(s["status"] == "ok" for s in stops)
+    assert answers == ["unchanged"] * 4, answers                  # every advance read unchanged
+    assert not any("--allow-changed-save" in " ".join(c) for c in commands)
+    recorded = jobs.read_save_shas(registry)["CAREER-TUNE-X"]
+    assert recorded["job"] == "season-loop-ingest"
+    # the record is the league office's write, not the last advance's (the season's last stop is
+    # ingested by the caller, exactly as the real loop leaves it)
+    assert recorded["sha256"] == hashlib.sha256(b"the league office's decisions").hexdigest()
+
+
+class _Shim:
+    """The little a guard needs from a caller: where its run dir is (no dry run)."""
+
+    def __init__(self, run_dir):
+        self.run_dir = str(run_dir) if run_dir is not None else None
+        self.dry_run = False
+
+
+def test_facescan_save_records_the_clone_it_wrote(tmp_path, notices, registry, monkeypatch):
+    """`facescan_build save` writes a TUNE clone of its own: it re-records it after its writer."""
+    from tests.test_facescan_build import _cohort, _player
+    from tools import facescan_build as fb
+
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    (saves / "CAREER-TUNE-X").write_bytes(b"source")
+    out_path = saves / "CAREER-TUNE-X-FACES"
+    cohort = _cohort(tmp_path, [_player(101, "Keith Abney", tmp_path / "101.png")])
+
+    def run(argv, **kw):
+        assert "--out" in argv
+        out_path.write_bytes(b"the written clone")
+        return type("P", (), {"returncode": 0, "stdout": "ok", "stderr": ""})()
+
+    monkeypatch.setattr(fb.subprocess, "run", run)
+    summary = fb.save_cohort(cohort, saves_dir=saves, save="CAREER-TUNE-X",
+                             out="CAREER-TUNE-X-FACES", edits_path=tmp_path / "edits.json",
+                             manifest_path=tmp_path / "manifest.json")
+    assert summary["applied"] is True and summary["save_sha256"] == sha(out_path)
+    assert jobs.read_save_shas(registry)["CAREER-TUNE-X-FACES"]["sha256"] == sha(out_path)
+
+
+# ============================================== F2 · a crash records what the run left
+def test_a_crash_records_crashed_so_the_next_run_is_unchanged(tmp_path, notices, registry):
+    """audit-c1 M-2160 F2: the wrapper's record happens on any exception, not only a PilotStop."""
+    saves, clone = saves_with_clone(tmp_path)
+
+    @jobs.job("toy-crash")
+    def crash_after_writing(pilot, progress=None):
+        clone.write_bytes(b"half a week")          # the in-job copy already happened
+        raise RuntimeError("the driver died")
+
+    pilot = make_pilot(tmp_path / "run-1", fake_madden()[0])
+    assert jobs.clone_sha_state(pilot, "CAREER-TUNE-X", clone)[1] is None   # it got past the guard
+    with pytest.raises(RuntimeError):
+        crash_after_writing(pilot)
+
+    recorded = json.loads(registry.read_text())["CAREER-TUNE-X"]
+    assert recorded["sha256"] == sha(clone) and recorded["status"] == "crashed"
+    assert not (tmp_path / "run-1" / "result.json").exists()      # a crash writes no receipt
+    state, why = jobs.clone_sha_state(make_pilot(tmp_path / "run-2", fake_madden()[0]),
+                                      "CAREER-TUNE-X", clone)
+    assert why is None and state["answer"] == "unchanged"
+
+
+def test_a_crashed_step_records_what_it_left(tmp_path, notices, registry, monkeypatch):
+    """The same rule on the stepped verbs, which are several CLI calls on one clone."""
+    from tools.madden_pilot import __main__ as cli
+    from tools.madden_pilot import step_advance
+
+    saves, clone = saves_with_clone(tmp_path)
+    monkeypatch.setenv("MADDEN_SAVES_DIR", str(saves))
+
+    def boom(*a, **kw):
+        clone.write_bytes(b"half a step")
+        raise RuntimeError("driver died mid-step")
+
+    monkeypatch.setattr(step_advance, "start_step_session", boom)
+    args = argparse.Namespace(
+        job="step-start", run_dir=None, save="CAREER-TUNE-X", dry_run=False, mode="advance",
+        to=None, pack=None, managed=False, boundary="action", hold_seconds=None,
+        ready_token=None, franchise=None, allow_changed_save=False)
+    with pytest.raises(RuntimeError):
+        cli._step_verb(args, tmp_path / "step", CAT, lambda *_: None)
+
+    recorded = json.loads(registry.read_text())["CAREER-TUNE-X"]
+    assert recorded["status"] == "crashed" and recorded["sha256"] == sha(clone)
+    state, why = jobs.clone_sha_state(_Shim(tmp_path / "step"), "CAREER-TUNE-X", clone)
+    assert why is None and state["answer"] == "unchanged"
+
+
+# ======================================== F3 · a registry that cannot be read fails closed
+def test_a_corrupt_registry_refuses_and_leaves_every_other_clone_alone(tmp_path, notices, registry):
+    """audit-c1 M-2160 F3: `{}` on a truncated file made every clone `first` and wiped the others."""
+    saves, clone = saves_with_clone(tmp_path)
+    corrupt = ('{"CAREER-TUNE-OTHER": {"sha256": "' + "c" * 64 + '", "status": "ok"}, '
+               '"CAREER-TUNE-X": {"sha256": "ab')
+    registry.write_text(corrupt)
+    fake, _ = fake_madden(tiles=("TUNE-X",))
+    out = jobs.advance(make_pilot(tmp_path / "run", fake), save="CAREER-TUNE-X",
+                       watcher=lambda: False, folder=saves)
+    assert out["status"] == "refused", out
+    assert str(registry) in out["why"] and "cannot be read" in out["why"]
+    assert fake.keys == [] and fake.looks == 0                 # nothing was pressed or looked at
+    assert out["save_sha"]["answer"] == "unreadable"
+    assert registry.read_text() == corrupt                     # byte for byte, every entry kept
+    with pytest.raises(jobs.SaveShasError):
+        jobs.write_save_sha(registry, "CAREER-TUNE-X", sha(clone))
+    assert registry.read_text() == corrupt                     # a write never replaces it
+
+
+@pytest.mark.parametrize("content", [
+    '{"CAREER-TUNE-X": "not an entry"}',                       # schema: the entry is not an object
+    '[]',                                                      # schema: not a registry object
+    '{"CAREER-TUNE-X": {"sha256": "not-a-digest"}}',           # schema: a broken sha256
+])
+def test_a_schema_invalid_registry_is_an_error_not_an_empty_one(tmp_path, notices, registry,
+                                                                content):
+    saves, clone = saves_with_clone(tmp_path)
+    registry.write_text(content)
+    state, why = jobs.clone_sha_state(_Shim(tmp_path / "run"), "CAREER-TUNE-X", clone)
+    assert why is not None and str(registry) in why
+    assert state["answer"] == "unreadable"
+    assert registry.read_text() == content
+
+
+def test_a_missing_registry_is_still_an_ordinary_first_run(tmp_path, notices, registry):
+    """Fail closed is about a file that exists and cannot be read, not about having no file yet."""
+    saves, clone = saves_with_clone(tmp_path)
+    state, why = jobs.clone_sha_state(_Shim(tmp_path / "run"), "CAREER-TUNE-X", clone)
+    assert why is None and state["answer"] == "first" and not registry.exists()
+
+
+# ============================================================= F4 · one writer at a time
+def test_two_writers_never_lose_each_other_s_entry(tmp_path, notices, registry, monkeypatch):
+    """audit-c1 M-2160 F4: read-modify-write under one lock, so an interleaved writer is kept."""
+    real = jobs.read_save_shas
+    calls = {"n": 0}
+    done = []
+
+    def slow_read(path):
+        calls["n"] += 1
+        mine = real(path)                       # writer A reads before B starts
+        if calls["n"] == 1:
+            def other():
+                jobs.write_save_sha(registry, "CAREER-TUNE-B", "b" * 64)
+                done.append("b")
+            thread = threading.Thread(target=other)
+            thread.start()
+            time.sleep(0.5)                     # B writes here unless A's lock makes it wait
+        return mine
+
+    monkeypatch.setattr(jobs, "read_save_shas", slow_read)
+    jobs.write_save_sha(registry, "CAREER-TUNE-A", "a" * 64)
+    for _ in range(50):
+        if done:
+            break
+        time.sleep(0.05)
+    assert done == ["b"]
+    keys = sorted(jobs.read_save_shas(registry))
+    assert keys == ["CAREER-TUNE-A", "CAREER-TUNE-B"], keys
+
+
+# ==================================================== F5 · a spike passes the same guard
+def test_spike_start_refuses_a_changed_clone_with_both_hashes(tmp_path, notices, registry):
+    from tools.madden_pilot import spike
+    from tests.test_madden_pilot_spike import FakePilot, brief_of
+
+    folder = tmp_path / "saves"
+    folder.mkdir()
+    clone = folder / "CAREER-TUNE-SPIKE"
+    clone.write_bytes(b"someone else wrote this")
+    registry.write_text(json.dumps({"CAREER-TUNE-SPIKE": {"sha256": "0" * 64, "status": "ok",
+                                                          "job": "advance"}}))
+    state = tmp_path / "root" / "state.json"
+    pilot = FakePilot(screen="FRANCHISE_LIST")
+    guard, result = spike.start(brief_of(tmp_path, save="CAREER-TUNE-SPIKE"), pilot, state,
+                                dry_run=False, watcher=lambda: False, saves_folder=folder)
+    assert guard is None and result["ok"] is False
+    assert "0" * 64 in result["refused"] and sha(clone) in result["refused"]
+    assert "clone-save a fresh one" in result["refused"]
+    assert result["save_sha256"] == sha(clone)
+    assert pilot.looks == 0 and not state.exists()
+
+
+def test_spike_start_records_an_unchanged_clone_and_the_receipt_carries_it(tmp_path, notices,
+                                                                         registry):
+    from tools.madden_pilot import spike
+    from tests.test_madden_pilot_spike import FakePilot, brief_of
+
+    folder = tmp_path / "saves"
+    folder.mkdir()
+    clone = folder / "CAREER-TUNE-SPIKE"
+    clone.write_bytes(b"save")
+    jobs.write_save_sha(registry, "CAREER-TUNE-SPIKE", sha(clone), status="ok", job="advance")
+    state = tmp_path / "root" / "state.json"
+    pilot = FakePilot(screen="FRANCHISE_LIST")
+
+    def load():
+        pilot.loaded_franchise = "TUNE-SPIKE"
+
+    guard, result = spike.start(brief_of(tmp_path, save="CAREER-TUNE-SPIKE"), pilot, state,
+                                dry_run=False, watcher=lambda: False, saves_folder=folder,
+                                launch=lambda: None, load=load, describe_fn=lambda png: None)
+    assert guard is not None and result["ok"] is True, result
+    assert result["save_sha256"] == sha(clone)
+    assert result["save_sha"]["answer"] == "unchanged"
+    recorded = jobs.read_save_shas(registry)["CAREER-TUNE-SPIKE"]
+    assert recorded["sha256"] == sha(clone) and recorded["job"] == "spike-start"
