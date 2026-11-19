@@ -262,3 +262,43 @@ Treat one crash as noise and relaunch; two in a row means investigate.
 `Mu Base NoStadium` (5). JR is looking for new builds of the roster mod and FranchiseMod1.3. Building our
 own roster mod would be a `legacy-replace` of `common/franchise/frantkdata/0/franchise-franchise-binary.ftc`
 (2.76 MB vanilla, the roster/salary values inside it). That needs the `.ftc` format first: a `/propose` item.
+
+## 7. A launch queued behind an unanswered EA dialog ("nothing happens")
+
+Not a run signature: no pilot run was involved, and no `Madden27.exe` ever starts. **Measured 2026-11-19**
+(`madden-launch-audit`, receipts in `data/pilot_runs/2026-11-19_1659_launch_audit/`: `EADesktop.bak`,
+`EALaunchHelper.log`, `route1_maddenapp.txt`, `route2_eadesktop.txt`, `03_madden_client.png`,
+`04_route2_client.png`). Symptom: JR clicks Play, then resets the game to base and repairs it, and still
+nothing opens, with no process and no error.
+
+**What the logs show.** From 15:20 that day, every launch through the long-running EADesktop instance
+(PID 61768, up since 18 Nov) raised EA's **`This game requires permissions`** dialog on the launch splash
+(`ui::ErrorDialogForward::show … title=[This game requires permissions], buttons=[2]` in `EADesktop.log`).
+Button 0 lets the launch proceed: dialog 1 at 15:20 got it and the game ran 498 s, as did a later launch that
+ran 775 s. Button 1 abandons it (dialog 3, 15:42:26, `isGameRunning: false`). **Dialog 4, at 15:42:34, was
+never answered.** Its `EALaunchHelper.exe` (PID 63088) sat on `EA Splash Screen` for more than 75 minutes,
+logging `RTP launch watchdog: Desktop is running` every 60 s. From then on:
+- every Play click (16:10, 16:15, 16:26) logged only `[GAME] Add game [Origin.OFR.50.0006150] with args []
+  to pending Launch Request`, queued behind the dead one;
+- every new `EALaunchHelper.exe` (15:44, 16:09, 16:12, 16:14, two of them elevated by `MaddenApp`) wrote no
+  log line and exited behind 63088;
+- EA's repair (`initiateRepair` 16:15, which rewrote `Madden27.exe`, `EAAntiCheat.GameServiceLauncher.*` and
+  `preloader_l.dll`) did not clear the queue. The Application event log has **no** Madden fault that day.
+
+`Reconcile system config failed.` appears on every launch, good ones included, so it is not the signal.
+The `has-auth:[false]` line is not the signal either (§3).
+
+**Fix.** Kill every EA process, `EADesktop.exe` included, and relaunch. On 2026-11-19 all of them had been
+killed by 16:59. After that, both routes went to the title screen with **no** permissions dialog:
+- `schtasks /run /tn MaddenApp`: window at +11 s, `Madden NFL 27` at +27 s, OCR `PRESS ANY BUTTON`;
+- the EA route (`origin2://game/launch/?offerIds=16425895`): `Madden NFL 27` at +26 s.
+
+**Neither route leaves an elevated game.** `MaddenApp`'s elevated `Madden27.exe` hands off to EA:
+EALaunchHelper → EADesktop → `EAAntiCheat.GameServiceLauncher.exe` (its console reads "Launching game
+now…") → the real `Madden27.exe`. That last process runs non-elevated (`look` reports `elevated: false`),
+so UIPI does not block the pilot's input. Neither the repair nor the reset to base was needed.
+
+**What the reading looks like:** an `EALaunchHelper.exe` with no `Madden27.exe`, the preflight's
+`ea-helper` row (§3 cause 5), plus a `requires permissions` dialog with no `buttonIndex` response after it in
+`EADesktop.log`. EA's logs that day show **no offline mode**: the FSM was `authenticated` and the launch
+telemetry `offline:false`.
