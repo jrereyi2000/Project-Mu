@@ -9,6 +9,7 @@ the eve of the 2026 season (2026-09-08). Pure apart from reading files: no datab
   OWNERS_DATA / owner_index()          the 32 owners {team: {table, team, name, start_season}}
   load_profiles(directory, teams=)     the profile docs, sorted by file name; `_`-prefixed files skipped
   validate_profile_file(doc, ...)      list of error messages ([] = valid); never raises on bad content
+  ensure_owners(cur, season)           seed the 32 team_owners rows from OWNERS_DATA (idempotent, Mu-only data)
   core_initial_values(doc)             {sliders, traits, evidence} for core.initialize(identity, 'real', ...)
   lifecycle_entries(docs)              reviewed owner manifest entries (role owner, birth key curated-owner:<TEAM>:2026)
   persona_for(doc, view=None)          render_persona-ready persona (coach_profiles.persona_for)
