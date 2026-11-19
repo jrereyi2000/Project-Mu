@@ -28,6 +28,12 @@ re-read against `main`: the gate and its 17 tests are unchanged and nothing offl
 shadow measurement needs a live/shadow season, which is why its row stays at the shadow-measurement caveat. No
 database, no PC; every changed row names the commit or test it rests on.
 
+**Brought current 2026-11-19 by `deepseek-v4.1-flash (builder-80)`** (P8-06a, board M-2127), against `main` at
+`9e3fa084`: **P8-06 / P8-06a / P8-06b** — all three decided, P8-06a implemented. The rows and the bullet below now
+record D3 (JR 2026-11-13: every decision / short-call site on `glm-5.3-flash` for allowance) and `9e3fa084`'s two
+last defaults (`engines/gm_llm.DEFAULT_MODEL`, `newsroom/config/social_desk.json`). No database, no PC; the offline
+suite (9296 passed, 69 skipped) is the only measurement in this pass.
+
 This is an **inventory, not an audit**. Auditing is postponed (JR has no Codex quota, board M-0642) and a
 DeepSeek-routed session never audits. Nothing here is a verdict on whether a thing is *right*.
 
@@ -556,9 +562,9 @@ and merged but not re-checked after later changes.
 | P8-04 | Close the dossier factual defects | IMPLEMENTED (closed at the source 2026-11-12) |
 | P8-04a | DeepSeek arm for the dossier pilot | IMPLEMENTED |
 | P8-05 | Paired pilot on the widened Go matrix | CANCELLED (JR, 2026-11-12 — the article-level track did run) |
-| P8-06 | Decide routing / provider / model per job | PARTIAL (article half decided; the per-job half is P8-06b) |
-| P8-06a | If a Go model wins: move the newsroom callers | NOT FOUND (conditional on P8-06b) |
-| P8-06b | Pick the model for the decision call sites | PARTIAL (plumbing built; decision deferred by JR) |
+| P8-06 | Decide routing / provider / model per job | DECIDED (articles 2026-11-12; every decision / short-call site 2026-11-13, D3) |
+| P8-06a | If a Go model wins: move the newsroom callers | IMPLEMENTED (`9e3fa084`, 2026-11-19) |
+| P8-06b | Pick the model for the decision call sites | DECIDED (D3, JR 2026-11-13 — GLM on allowance; the quality re-read is still owed) |
 | P8-07 | Sample-read a live week's slate | NOT FOUND |
 | P8-08 | Inbox page visual check | PASS (re-walk 2026-11-12) |
 | P8-09 | Presser page visual check | PASS (all 8 steps; no-comment / end pressed 2026-11-12) |
@@ -600,14 +606,16 @@ and merged but not re-checked after later changes.
   `madden_2036` Week 18 archive — six slots each, no failures, and JR's blind read ranked GLM-5.3-Flash 10,
   Gemini 9, Muse 9 (results in `MODEL_ROUTING_EVALUATION.md` §8.1). That measurement, not the dossier matrix, is
   what fed P8-06.
-- **P8-06 / P8-06a / P8-06b** — **P8-06 PARTIAL, P8-06a conditional, P8-06b PARTIAL.** The article half of P8-06 is
+- **P8-06 / P8-06a / P8-06b** — **all three DECIDED; P8-06a is implemented.** The article half of P8-06 is
   decided: `glm-5.3-flash` on OpenCode Go writes every article through `newsroom/model_default.DEFAULT_WRITER_MODEL`
-  (`ac8df19`), with `gemini-3.8-flash` kept only as a control and fallback; Agent Wire, season memories, press
-  conferences and the engines' short calls are **not** articles and stay where they are. P8-06a only applies if a
-  Go model wins P8-06b. P8-06b's plumbing is built and waiting (`docs/done/GLM_5_3_UNIFICATION_PLAN.md`: the `go`
-  provider, Agent Wire on a Go id, and `INBOX_MODEL` / `AGENT_MEMORY_MODEL` / `PRESS_MODEL` / `SOCIAL_MODEL`, none
-  flipped), with the short-text evidence in `GLM_UNIFICATION_MEASUREMENTS.md` — and **JR deferred the decision
-  (2026-11-12)**: improve the writing and prompting first, then re-read.
+  (`ac8df19`), with `gemini-3.8-flash` kept only as a control and fallback. The other half is **D3 (JR, 2026-11-13):
+  every decision / short-call site moved to `glm-5.3-flash` for allowance — "Let's move everything to GLM for now"**
+  (`docs/reference/OPEN_DECISIONS.md`), and `9e3fa084` (2026-11-19) closed the last two defaults
+  (`engines/gm_llm.DEFAULT_MODEL`, `newsroom/config/social_desk.json`'s `model`), so Agent Wire, season memories,
+  press conferences, the inbox voice and the GM short calls all reach Go with no provider env. Each site's env var
+  still wins and Gemini is the explicit fallback. The decision is an **allowance** one: the short-text evidence in
+  `GLM_UNIFICATION_MEASUREMENTS.md` is unchanged (Agent Wire trails on GLM 35–46, three sites unread), so the
+  per-archetype prompt pass and the blind re-read in its §9 are still owed.
 - **P8-07** — NOT FOUND.
 - **P8-08 / P8-09** — walked by `p8-08-walk` on 2026-11-12 (`ffacb880`, report §2.1/§3.1) against the disposable
   scratch franchise (`mu_scratch_p808`, `user_teams: ["CAR"]`, dropped after the walk). **P8-08 PASS**: 4 WAITING_JR
