@@ -207,10 +207,11 @@ def test_conflicting_receipts_at_one_scope_quarantine():
 
 
 def test_real_without_a_profile_is_pending_real_profile_missing():
+    """A draft file that somehow got a `real` receipt cannot sneak in: no profile, no person, in either scope."""
     spid = SR.staff_person_id(UID, 'coach:CAR:HC')
-    inv = inventory([staff_entry(spid)], receipt('staff:coach', 'real'))
-    got = person(inv, spid)
-    assert got['status'] == 'pending' and got['reason'] == 'real_profile_missing'
+    for scope in ('staff:coach', 'person:coach:' + spid):
+        got = person(inventory([staff_entry(spid)], receipt(scope, 'real')), spid)
+        assert got['status'] == 'pending' and got['reason'] == 'real_profile_missing'
 
 
 def test_generated_needs_its_creation_receipt():
@@ -251,6 +252,8 @@ def test_a_draft_coach_file_never_reaches_the_registry():
     draft = dict(docs[0], review=dict(docs[0]['review'], status='draft'))
     entries, unresolved = SR.coach_entries([draft], UID, lambda ref: dict(namespace='db-coach', external_id='1'))
     assert entries == [] and unresolved == []
+    receipts = SR.staff_receipts([draft], owner_docs(), UID)
+    assert not [r for r in receipts if r['scope'].startswith('person:coach:')]
 
 
 # ------------------------------------------------------------------------------------- ensure_owners ---
