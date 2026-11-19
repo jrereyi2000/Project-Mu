@@ -503,11 +503,13 @@ namespace MuHarness
             "  export-texture <asset> <out.png|out.dds|out.tga> [--project P]\n" +
             "  import-texture <project.fbproject> <asset> <in.png|in.dds|in.tga> [--raw]\n" +
             "  ebx-dump <asset> <out.json> [--project P]\n" +
+            "  ebx-diag <asset> [--project P] [--out diag.json]\n" +
             "  hud-away-probe <project.fbproject> <mu/research/afc-hud> <comma-separated-afc-ids> [--rebuild]\n" +
-            "  ebx-clone <project.fbproject> <source> <mu/research/destination>\n" +
+            "  hud-conference-route <project.fbproject> <mu/presentation/afc-hud> <comma-separated-afc-ids> [--rebuild] [--wrapper-shape-check]\n" +
+            "  ebx-clone <project.fbproject> <source> <mu/presentation/dest|mu/research/dest>\n" +
             "  ebx-rewire <project.fbproject> <asset> <from-asset> <to-asset> [--allow-none]\n" +
-            "  texture-clone <project.fbproject> <source-ebx> <mu/research/destination> [--res NAME] [--bundle B[,B]]\n" +
-            "  res-clone <project.fbproject> <source-ebx> <mu/research/destination> [--res NAME] [--bundle B[,B]] [--zero-meta] [--register-font]\n" +
+            "  texture-clone <project.fbproject> <source-ebx> <mu/presentation/dest|mu/research/dest> [--res NAME] [--bundle B[,B]]\n" +
+            "  res-clone <project.fbproject> <source-ebx> <mu/presentation/dest|mu/research/dest> [--res NAME] [--bundle B[,B]] [--zero-meta] [--register-font]\n" +
             "  ebx-set <project.fbproject> <asset> <field.path[0].x> <value>\n" +
             "  ebx-set-batch <project.fbproject> <ops.tsv>   (lines: asset<TAB>path<TAB>value; one boot, one save)\n" +
             "  duplicate-face <project.fbproject> <source-head-folder> <LastFirst_N>\n" +
@@ -525,7 +527,8 @@ namespace MuHarness
             {
                 var a = args[i];
                 if (a == "--raw" || a == "--rebuild" || a == "--legacy" || a == "--single-lod" ||
-                    a == "--register-font" || a == "--zero-meta" || a == "--allow-none") { flags.Add(a); continue; }
+                    a == "--register-font" || a == "--zero-meta" || a == "--allow-none" ||
+                    a == "--wrapper-shape-check") { flags.Add(a); continue; }
                 if (a.StartsWith("--") && a.Length > 2)
                 {
                     if (i + 1 >= args.Length) throw new HarnessException("missing value for " + a);
@@ -545,14 +548,16 @@ namespace MuHarness
                 case "export-texture": Need(pos, 2, "export-texture <asset> <out>"); return ExportTexture(pos[0], pos[1], Opt(opts, "project", null));
                 case "import-texture": Need(pos, 3, "import-texture <project> <asset> <in>"); return ImportTexture(pos[0], pos[1], pos[2], flags.Contains("--raw"));
                 case "ebx-dump": Need(pos, 2, "ebx-dump <asset> <out.json>"); return EbxDump(pos[0], pos[1], Opt(opts, "project", null));
+                case "ebx-diag": Need(pos, 1, "ebx-diag <asset> [--project P] [--out diag.json]"); return EbxDiag(pos[0], Opt(opts, "project", null), Opt(opts, "out", null));
                 case "hud-away-probe": Need(pos, 3, "hud-away-probe <project> <mu/research/afc-hud> <afc-ids>"); return HudAwayProbe(pos[0], pos[1], pos[2], flags.Contains("--rebuild"));
-                case "ebx-clone": Need(pos, 3, "ebx-clone <project> <source> <mu/research/destination>"); return EbxClone(pos[0], pos[1], pos[2]);
+                case "hud-conference-route": Need(pos, 3, "hud-conference-route <project> <mu/presentation/afc-hud> <afc-ids> [--rebuild] [--wrapper-shape-check]"); return HudConferenceRoute(pos[0], pos[1], pos[2], flags.Contains("--rebuild"), flags.Contains("--wrapper-shape-check"));
+                case "ebx-clone": Need(pos, 3, "ebx-clone <project> <source> <mu/presentation/dest|mu/research/dest>"); return EbxClone(pos[0], pos[1], pos[2]);
                 case "ebx-rewire": Need(pos, 4, "ebx-rewire <project> <asset> <from-asset> <to-asset>"); return EbxRewire(pos[0], pos[1], pos[2], pos[3], flags.Contains("--allow-none"));
                 case "texture-clone":
-                    Need(pos, 3, "texture-clone <project> <source-ebx> <mu/research/destination>");
+                    Need(pos, 3, "texture-clone <project> <source-ebx> <mu/presentation/dest|mu/research/dest>");
                     return CloneWithResource(pos[0], pos[1], pos[2], Opt(opts, "res", null), Opt(opts, "bundle", null), true, false, false);
                 case "res-clone":
-                    Need(pos, 3, "res-clone <project> <source-ebx> <mu/research/destination>");
+                    Need(pos, 3, "res-clone <project> <source-ebx> <mu/presentation/dest|mu/research/dest>");
                     return CloneWithResource(pos[0], pos[1], pos[2], Opt(opts, "res", null), Opt(opts, "bundle", null), false,
                         flags.Contains("--zero-meta"), flags.Contains("--register-font"));
                 case "ebx-set": Need(pos, 4, "ebx-set <project> <asset> <path> <value>"); return EbxSet(pos[0], pos[1], pos[2], pos[3]);
@@ -853,6 +858,41 @@ namespace MuHarness
                 .Set("color_field_count", d.ColorFields.Count);
         }
 
+        internal static bool IsAllowedOwnedPrefix(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            var parts = path.Split('/');
+            for (int i = 0; i < parts.Length; i++)
+                if (parts[i].Length == 0 || parts[i] == "." || parts[i] == "..") return false;
+            return path.StartsWith("mu/presentation/", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("mu/research/", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Wave-0 3487906 EBX writer diagnostic: probes EbxWriterRiff.GetClass(Guid), TypeLibrary,
+        /// SharedTypeDescriptors, every object type, and every BoxedValueRef on the target asset,
+        /// plus tests the runtime writer-unblock paths without mutating any project.
+        /// </summary>
+        static JObj EbxDiag(string asset, string projectPath, string outPath)
+        {
+            Boot.Start();
+            Boot.RequireInitfs();
+            OpenOptionalProject(projectPath);
+            var entry = Ebx(asset);
+            var ebx = Boot.Am.GetEbx(entry, false);
+            var report = EbxWriterUnblock.DiagnoseAsset(entry, ebx);
+            report.Set("ok", true);
+            if (!string.IsNullOrEmpty(projectPath)) report.Set("project", projectPath);
+            if (!string.IsNullOrEmpty(outPath))
+            {
+                var dir = Path.GetDirectoryName(Path.GetFullPath(outPath));
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllText(outPath, Json.Write(report, true), new UTF8Encoding(false));
+                report.Set("out", outPath);
+            }
+            return report;
+        }
+
         static void SdkSet(object obj, string name, object value)
         {
             var prop = obj.GetType().GetProperty(name);
@@ -1002,13 +1042,317 @@ namespace MuHarness
                 .Set("new_field_pin", unchecked((uint)afcFieldPin).ToString("x8")).Set("modified_assets", Boot.Am.GetModifiedCount());
         }
 
-        // Research-only EBX clone. External dependencies stay shared; RES/chunks are not copied.
+        /// <summary>
+        /// Generalized conference-routing graph for ScoreHudWrapper, replacing the 3468304-locked
+        /// hud-away-probe. Accepts destinations under mu/presentation/ or mu/research/, validates
+        /// build 3487906's native 25-component / 86-property-connection / 130-event wrapper topology
+        /// (SelectObjectEntityData, IntegerSwitchCaseEntityData, FieldInfoHash == 1337071999), and
+        /// preserves 0x0a000000u (ClientEvent|ClientProperty) node flags. With --wrapper-shape-check,
+        /// validates topology and writer readiness without modifying or saving the project.
+        /// </summary>
+        static JObj HudConferenceRoute(string projectPath, string variantName, string afcCsv, bool rebuild, bool shapeCheckOnly)
+        {
+            variantName = Norm(variantName);
+            if (!IsAllowedOwnedPrefix(variantName))
+                throw new HarnessException("AFC HUD must be an added blueprint under mu/presentation/ or mu/research/");
+            var afc = new HashSet<int>();
+            foreach (var rawId in afcCsv.Split(','))
+            {
+                int parsed;
+                if (!int.TryParse(rawId.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed))
+                    throw new HarnessException("invalid AFC presentation ID: " + rawId);
+                afc.Add(parsed);
+            }
+            if (afc.Count != 16 || afc.Any(x => x < 1 || x > 32))
+                throw new HarnessException("AFC conference routing requires 16 unique presentation IDs in 1..32");
+
+            Boot.Start();
+            Boot.RequireInitfs();
+            Frosty.Core.FrostyProject project = null;
+            if (!shapeCheckOnly || File.Exists(projectPath))
+                project = Projects.Open(projectPath);
+
+            var mhEntry = Ebx("UI/Screen/InGame/ScoreHud/EATheme/CustomHud/MaddenHero/ScoreHud_MH");
+            var mh = Boot.Am.GetEbx(mhEntry, false);
+            var mhIface = ((FrostySdk.Ebx.PointerRef)Boot.Member(mh.RootObject, "Interface")).Internal;
+            var mhPins = ((IList)Boot.Member(mhIface, "Fields")).Cast<object>().Select(f => (int)Boot.Member(f, "Id")).ToList();
+
+            var variantEntry = Boot.Am.GetEbxEntry(variantName);
+            EbxAsset variant = null;
+            bool variantPresent = variantEntry != null;
+            bool variantInterfaceMatch = false;
+            if (!shapeCheckOnly)
+            {
+                if (variantEntry == null) throw new HarnessException("no ebx asset named " + variantName);
+                if (!variantEntry.IsAdded || variantEntry.Type != "RimeWidgetBlueprint")
+                    throw new HarnessException("variant must be an added RimeWidgetBlueprint in this project");
+            }
+            if (variantEntry != null && variantEntry.Type == "RimeWidgetBlueprint")
+            {
+                variant = Boot.Am.GetEbx(variantEntry, false);
+                var variantIface = ((FrostySdk.Ebx.PointerRef)Boot.Member(variant.RootObject, "Interface")).Internal;
+                var variantPins = ((IList)Boot.Member(variantIface, "Fields")).Cast<object>().Select(f => (int)Boot.Member(f, "Id")).ToList();
+                variantInterfaceMatch = variantPins.SequenceEqual(mhPins);
+                if (!shapeCheckOnly && !variantInterfaceMatch)
+                    throw new HarnessException("variant must preserve the full standard HUD interface");
+            }
+
+            var entry = Ebx("UI/Screen/InGame/ScoreHud/ScoreHudWrapper");
+            if (rebuild && !shapeCheckOnly) Boot.Am.RevertAsset(entry);
+            var asset = Boot.Am.GetEbx(entry, false);
+            var root = asset.RootObject;
+            var widget = ((FrostySdk.Ebx.PointerRef)Boot.Member(root, "Object")).Internal;
+            var components = (IList)Boot.Member(widget, "Components");
+            var iface = ((FrostySdk.Ebx.PointerRef)Boot.Member(root, "Interface")).Internal;
+            var fields = (IList)Boot.Member(iface, "Fields");
+            var properties = (IList)Boot.Member(root, "PropertyConnections");
+            var events = (IList)Boot.Member(root, "EventConnections");
+
+            int nativeComponents = components.Count;
+            int nativeProperties = properties.Count;
+            int nativeEvents = events.Count;
+            if (nativeComponents != 25)
+                throw new HarnessException("unexpected native ScoreHudWrapper shape: expected 25 components, got " + nativeComponents);
+            if (nativeProperties != 86 || nativeEvents != 130)
+                throw new HarnessException("unexpected native ScoreHudWrapper connection counts: expected 86 properties / 130 events (build 3487906 baseline), got "
+                    + nativeProperties + " / " + nativeEvents);
+
+            int standardPin = Pin("ScoreHud_MaddenHero"), afcFieldPin = Pin("MuAfcHud");
+            object mainSelect = null;
+            int mainSelectIndex = -1;
+            var comp8 = ((FrostySdk.Ebx.PointerRef)components[8]).Internal;
+            if (comp8 != null && comp8.GetType().Name == "SelectObjectEntityData")
+            {
+                mainSelect = comp8;
+                mainSelectIndex = 8;
+            }
+            else
+            {
+                for (int i = 0; i < components.Count; i++)
+                {
+                    var c = ((FrostySdk.Ebx.PointerRef)components[i]).Internal;
+                    if (c == null || c.GetType().Name != "SelectObjectEntityData") continue;
+                    bool targeted = properties.Cast<object>().Any(p =>
+                        ReferenceEquals(((FrostySdk.Ebx.PointerRef)Boot.Member(p, "Target")).Internal, c) &&
+                        (int)Boot.Member(p, "TargetFieldId") == standardPin);
+                    if (targeted)
+                    {
+                        if (mainSelect != null) throw new HarnessException("multiple SelectObjectEntityData nodes bind ScoreHud_MaddenHero");
+                        mainSelect = c;
+                        mainSelectIndex = i;
+                    }
+                }
+            }
+            if (mainSelect == null || mainSelect.GetType().Name != "SelectObjectEntityData")
+                throw new HarnessException("unexpected wrapper component types: SelectObjectEntityData not found");
+
+            object switchTemplate = null;
+            int switchIndex = -1;
+            var comp13 = ((FrostySdk.Ebx.PointerRef)components[13]).Internal;
+            if (comp13 != null && comp13.GetType().Name == "IntegerSwitchCaseEntityData")
+            {
+                switchTemplate = comp13;
+                switchIndex = 13;
+            }
+            else
+            {
+                for (int i = 0; i < components.Count; i++)
+                {
+                    var c = ((FrostySdk.Ebx.PointerRef)components[i]).Internal;
+                    if (c == null || c.GetType().Name != "IntegerSwitchCaseEntityData") continue;
+                    bool hasDefault = events.Cast<object>().Any(e =>
+                        ReferenceEquals(((FrostySdk.Ebx.PointerRef)Boot.Member(e, "Source")).Internal, c) &&
+                        (int)Boot.Member(Boot.Member(e, "TargetEvent"), "Id") == Pin("Default"));
+                    if (hasDefault)
+                    {
+                        if (switchTemplate != null) throw new HarnessException("multiple IntegerSwitchCaseEntityData nodes emit Default event");
+                        switchTemplate = c;
+                        switchIndex = i;
+                    }
+                }
+            }
+            if (switchTemplate == null || switchTemplate.GetType().Name != "IntegerSwitchCaseEntityData")
+                throw new HarnessException("unexpected wrapper component types: IntegerSwitchCaseEntityData not found");
+
+            var converter = ((FrostySdk.Ebx.PointerRef)components[3]).Internal;
+            if (converter == null) throw new HarnessException("wrapper converter component[3] is null");
+
+            var nativeBindings = properties.Cast<object>().Where(p =>
+                ReferenceEquals(((FrostySdk.Ebx.PointerRef)Boot.Member(p, "Target")).Internal, mainSelect) &&
+                (int)Boot.Member(p, "TargetFieldId") == standardPin).ToList();
+            if (nativeBindings.Count != 1) throw new HarnessException("native standard binding is ambiguous");
+            var binding = nativeBindings[0];
+            int nativeFieldPin = (int)Boot.Member(binding, "SourceFieldId");
+            var fieldTemplates = fields.Cast<object>().Where(f => (int)Boot.Member(f, "Id") == nativeFieldPin).ToList();
+            if (fieldTemplates.Count != 1 || fields.Cast<object>().Any(f => (int)Boot.Member(f, "Id") == afcFieldPin))
+                throw new HarnessException("unexpected wrapper field layout or conference route already present");
+            var nativeField = fieldTemplates[0];
+
+            var defaultEvents = events.Cast<object>().Where(e =>
+                ReferenceEquals(((FrostySdk.Ebx.PointerRef)Boot.Member(e, "Source")).Internal, switchTemplate) &&
+                (int)Boot.Member(Boot.Member(e, "TargetEvent"), "Id") == Pin("Default")).ToList();
+            if (defaultEvents.Count != 1) throw new HarnessException("native switch default event is ambiguous");
+            int defaultCasePin = (int)Boot.Member(Boot.Member(defaultEvents[0], "SourceEvent"), "Id");
+
+            var mhWidget = ((FrostySdk.Ebx.PointerRef)Boot.Member(mh.RootObject, "Object")).Internal;
+            var mhComponents = (IList)Boot.Member(mhWidget, "Components");
+            object splitterTemplate = null;
+            object hashTemplate = null;
+            if (mhComponents.Count > 2)
+            {
+                var c2 = ((FrostySdk.Ebx.PointerRef)mhComponents[2]).Internal;
+                if (c2 != null && c2.GetType().GetProperty("FieldHashes") != null)
+                {
+                    var fh = (IList)Boot.Member(c2, "FieldHashes");
+                    if (fh != null && fh.Count > 0 && Convert.ToUInt32(Boot.Member(fh[0], "FieldInfoHash")) == 1337071999u)
+                    {
+                        splitterTemplate = c2;
+                        hashTemplate = fh[0];
+                    }
+                }
+            }
+            if (splitterTemplate == null)
+            {
+                for (int i = 0; i < mhComponents.Count; i++)
+                {
+                    var c = ((FrostySdk.Ebx.PointerRef)mhComponents[i]).Internal;
+                    if (c == null || c.GetType().GetProperty("FieldHashes") == null) continue;
+                    var fh = (IList)Boot.Member(c, "FieldHashes");
+                    if (fh == null || fh.Count == 0) continue;
+                    if (Convert.ToUInt32(Boot.Member(fh[0], "FieldInfoHash")) == 1337071999u)
+                    {
+                        splitterTemplate = c;
+                        hashTemplate = fh[0];
+                        break;
+                    }
+                }
+            }
+            if (splitterTemplate == null || hashTemplate == null || Convert.ToUInt32(Boot.Member(hashTemplate, "FieldInfoHash")) != 1337071999u)
+                throw new HarnessException("TeamId field metadata changed (expected FieldInfoHash == 1337071999)");
+
+            var shapeDoc = new JObj()
+                .Set("native_components", nativeComponents)
+                .Set("native_property_connections", nativeProperties)
+                .Set("native_event_connections", nativeEvents)
+                .Set("select_index", mainSelectIndex)
+                .Set("select_type", mainSelect.GetType().Name)
+                .Set("converter_index", 3)
+                .Set("converter_type", converter.GetType().Name)
+                .Set("switch_index", switchIndex)
+                .Set("switch_type", switchTemplate.GetType().Name)
+                .Set("field_info_hash", 1337071999u)
+                .Set("matches_3487906_baseline", nativeComponents == 25 && nativeProperties == 86 && nativeEvents == 130);
+
+            if (shapeCheckOnly)
+            {
+                string probeMode, probeErr;
+                bool writable = EbxWriterUnblock.TryEnsureWritable(entry, asset, out probeMode, out probeErr);
+                return new JObj().Set("ok", true)
+                    .Set("game_build", Boot.Fs.Head)
+                    .Set("project", projectPath)
+                    .Set("wrapper", entry.Name)
+                    .Set("afc_variant", variantName)
+                    .Set("afc_ids", afc.OrderBy(x => x).ToArray())
+                    .Set("shape_check_only", true)
+                    .Set("shape_ok", true)
+                    .Set("wrapper_shape", shapeDoc)
+                    .Set("variant_present", variantPresent)
+                    .Set("variant_interface_match", variantInterfaceMatch)
+                    .Set("node_client_flags", "ClientEvent|ClientProperty")
+                    .Set("node_client_flags_hex", "0x0a000000")
+                    .Set("writer_writable", writable)
+                    .Set("writer_mode", probeMode)
+                    .Set("writer_error", probeErr);
+            }
+
+            // FrostyBlueprintEditor EntityNode uses a GUID-derived identity mask plus realm port flags.
+            // Zero flags disable the new nodes' client event/property participation (v0.5 live failure).
+            var usedMasks = new HashSet<uint>(asset.Objects.Where(o => o.GetType().GetProperty("Flags") != null)
+                .Select(o => Convert.ToUInt32(Boot.Member(o, "Flags")) & 0x01ffffffu));
+            Func<object, object> addNode = template => {
+                var node = Activator.CreateInstance(template.GetType());
+                Guid guid; uint mask;
+                do {
+                    guid = Guid.NewGuid(); var bytes = guid.ToByteArray();
+                    mask = (uint)(bytes[0] | (bytes[1] << 8) | (bytes[2] << 16));
+                } while (mask == 0 || !usedMasks.Add(mask));
+                node.GetType().GetMethod("SetInstanceGuid").Invoke(node, new object[] { new FrostySdk.Ebx.AssetClassGuid(guid, -1) });
+                SdkSet(node, "Flags", mask | 0x0a000000u); // ClientEvent (bit25) + ClientProperty (bit27).
+                asset.AddObject(node, false); components.Add(new FrostySdk.Ebx.PointerRef(node)); return node;
+            };
+            var select = addNode(mainSelect);
+            SdkSet(select, "DynamicInputDataTypeInfoRef", Boot.Member(mainSelect, "DynamicInputDataTypeInfoRef"));
+            SdkSet(select, "Realm", Boot.Member(mainSelect, "Realm"));
+            var inputs = (IList)Boot.Member(select, "Inputs");
+            inputs.Add(new FrostySdk.Ebx.CString("Default")); inputs.Add(new FrostySdk.Ebx.CString("Afc"));
+            var splitter = addNode(splitterTemplate);
+            SdkSet(splitter, "DataType", Boot.Member(splitterTemplate, "DataType"));
+            SdkSet(splitter, "Realm", Boot.Member(splitterTemplate, "Realm"));
+            SdkSet(splitter, "RefreshOnPropertyChanged", true); SdkSet(splitter, "RefreshOnInit", true);
+            ((IList)Boot.Member(splitter, "FieldHashes")).Add(SdkCopy(hashTemplate));
+            var sw = addNode(switchTemplate);
+            SdkSet(sw, "Realm", Boot.Member(switchTemplate, "Realm"));
+            SdkSet(sw, "TriggerOnStart", true); SdkSet(sw, "TriggerOnPropertyChange", true);
+            var cases = (IList)Boot.Member(sw, "Cases");
+            for (int i = 0; i <= 32; i++) cases.Add(i);
+            var afcField = SdkCopy(nativeField);
+            var nativeBox = (FrostySdk.Ebx.BoxedValueRef)Boot.Member(nativeField, "BoxedValue");
+            var variantPointer = new FrostySdk.Ebx.PointerRef(new EbxImportReference { FileGuid = variant.FileGuid, ClassGuid = variant.RootInstanceGuid });
+            SdkSet(afcField, "Id", afcFieldPin);
+            SdkSet(afcField, "BoxedValue", new FrostySdk.Ebx.BoxedValueRef(variantPointer, nativeBox.Type, nativeBox.ArrayType, nativeBox.Category, nativeBox.OriginalTypeRef));
+            fields.Add(afcField);
+            Action<object, int, object, int> property = (source, sourcePin, target, targetPin) => {
+                var p = SdkCopy(binding);
+                SdkSet(p, "Source", new FrostySdk.Ebx.PointerRef(source)); SdkSet(p, "Target", new FrostySdk.Ebx.PointerRef(target));
+                SdkSet(p, "SourceFieldId", sourcePin); SdkSet(p, "TargetFieldId", targetPin); properties.Add(p);
+            };
+            property(iface, nativeFieldPin, select, Pin("Default"));
+            property(iface, afcFieldPin, select, Pin("Afc"));
+            property(converter, unchecked((int)0x6eb96186), splitter, unchecked((int)0x7c7f80f5));
+            property(splitter, unchecked((int)0xbff30255), sw, unchecked((int)0x62da2189));
+            SdkSet(binding, "Source", new FrostySdk.Ebx.PointerRef(select)); SdkSet(binding, "SourceFieldId", Pin("Out"));
+            for (int i = 0; i < properties.Count; i++)
+                if (ReferenceEquals(properties[i], binding) || (int)Boot.Member(properties[i], "TargetFieldId") == standardPin &&
+                    ReferenceEquals(((FrostySdk.Ebx.PointerRef)Boot.Member(properties[i], "Target")).Internal, mainSelect)) { properties[i] = binding; break; }
+            Action<int, string> connectEvent = (casePin, choice) => {
+                var e = SdkCopy(defaultEvents[0]);
+                var sourceSpec = SdkCopy(Boot.Member(e, "SourceEvent")); var targetSpec = SdkCopy(Boot.Member(e, "TargetEvent"));
+                SdkSet(sourceSpec, "Id", casePin); SdkSet(targetSpec, "Id", Pin(choice));
+                SdkSet(e, "SourceEvent", sourceSpec); SdkSet(e, "TargetEvent", targetSpec);
+                SdkSet(e, "Source", new FrostySdk.Ebx.PointerRef(sw)); SdkSet(e, "Target", new FrostySdk.Ebx.PointerRef(select)); events.Add(e);
+            };
+            connectEvent(defaultCasePin, "Default");
+            for (int i = 0; i <= 32; i++) connectEvent(Pin("Case " + i.ToString(CultureInfo.InvariantCulture)), afc.Contains(i) ? "Afc" : "Default");
+            asset.Update();
+            string writerMode;
+            EbxWriterUnblock.EnsureWritableBeforeSave(entry, asset, out writerMode);
+            Boot.Am.ModifyEbx(entry.Name, asset);
+            Projects.Save(project, projectPath);
+            return new JObj().Set("ok", true)
+                .Set("game_build", Boot.Fs.Head)
+                .Set("project", projectPath)
+                .Set("wrapper", entry.Name)
+                .Set("afc_variant", variantEntry.Name)
+                .Set("afc_ids", afc.OrderBy(x => x).ToArray())
+                .Set("shape_check_only", false)
+                .Set("wrapper_shape", shapeDoc)
+                .Set("node_client_flags", "ClientEvent|ClientProperty")
+                .Set("node_client_flags_hex", "0x0a000000")
+                .Set("wrapper_rebuilt", rebuild)
+                .Set("components", components.Count)
+                .Set("property_connections", properties.Count)
+                .Set("event_connections", events.Count)
+                .Set("new_field_pin", unchecked((uint)afcFieldPin).ToString("x8"))
+                .Set("writer_mode", writerMode)
+                .Set("modified_assets", Boot.Am.GetModifiedCount());
+        }
+
+        // Owned/research EBX clone. External dependencies stay shared; RES/chunks are not copied.
         static JObj EbxClone(string projectPath, string source, string destination)
         {
             destination = Norm(destination);
-            if (!destination.StartsWith("mu/research/", StringComparison.OrdinalIgnoreCase) ||
-                destination.Split('/').Any(p => p == "." || p == ".." || p.Length == 0))
-                throw new HarnessException("clone destination must be a new asset under mu/research/");
+            if (!IsAllowedOwnedPrefix(destination))
+                throw new HarnessException("clone destination must be a new asset under mu/presentation/ or mu/research/");
             Boot.Start();
             Boot.RequireInitfs();
             var project = Projects.Open(projectPath);
@@ -1016,15 +1360,26 @@ namespace MuHarness
             var entry = Ebx(source);
             var original = Boot.Am.GetEbx(entry, false);
             var oldFileGuid = original.FileGuid;
-            // Use the SDK's project serializer to preserve internal reference topology.
-            EbxAsset clone;
-            using (var buffer = new MemoryStream())
+            var bundles = entry.Bundles.Concat(entry.AddedBundles).Except(entry.RemBundles).Distinct().ToArray();
+            if (bundles.Length == 0) throw new HarnessException("source has no bundle membership; clone refused");
+
+            string writerMode;
+            string blockErr;
+            byte[] serialized = EbxWriterUnblock.SerializeForProject(original, out writerMode, out blockErr);
+            if (serialized == null)
             {
-                using (var writer = EbxBaseWriter.CreateProjectWriter(buffer, EbxWriteFlags.IncludeTransient, true))
-                    writer.WriteAsset(original);
-                buffer.Position = 0;
-                bool riff = buffer.Length >= 4 && Encoding.ASCII.GetString(buffer.GetBuffer(), 0, 4) == "RIFF";
-                Console.Error.WriteLine("harness: clone project serialization bytes=" + buffer.Length + " riff=" + riff);
+                // Fallback: raw RIFF EBX byte-level clone (patches FileGuid, exported ClassGuids in EFIX,
+                // and in-place Name in EBXD) verified by immediate EbxReader read-back.
+                var rawResult = TryRawRiffClone(project, projectPath, entry, original, destination, bundles, blockErr);
+                if (rawResult != null) return rawResult;
+                throw new HarnessException(blockErr);
+            }
+
+            EbxAsset clone;
+            using (var buffer = new MemoryStream(serialized, false))
+            {
+                bool riff = serialized.Length >= 4 && Encoding.ASCII.GetString(serialized, 0, 4) == "RIFF";
+                Console.Error.WriteLine("harness: clone project serialization bytes=" + serialized.Length + " riff=" + riff + " mode=" + writerMode);
                 using (var reader = EbxReader.CreateProjectReader(buffer, Boot.Fs, true, riff))
                     clone = reader.ReadAsset<EbxAsset>();
             }
@@ -1049,8 +1404,6 @@ namespace MuHarness
             object oldName, newName; Type nameType;
             EbxPath.Set(clone.RootObject, "Name", destination, out oldName, out newName, out nameType);
             clone.Update();
-            var bundles = entry.Bundles.Concat(entry.AddedBundles).Except(entry.RemBundles).Distinct().ToArray();
-            if (bundles.Length == 0) throw new HarnessException("source has no bundle membership; clone refused");
             var added = Boot.Am.AddEbx(destination, clone, bundles);
             Projects.Save(project, projectPath);
             return new JObj().Set("ok", true).Set("project", projectPath).Set("source", entry.Name)
@@ -1058,7 +1411,54 @@ namespace MuHarness
                 .Set("file_guid", clone.FileGuid.ToString()).Set("root_guid", clone.RootInstanceGuid.ToString())
                 .Set("object_count", clone.Objects.Count()).Set("exported_identity_map", identities)
                 .Set("bundle_ids", bundles).Set("external_dependencies_shared", clone.Dependencies.Select(g => g.ToString()).ToArray())
-                .Set("is_added", added.IsAdded).Set("modified_assets", Boot.Am.GetModifiedCount());
+                .Set("is_added", added.IsAdded).Set("writer_mode", writerMode)
+                .Set("modified_assets", Boot.Am.GetModifiedCount());
+        }
+
+        static JObj TryRawRiffClone(Frosty.Core.FrostyProject project, string projectPath, EbxAssetEntry entry,
+            EbxAsset original, string destination, int[] bundles, string writerBlockError)
+        {
+            byte[] raw = RawRiffEbx.ReadRawEbxBytes(entry);
+            if (!RawRiffEbx.IsRiffEbx(raw)) return null;
+            if (original.Dependencies.Contains(original.FileGuid))
+                throw new HarnessException("self-file external references require explicit remapping; clone refused");
+
+            var newFileGuid = Guid.NewGuid();
+            var exportedMap = new Dictionary<Guid, Guid>();
+            var identities = new List<object>();
+            foreach (var obj in original.Objects)
+            {
+                var get = obj.GetType().GetMethod("GetInstanceGuid", Type.EmptyTypes);
+                if (get == null) continue;
+                var old = (FrostySdk.Ebx.AssetClassGuid)get.Invoke(obj, null);
+                if (!old.IsExported) continue;
+                var nextGuid = Guid.NewGuid();
+                exportedMap[old.ExportedGuid] = nextGuid;
+                identities.Add(new JObj().Set("old", old.ExportedGuid.ToString()).Set("new", nextGuid.ToString()));
+            }
+
+            string reason;
+            byte[] patched = RawRiffEbx.PatchCloneIdentity(raw, original, newFileGuid, exportedMap, entry.Name, destination, out reason);
+            if (patched == null)
+                throw new HarnessException(writerBlockError + " | raw RIFF clone fallback unavailable: " + reason);
+
+            EbxAsset readback = RawRiffEbx.ReadBackRiff(patched);
+            if (readback == null || !readback.IsValid || readback.Objects.Count() != original.Objects.Count() ||
+                readback.FileGuid != newFileGuid)
+                throw new HarnessException(writerBlockError + " | raw RIFF clone failed read-back verification");
+
+            var added = Boot.Am.AddEbx(destination, readback, bundles);
+            string storeNote;
+            if (!RawRiffEbx.StoreRawModifiedEbx(added, patched, readback, out storeNote))
+                throw new HarnessException(writerBlockError + " | raw RIFF clone could not store raw bytes: " + storeNote);
+            Projects.Save(project, projectPath);
+            return new JObj().Set("ok", true).Set("project", projectPath).Set("source", entry.Name)
+                .Set("destination", added.Name).Set("source_file_guid", original.FileGuid.ToString())
+                .Set("file_guid", readback.FileGuid.ToString()).Set("root_guid", readback.RootInstanceGuid.ToString())
+                .Set("object_count", readback.Objects.Count()).Set("exported_identity_map", identities)
+                .Set("bundle_ids", bundles).Set("external_dependencies_shared", readback.Dependencies.Select(g => g.ToString()).ToArray())
+                .Set("is_added", added.IsAdded).Set("writer_mode", "raw_riff_patch")
+                .Set("modified_assets", Boot.Am.GetModifiedCount());
         }
 
         /// <summary>
@@ -1068,6 +1468,8 @@ namespace MuHarness
         /// inside a boxed interface field is not reachable with the ebx-set dotted path.
         /// Only references whose ClassGuid is the from-asset's root are rewritten; a pointer to one of
         /// its internal objects is counted as skipped (it needs an object-level map).
+        /// Falls back to fixed-size 32-byte EFIX import-table patching on raw RIFF EBX bytes when
+        /// EbxWriterRiff.GetClass blocks re-serialization on build 3487906.
         /// </summary>
         static JObj EbxRewire(string projectPath, string assetName, string fromAsset, string toAsset, bool allowNone)
         {
@@ -1095,13 +1497,39 @@ namespace MuHarness
                 throw new HarnessException(assetName + " has no external pointer to the root of " + fromEntry.Name +
                     (skipped > 0 ? " (" + skipped + " pointer(s) target one of its internal objects)" : ""));
             ebx.Update();
-            Boot.Am.ModifyEbx(entry.Name, ebx);
-            Projects.Save(project, projectPath);
+
+            string writerMode, blockErr;
+            if (EbxWriterUnblock.TryEnsureWritable(entry, ebx, out writerMode, out blockErr))
+            {
+                Boot.Am.ModifyEbx(entry.Name, ebx);
+                Projects.Save(project, projectPath);
+            }
+            else
+            {
+                byte[] raw = RawRiffEbx.ReadRawEbxBytes(entry);
+                if (!RawRiffEbx.IsRiffEbx(raw))
+                    throw new HarnessException(blockErr);
+                int riffReplaced;
+                byte[] patched = RawRiffEbx.PatchExternalPointer(raw, fromObj.FileGuid, fromObj.RootInstanceGuid,
+                    toObj.FileGuid, toObj.RootInstanceGuid, out riffReplaced);
+                if (patched == null || (riffReplaced == 0 && !allowNone))
+                    throw new HarnessException(blockErr + " | raw RIFF EFIX patch found 0 matching (FileGuid, ClassGuid) import pairs");
+                EbxAsset readback = RawRiffEbx.ReadBackRiff(patched);
+                if (readback == null || !readback.IsValid || readback.Objects.Count() != ebx.Objects.Count())
+                    throw new HarnessException(blockErr + " | raw RIFF EFIX patch failed read-back verification");
+                string storeNote;
+                if (!RawRiffEbx.StoreRawModifiedEbx(entry, patched, readback, out storeNote))
+                    throw new HarnessException(blockErr + " | raw RIFF EFIX patch could not store raw bytes: " + storeNote);
+                Projects.Save(project, projectPath);
+                writerMode = "raw_riff_patch";
+                replaced = riffReplaced;
+            }
             return new JObj().Set("ok", true).Set("project", projectPath).Set("asset", entry.Name)
                 .Set("from", fromEntry.Name).Set("from_file_guid", fromObj.FileGuid.ToString())
                 .Set("to", toEntry.Name).Set("to_file_guid", toObj.FileGuid.ToString())
                 .Set("to_root_guid", toObj.RootInstanceGuid.ToString())
                 .Set("pointers_replaced", replaced).Set("pointers_skipped_other_class", skipped)
+                .Set("writer_mode", writerMode)
                 .Set("modified_assets", Boot.Am.GetModifiedCount());
         }
 
@@ -1122,8 +1550,8 @@ namespace MuHarness
             string bundlesCsv, bool texture, bool zeroMeta, bool registerFont)
         {
             destination = Norm(destination);
-            if (!destination.StartsWith("mu/research/", StringComparison.OrdinalIgnoreCase))
-                throw new HarnessException("clone destination must be a new asset under mu/research/");
+            if (!IsAllowedOwnedPrefix(destination))
+                throw new HarnessException("clone destination must be a new asset under mu/presentation/ or mu/research/");
             Boot.Start();
             Boot.RequireInitfs();
             var project = Projects.Open(projectPath);
@@ -1139,8 +1567,8 @@ namespace MuHarness
                 throw new HarnessException(srcEntry.Name + " owns a texture (0x6BDE20BA); use texture-clone so its chunk and name hash are carried");
             if (string.IsNullOrEmpty(resName)) resName = destination.ToLowerInvariant();
             resName = Norm(resName).ToLowerInvariant();
-            if (!resName.StartsWith("mu/research/", StringComparison.OrdinalIgnoreCase))
-                throw new HarnessException("the clone's resource must be a new name under mu/research/, not " + resName);
+            if (!IsAllowedOwnedPrefix(resName))
+                throw new HarnessException("the clone's resource must be a new name under mu/presentation/ or mu/research/, not " + resName);
             if (Boot.Am.GetResEntry(resName) != null) throw new HarnessException("resource name already exists: " + resName);
             int[] given = BundleIds(bundlesCsv);
 
@@ -1355,13 +1783,13 @@ namespace MuHarness
 
         static EbxAsset SerializeClone(EbxAsset original)
         {
+            string writerMode, blockErr;
+            byte[] bytes = EbxWriterUnblock.SerializeForProject(original, out writerMode, out blockErr);
+            if (bytes == null) throw new HarnessException(blockErr);
             EbxAsset clone;
-            using (var buffer = new MemoryStream())
+            using (var buffer = new MemoryStream(bytes, false))
             {
-                using (var writer = EbxBaseWriter.CreateProjectWriter(buffer, EbxWriteFlags.IncludeTransient, true))
-                    writer.WriteAsset(original);
-                buffer.Position = 0;
-                bool riff = buffer.Length >= 4 && Encoding.ASCII.GetString(buffer.GetBuffer(), 0, 4) == "RIFF";
+                bool riff = bytes.Length >= 4 && Encoding.ASCII.GetString(bytes, 0, 4) == "RIFF";
                 using (var reader = EbxReader.CreateProjectReader(buffer, Boot.Fs, true, riff))
                     clone = reader.ReadAsset<EbxAsset>();
             }
@@ -1559,11 +1987,14 @@ namespace MuHarness
             object oldVal, newVal; Type fieldType;
             EbxPath.Set(ebx.RootObject, path, value, out oldVal, out newVal, out fieldType);
             if (fieldType == typeof(FrostySdk.Ebx.PointerRef)) ebx.Update();
+            string writerMode;
+            EbxWriterUnblock.EnsureWritableBeforeSave(entry, ebx, out writerMode);
             Boot.Am.ModifyEbx(entry.Name, ebx);
             Projects.Save(project, projectPath);
             var d = new EbxDumper();
             return new JObj().Set("ok", true).Set("project", projectPath).Set("asset", entry.Name).Set("path", path)
                 .Set("field_type", fieldType.Name).Set("old", d.Dump(oldVal, path)).Set("new", d.Dump(newVal, path))
+                .Set("writer_mode", writerMode)
                 .Set("modified_assets", Boot.Am.GetModifiedCount());
         }
 
@@ -1583,6 +2014,7 @@ namespace MuHarness
             var d = new EbxDumper();
             var edits = new List<object>();
             var assets = new Dictionary<string, EbxAsset>(StringComparer.OrdinalIgnoreCase);
+            var entries = new Dictionary<string, EbxAssetEntry>(StringComparer.OrdinalIgnoreCase);
             int n = 0;
             foreach (var raw in lines)
             {
@@ -1598,6 +2030,7 @@ namespace MuHarness
                 {
                     ebx = Boot.Am.GetEbx(entry, false);
                     assets[entry.Name] = ebx;
+                    entries[entry.Name] = entry;
                 }
                 object oldVal, newVal; Type fieldType;
                 EbxPath.Set(ebx.RootObject, parts[1], parts[2], out oldVal, out newVal, out fieldType);
@@ -1607,8 +2040,16 @@ namespace MuHarness
                     edits.Add(new JObj().Set("asset", entry.Name).Set("path", parts[1]).Set("field_type", fieldType.Name)
                         .Set("old", d.Dump(oldVal, parts[1])).Set("new", d.Dump(newVal, parts[1])));
             }
+            string lastWriterMode = "stock";
+            foreach (var kv in assets)
+            {
+                string mode;
+                EbxWriterUnblock.EnsureWritableBeforeSave(entries[kv.Key], kv.Value, out mode);
+                if (mode != "stock") lastWriterMode = mode;
+            }
             Projects.Save(project, projectPath);
             return new JObj().Set("ok", true).Set("project", projectPath).Set("ops", n)
+                .Set("writer_mode", lastWriterMode)
                 .Set("modified_assets", Boot.Am.GetModifiedCount()).Set("edits", edits);
         }
 
@@ -1621,6 +2062,7 @@ namespace MuHarness
             Boot.Start();
             if (!File.Exists(projectPath)) throw new HarnessException("project not found: " + projectPath);
             var project = Projects.Open(projectPath);
+            EbxWriterUnblock.EnsureTypeTablesRepaired();
             int legacyModified = LegacyModifiedCount();
             if (Boot.Am.GetModifiedCount() == 0 && legacyModified == 0) throw new HarnessException("project has no modified assets: " + projectPath);
             var ms = project.GetModSettings();
@@ -2135,12 +2577,12 @@ namespace MuHarness
             var child = Get(cur, segs[i], out t);
             if (i == segs.Count - 1)
             {
-                // Explicit research pointer replacement; normal field editing keeps its old semantics.
+                // Explicit owned/research pointer replacement; normal field editing keeps its old semantics.
                 if (t == typeof(FrostySdk.Ebx.PointerRef) && value.StartsWith("asset:", StringComparison.Ordinal))
                 {
                     var targetName = value.Substring(6);
-                    if (!targetName.StartsWith("mu/research/", StringComparison.OrdinalIgnoreCase))
-                        throw new HarnessException("pointer replacement target must be under mu/research/");
+                    if (!Commands.IsAllowedOwnedPrefix(targetName))
+                        throw new HarnessException("pointer replacement target must be under mu/presentation/ or mu/research/");
                     var previous = (FrostySdk.Ebx.PointerRef)child;
                     if (previous.Type.ToString() != "External")
                         throw new HarnessException("pointer replacement requires an existing external pointer");
@@ -2956,6 +3398,1151 @@ namespace MuHarness
         {
             while (e.InnerException != null) e = e.InnerException;
             return e.GetType().Name + ": " + e.Message + " @ " + e.StackTrace;
+        }
+    }
+
+    // ------------------------------------------------------------------ raw RIFF EBX byte patcher
+
+    /// <summary>
+    /// Byte-level RIFF EBX inspection and fixed-size patching (EFIX GUIDs / import pairs and
+    /// in-place EBXD asset name). Used as the verified fallback when EbxWriterRiff.GetClass(Guid)
+    /// blocks re-serialization on build 3487906. Every patched payload is read back through
+    /// EbxReader before it can be saved.
+    /// </summary>
+    static class RawRiffEbx
+    {
+        const BindingFlags AnyMember = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+
+        internal class RiffChunk
+        {
+            public string FourCC;
+            public int HeaderOffset;
+            public int DataOffset;
+            public int Size;
+        }
+
+        internal static bool IsRiffEbx(byte[] data)
+        {
+            return data != null && data.Length >= 12
+                && data[0] == (byte)'R' && data[1] == (byte)'I' && data[2] == (byte)'F' && data[3] == (byte)'F'
+                && data[8] == (byte)'E' && data[9] == (byte)'B' && data[10] == (byte)'X';
+        }
+
+        static bool IsPrintableFourCC(byte[] data, int offset)
+        {
+            if (offset < 0 || offset + 4 > data.Length) return false;
+            for (int i = 0; i < 4; i++)
+            {
+                byte b = data[offset + i];
+                if (b < 0x20 || b > 0x7E) return false;
+            }
+            return true;
+        }
+
+        internal static List<RiffChunk> ParseChunks(byte[] data)
+        {
+            var chunks = new List<RiffChunk>();
+            if (!IsRiffEbx(data)) return chunks;
+            int pos = 12;
+            while (pos + 8 <= data.Length)
+            {
+                if (!IsPrintableFourCC(data, pos))
+                {
+                    int advanced = -1;
+                    for (int pad = 1; pad <= 16 && pos + pad + 8 <= data.Length; pad++)
+                    {
+                        if (data[pos + pad - 1] != 0) break;
+                        if (IsPrintableFourCC(data, pos + pad)) { advanced = pos + pad; break; }
+                    }
+                    if (advanced < 0) break;
+                    pos = advanced;
+                }
+                string fourcc = Encoding.ASCII.GetString(data, pos, 4);
+                uint rawSize = BitConverter.ToUInt32(data, pos + 4);
+                if (rawSize > (uint)(data.Length - (pos + 8))) break;
+                int size = (int)rawSize;
+                chunks.Add(new RiffChunk { FourCC = fourcc, HeaderOffset = pos, DataOffset = pos + 8, Size = size });
+                pos = pos + 8 + size;
+                if ((pos & 1) != 0 && pos < data.Length && data[pos] == 0) pos++;
+            }
+            return chunks;
+        }
+
+        internal static JObj Inspect(byte[] data)
+        {
+            var r = new JObj();
+            if (data == null)
+                return r.Set("available", false).Set("is_riff", false).Set("bytes", 0);
+            bool riff = IsRiffEbx(data);
+            string magic = data.Length >= 4 ? Encoding.ASCII.GetString(data, 0, 4) : "";
+            string form = data.Length >= 12 ? Encoding.ASCII.GetString(data, 8, 4).TrimEnd('\0', ' ') : "";
+            r.Set("available", true).Set("bytes", data.Length).Set("is_riff", riff).Set("magic", magic).Set("form", form);
+            var chunkList = new List<object>();
+            foreach (var c in ParseChunks(data))
+                chunkList.Add(new JObj().Set("fourcc", c.FourCC).Set("offset", c.HeaderOffset).Set("data_offset", c.DataOffset).Set("size", c.Size));
+            r.Set("chunks", chunkList);
+            return r;
+        }
+
+        internal static byte[] ReadRawEbxBytes(EbxAssetEntry entry)
+        {
+            if (entry == null) return null;
+            try
+            {
+                var modProp = entry.GetType().GetProperty("ModifiedEntry", AnyMember);
+                var mod = modProp == null ? null : modProp.GetValue(entry, null);
+                if (mod != null)
+                {
+                    var dataProp = mod.GetType().GetProperty("Data", AnyMember);
+                    var raw = dataProp == null ? null : dataProp.GetValue(mod, null) as byte[];
+                    if (raw != null && raw.Length > 0) return raw;
+                }
+            }
+            catch { }
+
+            try
+            {
+                var methods = typeof(AssetManager).GetMethods(AnyMember)
+                    .Where(m => m.Name == "GetEbxStream" && m.GetParameters().Length >= 1 && m.GetParameters()[0].ParameterType == typeof(EbxAssetEntry))
+                    .OrderBy(m => m.GetParameters().Length)
+                    .ToList();
+                foreach (var m in methods)
+                {
+                    var ps = m.GetParameters();
+                    object[] callArgs;
+                    if (ps.Length == 1) callArgs = new object[] { entry };
+                    else if (ps.Length == 2 && ps[1].ParameterType == typeof(bool)) callArgs = new object[] { entry, false };
+                    else continue;
+                    var stream = m.Invoke(Boot.Am, callArgs) as Stream;
+                    if (stream == null) continue;
+                    using (stream)
+                    using (var mem = new MemoryStream())
+                    {
+                        stream.CopyTo(mem);
+                        if (mem.Length > 0) return mem.ToArray();
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        static List<int> FindAll(byte[] haystack, int start, int length, byte[] needle)
+        {
+            var hits = new List<int>();
+            int end = Math.Min(haystack.Length, start + length);
+            for (int i = start; i + needle.Length <= end; i++)
+            {
+                bool match = true;
+                for (int j = 0; j < needle.Length; j++)
+                    if (haystack[i + j] != needle[j]) { match = false; break; }
+                if (match) hits.Add(i);
+            }
+            return hits;
+        }
+
+        internal static byte[] PatchExternalPointer(byte[] raw, Guid fromFile, Guid fromClass, Guid toFile, Guid toClass, out int replacedCount)
+        {
+            replacedCount = 0;
+            if (!IsRiffEbx(raw)) return null;
+            var chunks = ParseChunks(raw);
+            var efix = chunks.FirstOrDefault(c => c.FourCC == "EFIX");
+            if (efix == null) return null;
+
+            var needle = new byte[32];
+            Buffer.BlockCopy(fromFile.ToByteArray(), 0, needle, 0, 16);
+            Buffer.BlockCopy(fromClass.ToByteArray(), 0, needle, 16, 16);
+            var replacement = new byte[32];
+            Buffer.BlockCopy(toFile.ToByteArray(), 0, replacement, 0, 16);
+            Buffer.BlockCopy(toClass.ToByteArray(), 0, replacement, 16, 16);
+
+            var hits = FindAll(raw, efix.DataOffset, efix.Size, needle);
+            if (hits.Count == 0) return null;
+            var patched = (byte[])raw.Clone();
+            foreach (var pos in hits)
+            {
+                Buffer.BlockCopy(replacement, 0, patched, pos, 32);
+                replacedCount++;
+            }
+            return patched;
+        }
+
+        internal static byte[] PatchCloneIdentity(byte[] raw, EbxAsset original, Guid newFileGuid,
+            Dictionary<Guid, Guid> exportedMap, string oldName, string newName, out string reason)
+        {
+            reason = null;
+            if (!IsRiffEbx(raw)) { reason = "source stream is not RIFF EBX"; return null; }
+            var chunks = ParseChunks(raw);
+            var efix = chunks.FirstOrDefault(c => c.FourCC == "EFIX");
+            var ebxd = chunks.FirstOrDefault(c => c.FourCC == "EBXD");
+            if (efix == null || ebxd == null) { reason = "RIFF EBX missing EFIX or EBXD chunk"; return null; }
+
+            var patched = (byte[])raw.Clone();
+            var oldFileBytes = original.FileGuid.ToByteArray();
+            var fileHits = FindAll(patched, efix.DataOffset, efix.Size, oldFileBytes);
+            if (fileHits.Count != 1)
+            {
+                reason = "expected 1 FileGuid in EFIX, found " + fileHits.Count;
+                return null;
+            }
+            Buffer.BlockCopy(newFileGuid.ToByteArray(), 0, patched, fileHits[0], 16);
+
+            foreach (var kv in exportedMap)
+            {
+                var hits = FindAll(patched, efix.DataOffset, efix.Size, kv.Key.ToByteArray());
+                if (hits.Count != 1)
+                {
+                    reason = "expected 1 exported ClassGuid " + kv.Key + " in EFIX, found " + hits.Count;
+                    return null;
+                }
+                Buffer.BlockCopy(kv.Value.ToByteArray(), 0, patched, hits[0], 16);
+            }
+
+            var oldNameBytes = Encoding.UTF8.GetBytes(oldName + "\0");
+            var newNameBytes = Encoding.UTF8.GetBytes(newName + "\0");
+            var nameHits = FindAll(patched, ebxd.DataOffset, ebxd.Size, oldNameBytes);
+            if (nameHits.Count != 1)
+            {
+                reason = "expected 1 root Name string in EBXD, found " + nameHits.Count;
+                return null;
+            }
+            int namePos = nameHits[0];
+            int ebxdEnd = ebxd.DataOffset + ebxd.Size;
+            int slotLen = oldNameBytes.Length;
+            while (namePos + slotLen < ebxdEnd && patched[namePos + slotLen] == 0) slotLen++;
+            // Leave at least one trailing NUL byte before any following non-zero data.
+            if (newNameBytes.Length > slotLen)
+            {
+                reason = "destination name (" + newNameBytes.Length + " B) exceeds in-place EBXD string slot (" + slotLen + " B)";
+                return null;
+            }
+            for (int i = 0; i < oldNameBytes.Length; i++) patched[namePos + i] = 0;
+            Buffer.BlockCopy(newNameBytes, 0, patched, namePos, newNameBytes.Length);
+            return patched;
+        }
+
+        internal static EbxAsset ReadBackRiff(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length == 0) return null;
+            bool riff = IsRiffEbx(bytes);
+            try
+            {
+                using (var ms = new MemoryStream(bytes, false))
+                using (var reader = EbxReader.CreateProjectReader(ms, Boot.Fs, true, riff))
+                    return reader.ReadAsset<EbxAsset>();
+            }
+            catch
+            {
+                try
+                {
+                    var createReader = typeof(EbxReader).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                        .FirstOrDefault(m => m.Name == "CreateReader" && m.GetParameters().Length >= 2);
+                    if (createReader == null) return null;
+                    using (var ms = new MemoryStream(bytes, false))
+                    {
+                        var ps = createReader.GetParameters();
+                        object[] callArgs = ps.Length == 2
+                            ? new object[] { ms, Boot.Fs }
+                            : new object[] { ms, Boot.Fs, true };
+                        using (var reader = (EbxReader)createReader.Invoke(null, callArgs))
+                            return reader.ReadAsset<EbxAsset>();
+                    }
+                }
+                catch { return null; }
+            }
+        }
+
+        internal static bool StoreRawModifiedEbx(EbxAssetEntry entry, byte[] rawBytes, EbxAsset verifiedAsset, out string note)
+        {
+            note = "";
+            try
+            {
+                var modByBytes = typeof(AssetManager).GetMethod("ModifyEbx", AnyMember, null, new[] { typeof(string), typeof(byte[]) }, null);
+                if (modByBytes != null)
+                {
+                    modByBytes.Invoke(Boot.Am, new object[] { entry.Name, rawBytes });
+                    note = "AssetManager.ModifyEbx(string, byte[])";
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                note = "ModifyEbx(string, byte[]) failed: " + ex.GetBaseException().Message;
+            }
+
+            try
+            {
+                var modProp = entry.GetType().GetProperty("ModifiedEntry", AnyMember);
+                if (modProp == null) { note = "EbxAssetEntry.ModifiedEntry not found"; return false; }
+                object mod = modProp.GetValue(entry, null);
+                if (mod == null)
+                {
+                    mod = Activator.CreateInstance(modProp.PropertyType);
+                    modProp.SetValue(entry, mod, null);
+                }
+                var mt = mod.GetType();
+                var dataObjProp = mt.GetProperty("DataObject", AnyMember);
+                if (dataObjProp != null && dataObjProp.CanWrite) dataObjProp.SetValue(mod, null, null);
+                var dataProp = mt.GetProperty("Data", AnyMember);
+                if (dataProp == null || !dataProp.CanWrite) { note = "ModifiedAssetEntry.Data is not writable"; return false; }
+                dataProp.SetValue(mod, rawBytes, null);
+
+                var origSizeProp = mt.GetProperty("OriginalSize", AnyMember);
+                if (origSizeProp != null && origSizeProp.CanWrite) origSizeProp.SetValue(mod, (long)rawBytes.Length, null);
+
+                var depProp = mt.GetProperty("DependentAssets", AnyMember);
+                if (depProp != null && depProp.CanWrite && verifiedAsset != null)
+                    depProp.SetValue(mod, verifiedAsset.Dependencies.ToList(), null);
+
+                var sha1Prop = mt.GetProperty("Sha1", AnyMember);
+                if (sha1Prop != null && sha1Prop.CanWrite)
+                {
+                    var genSha1 = typeof(Utils).GetMethod("GenerateSha1", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(byte[]) }, null);
+                    if (genSha1 != null) sha1Prop.SetValue(mod, genSha1.Invoke(null, new object[] { rawBytes }), null);
+                }
+
+                var transientProp = mt.GetProperty("IsTransientModified", AnyMember);
+                if (transientProp != null && transientProp.CanWrite) transientProp.SetValue(mod, false, null);
+
+                entry.IsDirty = true;
+                note = "ModifiedEntry.Data raw RIFF bytes (" + rawBytes.Length + " B)";
+                return true;
+            }
+            catch (Exception ex)
+            {
+                note = "StoreRawModifiedEbx failed: " + ex.GetBaseException().Message;
+                return false;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ 3487906 EBX diagnostic & writer unblock
+
+    /// <summary>
+    /// Diagnoses and unblocks FrostySdk.IO.EbxWriterRiff.GetClass(Guid) failures introduced by
+    /// Madden 27 build 3487906 (ScoreHudWrapper, ScoreHud_MH, ScoreHud_MN, GameScoreSmallBannerWidget_MH).
+    /// All non-baseline FrostySdk internals are reached by reflection so compilation stays pinned to
+    /// MMC Editor 1.1.0.7's proven public surface.
+    /// </summary>
+    static class EbxWriterUnblock
+    {
+        const BindingFlags AnyMember = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+        static bool repairAttempted;
+        static JObj lastRepairReport;
+
+        sealed class RefEq : IEqualityComparer<object>
+        {
+            public new bool Equals(object a, object b) { return ReferenceEquals(a, b); }
+            public int GetHashCode(object o) { return RuntimeHelpers.GetHashCode(o); }
+        }
+
+        static Type FindFrostyType(string name)
+        {
+            var asm = typeof(EbxBaseWriter).Assembly;
+            var exact = asm.GetType(name, false);
+            if (exact != null) return exact;
+            Type[] types;
+            try { types = asm.GetTypes(); }
+            catch (ReflectionTypeLoadException ex) { types = ex.Types.Where(t => t != null).ToArray(); }
+            return types.FirstOrDefault(t => t.FullName == name || t.Name == name);
+        }
+
+        static Exception Unwrap(Exception ex)
+        {
+            while (ex is TargetInvocationException && ex.InnerException != null) ex = ex.InnerException;
+            return ex;
+        }
+
+        static bool TryStockWrite(EbxAsset asset, out byte[] bytes, out string writerType, out Exception error)
+        {
+            bytes = null;
+            writerType = null;
+            error = null;
+            try
+            {
+                using (var ms = new MemoryStream())
+                {
+                    using (var writer = EbxBaseWriter.CreateProjectWriter(ms, EbxWriteFlags.IncludeTransient, true))
+                    {
+                        writerType = writer.GetType().FullName;
+                        writer.WriteAsset(asset);
+                    }
+                    bytes = ms.ToArray();
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = Unwrap(ex);
+                return false;
+            }
+        }
+
+        static bool TryCreateWriter(EbxAsset asset, out byte[] bytes, out string writerType, out Exception error)
+        {
+            bytes = null;
+            writerType = null;
+            error = null;
+            try
+            {
+                var methods = typeof(EbxBaseWriter).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                    .Where(m => m.Name == "CreateWriter")
+                    .OrderBy(m => m.GetParameters().Length)
+                    .ToList();
+                if (methods.Count == 0) { error = new MissingMethodException("EbxBaseWriter.CreateWriter not found"); return false; }
+                var m = methods.FirstOrDefault(x => x.GetParameters().Length >= 1 && x.GetParameters()[0].ParameterType == typeof(Stream));
+                if (m == null) { error = new MissingMethodException("EbxBaseWriter.CreateWriter(Stream, ...) not found"); return false; }
+                using (var ms = new MemoryStream())
+                {
+                    var ps = m.GetParameters();
+                    var callArgs = new object[ps.Length];
+                    callArgs[0] = ms;
+                    for (int i = 1; i < ps.Length; i++)
+                    {
+                        if (ps[i].ParameterType == typeof(EbxWriteFlags)) callArgs[i] = EbxWriteFlags.None;
+                        else if (ps[i].ParameterType == typeof(bool)) callArgs[i] = true;
+                        else callArgs[i] = ps[i].IsOptional ? ps[i].DefaultValue : null;
+                    }
+                    using (var writer = (EbxBaseWriter)m.Invoke(null, callArgs))
+                    {
+                        writerType = writer.GetType().FullName;
+                        writer.WriteAsset(asset);
+                    }
+                    bytes = ms.ToArray();
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = Unwrap(ex);
+                return false;
+            }
+        }
+
+        static List<Guid> ExtractGuidsFromObject(object o, int depth)
+        {
+            var found = new List<Guid>();
+            if (o == null || depth > 4) return found;
+            if (o is Guid)
+            {
+                var g = (Guid)o;
+                if (g != Guid.Empty && !found.Contains(g)) found.Add(g);
+                return found;
+            }
+            var t = o.GetType();
+            if (t.IsPrimitive || t == typeof(string) || t.IsEnum) return found;
+            foreach (var p in t.GetProperties(AnyMember))
+            {
+                if (!p.CanRead || p.GetIndexParameters().Length != 0) continue;
+                try
+                {
+                    if (p.PropertyType == typeof(Guid))
+                    {
+                        var g = (Guid)p.GetValue(o, null);
+                        if (g != Guid.Empty && !found.Contains(g)) found.Add(g);
+                    }
+                    else if (p.PropertyType.Name.IndexOf("TypeRef", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             p.PropertyType.Name.IndexOf("Guid", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        foreach (var g in ExtractGuidsFromObject(p.GetValue(o, null), depth + 1))
+                            if (!found.Contains(g)) found.Add(g);
+                    }
+                }
+                catch { }
+            }
+            foreach (var f in t.GetFields(AnyMember))
+            {
+                if (f.IsStatic) continue;
+                try
+                {
+                    if (f.FieldType == typeof(Guid))
+                    {
+                        var g = (Guid)f.GetValue(o);
+                        if (g != Guid.Empty && !found.Contains(g)) found.Add(g);
+                    }
+                    else if (f.FieldType.Name.IndexOf("TypeRef", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             f.FieldType.Name.IndexOf("Guid", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        foreach (var g in ExtractGuidsFromObject(f.GetValue(o), depth + 1))
+                            if (!found.Contains(g)) found.Add(g);
+                    }
+                }
+                catch { }
+            }
+            return found;
+        }
+
+        static List<Guid> GetTypeAttributeGuids(Type t)
+        {
+            var guids = new List<Guid>();
+            if (t == null) return guids;
+            try
+            {
+                foreach (var attr in t.GetCustomAttributes(false))
+                {
+                    foreach (var g in ExtractGuidsFromObject(attr, 0))
+                        if (!guids.Contains(g)) guids.Add(g);
+                    var at = attr.GetType();
+                    foreach (var p in at.GetProperties(AnyMember))
+                    {
+                        if (p.PropertyType != typeof(string) || !p.CanRead || p.GetIndexParameters().Length != 0) continue;
+                        if (p.Name.IndexOf("Guid", StringComparison.OrdinalIgnoreCase) < 0 && p.Name != "Value") continue;
+                        try
+                        {
+                            var s = p.GetValue(attr, null) as string;
+                            Guid parsed;
+                            if (!string.IsNullOrEmpty(s) && Guid.TryParse(s, out parsed) && parsed != Guid.Empty && !guids.Contains(parsed))
+                                guids.Add(parsed);
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                var refl = typeof(TypeLibrary).GetNestedType("Reflection", AnyMember);
+                if (refl != null)
+                {
+                    var getGuid = refl.GetMethod("GetTypeGuid", AnyMember, null, new[] { typeof(Type) }, null);
+                    if (getGuid != null)
+                    {
+                        var res = getGuid.Invoke(null, new object[] { t });
+                        if (res is Guid)
+                        {
+                            var g = (Guid)res;
+                            if (g != Guid.Empty && !guids.Contains(g)) guids.Add(g);
+                        }
+                    }
+                }
+            }
+            catch { }
+            return guids;
+        }
+
+        static Type LookupTypeLibraryByGuid(Guid guid)
+        {
+            try
+            {
+                var m = typeof(TypeLibrary).GetMethod("GetType", BindingFlags.Public | BindingFlags.Static, null, new[] { typeof(Guid) }, null);
+                if (m != null) return m.Invoke(null, new object[] { guid }) as Type;
+            }
+            catch { }
+            return null;
+        }
+
+        static JObj ReflectTypeSummary(Type t)
+        {
+            var o = new JObj().Set("found", t != null);
+            if (t == null) return o;
+            o.Set("full_name", t.FullName).Set("assembly", t.Assembly.GetName().Name);
+            var fields = new List<object>();
+            foreach (var f in t.GetFields(AnyMember))
+            {
+                var fo = new JObj().Set("name", f.Name).Set("type", f.FieldType.Name).Set("static", f.IsStatic);
+                if (f.IsStatic)
+                {
+                    try
+                    {
+                        var val = f.GetValue(null);
+                        var col = val as ICollection;
+                        if (col != null) fo.Set("count", col.Count);
+                        else if (val != null) fo.Set("value_type", val.GetType().Name);
+                    }
+                    catch { }
+                }
+                fields.Add(fo);
+            }
+            var methods = new List<object>();
+            foreach (var m in t.GetMethods(AnyMember))
+            {
+                if (m.DeclaringType == typeof(object)) continue;
+                var nm = m.Name;
+                if (nm.IndexOf("Class", StringComparison.OrdinalIgnoreCase) < 0 &&
+                    nm.IndexOf("Boxed", StringComparison.OrdinalIgnoreCase) < 0 &&
+                    nm.IndexOf("Type", StringComparison.OrdinalIgnoreCase) < 0 &&
+                    nm.IndexOf("Guid", StringComparison.OrdinalIgnoreCase) < 0 &&
+                    nm.IndexOf("Write", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                var sig = nm + "(" + string.Join(", ", m.GetParameters().Select(p => p.ParameterType.Name).ToArray()) + ") -> " + m.ReturnType.Name;
+                methods.Add(sig);
+            }
+            o.Set("fields", fields).Set("relevant_methods", methods);
+            return o;
+        }
+
+        static void CollectBoxedValues(object value, string path, int depth, HashSet<object> seen, List<KeyValuePair<string, FrostySdk.Ebx.BoxedValueRef>> outList)
+        {
+            if (value == null || depth > 128) return;
+            var t = value.GetType();
+            if (EbxReflect.IsLeaf(t) || value is byte[]) return;
+            if (t.Name == "CString" || t.Name == "AssetClassGuid" || t.Name == "ResourceRef" || t.Name == "TypeRef" || t.Name == "TypeInfoRef") return;
+            if (value is FrostySdk.Ebx.PointerRef)
+            {
+                var ptr = (FrostySdk.Ebx.PointerRef)value;
+                if (ptr.Type == PointerRefType.Internal && ptr.Internal != null)
+                    CollectBoxedValues(ptr.Internal, path, depth + 1, seen, outList);
+                return;
+            }
+            if (!t.IsValueType && !seen.Add(value)) return;
+            if (value is FrostySdk.Ebx.BoxedValueRef)
+            {
+                var box = (FrostySdk.Ebx.BoxedValueRef)value;
+                outList.Add(new KeyValuePair<string, FrostySdk.Ebx.BoxedValueRef>(path, box));
+                if (box.Value != null) CollectBoxedValues(box.Value, path + ".Value", depth + 1, seen, outList);
+                return;
+            }
+            var list = value as IList;
+            if (list != null)
+            {
+                for (int i = 0; i < list.Count; i++)
+                    CollectBoxedValues(list[i], path + "[" + i + "]", depth + 1, seen, outList);
+                return;
+            }
+            foreach (var p in EbxReflect.Fields(t))
+            {
+                object fv;
+                try { fv = p.GetValue(value, null); }
+                catch { continue; }
+                var fp = path.Length == 0 ? p.Name : path + "." + p.Name;
+                CollectBoxedValues(fv, fp, depth + 1, seen, outList);
+            }
+        }
+
+        static object CreateScratchRiffWriter(out MethodInfo getClassMethod, out MethodInfo processBoxedMethod)
+        {
+            getClassMethod = null;
+            processBoxedMethod = null;
+            object writer = null;
+            try
+            {
+                writer = EbxBaseWriter.CreateProjectWriter(new MemoryStream(), EbxWriteFlags.IncludeTransient, true);
+            }
+            catch
+            {
+                var wt = FindFrostyType("FrostySdk.IO.EbxWriterRiff");
+                if (wt != null)
+                {
+                    try { writer = FormatterServices.GetUninitializedObject(wt); }
+                    catch { }
+                }
+            }
+            if (writer != null)
+            {
+                var wt = writer.GetType();
+                getClassMethod = wt.GetMethod("GetClass", AnyMember, null, new[] { typeof(Guid) }, null);
+                processBoxedMethod = wt.GetMethod("ProcessBoxedValue", AnyMember, null, new[] { typeof(FrostySdk.Ebx.BoxedValueRef) }, null);
+            }
+            return writer;
+        }
+
+        internal static JObj DiagnoseAsset(EbxAssetEntry entry, EbxAsset asset)
+        {
+            var missingGuids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var missingTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var failingBoxed = new List<object>();
+
+            byte[] rawBytes = RawRiffEbx.ReadRawEbxBytes(entry);
+            var rawInfo = RawRiffEbx.Inspect(rawBytes);
+
+            byte[] stockBytes;
+            string stockWriterType;
+            Exception stockEx;
+            bool stockOk = TryStockWrite(asset, out stockBytes, out stockWriterType, out stockEx);
+
+            byte[] createBytes;
+            string createWriterType;
+            Exception createEx;
+            bool createOk = TryCreateWriter(asset, out createBytes, out createWriterType, out createEx);
+
+            MethodInfo getClassMethod, processBoxedMethod;
+            object scratchWriter = CreateScratchRiffWriter(out getClassMethod, out processBoxedMethod);
+
+            var objectTypesChecked = new HashSet<string>(StringComparer.Ordinal);
+            var objectTypeDiagnostics = new List<object>();
+            foreach (var obj in asset.Objects)
+            {
+                if (obj == null) continue;
+                var ot = obj.GetType();
+                if (!objectTypesChecked.Add(ot.FullName)) continue;
+                var attrGuids = GetTypeAttributeGuids(ot);
+                foreach (var g in attrGuids)
+                {
+                    var tlType = LookupTypeLibraryByGuid(g);
+                    string gcErr = null;
+                    bool? gcOk = null;
+                    if (scratchWriter != null && getClassMethod != null)
+                    {
+                        try { getClassMethod.Invoke(scratchWriter, new object[] { g }); gcOk = true; }
+                        catch (Exception ex) { gcOk = false; gcErr = Unwrap(ex).GetType().Name + ": " + Unwrap(ex).Message; }
+                    }
+                    if (tlType == null || (gcOk.HasValue && !gcOk.Value))
+                    {
+                        missingGuids.Add(g.ToString());
+                        missingTypes.Add(ot.Name);
+                        objectTypeDiagnostics.Add(new JObj()
+                            .Set("type", ot.Name)
+                            .Set("guid", g.ToString())
+                            .Set("type_library_found", tlType != null)
+                            .Set("writer_get_class_ok", gcOk)
+                            .Set("writer_get_class_error", gcErr));
+                    }
+                }
+            }
+
+            var boxedList = new List<KeyValuePair<string, FrostySdk.Ebx.BoxedValueRef>>();
+            CollectBoxedValues(asset.RootObject, "", 0, new HashSet<object>(new RefEq()), boxedList);
+
+            foreach (var kv in boxedList)
+            {
+                var path = kv.Key;
+                var box = kv.Value;
+                var candidateGuids = new List<Guid>();
+                foreach (var g in ExtractGuidsFromObject(box, 0))
+                    if (!candidateGuids.Contains(g)) candidateGuids.Add(g);
+                if (box.Value != null)
+                {
+                    foreach (var g in GetTypeAttributeGuids(box.Value.GetType()))
+                        if (!candidateGuids.Contains(g)) candidateGuids.Add(g);
+                }
+
+                string getClassErr = null;
+                Guid failingGuid = Guid.Empty;
+                bool? getClassOk = null;
+                bool? typeLibOk = null;
+                foreach (var g in candidateGuids)
+                {
+                    var tl = LookupTypeLibraryByGuid(g);
+                    if (tl == null) typeLibOk = false;
+                    else if (!typeLibOk.HasValue) typeLibOk = true;
+
+                    if (scratchWriter != null && getClassMethod != null)
+                    {
+                        try
+                        {
+                            getClassMethod.Invoke(scratchWriter, new object[] { g });
+                            if (!getClassOk.HasValue) getClassOk = true;
+                        }
+                        catch (Exception ex)
+                        {
+                            var u = Unwrap(ex);
+                            getClassOk = false;
+                            failingGuid = g;
+                            getClassErr = u.GetType().Name + ": " + u.Message;
+                        }
+                    }
+                }
+
+                string procErr = null;
+                bool? procOk = null;
+                if (scratchWriter != null && processBoxedMethod != null)
+                {
+                    try
+                    {
+                        processBoxedMethod.Invoke(scratchWriter, new object[] { box });
+                        procOk = true;
+                    }
+                    catch (Exception ex)
+                    {
+                        var u = Unwrap(ex);
+                        procOk = false;
+                        procErr = u.GetType().Name + ": " + u.Message;
+                    }
+                }
+
+                bool isFailure = (getClassOk.HasValue && !getClassOk.Value)
+                    || (procOk.HasValue && !procOk.Value)
+                    || (typeLibOk.HasValue && !typeLibOk.Value);
+                if (isFailure)
+                {
+                    if (failingGuid != Guid.Empty) missingGuids.Add(failingGuid.ToString());
+                    foreach (var g in candidateGuids) missingGuids.Add(g.ToString());
+                    if (box.Value != null) missingTypes.Add(box.Value.GetType().Name);
+                    var origRef = "";
+                    try
+                    {
+                        object origRefObj = box.OriginalTypeRef;
+                        origRef = origRefObj == null ? "" : origRefObj.ToString();
+                    }
+                    catch { }
+                    failingBoxed.Add(new JObj()
+                        .Set("path", path)
+                        .Set("display", box.ToString())
+                        .Set("ebx_field_type", box.Type.ToString())
+                        .Set("array_type", box.ArrayType.ToString())
+                        .Set("category", box.Category.ToString())
+                        .Set("value_type", box.Value == null ? null : box.Value.GetType().Name)
+                        .Set("original_type_ref", origRef)
+                        .Set("candidate_guids", candidateGuids.Select(g => g.ToString()).ToArray())
+                        .Set("failing_guid", failingGuid == Guid.Empty ? null : failingGuid.ToString())
+                        .Set("type_library_found", typeLibOk)
+                        .Set("writer_get_class_ok", getClassOk)
+                        .Set("writer_get_class_error", getClassErr)
+                        .Set("process_boxed_ok", procOk)
+                        .Set("process_boxed_error", procErr));
+                }
+            }
+
+            if (scratchWriter is IDisposable) { try { ((IDisposable)scratchWriter).Dispose(); } catch { } }
+
+            var sdkReflection = new JObj()
+                .Set("ebx_writer_riff", ReflectTypeSummary(FindFrostyType("FrostySdk.IO.EbxWriterRiff")))
+                .Set("ebx_reader_riff", ReflectTypeSummary(FindFrostyType("FrostySdk.IO.EbxReaderRiff")))
+                .Set("type_library", ReflectTypeSummary(typeof(TypeLibrary)))
+                .Set("shared_type_descriptor_types", FindSharedDescriptorTypeNames());
+
+            var unblockProbe = new JObj().Set("needed", !stockOk);
+            string verdict = stockOk ? "WRITABLE" : "WRITER_BLOCKED";
+            if (!stockOk)
+            {
+                string mode, unblockErr;
+                byte[] fixedBytes = SerializeForProject(asset, out mode, out unblockErr);
+                bool unblocked = fixedBytes != null;
+                unblockProbe.Set("type_table_repair", lastRepairReport)
+                    .Set("unblocked", unblocked)
+                    .Set("writer_mode", mode)
+                    .Set("serialized_bytes", fixedBytes == null ? 0 : fixedBytes.Length)
+                    .Set("error", unblockErr)
+                    .Set("raw_riff_fallback_available", RawRiffEbx.IsRiffEbx(rawBytes));
+                if (unblocked) verdict = "UNBLOCKED";
+            }
+
+            return new JObj()
+                .Set("command", "ebx-diag")
+                .Set("verdict", verdict)
+                .Set("game_build", Boot.Fs.Head)
+                .Set("asset", entry.Name)
+                .Set("asset_type", entry.Type)
+                .Set("file_guid", asset.FileGuid.ToString())
+                .Set("root_guid", asset.RootInstanceGuid.ToString())
+                .Set("object_count", asset.Objects.Count())
+                .Set("distinct_object_types", objectTypesChecked.Count)
+                .Set("boxed_value_count", boxedList.Count)
+                .Set("stock_writer_type", stockWriterType)
+                .Set("stock_writer_ok", stockOk)
+                .Set("stock_writer_bytes", stockBytes == null ? 0 : stockBytes.Length)
+                .Set("stock_writer_error", stockEx == null ? null : stockEx.GetType().Name + ": " + stockEx.Message)
+                .Set("stock_writer_stack", stockEx == null ? null : stockEx.StackTrace)
+                .Set("create_writer_type", createWriterType)
+                .Set("create_writer_ok", createOk)
+                .Set("create_writer_error", createEx == null ? null : createEx.GetType().Name + ": " + createEx.Message)
+                .Set("missing_class_guids", missingGuids.OrderBy(x => x).ToArray())
+                .Set("missing_object_types", missingTypes.OrderBy(x => x).ToArray())
+                .Set("failing_object_types", objectTypeDiagnostics)
+                .Set("failing_boxed_values", failingBoxed)
+                .Set("raw_riff", rawInfo)
+                .Set("sdk_reflection", sdkReflection)
+                .Set("unblock_probe", unblockProbe);
+        }
+
+        static string[] FindSharedDescriptorTypeNames()
+        {
+            Type[] types;
+            try { types = typeof(EbxBaseWriter).Assembly.GetTypes(); }
+            catch (ReflectionTypeLoadException ex) { types = ex.Types.Where(t => t != null).ToArray(); }
+            return types.Where(t => t.Name.IndexOf("SharedTypeDescriptor", StringComparison.OrdinalIgnoreCase) >= 0)
+                .Select(t => t.FullName).OrderBy(n => n).ToArray();
+        }
+
+        internal static void EnsureTypeTablesRepaired()
+        {
+            if (repairAttempted) return;
+            TryRepairTypeTables();
+        }
+
+        /// <summary>
+        /// Attempts in-process reconciliation between FrostySdk's SharedTypeDescriptors (std vs
+        /// patchStd) and TypeLibrary GUID tables so 3487906 patch descriptors are visible to
+        /// EbxWriterRiff.GetClass(Guid). Non-destructive: never overwrites existing entries.
+        /// </summary>
+        static JObj TryRepairTypeTables()
+        {
+            repairAttempted = true;
+            int patched = 0;
+            var actions = new List<string>();
+            var tables = new List<KeyValuePair<string, object>>();
+            var seenTables = new HashSet<object>(new RefEq());
+
+            Action<string, object> collectFromObject = delegate(string prefix, object target)
+            {
+                if (target == null) return;
+                foreach (var f in target.GetType().GetFields(AnyMember))
+                {
+                    if (f.IsStatic) continue;
+                    if (f.FieldType.Name.IndexOf("SharedTypeDescriptor", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    try
+                    {
+                        var v = f.GetValue(target);
+                        if (v != null && seenTables.Add(v)) tables.Add(new KeyValuePair<string, object>(prefix + "." + f.Name, v));
+                    }
+                    catch { }
+                }
+            };
+
+            Type[] sdkTypes;
+            try { sdkTypes = typeof(EbxBaseWriter).Assembly.GetTypes(); }
+            catch (ReflectionTypeLoadException ex) { sdkTypes = ex.Types.Where(t => t != null).ToArray(); }
+            foreach (var t in sdkTypes)
+            {
+                foreach (var f in t.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static))
+                {
+                    if (f.FieldType.Name.IndexOf("SharedTypeDescriptor", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    try
+                    {
+                        var v = f.GetValue(null);
+                        if (v != null && seenTables.Add(v)) tables.Add(new KeyValuePair<string, object>(t.Name + "." + f.Name, v));
+                    }
+                    catch { }
+                }
+            }
+            collectFromObject("AssetManager", Boot.Am);
+            collectFromObject("FileSystemManager", Boot.Fs);
+
+            // Sync missing Guid entries from any patch descriptor table into any base descriptor table.
+            var patchTables = tables.Where(kv => kv.Key.IndexOf("patch", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+            var baseTables = tables.Where(kv => kv.Key.IndexOf("patch", StringComparison.OrdinalIgnoreCase) < 0).ToList();
+            foreach (var pt in patchTables)
+            {
+                foreach (var bt in baseTables)
+                {
+                    int copied = SyncDescriptorTable(pt.Value, bt.Value);
+                    if (copied > 0)
+                    {
+                        patched += copied;
+                        actions.Add("copied " + copied + " Guid class mapping(s) from " + pt.Key + " -> " + bt.Key);
+                    }
+                }
+            }
+
+            // Reconcile TypeLibrary Guid->Type aliases with live descriptor tables by class name hash.
+            int aliased = ReconcileTypeLibraryAliases(tables);
+            if (aliased > 0)
+            {
+                patched += aliased;
+                actions.Add("registered " + aliased + " TypeLibrary/descriptor Guid alias(es)");
+            }
+
+            lastRepairReport = new JObj()
+                .Set("tables_discovered", tables.Select(kv => kv.Key).ToArray())
+                .Set("patched_entries", patched)
+                .Set("actions", actions);
+            return lastRepairReport;
+        }
+
+        static IDictionary FindGuidDict(object table)
+        {
+            if (table == null) return null;
+            foreach (var f in table.GetType().GetFields(AnyMember))
+            {
+                if (f.IsStatic) continue;
+                try
+                {
+                    var d = f.GetValue(table) as IDictionary;
+                    if (d == null) continue;
+                    var gt = f.FieldType.IsGenericType ? f.FieldType.GetGenericArguments() : Type.EmptyTypes;
+                    if (gt.Length == 2 && gt[0] == typeof(Guid)) return d;
+                }
+                catch { }
+            }
+            return null;
+        }
+
+        static IList FindListByFieldName(object table, string hint)
+        {
+            if (table == null) return null;
+            foreach (var f in table.GetType().GetFields(AnyMember))
+            {
+                if (f.IsStatic || f.Name.IndexOf(hint, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                try
+                {
+                    var list = f.GetValue(table) as IList;
+                    if (list != null) return list;
+                }
+                catch { }
+            }
+            return null;
+        }
+
+        static int SyncDescriptorTable(object srcTable, object dstTable)
+        {
+            if (srcTable == null || dstTable == null || ReferenceEquals(srcTable, dstTable)) return 0;
+            var srcMap = FindGuidDict(srcTable);
+            var dstMap = FindGuidDict(dstTable);
+            if (srcMap == null || dstMap == null) return 0;
+
+            var srcClasses = FindListByFieldName(srcTable, "class");
+            var dstClasses = FindListByFieldName(dstTable, "class");
+            var srcFields = FindListByFieldName(srcTable, "field");
+            var dstFields = FindListByFieldName(dstTable, "field");
+            var dstGuids = FindListByFieldName(dstTable, "guid");
+
+            int copied = 0;
+            var keys = new List<object>();
+            foreach (var k in srcMap.Keys) keys.Add(k);
+            foreach (var key in keys)
+            {
+                if (dstMap.Contains(key)) continue;
+                var val = srcMap[key];
+                if (val is int && srcClasses != null && dstClasses != null)
+                {
+                    int srcIdx = (int)val;
+                    if (srcIdx < 0 || srcIdx >= srcClasses.Count) continue;
+                    object cls = srcClasses[srcIdx];
+                    if (cls == null) continue;
+                    if (srcFields != null && dstFields != null)
+                    {
+                        var fiProp = cls.GetType().GetProperty("FieldIndex", AnyMember);
+                        var fcProp = cls.GetType().GetProperty("FieldCount", AnyMember);
+                        var fiField = cls.GetType().GetField("FieldIndex", AnyMember);
+                        var fcField = cls.GetType().GetField("FieldCount", AnyMember);
+                        int fieldStart = fiProp != null ? Convert.ToInt32(fiProp.GetValue(cls, null))
+                            : (fiField != null ? Convert.ToInt32(fiField.GetValue(cls)) : -1);
+                        int fieldCount = fcProp != null ? Convert.ToInt32(fcProp.GetValue(cls, null))
+                            : (fcField != null ? Convert.ToInt32(fcField.GetValue(cls)) : 0);
+                        if (fieldStart >= 0 && fieldCount > 0 && fieldStart + fieldCount <= srcFields.Count)
+                        {
+                            int newFieldStart = dstFields.Count;
+                            for (int i = 0; i < fieldCount; i++) dstFields.Add(srcFields[fieldStart + i]);
+                            if (fiProp != null && fiProp.CanWrite) fiProp.SetValue(cls, newFieldStart, null);
+                            else if (fiField != null) fiField.SetValue(cls, newFieldStart);
+                        }
+                    }
+                    int newClassIdx = dstClasses.Count;
+                    dstClasses.Add(cls);
+                    if (dstGuids != null && key is Guid)
+                    {
+                        while (dstGuids.Count < newClassIdx) dstGuids.Add(Guid.Empty);
+                        if (dstGuids.Count == newClassIdx) dstGuids.Add((Guid)key);
+                    }
+                    dstMap[key] = newClassIdx;
+                    copied++;
+                }
+                else if (!(val is int))
+                {
+                    try { dstMap[key] = val; copied++; } catch { }
+                }
+            }
+            return copied;
+        }
+
+        static int ReconcileTypeLibraryAliases(List<KeyValuePair<string, object>> tables)
+        {
+            int added = 0;
+            // Collect static Guid->Type dictionary on TypeLibrary if present.
+            IDictionary tlGuidToType = null;
+            foreach (var f in typeof(TypeLibrary).GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static))
+            {
+                try
+                {
+                    var d = f.GetValue(null) as IDictionary;
+                    if (d == null) continue;
+                    var gt = f.FieldType.IsGenericType ? f.FieldType.GetGenericArguments() : Type.EmptyTypes;
+                    if (gt.Length == 2 && gt[0] == typeof(Guid) && gt[1] == typeof(Type)) { tlGuidToType = d; break; }
+                }
+                catch { }
+            }
+            if (tlGuidToType == null) return 0;
+
+            var byHash = new Dictionary<uint, KeyValuePair<Guid, Type>>();
+            foreach (DictionaryEntry de in tlGuidToType)
+            {
+                var g = (Guid)de.Key;
+                var t = de.Value as Type;
+                if (t == null) continue;
+                uint h = unchecked((uint)Frosty.Hash.Fnv1.HashString(t.Name));
+                if (!byHash.ContainsKey(h)) byHash[h] = new KeyValuePair<Guid, Type>(g, t);
+            }
+
+            foreach (var tb in tables)
+            {
+                var map = FindGuidDict(tb.Value);
+                var classes = FindListByFieldName(tb.Value, "class");
+                if (map == null || classes == null) continue;
+                var snapshot = new List<KeyValuePair<Guid, object>>();
+                foreach (DictionaryEntry de in map)
+                    if (de.Key is Guid) snapshot.Add(new KeyValuePair<Guid, object>((Guid)de.Key, de.Value));
+                foreach (var kv in snapshot)
+                {
+                    object cls = kv.Value is int && (int)kv.Value >= 0 && (int)kv.Value < classes.Count
+                        ? classes[(int)kv.Value]
+                        : kv.Value;
+                    if (cls == null) continue;
+                    uint nameHash = 0;
+                    var nhProp = cls.GetType().GetProperty("NameHash", AnyMember);
+                    var nhField = cls.GetType().GetField("NameHash", AnyMember);
+                    if (nhProp != null) nameHash = Convert.ToUInt32(nhProp.GetValue(cls, null));
+                    else if (nhField != null) nameHash = Convert.ToUInt32(nhField.GetValue(cls));
+                    if (nameHash == 0) continue;
+                    KeyValuePair<Guid, Type> sdkPair;
+                    if (!byHash.TryGetValue(nameHash, out sdkPair)) continue;
+                    if (!tlGuidToType.Contains(kv.Key))
+                    {
+                        try { tlGuidToType[kv.Key] = sdkPair.Value; added++; } catch { }
+                    }
+                    if (!map.Contains(sdkPair.Key))
+                    {
+                        try { map[sdkPair.Key] = kv.Value; added++; } catch { }
+                    }
+                }
+            }
+            return added;
+        }
+
+        static bool VerifyRoundTrip(byte[] bytes, EbxAsset original)
+        {
+            if (bytes == null || bytes.Length == 0) return false;
+            var rb = RawRiffEbx.ReadBackRiff(bytes);
+            return rb != null && rb.IsValid && rb.Objects.Count() == original.Objects.Count();
+        }
+
+        internal static byte[] SerializeForProject(EbxAsset asset, out string mode, out string error)
+        {
+            mode = "stock";
+            error = null;
+            byte[] bytes;
+            string writerType;
+            Exception stockEx;
+            if (TryStockWrite(asset, out bytes, out writerType, out stockEx))
+                return bytes;
+
+            // Layer 1: runtime SharedTypeDescriptor / TypeLibrary table reconciliation.
+            if (!repairAttempted) TryRepairTypeTables();
+            Exception afterRepairEx;
+            if (TryStockWrite(asset, out bytes, out writerType, out afterRepairEx) && VerifyRoundTrip(bytes, asset))
+            {
+                mode = "type_table_patch";
+                return bytes;
+            }
+
+            // Layer 2: alternate CreateWriter path (verified via read-back).
+            Exception createEx;
+            if (TryCreateWriter(asset, out bytes, out writerType, out createEx) && VerifyRoundTrip(bytes, asset))
+            {
+                mode = "create_writer_fallback";
+                return bytes;
+            }
+
+            var cause = afterRepairEx ?? stockEx;
+            mode = "blocked";
+            error = "WRITER_BLOCKED: " + (cause == null ? "unknown writer error" : cause.GetType().Name + ": " + cause.Message)
+                + " (run `MmcHarness.exe ebx-diag <asset>` for missing build-3487906 class GUIDs or update MU_MMC_EDITOR_DIR)";
+            return null;
+        }
+
+        internal static bool TryEnsureWritable(EbxAssetEntry entry, EbxAsset asset, out string mode, out string error)
+        {
+            byte[] bytes = SerializeForProject(asset, out mode, out error);
+            if (bytes != null) return true;
+            if (entry != null && error != null && error.IndexOf(entry.Name, StringComparison.OrdinalIgnoreCase) < 0)
+                error = error + " [asset: " + entry.Name + "]";
+            return false;
+        }
+
+        internal static void EnsureWritableBeforeSave(EbxAssetEntry entry, EbxAsset asset, out string mode)
+        {
+            string err;
+            if (!TryEnsureWritable(entry, asset, out mode, out err))
+                throw new HarnessException(err);
         }
     }
 }
