@@ -26,7 +26,7 @@ from collections import deque
 from pathlib import Path
 
 from tools.madden_pilot.screens import (UNKNOWN, Frame, border_highlight, classify, label_match, norm,
-                                        unknown_signature)
+                                        rail_band, unknown_signature)
 from tools.madden_pilot import sim, win
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -696,8 +696,15 @@ class Pilot:
         if mode == "border":
             if self.highlight_reader:
                 return self.highlight_reader(frame, labels, spec)
-            return border_highlight(frame, labels, reach=spec.get("border_reach", 0.06),
+            read = border_highlight(frame, labels, reach=spec.get("border_reach", 0.06),
                                     aliases=spec.get("aliases"))
+            if read is None and spec.get("rail"):
+                # A rail whose card wraps its label onto two OCR lines has no single box for the
+                # border read; its outline is still readable as geometry (`rail_selected`).
+                row = self.rail_selected(frame)
+                if row is not None and any(same_option(row[1], label) for label in labels):
+                    read = row[1]
+            return read
         return None
 
     def row_selected_between(self, above, below, frame=None):
@@ -723,6 +730,107 @@ class Pilot:
         if self.frame.find(label) is not None:
             return False
         return self.row_selected_between(anchors[0], anchors[1])
+
+    def rail_selected(self, frame=None, screen=None):
+        """`(index, label)` of the row the screen's rail outline is on, or None.
+
+        The screen must carry a catalog `rail` block (`PLAYER_CARD`'s eight cards). The outline is
+        read from the frame's own pixels by `screens.rail_band`, then matched to the measured row
+        grid: the first row's top, one row every `pitch` px, and a card-height band. A band that
+        does not sit on that grid is an unreadable read (None), never the nearest row.
+        """
+        spec = self.spec(screen)
+        rail = spec.get("rail")
+        if not rail or not rail.get("rows"):
+            return None
+        band = rail_band(frame or self.frame, rail)
+        if band is None:
+            return None
+        top = float(rail["top"])
+        pitch = float(rail["pitch"])
+        height = float(rail.get("height") or (band[1] - band[0] + 1))
+        tol = float(rail.get("tolerance", 6))
+        rows = list(rail["rows"])
+        if pitch <= 0:
+            return None
+        index = round((band[0] - top) / pitch)
+        if not 0 <= index < len(rows):
+            return None
+        if abs(band[0] - (top + index * pitch)) > tol:
+            return None
+        if abs((band[1] - band[0] + 1) - height) > tol:
+            return None
+        return index, rows[index]
+
+    def _rail_band_now(self, screen, key=None):
+        """Read the rail again after a press: `(index, label)`, re-reading once, else a stop.
+
+        The same rule as `discard_changes`: an unreadable selection is a stop, never a guess, and
+        one silent re-look is allowed in case the frame was mid-settle.
+        """
+        seen = self.rail_selected()
+        if seen is None and self.frame is not None and self.frame.png:
+            self.look()
+            if self.screen != screen:
+                self.stop(f"re-reading {screen}'s rail landed on {self.screen}", Stuck)
+            seen = self.rail_selected()
+        if seen is None:
+            after = f" after pressing {key}" if key else ""
+            self.stop(f"the rail's selection on {screen} is unreadable{after}; not pressing "
+                      f"again", Stuck)
+        return seen
+
+    def rail_walk(self, label, tries=1, limit=None):
+        """Walk the screen's measured rail onto `label`, one verified row per press.
+
+        `PLAYER_CARD` opens with its rail's first card (`GOALS`) outlined and `EDIT PLAYER` is the
+        eighth, so the route needs seven Down presses — but the live failure (M-1954 §5, step
+        0158) is that the card can sit on GOALS through several presses that changed nothing, and
+        a walk that trusts its own key count lands somewhere it did not verify. This walk counts
+        in **rows read off the frame**, not presses:
+
+        * the outline's row is read first; unreadable is a stop with no key (`rail_selected`);
+        * each press is followed by a look and a read, and the read must move **exactly one** row
+          in the pressed direction — a press that did nothing is retried (`tries`), and a read
+          that jumps two rows is a stop, never a corrected guess;
+        * the walk stops only when the outline is read on `label`'s own row, so `confirm_on`'s
+          read-back afterwards is the second proof, not the first.
+        """
+        screen = self.screen
+        spec = self.spec()
+        rail = spec.get("rail") or {}
+        rows = list(rail.get("rows") or [])
+        target = next((i for i, row in enumerate(rows) if same_option(row, label)), None)
+        if target is None:
+            self.stop(f"{label!r} is not one of {screen}'s rail rows ({', '.join(rows)})", Stuck)
+        fwd, back = self._nav_keys(spec)
+        cur = self._rail_band_now(screen)
+        budget = int(limit or (2 * len(rows) + 2))
+        while cur[0] != target:
+            key = fwd if target > cur[0] else back
+            step = None
+            for _ in range(int(tries) + 1):
+                self.press(key)
+                self.look()
+                if self.screen != screen:
+                    self.stop(f"walking the rail to {label} left {screen} for {self.screen}",
+                              Stuck)
+                moved = self._rail_band_now(screen, key)
+                if abs(moved[0] - cur[0]) == 1:
+                    step = moved
+                    break
+                if abs(moved[0] - cur[0]) > 1:
+                    self.stop(f"one {key} press moved the rail from {cur[1]!r} to {moved[1]!r}; "
+                              f"not guessing which row it landed on", Stuck)
+            if step is None:
+                self.stop(f"pressing {key} {int(tries) + 1}x did not move the rail off {cur[1]!r}",
+                          Stuck)
+            cur = step
+            budget -= 1
+            if budget <= 0:
+                self.stop(f"the rail walk did not reach {label} in {limit or 'its'} presses "
+                          f"(read {cur[1]!r})", Stuck)
+        return cur
 
     def walk_to(self, label, limit=None):
         """Press the screen's forward key until `label` reads as the selection; stop when it does.
@@ -765,6 +873,10 @@ class Pilot:
         spec = self.spec()
         fwd, back = self._nav_keys(spec)
         opts = list(spec.get("options") or [])
+        if spec.get("rail"):
+            # The measured rail is walked by its own outline, one verified row per press
+            # (`rail_walk`): the label read cannot follow three of `PLAYER_CARD`'s eight cards.
+            return self.rail_walk(label, limit=limit)
         for _ in range(limit):
             labels = opts if any(label_match(label, o) for o in opts) else opts + [label]
             cur = self.highlighted(labels=labels)
@@ -940,6 +1052,12 @@ class Pilot:
                 # frame that says which row it is (`row_anchors`, measured on HUB_ROSTER). A
                 # neighbour's border is never inside that gap, and an unreadable read is a stop.
                 cur = label
+            if (cur is None or not same_option(cur, label)) and spec.get("rail"):
+                # The rail's own outline, on its measured row grid: the same read the walk used,
+                # made again before Space so a frame that changed under the walk cannot be pressed.
+                row = self.rail_selected()
+                if row is not None and same_option(row[1], label):
+                    cur = label
             if cur is None or not same_option(cur, label):
                 self.stop(f"highlight on {screen} is {cur!r}, not {label!r}; not confirming", Stuck)
         self.press("select", wait=wait, _confirm=True)
@@ -1049,6 +1167,8 @@ class Pilot:
                 self.highlight(arg)
             elif op == "walk":
                 self.walk_to(arg)
+            elif op == "rail":
+                self.rail_walk(arg)
             elif op == "confirm":
                 self.confirm_on(screen, arg)
             elif op == "hold":

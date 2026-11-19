@@ -1,0 +1,896 @@
+{
+ "step": 161,
+ "screen": "PLAYER_CARD",
+ "png": "player_card_rail_row2_0161.png",
+ "source": "data/pilot_runs/2026-11-17_2235_tier_t_verdict/steps/0161_PLAYER_CARD.json",
+ "note": "OCR + the frame's own pixels (8-bit greyscale): the PLAYER_CARD rail with row 3 of 8 (`VIEW IN DEPTH CHART`) outlined, from `tier-t-verdict`'s card walk (step 0161). Saved into this fixture set by builder-64 (2026-11-18) so the white outline's measured grid (top 131 + 91*k) can be replayed offline: `border_highlight` answers None here because this card's label wraps onto two OCR lines. Nothing on the card was pressed.",
+ "size": [
+  1920,
+  1080
+ ],
+ "lines": [
+  "z",
+  "GOALS",
+  "OVERVIEW",
+  "PERSONA",
+  "PROGRESSION HISTORY",
+  "DERRICK",
+  "BROWN",
+  "I , AGE: 28",
+  "ABILITIES",
+  "TRAITS",
+  "PATIENCE",
+  "COLLEGE: AUBURN",
+  "VIEW IN DEPTH",
+  "CHART",
+  "CONTRACTS",
+  "REMOVEAS",
+  "CAPTAIN",
+  "ADD TO TRADE",
+  "BLOCK",
+  "TRADEAWAY",
+  "RELEASE",
+  "EDIT PLAYER",
+  "SELECT",
+  "PLAYER PROFILE",
+  "INTEREST",
+  "FOCUS: Winning",
+  "MINDSET: Comfortable with his current situation.",
+  "PLAYER ARCHETYPES",
+  "ELITEPLAYER",
+  "PLAYER ABILITIES",
+  "SUPERSTAR",
+  "Develops at the fastest rate. Earns Superstar abilities.",
+  "CORE ATTRIBUTES",
+  "NOSE TACKLE",
+  "96",
+  "BACK",
+  "POWERRUSHER",
+  "93",
+  "OVR",
+  "SPEED RUSHER",
+  "u",
+  "OVR",
+  "Strength",
+  "Tackle",
+  "Block Shedding",
+  "Play Recognition",
+  "Power Moves",
+  "Awareness",
+  "Finesse Moves",
+  "Speed"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    72,
+    28,
+    12,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "GOALS",
+   "box": [
+    65,
+    191,
+    31,
+    12
+   ],
+   "line": 1
+  },
+  {
+   "text": "OVERVIEW",
+   "box": [
+    119,
+    26,
+    90,
+    20
+   ],
+   "line": 2
+  },
+  {
+   "text": "PERSONA",
+   "box": [
+    242,
+    25,
+    71,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "PROGRESSION",
+   "box": [
+    361,
+    25,
+    106,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "HISTORY",
+   "box": [
+    472,
+    25,
+    65,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "DERRICK",
+   "box": [
+    319,
+    135,
+    98,
+    12
+   ],
+   "line": 5
+  },
+  {
+   "text": "BROWN",
+   "box": [
+    320,
+    160,
+    203,
+    66
+   ],
+   "line": 6
+  },
+  {
+   "text": "I",
+   "box": [
+    354,
+    256,
+    2,
+    7
+   ],
+   "line": 7
+  },
+  {
+   "text": ",",
+   "box": [
+    424,
+    256,
+    2,
+    7
+   ],
+   "line": 7
+  },
+  {
+   "text": "AGE:",
+   "box": [
+    442,
+    242,
+    35,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "28",
+   "box": [
+    482,
+    242,
+    20,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "ABILITIES",
+   "box": [
+    583,
+    25,
+    75,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "TRAITS",
+   "box": [
+    696,
+    25,
+    57,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "PATIENCE",
+   "box": [
+    718,
+    436,
+    54,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "COLLEGE:",
+   "box": [
+    836,
+    242,
+    69,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "AUBURN",
+   "box": [
+    910,
+    242,
+    64,
+    21
+   ],
+   "line": 11
+  },
+  {
+   "text": "VIEW",
+   "box": [
+    36,
+    275,
+    30,
+    12
+   ],
+   "line": 12
+  },
+  {
+   "text": "IN",
+   "box": [
+    69,
+    275,
+    11,
+    12
+   ],
+   "line": 12
+  },
+  {
+   "text": "DEPTH",
+   "box": [
+    83,
+    275,
+    39,
+    12
+   ],
+   "line": 12
+  },
+  {
+   "text": "CHART",
+   "box": [
+    60,
+    290,
+    37,
+    12
+   ],
+   "line": 13
+  },
+  {
+   "text": "CONTRACTS",
+   "box": [
+    48,
+    381,
+    61,
+    12
+   ],
+   "line": 14
+  },
+  {
+   "text": "REMOVEAS",
+   "box": [
+    52,
+    456,
+    53,
+    12
+   ],
+   "line": 15
+  },
+  {
+   "text": "CAPTAIN",
+   "box": [
+    58,
+    471,
+    41,
+    12
+   ],
+   "line": 16
+  },
+  {
+   "text": "ADD",
+   "box": [
+    44,
+    547,
+    19,
+    12
+   ],
+   "line": 17
+  },
+  {
+   "text": "TO",
+   "box": [
+    67,
+    547,
+    12,
+    12
+   ],
+   "line": 17
+  },
+  {
+   "text": "TRADE",
+   "box": [
+    83,
+    547,
+    31,
+    12
+   ],
+   "line": 17
+  },
+  {
+   "text": "BLOCK",
+   "box": [
+    63,
+    562,
+    32,
+    12
+   ],
+   "line": 18
+  },
+  {
+   "text": "TRADEAWAY",
+   "box": [
+    50,
+    646,
+    62,
+    12
+   ],
+   "line": 19
+  },
+  {
+   "text": "RELEASE",
+   "box": [
+    61,
+    737,
+    40,
+    12
+   ],
+   "line": 20
+  },
+  {
+   "text": "EDIT",
+   "box": [
+    51,
+    828,
+    21,
+    12
+   ],
+   "line": 21
+  },
+  {
+   "text": "PLAYER",
+   "box": [
+    75,
+    828,
+    36,
+    12
+   ],
+   "line": 21
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 22
+  },
+  {
+   "text": "PLAYER",
+   "box": [
+    167,
+    326,
+    87,
+    12
+   ],
+   "line": 23
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    262,
+    326,
+    94,
+    12
+   ],
+   "line": 23
+  },
+  {
+   "text": "INTEREST",
+   "box": [
+    548,
+    436,
+    54,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "FOCUS:",
+   "box": [
+    166,
+    547,
+    55,
+    21
+   ],
+   "line": 25
+  },
+  {
+   "text": "Winning",
+   "box": [
+    248,
+    552,
+    85,
+    20
+   ],
+   "line": 25
+  },
+  {
+   "text": "MINDSET:",
+   "box": [
+    166,
+    585,
+    75,
+    21
+   ],
+   "line": 26
+  },
+  {
+   "text": "Comfortable",
+   "box": [
+    249,
+    590,
+    133,
+    16
+   ],
+   "line": 26
+  },
+  {
+   "text": "with",
+   "box": [
+    388,
+    590,
+    44,
+    16
+   ],
+   "line": 26
+  },
+  {
+   "text": "his",
+   "box": [
+    441,
+    590,
+    28,
+    16
+   ],
+   "line": 26
+  },
+  {
+   "text": "current",
+   "box": [
+    476,
+    591,
+    78,
+    15
+   ],
+   "line": 26
+  },
+  {
+   "text": "situation.",
+   "box": [
+    561,
+    590,
+    96,
+    16
+   ],
+   "line": 26
+  },
+  {
+   "text": "PLAYER",
+   "box": [
+    167,
+    678,
+    87,
+    12
+   ],
+   "line": 27
+  },
+  {
+   "text": "ARCHETYPES",
+   "box": [
+    260,
+    678,
+    156,
+    12
+   ],
+   "line": 27
+  },
+  {
+   "text": "ELITEPLAYER",
+   "box": [
+    1010,
+    242,
+    102,
+    21
+   ],
+   "line": 28
+  },
+  {
+   "text": "PLAYER",
+   "box": [
+    1067,
+    326,
+    87,
+    12
+   ],
+   "line": 29
+  },
+  {
+   "text": "ABILITIES",
+   "box": [
+    1160,
+    326,
+    110,
+    12
+   ],
+   "line": 29
+  },
+  {
+   "text": "SUPERSTAR",
+   "box": [
+    1176,
+    378,
+    110,
+    26
+   ],
+   "line": 30
+  },
+  {
+   "text": "Develops",
+   "box": [
+    1177,
+    423,
+    97,
+    20
+   ],
+   "line": 31
+  },
+  {
+   "text": "at",
+   "box": [
+    1281,
+    424,
+    19,
+    15
+   ],
+   "line": 31
+  },
+  {
+   "text": "the",
+   "box": [
+    1307,
+    423,
+    34,
+    16
+   ],
+   "line": 31
+  },
+  {
+   "text": "fastest",
+   "box": [
+    1348,
+    423,
+    74,
+    16
+   ],
+   "line": 31
+  },
+  {
+   "text": "rate.",
+   "box": [
+    1430,
+    424,
+    45,
+    15
+   ],
+   "line": 31
+  },
+  {
+   "text": "Earns",
+   "box": [
+    1484,
+    423,
+    58,
+    16
+   ],
+   "line": 31
+  },
+  {
+   "text": "Superstar",
+   "box": [
+    1549,
+    423,
+    106,
+    20
+   ],
+   "line": 31
+  },
+  {
+   "text": "abilities.",
+   "box": [
+    1661,
+    423,
+    84,
+    16
+   ],
+   "line": 31
+  },
+  {
+   "text": "CORE",
+   "box": [
+    1066,
+    523,
+    63,
+    12
+   ],
+   "line": 32
+  },
+  {
+   "text": "ATTRIBUTES",
+   "box": [
+    1135,
+    523,
+    146,
+    12
+   ],
+   "line": 32
+  },
+  {
+   "text": "NOSE",
+   "box": [
+    181,
+    717,
+    34,
+    16
+   ],
+   "line": 33
+  },
+  {
+   "text": "TACKLE",
+   "box": [
+    220,
+    717,
+    48,
+    16
+   ],
+   "line": 33
+  },
+  {
+   "text": "96",
+   "box": [
+    181,
+    755,
+    38,
+    40
+   ],
+   "line": 34
+  },
+  {
+   "text": "BACK",
+   "box": [
+    203,
+    1043,
+    32,
+    16
+   ],
+   "line": 35
+  },
+  {
+   "text": "POWERRUSHER",
+   "box": [
+    403,
+    717,
+    104,
+    16
+   ],
+   "line": 36
+  },
+  {
+   "text": "93",
+   "box": [
+    403,
+    755,
+    37,
+    40
+   ],
+   "line": 37
+  },
+  {
+   "text": "OVR",
+   "box": [
+    403,
+    803,
+    25,
+    16
+   ],
+   "line": 38
+  },
+  {
+   "text": "SPEED",
+   "box": [
+    625,
+    717,
+    42,
+    16
+   ],
+   "line": 39
+  },
+  {
+   "text": "RUSHER",
+   "box": [
+    672,
+    717,
+    51,
+    16
+   ],
+   "line": 39
+  },
+  {
+   "text": "u",
+   "box": [
+    625,
+    755,
+    36,
+    40
+   ],
+   "line": 40
+  },
+  {
+   "text": "OVR",
+   "box": [
+    625,
+    803,
+    25,
+    16
+   ],
+   "line": 41
+  },
+  {
+   "text": "Strength",
+   "box": [
+    1118,
+    649,
+    54,
+    21
+   ],
+   "line": 42
+  },
+  {
+   "text": "Tackle",
+   "box": [
+    1126,
+    754,
+    39,
+    17
+   ],
+   "line": 43
+  },
+  {
+   "text": "Block",
+   "box": [
+    1269,
+    649,
+    33,
+    17
+   ],
+   "line": 44
+  },
+  {
+   "text": "Shedding",
+   "box": [
+    1306,
+    649,
+    57,
+    21
+   ],
+   "line": 44
+  },
+  {
+   "text": "Play",
+   "box": [
+    1264,
+    754,
+    25,
+    21
+   ],
+   "line": 45
+  },
+  {
+   "text": "Recognition",
+   "box": [
+    1293,
+    755,
+    75,
+    20
+   ],
+   "line": 45
+  },
+  {
+   "text": "Power",
+   "box": [
+    1447,
+    650,
+    37,
+    16
+   ],
+   "line": 46
+  },
+  {
+   "text": "Moves",
+   "box": [
+    1488,
+    650,
+    40,
+    16
+   ],
+   "line": 46
+  },
+  {
+   "text": "Awareness",
+   "box": [
+    1454,
+    755,
+    66,
+    16
+   ],
+   "line": 47
+  },
+  {
+   "text": "Finesse",
+   "box": [
+    1613,
+    650,
+    47,
+    16
+   ],
+   "line": 48
+  },
+  {
+   "text": "Moves",
+   "box": [
+    1664,
+    650,
+    40,
+    16
+   ],
+   "line": 48
+  },
+  {
+   "text": "Speed",
+   "box": [
+    1640,
+    754,
+    35,
+    21
+   ],
+   "line": 49
+  }
+ ],
+ "loaded_franchise": null
+}

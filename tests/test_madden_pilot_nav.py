@@ -202,7 +202,7 @@ def test_catalog_holds_spike_screens_and_pc_keys():
             assert target in s, (name, target)
             assert not s[target].get("no_route"), (name, target)
             for step in steps:
-                assert step[0] in ("highlight", "confirm", "hold", "walk", "discard",
+                assert step[0] in ("highlight", "confirm", "hold", "walk", "rail", "discard",
                                    "dismiss") or isinstance(step[1], int)
                 if step[0] == "confirm":
                     assert any(label_match(step[1], ok) for ok in spec["confirm_ok"]), (name, step)
@@ -770,28 +770,32 @@ def test_goto_plans_shortest_route(tmp_path, notices):
     assert p.plan("HUB_WEEKLY", "HUB_WEEKLY") == []
 
 
-def test_a_pregame_hand_over_can_be_backed_out_to_the_franchise_list(tmp_path, notices):
-    """`boot-game` stops on GAME_PREGAME_READY by design, so `quit` has to be able to leave that
-    screen without starting a game. Measured 2026-11-12 (p4-03-ebx,
-    data/pilot_runs/2026-11-12_232400_p403-pregame-back-probe): one Back returns to the pivot, one
-    more to GAMEDAY, then the catalogued Back > YES reaches the list (…_232310_quit). M-1000's live
-    run is what proved the route was missing: the job stopped "no route from GAME_PREGAME_READY to
-    FRANCHISE_LIST" and the hand-over could only be left by hand."""
+def test_the_pregame_hand_over_is_refused_before_any_back(tmp_path, notices):
+    """The measured route is retired: the second Back is the press that sims a week in memory.
+
+    Measured 2026-11-12 (p4-03-ebx): one Back off READY reaches the pivot, one more reaches
+    GAMEDAY, then Back > YES reaches the list. audit-codex's M-2000 (on `a3d5f0da`) showed what
+    that second Back is: the card READY backs onto is the primetime presentation, and on
+    2026-11-16 one Back from it made Madden **sim week 4 in memory** (hub came back WEEK 5 BYE,
+    L 34-15 — M-1801). Windows OCR reading the card's BACK footer is not evidence of a different
+    card, so the pivot's Back is not an exit any more (builder-64, 2026-11-18): the route to the
+    franchise list is refused with **zero keys**, and the hand-over is left by hand — closing the
+    game, never a quit that could persist the simmed week.
+
+    The one measured safe press stays catalogued: READY backs out onto the card, once.
+    """
     fake = FakeMadden("GAME_PREGAME_READY")
     p = make_pilot(tmp_path, fake)
     p.loaded_franchise = "TUNE-SPIKE"
-    route = p.plan("GAME_PREGAME_READY", "FRANCHISE_LIST")
-    assert [(a, b) for a, b, _ in route] == [
-        ("GAME_PREGAME_READY", "GAME_PREGAME_PIVOT"),
-        ("GAME_PREGAME_PIVOT", "HUB_GAMEDAY"),
-        ("HUB_GAMEDAY", "QUIT_CONFIRM"),
-        ("QUIT_CONFIRM", "FRANCHISE_LIST"),
-    ]
-    # leaving the pregame is Back only: no Space on either pregame screen, so READY can never start
-    assert [op for _, _, steps in route[:2] for op, _ in steps] == ["back", "back"]
-    p.goto("FRANCHISE_LIST")
-    assert fake.screen == "FRANCHISE_LIST"
-    assert fake.keys == ["backspace", "backspace", "backspace", "up", "space"]
+    assert p.plan("GAME_PREGAME_READY", "GAME_PREGAME_PIVOT") == [
+        ("GAME_PREGAME_READY", "GAME_PREGAME_PIVOT", [["back", 1]])]
+    assert p.plan("GAME_PREGAME_READY", "FRANCHISE_LIST") is None
+    assert p.plan("GAME_PREGAME_PIVOT", "HUB_GAMEDAY") is None
+    assert p.plan("GAME_PREGAME_PRIMETIME", "HUB_GAMEDAY") is None
+    with pytest.raises(Stuck) as stop:
+        p.goto("FRANCHISE_LIST")
+    assert "no route from GAME_PREGAME_READY to FRANCHISE_LIST" in str(stop.value), str(stop.value)
+    assert fake.keys == [], fake.keys
 
 
 def test_goto_walks_and_confirms_only_on_advance_week(tmp_path, notices):

@@ -29,7 +29,7 @@ import pytest
 
 from tools.madden_pilot import jobs, step_advance
 from tools.madden_pilot.__main__ import LOADING, ScriptedMadden
-from tools.madden_pilot.navigate import GAME_HOLD_S, Pilot
+from tools.madden_pilot.navigate import GAME_HOLD_S, Pilot, Stuck
 from tools.madden_pilot.screens import UNKNOWN, Frame, classify, load_catalog
 
 CAT = load_catalog()
@@ -152,6 +152,94 @@ def test_a_card_handback_tells_jr_to_press_space_and_not_back():
     simmed the week in memory)."""
     text = jobs.HANDBACK_NEXT["GAME_PREGAME_PRIMETIME"]
     assert "Space" in text and "Back" in text and "sims" in text
+
+
+# ------------------------------------- no route takes the card's Back (audit-codex M-2000)
+class _Still:
+    """An inert driver: one saved frame, every key recorded, no PC, no window."""
+
+    def __init__(self, frame):
+        self.frame = frame
+        self.keys, self.looks = [], 0
+
+    def call(self, cmd):
+        if cmd[0] == "look":
+            self.looks += 1
+            frame = self.frame
+            return {"ok": True, "words": frame.words, "lines": frame.lines,
+                    "size": frame.size, "png": frame.png}
+        if cmd[0] == "key":
+            self.keys.append(cmd[cmd.index("--name") + 1])
+            return {"ok": True}
+        if cmd[0] == "windows":
+            return {"ok": True, "windows": []}
+        return {"ok": False, "error": f"unknown command {cmd[0]}"}
+
+
+def _inert(tmp_path, frame):
+    driver = _Still(frame)
+    pilot = Pilot(CAT, tmp_path, driver=driver, sleep=lambda s: None, clock=lambda: 0.0)
+    return pilot, driver
+
+
+@pytest.mark.parametrize("reading", ["primetime_card_0065", "pivot_words"])
+def test_no_route_leaves_the_pregame_card_by_its_back(tmp_path, reading):
+    """audit-codex M-2000 on `a3d5f0da`: the card's automatic Back sims a week in memory.
+
+    Both real readings of the card are replayed inertly — the saved 0065 frame, whose OCR read
+    no BACK, and the same card's OCR with the footer read (`PIVOT_WORDS`). The measured hazard
+    (M-1801: one Back made the hub come back WEEK 5, BYE, L 34-15) is the same press on either
+    reading, because OCR reading a footer is not evidence of a different card. So neither entry
+    has an exit, `plan` has no route off it, and `goto` stops with **zero keys**.
+
+    Red on the parent: `exits` was `{HUB_GAMEDAY: [["back", 1]]}`, so `plan` emitted Back → hub →
+    quit → YES and `goto` pressed it.
+    """
+    frame = fixture_frame(reading) if reading != "pivot_words" else words_frame(PIVOT_WORDS)
+    pilot, driver = _inert(tmp_path / reading, frame)
+    _, screen = pilot.look()
+    assert screen in ("GAME_PREGAME_PRIMETIME", "GAME_PREGAME_PIVOT")
+    assert CAT["screens"][screen]["exits"] == {}
+    assert pilot.plan(screen, "HUB_GAMEDAY") is None
+    assert pilot.plan(screen, "FRANCHISE_LIST") is None
+    with pytest.raises(Stuck) as stop:
+        pilot.goto("FRANCHISE_LIST")
+    assert "no route" in str(stop.value), str(stop.value)
+    assert driver.keys == [], driver.keys
+
+
+def test_the_hand_over_backs_onto_the_card_once_and_no_further(tmp_path):
+    """READY's one measured Back stays catalogued; nothing walks off the card it lands on.
+
+    Red on the parent: the route continued through the card's Back, hub, quit and YES.
+    """
+    fake = PrimetimeMadden(CAT, start="GAME_PREGAME_READY", tiles=["TUNE-X"], out=lambda s: None)
+    pilot = Pilot(CAT, tmp_path, driver=fake, sleep=fake.sleep, clock=fake.clock,
+                  highlight_reader=lambda frame, labels, spec: fake.highlight)
+    assert pilot.plan("GAME_PREGAME_READY", "GAME_PREGAME_PIVOT") == [
+        ("GAME_PREGAME_READY", "GAME_PREGAME_PIVOT", [["back", 1]])]
+    assert pilot.plan("GAME_PREGAME_READY", "FRANCHISE_LIST") is None
+    assert pilot.plan("GAME_PREGAME_READY", "HUB_GAMEDAY") is None
+    with pytest.raises(Stuck):
+        pilot.goto("FRANCHISE_LIST")
+    assert fake.keys == [], fake.keys
+
+
+def test_quit_on_the_card_stops_before_the_autosave(tmp_path, notices):
+    """The job that would take the Back is `quit`: it stops where it stands, pressing nothing.
+
+    A stop (`status: stopped`) is the job's honest answer here — the safe way out of a card that
+    has simmed a week in memory is to close Madden, not to quit it and write the autosave.
+    """
+    fake = PrimetimeMadden(CAT, start="GAME_PREGAME_PRIMETIME", tiles=["TUNE-X"], out=lambda s: None)
+    pilot = Pilot(CAT, tmp_path, driver=fake, sleep=fake.sleep, clock=fake.clock,
+                  highlight_reader=lambda frame, labels, spec: fake.highlight)
+    out = jobs.quit_franchise(pilot)
+    assert out["status"] == "stopped", out
+    assert "no route from GAME_PREGAME_PRIMETIME to FRANCHISE_LIST" in out["reason"], out
+    assert fake.keys == [], fake.keys
+    assert fake.screen == "GAME_PREGAME_PRIMETIME"
+
 # --------------------------------------------------------- the highlighted-tab hub (M-1790)
 def test_a_loaded_hub_classifies_with_its_tab_highlighted():
     """The observed M-1790 frame: `ROSTER`, not `MANAGE ROSTER` (raw parent: UNKNOWN)."""

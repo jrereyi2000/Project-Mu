@@ -514,6 +514,67 @@ def border_highlight(frame, labels, reach=0.06, bright=170, cover=0.85, aliases=
         return distinct[0] if len(distinct) == 1 else None
 
 
+def rail_band(frame, rail, tol=6):
+    """The one selected card's outline on a vertical rail, as (top, bottom) pixel rows, or None.
+
+    `PLAYER_CARD`'s left rail draws its eight cards as dark tiles and marks the selected one with
+    a **white rounded outline** 94 px tall; the outline's own left and right borders are bright
+    for the whole card, so a look at the rail's column (x 20-145 at 1080p) sees one continuous
+    bright run exactly as tall as a card. Every unselected card contributes only its icon
+    (~32 rows) and its label, which is why the run's height separates the two (measured
+    2026-11-17 on `tier-t-verdict` steps 0157-0167: 131-225 GOALS, 222-316 …, 768-862
+    EDIT PLAYER, one row every 91 px; the unselected rows' runs are 28-32 px).
+
+    This is the read `border_highlight` cannot make: on this rail three of the eight cards
+    (`VIEW IN DEPTH CHART`, `REMOVE AS CAPTAIN`, `ADD TO TRADE BLOCK`) wrap their label onto two
+    OCR lines, so `Frame.find` has no single box to anchor a border read on and the reader answers
+    None — the walk still moved past them, it just could not say so. The outline is the same
+    evidence `border_highlight` starts from, read as geometry rather than through a label.
+
+    Returns None when there is no bright card-height run, when two different runs qualify (an
+    unreadable read, never a guess) or when the frame has no pixels. `rail` is the catalog's
+    `rail` block: `x` (the column to scan), `bright`, `min_height` and an optional `tolerance`.
+    """
+    if not frame.png or not Path(frame.png).exists():
+        return None
+    try:
+        from PIL import Image
+        with Image.open(frame.png) as opened:
+            img = opened.convert("L")
+            px = img.load()
+            width, height = img.size
+    except Exception:                        # noqa: BLE001 - an unreadable image is no read
+        return None
+    x0, x1 = (int(v) for v in rail.get("x", [0, width]))
+    x0, x1 = max(0, x0), min(width, x1)
+    if x1 <= x0:
+        return None
+    bright = int(rail.get("bright", 200))
+    minimum = int(rail.get("min_height", 60))
+    runs: list[list[int]] = []
+    current: list[int] = []
+    for row in range(height):
+        lit = any(px[column, row] >= bright for column in range(x0, x1))
+        if lit:
+            if current and row - current[-1] <= 1:
+                current.append(row)
+            else:
+                if current:
+                    runs.append(current)
+                current = [row]
+        elif current:
+            runs.append(current)
+            current = []
+    if current:
+        runs.append(current)
+    tall = [run for run in runs if len(run) >= minimum]
+    limit = int(rail.get("height", 0)) + tol
+    tall = [run for run in tall if not limit or len(run) <= limit]
+    if len(tall) != 1:
+        return None
+    return tall[0][0], tall[0][-1]
+
+
 # ---------------------------------------------------------------- the game clock (plan 2.4)
 #
 # The scorebug reads as one line ("1st 10:21") on most frames, as two lines of one row when

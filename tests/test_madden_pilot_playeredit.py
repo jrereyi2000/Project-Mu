@@ -473,6 +473,147 @@ def test_the_stopped_card_presses_nothing(tmp_path):
     assert driver.keys == [], driver.keys
 
 
+# ------------------------------------------------- the card's rail: eight rows, walked
+# M-1986 left the `0158` stop open as a route: the card opens on GOALS and EDIT PLAYER is the
+# eighth card, so the walk is seven presses — but steps 0157-0160 are four saved looks of the
+# card still on GOALS, which is why the walk counts rows read off the frame, never its own keys.
+# The seven landing frames below are `tier-t-verdict`'s own stepped walk (0161-0167), pinned so
+# the grid can be replayed offline.
+RAIL_SEQUENCE = ((2, "0161"), (3, "0162"), (4, "0163"), (5, "0164"), (6, "0165"), (7, "0166"),
+                 (8, "0167"))
+
+
+def rail_frames():
+    """The walk's frames in order: GOALS on arrival (0158), then rows 2-8 (0161-0167)."""
+    return [fixture_frame("player_card_goals_selected_0158")] + [
+        fixture_frame(f"player_card_rail_row{row}_{step}") for row, step in RAIL_SEQUENCE]
+
+
+def rail_band_of(name):
+    """The selected card's outline on a saved frame, read by the pilot's own reader.
+
+    The import is local on purpose: this file's older tests must still run against a parent that
+    has no rail reader at all, so only the rail tests go red there.
+    """
+    from tools.madden_pilot.screens import rail_band
+    return rail_band(fixture_frame(name), CAT["screens"]["PLAYER_CARD"]["rail"])
+
+
+def test_the_card_rail_is_eight_measured_rows_on_one_91_px_grid():
+    """The catalog's rail is the measured one: eight cards, first outline at 131, pitch 91.
+
+    Red on the parent: there is no `rail` block at all, so no walk could be planned.
+    """
+    spec = CAT["screens"]["PLAYER_CARD"]
+    rail = spec["rail"]
+    assert rail["rows"] == spec["options"], "the rail's rows are the options, in order"
+    assert len(rail["rows"]) == 8
+    first = rail_band_of("player_card_goals_selected_0158")
+    last = rail_band_of("player_card_rail_row8_0167")
+    assert first == (131, 225), first
+    assert last == (768, 862), last
+    assert last[0] - first[0] == 7 * rail["pitch"] == 7 * 91
+    assert last[1] - last[0] + 1 == rail["height"] == 95
+    assert spec["exits"]["PLAYER_EDIT"][0] == ["rail", "EDIT PLAYER"]
+
+
+@pytest.mark.parametrize("index,fixture", [
+    (0, "player_card_goals_selected_0158"),
+    *[(row - 1, f"player_card_rail_row{row}_{step}") for row, step in RAIL_SEQUENCE],
+])
+def test_each_rail_row_reads_off_its_own_outline(tmp_path, index, fixture):
+    """Every one of the eight cards is named by the outline over it, in catalog order."""
+    pilot, driver = _pilot(tmp_path, fixture_frame(fixture))
+    pilot.look()
+    rail = CAT["screens"]["PLAYER_CARD"]["rail"]
+    assert pilot.rail_selected() == (index, rail["rows"][index])
+    assert driver.keys == [], "a read is never a press"
+
+
+@pytest.mark.parametrize("row,step", [(2, "0161"), (4, "0163"), (5, "0164")])
+def test_three_rail_rows_read_only_by_their_outline(tmp_path, row, step):
+    """The rows `border_highlight` cannot name: their labels wrap onto two OCR lines.
+
+    `VIEW IN DEPTH CHART`, `REMOVE AS CAPTAIN` and `ADD TO TRADE BLOCK` have no single label box,
+    so the border read answers None on 0161/0163/0164 — measured, not inferred: those are the
+    frames where the walk moved and the label reader said nothing. The outline names them.
+    """
+    frame = fixture_frame(f"player_card_rail_row{row}_{step}")
+    label = CAT["screens"]["PLAYER_CARD"]["rail"]["rows"][row - 1]
+    assert border_highlight(frame, CAT["screens"]["PLAYER_CARD"]["options"],
+                            aliases=CAT["screens"]["PLAYER_CARD"].get("aliases")) is None
+    pilot, driver = _pilot(tmp_path, frame)
+    pilot.look()
+    assert pilot.rail_selected() == (row - 1, label)
+    assert not frame.find(label), "the label really has no box on this frame"
+
+
+def test_the_walk_starts_on_goals_and_lands_on_edit_player_with_the_read_back(tmp_path):
+    """The route: seven verified Downs from GOALS, then the read-back, then exactly one Space.
+
+    Red on the parent: `highlight` walked blind and the walk's own arrows were not credited, so
+    the 0158 card could take no press at all. Green now: the frames say which row is outlined.
+    """
+    pilot, driver = _pilot(tmp_path, rail_frames())
+    pilot.look()
+    assert pilot.screen == "PLAYER_CARD"
+    assert pilot.rail_selected() == (0, "GOALS"), "the card opens on its rail's first row"
+    pilot.highlight("EDIT PLAYER")
+    assert pilot.rail_selected() == (7, "EDIT PLAYER")
+    assert driver.presses == ["down"] * 7, driver.keys
+    pilot.confirm_on("PLAYER_CARD", "EDIT PLAYER")
+    assert driver.presses == ["down"] * 7 + ["space"], driver.keys
+
+
+def test_the_catalogued_exit_runs_the_rail_step_then_confirms(tmp_path):
+    """`exits.PLAYER_EDIT` is the measured walk plus its confirm: the catalog is the route."""
+    steps = CAT["screens"]["PLAYER_CARD"]["exits"]["PLAYER_EDIT"]
+    assert steps == [["rail", "EDIT PLAYER"], ["confirm", "EDIT PLAYER"]], steps
+    pilot, driver = _pilot(tmp_path, rail_frames())
+    pilot.look()
+    pilot._run_steps("PLAYER_CARD", steps)
+    assert driver.presses == ["down"] * 7 + ["space"], driver.keys
+
+
+def test_a_press_that_does_not_move_the_rail_is_retried_and_then_stops(tmp_path):
+    """Steps 0157-0160 measured: the card can sit on GOALS through presses that change nothing.
+
+    A walk that trusts its own count stops here with no Space; it does not assume the rows it
+    meant to pass. One retry is allowed, and the retry is verified the same way.
+    """
+    pilot, driver = _pilot(tmp_path, fixture_frame("player_card_goals_selected_0158"))
+    pilot.look()
+    with pytest.raises(Stuck) as stop:
+        pilot.rail_walk("EDIT PLAYER", tries=1)
+    assert "did not move the rail off 'GOALS'" in str(stop.value), str(stop.value)
+    assert driver.presses == ["down", "down"], driver.keys
+    assert "space" not in driver.presses
+
+
+def test_a_rail_read_that_skips_a_row_is_a_stop_not_a_guess(tmp_path):
+    """One press may move the rail one row. A read two rows on is refused, never corrected."""
+    pilot, driver = _pilot(tmp_path, [fixture_frame("player_card_goals_selected_0158"),
+                                      fixture_frame("player_card_rail_row3_0162")])
+    pilot.look()
+    with pytest.raises(Stuck) as stop:
+        pilot.rail_walk("EDIT PLAYER")
+    assert "moved the rail from 'GOALS' to 'STATS & CONTRACTS'" in str(stop.value), str(stop.value)
+    assert driver.presses == ["down"], driver.keys
+    assert "space" not in driver.presses
+
+
+def test_an_unreadable_rail_is_a_stop_not_a_guess(tmp_path):
+    """A look without its pixels proves nothing about the outline: no arrow, no Space."""
+    doc = json.loads((FIXTURES / "player_card_goals_selected_0158.json").read_text())
+    frame = Frame(None, doc["words"], doc["lines"], doc.get("size"))
+    pilot, driver = _pilot(tmp_path, frame)
+    pilot.look()
+    with pytest.raises(Stuck) as stop:
+        pilot.rail_walk("EDIT PLAYER")
+    assert "rail's selection on PLAYER_CARD is unreadable" in str(stop.value), str(stop.value)
+    assert driver.keys == [], driver.keys
+
+
 # --------------------------------------------------- the two OCR anchors left by M-1865
 def test_a_hub_whose_tab_row_reads_manage_rosier_is_a_hub():
     """`2026-11-10_024158_sim-season/steps/0115`: the tab row OCR'd MANAGE ROSIER, so the hub's
@@ -554,7 +695,7 @@ def test_the_route_walks_from_the_options_page_to_the_head_and_back_out():
     assert pilot.plan("HUB_OPTIONS", "USER_TEAMS") == [
         ("HUB_OPTIONS", "USER_TEAMS", [["highlight", "USER TEAMS"], ["confirm", "USER TEAMS"]])]
     assert pilot.plan("PLAYER_CARD", "PLAYER_EDIT") == [
-        ("PLAYER_CARD", "PLAYER_EDIT", [["highlight", "EDIT PLAYER"], ["confirm", "EDIT PLAYER"]])]
+        ("PLAYER_CARD", "PLAYER_EDIT", [["rail", "EDIT PLAYER"], ["confirm", "EDIT PLAYER"]])]
     assert pilot.plan("PLAYER_EDIT", "PLAYER_CARD") == [
         ("PLAYER_EDIT", "PLAYER_EDIT_EXIT", [["back", 1]]),
         ("PLAYER_EDIT_EXIT", "PLAYER_CARD", [["discard", 1]])]

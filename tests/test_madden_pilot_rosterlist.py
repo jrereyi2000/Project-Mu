@@ -22,6 +22,10 @@ The brief (M-1898, from tier-t-capture's two findings in M-1892):
 
 Every test here is red on the parent: there is no `ROSTER_LIST`, no `row_anchors`, no
 `row_band_between`, no `user_switched`, and `HUB_ROSTER` refuses `ROSTER` outright.
+
+`builder-64` (2026-11-18) took the entry out of `todo`: `tier-t-verdict`'s first live look at the
+page (step 0155, pinned as `roster_list_0155`) is what the anchors are measured on, and the tests
+below read that frame's own columns, footer and selected row.
 """
 import json
 import re
@@ -74,7 +78,8 @@ def roster_words_frame():
 
     Not a drawing of a screen: it is `injury_list`'s own OCR, minus the injury report's columns,
     so the anchor set can be proved to read the roster shape and to leave the injury frame alone.
-    It is a shape test; the screen itself still needs its first live look (`todo`).
+    Since `builder-64` the real page has a measured frame too (`roster_list_0155`); this synthetic
+    shape is kept as the *cross-widget* control — the same cues on a frame the entry never saw.
     """
     drop = re.compile(r"INJURY|DURATION|CURRENT STATUS|CONV|^LEN$|^IR$|^RET$|Dislocated|Weeks")
     doc = json.loads((FIXTURES / "injury_list.json").read_text())
@@ -120,17 +125,54 @@ def _pilot(tmp_path, frames, **kwargs):
 
 
 # ------------------------------------------------------- A1: the roster list is catalogued
-def test_the_roster_list_is_catalogued_and_says_it_is_unseen():
-    """`ROSTER_LIST` exists, is listed before INJURY_LIST, and its `todo` records the gap.
+def test_the_roster_list_is_catalogued_from_its_first_live_look():
+    """`ROSTER_LIST` exists, is listed before INJURY_LIST, and is **measured**, not `todo`.
 
-    Red on the parent: there was no such entry, and the row that opens it refused to press."""
+    Red on the parent: there was no such entry, and the row that opens it refused to press.
+    `builder-64` (2026-11-18): `tier-t-verdict`'s first live look at the page (step 0155) is
+    pinned as a fixture, so the entry is no longer built from its sibling's widget.
+    """
     assert "ROSTER_LIST" in CAT["screens"]
     order = list(CAT["screens"])
     assert order.index("ROSTER_LIST") < order.index("INJURY_LIST")
     spec = CAT["screens"]["ROSTER_LIST"]
-    assert spec["todo"] is True, "an unmeasured screen must say so"
-    assert "not seen" in spec["note"].lower() or "NOT SEEN" in spec["note"], spec["note"]
+    assert not spec.get("todo"), "the page has a measured live look now"
+    assert "MEASURED LIVE 2026-11-17" in spec["note"], spec["note"][:200]
     assert spec["all"] == ["VIEW PLAYER CARD"]
+    assert classify(fixture_frame("roster_list_0155"), CAT) == "ROSTER_LIST"
+
+
+def test_the_measured_roster_frame_shows_the_rosters_own_columns():
+    """The anchors and the exclusion list, read off the live frame itself.
+
+    The page carries the widget's footer and preview (`VIEW PLAYER CARD`, `PLAYER NAME`, `SORT`)
+    and the roster's own columns; the injury table's words are absent, which is the only thing
+    that tells the two lists apart and the reason `ROSTER_LIST` is listed first.
+    """
+    frame = fixture_frame("roster_list_0155")
+    spec = CAT["screens"]["ROSTER_LIST"]
+    for word in ("VIEW PLAYER CARD", "PLAYER NAME", "SORT"):
+        assert frame.has(word), word
+    for word in ("NAME", "POS", "AGE", "OVR", "DEV", "MOR", "SAVINGS", "PENALTY"):
+        assert frame.has(word), word
+    for word in spec["none"]:
+        assert not frame.has(word), word
+
+
+def test_the_measured_roster_frame_confirms_only_the_row_it_names(tmp_path):
+    """Space on the live page lands on the selected row (`DBrown`) and on no other.
+
+    The same rule as the injury report: the allow-list is the wildcard, so the border read is
+    what holds the press, and a neighbour row is a stop with no key.
+    """
+    pilot, driver = _pilot(tmp_path, fixture_frame("roster_list_0155"))
+    pilot.look()
+    assert pilot.screen == "ROSTER_LIST"
+    with pytest.raises(Stuck):
+        pilot.confirm_on("ROSTER_LIST", "J.Horn")
+    assert driver.keys == [], driver.keys
+    pilot.confirm_on("ROSTER_LIST", "DBrown")
+    assert driver.presses == ["space"], driver.keys
 
 
 def test_the_roster_list_opens_only_a_player_card():
