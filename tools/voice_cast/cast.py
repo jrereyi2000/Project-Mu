@@ -22,9 +22,21 @@ A row is:
 `role` is one of `CAST_ROLES`; `team` is the club abbreviation, or None for a national media persona; `persona_source`
 names the table the material came from (`gm_profiles`, `team_owners`, `persona_sliders`, `agent_memories`,
 `coach_tenures`, or `synthetic` for a beat seat made up because no `agent_memories` rows exist). `brief_input` is
-the raw persona material the brief unit needs, with the same keys on every row (None or [] where a role has none):
-`team`, `team_city`, `team_name`, `sliders`, `traits`, `voice_card`, `voice_card_source`, `archetype`, `handle`,
-`persona_id`, `profile_key`, `slant`, `schemes`.
+the raw persona material the brief unit needs, with the **same keys on every row** (`None` or `[]` where a role
+has none); `BRIEF_INPUT_KEYS` is that shape, and `BRIEF_CONSUMED_KEYS` is the subset `tools/voice_cast/brief.py`
+documents it reads (its "Keys consumed on ``persona``" paragraph). The voice material comes from the reviewed
+profiles and files already on disk:
+
+    gm      the tenure's own `gm_profiles.voice_card` (register and samples); `template_role` is "GM"
+    owner   the reviewed profile's `voice` (personality/owner_profiles.py), keyed `owner:<TEAM>`
+    coach   the reviewed *head coach* profile's `voice` (personality/coach_profiles.py), keyed `coach:<TEAM>:HC`
+    media   the archetype's `voice` (newsroom/config/agent_personas.json)
+
+A profile file that is missing, unreadable or still a draft supplies no voice: the row carries `voice: None` and
+`Cast.notes` says which person is short of one — a brief is never written from an unapproved file, and the cast
+never fails over one. `gender` and `age` are only ever copied from a field that states them (a profile doc); no
+column in `team_owners` or `coaches` carries them today (db/init_db.sql:666, :3826) and **nothing is inferred from a
+name**, so both are `None` for the 2026 cast.
 
 The cast is derived from tables that a tuning database may not have. Every optional table is therefore checked with
 `to_regclass` first (the project idiom, newsroom/personas.py:280): a database without `persona_sliders`,
@@ -36,6 +48,7 @@ named as such.
     rows = cast(cur, 2027)
     report = summarise(rows, registry)
 """
+import importlib
 import inspect
 import json
 
@@ -45,6 +58,27 @@ STOCK_ROLES = ("media:beat",)   # Q1: the beat is assigned from the catalogue, n
 
 BEAT_ARCHETYPE = "LOCAL_BEAT_REPORTER"
 SLIDER_FIELDS = ("temperament", "sociability", "confidence", "openness", "warmth", "drive")
+
+# Every key `brief_input` carries, on every row. The brief unit trusts this shape (tools/voice_cast/brief.py), so it
+# lives here as one tuple a test can hold both against.
+BRIEF_INPUT_KEYS = (
+    "role", "team", "team_city", "team_name", "display_name", "name", "gender", "age", "age_band",
+    "sliders", "traits", "samples", "voice", "voice_card", "voice_card_source", "template_role",
+    "archetype", "handle", "persona_id", "profile_key", "slant", "schemes",
+)
+# The subset brief.py's module docstring states it reads ("Keys consumed on ``persona``"). When brief.py documents a
+# new key, add it here and populate it in `_brief_input`, or its contract test fails: that is the point.
+BRIEF_CONSUMED_KEYS = (
+    "role", "team", "display_name", "name", "gender", "age", "age_band", "sliders", "traits", "samples",
+    "voice", "voice_card", "template_role",
+)
+
+# The reviewed profile modules, and the review states that count as reviewed (coach_profiles.REVIEWED). A draft
+# profile never briefs a voice. Coach files are per team *and* role (`coach:<TEAM>:HC`); `coach_tenures` holds head
+# coaches — coordinators live in `coordinator_tenures` (db/init_db.sql:673-690).
+PROFILE_MODULES = {"owner": "personality.owner_profiles", "coach": "personality.coach_profiles"}
+PROFILE_REVIEWED = ("approved", "edited")
+HEAD_COACH_ROLE = "HC"
 
 
 class Cast(list):
@@ -79,6 +113,8 @@ def cast(cur, season, *, roles=("gm", "owner", "media")) -> Cast:
     teams = _teams(cur)
     by_id = {t["id"]: t for t in teams.values()}
     material = _persona_material(cur, notes)
+    profiles = _profile_docs(notes) if wanted & {"owner", "coach"} else {"owner": {}, "coach": {}}
+    archetypes = _archetype_voices(notes) if "media" in wanted else {}
 
     collected = []
     for role in CAST_ROLES:                     # canonical order, so a re-run prints the same cast
@@ -87,11 +123,11 @@ def cast(cur, season, *, roles=("gm", "owner", "media")) -> Cast:
         if role == "gm":
             collected.extend(_gm_rows(cur, season, teams, material))
         elif role == "owner":
-            collected.extend(_owner_rows(cur, teams, material, notes))
+            collected.extend(_owner_rows(cur, teams, material, profiles, notes))
         elif role == "media":
-            collected.extend(_media_rows(cur, teams, by_id, material, notes))
+            collected.extend(_media_rows(cur, teams, by_id, material, archetypes, notes))
         elif role == "coach":
-            collected.extend(_coach_rows(cur, season, teams, material, notes))
+            collected.extend(_coach_rows(cur, season, teams, material, profiles, notes))
 
     rows, seen = [], set()
     for row in collected:
@@ -177,7 +213,10 @@ def _is_stock(row) -> bool:
 
 # ------------------------------------------------------------------------------------- roles ---
 def _gm_rows(cur, season, teams, material):
-    """One row per team whose GM tenure is open at `season` (the shape of engines/gm_personas.read_open)."""
+    """One row per team whose GM tenure is open at `season` (the shape of engines/gm_personas.read_open).
+
+    A GM's register is the authored card itself, so `voice` stays None — brief.py reads `voice_card` for a GM — and
+    the card's own `samples` are passed along when it has them."""
     cur.execute("""SELECT g.id, g.gm_name, g.start_season, t.abbreviation, g.voice_card, g.voice_card_source
                    FROM gm_profiles g JOIN teams t ON t.id = g.team_id
                    WHERE g.start_season <= %s AND (g.end_season IS NULL OR g.end_season >= %s)
@@ -190,16 +229,23 @@ def _gm_rows(cur, season, teams, material):
         seen.add(abbr)
         team = teams.get(abbr) or {}
         persona = material.get("gm", {}).get(str(gm_id), {})
+        card = _json(card)
+        samples = card.get("samples") if isinstance(card, dict) else None
         rows.append(_row(f"gm:{gm_id}", "gm", abbr, name, "design", "gm_profiles",
-                         _brief_input(team=abbr, team_city=team.get("city"), team_name=team.get("name"),
+                         _brief_input(role="gm", team=abbr, team_city=team.get("city"),
+                                      team_name=team.get("name"), display_name=name, name=name,
                                       sliders=persona.get("sliders"), traits=persona.get("traits"),
-                                      voice_card=_json(card), voice_card_source=card_source,
+                                      samples=list(samples) if isinstance(samples, (list, tuple)) else None,
+                                      voice_card=card, voice_card_source=card_source, template_role="GM",
                                       persona_id=str(gm_id))))
     return rows
 
 
-def _owner_rows(cur, teams, material, notes):
-    """One row per active `team_owners` row, or no owner rows and a note (never an invented owner)."""
+def _owner_rows(cur, teams, material, profiles, notes):
+    """One row per active `team_owners` row, or no owner rows and a note (never an invented owner).
+
+    The owner's register is his reviewed profile's `voice` block, matched by the row's `profile_key`
+    (`owner:<TEAM>`) or, failing that, by the club."""
     found = []
     if _has_table(cur, "team_owners"):
         cur.execute("""SELECT o.owner_name, o.profile_key, t.abbreviation
@@ -218,15 +264,20 @@ def _owner_rows(cur, teams, material, notes):
         team = teams.get(abbr) or {}
         key = str(profile_key or f"owner:{abbr}")
         persona = material.get("owner", {}).get(key, {})
+        voice = _profile_voice(_owner_profile(profiles, key, abbr), "owner", abbr, f"owner:{abbr}", notes)
         rows.append(_row(f"owner:{abbr}", "owner", abbr, owner_name, "design", "team_owners",
-                         _brief_input(team=abbr, team_city=team.get("city"), team_name=team.get("name"),
+                         _brief_input(role="owner", team=abbr, team_city=team.get("city"),
+                                      team_name=team.get("name"), display_name=owner_name, name=owner_name,
                                       sliders=persona.get("sliders"), traits=persona.get("traits"),
-                                      persona_id=key, profile_key=key)))
+                                      **voice, persona_id=key, profile_key=key)))
     return rows
 
 
-def _media_rows(cur, teams, teams_by_id, material, notes):
-    """The national media personas (designed) plus every team's beat reporters (stock, Q1)."""
+def _media_rows(cur, teams, teams_by_id, material, archetypes, notes):
+    """The national media personas (designed) plus every team's beat reporters (stock, Q1).
+
+    A media voice is the archetype's `voice` in newsroom/config/agent_personas.json — the same register for every
+    person filed under that archetype, the beat included."""
     memories = _agent_memories(cur, notes)
     first_by_archetype = {}
     for memory in memories:                     # first agent_memories row per archetype, as the press cast reads it
@@ -238,9 +289,11 @@ def _media_rows(cur, teams, teams_by_id, material, notes):
             continue        # the beat's template, not a person: the beat seats come from agent_memories below
         persona = material["writer"][persona_id]
         known = first_by_archetype.get(persona_id.upper()) or {}
-        rows.append(_row(f"media:{persona_id}", "media", None,
-                         known.get("display_name") or _humanise(persona_id), "design", "persona_sliders",
-                         _brief_input(sliders=persona.get("sliders"), traits=persona.get("traits"),
+        display_name = known.get("display_name") or _humanise(persona_id)
+        rows.append(_row(f"media:{persona_id}", "media", None, display_name, "design", "persona_sliders",
+                         _brief_input(role="media", display_name=display_name, name=display_name,
+                                      sliders=persona.get("sliders"), traits=persona.get("traits"),
+                                      voice=_archetype_voice(archetypes, persona_id, notes),
                                       archetype=persona_id, handle=known.get("handle"),
                                       persona_id=persona_id)))
 
@@ -252,9 +305,12 @@ def _media_rows(cur, teams, teams_by_id, material, notes):
                      f"{len(teams)} synthetic beat seats, one per team, so the cast keeps its shape")
         for abbr in sorted(teams):
             team = teams[abbr]
-            rows.append(_row(f"media:beat:{abbr}", "media", abbr,
-                             f"{team.get('city') or abbr} beat reporter", "stock", "synthetic",
-                             _brief_input(team=abbr, team_city=team.get("city"), team_name=team.get("name"),
+            display_name = f"{team.get('city') or abbr} beat reporter"
+            rows.append(_row(f"media:beat:{abbr}", "media", abbr, display_name, "stock", "synthetic",
+                             _brief_input(role="media", team=abbr, team_city=team.get("city"),
+                                          team_name=team.get("name"), display_name=display_name,
+                                          name=display_name,
+                                          voice=_archetype_voice(archetypes, BEAT_ARCHETYPE, notes),
                                           archetype=BEAT_ARCHETYPE, persona_id=f"beat:{abbr}")))
         return rows
 
@@ -262,15 +318,20 @@ def _media_rows(cur, teams, teams_by_id, material, notes):
         team = teams_by_id.get(memory["assigned_team_id"]) or {}
         abbr = team.get("abbr")
         identity = str(memory["person_key"] or memory["agent_id"])
-        rows.append(_row(f"media:{identity}", "media", abbr,
-                         memory["display_name"] or memory["agent_id"], "stock", "agent_memories",
-                         _brief_input(team=abbr, team_city=team.get("city"), team_name=team.get("name"),
+        display_name = memory["display_name"] or memory["agent_id"]
+        rows.append(_row(f"media:{identity}", "media", abbr, display_name, "stock", "agent_memories",
+                         _brief_input(role="media", team=abbr, team_city=team.get("city"),
+                                      team_name=team.get("name"), display_name=display_name,
+                                      name=display_name,
+                                      voice=_archetype_voice(archetypes, BEAT_ARCHETYPE, notes),
                                       archetype=BEAT_ARCHETYPE, handle=memory["handle"], persona_id=identity)))
     return rows
 
 
-def _coach_rows(cur, season, teams, material, notes):
-    """One row per team whose head-coach tenure is open at `season`; coaches answer at the presser, so they speak."""
+def _coach_rows(cur, season, teams, material, profiles, notes):
+    """One row per team whose head-coach tenure is open at `season`; coaches answer at the presser, so they speak.
+
+    The register is the reviewed head-coach profile for the club (`coach:<TEAM>:HC`)."""
     if not (_has_table(cur, "coaches") and _has_table(cur, "coach_tenures")):
         notes.append("no coaches/coach_tenures table: head coaches are absent from the cast")
         return []
@@ -287,10 +348,13 @@ def _coach_rows(cur, season, teams, material, notes):
         seen.add(abbr)
         team = teams.get(abbr) or {}
         persona = material.get("coach", {}).get(str(coach_id), {})
+        voice = _profile_voice(_coach_profile(profiles, abbr), "coach", abbr, f"coach:{coach_id}", notes)
         rows.append(_row(f"coach:{coach_id}", "coach", abbr, name, "design", "coach_tenures",
-                         _brief_input(team=abbr, team_city=team.get("city"), team_name=team.get("name"),
+                         _brief_input(role="coach", team=abbr, team_city=team.get("city"),
+                                      team_name=team.get("name"), display_name=name, name=name,
                                       sliders=persona.get("sliders"), traits=persona.get("traits"),
-                                      slant=slant, schemes={"offensive": offense, "defensive": defense},
+                                      **voice, slant=slant,
+                                      schemes={"offensive": offense, "defensive": defense},
                                       persona_id=str(coach_id))))
     return rows
 
@@ -351,6 +415,94 @@ def _has_table(cur, name) -> bool:
     return bool(row and row[0])
 
 
+# ------------------------------------------------------------------------------------ voice reads ---
+def _profile_docs(notes):
+    """{role: {profile key: {"team", "voice", "gender", "age", "age_band"}}} from the reviewed profiles on disk.
+
+    Read through each module's own `load_profiles()`, so `_`-prefixed files stay skipped, and keep only a profile
+    whose `review.status` is approved or edited (coach_profiles.REVIEWED): a draft is not reviewed, and a voice is
+    never briefed from a file JR has not signed off. A missing module or directory is a note, never an exception —
+    a machine without the profile files still gets a cast, with `voice: None` on the rows that wanted one.
+    """
+    out = {"owner": {}, "coach": {}}
+    for role, module_name in PROFILE_MODULES.items():
+        try:
+            docs = importlib.import_module(module_name).load_profiles()
+        except Exception as exc:                # noqa: BLE001 - optional material, the cast must still build
+            notes.append(f"{module_name} unreadable ({exc}): no {role} voice blocks in the briefs")
+            continue
+        for doc in docs or ():
+            if not isinstance(doc, dict) or (doc.get("review") or {}).get("status") not in PROFILE_REVIEWED:
+                continue                        # a draft profile supplies no voice
+            team = str(doc.get("team") or "").strip().upper()
+            key = str(doc.get("key") or f"{role}:{team}").strip()
+            if not team or not key:
+                continue
+            out[role][key] = {"team": team, "voice": doc.get("voice"), "gender": _text(doc.get("gender")),
+                              "age": doc.get("age"), "age_band": _text(doc.get("age_band"))}
+    return out
+
+
+def _owner_profile(profiles, profile_key, abbr):
+    """The owner's reviewed profile: by the `team_owners.profile_key` (`owner:<TEAM>`), else by the club."""
+    owners = profiles.get("owner", {})
+    return owners.get(str(profile_key or "").strip()) or owners.get(f"owner:{abbr}")
+
+
+def _coach_profile(profiles, abbr):
+    """The head coach's reviewed profile for `abbr` (`coach:<TEAM>:HC`), or the club's only profile if it is alone.
+
+    `coach_tenures` holds head coaches — coordinators live in `coordinator_tenures` — so the club's `HC` file is the
+    one that belongs to this row. A club with several profiles and no `HC` file is ambiguous and gets none."""
+    coaches = profiles.get("coach", {})
+    hit = coaches.get(f"coach:{abbr}:{HEAD_COACH_ROLE}")
+    if hit is not None:
+        return hit
+    same_club = [doc for doc in coaches.values() if doc["team"] == abbr]
+    return same_club[0] if len(same_club) == 1 else None
+
+
+def _profile_voice(profile, role, team, person_key, notes):
+    """{voice, gender, age, age_band} from a reviewed profile, or all None plus a note when there is no profile.
+
+    `gender` and `age` are copied only when the profile states them; nothing is ever read from a name."""
+    if profile is None:
+        notes.append(f"no reviewed {role} profile for {team or person_key}: {person_key} has voice None "
+                     f"({PROFILE_MODULES[role]})")
+        return {"voice": None, "gender": None, "age": None, "age_band": None}
+    age = profile.get("age")
+    if isinstance(age, bool) or not isinstance(age, (int, float)):
+        age = None
+    return {"voice": profile.get("voice") or None, "gender": profile.get("gender"),
+            "age": age, "age_band": profile.get("age_band")}
+
+
+def _archetype_voices(notes):
+    """{ARCHETYPE: voice} from newsroom/config/agent_personas.json — the media personas' registers, read once."""
+    try:
+        from newsroom.personas import load_personas_json
+        archetypes = load_personas_json()
+    except Exception as exc:                    # noqa: BLE001 - optional material, the cast must still build
+        notes.append(f"newsroom/config/agent_personas.json unreadable ({exc}): no media voice blocks")
+        return {}
+    return {str(name).upper(): entry.get("voice") for name, entry in (archetypes or {}).items()
+            if isinstance(entry, dict)}
+
+
+def _archetype_voice(archetypes, archetype, notes):
+    """One archetype's `voice`, or None plus a note when the config names no such archetype."""
+    voice = archetypes.get(str(archetype or "").upper())
+    if voice is None and str(archetype or "").strip():
+        notes.append(f"no voice for archetype {archetype} in newsroom/config/agent_personas.json: "
+                     f"the brief falls back to its own wording")
+    return voice
+
+
+def _text(value):
+    """A stripped string, or None."""
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
 # -------------------------------------------------------------------------------------- shape ---
 def _row(person_key, role, team, display_name, voice_source, persona_source, brief_input):
     return {"person_key": person_key, "role": role, "team": team,
@@ -358,15 +510,26 @@ def _row(person_key, role, team, display_name, voice_source, persona_source, bri
             "voice_source": voice_source, "persona_source": persona_source, "brief_input": brief_input}
 
 
-def _brief_input(*, team=None, team_city=None, team_name=None, sliders=None, traits=None, voice_card=None,
-                 voice_card_source=None, archetype=None, handle=None, persona_id=None, profile_key=None,
-                 slant=None, schemes=None):
-    """The raw persona material, with the same keys on every row so the brief unit (U2) can rely on the shape."""
-    return {"team": team, "team_city": team_city, "team_name": team_name,
-            "sliders": sliders, "traits": list(traits or ()),
-            "voice_card": voice_card, "voice_card_source": voice_card_source,
-            "archetype": archetype, "handle": handle, "persona_id": persona_id, "profile_key": profile_key,
-            "slant": slant, "schemes": schemes}
+def _brief_input(*, role=None, team=None, team_city=None, team_name=None, display_name=None, name=None,
+                 gender=None, age=None, age_band=None, sliders=None, traits=None, samples=None, voice=None,
+                 voice_card=None, voice_card_source=None, template_role=None, archetype=None, handle=None,
+                 persona_id=None, profile_key=None, slant=None, schemes=None):
+    """The raw persona material, with the same keys on every row (`BRIEF_INPUT_KEYS`) so brief.py can rely on the shape.
+
+    The identity fields (`role`, `display_name`, `name`) are the row's own; `voice` is the reviewed profile's or the
+    archetype's register (None for a GM, whose `voice_card` is the register); `gender`, `age` and `age_band` are only
+    ever what a source states; `samples` is the GM card's own lines; `template_role` is "GM" for a GM row, the fallback
+    brief.py uses when a card does not validate."""
+    brief_input = {"role": role, "team": team, "team_city": team_city, "team_name": team_name,
+                   "display_name": display_name, "name": name, "gender": gender, "age": age, "age_band": age_band,
+                   "sliders": sliders, "traits": list(traits or ()), "samples": samples, "voice": voice,
+                   "voice_card": voice_card, "voice_card_source": voice_card_source, "template_role": template_role,
+                   "archetype": archetype, "handle": handle, "persona_id": persona_id, "profile_key": profile_key,
+                   "slant": slant, "schemes": schemes}
+    missing = [key for key in BRIEF_INPUT_KEYS if key not in brief_input]
+    if missing:                                 # a shape guard: every brief trusts these keys to exist
+        raise RuntimeError(f"brief_input is missing {missing}; BRIEF_INPUT_KEYS says it must have all of them")
+    return brief_input
 
 
 def _json(value):

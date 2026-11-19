@@ -5,12 +5,18 @@ Offline: an in-memory SQLite database shaped like the league tables the cast rea
 FakeCursor from the inbox tests so `%s`, `now()` and `to_regclass` work as they do on PostgreSQL. No database
 connection is opened and nothing on the network is touched.
 """
+import inspect
+import json
+import re
 import sqlite3
 
 import pytest
 
+from personality import owner_profiles
 from tests.test_inbox_store import FakeCursor
-from tools.voice_cast.cast import CAP, CAST_ROLES, STOCK_ROLES, Cast, cast, summarise
+from tools.voice_cast import brief
+from tools.voice_cast.cast import (BRIEF_CONSUMED_KEYS, BRIEF_INPUT_KEYS, CAP, CAST_ROLES, STOCK_ROLES, Cast,
+                                   cast, summarise)
 
 DDL = """
 CREATE TABLE teams (id INTEGER PRIMARY KEY, abbreviation TEXT, city TEXT, name TEXT);
@@ -172,20 +178,148 @@ def test_the_cast_is_deterministic():
 
 def test_every_row_carries_the_brief_input_shape():
     rows = cast(build_db(), 2027, roles=CAST_ROLES)
-    shape = {"team", "team_city", "team_name", "sliders", "traits", "voice_card", "voice_card_source",
-             "archetype", "handle", "persona_id", "profile_key", "slant", "schemes"}
     for row in rows:
-        assert set(row["brief_input"]) == shape
+        assert set(row["brief_input"]) == set(BRIEF_INPUT_KEYS)
         assert "person_key" in row and "persona_source" in row
+        assert row["brief_input"]["role"] == row["role"]                 # the row's own values, on the persona too
     gm = next(r for r in rows if r["person_key"] == "gm:10")
     assert gm["brief_input"]["voice_card"] == {"register": "plain, quick, no flourishes"}
     assert gm["brief_input"]["voice_card_source"] == "AUTHORED"
     assert gm["brief_input"]["sliders"] == dict(zip(("temperament", "sociability", "confidence", "openness",
                                                      "warmth", "drive"), SLIDERS))
     assert gm["brief_input"]["traits"] == ["QUOTABLE"]
+    assert gm["brief_input"]["template_role"] == "GM"                    # brief.py's fallback for a card that fails
+    assert gm["brief_input"]["voice"] is None                            # a GM's register is the card itself
     owner = next(r for r in rows if r["person_key"] == "owner:CAR")
     assert owner["brief_input"]["profile_key"] == "owner:CAR"
     assert owner["brief_input"]["sliders"]["warmth"] == 5
+    assert owner["brief_input"]["template_role"] is None
+
+
+# ---------- the producer/brief contract (U1b) ----------
+
+def _documented_persona_keys():
+    """The key names brief.py documents under "Keys consumed on ``persona``", read from its own docstring.
+
+    brief.py states its persona keys in prose rather than in a constant (BRIEF_FIELDS is the brief's *output* shape),
+    so the docstring is the contract. Reading it here means a key brief.py starts documenting fails this test until
+    cast.py emits it — the divergence is caught, not tolerated."""
+    doc = inspect.getdoc(brief) or ""
+    marker = "Keys consumed on ``persona``"
+    assert marker in doc, "brief.py no longer states which keys it consumes on the persona"
+    block = doc.split(marker, 1)[1]
+    # minus the names of things rather than keys: the dict itself, the subject, and a value a voice block carries.
+    return set(re.findall(r"``([a-z_]+)``", block)) - {"persona", "brief_input", "register"}
+
+
+def test_the_brief_and_the_cast_agree_on_the_persona_keys():
+    expected = {"role", "team", "display_name", "name", "gender", "age", "age_band", "sliders", "traits",
+                "samples", "voice", "voice_card", "template_role"}
+    # If this fails, brief.py's docstring changed: update BRIEF_CONSUMED_KEYS and populate the new key in cast.py.
+    assert _documented_persona_keys() == expected
+    assert set(BRIEF_CONSUMED_KEYS) == expected
+    assert set(BRIEF_INPUT_KEYS) >= expected
+
+
+def test_every_role_emits_every_key_the_brief_documents():
+    rows = cast(build_db(clubs=6), 2027, roles=CAST_ROLES)
+    assert {r["role"] for r in rows} == set(CAST_ROLES)            # one row of every role, so none is untested
+    documented = _documented_persona_keys()
+    for row in rows:
+        assert documented <= set(row["brief_input"]), row["person_key"]
+        assert set(row["brief_input"]) == set(BRIEF_INPUT_KEYS)
+        assert row["brief_input"]["display_name"] == row["display_name"]
+        assert row["brief_input"]["name"] == row["display_name"]
+        assert brief.brief_for(row, row["brief_input"])["persona_key"] == row["person_key"]
+
+
+def test_an_owner_row_carries_the_reviewed_profile_s_voice():
+    rows = cast(build_db(), 2027, roles=("owner",))
+    car = next(r for r in rows if r["person_key"] == "owner:CAR")
+    voice = car["brief_input"]["voice"]
+    assert isinstance(voice, str) and voice.strip()    # newsroom/config/owner_personas/CAR.json is approved
+    made = brief.brief_for(car, car["brief_input"])
+    assert made["register"] == voice.strip()                        # the brief speaks in that register, not a template
+
+
+def test_a_coach_row_carries_the_head_coach_profile_s_voice():
+    rows = cast(build_db(), 2027, roles=("coach",))
+    coach = next(r for r in rows if r["person_key"] == "coach:41")
+    assert isinstance(coach["brief_input"]["voice"], str) and coach["brief_input"]["voice"].strip()
+    assert brief.brief_for(coach, coach["brief_input"])["register"] == coach["brief_input"]["voice"].strip()
+
+
+def test_a_media_row_carries_its_archetype_s_voice():
+    rows = cast(build_db(), 2027, roles=("media",))
+    espn = next(r for r in rows if r["person_key"] == "media:ESPN")
+    assert isinstance(espn["brief_input"]["voice"], str) and espn["brief_input"]["voice"].strip()
+    beat = next(r for r in rows if r["person_key"] == "media:car_beat")
+    assert isinstance(beat["brief_input"]["voice"], str) and beat["brief_input"]["voice"].strip()
+
+
+def test_a_missing_profile_file_is_a_note_and_a_none_voice_never_a_failure():
+    cur = build_db(clubs=3)
+    cur.execute("INSERT INTO team_owners (team_id, owner_name, profile_key, start_season, end_season) "
+                "VALUES (3, 'Unprofiled Owner', 'owner:T03', 2020, NULL)")
+    rows = cast(cur, 2027, roles=("owner",))
+    t03 = next(r for r in rows if r["person_key"] == "owner:T03")
+    assert t03["brief_input"]["voice"] is None
+    assert any("owner:T03" in note and "no reviewed owner profile" in note for note in rows.notes)
+    # the rest of the cast is untouched: a missing file costs that one voice, not the run
+    assert next(r for r in rows if r["person_key"] == "owner:CAR")["brief_input"]["voice"]
+
+
+def test_a_draft_profile_supplies_no_voice(monkeypatch):
+    docs = [{"key": "owner:CAR", "team": "CAR", "voice": "unreviewed draft prose", "review": {"status": "draft"}}]
+    monkeypatch.setattr(owner_profiles, "load_profiles", lambda *a, **k: docs)
+    rows = cast(build_db(), 2027, roles=("owner",))
+    car = next(r for r in rows if r["person_key"] == "owner:CAR")
+    assert car["brief_input"]["voice"] is None
+    assert any("no reviewed owner profile" in note and "owner:CAR" in note for note in rows.notes)
+
+
+def test_a_gm_s_card_samples_reach_the_brief():
+    card = {"register": "plain, quick, no flourishes",
+            "samples": ["We are not trading that pick. Ask me again in April.",
+                        "I will take the call and I will not enjoy it."],
+            "tics": ["calls a first-rounder 'the kid'"], "avoids": ["framework"], "wants": "a number on the table"}
+    cur = build_db()
+    cur.execute("UPDATE gm_profiles SET voice_card = ? WHERE id = 10", (json.dumps(card),))
+    rows = cast(cur, 2027, roles=("gm",))
+    car = next(r for r in rows if r["person_key"] == "gm:10")
+    assert car["brief_input"]["samples"] == card["samples"]
+    assert car["brief_input"]["voice_card"] == card
+    assert card["samples"][0] in brief.brief_for(car, car["brief_input"])["brief_text"]
+    unstated = next(r for r in rows if r["person_key"] == "gm:20")   # no card at all
+    assert unstated["brief_input"]["samples"] is None
+    assert unstated["brief_input"]["template_role"] == "GM"          # so brief.py's template fallback is a GM's
+    assert brief.brief_for(unstated, unstated["brief_input"])["register"]   # never voiceless, the template supplies one
+
+
+def test_gender_and_age_are_never_inferred_from_a_name():
+    cur = build_db()
+    cur.execute("UPDATE team_owners SET owner_name = 'Mary Elizabeth Smith' WHERE profile_key = 'owner:CAR'")
+    cur.execute("UPDATE coaches SET coach_name = 'Patricia Ann Jones' WHERE id = 41")
+    rows = cast(cur, 2027, roles=("owner", "coach"))
+    owner = next(r for r in rows if r["person_key"] == "owner:CAR")
+    coach = next(r for r in rows if r["person_key"] == "coach:41")
+    for row in (owner, coach):
+        assert row["brief_input"]["gender"] is None
+        assert row["brief_input"]["age"] is None and row["brief_input"]["age_band"] is None
+        assert brief.brief_for(row, row["brief_input"])["gender"] == "unknown"
+        assert brief.brief_for(row, row["brief_input"])["age_band"] == "unknown"
+    assert owner["display_name"] == "Mary Elizabeth Smith"            # the name is carried, not read
+
+
+def test_a_stated_gender_and_age_are_passed_through(monkeypatch):
+    docs = [{"key": "owner:CAR", "team": "CAR", "voice": "Measured and dry.", "gender": "female", "age": 61,
+             "review": {"status": "approved"}}]
+    monkeypatch.setattr(owner_profiles, "load_profiles", lambda *a, **k: docs)
+    rows = cast(build_db(), 2027, roles=("owner",))
+    car = next(r for r in rows if r["person_key"] == "owner:CAR")
+    assert car["brief_input"]["gender"] == "female" and car["brief_input"]["age"] == 61
+    made = brief.brief_for(car, car["brief_input"])
+    assert made["gender"] == "female" and made["age_band"] == "older"   # brief.py bands the stated age
 
 
 # ---------- owners ----------
