@@ -617,6 +617,9 @@ the rest of the Colab path (2026-11-13), so the spike and training are re-planne
 16 GB) before any run.
 **What it unblocks.** A new accent session rewrites `REGIONAL_ACCENT_POC_PLAN.md` for the local-GPU route, runs the
 single-speaker spike, then the full PoC and the listen page.
+**⚠️ Superseded for the named cast by D34 (2026-11-19):** JR chose Gemini 3.8 TTS for the ~64 named voices. The Kokoro
+route this decision picked survives only as the **players'** layer (2,847 voices, past Gemini's 200-voice cap), and the
+local-GPU accent PoC is now that narrower question, not the cast's.
 **Evidence.** `docs/reference/REGIONAL_ACCENT_POC_2026-11-13.md` (the committed decision note); the plan,
 `docs/not_started/REGIONAL_ACCENT_POC_PLAN.md` §7–§8, is **untracked WIP** in the shared working tree until the
 accent session commits it, so a citation to it does not resolve in git; board M-1583, M-1592, M-1717.
@@ -663,7 +666,44 @@ the real press path.
 
 ---
 
-**Status of the thirty-three: all decided (D1–D33).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
+### D34 · Voice vendor — does Gemini 3.8 TTS replace Kokoro for the named cast?
+**DECIDED 2026-11-19 (JR: "Gemini wins").** **Gemini 3.8 TTS is the voice layer for the ~64 named cast** — 32 GMs, 32
+owners, and the media/writer voices — superseding D31's Kokoro-native route **for those voices**. Kokoro stays for the
+**players** (2,847 voices, accent blends): Gemini's 200-stored-voice project cap cannot reach them.
+**The evidence it was decided on** (`VOICE_AGENTS_FEASIBILITY.md` §10, `796d1b7a` + `0abbd45b`, **$0.021 spent of a
+$1.00 cap**, ~$0.048 including the four design previews):
+- **Design:** four voices designed from `engines/gm_voices.py` register briefs; each persona stayed consistent from the
+  free preview to the paid custom render.
+- **Accent:** Inland Southern and General American separated cleanly on the same line, **without cloning** (D1 holds).
+- **Reliability:** "Malik", "2028 first", "Trevor", "Ja'Marr", "third and six", "14 points" all pronounced cleanly.
+- **Cost:** measured **$0.0117–$0.0168 per 1k chars** on Flash (mean $0.0143) and **$0.0122–$0.0129** on Flash-Lite, at an
+  exact **25.00 audio tokens/s**; ElevenLabs is $0.05–0.10 and Kokoro is $0. Streaming is what those figures price.
+- **Latency:** streaming TTFA **1.139 / 1.193 / 1.405 / 1.618 / 1.703 s**, but **two tail stalls at 135.285 s and 137.82 s**
+  — so a pre-rendered filler and a 6–8 s retry are **requirements**, not optimisations.
+- **Duplex:** `gemini-3.8-live` connects in **0.302 s** with **0.717 s TTFA** on a prebuilt voice (`Kore`), and **rejects a
+  custom `voice_...`** (`APIError 1007: Replicated voice is not supported for this model`) — a live duplex path runs on
+  library voices only.
+- **Multi-speaker:** prebuilt `Kore`+`Fenrir`, and prebuilt + custom concatenated through `audio/l16`, both sound natural.
+**Binding constraints to design around.** **200 stored custom voices per project, 1-year TTL from last use** (the cast
+fits; the players do not), and multi-speaker generation is **capped at two prebuilt speakers**, so a custom-voice dialogue
+is synthesized per turn and concatenated.
+**What it unblocks.** (a) A **voice-production unit**: design the ~64 voices once, carry their `voice_...` IDs, pre-render
+the fillers, cache the lines, own the retry. (b) The **conversational-input design** JR named as the next question — how an
+agent's turns reach the model at all: one call per turn, `speech_metadata.style` per turn rather than one long persona
+block, `|backchannel|` for overlap, and which lines are pre-rendered versus live against the 1.1–1.7 s TTFA.
+**What it does not settle.** The players' layer (Kokoro accents versus the **217 `en-US` library voices**); the duplex
+pipeline vendor (`gemini-3.8-live` versus LiveKit/Pipecat per the feasibility study's phase 2); and the total turn budget
+with the reasoning call sitting in front of the TTS.
+**Evidence.** `docs/reference/VOICE_AGENTS_FEASIBILITY.md` §4.1 and §10; commits `796d1b7a` (design previews) and
+`0abbd45b` (funded synthesis, TTFA, multi-speaker, Live); `data/reference/voice_spike/` (the WAVs, `created_voices.json`
+with the four `voice_...` IDs, `spike_report.json`); board M-2163/M-2165.
+**First step.** None — the spike was it. The next step is a **plan** for the 64-voice production run plus the
+conversational-input shaping, not another decision. The accent session's Kokoro plan
+(`docs/not_started/REGIONAL_ACCENT_POC_PLAN.md`, untracked WIP) is now the players' layer only.
+
+---
+
+**Status of the thirty-four: all decided (D1–D34).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554

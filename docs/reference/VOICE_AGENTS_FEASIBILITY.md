@@ -524,6 +524,11 @@ Asked by JR on 2026-11-19:
 
 ### 10.6 Recommendation for JR (evidence only — not decided)
 
+> **DECIDED 2026-11-19 (JR: "Gemini wins").** Gemini 3.8 TTS is the voice layer for the ~64 named cast; Kokoro keeps the
+> 2,847 players. The decision and its constraints are recorded as **D34** in `OPEN_DECISIONS.md`, which also marks D31
+> (the Kokoro-native accent route) as superseded **for the cast only**. The bullets below are the evidence as it stood
+> before JR's call, kept for the audit trail.
+
 - **vs. ElevenLabs:** On our criteria, **Gemini 3.8 TTS wins on cost (3–8× cheaper in 2026), register-brief voice design, and accent control without cloning**, and handled NFL names/numbers/picks (`Malik`, `Ja'Marr`, `2028 first`, `third and six`) cleanly in every test line. Its main caveats are **1.14–1.70 s nominal TTFA** (needs pre-rendered fillers + 6–8 s retry timeouts to guard against occasional ~135 s stalls) and the **200 custom-voice project cap**.
 - **vs. Kokoro accent route (D31):**
   - **For the ~64 named cast (GMs, owners, coaches, media):** **Strong candidate to replace Kokoro + Colab/GPU accent training** — fits easily under 200 slots, eliminates accent training entirely, and works with `flash-lite` at ~$0.012 / 1k chars (~$0.05 per 10-minute call).
