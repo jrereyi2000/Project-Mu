@@ -1,0 +1,505 @@
+"""Voice Design and stock assignment (VOICE_CAST_SCAFFOLDING_PLAN.md §2.4, §4, U4).
+
+Synthetic and offline: a **fake client** stands in for `google.genai`, a `tmp_path` registry stands in for
+`data/voice_cast/registry.json`, and an injected catalogue list stands in for `data/voice_cast/library.json`. No
+network, no database, no real voice designed and nothing spent.
+"""
+import json
+
+import pytest
+
+from tools.voice_cast import brief as brief_module
+from tools.voice_cast import design
+from tools.voice_cast.design import (
+    DESIGN_ESTIMATE_USD,
+    DesignError,
+    accent_family,
+    assign_stock,
+    design_cast,
+    design_one,
+    estimate,
+    price,
+)
+from tools.voice_cast.registry import CAP, Registry
+
+SEASON = 2026
+NOW = "2026-11-19T14:16:47+00:00"
+EXPIRES = "2099-01-01T00:00:00+00:00"     # never expires during a test
+WAV = b"RIFF$\x00\x00\x00WAVEfmt "        # enough of a WAV header to be written and read back
+USAGE = {
+    "total_input_tokens": 230,
+    "total_output_tokens": 700,
+    "total_thought_tokens": 300,
+    "total_tokens": 1230,
+    "output_tokens_by_modality": [{"modality": "audio", "tokens": 700}],
+}
+USAGE_USD = round(230 / 1e6 * 0.50 + (700 + 300) / 1e6 * 6.00, 6)     # §10.3, flash-lite
+
+
+# ------------------------------------------------------------------------------- a fake client ---
+class FakeAudio:
+    def __init__(self, data):
+        self.data = data
+
+
+class FakeVoice:
+    """A `voices.create` response: a persistent id, the 1-year TTL, the usage and the audition WAV."""
+
+    def __init__(self, voice_id, display_name, expire_time=EXPIRES, usage=None, audio=WAV):
+        self.id = voice_id
+        self.name = f"voices/{voice_id}"
+        self.display_name = display_name
+        self.expire_time = expire_time
+        self.usage = dict(USAGE if usage is None else usage)
+        self.sample_audio = FakeAudio(audio) if audio is not None else None
+
+
+class FakeVoices:
+    def __init__(self, library=None, expire_time=EXPIRES, usage=None, audio=WAV):
+        self.library = list(library or ())
+        self.list_calls = 0
+        self.creates = []
+        self.expire_time = expire_time
+        self.usage = usage
+        self.audio = audio
+
+    def list(self, **kwargs):
+        self.list_calls += 1
+        return list(self.library)
+
+    def create(self, voice=None, store=None):
+        self.creates.append({"voice": voice, "store": store})
+        n = len(self.creates)
+        return FakeVoice(f"voice_u4created{n:04d}", (voice or {}).get("display_name"),
+                         expire_time=self.expire_time, usage=self.usage, audio=self.audio)
+
+
+class FakeClient:
+    def __init__(self, library=None, **kwargs):
+        self.voices = FakeVoices(library, **kwargs)
+
+
+# ------------------------------------------------------------------------------------- fixtures ---
+def person(key, *, role="gm", team=None, source="design", display_name=None, **brief_input):
+    """One cast row in cast.py's shape."""
+    body = {"role": role, "team": team, "team_city": None, "team_name": None, "display_name": display_name or key,
+            "name": display_name or key, "gender": None, "age": None, "age_band": None, "sliders": None,
+            "traits": [], "samples": None, "voice": None, "voice_card": None, "voice_card_source": None,
+            "template_role": None, "archetype": None, "handle": None, "persona_id": None, "profile_key": None,
+            "slant": None, "schemes": None}
+    body.update(brief_input)
+    return {"person_key": key, "role": role, "team": team, "display_name": display_name or key,
+            "voice_source": source, "persona_source": "synthetic", "brief_input": body}
+
+
+def make_brief(key, *, accent_target="Southeast (small market)", gender="male", age_band="mid",
+               text="Speak low, plain and unhurried, with a Southeast accent."):
+    """A brief in brief.py's shape with a real payload hash."""
+    body = {"persona_key": key, "display_name_hint": key, "gender": gender, "accent_target": accent_target,
+            "age_band": age_band, "pace": "measured", "register": "plain, blunt, no flourish",
+            "style_hint": "even tone, measured pace", "brief_text": text, "brief_sha256": ""}
+    body["brief_sha256"] = brief_module.payload_sha256(body)
+    return body
+
+
+def catalogue():
+    """A small catalogue with one voice in each of the accents a Southeast male GM can want."""
+    return [
+        {"id": "voice_south1", "display_name": "Southern One", "accent": "Inland Southern", "gender": "male",
+         "pitch": "low", "language_code": "en-US", "type": "prebuilt"},
+        {"id": "voice_south2", "display_name": "Southern Two", "accent": "Inland Southern", "gender": "male",
+         "pitch": "medium", "language_code": "en-US", "type": "prebuilt"},
+        {"id": "voice_gulf_f", "display_name": "Gulf Female", "accent": "Gulf Coast", "gender": "female",
+         "pitch": "medium", "language_code": "en-US", "type": "prebuilt"},
+        {"id": "voice_ga_m", "display_name": "General Male", "accent": "General American", "gender": "male",
+         "pitch": "medium", "language_code": "en-US", "type": "prebuilt"},
+        {"id": "voice_ga_f", "display_name": "General Female", "accent": "General American", "gender": "female",
+         "pitch": "medium", "language_code": "en-US", "type": "prebuilt"},
+        {"id": "voice_east_m", "display_name": "East Male", "accent": "East Coast", "gender": "male",
+         "pitch": "medium", "language_code": "en-US", "type": "prebuilt"},
+    ]
+
+
+def stored_row(key, **overrides):
+    """A stored (designed) registry row occupying a slot."""
+    row = {"person_key": key, "brief_sha256": "0" * 64, "voice_id": f"voice_stored_{key.replace(':', '_')}",
+           "model": "models/gemini-3.8-flash-tts", "display_name": f"mu-{key}", "stock": False,
+           "accent": "Inland Southern", "gender": "male", "created_at": NOW, "expire_time": EXPIRES,
+           "last_used_at": None, "status": "active", "preview_path": None, "approved_by": None,
+           "approved_at": None}
+    row.update(overrides)
+    return row
+
+
+@pytest.fixture()
+def path(tmp_path):
+    return tmp_path / "voice_cast" / "registry.json"
+
+
+@pytest.fixture()
+def registry(path):
+    return Registry.load_or_new(path)
+
+
+@pytest.fixture()
+def previews(tmp_path):
+    return tmp_path / "previews"
+
+
+@pytest.fixture()
+def cast_rows():
+    """Three designed people and two stock beat reporters (Q1: the beat spends no slot)."""
+    return [
+        person("gm:101", role="gm", team="CAR", display_name="Silas Jessup"),
+        person("owner:CAR", role="owner", team="CAR", display_name="Vera Abernathy"),
+        person("media:ESPN", role="media", display_name="The Athletic"),
+        person("media:beat:CAR", role="media", team="CAR", source="stock", display_name="Carolina beat reporter"),
+        person("media:beat:ATL", role="media", team="ATL", source="stock", display_name="Atlanta beat reporter"),
+    ]
+
+
+@pytest.fixture()
+def briefs():
+    return {
+        "gm:101": make_brief("gm:101", gender="male", accent_target="Southeast (small market)"),
+        "owner:CAR": make_brief("owner:CAR", gender="female", accent_target="Southeast (small market)"),
+        "media:ESPN": make_brief("media:ESPN", gender="male", accent_target="none"),
+        "media:beat:CAR": make_brief("media:beat:CAR", accent_target="Southeast (small market)"),
+        "media:beat:ATL": make_brief("media:beat:ATL", accent_target="Southeast (small market)"),
+    }
+
+
+def prefill(registry, count, *, tag="other"):
+    """Give the registry `count` stored voices so only a known headroom is left."""
+    for index in range(count):
+        registry.put(stored_row(f"gm:{tag}-{index:03d}"))
+
+
+# --------------------------------------------------------------------------------- price/estimate ---
+def test_the_price_is_the_measured_rate_and_thought_tokens_bill_as_audio():
+    assert price(USAGE, "gemini-3.8-flash-lite-tts") == USAGE_USD
+    # the dearer flash rate on the same usage
+    assert price(USAGE, "models/gemini-3.8-flash-tts") == round(
+        230 / 1e6 * 0.50 + (700 + 300) / 1e6 * 9.00, 6)
+    assert price(None) == 0.0
+
+
+def test_the_estimate_is_the_plans_per_voice_figure():
+    assert estimate([1, 2, 3]) == round(3 * 0.0069, 6)
+    assert DESIGN_ESTIMATE_USD == 0.0069
+
+
+# ------------------------------------------------------------------------------------ design_one ---
+def test_design_one_creates_stores_the_row_the_preview_and_one_ledger_entry(registry, previews):
+    client = FakeClient()
+    brief = make_brief("gm:101")
+    result = design_one(client, brief, registry, preview_dir=previews)
+
+    assert result["status"] == "created"
+    assert len(client.voices.creates) == 1
+
+    sent = client.voices.creates[0]
+    assert sent["store"] is True
+    assert sent["voice"]["type"] == "prompted"
+    assert sent["voice"]["language_code"] == "en-US"
+    assert sent["voice"]["prompted"]["input"] == brief["brief_text"]
+    assert sent["voice"]["display_name"] == "mu-gm-101"
+
+    row = registry.get("gm:101")
+    assert row["stock"] is False
+    assert row["status"] == "active"
+    assert row["voice_id"] == result["voice_id"]
+    assert row["brief_sha256"] == brief["brief_sha256"]
+    assert row["expire_time"] == "2099-01-01T00:00:00+00:00"       # the TTL the API returned
+    assert row["preview_path"] == str(previews / f"{result['voice_id']}.wav")
+    assert (previews / f"{result['voice_id']}.wav").read_bytes() == WAV
+
+    ledger = registry.spend_log()
+    assert len(ledger) == 1
+    assert ledger[0]["kind"] == "design"
+    assert ledger[0]["person_key"] == "gm:101"
+    assert ledger[0]["usd"] == USAGE_USD
+    assert ledger[0]["tokens"] == 1230
+
+
+def test_design_one_dry_run_calls_nothing_and_costs_nothing(registry, previews):
+    client = FakeClient()
+    result = design_one(client, make_brief("gm:101"), registry, dry_run=True, preview_dir=previews)
+
+    assert result["status"] == "dry_run"
+    assert result["estimated_usd"] == DESIGN_ESTIMATE_USD
+    assert client.voices.creates == []
+    assert registry.rows() == []
+    assert registry.spend_log() == []
+
+
+def test_design_one_refuses_a_brief_with_no_text(registry):
+    brief = make_brief("gm:101", text="")
+    with pytest.raises(DesignError):
+        design_one(FakeClient(), brief, registry)
+
+
+# ------------------------------------------------------------------------------------ design_cast ---
+def test_a_cast_of_three_designs_three_and_a_second_run_reuses_all_three(
+        registry, cast_rows, briefs, previews):
+    client = FakeClient()
+    first = design_cast(client, SEASON, registry=registry, cast=cast_rows, briefs=briefs,
+                        current_season=SEASON, preview_dir=previews)
+
+    assert first["status"] == "ok"
+    assert len(first["designed"]) == 3
+    assert [row["person_key"] for row in first["designed"]] == ["gm:101", "owner:CAR", "media:ESPN"]
+    assert len(client.voices.creates) == 3
+    assert first["spent_usd"] == round(3 * USAGE_USD, 6)
+
+    second = design_cast(client, SEASON, registry=registry, cast=cast_rows, briefs=briefs,
+                         current_season=SEASON, preview_dir=previews)
+
+    assert second["status"] == "ok"
+    assert second["designed"] == []
+    assert len(second["reused"]) == 3
+    assert {item["person_key"] for item in second["reused"]} == {"gm:101", "owner:CAR", "media:ESPN"}
+    assert len(client.voices.creates) == 3                 # idempotent on brief_sha256: no second call
+    assert second["spent_usd"] == 0.0
+    assert len(registry.spend_log()) == 3                  # and no second charge
+
+
+def test_a_changed_brief_is_re_designed_and_uses_no_extra_slot(registry, cast_rows, briefs, previews):
+    client = FakeClient()
+    design_cast(client, SEASON, registry=registry, cast=cast_rows[:1], briefs=briefs,
+                current_season=SEASON, preview_dir=previews)
+    headroom_after_first = registry.headroom()
+
+    changed = dict(briefs)
+    changed["gm:101"] = make_brief("gm:101", text="Now clipped, impatient, cuts filler.")
+    result = design_cast(client, SEASON, registry=registry, cast=cast_rows[:1], briefs=changed,
+                         current_season=SEASON, preview_dir=previews)
+
+    assert result["status"] == "ok"
+    assert len(result["designed"]) == 1
+    assert result["designed"][0]["brief_sha256"] == changed["gm:101"]["brief_sha256"]
+    assert len(client.voices.creates) == 2
+    assert registry.headroom() == headroom_after_first               # the row was replaced, not added
+    assert len(registry.spend_log()) == 2
+
+
+def test_the_season_guard_refuses_a_season_that_is_not_the_leagues_current_one(
+        registry, cast_rows, briefs, previews):
+    client = FakeClient()
+    refused = design_cast(client, 2034, registry=registry, cast=cast_rows, briefs=briefs,
+                          current_season=SEASON, preview_dir=previews)
+
+    assert refused["status"] == "blocked"
+    assert refused["reason"] == "not_current_season"
+    assert "force=True" in refused["message"]
+    assert client.voices.creates == []
+    assert registry.rows() == []
+    assert registry.spend_log() == []
+
+    forced = design_cast(client, 2034, registry=registry, cast=cast_rows, briefs=briefs,
+                         current_season=SEASON, force=True, preview_dir=previews)
+
+    assert forced["status"] == "ok"
+    assert len(forced["designed"]) == 3
+    assert len(client.voices.creates) == 3
+
+
+def test_an_unknown_current_season_blocks_rather_than_guessing_the_calendar(
+        registry, cast_rows, briefs, previews, monkeypatch):
+    monkeypatch.delenv(design.CURRENT_SEASON_ENV, raising=False)
+    client = FakeClient()
+    result = design_cast(client, SEASON, registry=registry, cast=cast_rows, briefs=briefs,
+                         preview_dir=previews)
+
+    assert result["status"] == "blocked"
+    assert result["reason"] == "unknown_current_season"
+    assert client.voices.creates == []
+
+
+def test_dry_run_calls_nothing_and_prices_only_the_designed_rows(
+        registry, cast_rows, briefs, previews, path):
+    client = FakeClient()
+    result = design_cast(client, SEASON, dry_run=True, registry=registry, cast=cast_rows, briefs=briefs,
+                         current_season=SEASON, preview_dir=previews)
+
+    assert result["status"] == "dry_run"
+    assert client.voices.creates == []
+    assert not path.exists()                               # nothing written at all
+    assert [item["person_key"] for item in result["planned"]] == ["gm:101", "owner:CAR", "media:ESPN"]
+    assert result["skipped_stock"] == 2
+    assert result["estimated_usd"] == round(3 * DESIGN_ESTIMATE_USD, 6)
+    assert result["spent_usd"] == 0.0
+    assert "brief" not in result["planned"][0]             # the report carries the hash, not the prose
+
+
+def test_headroom_zero_blocks_before_any_call(registry, cast_rows, briefs, previews):
+    prefill(registry, CAP)
+    assert registry.headroom() == 0
+    client = FakeClient()
+    result = design_cast(client, SEASON, registry=registry, cast=cast_rows, briefs=briefs,
+                         current_season=SEASON, preview_dir=previews)
+
+    assert result["status"] == "blocked"
+    assert result["reason"] == "no_headroom"
+    assert client.voices.creates == []
+
+
+def test_a_batch_larger_than_headroom_blocks(registry, cast_rows, briefs, previews):
+    prefill(registry, CAP - 2)
+    assert registry.headroom() == 2
+    client = FakeClient()
+    result = design_cast(client, SEASON, registry=registry, cast=cast_rows, briefs=briefs,
+                         current_season=SEASON, preview_dir=previews)
+
+    assert result["status"] == "blocked"
+    assert result["reason"] == "batch_over_headroom"
+    assert "needs 3" in result["message"] and "headroom is 2" in result["message"]
+    assert client.voices.creates == []
+
+
+def test_design_cast_never_touches_a_stock_person(registry, cast_rows, briefs, previews):
+    client = FakeClient()
+    result = design_cast(client, SEASON, registry=registry, cast=cast_rows, briefs=briefs,
+                         current_season=SEASON, preview_dir=previews)
+
+    assert result["skipped_stock"] == 2
+    for key in ("media:beat:CAR", "media:beat:ATL"):
+        assert registry.get(key) is None                         # not assigned here, not designed here
+        assert key not in {entry["person_key"] for entry in registry.spend_log()}
+        assert key not in {item["person_key"] for item in result["designed"]}
+        assert key not in {item["person_key"] for item in result["reused"]}
+    assert len(client.voices.creates) == 3
+
+
+def test_limit_caps_the_batch(registry, cast_rows, briefs, previews):
+    client = FakeClient()
+    result = design_cast(client, SEASON, limit=2, registry=registry, cast=cast_rows, briefs=briefs,
+                         current_season=SEASON, preview_dir=previews)
+
+    assert result["status"] == "ok"
+    assert len(result["designed"]) == 2
+    assert len(client.voices.creates) == 2
+    assert [item["person_key"] for item in result["planned"]] == ["gm:101", "owner:CAR"]
+
+
+def test_a_stock_person_is_not_counted_in_the_design_estimate(registry, cast_rows, briefs, previews):
+    """§4: the estimate counts designed voices only, whatever the beat's size."""
+    client = FakeClient()
+    result = design_cast(client, SEASON, dry_run=True, registry=registry, cast=cast_rows, briefs=briefs,
+                         current_season=SEASON, preview_dir=previews)
+
+    assert result["summary"]["designed"] == 3
+    assert result["summary"]["stock"] == 2
+    assert result["estimated_usd"] == estimate([1, 2, 3])
+
+
+# ------------------------------------------------------------------------------------ assign_stock ---
+def test_assign_stock_writes_a_catalogue_row_with_no_ttl_and_a_zero_dollar_entry(registry):
+    client = FakeClient()
+    brief = make_brief("media:beat:CAR")
+    result = assign_stock(client, person("media:beat:CAR", source="stock"), brief, registry,
+                          library=catalogue())
+
+    assert result["status"] == "assigned"
+    assert result["usd"] == 0.0
+    assert client.voices.creates == []                     # a catalogue match is never a design call
+
+    row = registry.get("media:beat:CAR")
+    assert row["stock"] is True
+    assert row["expire_time"] is None                      # a catalogue reference carries no TTL
+    assert row["status"] == "active"
+    assert row["voice_id"] in {voice["id"] for voice in catalogue()}
+    assert row["accent"] == "Inland Southern"              # the Southeast family, not a fallback
+    assert registry.headroom() == CAP                      # zero slots spent
+
+    ledger = registry.spend_log()
+    assert len(ledger) == 1
+    assert ledger[0]["kind"] == "stock"
+    assert ledger[0]["usd"] == 0.0
+
+
+def test_the_same_person_twice_proposes_the_same_catalogue_voice(path, tmp_path):
+    first = Registry.load_or_new(tmp_path / "one.json")
+    second = Registry.load_or_new(tmp_path / "two.json")
+    person_row = person("media:beat:CAR", source="stock")
+    brief = make_brief("media:beat:CAR")
+
+    a = assign_stock(FakeClient(), person_row, brief, first, library=catalogue())
+    b = assign_stock(FakeClient(), person_row, brief, second, library=catalogue())
+
+    assert a["voice_id"] == b["voice_id"]                  # a stable hash of person_key, not list order
+    shuffled = list(reversed(catalogue()))
+    c = assign_stock(FakeClient(), person_row, brief, Registry.load_or_new(tmp_path / "three.json"),
+                     library=shuffled)
+    assert c["voice_id"] == a["voice_id"]
+
+    again = assign_stock(FakeClient(), person_row, brief, first, library=catalogue())
+    assert again["status"] == "reused"
+    assert again["voice_id"] == a["voice_id"]
+    assert len(first.spend_log()) == 1                     # a re-run does not charge twice
+
+
+def test_a_filter_with_no_candidates_records_the_gap_and_never_designs(registry):
+    library = [{"id": "voice_tokyo", "display_name": "Tokyo", "accent": "Tokyo Japanese", "gender": "female",
+                "pitch": "high", "language_code": "ja-JP", "type": "prebuilt"}]
+    client = FakeClient()
+    brief = make_brief("media:beat:CAR", gender="male", accent_target="Southeast (small market)")
+    result = assign_stock(client, person("media:beat:CAR", source="stock"), brief, registry, library=library)
+
+    assert result["status"] == "no_candidate"
+    assert "does not design instead" in result["reason"]
+    assert client.voices.creates == []                     # the gap is reported, not papered over with a slot
+    assert registry.rows() == []
+    assert registry.spend_log() == []
+    assert registry.headroom() == CAP
+
+
+def test_assign_stock_falls_back_to_general_american_before_giving_up(registry):
+    library = [voice for voice in catalogue() if voice["accent"] == "General American"]
+    result = assign_stock(FakeClient(), person("media:beat:ATL", source="stock"),
+                          make_brief("media:beat:ATL", gender="male"), registry, library=library)
+
+    assert result["status"] == "assigned"
+    assert result["accent"] == "General American"
+    assert result["matched"] == "accent+gender+pitch"
+
+
+def test_a_garbled_catalogue_raises_instead_of_reporting_a_gap(registry, tmp_path):
+    bad = tmp_path / "library.json"
+    bad.write_text("{ not json", encoding="utf-8")
+    with pytest.raises(DesignError):
+        design.load_library(bad)
+
+    good = tmp_path / "no_voices.json"
+    good.write_text(json.dumps({"total": 0}), encoding="utf-8")
+    with pytest.raises(DesignError):
+        design.load_library(good)
+
+
+def test_the_dry_run_report_lists_the_cast_its_count_and_the_estimate(registry, cast_rows, briefs, previews):
+    result = design_cast(FakeClient(), SEASON, dry_run=True, registry=registry, cast=cast_rows, briefs=briefs,
+                         current_season=SEASON, preview_dir=previews)
+    text = design.format_report(result)
+
+    assert "season 2026" in text and "dry run" in text
+    assert "3 designed, 2 stock" in text
+    assert "gm:101" in text and "owner:CAR" in text and "media:ESPN" in text
+    assert "media:beat:CAR" not in text
+    assert "to design (3" in text
+    assert "$0.0207" in text                     # $0.0069 × 3
+    assert "estimate: $0.0207" in text
+
+
+def test_a_blocked_run_says_why_in_its_report(registry, cast_rows, briefs, previews):
+    result = design_cast(FakeClient(), 2034, registry=registry, cast=cast_rows, briefs=briefs,
+                         current_season=SEASON, preview_dir=previews)
+    text = design.format_report(result)
+    assert "refused [not_current_season]" in text
+    assert "force=True" in text
+
+
+def test_the_accent_family_is_the_catalogues_own_vocabulary():
+    assert accent_family("Southeast (small market)") == ("Inland Southern", "Gulf Coast", "General American")
+    assert accent_family("none") == ("General American",)
+    assert accent_family("East Coast") == ("East Coast",)
+    assert accent_family("Mars (small market)") == ("General American",)
