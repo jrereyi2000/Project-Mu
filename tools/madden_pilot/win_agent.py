@@ -646,7 +646,12 @@ def _pids_of(name: str) -> list[int]:
 
 
 def cmd_kill(a) -> dict:
-    """End Madden27.exe or MMCModManager.exe.
+    """End Madden27.exe, MMCModManager.exe or EALaunchHelper.exe.
+
+    `EALaunchHelper.exe` is on the list because it is the other half of a failed hand-off: when
+    EA Desktop cannot answer a launch the helper waits its own 60 s watchdog for a
+    launch-complete event that never comes and stays running with nothing to launch, and two of
+    them piled up over three launches on 2026-11-18 (M-2011, `KILL_ALLOW`).
 
     `--graceful` sends the window close (taskkill without /F) instead of the hard terminate: the
     game's EA AntiCheat seems to leave the *next* launch to die within a minute or two when the

@@ -660,3 +660,21 @@ def test_the_machine_never_changes_the_check_verdict(tree, tmp_path):
         ("incomplete-run", "OPEN"),
     )
     assert mf.main(["--root", str(tree), "--guide", str(guide), "--check"]) == 1
+
+
+def test_the_dead_session_row_and_its_class_name_the_fsm_rule_not_has_auth():
+    """`155ecbb7` (builder-74) deleted `has-auth` as the EA signal after audit-c1 F1 (M-2051/M-2064).
+
+    The guide's `refused-ea-session` row and the tool's one-line title must say what the preflight
+    reads — the last `DesktopFSM[...]: state changed: X -> Y` plus a later `"code":100105` — and
+    must not present `has-auth:[false]` as evidence again (builder-77, M-2101 item 1). Red on the
+    parent `155ecbb7`: both named `has-auth:[false]` as the marker."""
+    row = mf.parse_guide(str(GUIDE))["refused-ea-session"]
+    assert "has-auth" not in row["symptom"].lower(), row["symptom"]
+    assert "awaitingAuthentication" in row["symptom"], row["symptom"]
+    assert "100105" in row["symptom"], row["symptom"]
+    # The cause keeps one clause saying why the line is not evidence, so nobody re-derives the bug.
+    assert "has-auth" in row["cause"].lower(), row["cause"]
+    signature = next(cls.signature for cls in mf.CLASSES if cls.key == "refused-ea-session")
+    assert "has-auth" not in signature.lower(), signature
+    assert "100105" in signature, signature

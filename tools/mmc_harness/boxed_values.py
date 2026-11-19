@@ -239,13 +239,19 @@ def _load(path: str) -> dict:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("command", nargs="?", default="dump", choices=["dump", "variant"])
+    ap.add_argument("command", nargs="?", default="dump",
+                    help="dump (the default) or variant; a dump path here means `dump`")
     ap.add_argument("paths", nargs="*")
     ap.add_argument("--out")
     ap.add_argument("--symbol")
     ap.add_argument("--brt-dump", help="the BundleRefTable asset dump (banner_bundles-style JSON)")
     ap.add_argument("--brt-names", help="a text file of resource-payload names, one per line")
     args = ap.parse_args(argv)
+    # The documented one-argument form is `boxed_values <dump.json>` (module docstring, spec row),
+    # so a first argument that is not a verb is the dump path, not a bad command (builder-76's LOW).
+    if args.command not in ("dump", "variant"):
+        args.paths.insert(0, args.command)
+        args.command = "dump"
 
     if args.command == "dump":
         if len(args.paths) != 1:

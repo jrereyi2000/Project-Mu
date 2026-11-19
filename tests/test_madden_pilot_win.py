@@ -901,3 +901,14 @@ def test_window_info_reports_the_extended_style(agent, monkeypatch):
     info = agent._window_info(7)
     assert info["style"] == "0x14000000"
     assert info["exstyle"] == "0x80020"                  # WS_EX_LAYERED | WS_EX_TRANSPARENT
+
+
+def test_kill_documents_every_process_the_driver_allows(agent):
+    """`cmd_kill`'s docstring is where a user learns what `kill` may end.
+
+    `EALaunchHelper.exe` joined `KILL_ALLOW` with the `ea-helper` refusal (audit-c1 F3,
+    `4739eadd`, M-2011) and the docstring still named only two exes (builder-77, M-2101 item 2).
+    Red on the parent: the helper's name was missing."""
+    assert "EALaunchHelper.exe" in agent.KILL_ALLOW
+    for name in agent.KILL_ALLOW:
+        assert name in agent.cmd_kill.__doc__, name

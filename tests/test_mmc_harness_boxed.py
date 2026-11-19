@@ -342,6 +342,22 @@ def test_the_variant_dependency_list_is_the_widget_plus_its_one_bundle():
     assert all(t not in dep["bundle_ref_table_textures"] for t in dep["textures"])
 
 
+def test_the_documented_one_argument_form_reads_a_dump(tmp_path):
+    """The module docstring's form is `boxed_values <dump.json>`, with no verb.
+
+    The optional positional used to carry `choices=["dump", "variant"]`, so the documented path
+    landed in it and argparse rejected it (builder-76's LOW, M-2095). Red on the parent: SystemExit
+    status 2. The explicit `dump` verb must keep working and answer the same file."""
+    documented = tmp_path / "resolved.json"
+    assert bv.main([str(SLICE), "--out", str(documented)]) == 0
+    report = json.loads(documented.read_text())
+    assert report["summary"]["boxed"] == 14
+    assert report["source"] == str(SLICE)
+    verbed = tmp_path / "resolved-with-verb.json"
+    assert bv.main(["dump", str(SLICE), "--out", str(verbed)]) == 0
+    assert verbed.read_text() == documented.read_text()
+
+
 def test_the_variant_needs_a_real_widget_asset():
     try:
         bv.variant_dependencies({"asset": "", "type": "RimeWidgetBlueprint"}, [])

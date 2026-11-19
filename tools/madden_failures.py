@@ -351,7 +351,7 @@ CLASSES: Sequence[Class] = (
     # (builder-71, M-2011): a dead refresh token, and the helper a failed hand-off leaves behind.
     Class(
         "refused-ea-session",
-        "EA Desktop is not signed in (refresh_token is invalid / has-auth:[false])",
+        "EA Desktop is not signed in (FSM awaitingAuthentication, then a 100105 token failure)",
         (r"^EA Desktop is not signed in",),
     ),
     Class(
