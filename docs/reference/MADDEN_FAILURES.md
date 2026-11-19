@@ -243,6 +243,13 @@ That is 40 mods enabled, and it reached `FRANCHISE_LANDING` three times (BB, BB2
 `manager_config.backup-20261119-045803-before-mu-base-update-fix.json`), without the face packs, which it
 never had.** Its enabled set (40) now equals `Mu Test`'s, so `mod_builder install`'s "Mu Test = Mu Base
 + one mod" stays valid. `ModData\Mu Base` is rebuilt on the next `Mu Base` launch, which needs the UAC prompt approved.
+**Franchise Mod 2.1** (Sabos, JR's download of 2026-11-19, `PC_MODS/MMC SABOS M27 Franchise Mod/`) does not
+fix it: it is stamped game build **3464873**, still carries the old `Gamemode_Common`/`uipreload_blackbox`
+collector ids, and Frosty refuses it alone on 3487906 (`data/pilot_runs/2026-11-19_050755_mod_update_fix_FM21`).
+It sits in the Mods folder, off in `Mu Test`. The download's `SabosFranchiseModPatch.exe` has not been run.
+**The 40-mod pack is not crash-free:** six launches gave five passes (BB, BB2, PROOF4, RECHECK1, RECHECK2) and one
+crash at 59 s off the unchanged tree (`2026-11-19_051013_mod_update_fix_RECHECK`, a minidump plus two CrashDumps).
+Treat one crash as noise and relaunch; two in a row means investigate.
 **Still not updated:** `Mu Tune` (8 broken mods enabled; the `/tune supersim` pack), `Mu Bench` (5) and
 `Mu Base NoStadium` (5). JR is looking for new builds of the roster mod and FranchiseMod1.3. Building our
 own roster mod would be a `legacy-replace` of `common/franchise/frantkdata/0/franchise-franchise-binary.ftc`
