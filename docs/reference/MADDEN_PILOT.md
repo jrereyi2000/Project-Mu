@@ -528,21 +528,25 @@ live PC session answers; **this route has not been run live yet**.
 
 ### 5.4a The EA splash is dismissed, not clicked (`--keep-splash`)
 
-With EA Desktop in offline mode — or in the queued-state failure of 2026-11-19 — `EALaunchHelper.exe`
-opens its `EA Splash Screen` and never receives the launch-complete event, so the splash sits over
-Madden for the whole session: every frame and every OCR line is the splash (`MADDEN_FAILURES.md`
-§7). Clicking it, Alt+F4 on it and pressing keys at it were the workarounds; **JR's rule (2026-11-19)
-is a process kill instead**, which also sidesteps UIPI, because a non-elevated sender cannot type
-into an elevated game window.
+`EALaunchHelper.exe` opens its `EA Splash Screen` on **every** launch, and it is only dismissed by a
+kill. Two measured shapes: with EA Desktop in offline mode the helper never receives the
+launch-complete event and the splash sits over Madden for the whole session, every frame and OCR line
+the splash (2026-11-18, M-1917); on 2026-11-19 it held a launch queued behind an unanswered EA `This
+game requires permissions` dialog, where the client's own logs were `authenticated`/`offline:false`, so
+offline mode is not the measured cause of that one (`MADDEN_FAILURES.md` §7, M-2230). Clicking it,
+Alt+F4 on it and pressing keys at it were the workarounds; **JR's rule (2026-11-19) is a process kill
+instead** — no input into the game's window, so the UIPI wall a non-elevated key sender hits cannot
+block it.
 
 Both launching jobs (`launch`, `boot-game`, and anything that calls them) do it in two halves:
 
-1. **Before the start:** `clear_splash_before_start` kills `EALaunchHelper.exe` and `EALauncher.exe`
-   if either is alive while `Madden27.exe` is not — a helper left by an earlier launch holds the
-   splash and the next hand-off queues behind it, so the game never appears. It runs *before* the
-   preflight, so a helper this run could not clear (an elevated one) is still the `ea-helper`
-   refusal and still names the manual `kill`. `EADesktop.exe` is deliberately **not** cleared here:
-   it is what receives MMC's launch.
+1. **Before the start:** `clear_splash_before_start` looks for a helper alive while `Madden27.exe`
+   is not — a launch queued behind an earlier dead one, or (2026-11-19) behind an unanswered EA
+   `requires permissions` dialog inside `EADesktop` itself. When one is there it kills the two
+   helpers **and `EADesktop.exe`**, which is what cleared the queue by hand that evening (M-2230).
+   With no stale helper nothing is queued and the app is **left alone**, because it is what receives
+   MMC's launch. It runs *before* the preflight, so a helper this run could not clear (an elevated
+   one) is still the `ea-helper` refusal and still names the manual `kill`.
 2. **Once the game exists:** `_SplashWatch` rides the launch's own window-wait poll — no second
    wait — and on the first read that sees `Madden27.exe` (by exe name, never by window title) kills
    all three: `EALaunchHelper.exe`, `EALauncher.exe` and **`EADesktop.exe`**. The app is killed on

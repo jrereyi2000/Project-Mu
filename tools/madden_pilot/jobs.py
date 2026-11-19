@@ -170,7 +170,11 @@ EA_LOG_SUBDIR = ("AppData", "Local", "Electronic Arts", "EA Desktop", "Logs")
 EA_LOG_TAIL_LINES = 400            # how much of the newest log is scanned
 EA_LOG_MATCH_LINES = 6             # how many matching lines the hand-back keeps
 EA_LOG_LINE_MAX = 400              # a log line's own cap in result.json
-EA_LOG_TOKENS = ("criticaloffline", "gamelaunch", "rtp")
+EA_LOG_TOKENS = ("criticaloffline", "gamelaunch", "rtp", "permissions", "buttonindex")
+# `permissions`/`buttonindex` are the queued-launch class of 2026-11-19 (`MADDEN_FAILURES.md` §7): the
+# splash held a launch behind EA's `This game requires permissions` dialog, the dialog's answer (or its
+# absence) is a `buttonIndex` line, and without these two tokens the diagnosis quoted nothing that
+# named either — the launch looked silent.
 # EA Desktop's OFFLINE MODE is a different state from `criticalOffline`, and the one that ruins a
 # run (JR's measurement, 2026-11-18, M-1917): with offline mode on, `EALaunchHelper.exe` opens its
 # shared RTP splash and never receives the launch-complete event, so the splash sits over Madden for
@@ -249,21 +253,24 @@ EA_HELPER_WHY = ("a leftover EALaunchHelper.exe is still running while Madden is
                  "watchdog for a launch-complete event that never came)")
 # **The splash dismissal** (JR 2026-11-19): wait for the game's own process, then kill the processes
 # that hold the splash. It replaces the click and Alt+F4 workarounds we tried on 2026-11-19, and it
-# sidesteps the UIPI wall for free: a process kill, not a key or a click, so it works on a game the
-# `MaddenApp` task started elevated, where a non-elevated sender is blocked.
-# `MADDEN_FAILURES.md`'s shared-RTP-splash entry is why: with EA Desktop in offline mode the helper
-# opens its splash and never receives the launch-complete event, so the splash sits over Madden for
-# the whole session and every frame and OCR line is the splash (measured 2026-11-18, M-1917).
-# Offline mode is the intended environment, so the dismissal is part of a launch, not a repair.
-# JR's ruling (2026-11-19, in session): **`EADesktop.exe` is killed too** — offline mode is by
-# design, the game keeps its entitlement without the app, and the app is otherwise just a shell that
-# survives every launch. So all three go once `Madden27.exe` exists.
-# **And a leftover helper is cleared before the start**: a helper from an earlier launch waits its
-# own watchdog and holds the splash, so the next hand-off lands behind it and no game appears. The
-# clear runs before the preflight (a stale helper would otherwise be the `ea-helper` refusal), and
-# it clears the helpers only — `EADesktop.exe` is what receives MMC's launch, so killing it before
-# the start would leave nothing to launch the game.
-SPLASH_CLEAR_BEFORE = ("EALaunchHelper.exe", "EALauncher.exe")   # stale holders, cleared pre-start
+# needs no input into the game's window, which is what makes it the only workable route here.
+# `MADDEN_FAILURES.md`'s shared-RTP-splash entry is why: `EALaunchHelper.exe` opens its `EA Splash
+# Screen` on **every** launch and it is only dismissed by a kill. Two measured shapes of it:
+# with EA Desktop in offline mode the helper never receives the launch-complete event and the splash
+# sits over the game for the whole session (2026-11-18, M-1917); on 2026-11-19 the splash held a
+# launch queued behind an unanswered `This game requires permissions` dialog, and the client's own
+# logs were `authenticated`/`offline:false` — so offline mode is not the measured cause of that one
+# (M-2230 (1)), and the splash is not a symptom to wait out either way.
+# JR's ruling (2026-11-19, in session): **`EADesktop.exe` is killed too** — the game holds its
+# entitlement with the app gone, so there is no sign-in session to protect, and the app is otherwise
+# just a shell that survives every launch. So all three go once `Madden27.exe` exists.
+# **And a queued or stuck launch is cleared before the start**: a helper left by an earlier launch
+# waits its own watchdog and holds the splash, so the next hand-off lands behind it and no game
+# appears; on 2026-11-19 the queue came from an unanswered `This game requires permissions` dialog
+# inside `EADesktop` itself, and killing **every** EA process was the fix that worked (M-2230). So
+# when a helper is alive with no game, the clear kills the helpers *and* the app. With no stale
+# helper there is nothing queued, and `EADesktop.exe` is left alone — it is what receives MMC's launch.
+SPLASH_CLEAR_BEFORE = ("EALaunchHelper.exe", "EALauncher.exe")   # a stale one means a queued launch
 SPLASH_HOLDERS = (*SPLASH_CLEAR_BEFORE, "EADesktop.exe")         # killed once the game exists
 # What is deliberately left alive, and why, on every launch receipt. `EABackgroundService.exe` is a
 # service (it serves the app, and it is not the splash), and `EACefSubProcess.exe` is the client's
@@ -1711,19 +1718,22 @@ def _splash_error(error):
 
 
 def clear_splash_before_start(keep_splash=False):
-    """Kill a leftover EA splash holder **before** the start, and say what was there (JR 2026-11-19).
+    """Clear a queued or stuck EA launch **before** the start, and say what was there (JR 2026-11-19).
 
     A helper left by an earlier launch waits its own 60 s watchdog for a launch-complete event that
     never comes and then holds the shared-RTP splash; the next launch's hand-off lands behind it, so
-    the game never appears — the failure mode JR saw on 2026-11-19 as "several EA processes still
-    open". The two holders in `SPLASH_CLEAR_BEFORE` are cleared before the preflight (which would
-    otherwise refuse the stale helper as `ea-helper`), so a stuck helper cannot block the start.
+    the game never appears. On 2026-11-19 the same queue came from an unanswered EA `This game
+    requires permissions` dialog inside `EADesktop` itself, and the fix that worked was to kill
+    **every** EA process and relaunch (`MADDEN_FAILURES.md` §7, M-2230). So this does the same, but
+    only when there is something to clear: a helper alive with no `Madden27.exe` is that state, and
+    then `SPLASH_HOLDERS` — the two helpers **and `EADesktop.exe`** — are killed, with the receipt
+    saying what was found and ended.
 
-    `EADesktop.exe` is **not** cleared here: it is what receives MMC's launch. It is killed once
-    `Madden27.exe` exists (`SPLASH_HOLDERS`), which is the point of the dismissal. A game that is
-    already running is left entirely alone — its helper belongs to that launch — and `--keep-splash`
-    suppresses the clear while still recording what was there. `result["splash"]["prelaunch"]`
-    carries the block; the launch never fails because of it."""
+    With no stale helper there is nothing queued, and the app is **left alone**: it is what receives
+    MMC's launch. A game that is already running is left entirely alone too — its helper belongs to
+    that launch — and `--keep-splash` suppresses the clear while still recording what was there. It
+    runs before the preflight, so a helper this run could not clear is still the `ea-helper` refusal.
+    `result["splash"]["prelaunch"]` carries the block; the launch never fails because of it."""
     receipt = {"at": datetime.datetime.now().isoformat(timespec="seconds"),
                "kept": bool(keep_splash), "skipped": None, "found": [], "killed": [], "errors": [],
                "readable": None}
@@ -1737,7 +1747,11 @@ def clear_splash_before_start(keep_splash=False):
     receipt["found"] = [name for name in (*SPLASH_HOLDERS, *SPLASH_LEFT) if table.get(name)]
     if keep_splash:
         return receipt
-    for name in SPLASH_CLEAR_BEFORE:
+    if not any(table.get(name) for name in SPLASH_CLEAR_BEFORE):
+        receipt["skipped"] = (f"no stale splash holder: EADesktop.exe is left to receive MMC's "
+                              f"launch")
+        return receipt
+    for name in SPLASH_HOLDERS:
         if not table.get(name):
             continue
         try:
@@ -1750,13 +1764,13 @@ def clear_splash_before_start(keep_splash=False):
 class _SplashWatch:
     """Kill the EA splash holders the moment the game's own process exists (JR 2026-11-19).
 
-    The splash is `EALaunchHelper.exe`'s shared RTP window: with EA Desktop in offline mode it
-    never receives the launch-complete event, so it sits over Madden for the whole session
-    (`MADDEN_FAILURES.md`, measured 2026-11-18). The dismissal waits for `Madden27.exe` — by exe
-    name, never by window title, because the splash's own window is titled `EA Splash Screen` and
-    the game's window is the one being covered — and then kills `SPLASH_HOLDERS` (both helpers and
-    `EADesktop.exe`), all instances, in one pass. `EABackgroundService.exe` and
-    `EACefSubProcess.exe` are never killed, and the receipt says so.
+    The splash is `EALaunchHelper.exe`'s shared RTP window: it opens on **every** launch and is only
+    dismissed by a kill (`MADDEN_FAILURES.md`; measured 2026-11-18 offline, M-1917, and 2026-11-19
+    holding a launch queued behind an unanswered EA permissions dialog, M-2230). The dismissal waits
+    for `Madden27.exe` — by exe name, never by window title, because the splash's own window is titled
+    `EA Splash Screen` and the game's window is the one being covered — and then kills
+    `SPLASH_HOLDERS` (both helpers and `EADesktop.exe`), all instances, in one pass.
+    `EABackgroundService.exe` and `EACefSubProcess.exe` are never killed, and the receipt says so.
 
     **It invents no second wait.** `_wait_window` already polls the machine until the game's window
     appears; this rides that poll, so the read that notices the game is the read that kills it. The

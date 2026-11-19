@@ -304,10 +304,11 @@ so UIPI does not block the pilot's input. Neither the repair nor the reset to ba
 telemetry `offline:false`.
 
 **The pilot now does this itself, both halves (JR 2026-11-19, `builder-86`).** No click and no Alt+F4:
-`launch` and `boot-game` **clear a stale helper before the start** (`clear_splash_before_start`: `EALaunchHelper.exe`
-and `EALauncher.exe` killed if either is alive and no `Madden27.exe` is running, so the next hand-off cannot queue
-behind a dead one — and it runs before the preflight, so a helper this run could not clear is still the `ea-helper`
-refusal), then **dismiss the splash the moment the game exists** (`_SplashWatch`: on the first poll of the window
+`launch` and `boot-game` **clear a queued launch before the start** (`clear_splash_before_start`: when a helper is
+alive and no `Madden27.exe` is running — the state §7's queued Play leaves behind — it kills `EALaunchHelper.exe`,
+`EALauncher.exe` **and `EADesktop.exe`**, the same every-EA-process clear that worked by hand on 2026-11-19; with no
+stale helper nothing is queued and the app is left alone, because it receives MMC's launch — and it runs before the
+preflight, so a helper this run could not clear is still the `ea-helper` refusal), then **dismiss the splash the moment the game exists** (`_SplashWatch`: on the first poll of the window
 wait that sees `Madden27.exe`, by exe name and not by window title, it kills `EALaunchHelper.exe`, `EALauncher.exe`
 **and `EADesktop.exe`** — the app is killed too, on JR's ruling: the game holds its entitlement with the app gone, so
 there is no sign-in session to protect, and the app is a shell that otherwise survives every launch). It needs no

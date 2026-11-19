@@ -211,24 +211,30 @@ def test_a_wait_whose_game_never_appears_kills_nothing(monkeypatch):
 
 
 # ------------------------------------------------------------------- the pre-launch clear
-def test_a_stale_helper_is_cleared_before_the_start_and_the_app_is_left():
-    """JR 2026-11-19: a helper left by an earlier launch holds the splash and the next hand-off
-    lands behind it. It is cleared *before* MMC starts — but `EADesktop` is not, because it is what
-    receives MMC's launch."""
+def test_a_queued_launch_clears_every_ea_process_before_the_start(monkeypatch):
+    """JR 2026-11-19, and M-2230's measured fix: a helper alive with no game is a launch queued
+    behind a dead one — or behind an unanswered EA permissions dialog *inside* `EADesktop`. So the
+    clear takes the two helpers **and the app** before MMC starts."""
     calls = []
-    monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(jobs, "splash_processes", lambda names=None: table(HELPER, LAUNCHER,
-                                                                          EADESKTOP))
+                                                                         EADESKTOP))
     monkeypatch.setattr(jobs, "kill_splash_holder", lambda name: calls.append(name) or [31])
-    try:
-        block = jobs.clear_splash_before_start()
-    finally:
-        monkeypatch.undo()
-    assert calls == [HELPER, LAUNCHER]
+    block = jobs.clear_splash_before_start()
+    assert calls == [HELPER, LAUNCHER, EADESKTOP]
     assert block["found"] == [HELPER, LAUNCHER, EADESKTOP]
-    assert block["killed"] == [{"name": HELPER, "pids": [31]}, {"name": LAUNCHER, "pids": [31]}]
+    assert [entry["name"] for entry in block["killed"]] == [HELPER, LAUNCHER, EADESKTOP]
     assert block["readable"] is True and block["skipped"] is None
     assert datetime.datetime.fromisoformat(block["at"])
+
+
+def test_a_healthy_app_is_left_for_mmc_when_nothing_is_queued(monkeypatch):
+    """Nothing stale means nothing queued: the app is what receives MMC's launch and is not killed
+    before it is needed. The receipt says why it did nothing."""
+    monkeypatch.setattr(jobs, "splash_processes", lambda names=None: table(EADESKTOP))
+    monkeypatch.setattr(jobs, "kill_splash_holder", lambda name: pytest.fail("nothing to clear"))
+    block = jobs.clear_splash_before_start()
+    assert block["found"] == [EADESKTOP] and block["killed"] == [] and block["errors"] == []
+    assert "left to receive MMC's launch" in block["skipped"]
 
 
 def test_the_pre_launch_clear_leaves_a_running_game_and_its_helper_alone(monkeypatch):
@@ -239,13 +245,6 @@ def test_the_pre_launch_clear_leaves_a_running_game_and_its_helper_alone(monkeyp
     assert calls == []
     assert "already running" in block["skipped"]
     assert block["killed"] == []
-
-
-def test_the_pre_launch_clear_with_nothing_there_is_a_no_op(monkeypatch):
-    monkeypatch.setattr(jobs, "splash_processes", lambda names=None: table(EADESKTOP))
-    monkeypatch.setattr(jobs, "kill_splash_holder", lambda name: pytest.fail("nothing to kill"))
-    block = jobs.clear_splash_before_start()
-    assert block["found"] == [EADESKTOP] and block["killed"] == [] and block["errors"] == []
 
 
 def test_keep_splash_suppresses_the_pre_launch_clear_too(monkeypatch):
@@ -354,11 +353,11 @@ def test_the_launch_clears_before_the_start_and_dismisses_after_it(tmp_path, mon
                       manager_running=lambda: False, process_identity=lambda: None,
                       fingerprint=lambda pack: {"pack": pack}, preflight=False)
     assert out["status"] == "ok", out
-    assert killed[:2] == [HELPER, LAUNCHER]             # the pre-launch clear, in order
+    assert killed[:3] == [HELPER, LAUNCHER, EADESKTOP]   # the pre-launch clear, in order
     assert killed[-3:] == [HELPER, LAUNCHER, EADESKTOP]  # then the dismissal
     pre = out["splash"]["prelaunch"]
     assert pre["found"] == [HELPER, LAUNCHER, EADESKTOP] and pre["skipped"] is None
-    assert [entry["name"] for entry in pre["killed"]] == [HELPER, LAUNCHER]
+    assert [entry["name"] for entry in pre["killed"]] == [HELPER, LAUNCHER, EADESKTOP]
     assert out["splash"]["dismissed"] is True
 
 
