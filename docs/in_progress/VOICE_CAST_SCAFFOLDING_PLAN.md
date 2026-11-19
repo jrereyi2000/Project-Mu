@@ -375,7 +375,7 @@ No path appears twice. No existing file is modified, so this plan collides with 
 
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
-| U1 cast | 1 | | | | |
+| U1 cast | 1 | voice-cast/u1 | /tmp/opencode/vc-u1 | merged, 20 tests pass | 5b29f29c+ |
 | U2 brief | 1 | | | | |
 | U3 registry | 1 | voice-cast/u3 | /tmp/opencode/vc-u3 | merged, 34 tests pass | see git |
 | U4 design + stock | 2 | | | | |
