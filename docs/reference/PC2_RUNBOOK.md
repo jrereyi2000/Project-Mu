@@ -177,7 +177,10 @@ python3 -m tools.madden_pilot clone-save --from "$SRC_SAVE" --to CAREER-TUNE-P2-
 #    It stops ON the readiness card and presses nothing that starts a game.
 python3 -m tools.madden_pilot boot-game --save CAREER-TUNE-P2-ACC --to pregame
 
-# 3. the way off that card (see the caveat below: it is JR's call, and `quit` will not invent one)
+# 3. the way off that card — JR ruled 2026-11-19: END THE ACCEPTANCE HERE and close the game gracefully.
+#    The card has no catalogued exit (its Back was removed for safety, M-1801), so do NOT run `quit` from it.
+#    Close: python3 -c "from tools.madden_pilot import win; print(win.call(['kill','--name','Madden27.exe','--graceful']))"
+#    The `quit` route is exercised separately, from a hub screen, not from this card.
 #    NEVER run `advance` while the card is up. The card's own next action is READY, and READY
 #    starts a live football game: `step_advance.suggest_next_step` hands a stepped run
 #    {action: confirm, target: READY} on GAME_PREGAME_READY, so it would press READY and kick off.
@@ -187,7 +190,7 @@ python3 -m tools.madden_pilot boot-game --save CAREER-TUNE-P2-ACC --to pregame
 #    safe when 2026-11-16's Back on the card simmed a week in memory (M-1801). `--franchise` is the
 #    loaded franchise's tile name: CURRENT FRANCHISES drops the save's `CAREER-` prefix, so
 #    `CAREER-TUNE-P2-ACC` is the tile `TUNE-P2-ACC`.
-python3 -m tools.madden_pilot quit --franchise TUNE-P2-ACC
+# (no `quit` here — the card has no exit; step 4 starts from the franchise list after the graceful close)
 
 # 4. one week, exactly one stop: loads the tile again from the franchise list it is sitting on,
 #    advances one stop, copies Madden's autosave over the save, and quits to the list itself
