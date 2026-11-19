@@ -1086,14 +1086,16 @@ def test_subject_resolves_the_coach_lifecycle_persona(monkeypatch):
 
 def test_effects_pending_covers_declined_and_earlier_weeks():
     """A DECLINED presser (and one whose background thread was interrupted) never got its judgments or events."""
-    import unittest
     test = _StandaloneRoom()
-    test.setUp()
-    declined = test.conference(attendees=("beat_car",), status="DECLINED")
-    earlier = test.conference(attendees=("beat_car",), status="CLOSED", week=WEEK - 1)
-    current = test.conference(attendees=("beat_car",), status="CLOSED")
-    ids = press_room._effects_pending_ids(test.cursor(), SEASON, WEEK)
-    assert {declined, earlier, current} <= set(ids)
+    test.setUp()                                            # M-2059 LOW-2: tearDown, or the FakeConn patch leaks
+    try:                                                   # into the DSN-gated PG suite later in the same run
+        declined = test.conference(attendees=("beat_car",), status="DECLINED")
+        earlier = test.conference(attendees=("beat_car",), status="CLOSED", week=WEEK - 1)
+        current = test.conference(attendees=("beat_car",), status="CLOSED")
+        ids = press_room._effects_pending_ids(test.cursor(), SEASON, WEEK)
+        assert {declined, earlier, current} <= set(ids)
+    finally:
+        test.tearDown()
 
 
 class _StandaloneRoom(RoomTest):
@@ -1159,27 +1161,87 @@ def test_end_user_clears_picked_turn_and_open_question_is_not_dodged():
     from engines import counterpart_memory
 
     test = _StandaloneRoom()
-    test.setUp()
-    cid = test.conference(attendees=("beat_car", "nat_1"), controller="USER", patience=None)
-    model = ScriptedModel()
-    first = press_room.run_session(test.cursor(), cid, model)
-    q1 = press_room.pick_user(test.cursor(), cid, first["awaiting_pick"][0]["agent_id"])
-    with mock.patch.object(press_room, "_user_llm", lambda: model):
-        resumed = press_room.answer_user(test.cursor(), cid, q1["id"], "We ran the ball well.", False)
+    test.setUp()                                            # M-2059 LOW-2: tearDown, or the FakeConn patch leaks
+    try:                                                   # into the DSN-gated PG suite later in the same run
+        cid = test.conference(attendees=("beat_car", "nat_1"), controller="USER", patience=None)
+        model = ScriptedModel()
+        first = press_room.run_session(test.cursor(), cid, model)
+        q1 = press_room.pick_user(test.cursor(), cid, first["awaiting_pick"][0]["agent_id"])
+        with mock.patch.object(press_room, "_user_llm", lambda: model):
+            resumed = press_room.answer_user(test.cursor(), cid, q1["id"], "We ran the ball well.", False)
 
-    next_agent = resumed["hands"][0]["agent_id"]
-    q2 = press_room.pick_user(test.cursor(), cid, next_agent)
-    assert test.db.conferences[cid]["patience"]["picked_turn_id"] == q2["id"]
+        next_agent = resumed["hands"][0]["agent_id"]
+        q2 = press_room.pick_user(test.cursor(), cid, next_agent)
+        assert test.db.conferences[cid]["patience"]["picked_turn_id"] == q2["id"]
 
-    review = press_room.end_user(test.cursor(), cid)
-    assert review["status"] == "REVIEW"
-    assert review["end_reason"] == "SUBJECT_ENDED"
-    assert test.db.conferences[cid]["patience"]["picked_turn_id"] is None
+        review = press_room.end_user(test.cursor(), cid)
+        assert review["status"] == "REVIEW"
+        assert review["end_reason"] == "SUBJECT_ENDED"
+        assert test.db.conferences[cid]["patience"]["picked_turn_id"] is None
 
-    closed = press_room.approve(test.cursor(), cid)
-    assert closed["status"] == "CLOSED"
+        closed = press_room.approve(test.cursor(), cid)
+        assert closed["status"] == "CLOSED"
 
-    turns = sorted((t for t in test.db.turns.values() if t["conference_id"] == cid), key=lambda t: t["seq"])
-    assert counterpart_memory._dodged_questions(turns) == []
+        turns = sorted((t for t in test.db.turns.values() if t["conference_id"] == cid), key=lambda t: t["seq"])
+        assert counterpart_memory._dodged_questions(turns) == []
+    finally:
+        test.tearDown()
 
 
+# --------------------------------------------- M-2059 LOW-1: approve and the effects pass lock the row
+class _RecordingCursor:
+    """Records the SQL it is handed; answers the conference read with ``row`` (a dict) and nothing else."""
+    def __init__(self, row):
+        self.row, self.sql, self._row = row, [], None
+
+    def execute(self, sql, params=None):
+        self.sql.append(str(sql))
+        self._row = self.row
+
+    def fetchone(self):
+        return self._row
+
+    def fetchall(self):
+        return []
+
+
+def test_get_conference_row_can_lock_the_row(monkeypatch):
+    """`FOR UPDATE OF pc` on the conference read is what serialises two approves; teams/games stay unlocked."""
+    monkeypatch.setattr(press_room, "_installed", lambda cur: True)
+    cur = _RecordingCursor(None)
+    press_room.get_conference_row(cur, 7, for_update=True)
+    assert "FOR UPDATE OF pc" in cur.sql[-1]
+    cur = _RecordingCursor(None)
+    press_room.get_conference_row(cur, 7)
+    assert "FOR UPDATE" not in cur.sql[-1]
+
+
+def test_approve_locks_the_review_row_before_closing_it(monkeypatch):
+    """Two racing approves both read REVIEW (both GET 200) without the lock: the second must wait on the row and
+    then see CLOSED, so it raises PressConflict (409) and never dispatches a second judgment pass."""
+    seen = {}
+
+    def fake_row(cur, conference_id, for_update=False):
+        seen["for_update"] = for_update
+        return {"id": conference_id, "controller": "USER", "status": "REVIEW", "end_reason": "SUBJECT_ENDED"}
+
+    monkeypatch.setattr(press_room, "_conference_row_or_404", fake_row)
+    monkeypatch.setattr(press_room, "_save_status", lambda *a, **k: None)
+    monkeypatch.setattr(press_room, "build_conference", lambda c, cid, include_hands=False: {"id": cid})
+    press_room.approve(object(), 7)
+    assert seen["for_update"] is True
+
+
+def test_close_effects_locks_the_row_before_judging(monkeypatch):
+    """The worker's `effects_applied` read must hold the row lock too: two passes that both read FALSE would both
+    judge the room (30 judgments for 15 attendees). With the lock the second pass sees TRUE and answers `already`."""
+    seen = {}
+
+    def fake_row(cur, conference_id, for_update=False):
+        seen["for_update"] = for_update
+        return {"id": conference_id, "status": "CLOSED", "effects_applied": True}
+
+    monkeypatch.setattr(press_room, "_conference_row_or_404", fake_row)
+    result = press_room._close_effects_cur(object(), 7, None)
+    assert result["status"] == "already"
+    assert seen["for_update"] is True

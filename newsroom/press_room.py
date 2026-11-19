@@ -320,8 +320,13 @@ CONFERENCE_KEYS = (
 )
 
 
-def get_conference_row(cur, conference_id):
-    """The raw conference row (joined to its team and game), or None. Guards the table."""
+def get_conference_row(cur, conference_id, for_update=False):
+    """The raw conference row (joined to its team and game), or None. Guards the table.
+
+    ``for_update`` locks the conference row (``FOR UPDATE OF pc``; the joined teams/games rows stay unlocked) for
+    the rest of the caller's transaction. The approve transition and the effects pass take it: two racing approves
+    then read the row one after the other, so the second sees CLOSED and is refused instead of running the
+    judgments a second time (M-2059 LOW-1)."""
     if not _installed(cur):
         return None
     cur.execute(
@@ -331,12 +336,12 @@ def get_conference_row(cur, conference_id):
         "pc.effects_applied, pc.created_at, pc.started_at, pc.closed_at, t.abbreviation, t.name, "
         "g.home_team_id, g.away_team_id, g.home_score, g.away_score, g.game_type "
         "FROM press_conferences pc JOIN teams t ON t.id = pc.team_id JOIN games g ON g.id = pc.game_id "
-        "WHERE pc.id = %s", (conference_id,))
+        "WHERE pc.id = %s" + (" FOR UPDATE OF pc" if for_update else ""), (conference_id,))
     return _row_dict(cur.fetchone(), CONFERENCE_KEYS)
 
 
-def _conference_row_or_404(cur, conference_id):
-    row = get_conference_row(cur, conference_id)
+def _conference_row_or_404(cur, conference_id, for_update=False):
+    row = get_conference_row(cur, conference_id, for_update=for_update)
     if row is None:
         raise PressNotFound(f"Press conference {conference_id} not found")
     return row
@@ -1487,8 +1492,12 @@ def edit_user(cur, conference_id, turn_id, text=None, on_record=None):
 
 
 def approve(cur, conference_id):
-    """REVIEW -> CLOSED. Returns the Conference (``close_effects`` runs after, in a background thread)."""
-    row = _conference_row_or_404(cur, conference_id)
+    """REVIEW -> CLOSED. Returns the Conference (``close_effects`` runs after, in a background thread).
+
+    The row is read ``FOR UPDATE``: two approves racing for the same presser used to both read REVIEW (both GET
+    200) and both run the judgments, so the loser now waits for the winner's commit and finds CLOSED, which
+    ``_require_status`` refuses as a conflict (409). Effects stay single and a retry still applies once."""
+    row = _conference_row_or_404(cur, conference_id, for_update=True)
     _require_user(row)
     _require_status(row, "REVIEW")
     _save_status(cur, row["id"], "CLOSED", row.get("end_reason") or "SUBJECT_ENDED", closed=True)
@@ -1650,8 +1659,12 @@ def _first_player_about(conference, agent_id):
 
 
 def _close_effects_cur(cur, conference_id, llm):
-    """close_effects on a caller's cursor; never commits."""
-    row = _conference_row_or_404(cur, conference_id)
+    """close_effects on a caller's cursor; never commits.
+
+    The row is read ``FOR UPDATE`` so the ``effects_applied`` check and the judgments that follow are one critical
+    section: two workers that both read FALSE would both judge the room (30 calls for 15 attendees); the second
+    now waits for the first's commit, reads TRUE and answers ``already``."""
+    row = _conference_row_or_404(cur, conference_id, for_update=True)
     status = str(row.get("status") or "").upper()
     if row.get("effects_applied"):
         return {"status": "already", "judged": 0, "memories": 0, "events": 0}

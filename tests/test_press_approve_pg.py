@@ -26,13 +26,15 @@ deletes them again. Gated on `MU_PRESS_APPROVE_DSN` (no DSN, no run), so the off
 """
 import os
 import pathlib
+import threading
+import time
 import unittest
 from contextlib import contextmanager
 from unittest import mock
 
 import psycopg
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 
@@ -188,6 +190,51 @@ class ApprovePg(unittest.TestCase):
                         "AND team_id = %s AND kind = 'PRESS'", (SEASON, WEEK, team_id))
             self.assertEqual(cur.fetchone()[0], 1, "the retry must not duplicate the PRESS memories")
             self.assertNotIn(conference_id, press_room._effects_pending_ids(cur, SEASON, WEEK))
+
+    def test_two_concurrent_approves_release_one_and_judge_once(self):
+        """M-2059 LOW-1: two approves of one presser at once gave two 200s and ran the judgments twice (30 calls
+        for 15 attendees) because the REVIEW row was read unlocked. With the row lock the second waits, finds the
+        presser CLOSED, and gets 409; exactly N judgments run for N attendees and a retry still answers `already`."""
+        attendees = 3
+        conference_id, team_id, abbr = self._seed("D", attendees=attendees)
+        judged = []
+        appraisal = {"treatment": {"kind": "FAIR", "reason": "He answered straight."}, "memory": "Fair."}
+
+        def slow_judgment(attendee, conference, llm):
+            judged.append(attendee.get("agent_id"))
+            time.sleep(0.05)             # keep the pass inside the window an unlocked second pass would also judge in
+            return appraisal
+
+        barrier = threading.Barrier(2)
+        out = []
+
+        def go():
+            barrier.wait()
+            try:
+                out.append(("200", press_api.approve_press(abbr, conference_id)))
+            except HTTPException as exc:
+                out.append((str(exc.status_code), exc.detail))
+
+        with self._wakeups(), mock.patch.object(press_agents, "reporter_judgment", slow_judgment):
+            threads = [threading.Thread(target=go) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+
+        self.assertEqual(sorted(code for code, _ in out), ["200", "409"],
+                         f"one approve must win and the other be refused: {out}")
+        self.assertEqual(len(judged), attendees, f"one judgment pass for {attendees} attendees, not two: {judged}")
+        self.assertEqual(self._row(conference_id), ("CLOSED", True))
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM agent_memory_entries WHERE season = %s AND week = %s "
+                        "AND team_id = %s AND kind = 'PRESS'", (SEASON, WEEK, team_id))
+            self.assertEqual(cur.fetchone()[0], attendees, "one PRESS memory per attendee, never two")
+
+        judged.clear()                   # the weekly run's pending sweep retries a closed presser; it must not judge
+        later = press_room.close_effects(DSN, conference_id, None)
+        self.assertEqual((later["status"], later["judged"]), ("already", 0))
+        self.assertEqual(judged, [])
 
 
 if __name__ == "__main__":
