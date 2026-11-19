@@ -15,6 +15,7 @@ from tools.voice_cast.render import (
     USD_PER_M_TEXT_TOKENS,
     RenderError,
     cache_key,
+    estimate_line_usd,
     filler,
     filler_key,
     render_cached,
@@ -85,8 +86,9 @@ def wav_files(directory):
     return sorted(p.name for p in directory.iterdir() if p.name.endswith(".wav"))
 
 
-def make_row(person_key="gm:0001"):
-    return {
+def make_row(person_key="gm:0001", **overrides):
+    """An approved designed row: `render_cached` refuses a voice JR has not approved (M3)."""
+    row = {
         "person_key": person_key,
         "brief_sha256": "a" * 64,
         "voice_id": VOICE,
@@ -100,9 +102,11 @@ def make_row(person_key="gm:0001"):
         "last_used_at": None,
         "status": "active",
         "preview_path": None,
-        "approved_by": None,
-        "approved_at": None,
+        "approved_by": "JR",                 # JR's Q3: a voice is approved before a production render
+        "approved_at": "2026-11-19T15:00:00+00:00",
     }
+    row.update(overrides)
+    return row
 
 
 # the cache key -------------------------------------------------------------------------------
@@ -266,6 +270,7 @@ def test_spend_entry_carries_a_non_zero_usd_and_the_person_key(tmp_path):
 
 def test_a_cache_hit_writes_no_ledger_entry(tmp_path):
     registry = Registry.load_or_new(tmp_path / "registry.json")
+    registry.put(make_row("gm:0001"))
     client = client_for()
     cache_dir = tmp_path / "cache"
 
@@ -275,6 +280,75 @@ def test_a_cache_hit_writes_no_ledger_entry(tmp_path):
                   person_key="gm:0001")
 
     assert len(registry.spend_log()) == 1
+
+
+# approval gates use (Q3, audit-c1 M3) --------------------------------------------------------
+class UntouchableClient:
+    """A client that fails if anything reaches it: an unapproved voice must be refused before the call."""
+
+    def __getattr__(self, name):
+        raise AssertionError(f"render touched client.{name} for an unapproved voice")
+
+
+def test_an_unapproved_voice_is_refused_before_the_cache_and_before_any_call(tmp_path):
+    registry = Registry.load_or_new(tmp_path / "registry.json")
+    registry.put(make_row("gm:0001", approved_by=None, approved_at=None))
+
+    with pytest.raises(RenderError) as refused:
+        render_cached(UntouchableClient(), VOICE, "Not yet, JR.", cache_dir=tmp_path / "cache",
+                      registry=registry, person_key="gm:0001")
+    assert "not approved" in str(refused.value)
+    assert "--allow-unapproved" in str(refused.value)
+    assert registry.spend_log() == []
+    assert not (tmp_path / "cache").exists() or wav_files(tmp_path / "cache") == []
+
+
+def test_allow_unapproved_renders_and_records_the_use_as_unapproved(tmp_path):
+    registry = Registry.load_or_new(tmp_path / "registry.json")
+    registry.put(make_row("gm:0001", approved_by=None, approved_at=None))
+    client = client_for()
+
+    result = render_cached(client, VOICE, "An unapproved line.", cache_dir=tmp_path / "cache",
+                           registry=registry, person_key="gm:0001", allow_unapproved=True)
+
+    assert result["from_cache"] is False
+    assert result["approved"] is False
+    assert len(client.calls) == 1
+    entry = registry.spend_log()[0]
+    assert entry["kind"] == "render-unapproved"          # the exception is on the record
+    assert entry["usd"] > 0
+
+
+def test_an_approved_stock_voice_renders_normally(tmp_path):
+    """Q3 covers stock assignments too: approval is what gates use, not whether a slot was spent."""
+    registry = Registry.load_or_new(tmp_path / "registry.json")
+    registry.put(make_row("media:car_beat", stock=True, expire_time=None, approved_by="JR",
+                          approved_at="2026-11-19T15:00:00+00:00"))
+    result = render_cached(client_for(), VOICE, "Beat line.", cache_dir=tmp_path / "cache",
+                           registry=registry, person_key="media:car_beat")
+    assert result["approved"] is True
+    assert registry.spend_log()[0]["kind"] == "render"
+
+
+# the per-run money cap (R4, audit-c1 M2) ----------------------------------------------------
+def test_render_refuses_a_line_estimated_over_the_cap_before_any_call(tmp_path):
+    long_line = "word " * 3000
+    estimate = estimate_line_usd(long_line, model=MODEL)
+    assert estimate > 0.01
+
+    with pytest.raises(RenderError) as refused:
+        render_cached(UntouchableClient(), VOICE, long_line, cache_dir=tmp_path / "cache",
+                      max_usd=0.01)
+    assert "over_budget" in str(refused.value)
+    assert f"${estimate:.4f}" in str(refused.value)
+    assert not (tmp_path / "cache").exists() or wav_files(tmp_path / "cache") == []
+
+
+def test_render_allows_a_line_under_the_cap(tmp_path):
+    result = render_cached(client_for(), VOICE, "Short line.", cache_dir=tmp_path / "cache",
+                           max_usd=2.0)
+    assert result["path"]
+    assert estimate_line_usd("Short line.", model=MODEL) < 2.0
 
 
 # pricing -------------------------------------------------------------------------------------

@@ -335,15 +335,19 @@ function count(shown){
 }
 
 function exportPicks(){
-  const byVoice = new Map();
+  // One pick per row (uid), never one per voice: two people can share a catalogue voice, and a
+  // voice-keyed export silently dropped the second person's approval (audit-c1 L4 under M3).
+  const seen = new Set();
+  const picks = [];
   for (const row of ROWS){
-    if (!picked.has(row.uid) || byVoice.has(row.voice_id)) continue;
+    if (!picked.has(row.uid) || seen.has(row.uid)) continue;
+    seen.add(row.uid);
     const pick = {voice_id: row.voice_id, display_name: row.display_name, accent: row.accent,
                   gender: row.gender, type: row.type};
     if (row.person_key) pick.person_key = row.person_key;
-    byVoice.set(row.voice_id, pick);
+    picks.push(pick);
   }
-  const payload = {picked_at: PICKED_AT, line: LINE, model: MODEL, picks: [...byVoice.values()]};
+  const payload = {picked_at: PICKED_AT, line: LINE, model: MODEL, picks: picks};
   const blob = new Blob([JSON.stringify(payload, null, 2) + '\\n'], {type: 'application/json'});
   const href = URL.createObjectURL(blob);
   const link = document.createElement('a');

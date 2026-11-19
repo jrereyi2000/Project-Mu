@@ -29,8 +29,9 @@ Keys consumed on ``person`` (a :func:`tools.voice_cast.cast.cast` row):
 Keys consumed on ``persona`` (cast.py's ``brief_input``), by role:
     every role: ``role``, ``team``, ``display_name`` / ``name``, ``gender``, ``age`` or ``age_band``, ``sliders``,
         ``traits``, ``samples``, ``voice``.
-    gm: ``voice_card`` (stored card, JSON text or dict), ``traits`` as {aggressiveness, risk_appetite, pick_affinity,
-        youth_bias}, ``template_role`` ("GM" or "COACH_GM").
+    gm: ``voice_card`` (stored card, JSON text or dict), ``gm_traits`` as {aggressiveness, risk_appetite,
+        pick_affinity, youth_bias} (the `gm_profiles` columns cast.py reads; ``traits`` when ``gm_traits`` is
+        absent, for a caller that carries only the 0-1 dict), ``template_role`` ("GM" or "COACH_GM").
     owner / coach / media: ``voice`` (a string, or a dict carrying ``register``).
 """
 from __future__ import annotations
@@ -75,40 +76,45 @@ OLDER_FROM = 55           # an age at or above this is older
 SLIDER_KEYS = ("temperament", "sociability", "confidence", "openness", "warmth", "drive")
 GM_TRAIT_KEYS = ("aggressiveness", "risk_appetite", "pick_affinity", "youth_bias")
 
-# Franchise -> (nickname used by market_constants.TEAM_MARKET, region the accent is drawn from).
+# Franchise -> (nickname used by market_constants.TEAM_MARKET, the accent family the library audit measured for its
+# metro, most specific first). This is the audit's own 32-row table (`data/reference/voice_library_audit/
+# coverage.json`, `VOICE_LIBRARY_AUDIT_2026-11-19.md` §3) shipped as data: the catalogue's vocabulary is the authority
+# (there is no "New York" or "Boston" label, only East Coast), so 32 metros collapse onto six of its eight labels.
+# `market_constants` holds market gravity and no geography at all, which is why the family cannot be derived from it —
+# a region word (the pre-audit table's five buckets) got 16 of 32 teams wrong (audit-c1 M4).
 TEAM_REGIONS = {
-    "ARI": ("Cardinals", "Southwest"),
-    "ATL": ("Falcons", "Southeast"),
-    "BAL": ("Ravens", "Northeast"),
-    "BUF": ("Bills", "Northeast"),
-    "CAR": ("Panthers", "Southeast"),
-    "CHI": ("Bears", "Midwest"),
-    "CIN": ("Bengals", "Midwest"),
-    "CLE": ("Browns", "Midwest"),
-    "DAL": ("Cowboys", "Southwest"),
-    "DEN": ("Broncos", "West"),
-    "DET": ("Lions", "Midwest"),
-    "GB": ("Packers", "Midwest"),
-    "HOU": ("Texans", "Southwest"),
-    "IND": ("Colts", "Midwest"),
-    "JAX": ("Jaguars", "Southeast"),
-    "KC": ("Chiefs", "Midwest"),
-    "LAC": ("Chargers", "West"),
-    "LAR": ("Rams", "West"),
-    "LV": ("Raiders", "West"),
-    "MIA": ("Dolphins", "Southeast"),
-    "MIN": ("Vikings", "Midwest"),
-    "NE": ("Patriots", "Northeast"),
-    "NO": ("Saints", "Southeast"),
-    "NYG": ("Giants", "Northeast"),
-    "NYJ": ("Jets", "Northeast"),
-    "PHI": ("Eagles", "Northeast"),
-    "PIT": ("Steelers", "Northeast"),
-    "SEA": ("Seahawks", "West"),
-    "SF": ("49ers", "West"),
-    "TB": ("Buccaneers", "Southeast"),
-    "TEN": ("Titans", "Southeast"),
-    "WAS": ("Commanders", "Northeast"),
+    "ARI": ("Cardinals", ("West Coast", "General American")),               # the audit's row is labelled AZ (Phoenix)
+    "ATL": ("Falcons", ("Inland Southern", "General American")),
+    "BAL": ("Ravens", ("East Coast", "General American")),
+    "BUF": ("Bills", ("East Coast", "General American")),
+    "CAR": ("Panthers", ("Inland Southern", "General American")),
+    "CHI": ("Bears", ("Midwest", "General American")),
+    "CIN": ("Bengals", ("Midwest", "General American")),
+    "CLE": ("Browns", ("Midwest", "General American")),
+    "DAL": ("Cowboys", ("Inland Southern", "Gulf Coast", "General American")),
+    "DEN": ("Broncos", ("General American", "West Coast")),
+    "DET": ("Lions", ("Midwest", "General American")),
+    "GB": ("Packers", ("Midwest", "General American")),
+    "HOU": ("Texans", ("Gulf Coast", "General American")),
+    "IND": ("Colts", ("Midwest", "General American")),
+    "JAX": ("Jaguars", ("Inland Southern", "Gulf Coast", "General American")),
+    "KC": ("Chiefs", ("Midwest", "General American")),
+    "LAC": ("Chargers", ("West Coast", "General American")),
+    "LAR": ("Rams", ("West Coast", "General American")),
+    "LV": ("Raiders", ("West Coast", "General American")),
+    "MIA": ("Dolphins", ("Gulf Coast", "General American")),
+    "MIN": ("Vikings", ("Northwest", "Midwest", "General American")),
+    "NE": ("Patriots", ("East Coast", "General American")),
+    "NO": ("Saints", ("Gulf Coast", "Inland Southern", "General American")),
+    "NYG": ("Giants", ("East Coast", "General American")),
+    "NYJ": ("Jets", ("East Coast", "General American")),
+    "PHI": ("Eagles", ("East Coast", "General American")),
+    "PIT": ("Steelers", ("Midwest", "East Coast", "General American")),
+    "SEA": ("Seahawks", ("Northwest", "General American")),
+    "SF": ("49ers", ("West Coast", "General American")),
+    "TB": ("Buccaneers", ("Gulf Coast", "Inland Southern", "General American")),
+    "TEN": ("Titans", ("Inland Southern", "General American")),
+    "WAS": ("Commanders", ("East Coast", "General American")),
 }
 TEAM_ALIASES = {"WSH": "WAS", "JAC": "JAX", "ARZ": "ARI", "AZ": "ARI", "LVR": "LV"}   # AZ: this league stores Arizona as AZ (engines/coach_save_sync.py:34)
 
@@ -177,11 +183,17 @@ def _team_abbr(value):
 
 
 def team_accent_target(team):
-    """A market/region descriptor for a team: "Southeast (small market)", or "none" when the team is unknown."""
+    """The club's accent target: the audit's family, then its market band.
+
+    "Inland Southern, General American (small market)" for ATL — most specific label first, General American last,
+    because that is the one label that means "no regional colour" and every one of the 32 metros sits in it. The band
+    is `engines.market_constants`' own `B` (market gravity is the one thing that module does carry); the labels are the
+    library audit's measured per-metro row, never a guess from the market. "none" when the team is unknown.
+    """
     abbr = _team_abbr(team)
     if abbr is None:
         return "none"
-    nickname, region = TEAM_REGIONS[abbr]
+    nickname, accents = TEAM_REGIONS[abbr]
     if nickname not in market_constants.TEAM_MARKET:
         return "none"
     try:
@@ -191,7 +203,7 @@ def team_accent_target(team):
     band = ("major" if market_b >= MARKET_MAJOR_AT
             else "mid" if market_b >= MARKET_MID_AT
             else "small")
-    return f"{region} ({band} market)"
+    return f"{', '.join(accents)} ({band} market)"
 
 
 def _gender(persona):
@@ -231,8 +243,15 @@ def _sliders(persona):
 
 
 def _gm_traits(persona):
-    """A GM's 0-1 trait dict, as floats (only when the persona's `traits` is a dict)."""
-    raw = persona.get("traits")
+    """A GM's 0-1 trait dict, as floats.
+
+    `gm_traits` is the key cast.py fills from `gm_profiles`' own columns; `traits` is the older shape, and it is also
+    where the persona *trait codes* arrive as a list. Reading the dict first is what stops a GM's real aggressiveness
+    and risk appetite from being dropped on the floor because his persona traits happen to be a list (audit-c1 F9).
+    """
+    raw = persona.get("gm_traits")
+    if not isinstance(raw, dict):
+        raw = persona.get("traits")
     out = {}
     if isinstance(raw, dict):
         for name in GM_TRAIT_KEYS:
@@ -352,6 +371,18 @@ def _article(word):
     return "an" if word[:1].lower() in "aeiou" else "a"
 
 
+def _accent_words(accent_target):
+    """(labels, band) out of a descriptor like "Inland Southern, General American (small market)"."""
+    text = str(accent_target or "").strip()
+    band = None
+    if text.endswith(")") and "(" in text:
+        head, _, tail = text.rpartition("(")
+        band = tail.rstrip(")").strip() or None
+        text = head.strip()
+    labels = [part.strip() for part in text.split(",") if part.strip()]
+    return labels, band
+
+
 def _cast_sentence(gender, age_band, accent_target):
     """The one sentence that states who the voice is for — in words, never a guess dressed as a fact."""
     gender_word = None if gender == "unknown" else gender
@@ -366,7 +397,12 @@ def _cast_sentence(gender, age_band, accent_target):
         subject = f"Cast {article} {age_word} voice, gender unstated"
     else:
         subject = "Cast an adult voice, age and gender unstated"
-    accent = f"a {accent_target} accent" if accent_target != "none" else "no fixed accent"
+    if accent_target == "none":
+        accent = "no fixed accent"
+    else:
+        labels, band = _accent_words(accent_target)
+        joined = " or ".join(labels)
+        accent = f"{_article(joined)} {joined} accent" + (f" ({band})" if band else "")
     return f"{subject}, with {accent}."
 
 

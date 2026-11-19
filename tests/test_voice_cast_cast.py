@@ -21,7 +21,9 @@ from tools.voice_cast.cast import (BRIEF_CONSUMED_KEYS, BRIEF_INPUT_KEYS, CAP, C
 DDL = """
 CREATE TABLE teams (id INTEGER PRIMARY KEY, abbreviation TEXT, city TEXT, name TEXT);
 CREATE TABLE gm_profiles (id INTEGER PRIMARY KEY, team_id INT, gm_name TEXT, start_season INT, end_season INT,
-                          voice_card TEXT, voice_card_source TEXT);
+                          voice_card TEXT, voice_card_source TEXT,
+                          aggressiveness NUMERIC DEFAULT 0.5, risk_appetite NUMERIC DEFAULT 0.5,
+                          pick_affinity NUMERIC DEFAULT 1.0, youth_bias NUMERIC DEFAULT 0.0);
 CREATE TABLE team_owners (id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INT, owner_name TEXT, profile_key TEXT,
                           start_season INT, end_season INT);
 CREATE TABLE persona_sliders (persona_type TEXT, persona_id TEXT, temperament INT, sociability INT, confidence INT,
@@ -52,9 +54,12 @@ def build_db(*, clubs=2, personas=True, beats=True, owners=True, coaches=True):
     conn.executescript(DDL)
     teams = CLUBS + [(n, f"T{n:02d}", f"City {n}", f"Team {n}") for n in range(3, clubs + 1)]
     conn.executemany("INSERT INTO teams VALUES (?, ?, ?, ?)", teams)
-    conn.executemany("INSERT INTO gm_profiles VALUES (?, ?, ?, ?, ?, ?, ?)",
-                     [(10, 1, "Dan Morgan", 2024, None, '{"register": "plain, quick, no flourishes"}', "AUTHORED"),
-                      (20, 2, "Terry Fontenot", 2021, None, None, None)])
+    conn.executemany("INSERT INTO gm_profiles (id, team_id, gm_name, start_season, end_season, voice_card, "
+                     "voice_card_source, aggressiveness, risk_appetite, pick_affinity, youth_bias) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     [(10, 1, "Dan Morgan", 2024, None, '{"register": "plain, quick, no flourishes"}', "AUTHORED",
+                       0.20, 0.30, 1.00, -0.40),
+                      (20, 2, "Terry Fontenot", 2021, None, None, None, 0.85, 0.80, 1.20, 0.60)])
     if personas:
         conn.executemany("INSERT INTO persona_sliders VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                          [("writer", "ESPN", *SLIDERS), ("writer", "THE_ATHLETIC", *SLIDERS),
@@ -143,7 +148,8 @@ def test_a_replacement_gm_is_a_different_key():
     cur = build_db()
     assert keys(cast(cur, 2027), "gm") == ["gm:20", "gm:10"]
     cur.execute("UPDATE gm_profiles SET end_season = 2026 WHERE id = 10")
-    cur.execute("INSERT INTO gm_profiles VALUES (11, 1, 'New Hire', 2027, NULL, NULL, NULL)")
+    cur.execute("INSERT INTO gm_profiles (id, team_id, gm_name, start_season, end_season) "
+                "VALUES (11, 1, 'New Hire', 2027, NULL)")
     replaced = cast(cur, 2027)
     assert keys(replaced, "gm") == ["gm:20", "gm:11"]
     assert "gm:10" not in keys(replaced)
@@ -153,7 +159,8 @@ def test_a_replacement_gm_is_a_different_key():
 def test_a_closed_tenure_and_the_next_one_do_not_both_get_a_seat():
     cur = build_db()
     cur.execute("UPDATE gm_profiles SET end_season = 2027 WHERE id = 10")
-    cur.execute("INSERT INTO gm_profiles VALUES (11, 1, 'Mid-season Hire', 2027, NULL, NULL, NULL)")
+    cur.execute("INSERT INTO gm_profiles (id, team_id, gm_name, start_season, end_season) "
+                "VALUES (11, 1, 'Mid-season Hire', 2027, NULL)")
     rows = [r for r in cast(cur, 2027) if r["role"] == "gm"]
     assert [r["person_key"] for r in rows if r["team"] == "CAR"] == ["gm:11"]      # the newest tenure
     assert len(rows) == 2
@@ -214,7 +221,7 @@ def _documented_persona_keys():
 
 def test_the_brief_and_the_cast_agree_on_the_persona_keys():
     expected = {"role", "team", "display_name", "name", "gender", "age", "age_band", "sliders", "traits",
-                "samples", "voice", "voice_card", "template_role"}
+                "gm_traits", "samples", "voice", "voice_card", "template_role"}
     # If this fails, brief.py's docstring changed: update BRIEF_CONSUMED_KEYS and populate the new key in cast.py.
     assert _documented_persona_keys() == expected
     assert set(BRIEF_CONSUMED_KEYS) == expected
@@ -439,3 +446,55 @@ def test_a_database_without_coach_tables_loses_only_the_coaches():
     rows = cast(cur, 2027, roles=CAST_ROLES)
     assert keys(rows, "coach") == [] and any("coach" in note for note in rows.notes)
     assert keys(rows, "gm") == ["gm:20", "gm:10"]        # ATL, then CAR
+
+
+# ---------- the profile is matched to the person, not the club (F6) ----------
+
+def test_a_replacement_head_coach_does_not_inherit_his_predecessor_s_voice():
+    """audit-c1 F6: profiles were matched by club, so a new HC kept the man he replaced's reviewed voice."""
+    cur = build_db()
+    cur.execute("UPDATE coach_tenures SET end_season = 2026 WHERE coach_id = 41")      # Dave Canales leaves CAR
+    cur.execute("INSERT INTO coaches VALUES (43, 'Brand New Coach', 'OFFENSIVE', 'Spread', 'Cover 2')")
+    cur.execute("INSERT INTO coach_tenures (coach_id, team_id, start_season) VALUES (43, 1, 2027)")
+
+    rows = cast(cur, 2027, roles=("coach",))
+    new = next(r for r in rows if r["person_key"] == "coach:43")
+    assert new["display_name"] == "Brand New Coach"
+    assert new["brief_input"]["voice"] is None                     # never the predecessor's voice
+    assert any("Brand New Coach" in note and "Dave Canales" in note for note in rows.notes)
+    assert brief.brief_for(new, new["brief_input"])["register"]     # still briefable, from the tone template
+
+
+def test_the_sitting_head_coach_keeps_his_own_reviewed_voice():
+    rows = cast(build_db(), 2027, roles=("coach",))
+    car = next(r for r in rows if r["person_key"] == "coach:41")
+    assert isinstance(car["brief_input"]["voice"], str) and car["brief_input"]["voice"].strip()
+
+
+def test_a_replacement_owner_does_not_inherit_his_predecessor_s_voice():
+    cur = build_db()
+    cur.execute("UPDATE team_owners SET owner_name = 'New Owner' WHERE team_id = 1")    # CAR changes hands
+    rows = cast(cur, 2027, roles=("owner",))
+    car = next(r for r in rows if r["person_key"] == "owner:CAR")
+    assert car["display_name"] == "New Owner"
+    assert car["brief_input"]["voice"] is None
+    assert any("New Owner" in note and "owner:CAR" in note for note in rows.notes)
+
+
+# ---------- a GM's own traits reach the brief (F9) ----------
+
+def test_a_cardless_gm_is_briefed_from_his_own_traits_not_a_blank_template():
+    """audit-c1 F9: `traits` arrived as the persona-trait list, `_gm_traits` read a dict, so every card-less GM
+    got `template_card({})` — the same voice for all of them."""
+    from engines import gm_voices
+
+    rows = cast(build_db(), 2027, roles=("gm",))
+    aggressive = next(r for r in rows if r["person_key"] == "gm:20")        # no voice_card, agg 0.85 / risk 0.80
+    assert aggressive["brief_input"]["gm_traits"]["aggressiveness"] == pytest.approx(0.85)
+    assert aggressive["brief_input"]["traits"] == []                        # the trait codes stay their own key
+
+    made = brief.brief_for(aggressive, aggressive["brief_input"])
+    blank = gm_voices.template_card({})["register"]
+    own = gm_voices.template_card(aggressive["brief_input"]["gm_traits"])["register"]
+    assert made["register"] == own
+    assert made["register"] != blank

@@ -12,8 +12,9 @@ from tools.voice_cast import __main__ as cli
 from tools.voice_cast.cast import CAP
 from tools.voice_cast.registry import Registry
 from tests.test_voice_cast_cast import build_db
+from tests.test_voice_cast_render import client_for
 
-COMMANDS = ("cast", "brief", "assign", "design", "render", "report", "listen", "probe")
+COMMANDS = ("cast", "brief", "assign", "design", "approve", "render", "report", "listen", "probe")
 CURRENT = "2026-11-19T14:16:47+00:00"
 EXPIRES = "2027-11-19T14:16:47+00:00"
 
@@ -102,7 +103,7 @@ def library_path(tmp_path):
 
 
 # ------------------------------------------------------------------------------------------ help ---
-def test_help_lists_all_eight_commands_and_exits_zero(capsys):
+def test_help_lists_every_command_and_exits_zero(capsys):
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["--help"])
     assert exit_info.value.code == 0
@@ -208,6 +209,57 @@ def test_design_refuses_a_season_the_league_is_not_in(tmp_path, capsys):
     assert not registry.exists()
 
 
+# ---------------------------------------------------------------------------- the design season ---
+def test_design_without_a_season_exits_two_and_spends_nothing(tmp_path, capsys):
+    """M1: `design` used to fall back to `league_state.current_season`, so its season guard always passed."""
+    cur = league(2026)
+    registry = tmp_path / "registry.json"
+    code = run(["design", "--registry", str(registry)], cur=cur, client=NoClient())
+
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "--season" in err and "requires" in err
+    assert not registry.exists()                    # no registry, no row, no ledger entry
+
+
+def test_design_without_a_season_is_refused_even_when_dry(tmp_path, capsys):
+    cur = league(2026)
+    registry = tmp_path / "registry.json"
+    code = run(["design", "--dry-run", "--registry", str(registry)], cur=cur, client=NoClient())
+    assert code == 2
+    assert "--season" in capsys.readouterr().err
+
+
+# ------------------------------------------------------------------------------ the money cap ---
+def test_design_prints_the_estimate_against_the_default_cap(tmp_path, capsys):
+    cur = league(2026)
+    code = run(["design", "--season", "2026", "--dry-run", "--registry", str(tmp_path / "r.json")],
+               cur=cur, client=NoClient())
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "estimate: $" in out and "budget: spent $0.0000 of --max-usd $2.0000" in out
+
+
+def test_design_over_its_money_cap_is_refused(tmp_path, capsys):
+    cur = league(2026)
+    code = run(["design", "--season", "2026", "--dry-run", "--max-usd", "0.0001",
+                "--registry", str(tmp_path / "r.json")], cur=cur, client=NoClient())
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "refused [over_budget]" in out
+
+
+def test_render_has_a_money_cap_and_a_budget_refusal(tmp_path, capsys):
+    registry = tmp_path / "registry.json"
+    reg = Registry(registry)
+    reg.put(make_row("gm:10", "voice_gm10", "mu-gm-10", approved_by="JR", approved_at=CURRENT))
+    code = run(["render", "--person", "gm:10", "--text", "word " * 4000, "--max-usd", "0.0001",
+                "--registry", str(registry), "--cache-dir", str(tmp_path / "cache")],
+               client=NoClient())
+    assert code == 2
+    assert "over_budget" in capsys.readouterr().err
+
+
 # ---------------------------------------------------------------------------------- cast / brief ---
 def test_cast_prints_the_rows_roles_and_voice_sources(tmp_path, capsys):
     cur = league(2026)
@@ -274,3 +326,94 @@ def test_a_person_the_registry_does_not_hold_is_a_plain_error(tmp_path, capsys):
                 "--registry", str(registry)]) == 2
     assert "no registry row for 'gm:404'" in capsys.readouterr().err
     assert not registry.exists()
+
+
+# ------------------------------------------------------------------------------------ approve ---
+def _picks(tmp_path, picks):
+    path = tmp_path / "picks.json"
+    path.write_text(json.dumps({"picked_at": CURRENT, "line": "Third and six.",
+                                "model": "gemini-3.8-flash-lite-tts", "picks": picks}), encoding="utf-8")
+    return path
+
+
+def test_approve_records_the_listen_pages_picks(tmp_path, registry_path, capsys):
+    """JR's Q3: approval is per voice, from the page's picks, and covers a stock assignment too."""
+    picks = _picks(tmp_path, [
+        {"voice_id": "voice_gm10", "display_name": "mu-gm-10", "accent": "Inland Southern", "gender": "male",
+         "type": "designed", "person_key": "gm:10"},
+        {"voice_id": "cat-alpha", "display_name": "Aurora", "accent": "General American", "gender": "female",
+         "type": "stock", "person_key": "media:car_beat"},
+    ])
+
+    code = run(["approve", "--picks", str(picks), "--registry", str(registry_path)])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "2 voice(s) approved by JR" in out
+
+    registry = Registry.load(registry_path)
+    for key in ("gm:10", "media:car_beat"):
+        row = registry.get(key)
+        assert row["approved_by"] == "JR"
+        assert row["approved_at"]
+
+
+def test_approve_refuses_a_pick_for_a_voice_the_row_no_longer_holds(tmp_path, registry_path, capsys):
+    picks = _picks(tmp_path, [{"voice_id": "voice_stale", "type": "designed", "person_key": "gm:10"}])
+
+    code = run(["approve", "--picks", str(picks), "--registry", str(registry_path)])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "voice_stale" in err and "nothing was approved" in err
+    assert Registry.load(registry_path).get("gm:10")["approved_by"] == "JR"     # untouched, not re-stamped
+
+
+def test_approve_refuses_a_catalogue_voice_with_no_person(tmp_path, registry_path, capsys):
+    picks = _picks(tmp_path, [{"voice_id": "cat-beta", "type": "prebuilt"}])
+    code = run(["approve", "--picks", str(picks), "--registry", str(registry_path)])
+    assert code == 2
+    assert "person_key" in capsys.readouterr().err
+
+
+def test_approve_on_a_missing_picks_file_is_a_plain_error(tmp_path, registry_path, capsys):
+    code = run(["approve", "--picks", str(tmp_path / "nope.json"), "--registry", str(registry_path)])
+    assert code == 2
+    assert "no picks file" in capsys.readouterr().err
+
+
+# ------------------------------------------------------------------------- render vs approval ---
+def test_render_refuses_an_unapproved_voice_before_any_client(tmp_path, capsys):
+    registry = tmp_path / "registry.json"
+    reg = Registry(registry)
+    reg.put(make_row("gm:10", "voice_gm10", "mu-gm-10", approved_by=None))
+
+    code = run(["render", "--person", "gm:10", "--text", "Hello there.",
+                "--registry", str(registry), "--cache-dir", str(tmp_path / "cache")],
+               client=NoClient())
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "not approved" in err and "--allow-unapproved" in err
+    assert not (tmp_path / "cache").exists() or not list((tmp_path / "cache").glob("*.wav"))
+
+
+def test_render_allow_unapproved_speaks_and_records_it(tmp_path, capsys):
+    registry = tmp_path / "registry.json"
+    reg = Registry(registry)
+    reg.put(make_row("gm:10", "voice_gm10", "mu-gm-10", approved_by=None))
+
+    code = run(["render", "--person", "gm:10", "--text", "An unapproved line.", "--allow-unapproved",
+                "--registry", str(registry), "--cache-dir", str(tmp_path / "cache")],
+               client=client_for())
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "no (--allow-unapproved)" in out
+    assert Registry.load(registry).spend_log()[0]["kind"] == "render-unapproved"
+
+
+def test_the_listen_page_exports_one_pick_per_person_not_per_voice(tmp_path, registry_path, library_path):
+    """M3/L4: two people can share a catalogue voice, and a voice-keyed export dropped the second."""
+    out_path = tmp_path / "listen.html"
+    assert run(["listen", "--out", str(out_path), "--registry", str(registry_path),
+                "--library", str(library_path)]) == 0
+    page = out_path.read_text(encoding="utf-8")
+    assert "seen.has(row.uid)" in page
+    assert "byVoice" not in page

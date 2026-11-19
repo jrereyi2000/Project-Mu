@@ -35,6 +35,13 @@ nothing.
 the 2026 list price per 1M audio tokens — $6.00 flash-lite, $9.00 flash — plus the text input at $0.50/1M.
 Those constants are at the top of this module with their source. A duration is read from the WAV's own `fmt `
 /`data` chunks, so the price follows the audio that was actually produced.
+
+**A voice is spoken only after JR approved it.** JR's Q3 (2026-11-19) is that every voice is approved per voice on
+the listen page, stock assignments included, *before* a production render. ``render_cached`` therefore refuses a
+``person_key`` whose registry row carries no ``approved_by`` — before the cache is read and before any client call —
+unless the caller passes ``allow_unapproved=True`` (``render --allow-unapproved``), and that render is recorded in
+the ledger under its own kind so an unapproved use is never invisible. Approval is recorded by
+``python3 -m tools.voice_cast approve --picks picks.json`` from the listen page's export.
 """
 
 from __future__ import annotations
@@ -60,6 +67,7 @@ __all__ = [
     "USD_PER_M_TEXT_TOKENS",
     "RenderError",
     "cache_key",
+    "estimate_line_usd",
     "filler",
     "filler_key",
     "render_cached",
@@ -93,6 +101,10 @@ USD_PER_M_TEXT_TOKENS = 0.50
 # Rough characters-per-token for the text *fallback* only. It is never preferred over a usage field:
 # it exists so a response that reports audio but no prompt tokens is still priced in full, not at zero.
 CHARS_PER_TEXT_TOKEN = 4.0
+
+# Characters of spoken text per second of audio, for the *cap estimate* only (£170 wpm ≈ 14 characters a
+# second at English's ~5.5 characters a word). Never used to bill: a bill comes from the WAV's duration.
+CHARS_PER_SECOND = 14.0
 
 # A response item that carries audio, by the names the Interactions API uses.
 _AUDIO_ITEM_TYPES = ("audio", "output_audio", "audio_chunk")
@@ -350,6 +362,37 @@ def _price(model, audio_tokens, text_tokens):
             + (text_tokens / 1_000_000.0) * USD_PER_M_TEXT_TOKENS)
 
 
+def estimate_line_usd(text, *, model=DEFAULT_MODEL, names=(), picks=()):
+    """What one line is likely to cost, for `--max-usd`: priced text in, plus the audio it will take.
+
+    An estimate, stated as one: the audio's length is read from the character count at `CHARS_PER_SECOND`
+    (~170 words a minute), never from a reply, because the point is to refuse an overspending run *before* the
+    first call. An unpriced model raises here, which is the same refusal `render_line` makes before spending.
+    """
+    _audio_rate(model)
+    spoken = speak(text, names=names, picks=picks)
+    text_tokens = max(1, int(math.ceil(len(spoken) / CHARS_PER_TEXT_TOKEN)))
+    seconds = max(1.0, len(spoken) / CHARS_PER_SECOND)
+    audio_tokens = int(round(seconds * AUDIO_TOKENS_PER_SECOND))
+    return round(_price(model, audio_tokens, text_tokens), 6)
+
+
+def _max_usd(value):
+    """A money cap as a finite non-negative float, or a refusal."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) \
+            or float(value) < 0:
+        raise RenderError(f"--max-usd must be a finite non-negative number, got {value!r}")
+    return float(value)
+
+
+def _approved(registry, person_key):
+    """Is this person's voice approved for use? A row with no `approved_by`, or no row, is not."""
+    if registry is None or not person_key:
+        return None                            # nothing to gate: no registry in this call, or no person named
+    row = registry.get(person_key)
+    return bool(row and row.get("approved_by"))
+
+
 # the client-side deadline --------------------------------------------------------------------
 class _Timeout(TimeoutError):
     """Our own deadline fired; the API call itself is abandoned, not cancelled."""
@@ -459,7 +502,7 @@ def render_line(client, voice_id, text, *, style=None, model=DEFAULT_MODEL,
 
 def render_cached(client, voice_id, text, *, style=None, model=DEFAULT_MODEL, registry=None,
                   cache_dir=DEFAULT_CACHE_DIR, person_key=None, timeout=DEFAULT_TIMEOUT,
-                  retries=1, names=(), picks=(), run_id=None):
+                  retries=1, names=(), picks=(), run_id=None, allow_unapproved=False, max_usd=None):
     """The line through the cache and the ledger. Cached audio costs nothing and says so.
 
     A hit returns `{"from_cache": True, "seconds": 0.0, "usd": 0.0}` with the file's bytes and
@@ -470,7 +513,26 @@ def render_cached(client, voice_id, text, *, style=None, model=DEFAULT_MODEL, re
     A timeout returns `{"timeout": True, "wav": <filler or b"">}` and caches nothing: a stalled
     call must be re-attempted later, never frozen into the cache as a short or empty line. The
     filler comes from :func:`filler`, which only reads what was rendered ahead of time.
+
+    `person_key` with a `registry` is gated on JR's approval (Q3): a row without `approved_by` raises
+    before the cache is read and before any call, unless `allow_unapproved=True` — in which case the
+    ledger entry's kind is `render-unapproved` rather than `render`, so the use is on the record.
+    `max_usd` refuses a line whose estimate is over the run's cap, before any call (plan R4).
     """
+    approved = _approved(registry, person_key)
+    if approved is False and not allow_unapproved:
+        raise RenderError(
+            f"the voice for {person_key} is not approved: approve it on the listen page "
+            f"(python3 -m tools.voice_cast approve --picks picks.json), or pass --allow-unapproved "
+            f"to use it anyway (which is recorded in the ledger)"
+        )
+    if max_usd is not None:
+        cap = _max_usd(max_usd)
+        estimate = estimate_line_usd(text, model=model, names=names, picks=picks)
+        if estimate > cap:
+            raise RenderError(f"over_budget: this line is estimated at ${estimate:.4f}, over "
+                              f"--max-usd ${cap:.4f}: nothing was rendered")
+
     spoken = speak(text, names=names, picks=picks)
     key = cache_key(voice_id, spoken, style, model)
     directory = _cache_dir(cache_dir)
@@ -514,7 +576,8 @@ def render_cached(client, voice_id, text, *, style=None, model=DEFAULT_MODEL, re
 
     _atomic_write(path, result["wav"])
     if registry is not None:
-        registry.spend(run_id or _run_id("render"), "render", person_key,
+        kind = "render" if approved is not False else "render-unapproved"
+        registry.spend(run_id or _run_id("render"), kind, person_key,
                        result["usd"], result["tokens"])
         _touch_last_used(registry, person_key)
 
@@ -528,6 +591,7 @@ def render_cached(client, voice_id, text, *, style=None, model=DEFAULT_MODEL, re
         "timeout": False,
         "spoken": spoken,
         "key": key,
+        "approved": approved,
     }
 
 

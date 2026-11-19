@@ -138,21 +138,38 @@ def test_load_refuses_a_missing_file_but_load_or_new_reads_it_as_empty(path):
         {"voices": {"gm-0001": make_row("gm-0001", expire_time="soon")}, "spend": []},
         {"voices": {"gm-0001": make_stock_row("gm-0001", expire_time=FUTURE)}, "spend": []},
         {"voices": {}, "spend": {}},                                           # spend not a list
-        {"voices": {}, "spend": [{"run_id": "r1", "kind": "design", "usd": "0.0069",
-                                  "at": FUTURE}]},                             # usd not a number
+        {"version": 1, "voices": {}, "spend": [{"run_id": "r1", "kind": "design", "usd": "0.0069",
+                                               "at": FUTURE}]},               # usd not a number
+        {},                                                                    # audit-c1 F4: an empty object
+        {"version": 1, "voces": {}, "spend": []},                              # audit-c1 F4: a misspelt key
+        {"version": 1, "updated_at": FUTURE, "voices": {}, "spend": [],        # an unknown extra key
+         "orphans": {}},
     ],
 )
 def test_a_wrong_schema_raises_and_writes_nothing(path, payload):
     written(path, payload)
     before = path.read_bytes()
 
-    with pytest.raises(RegistryError):
+    with pytest.raises(RegistryError) as load_error:
         Registry.load(path)
     with pytest.raises(RegistryError):
         Registry.load_or_new(path)
 
+    assert str(path) in str(load_error.value)              # the message names the file it refused
     assert path.read_bytes() == before
     assert no_tmp_files(path.parent) == []
+
+
+def test_an_empty_object_or_a_misspelt_key_can_never_be_overwritten(path):
+    """F4: the fail-open defect — `{}` loaded as an empty registry and the next put wiped the file."""
+    for payload in ({}, {"version": 1, "voces": {}}, {"version": 1}):
+        written(path, payload)
+        before = path.read_bytes()
+        for opener in (Registry.load, Registry.load_or_new):
+            with pytest.raises(RegistryError):
+                opener(path)
+        assert path.read_bytes() == before
+        assert not any(p.name.endswith(".tmp") for p in path.parent.iterdir())
 
 
 # put ----------------------------------------------------------------------------------------
@@ -321,6 +338,90 @@ def test_a_bad_spend_entry_is_refused_and_writes_nothing(registry, path, kwargs)
     assert len(registry.spend_log()) == 0
 
 
+def test_a_nan_or_infinite_usd_is_refused_and_never_reaches_the_file(registry, path):
+    """audit-c1 F7: `usd < 0` is False for NaN, so a NaN was written, reloaded, and totalled as nan."""
+    before = path.read_bytes()
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(RegistryError):
+            registry.spend("run-nan", "design", "gm-0001", bad)
+        assert registry.spend_log() == []
+        assert path.read_bytes() == before
+    registry.spend("run-ok", "design", "gm-0001", 0.0069)          # and a real figure still lands
+    assert "NaN" not in path.read_text(encoding="utf-8")
+    assert "Infinity" not in path.read_text(encoding="utf-8")
+
+
+# two writers at once ------------------------------------------------------------------------
+def test_two_writers_over_one_file_lose_nothing(path):
+    """audit-c1 F5/M6: each save was a whole-file snapshot, so the second writer erased the first.
+
+    The shape of the real defect: a design run holds its Registry for ~17 minutes while a render
+    spends from the same file. Both loaded before either wrote, so both rows and both ledger
+    entries have to survive.
+    """
+    first = Registry.load_or_new(path)
+    second = Registry.load_or_new(path)          # same file, read before either has written
+
+    first.put(make_row("gm-0001", voice_id="voice_a"))
+    first.spend("design-run", "design", "gm-0001", 0.0069, tokens=955)
+    second.put(make_row("gm-0002", voice_id="voice_b"))
+    second.spend("render-run", "render", "gm-0002", 0.0003, tokens=25)
+
+    merged = Registry.load(path)
+    assert sorted(row["person_key"] for row in merged.active()) == ["gm-0001", "gm-0002"]
+    assert [entry["kind"] for entry in merged.spend_log()] == ["design", "render"]
+    assert merged.headroom(now=BEFORE) == CAP - 2
+    # a later write from the older object must not resurrect its stale snapshot
+    first.spend("design-run-2", "design", "gm-0001", 0.0069)
+    after = Registry.load(path)
+    assert sorted(row["person_key"] for row in after.active()) == ["gm-0001", "gm-0002"]
+    assert [entry["kind"] for entry in after.spend_log()] == ["design", "render", "design"]
+
+
+def test_two_writers_of_the_same_person_keep_the_last_row_and_both_ledger_entries(path):
+    first = Registry.load_or_new(path)
+    second = Registry.load_or_new(path)
+
+    first.spend("design-run", "design", "gm-0001", 0.0069)
+    second.spend("render-run", "render", "gm-0001", 0.0003)
+    first.put(make_row("gm-0001", voice_id="voice_first"))
+    second.put(make_row("gm-0001", voice_id="voice_second"))
+
+    merged = Registry.load(path)
+    assert merged.get("gm-0001")["voice_id"] == "voice_second"
+    assert len(merged.spend_log()) == 2
+    assert merged.headroom(now=BEFORE) == CAP - 1
+
+
+# approval ------------------------------------------------------------------------------------
+def test_approve_records_both_fields_and_persists(path):
+    reg = Registry.load_or_new(path)
+    reg.put(make_row("gm-0001", voice_id="voice_one"))
+
+    approved = reg.approve("gm-0001", "JR", voice_id="voice_one", at="2026-11-19T15:00:00+00:00")
+    assert approved["approved_by"] == "JR"
+    assert approved["approved_at"] == "2026-11-19T15:00:00+00:00"
+
+    on_disk = Registry.load(path).get("gm-0001")
+    assert on_disk["approved_by"] == "JR"
+    assert on_disk["approved_at"] == "2026-11-19T15:00:00+00:00"
+    assert reg.get("gm-0001")["approved_by"] == "JR"
+
+
+def test_a_pick_for_the_wrong_voice_is_refused_and_writes_nothing(path):
+    reg = Registry.load_or_new(path)
+    reg.put(make_row("gm-0001", voice_id="voice_one"))
+    before = path.read_bytes()
+
+    with pytest.raises(RegistryError):
+        reg.approve("gm-0001", "JR", voice_id="voice_stale")     # the voice changed since the page was built
+    with pytest.raises(RegistryError):
+        reg.approve("gm-9999", "JR")                             # a person the registry does not hold
+
+    assert path.read_bytes() == before
+    assert reg.get("gm-0001")["approved_by"] is None
+
+
 # the atomic write ---------------------------------------------------------------------------
 def test_no_tmp_file_is_left_behind(path):
     reg = Registry.load_or_new(path)
@@ -329,7 +430,8 @@ def test_no_tmp_file_is_left_behind(path):
     reg.spend("run-1", "design", "gm-0001", 0.0069)
 
     assert no_tmp_files(path.parent) == []
-    assert [p.name for p in path.parent.iterdir()] == [path.name]
+    # the lock file the merge takes its flock on is the only other thing; never a `.tmp`
+    assert sorted(p.name for p in path.parent.iterdir()) == [".registry.json.lock", "registry.json"]
     assert Registry.load(path) is not None
 
 
@@ -347,3 +449,10 @@ def test_the_write_is_atomic_under_a_failed_replace(path, monkeypatch):
 
     assert path.read_bytes() == before                 # the old file is whole
     assert no_tmp_files(path.parent) == []             # and the half-written temp is gone
+    # F7b: the failed put is not kept in memory either, so no later save can persist it
+    assert reg.get("gm-0002") is None
+    assert [row["person_key"] for row in reg.rows()] == ["gm-0001"]
+
+    monkeypatch.undo()
+    reg.spend("run-1", "design", "gm-0001", 0.0069)
+    assert Registry.load(path).get("gm-0002") is None

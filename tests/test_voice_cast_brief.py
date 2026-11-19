@@ -249,12 +249,14 @@ def test_accent_target_resolves_every_league_team_code():
         assert briefs.team_accent_target(code) != "none", code
 
 
-def test_accent_target_is_a_market_descriptor_from_the_team():
-    assert briefs.team_accent_target("ATL") == "Southeast (small market)"
-    assert briefs.team_accent_target("Falcons") == "Southeast (small market)"
-    assert briefs.team_accent_target("Atlanta Falcons") == "Southeast (small market)"
-    assert briefs.team_accent_target("DAL") == "Southwest (major market)"
-    assert briefs.team_accent_target("WAS") == "Northeast (mid market)"     # WSH is an alias
+def test_accent_target_is_the_audits_family_plus_the_market_band():
+    # The accent labels are the library audit's measured per-metro row (VOICE_LIBRARY_AUDIT_2026-11-19 §3), most
+    # specific first; the band is market_constants' own market gravity (audit-c1 M4).
+    assert briefs.team_accent_target("ATL") == "Inland Southern, General American (small market)"
+    assert briefs.team_accent_target("Falcons") == "Inland Southern, General American (small market)"
+    assert briefs.team_accent_target("Atlanta Falcons") == "Inland Southern, General American (small market)"
+    assert briefs.team_accent_target("DAL") == "Inland Southern, Gulf Coast, General American (major market)"
+    assert briefs.team_accent_target("WAS") == "East Coast, General American (mid market)"     # WSH is an alias
     assert briefs.team_accent_target("WSH") == briefs.team_accent_target("WAS")
 
 
@@ -268,7 +270,7 @@ def test_an_unknown_team_gives_no_accent_target():
 
 def test_the_gms_team_reaches_the_brief():
     brief = briefs.brief_for(_gm_person(team="DAL"), _gm_persona(team=None))
-    assert brief["accent_target"] == "Southwest (major market)"
+    assert brief["accent_target"] == "Inland Southern, Gulf Coast, General American (major market)"
 
 
 # -------------------------------------------------------------------- text --
@@ -321,7 +323,7 @@ def test_the_cast_sentence_reads_naturally_at_every_known_and_unknown_combinatio
 
     unstated = briefs.brief_for(_owner_person(), _owner_persona())
     assert ("Cast an adult voice, age and gender unstated, "
-            "with a Southeast (small market) accent.") in unstated["brief_text"]
+            "with an Inland Southern or General American accent (small market).") in unstated["brief_text"]
 
 
 # ------------------------------------------------------------------ inputs --

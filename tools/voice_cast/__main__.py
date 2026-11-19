@@ -3,8 +3,9 @@
     python3 -m tools.voice_cast cast   --season 2034 [--dsn DSN]
     python3 -m tools.voice_cast brief  --season 2034 [--out FILE] [--dry-run]
     python3 -m tools.voice_cast assign [--season S] [--limit N] [--dry-run] [--dsn DSN]
-    python3 -m tools.voice_cast design [--season S] [--limit N] [--dry-run] [--force] [--dsn DSN]
-    python3 -m tools.voice_cast render --person KEY --text "…" [--style S] [--dsn DSN]
+    python3 -m tools.voice_cast design --season S [--limit N] [--max-usd 2] [--dry-run] [--force] [--dsn DSN]
+    python3 -m tools.voice_cast approve --picks picks.json [--approved-by JR]
+    python3 -m tools.voice_cast render --person KEY --text "…" [--style S] [--max-usd 2] [--allow-unapproved]
     python3 -m tools.voice_cast report [--json]
     python3 -m tools.voice_cast listen [--out FILE] [--library PATH] [--registry PATH]
     python3 -m tools.voice_cast probe  [--live] [--out FILE]
@@ -13,23 +14,28 @@
 `cast` is who speaks in a season — a query against the database, never a maintained list — with `voice_source` per
 person and `summarise`'s cap line. `brief` is one deterministic, hashed design brief per person (the input a design
 call takes). `assign` gives the **stock** seats (the beat) a catalogue voice; it writes no slot and spends nothing.
-`design` makes the Voice Design calls, idempotent on the brief hash and refused unless the season is the league's
-own current one — the deferral to 2034 is mechanical, not a note in a doc. `render` speaks one line in one person's
-voice through the cache. `report` is the registry as a table with the spend total. `listen` writes the one-file
-listen-and-pick page. `probe` is the two Live-API questions, and a dry run unless `--live` is given.
+`design` makes the Voice Design calls, idempotent on the brief hash, refused unless the season is the league's own
+current one, and capped per run — the deferral to 2034 and the money are both mechanical, not notes in a doc.
+`approve` records JR's per-voice approval from the listen page's `picks.json`. `render` speaks one line in one
+person's voice through the cache, and refuses a voice JR has not approved. `report` is the registry as a table with
+the spend total. `listen` writes the one-file listen-and-pick page. `probe` is the two Live-API questions, and a dry
+run unless `--live` is given.
 
 **Where the money is.** Only `design`, `assign` (a $0 ledger entry, no API call), `render` at a cache miss and
 `probe --live` can spend. Everything else reads. A dry run never calls the API, and every write that costs is the
 module's, not this file's: this file parses arguments, opens a connection and a client when a command needs one,
-prints what the module returns, and sets the exit code.
+prints what the module returns, and sets the exit code. `design` and `render` both carry `--max-usd` (default $2,
+plan R4) and print the estimate against it.
 
 **Where the season comes from.** `--season` is the season being planned; when it is omitted, the league's own
-`league_state.current_season` is used, and a database with no answer is an error rather than a guess. `design`
-additionally passes `league_state.current_season` as `current_season=` so the module's season guard can refuse a
-future cast — that guard is JR's deferral (2026-11-19), and `--force` is the one deliberate way past it.
+`league_state.current_season` is used, and a database with no answer is an error rather than a guess. `design` is
+the exception: **it requires `--season`** (plan §2.2), because a fallback to the league's current season made its
+season guard always pass (audit-c1 M1). `design` also passes `league_state.current_season` as `current_season=` so
+the guard can refuse a future cast — that guard is JR's deferral (2026-11-19), and `--force` is the one deliberate
+way past it.
 
 Exit codes: 0 done, 1 the run was refused or a line timed out, 2 bad input (a missing DSN, a missing person, an
-unreadable registry or catalogue, an unknown season).
+unreadable registry or catalogue, an unknown season, a voice JR has not approved).
 """
 
 import argparse
@@ -159,6 +165,19 @@ def _season(args, cur):
     if season is None:
         raise CLIError("no --season and league_state has no current_season: pass --season")
     return season
+
+
+def _design_season(args, cur):
+    """`design` requires `--season` (plan §2.2): a fallback to the league's season made its guard a no-op.
+
+    The guard compares the requested season with `league_state.current_season`. When the request fell back
+    to that same row, the comparison was always true and a bare `design` spent on the 2026 cast (audit-c1
+    M1). Requiring the flag makes the season a deliberate act, which is what the deferral to 2034 rests on.
+    """
+    if getattr(args, "season", None) is None:
+        raise CLIError("design requires --season: pass the league season you mean to design "
+                       "(a bare design must not fall back to the league's current season)")
+    return _year(args.season)
 
 
 def _current_season(cur, args):
@@ -327,7 +346,7 @@ def _cmd_design(args, connect, client):
     """Voice Design calls, idempotent on the brief hash and guarded by the league's own season."""
     cur, conn = _open(args, connect)
     try:
-        season = _season(args, cur)
+        season = _design_season(args, cur)
         people = cast(cur, season)
         current = _current_season(cur, args)
     finally:
@@ -347,6 +366,7 @@ def _cmd_design(args, connect, client):
         briefs=briefs,
         force=args.force,
         current_season=current,
+        max_usd=args.max_usd,
     )
     print(design_module.format_report(result))
     if result.get("status") == design_module.STATUSES_BLOCKED:
@@ -355,7 +375,11 @@ def _cmd_design(args, connect, client):
 
 
 def _cmd_render(args, connect=None, client=None):
-    """One cached line in one person's voice: the registry finds the voice, the cache decides the price."""
+    """One cached line in one person's voice: the registry finds the voice, the cache decides the price.
+
+    JR's Q3 gates this: a row with no `approved_by` is refused before a client exists, unless
+    `--allow-unapproved` is given, and that render is recorded as `render-unapproved` in the ledger.
+    """
     registry = _registry(args)
     row = registry.get(args.person)
     if row is None:
@@ -364,6 +388,10 @@ def _cmd_render(args, connect=None, client=None):
     voice_id = row.get("voice_id")
     if not voice_id:
         raise CLIError(f"the registry row for {args.person!r} has no voice_id")
+    if not row.get("approved_by") and not args.allow_unapproved:
+        raise CLIError(f"the voice for {args.person!r} is not approved: approve it on the listen page "
+                       f"(python3 -m tools.voice_cast approve --picks picks.json), or pass "
+                       f"--allow-unapproved to use it anyway (which the ledger records)")
 
     style = args.style
     model = args.model
@@ -385,6 +413,8 @@ def _cmd_render(args, connect=None, client=None):
         registry=registry,
         cache_dir=args.cache_dir,
         person_key=args.person,
+        allow_unapproved=args.allow_unapproved,
+        max_usd=args.max_usd,
     )
     if result.get("timeout"):
         filler = "yes" if result.get("filler") else "no"
@@ -392,8 +422,56 @@ def _cmd_render(args, connect=None, client=None):
         return 1
     print(f"rendered {args.person} ({voice_id}) — {result['path']}")
     print(f"  from_cache: {'yes' if result['from_cache'] else 'no'}")
+    print(f"  approved: {'yes' if row.get('approved_by') else 'no (--allow-unapproved)'}")
     print(f"  seconds: {float(result.get('seconds') or 0.0):.3f}")
     print(f"  usd: ${float(result.get('usd') or 0.0):.6f}")
+    return 0
+
+
+def _cmd_approve(args, connect=None, client=None):
+    """Record JR's per-voice approval from the listen page's `picks.json` (JR's Q3).
+
+    The whole file is checked before anything is written: every pick must name a `person_key` the
+    registry holds, and a pick that carries a `voice_id` must name the voice the row holds now, so a
+    stale page cannot approve a voice that has since been re-designed.
+    """
+    picks_path = Path(args.picks)
+    try:
+        payload = json.loads(picks_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise CLIError(f"no picks file at {picks_path}: export picks from the listen page first") from None
+    except OSError as exc:
+        raise CLIError(f"cannot read {picks_path}: {exc}") from None
+    except ValueError as exc:
+        raise CLIError(f"{picks_path} is not valid JSON: {exc}") from None
+
+    picks = payload.get("picks") if isinstance(payload, dict) else None
+    if not isinstance(picks, list) or not picks:
+        raise CLIError(f"{picks_path} carries no picks list: export picks from the listen page")
+    picks = [pick for pick in picks if isinstance(pick, dict)]
+    without_person = [pick for pick in picks if not pick.get("person_key")]
+    if without_person:
+        raise CLIError(f"{len(without_person)} pick(s) carry no person_key: a catalogue voice alone cannot be "
+                       f"approved — pick the registry row it belongs to and export again")
+
+    registry = _registry(args)
+    problems = []
+    for pick in picks:
+        key = str(pick["person_key"])
+        row = registry.get(key)
+        if row is None:
+            problems.append(f"{key}: no registry row")
+        elif pick.get("voice_id") and str(pick["voice_id"]) != str(row.get("voice_id")):
+            problems.append(f"{key}: the pick names {pick['voice_id']} but the row holds {row.get('voice_id')}")
+    if problems:
+        raise CLIError("refusing the picks file, nothing was approved: " + "; ".join(problems[:5]))
+
+    approved = [registry.approve(str(pick["person_key"]), args.approved_by, voice_id=pick.get("voice_id"))
+                for pick in picks]
+    print(f"voice approve — {len(approved)} voice(s) approved by {args.approved_by} from {picks_path}")
+    for row in approved:
+        print(f"  {row['person_key']:<24} {row.get('voice_id') or '-':<24} "
+              f"{'stock' if row.get('stock') else 'designed':<9} {row['approved_at']}")
     return 0
 
 
@@ -527,11 +605,19 @@ def build_parser():
 
     design_cmd = verbs.add_parser("design", help="Voice Design calls for the designed seats, capped and idempotent")
     shared(design_cmd, registry=True)
-    design_cmd.add_argument("--season", help="league season (default league_state.current_season)")
+    design_cmd.add_argument("--season", required=False,
+                            help="the league season to design (REQUIRED: a bare design is refused)")
     design_cmd.add_argument("--limit", type=int, help="at most N voices this run")
+    design_cmd.add_argument("--max-usd", type=float, default=design_module.DEFAULT_MAX_USD,
+                            help=f"per-run money cap (default ${design_module.DEFAULT_MAX_USD:.2f})")
     design_cmd.add_argument("--dry-run", action="store_true", help="print format_report's plan and call nothing")
     design_cmd.add_argument("--force", action="store_true",
                             help="design even when --season is not the league's current season")
+
+    approve_cmd = verbs.add_parser("approve", help="record JR's per-voice approval from the listen page's picks.json")
+    shared(approve_cmd, dsn=False, registry=True)
+    approve_cmd.add_argument("--picks", required=True, help="picks.json exported by the listen page")
+    approve_cmd.add_argument("--approved-by", default="JR", help="who approved them (default JR)")
 
     render_cmd = verbs.add_parser("render", help="one cached line in one person's voice")
     shared(render_cmd, registry=True)
@@ -540,6 +626,10 @@ def build_parser():
     render_cmd.add_argument("--style", help="delivery style")
     render_cmd.add_argument("--model", default=render_module.DEFAULT_MODEL, help="TTS model")
     render_cmd.add_argument("--cache-dir", default=render_module.DEFAULT_CACHE_DIR, help="WAV cache directory")
+    render_cmd.add_argument("--max-usd", type=float, default=design_module.DEFAULT_MAX_USD,
+                            help=f"per-run money cap (default ${design_module.DEFAULT_MAX_USD:.2f})")
+    render_cmd.add_argument("--allow-unapproved", action="store_true",
+                            help="speak a voice JR has not approved; the ledger records it as render-unapproved")
 
     report_cmd = verbs.add_parser("report", help="the registry as a table, with the spend total")
     shared(report_cmd, dsn=False, registry=True)
@@ -562,6 +652,7 @@ HANDLERS = {
     "brief": _cmd_brief,
     "assign": _cmd_assign,
     "design": _cmd_design,
+    "approve": _cmd_approve,
     "render": _cmd_render,
     "report": _cmd_report,
     "listen": _cmd_listen,

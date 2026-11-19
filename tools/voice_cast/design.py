@@ -29,8 +29,11 @@ season cannot quietly spend 60 slots. The current season is the caller's to stat
 ``design_cast`` handles **only** ``voice_source == "design"`` rows, so its cost estimate and its cap arithmetic cover
 exactly the designed cast and a stock person is never designed, never re-assigned and never charged here. It is
 idempotent on ``brief_sha256``: a person with a live voice and the same brief is ``reused``. A live voice whose brief
-has changed is re-designed, which *replaces* the row and therefore does not consume a second slot. ``dry_run=True``
-prints what it would do and calls nothing.
+has changed is re-designed: the new voice is stored, the row is replaced, and the voice it replaced is **deleted** from
+the API with a $0 ledger entry, so one person holds one slot however many times his brief changes (H1/F3). The guards
+end with plan R4's per-run cap, ``max_usd`` (``--max-usd``, default $2): the batch is refused when its estimate is over
+it, and the loop stops before the call that would take the actual spend past it. ``dry_run=True`` prints what it would
+do and calls nothing.
 
     from tools.voice_cast import design
     design.assign_stock(client, person, brief, registry, library=library)
@@ -42,16 +45,18 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import math
 import os
 import re
 from pathlib import Path
 
 from tools.voice_cast import brief as brief_module
 from tools.voice_cast.cast import summarise
-from tools.voice_cast.registry import ACTIVE, CAP
+from tools.voice_cast.registry import ACTIVE, CAP, RETIRED
 
 __all__ = [
-    "DESIGN_MODEL", "DESIGN_ESTIMATE_USD", "PREVIEW_DIR", "LIBRARY_PATH", "PRICES", "REGION_ACCENTS",
+    "DESIGN_MODEL", "DESIGN_ESTIMATE_USD", "DEFAULT_MAX_USD", "PREVIEW_DIR", "LIBRARY_PATH", "PRICES",
+    "LEGACY_REGION_ACCENTS", "CATALOGUE_ACCENTS", "FALLBACK_ACCENT",
     "DesignError", "assign_stock", "design_cast", "design_one", "price", "estimate",
     "league_current_season", "accent_family", "load_library", "format_report",
 ]
@@ -78,13 +83,22 @@ DESIGN_ESTIMATE_USD = 0.0069
 
 SPEND_KIND_STOCK = "stock"
 SPEND_KIND_DESIGN = "design"
+SPEND_KIND_DELETE = "delete"                # a replaced voice's DELETE, always $0
+SPEND_KIND_DELETE_FAILED = "delete-failed"  # the DELETE did not go through: the old slot is still spent
+
+# The plan's R4 per-run money cap, wired to `--max-usd` (audit-c1 M2).
+DEFAULT_MAX_USD = 2.0
 
 CURRENT_SEASON_ENV = "MU_CURRENT_SEASON"
 
-# `brief.team_accent_target` is a market/region descriptor ("Southeast (small market)"); the catalogue's own accent
-# vocabulary is the eight American-English labels. Six of them are regional, so a region maps to a *family*, and
-# General American is always in it (VOICE_LIBRARY_AUDIT_2026-11-19 §3 maps every one of the 32 metros that way).
-REGION_ACCENTS = {
+# `brief.team_accent_target` returns the library audit's measured family for the team's metro plus its market band
+# ("Inland Southern, General American (small market)"). The catalogue's own vocabulary is the authority: six regional
+# labels plus General American, which is in every one of the 32 families (VOICE_LIBRARY_AUDIT_2026-11-19 §3).
+#
+# The five region words below are the *pre-audit* vocabulary (northeast/southeast/…). They are kept so a descriptor
+# written before the audit's table still resolves, but no team uses them: a five-bucket region got 16 of 32 teams
+# wrong, which is what made an Arizona beat reporter come out Inland Southern (audit-c1 M4).
+LEGACY_REGION_ACCENTS = {
     "northeast": ("East Coast",),
     "southeast": ("Inland Southern", "Gulf Coast"),
     "southwest": ("Inland Southern", "Gulf Coast"),
@@ -280,20 +294,57 @@ def _accent_labels(voices):
 def accent_family(accent_target, voices=None):
     """The catalogue accents that answer a brief's `accent_target`, most specific first.
 
-    "Southeast (small market)" -> ("Inland Southern", "Gulf Coast", "General American"). A target that is already a
-    catalogue label ("East Coast") is used as itself; "none" and anything unrecognisable falls back to General
+    "Inland Southern, General American (small market)" -> ("Inland Southern", "General American"): the descriptor
+    carries the audit's own labels in order, and the market band in brackets is not an accent. A target that is one
+    catalogue label ("East Coast") is used as itself; "none" and anything unrecognisable fall back to General
     American, which is the one label that means "no regional colour" rather than a region.
     """
     target = _text(accent_target) or ""
-    lower = target.lower()
     labels = _accent_labels(voices or ())
-    for label in tuple(labels.values()) + CATALOGUE_ACCENTS:
-        if lower == label.lower():
-            return (label,)
-    region = lower.split("(", 1)[0].strip()
-    family = REGION_ACCENTS.get(region)
-    if not family:
+    known = list(labels.values()) + list(CATALOGUE_ACCENTS)
+    head = _accent_head(target)
+    if not head or head.lower() == "none":
         return (labels.get(FALLBACK_ACCENT.lower(), FALLBACK_ACCENT),)
+
+    single = _match_label(head, known)
+    if single is not None:
+        return (single,)                             # already the catalogue's own vocabulary: nothing to add
+
+    wanted = []
+    for part in head.split(","):
+        for chunk in part.split(" or "):
+            matched = _match_label(chunk.strip(), known)
+            if matched is not None and matched not in wanted:
+                wanted.append(matched)
+    if wanted:
+        return _with_fallback(wanted, labels)
+
+    family = LEGACY_REGION_ACCENTS.get(head.lower().strip())
+    if family:
+        return _with_fallback(list(family), labels)
+    return (labels.get(FALLBACK_ACCENT.lower(), FALLBACK_ACCENT),)
+
+
+def _accent_head(target):
+    """A descriptor without its trailing "(... market)" band: "West Coast, General American (mid market)" -> the labels."""
+    text = str(target or "").strip()
+    if text.endswith(")") and "(" in text:
+        head, _, _tail = text.rpartition("(")
+        return head.strip().rstrip(",").strip()
+    return text
+
+
+def _match_label(value, known):
+    """The catalogue's spelling of one accent label, or None."""
+    lowered = str(value or "").strip().lower()
+    for label in known:
+        if lowered == label.lower():
+            return label
+    return None
+
+
+def _with_fallback(family, labels):
+    """A family with General American last, because it answers every brief and is the cheapest tier to fall to."""
     out = list(family)
     fallback = labels.get(FALLBACK_ACCENT.lower(), FALLBACK_ACCENT)
     if fallback not in out:
@@ -388,6 +439,15 @@ def assign_stock(client, person, brief, registry, *, library=None, run_id=None):
             "accent_family": list(family),
         }
 
+    held = _stock_voices_held(registry)
+    free = [voice for voice in found if str(voice.get("id")) not in held]
+    shared = not free                                # every candidate is already another seat's
+    if free:
+        # Spread the choice: a voice another seat already holds is passed over while another candidate
+        # remains, so two beat seats never sound the same (audit-c1 M5). The catalogue has 22-43
+        # candidates per team, so the filter almost never runs out; when it does, a shared voice is
+        # better than nothing and `shared` says so.
+        found = free
     chosen = min(found, key=lambda voice: (_rank(person_key, str(voice.get("id"))), str(voice.get("id"))))
     row = registry.put(
         {
@@ -420,9 +480,23 @@ def assign_stock(client, person, brief, registry, *, library=None, run_id=None):
         "candidates": len(found),
         "matched": tier,
         "accent_family": list(family),
+        "shared": shared,
         "usd": 0.0,
         "row": row,
     }
+
+
+def _stock_voices_held(registry):
+    """Every catalogue voice an active stock row already holds, so a second seat can pass it over.
+
+    Recorded rows only: an assignment that was never written is not a claim, and this reads the
+    registry's active rows rather than the catalogue, so nothing here can spend or list.
+    """
+    held = set()
+    for row in registry.active():
+        if row.get("stock") and row.get("voice_id"):
+            held.add(str(row["voice_id"]))
+    return held
 
 
 def _live_stock(row, sha):
@@ -473,6 +547,7 @@ def design_one(client, brief, registry, *, model=DESIGN_MODEL, dry_run=False, ru
     usage = getattr(response, "usage", None)
     usd = price(usage, model)
     preview_path = _save_preview(_preview_bytes(response), voice_id, preview_dir)
+    previous = registry.get(person_key)
 
     row = registry.put(
         {
@@ -496,6 +571,7 @@ def design_one(client, brief, registry, *, model=DESIGN_MODEL, dry_run=False, ru
     counts = _usage_numbers(usage)
     registry.spend(run_id or _run_id("design"), SPEND_KIND_DESIGN, person_key, usd,
                    tokens=counts["total_tokens"] or None)
+    replaced = _delete_replaced(client, registry, previous, row, run_id=run_id)
     return {
         "status": "created",
         "person_key": person_key,
@@ -506,19 +582,68 @@ def design_one(client, brief, registry, *, model=DESIGN_MODEL, dry_run=False, ru
         "usd": usd,
         "tokens": counts,
         "row": row,
+        "replaced": replaced.get("voice_id") if replaced else None,
+        "deleted": replaced.get("deleted") if replaced else None,
+        "delete_error": replaced.get("error") if replaced else None,
     }
 
 
+def _delete_replaced(client, registry, previous, row, *, run_id=None):
+    """Free the slot the old voice held, once the new voice is stored (H1/F3).
+
+    A re-design is one person, one voice: `voices.create` makes a *new* stored voice, so leaving the old
+    one on the API orphans a slot that `headroom()` cannot see and the next run may design one voice
+    too many. The API's `DELETE /v1beta/voices` does free a slot (measured 2026-11-19: 18 stored to 17,
+    gone from the list), so the replaced id is deleted after the new row is stored — never before,
+    because a failed create must not cost the voice the person already had — and the delete is
+    recorded as a $0 ledger entry.
+
+    A delete that fails leaves the old voice stored, so its row is kept as a **retired** row under a
+    separate key: headroom reads one too high otherwise, and the slot is real until its TTL runs out.
+    That is bookkeeping, not a refund: the retired sibling counts until `expire_time`.
+    """
+    if not previous or previous.get("stock") or not previous.get("voice_id"):
+        return None                                   # a stock row holds no slot and nothing to delete
+    old_id = str(previous["voice_id"])
+    if old_id == str(row["voice_id"]):
+        return None                                   # the API handed back the same voice: nothing replaced
+
+    delete = getattr(getattr(client, "voices", None), "delete", None)
+    if not callable(delete):
+        return None                                   # a client that cannot delete: the caller's own fake
+    try:
+        delete(old_id)
+    except Exception as exc:                          # noqa: BLE001 - the new voice is already stored and paid for
+        sibling = dict(previous)
+        sibling.update({
+            "person_key": f'{row["person_key"]}#superseded:{old_id}',
+            "status": RETIRED,
+            "retired_reason": f"replaced by {row['voice_id']} on a re-design, and DELETE failed: {exc}",
+            "retired_at": _iso(_utcnow()),
+        })
+        registry.put(sibling)
+        registry.spend(run_id or _run_id("delete"), SPEND_KIND_DELETE_FAILED, row["person_key"], 0.0)
+        return {"voice_id": old_id, "deleted": None, "error": f"{type(exc).__name__}: {exc}"}
+
+    registry.spend(run_id or _run_id("delete"), SPEND_KIND_DELETE, row["person_key"], 0.0)
+    return {"voice_id": old_id, "deleted": old_id}
+
+
 def design_cast(client, season, *, limit=None, dry_run=False, registry, cast, briefs,
-                force=False, current_season=None, model=DESIGN_MODEL, preview_dir=None, run_id=None):
+                force=False, current_season=None, model=DESIGN_MODEL, preview_dir=None, run_id=None,
+                max_usd=None):
     """Design every ``voice_source == "design"`` person whose brief has no live voice yet.
 
     Guards, in this order and all before any call: the cast summary, then headroom (positive **and** enough for the
-    batch), then the season guard, then ``limit``. A guard that refuses returns ``{"status": "blocked", "reason":
-    ...}`` and has made no call and written nothing. A stock person is skipped entirely — counted, never designed.
+    batch), then the season guard, then ``limit``, then the per-run money cap. A guard that refuses returns
+    ``{"status": "blocked", "reason": ...}`` and has made no call and written nothing. A stock person is skipped
+    entirely — counted, never designed.
 
     ``current_season`` is the league's own season (the CLI reads ``league_state.current_season``); it is never taken
     from the calendar. Without it — and without ``$MU_CURRENT_SEASON`` — the run is refused rather than guessed.
+
+    ``max_usd`` is plan R4's per-run cap: the batch is refused before the first call when its estimate exceeds it,
+    and the loop stops before the call that would take the actual spend past it.
     """
     season = _season(season)
     rows = list(cast or ())
@@ -530,12 +655,14 @@ def design_cast(client, season, *, limit=None, dry_run=False, registry, cast, br
                           f"{len(unknown)} row(s) carry neither (first: {unknown[0].get('person_key')!r})")
 
     run = run_id or _run_id(f"design-{season}")
+    budget = _usd(max_usd) if max_usd is not None else None
     head = {
         "status": None, "reason": None, "message": None,
         "season": season, "current_season": None, "force": bool(force),
         "model": _model_name(model), "dry_run": bool(dry_run), "run_id": run, "limit": limit,
         "summary": None, "reused": [], "planned": [], "skipped_stock": len(stock_rows),
         "designed": [], "failed": [], "estimated_usd": 0.0, "spent_usd": 0.0,
+        "max_usd": budget, "stopped_reason": None, "undesigned": [],
         "headroom_before": None, "headroom_after": None,
     }
 
@@ -601,13 +728,24 @@ def design_cast(client, season, *, limit=None, dry_run=False, registry, cast, br
         head["planned"] = [_public(item) for item in planned]
         head["estimated_usd"] = estimate(planned)
 
+    # 5. the per-run money cap (R4): refuse before the first call when the estimate is over it
+    if budget is not None and head["estimated_usd"] > budget:
+        return _refuse(head, "over_budget",
+                       f"the estimate ${head['estimated_usd']:.4f} for {len(planned)} voice(s) is over "
+                       f"--max-usd ${budget:.4f}: nothing was designed (raise the cap, or --limit the batch)")
+
     if dry_run:
         head["status"] = STATUSES_DRY_RUN
         head["headroom_after"] = headroom
         return head
 
     designed, failed = [], []
-    for item in planned:
+    spent = 0.0
+    for index, item in enumerate(planned):
+        if budget is not None and spent + DESIGN_ESTIMATE_USD > budget:
+            head["stopped_reason"] = "over_budget"
+            head["undesigned"] = [_public(rest)["person_key"] for rest in planned[index:]]
+            break
         try:
             result = design_one(client, item["brief"], registry, model=model, run_id=run,
                                 preview_dir=preview_dir)
@@ -615,12 +753,13 @@ def design_cast(client, season, *, limit=None, dry_run=False, registry, cast, br
             failed.append({"person_key": item["person_key"], "error": f"{type(exc).__name__}: {exc}"})
             continue
         designed.append(result)
+        spent += float(result.get("usd") or 0.0)
 
     head["designed"] = designed
     head["failed"] = failed
-    head["spent_usd"] = round(sum(result.get("usd") or 0.0 for result in designed), 6)
+    head["spent_usd"] = round(spent, 6)
     head["headroom_after"] = registry.headroom()
-    head["status"] = STATUSES_PARTIAL if failed else STATUSES_OK
+    head["status"] = (STATUSES_PARTIAL if (failed or head["stopped_reason"]) else STATUSES_OK)
     return head
 
 
@@ -635,6 +774,14 @@ def _refuse(head, reason, message):
 def _public(item):
     """A planned item without the brief itself (the report shows the hash, not the prose)."""
     return {key: value for key, value in item.items() if key != "brief"}
+
+
+def _usd(value):
+    """A money cap as a finite non-negative float, or a refusal."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) \
+            or float(value) < 0:
+        raise DesignError(f"max_usd must be a finite non-negative number, got {value!r}")
+    return float(value)
 
 
 def format_report(result):
@@ -674,13 +821,25 @@ def format_report(result):
     if designed:
         lines.append(f"  designed ({len(designed)}, ${result.get('spent_usd', 0.0):.6f}):")
         for item in designed:
+            replaced = f"  replaced {item.get('replaced')}" if item.get("replaced") else ""
+            deleted = " (deleted)" if item.get("deleted") else ""
             lines.append(f"    {str(item.get('person_key')):<22} {item.get('voice_id'):<22} "
-                         f"${item.get('usd', 0.0):.6f}  {item.get('preview_path') or 'no preview'}")
+                         f"${item.get('usd', 0.0):.6f}  {item.get('preview_path') or 'no preview'}"
+                         f"{replaced}{deleted}")
+            if item.get("delete_error"):
+                lines.append(f"      the old voice was NOT deleted ({item['delete_error']}): its slot is still "
+                             f"counted, as a retired row")
     for item in result.get("failed") or []:
         lines.append(f"  FAILED {item.get('person_key')}: {item.get('error')}")
 
     lines.append(f"  estimate: ${result.get('estimated_usd', 0.0):.4f} "
                  f"(${DESIGN_ESTIMATE_USD:.4f} × {len(planned)})")
+    if result.get("max_usd") is not None:
+        lines.append(f"  budget: spent ${result.get('spent_usd', 0.0):.4f} of --max-usd "
+                     f"${result['max_usd']:.4f}")
+    if result.get("stopped_reason"):
+        lines.append(f"  STOPPED [{result['stopped_reason']}]: "
+                     f"{len(result.get('undesigned') or [])} voice(s) were not designed")
     return "\n".join(lines)
 
 

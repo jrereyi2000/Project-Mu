@@ -5,6 +5,7 @@ Synthetic and offline: a **fake client** stands in for `google.genai`, a `tmp_pa
 network, no database, no real voice designed and nothing spent.
 """
 import json
+from pathlib import Path
 
 import pytest
 
@@ -18,6 +19,7 @@ from tools.voice_cast.design import (
     design_cast,
     design_one,
     estimate,
+    format_report,
     price,
 )
 from tools.voice_cast.registry import CAP, Registry
@@ -55,10 +57,12 @@ class FakeVoice:
 
 
 class FakeVoices:
-    def __init__(self, library=None, expire_time=EXPIRES, usage=None, audio=WAV):
+    def __init__(self, library=None, expire_time=EXPIRES, usage=None, audio=WAV, delete_error=None):
         self.library = list(library or ())
         self.list_calls = 0
         self.creates = []
+        self.deletes = []
+        self.delete_error = delete_error
         self.expire_time = expire_time
         self.usage = usage
         self.audio = audio
@@ -72,6 +76,13 @@ class FakeVoices:
         n = len(self.creates)
         return FakeVoice(f"voice_u4created{n:04d}", (voice or {}).get("display_name"),
                          expire_time=self.expire_time, usage=self.usage, audio=self.audio)
+
+    def delete(self, voice_id):
+        """`client.voices.delete(vid)` frees a stored-voice slot (measured 2026-11-19: 18 stored to 17)."""
+        self.deletes.append(voice_id)
+        if self.delete_error is not None:
+            raise self.delete_error
+        return {}
 
 
 class FakeClient:
@@ -264,11 +275,18 @@ def test_a_cast_of_three_designs_three_and_a_second_run_reuses_all_three(
     assert len(registry.spend_log()) == 3                  # and no second charge
 
 
-def test_a_changed_brief_is_re_designed_and_uses_no_extra_slot(registry, cast_rows, briefs, previews):
+def test_a_changed_brief_re_designs_into_one_slot_and_deletes_the_voice_it_replaced(
+        registry, cast_rows, briefs, previews):
+    """H1/F3: a re-design used to create a second stored voice and overwrite the row, orphaning the old slot.
+
+    One person holds one slot however many times his brief changes: the old voice is deleted from the API
+    once the new one is stored, and that delete is a $0 line in the ledger.
+    """
     client = FakeClient()
     design_cast(client, SEASON, registry=registry, cast=cast_rows[:1], briefs=briefs,
                 current_season=SEASON, preview_dir=previews)
-    headroom_after_first = registry.headroom()
+    assert registry.headroom() == CAP - 1
+    old_voice = registry.get("gm:101")["voice_id"]
 
     changed = dict(briefs)
     changed["gm:101"] = make_brief("gm:101", text="Now clipped, impatient, cuts filler.")
@@ -278,9 +296,45 @@ def test_a_changed_brief_is_re_designed_and_uses_no_extra_slot(registry, cast_ro
     assert result["status"] == "ok"
     assert len(result["designed"]) == 1
     assert result["designed"][0]["brief_sha256"] == changed["gm:101"]["brief_sha256"]
+    assert result["designed"][0]["replaced"] == old_voice
     assert len(client.voices.creates) == 2
-    assert registry.headroom() == headroom_after_first               # the row was replaced, not added
-    assert len(registry.spend_log()) == 2
+    assert client.voices.deletes == [old_voice]                       # the old voice is gone from the API
+    assert result["designed"][0]["deleted"] == old_voice
+    assert [row["person_key"] for row in registry.rows()] == ["gm:101"]   # one row, no retired sibling
+    assert registry.headroom() == CAP - 1                             # one person, one slot
+    assert [entry["kind"] for entry in registry.spend_log()] == ["design", "design", "delete"]
+    assert registry.spend_log()[-1]["usd"] == 0.0
+    assert registry.spend_log()[-1]["person_key"] == "gm:101"
+
+    # and a second re-design still holds one slot
+    again = dict(changed)
+    again["gm:101"] = make_brief("gm:101", text="Slow, dry, and quiet at the edges.")
+    design_cast(client, SEASON, registry=registry, cast=cast_rows[:1], briefs=again,
+                current_season=SEASON, preview_dir=previews)
+    assert registry.headroom() == CAP - 1
+    assert len(client.voices.deletes) == 2
+
+
+def test_a_failed_delete_keeps_the_old_voice_counted_as_a_retired_row(
+        registry, cast_rows, briefs, previews):
+    """H1: a DELETE that fails leaves the old voice stored, so its slot must still be counted (and recorded)."""
+    client = FakeClient(delete_error=RuntimeError("the API said no"))
+    design_cast(client, SEASON, registry=registry, cast=cast_rows[:1], briefs=briefs,
+                current_season=SEASON, preview_dir=previews)
+    old_voice = registry.get("gm:101")["voice_id"]
+
+    changed = dict(briefs)
+    changed["gm:101"] = make_brief("gm:101", text="Now clipped, impatient, cuts filler.")
+    result = design_cast(client, SEASON, registry=registry, cast=cast_rows[:1], briefs=changed,
+                         current_season=SEASON, preview_dir=previews)
+
+    assert result["designed"][0]["deleted"] is None
+    assert "the API said no" in result["designed"][0]["delete_error"]
+    retired = [row for row in registry.rows() if row["status"] == "retired"]
+    assert [row["voice_id"] for row in retired] == [old_voice]        # the old slot is still real
+    assert retired[0]["person_key"].startswith("gm:101#superseded:")
+    assert registry.headroom() == CAP - 2                             # two voices really exist
+    assert registry.spend_log()[-1]["kind"] == "delete-failed"
 
 
 def test_the_season_guard_refuses_a_season_that_is_not_the_leagues_current_one(
@@ -393,6 +447,55 @@ def test_a_stock_person_is_not_counted_in_the_design_estimate(registry, cast_row
     assert result["estimated_usd"] == estimate([1, 2, 3])
 
 
+# ---------------------------------------------------------------------------------- the money cap ---
+def test_a_batch_over_the_money_cap_is_refused_before_any_call(registry, cast_rows, briefs, previews):
+    """M2 / plan R4: `--max-usd` (default $2) refuses the batch on its estimate, before the first call."""
+    client = FakeClient()
+    result = design_cast(client, SEASON, registry=registry, cast=cast_rows, briefs=briefs,
+                         current_season=SEASON, preview_dir=previews, max_usd=0.01)
+
+    assert result["status"] == "blocked"
+    assert result["reason"] == "over_budget"
+    assert "$0.0207" in result["message"] and "$0.0100" in result["message"]
+    assert client.voices.creates == []
+    assert registry.rows() == []
+
+
+def test_a_dry_run_prints_the_estimate_against_the_cap(registry, cast_rows, briefs, previews):
+    client = FakeClient()
+    result = design_cast(client, SEASON, dry_run=True, registry=registry, cast=cast_rows, briefs=briefs,
+                         current_season=SEASON, preview_dir=previews, max_usd=2.0)
+    assert result["status"] == "dry_run"
+    assert result["max_usd"] == 2.0
+    assert "budget:" in format_report(result)
+    assert "$0.0207" in format_report(result)
+
+
+def test_the_loop_stops_before_the_call_that_would_pass_the_cap(registry, cast_rows, briefs, previews):
+    """A real call can cost more than its estimate; the cap is checked again against the actual spend."""
+    expensive = {"total_input_tokens": 0, "total_output_tokens": 2000, "total_thought_tokens": 0,
+                 "total_tokens": 2000, "output_tokens_by_modality": [{"modality": "audio", "tokens": 2000}]}
+    client = FakeClient(usage=expensive)            # 2000 audio tokens at $6.00/1M = $0.012 a voice
+    result = design_cast(client, SEASON, registry=registry, cast=cast_rows, briefs=briefs,
+                         current_season=SEASON, preview_dir=previews, max_usd=0.025)
+
+    assert result["status"] == "partial"
+    assert len(result["designed"]) == 2             # 0.012, then 0.024; the third would pass $0.025
+    assert len(client.voices.creates) == 2
+    assert result["stopped_reason"] == "over_budget"
+    assert result["undesigned"] == ["media:ESPN"]
+    assert result["spent_usd"] == round(2 * 0.012, 6)
+
+
+def test_a_bad_cap_is_refused(registry, cast_rows, briefs):
+    with pytest.raises(DesignError):
+        design_cast(None, SEASON, registry=registry, cast=cast_rows, briefs=briefs,
+                    current_season=SEASON, max_usd=-1)
+    with pytest.raises(DesignError):
+        design_cast(None, SEASON, registry=registry, cast=cast_rows, briefs=briefs,
+                    current_season=SEASON, max_usd=float("nan"))
+
+
 # ------------------------------------------------------------------------------------ assign_stock ---
 def test_assign_stock_writes_a_catalogue_row_with_no_ttl_and_a_zero_dollar_entry(registry):
     client = FakeClient()
@@ -503,3 +606,80 @@ def test_the_accent_family_is_the_catalogues_own_vocabulary():
     assert accent_family("none") == ("General American",)
     assert accent_family("East Coast") == ("East Coast",)
     assert accent_family("Mars (small market)") == ("General American",)
+
+
+def test_the_accent_family_reads_the_audits_measured_descriptor():
+    """M4: the descriptor carries the audit's labels in order and the band in brackets, which is not an accent."""
+    assert accent_family("Inland Southern, General American (small market)") == (
+        "Inland Southern", "General American")
+    assert accent_family("General American, West Coast (mid market)") == ("General American", "West Coast")
+    assert accent_family("Gulf Coast, Inland Southern, General American (major market)") == (
+        "Gulf Coast", "Inland Southern", "General American")
+    # a catalogue that spells a label differently still wins its own spelling
+    library = [{"id": "voice_x", "accent": "northwest", "gender": "male", "type": "prebuilt",
+                "language_code": "en-US"}]
+    assert accent_family("Northwest, General American (small market)", library)[0] == "northwest"
+
+
+def _audit_teams():
+    """The library audit's own 32-row coverage table: the measured per-team accent family."""
+    path = Path("data/reference/voice_library_audit/coverage.json")
+    return json.loads(path.read_text(encoding="utf-8"))["teams"]
+
+
+def test_every_league_team_matches_the_library_audits_measured_family():
+    """M4: the region table disagreed with the audit for 16 of 32 teams, and AZ came out Inland Southern."""
+    rows = _audit_teams()
+    assert len(rows) == 32
+    assert {row["abbr"] for row in rows} - {"AZ"} | {"ARI"} == set(brief_module.TEAM_REGIONS)
+    for row in rows:
+        target = brief_module.team_accent_target(row["abbr"])
+        assert accent_family(target)[0] == row["accents"][0], (row["abbr"], target)
+        assert list(accent_family(target))[:len(row["accents"])] == row["accents"], (row["abbr"], target)
+
+    # the AZ fix: Phoenix is West Coast first, not Inland Southern
+    assert accent_family(brief_module.team_accent_target("AZ"))[0] == "West Coast"
+
+
+def test_three_seats_of_one_team_get_three_distinct_voices(registry):
+    """M5: 13 voices covered 30 of 66 beat seats, and two Broncos beats shared one; the pick must spread."""
+    library = [
+        {"id": "voice_south_a", "display_name": "A", "accent": "Inland Southern", "gender": "male",
+         "pitch": "medium", "language_code": "en-US", "type": "prebuilt"},
+        {"id": "voice_south_b", "display_name": "B", "accent": "Inland Southern", "gender": "male",
+         "pitch": "medium", "language_code": "en-US", "type": "prebuilt"},
+        {"id": "voice_south_c", "display_name": "C", "accent": "Inland Southern", "gender": "male",
+         "pitch": "medium", "language_code": "en-US", "type": "prebuilt"},
+    ]
+    seats = [person(f"media:beat:T0{n}", role="media", team="T01", source="stock") for n in (1, 2, 3)]
+    briefs = {seat["person_key"]: make_brief(seat["person_key"], accent_target="Inland Southern (small market)")
+              for seat in seats}
+
+    picked = [assign_stock(FakeClient(), seat, briefs[seat["person_key"]], registry, library=library)["voice_id"]
+              for seat in seats]
+    assert len(set(picked)) == 3                    # three seats, three voices
+    assert set(picked) == {"voice_south_a", "voice_south_b", "voice_south_c"}
+
+    # deterministic: the same seats against a fresh registry pick the same three in the same order
+    fresh = Registry(registry.path.with_name("fresh.json"))
+    again = [assign_stock(FakeClient(), seat, briefs[seat["person_key"]], fresh, library=library)["voice_id"]
+             for seat in seats]
+    assert again == picked
+
+    # and a rerun over the same registry reuses them rather than churning
+    rerun = [assign_stock(FakeClient(), seat, briefs[seat["person_key"]], registry, library=library)["status"]
+             for seat in seats]
+    assert rerun == ["reused", "reused", "reused"]
+
+
+def test_a_single_candidate_is_shared_rather_than_left_empty(registry):
+    """The spread yields to the gap: one candidate and two seats means two assignments, not a no_candidate."""
+    library = [{"id": "voice_only", "display_name": "Only", "accent": "Inland Southern", "gender": "male",
+                "pitch": "medium", "language_code": "en-US", "type": "prebuilt"}]
+    seats = [person(f"media:beat:T0{n}", role="media", team="T01", source="stock") for n in (1, 2)]
+    for seat in seats:
+        result = assign_stock(FakeClient(), seat, make_brief(seat["person_key"],
+                                                            accent_target="Inland Southern (small market)"),
+                              registry, library=library)
+        assert result["status"] == "assigned"
+        assert result["voice_id"] == "voice_only"
