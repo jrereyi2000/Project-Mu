@@ -668,8 +668,10 @@ the real press path.
 
 ### D34 · Voice vendor — does Gemini 3.8 TTS replace Kokoro for the named cast?
 **DECIDED 2026-11-19 (JR: "Gemini wins").** **Gemini 3.8 TTS is the voice layer for the ~64 named cast** — 32 GMs, 32
-owners, and the media/writer voices — superseding D31's Kokoro-native route **for those voices**. Kokoro stays for the
-**players** (2,847 voices, accent blends): Gemini's 200-stored-voice project cap cannot reach them.
+owners, and the media/writer voices — superseding D31's Kokoro-native route **for those voices**. For the **players**
+(2,847) Gemini's 200-stored-voice project cap cannot reach them, so they stay outside this decision: **Kokoro remains their
+default layer, but the player layer is NOT settled by this ruling** — Kokoro blends versus the **217 `en-US` library
+voices** is still an open question, owned by `REGIONAL_ACCENT_POC_PLAN.md`.
 **The evidence it was decided on** (`VOICE_AGENTS_FEASIBILITY.md` §10, `796d1b7a` + `0abbd45b`, **$0.021 spent of a
 $1.00 cap**, ~$0.048 including the four design previews):
 - **Design:** four voices designed from `engines/gm_voices.py` register briefs; each persona stayed consistent from the
@@ -677,7 +679,9 @@ $1.00 cap**, ~$0.048 including the four design previews):
 - **Accent:** Inland Southern and General American separated cleanly on the same line, **without cloning** (D1 holds).
 - **Reliability:** "Malik", "2028 first", "Trevor", "Ja'Marr", "third and six", "14 points" all pronounced cleanly.
 - **Cost:** measured **$0.0117–$0.0168 per 1k chars** on Flash (mean $0.0143) and **$0.0122–$0.0129** on Flash-Lite, at an
-  exact **25.00 audio tokens/s**; ElevenLabs is $0.05–0.10 and Kokoro is $0. Streaming is what those figures price.
+  exact **25.00 audio tokens/s**; ElevenLabs is $0.05–0.10 and Kokoro is $0. These figures come from the **unary** renders;
+  the streamed and Live calls were metered separately and come to ~$0.007 (see `VOICE_AGENTS_FEASIBILITY.md` §10.3), so they
+  price a complete file, not a stream.
 - **Latency:** streaming TTFA **1.139 / 1.193 / 1.405 / 1.618 / 1.703 s**, but **two tail stalls at 135.285 s and 137.82 s**
   — so a pre-rendered filler and a 6–8 s retry are **requirements**, not optimisations.
 - **Duplex:** `gemini-3.8-live` connects in **0.302 s** with **0.717 s TTFA** on a prebuilt voice (`Kore`), and **rejects a
@@ -722,9 +726,10 @@ SHA-256 verification already fixes the identity of those 17 files.
 ---
 
 ### D36 · TUNE sha guard F1 — is a league-office reseed a change the guard refuses?
-**DECIDED 2026-11-19 (JR: "A").** **No — the league office is Mu's own sanctioned writer.** After its verified write it
-**re-records the clone's sha** (`write_save_sha`), so the next job on that clone reads `unchanged`. The guard refuses a
-**foreign** change only.
+**DECIDED 2026-11-19 (JR: "A").** **No — the league office is Mu's own sanctioned writer.** The rule is that after its
+verified write it **re-records the clone's sha** (`write_save_sha`), so the next job on that clone reads `unchanged`, and
+the guard refuses a **foreign** change only. **Not yet implemented:** the re-recording is the fix `builder-84` is building
+under this decision, so on today's `main` a league-office reseed still refuses the next job.
 **Consequence to build to.** `engines/tuning/season_loop.py:312`, `pipeline/league_office.py:117-122` and
 `facescan_build save` reseed after their own writes; `audit-c1`'s F1 acceptance test —
 `advance → league-office replace → advance is ok/unchanged` — stands **as written**, and no `--allow-changed-save` is needed
