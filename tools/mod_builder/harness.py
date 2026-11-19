@@ -26,9 +26,11 @@ PATH_ARGS: dict[str, tuple[int, ...]] = {
     "export-legacy": (2,),
     "import-legacy": (1, 3),
     "find": (),
+    "bundles": (),
     "export-texture": (2,),
     "import-texture": (1, 3),
     "ebx-dump": (2,),
+    "ebx-diag": (),
     "ebx-set": (1,),
     "ebx-set-batch": (1, 2),
     "ebx-clone": (1,),
@@ -36,6 +38,7 @@ PATH_ARGS: dict[str, tuple[int, ...]] = {
     "texture-clone": (1,),
     "res-clone": (1,),
     "hud-away-probe": (1,),
+    "hud-conference-route": (1,),
     "duplicate-face": (1,),
     "export-mesh": (2,),
     "export-mod": (1, 2),
@@ -44,7 +47,7 @@ PATH_ARGS: dict[str, tuple[int, ...]] = {
 VALUE_OPTIONS = {"--kind", "--limit", "--title", "--author", "--version", "--category", "--description",
                  "--res", "--bundle"}
 # Options whose value is a path.
-PATH_OPTIONS = {"--project"}
+PATH_OPTIONS = {"--project", "--out"}
 
 
 class HarnessError(Exception):
