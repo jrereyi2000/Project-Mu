@@ -82,6 +82,9 @@ MASK_RULES: Sequence[Tuple[str, str]] = (
     # Save and tile names: CAREER-MU2026, TUNE-NF1, MU2026, TUNE-*.
     (r"\b(?:CAREER|TUNE)-[A-Za-z0-9-]+\*?", "<save>"),
     (r"\bMU20\d\d\b", "<save>"),
+    # A sha256 digest (the clone guard's two hashes, MADDEN_PILOT.md §5.9) is the whole message:
+    # every changed clone is one signature, not one per pair of digests.
+    (r"\b[0-9a-f]{64}\b", "<sha256>"),
     # Driver exit detail keeps its code (it is stable) but not the pid-like run id.
     (r"\bexit \d+\b", "exit <code>"),
     # Collapse the driver's op name so one class covers look/key/windows.
@@ -383,6 +386,11 @@ CLASSES: Sequence[Class] = (
         "refused-bad-to",
         "--to must be kickoff or halftime or supersim",
         (r"^--to must be ",),
+    ),
+    Class(
+        "refused-changed-save",
+        "the CAREER-TUNE-* clone's sha256 changed since its last recorded run",
+        (r"^<save> changed since its last recorded run",),
     ),
     # --- in-game steering --------------------------------------------------------------
     Class(

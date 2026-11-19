@@ -268,3 +268,19 @@ def test_the_cli_carries_the_flag_to_the_job(tmp_path, notices, monkeypatch):
                      "--dry-run", "--run-dir", str(tmp_path)], out=lambda *_: None)
     assert code == 0
     assert seen["allow_changed_save"] is True
+
+
+# ------------------------------------------------ the refusal is one indexed signature
+def test_the_changed_save_refusal_is_one_signature_with_a_guide_row():
+    """The failure index meets a new refusal, so it must name it once, not once per digest pair."""
+    from tools import madden_failures as mf
+    why = ("CAREER-TUNE-DEMO changed since its last recorded run (left by 2026-11-19T09:00:00+00:00 "
+           "in /tmp/x, status ok): sha256 " + "a" * 64 + " -> " + "b" * 64 +
+           ". Something other than this pilot wrote the clone; check it, then pass "
+           "--allow-changed-save to run against it anyway, or clone-save a fresh one")
+    masked = mf.mask(why)
+    assert "a" * 64 not in masked and "b" * 64 not in masked and "<sha256>" in masked
+    key, signature = mf.classify("refused", masked)
+    assert key == "refused-changed-save", (key, signature)
+    rows = mf.parse_guide()
+    assert "refused-changed-save" in rows, "the guide has no row for the new refusal"
