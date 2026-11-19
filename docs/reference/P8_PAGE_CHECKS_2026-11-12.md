@@ -1065,3 +1065,16 @@ exactly the report's `CLOSED / effects_started:true / wakeup_started:false / eff
 guards behave the same: `test_press_api.py`'s commit-before-dispatch, `not_closed` and status-less cases are
 **3 failed / 22 passed** on the parent, and `tests/test_press_room.py`'s `not_closed` case passes there too
 (it pins the engine status the wrapper now reads).
+
+**P8-09's effects retry, as it now behaves (JR, 2026-11-19, M-2113 decision 8; measured by `audit-c1` in
+M-2059, closed in `989de91e`/`3b96adad`).** An approval commits `REVIEW -> CLOSED` and only then runs
+`close_effects`, so **a presser whose judgments fail is still CLOSED** — with `effects_applied false` and the
+error named in `effects_note` (`effects_started: false`; the wakeup is unaffected and still starts when
+eligible) — and that state is **retryable, once, with no double effects**. The retry reaches
+`close_effects` again from the pending list (`status IN ('CLOSED','DECLINED') AND effects_applied = FALSE`):
+the first retry answers **`ok`** with the counts it applied (`judged` one per attendee, one PRESS `agent_memory`
+each, the relationship-event envelopes) and sets `effects_applied true`; a second retry on the same row answers
+**`already` (`0/0`)** because the row now reads `effects_applied`, and a room that is not CLOSED or DECLINED
+answers `not_closed` having written nothing. So the contract is: **one retry does the work, a re-run is a
+no-op `already`, and no attendee gets a second memory or a duplicate envelope.** The `effects_note` the agent
+sees is the same one the panel shows (`PressConferencePanel.tsx:511`), so a failed approval is never silent.

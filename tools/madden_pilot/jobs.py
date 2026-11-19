@@ -33,6 +33,13 @@ hash-pinned baseline that must never be simulated (P7-00a). Without --managed a 
 is refused exactly as before, and every other name is refused with or without it. clone_save,
 advance and watch_game stay CAREER-TUNE-* only.
 
+A CAREER-TUNE-* clone's sha256 is a guard (JR 2026-11-19, M-2113 decision 7; MADDEN_PILOT.md
+§5.9): `_guard_clone_sha` reads it once before any job launches or presses a key, the `job` wrapper
+puts it on the receipt (`save_sha256`, `save_sha`, `save_sha256_after`) and records what the run
+left in `data/pilot_runs/.save_shas.json`, and a clone another writer changed is refused with both
+hashes named unless `--allow-changed-save`. The managed CAREER-MU* class is not guarded, and the
+clone's own `-AUTOSAVE` pair is not the guard (every advance rewrites it).
+
 catch_up is the opposite of sim_season (NFL_WEEKLY_MIRROR_PLAN.md section 2.12): the real
 CAREER-* franchise, with pipeline.watch_save running. It sims one week, saves, quits to the main
 menu so the franchise is closed, waits for the league office to write that week's mirror, and
@@ -55,6 +62,7 @@ designed hand-back to JR (`handback.json`, status "handback") instead of a stop.
 import contextlib
 import datetime
 import functools
+import hashlib
 import importlib
 import json
 import os
@@ -599,6 +607,7 @@ def job(name):
             result = {"job": name, "machine": pilot_machine(pilot), **result, "started": started,
                       "minutes": round((time.monotonic() - t0) / 60, 2),
                       "run_dir": str(pilot.run_dir)}
+            _finish_save_sha(pilot, result)
             if getattr(pilot, "dry_run", False):
                 result["dry_run"] = True
             Path(pilot.run_dir).mkdir(parents=True, exist_ok=True)
@@ -650,6 +659,170 @@ def _allow_tile(pilot, tile):
     if tile not in pilot.policy["FRANCHISE_LIST"]:
         pilot.policy["FRANCHISE_LIST"].append(tile)
     return tile
+
+
+# ---------------------------------------------------------------------- the clone's sha guard
+# JR, 2026-11-19 (M-2113 decision 7): a CAREER-TUNE-* clone's own sha256 is a guard. Every job
+# that names a TUNE save records the clone's sha256 on its receipt (`save_sha256`), and a run
+# against a clone that no longer hashes to what the last run left is refused with both hashes
+# named, because something other than a pilot run wrote it — another session, a hand copy, an
+# interrupted write. `--allow-changed-save` is the debug escape and is recorded when it is used.
+# The clone's `-AUTOSAVE` pair is not the guard: it is rewritten by every advance, so it cannot
+# tell one session's run from another's. One hash per run before anything is launched or pressed,
+# and a second only for a run that may have written the named save, to record what it left.
+SAVE_SHAS_ENV = "MU_PILOT_SAVE_SHAS"
+SAVE_SHAS_NAME = ".save_shas.json"
+
+
+def save_shas_path(run_dir=None):
+    """Where the pilot records each TUNE clone's last observed sha256, across CLI processes.
+
+    It sits beside `.loaded_franchise.json` in `data/pilot_runs/`; `MU_PILOT_SAVE_SHAS` overrides
+    it. Under pytest it is the run dir's own file instead, so one test's record can never be read
+    by the next test in the same session (the tests that need it across runs set the variable)."""
+    override = os.environ.get(SAVE_SHAS_ENV)
+    if override:
+        return Path(override)
+    if win.under_test() and run_dir is not None:
+        return Path(run_dir) / SAVE_SHAS_NAME
+    return ROOT / "data" / "pilot_runs" / SAVE_SHAS_NAME
+
+
+def sha256_file(path, chunk=1 << 20):
+    """The file's sha256, or None when it is not there or cannot be read."""
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as fh:
+            for block in iter(lambda: fh.read(chunk), b""):
+                h.update(block)
+    except (OSError, TypeError):
+        return None
+    return h.hexdigest()
+
+
+def read_save_shas(path):
+    """The recorded {SAVE: {...}} registry; an unreadable or older file reads as empty."""
+    try:
+        data = json.loads(Path(path).read_text())
+    except (OSError, ValueError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_save_sha(path, save, sha, **fields):
+    """Record `save`'s sha256 atomically, keeping the other saves' entries."""
+    if path is None or not save or not sha:
+        return
+    data = read_save_shas(path)
+    data[str(save).upper()] = {
+        "save": save, "sha256": sha,
+        "time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        **fields,
+    }
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
+    tmp.replace(target)
+
+
+def clone_sha_state(pilot, save, save_path, save_shas=None, allow_changed_save=False):
+    """Compare a TUNE clone's sha256 with the last run's, and queue the record for this run.
+
+    Returns `(state, refusal)`. `state` carries the sha read before anything starts (`sha256`),
+    the previous one (`previous`) and what the comparison came to (`answer`: `first`, `unchanged`
+    or `changed`). A changed clone is a refusal naming both hashes unless `allow_changed_save`, in
+    which case the state says the escape was used (`allowed`). A file that cannot be read (a dry
+    run's empty folder, or a save the job's own "clone-save first" refusal already named) is
+    `missing`: nothing to compare, so nothing is refused and nothing is recorded."""
+    save = str(save or "")
+    registry = Path(save_shas) if save_shas is not None else save_shas_path(
+        getattr(pilot, "run_dir", None))
+    sha = sha256_file(save_path)
+    state = {"registry": str(registry), "path": str(save_path), "save": save, "sha256": sha,
+             "previous": None, "answer": "missing", "allowed": False}
+    if sha is None:
+        return state, None
+    recorded = read_save_shas(registry).get(save.upper()) or {}
+    previous = recorded.get("sha256") if isinstance(recorded, dict) else None
+    state["previous"] = previous
+    if previous is None:
+        state["answer"] = "first"
+    elif str(previous) == sha:
+        state["answer"] = "unchanged"
+    else:
+        state["answer"] = "changed"
+        if recorded.get("run_dir") or recorded.get("time"):
+            state["last_run"] = {k: recorded.get(k) for k in ("status", "job", "run_dir", "time")
+                                 if recorded.get(k)}
+        if not allow_changed_save:
+            last = state.get("last_run") or {}
+            left_by = ""
+            if last.get("run_dir"):
+                left_by = (f" (left by {last.get('time') or 'an earlier run'} in {last['run_dir']}"
+                           f", status {last.get('status') or '?'})")
+            return state, (f"{save} changed since its last recorded run{left_by}: sha256 "
+                           f"{previous} -> {sha}. Something other than this pilot wrote the "
+                           f"clone; check it, then pass --allow-changed-save to run against it "
+                           f"anyway, or clone-save a fresh one")
+        state["allowed"] = True
+    # The run may go on: the wrapper records what it leaves (`_finish_save_sha`).
+    try:
+        pilot._save_sha_pending = {"state": state, "registry": registry, "save": save,
+                                  "path": str(save_path)}
+    except AttributeError:                 # a stub pilot without writable attributes
+        pass
+    return state, None
+
+
+def _sha_receipt(state):
+    """The sha fields a refusal carries (the wrapper adds them to a run that starts)."""
+    return {"save_sha256": (state or {}).get("sha256"), "save_sha": state or {}}
+
+
+def _guard_clone_sha(pilot, save, save_path, save_shas=None, allow_changed_save=False):
+    """`clone_sha_state` for the jobs: None when the run may go on, else the refusal to return.
+
+    Only `CAREER-TUNE-*` clones are guarded — the managed `CAREER-MU*` class is driven in place
+    under its own rules (P7-00e) and is not a clone."""
+    if not str(save or "").upper().startswith(TUNE_SAVE_PREFIX):
+        return None
+    state, why = clone_sha_state(pilot, save, save_path, save_shas=save_shas,
+                                 allow_changed_save=allow_changed_save)
+    if why:
+        return _refuse(why, save=save, **_sha_receipt(state))
+    return None
+
+
+def _finish_save_sha(pilot, result):
+    """Put the clone's sha on the receipt and record what the run left (the `job` wrapper's last step).
+
+    A run that got past the guard records here, whatever it came to: the clone changed because the
+    pilot drove it, and a stopped or handed-back run wrote it too (a stepped workflow continues on
+    the same clone). A refusal never reaches the guard, and a dry run writes no clone, so neither
+    records. The clone is hashed a second time here, which is cheap and only happens once."""
+    pending = getattr(pilot, "_save_sha_pending", None)
+    if not isinstance(pending, dict):
+        return
+    try:
+        pilot._save_sha_pending = None
+    except AttributeError:
+        pass
+    state = pending["state"]
+    result["save_sha256"] = state.get("sha256")
+    result["save_sha"] = state
+    if getattr(pilot, "dry_run", False):
+        state["recorded"] = False
+        return
+    after = sha256_file(pending["path"])
+    if after is not None:
+        state["after"] = after
+        if after != state.get("sha256"):
+            result["save_sha256_after"] = after
+    write_save_sha(pending["registry"], pending["save"], after or state.get("sha256"),
+                   status=result.get("status"), job=result.get("job"),
+                   run_dir=str(getattr(pilot, "run_dir", "")))
+    state["recorded"] = True
 
 
 # ------------------------------------------------------------------------------- saves parking
@@ -1035,7 +1208,13 @@ def clone_save(pilot, src=BASELINE_SAVE, dst=None, folder=None, dry_run=False, p
         for leftover in (tmp, pruned_tmp):
             if leftover.exists():
                 leftover.unlink()
-    return {**out, "copied": True, "pruned": pruned, "prune": prune_detail}
+    # A fresh clone is the first sha guard record for it (JR 2026-11-19, M-2113 decision 7): the
+    # first run against it compares with what this copy actually wrote, not with an empty slot.
+    sha = sha256_file(dst_path)
+    if sha:
+        write_save_sha(save_shas_path(getattr(pilot, "run_dir", None)), dst, sha, status="ok",
+                       job="clone-save", run_dir=str(getattr(pilot, "run_dir", "")))
+    return {**out, "copied": True, "pruned": pruned, "prune": prune_detail, "save_sha256": sha}
 
 
 # ------------------------------------------------------------------------------- launch
@@ -3543,7 +3722,8 @@ def _mtime(path):
 
 @job("sim-season")
 def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=None, quit=True, progress=None,
-               franchise=None, managed=False, preflight=True, preflight_state=None):
+               franchise=None, managed=False, preflight=True, preflight_state=None,
+               allow_changed_save=False, save_shas=None):
     """Load CAREER-TUNE-<name> from the franchise list, sim with NEXT WEEK until `to`, create a
     savepoint, and quit back to the franchise list. Refuses other saves and a running watcher
     before touching the PC. `franchise` (a TUNE-* tile name) says that franchise is already
@@ -3559,7 +3739,12 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
     **The preflight** (M-1843, `--no-preflight` to skip) runs before anything is loaded or pressed:
     this job drives the game already on screen, so its machine checks are `Madden27.exe` running,
     the saves folder holding `--save`, and the loaded-franchise record not naming another franchise
-    the running game has open. Its answers ride on `result.json` as well as on a refusal."""
+    the running game has open. Its answers ride on `result.json` as well as on a refusal.
+
+    A `CAREER-TUNE-*` clone whose sha256 changed since its last recorded run is refused with both
+    hashes named before anything is launched or pressed (`--allow-changed-save` overrides, and
+    the receipt says so; MADDEN_PILOT.md §5.9).
+    """
     why = save_name_refusal(save, managed=managed, verb="simmed")
     if why:
         return _refuse(why, save=save)
@@ -3588,6 +3773,13 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
     save_path, auto_path = folder / save, folder / f"{save}-AUTOSAVE"
     if folder.is_dir() and not save_path.is_file() and not getattr(pilot, "dry_run", False):
         return _refuse(f"no save {save} in {folder} (clone-save first)", save=save)
+    # The clone's sha guard (JR 2026-11-19, M-2113 decision 7): a clone that no longer hashes to
+    # what the last run left was written by something else, so the run is refused before the
+    # preflight, the load or any key.
+    sha_why = _guard_clone_sha(pilot, save, save_path, save_shas=save_shas,
+                               allow_changed_save=allow_changed_save)
+    if sha_why:
+        return sha_why
     # The preflight (M-1843): this job drives the game already on screen, so its machine checks are
     # "Madden is running", the saves folder and the loaded-franchise record.
     checked = machine_preflight(pilot, save=save, folder=folder, launching=False, enabled=preflight,
@@ -3694,7 +3886,7 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
 # ------------------------------------------------------------------------------- advance
 @job("advance")
 def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=None, progress=None,
-            preflight=True, preflight_state=None):
+            preflight=True, preflight_state=None, allow_changed_save=False, save_shas=None):
     """Advance a CAREER-TUNE-* franchise exactly ONE stop: a regular-season week, a playoff round or
     one offseason stage (P2-03). It reads the stop before and after, copies Madden's autosave over
     the named save, and quits to the franchise list so the league office can write the file.
@@ -3704,7 +3896,12 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
 
     **The preflight** (M-1843, `--no-preflight` to skip) runs before the first press: a running
     `Madden27.exe`, the saves folder holding `--save`, and the loaded-franchise record, with its
-    answers on `result.json` as well as on a refusal."""
+    answers on `result.json` as well as on a refusal.
+
+    A `CAREER-TUNE-*` clone whose sha256 changed since its last recorded run is refused with both
+    hashes named before anything is launched or pressed (`--allow-changed-save` overrides, and
+    the receipt says so; MADDEN_PILOT.md §5.9).
+    """
     if not save or not str(save).upper().startswith(TUNE_SAVE_PREFIX) or not _valid_save_name(save):
         return _refuse(f"only {TUNE_SAVE_PREFIX}* saves are advanced, not {save!r}", save=save)
     if franchise and not norm(tile_name(franchise)).startswith("TUNE"):
@@ -3719,6 +3916,13 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
     save_path, auto_path = folder / save, folder / f"{save}-AUTOSAVE"
     if folder.is_dir() and not save_path.is_file() and not getattr(pilot, "dry_run", False):
         return _refuse(f"no save {save} in {folder} (clone-save first)", save=save)
+    # The clone's sha guard (JR 2026-11-19, M-2113 decision 7): this job writes the named save
+    # (the autosave copy), so a clone another writer changed is refused before the preflight or
+    # any key.
+    sha_why = _guard_clone_sha(pilot, save, save_path, save_shas=save_shas,
+                               allow_changed_save=allow_changed_save)
+    if sha_why:
+        return sha_why
     # The preflight (M-1843): `advance` drives the game already on screen, exactly as `sim-season`
     # does, so the same machine checks apply before it presses anything.
     checked = machine_preflight(pilot, save=save, folder=folder, launching=False, enabled=preflight,
@@ -4648,7 +4852,8 @@ def _leave_franchise(pilot, save):
 
 @job("watch-game")
 def watch_game(pilot, save=None, franchise=None, to="kickoff", hold_seconds=60, pack=None, watcher=None,
-               folder=None, progress=None, quit=True, ready_token=None, record_seconds=None):
+               folder=None, progress=None, quit=True, ready_token=None, record_seconds=None,
+               allow_changed_save=False, save_shas=None):
     """Start a CAREER-TUNE-* season game, then hold still while a caller records the screen.
 
     The one pilot job allowed to start a game (VISUAL_MOD_CHECK_PLAN.md 2.5). `to="kickoff"`
@@ -4672,6 +4877,11 @@ def watch_game(pilot, save=None, franchise=None, to="kickoff", hold_seconds=60, 
     result reports which way it left (`quit_route`: "route" or "quit-game"); `written` compares the
     saves folder's mtimes before and after, i.e. whether `<save>-AUTOSAVE` appeared (S-1: quitting
     writes it).
+
+
+    A `CAREER-TUNE-*` clone whose sha256 changed since its last recorded run is refused with both
+    hashes named before anything is launched or pressed (`--allow-changed-save` overrides, and
+    the receipt says so; MADDEN_PILOT.md §5.9).
     """
     if not save or not str(save).upper().startswith(TUNE_SAVE_PREFIX) or not _valid_save_name(save):
         return _refuse(f"only {TUNE_SAVE_PREFIX}* saves are watched, not {save!r}", save=save)
@@ -4706,6 +4916,12 @@ def watch_game(pilot, save=None, franchise=None, to="kickoff", hold_seconds=60, 
     save_path, auto_path = folder / save, folder / f"{save}-AUTOSAVE"
     if folder.is_dir() and not save_path.is_file() and not getattr(pilot, "dry_run", False):
         return _refuse(f"no save {save} in {folder} (clone-save first)", save=save)
+    # The clone's sha guard (JR 2026-11-19, M-2113 decision 7): a game on a clone another writer
+    # changed is refused before the load, the kickoff or any key.
+    sha_why = _guard_clone_sha(pilot, save, save_path, save_shas=save_shas,
+                               allow_changed_save=allow_changed_save)
+    if sha_why:
+        return sha_why
     before = {"save": _mtime(save_path), "autosave": _mtime(auto_path)}
     tile = tile_name(save)
     progress.update(save=save, to=target, pack=pack, hold_seconds=hold, route=target)
@@ -4961,7 +5177,7 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
               launch_timeout=LAUNCH_TIMEOUT, watcher=None, run=None, madden_running=None,
               manager_running=None, park=False, launch_grace=MANAGER_EXIT_GRACE,
               launch_stall=LAUNCH_STALL, load_stall=LOAD_STALL, preflight=True, preflight_state=None,
-              direct_exe=None, packs=None):
+              direct_exe=None, packs=None, allow_changed_save=False, save_shas=None):
     """Boot straight into the user's game: launch → franchise → GAMEDAY → pregame, then hand back.
 
     V2_MASTER_PLAN §8 route 2 (CLOSE_OUT_CHECKLIST P8-12): Madden is driven only through the
@@ -5039,6 +5255,11 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     and the frame and the save's own header verify it (P8-12 F3): a hub that disagrees with the
     named save, or a franchise the pilot confirmed loading that is not the named tile, is a
     safety stop. The watcher rule is unchanged: stop `pipeline.watch_save` first.
+
+
+    A `CAREER-TUNE-*` clone whose sha256 changed since its last recorded run is refused with both
+    hashes named before anything is launched or pressed (`--allow-changed-save` overrides, and
+    the receipt says so; MADDEN_PILOT.md §5.9).
     """
     why = save_name_refusal(save, managed=managed, verb="booted into")
     if why:
@@ -5111,6 +5332,14 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     if folder.is_dir() and not save_path.is_file() and not dry_run:
         return _refuse(f"no save {save} in {folder} (clone-save first)", save=save,
                        preflight=checked)
+    # The clone's sha guard (JR 2026-11-19, M-2113 decision 7): a clone another writer changed is
+    # refused before the saves are parked, the manager starts, or a key is pressed — the launch
+    # reads the saves folder, so this runs before all of that.
+    sha_why = _guard_clone_sha(pilot, save, save_path, save_shas=save_shas,
+                               allow_changed_save=allow_changed_save)
+    if sha_why:
+        sha_why.update(preflight=checked)
+        return sha_why
     tile = tile_name(save)
     if str(save).upper().startswith(MANAGED_SAVE_PREFIX):
         _allow_tile(pilot, tile)          # its own tile on CURRENT FRANCHISES, nothing else

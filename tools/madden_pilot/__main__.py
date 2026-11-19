@@ -3,9 +3,10 @@
     python3 -m tools.madden_pilot launch      [--pack "Mu Base"] [--direct-exe PATH]
     python3 -m tools.madden_pilot clone-save  [--from CAREER-MU2026] --to CAREER-TUNE-<name>
     python3 -m tools.madden_pilot sim-season  --save CAREER-TUNE-<name> [--managed] [--to "week N"|regular-season-end|playoffs-end]
-    python3 -m tools.madden_pilot advance     --save CAREER-TUNE-<name> [--no-quit]
-    python3 -m tools.madden_pilot watch-game  --save CAREER-TUNE-<name> [--to kickoff|halftime] [--hold-seconds N]
-    python3 -m tools.madden_pilot boot-game   --save CAREER-TUNE-<name> [--to pregame|kickoff] [--pack P] [--park-saves] [--direct-exe PATH]
+                                              [--allow-changed-save]
+    python3 -m tools.madden_pilot advance     --save CAREER-TUNE-<name> [--no-quit] [--allow-changed-save]
+    python3 -m tools.madden_pilot watch-game  --save CAREER-TUNE-<name> [--to kickoff|halftime] [--hold-seconds N] [--allow-changed-save]
+    python3 -m tools.madden_pilot boot-game   --save CAREER-TUNE-<name> [--to pregame|kickoff] [--pack P] [--park-saves] [--direct-exe PATH] [--allow-changed-save]
     python3 -m tools.madden_pilot restore-saves [--manifest PATH]
     python3 -m tools.madden_pilot catch-up    --save CAREER-<name> [--to-week N] [--dsn ...]
     python3 -m tools.madden_pilot set-setting --path "Settings>Gameplay>Accel Clamp" --value Off
@@ -18,6 +19,9 @@
                                               [--hold-seconds N] [--ready-token T] [--boundary action|clock|play]
     python3 -m tools.madden_pilot step-do     --run-dir DIR --action look|wait|key|confirm|dismiss|goto|sim-chunk|write-ready|finish ...
     python3 -m tools.madden_pilot step-status --run-dir DIR
+  `--allow-changed-save` (every job and step verb that names a CAREER-TUNE-* clone) runs against a
+  clone whose sha256 changed since the last recorded run, and the receipt says it was used; without
+  it that clone is refused, both hashes named (MADDEN_PILOT.md §5.9).
   the three stepped jobs take no flag = one step and a hand-back (exit 2, handback.json);
   `--step` spells that default out, `--resume DIR` continues a stepped run in DIR (one step, then
   a hand-back), `--auto` runs the whole measured route in one process (batch callers; a
@@ -472,6 +476,19 @@ def _direct_exe_flag(parser):
                              "the result records launch_route: direct-exe")
 
 
+def _sha_guard_flag(parser):
+    """`--allow-changed-save` on every job that names a CAREER-TUNE-* clone (JR 2026-11-19).
+
+    Each of those jobs records the clone's sha256 on its receipt and refuses a clone that no
+    longer hashes to what the last run left, naming both hashes (MADDEN_PILOT.md §5.9). This is
+    the debug escape: it runs anyway and the receipt says it was used. The stepped routes
+    (`step-start`/`step-do` and the three stepped jobs) take the same flag: every call re-reads
+    the clone, so a resumed step is guarded exactly as a one-shot job is."""
+    parser.add_argument("--allow-changed-save", action="store_true",
+                        help="run even though the CAREER-TUNE-* clone's sha256 changed since the last "
+                             "recorded run; the receipt records that the escape was used")
+
+
 def _preflight_flags(parser, load_stall=False):
     """`--no-preflight` on every job that acts on a live game, and `--load-stall` on a launching one.
 
@@ -530,12 +547,14 @@ def build_parser():
     s.add_argument("--franchise", help="the franchise already loaded, e.g. TUNE-P2A: sim it in place "
                    "instead of going back to CURRENT FRANCHISES (the hub doesn't show the save name)")
     _preflight_flags(s)
+    _sha_guard_flag(s)
     _step_flags(s)
     s = sub.add_parser("advance", parents=[common], help="advance a CAREER-TUNE-* franchise exactly one stop")
     s.add_argument("--save", help="the CAREER-TUNE-* save (not needed with --resume: it is in the state)")
     s.add_argument("--no-quit", action="store_true", help="stay in the franchise after the advance")
     s.add_argument("--franchise", help="the TUNE-* franchise already loaded: advance it in place")
     _preflight_flags(s)
+    _sha_guard_flag(s)
     _step_flags(s)
     s = sub.add_parser("watch-game", parents=[common],
                        help="start a CAREER-TUNE-* season game and hold still while it is recorded")
@@ -552,6 +571,7 @@ def build_parser():
                    help="record the hold (and so the segment it covers) with capture.capture, 1-"
                         f"{jobs.RECORD_MAX_S} s: started just before the half's last snap for "
                         "--to halftime, and stopped when the hold ends")
+    _sha_guard_flag(s)
     _step_flags(s)
     s = sub.add_parser("boot-game", parents=[common],
                        help="launch Madden and boot to the user's pregame/kickoff, then hand JR the controls")
@@ -585,6 +605,7 @@ def build_parser():
                         "'The operation was canceled by the user' when the elevation is not approved")
     _direct_exe_flag(s)
     _preflight_flags(s, load_stall=True)
+    _sha_guard_flag(s)
     s.add_argument("--park-saves", action="store_true",
                    help="move every save but this one (and its autosave) into the sibling 'Mu Saves Parked/"
                         "<timestamp>/' before launching, so CURRENT FRANCHISES has one save to load; always "
@@ -624,6 +645,7 @@ def build_parser():
                     help="the step granularity recorded in step_state.json (action today)")
     st.add_argument("--hold-seconds", type=int, help="watch-game's quiet hold after the segment starts")
     st.add_argument("--ready-token", help="the mod-check driver's per-job ready-marker token")
+    _sha_guard_flag(st)
     sd = sub.add_parser("step-do", parents=[common],
                         help="run one guarded action against a stepped run (needs --run-dir)")
     sd.add_argument("--action", required=True, choices=step_advance.ACTIONS)
@@ -637,6 +659,7 @@ def build_parser():
     sd.add_argument("--on-words", nargs="+", help="confirm --allow-space: the words the frame must hold")
     sd.add_argument("--max-steps", type=int, help="goto: 1-8 route presses")
     sd.add_argument("--kind", choices=step_advance.SIM_KINDS, help="sim-chunk: the advance unit")
+    _sha_guard_flag(sd)
     ss = sub.add_parser("step-status", parents=[common],
                         help="read a stepped run's state and last handback; touches no PC")
     del ss  # its only argument is the common --run-dir
@@ -821,13 +844,15 @@ def _run(args, run_dir, catalog, fmt, out):
             watcher = lambda: False  # noqa: E731
         result = jobs.sim_season(pilot, save=args.save, to=args.to, watcher=watcher, quit=not args.no_quit,
                                  franchise=args.franchise, managed=args.managed,
-                                 preflight=not args.no_preflight)
+                                 preflight=not args.no_preflight,
+                                 allow_changed_save=args.allow_changed_save)
     elif args.job == "advance":
         watcher = jobs.watcher_running
         if args.dry_run:
             watcher = lambda: False  # noqa: E731
         result = jobs.advance(pilot, save=args.save, watcher=watcher, quit=not args.no_quit,
-                              franchise=args.franchise, preflight=not args.no_preflight)
+                              franchise=args.franchise, preflight=not args.no_preflight,
+                              allow_changed_save=args.allow_changed_save)
     elif args.job == "watch-game":
         watcher = jobs.watcher_running
         if args.dry_run:
@@ -837,7 +862,8 @@ def _run(args, run_dir, catalog, fmt, out):
         result = jobs.watch_game(pilot, save=args.save, franchise=args.franchise, to=args.to,
                                  hold_seconds=args.hold_seconds, pack=args.pack, watcher=watcher,
                                  quit=not args.no_quit, ready_token=args.ready_token,
-                                 record_seconds=args.record_seconds)
+                                 record_seconds=args.record_seconds,
+                                 allow_changed_save=args.allow_changed_save)
     elif args.job == "boot-game":
         watcher = jobs.watcher_running
         kw = {}
@@ -852,7 +878,8 @@ def _run(args, run_dir, catalog, fmt, out):
                                 timeout=args.timeout, launch_timeout=args.launch_timeout,
                                 launch_grace=args.launch_grace, launch_stall=args.launch_stall,
                                 load_stall=args.load_stall, preflight=not args.no_preflight,
-                                park=args.park_saves, direct_exe=args.direct_exe, **kw)
+                                park=args.park_saves, direct_exe=args.direct_exe,
+                                allow_changed_save=args.allow_changed_save, **kw)
     elif args.job == "restore-saves":
         kw = {}
         if args.dry_run:
@@ -963,6 +990,12 @@ def _step_verb(args, run_dir, catalog, out):
         kwargs = _step_dry(catalog, args, out, state=state,
                            screen=(state.get("last_screen") if state else None))
     watcher = (lambda: False) if args.dry_run else jobs.watcher_running
+    state = step_advance.StepState.load(run_dir)
+    save = args.save if args.job == "step-start" else (state or {}).get("save")
+    refusal = _clone_sha_guard(args, run_dir, save)
+    if refusal:
+        out(json.dumps(refusal, indent=1, default=str))
+        return 1
     if args.job == "step-start":
         result = step_advance.start_step_session(
             args.mode, args.save, run_dir, target=args.to, pack=args.pack,
@@ -977,8 +1010,42 @@ def _step_verb(args, run_dir, catalog, out):
             catalog=catalog, watcher=watcher, **kwargs)
     if args.dry_run:
         _persist_dry_fake(run_dir, kwargs.get("driver"))
+    _finish_sha(args, result)
     out(json.dumps(result, indent=1, default=str))
     return _exit_code(result)
+
+
+def _clone_sha_guard(args, run_dir, save):
+    """The clone's sha guard on the stepped routes: the refusal to print, or None.
+
+    A stepped session names the same CAREER-TUNE-* clone across several CLI calls (MADDEN_PILOT.md
+    §5.9), so every call re-reads it: the first step and each resumed step refuses a clone another
+    writer changed before it presses anything, and each step records the sha it left. The record
+    and the receipt fields come from `jobs`' own guard, with this call's run dir and dry-run flag
+    standing in for a pilot.
+    """
+    shim = _ShaShim(str(run_dir), bool(getattr(args, "dry_run", False)))
+    setattr(args, "_sha_shim", shim)
+    if not save:
+        return None
+    return jobs._guard_clone_sha(
+        shim, save, jobs.saves_dir() / str(save),
+        allow_changed_save=bool(getattr(args, "allow_changed_save", False)))
+
+
+def _finish_sha(args, result):
+    """Put the clone's sha on a stepped command's result and record what it left."""
+    shim = getattr(args, "_sha_shim", None)
+    if shim is not None:
+        jobs._finish_save_sha(shim, result)
+
+
+class _ShaShim:
+    """What `jobs`' sha guard needs from a pilot: its run dir and whether it is a dry run."""
+
+    def __init__(self, run_dir, dry_run):
+        self.run_dir = run_dir
+        self.dry_run = dry_run
 
 
 def _step_job(args, run_dir, catalog, out):
@@ -1006,6 +1073,11 @@ def _step_job(args, run_dir, catalog, out):
                       "mode": runner.state.get("mode"), "time": step_advance._now()}
             out(json.dumps(result, indent=1, default=str))
             return 1
+    save = args.save if runner.state is None else runner.state.get("save")
+    refusal = _clone_sha_guard(args, run_dir, save)
+    if refusal:
+        out(json.dumps(refusal, indent=1, default=str))
+        return 1
     if runner.state is None:
         result = step_advance.start_step_session(
             args.job, args.save, run_dir, target=getattr(args, "to", None),
@@ -1022,6 +1094,7 @@ def _step_job(args, run_dir, catalog, out):
         result = runner.step_once()
     if args.dry_run:
         _persist_dry_fake(run_dir, kwargs.get("driver"))
+    _finish_sha(args, result)
     out(json.dumps(result, indent=1, default=str))
     return _exit_code(result)
 
