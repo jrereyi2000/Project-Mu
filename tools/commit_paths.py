@@ -44,18 +44,26 @@ hunk's line numbers and land the claim in the wrong place (the plan/build race, 
 path that is gone from disk is a deletion**, claimed as a deletion and staged with
 `update-index --force-remove` -- staging it as a modification used to commit an empty file over
 it, and that is what a `git mv` did to its old path (H1); a `git mv` therefore lands as a
-deletion plus a new file when both paths are named.
+deletion plus a new file when both paths are named. A **range naming a path that is gone from
+disk is refused**: the file cannot change in the lines you claimed, and committing the deletion
+instead would take the whole file out of the next commit (N2).
 
 The real index and the working tree are never written, so another session's staged entries and
 uncommitted hunks survive; afterwards the tool refreshes the real index entry for each committed
-path only when that entry was still the base's own (nothing had staged it), which is what keeps
+path when that entry was still the base's own (nothing had staged it), which is what keeps
 `git status` showing just the other session's work. A deletion's entry is removed from the index
-the same way.
+the same way. An entry that is an **older version of the path** rather than someone's staged edit
+is healed as well: a `git mv` stages the source's blob at the destination (N3), and a refresh an
+`index.lock` blocked leaves the pre-commit blob behind for ever, which the next run would read as
+a staged revert and a later `git commit` would land (H3). Anything below the branch move is
+tidy-up only -- it warns and never raises, because the commit has landed by then and a failure
+there must not be reported as "nothing was committed".
 
 It refuses, committing nothing, when a claimed hunk does not apply cleanly to the base (its
 removed lines are not the base's lines at that position), when a range covers no changed line or
-cuts through a hunk, when the path is binary, unmerged, a symlink or a submodule, and when the
-commit message has no `Model:` trailer. The branch moves with a compare-and-swap
+cuts through a hunk, when a range names a path that is not on disk, when the path is binary,
+unmerged, a symlink or a submodule, and when the commit message has no `Model:` trailer. The
+branch moves with a compare-and-swap
 (`update-ref HEAD <new> <old>`), so a commit another session lands while this one is being built
 makes it re-read the diff and rebuild rather than write a tree built on the old base -- which a
 plain `git commit` from a staged temp index would do, silently reverting that session's commit.
@@ -78,6 +86,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass, field
 
 SHARED_DEFAULT = ("PROJECT_SPEC.md",)
@@ -85,6 +94,13 @@ HUNK_RE = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 NO_EOL = b"\\ No newline at end of file"
 TRAILER_RE = re.compile(r"^Model: \S+", re.MULTILINE)
 RECEIPT_DIR = "mu_commit_paths"
+ZERO_SHA = "0" * 40
+# How far back an index entry is compared with the path's own history when deciding whether it is
+# a stale version (heal it) or another session's staged edit (leave it alone).
+HEAL_DEPTH = 20
+# The sha of the commit this run landed, for `main` to report the truth if anything still escapes
+# after the branch moved (H3). A one-item list, so it can be written from a function.
+LAST_COMMITTED = [""]
 
 
 class Refused(Exception):
@@ -333,8 +349,16 @@ def plan_paths(args):
             # modification would write an empty blob over the file (H1). `git mv` is this plus a
             # new file at the destination, so both halves land when both paths are named.
             if ranges.get(path):
-                print("note: %s is deleted, so the whole file is claimed (ranges ignored)" % path,
-                      file=sys.stderr)
+                # A range names lines of a file you are looking at; the file is not there. The
+                # old behaviour printed a note and committed the whole deletion instead, so a
+                # spec that was momentarily missing (an editor rewrite, half a checkout) left
+                # `main` without it (N2).
+                raise Refused(
+                    "%s is not on disk, so a range in it cannot be what you meant -- and "
+                    "committing it as a deletion would take the whole file out of HEAD. If the "
+                    "file is really gone, name it with --paths and no --include-range to commit "
+                    "the deletion; otherwise restore it and run again" % path
+                )
             plan.deleted = True
             plan.removed = len(base_blob(path, plan)[0])
             plans.append(plan)
@@ -483,7 +507,7 @@ def write_receipt(sha, plans):
         data = {"sha": sha, "paths": paths}
         with open(receipt_path(sha), "w", encoding="utf-8") as handle:
             json.dump(data, handle, indent=1, sort_keys=True)
-    except OSError as error:  # a receipt is a convenience; never fail a landed commit on it
+    except (OSError, Refused) as error:  # a receipt is a convenience; never fail a landed commit on it
         print("note: could not write the claim receipt (%s)" % error, file=sys.stderr)
 
 
@@ -613,16 +637,29 @@ def commit(args):
             "nothing was committed -- run again"
         )
 
-    write_receipt(sha, plans)
+    # Everything below runs **after** the branch moved. It is tidy-up -- the receipt, the report
+    # and the real index -- and none of it may turn a landed commit into a failure: a failure here
+    # used to raise through `main`'s handler and print "nothing was committed." over a commit that
+    # had landed, with the real index left staging a revert of it (H3).
     print("")
     print("committed %s" % sha)
     for plan in plans:
         print("  %s  +%d -%d%s" % (plan.path, plan.added, plan.removed,
                                    " (new file)" if plan.new_file else
                                    " (deleted)" if plan.deleted else ""))
-    refresh_real_index(plans, before, sha)
-    print("")
-    print("The working tree was not written; the hunks you did not claim are still uncommitted.")
+    LAST_COMMITTED[0] = sha
+    try:
+        write_receipt(sha, plans)
+        refresh_real_index(plans, before, sha)
+        print("")
+        print("The working tree was not written; the hunks you did not claim are still uncommitted.")
+    except Exception as error:  # noqa: BLE001 -- a landed commit is never reported as a failure
+        print(
+            "warning: the commit landed as %s, but the tidy-up after it failed (%s). A later run "
+            "heals the real index; until then `git status` may show this claim as a staged revert."
+            % (sha, error),
+            file=sys.stderr,
+        )
     return 0
 
 
@@ -737,27 +774,100 @@ def read_message(args):
     return text
 
 
-def refresh_real_index(plans, before, sha):
-    """Point the real index at the new HEAD for a path nobody had staged.
+def older_blobs(path, before, limit=HEAL_DEPTH):
+    """The blobs `path` held at the commits before `before`, nearest first.
 
-    Without this, the real index keeps the old HEAD entry and `git status` shows the hunk we
-    just committed as a staged revert. Only a path whose index entry was still HEAD's own is
-    touched, so another session's staged work is never overwritten.
+    Used to tell a stale index entry from another session's staged edit: an entry whose blob is
+    a version this path already had is left behind by a refresh that could not write the index,
+    not staged by hand."""
+    shas = []
+    for commit in git_out("log", "--format=%H", "--max-count=%d" % limit,
+                          before, "--", path).splitlines():
+        if commit == before:
+            continue
+        found = git("rev-parse", "--verify", "--quiet", "%s:%s" % (commit, path), check=False)
+        if found.returncode == 0:
+            shas.append(found.stdout.decode().strip())
+    return shas
+
+
+def stale_entry(path, current_sha, before, moved_blobs):
+    """True when the real index's entry for `path` is an older version, not a staged edit.
+
+    Two shapes leave one behind. A `git mv` stages the **source's blob** at the destination, so
+    committing the destination after an edit left the pre-edit blob staged as a revert of the
+    edit, and the next bare `git commit` landed it (N3). And a refresh an `index.lock` blocked
+    leaves the pre-commit blob in place; the next run reads it as someone's staged revert and
+    leaves it there for ever (H3). Both are blobs the path already had, so only those are
+    healed -- an entry that is a genuinely new staged edit is still left alone."""
+    if current_sha in moved_blobs:
+        return True
+    return current_sha in older_blobs(path, before)
+
+
+def write_real_index(lines):
+    """Apply the index entries in one `--index-info` call, retrying while another git holds it.
+
+    Returns True when the index was written. Never raises: the commit has landed by the time this
+    runs, so a locked index is a warning (the next run heals it) and not a failed commit (H3)."""
+    if not lines:
+        return True
+    payload = ("\n".join(lines) + "\n").encode("utf-8")
+    error = ""
+    for attempt in range(5):
+        proc = git("update-index", "--index-info", check=False, input=payload)
+        if proc.returncode == 0:
+            return True
+        error = proc.stderr.decode("utf-8", "replace").strip()
+        if "index.lock" not in error and "Unable to create" not in error:
+            break
+        time.sleep(0.1 * (attempt + 1))
+    print(
+        "warning: the commit landed, but the real index could not be refreshed (%s). A later run "
+        "heals it; until then `git status` shows this claim as a staged revert."
+        % " ".join(error.split()),
+        file=sys.stderr,
+    )
+    return False
+
+
+def refresh_real_index(plans, before, sha):
+    """Point the real index at the new HEAD for every path this claim owns.
+
+    Without this, the real index keeps the old entry and `git status` shows the hunk we just
+    committed as a staged revert -- which the next bare `git commit` by any session would land.
+    Only an entry that is still the base's own (nothing had staged it), a `git mv`'s copy of the
+    source (N3), or an older version left by a refresh that failed (H3) is touched; another
+    session's staged work is never overwritten. Entries are written in **one** `--index-info`
+    call, so one lock either blocks all of them or none, and a failure warns instead of raising.
     """
+    before_entries = {}
     for plan in plans:
-        if plan.new_file:
-            before_entry = ""
-        else:
-            before_entry = git_out("ls-tree", before, "--", plan.path)
+        before_entries[plan.path] = "" if plan.new_file else git_out("ls-tree", before, "--",
+                                                                    plan.path)
+    moved_blobs = set()
+    for plan in plans:
+        if plan.deleted:
+            entry = before_entries.get(plan.path) or ""
+            if entry:
+                moved_blobs.add(entry.split()[2])
+
+    lines = []
+    for plan in plans:
+        before_entry = before_entries.get(plan.path) or ""
+        before_sha = before_entry.split()[2] if before_entry else ""
         current = git_out("ls-files", "-s", "--", plan.path)
+        current_sha = current.split()[1] if current else ""
         now = git_out("ls-tree", sha, "--", plan.path)
         now_sha = now.split()[2] if now else ""
-        before_sha = before_entry.split()[2] if before_entry else ""
+
         if plan.deleted:
             # The commit removed the path; the real index still holds the old blob, which
             # `git status` would show as a staged deletion (the same shape as a staged revert).
-            if current and current.split()[1] == before_sha:
-                git("update-index", "--force-remove", "--", plan.path)
+            if not current:
+                continue  # the entry is already gone (a `git rm`, or another run's refresh)
+            if current_sha == before_sha:
+                lines.append("0 %s\t%s" % (ZERO_SHA, plan.path))
             else:
                 print(
                     "  note: %s had something staged in the real index; left it alone (git "
@@ -765,25 +875,25 @@ def refresh_real_index(plans, before, sha):
                     file=sys.stderr,
                 )
             continue
-        if plan.new_file:
-            if current:
+
+        if current_sha == now_sha:
+            continue  # already consistent: nothing reads as uncommitted for this path
+        if current_sha and current_sha != before_sha:
+            if not stale_entry(plan.path, current_sha, before, moved_blobs):
                 print(
-                    "  note: %s was already in the index; left it alone" % plan.path,
+                    "  note: %s had something staged in the real index; left it alone (git "
+                    "status still shows it)" % plan.path,
                     file=sys.stderr,
                 )
                 continue
-            git("update-index", "--add", "--cacheinfo",
-                "%s,%s,%s" % (plan.mode, now_sha, plan.path))
-            continue
-        before_sha = before_entry.split()[2] if before_entry else ""
-        if not current or current.split()[1] != before_sha:
             print(
-                "  note: %s had something staged in the real index; left it alone (git status "
-                "still shows it)" % plan.path,
+                "  note: %s: the real index still held an older version of the file; refreshed "
+                "it to %s (it would otherwise have staged a revert of this commit)"
+                % (plan.path, sha[:8]),
                 file=sys.stderr,
             )
-            continue
-        git("update-index", "--cacheinfo", "%s,%s,%s" % (plan.mode, now_sha, plan.path))
+        lines.append("%s %s 0\t%s" % (plan.mode, now_sha, plan.path))
+    return write_real_index(lines)
 
 
 # --------------------------------------------------------------------------- check mode
@@ -993,6 +1103,7 @@ def build_parser():
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
+    LAST_COMMITTED[0] = ""
     try:
         if args.check:
             return check(args)
@@ -1001,6 +1112,16 @@ def main(argv=None):
         return commit(args)
     except Refused as error:
         print("refused: %s" % error, file=sys.stderr)
+        if LAST_COMMITTED[0]:
+            # The branch moved before this was raised: the claim landed, so say so. Printing
+            # "nothing was committed." here is what made a landed commit look like a refusal
+            # and left the real index staging a revert (H3).
+            print(
+                "note: the commit itself landed as %s; only the tidy-up after it failed, so "
+                "there is nothing to re-run" % LAST_COMMITTED[0],
+                file=sys.stderr,
+            )
+            return 0
         print("nothing was committed.", file=sys.stderr)
         return 1
 

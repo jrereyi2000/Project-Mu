@@ -121,7 +121,10 @@ hunks with `python3 -m tools.commit_paths --paths <file> --include-range <file>:
 **temporary index**, commits that, and never writes the working tree or the real index, so the
 other session's hunks are still uncommitted afterwards. `--list` shows the hunks and their
 working-tree line numbers first; a hunk that straddles your range, or one that does not apply
-cleanly to `HEAD`, is refused rather than guessed at. `--check <sha>` afterwards compares a commit
+cleanly to `HEAD`, is refused rather than guessed at. A range naming a path that is **not on
+disk** is refused too: name the path with `--paths` and no `--include-range` to commit a real
+deletion, because otherwise a file that was briefly missing (an editor rewrite, half a checkout)
+turns a line claim into deleting it. `--check <sha>` afterwards compares a commit
 with the claim it recorded (or warns that a shared file was committed with no claim at all, which
 is the sweep shape) — run it on any commit you did not make yourself through the helper.
 

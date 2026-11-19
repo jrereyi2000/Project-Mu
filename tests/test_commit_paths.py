@@ -280,6 +280,113 @@ def test_git_mv_commits_both_halves(repo, tmp_path):
     assert out(repo, "diff", "--cached", "--name-only") == ""
 
 
+def test_a_range_on_a_path_missing_from_disk_is_refused(repo, tmp_path, capsys):
+    """N2: `rm PROJECT_SPEC.md` plus `--include-range` used to delete the whole spec, exit 0.
+
+    A range names lines of a file you are looking at. When the file is not there the range cannot
+    be what you meant, and the old fallback -- claim the whole file as a deletion -- takes the
+    spec out of HEAD. Every session runs this shape when a file is briefly missing."""
+    write(repo / "PROJECT_SPEC.md", numbered(40, "spec row"))
+    sh(repo, "add", "PROJECT_SPEC.md")
+    sh(repo, "commit", "-q", "-m", "spec")
+    base = out(repo, "rev-parse", "HEAD")
+    (repo / "PROJECT_SPEC.md").unlink()
+
+    code = cp.main(["--paths", "PROJECT_SPEC.md",
+                    "--include-range", "PROJECT_SPEC.md:3-4",
+                    "--message-file", commit_message(tmp_path)])
+
+    assert code == 1
+    assert out(repo, "rev-parse", "HEAD") == base
+    assert out(repo, "show", "HEAD:PROJECT_SPEC.md").splitlines()[2:4] == ["spec row 03", "spec row 04"]
+    assert "nothing was committed" in capsys.readouterr().err
+    # a deletion is still committable -- it just has to be named without a range
+    assert cp.main(["--paths", "PROJECT_SPEC.md",
+                    "--message-file", commit_message(tmp_path)]) == 0
+    assert sh(repo, "cat-file", "-e", "HEAD:PROJECT_SPEC.md", check=False).returncode != 0
+
+
+def test_git_mv_with_an_edit_leaves_no_staged_revert(repo, tmp_path):
+    """N3: the routine plan move -- `git mv` then an edit -- left the pre-edit blob staged.
+
+    The destination is new to HEAD, so the index holds the `git mv` source's blob. The old code
+    saw "already in the index" and left it: `git status` showed `MM` and the next bare
+    `git commit` by any session landed a revert of the edit."""
+    write(repo / "PROJECT_SPEC.md", numbered(40, "spec row"))
+    (repo / "docs" / "not_started").mkdir(parents=True)
+    (repo / "docs" / "in_progress").mkdir(parents=True)
+    write(repo / "docs" / "not_started" / "P.md", numbered(10))
+    sh(repo, "add", ".")
+    sh(repo, "commit", "-q", "-m", "base with a plan")
+    sh(repo, "mv", "docs/not_started/P.md", "docs/in_progress/P.md")
+    with open(repo / "docs" / "in_progress" / "P.md", "a") as handle:
+        handle.write("status: in progress\n")
+    # another session's hunk in the shared file, and mine, which the claim narrows to
+    lines = numbered(40, "spec row")
+    lines[2] = "THEIRS\n"
+    lines[17] = "MINE\n"
+    write(repo / "PROJECT_SPEC.md", lines)
+
+    code = cp.main(["--paths", "docs/not_started/P.md", "docs/in_progress/P.md",
+                    "PROJECT_SPEC.md", "--include-range", "PROJECT_SPEC.md:18-18",
+                    "--message-file", commit_message(tmp_path)])
+
+    assert code == 0
+    assert out(repo, "diff", "--cached", "--name-only") == ""
+    # only the other session's spec hunk is left, as an unstaged change (`out()` strips the flag)
+    assert sh(repo, "status", "--porcelain").stdout.strip("\n") == " M PROJECT_SPEC.md"
+    # the move and its edit both landed
+    assert sh(repo, "show", "HEAD:docs/in_progress/P.md").stdout.endswith("status: in progress\n")
+    assert sh(repo, "cat-file", "-e", "HEAD:docs/not_started/P.md", check=False).returncode != 0
+    # a bare commit by any session now lands the other session's hunt, not a revert of mine
+    sh(repo, "commit", "-qam", "plain commit", "-a")
+    assert sh(repo, "show", "HEAD:docs/in_progress/P.md").stdout.endswith("status: in progress\n")
+
+
+def test_an_index_lock_after_the_commit_lands_is_not_reported_as_nothing(repo, tmp_path, capsys):
+    """H3: an `index.lock` after the branch moved printed "nothing was committed." over a commit
+    that had landed, left the real index staging a revert of it, and the next run (which could no
+    longer commit anything new) left that revert for the next bare `git commit` to land.
+
+    The commit has landed by the time the index is refreshed, so a failure there is a warning and
+    exit 0, and a later run heals the stale entry."""
+    write(repo / "f.txt", numbered(40))
+    base = out(repo, "rev-parse", "HEAD")
+    lines = numbered(40)
+    lines[9] = "mine-1\n"
+    write(repo / "f.txt", lines)
+    hook = repo / ".git" / "hooks" / "post-commit"
+    hook.write_text('#!/bin/sh\ntouch "$(git rev-parse --git-dir)/index.lock"\n')
+    hook.chmod(0o755)
+
+    code = cp.main(["--paths", "f.txt", "--include-range", "f.txt:10-10",
+                    "--message-file", commit_message(tmp_path)])
+    printed = capsys.readouterr()
+
+    sha = out(repo, "rev-parse", "HEAD")
+    assert code == 0
+    assert sha != base                                            # it landed
+    assert "committed %s" % sha in printed.out
+    assert "nothing was committed" not in printed.err + printed.out
+    assert "index" in printed.err.lower()                         # it says why the index is stale
+
+    hook.unlink()
+    (repo / ".git" / "index.lock").unlink()
+    lines[29] = "mine-2\n"
+    write(repo / "f.txt", lines)
+
+    assert cp.main(["--paths", "f.txt", "--include-range", "f.txt:30-30",
+                    "--message-file", commit_message(tmp_path)]) == 0
+    # the first run's stale entry is healed, not left staging `-mine-1`
+    assert "-mine-1" not in out(repo, "diff", "--cached", "-U0")
+    assert out(repo, "diff", "--cached", "--name-only") == ""
+    assert out(repo, "status", "--porcelain") == ""
+    # so the next bare commit lands nothing at all, instead of reverting both hunks
+    assert sh(repo, "commit", "-qam", "plain commit", check=False).returncode != 0
+    assert out(repo, "show", "HEAD:f.txt").splitlines()[9] == "mine-1"
+    assert out(repo, "show", "HEAD:f.txt").splitlines()[29] == "mine-2"
+
+
 def test_the_plan_and_the_build_use_one_base(repo, tmp_path, monkeypatch):
     """H2: another session's commit between the plan and the build must not move my hunk.
 
