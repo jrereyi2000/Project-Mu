@@ -78,10 +78,15 @@ different snapshot is refused (which is the point — it catches "registered fro
   record for a universe already registered (registrations are immutable); a second universe for the same league.
 - **What it writes:** one `persona_lifecycle_universes` row — the `mu:<uuid>` that `read_contract_activation`,
   `league_office_personality` and the producers all key on. Nothing else.
-- **What it does not do:** it creates no identities. Held envelopes only append once their subject has a core
-  profile and a `db-player` alias, which is the reviewed lifecycle import (`preview` → review → `apply`, then a
-  save load to bind the player IDs; `docs/done/PERSONALITY_DRAFT_INTEGRATION_PLAN.md` §2.6). Until then the queue
-  moves from `universe_unregistered` to `subject_unresolved` and appends nothing.
+- **What it does not do:** it creates no identities, and it does not re-label the held queue. Held envelopes only
+  append once their subject has a core profile and a `db-player` alias, which is the reviewed lifecycle import
+  (`preview` → review → `apply`, then a save load to bind the player IDs;
+  `docs/done/PERSONALITY_DRAFT_INTEGRATION_PLAN.md` §2.6). The `reason` column is written when the producers
+  re-examine the rows (`store._held_reasons`, called by `flush_pending`), so after `register` the queue moves from
+  `universe_unregistered` to `subject_unresolved` on the next tick **or on one `engines.relationship_producers
+  flush`**, which appends nothing until identities exist. Measured on P5-02 (2026-11-19, `p5-identities`):
+  `register` alone left all 4,639 rows reading `universe_unregistered`; the flush then re-examined them, appended
+  0 and wrote `subject_unresolved` on 4,639.
 
 ### Import the reviewed identities, then bind `db-player` (JR 2026-11-16)
 
@@ -158,7 +163,8 @@ Measured on a scratch copy of `madden_tune_p5_02` (2026-11-16, `builder-28`; sna
 The apply alone moves nothing appending-ward (the universe exists, the subjects still have no `db-player` id); the
 binding makes them resolvable; one tick then appends all 4,639 held envelopes and writes 6,968 ledger events (the
 4,639 flushed plus the tick's own 2,329). The scratch database was dropped afterwards. `builder-26` measured the
-same register step alone: 4,639 `universe_unregistered` → 0 and 4,639 `subject_unresolved`, with no events.
+same register step followed by a flush: 4,639 `universe_unregistered` → 0 and 4,639 `subject_unresolved`, with no
+events.
 
 The full reviewed import — the classifications JR actually signs — is **JR's to approve**, database by database. A
 tuning run that needs the trust graph measures P5 against a database whose identities were imported this way, and
