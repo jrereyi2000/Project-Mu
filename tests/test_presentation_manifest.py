@@ -1,0 +1,623 @@
+"""Synthetic offline unit tests for tools.presentation_builder manifest & stager (U2).
+
+Zero dependency on verify_output/ or live Madden game data.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import struct
+from pathlib import Path
+
+import pytest
+
+from tools.presentation_builder import (
+    CONFLICTING_SHARED_TEXTURES,
+    CONFLICTING_TIMEOUT_FLOWS,
+    DEFERRED_D2_PREFIXES,
+    FONT_CONFIG_BUNDLE,
+    MADDENGAME_BUNDLE,
+    WATERMARK_BRT_BUNDLE,
+    AssetSpec,
+    StagingError,
+    default_assets_root,
+    generate_default_manifest,
+    hud_selective_summary,
+    is_allowed_bundle,
+    load_manifest,
+    read_sfnt_family_name,
+    save_manifest,
+    stage_assets,
+    validate_manifest,
+)
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _make_spec(**overrides) -> AssetSpec:
+    base = dict(
+        key="cbs.scorebug.sample_tex",
+        network="cbs",
+        asset_class="scorebug",
+        kind="texture_clone",
+        source_vanilla="ui/screen/ingame/scorehud/sample_tex",
+        dest_asset="mu/presentation/cbs/scorebug/sample_tex",
+        bundles=[MADDENGAME_BUNDLE],
+        payload_rel="r5/cbs/decoded/sample.bin",
+        payload_sha256=_sha256_bytes(b"sample-dds-bytes"),
+        swap_override=None,
+        res_name="mu/presentation/cbs/scorebug/sample_tex",
+    )
+    base.update(overrides)
+    return AssetSpec(**base)
+
+
+def _build_minimal_sfnt(family_name: str) -> bytes:
+    """Construct minimal valid TrueType SFNT bytes containing a `name` table (nameID 1)."""
+    encoded = family_name.encode("utf-16-be")
+    # name table: format(2)=0, count(2)=1, stringOffset(2)=18, 1 NameRecord(12), then string bytes
+    name_header = struct.pack(">HHH", 0, 1, 18)
+    name_record = struct.pack(">HHHHHH", 3, 1, 0x0409, 1, len(encoded), 0)
+    name_table = name_header + name_record + encoded
+    # SFNT offset table (12 bytes) + 1 table record (16 bytes) -> table starts at offset 28
+    sfnt_header = struct.pack(">4sHHHH", b"\x00\x01\x00\x00", 1, 16, 0, 0)
+    table_rec = struct.pack(">4sIII", b"name", 0, 28, len(name_table))
+    return sfnt_header + table_rec + name_table
+
+
+# ---------------------------------------------------------------------------
+# AssetSpec & validate_manifest
+# ---------------------------------------------------------------------------
+
+
+def test_validate_manifest_accepts_valid_spec():
+    assert validate_manifest([_make_spec()]) == []
+
+
+def test_validate_manifest_rejects_empty_and_missing_fields():
+    assert validate_manifest([])
+    bad = _make_spec(key="", source_vanilla="", dest_asset="")
+    errors = validate_manifest([bad])
+    assert any("key" in e for e in errors)
+    assert any("source_vanilla" in e for e in errors)
+    assert any("dest_asset" in e for e in errors)
+
+
+def test_validate_manifest_rejects_invalid_enums_sha_and_relpath():
+    bad = _make_spec(
+        network="espn_invalid",
+        asset_class="music_invalid",
+        kind="legacy_invalid",
+        payload_rel="../escape/file.bin",
+        payload_sha256="not-a-sha",
+    )
+    errors = validate_manifest([bad])
+    assert any("invalid network" in e for e in errors)
+    assert any("invalid asset_class" in e for e in errors)
+    assert any("invalid kind" in e for e in errors)
+    assert any("payload_rel" in e for e in errors)
+    assert any("payload_sha256" in e for e in errors)
+
+
+def test_validate_manifest_bundle_rules():
+    assert is_allowed_bundle(MADDENGAME_BUNDLE)
+    assert is_allowed_bundle(FONT_CONFIG_BUNDLE)
+    assert is_allowed_bundle(WATERMARK_BRT_BUNDLE)
+    assert is_allowed_bundle(
+        "win32/content/ui/imageassetlibraries/global/icons/assets/logos/"
+        "logos_icon_logos_eas_madden_nfl_logo_color_assetlibrary_icons_brt"
+    )
+    assert is_allowed_bundle("win32/content/fmv/ig/high/bumper_nfl_mn_high_movies_brt")
+    assert not is_allowed_bundle("win32/unknown/not_a_brt")
+    assert not is_allowed_bundle("win32/_broadcast_banners_brt")
+    assert not is_allowed_bundle("maddengame")
+
+    bad_bundle = _make_spec(bundles=["win32/levels/bogus/not_allowed"])
+    assert any("disallowed bundle" in e for e in validate_manifest([bad_bundle]))
+
+    empty_clone_bundle = _make_spec(kind="ebx_clone", bundles=[])
+    assert any("must specify at least one bundle" in e for e in validate_manifest([empty_clone_bundle]))
+
+    # global/rime/rimefontconfig MUST use bundles=[]
+    rime_ok = _make_spec(
+        key="shared.rimefontconfig",
+        network="shared",
+        asset_class="font_ttf",
+        kind="ebx_edit",
+        source_vanilla="global/rime/rimefontconfig",
+        dest_asset="global/rime/rimefontconfig",
+        bundles=[],
+        payload_rel="",
+        payload_sha256="",
+        res_name=None,
+    )
+    assert validate_manifest([rime_ok]) == []
+
+    rime_bad = _make_spec(
+        key="shared.rimefontconfig",
+        network="shared",
+        asset_class="font_ttf",
+        kind="ebx_edit",
+        source_vanilla="global/rime/rimefontconfig",
+        dest_asset="global/rime/rimefontconfig",
+        bundles=[MADDENGAME_BUNDLE],
+        payload_rel="",
+        payload_sha256="",
+        res_name=None,
+    )
+    assert any("bundles=[]" in e for e in validate_manifest([rime_bad]))
+
+
+def test_validate_manifest_rejects_duplicate_and_colliding_dest_asset_and_res_name():
+    s1 = _make_spec(
+        key="cbs.hud.root",
+        network="cbs",
+        dest_asset="mu/presentation/shared_collision/scorehud_mh",
+        res_name="mu/presentation/cbs/res_a",
+    )
+    s2 = _make_spec(
+        key="fox.hud.root",
+        network="fox",
+        dest_asset="MU/Presentation/Shared_Collision/ScoreHud_MH",
+        res_name="mu/presentation/fox/res_b",
+    )
+    errors = validate_manifest([s1, s2])
+    assert any("colliding dest_asset" in e for e in errors)
+
+    # Distinct dest_asset but colliding res_name across networks
+    r1 = _make_spec(
+        key="snf.logo.a",
+        network="snf",
+        dest_asset="mu/presentation/snf/logo_a",
+        res_name="mu/presentation/collision/shared_res",
+    )
+    r2 = _make_spec(
+        key="tnf.logo.b",
+        network="tnf",
+        dest_asset="mu/presentation/tnf/logo_b",
+        res_name="mu/presentation/collision/shared_res",
+    )
+    res_errors = validate_manifest([r1, r2])
+    assert any("colliding res_name" in e for e in res_errors)
+
+    # Intentional shared targets are allowed across distinct networks
+    w1 = _make_spec(
+        key="cbs.wrapper.route",
+        network="cbs",
+        asset_class="scorebug",
+        kind="ebx_edit",
+        source_vanilla="UI/Screen/InGame/ScoreHud/ScoreHudWrapper",
+        dest_asset="UI/Screen/InGame/ScoreHud/ScoreHudWrapper",
+        bundles=[MADDENGAME_BUNDLE],
+        payload_rel="",
+        payload_sha256="",
+        res_name=None,
+    )
+    w2 = _make_spec(
+        key="fox.wrapper.route",
+        network="fox",
+        asset_class="scorebug",
+        kind="ebx_edit",
+        source_vanilla="UI/Screen/InGame/ScoreHud/ScoreHudWrapper",
+        dest_asset="UI/Screen/InGame/ScoreHud/ScoreHudWrapper",
+        bundles=[MADDENGAME_BUNDLE],
+        payload_rel="",
+        payload_sha256="",
+        res_name=None,
+    )
+    assert validate_manifest([w1, w2]) == []
+
+
+def test_validate_manifest_rejects_unnamespaced_conflicting_logos_and_timeout_flows():
+    assert len(CONFLICTING_SHARED_TEXTURES) == 10
+    assert len(CONFLICTING_TIMEOUT_FLOWS) == 3
+
+    for idx, tex in enumerate(CONFLICTING_SHARED_TEXTURES):
+        bad = _make_spec(
+            key=f"mnf.bad_logo.{idx}",
+            network="mnf",
+            asset_class="banner",
+            kind="texture_import",
+            source_vanilla=tex,
+            dest_asset=tex,
+            res_name=tex,
+        )
+        errors = validate_manifest([bad])
+        assert any("conflicting shared primetime texture" in e for e in errors), tex
+
+        # Sneaking the conflicting path via res_name while namespacing dest_asset must also fail
+        sneaky = _make_spec(
+            key=f"snf.sneaky_logo.{idx}",
+            network="snf",
+            asset_class="banner",
+            kind="texture_clone",
+            source_vanilla=tex,
+            dest_asset=f"mu/presentation/snf/logos/isolated_{idx}",
+            res_name=tex,
+        )
+        sneaky_errors = validate_manifest([sneaky])
+        assert any("conflicting shared primetime texture" in e for e in sneaky_errors), tex
+
+        # Properly namespaced clone from the conflicting vanilla source is allowed
+        good = _make_spec(
+            key=f"snf.good_logo.{idx}",
+            network="snf",
+            asset_class="banner",
+            kind="texture_clone",
+            source_vanilla=tex,
+            dest_asset=f"mu/presentation/snf/logos/isolated_{idx}",
+            res_name=f"mu/presentation/snf/logos/isolated_{idx}",
+        )
+        assert validate_manifest([good]) == []
+
+    for idx, flow in enumerate(CONFLICTING_TIMEOUT_FLOWS):
+        bad_flow = _make_spec(
+            key=f"tnf.bad_timeout.{idx}",
+            network="tnf",
+            asset_class="flow",
+            kind="flow_res",
+            source_vanilla=flow,
+            dest_asset=flow,
+            bundles=[],
+            res_name=flow,
+        )
+        errors = validate_manifest([bad_flow])
+        assert any("conflicting timeout flow" in e for e in errors), flow
+
+
+def test_validate_manifest_enforces_distinct_cloned_font_identity():
+    # Missing font_family -> rejected (M-2118 C1)
+    no_fam = _make_spec(
+        key="cbs.font.missing_fam",
+        network="cbs",
+        asset_class="font_ttf",
+        kind="res_clone",
+        source_vanilla="content/ui/fonts/nordtmedium",
+        dest_asset="mu/presentation/cbs/fonts/cbsclock",
+        bundles=[FONT_CONFIG_BUNDLE],
+        res_name="mu/presentation/cbs/fonts/cbsclock",
+        font_family=None,
+    )
+    assert any("font_family" in e for e in validate_manifest([no_fam]))
+
+    # Vanilla family collision -> rejected
+    vanilla_fam = _make_spec(
+        key="cbs.font.vanilla_fam",
+        network="cbs",
+        asset_class="font_ttf",
+        kind="res_clone",
+        source_vanilla="content/ui/fonts/nordtmedium",
+        dest_asset="mu/presentation/cbs/fonts/cbsclock",
+        bundles=[FONT_CONFIG_BUNDLE],
+        res_name="mu/presentation/cbs/fonts/cbsclock",
+        font_family="NordtMedium",
+    )
+    assert any("collides with vanilla font family" in e for e in validate_manifest([vanilla_fam]))
+
+    # Wrong bundle for cloned font_ttf -> rejected
+    wrong_bundle = _make_spec(
+        key="cbs.font.wrong_bundle",
+        network="cbs",
+        asset_class="font_ttf",
+        kind="res_clone",
+        source_vanilla="content/ui/fonts/nordtmedium",
+        dest_asset="mu/presentation/cbs/fonts/cbsclock",
+        bundles=[MADDENGAME_BUNDLE],
+        res_name="mu/presentation/cbs/fonts/cbsclock",
+        font_family="Mu_CBS_Clock",
+    )
+    assert any(FONT_CONFIG_BUNDLE in e for e in validate_manifest([wrong_bundle]))
+
+    # Duplicate font_family across two cloned fonts -> rejected
+    f1 = _make_spec(
+        key="cbs.font.one",
+        network="cbs",
+        asset_class="font_ttf",
+        kind="res_clone",
+        source_vanilla="content/ui/fonts/nordtmedium",
+        dest_asset="mu/presentation/cbs/fonts/clock_one",
+        bundles=[FONT_CONFIG_BUNDLE],
+        res_name="mu/presentation/cbs/fonts/clock_one",
+        font_family="Mu_Shared_Clock",
+    )
+    f2 = _make_spec(
+        key="fox.font.two",
+        network="fox",
+        asset_class="font_ttf",
+        kind="res_clone",
+        source_vanilla="content/ui/fonts/nordtmedium",
+        dest_asset="mu/presentation/fox/fonts/clock_two",
+        bundles=[FONT_CONFIG_BUNDLE],
+        res_name="mu/presentation/fox/fonts/clock_two",
+        font_family="mu_shared_clock",
+    )
+    assert any("duplicate cloned font_family" in e for e in validate_manifest([f1, f2]))
+
+    # Distinct cloned font identity -> valid
+    f2_ok = _make_spec(
+        key="fox.font.two",
+        network="fox",
+        asset_class="font_ttf",
+        kind="res_clone",
+        source_vanilla="content/ui/fonts/nordtmedium",
+        dest_asset="mu/presentation/fox/fonts/clock_two",
+        bundles=[FONT_CONFIG_BUNDLE],
+        res_name="mu/presentation/fox/fonts/clock_two",
+        font_family="Mu_FOX_Clock",
+    )
+    assert validate_manifest([f1, f2_ok]) == []
+
+
+# ---------------------------------------------------------------------------
+# generate_default_manifest & JSON round-trip (100% offline)
+# ---------------------------------------------------------------------------
+
+
+def test_generate_default_manifest_offline_closure_and_scope(tmp_path):
+    # Must succeed offline even when assets_root is an empty directory
+    specs = generate_default_manifest(assets_root=tmp_path)
+    assert validate_manifest(specs) == []
+
+    # Exact CBS hud_selective closure counts (OWNED_PRESENTATION_MOD_PLAN §0 S8)
+    summary = hud_selective_summary(specs)
+    assert summary["cloned_ebx"] == 28
+    assert summary["original_identity_ebx"] == 17
+    assert summary["added_ebx"] == 45
+    assert summary["res"] == 17
+    assert summary["chunks"] == 12
+    assert summary["reused"] == 5
+
+    # All 5 networks + shared present
+    networks = {s.network for s in specs}
+    assert networks == {"cbs", "fox", "tnf", "snf", "mnf", "shared"}
+
+    # All 9 Build-1 asset classes present
+    classes = {s.asset_class for s in specs}
+    assert classes == {
+        "scorebug",
+        "font_ttf",
+        "font_style",
+        "watermark",
+        "quarter_card",
+        "banner",
+        "ticker",
+        "movie",
+        "flow",
+    }
+
+    # Key shared assets present
+    by_key = {s.key: s for s in specs}
+    assert "shared.scorehud_wrapper" in by_key
+    assert "shared.rimefontconfig" in by_key
+    assert by_key["shared.rimefontconfig"].bundles == []
+    assert by_key["shared.prg_sizzle_flow_p"].payload_sha256 == (
+        "161d7c03b1bed52b9409428452e0b235fea6d183d8420834f58bd94a71905e8d"
+    )
+
+    # D2 exclusion: zero Team Logos and zero Broadcast Music / Audio
+    for spec in specs:
+        dest_l = spec.dest_asset.lower()
+        src_l = spec.source_vanilla.lower()
+        for prefix in DEFERRED_D2_PREFIXES:
+            assert not dest_l.startswith(prefix), f"D2 excluded dest in Build 1: {spec.key}"
+            assert not src_l.startswith(prefix), f"D2 excluded source in Build 1: {spec.key}"
+
+
+def test_generate_default_manifest_json_roundtrip(tmp_path):
+    manifest_file = tmp_path / "mu_presentation_manifest.json"
+    specs = generate_default_manifest(out_path=manifest_file)
+    assert manifest_file.is_file()
+
+    reloaded = load_manifest(manifest_file)
+    assert reloaded == specs
+    assert validate_manifest(reloaded) == []
+
+    # Determinism: re-saving produces byte-identical JSON
+    second_file = tmp_path / "mu_presentation_manifest_2.json"
+    save_manifest(reloaded, second_file)
+    assert manifest_file.read_text(encoding="utf-8") == second_file.read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# stage_assets (100% synthetic with tmp_path)
+# ---------------------------------------------------------------------------
+
+
+def test_stage_assets_baseline_override_and_structural(tmp_path):
+    assets_root = tmp_path / "assets"
+    baseline_bytes = b"DDS-BASELINE-PAYLOAD-001"
+    baseline_rel = "r5/cbs/decoded/tex_001.bin"
+    baseline_file = assets_root / baseline_rel
+    baseline_file.parent.mkdir(parents=True, exist_ok=True)
+    baseline_file.write_bytes(baseline_bytes)
+
+    sfnt_bytes = _build_minimal_sfnt("MuCustomClock")
+    font_rel = "r5/cbs/decoded/font_clock.bin"
+    font_file = assets_root / font_rel
+    font_file.write_bytes(sfnt_bytes)
+
+    override_bytes = b"CUSTOM-ARTWORK-OVERRIDE-DDS"
+    override_file = tmp_path / "custom_watermark.dds"
+    override_file.write_bytes(override_bytes)
+
+    specs = [
+        _make_spec(
+            key="cbs.scorebug.tex_001",
+            payload_rel=baseline_rel,
+            payload_sha256=_sha256_bytes(baseline_bytes),
+        ),
+        _make_spec(
+            key="cbs.font.clock",
+            network="cbs",
+            asset_class="font_ttf",
+            kind="res_clone",
+            source_vanilla="content/ui/fonts/nordtmedium",
+            dest_asset="mu/presentation/cbs/fonts/clock",
+            bundles=[FONT_CONFIG_BUNDLE],
+            payload_rel=font_rel,
+            payload_sha256=_sha256_bytes(sfnt_bytes),
+            res_name="mu/presentation/cbs/fonts/clock",
+            font_family="Mu_CBS_Clock",
+        ),
+        _make_spec(
+            key="fox.watermark.logo",
+            network="fox",
+            asset_class="watermark",
+            kind="texture_import",
+            source_vanilla="presentation/banners/screens/maddenhero/textures/watermark/easportslogo-white1",
+            dest_asset="mu/presentation/fox/watermark/easportslogo_fox",
+            bundles=[MADDENGAME_BUNDLE, WATERMARK_BRT_BUNDLE],
+            payload_rel="r4/applied_assets/missing_if_not_overridden.dds",
+            payload_sha256=_sha256_bytes(b"original-baseline-bytes"),
+            swap_override=str(override_file),
+            res_name="mu/presentation/fox/watermark/easportslogo_fox",
+        ),
+        _make_spec(
+            key="shared.rimefontconfig",
+            network="shared",
+            asset_class="font_ttf",
+            kind="ebx_edit",
+            source_vanilla="global/rime/rimefontconfig",
+            dest_asset="global/rime/rimefontconfig",
+            bundles=[],
+            payload_rel="",
+            payload_sha256="",
+            res_name=None,
+        ),
+    ]
+
+    work_dir = tmp_path / "work"
+    receipt = stage_assets(specs, work_dir, assets_root=assets_root)
+
+    assert receipt["total_specs"] == 4
+    assert receipt["staged_files"] == 3
+    assert receipt["baseline_count"] == 2
+    assert receipt["override_count"] == 1
+    assert receipt["structural_count"] == 1
+
+    receipt_path = work_dir / "staging_receipt.json"
+    assert receipt_path.is_file()
+    saved = json.loads(receipt_path.read_text(encoding="utf-8"))
+    assert saved["staged_files"] == 3
+
+    by_key = {entry["key"]: entry for entry in saved["entries"]}
+    assert by_key["cbs.scorebug.tex_001"]["source"] == "baseline"
+    assert Path(by_key["cbs.scorebug.tex_001"]["staged_path"]).read_bytes() == baseline_bytes
+
+    assert by_key["cbs.font.clock"]["source"] == "baseline"
+    assert by_key["cbs.font.clock"]["sfnt_embedded_family"] == "MuCustomClock"
+    assert read_sfnt_family_name(sfnt_bytes) == "MuCustomClock"
+
+    assert by_key["fox.watermark.logo"]["source"] == "override"
+    assert by_key["fox.watermark.logo"]["sha256"] == _sha256_bytes(override_bytes)
+    assert Path(by_key["fox.watermark.logo"]["staged_path"]).read_bytes() == override_bytes
+
+    assert by_key["shared.rimefontconfig"]["source"] == "vanilla_structural"
+    assert by_key["shared.rimefontconfig"]["staged_path"] is None
+
+
+def test_stage_assets_raises_on_sha256_mismatch(tmp_path):
+    assets_root = tmp_path / "assets"
+    payload_rel = "r5/cbs/decoded/corrupt.bin"
+    payload_file = assets_root / payload_rel
+    payload_file.parent.mkdir(parents=True, exist_ok=True)
+    payload_file.write_bytes(b"corrupted-bytes")
+
+    spec = _make_spec(
+        key="cbs.scorebug.corrupt",
+        payload_rel=payload_rel,
+        payload_sha256=_sha256_bytes(b"expected-good-bytes"),
+    )
+
+    work_dir = tmp_path / "work"
+    with pytest.raises(StagingError) as exc_info:
+        stage_assets([spec], work_dir, assets_root=assets_root)
+
+    assert "SHA-256 mismatch" in str(exc_info.value)
+    assert len(exc_info.value.mismatches) == 1
+    assert exc_info.value.mismatches[0]["key"] == "cbs.scorebug.corrupt"
+    assert not (work_dir / "staging_receipt.json").exists()
+
+
+def test_stage_assets_raises_on_missing_payload_and_missing_override(tmp_path):
+    assets_root = tmp_path / "empty_assets"
+    assets_root.mkdir()
+
+    specs = [
+        _make_spec(
+            key="cbs.scorebug.missing_baseline",
+            dest_asset="mu/presentation/cbs/missing_a",
+            res_name="mu/presentation/cbs/missing_a",
+            payload_rel="r5/cbs/decoded/does_not_exist.bin",
+        ),
+        _make_spec(
+            key="fox.watermark.missing_override",
+            network="fox",
+            dest_asset="mu/presentation/fox/missing_b",
+            res_name="mu/presentation/fox/missing_b",
+            swap_override=str(tmp_path / "nonexistent_override.dds"),
+        ),
+    ]
+
+    with pytest.raises(StagingError) as exc_info:
+        stage_assets(specs, tmp_path / "work", assets_root=assets_root)
+
+    assert len(exc_info.value.missing) == 2
+    assert any("cbs.scorebug.missing_baseline" in m for m in exc_info.value.missing)
+    assert any("fox.watermark.missing_override" in m for m in exc_info.value.missing)
+
+
+def test_default_assets_root_respects_env_var(monkeypatch, tmp_path):
+    custom = tmp_path / "custom_assets"
+    monkeypatch.setenv("MU_PRESENTATION_ASSETS", str(custom))
+    assert default_assets_root() == custom
+
+    monkeypatch.delenv("MU_PRESENTATION_ASSETS", raising=False)
+    assert default_assets_root(repo_root=tmp_path) == (
+        tmp_path / "verify_output" / "dynamic_presentation" / "2026-11-01"
+    )
+
+
+def test_stage_assets_rejects_invalid_manifest_and_duplicate_shared_pair(tmp_path):
+    bad = _make_spec(network="not_a_network")
+    with pytest.raises(StagingError) as exc_info:
+        stage_assets([bad], tmp_path / "work", assets_root=tmp_path)
+    assert exc_info.value.validation_errors
+
+    # Intentional shared target: distinct networks allowed, but third spec duplicating
+    # second spec's (network, kind) must be rejected.
+    w1 = _make_spec(
+        key="cbs.wrapper.1",
+        network="cbs",
+        kind="ebx_edit",
+        source_vanilla="UI/Screen/InGame/ScoreHud/ScoreHudWrapper",
+        dest_asset="UI/Screen/InGame/ScoreHud/ScoreHudWrapper",
+        payload_rel="",
+        payload_sha256="",
+        res_name=None,
+    )
+    w2 = _make_spec(
+        key="fox.wrapper.1",
+        network="fox",
+        kind="ebx_edit",
+        source_vanilla="UI/Screen/InGame/ScoreHud/ScoreHudWrapper",
+        dest_asset="UI/Screen/InGame/ScoreHud/ScoreHudWrapper",
+        payload_rel="",
+        payload_sha256="",
+        res_name=None,
+    )
+    w3 = _make_spec(
+        key="fox.wrapper.dup",
+        network="fox",
+        kind="ebx_edit",
+        source_vanilla="UI/Screen/InGame/ScoreHud/ScoreHudWrapper",
+        dest_asset="UI/Screen/InGame/ScoreHud/ScoreHudWrapper",
+        payload_rel="",
+        payload_sha256="",
+        res_name=None,
+    )
+    assert any("duplicate shared dest_asset" in e for e in validate_manifest([w1, w2, w3]))
+
