@@ -186,3 +186,58 @@ Then let MMC rebuild the pack (`-launch` again). Evidence: M-1778 (`MuAgent` nee
   row).
 - When a fix lands, change the row's `Status` to `FIXED (<sha>)` rather than deleting the row: the
   count going to zero is the evidence, and the symptom stays greppable.
+
+## 6. After a game update: the pre-run pack check
+
+Not a run signature: it surfaces as MMC's own dialog, a `launch-no-window` hand-back, or a game
+that dies 25–35 s into the boot. **Measured 2026-11-18** (`mod-update-fix`, M-2056 and on; run
+dirs `data/pilot_runs/2026-11-18_*_mod_update_fix_*` and `2026-11-19_044137_mod_update_fix_PROOF4`):
+EA updated Madden mid-session (`Madden27.exe` 19:36, `v-1.0.141.28472`, game build **3468304 →
+3487906**). Every modded launch stopped, in three ways:
+
+1. **The apply fails.** *"One or more errors occurred while attempting to load the following mod:
+   X … ensure that this mod is up to date"*. Seen for the roster mod, FranchiseMod1.3, Mu_FranchiseOnly,
+   Rams_Chargers (named once; that one is a parallel-load race) and Mu_Buf12. The cause is legacy-file mods
+   whose collector chunk id the patch changed (`MOD_BUILDING.md` §8). A pre-update cache can hide this
+   for one apply: a 19:38 apply worked because MMC still held its old `madden27.cache`, and it was rebuilt at 19:47.
+2. **The apply succeeds and the game crashes or hangs.** Bengals EA Sign Removal and More Gameday
+   Cutscenes each crashed alone (Frostbite `CrashDumps` burst, EA `game.sess.exit … sdur` ~27–33 s).
+   Seahawks Stadium Attachment alone hung on the pre-menu `Loading...` window. Stadium
+   Experience 2.3 and Vikings EA Sign Removal replace assets that are gone in the new build.
+3. **Noise that is not the update:** `The given key was not present in the dictionary` and an NRE
+   both came from a leftover `ModData\Mu Test` (deleting it cleared them, the `mmc-moddata-leftover` row);
+   *"The operation was canceled by the user"* is an **unanswered UAC prompt**: a fresh `ModData\<pack>`
+   tree needs MMC's elevated symlink step, and it failed every time no one was at the PC; and one
+   clean self-exit at 25 s did not repeat (M-2032 §4's intermittent close).
+
+**How the update arrived.** EA Desktop's log shows `GamesManagerProxy::initiateUpdateV3 …
+slug[madden-27-base-game]` at 23:59Z, 00:02Z and 00:25Z (just after a client restart and the
+re-sign-in), then `installedStatus=[Installed]` at 00:37Z. The log does not say whether that was an
+automatic update or a click. `machine.autoupdate=0` in `C:\ProgramData\EA Desktop\machine.ini` most
+likely refers to the client's own updates. **JR to check:** EA app → Madden 27 → manage/properties →
+turn off automatic updates. Even then, EA can require an update before an online launch, so the
+check below still runs.
+
+**The check, before any long run (about 30 s, plus one apply):**
+
+1. **Game version marker.** Compare `Madden27.exe`'s mtime and the latest `game_installed_version`
+   in `EADesktop.log` (`game.sess.exit` / `title_close`) with the last good pair: **2026-11-18
+   19:36:02 / `v-1.0.141.28472`, game build 3487906** (`MmcHarness.exe info` → `game_build`).
+   If either changed, the pack is unproven. Stop and run step 2 before the run.
+2. **Re-apply and read MMC.** `launch --pack "<pack>"`. Then a new `crashlog.txt` in the MMC
+   manager folder names a refused mod; a crash-dump burst under
+   `Documents\Madden NFL 27\CrashDumps` with no window means a content crash; a run that reaches
+   `FRANCHISE_LANDING` and stays up past 90 s is the pass. Someone must be at the PC for the UAC
+   prompt whenever `ModData\<pack>` was deleted or never built.
+3. **On a failure, work through the pack.** Delete only `ModData\<pack>`, never `ModData\Mu Base`.
+   Turn mods on and off in halves, one subset per launch, about 4 min each, keeping a
+   `manager_config.backup-*` first. Run a set twice before you blame a mod (one exit was noise).
+
+**State after the 2026-11-18 fix.** The `Mu Test` delta against
+`manager_config.backup-20261118-201433-before-mod-update-fix.json`: **off:** M27-Pre80Cut65SalaryCapADD40Pr3yVer1-1
+(roster), FranchiseMod1.3, Stadium Experience (2.3), Vikings EA Sign Removal, Bengals EA Sign Removal,
+Seahawks Stadium Attachment, More Gameday Cutscenes, Mu_FranchiseOnly, Mu_Buf12; **added:**
+`Mu_FranchiseOnly_b3487906.fbmod` (on) and `Mu_Buf12_b3487906.fbmod` (present, **off**: it NREs at apply).
+That is 40 mods enabled, and it reached `FRANCHISE_LANDING` three times (BB, BB2, PROOF4).
+**`Mu Base` was not edited, but it enables the same broken mods and will fail on its next rebuild.**
+Fixing it is JR's call: the two third-party legacy mods need their authors' new builds.
