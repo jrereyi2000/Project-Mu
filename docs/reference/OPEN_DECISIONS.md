@@ -738,7 +738,28 @@ wiping the other clones (F3).
 
 ---
 
-**Status of the thirty-six: all decided (D1–D36).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
+### D37 · Voice likeness for the real-world counterparts — may a named broadcaster's voice be matched?
+**DECIDED 2026-11-19 (JR): yes, for this private build — and it waits for 2034.** JR: *"I see no issue in replicating
+their real voices for a personal private project that no one will ever see."* The "never clone a named person" stance that
+governs the accent work (`REGIONAL_ACCENT_POC_PLAN.md` D1) is **lifted for the named cast of this private, local build**.
+**Deferred by the same ruling:** nothing is designed or replicated today; the question is settled so it does not reopen at
+2034.
+**Two practical constraints, for the record, not objections.**
+1. **The API's `replicated` type wants reference *and consent* audio** (`POST /v1beta/voices`, `type="replicated"`), and we
+   have neither for a broadcaster. What we can do without them is **voice design / remixing that sounds similar** from a
+   description — which is how the four spike voices were made — so "sounds like them" is reachable, "an API clone of them"
+   is not, on today's surface.
+2. **A designed or replicated voice spends one of the 200 stored slots** either way, so the national cast's cost is the same
+   whichever route is taken.
+**One thing to revisit only if the product changes:** if generated audio ever leaves this machine (a public site, a feed, a
+download), this ruling is about a private build and would need a new one. Recorded once; not raised again unless that happens.
+**Evidence.** Board M-2180 (JR's words), `VOICE_AGENTS_FEASIBILITY.md` §9 (the original stance), `docs/not_started/
+REGIONAL_ACCENT_POC_PLAN.md` D1 (the stance as it applies to the players' layer, which this does not touch).
+**First step.** None — deferred to the 2034 cast by JR's own words.
+
+---
+
+**Status of the thirty-seven: all decided (D1–D37).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
