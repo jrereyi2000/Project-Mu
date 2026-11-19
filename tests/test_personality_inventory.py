@@ -366,3 +366,102 @@ def test_bind_players_dry_run_reports_without_binding(files, database, tmp_path,
     out = json.loads(capsys.readouterr().out)
     assert out['dry_run'] is True and out['bound'] == 1
     assert database.rollbacks == 1
+
+
+def alias_count(database, namespace='db-player'):
+    """The aliases a run wrote, in both ledgers (a core alias is what consumers resolve)."""
+    return (database.cur.conn.execute('SELECT count(*) FROM persona_lifecycle_bindings WHERE namespace = ?',
+                                      (namespace,)).fetchone()[0],
+            database.cur.conn.execute('SELECT count(*) FROM persona_core_aliases WHERE namespace = ?',
+                                      (namespace,)).fetchone()[0])
+
+
+def test_bind_players_refuses_a_fabricated_evidence_file(files, database, tmp_path, capsys):
+    """The auditor's repro: three fields and a made-up hash used to write an alias with no reviewed batch."""
+    from personality import lifecycle_store as S
+    base = dict(files)
+    manifest, review = reviewed(base, tmp_path)
+    assert cli.main(apply_args(base, review, snapshot=files['snapshot'])) == L.EXIT_OK
+    capsys.readouterr()
+    loaded_players(database, [(11, 101)])
+    made_up = tmp_path / 'fabricated.json'
+    made_up.write_text(json.dumps(dict(universe=manifest['universe'], cutoff=START,
+                                       manifest_sha256='not-a-manifest-hash')))
+    assert cli.main(bind_args({'out': made_up})) == L.EXIT_INVALID
+    assert 'not a lifecycle manifest' in capsys.readouterr().err
+    assert alias_count(database) == (0, 0)
+    assert database.commits == 1                       # the apply, and nothing after it
+    assert S.get_universe(database.cur, manifest['universe']['universe_id']) is not None
+
+
+def test_bind_players_refuses_a_changed_manifest_that_keeps_its_hash(files, database, tmp_path, capsys):
+    base = dict(files)
+    manifest, review = reviewed(base, tmp_path)
+    assert cli.main(apply_args(base, review, snapshot=files['snapshot'])) == L.EXIT_OK
+    capsys.readouterr()
+    loaded_players(database, [(11, 101)])
+    changed = json.loads(files['out'].read_text())
+    changed['people'][0]['reason'] = 'edited after the review'
+    assert changed['manifest_sha256'] == manifest['manifest_sha256']     # the old hash, a new payload
+    files['out'].write_text(json.dumps(changed))
+    assert cli.main(bind_args(base)) == L.EXIT_INVALID
+    assert 'manifest_sha256 does not match its content' in capsys.readouterr().err
+    assert alias_count(database) == (0, 0)
+
+
+def test_bind_players_refuses_a_valid_manifest_that_was_never_applied(files, database, tmp_path, capsys):
+    base = dict(files)
+    manifest, review = reviewed(base, tmp_path)                          # previewed, valid, not applied
+    loaded_players(database, [(11, 101)])
+    assert cli.main(bind_args(base)) == L.EXIT_CONFLICT
+    assert 'no applied batch' in capsys.readouterr().err
+    assert alias_count(database) == (0, 0) and database.commits == 0
+
+
+def test_bind_players_refuses_a_reverted_batch(files, database, tmp_path, capsys):
+    from personality import lifecycle_store as S
+    base = dict(files)
+    manifest, review = reviewed(base, tmp_path)
+    assert cli.main(apply_args(base, review, snapshot=files['snapshot'])) == L.EXIT_OK
+    applied = json.loads(capsys.readouterr().out)
+    receipt = json.loads(review.read_text())
+    S.revert_batch(database.cur, manifest['manifest_sha256'], expected_after_hash=applied['after_sha256'],
+                   review_receipt=receipt)
+    loaded_players(database, [(11, 101)])
+    assert cli.main(bind_args(base)) == L.EXIT_CONFLICT
+    assert 'reverted' in capsys.readouterr().err
+    assert alias_count(database) == (0, 0)
+
+
+def test_bind_players_refuses_a_registration_from_another_universe(files, database, tmp_path, capsys):
+    base = dict(files)
+    manifest, review = reviewed(base, tmp_path)
+    assert cli.main(apply_args(base, review, snapshot=files['snapshot'])) == L.EXIT_OK
+    capsys.readouterr()
+    loaded_players(database, [(11, 101)])
+    other = L.new_universe('LEAGUE-1', 'c' * 64, 2026)
+    database.cur.conn.execute('UPDATE persona_lifecycle_universes SET registration = ? WHERE universe_id = ?',
+                              (json.dumps(other), manifest['universe']['universe_id']))
+    assert cli.main(bind_args(base)) == L.EXIT_CONFLICT
+    assert 'not the one this database registered' in capsys.readouterr().err
+    assert alias_count(database) == (0, 0)
+
+
+def test_bind_players_refuses_to_backdate_a_later_pgid_binding(files, database, tmp_path, capsys):
+    """The auditor's MED: a 2027 pgid binding cannot be dated by the 2026 league-start manifest."""
+    from personality import lifecycle_store as S
+    base = dict(files)
+    manifest, review = reviewed(base, tmp_path)
+    assert cli.main(apply_args(base, review, snapshot=files['snapshot'])) == L.EXIT_OK
+    capsys.readouterr()
+    uid = manifest['universe']['universe_id']
+    S.initialize_person(database.cur, uid, 'player', 'a5bb6390-5968-44ef-bf10-fb08ab8a3075', 'generated', 2027,
+                        cutoff=dict(START, season=2027), receipt={'evidence': 'scratch import'},
+                        aliases=[dict(namespace=L.pgid_namespace(manifest['universe']), external_id='777')])
+    loaded_players(database, [(11, 101), (10002, 777)])
+    assert cli.main(bind_args(base)) == L.EXIT_CONFLICT
+    assert 'after this manifest' in capsys.readouterr().err
+    assert alias_count(database) == (0, 0)
+    row = database.cur.conn.execute('SELECT count(*) FROM persona_lifecycle_bindings WHERE namespace = ?',
+                                    (L.pgid_namespace(manifest['universe']),)).fetchone()[0]
+    assert row >= 1                                                     # the 2027 evidence is untouched

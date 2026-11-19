@@ -393,17 +393,21 @@ def test_import_identities_refuses_a_league_registered_to_another_universe(monke
 def test_bind_db_players_joins_the_loaded_players_to_their_save_pgid_identity(monkeypatch):
     cur = stamped(monkeypatch)
     m = manifest_for()
-    import_identities(cur, m)
+    applied = import_identities(cur, m)
     uid = m['universe']['universe_id']
     players_table(cur, [(11, 101), (12, 102), (13, 103), (14, 999), (15, None)])
-    got = S.bind_db_players(cur, uid, cutoff=START, receipt=dict(evidence='fixture join'))
+    got = S.bind_db_players(cur, m)
     assert got == dict(universe_id=uid, bound=3, already=0, no_binding=1, no_pgid=1)
     assert store.resolve_alias(cur, uid, 'player', 'db-player', '11').persona_id == by_pgid(m, 101)[0]['persona_id']
     assert S.resolve_person(cur, uid, 'player', 'db-player', '11', cutoff=START, feature='x')['status'] == 'ready'
-    again = S.bind_db_players(cur, uid, cutoff=START, receipt=dict(evidence='fixture join'))
+    again = S.bind_db_players(cur, m)
     assert (again['bound'], again['already']) == (0, 3)
     assert count(cur, 'persona_lifecycle_bindings') == 13           # 10 from the manifest + 3 db-player
     assert count(cur, 'persona_core_aliases') == 13
+    cur.execute("SELECT receipt FROM persona_lifecycle_bindings WHERE namespace='db-player' AND external_id='11'")
+    receipt = cur.fetchone()[0]
+    assert receipt['evidence'] == 'db-player join' and receipt['batch_id'] == applied['batch_id']
+    assert receipt['status'] == 'applied' and receipt['after_sha256'] == applied['after_sha256']
 
 
 def test_bind_db_players_is_atomic_and_never_overwrites_another_person(monkeypatch):
@@ -415,23 +419,70 @@ def test_bind_db_players_is_atomic_and_never_overwrites_another_person(monkeypat
     S.bind_person(cur, uid, 'player', by_pgid(m, 101)[0]['source_person_id'],
                   [dict(namespace='db-player', external_id='12')], cutoff=START, receipt=dict(x=1))
     with pytest.raises(L.StaleError):                                # row 12's pgid belongs to another identity
-        S.bind_db_players(cur, uid, cutoff=START, receipt=dict(evidence='fixture join'))
+        S.bind_db_players(cur, m)
     assert count(cur, 'persona_lifecycle_bindings') == 11            # the batch binding rolled back with it
     assert store.resolve_alias(cur, uid, 'player', 'db-player', '11') is None
 
 
-def test_bind_db_players_needs_a_registered_universe_and_the_players_table(monkeypatch):
+def test_bind_db_players_requires_the_manifests_own_applied_batch(monkeypatch):
+    """The evidence is the batch row, not a hash string: unapplied, reverted and changed manifests write nothing."""
     cur = stamped(monkeypatch)
+    m = manifest_for()
     players_table(cur, [(11, 101)])
-    with pytest.raises(L.StaleError, match='not registered'):
-        S.bind_db_players(cur, universe()['universe_id'], cutoff=START, receipt=dict(x=1))
+    with pytest.raises(L.StaleError, match='no applied batch'):
+        S.bind_db_players(cur, m)                                    # valid, previewed, never applied
+    assert count(cur, 'persona_lifecycle_bindings') == 0
+    r = import_identities(cur, m)
+    with pytest.raises(L.StaleError, match='players table is missing'):
+        cur.conn.execute('DROP TABLE players')
+        S.bind_db_players(cur, m)
+    S.revert_batch(cur, m['manifest_sha256'], expected_after_hash=r['after_sha256'], review_receipt=review(m))
+    with pytest.raises(L.StaleError, match='reverted'):
+        S.bind_db_players(cur, m)
+    assert count(cur, 'persona_lifecycle_bindings') == 0
+
+
+def test_bind_db_players_refuses_a_changed_manifest_that_keeps_its_id(monkeypatch):
+    cur = stamped(monkeypatch)
     m = manifest_for()
     import_identities(cur, m)
-    cur.conn.execute('DROP TABLE players')
-    with pytest.raises(L.StaleError, match='players table is missing'):
-        S.bind_db_players(cur, m['universe']['universe_id'], cutoff=START, receipt=dict(x=1))
-    with pytest.raises(L.LifecycleError, match='receipt'):
-        S.bind_db_players(cur, m['universe']['universe_id'], cutoff=START, receipt={})
+    players_table(cur, [(11, 101)])
+    changed = deepcopy(m)
+    changed['note'] = 'edited after JR reviewed it'
+    with pytest.raises(L.LifecycleError, match='invalid manifest'):
+        S.bind_db_players(cur, changed)
+    assert count(cur, 'persona_lifecycle_bindings') == 10
+
+
+def test_bind_db_players_refuses_a_registration_from_another_universe(monkeypatch):
+    cur = stamped(monkeypatch)
+    m = manifest_for()
+    import_identities(cur, m)
+    other = L.new_universe('LEAGUE-1', 'c' * 64, 2026)
+    cur.execute('UPDATE persona_lifecycle_universes SET registration = ? WHERE universe_id = ?',
+                (other, m['universe']['universe_id']))
+    players_table(cur, [(11, 101)])
+    with pytest.raises(L.StaleError, match='not the one this database registered'):
+        S.bind_db_players(cur, m)
+    assert count(cur, 'persona_lifecycle_bindings') == 10
+
+
+def test_bind_db_players_refuses_to_backdate_a_later_pgid_binding(monkeypatch):
+    """A 2027 save-pgid binding cannot be dated by a 2026 manifest: the whole pass refuses, nothing is written."""
+    cur = stamped(monkeypatch)
+    m = manifest_for()
+    import_identities(cur, m)
+    uid = m['universe']['universe_id']
+    late = dict(START, season=2027)
+    S.initialize_person(cur, uid, 'player', 'a5bb6390-5968-44ef-bf10-fb08ab8a3075', 'generated', 2027,
+                        cutoff=late, receipt={'evidence': 'fixture rookies'},
+                        aliases=[dict(namespace=L.pgid_namespace(m['universe']), external_id='777')])
+    players_table(cur, [(11, 101), (21, 777)])
+    with pytest.raises(L.StaleError, match='after this manifest'):
+        S.bind_db_players(cur, m)
+    assert count(cur, 'persona_lifecycle_bindings') == 12            # 10 from the manifest + the 2027 pgid
+    assert store.resolve_alias(cur, uid, 'player', 'db-player', '11') is None
+    assert store.resolve_alias(cur, uid, 'player', 'db-player', '21') is None
 
 
 # ---------- revert ----------

@@ -130,7 +130,7 @@ def test_the_reviewed_identities_import_and_the_db_player_binding_drain_the_queu
     import psycopg
     from engines.relationship_producers import run as runner, store, sources
     from personality import store as core_store
-    from tests.test_personality_lifecycle import START, manifest_for, snapshot
+    from tests.test_personality_lifecycle import manifest_for, snapshot
 
     _scratch(DSN)
     snap = snapshot(league=str(LEAGUE))
@@ -169,8 +169,7 @@ def test_the_reviewed_identities_import_and_the_db_player_binding_drain_the_queu
             unresolved = runner.flush(cur)
             assert unresolved['appended'] == 0 and unresolved['hold_reasons'] == {'subject_unresolved': 1}
 
-            bound = S.bind_db_players(cur, uid, cutoff=START,
-                                      receipt=dict(evidence='drain test join', batch_id=applied['batch_id']))
+            bound = S.bind_db_players(cur, manifest)
             assert bound['bound'] == 1 and bound['already'] == 0
             starter = [p for p in manifest['people'] if p['source'].get('pgid') == 101][0]
             assert core_store.resolve_alias(cur, uid, 'player', 'db-player', str(player_id)).persona_id == \
@@ -180,7 +179,7 @@ def test_the_reviewed_identities_import_and_the_db_player_binding_drain_the_queu
             assert _count(cur, 'SELECT count(*) FROM persona_relationship_events WHERE universe_id = %s',
                           (uid,)) >= 1
             # A second binding pass and a second drain find nothing new.
-            assert S.bind_db_players(cur, uid, cutoff=START, receipt=dict(x=1))['bound'] == 0
+            assert S.bind_db_players(cur, manifest)['bound'] == 0
             assert runner.flush(cur)['appended'] == 0
     finally:
         conn.rollback()                  # the test's league, universe, identities and events never persist

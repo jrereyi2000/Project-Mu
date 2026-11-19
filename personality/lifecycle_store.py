@@ -11,7 +11,8 @@ or the same insert path for a reviewed/JR-edited profile before first use); noth
   import_identities  a reviewed identities manifest into a tuning database, with import_universe's league and
                      snapshot refusals (the save load's `apply_lifecycle` plus the database's own evidence)
   bind_db_players    bind `db-player` for the players this database has loaded (the save load's binding as its
-                     own step, for a database ingested before its identities existed)
+                     own step, for a database ingested before its identities existed), only from the manifest's
+                     own applied batch
   revert_batch       undo a batch only while nothing has used what it created
   export_state       the universe's lifecycle state, the `existing` input of lifecycle.plan_lifecycle
   resolve_person     scoped alias -> {status, identity, view, ...}; missing/unknown neutral, corruption raises
@@ -365,50 +366,97 @@ def bind_person(cur, universe_id, role, source_person_id, aliases, *, cutoff, re
         return [b for b in (_insert_binding(cur, universe_id, role, spid, a, cutoff, receipt) for a in aliases) if b]
 
 
-def bind_db_players(cur, universe_id, *, cutoff, receipt):
+def applied_batch_receipt(cur, manifest):
+    """The canonical applied-batch receipt a derived write may carry, read under the caller's lock.
+
+    `apply_lifecycle` records exactly one row per reviewed manifest, keyed by the manifest hash, only after it
+    has written the batch. That row is the evidence: the canonical manifest named here must be the stored
+    manifest byte for byte, the batch must still be `applied` (a reverted batch has nothing to bind from), and
+    its universe must be the record this database registered. A caller cannot substitute a hash string for it.
+    Returns (universe registration, cutoff, receipt) with the receipt
+    {evidence, batch_id, universe_id, status, after_sha256}, the shape every lifecycle write receipt uses to
+    name the batch that produced it (readers re-verify it against `persona_lifecycle_batches`)."""
+    universe = manifest['universe']
+    uid = universe['universe_id']
+    batch_id = manifest['manifest_sha256']
+    cur.execute('''SELECT universe_id, manifest, after_state, status FROM persona_lifecycle_batches
+                   WHERE batch_id = %s''', (batch_id,))
+    row = cur.fetchone()
+    if row is None:
+        raise L.StaleError('no applied batch for this manifest: apply and review it first')
+    if str(row[0]) != uid or L.canonical_json(row[1]) != L.canonical_json(manifest):
+        raise L.StaleError('batch ID does not name this manifest: apply the reviewed manifest first')
+    if row[3] != 'applied':
+        raise L.StaleError('batch was reverted; preview, apply and review again')
+    registered = get_universe(cur, uid)
+    if registered is None or L.canonical_json(registered) != L.canonical_json(universe):
+        raise L.StaleError("universe is not the one this database registered for that batch")
+    cutoff = L.validate_cutoff(row[1]['cutoff'])
+    receipt = dict(evidence='db-player join', batch_id=batch_id, universe_id=uid, status='applied',
+                   after_sha256=L.canonical_hash(row[2]))
+    return universe, cutoff, receipt
+
+
+def bind_db_players(cur, manifest):
     """Bind `db-player` for the players this database has loaded: the save load's binding as its own step.
 
     `pipeline/load_save.load_personality` binds `db-player` while it applies a reviewed manifest, matching the
     rows it just wrote on `players.madden_pgid`. A tuning database is ingested before its reviewed identities
     exist, so its load never had a manifest to bind against; this joins the rows it did write to the universe's
-    open `save-pgid:<lifetime>` bindings, so a held relationship envelope's `db-player` subject resolves. Only
-    verified pairs are bound: the pgid's own binding is the evidence (never a name, a team, a position or a row
-    order), a player the universe has no pgid binding for is counted and left alone (`no_binding`), and a player
-    id already bound to another person raises rather than being overwritten. Already-bound pairs are no-ops, so a
-    re-run reports `already`. Returns {universe_id, bound, already, no_binding, no_pgid}."""
-    cutoff = L.validate_cutoff(cutoff)
-    if not isinstance(receipt, dict) or not receipt:
-        raise L.LifecycleError('a durable receipt is required')
+    open `save-pgid:<lifetime>` bindings, so a held relationship envelope's `db-player` subject resolves.
+
+    `manifest` is the reviewed manifest itself, not a hash string, and it is this database's evidence: it must
+    validate canonically and its own batch row must be `applied` (`applied_batch_receipt`), so an unapplied,
+    fabricated or reverted manifest writes nothing, and both the cutoff and the universe are read from the stored
+    batch rather than the caller. Only verified pairs are bound: the pgid's own binding is the evidence (never a
+    name, a team, a position or a row order), a player the universe has no pgid binding for is counted and left
+    alone (`no_binding`), a player id already bound to another person raises rather than being overwritten, and a
+    pgid first bound after the batch's cutoff raises rather than dating the new `db-player` alias earlier than the
+    identity it joins (apply and review a manifest at or after that cutoff). Every refusal happens before the
+    first write or rolls the whole savepoint back, so no run leaves a partial alias. Already-bound pairs are
+    no-ops, so a re-run reports `already`. Returns {universe_id, bound, already, no_binding, no_pgid}."""
+    result = L.validate_manifest(manifest)
+    if not result['valid']:
+        raise L.LifecycleError('invalid manifest: ' + '; '.join(result['errors']))
+    requested = manifest['universe']
+    universe_id = requested['universe_id']
     with store._savepoint(cur):
         _lock_universe(cur, universe_id)
-        universe = get_universe(cur, universe_id)
-        if universe is None:
-            raise L.StaleError('universe is not registered')
+        check_schema(cur)
+        universe, cutoff, receipt = applied_batch_receipt(cur, manifest)
+        check_league(cur, universe)
         if 'madden_pgid' not in _columns(cur, 'players'):
             raise L.StaleError("players table is missing (load this database's save first)")
-        cur.execute('''SELECT external_id, source_person_id FROM persona_lifecycle_bindings WHERE universe_id=%s
-                       AND role='player' AND namespace=%s AND valid_to IS NULL''',
+        cur.execute('''SELECT external_id, source_person_id, valid_from FROM persona_lifecycle_bindings
+                       WHERE universe_id=%s AND role='player' AND namespace=%s AND valid_to IS NULL''',
                     (universe_id, L.pgid_namespace(universe)))
-        by_pgid = {str(ext): str(spid) for ext, spid in cur.fetchall()}
+        by_pgid = {str(ext): (str(spid), valid_from) for ext, spid, valid_from in cur.fetchall()}
         cur.execute('''SELECT external_id, source_person_id FROM persona_lifecycle_bindings WHERE universe_id=%s
                        AND role='player' AND namespace='db-player' ''', (universe_id,))
         bound_now = {str(ext): str(spid) for ext, spid in cur.fetchall()}
         cur.execute('SELECT id, madden_pgid FROM players ORDER BY id')
         counts = dict(bound=0, already=0, no_binding=0, no_pgid=0)
+        plan = []
         for player_id, pgid in cur.fetchall():
             if pgid is None:
                 counts['no_pgid'] += 1
                 continue
-            spid = by_pgid.get(str(pgid))
-            if spid is None:
+            found = by_pgid.get(str(pgid))
+            if found is None:
                 counts['no_binding'] += 1
                 continue
+            spid, first_bound = found
             if bound_now.get(str(player_id)) == spid:
                 counts['already'] += 1
                 continue
+            if L.cutoff_key(first_bound) > L.cutoff_key(cutoff):
+                raise L.StaleError(
+                    f'player {player_id} joined pgid {pgid} at {first_bound}, after this manifest\'s cutoff '
+                    f'{cutoff}: apply and review a manifest at or after that cutoff before binding it')
+            plan.append((spid, str(player_id)))
+        for spid, player_id in plan:
             bind_person(cur, universe_id, 'player', spid,
-                        [dict(namespace='db-player', external_id=str(player_id))], cutoff=cutoff, receipt=receipt)
-            bound_now[str(player_id)] = spid
+                        [dict(namespace='db-player', external_id=player_id)], cutoff=cutoff, receipt=receipt)
             counts['bound'] += 1
         return dict(universe_id=universe_id, **counts)
 

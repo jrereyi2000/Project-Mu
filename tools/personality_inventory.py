@@ -23,8 +23,10 @@ A tuning database takes the reviewed import in four commands: `export` its curre
 `--existing` input), `preview` a manifest from the same save snapshot and have JR review it, `apply --snapshot`
 (the manifest's league, the snapshot it was previewed from and this database's league stamp are re-checked the way
 `register` checks them) and `bind-players` (the loaded players' `db-player` ids, which a tuning load never had a
-manifest to bind). Nothing here generates an identity: a person the reviewed manifest does not classify stays
-pending.
+manifest to bind). `bind-players --manifest` takes the reviewed manifest itself: it binds only from that
+manifest's own applied batch (its cutoff and universe are read back from the batch, never from the file), so an
+unapplied, fabricated or reverted manifest writes nothing. Nothing here generates an identity: a person the
+reviewed manifest does not classify stays pending.
 
 Exit codes: 0 valid/applied; 2 invalid input or version; 3 unresolved classification/identity (preview still
 writes the reviewable manifest); 4 stale/conflict/schema/profile failure.
@@ -156,11 +158,7 @@ def cmd_apply(a):
 
 def cmd_bind_players(a):
     manifest = _load(a.manifest)
-    universe = L.validate_universe(manifest.get('universe'))
-    receipt = dict(evidence='db-player join', batch_id=manifest['manifest_sha256'],
-                   source='tools.personality_inventory bind-players')
-    result = _db(a, lambda store, cur: store.bind_db_players(cur, universe['universe_id'],
-                                                             cutoff=manifest['cutoff'], receipt=receipt))
+    result = _db(a, lambda store, cur: store.bind_db_players(cur, manifest))
     print(json.dumps(dict(result, dry_run=a.dry_run), sort_keys=True, indent=1, default=str))
     return L.EXIT_OK
 
@@ -220,8 +218,8 @@ def parser():
     p.add_argument('--dsn', required=True)
     p.add_argument('--dry-run', action='store_true')
     p.set_defaults(func=cmd_apply)
-    p = sub.add_parser('bind-players', help='database: bind db-player for the loaded players an applied manifest '
-                                            'has a save-pgid identity for (a tuning load had no manifest)')
+    p = sub.add_parser('bind-players', help='database: bind db-player for the loaded players the reviewed, applied '
+                                            'manifest has a save-pgid identity for (a tuning load had no manifest)')
     p.add_argument('--manifest', required=True)
     p.add_argument('--dsn', required=True)
     p.add_argument('--dry-run', action='store_true')
