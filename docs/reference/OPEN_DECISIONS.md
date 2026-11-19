@@ -703,7 +703,42 @@ conversational-input shaping, not another decision. The accent session's Kokoro 
 
 ---
 
-**Status of the thirty-four: all decided (D1–D34).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
+### D35 · OWNED_PRESENTATION H2 — may the harness overwrite the 17 original EA paths?
+**DECIDED 2026-11-19 (JR: "A").** **An explicit, enumerated allow-list.** The harness may overwrite **exactly the 17
+`hud_selective` `original_identity` destinations** — 5 font RES files and 12 CBS textures — and every one of them is named
+in the manifest and recorded in `qa.csv`, so each overwrite is auditable. **Every other write stays confined** to
+`mu/presentation/` or `mu/research/`; the prefix rule keeps its force everywhere else.
+**Why it had to be decided.** The rule in `tools/mmc_harness/MmcHarness.cs:861-869` (`IsAllowedOwnedPrefix`) and the mod's
+purpose were in direct conflict: a scorebug font and the CBS texture set are **replaced in place**, not added alongside, so
+17 of the 275 specs carry the original EA path as their destination. `validate_manifest` has no prefix rule, so the manifest
+built cleanly and the refusal only arrived at step 0 of the live build, which `run_build` does not catch (`build.py:932-939`).
+The alternative — keeping the rule absolute — cancels the HUD/broadcast work outright.
+**What it unblocks.** The U1 fix batch and the live build: the CS0136 at `MmcHarness.cs:3793` (a local `m` shadowed by
+lambdas) must still be fixed, and the U1 tests must stop asserting a Python fake's output (they passed against C# that never
+compiled). Then the plan returns to `docs/in_progress`.
+**Evidence.** `audit-c1` M-2153 and `data/audit_reports/audit-c1/owned-pres-149f8da2/report.md`; the plan's own 270/270
+SHA-256 verification already fixes the identity of those 17 files.
+
+---
+
+### D36 · TUNE sha guard F1 — is a league-office reseed a change the guard refuses?
+**DECIDED 2026-11-19 (JR: "A").** **No — the league office is Mu's own sanctioned writer.** After its verified write it
+**re-records the clone's sha** (`write_save_sha`), so the next job on that clone reads `unchanged`. The guard refuses a
+**foreign** change only.
+**Consequence to build to.** `engines/tuning/season_loop.py:312`, `pipeline/league_office.py:117-122` and
+`facescan_build save` reseed after their own writes; `audit-c1`'s F1 acceptance test —
+`advance → league-office replace → advance is ok/unchanged` — stands **as written**, and no `--allow-changed-save` is needed
+in a normal season loop. The alternative (any reseed refuses) would have needed that flag after every league-office write in
+P2-10/P2-03.
+**What it unblocks.** `audit-c1` M-2160's F1/F2/F3: the sanctioned-reseed path (F1), recording a `crashed` status in a
+`finally` so a crash does not poison the next run (F2), and failing closed on a corrupt registry instead of reading `{}` and
+wiping the other clones (F3).
+**Evidence.** `data/audit_reports/audit-c1/savesha-6ecc86be/report.md`; `tools/madden_pilot/jobs.py:560-617`, `:703-709`,
+`:729-781`.
+
+---
+
+**Status of the thirty-six: all decided (D1–D36).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
