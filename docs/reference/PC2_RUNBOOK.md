@@ -128,12 +128,16 @@ pgrep -af "pipeline.watch_save" || echo "no writer running"
 
 ## 6. Claim, pull, run, release
 
-1. **Check the box is fit to run**: `EADesktop.exe` has a main window and offline mode is **off** (§3), no
-   leftover `MMCModManager.exe`, and the saves folder is the one `MADDEN_SAVES_DIR` names. The pilot's preflight
-   refuses most of this in seconds, and now covers offline mode too: its `ea-offline-mode` row reads EA's own
+1. **Check the box is fit to run**: `EADesktop.exe` has a main window, **it is signed in** (not sitting on
+   "Sign in to your EA Account" — if it is, sign in again with password/2FA) and offline mode is **off** (§3),
+   no leftover `MMCModManager.exe` or `EALaunchHelper.exe`, and the saves folder is the one
+   `MADDEN_SAVES_DIR` names. The pilot's preflight refuses most of this in seconds: its `ea-session` row reads
+   EA's own client log (`refresh_token is invalid`/100105 or `has-auth:[false]` on a `GameLaunch`) and stops with
+   *open EA Desktop and sign in again (password/2FA)*, its `ea-offline-mode` row reads EA's own
    `"offline"` telemetry field, else only the documented `offlineMode`/`isOffline` keys in EA's config (read even
    when EA's `Logs` folder is absent, and the row's `file` names the file it read), and stops with *turn EA
-   Desktop's offline mode off (client online) and launch again* (no readable evidence passes, with a note).
+   Desktop's offline mode off (client online) and launch again*, and its `ea-helper` row names a leftover
+   `EALaunchHelper.exe` and offers `kill --name EALaunchHelper.exe` (no readable evidence passes, with a note).
 2. **Pull before every run** — a run on an un-pulled tree is not evidence:
    ```bash
    git -C /home/jrereyi/Project-Mu pull --ff-only

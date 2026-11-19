@@ -7,8 +7,10 @@ is False under pytest — the preflight never reads JR's machine from a test.
 """
 import json
 import os
+from pathlib import Path
 
 import pytest
+
 
 import pipeline.notify
 from tools.madden_pilot import jobs
@@ -53,6 +55,12 @@ EA_GONE = {"process": False, "window": "", "critical_offline": None, "log": None
 EA_STUCK = {"process": True, "window": "", "critical_offline": True, "log": "EADesktop.log"}
 EA_WINDOWLESS_OK = {"process": True, "window": "", "critical_offline": False, "log": "EADesktop.log"}
 EA_UNKNOWN = {"process": None, "window": None, "critical_offline": None, "log": None}
+EA_SESSION_OK = {"signed_in": True, "reason": None, "evidence": "…has-auth:[true]…",
+                 "file": "EADesktop.log", "source": "log"}
+EA_SESSION_DEAD = {"signed_in": False, "reason": "refresh_token is invalid (100105)",
+                   "evidence": "…refresh_token is invalid…", "file": "EADesktop.log",
+                   "source": "log"}
+HELPER_GONE = {"running": False, "madden": False}
 
 
 def packs_with(*names, selected="Mu Base"):
@@ -64,7 +72,7 @@ def packs_with(*names, selected="Mu Base"):
 
 def healthy(folder, save=None, pack="Mu Test"):
     return dict(ea=EA_OK, manager=False, madden=False, packs=packs_with(pack, "Mu Base"),
-                offline=False,
+                offline=False, session=EA_SESSION_OK, helper=HELPER_GONE,
                 record={"path": None, "tile": None, "answer": "none"})
 
 
@@ -90,11 +98,13 @@ def test_a_healthy_machine_passes_and_every_check_reports_its_answer(tmp_path):
                          launching=True, manager=False, madden=False)
     assert summary["ok"] and summary["refusal"] is None
     names = [c["check"] for c in summary["checks"]]
-    assert names == ["game", "ea-client", "ea-offline-mode", "mod-manager", "pack", "saves",
-                     "loaded-record"]
+    assert names == ["game", "ea-client", "ea-session", "ea-offline-mode", "ea-helper",
+                     "mod-manager", "pack", "saves", "loaded-record"]
     by = {c["check"]: c for c in summary["checks"]}
     assert by["ea-client"]["answer"] == "ok" and by["ea-client"]["window"] == "EA"
+    assert by["ea-session"]["answer"] == "ok" and by["ea-session"]["signed_in"] is True
     assert by["ea-offline-mode"]["answer"] == "ok" and by["ea-offline-mode"]["offline_mode"] is False
+    assert by["ea-helper"]["answer"] == "ok" and by["ea-helper"]["running"] is False
     assert by["mod-manager"]["answer"] == "ok" and by["mod-manager"]["running"] is False
     assert by["pack"]["answer"] == "ok" and by["pack"]["present"] is True
     assert by["saves"]["answer"] == "ok" and by["saves"]["present"] is True
@@ -127,6 +137,60 @@ def test_a_windowless_client_that_is_not_offline_is_recorded_not_refused(tmp_pat
     assert summary["ok"] is True
     entry = {c["check"]: c for c in summary["checks"]}["ea-client"]
     assert entry["answer"] == "warn" and "criticalOffline" in entry["note"]
+
+
+def test_a_dead_ea_session_is_refused_in_seconds_with_the_fix(tmp_path):
+    """M-2011: the client passes `ea-client` and `ea-offline-mode` and still cannot launch.
+
+    Red on the parent: the run was allowed and spent 120 s per launch finding out.
+    """
+    pilot = make_pilot(tmp_path, fake_madden()[0])
+    summary = run_checks(pilot, tmp_path, session=EA_SESSION_DEAD)
+    assert summary["ok"] is False
+    assert "EA Desktop is not signed in" in summary["refusal"]
+    assert "refresh_token is invalid (100105)" in summary["refusal"]
+    assert "open EA Desktop and sign in again (password/2FA)" in summary["refusal"]
+    entry = {c["check"]: c for c in summary["checks"]}["ea-session"]
+    assert entry["answer"] == "refused" and entry["signed_in"] is False
+    assert entry["file"] == "EADesktop.log"
+
+
+def test_ea_session_evidence_that_cannot_be_read_passes_as_unchecked(tmp_path):
+    pilot = make_pilot(tmp_path, fake_madden()[0])
+    summary = run_checks(pilot, tmp_path, session=None)
+    assert summary["ok"] is True, summary["refusal"]
+    entry = {c["check"]: c for c in summary["checks"]}["ea-session"]
+    assert entry["answer"] == "unknown" and "recorded, not refused" in entry["note"]
+
+
+def test_a_leftover_launch_helper_is_named_and_refused(tmp_path):
+    """M-2011: two helpers left past their watchdog, invisible to the MMC-only `mod-manager` row."""
+    pilot = make_pilot(tmp_path, fake_madden()[0])
+    summary = run_checks(pilot, tmp_path, helper={"running": True, "madden": False})
+    assert summary["ok"] is False
+    assert "EALaunchHelper.exe is still running while Madden is not" in summary["refusal"]
+    assert "kill --name EALaunchHelper.exe" in summary["refusal"]
+    entry = {c["check"]: c for c in summary["checks"]}["ea-helper"]
+    assert entry["answer"] == "refused" and entry["watchdog_s"] == jobs.EA_HELPER_WATCHDOG_S
+
+
+def test_a_helper_beside_a_running_game_is_recorded_not_refused(tmp_path):
+    pilot = make_pilot(tmp_path, fake_madden()[0])
+    summary = run_checks(pilot, tmp_path, helper={"running": True, "madden": True})
+    assert summary["ok"] is True
+    entry = {c["check"]: c for c in summary["checks"]}["ea-helper"]
+    assert entry["answer"] == "warn" and "in progress" in entry["note"]
+
+
+def test_the_direct_route_skips_the_ea_session_and_helper_rows(tmp_path):
+    pilot = make_pilot(tmp_path, fake_madden()[0])
+    summary = jobs.machine_preflight(pilot, folder=tmp_path, pack="Mu Test", launching=True,
+                                     ea_handoff=False, **{k: v for k, v in healthy(tmp_path).items()
+                                                          if k not in ("ea", "offline", "session",
+                                                                       "helper")})
+    by = {c["check"]: c for c in summary["checks"]}
+    assert by["ea-session"]["answer"] == "skipped" and by["ea-helper"]["answer"] == "skipped"
+    assert "ea-client" not in by or by["ea-client"]["answer"] == "skipped"
 
 
 def test_ea_evidence_that_cannot_be_read_never_refuses(tmp_path):
@@ -334,6 +398,124 @@ def test_ea_critical_offline_says_nothing_without_a_field(monkeypatch, tmp_path)
     (tmp_path / "EADesktop.log").write_text("a log with nothing to say\n")
     assert jobs.ea_critical_offline(tmp_path) is None
     assert jobs.ea_critical_offline(tmp_path / "nope") is None
+
+
+# ------------------------------------------- the EA session and the leftover release helper (M-2011)
+# The real lines off JR's box, 2026-11-18: EA's client log says the hand-off was refused and why.
+EA_LOG_DEAD_TOKEN = (
+    "DesktopFSM[awaitingAuthentication] Received external action, type:[GameLaunch] "
+    "has-auth:[false]\n"
+    'Access Token response failed with statusCode [400] {"error":"invalid_request",'
+    '"error_description":"refresh_token is invalid","code":100105}\n'
+)
+EA_LOG_SIGNED_IN = (
+    'DesktopFSM[signedIn] Received external action, type:[GameLaunch] has-auth:[true]\n'
+    '{"offline":false,"criticalOffline":false}\n'
+)
+
+
+def session_dir(tmp_path, text, name="EADesktop.log", age_s=0):
+    logs = Path(tmp_path) / "ea-logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    path = logs / name
+    path.write_text(text)
+    if age_s:
+        os.utime(path, (path.stat().st_atime, path.stat().st_mtime - age_s))
+    return logs
+
+
+def test_a_dead_refresh_token_in_the_clients_log_is_read_as_a_dead_session(monkeypatch, tmp_path):
+    monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
+    reading = jobs.ea_session_state(session_dir(tmp_path, EA_LOG_DEAD_TOKEN))
+    assert reading["signed_in"] is False
+    assert reading["reason"] == "refresh_token is invalid (100105)"
+    assert "refresh_token is invalid" in reading["evidence"]
+    assert reading["file"].endswith("EADesktop.log") and reading["source"] == "log"
+
+
+def test_has_auth_false_on_a_game_launch_is_a_dead_session_on_its_own(monkeypatch, tmp_path):
+    # The measured hand-off line, with no token error in the same tail: EA is on its sign-in screen.
+    monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
+    logs = session_dir(tmp_path, 'Received external action, type:[GameLaunch] has-auth:[false]\n')
+    reading = jobs.ea_session_state(logs)
+    assert reading["signed_in"] is False
+    assert reading["reason"] == "has-auth:[false] on a GameLaunch"
+
+
+def test_a_signed_in_client_passes_the_session_row(monkeypatch, tmp_path):
+    monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
+    reading = jobs.ea_session_state(session_dir(tmp_path, EA_LOG_SIGNED_IN))
+    assert reading["signed_in"] is True and reading["reason"] is None
+
+
+def test_the_last_session_reading_wins(monkeypatch, tmp_path):
+    # A client that signed in again writes `true` after the failure: that is not a refusal.
+    monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
+    logs = session_dir(tmp_path, EA_LOG_DEAD_TOKEN + EA_LOG_SIGNED_IN)
+    assert jobs.ea_session_state(logs)["signed_in"] is True
+
+
+def test_a_missing_log_is_unchecked_never_a_refusal(monkeypatch, tmp_path):
+    monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
+    assert jobs.ea_session_state(tmp_path / "no-such-logs") is None
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert jobs.ea_session_state(empty) is None
+    assert jobs.ea_session_state(session_dir(tmp_path / "quiet", "nothing to say here\n")) is None
+
+
+def test_a_stale_session_log_says_nothing(monkeypatch, tmp_path):
+    # The dead-token client retries every 30 min; a log older than that is not evidence about now.
+    monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
+    logs = session_dir(tmp_path, EA_LOG_DEAD_TOKEN,
+                       age_s=jobs.EA_SESSION_FRESH_S + 600)
+    assert jobs.ea_session_state(logs) is None
+
+
+def test_a_has_auth_line_that_is_not_a_launch_is_not_the_signal(monkeypatch, tmp_path):
+    monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
+    logs = session_dir(tmp_path, "DesktopFSM[refresh] has-auth:[false] before any launch\n")
+    assert jobs.ea_session_state(logs) is None
+
+
+def test_the_session_reading_refuses_the_launch_and_rides_result_json(tmp_path, notices, monkeypatch):
+    """The whole chain: the fake log's own reading refuses `launch` and lands in `result.json`."""
+    monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
+    logs = session_dir(tmp_path, EA_LOG_DEAD_TOKEN)
+    pilot = make_pilot(tmp_path, fake_madden()[0])
+    ran = []
+    out = jobs.launch(pilot, pack="Mu Test", run=ran.append, madden_running=lambda: False,
+                      manager_running=lambda: False, folder=tmp_path,
+                      preflight_state={"ea": EA_OK, "packs": packs_with("Mu Test"),
+                                       "session": jobs.ea_session_state(logs)})
+    assert out["status"] == "refused" and ran == []
+    assert "open EA Desktop and sign in again (password/2FA)" in out["why"]
+    saved = result_json(tmp_path)
+    row = {c["check"]: c for c in saved["preflight"]["checks"]}["ea-session"]
+    assert row["answer"] == "refused" and row["reason"] == "refresh_token is invalid (100105)"
+
+
+def test_ea_helper_state_reads_the_helper_and_the_game_together(monkeypatch):
+    monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
+    monkeypatch.setattr(jobs, "process_running",
+                        lambda names: {"EALaunchHelper.exe": True, "Madden27.exe": False})
+    assert jobs.ea_helper_state() == {"running": True, "madden": False}
+    assert jobs.ea_helper_state({"EALaunchHelper.exe": False}) == {"running": False, "madden": False}
+    monkeypatch.setattr(jobs, "process_running", lambda names: None)
+    assert jobs.ea_helper_state() == {"running": None, "madden": None}
+
+
+def test_the_two_new_refusals_are_indexed_failure_signatures():
+    """A new refusal string has to land in the failure index, or `madden_failures --check` flags it."""
+    from tools import madden_failures as mf
+    for key, why in (("refused-ea-session",
+                      "EA Desktop is not signed in — refresh_token is invalid (100105): open EA "
+                      "Desktop and sign in again (password/2FA), then launch again"),
+                     ("refused-ea-helper",
+                      jobs.EA_HELPER_WHY + " — kill it with `kill --name EALaunchHelper.exe` and "
+                      "launch again")):
+        found, signature = mf.classify("refused", why)
+        assert found == key, (found, signature)
 
 
 def test_pack_state_reads_the_managers_own_config(monkeypatch, tmp_path):

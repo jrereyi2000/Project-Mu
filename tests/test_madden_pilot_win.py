@@ -320,7 +320,8 @@ def test_keys_map(agent):
     assert {n: agent.KEYS[n][0] for n in spot} == spot
 
 
-@pytest.mark.parametrize("name", ["Madden27.exe", "madden27.EXE", "MMCModManager.exe", "mmcmodmanager.exe"])
+@pytest.mark.parametrize("name", ["Madden27.exe", "madden27.EXE", "MMCModManager.exe", "mmcmodmanager.exe",
+                                  "EALaunchHelper.exe", "ealaunchhelper.exe"])
 def test_kill_allow_list_accepts(agent, name):
     assert agent.check_kill_allowed(name).lower() == name.lower()
 

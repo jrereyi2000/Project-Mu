@@ -347,6 +347,18 @@ CLASSES: Sequence[Class] = (
         "EA Desktop is running with no main window and its own log says criticalOffline",
         (r"^EA Desktop is running with no main window",),
     ),
+    # The two states beside it that the same client can be in with a window and `offline: false`
+    # (builder-71, M-2011): a dead refresh token, and the helper a failed hand-off leaves behind.
+    Class(
+        "refused-ea-session",
+        "EA Desktop is not signed in (refresh_token is invalid / has-auth:[false])",
+        (r"^EA Desktop is not signed in",),
+    ),
+    Class(
+        "refused-ea-helper",
+        "a leftover EALaunchHelper.exe is still running while Madden is not",
+        (r"^a leftover EALaunchHelper\.exe",),
+    ),
     Class(
         "refused-mmc-missing",
         "couldn't start Madden with the MMC Mod Manager (path not found)",

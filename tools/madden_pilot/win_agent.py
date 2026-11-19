@@ -57,7 +57,11 @@ kernel32 = _windll.kernel32 if _windll else None
 advapi32 = _windll.advapi32 if _windll else None
 
 MADDEN_TITLE = r"^Madden NFL 27$"
-KILL_ALLOW = ("Madden27.exe", "MMCModManager.exe")
+# The exes a pilot may end. `EALaunchHelper.exe` is on the list because a failed EA hand-off leaves
+# it running past its own 60 s watchdog with no Madden (M-2011), and the preflight's `ea-helper` row
+# offers this kill as the fix — an offer the allow-list would otherwise refuse. It is still only
+# those three: never `EADesktop.exe`, whose session JR signs in to by hand.
+KILL_ALLOW = ("Madden27.exe", "MMCModManager.exe", "EALaunchHelper.exe")
 ABORT_CORNER_PX = 5
 FOCUS_SETTLE_S = 1.5
 # A window that has vanished for an instant is not a failed run (P4-06, 2026-11-13): Madden

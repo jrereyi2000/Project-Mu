@@ -194,6 +194,28 @@ EA_OFFLINE_WORDS = (("enabled", True), ("disabled", False), ("true", True), ("fa
 # splash. The receipt always names the route (`mmc` or `direct-exe`), so a direct start is never read
 # as an MMC launch.
 DIRECT_EXE_NAME = "Madden27.exe"    # the exe the direct route starts (GAME_PROCESS below)
+# The EA **session** is the state neither `ea-client` nor `ea-offline-mode` can see (tier-t-retry's
+# measurement, 2026-11-18, M-2011): the client passes both — `offline: false` and a main window
+# present — and still cannot launch, because its refresh token is dead and it sits on "Sign in to
+# your EA Account". EA's own log names it: `DesktopFSM[awaitingAuthentication] ... type:[GameLaunch]
+# ... has-auth:[false]`, then `Access Token response failed ... "refresh_token is invalid","code"
+# :100105`, repeating every 30 minutes. This probe reads that tail and refuses in seconds with the
+# one fix that clears it, which no pilot action can: sign in to EA Desktop again.
+EA_SESSION_LOG_GLOBS = ("EADesktop*.log", "IGO_EADesktop_*.log")
+EA_SESSION_FRESH_S = 1800          # the dead-token client retries every 30 min; a stale log says nothing
+EA_SESSION_REFRESH_MARKERS = ("refresh_token is invalid", '"code":100105')
+EA_SESSION_AUTH_FALSE = "has-auth:[false]"
+EA_SESSION_AUTH_TRUE = "has-auth:[true]"
+EA_SESSION_LAUNCH_KEYS = ("gamelaunch",)
+# A leftover launch helper is the other half of the same failure (M-2011): MMC hands the launch to
+# EA, `EALaunchHelper.exe` waits its own 60 s watchdog for a launch-complete event that never comes,
+# and the helper still running afterwards belongs to a launch that never finished. Nothing looked
+# for it (`mod-manager` looks for MMC only), so failed launches piled up unseen.
+EA_HELPER = "EALaunchHelper.exe"
+EA_HELPER_WATCHDOG_S = 60          # the helper's own watchdog interval, from its log
+EA_HELPER_WHY = ("a leftover EALaunchHelper.exe is still running while Madden is not: the previous "
+                 f"launch never completed (the helper waits its own {EA_HELPER_WATCHDOG_S} s "
+                 "watchdog for a launch-complete event that never came)")
 # ------------------------------------------------------------------------ preflight (M-1843)
 # Before anything launches, the states that doom a live run are named and refused in seconds
 # instead of being discovered after ten minutes (M-1783's blind EA wait, M-1838's 20-minute
@@ -1801,6 +1823,76 @@ def offline_detail(info):
     return {"offline_mode": bool(info), "evidence": None, "file": None, "source": "injected"}
 
 
+def session_marker(line):
+    """What one EA client log line says about the session, or None.
+
+    Three markers, in the order the failure writes them: `refresh_token is invalid` (with its
+    `"code":100105`) is the dead token; `has-auth:[false]` is the client's own answer to a
+    `GameLaunch` — the state that leaves it on "Sign in to your EA Account"; `has-auth:[true]` is a
+    client that answers, so **the last marker in the newest log wins** (the same rule the offline
+    reading follows: a client that signed in again writes `true` afterwards). A `has-auth:` line
+    that is not about a launch is not this signal — the failure is a launch hand-off — so only the
+    false reading is paired with `GameLaunch`."""
+    flat = re.sub(r"\s+", "", str(line)).lower()
+    if any(marker in flat for marker in EA_SESSION_REFRESH_MARKERS):
+        return {"signed_in": False, "reason": "refresh_token is invalid (100105)"}
+    if EA_SESSION_AUTH_FALSE in flat and any(key in flat for key in EA_SESSION_LAUNCH_KEYS):
+        return {"signed_in": False, "reason": "has-auth:[false] on a GameLaunch"}
+    if EA_SESSION_AUTH_TRUE in flat:
+        return {"signed_in": True, "reason": None}
+    return None
+
+
+def ea_session_state(directory=None):
+    """EA Desktop's signed-in evidence from its own newest client log, or None when nothing says.
+
+    tier-t-retry's measurement (2026-11-18, M-2011) is the whole reason this exists: the client
+    passed `ea-client` (`offline: false`, a main window present) and `ea-offline-mode`, and still
+    could not launch a game, because its refresh token was dead. Three launches spent 120 s each
+    finding that out. The evidence is EA's own: `EADesktop*.log` / `IGO_EADesktop_<pid>.log` in the
+    EA Desktop `Logs` folder (`MU_EA_LOG_DIR` overrides), scanned newest file first, the **last**
+    marker in the tail winning (`session_marker`).
+
+    Only a log written within `EA_SESSION_FRESH_S` (30 min) counts: the dead-token client retries
+    every 30 minutes, so its log is fresh while it is stuck, and a log nobody has written for
+    longer says nothing about the client now. **No readable evidence is a pass**, never a refusal —
+    a missing, unreadable, stale or marker-free log returns None and the row is `unknown`.
+
+    Returns `{"signed_in": bool, "reason": str|None, "evidence": str, "file": str,
+    "source": "log"}`, or None. Nothing is written, created or started."""
+    if not machine_evidence():
+        return None
+    root = Path(directory) if directory is not None else ea_log_dir()
+    for path in _recent_files(root, EA_SESSION_LOG_GLOBS, fresh_s=EA_SESSION_FRESH_S):
+        try:
+            lines = path.read_text(errors="replace").splitlines()[-PREFLIGHT_LOG_LINES:]
+        except OSError:
+            continue
+        for line in reversed(lines):
+            marker = session_marker(line)
+            if marker is not None:
+                return {"signed_in": marker["signed_in"], "reason": marker["reason"],
+                        "evidence": line.strip()[:EA_LOG_LINE_MAX], "file": str(path),
+                        "source": "log"}
+    return None
+
+
+def session_detail(info):
+    """A preflight row's detail for `ea_session_state`'s answer (or an injected one).
+
+    `signed_in` is True/False/None (None: nothing readable says anything); the failing reason, the
+    log line it came from and the file ride beside it so `result.json` says what the refusal read."""
+    if info is None:
+        return {"signed_in": None, "reason": None, "evidence": None, "file": None, "source": None}
+    if isinstance(info, dict):
+        value = info.get("signed_in")
+        return {"signed_in": None if value is None else bool(value),
+                "reason": info.get("reason"), "evidence": info.get("evidence"),
+                "file": info.get("file"), "source": info.get("source")}
+    return {"signed_in": bool(info), "reason": None, "evidence": None, "file": None,
+            "source": "injected"}
+
+
 def ea_client_state(directory=None, processes=None, window=None, offline=None, caller=None):
     """EA Desktop's launchability evidence: process, main window title and `criticalOffline`.
 
@@ -1817,6 +1909,21 @@ def ea_client_state(directory=None, processes=None, window=None, offline=None, c
             "critical_offline": (None if offline_info is None
                                  else bool(offline_info.get("value"))),
             "log": None if not offline_info else offline_info.get("file")}
+
+
+def ea_helper_state(processes=None):
+    """`{"running": bool|None, "madden": bool|None}`: a leftover launch helper, and the game.
+
+    `running` is `EALaunchHelper.exe` in the process list, `madden` is `Madden27.exe`; both are None
+    when the list cannot be read, and None never refuses. A helper **with no Madden** is the
+    measured leftover of a launch that never completed (M-2011): MMC handed the launch to EA, the
+    helper waited its own 60 s watchdog for a launch-complete event and was left running with
+    nothing to launch — twice in three launches, invisible to the `mod-manager` check, which looks
+    for MMC only."""
+    procs = process_running([EA_HELPER, GAME_PROCESS]) if processes is None else processes
+    if not isinstance(procs, dict):
+        return {"running": None, "madden": None}
+    return {"running": bool(procs.get(EA_HELPER)), "madden": bool(procs.get(GAME_PROCESS))}
 
 
 def pack_state(pack, reader=None, moddata=None, install=None):
@@ -1927,10 +2034,10 @@ def _default_manager_running():
 
 def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, enabled=True,
                       ea=None, manager=None, madden=None, packs=None, record=None, offline=None,
-                      ea_handoff=True):
+                      session=None, helper=None, ea_handoff=True):
     """Check the machine before anything launches, and answer with what each check saw.
 
-    Seven checks, in the order a doomed run fails (M-1843 item 2; `MADDEN_PILOT.md` §5.7):
+    Nine checks, in the order a doomed run fails (M-1843 item 2; `MADDEN_PILOT.md` §5.7):
 
     * `game` — a drive job (`sim-season`, `advance`) needs `Madden27.exe` running; a launch job
       does not, and records whether it found one (it then only waits for its menu).
@@ -1940,6 +2047,13 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
       client and is a refusal too. Either reading alone is not: on 2026-11-16 a client without a
       window launched fine, and the helper's `criticalOffline` was true on a launch that worked,
       so only the pair refuses and the rest is recorded (§5.4 keeps its "no pre-run probe" rule).
+    * `ea-session` — the client is **signed in**: the newest `EADesktop*.log` /
+      `IGO_EADesktop_<pid>.log` (written in the last 30 min) carries no dead refresh token
+      (`refresh_token is invalid`, 100105) and no `has-auth:[false]` on a `GameLaunch` (M-2011).
+      That client passes `ea-client` and `ea-offline-mode` and still cannot launch — EA sits on
+      "Sign in to your EA Account" — so a positive failure refuses with the fix, *open EA Desktop
+      and sign in again (password/2FA)*. A missing, stale or unreadable log is `unknown`: recorded,
+      never refused.
     * `ea-offline-mode` — the client is not in **offline mode** (JR, 2026-11-18, M-1917):
       `ea_offline_mode` reads EA's own `"offline": true|false` field from the client log, else only
       an `offlineMode`/`isOffline` key in its config (read even when the `Logs` folder is absent;
@@ -1947,6 +2061,9 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
       with "turn EA Desktop's offline mode off", because offline mode leaves the helper's splash
       over Madden for the whole run. A negative reading is `ok`; no readable evidence is
       `unknown` — recorded, never refused.
+    * `ea-helper` — no leftover `EALaunchHelper.exe` with no Madden running: a helper left past its
+      own 60 s watchdog belongs to a launch that never completed, so it is named and refused with
+      the pilot's own `kill` (`kill --name EALaunchHelper.exe`) instead of letting launches pile up.
     * `mod-manager` — no `MMCModManager.exe` left open: `start` only focuses it, so the pack is
       never applied.
     * `pack` — the requested pack is in the manager's `manager_config.json`, with the `ModData`
@@ -1956,8 +2073,8 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
       franchise that the running game actually has open (a stale record is recorded, not refused).
 
     `ea_handoff=False` is the direct route (`--direct-exe`, §5.4): the game is started itself, not
-    handed to EA Desktop, so both EA checks answer `skipped` instead of judging a client the run
-    does not use.
+    handed to EA Desktop, so the four EA rows answer `skipped` instead of judging a client the
+    run does not use.
 
     A check whose evidence cannot be read answers `unknown` and never refuses: a machine that
     cannot run `tasklist`, or a test process, keeps the run's own budgets (the same boundary
@@ -1992,9 +2109,13 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
         if not ea_handoff:
             answer("ea-client", "skipped",
                    note="the direct route starts the game itself, not through EA Desktop")
+            answer("ea-session", "skipped",
+                   note="the direct route starts the game itself, so no EA session is used")
             answer("ea-offline-mode", "skipped",
                    note="the direct route starts the game itself, so EA's offline mode cannot "
                         "cover the run")
+            answer("ea-helper", "skipped",
+                   note="the direct route starts the game itself, so no EA launch helper hands it over")
         else:
             state = ea if ea is not None else ea_client_state()
             detail = {"process": state.get("process"), "window": state.get("window"),
@@ -2018,6 +2139,25 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
             else:
                 answer("ea-client", "ok", **detail)
 
+            # The session is the state both checks above miss (M-2011): a client that is online with
+            # a window and still cannot answer a GameLaunch, because its refresh token is dead.
+            session_info = _probe(session, ea_session_state)
+            detail = session_detail(session_info)
+            if detail["signed_in"] is None:
+                answer("ea-session", "unknown", **detail,
+                       note="no readable EA session evidence (missing, stale or marker-free log): "
+                            "recorded, not refused")
+            elif detail["signed_in"] is False:
+                answer("ea-session", "refused", **detail)
+                where = f", {detail['file']}" if detail.get("file") else ""
+                return refuse(
+                    f"EA Desktop is not signed in — {detail.get('reason') or 'its own log says so'}"
+                    f"{where}: open EA Desktop and sign in again (password/2FA), then launch "
+                    f"again. The client is online and has a window, but EA refuses the hand-off "
+                    f"while it sits on the sign-in screen, so no Madden window can appear")
+            else:
+                answer("ea-session", "ok", **detail)
+
             # Offline mode is the state that leaves EA's own splash over the game for the whole run
             # (JR, 2026-11-18, M-1917), so it is refused in seconds — and no readable evidence is
             # a pass, never a false refusal.
@@ -2037,6 +2177,25 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
                     f"whole run")
             else:
                 answer("ea-offline-mode", "ok", **detail)
+
+            # Same failure family, other half (M-2011): the previous launch's helper still running.
+            helper_state = _probe(helper, ea_helper_state)
+            if not isinstance(helper_state, dict):
+                helper_state = {"running": None, "madden": None}
+            detail = {"running": helper_state.get("running"), "madden": helper_state.get("madden"),
+                      "process": EA_HELPER, "watchdog_s": EA_HELPER_WATCHDOG_S}
+            if helper_state.get("running") is None:
+                answer("ea-helper", "unknown", **detail)
+            elif helper_state.get("running") and helper_state.get("madden") is not True:
+                answer("ea-helper", "refused", **detail)
+                return refuse(f"{EA_HELPER_WHY} — kill it with `kill --name {EA_HELPER}` and "
+                              f"launch again")
+            elif helper_state.get("running"):
+                answer("ea-helper", "warn", **detail,
+                       note="a launch helper is running beside Madden: a launch is in progress, "
+                            "recorded, not refused")
+            else:
+                answer("ea-helper", "ok", **detail)
 
         open_manager = _probe(manager, _default_manager_running)
         answer("mod-manager", "unknown" if open_manager is None else "ok",
@@ -2155,7 +2314,7 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
 
     `direct_exe` (`--direct-exe`, opt-in; M-1987) starts the game's own exe after MMC has applied
     the pack once, instead of `MMCModManager -launch`, so there is no `EALauncher`/RTP hand-off and
-    no EA hand-off for the preflight to judge (`ea_handoff=False` for its two EA checks). The route
+    no EA hand-off for the preflight to judge (`ea_handoff=False` for its four EA rows). The route
     proves the apply before a key or a start — the manager holds the pack, `ModData/<pack>` under the
     exe's own install holds files, and `datapath.old` names that same pack — and refuses when any
     of it is missing, unreadable or names another pack, under `--no-preflight` too. The receipt
