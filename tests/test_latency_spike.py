@@ -1,8 +1,9 @@
 """The `tools/latency_spike.py` inbox diagnostic (AUDIT R6 F5).
 
 When `make_llm("inbox")` returns None, the message must name the key the *resolved* provider needs:
-`OPENCODE_GO_API_KEY` for a Go route, `GEMINI_API_KEY` for the Gemini default. Offline: no client, no key,
-no call.
+`OPENCODE_GO_API_KEY` for a Go route, `GEMINI_API_KEY` for a Gemini one. Offline: no client, no key,
+no call. P8-06a (D3): the site default is a Go id, so the no-env, no-model case is the Go route; naming
+Gemini (`LLM_PROVIDER_INBOX=gemini`) still names GEMINI_API_KEY.
 """
 import os
 import unittest
@@ -31,8 +32,16 @@ class InboxModelMessageTests(unittest.TestCase):
         self.assertIn("OPENCODE_GO_API_KEY", message)
         self.assertNotIn("GEMINI_API_KEY", message)
 
-    def test_the_gemini_default_still_names_the_gemini_key(self):
+    def test_the_go_site_default_names_the_go_key(self):
+        """No env and no model: `gm_llm.DEFAULT_MODEL` is `glm-5.3-flash` (P8-06a), so the Go key is the one
+        the operator has to set."""
         message = self._message({})
+        self.assertIn("OPENCODE_GO_API_KEY", message)
+        self.assertNotIn("GEMINI_API_KEY", message)
+
+    def test_a_gemini_route_names_the_gemini_key(self):
+        """The fallback is still reachable: naming Gemini on the site resolves to Gemini and its key."""
+        message = self._message({"LLM_PROVIDER_INBOX": "gemini"})
         self.assertIn("GEMINI_API_KEY", message)
 
 

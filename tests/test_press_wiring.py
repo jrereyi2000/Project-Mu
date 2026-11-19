@@ -203,14 +203,16 @@ class CompiledPromptTests(unittest.TestCase):
 
     def test_dispatch_team_local_leaves_the_social_model_to_the_social_config(self):
         """AUDIT R6 F3: Agent Wire Local follows `social_desk.json`/`SOCIAL_MODEL`, not the writer default.
-        `model=None` is what lets `run_team_social` pick its own site model. D3 (JR 2026-11-13) moved that site
-        default to `glm-5.3-flash` on OpenCode Go, while `social_desk.json`'s own `model` stays untouched."""
+        `model=None` is what lets `run_team_social` pick its own site model. P8-06a finishes D3 (JR 2026-11-13)
+        for that site: the desk's own `model` is `glm-5.3-flash` too, and `SOCIAL_MODEL` still wins when set."""
         import inspect
         from newsroom import weekly_run
         from newsroom.social_publish import load_config
         sig = inspect.signature(swarm_dispatcher.SwarmDispatcher.dispatch_team_local)
         self.assertIsNone(sig.parameters["model"].default)
-        self.assertEqual(load_config()["model"], "gemini-3.8-flash")     # the config file D3 left alone
+        cfg = load_config()
+        self.assertEqual(cfg["model"], "glm-5.3-flash")                  # D3: the desk's own default
+        self.assertEqual(cfg["model_by_kind"], {})                      # no per-kind override left behind
         import os
         self.assertEqual(weekly_run.SOCIAL_MODEL, os.environ.get("SOCIAL_MODEL") or "glm-5.3-flash")
 
@@ -226,6 +228,17 @@ class CompiledPromptTests(unittest.TestCase):
                 mock.patch("newsroom.social_publish.run_team_social", return_value={}) as social:
             dispatcher.dispatch_team_local(team_id=5, brief={}, season=2036, week=6, live=True, save_to_db=True)
         self.assertIsNone(social.call_args.kwargs["model"])
+
+
+    def test_dispatch_team_local_docstring_matches_the_code(self):
+        """P8-06a: the AUDIT R6 F3 note describes the decision as it now stands — Agent Wire Local is GLM on
+        Go, `SOCIAL_MODEL` still wins, and the revert reason (a Go default in THIS signature) is kept."""
+        doc = swarm_dispatcher.SwarmDispatcher.dispatch_team_local.__doc__
+        self.assertIn("glm-5.3-flash", doc)
+        self.assertIn("SOCIAL_MODEL", doc)
+        self.assertIn("R6 F3", doc)
+        self.assertNotIn("P8-06b", doc)                                  # that decision is made, not pending
+        self.assertNotIn("(`gemini-3.8-flash` unless env says otherwise)", doc)
 
 
 # ----------------------------------------------------------------------------------------------- Play Game hook

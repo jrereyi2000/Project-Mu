@@ -2832,9 +2832,10 @@ If you need specific stats, use your database tools before producing your final 
 
         `model=None` (the default) means each half keeps its own default: articles use the writer default
         (`DEFAULT_WRITER_MODEL`) and Agent Wire Local follows `social_publish.load_config()` /
-        `SOCIAL_MODEL` (`gemini-3.8-flash` unless env says otherwise). A default Go model here silently moved
-        every live Agent Wire Local run to OpenCode Go, past `SOCIAL_MODEL` (AUDIT R6 F3, reverted; the model
-        decision waits on JR's P8-06b)."""
+        `SOCIAL_MODEL`, both `glm-5.3-flash` on OpenCode Go since D3 (JR 2026-11-13, "move everything to GLM
+        for now"; `docs/reference/OPEN_DECISIONS.md`), with `SOCIAL_MODEL` still winning when it is set. That
+        stays a pass-through rather than a default here: a Go model named in THIS signature's default silently
+        moved every live Agent Wire Local run to OpenCode Go, past `SOCIAL_MODEL` (AUDIT R6 F3, reverted)."""
         print(f"\n📍 --- INITIATING LOCAL TEAM WAKEUP (Team {team_id}, Week {week}) ---")
         print(f"-> Concurrency Level: {max_workers} worker threads")
 

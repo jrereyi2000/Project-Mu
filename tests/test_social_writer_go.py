@@ -233,6 +233,27 @@ def test_social_model_env_selects_a_go_model():
 
 
 # ------------------------------------------------------------------------------------------- social_publish ---
+def test_the_desk_config_builds_the_go_client_with_no_gemini_key(monkeypatch):
+    """P8-06a (D3): `social_desk.json`'s own `model` is the desk's Agent Wire default (a bare
+    `run_social_week`/`run_team_social` with no model, and Agent Wire Local). It is a Go id, so it builds the
+    Go client and never reads `GEMINI_API_KEY`."""
+    _clean_env(monkeypatch)
+    cfg = SP.load_config()
+    assert cfg["model"] == GO_MODEL and cfg["model_by_kind"] == {}
+
+    fake = _FakeClient([])
+    built = []
+    monkeypatch.setattr(go_transport, "go_client", lambda *a, **k: built.append(k) or fake)
+    monkeypatch.setattr(SP, "_gemini_client", lambda: pytest.fail("Gemini client built for the desk default"))
+
+    assert SP._model_client(cfg["model"]) is fake
+    assert len(built) == 1
+
+    writer = SP._Writer(None, {"teams": {}, "season": 2036, "week": 1}, {}, cfg, None, cfg["model"], 1,
+                        lambda *a: None)
+    assert writer.client is fake and writer.model == GO_MODEL
+
+
 def test_social_publish_builds_the_client_from_the_model(monkeypatch):
     """A Go SOCIAL_MODEL gets the Go client; a gemini-* one gets the Gemini client."""
     monkeypatch.setattr(go_transport, "go_client", lambda *a, **k: "go-client")

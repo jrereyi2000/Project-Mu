@@ -1,14 +1,19 @@
 """
-The Gemini seam for the GM agents (docs/done/team_management/03_GM_AGENTS_PLAN.md §2.8; PROJECT_SPEC §3.3f).
+The text seam for the GM agents (docs/done/team_management/03_GM_AGENTS_PLAN.md §2.8; PROJECT_SPEC §3.3f).
 
 Everything GM-related that may use an LLM (persona bios at seeding, trade rationale) takes an `llm` argument:
-a callable prompt -> text, or None for the template fallback. make_llm() builds the live one only when a key
-is configured, metered through db.llm_usage.UsageMeter under the given label; tests pass a fake callable and
-never reach Gemini. The LLM never chooses or changes a deal.
+a callable prompt -> text, or None for the template fallback. make_llm() builds the live one only when its
+provider has a key, metered through db.llm_usage.UsageMeter under the given label; tests pass a fake callable
+and never reach a model. The model's id picks the provider (engines.llm_provider.resolve_provider): the site
+default is a Go id, so the seam builds GoText on OpenCode Go and needs OPENCODE_GO_API_KEY only; a Gemini id
+(or LLM_PROVIDER_<LABEL>=gemini) keeps the Gemini client and GEMINI_API_KEY. The LLM never chooses or changes
+a deal.
 """
 import os
 
-DEFAULT_MODEL = "gemini-3.8-flash"     # the newsroom's default (newsroom/weekly_run.py)
+DEFAULT_MODEL = "glm-5.3-flash"       # D3 (JR 2026-11-13): every short-call site on OpenCode Go, for allowance,
+#                                       # with the quality re-read still owed (GLM_UNIFICATION_MEASUREMENTS.md §1).
+#                                       # `gemini-3.8-flash` stays the explicit fallback route, not the default.
 
 
 def api_key():

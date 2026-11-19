@@ -166,17 +166,37 @@ class AgentMemoryThinkingTests(unittest.TestCase):
 
 class GMLLMThinkingTests(unittest.TestCase):
     def test_gm_llm_defaults_to_low_thinking(self):
+        """P8-06a (D3): the GM short calls' default is a Go id, so `make_llm` builds `GoText` on OpenCode Go
+        with no Gemini key. The thinking cap and the callable contract are unchanged."""
         for label in ("gm_persona", "gm_rationale", "gm_negotiation", "scouting_notes", "draft_rationale"):
             mock_client = make_mock_client(f"{label} response")
             llm = make_llm(label, client=mock_client)
             self.assertIsNotNone(llm)
             self.assertEqual(llm.thinking_level, "low")
-            self.assertEqual(llm.model_name, "gemini-3.8-flash")
+            self.assertEqual(llm.model_name, "glm-5.3-flash")
             self.assertIsNotNone(llm.config.thinking_config)
             self.assertEqual(llm.config.thinking_config.thinking_level, types.ThinkingLevel.LOW)
 
             out = call(llm, "test prompt")
             self.assertEqual(out, f"{label} response")
+
+    def test_gm_llm_default_is_the_go_site_default(self):
+        """The default is GLM on Go (D3); `gemini-3.8-flash` is the explicit fallback route, not the default."""
+        from engines.gm_llm import DEFAULT_MODEL
+        from engines.llm_provider import GoText, resolve_provider
+        self.assertEqual(DEFAULT_MODEL, "glm-5.3-flash")
+        self.assertEqual(resolve_provider(label="gm_rationale", model=DEFAULT_MODEL), "go")
+        with mock.patch("newsroom.tool_loop.go_transport.go_api_key", return_value="go-key"), \
+                mock.patch("engines.llm_provider.get_go_client", return_value=make_mock_client()):
+            self.assertIsInstance(make_llm("gm_rationale"), GoText)
+
+    def test_gm_llm_gemini_still_builds_when_named_over_the_go_default(self):
+        """AUDIT glm-c8545f2 F6 kept alive by P8-06a: naming Gemini wins over the site's Go default, and the
+        Gemini client is built from the Gemini key — the fallback route is not deleted."""
+        with mock.patch.dict(os.environ, {"LLM_PROVIDER_GM_RATIONALE": "gemini"}):
+            llm = make_llm("gm_rationale", client=make_mock_client("gemini response"))
+        self.assertIsInstance(llm, GeminiText)
+        self.assertEqual(llm.model_name, "gemini-3.8-flash")
 
     def test_gm_llm_model_colon_override(self):
         mock_client = make_mock_client("high thinking response")

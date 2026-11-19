@@ -30,7 +30,7 @@ from engines.llm_provider import (
     resolve_model,
     resolve_provider,
 )
-from engines.gm_llm import make_llm
+from engines.gm_llm import DEFAULT_MODEL, make_llm
 
 
 class FakeGoResponse:
@@ -395,12 +395,28 @@ class MakeLlmGoTests(unittest.TestCase):
             self.assertIsNone(make_llm("gm_rationale", provider="go"))
         gemini.assert_not_called()
 
-    def test_make_llm_still_builds_gemini_by_default(self):
-        client = mock.MagicMock()
+    def test_make_llm_builds_go_by_default(self):
+        """P8-06a (D3, JR 2026-11-13): the GM short calls' own default is `glm-5.3-flash`, a Go id, so a
+        bare `make_llm(label)` builds `GoText` — no GEMINI_API_KEY, and no provider env to say so."""
+        client = FakeGoClient("gm line")
         with mock.patch.dict(os.environ, {}, clear=True):
             llm = make_llm("gm_rationale", client=client)
+        self.assertIsInstance(llm, GoText)
+        self.assertEqual(llm.model, DEFAULT_MODEL)
+        self.assertEqual(DEFAULT_MODEL, "glm-5.3-flash")
+
+    def test_make_llm_still_builds_gemini_when_gemini_is_named(self):
+        """`gemini-3.8-flash` stays as the explicit fallback: naming Gemini (an id or the label env) builds the
+        Gemini client on the Gemini default, whichever Go default the site carries."""
+        with mock.patch.dict(os.environ, {"LLM_PROVIDER_GM_RATIONALE": "gemini"}, clear=True):
+            llm = make_llm("gm_rationale", client=mock.MagicMock())
         self.assertNotIsInstance(llm, GoText)
         self.assertEqual(llm.model, DEFAULT_GEMINI_MODEL)
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            llm = make_llm("gm_rationale", model="gemini-3.8-flash", client=mock.MagicMock())
+        self.assertNotIsInstance(llm, GoText)
+        self.assertEqual(llm.model, "gemini-3.8-flash")
 
     def test_make_llm_sends_the_gemini_default_when_gemini_is_named_over_the_go_default(self):
         """AUDIT glm-c8545f2 F6: `LLM_PROVIDER_INBOX=gemini` with no `INBOX_MODEL` names Gemini, so the inbox's

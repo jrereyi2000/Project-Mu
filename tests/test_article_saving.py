@@ -41,10 +41,25 @@ class ArticleSavingTests(unittest.TestCase):
         self.assertIsNone(res["article_id"])
 
     def test_missing_api_key_is_not_saved(self):
+        """P8-06a: the writer default is a Go id, so "no key" now means the Go route's key. A Gemini route
+        still names GEMINI_API_KEY, whichever Go default the desk carries."""
         self.sd.api_key = None
-        res, connect = self.run_agent(live=True, save_to_db=True)
+        with mock.patch("newsroom.tool_loop.go_transport.go_client",
+                        side_effect=ValueError("OPENCODE_GO_API_KEY is not set")):
+            res, connect = self.run_agent(live=True, save_to_db=True, model="gemini-3.8-flash")
         connect.assert_not_called()
         self.assertEqual(res["error"], "missing GEMINI_API_KEY")
+
+    def test_missing_go_key_is_not_saved(self):
+        """The default writer is `glm-5.3-flash` (D3): with no Go key its own error is reported and nothing is
+        saved, and no Gemini client is built for it."""
+        self.sd.api_key = "a-gemini-key-that-must-not-authenticate-a-go-call"
+        with mock.patch("newsroom.tool_loop.go_transport.go_client",
+                        side_effect=ValueError("OPENCODE_GO_API_KEY is not set")):
+            res, connect = self.run_agent(live=True, save_to_db=True)
+        connect.assert_not_called()
+        self.assertIsNone(res["article_id"])
+        self.assertIn("OPENCODE_GO_API_KEY", res["error"])
 
     def test_gemini_exception_is_not_saved(self):
         self.sd.api_key = "key"
