@@ -1,5 +1,7 @@
 # PC-2 runbook
 
+**Status: TABLED (JR, 2026-11-19).** The second box is **not needed for now** — parked, not cancelled. This page is kept as the setup record for if and when it returns; nothing in it is required today, and the open question about the pregame card's exit (board M-2063 row 7) is moot until then.
+
 The second box, for about two months (JR, 2026-11-17). PC-2 is a **copy of PC-1's Windows side**,
 not a second opinion on it: same install paths, same pack files, its own Windows user, its own EA
 account, its own saves, and **one database writer between the two boxes**. Every command below is
@@ -217,7 +219,7 @@ which is the point of the run.
 readings of the same screen, and neither carries a catalogued exit: on 2026-11-16 one Back from
 it made Madden sim a week in memory and write nothing to disk (M-1801, `MADDEN_PILOT.md`'s screen
 row), so `quit` stops there with **no route** and zero keys rather than taking that Back. The
-sanctioned way off the card on PC-2 is still JR's call (board M-2063 row 7 / M-2076). Before
+sanctioned way off the card on PC-2 was still JR's call (board M-2063 row 7 / M-2076); **moot while PC-2 is tabled** — if the box returns, end the acceptance on the card and close the game, or run `advance` straight from the franchise list. Before
 step 4's `advance`, compare the stop
 `boot-game` recorded (`screen_checks`' game-week/hub week, the **boot** stop) with the stop `quit`
 left the hub on (`quit`'s own run dir names its `start_screen`; read the hub week when it hands
