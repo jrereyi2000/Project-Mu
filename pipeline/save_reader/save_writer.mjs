@@ -45,11 +45,16 @@
 // * "userTeam" re-points this franchise's user team without moving a coach (staff.mjs, option (c) 2026-11-17): the
 //   user is the single live FranchiseUser row with AdminLevel Owner; the target team's own row (or the user's row when
 //   the target has none) takes the four links league_setup.mjs sets (Team.UserCharacter, FranchiseUser.UserEntity,
-//   FranchiseUser.Team, Coach.IsUserControlled) and the old team's four are cleared. Only the two head coaches'
-//   IsUserControlled can change; no Coach row moves. Every link is read back and reported. It is idempotent (a save
-//   already re-pointed gets no write at all), works only on a CAREER-TUNE-* source (never CAREER-MU*), cannot be
-//   combined with a "staff" block, and refuses while Madden27.exe runs unless --confirm-franchise-closed (or
-//   LEAGUE_OFFICE_FRANCHISE_CLOSED=1), the league office's own franchise-closed guard.
+//   FranchiseUser.Team, Coach.IsUserControlled) and its Owner marker. On a Mu clone the old team keeps its own user row
+//   and its four links — only the leaving row's Owner marker becomes None — because league_setup.mjs gives every team a
+//   live user, so clearing them would leave `32 users on 31 of 32 teams` (M-1947 HIGH-1); a save with a single user row
+//   moves that row and clears the old team's links instead. Only the target's head coach IsUserControlled is written; no
+//   Coach row moves. Every link is read back and reported, and on a 32-user clone the written save must also pass
+//   league_setup.mjs's verifySetup or the output is deleted and the write fails. It is idempotent (a save already
+//   re-pointed gets no write at all), works only on a CAREER-TUNE-* source (never CAREER-MU*), cannot be combined with a
+//   "staff" block, and refuses while Madden27.exe runs unless --confirm-franchise-closed (or
+//   LEAGUE_OFFICE_FRANCHISE_CLOSED=1), the league office's own franchise-closed guard. It writes the save only: the
+//   in-game switch also lives in the profile (PROFILE-MADDEN), which this block does not touch (M-1905).
 // A player may appear in only one of release / sign / trade / lists, and a signed, traded or list-changed player's
 // "players" edit may not set a field the move sets (TeamIndex, ContractStatus, ...). One exception is a declared
 // switch: the same pgid in "release" and in a "sign" item with "switch": true, to a different team than the player's
@@ -82,6 +87,7 @@ import { applySign, planSign, refreshPlan, signSummary, verifySign } from './sig
 import { applyTrade, planTrade, tradeSummary, verifyTrade } from './trade.mjs';
 import { applyListChanges, listChangeSummary, planListChanges, verifyListChanges } from './list_change.mjs';
 import { applyDepthCharts, depthChartSummary, planDepthCharts, verifyDepthCharts } from './depth_chart.mjs';
+import { verifySetup } from './league_setup.mjs';
 
 // Player fields each move writes; a "players" edit of the same player may not set them too.
 const MOVE_FIELDS = {
@@ -365,6 +371,15 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
       + (edits.lists ?? []).length + (edits.depthCharts ?? []).length;
     if (userTeam && !otherWork && userTeam.plan.changes.length === 0) {
       copyFileSync(input, out);
+      // A no-op hands the input back byte-identical, so it still has to pass the wiring check: the known-bad BUF27
+      // (md5 66ebcfb4…, a second live user with no team) was exactly a no-op re-point, and it must not come back as ok.
+      if (userTeam.plan.leagueWide) {
+        const wiring = await verifySetup(await Franchise.create(out, { autoParse: true, saveOnChange: false }));
+        if (wiring.problems.length) {
+          rmSync(out, { force: true });
+          throw new Error(`user wiring failed, output removed:\n  ${wiring.problems.join('\n  ')}`);
+        }
+      }
       return { out, players: 0, fields: 0, contracts: 0, records: 0, recordFields: 0, staff: null, release: null,
         sign: null, trade: null, lists: null, depthCharts: null, switches: [],
         userTeam: { ...userTeamSummary(userTeam.plan), unchanged: true }, verified: true };
@@ -421,6 +436,17 @@ export async function writeSave(inputPath, edits, outPath, { overwriteOut = fals
     if (lists) mismatches.push(...await verifyListChanges(check, lists.plan));
     if (depth) mismatches.push(...await verifyDepthCharts(check, depth.plan));
     if (mismatches.length) throw new Error(`read-back failed:\n  ${mismatches.join('\n  ')}`);
+    // The user re-point's league-wide contract: league_setup.mjs's own verifySetup (one live user per real team, its
+    // team's head coach, UserCharacter and UserEntity all one coach, that coach user-controlled, every user listed).
+    // A userTeam write on a 32-user clone must pass it; when it does not, the output is deleted rather than handed back
+    // as a valid save (M-1947 HIGH-1: the old branch produced md5 66ebcfb4…, which Madden refused at load).
+    if (userTeam?.plan.leagueWide) {
+      const wiring = await verifySetup(check);
+      if (wiring.problems.length) {
+        rmSync(out, { force: true });
+        throw new Error(`user wiring failed, output removed:\n  ${wiring.problems.join('\n  ')}`);
+      }
+    }
     const switches = [];
     for (const s of sign?.plan.signs ?? []) {
       const r = (release?.plan.releases ?? []).find(x => x.pgid === s.pgid);

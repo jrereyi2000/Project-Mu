@@ -2,11 +2,13 @@
 // user team without moving a coach. Two halves:
 //   * in-memory synthetic franchises for the resolutions, the refusals and the read-back;
 //   * a copy of a CAREER-TUNE-* clone (CAREER-TUNE-BUF26 by default, MU_TUNE_SAVE overrides) for the real write, its
-//     four links read back, the byte-identical no-op re-run and the byte-identical coaches. No real save or DB is
+//     four links read back, the byte-identical no-op re-run, the byte-identical coaches and the write path's own
+//     verifySetup gate (a clone whose wiring is already broken is refused and its output removed). No real save or DB is
 //     written: the source is only read, every write lands on a temp copy under the OS temp dir.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'crypto';
+import { execFileSync } from 'child_process';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
@@ -101,12 +103,12 @@ const snapshot = t => JSON.stringify(t.records.map(r => [r.isEmpty,
 const coachSnapshot = f => f.coach.records.map(r => [r.isEmpty, r.PresentationId, r.TeamIndex, r.Position,
   r.FirstName, r.LastName, r.IsUserControlled]);
 
-test('re-points the four links to the target and clears the old team, moving no coach', async () => {
+test('a Mu-clone re-point moves only the Owner marker and leaves both teams whole', async () => {
   const f = fixture();
   const before = coachSnapshot(f);
   const result = await planUserTeam(f.franchise, { team_index: 3 });
   assert.deepEqual(result.errors, []);
-  assert.equal(result.plan.changes.length, 6, 'target user row marker, the four links, and the old row’s two fields');
+  assert.equal(result.plan.changes.length, 2, 'the Owner marker leaves the old row and arrives on the target row');
   await applyUserTeam(result.plan);
   assert.deepEqual(await verifyUserTeam(f.franchise, result.plan), []);
 
@@ -118,27 +120,38 @@ test('re-points the four links to the target and clears the old team, moving no 
   assert.deepEqual(decodeRef(targetUser.Team), { table: TEAM, row: 3 });
   assert.equal(targetUser.AdminLevel, 'Owner');
   assert.equal(f.coach.records[3].IsUserControlled, true);
-  // The old team's four links, cleared, and the marker gone.
-  assert.equal(f.team.records[0].UserCharacter, NO_REF);
-  assert.equal(f.coach.records[0].IsUserControlled, false);
+  // The old team keeps its own user row and its own four links (M-1947 HIGH-1: clearing them left
+  // "32 users on 31 of 32 teams"); only the marker moves.
+  assert.deepEqual(decodeRef(f.team.records[0].UserCharacter), { table: COACH, row: 0 });
+  assert.equal(f.coach.records[0].IsUserControlled, true, 'the old head coach is still a team user, so still controlled');
   const oldUser = f.users.records[0];
-  assert.equal(oldUser.Team, NO_REF);
-  assert.equal(oldUser.UserEntity, NO_REF);
+  assert.deepEqual(decodeRef(oldUser.Team), { table: TEAM, row: 0 }, 'the old row keeps its team');
+  assert.deepEqual(decodeRef(oldUser.UserEntity), { table: COACH, row: 0 }, 'and its coach');
   assert.equal(oldUser.AdminLevel, 'None');
-  // No coach moved or changed except the old head coach's one flag.
-  const after = coachSnapshot(f);
-  const oldCoach = after.find(r => r[1] === 100), oldBefore = before.find(r => r[1] === 100);
-  assert.deepEqual([...oldCoach.slice(0, 6)], [...oldBefore.slice(0, 6)], 'the old head coach stays where he is');
-  assert.deepEqual([oldBefore[6], oldCoach[6]], [true, false], 'only IsUserControlled changes');
-  for (const pgid of [110, 120, 130, 140]) {
-    assert.deepEqual(after.find(r => r[1] === pgid), before.find(r => r[1] === pgid), `coach ${pgid} is untouched`);
-  }
-  // The report names all four links, the two teams and the new head coach.
+  // No coach moved or changed: the target coach was already user-controlled on a Mu clone.
+  assert.deepEqual(coachSnapshot(f), before);
+  // The report names all four links, the two teams, the new head coach and what was cleared.
   const summary = userTeamSummary(result.plan);
   assert.deepEqual(Object.keys(summary.links).sort(), ['Coach.IsUserControlled', 'FranchiseUser.Team',
     'FranchiseUser.UserEntity', 'Team.UserCharacter'].sort());
+  assert.deepEqual(summary.cleared, { 'FranchiseUser.AdminLevel': 'None' });
   assert.deepEqual([summary.from.team, summary.to.team, summary.head_coach.pgid], ['Panthers', 'Bills', 130]);
   assert.equal(summary.re_pointed, true);
+  assert.equal(result.plan.leagueWide, false, 'the four-team fixture is not the 32-user clone shape');
+});
+
+test('a re-point whose target coach is not yet user-controlled flips exactly that one coach', async () => {
+  const f = fixture();
+  f.coach.records[3].IsUserControlled = false;
+  const before = coachSnapshot(f);
+  const result = await planUserTeam(f.franchise, { team_index: 3 });
+  assert.deepEqual(result.errors, []);
+  await applyUserTeam(result.plan);
+  assert.deepEqual(await verifyUserTeam(f.franchise, result.plan), []);
+  const flips = coachSnapshot(f).filter((r, i) => r[6] !== before[i][6]);
+  assert.deepEqual(flips.map(r => r[1]), [130], 'only the target head coach flips, and only on IsUserControlled');
+  assert.equal(f.coach.records[3].IsUserControlled, true);
+  assert.equal(f.coach.records[0].IsUserControlled, true, 'the leaving team’s coach is untouched');
 });
 
 test('a target team with no head coach is refused before any write', async () => {
@@ -241,9 +254,9 @@ test('the read-back names each link that does not read back', async () => {
   assert.match((await verifyUserTeam(f.franchise, result.plan)).join('\n'), /Bills FranchiseUser\.Team: wrote/);
   f.users.records[3].Team = encodeRef(TEAM, 3);
 
-  f.coach.records[0].IsUserControlled = true;
+  f.coach.records[3].IsUserControlled = false;
   assert.match((await verifyUserTeam(f.franchise, result.plan)).join('\n'),
-    /Panthers Coach\.IsUserControlled: wrote false, read true/);
+    /Bills Coach\.IsUserControlled: wrote true, read false/);
 
   f.users.records[0].AdminLevel = 'Owner';
   assert.match((await verifyUserTeam(f.franchise, result.plan)).join('\n'),
@@ -340,36 +353,43 @@ test('a real CAREER-TUNE clone is re-pointed, read back, and a second run is byt
     assert.deepEqual(newUser.entity, to.hc, 'FranchiseUser.UserEntity is the target head coach');
     assert.equal(end.coaches.find(c => c.row === to.hc.row).controlled, true);
     assert.notEqual(fromTeamEnd.index, toTeam.index);
-    assert.equal(fromTeamEnd.uc, null, 'the old team’s Team.UserCharacter is cleared');
+    assert.deepEqual(fromTeamEnd.uc, fromTeam.uc, 'the old team’s Team.UserCharacter is unchanged (M-1947)');
 
-    // The old team and its coach are cleared exactly as the mode says, and nothing else moves.
+    // The leaving team keeps its own user row and its links; only the Owner marker moves (M-1947 HIGH-1).
     const oldOwner = start.users.find(u => u.admin === 'Owner');
     const oldUserEnd = end.users.find(u => u.row === oldOwner.row);
-    assert.equal(oldUserEnd.team, null, 'the old user row lost its team');
-    assert.equal(oldUserEnd.entity, null, 'and its coach');
-    assert.equal(oldUserEnd.admin, 'None', 'and the Owner marker');
+    assert.deepEqual(oldUserEnd.team, oldOwner.team, 'the old user row keeps its team');
+    assert.deepEqual(oldUserEnd.entity, oldOwner.entity, 'and its coach');
+    assert.equal(oldUserEnd.admin, 'None', 'the Owner marker is what leaves it');
     const oldCoachEnd = end.coaches.find(c => c.row === owner[0].entity.row);
-    assert.equal(oldCoachEnd.controlled, false, 'the old head coach is not user-controlled');
+    assert.equal(oldCoachEnd.controlled, true, 'the old head coach is still that team’s user, so still controlled');
     assert.equal(oldCoachEnd.teamIndex, start.coaches.find(c => c.row === owner[0].entity.row).teamIndex,
       'and he did not move');
 
-    // Every Coach row except the old head coach is byte-identical; his one flag is the only difference.
+    // Every Coach row and every Team row is byte-identical: on this clone the re-point writes the two markers only,
+    // because league_setup.mjs already gave all 32 teams the four links (32 coaches are IsUserControlled = true).
     const startByRow = new Map(start.coaches.map(c => [c.row, c]));
-    let changed = 0;
     for (const c of end.coaches) {
       const a = startByRow.get(c.row);
       assert.ok(a, `coach row ${c.row} exists in both`);
-      if (c.row === owner[0].entity.row) {
-        const { IsUserControlled: was, ...restA } = a.fields;
-        const { IsUserControlled: now, ...restB } = c.fields;
-        assert.deepEqual(restB, restA, 'the old head coach changed in no other field');
-        assert.deepEqual([was, now, c.controlled], [true, false, false]);
-        changed++;
-        continue;
-      }
       assert.deepEqual(c.fields, a.fields, `coach row ${c.row} is byte-identical`);
     }
-    assert.equal(changed, 1, 'exactly one coach row changed');
+    const flips = end.coaches.filter((c, i) => c.controlled !== start.coaches[i].controlled);
+    assert.deepEqual(flips.map(c => c.row), [], 'measured: no IsUserControlled flip is needed on this clone');
+    assert.deepEqual(end.teams.map(t => [t.uc, t.hc]), start.teams.map(t => [t.uc, t.hc]),
+      'no Team row link changed');
+
+    // All 32 users are still on 32 distinct teams, and save_wiring.mjs (league_setup.mjs verifySetup) is clean.
+    const liveUsers = end.users.filter(u => u.team);
+    assert.equal(liveUsers.length, 32, '32 users');
+    const userTeams = new Set(liveUsers.map(u => u.team.row));
+    assert.equal(userTeams.size, 32, 'on 32 teams');
+    const wired = JSON.parse(execFileSync(process.execPath, [join(repoRoot, 'tools/offseason_check/save_wiring.mjs'),
+      out], { encoding: 'utf8' }).trim().split('\n').at(-1));
+    assert.deepEqual(wired.problems, [], 'save_wiring.mjs reports no problems');
+    assert.equal(wired.users, 32);
+    // The known-bad output of the old branch is never produced again.
+    assert.notEqual(createHash('md5').update(readFileSync(out)).digest('hex'), '66ebcfb409e1e39e93c40669c4fd0110');
 
     // Re-running on the written save writes nothing: the second output is byte-identical to the first.
     const again = join(dir, 'CAREER-TUNE-REPOINT-AGAIN');
@@ -381,6 +401,31 @@ test('a real CAREER-TUNE clone is re-pointed, read back, and a second run is byt
     assert.deepEqual(Object.keys(second.userTeam.links).sort(), Object.keys(report.userTeam.links).sort(),
       'the no-op still names all four links');
     assert.equal(sha256(again), sha256(out), 'no-op re-run: byte-identical output');
+
+    // The write path's own wiring gate: a clone whose wiring is already broken is refused and its output removed,
+    // on the re-point path and on the no-op path alike (the known-bad BUF27 was a no-op re-point).
+    const broken = join(dir, 'CAREER-TUNE-BROKEN');
+    const spare = start.teams.find(t => t.index !== 2 && t.index !== fromTeam.index);
+    await (async () => {
+      copyFileSync(TUNE_SAVE, broken);
+      const f = await Franchise.create(broken, { autoParse: true, saveOnChange: false });
+      const team = await biggest(f, 'Team');
+      const row = team.records.find(r => !r.isEmpty && r.TeamIndex === spare.index);
+      row.UserCharacter = NO_REF;
+      const staged = join(dir, 'broken-staged');
+      await f.save(staged);
+      copyFileSync(staged, broken);
+    })();
+    const brokenOut = join(dir, 'CAREER-TUNE-BROKEN-OUT');
+    await assert.rejects(writeSave(broken, { userTeam: { team_index: 2 } }, brokenOut,
+      { confirmFranchiseClosed: true }), /user wiring failed, output removed:[\s\S]*UserCharacter and UserEntity differ/);
+    assert.equal(existsSync(brokenOut), false, 'a wiring failure removes the output');
+    const brokenNoOp = join(dir, 'CAREER-TUNE-BROKEN-NOOP');
+    const brokenOwnerTeam = start.users.find(u => u.admin === 'Owner').team;
+    const brokenTeamIndex = start.teams.find(t => t.row === brokenOwnerTeam.row).index;
+    await assert.rejects(writeSave(broken, { userTeam: { team_index: brokenTeamIndex } }, brokenNoOp,
+      { confirmFranchiseClosed: true }), /user wiring failed, output removed/);
+    assert.equal(existsSync(brokenNoOp), false, 'the no-op path refuses a save it would otherwise copy back');
 
     // Guards: the source name, and a target with no head coach (refused before any write).
     const misnamed = join(dir, 'CAREER-MUBASE-X');

@@ -42,8 +42,12 @@
 // The save writer's "userTeam" block lives here too (option (c), 2026-11-17): it re-points the franchise's user team
 // without moving a coach. The franchise's user is the single live FranchiseUser row whose AdminLevel is Owner — Team.
 // UserCharacter is no help on a Mu clone, where league_setup.mjs sets it on all 32 teams. planUserTeam resolves that
-// row, writes the four links league_setup.mjs sets on the target team and its head coach, clears the same four on the
-// old team, and verifies each one on the written file. See `planUserTeam` below.
+// row, writes the four links league_setup.mjs sets on the target team and its head coach, and verifies each one on the
+// written file. On a Mu clone the leaving team is left whole: league_setup.mjs gave every team its own user row and its
+// own links, so only the Owner marker moves (a second live user row per team is what a Mu save has, and clearing the
+// leaving row's Team/UserEntity leaves a registered user with no team — M-1947 HIGH-1). When the save has a single
+// user row and the target team none, that row moves and the old team's links are cleared instead. See `planUserTeam`
+// below.
 //
 // Spike C (2026-11-10, in game with JR): the created record is accepted and selectable with no crash, and a
 // created head coach shows on the staff screen. Portrait 0 with Portrait_Force_Silhouette = true renders no
@@ -1019,8 +1023,11 @@ export function staffSummary(plan) {
 // discriminates — measured on CAREER-TUNE-BUF26 (row 0, Panthers/Dave Canales, Owner; the 31 rows setup added are
 // AdminLevel None) and on CAREER-DEBUGWEEK10, whose Owner marker sits on CIN's own row. The mode moves the user to
 // another team without moving a coach: the target team's own live row (or the user's row itself when the target has
-// none) takes the Owner marker and the four links league_setup.mjs sets, the old team's four links are cleared, and
-// only the two head coaches' IsUserControlled can change. No other Coach field and no other record is touched.
+// none) takes the Owner marker and the four links league_setup.mjs sets. On a Mu clone the leaving team keeps its own
+// user row and its links — only that row's Owner marker becomes None — because league_setup.mjs gives every team a
+// live user (M-1947 HIGH-1: clearing it left `32 users on 31 of 32 teams` and a save Madden refused to load). When the
+// save has one user row and the target team none, that row moves and the old team's four links are cleared instead.
+// No Coach row moves either way, and no other record is touched.
 
 const REF_BITS = /^[01]{32}$/;
 const refEquals = (a, b) => { const x = decodeRef(a); const y = decodeRef(b); return (!x && !y) || sameRef(x, y); };
@@ -1035,7 +1042,7 @@ export async function planUserTeam(franchise, item) {
   const fuTable = await tables.byName('FranchiseUser');
   const plan = { coachTable: coachTable?.header.tableId ?? null, teamTable: teamTable?.header.tableId ?? null,
     franchiseUserTable: fuTable?.header.tableId ?? null, from: null, to: null, links: null, cleared: null,
-    changes: [], expected: [] };
+    leagueWide: false, changes: [], expected: [] };
   if (!coachTable || !teamTable) { errors.push('userTeam: no Coach/Team table'); return { plan, errors }; }
   if (!fuTable) { errors.push('userTeam: no FranchiseUser table'); return { plan, errors }; }
   if (!item || typeof item !== 'object' || Array.isArray(item)) {
@@ -1069,6 +1076,10 @@ export async function planUserTeam(franchise, item) {
 
   // The current user: exactly one Owner row, whose team and coach both resolve and agree with that team's seat.
   const live = fuTable.records.map((r, row) => ({ r, row })).filter(x => !x.r.isEmpty);
+  // The league-wide shape league_setup.mjs builds and verifySetup checks: one live user row per real team. The write
+  // path runs verifySetup only for this shape (a vanilla save's single user row is not "32 on 32", nor is a Mu-style
+  // save that was already broken); the block's own four-link read-back covers every case.
+  plan.leagueWide = teams.length === FREE_AGENT_TEAM && live.length === teams.length;
   const owners = live.filter(x => x.r.AdminLevel === 'Owner');
   if (owners.length !== 1) {
     errors.push(`userTeam: the current user is unresolvable: ${owners.length} FranchiseUser rows have AdminLevel Owner (expected 1)`);
@@ -1122,10 +1133,11 @@ export async function planUserTeam(franchise, item) {
     'FranchiseUser.Team': { table: TID, row: to.row },
     'Coach.IsUserControlled': true,
   };
-  plan.cleared = from.teamIndex === to.teamIndex ? null : {
-    'Team.UserCharacter': null, 'FranchiseUser.UserEntity': null, 'FranchiseUser.Team': null,
-    'Coach.IsUserControlled': false,
-  };
+  plan.cleared = from.teamIndex === to.teamIndex ? null : (toUser && !sameRow
+    // A Mu clone: the leaving row is one of 32 and keeps its team; only its Owner marker goes.
+    ? { 'FranchiseUser.AdminLevel': 'None' }
+    : { 'Team.UserCharacter': null, 'FranchiseUser.UserEntity': null, 'FranchiseUser.Team': null,
+      'Coach.IsUserControlled': false });
 
   const want = (label, tableId, row, record, key, value) =>
     plan.expected.push({ label, tableId, row, record, key, value });
@@ -1140,15 +1152,16 @@ export async function planUserTeam(franchise, item) {
   if (toUser && !sameRow) {
     want(`${plan.to.team} FranchiseUser.AdminLevel`, plan.franchiseUserTable, toUserRow, toRow, 'AdminLevel', 'Owner');
   }
-  // The old team's four links, cleared — but only when the user is really leaving that team, and only on the old
-  // team's own user row (a moved row is the target's row now, so clearing it would undo the move).
+  // The old team's links. On a Mu clone the team keeps its own user row and its own wiring: only the leaving row's
+  // Owner marker moves, because clearing Team/UserEntity there leaves a live, registered user with no team and Madden
+  // refuses the save at load (M-1947 HIGH-1, reproduced byte-identically as md5 66ebcfb4…). When the user's row is the
+  // one moving (the target team had none of its own) the old team has no other user row, so its links are cleared.
   if (from.teamIndex !== to.teamIndex) {
-    want(`${plan.from.team} Team.UserCharacter`, TID, from.row, from.record, 'UserCharacter', NO_REF);
-    want(`${plan.from.team} Coach.IsUserControlled`, CID, entity.row, oldCoach, 'IsUserControlled', false);
     if (toUser && !sameRow) {
-      want(`${plan.from.team} FranchiseUser.UserEntity`, plan.franchiseUserTable, user.row, user.r, 'UserEntity', NO_REF);
-      want(`${plan.from.team} FranchiseUser.Team`, plan.franchiseUserTable, user.row, user.r, 'Team', NO_REF);
       want(`${plan.from.team} FranchiseUser.AdminLevel`, plan.franchiseUserTable, user.row, user.r, 'AdminLevel', 'None');
+    } else {
+      want(`${plan.from.team} Team.UserCharacter`, TID, from.row, from.record, 'UserCharacter', NO_REF);
+      want(`${plan.from.team} Coach.IsUserControlled`, CID, entity.row, oldCoach, 'IsUserControlled', false);
     }
   }
 
