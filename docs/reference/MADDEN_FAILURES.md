@@ -212,11 +212,11 @@ EA updated Madden mid-session (`Madden27.exe` 19:36, `v-1.0.141.28472`, game bui
 
 **How the update arrived.** EA Desktop's log shows `GamesManagerProxy::initiateUpdateV3 …
 slug[madden-27-base-game]` at 23:59Z, 00:02Z and 00:25Z (just after a client restart and the
-re-sign-in), then `installedStatus=[Installed]` at 00:37Z. The log does not say whether that was an
-automatic update or a click. `machine.autoupdate=0` in `C:\ProgramData\EA Desktop\machine.ini` most
-likely refers to the client's own updates. **JR to check:** EA app → Madden 27 → manage/properties →
-turn off automatic updates. Even then, EA can require an update before an online launch, so the
-check below still runs.
+re-sign-in), then `installedStatus=[Installed]` at 00:37Z. **Automatic updates were already off**
+(JR, 2026-11-19), so this was EA requiring the update once the client came back online and signed in.
+It cannot be deferred: the alternative, EA's offline mode, is what leaves `EALaunchHelper.exe`'s
+splash over the game and breaks the pilot (`covered-window`, §3). So a game update can land at any
+online sign-in, and the check below is the only defence.
 
 **The check, before any long run (about 30 s, plus one apply):**
 
@@ -239,5 +239,11 @@ check below still runs.
 Seahawks Stadium Attachment, More Gameday Cutscenes, Mu_FranchiseOnly, Mu_Buf12; **added:**
 `Mu_FranchiseOnly_b3487906.fbmod` (on) and `Mu_Buf12_b3487906.fbmod` (present, **off**: it NREs at apply).
 That is 40 mods enabled, and it reached `FRANCHISE_LANDING` three times (BB, BB2, PROOF4).
-**`Mu Base` was not edited, but it enables the same broken mods and will fail on its next rebuild.**
-Fixing it is JR's call: the two third-party legacy mods need their authors' new builds.
+**`Mu Base` got the same delta on JR's word (2026-11-19, backup
+`manager_config.backup-20261119-045803-before-mu-base-update-fix.json`), without the face packs, which it
+never had.** Its enabled set (40) now equals `Mu Test`'s, so `mod_builder install`'s "Mu Test = Mu Base
++ one mod" stays valid. `ModData\Mu Base` is rebuilt on the next `Mu Base` launch, which needs the UAC prompt approved.
+**Still not updated:** `Mu Tune` (8 broken mods enabled; the `/tune supersim` pack), `Mu Bench` (5) and
+`Mu Base NoStadium` (5). JR is looking for new builds of the roster mod and FranchiseMod1.3. Building our
+own roster mod would be a `legacy-replace` of `common/franchise/frantkdata/0/franchise-franchise-binary.ftc`
+(2.76 MB vanilla, the roster/salary values inside it). That needs the `.ftc` format first: a `/propose` item.
