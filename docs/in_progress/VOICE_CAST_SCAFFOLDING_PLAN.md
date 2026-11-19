@@ -381,5 +381,5 @@ No path appears twice. No existing file is modified, so this plan collides with 
 | U3 registry | 1 | voice-cast/u3 | /tmp/opencode/vc-u3 | merged, 34 tests pass | 5b29f29c |
 | U4 design + stock | 2 | | | | |
 | U5 render | 2 | voice-cast/u5 | /tmp/opencode/vc-u5 | merged, 113 tests on main | see git |
-| U7 probe | 2 | | | | |
+| U7 probe | 2 | voice-cast/u7 | /tmp/opencode/vc-u7 | merged, 9 probe tests | see git |
 | U6 CLI | 3 | | | | |
