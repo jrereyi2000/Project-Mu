@@ -1030,6 +1030,7 @@ It exists because §1, §3.2, §3.3, §9.4 and §9.7.1 still read as open defect
 | §9.7.1 finding 1 | Inbox model calls never reach `llm_usage` | **FIXED `366ffebc`**: `_flush_usage` (`server/inbox_api.py:109`) is called in the `finally` of `start` (`:515`), `reply` (`:485`) and the draft route (`:448`); a logging failure is printed and never breaks the request |
 | §9.7.1 finding 2 | The GM's opening line falls back to its template past the 4.0 s budget | **JR raised the budget the same night: `dc961851`**, `INBOX_LLM_BUDGET_S = 10.0` (`engines/inbox/voice.py:45`). The measurement still stands as the reason; whether 10 s is enough is P8-16's walk, not this row's |
 | §9.4 item 1 (the swallow the comment described) | `maybe_start_team_wakeup` needs dict rows or the wakeup never starts | **Already fixed `187ed273` (2026-11-09), before this walk**: `row_factory=dict_row` in `server/press_api.py:134` and `newsroom/press_room.py:2166`; guarded by `tests/test_press_api.py::test_approve_runs_the_beat_wakeup_on_a_dict_cursor` |
+| §3.2, §9.4 item 1 — the false success behind the `de61ea1c` row above | Approve could still answer `effects_started: true` with **nothing applied**: the worker ran on its own connection while the request's transaction was still open, so `close_effects` read the previous `REVIEW` row and returned `{"status": "not_closed"}`, and `_presser_holds_wakeup` saw `REVIEW` and held the wakeup with no note. Reproduced on scratch Postgres: `CLOSED / effects_started:true / wakeup_started:false / effects_note:null`, dispatch count 0, `effects_applied:false` | **FIXED `989de91e`** (`builder-72`, audit-codex `older-podium.md` `de61ea1c`/`881b3384` PARTIAL, HIGH). `approve_press` commits the `REVIEW -> CLOSED` transition **before** it dispatches (`server/press_api.py`, the `conn.commit()` before `_start_close_and_wakeup`), so the worker and the wakeup's eligibility read `CLOSED`; `effects_started` is true only for `close_effects`'s `ok`/`already` (`EFFECTS_APPLIED_STATUSES`) and **any other status is `false` with the status in `effects_note`**; the bounded wait is unchanged. Guarded by `tests/test_press_api.py` (commit-before-dispatch, `not_closed`, `already`, a status-less return), `tests/test_press_room.py` (`not_closed` writes nothing) and the real-Postgres fixture `tests/test_press_approve_pg.py`. The `de61ea1c` row above made the flags truthful about *what ran*; this makes what ran see the committed row. The UI (`46380574`) is unchanged and still reads `effects_note` |
 
 **Evidence run for this section (offline, worktree `.local/share/opencode/worktree/404d9f/builder-24-presser`, `202b6adc` + `de61ea1c`):**
 `tests/test_press_api.py` **21 passed** at `de61ea1c` and **7 failed / 14 passed with the parent's
@@ -1045,3 +1046,22 @@ under the notice, `PressConferencePanel.tsx:511`, set from `res.effects_note` in
 flags and `approveNotice` are untouched; guards `tests/test_press_panel_note.py`, 3 of them red before the
 change), and `docs/CLOSE_OUT_CHECKLIST.md` rows P8-09/P8-10 (`:60`, `:61`, `:498`) no longer describe these
 findings as open. Nothing in this section is left open for a builder.
+
+**P8-09's approval false success, closed on real Postgres (2026-11-18, `builder-72`, `989de91e`).** The audit's
+reproduction is now a test. `tests/test_press_approve_pg.py` seeds the report's fixture — a completed game owned
+by a USER team and that team's presser in `REVIEW` — in a scratch database built from `db/init_db.sql`, then calls
+the real `POST .../approve` and the real `maybe_start_team_wakeup` eligibility, with only the final queue dispatch
+(`start_local_wakeup`) stubbed. Gated on `MU_PRESS_APPROVE_DSN`, so the offline suite skips it.
+
+| Case (scratch Postgres, `mu_scratch_builder_72_test`, dropped after) | Result |
+|---|---|
+| clean approval | `200`, status `CLOSED`, `effects_started true`, `wakeup_started true`, `effects_note null`, exactly **one** wakeup dispatch, DB `effects_applied true` |
+| `NEWSROOM_AUTO_LOCAL_WAKEUP=0` | `effects_started true`, `wakeup_started false`, `effects_note null`, **no** dispatch — the designed answer, not a failure |
+| a failing `close_effects` | `effects_started false` with `judgments blew up` in `effects_note`, wakeup still true, status `CLOSED` with `effects_applied false`; still in `_effects_pending_ids`; the retry answers `ok` (`judged 1`, `memories 1`), a second retry `already` (`0/0`), one PRESS memory, no longer pending |
+
+On the parent (`HEAD` before this fix, same fixture and same test) all three fail — the clean case answers
+`(True, False)` with `effects_applied false` and the failure case answers `effects_started true` — which is
+exactly the report's `CLOSED / effects_started:true / wakeup_started:false / effects_note:null`. The new unit
+guards behave the same: `test_press_api.py`'s commit-before-dispatch, `not_closed` and status-less cases are
+**3 failed / 22 passed** on the parent, and `tests/test_press_room.py`'s `not_closed` case passes there too
+(it pins the engine status the wrapper now reads).
