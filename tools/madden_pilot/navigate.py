@@ -791,8 +791,10 @@ class Pilot:
 
         * the outline's row is read first; unreadable is a stop with no key (`rail_selected`);
         * each press is followed by a look and a read, and the read must move **exactly one** row
-          in the pressed direction — a press that did nothing is retried (`tries`), and a read
-          that jumps two rows is a stop, never a corrected guess;
+          **in the pressed direction** — a press that did nothing is retried (`tries`), a read that
+          jumps two rows is a stop, and a read that moves the *other* way is a stop too, never a
+          corrected guess (audit-c1 N4: a wrong-direction move used to be accepted, and the walk
+          spent its whole budget pressing into it — 18 wasted Downs with no Space);
         * the walk stops only when the outline is read on `label`'s own row, so `confirm_on`'s
           read-back afterwards is the second proof, not the first.
         """
@@ -808,6 +810,7 @@ class Pilot:
         budget = int(limit or (2 * len(rows) + 2))
         while cur[0] != target:
             key = fwd if target > cur[0] else back
+            wanted = 1 if key == fwd else -1
             step = None
             for _ in range(int(tries) + 1):
                 self.press(key)
@@ -816,10 +819,15 @@ class Pilot:
                     self.stop(f"walking the rail to {label} left {screen} for {self.screen}",
                               Stuck)
                 moved = self._rail_band_now(screen, key)
-                if abs(moved[0] - cur[0]) == 1:
+                delta = moved[0] - cur[0]
+                if delta == wanted:
                     step = moved
                     break
-                if abs(moved[0] - cur[0]) > 1:
+                if delta == -wanted:
+                    self.stop(f"one {key} press moved the rail the wrong way, from {cur[1]!r} "
+                              f"to {moved[1]!r} on {screen}; not walking on from a backwards "
+                              f"move", Stuck)
+                if delta:
                     self.stop(f"one {key} press moved the rail from {cur[1]!r} to {moved[1]!r}; "
                               f"not guessing which row it landed on", Stuck)
             if step is None:
@@ -1055,8 +1063,17 @@ class Pilot:
             if (cur is None or not same_option(cur, label)) and spec.get("rail"):
                 # The rail's own outline, on its measured row grid: the same read the walk used,
                 # made again before Space so a frame that changed under the walk cannot be pressed.
+                # **The border read keeps the authority** (audit-c1 N3): the rail is only a
+                # fallback for a row the label reader cannot name (three of PLAYER_CARD's eight
+                # cards wrap their label onto two OCR lines), so it can never override a border
+                # that read a *different* row — RELEASE against a rail on EDIT PLAYER is two reads
+                # of the same selection disagreeing, and that is a stop with no key.
                 row = self.rail_selected()
                 if row is not None and same_option(row[1], label):
+                    if cur is not None and not same_option(cur, label):
+                        self.stop(f"the border on {screen} reads {cur!r} but its rail reads "
+                                  f"{row[1]!r}: two reads of the same selection disagree, so "
+                                  f"{label!r} is not confirmed", Stuck)
                     cur = label
             if cur is None or not same_option(cur, label):
                 self.stop(f"highlight on {screen} is {cur!r}, not {label!r}; not confirming", Stuck)

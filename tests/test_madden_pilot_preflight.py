@@ -55,11 +55,13 @@ EA_GONE = {"process": False, "window": "", "critical_offline": None, "log": None
 EA_STUCK = {"process": True, "window": "", "critical_offline": True, "log": "EADesktop.log"}
 EA_WINDOWLESS_OK = {"process": True, "window": "", "critical_offline": False, "log": "EADesktop.log"}
 EA_UNKNOWN = {"process": None, "window": None, "critical_offline": None, "log": None}
-EA_SESSION_OK = {"signed_in": True, "reason": None, "evidence": "…has-auth:[true]…",
-                 "file": "EADesktop.log", "source": "log"}
-EA_SESSION_DEAD = {"signed_in": False, "reason": "refresh_token is invalid (100105)",
-                   "evidence": "…refresh_token is invalid…", "file": "EADesktop.log",
-                   "source": "log"}
+EA_SESSION_OK = {"signed_in": True, "reason": None, "state": "tempoffline",
+                 "evidence": "…state changed: authenticated -> tempOffline", "file": "EADesktop.log",
+                 "source": "log"}
+EA_SESSION_DEAD = {"signed_in": False, "reason": "EA Desktop's state is awaitingauthentication "
+                                                 "and its refresh token failed (100105) after it",
+                   "state": "awaitingauthentication", "evidence": '…"code":100105…',
+                   "file": "EADesktop.log", "source": "log"}
 HELPER_GONE = {"running": False, "madden": False}
 
 
@@ -148,7 +150,8 @@ def test_a_dead_ea_session_is_refused_in_seconds_with_the_fix(tmp_path):
     summary = run_checks(pilot, tmp_path, session=EA_SESSION_DEAD)
     assert summary["ok"] is False
     assert "EA Desktop is not signed in" in summary["refusal"]
-    assert "refresh_token is invalid (100105)" in summary["refusal"]
+    assert "awaitingauthentication" in summary["refusal"]
+    assert "(100105)" in summary["refusal"]
     assert "open EA Desktop and sign in again (password/2FA)" in summary["refusal"]
     entry = {c["check"]: c for c in summary["checks"]}["ea-session"]
     assert entry["answer"] == "refused" and entry["signed_in"] is False
@@ -401,16 +404,36 @@ def test_ea_critical_offline_says_nothing_without_a_field(monkeypatch, tmp_path)
 
 
 # ------------------------------------------- the EA session and the leftover release helper (M-2011)
-# The real lines off JR's box, 2026-11-18: EA's client log says the hand-off was refused and why.
-EA_LOG_DEAD_TOKEN = (
-    "DesktopFSM[awaitingAuthentication] Received external action, type:[GameLaunch] "
-    "has-auth:[false]\n"
-    'Access Token response failed with statusCode [400] {"error":"invalid_request",'
-    '"error_description":"refresh_token is invalid","code":100105}\n'
-)
+# The real lines off JR's box, 2026-11-18 — copied from
+# `data/audit_reports/audit-c1/w8-preflight-b71-4739eadd/real_log_excerpt.txt`. **Every** launch
+# writes `has-auth:[false]`, signed in or not, and `has-auth:[true]` appears nowhere in the real
+# logs: that is audit-c1 F1 on `4739eadd` (M-2051/M-2064), so the FSM state and the token failure
+# after it are the whole signal.
+EA_LAUNCH_LINE = ("\tReceived external action, type:[GameLaunch], slug:[], platform:[EA], "
+                  "has-auth:[false]")
+EA_SUCCESS_LINE = ("\tSuccessful launch. IDs: offerKey.offerId=[Origin.OFR.50.0006150], offerId=[], "
+                   "contentIds=[16425895], slug=[madden-27-base-game]")
+EA_TOKEN_FAILED = ('\tAccess Token response failed with statusCode [400] {"error":"invalid_request",'
+                   '"error_description":"refresh_token is invalid","code":100105}')
+EA_STATE_AUTHENTICATED = ("\tDesktopFSM[awaitingAuthentication]: state changed: "
+                          "awaitingAuthentication -> authenticated")
+EA_STATE_TEMP_OFFLINE = "\tDesktopFSM[authenticated]: state changed: authenticated -> tempOffline"
+EA_STATE_WAITING = ("\tDesktopFSM[mainAppReady]: state changed: "
+                    "mainAppReady -> awaitingAuthentication")
+# A healthy signed-in slice: signed in, then the launch that used to be refused, then a success.
+# Its last state is `tempOffline`, which launched fine twice on 2026-11-18 (00:08 and 00:20Z).
 EA_LOG_SIGNED_IN = (
-    'DesktopFSM[signedIn] Received external action, type:[GameLaunch] has-auth:[true]\n'
-    '{"offline":false,"criticalOffline":false}\n'
+    "[2026-11-18T23:58:42.825Z]" + EA_STATE_AUTHENTICATED + "\n"
+    "[2026-11-19T00:03:39.460Z]" + EA_STATE_TEMP_OFFLINE + "\n"
+    "[2026-11-19T00:03:49.831Z]" + EA_LAUNCH_LINE + "\n"
+    "[2026-11-19T00:03:49.857Z]" + EA_SUCCESS_LINE + "\n"
+)
+# The dead token, in the order EA writes it: the client lands on awaitingAuthentication, a launch
+# is refused, then the refresh fails with 100105.
+EA_LOG_DEAD_TOKEN = (
+    "[2026-11-18T23:34:17.531Z]" + EA_STATE_WAITING + "\n"
+    "[2026-11-18T23:37:28.084Z]" + EA_LAUNCH_LINE + "\n"
+    "[2026-11-18T23:37:28.301Z]" + EA_TOKEN_FAILED + "\n"
 )
 
 
@@ -425,34 +448,76 @@ def session_dir(tmp_path, text, name="EADesktop.log", age_s=0):
 
 
 def test_a_dead_refresh_token_in_the_clients_log_is_read_as_a_dead_session(monkeypatch, tmp_path):
+    """The ordered failure: FSM `awaitingAuthentication`, then a `"code":100105` after it."""
     monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
     reading = jobs.ea_session_state(session_dir(tmp_path, EA_LOG_DEAD_TOKEN))
     assert reading["signed_in"] is False
-    assert reading["reason"] == "refresh_token is invalid (100105)"
-    assert "refresh_token is invalid" in reading["evidence"]
+    assert reading["state"] == "awaitingauthentication"
+    assert "100105" in reading["evidence"] and "100105" in reading["reason"]
     assert reading["file"].endswith("EADesktop.log") and reading["source"] == "log"
 
 
-def test_has_auth_false_on_a_game_launch_is_a_dead_session_on_its_own(monkeypatch, tmp_path):
-    # The measured hand-off line, with no token error in the same tail: EA is on its sign-in screen.
+def test_the_stale_has_auth_false_case_passes(monkeypatch, tmp_path):
+    """audit-c1 F1's false refusal, verbatim: a signed-in client's own `has-auth:[false]` launch.
+
+    Red on the parent (`4739eadd`): `has-auth:[false]` on a `GameLaunch` was a refusal on its own,
+    so this log — JR's real one, signed in, `Successful launch` 30 ms later — refused every second
+    launch of an evening and forced `--no-prefight`.
+    """
     monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
-    logs = session_dir(tmp_path, 'Received external action, type:[GameLaunch] has-auth:[false]\n')
-    reading = jobs.ea_session_state(logs)
-    assert reading["signed_in"] is False
-    assert reading["reason"] == "has-auth:[false] on a GameLaunch"
+    reading = jobs.ea_session_state(session_dir(tmp_path, EA_LOG_SIGNED_IN))
+    assert reading["signed_in"] is True and reading["reason"] is None
+    assert reading["state"] == "tempoffline"
 
 
 def test_a_signed_in_client_passes_the_session_row(monkeypatch, tmp_path):
     monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
-    reading = jobs.ea_session_state(session_dir(tmp_path, EA_LOG_SIGNED_IN))
+    logs = session_dir(tmp_path, "[2026-11-18T23:58:42.825Z]" + EA_STATE_AUTHENTICATED + "\n")
+    reading = jobs.ea_session_state(logs)
     assert reading["signed_in"] is True and reading["reason"] is None
+    assert reading["state"] == "authenticated"
 
 
-def test_the_last_session_reading_wins(monkeypatch, tmp_path):
-    # A client that signed in again writes `true` after the failure: that is not a refusal.
+def test_a_sign_in_after_the_failure_clears_it(monkeypatch, tmp_path):
+    """The dead token, then `-> authenticated` (19:24:55 EST on 2026-11-18): not a refusal."""
     monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
-    logs = session_dir(tmp_path, EA_LOG_DEAD_TOKEN + EA_LOG_SIGNED_IN)
+    logs = session_dir(tmp_path, EA_LOG_DEAD_TOKEN
+                       + "[2026-11-18T23:58:42.825Z]" + EA_STATE_AUTHENTICATED + "\n")
     assert jobs.ea_session_state(logs)["signed_in"] is True
+
+
+def test_a_token_failure_before_the_last_state_is_not_a_refusal(monkeypatch, tmp_path):
+    """Order decides: a `100105` that came **before** the client landed on awaitingAuthentication
+    says nothing about the state it is in now, and nothing is refused on it."""
+    monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
+    logs = session_dir(tmp_path, EA_TOKEN_FAILED + "\n[2026-11-18T23:34:17.531Z]"
+                       + EA_STATE_WAITING + "\n[2026-11-18T23:37:28.084Z]"
+                       + EA_LAUNCH_LINE + "\n")
+    reading = jobs.ea_session_state(logs)
+    assert reading["signed_in"] is None, reading
+    assert "awaitingauthentication" in reading["reason"]
+
+
+def test_a_launch_only_log_says_nothing_and_is_never_a_refusal(monkeypatch, tmp_path):
+    """No FSM state line anywhere — the old rule's whole evidence — is `unknown`, not a refusal."""
+    monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
+    logs = session_dir(tmp_path, "[2026-11-18T23:37:28.084Z]" + EA_LAUNCH_LINE + "\n")
+    assert jobs.ea_session_state(logs) is None
+
+
+def test_the_real_excerpt_passes(monkeypatch, tmp_path):
+    """The acceptance's own fixture: JR's 26-line excerpt, in full, is not refused."""
+    monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
+    excerpt = Path(__file__).resolve().parents[1] / "data" / "audit_reports" / "audit-c1" \
+        / "w8-preflight-b71-4739eadd" / "real_log_excerpt.txt"
+    if not excerpt.is_file():                       # git-ignored reports are not in every checkout
+        pytest.skip("the audit report's real-log excerpt is not in this checkout")
+    text = "\n".join(line.split("\t", 1)[1] if "\t" in line else line
+                     for line in excerpt.read_text().splitlines())
+    assert "7304:" not in text
+    reading = jobs.ea_session_state(session_dir(tmp_path, text))
+    assert reading["signed_in"] is True, reading
+    assert reading["state"] == "authenticated"
 
 
 def test_a_missing_log_is_unchecked_never_a_refusal(monkeypatch, tmp_path):
@@ -472,12 +537,6 @@ def test_a_stale_session_log_says_nothing(monkeypatch, tmp_path):
     assert jobs.ea_session_state(logs) is None
 
 
-def test_a_has_auth_line_that_is_not_a_launch_is_not_the_signal(monkeypatch, tmp_path):
-    monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
-    logs = session_dir(tmp_path, "DesktopFSM[refresh] has-auth:[false] before any launch\n")
-    assert jobs.ea_session_state(logs) is None
-
-
 def test_the_session_reading_refuses_the_launch_and_rides_result_json(tmp_path, notices, monkeypatch):
     """The whole chain: the fake log's own reading refuses `launch` and lands in `result.json`."""
     monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
@@ -492,7 +551,8 @@ def test_the_session_reading_refuses_the_launch_and_rides_result_json(tmp_path, 
     assert "open EA Desktop and sign in again (password/2FA)" in out["why"]
     saved = result_json(tmp_path)
     row = {c["check"]: c for c in saved["preflight"]["checks"]}["ea-session"]
-    assert row["answer"] == "refused" and row["reason"] == "refresh_token is invalid (100105)"
+    assert row["answer"] == "refused" and row["state"] == "awaitingauthentication"
+    assert "100105" in row["evidence"]
 
 
 def test_ea_helper_state_reads_the_helper_and_the_game_together(monkeypatch):

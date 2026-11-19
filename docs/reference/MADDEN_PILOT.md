@@ -473,7 +473,9 @@ failed. The evidence that settles it comes from EA's logs *after* the failure, w
 `launch_diagnosis` collects; a pre-run probe would either pass a client that drops the launch or
 block a client that works. **The states it can be read before the run are the ones EA writes down**,
 and each is JR's own measurement: offline mode (§5.7's `ea-offline-mode`), a dead session
-(`ea-session`: `refresh_token is invalid`/100105 or `has-auth:[false]` on a `GameLaunch`, M-2011),
+(`ea-session`: the client's own FSM left on `awaitingAuthentication` **and** a `"code":100105`
+token failure after it — `has-auth:[false]` is **not** the signal, because every launch writes
+it, signed in or not; M-2011, corrected by audit-c1 on `4739eadd`, M-2051/M-2064),
 and the leftover `EALaunchHelper.exe` a failed hand-off leaves behind (`ea-helper`, same message).
 None of them is a guess at launchability — each is a state the client itself records — and all
 three pass with a note when nothing readable says anything.
@@ -616,7 +618,7 @@ run fails:
 |---|---|---|
 | `game` | `Madden27.exe` (`tasklist`) | a drive job (`sim-season`, `advance`) is asked to press keys with no game running — it drives the game already on screen |
 | `ea-client` | `EADesktop.exe` in the process list, its own visible window (`win.call(["windows"])`, title + not minimised) and the `criticalOffline` field in the newest of `EALaunchHelper.log` / `EALauncher.log` / `EADesktop.log` | the client is **not running** (the manager hands the launch to EA, so no window can come), or it is running **with no window *and* `criticalOffline: true`** — the measured stuck state of 2026-11-16 |
-| `ea-session` | EA Desktop's own **signed-in** evidence: the newest `EADesktop*.log` / `IGO_EADesktop_<pid>.log` written in the last 30 min, scanned newest first, the **last** marker in the tail winning — `refresh_token is invalid` (with `"code":100105`), `has-auth:[false]` on a `GameLaunch`, or `has-auth:[true]` for a client that answers. The failing line, its reason and the file ride on the row | the client's **session is dead**: `refresh_token is invalid` or `has-auth:[false]` on a `GameLaunch`, so EA sits on "Sign in to your EA Account" and refuses the hand-off — *open EA Desktop and sign in again (password/2FA), then launch again*. This is the state that passes `ea-client` and `ea-offline-mode` and still spent three 120 s launches on 2026-11-18 (M-2011). **No readable evidence is `unknown` and passes** — a missing, stale or marker-free log is never a refusal |
+| `ea-session` | EA Desktop's own **FSM state**: the newest `EADesktop*.log` written in the last 30 min, scanned newest first, the **last** `DesktopFSM[...]: state changed: X -> Y` over the whole file (a 400-line tail misses them). `has-auth:` is never read — every launch logs `has-auth:[false]`, signed in or not, and `has-auth:[true]` appears nowhere in JR's real logs (audit-c1 F1 on `4739eadd`, M-2051/M-2064). The state, the failing line and the file ride on the row | the state is `awaitingAuthentication` **and** a `"code":100105` line follows it — the client is on "Sign in to your EA Account" with a dead refresh token and refuses the hand-off — *open EA Desktop and sign in again (password/2FA), then launch again*. This is the state that passes `ea-client` and `ea-offline-mode` and still spent three 120 s launches on 2026-11-18 (M-2011). `authenticated` and `tempOffline` pass, and **no readable evidence is `unknown` and passes** — a missing, stale or state-free log is never a refusal |
 | `ea-offline-mode` | EA Desktop's own **`"offline": true\|false`** field, last reading in the newest client log (`EADesktop*.log`, `IGO_EADesktop_<pid>.log`, only a log written in the last 30 min), else only the documented **`offlineMode`/`isOffline`** keys in its config under `AppData\Local\Electronic Arts\EA Desktop\` (a bare `offline` key is not this setting). The config is read **whether or not the `Logs` folder exists** — the expected `Logs` path is what names the Windows user, and dropping it lost real readings — and the answer's `file` names the file it came from (audit-codex P3) | the client is in **offline mode**: `turn EA Desktop's offline mode off (client online) and launch again`. With it on, `EALaunchHelper` opens its shared RTP splash and never gets the launch-complete event, so the splash covers Madden for the whole run (JR, 2026-11-18, §5.8). **No readable evidence is `unknown` and passes** — never a false refusal |
 | `ea-helper` | `EALaunchHelper.exe` and `Madden27.exe` in the process list (`tasklist`) | a **leftover launch helper**: `EALaunchHelper.exe` is running while Madden is not, which means the previous launch's hand-off never completed (the helper waits its own 60 s watchdog for a launch-complete event that never comes). Refused with `kill --name EALaunchHelper.exe` and launch again; `mod-manager` looks for MMC only, so before this row two helpers piled up unseen over three launches (M-2011). A helper **beside a running Madden** is a launch in progress: recorded as `warn`, not refused |
 | `mod-manager` | `MMCModManager.exe` (`tasklist`) | one is already open: `start` only focuses it, so the pack is never applied and two managers race `ModData` |
@@ -666,17 +668,20 @@ losing it used to hide a real `offlineMode: true` (the same finding).
 
 **Why the EA session does refuse, and why it can never refuse a healthy client.** The client on
 2026-11-18 passed `ea-client` (running, a main window) and `ea-offline-mode` (`"offline": false`) and
-could not launch a single game: its refresh token was dead, so EA answered every `GameLaunch` with
-`has-auth:[false]` and sat on "Sign in to your EA Account", while `EALaunchHelper.exe` waited out its
-60 s watchdog and left no window (M-2011). Three launches, 120 s each, learned that. Four boundaries
-keep the row from crying wolf: **last reading wins**, so a client signed in again passes;
-**only a log written in the last 30 minutes counts**, and the dead-token client retries every 30
-minutes, so its own stuck log is fresh while it is stuck and a log from a finished session is not
-evidence; **`has-auth:[false]` only counts beside `GameLaunch`**, because the failure is a hand-off
-and not a generic FSM state; and **no readable evidence is `unknown`** — a missing, unreadable,
-stale or marker-free log passes with the note that it could not be checked. Two of the markers are
-the client's own words (`refresh_token is invalid`, `"code":100105`), so nothing here is a guess at
-EA's format.
+could not launch a single game: its refresh token was dead, so its FSM sat on
+`awaitingAuthentication` and its token refresh failed with `"code":100105`, while
+`EALaunchHelper.exe` waited out its 60 s watchdog and left no window (M-2011). Three launches,
+120 s each, learned that. Four boundaries keep the row from crying wolf, and the first is the one
+the row got wrong at first (`4739eadd`, audit-c1 F1, M-2051/M-2064): **`has-auth:` is not a
+signal at all** — every external launch writes `has-auth:[false]`, signed in or not, and a
+signed-in client's `Successful launch` follows 30 ms later, so any test on it refuses healthy
+second launches and re-breaks itself on the next run; **only the state plus a later
+`"code":100105` refuses**, so a client that signed in again (`-> authenticated`) passes and a
+state line with no token failure behind it says nothing; **only a log written in the last 30
+minutes counts**, and the dead-token client retries every 30 minutes, so its own stuck log is
+fresh while it is stuck and a log from a finished session is not evidence; and **no readable
+evidence is `unknown`** — a missing, unreadable, stale or state-free log passes with the note
+that it could not be checked.
 
 **Why the leftover helper does refuse.** A helper still running with **no Madden** is the measured
 aftermath of a hand-off that never completed (M-2011: two of them, in three launches), and no

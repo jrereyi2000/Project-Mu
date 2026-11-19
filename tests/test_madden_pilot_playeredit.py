@@ -874,3 +874,53 @@ def test_walking_a_menu_stops_on_the_row_it_reaches(tmp_path):
     pilot.look()
     pilot.walk_to("ADJUST LINEUP", limit=3)      # already selected on this frame
     assert driver.keys == []
+
+
+# ------------------------- the rail against a contradicting read and a backwards move (audit-c1)
+def test_a_backwards_rail_move_is_a_stop_not_a_walk(tmp_path):
+    """audit-c1 N4 on `03ce1778`: a Down that moved the rail **up** was accepted as a step.
+
+    The saved frames are the card's own row 3 (0162) and row 2 (0161): one Down from row 3 lands
+    on row 2, one row the wrong way. The old walk checked the *size* of the move, not its sign, so
+    it kept pressing and burned its whole budget (18 Downs, no Space). Red on the parent.
+    """
+    pilot, driver = _pilot(tmp_path, [fixture_frame("player_card_rail_row3_0162"),
+                                      fixture_frame("player_card_rail_row2_0161")])
+    pilot.look()
+    assert pilot.rail_selected() == (2, "STATS & CONTRACTS")
+    with pytest.raises(Stuck) as stop:
+        pilot.rail_walk("EDIT PLAYER")
+    assert "wrong way" in str(stop.value), str(stop.value)
+    assert driver.presses == ["down"], driver.keys
+    assert "space" not in driver.presses
+
+
+def test_a_border_read_the_rail_contradicts_stops_before_space(tmp_path):
+    """audit-c1 N3 on `03ce1778`: the rail used to override a *contradicting* border read.
+
+    case 2 of the auditor's `rail_probe.py`: the label reader says `RELEASE` on 0167 while the rail
+    reads `EDIT PLAYER`, and the old fallback took the rail's word and pressed Space. Two reads of
+    the same selection disagreeing is a stop with no key. Red on the parent (Space went in).
+    """
+    pilot, driver = _pilot(tmp_path, fixture_frame("player_card_rail_row8_0167"),
+                           highlight_reader=lambda frame, labels, spec: "RELEASE")
+    pilot.look()
+    assert pilot.rail_selected() == (7, "EDIT PLAYER")
+    with pytest.raises(Stuck) as stop:
+        pilot.confirm_on("PLAYER_CARD", "EDIT PLAYER")
+    assert "RELEASE" in str(stop.value) and "EDIT PLAYER" in str(stop.value), str(stop.value)
+    assert driver.keys == [], driver.keys
+
+
+def test_the_rail_still_names_a_row_its_label_reader_cannot(tmp_path):
+    """The fallback is not removed, only demoted: with the border read unreadable (0161/0163/0164,
+    whose labels wrap onto two OCR lines) the outline is the only read there is, so `confirm_on`
+    still takes it and presses — the demotion only stops it from overruling a read that *did*
+    name a different row.
+    """
+    pilot, driver = _pilot(tmp_path, fixture_frame("player_card_rail_row8_0167"),
+                           highlight_reader=lambda frame, labels, spec: None)
+    pilot.look()
+    assert pilot.rail_selected() == (7, "EDIT PLAYER")
+    pilot.confirm_on("PLAYER_CARD", "EDIT PLAYER")
+    assert driver.presses == ["space"], driver.keys

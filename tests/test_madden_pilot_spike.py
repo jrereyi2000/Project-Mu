@@ -947,3 +947,44 @@ def test_confirm_on_unknown_menu_taps_not_holds_with_a_real_pilot(tmp_path, monk
     assert result["ok"] is True
     assert drv.keys and drv.keys[-1][0] == "space"      # Space activates the confirmed row
     assert drv.keys[-1][1] == "0.08"                    # a tap, never the in-game 0.4 s hold
+
+
+def test_spike_end_presses_nothing_when_it_finds_the_pregame_card(tmp_path):
+    """audit-c1 N1 (`03ce1778`): `spike-end`'s default exit is `jobs._leave_to_main_menu` for a
+    franchise it cannot name, and that path pressed up to three blind Backs on the pregame card —
+    the press M-1801 measured simming a week in memory.
+
+    The card's `back` is on its `forbidden_keys` now, so the real `Pilot` refuses before any key:
+    the guard reports the stop and the driver records nothing. Red on the parent: three Backs.
+    """
+    from tools.madden_pilot.navigate import Pilot
+
+    class _Inert:
+        """One saved look (the card, by its own `OVR` anchor), every key recorded."""
+
+        def __init__(self):
+            self.keys, self.looks = [], 0
+
+        def call(self, cmd):
+            if cmd[0] == "look":
+                self.looks += 1
+                return {"ok": True, "words": [{"text": "OVR", "line": 0}], "lines": ["OVR"],
+                        "size": [1800, 1012], "png": None}
+            if cmd[0] == "key":
+                self.keys.append(cmd[cmd.index("--name") + 1])
+                return {"ok": True}
+            return {"ok": False, "error": f"unknown command {cmd[0]}"}
+
+    brief = brief_of(tmp_path)
+    run_dir = tree_for_report(tmp_path)
+    report = write_report(tmp_path, good_report(brief))
+    driver = _Inert()
+    pilot = Pilot(CATALOG, tmp_path / "run", driver=driver, sleep=lambda s: None,
+                  clock=lambda: 0.0, loaded_state_path=None)
+    guard = spike.SpikeGuard(brief, pilot, tmp_path / "root" / "state.json",
+                            clock=lambda: 1000.0)
+    assert pilot.look()[1] == "GAME_PREGAME_PRIMETIME"
+    result = spike.end(brief, guard, report, run_dir)
+    assert result["ok"] is False, result
+    assert "forbidden" in result.get("stopped", "").lower(), result
+    assert driver.keys == [], driver.keys

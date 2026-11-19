@@ -132,7 +132,9 @@ pgrep -af "pipeline.watch_save" || echo "no writer running"
    "Sign in to your EA Account" — if it is, sign in again with password/2FA) and offline mode is **off** (§3),
    no leftover `MMCModManager.exe` or `EALaunchHelper.exe`, and the saves folder is the one
    `MADDEN_SAVES_DIR` names. The pilot's preflight refuses most of this in seconds: its `ea-session` row reads
-   EA's own client log (`refresh_token is invalid`/100105 or `has-auth:[false]` on a `GameLaunch`) and stops with
+   EA's own client FSM (`DesktopFSM[...]: state changed: … -> awaitingAuthentication` **followed by** a
+   `"code":100105` token failure; `has-auth:[false]` is on every launch, signed in or not, so it is not a signal —
+   audit-c1 M-2051/M-2064) and stops with
    *open EA Desktop and sign in again (password/2FA)*, its `ea-offline-mode` row reads EA's own
    `"offline"` telemetry field, else only the documented `offlineMode`/`isOffline` keys in EA's config (read even
    when EA's `Logs` folder is absent, and the row's `file` names the file it read), and stops with *turn EA
@@ -173,14 +175,16 @@ python3 -m tools.madden_pilot clone-save --from "$SRC_SAVE" --to CAREER-TUNE-P2-
 #    It stops ON the readiness card and presses nothing that starts a game.
 python3 -m tools.madden_pilot boot-game --save CAREER-TUNE-P2-ACC --to pregame
 
-# 3. back out of that card to CURRENT FRANCHISES (Back > YES)
+# 3. the way off that card (see the caveat below: it is JR's call, and `quit` will not invent one)
 #    NEVER run `advance` while the card is up. The card's own next action is READY, and READY
 #    starts a live football game: `step_advance.suggest_next_step` hands a stepped run
 #    {action: confirm, target: READY} on GAME_PREGAME_READY, so it would press READY and kick off.
-#    `quit` takes the catalogued way out of the card (READY -> pivot -> GAMEDAY -> QUIT_CONFIRM ->
-#    FRANCHISE_LIST) and presses nothing that kicks off. `--franchise` is the loaded franchise's
-#    tile name: CURRENT FRANCHISES drops the save's `CAREER-` prefix, so `CAREER-TUNE-P2-ACC` is
-#    the tile `TUNE-P2-ACC`.
+#    No exit is catalogued from the card (`Pilot.plan` has none and `goto` stops with zero keys),
+#    so `quit` below stops where it stands with "no route" instead of pressing: the pilot used to
+#    take READY -> pivot -> GAMEDAY -> QUIT_CONFIRM -> FRANCHISE_LIST, and that route stopped being
+#    safe when 2026-11-16's Back on the card simmed a week in memory (M-1801). `--franchise` is the
+#    loaded franchise's tile name: CURRENT FRANCHISES drops the save's `CAREER-` prefix, so
+#    `CAREER-TUNE-P2-ACC` is the tile `TUNE-P2-ACC`.
 python3 -m tools.madden_pilot quit --franchise TUNE-P2-ACC
 
 # 4. one week, exactly one stop: loads the tile again from the franchise list it is sitting on,
@@ -200,7 +204,7 @@ Pass marks, read from the run dirs under `data/pilot_runs/`:
 | step | what must be true |
 |---|---|
 | `boot-game` | `status: ok`, `handback: false`, `football_key: none`; `screen_checks` cold-boot, load, game-week, gameday and pregame all read, with the last one's `screen` `GAME_PREGAME_READY` (or its `note` saying the readiness screen was already past and nothing further was pressed); the hub week equals the save's week |
-| `quit` | `status: ok`, `screen: FRANCHISE_LIST`, `quit: true`. `franchise_verified` is evidence, not a pass mark: a fresh `quit` CLI has loaded no tile in its own process, so it reports `franchise_verified: false` (no safety stop — nothing disagreed, it simply had no read) and that is expected. Identity comes from the **boot receipt**: `boot-game`'s own `franchise_verified: true` and the hub week it recorded, taken when the pilot confirmed the tile it loaded; `quit` in the same process (a `--resume`, or a job that just loaded the tile) reports `true` and must be read that way. A fresh `quit` that reports `true` is fine too. **Madden is still running** — the pilot never closes it to the desktop (EXIT MADDEN's `YES - EXIT TO DESKTOP` is never chosen). The evidence is the same window/process read the pilot uses, and it must show the game: `tasklist /FO CSV /NH` (the preflight's own read) still lists `Madden27.exe`, and the pilot's window list (`python3 -c "from tools.madden_pilot import win; print(win.call(['windows']))"`) still shows the `Madden NFL 27` window on the franchise list. A missing window is a finding, not a pass |
+| `quit` | `status: ok`, `screen: FRANCHISE_LIST`, `quit: true`. `franchise_verified` is evidence, not a pass mark, and the measured fresh value is **`true`**: a fresh `quit --franchise TUNE-P2-*` CLI reads the persisted tile record (`.loaded_franchise.json`, written by the `boot-game` that confirmed the tile and pinned to the same running Madden process — `navigate.py:440-444`, `:950-954`), so it reports `franchise_verified: true` whenever that record names the tile (audit-c1 M-2058 N1 corrected this row's earlier `false` expectation, which codex's repro produced with a fake pilot). `false` is the honest answer only when the record names nothing — a first run after Madden restarted, or a `quit` against a tile nobody confirmed; that is recorded, not a finding and never a safety stop. Identity comes from the **boot receipt**: `boot-game`'s `screen_checks` entry `{"check": "franchise", …, "verified": true}` beside the `game-week` check, which it records when it confirmed the tile it loaded (`boot-game` has no `franchise_verified` field of its own; a `missing` list on that entry names any unread source — `tile`, `hub_header`, `save_header`). **Madden is still running** — the pilot never closes it to the desktop (EXIT MADDEN's `YES - EXIT TO DESKTOP` is never chosen). The evidence is the same window/process read the pilot uses, and it must show the game: `tasklist /FO CSV /NH` (the preflight's own read) still lists `Madden27.exe`, and the pilot's window list (`python3 -c "from tools.madden_pilot import win; print(win.call(['windows']))"`) still shows the `Madden NFL 27` window on the franchise list. A missing window is a finding, not a pass |
 | `advance` | `status: ok`, `from_screen` a hub and `to_screen` `FRANCHISE_LIST` with `quit: true`; the hub header moved one stop; `CAREER-TUNE-P2-ACC-AUTOSAVE` was written and copied over the save |
 | pack | `applied_verified: true` when the run started the game; on `--direct-exe` also `launch_route: "direct-exe"` with `direct_state.applied: true` and `direct_state.active` naming the pack `datapath.old` gave — the route refuses before a key otherwise (§5.4 of `MADDEN_PILOT.md`) |
 | box | the run dir carries the box's own machine id (`MU_PILOT_MACHINE=pc2`) |
@@ -210,9 +214,11 @@ pack fingerprint PC-2 launched with. A refusal or hand-back is a result too — 
 which is the point of the run.
 
 **One caveat on step 3, and what step 4 must compare first.** The card has two catalogued
-readings, and the one where OCR reads no `BACK` (`GAME_PREGAME_PRIMETIME`) exits straight to the
-hub; on 2026-11-16 one Back from that reading made Madden sim a week in memory and write nothing
-to disk (M-1801, `MADDEN_PILOT.md`'s screen row). Before step 4's `advance`, compare the stop
+readings of the same screen, and neither carries a catalogued exit: on 2026-11-16 one Back from
+it made Madden sim a week in memory and write nothing to disk (M-1801, `MADDEN_PILOT.md`'s screen
+row), so `quit` stops there with **no route** and zero keys rather than taking that Back. The
+sanctioned way off the card on PC-2 is still JR's call (board M-2063 row 7 / M-2076). Before
+step 4's `advance`, compare the stop
 `boot-game` recorded (`screen_checks`' game-week/hub week, the **boot** stop) with the stop `quit`
 left the hub on (`quit`'s own run dir names its `start_screen`; read the hub week when it hands
 back) — they must be the same week. Only then does `advance`'s one-stop move (its `from` stop

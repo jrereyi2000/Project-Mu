@@ -29,7 +29,7 @@ import pytest
 
 from tools.madden_pilot import jobs, step_advance
 from tools.madden_pilot.__main__ import LOADING, ScriptedMadden
-from tools.madden_pilot.navigate import GAME_HOLD_S, Pilot, Stuck
+from tools.madden_pilot.navigate import GAME_HOLD_S, Forbidden, Pilot, Stuck
 from tools.madden_pilot.screens import UNKNOWN, Frame, classify, load_catalog
 
 CAT = load_catalog()
@@ -272,3 +272,32 @@ def test_a_stepped_session_is_told_to_press_the_cards_select():
     # its words never include BACK: on the card Back sims the game in memory (M-1801)
     assert "BACK" not in suggestion["on_words"]
     assert "GAME_PREGAME_PRIMETIME" in step_advance.ALLOW_SPACE_SCREENS
+
+
+# ------------------------------- the card refuses its own Back (audit-c1 N1, M-2056 MED)
+@pytest.mark.parametrize("reading", ["primetime_card_0065", "pivot_words"])
+def test_every_key_path_off_the_card_is_refused_not_pressed(tmp_path, reading):
+    """`back` is on both card entries' `forbidden_keys`, so no caller can press it here.
+
+    audit-c1 N1 on `03ce1778`: `jobs._leave_to_main_menu` (`spike-end`'s default exit for a
+    franchise it cannot name) pressed up to three blind Backs on this card, and one Back here
+    simmed the week in memory (M-1801). Red on the parent: both readings took three backspaces.
+    """
+    frame = fixture_frame(reading) if reading != "pivot_words" else words_frame(PIVOT_WORDS)
+    pilot, driver = _inert(tmp_path / reading, frame)
+    _, screen = pilot.look()
+    assert screen in ("GAME_PREGAME_PRIMETIME", "GAME_PREGAME_PIVOT")
+    assert CAT["screens"][screen]["forbidden_keys"] == ["back"], screen
+    with pytest.raises(Forbidden):
+        pilot.press("back")
+    with pytest.raises(Forbidden):
+        jobs._leave_to_main_menu(pilot)
+    assert driver.keys == [], driver.keys
+
+
+def test_the_card_names_why_its_back_is_forbidden():
+    """The catalog says it in words too, so the next reader does not re-add the exit."""
+    for screen in ("GAME_PREGAME_PIVOT", "GAME_PREGAME_PRIMETIME"):
+        note = CAT["screens"][screen]["note"]
+        assert "forbidden_keys" in note and "back" in note.lower(), screen
+        assert "measured Back exit" not in note, screen

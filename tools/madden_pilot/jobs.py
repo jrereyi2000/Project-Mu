@@ -197,16 +197,34 @@ DIRECT_EXE_NAME = "Madden27.exe"    # the exe the direct route starts (GAME_PROC
 # The EA **session** is the state neither `ea-client` nor `ea-offline-mode` can see (tier-t-retry's
 # measurement, 2026-11-18, M-2011): the client passes both — `offline: false` and a main window
 # present — and still cannot launch, because its refresh token is dead and it sits on "Sign in to
-# your EA Account". EA's own log names it: `DesktopFSM[awaitingAuthentication] ... type:[GameLaunch]
-# ... has-auth:[false]`, then `Access Token response failed ... "refresh_token is invalid","code"
-# :100105`, repeating every 30 minutes. This probe reads that tail and refuses in seconds with the
-# one fix that clears it, which no pilot action can: sign in to EA Desktop again.
-EA_SESSION_LOG_GLOBS = ("EADesktop*.log", "IGO_EADesktop_*.log")
+# your EA Account". EA's own log names it: the client's FSM sits on
+# `DesktopFSM[...]: state changed: X -> awaitingAuthentication` and its token refresh then fails
+# with `"refresh_token is invalid","code":100105`, repeating every 30 minutes. This probe reads the
+# FSM state and refuses in seconds with the one fix that clears it, which no pilot action can:
+# sign in to EA Desktop again.
+#
+# **`has-auth:` is not the signal (audit-c1 F1 on `4739eadd`, M-2051/M-2064, 2026-11-18).** Every
+# external launch writes `has-auth:[false]` whether the client is signed in or not — JR's real logs
+# carry 31 of them and `has-auth:[true]` **zero** times — and a signed-in client's `Successful
+# launch` follows 30 ms later. So the old row refused healthy second launches of an evening
+# (tier-t-retry launch7, tier-t-capture-2) and a "later `has-auth:[true]` wins" escape could never
+# fire. Only the FSM state plus its later dead-token line decides.
+EA_SESSION_LOG_GLOBS = ("EADesktop*.log",)
 EA_SESSION_FRESH_S = 1800          # the dead-token client retries every 30 min; a stale log says nothing
-EA_SESSION_REFRESH_MARKERS = ("refresh_token is invalid", '"code":100105')
-EA_SESSION_AUTH_FALSE = "has-auth:[false]"
-EA_SESSION_AUTH_TRUE = "has-auth:[true]"
-EA_SESSION_LAUNCH_KEYS = ("gamelaunch",)
+# The state the client sits on when it cannot answer a launch, and the two states that are fine (a
+# signed-in client above all: `tempOffline` launched fine at 00:08 and 00:20Z on 2026-11-18).
+EA_SESSION_BLOCKED_STATE = "awaitingauthentication"
+EA_SESSION_OK_STATES = ("authenticated", "tempoffline")
+# The token failure that has to follow the blocked state in the same log. `"code":100105` is the
+# exact marker both auditors named (M-2051, audit-codex-2); whitespace is stripped from the marker
+# and the line alike before matching, so `"code": 100105` matches too (audit-c1 F2's lesson: the
+# old `refresh_token is invalid` marker kept its spaces and could never match a flattened line).
+# The bare phrase `refresh_token is invalid` is not a refusal on its own: EA's telemetry writes it
+# in several contexts, and only the token-refresh failure carries the code.
+EA_SESSION_DEAD_TOKEN_MARKERS = tuple(
+    re.sub(r"\s+", "", marker).lower() for marker in ('"code":100105',))
+EA_SESSION_FSM_RE = re.compile(
+    r"DesktopFSM\[[^\]]*\]:\s*state changed:\s*\S+\s*->\s*(?P<to>[A-Za-z()]+)")
 # A leftover launch helper is the other half of the same failure (M-2011): MMC hands the launch to
 # EA, `EALaunchHelper.exe` waits its own 60 s watchdog for a launch-complete event that never comes,
 # and the helper still running afterwards belongs to a launch that never finished. Nothing looked
@@ -1823,24 +1841,20 @@ def offline_detail(info):
     return {"offline_mode": bool(info), "evidence": None, "file": None, "source": "injected"}
 
 
-def session_marker(line):
-    """What one EA client log line says about the session, or None.
+def session_state(line):
+    """The `DesktopFSM` state one EA client log line moves **to**, lowercased, or None.
 
-    Three markers, in the order the failure writes them: `refresh_token is invalid` (with its
-    `"code":100105`) is the dead token; `has-auth:[false]` is the client's own answer to a
-    `GameLaunch` — the state that leaves it on "Sign in to your EA Account"; `has-auth:[true]` is a
-    client that answers, so **the last marker in the newest log wins** (the same rule the offline
-    reading follows: a client that signed in again writes `true` afterwards). A `has-auth:` line
-    that is not about a launch is not this signal — the failure is a launch hand-off — so only the
-    false reading is paired with `GameLaunch`."""
+    The only session evidence that survives contact with JR's real logs (audit-c1 F1, M-2051):
+    `DesktopFSM[tempOffline]: state changed: tempOffline -> awaitingAuthentication`, then
+    `…: state changed: awaitingAuthentication -> authenticated` after a sign-in."""
+    match = EA_SESSION_FSM_RE.search(str(line))
+    return match.group("to").lower() if match else None
+
+
+def session_dead_token(line):
+    """Whether one EA client log line is the dead-refresh-token failure (`"code":100105`)."""
     flat = re.sub(r"\s+", "", str(line)).lower()
-    if any(marker in flat for marker in EA_SESSION_REFRESH_MARKERS):
-        return {"signed_in": False, "reason": "refresh_token is invalid (100105)"}
-    if EA_SESSION_AUTH_FALSE in flat and any(key in flat for key in EA_SESSION_LAUNCH_KEYS):
-        return {"signed_in": False, "reason": "has-auth:[false] on a GameLaunch"}
-    if EA_SESSION_AUTH_TRUE in flat:
-        return {"signed_in": True, "reason": None}
-    return None
+    return any(marker in flat for marker in EA_SESSION_DEAD_TOKEN_MARKERS)
 
 
 def ea_session_state(directory=None):
@@ -1849,31 +1863,62 @@ def ea_session_state(directory=None):
     tier-t-retry's measurement (2026-11-18, M-2011) is the whole reason this exists: the client
     passed `ea-client` (`offline: false`, a main window present) and `ea-offline-mode`, and still
     could not launch a game, because its refresh token was dead. Three launches spent 120 s each
-    finding that out. The evidence is EA's own: `EADesktop*.log` / `IGO_EADesktop_<pid>.log` in the
-    EA Desktop `Logs` folder (`MU_EA_LOG_DIR` overrides), scanned newest file first, the **last**
-    marker in the tail winning (`session_marker`).
+    finding that out. The evidence is EA's own: `EADesktop*.log` in the EA Desktop `Logs` folder
+    (`MU_EA_LOG_DIR` overrides), scanned newest file first.
+
+    **What decides, and what does not (audit-c1 F1 on `4739eadd`, M-2051/M-2064).** `has-auth:` is
+    never a signal: every launch logs `has-auth:[false]`, signed in or not, so any test on it
+    refuses healthy clients and re-breaks itself on the next run. The probe reads the **last**
+    `DesktopFSM[...]: state changed: X -> Y` over the **whole file** (a 400-line tail usually
+    misses them) and then:
+
+    * the state is `awaitingAuthentication` and a `"code":100105` line **follows** that state line
+      → refused, signing in again is the fix;
+    * the state is `authenticated` or `tempOffline` → ok (a signed-in client is fine even when its
+      earlier launches logged `has-auth:[false]`, which is every one of them);
+    * anything else, or no state line at all → `signed_in: None`, recorded and **not refused**.
 
     Only a log written within `EA_SESSION_FRESH_S` (30 min) counts: the dead-token client retries
     every 30 minutes, so its log is fresh while it is stuck, and a log nobody has written for
     longer says nothing about the client now. **No readable evidence is a pass**, never a refusal —
-    a missing, unreadable, stale or marker-free log returns None and the row is `unknown`.
+    a missing, unreadable, stale or state-free log returns None or a `None` reading and the row is
+    `unknown`.
 
-    Returns `{"signed_in": bool, "reason": str|None, "evidence": str, "file": str,
-    "source": "log"}`, or None. Nothing is written, created or started."""
+    Returns `{"signed_in": bool|None, "reason": str|None, "state": str|None, "evidence": str,
+    "file": str, "source": "log"}`, or None. Nothing is written, created or started."""
     if not machine_evidence():
         return None
     root = Path(directory) if directory is not None else ea_log_dir()
     for path in _recent_files(root, EA_SESSION_LOG_GLOBS, fresh_s=EA_SESSION_FRESH_S):
         try:
-            lines = path.read_text(errors="replace").splitlines()[-PREFLIGHT_LOG_LINES:]
+            lines = path.read_text(errors="replace").splitlines()
         except OSError:
             continue
-        for line in reversed(lines):
-            marker = session_marker(line)
-            if marker is not None:
-                return {"signed_in": marker["signed_in"], "reason": marker["reason"],
-                        "evidence": line.strip()[:EA_LOG_LINE_MAX], "file": str(path),
+        state, at = None, None
+        for index, line in enumerate(lines):
+            seen = session_state(line)
+            if seen is not None:
+                state, at = seen, index
+        if state is None:
+            continue
+        if state == EA_SESSION_BLOCKED_STATE:
+            later = next(((i, line) for i, line in enumerate(lines[at + 1:], start=at + 1)
+                          if session_dead_token(line)), None)
+            if later is not None:
+                return {"signed_in": False,
+                        "reason": f"EA Desktop's state is {state} and its refresh token failed "
+                                  f"(100105) after it",
+                        "state": state,
+                        "evidence": later[1].strip()[:EA_LOG_LINE_MAX], "file": str(path),
                         "source": "log"}
+        if state in EA_SESSION_OK_STATES:
+            return {"signed_in": True, "reason": None, "state": state,
+                    "evidence": lines[at].strip()[:EA_LOG_LINE_MAX], "file": str(path),
+                    "source": "log"}
+        return {"signed_in": None,
+                "reason": f"EA Desktop's last state is {state}, which is not a dead-token refusal",
+                "state": state, "evidence": lines[at].strip()[:EA_LOG_LINE_MAX],
+                "file": str(path), "source": "log"}
     return None
 
 
@@ -1881,15 +1926,18 @@ def session_detail(info):
     """A preflight row's detail for `ea_session_state`'s answer (or an injected one).
 
     `signed_in` is True/False/None (None: nothing readable says anything); the failing reason, the
-    log line it came from and the file ride beside it so `result.json` says what the refusal read."""
+    FSM state it read, the log line it came from and the file ride beside it so `result.json` says
+    what the refusal — or the pass — read."""
     if info is None:
-        return {"signed_in": None, "reason": None, "evidence": None, "file": None, "source": None}
+        return {"signed_in": None, "reason": None, "state": None, "evidence": None, "file": None,
+                "source": None}
     if isinstance(info, dict):
         value = info.get("signed_in")
         return {"signed_in": None if value is None else bool(value),
-                "reason": info.get("reason"), "evidence": info.get("evidence"),
+                "reason": info.get("reason"), "state": info.get("state"),
+                "evidence": info.get("evidence"),
                 "file": info.get("file"), "source": info.get("source")}
-    return {"signed_in": bool(info), "reason": None, "evidence": None, "file": None,
+    return {"signed_in": bool(info), "reason": None, "state": None, "evidence": None, "file": None,
             "source": "injected"}
 
 
@@ -2047,12 +2095,14 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
       client and is a refusal too. Either reading alone is not: on 2026-11-16 a client without a
       window launched fine, and the helper's `criticalOffline` was true on a launch that worked,
       so only the pair refuses and the rest is recorded (§5.4 keeps its "no pre-run probe" rule).
-    * `ea-session` — the client is **signed in**: the newest `EADesktop*.log` /
-      `IGO_EADesktop_<pid>.log` (written in the last 30 min) carries no dead refresh token
-      (`refresh_token is invalid`, 100105) and no `has-auth:[false]` on a `GameLaunch` (M-2011).
+    * `ea-session` — the client is **signed in**: the last `DesktopFSM[...]: state changed: X -> Y`
+      over the newest `EADesktop*.log` (written in the last 30 min) is `authenticated` or
+      `tempOffline`, not `awaitingAuthentication` followed by a `"code":100105` token failure
+      (M-2011; corrected by audit-c1 on `4739eadd`, M-2051/M-2064: `has-auth:` is never read,
+      because every launch logs `has-auth:[false]` whether the client is signed in or not).
       That client passes `ea-client` and `ea-offline-mode` and still cannot launch — EA sits on
       "Sign in to your EA Account" — so a positive failure refuses with the fix, *open EA Desktop
-      and sign in again (password/2FA)*. A missing, stale or unreadable log is `unknown`: recorded,
+      and sign in again (password/2FA)*. A missing, stale or state-free log is `unknown`: recorded,
       never refused.
     * `ea-offline-mode` — the client is not in **offline mode** (JR, 2026-11-18, M-1917):
       `ea_offline_mode` reads EA's own `"offline": true|false` field from the client log, else only
@@ -2145,8 +2195,8 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
             detail = session_detail(session_info)
             if detail["signed_in"] is None:
                 answer("ea-session", "unknown", **detail,
-                       note="no readable EA session evidence (missing, stale or marker-free log): "
-                            "recorded, not refused")
+                       note="no readable EA session evidence (missing, stale, state-free or "
+                            "still-signing-in log): recorded, not refused")
             elif detail["signed_in"] is False:
                 answer("ea-session", "refused", **detail)
                 where = f", {detail['file']}" if detail.get("file") else ""
