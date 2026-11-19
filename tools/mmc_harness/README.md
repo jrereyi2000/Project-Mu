@@ -18,9 +18,13 @@ bash tools/mmc_harness/build.sh
 - Compiler: Windows' own `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` (C# 5, `/platform:x64`), run through WSL interop. Nothing to install.
 - References, in place: the editor's `FrostySdk.dll`, `FrostyCore.dll`, `FrostyHash.dll`, `Plugins\TexturePlugin.dll`, `ThirdParty\SharpDX*.dll`, plus WPF from the framework folder.
 - Output: `C:\Madden27Modding\MuHarness\MmcHarness.exe` and `MmcHarness.exe.config` (outside the repo). Nothing is written into the repo.
-- Env: `MU_MMC_EDITOR_DIR` (Windows path, default `C:\Madden27Modding\MMC_Modding_Tools_v1.1.0.7\MMC_Editor_v1.1.0.7`), `MU_MMC_HARNESS_OUT` (output folder).
+- Env: `MU_MMC_EDITOR_DIR` (Windows path, default `C:\Madden27Modding\MMC_Modding_Tools_v1.1.0.7\MMC_Editor_v1.1.0.7`), `MU_MMC_HARNESS_OUT` (output folder; tests always point it at a scratch folder so the installed exe is never written), `MU_MMC_HARNESS_SRC` (alternate `.cs` source, used only by the compile-failure regression test).
 
 Run-time env: `MU_MMC_LEGACY_MANAGER` (the legacy file manager `export-legacy` and `find --kind legacy` register; default `LegacyFileManagerV2`: checked 2026-11-10 on Madden27, V3 throws in `Initialize` and the original lists nothing; pass it to Windows with `WSLENV=MU_MMC_LEGACY_MANAGER`), `MU_MMC_EDITOR_DIR` (same default), `MU_MADDEN_GAME_DIR` (default `C:\Program Files\EA Games\Madden NFL 27`), `MU_MMC_KEY_FILE` (the game key file, default `<editor>\madden27.key`; see Known limits).
+
+### Write targets and D35's allow-list
+
+Every write-capable command (`ebx-clone`, `texture-clone`, `res-clone`, `hud-conference-route`, `ebx-set`'s `asset:` pointer form) accepts only a destination under `mu/presentation/` or `mu/research/` — **or** one of the exact paths named in a global `--allow-original-file PATH` list (D35, JR 2026-11-19). That list is one original EA path per line; comments (`#`) and blank lines are ignored, and a wildcard, empty segment or `.`/`..` makes the run fail before any command executes. It is a set of names, never a prefix rule, and without it nothing outside the owned prefixes can be written. The 17 entries are the CBS `hud_selective` `original_identity` destinations (5 Font RES, 12 textures), which ship at their original paths; `python3 -m tools.presentation_builder build` generates the list from the manifest's `identity_mode == "original_identity"` specs, passes it to every write step, and records each overwrite in the build's `qa.csv` (`spec,kind,file,original_path,status`). A successful harness command reports `original_identity_overwrite: true` when its target came from the list.
 
 ## Commands
 

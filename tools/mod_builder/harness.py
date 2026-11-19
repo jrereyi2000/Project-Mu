@@ -47,7 +47,8 @@ PATH_ARGS: dict[str, tuple[int, ...]] = {
 VALUE_OPTIONS = {"--kind", "--limit", "--title", "--author", "--version", "--category", "--description",
                  "--res", "--bundle"}
 # Options whose value is a path.
-PATH_OPTIONS = {"--project", "--out"}
+# D35: --allow-original-file names the enumerated original-identity allow-list file.
+PATH_OPTIONS = {"--project", "--out", "--allow-original-file"}
 
 
 class HarnessError(Exception):

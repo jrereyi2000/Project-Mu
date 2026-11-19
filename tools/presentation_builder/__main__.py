@@ -125,10 +125,14 @@ def _cmd_build(args: argparse.Namespace) -> int:
     except (BuildError, StagingError, HarnessError, OSError, ValueError) as exc:
         return _emit_error(str(exc), as_json=args.json)
 
+    complete = bool(result.get("complete", result.get("ok")))
     if args.json:
         _emit_json(result)
     else:
-        mode = "DRY RUN" if result.get("dry_run") else "BUILT"
+        if result.get("dry_run"):
+            mode = "DRY RUN" if complete else "DRY RUN — PARTIAL"
+        else:
+            mode = "BUILT" if complete else "BUILT — PARTIAL (not Build-1 acceptance)"
         print(
             f"[{mode}] Mu Presentation — {result['manifest_count']} specs, "
             f"{result['harness_step_count']} harness steps, "
@@ -152,7 +156,9 @@ def _cmd_build(args: argparse.Namespace) -> int:
             print(f"  preflight:  {pf.get('verdict')} (exit {pf.get('exit_code')})")
             print(f"  receipt:    {result['receipt_path']}")
             print(f"  acceptance: {result['acceptance_path']}")
-    return 0
+        if not complete:
+            print("  status:     partial — deferred movie/flow specs are not in this artifact")
+    return 0 if complete else 2
 
 
 def _cmd_install_brief(args: argparse.Namespace) -> int:

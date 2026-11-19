@@ -43,12 +43,14 @@ from . import preflight
 from .manifest import (
     CONFLICTING_SHARED_TEXTURES,
     CONFLICTING_TIMEOUT_FLOWS,
+    ORIGINAL_IDENTITY_OVERWRITES,
     AssetSpec,
     generate_default_manifest,
     load_manifest,
+    original_identity_overwrites,
     validate_manifest,
 )
-from .stage import sha256_file, stage_assets
+from .stage import default_assets_root, sha256_file, stage_assets
 
 DEFAULT_BUILD_DIR = Path("data/mod_builds/mu_presentation")
 DEFAULT_AFC_IDS = "2,3,4,5,8,9,10,12,17,18,22,23,25,29,30,32"
@@ -59,6 +61,16 @@ SCOREHUD_MH_VANILLA = "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/sc
 RIMEFONTCONFIG_ASSET = "global/rime/rimefontconfig"
 
 REQUIRED_BUNDLES: tuple[int, ...] = (1513049150, 1904190826)
+
+# D35: the exact, enumerated set of original EA paths this build may write, handed to
+# MmcHarness with `--allow-original-file` and recorded in qa.csv. It is built from the
+# manifest's own identity_mode == "original_identity" specs; a change to the list is a change
+# to manifest.ORIGINAL_IDENTITY_OVERWRITES and shows up in the run's qa.csv.
+ALLOW_LIST_FILENAME = "original_identity_allow_list.txt"
+QA_CSV_FILENAME = "qa.csv"
+QA_CSV_HEADER = ("spec", "kind", "file", "original_path", "status")
+DEFERRED_STATUS = "deferred"
+OVERWRITE_WRITTEN = "written"
 
 MOD_TITLE = "Mu Presentation"
 MOD_AUTHOR = "JR (Project Mu)"
@@ -120,6 +132,77 @@ def _validate_afc_ids(afc_ids: str) -> str:
             f"afc_ids must contain exactly 16 unique IDs in 1..32, got {len(parsed)} ({len(set(parsed))} unique)"
         )
     return ",".join(str(v) for v in parsed)
+
+
+def allow_list_path(build_dir: str | Path) -> Path:
+    """Path of the D35 enumerated allow-list handed to MmcHarness for this build."""
+    return Path(build_dir) / "work" / ALLOW_LIST_FILENAME
+
+
+def write_original_identity_allow_list(
+    specs: Sequence[AssetSpec], build_dir: str | Path
+) -> tuple[Path, list[dict[str, str]]]:
+    """Write D35's enumerated allow-list and return it with the rows it contains.
+
+    One exact path per line, sorted, with a comment header naming D35. The file is the
+    manifest's declared original-identity destinations and nothing else — no prefix, no
+    wildcard — so the harness can permit exactly those writes and refuse everything else.
+    """
+    rows = original_identity_overwrites(specs)
+    path = allow_list_path(build_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [
+        "# D35 enumerated original-identity allow-list for MmcHarness"
+        " (--allow-original-file).",
+        "# One exact path per line; generated from the manifest's identity_mode =="
+        ' "original_identity" specs.',
+        "# The harness refuses every other write outside mu/presentation/ or mu/research/.",
+    ]
+    lines.extend(sorted({row["file"].strip().lower() for row in rows}))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path, rows
+
+
+def write_qa_csv(
+    rows: Sequence[dict[str, str]],
+    executed_steps: Sequence[dict[str, Any]],
+    build_dir: str | Path,
+) -> Path:
+    """Record each original-identity overwrite (file, original path, spec) in ``qa.csv``.
+
+    That record is what replaced the old "never touch EA files" guarantee (D35): every
+    overwrite is auditable after the fact, next to the step that made it.
+    """
+    written_paths: set[str] = set()
+    for step in executed_steps:
+        result = step.get("result") if isinstance(step.get("result"), dict) else {}
+        if step.get("status") != "ok" or not isinstance(result, dict):
+            continue
+        if not result.get("original_identity_overwrite"):
+            continue
+        for key in ("destination", "dest_res", "afc_variant"):
+            value = result.get(key)
+            if isinstance(value, str) and value.strip():
+                written_paths.add(value.strip().lower())
+    path = Path(build_dir) / QA_CSV_FILENAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [",".join(QA_CSV_HEADER)]
+    for row in rows:
+        file_norm = row["file"].strip().lower()
+        status = OVERWRITE_WRITTEN if file_norm in written_paths else DEFERRED_STATUS
+        lines.append(
+            ",".join(
+                (
+                    row["spec"],
+                    row["kind"],
+                    row["file"].strip(),
+                    row["original_path"].strip(),
+                    status,
+                )
+            )
+        )
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
 
 
 def _resolve_afc_hud_asset(
@@ -237,6 +320,7 @@ def plan_build(
     afc_ids: str = DEFAULT_AFC_IDS,
     *,
     afc_hud_asset: str | None = None,
+    allow_list_file: str | Path | None = None,
 ) -> list[dict[str, Any]]:
     """Produce the deterministic ordered build plan over a fresh ``.fbproject``.
 
@@ -267,6 +351,9 @@ def plan_build(
     project_path = build_path / "mu_presentation.fbproject"
     fbmod_path = build_path / "mu_presentation.fbmod"
     readback_dir = build_path / "work" / "readback"
+    # D35: every write-capable harness step names the exact enumerated allow-list, so the
+    # harness permits the 17 original-identity destinations and refuses anything else.
+    allow_flag = ["--allow-original-file", str(allow_list_file or allow_list_path(build_path))]
 
     staged_by_key: dict[str, str] = {}
     if staged_receipt and isinstance(staged_receipt.get("entries"), list):
@@ -305,6 +392,7 @@ def plan_build(
             cmd.extend(["--res", spec.res_name])
         if spec.bundles:
             cmd.extend(["--bundle", ",".join(spec.bundles)])
+        cmd.extend(allow_flag)
         steps.append(
             _step(
                 phase="font_ttf",
@@ -323,7 +411,7 @@ def plan_build(
             _step(
                 phase="font_style",
                 verb="ebx-clone",
-                command=["ebx-clone", str(project_path), spec.source_vanilla, spec.dest_asset],
+                command=["ebx-clone", str(project_path), spec.source_vanilla, spec.dest_asset, *allow_flag],
                 asset_key=spec.key,
                 dest_asset=spec.dest_asset,
                 network=spec.network,
@@ -358,6 +446,7 @@ def plan_build(
             cmd.extend(["--res", spec.res_name])
         if spec.bundles:
             cmd.extend(["--bundle", ",".join(spec.bundles)])
+        cmd.extend(allow_flag)
         steps.append(
             _step(
                 phase="texture",
@@ -402,7 +491,7 @@ def plan_build(
             _step(
                 phase="widget_clone",
                 verb="ebx-clone",
-                command=["ebx-clone", str(project_path), spec.source_vanilla, spec.dest_asset],
+                command=["ebx-clone", str(project_path), spec.source_vanilla, spec.dest_asset, *allow_flag],
                 asset_key=spec.key,
                 dest_asset=spec.dest_asset,
                 network=spec.network,
@@ -541,6 +630,7 @@ def plan_build(
                 str(project_path),
                 resolved_afc_hud,
                 normalized_afc_ids,
+                *allow_flag,
             ],
             asset_key="shared.scorehud_wrapper",
             dest_asset=SCOREHUD_WRAPPER_ASSET,
@@ -794,6 +884,12 @@ def build_acceptance_markdown(receipt: dict[str, Any]) -> str:
         f"- **Preflight verdict:** `{verdict}`",
         f"- **Manifest specs:** `{manifest_count if manifest_count is not None else 'n/a'}` "
         f"(deferred manual/follow-up entries: `{len(deferred_steps)}`)",
+        f"- **Build status:** `{receipt.get('status') or ('partial' if deferred_steps else 'complete')}`"
+        + (
+            " — **partial: deferred specs are not in this artifact, so this is not Build-1 acceptance.**"
+            if (deferred_steps or receipt.get("complete") is False)
+            else ""
+        ),
         "",
         "## Pre-Launch & Install Gate",
         "",
@@ -876,6 +972,10 @@ def run_build(
     if manifest_path is not None:
         specs = load_manifest(manifest_path)
     else:
+        # L3: resolve the default recovered-assets root so the r5/hud_selective_plan.json
+        # closure cross-check runs by default instead of being skipped with assets_root=None.
+        if assets_root is None:
+            assets_root = default_assets_root()
         specs = generate_default_manifest(assets_root=assets_root)
 
     errors = validate_manifest(specs)
@@ -884,11 +984,27 @@ def run_build(
             f"Manifest validation failed ({len(errors)} error(s)): " + "; ".join(errors[:5])
         )
 
+    overwrite_rows = original_identity_overwrites(specs)
+    if manifest_path is None:
+        # D35 names exactly these 17 paths; a default-manifest build that has lost one is a
+        # deliberate change to ORIGINAL_IDENTITY_OVERWRITES, never a silent omission.
+        declared = {row["file"].strip().lower() for row in overwrite_rows}
+        missing = sorted(set(ORIGINAL_IDENTITY_OVERWRITES) - declared)
+        if missing:
+            raise BuildError(
+                f"default manifest is missing {len(missing)} of D35's 17 original-identity "
+                f"destinations: {missing[:5]}"
+            )
+
     if dry_run:
         steps = plan_build(specs, build_path, staged_receipt=None, afc_ids=afc_ids)
         deferred_steps = [s for s in steps if s["kind"] == "manual_or_deferred_step"]
+        # M1: a build plan containing deferred movie/flow specs is partial, not a success.
+        complete = len(deferred_steps) == 0
         return {
-            "ok": True,
+            "ok": complete,
+            "complete": complete,
+            "status": "complete" if complete else "partial",
             "dry_run": True,
             "build_dir": str(build_path),
             "project_path": str(project_path),
@@ -899,6 +1015,12 @@ def run_build(
             "step_count": len(steps),
             "harness_step_count": sum(1 for s in steps if s["kind"] == "harness"),
             "deferred_step_count": len(deferred_steps),
+            "deferred_spec_kinds": dict(
+                Counter(s.get("spec_kind") for s in deferred_steps)
+            ),
+            "original_identity_overwrites": overwrite_rows,
+            "allow_list_path": str(allow_list_path(build_path)),
+            "qa_csv_path": str(build_path / QA_CSV_FILENAME),
             "steps": steps,
             "deferred_steps": deferred_steps,
         }
@@ -931,17 +1053,55 @@ def run_build(
     if project_path.exists():
         project_path.unlink()
 
-    planned_steps = plan_build(specs, build_path, staged_receipt=staged_receipt, afc_ids=afc_ids)
+    # D35: write the enumerated allow-list before any harness step runs named it.
+    allow_path, overwrite_rows = write_original_identity_allow_list(specs, build_path)
+
+    planned_steps = plan_build(
+        specs,
+        build_path,
+        staged_receipt=staged_receipt,
+        afc_ids=afc_ids,
+        allow_list_file=allow_path,
+    )
     executed_steps: list[dict[str, Any]] = []
     deferred_steps: list[dict[str, Any]] = []
 
-    for step in planned_steps:
+    for index, step in enumerate(planned_steps):
         if step["kind"] == "manual_or_deferred_step":
             entry = {**step, "status": "deferred", "result": None}
             deferred_steps.append(entry)
             executed_steps.append(entry)
             continue
-        res = runner(step["command"])
+        try:
+            res = runner(step["command"])
+        except mod_harness.HarnessError as exc:
+            # H2.3: report the refusal with the offending spec instead of dying mid-build.
+            refusal = {
+                "schema_version": 1,
+                "ok": False,
+                "complete": False,
+                "status": "refused",
+                "refused": True,
+                "build_dir": str(build_path),
+                "project_path": str(project_path),
+                "manifest_path": str(manifest_path) if manifest_path is not None else None,
+                "step_index": index,
+                "step": {**step, "status": "refused"},
+                "verb": step["verb"],
+                "asset_key": step.get("asset_key"),
+                "dest_asset": step.get("dest_asset"),
+                "command": step["command"],
+                "error": str(exc),
+                "harness_result": getattr(exc, "result", None),
+                "steps": executed_steps + [{**step, "status": "refused"}],
+                "receipt_path": str(build_path / "build_receipt.json"),
+            }
+            refusal_path = build_path / "build_receipt.json"
+            refusal_path.write_text(json.dumps(refusal, indent=2) + "\n", encoding="utf-8")
+            raise BuildError(
+                f"MmcHarness refused step {index} ({step['verb']} {step.get('asset_key')!r} "
+                f"-> {step.get('dest_asset')!r}): {exc} (receipt: {refusal_path})"
+            ) from exc
         executed_steps.append({**step, "status": "ok", "result": res})
 
     inspect_summary = verify_exported_fbmod(
@@ -962,10 +1122,16 @@ def run_build(
     harness_exe, harness_sha256 = _harness_sha256()
     acceptance_path = build_path / "ACCEPTANCE.md"
     receipt_path = build_path / "build_receipt.json"
+    qa_csv_path = write_qa_csv(overwrite_rows, executed_steps, build_path)
+    # M1: the 49 movie/flow specs have no MmcHarness import verb yet and are deferred; a
+    # build that still contains them is partial and must not claim success.
+    complete = len(deferred_steps) == 0
 
     receipt: dict[str, Any] = {
         "schema_version": 1,
-        "ok": True,
+        "ok": complete,
+        "complete": complete,
+        "status": "complete" if complete else "partial",
         "dry_run": False,
         "built_at_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "build_dir": str(build_path),
@@ -992,8 +1158,12 @@ def run_build(
         "step_count": len(executed_steps),
         "harness_step_count": sum(1 for s in executed_steps if s["kind"] == "harness"),
         "deferred_step_count": len(deferred_steps),
+        "deferred_spec_kinds": dict(Counter(s.get("spec_kind") for s in deferred_steps)),
         "steps": executed_steps,
         "deferred_steps": deferred_steps,
+        "original_identity_overwrites": overwrite_rows,
+        "allow_list_path": str(allow_path),
+        "qa_csv_path": str(qa_csv_path),
         "acceptance_path": str(acceptance_path),
         "receipt_path": str(receipt_path),
     }
@@ -1014,12 +1184,16 @@ def install_brief(
     mod_path: str | Path | None = None,
     pack: str = mod_install.DEFAULT_PACK,
     apply: bool = False,
+    preflight_result: dict[str, Any] | None = None,
+    info: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Emit the Seat-1 PC install brief (or install into a test pack when ``apply=True``).
 
     Always refuses ``pack == "Mu Base"`` (case-insensitive). When ``apply=False``,
     never invokes ``tools.mod_builder.install.install`` and never touches ``Mods/``
-    or ``manager_config.json``.
+    or ``manager_config.json``. ``apply=True`` runs ``check_stamp`` first (L1: it used to
+    skip preflight) and refuses to install unless the verdict is ``MATCH``; pass
+    ``preflight_result``/``info`` in tests instead of touching a live game.
     """
     pack_norm = (pack or "").strip()
     if not pack_norm or pack_norm.lower() == "mu base":
@@ -1049,12 +1223,16 @@ def install_brief(
             pass
 
     acceptance_md = build_acceptance_markdown(receipt_for_md)
+    stamp = preflight_result
+    if apply and stamp is None:
+        stamp = preflight.check_stamp(resolved_mod, info=info)
     result: dict[str, Any] = {
         "ok": True,
         "applied": False,
         "mod_path": str(resolved_mod),
         "target_name": target_filename,
         "pack": pack_norm,
+        "preflight": stamp,
         "claim_required": "CLAIM · Madden PC (Seat 1)",
         "prerequisites": [
             "Hold CLAIM · Madden PC (Seat 1) before installing or launching Madden 27",
@@ -1067,6 +1245,14 @@ def install_brief(
     }
 
     if apply:
+        if not isinstance(stamp, dict) or stamp.get("verdict") != preflight.VERDICT_MATCH:
+            verdict = stamp.get("verdict") if isinstance(stamp, dict) else "not run"
+            reasons = "; ".join((stamp or {}).get("reasons") or []) if isinstance(stamp, dict) else ""
+            raise mod_install.InstallError(
+                f"refusing --apply: preflight verdict is {verdict!r}, not {preflight.VERDICT_MATCH!r}"
+                + (f" ({reasons})" if reasons else "")
+                + f"; run: {preflight_cmd}"
+            )
         installed = mod_install.install(
             str(resolved_mod),
             pack=pack_norm,

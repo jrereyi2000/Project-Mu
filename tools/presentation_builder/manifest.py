@@ -7,8 +7,14 @@ Implements OWNED_PRESENTATION_MOD_PLAN.md §2.1 & §2.2:
 - validate_manifest(specs): enforces schema validity, unique non-colliding
   dest_asset / res_name across networks (except intentional shared targets),
   zero unnamespaced replacements of the 10 conflicting primetime logos (M-1956 F2)
-  or 3 conflicting timeout flows, allowed Frostbite bundle placement, and distinct
-  cloned font family identity (M-2118 C1).
+  or 3 conflicting timeout flows, allowed Frostbite bundle placement, distinct
+  cloned font family identity (M-2118 C1), and the **D35 write-target rule**: a
+  clone may write only under `mu/presentation/` / `mu/research/`, or to one of the
+  enumerated `ORIGINAL_IDENTITY_OVERWRITES` paths (the 17 CBS hud_selective
+  original-identity destinations: 5 Font RES, 12 textures) declared by the spec as
+  `identity_mode == "original_identity"`. The manifest therefore says D35's
+  exception explicitly, and the same 17 names are what `build.run_build` hands the
+  harness as `--allow-original-file`, and what it records in `qa.csv`.
 - generate_default_manifest(out_path=None, assets_root=None): deterministic Build-1
   manifest derived from recovered r4/r5 artifacts (including the verified CBS
   hud_selective closure: 28 cloned + 17 original-identity EBX, 17 RES, 12 chunks),
@@ -138,6 +144,37 @@ DEFERRED_D2_PREFIXES: tuple[str, ...] = (
 _BINARY_PAYLOAD_KINDS = frozenset(
     {"texture_import", "texture_clone", "res_clone", "flow_res", "movie_chunk"}
 )
+
+# D35 (JR, 2026-11-19): the exact original EA paths the harness may write, as an **enumerated
+# allow-list**, never a prefix rule. These are the 17 CBS `hud_selective` `original_identity`
+# destinations — 5 Font RES files and 12 CBS textures — which are shipped at their original
+# paths rather than cloned under `mu/presentation/`. `build.run_build` writes exactly this set
+# (taken from the manifest's own `identity_mode == "original_identity"` specs) to the build's
+# allow-list file for `MmcHarness --allow-original-file`, and records every one in `qa.csv`.
+# Every other write stays confined to `mu/presentation/` or `mu/research/`.
+ORIGINAL_IDENTITY_OVERWRITES: tuple[str, ...] = (
+    # 5 font RES destinations (asset and resource share the original path)
+    "content/ui/fonts/cbsbold_cbs",
+    "content/ui/fonts/cbsboldcaps_cbs",
+    "content/ui/fonts/cbsclock_cbs",
+    "content/ui/fonts/cbsmedium_cbs",
+    "content/ui/fonts/cbssemibold_cbs",
+    # 12 CBS texture destinations
+    "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_darktab_cbs",
+    "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagbargloss_cbs",
+    "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flaggloweraser_cbs",
+    "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagglowhexagon_cbs",
+    "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flatwhiteplate_cbs",
+    "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_kickoffentryeyenegative_cbs",
+    "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_kickoffentryeyepositive_cbs",
+    "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_nodowndistancewordmark_cbs",
+    "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playclockbox_cbs",
+    "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playerstatspanel_cbs",
+    "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_scorebargloss_cbs",
+    "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_teamtab_cbs",
+)
+ORIGINAL_IDENTITY_OVERWRITES_SET: frozenset[str] = frozenset(ORIGINAL_IDENTITY_OVERWRITES)
+OWNED_WRITE_PREFIXES: tuple[str, ...] = ("mu/presentation/", "mu/research/")
 _RES_BEARING_KINDS = frozenset({"texture_import", "texture_clone", "res_clone", "flow_res"})
 _CLONE_KINDS = frozenset({"ebx_clone", "texture_clone", "res_clone"})
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
@@ -237,6 +274,55 @@ def is_intentional_shared(asset_path: str) -> bool:
     return norm.startswith(INTENTIONAL_SHARED_PREFIX) or norm in INTENTIONAL_SHARED_ASSETS
 
 
+def is_owned_write_path(asset_path: str) -> bool:
+    """True for a path under ``mu/presentation/`` or ``mu/research/`` (the prefix rule)."""
+    if not isinstance(asset_path, str):
+        return False
+    norm = asset_path.strip().lower()
+    parts = norm.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return False
+    return any(norm.startswith(prefix) for prefix in OWNED_WRITE_PREFIXES)
+
+
+def is_declared_original_identity(asset_path: str) -> bool:
+    """True for one of D35's 17 enumerated original-identity overwrite paths."""
+    if not isinstance(asset_path, str):
+        return False
+    return asset_path.strip().lower() in ORIGINAL_IDENTITY_OVERWRITES_SET
+
+
+def original_identity_overwrites(specs: Sequence[AssetSpec]) -> list[dict[str, str]]:
+    """The declared original-identity overwrites in ``specs``, one row per written path.
+
+    D35's allow-list is taken from the manifest itself rather than hard-coded at the call
+    site, so the set the harness is handed is exactly the set the manifest declares; each
+    row carries the spec key, the file written and the original EA path it lands on.
+    """
+    rows: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for spec in specs:
+        if not isinstance(spec, AssetSpec) or spec.identity_mode != "original_identity":
+            continue
+        paths = [spec.dest_asset]
+        if spec.res_name:
+            paths.append(spec.res_name)
+        for path in paths:
+            norm = path.strip().lower()
+            if not norm or norm in seen:
+                continue
+            seen.add(norm)
+            rows.append(
+                {
+                    "spec": spec.key,
+                    "kind": spec.kind,
+                    "file": path.strip(),
+                    "original_path": path.strip(),
+                }
+            )
+    return sorted(rows, key=lambda row: (row["spec"], row["file"]))
+
+
 def validate_manifest(specs: Sequence[AssetSpec]) -> list[str]:
     """Validate a manifest of AssetSpec entries and return human-readable error strings."""
     errors: list[str] = []
@@ -324,6 +410,41 @@ def validate_manifest(specs: Sequence[AssetSpec]) -> list[str]:
             if isinstance(spec.res_name, str) and spec.res_name.strip()
             else (dest_norm if spec.kind in _RES_BEARING_KINDS else "")
         )
+
+        # D35 write-target rule (mirrors MmcHarness IsAllowedWriteTarget): a clone may only
+        # write under mu/presentation/ or mu/research/, or to one of the 17 enumerated
+        # original-identity paths, and only when the spec says identity_mode=original_identity.
+        # This catches at manifest validation what used to abort at step 0 of a live build.
+        if spec.kind in _CLONE_KINDS:
+            for label, target in (("dest_asset", dest_norm), ("res_name", res_norm)):
+                if not target:
+                    continue
+                if is_owned_write_path(target):
+                    continue
+                if target in ORIGINAL_IDENTITY_OVERWRITES_SET:
+                    if spec.identity_mode != "original_identity":
+                        errors.append(
+                            f"{where}: {label} {target!r} is a D35 original-identity overwrite but "
+                            f"identity_mode is {spec.identity_mode!r}, not 'original_identity'"
+                        )
+                    continue
+                errors.append(
+                    f"{where}: {label} {target!r} is outside mu/presentation/ or mu/research/ and "
+                    "not one of D35's 17 enumerated original-identity paths "
+                    "(tools/mmc_harness/MmcHarness.cs IsAllowedWriteTarget)"
+                )
+        if spec.identity_mode == "original_identity":
+            if spec.kind not in _CLONE_KINDS:
+                errors.append(
+                    f"{where}: identity_mode 'original_identity' is only valid for a clone kind "
+                    f"({', '.join(sorted(_CLONE_KINDS))}), not {spec.kind!r}"
+                )
+            for target in (dest_norm, res_norm):
+                if target and target not in ORIGINAL_IDENTITY_OVERWRITES_SET:
+                    errors.append(
+                        f"{where}: identity_mode 'original_identity' target {target!r} is not one of "
+                        "D35's 17 enumerated original-identity paths"
+                    )
 
         # Bundle validation
         if not isinstance(spec.bundles, list) or not all(isinstance(b, str) for b in spec.bundles):

@@ -18,6 +18,8 @@ from tools.presentation_builder import (
     DEFERRED_D2_PREFIXES,
     FONT_CONFIG_BUNDLE,
     MADDENGAME_BUNDLE,
+    ORIGINAL_IDENTITY_OVERWRITES,
+    ORIGINAL_IDENTITY_OVERWRITES_SET,
     WATERMARK_BRT_BUNDLE,
     AssetSpec,
     StagingError,
@@ -25,7 +27,10 @@ from tools.presentation_builder import (
     generate_default_manifest,
     hud_selective_summary,
     is_allowed_bundle,
+    is_declared_original_identity,
+    is_owned_write_path,
     load_manifest,
+    original_identity_overwrites,
     read_sfnt_family_name,
     save_manifest,
     stage_assets,
@@ -71,6 +76,103 @@ def _build_minimal_sfnt(family_name: str) -> bytes:
 # ---------------------------------------------------------------------------
 # AssetSpec & validate_manifest
 # ---------------------------------------------------------------------------
+
+
+def test_d35_original_identity_overwrites_are_pinned_by_name():
+    """D35's allow-list is exactly these 17 named paths — a change must be deliberate."""
+    assert ORIGINAL_IDENTITY_OVERWRITES == (
+        "content/ui/fonts/cbsbold_cbs",
+        "content/ui/fonts/cbsboldcaps_cbs",
+        "content/ui/fonts/cbsclock_cbs",
+        "content/ui/fonts/cbsmedium_cbs",
+        "content/ui/fonts/cbssemibold_cbs",
+        "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_darktab_cbs",
+        "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagbargloss_cbs",
+        "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flaggloweraser_cbs",
+        "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flagglowhexagon_cbs",
+        "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_flatwhiteplate_cbs",
+        "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_kickoffentryeyenegative_cbs",
+        "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_kickoffentryeyepositive_cbs",
+        "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_nodowndistancewordmark_cbs",
+        "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playclockbox_cbs",
+        "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_playerstatspanel_cbs",
+        "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_scorebargloss_cbs",
+        "ui/screen/ingame/scorehud/eatheme/customhud/maddenhero/scorehud_mh_teamtab_cbs",
+    )
+    assert len(ORIGINAL_IDENTITY_OVERWRITES) == len(set(ORIGINAL_IDENTITY_OVERWRITES)) == 17
+    assert ORIGINAL_IDENTITY_OVERWRITES_SET == frozenset(ORIGINAL_IDENTITY_OVERWRITES)
+    assert sum(1 for p in ORIGINAL_IDENTITY_OVERWRITES if p.startswith("content/ui/fonts/")) == 5
+    assert sum(1 for p in ORIGINAL_IDENTITY_OVERWRITES if p.startswith("ui/screen/ingame/")) == 12
+    assert not any(is_owned_write_path(p) for p in ORIGINAL_IDENTITY_OVERWRITES)
+
+
+def test_default_manifest_declares_exactly_the_17_original_identity_destinations():
+    specs = generate_default_manifest()
+    rows = original_identity_overwrites(specs)
+    declared = {row["file"] for row in rows}
+    assert declared == set(ORIGINAL_IDENTITY_OVERWRITES)
+    assert len(rows) == 17
+    for spec in specs:
+        if spec.identity_mode == "original_identity":
+            assert is_declared_original_identity(spec.dest_asset)
+            assert is_declared_original_identity(spec.res_name or spec.dest_asset)
+    assert validate_manifest(specs) == []
+
+
+def test_validate_manifest_rejects_an_unlisted_clone_destination():
+    """The H2 rule offline: a prefix violation is caught before a live build step 0."""
+    spec = _make_spec(
+        key="cbs.font.not_listed",
+        asset_class="font_ttf",
+        kind="res_clone",
+        source_vanilla="content/ui/fonts/nordtmedium",
+        dest_asset="content/ui/fonts/x",
+        bundles=[FONT_CONFIG_BUNDLE],
+        payload_rel="fonts/x.bin",
+        payload_sha256=_sha256_bytes(b"\x00\x01\x00\x00" + b"\x00" * 8),
+        res_name="content/ui/fonts/x",
+        font_family="Mu_CBS_X",
+        identity_mode="original_identity",
+    )
+    errors = validate_manifest([spec])
+    assert any("outside mu/presentation/ or mu/research/" in e for e in errors), errors
+    assert not is_owned_write_path("content/ui/fonts/x")
+
+
+def test_validate_manifest_rejects_original_identity_marked_at_an_owned_path():
+    """The exception must name one of the 17, not merely be labelled original_identity."""
+    spec = _make_spec(
+        key="cbs.font.mislabelled",
+        asset_class="font_ttf",
+        kind="res_clone",
+        source_vanilla="content/ui/fonts/nordtmedium",
+        dest_asset="mu/presentation/cbs/fonts/cbsbold",
+        bundles=[FONT_CONFIG_BUNDLE],
+        payload_rel="fonts/cbsbold.bin",
+        payload_sha256=_sha256_bytes(b"\x00\x01\x00\x00" + b"\x00" * 8),
+        res_name="mu/presentation/cbs/fonts/cbsbold",
+        font_family="Mu_CBS_Bold",
+        identity_mode="original_identity",
+    )
+    errors = validate_manifest([spec])
+    assert any("not one of D35's 17" in e for e in errors), errors
+
+
+def test_validate_manifest_allows_in_place_edits_of_existing_ea_assets():
+    """In-place edits (movie chunks, flow RES, rimefontconfig) are not clone writes."""
+    spec = _make_spec(
+        key="shared.rimefontconfig",
+        asset_class="font_ttf",
+        kind="ebx_edit",
+        source_vanilla="global/rime/rimefontconfig",
+        dest_asset="global/rime/rimefontconfig",
+        bundles=[],
+        payload_rel="",
+        payload_sha256="",
+        res_name=None,
+        identity_mode="in_place",
+    )
+    assert validate_manifest([spec]) == []
 
 
 def test_validate_manifest_accepts_valid_spec():

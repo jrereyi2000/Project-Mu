@@ -332,10 +332,14 @@ class TestPlanBuild:
             dry_run=True,
             harness_runner=_forbid_harness,
         )
-        assert res["ok"] is True
+        # M1: a plan that still contains deferred specs is partial, not a success.
+        assert res["ok"] is False
+        assert res["complete"] is False
+        assert res["status"] == "partial"
         assert res["dry_run"] is True
         assert res["manifest_count"] == 9
         assert res["deferred_step_count"] == 2
+        assert res["deferred_spec_kinds"] == {"flow_res": 1, "movie_chunk": 1}
         assert calls == []
         assert not build_dir.exists()
 
@@ -381,8 +385,13 @@ class TestRunBuildMocked:
         )
 
         assert stale_removed_before_first_call["checked"] is True
-        assert receipt["ok"] is True
+        # M1: the mini manifest still defers one flow_res and one movie_chunk.
+        assert receipt["ok"] is False
+        assert receipt["complete"] is False
+        assert receipt["status"] == "partial"
         assert receipt["dry_run"] is False
+        assert (build_dir / "qa.csv").is_file()
+        assert (build_dir / "work" / "original_identity_allow_list.txt").is_file()
         assert receipt["preflight"]["verdict"] == preflight.VERDICT_MATCH
         assert receipt["inspect"]["ok"] is True
         assert receipt["fbmod_sha256"] == _sha256_bytes(synthetic_mod_bytes)
@@ -397,7 +406,9 @@ class TestRunBuildMocked:
         assert acceptance_file.is_file()
 
         disk_receipt = json.loads(receipt_file.read_text(encoding="utf-8"))
-        assert disk_receipt["ok"] is True
+        assert disk_receipt["ok"] is False
+        assert disk_receipt["complete"] is False
+        assert disk_receipt["status"] == "partial"
         assert disk_receipt["fbmod_sha256"] == receipt["fbmod_sha256"]
         assert disk_receipt["preflight"]["verdict"] == "MATCH"
 
@@ -586,15 +597,182 @@ class TestInstallBrief:
 
         monkeypatch.setattr(mod_install, "install", _fake_install)
         mod_path = tmp_path / "mu_presentation.fbmod"
-        res = pb_build.install_brief(mod_path=mod_path, pack="Mu Test", apply=True)
+        res = pb_build.install_brief(
+            mod_path=mod_path,
+            pack="Mu Test",
+            apply=True,
+            preflight_result={"verdict": preflight.VERDICT_MATCH, "reasons": []},
+        )
         assert res["ok"] is True
         assert res["applied"] is True
+        assert res["preflight"]["verdict"] == preflight.VERDICT_MATCH
         assert captured == {
             "fbmod_path": str(mod_path),
             "pack": "Mu Test",
             "name": "Mu_Presentation.fbmod",
         }
         assert res["install_result"]["mod"] == "/Mods/Mu_Presentation.fbmod"
+
+    @pytest.mark.parametrize("verdict", ["STALE_MOD", "CACHE_STALE", "NO_GAME_DATA"])
+    def test_apply_refuses_unless_preflight_is_match(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verdict: str
+    ):
+        """L1: --apply used to skip check_stamp and install regardless of the stamp."""
+        called = []
+
+        def _forbid_install(*args, **kwargs):
+            called.append(args)
+            raise AssertionError("install must not run when preflight is not MATCH")
+
+        monkeypatch.setattr(mod_install, "install", _forbid_install)
+        with pytest.raises(mod_install.InstallError, match="refusing --apply"):
+            pb_build.install_brief(
+                mod_path=tmp_path / "mu_presentation.fbmod",
+                pack="Mu Test",
+                apply=True,
+                preflight_result={"verdict": verdict, "reasons": ["x"]},
+            )
+        assert called == []
+
+    def test_apply_with_no_stamp_refuses_without_a_game(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        def _forbid_install(*args, **kwargs):
+            raise AssertionError("install must not run without a MATCH preflight")
+
+        monkeypatch.setattr(mod_install, "install", _forbid_install)
+        # No fbmod on disk => preflight.check_stamp reports NO_GAME_DATA, so --apply refuses
+        # rather than installing an unverified artifact.
+        with pytest.raises(mod_install.InstallError, match="refusing --apply"):
+            pb_build.install_brief(
+                mod_path=tmp_path / "missing.fbmod", pack="Mu Test", apply=True
+            )
+
+
+class TestRunBuildD35:
+    """D35 through the real `run_build` path (M-2153 H2.1-H2.4)."""
+
+    def test_allow_list_is_exactly_the_17_named_paths(self, tmp_path: Path):
+        from tools.presentation_builder.manifest import ORIGINAL_IDENTITY_OVERWRITES
+
+        specs = generate_default_manifest()
+        path, rows = pb_build.write_original_identity_allow_list(specs, tmp_path / "b")
+        lines = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln and not ln.startswith("#")]
+        assert len(lines) == 17
+        assert set(lines) == set(ORIGINAL_IDENTITY_OVERWRITES)
+        assert {row["file"] for row in rows} == set(ORIGINAL_IDENTITY_OVERWRITES)
+        # Every row names its spec, so a qa.csv reader can trace an overwrite to the manifest.
+        assert all(row["spec"] for row in rows)
+
+    def test_plan_build_default_manifest_dests_satisfy_harness_prefix(self, tmp_path: Path):
+        """The audit's repro, ported: every clone dest/--res is owned or one of the 17."""
+        from tools.presentation_builder.manifest import (
+            ORIGINAL_IDENTITY_OVERWRITES_SET,
+            is_owned_write_path,
+        )
+
+        specs = generate_default_manifest()
+        build_dir = tmp_path / "plan"
+        steps = pb_build.plan_build(specs, build_dir)
+
+        def allowed(path: str) -> bool:
+            return is_owned_write_path(path) or path.strip().lower() in ORIGINAL_IDENTITY_OVERWRITES_SET
+
+        violations: list[tuple[int, str, str, str]] = []
+        for index, step in enumerate(steps):
+            cmd = step["command"]
+            verb = step["verb"]
+            if verb in ("res-clone", "texture-clone", "ebx-clone"):
+                if not allowed(cmd[3]):
+                    violations.append((index, verb, "dest", cmd[3]))
+                if "--res" in cmd and not allowed(cmd[cmd.index("--res") + 1]):
+                    violations.append((index, verb, "res", cmd[cmd.index("--res") + 1]))
+            if verb == "hud-conference-route" and not allowed(cmd[2]):
+                violations.append((index, verb, "hud", cmd[2]))
+            if verb == "ebx-set" and cmd[4].startswith("asset:") and not allowed(cmd[4][6:]):
+                violations.append((index, verb, "asset:", cmd[4][6:]))
+        assert violations == [], f"{len(violations)} write targets are not writable: {violations[:5]}"
+
+    def test_plan_build_flags_every_write_step_with_the_allow_list(self, tmp_path: Path):
+        specs = generate_default_manifest()
+        build_dir = tmp_path / "plan"
+        allow = pb_build.allow_list_path(build_dir)
+        steps = pb_build.plan_build(specs, build_dir)
+        write_steps = [
+            s for s in steps if s["verb"] in ("res-clone", "texture-clone", "ebx-clone", "hud-conference-route")
+        ]
+        verbs = {s["verb"] for s in write_steps}
+        assert verbs == {"res-clone", "texture-clone", "ebx-clone", "hud-conference-route"}
+        assert len(write_steps) > 100  # every network's fonts, textures and widgets
+        for step in write_steps:
+            cmd = step["command"]
+            assert "--allow-original-file" in cmd, step
+            assert cmd[cmd.index("--allow-original-file") + 1] == str(allow)
+
+    def test_run_build_writes_the_allow_list_and_qa_csv(self, tmp_path: Path):
+        _, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
+        build_dir = tmp_path / "build"
+        build_dir.mkdir()
+        recorded: list[list[str]] = []
+
+        def _fake_harness(cmd: list[str]) -> dict[str, Any]:
+            recorded.append(list(cmd))
+            if cmd[0] == "ebx-dump":
+                out = Path(cmd[2])
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text("{}", encoding="utf-8")
+            elif cmd[0] == "export-mod":
+                Path(cmd[2]).write_bytes(_make_synthetic_fbmod_bytes())
+            return {"ok": True}
+
+        receipt = pb_build.run_build(
+            manifest_path=manifest_path,
+            build_dir=build_dir,
+            assets_root=assets_root,
+            harness_runner=_fake_harness,
+            info_data=_make_info(),
+        )
+        allow = build_dir / "work" / "original_identity_allow_list.txt"
+        assert allow.is_file()
+        assert receipt["allow_list_path"] == str(allow)
+        qa = Path(receipt["qa_csv_path"])
+        assert qa.is_file()
+        assert qa.read_text(encoding="utf-8").splitlines()[0] == "spec,kind,file,original_path,status"
+        # The mini manifest declares no original-identity overwrite, so the allow-list holds
+        # only its comment header: nothing is permitted beyond mu/presentation/.
+        assert [ln for ln in allow.read_text(encoding="utf-8").splitlines() if ln and not ln.startswith("#")] == []
+
+    def test_run_build_reports_harness_refusal_with_the_offending_spec(self, tmp_path: Path):
+        from tools.mod_builder import harness as mod_harness
+
+        _, manifest_path, assets_root = _make_mini_manifest_and_assets(tmp_path)
+        build_dir = tmp_path / "build"
+
+        def _refusing_harness(cmd: list[str]) -> dict[str, Any]:
+            raise mod_harness.HarnessError(
+                "MmcHarness res-clone failed: clone destination must be a new asset",
+                result={"ok": False, "error": "refused"},
+            )
+
+        with pytest.raises(pb_build.BuildError) as excinfo:
+            pb_build.run_build(
+                manifest_path=manifest_path,
+                build_dir=build_dir,
+                assets_root=assets_root,
+                harness_runner=_refusing_harness,
+                info_data=_make_info(),
+            )
+        message = str(excinfo.value)
+        assert "res-clone" in message
+        assert "cbs.font.cbsbold" in message
+
+        refusal = json.loads((build_dir / "build_receipt.json").read_text(encoding="utf-8"))
+        assert refusal["refused"] is True
+        assert refusal["ok"] is False
+        assert refusal["complete"] is False
+        assert refusal["asset_key"] == "cbs.font.cbsbold"
+        assert refusal["verb"] == "res-clone"
+        assert refusal["error"].startswith("MmcHarness res-clone failed")
 
 
 class TestCliMain:
@@ -631,12 +809,15 @@ class TestCliMain:
     def test_cli_build_dry_run_json(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
         build_dir = tmp_path / "cli_dry"
         rc = cli_main.main(["build", "--dry-run", "--build-dir", str(build_dir), "--json"])
-        assert rc == 0
+        assert rc == 2  # partial: the 49 movie/flow specs are deferred (M1)
         payload = json.loads(capsys.readouterr().out)
-        assert payload["ok"] is True
+        assert payload["ok"] is False
+        assert payload["complete"] is False
+        assert payload["status"] == "partial"
         assert payload["dry_run"] is True
         assert payload["manifest_count"] == 275
-        assert payload["deferred_step_count"] > 0
+        assert payload["deferred_step_count"] == 49
+        assert payload["deferred_spec_kinds"] == {"flow_res": 1, "movie_chunk": 24, "ebx_edit": 24}
         assert not build_dir.exists()
 
     def test_cli_check_stamp_delegates_to_preflight(

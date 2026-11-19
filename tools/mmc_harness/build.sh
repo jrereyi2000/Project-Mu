@@ -8,7 +8,9 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-src="$here/MmcHarness.cs"
+# MU_MMC_HARNESS_SRC lets a test compile an alternate source tree (the regression that proves
+# a compile error fails the build instead of being skipped); default is the real source.
+src="${MU_MMC_HARNESS_SRC:-$here/MmcHarness.cs}"
 
 csc="/mnt/c/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 editor_win="${MU_MMC_EDITOR_DIR:-C:\\Madden27Modding\\MMC_Modding_Tools_v1.1.0.7\\MMC_Editor_v1.1.0.7}"
