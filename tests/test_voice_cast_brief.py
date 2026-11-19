@@ -240,6 +240,15 @@ def test_a_profile_with_no_voice_block_gets_a_slider_derived_fallback():
 
 
 # ------------------------------------------------------------------ accent --
+def test_accent_target_resolves_every_league_team_code():
+    # This league stores Arizona as AZ and Jacksonville as JAX; an unresolved code gives a GM no accent target,
+    # which shipped once (U6's live run: 41 of 137 briefs read "none").
+    assert briefs.team_accent_target("AZ") == briefs.team_accent_target("ARI")
+    assert briefs.team_accent_target("AZ") != "none"
+    for code in ("ARI", "AZ", "JAX", "JAC", "WAS", "WSH", "LV", "LVR"):
+        assert briefs.team_accent_target(code) != "none", code
+
+
 def test_accent_target_is_a_market_descriptor_from_the_team():
     assert briefs.team_accent_target("ATL") == "Southeast (small market)"
     assert briefs.team_accent_target("Falcons") == "Southeast (small market)"

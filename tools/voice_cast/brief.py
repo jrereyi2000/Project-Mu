@@ -110,7 +110,7 @@ TEAM_REGIONS = {
     "TEN": ("Titans", "Southeast"),
     "WAS": ("Commanders", "Northeast"),
 }
-TEAM_ALIASES = {"WSH": "WAS", "JAC": "JAX", "ARZ": "ARI", "LVR": "LV"}
+TEAM_ALIASES = {"WSH": "WAS", "JAC": "JAX", "ARZ": "ARI", "AZ": "ARI", "LVR": "LV"}   # AZ: this league stores Arizona as AZ (engines/coach_save_sync.py:34)
 
 # Persona words that name a role, normalised to the four cast roles plus "profile" (voice-block roles).
 ROLE_WORDS = {
