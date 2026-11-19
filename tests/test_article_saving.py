@@ -62,11 +62,13 @@ class ArticleSavingTests(unittest.TestCase):
         self.assertIn("OPENCODE_GO_API_KEY", res["error"])
 
     def test_gemini_exception_is_not_saved(self):
+        """A Gemini-named writer reports Gemini's own failure (audit-c1 F1b): without the explicit id this test
+        ran the default Go writer, so with no Go key it asserted a Go error on a test named for Gemini."""
         self.sd.api_key = "key"
         self.sd.tools = []
         genai = mock.Mock(Client=mock.Mock(side_effect=RuntimeError("quota")))
         with mock.patch.dict("sys.modules", {"google": mock.Mock(genai=genai), "google.genai": genai}):
-            res, connect = self.run_agent(live=True, save_to_db=True)
+            res, connect = self.run_agent(live=True, save_to_db=True, model="gemini-3.8-flash")
         connect.assert_not_called()
         self.assertIn("quota", res["error"])
 

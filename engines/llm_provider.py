@@ -305,20 +305,33 @@ def resolve_model(
     source: str = "",
     model: Optional[str] = None,
 ) -> str:
-    """Resolve the clean model name for the given provider."""
+    """Resolve the clean model name for the given provider.
+
+    A site's own default (`engines.gm_llm.DEFAULT_MODEL`, `GO_MODEL_FALLBACK` = `glm-5.3-flash`) is not a
+    name the caller chose: when no `provider:` prefix says so, it resolves to *this provider's* default, so
+    `LLM_PROVIDER_<LABEL>=ollama` still reads `OLLAMA_MODEL_<LABEL>` and `MU_GO_TEXT_MODEL` still wins at every
+    site (audit-c1 F2). A prefixed id is explicit and is kept.
+    """
     prov = provider.strip().lower()
     clean = model
+    explicit = False
     if clean:
         clean = clean.strip()
         if clean.startswith(("ollama:", "ollama/")):
             clean = clean[7:]
+            explicit = True
         elif clean.startswith(("gemini:", "gemini/")):
             clean = clean[7:]
+            explicit = True
         elif clean.startswith(("go:", "go/")):
             clean = clean[3:]
+            explicit = True
+
+    # The unmade choice: the id a site carries because it is the module default, not because a caller named it.
+    unnamed = bool(clean) and not explicit and clean.strip().lower() == GO_MODEL_FALLBACK.lower()
 
     if prov == "ollama":
-        if clean and clean != DEFAULT_GEMINI_MODEL:
+        if clean and clean != DEFAULT_GEMINI_MODEL and not unnamed:
             return clean
         for candidate in (source, label):
             if candidate:
@@ -329,8 +342,9 @@ def resolve_model(
         return os.environ.get("OLLAMA_MODEL") or DEFAULT_OLLAMA_MODEL
 
     if prov == "go":
-        # A Gemini id left over from the caller's default is not a Go model: use the Go default.
-        if clean and clean != DEFAULT_GEMINI_MODEL:
+        # A Gemini id left over from the caller's default is not a Go model: use the Go default. So is the Go
+        # site default itself — `MU_GO_TEXT_MODEL`, read by `default_go_model()`, wins over it (audit-c1 F2).
+        if clean and clean != DEFAULT_GEMINI_MODEL and not unnamed:
             return clean
         return default_go_model()
 
@@ -340,7 +354,7 @@ def resolve_model(
         # `LLM_PROVIDER_PRESS=gemini` with no `*_MODEL`) is not a Gemini id: answering with the Gemini default
         # beats sending `glm-5.3-flash` to Google's endpoint, where every call would fail (AUDIT glm-c8545f2 F6).
         base = clean.strip().lower().split(":")[0]
-        if base == default_go_model().lower():
+        if base == default_go_model().lower() or base == GO_MODEL_FALLBACK.lower():
             return DEFAULT_GEMINI_MODEL
         return clean
     return DEFAULT_GEMINI_MODEL

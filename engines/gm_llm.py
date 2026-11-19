@@ -11,6 +11,8 @@ a deal.
 """
 import os
 
+from engines.llm_config import DEFAULT_MODEL as DEFAULT_GEMINI_MODEL
+
 DEFAULT_MODEL = "glm-5.3-flash"       # D3 (JR 2026-11-13): every short-call site on OpenCode Go, for allowance,
 #                                       # with the quality re-read still owed (GLM_UNIFICATION_MEASUREMENTS.md §1).
 #                                       # `gemini-3.8-flash` stays the explicit fallback route, not the default.
@@ -25,7 +27,10 @@ class GeminiText:
     """prompt -> text through one genai client, every call counted by a UsageMeter. flush() writes the counted
     calls to llm_usage under `label` (never raises)."""
 
-    def __init__(self, key, label, model=DEFAULT_MODEL, temperature=0.7, thinking_level=None, client=None):
+    def __init__(self, key, label, model=DEFAULT_GEMINI_MODEL, temperature=0.7, thinking_level=None, client=None):
+        """A Gemini client with the Gemini default when no model is named. It used to default to the GM site's
+        Go id (`glm-5.3-flash`), which reads as a caller-named model on a Gemini client; every caller passes one
+        today, but the default is now the model this client can actually reach (audit-c1)."""
         from google import genai
         from db.llm_usage import UsageMeter
         from engines.llm_config import make_content_config, resolve_thinking_level
@@ -65,7 +70,15 @@ class GeminiText:
 def make_llm(label, model=DEFAULT_MODEL, enabled=True, thinking_level=None, client=None,
              provider=None, fallback_model=None):
     """The live prompt -> text callable, or None (template fallback) when disabled, without a key, or when the
-    provider is unavailable."""
+    provider is unavailable.
+
+    `model` defaults to the site's Go id, and `resolve_model` treats a bare copy of it as *unnamed*: the provider
+    that wins builds its own default model, so `LLM_PROVIDER_<LABEL>=ollama` reads `OLLAMA_MODEL_<LABEL>` /
+    `OLLAMA_MODEL` and `MU_GO_TEXT_MODEL` wins on the Go route (audit-c1 F2). An explicitly prefixed id
+    (`go:glm-5.3-flash`) is a caller's choice and is kept. A bare `glm-5.3-flash:low` keeps its old routing (a
+    `:level` id is not the bare Go id the provider rule recognises, so it resolves as Gemini); use
+    `go:glm-5.3-flash:low` for the Go route with a thinking level.
+    """
     if not enabled:
         return None
     from engines.llm_provider import GoText, ProviderText, llm_disabled, resolve_model, resolve_provider

@@ -10,6 +10,7 @@ except Exception:
     pass
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from newsroom.swarm_dispatcher import SwarmDispatcher, build_weekly_assignment_brief
+from newsroom.model_default import DEFAULT_WRITER_MODEL
 
 def get_default_season_and_week(db_conn_info: str):
     """Finds the latest season and completed week from the database."""
@@ -52,8 +53,8 @@ def main():
     parser.add_argument("--team", type=str, default="DAL", help="Team name, abbreviation, or ID for local pipeline test (default: DAL).")
     parser.add_argument("--archetype", type=str, default=None, help="Target a specific agent archetype (e.g. BARNWELL, SANDO, JOYNER, ROSENTHAL, CHADIHA, MCAFEE, KIMES).")
     parser.add_argument("--article-type", type=str, default=None, help="Optionally target/override the Article Type (e.g. MACRO_SLATE_RECAP, PLAYER_DEEP_PROFILE, FRANCHISE_STATE_OF_THE_UNION, SINGLE_GAME_SCHEMATIC_AUTOPSY).")
-    parser.add_argument("--live", action="store_true", help="Send the compiled prompt to Gemini API and print the generated article/tweet.")
-    parser.add_argument("--model", type=str, default="gemini-3.8-flash", help="Gemini model name to use for live generation (default: gemini-3.8-flash).")
+    parser.add_argument("--live", action="store_true", help="Send the compiled prompt to the model's provider and print the generated article/tweet.")
+    parser.add_argument("--model", type=str, default=DEFAULT_WRITER_MODEL, help=f"Model name to use for live generation (default: the writer default, {DEFAULT_WRITER_MODEL}).")
     parser.add_argument("--article-count", type=int, default=None, help="Truncate the commissioned slate to N articles (default: full 10-slot Editorial Matrix).")
     parser.add_argument("--api-key", type=str, default=None, help="Optional Gemini API key override (defaults to GEMINI_API_KEY env var).")
     args = parser.parse_args()

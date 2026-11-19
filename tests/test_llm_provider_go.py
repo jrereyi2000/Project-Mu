@@ -427,6 +427,49 @@ class MakeLlmGoTests(unittest.TestCase):
         self.assertEqual(gemini.call_args.args[2], DEFAULT_GEMINI_MODEL)
 
 
+class MakeLlmSiteEnvTests(unittest.TestCase):
+    """audit-c1 F2: the site default is a Go id, and it must read as *unnamed* when a provider is chosen, so the
+    site's own env override wins again. Before the fix `make_llm` passed `glm-5.3-flash` as a caller-named model:
+    `LLM_PROVIDER_<LABEL>=ollama` posted GLM to Ollama and ignored `OLLAMA_MODEL_*`, and `MU_GO_TEXT_MODEL` was
+    ignored at every site. All offline: the Ollama call is never made and the Go client is injected."""
+
+    def setUp(self):
+        clear_go_client()
+
+    def tearDown(self):
+        clear_go_client()
+
+    def test_ollama_label_env_model_wins(self):
+        with mock.patch.dict(os.environ, {"LLM_PROVIDER_GM_RATIONALE": "ollama",
+                                          "OLLAMA_MODEL_GM_RATIONALE": "qwen3:8b"}, clear=True):
+            llm = make_llm("gm_rationale")
+        self.assertIsInstance(llm, ProviderText)
+        self.assertEqual(llm.provider, "ollama")
+        self.assertEqual(llm.model, "qwen3:8b")
+
+    def test_mu_go_text_model_wins_at_a_site(self):
+        client = FakeGoClient("gm line")
+        with mock.patch.dict(os.environ, {"LLM_PROVIDER": "go",
+                                          "MU_GO_TEXT_MODEL": "muse-spark-1.3-contributor"}, clear=True):
+            llm = make_llm("gm_rationale", client=client)
+        self.assertIsInstance(llm, GoText)
+        self.assertEqual(llm.model_name, "muse-spark-1.3-contributor")
+
+    def test_no_env_still_goes_to_the_go_default(self):
+        client = FakeGoClient("gm line")
+        with mock.patch.dict(os.environ, {}, clear=True):
+            llm = make_llm("gm_rationale", client=client)
+        self.assertIsInstance(llm, GoText)
+        self.assertEqual(llm.model_name, "glm-5.3-flash")
+
+    def test_an_explicitly_named_go_model_still_wins(self):
+        client = FakeGoClient("gm line")
+        with mock.patch.dict(os.environ, {"MU_GO_TEXT_MODEL": "muse-spark-1.3-contributor"}, clear=True):
+            llm = make_llm("gm_rationale", model="go:glm-5.3-flash", client=client)
+        self.assertIsInstance(llm, GoText)
+        self.assertEqual(llm.model_name, "glm-5.3-flash")
+
+
 class GoAllowanceFallbackTests(unittest.TestCase):
     """D3 (JR 2026-11-13, docs/reference/OPEN_DECISIONS.md): a Go call that fails on the Go weekly/monthly
     allowance answers through Gemini ONCE, so the site flips keep the pipeline alive during the outage. The one

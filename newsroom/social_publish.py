@@ -869,10 +869,14 @@ def run_social_week(conn_info: str, season: int, week: int, model: str = None, d
 def run_team_social(conn_info: str, season: int, week: int, team_id: int, local_articles=(), model: str = None,
                     max_workers: int = None, client=None, tagger=None, log=print) -> dict:
     """A team wakeup's Agent Wire posts (plan_team_wakeup), saved with slot 'Agent Wire Local'; trends refreshed.
-    local_articles: [(article dict with id/headline/excerpt/article_type/slot, agent_id)] to share."""
+    local_articles: [(article dict with id/headline/excerpt/article_type/slot, agent_id)] to share.
+
+    The model is the caller's, else `SOCIAL_MODEL`, else the desk config's own `model` — the override order the
+    docs promise and the weekly run uses (audit-c1 F3: only the desk config was read, so a set `SOCIAL_MODEL`
+    never reached Agent Wire Local)."""
     import psycopg
     cfg = load_config()
-    model = model or cfg["model"]
+    model = model or os.environ.get("SOCIAL_MODEL") or cfg["model"]
     max_workers = max_workers or cfg.get("max_workers", 5)
     with psycopg.connect(conn_info) as conn:
         with conn.cursor() as cur:

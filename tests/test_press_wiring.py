@@ -229,6 +229,45 @@ class CompiledPromptTests(unittest.TestCase):
             dispatcher.dispatch_team_local(team_id=5, brief={}, season=2036, week=6, live=True, save_to_db=True)
         self.assertIsNone(social.call_args.kwargs["model"])
 
+    def _team_social_model(self, model=None, social_model=None):
+        """The model `run_team_social` hands to `_model_client`, stopping before any post is written."""
+        from newsroom import social_publish as sp
+        env = {"SOCIAL_MODEL": social_model} if social_model is not None else {}
+        cur = mock.MagicMock()
+        cur.fetchall.return_value = []
+        conn = mock.MagicMock()
+        conn.__enter__.return_value = conn
+        conn.cursor.return_value.__enter__.return_value = cur
+        seen = {}
+
+        def _client(m):
+            seen["model"] = m
+            raise RuntimeError("stop before writing")
+
+        with mock.patch.dict(os.environ, env):
+            if social_model is None:
+                os.environ.pop("SOCIAL_MODEL", None)
+            with mock.patch.object(sp, "load_week_context", return_value={"teams": {}}), \
+                    mock.patch.object(sp, "plan_team_wakeup",
+                                      return_value={"assignments": [{"kind": "BEAT"}]}), \
+                    mock.patch.object(sp, "ensure_followers", return_value={}), \
+                    mock.patch.object(sp, "_model_client", side_effect=_client), \
+                    mock.patch("psycopg.connect", return_value=conn):
+                with self.assertRaises(RuntimeError):
+                    sp.run_team_social("dbname=none", 2036, 3, 7, model=model, tagger=object())
+        return seen["model"]
+
+    def test_run_team_social_reads_social_model(self):
+        """audit-c1 F3: `SOCIAL_MODEL` still wins for Agent Wire Local, as the docstring, PROJECT_SPEC §7 and the
+        P8-06 row all promise. The code read only the desk config, so the env override was dead; the explicit
+        `model` still beats the env, and with neither the desk's own `glm-5.3-flash` answers."""
+        from newsroom.social_publish import load_config
+        self.assertEqual(self._team_social_model(social_model="gemini-3.8-flash"), "gemini-3.8-flash")
+        self.assertEqual(self._team_social_model(model="muse-spark-1.3-contributor",
+                                                 social_model="gemini-3.8-flash"),
+                         "muse-spark-1.3-contributor")
+        self.assertEqual(self._team_social_model(), load_config()["model"])
+
 
     def test_dispatch_team_local_docstring_matches_the_code(self):
         """P8-06a: the AUDIT R6 F3 note describes the decision as it now stands — Agent Wire Local is GLM on
