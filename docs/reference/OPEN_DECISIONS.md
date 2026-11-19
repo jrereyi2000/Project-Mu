@@ -699,7 +699,7 @@ with the reasoning call sitting in front of the TTS.
 with the four `voice_...` IDs, `spike_report.json`); board M-2163/M-2165.
 **First step.** None — the spike was it. The next step is a **plan** for the 64-voice production run plus the
 conversational-input shaping, not another decision. The accent session's Kokoro plan
-(`docs/not_started/REGIONAL_ACCENT_POC_PLAN.md`, untracked WIP) is now the players' layer only.
+(`docs/not_started/REGIONAL_ACCENT_POC_PLAN.md`, rewritten for the local GPU in `099b512f`) is now the players' layer only.
 
 ---
 
