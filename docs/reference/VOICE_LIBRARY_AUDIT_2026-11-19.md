@@ -54,7 +54,8 @@ preview audio (range $0.00174–$0.00762), against the plan's estimate of $0.006
 crude timbre metric, while two variants of one base land 2.16–3.46 apart — the same six files read as **two families of
 three**, not three voices twice, and you can hear which family a voice came from. Within a family the variants are
 usually as far apart as two different catalogue voices, but the instructions are obeyed unevenly: **pitch moved the
-wrong way in 2 of 6 remixes** (the Southern coach asked to go "older, lower" came back **+2.0 semitones higher**), and
+wrong way in 1 of 6 remixes** (the Southern coach asked to go "older, lower" came back **+2.0 semitones higher**);
+one asked to sound "younger and brighter" moved only **+0.6 semitones**, under the threshold where a listener notices, and
 one asked for "quicker" came back 0.36 s **slower**. On the five-step age axis, **the first two steps are 0.48 semitones
 apart — one voice, not two** — and step four **reverses** (+2.14 st after "older, lower"). So: remix is a good way to
 build a *family* (a GM and his coach sounding related, three beat reporters on one beat, one persona at three ages) and
@@ -160,11 +161,11 @@ genuinely different catalogue voices are 3.07–4.17 apart. So the instruction m
 identity survives underneath, and the six do not collapse into one. Where that leaves JR is a question of ear, not of
 tolerance: the files are labelled plainly in
 `data/reference/voice_library_audit/README.md` with what each was asked to do and what it measured, one line each,
-including the three cases where the instruction was **not** obeyed (pitch reversed twice, "quicker" came back slower).
+including the cases where the instruction was **not** obeyed (pitch reversed once, one "brighter" that is inaudible, one "quicker" that came back slower).
 **This session has no audio input and listened to nothing** — the measurements rank the files; JR's verdict decides.
 
 **Cost:** median **$0.00254** per remix (13 creates, $0.0454 total) and median **$0.00124** per 120-character line
-(15 renders, $0.0189 total; ≈ **$0.0104 / 1k chars**, between the spike's Flash and Flash-Lite figures and consistent
+(15 renders, $0.0189 total; ≈ **$0.0103 / 1k chars**, between the spike's Flash and Flash-Lite figures and consistent
 with Flash-Lite). Total **$0.0643**.
 
 ---
