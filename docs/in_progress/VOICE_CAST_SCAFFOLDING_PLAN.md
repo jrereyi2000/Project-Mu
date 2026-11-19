@@ -1,6 +1,6 @@
 # Project Mu: Voice Cast Scaffolding Plan
 
-**Status:** approved by JR (2026-11-19); building, wave 1 of 3 done.
+**Status:** approved by JR (2026-11-19); building, wave 2 of 3 done.
 **Builds on:** [`OPEN_DECISIONS.md`](../reference/OPEN_DECISIONS.md) **D34** (Gemini 3.8 TTS for the ~64 named cast;
 Kokoro keeps the players), [`VOICE_AGENTS_FEASIBILITY.md`](../reference/VOICE_AGENTS_FEASIBILITY.md) §10 (the measured
 spike), [`REGIONAL_ACCENT_POC_PLAN.md`](REGIONAL_ACCENT_POC_PLAN.md) (the **players'** layer — a different question, not
@@ -379,7 +379,7 @@ No path appears twice. No existing file is modified, so this plan collides with 
 | U1b brief_input contract | 1 | voice-cast/u1b | /tmp/opencode/vc-u1b | merged, 30 cast + 27 brief tests | see git |
 | U2 brief | 1 | voice-cast/u2 | /tmp/opencode/vc-u2 | merged, 27 tests pass | see git |
 | U3 registry | 1 | voice-cast/u3 | /tmp/opencode/vc-u3 | merged, 34 tests pass | 5b29f29c |
-| U4 design + stock | 2 | | | | |
+| U4 design + stock | 2 | voice-cast/u4 | /tmp/opencode/vc-u4 | merged, 145 tests on main | see git |
 | U5 render | 2 | voice-cast/u5 | /tmp/opencode/vc-u5 | merged, 113 tests on main | see git |
 | U7 probe | 2 | voice-cast/u7 | /tmp/opencode/vc-u7 | merged, 9 probe tests | see git |
 | U6 CLI | 3 | | | | |
