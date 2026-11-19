@@ -1,6 +1,6 @@
 # Project Mu: Voice Cast Scaffolding Plan
 
-**Status:** **approved by JR (2026-11-19)** — see "JR's answers" below. Not yet moved to `docs/in_progress/`.
+**Status:** approved by JR (2026-11-19); building, wave 1 of 3.
 **Builds on:** [`OPEN_DECISIONS.md`](../reference/OPEN_DECISIONS.md) **D34** (Gemini 3.8 TTS for the ~64 named cast;
 Kokoro keeps the players), [`VOICE_AGENTS_FEASIBILITY.md`](../reference/VOICE_AGENTS_FEASIBILITY.md) §10 (the measured
 spike), [`REGIONAL_ACCENT_POC_PLAN.md`](REGIONAL_ACCENT_POC_PLAN.md) (the **players'** layer — a different question, not
@@ -370,3 +370,15 @@ No path appears twice. No existing file is modified, so this plan collides with 
 | Q2 | Where does the registry live? | **A JSON file** under `data/voice_cast/`. |
 | Q3 | Does every voice need JR's approval? | **Yes**, per voice on the listen page, stock assignments included. |
 | Q4 | Who runs the design when the sim reaches 2034? | **JR runs the data session.** The scaffold makes it one command with a dry-run estimate in front of it. |
+
+## 9. Build log
+
+| Unit | Wave | Branch | Worktree | Result | Merge |
+|---|---|---|---|---|---|
+| U1 cast | 1 | | | | |
+| U2 brief | 1 | | | | |
+| U3 registry | 1 | voice-cast/u3 | /tmp/opencode/vc-u3 | merged, 34 tests pass | see git |
+| U4 design + stock | 2 | | | | |
+| U5 render | 2 | | | | |
+| U7 probe | 2 | | | | |
+| U6 CLI | 3 | | | | |
