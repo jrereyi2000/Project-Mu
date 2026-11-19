@@ -392,6 +392,11 @@ CLASSES: Sequence[Class] = (
         "the CAREER-TUNE-* clone's sha256 changed since its last recorded run",
         (r"^<save> changed since its last recorded run",),
     ),
+    Class(
+        "refused-registry-unreadable",
+        "the clone's sha256 registry cannot be read (it exists but is not a registry)",
+        (r"^<save>: the clone-sha registry cannot be read",),
+    ),
     # --- in-game steering --------------------------------------------------------------
     Class(
         "in-game-escape-no-pause",

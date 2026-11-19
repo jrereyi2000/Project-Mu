@@ -630,3 +630,16 @@ def test_spike_start_records_an_unchanged_clone_and_the_receipt_carries_it(tmp_p
     assert result["save_sha"]["answer"] == "unchanged"
     recorded = jobs.read_save_shas(registry)["CAREER-TUNE-SPIKE"]
     assert recorded["sha256"] == sha(clone) and recorded["job"] == "spike-start"
+
+
+def test_the_unreadable_registry_refusal_is_one_indexed_signature():
+    """A fail-closed refusal is a named signature too, not one row per registry path (F3)."""
+    from tools import madden_failures as mf
+    why = ("CAREER-TUNE-DEMO: the clone-sha registry cannot be read (/tmp/one/.save_shas.json: not "
+           "valid JSON (line 1 column 30)); nothing is written")
+    other = why.replace("/tmp/one", "/somewhere/else")
+    assert mf.mask(why) != "" and mf.classify("refused", mf.mask(why)) == \
+        mf.classify("refused", mf.mask(other)), "two registry paths must be one signature"
+    key, signature = mf.classify("refused", mf.mask(why))
+    assert key == "refused-registry-unreadable", (key, signature)
+    assert "refused-registry-unreadable" in mf.parse_guide()
