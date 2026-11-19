@@ -1,6 +1,7 @@
 # Project Mu: Owned Presentation Mod Plan
 
-**Status:** approved by JR (2026-11-19); building, wave 1 of 2.
+**Status:** approved by JR (2026-11-19); building, wave 1 of 2 done.
+- **As built (Wave 1):** U1's C# changes (`ebx-diag`, `EbxWriterUnblock`/`RawRiffEbx`, `hud-conference-route`), U2's 275-entry manifest/stager (`tools/presentation_builder/{__init__,manifest,stage}.py`), and U3's `preflight.py` merged cleanly onto `main`; U1's live `bash tools/mmc_harness/build.sh` compile and live `MmcHarness.exe ebx-diag` run against build `3487906` could not execute inside the Linux sandbox (no `/mnt/c` or `wslpath`), so that Windows-interop compile/diagnostic step stays queued on the WSL PC before a live `mu_presentation.fbmod` export runs.
 **Builds on:** `PROJECT_SPEC.md` §1.1, [`DYNAMIC_PRESENTATION_MOD_PLAN.md`](../not_started/DYNAMIC_PRESENTATION_MOD_PLAN.md) (predecessor exploration plan), [`DYNAMIC_PRESENTATION_HANDOFF.md`](DYNAMIC_PRESENTATION_HANDOFF.md), [`DYNAMIC_PRESENTATION_RESEARCH.md`](DYNAMIC_PRESENTATION_RESEARCH.md) §"Offline packaging boundary", [`MOD_APPLIED_ASSET_RECOVERY.md`](../reference/MOD_APPLIED_ASSET_RECOVERY.md), [`MOD_BUILDING.md`](../reference/MOD_BUILDING.md), [`MADDEN_FAILURES.md`](../reference/MADDEN_FAILURES.md) §6.
 
 **Goal:** Replace spliced third-party scorebug and presentation mods with one self-maintained Mu presentation package (`Mu_Presentation.fbmod`) built deterministically from vanilla build-`3487906` EBX graphs and our owned visual/font binary payloads, so EA game updates no longer break our presentation stack silently or require manual upstream mod-splicing.
@@ -253,3 +254,6 @@ All design-changing questions were answered before writing (recorded as **D1–D
 
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
+| U1 | 1 | `swarm-u1-harness-322d9dcf` | removed on `kill` | merged (offline verified; `csc.exe` compile & live `ebx-diag` queued for PC) | `3df07197` |
+| U2 | 1 | `swarm-u2-manifest-05e82ecb` | removed on `kill` | merged | `28f0afb9` |
+| U3 | 1 | `swarm-u3-preflight-95adf2e9` | removed on `kill` | merged | `fccc4782` |
