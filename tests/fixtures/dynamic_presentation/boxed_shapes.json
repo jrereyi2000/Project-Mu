@@ -1,5 +1,5 @@
 {
- "description": "The boxed-value shapes a reader meets, each in the encodings the dumper has written: 'old' is a node with no `resolved` block (the export before the block existed), 'legacy' adds the pointer stub the harness at 2870c155 wrote (`category` + `kind` only, with `DumpPointer`'s name and file GUID left in `value`), and 'new' adds the complete block EbxDumper.ResolveBoxed writes at 1009c91b and after. Synthetic, from `EbxDumper.Dump`/`DumpPointer`/`ResolveBoxed` in tools/mmc_harness/MmcHarness.cs; the real captures that exercise the same shapes are tests/fixtures/dynamic_presentation/chooser_boxed_slice.json and the git-ignored verify_output/ dumps.",
+ "description": "The boxed-value shapes a reader meets, each in the encodings the dumper has written: 'old' is a node with no `resolved` block (the export before the block existed), 'legacy' adds an incomplete block an earlier harness wrote (`category` + `kind` only, with the name left out), and 'new' adds the complete block EbxDumper.ResolveBoxed writes at 1009c91b and after. The pointer shapes' legacy block is the 2870c155 stub, which leaves `DumpPointer`'s name and file GUID in `value`; the leaf shapes' is 2870c155's `kind: struct` fallthrough for every box that was not a CString, a meta-reference or a pointer (Enum, Guid, a raw string, a number, a bool), except `guid` and `boxed_string`, which carry the 1009c91b `kind: value` a raw CLR string/Guid got. Synthetic, from `EbxDumper.Dump`/`DumpPointer`/`ResolveBoxed` in tools/mmc_harness/MmcHarness.cs; the real captures that exercise the same shapes are tests/fixtures/dynamic_presentation/chooser_boxed_slice.json and the git-ignored verify_output/ dumps.",
  "shapes": [
   {
    "shape": "external_pointer",
@@ -57,6 +57,7 @@
    },
    "value": "ScoreHud_Standard",
    "display": "BoxedValueRef 'ScoreHud'",
+   "resolved_legacy": {"category": "ScoreHud", "kind": "struct"},
    "resolved_new": {"category": "ScoreHud", "kind": "string", "name": "ScoreHud_Standard"}
   },
   {
@@ -70,6 +71,7 @@
    },
    "value": "356cff80-4fcf-11ed-8289-bfca7f413c71",
    "display": "BoxedValueRef 'Guid'",
+   "resolved_legacy": {"category": "Guid", "kind": "value", "name": null},
    "resolved_new": {"category": "Guid", "kind": "string", "name": "356cff80-4fcf-11ed-8289-bfca7f413c71"}
   },
   {
@@ -83,6 +85,7 @@
    },
    "value": 2,
    "display": "BoxedValueRef 'Int32'",
+   "resolved_legacy": {"category": "Int32", "kind": "struct"},
    "resolved_new": {"category": "Int32", "kind": "value", "name": null}
   },
   {
@@ -96,6 +99,7 @@
    },
    "value": true,
    "display": "BoxedValueRef 'Boolean'",
+   "resolved_legacy": {"category": "Boolean", "kind": "struct"},
    "resolved_new": {"category": "Boolean", "kind": "value", "name": null}
   },
   {
@@ -146,6 +150,7 @@
    },
    "value": "[RimeBannerWidgetChooser] Unhandled Visual Type: ",
    "display": "BoxedValueRef 'String'",
+   "resolved_legacy": {"category": "String", "kind": "value", "name": null},
    "resolved_new": {
     "category": "String",
     "kind": "string",

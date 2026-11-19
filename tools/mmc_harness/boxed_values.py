@@ -5,9 +5,12 @@ for every reference, including the chooser's four score-widget interface default
 to know that `value.$type == FootballMetaReferenceAsset` means `value.AssetName`. `tools/mmc_harness/
 MmcHarness.cs` now writes a `resolved` block beside the old field, and this module is the reader side
 of that contract: it resolves a dump that has the block, and derives the same answer from a dump that
-predates it. A dump whose block is the harness before 1009c91b's pointer stub (only `category` and
-`kind: pointer`) still carries the target's name and file GUID in `value`; those two fields are
-filled from it, so old and new exports answer the same shape.
+predates it. Older harnesses wrote blocks that are incomplete or wrong about the kind — the harness
+before 1009c91b wrote only `category` + `kind: pointer` for a reference, and left the target's name
+and file GUID in `value`; f9280e3b/2870c155 wrote a bare `kind: struct` for every box that was not a
+CString, a meta-reference or a pointer; 1009c91b wrote `kind: value` for a raw CLR string or Guid. A
+block whose kind the raw JSON value cannot have is re-derived from that value, so every export answers
+one shape per box: the current block's answer when the block is right, the no-block answer otherwise.
 
 What it does **not** resolve is a meta-reference's bundle: the name a box holds lives in the EBX, but
 the name→bundle table lives in the `BundleRefTable`'s **res** payload (`broadcast_banner_bundles.bin`, a
@@ -69,7 +72,32 @@ def resolve_node(node: dict) -> dict:
             # empty box the old exports report as `kind: null`; an emitted `pointer` beside a null
             # value is the older classifier, not a reference.
             entry["kind"] = "null"
+        elif _kind_contradicts_value(entry["kind"], value):
+            # A kind the raw JSON value cannot have is an older harness's fallthrough, not an
+            # answer: f9280e3b/2870c155 wrote `kind: struct` (no name) for every box that was not
+            # a CString, a meta-reference or a pointer, so an Enum, Guid, raw string, number and
+            # bool lost their name, and 1009c91b wrote `kind: value` for a raw string/Guid. The
+            # raw value is the truth, so answer it as a dump without the block does.
+            entry = _resolve_value(display, entry["category"], value)
         return entry
+    return _resolve_value(display, category, value)
+
+
+def _kind_contradicts_value(kind: str, value: object) -> bool:
+    """True when a `resolved` block's `kind` cannot describe its raw JSON `value`."""
+    if value is None:
+        return kind not in ("null", "pointer")
+    if isinstance(value, str):
+        return kind != "string"
+    if isinstance(value, (bool, int, float)):
+        return kind != "value"
+    if isinstance(value, dict):
+        return kind not in ("struct", "pointer", "meta_reference")
+    return False
+
+
+def _resolve_value(display: object, category: str | None, value: object) -> dict:
+    """The entry a dump without a `resolved` block gets, derived from the raw `value` alone."""
     entry = {"display": display, "category": category, "kind": "null", "name": None,
              "asset_type": None, "value_guid": None}
     if value is None:

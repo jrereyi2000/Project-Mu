@@ -179,10 +179,36 @@ def test_a_legacy_pointer_block_still_answers_the_name_and_file_guid():
     back from there; an unnamed external target stays unnamed with its GUID, and a Null pointer
     stays the empty box."""
     legacy = [s for s in shapes() if "resolved_legacy" in s]
-    assert {s["shape"] for s in legacy} == {"external_pointer", "external_pointer_unnamed", "null_pointer"}
-    for shape in legacy:
+    pointer_shapes = [s for s in legacy
+                      if s["shape"] in {"external_pointer", "external_pointer_unnamed", "null_pointer"}]
+    assert len(pointer_shapes) == 3
+    for shape in pointer_shapes:
         entry = shape_entry(shape, "legacy")
         assert {k: entry[k] for k in ENTRY_KEYS} == shape["expected"], shape["shape"]
+
+
+def test_a_legacy_leaf_block_keeps_the_name_the_old_harness_dropped():
+    """f9280e3b/2870c155's `ResolveBoxed` fell through to `kind: struct` for every box that was not
+    a CString, a meta-reference or a pointer — so an Enum, a Guid, a raw string, a number and a bool
+    all lost their name — and 1009c91b wrote `kind: value` (no name) for a raw CLR string/Guid. The
+    raw JSON value is the truth, so each answers the no-block answer, name included."""
+    legacy = {s["shape"]: s for s in shapes() if "resolved_legacy" in s}
+    for name in ("enum", "guid", "numeric_value", "bool_value", "boxed_string"):
+        shape = legacy[name]
+        for encoding in ("legacy", "old", "new"):
+            entry = shape_entry(shape, encoding)
+            assert {k: entry[k] for k in ENTRY_KEYS} == shape["expected"], (name, encoding)
+
+
+def test_a_legacy_block_that_agrees_with_a_dict_is_left_alone():
+    """Only a kind the raw value cannot have is re-derived: a legacy `struct` beside a dict keeps
+    the block's answer, and a populated meta-reference block is not rebuilt from `AssetName`."""
+    doc = {"root": {"$type": "Root", "V": {
+        "$BoxedValueRef": "BoxedValueRef 'Pointer'",
+        "value": {"$type": "FootballMetaReferenceAsset", "AssetName": "FromValue"},
+        "resolved": {"category": "Pointer", "kind": "struct"}}}}
+    entry = bv.resolve_export(doc)["boxed"][0]
+    assert (entry["kind"], entry["name"], entry["asset_type"]) == ("struct", None, None)
 
 
 def test_a_populated_pointer_block_is_not_overwritten_from_the_raw_value():
