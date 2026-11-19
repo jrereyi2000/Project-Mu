@@ -170,6 +170,46 @@ The full reviewed import — the classifications JR actually signs — is **JR's
 tuning run that needs the trust graph measures P5 against a database whose identities were imported this way, and
 the shadow report may not claim more than that.
 
+### P5-02 decided (2026-11-19)
+
+JR answered all five `REVIEW.md` §7 items, and `p5-apply` wrote the final pair from the drafts —
+`data/tuning/seasons/p5-02/classifications.json` and `cutoff.json`, the same three receipts with
+`reviewed_at` = `effective_at` = 2026-11-19 and `reviewer` **JR** (the `*.draft.json` files stay beside them for the
+record). The decisions, so the next database does not re-litigate them:
+
+1. **The two player receipts are `generated`.** D11–D13 hold for a tuning league: the 2,847 loaded roster players
+   and the 389-man 2027 class are fictional characters with engine-generated profiles, and no research is done into
+   the real person a name matches.
+2. **`staff:scout` is carried forward verbatim** from `data/personality/p1_11_scout_receipt/`.
+3. **GMs belong in the lifecycle; owners are maintained outside the save, in Project Mu only.** Neither is part of
+   this import — it needs work that does not exist yet (see the follow-on note below).
+4. **Dates and reviewer approved:** `reviewed_at` and `effective_at` 2026-11-19, `reviewer` `JR`.
+5. **The cutoff is the universe's registered start**, `{2026, league_start, 0}` — the only checkpoint that allocates;
+   at the save's week 2 all 2,847 roster players would be held `resolve_by_alias` and `bind-players` would bind
+   nothing.
+
+Measured offline on P5-02's own snapshot (2026-11-19, nothing written to the database): `preview` gives **3,236
+people, all `generated`/`initialize`** (2,035 Signed + 535 FreeAgent + 277 PracticeSquad + 389 Draft), `unresolved`
+0, **2 `unsupported_status` issues** (`players[853]` `Created` "Generic Player", `players[1516]` `None` "Carter
+Landry"), exit 0 — `manifest_sha256` `0e6b5c3b…`. With the database's own `export` as `--existing` the people,
+actions, counts and issues are byte-identical and only `preconditions.existing_sha256` — and with it the manifest
+hash, `e609e273…` — moves, because the tuning database holds 32 legacy GM persona ids and no lifecycle people. That
+`--existing` manifest is the one **reviewed and applied**, after a fresh backup: without it `apply` refuses
+`lifecycle state changed since preview`.
+
+**Out of scope, one unit for a builder: "staff into the lifecycle".** JR wants GMs in the lifecycle and owners from
+Project Mu's own data, and the profiles are ready — `personality/coach_profiles.lifecycle_entries()` and
+`personality/owner_profiles.lifecycle_entries()` emit 96 coach and 32 owner entries, all `approved` by JR 2026-11-07 —
+but nothing consumes them outside the tests, and `personality_inventory --staff` wants
+`{role, aliases, source_person_id, profile, creation_receipt}` where the entries carry
+`{key, name, role, birth_key, alias, initial_values, review_receipt}`, so an adapter is missing. The lifecycle rules
+are strict (`personality/lifecycle.py:_staff_people`): `real` without a profile stays `pending
+real_profile_missing`, `generated` with a profile is `quarantined`, `generated` without a `creation_receipt` stays
+`pending missing_creation_receipt`. GMs have no staff-entry path at all — only `python3 -m personality adopt --gm
+--universe …`, which adopts the 32 legacy `gm_profiles` rows. So the unit is **adapter + GM adoption + the three
+receipts (`staff:coach`, `staff:gm`, `staff:owner`)**, and none of it blocks the held envelopes, which need only the
+two player receipts.
+
 ## 3. Create, reset, drop
 
 Use the repo's virtualenv: `.venv/bin/python3`.
