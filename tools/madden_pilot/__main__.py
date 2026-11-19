@@ -489,6 +489,21 @@ def _sha_guard_flag(parser):
                              "recorded run; the receipt records that the escape was used")
 
 
+def _splash_flag(parser):
+    """`--keep-splash` on the two jobs that start the game (JR 2026-11-19).
+
+    The launch path kills the EA splash holders (`EALaunchHelper.exe`, `EALauncher.exe`) as soon as
+    `Madden27.exe` exists, because with EA Desktop in offline mode the helper's shared-RTP splash
+    never receives the launch-complete event and sits over the game for the whole session
+    (`MADDEN_FAILURES.md`). `--keep-splash` is the escape hatch: the receipt still records what was
+    there, and nothing is killed, for a run that wants the splash left as evidence.
+    """
+    parser.add_argument("--keep-splash", action="store_true",
+                        help="leave the EA splash holders running once Madden is up, instead of killing "
+                             "EALaunchHelper.exe/EALauncher.exe; the result still records what was there "
+                             "(the splash stays over the game, so drive nothing until it is gone)")
+
+
 def _preflight_flags(parser, load_stall=False):
     """`--no-preflight` on every job that acts on a live game, and `--load-stall` on a launching one.
 
@@ -533,6 +548,7 @@ def build_parser():
                         "symlink step, which MMC reports as 'The operation was canceled by the user'")
     _direct_exe_flag(s)
     _preflight_flags(s, load_stall=True)
+    _splash_flag(s)
     s = sub.add_parser("clone-save", parents=[common], help="copy a save to CAREER-TUNE-<name>")
     s.add_argument("--from", dest="src", default=jobs.BASELINE_SAVE)
     s.add_argument("--to", dest="dst", required=True)
@@ -605,6 +621,7 @@ def build_parser():
                         "'The operation was canceled by the user' when the elevation is not approved")
     _direct_exe_flag(s)
     _preflight_flags(s, load_stall=True)
+    _splash_flag(s)
     _sha_guard_flag(s)
     s.add_argument("--park-saves", action="store_true",
                    help="move every save but this one (and its autosave) into the sibling 'Mu Saves Parked/"
@@ -833,7 +850,7 @@ def _run(args, run_dir, catalog, fmt, out):
         result = jobs.launch(pilot, pack=args.pack, watcher=watcher, timeout=args.timeout,
                              launch_grace=args.launch_grace, launch_stall=args.launch_stall,
                              load_stall=args.load_stall, preflight=not args.no_preflight,
-                             direct_exe=args.direct_exe, **kw)
+                             direct_exe=args.direct_exe, keep_splash=args.keep_splash, **kw)
     elif args.job == "clone-save":
         result = jobs.clone_save(pilot, src=args.src, dst=args.dst, dry_run=args.dry_run)
     elif args.job == "sim-season":
@@ -879,7 +896,8 @@ def _run(args, run_dir, catalog, fmt, out):
                                 launch_grace=args.launch_grace, launch_stall=args.launch_stall,
                                 load_stall=args.load_stall, preflight=not args.no_preflight,
                                 park=args.park_saves, direct_exe=args.direct_exe,
-                                allow_changed_save=args.allow_changed_save, **kw)
+                                allow_changed_save=args.allow_changed_save,
+                                keep_splash=args.keep_splash, **kw)
     elif args.job == "restore-saves":
         kw = {}
         if args.dry_run:

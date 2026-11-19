@@ -302,3 +302,24 @@ so UIPI does not block the pilot's input. Neither the repair nor the reset to ba
 `ea-helper` row (§3 cause 5), plus a `requires permissions` dialog with no `buttonIndex` response after it in
 `EADesktop.log`. EA's logs that day show **no offline mode**: the FSM was `authenticated` and the launch
 telemetry `offline:false`.
+
+**The pilot now does this itself, both halves (JR 2026-11-19, `builder-86`).** No click and no Alt+F4:
+`launch` and `boot-game` **clear a stale helper before the start** (`clear_splash_before_start`: `EALaunchHelper.exe`
+and `EALauncher.exe` killed if either is alive and no `Madden27.exe` is running, so the next hand-off cannot queue
+behind a dead one — and it runs before the preflight, so a helper this run could not clear is still the `ea-helper`
+refusal), then **dismiss the splash the moment the game exists** (`_SplashWatch`: on the first poll of the window
+wait that sees `Madden27.exe`, by exe name and not by window title, it kills `EALaunchHelper.exe`, `EALauncher.exe`
+**and `EADesktop.exe`** — the app is killed too, on JR's ruling: the game holds its entitlement with the app gone, so
+there is no sign-in session to protect, and the app is a shell that otherwise survives every launch). It needs no
+input into the game's window, so it sidesteps the UIPI wall that blocks a non-elevated key sender on an elevated
+game. Nothing else is killed: `EABackgroundService.exe` is a service and `EACefSubProcess.exe` is the app's browser
+child, and neither is measured respawning the splash. `result.json` (and `handback.json`) carries `splash`, with
+`prelaunch` (what was alive before the start, what was ended), `found`/`killed` (PIDs), `game_seen_at`/`dismissed_at`,
+and `errors` with `access_denied: true` for a kill the driver refused — an elevated helper. **A splash never fails a
+launch:** nothing to kill, an unreadable process list and a refused kill are all recorded and the run continues.
+`--keep-splash` skips both kills and still records what was there, for a run that wants the splash as evidence.
+**Open measurement, for the next PC run:** the app is dead once the game is up, so the *next* launch begins with no
+`EADesktop.exe` at all — whether MMC's `-launch` restarts it or the preflight's `ea-client` row refuses until JR
+reopens it is not measured yet (`franchise-mod-verify`'s second-launch step is the place; the direct route needs no
+EA either way). The code: `tools/madden_pilot/jobs.py` (`SPLASH_CLEAR_BEFORE`, `SPLASH_HOLDERS`, `_SplashWatch`),
+`tests/test_madden_pilot_splash.py`.

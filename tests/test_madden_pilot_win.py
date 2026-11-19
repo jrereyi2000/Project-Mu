@@ -321,13 +321,18 @@ def test_keys_map(agent):
 
 
 @pytest.mark.parametrize("name", ["Madden27.exe", "madden27.EXE", "MMCModManager.exe", "mmcmodmanager.exe",
-                                  "EALaunchHelper.exe", "ealaunchhelper.exe"])
+                                  "EALaunchHelper.exe", "ealaunchhelper.exe", "EALauncher.exe",
+                                  "EADesktop.exe", "eadesktop.EXE"])
 def test_kill_allow_list_accepts(agent, name):
     assert agent.check_kill_allowed(name).lower() == name.lower()
 
 
-@pytest.mark.parametrize("name", ["notepad.exe", "explorer.exe", "Madden27.exe.bak", "Madden27", "EADesktop.exe",
-                                  "EAAntiCheat.GameServiceLauncher.exe", "python.exe", ""])
+# `EADesktop.exe` moved from this list to the allowed one on JR's word (2026-11-19): the splash
+# dismissal kills the three EA processes once `Madden27.exe` exists. The anti-cheat launcher, the
+# service and everything else are still refused — a wider list is a bigger blast radius.
+@pytest.mark.parametrize("name", ["notepad.exe", "explorer.exe", "Madden27.exe.bak", "Madden27",
+                                  "EAAntiCheat.GameServiceLauncher.exe", "EABackgroundService.exe",
+                                  "EACefSubProcess.exe", "python.exe", ""])
 def test_kill_refuses_other_exes(agent, capsys, monkeypatch, name):
     with pytest.raises(agent.AgentError):
         agent.check_kill_allowed(name)

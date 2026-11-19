@@ -10,7 +10,7 @@ one JSON line and exits 0 when ``"ok": true``, 1 otherwise:
     key     --name NAME [--hold S] [--times N] [--gap S] [--title RE]   scan-code SendInput
     record  --title RE --dir D --seconds S --fps F [--width 960]        JPEG frames of the client area
     run     --exe PATH [--args ...]                       start a process (never elevated)
-    kill    --name EXE                                    end Madden27.exe / MMCModManager.exe only
+    kill    --name EXE                                    end Madden27.exe / MMCModManager.exe / the EA splash helpers
 
 Safety rules (spike P-a, plan R8):
 - Madden minimizes when it loses focus, so ``look`` and ``key`` check the target is the foreground
@@ -59,9 +59,14 @@ advapi32 = _windll.advapi32 if _windll else None
 MADDEN_TITLE = r"^Madden NFL 27$"
 # The exes a pilot may end. `EALaunchHelper.exe` is on the list because a failed EA hand-off leaves
 # it running past its own 60 s watchdog with no Madden (M-2011), and the preflight's `ea-helper` row
-# offers this kill as the fix — an offer the allow-list would otherwise refuse. It is still only
-# those three: never `EADesktop.exe`, whose session JR signs in to by hand.
-KILL_ALLOW = ("Madden27.exe", "MMCModManager.exe", "EALaunchHelper.exe")
+# offers this kill as the fix — an offer the allow-list would otherwise refuse. `EALauncher.exe` and
+# `EADesktop.exe` joined it for the splash dismissal (JR 2026-11-19): the launch path kills the two
+# helpers before it starts and all three once `Madden27.exe` exists, so EA's shared-RTP splash
+# cannot sit over the game. JR's ruling was explicit — EA Desktop is in offline mode by design, the
+# game keeps its entitlement without the app, so the app is killed with the splash rather than kept
+# for a sign-in session it is not holding.
+KILL_ALLOW = ("Madden27.exe", "MMCModManager.exe", "EALaunchHelper.exe", "EALauncher.exe",
+              "EADesktop.exe")
 ABORT_CORNER_PX = 5
 FOCUS_SETTLE_S = 1.5
 # A window that has vanished for an instant is not a failed run (P4-06, 2026-11-13): Madden
@@ -646,12 +651,15 @@ def _pids_of(name: str) -> list[int]:
 
 
 def cmd_kill(a) -> dict:
-    """End Madden27.exe, MMCModManager.exe or EALaunchHelper.exe.
+    """End Madden27.exe, MMCModManager.exe, EALaunchHelper.exe, EALauncher.exe or EADesktop.exe.
 
     `EALaunchHelper.exe` is on the list because it is the other half of a failed hand-off: when
     EA Desktop cannot answer a launch the helper waits its own 60 s watchdog for a
     launch-complete event that never comes and stays running with nothing to launch, and two of
-    them piled up over three launches on 2026-11-18 (M-2011, `KILL_ALLOW`).
+    them piled up over three launches on 2026-11-18 (M-2011, `KILL_ALLOW`). Its sibling
+    `EALauncher.exe` and the app itself (`EADesktop.exe`) joined it for the splash dismissal (JR
+    2026-11-19): EA Desktop runs in offline mode by design, so the app holds no session worth
+    protecting, and all three are killed once `Madden27.exe` exists.
 
     `--graceful` sends the window close (taskkill without /F) instead of the hard terminate: the
     game's EA AntiCheat seems to leave the *next* launch to die within a minute or two when the
