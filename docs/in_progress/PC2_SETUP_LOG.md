@@ -13,7 +13,7 @@ the evidence beside it was read, not reported. PC-2 is **not** Aster's Seat 2 (t
   **PC-1** from 2026-11-19 06:09 EST and could not see PC-2: every check was JR running the command
   and pasting the output back. It handed over on 2026-11-20 (board M-2324); its `§1`–`§4` entries
   below are kept, and re-read from PC-2 where a re-read was possible.
-- **Started:** 2026-11-19 06:09 EST. Last updated: 2026-11-20 08:45 EST.
+- **Started:** 2026-11-19 06:09 EST. Last updated: 2026-11-20 08:34 EST.
 
 ## PC-2's own names (read from PC-2, 2026-11-20)
 
@@ -74,7 +74,7 @@ the evidence beside it was read, not reported. PC-2 is **not** Aster's Seat 2 (t
   rewrote it** (it adds `CollegeFB27` as a second game); a straight re-copy of PC-1's file is
   therefore not the fix, a per-file hash check is.
 - **PC-2's config carried the dead `Mu Base 1.3` pack** from the 05:13 copy, while PC-1 had none;
-  **removed 2026-11-20 08:4x** with MMC closed, after backing
+  **removed 2026-11-20 08:33** with MMC closed, after backing
   `manager_config.json` up to `manager_config.backup-pc2-20261120-before-1.3-removal.json`. PC-2's
   config is now **52 packs, 171,299 bytes, md5 `034fbb942471840d362d88ff0ed04295`**, and semantically
   identical to PC-1's (same pack table, `Options.SelectedPack` `Default`, same two games and
