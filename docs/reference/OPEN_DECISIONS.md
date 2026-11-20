@@ -797,7 +797,20 @@ skewed before it: the old engine's overlapping eligibility tiers repeated starte
 
 ---
 
-**Status of the thirty-nine: all decided (D1–D39).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
+### D40 · The tuning baseline's lineage — patched to build 3487906, or kept pre-update?
+**ACTED BY JR, 2026-11-20: he patched `CAREER-MUBASE` and `CAREER-MU2026` in game.** Both were pre-update saves, so Madden showed
+**"FRANCHISE PATCHING SUCCESS"** on the first load of every clone and the pilot stopped on an unknown modal. The baseline is now
+the **post-3487906 lineage**: `CAREER-MUBASE` `bbac3b78…` (09:15) and `CAREER-MU2026` `c3cb82f7…` (09:16), and
+`data/baselines/CAREER-MUBASE.sha256` is re-pinned to the new sha.
+**The pre-patch bytes are preserved**, so nothing measured is lost: `data/baselines/CAREER-MUBASE.pristine` still hashes to
+**`9d02e632…`**, the old pin. **Every earlier number is a pre-patch measurement** — P4-01's 0.210, sb22's 0.377 and sb22r's 0.372 —
+and a new score must say which lineage it came from rather than being compared to them silently.
+**Evidence.** Board M-2333 (the modal and the run that stopped on it), M-2336 (the lineage dates), JR's patch of both saves,
+the re-pinned `data/baselines/CAREER-MUBASE.sha256`, and `CAREER-MUBASE.pristine`'s unchanged hash.
+
+---
+
+**Status of the forty: all decided (D1–D40).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
