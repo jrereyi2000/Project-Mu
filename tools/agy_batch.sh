@@ -17,18 +17,22 @@
 #
 # There are two Antigravity accounts (JR, 2026-11-20): `--account agy` (the default) is the first, with
 # `agy` and the Hydrogen/Argon class; `--account agy2` is the second, running `agy2` and exporting
-# `hydrogen2`/`argon2`. A model id with the second account's suffix (`gemini-4-{argon,hydrogen}2*`)
-# selects agy2 when `--account` is not given. Each account meters its own ledger:
-# `data/usage/antigravity_usage.jsonl` for the first, `data/usage/antigravity2_usage.jsonl` for the
-# second, and account 1's behaviour is unchanged.
+# `hydrogen2`/`argon2`. The account is stored in the label's state file, so a later call that omits
+# `--account` resumes on the account the conversation started on; an explicit `--account` that
+# contradicts it exits 2 rather than silently running (and metering) the other account. A model id with
+# the second account's suffix (`gemini-4-{argon,hydrogen}2*`) selects agy2 when neither is given, and
+# the suffix is stripped before the id reaches `--model`, because it names the account, not a model.
+# Each account meters its own ledger: `data/usage/antigravity_usage.jsonl` for the first,
+# `data/usage/antigravity2_usage.jsonl` for the second, and account 1's behaviour is unchanged.
 #
 # MU_AGY_BIN / MU_AGY2_BIN exist for the tests and overrides; MU_HYDROGEN_MODEL / MU_HYDROGEN2_MODEL
 # override the model; MU_ANTIGRAVITY_LEDGER / MU_ANTIGRAVITY2_LEDGER move that account's usage ledger;
 # MU_AGY_BOARD is the board the wake baseline reads (default: the wake's own default, the main
 # checkout's AGENT_CONVERSATION.md).
-# Exit: 0 SUCCESS, 1 any other status, 2 usage error (bad option, account, label or prompt, a busy
-# conversation, or `agy2` not installed), 3 no JSON result, 4 agy failed (agy's own exit code is in the
-# message), 5 the turn timed out (it may still have run; check the conversation).
+# Exit: 0 SUCCESS, 1 any other status, 2 usage error (bad option, account, label or prompt, an account
+# that contradicts the label's stored one, a busy conversation, or `agy2` not installed), 3 no JSON
+# result, 4 agy failed (agy's own exit code is in the message), 5 the turn timed out (it may still have
+# run; check the conversation).
 set -euo pipefail
 
 usage_line="usage: agy_batch.sh [--label L] [--account agy|agy2] [--model M] [--state PATH] [--timeout S] <prompt-file|->"
@@ -76,9 +80,28 @@ fi
 source_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if [ -z "$state" ]; then state="$root/data/audit_reports/$label/agy_batch.json"; fi
 
-# The account picks the CLI, the class and the ledger (JR, 2026-11-20). Without --account, a model id
-# carrying the second account's suffix decides; otherwise the first account, whose behaviour is
-# unchanged. The default model follows the account, and `--model` still wins over both.
+# The account picks the CLI, the class and the ledger (JR, 2026-11-20). It is stored with the
+# conversation, so a call that omits `--account` continues on the account the batch started on: the
+# first account's CLI is `agy` and the second's is `agy2`, so losing the account on a resume would run
+# the conversation on the wrong account and meter the wrong ledger (M-2332 N1). An explicit `--account`
+# that contradicts the stored one is refused, one plain line, rather than switching silently. With
+# neither, a model id carrying the second account's suffix decides; otherwise the first account, whose
+# behaviour is unchanged. The default model follows the account, and `--model` still wins over both.
+stored_account=''
+if [ -f "$state" ]; then
+  stored_account="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("account") or "")' "$state")"
+fi
+case "$stored_account" in
+  ''|agy|agy2) ;;
+  *) echo "agy_batch: $state records an unknown account '$stored_account'; ignoring it" >&2; stored_account='' ;;
+esac
+if [ -n "$account" ] && [ -n "$stored_account" ] && [ "$account" != "$stored_account" ]; then
+  echo "agy_batch: label '$label' started on $stored_account; refusing --account $account (omit it to continue on $stored_account)" >&2
+  exit 2
+fi
+if [ -z "$account" ] && [ -n "$stored_account" ]; then
+  account="$stored_account"
+fi
 if [ -z "$account" ]; then
   case "$model" in
     *argon2*|*hydrogen2*) account=agy2 ;;
@@ -92,6 +115,11 @@ if [ -z "$model" ]; then
     model="${MU_HYDROGEN_MODEL:-gemini-4-hydrogen-high}"
   fi
 fi
+# The `2` in a class id marks the account, not the model: agy2 runs the same bare ids as agy
+# (`gemini-4-hydrogen-high`), so a suffixed id must be stripped before it reaches `--model` or the
+# child's MU_AGENT_MODEL (M-2332 N2).
+model="${model//gemini-4-hydrogen2/gemini-4-hydrogen}"
+model="${model//gemini-4-argon2/gemini-4-argon}"
 if [ "$account" = agy2 ]; then bin="${MU_AGY2_BIN:-agy2}"; else bin="${MU_AGY_BIN:-agy}"; fi
 # A missing second-account CLI is a stated line, not a shell traceback (JR, 2026-11-20). Account 1
 # keeps its own failure behaviour.
@@ -229,12 +257,13 @@ if conversation:
     temporary.write_text(json.dumps({
         "label": label,
         "model": model,
+        "account": account,
         "conversation_id": conversation,
         "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     temporary.replace(state)
     print(f"conversation: {conversation}")
-    print(f"state: {state}")
+    print(f"state: {state} (account {account})")
 
 # The turn's tokens are the meter this route was missing: record them, but never fail a batch over it.
 sys.path.insert(0, source_root)

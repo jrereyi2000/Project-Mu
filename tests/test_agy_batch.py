@@ -321,7 +321,11 @@ def test_an_account_2_run_writes_the_account_2_ledger_and_its_class(
 
 
 def test_an_account_2_model_id_selects_agy2_and_argon2(checkout: Path, tmp_path: Path) -> None:
-    """Without --account, the model id's `2` suffix picks the account, its binary and its class."""
+    """Without --account, the model id's `2` suffix picks the account, its binary and its class.
+
+    The suffix is a class spelling, not a model id: `agy2` runs the bare `gemini-4-argon-medium`
+    (M-2332 N2), and the bare id is what the child and the ledger record.
+    """
     prompt = tmp_path / "brief.txt"
     prompt.write_text("Turn.\n")
     binary = agy2_stub(tmp_path)
@@ -334,9 +338,94 @@ def test_an_account_2_model_id_selects_agy2_and_argon2(checkout: Path, tmp_path:
     assert result.returncode == 0, result.stderr
     child = _child_env(tmp_path)
     assert child["MU_AGENT_CLASS"] == "argon2"
-    assert child["MU_AGENT_MODEL"] == "gemini-4-argon2-medium"
+    assert child["MU_AGENT_MODEL"] == "gemini-4-argon-medium"
     record = json.loads((tmp_path / "usage2.jsonl").read_text().splitlines()[0])
-    assert record["model"] == "gemini-4-argon2-medium"
+    assert record["model"] == "gemini-4-argon-medium"
+
+
+ARG_ENV_STUB = """#!/usr/bin/env bash
+for arg in "$@"; do printf 'ARG=%s\\n' "$arg"; done >> "$AGY_STUB_LOG"
+printf 'ENV=%s\\n' "MU_AGENT_CLASS=${MU_AGENT_CLASS-<unset>} MU_AGENT_MODEL=${MU_AGENT_MODEL-<unset>}" >> "$AGY_STUB_LOG"
+printf '{"conversation_id": "conv-fixed", "status": "SUCCESS", "response": "OK", "num_turns": 1, "duration_seconds": 1, "usage": {"input_tokens": 3, "output_tokens": 1, "total_tokens": 4}}\\n'
+"""
+
+
+def arg_stub(tmp_path: Path, name: str) -> Path:
+    binary = tmp_path / name
+    binary.write_text(ARG_ENV_STUB, encoding="utf-8")
+    binary.chmod(0o755)
+    return binary
+
+
+def test_the_account_suffix_is_stripped_before_the_model_reaches_agy2(
+    checkout: Path, tmp_path: Path
+) -> None:
+    """`gemini-4-hydrogen2-high` names account 2; `agy2 --model` gets the bare id (M-2332 N2)."""
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("Turn.\n")
+    env = _env(tmp_path, arg_stub(tmp_path, "agy"), MU_AGY2_BIN=str(arg_stub(tmp_path, "agy2")),
+               MU_ANTIGRAVITY2_LEDGER=str(tmp_path / "usage2.jsonl"))
+
+    result = _run(checkout, env, "--label", "hydrogen2-batch", "--model", "gemini-4-hydrogen2-high",
+                  str(prompt))
+
+    assert result.returncode == 0, result.stderr
+    assert _args(tmp_path)[:2] == ["--model", "gemini-4-hydrogen-high"]
+    child = _child_env(tmp_path)
+    assert child["MU_AGENT_CLASS"] == "hydrogen2"
+    assert child["MU_AGENT_MODEL"] == "gemini-4-hydrogen-high"
+    record = json.loads((tmp_path / "usage2.jsonl").read_text().splitlines()[0])
+    assert record["model"] == "gemini-4-hydrogen-high"
+    assert not (tmp_path / "usage.jsonl").exists()
+
+
+def test_a_resumed_batch_keeps_the_account_it_started_on(checkout: Path, tmp_path: Path) -> None:
+    """A label started with `--account agy2` and resumed without it stays on agy2, on its ledger (M-2332 N1)."""
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("First turn.\n")
+    env = _env(tmp_path, arg_stub(tmp_path, "agy"), MU_AGY2_BIN=str(arg_stub(tmp_path, "agy2")),
+               MU_ANTIGRAVITY2_LEDGER=str(tmp_path / "usage2.jsonl"))
+    first = _run(checkout, env, "--label", "hydrogen2-batch", "--account", "agy2", str(prompt))
+    assert first.returncode == 0, first.stderr
+    (tmp_path / "agy.log").unlink()
+
+    prompt.write_text("Second turn.\n")
+    result = _run(checkout, env, "--label", "hydrogen2-batch", str(prompt))
+
+    assert result.returncode == 0, result.stderr
+    assert _child_env(tmp_path)["MU_AGENT_CLASS"] == "hydrogen2"   # the account-1 stub never ran
+    assert "resuming hydrogen2-batch" in result.stderr
+    assert "on agy2" in result.stderr
+    assert "(account agy2)" in result.stdout                      # the receipt says which account
+    assert "--conversation" in _args(tmp_path)
+    state = json.loads(
+        (checkout / "data" / "audit_reports" / "hydrogen2-batch" / "agy_batch.json").read_text()
+    )
+    assert state["account"] == "agy2"
+    records = [json.loads(line) for line in (tmp_path / "usage2.jsonl").read_text().splitlines()]
+    assert len(records) == 2                                       # every turn metered on account 2
+    assert not (tmp_path / "usage.jsonl").exists()                  # never account 1's ledger
+
+
+def test_an_account_that_contradicts_the_stored_one_is_refused(
+    checkout: Path, tmp_path: Path
+) -> None:
+    """An explicit `--account agy` on an agy2 label exits 2 with one plain line, and runs no turn."""
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("First turn.\n")
+    env = _env(tmp_path, arg_stub(tmp_path, "agy"), MU_AGY2_BIN=str(arg_stub(tmp_path, "agy2")),
+               MU_ANTIGRAVITY2_LEDGER=str(tmp_path / "usage2.jsonl"))
+    assert _run(checkout, env, "--label", "hydrogen2-batch", "--account", "agy2",
+                str(prompt)).returncode == 0
+    log_before = (tmp_path / "agy.log").read_text()
+
+    result = _run(checkout, env, "--label", "hydrogen2-batch", "--account", "agy", str(prompt))
+
+    assert result.returncode == 2
+    assert "started on agy2" in result.stderr
+    assert "refusing --account agy" in result.stderr
+    assert (tmp_path / "agy.log").read_text() == log_before        # no second turn ran
+    assert not (tmp_path / "usage.jsonl").exists()                  # account 1's ledger untouched
 
 
 def test_an_account_1_run_keeps_its_own_class_and_ledger(checkout: Path, tmp_path: Path) -> None:

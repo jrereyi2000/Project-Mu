@@ -14,9 +14,13 @@ Two harnesses share this watcher:
 The agy harness serves **two accounts** (JR, 2026-11-20): ``--account agy`` (the default) runs ``agy``,
 exports the Hydrogen/Argon class and meters ``data/usage/antigravity_usage.jsonl``; ``--account agy2``
 runs ``agy2``, exports ``hydrogen2``/``argon2``, reads that class's own board inbox and meters
-``data/usage/antigravity2_usage.jsonl``. The account also follows a model id carrying the second
-account's suffix (``gemini-4-{argon,hydrogen}2*``). ``MU_AGY2_BIN`` overrides the account-2 CLI; when
-``agy2`` is not on PATH the run stops with one line saying so, never a traceback.
+``data/usage/antigravity2_usage.jsonl``. A wake that omits ``--account`` continues on the account the
+label's ``agy_batch.json`` recorded, and an explicit ``--account`` that contradicts it is refused, so a
+conversation is never resumed (and metered) on the other account by accident (M-2332 N1). A model id
+carrying the second account's suffix (``gemini-4-{argon,hydrogen}2*``) selects account 2 when neither
+applies, and the suffix is stripped before it reaches ``--model`` because it names the account, not a
+model (M-2332 N2). ``MU_AGY2_BIN`` overrides the account-2 CLI; when ``agy2`` is not on PATH the run
+stops with one line saying so, never a traceback.
 
 Both harnesses keep the same honesty rule: a "warning" (Codex) or a status other than ``SUCCESS``
 (agy) is not a delivered wake. It is printed as it came, never as success, and an ``agy`` message stays
@@ -84,16 +88,49 @@ def account_arg(value):
     return ACCOUNT_ALIASES[key]
 
 
-def route_account(model=None, account=None):
-    """The Antigravity account an agy child runs on: an explicit `--account`, else the model id's `2`.
+def route_account(model=None, account=None, stored=None):
+    """The Antigravity account an agy child runs on: an explicit `--account`, else the label's stored one.
 
-    The model ids `gemini-4-{argon,hydrogen}2*` name the second account; a bare `gemini-4-*` id stays
-    with the first, the same rule tools/agent_board_inbox.py uses for the inboxes.
+    A conversation belongs to the account it started on, so a stored account (from the label's
+    `agy_batch.json`) outranks a model id's `2`: resuming on the other account would run the turns on
+    the wrong plan and meter the wrong ledger (M-2332 N1). Only when neither is known do the model ids
+    `gemini-4-{argon,hydrogen}2*` name the second account; a bare `gemini-4-*` id stays with the first,
+    the same rule tools/agent_board_inbox.py uses for the inboxes.
     """
     if account:
         return account
+    if stored:
+        return stored
     name = (model or "").casefold()
     return "agy2" if ("argon2" in name or "hydrogen2" in name) else "agy"
+
+
+def bare_model_id(model=None):
+    """An account-2 class id as agy's own bare model id, since the `2` names the account, not the model.
+
+    `gemini-4-hydrogen2-high` is how the class is written on the board and in a skill; `agy2 --model`
+    takes `gemini-4-hydrogen-high`, the same id account 1 runs. Handing the class id to `--model` is
+    M-2332 N2, so it is stripped wherever a model id is resolved.
+    """
+    text = str(model or "")
+    text = text.replace("gemini-4-hydrogen2", "gemini-4-hydrogen")
+    return text.replace("gemini-4-argon2", "gemini-4-argon")
+
+
+def stored_account(state_path):
+    """The account a label's `agy_batch.json` recorded for its conversation, or None.
+
+    None for a legacy state written before the account was stored, an unreadable file, or a value
+    that is not an account: the caller then falls back to the model id's suffix and finally account 1.
+    """
+    try:
+        data = json.loads(Path(state_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    value = data.get("account")
+    return value if value in ACCOUNTS else None
 
 
 def route_class(model, account="agy"):
@@ -228,6 +265,7 @@ def deliver_agy(conversation, label, headers, model=None, timeout=DEFAULT_TIMEOU
     """
     if model is None:
         model = os.environ.get(ACCOUNT_MODEL_ENV[account]) or DEFAULT_AGY_MODEL
+    model = bare_model_id(model)
     env = {key: value for key, value in os.environ.items() if key not in SCRUB}
     env["MU_AGENT_CLASS"] = route_class(model, account)
     env["MU_AGENT_MODEL"] = model
@@ -323,11 +361,20 @@ def main():
     if not args.baseline_only and args.harness == "codex" and not args.thread:
         parser.error("--harness codex needs --thread <uuid>")
     target = args.conversation if args.harness == "agy" else args.thread
-    account = route_account(args.model, args.account) if args.harness == "agy" else "agy"
+    # The conversation belongs to the account it started on: a wake that omits --account continues on
+    # the account the label's agy_batch.json recorded, and a contradicting --account is refused rather
+    # than silently resuming (and metering) the other account (M-2332 N1).
+    conversation_state = args.state.parent / "agy_batch.json" if args.harness == "agy" else None
     if args.harness == "agy":
-        model = args.model or os.environ.get(ACCOUNT_MODEL_ENV[account]) or DEFAULT_AGY_MODEL
+        stored = stored_account(conversation_state)
+        if args.account and stored and args.account != stored:
+            parser.error(f"this label's conversation started on {stored}; refusing --account "
+                         f"{args.account} (omit it to continue on {stored})")
+        account = route_account(args.model, args.account, stored)
+        model = bare_model_id(args.model or os.environ.get(ACCOUNT_MODEL_ENV[account]) or DEFAULT_AGY_MODEL)
         inbox = inbox_for(model, account)
     else:
+        account = "agy"
         model = args.model
         inbox = INBOX[args.harness]
     timeout = args.timeout or DEFAULT_TIMEOUTS[args.harness]
@@ -356,7 +403,6 @@ def main():
             save_state(args.state, seen)
         print(f"Watching {args.label} -> {account if args.harness == 'agy' else args.harness} {target}; "
               f"baselined {len(seen)} headers", flush=True)
-        conversation_state = args.state.parent / "agy_batch.json" if args.harness == "agy" else None
         previous = None
         while True:
             try:

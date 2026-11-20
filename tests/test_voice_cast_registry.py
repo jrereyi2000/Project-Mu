@@ -393,6 +393,35 @@ def test_two_writers_of_the_same_person_keep_the_last_row_and_both_ledger_entrie
     assert merged.headroom(now=BEFORE) == CAP - 1
 
 
+# touch: only a live voice is kept alive (M-2286 N4) ----------------------------------------
+def test_touch_stamps_a_live_row_that_still_holds_the_voice(path):
+    reg = Registry.load_or_new(path)
+    reg.put(make_row("gm-0001", voice_id="voice_one"))
+
+    touched = reg.touch("gm-0001", "voice_one", at="2026-11-20T09:00:00+00:00")
+
+    assert touched["last_used_at"] == "2026-11-20T09:00:00+00:00"
+    assert Registry.load(path).get("gm-0001")["last_used_at"] == "2026-11-20T09:00:00+00:00"
+
+
+def test_touch_leaves_a_retired_row_alone(path):
+    """The docstring's retired-row no-op: `retire` keeps the key and the voice id, so it must be checked."""
+    reg = Registry.load_or_new(path)
+    reg.put(make_row("gm-0001", voice_id="voice_one"))
+    reg.retire("gm-0001", "brief changed")
+
+    assert reg.touch("gm-0001", "voice_one") is None
+    assert Registry.load(path).get("gm-0001")["last_used_at"] is None
+
+
+def test_touch_leaves_a_row_that_changed_hands_alone(path):
+    reg = Registry.load_or_new(path)
+    reg.put(make_row("gm-0001", voice_id="voice_new"))
+
+    assert reg.touch("gm-0001", "voice_old") is None
+    assert Registry.load(path).get("gm-0001")["last_used_at"] is None
+
+
 # approval ------------------------------------------------------------------------------------
 def test_approve_records_both_fields_and_persists(path):
     reg = Registry.load_or_new(path)

@@ -592,6 +592,70 @@ def test_an_account_2_delivery_runs_agy2_with_its_class_and_its_ledger(monkeypat
     assert "usage recorded:" in capsys.readouterr().out
 
 
+def test_a_class_id_is_delivered_as_the_bare_model(monkeypatch, tmp_path):
+    """`gemini-4-hydrogen2-high` names the account; `agy2 --model` takes `gemini-4-hydrogen-high` (N2)."""
+    monkeypatch.setenv("MU_ANTIGRAVITY2_LEDGER", str(tmp_path / "usage2.jsonl"))
+    monkeypatch.setenv("MU_AGY2_BIN", sys.executable)
+    calls = stub_run(monkeypatch)
+
+    assert deliver("conv-1", "audit-x", ["header"], harness="agy",
+                   model="gemini-4-hydrogen2-high", account="agy2")
+
+    argv, kwargs = calls[0]
+    assert argv[:3] == [sys.executable, "--model", "gemini-4-hydrogen-high"]
+    assert kwargs["env"]["MU_AGENT_MODEL"] == "gemini-4-hydrogen-high"
+    assert kwargs["env"]["MU_AGENT_CLASS"] == "hydrogen2"
+    record = json.loads((tmp_path / "usage2.jsonl").read_text().splitlines()[0])
+    assert record["model"] == "gemini-4-hydrogen-high"
+
+
+def test_the_stored_account_outranks_the_model_suffix(tmp_path):
+    """A conversation belongs to the account it started on (M-2332 N1)."""
+    assert wake.route_account("gemini-4-hydrogen-high", None, "agy2") == "agy2"
+    assert wake.route_account("gemini-4-hydrogen2-high", None, None) == "agy2"
+    assert wake.route_account("gemini-4-hydrogen-high", "agy2", "agy") == "agy2"   # explicit wins here
+    assert wake.stored_account(tmp_path / "absent.json") is None
+    state = tmp_path / "agy_batch.json"
+    state.write_text(json.dumps({"conversation_id": "conv-1", "account": "agy2"}))
+    assert wake.stored_account(state) == "agy2"
+    state.write_text(json.dumps({"conversation_id": "conv-1"}))                    # legacy state
+    assert wake.stored_account(state) is None
+
+
+def test_a_wake_without_an_account_continues_on_the_stored_one(tmp_path):
+    """The stored account picks agy2 and the hydrogen2 inbox; an absent agy2 says so rather than run agy."""
+    board = tmp_path / "board.md"
+    board.write_text("# Board\n\n" + message(9, "other", "hydrogen2"))
+    state = tmp_path / "seen.json"
+    state.write_text("[]")
+    (tmp_path / "agy_batch.json").write_text(json.dumps({"conversation_id": "conv-9", "account": "agy2"}))
+    (tmp_path / "home").mkdir(exist_ok=True)
+    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(tmp_path / "home"),
+           "MU_AGY2_BIN": str(tmp_path / "nowhere" / "agy2")}
+
+    result = _watch(board, state, env, extra=("--interval", "0.05"))
+
+    assert result.returncode == 1
+    assert "agy2 is not installed" in result.stderr
+    assert "Watching audit-x -> agy2" in result.stdout
+
+
+def test_a_wake_refuses_an_account_that_contradicts_the_stored_one(tmp_path):
+    board = tmp_path / "board.md"
+    board.write_text("# Board\n\n" + message(9, "other", "hydrogen2"))
+    state = tmp_path / "seen.json"
+    state.write_text("[]")
+    (tmp_path / "agy_batch.json").write_text(json.dumps({"conversation_id": "conv-9", "account": "agy2"}))
+    (tmp_path / "home").mkdir(exist_ok=True)
+    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(tmp_path / "home")}
+
+    result = _watch(board, state, env, extra=("--interval", "0.05", "--account", "agy"))
+
+    assert result.returncode == 2
+    assert "started on agy2" in result.stderr
+    assert json.loads(state.read_text()) == []                  # nothing was marked seen
+
+
 def test_an_absent_agy2_is_a_stated_message_not_a_traceback(monkeypatch, tmp_path):
     monkeypatch.setenv("PATH", str(tmp_path / "empty-bin"))
     monkeypatch.setenv("MU_AGY2_BIN", str(tmp_path / "nowhere" / "agy2"))

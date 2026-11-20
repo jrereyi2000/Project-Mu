@@ -452,6 +452,11 @@ class Registry:
             row = fresh._voices.get(person_key)
             if row is None or str(row.get("voice_id")) != str(voice_id):
                 return None
+            # A retired row is a no-op too: the touch exists only to keep a live voice alive, and a
+            # retired row is on its way out of the slot, so stamping it would contradict the
+            # docstring and keep nothing alive (M-2286 N4).
+            if row.get("status") != ACTIVE:
+                return None
             touched = dict(row)
             touched["last_used_at"] = stamp
             fresh._voices[person_key] = validate_row(touched, f"registry row {person_key!r}")
