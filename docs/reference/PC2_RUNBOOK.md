@@ -86,10 +86,14 @@ it launched. The pins on 2026-11-20 16:45 are:
 
 | pack | entries / enabled | fingerprint |
 |---|---|---|
-| `Mu Base` | 68 / 21 | `9b0782f74229cd43cc0ae483a0c63c85f8e28ba445b7088031d11ad039039150` |
+| `Mu Base` | 68 / 20 | `33e23b43893cf55e28bc3275cadbd0289ea238bcc9d91a00cbc784d0fa53c54d` |
 | `Mu Test` | 71 / 21 | `56bfcb7b925b68017757ce2fdd8f562ba468942b797519148c1fc6d39b48adbc` |
-| `Mu Tune` | 68 / 48 | `4d9534634024a5a8b2521e7c604b26fb12e82500463dc4aef6320e7cccfc671c` (**still carries `M27_Unlocked`**) |
-| `Mu Bench` | 67 / 24 | `9f18b6247fa0012daa290ab4eeff15d2df0572fa0f6fc8daf01ea9b490eeea8f` |
+| `Mu Tune` | 68 / 47 | `df2812b28be44e88e8cbb07da94633ce91b9fdb2aff9a8a85b254f65f3a83b6c` |
+| `Mu Bench` | 67 / 23 | `3da88c6e129ef378b8d85dd45e13496fc8d8ff547686ece21bf82e4a8ff1a971` |
+
+**Every pack on PC-2 is now clear of `M27_Unlockedv84B.fbmod`** (JR disabled it in all four on
+2026-11-20 17:50), so no PC-2 pack carries the crash. PC-1's packs still carry it as of 17:43 —
+its own fix is box-side, and its hashes are not comparable to these while the sets differ.
 
 PC-1 is being brought to the same mod set box-side (JR is driving it); until it is, **never compare
 the two boxes' hashes and call a difference a copy error** — compare each box with its own pin.
@@ -344,8 +348,8 @@ not show, all measured on the box:
   modules, with **no `Application Error` event** in Windows' log (Frostbite's own handler writes the
   dump, so the pilot sees *no window* rather than a dialog). The faulting thread's stack in the dump
   belongs to the dump writer, so there is no call chain. **The fix is the pack, not a retry:** run a
-  pack without that mod (PC-2's `Mu Test` is clear of it; `Mu Tune` still carries it, so the tuning
-  loop is still exposed). The signature also wants a row in `tools/madden_failures.py` and
+  pack without that mod. Every PC-2 pack is clear of it since 17:50 (JR disabled it in all four);
+  any pack that still carries it — PC-1's did at 17:43 — is exposed until it is changed box-side. The signature also wants a row in `tools/madden_failures.py` and
   `MADDEN_FAILURES.md` — reported to the pilot's owners, not edited here.
 - **`advance` needs the game running** (`refused · Madden is not running`) — it drives the game on
   screen. From a loaded hub it did the one stop cleanly: **week 1 → week 2**, quit to
