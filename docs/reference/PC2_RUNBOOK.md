@@ -3,13 +3,50 @@
 **PC-2 is the second physical machine** (the new full PC, for about two months from 2026-11-17) — **not** Aster's Seat 2, which is a virtual workplace on PC-1 and stays tabled (M-1781). The two are different things that share no files.
 
 The second box, for about two months (JR, 2026-11-17). PC-2 is a **copy of PC-1's Windows side**,
-not a second opinion on it: same install paths, same pack files, its own Windows user, its own EA
-account, its own saves, and **one database writer between the two boxes**. Every command below is
+not a second opinion on it: same install paths, same pack files, the same EA account (one account
+serves both boxes, D1), its own saves, the `icacls` grant in place of a second Windows user, and
+**one database writer between the two boxes**. Every command below is
 run from the repo root in WSL unless it says Windows.
 
 The rules it enforces are measured ones, not preferences: `MADDEN_PILOT.md` §9 (seats and what a
 second session needs), §5.7 (the launch preflight), §9.1's seat routing, `MOD_INSTALL.md` (the pack
 format), and the autosave-name limit in `MADDEN_FAILURES.md`.
+
+## 0. How a PC-2 session treats PC-1's work
+
+PC-2 shares PC-1's repository, board, database and EA account, so a PC-2 session works next to live
+PC-1 sessions every day. These rules were set by JR on 2026-11-20 and are what keeps two live boxes
+from stepping on each other.
+
+- **Who does what.** Builder and auditor work stays on **PC-1**: the quota is shared, so moving it to
+  another device buys nothing. A PC-2 session does the PC-2 box, the PC-2 docs, and measurements
+  taken on this machine.
+- **Landing work.** Push a branch (`refs/heads/pc2-<label>`) and **ask the PC-1 orchestrator to
+  merge it**. Do not fast-forward `main` yourself. Never force-push anything except your own unmerged
+  branch. Re-fetch before committing; if `main` moved, rebase your own commit onto it.
+- **PC-1's tree is read-only.** No `checkout`, `reset`, `clean`, `stash`, `add` or commit in PC-1's
+  checkout; no edit to a file that is dirty there; no worktrees, test runs or builds on PC-1 — the
+  builders own its CPU.
+- **Board.** There is one copy, on PC-1, and it is git-ignored, so read it over SSH and **append**
+  with one shell append; never edit another agent's message and never post under another label.
+  `CLAIM` before work, `NOTICE` with shas, `RELEASE` after.
+- **Database.** Reading the live database from PC-2 is allowed; **writing never** — no
+  `pipeline.watch_save`, engines, league office or newsroom publish from this box, because there is
+  one writer and it is PC-1. Scratch databases go through PC-1's Docker, under a claim.
+- **EA account.** One account serves both boxes, and the kick is **one-way while PC-2 is
+  firewalled**: a **PC-1** launch still kicks PC-2's client to offline and raises an alert over its
+  game, but a **PC-2** launch does not affect PC-1 — PC-2 runs Madden offline behind JR's EA
+  firewall, where the splash offers `Continue with local data` (§3, measured 2026-11-20).
+  **Announce every launch on the board** (`NOTICE`) and hold `CLAIM · Madden PC-2`. Both boxes
+  may run at the same time — **first claim wins** — and the announcement is what tells the other
+  session why its screen changed.
+- **PC-1's library, saves and profile are PC-1's.** Never write a `.fbmod`, `manager_config.json`,
+  save or `PROFILE-MADDEN` on PC-1, not even to "fix" an mtime: its `pack_fingerprint` is what
+  everyone pins. PC-2 writes only its own `CAREER-TUNE-P2-*` saves, and not until EA cloud saves
+  are off (§4).
+- **Neither box's window.** No `tmux send-keys`, no answering another session's permission prompt,
+  no killing its processes, no posting its messages. The board is the only channel.
+- **When in doubt:** leave PC-1 exactly as you found it, and ask JR.
 
 ## 1. Same install, pinned versions
 
@@ -84,20 +121,20 @@ icacls "C:\Program Files\EA Games\Madden NFL 27" /grant "MuPC2:(OI)(CI)M"
 icacls "C:\Program Files\EA Games\Madden NFL 27\ModData" /grant "MuPC2:(OI)(CI)M"
 ```
 
-- **One EA account can serve both boxes at once** (JR measured it on PC-2, 2026-11-20 — this
-  replaces the earlier "own account or take turns" rule). Both boxes stay signed in, each needs its
-  own EA install, and a launch on one **kicks the other device's client to offline and raises an
-  alert**; nothing is blocked by it, and the alert is dismissed by focusing the Madden window or by
-  killing EA's processes (the pilot's own splash clear does so only on the box it runs on, so on the
-  other box it is a human step). The consequence for scheduling is in §6: a launch on one box can
-  put an alert over the other box's game mid-run, so a pilot run is announced while the other box is
-  flying one.
-- Sign-in check is the launch preflight's `ea-client` row (`result.json` → `preflight.checks`). A
-  windowless `EADesktop.exe` whose log says `criticalOffline` is **recorded as `warn` and the launch
-  proceeds** (D38, M-2282 = `builder-91`: the same state launched to `MAIN_MENU_RAIL` in 1.37 min
-  on 2026-11-19); a genuinely dead session is still refused by the `ea-session` row
-  (`awaitingAuthentication` **plus** a later `"code":100105`), and `--no-preflight` is no longer the
-  only way to run such a client.
+- **One EA account serves both boxes, and PC-2 runs offline behind a firewall, so the kick is
+  one-way** (JR measured the account half on 2026-11-20; the firewall and the offline boot the same
+  day). Both boxes stay signed in and each needs its own EA install. A **PC-1** launch kicks PC-2's
+  client to offline and raises an alert over its game — nothing is blocked by it, and it is
+  dismissed by focusing the Madden window or killing EA's processes (the pilot's own splash clear
+  acts only on the box it runs on, so on PC-2 it is a human step). A **PC-2** launch does **not**
+  reach PC-1: with EA's processes firewalled the client cannot connect at all (measured
+  `Unable to connect … Error code: EC:10610`), the splash offers **`Continue with local data`**, and
+  that path boots the game to its title screen. **The offline splash is a click, not a key:** the
+  guarded pilot path refuses any window whose owning exe is not `Madden27.exe` (`find_window`), so
+  the button is pressed with a screen capture plus a screen-coordinate mouse event and confirmed
+  from a fresh capture — Windows refuses `SetForegroundWindow` from a background process, so focus
+  cannot be relied on. The scheduling consequence is in §6: every launch is still announced, because
+  the other session needs to know why its screen changed.
 - **EA Desktop may be online or offline (D38, JR 2026-11-19: offline mode is supported).** What matters is that
   `EADesktop.exe` is reachable at all when a run starts, and the pilot handles that: a dismissed app is expected and
   the hand-off restarts it (`EALaunchHelper.exe` → `EADesktop.exe`, measured 2026-11-19 21:02:01). The pilot's
@@ -128,6 +165,14 @@ export MADDEN_SAVES_DIR="/mnt/c/Users/<pc2 user>/Documents/Madden NFL 27/saves"
   or `1`/`I` pairs, because the franchise tile is OCR input. Keep the whole name **≤ 22
   characters**: Madden truncates the autosave at 31 including `-AUTOSAVE` (`MADDEN_FAILURES.md`
   `autosave-name-truncated`), and a truncated pair silently breaks the copy-over and the park.
+- **PC-2's base saves are copies of PC-1's, under their canonical names** — `CAREER-MUBASE` and
+  `CAREER-MU2026` — because the tooling and the baseline pin use those names. Copy them from PC-1
+  with `scp`, **never an `-AUTOSAVE`**, and verify the sha256 (PC-2 on 2026-11-20: `CAREER-MUBASE`
+  `bbac3b78…`, which is also `data/baselines/CAREER-MUBASE.sha256`, and `CAREER-MU2026` `c3cb82f7…`).
+  Re-copy after PC-1 updates a base, and re-record the pin if MUBASE moves.
+- **Anything that arrives from PC-1 by cloud sync is parked, not deleted:** the 54 files EA mirrored
+  onto PC-2 on 2026-11-20 live in `Documents\Madden NFL 27\pc1-saves-20261120\`, and the saves
+  folder holds only PC-2's own files.
 - Never copy an `-AUTOSAVE` file or `PROFILE-MADDEN` from PC-1 to PC-2: the profile carries PC-1's
   user-team wiring (measured, M-1905), and a stray autosave is what makes a load pick the wrong
   state.
@@ -180,17 +225,19 @@ pgrep -af "pipeline.watch_save" || echo "no writer running"
    refusing** (D38: offline mode is supported; the splash is dismissed once the game exists), and its `ea-helper` row
    reports a leftover `EALaunchHelper.exe` and the launch's pre-launch clear ends it (refusing only if the clear
    cannot — an elevated helper) (no readable evidence passes, with a note). A missing `EADesktop.exe` is reported,
-   not refused: MMC's hand-off restarts it. **On a two-box day, announce the launch:** starting a
-   launch on one box kicks the other box's EA client to offline and raises an alert over that game,
-   and a pilot run in flight there reads it as a covering window (`covered-window`) and stops. The
-   PC claims in step 3 are per box, so the announcement is a board NOTICE, not a second claim.
+   not refused: MMC's hand-off restarts it. **On a two-box day, announce the launch:** a launch on
+   **PC-1** kicks PC-2's EA client to offline and raises an alert over that game, and a pilot run in
+   flight there reads it as a covering window (`covered-window`) and stops. A **PC-2** launch does
+   not reach PC-1 while PC-2 stays offline behind its firewall (§3); announce it all the same, so
+   the other session knows why its screen changed. The PC claims in step 3 are per box, so the
+   announcement is a board NOTICE, not a second claim.
 2. **Pull before every run** — a run on an un-pulled tree is not evidence:
    ```bash
    git -C /home/jrereyi/Project-Mu pull --ff-only
    git -C /home/jrereyi/Project-Mu status --porcelain   # your own edits only
    ```
 3. **Claim the box on the board** (they are separate resources):
-   `CLAIM · Madden PC (PC-1)` or `CLAIM · Madden PC (PC-2)`. One session per box; `Seat 1`/`Seat 2`
+   `CLAIM · Madden PC-1` or `CLAIM · Madden PC-2`. One session per box; `Seat 1`/`Seat 2`
    wording stays PC-1's (Seat 2 is tabled).
 4. **Run short and leave the desktop clean**: only the pilot's own presses reach the Madden window,
    the game is closed or handed over deliberately, no pack installed outside a brief.
@@ -251,20 +298,57 @@ Pass marks, read from the run dirs under `data/pilot_runs/`:
 | step | what must be true |
 |---|---|
 | `boot-game` | `status: ok`, `handback: false`, `football_key: none`; `screen_checks` cold-boot, load, game-week, gameday and pregame all read, with the last one's `screen` `GAME_PREGAME_READY` (or its `note` saying the readiness screen was already past and nothing further was pressed); the hub week equals the save's week |
-| `quit` | `status: ok`, `screen: FRANCHISE_LIST`, `quit: true`. `franchise_verified` is evidence, not a pass mark, and the measured fresh value is **`true`**: a fresh `quit --franchise TUNE-P2-*` CLI reads the persisted tile record (`.loaded_franchise.json`, written by the `boot-game` that confirmed the tile and pinned to the same running Madden process — `navigate.py:440-444`, `:950-954`), so it reports `franchise_verified: true` whenever that record names the tile (audit-c1 M-2058 N1 corrected this row's earlier `false` expectation, which codex's repro produced with a fake pilot). `false` is the honest answer only when the record names nothing — a first run after Madden restarted, or a `quit` against a tile nobody confirmed; that is recorded, not a finding and never a safety stop. Identity comes from the **boot receipt**: `boot-game`'s `screen_checks` entry `{"check": "franchise", …, "verified": true}` beside the `game-week` check, which it records when it confirmed the tile it loaded (`boot-game` has no `franchise_verified` field of its own; a `missing` list on that entry names any unread source — `tile`, `hub_header`, `save_header`). **Madden is still running** — the pilot never closes it to the desktop (EXIT MADDEN's `YES - EXIT TO DESKTOP` is never chosen). The evidence is the same window/process read the pilot uses, and it must show the game: `tasklist /FO CSV /NH` (the preflight's own read) still lists `Madden27.exe`, and the pilot's window list (`python3 -c "from tools.madden_pilot import win; print(win.call(['windows']))"`) still shows the `Madden NFL 27` window on the franchise list. A missing window is a finding, not a pass |
+| `quit` | **Not run on this card — D2 closed this row (JR, 2026-11-20; `D100`).** The old row asked for `status: ok`, `screen: FRANCHISE_LIST`, `quit: true` off the readiness card, and that route no longer exists: `GAME_PREGAME_READY` has had no `quit` since its Back was removed (M-1801), so the run **ends on the card** and the game is closed gracefully (`kill Madden27.exe`, no save write). `quit` is still exercised where it does exist — from a hub screen — and its evidence is the receipt that names `start_screen` and `FRANCHISE_LIST`; `franchise_verified` remains evidence, not a pass mark, with the measured fresh value **`true`** (the persisted `.loaded_franchise.json` record the boot process wrote for the same running Madden, `navigate.py:440-444`/`:950-954`). Identity stays the separate **boot receipt**, `boot-game`'s `screen_checks` `franchise` entry with `verified: true`.
 | `advance` | `status: ok`, `from_screen` a hub and `to_screen` `FRANCHISE_LIST` with `quit: true`; the hub header moved one stop; `CAREER-TUNE-P2-ACC-AUTOSAVE` was written and copied over the save |
 | pack | `applied_verified: true` when the run started the game; on `--direct-exe` also `launch_route: "direct-exe"` with `direct_state.applied: true` and `direct_state.active` naming the pack `datapath.old` gave — the route refuses before a key otherwise (§5.4 of `MADDEN_PILOT.md`) |
 | box | the run dir carries the box's own machine id (`MU_PILOT_MACHINE=pc2`) |
 
-Then post the board NOTICE with the run dirs, release `CLAIM · Madden PC (PC-2)`, and record the
+**On PC-2, offline — measured 2026-11-20 (the first full run).** Five things the route above does
+not show, all measured on the box:
+- **The launch needs EA's splash clicked.** MMC applies the pack and hands the launch to EA, which
+  cannot connect (`EC:10610`) and puts `Continue with local data` on the splash. The pilot's launch
+  budget expires first (~62 s) and it stops with `Stuck` + *"MMC exited cleanly, handed the launch to
+  EA Desktop"*. Click the button (screen coordinate; the guarded path cannot target an EA window,
+  §3), and give the job `--launch-grace 240` so it is still waiting when the game appears. With the
+  pack already applied, `--direct-exe` plus the same click worked twice out of two.
+- **A fresh profile adds two screens.** First launch shows `ACCOUNT ERROR` (*"Mods require being
+  offline… MMC/CFMC"*) over `ACCESSIBILITY SETTINGS` (*"Welcome to Madden NFL 27… continue with
+  onboarding"*). The catalog reads that second screen as `TITLE_SCREEN` and refuses (*"PRESS ANY
+  BUTTON is not confirmed"*), which is safe but is a dead end: press/click its `CONTINUE` once and
+  onboarding completes into `MAIN_MENU_RAIL`. It never appears again on that profile.
+- **`PLAY SEASON GAME` opens a 20-MINUTE EXPERIENCE flyout** (`PLAY THE MOMENT` / `PLAY FULL GAME` /
+  `PLAY OFFENSE ONLY` / `PLAY DEFENSE ONLY`) that the catalog does not know, so `boot-game --to
+  pregame` stops on `HUB_GAMEDAY` after 90 s waiting for the card. Down to `PLAY FULL GAME`, select,
+  then Space on the pivot card (`GAME_PREGAME_PIVOT`) reaches `GAME_PREGAME_READY`.
+- **A tile load can die in the game itself, and it is not PC-2's fault.** Two of five loads here
+  ended with Madden gone and a dump written; **the identical fault is on PC-1** (four dumps on
+  2026-11-20 09:49–10:11 during a season sim, `248` dumps in its folder). Signature, measured from
+  the dumps on both boxes: **`EXCEPTION_ACCESS_VIOLATION` (`0xC0000005`) reading
+  `0xFFFFFFFFFFFFFFFF` at `Madden27.exe+0x119018A`** — the same instruction every time, on 135–136
+  modules, with **no `Application Error` event** in Windows' log (Frostbite's own handler writes the
+  dump, so the pilot sees *no window* rather than a dialog). The faulting thread's stack in the dump
+  belongs to the dump writer (`dbgcore`/`dbghelp`), so there is no call chain to read. Treat it as
+  the pack/build's known crash and relaunch (the 5-in-6 note); it is not the launch route, the
+  profile, or the offline client. The signature belongs in `tools/madden_failures.py` and
+  `MADDEN_FAILURES.md` — reported to the pilot's owners, not edited here.
+- **`advance` needs the game running** (`refused · Madden is not running`) — it drives the game on
+  screen. From a loaded hub it did the one stop cleanly: **week 1 → week 2**, quit to
+  `CURRENT FRANCHISES`, and `autosave written` over the save (sha `46eb588c` → `bc450718`).
+Run the pilot with the repo venv (`.venv/bin/python`): the system python has no Pillow and
+`border_highlight` fails.
+
+Then post the board NOTICE with the run dirs, release `CLAIM · Madden PC-2`, and record the
 pack fingerprint PC-2 launched with. A refusal or hand-back is a result too — it names what to fix,
 which is the point of the run.
 
 **One caveat on step 3, and what step 4 must compare first.** The card has two catalogued
 readings of the same screen, and neither carries a catalogued exit: on 2026-11-16 one Back from
 it made Madden sim a week in memory and write nothing to disk (M-1801, `MADDEN_PILOT.md`'s screen
-row), so `quit` stops there with **no route** and zero keys rather than taking that Back. The
-sanctioned way off the card on PC-2 was still JR's call (board M-2063 row 7 / M-2076); **open until JR rules** — see board M-2063 row 7: either end the acceptance on the card and close the game, or run `advance` straight from the franchise list. Before
+row), so `quit` stops there with **no route** and zero keys rather than taking that Back.
+**JR ruled this on 2026-11-20 (D100): the acceptance ends on the card** — close the game gracefully
+(`kill Madden27.exe`, no save) and let `advance --auto` start from the franchise list. The
+alternative (READY → kickoff → pause → `QUIT GAME`) stays the heavier option if a real quit route
+ever needs proving. Before
 step 4's `advance`, compare the stop
 `boot-game` recorded (`screen_checks`' game-week/hub week, the **boot** stop) with the stop `quit`
 left the hub on (`quit`'s own run dir names its `start_screen`; read the hub week when it hands
@@ -290,10 +374,36 @@ PC-2 earns its keep offline; none of this needs the game, EA or the pack.
 `headshots/facescan` renders from **exported** meshes and painted textures: the export itself is a
 game job (`tools.facescan_build library`/`build` on the licensed box), the render is not.
 
-**PC-2's own tooling, measured 2026-11-20 (before any of the rows above is claimed as ready):**
-`python3` is 3.14.4 and the WSL side has **no `psycopg2`**, so `python3 -m pytest` cannot import the
-DB modules until `pip install -r requirements.txt` (or a venv) is done; there is **no `node`/`npm`**,
-so the save-reader suite cannot run; there is **no Blender**; and Docker's WSL integration is off, so
-the `docker exec madden-db` forms work only from PC-1. The repo root on PC-2 is
+**PC-2's own toolchain, measured 2026-11-20 (installed, not assumed):** the system `python3` is
+3.14 with **no `pip` and no sudo to add one**, so the repo has its own venv built with **`uv`**
+(`~/.local/bin/uv venv --python 3.12 .venv` → CPython **3.12.16**, because 3.14 has no
+`psycopg2` wheels yet; `.venv` is git-ignored). Install with `~/.local/bin/uv pip install --python
+.venv/bin/python -r requirements.txt`, and **activate it first** (`source .venv/bin/activate`)
+before the Node suite: `pipeline/save_reader` shells out to `python3`, which must be the venv's.
+Node comes from **nvm** (`v22.23.5`, sourced by `~/.bashrc`); no Blender yet.
+
+```bash
+# the canonical run, with node and the venv's python3 on PATH
+source ~/Project-Mu/.venv/bin/activate
+cd ~/Project-Mu && python -m pytest -p no:cacheprovider -m "not integration"
+```
+
+**Measured on PC-2, 2026-11-20:** Python suite **10 failed / 9,685 passed / 132 skipped / 397
+deselected / 1 xfailed** (2m01s) and save-reader **66 pass / 0 fail / 32 skipped** (its skips want a
+sample save in the repo root). The ten are `custom_commission` 1 and `local_headshot` 1 (the two
+families PC-1's own baseline carries), `madden_pilot_sim` 4 (they read captured frames from
+`data/pilot_runs`, absent on a fresh box) and `media_guard` 2 with two subtests (an httpx exception
+identity mismatch in this venv). Two data files the suite expects and this box lacked:
+`data/commentary_m27.json` (fetch it with the `curl` in the failure's own message) and
+`data/tuning/targets_2015_2025.json` (`python -m engines.tuning.targets`); `openai` is imported by
+three tests but is **not** in `requirements.txt`, so install it into the venv.
+
+**PC-2's environment is `~/.mu_env.sh`**, sourced by `~/.bash_profile` *and* `~/.bashrc`: the stock
+`.bashrc` returns early when non-interactive, so anything appended only there never reaches an agent
+run. It sets `MU_PILOT_MACHINE=pc2`, the quoted `MADDEN_SAVES_DIR`, `MMC_CONFIG`, `MU_WIN_PYTHON`
+and the nvm `PATH`. **`MU_PILOT_LOCAL` stays per run** — a global value makes the seat-bridge tests
+route locally and fail (3, measured); the `DATABASE_URL` is deliberately not exported either, so no
+engine can write the live DB by accident. Docker's WSL integration is still off, so the
+`docker exec madden-db` forms work only from PC-1; the repo root on PC-2 is
 `/home/jean-rafael/Project-Mu`, not `/home/jrereyi/Project-Mu`, so the failure-index row's `--root`
 points there.

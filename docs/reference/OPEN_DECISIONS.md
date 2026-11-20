@@ -892,7 +892,33 @@ been waiting on since the 4,639 envelopes were drained.
 
 ---
 
-**Status of the forty-four: all decided (D1–D44), with PC-2's block opening at D100.** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
+---
+
+### D100 · How PC-2 lives next to PC-1 — one account, offline, and which saves it runs on
+**DECIDED 2026-11-20 (JR: "there's no point in sharing builder and auditor work across devices, they use the same quota so
+they might as well stay on the other PC. Hand commits back to the PC1 orchestrator to merge. You can read the live DB. First
+claim wins, but they can run concurrently, so it shouldn't matter." — then "I've found a way to ensure PC2's madden stays
+offline, I have a firewall built around all EA processes" and "park them" / "we need to reclone MUBASE and MU2026 from PC1,
+they have been updated, and we need them as our base files".)**
+**The rules.** Builder and auditor work stays on PC-1 (the quota is shared, so a second device adds nothing); a PC-2 session
+lands work as a **branch push for the PC-1 orchestrator to merge** and never fast-forwards `main` itself; the live database is
+**readable** from PC-2 and never written; PC-1's tree, pack library, saves and profile are read-only to PC-2; every launch is
+announced and **first claim wins**, with both boxes allowed to run at once; neither session types into the other's window.
+Written as `PC2_RUNBOOK.md` §0.
+**Why the account is no longer a constraint.** PC-2 runs Madden **offline behind a firewall around EA's processes**, so the
+`EC:10007`/`EC:10610` contention is one-way: a PC-1 launch still kicks PC-2's client to offline, a PC-2 launch does not reach
+PC-1. Measured 2026-11-20 09:05 (`Unable to connect … EC:10610` → `Continue with local data` → title screen), which also means
+**EA cloud sync cannot run from PC-2** while it stays offline.
+**Which saves PC-2 runs on.** The 54 files EA had mirrored onto PC-2 are **parked** (`Documents\Madden NFL 27\pc1-saves-20261120\`),
+not deleted, and PC-2's folder now holds only fresh copies of PC-1's **updated** bases, hash-checked:
+`CAREER-MUBASE` `bbac3b78…` (also the pinned `data/baselines/CAREER-MUBASE.sha256`) and `CAREER-MU2026` `c3cb82f7…`, copied
+2026-11-20 09:2x. Neither autosave nor any `PROFILE-MADDEN` is ever copied; PC-2 lets Madden create its own profile on the next
+launch. The acceptance exit is settled too (D2): on `GAME_PREGAME_READY` the run **ends on the card** and the game is closed
+gracefully, then `advance --auto` starts from the franchise list (`PC2_RUNBOOK.md` §7).
+
+---
+
+**Status of the forty-five: all decided (D1–D44 on PC-1, D100 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
