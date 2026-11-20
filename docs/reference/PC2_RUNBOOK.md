@@ -37,7 +37,7 @@ from stepping on each other.
   firewalled**: a **PC-1** launch still kicks PC-2's client to offline and raises an alert over its
   game, but a **PC-2** launch does not affect PC-1 — PC-2 runs Madden offline behind JR's EA
   firewall, where the splash offers `Continue with local data` (§3, measured 2026-11-20).
-  **Announce every launch on the board** (`NOTICE`) and hold `CLAIM · Madden PC (PC-2)`. Both boxes
+  **Announce every launch on the board** (`NOTICE`) and hold `CLAIM · Madden PC-2`. Both boxes
   may run at the same time — **first claim wins** — and the announcement is what tells the other
   session why its screen changed.
 - **PC-1's library, saves and profile are PC-1's.** Never write a `.fbmod`, `manager_config.json`,
@@ -237,7 +237,7 @@ pgrep -af "pipeline.watch_save" || echo "no writer running"
    git -C /home/jrereyi/Project-Mu status --porcelain   # your own edits only
    ```
 3. **Claim the box on the board** (they are separate resources):
-   `CLAIM · Madden PC (PC-1)` or `CLAIM · Madden PC (PC-2)`. One session per box; `Seat 1`/`Seat 2`
+   `CLAIM · Madden PC-1` or `CLAIM · Madden PC-2`. One session per box; `Seat 1`/`Seat 2`
    wording stays PC-1's (Seat 2 is tabled).
 4. **Run short and leave the desktop clean**: only the pilot's own presses reach the Madden window,
    the game is closed or handed over deliberately, no pack installed outside a brief.
@@ -298,7 +298,7 @@ Pass marks, read from the run dirs under `data/pilot_runs/`:
 | step | what must be true |
 |---|---|
 | `boot-game` | `status: ok`, `handback: false`, `football_key: none`; `screen_checks` cold-boot, load, game-week, gameday and pregame all read, with the last one's `screen` `GAME_PREGAME_READY` (or its `note` saying the readiness screen was already past and nothing further was pressed); the hub week equals the save's week |
-| `quit` | `status: ok`, `screen: FRANCHISE_LIST`, `quit: true`. `franchise_verified` is evidence, not a pass mark, and the measured fresh value is **`true`**: a fresh `quit --franchise TUNE-P2-*` CLI reads the persisted tile record (`.loaded_franchise.json`, written by the `boot-game` that confirmed the tile and pinned to the same running Madden process — `navigate.py:440-444`, `:950-954`), so it reports `franchise_verified: true` whenever that record names the tile (audit-c1 M-2058 N1 corrected this row's earlier `false` expectation, which codex's repro produced with a fake pilot). `false` is the honest answer only when the record names nothing — a first run after Madden restarted, or a `quit` against a tile nobody confirmed; that is recorded, not a finding and never a safety stop. Identity comes from the **boot receipt**: `boot-game`'s `screen_checks` entry `{"check": "franchise", …, "verified": true}` beside the `game-week` check, which it records when it confirmed the tile it loaded (`boot-game` has no `franchise_verified` field of its own; a `missing` list on that entry names any unread source — `tile`, `hub_header`, `save_header`). **Madden is still running** — the pilot never closes it to the desktop (EXIT MADDEN's `YES - EXIT TO DESKTOP` is never chosen). The evidence is the same window/process read the pilot uses, and it must show the game: `tasklist /FO CSV /NH` (the preflight's own read) still lists `Madden27.exe`, and the pilot's window list (`python3 -c "from tools.madden_pilot import win; print(win.call(['windows']))"`) still shows the `Madden NFL 27` window on the franchise list. A missing window is a finding, not a pass |
+| `quit` | **Not run on this card — D2 closed this row (JR, 2026-11-20; `D100`).** The old row asked for `status: ok`, `screen: FRANCHISE_LIST`, `quit: true` off the readiness card, and that route no longer exists: `GAME_PREGAME_READY` has had no `quit` since its Back was removed (M-1801), so the run **ends on the card** and the game is closed gracefully (`kill Madden27.exe`, no save write). `quit` is still exercised where it does exist — from a hub screen — and its evidence is the receipt that names `start_screen` and `FRANCHISE_LIST`; `franchise_verified` remains evidence, not a pass mark, with the measured fresh value **`true`** (the persisted `.loaded_franchise.json` record the boot process wrote for the same running Madden, `navigate.py:440-444`/`:950-954`). Identity stays the separate **boot receipt**, `boot-game`'s `screen_checks` `franchise` entry with `verified: true`.
 | `advance` | `status: ok`, `from_screen` a hub and `to_screen` `FRANCHISE_LIST` with `quit: true`; the hub header moved one stop; `CAREER-TUNE-P2-ACC-AUTOSAVE` was written and copied over the save |
 | pack | `applied_verified: true` when the run started the game; on `--direct-exe` also `launch_route: "direct-exe"` with `direct_state.applied: true` and `direct_state.active` naming the pack `datapath.old` gave — the route refuses before a key otherwise (§5.4 of `MADDEN_PILOT.md`) |
 | box | the run dir carries the box's own machine id (`MU_PILOT_MACHINE=pc2`) |
@@ -337,7 +337,7 @@ not show, all measured on the box:
 Run the pilot with the repo venv (`.venv/bin/python`): the system python has no Pillow and
 `border_highlight` fails.
 
-Then post the board NOTICE with the run dirs, release `CLAIM · Madden PC (PC-2)`, and record the
+Then post the board NOTICE with the run dirs, release `CLAIM · Madden PC-2`, and record the
 pack fingerprint PC-2 launched with. A refusal or hand-back is a result too — it names what to fix,
 which is the point of the run.
 
@@ -345,7 +345,7 @@ which is the point of the run.
 readings of the same screen, and neither carries a catalogued exit: on 2026-11-16 one Back from
 it made Madden sim a week in memory and write nothing to disk (M-1801, `MADDEN_PILOT.md`'s screen
 row), so `quit` stops there with **no route** and zero keys rather than taking that Back.
-**JR ruled this on 2026-11-20 (D41): the acceptance ends on the card** — close the game gracefully
+**JR ruled this on 2026-11-20 (D100): the acceptance ends on the card** — close the game gracefully
 (`kill Madden27.exe`, no save) and let `advance --auto` start from the franchise list. The
 alternative (READY → kickoff → pause → `QUIT GAME`) stays the heavier option if a real quit route
 ever needs proving. Before
