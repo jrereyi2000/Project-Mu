@@ -2920,14 +2920,15 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
 
     * `game` — a drive job (`sim-season`, `advance`) needs `Madden27.exe` running; a launch job
       does not, and records whether it found one (it then only waits for its menu).
-    * `ea-client` — `EADesktop.exe` present, with a main window, and not stuck in the
-      `criticalOffline` state its own log reports. **A missing client is not a refusal** (D38, JR
-      2026-11-19): the splash dismissal kills the app, so an absent `EADesktop` is expected, and
-      MMC's own hand-off restarts it (measured 21:02:01, `M-2246`) — the row records `warn` and the
-      launch proceeds. A client with **no window and `criticalOffline: true`** is M-1783's stuck
-      client and is still a refusal. Either reading alone is not: on 2026-11-16 a client without a
-      window launched fine, and the helper's `criticalOffline` was true on a launch that worked,
-      so only the pair refuses and the rest is recorded (§5.4 keeps its "no pre-run probe" rule).
+    * `ea-client` — `EADesktop.exe` present, with a main window, and whether its own log says
+      `criticalOffline`. **This row reports the state and refuses nothing** (D38, JR 2026-11-19):
+      the splash dismissal kills the app, so an absent `EADesktop` is expected and MMC's own
+      hand-off restarts it (measured 21:02:01, `M-2246`); and a windowless client whose log says
+      `criticalOffline` is not proof of a doomed launch either — the same state, eighty seconds
+      after `2026-11-19_230214_launch` refused it, reached `MAIN_MENU_RAIL` in 1.37 min with
+      `--no-preflight` (M-1917 saw the same at 0.85 min; M-2282). No reading separates healthy
+      from stuck reliably (§5.4 keeps its "no pre-run probe" rule), so every state is recorded as
+      `ok`/`warn`/`unknown` and the launch's own splash rule and window wait judge the outcome.
     * `ea-session` — the client is **signed in**: the last `DesktopFSM[...]: state changed: X -> Y`
       over the newest `EADesktop*.log` (written in the last 30 min) is `authenticated` or
       `tempOffline`, not `awaitingAuthentication` followed by a `"code":100105` token failure
@@ -3016,11 +3017,15 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
             elif state.get("process") is None or state.get("window") is None:
                 answer("ea-client", "unknown", **detail)
             elif state.get("window") == "" and state.get("critical_offline") is True:
-                answer("ea-client", "refused", **detail)
-                return refuse(
-                    f"EA Desktop is running with no main window and its own log says "
-                    f"criticalOffline ({(state.get('log') or 'its log')!s}): it cannot launch a game — "
-                    f"restart EA Desktop and sign in, then launch again")
+                # M-1783's stuck state — and the second live false refusal (M-2282): a windowless
+                # `criticalOffline` client launched to MAIN_MENU_RAIL in 1.37 min with
+                # `--no-preflight` eighty seconds after `2026-11-19_230214_launch` refused it
+                # (M-1917 measured the same at 0.85 min). Under D38 the state is recorded; the
+                # splash rule and the window wait decide what the launch does.
+                answer("ea-client", "warn", **detail,
+                       note="no main window and its own log says criticalOffline: recorded, not "
+                            "refused (D38, M-2282) — this state has launched in 1.37 min; the "
+                            "splash rule and the window wait judge the launch")
             elif state.get("window") == "":
                 answer("ea-client", "warn", **detail,
                        note="no main window, and no log says criticalOffline: recorded, not refused")

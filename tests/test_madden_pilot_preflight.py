@@ -127,17 +127,24 @@ def test_no_ea_desktop_is_reported_not_refused(tmp_path):
     assert entry["process"] is False
 
 
-def test_a_windowless_critical_offline_client_is_refused(tmp_path):
-    # The measured stuck state (2026-11-16): signed in, no window at all, its own log saying so.
+def test_a_windowless_critical_offline_client_is_reported_not_refused(tmp_path):
+    """D38 / M-2282: this is the state `2026-11-19_230214_launch` was refused for, and eighty
+    seconds later the same state reached `MAIN_MENU_RAIL` in 1.37 min with `--no-preflight`
+    (M-1917 measured 0.85 min). The row records it and the launch proceeds; before this fix the
+    only escape from a real offline session was `--no-preflight`, which also drops the pack, saves
+    and record guards."""
     pilot = make_pilot(tmp_path, fake_madden()[0])
     summary = run_checks(pilot, tmp_path, ea=EA_STUCK)
-    assert summary["ok"] is False
-    assert "criticalOffline" in summary["refusal"] and "restart EA Desktop" in summary["refusal"]
+    assert summary["ok"] is True, summary["refusal"]
+    entry = {c["check"]: c for c in summary["checks"]}["ea-client"]
+    assert entry["answer"] == "warn"
+    assert entry["window"] == "" and entry["critical_offline"] is True
+    assert "recorded, not refused" in entry["note"]
 
 
 def test_a_windowless_client_that_is_not_offline_is_recorded_not_refused(tmp_path):
-    # §5.4's rule holds: one reading alone does not separate healthy from stuck, so only the pair
-    # (no window AND criticalOffline) refuses. The warning names what was seen.
+    # §5.4's rule holds: no reading alone separates healthy from stuck, so neither windowless state
+    # refuses — the warning names what was seen.
     pilot = make_pilot(tmp_path, fake_madden()[0])
     summary = run_checks(pilot, tmp_path, ea=EA_WINDOWLESS_OK)
     assert summary["ok"] is True
@@ -649,6 +656,34 @@ def test_a_healthy_launch_records_the_preflight_on_the_result(tmp_path, notices)
     assert result_json(tmp_path)["preflight"]["ok"] is True
 
 
+def test_a_windowless_critical_offline_client_launches_and_the_state_rides_the_receipt(
+        tmp_path, notices):
+    """D38 / M-2282, on the real preflight (`preflight=True`, probes injected as builder-87 did).
+
+    `2026-11-19_230214_launch` was refused at `ea-client`; eighty seconds later the same windowless
+    `criticalOffline` client reached `MAIN_MENU_RAIL` in 1.37 min with `--no-preflight`, and M-1917
+    saw 0.85 min. The row now warns and the launch proceeds, with the state on `result.json` — so an
+    offline session no longer has to switch the whole preflight off to run.
+    """
+    fake, _ = fake_madden(start="MAIN_MENU")
+    ran = []
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=ran.append,
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      process_identity=lambda: None, fingerprint=lambda pack: {"pack": pack},
+                      folder=tmp_path, preflight=True,
+                      preflight_state={"ea": EA_STUCK, "session": EA_SESSION_OK, "offline": False,
+                                       "helper": HELPER_GONE, "packs": packs_with("Mu Test")})
+    assert out["status"] == "ok", out
+    assert len(ran) == 1                       # the launch really started
+    assert out["preflight"]["ok"] is True
+    entry = {c["check"]: c for c in out["preflight"]["checks"]}["ea-client"]
+    assert entry["answer"] == "warn"
+    assert entry["window"] == "" and entry["critical_offline"] is True
+    assert "recorded, not refused" in entry["note"]
+    saved = {c["check"]: c for c in result_json(tmp_path)["preflight"]["checks"]}["ea-client"]
+    assert saved["answer"] == "warn" and saved["critical_offline"] is True
+
+
 def test_launch_no_preflight_still_starts(tmp_path, notices):
     fake, _ = fake_madden(start="MAIN_MENU")
     ran = []
@@ -664,9 +699,10 @@ def test_boot_game_refuses_on_the_preflight_before_parking_or_loading(tmp_path, 
     (tmp_path / "CAREER-TUNE-X").write_bytes(b"x")
     out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", watcher=lambda: False,
                          folder=tmp_path, run=lambda argv: None, madden_running=lambda: False,
-                         manager_running=lambda: False, preflight_state={"ea": EA_STUCK})
+                         manager_running=lambda: False, preflight_state={"ea": EA_OK,
+                                                                        "session": EA_SESSION_DEAD})
     assert out["status"] == "refused"
-    assert "criticalOffline" in out["why"]
+    assert "not signed in" in out["why"]
     assert fake.keys == [] and fake.looks == 0       # not one look at the game
 
 

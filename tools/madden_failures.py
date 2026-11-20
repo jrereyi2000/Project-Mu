@@ -344,7 +344,12 @@ CLASSES: Sequence[Class] = (
         (r"^MMCModManager\.exe is already open",),
     ),
     # The launch preflight's EA check (builder-41's six checks): named in seconds instead of
-    # the 10-minute `no window after 600s` it used to cost (§3 cause 1).
+    # the 10-minute `no window after 600s` it used to cost (§3 cause 1). **Historical as a
+    # refusal** (D38, M-2282, `builder-91` 2026-11-20): the `ea-client` row now reports a
+    # windowless `criticalOffline` client as `warn` and the launch proceeds, because the same
+    # state launched in 1.37 min with `--no-preflight` eighty seconds after `230214_launch` was
+    # refused (M-1917: 0.85 min). The class stays so the old receipts still classify — the
+    # corpus holds `2026-11-17_222854_launch` — and its guide row says the state is a warning.
     Class(
         "refused-ea-critical-offline",
         "EA Desktop is running with no main window and its own log says criticalOffline",
