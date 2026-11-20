@@ -755,16 +755,49 @@ def test_a_genuine_kill_failure_still_carries_the_pids_that_died(agent, capsys, 
 
 
 def test_processes_reports_pids_and_the_oldest_age(agent, capsys, monkeypatch):
-    """The splash clear's read: is each image running, with its PIDs and how long the oldest has
-    been up — the age that tells a stale helper from one whose launch is still in flight."""
+    """The splash clear's read: is each image running, with its PIDs and how long the **oldest** has
+    been up — the age that tells a stale helper from one whose launch is still in flight — plus the
+    youngest, because a set can hold a launch in flight beside a stale sibling (audit-10 N2)."""
     monkeypatch.setattr(agent, "_pids_of", lambda name: {
         "EALaunchHelper.exe": [11, 12], "EADesktop.exe": []}[name])
     monkeypatch.setattr(agent.time, "time", lambda: 1000.0)
     monkeypatch.setattr(agent, "process_started", lambda pid: {11: 880.0, 12: 940.0}.get(pid))
     code, res = _run(agent, capsys, ["processes", "--names", "EALaunchHelper.exe,EADesktop.exe"])
     assert code == 0 and res["ok"] is True
-    assert res["processes"]["EALaunchHelper.exe"] == {"alive": True, "pids": [11, 12], "age_s": 60.0}
-    assert res["processes"]["EADesktop.exe"] == {"alive": False, "pids": [], "age_s": None}
+    assert res["processes"]["EALaunchHelper.exe"] == {
+        "alive": True, "pids": [11, 12], "age_s": 120.0, "youngest_age_s": 60.0}
+    assert res["processes"]["EADesktop.exe"] == {
+        "alive": False, "pids": [], "age_s": None, "youngest_age_s": None}
+
+
+def test_a_pid_that_exits_before_the_elevation_check_is_stale(agent, capsys, monkeypatch):
+    """audit-10 N3: EA's short-lived child can exit between `tasklist` and the `OpenProcess` probe,
+    which reads as unreadable. That used to refuse the whole kill as `access_denied` and nothing
+    died. A PID no longer in the re-read list is `stale`, and the rest of the set still runs."""
+    import types
+    reads = [[111, 222], [111]]
+    monkeypatch.setattr(agent, "_pids_of", lambda name: reads.pop(0) if reads else [111])
+    monkeypatch.setattr(agent, "elevated", lambda pid: False if pid == 111 else None)
+    seen = []
+    monkeypatch.setattr(agent.subprocess, "run",
+                        lambda argv, **k: (seen.append(int(argv[2])),
+                                           types.SimpleNamespace(returncode=0, stdout="",
+                                                                 stderr=""))[1])
+    code, res = _run(agent, capsys, ["kill", "--name", "EADesktop.exe"])
+    assert code == 0 and res["ok"] is True, res
+    assert res["killed"] == [111] and res["stale"] == [222]
+    assert seen == [111]
+
+
+def test_a_listed_but_unreadable_pid_still_refuses_the_kill(agent, capsys, monkeypatch):
+    """The other half of N3: a PID that is still listed and still cannot be read is not a race. The
+    kill refuses before `taskkill`, as F7's `access_denied` rule always did."""
+    monkeypatch.setattr(agent, "_pids_of", lambda name: [111, 222])
+    monkeypatch.setattr(agent, "elevated", lambda pid: None if pid == 222 else False)
+    monkeypatch.setattr(agent.subprocess, "run", lambda argv, **k: pytest.fail("must not kill"))
+    code, res = _run(agent, capsys, ["kill", "--name", "EADesktop.exe"])
+    assert code == 1 and res["ok"] is False
+    assert "refusing to kill elevated" in res["error"] and "222" in res["error"]
 
 
 # ---------------------------------------------------------------- audit-11 F2/F3/F5 (07638d25)

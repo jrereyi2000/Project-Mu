@@ -10,6 +10,9 @@ These tests pin the audit-10 findings:
 * **F2** a missing `EADesktop` and offline mode are reported, not refused (the real preflight path);
 * **F3** the clear runs after every refusal check, and "queued" is decided by the helper's age or
   M-2230's dialog — never by guessing;
+* **N1** the dialog evidence is bounded (only `EADesktop.log`, only the live client, only a recent
+  dialog) and never overrides a young helper;
+* **N2** the set's age is its oldest PID, and any young member means in flight — never cleared;
 * **F6** a failed process read never ends a launch;
 * **F7** a partly successful kill keeps the PIDs that died and the stale ones, and is not an error;
 * `killed` holds only names that were alive and returned a PID (audit-c1's LOW).
@@ -35,11 +38,45 @@ BACKGROUND = "EABackgroundService.exe"
 
 @pytest.fixture(autouse=True)
 def quiet(monkeypatch, tmp_path):
-    """No board, no ntfy, no real process table or EA log: a test never touches JR's PC."""
+    """No board, no ntfy, no real process table or EA log: a test never touches JR's PC.
+
+    The EA log directory is the test's own `tmp_path/ea`, so a test that needs EA's words writes
+    them there (`_log`) and one that needs none leaves it empty."""
     monkeypatch.setattr(pipeline.notify, "notify", lambda msg, **kw: True)
     monkeypatch.setattr(jobs, "watcher_running", lambda: False)
-    monkeypatch.setattr(jobs, "ea_log_dir", lambda: tmp_path / "no-ea-logs")
-    monkeypatch.setenv("MU_EA_LOG_DIR", str(tmp_path / "no-ea-logs"))
+    monkeypatch.setattr(jobs, "ea_log_dir", lambda: tmp_path / "ea")
+    monkeypatch.setenv("MU_EA_LOG_DIR", str(tmp_path / "ea"))
+
+
+def _stamp(at):
+    """One EA log line's `[ISO]` timestamp, to the millisecond, from a UTC datetime."""
+    return at.strftime("%Y-%m-%dT%H:%M:%S.") + f"{at.microsecond // 1000:03d}Z"
+
+
+def _dialog_line(seconds_ago, dialog_id=4, pid=None):
+    """A `This game requires permissions` dialog line written `seconds_ago` from now."""
+    at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=seconds_ago)
+    who = f"PID: {pid} " if pid is not None else ""
+    return (f"[{_stamp(at)}]\t{who}INFO (ui::ErrorDialogForward::show) Forwarding EA Desktop "
+            f"error dialog to splash: dialogId=[{dialog_id}], errorCode=[0], "
+            f"title=[This game requires permissions], buttons=[2]\n")
+
+
+def _answer_line(seconds_ago, dialog_id=4, button=0):
+    """The client's own answer to that dialog."""
+    at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=seconds_ago)
+    return (f"[{_stamp(at)}]\tINFO (ui::ErrorDialogForward::handleMessage) Handling splash error "
+            f"dialog button response: dialogId=[{dialog_id}], buttonIndex=[{button}]\n")
+
+
+def _log(tmp_path, *lines, helper=None):
+    """Write `EADesktop.log` (the client's own log) and optionally the helper's, in the quiet dir."""
+    root = tmp_path / "ea"
+    root.mkdir(exist_ok=True)
+    (root / "EADesktop.log").write_text("".join(lines))
+    if helper is not None:
+        (root / "EALaunchHelper.log").write_text(helper)
+    return root
 
 
 def table(*alive):
@@ -49,11 +86,14 @@ def table(*alive):
 
 
 def read(*alive, ages=None):
-    """A rich process read for `splash_read`: alive names, a PID each, and optional ages."""
+    """A rich process read for `splash_read`: alive names, a PID each, and optional ages.
+
+    A name with no age is reported with `age_s: None` **and** `youngest_age_s: None`, and a name
+    with an age carries it as both, the way `splash_read` fills them from the driver."""
     ages = ages or {}
     names = set(alive)
     return {name: {"alive": name in names, "pids": [101 + n] if name in names else [],
-                   "age_s": ages.get(name)}
+                   "age_s": ages.get(name), "youngest_age_s": ages.get(name)}
             for n, name in enumerate(jobs.splash_watch_names())}
 
 
@@ -354,15 +394,83 @@ def test_a_helper_younger_than_its_watchdog_is_a_launch_in_flight(monkeypatch):
     assert "in flight" in block["skipped"]
 
 
-def test_an_unanswered_permissions_dialog_marks_a_young_helper_queued(monkeypatch):
-    """M-2230's other measured queued state: the helper is held behind EA's unanswered `This game
-    requires permissions` dialog, not behind the clock."""
-    monkeypatch.setattr(jobs, "ea_permissions_dialog",
-                        lambda directory=None: {"dialog_id": "4", "unanswered": True,
-                                                "file": "EADesktop.log"})
+def test_a_recent_permissions_dialog_never_overrides_a_young_helper(monkeypatch, tmp_path):
+    """audit-10 N1: a dialog does not override the young-helper rule. A launch behind a real dialog
+    is past its watchdog within 60 s, and the *next* launch clears it by age; killing an in-flight
+    helper because a dialog is on screen is what cleared healthy launches. The receipt still records
+    the dialog it saw, and the bound it used, so the decision is auditable."""
+    _log(tmp_path, _dialog_line(2))                      # 2 s old: inside the bound, still no kill
     block, calls = _clear(monkeypatch, read(HELPER, EADESKTOP, ages={HELPER: 4}))
+    assert calls == []
+    assert block["queued"] is None and "in flight" in block["skipped"]
+    assert block["dialog"]["unanswered"] is True and block["dialog"]["dialog_id"] == "4"
+    assert datetime.datetime.fromisoformat(block["dialog"]["at"]).tzinfo is not None
+    assert datetime.datetime.fromisoformat(block["dialog_not_before"])
+
+
+def test_a_dialog_from_hours_ago_cannot_justify_a_kill(monkeypatch, tmp_path):
+    """audit-10 N1: this morning's dialogId 4 is still in EA's log, and it used to make a helper of
+    unreadable age look queued. The dialog is bounded in time now, so a three-hour-old line is no
+    evidence at all and nothing is cleared."""
+    _log(tmp_path, _dialog_line(3 * 3600))
+    block, calls = _clear(monkeypatch, read(HELPER, EADESKTOP))
+    assert calls == []
+    assert block["dialog"] is None and block["queued"] is None
+    assert "may be in flight" in block["skipped"]
+
+
+def test_a_recent_dialog_still_decides_when_the_helper_s_age_cannot_be_read(monkeypatch, tmp_path):
+    """M-2230's other measured queued state, kept: with no readable age, a **recent** unanswered
+    dialog from the client's own log is the evidence that the launch is queued."""
+    _log(tmp_path, _dialog_line(30))
+    block, calls = _clear(monkeypatch, read(HELPER, EADESKTOP))
     assert calls == [HELPER, EADESKTOP]
-    assert block["dialog"]["dialog_id"] == "4" and block["queued"] is True
+    assert block["queued"] is True and block["dialog"]["unanswered"] is True
+
+
+def test_a_dialog_in_the_helper_s_log_is_not_evidence(monkeypatch, tmp_path):
+    """audit-10 N1: `EALaunchHelper.log` records every dialog it shows and never the answer, so a
+    dialog read from it always looks unanswered. Only `EADesktop.log` is read now; a helper log
+    holding the only dialog line is not evidence, and nothing is cleared."""
+    logs = tmp_path / "ea"
+    logs.mkdir()
+    (logs / "EALaunchHelper.log").write_text(_dialog_line(5) + _dialog_line(3))
+    assert jobs.ea_permissions_dialog() is None
+    block, calls = _clear(monkeypatch, read(HELPER, EADESKTOP))
+    assert calls == [] and block["dialog"] is None
+
+
+def test_an_answered_dialog_is_not_evidence(monkeypatch, tmp_path):
+    """The client's own `buttonIndex` answer closes the dialog: an answered one is not a queued
+    launch, whichever log was written last."""
+    _log(tmp_path, _dialog_line(20) + _answer_line(18), helper=_dialog_line(19))
+    assert jobs.ea_permissions_dialog()["unanswered"] is False
+    block, calls = _clear(monkeypatch, read(HELPER, EADESKTOP))
+    assert calls == [] and "may be in flight" in block["skipped"]
+
+
+def test_a_dialog_from_another_ea_desktop_instance_is_not_evidence(monkeypatch, tmp_path):
+    """The dialog must come from the live `EADesktop.exe` (audit-10 N1): a line raised by a client
+    instance that has since restarted says nothing about the one receiving MMC's launch."""
+    _log(tmp_path, _dialog_line(20, pid=111))
+    rich = read(HELPER, EADESKTOP)
+    rich[EADESKTOP]["pids"] = [999]
+    block, calls = _clear(monkeypatch, rich)
+    assert calls == [] and block["dialog"] is None
+
+
+def test_a_set_with_a_young_helper_beside_a_stale_launcher_is_not_cleared(monkeypatch):
+    """audit-10 N2: 5 s `EALaunchHelper.exe` beside a 600 s `EALauncher.exe`. The set's age is its
+    oldest member (600 s), but a member is in flight, so nothing is cleared. Before the fix the
+    youngest age was read as the oldest, and all three processes were killed."""
+    rich = read(HELPER, LAUNCHER, EADESKTOP,
+                ages={HELPER: 5, LAUNCHER: 600})
+    rich[HELPER]["youngest_age_s"] = 5
+    rich[LAUNCHER]["youngest_age_s"] = 600
+    block, calls = _clear(monkeypatch, rich)
+    assert calls == []
+    assert block["helper_age_s"] == 600 and block["youngest_age_s"] == 5
+    assert block["queued"] is None and "in flight" in block["skipped"]
 
 
 def test_a_machine_that_cannot_age_the_helper_does_not_guess(monkeypatch):

@@ -1698,13 +1698,17 @@ def splash_watch_names():
 
 
 def splash_read(names=None, caller=None):
-    """``{name: {"alive", "pids", "age_s"}}`` for one splash read, or None when unreadable.
+    """``{name: {"alive", "pids", "age_s", "youngest_age_s"}}`` for one splash read, or None.
 
     The read goes through the run's own driver when one is given (`caller`, normally the pilot's
     `driver.call`), so a `--dry-run`'s scripted driver answers it and no real `tasklist` is run
     (audit-10 F1). The driver's `processes` verb is the one read (win_agent: `tasklist` for the
     PIDs plus each process's start time), so the same call that proves a helper is alive also
     proves how old it is — the age is what tells a queued launch from one already in flight.
+
+    `age_s` is the **oldest** PID's age (the set's age), and `youngest_age_s` its newest: a set can
+    hold a launch in flight beside a stale sibling, and the clear needs both to tell them apart
+    (audit-10 N2). A driver that answers only `age_s` leaves `youngest_age_s` equal to it.
 
     Without a caller — or on a driver that does not know the verb — it falls back to the read-only
     `tasklist` probe (`process_running`); under pytest, and on a machine with no `tasklist.exe`,
@@ -1723,15 +1727,18 @@ def splash_read(names=None, caller=None):
         for name in names:
             info = table.get(name) if isinstance(table.get(name), dict) else {}
             pids = info.get("pids") if isinstance(info.get("pids"), list) else []
+            age = info.get("age_s") if isinstance(info.get("age_s"), (int, float)) else None
+            youngest = info.get("youngest_age_s")
             read[name] = {"alive": bool(info.get("alive")),
                           "pids": [int(pid) for pid in pids],
-                          "age_s": info.get("age_s") if isinstance(info.get("age_s"), (int, float))
-                          else None}
+                          "age_s": age,
+                          "youngest_age_s": (youngest if isinstance(youngest, (int, float))
+                                             else age)}
         return read
     table = process_running(names)
     if table is None:
         return None
-    return {name: {"alive": bool(alive), "pids": [], "age_s": None}
+    return {name: {"alive": bool(alive), "pids": [], "age_s": None, "youngest_age_s": None}
             for name, alive in table.items()}
 
 
@@ -1794,46 +1801,84 @@ def _splash_error(error):
 
 PERMISSIONS_DIALOG_RE = re.compile(r"dialogId=\[(\d+)\].*requires permissions", re.I)
 PERMISSIONS_ANSWER_RE = re.compile(r"dialogId=\[(\d+)\].*buttonIndex=\[(\d+)\]", re.I)
-PERMISSIONS_SCAN_LINES = 2000      # how much of EA's newest log the dialog check reads
+PERMISSIONS_SCAN_LINES = 2000      # how much of EA's own log the dialog check reads
+EA_DIALOG_LOG = "EADesktop.log"    # the client's own log: it writes the dialog *and* its answer
+EA_DIALOG_BACKUP = "EADesktop.bak" # read only when the live log is absent (EA rotates at about 16 MB)
+EA_DIALOG_MAX_AGE_S = 600          # a dialog older than this is not evidence that a launch is queued now
+_DIALOG_TIME_RE = re.compile(r"\[(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)Z\]")
+_DIALOG_PID_RE = re.compile(r"\bPID:\s*(\d+)")
 
 
-def ea_permissions_dialog(directory=None):
+def _log_line_time(line):
+    """The UTC epoch of one EA log line's own `[ISO]` timestamp, or None when it carries none."""
+    found = _DIALOG_TIME_RE.search(line)
+    if not found:
+        return None
+    try:
+        return datetime.datetime.fromisoformat(found.group(1)).replace(
+            tzinfo=datetime.timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
+def ea_permissions_dialog(directory=None, not_before=None, pids=None):
     """EA's last `This game requires permissions` dialog and whether it was answered.
 
     M-2230's measured cause of a launch that never completed: `EADesktop` raised the dialog, the
-    helper held the launch behind it, and the dialog was never answered. The client's own log names
-    it and its answer, so this reports ``{"dialog_id", "unanswered", "file"}`` or None when there is
-    no such line. Read-only, and a missing or unreadable log is no answer at all."""
+    helper held the launch behind it, and the dialog was never answered. Only **`EADesktop.log`**
+    records both halves — the dialog and its `buttonIndex` answer. EA's launch helper logs every
+    dialog it shows and never the answer, so reading the helper's log (or whichever file had the
+    newest mtime) reported even an answered dialog as unanswered (audit-10 N1);
+    `EADesktop.bak` is read only when the live log is absent.
+
+    **The evidence is bounded in time, and the bound is on the result** (audit-10 N1):
+    `not_before` (epoch seconds) drops a dialog raised before it, and `pids` (the live
+    `EADesktop.exe` PIDs) drops one raised by another client instance. A dialog with no timestamp
+    cannot be bounded, so it is not evidence. `clear_splash_before_start` passes both, with the
+    bound never earlier than the oldest live helper's start and never older than
+    `EA_DIALOG_MAX_AGE_S`, so this morning's dialog cannot justify a kill tonight.
+
+    Returns ``{"dialog_id", "unanswered", "file", "at", "time", "pid"}`` or None: `at` is the
+    dialog's own timestamp and `time` its epoch, carried so a later reader can audit the decision.
+    Read-only, and a missing or unreadable log is no answer at all."""
     root = Path(directory) if directory is not None else ea_log_dir()
     if root is None or not root.is_dir():
         return None
-    present = []
-    for name in EA_LOG_FILES:
-        path = root / name
-        try:
-            if path.is_file():
-                present.append((path.stat().st_mtime, path))
-        except OSError:
-            continue
-    if not present:
-        return None
-    _, path = max(present, key=lambda item: item[0])
+    path = root / EA_DIALOG_LOG
+    if not path.is_file():
+        path = root / EA_DIALOG_BACKUP
+        if not path.is_file():
+            return None
     try:
         lines = path.read_text(errors="replace").splitlines()[-PERMISSIONS_SCAN_LINES:]
     except OSError:
         return None
-    last, answered = None, False
+    wanted = None if pids is None else {int(pid) for pid in pids}
+    accepted = None if not_before is None else float(not_before)
+    last, when, raised_by, answered = None, None, None, False
     for line in lines:
         shown = PERMISSIONS_DIALOG_RE.search(line)
         if shown:
-            last, answered = shown.group(1), False
+            at = _log_line_time(line)
+            if at is None:                    # unbounded evidence is not evidence (N1)
+                continue
+            if accepted is not None and at < accepted:
+                continue
+            pid = _DIALOG_PID_RE.search(line)
+            pid = int(pid.group(1)) if pid else None
+            if wanted and pid is not None and pid not in wanted:
+                continue                      # another EADesktop instance raised it
+            last, when, raised_by, answered = shown.group(1), at, pid, False
             continue
         reply = PERMISSIONS_ANSWER_RE.search(line)
         if reply and last is not None and reply.group(1) == last:
             answered = True
     if last is None:
         return None
-    return {"dialog_id": last, "unanswered": not answered, "file": str(path)}
+    return {"dialog_id": last, "unanswered": not answered, "file": str(path),
+            "at": datetime.datetime.fromtimestamp(when, datetime.timezone.utc).isoformat(
+                timespec="milliseconds"),
+            "time": when, "pid": raised_by}
 
 
 def clear_splash_before_start(keep_splash=False, caller=None, dry_run=False):
@@ -1848,11 +1893,19 @@ def clear_splash_before_start(keep_splash=False, caller=None, dry_run=False):
 
     * a **launch already in flight** looks identical (the helper is up, `Madden27.exe` has not
       spawned yet, about 26 s on M-2230's receipts), so the clear asks the helper's **age**: under
-      its own `EA_HELPER_WATCHDOG_S` (60 s) it is working and is left alone — unless EA's log holds
-      an **unanswered permissions dialog**, M-2230's other measured queued state;
+      its own `EA_HELPER_WATCHDOG_S` (60 s) it is working and is left alone, and a young helper is
+      **never** overridden by a dialog — a launch behind a real dialog is old within 60 s and the
+      next launch clears it by age (audit-10 N1);
+    * a set holding **any** PID younger than that watchdog is in flight and is left alone too: the
+      set's age is its oldest member, so a 5 s helper beside a 600 s `EALauncher` reads 600 s old
+      and is still not a stale launch (audit-10 N2);
+    * EA's **unanswered permissions dialog** is M-2230's other measured queued state, and it counts
+      only when it is recent evidence: it must come from `EADesktop.log` (never the helper's log),
+      from the live `EADesktop.exe`, raised after the oldest live helper started and no more than
+      `EA_DIALOG_MAX_AGE_S` ago (audit-10 N1). A dialog from hours ago justifies nothing;
     * `MMCModManager.exe` running is another launch in flight and is left alone too (the manager-open
       refusal already stops this run before the clear);
-    * a machine that can read neither the age nor the dialog does not guess: it records that and
+    * a machine that can read neither the age nor a recent dialog does not guess: it records that and
       clears nothing.
 
     With no stale helper there is nothing queued, and the app is **left alone**: it is what receives
@@ -1865,10 +1918,13 @@ def clear_splash_before_start(keep_splash=False, caller=None, dry_run=False):
     `_start_madden`, after the preflight, boot-game's save and sha guards and the manager-open check,
     so a run that refuses anyway kills nothing. A helper this run could not end (an elevated one) is
     named on `uncleared` and `_start_madden` refuses before the start, which is the one case where
-    the operator must act. `result["splash"]["prelaunch"]` carries the block."""
+    the operator must act. `result["splash"]["prelaunch"]` carries the block, with the ages and the
+    dialog evidence it decided on (`helper_age_s`, `youngest_age_s`, `dialog`, `dialog_not_before`)
+    so the decision is auditable."""
     receipt = {"at": datetime.datetime.now().isoformat(timespec="seconds"),
                "kept": bool(keep_splash), "skipped": None, "found": [], "killed": [], "errors": [],
-               "stale": [], "readable": None, "queued": None, "helper_age_s": None, "dialog": None,
+               "stale": [], "readable": None, "queued": None, "helper_age_s": None,
+               "youngest_age_s": None, "dialog": None, "dialog_not_before": None,
                "uncleared": []}
     if dry_run:
         receipt["skipped"] = "dry run"
@@ -1898,18 +1954,34 @@ def clear_splash_before_start(keep_splash=False, caller=None, dry_run=False):
                               f"launch")
         return receipt
     ages = [table[name].get("age_s") for name in helpers if table[name].get("age_s") is not None]
-    age = max(ages) if ages else None
-    dialog = ea_permissions_dialog()
+    young = [table[name].get("youngest_age_s") for name in helpers
+             if table[name].get("youngest_age_s") is not None]
+    age = max(ages) if ages else None                   # the set's age is its oldest member (N2)
+    if age is not None:
+        young.append(age)                               # a read with one age reports the oldest
+    youngest = min(young) if young else None             # ... and its newest decides "in flight"
+    now = time.time()
+    bound = now - EA_DIALOG_MAX_AGE_S                   # recent evidence only (N1)
+    if age is not None:
+        bound = max(bound, now - age)                   # ... and never before the helper started
+    dialog = ea_permissions_dialog(not_before=bound,
+                                   pids=table.get(EA_PROCESS, {}).get("pids") or None)
     receipt["helper_age_s"] = age
+    receipt["youngest_age_s"] = youngest
     receipt["dialog"] = dialog
+    receipt["dialog_not_before"] = datetime.datetime.fromtimestamp(
+        bound, datetime.timezone.utc).isoformat(timespec="milliseconds")
     queued_dialog = bool(dialog and dialog.get("unanswered"))
-    if age is not None and age < EA_HELPER_WATCHDOG_S and not queued_dialog:
-        receipt["skipped"] = (f"a launch helper {age:.0f}s old is a launch in flight (its watchdog "
-                              f"is {EA_HELPER_WATCHDOG_S}s): nothing is cleared")
+    if youngest is not None and youngest < EA_HELPER_WATCHDOG_S:
+        receipt["skipped"] = (f"a launch helper {youngest:.0f}s old is a launch in flight (its "
+                              f"watchdog is {EA_HELPER_WATCHDOG_S}s): nothing is cleared")
         return receipt
-    if age is None and not queued_dialog:
-        receipt["skipped"] = ("the helper's age could not be read and EA's log holds no unanswered "
-                              "permissions dialog: not clearing a launch that may be in flight")
+    unread = [name for name in helpers
+              if table[name].get("pids") and table[name].get("age_s") is None]
+    if (age is None or unread) and not queued_dialog:
+        receipt["skipped"] = ("the helper's age could not be read and EA's log holds no recent "
+                              "unanswered permissions dialog: not clearing a launch that may be "
+                              "in flight")
         return receipt
     receipt["queued"] = True
     for name in SPLASH_HOLDERS:
@@ -5980,7 +6052,7 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
                         command=progress.get("command"), launch_route=progress.get("launch_route"),
                         launch_caps=progress.get("launch_caps"), direct_exe=progress.get("direct_exe"),
                         direct_state=progress.get("direct_state"), park=park_info,
-                        preflight=checked)
+                        splash=progress.get("splash"), preflight=checked)
                 # the flag is what the load actually did, not that a park ran: a frame the
                 # one-tile read cannot vouch for falls back to the walk, and `solo` says so
                 solo = _load_franchise(pilot, tile, save=save, folder=folder, solo=solo_requested)

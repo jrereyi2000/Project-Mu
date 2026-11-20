@@ -11,7 +11,7 @@ one JSON line and exits 0 when ``"ok": true``, 1 otherwise:
     record  --title RE --dir D --seconds S --fps F [--width 960]        JPEG frames of the client area
     run     --exe PATH [--args ...]                       start a process (never elevated)
     kill    --name EXE                                    end Madden27.exe / MMCModManager.exe / the EA splash helpers
-    processes --names A,B                                 is each image running (PIDs and oldest age, read-only)
+    processes --names A,B                                 is each image running (PIDs, oldest and youngest age; read-only)
 
 Safety rules (spike P-a, plan R8):
 - Madden minimizes when it loses focus, so ``look`` and ``key`` check the target is the foreground
@@ -656,8 +656,8 @@ def process_started(pid: int) -> float | None:
 
     `GetProcessTimes` is the one reading the splash clear needs to tell a **queued** launch (a
     helper past its own 60 s watchdog) from one **already in flight** (the helper is up and
-    `Madden27.exe` has not spawned yet, about 26 s on M-2230's receipts). Oldest-first age, the same
-    query `tasklist` cannot answer."""
+    `Madden27.exe` has not spawned yet, about 26 s on M-2230's receipts). The earliest start is the
+    oldest PID's, which is the age of the set; the same query `tasklist` cannot answer."""
     h = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if not h:
         return None
@@ -679,18 +679,23 @@ def cmd_processes(a) -> dict:
     """Is each image name running, with its PIDs and the oldest one's age.
 
     One read for the splash clear (`jobs.splash_read`): `tasklist` answers the PIDs, and each PID's
-    own start time answers how long the image has been up. The age is what separates a stale
-    `EALaunchHelper.exe` from one whose launch is still in flight, so the clear can stop guessing.
-    Read-only; a name that is not running is `{"alive": false, "pids": [], "age_s": null}`."""
+    own start time answers how long the image has been up. The set's age is its **oldest** member
+    (the earliest start), which is `age_s`; `youngest_age_s` is its newest, because a read that
+    only reported one of them cannot tell a launch in flight from a stale sibling beside it
+    (audit-10 N2: the two used to be confused, and `max()` over start times reported the youngest
+    under an "oldest" name). Read-only; a name that is not running is
+    `{"alive": false, "pids": [], "age_s": null, "youngest_age_s": null}`."""
     names = [n.strip() for n in str(a.names or "").split(",") if n.strip()]
     table = {}
     now = time.time()
     for name in names:
         pids = _pids_of(name)
-        ages = [age for age in (process_started(pid) for pid in pids) if age is not None]
-        oldest = max(ages) if ages else None
+        starts = [start for start in (process_started(pid) for pid in pids) if start is not None]
+        oldest = min(starts) if starts else None          # the earliest start is the oldest PID's
+        youngest = max(starts) if starts else None
         table[name] = {"alive": bool(pids), "pids": pids,
-                       "age_s": round(now - oldest, 1) if oldest is not None else None}
+                       "age_s": round(now - oldest, 1) if oldest is not None else None,
+                       "youngest_age_s": round(now - youngest, 1) if youngest is not None else None}
     return {"ok": True, "processes": table}
 
 
@@ -720,7 +725,11 @@ def cmd_kill(a) -> dict:
     **A PID that had already exited is not a failure** (audit-10 F7): `taskkill`'s "not found" means
     the process is gone, which is what the kill asked for, so it is recorded on `stale` and the rest
     of the set still runs. The PIDs that died ride back on `killed` — and on an error too, so a
-    partly successful pass never loses them.
+    partly successful pass never loses them. **The elevation pre-check follows the same rule**
+    (audit-10 N3): a PID that exits between the process read and its `OpenProcess` probe reads as
+    unreadable (`None`), so the read is repeated once and a PID no longer listed is `stale`, not an
+    "approve the elevation" refusal. Only a PID that is still there and elevated (or still
+    unreadable) refuses.
 
     `--graceful` sends the window close (taskkill without /F) instead of the hard terminate: the
     game's EA AntiCheat seems to leave the *next* launch to die within a minute or two when the
@@ -728,11 +737,20 @@ def cmd_kill(a) -> dict:
     (P4-06, 2026-11-13). A graceful close lets the game and its anti-cheat shut down in order."""
     name = check_kill_allowed(a.name)
     pids = _pids_of(name)
+    killed, stale, live = [], [], []
+    still = None
     for pid in pids:
-        if elevated(pid) is not False:
+        state = elevated(pid)
+        if state is not False:
+            if state is None:                 # exited since the read, or a protected process
+                if still is None:
+                    still = _pids_of(name)
+                if pid not in still:
+                    stale.append(pid)         # gone before the probe: ended as asked (N3)
+                    continue
             raise AgentError(f"refusing to kill elevated (or unreadable) process {name} pid {pid}")
-    killed, stale = [], []
-    for pid in pids:
+        live.append(pid)
+    for pid in live:
         argv = ["taskkill", "/PID", str(pid)] + ([] if a.graceful else ["/F"])
         r = subprocess.run(argv, capture_output=True, text=True)
         if r.returncode != 0:

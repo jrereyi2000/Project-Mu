@@ -2904,6 +2904,35 @@ def test_boot_game_refuses_an_already_loaded_franchise_without_the_flag(tmp_path
     assert fake.keys == []
 
 
+def test_boot_game_s_already_loaded_refusal_carries_the_splash_block(tmp_path, notices, monkeypatch):
+    """audit-10 N4: this refusal is returned *after* `_start_madden` has run the pre-launch clear,
+    so a clear that killed a stale helper went unrecorded on `result.json`. Every other post-clear
+    refusal carries the block; this one does now too."""
+    helper, app = jobs.SPLASH_HOLDERS[0], "EADesktop.exe"
+    monkeypatch.setattr(jobs, "ea_log_dir", lambda: tmp_path / "no-ea-logs")
+    monkeypatch.setattr(jobs, "splash_read", lambda names=None, caller=None: {
+        name: {"alive": name in (helper, app), "pids": [7] if name in (helper, app) else [],
+               "age_s": 300 if name == helper else None,
+               "youngest_age_s": 300 if name == helper else None}
+        for name in jobs.splash_watch_names()})
+    killed = []
+    monkeypatch.setattr(jobs, "kill_splash_holder",
+                        lambda name, caller=None: killed.append(name) or {"killed": [7], "stale": []})
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    (saves / "CAREER-TUNE-X").write_bytes(b"x")
+    fake, _ = fake_madden(start="HUB_WEEKLY", tiles=("TUNE-X",))
+    out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", watcher=lambda: False,
+                         folder=saves, run=lambda argv: None, madden_running=lambda: False,
+                         manager_running=lambda: False, preflight=False)
+    assert out["status"] == "refused", out
+    assert "already loaded" in out["why"]
+    assert killed[0] == helper
+    pre = out["splash"]["prelaunch"]
+    assert pre["queued"] is True
+    assert [entry["name"] for entry in pre["killed"]] == [helper, app]
+
+
 def test_handback_text_names_no_screenshot_when_there_is_none():
     """F7(a): `next` used to point at a screenshot that the hand-back did not carry."""
     text = jobs._handback_next(None)

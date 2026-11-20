@@ -133,8 +133,10 @@ pgrep -af "pipeline.watch_save" || echo "no writer running"
 ## 6. Claim, pull, run, release
 
 1. **Check the box is fit to run**: `EADesktop.exe` has a main window, **it is signed in** (not sitting on
-   "Sign in to your EA Account" — if it is, sign in again with password/2FA) and offline mode is **off** (§3),
-   no leftover `MMCModManager.exe` or `EALaunchHelper.exe`, and the saves folder is the one
+   "Sign in to your EA Account" — if it is, sign in again with password/2FA), online or in offline mode
+   either way (§3, D38 — offline mode is supported and is reported, not refused), no leftover
+   `MMCModManager.exe` or `EALaunchHelper.exe` (a stale helper is what the launch's pre-launch clear
+   ends), and the saves folder is the one
    `MADDEN_SAVES_DIR` names. The pilot's preflight refuses most of this in seconds: its `ea-session` row reads
    EA's own client FSM (`DesktopFSM[...]: state changed: … -> awaitingAuthentication` **followed by** a
    `"code":100105` token failure; `has-auth:[false]` is on every launch, signed in or not, so it is not a signal —

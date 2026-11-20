@@ -160,12 +160,15 @@ the run dir, not the reason:
    a launch-complete event that never comes and is left behind with nothing to launch, and two
    accumulated in three launches. Nothing looked for it (`mod-manager` looks for MMC only), so
    failed launches piled up unseen. **Fix:** `kill --name EALaunchHelper.exe` (now on the driver's
-   allow-list), then launch again. The preflight's **`ea-helper`** row names it and refuses while it
-   is running with no Madden. Evidence: M-2011.
+   allow-list), then launch again. The preflight's **`ea-helper`** row names it (a warning, not a
+   refusal) and the launch's pre-launch clear ends it; only an elevated helper the clear cannot end
+   refuses. Evidence: M-2011.
 
 The queued pilot **preflight** (M-1843) is what turns all of these into a failure in seconds with a
-one-line cause: EA present, **signed in** and not `criticalOffline`; not in offline mode; **no
-leftover launch helper**; no `MMCModManager.exe` left open; the saves folder readable for the seat;
+one-line cause: EA present, **signed in** and not `criticalOffline` (offline mode itself is a
+supported environment under D38 and is reported, never refused; a missing `EADesktop.exe` is a
+warning because MMC's hand-off restarts it); a leftover launch helper is reported and the pre-launch
+clear ends it; no `MMCModManager.exe` left open; the saves folder readable for the seat;
 no stale `.loaded_franchise.json`; the requested pack in `manager_config.json`.
 
 ## 4. The other Windows-side note: `ModData` ACLs deny a seat user
@@ -227,9 +230,10 @@ EA updated Madden mid-session (`Madden27.exe` 19:36, `v-1.0.141.28472`, game bui
 slug[madden-27-base-game]` at 23:59Z, 00:02Z and 00:25Z (just after a client restart and the
 re-sign-in), then `installedStatus=[Installed]` at 00:37Z. **Automatic updates were already off**
 (JR, 2026-11-19), so this was EA requiring the update once the client came back online and signed in.
-It cannot be deferred: the alternative, EA's offline mode, is what leaves `EALaunchHelper.exe`'s
-splash over the game and breaks the pilot (`covered-window`, §3). So a game update can land at any
-online sign-in, and the check below is the only defence.
+It cannot be deferred: the update arrives when the client next signs in. **The old claim that EA's
+offline mode avoids it is history** (D38, JR 2026-11-19): offline mode is supported, and the splash
+`EALaunchHelper.exe` opens is dismissed once `Madden27.exe` exists (`covered-window`, §3). So a game
+update can land at any online sign-in, and the check below is the only defence.
 
 **The check, before any long run (about 30 s, plus one apply):**
 
@@ -311,11 +315,17 @@ telemetry `offline:false`.
 **The pilot now does this itself, both halves (JR 2026-11-19, `builder-86`; corrected by `builder-87`).** No click
 and no Alt+F4: `launch` and `boot-game` **clear a queued launch after every refusal has passed** (`clear_splash_before_start`,
 which `_start_madden` calls *after* the preflight, boot-game's save and sha guards and the manager-open check — so a run
-that refuses anyway kills nothing, audit-10 F3): a helper **past its own 60 s watchdog**, or one held behind EA's
-unanswered `requires permissions` dialog, is the state §7's queued Play leaves behind, and then it kills
+that refuses anyway kills nothing, audit-10 F3): a helper **past its own 60 s watchdog** — the set's age is its
+**oldest** PID, and **any** helper PID younger than that is a launch in flight and left alone (`builder-88`, audit-10
+N2) — or one held behind EA's unanswered `requires permissions` dialog in `EADesktop.log` is the state §7's queued
+Play leaves behind, and then it kills
 `EALaunchHelper.exe`, `EALauncher.exe` **and `EADesktop.exe`** — the same every-EA-process clear that worked by hand on
 2026-11-19. A helper under 60 s is a launch **in flight** (about 26 s to `Madden27.exe` on the receipts) and is left
-alone, as is a running `MMCModManager.exe` or a machine that can read neither the age nor the dialog; with no stale
+alone, and a dialog never overrides it: the dialog counts only when it comes from `EADesktop.log` (never the helper's
+log, which records the dialog and never the answer), from the live `EADesktop.exe`, and was raised after the oldest
+live helper started and within `EA_DIALOG_MAX_AGE_S` (600 s), so this morning's dialogId 4 cannot justify a kill
+(`builder-88`, audit-10 N1). A running `MMCModManager.exe` and a machine that can read neither the age nor a recent
+dialog are left alone too; with no stale
 helper nothing is queued and the app is left alone, because it receives MMC's launch. A helper the clear could not end
 (an elevated one) is the **one post-clear refusal**, before anything starts. Then it **dismisses the splash the moment the game exists** (`_SplashWatch`: on the first poll of the window
 wait that sees `Madden27.exe`, by exe name and not by window title, it kills `EALaunchHelper.exe`, `EALauncher.exe`
