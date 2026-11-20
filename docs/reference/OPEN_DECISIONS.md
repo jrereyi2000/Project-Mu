@@ -820,11 +820,16 @@ the re-pinned `data/baselines/CAREER-MUBASE.sha256`, and `CAREER-MUBASE.pristine
 ---
 
 ### D41 · The tuning loop's launch route — MMC → EA hand-off, or `--direct-exe`?
-**DECIDED 2026-11-20 (JR: "Yes").** **The tuning loop launches Madden with `--direct-exe`.** The MMC → EA offline hand-off crashes
-the game at **"PROGRESSION WARNING" / "PROCEED WITHOUT PROGRESSION"**, and it is not the pack: four sessions between 09:47 and
-10:20 today died there — two dumps on `Mu Tune` (`CAREER-TUNE-SB22N`), one clean exit on `Mu Tune` (`SB22R`), and **one crash on
-`Mu Test` with a save known good yesterday** (`FM22`, M-2355) — and `pc2-orchestrator-2` hit the same crash on PC-2 (M-2353).
-`--direct-exe` (which starts `Madden27.exe` itself after the applied pack is verified, no `EALauncher`/RTP hand-off) works.
+**DECIDED 2026-11-20 (JR: "Yes"), then CORRECTED the same day on evidence — the loop stays on the MMC route.**
+**The premise I recorded first was wrong, and the correction matters more than the original call.** The crash was attributed to
+the MMC → EA hand-off; `M-2354` withdrew that, because the dump signature is **identical on both routes** —
+`Madden27.exe+0x119018A`, `0xC0000005` reading `0xFFFFFFFFFFFFFFFF` — so the route is not the discriminator. On top of that,
+`--direct-exe` **never regenerates `ModData`**, so an iteration that installs a new `Mu Tune` mod would score the **previous**
+iteration's applied values (M-2367 F1, reproduced).
+**So the tuning loop runs `launch_route: mmc`**, where every launch applies the current pack and each score therefore belongs to
+its own values by construction, with the crash handled by relaunching (the crash is the build's, not the route's). The
+`--direct-exe` plumbing `6dc0a4e0` added stays: the flag exists, it works, and it records `launch_route` so a run can say which
+route produced its numbers — it is simply **not** the tuning route.
 **Consequence to build.** `engines/tuning/supersim_loop.py` gains a **`--direct-exe PATH`** flag, passed through to its `launch`
 step and recorded on the iteration's log entry, so a run can say which route produced its numbers. The flag is off by default:
 this ruling makes the loop *capable* of the direct route and makes the paused `sb22-narrow` run resume on it, it does not silently
