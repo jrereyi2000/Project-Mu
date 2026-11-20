@@ -814,7 +814,22 @@ the re-pinned `data/baselines/CAREER-MUBASE.sha256`, and `CAREER-MUBASE.pristine
 
 ---
 
-**Status of the forty: all decided (D1–D40).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
+### D41 · The tuning loop's launch route — MMC → EA hand-off, or `--direct-exe`?
+**DECIDED 2026-11-20 (JR: "Yes").** **The tuning loop launches Madden with `--direct-exe`.** The MMC → EA offline hand-off crashes
+the game at **"PROGRESSION WARNING" / "PROCEED WITHOUT PROGRESSION"**, and it is not the pack: four sessions between 09:47 and
+10:20 today died there — two dumps on `Mu Tune` (`CAREER-TUNE-SB22N`), one clean exit on `Mu Tune` (`SB22R`), and **one crash on
+`Mu Test` with a save known good yesterday** (`FM22`, M-2355) — and `pc2-orchestrator-2` hit the same crash on PC-2 (M-2353).
+`--direct-exe` (which starts `Madden27.exe` itself after the applied pack is verified, no `EALauncher`/RTP hand-off) works.
+**Consequence to build.** `engines/tuning/supersim_loop.py` gains a **`--direct-exe PATH`** flag, passed through to its `launch`
+step and recorded on the iteration's log entry, so a run can say which route produced its numbers. The flag is off by default:
+this ruling makes the loop *capable* of the direct route and makes the paused `sb22-narrow` run resume on it, it does not silently
+re-route every future run.
+**Evidence.** `M-2355`, `M-2353`, `data/tuning/runs/sb22-narrow/REPORT.md`, `tools/madden_pilot/__main__.py:393-394` (what
+`--direct-exe` does), and `docs/reference/MADDEN_FAILURES.md`'s launch-route rows.
+
+---
+
+**Status of the forty-one: all decided (D1–D41).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
