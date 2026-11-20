@@ -2,6 +2,7 @@
 one base start per player, coach terms at 0) and store/load against a fake cursor (no database)."""
 import random
 import unittest
+from collections import Counter
 
 from engines import depth_chart_engine as dce
 
@@ -272,6 +273,92 @@ class StartingConflictTest(unittest.TestCase):
         chart = dce.staff_depth_chart(roster, {}, {})
         self.assertEqual(len(chart["QB"]), 1)
         self.assert_one_start_each(chart, {})
+
+
+DEF_BASE = ("LE", "RE", "DT", "LOLB", "MLB", "ROLB", "CB", "FS", "SS")
+# Extra defensive bodies over the 53-man mix, to the 2026 save's measured shape (M-2288: about 30 defensive
+# bodies a team — DE 6.4, DT 4.9, LB 6.5, CB 6.0, S 6.1). On the thin 53-man roster the bug shows only weakly.
+EXTRA_DEFENCE = {"LE": 2, "RE": 2, "DT": 1, "LOLB": 1, "MLB": 1, "ROLB": 1, "CB": 1, "FS": 2, "SS": 2}
+
+
+def eligible_at_any(roster, slots):
+    return [p["player_id"] for p in roster
+            if any(dce.eligibility_penalty(s, p["position"]) is not None for s in slots)]
+
+
+class DistinctBodyTest(unittest.TestCase):
+    """M-2288: every slot's ranked list holds every eligible body, so filling depth straight from it repeated the
+    best starters on slot after slot and left defenders off the chart. A base position must list the roster before
+    it repeats a body — Madden's own charts list distinct players at every base position, and reuse a body only on
+    a situational slot he plays in, or when his group has fewer bodies than slots."""
+
+    def check_a_repeat_means_an_exhausted_pool(self, chart, roster, injuries=None):
+        healthy = [p for p in roster if not dce.is_out(p["player_id"], injuries)]
+        listed = {pid for slot in dce.BASE_SLOTS for pid in chart[slot]}
+        seen = Counter(pid for slot in dce.BASE_SLOTS for pid in chart[slot])
+        for slot in dce.BASE_SLOTS:
+            repeats = sorted(pid for pid in chart[slot] if seen[pid] > 1)
+            if not repeats:
+                continue
+            pool = set(eligible_at_any(healthy, (slot,)))
+            self.assertEqual(sorted(pool - listed), [],
+                             f"{slot} repeats {repeats} with eligible bodies off the chart")
+
+    def test_a_deep_defence_lists_every_body_before_repeating_one(self):
+        for seed in (5, 11, 23):
+            roster = make_roster(extra=EXTRA_DEFENCE, seed=seed)
+            for scheme in (SCHEME, {"defense": "3-4"}, {}):
+                chart = dce.staff_depth_chart(roster, scheme, {})
+                self.check_a_repeat_means_an_exhausted_pool(chart, roster)
+
+    def test_every_healthy_defender_is_on_the_defensive_chart(self):
+        roster = make_roster(extra=EXTRA_DEFENCE, seed=5)
+        out = [p["player_id"] for p in roster if p["position"] in ("CB", "FS")][:2]
+        injuries = {pid: {"out": True, "weeks": 2} for pid in out}
+        chart = dce.staff_depth_chart(roster, SCHEME, injuries)
+        listed = {pid for slot in DEF_BASE for pid in chart[slot]}
+        bodies = {pid for pid in eligible_at_any(roster, DEF_BASE) if not dce.is_out(pid, injuries)}
+        self.assertEqual(sorted(bodies - listed), [])
+        self.assertEqual(len(listed), len(bodies))
+
+    def test_the_bodies_behind_a_starter_still_read_best_first(self):
+        # Covering the roster must not cost the chart its order: behind each base slot's starters, the bodies
+        # still read best-first by the slot's own score.
+        roster = make_roster(extra=EXTRA_DEFENCE, seed=5)
+        chart = dce.staff_depth_chart(roster, SCHEME, {})
+        players = by_id(roster)
+        counts = dce.starter_counts(SCHEME)
+        for slot in dce.BASE_SLOTS:
+            scores = [dce.slot_score(players[pid], slot, SCHEME) for pid in chart[slot][counts[slot]:]]
+            self.assertEqual(scores, sorted(scores, reverse=True), slot)
+
+    def test_a_thin_group_repeats_only_after_its_bodies_are_listed(self):
+        # A 3-4 with two nose-tackle bodies for six DT slots: both are listed, the pool is exhausted, and only then
+        # does another base slot's body fill in.
+        roster = [p for p in make_roster(seed=41) if p["position"] not in ("DT", "NT")]
+        rng = random.Random(3)
+        tackles = [make_player(900 + i, "DT", rng, overall=70 + i) for i in range(2)]
+        chart = dce.staff_depth_chart(roster + tackles, {"defense": "3-4"}, {})
+        self.assertEqual(len(chart["DT"]), 6)
+        self.assertTrue({900, 901} <= set(chart["DT"]), chart["DT"])
+        self.check_a_repeat_means_an_exhausted_pool(chart, roster + tackles)
+
+    def test_situational_slots_reuse_a_body_already_on_the_chart(self):
+        # RLE/RRE/RDT/NT/SUBLB/SLCB are the roles a starter plays again; only the base positions must not repeat.
+        roster = make_roster(extra=EXTRA_DEFENCE, seed=5)
+        chart = dce.staff_depth_chart(roster, SCHEME, {})
+        base = {pid for slot in dce.BASE_SLOTS for pid in chart[slot]}
+        for slot in ("NT", "RDT", "RLE", "RRE", "SUBLB", "SLCB"):
+            self.assertIn(chart[slot][0], base, slot)
+
+    def test_starters_are_unchanged_by_the_depth_rule(self):
+        # The one-start-per-player pass and the base starter lists are the same as before the depth fix.
+        roster = make_roster(seed=47)
+        chart = dce.staff_depth_chart(roster, SCHEME, {})
+        counts = dce.starter_counts(SCHEME)
+        starts = [pid for ids in dce.starters_by_base_slot(chart, SCHEME).values() for pid in ids]
+        self.assertEqual(len(starts), len(set(starts)))
+        self.assertEqual(sum(counts.values()), len(starts))
 
 
 class CoachTermTest(unittest.TestCase):

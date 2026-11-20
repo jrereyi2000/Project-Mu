@@ -30,9 +30,13 @@ How a slot is scored for a player:
 
 Starting conflicts: the base positions (BASE_SLOTS) take their starters (WR 3, CB 2, DT 2 in a 4-3 or 1 in a
 3-4, MLB 1 in a 4-3 or 2 in a 3-4, else 1) in one greedy pass over every (player, base slot) pair, best score
-first, so a player starts at one base position only. Backups (depth after the starters) and the situational slots
-(3DRB, PWHB, GAD, SLWR, NT, RLE, RRE, RDT, SUBLB, SLCB, KOS, KR, PR) may reuse anyone eligible, so one player can
-sit on several slots. Injured players (injuries[pid]["out"]) never appear.
+first, so a player starts at one base position only. The depth behind those starters is a second greedy pass over
+the same pairs, best score first, so a base position lists a body once and repeats one only when its eligible pool
+is exhausted — every healthy eligible body is on the chart before anyone is listed twice (M-2288: Madden's own
+charts list distinct players at every base position, while filling depth per slot independently left a third of a
+team's defenders off the chart). The situational slots (3DRB, PWHB, GAD, SLWR, NT, RLE, RRE, RDT, SUBLB, SLCB,
+KOS, KR, PR) are roles a starter plays again and may reuse anyone eligible, so one player can sit on several
+slots. Injured players (injuries[pid]["out"]) never appear.
 """
 
 from engines import ovr_weights
@@ -400,19 +404,47 @@ def staff_depth_chart(roster, scheme, injuries, coach=None, *, weights=_DEFAULT,
             starters[slot].append((s, p))
             started.add(p["player_id"])
 
+    # Base-slot depth covers the roster before it repeats anyone (M-2288). Every slot's ranked list holds each
+    # eligible body best first, so filling depth straight from it put the same handful of starters on slot after
+    # slot and left a third of the healthy defenders off the chart: Madden's own charts list distinct players at
+    # every base position and reuse a body only on a situational slot he plays in, or when his group has fewer
+    # bodies than slots. So the depth is one more greedy pass over every (player, base slot) pair, best first, a
+    # body used once, as the starters are; a body already on the chart fills what is left only once every base
+    # slot has taken its pick (the pool was exhausted).
+    placed = set(started)
+    resolved = {slot: [p["player_id"] for _, p in sorted(starters[slot], key=lambda sp: _key(*sp))]
+                for slot in BASE_SLOTS}
+    pairs = sorted(((s, p, slot) for slot in BASE_SLOTS for s, p in ranked[slot]
+                    if p["player_id"] not in placed),
+                   key=lambda t: _key(t[0], t[1]) + (BASE_SLOTS.index(t[2]),))
+    for s, p, slot in pairs:
+        pid = p["player_id"]
+        if pid in placed or len(resolved[slot]) >= DEPTH:
+            continue
+        resolved[slot].append(pid)
+        placed.add(pid)
+    # Only once every base slot has had its pick does a repeat fill what is left (the pool was exhausted). The
+    # starters stay at the front of their slot, and everything behind them keeps the slot's own best-first order.
+    for slot in BASE_SLOTS:
+        ids = resolved[slot]
+        head = len(starters[slot])
+        if len(ids) < DEPTH:
+            ids += [p["player_id"] for _, p in ranked[slot] if p["player_id"] not in ids][:DEPTH - len(ids)]
+        order = {p["player_id"]: i for i, (_, p) in enumerate(ranked[slot])}
+        tail = sorted(ids[head:], key=lambda pid: order.get(pid, -1))
+        resolved[slot] = (ids[:head] + tail)[:DEPTH]
+
     chart = {}
     for slot in POSITION_SLOTS:
-        if slot in starters:
-            first = sorted(starters[slot], key=lambda sp: _key(*sp))
-            ids = [p["player_id"] for _, p in first]
-            ids += [p["player_id"] for _, p in ranked[slot] if p["player_id"] not in ids]
+        if slot in resolved:
+            chart[slot] = resolved[slot]
         else:
             ids = [p["player_id"] for _, p in ranked[slot]]
             if not ids and healthy:
                 spare = sorted(((slot_score(p, slot, scheme, coach, weights, penalty=FALLBACK_PENALTY), p)
                                 for p in healthy), key=lambda sp: _key(*sp))
                 ids = [p["player_id"] for _, p in spare[:1]]
-        chart[slot] = ids[:DEPTH]
+            chart[slot] = ids[:DEPTH]
     return chart
 
 
