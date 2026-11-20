@@ -643,19 +643,23 @@ def test_a_helper_the_clear_cannot_end_is_refused_before_the_start(tmp_path, mon
 
 
 # ---------------------------------------------------------------------------- preflight (F2)
-def test_the_real_preflight_allows_a_missing_ea_desktop(tmp_path, monkeypatch):
+@pytest.mark.parametrize("state", [
+    {"process": False, "window": None, "critical_offline": None, "log": None},        # never started
+    {"process": False, "window": "", "critical_offline": False,                        # killed by the rule
+     "log": "EADesktop.log"},
+])
+def test_the_real_preflight_allows_a_missing_ea_desktop(tmp_path, monkeypatch, state):
     """F2, the live cycle 2: the dismissal kills EADesktop, and the next launch used to refuse in
     4 s at the pilot's own `ea-client` row. Under D38 an app this rule killed is expected — MMC's
-    hand-off restarts it (measured 21:02:01) — so the row reports `warn` and the launch proceeds."""
+    hand-off restarts it (measured 21:02:01), including from no EA process at all in cycle 2b — so
+    the row reports `warn` and the launch proceeds whether the app was killed or never started."""
     from tests.test_madden_pilot_jobs import fake_madden, make_pilot
 
     out = jobs.launch(make_pilot(tmp_path, fake_madden()[0]), pack="Mu Test",
                       run=lambda argv: None, madden_running=lambda: False,
                       manager_running=lambda: False, process_identity=lambda: None,
                       fingerprint=lambda pack: {"pack": pack}, preflight=True,
-                      preflight_state=_launch_state(
-                          ea={"process": False, "window": None, "critical_offline": None,
-                              "log": None}))
+                      preflight_state=_launch_state(ea=state))
     assert out["status"] == "ok", out
     rows = {row["check"]: row for row in out["preflight"]["checks"]}
     assert rows["ea-client"]["answer"] == "warn"

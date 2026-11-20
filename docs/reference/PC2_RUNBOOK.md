@@ -78,12 +78,14 @@ icacls "C:\Program Files\EA Games\Madden NFL 27\ModData" /grant "MuPC2:(OI)(CI)M
   `EA Splash Screen` that then covers the game (the Tier T false hand-back, `MADDEN_FAILURES.md`
   `covered-window`). Simultaneous play needs a second copy of the game on the second account, not a
   second window on one account.
-- **EA Desktop must be ONLINE (offline mode OFF) and have a main window before any automated run.** Measured by JR
-  (2026-11-18): with offline mode on, `EALaunchHelper.exe` opens its shared RTP splash and never receives the
-  launch-complete event (its own telemetry reads `authenticated:false, criticalOffline:true`), so the splash sits
-  over Madden for the whole session — the frames are the splash and the OCR is the splash. Turning offline mode off
-  dismissed it and the game was visible. The pilot's `covered-window` probe names the splash if it appears
-  (`MADDEN_FAILURES.md`), but the check that avoids the run is this one.
+- **EA Desktop may be online or offline (D38, JR 2026-11-19: offline mode is supported).** What matters is that
+  `EADesktop.exe` is reachable at all when a run starts, and the pilot handles that: a dismissed app is expected and
+  the hand-off restarts it (`EALaunchHelper.exe` → `EADesktop.exe`, measured 2026-11-19 21:02:01). The pilot's
+  launch path dismisses the `EA Splash Screen` by killing the two helpers **and `EADesktop.exe`** once
+  `Madden27.exe` exists, so the splash never sits over the game whichever mode the client is in (`MADDEN_PILOT.md`
+  §5.4a, `MADDEN_FAILURES.md` §7). **The 2026-11-18 note that "offline mode leaves the splash up" is history, not a
+  rule:** the measured cause of the 2026-11-19 queue was an unanswered `This game requires permissions` dialog
+  (M-2230), and the splash is dismissed either way. No manual reopen is needed between runs.
 - Sign-in check is the launch preflight's `ea-client` row (`result.json` → `preflight.checks`). A
   windowless `EADesktop.exe` whose log says `criticalOffline` **refuses** the launch; that is right
   about the state and can be wrong about the outcome (`MADDEN_FAILURES.md`
@@ -139,9 +141,11 @@ pgrep -af "pipeline.watch_save" || echo "no writer running"
    audit-c1 M-2051/M-2064) and stops with
    *open EA Desktop and sign in again (password/2FA)*, its `ea-offline-mode` row reads EA's own
    `"offline"` telemetry field, else only the documented `offlineMode`/`isOffline` keys in EA's config (read even
-   when EA's `Logs` folder is absent, and the row's `file` names the file it read), and stops with *turn EA
-   Desktop's offline mode off (client online) and launch again*, and its `ea-helper` row names a leftover
-   `EALaunchHelper.exe` and offers `kill --name EALaunchHelper.exe` (no readable evidence passes, with a note).
+   when EA's `Logs` folder is absent, and the row's `file` names the file it read) and **reports the state without
+   refusing** (D38: offline mode is supported; the splash is dismissed once the game exists), and its `ea-helper` row
+   reports a leftover `EALaunchHelper.exe` and the launch's pre-launch clear ends it (refusing only if the clear
+   cannot — an elevated helper) (no readable evidence passes, with a note). A missing `EADesktop.exe` is reported,
+   not refused: MMC's hand-off restarts it.
 2. **Pull before every run** — a run on an un-pulled tree is not evidence:
    ```bash
    git -C /home/jrereyi/Project-Mu pull --ff-only

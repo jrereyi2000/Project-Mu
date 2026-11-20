@@ -179,10 +179,12 @@ EA_LOG_TOKENS = ("criticaloffline", "gamelaunch", "rtp", "permissions", "buttoni
 # splash held a launch behind EA's `This game requires permissions` dialog, the dialog's answer (or its
 # absence) is a `buttonIndex` line, and without these two tokens the diagnosis quoted nothing that
 # named either — the launch looked silent.
-# EA Desktop's OFFLINE MODE is a different state from `criticalOffline`, and the one that ruins a
-# run (JR's measurement, 2026-11-18, M-1917): with offline mode on, `EALaunchHelper.exe` opens its
-# shared RTP splash and never receives the launch-complete event, so the splash sits over Madden for
-# the whole session — every frame and OCR line is the splash. Turning offline mode off dismissed it.
+# EA Desktop's OFFLINE MODE is a different state from `criticalOffline`. It used to be refused as
+# the state that ruins a run (JR's measurement, 2026-11-18, M-1917: the shared RTP splash sat over
+# Madden for the whole session and turning offline mode off dismissed it). **That is history, not the
+# rule** (D38, JR 2026-11-19): offline mode is supported, the splash is dismissed once
+# `Madden27.exe` exists, and the measured cause of the 2026-11-19 queue was an unanswered
+# permissions dialog (M-2230). The probe below still reads the state, and the preflight reports it.
 # The state is EA's own: its client logs every event with an `"offline": true|false` field
 # (`EADesktop.log` / `EADesktopVerbose.log`; measured on JR's box 2026-11-18: 90 `true` readings
 # through the offline session, then `false` on every heartbeat after the fix), and the last reading
@@ -3474,7 +3476,6 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
         argv = direct_exe_command(direct_exe) if route == "direct-exe" else launch_command(pack)
     cwd = direct_exe_dir(direct_exe) if route == "direct-exe" else launch_cwd()
     progress.update(pack=pack, command=argv, already_running=bool(running), cwd=cwd)
-    deadline = pilot.clock() + timeout
     # The run's own driver answers every splash read and kill, so a dry run's scripted driver is
     # the one that does and nothing real is ended (audit-10 F1).
     caller = getattr(getattr(pilot, "driver", None), "call", None)
@@ -3499,6 +3500,9 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
     # game is already running (then it clears nothing: that helper belongs to the live launch).
     prelaunch = clear_splash_before_start(keep_splash, caller=caller, dry_run=dry_run)
     progress.update(splash={"prelaunch": prelaunch})
+    # One budget for the window wait and the menu wait together, measured from before the start
+    # (audit-h5 F2). The clear above is setup, not the start, so it is not spent from it.
+    deadline = pilot.clock() + timeout
     if not running:
         uncleared = prelaunch.get("uncleared") or []
         if uncleared:
