@@ -781,6 +781,10 @@ forced a second EA account for a second machine no longer applies: **two offline
 **Evidence.** JR's measurement (2026-11-19) and the live proof `M-2246`: dismissal proven in cycle 1 (+74 s to `Madden27.exe`,
 then killed, menu reached), cycle 2 refused by our own `ea-client` row, cycle 2b succeeded once MMC restarted the app; no
 permissions dialog in either cycle.
+**Consequence, measured and approved 2026-11-20.** A windowless EA Desktop whose own log says `criticalOffline` is the case that
+refused a launch and then launched fine 80 seconds later (`M-2282`), so under this decision that row **warns and proceeds** rather
+than refusing — built in `6ebe710c`, and **JR approved that behaviour** (`M-2341`, relaying his "yes"): the failure class stays in
+`madden_failures` as a **retired refusal** so old receipts still classify.
 **First step.** `builder-87` — the F1/F2/F3 + F7 batch on `tools/madden_pilot/`, with this ruling as the spec.
 
 ---
