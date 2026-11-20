@@ -73,11 +73,20 @@ icacls "C:\Program Files\EA Games\Madden NFL 27" /grant "MuPC2:(OI)(CI)M"
 icacls "C:\Program Files\EA Games\Madden NFL 27\ModData" /grant "MuPC2:(OI)(CI)M"
 ```
 
-- **Sign PC-2 in with its own EA account.** One account has one active session: a second box on the
-  same account gets EA's `EC:10007` "logged in on another device", and that notice is drawn on the
-  `EA Splash Screen` that then covers the game (the Tier T false hand-back, `MADDEN_FAILURES.md`
-  `covered-window`). Simultaneous play needs a second copy of the game on the second account, not a
-  second window on one account.
+- **One EA account can serve both boxes at once** (JR measured it on PC-2, 2026-11-20 — this
+  replaces the earlier "own account or take turns" rule). Both boxes stay signed in, each needs its
+  own EA install, and a launch on one **kicks the other device's client to offline and raises an
+  alert**; nothing is blocked by it, and the alert is dismissed by focusing the Madden window or by
+  killing EA's processes (the pilot's own splash clear does so only on the box it runs on, so on the
+  other box it is a human step). The consequence for scheduling is in §6: a launch on one box can
+  put an alert over the other box's game mid-run, so a pilot run is announced while the other box is
+  flying one.
+- Sign-in check is the launch preflight's `ea-client` row (`result.json` → `preflight.checks`). A
+  windowless `EADesktop.exe` whose log says `criticalOffline` is **recorded as `warn` and the launch
+  proceeds** (D38, M-2282 = `builder-91`: the same state launched to `MAIN_MENU_RAIL` in 1.37 min
+  on 2026-11-19); a genuinely dead session is still refused by the `ea-session` row
+  (`awaitingAuthentication` **plus** a later `"code":100105`), and `--no-preflight` is no longer the
+  only way to run such a client.
 - **EA Desktop may be online or offline (D38, JR 2026-11-19: offline mode is supported).** What matters is that
   `EADesktop.exe` is reachable at all when a run starts, and the pilot handles that: a dismissed app is expected and
   the hand-off restarts it (`EALaunchHelper.exe` → `EADesktop.exe`, measured 2026-11-19 21:02:01). The pilot's
@@ -86,11 +95,11 @@ icacls "C:\Program Files\EA Games\Madden NFL 27\ModData" /grant "MuPC2:(OI)(CI)M
   §5.4a, `MADDEN_FAILURES.md` §7). **The 2026-11-18 note that "offline mode leaves the splash up" is history, not a
   rule:** the measured cause of the 2026-11-19 queue was an unanswered `This game requires permissions` dialog
   (M-2230), and the splash is dismissed either way. No manual reopen is needed between runs.
-- Sign-in check is the launch preflight's `ea-client` row (`result.json` → `preflight.checks`). A
-  windowless `EADesktop.exe` whose log says `criticalOffline` **refuses** the launch; that is right
-  about the state and can be wrong about the outcome (`MADDEN_FAILURES.md`
-  `refused-ea-critical-offline`), so if the game is known-good, `--no-preflight` is the debug path,
-  not the normal one.
+- **Sign-in check is the launch preflight's `ea-client` row** (`result.json` → `preflight.checks`). A
+  windowless `EADesktop.exe` whose log says `criticalOffline` is **`warn`, not a refusal** (D38,
+  M-2282; `builder-91` measured the same state reaching `MAIN_MENU_RAIL` in 1.37 min); what still
+  refuses is the `ea-session` row above. `--no-preflight` is no longer the only way to run such a
+  client, and never the normal one.
 
 ## 4. Own saves folder, per-box save names
 
@@ -147,7 +156,10 @@ pgrep -af "pipeline.watch_save" || echo "no writer running"
    refusing** (D38: offline mode is supported; the splash is dismissed once the game exists), and its `ea-helper` row
    reports a leftover `EALaunchHelper.exe` and the launch's pre-launch clear ends it (refusing only if the clear
    cannot — an elevated helper) (no readable evidence passes, with a note). A missing `EADesktop.exe` is reported,
-   not refused: MMC's hand-off restarts it.
+   not refused: MMC's hand-off restarts it. **On a two-box day, announce the launch:** starting a
+   launch on one box kicks the other box's EA client to offline and raises an alert over that game,
+   and a pilot run in flight there reads it as a covering window (`covered-window`) and stops. The
+   PC claims in step 3 are per box, so the announcement is a board NOTICE, not a second claim.
 2. **Pull before every run** — a run on an un-pulled tree is not evidence:
    ```bash
    git -C /home/jrereyi/Project-Mu pull --ff-only
