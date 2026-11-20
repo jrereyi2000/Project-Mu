@@ -165,6 +165,14 @@ export MADDEN_SAVES_DIR="/mnt/c/Users/<pc2 user>/Documents/Madden NFL 27/saves"
   or `1`/`I` pairs, because the franchise tile is OCR input. Keep the whole name **≤ 22
   characters**: Madden truncates the autosave at 31 including `-AUTOSAVE` (`MADDEN_FAILURES.md`
   `autosave-name-truncated`), and a truncated pair silently breaks the copy-over and the park.
+- **PC-2's base saves are copies of PC-1's, under their canonical names** — `CAREER-MUBASE` and
+  `CAREER-MU2026` — because the tooling and the baseline pin use those names. Copy them from PC-1
+  with `scp`, **never an `-AUTOSAVE`**, and verify the sha256 (PC-2 on 2026-11-20: `CAREER-MUBASE`
+  `bbac3b78…`, which is also `data/baselines/CAREER-MUBASE.sha256`, and `CAREER-MU2026` `c3cb82f7…`).
+  Re-copy after PC-1 updates a base, and re-record the pin if MUBASE moves.
+- **Anything that arrives from PC-1 by cloud sync is parked, not deleted:** the 54 files EA mirrored
+  onto PC-2 on 2026-11-20 live in `Documents\Madden NFL 27\pc1-saves-20261120\`, and the saves
+  folder holds only PC-2's own files.
 - Never copy an `-AUTOSAVE` file or `PROFILE-MADDEN` from PC-1 to PC-2: the profile carries PC-1's
   user-team wiring (measured, M-1905), and a stray autosave is what makes a load pick the wrong
   state.
@@ -302,8 +310,11 @@ which is the point of the run.
 **One caveat on step 3, and what step 4 must compare first.** The card has two catalogued
 readings of the same screen, and neither carries a catalogued exit: on 2026-11-16 one Back from
 it made Madden sim a week in memory and write nothing to disk (M-1801, `MADDEN_PILOT.md`'s screen
-row), so `quit` stops there with **no route** and zero keys rather than taking that Back. The
-sanctioned way off the card on PC-2 was still JR's call (board M-2063 row 7 / M-2076); **open until JR rules** — see board M-2063 row 7: either end the acceptance on the card and close the game, or run `advance` straight from the franchise list. Before
+row), so `quit` stops there with **no route** and zero keys rather than taking that Back.
+**JR ruled this on 2026-11-20 (D41): the acceptance ends on the card** — close the game gracefully
+(`kill Madden27.exe`, no save) and let `advance --auto` start from the franchise list. The
+alternative (READY → kickoff → pause → `QUIT GAME`) stays the heavier option if a real quit route
+ever needs proving. Before
 step 4's `advance`, compare the stop
 `boot-game` recorded (`screen_checks`' game-week/hub week, the **boot** stop) with the stop `quit`
 left the hub on (`quit`'s own run dir names its `start_screen`; read the hub week when it hands
@@ -329,10 +340,36 @@ PC-2 earns its keep offline; none of this needs the game, EA or the pack.
 `headshots/facescan` renders from **exported** meshes and painted textures: the export itself is a
 game job (`tools.facescan_build library`/`build` on the licensed box), the render is not.
 
-**PC-2's own tooling, measured 2026-11-20 (before any of the rows above is claimed as ready):**
-`python3` is 3.14.4 and the WSL side has **no `psycopg2`**, so `python3 -m pytest` cannot import the
-DB modules until `pip install -r requirements.txt` (or a venv) is done; there is **no `node`/`npm`**,
-so the save-reader suite cannot run; there is **no Blender**; and Docker's WSL integration is off, so
-the `docker exec madden-db` forms work only from PC-1. The repo root on PC-2 is
+**PC-2's own toolchain, measured 2026-11-20 (installed, not assumed):** the system `python3` is
+3.14 with **no `pip` and no sudo to add one**, so the repo has its own venv built with **`uv`**
+(`~/.local/bin/uv venv --python 3.12 .venv` → CPython **3.12.16**, because 3.14 has no
+`psycopg2` wheels yet; `.venv` is git-ignored). Install with `~/.local/bin/uv pip install --python
+.venv/bin/python -r requirements.txt`, and **activate it first** (`source .venv/bin/activate`)
+before the Node suite: `pipeline/save_reader` shells out to `python3`, which must be the venv's.
+Node comes from **nvm** (`v22.23.5`, sourced by `~/.bashrc`); no Blender yet.
+
+```bash
+# the canonical run, with node and the venv's python3 on PATH
+source ~/Project-Mu/.venv/bin/activate
+cd ~/Project-Mu && python -m pytest -p no:cacheprovider -m "not integration"
+```
+
+**Measured on PC-2, 2026-11-20:** Python suite **10 failed / 9,685 passed / 132 skipped / 397
+deselected / 1 xfailed** (2m01s) and save-reader **66 pass / 0 fail / 32 skipped** (its skips want a
+sample save in the repo root). The ten are `custom_commission` 1 and `local_headshot` 1 (the two
+families PC-1's own baseline carries), `madden_pilot_sim` 4 (they read captured frames from
+`data/pilot_runs`, absent on a fresh box) and `media_guard` 2 with two subtests (an httpx exception
+identity mismatch in this venv). Two data files the suite expects and this box lacked:
+`data/commentary_m27.json` (fetch it with the `curl` in the failure's own message) and
+`data/tuning/targets_2015_2025.json` (`python -m engines.tuning.targets`); `openai` is imported by
+three tests but is **not** in `requirements.txt`, so install it into the venv.
+
+**PC-2's environment is `~/.mu_env.sh`**, sourced by `~/.bash_profile` *and* `~/.bashrc`: the stock
+`.bashrc` returns early when non-interactive, so anything appended only there never reaches an agent
+run. It sets `MU_PILOT_MACHINE=pc2`, the quoted `MADDEN_SAVES_DIR`, `MMC_CONFIG`, `MU_WIN_PYTHON`
+and the nvm `PATH`. **`MU_PILOT_LOCAL` stays per run** — a global value makes the seat-bridge tests
+route locally and fail (3, measured); the `DATABASE_URL` is deliberately not exported either, so no
+engine can write the live DB by accident. Docker's WSL integration is still off, so the
+`docker exec madden-db` forms work only from PC-1; the repo root on PC-2 is
 `/home/jean-rafael/Project-Mu`, not `/home/jrereyi/Project-Mu`, so the failure-index row's `--root`
 points there.
