@@ -9,8 +9,9 @@ When you answer one on the board, this file is edited to say **DECIDED <date> �
 
 **Number blocks (JR, 2026-11-20, D42).** **PC-1 writes `D1–D99`; PC-2 owns `D100–D199`.** Two boxes were picking the same
 "next" number, and a decision renumbered after the fact breaks every citation of it, so the blocks are disjoint and a session
-takes the next free number **inside its own block**. One reassignment happened when the rule was made: PC-2's first decision
-(signed `D41` on its branch) became **D100**.
+takes the next free number **inside its own block**. Allocate it with `python3 -m tools.agent_board_post --append-decisions`, which is
+atomic; `--decision` alone only **peeks** and reserves nothing. One reassignment happened when the rule was made: PC-2's first
+decision (signed `D41` on its branch) became **D100**.
 
 **Status after JR's answers (2026-11-13/14/16): all thirty-three decided (D1–D33).** D29–D33 add the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC and press-facts INF-1. The full
