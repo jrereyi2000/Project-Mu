@@ -23,7 +23,7 @@ the evidence beside it was read, not reported. PC-2 is **not** Aster's Seat 2 (t
 
 | # | decision | state | notes |
 |---|---|---|---|
-| D1 | **EA account and game copy** | **OPEN** | PC-2 needs its own EA account for a simultaneous session (one active session per account), and a second copy of the game for *simultaneous* play. One account ⇒ sequential use only. Ask JR which he has. |
+| D1 | **EA account and game copy** | **DECIDED (JR, 2026-11-20)** | **One account for both boxes.** JR measured it: PC-1 and PC-2 run Madden simultaneously on the same account; a launch on one kicks the other's client to offline and raises an alert, which blocks nothing and is dismissed by focusing the Madden window or killing EA's processes. Both boxes keep an EA install. Consequence: a launch on one box can put an alert over the other box's game and a pilot there reads it as a covering window — so a launch is announced on the board (§6). Recorded in `PC2_RUNBOOK.md` §3/§6 (`52c51999`). |
 | D2 | **Runbook §7 step 3, the way off `GAME_PREGAME_READY`** (board row 7) | **OPEN** | The card has no catalogued exit since its Back was removed (M-1801), so `quit` stops "no route". Recommended: end the acceptance with a **graceful close** (`kill Madden27.exe`, no save) and run `advance` from the franchise list. Alternative: READY → kickoff → pause → `QUIT GAME` (heavier run, proves a real quit route). JR's call; recorded here and in the runbook when made. |
 
 ## Steps
