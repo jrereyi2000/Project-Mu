@@ -13,7 +13,7 @@ the evidence beside it was read, not reported. PC-2 is **not** Aster's Seat 2 (t
   **PC-1** from 2026-11-19 06:09 EST and could not see PC-2: every check was JR running the command
   and pasting the output back. It handed over on 2026-11-20 (board M-2324); its `§1`–`§4` entries
   below are kept, and re-read from PC-2 where a re-read was possible.
-- **Started:** 2026-11-19 06:09 EST. Last updated: 2026-11-20 08:32 EST.
+- **Started:** 2026-11-19 06:09 EST. Last updated: 2026-11-20 08:45 EST.
 
 ## PC-2's own names (read from PC-2, 2026-11-20)
 
@@ -73,10 +73,14 @@ the evidence beside it was read, not reported. PC-2 is **not** Aster's Seat 2 (t
   write did not touch the packs. PC-2's lives at 173,977 bytes / 53 packs because **PC-2's own MMC
   rewrote it** (it adds `CollegeFB27` as a second game); a straight re-copy of PC-1's file is
   therefore not the fix, a per-file hash check is.
-- **PC-2's config still carries the dead `Mu Base 1.3` pack** from the 05:13 copy, while PC-1 has
-  none. `SelectedPack` is **`Default` on both boxes** (and is not the applied pack anyway —
-  `-launch <pack>` names that). Do not select `Mu Base 1.3`; delete it when MMC's window is closed
-  (editing the config under a running MMC loses the edit when MMC exits).
+- **PC-2's config carried the dead `Mu Base 1.3` pack** from the 05:13 copy, while PC-1 had none;
+  **removed 2026-11-20 08:4x** with MMC closed, after backing
+  `manager_config.json` up to `manager_config.backup-pc2-20261120-before-1.3-removal.json`. PC-2's
+  config is now **52 packs, 171,299 bytes, md5 `034fbb942471840d362d88ff0ed04295`**, and semantically
+  identical to PC-1's (same pack table, `Options.SelectedPack` `Default`, same two games and
+  `GamePath`) — the 1-byte size difference is line endings. `Mu Base`/`Mu Test` hashes unchanged.
+  `SelectedPack` is `Default` on both boxes (and is not the applied pack anyway —
+  `-launch <pack>` names that).
 - `Mu Base` enables **40** and `Mu Test` **41** — one enabled difference, `FranchiseMod2.2.fbmod`.
   The earlier "both enable the same 40" line was the pre-2.2 reading and is wrong now.
 
