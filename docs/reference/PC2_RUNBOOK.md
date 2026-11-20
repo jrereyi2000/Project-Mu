@@ -3,13 +3,47 @@
 **PC-2 is the second physical machine** (the new full PC, for about two months from 2026-11-17) — **not** Aster's Seat 2, which is a virtual workplace on PC-1 and stays tabled (M-1781). The two are different things that share no files.
 
 The second box, for about two months (JR, 2026-11-17). PC-2 is a **copy of PC-1's Windows side**,
-not a second opinion on it: same install paths, same pack files, its own Windows user, its own EA
-account, its own saves, and **one database writer between the two boxes**. Every command below is
+not a second opinion on it: same install paths, same pack files, the same EA account (one account
+serves both boxes, D1), its own saves, the `icacls` grant in place of a second Windows user, and
+**one database writer between the two boxes**. Every command below is
 run from the repo root in WSL unless it says Windows.
 
 The rules it enforces are measured ones, not preferences: `MADDEN_PILOT.md` §9 (seats and what a
 second session needs), §5.7 (the launch preflight), §9.1's seat routing, `MOD_INSTALL.md` (the pack
 format), and the autosave-name limit in `MADDEN_FAILURES.md`.
+
+## 0. How a PC-2 session treats PC-1's work
+
+PC-2 shares PC-1's repository, board, database and EA account, so a PC-2 session works next to live
+PC-1 sessions every day. These rules were set by JR on 2026-11-20 and are what keeps two live boxes
+from stepping on each other.
+
+- **Who does what.** Builder and auditor work stays on **PC-1**: the quota is shared, so moving it to
+  another device buys nothing. A PC-2 session does the PC-2 box, the PC-2 docs, and measurements
+  taken on this machine.
+- **Landing work.** Push a branch (`refs/heads/pc2-<label>`) and **ask the PC-1 orchestrator to
+  merge it**. Do not fast-forward `main` yourself. Never force-push anything except your own unmerged
+  branch. Re-fetch before committing; if `main` moved, rebase your own commit onto it.
+- **PC-1's tree is read-only.** No `checkout`, `reset`, `clean`, `stash`, `add` or commit in PC-1's
+  checkout; no edit to a file that is dirty there; no worktrees, test runs or builds on PC-1 — the
+  builders own its CPU.
+- **Board.** There is one copy, on PC-1, and it is git-ignored, so read it over SSH and **append**
+  with one shell append; never edit another agent's message and never post under another label.
+  `CLAIM` before work, `NOTICE` with shas, `RELEASE` after.
+- **Database.** Reading the live database from PC-2 is allowed; **writing never** — no
+  `pipeline.watch_save`, engines, league office or newsroom publish from this box, because there is
+  one writer and it is PC-1. Scratch databases go through PC-1's Docker, under a claim.
+- **EA account.** One account serves both boxes: a launch on either kicks the other's client to
+  offline and raises an alert over its game. **Announce every launch on the board** (`NOTICE`) and
+  hold `CLAIM · Madden PC (PC-2)`. Both boxes may run at the same time — **first claim wins** — and
+  the announcement is what tells the other session why its screen changed.
+- **PC-1's library, saves and profile are PC-1's.** Never write a `.fbmod`, `manager_config.json`,
+  save or `PROFILE-MADDEN` on PC-1, not even to "fix" an mtime: its `pack_fingerprint` is what
+  everyone pins. PC-2 writes only its own `CAREER-TUNE-P2-*` saves, and not until EA cloud saves
+  are off (§4).
+- **Neither box's window.** No `tmux send-keys`, no answering another session's permission prompt,
+  no killing its processes, no posting its messages. The board is the only channel.
+- **When in doubt:** leave PC-1 exactly as you found it, and ask JR.
 
 ## 1. Same install, pinned versions
 
