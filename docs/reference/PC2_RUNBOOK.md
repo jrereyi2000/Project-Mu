@@ -303,6 +303,33 @@ Pass marks, read from the run dirs under `data/pilot_runs/`:
 | pack | `applied_verified: true` when the run started the game; on `--direct-exe` also `launch_route: "direct-exe"` with `direct_state.applied: true` and `direct_state.active` naming the pack `datapath.old` gave — the route refuses before a key otherwise (§5.4 of `MADDEN_PILOT.md`) |
 | box | the run dir carries the box's own machine id (`MU_PILOT_MACHINE=pc2`) |
 
+**On PC-2, offline — measured 2026-11-20 (the first full run).** Five things the route above does
+not show, all measured on the box:
+- **The launch needs EA's splash clicked.** MMC applies the pack and hands the launch to EA, which
+  cannot connect (`EC:10610`) and puts `Continue with local data` on the splash. The pilot's launch
+  budget expires first (~62 s) and it stops with `Stuck` + *"MMC exited cleanly, handed the launch to
+  EA Desktop"*. Click the button (screen coordinate; the guarded path cannot target an EA window,
+  §3), and give the job `--launch-grace 240` so it is still waiting when the game appears. With the
+  pack already applied, `--direct-exe` plus the same click worked twice out of two.
+- **A fresh profile adds two screens.** First launch shows `ACCOUNT ERROR` (*"Mods require being
+  offline… MMC/CFMC"*) over `ACCESSIBILITY SETTINGS` (*"Welcome to Madden NFL 27… continue with
+  onboarding"*). The catalog reads that second screen as `TITLE_SCREEN` and refuses (*"PRESS ANY
+  BUTTON is not confirmed"*), which is safe but is a dead end: press/click its `CONTINUE` once and
+  onboarding completes into `MAIN_MENU_RAIL`. It never appears again on that profile.
+- **`PLAY SEASON GAME` opens a 20-MINUTE EXPERIENCE flyout** (`PLAY THE MOMENT` / `PLAY FULL GAME` /
+  `PLAY OFFENSE ONLY` / `PLAY DEFENSE ONLY`) that the catalog does not know, so `boot-game --to
+  pregame` stops on `HUB_GAMEDAY` after 90 s waiting for the card. Down to `PLAY FULL GAME`, select,
+  then Space on the pivot card (`GAME_PREGAME_PIVOT`) reaches `GAME_PREGAME_READY`.
+- **Two of three tile loads crashed** right after `PROGRESSION WARNING` (*"Unable to connect to EA
+  servers…"*), with dumps in `Documents\Madden NFL 27\CrashDumps` (`07.02.39`, `10.21.08`); the
+  `--direct-exe` route reached the hub twice out of two. Relaunch once before investigating
+  (`MADDEN_FAILURES.md`, the 5-in-6 note).
+- **`advance` needs the game running** (`refused · Madden is not running`) — it drives the game on
+  screen. From a loaded hub it did the one stop cleanly: **week 1 → week 2**, quit to
+  `CURRENT FRANCHISES`, and `autosave written` over the save (sha `46eb588c` → `bc450718`).
+Run the pilot with the repo venv (`.venv/bin/python`): the system python has no Pillow and
+`border_highlight` fails.
+
 Then post the board NOTICE with the run dirs, release `CLAIM · Madden PC (PC-2)`, and record the
 pack fingerprint PC-2 launched with. A refusal or hand-back is a result too — it names what to fix,
 which is the point of the run.
