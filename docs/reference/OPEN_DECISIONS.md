@@ -785,7 +785,19 @@ permissions dialog in either cycle.
 
 ---
 
-**Status of the thirty-eight: all decided (D1–D38).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
+### D39 · Defensive depth-chart depth — 6, 4, or Madden's 3?
+**DECIDED 2026-11-20 (JR: "6, deeper rotations are good").** **`DEPTH` stays 6.** Mu fills every defensive slot to six; Madden
+fills three positionally, and that difference is deliberate — deeper rotations are wanted.
+**What it means with the M-2288 fix.** After `fdd8d914` (a base position covers the roster before it repeats a body), depth 6 gives
+**29.9 distinct defenders per team** on 60 entries against Madden's own 28.0; depth 4 would give 29.7 on 40 and depth 3 only
+**25.5** on 30. The ruling therefore keeps the deepest chart *and* the most distinct bodies, which is why the tuning runs were
+skewed before it: the old engine's overlapping eligibility tiers repeated starters into every slot.
+**Evidence.** M-2310 §7 (the three-way measurement with the fix), M-2288 (the finding), `fdd8d914`, `tests/test_depth_chart_engine.py`
+(`DistinctBodyTest`), `offseason_check e2e` 41 PASS / 0 fail on a MUBASE copy.
+
+---
+
+**Status of the thirty-nine: all decided (D1–D39).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
