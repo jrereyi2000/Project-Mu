@@ -437,6 +437,28 @@ class Registry:
         self._mutate(apply)
         return dict(entry)
 
+    def touch(self, person_key, voice_id, at=None):
+        """Stamp `last_used_at` on this row, and only while it still holds this voice.
+
+        A render's spend and its TTL touch are two mutations, and a design or an `approve` can land
+        between them. Writing back a row read before the render would put the *deleted* voice back
+        (audit-c1 N2: H1's resurrection path), so the update is one field, applied to the file's
+        current contents under the lock, and skipped when the row has changed hands. A missing row,
+        a different `voice_id` or a retired row is a no-op; the touch only keeps a live voice alive.
+        """
+        stamp = _iso(_parse_time(at, "touch at")) if at is not None else _iso(_utcnow())
+
+        def apply(fresh):
+            row = fresh._voices.get(person_key)
+            if row is None or str(row.get("voice_id")) != str(voice_id):
+                return None
+            touched = dict(row)
+            touched["last_used_at"] = stamp
+            fresh._voices[person_key] = validate_row(touched, f"registry row {person_key!r}")
+            return dict(fresh._voices[person_key])
+
+        return self._mutate(apply)
+
     # persistence --------------------------------------------------------------------------
     def _payload(self):
         return {

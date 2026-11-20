@@ -5,6 +5,7 @@ Synthetic and offline: a **fake client** stands in for `google.genai`, a `tmp_pa
 network, no database, no real voice designed and nothing spent.
 """
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -621,10 +622,40 @@ def test_the_accent_family_reads_the_audits_measured_descriptor():
     assert accent_family("Northwest, General American (small market)", library)[0] == "northwest"
 
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+AUDIT_DOC = REPO_ROOT / "docs" / "reference" / "VOICE_LIBRARY_AUDIT_2026-11-19.md"
+
+
 def _audit_teams():
-    """The library audit's own 32-row coverage table: the measured per-team accent family."""
-    path = Path("data/reference/voice_library_audit/coverage.json")
-    return json.loads(path.read_text(encoding="utf-8"))["teams"]
+    """The library audit's own 32-row coverage table, parsed from the **tracked** audit doc §3.
+
+    `data/reference/voice_library_audit/coverage.json` is git-ignored (`.gitignore:13`), so reading it
+    made this test pass in the main checkout and fail with `FileNotFoundError` in every worktree and
+    fresh clone (audit-c1 N1). The doc is in the repo and the path is resolved from this file, so the
+    table is read wherever the suite runs, and it is the table `brief.TEAM_REGIONS` has to match.
+    """
+    lines = AUDIT_DOC.read_text(encoding="utf-8").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("## 3."))
+    rows = []
+    for line in lines[start + 1:]:
+        if line.startswith("**Roles"):
+            break
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) == 6 and re.fullmatch(r"[A-Z]{2,3}", cells[0]):
+            rows.append({"abbr": cells[0], "accents": [part.strip() for part in cells[2].split(",")]})
+    return rows
+
+
+def test_the_audit_table_is_read_from_the_repository_not_the_working_directory(tmp_path, monkeypatch):
+    """audit-c1 N1: the M4 test must not depend on cwd or on the git-ignored `data/` copy."""
+    assert AUDIT_DOC.is_file()
+    assert str(AUDIT_DOC).startswith(str(REPO_ROOT))
+
+    monkeypatch.chdir(tmp_path)                  # a worktree or a fresh clone has no data/ at all
+    rows = _audit_teams()
+    assert len(rows) == 32
+    assert {row["abbr"] for row in rows} >= {"ATL", "AZ", "BUF", "KC", "SEA", "WAS"}
+    assert rows[1] == {"abbr": "AZ", "accents": ["West Coast", "General American"]}
 
 
 def test_every_league_team_matches_the_library_audits_measured_family():

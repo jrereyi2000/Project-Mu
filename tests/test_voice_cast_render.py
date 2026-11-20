@@ -246,6 +246,33 @@ def test_style_reaches_the_request_and_the_key(tmp_path):
 
 
 # the ledger ----------------------------------------------------------------------------------
+def test_a_re_design_that_lands_mid_render_is_not_reverted_by_the_touch(tmp_path):
+    """audit-c1 N2: the spend and the TTL touch are two mutations, and a design can land between them.
+
+    The old touch read the row from memory and wrote the whole row back, so a re-design's new voice
+    was replaced by the deleted one — H1's resurrection path. The touch must stamp only a row that
+    still holds the voice this render used.
+    """
+    path = tmp_path / "registry.json"
+    Registry.load_or_new(path).put(make_row("gm:0001", voice_id="voice_OLD"))
+
+    class RacingRegistry(Registry):
+        def spend(self, *args, **kwargs):
+            entry = super().spend(*args, **kwargs)
+            rival = Registry.load(path)          # a design process re-designs gm:0001 mid-render
+            rival.put(dict(rival.get("gm:0001"), voice_id="voice_NEW", approved_by=None, approved_at=None))
+            return entry
+
+    registry = RacingRegistry.load(path)
+    render_cached(client_for(), "voice_OLD", "Third and six.", cache_dir=tmp_path / "cache",
+                  registry=registry, person_key="gm:0001")
+
+    row = Registry.load(path).get("gm:0001")
+    assert row["voice_id"] == "voice_NEW"        # the re-design's row survives the touch
+    assert row["approved_by"] is None            # and keeps its own approval state, not the old one's
+    assert row["last_used_at"] is None           # a touch of a voice the row no longer holds is a no-op
+
+
 def test_spend_entry_carries_a_non_zero_usd_and_the_person_key(tmp_path):
     registry = Registry.load_or_new(tmp_path / "registry.json")
     registry.put(make_row("gm:0001"))

@@ -551,3 +551,28 @@ def test_only_the_press_pools_tier_archetypes_get_a_media_seat():
     for name in excluded:
         assert f"media:{name}" not in designed
     assert any("excluded list gets no media seat" in note for note in rows.notes)
+
+
+def test_an_unreadable_press_pool_is_refused_instead_of_casting_the_excluded_archetypes(monkeypatch):
+    """audit-c1 N3: JR's 27 must fail closed. An unreadable pool used to cast all 39 writer personas."""
+    from newsroom import press_cast
+
+    def broken():
+        raise OSError("press_pool.json: no such file")
+
+    monkeypatch.setattr(press_cast, "load_pool", broken)
+    cur = build_db()
+    with pytest.raises(ValueError) as refused:
+        cast(cur, 2027, roles=("media",))
+    assert "press_pool.json cannot be read" in str(refused.value)
+    assert "39" in str(refused.value) and "27" in str(refused.value)
+
+
+def test_a_press_pool_with_no_tier_is_refused_too(monkeypatch):
+    """An empty pool is as damaged as an unreadable one: it would design every writer persona."""
+    from newsroom import press_cast
+
+    monkeypatch.setattr(press_cast, "load_pool", lambda: {"tiers": {}, "excluded": []})
+    with pytest.raises(ValueError) as refused:
+        cast(build_db(), 2027, roles=("media",))
+    assert "places no archetype in a tier" in str(refused.value)

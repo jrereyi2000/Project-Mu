@@ -698,6 +698,8 @@ block, `|backchannel|` for overlap, and which lines are pre-rendered versus live
 **What it does not settle.** The players' layer (Kokoro accents versus the **217 `en-US` library voices**); the duplex
 pipeline vendor (`gemini-3.8-live` versus LiveKit/Pipecat per the feasibility study's phase 2); and the total turn budget
 with the reasoning call sitting in front of the TTS.
+**Plan.** [`VOICE_CAST_SCAFFOLDING_PLAN`](../done/VOICE_CAST_SCAFFOLDING_PLAN.md) (approved by JR 2026-11-19) is that
+voice-production unit's plan; it is built at `tools/voice_cast/` and specified in PROJECT_SPEC §7.16.
 **Evidence.** `docs/reference/VOICE_AGENTS_FEASIBILITY.md` §4.1 and §10; commits `796d1b7a` (design previews) and
 `0abbd45b` (funded synthesis, TTFA, multi-speaker, Live); `data/reference/voice_spike/` (the WAVs, `created_voices.json`
 with the four `voice_...` IDs, `spike_report.json`); board M-2163/M-2165.

@@ -383,4 +383,4 @@ No path appears twice. No existing file is modified, so this plan collides with 
 | U5 render | 2 | voice-cast/u5 | /tmp/opencode/vc-u5 | merged, 113 tests on main | see git |
 | U7 probe | 2 | voice-cast/u7 | /tmp/opencode/vc-u7 | merged, 9 probe tests | see git |
 | U6 CLI | 3 | voice-cast/u6 | /tmp/opencode/vc-u6 | merged, 165 tests on main | see git |
-| (fix) AZ alias | — | main | — | orchestrator fix: `brief.py` TEAM_ALIASES had no `AZ`, so 41 of 137 real briefs read `accent_target: "none"`; added `AZ→ARI` + a test over every league code | see git |
+| (fix) AZ alias | — | main | — | orchestrator fix `4538134a` (its title says U6, but U6 is `8b9c1323`): `brief.py` TEAM_ALIASES had no `AZ`, so Arizona's GM and beat reporter read `accent_target: "none"` (2 real briefs — the other 39 `none` briefs are team-less national media, by design); added `AZ→ARI` + a test over every league code | see git |

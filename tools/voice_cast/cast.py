@@ -303,12 +303,12 @@ def _media_rows(cur, teams, teams_by_id, material, archetypes, notes):
     for memory in memories:                     # first agent_memories row per archetype, as the press cast reads it
         first_by_archetype.setdefault(str(memory["archetype"] or "").upper(), memory)
 
-    nationals = _national_pool(notes)
+    nationals = _national_pool()
     rows, skipped = [], []
     for persona_id in sorted(material.get("writer", {})):
         if persona_id.strip().upper() == BEAT_ARCHETYPE:
             continue        # the beat's template, not a person: the beat seats come from agent_memories below
-        if nationals and persona_id.strip().upper() not in nationals:
+        if persona_id.strip().upper() not in nationals:
             skipped.append(persona_id)
             continue
         persona = material["writer"][persona_id]
@@ -550,26 +550,32 @@ def _archetype_voice(archetypes, archetype, notes):
     return voice
 
 
-def _national_pool(notes):
+def _national_pool():
     """The archetypes `newsroom/config/press_pool.json` places in a tier — the 27 nationals (F2, JR 2026-11-19).
 
     The pool is the authority on who gets a national seat: its `tiers` are the seats, and its `excluded` list
     (fans, memes, the stats desk, the panel, and the tweet-only duplicates of people already placed) is the set
-    that must not be cast. Read through `newsroom.press_cast`'s own loader, so the file has one reader; a file
-    that cannot be read is a note and an empty set, and an empty set means "cast every persona as before" —
-    a broken pool must not silently empty the national half of the cast.
+    that must not be cast. Read through `newsroom.press_cast`'s own loader, so the file has one reader. A pool
+    that cannot be read, or that places nobody in a tier, **raises** (audit-c1 N3): the old empty-set fallback
+    cast every excluded archetype again — 39 designed media instead of JR's 27 — so the ruling failed open
+    toward spend. The cast is refused, never quietly bigger.
     """
+    from newsroom import press_cast
+
     try:
-        from newsroom import press_cast
         pool = press_cast.load_pool()
-    except Exception as exc:                    # noqa: BLE001 - optional config, the cast must still build
-        notes.append(f"newsroom/config/press_pool.json unreadable ({exc}): every writer persona is cast as "
-                     f"before, excluded ones included")
-        return set()
+    except Exception as exc:                    # noqa: BLE001 - any unreadable config is a refusal, not a cast
+        raise ValueError(
+            f"newsroom/config/press_pool.json cannot be read ({exc}): refusing to cast the national media. "
+            f"Falling back would design the excluded archetypes too (39 seats instead of JR's 27)"
+        ) from None
     tiers = pool.get("tiers") or {}
     names = {str(name).strip().upper() for names in tiers.values() for name in (names or ())}
     if not names:
-        notes.append("press_pool.json places no archetype in a tier: every writer persona is cast as before")
+        raise ValueError(
+            "press_pool.json places no archetype in a tier: refusing to cast the national media. "
+            "An empty pool would design every writer persona, the excluded archetypes included"
+        )
     return names
 
 

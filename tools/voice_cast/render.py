@@ -508,7 +508,9 @@ def render_cached(client, voice_id, text, *, style=None, model=DEFAULT_MODEL, re
     A hit returns `{"from_cache": True, "seconds": 0.0, "usd": 0.0}` with the file's bytes and
     writes nothing — not the ledger, not the registry. A miss renders, writes the WAV atomically,
     records one `registry.spend(run_id, "render", person_key, usd, tokens)` entry priced from the
-    reply, and touches the row's `last_used_at` (the API's 1-year TTL counts from a real use).
+    reply, and touches the row's `last_used_at` (the API's 1-year TTL counts from a real use). The
+    touch is guarded: it only stamps a row that still holds `voice_id`, so a re-design that landed
+    mid-render is never reverted to the voice it replaced (audit-c1 N2).
 
     A timeout returns `{"timeout": True, "wav": <filler or b"">}` and caches nothing: a stalled
     call must be re-attempted later, never frozen into the cache as a short or empty line. The
@@ -579,7 +581,7 @@ def render_cached(client, voice_id, text, *, style=None, model=DEFAULT_MODEL, re
         kind = "render" if approved is not False else "render-unapproved"
         registry.spend(run_id or _run_id("render"), kind, person_key,
                        result["usd"], result["tokens"])
-        _touch_last_used(registry, person_key)
+        _touch_last_used(registry, person_key, voice_id)
 
     return {
         "path": str(path),
@@ -599,19 +601,18 @@ def _run_id(kind):
     return f"{kind}:{_iso(_utcnow())}"
 
 
-def _touch_last_used(registry, person_key):
-    """Stamp the row's `last_used_at` after a real synthesis (never after a cache hit).
+def _touch_last_used(registry, person_key, voice_id):
+    """Keep the row's voice alive on the API after a real synthesis (never after a cache hit).
 
-    The API's TTL is one year from last use, so this is what keeps a voice alive. A person with no
-    row (a stock assignment not yet recorded, say) is left alone.
+    The API's TTL is one year from last use, so this is what keeps a voice alive. It is
+    `registry.touch`, a guarded single-field update under the lock: if a re-design or an approval
+    changed the row while the render was spending, the touch does nothing rather than writing back
+    the row this render read (audit-c1 N2). A person with no row (a stock assignment not yet
+    recorded, say) is left alone.
     """
     if not person_key:
         return
-    row = registry.get(person_key)
-    if row is None:
-        return
-    row["last_used_at"] = _iso(_utcnow())
-    registry.put(row)
+    registry.touch(person_key, voice_id)
 
 
 # the filler ----------------------------------------------------------------------------------
