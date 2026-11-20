@@ -532,3 +532,54 @@ def test_an_explicit_transcript_still_wins_over_an_antigravity_marker(tmp_path, 
 
     assert cc.main(["--transcript", str(p), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["tokens"] == 10
+
+
+def test_antigravity_route_resolves_both_accounts(monkeypatch):
+    """The class is read first; the model ids with the second account's suffix name account 2."""
+    for marker, value, expected in (
+        ("MU_AGENT_CLASS", "hydrogen", ("MU_AGENT_CLASS=hydrogen", 1)),
+        ("MU_AGENT_CLASS", "argon", ("MU_AGENT_CLASS=argon", 1)),
+        ("MU_AGENT_CLASS", "hydrogen2", ("MU_AGENT_CLASS=hydrogen2", 2)),
+        ("MU_AGENT_CLASS", "argon2", ("MU_AGENT_CLASS=argon2", 2)),
+        ("MU_AGENT_MODEL", "gemini-4-hydrogen-high", ("MU_AGENT_MODEL=gemini-4-hydrogen-high", 1)),
+        ("MU_AGENT_MODEL", "gemini-4-hydrogen2-high", ("MU_AGENT_MODEL=gemini-4-hydrogen2-high", 2)),
+        ("MU_AGENT_MODEL", "gemini-4-argon2-medium", ("MU_AGENT_MODEL=gemini-4-argon2-medium", 2)),
+    ):
+        monkeypatch.delenv("MU_AGENT_CLASS", raising=False)
+        monkeypatch.delenv("MU_AGENT_MODEL", raising=False)
+        monkeypatch.setenv(marker, value)
+        assert cc.antigravity_route() == expected
+
+    monkeypatch.delenv("MU_AGENT_CLASS", raising=False)
+    monkeypatch.delenv("MU_AGENT_MODEL", raising=False)
+    assert cc.antigravity_route() is None
+
+
+def test_account_2_antigravity_sessions_are_refused_as_not_measurable(
+    tmp_path, monkeypatch, capsys
+):
+    """Only MU_AGENT_CLASS=hydrogen2/argon2 set: no Claude transcript is read, and account 2 is named.
+
+    On the parent these classes fell through to a Claude Code transcript for this directory and
+    reported a plausible, wrong percentage with exit 0 (builder-93's gap; M-2326 F6).
+    """
+    for marker, value in (
+        ("MU_AGENT_CLASS", "hydrogen2"),
+        ("MU_AGENT_CLASS", "argon2"),
+        ("MU_AGENT_MODEL", "gemini-4-hydrogen2-high"),
+        ("MU_AGENT_MODEL", "gemini-4-argon2-medium"),
+    ):
+        monkeypatch.delenv("MU_AGENT_CLASS", raising=False)
+        monkeypatch.delenv("MU_AGENT_MODEL", raising=False)
+        capsys.readouterr()
+        assert cwd_transcript(tmp_path, monkeypatch, 144_622).exists()
+        monkeypatch.setenv(marker, value)
+
+        assert cc.main([]) == 1
+
+        captured = capsys.readouterr()
+        assert captured.out == ""                     # no plausible, wrong percentage
+        assert "no context reader for Antigravity account 2" in captured.err
+        assert "not measurable" in captured.err       # what it should read is stated, not guessed
+        assert marker in captured.err
+        monkeypatch.delenv(marker, raising=False)

@@ -11,8 +11,9 @@ and stop, so the next builder session starts from the hand-over instead of a blo
 Two harnesses are supported. Sources are chosen in this order: --transcript (a Claude Code
 transcript); an explicit --harness (it beats the environment); --session (a Claude Code session
 id, or an OpenCode session when it starts ses_); then an Antigravity session (MU_AGENT_CLASS
-hydrogen or argon, or a gemini-4-* MU_AGENT_MODEL) is refused, because there is no transcript
-reader for it; MU_OPENCODE_SESSION; MU_AGENT_HARNESS
+hydrogen/argon on the first account, hydrogen2/argon2 on the second, or a gemini-4-* MU_AGENT_MODEL)
+is refused, because there is no transcript reader for it on either account; MU_OPENCODE_SESSION;
+MU_AGENT_HARNESS
 (opencode or claude-code); and finally auto. In auto, a bare OpenCode session identifies itself
 through OPENCODE_SESSION_ID (or OPENCODE=1) and reads that exact session; otherwise a Claude Code
 session wins over an `opencode` binary found on PATH. A session counts as Claude Code when
@@ -185,14 +186,29 @@ def has_own_transcript():
     return any((PROJECTS / slug).glob("*.jsonl"))
 
 
+# The four Antigravity classes, by account: `agy` is the first account and `agy2` the second (JR,
+# 2026-11-20). Neither account has a context reader — an interactive Antigravity session exposes no
+# conversation id, and a print-mode turn's id carries no context figure — so both are refused rather
+# than reported from some other session's transcript.
+ANTIGRAVITY_CLASSES = {"hydrogen": 1, "argon": 1, "hydrogen2": 2, "argon2": 2}
+ANTIGRAVITY2_MODEL = re.compile(r"gemini-4-(argon|hydrogen)2", re.IGNORECASE)
+
+
 def antigravity_route():
-    """The Antigravity route this environment names, or None. Antigravity has no context reader."""
+    """The Antigravity route (label, account) this environment names, or None.
+
+    The class is resolved first, so an account-2 session with only `MU_AGENT_CLASS=hydrogen2` set is
+    still known to be Antigravity; the model ids `gemini-4-{argon,hydrogen}2*` name the second
+    account, and the bare ids stay with the first.
+    """
     agent_class = os.environ.get("MU_AGENT_CLASS", "").strip().lower()
-    if agent_class in ("hydrogen", "argon"):
-        return f"MU_AGENT_CLASS={agent_class}"
+    if agent_class in ANTIGRAVITY_CLASSES:
+        return f"MU_AGENT_CLASS={agent_class}", ANTIGRAVITY_CLASSES[agent_class]
     model = os.environ.get("MU_AGENT_MODEL", "").strip()
+    if ANTIGRAVITY2_MODEL.match(model):
+        return f"MU_AGENT_MODEL={model}", 2
     if model.lower().startswith("gemini-4-"):
-        return f"MU_AGENT_MODEL={model}"
+        return f"MU_AGENT_MODEL={model}", 1
     return None
 
 
@@ -202,13 +218,23 @@ def choose_harness(args):
         return args.harness, True
     if args.session:
         return ("opencode" if args.session.startswith("ses_") else "claude"), True
-    # An Antigravity session (Hydrogen or Argon) has no transcript reader, so it must not fall through
-    # to some Claude Code transcript for this directory and report a plausible, wrong number with
-    # exit 0. Refuse plainly, before any other auto hint (M-0957 F9).
+    # An Antigravity session (Hydrogen or Argon, on either account) has no transcript reader, so it
+    # must not fall through to some Claude Code transcript for this directory and report a plausible,
+    # wrong number with exit 0. Refuse plainly, before any other auto hint (M-0957 F9).
     route = antigravity_route()
     if route:
+        label, account = route
+        if account == 2:
+            # The account-2 CLI (`agy2`) is the same shape as `agy`: no transcript, and the print-mode
+            # conversation id tools/agy_batch.sh records carries no context figure. Measured as "not
+            # available", never guessed at (builder-93 named this gap; M-2326).
+            raise SourceError(
+                f"no context reader for Antigravity account 2 ({label}): a `agy2` session's context "
+                "is not measurable from this box (no transcript, and the print-mode conversation id "
+                "in agy_batch.json carries no context figure); hand over on judgement"
+            )
         raise SourceError(
-            f"no context reader for Antigravity ({route}): /context-check cannot report a Gemini 4 "
+            f"no context reader for Antigravity ({label}): /context-check cannot report a Gemini 4 "
             "session's context; hand over on judgement"
         )
     if os.environ.get("MU_OPENCODE_SESSION"):

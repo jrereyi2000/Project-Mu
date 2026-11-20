@@ -11,6 +11,13 @@ Two harnesses share this watcher:
   so a woken batch is metered — a print-mode conversation started by ``tools/agy_batch.sh`` is the
   auditable form.
 
+The agy harness serves **two accounts** (JR, 2026-11-20): ``--account agy`` (the default) runs ``agy``,
+exports the Hydrogen/Argon class and meters ``data/usage/antigravity_usage.jsonl``; ``--account agy2``
+runs ``agy2``, exports ``hydrogen2``/``argon2``, reads that class's own board inbox and meters
+``data/usage/antigravity2_usage.jsonl``. The account also follows a model id carrying the second
+account's suffix (``gemini-4-{argon,hydrogen}2*``). ``MU_AGY2_BIN`` overrides the account-2 CLI; when
+``agy2`` is not on PATH the run stops with one line saying so, never a traceback.
+
 Both harnesses keep the same honesty rule: a "warning" (Codex) or a status other than ``SUCCESS``
 (agy) is not a delivered wake. It is printed as it came, never as success, and an ``agy`` message stays
 unseen so the next start retries it.
@@ -33,6 +40,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import time
@@ -44,11 +52,20 @@ from tools.antigravity_usage import BadRecord, append_record, parse_result
 
 HARNESSES = ("codex", "agy")
 DEFAULT_AGY_MODEL = "gemini-4-hydrogen-high"
+# The two Antigravity accounts (JR, 2026-11-20): `agy` is the first, `agy2` the second, with the same
+# arguments and models. A wake on the second account runs `agy2`, exports its class, reads its own
+# inbox and meters its own ledger, so the two plan budgets never mix.
+ACCOUNTS = ("agy", "agy2")
+ACCOUNT_ALIASES = {"agy": "agy", "antigravity": "agy", "agy2": "agy2", "antigravity2": "agy2"}
+AGY_BIN_ENV = {"agy": "MU_AGY_BIN", "agy2": "MU_AGY2_BIN"}
+ACCOUNT_MODEL_ENV = {"agy": "MU_HYDROGEN_MODEL", "agy2": "MU_HYDROGEN2_MODEL"}
+ACCOUNT_LEDGER = {"agy": "antigravity", "agy2": "antigravity2"}
 # Codex queue is a local daemon call. An agy turn is a whole agent turn: a batch could run for many
 # minutes, so its delivery timeout is generous but still finite.
 DEFAULT_TIMEOUTS = {"codex": 60, "agy": 1800}
-# Which model inbox each harness reads: `to: hydrogen` and the four Hydrogen model ids reach an agy
-# conversation, `to: codex` and `to: gpt-6.2-sol` a Codex thread.
+# Which model inbox each harness reads: `to: codex` and `to: gpt-6.2-sol` a Codex thread, and the
+# first account's agy conversation the Hydrogen inbox it has always read. An account-2 child reads its
+# own class's inbox instead (see `inbox_for`).
 INBOX = {"codex": "codex", "agy": "hydrogen"}
 # A child route must not inherit the caller's route markers. This is tools/spawn_agent.sh's `scrub`
 # list (the sibling): keep the two the same. The agy child re-sets its own class and model below.
@@ -59,9 +76,46 @@ SCRUB = frozenset({
 })
 
 
-def route_class(model):
-    """The model class the agy child runs as: Argon for an Argon id, Hydrogen for everything else."""
-    return "argon" if "argon" in (model or "").casefold() else "hydrogen"
+def account_arg(value):
+    """`--account` in either spelling: agy/agy2, or antigravity/antigravity2 (as antigravity_usage names them)."""
+    key = str(value).strip().lower()
+    if key not in ACCOUNT_ALIASES:
+        raise argparse.ArgumentTypeError("choose agy or agy2")
+    return ACCOUNT_ALIASES[key]
+
+
+def route_account(model=None, account=None):
+    """The Antigravity account an agy child runs on: an explicit `--account`, else the model id's `2`.
+
+    The model ids `gemini-4-{argon,hydrogen}2*` name the second account; a bare `gemini-4-*` id stays
+    with the first, the same rule tools/agent_board_inbox.py uses for the inboxes.
+    """
+    if account:
+        return account
+    name = (model or "").casefold()
+    return "agy2" if ("argon2" in name or "hydrogen2" in name) else "agy"
+
+
+def route_class(model, account="agy"):
+    """The model class the agy child runs as: Argon for an Argon id, Hydrogen otherwise, `2` on account 2."""
+    family = "argon" if "argon" in (model or "").casefold() else "hydrogen"
+    return f"{family}2" if account == "agy2" else family
+
+
+def inbox_for(model=None, account="agy"):
+    """The board inbox a child reads: its own class on account 2, the Hydrogen inbox on account 1 (unchanged)."""
+    return route_class(model, account) if account == "agy2" else INBOX["agy"]
+
+
+def agy_binary(account="agy"):
+    """The CLI for one account, its own env override, and a plain line when `agy2` is not installed."""
+    binary = os.environ.get(AGY_BIN_ENV[account]) or account
+    if account == "agy2" and not (Path(binary).is_file() or shutil.which(binary)):
+        raise RuntimeError(
+            f"agy2 is not installed (an account-2 wake needs the agy2 command on PATH, or "
+            f"{AGY_BIN_ENV[account]} pointing at it)"
+        )
+    return binary
 
 
 def conversation_lock(label):
@@ -135,10 +189,10 @@ def parse_agy_result(output):
     raise RuntimeError(f"agy returned no JSON result: {output[:400]!r}")
 
 
-def record_usage(result, model, ledger=None):
-    """Append the turn's usage block to the Antigravity ledger; never fail a wake over it."""
+def record_usage(result, model, ledger=None, account="agy"):
+    """Append the turn's usage block to that account's Antigravity ledger; never fail a wake over it."""
     try:
-        path = append_record(parse_result(result, model), ledger)
+        path = append_record(parse_result(result, model), ledger, ACCOUNT_LEDGER[account])
     except (BadRecord, OSError, ValueError) as exc:
         print(f"usage ledger not updated: {exc}", flush=True)
         return False
@@ -164,18 +218,20 @@ class Delivery:
 
 
 def deliver_agy(conversation, label, headers, model=None, timeout=DEFAULT_TIMEOUTS["agy"], ledger=None,
-                state_path=None):
+                state_path=None, account="agy"):
     """One print-mode turn on an existing conversation. Truthy only for a SUCCESS result.
 
     `state_path` is the label's `agy_batch.json`: if agy hands back a different conversation id (an
     expired conversation re-minted), it is updated so later wakes resume the live one. The result
-    also carries that id, so a running watcher can follow it without a restart.
+    also carries that id, so a running watcher can follow it without a restart. `account` picks the
+    CLI (`agy`/`agy2`), the class the child runs as and the ledger it is metered into.
     """
-    model = model or os.environ.get("MU_HYDROGEN_MODEL") or DEFAULT_AGY_MODEL
+    if model is None:
+        model = os.environ.get(ACCOUNT_MODEL_ENV[account]) or DEFAULT_AGY_MODEL
     env = {key: value for key, value in os.environ.items() if key not in SCRUB}
-    env["MU_AGENT_CLASS"] = route_class(model)
+    env["MU_AGENT_CLASS"] = route_class(model, account)
     env["MU_AGENT_MODEL"] = model
-    binary = os.environ.get("MU_AGY_BIN") or "agy"
+    binary = agy_binary(account)
     completed = subprocess.run(
         [binary, "--model", model, "--output-format", "json", "--conversation", conversation,
          "--print-timeout", "0", f"-p={notification_text(label, headers)}"],
@@ -192,7 +248,7 @@ def deliver_agy(conversation, label, headers, model=None, timeout=DEFAULT_TIMEOU
     print("usage: " + json.dumps(usage, sort_keys=True), flush=True)
     # A turn that did not succeed still spent tokens: meter it before judging it, as agy_batch.sh does.
     if usage:
-        record_usage(result, model, ledger)
+        record_usage(result, model, ledger, account)
     returned = result.get("conversation_id") or ""
     live = returned if returned and returned != conversation else conversation
     if returned and returned != conversation:
@@ -223,15 +279,17 @@ def update_conversation_state(state_path, conversation):
         print(f"conversation state not updated: {exc}", flush=True)
 
 
-def deliver(target, label, headers, harness="codex", model=None, timeout=None, state_path=None):
+def deliver(target, label, headers, harness="codex", model=None, timeout=None, state_path=None,
+            account="agy"):
     """Deliver one wake on `harness`; truthy means the turn really started.
 
     The result is a `Delivery`; its `conversation` is the id to resume next, so a watcher follows an
-    agy conversation that was re-minted instead of resuming the dead one (M-1037 F8 MED).
+    agy conversation that was re-minted instead of resuming the dead one (M-1037 F8 MED). `account`
+    is the Antigravity account for the agy harness (`agy` or `agy2`).
     """
     if harness == "agy":
         return deliver_agy(target, label, headers, model=model, timeout=timeout or DEFAULT_TIMEOUTS["agy"],
-                           state_path=state_path)
+                           state_path=state_path, account=account)
     return Delivery(deliver_codex(target, label, headers, timeout=timeout or DEFAULT_TIMEOUTS["codex"]))
 
 
@@ -245,7 +303,12 @@ def main():
     parser.add_argument("--board", type=Path, default=Path(BOARD))
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--interval", type=float, default=5)
-    parser.add_argument("--model", help="agy model id (default MU_HYDROGEN_MODEL, else gemini-4-hydrogen-high)")
+    parser.add_argument("--model", help="agy model id (default MU_HYDROGEN_MODEL on account 1, "
+                                        "MU_HYDROGEN2_MODEL on account 2, else gemini-4-hydrogen-high)")
+    parser.add_argument("--account", type=account_arg, default=None,
+                        help="Antigravity account for the agy harness: agy (default) or agy2 "
+                             "(antigravity/antigravity2 accepted too); a gemini-4-{argon,hydrogen}2* "
+                             "model id selects agy2")
     parser.add_argument("--timeout", type=float, help="seconds one delivery may take (default 60 codex, 1800 agy)")
     parser.add_argument("--once", action="store_true", help="One scan, useful for diagnostics")
     parser.add_argument("--baseline-only", action="store_true",
@@ -260,7 +323,13 @@ def main():
     if not args.baseline_only and args.harness == "codex" and not args.thread:
         parser.error("--harness codex needs --thread <uuid>")
     target = args.conversation if args.harness == "agy" else args.thread
-    inbox = INBOX[args.harness]
+    account = route_account(args.model, args.account) if args.harness == "agy" else "agy"
+    if args.harness == "agy":
+        model = args.model or os.environ.get(ACCOUNT_MODEL_ENV[account]) or DEFAULT_AGY_MODEL
+        inbox = inbox_for(model, account)
+    else:
+        model = args.model
+        inbox = INBOX[args.harness]
     timeout = args.timeout or DEFAULT_TIMEOUTS[args.harness]
     args.state.parent.mkdir(parents=True, exist_ok=True)
     if args.baseline_only:
@@ -285,7 +354,8 @@ def main():
         else:
             seen = set(current)
             save_state(args.state, seen)
-        print(f"Watching {args.label} -> {args.harness} {target}; baselined {len(seen)} headers", flush=True)
+        print(f"Watching {args.label} -> {account if args.harness == 'agy' else args.harness} {target}; "
+              f"baselined {len(seen)} headers", flush=True)
         conversation_state = args.state.parent / "agy_batch.json" if args.harness == "agy" else None
         previous = None
         while True:
@@ -297,8 +367,8 @@ def main():
                     if fresh:
                         with conversation_guard(args.label, args.harness):
                             delivery = deliver(target, args.label, list(fresh.values()),
-                                               args.harness, args.model, timeout,
-                                               state_path=conversation_state)
+                                               args.harness, model, timeout,
+                                               state_path=conversation_state, account=account)
                             # agy can re-mint the conversation while this watcher runs: the turn just
                             # handed back the live id, so later turns resume that one, not the dead
                             # one this watcher started with (M-1037 F8 MED).

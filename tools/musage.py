@@ -17,9 +17,10 @@ printed.
 
 There are **two Antigravity accounts** (JR, 2026-11-20): `agy` and a second account whose CLI is `agy2`, with the same
 arguments and the same models. They are separate routes (`antigravity` and `antigravity2`) because their plan quotas
-are separate, and `agy2` may not be installed yet — an absent binary is a stated `not installed` row, not a failed
-route, so the table keeps reporting and exit stays 0 until the CLI appears. A row whose own label says **used** is
-taken as printed, never inverted; a row that says (or omits) *remaining* is converted.
+are separate, and `agy2` may not be installed yet — an absent `agy2` is a stated `not installed` row, not a failed
+route, so the table keeps reporting and exit stays 0 until the CLI appears. A missing first-account `agy` is still a
+failed route (exit 1), as it always was. A row whose own label says **used** is taken as printed, never inverted; a
+row that says (or omits) *remaining* is converted.
 
 Two answers are not percentages and are named as what they are:
 - A Claude account that bills per token answers `Estimated cost: $X` instead of plan limits. That row is a **cost**
@@ -124,28 +125,37 @@ def agy_used(what: str, pct: int) -> tuple[int, str]:
     `agy` labels its rows "… Limit Remaining", so the number is remaining and `used = 100 - pct`. The second account
     (`agy2`) has not been seen on this box yet, so the wording decides rather than an assumption: a row that says
     **used** is taken as printed, and a row that says (or omits) remaining is converted. The bare "Gemini 4 Argon
-    Weekly Limit" row `agy` prints is a remaining row too, which is why "omits" keeps agy's own meaning.
+    Weekly Limit" row `agy` prints is a remaining row too, which is why "omits" keeps agy's own meaning. `used` is
+    matched as a word, so a label reading "Unused" is a remaining row and converts (M-2326 F4).
     """
     text = what.lower()
-    if "used" in text and "remaining" not in text:
+    if re.search(r"\bused\b", text) and "remaining" not in text:
         return pct, "used"
     return 100 - pct, "remaining"
+
+
+BASIS_NOTE = {"used": "as printed", "remaining": "converted from remaining%",
+              "mixed": "mixed used/remaining rows"}
 
 
 def antigravity_route(binary: str = "agy", route: str = "antigravity") -> dict:
     """One Antigravity account's row, asked with that account's own CLI (`agy` or `agy2`).
 
     Both accounts take the same arguments and serve the same models; only the binary and the plan quota differ. An
-    absent binary is a stated row, never a traceback, and never a failed route — `agy2` is not installed yet.
+    absent `agy2` is a stated row, never a traceback, and never a failed route — the second account may not be
+    installed yet. An absent first-account `agy` is still the failure it always was (M-2326 F1).
     """
     model = AGY_MODEL if route == "antigravity" else AGY2_MODEL
     code, out = run([binary, "-p", "/usage", "--model", model], timeout=TIMEOUT)
     row = {"route": route, "source": f"{binary} -p /usage"}
-    if code == 127:
+    # The absent-is-OK path belongs to the second account alone, and only when the binary itself is missing: a child
+    # that exits 127 for another reason keeps its output and its `exit 127:` note, so a real outage still fails.
+    if code == 127 and route == "antigravity2" and out.strip().lower().startswith("not found:"):
         row["note"] = f"not installed: {binary} is not on PATH (no quota to report)"
         return row
     seen: dict[str, dict] = {}
     basis: set[str] = set()
+    models_basis: dict[str, str] = {}
     for m in AGY_ROW_RE.finditer(out):
         who = " ".join(m.group("who").split()).strip().rstrip(":")
         what = m.group("what").lower()
@@ -154,13 +164,16 @@ def antigravity_route(binary: str = "agy", route: str = "antigravity") -> dict:
             continue
         used, read_as = agy_used(what, int(m.group("pct")))
         basis.add(read_as)
+        previous = models_basis.get(who)
+        models_basis[who] = read_as if previous in (None, read_as) else "mixed"
         entry = seen.setdefault(who, {})
         entry[bucket] = used
         entry[bucket + "_reset"] = m.group("reset")
     if seen:
         row["models"] = seen
-        row["note"] = ("used = the figure agy2 prints (its rows say used)" if basis == {"used"}
-                       else "used = 100 - the remaining% " + f"{binary} prints")
+        row["models_basis"] = models_basis
+        row["note"] = (f"used = the figure {binary} prints (its rows say used)" if basis == {"used"}
+                       else f"used = 100 - the remaining% {binary} prints")
         row["models_note"] = ("as printed" if basis == {"used"} else "converted from remaining%")
     else:
         row["note"] = (out.strip().splitlines() or ["no answer"])[0][:120]
@@ -261,8 +274,10 @@ def render(rows: list[dict]) -> str:
     out = [line([h for h, _ in head]), "-" * sum(w for _, w in head) + "-" * (2 * len(head))]
     for r in rows:
         if r["route"] in ("antigravity", "antigravity2") and "models" in r:
-            note = r.get("models_note", "converted from remaining%")
+            default = r.get("models_note", "converted from remaining%")
+            per_model = r.get("models_basis") or {}
             for who, entry in r["models"].items():
+                note = BASIS_NOTE.get(per_model.get(who), default)
                 out.append(line([f"{r['route']}:{who}", pct(entry.get("five_hour")), pct(entry.get("week")),
                                  pct(None), note]))
             continue

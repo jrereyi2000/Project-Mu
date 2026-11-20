@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tools import agent_board_wake as wake
 from tools.agent_board_wake import (
     DEFAULT_AGY_MODEL,
     addressed_headers,
@@ -534,3 +535,81 @@ def test_codex_harness_still_needs_a_thread(tmp_path):
     )
     assert result.returncode == 2
     assert "--thread" in result.stderr
+
+
+# --- the second Antigravity account (`agy2`, JR 2026-11-20) ---------------------------------------
+
+
+def test_the_account_2_classes_and_model_ids_resolve_to_their_own_inbox():
+    """An account-2 child reads argon2/hydrogen2, never account 1's inbox; account 1 is unchanged."""
+    assert wake.route_account("gemini-4-hydrogen2-high") == "agy2"
+    assert wake.route_account("gemini-4-argon2-medium") == "agy2"
+    assert wake.route_account("gemini-4-hydrogen-high") == "agy"
+    assert wake.route_account("gemini-4-hydrogen-high", "agy2") == "agy2"
+
+    assert wake.route_class("gemini-4-hydrogen2-high", "agy2") == "hydrogen2"
+    assert wake.route_class("gemini-4-argon2-medium", "agy2") == "argon2"
+    assert wake.route_class("gemini-4-argon-medium") == "argon"
+    assert wake.route_class("gemini-4-hydrogen-high") == "hydrogen"
+
+    assert wake.inbox_for("gemini-4-hydrogen2-high", "agy2") == "hydrogen2"
+    assert wake.inbox_for("gemini-4-argon2-medium", "agy2") == "argon2"
+    assert wake.inbox_for("gemini-4-argon-medium", "agy") == "hydrogen"     # account 1, as before
+
+
+def test_a_hydrogen2_model_id_reads_only_the_hydrogen2_inbox():
+    board = "\n".join([
+        message(1, "other", "hydrogen2"), message(2, "other", "gemini-4-hydrogen2-high"),
+        message(3, "other", "all"), message(4, "other", "hydrogen"),
+        message(5, "other", "argon2"), message(6, "other", "gemini-4-hydrogen-high"),
+    ])
+    headers = addressed_headers(
+        board, "audit-x", wake.inbox_for("gemini-4-hydrogen2-high", "agy2")
+    )
+    sent = set(headers.values())
+    assert len(sent) == 3                                                     # hydrogen2, its model id, all
+    assert any(h.endswith("to: hydrogen2") for h in sent)
+    assert not any(h.endswith("to: hydrogen") for h in sent)
+    assert not any(h.endswith("to: argon2") for h in sent)
+
+
+def test_an_account_2_delivery_runs_agy2_with_its_class_and_its_ledger(monkeypatch, tmp_path, capsys):
+    """--account agy2: agy2, MU_AGENT_CLASS=hydrogen2 and the second account's ledger, not account 1's."""
+    monkeypatch.setenv("MU_ANTIGRAVITY_LEDGER", str(tmp_path / "usage1.jsonl"))
+    monkeypatch.setenv("MU_ANTIGRAVITY2_LEDGER", str(tmp_path / "usage2.jsonl"))
+    monkeypatch.setenv("MU_AGY2_BIN", sys.executable)        # an existing binary; subprocess.run is stubbed
+    monkeypatch.delenv("MU_HYDROGEN2_MODEL", raising=False)
+    calls = stub_run(monkeypatch)
+
+    assert deliver("conv-1", "audit-x", ["header"], harness="agy", account="agy2")
+
+    argv, kwargs = calls[0]
+    assert argv[0] == sys.executable
+    assert kwargs["env"]["MU_AGENT_CLASS"] == "hydrogen2"
+    assert kwargs["env"]["MU_AGENT_MODEL"] == DEFAULT_AGY_MODEL
+    assert (tmp_path / "usage2.jsonl").exists()
+    assert not (tmp_path / "usage1.jsonl").exists()
+    assert "usage recorded:" in capsys.readouterr().out
+
+
+def test_an_absent_agy2_is_a_stated_message_not_a_traceback(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", str(tmp_path / "empty-bin"))
+    monkeypatch.setenv("MU_AGY2_BIN", str(tmp_path / "nowhere" / "agy2"))
+    with pytest.raises(RuntimeError, match="agy2 is not installed"):
+        deliver("conv-1", "audit-x", ["header"], harness="agy", account="agy2")
+
+
+def test_a_watch_on_an_absent_agy2_exits_with_that_one_line(tmp_path):
+    board = tmp_path / "board.md"
+    board.write_text("# Board\n\n" + message(9, "other", "hydrogen2"))
+    state = tmp_path / "seen.json"
+    state.write_text("[]")
+    (tmp_path / "home").mkdir(exist_ok=True)
+    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(tmp_path / "home"),
+           "MU_AGY2_BIN": str(tmp_path / "nowhere" / "agy2")}
+
+    result = _watch(board, state, env, extra=("--interval", "0.05", "--account", "agy2"))
+
+    assert result.returncode == 1
+    assert "agy2 is not installed" in result.stderr
+    assert json.loads(state.read_text()) == []                  # nothing was marked seen

@@ -233,3 +233,53 @@ def test_render_expands_antigravity2_beside_antigravity():
     assert "antigravity:Gemini Models" in text
     assert "antigravity2:Gemini Models" in text
 
+
+# --- M-2326: the absent-is-OK path is the second account's alone, and "used" is a word ------------
+
+def test_a_missing_first_account_agy_is_still_a_failure(monkeypatch, capsys):
+    """A missing `agy` is a failed route (exit 1) again; only `agy2` may be absent (M-2326 F1)."""
+    monkeypatch.setattr(m, "run", lambda cmd, timeout, env=None: (127, "not found: agy"))
+
+    rc = m.main(["--only", "antigravity", "--json"])
+
+    route = json.loads(capsys.readouterr().out)["routes"][0]
+    assert rc == 1
+    assert route["note"].startswith("exit 127")
+    assert "not installed" not in route["note"]
+
+
+def test_unused_is_a_remaining_row_and_converts(monkeypatch, capsys):
+    """"Unused" is not the word "used": the row converts, 30 -> 70 (M-2326 F4)."""
+    assert m.agy_used("Weekly Limit Unused", 30) == (70, "remaining")
+    out = "X\tWeekly Limit Unused\t30%\t2026-11-24T03:00:00Z\n"
+    monkeypatch.setattr(m, "run", _fake_agy2(out))
+
+    rc = m.main(["--only", "antigravity2", "--json"])
+
+    assert rc == 0
+    assert json.loads(capsys.readouterr().out)["routes"][0]["models"]["X"]["week"] == 70
+
+
+def test_a_mixed_route_labels_each_row_by_its_own_wording(monkeypatch, capsys):
+    """One route can print a used row and a remaining row; each row carries its own basis (M-2326 F5)."""
+    out = ("Alpha\tWeekly Limit Used\t37%\t2026-11-24T03:00:00Z\n"
+           "Beta\tWeekly Limit Remaining\t20%\t2026-11-24T03:00:00Z\n")
+    monkeypatch.setattr(m, "run", _fake_agy2(out))
+
+    m.main(["--only", "antigravity2"])
+
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("antigravity2:")]
+    by_model = {ln.split()[0]: ln for ln in lines}
+    assert "as printed" in by_model["antigravity2:Alpha"]
+    assert "converted from remaining%" in by_model["antigravity2:Beta"]
+
+
+def test_the_used_note_names_the_binary_it_asked(monkeypatch, capsys):
+    """The note names the CLI that answered, not a hard-coded agy2 (M-2326 F5)."""
+    monkeypatch.setattr(m, "run", lambda cmd, timeout, env=None: (0, AGY2_USED))
+
+    m.main(["--only", "antigravity", "--json"])
+
+    route = json.loads(capsys.readouterr().out)["routes"][0]
+    assert "the figure agy prints" in route["note"]
+

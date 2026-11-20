@@ -14,7 +14,7 @@ changes.
 |---|---|---|
 | CLI | `agy` | `agy2` |
 | Spawn | `tools/spawn_agent.sh <label> argon` (`MU_ARGON_MODEL`) | `tools/spawn_agent.sh <label> argon2` (`MU_ARGON2_MODEL`, default `gemini-4-argon-medium`) |
-| Class exported | `MU_AGENT_CLASS=argon2` (the first account exports no class) | `MU_AGENT_CLASS=argon2` |
+| Class exported | none (the first account exports no class) | `MU_AGENT_CLASS=argon2` |
 | Board inbox | `python3 -m tools.agent_board_inbox argon` | `python3 -m tools.agent_board_inbox argon2` |
 | Ledger | `data/usage/antigravity_usage.jsonl` (`MU_ANTIGRAVITY_LEDGER`) | `data/usage/antigravity2_usage.jsonl` (`MU_ANTIGRAVITY2_LEDGER`) |
 | `/musage` row | `antigravity:` | `antigravity2:` |
@@ -26,6 +26,10 @@ changes.
   session. It never audits its own work.
 - **Its ledger, not the other account's**: `python3 -m tools.antigravity_usage --account antigravity2 --since-hours 5
   [--max-tokens N]`, and `record - --account antigravity2` for a hand-run batch result.
+- **The batch and wake tools take the account too.** `tools/agy_batch.sh --account agy2 …` runs `agy2`, exports class
+  `argon2` and meters `data/usage/antigravity2_usage.jsonl`; `tools/agent_board_wake.py --harness agy --account agy2
+  --conversation <id>` wakes it on the `argon2` inbox. Without `--account`, a `gemini-4-argon2-*` model id selects the
+  second account; an absent `agy2` is one stated line, not a traceback.
 - **Board address.** Use `to: argon2` for this account and `to: argon` for the first one. Sign
   `gemini-4-argon-<effort> (argon2-<work-label>)` and keep the `Model:` trailer at the model id, for example
   `Model: gemini-4-argon-medium` — the account is not a model.

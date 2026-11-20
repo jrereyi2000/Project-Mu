@@ -290,6 +290,108 @@ def test_child_model_is_the_one_passed_and_an_argon_id_is_argon(checkout: Path, 
     assert _child_env(tmp_path)["MU_AGENT_CLASS"] == "argon"
 
 
+# --- the second Antigravity account (`agy2`, JR 2026-11-20) -------------------------------------
+
+
+def agy2_stub(tmp_path: Path, body: str = ENV_STUB) -> Path:
+    binary = tmp_path / "agy2"
+    binary.write_text(body, encoding="utf-8")
+    binary.chmod(0o755)
+    return binary
+
+
+def test_an_account_2_run_writes_the_account_2_ledger_and_its_class(
+    checkout: Path, tmp_path: Path
+) -> None:
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("Turn.\n")
+    binary = agy2_stub(tmp_path)
+    env = _env(tmp_path, env_stub(tmp_path), MU_AGY2_BIN=str(binary),
+               MU_ANTIGRAVITY_LEDGER=str(tmp_path / "usage1.jsonl"),
+               MU_ANTIGRAVITY2_LEDGER=str(tmp_path / "usage2.jsonl"))
+
+    result = _run(checkout, env, "--label", "hydrogen2-batch", "--account", "agy2", str(prompt))
+
+    assert result.returncode == 0, result.stderr
+    assert _child_env(tmp_path)["MU_AGENT_CLASS"] == "hydrogen2"
+    assert "on agy2" in result.stderr
+    record = json.loads((tmp_path / "usage2.jsonl").read_text().splitlines()[0])
+    assert record["total_tokens"] == 4
+    assert not (tmp_path / "usage1.jsonl").exists()      # the two budgets never mix
+
+
+def test_an_account_2_model_id_selects_agy2_and_argon2(checkout: Path, tmp_path: Path) -> None:
+    """Without --account, the model id's `2` suffix picks the account, its binary and its class."""
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("Turn.\n")
+    binary = agy2_stub(tmp_path)
+    env = _env(tmp_path, env_stub(tmp_path), MU_AGY2_BIN=str(binary),
+               MU_ANTIGRAVITY2_LEDGER=str(tmp_path / "usage2.jsonl"))
+
+    result = _run(checkout, env, "--label", "argon2-batch", "--model", "gemini-4-argon2-medium",
+                  str(prompt))
+
+    assert result.returncode == 0, result.stderr
+    child = _child_env(tmp_path)
+    assert child["MU_AGENT_CLASS"] == "argon2"
+    assert child["MU_AGENT_MODEL"] == "gemini-4-argon2-medium"
+    record = json.loads((tmp_path / "usage2.jsonl").read_text().splitlines()[0])
+    assert record["model"] == "gemini-4-argon2-medium"
+
+
+def test_an_account_1_run_keeps_its_own_class_and_ledger(checkout: Path, tmp_path: Path) -> None:
+    """A run with no account flag and no `2` model id is byte-for-byte the first account's path."""
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("Turn.\n")
+    env = _env(tmp_path, env_stub(tmp_path),
+               MU_ANTIGRAVITY2_LEDGER=str(tmp_path / "usage2.jsonl"))
+
+    result = _run(checkout, env, "--label", "audit-x", str(prompt))
+
+    assert result.returncode == 0, result.stderr
+    assert _child_env(tmp_path)["MU_AGENT_CLASS"] == "hydrogen"
+    assert (tmp_path / "usage.jsonl").exists()
+    assert not (tmp_path / "usage2.jsonl").exists()
+
+
+def test_the_antigravity_spelling_of_the_account_is_accepted(checkout: Path, tmp_path: Path) -> None:
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("Turn.\n")
+    binary = agy2_stub(tmp_path)
+    env = _env(tmp_path, env_stub(tmp_path), MU_AGY2_BIN=str(binary),
+               MU_ANTIGRAVITY2_LEDGER=str(tmp_path / "usage2.jsonl"))
+
+    result = _run(checkout, env, "--label", "hydrogen2-batch", "--account", "antigravity2", str(prompt))
+
+    assert result.returncode == 0, result.stderr
+    assert _child_env(tmp_path)["MU_AGENT_CLASS"] == "hydrogen2"
+
+
+def test_an_absent_agy2_is_a_stated_line_not_a_traceback(
+    checkout: Path, stub: Path, tmp_path: Path
+) -> None:
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("Turn.\n")
+    env = _env(tmp_path, stub, MU_AGY2_BIN=str(tmp_path / "nowhere" / "agy2"))
+
+    result = _run(checkout, env, "--account", "agy2", str(prompt))
+
+    assert result.returncode == 2
+    assert "agy2 is not installed" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert not (tmp_path / "agy.log").exists()           # the CLI was never run
+
+
+def test_an_unknown_account_is_refused(checkout: Path, stub: Path, tmp_path: Path) -> None:
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("Turn.\n")
+
+    result = _run(checkout, _env(tmp_path, stub), "--account", "gemini", str(prompt))
+
+    assert result.returncode == 2
+    assert "--account must be agy or agy2" in result.stderr
+
+
 # --- one writer per conversation (M-0957 F3) ----------------------------------------------------
 
 SLOW_STUB = """#!/usr/bin/env bash
