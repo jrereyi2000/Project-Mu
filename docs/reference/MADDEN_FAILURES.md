@@ -240,7 +240,11 @@ update can land at any online sign-in, and the check below is the only defence.
 1. **Game version marker.** Compare `Madden27.exe`'s mtime and the latest `game_installed_version`
    in `EADesktop.log` (`game.sess.exit` / `title_close`) with the last good pair: **2026-11-18
    19:36:02 / `v-1.0.141.28472`, game build 3487906** (`MmcHarness.exe info` → `game_build`).
-   If either changed, the pack is unproven. Stop and run step 2 before the run.
+   If either changed, the pack is unproven. Stop and run step 2 before the run. **The mtime is only a
+   hint:** on 2026-11-19 it moved to 22:31:00 while the build did not change at all (EA's anti-cheat
+   launcher touches the exe as it starts — `game_installed_version` stayed `v-1.0.141.28472` and
+   `MmcHarness.exe info` still read `file system head=3487906`, `franchise-mod-2.2`), so read the
+   harness's `head=` as the build and treat a bare mtime move as a touch, not an update.
 2. **Re-apply and read MMC.** `launch --pack "<pack>"`. Then a new `crashlog.txt` in the MMC
    manager folder names a refused mod; a crash-dump burst under
    `Documents\Madden NFL 27\CrashDumps` with no window means a content crash; a run that reaches
@@ -264,6 +268,36 @@ never had.** Its enabled set (40) now equals `Mu Test`'s, so `mod_builder instal
 fix it: it is stamped game build **3464873**, still carries the old `Gamemode_Common`/`uipreload_blackbox`
 collector ids, and Frosty refuses it alone on 3487906 (`data/pilot_runs/2026-11-19_050755_mod_update_fix_FM21`).
 It sits in the Mods folder, off in `Mu Test`. The download's `SabosFranchiseModPatch.exe` has not been run.
+**Franchise Mod 2.2 fixes exactly that, and it works: measured 2026-11-19 22:31–22:42 by `franchise-mod-2.2`
+(DeepSeek), and the "no simming" hold is LIFTED on that evidence.** `FranchiseMod2.2.fbmod`
+(8,446,667 bytes, sha256 `67c426f4…8bcb98`, JR's 2026-11-19 14:17 download) is stamped **game build 3487906** —
+the installed build (`MmcHarness.exe info` → `file system head=3487906`) — and carries the **new**
+`Gamemode_Common` (`a6a740e5…` where 2.1 had `0d4a66c4…`) and `uipreload_blackbox` (`c20aadae…` where 2.1 had
+`bd671990…`) collector ids. In `Mu Test` it replaced 2.1 (which is **removed** from the pack, its `.fbmod` left
+in the Mods folder) and is **on**: `Mu Test` is now `Mu Base`'s 40 enabled mods **+ 2.2** = 41, and its only
+other difference is the two `Mu_Buf12*` entries that were already there and off, so `mod_builder install`'s
+"Mu Test = Mu Base + one mod" still holds. Backups: `manager_config.backup-20261119-145831-before-franchise-mod-2-2.json`
+(the 14:58 swap, made by `franchise-mod-verify` before its process died) and
+`manager_config.backup-20261119-220016-fm22.json` (this session).
+- **It applies with no Frosty refusal.** `launch --pack "Mu Test"` → `status: ok`, `screen: FRANCHISE_LANDING`,
+  `applied: {"pack": "Mu Test", "selected": "Mu Test", "entries": 71, "enabled": 41, "files_complete": true}`
+  (`data/pilot_runs/2026-11-19_223235_launch`, 1.48 min; a second launch, `…_223446_launch`, reported `ok` on
+  `MAIN_MENU_RAIL` and the same applied block). No new `crashlog.txt` in the manager folder (the file there is
+  2026-11-19 05:08, from the earlier 1.3 attempt) and no crash-dump burst.
+- **The league survives a sim.** On the `CAREER-TUNE-FM22` clone (cloned from the tuning baseline at 15:05, no
+  `CAREER-MU*` save touched): `advance --save CAREER-TUNE-FM22 --auto` moved **week 3 → 4**
+  (`2026-11-19_223650_advance`, 2.01 min, autosave copied, quit to the list), then
+  `sim-season --save CAREER-TUNE-FM22 --to "week 7" --auto` simmed **weeks 4 → 7** in 1.9 min
+  (`2026-11-19_223905_sim-season`, `weeks_simmed: 3`, `written: {save: true, autosave: true}`), and
+  `boot-game --save CAREER-TUNE-FM22 --to pregame --no-launch` **reopened the save**: `status: ok`, the hub week
+  check read **7** against the save's own week 7, and it stopped on `GAME_PREGAME_READY` with
+  `football_key: none` (`2026-11-19_224125_boot-game`). The save reads clean (`pc_save_reader`):
+  **93 regular-season games played, all 32 teams on 5 or 6 games, 93 wins = 93 losses**, scores 0–52
+  (mean 23.0), 3,238 players, 32 depth charts, 127 coaches, 389 prospects, `2026 RegularSeason` week index 6.
+  The sha guard recorded each write (`f57ac794… → e26c1c34… → 1dc03dbf…`), no `--allow-changed-save` used.
+- **What this does NOT prove:** a full season, an offseason stage, a *played* game (no `watch-game`/kickoff was
+  run), any comparison of 2.2's supersim tables against the real NFL bands (that is `/tune supersim`'s job, and
+  it now has a pack that sims), and `SabosFranchiseModPatch.exe`, which still has never been run.
 **The 40-mod pack is not crash-free:** six launches gave five passes (BB, BB2, PROOF4, RECHECK1, RECHECK2) and one
 crash at 59 s off the unchanged tree (`2026-11-19_051013_mod_update_fix_RECHECK`, a minidump plus two CrashDumps).
 Treat one crash as noise and relaunch; two in a row means investigate.
@@ -386,7 +420,25 @@ dismissing a permission-dialog symptom in either run, and nothing was answered o
   `navigate._CLEAR_LOADED_SCREENS` and `step_advance.MENU_LANDINGS` all include; on this vanilla pack the main menu
   reads as the rail (ULTIMATE TEAM highlighted, `PROFILE UNAVAILABLE`), so a launch that succeeded reported failure.
   **FIXED** (`builder-87`, M-2246/M-2247): `MAIN_MENU_RAIL` is in `MENU_SCREENS`, with a launch test that lands on it.
-- **Then unmeasured, now measured:** the pre-launch **clear's kill path** still has no live cycle with a stale helper
-  (cycle 1 had a live app and no helper, cycle 2b had nothing at all), so the *code* path is pinned by tests but its
-  live kill remains for the next PC run; and the loop the `ea-client` refusal blocked is answered — the row now
-  reports an absent app as expected and MMC's hand-off restarts it (D38; cycle 2b).
+- **Then unmeasured, now measured — the loop, 2026-11-19 22:32–22:35 (`franchise-mod-2.2`).** After the launch at
+  22:32:35 the splash watch killed the helper and **`EADesktop.exe` 67432** on the poll that first saw the game
+  (`data/pilot_runs/2026-11-19_223235_launch`, `dismissed_at` == `game_seen_at` == 22:33:10, `errors: []`). The
+  game was then closed gracefully with the app left dead and **nothing reopened by hand**, and the next
+  `launch --pack "Mu Test"` — a plain run, **no `--no-preflight`** — reported the `ea-client` row as
+  **`warn`: *EA Desktop is not running: a dismissed app is expected (D38), and the hand-off restarts it;
+  recorded, not refused***, applied the pack (`files_complete: true`), the hand-off started a **new**
+  `EADesktop.exe` **67868**, and the launch reached a menu in 1.38 min (`data/pilot_runs/2026-11-19_223446_launch`,
+  `status: ok`, `MAIN_MENU_RAIL`). **So the loop the `ea-client` refusal used to block is proven live**: no manual
+  reopen, no `--no-preflight`, and MMC does restart the app.
+- **The pre-launch clear's kill path is still unmeasured, and it is now clear why** (same session, five attempts
+  between 22:04 and 22:31). A real `EALaunchHelper.exe` cannot be left alive with no game by anything this box
+  can do: it lives exactly as long as the launch it belongs to — its own log is
+  `Shared RTP splash is waiting for launch lifecycle events; watchdog interval [60] seconds` followed by
+  `AntiCheatProgressMonitor: pid=… exited - stopping`, and it exits within ~10 s of the game dying
+  (measured: kill the pilot mid-hand-off → the game starts anyway; kill the game, graceful or hard, at 1 s or at
+  60 s → the helper exits; kill `EADesktop.exe` mid-hand-off → EA restarts it and the game starts; kill the
+  game's starter `EAAntiCheat.GameServiceLauncher.exe` → the helper stops at once). The one state M-2230 measured
+  for 75 minutes — a helper waiting behind EA's **unanswered permissions dialog** — is EA's own stall and cannot be
+  created from outside. So the clear's `killed` path stays pinned by its unit tests only, and the branch that can
+  really fire on this build is the **dialog** one, which is why audit-10's N1 (bound the dialog's age and prove it
+  belongs to the live helper) mattered (§7 above, `69673de2`).
