@@ -492,16 +492,18 @@ def _sha_guard_flag(parser):
 def _splash_flag(parser):
     """`--keep-splash` on the two jobs that start the game (JR 2026-11-19).
 
-    The launch path kills the EA splash holders (`EALaunchHelper.exe`, `EALauncher.exe`) as soon as
-    `Madden27.exe` exists, because with EA Desktop in offline mode the helper's shared-RTP splash
-    never receives the launch-complete event and sits over the game for the whole session
-    (`MADDEN_FAILURES.md`). `--keep-splash` is the escape hatch: the receipt still records what was
-    there, and nothing is killed, for a run that wants the splash left as evidence.
+    The launch path kills the EA splash holders (`EALaunchHelper.exe`, `EALauncher.exe` and
+    `EADesktop.exe`) as soon as `Madden27.exe` exists, and clears a stale one before the start,
+    because the helper's shared-RTP splash otherwise sits over the game for the whole session
+    (`MADDEN_FAILURES.md`; the measured cause of the queue was an unanswered permissions dialog, not
+    offline mode — which is supported, D38). `--keep-splash` is the escape hatch: the receipt still
+    records what was there, and nothing is killed, for a run that wants the splash left as evidence.
     """
     parser.add_argument("--keep-splash", action="store_true",
                         help="leave the EA splash holders running once Madden is up, instead of killing "
-                             "EALaunchHelper.exe/EALauncher.exe; the result still records what was there "
-                             "(the splash stays over the game, so drive nothing until it is gone)")
+                             "EALaunchHelper.exe/EALauncher.exe/EADesktop.exe; the result still records "
+                             "what was there (the splash stays over the game, so drive nothing until it "
+                             "is gone)")
 
 
 def _preflight_flags(parser, load_stall=False):

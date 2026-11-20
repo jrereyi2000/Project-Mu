@@ -109,7 +109,11 @@ HUBS = ("HUB_WEEKLY", "HUB_GAMEDAY", "HUB_OTHER", "HUB_OPTIONS", "HUB_ROSTER", "
 # What a launch may land on. The main menu's Franchise panel reads as FRANCHISE_LANDING, and a
 # one-mode menu (Mu Franchise Only) has no other panel, so it reads as FRANCHISE_LANDING too
 # (live 2026-11-11 on Mu Test: Back on it opens EXIT MADDEN). FRANCHISE_LIST is a warm start.
-MENU_SCREENS = ("MAIN_MENU", "FRANCHISE_LANDING", "FRANCHISE_LIST", *HUBS)
+# MAIN_MENU_RAIL is the vanilla pack's main menu (the horizontal rail with ULTIMATE TEAM
+# highlighted): two healthy launches on 2026-11-19 reported `stopped` because it was missing here
+# although `MAIN_MENU_SCREENS`, `navigate._CLEAR_LOADED_SCREENS` and `step_advance.MENU_LANDINGS`
+# all include it (M-2246, M-2247).
+MENU_SCREENS = ("MAIN_MENU", "MAIN_MENU_RAIL", "FRANCHISE_LANDING", "FRANCHISE_LIST", *HUBS)
 # The catalogued screens a cold boot shows before the menu, in order: the MMC warning, the
 # EA/MADDEN splash and the title. One Space takes each (the warning's OK is its default).
 BOOT_SCREENS = ("BOOT_SPLASH", "TITLE_SCREEN")
@@ -1686,38 +1690,151 @@ def _load_stall_stop(pilot, stalled, sample):
 
 
 def splash_watch_names():
-    """The image names one splash read asks about: the game, the splash holders, the ones left."""
-    return (SPLASH_GAME, *SPLASH_HOLDERS, *SPLASH_LEFT)
+    """The image names one splash read asks about: the game, the splash holders, the ones left, and
+    the Mod Manager (a running manager means another launch is in flight, so the clear skips)."""
+    return (SPLASH_GAME, MANAGER_EXE, *SPLASH_HOLDERS, *SPLASH_LEFT)
 
 
-def splash_processes(names=None):
-    """``{name: bool}`` for one splash read, or None when this machine cannot answer.
+def splash_read(names=None, caller=None):
+    """``{name: {"alive", "pids", "age_s"}}`` for one splash read, or None when unreadable.
 
-    One `tasklist` call for the whole set (`process_running`), the same read-only probe the
-    preflight uses; under pytest — and on a machine with no `tasklist.exe` — it answers None, and
-    the watch then records that it could not tell rather than acting on a guess."""
-    return process_running(names or splash_watch_names())
+    The read goes through the run's own driver when one is given (`caller`, normally the pilot's
+    `driver.call`), so a `--dry-run`'s scripted driver answers it and no real `tasklist` is run
+    (audit-10 F1). The driver's `processes` verb is the one read (win_agent: `tasklist` for the
+    PIDs plus each process's start time), so the same call that proves a helper is alive also
+    proves how old it is — the age is what tells a queued launch from one already in flight.
+
+    Without a caller — or on a driver that does not know the verb — it falls back to the read-only
+    `tasklist` probe (`process_running`); under pytest, and on a machine with no `tasklist.exe`,
+    that answers None, and the splash code then records that it could not tell rather than acting
+    on a guess."""
+    names = list(names or splash_watch_names())
+    if caller is not None:
+        try:
+            out = caller(["processes", "--names", ",".join(names)])
+        except Exception:                    # noqa: BLE001 - unreadable is not a refusal
+            return None
+        table = out.get("processes") if isinstance(out, dict) and out.get("ok") else None
+        if not isinstance(table, dict):
+            return None
+        read = {}
+        for name in names:
+            info = table.get(name) if isinstance(table.get(name), dict) else {}
+            pids = info.get("pids") if isinstance(info.get("pids"), list) else []
+            read[name] = {"alive": bool(info.get("alive")),
+                          "pids": [int(pid) for pid in pids],
+                          "age_s": info.get("age_s") if isinstance(info.get("age_s"), (int, float))
+                          else None}
+        return read
+    table = process_running(names)
+    if table is None:
+        return None
+    return {name: {"alive": bool(alive), "pids": [], "age_s": None}
+            for name, alive in table.items()}
 
 
-def kill_splash_holder(name):
+def splash_processes(names=None, caller=None):
+    """``{name: bool}`` for one splash read, or None when this machine cannot answer."""
+    table = splash_read(names, caller=caller)
+    return None if table is None else {name: bool(info.get("alive")) for name, info in table.items()}
+
+
+def _splash_pids(result):
+    """``(killed, stale)`` PIDs out of a kill result: ``{"killed", "stale"}`` or a bare list.
+
+    A list is what an injected kill (a test, or an older caller) returns; the driver returns the
+    pair, where `stale` holds PIDs that had already exited between its own process read and
+    `taskkill` (EA's short-lived `compatibility32\\EADesktop.exe` child shares the image name).
+    Those are recorded, not raised: a process that is already gone was ended as asked."""
+    def _pids(value):
+        return [int(pid) for pid in value] if isinstance(value, list) else []
+
+    if isinstance(result, list):
+        return _pids(result), []
+    if not isinstance(result, dict):
+        return [], []
+    return _pids(result.get("killed")), _pids(result.get("stale"))
+
+
+def kill_splash_holder(name, caller=None):
     """End every reachable instance of one splash holder through the driver's own `kill` verb.
 
-    Returns the PIDs the driver ended (`[]` when none was running). Whatever it raises is the
-    caller's to record: the driver refuses a process it may not end — an elevated helper — with
-    its own message, and a launch that is already up must not fail over the splash."""
-    result = win.call(["kill", "--name", name])
-    killed = result.get("killed") if isinstance(result, dict) else None
-    return [int(pid) for pid in killed] if isinstance(killed, list) else []
+    Returns ``{"killed": [...], "stale": [...]}`` through the run's driver (`caller`) or `win.call`
+    when none is given, so a dry run's scripted driver is the one that answers (audit-10 F1).
+    Whatever it raises is the caller's to record: the driver refuses a process it may not end — an
+    elevated helper — with its own message, and a launch that is already up must not fail over the
+    splash. A kill that ended some PIDs and then met one that had already exited is **not** that:
+    the PIDs that died ride on the error and the receipt keeps them (audit-10 F7)."""
+    result = (caller or win.call)(["kill", "--name", name])
+    killed, stale = _splash_pids(result)
+    return {"killed": killed, "stale": stale}
 
 
 def _splash_error(error):
-    """One failed kill in the receipt's own words, with a refused (denied) kill named as such."""
+    """One failed kill in the receipt's own words, with a refused (denied) kill named as such.
+
+    A partly successful kill carries the PIDs it already ended (and any stale ones) on the driver's
+    own result; they are copied onto the entry so the receipt never loses a process that died
+    (audit-10 F7)."""
     text = str(error) or type(error).__name__
     denied = any(marker in text.casefold() for marker in SPLASH_DENIED_MARKERS)
-    return {"error": text, "error_type": type(error).__name__, "access_denied": denied}
+    out = {"error": text, "error_type": type(error).__name__, "access_denied": denied}
+    carried = getattr(error, "result", None)
+    if not isinstance(carried, dict):
+        carried = getattr(error, "extra", None)
+    if isinstance(carried, dict):
+        for key in ("killed", "stale"):
+            value = carried.get(key)
+            if isinstance(value, list) and value:
+                out[key] = [int(pid) for pid in value]
+    return out
 
 
-def clear_splash_before_start(keep_splash=False):
+PERMISSIONS_DIALOG_RE = re.compile(r"dialogId=\[(\d+)\].*requires permissions", re.I)
+PERMISSIONS_ANSWER_RE = re.compile(r"dialogId=\[(\d+)\].*buttonIndex=\[(\d+)\]", re.I)
+PERMISSIONS_SCAN_LINES = 2000      # how much of EA's newest log the dialog check reads
+
+
+def ea_permissions_dialog(directory=None):
+    """EA's last `This game requires permissions` dialog and whether it was answered.
+
+    M-2230's measured cause of a launch that never completed: `EADesktop` raised the dialog, the
+    helper held the launch behind it, and the dialog was never answered. The client's own log names
+    it and its answer, so this reports ``{"dialog_id", "unanswered", "file"}`` or None when there is
+    no such line. Read-only, and a missing or unreadable log is no answer at all."""
+    root = Path(directory) if directory is not None else ea_log_dir()
+    if root is None or not root.is_dir():
+        return None
+    present = []
+    for name in EA_LOG_FILES:
+        path = root / name
+        try:
+            if path.is_file():
+                present.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    if not present:
+        return None
+    _, path = max(present, key=lambda item: item[0])
+    try:
+        lines = path.read_text(errors="replace").splitlines()[-PERMISSIONS_SCAN_LINES:]
+    except OSError:
+        return None
+    last, answered = None, False
+    for line in lines:
+        shown = PERMISSIONS_DIALOG_RE.search(line)
+        if shown:
+            last, answered = shown.group(1), False
+            continue
+        reply = PERMISSIONS_ANSWER_RE.search(line)
+        if reply and last is not None and reply.group(1) == last:
+            answered = True
+    if last is None:
+        return None
+    return {"dialog_id": last, "unanswered": not answered, "file": str(path)}
+
+
+def clear_splash_before_start(keep_splash=False, caller=None, dry_run=False):
     """Clear a queued or stuck EA launch **before** the start, and say what was there (JR 2026-11-19).
 
     A helper left by an earlier launch waits its own 60 s watchdog for a launch-complete event that
@@ -1725,39 +1842,92 @@ def clear_splash_before_start(keep_splash=False):
     the game never appears. On 2026-11-19 the same queue came from an unanswered EA `This game
     requires permissions` dialog inside `EADesktop` itself, and the fix that worked was to kill
     **every** EA process and relaunch (`MADDEN_FAILURES.md` §7, M-2230). So this does the same, but
-    only when there is something to clear: a helper alive with no `Madden27.exe` is that state, and
-    then `SPLASH_HOLDERS` — the two helpers **and `EADesktop.exe`** — are killed, with the receipt
-    saying what was found and ended.
+    only when there is something to clear, and only when it really is a queued launch:
+
+    * a **launch already in flight** looks identical (the helper is up, `Madden27.exe` has not
+      spawned yet, about 26 s on M-2230's receipts), so the clear asks the helper's **age**: under
+      its own `EA_HELPER_WATCHDOG_S` (60 s) it is working and is left alone — unless EA's log holds
+      an **unanswered permissions dialog**, M-2230's other measured queued state;
+    * `MMCModManager.exe` running is another launch in flight and is left alone too (the manager-open
+      refusal already stops this run before the clear);
+    * a machine that can read neither the age nor the dialog does not guess: it records that and
+      clears nothing.
 
     With no stale helper there is nothing queued, and the app is **left alone**: it is what receives
     MMC's launch. A game that is already running is left entirely alone too — its helper belongs to
-    that launch — and `--keep-splash` suppresses the clear while still recording what was there. It
-    runs before the preflight, so a helper this run could not clear is still the `ea-helper` refusal.
-    `result["splash"]["prelaunch"]` carries the block; the launch never fails because of it."""
+    that launch — and `--keep-splash` suppresses the clear while still recording what was there.
+    `dry_run` (`--dry-run`) reads and kills nothing at all (audit-10 F1), and the read and the kills
+    go through `caller`, the run's own driver, so the scripted driver answers a dry run.
+
+    **It runs after the refusal checks** (audit-10 F3): `launch`/`boot-game` call it from
+    `_start_madden`, after the preflight, boot-game's save and sha guards and the manager-open check,
+    so a run that refuses anyway kills nothing. A helper this run could not end (an elevated one) is
+    named on `uncleared` and `_start_madden` refuses before the start, which is the one case where
+    the operator must act. `result["splash"]["prelaunch"]` carries the block."""
     receipt = {"at": datetime.datetime.now().isoformat(timespec="seconds"),
                "kept": bool(keep_splash), "skipped": None, "found": [], "killed": [], "errors": [],
-               "readable": None}
-    table = splash_processes()
+               "stale": [], "readable": None, "queued": None, "helper_age_s": None, "dialog": None,
+               "uncleared": []}
+    if dry_run:
+        receipt["skipped"] = "dry run"
+        return receipt
+    table = splash_read(caller=caller)
     receipt["readable"] = table is not None
     if table is None:
         return receipt                      # a machine that cannot answer is not a guess
-    if table.get(SPLASH_GAME):
+    alive = {name: info.get("alive") for name, info in table.items()}
+
+    def up(name):
+        return bool(alive.get(name))
+
+    if up(SPLASH_GAME):
         receipt["skipped"] = f"{SPLASH_GAME} is already running: its helper belongs to that launch"
         return receipt
-    receipt["found"] = [name for name in (*SPLASH_HOLDERS, *SPLASH_LEFT) if table.get(name)]
+    receipt["found"] = [name for name in (*SPLASH_HOLDERS, *SPLASH_LEFT) if up(name)]
     if keep_splash:
         return receipt
-    if not any(table.get(name) for name in SPLASH_CLEAR_BEFORE):
+    if up(MANAGER_EXE):
+        receipt["skipped"] = (f"{MANAGER_EXE} is running: a launch is already in flight, so "
+                              f"nothing is cleared")
+        return receipt
+    helpers = [name for name in SPLASH_CLEAR_BEFORE if up(name)]
+    if not helpers:
         receipt["skipped"] = (f"no stale splash holder: EADesktop.exe is left to receive MMC's "
                               f"launch")
         return receipt
+    ages = [table[name].get("age_s") for name in helpers if table[name].get("age_s") is not None]
+    age = max(ages) if ages else None
+    dialog = ea_permissions_dialog()
+    receipt["helper_age_s"] = age
+    receipt["dialog"] = dialog
+    queued_dialog = bool(dialog and dialog.get("unanswered"))
+    if age is not None and age < EA_HELPER_WATCHDOG_S and not queued_dialog:
+        receipt["skipped"] = (f"a launch helper {age:.0f}s old is a launch in flight (its watchdog "
+                              f"is {EA_HELPER_WATCHDOG_S}s): nothing is cleared")
+        return receipt
+    if age is None and not queued_dialog:
+        receipt["skipped"] = ("the helper's age could not be read and EA's log holds no unanswered "
+                              "permissions dialog: not clearing a launch that may be in flight")
+        return receipt
+    receipt["queued"] = True
     for name in SPLASH_HOLDERS:
-        if not table.get(name):
+        if not up(name):
             continue
         try:
-            receipt["killed"].append({"name": name, "pids": kill_splash_holder(name)})
+            killed, stale = _splash_pids(kill_splash_holder(name, caller=caller))
         except Exception as error:           # noqa: BLE001 - a stale helper never fails a start
-            receipt["errors"].append({"name": name, **_splash_error(error)})
+            entry = {"name": name, **_splash_error(error)}
+            receipt["errors"].append(entry)
+            if name in SPLASH_CLEAR_BEFORE:
+                receipt["uncleared"].append(name)
+            continue
+        if killed:
+            entry = {"name": name, "pids": killed}
+            if stale:
+                entry["stale"] = stale
+            receipt["killed"].append(entry)
+        if stale and not killed:
+            receipt["stale"].append({"name": name, "pids": stale})
     return receipt
 
 
@@ -1783,18 +1953,27 @@ class _SplashWatch:
     any refusal with `access_denied` set, and the timestamps.
 
     `keep=True` (`--keep-splash`) suppresses the kill entirely, for a run that wants the splash left
-    in place as evidence; the receipt still records what was there."""
+    in place as evidence; the receipt still records what was there.
 
-    def __init__(self, keep=False, processes=None, kill=None):
+    **Every read and kill goes through the run's driver** (audit-10 F1): `caller` is the pilot's
+    `driver.call`, so a `--dry-run`'s scripted driver answers both and nothing real is read or
+    ended. `dry_run` is belt and braces: it short-circuits the whole poll and records
+    `skipped: "dry run"`. A kill that ends some PIDs and then meets one that had already exited
+    records both (audit-10 F7), and `killed` holds only names that were alive and returned at
+    least one PID (audit-c1's LOW): a name that was never there is not a kill."""
+
+    def __init__(self, keep=False, processes=None, kill=None, caller=None, dry_run=False):
         self.keep = bool(keep)
-        self._processes = processes or splash_processes
-        self._kill = kill or kill_splash_holder
+        self.dry_run = bool(dry_run)
+        self._processes = processes or (lambda: splash_processes(caller=caller))
+        self._kill = kill or (lambda name: kill_splash_holder(name, caller=caller))
         self._done = False
         self.receipt = {
             "prelaunch": None,                 # filled by `clear_splash_before_start` at the start
             "dismissed": False, "kept": self.keep, "game": SPLASH_GAME,
             "game_seen_at": None, "dismissed_at": None, "found": [], "killed": [],
-            "left": dict(SPLASH_LEFT), "errors": [], "readable": None,
+            "left": dict(SPLASH_LEFT), "errors": [], "readable": None, "skipped": None,
+            "stale": [],
         }
 
     def poll(self, game_window=False):
@@ -1802,11 +1981,18 @@ class _SplashWatch:
 
         `game_window` is the window wait's own evidence that `Madden27.exe` owns a window on screen:
         it stands in for a process table that cannot be read. Nothing happens before the game is
-        seen, and nothing happens twice."""
+        seen, and nothing happens twice. A dry run neither reads nor kills."""
         if self._done:
             return
-        table = self._processes()
+        if self.dry_run:
+            self.receipt["skipped"] = "dry run"
+            return
+        try:
+            table = self._processes()
+        except Exception:                    # noqa: BLE001 - a failed read never ends a launch (F6)
+            table = None
         self.receipt["readable"] = table is not None
+        readable = table is not None
         table = table or {}
         alive = [name for name in (*SPLASH_HOLDERS, *SPLASH_LEFT) if table.get(name)]
         if not (table.get(SPLASH_GAME) or game_window):
@@ -1819,11 +2005,22 @@ class _SplashWatch:
             return                                   # `--keep-splash`: evidence first, no kill
         self.receipt["dismissed"] = True
         self.receipt["dismissed_at"] = now
-        for name in SPLASH_HOLDERS:
+        # A readable table says which holders are actually there; an unreadable one can only be
+        # answered by the window, so all three are asked and the driver reports what existed.
+        targets = [name for name in SPLASH_HOLDERS if not readable or table.get(name)]
+        for name in targets:
             try:
-                self.receipt["killed"].append({"name": name, "pids": self._kill(name)})
+                killed, stale = _splash_pids(self._kill(name))
             except Exception as error:               # noqa: BLE001 - the splash never fails a launch
                 self.receipt["errors"].append({"name": name, **_splash_error(error)})
+                continue
+            if killed:
+                entry = {"name": name, "pids": killed}
+                if stale:
+                    entry["stale"] = stale
+                self.receipt["killed"].append(entry)
+            if stale and not killed:
+                self.receipt["stale"].append({"name": name, "pids": stale})
 
 
 def _wait_window(pilot, timeout, poll=3.0, deadline=None, manager_running=None,
@@ -2586,9 +2783,11 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
     * `game` — a drive job (`sim-season`, `advance`) needs `Madden27.exe` running; a launch job
       does not, and records whether it found one (it then only waits for its menu).
     * `ea-client` — `EADesktop.exe` present, with a main window, and not stuck in the
-      `criticalOffline` state its own log reports. A missing client is a refusal (nothing can hand
-      the launch over). A client with **no window and `criticalOffline: true`** is M-1783's stuck
-      client and is a refusal too. Either reading alone is not: on 2026-11-16 a client without a
+      `criticalOffline` state its own log reports. **A missing client is not a refusal** (D38, JR
+      2026-11-19): the splash dismissal kills the app, so an absent `EADesktop` is expected, and
+      MMC's own hand-off restarts it (measured 21:02:01, `M-2246`) — the row records `warn` and the
+      launch proceeds. A client with **no window and `criticalOffline: true`** is M-1783's stuck
+      client and is still a refusal. Either reading alone is not: on 2026-11-16 a client without a
       window launched fine, and the helper's `criticalOffline` was true on a launch that worked,
       so only the pair refuses and the rest is recorded (§5.4 keeps its "no pre-run probe" rule).
     * `ea-session` — the client is **signed in**: the last `DesktopFSM[...]: state changed: X -> Y`
@@ -2600,16 +2799,19 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
       "Sign in to your EA Account" — so a positive failure refuses with the fix, *open EA Desktop
       and sign in again (password/2FA)*. A missing, stale or state-free log is `unknown`: recorded,
       never refused.
-    * `ea-offline-mode` — the client is not in **offline mode** (JR, 2026-11-18, M-1917):
-      `ea_offline_mode` reads EA's own `"offline": true|false` field from the client log, else only
-      an `offlineMode`/`isOffline` key in its config (read even when the `Logs` folder is absent;
-      a generic `offline` key is not this setting, audit-codex P3), and a positive reading refuses
-      with "turn EA Desktop's offline mode off", because offline mode leaves the helper's splash
-      over Madden for the whole run. A negative reading is `ok`; no readable evidence is
-      `unknown` — recorded, never refused.
-    * `ea-helper` — no leftover `EALaunchHelper.exe` with no Madden running: a helper left past its
-      own 60 s watchdog belongs to a launch that never completed, so it is named and refused with
-      the pilot's own `kill` (`kill --name EALaunchHelper.exe`) instead of letting launches pile up.
+    * `ea-offline-mode` — the client's **offline mode** (JR, 2026-11-18, M-1917): `ea_offline_mode`
+      reads EA's own `"offline": true|false` field from the client log, else only an
+      `offlineMode`/`isOffline` key in its config (read even when the `Logs` folder is absent;
+      a generic `offline` key is not this setting, audit-codex P3). **It no longer refuses** (D38,
+      JR 2026-11-19): offline mode is a supported environment, and the splash it used to leave over
+      Madden is dismissed once `Madden27.exe` exists — the row reports the state as `warn` and the
+      launch proceeds. A negative reading is `ok`; no readable evidence is `unknown` — recorded,
+      never refused.
+    * `ea-helper` — a leftover `EALaunchHelper.exe` with no Madden running: a helper left past its
+      own 60 s watchdog belongs to a launch that never completed. It is **reported**, not refused
+      (D38; audit-10 F3): the launch's pre-launch clear ends it after every other refusal has
+      passed, and a helper the clear cannot end (an elevated one) is refused there, before the
+      start, which is the one case the operator must act on.
     * `mod-manager` — no `MMCModManager.exe` left open: `start` only focuses it, so the pack is
       never applied.
     * `pack` — the requested pack is in the manager's `manager_config.json`, with the `ModData`
@@ -2667,11 +2869,13 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
             detail = {"process": state.get("process"), "window": state.get("window"),
                       "critical_offline": state.get("critical_offline"), "log": state.get("log")}
             if state.get("process") is False:
-                answer("ea-client", "refused", **detail)
-                return refuse(
-                    f"EA Desktop ({EA_PROCESS}) is not running: the Mod Manager hands the launch to "
-                    f"it, so no Madden window can appear — start EA Desktop, sign in, then launch")
-            if state.get("process") is None or state.get("window") is None:
+                # D38: the splash dismissal kills the app, so an absent EADesktop is expected and
+                # MMC's hand-off restarts it (measured 2026-11-19 21:02:01, M-2246). Recorded, not
+                # refused; the window wait's own diagnosis names a hand-off that still fails.
+                answer("ea-client", "warn", **detail,
+                       note="EA Desktop is not running: a dismissed app is expected (D38), and the "
+                            "hand-off restarts it; recorded, not refused")
+            elif state.get("process") is None or state.get("window") is None:
                 answer("ea-client", "unknown", **detail)
             elif state.get("window") == "" and state.get("critical_offline") is True:
                 answer("ea-client", "refused", **detail)
@@ -2704,27 +2908,25 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
             else:
                 answer("ea-session", "ok", **detail)
 
-            # Offline mode is the state that leaves EA's own splash over the game for the whole run
-            # (JR, 2026-11-18, M-1917), so it is refused in seconds — and no readable evidence is
-            # a pass, never a false refusal.
+            # Offline mode is a supported environment (D38, JR 2026-11-19): the splash it used to
+            # leave over Madden is dismissed once `Madden27.exe` exists, so the row reports the
+            # state and the launch proceeds. No readable evidence is a pass, never a false refusal.
             offline_info = _probe(offline, ea_offline_mode)
             detail = offline_detail(offline_info)
             if offline_info is None:
                 answer("ea-offline-mode", "unknown", **detail,
                        note="no readable offline-mode evidence: recorded, not refused")
             elif detail["offline_mode"]:
-                answer("ea-offline-mode", "refused", **detail)
-                where = f", {detail['file']}" if detail.get("file") else ""
-                return refuse(
-                    f"EA Desktop is in offline mode ({detail.get('evidence') or 'its own state'}"
-                    f"{where}): turn EA Desktop's offline mode off (client online) and launch "
-                    f"again — with it on, EALaunchHelper opens its shared RTP splash and never "
-                    f"receives the launch-complete event, so the splash covers Madden for the "
-                    f"whole run")
+                answer("ea-offline-mode", "warn", **detail,
+                       note="offline mode is supported (D38): recorded, and the splash is "
+                            "dismissed once Madden27.exe exists — not refused")
             else:
                 answer("ea-offline-mode", "ok", **detail)
 
             # Same failure family, other half (M-2011): the previous launch's helper still running.
+            # It is reported here, not refused (audit-10 F3): the pre-launch clear in `_start_madden`
+            # ends it after every other refusal has passed, and a helper it cannot end is refused
+            # there, before the start.
             helper_state = _probe(helper, ea_helper_state)
             if not isinstance(helper_state, dict):
                 helper_state = {"running": None, "madden": None}
@@ -2733,9 +2935,9 @@ def machine_preflight(pilot, pack=None, save=None, folder=None, launching=True, 
             if helper_state.get("running") is None:
                 answer("ea-helper", "unknown", **detail)
             elif helper_state.get("running") and helper_state.get("madden") is not True:
-                answer("ea-helper", "refused", **detail)
-                return refuse(f"{EA_HELPER_WHY} — kill it with `kill --name {EA_HELPER}` and "
-                              f"launch again")
+                answer("ea-helper", "warn", **detail,
+                       note="a stale launch helper will be cleared before the start; if the clear "
+                            "cannot end it (an elevated one), the launch refuses there")
             elif helper_state.get("running"):
                 answer("ea-helper", "warn", **detail,
                        note="a launch helper is running beside Madden: a launch is in progress, "
@@ -2867,12 +3069,15 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     always says which route ran: `launch_route` is `"direct-exe"` or `"mmc"`, with `launch_caps`
     beside it even on a refusal.
 
-    **The EA splash is dismissed as soon as the game's process exists** (JR 2026-11-19): the
-    splash holders (`SPLASH_HOLDERS`) are killed on the first poll of the window wait that sees
-    `Madden27.exe`, and `result["splash"]` records what was found, what was ended and what was left
-    alive. It never fails a launch — nothing to kill, an unreadable process list and a refused
-    (elevated) kill are all recorded and the run continues. `--keep-splash` suppresses the kill for a
-    run that wants the splash left in place."""
+    **The EA splash is dismissed after every refusal has passed** (JR 2026-11-19; audit-10 F3): the
+    pre-launch clear runs in `_start_madden`, after this preflight and the manager-open check, so a
+    run that refuses anyway kills nothing; the splash holders (`SPLASH_HOLDERS`) are then killed on
+    the first poll of the window wait that sees `Madden27.exe`, and `result["splash"]` records what
+    was found, what was ended and what was left alive. It never fails a launch — nothing to kill, an
+    unreadable process list and a refused (elevated) kill are all recorded and the run continues; a
+    stale helper the clear could not end is the one refusal, and it comes before the start.
+    `--keep-splash` suppresses the kill for a run that wants the splash left in place. Read and kill
+    go through the run's driver, so a `--dry-run` sends neither (audit-10 F1)."""
     folder = Path(folder) if folder else saves_dir()
     try:
         timeout = int(timeout)
@@ -2897,11 +3102,8 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     recovered, park_why = recover_park(folder, watch=watcher, dry_run=getattr(pilot, "dry_run", False))
     if park_why:
         return _refuse(park_why, park_recovery=recovered)
-    # A stale EA splash holder is cleared before the preflight judges the machine (JR 2026-11-19):
-    # a helper left by an earlier launch holds the splash, the hand-off lands behind it and no game
-    # ever appears. Clearing first also keeps the preflight's `ea-helper` refusal for the helper
-    # this run could not clear (an elevated one), which is exactly when JR must act.
-    progress.update(splash={"prelaunch": clear_splash_before_start(keep_splash)})
+    # The pre-launch splash clear is NOT here (audit-10 F3): it runs in `_start_madden`, after this
+    # preflight and after the manager-open check, so a run that refuses anyway kills nothing.
     # The preflight (M-1843): a doomed launch is named here in seconds, before the saves folder is
     # touched, the manager started or a key pressed. `--no-preflight` skips it; a dry run always does.
     checked = machine_preflight(pilot, pack=pack, folder=folder, launching=True, enabled=preflight,
@@ -2909,10 +3111,12 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     progress.update(preflight=checked)
     if not checked.get("ok"):
         # A refusal before `_start_madden` still records the requested route and its caps, so a
-        # refused direct start is never read as an MMC one (audit-codex P2, M-1995).
+        # refused direct start is never read as an MMC one (audit-codex P2, M-1995); `splash` rides
+        # on every refusal after a clear (audit-10 F4).
         route, caps = _launch_receipt(direct_exe, timeout, launch_grace, launch_stall, load_stall)
         return _preflight_refusal(checked, pack=pack, launch_route=route, launch_caps=caps,
-                                  direct_exe=None if direct_exe is None else str(direct_exe))
+                                  direct_exe=None if direct_exe is None else str(direct_exe),
+                                  splash=progress.get("splash"))
     screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress,
                                           launch_grace=launch_grace, launch_stall=launch_stall,
                                           load_stall=load_stall, direct_exe=direct_exe, packs=packs,
@@ -3242,13 +3446,17 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
     budgets are the same ones, and the four caps are recorded with the route on `result.json`
     (`launch_route`, `launch_caps`).
 
-    **The EA splash is dismissed on sight** (JR 2026-11-19; `--keep-splash` suppresses it): on the
-    first poll of the window wait that sees `Madden27.exe`, the splash holders in `SPLASH_HOLDERS` are
-    killed, and the receipt says what was found, ended and deliberately left (`splash` on
-    `result.json`, and on a launch refusal beside it). It never fails a launch — an absent helper is
-    a no-op, a machine that cannot read the process list is recorded as unreadable, and a refused
-    (elevated) kill is recorded with `access_denied` and the run carries on. See
-    `MADDEN_FAILURES.md`'s shared-RTP-splash entry for why the splash stays otherwise."""
+    **The EA splash is dismissed on sight** (JR 2026-11-19; `--keep-splash` suppresses it): the
+    pre-launch clear runs here, after every refusal that would make it pointless (the preflight,
+    boot-game's save and sha guards, the manager-open message), and the first poll of the window wait
+    that sees `Madden27.exe` kills the splash holders. The receipt says what was found, ended and
+    deliberately left (`splash` on `result.json`, and on a launch refusal beside it). It never fails
+    a launch — an absent helper is a no-op, a machine that cannot read the process list is recorded
+    as unreadable, and a refused (elevated) kill is recorded with `access_denied` and the run carries
+    on; the one exception is a stale helper this clear could not end, which is refused **before** the
+    start so the operator can act. Every read and kill goes through the run's driver, so a dry run
+    sends none (audit-10 F1). See `MADDEN_FAILURES.md`'s shared-RTP-splash entry for why the splash
+    stays otherwise."""
     route, caps = _launch_receipt(direct_exe, timeout, launch_grace, launch_stall, load_stall)
     running = (madden_running or _madden_running)()
     progress.update(launch_route=route, launch_caps=caps)
@@ -3267,12 +3475,14 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
     cwd = direct_exe_dir(direct_exe) if route == "direct-exe" else launch_cwd()
     progress.update(pack=pack, command=argv, already_running=bool(running), cwd=cwd)
     deadline = pilot.clock() + timeout
+    # The run's own driver answers every splash read and kill, so a dry run's scripted driver is
+    # the one that does and nothing real is ended (audit-10 F1).
+    caller = getattr(getattr(pilot, "driver", None), "call", None)
+    dry_run = bool(getattr(pilot, "dry_run", False))
     # The splash dismissal (JR 2026-11-19): created for every route, so a game this run launches and
     # a game that was already up are both handled. It does nothing until `Madden27.exe` exists, and
     # it rides the window wait's own poll, so there is no second wait to budget.
-    splash = _SplashWatch(keep=keep_splash)
-    if isinstance(progress.get("splash"), dict):
-        splash.receipt["prelaunch"] = progress["splash"].get("prelaunch")
+    splash = _SplashWatch(keep=keep_splash, caller=caller, dry_run=dry_run)
     manager = None
     if not running:
         if (manager_running or _manager_running)():
@@ -3282,6 +3492,22 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
         # The direct route starts no manager at all, so its window wait has nothing to watch.
         if route != "direct-exe":
             manager = manager_running or _manager_running
+    # The pre-launch clear runs HERE, not before the refusals (audit-10 F3): every refusal that would
+    # make it pointless — the preflight in `launch`/`boot-game`, boot-game's save and sha guards, the
+    # manager-open message above — has already returned, so a run that refuses anyway kills nothing.
+    # It is still before the start, which is what it is for, and it records what it saw even when the
+    # game is already running (then it clears nothing: that helper belongs to the live launch).
+    prelaunch = clear_splash_before_start(keep_splash, caller=caller, dry_run=dry_run)
+    progress.update(splash={"prelaunch": prelaunch})
+    if not running:
+        uncleared = prelaunch.get("uncleared") or []
+        if uncleared:
+            # The one case where the operator must act: the clear could not end a stale helper (an
+            # elevated one), so the hand-off would land behind it again.
+            failed = ", ".join(uncleared)
+            return None, argv, (
+                f"{EA_HELPER_WHY} — the pre-launch clear could not end it ({failed}): close it by "
+                f"hand (Task Manager) or approve the elevation, then launch again")
         why = _launch_refusal(_LaunchRun(run, argv).settled(),
                               direct_exe if route == "direct-exe" else None)
         if why:
@@ -3289,6 +3515,7 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
         pilot.loaded_franchise = None
         if getattr(pilot, "loaded_state_path", None) is not None and not getattr(pilot, "dry_run", False):
             clear_loaded_franchise(pilot.loaded_state_path)
+    splash.receipt["prelaunch"] = progress["splash"].get("prelaunch")
     _wait_window(pilot, timeout, deadline=deadline, manager_running=manager, grace=launch_grace,
                  stall=launch_stall,
                  manager_progress=(lambda: manager_progress(pack)) if manager else None,
@@ -5596,10 +5823,12 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     a direct boot is never read as an MMC launch (and its `--launch-grace`/`--launch-stall` have no
     manager to watch).
 
-    **The EA splash is dismissed as soon as the game's process exists** (JR 2026-11-19): the splash
-    holders are killed on the first poll of the launch's window wait that sees `Madden27.exe`, and
-    `result.json`/`handback.json` carry `splash` (found, killed, left, refused). It never fails a
-    boot, and `--keep-splash` suppresses it for a run that wants the splash left in place.
+    **The EA splash is dismissed after every refusal has passed** (JR 2026-11-19; audit-10 F3): the
+    pre-launch clear runs in `_start_madden`, after the preflight and the save and sha guards, so a
+    boot that refuses anyway kills nothing; the splash holders are then killed on the first poll of
+    the launch's window wait that sees `Madden27.exe`, and `result.json`/`handback.json` carry
+    `splash` (found, killed, left, refused). It never fails a boot, and `--keep-splash` suppresses it
+    for a run that wants the splash left in place.
 
     The save class is `sim-season`'s: `CAREER-TUNE-*` always, `CAREER-MU*` with `--managed` only
     (`CAREER-MUBASE` never). `--franchise` means that franchise is already loaded (allowed only for
@@ -5667,11 +5896,9 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     recovered, why = recover_park(folder, watch=watcher, dry_run=dry_run)
     if why:
         return _refuse(why, save=save, park_recovery=recovered)
-    # A stale EA splash holder is cleared before the preflight and before anything starts (JR
-    # 2026-11-19): a helper from an earlier launch holds the splash, so the hand-off lands behind it
-    # and the game never appears. `--no-launch` starts nothing, so it clears nothing.
-    if launch:
-        progress.update(splash={"prelaunch": clear_splash_before_start(keep_splash)})
+    # The pre-launch splash clear is NOT here (audit-10 F3): it runs in `_start_madden`, after this
+    # preflight and after the save-missing and clone-sha guards below, so a boot that refuses anyway
+    # kills nothing. `--no-launch` starts nothing, so it never reaches the clear at all.
     # The preflight (M-1843): the machine's state is judged before the saves are parked, the
     # manager started or a key pressed, and its answers ride on result.json and on a refusal.
     checked = machine_preflight(pilot, pack=pack, save=save, folder=folder, launching=bool(launch),
@@ -5680,12 +5907,14 @@ def boot_game(pilot, save=None, pack=DEFAULT_PACK, to="pregame", franchise=None,
     progress.update(preflight=checked)
     if not checked.get("ok"):
         # The refusal records the requested route and caps even though `_start_madden` never ran
-        # (audit-codex P2, M-1995): a refused direct boot is never read as an MMC launch.
+        # (audit-codex P2, M-1995): a refused direct boot is never read as an MMC launch; `splash`
+        # rides on every refusal after a clear (audit-10 F4).
         route, caps = _launch_receipt(direct_exe, launch_timeout, launch_grace, launch_stall,
                                       load_stall)
         return _preflight_refusal(checked, save=save, to=target, launch_route=route,
                                   launch_caps=caps,
-                                  direct_exe=None if direct_exe is None else str(direct_exe))
+                                  direct_exe=None if direct_exe is None else str(direct_exe),
+                                  splash=progress.get("splash"))
     save_path, auto_path = folder / save, folder / f"{save}-AUTOSAVE"
     if folder.is_dir() and not save_path.is_file() and not dry_run:
         return _refuse(f"no save {save} in {folder} (clone-save first)", save=save,

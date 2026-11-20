@@ -1,15 +1,24 @@
-"""The EA splash dismissal in the pilot's launch path (JR 2026-11-19).
+"""The EA splash dismissal in the pilot's launch path (JR 2026-11-19; D38, audit-10).
 
-With EA Desktop in offline mode `EALaunchHelper.exe` opens its shared-RTP splash and never receives
-the launch-complete event, so the splash sits over Madden for the whole session
-(`docs/reference/MADDEN_FAILURES.md`). The rule is now: wait for `Madden27.exe` — by exe name, never
-by window title — then kill the splash holders. It replaces the click and Alt+F4 workarounds, and it
-needs no input into an elevated window, so it also sidesteps the UIPI wall.
+The rule is: clear a **stale** helper before the start, then kill `EALaunchHelper.exe`,
+`EALauncher.exe` and `EADesktop.exe` the moment `Madden27.exe` exists. Offline mode is a supported
+environment, not the cause of the splash (D38; the measured cause of a queued launch was an
+unanswered `This game requires permissions` dialog, M-2230).
+
+These tests pin the audit-10 findings:
+* **F1** a `--dry-run` reads and kills nothing at all;
+* **F2** a missing `EADesktop` and offline mode are reported, not refused (the real preflight path);
+* **F3** the clear runs after every refusal check, and "queued" is decided by the helper's age or
+  M-2230's dialog — never by guessing;
+* **F6** a failed process read never ends a launch;
+* **F7** a partly successful kill keeps the PIDs that died and the stale ones, and is not an error;
+* `killed` holds only names that were alive and returned a PID (audit-c1's LOW).
 
 Everything here is synthetic: no real process is read, killed or started. The driver's own
 `kill`/`run` verbs refuse inside pytest anyway, so every read and every kill is injected.
 """
 import datetime
+import json
 
 import pytest
 
@@ -25,16 +34,27 @@ BACKGROUND = "EABackgroundService.exe"
 
 
 @pytest.fixture(autouse=True)
-def quiet(monkeypatch):
-    """No board, no ntfy, no real process table: a test never touches JR's PC."""
+def quiet(monkeypatch, tmp_path):
+    """No board, no ntfy, no real process table or EA log: a test never touches JR's PC."""
     monkeypatch.setattr(pipeline.notify, "notify", lambda msg, **kw: True)
     monkeypatch.setattr(jobs, "watcher_running", lambda: False)
+    monkeypatch.setattr(jobs, "ea_log_dir", lambda: tmp_path / "no-ea-logs")
+    monkeypatch.setenv("MU_EA_LOG_DIR", str(tmp_path / "no-ea-logs"))
 
 
 def table(*alive):
     """A process read: every watched name answered, `alive` ones True."""
     names = set(alive)
     return {name: name in names for name in jobs.splash_watch_names()}
+
+
+def read(*alive, ages=None):
+    """A rich process read for `splash_read`: alive names, a PID each, and optional ages."""
+    ages = ages or {}
+    names = set(alive)
+    return {name: {"alive": name in names, "pids": [101 + n] if name in names else [],
+                   "age_s": ages.get(name)}
+            for n, name in enumerate(jobs.splash_watch_names())}
 
 
 def watch(alive, kills=None, keep=False, pids=(4242,)):
@@ -53,7 +73,7 @@ def watch(alive, kills=None, keep=False, pids=(4242,)):
 # ------------------------------------------------------------------ what is killed, and what is not
 def test_the_kill_set_is_the_two_helpers_and_the_app():
     """JR's ruling (2026-11-19): the splash owners are killed, `EADesktop.exe` included — offline
-    mode is by design, so the app holds no session to protect. The service and EA's browser child
+    mode is supported, so the app holds no session to protect. The service and EA's browser child
     are deliberately out of the blast radius, and every left process is named with its reason."""
     assert jobs.SPLASH_HOLDERS == (HELPER, LAUNCHER, EADESKTOP)
     assert BACKGROUND not in jobs.SPLASH_HOLDERS
@@ -90,16 +110,17 @@ def test_both_holders_and_the_app_are_killed_once_the_game_exists():
     assert dismissed >= seen
 
 
-def test_an_absent_helper_is_a_no_op_that_still_succeeds():
-    """A machine with nothing to kill (the healthy online path, or a direct-exe start) is a success:
-    the pass ran, `EADesktop` was there and killed, and no error is recorded."""
+def test_a_name_that_was_not_alive_is_not_recorded_as_killed():
+    """M-2250: `killed` holds only names that were in `found` and have at least one PID. A helper
+    that was never running is asked about (the window is the only evidence if the table is
+    unreadable) but is not a kill."""
     w, calls = watch([GAME, EADESKTOP], pids=())
     w.poll()
-    assert calls == [HELPER, LAUNCHER, EADESKTOP]       # asked; the driver found no PID to end
+    assert calls == [EADESKTOP]                        # only what the readable table says is there
     assert w.receipt["dismissed"] is True
     assert w.receipt["found"] == [EADESKTOP]
-    assert [entry["pids"] for entry in w.receipt["killed"]] == [[], [], []]
-    assert w.receipt["errors"] == []
+    assert w.receipt["killed"] == []                   # no PID came back, so nothing was killed
+    assert w.receipt["stale"] == [] and w.receipt["errors"] == []
 
 
 def test_a_refused_kill_is_recorded_and_the_launch_carries_on():
@@ -118,10 +139,61 @@ def test_a_refused_kill_is_recorded_and_the_launch_carries_on():
     assert "elevated" in error["error"]
 
 
+def test_a_partly_successful_kill_keeps_the_dead_pids_and_the_stale_ones():
+    """F7: EA's short-lived `compatibility32\\EADesktop.exe` child shares the image name, so a PID
+    can exit between the read and `taskkill`. The PIDs that died are kept, the stale one is named,
+    and the launch does not call it an error."""
+    def kill(name):
+        if name == EADESKTOP:
+            return {"killed": [11, 12], "stale": [13]}
+        if name == HELPER:
+            return {"killed": [], "stale": [14]}
+        return {"killed": [15], "stale": []}
+
+    w = jobs._SplashWatch(processes=lambda: table(GAME, HELPER, LAUNCHER, EADESKTOP), kill=kill)
+    w.poll()
+    entries = {entry["name"]: entry for entry in w.receipt["killed"]}
+    assert entries[EADESKTOP]["pids"] == [11, 12] and entries[EADESKTOP]["stale"] == [13]
+    assert entries[LAUNCHER]["pids"] == [15]
+    assert entries.get(HELPER) is None                  # no PID died: it is a stale entry only
+    assert w.receipt["stale"] == [{"name": HELPER, "pids": [14]}]
+    assert w.receipt["errors"] == []
+
+
+def test_a_kill_error_keeps_the_pids_it_already_ended():
+    """A genuine failure after some PIDs died still carries those PIDs onto the error entry, so the
+    receipt never loses a process that was ended (F7)."""
+    class Carrying(win.WinError):
+        pass
+
+    error = Carrying("taskkill 22 failed: denied")
+    error.result = {"killed": [21], "stale": [23]}
+    w = jobs._SplashWatch(processes=lambda: table(GAME, HELPER),
+                          kill=lambda name: (_ for _ in ()).throw(error))
+    w.poll()
+    (entry,) = w.receipt["errors"]
+    assert entry["killed"] == [21] and entry["stale"] == [23]
+    assert entry["access_denied"] is False
+
+
 def test_an_access_denied_os_error_is_named_too():
     w, _ = watch([GAME, HELPER], kills={HELPER: OSError("[WinError 5] Access is denied")})
     w.poll()
     assert w.receipt["errors"][0]["access_denied"] is True
+
+
+def test_a_failed_process_read_never_ends_a_launch():
+    """F6: `tasklist`/the driver failing is recorded as unreadable, and the window still dismisses
+    the splash. Before the guard the exception came out of the wait and failed the launch."""
+    calls = []
+
+    def boom():
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")
+
+    w = jobs._SplashWatch(processes=boom, kill=lambda name: calls.append(name) or [1])
+    w.poll(game_window=True)
+    assert calls == [HELPER, LAUNCHER, EADESKTOP]
+    assert w.receipt["readable"] is False and w.receipt["dismissed"] is True
 
 
 def test_keep_splash_suppresses_the_kill_entirely():
@@ -151,6 +223,40 @@ def test_the_game_s_own_window_proves_it_where_the_process_table_cannot():
     w.poll(game_window=True)
     assert calls == [HELPER, LAUNCHER, EADESKTOP]
     assert w.receipt["readable"] is False and w.receipt["dismissed"] is True
+    assert w.receipt["killed"] == []                # asked, but no PID came back
+
+
+# ------------------------------------------------------------------------- the dry run (F1)
+def test_a_dry_run_reads_and_kills_nothing(tmp_path, monkeypatch):
+    """F1 HIGH: a `--dry-run` used to send real `win.call` kills for the three EA processes, because
+    the splash code read and killed outside the run's driver — and the scripted driver reports a
+    `Madden27.exe` window, so the watch fired on its first poll. Now every read and kill goes through
+    the run's own driver, and the receipt says the whole thing was skipped."""
+    from tools.madden_pilot import __main__ as cli
+
+    real = []
+
+    def recorder(cmd, timeout=None):
+        real.append(list(map(str, cmd)))
+        if cmd and cmd[0] == "kill":
+            pytest.fail(f"a dry run sent a real kill: {cmd}")
+        raise AssertionError(f"unexpected real win.call {cmd}")
+
+    monkeypatch.setattr(win, "call", recorder)
+    # A machine where a stale helper is alive: a live launch would have something to clear.
+    monkeypatch.setattr(jobs, "process_running", lambda names, runner=None: {
+        name: name in {HELPER, EADESKTOP} for name in names})
+    run_dir = tmp_path / "dry"
+    rc = cli.main(["launch", "--dry-run", "--run-dir", str(run_dir)], out=lambda *a: None)
+    assert rc == 0
+    assert real == []                                            # no driver call at all
+    result = json.loads((run_dir / "result.json").read_text())
+    assert result["status"] == "ok", result
+    assert result["dry_run"] is True
+    assert result["splash"]["prelaunch"]["skipped"] == "dry run"
+    assert result["splash"]["prelaunch"]["killed"] == []
+    assert result["splash"]["dismissed"] is False
+    assert result["splash"]["skipped"] == "dry run"
 
 
 # --------------------------------------------------------------------- the window wait's own poll
@@ -193,14 +299,13 @@ def test_the_wait_kills_on_the_poll_that_sees_the_game_and_not_before():
     splash = jobs._SplashWatch(processes=processes, kill=lambda name: calls.append(name) or [1])
     pilot = _Pilot([[], [SPLASH_WINDOW], [GAME_WINDOW]])
     assert jobs._wait_window(pilot, 30, splash=splash) == GAME_WINDOW
-    assert calls == [HELPER, LAUNCHER, EADESKTOP]
+    assert calls == [HELPER]                          # only the holder that was alive
     assert splash.receipt["killed"]
 
 
 def test_a_wait_whose_game_never_appears_kills_nothing(monkeypatch):
     """The launch stops with no window; the splash was never dismissed because the game never
     existed, and the receipt says exactly that."""
-    monkeypatch.setenv("MU_EA_LOG_DIR", "/nonexistent-ea-logs")
     calls = []
     splash = jobs._SplashWatch(processes=lambda: table(HELPER, LAUNCHER),
                                kill=lambda name: calls.append(name) or [])
@@ -211,68 +316,139 @@ def test_a_wait_whose_game_never_appears_kills_nothing(monkeypatch):
 
 
 # ------------------------------------------------------------------- the pre-launch clear
-def test_a_queued_launch_clears_every_ea_process_before_the_start(monkeypatch):
-    """JR 2026-11-19, and M-2230's measured fix: a helper alive with no game is a launch queued
-    behind a dead one — or behind an unanswered EA permissions dialog *inside* `EADesktop`. So the
-    clear takes the two helpers **and the app** before MMC starts."""
+def _clear(monkeypatch, rich, kills=None, *args, **kwargs):
+    """Run the clear against one rich process read and one recorded kill."""
     calls = []
-    monkeypatch.setattr(jobs, "splash_processes", lambda names=None: table(HELPER, LAUNCHER,
-                                                                         EADESKTOP))
-    monkeypatch.setattr(jobs, "kill_splash_holder", lambda name: calls.append(name) or [31])
-    block = jobs.clear_splash_before_start()
+    monkeypatch.setattr(jobs, "splash_read", lambda names=None, caller=None: rich)
+
+    def kill(name, caller=None):
+        calls.append(name)
+        if kills and name in kills:
+            raise kills[name]
+        return {"killed": [31], "stale": []}
+
+    monkeypatch.setattr(jobs, "kill_splash_holder", kill)
+    return jobs.clear_splash_before_start(*args, **kwargs), calls
+
+
+def test_a_queued_launch_clears_every_ea_process_before_the_start(monkeypatch):
+    """JR 2026-11-19 and M-2230's measured fix: a helper past its own 60 s watchdog with no game is
+    a launch queued behind a dead one — or behind an unanswered EA permissions dialog *inside*
+    `EADesktop`. The clear then takes the two helpers **and the app** before MMC starts."""
+    block, calls = _clear(monkeypatch, read(HELPER, LAUNCHER, EADESKTOP,
+                                            ages={HELPER: 240, LAUNCHER: 240}))
     assert calls == [HELPER, LAUNCHER, EADESKTOP]
     assert block["found"] == [HELPER, LAUNCHER, EADESKTOP]
     assert [entry["name"] for entry in block["killed"]] == [HELPER, LAUNCHER, EADESKTOP]
-    assert block["readable"] is True and block["skipped"] is None
+    assert block["readable"] is True and block["skipped"] is None and block["queued"] is True
+    assert block["helper_age_s"] == 240
     assert datetime.datetime.fromisoformat(block["at"])
+
+
+def test_a_helper_younger_than_its_watchdog_is_a_launch_in_flight(monkeypatch):
+    """F3: a launch already in flight looks the same — the helper is up and `Madden27.exe` has not
+    spawned yet. Under its own 60 s watchdog the helper is working, so the clear kills nothing."""
+    block, calls = _clear(monkeypatch, read(HELPER, EADESKTOP, ages={HELPER: 26}))
+    assert calls == []
+    assert block["queued"] is None
+    assert "in flight" in block["skipped"]
+
+
+def test_an_unanswered_permissions_dialog_marks_a_young_helper_queued(monkeypatch):
+    """M-2230's other measured queued state: the helper is held behind EA's unanswered `This game
+    requires permissions` dialog, not behind the clock."""
+    monkeypatch.setattr(jobs, "ea_permissions_dialog",
+                        lambda directory=None: {"dialog_id": "4", "unanswered": True,
+                                                "file": "EADesktop.log"})
+    block, calls = _clear(monkeypatch, read(HELPER, EADESKTOP, ages={HELPER: 4}))
+    assert calls == [HELPER, EADESKTOP]
+    assert block["dialog"]["dialog_id"] == "4" and block["queued"] is True
+
+
+def test_a_machine_that_cannot_age_the_helper_does_not_guess(monkeypatch):
+    """No age and no dialog line means no evidence that anything is queued: the clear records that
+    and leaves the helpers alone rather than killing a launch that may be in flight."""
+    block, calls = _clear(monkeypatch, read(HELPER, EADESKTOP))
+    assert calls == []
+    assert "may be in flight" in block["skipped"]
 
 
 def test_a_healthy_app_is_left_for_mmc_when_nothing_is_queued(monkeypatch):
     """Nothing stale means nothing queued: the app is what receives MMC's launch and is not killed
     before it is needed. The receipt says why it did nothing."""
-    monkeypatch.setattr(jobs, "splash_processes", lambda names=None: table(EADESKTOP))
-    monkeypatch.setattr(jobs, "kill_splash_holder", lambda name: pytest.fail("nothing to clear"))
-    block = jobs.clear_splash_before_start()
+    block, calls = _clear(monkeypatch, read(EADESKTOP))
+    assert calls == []
     assert block["found"] == [EADESKTOP] and block["killed"] == [] and block["errors"] == []
     assert "left to receive MMC's launch" in block["skipped"]
 
 
 def test_the_pre_launch_clear_leaves_a_running_game_and_its_helper_alone(monkeypatch):
-    calls = []
-    monkeypatch.setattr(jobs, "splash_processes", lambda names=None: table(GAME, HELPER, EADESKTOP))
-    monkeypatch.setattr(jobs, "kill_splash_holder", lambda name: calls.append(name) or [])
-    block = jobs.clear_splash_before_start()
+    block, calls = _clear(monkeypatch, read(GAME, HELPER, EADESKTOP, ages={HELPER: 600}))
     assert calls == []
     assert "already running" in block["skipped"]
     assert block["killed"] == []
 
 
+def test_another_launch_in_flight_is_never_cleared(monkeypatch):
+    """F3: `MMCModManager.exe` open means another launch is handing off right now. The clear leaves
+    every EA process alone (the manager-open refusal stops this run before it anyway)."""
+    block, calls = _clear(monkeypatch,
+                          read(HELPER, EADESKTOP, "MMCModManager.exe", ages={HELPER: 300}))
+    assert calls == []
+    assert "in flight" in block["skipped"]
+
+
 def test_keep_splash_suppresses_the_pre_launch_clear_too(monkeypatch):
-    calls = []
-    monkeypatch.setattr(jobs, "splash_processes", lambda names=None: table(HELPER, EADESKTOP))
-    monkeypatch.setattr(jobs, "kill_splash_holder", lambda name: calls.append(name) or [])
-    block = jobs.clear_splash_before_start(keep_splash=True)
+    block, calls = _clear(monkeypatch, read(HELPER, EADESKTOP, ages={HELPER: 300}),
+                          None, True)
     assert calls == []
     assert block["kept"] is True and block["found"] == [HELPER, EADESKTOP]
 
 
 def test_a_refused_pre_launch_kill_is_recorded_and_the_start_carries_on(monkeypatch):
-    def refuse(name):
-        raise win.WinError("refusing to kill elevated (or unreadable) process EALaunchHelper.exe pid 9")
+    calls = []
 
-    monkeypatch.setattr(jobs, "splash_processes", lambda names=None: table(HELPER, LAUNCHER))
-    monkeypatch.setattr(jobs, "kill_splash_holder", refuse)
+    def kill(name, caller=None):
+        calls.append(name)
+        raise win.WinError(f"refusing to kill elevated (or unreadable) process {name} pid 9")
+
+    monkeypatch.setattr(jobs, "splash_read",
+                        lambda names=None, caller=None: read(HELPER, LAUNCHER,
+                                                             ages={HELPER: 300, LAUNCHER: 300}))
+    monkeypatch.setattr(jobs, "kill_splash_holder", kill)
     block = jobs.clear_splash_before_start()          # must not raise
     assert block["killed"] == []
     assert [(e["name"], e["access_denied"]) for e in block["errors"]] == [
         (HELPER, True), (LAUNCHER, True)]
+    assert block["uncleared"] == [HELPER, LAUNCHER]
 
 
 def test_an_unreadable_machine_clears_nothing(monkeypatch):
-    monkeypatch.setattr(jobs, "splash_processes", lambda names=None: None)
-    monkeypatch.setattr(jobs, "kill_splash_holder", lambda name: pytest.fail("must not kill"))
+    monkeypatch.setattr(jobs, "splash_read", lambda names=None, caller=None: None)
+    monkeypatch.setattr(jobs, "kill_splash_holder", lambda name, caller=None: pytest.fail("must not kill"))
     block = jobs.clear_splash_before_start()
     assert block["readable"] is False and block["killed"] == [] and block["found"] == []
+
+
+def test_the_dialog_reader_reads_ea_s_own_log(tmp_path):
+    """The evidence F3 uses is EA's own words: the last `This game requires permissions` dialog is
+    unanswered until a later `buttonIndex` for the same `dialogId` appears."""
+    log = tmp_path / "EADesktop.log"
+    log.write_text(
+        "[2026-11-19T20:42:26.539Z] INFO (ui::ErrorDialogForward::show) Forwarding EA Desktop "
+        "error dialog to splash: dialogId=[3], errorCode=[0], title=[This game requires permissions], "
+        "buttons=[2]\n"
+        "[2026-11-19T20:42:27.996Z] INFO (ui::ErrorDialogForward::handleMessage) Handling splash "
+        "error dialog button response: dialogId=[3], buttonIndex=[1]\n"
+        "[2026-11-19T20:42:34.437Z] INFO (ui::ErrorDialogForward::show) Forwarding EA Desktop "
+        "error dialog to splash: dialogId=[4], errorCode=[0], title=[This game requires permissions], "
+        "buttons=[2]\n")
+    found = jobs.ea_permissions_dialog(tmp_path)
+    assert found["dialog_id"] == "4" and found["unanswered"] is True
+    with log.open("a") as handle:
+        handle.write("[2026-11-19T20:44:00.000Z] INFO (ui::ErrorDialogForward::handleMessage) "
+                     "Handling splash error dialog button response: dialogId=[4], buttonIndex=[0]\n")
+    assert jobs.ea_permissions_dialog(tmp_path)["unanswered"] is False
 
 
 # -------------------------------------------------------------------------- the jobs' receipts
@@ -280,10 +456,13 @@ def _launch(tmp_path, monkeypatch, keep_splash=False):
     """`jobs.launch` against the scripted fake, with the process read and the kill injected."""
     from tests.test_madden_pilot_jobs import fake_madden, make_pilot
 
-    monkeypatch.setattr(jobs, "splash_processes",
-                        lambda names=None: table(GAME, HELPER, LAUNCHER, EADESKTOP))
+    reads = [read(HELPER, LAUNCHER, EADESKTOP, ages={HELPER: 300, LAUNCHER: 300}),
+             read(GAME, HELPER, LAUNCHER, EADESKTOP)]
+    monkeypatch.setattr(jobs, "splash_read",
+                        lambda names=None, caller=None: reads.pop(0) if len(reads) > 1 else reads[0])
     killed = []
-    monkeypatch.setattr(jobs, "kill_splash_holder", lambda name: killed.append(name) or [77])
+    monkeypatch.setattr(jobs, "kill_splash_holder",
+                        lambda name, caller=None: killed.append(name) or {"killed": [77], "stale": []})
     fake, _ = fake_madden()
     run_dir = tmp_path / ("keep" if keep_splash else "kill")
     out = jobs.launch(
@@ -298,12 +477,13 @@ def _launch(tmp_path, monkeypatch, keep_splash=False):
 def test_the_launch_receipt_carries_the_found_and_killed_lists(tmp_path, monkeypatch):
     out, killed, _ = _launch(tmp_path, monkeypatch)
     assert out["status"] == "ok", out
-    assert killed == [HELPER, LAUNCHER, EADESKTOP]
+    assert killed == [HELPER, LAUNCHER, EADESKTOP, HELPER, LAUNCHER, EADESKTOP]
     block = out["splash"]
     assert block["dismissed"] is True and block["kept"] is False
     assert block["found"] == [HELPER, LAUNCHER, EADESKTOP]
     assert block["killed"] == [{"name": name, "pids": [77]}
                                for name in (HELPER, LAUNCHER, EADESKTOP)]
+    assert block["prelaunch"]["queued"] is True
     assert BACKGROUND in block["left"]
     assert block["errors"] == []
     assert datetime.datetime.fromisoformat(block["game_seen_at"])
@@ -320,9 +500,10 @@ def test_keep_splash_reaches_the_launch_and_kills_nothing(tmp_path, monkeypatch)
 def test_a_refused_kill_never_turns_a_good_launch_into_a_failed_one(tmp_path, monkeypatch):
     from tests.test_madden_pilot_jobs import fake_madden, make_pilot
 
-    monkeypatch.setattr(jobs, "splash_processes", lambda names=None: table(GAME, HELPER))
+    monkeypatch.setattr(jobs, "splash_read",
+                        lambda names=None, caller=None: read(GAME, HELPER, LAUNCHER, EADESKTOP))
 
-    def refuse(name):
+    def refuse(name, caller=None):
         raise OSError("[WinError 5] Access is denied")
 
     monkeypatch.setattr(jobs, "kill_splash_holder", refuse)
@@ -337,21 +518,97 @@ def test_a_refused_kill_never_turns_a_good_launch_into_a_failed_one(tmp_path, mo
     assert out["splash"]["dismissed"] is True
 
 
-# ------------------------------------------------------------------------------------ the CLI
-def test_the_launch_clears_before_the_start_and_dismisses_after_it(tmp_path, monkeypatch):
-    """The two halves in one run: the stale helper is cleared before MMC starts (no game yet), then
-    the dismissal kills the three once the game exists. Both are on `result.json`."""
+# --------------------------------------------------------------------------------------- F3 order
+def _launch_state(**extra):
+    state = {"madden": False, "manager": False, "packs": {"pack": "Mu Test", "present": True},
+             "ea": {"process": True, "window": "EA", "critical_offline": False, "log": None},
+             "session": {"signed_in": True}, "offline": False,
+             "helper": {"running": False, "madden": False}}
+    state.update(extra)
+    return state
+
+
+def _would_kill(monkeypatch):
+    """A machine with a stale helper and a kill recorder: a clear would send a real `win.call` kill."""
+    kills = []
+
+    def call(cmd, timeout=None):
+        if cmd and cmd[0] == "kill":
+            kills.append(cmd[2])
+            return {"ok": True, "killed": [1]}
+        raise AssertionError(f"unexpected win.call {cmd}")
+
+    monkeypatch.setattr(win, "call", call)
+    monkeypatch.setattr(jobs, "process_running", lambda names, runner=None: {
+        name: name in {HELPER, EADESKTOP} for name in names})
+    return kills
+
+
+def test_a_preflight_refusal_kills_nothing(tmp_path, monkeypatch):
+    """F3: the clear used to fire before every refusal, so a run that then refused had already
+    killed every EA process. It now runs in `_start_madden`, after the preflight."""
     from tests.test_madden_pilot_jobs import fake_madden, make_pilot
 
-    reads = [table(HELPER, LAUNCHER, EADESKTOP), table(GAME, HELPER, LAUNCHER, EADESKTOP)]
-    monkeypatch.setattr(jobs, "splash_processes",
-                        lambda names=None: reads.pop(0) if len(reads) > 1 else reads[0])
-    killed = []
-    monkeypatch.setattr(jobs, "kill_splash_holder", lambda name: killed.append(name) or [5])
+    kills = _would_kill(monkeypatch)
     out = jobs.launch(make_pilot(tmp_path, fake_madden()[0]), pack="Mu Test",
                       run=lambda argv: None, madden_running=lambda: False,
                       manager_running=lambda: False, process_identity=lambda: None,
+                      fingerprint=lambda pack: {"pack": pack}, preflight=True,
+                      preflight_state=_launch_state(packs={"pack": "Mu Test", "present": False}))
+    assert out["status"] == "refused", out
+    assert kills == []
+    assert out["splash"] is None
+
+
+def test_an_open_manager_refuses_before_the_clear(tmp_path, monkeypatch):
+    """F3: another launch in flight (`MMCModManager.exe` open) is refused by `_start_madden` before
+    the clear, so its EA processes are untouched."""
+    from tests.test_madden_pilot_jobs import fake_madden, make_pilot
+
+    kills = _would_kill(monkeypatch)
+    out = jobs.launch(make_pilot(tmp_path, fake_madden()[0]), pack="Mu Test",
+                      run=lambda argv: None, madden_running=lambda: False,
+                      manager_running=lambda: True, process_identity=lambda: None,
                       fingerprint=lambda pack: {"pack": pack}, preflight=False)
+    assert out["status"] == "refused", out
+    assert "MMCModManager.exe is already open" in out["why"]
+    assert kills == []
+
+
+def test_a_missing_save_refuses_before_the_clear(tmp_path, monkeypatch):
+    """F3 on boot-game: the save-missing refusal comes before `_start_madden`, so nothing is
+    killed first."""
+    from tests.test_madden_pilot_jobs import fake_madden, make_pilot
+
+    kills = _would_kill(monkeypatch)
+    saved = tmp_path / "saves"
+    saved.mkdir()
+    out = jobs.boot_game(make_pilot(tmp_path / "run", fake_madden()[0]), save="CAREER-TUNE-X",
+                         watcher=lambda: False, folder=saved, madden_running=lambda: False,
+                         manager_running=lambda: False, preflight=True,
+                         preflight_state=_launch_state())
+    assert out["status"] == "refused", out
+    assert "no save CAREER-TUNE-X" in out["why"]
+    assert kills == []
+
+
+def test_the_launch_clears_after_the_preflight_and_dismisses_after_the_start(tmp_path, monkeypatch):
+    """The two halves in one run: the stale helper is cleared after the preflight passes (no game
+    yet), then the dismissal kills the three once the game exists. Both are on `result.json`."""
+    from tests.test_madden_pilot_jobs import fake_madden, make_pilot
+
+    reads = [read(HELPER, LAUNCHER, EADESKTOP, ages={HELPER: 300, LAUNCHER: 300}),
+             read(GAME, HELPER, LAUNCHER, EADESKTOP)]
+    monkeypatch.setattr(jobs, "splash_read",
+                        lambda names=None, caller=None: reads.pop(0) if len(reads) > 1 else reads[0])
+    killed = []
+    monkeypatch.setattr(jobs, "kill_splash_holder",
+                        lambda name, caller=None: killed.append(name) or {"killed": [5], "stale": []})
+    out = jobs.launch(make_pilot(tmp_path, fake_madden()[0]), pack="Mu Test",
+                      run=lambda argv: None, madden_running=lambda: False,
+                      manager_running=lambda: False, process_identity=lambda: None,
+                      fingerprint=lambda pack: {"pack": pack}, preflight=True,
+                      preflight_state=_launch_state())
     assert out["status"] == "ok", out
     assert killed[:3] == [HELPER, LAUNCHER, EADESKTOP]   # the pre-launch clear, in order
     assert killed[-3:] == [HELPER, LAUNCHER, EADESKTOP]  # then the dismissal
@@ -361,6 +618,109 @@ def test_the_launch_clears_before_the_start_and_dismisses_after_it(tmp_path, mon
     assert out["splash"]["dismissed"] is True
 
 
+def test_a_helper_the_clear_cannot_end_is_refused_before_the_start(tmp_path, monkeypatch):
+    """The one post-clear refusal: an elevated helper survives, so the hand-off would land behind it
+    again. The refusal carries the clear's receipt, so the kills that did happen are recorded (F4)."""
+    from tests.test_madden_pilot_jobs import fake_madden, make_pilot
+
+    monkeypatch.setattr(jobs, "splash_read",
+                        lambda names=None, caller=None: read(HELPER, EADESKTOP, ages={HELPER: 300}))
+
+    def kill(name, caller=None):
+        if name == HELPER:
+            raise win.WinError("refusing to kill elevated process EALaunchHelper.exe")
+        return {"killed": [9], "stale": []}
+
+    monkeypatch.setattr(jobs, "kill_splash_holder", kill)
+    out = jobs.launch(make_pilot(tmp_path, fake_madden()[0]), pack="Mu Test",
+                      run=lambda argv: None, madden_running=lambda: False,
+                      manager_running=lambda: False, process_identity=lambda: None,
+                      fingerprint=lambda pack: {"pack": pack}, preflight=False)
+    assert out["status"] == "refused", out
+    assert "could not end it" in out["why"]
+    assert out["splash"]["prelaunch"]["killed"] == [{"name": EADESKTOP, "pids": [9]}]
+    assert out["splash"]["prelaunch"]["uncleared"] == [HELPER]
+
+
+# ---------------------------------------------------------------------------- preflight (F2)
+def test_the_real_preflight_allows_a_missing_ea_desktop(tmp_path, monkeypatch):
+    """F2, the live cycle 2: the dismissal kills EADesktop, and the next launch used to refuse in
+    4 s at the pilot's own `ea-client` row. Under D38 an app this rule killed is expected — MMC's
+    hand-off restarts it (measured 21:02:01) — so the row reports `warn` and the launch proceeds."""
+    from tests.test_madden_pilot_jobs import fake_madden, make_pilot
+
+    out = jobs.launch(make_pilot(tmp_path, fake_madden()[0]), pack="Mu Test",
+                      run=lambda argv: None, madden_running=lambda: False,
+                      manager_running=lambda: False, process_identity=lambda: None,
+                      fingerprint=lambda pack: {"pack": pack}, preflight=True,
+                      preflight_state=_launch_state(
+                          ea={"process": False, "window": None, "critical_offline": None,
+                              "log": None}))
+    assert out["status"] == "ok", out
+    rows = {row["check"]: row for row in out["preflight"]["checks"]}
+    assert rows["ea-client"]["answer"] == "warn"
+    assert "dismissed app is expected" in rows["ea-client"]["note"]
+    assert out["preflight"]["ok"] is True
+
+
+def test_the_real_preflight_reports_offline_mode_instead_of_refusing(tmp_path, monkeypatch):
+    """D38: offline mode is a supported environment. The row reports the state, and the splash is
+    dismissed once the game exists, so the launch proceeds."""
+    from tests.test_madden_pilot_jobs import fake_madden, make_pilot
+
+    out = jobs.launch(make_pilot(tmp_path, fake_madden()[0]), pack="Mu Test",
+                      run=lambda argv: None, madden_running=lambda: False,
+                      manager_running=lambda: False, process_identity=lambda: None,
+                      fingerprint=lambda pack: {"pack": pack}, preflight=True,
+                      preflight_state=_launch_state(
+                          offline={"value": True, "evidence": '"offline": true',
+                                   "file": "EADesktop.log"}))
+    assert out["status"] == "ok", out
+    rows = {row["check"]: row for row in out["preflight"]["checks"]}
+    assert rows["ea-offline-mode"]["answer"] == "warn"
+    assert "supported" in rows["ea-offline-mode"]["note"]
+    assert out["preflight"]["ok"] is True
+
+
+def test_a_stale_helper_is_reported_then_cleared_not_refused(tmp_path, monkeypatch):
+    """The `ea-helper` row no longer refuses (the clear does the work): it reports the helper, and
+    the clear kills it in the same run."""
+    from tests.test_madden_pilot_jobs import fake_madden, make_pilot
+
+    monkeypatch.setattr(jobs, "splash_read",
+                        lambda names=None, caller=None: read(HELPER, ages={HELPER: 300}))
+    killed = []
+    monkeypatch.setattr(jobs, "kill_splash_holder",
+                        lambda name, caller=None: killed.append(name) or {"killed": [3]})
+    out = jobs.launch(make_pilot(tmp_path, fake_madden()[0]), pack="Mu Test",
+                      run=lambda argv: None, madden_running=lambda: False,
+                      manager_running=lambda: False, process_identity=lambda: None,
+                      fingerprint=lambda pack: {"pack": pack}, preflight=True,
+                      preflight_state=_launch_state(helper={"running": True, "madden": False}))
+    assert out["status"] == "ok", out
+    rows = {row["check"]: row for row in out["preflight"]["checks"]}
+    assert rows["ea-helper"]["answer"] == "warn"
+    assert killed[0] == HELPER
+
+
+# ----------------------------------------------------------------------- MENU_SCREENS (M-2246)
+def test_a_launch_that_lands_on_the_main_menu_rail_is_a_success(tmp_path, monkeypatch):
+    """Both healthy live launches on 2026-11-19 reported `stopped` because `MENU_SCREENS` omitted
+    `MAIN_MENU_RAIL`, which the vanilla pack's main menu reads as. A launch that lands on it is a
+    success (M-2246/M-2247)."""
+    from tests.test_madden_pilot_jobs import fake_madden, make_pilot
+
+    assert "MAIN_MENU_RAIL" in jobs.MENU_SCREENS
+    monkeypatch.setattr(jobs, "splash_read", lambda names=None, caller=None: read())
+    out = jobs.launch(make_pilot(tmp_path, fake_madden(start="MAIN_MENU_RAIL")[0]), pack="Mu Test",
+                      run=lambda argv: None, madden_running=lambda: False,
+                      manager_running=lambda: False, process_identity=lambda: None,
+                      fingerprint=lambda pack: {"pack": pack}, preflight=False)
+    assert out["status"] == "ok", out
+    assert out["screen"] == "MAIN_MENU_RAIL"
+
+
+# ------------------------------------------------------------------------------------ the CLI
 def test_both_launching_subcommands_take_keep_splash_and_others_do_not():
     from tools.madden_pilot.__main__ import build_parser
 

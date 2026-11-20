@@ -357,10 +357,46 @@ CLASSES: Sequence[Class] = (
         "EA Desktop is not signed in (FSM awaitingAuthentication, then a 100105 token failure)",
         (r"^EA Desktop is not signed in",),
     ),
+    # A missing client: the splash dismissal kills EADesktop, so this is the same run's queued-clear
+    # or the next launch before D38 (2 refusals in the corpus, 2026-11-18 and 2026-11-19). It is an
+    # allowance now — recorded, the hand-off restarts the app — and the row stays for old receipts.
+    Class(
+        "refused-ea-client",
+        "EA Desktop (EADesktop.exe) is not running",
+        (r"^EA Desktop \(EADesktop\.exe\) is not running",),
+    ),
+    # Offline mode: refused before D38 (2 refusals in the corpus), an allowance since (reported, not
+    # refused) — the splash is dismissed once the game exists and offline mode is supported.
+    Class(
+        "refused-ea-offline-mode",
+        "EA Desktop is in offline mode",
+        (r"^EA Desktop is in offline mode",),
+    ),
     Class(
         "refused-ea-helper",
         "a leftover EALaunchHelper.exe is still running while Madden is not",
         (r"^a leftover EALaunchHelper\.exe",),
+    ),
+    # The launched manager exited with no Madden window (M-1783): the hand-off to EA Desktop was
+    # dropped. 15 in the corpus, so it is the most common launch failure, not an investigation.
+    Class(
+        "launch-manager-exited",
+        "MMC Mod Manager exited and no window appeared (the hand-off to EA Desktop was dropped)",
+        (r"^MMC Mod Manager exited <seconds> ago and no .* window appeared",),
+    ),
+    # The title screen cannot be pressed without its own prompt (audit-11 LV2 finding 1): a logo-only
+    # frame is not evidence the title is ready, and pressing blind is how a load gets skipped.
+    Class(
+        "forbidden-title-prompt-missing",
+        "TITLE_SCREEN does not carry its own prompt",
+        (r"^TITLE_SCREEN does not carry its own prompt",),
+    ),
+    # The direct route's applied-pack proof (audit-codex P1, M-1995): `datapath.old` names another
+    # pack than the one asked for, so starting the exe would run the wrong mod.
+    Class(
+        "refused-pack-not-applied",
+        "the pack MMC has applied is not the pack asked for",
+        (r"^the pack MMC has applied is ",),
     ),
     Class(
         "refused-mmc-missing",

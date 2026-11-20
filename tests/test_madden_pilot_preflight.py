@@ -114,13 +114,17 @@ def test_a_healthy_machine_passes_and_every_check_reports_its_answer(tmp_path):
     assert by["loaded-record"]["answer"] == "none"
 
 
-def test_no_ea_desktop_is_one_named_refusal(tmp_path):
-    # M-1783: the Mod Manager hands the launch to EA Desktop, so with no client no window can come.
+def test_no_ea_desktop_is_reported_not_refused(tmp_path):
+    """D38 (JR 2026-11-19): the splash dismissal kills `EADesktop.exe`, so a missing client is the
+    expected state after a dismissal — MMC's hand-off restarts it (measured 21:02:01, M-2246). The
+    row reports `warn` and the launch proceeds; the old refusal is gone."""
     pilot = make_pilot(tmp_path, fake_madden()[0])
     summary = run_checks(pilot, tmp_path, ea=EA_GONE)
-    assert summary["ok"] is False
-    assert "EA Desktop (EADesktop.exe) is not running" in summary["refusal"]
-    assert {c["check"]: c for c in summary["checks"]}["ea-client"]["answer"] == "refused"
+    assert summary["ok"] is True, summary["refusal"]
+    entry = {c["check"]: c for c in summary["checks"]}["ea-client"]
+    assert entry["answer"] == "warn"
+    assert "dismissed app is expected" in entry["note"]
+    assert entry["process"] is False
 
 
 def test_a_windowless_critical_offline_client_is_refused(tmp_path):
@@ -166,15 +170,15 @@ def test_ea_session_evidence_that_cannot_be_read_passes_as_unchecked(tmp_path):
     assert entry["answer"] == "unknown" and "recorded, not refused" in entry["note"]
 
 
-def test_a_leftover_launch_helper_is_named_and_refused(tmp_path):
-    """M-2011: two helpers left past their watchdog, invisible to the MMC-only `mod-manager` row."""
+def test_a_leftover_launch_helper_is_reported_then_cleared_not_refused(tmp_path):
+    """M-2011's helper, under D38/audit-10 F3: the row reports it, and the launch's pre-launch clear
+    ends it after every other refusal has passed; a helper the clear cannot end is refused there."""
     pilot = make_pilot(tmp_path, fake_madden()[0])
     summary = run_checks(pilot, tmp_path, helper={"running": True, "madden": False})
-    assert summary["ok"] is False
-    assert "EALaunchHelper.exe is still running while Madden is not" in summary["refusal"]
-    assert "kill --name EALaunchHelper.exe" in summary["refusal"]
+    assert summary["ok"] is True, summary["refusal"]
     entry = {c["check"]: c for c in summary["checks"]}["ea-helper"]
-    assert entry["answer"] == "refused" and entry["watchdog_s"] == jobs.EA_HELPER_WATCHDOG_S
+    assert entry["answer"] == "warn" and entry["watchdog_s"] == jobs.EA_HELPER_WATCHDOG_S
+    assert "cleared before the start" in entry["note"]
 
 
 def test_a_helper_beside_a_running_game_is_recorded_not_refused(tmp_path):
@@ -617,16 +621,19 @@ def test_a_loaded_record_is_only_a_contradiction_when_it_is_pinned_to_the_runnin
 # ------------------------------------------------------------------------- wiring into the jobs
 def test_launch_refuses_on_the_preflight_and_records_it_in_result_json(tmp_path, notices):
     ran = []
+    missing = {**packs_with("Mu Base"), "pack": "Mu Test", "present": False}
     out = jobs.launch(make_pilot(tmp_path, fake_madden()[0]), pack="Mu Test", run=ran.append,
                       madden_running=lambda: False, manager_running=lambda: False, folder=tmp_path,
-                      preflight_state={"ea": EA_GONE})
+                      preflight_state={"ea": EA_OK, "session": EA_SESSION_OK, "offline": False,
+                                       "helper": HELPER_GONE, "packs": missing})
     assert out["status"] == "refused"
-    assert "EA Desktop (EADesktop.exe) is not running" in out["why"]
+    assert "the pack 'Mu Test' is not in the Mod Manager's config" in out["why"]
     assert ran == []                                  # nothing was started
+    assert "splash" in out                           # F4: the key rides on a refusal too
     saved = result_json(tmp_path)
     assert saved["status"] == "refused"
     assert [c["check"] for c in saved["preflight"]["checks"]][0] == "game"
-    assert {c["check"]: c for c in saved["preflight"]["checks"]}["ea-client"]["answer"] == "refused"
+    assert {c["check"]: c for c in saved["preflight"]["checks"]}["pack"]["answer"] == "refused"
 
 
 def test_a_healthy_launch_records_the_preflight_on_the_result(tmp_path, notices):

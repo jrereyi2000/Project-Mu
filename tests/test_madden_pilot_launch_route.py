@@ -145,17 +145,19 @@ def test_missing_evidence_is_no_answer(monkeypatch, tmp_path):
 
 
 # ------------------------------------------------------------------------- the preflight's row
-def test_offline_mode_on_is_refused_with_the_fix(tmp_path):
+def test_offline_mode_on_is_reported_not_refused(tmp_path):
+    """D38 (JR 2026-11-19): offline mode is a supported environment. Since the splash is dismissed
+    once `Madden27.exe` exists, the row reports the state and the launch proceeds — the old refusal
+    is gone."""
     pilot = make_pilot(tmp_path, fake_madden()[0])
     summary = run_checks(pilot, tmp_path, offline={"value": True, "source": "log",
                                                    "file": "EADesktop.log",
                                                    "evidence": "EA Desktop's own log states "
                                                                "offline mode true"})
-    assert summary["ok"] is False
-    assert "offline mode" in summary["refusal"]
-    assert "turn EA Desktop's offline mode off (client online) and launch again" in summary["refusal"]
+    assert summary["ok"] is True, summary["refusal"]
     row = {c["check"]: c for c in summary["checks"]}["ea-offline-mode"]
-    assert row["answer"] == "refused" and row["offline_mode"] is True
+    assert row["answer"] == "warn" and row["offline_mode"] is True
+    assert "supported" in row["note"]
     assert row["file"] == "EADesktop.log"
 
 
@@ -185,18 +187,18 @@ def test_the_direct_route_skips_both_ea_checks(tmp_path):
     assert by["ea-client"]["answer"] == "skipped" and by["ea-offline-mode"]["answer"] == "skipped"
 
 
-def test_the_offline_refusal_lands_on_result_json(tmp_path, notices):
+def test_the_offline_state_lands_on_result_json(tmp_path, notices):
     ran = []
     out = jobs.launch(make_pilot(tmp_path, fake_madden()[0]), pack="Mu Test", run=ran.append,
                       madden_running=lambda: False, manager_running=lambda: False, folder=tmp_path,
                       preflight_state={"ea": EA_OK, "packs": packs_with("Mu Test"),
                                        "offline": {"value": True, "file": "EADesktop.log",
                                                    "evidence": "offline mode true"}})
-    assert out["status"] == "refused" and "offline mode" in out["why"]
-    assert ran == []
+    assert out["status"] == "ok", out
+    assert ran == [jobs.launch_command("Mu Test")]
     saved = result_json(tmp_path)
     row = {c["check"]: c for c in saved["preflight"]["checks"]}["ea-offline-mode"]
-    assert row["answer"] == "refused"
+    assert row["answer"] == "warn" and row["offline_mode"] is True
 
 
 # ---------------------------------------------------------------------------- the direct route
@@ -559,10 +561,12 @@ def test_the_config_is_read_when_the_logs_folder_is_absent(monkeypatch, tmp_path
     state = jobs.ea_offline_mode()
     assert state["value"] is True and state["source"] == "config"
     assert state["file"].endswith("settings.json")
-    # And the preflight refuses on it, naming the file it read.
+    # And the preflight reports it (not refuses it) naming the file it read.
     pilot = make_pilot(tmp_path, fake_madden()[0])
     summary = run_checks(pilot, tmp_path, offline=state)
-    assert summary["ok"] is False and "settings.json" in summary["refusal"]
+    assert summary["ok"] is True, summary["refusal"]
+    row = {c["check"]: c for c in summary["checks"]}["ea-offline-mode"]
+    assert row["answer"] == "warn" and row["file"].endswith("settings.json")
 
 
 def test_a_generic_offline_flag_in_a_config_is_not_offline_mode(monkeypatch, tmp_path):

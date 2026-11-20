@@ -710,6 +710,63 @@ def test_kill_graceful_closes_the_window_without_force(agent, capsys, monkeypatc
     assert seen == [["taskkill", "/PID", "4242", "/F"]]
 
 
+def test_a_pid_that_had_already_exited_is_stale_not_a_failure(agent, capsys, monkeypatch):
+    """F7 (measured live 2026-11-19): EA's short-lived `compatibility32\\EADesktop.exe` child shares
+    the image name, so a PID read a moment earlier can be gone by the time `taskkill` runs. That is
+    the kill doing what was asked: recorded on `stale`, no error, and the other PIDs are still
+    ended. Before the fix the first stale PID raised and the caller lost every PID that died."""
+    import types
+    replies = {1: (0, ""), 2: (1, 'ERROR: The process "2" not found.'), 3: (0, "")}
+    seen = []
+
+    def run(argv, **k):
+        pid = int(argv[2])
+        seen.append(pid)
+        code, err = replies[pid]
+        return types.SimpleNamespace(returncode=code, stdout="", stderr=err)
+
+    monkeypatch.setattr(agent, "_pids_of", lambda name: [1, 2, 3])
+    monkeypatch.setattr(agent, "elevated", lambda pid: False)
+    monkeypatch.setattr(agent.subprocess, "run", run)
+    code, res = _run(agent, capsys, ["kill", "--name", "EADesktop.exe"])
+    assert code == 0 and res["ok"] is True
+    assert res["killed"] == [1, 3] and res["stale"] == [2]
+    assert seen == [1, 2, 3]                    # the stale PID does not stop the set
+
+
+def test_a_genuine_kill_failure_still_carries_the_pids_that_died(agent, capsys, monkeypatch):
+    """A real refusal (an access error) is still an error, and the PIDs ended before it ride on it,
+    so a partly successful pass never loses them (F7)."""
+    import types
+
+    def run(argv, **k):
+        pid = int(argv[2])
+        if pid == 2:
+            return types.SimpleNamespace(returncode=1, stdout="", stderr="Access is denied.")
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(agent, "_pids_of", lambda name: [1, 2])
+    monkeypatch.setattr(agent, "elevated", lambda pid: False)
+    monkeypatch.setattr(agent.subprocess, "run", run)
+    code, res = _run(agent, capsys, ["kill", "--name", "EADesktop.exe"])
+    assert code == 1 and res["ok"] is False
+    assert res["killed"] == [1] and res["stale"] == []
+    assert "Access is denied" in res["error"]
+
+
+def test_processes_reports_pids_and_the_oldest_age(agent, capsys, monkeypatch):
+    """The splash clear's read: is each image running, with its PIDs and how long the oldest has
+    been up — the age that tells a stale helper from one whose launch is still in flight."""
+    monkeypatch.setattr(agent, "_pids_of", lambda name: {
+        "EALaunchHelper.exe": [11, 12], "EADesktop.exe": []}[name])
+    monkeypatch.setattr(agent.time, "time", lambda: 1000.0)
+    monkeypatch.setattr(agent, "process_started", lambda pid: {11: 880.0, 12: 940.0}.get(pid))
+    code, res = _run(agent, capsys, ["processes", "--names", "EALaunchHelper.exe,EADesktop.exe"])
+    assert code == 0 and res["ok"] is True
+    assert res["processes"]["EALaunchHelper.exe"] == {"alive": True, "pids": [11, 12], "age_s": 60.0}
+    assert res["processes"]["EADesktop.exe"] == {"alive": False, "pids": [], "age_s": None}
+
+
 # ---------------------------------------------------------------- audit-11 F2/F3/F5 (07638d25)
 def _timeline(agent, monkeypatch, *, missing=(), focus_cost=1.0, foreground_at=None, step=0.01):
     """A fake agent clock on a timeline: the window is missing inside each `(a, b)` of `missing`,

@@ -11,6 +11,7 @@ one JSON line and exits 0 when ``"ok": true``, 1 otherwise:
     record  --title RE --dir D --seconds S --fps F [--width 960]        JPEG frames of the client area
     run     --exe PATH [--args ...]                       start a process (never elevated)
     kill    --name EXE                                    end Madden27.exe / MMCModManager.exe / the EA splash helpers
+    processes --names A,B                                 is each image running (PIDs and oldest age, read-only)
 
 Safety rules (spike P-a, plan R8):
 - Madden minimizes when it loses focus, so ``look`` and ``key`` check the target is the foreground
@@ -62,9 +63,9 @@ MADDEN_TITLE = r"^Madden NFL 27$"
 # offers this kill as the fix — an offer the allow-list would otherwise refuse. `EALauncher.exe` and
 # `EADesktop.exe` joined it for the splash dismissal (JR 2026-11-19): the launch path kills the two
 # helpers before it starts and all three once `Madden27.exe` exists, so EA's shared-RTP splash
-# cannot sit over the game. JR's ruling was explicit — EA Desktop is in offline mode by design, the
-# game keeps its entitlement without the app, so the app is killed with the splash rather than kept
-# for a sign-in session it is not holding.
+# cannot sit over the game. The splash is dismissed whichever mode the client is in — offline mode
+# is supported, not the cause (D38; the measured cause was an unanswered permissions dialog, M-2230)
+# — and the game keeps its entitlement with the app gone, so there is no sign-in session to protect.
 KILL_ALLOW = ("Madden27.exe", "MMCModManager.exe", "EALaunchHelper.exe", "EALauncher.exe",
               "EADesktop.exe")
 ABORT_CORNER_PX = 5
@@ -650,6 +651,60 @@ def _pids_of(name: str) -> list[int]:
     return pids
 
 
+def process_started(pid: int) -> float | None:
+    """The process's start time as Unix seconds, or None when it cannot be read.
+
+    `GetProcessTimes` is the one reading the splash clear needs to tell a **queued** launch (a
+    helper past its own 60 s watchdog) from one **already in flight** (the helper is up and
+    `Madden27.exe` has not spawned yet, about 26 s on M-2230's receipts). Oldest-first age, the same
+    query `tasklist` cannot answer."""
+    h = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not h:
+        return None
+    try:
+        creation = wintypes.FILETIME()
+        exit_time = wintypes.FILETIME()
+        kernel_time = wintypes.FILETIME()
+        user_time = wintypes.FILETIME()
+        if not kernel32.GetProcessTimes(h, ctypes.byref(creation), ctypes.byref(exit_time),
+                                        ctypes.byref(kernel_time), ctypes.byref(user_time)):
+            return None
+    finally:
+        kernel32.CloseHandle(h)
+    ticks = (creation.dwHighDateTime << 32) | creation.dwLowDateTime
+    return ticks / 1e7 - 11644473600.0          # 1601-01-01 -> 1970-01-01, in seconds
+
+
+def cmd_processes(a) -> dict:
+    """Is each image name running, with its PIDs and the oldest one's age.
+
+    One read for the splash clear (`jobs.splash_read`): `tasklist` answers the PIDs, and each PID's
+    own start time answers how long the image has been up. The age is what separates a stale
+    `EALaunchHelper.exe` from one whose launch is still in flight, so the clear can stop guessing.
+    Read-only; a name that is not running is `{"alive": false, "pids": [], "age_s": null}`."""
+    names = [n.strip() for n in str(a.names or "").split(",") if n.strip()]
+    table = {}
+    now = time.time()
+    for name in names:
+        pids = _pids_of(name)
+        ages = [age for age in (process_started(pid) for pid in pids) if age is not None]
+        oldest = max(ages) if ages else None
+        table[name] = {"alive": bool(pids), "pids": pids,
+                       "age_s": round(now - oldest, 1) if oldest is not None else None}
+    return {"ok": True, "processes": table}
+
+
+def _already_gone(text: str) -> bool:
+    """Whether a `taskkill` failure says the PID had already exited (not a failed kill).
+
+    EA's short-lived `compatibility32\\EADesktop.exe` child shares the image name, so a PID read a
+    moment earlier can be gone by the time `taskkill` runs; that is the kill doing what was asked,
+    not an error (audit-10 F7, measured live 2026-11-19)."""
+    lowered = (text or "").casefold()
+    return any(marker in lowered for marker in (
+        "not found", "no running instance", "no such process", "could not be found"))
+
+
 def cmd_kill(a) -> dict:
     """End Madden27.exe, MMCModManager.exe, EALaunchHelper.exe, EALauncher.exe or EADesktop.exe.
 
@@ -658,8 +713,14 @@ def cmd_kill(a) -> dict:
     launch-complete event that never comes and stays running with nothing to launch, and two of
     them piled up over three launches on 2026-11-18 (M-2011, `KILL_ALLOW`). Its sibling
     `EALauncher.exe` and the app itself (`EADesktop.exe`) joined it for the splash dismissal (JR
-    2026-11-19): EA Desktop runs in offline mode by design, so the app holds no session worth
-    protecting, and all three are killed once `Madden27.exe` exists.
+    2026-11-19): the splash is dismissed once `Madden27.exe` exists, whichever mode the client is
+    in (D38 — offline mode is supported and is not the cause; an unanswered permissions dialog was,
+    M-2230), and the game keeps its entitlement with the app gone.
+
+    **A PID that had already exited is not a failure** (audit-10 F7): `taskkill`'s "not found" means
+    the process is gone, which is what the kill asked for, so it is recorded on `stale` and the rest
+    of the set still runs. The PIDs that died ride back on `killed` — and on an error too, so a
+    partly successful pass never loses them.
 
     `--graceful` sends the window close (taskkill without /F) instead of the hard terminate: the
     game's EA AntiCheat seems to leave the *next* launch to die within a minute or two when the
@@ -670,14 +731,18 @@ def cmd_kill(a) -> dict:
     for pid in pids:
         if elevated(pid) is not False:
             raise AgentError(f"refusing to kill elevated (or unreadable) process {name} pid {pid}")
-    killed = []
+    killed, stale = [], []
     for pid in pids:
         argv = ["taskkill", "/PID", str(pid)] + ([] if a.graceful else ["/F"])
         r = subprocess.run(argv, capture_output=True, text=True)
         if r.returncode != 0:
-            raise AgentError(f"taskkill {pid} failed: {(r.stderr or r.stdout).strip()}", killed=killed)
+            detail = (r.stderr or r.stdout).strip()
+            if _already_gone(detail):
+                stale.append(pid)
+                continue
+            raise AgentError(f"taskkill {pid} failed: {detail}", killed=killed, stale=stale)
         killed.append(pid)
-    return {"ok": True, "name": name, "killed": killed}
+    return {"ok": True, "name": name, "killed": killed, "stale": stale}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -725,6 +790,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--graceful", action="store_true",
                    help="close the window (taskkill without /F) instead of terminating the process")
     s.set_defaults(fn=cmd_kill)
+    s = sub.add_parser("processes")
+    s.add_argument("--names", required=True,
+                   help="comma-separated image names, e.g. EALaunchHelper.exe,EADesktop.exe")
+    s.set_defaults(fn=cmd_processes)
     return p
 
 
