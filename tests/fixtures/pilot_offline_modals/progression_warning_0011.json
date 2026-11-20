@@ -1,0 +1,389 @@
+{
+ "step": 11,
+ "screen": "PROGRESSION_WARNING",
+ "lines": [
+  "CURRENT FRANCHISES",
+  "SELECT",
+  "PROGRESSION WARNING",
+  "Unable to connect to EA servers. You will not be able to earn progression towards",
+  "your objectives or cosmetic unlocks. Please try reconnecting to EA servers, or",
+  "continue.",
+  "PROCEED WITHOUT PROGRESSION",
+  "CANCEL"
+ ],
+ "words": [
+  {
+   "text": "CURRENT",
+   "box": [
+    77,
+    42,
+    113,
+    32
+   ],
+   "line": 0
+  },
+  {
+   "text": "FRANCHISES",
+   "box": [
+    198,
+    42,
+    151,
+    32
+   ],
+   "line": 0
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "PROGRESSION",
+   "box": [
+    759,
+    654,
+    231,
+    41
+   ],
+   "line": 2
+  },
+  {
+   "text": "WARNING",
+   "box": [
+    998,
+    654,
+    164,
+    41
+   ],
+   "line": 2
+  },
+  {
+   "text": "Unable",
+   "box": [
+    533,
+    724,
+    71,
+    18
+   ],
+   "line": 3
+  },
+  {
+   "text": "to",
+   "box": [
+    610,
+    725,
+    21,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "connect",
+   "box": [
+    639,
+    725,
+    84,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "to",
+   "box": [
+    730,
+    725,
+    20,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "EA",
+   "box": [
+    759,
+    725,
+    28,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "servers.",
+   "box": [
+    793,
+    729,
+    82,
+    12
+   ],
+   "line": 3
+  },
+  {
+   "text": "You",
+   "box": [
+    883,
+    725,
+    40,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "will",
+   "box": [
+    929,
+    724,
+    32,
+    17
+   ],
+   "line": 3
+  },
+  {
+   "text": "not",
+   "box": [
+    969,
+    725,
+    33,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "be",
+   "box": [
+    1009,
+    724,
+    26,
+    17
+   ],
+   "line": 3
+  },
+  {
+   "text": "able",
+   "box": [
+    1041,
+    724,
+    43,
+    17
+   ],
+   "line": 3
+  },
+  {
+   "text": "to",
+   "box": [
+    1091,
+    725,
+    20,
+    16
+   ],
+   "line": 3
+  },
+  {
+   "text": "earn",
+   "box": [
+    1119,
+    729,
+    44,
+    12
+   ],
+   "line": 3
+  },
+  {
+   "text": "progression",
+   "box": [
+    1171,
+    724,
+    125,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "towards",
+   "box": [
+    1303,
+    724,
+    86,
+    17
+   ],
+   "line": 3
+  },
+  {
+   "text": "your",
+   "box": [
+    550,
+    752,
+    47,
+    17
+   ],
+   "line": 4
+  },
+  {
+   "text": "objectives",
+   "box": [
+    604,
+    747,
+    108,
+    22
+   ],
+   "line": 4
+  },
+  {
+   "text": "or",
+   "box": [
+    719,
+    752,
+    21,
+    13
+   ],
+   "line": 4
+  },
+  {
+   "text": "cosmetic",
+   "box": [
+    747,
+    747,
+    95,
+    18
+   ],
+   "line": 4
+  },
+  {
+   "text": "unlocks.",
+   "box": [
+    849,
+    747,
+    83,
+    18
+   ],
+   "line": 4
+  },
+  {
+   "text": "Please",
+   "box": [
+    941,
+    747,
+    67,
+    18
+   ],
+   "line": 4
+  },
+  {
+   "text": "try",
+   "box": [
+    1015,
+    749,
+    28,
+    20
+   ],
+   "line": 4
+  },
+  {
+   "text": "reconnecting",
+   "box": [
+    1050,
+    747,
+    137,
+    22
+   ],
+   "line": 4
+  },
+  {
+   "text": "to",
+   "box": [
+    1195,
+    749,
+    20,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "EA",
+   "box": [
+    1223,
+    748,
+    29,
+    17
+   ],
+   "line": 4
+  },
+  {
+   "text": "servers,",
+   "box": [
+    1258,
+    752,
+    83,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "or",
+   "box": [
+    1349,
+    752,
+    21,
+    13
+   ],
+   "line": 4
+  },
+  {
+   "text": "continue.",
+   "box": [
+    913,
+    771,
+    94,
+    17
+   ],
+   "line": 5
+  },
+  {
+   "text": "PROCEED",
+   "box": [
+    811,
+    858,
+    79,
+    20
+   ],
+   "line": 6
+  },
+  {
+   "text": "WITHOUT",
+   "box": [
+    894,
+    858,
+    85,
+    20
+   ],
+   "line": 6
+  },
+  {
+   "text": "PROGRESSION",
+   "box": [
+    984,
+    858,
+    124,
+    20
+   ],
+   "line": 6
+  },
+  {
+   "text": "CANCEL",
+   "box": [
+    931,
+    913,
+    59,
+    21
+   ],
+   "line": 7
+  }
+ ],
+ "loaded_franchise": "TUNE-SB22R",
+ "png": null,
+ "source": "data/pilot_runs/2026-11-20_083743_sim-season/steps/0011_PROGRESSION_WARNING.png"
+}

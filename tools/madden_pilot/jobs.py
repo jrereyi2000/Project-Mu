@@ -4416,10 +4416,18 @@ def _load_franchise(pilot, tile, save=None, folder=None, solo=False):
         pilot.stop(f"couldn't find the {tile} tile in CURRENT FRANCHISES", Stuck)
     pilot.confirm_on("FRANCHISE_LIST", tile)
     # the dialog may take a moment; CURRENT FRANCHISES stays behind it and behind the loading frames
-    _, screen = wait_known(pilot, ["PROGRESSION_WARNING", *HUBS], 60)
+    _, screen = wait_known(pilot, ["PROGRESSION_WARNING", "FRANCHISE_PATCHING_SUCCESS", *HUBS], 60)
     if screen == "PROGRESSION_WARNING":
         pilot.highlight("PROCEED WITHOUT PROGRESSION")
         pilot.confirm_on("PROGRESSION_WARNING", "PROCEED WITHOUT PROGRESSION")
+        _, screen = wait_known(pilot, ["FRANCHISE_PATCHING_SUCCESS", *HUBS], LOAD_TIMEOUT)
+    if screen == "FRANCHISE_PATCHING_SUCCESS":
+        # A clone made before build 3487906 raises this after the progression warning (or on its
+        # own when the warning does not come): one unlabelled SELECT, so one dismiss. Measured
+        # 2026-11-20, `data/pilot_runs/2026-11-20_083743_sim-season` steps 0012-0046 — 35 looks on
+        # the modal, 120 s, then a hand-back because the catalog did not know the frame (M-2376,
+        # M-2382). The patched baseline (D40) was hand-patched once and never raises it again.
+        pilot.dismiss()
         wait_known(pilot, list(HUBS), LOAD_TIMEOUT)
     if save:
         _verify_loaded(pilot, save, folder or saves_dir())

@@ -1,0 +1,154 @@
+{
+ "step": 15,
+ "screen": "UNKNOWN",
+ "lines": [
+  "FRANCHISE PATCHING SUCCESS",
+  "Your offline Franchise has been patched to the latest version.",
+  "SELECT"
+ ],
+ "words": [
+  {
+   "text": "FRANCHISE",
+   "box": [
+    703,
+    757,
+    184,
+    41
+   ],
+   "line": 0
+  },
+  {
+   "text": "PATCHING",
+   "box": [
+    896,
+    757,
+    164,
+    41
+   ],
+   "line": 0
+  },
+  {
+   "text": "SUCCESS",
+   "box": [
+    1068,
+    757,
+    150,
+    41
+   ],
+   "line": 0
+  },
+  {
+   "text": "Your",
+   "box": [
+    641,
+    828,
+    49,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "offline",
+   "box": [
+    698,
+    827,
+    63,
+    17
+   ],
+   "line": 1
+  },
+  {
+   "text": "Franchise",
+   "box": [
+    769,
+    827,
+    100,
+    17
+   ],
+   "line": 1
+  },
+  {
+   "text": "has",
+   "box": [
+    876,
+    827,
+    35,
+    17
+   ],
+   "line": 1
+  },
+  {
+   "text": "been",
+   "box": [
+    918,
+    827,
+    51,
+    17
+   ],
+   "line": 1
+  },
+  {
+   "text": "patched",
+   "box": [
+    977,
+    827,
+    84,
+    21
+   ],
+   "line": 1
+  },
+  {
+   "text": "to",
+   "box": [
+    1069,
+    828,
+    20,
+    16
+   ],
+   "line": 1
+  },
+  {
+   "text": "the",
+   "box": [
+    1096,
+    827,
+    33,
+    17
+   ],
+   "line": 1
+  },
+  {
+   "text": "latest",
+   "box": [
+    1136,
+    827,
+    56,
+    17
+   ],
+   "line": 1
+  },
+  {
+   "text": "version.",
+   "box": [
+    1198,
+    827,
+    81,
+    17
+   ],
+   "line": 1
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1043,
+    45,
+    16
+   ],
+   "line": 2
+  }
+ ],
+ "loaded_franchise": "TUNE-SB22R",
+ "png": null,
+ "source": "data/pilot_runs/2026-11-20_083743_sim-season/steps/0015_UNKNOWN.png"
+}

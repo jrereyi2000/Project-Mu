@@ -708,6 +708,44 @@
         ]
       }
     },
+    "FRANCHISE_PATCHING_SUCCESS": {
+      "note": "MEASURED 2026-11-20 (PC-1, `data/pilot_runs/2026-11-20_083743_sim-season/steps/0015_UNKNOWN.png`, all 35 looks 0012-0046): loading a franchise whose own save is OLDER than the game build raises `FRANCHISE PATCHING SUCCESS / Your offline Franchise has been patched to the latest version.` with one `SELECT` hint and NO labelled button, drawn over the load art, and it stays on screen until one Space is spent on it (that run pressed nothing for 120 s and handed back, which is why the modal read UNKNOWN then). One Space dismisses it and the franchise goes on loading into its hub: on PC-2 the same two offline dialogs — PROGRESSION_WARNING then this one, one Space each (JR's ruling, M-2382) — took the same `boot-game` run to `status: ok` / `GAME_PREGAME_READY`, and without them the load waited and stopped with this modal showing (M-2376, M-2382). The dismiss is the `dismiss` step, Space on the focused default, the same press ACCOUNT_ERROR's unlabelled OK takes, because there is no allow-listed label on this frame to confirm by name; that is also what makes `step_advance` offer `dismiss` on it (every exit here is one dismiss). **The landing hub is not measured on either box:** no PC-1 run ever pressed it, and PC-2's one Space ended in a regular-season game week, so only HUB_WEEKLY/HUB_GAMEDAY are evidenced and HUB_BYE/DRAFT_HUB are listed because a franchise load can land there too — `goto` re-plans from whichever hub actually arrives, so a listed-but-wrong edge is never walked. Nothing plans INTO this screen (FRANCHISE_LIST has no exits: a load is confirmed on a tile, never routed), so its exits only matter as the start of a walk. The post-patch baseline (D40) was hand-patched once and never raises it again; every pre-3487906 clone does, which is what made this an unattended-run blocker rather than a one-off.",
+      "all": [
+        "FRANCHISE PATCHING SUCCESS"
+      ],
+      "any": [
+        "PATCHED TO THE LATEST VERSION"
+      ],
+      "none": [],
+      "options": [],
+      "confirm_ok": [],
+      "exits": {
+        "HUB_WEEKLY": [
+          [
+            "dismiss",
+            1
+          ]
+        ],
+        "HUB_GAMEDAY": [
+          [
+            "dismiss",
+            1
+          ]
+        ],
+        "HUB_BYE": [
+          [
+            "dismiss",
+            1
+          ]
+        ],
+        "DRAFT_HUB": [
+          [
+            "dismiss",
+            1
+          ]
+        ]
+      }
+    },
     "ROSTER_DECISION_PROMPT": {
       "note": "Spike c4: Space on a Weekly Hub roster-decision card. Never selected (JR, 2026-10-30): the cards are optional content, not interrupts, and Project Mu makes every roster decision through the save writer, never in Madden. Not a target of any exit; if the pilot ever lands here it backs out. Space accepts the highlighted choice (one blind Space put R. Walker on IR in the spike), so it is refused.",
       "all": [],
@@ -1562,6 +1600,19 @@
           ]
         ]
       }
+    },
+    "PLAY_SEASON_GAME_FLYOUT": {
+      "note": "**UNMEASURED EXCEPT ITS TWO LABELS — a `todo` entry, and no key may be pressed on it.** On PC-2 a `PLAY SEASON GAME` confirm on `HUB_GAMEDAY` opened a `20-MINUTE EXPERIENCE` flyout whose rows include `PLAY THE MOMENT` and `PLAY FULL GAME` (M-2376, M-2380, quoting the captured frame), and the pilot knew none of it: `boot-game` waited 90 s for the pregame and handed back (M-2380). **What has NOT been measured, and must be before this entry gets an exit:** the full OCR line list and every option label, which row is highlighted on arrival, and any way to leave it without starting an experience (Back? Esc? a named cancel? none — only a relaunch?). **The direct-exe route reached `GAME_PREGAME_READY` without it** (`data/pilot_runs/2026-11-20_145700_boot-game`, M-2376), so it is not on every route; whether it is MMC-specific, first-play-only or profile-state is not known, which is the difference between a dismissal route and a 'never press `PLAY SEASON GAME` on the MMC route' rule (M-2373 §2). Until the frame is read, this entry exists so a stop NAMES the flyout instead of handing back an anonymous UNKNOWN, and so nothing can route through it or press on it: `confirm_ok` is empty, `never_select` refuses Space, and `no_route` keeps it out of every walk. `PLAY THE MOMENT` is the one anchor taken from the measured frame; it is on no other catalogued screen.",
+      "all": [
+        "PLAY THE MOMENT"
+      ],
+      "any": [],
+      "none": [],
+      "confirm_ok": [],
+      "never_select": true,
+      "todo": true,
+      "no_route": true,
+      "exits": {}
     },
     "HUB_GAMEDAY": {
       "note": "Spike b8, e1: the GAMEDAY tab (MATCHUP). Buttons left to right: [WEEKLY RECAP after a played week], ADVANCE WEEK, PLAY SEASON GAME (order changes between weeks; the highlight is a white border). Space only on ADVANCE WEEK. MATCHUP is NOT a matching word any more (2026-11-10): the News Center ticker says 'matchup' on every hub tab, so a blank Weekly Hub frame matched here, the pilot pressed C to reach HUB_WEEKLY and landed on MANAGE ROSTER instead. Its tab-row anchor is `*ROSTER*` for the same reason HUB_WEEKLY's is (M-1790, 2026-11-16): the highlighted tab blurs the tab-row word beside it, so the GAMEDAY tab is what a hub eases onto after Z and its anchor must not depend on the full MANAGE ROSTER reading. 2026-11-17 (builder-39, the live guarded route): the tab row is a ring and **Z is the reliable key** — MEASURED on `CAREER-TUNE-PTUNE-FACES`, one press at a time with a look after each: Z from the WEEKLY HUB reached GAMEDAY, Z from GAMEDAY wrapped to the **OPTIONS** page, Z from OPTIONS reached the LEAGUE page (HUB_OTHER), and six presses returned to the page they started on. C is not reliable: on the same run one C moved one tab and another moved three (WEEKLY HUB to MANAGE ROSTER, MANAGE ROSTER to OPTIONS, OPTIONS to GAMEDAY), which is tier-t-live-3's doubled tab press (M-1868 §3). So the route to the OPTIONS page is `tab_prev` and nothing else: GAMEDAY to HUB_OPTIONS is one Z, and `goto` re-plans after every press, so a dropped or doubled press is just another hop in the ring.",
