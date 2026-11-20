@@ -764,7 +764,26 @@ REGIONAL_ACCENT_POC_PLAN.md` D1 (the stance as it applies to the players' layer,
 
 ---
 
-**Status of the thirty-seven: all decided (D1–D37).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
+### D38 · EA Desktop's offline mode — supported or refused?
+**DECIDED 2026-11-19 (JR: "yes offline mode is allowed, with this fix we have figured out how to get offline mode working").**
+**Offline mode is a supported environment, not a misconfiguration.** The pilot must allow it, and the splash is dismissed by
+the rule JR measured: **once `Madden27.exe` exists, kill `EALaunchHelper.exe`, `EALauncher.exe` and `EADesktop.exe`.**
+**Consequences to build to.** (a) The `ea-offline-mode` preflight row **stops refusing** — it reports the state and lets the
+launch proceed; the `ea-client` row stops refusing when `EADesktop.exe` is absent **because this rule killed it** (a dismissed
+app is expected). (b) `MMCModManager` restarts `EADesktop` itself on the next hand-off — measured live 21:02:01
+(`EALaunchHelper` 44728 → `EADesktop` 9840, `data/pilot_runs/2026-11-19_splash_cycle3/`) — so a loop needs no manual reopen.
+(c) The docs stop blaming offline mode for the splash: the splash is dismissed, whichever mode the client is in.
+**Why it matters beyond the pilot.** With offline mode working, the `EC:10007` "logged in on another device" contention that
+forced a second EA account for a second machine no longer applies: **two offline PCs on one account become plausible**
+(`PC2_RUNBOOK.md:76-81` needs rewriting, and that is a separate decision).
+**Evidence.** JR's measurement (2026-11-19) and the live proof `M-2246`: dismissal proven in cycle 1 (+74 s to `Madden27.exe`,
+then killed, menu reached), cycle 2 refused by our own `ea-client` row, cycle 2b succeeded once MMC restarted the app; no
+permissions dialog in either cycle.
+**First step.** `builder-87` — the F1/F2/F3 + F7 batch on `tools/madden_pilot/`, with this ruling as the spec.
+
+---
+
+**Status of the thirty-eight: all decided (D1–D38).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
