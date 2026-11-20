@@ -320,10 +320,17 @@ not show, all measured on the box:
   `PLAY OFFENSE ONLY` / `PLAY DEFENSE ONLY`) that the catalog does not know, so `boot-game --to
   pregame` stops on `HUB_GAMEDAY` after 90 s waiting for the card. Down to `PLAY FULL GAME`, select,
   then Space on the pivot card (`GAME_PREGAME_PIVOT`) reaches `GAME_PREGAME_READY`.
-- **Two of three tile loads crashed** right after `PROGRESSION WARNING` (*"Unable to connect to EA
-  servers…"*), with dumps in `Documents\Madden NFL 27\CrashDumps` (`07.02.39`, `10.21.08`); the
-  `--direct-exe` route reached the hub twice out of two. Relaunch once before investigating
-  (`MADDEN_FAILURES.md`, the 5-in-6 note).
+- **A tile load can die in the game itself, and it is not PC-2's fault.** Two of five loads here
+  ended with Madden gone and a dump written; **the identical fault is on PC-1** (four dumps on
+  2026-11-20 09:49–10:11 during a season sim, `248` dumps in its folder). Signature, measured from
+  the dumps on both boxes: **`EXCEPTION_ACCESS_VIOLATION` (`0xC0000005`) reading
+  `0xFFFFFFFFFFFFFFFF` at `Madden27.exe+0x119018A`** — the same instruction every time, on 135–136
+  modules, with **no `Application Error` event** in Windows' log (Frostbite's own handler writes the
+  dump, so the pilot sees *no window* rather than a dialog). The faulting thread's stack in the dump
+  belongs to the dump writer (`dbgcore`/`dbghelp`), so there is no call chain to read. Treat it as
+  the pack/build's known crash and relaunch (the 5-in-6 note); it is not the launch route, the
+  profile, or the offline client. The signature belongs in `tools/madden_failures.py` and
+  `MADDEN_FAILURES.md` — reported to the pilot's owners, not edited here.
 - **`advance` needs the game running** (`refused · Madden is not running`) — it drives the game on
   screen. From a loaded hub it did the one stop cleanly: **week 1 → week 2**, quit to
   `CURRENT FRANCHISES`, and `autosave written` over the save (sha `46eb588c` → `bc450718`).
