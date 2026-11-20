@@ -2,7 +2,8 @@
 Supersim tuning loop (docs/done/MADDEN_PILOT_AND_TUNING_PLAN.md §2.4, R4, R6).
 
   python3 -m engines.tuning.supersim_loop --run <name> --space <space.json> [--max-iters 20] [--from CAREER-MU2026]
-                                          [--to regular-season-end] [--repeats 1] [--targets PATH] [--dry-run]
+                                          [--to regular-season-end] [--repeats 1] [--targets PATH]
+                                          [--direct-exe PATH] [--dry-run]
 
 Tunes Madden's own supersim data (ebx under football/attribsys/data/supersim_*, S5) with tuning mods: one asset field
 at a time, each iteration a mod, a simulated season on a fresh clone of the baseline save, and a score against the
@@ -26,13 +27,19 @@ replaces subprocess.run in tests):
   2. python3 -m tools.mod_builder build <slug>; python3 -m tools.mod_builder install <slug> --pack "Mu Tune"
   3. per repeat (R6: average 2-3 seasons when one is too noisy):
        python3 -m tools.madden_pilot clone-save --from <base> --to CAREER-TUNE-<run>   (a fresh week-1 copy)
-       python3 -m tools.madden_pilot launch --pack "Mu Tune"
+       python3 -m tools.madden_pilot launch --pack "Mu Tune" [--direct-exe <PATH>]
        python3 -m tools.madden_pilot sim-season --save CAREER-TUNE-<run> --to <to> --auto
                                 --run-dir <iter dir>/pilot_<r>
        node pipeline/save_reader/pc_save_reader.mjs <saves>/CAREER-TUNE-<run> --out <iter dir>/snapshot_<r>.json
        engines.tuning.compare: season_from_snapshot + compare against the targets
-  4. appends {iter, change, values, score, scores, worst, accepted, ...} to data/tuning/runs/<run>/log.jsonl
-     and writes state.json (the best values so far)
+  4. appends {iter, change, values, score, scores, worst, accepted, launch_route, ...} to data/tuning/runs/<run>/log.jsonl
+     and writes state.json (the best values so far, and the route its latest iteration was launched on)
+
+  `--direct-exe PATH` (D41, off by default) is passed to the `launch` step only, as the pilot's own opt-in direct route
+  (it starts Madden27.exe itself after the applied pack is verified, with no EALauncher/RTP hand-off). Every log entry
+  records which route produced the iteration — `launch_route` is "direct-exe" or "mmc" — so a score can say which route
+  it came from. `sim-season` takes no route flag: it is a drive job that needs Madden already running (jobs.py:4504,
+  `launching=False`) and refuses otherwise, so it reuses the process `launch` started.
 
   Each iteration also closes Madden before it builds: `launch` deliberately does not restart a running Madden, and
   a process keeps the pack it started with, so without that the whole loop would score iteration 0's mod every
@@ -388,8 +395,14 @@ def _close_madden(*, running=None, close=None, force=None, sleep=None, clock=Non
 
 def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runner=None, base_save=BASE_SAVE,
               to=DEFAULT_TO, repeats=1, python=None, builds_root=None, saves_dir=None, close_madden=None,
-              save=None):
-    """Runs one iteration (change None = the baseline) and appends it to <run_dir>/log.jsonl. Returns the entry."""
+              save=None, direct_exe=None):
+    """Runs one iteration (change None = the baseline) and appends it to <run_dir>/log.jsonl. Returns the entry.
+
+    `direct_exe` is the pilot's opt-in direct launch route (D41): given, the `launch` step carries `--direct-exe PATH`;
+    `None` (the default) leaves the command exactly as it was. The entry records `launch_route` either way, so a score
+    can be attributed to the route that produced it. The path is not validated here — the pilot refuses a path that is
+    not there, or a pack it cannot prove applied, before it presses a key (MADDEN_PILOT.md §5.4)."""
+
     runner = runner or subprocess.run
     python = python or sys.executable
     saves_dir = saves_dir or SAVES_DIR
@@ -419,8 +432,10 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
     for r in range(max(1, repeats)):
         _run_cmd(runner, [python, "-m", "tools.madden_pilot", "clone-save", "--from", base_save, "--to", save],
                  "clone save")
-        _run_cmd(runner, [python, "-m", "tools.madden_pilot", "launch", "--pack", PACK, "--timeout", "900"],
-                 "launch")
+        launch = [python, "-m", "tools.madden_pilot", "launch", "--pack", PACK, "--timeout", "900"]
+        if direct_exe:
+            launch += ["--direct-exe", str(direct_exe)]
+        _run_cmd(runner, launch, "launch")
         # sim-season makes a savepoint and quits to the franchise list itself. --auto is explicit
         # (the stepped pilot is one step per call by default), and each repeat gets its own run
         # dir: --auto on a used dir restarts at steps/0001 and would overwrite the last repeat's
@@ -440,17 +455,25 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
         worst = [{"key": s.key, "sim": s.sim, "lo": s.lo, "hi": s.hi, "score": s.score} for s in report.worst(5)]
     score = round(sum(scores) / len(scores), 4)
     best = st["best"]
+    route = "direct-exe" if direct_exe else "mmc"
     entry = {"iter": n, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
              "change": None if not change or change.get("baseline") else change,
              "values": values, "score": score, "scores": scores, "best_before": best,
              "gain": None if best is None else round((best - score) / best, 4) if best else None,
              "accepted": best is None or score < best, "worst": worst, "recipe": recipe, "save": save,
+             "launch_route": route,
              "close": closed,
              "minutes": round((time.time() - t0) / 60, 1)}
+    if direct_exe:
+        entry["direct_exe"] = str(direct_exe)
     _append(run_dir, entry)
-    st_after = search_state(read_log(run_dir), fields)
+    log_after = read_log(run_dir)
+    st_after = search_state(log_after, fields)
     with open(os.path.join(run_dir, "state.json"), "w") as fh:
-        json.dump({"best": st_after["best"], "values": st_after["values"]}, fh, indent=1)
+        json.dump({"best": st_after["best"], "values": st_after["values"],
+                   # the state carries the route of the newest entry, so a resumed run's file says how it
+                   # is launching; a log written before D41 has none and reads None rather than guessing
+                   "launch_route": log_after[-1].get("launch_route") if log_after else None}, fh, indent=1)
     return entry
 
 
@@ -477,8 +500,12 @@ def _default_targets():
 
 
 def run(name, fields, *, base_ops=None, max_iters=20, base_save=BASE_SAVE, to=DEFAULT_TO, repeats=1,
-        targets_path=None, runner=None, check_ebx=None, report=print, runs_dir=None, save=None, **kw):
-    """Checks ebx, then runs the baseline and iterations until the stop rule, max_iters, or a STOP file."""
+        targets_path=None, runner=None, check_ebx=None, report=print, runs_dir=None, save=None,
+        direct_exe=None, **kw):
+    """Checks ebx, then runs the baseline and iterations until the stop rule, max_iters, or a STOP file.
+
+    `direct_exe` (D41) is passed to every iteration's `launch` step; `None` launches the way the loop always has."""
+
     if not NAME_RE.match(name or ""):
         raise Refused(f"bad run name {name!r} (letters, digits, - and _)")
     if base_save.startswith(TUNE_PREFIX) or not base_save.startswith("CAREER-"):
@@ -507,7 +534,7 @@ def run(name, fields, *, base_ops=None, max_iters=20, base_save=BASE_SAVE, to=DE
             report("stop rule: no 2% gain over the last 3 tries")
             break
         entry = iteration(run_dir, change, fields=fields, base_ops=base_ops, targets=targets, runner=runner,
-                          base_save=base_save, to=to, repeats=repeats, save=save, **kw)
+                          base_save=base_save, to=to, repeats=repeats, save=save, direct_exe=direct_exe, **kw)
         done.append(entry)
         report(format_entry(entry))
     return {"run_dir": run_dir, "iterations": done, "state": search_state(read_log(run_dir), fields)}
@@ -542,8 +569,10 @@ def format_entry(e):
         verdict = "kept, no gain"           # better than the best, but inside the noise gate (P4-05)
     else:
         verdict = "kept" if e.get("accepted") else "undone"
+    # The route is named only when it is not the loop's old default, so an mmc run's line reads as it always has
+    route = "" if e.get("launch_route", "mmc") == "mmc" else f" (launch {e['launch_route']})"
     return f"iter {e['iter']}: {what}: score {e['score']}{gain} ({verdict}); " \
-           f"worst: {worst}; {e['minutes']} min"
+           f"worst: {worst}; {e['minutes']} min{route}"
 
 
 def main(argv=None):
@@ -558,6 +587,10 @@ def main(argv=None):
     ap.add_argument("--save", help="the clone's name (default CAREER-TUNE-<run>). Keep it LETTERS ONLY: the franchise "
                                    "tile is read by OCR and `p4tune` read as `TUNE-UTUNE` (P4-01 §5.4, P4-06)")
     ap.add_argument("--targets", help="targets JSON (default data/tuning/targets_2015_2025.json)")
+    ap.add_argument("--direct-exe", metavar="PATH",
+                    help="launch the game on the pilot's direct route (Madden27.exe started itself after the applied "
+                         "pack is verified, no EALauncher/RTP hand-off; D41) instead of MMCModManager -launch. Off by "
+                         "default, and every iteration's log entry then says launch_route: direct-exe")
     ap.add_argument("--dry-run", action="store_true",
                     help="write the next iteration's recipe (fixed base_ops + tuned fields) and print what it holds")
     args = ap.parse_args(argv)
@@ -576,7 +609,8 @@ def main(argv=None):
         return 0
     try:
         out = run(args.run, fields, base_ops=base_ops, max_iters=args.max_iters, base_save=args.base_save,
-                  to=args.to, repeats=args.repeats, targets_path=args.targets, save=args.save)
+                  to=args.to, repeats=args.repeats, targets_path=args.targets, save=args.save,
+                  direct_exe=args.direct_exe)
     except (Refused, StepFailed) as e:
         print(f"refused: {e}" if isinstance(e, Refused) else f"stopped: {e}", file=sys.stderr)
         return 3

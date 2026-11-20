@@ -487,6 +487,84 @@ def test_the_clone_name_can_be_letters_only_apart_from_the_run(tmp_path):
     assert json.loads((tmp_path / "runs" / "p4tune" / "config.json").read_text())["save"] == "CAREER-TUNE-PTUNE"
 
 
+# ---------- supersim_loop: the launch route (D41) ----------
+
+DIRECT = r"C:\Program Files\EA Games\Madden NFL 27\Madden27.exe"
+
+
+def _route_run(tmp_path, runner, **kw):
+    """One offline iteration of the loop, the pilot's CLIs through a fake runner."""
+    targets = {"meta": {"seasons": [2015, 2025]},
+               "stats": {"league.points_per_team_game": {"mean": 22.0, "lo": 21.0, "hi": 23.0, "n": 11}}}
+    tpath = tmp_path / "targets.json"
+    tpath.write_text(json.dumps(targets))
+    lines = []
+    out = S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=runner, targets_path=str(tpath),
+                runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "builds"), saves_dir="/saves",
+                python="py", report=lines.append, close_madden=lambda: None, **kw)
+    return out, lines
+
+
+def _fake_runner(calls):
+    def runner(cmd, **kw):
+        calls.append(list(map(str, cmd)))
+        if cmd[0] == "node":
+            with open(cmd[cmd.index("--out") + 1], "w") as f:
+                json.dump(_sim_snapshot(), f)
+        return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+    return runner
+
+
+def test_a_run_without_direct_exe_builds_the_mmc_launch_byte_for_byte(tmp_path):
+    """Off by default: the flag changes nothing until a caller asks for the direct route (D41)."""
+    calls = []
+    out, lines = _route_run(tmp_path, _fake_runner(calls))
+    (launch,) = [c for c in calls if c[2:4] == ["tools.madden_pilot", "launch"]]
+    assert launch == ["py", "-m", "tools.madden_pilot", "launch", "--pack", "Mu Tune", "--timeout", "900"]
+    (entry,) = S.read_log(out["run_dir"])
+    assert entry["launch_route"] == "mmc"
+    assert "direct_exe" not in entry
+    assert json.loads((Path(out["run_dir"]) / "state.json").read_text())["launch_route"] == "mmc"
+    assert "direct-exe" not in lines[0]
+
+
+def test_a_run_with_direct_exe_carries_the_flag_and_names_the_route(tmp_path):
+    """D41: the launch step is the pilot's own `launch --direct-exe`, and the iteration says so."""
+    calls = []
+    out, lines = _route_run(tmp_path, _fake_runner(calls), direct_exe=DIRECT)
+    (launch,) = [c for c in calls if c[2:4] == ["tools.madden_pilot", "launch"]]
+    assert launch == ["py", "-m", "tools.madden_pilot", "launch", "--pack", "Mu Tune", "--timeout", "900",
+                      "--direct-exe", DIRECT]
+    (entry,) = S.read_log(out["run_dir"])
+    assert entry["launch_route"] == "direct-exe" and entry["direct_exe"] == DIRECT
+    assert json.loads((Path(out["run_dir"]) / "state.json").read_text())["launch_route"] == "direct-exe"
+    assert "direct-exe" in lines[0]
+    # It routes the launch only: `sim-season` drives the game already on screen (jobs.py:4504), so it
+    # takes no route flag, and the other steps are untouched.
+    (sim,) = [c for c in calls if "sim-season" in c]
+    assert "--direct-exe" not in sim
+    clone = [c for c in calls if "clone-save" in c][0]
+    assert clone == ["py", "-m", "tools.madden_pilot", "clone-save", "--from", "CAREER-MU2026",
+                     "--to", "CAREER-TUNE-unit"]
+
+
+def test_the_cli_passes_direct_exe_through_to_the_loop(tmp_path, monkeypatch):
+    space = tmp_path / "space.json"
+    space.write_text(json.dumps({"fields": FIELDS, "base_ops": []}))
+    got = {}
+
+    def fake_run(name, fields, **kw):
+        got.update(name=name, **kw)
+        return {"run_dir": str(tmp_path / "runs" / name), "iterations": [], "state": {"best": None}}
+
+    monkeypatch.setattr(S, "run", fake_run)
+    assert S.main(["--run", "unit", "--space", str(space), "--direct-exe", DIRECT]) == 0
+    assert got["direct_exe"] == DIRECT
+    got.clear()
+    assert S.main(["--run", "unit", "--space", str(space)]) == 0     # off by default
+    assert got["direct_exe"] is None
+
+
 # ---------- supersim_loop: the fixed base_ops (P4-04 F1) ----------
 
 BASE_OPS = [{"asset": "football/attribsys/data/supersim_a", "path": "Pass.Playbook", "value": 0},
