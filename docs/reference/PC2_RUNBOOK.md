@@ -62,6 +62,17 @@ python3 -c "from pipeline import mod_packs; print(mod_packs.pack_fingerprint('Mu
   the name in the command, not in the config's selection.
 - One modded launch at a time per install: two managers race over `ModData`, and a pack switch
   copies ~4.3 GB (`MADDEN_FAILURES.md` `mmc-moddata-leftover`).
+- **A copy can lose the fractional part of an mtime, and that alone changes the hash** (measured on
+  PC-2, 2026-11-20). WSL's `/mnt/c` truncates a *written* mtime to whole seconds, so `touch`/`cp`
+  from WSL cannot restore one; two enabled mods (`FranchiseMod2.2.fbmod`, `Mu_Buf12_b3487906.fbmod`)
+  had the same size and a whole-second mtime, and `Mu Test` read `7d6a093b…` until they were set
+  from Windows with the 100 ns value:
+  ```powershell
+  $i = Get-Item C:\...\Mods\Madden27\<file>.fbmod
+  $i.LastWriteTimeUtc = [datetime]::FromFileTimeUtc(<FILETIME-100ns-from-PC-1>)
+  ```
+  Read PC-1's FILETIME rather than recomputing it from a printed date (`(stat -c %Y)` is seconds
+  only); after any sync, compare **size and mtime** per enabled file, not just the pack name.
 
 ## 3. Its own Windows user and its own EA sign-in
 
@@ -120,6 +131,14 @@ export MADDEN_SAVES_DIR="/mnt/c/Users/<pc2 user>/Documents/Madden NFL 27/saves"
 - Never copy an `-AUTOSAVE` file or `PROFILE-MADDEN` from PC-1 to PC-2: the profile carries PC-1's
   user-team wiring (measured, M-1905), and a stray autosave is what makes a load pick the wrong
   state.
+- **EA cloud saves copy the folder between the boxes on one account** (measured on PC-2,
+  2026-11-20, board M-2323/M-2326): PC-2's never-used folder arrived holding **all 54 of PC-1's
+  entries** — every `CAREER-*` with its `-AUTOSAVE`, `PROFILE-MADDEN` and `ROSTER-Official`, all
+  stamped 04:14 — with PC-2 never having opened a franchise. Until cloud saves are **off on both
+  boxes**, PC-2's folder is not its own, every `CAREER-*` there is PC-1's file, and **no pilot run
+  runs on PC-2**. It also runs the other way: a save written on PC-2 can appear in PC-1's folder
+  while a run or `pipeline.watch_save` is using it. A `CAREER-TUNE-P2-*` file appearing in PC-1's
+  folder is PC-2's sync, not a save to load or ingest.
 - After every run: the folder holds `<save>` and exactly `<save>-AUTOSAVE`.
 
 ## 5. One database writer only
@@ -138,6 +157,11 @@ pgrep -af "pipeline.watch_save" || echo "no writer running"
 - Both boxes point `DATABASE_URL` at the **same** Postgres (`madden-db`); engines, the league
   office and the newsroom write there, so they are never run from two boxes on one week.
 - Scratch databases are `mu_scratch_<label>_test` inside `madden-db` and are dropped when done.
+- **On PC-2 (measured 2026-11-20):** PC-1's Postgres is reachable (`192.168.1.201:5432` opens), but
+  PC-2 has **no local database** — Docker Desktop is installed and its WSL integration is **off**
+  (`docker` runs, the daemon answers *"could not be found in this WSL 2 distro"*) and nothing listens
+  on PC-2's own `localhost:5432`. So a PC-2 job that needs the DB uses PC-1's DSN, and the one-writer
+  rule is what keeps the two boxes off each other.
 
 ## 6. Claim, pull, run, release
 
@@ -265,3 +289,11 @@ PC-2 earns its keep offline; none of this needs the game, EA or the pack.
 
 `headshots/facescan` renders from **exported** meshes and painted textures: the export itself is a
 game job (`tools.facescan_build library`/`build` on the licensed box), the render is not.
+
+**PC-2's own tooling, measured 2026-11-20 (before any of the rows above is claimed as ready):**
+`python3` is 3.14.4 and the WSL side has **no `psycopg2`**, so `python3 -m pytest` cannot import the
+DB modules until `pip install -r requirements.txt` (or a venv) is done; there is **no `node`/`npm`**,
+so the save-reader suite cannot run; there is **no Blender**; and Docker's WSL integration is off, so
+the `docker exec madden-db` forms work only from PC-1. The repo root on PC-2 is
+`/home/jean-rafael/Project-Mu`, not `/home/jrereyi/Project-Mu`, so the failure-index row's `--root`
+points there.
