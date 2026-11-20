@@ -5,16 +5,20 @@ receipt, and a run against a clone that no longer hashes to what the last run le
 both hashes named before it launches or presses a key — unless `--allow-changed-save`, whose use
 the receipt records. No PC, no database: the scripted fake Madden and a temporary saves folder.
 
-The second half is audit-c1 M-2160 (JR's D36 ruling): Mu's own writers — the league office, the
-season loop's ingest and `facescan_build save` — re-record the clone they wrote, a crash records
-`crashed` in a `finally`, a registry that cannot be read fails closed, one writer at a time holds
-the registry, and a spike passes the same guard.
+The second half is audit-c1 M-2160 (JR's D36 ruling): Mu's own writers — the league office and
+`facescan_build save` — re-record the clone they wrote, but only the write they made (a foreign
+change that landed first is not recorded and the next job still refuses it, audit-10 M-2214 N1); a
+crash records `crashed` in a `finally`, a registry that cannot be read fails closed, one writer at
+a time holds the registry, and a spike passes the same guard. The autosave→clone copy is atomic, so
+a copy killed half-way leaves the old clone rather than a truncated one (N2).
 """
 import argparse
 import hashlib
 import json
+import os
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -401,7 +405,7 @@ def test_a_season_loop_runs_through_the_league_office_without_allow_changed_save
 
     saves, clone = saves_with_clone(tmp_path)
     jobs.write_save_sha(registry, "CAREER-TUNE-X", sha(clone), status="ok", job="clone-save")
-    answers, commands = [], []
+    answers, commands, writes = [], [], []
 
     def fake_advance(run, *, runner=None, python=None, run_dir=None):
         state, why = jobs.clone_sha_state(_Shim(run_dir), "CAREER-TUNE-X", clone)
@@ -409,13 +413,19 @@ def test_a_season_loop_runs_through_the_league_office_without_allow_changed_save
         if why:                                   # what the pilot's guard would have returned
             return {"status": "refused", "why": why}
         clone.write_bytes(clone.read_bytes() + b"+one stop")       # the pilot's own write
+        jobs.record_save_sha("CAREER-TUNE-X", clone, status="ok", job="advance")   # what its wrapper does
+        writes.append("advance")
         phase = "WEEK" if len(answers) < 4 else "PRESEASON"
         return {"status": "ok", "to": {"phase": phase, "week": len(answers)}}
 
     def runner(cmd, **kw):
         commands.append([str(c) for c in cmd])
         if "pipeline.watch_save" in cmd:               # the ingest is the sanctioned write
+            before = jobs.sha256_file(clone)           # the sha the league office reads before it writes
             clone.write_bytes(b"the league office's decisions")
+            jobs.record_save_sha("CAREER-TUNE-X", clone, status="ok", job="league-office",
+                                 expect_before=before)
+            writes.append("league-office")
         return types.SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(L, "advance", fake_advance)
@@ -424,11 +434,11 @@ def test_a_season_loop_runs_through_the_league_office_without_allow_changed_save
     assert len(stops) == 4 and all(s["status"] == "ok" for s in stops)
     assert answers == ["unchanged"] * 4, answers                  # every advance read unchanged
     assert not any("--allow-changed-save" in " ".join(c) for c in commands)
+    # each stop is advance → league office → advance …, and the season's last stop is not ingested
+    # (the caller does that), so its own advance leaves the final record
+    assert writes == ["advance", "league-office"] * 3 + ["advance"], writes
     recorded = jobs.read_save_shas(registry)["CAREER-TUNE-X"]
-    assert recorded["job"] == "season-loop-ingest"
-    # the record is the league office's write, not the last advance's (the season's last stop is
-    # ingested by the caller, exactly as the real loop leaves it)
-    assert recorded["sha256"] == hashlib.sha256(b"the league office's decisions").hexdigest()
+    assert recorded["job"] == "advance" and recorded["sha256"] == jobs.sha256_file(clone)
 
 
 class _Shim:
@@ -643,3 +653,168 @@ def test_the_unreadable_registry_refusal_is_one_indexed_signature():
     key, signature = mf.classify("refused", mf.mask(why))
     assert key == "refused-registry-unreadable", (key, signature)
     assert "refused-registry-unreadable" in mf.parse_guide()
+
+
+# ===================== N1 · a sanctioned write never launders a foreign change (audit-10 M-2214)
+# D36 lets Mu's own writers re-record the clone — but only the write **they** made. The record is
+# compared with the clone's own pre-write sha, so a foreign edit that landed just before the write
+# is not accepted as Mu's and the next job still refuses it.
+def test_a_foreign_change_before_a_sanctioned_write_is_refused_not_recorded(tmp_path, notices,
+                                                                          registry):
+    saves, clone = saves_with_clone(tmp_path)
+    recorded = sha(clone)
+    jobs.write_save_sha(registry, "CAREER-TUNE-X", recorded, status="ok", job="advance")
+    clone.write_bytes(b"someone else wrote this")           # between the advance and the write
+    foreign = sha(clone)
+
+    with pytest.raises(jobs.SaveShaForeignChange) as excinfo:
+        jobs.record_save_sha("CAREER-TUNE-X", clone, status="ok", job="league-office",
+                             expect_before=foreign)
+    assert excinfo.value.expected == foreign and excinfo.value.found == recorded
+    assert recorded in str(excinfo.value) and foreign in str(excinfo.value)
+    # the evidence is kept: the registry still says what the last run left...
+    assert jobs.read_save_shas(registry)["CAREER-TUNE-X"]["sha256"] == recorded
+    # ...so the next job refuses the foreign change with both hashes named
+    state, why = jobs.clone_sha_state(_Shim(tmp_path / "run"), "CAREER-TUNE-X", clone)
+    assert why is not None and state["answer"] == "changed"
+    assert recorded in why and foreign in why
+
+
+def test_a_sanctioned_write_that_finds_its_own_record_still_re_records(tmp_path, notices, registry):
+    """D36 as written: the writer's input is the registry's record, so its output is recorded."""
+    saves, clone = saves_with_clone(tmp_path)
+    before = sha(clone)
+    jobs.write_save_sha(registry, "CAREER-TUNE-X", before, status="ok", job="advance")
+    clone.write_bytes(b"the league office's verified write")
+
+    left = jobs.record_save_sha("CAREER-TUNE-X", clone, status="ok", job="league-office",
+                                expect_before=before)
+    assert left == sha(clone)
+    assert jobs.read_save_shas(registry)["CAREER-TUNE-X"]["sha256"] == left
+    state, why = jobs.clone_sha_state(_Shim(tmp_path / "run"), "CAREER-TUNE-X", clone)
+    assert why is None and state["answer"] == "unchanged"
+
+
+def test_the_league_office_does_not_record_a_foreign_change_made_before_its_write(
+        tmp_path, notices, registry):
+    """The real `lo.run`: the write is not blocked, but it does not bless bytes it did not read."""
+    from pipeline import league_office as lo
+    from tests.test_league_office import FakeCursor, _release_deps, snapshot
+
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    clone = saves / "CAREER-TUNE-X"
+    clone.write_bytes(b"ORIGINAL SAVE")
+    recorded = sha(clone)
+    jobs.write_save_sha(registry, "CAREER-TUNE-X", recorded, status="ok", job="advance")
+    clone.write_bytes(b"FOREIGN SAVE")                      # between the advance and the office
+    foreign = sha(clone)
+
+    deps = _release_deps()
+    cur = FakeCursor()
+    deps.snap, deps.cur = snapshot(), cur
+    deps.seen["save"] = str(clone)
+    out = []
+    lo.run(cur, snapshot(), str(clone), "auto", deps=deps, out=out.append,
+           confirm_franchise_closed=True)
+
+    receipt = json.loads(out[-1])
+    assert receipt["status"] == "WRITTEN" and clone.read_bytes() == b"WRITTEN COPY"
+    # the foreign bytes are not the record, and the receipt names what was expected and found
+    assert jobs.read_save_shas(registry)["CAREER-TUNE-X"]["sha256"] == recorded
+    assert receipt["save_sha_foreign_change"] == {"expected": foreign, "found": recorded}
+    assert foreign in receipt["save_sha_error"] and recorded in receipt["save_sha_error"]
+    assert "save_sha256" not in receipt
+    state, why = jobs.clone_sha_state(make_pilot(tmp_path / "run", fake_madden()[0]),
+                                      "CAREER-TUNE-X", clone)
+    assert why is not None and state["answer"] == "changed"
+
+
+def test_a_foreign_change_before_a_no_op_ingest_is_still_refused(tmp_path, notices, registry):
+    """The season loop's own record laundered an ingest that wrote nothing (audit-c1 F1 hole)."""
+    import types
+
+    from engines.tuning import season_loop as L
+
+    saves, clone = saves_with_clone(tmp_path)
+    recorded = sha(clone)
+    jobs.write_save_sha(registry, "CAREER-TUNE-X", recorded, status="ok", job="advance")
+    clone.write_bytes(b"someone else wrote this")           # between the advance and the ingest
+    foreign = sha(clone)
+    commands = []
+
+    def runner(cmd, **kw):
+        commands.append([str(c) for c in cmd])
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")     # a no-op ingest
+
+    L.ingest("X", runner=runner, python="py", saves_dir=str(saves))
+    assert any("pipeline.watch_save" in c for c in commands)
+    # the loop records nothing at all: the league office records its own write
+    assert jobs.read_save_shas(registry)["CAREER-TUNE-X"]["sha256"] == recorded
+    state, why = jobs.clone_sha_state(_Shim(tmp_path / "run"), "CAREER-TUNE-X", clone)
+    assert why is not None and state["answer"] == "changed" and foreign in why
+
+
+# =============================== N2 · the AUTOSAVE→clone copy is atomic (audit-10 M-2214)
+# A copy in place truncates the clone, so a Ctrl-C plus F2's `crashed` record blesses a prefix of
+# the autosave. The copy goes to `<save>.mu-tmp` and is renamed into place, so an interrupted one
+# leaves the clone exactly as it was.
+def _half_a_copy(src, dst, *, follow_symlinks=True):
+    """`shutil.copyfile`, interrupted after 10 bytes — a killed copy's own shape.
+
+    Patched at `copyfile`, not `copyfileobj`: on Linux `copyfile` copies with `copy_file_range`
+    and never calls `copyfileobj`, so that hook would let a whole copy through on this box."""
+    Path(dst).write_bytes(Path(src).read_bytes()[:10])
+    raise KeyboardInterrupt
+
+
+def _newer_autosave(saves, body_old=b"OLD" * 400, body_new=b"NEW" * 400):
+    clone = saves / "CAREER-TUNE-X"
+    clone.write_bytes(body_old)
+    auto = saves / "CAREER-TUNE-X-AUTOSAVE"
+    auto.write_bytes(body_new)
+    later = time.time() + 60
+    os.utime(auto, (later, later))
+    return clone, auto
+
+
+def test_an_interrupted_copy_leaves_the_clone_whole_and_no_temp(tmp_path, monkeypatch):
+    saves, _ = saves_with_clone(tmp_path)
+    clone, auto = _newer_autosave(saves)
+    monkeypatch.setattr(jobs.shutil, "copyfile", _half_a_copy)
+
+    with pytest.raises(KeyboardInterrupt):
+        jobs.replace_with_copy(auto, clone)
+    assert clone.read_bytes() == b"OLD" * 400                 # never a prefix of the autosave
+    assert not list(saves.glob("*.mu-tmp")), "an interrupted copy leaves no temp behind"
+
+
+def test_a_whole_copy_is_the_autosave_and_leaves_no_temp(tmp_path):
+    saves, _ = saves_with_clone(tmp_path)
+    clone, auto = _newer_autosave(saves)
+    jobs.replace_with_copy(auto, clone)
+    assert clone.read_bytes() == b"NEW" * 400
+    assert clone.stat().st_mtime == auto.stat().st_mtime       # copy2's metadata survives the rename
+    assert not list(saves.glob("*.mu-tmp"))
+
+
+def test_an_interrupted_catch_up_copy_leaves_the_clone_whole(tmp_path, monkeypatch):
+    saves, _ = saves_with_clone(tmp_path)
+    clone, auto = _newer_autosave(saves)
+    monkeypatch.setattr(jobs.shutil, "copyfile", _half_a_copy)
+    with pytest.raises(KeyboardInterrupt):
+        jobs._save_copy(clone, auto)
+    assert clone.read_bytes() == b"OLD" * 400
+    assert not list(saves.glob("*.mu-tmp"))
+
+
+def test_an_interrupted_stepped_copy_leaves_the_clone_whole(tmp_path, monkeypatch):
+    from tools.madden_pilot import step_advance
+
+    saves, _ = saves_with_clone(tmp_path)
+    clone, auto = _newer_autosave(saves)
+    monkeypatch.setattr(jobs.shutil, "copyfile", _half_a_copy)
+    with pytest.raises(KeyboardInterrupt):
+        step_advance._copy_autosave("CAREER-TUNE-X", folder=saves)
+    assert clone.read_bytes() == b"OLD" * 400
+    assert not list(saves.glob("*.mu-tmp"))

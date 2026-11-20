@@ -39,10 +39,14 @@ puts it on the receipt (`save_sha256`, `save_sha`, `save_sha256_after`) and reco
 left in `data/pilot_runs/.save_shas.json`, and a clone another writer changed is refused with both
 hashes named unless `--allow-changed-save`. The managed CAREER-MU* class is not guarded, and the
 clone's own `-AUTOSAVE` pair is not the guard (every advance rewrites it). Mu's own writers
-re-record the clone they wrote (JR D36: `record_save_sha`, used by the league office, the season
-loop's ingest and `facescan_build save`), a crash records `status: crashed` instead of leaving the
-pre-run sha, and a registry that exists but cannot be read is refused rather than replaced
-(`SaveShasError`), one writer at a time under a lock file.
+re-record the clone they wrote (JR D36: `record_save_sha`, used by the league office and
+`facescan_build save`), and a sanctioned writer only records a write it made **itself**: it passes
+the clone's sha as it read it, and a registry record that disagrees is left alone, so a foreign
+change that landed just before the write is still refused by the next job (`SaveShaForeignChange`,
+audit-10 M-2214 N1). A crash records `status: crashed` instead of leaving the pre-run sha, a
+registry that exists but cannot be read is refused rather than replaced (`SaveShasError`), one
+writer at a time under a lock file, and the AUTOSAVE→clone copy is a temp file plus `os.replace`,
+so an interrupted copy leaves the old clone rather than a truncated one (N2).
 
 catch_up is the opposite of sim_season (NFL_WEEKLY_MIRROR_PLAN.md section 2.12): the real
 CAREER-* franchise, with pipeline.watch_save running. It sims one week, saves, quits to the main
@@ -738,6 +742,23 @@ class SaveShasError(RuntimeError):
     """The clone-sha registry exists but cannot be read as a registry (missing is not an error)."""
 
 
+class SaveShaForeignChange(SaveShasError):
+    """A sanctioned writer found the registry naming another sha than the clone it started from.
+
+    The registry is left alone (the evidence of the foreign write is the old record, and the next
+    pilot job still refuses that change); the writer reports `expected` (the sha it read before its
+    own write) and `found` (the sha the registry recorded) on its receipt (audit-10 M-2214 N1)."""
+
+    def __init__(self, save, expected, found, registry=None):
+        self.save, self.expected, self.found = save, expected, found
+        message = (f"{save}: the clone-sha registry records sha256 {found}, but this write started "
+                   f"from {expected}: something other than this writer changed the clone before it "
+                   f"ran, so nothing is recorded and the next job still refuses that change")
+        if registry is not None:
+            message += f" (registry {registry})"
+        super().__init__(message)
+
+
 def save_shas_path(run_dir=None):
     """Where the pilot records each TUNE clone's last observed sha256, across CLI processes.
 
@@ -766,6 +787,30 @@ def sha256_file(path, chunk=1 << 20):
     except (OSError, TypeError):
         return None
     return h.hexdigest()
+
+
+COPY_TMP_SUFFIX = ".mu-tmp"
+
+
+def replace_with_copy(src, dest):
+    """Copy `src` over `dest` through a temp file beside it, then `os.replace` (M-2214 N2).
+
+    A copy in place truncates `dest` for as long as it runs, so a Ctrl-C — or any killed process —
+    leaves a half-written clone, and the crash handler then records that prefix as what the run
+    left (audit-10 M-2214 N2). Here the destination only ever holds the old file or the whole new
+    one, and the hash a caller takes afterwards is the final file's. A failure before the rename
+    removes the temp file; a `SIGKILL` can leave it, and it is never the clone."""
+    src, dest = Path(src), Path(dest)
+    tmp = dest.with_name(dest.name + COPY_TMP_SUFFIX)
+    try:
+        shutil.copy2(src, tmp)
+        os.replace(tmp, dest)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
 
 
 def read_save_shas(path):
@@ -834,19 +879,29 @@ def _registry_lock(target):
         handle.close()
 
 
-def write_save_sha(path, save, sha, **fields):
+def write_save_sha(path, save, sha, *, expect_before=None, **fields):
     """Record `save`'s sha256 atomically, keeping the other saves' entries.
 
     The read, the merge and the replace happen under the registry's lock, and a registry that
     cannot be read raises `SaveShasError` rather than being replaced by a file holding one entry:
-    a write never replaces a file it could not read (audit-c1 M-2160 F3/F4)."""
+    a write never replaces a file it could not read (audit-c1 M-2160 F3/F4).
+
+    `expect_before` is a sanctioned writer's own pre-write sha (audit-10 M-2214 N1): when the
+    registry already names this clone and its record is not `expect_before`, something else changed
+    the clone before the writer ran, so nothing is written and `SaveShaForeignChange` names both
+    shas. The check and the write are one critical section, so a racing writer cannot slip in
+    between them. No record at all (a clone's first run) is still recorded."""
     if path is None or not save or not sha:
         return
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     with _registry_lock(target):
         data = read_save_shas(target)
-        data[str(save).upper()] = {
+        key = str(save).upper()
+        recorded = (data.get(key) or {}).get("sha256")
+        if expect_before is not None and recorded is not None and str(recorded) != str(expect_before):
+            raise SaveShaForeignChange(save, expect_before, recorded, registry=str(target))
+        data[key] = {
             "save": save, "sha256": sha,
             "time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
             **fields,
@@ -857,15 +912,23 @@ def write_save_sha(path, save, sha, **fields):
 
 
 def record_save_sha(save, save_path=None, *, registry=None, run_dir=None, status="ok",
-                    job="sanctioned-writer"):
+                    job="sanctioned-writer", expect_before=None):
     """Re-record a CAREER-TUNE-* clone's sha after a writer Mu sanctions wrote it (JR D36).
 
-    The league office's verified replacement, the season loop's ingest and `facescan_build save`
-    write a clone themselves, so the next pilot run must read `unchanged` instead of refusing a
-    change nobody accounted for. Only the clone class is recorded — the managed `CAREER-MU*` saves
-    are driven in place and are not guarded. Returns the sha recorded, or None when there is no
-    clone file to hash (nothing was written, so nothing is recorded); a registry that cannot be
-    read raises `SaveShasError` so the caller reports it and the next run refuses."""
+    The league office's verified replacement and `facescan_build save` write a clone themselves, so
+    the next pilot run must read `unchanged` instead of refusing a change nobody accounted for. Only
+    the clone class is recorded — the managed `CAREER-MU*` saves are driven in place and are not
+    guarded. Returns the sha recorded, or None when there is no clone file to hash (nothing was
+    written, so nothing is recorded); a registry that cannot be read raises `SaveShasError` so the
+    caller reports it and the next run refuses.
+
+    `expect_before` is the sha the writer read from the clone **before** its own write (audit-10
+    M-2214 N1). With it, the write is only recorded when the registry still names that same sha: a
+    foreign change that landed first is not laundered into Mu's record, `SaveShaForeignChange`
+    names the sha the writer expected and the one it found, and the next job still refuses it. A
+    writer that passes nothing records unconditionally: the pilot's own wrapper knows the run it
+    just drove is the change, `clone_save` writes a clone that is new, and `facescan_build save`
+    writes an output clone of its own (`<save>-FACES`), whose record is its own key."""
     if not str(save or "").upper().startswith(TUNE_SAVE_PREFIX):
         return None
     path = Path(save_path) if save_path is not None else saves_dir() / str(save)
@@ -873,7 +936,8 @@ def record_save_sha(save, save_path=None, *, registry=None, run_dir=None, status
     if sha is None:
         return None
     write_save_sha(registry if registry is not None else save_shas_path(run_dir), save, sha,
-                   status=status, job=job, run_dir=str(run_dir or ""))
+                   expect_before=expect_before, status=status, job=job,
+                   run_dir=str(run_dir or ""))
     return sha
 
 
@@ -4506,8 +4570,9 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
     saved = _savepoint(pilot, tile_name(save).removesuffix("-AUTOSAVE"))
     if not save.upper().endswith("-AUTOSAVE") and auto_path.is_file() and \
             (_mtime(auto_path) or 0) > (_mtime(save_path) or 0):
-        # JR: to make a real save, copy the autosave over the named save (no Tab).
-        shutil.copy2(auto_path, save_path)
+        # JR: to make a real save, copy the autosave over the named save (no Tab). Atomic, so a
+        # Ctrl-C leaves the old save rather than half a clone (audit-10 M-2214 N2).
+        replace_with_copy(auto_path, save_path)
         saved = "autosave (copied to the named save)"
     progress.update(saved=saved)
     if quit:
@@ -4640,7 +4705,7 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
     written = {}
     if not save.upper().endswith("-AUTOSAVE") and auto_path.is_file() and \
             (_mtime(auto_path) or 0) > (_mtime(save_path) or 0):
-        shutil.copy2(auto_path, save_path)          # Madden's autosave is the save (never Tab)
+        replace_with_copy(auto_path, save_path)     # Madden's autosave is the save (never Tab)
         written = {"save": True}
     loaded = pilot.loaded_franchise
     if quit:
@@ -6312,7 +6377,7 @@ def _save_copy(save_path, auto_path):
         return False
     if (_mtime(auto_path) or 0) <= (_mtime(save_path) or 0):
         return False
-    shutil.copy2(auto_path, save_path)
+    replace_with_copy(auto_path, save_path)
     return True
 
 

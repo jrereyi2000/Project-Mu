@@ -3189,7 +3189,7 @@ def replace_save(src, dest):
     os.replace(tmp, dest)
 
 
-def record_clone_sha(save_path, report=None, *, job="league-office"):
+def record_clone_sha(save_path, report=None, *, job="league-office", expect_before=None):
     """Re-record a CAREER-TUNE-* clone's sha after this run's verified write (JR D36, M-2160 F1).
 
     The clone's own sha256 is the pilot's guard (MADDEN_PILOT.md §5.9): a pilot job refuses a clone
@@ -3198,13 +3198,34 @@ def record_clone_sha(save_path, report=None, *, job="league-office"):
     `unchanged` instead of being refused. Only the clone class is recorded — the managed
     `CAREER-MU*` saves are driven in place and are not guarded. A registry that cannot be read
     (M-2160 F3) is reported on the report and in the log and never fails a write that already
-    happened: the next pilot run then refuses, naming the file."""
+    happened: the next pilot run then refuses, naming the file.
+
+    `expect_before` is the sha the office read from the clone before its write (`input_sha`, or the
+    operation's `input_sha256` in `--recover`). The record is only written when the registry still
+    names it: a foreign change that landed before the office ran is not blessed as Mu's, and the
+    report carries `save_sha_foreign_change` (the sha the office expected and the one it found)
+    while the next pilot run still refuses that change (audit-10 M-2214 N1)."""
     name = os.path.basename(str(save_path))
     if not name.upper().startswith("CAREER-TUNE-"):
         return None
     try:
         from tools.madden_pilot import jobs as pilot_jobs
-        sha = pilot_jobs.record_save_sha(name, save_path, status="ok", job=job)
+    except Exception as e:          # noqa: BLE001 - the save is written; the record is not
+        log.warning("the clone-sha registry was not updated for %s: %s", name, e)
+        if report is not None:
+            report["save_sha_error"] = str(e)
+        return None
+    try:
+        sha = pilot_jobs.record_save_sha(name, save_path, status="ok", job=job,
+                                         expect_before=expect_before)
+    except pilot_jobs.SaveShaForeignChange as e:
+        # The write happened; the record is refused, because the clone it started from is not the
+        # one the last run left. The registry keeps the old record, so the next job still refuses.
+        log.warning("the clone-sha registry was not updated for %s: %s", name, e)
+        if report is not None:
+            report["save_sha_error"] = str(e)
+            report["save_sha_foreign_change"] = {"expected": e.expected, "found": e.found}
+        return None
     except Exception as e:          # noqa: BLE001 - the save is written; the record is not
         log.warning("the clone-sha registry was not updated for %s: %s", name, e)
         if report is not None:
@@ -3510,7 +3531,9 @@ def run(cur, snapshot, save_path, stage="auto", dry_run=False, confirm_franchise
         op.update(phase="REPLACED", output_sha256=output_sha)
         _store_operation(cur, run_id, op, plan["summary"])
         conn.commit()
-        record_clone_sha(save_path, report)     # a TUNE clone's guard follows this write (D36)
+        # a TUNE clone's guard follows this write (D36) — but only when the clone it started from
+        # is the one the last run left (audit-10 M-2214 N1)
+        record_clone_sha(save_path, report, expect_before=input_sha)
         acknowledged = _acknowledge(cur, deps, op, save_path, output_sha)
         record_written(cur, plan, run_id, deps)
         op.update(phase="ACKNOWLEDGED", acknowledged_events=acknowledged)
@@ -3571,7 +3594,8 @@ def recover(cur, run_id, save_path=None, deps=None, out=print):
     replaced_sha = op.get("output_sha256") or op.get("candidate_sha256")
     if replaced_sha and current == replaced_sha:
         acknowledged = _acknowledge(cur, deps, op, path, current)
-        record_clone_sha(path, job="league-office-recover")   # the replacement this run finished (D36)
+        # the replacement this run finished (D36); the clone it started from is the operation's input
+        record_clone_sha(path, job="league-office-recover", expect_before=op["input_sha256"])
         record_plan = plan_from_record(op["record"], row["edits"])
         record_written(cur, record_plan, run_id, deps)
         op.update(phase="ACKNOWLEDGED", output_sha256=current, acknowledged_events=acknowledged, recovered=True)

@@ -58,7 +58,6 @@ import json
 import math
 import os
 import re
-import shutil
 import time
 from pathlib import Path
 
@@ -1169,7 +1168,9 @@ def _copy_autosave(save, folder=None):
     if save_mtime is not None and auto_mtime <= save_mtime:
         return {"save": False, "why": f"{auto_path.name} is not newer than {save_path.name}"}
     try:
-        shutil.copy2(auto_path, save_path)
+        # Atomic (audit-10 M-2214 N2): a Ctrl-C mid-copy leaves the named save whole, so the
+        # crash record that follows cannot bless a truncated clone.
+        _jobs().replace_with_copy(auto_path, save_path)
     except OSError as exc:
         return {"save": False, "why": f"copy failed: {exc}"}
     return {"save": True, "from": str(auto_path), "to": str(save_path)}

@@ -341,16 +341,13 @@ def ingest(run, *, runner=None, python=None, environ=None, auto_init=True, saves
         cmd.append("--auto-init")
     result = _run_cmd(runner, cmd, f"ingest into {db_for(run)}", env=_ingest_env(environ))
     # The clone's sha guard follows Mu's own write (JR 2026-11-19 D36, audit-c1 M-2160 F1): the
-    # league office replaces the clone with its verified decisions, so the next `advance` must read
-    # `unchanged` instead of being refused. The league office records its own replacement too; this
-    # records what the loop's step left (a no-op when the sha did not move), and it never lets a
-    # registry problem hide the step that already ran — the next advance refuses and names the file.
-    try:
-        from tools.madden_pilot import jobs as pilot_jobs
-        pilot_jobs.record_save_sha(save_for(run), save_path, status="ok", job="season-loop-ingest")
-    except Exception as e:      # noqa: BLE001 - the ingest succeeded; the guard record is reported
-        print(f"[season_loop] the clone-sha registry was not updated for {save_for(run)}: {e}",
-              flush=True)
+    # league office replaces the clone with its verified decisions, so the next `advance` reads
+    # `unchanged` instead of being refused. The league office records that write itself (it is the
+    # only writer inside an ingest), and its record is checked against the clone it started from.
+    # This loop deliberately records nothing: it cannot tell the league office's write from a
+    # foreign edit that landed between the advance and the ingest, so a record here would bless the
+    # foreign bytes as Mu's (audit-10 M-2214 N1) — the ingest that wrote nothing is exactly the
+    # case that laundered them.
     return result
 
 

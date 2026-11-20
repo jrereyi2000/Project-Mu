@@ -204,8 +204,9 @@ A Muse session started with `tools/muse_session.sh` **may run these jobs**: the 
 
 Every job that names a `CAREER-TUNE-*` clone reads its sha256 once before it launches or presses
 anything and refuses a clone another writer changed (§5.9, `--allow-changed-save` is the escape);
-Mu's own writers (the league office, the season loop's ingest, `facescan_build save`) re-record the
-clone after their verified write, and a spike passes the same guard.
+Mu's own writers (the league office and `facescan_build save`) re-record the clone after their
+verified write, and only when the clone they started from is the one the registry recorded, and a
+spike passes the same guard.
 
 Every job ends with one ntfy summary through `pipeline.notify`, on finish, refusal or stop. A stop also sends its own alert. Exit code 0 means ok or pass, 2 means unknown or handback (`boot-game`'s designed hand-back), 1 means refused or stopped.
 
@@ -868,20 +869,30 @@ the receipt records `allowed: true` with the previous run that left the changed 
 `step-start`/`step-do`.
 
 **Mu's own writers re-record the clone** (JR's ruling, 2026-11-19: D36 in `OPEN_DECISIONS.md`).
-The league office, the season loop's ingest and `facescan_build save` are sanctioned writers, not
-foreign ones, so after their verified write each calls `jobs.record_save_sha` and the next job on
-that clone reads `unchanged`:
+The league office and `facescan_build save` are sanctioned writers, not foreign ones, so after
+their verified write each calls `jobs.record_save_sha` and the next job on that clone reads
+`unchanged`:
 
 - `pipeline/league_office.py` — `record_clone_sha` after the output's sha256 has been checked and
   committed at phase REPLACED (and in `--recover` when it finishes a replacement that happened).
   The receipt carries `save_sha256` and `save_sha_job`; a registry that cannot be read is
   `save_sha_error`, never a failure of a write that already happened.
-- `engines/tuning/season_loop.py` — `ingest` records after the ingest step succeeded, under the
-  job name `season-loop-ingest`. This is what makes `advance → league-office replace → advance`
-  `ok`/`unchanged` and means **no season loop ever passes `--allow-changed-save`** (audit-c1
-  M-2160's F1 acceptance test).
 - `tools/facescan_build.py save` — after its writer returns 0, the file it wrote is recorded under
-  `facescan-save` (the output is a clone of its own, `<save>-FACES`).
+  `facescan-save` (the output is a clone of its own, `<save>-FACES`, so its first record is right).
+
+**A writer records only its own write** (audit-10 M-2214 N1). The league office passes the sha it
+read from the clone before its write (`input_sha`, or the operation's `input_sha256` in
+`--recover`), and `write_save_sha` compares it with the registry's record **inside the same lock**
+as the write. When they agree the output is recorded, which is what makes `advance → league-office
+replace → advance` `ok`/`unchanged` and means **no season loop ever passes
+`--allow-changed-save`** (audit-c1 M-2160's F1 acceptance test). When they disagree — something
+else wrote the clone first — **nothing is recorded**: the registry keeps the earlier record, the
+receipt carries `save_sha_foreign_change` with the sha the writer expected and the one it found
+(plus the same words in `save_sha_error`), and the next job still refuses that foreign change with
+both hashes. `engines/tuning/season_loop.py` records nothing at all after an ingest: the league
+office is the only writer inside one and records its own write, and a record made by the loop could
+not tell that write from a foreign edit between the advance and the ingest — the no-write ingest
+was exactly the case that blessed one.
 
 Only the `CAREER-TUNE-*` class is recorded; a `CAREER-MU*` save is not guarded and has no record.
 
@@ -890,6 +901,14 @@ verbs (`_step_verb`, `_step_job`) record what the clone holds in a `finally`-sty
 exception — a driver failure, `KeyboardInterrupt`, anything but a `PilotStop` — with
 `status: crashed`, so a crash after the autosave copy does not make the next legitimate run look
 like a foreign change. A crash still writes no `result.json`: the registry is the record.
+
+**The AUTOSAVE→clone copy is atomic** (audit-10 M-2214 N2). Every place the pilot makes the named
+save from Madden's autosave (`sim-season`, `advance`, `catch-up`, and the stepped
+`step_advance._copy_autosave`) copies to `<save>.mu-tmp` in the saves folder and `os.replace`s it
+into place (`jobs.replace_with_copy`), so a Ctrl-C or a killed process leaves the old save exactly
+as it was instead of a truncated clone — which the `crashed` record would otherwise have blessed.
+The sha a job records is always taken from the final file, after the rename; a `SIGKILL` can leave
+the `.mu-tmp` file behind, and it is never the clone.
 
 **A registry that cannot be read fails closed** (M-2160 F3). A file that exists but is truncated,
 hand-edited or not a registry is a `jobs.SaveShasError`: the guard refuses and names the file
