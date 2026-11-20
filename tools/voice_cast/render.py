@@ -685,7 +685,7 @@ def render_filler(client, voice_id, person_key, *, style=None, model=DEFAULT_MOD
     if registry is not None:
         registry.spend(run_id or _run_id("filler"), "filler", key,
                        result["usd"], result["tokens"])
-        _touch_last_used(registry, key)
+        _touch_last_used(registry, key, voice_id)
 
     return {
         "path": str(path),

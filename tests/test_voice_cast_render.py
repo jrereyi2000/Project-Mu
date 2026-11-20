@@ -273,6 +273,19 @@ def test_a_re_design_that_lands_mid_render_is_not_reverted_by_the_touch(tmp_path
     assert row["last_used_at"] is None           # a touch of a voice the row no longer holds is a no-op
 
 
+def test_render_filler_spends_and_touches_the_row_it_used(tmp_path):
+    """A filler is a real synthesis of the row's voice, so it records the use and moves the TTL clock."""
+    registry = Registry.load_or_new(tmp_path / "registry.json")
+    registry.put(make_row("gm:0001"))
+
+    result = render_filler(client_for(), VOICE, "gm:0001", registry=registry,
+                           cache_dir=tmp_path / "cache")
+
+    assert result["from_cache"] is False
+    assert registry.spend_log()[0]["kind"] == "filler"
+    assert Registry.load(tmp_path / "registry.json").get("gm:0001")["last_used_at"] is not None
+
+
 def test_spend_entry_carries_a_non_zero_usd_and_the_person_key(tmp_path):
     registry = Registry.load_or_new(tmp_path / "registry.json")
     registry.put(make_row("gm:0001"))
