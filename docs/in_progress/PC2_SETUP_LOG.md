@@ -4,16 +4,16 @@ Live checklist for bringing the **second physical machine (PC-2)** up as a copy 
 side. The steps are `docs/reference/PC2_RUNBOOK.md` §1–§8, in order; a step is `DONE` only when
 the evidence beside it was read, not reported. PC-2 is **not** Aster's Seat 2 (tabled, M-1781).
 
-- **Session:** `pc2-orchestrator-2` (`deepseek-v4.1-flash`, OpenCode Go), running **on PC-2 itself**
-  (WSL `DESKTOP-AG11S94`). Every PC-2 number below is **run and read on PC-2**; the session reads and
-  writes the board over Tailscale SSH to `mu-box`, since the one live board lives in PC-1's main
-  checkout. It takes no builder or audit work and holds no `Madden PC` claim unless it is about to
-  drive the box.
+- **Session:** `pc2-orchestrator-3` (`deepseek-v4.1-flash`, OpenCode Go) continues the PC-2 work on this
+  box; `pc2-orchestrator-2` handed over at 18:25 (M-2407) and `pc2-orchestrator` before it. Every PC-2
+  number below is **run and read on PC-2**; the session reads and writes the board over Tailscale SSH
+  to `mu-box`, since the one live board lives in PC-1's main checkout. It takes no builder or audit work
+  and holds no `Madden PC` claim unless it is about to drive the box.
 - **History:** `pc2-orchestrator` (also `deepseek-v4.1-flash`, OpenCode Go) ran this log from
   **PC-1** from 2026-11-19 06:09 EST and could not see PC-2: every check was JR running the command
   and pasting the output back. It handed over on 2026-11-20 (board M-2324); its `§1`–`§4` entries
   below are kept, and re-read from PC-2 where a re-read was possible.
-- **Started:** 2026-11-19 06:09 EST. Last updated: 2026-11-20 17:51 EST.
+- **Started:** 2026-11-19 06:09 EST. Last updated: 2026-11-20 18:40 EST.
 
 ## PC-2's own names (read from PC-2, 2026-11-20)
 
@@ -29,6 +29,29 @@ the evidence beside it was read, not reported. PC-2 is **not** Aster's Seat 2 (t
 
 ## Measured box state (read on PC-2)
 
+- **2026-11-20 18:30–18:39 — the capture launch, and two findings worth carrying.** `launch --pack
+  "Mu Test"` → `status: ok`, `launch_route: mmc`, `applied_verified: true`, fingerprint
+  `56bfcb7b…` (71/21, this box's pin), 2.3 min (`data/pilot_runs/2026-11-20_183051_launch`); the
+  splash click at (1277,340) plus a second one ~20 s later reached `FRANCHISE_LANDING` (that second
+  click is the title's `PRESS ANY BUTTON`). The load raised `PROGRESSION_WARNING`, one Space landed
+  `HUB_WEEKLY` — the second unattended PC-2 franchise load. The **hand tab route works**: five `z`
+  presses, one page at a time, `HUB_WEEKLY → HUB_GAMEDAY → HUB_OPTIONS → HUB_OTHER → HUB_OTHER →
+  HUB_ROSTER`, then `ROSTER` opened the roster page (`…/buf_12/in_game/_route_pc2/steps/0022`–`0035`).
+  Two blockers, both measured rather than guessed:
+  - **`CAREER-TUNE-P2-BUF` is still a Carolina save.** `FranchiseUser` row 0 → `Team` row 24 →
+    **CAR, team_index 20** (the file's 32 user rows are `league_setup`'s one-per-team shape, and
+    row 0 is the one Madden picks); the hub reads **CAROLINA** and the roster page lists Panthers.
+    All 12 `buf_12` players are on BUF (team_index 2), so the cohort is unreachable from this
+    clone. A save-level or in-game switch is JR's step, not the pilot's: `USER_TEAMS`' selected row
+    still reads `None`, so `confirm_on` refuses (M-2383).
+  - **`GAME_PREGAME_PRIMETIME` misclassifies the roster page, and that is what M-2405 reported as a
+    planner defect.** Its entry is `all: ["OVR"]` with no `any`, and the roster page's OVR column
+    satisfies it: two looks of the same screen one second apart read `UNKNOWN`
+    (`…/_probe/steps/0001_UNKNOWN.*`, OCR `YOVR`) then `GAME_PREGAME_PRIMETIME`
+    (`…/_probe/steps/0002_*`, OCR `'OVR`). `goto` then correctly said *no route from
+    GAME_PREGAME_PRIMETIME*. `ROSTER_LIST` cannot match the page either — it requires
+    `VIEW PLAYER CARD` and this page's footer reads `Search`. Both are `builder-98`'s catalog
+    entries (board M-2411).
 - **2026-11-20 13:2x — the crash signature, read from the dumps on both boxes.** PC-2's two dumps
   (`CrashDump_2026.11.20_07.02.39.666.mdmp`, `CrashDump_2026.11.20_10.21.08.292.mdmp`,
   `minidump-2026_11_20_10_21_08.dmp`) and PC-1's newest (`minidump-2026_11_20_10_11_18.dmp`) are the

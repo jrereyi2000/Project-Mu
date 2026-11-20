@@ -119,6 +119,14 @@ python3 -c "from pipeline import mod_packs; print(mod_packs.pack_fingerprint('Mu
   the name in the command, not in the config's selection.
 - One modded launch at a time per install: two managers race over `ModData`, and a pack switch
   copies ~4.3 GB (`MADDEN_FAILURES.md` `mmc-moddata-leftover`).
+- **MMC skips the copy when the pack NAME already matches, so an edited pack can launch the
+  previous tree** (measured on PC-2, 2026-11-20, board M-2405/M-2406). After JR disabled
+  `M27_Unlockedv84B.fbmod` in all four packs at 17:50, `ModData/Mu Test` still held the old set —
+  the name matched what `datapath.old` recorded — until the folder and `datapath.old` were deleted;
+  the next apply took it **from 0 to 3.1 GB**. `applied_verified: true` proves the *name*, not the
+  content. So **after any change inside a pack, delete `ModData\<pack>` and `datapath.old` before
+  the launch**, then check the folder exists and grew (`Mu Test` ≈ 3.1 GB); `result.json`'s
+  `applied.moddata` (`files`, `newest_ns`) is the receipt to quote.
 - **A copy can lose the fractional part of an mtime, and that alone changes the hash** (measured on
   PC-2, 2026-11-20). WSL's `/mnt/c` truncates a *written* mtime to whole seconds, so `touch`/`cp`
   from WSL cannot restore one; two enabled mods (`FranchiseMod2.2.fbmod`, `Mu_Buf12_b3487906.fbmod`)
@@ -417,6 +425,15 @@ identity mismatch in this venv). Two data files the suite expects and this box l
 `data/commentary_m27.json` (fetch it with the `curl` in the failure's own message) and
 `data/tuning/targets_2015_2025.json` (`python -m engines.tuning.targets`); `openai` is imported by
 three tests but is **not** in `requirements.txt`, so install it into the venv.
+
+**The face-QA scorer runs on PC-2** (2026-11-20): `uv pip install --python .venv/bin/python
+insightface` resolved a wheel (`insightface==2.1`, `onnx==1.23.2`, `ml-dtypes`) with no compiler
+needed, so `tools.facescan_build check --in-game` can score a capture locally instead of handing the
+frames to PC-1. `data/base_heads` is absent here, so the QA's `base_tone`/`base_source` columns stay
+empty (the tool warns and continues); copy that library over if a cohort's tone columns matter. Two
+inputs are **not** in git and must be brought over per cohort: the cohort JSON
+(`data/facescan/cohorts/<cohort>/<cohort>.json`) and the players' headshots (`<player_id>.webp`,
+which the cohort's `headshot` field names relative to the directory `check` is run from).
 
 **PC-2's environment is `~/.mu_env.sh`**, sourced by `~/.bash_profile` *and* `~/.bashrc`: the stock
 `.bashrc` returns early when non-interactive, so anything appended only there never reaches an agent
