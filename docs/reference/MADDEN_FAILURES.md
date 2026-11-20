@@ -322,7 +322,7 @@ launch:** nothing to kill, an unreadable process list and a refused kill are all
 The code: `tools/madden_pilot/jobs.py` (`SPLASH_CLEAR_BEFORE`, `SPLASH_HOLDERS`, `_SplashWatch`),
 `tests/test_madden_pilot_splash.py`.
 
-**Measured live, twice, 2026-11-19 20:54–21:07 (`splash-live-proof`, DeepSeek, M-2245/M-2250).** Receipts:
+**Measured live, twice, 2026-11-19 20:54–21:07 (`splash-live-proof`, DeepSeek, M-2245, M-2246).** Receipts:
 `data/pilot_runs/2026-11-19_splash_cycle1/` and `…_splash_cycle3/` (the two launches), `…_splash_cycle1_preflight_refused/`
 and `…_splash_cycle2/` (the two refusals). **Both cycles ran `launch --pack "Default" --no-preflight`**, because EA
 Desktop was in **offline mode** — JR forced it at 20:48:37 (`User forced offline through the app menu`,
