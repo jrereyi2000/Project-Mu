@@ -870,7 +870,29 @@ season wait.
 
 ---
 
-**Status of the forty-three: all decided (D1–D43), with PC-2's block opening at D100.** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
+### D44 · May PC-2 write a database of its own, for the shadow season?
+**DECIDED 2026-11-20 (JR: "Yes give PC-2 its own scratch/shadow DB").** **PC-2 gets a dedicated database on PC-1's Postgres** —
+**`madden_tune_p5_shadow`** — so the long P5 shadow season can run on the second box without touching anything PC-1 owns.
+**The rules that make it safe:**
+- **Writes:** PC-2 may write **only** `madden_tune_p5_shadow` and scratch databases it creates itself (`mu_scratch_<label>_test`,
+  dropped when done). **Never** `madden_mu2026` (the real franchise), **never** `madden_tune_p5_02` (the applied-identities league),
+  never a `CAREER-MU*` save. The single-writer invariant of D43 is untouched: `pipeline.watch_save` stays PC-1's.
+- **The identity import is re-run, not copied.** A lifecycle manifest is bound to the database's own export hash, so a fresh
+  database needs its own `export → preview --existing → apply → bind-players → producers flush`, from the same approved artifacts
+  (`data/tuning/seasons/p5-02/classifications.json`, `cutoff.json`, the snapshot) — not a copy of p5_02's tables.
+- **The save is a clone** of the patched `CAREER-MU2026` (`c3cb82f7…`, D40), simmed on PC-2 with `Mu Test` on the **MMC** route
+  (D41), and read back with `pc_save_reader.mjs`.
+- **Hand-back:** PC-1 reads the database directly, so the shadow results need no file transfer; PC-2 posts receipts and hands its
+  commits to the PC-1 orchestrator to merge (D100).
+**Why it is worth a database rather than squeezing it onto PC-1:** the shadow season is hours of sim plus a full identity import,
+which is exactly the job that cannot share a box with the tuning loop — and it is the measurement P5-02's applied identities have
+been waiting on since the 4,639 envelopes were drained.
+**Evidence.** JR's ruling; `docs/reference/P5_01_SHADOW_GATE.md` (the gate and its feature-mode method), `TUNING_LEAGUE.md`
+(the identity import), and D40/D41/D43 for the lineage, the launch route and the two-box rules.
+
+---
+
+**Status of the forty-four: all decided (D1–D44), with PC-2's block opening at D100.** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
