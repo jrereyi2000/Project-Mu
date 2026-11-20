@@ -33,10 +33,13 @@ from stepping on each other.
 - **Database.** Reading the live database from PC-2 is allowed; **writing never** — no
   `pipeline.watch_save`, engines, league office or newsroom publish from this box, because there is
   one writer and it is PC-1. Scratch databases go through PC-1's Docker, under a claim.
-- **EA account.** One account serves both boxes: a launch on either kicks the other's client to
-  offline and raises an alert over its game. **Announce every launch on the board** (`NOTICE`) and
-  hold `CLAIM · Madden PC (PC-2)`. Both boxes may run at the same time — **first claim wins** — and
-  the announcement is what tells the other session why its screen changed.
+- **EA account.** One account serves both boxes, and the kick is **one-way while PC-2 is
+  firewalled**: a **PC-1** launch still kicks PC-2's client to offline and raises an alert over its
+  game, but a **PC-2** launch does not affect PC-1 — PC-2 runs Madden offline behind JR's EA
+  firewall, where the splash offers `Continue with local data` (§3, measured 2026-11-20).
+  **Announce every launch on the board** (`NOTICE`) and hold `CLAIM · Madden PC (PC-2)`. Both boxes
+  may run at the same time — **first claim wins** — and the announcement is what tells the other
+  session why its screen changed.
 - **PC-1's library, saves and profile are PC-1's.** Never write a `.fbmod`, `manager_config.json`,
   save or `PROFILE-MADDEN` on PC-1, not even to "fix" an mtime: its `pack_fingerprint` is what
   everyone pins. PC-2 writes only its own `CAREER-TUNE-P2-*` saves, and not until EA cloud saves
@@ -118,20 +121,20 @@ icacls "C:\Program Files\EA Games\Madden NFL 27" /grant "MuPC2:(OI)(CI)M"
 icacls "C:\Program Files\EA Games\Madden NFL 27\ModData" /grant "MuPC2:(OI)(CI)M"
 ```
 
-- **One EA account can serve both boxes at once** (JR measured it on PC-2, 2026-11-20 — this
-  replaces the earlier "own account or take turns" rule). Both boxes stay signed in, each needs its
-  own EA install, and a launch on one **kicks the other device's client to offline and raises an
-  alert**; nothing is blocked by it, and the alert is dismissed by focusing the Madden window or by
-  killing EA's processes (the pilot's own splash clear does so only on the box it runs on, so on the
-  other box it is a human step). The consequence for scheduling is in §6: a launch on one box can
-  put an alert over the other box's game mid-run, so a pilot run is announced while the other box is
-  flying one.
-- Sign-in check is the launch preflight's `ea-client` row (`result.json` → `preflight.checks`). A
-  windowless `EADesktop.exe` whose log says `criticalOffline` is **recorded as `warn` and the launch
-  proceeds** (D38, M-2282 = `builder-91`: the same state launched to `MAIN_MENU_RAIL` in 1.37 min
-  on 2026-11-19); a genuinely dead session is still refused by the `ea-session` row
-  (`awaitingAuthentication` **plus** a later `"code":100105`), and `--no-preflight` is no longer the
-  only way to run such a client.
+- **One EA account serves both boxes, and PC-2 runs offline behind a firewall, so the kick is
+  one-way** (JR measured the account half on 2026-11-20; the firewall and the offline boot the same
+  day). Both boxes stay signed in and each needs its own EA install. A **PC-1** launch kicks PC-2's
+  client to offline and raises an alert over its game — nothing is blocked by it, and it is
+  dismissed by focusing the Madden window or killing EA's processes (the pilot's own splash clear
+  acts only on the box it runs on, so on PC-2 it is a human step). A **PC-2** launch does **not**
+  reach PC-1: with EA's processes firewalled the client cannot connect at all (measured
+  `Unable to connect … Error code: EC:10610`), the splash offers **`Continue with local data`**, and
+  that path boots the game to its title screen. **The offline splash is a click, not a key:** the
+  guarded pilot path refuses any window whose owning exe is not `Madden27.exe` (`find_window`), so
+  the button is pressed with a screen capture plus a screen-coordinate mouse event and confirmed
+  from a fresh capture — Windows refuses `SetForegroundWindow` from a background process, so focus
+  cannot be relied on. The scheduling consequence is in §6: every launch is still announced, because
+  the other session needs to know why its screen changed.
 - **EA Desktop may be online or offline (D38, JR 2026-11-19: offline mode is supported).** What matters is that
   `EADesktop.exe` is reachable at all when a run starts, and the pilot handles that: a dismissed app is expected and
   the hand-off restarts it (`EALaunchHelper.exe` → `EADesktop.exe`, measured 2026-11-19 21:02:01). The pilot's
@@ -214,10 +217,12 @@ pgrep -af "pipeline.watch_save" || echo "no writer running"
    refusing** (D38: offline mode is supported; the splash is dismissed once the game exists), and its `ea-helper` row
    reports a leftover `EALaunchHelper.exe` and the launch's pre-launch clear ends it (refusing only if the clear
    cannot — an elevated helper) (no readable evidence passes, with a note). A missing `EADesktop.exe` is reported,
-   not refused: MMC's hand-off restarts it. **On a two-box day, announce the launch:** starting a
-   launch on one box kicks the other box's EA client to offline and raises an alert over that game,
-   and a pilot run in flight there reads it as a covering window (`covered-window`) and stops. The
-   PC claims in step 3 are per box, so the announcement is a board NOTICE, not a second claim.
+   not refused: MMC's hand-off restarts it. **On a two-box day, announce the launch:** a launch on
+   **PC-1** kicks PC-2's EA client to offline and raises an alert over that game, and a pilot run in
+   flight there reads it as a covering window (`covered-window`) and stops. A **PC-2** launch does
+   not reach PC-1 while PC-2 stays offline behind its firewall (§3); announce it all the same, so
+   the other session knows why its screen changed. The PC claims in step 3 are per box, so the
+   announcement is a board NOTICE, not a second claim.
 2. **Pull before every run** — a run on an un-pulled tree is not evidence:
    ```bash
    git -C /home/jrereyi/Project-Mu pull --ff-only
