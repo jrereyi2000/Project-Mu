@@ -7,6 +7,11 @@ newsroom-timing decisions; D18–D22 are the counterpart-memory block; D23–D25
 voice-register block; D29–D32 the P8-12 §6, counterpart-memory F-4, regional-accent and press-facts INF-1 calls.
 When you answer one on the board, this file is edited to say **DECIDED <date> — "your words"**.
 
+**Number blocks (JR, 2026-11-20, D42).** **PC-1 writes `D1–D99`; PC-2 owns `D100–D199`.** Two boxes were picking the same
+"next" number, and a decision renumbered after the fact breaks every citation of it, so the blocks are disjoint and a session
+takes the next free number **inside its own block**. One reassignment happened when the rule was made: PC-2's first decision
+(signed `D41` on its branch) became **D100**.
+
 **Status after JR's answers (2026-11-13/14/16): all thirty-three decided (D1–D33).** D29–D33 add the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC and press-facts INF-1. The full
 decision-by-decision record is in the sections below; a rolling status line sits at the foot of the file. The two new-work proposals
@@ -829,7 +834,38 @@ re-route every future run.
 
 ---
 
-**Status of the forty-one: all decided (D1–D41).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
+### D42 · Decision numbering across two boxes — one sequence, or one block each?
+**DECIDED 2026-11-20 (JR: "yes we'll need to renumber… I wonder if we should have a different decision numbering scheme for
+PC-2").** **PC-2 owns `D100–D199`; PC-1 continues `D1–D99`.** The rule sits in this file's header. A session takes the next free
+number **inside its own block**, so two boxes can decide on the same day without one renumbering the other's citations.
+**One reassignment, now, and no more:** PC-2's first decision — how PC-2 lives next to PC-1 (one account, offline, a firewall
+around the EA processes, which saves it runs, commits handed back to the PC-1 orchestrator to merge, first claim wins) — was
+signed `D41` on its unmerged branch, which collides with this file's D41. **It becomes `D100` when that branch merges.**
+Letter prefixes (`DP2-1`, `D-PC2-01`) were rejected: they break the `### D<n>` shape the file and its readers use.
+**Evidence.** The collision itself (`main`'s D41 is the tuning loop's launch route, `7ae2a230`; the branch's D41 is PC-2's
+placement decision), and JR's ruling above.
+
+---
+
+### D43 · What may two Madden boxes do at the same time?
+**DECIDED 2026-11-20 (JR: "yes i agree").** PC-2 is verified as a second Madden seat, so the PC is no longer one serial resource.
+**Claims become per box — `CLAIM · Madden PC-1` and `CLAIM · Madden PC-2`** — independent and first-wins within each box — and
+the concurrency rule is:
+- **Never on both, at any time:** `pipeline.watch_save` (it is the single writer of league weeks and owns the real database), a
+  league-office run against `madden_mu2026`, and **the same save file**.
+- **Both boxes, freely:** tuning/supersim loops on `CAREER-TUNE-*` clones (one run per box, distinct clone names per box);
+  `madden_pilot` jobs on clones (boot, advance, sim, capture, spike); acceptance walks; capture/OCR; and MMC pack installs (each
+  box has its own `ModData` and manager config).
+- **PC-1 by default:** builds and audits — PC-2 shares the same model quota, so moving them buys nothing — with PC-2 free to take
+  one when PC-1 is blocked.
+**The one hard invariant: one writer of league weeks, and it is PC-1.** Everything else is per-box state.
+**Evidence.** JR's verification that PC-2 acts as a second Madden seat (2026-11-20), PC-2's own placement decision (now D100),
+and the queue that motivated it — the tuning loop holds one box for 2–2.5 h at a time while capture, acceptance and a shadow
+season wait.
+
+---
+
+**Status of the forty-three: all decided (D1–D43), with PC-2's block opening at D100.** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
