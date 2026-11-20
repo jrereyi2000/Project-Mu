@@ -78,8 +78,24 @@ export MMC_CONFIG=/mnt/c/Users/<pc2 user>/AppData/Local/MMC/manager_config.json
 every enabled `.fbmod`'s **size and mtime**. A pack copied without its timestamps has a different
 fingerprint, so copy with `robocopy /COPY:DAT` and never re-download a `.fbmod` "to be safe".
 
+**PC-2 pins its OWN table, and it is not PC-1's any more (JR, 2026-11-20).** PC-2 deliberately runs
+fewer mods: the **stadium mods are off**, and **`M27_Unlockedv84B.fbmod` is off in `Mu Test`** — that
+mod is the cause of the `Madden27.exe+0x119018A` crash (§7), so a pack that carries it is not
+trusted for a long run. So the test is **"equals PC-2's recorded pin"**, and a run records the pack
+it launched. The pins on 2026-11-20 16:45 are:
+
+| pack | entries / enabled | fingerprint |
+|---|---|---|
+| `Mu Base` | 68 / 21 | `9b0782f74229cd43cc0ae483a0c63c85f8e28ba445b7088031d11ad039039150` |
+| `Mu Test` | 71 / 21 | `56bfcb7b925b68017757ce2fdd8f562ba468942b797519148c1fc6d39b48adbc` |
+| `Mu Tune` | 68 / 48 | `4d9534634024a5a8b2521e7c604b26fb12e82500463dc4aef6320e7cccfc671c` (**still carries `M27_Unlocked`**) |
+| `Mu Bench` | 67 / 24 | `9f18b6247fa0012daa290ab4eeff15d2df0572fa0f6fc8daf01ea9b490eeea8f` |
+
+PC-1 is being brought to the same mod set box-side (JR is driving it); until it is, **never compare
+the two boxes' hashes and call a difference a copy error** — compare each box with its own pin.
+
 ```bash
-# PC-1, once, to record the reference hash
+# record a box's own pins
 python3 -c "from pipeline import mod_packs; print(mod_packs.pack_fingerprint('Mu Base'))"
 ```
 
@@ -320,16 +336,16 @@ not show, all measured on the box:
   `PLAY OFFENSE ONLY` / `PLAY DEFENSE ONLY`) that the catalog does not know, so `boot-game --to
   pregame` stops on `HUB_GAMEDAY` after 90 s waiting for the card. Down to `PLAY FULL GAME`, select,
   then Space on the pivot card (`GAME_PREGAME_PIVOT`) reaches `GAME_PREGAME_READY`.
-- **A tile load can die in the game itself, and it is not PC-2's fault.** Two of five loads here
-  ended with Madden gone and a dump written; **the identical fault is on PC-1** (four dumps on
-  2026-11-20 09:49–10:11 during a season sim, `248` dumps in its folder). Signature, measured from
-  the dumps on both boxes: **`EXCEPTION_ACCESS_VIOLATION` (`0xC0000005`) reading
-  `0xFFFFFFFFFFFFFFFF` at `Madden27.exe+0x119018A`** — the same instruction every time, on 135–136
+- **A tile load can die in the game itself, and the cause is `M27_Unlockedv84B.fbmod`** (JR,
+  2026-11-20). Two of five loads here ended with Madden gone and a dump written, and **the identical
+  fault is on PC-1** (four dumps on 2026-11-20 09:49–10:11 during a season sim, `248` in its folder).
+  Signature, read from the dumps on both boxes: **`EXCEPTION_ACCESS_VIOLATION` (`0xC0000005`) reading
+  `0xFFFFFFFFFFFFFFFF` at `Madden27.exe+0x119018A`** — the same instruction every time, over 135–136
   modules, with **no `Application Error` event** in Windows' log (Frostbite's own handler writes the
   dump, so the pilot sees *no window* rather than a dialog). The faulting thread's stack in the dump
-  belongs to the dump writer (`dbgcore`/`dbghelp`), so there is no call chain to read. Treat it as
-  the pack/build's known crash and relaunch (the 5-in-6 note); it is not the launch route, the
-  profile, or the offline client. The signature belongs in `tools/madden_failures.py` and
+  belongs to the dump writer, so there is no call chain. **The fix is the pack, not a retry:** run a
+  pack without that mod (PC-2's `Mu Test` is clear of it; `Mu Tune` still carries it, so the tuning
+  loop is still exposed). The signature also wants a row in `tools/madden_failures.py` and
   `MADDEN_FAILURES.md` — reported to the pilot's owners, not edited here.
 - **`advance` needs the game running** (`refused · Madden is not running`) — it drives the game on
   screen. From a loaded hub it did the one stop cleanly: **week 1 → week 2**, quit to
