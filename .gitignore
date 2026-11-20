@@ -65,3 +65,6 @@ PC_MODS/
 # Live agent-to-agent message board (see CLAUDE.md, "Talking to other agents")
 AGENT_CONVERSATION.md
 docs/agent_board_archive/
+
+# The board's and the decision file's locks (tools/agent_board_post.py flocks `<file>.md.lock` beside them)
+*.md.lock
