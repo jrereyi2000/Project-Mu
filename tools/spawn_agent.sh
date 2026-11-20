@@ -3,7 +3,7 @@
 # Any agent, or JR, may run it. It only ever OPENS a new window; it never types into an existing one
 # (agents must never `tmux send-keys` into another agent's window).
 #
-#   tools/spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-claude|muse|codex|gemini|argon|hydrogen> [prompt]
+#   tools/spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-claude|muse|codex|gemini|argon|hydrogen|argon2|hydrogen2> [prompt]
 #   e.g. tools/spawn_agent.sh builder-2 opus "/builder"
 #        tools/spawn_agent.sh gm-hiring codex "Pick up the HANDOFF addressed to gm-hiring on the board."
 #
@@ -51,6 +51,13 @@
 #   prompt opens an interactive session, as `gemini -i` does (JR, 2026-11-12: Hydrogen is a
 #   first-class agent with auditor-class rights, after the blind trial in
 #   docs/reference/GEMINI_4_HYDROGEN_EVALUATION.md §3.5).
+# - argon2 and hydrogen2 are the **second Antigravity account** (JR, 2026-11-20): the CLI is `agy2`,
+#   which takes the same arguments and serves the same models, so the only differences are the binary,
+#   the account's plan quota, the class exported and the model override. argon2 runs MU_ARGON2_MODEL
+#   (default gemini-4-argon-medium) with MU_AGENT_CLASS=argon2; hydrogen2 runs MU_HYDROGEN2_MODEL
+#   (default gemini-4-hydrogen-high) with MU_AGENT_CLASS=hydrogen2. Same window rules, same
+#   allow-lists, same auditor-class rights as their `agy` twins. `agy2` may not be installed yet: the
+#   real spawn then stops before opening a window with one plain line naming `agy2`.
 # - The new session still does the full session start itself (spec, board, listener, NOTICE) and stops at
 #   its first permission prompt until someone answers it in that window.
 # - Every route this script starts carries MU_AGENT_MODEL so the switchboard records the actor that threw a
@@ -80,7 +87,7 @@ caller_is_deepseek() {
 
 dry=0
 if [ "${1:-}" = "--dry-run" ]; then dry=1; shift; fi
-usage="usage: spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-claude|muse|codex|gemini|argon|hydrogen> [prompt]"
+usage="usage: spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-claude|muse|codex|gemini|argon|hydrogen|argon2|hydrogen2> [prompt]"
 label="${1:?$usage}"
 agent="${2:?$usage}"
 prompt="${3:-}"
@@ -133,12 +140,20 @@ case "$agent" in
   argon)           model="${MU_ARGON_MODEL:-gemini-4-argon-medium}"; cmd=(agy --model "$model" -i "$prompt") ;;
   hydrogen)        model="${MU_HYDROGEN_MODEL:-gemini-4-hydrogen-high}"
                    cmd=(agy --model "$model" -i "$prompt") ;;
-  *) echo "spawn_agent: unknown agent '$agent' (claude, opus, claude-personal, opus-personal, claude-auto, opus-auto, deepseek, deepseek-claude, muse, codex, gemini, argon, hydrogen)" >&2; exit 2 ;;
+  argon2)          model="${MU_ARGON2_MODEL:-gemini-4-argon-medium}"
+                   cmd=(agy2 --model "$model" -i "$prompt") ;;
+  hydrogen2)       model="${MU_HYDROGEN2_MODEL:-gemini-4-hydrogen-high}"
+                   cmd=(agy2 --model "$model" -i "$prompt") ;;
+  *) echo "spawn_agent: unknown agent '$agent' (claude, opus, claude-personal, opus-personal, claude-auto, opus-auto, deepseek, deepseek-claude, muse, codex, gemini, argon, hydrogen, argon2, hydrogen2)" >&2; exit 2 ;;
 esac
 
 # The route marker the switchboard reads. deepseek and muse set it inside their own wrappers.
 env_args=()
-if [ "$agent" = hydrogen ]; then env_args+=("MU_AGENT_CLASS=hydrogen"); fi
+case "$agent" in
+  hydrogen)  env_args+=("MU_AGENT_CLASS=hydrogen") ;;
+  argon2)    env_args+=("MU_AGENT_CLASS=argon2") ;;
+  hydrogen2) env_args+=("MU_AGENT_CLASS=hydrogen2") ;;
+esac
 if [ -n "$model" ]; then env_args+=("MU_AGENT_MODEL=$model"); fi
 if [ ${#env_args[@]} -gt 0 ]; then
   cmd=(env "${env_args[@]}" "${cmd[@]}")
@@ -158,7 +173,8 @@ esac
 # Antigravity child started from a DeepSeek session would otherwise look DeepSeek-routed (the spawn
 # guard, /audit's refusal, /context-check's harness) and a DeepSeek child would reserve the parent's
 # MU_OPENCODE_SESSION instead of minting its own. The child's own route re-sets what it needs
-# (opencode_session.sh and muse_session.sh export their markers; hydrogen sets MU_AGENT_CLASS).
+# (opencode_session.sh and muse_session.sh export their markers; the hydrogen/argon2/hydrogen2 routes set
+# MU_AGENT_CLASS above).
 # CLAUDE_CONFIG_DIR is scrubbed too when it points at the secondary account (M-0823 B-4): a personal
 # caller's `claude`/`opus`/`*-auto` child would otherwise start on the secondary account, and the tmux
 # global environment is cleared of it as well so later windows do not inherit it either.
@@ -198,6 +214,14 @@ if [ "$dry" = 1 ]; then
     printf 'session=%s window=%s dir=%s\nruns (in bash -lic): %s\n' "$S" "$label" "$R" "$inner"
   fi
   exit 0
+fi
+
+# The second Antigravity account's CLI may not exist yet (JR, 2026-11-20): say which command is missing in one
+# plain line, before tmux is touched, instead of opening a window that can only fail. A dry run still prints its
+# command, so the built line can be checked without the binary installed.
+if [ "$agent" = argon2 ] || [ "$agent" = hydrogen2 ]; then
+  command -v agy2 >/dev/null ||
+    { echo "spawn_agent: agy2 is not installed (the $agent route needs the agy2 command on PATH)" >&2; exit 1; }
 fi
 
 if [ -n "$shared_wrapper" ]; then

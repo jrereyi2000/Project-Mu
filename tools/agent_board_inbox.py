@@ -15,6 +15,13 @@ RECIPIENTS = {
     "argon": {"argon", "gemini-4-argon", "gemini-4-argon-low", "gemini-4-argon-medium", "gemini-4-argon-high"},
     "hydrogen": {"hydrogen", "gemini-4-hydrogen", "gemini-4-hydrogen-low", "gemini-4-hydrogen-medium",
                  "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh"},
+    # The second Antigravity account (JR, 2026-11-20): same CLI shape and the same models as the two above, so a
+    # message reaches it by its own class name (`to: hydrogen2`) or by that class on a model id, never by the bare
+    # account-one ids — those belong to the first account's inbox.
+    "argon2": {"argon2", "gemini-4-argon2", "gemini-4-argon2-low", "gemini-4-argon2-medium",
+               "gemini-4-argon2-high"},
+    "hydrogen2": {"hydrogen2", "gemini-4-hydrogen2", "gemini-4-hydrogen2-low", "gemini-4-hydrogen2-medium",
+                  "gemini-4-hydrogen2-high", "gemini-4-hydrogen2-xhigh"},
     "muse": {"muse", "muse-spark-1.3-contributor", "muse-ember", "muse-ember-1.0"},
 }
 

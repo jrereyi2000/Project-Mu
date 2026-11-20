@@ -202,3 +202,66 @@ def test_cli_record_rejects_a_body_without_usage(tmp_path: Path):
     )
     assert result.returncode == 3
     assert "cannot record" in result.stderr
+
+
+# --- the second Antigravity account has its own ledger (builder-93, M-2302) ----------------------------------------
+
+def test_second_account_has_its_own_default_ledger_and_env(monkeypatch, tmp_path: Path):
+    second = tmp_path / "antigravity2.jsonl"
+    monkeypatch.setenv("MU_ANTIGRAVITY2_LEDGER", str(second))
+    assert au.ledger_path(account="antigravity2") == second
+    monkeypatch.delenv("MU_ANTIGRAVITY2_LEDGER")
+
+    assert au.ledger_path(account="antigravity2").name == "antigravity2_usage.jsonl"
+    assert au.ledger_path(account="antigravity").name == "antigravity_usage.jsonl"
+    assert au.ledger_path(account="antigravity2") != au.ledger_path(account="antigravity")
+    # an explicit path still wins for either account
+    assert au.ledger_path(tmp_path / "x.jsonl", account="antigravity2") == tmp_path / "x.jsonl"
+
+
+def test_the_two_accounts_ledgers_do_not_mix_budgets(monkeypatch, tmp_path: Path):
+    first = tmp_path / "one.jsonl"
+    second = tmp_path / "two.jsonl"
+    monkeypatch.setenv("MU_ANTIGRAVITY_LEDGER", str(first))
+    monkeypatch.setenv("MU_ANTIGRAVITY2_LEDGER", str(second))
+
+    au.append_record(au.parse_result(PROBE, model="gemini-4-hydrogen-high"))
+    assert first.exists() and not second.exists()
+
+    # account 1's spend is not account 2's: the second account's guard still sees nothing measured
+    code, message, document = au.check(account="antigravity2", max_tokens=10_000)
+    assert code == 1 and "nothing measured" in message
+    assert document["ledger"] == str(second)
+    assert au.check(account="antigravity2", max_tokens=1_000)[0] == 1
+
+    au.append_record(au.parse_result(PROBE, model="gemini-4-argon-high"), account="antigravity2")
+    assert au.check(account="antigravity2", max_tokens=10_000)[0] == 0
+    assert au.check(account="antigravity2", max_tokens=9_000)[0] == 2
+    # and account 1 is unchanged by account 2's record
+    assert au.check(account="antigravity", max_tokens=9_658)[0] == 0
+
+
+def test_cli_account_flag_records_and_checks_the_second_ledger(monkeypatch, tmp_path: Path):
+    second = tmp_path / "two.jsonl"
+    monkeypatch.setenv("MU_ANTIGRAVITY2_LEDGER", str(second))
+    payload = tmp_path / "probe.json"
+    payload.write_text(json.dumps(PROBE), encoding="utf-8")
+
+    recorded = subprocess.run(
+        [sys.executable, "-m", "tools.antigravity_usage", "record", str(payload),
+         "--model", "gemini-4-hydrogen-high", "--account", "antigravity2"],
+        cwd=REPO_ROOT, capture_output=True, text=True, check=False,
+    )
+    assert recorded.returncode == 0, recorded.stderr
+    assert str(second) in recorded.stdout
+
+    checked = subprocess.run(
+        [sys.executable, "-m", "tools.antigravity_usage", "--account", "antigravity2",
+         "--max-tokens", "100000", "--json"],
+        cwd=REPO_ROOT, capture_output=True, text=True, check=False,
+    )
+    assert checked.returncode == 0, checked.stderr
+    document = json.loads(checked.stdout)
+    assert document["runs"] == 1 and document["tokens"] == 9657
+    assert document["ledger"] == str(second)
+

@@ -31,6 +31,17 @@ ERROR: You’ve hit your usage limit. Upgrade to Pro, or try again at 6:44 PM.
 
 GO = "go allowance: 5h 21% (resets 12:41Z) · weekly 12% (resets Nov 23) · month 56% (resets Dec 12) - under 85%/99%/95%"
 
+# The second Antigravity account answers the same way (same CLI shape, same models).
+AGY2 = """Gemini Models\tWeekly Limit Remaining\t16%\t2026-11-24T03:00:00Z
+Gemini Models\tFive Hour Limit Remaining\t42%\t2026-11-20T12:00:00Z
+Gemini 4 Argon\tGemini 4 Argon Weekly Limit Remaining\t88%\t2026-11-25T03:40:02Z
+"""
+
+# If the account ever labels a row "used", the number must be taken as printed, never inverted.
+AGY2_USED = """Gemini Models\tWeekly Limit Used\t37%\t2026-11-24T03:00:00Z
+Gemini Models\tFive Hour Limit Used\t12%\t2026-11-20T12:00:00Z
+"""
+
 
 def test_claude_session_and_week_are_read_as_used():
     mini, minw = m.SESSION_RE.search(CLAUDE), m.WEEK_RE.search(CLAUDE)
@@ -162,3 +173,63 @@ def test_only_refuses_a_route_it_does_not_know():
     with pytest.raises(SystemExit) as exc:
         m.main(["--only", "claude,nope", "--json"])
     assert exc.value.code == 2
+
+
+# --- the second Antigravity account (builder-93, M-2302) -----------------------------------------------------------
+
+def _fake_agy2(out: str, code: int = 0):
+    """A `run` stub that answers the agy2 call and refuses every other route loudly."""
+    def fake_run(cmd, timeout, env=None):
+        assert cmd[0] == "agy2", cmd
+        assert cmd[1:3] == ["-p", "/usage"], cmd
+        return code, out
+    return fake_run
+
+
+def test_antigravity2_route_appears_and_parses_the_remaining_percentages(monkeypatch, capsys):
+    monkeypatch.setattr(m, "run", _fake_agy2(AGY2))
+    rc = m.main(["--only", "antigravity2", "--json"])
+    routes = json.loads(capsys.readouterr().out)["routes"]
+    assert rc == 0
+    assert [r["route"] for r in routes] == ["antigravity2"]
+    models = routes[0]["models"]
+    assert models["Gemini Models"] == {"week": 84, "week_reset": "2026-11-24T03:00:00Z",
+                                       "five_hour": 58, "five_hour_reset": "2026-11-20T12:00:00Z"}
+    assert models["Gemini 4 Argon"]["week"] == 12
+    assert "remaining" in routes[0]["note"]
+
+
+def test_antigravity2_is_reachable_by_its_own_alias(monkeypatch, capsys):
+    monkeypatch.setattr(m, "run", _fake_agy2(AGY2))
+    rc = m.main(["--only", "agy2", "--json"])
+    assert rc == 0
+    assert [r["route"] for r in json.loads(capsys.readouterr().out)["routes"]] == ["antigravity2"]
+
+
+def test_antigravity2_used_wording_is_taken_as_printed_not_inverted(monkeypatch, capsys):
+    monkeypatch.setattr(m, "run", _fake_agy2(AGY2_USED))
+    rc = m.main(["--only", "antigravity2", "--json"])
+    row = json.loads(capsys.readouterr().out)["routes"][0]
+    assert rc == 0
+    assert row["models"]["Gemini Models"]["week"] == 37          # not 63
+    assert row["models"]["Gemini Models"]["five_hour"] == 12     # not 88
+    assert "used" in row["note"] and "remaining" not in row["note"]
+
+
+def test_antigravity2_absent_is_a_stated_row_and_not_a_failure(monkeypatch, capsys):
+    monkeypatch.setattr(m, "run", lambda cmd, timeout, env=None: (127, "not found: agy2"))
+    rc = m.main(["--only", "antigravity2"])
+    out = capsys.readouterr().out
+    assert rc == 0                                              # absent today is not a broken route
+    row = [ln for ln in out.splitlines() if ln.startswith("antigravity2")][0]
+    assert "not installed" in row and "agy2" in row
+    assert "exit" not in row.lower()
+
+
+def test_render_expands_antigravity2_beside_antigravity():
+    rows = [{"route": "antigravity", "models": {"Gemini Models": {"five_hour": 0, "week": 100}}},
+            {"route": "antigravity2", "models": {"Gemini Models": {"five_hour": 0, "week": 100}}}]
+    text = m.render(rows)
+    assert "antigravity:Gemini Models" in text
+    assert "antigravity2:Gemini Models" in text
+

@@ -172,3 +172,61 @@ Hello Muse.
     assert result.returncode == 0, result.stderr
     assert "Board rules." in result.stdout
     assert "Hello Muse." in result.stdout
+
+
+# --- the second Antigravity account's classes (builder-93, M-2302) -----------------------------------------------
+
+def test_account_two_classes_resolve_their_own_inboxes():
+    board = """# Agent Conversation
+Board rules.
+
+## M-0401 · Today · from: claude-opus-5-5 (audit) · to: hydrogen2
+**Kind:** HANDOFF · **Re:** —
+Account two only.
+
+## M-0402 · Today · from: claude-opus-5-5 (audit) · to: argon2, gemini-4-argon2-high
+**Kind:** HANDOFF · **Re:** —
+Argon's second account, by class and by its own id.
+
+## M-0403 · Today · from: gemini-4-hydrogen-high (h2-audit) · to: hydrogen
+**Kind:** NOTICE · **Re:** —
+Account one only.
+
+## M-0404 · Today · from: claude-opus-5-5 (audit) · to: argon
+**Kind:** NOTICE · **Re:** —
+Round one Argon only.
+"""
+    _, hydrogen2 = model_inbox(board, "hydrogen2")
+    assert [m.splitlines()[0].split(" · ")[0] for m in hydrogen2] == ["## M-0401"]
+    _, argon2 = model_inbox(board, "argon2")
+    assert [m.splitlines()[0].split(" · ")[0] for m in argon2] == ["## M-0402"]
+    _, hydrogen = model_inbox(board, "hydrogen")
+    assert [m.splitlines()[0].split(" · ")[0] for m in hydrogen] == ["## M-0403"]
+    _, argon = model_inbox(board, "argon")
+    assert [m.splitlines()[0].split(" · ")[0] for m in argon] == ["## M-0404"]
+
+
+def test_cli_accepts_the_account_two_classes(tmp_path):
+    board = tmp_path / "board.md"
+    board.write_text(
+        """# Agent Conversation
+Board rules.
+
+## M-0501 · Today · from: deepseek-v4.1-flash (builder) · to: hydrogen2
+**Kind:** NOTICE · **Re:** —
+Hello account two.
+""",
+        encoding="utf-8",
+    )
+    for model in ("hydrogen2", "argon2"):
+        result = subprocess.run(
+            [sys.executable, "-m", "tools.agent_board_inbox", model, "--label", "X"],
+            cwd=Path(__file__).resolve().parents[1],
+            env={**os.environ, "AGENT_BOARD": str(board)},
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stderr
+        assert "Board rules." in result.stdout
+        assert ("Hello account two." in result.stdout) == (model == "hydrogen2")
+

@@ -253,7 +253,7 @@ def test_usage_lists_the_muse_type(env: dict[str, str]) -> None:
     result = _run(env)
 
     assert result.returncode == 1
-    assert "<claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-claude|muse|codex|gemini|argon|hydrogen>" in result.stderr
+    assert "<claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-claude|muse|codex|gemini|argon|hydrogen|argon2|hydrogen2>" in result.stderr
     _assert_no_window(env)
 
 
@@ -310,6 +310,8 @@ def test_hydrogen_plain_prompt_gets_the_label_prefix(env: dict[str, str]) -> Non
     ("codex", "gpt-6.2-sol"),
     ("argon", "gemini-4-argon-medium"),
     ("hydrogen", "gemini-4-hydrogen-high"),
+    ("argon2", "gemini-4-argon-medium"),
+    ("hydrogen2", "gemini-4-hydrogen-high"),
     ("deepseek-claude", "deepseek-v4.1-flash"),
 ])
 def test_each_route_names_its_actor_for_the_switchboard(
@@ -354,7 +356,7 @@ def test_the_opencode_wrappers_set_the_actor_themselves(env: dict[str, str]) -> 
 
 @pytest.mark.parametrize("agent", ["claude", "opus", "claude-personal", "opus-personal",
                                    "claude-auto", "opus-auto", "codex", "gemini", "argon",
-                                   "hydrogen"])
+                                   "hydrogen", "argon2", "hydrogen2"])
 def test_only_codex_claude_and_agy_routes_get_a_window(env: dict[str, str], agent: str) -> None:
     """JR 2026-11-12: new windows are for codex, claude and agy; DeepSeek/Spark share the OpenCode one."""
     result = _run(env, "--dry-run", f"win-{agent}", agent, "/x")
@@ -363,6 +365,76 @@ def test_only_codex_claude_and_agy_routes_get_a_window(env: dict[str, str], agen
     assert f"window=win-{agent}" in result.stdout
     assert "no_window" not in result.stdout
     _assert_no_window(env)
+
+
+# --- the second Antigravity account: argon2 and hydrogen2 (builder-93, M-2302) ------------------
+
+def test_argon2_dry_run_launches_agy2_and_exports_the_class(env: dict[str, str]) -> None:
+    result = _run(env, "--dry-run", "argon2-audit", "argon2", "/audit")
+
+    assert result.returncode == 0, result.stderr
+    assert "agy2 --model gemini-4-argon-medium -i /audit" in result.stdout
+    assert "MU_AGENT_CLASS=argon2" in result.stdout
+    assert "MU_AGENT_MODEL=gemini-4-argon-medium" in result.stdout
+    _assert_no_window(env)
+
+
+def test_hydrogen2_dry_run_launches_agy2_and_exports_the_class(env: dict[str, str]) -> None:
+    result = _run(env, "--dry-run", "hydrogen2-audit", "hydrogen2", "/audit")
+
+    assert result.returncode == 0, result.stderr
+    assert "agy2 --model gemini-4-hydrogen-high -i /audit" in result.stdout
+    assert "MU_AGENT_CLASS=hydrogen2" in result.stdout
+    assert "MU_AGENT_MODEL=gemini-4-hydrogen-high" in result.stdout
+    _assert_no_window(env)
+
+
+def test_account_two_model_overrides_reach_both_flag_and_marker(env: dict[str, str]) -> None:
+    env.update({"MU_ARGON2_MODEL": "gemini-4-argon-high",
+                "MU_HYDROGEN2_MODEL": "gemini-4-hydrogen-xhigh",
+                # the first account's overrides must not move the second account
+                "MU_ARGON_MODEL": "gemini-4-argon-low",
+                "MU_HYDROGEN_MODEL": "gemini-4-hydrogen-low"})
+
+    argon2 = _run(env, "--dry-run", "a2", "argon2", "/x").stdout
+    assert "agy2 --model gemini-4-argon-high" in argon2
+    assert "MU_AGENT_CLASS=argon2" in argon2 and "MU_AGENT_MODEL=gemini-4-argon-high" in argon2
+    hydrogen2 = _run(env, "--dry-run", "h2", "hydrogen2", "/x").stdout
+    assert "agy2 --model gemini-4-hydrogen-xhigh" in hydrogen2
+    assert "MU_AGENT_CLASS=hydrogen2" in hydrogen2 and "MU_AGENT_MODEL=gemini-4-hydrogen-xhigh" in hydrogen2
+    # account one still follows its own pins
+    assert "agy --model gemini-4-argon-low" in _run(env, "--dry-run", "a1", "argon", "/x").stdout
+    _assert_no_window(env)
+
+
+def test_argon2_needs_no_deepseek_spawn_flag(env: dict[str, str]) -> None:
+    env["MU_AGENT_CLASS"] = "deepseek"
+
+    result = _run(env, "--dry-run", "argon2-audit", "argon2", "/audit")
+
+    assert result.returncode == 0, result.stderr
+    assert "agy2 --model" in result.stdout
+    _assert_no_window(env)
+
+
+def test_argon2_without_the_binary_fails_with_one_plain_line(env: dict[str, str]) -> None:
+    """agy2 is not on PATH yet (M-2302): the real spawn names it and opens no window."""
+    result = _run(env, "argon2-audit", "argon2", "/audit")
+
+    assert result.returncode != 0
+    assert "agy2" in result.stderr
+    assert len(result.stderr.strip().splitlines()) == 1
+    assert "Traceback" not in result.stderr
+    _assert_no_window(env)
+
+
+def test_usage_lists_both_accounts(env: dict[str, str]) -> None:
+    result = _run(env)
+
+    assert result.returncode == 1
+    assert "argon2|hydrogen2" in result.stderr
+    _assert_no_window(env)
+
 
 
 def test_claude_personal_dry_run_uses_the_secondary_wrapper(env: dict[str, str]) -> None:

@@ -4,23 +4,28 @@
 and it reports per-run token usage but publishes no plan-quota number and has no `usage` command
 (measured 2026-11-12). So this tool does what is measurable and says plainly what is not:
 
-    python3 -m tools.antigravity_usage [--ledger PATH] [--since-hours H]
-                                       [--max-tokens N] [--max-usd X] [--json]
-    python3 -m tools.antigravity_usage record FILE|- [--model ID] [--ledger PATH]
+    python3 -m tools.antigravity_usage [--account antigravity|antigravity2] [--ledger PATH]
+                                       [--since-hours H] [--max-tokens N] [--max-usd X] [--json]
+    python3 -m tools.antigravity_usage record FILE|- [--model ID] [--account …] [--ledger PATH]
 
 Sources:
   record  One `agy -p --output-format json` result, whose `usage` block carries
           ``input_tokens``, ``output_tokens``, ``thinking_tokens``, ``cache_read_tokens`` and
           ``total_tokens``. The record is appended to the ledger with a UTC timestamp, the model id
           (``--model``, else ``MU_AGENT_MODEL``) and the list-price equivalent.
-  ledger  ``data/usage/antigravity_usage.jsonl`` (``MU_ANTIGRAVITY_LEDGER`` overrides). Every entry is
-          one scripted run; an interactive Antigravity session writes nothing here, so the ledger is
-          a floor on Mu's traffic, never a total.
+  ledger  One ledger per Antigravity **account** (JR, 2026-11-20: `agy2` is a second account on the
+          same CLI and the same models), so the two budgets never mix:
+            antigravity   ``data/usage/antigravity_usage.jsonl``   (``MU_ANTIGRAVITY_LEDGER``)
+            antigravity2  ``data/usage/antigravity2_usage.jsonl``  (``MU_ANTIGRAVITY2_LEDGER``)
+          ``--ledger PATH`` overrides the chosen account's file, and ``--account`` picks the account
+          (default ``antigravity``). Every entry is one scripted run; an interactive Antigravity
+          session writes nothing here, so a ledger is a floor on Mu's traffic on that account, never a
+          total.
 
 **Plan quota is not measurable from this box**: there is no percentage to print, and the tool never
 invents one. The Antigravity usage screen is the only source for the plan (Pro / Ultra); use the
 ledger to size a campaign and the screen to decide when to stop. Prices are the published Gemini API
-list rates, used as a plan-quota proxy:
+list rates, used as a plan-quota proxy, and are the same for both accounts:
 
     1M tokens (in / cached read / out):  Hydrogen 1.50 / 0.075 / 7.50
                                          Argon    2.00 / 0.10  / 10.00
@@ -42,7 +47,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_LEDGER = _REPO_ROOT / "data" / "usage" / "antigravity_usage.jsonl"
+# One ledger per account, one code path: an account is a name, a default file and an env override.
+ACCOUNTS = {
+    "antigravity": (Path("data") / "usage" / "antigravity_usage.jsonl", "MU_ANTIGRAVITY_LEDGER"),
+    "antigravity2": (Path("data") / "usage" / "antigravity2_usage.jsonl", "MU_ANTIGRAVITY2_LEDGER"),
+}
+DEFAULT_ACCOUNT = "antigravity"
+DEFAULT_LEDGER = _REPO_ROOT / ACCOUNTS[DEFAULT_ACCOUNT][0]
 USAGE_FIELDS = ("input_tokens", "output_tokens", "thinking_tokens", "cache_read_tokens", "total_tokens")
 FAMILIES = {
     "hydrogen": {"input": 1.50, "cache_read": 0.075, "output": 7.50},
@@ -54,8 +65,12 @@ class BadRecord(ValueError):
     """A JSON body that carries no usable usage block."""
 
 
-def ledger_path(path: Any = None) -> Path:
-    return Path(path or os.environ.get("MU_ANTIGRAVITY_LEDGER") or DEFAULT_LEDGER)
+def ledger_path(path: Any = None, account: str = DEFAULT_ACCOUNT) -> Path:
+    """The ledger for one account: an explicit path wins, then that account's own env var, then its default."""
+    if path:
+        return Path(path)
+    relative, env_var = ACCOUNTS.get(account, ACCOUNTS[DEFAULT_ACCOUNT])
+    return Path(os.environ.get(env_var) or (_REPO_ROOT / relative))
 
 
 def model_family(model: Optional[str]) -> Optional[str]:
@@ -119,17 +134,17 @@ def list_cost(record: Dict[str, Any]) -> float:
             + _token(record.get("output_tokens")) * rates["output"]) / 1_000_000
 
 
-def append_record(record: Dict[str, Any], path: Any = None) -> Path:
-    target = ledger_path(path)
+def append_record(record: Dict[str, Any], path: Any = None, account: str = DEFAULT_ACCOUNT) -> Path:
+    target = ledger_path(path, account)
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(record, sort_keys=True) + "\n")
     return target
 
 
-def entries(path: Any = None) -> Tuple[List[Dict[str, Any]], int]:
+def entries(path: Any = None, account: str = DEFAULT_ACCOUNT) -> Tuple[List[Dict[str, Any]], int]:
     """Read the ledger. Returns (records, skipped) — a malformed line is skipped, never fatal."""
-    target = ledger_path(path)
+    target = ledger_path(path, account)
     try:
         lines = target.read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -209,16 +224,16 @@ def summarise(rows: List[Dict[str, Any]], since_hours: float = 24.0,
 
 
 def check(path: Any = None, since_hours: float = 24.0, max_tokens: Optional[int] = None,
-          max_usd: Optional[float] = None) -> Tuple[int, str, Dict[str, Any]]:
-    """Judge the ledger against the budgets. Never prints a plan percentage (there is none)."""
-    rows, skipped = entries(path)
+          max_usd: Optional[float] = None, account: str = DEFAULT_ACCOUNT) -> Tuple[int, str, Dict[str, Any]]:
+    """Judge one account's ledger against the budgets. Never prints a plan percentage (there is none)."""
+    rows, skipped = entries(path, account)
     summary = summarise(rows, since_hours=since_hours)
-    document = {"source": "ledger", "ledger": str(ledger_path(path)),
+    document = {"source": "ledger", "account": account, "ledger": str(ledger_path(path, account)),
                 "skipped": skipped + summary.pop("skipped", 0),
                 "plan_quota": "unknown (no local probe; check the Antigravity usage screen)",
                 **summary}
     if not rows:
-        return 1, ("antigravity usage: nothing measured yet — record a run first "
+        return 1, (f"{account} usage: nothing measured yet — record a run first "
                    "(python3 -m tools.antigravity_usage record FILE)"), document
     shown = f"{summary['runs']} runs, {summary['tokens']:,} tokens, ${summary['usd']:.4f} list ({since_hours:g}h)"
     over = []
@@ -227,11 +242,11 @@ def check(path: Any = None, since_hours: float = 24.0, max_tokens: Optional[int]
     if max_usd is not None and summary["usd"] >= max_usd:
         over.append(f"${summary['usd']:.4f} >= ${max_usd:.4f}")
     if over:
-        return 2, f"antigravity usage: {shown} - OVER: {'; '.join(over)}: hand off", document
+        return 2, f"{account} usage: {shown} - OVER: {'; '.join(over)}: hand off", document
     if max_tokens is None and max_usd is None:
-        return 1, (f"antigravity usage: {shown} (no budget: pass --max-tokens or --max-usd); "
+        return 1, (f"{account} usage: {shown} (no budget: pass --max-tokens or --max-usd); "
                    "plan quota unknown"), document
-    return 0, f"antigravity usage: {shown} - under budget; plan quota unknown", document
+    return 0, f"{account} usage: {shown} - under budget; plan quota unknown", document
 
 
 def main(argv=None) -> int:
@@ -239,8 +254,10 @@ def main(argv=None) -> int:
     parser.add_argument("command", nargs="?", choices=("record",), help="record one agy JSON result")
     parser.add_argument("file", nargs="?", help="the JSON file for `record`, or - for stdin")
     parser.add_argument("--model", help="model id to attribute the record to (else MU_AGENT_MODEL)")
+    parser.add_argument("--account", default=DEFAULT_ACCOUNT, choices=tuple(ACCOUNTS),
+                        help="which Antigravity account's ledger (agy, or the second account agy2)")
     parser.add_argument("--ledger", default=None,
-                        help="ledger path (default MU_ANTIGRAVITY_LEDGER or data/usage/antigravity_usage.jsonl)")
+                        help="ledger path (default the account's own env var or data/usage/<account>_usage.jsonl)")
     parser.add_argument("--since-hours", type=float, default=24.0)
     parser.add_argument("--max-tokens", type=int, default=None, help="exit 2 at or over this many tokens")
     parser.add_argument("--max-usd", type=float, default=None, help="exit 2 at or over this list cost")
@@ -263,13 +280,14 @@ def main(argv=None) -> int:
         except (OSError, ValueError) as exc:
             print(f"antigravity usage: cannot record: {exc}", file=sys.stderr)
             return 3
-        target = append_record(record, args.ledger)
+        target = append_record(record, args.ledger, args.account)
         print(f"recorded {record['total_tokens']:,} tokens (${record['list_cost_usd']:.4f} list) "
               f"for {record['model']} -> {target}")
         return 0
 
     code, message, document = check(path=args.ledger, since_hours=args.since_hours,
-                                    max_tokens=args.max_tokens, max_usd=args.max_usd)
+                                    max_tokens=args.max_tokens, max_usd=args.max_usd,
+                                    account=args.account)
     if args.json:
         print(json.dumps({"status": code, "message": message, **document}, indent=2))
     else:
