@@ -425,6 +425,11 @@
       "any": [],
       "none": [
         "MANAGE ROSTER",
+        "OVERVIEW",
+        "PERSONA",
+        "GOALS",
+        "PLAYER PROFILE",
+        "PROGRESSION HISTORY",
         "CURRENT FRANCHISES",
         "ADVANCE WEEK",
         "PLAY SEASON GAME",
