@@ -1,17 +1,27 @@
 """WSL wrapper for ``win_agent.py`` (MADDEN_PILOT_AND_TUNING_PLAN §2.1).
 
-``call(["look", "--title", "Madden NFL 27", "--out", "/home/.../shot.png", "--ocr"])`` runs
-``win_agent.py`` under the Windows venv interpreter (``MU_WIN_PYTHON``, default
-``/mnt/c/Madden27Modding/MuPilot/venv/Scripts/python.exe``), converting the script path and the
-path arguments (``--out``, ``--small``, ``--dir``, ``--exe`` values, and any ``os.PathLike``) with
-``wslpath -w``. It parses the last JSON line on stdout and returns it. It raises ``WinError`` when
-the interpreter is missing, the run times out, stdout holds no JSON, the JSON says ``"ok": false``,
-or the exit code is nonzero.
+``call(["look", "--title", "Madden NFL 27", "--out", "/home/.../shot.png", "--ocr"])`` sends one
+command to the Windows side over the first transport that answers (PILOT_SPEED_AND_UNKNOWNS_PLAN
+§2.2):
+
+1. ``refuse_under_test`` (a test may never act on the live PC);
+2. the Seat 2 bridge, when ``seat_url()`` names one (``MU_PILOT_SEAT_URL``, else the default probe);
+3. the Seat 1 loopback daemon (``win_agent.py serve``), unless ``MU_PILOT_DAEMON=0``: read its state
+   file for port and token, ``GET /health`` in 0.5 s, restart it when its ``agent_sha256`` is not the
+   local ``win_agent.py``'s, and start it when nothing answers;
+4. today's one-process-per-command path (``python.exe win_agent.py <verb>`` under the Windows venv
+   interpreter, ``MU_WIN_PYTHON``), also used for a ``409 one_shot`` verb such as ``run``/``record``.
+
+A one-shot call converts the script path and the path arguments (``--out``, ``--small``, ``--dir``,
+``--exe`` values, and any ``os.PathLike``) with ``wslpath -w``, parses the last JSON line on stdout
+and returns it. It raises ``WinError`` when the interpreter is missing, the run times out, stdout
+holds no JSON, the JSON says ``"ok": false``, or the exit code is nonzero.
 
 Self-contained (same pattern as ``tools/mod_builder/harness.py``).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -32,6 +42,21 @@ DEFAULT_SEAT_URL = "http://127.0.0.1:17420"
 SEAT_PROBE_TIMEOUT_S = 0.25
 AGENT = Path(__file__).resolve().with_name("win_agent.py")
 
+# The shared loopback token (§2.1): the daemon and the Seat 2 bridge answer `POST /call` and
+# `POST /shutdown` only with this header. It is a shared secret read from a state file both sides can
+# read; loopback-only binding is the other half (§5.4(B)).
+TOKEN_HEADER = "X-Mu-Token"
+
+# Seat 2's state file (plan R4, measured by spike S-B on 2026-11-21): `/mnt/c/Users/MuAgent/
+# AppData/Local` is **Permission denied** from the WSL user, so Seat 2's state file goes to
+# `C:\Madden27Modding\MuPilot\state\` instead of `%LOCALAPPDATA%`. Its name is `agent-<session_id>.json`
+# and Seat 2's Windows session id is not fixed, so the newest `agent-*.json` there is read unless
+# `MU_SEAT2_STATE` names one file. A file that cannot be read is not fatal: the bridge is called
+# without the header and its own 403 is the error.
+SEAT2_STATE_ENV = "MU_SEAT2_STATE"
+SEAT2_STATE_DIR = "/mnt/c/Madden27Modding/MuPilot/state"
+SEAT2_STATE = f"{SEAT2_STATE_DIR}/agent-1.json"
+
 # Which box a run happened on (JR, 2026-11-17: a second PC is coming for ~two months, and two
 # boxes driving the pilot must never be confused). Every artefact a run writes carries this name,
 # so a failure index can group by box and a board claim can name the box it holds.
@@ -51,12 +76,15 @@ RECORD_TIMEOUT_SLACK_S = 30          # start-up, focus settle and the last frame
 
 # A test may never end or start the live game, and it must say so before it talks to the driver at all
 # (audit-11 M-1440/M-1442 F1: a unit test really killed Madden27.exe on 2026-11-13). `pytest` sets
-# PYTEST_CURRENT_TEST for every test phase; the two destructive verbs are refused whatever the environment
-# says, and every other command needs an explicit opt-in (`tests/conftest.py` has the other half: any
-# `win.call` from a test raises unless that opt-in is set and the test drives a fake interpreter).
+# PYTEST_CURRENT_TEST for every test phase; `kill`, `run` and the daemon's `serve` are refused whatever
+# the environment says, except that a test may opt into `serve` against a **fake** interpreter to
+# exercise the client's auto-start (it starts a loopback agent, not Madden). Every other command needs
+# that explicit opt-in (`tests/conftest.py` has the other half: any `win.call` from a test raises
+# unless the opt-in is set and the test drives a fake interpreter).
 UNDER_TEST_ENV = "PYTEST_CURRENT_TEST"
 ALLOW_IN_TESTS_ENV = "MU_ALLOW_WIN_IN_TESTS"
-TEST_FORBIDDEN_VERBS = frozenset({"kill", "run"})
+TEST_FORBIDDEN_VERBS = frozenset({"kill", "run", "serve"})
+TEST_OPT_IN_VERBS = frozenset({"serve"})
 
 # WSL's interop relay fails intermittently when the guest heap is fragmented: each call opens four
 # hvsocket channels and each needs a contiguous 512 KiB ring, so the allocation can fail and the
@@ -70,16 +98,39 @@ RETRY_ATTEMPTS = 3                  # the first try plus at most two more
 RETRY_BACKOFF_S = 4.0               # gives the guest kernel time to compact between attempts
 RETRY_MIN_ATTEMPT_S = 1.0           # no attempt starts with less of the call's own budget left
 
+# The Seat 1 daemon (plan §2.2). Its state file is `%LOCALAPPDATA%\MuPilot\agent-<session_id>.json`
+# on the Windows side — the primary desktop is session 1 — written by `win_agent.py serve` and read
+# here as the `wslpath -u` form of `C:\Users\jrere\AppData\Local\MuPilot\agent-1.json`. A second box
+# (PC2) points `MU_PILOT_DAEMON_STATE` at its own file. `MU_PILOT_DAEMON=0` forces one process per
+# command (the manual escape, R5); inside a test the daemon is used only when the variable says "1".
+DAEMON_ENV = "MU_PILOT_DAEMON"
+DAEMON_STATE_ENV = "MU_PILOT_DAEMON_STATE"
+DAEMON_STATE = "/mnt/c/Users/jrere/AppData/Local/MuPilot/agent-1.json"
+DAEMON_HEALTH_TIMEOUT_S = 0.5              # §2.2: the health probe must not cost a look
+DAEMON_START_S = 8.0                       # how long a fresh `serve` gets to answer /health
+DAEMON_POLL_S = 0.2                        # health poll interval while starting
+DAEMON_STOP_TIMEOUT_S = 2.0                # POST /shutdown is fire-and-forget for the caller
+DAEMON_STOP_WAIT_S = 2.0                   # how long a shut-down agent gets to release its port
+# A daemon connection failure may send a *read* once to the fallback path; a `key` never, because the
+# press may already have happened (the same idempotency rule as `retryable`).
+DAEMON_FALLBACK_VERBS = RETRYABLE_VERBS | {"wait_change"}
+
+# The transport `call` used last, reported by `transport_info()` and recorded on a run's stop by the
+# Pilot (plan §2.2). `spawn` means one process per command; a call that has not happened yet says so
+# with `None` rather than guessing.
+_LAST_TRANSPORT: dict[str, Any] = {"transport": "spawn", "url": None, "agent_sha256": None}
+
 
 class WinError(Exception):
     """win_agent failed: missing interpreter, timeout, nonzero exit, bad output or ``ok: false``."""
 
     def __init__(self, message: str, result: dict | None = None, stderr: str = "",
-                 interop: bool = False):
+                 interop: bool = False, connection: bool = False):
         super().__init__(message)
         self.result = result
         self.stderr = stderr
         self.interop = interop          # the WSL interop relay failed, not the Windows command
+        self.connection = connection    # the daemon could not be reached or dropped the connection
 
 
 def under_test() -> bool:
@@ -92,11 +143,12 @@ def refuse_under_test(cmd: Sequence[Any]) -> None:
     if not under_test():
         return
     verb = str(cmd[0]) if cmd else ""
-    if verb in TEST_FORBIDDEN_VERBS:
+    allowed = os.environ.get(ALLOW_IN_TESTS_ENV) == "1"
+    if verb in TEST_FORBIDDEN_VERBS and not (allowed and verb in TEST_OPT_IN_VERBS):
         raise WinError(
             f"refusing win_agent {verb!r} from inside a test: it would start or end the real Madden on the "
             f"shared PC. Inject the driver call instead (audit-11 M-1440/M-1442 F1).")
-    if os.environ.get(ALLOW_IN_TESTS_ENV) != "1":
+    if not allowed:
         raise WinError(
             f"refusing win_agent {verb!r} from inside a test: it would act on the live PC. Inject the driver "
             f"call, or set {ALLOW_IN_TESTS_ENV}=1 when the test drives a fake interpreter on purpose.")
@@ -114,6 +166,192 @@ def _probe_seat(url: str) -> bool:
         return bool(isinstance(data, dict) and data.get("ok"))
     except Exception:
         return False
+
+
+def _read_json_file(path: str | os.PathLike) -> dict | None:
+    """A JSON object read from `path`, or None when it is missing, unreadable or not an object."""
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def seat2_state_path() -> str:
+    """Seat 2's state file: `MU_SEAT2_STATE`, else the newest `agent-*.json` in its state directory.
+
+    The name carries Seat 2's Windows session id, which is not fixed, so the newest file is the
+    bridge that is actually running. The constant is the documented fallback and the name an error
+    mentions when nothing can be read (plan R4, spike S-B)."""
+    raw = (os.environ.get(SEAT2_STATE_ENV) or "").strip()
+    if raw:
+        return raw
+    try:
+        files = sorted(Path(SEAT2_STATE_DIR).glob("agent-*.json"),
+                       key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        files = []
+    return str(files[0]) if files else SEAT2_STATE
+
+
+def seat2_token() -> str:
+    """The Seat 2 bridge's `X-Mu-Token`, or "" when no state file can be read.
+
+    A missing token is not an error on this side: the requirement belongs to the bridge, so the call
+    goes without the header and the bridge's own 403 is the error the caller sees (§2.2)."""
+    data = _read_json_file(seat2_state_path())
+    token = data.get("token") if data else None
+    return str(token) if token else ""
+
+
+def local_agent_sha256() -> str:
+    """`win_agent.py`'s sha256 as this checkout holds it, compared with a daemon's `/health`."""
+    return hashlib.sha256(AGENT.read_bytes()).hexdigest()
+
+
+def daemon_enabled() -> bool:
+    """Whether `call` may use the Seat 1 daemon (§2.2).
+
+    `MU_PILOT_DAEMON=0` turns it off (the manual escape, R5). Inside a test it is used only when
+    `MU_PILOT_DAEMON=1` names it, so no test can start an agent on the box merely because the
+    variable is unset."""
+    raw = (os.environ.get(DAEMON_ENV) or "").strip()
+    if under_test():
+        return raw == "1"
+    return raw != "0"
+
+
+def daemon_state_path() -> str:
+    """The Seat 1 state file `win_agent.py serve` writes, read from WSL (`MU_PILOT_DAEMON_STATE`)."""
+    return (os.environ.get(DAEMON_STATE_ENV) or "").strip() or DAEMON_STATE
+
+
+def pythonw_path() -> str:
+    """The console-less interpreter beside `MU_WIN_PYTHON`; the plain one when it is absent."""
+    exe = python_path()
+    sibling = os.path.join(os.path.dirname(exe), "pythonw.exe")
+    return sibling if os.path.isfile(sibling) else exe
+
+
+def _log_daemon(message: str) -> None:
+    print(f"[pilot] daemon: {message}", flush=True)
+
+
+def _daemon_endpoint(state: dict | None) -> tuple[str, str] | None:
+    """`(base_url, token)` from a state-file object, or None when it names no usable port."""
+    if not state:
+        return None
+    try:
+        port = int(state.get("port"))
+    except (TypeError, ValueError):
+        return None
+    if not 0 < port < 65536:
+        return None
+    return f"http://127.0.0.1:{port}", str(state.get("token") or "")
+
+
+def _probe_health(url: str, timeout: float) -> dict | None:
+    """A daemon's `/health` object, or None when nothing answers there."""
+    try:
+        with urllib.request.urlopen(f"{url}/health", timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception:
+        return None
+    return data if isinstance(data, dict) and data.get("ok") else None
+
+
+def _token_headers(token: str) -> dict[str, str]:
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers[TOKEN_HEADER] = token
+    return headers
+
+
+def _shutdown_daemon(url: str, token: str, stale_sha: str | None = None) -> None:
+    """Ask a stale daemon to exit and wait, briefly, for it to let go of the port.
+
+    The wait ends as soon as `/health` fails or names a different agent, so a restart on the same
+    port is not raced by its own shutdown; it is bounded, and a daemon that ignores `/shutdown` is
+    simply replaced by the next call."""
+    req = urllib.request.Request(f"{url}/shutdown", data=b"{}", headers=_token_headers(token),
+                                 method="POST")
+    try:
+        urllib.request.urlopen(req, timeout=DAEMON_STOP_TIMEOUT_S).close()
+    except Exception:
+        pass
+    deadline = time.monotonic() + DAEMON_STOP_WAIT_S
+    while time.monotonic() < deadline:
+        health = _probe_health(url, DAEMON_HEALTH_TIMEOUT_S)
+        if health is None or health.get("agent_sha256") != stale_sha:
+            return
+        time.sleep(0.05)
+
+
+def _start_daemon(sha: str) -> tuple[str, str, str] | None:
+    """Start `win_agent.py serve` and wait up to `DAEMON_START_S` for its health.
+
+    The spawn is guarded by `refuse_under_test(["serve"])`, and a guard refusal is not a failure of
+    the call: `call` falls through to the one-shot path, which refuses under test in its own words.
+    Spike S-B (plan §3 R2, 2026-11-21) measured that a `pythonw.exe` started this way outlives the
+    WSL shell that started it, so no Scheduled Task is needed."""
+    try:
+        refuse_under_test(["serve"])
+    except WinError:
+        return None
+    interp = pythonw_path()
+    if not os.path.isfile(interp):
+        _log_daemon(f"no Windows interpreter for `serve` at {interp}; falling back")
+        return None
+    try:
+        argv = [interp, to_windows_path(AGENT), "serve"]
+        subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, WinError) as exc:
+        _log_daemon(f"could not start `serve` ({exc}); falling back")
+        return None
+    deadline = time.monotonic() + DAEMON_START_S
+    while True:
+        endpoint = _daemon_endpoint(_read_json_file(daemon_state_path()))
+        if endpoint is not None:
+            url, token = endpoint
+            health = _probe_health(url, DAEMON_HEALTH_TIMEOUT_S)
+            if health is not None and health.get("agent_sha256") == sha:
+                _log_daemon(f"started `serve` at {url} (agent {sha[:12]})")
+                return url, token, sha
+        if time.monotonic() >= deadline:
+            _log_daemon(f"`serve` did not answer /health within {DAEMON_START_S:g}s; falling back")
+            return None
+        time.sleep(DAEMON_POLL_S)
+
+
+def _daemon_client() -> tuple[str, str, str] | None:
+    """The daemon to use now, starting or restarting one as §2.2 says; None when there is none.
+
+    The state file is the handshake: it carries the port and the token, so it is re-read on every
+    call (a restarted daemon writes a new one). A daemon whose `agent_sha256` is not this checkout's
+    `win_agent.py` is stale (`R5`) and is shut down before a fresh one starts."""
+    sha = local_agent_sha256()
+    endpoint = _daemon_endpoint(_read_json_file(daemon_state_path()))
+    if endpoint is not None:
+        url, token = endpoint
+        health = _probe_health(url, DAEMON_HEALTH_TIMEOUT_S)
+        if health is not None:
+            if health.get("agent_sha256") == sha:
+                return url, token, sha
+            _log_daemon(f"stale agent at {url} "
+                        f"({str(health.get('agent_sha256'))[:12]} != {sha[:12]}); restarting")
+            _shutdown_daemon(url, token, health.get("agent_sha256"))
+    return _start_daemon(sha)
+
+
+def transport_info() -> dict:
+    """Which transport the last `call` used: `daemon`, `bridge` or `spawn`, its URL and the agent sha.
+
+    `Pilot` records it on a run's stop (plan U4), so a slow or odd run says whether the daemon was in
+    fact in use. Before any call it reports `transport: "spawn"` with no URL, which is the path a
+    process with nothing running would take."""
+    return dict(_LAST_TRANSPORT)
 
 
 def _machine_slug(text: str) -> str:
@@ -270,13 +508,16 @@ def timeout_for(cmd: Sequence[Any], timeout: float | None = None) -> float:
 
 
 def _call_seat(url: str, cmd: Sequence[Any], wait: float) -> dict:
-    """Send one converted ``win_agent`` command to the Seat 2 HTTP bridge."""
+    """Send one converted ``win_agent`` command to the Seat 2 HTTP bridge.
+
+    The bridge now requires the shared token (§2.1). It is read from Seat 2's state file; when none
+    can be read the call goes without the header, and the bridge's own 403 is what the caller sees."""
     name = str(cmd[0]) if cmd else "?"
     payload = json.dumps({"args": convert_args(cmd), "timeout": wait}).encode("utf-8")
     req = urllib.request.Request(
         f"{url}/call",
         data=payload,
-        headers={"Content-Type": "application/json"},
+        headers=_token_headers(seat2_token()),
         method="POST",
     )
     body = ""
@@ -357,28 +598,50 @@ def _run_local(argv: list[str], name: str, wait: float) -> dict:
     return result
 
 
-def call(cmd: list[str], timeout: float | None = None) -> dict:
-    """Run one win_agent command and return its JSON result (``ok`` is true).
+def _call_daemon(url: str, token: str, cmd: Sequence[Any], wait: float) -> dict:
+    """Send one converted ``win_agent`` command to a Seat-1-style daemon's ``POST /call``.
 
-    `timeout` defaults per command: a `record` burst gets its own `--seconds` plus slack (so a
-    10-minute capture is possible), everything else keeps the historical 60 s. When
-    ``MU_PILOT_SEAT_URL`` is set, commands are sent to that Seat 2 HTTP bridge instead of
-    spawning a Session-1 Windows process.
+    A connection failure raises a `WinError` with ``connection=True``, so `call` can apply the retry
+    rule; an ``ok: false`` answer is a command failure and never falls back. A ``409 one_shot``
+    answer is raised with ``result["one_shot"]`` set, and `call` runs the verb the old way."""
+    name = str(cmd[0]) if cmd else "?"
+    payload = json.dumps({"args": convert_args(cmd), "timeout": wait}).encode("utf-8")
+    req = urllib.request.Request(f"{url}/call", data=payload, headers=_token_headers(token),
+                                 method="POST")
+    body = ""
+    try:
+        with urllib.request.urlopen(req, timeout=wait + 5.0) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")
+        try:
+            err_json = json.loads(body)
+        except json.JSONDecodeError:
+            raise WinError(f"daemon {name} HTTP {exc.code}: {body.strip()[-500:]}") from exc
+        if not isinstance(err_json, dict):
+            raise WinError(f"daemon {name} HTTP {exc.code}: {body.strip()[-500:]}") from exc
+        if exc.code == 409 and err_json.get("one_shot"):
+            raise WinError(f"win_agent {name} is a one-shot verb", result=err_json) from exc
+        raise WinError(f"win_agent {name} failed: {err_json.get('error', f'HTTP {exc.code}')}",
+                       result=err_json) from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise WinError(f"daemon {name} unreachable at {url}: {exc}", connection=True) from exc
 
-    Inside a test this refuses before anything runs: never ``kill``/``run`` (it would end or start the
-    real Madden), and no command at all without ``MU_ALLOW_WIN_IN_TESTS=1``.
+    try:
+        result = json.loads(body)
+    except json.JSONDecodeError as exc:
+        raise WinError(f"daemon {name} returned non-JSON: {body.strip()[-500:]}", connection=True) from exc
+    if not isinstance(result, dict):
+        raise WinError(f"daemon {name} returned non-object JSON", connection=True)
+    if not result.get("ok"):
+        raise WinError(f"win_agent {name} failed: {result.get('error', 'unknown error')}", result=result)
+    return result
 
-    **The WSL interop flake is retried for reads only** (WSL_VSOCK_INTEROP.md §5.3): a command in
-    `RETRYABLE_VERBS` whose run printed no JSON with `UtilAcceptVsock`/`accept4 failed 110` is sent
-    again, up to `RETRY_ATTEMPTS` tries, after a `RETRY_BACKOFF_S` pause that lets the guest kernel
-    compact. Every attempt stays inside the call's own `timeout` deadline, and a `key`/`run`/`record`
-    (or any other verb) is **never** retried. The retry masks the symptom; the machine settings in
-    that doc's §6 are the actual remedy, and one long-lived agent is the next step (§5.4)."""
-    refuse_under_test(cmd)
-    wait = timeout_for(cmd, timeout)
-    bridge = seat_url()
-    if bridge is not None:
-        return _call_seat(bridge, cmd, wait)
+
+def _call_local(cmd: Sequence[Any], wait: float) -> dict:
+    """Today's path: one ``python.exe win_agent.py …`` run per command, interop reads retried."""
+    _LAST_TRANSPORT.update({"transport": "spawn", "url": None,
+                            "agent_sha256": local_agent_sha256()})
     py = python_path()
     if not os.path.isfile(py):
         raise WinError(f"Windows Python not found at {py} (set MU_WIN_PYTHON)")
@@ -403,3 +666,57 @@ def call(cmd: list[str], timeout: float | None = None) -> dict:
             last = error
             print(f"[pilot] win_agent {name}: WSL interop relay failed ({error.stderr.strip()[-160:]}); "
                   f"retrying ({attempt}/{attempts - 1})", flush=True)
+
+
+def call(cmd: list[str], timeout: float | None = None) -> dict:
+    """Run one win_agent command and return its JSON result (``ok`` is true).
+
+    `timeout` defaults per command: a `record` burst gets its own `--seconds` plus slack (so a
+    10-minute capture is possible), everything else keeps the historical 60 s.
+
+    Transport order (PILOT_SPEED_AND_UNKNOWNS_PLAN §2.2): the Seat 2 bridge when `seat_url()` names
+    one; else the Seat 1 daemon, which is read from its state file, restarted when `win_agent.py` has
+    changed, and started when nothing answers (`MU_PILOT_DAEMON=0` turns all of that off); else one
+    process per command. A daemon that answers ``409 one_shot`` for `run`/`record` is the same
+    fallback. After a daemon **connection** failure a read verb (`RETRYABLE_VERBS` plus
+    `wait_change`) is sent once to the fallback path; a `key` is never re-sent, because the press may
+    already have happened.
+
+    Inside a test this refuses before anything runs: never ``kill``/``run`` (it would end or start the
+    real Madden), and no command at all without ``MU_ALLOW_WIN_IN_TESTS=1``.
+
+    **The WSL interop flake is retried for reads only** (WSL_VSOCK_INTEROP.md §5.3): a command in
+    `RETRYABLE_VERBS` whose run printed no JSON with `UtilAcceptVsock`/`accept4 failed 110` is sent
+    again, up to `RETRY_ATTEMPTS` tries, after a `RETRY_BACKOFF_S` pause that lets the guest kernel
+    compact. Every attempt stays inside the call's own `timeout` deadline, and a `key`/`run`/`record`
+    (or any other verb) is **never** retried."""
+    refuse_under_test(cmd)
+    wait = timeout_for(cmd, timeout)
+    name = str(cmd[0]) if cmd else "?"
+
+    bridge = seat_url()
+    if bridge is not None:
+        result = _call_seat(bridge, cmd, wait)
+        _LAST_TRANSPORT.update({"transport": "bridge", "url": bridge, "agent_sha256": None})
+        return result
+
+    if daemon_enabled():
+        client = _daemon_client()
+        if client is not None:
+            url, token, agent_sha = client
+            try:
+                result = _call_daemon(url, token, cmd, wait)
+            except WinError as error:
+                if error.result is not None and error.result.get("one_shot"):
+                    _log_daemon(f"{name} is a one-shot verb; running it in its own process")
+                    return _call_local(cmd, wait)
+                if not error.connection:
+                    raise
+                if not (bool(cmd) and str(cmd[0]) in DAEMON_FALLBACK_VERBS):
+                    raise                   # a key may already have been pressed: never re-send
+                _log_daemon(f"{name} lost {url} ({error}); sending it once to a one-shot process")
+                return _call_local(cmd, wait)
+            _LAST_TRANSPORT.update({"transport": "daemon", "url": url, "agent_sha256": agent_sha})
+            return result
+
+    return _call_local(cmd, wait)
