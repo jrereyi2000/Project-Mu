@@ -265,6 +265,42 @@ def _get(url: str, path: str):
         return resp.status, json.loads(resp.read())
 
 
+# Waits in this file's concurrency tests are deadlines, never fixed pauses followed by a threshold:
+# the suite runs with ~1500 other tests on JR's PC and other work beside it, so a test that sampled
+# `/health` after `sleep(0.15)` went red once under load. A handshake or a join gets a generous bound,
+# and a state that must be *observed* is polled until it holds (audit-c1 F2/F3 load fix).
+HANDSHAKE_S = 30.0
+JOIN_S = 30.0
+STATE_S = 20.0
+POLL_S = 0.02
+
+
+def _wait_health(url: str, predicate, timeout: float = STATE_S) -> dict:
+    """Poll `/health` until `predicate(body)` holds; return the last body seen at the deadline.
+
+    A probe that fails on a loaded box (a reset connection, a slow accept) is retried rather than
+    failing the test: what the caller asserts is the daemon's *state*, not one round trip's luck."""
+    deadline = time.monotonic() + timeout
+    body: dict = {}
+    while True:
+        try:
+            body = _get(url, "/health")[1]
+        except Exception:                      # noqa: BLE001 - retried until the deadline
+            body = {}
+        if body and predicate(body):
+            return body
+        if time.monotonic() >= deadline:
+            return body
+        time.sleep(POLL_S)
+
+
+def _wait_busy(url: str, busy: bool = True, timeout: float = STATE_S) -> dict:
+    """`/health` once `busy_s` is above (or back at) zero, or at the deadline."""
+    if busy:
+        return _wait_health(url, lambda body: body.get("busy_s", 0) > 0, timeout)
+    return _wait_health(url, lambda body: body.get("busy_s", 0) == 0, timeout)
+
+
 @pytest.fixture
 def daemon(agent, rig, tmp_path):
     srv = agent.create_server(port=0, state_file=str(tmp_path / "agent.json"))
@@ -363,7 +399,7 @@ def test_the_lock_serialises_two_concurrent_calls(agent, monkeypatch, rig, tmp_p
                 state["active"] += 1
                 state["max"] = max(state["max"], state["active"])
             entered.set()
-            release.wait(5)
+            release.wait(60)
             with guard:
                 state["active"] -= 1
             return _window()
@@ -377,14 +413,14 @@ def test_the_lock_serialises_two_concurrent_calls(agent, monkeypatch, rig, tmp_p
 
         first = threading.Thread(target=call)
         first.start()
-        assert entered.wait(5)
+        assert entered.wait(HANDSHAKE_S), "the first call never reached the daemon"
         second = threading.Thread(target=call)
         second.start()
-        time.sleep(0.2)
+        time.sleep(0.2)                   # a pause, not a threshold: the assertion is "no overlap"
         assert state["max"] == 1 and state["active"] == 1     # the second waits for the lock
         release.set()
-        first.join(10)
-        second.join(10)
+        first.join(JOIN_S)
+        second.join(JOIN_S)
         assert [r[0] for r in results] == [200, 200]
         assert state["max"] == 1
     finally:
@@ -397,15 +433,14 @@ def test_shutdown_answers_then_exits_and_clears_the_state_file(agent, tmp_path):
     thread = threading.Thread(target=agent.serve, kwargs={"port": 0, "state_file": str(path)},
                               daemon=True)
     thread.start()
-    for _ in range(100):
-        if path.exists():
-            break
-        time.sleep(0.05)
+    deadline = time.monotonic() + STATE_S             # a deadline, not a fixed count of sleeps
+    while time.monotonic() < deadline and not path.exists():
+        time.sleep(POLL_S)
     assert path.exists()
     info = json.loads(path.read_text())
     status, body = _post(f"http://127.0.0.1:{info['port']}", "/shutdown", {}, token=info["token"])
     assert (status, body) == (200, {"ok": True})
-    thread.join(5)
+    thread.join(JOIN_S)
     assert not thread.is_alive()
     assert not path.exists()
 
@@ -514,7 +549,10 @@ def test_serve_names_the_derived_port_it_could_not_bind(agent, monkeypatch, caps
 # ---------------------------------------------------------------- a wedged command (audit-c1 F2)
 
 def _blocking_command(agent, monkeypatch):
-    """`run_command` that blocks until `release`, so one command can hold the lock."""
+    """`run_command` that blocks until `release`, so one command can hold the lock.
+
+    The block is bounded at a generous 60 s (a loaded box, not a fast one, is the worst case) and
+    every caller releases it in a `finally`, so a failure never leaves a thread stuck."""
     entered, release = threading.Event(), threading.Event()
     real = agent.run_command
 
@@ -522,7 +560,7 @@ def _blocking_command(agent, monkeypatch):
         if str(argv[0]) == "windows":
             return real(argv)
         entered.set()
-        release.wait(10)
+        release.wait(60)
         return {"ok": True, "ran": list(argv)}
 
     monkeypatch.setattr(agent, "run_command", run)
@@ -533,32 +571,36 @@ def test_a_hung_command_shows_in_health_and_later_calls_get_504(agent, rig, monk
     """A command that never returns must be visible in `/health`, not just as 504s (audit-c1 F2).
 
     Red on the parent: `/health` said only `ok: true`, so a client could not tell a daemon running a
-    slow command from one wedged on a command that will never end."""
+    slow command from one wedged on a command that will never end.
+
+    **Load-independent.** The lock is held until this test releases it (the fake blocks on an event,
+    bounded at 60 s), the running call's own budget is 60 s — far past this test's few seconds — so
+    its timeout cannot be the explanation for the 504 the next call gets, and `busy_s` is polled to
+    a deadline instead of sampled after a fixed sleep. A failed `/health` probe is retried rather
+    than failing the test."""
     srv = agent.create_server(port=0, state_file=str(tmp_path / "agent.json"))
     thread = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
     thread.start()
     entered, release = _blocking_command(agent, monkeypatch)
     url, token = _url(srv), srv.mu_token
+    results: dict = {}
+
+    def running_call():
+        results["first"] = _post(url, "/call", {"args": ["look"], "timeout": 60}, token=token)
+
+    first = threading.Thread(target=running_call, daemon=True)
     try:
-        first = threading.Thread(target=lambda: _post(url, "/call", {"args": ["look"],
-                                                                    "timeout": 0.2}, token=token))
         first.start()
-        assert entered.wait(5)
-        time.sleep(0.15)                                          # let the lock be held a moment
-        assert _get(url, "/health")[1]["busy_s"] >= 0.1          # the lock has been held a moment
-        second = threading.Thread(target=lambda: _post(url, "/call", {"args": ["windows"],
-                                                                     "timeout": 0.2}, token=token))
-        second.start()
-        second.join(10)
-        status, body = _post(url, "/call", {"args": ["windows"], "timeout": 0.2}, token=token)
-        assert status == 504 and body["one_shot"] is False       # not a one-shot verb, just busy
+        assert entered.wait(HANDSHAKE_S), "the fake command never started"
+        assert _wait_busy(url)["busy_s"] > 0          # the lock's age is visible (red on the parent)
+        for _attempt in range(2):                     # every later call gets 504 while it is held
+            status, body = _post(url, "/call", {"args": ["windows"], "timeout": 0.2}, token=token)
+            assert status == 504 and body["one_shot"] is False
+        assert _wait_busy(url)["busy_s"] > 0          # still the held lock, never a command of its own
         release.set()
-        first.join(10)
-        for _ in range(100):
-            if _get(url, "/health")[1]["busy_s"] == 0:
-                break
-            time.sleep(0.02)
-        assert _get(url, "/health")[1]["busy_s"] == 0            # idle again once it returns
+        first.join(JOIN_S)
+        assert results["first"] == (200, {"ok": True, "ran": ["look"]})
+        assert _wait_busy(url, busy=False)["busy_s"] == 0     # idle again once it returns
     finally:
         release.set()
         srv.shutdown()
@@ -586,19 +628,21 @@ def test_shutdown_refuses_while_a_command_holds_the_lock_and_succeeds_after(agen
         results["call"] = _post(url, "/call", {"args": ["key", "--name", "down"], "timeout": 5},
                                 token=token)
 
-    press = threading.Thread(target=call)
+    press = threading.Thread(target=call, daemon=True)
     try:
         press.start()
-        assert entered.wait(5)
+        assert entered.wait(HANDSHAKE_S), "the fake command never started"
         status, body = _post(url, "/shutdown", {}, token=token)
         assert status == 409 and body["ok"] is False and body["error"] == "busy"
-        assert body["busy_s"] >= 0.1                   # it says how long the lock has been held
+        # The 409 is only answered after the bounded lock wait, so it carries the lock's age; no
+        # fixed pause or threshold is involved (a held lock, not a timing guess, is what it proves).
+        assert body["busy_s"] > 0
         assert thread.is_alive() and _get(url, "/health")[0] == 200   # it did not exit
         release.set()
-        press.join(10)
+        press.join(JOIN_S)
         assert results["call"][0] == 200               # the press completed first
         assert _post(url, "/shutdown", {}, token=token) == (200, {"ok": True})
-        thread.join(5)
+        thread.join(JOIN_S)
         assert not thread.is_alive()                   # and now it stops
     finally:
         release.set()
