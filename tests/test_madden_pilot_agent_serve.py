@@ -1,0 +1,550 @@
+"""Offline tests for the long-lived Windows agent (`win_agent.py serve`, PILOT_SPEED_AND_UNKNOWNS_PLAN §2.1).
+
+Everything Windows-only is stubbed in ``sys.modules`` (win32*, mss, winrt OCR) and the HTTP servers
+bind an ephemeral port on 127.0.0.1 — never 17420/17421. No Windows, no Madden, no database.
+"""
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import re
+import sys
+import threading
+import time
+import types
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+PILOT = Path(__file__).resolve().parents[1] / "tools" / "madden_pilot"
+
+
+def _load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# ---------------------------------------------------------------- fixtures
+
+@pytest.fixture
+def agent(monkeypatch):
+    """win_agent loaded with its Windows-only modules stubbed."""
+    win32api = types.ModuleType("win32api")
+    win32api.GetCursorPos = lambda: (500, 500)
+    win32api.GetSystemMetrics = lambda i: 0
+    win32api.keybd_event = lambda *a: None
+    win32con = types.ModuleType("win32con")
+    win32con.GWL_STYLE = -16
+    win32con.GWL_EXSTYLE = -20
+    win32con.SW_RESTORE = 9
+    win32con.SW_SHOW = 5
+    for name, mod in {"win32api": win32api, "win32con": win32con,
+                      "win32gui": types.ModuleType("win32gui"),
+                      "win32process": types.ModuleType("win32process")}.items():
+        monkeypatch.setitem(sys.modules, name, mod)
+    mod = _load("madden_pilot_win_agent_serve_under_test", PILOT / "win_agent.py")
+    monkeypatch.setattr(mod, "_OCR_ENGINE", None)
+    return mod
+
+
+def _window(foreground=True, elevated=False):
+    return {"hwnd": 7, "title": "Madden NFL 27", "pid": 1, "exe": "Madden27.exe",
+            "rect": [0, 0, 2560, 1440], "foreground": foreground, "minimized": not foreground,
+            "elevated": elevated, "style": "0x14000000", "exstyle": "0x0"}
+
+
+@pytest.fixture
+def rig(agent, monkeypatch):
+    """A window that is already in front, a no-op press sender and a clear abort corner."""
+    state = {"foreground": True, "sent": [], "corner": False, "windows": []}
+
+    def find_window(title_re):
+        w = _window(state["foreground"])
+        if not state["foreground"]:
+            raise agent.AgentError("not the foreground window", window=w)
+        return w
+
+    monkeypatch.setattr(agent, "find_window", find_window)
+    monkeypatch.setattr(agent, "focus_window", lambda hwnd: True)
+    monkeypatch.setattr(agent, "send_scan", lambda name, hold: state["sent"].append((name, hold)))
+    monkeypatch.setattr(agent, "in_abort_corner", lambda: state["corner"])
+    monkeypatch.setattr(agent, "list_windows", lambda title_re=None: list(state["windows"]))
+    return state
+
+
+def _one_shot(agent, capsys, argv):
+    code = agent.main(argv)
+    return code, json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+
+
+def install_mss(monkeypatch, image=None):
+    """Fake ``mss``: every grab returns ``state["image"]``, which a test may swap."""
+    state = {"image": image if image is not None else Image.new("RGB", (160, 90), (10, 20, 30)),
+             "grabs": 0, "regions": []}
+
+    class Session:
+        def grab(self, region):
+            state["grabs"] += 1
+            state["regions"].append(region)
+            im = state["image"]
+            return types.SimpleNamespace(size=im.size, bgra=im.tobytes("raw", "BGRX"))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    mod = types.ModuleType("mss")
+    mod.mss = Session
+    monkeypatch.setitem(sys.modules, "mss", mod)
+    return state
+
+
+def _module(name, **attrs):
+    mod = types.ModuleType(name)
+    mod.__path__ = []
+    for key, value in attrs.items():
+        setattr(mod, key, value)
+    return mod
+
+
+def install_winrt(monkeypatch, lines=None):
+    """Fake ``winrt`` OCR stack that records the image bytes the engine was given."""
+    rec = {
+        "engine_builds": 0,
+        "seen": [],
+        "lines": lines if lines is not None else [
+            ("MAIN MENU", [("MAIN", (1, 2, 3, 4)), ("MENU", (5, 6, 7, 8))]),
+            ("FRANCHISE", [("FRANCHISE", (9, 10, 11, 12))]),
+        ],
+    }
+
+    class Ret:
+        def __init__(self, x, y, w, h):
+            self.x, self.y, self.width, self.height = x, y, w, h
+
+    class Word:
+        def __init__(self, text, box):
+            self.text = text
+            self.bounding_rect = Ret(*box)
+
+    class Line:
+        def __init__(self, text, words):
+            self.text = text
+            self.words = words
+
+    class Result:
+        def __init__(self, lines):
+            self.lines = lines
+
+    class Bitmap:
+        def __init__(self, data):
+            self.data = data
+
+    class Decoder:
+        def __init__(self, data):
+            self.data = data
+
+        async def get_software_bitmap_async(self):
+            return Bitmap(self.data)
+
+    class BitmapDecoder:
+        @staticmethod
+        async def create_async(stream):
+            return Decoder(bytes(stream.data))
+
+    class Stream:
+        def __init__(self, data=b""):
+            self.data = bytearray(data)
+            self.pos = 0
+
+        def seek(self, pos, whence=0):
+            self.pos = pos
+
+    class InMemoryRandomAccessStream(Stream):
+        def __init__(self):
+            super().__init__()
+
+    class DataWriter:
+        def __init__(self, stream):
+            self.stream = stream
+            self.buf = bytearray()
+
+        def write_bytes(self, data):
+            self.buf.extend(bytes(data))
+
+        async def store_async(self):
+            self.stream.data.extend(self.buf)
+            self.buf.clear()
+
+        async def flush_async(self):
+            return None
+
+    class Engine:
+        async def recognize_async(self, bmp):
+            rec["seen"].append(bmp.data)
+            return Result([Line(text, [Word(t, box) for t, box in words])
+                           for text, words in rec["lines"]])
+
+    class OcrEngine:
+        @staticmethod
+        def try_create_from_user_profile_languages():
+            rec["engine_builds"] += 1
+            return Engine()
+
+    class File:
+        def __init__(self, path):
+            self.path = path
+
+        async def open_async(self, mode):
+            return Stream(Path(self.path).read_bytes())
+
+    class StorageFile:
+        @staticmethod
+        async def get_file_from_path_async(path):
+            return File(path)
+
+    imaging = _module("winrt.windows.graphics.imaging", BitmapDecoder=BitmapDecoder)
+    ocr = _module("winrt.windows.media.ocr", OcrEngine=OcrEngine)
+    storage = _module("winrt.windows.storage", FileAccessMode=types.SimpleNamespace(READ=0),
+                      StorageFile=StorageFile)
+    streams = _module("winrt.windows.storage.streams", DataWriter=DataWriter,
+                      InMemoryRandomAccessStream=InMemoryRandomAccessStream)
+    graphics = _module("winrt.windows.graphics", imaging=imaging)
+    media = _module("winrt.windows.media", ocr=ocr)
+    storage_pkg = _module("winrt.windows.storage", streams=streams)
+    storage_pkg.FileAccessMode = storage.FileAccessMode
+    storage_pkg.StorageFile = storage.StorageFile
+    windows = _module("winrt.windows", graphics=graphics, media=media, storage=storage_pkg)
+    winrt = _module("winrt", windows=windows)
+    for name, mod in {
+        "winrt": winrt,
+        "winrt.windows": windows,
+        "winrt.windows.graphics": graphics,
+        "winrt.windows.graphics.imaging": imaging,
+        "winrt.windows.media": media,
+        "winrt.windows.media.ocr": ocr,
+        "winrt.windows.storage": storage_pkg,
+        "winrt.windows.storage.streams": streams,
+    }.items():
+        monkeypatch.setitem(sys.modules, name, mod)
+    return rec
+
+
+# ---------------------------------------------------------------- the daemon's HTTP surface
+
+def _url(srv) -> str:
+    return f"http://127.0.0.1:{srv.server_port}"
+
+
+def _post(url: str, path: str, payload: dict, token: str | None = None, timeout: float = 10.0):
+    headers = {"Content-Type": "application/json"}
+    if token is not None:
+        headers["X-Mu-Token"] = token
+    req = urllib.request.Request(url + path, data=json.dumps(payload).encode("utf-8"),
+                                 headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, json.loads(resp.read())
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.loads(exc.read())
+
+
+def _get(url: str, path: str):
+    with urllib.request.urlopen(url + path, timeout=5) as resp:
+        return resp.status, json.loads(resp.read())
+
+
+@pytest.fixture
+def daemon(agent, rig, tmp_path):
+    srv = agent.create_server(port=0, state_file=str(tmp_path / "agent.json"))
+    thread = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+    try:
+        yield srv, _url(srv), srv.mu_token
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_run_command_matches_one_shot_for_every_verb(agent, rig, capsys, monkeypatch, tmp_path):
+    """A daemon call and `main()` answer identically because both go through `run_command`."""
+    install_mss(monkeypatch)
+    install_winrt(monkeypatch)
+    monkeypatch.setattr(agent, "_pids_of", lambda name: [])
+    fake_subprocess = types.SimpleNamespace(
+        Popen=lambda argv, **kw: types.SimpleNamespace(pid=4242),
+        DEVNULL=-3, DETACHED_PROCESS=0x8, CREATE_NEW_PROCESS_GROUP=0x200)
+    monkeypatch.setattr(agent, "subprocess", fake_subprocess)
+    clock = {"now": 0.0}
+    monkeypatch.setattr(agent, "time", types.SimpleNamespace(
+        sleep=lambda s: clock.__setitem__("now", clock["now"] + 10.0),
+        monotonic=lambda: clock["now"]))
+
+    out = tmp_path / "frame.png"
+    cases = [
+        ["windows"],
+        ["focus", "--title", "Madden"],
+        ["look", "--title", "Madden", "--out", str(out), "--hash", "--digest"],
+        ["key", "--name", "down", "--times", "2", "--gap", "0.1"],
+        ["processes", "--names", "Madden27.exe,EADesktop.exe"],
+        ["kill", "--name", "Madden27.exe"],
+        ["wait_change", "--title", "Madden", "--digest", "0" * 40, "--timeout", "1"],
+        ["record", "--title", "Madden", "--dir", str(tmp_path / "clip"),
+         "--seconds", "1", "--fps", "3", "--width", "320"],
+        ["run", "--exe", r"C:\Games\Madden27.exe"],
+    ]
+    for argv in cases:
+        one = _one_shot(agent, capsys, argv)
+        via_daemon = agent.run_command(argv)
+        assert via_daemon == one[1], argv
+    # The output that was compared carries the digest/timing fields, not only `ok`.
+    look = agent.run_command(["look", "--title", "Madden", "--out", str(out), "--digest"])
+    assert re.fullmatch(r"[0-9a-f]{40}", look["digest"])
+    assert set(look["timing_ms"]) == {"capture", "ocr", "save"}
+
+
+def test_missing_or_wrong_token_is_403(daemon):
+    _srv, url, token = daemon
+    assert _post(url, "/call", {"args": ["windows"]}) == (403, {"ok": False, "error": "bad token"})
+    assert _post(url, "/call", {"args": ["windows"]}, token="0" * 32) == (
+        403, {"ok": False, "error": "bad token"})
+    assert _post(url, "/shutdown", {}, token="nope")[0] == 403
+
+
+def test_one_shot_verbs_answer_409(daemon):
+    _srv, url, token = daemon
+    for verb in ("run", "record"):
+        status, body = _post(url, "/call", {"args": [verb], "timeout": 60}, token=token)
+        assert status == 409
+        assert body == {"ok": False, "error": "one-shot verb", "one_shot": True}
+
+
+def test_a_served_command_answers_the_one_shot_dict(daemon, agent, capsys):
+    _srv, url, token = daemon
+    one = _one_shot(agent, capsys, ["windows"])
+    assert one[0] == 0
+    status, body = _post(url, "/call", {"args": ["windows"], "timeout": 10}, token=token)
+    assert (status, body) == (200, one[1])
+
+
+def test_health_reports_the_bridge_fields(daemon):
+    srv, url, _token = daemon
+    status, body = _get(url, "/health")
+    assert status == 200
+    for key in ("ok", "pid", "session_id", "agent_sha256", "user", "python"):
+        assert key in body
+    assert body["ok"] is True and body["pid"] == os.getpid()
+
+
+def test_the_lock_serialises_two_concurrent_calls(agent, monkeypatch, rig, tmp_path):
+    srv = agent.create_server(port=0, state_file=str(tmp_path / "agent.json"))
+    thread = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+    try:
+        entered = threading.Event()
+        release = threading.Event()
+        state = {"active": 0, "max": 0}
+        guard = threading.Lock()
+
+        def slow_ensure(title, wait_s=20.0, deadline=None):
+            with guard:
+                state["active"] += 1
+                state["max"] = max(state["max"], state["active"])
+            entered.set()
+            release.wait(5)
+            with guard:
+                state["active"] -= 1
+            return _window()
+
+        monkeypatch.setattr(agent, "ensure_foreground", slow_ensure)
+        results = []
+
+        def call():
+            results.append(_post(_url(srv), "/call", {"args": ["key", "--name", "down"],
+                                                      "timeout": 30}, token=srv.mu_token))
+
+        first = threading.Thread(target=call)
+        first.start()
+        assert entered.wait(5)
+        second = threading.Thread(target=call)
+        second.start()
+        time.sleep(0.2)
+        assert state["max"] == 1 and state["active"] == 1     # the second waits for the lock
+        release.set()
+        first.join(10)
+        second.join(10)
+        assert [r[0] for r in results] == [200, 200]
+        assert state["max"] == 1
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_shutdown_answers_then_exits_and_clears_the_state_file(agent, tmp_path):
+    path = tmp_path / "MuPilot" / "agent.json"
+    thread = threading.Thread(target=agent.serve, kwargs={"port": 0, "state_file": str(path)},
+                              daemon=True)
+    thread.start()
+    for _ in range(100):
+        if path.exists():
+            break
+        time.sleep(0.05)
+    assert path.exists()
+    info = json.loads(path.read_text())
+    status, body = _post(f"http://127.0.0.1:{info['port']}", "/shutdown", {}, token=info["token"])
+    assert (status, body) == (200, {"ok": True})
+    thread.join(5)
+    assert not thread.is_alive()
+    assert not path.exists()
+
+
+def test_state_file_holds_port_token_pid_session_and_sha(agent, tmp_path):
+    path = tmp_path / "MuPilot" / "agent-3.json"
+    srv = agent.create_server(port=0, state_file=str(path))
+    try:
+        info = json.loads(path.read_text())
+        assert info["port"] == srv.server_port
+        assert info["pid"] == os.getpid()
+        assert info["session_id"] == agent.session_id()
+        assert re.fullmatch(r"[0-9a-f]{32}", info["token"])
+        assert info["agent_sha256"] == hashlib.sha256(
+            Path(agent.__file__).read_bytes()).hexdigest()
+        assert isinstance(info["started"], str) and info["started"]
+    finally:
+        srv.server_close()
+
+
+def test_default_state_file_is_local_app_data_and_overridable(agent, monkeypatch, tmp_path):
+    monkeypatch.delenv(agent.STATE_DIR_ENV, raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\jr\AppData\Local")
+    assert agent.default_state_file(3) == r"C:\Users\jr\AppData\Local\MuPilot\agent-3.json"
+    monkeypatch.setenv(agent.STATE_DIR_ENV, str(tmp_path))
+    assert agent.default_state_file(3) == f"{tmp_path}/agent-3.json"
+    # Seat 2's explicit base always wins (it is not under `%LOCALAPPDATA%`; plan R4).
+    assert agent.default_state_file(3, base=r"C:\Madden27Modding\MuPilot\state") == \
+        r"C:\Madden27Modding\MuPilot\state\agent-3.json"
+
+
+def test_server_refuses_a_non_loopback_bind(agent, tmp_path):
+    with pytest.raises(agent.AgentError, match="127.0.0.1 only"):
+        agent.create_server(port=0, state_file=str(tmp_path / "a.json"), host="0.0.0.0")
+
+
+# ---------------------------------------------------------------- wait_change
+
+def test_wait_change_returns_on_the_first_differing_digest(agent, monkeypatch, rig):
+    image = Image.new("RGB", (160, 90), (10, 20, 30))
+    state = install_mss(monkeypatch, image)
+    res = agent.run_command(["wait_change", "--title", "Madden", "--digest", "0" * 40,
+                             "--timeout", "1"])
+    assert res["ok"] is True and res["changed"] is True
+    assert res["digest"] == agent.frame_digest(image)
+    assert res["waited_ms"] >= 0
+    assert state["grabs"] == 1
+
+
+def test_wait_change_times_out_when_the_picture_holds(agent, monkeypatch, rig):
+    image = Image.new("RGB", (160, 90), (10, 20, 30))
+    state = install_mss(monkeypatch, image)
+    digest = agent.frame_digest(image)
+    started = time.monotonic()
+    res = agent.run_command(["wait_change", "--title", "Madden", "--digest", digest,
+                             "--timeout", "0.05", "--interval", "0.01"])
+    elapsed = time.monotonic() - started
+    assert res["ok"] is True and res["changed"] is False and res["digest"] == digest
+    assert 0.04 <= elapsed < 1.0
+    assert res["waited_ms"] >= 40
+    assert state["grabs"] >= 2
+
+
+def test_wait_change_timeout_is_capped(agent, monkeypatch, rig):
+    monkeypatch.setattr(agent, "WAIT_CHANGE_MAX_S", 0.05)
+    image = Image.new("RGB", (160, 90), (10, 20, 30))
+    install_mss(monkeypatch, image)
+    started = time.monotonic()
+    res = agent.run_command(["wait_change", "--title", "Madden",
+                             "--digest", agent.frame_digest(image),
+                             "--timeout", "30", "--interval", "0.01"])
+    assert res["ok"] is True and res["changed"] is False
+    assert time.monotonic() - started < 0.5
+
+
+def test_wait_change_respects_the_abort_gesture(agent, monkeypatch, rig):
+    install_mss(monkeypatch)
+    rig["corner"] = True
+    res = agent.run_command(["wait_change", "--title", "Madden", "--digest", "0" * 40,
+                             "--timeout", "5"])
+    assert res["ok"] is False and res.get("aborted") is True
+
+
+# ---------------------------------------------------------------- look flags
+
+def test_look_digest_is_stable_and_sensitive_to_one_pixel(agent, monkeypatch, rig, tmp_path):
+    image = Image.new("RGB", (160, 90), (10, 20, 30))
+    state = install_mss(monkeypatch, image)
+    first = agent.run_command(["look", "--title", "Madden", "--out", str(tmp_path / "a.png"),
+                               "--digest"])
+    second = agent.run_command(["look", "--title", "Madden", "--out", str(tmp_path / "b.png"),
+                                "--digest"])
+    assert first["digest"] == second["digest"]
+    assert re.fullmatch(r"[0-9a-f]{40}", first["digest"])
+
+    changed = image.copy()
+    changed.putpixel((10, 10), (255, 255, 255))
+    state["image"] = changed
+    third = agent.run_command(["look", "--title", "Madden", "--out", str(tmp_path / "c.png"),
+                               "--digest"])
+    assert third["digest"] != first["digest"]
+
+
+def test_look_no_save_writes_no_file_and_returns_a_null_png(agent, monkeypatch, rig, tmp_path):
+    install_mss(monkeypatch)
+    out = tmp_path / "frame.png"
+    res = agent.run_command(["look", "--title", "Madden", "--out", str(out), "--no-save"])
+    assert res["ok"] is True and res["png"] is None
+    assert not out.exists()
+    assert set(res["timing_ms"]) == {"capture", "ocr", "save"}
+    assert res["timing_ms"]["save"] == 0.0
+
+
+def test_in_memory_ocr_and_png_ocr_read_identically_with_one_engine(agent, monkeypatch, rig,
+                                                                    tmp_path):
+    monkeypatch.setattr(agent, "_OCR_ENGINE", None)
+    rec = install_winrt(monkeypatch)
+    image = Image.new("RGB", (320, 180), (5, 6, 7))
+    install_mss(monkeypatch, image)
+    out = tmp_path / "frame.png"
+
+    saved = agent.run_command(["look", "--title", "Madden", "--out", str(out), "--ocr"])
+    memory = agent.run_command(["look", "--title", "Madden", "--out", str(out), "--no-save",
+                                "--ocr"])
+
+    assert saved["png"] == str(out) and out.exists()
+    assert memory["png"] is None
+    assert saved["lines"] == memory["lines"] == ["MAIN MENU", "FRANCHISE"]
+    assert saved["words"] == memory["words"]
+    assert saved["words"][0] == {"text": "MAIN", "box": [1, 2, 3, 4], "line": 0}
+    assert saved["timing_ms"]["ocr"] >= 0 and memory["timing_ms"]["ocr"] >= 0
+
+    assert len(rec["seen"]) == 2
+    assert rec["seen"][0] == rec["seen"][1]          # same bytes reach the engine both ways
+    assert Image.open(io.BytesIO(rec["seen"][0])).size == (320, 180)
+    assert rec["engine_builds"] == 1                 # the OcrEngine is cached
+
+
+def test_the_plan_constants_are_the_measured_ones(agent):
+    """Plan §2.1's numbers, unchanged: the default port, the digest cell and the wait cap."""
+    assert agent.DAEMON_PORT == 17421
+    assert agent.DIGEST_SIZE == (160, 90)
+    assert agent.WAIT_CHANGE_MAX_S == 10.0
+    assert agent.ONE_SHOT_VERBS == {"run", "record"}

@@ -6,12 +6,24 @@ one JSON line and exits 0 when ``"ok": true``, 1 otherwise:
 
     windows [--title RE]                                  list visible top-level windows
     focus   --title RE                                    bring a matching window to the front
-    look    --title RE --out PNG [--ocr] [--small PNG]    capture the client area (+ Windows OCR)
+    look    --title RE --out PNG [--ocr] [--small PNG] [--hash] [--digest] [--no-save]
+                                                          capture the client area (+ Windows OCR)
     key     --name NAME [--hold S] [--times N] [--gap S] [--title RE]   scan-code SendInput
     record  --title RE --dir D --seconds S --fps F [--width 960]        JPEG frames of the client area
     run     --exe PATH [--args ...]                       start a process (never elevated)
     kill    --name EXE                                    end Madden27.exe / MMCModManager.exe / the EA splash helpers
     processes --names A,B                                 is each image running (PIDs, oldest and youngest age; read-only)
+    wait_change --title RE --digest HEX --timeout S [--interval 0.1]    block until the picture changes
+
+**One long-lived agent, ``serve``** (PILOT_SPEED_AND_UNKNOWNS_PLAN §2.1): ``python.exe win_agent.py
+serve [--port N] [--state-file PATH]`` listens on ``127.0.0.1`` only (``DAEMON_PORT`` 17421, else
+``MU_PILOT_DAEMON_PORT``) and answers ``GET /health`` and a token-guarded ``POST /call`` with the same
+dict the one-shot command prints. Every served command goes through ``run_command(argv)``, so a daemon
+answer and a one-shot answer are identical. ``run`` and ``record`` stay one-shot (409 ``one_shot``):
+a launched Madden must not be the daemon's child, and a 600 s burst must not hold its lock. The state
+file (default ``%LOCALAPPDATA%\\MuPilot\\agent-<session_id>.json``) carries the port, the 32-hex token,
+the pid, the session id and this file's sha256, which a client checks before reusing a stale daemon.
+``seat2_bridge.py`` is a thin wrapper around ``serve(port=17420, ...)``.
 
 Safety rules (spike P-a, plan R8):
 - Madden minimizes when it loses focus, so ``look`` and ``key`` check the target is the foreground
@@ -39,12 +51,20 @@ from __future__ import annotations
 import argparse
 import asyncio
 import ctypes
+import getpass
+import hashlib
+import io
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
+import threading
 import time
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from ctypes import wintypes
 
 import win32api
@@ -95,6 +115,33 @@ SMALL_WIDTH = 960
 MAX_RECORD_S = 600
 MAX_RECORD_FPS = 10
 RECORD_QUALITY = 80
+
+# ---------------------------------------------------------------- the loopback daemon
+# The long-lived agent (PILOT_SPEED_AND_UNKNOWNS_PLAN §2.1). Seat 1 keeps the default port; the Seat 2
+# bridge wraps `serve` on 17420 so its start command and its callers do not change.
+HOST = "127.0.0.1"
+DAEMON_PORT = 17421
+DAEMON_PORT_ENV = "MU_PILOT_DAEMON_PORT"
+# `--state-file` wins; else this directory (the Windows local app data) holds
+# `agent-<session_id>.json`. Seat 2 overrides both, because the WSL user cannot read
+# `C:\Users\MuAgent\AppData\Local` (plan R4, measured "Permission denied" in the S-B spike).
+STATE_DIR_ENV = "MU_PILOT_STATE_DIR"
+DAEMON_STATE_NAME = "agent-{session_id}.json"
+TOKEN_HEADER = "X-Mu-Token"
+DEFAULT_CALL_TIMEOUT_S = 60.0
+# The verbs a daemon serves in process. `run` and `record` stay one-shot: a launched Madden must not
+# be the daemon's child, and a 600 s burst must not hold the command lock.
+ONE_SHOT_VERBS = frozenset({"run", "record"})
+
+# An exact fingerprint of a frame: a 160x90 greyscale downsample, which shows a changed clock digit
+# or week number where the 8x8 aHash cannot (plan S5). `look --digest` and `wait_change` both use it.
+DIGEST_SIZE = (160, 90)
+# A wait_change longer than this is clamped: the caller's poll is seconds, never minutes.
+WAIT_CHANGE_MAX_S = 10.0
+WAIT_CHANGE_INTERVAL_S = 0.1
+
+# One lock serialises commands, exactly as today's one-process-per-call already does.
+COMMAND_LOCK = threading.Lock()
 
 # name -> (hardware scan code, extended). Games read raw input, so virtual-key-only events are ignored.
 KEYS: dict[str, tuple[int, bool]] = {
@@ -450,31 +497,59 @@ def _grab_rgb(session, rect: list[int]):
     return Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
 
 
-def capture(rect: list[int], path: str) -> dict:
+def capture(rect: list[int], path: str | None = None) -> dict:
+    """Grab the client area, optionally saving a PNG, and return the image plus its luma range.
+
+    `path=None` keeps the image in memory (``look --no-save`` and ``wait_change``): the daemon must
+    not pay for a PNG write it does not need.
+    """
     if abort_requested():
         raise AgentError("abort: top-left corner or right mouse button held", aborted=True)
     import mss
 
     with mss.mss() as s:
         im = _grab_rgb(s, rect)
-    im.save(path)
+    if path:
+        im.save(path)
     lo, hi = im.convert("L").getextrema()
     return {"image": im, "size": list(im.size), "luma_range": [lo, hi]}
 
 
-async def _ocr(path: str) -> list[dict]:
-    from winrt.windows.graphics.imaging import BitmapDecoder
-    from winrt.windows.media.ocr import OcrEngine
-    from winrt.windows.storage import FileAccessMode, StorageFile
+def frame_digest(image, size: tuple[int, int] = DIGEST_SIZE) -> str:
+    """The exact frame fingerprint: sha1 hex of a greyscale downsample's bytes (plan §2.1).
 
-    f = await StorageFile.get_file_from_path_async(os.path.abspath(path))
-    stream = await f.open_async(FileAccessMode.READ)
+    Unlike ``frame_hash``'s 8x8 aHash this survives a one-pixel change in a cell, so a caller may
+    skip OCR (hash-first looks) or wait on it (``wait_change``) only when it is identical.
+    """
+    from PIL import Image
+
+    small = image.convert("L").resize(size, Image.Resampling.BILINEAR)
+    return hashlib.sha1(small.tobytes()).hexdigest()
+
+
+# One OcrEngine per process (plan S4): building one per look is a measured cost of the one-shot path.
+_OCR_ENGINE = None
+
+
+def ocr_engine():
+    """The cached ``OcrEngine``; built from the user profile's languages on first use."""
+    global _OCR_ENGINE
+    if _OCR_ENGINE is None:
+        from winrt.windows.media.ocr import OcrEngine
+
+        engine = OcrEngine.try_create_from_user_profile_languages()
+        if engine is None:
+            raise AgentError("no Windows OCR language available")
+        _OCR_ENGINE = engine
+    return _OCR_ENGINE
+
+
+async def _lines_from_stream(stream) -> list[dict]:
+    from winrt.windows.graphics.imaging import BitmapDecoder
+
     dec = await BitmapDecoder.create_async(stream)
     bmp = await dec.get_software_bitmap_async()
-    eng = OcrEngine.try_create_from_user_profile_languages()
-    if eng is None:
-        raise AgentError("no Windows OCR language available")
-    res = await eng.recognize_async(bmp)
+    res = await ocr_engine().recognize_async(bmp)
     lines = []
     for ln in res.lines:
         words = []
@@ -485,11 +560,46 @@ async def _ocr(path: str) -> list[dict]:
     return lines
 
 
-def ocr(path: str) -> tuple[list[str], list[dict]]:
-    """(line texts, words) where each word is {"text", "box": [x, y, w, h], "line": index}."""
-    lines = asyncio.run(_ocr(path))
+def _words(lines: list[dict]) -> tuple[list[str], list[dict]]:
     words = [{**wd, "line": i} for i, ln in enumerate(lines) for wd in ln["words"]]
     return [ln["text"] for ln in lines], words
+
+
+async def _ocr(path: str) -> list[dict]:
+    from winrt.windows.storage import FileAccessMode, StorageFile
+
+    f = await StorageFile.get_file_from_path_async(os.path.abspath(path))
+    stream = await f.open_async(FileAccessMode.READ)
+    return await _lines_from_stream(stream)
+
+
+async def _ocr_image(image) -> list[dict]:
+    """OCR an in-memory PIL image: encode it to a PNG in an ``InMemoryRandomAccessStream``.
+
+    This is the daemon's path (plan S4/R6): no file, no saved-PNG round trip, the same decoder and
+    the cached engine. The saved-PNG path (``_ocr``) reads identically from the same pixels.
+    """
+    from winrt.windows.storage.streams import DataWriter, InMemoryRandomAccessStream
+
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    stream = InMemoryRandomAccessStream()
+    writer = DataWriter(stream)
+    writer.write_bytes(buf.getvalue())
+    await writer.store_async()
+    await writer.flush_async()
+    stream.seek(0)
+    return await _lines_from_stream(stream)
+
+
+def ocr(path: str) -> tuple[list[str], list[dict]]:
+    """(line texts, words) where each word is {"text", "box": [x, y, w, h], "line": index}."""
+    return _words(asyncio.run(_ocr(path)))
+
+
+def ocr_image(image) -> tuple[list[str], list[dict]]:
+    """``ocr`` for an in-memory image; the words carry the same shape."""
+    return _words(asyncio.run(_ocr_image(image)))
 
 
 # ---------------------------------------------------------------- commands
@@ -519,19 +629,82 @@ def frame_hash(image, size: int = 8) -> str:
 
 
 def cmd_look(a) -> dict:
+    """Capture the client area; `--digest` fingerprints it, `--no-save` keeps it in memory.
+
+    `timing_ms` splits capture, OCR and save, so a run can show where a look's time goes (plan §2.1).
+    With `--no-save` nothing is written (`"png": null`) and OCR reads the in-memory image.
+    """
     w = ensure_foreground(a.title)
-    shot = capture(w["rect"], a.out)
-    out = {"ok": True, "png": a.out, "size": shot["size"], "luma_range": shot["luma_range"], "window": w}
+    started = time.monotonic()
+    shot = capture(w["rect"])
+    image = shot["image"]
+    capture_ms = (time.monotonic() - started) * 1000.0
+    out = {"ok": True, "png": None if a.no_save else a.out,
+           "size": shot["size"], "luma_range": shot["luma_range"], "window": w}
     if a.hash:
-        out["hash"] = frame_hash(shot["image"])
+        out["hash"] = frame_hash(image)
+    if a.digest:
+        out["digest"] = frame_digest(image)
+    save_ms = 0.0
+    if not a.no_save:
+        t0 = time.monotonic()
+        image.save(a.out)
+        save_ms += (time.monotonic() - t0) * 1000.0
     if a.small:
-        im = shot["image"]
-        sw = min(SMALL_WIDTH, im.width)
-        im.resize((sw, max(1, round(im.height * sw / im.width)))).save(a.small)
+        t0 = time.monotonic()
+        sw = min(SMALL_WIDTH, image.width)
+        image.resize((sw, max(1, round(image.height * sw / image.width)))).save(a.small)
+        save_ms += (time.monotonic() - t0) * 1000.0
         out["small"] = a.small
+    ocr_ms = 0.0
     if a.ocr:
-        out["lines"], out["words"] = ocr(a.out)
+        t0 = time.monotonic()
+        if a.no_save:
+            out["lines"], out["words"] = ocr_image(image)
+        else:
+            out["lines"], out["words"] = ocr(a.out)
+        ocr_ms = (time.monotonic() - t0) * 1000.0
+    out["timing_ms"] = {"capture": round(capture_ms, 1), "ocr": round(ocr_ms, 1),
+                        "save": round(save_ms, 1)}
     return out
+
+
+def cmd_wait_change(a) -> dict:
+    """Block until the picture differs from `--digest`, or `--timeout` passes (plan §2.1).
+
+    No OCR and no save: each poll is one grab and one digest. The timeout is clamped to
+    ``WAIT_CHANGE_MAX_S``, and the abort gestures stop it exactly as they stop a capture.
+    """
+    timeout = float(a.timeout)
+    if timeout < 0:
+        raise AgentError("--timeout must be >= 0")
+    timeout = min(timeout, WAIT_CHANGE_MAX_S)
+    interval = float(a.interval)
+    if interval <= 0:
+        raise AgentError("--interval must be > 0")
+    w = ensure_foreground(a.title)
+    import mss
+
+    started = time.monotonic()
+    deadline = started + timeout
+    last = a.digest
+    changed = False
+    with mss.mss() as s:
+        while True:
+            if abort_requested():
+                raise AgentError("abort: top-left corner or right mouse button held",
+                                 aborted=True, digest=last)
+            image = _grab_rgb(s, w["rect"])
+            last = frame_digest(image)
+            if last != a.digest:
+                changed = True
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(interval, remaining))
+    return {"ok": True, "changed": changed, "digest": last,
+            "waited_ms": round((time.monotonic() - started) * 1000.0, 1)}
 
 
 def cmd_key(a) -> dict:
@@ -779,6 +952,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--hash", action="store_true",
                    help="also return the frame's 64-bit average hash (hex); pair it with no --ocr for a "
                         "cheap 'has the screen changed?' look")
+    s.add_argument("--digest", action="store_true",
+                   help="also return the exact 160x90 greyscale sha1 the hash-first look and "
+                        "wait_change compare (PILOT_SPEED_AND_UNKNOWNS_PLAN §2.1)")
+    s.add_argument("--no-save", action="store_true", dest="no_save",
+                   help="write no PNG (answer \"png\": null) and OCR the in-memory image")
     s.add_argument("--small")
     s.set_defaults(fn=cmd_look)
     s = sub.add_parser("key")
@@ -812,6 +990,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--names", required=True,
                    help="comma-separated image names, e.g. EALaunchHelper.exe,EADesktop.exe")
     s.set_defaults(fn=cmd_processes)
+    s = sub.add_parser("wait_change")
+    s.add_argument("--title", required=True)
+    s.add_argument("--digest", required=True,
+                   help="the last frame's digest; the verb returns as soon as the picture differs")
+    s.add_argument("--timeout", type=float, required=True,
+                   help=f"seconds to wait (clamped to {WAIT_CHANGE_MAX_S:g})")
+    s.add_argument("--interval", type=float, default=WAIT_CHANGE_INTERVAL_S,
+                   help="seconds between grabs")
+    s.set_defaults(fn=cmd_wait_change)
     return p
 
 
@@ -828,20 +1015,282 @@ def _dpi_aware() -> None:
             pass
 
 
+# ---------------------------------------------------------------- the loopback daemon (plan §2.1)
+
+def session_id() -> int:
+    """This process's Windows session, so a driver and its daemon are known to share a seat.
+
+    Seat 1 and Seat 2 each have their own agent and state file; 0 on a box that cannot read it
+    (and under the tests, which run off Windows)."""
+    try:
+        sid = ctypes.c_uint(0)
+        ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(sid))
+        return int(sid.value)
+    except Exception:  # noqa: BLE001 - an unreadable session is not a failed start
+        return 0
+
+
+def agent_sha256() -> str:
+    """The sha256 of this file, so a client can tell a stale daemon from the current code (R5)."""
+    try:
+        return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def _join_path(base: str, name: str) -> str:
+    """`base` + `name`, keeping a Windows base in Windows form even when built off Windows."""
+    if "\\" in base or (len(base) > 1 and base[1] == ":"):
+        return base.rstrip("\\/") + "\\" + name
+    return os.path.join(base, name)
+
+
+def default_state_file(sid: int | None = None, base: str | None = None) -> str:
+    """`<base>\\agent-<session_id>.json`, default ``%LOCALAPPDATA%\\MuPilot``.
+
+    `MU_PILOT_STATE_DIR` overrides the base for a test or a box that keeps it elsewhere; an explicit
+    `base` (Seat 2's ``C:\\Madden27Modding\\MuPilot\\state``, plan R4) wins over both."""
+    sid = session_id() if sid is None else sid
+    if base is None:
+        base = (os.environ.get(STATE_DIR_ENV) or "").strip()
+    if not base:
+        local = (os.environ.get("LOCALAPPDATA") or "").strip()
+        base = _join_path(local, "MuPilot") if local else str(Path.home() / "AppData" / "Local" / "MuPilot")
+    return _join_path(base, DAEMON_STATE_NAME.format(session_id=sid))
+
+
+def write_state_file(path: str, info: dict) -> None:
+    """Write the state file atomically, so a reader never sees half an agent's record."""
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(info, f)
+    os.replace(tmp, path)
+    try:
+        os.chmod(path, 0o600)          # a courtesy on Windows, real permission on the share
+    except OSError:
+        pass
+
+
+def remove_state_file(path: str, token: str | None = None) -> bool:
+    """Remove this daemon's state file; never another daemon's (the token must match)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            info = json.load(f)
+    except (OSError, ValueError):
+        return False
+    if token is not None and info.get("token") != token:
+        return False
+    try:
+        os.remove(path)
+        return True
+    except OSError:
+        return False
+
+
+class _DaemonServer(ThreadingHTTPServer):
+    """A loopback-only threading server whose handler reads its token and state from here."""
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    mu_token: str = ""
+    mu_session_id: int = 0
+    mu_agent_sha: str = ""
+    mu_state_file: str = ""
+    mu_state: dict
+
+
+class _DaemonHandler(BaseHTTPRequestHandler):
+    server: _DaemonServer
+
+    def log_message(self, fmt, *args):        # a daemon's log line is not the caller's problem
+        pass
+
+    def _send(self, code: int, payload: dict) -> None:
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _authorised(self) -> bool:
+        given = self.headers.get(TOKEN_HEADER) or ""
+        try:
+            return secrets.compare_digest(given, self.server.mu_token)
+        except TypeError:                     # a non-ASCII header is not a token either
+            return False
+
+    def do_GET(self):
+        if self.path.rstrip("/") == "/health":
+            self._send(200, {
+                "ok": True,
+                "pid": os.getpid(),
+                "session_id": self.server.mu_session_id,
+                "agent_sha256": self.server.mu_agent_sha,
+                "user": getpass.getuser(),
+                "python": sys.executable,
+            })
+            return
+        self._send(404, {"ok": False, "error": "not found"})
+
+    def do_POST(self):
+        path = self.path.rstrip("/")
+        if path not in ("/call", "/shutdown"):
+            self._send(404, {"ok": False, "error": "not found"})
+            return
+        if not self._authorised():
+            self._send(403, {"ok": False, "error": "bad token"})
+            return
+        if path == "/shutdown":
+            # Answer first, then stop the loop from another thread: `shutdown()` waits for the loop
+            # this very handler is running inside.
+            self._send(200, {"ok": True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        raw = self.rfile.read(length) if length > 0 else b"{}"
+        try:
+            req = json.loads(raw.decode("utf-8"))
+        except Exception as exc:  # noqa: BLE001 - a malformed body is a 400, never a crash
+            self._send(400, {"ok": False, "error": f"bad json: {exc}"})
+            return
+        if not isinstance(req, dict):
+            self._send(400, {"ok": False, "error": "bad json: not an object"})
+            return
+        args = req.get("args", [])
+        if not isinstance(args, list):
+            self._send(400, {"ok": False, "error": "bad args: not a list"})
+            return
+        args = [str(x) for x in args]
+        try:
+            timeout = float(req.get("timeout") or DEFAULT_CALL_TIMEOUT_S)
+        except (TypeError, ValueError):
+            self._send(400, {"ok": False, "error": "bad timeout"})
+            return
+        if timeout <= 0:
+            timeout = DEFAULT_CALL_TIMEOUT_S
+        if args and args[0] in ONE_SHOT_VERBS:
+            self._send(409, {"ok": False, "error": "one-shot verb", "one_shot": True})
+            return
+        result = _execute(args, timeout)
+        if result is None:
+            self._send(504, {"ok": False, "error": f"command timed out after {timeout:g}s",
+                             "one_shot": False})
+            return
+        self._send(200 if result.get("ok") else 422, result)
+
+
+def _execute(args: list[str], timeout: float) -> dict | None:
+    """Run one command under the shared lock; None when it outlived `timeout`.
+
+    The work keeps its lock after a timeout (a command cannot be killed mid-press), so the next
+    call waits for it rather than overlapping a press."""
+    box: dict = {}
+
+    def work():
+        with COMMAND_LOCK:
+            try:
+                box["result"] = run_command(args)
+            except SystemExit:
+                box["result"] = {"ok": False, "error": "bad arguments"}
+            except BaseException as exc:  # noqa: BLE001 - one request must never kill the daemon
+                box["result"] = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        return None
+    return box.get("result") or {"ok": False, "error": "no result"}
+
+
+def create_server(port: int | None = None, state_file: str | None = None,
+                  host: str = HOST, token: str | None = None) -> _DaemonServer:
+    """Bind the loopback server and write its state file; `serve` then runs its loop."""
+    if host != HOST:
+        raise AgentError(f"refusing to bind {host!r}: the agent listens on {HOST} only")
+    if port is None:
+        raw = os.environ.get(DAEMON_PORT_ENV) or str(DAEMON_PORT)
+        try:
+            port = int(raw)
+        except ValueError as exc:
+            raise AgentError(f"{DAEMON_PORT_ENV}={raw!r} is not a port") from exc
+    sid = session_id()
+    token = token or secrets.token_hex(16)
+    path = str(state_file) if state_file else default_state_file(sid)
+    server = _DaemonServer((HOST, int(port)), _DaemonHandler)
+    server.mu_token = token
+    server.mu_session_id = sid
+    server.mu_agent_sha = agent_sha256()
+    server.mu_state_file = path
+    info = {
+        "port": server.server_port,
+        "token": token,
+        "pid": os.getpid(),
+        "session_id": sid,
+        "agent_sha256": server.mu_agent_sha,
+        "started": datetime.now().astimezone().isoformat(timespec="seconds"),
+    }
+    write_state_file(path, info)
+    server.mu_state = info
+    return server
+
+
+def serve(port: int | None = None, state_file: str | None = None, host: str = HOST) -> int:
+    """Run the long-lived agent until ``POST /shutdown`` (or Ctrl-C); the bridge wraps this."""
+    _dpi_aware()
+    server = create_server(port=port, state_file=state_file, host=host)
+    path, token = server.mu_state_file, server.mu_token
+    try:
+        server.serve_forever(poll_interval=0.2)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        remove_state_file(path, token)
+    return 0
+
+
+def build_serve_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="win_agent serve")
+    p.add_argument("--port", type=int, default=None,
+                   help=f"loopback port (default {DAEMON_PORT}, else {DAEMON_PORT_ENV})")
+    p.add_argument("--state-file", default=None,
+                   help=f"where to write the token/pid/sha record (default {DAEMON_STATE_NAME})")
+    return p
+
+
+def run_command(argv: list[str]) -> dict:
+    """Parse one command line and return the dict the one-shot ``main`` would print.
+
+    Both `main` and the daemon call this, so a `POST /call` and `python.exe win_agent.py …` answer
+    identically. A parse failure raises `SystemExit` exactly as argparse does (a bad command is not
+    an agent result); every command failure becomes ``{"ok": false, "error": ...}``."""
+    a = build_parser().parse_args([str(x) for x in argv])
+    try:
+        return a.fn(a)
+    except AgentError as e:
+        return {"ok": False, "error": str(e), **e.extra}
+    except Exception as e:  # noqa: BLE001 - every failure must still be one JSON result
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+
 def main(argv: list[str] | None = None) -> int:
     _dpi_aware()
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args[:1] == ["serve"]:
+        a = build_serve_parser().parse_args(args[1:])
+        return serve(port=a.port, state_file=a.state_file)
     try:
-        a = build_parser().parse_args(argv)
+        result = run_command(args)
     except SystemExit as e:
         if e.code:
             print(json.dumps({"ok": False, "error": "bad arguments"}))
         return int(e.code or 0)
-    try:
-        result = a.fn(a)
-    except AgentError as e:
-        result = {"ok": False, "error": str(e), **e.extra}
-    except Exception as e:  # noqa: BLE001 - every failure must still print one JSON line
-        result = {"ok": False, "error": f"{type(e).__name__}: {e}"}
     print(json.dumps(result))
     sys.stdout.flush()
     return 0 if result.get("ok") else 1
