@@ -1,14 +1,28 @@
-"""Unit tests for Seat 2 HTTP bridge routing in ``tools/madden_pilot/win.py`` and ``jobs.py``."""
+"""Unit tests for Seat 2 HTTP bridge routing in ``tools/madden_pilot/win.py`` and ``jobs.py``.
+
+The second half tests ``seat2_bridge.py`` itself: it must wrap ``win_agent.serve`` on Seat 2's port,
+keep its state file out of ``%LOCALAPPDATA%``, and require the same token. Windows-only modules are
+stubbed; the server binds an ephemeral loopback port, never 17420 (PILOT_SPEED_AND_UNKNOWNS_PLAN §2.1).
+"""
 from __future__ import annotations
 
+import importlib.util
 import json
+import os
+import sys
 import threading
+import time
+import types
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
 
 from tools.madden_pilot import jobs, win
+
+PILOT = Path(__file__).resolve().parents[1] / "tools" / "madden_pilot"
 
 
 def _start_fake_seat(handler_cls):
@@ -126,3 +140,127 @@ def test_default_launch_runner_uses_seat_bridge_when_configured(monkeypatch):
     runner = jobs._default_launch_runner("Mu Tune")
     runner(["ignored"])
     assert calls == [["run", "--exe", "C:\\Madden27Modding\\MMC\\MMCModManager.exe", "--args", "-launch", "Mu Tune"]]
+
+
+# ---------------------------------------------------------------- the bridge is win_agent.serve
+
+def _load_by_path(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.fixture
+def seat_agent(monkeypatch):
+    """``win_agent`` loaded with its Windows-only modules stubbed (the bridge imports it by path)."""
+    win32api = types.ModuleType("win32api")
+    win32api.GetCursorPos = lambda: (500, 500)
+    win32api.GetSystemMetrics = lambda i: 0
+    win32api.keybd_event = lambda *a: None
+    win32con = types.ModuleType("win32con")
+    win32con.GWL_STYLE = -16
+    win32con.GWL_EXSTYLE = -20
+    win32con.SW_RESTORE = 9
+    win32con.SW_SHOW = 5
+    for name, mod in {"win32api": win32api, "win32con": win32con,
+                      "win32gui": types.ModuleType("win32gui"),
+                      "win32process": types.ModuleType("win32process")}.items():
+        monkeypatch.setitem(sys.modules, name, mod)
+    return _load_by_path("madden_pilot_win_agent_seat_under_test", PILOT / "win_agent.py")
+
+
+def _bridge():
+    return _load_by_path("madden_pilot_seat2_bridge_under_test", PILOT / "seat2_bridge.py")
+
+
+def test_bridge_calls_win_agent_serve_on_its_port_and_seat2_state_file(seat_agent, monkeypatch):
+    bridge = _bridge()
+    seen = {}
+
+    def serve(**kwargs):
+        seen.update(kwargs)
+        return 0
+
+    monkeypatch.setattr(bridge, "load_win_agent", lambda: types.SimpleNamespace(
+        serve=serve, default_state_file=seat_agent.default_state_file))
+    monkeypatch.setattr(bridge, "PORT", 17420)
+    monkeypatch.delenv(bridge.STATE_ENV, raising=False)
+    assert bridge.main() == 0
+    assert seen["port"] == 17420
+    # Seat 2's state is NOT under `%LOCALAPPDATA%`: the WSL user cannot read MuAgent's AppData (R4).
+    assert seen["state_file"] == seat_agent.default_state_file(base=bridge.SEAT2_STATE_DIR)
+    assert seen["state_file"].startswith(r"C:\Madden27Modding\MuPilot\state\agent-")
+    assert seen["state_file"].endswith(".json")
+
+
+def test_bridge_state_file_env_override(seat_agent, monkeypatch, tmp_path):
+    bridge = _bridge()
+    seen = {}
+    monkeypatch.setattr(bridge, "load_win_agent", lambda: types.SimpleNamespace(
+        serve=lambda **kw: seen.update(kw) or 0,
+        default_state_file=seat_agent.default_state_file))
+    target = str(tmp_path / "seat2" / "agent.json")
+    monkeypatch.setenv(bridge.STATE_ENV, target)
+    assert bridge.main() == 0
+    assert seen["state_file"] == target
+
+
+def _post_json(url: str, path: str, payload: dict, token: str | None = None, timeout: float = 10.0):
+    headers = {"Content-Type": "application/json"}
+    if token is not None:
+        headers["X-Mu-Token"] = token
+    req = urllib.request.Request(url + path, data=json.dumps(payload).encode("utf-8"),
+                                 headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, json.loads(resp.read())
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.loads(exc.read())
+
+
+def test_bridge_serves_through_serve_with_a_token_and_keeps_health_fields(seat_agent, monkeypatch,
+                                                                         tmp_path):
+    bridge = _bridge()
+    monkeypatch.setattr(seat_agent, "list_windows", lambda title_re=None: [])
+    state = tmp_path / "seat2" / "agent.json"
+    monkeypatch.setenv(bridge.STATE_ENV, str(state))
+    seen = {}
+
+    def fake_serve(port=None, state_file=None):
+        seen.update(port=port, state_file=state_file)
+        return seat_agent.serve(port=0, state_file=state_file)      # an ephemeral loopback port
+
+    monkeypatch.setattr(bridge, "load_win_agent", lambda: types.SimpleNamespace(
+        serve=fake_serve, default_state_file=seat_agent.default_state_file))
+    monkeypatch.setattr(bridge, "PORT", 17420)
+
+    thread = threading.Thread(target=bridge.main, daemon=True)
+    thread.start()
+    try:
+        for _ in range(100):
+            if state.exists():
+                break
+            time.sleep(0.05)
+        assert state.exists() and seen["port"] == 17420 and seen["state_file"] == str(state)
+        info = json.loads(state.read_text())
+        url = f"http://127.0.0.1:{info['port']}"
+
+        with urllib.request.urlopen(url + "/health", timeout=5) as resp:
+            health = json.loads(resp.read())
+        # The bridge's old fields are all still there, plus the daemon's sha.
+        for key in ("ok", "user", "session_id", "pid", "python"):
+            assert key in health
+        assert health["ok"] is True and "agent_sha256" in health
+
+        assert _post_json(url, "/call", {"args": ["windows"]}) == (
+            403, {"ok": False, "error": "bad token"})
+        status, body = _post_json(url, "/call", {"args": ["windows"], "timeout": 10},
+                                  token=info["token"])
+        assert (status, body) == (200, {"ok": True, "windows": []})
+
+        assert _post_json(url, "/shutdown", {}, token=info["token"]) == (200, {"ok": True})
+    finally:
+        thread.join(5)
+    assert not thread.is_alive()
+    assert not state.exists()
