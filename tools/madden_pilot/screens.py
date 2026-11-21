@@ -25,6 +25,13 @@ line, on two lines of the same row (quarter left, clock right) or stacked vertic
 `HudFranchiseNative` layout, clock above the quarter word). `extract_time_words` reports the raw
 non-ticker clock/quarter tokens so an agent can see the evidence even when the pairing fails.
 Both ignore the bottom Broadcast Ticker, which is another game's clock.
+
+Windows OCR also misreads a short list of whole words the same way every time it meets them.
+`OCR_WORD_ALIASES` holds only the readings measured in a saved run; `Frame.__init__` applies it to
+every OCR word and line (whole words only, never inside a longer word) and keeps what OCR actually
+said in `frame.raw_lines`. `fold_glyphs` folds the digit/letter pairs OCR confuses in tile names
+(`TUNE-NFI` for `TUNE-NF1`) and `label_match` uses it for those names alone. Neither fold is a
+substring rule: nothing else about a frame's text changes.
 """
 import fnmatch
 import json
@@ -33,6 +40,60 @@ from pathlib import Path
 
 CATALOG = Path(__file__).with_name("catalog.json")
 UNKNOWN = "UNKNOWN"
+
+# Measured misreads only: each entry is a whole OCR word a saved run actually read, and the run it
+# was read in. `Frame.__init__` folds them before anything matches (plan 2.6); `frame.raw_lines`
+# keeps the original text.
+OCR_WORD_ALIASES = {
+    # data/pilot_runs/2026-11-10_024158_sim-season/steps/0115_UNKNOWN.json: the Weekly Hub's tab
+    # row read the highlighted MANAGE ROSTER tab as MANAGE ROSIER (M-1865; MADDEN_FAILURES.md's
+    # `manage-rosier-hub` row).
+    "ROSIER": "ROSTER",
+    # data/pilot_runs/2026-11-10_015728_sim-season/steps/0014_UNKNOWN.json: the GAMEDAY tab's
+    # ADVANCE WEEK button with the space lost (P2-01, 2026-11-10).
+    "ADVANCEWEEK": "ADVANCE WEEK",
+    # data/pilot_runs/2026-11-10_015728_sim-season/steps/0014_UNKNOWN.json: the same frame's
+    # COACH CENTRAL tab, space lost (P2-01, 2026-11-10).
+    "COACHCENTRAL": "COACH CENTRAL",
+}
+#
+# `RANCHISE` -> `FRANCHISE` is measured too (data/pilot_runs/2026-11-13_192710_launch/steps/
+# 0005_UNKNOWN.json, the main-menu mode rail with the F lost) but it is deliberately **not**
+# folded: that lookup is the catalog's own `MAIN_MENU_OTHER_MODE` known-unknown, and the fold would
+# turn it into a `MAIN_MENU` screen whose exit is `confirm FRANCHISE` — a key press on a panel the
+# catalog says is not the Franchise page. Plan section 3 R7: the alias is dropped rather than
+# forced, and tests/test_madden_pilot_catalog_coverage.py proves the frame's class is unchanged.
+
+
+# The glyph pairs Windows OCR confuses in the tile names Madden writes (TUNE-NF1 -> TUNE-NFI,
+# TUNE-P4A -> TUNE-UA: MADDEN_FAILURES.md's `tile-not-found` row). Each pair reads letter -> digit,
+# because a clone name is letters only (the naming rule) and OCR is the side that produces digits:
+# I->1, O->0, S->5, B->8, Z->2, and A->4, the pair plan section 4's own tile example
+# (`TUNE-UA` matches `TUNE-U4`) is written with. Applied to both sides of a tile-name comparison
+# only; no other label is folded.
+_GLYPH_FOLD = str.maketrans({"I": "1", "O": "0", "S": "5", "B": "8", "Z": "2", "A": "4"})
+
+
+def fold_glyphs(s):
+    """Fold the glyphs OCR confuses in a tile name: I→1, O→0, S→5, B→8, Z→2, A→4.
+
+    Use it on **both** sides of a tile-name comparison (`label_match` does), never as a general
+    normalisation: `SO` and `50` are the same string after this, which is only safe where the
+    catalog has already fixed the name's shape (a digit and a `-`, i.e. `TUNE-*`).
+    """
+    return str(s).translate(_GLYPH_FOLD)
+
+
+def _fold_words(text):
+    """`OCR_WORD_ALIASES` applied to whole words of one OCR text, leaving every other word alone.
+
+    A word is an alphanumeric run, so `ROSIERS` and `FROSIER` are not folded (neither is an alias
+    key); an alias whose value carries a space (`ADVANCE WEEK`) keeps it, and `norm` collapses the
+    result back to one space wherever a line is compared.
+    """
+    return re.sub(r"[A-Za-z0-9]+",
+                  lambda m: OCR_WORD_ALIASES.get(m.group(0).upper(), m.group(0)),
+                  str(text))
 
 
 def norm(s):
@@ -45,13 +106,26 @@ def label_match(label, pattern):
 
     Windows OCR sometimes loses the space inside a two-word label ("ADVANCEWEEK",
     "COACHCENTRAL", P2-01 2026-11-10), so a multi-word label also matches its space-stripped form.
+
+    A tile name (a pattern that carries a digit and a `-`, e.g. `TUNE-NF1`) is also compared with
+    the glyphs OCR confuses folded on both sides (`fold_glyphs`: TUNE-NFI reads as TUNE-NF1,
+    TUNE-UA as TUNE-U4). No other label is folded: a menu label has no digit-and-dash shape whose
+    reading is already fixed, and folding it could only make two different labels the same.
     """
     pat = " ".join(re.sub(r"[^A-Z0-9&\-*?]+", " ", str(pattern).upper()).split())
     lab = norm(label)
-    if fnmatch.fnmatchcase(lab, pat):
+
+    def hit(one, other):
+        if fnmatch.fnmatchcase(one, other):
+            return True
+        if " " in other and not any(ch in other for ch in "*?["):
+            return one.replace(" ", "") == other.replace(" ", "")
+        return False
+
+    if hit(lab, pat):
         return True
-    if " " in pat and not any(ch in pat for ch in "*?["):
-        return lab.replace(" ", "") == pat.replace(" ", "")
+    if re.search(r"\d", pat) and "-" in pat:
+        return hit(fold_glyphs(lab), fold_glyphs(pat))
     return False
 
 
@@ -68,19 +142,36 @@ class Frame:
 
     `lines` defaults to the words grouped by their `line` index (or one line per word when no
     index is given). It may also be given as a list of strings.
+
+    `OCR_WORD_ALIASES` is applied here, whole words only, to every word and line, so everything
+    downstream (`has`, `find`, `line_is`, `classify`) sees the measured reading rather than the
+    misread. `raw_lines` keeps the text exactly as OCR gave it, for a step file or a hand-back.
     """
 
     def __init__(self, png=None, words=None, lines=None, size=None):
         self.png = png
         self.size = size
-        self.words = [w if isinstance(w, dict) else {"text": str(w)} for w in (words or [])]
+        raw_words = [w if isinstance(w, dict) else {"text": str(w)} for w in (words or [])]
+        self.words = []
+        for w in raw_words:
+            text = str(w.get("text") or "")
+            folded = _fold_words(text)
+            self.words.append(w if folded == text else {**w, "text": folded})
         groups = {}
         for i, w in enumerate(self.words):
             groups.setdefault(w.get("line", f"w{i}"), []).append(w)
         self._groups = list(groups.values())          # words per line, in OCR order
         if lines is None:
-            lines = [" ".join(w["text"] for w in g) for g in self._groups]
-        self.lines = [ln if isinstance(ln, str) else ln.get("text", "") for ln in lines]
+            raw_groups = {}
+            for i, w in enumerate(raw_words):
+                raw_groups.setdefault(w.get("line", f"w{i}"), []).append(w)
+            self.raw_lines = [" ".join(str(w.get("text") or "") for w in g)
+                              for g in raw_groups.values()]
+            # The words are already folded, so their lines are too: folding again is a no-op.
+            self.lines = [" ".join(str(w.get("text") or "") for w in g) for g in self._groups]
+        else:
+            self.raw_lines = [ln if isinstance(ln, str) else ln.get("text", "") for ln in lines]
+            self.lines = [_fold_words(ln) for ln in self.raw_lines]
         self._norm_lines = [norm(ln) for ln in self.lines]
 
     @property
@@ -209,6 +300,56 @@ def classify(frame, catalog):
         if matches(frame, spec):
             return name
     return UNKNOWN
+
+
+def nearest_screens(frame, catalog, top=3):
+    """The catalog screens a frame looks most like, best first: [{screen, score, matched, missing}].
+
+    A diagnostic for a stop, a hand-back or the corpus miner — **no caller may use it to
+    authorize a key**. It ranks how much of a screen's evidence a frame carries; it does not
+    decide what the frame *is*. A screen that merely scores highest on an UNKNOWN frame has not
+    been recognised by `classify`, and pressing a key on that guess is exactly what the catalog's
+    guards exist to prevent. `navigate` may only put the list in a stop's `info` (plan 2.6, D3);
+    nothing about a key press may read it.
+
+    `score` is matched required words ÷ required words: every `all` word counts one, and an `any`
+    group counts one more (matched when any of its words is present). A screen with an `also`
+    reading is scored by its best reading, the way `matches` accepts the best one. Any hit from
+    the screen's `none` list sets the score to 0 — the frame is evidence *against* that screen —
+    and a screen with no requirements scores 0. `matched` and `missing` are the catalog words
+    behind the score: the `all` words that were found, plus the one `any` word that was found;
+    `missing` names every `all` word that was not, plus the `any` words when none was. Ties keep
+    catalog order. `top=None` returns every screen.
+    """
+    ranked = []
+    for name, spec in catalog["screens"].items():
+        blocked = any(_required(frame, w) for w in spec.get("none", []))
+        best = None
+        for reading in [spec, *(spec.get("also") or [])]:
+            all_words = list(reading.get("all") or [])
+            anys = list(reading.get("any") or [])
+            required = len(all_words) + (1 if anys else 0)
+            if not required:
+                continue
+            matched = [w for w in all_words if _required(frame, w)]
+            hit_any = [w for w in anys if _required(frame, w)]
+            missed = [w for w in all_words if w not in matched]
+            if anys and not hit_any:
+                missed += anys
+            got = len(matched) + (1 if hit_any else 0)
+            entry = {"screen": name,
+                     "score": got / required,
+                     "matched": matched + hit_any[:1],
+                     "missing": missed}
+            if best is None or entry["score"] > best["score"]:
+                best = entry
+        if best is None:
+            continue
+        if blocked:
+            best["score"] = 0.0
+        ranked.append(best)
+    ranked.sort(key=lambda entry: -entry["score"])
+    return ranked if top is None else ranked[:max(0, int(top))]
 
 
 def unknown_signature(frame, catalog):

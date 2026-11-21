@@ -22,19 +22,23 @@ The tests below prove both halves, plus the safety properties that make them saf
 bypasses its screen's `none` list, a known-unknown never authorises a key, a classified screen is
 never given a signature, and the 21-look budget is unchanged.
 """
+import glob
 import json
+import re
 from pathlib import Path
 
 import pipeline.notify
 import pytest
 
-from tools.madden_pilot import jobs, step_advance
+from tools.madden_pilot import jobs, screens, step_advance
 from tools.madden_pilot.navigate import TAP_HOLD_S, Forbidden, Pilot, Stuck, Unknown
-from tools.madden_pilot.screens import (UNKNOWN, Frame, classify, load_catalog, matches,
-                                        unknown_signature)
+from tools.madden_pilot.screens import (OCR_WORD_ALIASES, UNKNOWN, Frame, classify, load_catalog,
+                                        matches, unknown_signature)
 
 CAT = load_catalog()
 FIXTURES = Path(__file__).with_name("fixtures") / "pilot_unknowns"
+ALL_FIXTURES = Path(__file__).with_name("fixtures")
+PLAYEREDIT = ALL_FIXTURES / "pilot_playeredit"
 CORPUS = Path(__file__).resolve().parents[1] / "data" / "pilot_runs"
 
 
@@ -223,17 +227,32 @@ def test_the_split_roundel_is_the_same_load_art():
     assert entry["reason"] == CAT["unknowns"]["MADDEN_LOAD_ART"]["reason"]
 
 
-@pytest.mark.skipif(not CORPUS.is_dir(), reason="data/pilot_runs is git-ignored and absent")
-def test_the_ports_reading_names_exactly_three_saved_frames():
-    """The corpus count for the reading: this batch's card-reload frame plus two older loads.
+# The one saved PORTS frame today that no known-unknown names: the MADDEN load art with
+# `FRANCHISE PATCHING / Patching the offline Franchise save file, please wait..` over it.
+# `MADDEN_LOAD_ART`'s `none` list carries `FRANCHISE` by design, and the patching progress screen
+# has no entry (catalog.json is U4's file). Pinned, not ignored: see the test's docstring.
+UNNAMED_PORTS_LOADS = {"2026-11-20_083743_sim-season/steps/0013_UNKNOWN.json"}
 
-    A `PORTS` token is not a licence to name a menu. Four saved looks carry the word: the three
-    load-art frames gain the name, and the fourth is a live play-call screen (`POWER WING / PORTS
-    & CONCEPT` over `COACH SUGGESTIONS`) — already classified, so the registry is never asked, and
-    the entry's own `none` list (`COACH SUGGESTIONS`, `PLAYSHEETS`, `1ST`) would refuse it anyway.
+
+@pytest.mark.skipif(not CORPUS.is_dir(), reason="data/pilot_runs is git-ignored and absent")
+def test_every_ports_reading_is_the_load_art_or_a_classified_screen():
+    """The corpus property for the split roundel, not a count.
+
+    Four saved looks carried the word when the reading was measured (builder-61, 2026-11-18): the
+    three load-art frames gain the name and the fourth is a live play-call screen. The corpus keeps
+    growing under live sessions, so the assertion is the thing the entry claims: a standalone
+    `PORTS` token never names another known-unknown, a frame that is a catalogued screen is never
+    named the load art, and every UNKNOWN carrier is either `MADDEN_LOAD_ART` or one of the named
+    gaps below.
+
+    The gap is `2026-11-20_083743_sim-season/steps/0013_UNKNOWN.json`: the same `FAS PORTS` load
+    art with `FRANCHISE PATCHING / Patching the offline Franchise save file, please wait..` over
+    it. `MADDEN_LOAD_ART` refuses it **by design** — its `none` list carries `FRANCHISE`, so the
+    Franchise landing page can never be named a load — and no entry for the patching progress
+    screen exists yet. It is pinned here so a new unnamed PORTS frame fails instead of passing
+    silently, and so naming this one (a `catalog.json` change, U4's file) has to update this list.
     """
-    import glob
-    carriers, named = [], []
+    carriers, unknown_frames, screened = [], [], []
     for path in sorted(glob.glob(str(CORPUS / "*" / "steps" / "*.json"))):
         doc = json.loads(Path(path).read_text())
         if not any((word.get("text") or "").strip().upper() == "PORTS"
@@ -241,12 +260,24 @@ def test_the_ports_reading_names_exactly_three_saved_frames():
             continue
         frame = Frame(doc.get("png"), doc.get("words") or [], doc.get("lines") or [],
                       doc.get("size"))
-        carriers.append(path.split("/pilot_runs/")[1])
-        if classify(frame, CAT) == UNKNOWN:
-            named.append((path.split("/pilot_runs/")[1], unknown_signature(frame, CAT)[0]))
-    assert len(carriers) == 4, carriers
-    assert len(named) == 3, named
-    assert all(name == "MADDEN_LOAD_ART" for _, name in named), named
+        rel = path.split("/pilot_runs/")[1]
+        carriers.append(rel)
+        screen = classify(frame, CAT)
+        if screen == UNKNOWN:
+            unknown_frames.append((rel, unknown_signature(frame, CAT)[0]))
+        else:
+            screened.append((rel, screen, unknown_signature(frame, CAT)[0]))
+    assert len(carriers) >= 4, carriers
+    assert len(set(carriers)) == len(carriers), "one entry per saved look"
+    loads = {rel for rel, name in unknown_frames if name == "MADDEN_LOAD_ART"}
+    unnamed = sorted(rel for rel, name in unknown_frames if name is None)
+    other = [(rel, name) for rel, name in unknown_frames
+             if name not in (None, "MADDEN_LOAD_ART")]
+    assert len(loads) >= 3, unknown_frames
+    assert other == [], other
+    assert unnamed == sorted(UNNAMED_PORTS_LOADS), unnamed
+    assert screened, "the live play-call PORTS frame is still a classified screen"
+    assert all(name != "MADDEN_LOAD_ART" for _, _, name in screened), screened
     play_call = Frame(None, [{"text": "PORTS"}, {"text": "COACH SUGGESTIONS"},
                              {"text": "PLAYSHEETS"}])
     assert unknown_signature(play_call, CAT)[0] != "MADDEN_LOAD_ART"
@@ -332,3 +363,97 @@ def test_every_frame_left_in_the_twelve_runs_has_a_verdict():
     assert seen.get("MADDEN_LOAD_ART", 0) >= 21, seen      # 014233's 21 looks, plus 013439's two
     assert seen.get("SIM_ADVANCING", 0) >= 1, seen         # 022212's one left-over frame
     assert not set(seen) - set(CAT["unknowns"]), seen
+
+
+# ------------------------------------------------ the OCR folds keep every frame's class (U3)
+#
+# `Frame.__init__` folds the measured misreads (`OCR_WORD_ALIASES`) before anything matches (plan
+# §2.6). The fold is narrow — whole words only, four keys — and the guard is that no saved
+# reference frame changes its screen because of it. A frame whose OCR carries none of the alias
+# words cannot change at all: the fold rewrites nothing else.
+ALIAS_TOKENS = re.compile(r"\b(?:" + "|".join(sorted(OCR_WORD_ALIASES)) + r")\b")
+
+
+def fixture_docs():
+    """Every saved reference frame under `tests/fixtures`: (path, png path or None, its JSON)."""
+    out = []
+    for path in sorted(glob.glob(str(ALL_FIXTURES / "**" / "*.json"), recursive=True)):
+        doc = json.loads(Path(path).read_text())
+        if not isinstance(doc, dict) or not ("words" in doc or "lines" in doc):
+            continue
+        root = Path(path).parent
+        png = str(root / doc["png"]) if doc.get("png") else None
+        out.append((path, png, doc))
+    return out
+
+
+def _doc_frame(png, doc):
+    return Frame(png, doc.get("words") or [], doc.get("lines") or [], doc.get("size"))
+
+
+def test_every_reference_frame_keeps_its_screen_after_folding(monkeypatch):
+    """The §2.6 guard: re-classify every saved reference frame with and without the fold.
+
+    "Without" is the module's own `OCR_WORD_ALIASES` emptied, so the comparison runs the real
+    `Frame.__init__` on both sides — nothing is re-implemented here. Every fixture frame must keep
+    its screen; a frame that is UNKNOWN on both sides must also keep its known-unknown signature,
+    because a signature is the only name an UNKNOWN frame can carry (a stop reads it).
+    """
+    docs = fixture_docs()
+    assert len(docs) >= 90, len(docs)
+    real = dict(OCR_WORD_ALIASES)
+    for path, png, doc in docs:
+        monkeypatch.setattr(screens, "OCR_WORD_ALIASES", {})
+        before = _doc_frame(png, doc)
+        monkeypatch.setattr(screens, "OCR_WORD_ALIASES", real)
+        after = _doc_frame(png, doc)
+        assert classify(after, CAT) == classify(before, CAT), path
+        assert after.raw_lines == before.raw_lines, path
+        if classify(before, CAT) == UNKNOWN:
+            assert unknown_signature(after, CAT)[0] == unknown_signature(before, CAT)[0], path
+
+
+def test_the_manage_rosier_hub_frame_is_its_hub_and_the_fold_reads_it_plainly():
+    """`data/pilot_runs/2026-11-10_024158_sim-season/steps/0115`: the frame behind the
+    `manage-rosier-hub` row.
+
+    It is a `HUB_WEEKLY` look, not a new screen. Two readings get there: the catalog's tab-row
+    wildcard `*ROS*ER*` (builder-39) still matches the raw `ROSIER`, and the fold now reads the
+    tab row as `MANAGE ROSTER` so every other anchor on the frame sees the ordinary word too. The
+    misread is still in `raw_lines`, so a step file or a hand-back can show what OCR said.
+    """
+    doc = json.loads((PLAYEREDIT / "hub_manage_rosier_0115.json").read_text())
+    frame = _doc_frame(None, doc)
+    assert any("ROSIER" in line for line in frame.raw_lines), frame.raw_lines
+    assert not any("ROSIER" in line for line in frame.lines), frame.lines
+    assert frame.has("MANAGE ROSTER")
+    assert classify(frame, CAT) == "HUB_WEEKLY"
+
+
+@pytest.mark.skipif(not CORPUS.is_dir(), reason="data/pilot_runs is git-ignored and absent")
+def test_every_corpus_frame_that_carries_an_alias_word_keeps_its_screen(monkeypatch):
+    """The same guard over the run corpus, for every frame the fold can reach.
+
+    Only a frame carrying one of the alias words as a whole word can change; the filter is that
+    word, so the replay stays a second rather than the whole corpus's half minute. The two frames
+    that do change a *signature* are both classified `CHOOSE_TEAM` (their tab row reads `NFL
+    PRESEASON ROSTER`, which is now refused by `MENU_FRAGMENT`'s own `none` list) — a signature is
+    never consulted for a classified screen, and their screen is unchanged.
+    """
+    real = dict(OCR_WORD_ALIASES)
+    checked = 0
+    for path in sorted(glob.glob(str(CORPUS / "*" / "steps" / "*.json"))):
+        doc = json.loads(Path(path).read_text())
+        text = " ".join([str(word.get("text") or "") for word in doc.get("words") or []]
+                        + [str(line) for line in doc.get("lines") or []]).upper()
+        if not ALIAS_TOKENS.search(text):
+            continue
+        checked += 1
+        monkeypatch.setattr(screens, "OCR_WORD_ALIASES", {})
+        before = _doc_frame(doc.get("png"), doc)
+        monkeypatch.setattr(screens, "OCR_WORD_ALIASES", real)
+        after = _doc_frame(doc.get("png"), doc)
+        assert classify(after, CAT) == classify(before, CAT), path
+        if classify(before, CAT) == UNKNOWN:
+            assert unknown_signature(after, CAT)[0] == unknown_signature(before, CAT)[0], path
+    assert checked > 0, "the alias words were measured on saved looks"
