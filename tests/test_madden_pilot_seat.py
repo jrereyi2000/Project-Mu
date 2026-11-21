@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
+import subprocess
 import sys
 import threading
 import time
@@ -174,6 +174,63 @@ def _bridge():
     return _load_by_path("madden_pilot_seat2_bridge_under_test", PILOT / "seat2_bridge.py")
 
 
+def _post_json(url: str, path: str, payload: dict, token: str | None = None, timeout: float = 10.0):
+    headers = {"Content-Type": "application/json"}
+    if token is not None:
+        headers["X-Mu-Token"] = token
+    req = urllib.request.Request(url + path, data=json.dumps(payload).encode("utf-8"),
+                                 headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, json.loads(resp.read())
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.loads(exc.read())
+
+
+def _fake_interpreter(monkeypatch, bridge, stdout: str = '{"ok": true}', rc: int = 0, raises=None):
+    """A fake child interpreter for the bridge's one-shot path; returns the argv each spawn got."""
+    calls = []
+
+    def run(argv, capture_output=True, text=True, timeout=None):
+        calls.append(list(argv))
+        if raises is not None:
+            raise raises(argv, timeout)
+        return types.SimpleNamespace(returncode=rc, stdout=stdout, stderr="")
+
+    monkeypatch.setattr(bridge, "subprocess", types.SimpleNamespace(
+        run=run, TimeoutExpired=subprocess.TimeoutExpired))
+    return calls
+
+
+@pytest.fixture
+def running_bridge(seat_agent, monkeypatch, tmp_path):
+    """Seat 2's bridge, through its real ``main``, on an ephemeral loopback port."""
+    bridge = _bridge()
+    state = tmp_path / "seat2" / "agent.json"
+    monkeypatch.setenv(bridge.STATE_ENV, str(state))
+    monkeypatch.setattr(bridge, "PORT", 0)
+    monkeypatch.setattr(bridge, "load_win_agent", lambda: seat_agent)
+    thread = threading.Thread(target=bridge.main, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if state.exists():
+            break
+        time.sleep(0.05)
+    assert state.exists()
+    info = json.loads(state.read_text())
+    url = f"http://127.0.0.1:{info['port']}"
+    try:
+        yield bridge, state, url, info["token"]
+    finally:
+        if thread.is_alive():
+            try:
+                _post_json(url, "/shutdown", {}, token=info["token"])
+            except Exception:  # noqa: BLE001 - a failed cleanup must not mask the test
+                pass
+        thread.join(5)
+    assert not thread.is_alive()
+
+
 def test_bridge_calls_win_agent_serve_on_its_port_and_seat2_state_file(seat_agent, monkeypatch):
     bridge = _bridge()
     seen = {}
@@ -183,7 +240,8 @@ def test_bridge_calls_win_agent_serve_on_its_port_and_seat2_state_file(seat_agen
         return 0
 
     monkeypatch.setattr(bridge, "load_win_agent", lambda: types.SimpleNamespace(
-        serve=serve, default_state_file=seat_agent.default_state_file))
+        serve=serve, default_state_file=seat_agent.default_state_file,
+        _DaemonHandler=seat_agent._DaemonHandler))
     monkeypatch.setattr(bridge, "PORT", 17420)
     monkeypatch.delenv(bridge.STATE_ENV, raising=False)
     assert bridge.main() == 0
@@ -199,68 +257,83 @@ def test_bridge_state_file_env_override(seat_agent, monkeypatch, tmp_path):
     seen = {}
     monkeypatch.setattr(bridge, "load_win_agent", lambda: types.SimpleNamespace(
         serve=lambda **kw: seen.update(kw) or 0,
-        default_state_file=seat_agent.default_state_file))
+        default_state_file=seat_agent.default_state_file,
+        _DaemonHandler=seat_agent._DaemonHandler))
     target = str(tmp_path / "seat2" / "agent.json")
     monkeypatch.setenv(bridge.STATE_ENV, target)
     assert bridge.main() == 0
     assert seen["state_file"] == target
 
 
-def _post_json(url: str, path: str, payload: dict, token: str | None = None, timeout: float = 10.0):
-    headers = {"Content-Type": "application/json"}
-    if token is not None:
-        headers["X-Mu-Token"] = token
-    req = urllib.request.Request(url + path, data=json.dumps(payload).encode("utf-8"),
-                                 headers=headers, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.status, json.loads(resp.read())
-    except urllib.error.HTTPError as exc:
-        return exc.code, json.loads(exc.read())
-
-
-def test_bridge_serves_through_serve_with_a_token_and_keeps_health_fields(seat_agent, monkeypatch,
-                                                                         tmp_path):
-    bridge = _bridge()
+def test_bridge_serves_daemon_verbs_through_win_agent_serve(running_bridge, seat_agent,
+                                                            monkeypatch):
+    bridge, _state, url, token = running_bridge
     monkeypatch.setattr(seat_agent, "list_windows", lambda title_re=None: [])
-    state = tmp_path / "seat2" / "agent.json"
-    monkeypatch.setenv(bridge.STATE_ENV, str(state))
-    seen = {}
 
-    def fake_serve(port=None, state_file=None):
-        seen.update(port=port, state_file=state_file)
-        return seat_agent.serve(port=0, state_file=state_file)      # an ephemeral loopback port
+    with urllib.request.urlopen(url + "/health", timeout=5) as resp:
+        health = json.loads(resp.read())
+    # The bridge's old fields are all still there, plus the daemon's sha.
+    for key in ("ok", "user", "session_id", "pid", "python"):
+        assert key in health
+    assert health["ok"] is True and "agent_sha256" in health
 
-    monkeypatch.setattr(bridge, "load_win_agent", lambda: types.SimpleNamespace(
-        serve=fake_serve, default_state_file=seat_agent.default_state_file))
-    monkeypatch.setattr(bridge, "PORT", 17420)
+    assert _post_json(url, "/call", {"args": ["windows"]}) == (
+        403, {"ok": False, "error": "bad token"})
+    status, body = _post_json(url, "/call", {"args": ["windows"], "timeout": 10}, token=token)
+    assert (status, body) == (200, {"ok": True, "windows": []})
 
-    thread = threading.Thread(target=bridge.main, daemon=True)
-    thread.start()
-    try:
-        for _ in range(100):
-            if state.exists():
-                break
-            time.sleep(0.05)
-        assert state.exists() and seen["port"] == 17420 and seen["state_file"] == str(state)
-        info = json.loads(state.read_text())
-        url = f"http://127.0.0.1:{info['port']}"
 
-        with urllib.request.urlopen(url + "/health", timeout=5) as resp:
-            health = json.loads(resp.read())
-        # The bridge's old fields are all still there, plus the daemon's sha.
-        for key in ("ok", "user", "session_id", "pid", "python"):
-            assert key in health
-        assert health["ok"] is True and "agent_sha256" in health
+@pytest.mark.parametrize("args", [
+    ["run", "--exe", r"C:\Program Files\EA Games\Madden NFL 27\Madden27.exe"],
+    ["record", "--title", "^Madden NFL 27$", "--dir", r"C:\clips\001",
+     "--seconds", "1", "--fps", "2"],
+])
+def test_bridge_runs_a_one_shot_verb_as_its_own_child(running_bridge, monkeypatch, args):
+    """`run`/`record` must never be the daemon's child (or answer 409): the bridge spawns them."""
+    bridge, _state, url, token = running_bridge
+    calls = _fake_interpreter(monkeypatch, bridge, stdout=json.dumps({"ok": True, "pid": 4242}))
+    status, body = _post_json(url, "/call", {"args": args, "timeout": 5}, token=token)
+    assert (status, body) == (200, {"ok": True, "pid": 4242})
+    assert "one_shot" not in body
+    assert calls == [[sys.executable, str(bridge.WIN_AGENT), *args]]
 
-        assert _post_json(url, "/call", {"args": ["windows"]}) == (
-            403, {"ok": False, "error": "bad token"})
-        status, body = _post_json(url, "/call", {"args": ["windows"], "timeout": 10},
-                                  token=info["token"])
-        assert (status, body) == (200, {"ok": True, "windows": []})
 
-        assert _post_json(url, "/shutdown", {}, token=info["token"]) == (200, {"ok": True})
-    finally:
-        thread.join(5)
-    assert not thread.is_alive()
+def test_bridge_answers_422_when_the_child_says_not_ok(running_bridge, monkeypatch):
+    bridge, _state, url, token = running_bridge
+    _fake_interpreter(monkeypatch, bridge,
+                      stdout=json.dumps({"ok": False, "error": "no window matches"}))
+    status, body = _post_json(url, "/call", {"args": ["run", "--exe", "X.exe"], "timeout": 5},
+                              token=token)
+    assert (status, body) == (422, {"ok": False, "error": "no window matches"})
+
+
+def test_bridge_answers_504_on_the_bodys_timeout(running_bridge, monkeypatch):
+    bridge, _state, url, token = running_bridge
+    calls = _fake_interpreter(
+        monkeypatch, bridge,
+        raises=lambda argv, timeout: subprocess.TimeoutExpired(argv, timeout or 0))
+    status, body = _post_json(url, "/call",
+                              {"args": ["record", "--dir", "D", "--seconds", "1", "--fps", "1"],
+                               "timeout": 0.25}, token=token)
+    assert status == 504 and "timed out after 0.25s" in body["error"]
+    assert calls and calls[0][2] == "record"
+
+
+def test_a_one_shot_verb_needs_the_token_too(running_bridge, monkeypatch):
+    bridge, _state, url, _token = running_bridge
+    calls = _fake_interpreter(monkeypatch, bridge)
+    assert _post_json(url, "/call", {"args": ["run", "--exe", "X.exe"], "timeout": 5}) == (
+        403, {"ok": False, "error": "bad token"})
+    assert _post_json(url, "/call", {"args": ["record"], "timeout": 5}, token="0" * 32) == (
+        403, {"ok": False, "error": "bad token"})
+    assert calls == []                       # nothing ran before the token was checked
+
+
+def test_bridge_shutdown_clears_its_state_file_and_stops(running_bridge):
+    _bridge_mod, state, url, token = running_bridge
+    assert _post_json(url, "/shutdown", {}, token=token) == (200, {"ok": True})
+    for _ in range(100):
+        if not state.exists():
+            break
+        time.sleep(0.05)
     assert not state.exists()
