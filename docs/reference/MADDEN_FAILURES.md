@@ -115,7 +115,9 @@ A `—` there means the row was added after the seeding and no seeded run carrie
 ## 3. `no 'Madden NFL 27' window after 600s` — four causes, one string
 
 This row is the one that costs the most, and the reason string cannot tell the four apart. Read
-the run dir, not the reason:
+the run dir, not the reason. **A fifth cause, and the one measured on 2026-11-20/21:** the game
+*did* start and then vanished at a franchise load, leaving a dump in `CrashDumps` and no window
+— that is `M27_Unlockedv84B.fbmod`, §8, and no launch retry fixes it.
 
 1. **EA Desktop is stuck `criticalOffline`.** `EADesktop.exe` runs with **no window**, and the
    launch reaches it (`EALauncher.exe origin2://game/launch/…`) but the RTP hand-off never comes
@@ -442,3 +444,43 @@ dismissing a permission-dialog symptom in either run, and nothing was answered o
   created from outside. So the clear's `killed` path stays pinned by its unit tests only, and the branch that can
   really fire on this build is the **dialog** one, which is why audit-10's N1 (bound the dialog's age and prove it
   belongs to the live helper) mattered (§7 above, `69673de2`).
+
+## 8. A franchise load that dies at the offline `PROGRESSION_WARNING` — `M27_Unlockedv84B.fbmod`
+
+Not a signature the index can group by itself: the pilot sees the game **vanish** (no window, no dialog), so the
+run lands under `launch-no-window` or `launch-manager-exited`, or as a `Stuck` on the load. **Settled
+2026-11-21 on PC-1** (`unlock-mod-verify`, board M-2430/M-2431/M-2441): the cause is the mod
+**`M27_Unlockedv84B.fbmod`**, not the launch route.
+
+**The fault, read from the dumps** (`.dmp` under `Documents\Madden NFL 27\CrashDumps`; the repo venv has the
+`minidump` package):
+
+```python
+from minidump.minidumpfile import MinidumpFile
+mf = MinidumpFile.parse(path); rec = mf.exception.exception_records[0].ExceptionRecord
+# EXCEPTION_ACCESS_VIOLATION (0xC0000005), ExceptionInformation [0, 0xFFFFFFFFFFFFFFFF] (read -1),
+# ExceptionAddress = Madden27.exe base 0x140000000 + 0x119018A
+```
+
+**What it looked like before the fix:** ten MMC boots in one evening, all reaching `FRANCHISE_LIST`, confirming
+the tile, reading `PROGRESSION_WARNING`, then writing a dump and leaving — while `--direct-exe` on the *same save
+and pack* loaded fine. That read as "the route is the discriminator" and was wrong (audit-c1's M-2402): the mod
+was on in every one of those runs.
+
+**The measurement that settles it** (both on PC-1, MMC route, `Mu Tune`, one variable — the mod):
+
+| boot | applied set, from MMC's own `ModData\Mu Tune\Data\mods.json` | result |
+|---|---|---|
+| 41 mods, `M27_Unlockedv84B` absent | MMC route | `FRANCHISE_LANDING → HUB_WEEKLY → GAME_PREGAME_READY`, week 4 = save week 4 |
+| 23 mods, `M27_Unlockedv84B` absent | MMC cold boot | same chain |
+
+Four more scored seasons afterwards wrote **no dump at all** (last dump on the box: 2026-11-20 19:08).
+
+**The rule: a pack that carries `M27_Unlockedv84B.fbmod` is not trusted for a franchise load.** It is off in
+every PC-1 and PC-2 `Mu *` pack since 2026-11-21 (`Mu Base`, `Mu Test`, `Mu Tune`, `Mu Bench`, `Mu Base
+NoStadium`), so `pipeline/mod_packs`' per-game packs inherit a clean base. **`False` in `manager_config.json` is
+not proof** — MMC skips the copy when the pack name already matches, so an edited pack can launch the previous
+tree (PC2_RUNBOOK §2). The proof is the applied directory naming its own mods: `mods.json` under
+`ModData\<pack>\Data`, or the tree rebuilt from nothing.
+
+**Retired reading:** "MMC dies, `--direct-exe` survives" is not a route finding — both routes ran the same mod.
