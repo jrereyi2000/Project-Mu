@@ -6,6 +6,7 @@ bind an ephemeral port on 127.0.0.1 — never 17420/17421. No Windows, no Madden
 from __future__ import annotations
 
 import hashlib
+import http.client
 import importlib.util
 import io
 import json
@@ -341,9 +342,10 @@ def test_health_reports_the_bridge_fields(daemon):
     srv, url, _token = daemon
     status, body = _get(url, "/health")
     assert status == 200
-    for key in ("ok", "pid", "session_id", "agent_sha256", "user", "python"):
+    for key in ("ok", "pid", "session_id", "agent_sha256", "user", "python", "busy_s"):
         assert key in body
     assert body["ok"] is True and body["pid"] == os.getpid()
+    assert body["busy_s"] == 0.0                       # nothing holds the command lock (F2)
 
 
 def test_the_lock_serialises_two_concurrent_calls(agent, monkeypatch, rig, tmp_path):
@@ -427,17 +429,229 @@ def test_state_file_holds_port_token_pid_session_and_sha(agent, tmp_path):
 def test_default_state_file_is_local_app_data_and_overridable(agent, monkeypatch, tmp_path):
     monkeypatch.delenv(agent.STATE_DIR_ENV, raising=False)
     monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\jr\AppData\Local")
-    assert agent.default_state_file(3) == r"C:\Users\jr\AppData\Local\MuPilot\agent-3.json"
+    digest = agent.path_digest()
+    assert re.fullmatch(r"[0-9a-f]{8}", digest)
+    assert agent.default_state_file(3) == \
+        rf"C:\Users\jr\AppData\Local\MuPilot\agent-3-{digest}.json"
     monkeypatch.setenv(agent.STATE_DIR_ENV, str(tmp_path))
-    assert agent.default_state_file(3) == f"{tmp_path}/agent-3.json"
+    assert agent.default_state_file(3) == f"{tmp_path}/agent-3-{digest}.json"
+    # A caller may name the digest (a test, or a client that computed the same one).
+    assert agent.default_state_file(3, digest="deadbeef") == f"{tmp_path}/agent-3-deadbeef.json"
     # Seat 2's explicit base always wins (it is not under `%LOCALAPPDATA%`; plan R4).
     assert agent.default_state_file(3, base=r"C:\Madden27Modding\MuPilot\state") == \
-        r"C:\Madden27Modding\MuPilot\state\agent-3.json"
+        rf"C:\Madden27Modding\MuPilot\state\agent-3-{digest}.json"
+
+
+def test_the_state_file_name_and_port_carry_the_checkout_digest(agent, monkeypatch, tmp_path):
+    """Two checkouts get their own state file and their own port (audit-c1 F5).
+
+    Red on the parent: the name was `agent-<sid>.json` and the port a fixed 17421, so a second
+    checkout shut down and replaced the first one's daemon on every call."""
+    monkeypatch.delenv(agent.DAEMON_PORT_ENV, raising=False)
+    monkeypatch.setenv(agent.STATE_DIR_ENV, str(tmp_path))
+    digest = agent.path_digest()
+    assert agent.default_state_file(1).endswith(f"agent-1-{digest}.json")
+    assert agent.path_digest("C:\\a\\win_agent.py") != agent.path_digest("C:\\b\\win_agent.py")
+    # The Windows path and the `wslpath` form of one file normalise to the same digest.
+    assert agent.path_digest("C:\\A\\win_agent.py") == agent.path_digest("c:/a/win_agent.py")
+    assert agent.default_daemon_port() == agent.DAEMON_PORT + int(digest, 16) % agent.DAEMON_PORT_SPAN
+    assert agent.DAEMON_PORT_SPAN > 1                   # more than one checkout can coexist
+    monkeypatch.setenv(agent.DAEMON_PORT_ENV, "17431")
+    assert agent.default_daemon_port() == 17431         # the override always wins
 
 
 def test_server_refuses_a_non_loopback_bind(agent, tmp_path):
     with pytest.raises(agent.AgentError, match="127.0.0.1 only"):
         agent.create_server(port=0, state_file=str(tmp_path / "a.json"), host="0.0.0.0")
+
+
+# ---------------------------------------------------------------- the port is exclusive (audit-c1 F1)
+
+def test_a_second_server_cannot_bind_a_port_a_first_one_holds(agent, tmp_path):
+    """`SO_REUSEADDR` let a second daemon share the listening port on Windows (audit-c1 F1).
+
+    Red on the parent: `allow_reuse_address = True`, so this second bind succeeded — two daemons,
+    two command locks and two tokens on one port."""
+    first = agent.create_server(port=0, state_file=str(tmp_path / "first.json"))
+    try:
+        with pytest.raises(OSError) as error:
+            agent.create_server(port=first.server_port, state_file=str(tmp_path / "second.json"))
+        assert agent.address_in_use(error.value)
+        assert agent._DaemonServer.allow_reuse_address is False
+    finally:
+        first.server_close()
+
+
+def test_serve_exits_nonzero_with_one_json_line_when_the_port_is_held(agent, tmp_path, capsys):
+    """A bind failure is one clear line and a non-zero exit, never a traceback (audit-c1 F1)."""
+    first = agent.create_server(port=0, state_file=str(tmp_path / "first.json"))
+    try:
+        code = agent.serve(port=first.server_port, state_file=str(tmp_path / "second.json"))
+    finally:
+        first.server_close()
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert len(lines) == 1
+    body = json.loads(lines[0])
+    assert code != 0
+    assert body["ok"] is False and body["port_in_use"] is True
+    assert str(first.server_port) in body["error"]
+    assert not (tmp_path / "second.json").exists()      # a failed start writes no state file
+
+
+def test_serve_names_the_derived_port_it_could_not_bind(agent, monkeypatch, capsys, tmp_path):
+    """With no `--port`, the failure names the port the daemon actually tried (audit-c1 F1)."""
+    first = agent.create_server(port=0, state_file=str(tmp_path / "first.json"))
+    try:
+        monkeypatch.setattr(agent, "default_daemon_port", lambda: first.server_port)
+        code = agent.serve(state_file=str(tmp_path / "second.json"))
+    finally:
+        first.server_close()
+    body = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert code != 0 and body["port_in_use"] is True
+    assert f"127.0.0.1:{first.server_port}" in body["error"]
+
+
+# ---------------------------------------------------------------- a wedged command (audit-c1 F2)
+
+def _blocking_command(agent, monkeypatch):
+    """`run_command` that blocks until `release`, so one command can hold the lock."""
+    entered, release = threading.Event(), threading.Event()
+    real = agent.run_command
+
+    def run(argv):
+        if str(argv[0]) == "windows":
+            return real(argv)
+        entered.set()
+        release.wait(10)
+        return {"ok": True, "ran": list(argv)}
+
+    monkeypatch.setattr(agent, "run_command", run)
+    return entered, release
+
+
+def test_a_hung_command_shows_in_health_and_later_calls_get_504(agent, rig, monkeypatch, tmp_path):
+    """A command that never returns must be visible in `/health`, not just as 504s (audit-c1 F2).
+
+    Red on the parent: `/health` said only `ok: true`, so a client could not tell a daemon running a
+    slow command from one wedged on a command that will never end."""
+    srv = agent.create_server(port=0, state_file=str(tmp_path / "agent.json"))
+    thread = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+    entered, release = _blocking_command(agent, monkeypatch)
+    url, token = _url(srv), srv.mu_token
+    try:
+        first = threading.Thread(target=lambda: _post(url, "/call", {"args": ["look"],
+                                                                    "timeout": 0.2}, token=token))
+        first.start()
+        assert entered.wait(5)
+        time.sleep(0.15)                                          # let the lock be held a moment
+        assert _get(url, "/health")[1]["busy_s"] >= 0.1          # the lock has been held a moment
+        second = threading.Thread(target=lambda: _post(url, "/call", {"args": ["windows"],
+                                                                     "timeout": 0.2}, token=token))
+        second.start()
+        second.join(10)
+        status, body = _post(url, "/call", {"args": ["windows"], "timeout": 0.2}, token=token)
+        assert status == 504 and body["one_shot"] is False       # not a one-shot verb, just busy
+        release.set()
+        first.join(10)
+        for _ in range(100):
+            if _get(url, "/health")[1]["busy_s"] == 0:
+                break
+            time.sleep(0.02)
+        assert _get(url, "/health")[1]["busy_s"] == 0            # idle again once it returns
+    finally:
+        release.set()
+        srv.shutdown()
+        srv.server_close()
+
+
+# ---------------------------------------------------------------- shutdown waits (audit-c1 F3)
+
+def test_shutdown_refuses_while_a_command_holds_the_lock_and_succeeds_after(agent, rig, monkeypatch,
+                                                                           tmp_path):
+    """`/shutdown` must not exit mid-`key --hold` and leave the key down (audit-c1 F3).
+
+    Red on the parent: it answered 200 at once and stopped the loop while the press was in flight.
+    Now it waits `DAEMON_SHUTDOWN_LOCK_S` for the command lock, answers 409 `busy` (and stays up)
+    when it cannot get it, and stops once the command has finished."""
+    monkeypatch.setattr(agent, "DAEMON_SHUTDOWN_LOCK_S", 0.2)
+    srv = agent.create_server(port=0, state_file=str(tmp_path / "agent.json"))
+    thread = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+    entered, release = _blocking_command(agent, monkeypatch)
+    url, token = _url(srv), srv.mu_token
+    results = {}
+
+    def call():
+        results["call"] = _post(url, "/call", {"args": ["key", "--name", "down"], "timeout": 5},
+                                token=token)
+
+    press = threading.Thread(target=call)
+    try:
+        press.start()
+        assert entered.wait(5)
+        status, body = _post(url, "/shutdown", {}, token=token)
+        assert status == 409 and body["ok"] is False and body["error"] == "busy"
+        assert body["busy_s"] >= 0.1                   # it says how long the lock has been held
+        assert thread.is_alive() and _get(url, "/health")[0] == 200   # it did not exit
+        release.set()
+        press.join(10)
+        assert results["call"][0] == 200               # the press completed first
+        assert _post(url, "/shutdown", {}, token=token) == (200, {"ok": True})
+        thread.join(5)
+        assert not thread.is_alive()                   # and now it stops
+    finally:
+        release.set()
+        srv.shutdown()
+        srv.server_close()
+
+
+# ---------------------------------------------------------------- the health surface (L1, L2)
+
+def test_a_bad_content_length_is_400_not_a_crash(agent, daemon):
+    """A non-numeric or negative `Content-Length` is a 400 (audit-c1 L2).
+
+    Red on the parent: `int("abc")` raised inside `do_POST`, so the handler died with a traceback
+    and the caller saw a dropped connection."""
+    _srv, url, token = daemon
+    port = int(url.rsplit(":", 1)[-1])
+    for bad in ("abc", "-5", "1.5"):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.putrequest("POST", "/call")
+            conn.putheader("X-Mu-Token", token)
+            conn.putheader("Content-Length", bad)
+            conn.endheaders()
+            resp = conn.getresponse()
+            body = json.loads(resp.read())
+        finally:
+            conn.close()
+        assert resp.status == 400, bad
+        assert body["ok"] is False and "Content-Length" in body["error"]
+    assert _get(url, "/health")[0] == 200                 # the daemon is still answering
+
+
+def test_health_is_refused_for_a_non_loopback_host(agent, daemon):
+    """An unauthenticated `/health` must not be readable from a page on another origin (L1)."""
+    _srv, url, _token = daemon
+    port = int(url.rsplit(":", 1)[-1])
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        conn.putrequest("GET", "/health", skip_host=True)
+        conn.putheader("Host", f"rebind.example:{port}")
+        conn.endheaders()
+        resp = conn.getresponse()
+        body = json.loads(resp.read())
+    finally:
+        conn.close()
+    assert resp.status == 403 and body == {"ok": False, "error": "bad host"}
+    assert _get(url, "/health")[0] == 200                 # the loopback Host every client sends works
+
+
+def test_a_positive_content_length_still_answers_normally(agent, daemon):
+    _srv, url, token = daemon
+    assert _post(url, "/call", {"args": ["windows"], "timeout": 5}, token=token)[0] == 200
+
 
 
 # ---------------------------------------------------------------- wait_change
@@ -548,3 +762,7 @@ def test_the_plan_constants_are_the_measured_ones(agent):
     assert agent.DIGEST_SIZE == (160, 90)
     assert agent.WAIT_CHANGE_MAX_S == 10.0
     assert agent.ONE_SHOT_VERBS == {"run", "record"}
+    # The audit-c1 fixes' own numbers (F1 exclusive bind, F3 bounded shutdown wait, F5 derivation).
+    assert agent.DAEMON_PORT_SPAN == 8 and agent.DAEMON_DIGEST_CHARS == 8
+    assert agent.DAEMON_SHUTDOWN_LOCK_S == 10.0
+    assert agent._DaemonServer.allow_reuse_address is False

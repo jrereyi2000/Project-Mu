@@ -1039,6 +1039,8 @@ class _FakeDaemon:
         self.token = token
         self.mode = "ok"                 # ok | one_shot | drop | bad_token
         self.reply = {"ok": True, "via": "daemon"}
+        self.busy_s = 0.0                # what `/health` reports the command lock has held (F2)
+        self.alive = True                # a shut-down fake stops answering `/health`
         self.healths = 0
         self.calls = []                  # decoded /call bodies
         self.tokens = []                 # X-Mu-Token seen on every POST
@@ -1065,10 +1067,11 @@ def _serve(state: _FakeDaemon):
             self.close_connection = True
 
         def do_GET(self):
-            if self.path == "/health":
+            if self.path == "/health" and state.alive:
                 state.healths += 1
                 self._send(200, {"ok": True, "agent_sha256": state.sha, "pid": 4242,
-                                 "session_id": 1, "user": "jrere", "python": "pythonw.exe"})
+                                 "session_id": 1, "user": "jrere", "python": "pythonw.exe",
+                                 "busy_s": state.busy_s})
             else:
                 self._send(404, {"ok": False, "error": "not found"})
 
@@ -1176,6 +1179,10 @@ def test_the_daemon_and_the_bridge_share_the_token_header(win):
     assert "serve" in win.TEST_FORBIDDEN_VERBS
     assert win.DAEMON_START_S == 8
     assert win.DAEMON_HEALTH_TIMEOUT_S == 0.5
+    # The audit-c1 fix constants (F1 retry, F2 busy limit, F5 derivation).
+    assert win.DAEMON_REPROBE_ATTEMPTS >= 2
+    assert win.daemon_busy_stale_s(60) == 2 * (60 + 5)
+    assert win.DAEMON_DIGEST_CHARS == 8
 
 
 def test_call_prefers_the_bridge_over_the_daemon(win, daemon, monkeypatch):
@@ -1237,20 +1244,31 @@ def test_call_uses_the_daemon_when_no_bridge_answers(win, daemon):
                                     "agent_sha256": win.local_agent_sha256()}
 
 
-def test_a_stale_daemon_is_shut_down_and_a_new_one_starts(win, daemon, monkeypatch):
+def test_a_stale_daemon_is_shut_down_and_a_new_one_starts(win, daemon, monkeypatch, tmp_path):
+    """A daemon on other code exits on `/shutdown`, and the replacement answers the call."""
     state, srv = daemon(sha="a" * 64)
-    started = _fake_popen(win, monkeypatch)
-    state.on_shutdown = lambda: setattr(state, "sha", win.local_agent_sha256())
+    state.on_shutdown = lambda: setattr(state, "alive", False)   # a real daemon stops answering
+    fresh = _FakeDaemon(win.local_agent_sha256())
+    fsrv = _serve(fresh)
+    state_file = tmp_path / "daemon-state.json"
+    try:
+        started = _fake_popen(win, monkeypatch,
+                              on_start=lambda argv, kw: _write_state(state_file, fsrv, fresh.sha))
 
-    out = win.call(["windows"])
+        out = win.call(["windows"])
 
-    assert out == {"ok": True, "via": "daemon"}
-    assert state.shutdowns == 1                       # the stale one was asked to exit
-    assert state.shutdown_tokens == ["daemon-token"]
-    assert len(started) == 1                          # and a fresh `serve` was started
-    assert started[0][0][-1] == "serve"
-    assert started[0][1]["start_new_session"] is True
-    assert win.transport_info()["transport"] == "daemon"
+        assert out == {"ok": True, "via": "daemon"}
+        assert state.shutdowns == 1                       # the stale one was asked to exit
+        assert state.shutdown_tokens == ["daemon-token"]
+        assert len(started) == 1                          # and a fresh `serve` was started
+        assert started[0][0][-1] == "serve"
+        assert started[0][1]["start_new_session"] is True
+        assert fresh.calls == [{"args": ["windows"], "timeout": win.DEFAULT_TIMEOUT_S}]
+        assert win.transport_info() == {"transport": "daemon",
+                                        "url": f"http://127.0.0.1:{fsrv.server_port}",
+                                        "agent_sha256": fresh.sha}
+    finally:
+        _stop(fsrv)
 
 
 def test_no_answer_within_the_start_budget_falls_back_to_one_shot(win, monkeypatch, tmp_path, capsys):
@@ -1367,3 +1385,144 @@ def test_the_daemon_spawn_is_refused_under_test_without_the_allow_flag(win, monk
 
     monkeypatch.setenv(win.ALLOW_IN_TESTS_ENV, "1")
     win.refuse_under_test(["serve"])            # a fake interpreter may be started
+
+
+# ---------------------------------------- the audit-c1 wave-1 fixes (F1, F2, F4, F5)
+
+def test_the_state_file_is_per_checkout_and_the_override_wins(win, monkeypatch):
+    """Two checkouts must not share one state file (audit-c1 F5).
+
+    Red on the parent: the default was `agent-1.json`, so a second checkout's daemon either found
+    the first one's state file (a sha mismatch, so a restart on every call) or overwrote its token."""
+    monkeypatch.delenv(win.DAEMON_STATE_ENV, raising=False)
+    digest = win.agent_path_digest()
+    assert len(digest) == win.DAEMON_DIGEST_CHARS and int(digest, 16) >= 0
+    path = win.daemon_state_path()
+    assert path == win.DAEMON_STATE_NAME.format(session_id=win.DAEMON_SESSION, digest=digest)
+    assert path.endswith(f"agent-1-{digest}.json") and path != win.DAEMON_STATE
+    assert win.legacy_daemon_state_path() == win.DAEMON_STATE     # the pre-F5 name is still readable
+    monkeypatch.setenv(win.DAEMON_STATE_ENV, r"C:\elsewhere\state.json")
+    assert win.daemon_state_path() == r"C:\elsewhere\state.json"   # the override names one file
+    assert win.legacy_daemon_state_path() == r"C:\elsewhere\state.json"
+
+
+def test_the_client_and_the_daemon_compute_the_same_path_digest(win, agent):
+    """The Windows side hashes its `__file__`; this side hashes `wslpath -w` of the same file."""
+    windows_path = win.to_windows_path(win.AGENT)
+    assert win.agent_path_digest() == agent.path_digest(windows_path)
+
+
+def test_a_daemon_started_before_the_rename_is_still_used(win, daemon, monkeypatch, tmp_path):
+    """The pre-F5 state file is read for one release, so an upgrade does not lose a running daemon."""
+    state, srv = daemon()
+    monkeypatch.delenv(win.DAEMON_STATE_ENV, raising=False)
+    legacy = tmp_path / "legacy-agent-1.json"
+    _write_state(legacy, srv, state.sha)
+    monkeypatch.setattr(win, "DAEMON_STATE", str(legacy))
+    monkeypatch.setattr(win, "daemon_state_path", lambda: str(tmp_path / "nothing-here.json"))
+    out = win.call(["windows"])
+    assert out == {"ok": True, "via": "daemon"}
+    assert win.transport_info()["transport"] == "daemon"
+
+
+def test_a_port_held_by_an_unusable_agent_starts_no_second_daemon(win, daemon, monkeypatch, capsys):
+    """A daemon this checkout cannot use is left alone: no second `serve`, one-shot for the call.
+
+    Red on the parent: `_start_daemon` spawned regardless, and on Windows `SO_REUSEADDR` let the
+    second daemon bind the same port (audit-c1 F1)."""
+    state, srv = daemon(sha="a" * 64)
+    monkeypatch.setattr(win, "DAEMON_STOP_WAIT_S", 0.05)
+    started = _fake_popen(win, monkeypatch)
+
+    out = win.call(["windows"])
+
+    assert out["ok"] is True and out["argv"][1] == "windows"       # the one-shot path ran it
+    assert started == []                                           # never a second `serve`
+    assert state.shutdowns == 1                                    # the stale one was asked to stop
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("[pilot] daemon:")]
+    assert any("not starting a second one" in line for line in lines)
+    assert win.transport_info()["transport"] == "spawn"
+
+
+def test_start_daemon_adopts_an_answering_daemon_instead_of_spawning(win, daemon, monkeypatch,
+                                                                     capsys):
+    """If `/health` answers with this code, the daemon is used rather than duplicated (F1)."""
+    state, srv = daemon()
+    started = _fake_popen(win, monkeypatch)
+
+    client = win._start_daemon(win.local_agent_sha256())
+
+    assert client == (f"http://127.0.0.1:{srv.server_port}", "daemon-token",
+                      win.local_agent_sha256())
+    assert started == []
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("[pilot] daemon:")]
+    assert len(lines) == 1 and "already answers" in lines[0]
+
+
+def test_a_single_health_miss_does_not_start_a_second_daemon(win, daemon, monkeypatch):
+    """One 0.5 s `/health` miss used to make `_start_daemon` race a live daemon for the port (F1)."""
+    state, srv = daemon()
+    real = win._probe_health
+    misses = {"left": 1}
+
+    def flaky(url, timeout):
+        if misses["left"] and url == f"http://127.0.0.1:{srv.server_port}":
+            misses["left"] -= 1
+            return None                     # the first look at a live daemon misses
+        return real(url, timeout)
+
+    monkeypatch.setattr(win, "_probe_health", flaky)
+    started = _fake_popen(win, monkeypatch)
+
+    assert win.call(["windows"]) == {"ok": True, "via": "daemon"}
+    assert started == []                    # the retry found it; nothing was spawned
+    assert state.calls and state.calls[0]["args"] == ["windows"]
+
+
+def test_a_wedged_daemon_is_shut_down_and_the_call_runs_in_its_own_process(win, daemon, monkeypatch,
+                                                                          capsys):
+    """A daemon busy past the limit is unusable: ask it to stop, run this call one-shot, send no call.
+
+    Red on the parent: `/health` carried no `busy_s`, so every later call got a 504 from a daemon
+    that looked healthy (audit-c1 F2). The `key` sent here is never re-sent because it is never
+    sent at all."""
+    state, srv = daemon()
+    state.busy_s = 999.0
+    out = win.call(["key", "--name", "space"])
+
+    assert out["ok"] is True and out["argv"][1] == "key"           # one-shot path ran the press
+    assert state.calls == []                                        # /call was never sent
+    assert state.shutdowns == 1                                     # it was asked to stop instead
+    assert state.shutdown_tokens == ["daemon-token"]
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("[pilot] daemon:")]
+    assert len(lines) == 1 and "wedged" in lines[0]
+    assert win.transport_info()["transport"] == "spawn"
+
+
+def test_a_busy_daemon_inside_its_own_timeout_is_still_used(win, daemon):
+    """The limit scales with the call's timeout, so a slow command is not mistaken for a wedged one."""
+    state, srv = daemon()
+    state.busy_s = 30.0                     # a 60 s call may wait: limit is 2 × (60 + 5)
+    assert win.call(["windows"]) == {"ok": True, "via": "daemon"}
+    assert len(state.calls) == 1 and state.shutdowns == 0
+
+
+def test_a_stale_seat2_bridge_is_logged_once_and_never_restarted(win, monkeypatch, tmp_path, capsys):
+    """The bridge's `agent_sha256` is compared once, and a mismatch is a log line, not a restart (F4).
+
+    Red on the parent: `_call_seat` never looked at `/health`, so a bridge running old
+    `win_agent.py` was invisible in a run's log."""
+    bridge = _FakeDaemon("b" * 64, token="seat-token")
+    bsrv = _serve(bridge)
+    try:
+        monkeypatch.setenv(win.SEAT2_STATE_ENV, str(tmp_path / "missing.json"))
+        monkeypatch.setenv(win.SEAT_URL_ENV, f"http://127.0.0.1:{bsrv.server_port}")
+        assert win.call(["windows"])["ok"] is True
+        assert win.call(["windows"])["ok"] is True
+        lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("[pilot] seat2:")]
+        assert len(lines) == 1 and "different win_agent.py" in lines[0]
+        assert bridge.shutdowns == 0                   # Seat 2 owns its bridge
+        assert len(bridge.calls) == 2
+    finally:
+        _stop(bsrv)
+

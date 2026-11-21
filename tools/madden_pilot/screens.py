@@ -66,9 +66,11 @@ OCR_WORD_ALIASES = {
 
 
 # The glyph pairs Windows OCR confuses in the tile names Madden writes (TUNE-NF1 -> TUNE-NFI,
-# TUNE-P4A -> TUNE-UA: MADDEN_FAILURES.md's `tile-not-found` row). Each pair reads letter -> digit,
-# because a clone name is letters only (the naming rule) and OCR is the side that produces digits:
-# I->1, O->0, S->5, B->8, Z->2, and A->4, the pair plan section 4's own tile example
+# TUNE-P4A -> TUNE-UA: MADDEN_FAILURES.md's `tile-not-found` row). Every pair reads letter -> digit,
+# because the digit is the true reading of that position and OCR is the side that reads it as a
+# letter. A clone name is *not* letters only — `TUNE-NF1` and `TUNE-P4A` each carry a digit (audit-c1
+# L3 corrected the old "letters only" sentence here) — so the digit is fixed and the letter is the
+# misread: I->1, O->0, S->5, B->8, Z->2, and A->4, the pair plan section 4's own tile example
 # (`TUNE-UA` matches `TUNE-U4`) is written with. Applied to both sides of a tile-name comparison
 # only; no other label is folded.
 _GLYPH_FOLD = str.maketrans({"I": "1", "O": "0", "S": "5", "B": "8", "Z": "2", "A": "4"})
