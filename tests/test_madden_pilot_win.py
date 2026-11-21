@@ -8,9 +8,13 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import socket
 import stat
 import sys
+import threading
+import time
 import types
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -30,18 +34,22 @@ def _load(name: str, path: Path):
 
 FAKE_PY = """#!{exe}
 import json, sys, time
-cmd = sys.argv[2] if len(sys.argv) > 2 else ""
-if cmd == "echo":
-    print("some native library noise")
-    print(json.dumps({{"ok": True, "argv": sys.argv[1:]}}))
-elif cmd == "fail":
+args = sys.argv[1:]
+mode = ""
+for value in args[1:]:
+    if value in ("fail", "exit3", "nojson", "sleep"):
+        mode = value
+if mode == "fail":
     print(json.dumps({{"ok": False, "error": "nope"}})); sys.exit(1)
-elif cmd == "exit3":
+elif mode == "exit3":
     print(json.dumps({{"ok": True}})); sys.exit(3)
-elif cmd == "nojson":
+elif mode == "nojson":
     print("hello")
-elif cmd == "sleep":
+elif mode == "sleep":
     time.sleep(10)
+else:
+    print("some native library noise")
+    print(json.dumps({{"ok": True, "argv": args}}))
 """
 
 FAKE_WSLPATH = """#!/bin/sh
@@ -68,6 +76,14 @@ def win(tmp_path, monkeypatch):
     # A FAKE Windows interpreter, declared: without this the suite-wide guard refuses every `win.call`
     # from a test, and `kill`/`run` are refused even with it (audit-11 M-1440/M-1442 F1).
     monkeypatch.setenv("MU_ALLOW_WIN_IN_TESTS", "1")
+    # The daemon is opt-in in this file (a daemon test sets it back to 1): a test that only wants the
+    # one-shot path must not spend `DAEMON_START_S` trying to start an agent. Both state files are
+    # pointed at paths that do not exist, so nothing on the box can answer.
+    monkeypatch.setenv("MU_PILOT_DAEMON", "0")
+    monkeypatch.setenv("MU_PILOT_DAEMON_STATE", str(tmp_path / "no-daemon-state.json"))
+    monkeypatch.setenv("MU_SEAT2_STATE", str(tmp_path / "no-seat2-state.json"))
+    monkeypatch.delenv("MU_PILOT_SEAT_URL", raising=False)
+    monkeypatch.delenv("MU_PILOT_LOCAL", raising=False)
     return _load("madden_pilot_win_under_test", PILOT / "win.py")
 
 
@@ -215,7 +231,7 @@ def test_a_plain_no_json_failure_is_not_retried(win, fake_run):
     """A broken agent is not the interop relay: only the marker's own failure class is retried."""
     calls, sleeps = fake_run([_Proc(stdout="hello", returncode=1)])
     with pytest.raises(win.WinError, match="no JSON"):
-        win.call(["look"])
+        win.call(["look", "--mode", "nojson"])
     assert len(calls) == 1 and sleeps == []
 
 
@@ -1007,3 +1023,347 @@ def test_kill_documents_every_process_the_driver_allows(agent):
     assert "EALaunchHelper.exe" in agent.KILL_ALLOW
     for name in agent.KILL_ALLOW:
         assert name in agent.cmd_kill.__doc__, name
+
+
+# ---------------------------------------- the Seat 1 daemon and the Seat 2 token (plan §2.2)
+# Everything here is loopback on an ephemeral port plus a fake interpreter: the real daemon (`serve`
+# is forbidden under test) is never started and 17420/17421 are never touched.
+TOKEN = "X-Mu-Token"
+
+
+class _FakeDaemon:
+    """One fake loopback agent, as its state file and its answers describe it."""
+
+    def __init__(self, sha, token="daemon-token"):
+        self.sha = sha
+        self.token = token
+        self.mode = "ok"                 # ok | one_shot | drop | bad_token
+        self.reply = {"ok": True, "via": "daemon"}
+        self.healths = 0
+        self.calls = []                  # decoded /call bodies
+        self.tokens = []                 # X-Mu-Token seen on every POST
+        self.shutdowns = 0
+        self.shutdown_tokens = []
+        self.on_shutdown = lambda: None
+
+
+def _serve(state: _FakeDaemon):
+    """A threaded loopback server for `state`; returns the server (close it in the test)."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            pass
+
+        def _send(self, code: int, payload: dict) -> None:
+            body = json.dumps(payload).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+            self.close_connection = True
+
+        def do_GET(self):
+            if self.path == "/health":
+                state.healths += 1
+                self._send(200, {"ok": True, "agent_sha256": state.sha, "pid": 4242,
+                                 "session_id": 1, "user": "jrere", "python": "pythonw.exe"})
+            else:
+                self._send(404, {"ok": False, "error": "not found"})
+
+        def do_POST(self):
+            raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            state.tokens.append(self.headers.get(TOKEN))
+            if self.path == "/shutdown":
+                state.shutdowns += 1
+                state.shutdown_tokens.append(self.headers.get(TOKEN))
+                state.on_shutdown()
+                self._send(200, {"ok": True})
+                return
+            if self.path != "/call":
+                self._send(404, {"ok": False, "error": "not found"})
+                return
+            state.calls.append(json.loads(raw or b"{}"))
+            if state.mode == "drop":
+                try:
+                    self.connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                self.connection.close()
+                self.close_connection = True
+                return
+            if state.mode == "one_shot":
+                self._send(409, {"ok": False, "error": "one-shot verb", "one_shot": True})
+                return
+            if state.mode == "bad_token" and self.headers.get(TOKEN) != state.token:
+                self._send(403, {"ok": False, "error": "bad token"})
+                return
+            self._send(200, state.reply)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def _stop(srv) -> None:
+    srv.shutdown()
+    srv.server_close()
+
+
+def _write_state(path: Path, srv, sha: str, token: str = "daemon-token") -> None:
+    path.write_text(json.dumps({"port": srv.server_port, "token": token, "pid": 4242,
+                                "session_id": 1, "agent_sha256": sha,
+                                "started": "2026-11-21T00:00:00"}))
+
+
+def _closed_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def _fake_popen(win, monkeypatch, on_start=None):
+    """A Popen recorder. `on_start(argv, kwargs)` may stand in for the daemon's own start.
+
+    `win.subprocess` is replaced by a shim rather than patching the stdlib module in place: patching
+    `subprocess.Popen` itself would also be seen by `subprocess.run` in the one-shot path."""
+    started = []
+
+    def popen(argv, *args, **kwargs):
+        started.append(([str(a) for a in argv], kwargs))
+        if on_start:
+            on_start(argv, kwargs)
+        return types.SimpleNamespace(pid=4242)
+
+    import subprocess as stdlib
+    monkeypatch.setattr(win, "subprocess", types.SimpleNamespace(
+        Popen=popen, run=stdlib.run, DEVNULL=stdlib.DEVNULL,
+        TimeoutExpired=stdlib.TimeoutExpired))
+    return started
+
+
+def _no_spawn(win, monkeypatch):
+    """Assert the one-shot path never runs."""
+    def run(*args, **kwargs):
+        raise AssertionError("a one-shot process must not run")
+
+    monkeypatch.setattr(win.subprocess, "run", run)
+
+
+@pytest.fixture
+def daemon(win, monkeypatch, tmp_path):
+    """A fake Seat 1 daemon: a loopback server, a state file, and the daemon switched on."""
+    servers = []
+
+    def make(sha=None, token="daemon-token"):
+        state = _FakeDaemon(sha or win.local_agent_sha256(), token)
+        srv = _serve(state)
+        servers.append(srv)
+        path = tmp_path / "daemon-state.json"
+        _write_state(path, srv, state.sha, token)
+        monkeypatch.setenv(win.DAEMON_STATE_ENV, str(path))
+        monkeypatch.setenv(win.DAEMON_ENV, "1")
+        return state, srv
+
+    yield make
+    for srv in servers:
+        _stop(srv)
+
+
+def test_the_daemon_and_the_bridge_share_the_token_header(win):
+    assert win.TOKEN_HEADER == TOKEN
+    assert "serve" in win.TEST_FORBIDDEN_VERBS
+    assert win.DAEMON_START_S == 8
+    assert win.DAEMON_HEALTH_TIMEOUT_S == 0.5
+
+
+def test_call_prefers_the_bridge_over_the_daemon(win, daemon, monkeypatch):
+    state, srv = daemon()
+    bridge = _FakeDaemon(win.local_agent_sha256(), token="seat-token")
+    bridge.reply = {"ok": True, "via": "bridge"}
+    bsrv = _serve(bridge)
+    try:
+        monkeypatch.setenv(win.SEAT_URL_ENV, f"http://127.0.0.1:{bsrv.server_port}")
+        out = win.call(["windows"])
+        assert out == {"ok": True, "via": "bridge"}
+        assert state.calls == [] and bridge.calls[0]["args"] == ["windows"]
+        assert win.transport_info() == {"transport": "bridge",
+                                        "url": f"http://127.0.0.1:{bsrv.server_port}",
+                                        "agent_sha256": None}
+    finally:
+        _stop(bsrv)
+
+
+def test_a_bridge_call_carries_the_seat2_token(win, monkeypatch, tmp_path):
+    bridge = _FakeDaemon("x", token="s3cret")
+    bsrv = _serve(bridge)
+    try:
+        state_file = tmp_path / "seat2.json"
+        state_file.write_text(json.dumps({"port": bsrv.server_port, "token": "s3cret"}))
+        monkeypatch.setenv(win.SEAT2_STATE_ENV, str(state_file))
+        monkeypatch.setenv(win.SEAT_URL_ENV, f"http://127.0.0.1:{bsrv.server_port}")
+        assert win.call(["windows"])["ok"] is True
+        assert bridge.tokens == ["s3cret"]
+        assert win.seat2_token() == "s3cret"
+    finally:
+        _stop(bsrv)
+
+
+def test_a_bridge_without_a_readable_token_is_still_called(win, monkeypatch, tmp_path):
+    """The token requirement is the bridge's: no readable file means no header, and its 403 answers."""
+    bridge = _FakeDaemon("x", token="s3cret")
+    bridge.mode = "bad_token"
+    bsrv = _serve(bridge)
+    try:
+        monkeypatch.setenv(win.SEAT2_STATE_ENV, str(tmp_path / "missing.json"))
+        monkeypatch.setenv(win.SEAT_URL_ENV, f"http://127.0.0.1:{bsrv.server_port}")
+        assert win.seat2_token() == ""
+        with pytest.raises(win.WinError, match="bad token"):
+            win.call(["windows"])
+        assert bridge.tokens == [None]
+    finally:
+        _stop(bsrv)
+
+
+def test_call_uses_the_daemon_when_no_bridge_answers(win, daemon):
+    state, srv = daemon()
+    out = win.call(["look", "--title", "Madden NFL 27"])
+    assert out == {"ok": True, "via": "daemon"}
+    assert state.calls == [{"args": ["look", "--title", "Madden NFL 27"], "timeout": win.DEFAULT_TIMEOUT_S}]
+    assert state.tokens == ["daemon-token"]
+    assert win.transport_info() == {"transport": "daemon",
+                                    "url": f"http://127.0.0.1:{srv.server_port}",
+                                    "agent_sha256": win.local_agent_sha256()}
+
+
+def test_a_stale_daemon_is_shut_down_and_a_new_one_starts(win, daemon, monkeypatch):
+    state, srv = daemon(sha="a" * 64)
+    started = _fake_popen(win, monkeypatch)
+    state.on_shutdown = lambda: setattr(state, "sha", win.local_agent_sha256())
+
+    out = win.call(["windows"])
+
+    assert out == {"ok": True, "via": "daemon"}
+    assert state.shutdowns == 1                       # the stale one was asked to exit
+    assert state.shutdown_tokens == ["daemon-token"]
+    assert len(started) == 1                          # and a fresh `serve` was started
+    assert started[0][0][-1] == "serve"
+    assert started[0][1]["start_new_session"] is True
+    assert win.transport_info()["transport"] == "daemon"
+
+
+def test_no_answer_within_the_start_budget_falls_back_to_one_shot(win, monkeypatch, tmp_path, capsys):
+    state_file = tmp_path / "daemon-state.json"
+    state_file.write_text(json.dumps({"port": _closed_port(), "token": "t"}))
+    monkeypatch.setenv(win.DAEMON_STATE_ENV, str(state_file))
+    monkeypatch.setenv(win.DAEMON_ENV, "1")
+    monkeypatch.setattr(win, "DAEMON_START_S", 0.05)
+    monkeypatch.setattr(win, "DAEMON_POLL_S", 0.01)
+    started = _fake_popen(win, monkeypatch)
+
+    out = win.call(["windows"])
+
+    assert out["ok"] is True and out["argv"][1] == "windows"   # the fake interpreter ran it
+    assert len(started) == 1
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("[pilot] daemon:")]
+    assert len(lines) == 1 and "did not answer" in lines[0]
+    assert win.transport_info()["transport"] == "spawn"
+
+
+def test_an_autostart_uses_the_state_file_the_new_daemon_writes(win, monkeypatch, tmp_path):
+    local = win.local_agent_sha256()
+    state = _FakeDaemon(local)
+    srv = _serve(state)
+    state_file = tmp_path / "daemon-state.json"
+    try:
+        monkeypatch.setenv(win.DAEMON_STATE_ENV, str(state_file))
+        monkeypatch.setenv(win.DAEMON_ENV, "1")
+        started = _fake_popen(win, monkeypatch,
+                              on_start=lambda argv, kw: _write_state(state_file, srv, local))
+        out = win.call(["windows"])
+        assert out == {"ok": True, "via": "daemon"}
+        assert len(started) == 1 and started[0][0][-1] == "serve"
+        assert started[0][1]["stdin"] is win.subprocess.DEVNULL
+        assert started[0][1]["stdout"] is win.subprocess.DEVNULL
+        assert started[0][1]["stderr"] is win.subprocess.DEVNULL
+        assert win.transport_info()["transport"] == "daemon"
+    finally:
+        _stop(srv)
+
+
+def test_mu_pilot_daemon_zero_skips_the_daemon(win, daemon, monkeypatch):
+    state, srv = daemon()
+    monkeypatch.setenv(win.DAEMON_ENV, "0")
+    out = win.call(["windows"])
+    assert out["ok"] is True and out["argv"][1] == "windows"
+    assert state.calls == []
+    assert win.transport_info() == {"transport": "spawn", "url": None,
+                                    "agent_sha256": win.local_agent_sha256()}
+
+
+def test_a_key_is_never_resent_after_a_daemon_connection_failure(win, daemon, monkeypatch):
+    state, srv = daemon()
+    state.mode = "drop"
+    _no_spawn(win, monkeypatch)
+    with pytest.raises(win.WinError) as error:
+        win.call(["key", "--name", "space"])
+    assert error.value.connection is True
+    assert state.calls and state.calls[0]["args"] == ["key", "--name", "space"]
+
+
+@pytest.mark.parametrize("verb", ["look", "wait_change"])
+def test_a_read_goes_once_to_the_fallback_after_a_connection_failure(win, daemon, monkeypatch, capsys, verb):
+    state, srv = daemon()
+    state.mode = "drop"
+    seen = []
+
+    def run(argv, **kwargs):
+        seen.append([str(a) for a in argv])
+        return _Proc(stdout=json.dumps({"ok": True, "via": "spawn"}))
+
+    monkeypatch.setattr(win.subprocess, "run", run)
+    monkeypatch.setattr(win, "to_windows_path", lambda path: "C:\\fake\\" + str(path).rsplit("/", 1)[-1])
+    out = win.call([verb])
+
+    assert out == {"ok": True, "via": "spawn"}
+    assert len(seen) == 1                       # one fallback, never a second daemon attempt
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("[pilot] daemon:")]
+    assert len(lines) == 1 and "one-shot process" in lines[0]
+    assert win.transport_info()["transport"] == "spawn"
+
+
+def test_a_one_shot_answer_goes_to_the_spawn(win, daemon, capsys):
+    state, srv = daemon()
+    state.mode = "one_shot"
+    out = win.call(["windows"])
+    assert out["ok"] is True and out["argv"][1] == "windows"
+    assert len(state.calls) == 1                # asked once, never re-sent
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("[pilot] daemon:")]
+    assert len(lines) == 1 and "one-shot verb" in lines[0]
+    assert win.transport_info()["transport"] == "spawn"
+
+
+def test_a_daemon_command_failure_does_not_fall_back(win, daemon, monkeypatch):
+    """An `ok: false` answer means the command ran and failed; it is not a transport problem."""
+    state, srv = daemon()
+    state.reply = {"ok": False, "error": "no window matches"}
+    _no_spawn(win, monkeypatch)
+    with pytest.raises(win.WinError, match="no window matches") as error:
+        win.call(["look", "--title", "Madden NFL 27"])
+    assert error.value.result == {"ok": False, "error": "no window matches"}
+
+
+def test_the_daemon_spawn_is_refused_under_test_without_the_allow_flag(win, monkeypatch, tmp_path):
+    monkeypatch.setenv(win.DAEMON_ENV, "1")
+    monkeypatch.setenv(win.DAEMON_STATE_ENV, str(tmp_path / "none.json"))
+    monkeypatch.delenv(win.ALLOW_IN_TESTS_ENV)
+    with pytest.raises(win.WinError, match="serve"):
+        win.refuse_under_test(["serve"])
+    started = _fake_popen(win, monkeypatch)
+    with pytest.raises(win.WinError, match="live PC"):
+        win.call(["windows"])
+    assert started == []                        # the guarded start never ran
+
+    monkeypatch.setenv(win.ALLOW_IN_TESTS_ENV, "1")
+    win.refuse_under_test(["serve"])            # a fake interpreter may be started
