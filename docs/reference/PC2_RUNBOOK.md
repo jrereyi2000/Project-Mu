@@ -389,6 +389,16 @@ not show, all measured on the box:
   save file itself stayed byte-identical (`e01b9595…`). **Check both files' sha256 after a capture
   session and never load the autosave it wrote** — the route presses Space on roster rows, so a
   row whose page is not the plain list can act rather than preview.
+- **Tier T's QA needs the built mod in the launched pack** (measured 2026-11-21). `Mu Test` carries
+  `Mu_Buf12_b3487906.fbmod: False`, so the head the game renders is the **base** head: the clean
+  `190.png` capture scored **cosine 0.0201** against the player's real headshot, far under the 0.35
+  floor, because nothing had painted the face onto the base. Enable the cohort's mod in the launch
+  pack (which changes that pack's fingerprint — re-pin it) or the capture cannot measure the build.
+  With the mod off, a low cosine is expected and is not a capture defect.
+- **A card's rail can be taller than the screen.** On some `PLAYER_CARD` frames the rail carries more
+  entries than fit, so `EDIT PLAYER` is **not on the frame at all** and `highlight("EDIT PLAYER")`
+  stops ("has no on-screen box"). Benford's and Corbett's cards had it; Bishop's and Jackson's did
+  not. The walk needs a rail scroll (Down, reading the outline) before it looks for the label.
 - **`advance` needs the game running** (`refused · Madden is not running`) — it drives the game on
   screen. From a loaded hub it did the one stop cleanly: **week 1 → week 2**, quit to
   `CURRENT FRANCHISES`, and `autosave written` over the save (sha `46eb588c` → `bc450718`).
