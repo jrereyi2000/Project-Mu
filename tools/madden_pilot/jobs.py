@@ -1804,7 +1804,7 @@ def wait_menu(pilot, timeout, poll=2.0, stall=LOAD_STALL):
                 pilot.press("select", _confirm=True, wait=2.0)
                 blind += 1
                 continue
-            pilot.idle(poll)
+            _idle(pilot, poll)
 
 
 def _frame_sample(pilot):

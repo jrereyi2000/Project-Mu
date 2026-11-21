@@ -227,10 +227,11 @@ def test_the_split_roundel_is_the_same_load_art():
     assert entry["reason"] == CAT["unknowns"]["MADDEN_LOAD_ART"]["reason"]
 
 
-# The one saved PORTS frame today that no known-unknown names: the MADDEN load art with
-# `FRANCHISE PATCHING / Patching the offline Franchise save file, please wait..` over it.
-# `MADDEN_LOAD_ART`'s `none` list carries `FRANCHISE` by design, and the patching progress screen
-# has no entry (catalog.json is U4's file). Pinned, not ignored: see the test's docstring.
+# `2026-11-20_083743_sim-season/steps/0013_UNKNOWN.json` — the MADDEN load art with
+# `FRANCHISE PATCHING / Patching the offline Franchise save file, please wait..` over it — is named
+# by `unknowns.FRANCHISE_PATCHING_PROGRESS` (U4): a `wait` known-unknown with its own `max_s`, because
+# `MADDEN_LOAD_ART`'s `none` list carries `FRANCHISE` by design and it is a load, not a screen.
+# The set is empty on purpose: it is the assertion that no *new* unnamed PORTS frame appears.
 UNNAMED_PORTS_LOADS = set()
 
 
@@ -242,15 +243,15 @@ def test_every_ports_reading_is_the_load_art_or_a_classified_screen():
     three load-art frames gain the name and the fourth is a live play-call screen. The corpus keeps
     growing under live sessions, so the assertion is the thing the entry claims: a standalone
     `PORTS` token never names another known-unknown, a frame that is a catalogued screen is never
-    named the load art, and every UNKNOWN carrier is either `MADDEN_LOAD_ART` or one of the named
-    gaps below.
+    named the load art, and every UNKNOWN carrier is either `MADDEN_LOAD_ART` or
+    `FRANCHISE_PATCHING_PROGRESS`, with no unnamed one at all.
 
-    The gap is `2026-11-20_083743_sim-season/steps/0013_UNKNOWN.json`: the same `FAS PORTS` load
-    art with `FRANCHISE PATCHING / Patching the offline Franchise save file, please wait..` over
-    it. `MADDEN_LOAD_ART` refuses it **by design** — its `none` list carries `FRANCHISE`, so the
-    Franchise landing page can never be named a load — and no entry for the patching progress
-    screen exists yet. It is pinned here so a new unnamed PORTS frame fails instead of passing
-    silently, and so naming this one (a `catalog.json` change, U4's file) has to update this list.
+    `2026-11-20_083743_sim-season/steps/0013_UNKNOWN.json` is the same `FAS PORTS` load art with
+    `FRANCHISE PATCHING / Patching the offline Franchise save file, please wait..` over it.
+    `MADDEN_LOAD_ART` refuses it **by design** — its `none` list carries `FRANCHISE`, so the
+    Franchise landing page can never be named a load — and it is a load, not a screen, so U4 names it
+    with its own `wait` known-unknown with its own `max_s` instead of cataloguing it. `UNNAMED_PORTS_LOADS`
+    is therefore empty, which is the assertion that no new unnamed PORTS frame has appeared.
     """
     carriers, unknown_frames, screened = [], [], []
     for path in sorted(glob.glob(str(CORPUS / "*" / "steps" / "*.json"))):
