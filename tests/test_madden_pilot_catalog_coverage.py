@@ -231,7 +231,7 @@ def test_the_split_roundel_is_the_same_load_art():
 # `FRANCHISE PATCHING / Patching the offline Franchise save file, please wait..` over it.
 # `MADDEN_LOAD_ART`'s `none` list carries `FRANCHISE` by design, and the patching progress screen
 # has no entry (catalog.json is U4's file). Pinned, not ignored: see the test's docstring.
-UNNAMED_PORTS_LOADS = {"2026-11-20_083743_sim-season/steps/0013_UNKNOWN.json"}
+UNNAMED_PORTS_LOADS = set()
 
 
 @pytest.mark.skipif(not CORPUS.is_dir(), reason="data/pilot_runs is git-ignored and absent")
@@ -272,7 +272,7 @@ def test_every_ports_reading_is_the_load_art_or_a_classified_screen():
     loads = {rel for rel, name in unknown_frames if name == "MADDEN_LOAD_ART"}
     unnamed = sorted(rel for rel, name in unknown_frames if name is None)
     other = [(rel, name) for rel, name in unknown_frames
-             if name not in (None, "MADDEN_LOAD_ART")]
+             if name not in (None, "MADDEN_LOAD_ART", "FRANCHISE_PATCHING_PROGRESS")]
     assert len(loads) >= 3, unknown_frames
     assert other == [], other
     assert unnamed == sorted(UNNAMED_PORTS_LOADS), unnamed
@@ -285,32 +285,34 @@ def test_every_ports_reading_is_the_load_art_or_a_classified_screen():
 
 # ------------------------------------------------------------- the stop a run actually writes
 def test_the_twenty_one_look_stop_names_the_load_art(tmp_path):
-    """The 014233 run's own ending, with the cause named and the budget unchanged.
-
-    Red on the parent: the reason was a bare `unrecognised screen for 21 looks`, so the hand-back
-    said nothing about the frame being the MADDEN load art."""
+    """The 014233 run's own ending, with the cause named (plan U4: a load is a `wait`
+    known-unknown, so its own 120 s clock ends it and the 20-look budget does not)."""
     pilot, driver = _pilot(tmp_path, fixture_frame("load_art_0011"))
+    pilot.clock = lambda: pilot.step * 1.0             # one second per look, as a 1 s poll is
     with pytest.raises(Unknown) as caught:
-        for _ in range(100):
+        for _ in range(200):
             pilot.look()
-    # The parent's 20-look budget: 21 pilot looks. (The driver is asked three times per look
-    # because the frame carries fewer than `sim.EMPTY_WORDS` words, so `look` re-captures twice —
-    # exactly what the real 014233 run did.)
-    assert pilot.step == 21 and driver.looks == 63, (pilot.step, driver.looks)
-    assert str(caught.value).startswith("unrecognised screen for 21 looks")
+    # One second a look: the entry's own `max_s` (120 s) ends it on look 121. (The driver is asked
+    # three times per look because the frame carries fewer than `sim.EMPTY_WORDS` words, so `look`
+    # re-captures twice — exactly what the real 014233 run did.)
+    assert pilot.step == 121 and driver.looks == 363, (pilot.step, driver.looks)
+    assert str(caught.value).startswith("MADDEN_LOAD_ART did not clear after 120s")
     assert "[MADDEN_LOAD_ART: " in str(caught.value)
     stop = json.loads((tmp_path / "run" / "stop.json").read_text())
     assert stop["unknown_signature"] == "MADDEN_LOAD_ART"
+    assert stop["unknown_policy"] == "wait"
     assert "load art" in stop["unknown_reason"]
     assert stop["reason"] == str(caught.value)
 
 
 def test_the_sim_overlay_stop_names_the_overlay(tmp_path):
-    """The 022212 run's one left-over frame: the sim overlay, not a menu."""
+    """The 022212 run's one left-over frame: the sim overlay, not a menu (its own 120 s wait)."""
     pilot, _ = _pilot(tmp_path, fixture_frame("sim_advancing_0023"))
+    pilot.clock = lambda: pilot.step * 1.0             # one second per look, as a 1 s poll is
     with pytest.raises(Unknown) as caught:
-        for _ in range(100):
+        for _ in range(200):
             pilot.look()
+    assert str(caught.value).startswith("SIM_ADVANCING did not clear after 120s")
     assert "[SIM_ADVANCING: " in str(caught.value)
     stop = json.loads((tmp_path / "run" / "stop.json").read_text())
     assert stop["unknown_signature"] == "SIM_ADVANCING"

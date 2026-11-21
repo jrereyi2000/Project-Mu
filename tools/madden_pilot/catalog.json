@@ -14,7 +14,9 @@
     "confirm_needs_highlight: false by default; true forces confirm_on's border read even for a screen with no 'options', because its confirmable thing is a live row the caller names (USER_TEAMS' character, INJURY_LIST's player). Without it a wildcard 'confirm_ok' would press Space on whatever row happened to be selected.",
  "highlight: how to tell which option is highlighted. 'border' = Madden draws a white outline (and on dialogs a light fill) around the selected option, so the screenshot is read: the required label box must lie INSIDE the selected rectangle (a filled row containing the text, or an outline whose two border runs both span the label with agreeing left edges), and two or more candidate labels inside one region is ambiguous and reads as None (screens.border_highlight; 'border_reach' sets how far above/below the label box to look, as a fraction of the height, default 0.06). 'ocr_order' = the selection is read the same way from the frame; the catalog's index is a hint only and NEVER authorizes a press (F7/F9). null = no options; Space just continues. unreadable_selection: 'stop' = when nothing on this screen reads as selected, highlight() re-reads the frame once WITHOUT pressing and then stops Stuck instead of sending an arrow from an unknown cursor; unset (every other screen) keeps the old behaviour, because some screens' selected row never OCRs (QUIT_CONFIRM's NO is absent from Windows OCR on 110 of 159 captured quit frames) and one blind arrow is the measured way onto YES — offline recheck 2026-11-13, audit-cp M-1052.",
     "rail: the screen's own vertical rail of cards, when it has one (PLAYER_CARD's eight). rows: the cards in on-screen order (the same labels as 'options'); top/pitch/height: the selected card's white outline as a grid in 1080p pixels — card k's outline runs from top + pitch*k for height rows; x: the column the outline is scanned in; bright/min_height: a pixel is 'bright' at or above `bright`, and a bright run must be `min_height` rows tall to be a card outline rather than a ~32-row icon; tolerance: how far off the grid a read may sit before it is unreadable. Used by screens.rail_band, Pilot.rail_selected and Pilot.rail_walk. The outline is the only read for a card whose label wraps onto two OCR lines, which is why a rail screen is walked by geometry rather than by ['highlight'].",
- "Flags: forbidden (whole screen: stop on sight), forbidden_keys (keys never pressed here, e.g. q = Delete on the franchise list), forbidden_confirm (Space is refused here unless the pilot is given a policy for this screen), quit_guard (the confirm label that quits a franchise; refused unless the loaded franchise starts with TUNE- or allow_quit is passed, because quitting writes <save>-AUTOSAVE), loads_franchise (confirming here loads the highlighted franchise), wait_or_back (a video: Backspace steps through it and the frames between are UNKNOWN), repeat (how many times the pilot may land on this same screen in a row while leaving it, e.g. three progress tabs), never_select (Space is never pressed here; no policy can lift it), no_route (never a goto target or a hop), todo (not seen yet or not fully mapped; words are guesses)."
+ "Flags: forbidden (whole screen: stop on sight), forbidden_keys (keys never pressed here, e.g. q = Delete on the franchise list), forbidden_confirm (Space is refused here unless the pilot is given a policy for this screen), quit_guard (the confirm label that quits a franchise; refused unless the loaded franchise starts with TUNE- or allow_quit is passed, because quitting writes <save>-AUTOSAVE), loads_franchise (confirming here loads the highlighted franchise), wait_or_back (a video: Backspace steps through it and the frames between are UNKNOWN), repeat (how many times the pilot may land on this same screen in a row while leaving it, e.g. three progress tabs), never_select (Space is never pressed here; no policy can lift it), no_route (never a goto target or a hop), todo (not seen yet or not fully mapped; words are guesses).",
+    "unknown_back: true on a screen whose own Back is catalogued as its exit to a known parent and measured safe, so a frozen UNKNOWN frame that follows it may take ONE Back (navigate.Pilot, plan 2.5). It is read off the LAST KNOWN screen, only inside goto/wait_known/wait_menu, so no other look can press. No screen carries it unless a back exit is already in its exits, and no hub, no FRANCHISE_LANDING (its Back opens EXIT MADDEN) and no in-game screen does.",
+    "unknowns[*].policy / max_s: what the pilot does when a known-unknown frame stays on screen. \"handback\" stops Unknown on sight (a launcher console, another window, the wrong main-menu panel: waiting cannot help). \"wait\" lets the frame have its own max_s seconds before the stop, instead of the 20-look budget, and never counts towards the frozen-unknown rule (a load, a sim overlay, a menu fragment: all of them clear by themselves, or they are stuck and the stop says so). Neither policy presses anything."
   ],
   "keys": {
     "select": "space",
@@ -25,6 +27,7 @@
   },
   "screens": {
     "ROSTER_LIST": {
+      "unknown_back": true,
       "note": "The team's full roster list — the page `HUB_ROSTER`'s own `ROSTER` row opens, and the only route to a HEALTHY player (`INJURY_LIST` is the injury report and can never list one: M-1892 FINDING A). **MEASURED LIVE 2026-11-17, `tier-t-verdict` step 0155 (the first look anyone took at this page; pinned as `tests/fixtures/pilot_playeredit/roster_list_0155`):** the Panthers' roster — the columns NAME, POS, AGE, OVR, DEV, MOR, SAVINGS, PENALTY, the selected player's own card preview on the right, and the footer `SELECT VIEW PLAYER CARD / SORT / BACK`. The anchors this entry was built on from the shared list widget hold exactly: `VIEW PLAYER CARD`, `PLAYER NAME` and `SORT` all read, and NONE of the injury table's own words (CONV, INJURY, LEN, IR, RET, CURRENT STATUS, DURATION) is on the frame. That is what keeps an injury frame out of here, and it is why this entry is listed BEFORE `INJURY_LIST`: a roster frame reads here, an injury frame falls through to its own entry unchanged (replayed over every saved look outside this wave's own live runs it claims none). Space acts on the selected row — `SELECT VIEW PLAYER CARD`, nothing else — so the confirm is the row the caller names, the same shape as `USER_TEAMS` and `INJURY_LIST`: `confirm_ok` is the wildcard but `confirm_needs_highlight` demands the border on that exact row and `confirm_needs` demands the footer word on the frame, so a frame that is not this list can never take a press. Nothing here edits, trades, releases or advances; Back returns to `HUB_ROSTER`.",
       "all": [
         "VIEW PLAYER CARD"
@@ -64,6 +67,7 @@
       }
     },
     "INJURY_LIST": {
+      "unknown_back": true,
       "note": "The injury report's player list (MEASURED LIVE 2026-11-17, builder-39, `data/pilot_runs/2026-11-17_playeredit_try/steps/0005_GAME_PREGAME_PIVOT.png`, reached from HUB_ROSTER's INJURY REPORT row): a table of the injured players (NAME, CONV, POS, OVR, INJURY, LEN, IR, RET) with the selected player's card preview on the right and a footer `SELECT VIEW PLAYER CARD / C SORT / BACK`. It is a player list — the plain `ROSTER` row of HUB_ROSTER opens the full one, which is now catalogued as `ROSTER_LIST` — so this is the read-only list that carries the card action for the injury report. **Two frames of the same widget, told apart by their own columns:** the injury table always draws CONV / INJURY / LEN / IR / RET / CURRENT STATUS / DURATION, and `ROSTER_LIST` (listed before this screen) refuses every one of those words, so an injury frame falls through to here unchanged while a roster frame stops there. **It read as GAME_PREGAME_PIVOT on the parent catalog**, which is why it is listed FIRST: it carries OVR and BACK, the pivot's two anchors, and the pilot would otherwise press SELECT on a roster list as if it were the pregame card. Space acts on the selected row (`SELECT VIEW PLAYER CARD`), so the confirm is the row the caller names — the same shape as USER_TEAMS — and `confirm_needs_highlight` still requires the border on that exact row. Nothing on the list changes state.",
       "all": [
         "VIEW PLAYER CARD"
@@ -747,6 +751,7 @@
       }
     },
     "ROSTER_DECISION_PROMPT": {
+      "unknown_back": true,
       "note": "Spike c4: Space on a Weekly Hub roster-decision card. Never selected (JR, 2026-10-30): the cards are optional content, not interrupts, and Project Mu makes every roster decision through the save writer, never in Madden. Not a target of any exit; if the pilot ever lands here it backs out. Space accepts the highlighted choice (one blind Space put R. Walker on IR in the spike), so it is refused.",
       "all": [],
       "any": [
@@ -801,6 +806,7 @@
       }
     },
     "WEEKLY_RECAP": {
+      "unknown_back": true,
       "note": "Recovery screen only: it never plays on its own (JR, 2026-10-30); it started in the spike (e2-h1) only because a Space landed on GAMEDAY's WEEKLY RECAP tile, which is why HUB_GAMEDAY confirms only ADVANCE WEEK and only with the highlight read on it. Backspace steps one segment; most frames have no text (UNKNOWN). Neither Space nor Esc skips it.",
       "all": [
         "WEEKLY RECAP"
@@ -853,6 +859,7 @@
       "exits": {}
     },
     "ADVANCE_MENU": {
+      "unknown_back": true,
       "note": "Spike b9, revisited for the all-user league 2026-11-10 (P2-01): Space on ADVANCE WEEK opens READY TO ADVANCE / FORCE ADVANCE, then JUMP AHEAD / SIM TO MIDSEASON. With all 32 teams user-controlled READY TO ADVANCE cannot run the week; one Down then Space on FORCE ADVANCE does (JR). The menu draws over GAMEDAY, so HUB_GAMEDAY and HUB_WEEKLY exclude READY TO ADVANCE.",
       "all": [
         "JUMP AHEAD"
@@ -888,6 +895,7 @@
       }
     },
     "CHOOSE_TEAM": {
+      "unknown_back": true,
       "note": "Spike P-a look1: the in-franchise create-new-character team choice (OFFLINE > NFL PRESEASON ROSTER > CHOOSE TEAM > CUSTOMIZE). E = Random Team. Nothing is ever chosen here, and no Space is ever allowed on it (`forbidden_confirm`, so no policy can pick a team): its own footer row is `RANDOM TEAM BACK`, so leaving needs no confirm. **Back's target was unseen until 2026-11-17** and the entry had `exits: {}`, so a `walk`/`highlight` that overshot off the bottom of `USER_TEAMS` and landed here was a dead end (tier-t-verdict, M-1928 defect 3). The measured exit is now catalogued from that run's own frames: `data/pilot_runs/2026-11-17_2235_tier_t_verdict/steps/0074_CHOOSE_TEAM.json` and `0075_CHOOSE_TEAM.json` (the screen, before and after a key inside the grid) and `0076_HUB_WEEKLY.json` right after it, so one Backspace leaves the create-character flow for the hub — the flow it was opened from, not the `USER_TEAMS` list the overshoot started on (an audit expected `USER_TEAMS`/`HUB_OPTIONS`; the saved frames say the hub, and `goto` re-plans on whatever the press actually lands on, so the edge is a way out, never a route into this screen — nothing exits to `CHOOSE_TEAM`, so a plan can never choose one).",
       "all": [
         "CHOOSE TEAM"
@@ -962,6 +970,7 @@
       }
     },
     "USER_TEAM_ACTIONS": {
+      "unknown_back": true,
       "note": "The ACTIONS menu Space opens on a row of OPTIONS > USER TEAMS (MEASURED 2026-11-17, builder-39, `_nav/0032.png`): heading ACTIONS, prompt `Select an action:`, and six rows — SWITCH TO THIS CHARACTER, TOGGLE AUTOPILOT, MAKE LEAGUE OWNER, CLEAR CAP PENALTIES, MAKE COMMISSIONER, RAISE MORALE TO 50 (tier-t-live-3 measured the same six, M-1868). **Exactly one is confirmable: SWITCH TO THIS CHARACTER**, which re-points the franchise's user and is in-memory until the franchise is saved. The other five are live league state changes (autopilot, league owner, cap penalties, commissioner, morale) and are refused by `confirm_ok`, so no job or policy can press them. Windows OCR splits AUTOPILOT on this frame (`TOGGLE AUTO PILOT`) and garbles MORALE (`RAISE MOULE TO 50`); both are `aliases`, so the rows are still read as the actions they are. The menu draws over the user list, so this entry is listed before USER_TEAMS, whose `LEGACY SCORE` anchor stays readable behind it. SWITCH TO THIS CHARACTER has no exit edge: it changes state, so a route ends there and the next look classifies whatever the game shows; Back returns to the list.",
       "all": [
         "SELECT AN ACTION"
@@ -1073,6 +1082,7 @@
       }
     },
     "PLAYER_CARD": {
+      "unknown_back": true,
       "note": "A player's card, opened from the roster list (MEASURED 2026-11-17, builder-39, `_nav/0023.png` with EDIT PLAYER selected and `0028.png` with the rail's own dim hover on RELEASE): the tabs OVERVIEW / PERSONA / PROGRESSION HISTORY / ABILITIES / TRAITS, the player's name, PLAYER PROFILE, PLAYER ARCHETYPES and CORE ATTRIBUTES, and a left rail GOALS, VIEW IN DEPTH CHART, STATS & CONTRACTS, REMOVE AS CAPTAIN, ADD TO TRADE BLOCK, TRADE AWAY, RELEASE, EDIT PLAYER. **The rail itself, measured end to end (builder-64, 2026-11-18, `tier-t-verdict` steps 0157-0167):** eight cards, and the selected one is a white rounded outline 95 px tall whose top is `131 + 91*k` for k = 0..7 — GOALS 131-225 through EDIT PLAYER 768-862. It is the only bright run of a card's height in the rail's column (x 20-145 at 1080p): an unselected card draws only its icon, a ~32-row run, which is what separates the two. The card opens with **GOALS selected**, so the route to EDIT PLAYER is **seven Down presses**, each verified by re-reading the outline (`Pilot.rail_walk`), and `confirm_on` reads it once more before Space. The outline is the *only* read for three of the eight cards: `VIEW IN DEPTH CHART`, `REMOVE AS CAPTAIN` and `ADD TO TRADE BLOCK` wrap their label onto two OCR lines, so `border_highlight` answers None on them (measured on 0161/0163/0164) even though the walk moved past them. **The `0158` stop** (`highlight on PLAYER_CARD is 'GOALS', not 'EDIT PLAYER'`, M-1954 §5) is that frame: 0157-0160 are four saved looks of the card sitting on GOALS, so a walk that counts its own presses proves nothing here — the row read off the outline is the proof, and it is what the walk now takes before any Space. Only EDIT PLAYER is confirmable: it opens the editor and changes nothing by itself. RELEASE, TRADE AWAY and ADD TO TRADE BLOCK are live roster changes and are refused by `confirm_ok`; a card that only *looks* highlighted gets no press (`0028` reads GOALS off the rail's own bright icon and confirms nothing). Windows OCR glues or splits several rail labels (VIP\" IN DEPTH / CHART, CONTRACTS, REMOVEAS CAPTAIN, TRADEAWAY) and those readings are `aliases` of the labels they name. Back leaves to whichever list opened the card — `INJURY_LIST` or `ROSTER_LIST` — so both edges are the same Backspace and `goto` re-plans on the page it actually lands on (builder-44, 2026-11-17).",
       "all": [
         "PLAYER PROFILE"
@@ -1166,6 +1176,7 @@
       }
     },
     "USER_TEAMS": {
+      "unknown_back": true,
       "note": "OPTIONS > USER TEAMS, the league's user list (MEASURED 2026-11-17, builder-39, `_nav/0031.png`): a full-screen table of the league's 32 users — USER NAME, AUTO, CHARACTER, COMMISSIONER, READY, POS, TEAM NAME, LEGACY SCORE, SALARY CAP PEN — with the selected row outlined, a coach portrait card above it, and a SELECT / C SORT / E NEW CHARACTER / BACK footer. Space on a row opens USER_TEAM_ACTIONS for that character and changes nothing itself, so the confirm is the row the caller names (the same shape as FRANCHISE_LIST's `TUNE-*` tile): `confirm_ok` is the wildcard `*`, and `confirm_on` still needs the border read on that exact row before any Space, so an unreadable or different selection never presses. The state changes live one screen deeper, where `confirm_ok` is a single label. `e` (NEW CHARACTER) and `q` are forbidden: E creates a character. The highlight is a thin outline around the whole wide row, which the border reader finds by pairing its two border runs (`0031` reads A. Reid). Reached from HUB_OPTIONS; Back returns there.",
       "all": [
         "LEGACY SCORE"
@@ -1836,6 +1847,7 @@
       }
     },
     "EA_MUSIC": {
+      "unknown_back": true,
       "note": "Seen 2026-11-13 (halftime-capture-2's cold boot, boot/steps/0001-0020): a COLD Madden boot can land in the EA TRAX music menu, which prints MUSIC / FILTERS / HELP / '93 SONGS' over the song list plus the MADDEN 27 logo. It read as TITLE_SCREEN, so launch/boot-game pressed Space (a song row) and looped 'still on TITLE_SCREEN after 4 tries'. The measured exit is Back: back closes the music menu, a frame with no readable UI follows, and one held Space takes the MMC ACCOUNT_ERROR, whose own OK opens the menu rail. Listed before TITLE_SCREEN, which matched it on the logo alone.",
       "all": [
         "MUSIC"
@@ -2152,6 +2164,7 @@
     "MAIN_MENU_OTHER_MODE": {
       "note": "The main menu on a panel that is not Franchise: Online H2H's `RANKED PLAY A FRIEND` page (`data/pilot_runs/2026-11-10_195622_quit/steps/0001_UNKNOWN.png`) and the mode rail whose `FRANCHISE` word OCR read as `RANCHISE` (`data/pilot_runs/2026-11-13_192710_launch/steps/0005_UNKNOWN.png`, 2 saved looks). Nothing is pressed and no route starts here: the only authorized mode is Franchise, and `jobs.wait_menu` stops on the landing page, not on these panels.",
       "reason": "the main menu on a non-Franchise panel (Online H2H's ranked/friend page, or a rail whose FRANCHISE word OCR dropped); nothing is pressed here",
+      "policy": "handback",
       "all": [
         "LEVEL"
       ],
@@ -2171,6 +2184,7 @@
     "LAUNCHER_CONSOLE": {
       "note": "The launcher's own console window, captured when Madden's window was not up yet: `C:\\Program Files\\EA Games\\…`, `Handling LCUs…`, `Launching game now…`, `This window will stay open until you close the game.` (`data/pilot_runs/2026-11-11_pilot-menu_capture/steps/0001_UNKNOWN.png`, 109 saved looks). It is not Madden at all, so a stop here is a launch/focus problem, not an unknown screen.",
       "reason": "the launcher's console window (Handling LCUs / Launching game now…), not Madden; the game had no window yet",
+      "policy": "handback",
       "any": [
         "LAUNCHING GAME NOW",
         "HANDLING LCUS",
@@ -2180,6 +2194,8 @@
     "PREPARING_GAME": {
       "note": "EA's own `PREPARING GAME / COMPLETED` art — the MADDEN 27 key art with the NFLPA/Frostbite `Warning: Read Before Playing` text and no control — drawn before the game's window comes up (`data/pilot_runs/2026-11-13_150621_launch/steps/0003_UNKNOWN.png`, 96 saved looks). Not a Madden screen and not pressable: the launch waits it out.",
       "reason": "EA's Preparing Game art (the Frostbite/NFLPA health warning with nothing to press); the launcher, not Madden, and it needs no key",
+      "policy": "wait",
+      "max_s": 120,
       "all": [
         "WARNING READ BEFORE"
       ],
@@ -2192,6 +2208,8 @@
     "NEWS_LOAD": {
       "note": "The loading screen that draws the MADDEN 27 logo over the franchise's News Center ticker (`BREAKING NEWS!` / `WEEK 3 AFC DEFENSIVE PLAYER OF THE WEEK …`), MEASURED 2026-11-17: `data/pilot_runs/2026-11-10_015728_sim-season/steps/0008_UNKNOWN.png`, 40 saved looks. A load, not a menu: the same ticker sits on every hub, so the hub words are excluded and only a frame that reads the ticker without them is this.",
       "reason": "the MADDEN 27 loading screen with the News Center ticker; it clears when the load finishes and takes no key",
+      "policy": "wait",
+      "max_s": 120,
       "all": [
         "NEWS CENTER"
       ],
@@ -2210,6 +2228,8 @@
     "SIM_ADVANCING": {
       "note": "The sim progress overlay, MEASURED 2026-11-17 over 138 saved looks: `Simulating 2026 Regular Season Week N` (or `… 2026 Offseason` / `… 2026 Mock Draft N` / `… 2027 Preseason Week N`) with `ADVANCING TO NEXT WEEK` under it, drawn over the hub while a week or stage simulates (`data/pilot_runs/2026-11-10_022212_sim-season/steps/0023_UNKNOWN.png` is the one frame left in the twelve `unrecognised screen for 21 looks` runs). It has no control at all, and it is gone when the sim ends — the pilot waits it out. A frame that still reads GAMEDAY, WEEKLY HUB or the tab row is a hub under the overlay and stays a hub.",
       "reason": "the sim progress overlay (Simulating … / ADVANCING TO NEXT WEEK); nothing is pressed, the frame clears when the sim ends",
+      "policy": "wait",
+      "max_s": 120,
       "any": [
         "SIMULATING",
         "ADVANCING"
@@ -2225,6 +2245,8 @@
     "PROBE_OVERLAY": {
       "note": "The `MU CHANNEL STARTUP PROBE` debug overlay the presentation mod draws over the live HUD (`CURRENTTHEME / WEEKTYPE / CALENDARYEAR / CALENDARMONTH / MATCH CHANNEL / CBS LAYOUT FLAG / INITIALTIMEOFFDAY`), MEASURED 2026-11-13: `data/pilot_runs/2026-11-13_halftime-capture-2/drive/steps/0001_UNKNOWN.png`, 34 saved looks that no catalog entry covered (MADDEN_PILOT.md §1 and the template test name it as a known cause of broken classification). A recognised in-game screen under the same overlay keeps its own name; this only names the frames the overlay left unrecognisable. Nothing is pressed: the overlay is the mod's, not the game's.",
       "reason": "the MU CHANNEL STARTUP PROBE overlay over the live HUD; the mod's debug text breaks OCR and no key is pressed",
+      "policy": "wait",
+      "max_s": 30,
       "any": [
         "MU CHANNEL STARTUP PROBE",
         "CURRENTTHEME",
@@ -2245,6 +2267,8 @@
     "PRACTICE_TYPE": {
       "note": "The week's practice chooser — `PRACTICE TYPE / PLEASE SELECT PRACTICE TYPE / NORMAL / OFFENSE ONLY / KICK OFF` — seen 2026-11-10 (`data/pilot_runs/2026-11-10_143053_quit/steps/0001_PRACTICE_TYPE.json`, 2 saved looks; the file name is what the catalog of the day called it, and the entry did not survive). It is a real menu, but the practice focus is a staff decision and no job walks it, so it is recorded rather than catalogued; if a route ever needs it, it gets its own entry with `never_select` like `ROSTER_DECISION_PROMPT`.",
       "reason": "the week's PRACTICE TYPE chooser; it is a staff decision and no job chooses from it",
+      "policy": "wait",
+      "max_s": 30,
       "all": [
         "PRACTICE TYPE"
       ],
@@ -2257,6 +2281,8 @@
     "OPENING_GRAPHICS": {
       "note": "The opening-graphics sequence after READY — the stadium card (`BANK OF AMERICA STADIUM / CHARLOTTE, NORTH CAROLINA`), the team intro and the coach/player cards (`DAVE CANALES / SEASON AS NFL HEAD COACH / LAST SEASON`) — MEASURED 2026-11-17: 11 saved looks `data/pilot_runs/2026-11-12_234514_boot-game/steps/0027_UNKNOWN.png` and `0039_UNKNOWN.png`. It is UNKNOWN **on purpose** (D29 Q2): `boot-game --to kickoff` stops on the very first opening-graphics frame and `watch-game` presses nothing during the intro, so naming it is a diagnosis, not a classification.",
       "reason": "the opening-graphics intro (stadium, team and coach cards) after READY; the pilot presses nothing here and boot-game --to kickoff stops on the first such frame",
+      "policy": "wait",
+      "max_s": 120,
       "any": [
         "BANK OF AMERICA STADIUM",
         "CHARLOTTE",
@@ -2280,6 +2306,7 @@
     "DESKTOP_WINDOW": {
       "note": "Another window's own text, captured while Madden was minimised or not the foreground window: JR's terminal (`CLAUDE / NEXT BOARD TASK / …`, `data/pilot_runs/2026-11-10_165906_quit/steps/0005_UNKNOWN.png`) or `SHOW DESKTOP` (5 saved looks). The driver only captures `Madden27.exe`'s window, so a frame like this means the window it read was rebuilt or another one was focused — a driver/focus problem, not a screen.",
       "reason": "another window's text (a terminal or SHOW DESKTOP); Madden was not the window the driver read",
+      "policy": "handback",
       "any": [
         "NEXT BOARD TASK",
         "SHOW DESKTOP"
@@ -2288,6 +2315,8 @@
     "MADDEN_LOAD_ART": {
       "note": "The MADDEN 27 / EA SPORTS load art with no prompt and no menu: the screen a franchise or mode load draws while it streams the next shot (`data/pilot_runs/2026-11-10_014233_sim-season/steps/0003_UNKNOWN.png` … `0023_UNKNOWN.png` — 21 `SPORTS`-only looks, 73 s, then the run stopped Unknown; 130 saved looks in the corpus). It is deliberately NOT a catalog entry: a live field frame also carries an `EASPORTS` watermark, and a load frame that reads like the title is exactly what `TITLE_SCREEN`'s `none` list and `confirm_needs` were written to keep a key off. When it stays on screen the load hung, and the stop now says so. **2026-11-17 (builder-61):** the same art is drawn for a second or two when the player card re-opens out of `DONE EDITING`, and on that frame Windows OCR split the roundel into two words — `FAS PORTS` with a lone `«o»` glyph (`data/pilot_runs/2026-11-17_2235_tier_t_verdict/steps/0179_UNKNOWN.png`, the one saved look between `0178_PLAYER_EDIT_EXIT` and `0180_PLAYER_CARD`). A standalone `PORTS` token is that reading and only that reading (every other saved look reads `SPORTS`/`EASPORTS`/`FAS` glued into one word), so it joins the entry's `any` list; replayed over the corpus it names exactly that one frame, which stays UNKNOWN and takes no key. It is a transient frame, not a card variant.",
       "reason": "the MADDEN/EA SPORTS load art with no prompt; it is a load, not a menu — if it stays on screen the load hung",
+      "policy": "wait",
+      "max_s": 120,
       "any": [
         "*SPORTS*",
         "*MADDEN*",
@@ -2346,9 +2375,26 @@
         "HUD STANDARD"
       ]
     },
+    "FRANCHISE_PATCHING_PROGRESS": {
+      "note": "The FRANCHISE PATCHING progress line over the MADDEN load art: `FAS PORTS` / `OMADDENb27` / `FRANCHISE PATCHING` / `Patching the offline Franchise save file, please wait..` (`data/pilot_runs/2026-11-20_083743_sim-season/steps/0013_UNKNOWN.json`; 10 saved looks in the corpus carry it, every one with exactly this shape). A clone made before game build 3487906 draws it while Madden patches the save on its first load, and the run that measured it sat on it for 35 looks (120 s) because no signature named it. **Deliberately not a `MADDEN_LOAD_ART` reading:** that entry's `none` list carries `FRANCHISE`, so the Franchise landing page can never be named a load, and this frame reads `FRANCHISE` twice. It is a load, not a screen: nothing is pressed on it. `FRANCHISE_PATCHING_SUCCESS` is the modal that follows on some clones, and that one is a catalogued screen with its own one Space (it is excluded here by `none: SUCCESS`).",
+      "reason": "the FRANCHISE PATCHING progress line over the MADDEN load art (an older clone patching its save on first load); it is a load, not a menu and it takes no key",
+      "all": [
+        "FRANCHISE PATCHING",
+        "PATCHING THE OFFLINE FRANCHISE"
+      ],
+      "none": [
+        "SUCCESS",
+        "GAMEDAY",
+        "CURRENT FRANCHISES"
+      ],
+      "policy": "wait",
+      "max_s": 120
+    },
     "EA_PROFILE_LOAD": {
       "note": "The SAME MADDEN 27 / EA SPORTS boot-and-load art as MADDEN_LOAD_ART, on the frames whose OCR reads none of the art at all and only the EA profile bar: `PROFILE UNAVAILABLE` alone (`data/pilot_runs/2026-11-12_210534_boot-game/steps/0026_UNKNOWN.png` and `2026-11-12_231400_boot-game/steps/0025_UNKNOWN.png`, both plain UNKNOWN until now) or with that bar's own hints (`SELECT HELP` / `PROFILEUNAVAILABLE`, `2026-11-16_135843_boot-game/steps/0015_UNKNOWN.png`). All three are the same picture: the blue MADDEN NFL 27 load bed with the profile bar under it and NO PRESS ANY BUTTON. It is a load, not a menu, and it stays unclassified as a screen for two measured reasons: every hub carries `PROFILE UNAVAILABLE` in its own footer, so a reading would also claim hubs; and TITLE_SCREEN's `confirm_needs` accepts `PROFILE UNAVAILABLE`, so cataloguing it as the title would let one Space be pressed on a load — exactly the audit-11 LV2 finding. A hub whose anchors all failed (`SELECT HOLD TO DELEGATE CREATESAVEPOINT BACK / PROFILE UNAVAILABLE`, `2026-11-10_122848_sim-season/steps/0017_UNKNOWN.json`) is excluded by the `none` list and keeps MENU_FRAGMENT. Replayed over all 8,332 saved looks in data/pilot_runs it changes exactly these three frames and no other frame.",
       "reason": "the MADDEN/EA SPORTS boot art with the EA profile bar (PROFILE UNAVAILABLE, nothing else readable); it is a load, not a menu — if it stays on screen the load hung",
+      "policy": "wait",
+      "max_s": 120,
       "any": [
         "PROFILE UNAVAILABLE"
       ],
@@ -2377,6 +2423,8 @@
     "MENU_FRAGMENT": {
       "note": "A menu frame whose chrome did not OCR — usually just its own footer word `BACK` (`data/pilot_runs/2026-11-10_175542_quit/steps/0005_UNKNOWN.png`, 45 saved looks), sometimes one label beside it (`SELECT / SCOUTING / CREATESAVEPOINT / BACK`). It is a panel transition, not a screen: the words that would name it were not read, so no route may start here and the pilot re-looks or hands back.",
       "reason": "a menu frame whose own labels did not OCR (its BACK footer only); there is nothing to act on and no route starts here",
+      "policy": "wait",
+      "max_s": 30,
       "all": [
         "BACK"
       ],
@@ -2395,6 +2443,8 @@
     "BLANK_FRAME": {
       "note": "A capture with no readable text at all, after `look`'s own two re-captures (127 saved looks). It is a fade, a black transition or a frame Windows OCR could not read; the honest reading is that nothing was on it. It is checked last, and it can never shadow a frame that carries words.",
       "reason": "a blank capture: no OCR words and no lines even after the re-captures (a fade, a transition, or a dead window)",
+      "policy": "wait",
+      "max_s": 30,
       "blank": true
     }
   }

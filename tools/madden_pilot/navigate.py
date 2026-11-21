@@ -16,6 +16,7 @@ Safety rules:
   unless the loaded franchise starts with TUNE- or allow_quit=True is passed.
 Stops (Stuck, Unknown, Forbidden) write run_dir/stop.json and send an ntfy notice first.
 """
+import contextlib
 import datetime
 import json
 import os
@@ -25,8 +26,8 @@ import time
 from collections import deque
 from pathlib import Path
 
-from tools.madden_pilot.screens import (UNKNOWN, Frame, border_highlight, classify, label_match, norm,
-                                        rail_band, unknown_signature)
+from tools.madden_pilot.screens import (UNKNOWN, Frame, border_highlight, classify, label_match,
+                                        nearest_screens, norm, rail_band, unknown_signature)
 from tools.madden_pilot import sim, win
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -52,6 +53,56 @@ GAME_STATE_SCREENS = ("GAME_PREGAME_PIVOT", "GAME_PREGAME_PRIMETIME",
 # OCR-less SELECT hint, so a tap there does nothing either (audit-h4 R2/R8, 2026-11-13).
 # GAME_PREGAME_PRIMETIME is the same card on a frame where OCR did not read its BACK footer
 # (M-1801, 2026-11-16), so it needs the same held press.
+
+# ------------------------------------------------ hash-first looks and unknown screens
+# PILOT_SPEED_AND_UNKNOWNS_PLAN §2.3-§2.5. A look whose picture is byte-identical (at the driver's
+# 160x90 digest) to the previous one does not need OCR or a PNG write: the previous frame's words
+# and classification are exactly what a fresh look would read, so they are reused and the step
+# names the frame it repeats (`repeat_of`). HASH_FIRST is the one switch: set it False (or
+# MU_PILOT_HASH_FIRST=0) and every look is a full saved OCR look again (plan R1, the spike's answer).
+HASH_FIRST = True
+HASH_FIRST_ENV = "MU_PILOT_HASH_FIRST"
+# How many looks in a row may reuse one frame before a full OCR look is forced anyway: an OCR read
+# is not free of risk (a re-read is what notices a misread) and a long frozen wait still ends.
+OCR_REUSE_MAX = 3
+# A frame the catalog does not recognise, whose picture *and* text have not changed for this long
+# and this many looks, is frozen: it will not become a screen by waiting (plan §2.5, R3). 15 s is
+# about five times the measured settle time per hop, and the fallback is a stop that presses nothing.
+UNKNOWN_FROZEN_S = 15.0
+UNKNOWN_FROZEN_MIN_LOOKS = 3
+
+
+def hash_first_enabled(env=None):
+    """Whether a look may reuse the previous picture: `HASH_FIRST`, off when `MU_PILOT_HASH_FIRST=0`.
+
+    Read per look, not once at import, so a session can turn it off for one run (`MU_PILOT_HASH_FIRST=0`)
+    without a code change, and a test can prove both directions."""
+    env = os.environ if env is None else env
+    raw = str(env.get(HASH_FIRST_ENV, "")).strip().lower()
+    return bool(HASH_FIRST) and raw not in ("0", "false", "no", "off")
+
+
+def transport_name():
+    """The transport the last driver call used (`win.transport_info`), or None.
+
+    Recorded on every step JSON (`plan §2.3`) and read by `idle` to decide whether a `wait_change` can
+    be served at all. A driver that cannot answer reports nothing; it never ends a look."""
+    try:
+        return (win.transport_info() or {}).get("transport")
+    except Exception:                         # noqa: BLE001 - a report never ends a run
+        return None
+
+
+def _add_timing(total, timing):
+    """Add a driver's `timing_ms` (`{capture, ocr, save}`) into `total`, ignoring missing parts."""
+    if not isinstance(timing, dict):
+        return total
+    for key in ("capture", "ocr", "save"):
+        try:
+            total[key] = round(float(total.get(key) or 0.0) + float(timing.get(key) or 0.0), 1)
+        except (TypeError, ValueError):
+            continue
+    return total
 
 
 def same_option(one, other):
@@ -428,6 +479,26 @@ class Pilot:
         self.screen = None
         self.last_known = initial_last_known
         self.last_png = None
+        self.last_digest = None            # the driver's 160x90 digest of the last picture read
+        self.last_png_step = None          # the step whose PNG `frame.png` points at (reuse chain)
+        self.reuse_run = 0                 # looks in a row that reused one picture (OCR_REUSE_MAX)
+        # The frozen-unknown rule (plan §2.5): the picture/text key being tracked, when it started and
+        # how many looks carried it; `_frozen_back_tried` is the one Back a frozen frame may take.
+        self._frozen_key = None
+        self._frozen_since = None
+        self._frozen_looks = 0
+        self._frozen_back_tried = False
+        # A known-unknown with `policy: wait` has its own clock, separate from `unknown_limit`.
+        self._policy_name = None
+        self._policy_since = None
+        # A caller that times a known-unknown frame itself (`jobs.wait_menu`'s `--load-stall`) can
+        # say so, so the catalogued `max_s` does not fire first and lose its evidence (plan S6).
+        self._defer_wait = 0
+        # `recover_back` is set by `look` when a frozen unknown may take one Back; only the loops that
+        # enter `recovering()` act on it, so an ordinary look can never press.
+        self.recover_back = False
+        self.recovery_ok = False
+        self._recovering = 0
         self.unknown_run = 0
         self.cursor = None                 # hint only: never authorizes a press (F7)
         self.process_identity = process_identity
@@ -492,7 +563,7 @@ class Pilot:
         except Exception:                     # noqa: BLE001 - a malformed list is no window list
             return None
 
-    def _covered(self, frame, cover):
+    def _covered(self, frame, cover, started_at=None, timing=None):
         """Record a frame that is another window's picture and hand back naming that window.
 
         The frame is saved (as `NNNN_COVERED.png`/`.json`, so the evidence survives) and then the
@@ -505,16 +576,20 @@ class Pilot:
         png = Path(frame.png)
         if png.exists():
             try:
-                if png.resolve().parent == steps.resolve():
-                    png.replace(dst)
-                else:
+                # A reused frame's PNG belongs to an earlier step: copy it, never move it (plan §2.3).
+                if getattr(frame, "reused", False) or png.resolve().parent != steps.resolve():
                     shutil.copyfile(png, dst)
+                else:
+                    png.replace(dst)
                 frame.png = str(dst)
             except OSError:
                 pass
         (steps / f"{self.step:04d}_COVERED.json").write_text(json.dumps(
             {"step": self.step, "screen": "COVERED", "png": frame.png, "lines": frame.lines,
              "words": frame.words, "hash": getattr(frame, "hash", None), "cover": cover,
+             "t": round(started_at if started_at is not None else time.time(), 3),
+             "timing_ms": dict(timing or {"capture": 0.0, "ocr": 0.0, "save": 0.0}),
+             "transport": transport_name(),
              "loaded_franchise": self.loaded_franchise}, indent=1))
         self.frame, self.screen, self.last_png = frame, UNKNOWN, frame.png
         who = cover.get("title") or "(untitled window)"
@@ -530,7 +605,7 @@ class Pilot:
                   Stuck, read_signature=False,
                   info_extra={"cover": {**cover, "next": next_text}})
 
-    def look(self):
+    def look(self, fresh=False):
         """Capture, OCR and classify one frame; saves the step. Returns (frame, screen).
         Stops on a forbidden screen, or after more than unknown_limit UNKNOWN looks in a row
         (unless the last known screen is a video that is being backed through).
@@ -541,66 +616,299 @@ class Pilot:
         that reads UNKNOWN (the measured false `MADDEN_LOAD_ART` hand-backs were a splash's promo
         art) and one whose picture changed (a window that has just appeared over the game) — and
         answers None without a second driver call on a steady run of recognised looks.
+
+        **Hash-first (plan §2.3).** The full look always asks for `--ocr --digest --hash`. When the
+        previous picture may be reused (`_reuse_ready`: it carried a digest, its screen is not a game
+        state, fewer than `OCR_REUSE_MAX` looks in a row have reused it, `fresh` was not asked for
+        and `hash_first_enabled()` is on), one cheap `--digest --no-save` look runs first. An equal
+        digest reuses the earlier frame's words and classification and points `frame.png` at the
+        earlier PNG — the picture is identical, so every read of it (the border, the cover probe,
+        the frozen rule) sees exactly what a fresh OCR would — and the step carries `repeat_of`. A
+        differing digest costs one cheap look and then one full one. A cheap look that fails at the
+        driver never stops the run: it falls through to the full look.
+
+        **Unknown screens (plan §2.5).** A known-unknown with `policy: handback` stops `Unknown` on
+        sight; one with `policy: wait` waits out its own `max_s` instead of the look budget; an
+        unrecognised frame with no signature is tracked by (digest, normalised lines) and is frozen
+        once that has not changed for `UNKNOWN_FROZEN_MIN_LOOKS` looks and `UNKNOWN_FROZEN_S`
+        seconds, which asks for one Back (`recover_back`, when the last known screen says
+        `unknown_back` and a recovery loop is running) or stops. A changing UNKNOWN frame keeps
+        today's `unknown_limit`/`patience` behaviour.
         """
         previous = self.screen if self.screen is not None else self.last_known
         self.step += 1
         steps = self.run_dir / "steps"
         out_png = steps / f"{self.step:04d}_look.png"
-        # `--hash` comes back in the same call (a resize, no extra driver run): the pilot compares
-        # frame hashes to know the picture changed, where OCR would cost a second per frame.
-        for attempt in range(OCR_RETRIES + 1):
-            out = self._call(["look", "--title", self.title, "--out", str(out_png), "--ocr", "--hash"])
-            # the driver echoes the path it wrote, possibly in Windows form; prefer the WSL path asked for
-            png_path = str(out_png) if out_png.exists() else (out.get("png") or str(out_png))
-            frame = Frame(png_path, out.get("words", []), out.get("lines"), out.get("size"))
-            frame.hash = out.get("hash")
-            # Windows OCR returns an empty word list at random. Classifying that frame reads a
-            # screen that plainly shows its labels as UNKNOWN — it stopped `watch-game --to
-            # halftime` twice on 2026-11-13 — so an empty read is re-captured, not believed.
-            if not sim.ocr_looks_empty(frame):
-                break
-            if attempt < OCR_RETRIES:
-                self.sleep(0.2)
-        screen = classify(frame, self.catalog)
+        started_at = time.time()
+        timing = {"capture": 0.0, "ocr": 0.0, "save": 0.0}
+        digest = None
+        repeat_of = None
+        frame = None
+        if self._reuse_ready(fresh):
+            cheap = self._cheap_look(out_png)
+            if cheap is not None:
+                digest = cheap.get("digest")
+                _add_timing(timing, cheap.get("timing_ms"))
+                if digest and digest == self.last_digest and self.frame is not None:
+                    # Identical picture: the earlier frame's OCR IS this frame's OCR (D4).
+                    frame = self.frame
+                    frame.reused = True
+                    repeat_of = self.last_png_step if self.last_png_step is not None else self.step - 1
+                    self.reuse_run += 1
+        if frame is None:
+            self.reuse_run = 0
+            frame, digest = self._capture(out_png, timing)
+        classify_started = time.monotonic()
+        screen = self.screen if repeat_of is not None else classify(frame, self.catalog)
+        timing["classify"] = round((time.monotonic() - classify_started) * 1000.0, 1)
         if screen == UNKNOWN or screen != previous:
             cover = self.covered()
             if cover:
-                self._covered(frame, cover)
+                self._covered(frame, cover, started_at=started_at, timing=timing)
                 return frame, UNKNOWN          # unreachable: `stop` always raises
-        png = Path(frame.png)
-        dst = steps / f"{self.step:04d}_{screen}.png"
-        if png.exists():
-            try:
-                if png.resolve().parent == steps.resolve():
-                    png.replace(dst)
-                else:
-                    shutil.copyfile(png, dst)
-                frame.png = str(dst)
-            except OSError:
-                pass
+        if repeat_of is None:
+            png = Path(frame.png)
+            dst = steps / f"{self.step:04d}_{screen}.png"
+            if png.exists():
+                try:
+                    if png.resolve().parent == steps.resolve():
+                        png.replace(dst)
+                    else:
+                        shutil.copyfile(png, dst)
+                    frame.png = str(dst)
+                except OSError:
+                    pass
         if screen in _CLEAR_LOADED_SCREENS:
             self.loaded_franchise = None
             if self.loaded_state_path is not None and not getattr(self, "dry_run", False):
                 clear_loaded_franchise(self.loaded_state_path)
-        (steps / f"{self.step:04d}_{screen}.json").write_text(json.dumps(
-            {"step": self.step, "screen": screen, "png": frame.png, "lines": frame.lines,
-             "words": frame.words, "hash": getattr(frame, "hash", None),
-             "loaded_franchise": self.loaded_franchise}, indent=1))
+        self._write_step(steps, frame, screen, started_at, timing, repeat_of)
         if screen != self.screen:
             opts = self.spec(screen).get("options") or []
             default = self.spec(screen).get("default")
             self.cursor = opts.index(default) if default in opts else (0 if opts else None)
         self.frame, self.screen, self.last_png = frame, screen, frame.png
+        self.last_digest = digest
+        if repeat_of is None:
+            self.last_png_step = self.step
         if screen == UNKNOWN:
-            self.unknown_run += 1
-            if not self.spec(self.last_known).get("wait_or_back") and self.unknown_run > self.unknown_limit:
-                self.stop(f"unrecognised screen for {self.unknown_run} looks", Unknown)
+            self._unknown_look(frame, digest, self.clock())
         else:
             self.unknown_run = 0
+            self._policy_name, self._policy_since = None, None
+            self._forget_frozen()
             self.last_known = screen
             if self.spec(screen).get("forbidden"):
                 self.stop(f"forbidden screen {screen}", Forbidden)
         return frame, screen
+
+    def _reuse_ready(self, fresh=False):
+        """Whether the previous picture may be reused instead of OCR'd again (plan §2.3).
+
+        Every condition is a safety one: a frame with no digest cannot be proved identical; a game
+        state's clocks and scorebug always get fresh OCR; and the in-a-row cap means a run of reused
+        frames ends itself, so a misread or a change too small for the 160x90 digest is re-read."""
+        if fresh or not hash_first_enabled():
+            return False
+        if self.frame is None or self.screen is None or not self.last_digest:
+            return False
+        if self.reuse_run >= OCR_REUSE_MAX:
+            return False
+        if self.screen in GAME_STATE_SCREENS:
+            return False
+        if self.screen == UNKNOWN and self.last_known in GAME_STATE_SCREENS:
+            return False
+        return True
+
+    def _cheap_look(self, out_png):
+        """One `--digest --no-save` look: no OCR and no PNG write (plan §2.3). None on any trouble.
+
+        A cheap look is an optimisation, never a frame: a driver that refuses the verb (an older
+        agent), a connection that drops, or a reply that is not a dict all fall through to the full
+        saved look, so nothing about hash-first can end a run."""
+        try:
+            out = self.driver.call(["look", "--title", self.title, "--out", str(out_png),
+                                    "--digest", "--no-save"])
+        except Exception:                     # noqa: BLE001 - an optimisation never ends a run
+            return None
+        if not isinstance(out, dict) or not out.get("ok", False):
+            return None
+        return out
+
+    def _capture(self, out_png, timing):
+        """One full, saved, OCR'd look; returns `(frame, digest)`. Re-captures an empty OCR read.
+
+        Windows OCR returns an empty word list at random. Classifying that frame reads a screen that
+        plainly shows its labels as UNKNOWN — it stopped `watch-game --to halftime` twice on
+        2026-11-13 — so an empty read is re-captured, not believed. `--hash` stays the last argument:
+        it is the cheap fingerprint that rides along in the same driver call."""
+        digest, frame = None, None
+        for attempt in range(OCR_RETRIES + 1):
+            out = self._call(["look", "--title", self.title, "--out", str(out_png),
+                              "--ocr", "--digest", "--hash"])
+            _add_timing(timing, out.get("timing_ms"))
+            digest = out.get("digest", digest)
+            # the driver echoes the path it wrote, possibly in Windows form; prefer the WSL path asked for
+            png_path = str(out_png) if out_png.exists() else (out.get("png") or str(out_png))
+            frame = Frame(png_path, out.get("words", []), out.get("lines"), out.get("size"))
+            frame.hash = out.get("hash")
+            if not sim.ocr_looks_empty(frame):
+                break
+            if attempt < OCR_RETRIES:
+                self.sleep(0.2)
+        return frame, digest
+
+    def _write_step(self, steps, frame, screen, started_at, timing, repeat_of):
+        """Write `steps/NNNN_<screen>.json`: the frame, its text, and how this look was served.
+
+        `t` is unix seconds, `timing_ms` the driver's split plus `classify`, `transport` the path the
+        driver call took (`daemon`, `bridge`, `spawn`), and `repeat_of` names the step whose PNG and
+        OCR a reused look repeated (plan §2.3, D4). A reused look writes no PNG of its own."""
+        doc = {"step": self.step, "screen": screen, "png": frame.png, "lines": frame.lines,
+               "words": frame.words, "hash": getattr(frame, "hash", None),
+               "loaded_franchise": self.loaded_franchise,
+               "t": round(started_at, 3), "timing_ms": timing, "transport": transport_name()}
+        if repeat_of is not None:
+            doc["repeat_of"] = repeat_of
+        (steps / f"{self.step:04d}_{screen}.json").write_text(json.dumps(doc, indent=1))
+
+    # ------------------------------------------------------- unknown screens (plan §2.5)
+    def _unknown_look(self, frame, digest, now):
+        """The UNKNOWN half of `look`: known-unknown policies, then the frozen rule.
+
+        A known-unknown with `policy: handback` stops at once. One with `policy: wait` has its own
+        clock (`max_s`) and never counts towards the frozen rule or the look budget, so a load the
+        catalog knows is a load gets its measured time instead of 20 looks. Any other UNKNOWN is
+        tracked by (digest, normalised lines): unchanged for `UNKNOWN_FROZEN_MIN_LOOKS` looks and
+        `UNKNOWN_FROZEN_S` seconds is frozen. A frozen frame takes one Back — only when the last
+        known screen opts in (`unknown_back`) and the caller is a recovery loop (`recovering()`) —
+        and otherwise stops, carrying `frozen` and the nearest catalog screens for diagnosis.
+        Nothing any of this reads can authorize another key: `nearest_screens` only rides on a stop.
+        """
+        name, entry = unknown_signature(frame, self.catalog)
+        policy = (entry or {}).get("policy")
+        if policy == "handback":
+            self.stop(f"a known-unknown frame ({name}) hands back on sight: nothing can be pressed "
+                      f"on it, and waiting would only spend the run's budget",
+                      Unknown, info_extra={"unknown_policy": "handback"})
+        if policy == "wait":
+            if name != self._policy_name or self._policy_since is None:
+                self._policy_name, self._policy_since = name, now
+            self._forget_frozen()
+            self.unknown_run = 0
+            max_s = entry.get("max_s")
+            if max_s is not None and not self._defer_wait and now - self._policy_since >= float(max_s):
+                waited = now - self._policy_since
+                self.stop(f"{name} did not clear after {waited:.0f}s (its catalogued wait is "
+                          f"{float(max_s):.0f}s): the frame is still not a screen, so nothing was "
+                          f"pressed", Unknown,
+                          info_extra={"unknown_policy": "wait", "unknown_waited_s": round(waited, 1)})
+            return
+        self._policy_name, self._policy_since = None, None
+        if entry is not None:
+            # A known-unknown without a policy keeps today's budget and never freezes.
+            self._forget_frozen()
+            self.unknown_run += 1
+            self._unknown_budget()
+            return
+        self._frozen_track(frame, digest, now)
+        if self._frozen_ready(now):
+            self._frozen_action(frame, now)
+            return                             # `_frozen_action` either asked for a Back or stopped
+        self.unknown_run += 1
+        self._unknown_budget()
+
+    def _unknown_budget(self):
+        """Today's look budget: an Unknown stop after `unknown_limit`, unless a video is backed out."""
+        if not self.spec(self.last_known).get("wait_or_back") and self.unknown_run > self.unknown_limit:
+            self.stop(f"unrecognised screen for {self.unknown_run} looks", Unknown)
+
+    def _frozen_track(self, frame, digest, now):
+        """Track one UNKNOWN frame's picture and text; a change starts the clock again.
+
+        A frame with no digest cannot be proved pixel-identical, so it is never tracked: the frozen
+        rule only fires on evidence, and without one the frame keeps today's budget."""
+        key = (digest, tuple(getattr(frame, "_norm_lines", ()) or ())) if digest else None
+        if key is None:
+            self._forget_frozen()
+            return
+        if key == self._frozen_key:
+            self._frozen_looks += 1
+            return
+        self._frozen_key, self._frozen_since, self._frozen_looks = key, now, 1
+        self._frozen_back_tried = False
+
+    def _frozen_ready(self, now):
+        """True when the tracked UNKNOWN frame has been unchanged long enough to call it frozen."""
+        return (self._frozen_key is not None and self._frozen_since is not None
+                and self._frozen_looks >= UNKNOWN_FROZEN_MIN_LOOKS
+                and now - self._frozen_since >= UNKNOWN_FROZEN_S)
+
+    def _frozen_action(self, frame, now):
+        """One Back for a frozen frame when the catalog allows it, else the frozen stop."""
+        elapsed = now - self._frozen_since
+        if (self.spec(self.last_known).get("unknown_back") and self.recovery_ok
+                and not self._frozen_back_tried):
+            # `unknown_back` says the last known screen's own Back is catalogued and lands on a known
+            # parent; `recovery_ok` says the caller can act on the request. One Back, by the caller.
+            self._frozen_back_tried = True
+            self.recover_back = True
+            return
+        self.stop(f"frozen unrecognised screen for {elapsed:.0f}s (no change in picture or text)",
+                  Unknown, info_extra={"frozen": True,
+                                       "nearest": nearest_screens(frame, self.catalog)[:3]})
+
+    def _forget_frozen(self):
+        """Drop the frozen-frame tracking: a different picture, or a recognised screen."""
+        self._frozen_key, self._frozen_since, self._frozen_looks = None, None, 0
+        self._frozen_back_tried = False
+
+    @contextlib.contextmanager
+    def recovering(self):
+        """Allow a frozen UNKNOWN to ask for one Back (plan §2.5).
+
+        Only the three loops that can act on it enter this — `goto`, `jobs.wait_known` and
+        `jobs.wait_menu` — so every other look (a `confirm_on`'s, a highlight's, a discard's) can
+        never set `recover_back`, and nothing outside those loops presses on a frozen frame."""
+        self._recovering += 1
+        self.recovery_ok = True
+        try:
+            yield
+        finally:
+            self._recovering -= 1
+            self.recovery_ok = self._recovering > 0
+
+    def take_back(self, wait=1.0):
+        """Act on a frozen UNKNOWN's one-Back request. True when a Back was pressed.
+
+        The press goes through `press`, so `forbidden_keys` and the screen's own hold still apply;
+        only the loops inside `recovering()` call this."""
+        if not self.recover_back:
+            return False
+        self.recover_back = False
+        self.press("back", wait=wait)
+        return True
+
+    # -------------------------------------------------- change-driven waits (plan §2.4)
+    def idle(self, poll=1.0):
+        """Wait up to `poll` seconds, ending as soon as the picture changes (plan §2.4).
+
+        With a digest and a daemon or bridge transport the driver's `wait_change` blocks on the
+        picture, so a wait costs one capture instead of a full look; anything else sleeps. It never
+        raises: a driver error falls back to `sleep(poll)`. `last_digest` is deliberately **not**
+        updated with the changed digest — the next look must see the change and take the full saved
+        path, never reuse OCR that belongs to the picture before the change."""
+        poll = max(0.0, float(poll))
+        digest = self.last_digest
+        if digest and transport_name() in ("daemon", "bridge"):
+            try:
+                out = self.driver.call(["wait_change", "--title", self.title, "--digest", digest,
+                                        "--timeout", str(poll)])
+            except Exception:                 # noqa: BLE001 - an idle never ends a run
+                out = None
+            if isinstance(out, dict) and out.get("ok", False):
+                return
+        self.sleep(poll)
 
     def hold_for(self, screen=None):
         """The press length this screen needs: 0.4 s in game, the 0.08 s tap elsewhere.
@@ -673,7 +981,7 @@ class Pilot:
                 return frame, screen
             if self.clock() >= end:
                 self.stop(f"waited {timeout}s for {screens}, still on {screen}", Stuck)
-            self.sleep(poll)
+            self.idle(poll)
 
     # -------------------------------------------------------------- highlight
     @staticmethod
@@ -1205,6 +1513,10 @@ class Pilot:
         `max_hops` bounds the walk to that many re-planned hops (`None` = only `timeout` bounds
         it), which is how the step engine's `goto --max-steps` runs this same walk instead of a
         second copy of it (audit M-1281 L2).
+
+        The walk runs inside `recovering()`, so a frozen UNKNOWN whose last known screen carries
+        `unknown_back` is answered with **one** Back (plan §2.5) — taken here, after the look
+        returns, through the ordinary `press`, and only once per frozen frame.
         """
         self.allow_quit = allow_quit
         try:
@@ -1212,55 +1524,60 @@ class Pilot:
             if refused:
                 self.stop(refused, Forbidden, safety=True)
             end = self.clock() + timeout
-            frame, screen = self.look()
-            same, backs, prev, unknown_run, hops = 0, 0, None, 0, 0
-            while screen != target:
-                if self.clock() >= end:
-                    self.stop(f"goto {target} timed out on {screen}", Stuck)
-                if screen == UNKNOWN:
-                    video = self.spec(self.last_known)
-                    if video.get("wait_or_back"):
-                        # A video's frames are UNKNOWN every look; a screen whose OCR merely
-                        # jittered is UNKNOWN for a frame or two. Back out only after four in a
-                        # row, or a jittering hub spins into the quit dialog (P2, 2026-11-10).
-                        unknown_run += 1
-                        if unknown_run >= 4:
-                            backs += 1
-                            if backs > video.get("max_backs", 15):
-                                self.stop(f"{self.last_known} didn't end after {backs - 1} backs", Stuck)
-                            self.press("back", wait=poll)
-                            unknown_run = 0
-                    else:
-                        self.sleep(poll)
-                    frame, screen = self.look()
-                    continue
-                unknown_run = 0
-                same = same + 1 if screen == prev else 0
-                prev = screen
-                if same > self.spec(screen).get("repeat", 0) + self.stuck_limit:
-                    self.stop(f"still on {screen} after {same} tries toward {target}", Stuck)
-                path = self.plan(screen, target)
-                if path is None:
-                    self.stop(f"no route from {screen} to {target}", Stuck)
-                for s, _, steps in path:
-                    for st in steps:
-                        if st[0] == "confirm":
-                            refused = self._quit_refused(s, st[1])
-                            if refused:
-                                self.stop(refused, Forbidden)
-                _, nxt, steps = path[0]
-                if self.spec(screen).get("wait_or_back"):
-                    backs += 1
-                self._run_steps(screen, steps)
-                hops += 1
-                if max_hops is not None and hops >= int(max_hops):
+            with self.recovering():
+                frame, screen = self.look()
+                same, backs, prev, unknown_run, hops = 0, 0, None, 0, 0
+                while screen != target:
+                    if self.recover_back:
+                        self.take_back(wait=poll)
+                        frame, screen = self.look()
+                        continue
+                    if self.clock() >= end:
+                        self.stop(f"goto {target} timed out on {screen}", Stuck)
+                    if screen == UNKNOWN:
+                        video = self.spec(self.last_known)
+                        if video.get("wait_or_back"):
+                            # A video's frames are UNKNOWN every look; a screen whose OCR merely
+                            # jittered is UNKNOWN for a frame or two. Back out only after four in a
+                            # row, or a jittering hub spins into the quit dialog (P2, 2026-11-10).
+                            unknown_run += 1
+                            if unknown_run >= 4:
+                                backs += 1
+                                if backs > video.get("max_backs", 15):
+                                    self.stop(f"{self.last_known} didn't end after {backs - 1} backs", Stuck)
+                                self.press("back", wait=poll)
+                                unknown_run = 0
+                        else:
+                            self.idle(poll)
+                        frame, screen = self.look()
+                        continue
+                    unknown_run = 0
+                    same = same + 1 if screen == prev else 0
+                    prev = screen
+                    if same > self.spec(screen).get("repeat", 0) + self.stuck_limit:
+                        self.stop(f"still on {screen} after {same} tries toward {target}", Stuck)
+                    path = self.plan(screen, target)
+                    if path is None:
+                        self.stop(f"no route from {screen} to {target}", Stuck)
+                    for s, _, steps in path:
+                        for st in steps:
+                            if st[0] == "confirm":
+                                refused = self._quit_refused(s, st[1])
+                                if refused:
+                                    self.stop(refused, Forbidden)
+                    _, nxt, steps = path[0]
+                    if self.spec(screen).get("wait_or_back"):
+                        backs += 1
+                    self._run_steps(screen, steps)
+                    hops += 1
+                    if max_hops is not None and hops >= int(max_hops):
+                        frame, screen = self._settle(screen, hop_timeout, poll)
+                        if screen != target:
+                            self.stop(f"goto {target} took {hops} of {max_hops} allowed hops and is "
+                                      f"on {screen}", Stuck)
+                        break
                     frame, screen = self._settle(screen, hop_timeout, poll)
-                    if screen != target:
-                        self.stop(f"goto {target} took {hops} of {max_hops} allowed hops and is "
-                                  f"on {screen}", Stuck)
-                    break
-                frame, screen = self._settle(screen, hop_timeout, poll)
-            return frame
+                return frame
         finally:
             self.allow_quit = False
 
@@ -1271,13 +1588,29 @@ class Pilot:
         while True:
             frame, screen = self.look()
             looks += 1
+            if self.recover_back:
+                return frame, screen           # the caller takes the one Back a frozen frame asked for
             if screen == left and self.spec(left).get("repeat") and looks >= 2:
                 return frame, screen           # a multi-page screen: the next page looks the same
             if screen != left and (screen != UNKNOWN or self.spec(self.last_known).get("wait_or_back")):
                 return frame, screen
             if self.clock() >= end:
                 return frame, screen
-            self.sleep(poll)
+            self.idle(poll)
+
+    @contextlib.contextmanager
+    def defer_unknown_wait(self):
+        """Let a caller's own timer end a known-unknown frame instead of its `max_s` (plan S6).
+
+        `jobs.wait_menu` samples the pre-menu frame and stops it at `--load-stall` seconds with the
+        frame's own evidence (`load_stall` on the stop, and `boot-game`'s hand-back `next`). That rule
+        is deliberately unchanged (plan S6), so while it is watching, a catalogued `wait` entry's own
+        clock does not fire: both stops press nothing, so this only decides which one says why."""
+        self._defer_wait += 1
+        try:
+            yield
+        finally:
+            self._defer_wait -= 1
 
     # ------------------------------------------------------------------- stop
     def stop(self, reason, kind=Stuck, safety=False, read_signature=True, info_extra=None):
@@ -1292,8 +1625,9 @@ class Pilot:
         signature, if it has one (`screens.unknown_signature`): the reason gains
         `[MADDEN_LOAD_ART: the MADDEN/EA SPORTS load art with no prompt; …]`, and stop.json also
         carries `unknown_signature` and `unknown_reason` as fields. Every artefact that copies
-        the reason (`handback.json`'s, `result.json`'s) therefore names it too. Nothing else
-        changes — the look budget is the same, and a signature never authorizes a key (it is not
+        the reason (`handback.json`'s, `result.json`'s) therefore names it too. What ends the wait is
+        the entry's own `policy` (MADDEN_PILOT.md §3.1: `handback` stops at once, `wait` gets its
+        `max_s` seconds), and a signature never authorizes a key (it is not
         a screen). The 2026-11-17 corpus replay is why: the twelve `unrecognised screen for 21
         looks` runs spent their budget on loads and overlays, and every one of them handed back a
         bare UNKNOWN that told the next session nothing.

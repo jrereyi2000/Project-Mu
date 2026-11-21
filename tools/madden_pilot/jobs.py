@@ -1671,22 +1671,68 @@ def manager_progress(pack=None, directory=None, moddata=None):
     return (sum(s[0] for s in sources), max(s[1] for s in sources))
 
 
+def _idle(pilot, poll):
+    """Wait `poll` seconds: the pilot's change-driven `idle`, else a plain `sleep` (plan §2.4).
+
+    A job test's stand-in pilot need not carry the whole `Pilot` interface; the fallback is exactly
+    the fixed sleep these waits used before."""
+    idle = getattr(pilot, "idle", None)
+    if callable(idle):
+        idle(poll)
+    else:
+        pilot.sleep(poll)
+
+
+@contextlib.contextmanager
+def _recovering(pilot):
+    """`pilot.recovering()` when the pilot has one: the frozen-unknown one-Back window (plan §2.5)."""
+    recovering = getattr(pilot, "recovering", None)
+    if not callable(recovering):
+        yield
+        return
+    with recovering():
+        yield
+
+
+def _take_back(pilot, poll):
+    """Press the one Back a frozen UNKNOWN asked for, when this pilot can ask for one."""
+    take = getattr(pilot, "take_back", None)
+    return bool(callable(take) and take(wait=poll))
+
+
+@contextlib.contextmanager
+def _defer_unknown_wait(pilot, enabled=True):
+    """`pilot.defer_unknown_wait()` when the pilot has one and this wait times the frame itself."""
+    defer = getattr(pilot, "defer_unknown_wait", None)
+    if not (enabled and callable(defer)):
+        yield
+        return
+    with defer():
+        yield
+
+
 def wait_known(pilot, screens, timeout, poll=2.0, what=None):
     """Look until one of `screens` shows. UNKNOWN frames (loading, intros, sim progress) are
     waited out; at `timeout` the stop is Unknown when the screen is still unrecognised, else
-    Stuck. Forbidden screens stop on sight (Pilot.look)."""
+    Stuck. Forbidden screens stop on sight (Pilot.look).
+
+    The wait idles on the picture (`pilot.idle`, plan §2.4) rather than sleeping a fixed `poll`, and
+    runs inside `pilot.recovering()` so a frozen UNKNOWN whose last known screen says
+    `unknown_back` gets its one Back — through `pilot.take_back`, i.e. the ordinary `press`."""
     end = pilot.clock() + timeout
     what = what or str(list(screens))
-    with patience(pilot, timeout + 10 * poll, poll):
+    with patience(pilot, timeout + 10 * poll, poll), _recovering(pilot):
         while True:
             frame, screen = pilot.look()
+            if _take_back(pilot, poll):
+                continue
             if screen in screens:
                 return frame, screen
             if pilot.clock() >= end:
                 if screen in IN_PLAY_SCREENS:
                     pilot.stop(f"screen still unrecognised after {timeout}s waiting for {what}", Unknown)
                 pilot.stop(f"waited {timeout}s for {what}, still on {screen}", Stuck)
-            pilot.sleep(poll)
+            _idle(pilot, poll)
 
 
 def wait_menu(pilot, timeout, poll=2.0, stall=LOAD_STALL):
@@ -1720,9 +1766,12 @@ def wait_menu(pilot, timeout, poll=2.0, stall=LOAD_STALL):
     blind = 0
     was_music = False
     last_sample, stalled_since = None, None
-    with patience(pilot, timeout + 10 * poll, poll):
+    with patience(pilot, timeout + 10 * poll, poll), _recovering(pilot), \
+            _defer_unknown_wait(pilot, stall):
         while True:
             frame, screen = pilot.look()
+            if _take_back(pilot, poll):
+                continue
             if screen in MENU_SCREENS:
                 return frame, screen
             now = pilot.clock()
@@ -1755,7 +1804,7 @@ def wait_menu(pilot, timeout, poll=2.0, stall=LOAD_STALL):
                 pilot.press("select", _confirm=True, wait=2.0)
                 blind += 1
                 continue
-            pilot.sleep(poll)
+            pilot.idle(poll)
 
 
 def _frame_sample(pilot):

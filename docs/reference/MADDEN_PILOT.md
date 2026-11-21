@@ -6,12 +6,12 @@ The pilot drives Madden 27 on JR's PC so Madden can run experiments while JR is 
 
 | Layer | File | Runs in | Does |
 |---|---|---|---|
-| Driver | `tools/madden_pilot/win_agent.py` | Windows Python (`C:\Madden27Modding\MuPilot\venv`, `MU_WIN_PYTHON`) | `windows`, `focus`, `look --ocr [--hash]` (captures Madden's client area with mss, reads it with Windows OCR, and with `--hash` also returns a 64-bit average hash of the frame — the cheap "has the picture changed?" test a steering loop polls instead of OCR-ing every frame), `key` (hardware scan codes through SendInput; **one key command has one 40 s deadline**, every retry and every `--times` press included, so no command can outlast `win.call`'s 60 s wrapper timeout, and `--no-window-retry` sends once — the pilot passes it for Space), `record` (a frame burst, below), `run`, `kill`, `processes --names A,B` (read-only: is each image running, with its PIDs and the oldest one's age — the splash clear's read), `kill` (`kill --graceful` = `taskkill` without `/F`, so the game and its anti-cheat shut down in order for the next launch; the default is still the hard `/F` terminate; `Madden27.exe`, `MMCModManager.exe`, the EA splash helpers `EALaunchHelper.exe` and `EALauncher.exe`, and — since the splash dismissal of 2026-11-19 — `EADesktop.exe`; the anti-cheat launcher, `EABackgroundService.exe` and `EACefSubProcess.exe` are still refused; a `taskkill` on a PID that had already exited is reported on `stale`, not raised, and the PIDs that died ride back on `killed`). **Inside a test the driver refuses before anything runs** — never `kill` or `run`, and no command at all without `MU_ALLOW_WIN_IN_TESTS=1` (`tests/conftest.py` refuses any `win.call` from a test as well) — because a unit test really killed the live game on 2026-11-13 (audit-11 M-1440/M-1442 F1). One JSON line per command. A window that is missing for an instant is waited for, not failed on: `wait_for_window` re-enumerates for 1.5 s, re-shows a Madden window hidden with `SW_HIDE` first, and `key` retries an **unsent** press up to 3 attempts before handing back the same `no window matches` error — all three inside the command's own 40 s (`KEY_DEADLINE_S`), and a successful retry reports `window_retries` (P4-06, 2026-11-13; the bound corrected 2026-11-13 by audit-11 F2 after one `key` was measured to run about 78 s, and re-armed once per `--times` press until audit-16 LOW-2 moved it outside that loop, where `--times 2` measured 66.7 s). `find_window` takes only `Madden27.exe`'s window (or a window whose exe cannot be read, for the fake drivers) and prefers a non-minimised one, so the elevated Mod Manager window, whose title also carries the game's name, is never acted on even when another matching window's exe is unreadable (audit-h5 F3). `navigate.Pilot` reads `window_retries`: a cursor press that was retried clears the pilot's screen and cursor and looks again before the next action, because a re-created window means a load or a mode switch. The retry is on `wait_for_window`, so it is not limited to `key`: a `look`, `focus` or `record` while Madden is not running pays the same 1.5 s wait once, and `raise_window` sweeps the hidden windows once per `wait_for_window` call (so up to once per attempt, not once per command). **The WSL interop flake is retried for reads only** (`WSL_VSOCK_INTEROP.md` §5.3/§6, `builder-34` 2026-11-17): when a call prints no JSON with `UtilAcceptVsock`/`accept4 failed 110`, `win.call` sends it again — a retryable verb (`windows`, `focus`, `look`, `kill` by name) gets up to 3 tries with a 4 s backoff, all inside the call's own timeout; `key` is **never** retried (the press may already have happened), nor are `run` and `record`. A bare no-JSON failure is not retried. |
+| Driver | `tools/madden_pilot/win_agent.py` | Windows Python (`C:\Madden27Modding\MuPilot\venv`, `MU_WIN_PYTHON`) | `windows`, `focus`, `look --ocr [--hash]` (captures Madden's client area with mss, reads it with Windows OCR, and with `--hash` also returns a 64-bit average hash of the frame — the cheap "has the picture changed?" test a steering loop polls instead of OCR-ing every frame), `look --digest [--no-save]` (a 160×90 greyscale sha1 fingerprint — the *exact* "same picture?" test hash-first looks need, where the 8×8 aHash is too coarse to see a changed digit; `--no-save` keeps the PNG in memory so the look costs no write across the WSL share, and every look returns `timing_ms` split into `capture`, `ocr` and `save`), `wait_change --title T --digest D --timeout S` (blocks until the picture differs from D, clamped to 10 s: the change-driven wait `Pilot.idle` uses), `key` (hardware scan codes through SendInput; **one key command has one 40 s deadline**, every retry and every `--times` press included, so no command can outlast `win.call`'s 60 s wrapper timeout, and `--no-window-retry` sends once — the pilot passes it for Space), `record` (a frame burst, below), `run`, `kill`, `processes --names A,B` (read-only: is each image running, with its PIDs and the oldest one's age — the splash clear's read), `kill` (`kill --graceful` = `taskkill` without `/F`, so the game and its anti-cheat shut down in order for the next launch; the default is still the hard `/F` terminate; `Madden27.exe`, `MMCModManager.exe`, the EA splash helpers `EALaunchHelper.exe` and `EALauncher.exe`, and — since the splash dismissal of 2026-11-19 — `EADesktop.exe`; the anti-cheat launcher, `EABackgroundService.exe` and `EACefSubProcess.exe` are still refused; a `taskkill` on a PID that had already exited is reported on `stale`, not raised, and the PIDs that died ride back on `killed`). **Inside a test the driver refuses before anything runs** — never `kill` or `run`, and no command at all without `MU_ALLOW_WIN_IN_TESTS=1` (`tests/conftest.py` refuses any `win.call` from a test as well) — because a unit test really killed the live game on 2026-11-13 (audit-11 M-1440/M-1442 F1). One JSON line per command. A window that is missing for an instant is waited for, not failed on: `wait_for_window` re-enumerates for 1.5 s, re-shows a Madden window hidden with `SW_HIDE` first, and `key` retries an **unsent** press up to 3 attempts before handing back the same `no window matches` error — all three inside the command's own 40 s (`KEY_DEADLINE_S`), and a successful retry reports `window_retries` (P4-06, 2026-11-13; the bound corrected 2026-11-13 by audit-11 F2 after one `key` was measured to run about 78 s, and re-armed once per `--times` press until audit-16 LOW-2 moved it outside that loop, where `--times 2` measured 66.7 s). `find_window` takes only `Madden27.exe`'s window (or a window whose exe cannot be read, for the fake drivers) and prefers a non-minimised one, so the elevated Mod Manager window, whose title also carries the game's name, is never acted on even when another matching window's exe is unreadable (audit-h5 F3). `navigate.Pilot` reads `window_retries`: a cursor press that was retried clears the pilot's screen and cursor and looks again before the next action, because a re-created window means a load or a mode switch. The retry is on `wait_for_window`, so it is not limited to `key`: a `look`, `focus` or `record` while Madden is not running pays the same 1.5 s wait once, and `raise_window` sweeps the hidden windows once per `wait_for_window` call (so up to once per attempt, not once per command). **The WSL interop flake is retried for reads only** (`WSL_VSOCK_INTEROP.md` §5.3/§6, `builder-34` 2026-11-17): when a call prints no JSON with `UtilAcceptVsock`/`accept4 failed 110`, `win.call` sends it again — a retryable verb (`windows`, `focus`, `look`, `kill` by name) gets up to 3 tries with a 4 s backoff, all inside the call's own timeout; `key` is **never** retried (the press may already have happened), nor are `run` and `record`. A bare no-JSON failure is not retried. |
 | Record | `tools/madden_pilot/win_agent.py record` | Windows Python (`C:\Madden27Modding\MuPilot\venv`, `MU_WIN_PYTHON`) | A burst of client-area JPEGs with mss into `--dir` (`frame_0000.jpg`…): `--seconds` **1–600**, `--fps` 1–10 (`MAX_RECORD_FPS`), `--width` downscale, and `look --hash` for a frame fingerprint. It returns `frames`, `fps_actual` and `size`, and checks the abort gesture on every frame, so a corner hit stops the burst and keeps the frames written so far. `win.call` sizes its timeout from the burst's own `--seconds`, and **`tools/madden_pilot/capture.py`** (`capture(dir, seconds, fps=5, width=960)`) is the reusable form: back-to-back 30 s bursts under one directory up to the 600 s cap, every frame kept in order and a failed burst returned with the frames it already wrote (~28 MB a minute at 5 fps/960 px). The cap was 30 s until 2026-11-13, when a halftime show — over three minutes — was cut off mid-report; `watch-game --record-seconds N` now records its own hold through `capture.capture`, started before the hold (i.e. before the last snap) and stopped when it ends. Used through `spike-record` and `watch-game --record-seconds`. |
-| Wrapper | `tools/madden_pilot/win.py` | WSL | `call(cmd)` runs the driver and converts paths with `wslpath -w`. |
+| Wrapper | `tools/madden_pilot/win.py` | WSL | `call(cmd)` runs the driver and converts paths with `wslpath -w`. A long-lived loopback agent per seat serves the commands in one process (protocol and setup: [`WSL_VSOCK_INTEROP.md`](WSL_VSOCK_INTEROP.md) §5.4), so `call` tries Seat 2's bridge, then Seat 1's agent, then one process per command; `transport_info()` reports which one served the last call (`daemon`, `bridge`, `spawn`) and every look records it. |
 | Catalog | `tools/madden_pilot/catalog.json` | WSL | Every screen seen so far: its OCR test, its exits, which labels Space may accept, and its safety flags. The `doc` array at the top explains each field. An entry may carry `also`, another measured OCR reading of the **same** screen (`TITLE_SCREEN`'s `SPORTS / PRESS ANY BUTTON` frames, §3.1); its other top-level block, `unknowns`, holds the frames that are recognised but are deliberately **not** screens — a load, the sim overlay, another window, a blank capture (§3.1). |
 | Classifier | `tools/madden_pilot/screens.py` | WSL | `classify(frame)` returns the first screen in catalog order whose words match, else `UNKNOWN`; an entry's `also` readings are alternative tests that still obey its `none`/`line_is`, and `unknown_signature(frame)` names an UNKNOWN frame from the `unknowns` block (a load, the sim overlay, a blank capture, …) without ever classifying it (§3.1). `border_highlight` reads the **selected row** from the screenshot by containment: the row's own text must lie inside a filled selection band or between an outline's two border runs (a tall portrait card such as `FRANCHISE_LIST`'s tiles is found by pairing its far-apart top and bottom border lines, which must agree on both edges); a row's light fill that surrounds its text is also read from its two thick, text-adjacent bright bands when the fill merges with a bright background behind the menu and their run edges disagree, bounded to one row's height so a light table panel is never a selection; a truncated label is named only through a screen's `aliases`, and an unreadable selected row reads `None` rather than borrowing a neighbour's border. |
-| Navigation | `tools/madden_pilot/navigate.py` | WSL | `Pilot`: `look` (asks for `--ocr --hash` in one driver call and **re-captures an empty OCR read** up to twice, because Windows OCR returns `words: []` at random and believing it reads a clear screen as UNKNOWN; `frame.hash` carries the fingerprint), `press` (its `hold` defaults by screen: **0.4 s in-game** — a tap only moves the highlight, never activates a row or snaps the ball, JR 2026-11-13 — and the 0.08 s tap elsewhere), `wait_for`, `goto` (shortest route over the exits, re-planned after every hop), `confirm_on` (Space only on allowed labels, with the highlight checked), `highlight` (one verified arrow per look, its direction read from the selected row's own box. On a screen whose catalog entry says `unreadable_selection: stop` — `GAME_PREGAME_READY` — an unreadable selection is re-read once without pressing and then stops `Stuck`, so the cursor is never moved by a press the pilot cannot justify; every other screen keeps the measured blind arrow, because some selected rows never OCR and one arrow is the only way off them: `QUIT_CONFIRM`'s NO on 110 of 159 captured quit frames, `HUB_GAMEDAY`'s ADVANCE WEEK and `HUB_WEEKLY_DRAFT_CARD`'s DRAFT likewise), and the stops. |
+| Navigation | `tools/madden_pilot/navigate.py` | WSL | `Pilot`: `look` (**hash-first**: the full look asks for `--ocr --hash --digest` in one driver call and **re-captures an empty OCR read** up to twice, because Windows OCR returns `words: []` at random and believing it reads a clear screen as UNKNOWN; `frame.hash` carries the fingerprint, and a frame whose 160×90 digest equals the previous one reuses that frame's OCR and PNG instead of paying for another — §5.7), `press` (its `hold` defaults by screen: **0.4 s in-game** — a tap only moves the highlight, never activates a row or snaps the ball, JR 2026-11-13 — and the 0.08 s tap elsewhere; its `wait` stays a plain sleep), `idle` (a wait that ends as soon as the picture changes, used by `wait_for`, `_settle`, `goto` and the two `jobs` menu waits — §5.7), `wait_for`, `goto` (shortest route over the exits, re-planned after every hop), `confirm_on` (Space only on allowed labels, with the highlight checked), `highlight` (one verified arrow per look, its direction read from the selected row's own box. On a screen whose catalog entry says `unreadable_selection: stop` — `GAME_PREGAME_READY` — an unreadable selection is re-read once without pressing and then stops `Stuck`, so the cursor is never moved by a press the pilot cannot justify; every other screen keeps the measured blind arrow, because some selected rows never OCR and one arrow is the only way off them: `QUIT_CONFIRM`'s NO on 110 of 159 captured quit frames, `HUB_GAMEDAY`'s ADVANCE WEEK and `HUB_WEEKLY_DRAFT_CARD`'s DRAFT likewise), and the stops. `look` also owns the unknown-screen rules: a known-unknown's `policy: handback` stops on sight, `policy: wait` gets its own `max_s`, and an unrecognised frame that does not change for 15 s **and** 3 looks is frozen — one Back when the last known screen says `unknown_back` and a recovery loop (`recovering()`) is running, otherwise a stop with `frozen` and `nearest` in `stop.json` (§3.1, §5.7). Every step JSON carries `t`, `timing_ms` and `transport`; a reused one also carries `repeat_of`. |
 | Jobs and CLI | `tools/madden_pilot/jobs.py`, `__main__.py`, `checks/` | WSL | The jobs below, `python3 -m tools.madden_pilot <job>`, and the `--dry-run` fake Madden. |
 
 Facts from the spikes (2026-10-30):
@@ -116,12 +116,16 @@ answers `UNKNOWN`, nothing can press on them, and `screens.unknown_signature()` 
 a stop, `stop.json`, `handback.json` and `result.json` say *what* it was:
 
 ```
-unrecognised screen for 21 looks [MADDEN_LOAD_ART: the MADDEN/EA SPORTS load art with no prompt;
-it is a load, not a menu — if it stays on screen the load hung]
+MADDEN_LOAD_ART did not clear after 120s (its catalogued wait is 120s): the frame is still not a
+screen, so nothing was pressed [MADDEN_LOAD_ART: the MADDEN/EA SPORTS load art with no prompt; it is
+a load, not a menu — if it stays on screen the load hung]
 ```
 
-The budget is unchanged (20 looks, the 21st stops), and every stop on an UNKNOWN frame gains
-`unknown_signature` and `unknown_reason` in `stop.json`. The signatures, in precedence order:
+Each known-unknown also carries a **`policy`**: `handback` stops the run on sight, and `wait`
+gives the frame its own `max_s` seconds before the stop instead of the 20-look budget. Every stop on
+an UNKNOWN frame gains `unknown_signature` and `unknown_reason` in `stop.json` either way, and an
+unrecognised frame with **no** signature follows the frozen rule (§5.7). The signatures, in
+precedence order:
 
 | Signature | What the frame is | Where it was measured | What the pilot does |
 |---|---|---|---|
@@ -137,7 +141,56 @@ The budget is unchanged (20 looks, the 21st stops), and every stop on an UNKNOWN
 | `MADDEN_LOAD_ART` | The MADDEN/EA SPORTS load art with **no** prompt and no menu — `SPORTS` (or a glued `MADDEN`) alone. | `2026-11-10_014233_sim-season/steps/0003_UNKNOWN.png` … `0023_UNKNOWN.png`: **21 looks, 73 s, then Unknown** (128 looks); `2026-11-17_2235_tier_t_verdict/steps/0179_UNKNOWN.png`: the same art drawn while the player card re-opens out of `DONE EDITING`, on the frame whose OCR split the roundel into `FAS PORTS` (builder-61, 2026-11-18 — a standalone `PORTS` token is that reading, and two older loads carry it too) | Nothing: a load, and when it stays on screen the load hung — which is what the stop now says. Deliberately not an entry: a live field frame also carries an `EASPORTS` watermark, and a logo frame that reads like the title is exactly what `TITLE_SCREEN`'s `none` list keeps a key off. |
 | `EA_PROFILE_LOAD` | The same MADDEN 27 boot/load art on the frames whose OCR reads none of the art and only the EA profile bar: `PROFILE UNAVAILABLE` alone, or with that bar's `SELECT HELP` / `SIGN IN TO EA`. | `2026-11-12_210534_boot-game/steps/0026_UNKNOWN.png`, `2026-11-12_231400_boot-game/steps/0025_UNKNOWN.png`, `2026-11-16_135843_boot-game/steps/0015_UNKNOWN.png` (3 looks) | Nothing: a load. Deliberately **not** a `TITLE_SCREEN` reading — the title's `confirm_needs` accepts `PROFILE UNAVAILABLE`, so a title reading would let one Space be pressed on a load (audit-11 LV2), and every hub carries that footer too. A hub whose anchors all failed keeps `MENU_FRAGMENT`. |
 | `MENU_FRAGMENT` | A menu frame whose own labels did not OCR — usually just its `BACK` footer. | `2026-11-10_175542_quit/steps/0005_UNKNOWN.png` (51) | Nothing: there is nothing to act on and no route may start from it. |
+| `FRANCHISE_PATCHING_PROGRESS` | The `FRANCHISE PATCHING / Patching the offline Franchise save file, please wait..` line over the MADDEN load art, on a clone older than game build 3487906 (the first load patches the save). `FAS PORTS` is the same split roundel as `MADDEN_LOAD_ART`, but that entry's `none` list carries `FRANCHISE` by design, so this frame has its own signature. | `2026-11-20_083743_sim-season/steps/0013_UNKNOWN.json` (35 looks, 120 s) and 10 saved looks in the corpus | Nothing: a load. The `FRANCHISE PATCHING SUCCESS` modal that follows on some clones is a **screen** (`FRANCHISE_PATCHING_SUCCESS`) and takes its own one Space. |
 | `BLANK_FRAME` | No OCR words **and** no lines, after `look`'s own two re-captures: a fade, a black transition, or a dead window. | 127 looks across the corpus | Nothing. Checked last, and it never shadows a frame that carries any text. |
+
+**What each signature's `policy` does.** `wait` never presses anything: it lets a frame that clears
+by itself have its measured time, and names the frame if it does not. `handback` stops at once,
+because waiting cannot help: a launcher console, another window's text, or a main-menu panel that is
+not Franchise needs a person, not 120 s of a run.
+
+| Signature | `policy` | `max_s` | Why |
+|---|---|---|---|
+| `MAIN_MENU_OTHER_MODE` | `handback` | — | The only authorized mode is Franchise; a person must pick it. |
+| `LAUNCHER_CONSOLE` | `handback` | — | Not Madden at all: the launch or the focus went wrong. |
+| `DESKTOP_WINDOW` | `handback` | — | Not Madden at all: the driver read another window. |
+| `PREPARING_GAME` | `wait` | 120 | EA's own key art before the game's window exists. |
+| `NEWS_LOAD` | `wait` | 120 | The franchise load's News Center ticker, about 25 s healthy. |
+| `SIM_ADVANCING` | `wait` | 120 | A week sim is under 20 s; a draft or stage sim is longer. |
+| `OPENING_GRAPHICS` | `wait` | 120 | The ~61 s post-READY intro measured 2026-11-13. |
+| `MADDEN_LOAD_ART` | `wait` | 120 | A load; if it stays, the load hung (§5.7's stall names it). |
+| `EA_PROFILE_LOAD` | `wait` | 120 | The same boot art with only the EA profile bar readable. |
+| `FRANCHISE_PATCHING_PROGRESS` | `wait` | 120 | An older clone patching its save on first load. |
+| `PROBE_OVERLAY` | `wait` | 30 | The mod's debug overlay; a recognised screen under it names itself. |
+| `MENU_FRAGMENT` | `wait` | 30 | A menu whose chrome failed to OCR: it either redraws or the run is stuck. |
+| `BLANK_FRAME` | `wait` | 30 | A fade or a dead window; a black screen is not worth a load's time. |
+| `PRACTICE_TYPE` | `wait` | 30 | A real menu, but a staff decision no job takes. |
+
+The two groups follow the plan's own split: **120 s for loads** and **30 s for
+`MENU_FRAGMENT`/`BLANK_FRAME`/`PROBE_OVERLAY`**, plus `PRACTICE_TYPE` at 30 s because it is a menu
+no job presses, not a load. `jobs.wait_menu`'s `--load-stall` keeps its own timer and its own
+evidence (§5.7): while it is watching, a `wait` entry's `max_s` does not preempt it.
+
+**`unknown_back`: one Back for a frozen frame.** A screen's entry may carry
+`"unknown_back": true` when **its own `back` exit is already in the catalog** and Back has been
+measured as leaving it for a known parent. When the frame *after* such a screen freezes as
+unrecognised, `look` may ask for exactly one Back — and only inside `goto`, `jobs.wait_known` or
+`jobs.wait_menu` (`Pilot.recovering()`), which press it through the ordinary `press` (so
+`forbidden_keys` still applies) and re-read. Every other look stops instead, and one frozen frame
+never gets a second Back. The marked screens, chosen from §4's routes: `ROSTER_LIST`, `INJURY_LIST`,
+`PLAYER_CARD` (back to a list), `USER_TEAMS`, `USER_TEAM_ACTIONS` (back to OPTIONS / the list),
+`WEEKLY_RECAP` (out of the video), `ADVANCE_MENU` (back to GAMEDAY), `CHOOSE_TEAM` (out of the
+create-character grid), `ROSTER_DECISION_PROMPT` (out of the prompt) and `EA_MUSIC` (back to the
+title). No hub is marked (`HUB_GAMEDAY`/`HUB_WEEKLY`/`HUB_BYE`'s Back opens `QUIT_CONFIRM`,
+`DRAFT_HUB`'s opens it too), `FRANCHISE_LANDING` is not (its Back opens `EXIT MADDEN`), no
+`GAME_STATE_SCREENS` entry is, and no dialog that Back would *cancel into a save prompt* is
+(`SAVEPOINT_DIALOG`, `PLAYER_EDIT`, `PLAYER_EDIT_APPEARANCE`).
+
+**`nearest_screens` is a diagnosis only.** `screens.nearest_screens(frame, catalog)` ranks how much
+of each screen's evidence a frame carries. A frozen stop puts the top three in its `info`
+(`stop.json`'s `nearest`: `screen`, `score`, `matched`, `missing`) so a person can see what the frame
+almost was. **Nothing may press a key on that ranking** (plan D3): a screen that merely scores
+highest has not been recognised, and the corpus miner reads the same list offline.
 
 **What stays a plain UNKNOWN, and why (38 of 877 unrecognised looks on 2026-11-17).** A recognisable
 screen whose labels OCR'd past its anchor is *not* given a signature, because a signature would
@@ -787,6 +840,47 @@ load that is still moving, and the default is about five times the measured heal
 The franchise load after a tile is confirmed keeps its own bounded waits (`LOAD_TIMEOUT`, 120 s),
 so a hang there already hands back inside two minutes.
 
+**A look that repeats is not OCR'd again (hash-first).** A full `Pilot.look` asks the driver for
+`--ocr --hash --digest` and writes its PNG. Before it does, it asks one cheap question:
+`look --digest --no-save` — no OCR, no PNG write across the WSL share. If the 160×90 digest equals
+the previous frame's, **the picture is identical**, so the previous look's OCR and classification are
+exactly what a fresh look would produce: the step reuses them, `frame.png` points at the earlier PNG
+(moving it would destroy that step's own evidence), and the JSON carries `"repeat_of": <step>` and no
+new PNG. If the digest differs, the full saved look runs — a hit costs one cheap call, a miss costs
+one cheap and one full call. The frame is *reusable* only when all hold: the last look recorded a
+digest; its screen is not in `GAME_STATE_SCREENS` (and it is not UNKNOWN with `last_known` there —
+clocks and scorebugs always get fresh OCR); fewer than `OCR_REUSE_MAX = 3` looks in a row have reused
+it; and the caller did not ask `look(fresh=True)`. `MU_PILOT_HASH_FIRST=0` turns the whole
+thing off, and `navigate.HASH_FIRST` is the one line that flips the default (plan R1). A cheap look
+the driver refuses is not an error: it falls through to the full look, because an optimisation must
+never end a run. The cover probe, a forbidden-screen stop and `_CLEAR_LOADED_SCREENS` run on a reused
+frame exactly as on a fresh one — they read the same classification of the same pixels.
+
+**A wait that ends when the picture changes (`Pilot.idle`).** `idle(poll)` asks the driver for
+`wait_change --digest <the last digest> --timeout <poll>` when the transport is the daemon or the
+bridge, so a menu's settle time is one capture rather than a full look; without a digest, or on
+`spawn`, it sleeps `poll` instead. It **never raises** — a driver error falls back to `sleep(poll)` —
+and it deliberately does **not** adopt the changed digest: the next look must see the change and take
+the full saved path, never reuse OCR that belongs to the picture before it. It replaces the fixed
+sleep in `wait_for`, `_settle`, `goto`'s UNKNOWN branch and `jobs.wait_known`/`wait_menu`; `press`'s
+`wait` stays a plain sleep, because a press needs its settle time even when the frame that follows it
+changes.
+
+**An unrecognised frame that never changes is frozen.** An UNKNOWN frame with **no** known-unknown
+signature is tracked by `(digest, normalised lines)`. When both are unchanged for
+`UNKNOWN_FROZEN_MIN_LOOKS = 3` looks **and** `UNKNOWN_FROZEN_S = 15` s, the frame is frozen: it will
+not become a screen by waiting, so `look` asks for **one** Back when the last known screen carries
+`unknown_back` and a recovery loop is running (`Pilot.recovering()`, entered only by `goto`,
+`jobs.wait_known` and `jobs.wait_menu`), and otherwise stops `Unknown` with
+`frozen unrecognised screen for Ns (no change in picture or text)`, `"frozen": true` and the three
+`nearest_screens` in `stop.json`. Nothing is pressed outside those three loops, one frozen frame
+never gets a second Back, and a frame the catalog *knows* (`MADDEN_LOAD_ART`, `MENU_FRAGMENT`, …)
+follows its `policy`/`max_s` instead (§3.1) — except inside `wait_menu`'s `--load-stall`, which keeps
+its own timer and its own evidence. A frame whose picture or text changes keeps today's
+20-look budget, and a frame with no digest is never called frozen — without pixel evidence the pilot
+would be pressing Back on a screen it cannot see. 15 s is about five times the measured settle time
+per hop, and the fallback with nothing pressed is what makes the rule safe (plan R3).
+
 ### 5.8 A window over the game is not a load (`COVER_MIN_FRACTION`, the `cover` block)
 
 `look` grabs **Madden's client rect** with mss, so it captures whatever is drawn on top of it. On
@@ -1010,7 +1104,7 @@ curl -s http://127.0.0.1:17420/health
 ### 9.2 How Seat 2 is set up (`MuAgent`)
 
 - **Virtual Display & ASTER Workplace 2:** Virtual Display Driver (`C:\VirtualDisplayDriver\`, `VDD by MTT`, `<count>1</count>`) is assigned to ASTER Workplace 2 with auto-login user `MuAgent` and no physical keyboard/mouse. Seat 1 (`jrere`) keeps the physical `DELL P2723DE` and physical input devices.
-- **Seat 2 Pilot Bridge:** `tools/madden_pilot/seat2_bridge.py` runs inside `MuAgent`'s interactive session on `127.0.0.1:17420` (auto-started at `MuAgent` logon by the `MuPilotSeat2Bridge` scheduled task registered via `C:\Madden27Modding\MuPilot\start_seat2_bridge.ps1`).
+- **Seat 2 Pilot Bridge:** `tools/madden_pilot/seat2_bridge.py` runs inside `MuAgent`'s interactive session on `127.0.0.1:17420` (auto-started at `MuAgent` logon by the `MuPilotSeat2Bridge` scheduled task registered via `C:\Madden27Modding\MuPilot\start_seat2_bridge.ps1`). **It imports `win_agent.py`, so `win_agent.py` must sit beside `seat2_bridge.py` in `C:\Madden27Modding\MuPilot\`** — the pair moves together, and a bridge without its agent refuses to start. The bridge's own state file (its port and `X-Mu-Token`) is written to **`C:\Madden27Modding\MuPilot\state\agent-<session_id>.json`**: Seat 2 runs as `MuAgent`, and the WSL user cannot read that account's `%LOCALAPPDATA%` (spike S-B), so the token's home is that world-readable folder instead. `MU_SEAT2_STATE` overrides the file, `MU_SEAT2_PORT` the port.
 - **Live Audit Viewer (TightVNC Loopback):** `C:\Madden27Modding\MuPilot\seat2_vnc.ps1` (run in an Administrator PowerShell) stops the default Session-1 `tvnserver` service and attaches `tvnserver.exe -run` to Seat 2's desktop on `127.0.0.1:5902`. Open `C:\Program Files\TightVNC\tvnviewer.exe` → `127.0.0.1:5902` on Seat 1 to inspect Seat 2 live.
 - **Modded Launch Permissions & Saves:**
   - `MuAgent` has `icacls` Modify (`M`) permissions on `C:\Program Files\EA Games\Madden NFL 27` and `ModData` so `MMCModManager.exe` and `Madden27.exe` run **non-elevated** inside Seat 2 (required by `win_agent.py`).
