@@ -87,9 +87,14 @@ it launched. The pins on 2026-11-20 16:45 are:
 | pack | entries / enabled | fingerprint |
 |---|---|---|
 | `Mu Base` | 68 / 20 | `33e23b43893cf55e28bc3275cadbd0289ea238bcc9d91a00cbc784d0fa53c54d` |
-| `Mu Test` | 71 / 21 | `56bfcb7b925b68017757ce2fdd8f562ba468942b797519148c1fc6d39b48adbc` |
+| `Mu Test` | 71 / 22 | `5f03745f53a9c56672fd9cf4829f7dbf46d118e15f2a14e2421ad98f079b1a4a` |
 | `Mu Tune` | 68 / 47 | `df2812b28be44e88e8cbb07da94633ce91b9fdb2aff9a8a85b254f65f3a83b6c` |
 | `Mu Bench` | 67 / 23 | `3da88c6e129ef378b8d85dd45e13496fc8d8ff547686ece21bf82e4a8ff1a971` |
+
+**Re-pinned 2026-11-21 08:23 (JR): `Mu Test` now enables `Mu_Buf12_b3487906.fbmod`** — the Tier T
+cohort mod — so its fingerprint moved from `56bfcb7b…` (71/21) to **`5f03745f…` (71/22)**. Any run
+on the older hash predates the mod; `ModData/Mu Test` had to be deleted first (the skip-copy rule
+above), and the re-apply took it back to 3.2 GB with `applied_verified: true`.
 
 **Every pack on PC-2 is now clear of `M27_Unlockedv84B.fbmod`** (JR disabled it in all four on
 2026-11-20 17:50), so no PC-2 pack carries the crash. PC-1's packs still carry it as of 17:43 —
@@ -399,6 +404,20 @@ not show, all measured on the box:
   entries than fit, so `EDIT PLAYER` is **not on the frame at all** and `highlight("EDIT PLAYER")`
   stops ("has no on-screen box"). Benford's and Corbett's cards had it; Bishop's and Jackson's did
   not. The walk needs a rail scroll (Down, reading the outline) before it looks for the label.
+- **The league's `SUCCESS … signed … to the practice squad` dialog over a card takes a CLICK, not
+  the pad** (measured 2026-11-21). Space and Enter leave it up (the pad's SELECT does nothing on it);
+  one left click on its `OK` at `(960, 887)` at 1080p closes it and the card then classifies again.
+  While it is up the card's rail is dim, its labels do not OCR and `rail_selected()` reads `None`.
+- **The rail's outline needs the rail to have focus.** A card that has just closed a modal keeps
+  focus on the body, so `rail_walk` stops with *"the rail's selection … is unreadable"*; a single
+  Down moves the selection into the rail and it reads again. On two of the twelve cards neither
+  read worked at all and the walk stopped rather than pressing.
+- **Result of the first scored pass (2026-11-21, `Mu Test` with the cohort mod on):** 4 of 12
+  frames captured — `190.png` (box `1075,115,1406,612`), `213.png` (`1155,199,1391,554`),
+  `518.png` (`1061,65,1392,554`), `152.png` (`1088,65,1402,519`) — and **all four score below the
+  0.35 floor**: cosines **0.148, 0.141, −0.029, 0.030**. The route works end to end; the
+  likenesses do not clear the QA, which is a Tier T finding (mod quality or scoring), not a box
+  fault. The other eight stopped on the rail-focus/modal pair above.
 - **`advance` needs the game running** (`refused · Madden is not running`) — it drives the game on
   screen. From a loaded hub it did the one stop cleanly: **week 1 → week 2**, quit to
   `CURRENT FRANCHISES`, and `autosave written` over the save (sha `46eb588c` → `bc450718`).
