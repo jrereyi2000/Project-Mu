@@ -359,6 +359,36 @@ not show, all measured on the box:
   pack without that mod. Every PC-2 pack is clear of it since 17:50 (JR disabled it in all four);
   any pack that still carries it — PC-1's did at 17:43 — is exposed until it is changed box-side. The signature also wants a row in `tools/madden_failures.py` and
   `MADDEN_FAILURES.md` — reported to the pilot's owners, not edited here.
+- **The game must render a true 1920x1080 client area for any face capture** (measured 2026-11-21 on
+  PC-2). A windowed Madden on this box draws **1920x1061** (rect `[8, 31, 1920, 1061]`, the taskbar
+  inside the captured client area), and two things follow: `headshots.facescan.ingame.head_crop`
+  refuses every frame — *"frame is 1920x1061 (aspect 1.81), not a 16:9 game capture"* — and the
+  `PLAYER_CARD` rail's measured grid (`131 + 91·k` at 1080p) misses, so `rail_selected()` returns
+  `None` before and after directional presses and `rail_walk` stops rather than guessing. Make the
+  game fullscreen before a Tier T run; nothing is scored from a 1061-tall frame.
+- **`PLAYER_CARD` raises a first-open hint, "Key Player Details"** (`Mindset and Focus show what is
+  important…`), over the card's top; it dims the rail, so the outline reads `None` until it is
+  closed. **One Space closes it** (measured 2026-11-21). It is a state of `PLAYER_CARD`, not a new
+  catalogue screen — the card's own anchors read through it.
+- **A clone's controlling user is the `FranchiseUser` row whose `AdminLevel` is `Owner`**, not row
+  order and not the profile (measured 2026-11-21: `CAREER-TUNE-P2-BUF` had CAR at row 0 with `None`
+  and **BUF at row 4 with `Owner`**, and the load controlled Buffalo). So a Buffalo-user clone can
+  be verified from the file before any launch: exactly one live row reads `Owner` and its `Team`
+  ref must resolve to the team you want. JR made this switch in-game; it persists in the save.
+- **The APPEARANCE page needs a beat before the frame is taken** (measured 2026-11-21). The head
+  render animates in: a frame taken the instant the tab opens can have the model off the render
+  panel (`head_crop`: *"APPEARANCE -> HEAD frame, but no lit head in the render panel"*, frame
+  `518.png`), while the same page a moment later crops cleanly. Wait ~2 s and re-read before
+  `shutil.copyfile`.
+- **A clean head crop can still score nothing.** On a good crop (`190.png`, box `1122,195,1366,562`)
+  ArcFace reported *"no face detected in the head crop"* — the crop is tight, so the QA is not the
+  last word on whether a frame is usable; check the crop by eye before blaming the capture.
+- **A capture session can change the roster in memory, and Madden autosaves it separately.** One
+  session signed a Bills player to the practice squad (a `SUCCESS … signed DT L.Jackson to the
+  practice squad` toast on the card) and wrote `CAREER-TUNE-P2-BUF-AUTOSAVE` at 07:39 while the
+  save file itself stayed byte-identical (`e01b9595…`). **Check both files' sha256 after a capture
+  session and never load the autosave it wrote** — the route presses Space on roster rows, so a
+  row whose page is not the plain list can act rather than preview.
 - **`advance` needs the game running** (`refused · Madden is not running`) — it drives the game on
   screen. From a loaded hub it did the one stop cleanly: **week 1 → week 2**, quit to
   `CURRENT FRANCHISES`, and `autosave written` over the save (sha `46eb588c` → `bc450718`).
