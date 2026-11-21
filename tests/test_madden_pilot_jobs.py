@@ -815,10 +815,13 @@ def test_launch_command_ignores_a_retired_launch_task(monkeypatch):
 
 
 def test_launch_receipt_records_only_the_requested_pack(tmp_path, notices, monkeypatch):
-    """A launch with MU_LAUNCH_TASK exported starts and fingerprints the request's pack."""
+    """A launch fingerprints the pack it was asked for, whatever route starts it.
+
+    The `MU_LAUNCH_TASK` route is proved separately (`test_task_launch_command_proves_the_task_xml`
+    and `test_launch_refuses_when_the_task_holds_another_pack`); unset, the start is the direct one."""
     fake, _ = fake_madden(start="MAIN_MENU")
     ran = []
-    monkeypatch.setenv("MU_LAUNCH_TASK", "Mu Madden Research Launch")
+    monkeypatch.delenv("MU_LAUNCH_TASK", raising=False)
     out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=ran.append,
                       madden_running=lambda: False, manager_running=lambda: False,
                       process_identity=lambda: None, fingerprint=lambda pack: {"pack": pack})
@@ -826,6 +829,37 @@ def test_launch_receipt_records_only_the_requested_pack(tmp_path, notices, monke
     assert "launch_task" not in out
     assert out["applied"] == {"pack": "Mu Test"} and out["applied_verified"]
     assert ran[0][-2:] == ["-launch", "Mu Test"]
+
+
+def test_task_launch_command_proves_the_task_xml(monkeypatch):
+    """JR 2026-11-21: `\\Mu Madden Research Launch` runs MMC as admin, so `schtasks /run` needs no
+    UAC prompt. It is only usable when its own XML launches the pack asked for (audit-h5 F1)."""
+    monkeypatch.delenv("MU_LAUNCH_TASK", raising=False)
+    assert jobs.task_launch_command("Mu Tune") == (None, None)
+    monkeypatch.setenv("MU_LAUNCH_TASK", "Mu Madden Research Launch")
+    monkeypatch.setattr(jobs, "launch_task_pack", lambda task: "Mu Tune")
+    argv, why = jobs.task_launch_command("Mu Tune")
+    assert why is None and argv[1:] == ["/run", "/tn", "Mu Madden Research Launch"]
+    assert argv[0].endswith("schtasks.exe")
+    argv, why = jobs.task_launch_command("Mu Base")
+    assert argv is None and "launches pack 'Mu Tune', not 'Mu Base'" in why
+    monkeypatch.setattr(jobs, "launch_task_pack", lambda task: None)
+    argv, why = jobs.task_launch_command("Mu Tune")
+    assert argv is None and "could not be read" in why
+
+
+def test_launch_refuses_when_the_task_holds_another_pack(tmp_path, notices, monkeypatch):
+    """A task that would launch another pack is a refusal, never a silent fallback: the hazard F1 named."""
+    fake, _ = fake_madden(start="MAIN_MENU")
+    ran = []
+    monkeypatch.setenv("MU_LAUNCH_TASK", "Mu Madden Research Launch")
+    monkeypatch.setattr(jobs, "launch_task_pack", lambda task: "Mu Tune")
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=ran.append,
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      process_identity=lambda: None, fingerprint=lambda pack: {"pack": pack})
+    assert out["status"] == "refused", out
+    assert "launches pack 'Mu Tune', not 'Mu Test'" in out["why"]
+    assert ran == []
 
 
 # ---------------------------------------------------------------- launch timeout and window filter

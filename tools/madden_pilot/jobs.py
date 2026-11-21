@@ -1471,6 +1471,56 @@ def cmd_exe():
     return fallback if os.path.exists(fallback) else "cmd.exe"
 
 
+LAUNCH_TASK_ENV = "MU_LAUNCH_TASK"
+SCHTASKS_FALLBACK = "/mnt/c/Windows/System32/schtasks.exe"
+
+
+def schtasks_exe():
+    """`schtasks.exe` on PATH, else the measured Windows path, else the bare name."""
+    found = shutil.which("schtasks.exe")
+    if found:
+        return found
+    return SCHTASKS_FALLBACK if os.path.exists(SCHTASKS_FALLBACK) else "schtasks.exe"
+
+
+def launch_task_pack(task, timeout=30):
+    """The `-launch` pack the named scheduled task's own XML runs, or None when it cannot be read.
+
+    JR 2026-11-21: `\\Mu Madden Research Launch` runs `MMCModManager.exe -launch "Mu Tune"` at
+    `HighestAvailable`, so `schtasks /run` reaches MMC's elevated symlink step with **no UAC
+    prompt** — the prompt that cancelled five applies tonight (M-2430) and every apply since
+    23:30. The route is only safe when that pack is the pack asked for, which is audit-h5 F1's
+    objection to it, so the task's own XML is read back here rather than assumed."""
+    try:
+        out = subprocess.run([schtasks_exe(), "/query", "/tn", task, "/xml"], capture_output=True,
+                             text=True, timeout=timeout, errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    m = re.search(r'-launch\s+"?([^"<\r\n]+)"?', out.stdout or "")
+    return m.group(1).strip() if m else None
+
+
+def task_launch_command(pack):
+    """`schtasks /run /tn <task>` for a task whose XML launches exactly `pack`; (None, why) otherwise.
+
+    `MU_LAUNCH_TASK` names the task. With it unset nothing changes. With it set but unreadable or
+    holding another pack, this returns a refusal rather than falling back to the direct start: the
+    hazard is a launch that reports one pack and plays another (audit-h5 F1)."""
+    task = (os.environ.get(LAUNCH_TASK_ENV) or "").strip()
+    if not task:
+        return None, None
+    held = launch_task_pack(task)
+    if held is None:
+        return None, (f"refused · {LAUNCH_TASK_ENV} names the task '{task}' but its own XML could not be "
+                      f"read, so the pack it would launch cannot be proven")
+    if held != pack:
+        return None, (f"refused · the task '{task}' launches pack '{held}', not '{pack}': `schtasks /run` "
+                      f"cannot pass a pack, so it is used only when the task's XML names this one")
+    return [schtasks_exe(), "/run", "/tn", task], None
+
+
 def launch_command(pack):
     """cmd.exe /c start "" "<MMCModManager.exe>" -launch <pack>, through pipeline.game_launch's
     helpers when they import (its own launch() picks a per-game pack from the database, so the
@@ -3614,7 +3664,20 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
         run = _direct_exe_runner(direct_exe) if route == "direct-exe" else _default_launch_runner(pack)
     argv = []
     if not running:
-        argv = direct_exe_command(direct_exe) if route == "direct-exe" else launch_command(pack)
+        if route == "direct-exe":
+            argv = direct_exe_command(direct_exe)
+        else:
+            # `MU_LAUNCH_TASK` opts into an elevated scheduled task that runs the same MMC as admin and
+            # so never raises the UAC prompt (JR 2026-11-21; the task's XML is proved to launch this
+            # pack, audit-h5 F1). Unset, this is the direct start it always was.
+            task_argv, task_why = task_launch_command(pack)
+            if task_why:
+                return None, [], task_why
+            if task_argv:
+                argv = task_argv
+                progress.update(launch_start=f"task:{os.environ[LAUNCH_TASK_ENV].strip()}")
+            else:
+                argv = launch_command(pack)
     cwd = direct_exe_dir(direct_exe) if route == "direct-exe" else launch_cwd()
     progress.update(pack=pack, command=argv, already_running=bool(running), cwd=cwd)
     # The run's own driver answers every splash read and kill, so a dry run's scripted driver is
