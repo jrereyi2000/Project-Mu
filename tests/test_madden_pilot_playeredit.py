@@ -619,7 +619,10 @@ def test_a_hub_whose_tab_row_reads_manage_rosier_is_a_hub():
     """`2026-11-10_024158_sim-season/steps/0115`: the tab row OCR'd MANAGE ROSIER, so the hub's
     own anchor missed and the run read UNKNOWN. Red on the parent: UNKNOWN."""
     frame = fixture_frame("hub_manage_rosier_0115")
-    assert frame.has("MANAGE ROSIER") and not frame.has("MANAGE ROSTER")
+    assert any("MANAGE ROSIER" in line for line in frame.raw_lines)
+    # U3's fold (`OCR_WORD_ALIASES`) is what makes the folded reading the classified one: the
+    # frame's own text now says MANAGE ROSTER, and the hub reads it through the ordinary word.
+    assert frame.has("MANAGE ROSTER")
     assert classify(frame, CAT) == "HUB_WEEKLY"
 
 
@@ -775,11 +778,15 @@ def test_the_second_measured_options_page_is_the_same_screen():
 
 @pytest.mark.skipif(not CORPUS.is_dir(), reason="data/pilot_runs is git-ignored and absent")
 def test_the_corpus_replay_names_only_the_two_anchor_frames():
-    """The anchor half of the corpus proof: exactly the one `MANAGE ROSIER` hub and the three
+    """The anchor half of the corpus proof: exactly the one `MANAGE ROSIER` hub and the
     `PROFILE UNAVAILABLE` load frames change class, and nothing else gains a signature.
 
-    Their counts are pinned (1 hub, 3 loads) — a widening that caught a fourth frame would have to
-    come with the frame that justified it."""
+    Their counts are pinned (1 hub, 5 loads) — a widening that caught another frame would have to
+    come with the frame that justified it. Three loads were in the corpus when builder-39 measured
+    the anchor; `2026-11-21_060609_boot-game` and `sb22n_cyc_sim3` have since saved two more of
+    the same boot art, so the runs are named rather than only counted. The `MANAGE ROSIER` frames
+    are selected on `frame.raw_lines`, because U3's fold rewrites the frame's own text to
+    `MANAGE ROSTER` and `frame.has` would no longer find the misread."""
     import glob
     rosier, loads = [], []
     for path in sorted(glob.glob(str(CORPUS / "*" / "steps" / "*.json"))):
@@ -789,13 +796,17 @@ def test_the_corpus_replay_names_only_the_two_anchor_frames():
         doc = json.loads(Path(path).read_text())
         frame = Frame(doc.get("png"), doc.get("words") or [], doc.get("lines") or [],
                       doc.get("size"))
-        if frame.has("MANAGE ROSIER"):
+        if any("MANAGE ROSIER" in line for line in frame.raw_lines):
             rosier.append((path, classify(frame, CAT)))
         name, _ = unknown_signature(frame, CAT)
         if name == "EA_PROFILE_LOAD":
             loads.append(path)
     assert [screen for _, screen in rosier] == ["HUB_WEEKLY"], rosier
-    assert len(loads) == 3, loads
+    assert len(loads) == 5, loads
+    assert {path.split("/pilot_runs/")[1].split("/")[0] for path in loads} == {
+        "2026-11-12_210534_boot-game", "2026-11-12_231400_boot-game",
+        "2026-11-16_135843_boot-game", "2026-11-21_060609_boot-game",
+        "sb22n_cyc_sim3"}, loads
 
 
 # --------------------------------------------- the injury report is a list, not the pregame card
