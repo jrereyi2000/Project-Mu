@@ -16,13 +16,19 @@ one JSON line and exits 0 when ``"ok": true``, 1 otherwise:
     wait_change --title RE --digest HEX --timeout S [--interval 0.1]    block until the picture changes
 
 **One long-lived agent, ``serve``** (PILOT_SPEED_AND_UNKNOWNS_PLAN §2.1): ``python.exe win_agent.py
-serve [--port N] [--state-file PATH]`` listens on ``127.0.0.1`` only (``DAEMON_PORT`` 17421, else
-``MU_PILOT_DAEMON_PORT``) and answers ``GET /health`` and a token-guarded ``POST /call`` with the same
-dict the one-shot command prints. Every served command goes through ``run_command(argv)``, so a daemon
-answer and a one-shot answer are identical. ``run`` and ``record`` stay one-shot (409 ``one_shot``):
-a launched Madden must not be the daemon's child, and a 600 s burst must not hold its lock. The state
-file (default ``%LOCALAPPDATA%\\MuPilot\\agent-<session_id>.json``) carries the port, the 32-hex token,
-the pid, the session id and this file's sha256, which a client checks before reusing a stale daemon.
+serve [--port N] [--state-file PATH]`` listens on ``127.0.0.1`` only (``DAEMON_PORT`` 17421 + the
+checkout's offset, else ``MU_PILOT_DAEMON_PORT``) and answers ``GET /health`` and a token-guarded
+``POST /call`` with the same dict the one-shot command prints. Every served command goes through
+``run_command(argv)``, so a daemon answer and a one-shot answer are identical. ``run`` and ``record``
+stay one-shot (409 ``one_shot``): a launched Madden must not be the daemon's child, and a 600 s burst
+must not hold its lock. The state file (default
+``%LOCALAPPDATA%\\MuPilot\\agent-<session_id>-<digest>.json``) carries the port, the 32-hex token, the
+pid, the session id and this file's sha256, which a client checks before reusing a stale daemon; the
+digest is of this file's *path*, so two checkouts get one daemon each rather than restarting each
+other's (audit-c1 F5). ``/health`` also reports ``busy_s`` (how long one command has held the lock,
+audit-c1 F2), and ``POST /shutdown`` waits for the lock so a ``key --hold`` is never cut short
+(audit-c1 F3). The listening socket is exclusive on Windows (``SO_EXCLUSIVEADDRUSE``), so a second
+``serve`` cannot bind the port a first one holds (audit-c1 F1).
 ``seat2_bridge.py`` is a thin wrapper around ``serve(port=17420, ...)``.
 
 Safety rules (spike P-a, plan R8):
@@ -51,6 +57,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import ctypes
+import errno
 import getpass
 import hashlib
 import io
@@ -58,6 +65,7 @@ import json
 import os
 import re
 import secrets
+import socket
 import subprocess
 import sys
 import threading
@@ -122,13 +130,24 @@ RECORD_QUALITY = 80
 HOST = "127.0.0.1"
 DAEMON_PORT = 17421
 DAEMON_PORT_ENV = "MU_PILOT_DAEMON_PORT"
+# A second checkout with a different `win_agent.py` must not restart the first one's daemon on every
+# call (audit-c1 F5). Both the state file's name and the default port carry a digest of this file's
+# *path*, so each checkout gets a daemon and a port of its own side by side; `MU_PILOT_DAEMON_PORT`
+# still wins over the derived port. The path is normalised (`/` -> `\`, lower case) so the Windows
+# side (``C:\…`` or ``\\wsl.localhost\…``) and `win.py` (via `wslpath -w`) agree on the same digest.
+DAEMON_DIGEST_CHARS = 8
+DAEMON_PORT_SPAN = 8
 # `--state-file` wins; else this directory (the Windows local app data) holds
-# `agent-<session_id>.json`. Seat 2 overrides both, because the WSL user cannot read
+# `agent-<session_id>-<digest>.json`. Seat 2 overrides both, because the WSL user cannot read
 # `C:\Users\MuAgent\AppData\Local` (plan R4, measured "Permission denied" in the S-B spike).
 STATE_DIR_ENV = "MU_PILOT_STATE_DIR"
-DAEMON_STATE_NAME = "agent-{session_id}.json"
+DAEMON_STATE_NAME = "agent-{session_id}-{digest}.json"
 TOKEN_HEADER = "X-Mu-Token"
 DEFAULT_CALL_TIMEOUT_S = 60.0
+# `POST /shutdown` waits this long for `COMMAND_LOCK` before answering 409 `busy` instead of exiting
+# (audit-c1 F3): with `daemon_threads` an exit mid-`key --hold` leaves the key down, so a shutdown
+# that cannot take the lock refuses and the caller retries later.
+DAEMON_SHUTDOWN_LOCK_S = 10.0
 # The verbs a daemon serves in process. `run` and `record` stay one-shot: a launched Madden must not
 # be the daemon's child, and a 600 s burst must not hold the command lock.
 ONE_SHOT_VERBS = frozenset({"run", "record"})
@@ -142,6 +161,10 @@ WAIT_CHANGE_INTERVAL_S = 0.1
 
 # One lock serialises commands, exactly as today's one-process-per-call already does.
 COMMAND_LOCK = threading.Lock()
+# When the command holding `COMMAND_LOCK` started (a `time.monotonic()` reading), or None while no
+# command runs. It is written only by the lock's holder and read by `/health`, so a plain global is
+# enough; `busy_seconds()` turns it into the `busy_s` a client uses to spot a wedged daemon (F2).
+_BUSY_SINCE: float | None = None
 
 # name -> (hardware scan code, extended). Games read raw input, so virtual-key-only events are ignored.
 KEYS: dict[str, tuple[int, bool]] = {
@@ -1045,18 +1068,48 @@ def _join_path(base: str, name: str) -> str:
     return os.path.join(base, name)
 
 
-def default_state_file(sid: int | None = None, base: str | None = None) -> str:
-    """`<base>\\agent-<session_id>.json`, default ``%LOCALAPPDATA%\\MuPilot``.
+def path_digest(path: str | None = None) -> str:
+    """8 hex of a path, so two checkouts get a daemon (and a port) each (audit-c1 F5).
+
+    The path is normalised before hashing — separators to ``\\``, lower case — because the Windows
+    side sees ``C:\\…`` or a ``\\\\wsl.localhost\\…`` path and `win.py` builds the same string with
+    `wslpath -w`; without this the two sides would name different state files for one daemon."""
+    text = str(path if path is not None else __file__)
+    norm = text.replace("/", "\\").strip().lower()
+    return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:DAEMON_DIGEST_CHARS]
+
+
+def default_daemon_port() -> int:
+    """The port to listen on: `MU_PILOT_DAEMON_PORT`, else `DAEMON_PORT` + this checkout's offset.
+
+    The offset (`digest % DAEMON_PORT_SPAN`) is what lets two checkouts run a daemon side by side
+    (audit-c1 F5); with no environment override two checkouts whose digests differ in those bits get
+    different ports, and the same checkout always gets the same one."""
+    raw = (os.environ.get(DAEMON_PORT_ENV) or "").strip()
+    if raw:
+        try:
+            return int(raw)
+        except ValueError as exc:
+            raise AgentError(f"{DAEMON_PORT_ENV}={raw!r} is not a port") from exc
+    return DAEMON_PORT + (int(path_digest(), 16) % DAEMON_PORT_SPAN)
+
+
+def default_state_file(sid: int | None = None, base: str | None = None,
+                       digest: str | None = None) -> str:
+    """`<base>\\agent-<session_id>-<digest>.json`, default ``%LOCALAPPDATA%\\MuPilot``.
 
     `MU_PILOT_STATE_DIR` overrides the base for a test or a box that keeps it elsewhere; an explicit
-    `base` (Seat 2's ``C:\\Madden27Modding\\MuPilot\\state``, plan R4) wins over both."""
+    `base` (Seat 2's ``C:\\Madden27Modding\\MuPilot\\state``, plan R4) wins over both. The digest is
+    of this file's path (`path_digest`), so a second checkout writes its own state file instead of
+    overwriting this one's (audit-c1 F5); it can be passed for a test that names its own."""
     sid = session_id() if sid is None else sid
+    digest = path_digest() if digest is None else digest
     if base is None:
         base = (os.environ.get(STATE_DIR_ENV) or "").strip()
     if not base:
         local = (os.environ.get("LOCALAPPDATA") or "").strip()
         base = _join_path(local, "MuPilot") if local else str(Path.home() / "AppData" / "Local" / "MuPilot")
-    return _join_path(base, DAEMON_STATE_NAME.format(session_id=sid))
+    return _join_path(base, DAEMON_STATE_NAME.format(session_id=sid, digest=digest))
 
 
 def write_state_file(path: str, info: dict) -> None:
@@ -1090,17 +1143,51 @@ def remove_state_file(path: str, token: str | None = None) -> bool:
         return False
 
 
+def busy_seconds() -> float:
+    """How long the command holding `COMMAND_LOCK` has run, or 0.0 while none does (audit-c1 F2).
+
+    `/health` reports it so a client can tell "a command is running" from "the daemon is wedged on a
+    command that never returns": the second must not keep taking 504s from a healthy-looking agent."""
+    since = _BUSY_SINCE
+    if since is None:
+        return 0.0
+    try:
+        return max(0.0, time.monotonic() - since)
+    except Exception:  # noqa: BLE001 - a clock that cannot be read is not a busy daemon
+        return 0.0
+
+
+# The errnos a failed bind reports for "something already listens here". Python maps WSAEADDRINUSE
+# to `errno.EADDRINUSE` (100) on Windows, but 10048 is kept for a raw OSError; 48 is macOS's.
+ADDRESS_IN_USE_ERRNOS = frozenset({getattr(errno, "EADDRINUSE", 98), 98, 48, 100, 10048})
+
+
+def address_in_use(exc: OSError) -> bool:
+    """True when a bind failure means the port is already listening (audit-c1 F1)."""
+    return exc.errno in ADDRESS_IN_USE_ERRNOS or "in use" in str(exc).lower()
+
+
 class _DaemonServer(ThreadingHTTPServer):
     """A loopback-only threading server whose handler reads its token and state from here."""
 
     daemon_threads = True
-    allow_reuse_address = True
+    # `HTTPServer` sets this to True; on Windows `SO_REUSEADDR` lets a *second* socket bind a port
+    # that is already listening, which leaves two daemons, two command locks and two tokens (audit-c1
+    # F1). Off, a second `serve` fails its bind instead, and `server_bind` adds Windows' own
+    # `SO_EXCLUSIVEADDRUSE` so nothing can steal the port with a reuse flag of its own.
+    allow_reuse_address = False
 
     mu_token: str = ""
     mu_session_id: int = 0
     mu_agent_sha: str = ""
     mu_state_file: str = ""
     mu_state: dict
+
+    def server_bind(self):
+        option = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+        if os.name == "nt" and option is not None:
+            self.socket.setsockopt(socket.SOL_SOCKET, option, 1)
+        super().server_bind()
 
 
 class _DaemonHandler(BaseHTTPRequestHandler):
@@ -1124,7 +1211,32 @@ class _DaemonHandler(BaseHTTPRequestHandler):
         except TypeError:                     # a non-ASCII header is not a token either
             return False
 
+    def _host_allowed(self) -> bool:
+        """False for a request a browser page made to a name other than loopback (audit-c1 L1).
+
+        `/health` is unauthenticated and names the pid, the user and the interpreter, so it must not
+        be readable cross-origin. `/call` and `/shutdown` already need the token and a custom header
+        (which forces a preflight), and this is the same check for both: a DNS-rebinding page
+        reaches 127.0.0.1 but must send its own host name in `Host`, and that is refused. A missing
+        `Host` (an HTTP/1.0 client, never a browser) is allowed."""
+        host = (self.headers.get("Host") or "").strip().lower()
+        if not host:
+            return True
+        if host.startswith("["):              # [::1]:port
+            name = host[1:host.find("]")] if "]" in host else host[1:]
+        else:
+            name = host.split(":", 1)[0]
+        return name in {"127.0.0.1", "localhost", "::1"} or name.startswith("127.")
+
+    def _bad_host(self) -> bool:
+        if self._host_allowed():
+            return False
+        self._send(403, {"ok": False, "error": "bad host"})
+        return True
+
     def do_GET(self):
+        if self._bad_host():
+            return
         if self.path.rstrip("/") == "/health":
             self._send(200, {
                 "ok": True,
@@ -1133,11 +1245,14 @@ class _DaemonHandler(BaseHTTPRequestHandler):
                 "agent_sha256": self.server.mu_agent_sha,
                 "user": getpass.getuser(),
                 "python": sys.executable,
+                "busy_s": busy_seconds(),
             })
             return
         self._send(404, {"ok": False, "error": "not found"})
 
     def do_POST(self):
+        if self._bad_host():
+            return
         path = self.path.rstrip("/")
         if path not in ("/call", "/shutdown"):
             self._send(404, {"ok": False, "error": "not found"})
@@ -1146,12 +1261,25 @@ class _DaemonHandler(BaseHTTPRequestHandler):
             self._send(403, {"ok": False, "error": "bad token"})
             return
         if path == "/shutdown":
+            # Take the command lock first (audit-c1 F3): exiting under a running `key --hold` leaves
+            # the key down. Holding the lock is never released — a command that starts afterwards
+            # would press a key in a dying process.
+            if not COMMAND_LOCK.acquire(timeout=DAEMON_SHUTDOWN_LOCK_S):
+                self._send(409, {"ok": False, "error": "busy", "busy_s": busy_seconds()})
+                return
             # Answer first, then stop the loop from another thread: `shutdown()` waits for the loop
             # this very handler is running inside.
             self._send(200, {"ok": True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return
-        length = int(self.headers.get("Content-Length", "0") or 0)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except (TypeError, ValueError):
+            self._send(400, {"ok": False, "error": "bad Content-Length"})
+            return
+        if length < 0:                        # a negative body is malformed, never a read of -n bytes
+            self._send(400, {"ok": False, "error": "bad Content-Length"})
+            return
         raw = self.rfile.read(length) if length > 0 else b"{}"
         try:
             req = json.loads(raw.decode("utf-8"))
@@ -1188,17 +1316,22 @@ def _execute(args: list[str], timeout: float) -> dict | None:
     """Run one command under the shared lock; None when it outlived `timeout`.
 
     The work keeps its lock after a timeout (a command cannot be killed mid-press), so the next
-    call waits for it rather than overlapping a press."""
+    call waits for it rather than overlapping a press. `/health` reports the time the lock has been
+    held as `busy_s`, so a command that never returns is visible to the client (audit-c1 F2)."""
     box: dict = {}
 
     def work():
+        global _BUSY_SINCE
         with COMMAND_LOCK:
+            _BUSY_SINCE = time.monotonic()
             try:
                 box["result"] = run_command(args)
             except SystemExit:
                 box["result"] = {"ok": False, "error": "bad arguments"}
             except BaseException as exc:  # noqa: BLE001 - one request must never kill the daemon
                 box["result"] = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+            finally:
+                _BUSY_SINCE = None
 
     worker = threading.Thread(target=work, daemon=True)
     worker.start()
@@ -1210,15 +1343,13 @@ def _execute(args: list[str], timeout: float) -> dict | None:
 
 def create_server(port: int | None = None, state_file: str | None = None,
                   host: str = HOST, token: str | None = None) -> _DaemonServer:
-    """Bind the loopback server and write its state file; `serve` then runs its loop."""
+    """Bind the loopback server and write its state file; `serve` then runs its loop.
+
+    An `OSError` from the bind is left as it is — `serve` turns it into one JSON line and a non-zero
+    exit, and `address_in_use(exc)` says whether another daemon already holds the port (F1)."""
     if host != HOST:
         raise AgentError(f"refusing to bind {host!r}: the agent listens on {HOST} only")
-    if port is None:
-        raw = os.environ.get(DAEMON_PORT_ENV) or str(DAEMON_PORT)
-        try:
-            port = int(raw)
-        except ValueError as exc:
-            raise AgentError(f"{DAEMON_PORT_ENV}={raw!r} is not a port") from exc
+    port = default_daemon_port() if port is None else int(port)
     sid = session_id()
     token = token or secrets.token_hex(16)
     path = str(state_file) if state_file else default_state_file(sid)
@@ -1241,9 +1372,24 @@ def create_server(port: int | None = None, state_file: str | None = None,
 
 
 def serve(port: int | None = None, state_file: str | None = None, host: str = HOST) -> int:
-    """Run the long-lived agent until ``POST /shutdown`` (or Ctrl-C); the bridge wraps this."""
+    """Run the long-lived agent until ``POST /shutdown`` (or Ctrl-C); the bridge wraps this.
+
+    A port another daemon already holds is a clean refusal, not a traceback (audit-c1 F1): `serve`
+    prints one JSON line naming the port and returns non-zero, so a client that started it by
+    mistake sees a clear failure and can fall back to the one-shot path."""
     _dpi_aware()
-    server = create_server(port=port, state_file=state_file, host=host)
+    try:
+        bound_port = default_daemon_port() if port is None else int(port)
+        server = create_server(port=bound_port, state_file=state_file, host=host)
+    except OSError as exc:
+        busy = address_in_use(exc)
+        print(json.dumps({"ok": False,
+                          "error": f"cannot listen on {host}:{bound_port}: {exc}",
+                          "port_in_use": busy}), flush=True)
+        return 1
+    except AgentError as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}), flush=True)
+        return 1
     path, token = server.mu_state_file, server.mu_token
     try:
         server.serve_forever(poll_interval=0.2)
@@ -1258,7 +1404,8 @@ def serve(port: int | None = None, state_file: str | None = None, host: str = HO
 def build_serve_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="win_agent serve")
     p.add_argument("--port", type=int, default=None,
-                   help=f"loopback port (default {DAEMON_PORT}, else {DAEMON_PORT_ENV})")
+                   help=f"loopback port (default {DAEMON_PORT} + this checkout's offset, "
+                        f"else {DAEMON_PORT_ENV})")
     p.add_argument("--state-file", default=None,
                    help=f"where to write the token/pid/sha record (default {DAEMON_STATE_NAME})")
     return p
