@@ -121,9 +121,16 @@ def same_option(one, other):
 # outline proves *where* the selection sits on the grid; only the words inside that outline prove
 # *which card* it is. So the outline may name a row only when that row's own label is inside the
 # band, and a transaction card inside the band is always a stop: Space there would move the
-# player (practice squad, IR, captain, sign, promote, release) instead of opening his edit screen.
-RAIL_TRANSACTION_WORDS = ("MOVE TO", "PRACTICE SQUAD", "PLACE PLAYER ON IR", "SET AS CAPTAIN",
-                          "SIGN", "PROMOTE", "RELEASE")
+# player (practice squad, IR, captain, sign, promote, release, trade, waive, cut, demote) instead
+# of opening his edit screen. The words are a **guard**, not the only guard: the band is also an
+# allow-list (audit-c1 N1 on `356ce017`), so a readable band that does not carry the label presses
+# nothing even when the border reader claims it read that label — the deny-list only has to catch
+# the readings the allow-list cannot see (a band that reads a transaction card *and* the label, or
+# a reading whose words the label does not share).
+RAIL_TRANSACTION_WORDS = ("MOVE TO", "PRACTICE SQUAD", "PLACE PLAYER ON IR", "PLACE ON IR",
+                          "SET AS CAPTAIN", "REMOVE AS CAPTAIN", "ADD TO TRADE BLOCK",
+                          "TRADE AWAY", "TRADEAWAY", "WAIVE", "CUT", "DEMOTE",
+                          "SIGN", "RE-SIGN", "RESIGN", "PROMOTE", "RELEASE")
 RAIL_WORD_MARGIN = 12       # px the rail's x column is widened for an OCR box's own edges
 
 
@@ -186,6 +193,17 @@ def rail_label_in_band(frame, rail, band, label):
         if line and (label_match(line, label) or norm(label) in f" {line} "):
             return True
     return False
+
+
+def rail_band_readable(frame, rail, band):
+    """Whether the outlined band read any word at all — the allow-list's own precondition.
+
+    A band that read nothing (no PNG, an outline off the frame, OCR that lost the card) proves
+    nothing either way, so `confirm_on` keeps its older rule there: the border read decides. A
+    band that *did* read is a positive statement about which card is outlined, and then only a
+    label the band itself carries may be pressed (audit-c1 N1 on `356ce017`).
+    """
+    return any(line.strip() for line in rail_band_lines(frame, rail, band))
 
 
 def rail_row_reads_as(spec, row, line):
@@ -1271,8 +1289,8 @@ class Pilot:
         * the rail must be the catalogued one: every visible row label has to be `rail.rows`'s
           label for that row, in order (`rail_layout_refusal`). The grid maps pixels to a row
           *number*, and this card's rail is not fixed per player (Jalen Coker's held MOVE TO /
-          PRACTICE SQUAD at slot 4 and EDIT PLAYER at slot 5), so a row that reads as another
-          card is a stop before any key — never a walk by row count.
+          PRACTICE SQUAD at k=4 and EDIT PLAYER at k=5 — 0-based, the fifth and sixth rows), so a
+          row that reads as another card is a stop before any key — never a walk by row count.
         """
         screen = self.screen
         spec = self.spec()
@@ -1503,6 +1521,12 @@ class Pilot:
         caller expects CONTINUE to resume. With it, CONTINUE is allowed **only** when
         `continue_refusal` finds one of its two proofs; without it CONTINUE is refused exactly as
         before. The proof travels on `self.continue_proof_used` for the caller's after-press check.
+
+        A screen with a catalog `rail` reads the outline's band twice before Space: a transaction
+        word inside it is a stop (the deny-list), and, when the band read anything at all, a
+        `label` the band does not carry is a stop too (the allow-list, audit-c1 N1 on `356ce017`).
+        Both run before any border read, so neither a border misread nor the grid's row number can
+        turn Space into a roster move.
         """
         if self.screen != screen:
             self.look()
@@ -1536,13 +1560,28 @@ class Pilot:
         if rail:
             # The rail is not fixed per player (audit-c1 M-2438 F1): an outline on a card whose
             # own words are a roster transaction (MOVE TO / PRACTICE SQUAD, PLACE PLAYER ON IR,
-            # SET AS CAPTAIN, SIGN, PROMOTE, RELEASE) must never take Space, whatever row the
+            # SET AS CAPTAIN, REMOVE AS CAPTAIN, ADD TO TRADE BLOCK, TRADE AWAY, WAIVE, CUT,
+            # DEMOTE, SIGN, RE-SIGN, PROMOTE, RELEASE) must never take Space, whatever row the
             # grid's arithmetic calls it.
             word = rail_band_word(self.frame, rail, band)
             if word is not None:
                 self.stop(f"{screen}'s outlined rail card carries the transaction word {word!r} "
                           f"inside its band ({int(band[0])}-{int(band[1])}), so it is not the card "
                           f"{label!r} names; not pressing", Stuck)
+            # **The band is an allow-list** (audit-c1 N1 on `356ce017`): when it read anything,
+            # `label`'s own words have to be inside it before Space, whatever the border read
+            # says. The border read used to keep the authority here, and a border misread as
+            # EDIT PLAYER over a band holding TRADE AWAY pressed Space on a live roster move.
+            # Every legitimate press frame carries the label in its band (0167, and Coker's
+            # 0038/0007 with his own EDIT PLAYER outlined), so this refuses only compositions
+            # whose two reads disagree. An unreadable band proves nothing and is left as before.
+            if rail_band_readable(self.frame, rail, band) and not rail_label_in_band(
+                    self.frame, rail, band, label):
+                lines = " / ".join(line for line in rail_band_lines(self.frame, rail, band)
+                                   if line)
+                self.stop(f"{screen}'s outlined band ({int(band[0])}-{int(band[1])}) reads "
+                          f"{lines!r} and does not carry {label!r}: the band is an allow-list, "
+                          f"so {label!r} is not confirmed there", Stuck)
         # `confirm_needs_highlight` forces the border read on a screen whose confirmable row is a
         # live name rather than a catalog option (USER_TEAMS: the caller names the character and
         # the border must be on that row before Space opens its ACTIONS menu). Without it the read
@@ -1567,7 +1606,10 @@ class Pilot:
                 # fallback for a row the label reader cannot name (three of PLAYER_CARD's eight
                 # cards wrap their label onto two OCR lines), so it can never override a border
                 # that read a *different* row — RELEASE against a rail on EDIT PLAYER is two reads
-                # of the same selection disagreeing, and that is a stop with no key.
+                # of the same selection disagreeing, and that is a stop with no key. It does not
+                # work the other way either (audit-c1 N1): a border that *does* name the label
+                # over a band that reads something else never reaches here, because the band's
+                # allow-list above already stopped the press.
                 # **The name must be inside the outline** (audit-c1 M-2438 F1): the grid's row
                 # number alone pinned Space to whatever card happened to sit there, and on a
                 # player whose rail differs that was the practice-squad card. A label the band

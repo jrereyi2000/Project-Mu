@@ -1034,6 +1034,156 @@ def test_a_transaction_card_inside_the_band_forces_a_stop(tmp_path):
     assert driver.keys == [], driver.keys
 
 
+def card_frame_with_band_only(*band_words):
+    """0167 with `band_words` as the outlined band's only text and EDIT PLAYER moved out of it.
+
+    The outline is untouched (the PNG is the saved look) and EDIT PLAYER's own words still sit on
+    the frame, at row 2's height, so `confirm_needs` passes and the grid still calls the outlined
+    row EDIT PLAYER: only the band's own reading can tell which card is under the outline.
+    """
+    doc = json.loads((FIXTURES / "player_card_rail_row8_0167.json").read_text())
+    png = str(FIXTURES / doc["png"]) if doc.get("png") else None
+    line = max((w.get("line", 0) for w in doc.get("words") or []), default=0) + 1
+    words = [w for w in doc.get("words") or []
+             if not (str(w.get("text", "")).upper() in ("EDIT", "PLAYER")
+                     and 800 < w["box"][1] < 860)]
+    words += [{"text": "EDIT", "box": [45, 300, 26, 12], "line": line + 1},
+              {"text": "PLAYER", "box": [75, 300, 41, 12], "line": line + 1}]
+    words += [{"text": text, "box": [40 + i * 30, 828, 25, 12], "line": line}
+              for i, text in enumerate(band_words)]
+    return Frame(png, words, doc.get("lines") or [], doc.get("size")), " ".join(band_words)
+
+
+@pytest.mark.parametrize("band_words", [
+    ("TRADE", "AWAY"),
+    ("TRADEAWAY",),                 # the measured lost-space reading of TRADE AWAY
+    ("ADD", "TO", "TRADE", "BLOCK"),
+    ("ADDTOTRADEBLOCK",),
+    ("REMOVE", "AS", "CAPTAIN"),
+    ("REMOVEAS", "CAPTAIN"),        # the measured Coker reading of REMOVE AS CAPTAIN
+    ("WAIVE",),
+    ("CUT",),
+    ("PLACE", "ON", "IR"),
+    ("PLACE", "PLAYER", "ON", "IR"),
+    ("DEMOTE",),
+    ("RE-SIGN",),
+    ("RESIGN",),                    # the same word with the hyphen lost
+])
+def test_a_trade_or_roster_card_in_the_band_stops_under_any_border_read(tmp_path, band_words):
+    """audit-c1 N1 on `356ce017`: a border misread as EDIT PLAYER used to press Space here.
+
+    The band holds only the transaction card (TRADE AWAY, ADD TO TRADE BLOCK, REMOVE AS CAPTAIN,
+    WAIVE, CUT, PLACE ON IR, DEMOTE, RE-SIGN — the words the deny-list was missing), the border
+    reader is told to answer EDIT PLAYER, and the frame still carries EDIT PLAYER elsewhere, so
+    only the band's own reading can stop the press. Red on `356ce017`: `PRESSED ['space']`.
+    """
+    frame, band_text = card_frame_with_band_only(*band_words)
+    assert frame.has("EDIT PLAYER"), "the words are on the frame; only the band lacks them"
+    for reader in ("EDIT PLAYER", None):
+        pilot, driver = _pilot(tmp_path, frame,
+                               highlight_reader=lambda f, labels, spec, r=reader: r)
+        pilot.look()
+        assert pilot.screen == "PLAYER_CARD"
+        with pytest.raises(Stuck) as stop:
+            pilot.confirm_on("PLAYER_CARD", "EDIT PLAYER")
+        assert driver.keys == [], driver.keys
+        assert "carries the transaction word" in str(stop.value), (band_text, str(stop.value))
+
+
+@pytest.mark.parametrize("band_words", [("GOALS",), ("STATS", "&", "CONTRACTS"),
+                                        ("VIEW", "IN", "DEPTH", "CHART")])
+def test_the_outlined_band_is_an_allow_list_whatever_the_border_reads(tmp_path, band_words):
+    """audit-c1 N1's fix, not just its word list: the band is an **allow-list**.
+
+    Delete every transaction word from the frame and the rule still holds: a readable band that
+    does not carry EDIT PLAYER's own words takes no Space, whatever the border read says. Before
+    the fix the band was only consulted when the border read could not name the label, so an
+    injected EDIT PLAYER was enough to press Space over `GOALS`. Red on `356ce017`.
+    """
+    frame, band_text = card_frame_with_band_only(*band_words)
+    pilot, driver = _pilot(tmp_path, frame,
+                           highlight_reader=lambda f, labels, spec: "EDIT PLAYER")
+    pilot.look()
+    assert pilot.screen == "PLAYER_CARD"
+    assert pilot.rail_selected() == (7, "EDIT PLAYER"), "the grid still calls the row EDIT PLAYER"
+    with pytest.raises(Stuck) as stop:
+        pilot.confirm_on("PLAYER_CARD", "EDIT PLAYER")
+    assert "allow-list" in str(stop.value), str(stop.value)
+    assert "does not carry 'EDIT PLAYER'" in str(stop.value), str(stop.value)
+    assert driver.keys == [], driver.keys
+
+
+def test_the_allow_list_still_presses_the_band_that_carries_edit_player(tmp_path):
+    """The other half: 0167's own band is written EDIT PLAYER, so the allow-list lets it through.
+
+    Both border reads that may legitimately arrive on that frame press exactly once — including
+    the injected EDIT PLAYER — so the rule refuses compositions, not cards.
+    """
+    frame = fixture_frame("player_card_rail_row8_0167")
+    for reader in (None, "EDIT PLAYER"):
+        pilot, driver = _pilot(tmp_path, frame,
+                               highlight_reader=lambda f, labels, spec, r=reader: r)
+        pilot.look()
+        pilot.confirm_on("PLAYER_CARD", "EDIT PLAYER")
+        assert driver.presses == ["space"], driver.keys
+
+
+def test_the_deny_list_still_stops_a_band_that_also_reads_edit_player(tmp_path):
+    """Both guards are live, and this is the composition that needs the deny-list.
+
+    A band whose OCR gives EDIT PLAYER *and* TRADE AWAY (a wrapped neighbouring row, a stray
+    reading) passes the allow-list and must still be refused: a roster move that also carries the
+    words EDIT PLAYER is exactly the case the word list is for. audit-c1's `adv.py` case (i).
+    """
+    doc = json.loads((FIXTURES / "player_card_rail_row8_0167.json").read_text())
+    png = str(FIXTURES / doc["png"]) if doc.get("png") else None
+    line = max((w.get("line", 0) for w in doc.get("words") or []), default=0) + 1
+    words = list(doc.get("words") or []) + [
+        {"text": "TRADE", "box": [40, 790, 26, 12], "line": line},
+        {"text": "AWAY", "box": [70, 790, 26, 12], "line": line}]
+    frame = Frame(png, words, doc.get("lines") or [], doc.get("size"))
+    pilot, driver = _pilot(tmp_path, frame,
+                           highlight_reader=lambda f, labels, spec: "EDIT PLAYER")
+    pilot.look()
+    assert frame.has("EDIT PLAYER"), "EDIT PLAYER is still in the band, so the allow-list passes"
+    with pytest.raises(Stuck) as stop:
+        pilot.confirm_on("PLAYER_CARD", "EDIT PLAYER")
+    assert "transaction word 'TRADE AWAY'" in str(stop.value), str(stop.value)
+    assert driver.keys == [], driver.keys
+
+
+COKER_CARD_LOOKS = (
+    CORPUS / "2026-11-17_074627_tier_t_freshroute" / "steps" / "0038_PLAYER_CARD.json",
+    CORPUS / "2026-11-17_playeredit_edit" / "steps" / "0007_PLAYER_CARD.json",
+)
+
+@pytest.mark.skipif(not all(p.is_file() for p in COKER_CARD_LOOKS),
+                    reason="data/pilot_runs is git-ignored and absent")
+@pytest.mark.parametrize("path", COKER_CARD_LOOKS, ids=("freshroute-0038", "playeredit-0007"))
+def test_cokers_own_edit_player_card_still_presses(tmp_path, path):
+    """The allow-list must not re-refuse a rail the *grid* misnames (audit-c1 N1's own check).
+
+    Coker's seven-card rail puts EDIT PLAYER at k=5, where the catalog's grid names TRADE AWAY, so
+    `rail_selected` reads `(5, 'TRADE AWAY')` — but the band under that outline is written EDIT
+    PLAYER and the border read names it too. Both of the auditor's live frames must still press
+    exactly once; a rule that refused on the row number would break the card the route exists for.
+    """
+    doc = json.loads(path.read_text())
+    png = path.with_suffix(".png")
+    frame = Frame(str(png), doc.get("words") or [], doc.get("lines") or [], doc.get("size"))
+    pilot, driver = _pilot(tmp_path, frame)
+    pilot.look()
+    assert pilot.screen == "PLAYER_CARD"
+    assert pilot.rail_selected() == (5, "TRADE AWAY"), "the grid misnames Coker's EDIT PLAYER row"
+    from tools.madden_pilot.navigate import rail_label_in_band
+    from tools.madden_pilot.screens import rail_band as band_of
+    spec = CAT["screens"]["PLAYER_CARD"]
+    band = band_of(frame, spec["rail"])
+    assert rail_label_in_band(frame, spec["rail"], band, "EDIT PLAYER"), band
+    pilot.confirm_on("PLAYER_CARD", "EDIT PLAYER")
+    assert driver.presses == ["space"], driver.keys
+
+
 def test_rail_walk_refuses_a_rail_that_is_not_the_catalogued_one(tmp_path):
     """M-2438 F1's layout rule: the card's rail is not fixed per player, so a row that reads as
     another card is a stop **before any key** — never a walk by row count."""
@@ -1053,7 +1203,8 @@ COKER_RAIL = CORPUS / "2026-11-17_playeredit_edit" / "steps" / "0002_PLAYER_CARD
                     reason="data/pilot_runs is git-ignored and absent")
 def test_the_real_coker_card_rail_is_refused_offline(tmp_path):
     """The measured different rail (M-2438 F1): Jalen Coker's seven cards, MOVE TO / PRACTICE
-    SQUAD at slot 4. The catalog's grid cannot name that rail, so the walk stops with no key.
+    SQUAD at k=4 (0-based; the fifth row) and EDIT PLAYER at k=5. The catalog's grid cannot name
+    that rail, so the walk stops with no key.
 
     `0002` is the walk's arrival frame; `0006`'s outline is on the practice-squad card itself.
     """
