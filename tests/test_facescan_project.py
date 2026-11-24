@@ -176,3 +176,24 @@ def test_prepare_head_reports_a_failed_render(tmp_path):
     result = project.prepare_head(tmp_path, "m", "c", render=lambda *a, **k: {"ok": False, "error": "boom"},
                                   detect=lambda p: {})
     assert not result["ok"] and "boom" in result["error"]
+
+
+def test_ring_tone_shift_moves_the_tone_and_keeps_the_contrast(tmp_path):
+    head, base = write_head(tmp_path)
+    photo, lm = write_photo(tmp_path)
+    off = project.project_paint(base, photo, lm, head, tmp_path / "off.png", delight_sigma=0.0, tone_match="off")
+    ring = project.project_paint(base, photo, lm, head, tmp_path / "ring.png", delight_sigma=0.0, tone_match="ring")
+    assert off["ok"] and ring["ok"]
+    a = np.asarray(Image.open(tmp_path / "off.png").convert("RGB")).astype(float)
+    b = np.asarray(Image.open(tmp_path / "ring.png").convert("RGB")).astype(float)
+    # The photo's left/right split survives the shift (contrast kept) ...
+    assert abs((a[140, 100] - a[140, 156]).mean() - (b[140, 100] - b[140, 156]).mean()) < 4
+    # ... while the face as a whole moved toward the base's darker skin.
+    assert b[140, 128].mean() < a[140, 128].mean() - 10
+
+
+def test_unknown_tone_mode_is_refused(tmp_path):
+    head, base = write_head(tmp_path)
+    photo, lm = write_photo(tmp_path)
+    with pytest.raises(project.ProjectError, match="tone_match"):
+        project.project_paint(base, photo, lm, head, tmp_path / "o.png", tone_match="sepia")

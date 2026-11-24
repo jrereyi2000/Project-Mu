@@ -744,7 +744,7 @@ def test_blender_render_handles_frostbite_scale_and_filters_lod0_and_head_meshes
     assert head_mat.name == "mu_facescan_paint"
     assert eye_mat.name == "mu_facescan_cornea"
     eye_bsdf = next(n for n in eye_mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    assert eye_bsdf.inputs["Base Color"].default_value == (0.75, 0.75, 0.75, 1.0)
+    assert eye_bsdf.inputs["Base Color"].default_value == blender_render.SCLERA  # iris/pupil ramp drawn over it
     assert eye_bsdf.inputs["Roughness"].default_value == 0.25
 
     # Camera framed on head_objs (~0.004 height -> distance ~0.0088) and clip_start < 0.001!

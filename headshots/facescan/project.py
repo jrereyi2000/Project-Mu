@@ -18,7 +18,10 @@ The projection painter works in the one space where a photo and a head agree, a 
    in that view (the face region, feathered at its edge, the eyes and lids at zero), and
    back-projects colour and weight onto the UV sheet through the coordinate pass, filling the
    sub-pixel gaps by normalised convolution.
-3. The projected skin is tone-matched to the base's skin at the blend edge, optionally de-lit
+3. The projected skin keeps the photo's own colour by default (`tone_match="off"`): the tone bucket
+   already chose a base of the player's tone, and on `buf_12` (2026-11-24, iris eyes, 12 players)
+   the UV painter's full Lab mean+spread match cost ~0.1 of render cosine (0.221 vs 0.319) and a
+   ring-only offset (`"ring"`) scored the same as none (0.311) but read orange. It is de-lit
    (the photo's low-frequency shading swapped for the base texture's), and composited. The eye and
    lid texels are the base's own, byte for byte (the blink rule `compose.paint` enforces too), and
    when the photo's mouth is open (a smile showing teeth) the base keeps its own lips.
@@ -263,6 +266,38 @@ def _fill(num: np.ndarray, den: np.ndarray, hits: np.ndarray, sigma: float) -> t
     return colour, np.clip(weight, 0.0, 1.0)
 
 
+#: The ring offset's colour (a, b) part is capped, in Lab units: a skin tone shift is a few units,
+#: and a larger one means the ring caught hair or beard, not skin.
+RING_AB_CAP = 6.0
+#: Ring pixels further than this (Lab distance) from their side's median are hair, beard or shadow.
+RING_SKIN_RADIUS = 14.0
+
+
+def _ring_shift(photo_rgb: np.ndarray, base_rgb: np.ndarray, ring: np.ndarray, region: np.ndarray) -> np.ndarray:
+    """Shift the projected photo by one Lab offset so its own edge skin meets the base's there.
+
+    Like with like: the photo's pixels in the blend-edge ring against the base's in the same ring,
+    an offset of medians only. Each side keeps only its skin-like pixels (within `RING_SKIN_RADIUS`
+    of its own median), because the ring also crosses the photo's hairline and beard, and the colour
+    part of the offset is capped at `RING_AB_CAP`. Matching the whole face's mean and spread to the
+    edge (`full`, the UV painter's way) also rescales the face's contrast toward the cheek ring's,
+    which flattens features: on `buf_12` it cost ~0.1 of render cosine against the photo.
+    """
+    def lab(rgb: np.ndarray) -> np.ndarray:
+        return cv2.cvtColor(np.clip(rgb, 0, 255).astype(np.uint8), cv2.COLOR_RGB2LAB).astype(np.float32)
+
+    def skin_median(pixels: np.ndarray) -> np.ndarray:
+        centre = np.median(pixels, axis=0)
+        near = np.linalg.norm(pixels - centre, axis=1) <= RING_SKIN_RADIUS
+        return np.median(pixels[near], axis=0) if near.sum() >= 50 else centre
+
+    photo_lab, base_lab = lab(photo_rgb), lab(base_rgb)
+    offset = skin_median(base_lab[ring]) - skin_median(photo_lab[ring])
+    offset[1:] = np.clip(offset[1:], -RING_AB_CAP, RING_AB_CAP)
+    shifted = photo_lab + np.where(region[..., None], offset, 0.0).astype(np.float32)
+    return cv2.cvtColor(np.clip(shifted, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB).astype(np.float64)
+
+
 def _delight(photo_rgb: np.ndarray, base_rgb: np.ndarray, region: np.ndarray, sigma: float) -> np.ndarray:
     """Swap the photo's low-frequency luminance for the base texture's inside `region`.
 
@@ -296,7 +331,7 @@ def project_paint(
     *,
     delight_sigma: float = DELIGHT_SIGMA,
     edge_feather: float = EDGE_FEATHER,
-    tone_match: bool = True,
+    tone_match: bool | str = "off",
 ) -> dict:
     """Paint `photo` onto the base head's `_color` texture by front-view projection.
 
@@ -383,8 +418,16 @@ def project_paint(
 
     # 4. Tone match to the base's skin at the blend edge, then de-light.
     painted = colour
-    if tone_match:
-        ring = (uv_weight > 0.02) & (uv_weight < 0.6)
+    mode = {True: "ring", False: "off", None: "off"}.get(tone_match, tone_match)
+    if mode not in ("ring", "full", "off"):
+        raise ProjectError(f"unknown tone_match {tone_match!r}: ring, full or off")
+    ring = (uv_weight > 0.02) & (uv_weight < 0.6)
+    if mode == "ring":
+        if int(ring.sum()) >= 200:
+            painted = _ring_shift(colour, base[..., :3].astype(np.float64), ring, region)
+        else:
+            warnings.append("too few base skin texels at the blend edge to tone-match against")
+    elif mode == "full":
         reference = base[..., :3][ring]
         if reference.shape[0] >= 200:
             rgba = np.zeros((tex_h, tex_w, 4), dtype=np.uint8)

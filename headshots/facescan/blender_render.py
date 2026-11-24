@@ -111,15 +111,50 @@ def _painted_material(bpy, image, name="mu_facescan_paint"):
     return _ensure_principled(material, image)
 
 
+#: The eye shader's forward direction (the front camera looks along +Y at the head) and the cosines
+#: at which the iris and the pupil begin: the eyes look straight ahead in a head's bind pose.
+EYE_FORWARD = (0.0, -1.0, 0.0)
+IRIS_COS = 0.955   # ~17 degrees off the gaze
+PUPIL_COS = 0.988  # ~9 degrees
+SCLERA = (0.78, 0.76, 0.72, 1.0)
+IRIS = (0.12, 0.07, 0.04, 1.0)
+PUPIL = (0.01, 0.01, 0.01, 1.0)
+
+
 def _cornea_material(bpy, name="mu_facescan_cornea"):
-    """A pale neutral cornea material for eye meshes so they read cleanly in previews."""
+    """An eye material with a sclera, a dark-brown iris and a pupil, so a render is not blank-eyed.
+
+    The game draws the eyes from their own texture, which Tier T never exports; a white eyeball
+    reads to a face recogniser as a different face, and it did so equally for every render, which
+    hid how much of a likeness the head carried (M-2466 item 4). The iris is procedural: where the
+    eye's surface normal faces the gaze (`EYE_FORWARD`) the colour ramps from sclera to iris
+    (`IRIS_COS`) to pupil (`PUPIL_COS`). A build without the nodes keeps the pale neutral eye.
+    """
     material = bpy.data.materials.new(name)
-    _nodes, _links, bsdf = _get_or_create_bsdf(material)
+    nodes, links, bsdf = _get_or_create_bsdf(material)
     try:
-        bsdf.inputs["Base Color"].default_value = (0.75, 0.75, 0.75, 1.0)
+        bsdf.inputs["Base Color"].default_value = SCLERA
         bsdf.inputs["Roughness"].default_value = 0.25
         bsdf.inputs["Metallic"].default_value = 0.0
     except KeyError:
+        pass
+    try:
+        geometry = nodes.new("ShaderNodeNewGeometry")
+        facing = nodes.new("ShaderNodeVectorMath")
+        facing.operation = "DOT_PRODUCT"
+        facing.inputs[1].default_value = EYE_FORWARD
+        ramp = nodes.new("ShaderNodeValToRGB")
+        elements = ramp.color_ramp.elements
+        elements[0].position, elements[0].color = IRIS_COS - 0.004, SCLERA
+        elements[1].position, elements[1].color = IRIS_COS, IRIS
+        stop = elements.new(PUPIL_COS - 0.002)
+        stop.color = IRIS
+        pupil = elements.new(PUPIL_COS)
+        pupil.color = PUPIL
+        links.new(geometry.outputs["Normal"], facing.inputs[0])
+        links.new(facing.outputs["Value"], ramp.inputs["Fac"])
+        links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    except (AttributeError, KeyError, RuntimeError, TypeError):
         pass
     return material
 
