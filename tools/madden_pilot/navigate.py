@@ -580,6 +580,7 @@ class Pilot:
     def __init__(self, catalog, run_dir, driver=None, *, title=TITLE, policy=None, unknown_limit=20,
                  stuck_limit=3, highlight_reader=None, sleep=time.sleep, clock=time.monotonic,
                  initial_step=0, initial_last_known=None, initial_loaded_franchise=None,
+                 initial_back_cleared=False, initial_back_cleared_on=None,
                  loaded_state_path=_UNSET, process_identity=None):
         """policy: {screen: [labels]} extra confirm_ok labels; naming a `forbidden_confirm`
         screen here allows exactly those labels on it. highlight_reader(frame, labels, spec)
@@ -588,8 +589,11 @@ class Pilot:
         The `initial_*` keywords carry a stepped session's own state across CLI invocations
         (plan PILOT_STEP_ADVANCE_PLAN §2.1): the step counter numbers `steps/NNNN_*` on from the
         last call instead of overwriting it, and `last_known`/`loaded_franchise` come back from
-        `run_dir/step_state.json`. Their defaults keep a single-process run exactly as it was:
-        step 0, nothing known, nothing loaded."""
+        `run_dir/step_state.json`. `initial_back_cleared`/`initial_back_cleared_on` carry the
+        confirm's Back block too, so a `step-do confirm` followed by a separate `step-do goto`
+        cannot take a Back on the frozen advance frame (audit-cp F1 on `d051c438`, M-2527). Their
+        defaults keep a single-process run exactly as it was: step 0, nothing known, nothing
+        loaded, Back eligible."""
         if driver is None:
             from tools.madden_pilot import win as driver
         self.catalog = catalog
@@ -642,8 +646,10 @@ class Pilot:
         # that a confirm just started (an advance or a save transition, audit-c1 M1). `_back_cleared_on`
         # is that pressed-on screen, so a look that still reads it (the menu has not redrawn yet,
         # or a hash-first look reused the very frame) keeps Back off (audit-cp N1 on `1a6517c2`).
-        self._back_cleared = False
-        self._back_cleared_on = None
+        # The stepped engine hydrates both from `step_state.json`, because it builds a fresh Pilot
+        # per `step-do` call (audit-cp F1 on `d051c438`).
+        self._back_cleared = bool(initial_back_cleared)
+        self._back_cleared_on = initial_back_cleared_on
         self.recovery_ok = False
         self._recovering = 0
         self.unknown_run = 0
@@ -1539,11 +1545,13 @@ class Pilot:
         `continue_refusal` finds one of its two proofs; without it CONTINUE is refused exactly as
         before. The proof travels on `self.continue_proof_used` for the caller's after-press check.
 
-        A screen with a catalog `rail` reads the outline's band twice before Space: a transaction
-        word inside it is a stop (the deny-list), and, when the band read anything at all, a
-        `label` the band does not carry is a stop too (the allow-list, audit-c1 N1 on `356ce017`).
-        Both run before any border read, so neither a border misread nor the grid's row number can
-        turn Space into a roster move.
+        A screen with a catalog `rail` reads the outline's band before Space: a transaction word
+        inside it is a stop (the deny-list), and, when the band read anything at all, a `label` the
+        band does not carry is a stop too (the allow-list, audit-c1 N1 on `356ce017`). An outline
+        that **is** found but whose band read no words is a stop as well (audit-c1 M-2521's LOW):
+        the frame then carries nothing that names the outlined card, so a border read from a box
+        outside the outline cannot press. All of it runs before any border read, so neither a
+        border misread nor the grid's row number can turn Space into a roster move.
         """
         if self.screen != screen:
             self.look()
@@ -1575,6 +1583,16 @@ class Pilot:
         rail = spec.get("rail") or {}
         band = rail_band(self.frame, rail) if rail else None
         if rail:
+            # **An outline whose band read nothing names no card** (audit-c1 M-2521's LOW).
+            # `rail_band_readable` used to be only the allow-list's precondition, so an empty band
+            # kept the older rule and a border read from a box *outside* the outline could press
+            # Space over a card whose own words were lost. An outline found and unreadable is a
+            # frame that proves nothing about which card is under it, and every legitimate press
+            # frame carries a readable band, so this refuses with no key.
+            if band is not None and not rail_band_readable(self.frame, rail, band):
+                self.stop(f"{screen}'s rail outline was found ({int(band[0])}-{int(band[1])}) but "
+                          f"its band read no words at all, so nothing proves which card {label!r} "
+                          f"is; not pressing", Stuck)
             # The rail is not fixed per player (audit-c1 M-2438 F1): an outline on a card whose
             # own words are a roster transaction (MOVE TO / PRACTICE SQUAD, PLACE PLAYER ON IR,
             # SET AS CAPTAIN, REMOVE AS CAPTAIN, ADD TO TRADE BLOCK, TRADE AWAY, WAIVE, CUT,

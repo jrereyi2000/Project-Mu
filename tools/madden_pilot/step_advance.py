@@ -446,6 +446,10 @@ class StepState:
             "status": "active",
             "loaded_franchise": fields.pop("loaded_franchise", None),
             "last_known": None,
+            # The confirm's Back block (audit-cp F1 on `d051c438`): set by every step's sync, and
+            # restored into the next call's Pilot. A new session has pressed no confirm.
+            "back_cleared": False,
+            "back_cleared_on": None,
             "last_screen": None,
             "last_clock": None,
             "last_week": None,
@@ -798,7 +802,12 @@ def _pilot(state, catalog, driver=None, highlight_reader=None, sleep=None, clock
     """A Pilot hydrated from `step_state.json`, so steps number on across CLI calls."""
     kwargs = {"initial_step": state.step_count,
               "initial_last_known": state.get("last_known"),
-              "initial_loaded_franchise": state.get("loaded_franchise")}
+              "initial_loaded_franchise": state.get("loaded_franchise"),
+              # The confirm's Back block is session state the Pilot keeps on itself, so a fresh
+              # Pilot per `step-do` call would hand a frozen advance frame its one Back
+              # (audit-cp F1 on `d051c438`). Both fields ride in `step_state.json`.
+              "initial_back_cleared": bool(state.get("back_cleared")),
+              "initial_back_cleared_on": state.get("back_cleared_on")}
     if highlight_reader is not None:
         kwargs["highlight_reader"] = highlight_reader
     if sleep is not None:
@@ -1726,6 +1735,11 @@ def _sync_state(state, pilot, observation, *, action=None, arg=None, elapsed=0.0
         time_words=observation.get("time_words") or [],
         ocr=observation.get("ocr"),
         loaded_franchise=pilot.loaded_franchise,
+        # The confirm's Back block, kept so the next call's fresh Pilot restores it (audit-cp F1
+        # on `d051c438`): without it a `step-do confirm` on ADVANCE_MENU and a separate
+        # `step-do goto` handed the frozen advance frame the Back M1 exists to prevent.
+        back_cleared=bool(pilot._back_cleared),
+        back_cleared_on=pilot._back_cleared_on,
     )
     if phase:
         state.set(phase=phase)

@@ -958,7 +958,12 @@ def rail_frame_with_edit_player_moved_out_of_the_band():
 
 def test_the_rail_fallback_names_a_row_only_inside_the_outlined_band(tmp_path):
     """audit-c1 M-2438 F1: the outline's row *number* is not a name. With `EDIT PLAYER`'s words
-    on the frame but outside the band, `confirm_on` stops with no key."""
+    on the frame but outside the band, `confirm_on` stops with no key.
+
+    Moving those words out leaves the band with **no** words at all, which audit-c1 M-2521's LOW
+    now refuses one read earlier ("read no words at all"); the frame is stopped either way, and
+    the band never names the row.
+    """
     frame = rail_frame_with_edit_player_moved_out_of_the_band()
     assert frame.has("EDIT PLAYER"), "the words are on the frame; only the band lacks them"
     pilot, driver = _pilot(tmp_path, frame, highlight_reader=lambda f, labels, spec: None)
@@ -968,7 +973,7 @@ def test_the_rail_fallback_names_a_row_only_inside_the_outlined_band(tmp_path):
     assert pilot.highlighted() is None
     with pytest.raises(Stuck) as stop:
         pilot.confirm_on("PLAYER_CARD", "EDIT PLAYER")
-    assert "not inside the outlined band" in str(stop.value), str(stop.value)
+    assert "read no words at all" in str(stop.value), str(stop.value)
     assert driver.keys == [], driver.keys
 
 
@@ -1111,6 +1116,38 @@ def test_the_outlined_band_is_an_allow_list_whatever_the_border_reads(tmp_path, 
     assert "allow-list" in str(stop.value), str(stop.value)
     assert "does not carry 'EDIT PLAYER'" in str(stop.value), str(stop.value)
     assert driver.keys == [], driver.keys
+
+
+def test_an_outlined_band_that_read_nothing_is_a_stop(tmp_path):
+    """audit-c1 M-2521's LOW: an outline **is** found but its band's OCR is empty.
+
+    `rail_band_readable` was only the allow-list's precondition, so a band that read nothing kept
+    the older rule: the border read decided, and a border naming EDIT PLAYER from a box *outside*
+    the outline pressed Space over a card whose own words were lost. It takes two faults at once,
+    but the outline found and unreadable is exactly the case where nothing proves which card it
+    is, so it now refuses with no key — 0167 with its band's words stripped and EDIT PLAYER moved
+    to y 300 (the border reader is told to answer EDIT PLAYER, so only the band can stop it).
+    Red before the fix: `driver.presses == ['space']`.
+    """
+    from tools.madden_pilot.navigate import rail_band_readable
+    from tools.madden_pilot.screens import rail_band as band_of
+
+    frame, _ = card_frame_with_band_only()
+    assert frame.has("EDIT PLAYER"), "the words are on the frame, outside the outline"
+    spec = CAT["screens"]["PLAYER_CARD"]
+    band = band_of(frame, spec["rail"])
+    assert band is not None, "the outline is still found on 0167"
+    assert not rail_band_readable(frame, spec["rail"], band), "the band's OCR is empty"
+    for reader in ("EDIT PLAYER", None):
+        pilot, driver = _pilot(tmp_path, frame,
+                               highlight_reader=lambda f, labels, s, r=reader: r)
+        pilot.look()
+        assert pilot.screen == "PLAYER_CARD"
+        assert pilot.rail_selected() == (7, "EDIT PLAYER"), "the grid still calls it EDIT PLAYER"
+        with pytest.raises(Stuck) as stop:
+            pilot.confirm_on("PLAYER_CARD", "EDIT PLAYER")
+        assert "read no words" in str(stop.value), str(stop.value)
+        assert driver.keys == [], driver.keys
 
 
 def test_the_allow_list_still_presses_the_band_that_carries_edit_player(tmp_path):

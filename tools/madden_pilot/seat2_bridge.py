@@ -22,8 +22,10 @@ runs anything.
 **The state file is the token's home, and it is not in ``%LOCALAPPDATA%``.** Seat 2 runs as
 ``MuAgent``, and the WSL user cannot read ``C:\\Users\\MuAgent\\AppData\\Local`` (measured "Permission
 denied" in the S-B spike; plan R4), so the default is
-``C:\\Madden27Modding\\MuPilot\\state\\agent-<session_id>.json``. ``MU_SEAT2_STATE`` overrides the whole
-path and ``MU_SEAT2_PORT`` the port (17420 by default).
+``C:\\Madden27Modding\\MuPilot\\state\\agent-<session_id>-<digest>.json``, the digest being the
+first 8 hex of ``win_agent.path_digest()`` (the agent file's own path, so a second checkout writes
+its own state file). ``MU_SEAT2_STATE`` overrides the whole path and ``MU_SEAT2_PORT`` the port
+(17420 by default).
 """
 from __future__ import annotations
 
