@@ -587,7 +587,7 @@ def test_attach_accepts_the_same_verified_process_and_unchanged_pack():
     (_receipt(already_running=True), None, None, "already-running"),
     (_receipt(pack="Other"), None, None, "not the plan's"),
     (_receipt(process_verified=False), None, None, "process identity"),
-    (_receipt(applied_verified=False), None, None, "applied-pack fingerprint"),
+    (_receipt(applied_verified=False), None, None, "no verified applied pack"),
     (_receipt(), lambda: None, None, "cannot read the running Madden"),
     (_receipt(), lambda: {"pid": 1, "started": 1_700_000_000.0}, None, "not the launched"),
     (_receipt(), lambda: {"pid": 4242, "started": 1_600_000_000.0}, None, "not the launched"),

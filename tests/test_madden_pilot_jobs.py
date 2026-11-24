@@ -827,7 +827,10 @@ def test_launch_receipt_records_only_the_requested_pack(tmp_path, notices, monke
                       process_identity=lambda: None, fingerprint=lambda pack: {"pack": pack})
     assert out["status"] == "ok", out
     assert "launch_task" not in out
-    assert out["applied"] == {"pack": "Mu Test"} and out["applied_verified"]
+    # M-2584: the config check is `config_fingerprint`; `applied_verified` needs the applied tree's
+    # own receipt, and this fake MMC wrote none, so the receipt cannot claim a pack was applied.
+    assert out["config_fingerprint"] == {"pack": "Mu Test"}
+    assert out["applied"]["basis"] == "mmc" and out["applied_verified"] is False
     assert ran[0][-2:] == ["-launch", "Mu Test"]
 
 
@@ -860,6 +863,199 @@ def test_launch_refuses_when_the_task_holds_another_pack(tmp_path, notices, monk
     assert out["status"] == "refused", out
     assert "launches pack 'Mu Tune', not 'Mu Test'" in out["why"]
     assert ran == []
+
+
+# ------------------------------------------- the applied tree's own receipt (audit-c1 M-2584, M-2582)
+def pack_config(tmp_path, pack="Mu Test",
+                entries=(("Mu_Base.fbmod", True), ("FranchiseMod2.2.fbmod", True),
+                         ("M27_Unlockedv84B.fbmod", False))):
+    """An MMC `manager_config.json` holding `pack`: what `-launch <pack>` is told to apply."""
+    config = tmp_path / "manager_config.json"
+    config.write_text(json.dumps({"Games": {"Madden27": {
+        "Options": {"SelectedPack": "Mu Base"},
+        "Packs": {pack: "|".join(f"{name}:{on}" for name, on in entries)}}}}), encoding="utf-8")
+    return str(config)
+
+
+def pack_config_fingerprint(tmp_path, pack="Mu Test", **kw):
+    from pipeline import mod_packs
+    return mod_packs.pack_fingerprint(pack, path=pack_config(tmp_path, pack, **kw),
+                                      mods_dir=str(tmp_path / "Mods"))
+
+
+def applied_tree(tmp_path, pack="Mu Test", mods=None, age_s=0.0):
+    """What MMC writes when an apply succeeds: `ModData/<pack>/Data/mods.json`, one entry per mod.
+
+    The shape is MMC's (`file_name`, `version`, and the mod's own name/category); the 2026-11-24
+    `Mu Test` refusal left **no** such receipt for the pack it refused (M-2582)."""
+    if mods is None:
+        mods = [{"name": "Mu Base", "version": "0.9", "category": "Gameplay",
+                 "file_name": "Mu_Base.fbmod"},
+                {"name": "Franchise Mod", "version": "2.2", "category": "Gameplay",
+                 "file_name": "FranchiseMod2.2.fbmod"}]
+    data = tmp_path / "ModData" / pack / "Data"
+    data.mkdir(parents=True, exist_ok=True)
+    path = data / "mods.json"
+    path.write_text(json.dumps(mods))
+    if age_s:
+        stamp = time.time() - age_s
+        os.utime(path, (stamp, stamp))
+    return path
+
+
+def applied_receipt(tmp_path, pack="Mu Test", **kw):
+    kw.setdefault("moddata", tmp_path / "ModData")
+    return jobs.applied_receipt(pack, config=pack_config_fingerprint(tmp_path, pack), **kw)
+
+
+def test_the_applied_tree_receipt_verifies_a_complete_fresh_list(tmp_path):
+    """The one case that may say `true`: MMC's own mods.json lists every enabled mod, in order,
+    with a version, and is newer than the launch."""
+    since = time.time_ns()
+    applied_tree(tmp_path)
+    got = applied_receipt(tmp_path, since=since)
+    assert got["verified"] is True and got["why"] == ""
+    assert [m["file_name"] for m in got["mods"]] == ["Mu_Base.fbmod", "FranchiseMod2.2.fbmod"]
+    assert got["missing"] == [] and got["unordered"] == []
+
+
+def test_a_tree_older_than_the_launch_did_not_apply_this_launch(tmp_path):
+    """M-2582's shape: MMC left the previous launch's tree in place, so the config matched and the
+    old code reported `applied_verified: true` while nothing was applied."""
+    applied_tree(tmp_path, age_s=600)
+    got = applied_receipt(tmp_path, since=time.time_ns())
+    assert got["verified"] is False
+    assert "older than this launch" in got["why"]
+
+
+def test_a_partial_list_is_a_failed_apply_not_a_pass(tmp_path):
+    """A refused mod leaves the mods it managed to write and not the rest."""
+    applied_tree(tmp_path, mods=[{"name": "Mu Base", "version": "0.9",
+                                  "file_name": "Mu_Base.fbmod"}])
+    got = applied_receipt(tmp_path, since=time.time_ns() - 10**9)
+    assert got["verified"] is False
+    assert "does not list" in got["why"] and "FranchiseMod2.2.fbmod" in got["why"]
+    assert got["missing"] == ["FranchiseMod2.2.fbmod"]
+
+
+def test_a_reordered_or_versionless_list_is_refused(tmp_path):
+    applied_tree(tmp_path, mods=[{"name": "Franchise Mod", "version": "2.2",
+                                  "file_name": "FranchiseMod2.2.fbmod"},
+                                 {"name": "Mu Base", "version": "0.9",
+                                  "file_name": "Mu_Base.fbmod"}])
+    got = applied_receipt(tmp_path, since=time.time_ns() - 10**9)
+    assert got["verified"] is False and "out of the pack's order" in got["why"]
+
+    applied_tree(tmp_path, mods=[{"name": "Mu Base", "version": None,
+                                  "file_name": "Mu_Base.fbmod"},
+                                 {"name": "Franchise Mod", "version": "2.2",
+                                  "file_name": "FranchiseMod2.2.fbmod"}])
+    got = applied_receipt(tmp_path, since=time.time_ns() - 10**9)
+    assert got["verified"] is False and "no version" in got["why"]
+
+
+def test_a_missing_or_unreadable_receipt_is_unverified(tmp_path):
+    got = applied_receipt(tmp_path, since=time.time_ns())
+    assert got["verified"] is False and got["present"] is False and "is missing" in got["why"]
+
+    path = applied_tree(tmp_path)
+    path.write_text("{not json")
+    got = applied_receipt(tmp_path, since=time.time_ns() - 10**9)
+    assert got["verified"] is False and "is unreadable" in got["why"]
+
+
+def test_an_unreadable_config_cannot_match_the_tree(tmp_path):
+    applied_tree(tmp_path)
+    got = jobs.applied_receipt("Mu Test", config=None, since=time.time_ns() - 10**9,
+                               moddata=tmp_path / "ModData")
+    assert got["verified"] is False and "config does not say" in got["why"]
+
+
+def test_a_crashlog_line_written_after_the_launch_is_in_the_reason(tmp_path):
+    """The refusal the operator needs to read: MMC's own `crashlog.txt` (M-2582's Franchise Mod
+    refusal, and the cancelled elevation step's "operation was canceled by the user")."""
+    since = time.time_ns()
+    applied_tree(tmp_path)
+    manager = tmp_path / "MMC"
+    manager.mkdir()
+    (manager / "crashlog.txt").write_text(
+        "One or more errors occurred while attempting to load the following mod: Franchise Mod\n"
+        "The operation was canceled by the user\n")
+    got = applied_receipt(tmp_path, since=since, manager=manager)
+    assert got["verified"] is False
+    assert "crashlog.txt" in got["why"] and "Franchise Mod" in got["why"]
+    assert got["crashlog"] and "canceled by the user" in got["why"]
+
+    # A crash written before this launch is not this launch's failure.
+    old = time.time() - 600
+    os.utime(manager / "crashlog.txt", (old, old))
+    assert applied_receipt(tmp_path, since=since, manager=manager)["verified"] is True
+
+
+def test_the_direct_route_checks_the_tree_without_a_freshness_bound(tmp_path):
+    """`--direct-exe` applies nothing itself: it starts the exe on a pack somebody else applied, so
+    the tree is checked for completeness but cannot be newer than a launch that never applied."""
+    applied_tree(tmp_path, age_s=600)
+    got = applied_receipt(tmp_path, since=None)
+    assert got["verified"] is True and got["crashlog"] == []
+
+
+def test_launch_reports_applied_verified_from_the_tree_the_manager_wrote(tmp_path, notices, monkeypatch):
+    """End to end on a real tmp ModData tree: the manager writes the receipt during the launch."""
+    manager = tmp_path / "MMC"
+    manager.mkdir()
+    monkeypatch.setenv("MMC_CONFIG", pack_config(tmp_path))
+    monkeypatch.setenv(jobs.MODDATA_DIR_ENV, str(tmp_path / "ModData"))
+    monkeypatch.setenv("MMC_MANAGER_DIR", str(manager))
+    monkeypatch.delenv("MU_LAUNCH_TASK", raising=False)
+    fake, _ = fake_madden(start="MAIN_MENU")
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test",
+                      run=lambda argv: applied_tree(tmp_path),
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      process_identity=lambda: None)
+    assert out["status"] == "ok", out
+    assert out["applied_verified"] is True
+    assert out["applied"]["basis"] == "mmc" and out["applied"]["pack"] == "Mu Test"
+    assert out["config_fingerprint"]["pack"] == "Mu Test"
+    assert out["config_fingerprint"]["entry_list"] == [
+        ["Mu_Base.fbmod", True], ["FranchiseMod2.2.fbmod", True],
+        ["M27_Unlockedv84B.fbmod", False]]
+
+
+def test_launch_calls_a_refused_apply_unverified_and_says_why(tmp_path, notices, monkeypatch):
+    """M-2582 replayed: `Mu Test` matched its config, MMC refused the Franchise Mod, the season ran
+    on base Madden — and the receipt now says so instead of `applied_verified: true`."""
+    manager = tmp_path / "MMC"
+    manager.mkdir()
+    applied_tree(tmp_path, age_s=900)                 # the previous launch's tree
+    monkeypatch.setenv("MMC_CONFIG", pack_config(tmp_path))
+    monkeypatch.setenv(jobs.MODDATA_DIR_ENV, str(tmp_path / "ModData"))
+    monkeypatch.setenv("MMC_MANAGER_DIR", str(manager))
+    monkeypatch.delenv("MU_LAUNCH_TASK", raising=False)
+
+    def refused(_argv):
+        (manager / "crashlog.txt").write_text(
+            "One or more errors occurred while attempting to load the following mod: Franchise Mod\n")
+
+    fake, _ = fake_madden(start="MAIN_MENU")
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=refused,
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      process_identity=lambda: None)
+    assert out["status"] == "ok", out
+    assert out["applied_verified"] is False
+    assert "older than this launch" in out["applied"]["why"]
+    assert "crashlog.txt" in out["applied"]["why"] and "Franchise Mod" in out["applied"]["why"]
+    assert out["config_fingerprint"]["pack"] == "Mu Test"        # the config did match all along
+
+
+def test_config_fingerprint_reads_an_old_receipts_applied_key():
+    """A receipt written before M-2584 keeps its config fingerprint under `applied`: still readable."""
+    old = {"pack": "Mu Test", "applied": {"pack": "Mu Test", "fingerprint": "abc"}, "applied_verified": True}
+    assert jobs.config_fingerprint(old) == {"pack": "Mu Test", "fingerprint": "abc"}
+    new = {"pack": "Mu Test", "config_fingerprint": {"pack": "Mu Test", "fingerprint": "abc"},
+           "applied": {"pack": "Mu Test", "verified": True}}
+    assert jobs.config_fingerprint(new)["fingerprint"] == "abc"
+    assert jobs.config_fingerprint(None) is None and jobs.config_fingerprint({}) is None
 
 
 # ---------------------------------------------------------------- launch timeout and window filter

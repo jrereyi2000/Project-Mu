@@ -313,9 +313,45 @@ def pack_fingerprint(name, path=None, mods_dir=None):
     }
     digest = hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    # `entry_list` is the pack's own ordered entries, enabled flag included, so a reader can hold the
+    # config against the applied tree's `mods.json` without re-reading and re-parsing the config
+    # (M-2584). It is not part of the digest: the fingerprint is unchanged.
     return {"pack": name, "selected": selected, "fingerprint": digest,
             "entries": len(entries), "enabled": sum(1 for _, enabled in entries if enabled),
-            "files_complete": all(item[1] is not None for item in files)}
+            "files_complete": all(item[1] is not None for item in files),
+            "entry_list": [[mod, bool(enabled)] for mod, enabled in entries]}
+
+
+def applied_mods(name, moddata):
+    """The applied tree's own receipt — `ModData/<name>/Data/mods.json` — as MMC wrote it (M-2584).
+
+    `pack_fingerprint` reports what MMC's *config* asks it to apply; this is the only record of what
+    the game's executor actually loaded. MMC writes one entry per applied mod with `file_name` and
+    `version`, so a refused or cancelled apply leaves no tree, the previous tree, or a partial list.
+    `moddata` is the ModData root, resolved by the caller because the pilot owns `MU_MODDATA_DIR`.
+    Never raises: an unreadable tree is `present`/`mods` plus `why`."""
+    path = Path(moddata) / str(name) / "Data" / "mods.json"
+    out = {"pack": str(name), "path": str(path), "present": False, "written_ns": None,
+           "mods": None, "why": ""}
+    try:
+        out["written_ns"] = path.stat().st_mtime_ns
+        out["present"] = True
+    except OSError:
+        out["why"] = f"{path} is missing"
+        return out
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        out["why"] = f"{path} is unreadable"
+        return out
+    if not isinstance(data, list):
+        out["why"] = f"{path} is not MMC's list of applied mods"
+        return out
+    out["mods"] = [{"file_name": str(entry.get("file_name") or ""),
+                    "version": entry.get("version")}
+                   for entry in data if isinstance(entry, dict)]
+    return out
 
 
 def launch(pack_name):

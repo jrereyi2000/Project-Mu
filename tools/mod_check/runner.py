@@ -522,13 +522,15 @@ def attach_launch(receipt: Mapping[str, Any] | None, pack: str,
         raise LaunchError(f"the stored launch ran pack {receipt.get('pack')!r}, not the plan's "
                           f"{pack!r}; refusing to attach to a different pack")
     saved = receipt.get("process")
-    applied = receipt.get("applied")
+    applied = jobs.config_fingerprint(receipt)
     if not receipt.get("process_verified") or not isinstance(saved, Mapping):
         raise LaunchError("the stored launch has no verified Windows process identity (pid and "
                           "start time); an attached game's instance cannot be proved (F6)")
     if not receipt.get("applied_verified") or not isinstance(applied, Mapping):
-        raise LaunchError("the stored launch has no verified applied-pack fingerprint; the pack "
-                          "state of an attached game cannot be proved (F6)")
+        raise LaunchError("the stored launch has no verified applied pack (its own "
+                          "ModData/<pack>/Data/mods.json receipt, or for an older receipt the "
+                          "config fingerprint); the pack state of an attached game cannot be "
+                          "proved (F6)")
     from pipeline.gpu_queue import process_check
     current = (identity or process_check.madden_process_identity)()
     if current is None:
@@ -661,6 +663,10 @@ def run(save: str, mod: str, segments: Sequence[str] | None = None, run_dir: str
         "reused": bool(reuse),
         "process": receipt.get("process"),
         "process_verified": bool(receipt.get("process_verified")),
+        # `config_fingerprint` is what MMC was told to apply; `applied` is the applied tree's own
+        # receipt that proves it did (M-2584). An older launch receipt has only `applied` (the
+        # config fingerprint), and `jobs.config_fingerprint` reads that too.
+        "config_fingerprint": jobs.config_fingerprint(receipt),
         "applied": receipt.get("applied"),
         "applied_verified": bool(receipt.get("applied_verified")),
         "receipt": str(_receipt_path(folder)),
@@ -1020,6 +1026,7 @@ def capture(mod: str, segment: str, pass_at: str, fail_at: str, *, asset: str | 
                          "provenance": {"reused": bool(reuse),
                                         "process": receipt.get("process"),
                                         "process_verified": bool(receipt.get("process_verified")),
+                                        "config_fingerprint": jobs.config_fingerprint(receipt),
                                         "applied": receipt.get("applied"),
                                         "applied_verified": bool(receipt.get("applied_verified"))}}
             if stop:

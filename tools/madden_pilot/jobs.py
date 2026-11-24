@@ -168,6 +168,7 @@ LOAD_STALL_MIN = 60                # the measured healthy load is ~25 s; a short
 LAUNCH_SETTLE = 0.25               # seconds to wait for an immediate launch failure to surface
 MODDATA_DIR_ENV = "MU_MODDATA_DIR"  # overrides the ModData root (the manager's per-pack folder)
 MODDATA_SUBPATH = ("Program Files", "EA Games", "Madden NFL 27", "ModData")   # under /mnt/c
+CRASHLOG_LINES = 6                 # MMC crashlog lines quoted in an applied-tree refusal (M-2584)
 STALL_SCAN_MAX = 5000              # file entries recorded per sample; a pack switch writes thousands
 MANAGER_OWN_FILES = ("run.bat",)   # MMC's own per-launch script, written before it applies the pack
 # EA Desktop's own launch logs are the only place a dropped launch says why (M-1783): the client
@@ -2960,6 +2961,172 @@ def pack_state(pack, reader=None, moddata=None, install=None):
             "active": applied_pack_name(install) if install else None}
 
 
+def applied_tree_root(moddata=None, machine=None):
+    """The ModData root an applied-tree receipt is read from, or None when this process may not read it.
+
+    `MU_MODDATA_DIR` is the documented override and a test's own tree; without it the pilot's
+    measured install path is used, and a process that may not judge the machine (pytest) reads
+    nothing — the suite never touches JR's PC (M-2584)."""
+    if moddata is not None:
+        return Path(moddata)
+    if os.environ.get(MODDATA_DIR_ENV):
+        return moddata_dir()
+    evidence = machine_evidence() if machine is None else machine
+    return moddata_dir() if evidence else None
+
+
+def manager_crashlog(directory=None, since=None, limit=CRASHLOG_LINES):
+    """The Mod Manager's own `crashlog*.txt` lines written at or after `since`, newest file last.
+
+    MMC writes its `crashlog.txt` when an apply throws — "One or more errors occurred while
+    attempting to load the following mod", or "The operation was canceled by the user" for the
+    unapproved elevation step (M-2582). A file whose mtime is older than `since` predates this
+    launch and contributes nothing; a launch with no `since` reads none, so a receipt cannot quote
+    an unrelated older crash."""
+    if since is None:
+        return []
+    folder = Path(directory) if directory is not None else Path(manager_dir())
+    try:
+        found = sorted(folder.glob("crashlog*.txt"))
+    except OSError:
+        return []
+    lines = []
+    for path in found:
+        try:
+            if path.stat().st_mtime_ns < since:
+                continue
+            text = path.read_text(errors="replace")
+        except OSError:
+            continue
+        tail = [line.strip() for line in text.splitlines() if line.strip()][-limit:]
+        lines.extend(f"{path.name}: {line}" for line in tail)
+    return lines[-limit:]
+
+
+def applied_receipt(pack, config=None, since=None, moddata=None, manager=None, machine=None):
+    """Proof, from the applied tree itself, that `pack` is what the game will load (M-2584).
+
+    `pack_fingerprint` reads MMC's **config**: the pack's ordered entries and every enabled
+    `.fbmod`'s size and mtime. It says what MMC was asked to apply, never what the game's executor
+    actually loaded, so on 2026-11-24 PC-2's `Mu Test` launch matched its config while MMC had
+    refused the Franchise Mod and the season ran on base Madden (M-2582, audit-c1 M-2584). The
+    applied tree keeps its own receipt, `ModData/<pack>/Data/mods.json`; this reads it and requires
+
+    * the receipt to be there and readable;
+    * every **enabled** mod in the config's pack (`config` is `pack_fingerprint`'s answer, whose
+      `entry_list` is the pack's own order) to be listed, in that same order, each with a
+      `version` — a partial or reordered list is a failed apply, not a pass;
+    * its mtime to be at or after `since` (the launch start), so a tree MMC did not rebuild for this
+      launch is not taken as its work; and
+    * no MMC `crashlog*.txt` line written after `since` — a recorded refusal is the failure the
+      operator needs to read, so it is carried in `why`, never swallowed.
+
+    `since=None` skips the freshness bound and the crashlog (the direct route, which applies
+    nothing itself and proves a pack somebody else applied). Returns `verified` plus `why`; the
+    receipt's `mods` is what MMC listed, `missing`/`unordered`/`extra` name the differences."""
+    from pipeline import mod_packs                 # lazy, as every pack reader here is
+    receipt = {"pack": str(pack), "since_ns": since, "path": None, "present": False,
+               "written_ns": None, "mods": None, "missing": [], "unordered": [],
+               "extra": [], "no_version": [], "crashlog": [], "verified": False, "why": ""}
+    root = applied_tree_root(moddata, machine=machine)
+    if root is None:
+        receipt["why"] = ("the applied tree cannot be read in this process (set "
+                          f"{MODDATA_DIR_ENV} at the ModData root)")
+        return receipt
+    tree = mod_packs.applied_mods(pack, root)
+    receipt.update({key: tree.get(key) for key in ("path", "present", "written_ns", "mods")})
+    if receipt["mods"] is None:
+        receipt["why"] = tree.get("why") or f"ModData/{pack}/Data/mods.json is unreadable"
+        return receipt
+    enabled = _enabled_mod_names(config)
+    if enabled is None:
+        receipt["why"] = ("the Mod Manager config does not say which mods the pack enables, so the "
+                          "applied tree cannot be matched to it")
+        return receipt
+    names = [Path(str(entry.get("file_name") or "")).name.casefold()
+             for entry in receipt["mods"]]
+    versions = [entry.get("version") for entry in receipt["mods"]]
+    cursor = 0
+    for mod in enabled:
+        wanted = Path(mod).name.casefold()
+        try:
+            at = names.index(wanted, cursor)
+        except ValueError:
+            at = None
+        if at is None:
+            if wanted in names:
+                receipt["unordered"].append(mod)
+            else:
+                receipt["missing"].append(mod)
+            continue
+        cursor = at + 1
+        if not versions[at]:
+            receipt["no_version"].append(mod)
+    wanted_all = {Path(mod).name.casefold() for mod in enabled}
+    receipt["extra"] = [entry["file_name"] for entry in receipt["mods"]
+                        if Path(str(entry.get("file_name") or "")).name.casefold() not in wanted_all]
+    if receipt["missing"]:
+        receipt["why"] = (f"the applied tree does not list {len(receipt['missing'])} enabled "
+                          f"mod(s): {', '.join(receipt['missing'][:4])}")
+    elif receipt["unordered"]:
+        receipt["why"] = ("the applied tree lists enabled mods out of the pack's order: "
+                          + ", ".join(receipt["unordered"][:4]))
+    elif receipt["no_version"]:
+        receipt["why"] = ("the applied tree gives no version for: "
+                          + ", ".join(receipt["no_version"][:4]))
+    elif since is not None and (receipt["written_ns"] or 0) < since:
+        receipt["why"] = (f"{receipt['path']} is older than this launch started, so MMC did not "
+                          f"rebuild ModData/{pack} for it")
+    else:
+        # A complete, fresh list beside a crash MMC wrote after this launch started is a
+        # contradiction, and the crash is the one that explains what the operator saw.
+        receipt["crashlog"] = manager_crashlog(manager, since=since)
+        if receipt["crashlog"]:
+            receipt["why"] = ("MMC's crash log recorded a failure after this launch started: "
+                              + " | ".join(receipt["crashlog"]))
+    if receipt["why"]:
+        if not receipt["crashlog"]:
+            receipt["crashlog"] = manager_crashlog(manager, since=since)
+            if receipt["crashlog"]:
+                receipt["why"] += ("; MMC's crash log after this launch: "
+                                   + " | ".join(receipt["crashlog"]))
+    else:
+        receipt["verified"] = True
+    return receipt
+
+
+def _enabled_mod_names(config):
+    """The enabled mods of a `pack_fingerprint` answer, in the pack's order, or None when unknown."""
+    if not isinstance(config, dict):
+        return None
+    entries = config.get("entry_list")
+    if not isinstance(entries, list):
+        return None
+    names = []
+    for item in entries:
+        if not isinstance(item, (list, tuple)) or len(item) < 2 or not item[1]:
+            continue
+        names.append(str(item[0]))
+    return names
+
+
+def config_fingerprint(receipt):
+    """A launch receipt's **config** fingerprint: what MMC was told to apply (M-2584).
+
+    The receipt renamed this from `applied` when `applied` became the applied tree's own receipt
+    (`applied_receipt`). A receipt written before that still carries the fingerprint under
+    `applied`, and this reads it too, so an old receipt stays attachable."""
+    if not isinstance(receipt, dict):
+        return None
+    newer = receipt.get("config_fingerprint")
+    if isinstance(newer, dict):
+        return newer
+    old = receipt.get("applied")
+    if isinstance(old, dict) and "fingerprint" in old:
+        return old
+    return None
+
+
 def loaded_record_state(save, path, reader=None):
     """The persisted loaded-franchise record against `save`: clean, stale or a real contradiction.
 
@@ -3323,6 +3490,14 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     always says which route ran: `launch_route` is `"direct-exe"` or `"mmc"`, with `launch_caps`
     beside it even on a refusal.
 
+    **`applied_verified` is the applied tree's own receipt, not the config's name** (M-2584): the
+    receipt carries `config_fingerprint` (what MMC was told to apply, `pack_fingerprint`) beside
+    `applied` (`applied_receipt`: `ModData/<pack>/Data/mods.json`, every enabled mod in the pack's
+    order with a version, newer than this launch's start, and no MMC crashlog line written after
+    it). A refused, cancelled or skipped apply — M-2582's `Mu Test` at 16:48 — now reads
+    `applied_verified: false` with the reason, so no receipt can claim a pack the game never
+    loaded.
+
     **The EA splash is dismissed after every refusal has passed** (JR 2026-11-19; audit-10 F3): the
     pre-launch clear runs in `_start_madden`, after this preflight and the manager-open check, so a
     run that refuses anyway kills nothing; the splash holders (`SPLASH_HOLDERS`) are then killed on
@@ -3371,6 +3546,10 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
         return _preflight_refusal(checked, pack=pack, launch_route=route, launch_caps=caps,
                                   direct_exe=None if direct_exe is None else str(direct_exe),
                                   splash=progress.get("splash"))
+    # The launch start: the applied tree's `mods.json` must be at least this new to be this launch's
+    # own work (M-2584). Taken before the start so a manager that writes during the apply is inside
+    # the bound, and a tree left from an earlier launch is not.
+    launch_started = time.time_ns()
     screen, argv, refusal = _start_madden(pilot, pack, run, madden_running, manager_running, timeout, progress,
                                           launch_grace=launch_grace, launch_stall=launch_stall,
                                           load_stall=load_stall, direct_exe=direct_exe, packs=packs,
@@ -3378,7 +3557,8 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     if refusal:
         return _refuse(refusal, **progress)
     # Provenance for a later same-process fixture (F6): the Windows PID + start time make the
-    # instance identifiable, and the applied-pack fingerprint makes its pack state checkable.
+    # instance identifiable, and the applied pack's state makes it checkable. The config fingerprint
+    # says what MMC was told to apply; the applied tree's own receipt says whether it did (M-2584).
     # A machine that cannot read either records it as unverified; that is not a launch failure,
     # it just makes this receipt unusable for attachment.
     try:
@@ -3388,17 +3568,24 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
         identity = None
     try:
         from pipeline import mod_packs
-        applied = (fingerprint or mod_packs.pack_fingerprint)(pack)
+        config = (fingerprint or mod_packs.pack_fingerprint)(pack)
     except Exception:                        # noqa: BLE001
-        applied = None
+        config = None
     identity = identity if isinstance(identity, dict) else None
-    applied = applied if isinstance(applied, dict) else None
+    # The applied tree must be MMC's own work for **this** launch, so it has to be newer than the
+    # start. The direct route applies nothing itself (it starts an exe on a pack somebody applied),
+    # so it is checked without the freshness bound and says so in `basis` (M-2584).
+    basis = "direct-exe" if direct_exe is not None else "mmc"
+    applied = applied_receipt(pack, config=config if isinstance(config, dict) else None,
+                              since=None if basis == "direct-exe" else launch_started)
+    applied["basis"] = basis
     return {"status": "ok", "pack": pack, "command": argv, "already_running": progress.get("already_running"),
             "screen": screen, "cwd": progress.get("cwd"),
             "launch_route": progress.get("launch_route"), "launch_caps": progress.get("launch_caps"),
             "direct_exe": progress.get("direct_exe"), "direct_state": progress.get("direct_state"),
             "process": identity, "process_verified": bool(identity),
-            "applied": applied, "applied_verified": bool(applied and applied.get("pack") == pack),
+            "config_fingerprint": config, "applied": applied,
+            "applied_verified": bool(applied.get("verified")),
             "splash": progress.get("splash"),
             "park_recovery": recovered, "preflight": checked}
 

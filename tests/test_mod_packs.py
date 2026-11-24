@@ -6,6 +6,7 @@ mods a game switches (presentation, music, scorebug, logos, crowd, ball) and the
 import json
 import os
 import tempfile
+from pathlib import Path
 import unittest
 from unittest import mock
 
@@ -203,3 +204,44 @@ def test_launch_runs_the_manager_from_its_own_folder(monkeypatch):
     assert len(calls) == 2
     assert calls[1][0][-2:] == ["-launch", "Mu Test"]
     assert calls[1][1]["cwd"] == "/mnt/c/MMC"
+
+
+# ---------- the applied tree's own receipt (M-2584): ModData/<pack>/Data/mods.json ----------
+
+def test_applied_mods_reads_mmcs_own_receipt(tmp_path):
+    path = tmp_path / "Mu Test" / "Data" / "mods.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps([{"name": "Mu Base", "version": "0.9", "file_name": "Mu_Base.fbmod"},
+                                "not an entry"]))
+    got = mp.applied_mods("Mu Test", tmp_path)
+    assert got["present"] is True and got["written_ns"]
+    assert Path(got["path"]) == path
+    assert got["mods"] == [{"file_name": "Mu_Base.fbmod", "version": "0.9"}]
+
+
+def test_applied_mods_reports_missing_unreadable_and_the_wrong_shape(tmp_path):
+    got = mp.applied_mods("Mu Test", tmp_path)
+    assert got["present"] is False and got["mods"] is None and "is missing" in got["why"]
+
+    path = tmp_path / "Mu Test" / "Data" / "mods.json"
+    path.parent.mkdir(parents=True)
+    path.write_text("{not json")
+    got = mp.applied_mods("Mu Test", tmp_path)
+    assert got["present"] is True and got["mods"] is None and "is unreadable" in got["why"]
+
+    path.write_text(json.dumps({"mods": []}))
+    got = mp.applied_mods("Mu Test", tmp_path)
+    assert got["mods"] is None and "not MMC's list" in got["why"]
+
+
+def test_pack_fingerprint_carries_the_packs_own_entry_list(tmp_path):
+    """The applied-tree check holds this against mods.json, so the pack's own order and enabled flags
+    ride on the config fingerprint; the digest itself is unchanged by the extra key."""
+    config = tmp_path / "manager_config.json"
+    config.write_text(json.dumps({"Games": {"Madden27": {
+        "Options": {"SelectedPack": "Mu Test"},
+        "Packs": {"Mu Test": "a.fbmod:True|b.fbmod:False"}}}}))
+    got = mp.pack_fingerprint("Mu Test", path=str(config), mods_dir=str(tmp_path / "Mods"))
+    assert got["entry_list"] == [["a.fbmod", True], ["b.fbmod", False]]
+    again = mp.pack_fingerprint("Mu Test", path=str(config), mods_dir=str(tmp_path / "Mods"))
+    assert got["fingerprint"] == again["fingerprint"]

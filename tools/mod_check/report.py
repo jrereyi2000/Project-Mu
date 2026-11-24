@@ -142,7 +142,7 @@ def markdown(report: Mapping[str, Any]) -> str:
                  f"- pack: unknown (required `{report.get('pack_required')}`; the launch did not verify one)")
     provenance = report.get("provenance") or {}
     process = provenance.get("process") or {}
-    applied = provenance.get("applied") or {}
+    applied = provenance.get("config_fingerprint") or provenance.get("applied") or {}
     provenance_text = (
         "- launch provenance: "
         + ("**reused** the verified process" if provenance.get("reused") else "cold launch recorded")
