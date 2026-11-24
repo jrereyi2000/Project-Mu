@@ -828,15 +828,21 @@ the MMC → EA hand-off; `M-2354` withdrew that, because the dump signature is *
 `--direct-exe` **never regenerates `ModData`**, so an iteration that installs a new `Mu Tune` mod would score the **previous**
 iteration's applied values (M-2367 F1, reproduced).
 **So the tuning loop runs `launch_route: mmc`**, where every launch applies the current pack and each score therefore belongs to
-its own values by construction, with the crash handled by relaunching (the crash is the build's, not the route's). The
+its own values by construction. The
 `--direct-exe` plumbing `6dc0a4e0` added stays: the flag exists, it works, and it records `launch_route` so a run can say which
-route produced its numbers — it is simply **not** the tuning route.
-**Consequence to build.** `engines/tuning/supersim_loop.py` gains a **`--direct-exe PATH`** flag, passed through to its `launch`
-step and recorded on the iteration's log entry, so a run can say which route produced its numbers. The flag is off by default:
-this ruling makes the loop *capable* of the direct route and makes the paused `sb22-narrow` run resume on it, it does not silently
-re-route every future run.
-**Evidence.** `M-2355`, `M-2353`, `data/tuning/runs/sb22-narrow/REPORT.md`, `tools/madden_pilot/__main__.py:393-394` (what
-`--direct-exe` does), and `docs/reference/MADDEN_FAILURES.md`'s launch-route rows.
+route produced its numbers. It is **available, not preferred**, and is never the tuning route.
+**AMENDED 2026-11-24 (JR: "amend D41").** **The crash was the mod `M27_Unlockedv84B.fbmod`, on either route — not the build and
+not the route.** Two MMC boots with the mod provably absent from the applied tree (`Data/mods.json`) both reached pregame
+(M-2431), the four-season loop that followed ran with no dump (M-2441), and the mod is now off in every `Mu *` pack on both boxes
+(M-2443, M-2403). The earlier "MMC dies, direct survives" reading (M-2401) and "the crash is the build's" are both withdrawn;
+the crash's row is `MADDEN_FAILURES.md` §8. The `--direct-exe` flag on `supersim_loop` is off by default and no run is to resume on
+it. **What MMC does not guarantee:** MMC can skip the copy when a pack's name already matches (`b20790bd`, M-2405), so an MMC
+iteration can also play the previous tree; that is why run3's three scores were void (M-2421). Every **scored** iteration, on
+either route, must prove its own values were applied: a unique `version` stamp on the tuning build (`iter<N>-<sha8>`) that
+`Data/mods.json` in the applied tree must list after the apply, or the iteration is void (M-2433, M-2434, M-2435; not yet built).
+**Evidence.** `M-2355`, `M-2353`, `M-2431`, `M-2441`, `M-2443`, `data/tuning/runs/sb22-narrow/REPORT.md`,
+`tools/madden_pilot/__main__.py:393-394` (what `--direct-exe` does), and `docs/reference/MADDEN_FAILURES.md`'s launch-route rows
+and §8.
 
 ---
 
