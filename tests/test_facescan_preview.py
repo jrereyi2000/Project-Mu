@@ -147,6 +147,23 @@ def test_render_player_returns_the_four_keys_and_writes_the_png(tmp_path):
     assert calls == [{"mesh": mesh, "color": color, "out": out, "size": 512, "view": "front"}]
 
 
+def test_render_player_accepts_the_uv_pass_but_reviews_never_ask_for_it(tmp_path):
+    calls: list = []
+    mesh = _mesh(tmp_path / "base" / "mesh.fbx")
+    color = _png(tmp_path / "base" / "color.png")
+    result = preview_lib.render_player(mesh, color, tmp_path / "front_uv.png", view="front_uv",
+                                       renderer=_fake_renderer(calls))
+    assert result["ok"] is True and calls[0]["view"] == "front_uv"
+    assert "front_uv" not in preview_lib.VIEWS
+    bad = preview_lib.render_player(mesh, color, tmp_path / "x.png", view="top", renderer=_fake_renderer([]))
+    assert bad["ok"] is False and "front_uv" in bad["error"]
+
+
+def test_blender_script_knows_the_uv_pass():
+    source = (Path(preview_lib.__file__).with_name("blender_render.py")).read_text(encoding="utf-8")
+    assert '"front_uv"' in source and "default_value = 0.5" in source
+
+
 def test_render_player_reports_a_missing_mesh_without_raising(tmp_path):
     out = tmp_path / "renders" / "front.png"
 

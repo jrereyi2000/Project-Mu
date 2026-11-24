@@ -13,7 +13,20 @@ The order is the plan's, and each step can veto:
    base is rejected for a clean-shaven player; other hair/facial-hair mismatches lower the
    compatibility score, which decides the choice, because the base's own hair is the player's hair.
    The head-name codes are unconfirmed and only narrow the choice (teleport_appearance.py:30-33).
-3. **Identity last, as a tie-breaker only (D33 Q2, option (c)).** A cosine between an ArcFace-family
+3. **Likeness of the head as it renders (M-2466, 2026-11-24).** Inside the tone bucket, after the
+   beard veto, the head is chosen by how much its *front render* already looks like the photo:
+   `likeness = RENDER_WEIGHT * render_cosine + SHAPE_WEIGHT * shape_score`. `render_cosine` is the
+   ArcFace cosine between the photo and the head's unpainted `front.png` (`project.prepare_head`),
+   `shape_score` a Procrustes fit of the photo's 68 landmarks to the render's. The calibration
+   (`calibrate.py`) is why: a rendered EA scan matched its own player's real photo at rank 1 of 17
+   every time (mean 0.49, strangers 0.02), and a painted head keeps looking like its donor (a render
+   of another player's photo painted on a head scored 0.26 against the donor and 0.11 against the
+   photo), so the donor's rendered face is most of the result and has to be chosen for it. Landmark
+   shape alone is weak (own head ranked ~6th of 17), so it only refines. A head with no front views
+   has no likeness and ranks after every head that has one. Base compatibility (hair, facial hair)
+   comes next: the duplicable `LastFirst_<pgid>` heads carry no hair codes, so it rarely separates
+   them.
+4. **UV-sheet identity last, as a tie-breaker only (D33 Q2, option (c)).** A cosine between an ArcFace-family
    embedding of the headshot and of a *frontal crop* of each candidate's `_color` texture — the crop
    taken from the canonical UV landmarks (`base_heads.canonical_landmarks`) because the raw UV sheet
    is not a photo (plan §2.2). Measured, it carries no identity (M-1648 F2: mean -0.07 against the
@@ -214,19 +227,97 @@ def _compat_score(candidate: Mapping[str, Any]) -> float:
 
 
 def _rank_key(candidate: Mapping[str, Any]) -> tuple:
-    """The order `choose_base` sorts by: tone, then compatibility, then identity, then the name.
+    """The order `choose_base` sorts by: tone, likeness, compatibility, UV identity, the name.
 
-    The first three entries are the rank (a tie on them is reported); the identity entry is 0 when
-    no embedder ran, so an unmeasured candidate sorts on its name alone and never on a guess.
+    The first four entries are the rank (a tie on them is reported). A head with no front views has
+    no likeness and sorts after every head that has one (`(1, 0)` against `(0, -likeness)`); the
+    identity entry is 0 when no embedder ran, so an unmeasured candidate sorts on its name alone and
+    never on a guess.
     """
     identity = candidate.get("identity")
+    likeness = candidate.get("likeness")
     return (
         -float(candidate.get("tone_score") or 0.0),
+        (0, -float(likeness)) if likeness is not None else (1, 0.0),
         -float(candidate.get("compat") or 0.0),
         -float(identity if identity is not None else 0.0),
         str(candidate.get("asset") or "").lower(),
         str(candidate.get("asset") or ""),
     )
+
+
+#: The likeness term (M-2466): how much the donor's own front render already resembles the photo.
+RENDER_WEIGHT = 0.8
+SHAPE_WEIGHT = 0.2
+#: Procrustes RMS (unit-norm landmark sets) at which the shape score reaches 0. Measured 2026-11-24,
+#: 17 real photos against 17 front renders: own head 0.010-0.021 (median 0.014), others 0.010-0.024
+#: (median 0.015); the 12 `buf_12` AI photos against the same heads 0.003-0.017.
+SHAPE_SCALE = 0.03
+#: iBUG points the shape fit uses: jaw, brows, nose, eyes and the outer lips (not the inner lips,
+#: which only say whether the mouth is open).
+SHAPE_POINTS = tuple(range(60))
+FRONT_PNG = "front.png"
+FRONT_LANDMARKS = "front.landmarks.json"
+HEADSHOT_LANDMARKS_SUFFIX = ".landmarks.json"
+
+
+def shape_distance(a: Any, b: Any, points: Sequence[int] = SHAPE_POINTS) -> float:
+    """Procrustes RMS between two 68-point sets after removing translation, scale and rotation."""
+    left = np.asarray(a, dtype=float)[list(points)]
+    right = np.asarray(b, dtype=float)[list(points)]
+    left = left - left.mean(axis=0)
+    right = right - right.mean(axis=0)
+    nl, nr = float(np.linalg.norm(left)), float(np.linalg.norm(right))
+    if not nl or not nr:
+        return 1.0
+    left, right = left / nl, right / nr
+    u, _, vt = np.linalg.svd(left.T @ right)
+    rotation = u @ vt
+    return float(np.sqrt(((left @ rotation - right) ** 2).sum(axis=1).mean()))
+
+
+def _landmark_points(path: Path) -> np.ndarray | None:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        points = np.asarray(payload.get("points"), dtype=float)
+    except (OSError, ValueError, AttributeError):
+        return None
+    return points if points.shape == (68, 2) else None
+
+
+def render_likeness(
+    head_dir: Path,
+    headshot_vector: np.ndarray | None,
+    photo_points: np.ndarray | None,
+    embed: Callable[[Path], Any] | None,
+) -> dict | None:
+    """`{render_cosine, shape_rms, shape_score, likeness}` for one head, or None with no front views.
+
+    Either term may be missing (no embedder, no landmarks); the likeness then uses the other alone,
+    renormalised, and is None only when neither exists.
+    """
+    front = head_dir / FRONT_PNG
+    landmarks = head_dir / FRONT_LANDMARKS
+    if not front.is_file():
+        return None
+    out: dict[str, Any] = {"render_cosine": None, "shape_rms": None, "shape_score": None}
+    if embed is not None and headshot_vector is not None:
+        vec = np.asarray(embed(front), dtype=float).ravel()
+        if vec.size and np.any(vec):
+            out["render_cosine"] = round(cosine(headshot_vector, vec), 6)
+    if photo_points is not None and landmarks.is_file():
+        head_points = _landmark_points(landmarks)
+        if head_points is not None:
+            rms = shape_distance(photo_points, head_points)
+            out["shape_rms"] = round(rms, 6)
+            out["shape_score"] = round(1.0 - min(1.0, rms / SHAPE_SCALE), 6)
+    terms = [(RENDER_WEIGHT, out["render_cosine"]), (SHAPE_WEIGHT, out["shape_score"])]
+    present = [(weight, value) for weight, value in terms if value is not None]
+    if not present:
+        return None
+    total = sum(weight for weight, _ in present)
+    out["likeness"] = round(sum(weight * value for weight, value in present) / total, 6)
+    return out
 
 
 def cosine(a: Any, b: Any) -> float:
@@ -541,6 +632,7 @@ def choose_base(
         headshot_vector = np.asarray(embed(headshot_path), dtype=float).ravel()
         if headshot_vector.size == 0:
             raise FacescanMatchError(f"embedder returned an empty vector for {headshot_path}")
+    photo_points = _landmark_points(headshot_path.with_name(headshot_path.stem + HEADSHOT_LANDMARKS_SUFFIX))
 
     # 2b. Hair compatibility, 3. identity (a tie-breaker only since D33 Q2c).
     with tempfile.TemporaryDirectory(prefix="facescan-match-") as tmp:
@@ -552,6 +644,9 @@ def choose_base(
             candidate["hair_score"], hair_note = _hair_outcome(kind, row.get("hair"))
             if hair_note:
                 candidate["hair_note"] = hair_note
+            likeness = render_likeness(texture.parent, headshot_vector, photo_points, embed)
+            if likeness is not None:
+                candidate.update(likeness)
 
             if embed is None:
                 candidate["identity"] = None
@@ -595,13 +690,25 @@ def choose_base(
 
     order = sorted(kept, key=_rank_key)
     choice = order[0]
-    top = [c for c in order if _rank_key(c)[:3] == _rank_key(choice)[:3]]
+    top = [c for c in order if _rank_key(c)[:4] == _rank_key(choice)[:4]]
 
     reasons.extend(sorted(rejections))
     tone_label = f"tone digit {choice['tone']}" if choice["tone"] is not None else "tone unknown"
     reasons.append(
         f"choice: {choice['asset']} (score {choice['score']:.4f}, {tone_label})"
     )
+    if choice.get("likeness") is not None:
+        render_text = ("n/a" if choice.get("render_cosine") is None
+                       else f"{choice['render_cosine']:+.4f}")
+        shape_text = ("n/a" if choice.get("shape_score") is None
+                      else f"{choice['shape_score']:.3f} (rms {choice['shape_rms']:.4f})")
+        measured = sum(1 for c in kept if c.get("likeness") is not None)
+        reasons.append(
+            f"likeness: {choice['likeness']:.4f} = front-render cosine {render_text}, shape {shape_text} "
+            f"({measured} of {len(kept)} candidates have front views)"
+        )
+    else:
+        reasons.append("likeness: no candidate has front views (run prepare_head), not ranked on it")
     reasons.append(
         f"rank: {tone_label}, base compatibility {choice['compat']:.2f} "
         f"(hair {choice['hair_score']:.2f}, facial {choice['facial_score']:.2f})"
@@ -622,8 +729,14 @@ def choose_base(
                 reasons.append(f"{label}: {candidate['asset']}: {candidate[key]}")
     if len(top) > 1:
         reasons.append(
-            f"tie-break: {len(top)} candidates at the same tone and compatibility, "
+            f"tie-break: {len(top)} candidates at the same tone, likeness and compatibility, "
             f"identity then asset name ascending -> {choice['asset']}"
         )
 
-    return {"asset": choice["asset"], "score": choice["score"], "reasons": reasons}
+    return {
+        "asset": choice["asset"],
+        "score": choice["score"],
+        "likeness": choice.get("likeness"),
+        "render_cosine": choice.get("render_cosine"),
+        "reasons": reasons,
+    }

@@ -60,7 +60,8 @@ def test_tone_bucket_is_never_crossed(tmp_path):
     assert choice["asset"] in {"gen_1_N_N_002", "gen_2_N_N_001"}
     text = "\n".join(choice["reasons"])
     assert "rejected gen_5_N_N_003: tone digit 5 outside bucket (1, 2)" in text
-    assert set(choice) == {"asset", "score", "reasons"}
+    assert set(choice) == {"asset", "score", "likeness", "render_cosine", "reasons"}
+    assert choice["likeness"] is None  # no front views in this library
 
 
 def test_body_skin_tone_8_maps_to_head_digit_7(tmp_path):
@@ -538,3 +539,92 @@ def test_another_tone_bucket_is_never_picked_whatever_its_identity(tmp_path):
 
     assert choice["asset"] == "gen_2_B_N_005"
     assert "rejected gen_4_B_N_006: tone digit 4 outside bucket (2,)" in "\n".join(choice["reasons"])
+
+
+# --- likeness of the head as it renders (M-2466) ----------------------------------------------------
+
+def _face_points(stretch: float = 1.0) -> list[list[float]]:
+    """68 points on a rough face; `stretch` lengthens the face vertically (a different shape)."""
+    rng = np.random.default_rng(7)
+    base = rng.uniform(0, 100, size=(68, 2))
+    base[:, 1] *= stretch
+    return base.tolist()
+
+
+def _front_views(tmp_path: Path, asset: str, rgb, points) -> None:
+    folder = tmp_path / asset
+    _png(folder / "front.png", rgb=rgb)
+    (folder / "front.landmarks.json").write_text(json.dumps({"points": points}))
+
+
+def _colour_embed(path: Path) -> np.ndarray:
+    """A fake embedder: the image's mean colour, so 'looks like' means 'same colour'."""
+    from PIL import Image
+
+    with Image.open(path) as image:
+        return np.asarray(image.convert("RGB"), dtype=float).reshape(-1, 3).mean(axis=0) - 100.0
+
+
+def test_likeness_of_the_front_render_picks_the_head(tmp_path):
+    headshot = _png(tmp_path / "photo.png", rgb=(200, 40, 40))
+    for asset in ("alpha_1", "bravo_2"):
+        _png(tmp_path / asset / "color.png")
+    index = _index(tmp_path, [_row("alpha_1", 2), _row("bravo_2", 2)])
+    _front_views(tmp_path, "alpha_1", (40, 200, 40), _face_points())
+    _front_views(tmp_path, "bravo_2", (200, 40, 40), _face_points())
+
+    choice = match.choose_base({"tone": 2}, headshot, index, embed=_colour_embed)
+
+    assert choice["asset"] == "bravo_2"          # name order would pick alpha_1
+    assert choice["render_cosine"] > 0.99
+    assert "front-render cosine" in "\n".join(choice["reasons"])
+
+
+def test_a_head_without_front_views_ranks_after_one_with_them(tmp_path):
+    headshot = _png(tmp_path / "photo.png", rgb=(200, 40, 40))
+    for asset in ("alpha_1", "bravo_2"):
+        _png(tmp_path / asset / "color.png", rgb=(200, 40, 40))
+    index = _index(tmp_path, [_row("alpha_1", 2), _row("bravo_2", 2)])
+    _front_views(tmp_path, "bravo_2", (10, 10, 250), _face_points())   # unlike the photo, but measured
+
+    choice = match.choose_base({"tone": 2}, headshot, index, embed=_colour_embed)
+
+    assert choice["asset"] == "bravo_2"
+    assert "1 of 2 candidates have front views" in "\n".join(choice["reasons"])
+
+
+def test_shape_refines_when_there_is_no_embedder(tmp_path):
+    headshot = _png(tmp_path / "photo.png")
+    (tmp_path / "photo.landmarks.json").write_text(json.dumps({"points": _face_points()}))
+    for asset in ("alpha_1", "bravo_2"):
+        _png(tmp_path / asset / "color.png")
+    index = _index(tmp_path, [_row("alpha_1", 2), _row("bravo_2", 2)])
+    _front_views(tmp_path, "alpha_1", (0, 0, 0), _face_points(stretch=1.8))
+    _front_views(tmp_path, "bravo_2", (0, 0, 0), (np.asarray(_face_points()) * 3 + 40).tolist())
+
+    choice = match.choose_base({"tone": 2}, headshot, index)
+
+    assert choice["asset"] == "bravo_2"          # same shape at another scale and offset
+    assert choice["render_cosine"] is None and choice["likeness"] > 0.99
+
+
+def test_tone_still_outranks_likeness(tmp_path):
+    headshot = _png(tmp_path / "photo.png", rgb=(200, 40, 40))
+    for asset in ("alpha_1", "bravo_2"):
+        _png(tmp_path / asset / "color.png")
+    index = _index(tmp_path, [_row("alpha_1", 5), _row("bravo_2", 2)])
+    _front_views(tmp_path, "alpha_1", (200, 40, 40), _face_points())   # a perfect likeness, wrong tone
+    _front_views(tmp_path, "bravo_2", (40, 40, 200), _face_points())
+
+    choice = match.choose_base({"tone": 2}, headshot, index, embed=_colour_embed)
+
+    assert choice["asset"] == "bravo_2"
+
+
+def test_shape_distance_ignores_translation_scale_and_rotation():
+    points = np.asarray(_face_points())
+    angle = 0.3
+    rotation = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+    moved = points @ rotation.T * 2.5 + 17
+    assert match.shape_distance(points, moved) < 1e-9
+    assert match.shape_distance(points, np.asarray(_face_points(stretch=2.0))) > 0.02

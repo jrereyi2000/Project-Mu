@@ -552,3 +552,73 @@ def test_real_library_unowned_heads_stay_null_and_are_named():
     unowned = base_heads.unowned_tone_assets(annotated)
     assert len(unowned) == 2, unowned     # Abram and Beathard are owned by no p2e roster player
     assert all(row["tone"] is None for row in annotated["heads"] if row["asset"] in unowned)
+
+
+# --- spread sampling, mesh export, keep-existing (M-2466) -------------------------------------------
+
+class MeshHarness(FakeHarness):
+    def __call__(self, cmd):
+        if cmd[0] == "export-mesh":
+            self.calls.append(list(cmd))
+            Path(cmd[2]).write_bytes(b"fbx")
+            return {"ok": True, "out": str(cmd[2])}
+        return super().__call__(cmd)
+
+
+def test_spread_takes_roster_owned_heads_across_tones_and_letters(tmp_path):
+    assets = ["AaronA_1", "AbelB_2", "AceC_3", "BakerD_4", "CruzE_5", "DoeF_6", "gen_2_B_N_001", "NoOwner_7"]
+    snapshot = _write_snapshot(tmp_path / "snap.json", [
+        ("AaronA_1", "gen_2_B_N_01"), ("AbelB_2", "gen_2_B_N_01"), ("AceC_3", "gen_2_B_N_01"),
+        ("BakerD_4", "gen_2_B_N_01"), ("CruzE_5", "gen_6_B_N_01"), ("DoeF_6", "gen_6_B_N_01"),
+    ])
+    harness = MeshHarness(assets)
+    result = base_heads.build_library(tmp_path / "lib", harness=harness, roster_path=snapshot,
+                                      spread=True, per_tone=2)
+    chosen = [row["asset"] for row in result["heads"]]
+    # Tone 2: one A then the B (letters round-robin before a second A); tone 6: both. Never the
+    # generic (not duplicable) or the head no roster player owns (no tone).
+    assert sorted(chosen) == ["AaronA_1", "BakerD_4", "CruzE_5", "DoeF_6"]
+    assert all(row["tone"] in (2, 6) and row["tone_source"] == "roster" for row in result["heads"])
+
+
+def test_spread_skips_a_head_with_foreign_resources():
+    candidates = [
+        {"asset": "AaronA_1", "letter": "a", "foreign_resources": ["OtherX_9_hair"]},
+        {"asset": "AbelB_2", "letter": "a", "foreign_resources": []},
+    ]
+    codes = {"aarona_1": {"tone": 3}, "abelb_2": {"tone": 3}}
+    assert [c["asset"] for c in base_heads.spread_candidates(candidates, codes)] == ["AbelB_2"]
+
+
+def test_meshes_exports_each_missing_mesh_once(tmp_path):
+    harness = MeshHarness(["AaronA_1", "BakerD_4"])
+    out = tmp_path / "lib"
+    (out / "BakerD_4").mkdir(parents=True)
+    (out / "BakerD_4" / "mesh.fbx").write_bytes(b"old")
+    result = base_heads.build_library(out, harness=harness, roster_path=tmp_path / "none.json", meshes=True)
+    assert [call[1] for call in harness.commands("export-mesh")] == [
+        "content/characters/player/players/a/AaronA_1/AaronA_1_mesh"]
+    assert result["meshes_exported"] == 1 and result["mesh_errors"] == []
+    assert all(row["mesh_fbx"] for row in result["heads"])
+
+
+def test_a_failed_mesh_export_is_a_row_not_a_failed_library(tmp_path):
+    class Broken(MeshHarness):
+        def __call__(self, cmd):
+            if cmd[0] == "export-mesh":
+                return {"ok": False, "error": "no ebx asset"}
+            return super().__call__(cmd)
+
+    result = base_heads.build_library(tmp_path / "lib", harness=Broken(["AaronA_1"]),
+                                      roster_path=tmp_path / "none.json", meshes=True)
+    assert result["count"] == 1 and result["mesh_errors"][0]["asset"] == "AaronA_1"
+
+
+def test_a_sampled_rebuild_keeps_the_heads_already_exported(tmp_path):
+    out = tmp_path / "lib"
+    base_heads.build_library(out, harness=FakeHarness(["OldHead_1"]), roster_path=tmp_path / "none.json")
+    result = base_heads.build_library(out, harness=FakeHarness(["NewHead_2"]), roster_path=tmp_path / "none.json")
+    assert sorted(row["asset"] for row in result["heads"]) == ["NewHead_2", "OldHead_1"]
+    dropped = base_heads.build_library(out, harness=FakeHarness(["NewHead_2"]), roster_path=tmp_path / "none.json",
+                                       keep_existing=False)
+    assert [row["asset"] for row in dropped["heads"]] == ["NewHead_2"]

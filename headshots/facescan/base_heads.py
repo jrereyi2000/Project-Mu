@@ -26,7 +26,7 @@ import struct
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterable, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import numpy as np
 
@@ -388,6 +388,59 @@ def apply_roster_tones(
     return out_index, n_filled
 
 
+#: A donor `duplicate-face` accepts: `LastFirst_<digits>` (the plugin refuses `gen_*`, 2026-11-14).
+DUPLICABLE_RX = re.compile(r"^[A-Za-z]+_[0-9]+$")
+
+
+def spread_candidates(
+    candidates: Sequence[Mapping[str, Any]],
+    roster_codes: Mapping[str, Mapping[str, Any]],
+    *,
+    per_tone: int | None = None,
+    limit: int | None = None,
+) -> list[dict]:
+    """The heads worth exporting, spread across tones and the alphabet (M-2466).
+
+    Plain `--limit` takes the first N folders by name, which is how the library became 25 heads
+    nearly all A-B with no tone. This keeps only heads a build can use — duplicable
+    (`LastFirst_<digits>`), no foreign resources, and owned by a roster player whose `generic_head`
+    gives the tone — then takes up to `per_tone` per tone digit, round-robin over first letters
+    inside each tone so every letter is drawn before any letter twice, and interleaves the tones.
+    Deterministic: the same inputs give the same list.
+    """
+    by_tone: dict[int, dict[str, list[dict]]] = {}
+    for candidate in candidates:
+        asset = str(candidate.get("asset") or "")
+        if not DUPLICABLE_RX.match(asset) or candidate.get("foreign_resources"):
+            continue
+        codes = roster_codes.get(asset.lower())
+        tone = (codes or {}).get("tone")
+        if tone is None:
+            continue
+        letter = str(candidate.get("letter") or asset[:1]).lower()
+        by_tone.setdefault(int(tone), {}).setdefault(letter, []).append(dict(candidate))
+
+    per_tone_lists: dict[int, list[dict]] = {}
+    for tone, letters in by_tone.items():
+        queues = {letter: sorted(rows, key=lambda row: str(row["asset"]).lower())
+                  for letter, rows in sorted(letters.items())}
+        picked: list[dict] = []
+        while any(queues.values()) and (per_tone is None or len(picked) < per_tone):
+            for letter in list(queues):
+                if queues[letter] and (per_tone is None or len(picked) < per_tone):
+                    picked.append(queues[letter].pop(0))
+        per_tone_lists[tone] = picked
+
+    out: list[dict] = []
+    tones = sorted(per_tone_lists)
+    depth = max((len(rows) for rows in per_tone_lists.values()), default=0)
+    for position in range(depth):
+        for tone in tones:
+            if position < len(per_tone_lists[tone]):
+                out.append(per_tone_lists[tone][position])
+    return out[: max(0, int(limit))] if limit is not None else out
+
+
 def build_library(
     out_dir: Path | str,
     limit: int | None = None,
@@ -396,6 +449,10 @@ def build_library(
     harness: Callable[[list[str]], dict] | None = None,
     patterns: Sequence[str] = DEFAULT_PATTERNS,
     roster_path: Path | str | None = None,
+    spread: bool = False,
+    per_tone: int | None = None,
+    meshes: bool = False,
+    keep_existing: bool = True,
 ) -> dict:
     """Build (or refresh) the base-head library under `out_dir` and return its index.
 
@@ -407,6 +464,12 @@ def build_library(
 
     `harness` is `MmcHarness.run`-shaped, `harness(cmd) -> dict`. When it is omitted the wrapper is
     imported lazily; with no harness at all this raises `FacescanHarnessMissing`.
+
+    `spread=True` selects through `spread_candidates` (duplicable, roster-owned, `per_tone` per tone
+    digit, round-robin over letters) before `limit`. `meshes=True` also runs `export-mesh` for every
+    selected head with no `mesh.fbx` yet (one harness call each, 15-45 s). `keep_existing` (default)
+    keeps the rows of heads already in the index that this run did not select, so a sampled rebuild
+    grows the library instead of dropping what was exported before.
     """
     run = _resolve_harness(harness)
     out = Path(out_dir)
@@ -420,11 +483,15 @@ def build_library(
         truncated = truncated or bool(result.get("truncated"))
 
     candidates = _collect_candidates(matches)
-    if limit is not None:
+    if spread:
+        roster_codes, _ = _load_roster_tones_checked(roster_path)
+        candidates = spread_candidates(candidates, roster_codes, per_tone=per_tone, limit=limit)
+    elif limit is not None:
         candidates = candidates[: max(0, int(limit))]
 
     rows: list[dict] = []
-    exported = reused = 0
+    exported = reused = meshes_exported = 0
+    mesh_errors: list[dict] = []
     for candidate in candidates:
         asset = candidate["asset"]
         png = out / asset / "color.png"
@@ -440,6 +507,16 @@ def build_library(
                 raise FacescanError(
                     f"export-texture {candidate['color_res']} reported success but wrote no {png}"
                 )
+
+        mesh = out / asset / "mesh.fbx"
+        if meshes and candidate.get("mesh_res") and (refresh or not mesh.is_file()):
+            try:
+                _call(run, ["export-mesh", candidate["mesh_res"], mesh])
+                meshes_exported += 1
+            except FacescanHarnessMissing:
+                raise
+            except FacescanError as exc:  # one head's mesh is a row, not a failed library
+                mesh_errors.append({"asset": asset, "error": str(exc)})
 
         size = _png_size(png)
         if size is None and harness_size:
@@ -462,6 +539,19 @@ def build_library(
             "mesh_fbx": f"{asset}/mesh.fbx" if (out / asset / "mesh.fbx").is_file() else None,
         })
 
+    if keep_existing and (out / "index.json").is_file():
+        try:
+            previous = json.loads((out / "index.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            previous = {}
+        chosen = {row["asset"] for row in rows}
+        for row in (previous.get("heads") if isinstance(previous, dict) else previous) or []:
+            if isinstance(row, dict) and row.get("asset") not in chosen and (out / str(row.get("color_png") or "")).is_file():
+                kept = dict(row)
+                kept["mesh_fbx"] = f"{row['asset']}/mesh.fbx" if (out / row["asset"] / "mesh.fbx").is_file() else None
+                rows.append(kept)
+        rows.sort(key=lambda row: str(row["asset"]).lower())
+
     index = {
         "version": 1,
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -483,6 +573,8 @@ def build_library(
         "count": len(rows),
         "exported": exported,
         "reused": reused,
+        "meshes_exported": meshes_exported,
+        "mesh_errors": mesh_errors,
         "truncated": truncated,
         "roster_tones": n_filled,
         "warnings": warnings,

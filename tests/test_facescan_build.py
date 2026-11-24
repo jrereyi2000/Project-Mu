@@ -35,7 +35,7 @@ import pytest
 
 from headshots.facescan import cohort as cohort_lib
 from headshots.facescan import manifest as manifest_lib
-from headshots.facescan.base_heads import FacescanHarnessMissing
+from headshots.facescan.base_heads import FacescanError, FacescanHarnessMissing
 from tools import facescan_build as build_cli
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -346,6 +346,7 @@ def test_paint_records_a_failure_and_continues(tmp_path):
         library=library,
         manifest_path=manifest_path,
         out_size=TEXTURE,
+        painter="uv",
     )
 
     assert summary["count"] == 3
@@ -728,7 +729,7 @@ def test_match_cli_updates_cohort_for_paint_and_respects_json_out(tmp_path, caps
 
     paint_summary = build_cli.paint_cohort(
         cohort_path, out_dir=tmp_path / "painted", library=lib,
-        manifest_path=tmp_path / "manifest.json", out_size=TEXTURE,
+        manifest_path=tmp_path / "manifest.json", out_size=TEXTURE, painter="uv",
     )
     assert paint_summary["ok"] is True and paint_summary["painted"] == 1
 
@@ -1058,3 +1059,70 @@ def test_check_records_a_gen_fallback_and_a_base_with_no_roster_tone(tmp_path):
     assert rows["102"]["match_score"] == "0.5000"
     assert summary["gen_fallback"] == ["Keith Abney"]
     assert summary["tone_unknown"] == ["Johnathan Abram"]
+
+
+def test_paint_defaults_to_the_projection_painter(tmp_path):
+    library = tmp_path / "library"
+    _library(library)
+    good = _headshot(tmp_path / "headshots" / "101.png")
+    cohort_path = _cohort(tmp_path, [_player(101, "Keith Abney", good, "gen_2_N_N_001")])
+    calls = []
+
+    def fake_project(base_png, photo, photo_landmarks, head_dir, out_png):
+        calls.append((Path(base_png).name, Path(photo_landmarks).name, Path(head_dir).name))
+        _png(Path(out_png), TEXTURE, TEXTURE)
+        return {"ok": True, "warnings": []}
+
+    summary = build_cli.paint_cohort(cohort_path, out_dir=tmp_path / "painted", library=library,
+                                     manifest_path=tmp_path / "manifest.json", paint=fake_project)
+
+    assert summary["painted"] == 1
+    assert calls == [("color.png", "101.landmarks.json", "gen_2_N_N_001")]
+
+
+def test_paint_refuses_an_unknown_painter(tmp_path):
+    library = tmp_path / "library"
+    _library(library)
+    good = _headshot(tmp_path / "headshots" / "101.png")
+    cohort_path = _cohort(tmp_path, [_player(101, "Keith Abney", good, "gen_2_N_N_001")])
+    with pytest.raises(FacescanError, match="unknown painter"):
+        build_cli.paint_cohort(cohort_path, library=library, painter="oil")
+
+
+def test_views_skips_a_head_without_a_mesh_and_prepares_the_rest(tmp_path):
+    library = tmp_path / "library"
+    _library(library, assets=("gen_2_N_N_001", "gen_2_N_N_002"))
+    (library / "gen_2_N_N_002" / "mesh.fbx").write_bytes(b"fbx")
+    seen = []
+
+    def prepare(head_dir, mesh, texture, refresh=False):
+        seen.append(Path(head_dir).name)
+        return {"ok": True, "rendered": ["front", "front_uv", "landmarks"]}
+
+    summary = build_cli.views_library(library=library, prepare=prepare)
+
+    assert seen == ["gen_2_N_N_002"]
+    assert summary["ready"] == 1 and summary["failed"][0]["asset"] == "gen_2_N_N_001"
+    assert "no mesh.fbx" in summary["failed"][0]["error"]
+
+
+def test_calibrate_cli_scores_the_library_front_renders(tmp_path):
+    library = tmp_path / "library"
+    _library(library, assets=("gen_2_N_N_001", "gen_2_N_N_002"))
+    colours = {"gen_2_N_N_001": (200, 10, 10), "gen_2_N_N_002": (10, 10, 200)}
+    for asset, rgb in colours.items():
+        _png(library / asset / "front.png", 16, 16, rgb=rgb)
+        _png(tmp_path / f"{asset}.png", 16, 16, rgb=rgb)
+    photos = tmp_path / "photos.json"
+    photos.write_text(json.dumps({asset: f"{asset}.png" for asset in colours} | {"nobody_1": "x.png"}))
+
+    def embed(path):
+        from PIL import Image
+        with Image.open(path) as image:
+            return np.asarray(image.convert("RGB"), dtype=float).reshape(-1, 3).mean(axis=0) - 100
+
+    summary = build_cli.calibrate_library(photos, library=library, out=tmp_path / "cal.json", embed=embed)
+
+    assert summary["rank1"] == 2 and summary["genuine"]["n"] == 2
+    assert summary["missing"] == [{"asset": "nobody_1", "error": "not in the library index"}]
+    assert json.loads((tmp_path / "cal.json").read_text())["per_head"][0]["rank"] == 1

@@ -1,16 +1,24 @@
 """Run the Tier T cyberface pipeline for a cohort (`docs/in_progress/CYBERFACE_TIER_T_PLAN.md` §2.6).
 
     python3 -m tools.facescan_build library [--limit N] [--refresh] [--out-dir D] [--pattern P...] [--roster FILE]
+                                            [--spread [--per-tone N]] [--meshes]
+    python3 -m tools.facescan_build views   [--library D] [--limit N] [--refresh] [--asset A...]
+    python3 -m tools.facescan_build calibrate --photos MAP.json [--library D] [--out FILE]
     python3 -m tools.facescan_build match   --cohort FILE [--library D] [--json OUT] [--no-embed] [--allow-generic] [--roster FILE]
-    python3 -m tools.facescan_build paint   --cohort FILE [--limit N] [--out-dir D] [--size N]
+    python3 -m tools.facescan_build paint   --cohort FILE [--limit N] [--out-dir D] [--size N] [--painter project|uv]
     python3 -m tools.facescan_build build   --cohort FILE [--dry-run]
     python3 -m tools.facescan_build save    --cohort FILE --saves DIR --save CAREER-TUNE-X [--dry-run]
     python3 -m tools.facescan_build check   --cohort FILE [--in-game DIR]
     python3 -m tools.facescan_build install --mod PATH [--pack "Mu Test"] [--dry-run]
     python3 -m tools.facescan_build preview --cohort FILE [--out-dir D] [--views V] [--size N] [--dry-run]
 
-`paint` is offline: it calls `headshots.facescan.compose.paint` with the base head's library
-texture and landmarks and the headshot's landmark JSON beside it. `build` is PC-side: one
+`paint` is offline. Its default painter is `project` (`headshots.facescan.project.project_paint`):
+the headshot is aligned to the base head's own front render and back-projected onto the texture
+through the head's texture-coordinate pass, so the head needs its front views (`views`, Blender,
+offline). `--painter uv` keeps the older UV-sheet warp (`compose.paint`) for comparison. `library
+--spread` exports only duplicable, roster-owned heads, `--per-tone` per tone digit across the
+alphabet, and `--meshes` adds each head's `mesh.fbx` (PC, harness). `calibrate` scores shipped
+heads' front renders against real photos of their own players (`headshots.facescan.calibrate`). `build` is PC-side: one
 `duplicate-face` per player, one `import-texture` over the duplicate's `_color` resource, then
 one `export-mod` for the cohort; `--dry-run` prints those commands and touches no harness. `save`
 writes `PLYR_ASSETNAME` through `pipeline/save_reader/save_writer.mjs` and refuses any save that
@@ -237,6 +245,9 @@ def library_heads(
     patterns: Sequence[str] | None = None,
     harness: Callable[[list[str]], dict] | None = None,
     roster_path: Path | str | None = None,
+    spread: bool = False,
+    per_tone: int | None = None,
+    meshes: bool = False,
 ) -> dict:
     """Build or refresh the base-head library index and return a CLI summary."""
     target = _resolve(out_dir, data_dir() / "base_heads")
@@ -248,8 +259,90 @@ def library_heads(
         harness=harness,
         patterns=search,
         roster_path=roster_path,
+        spread=spread,
+        per_tone=per_tone,
+        meshes=meshes,
     )
     return {"command": "library", "ok": True, **result}
+
+
+def views_library(
+    *,
+    library: Path | str | None = None,
+    limit: int | None = None,
+    refresh: bool = False,
+    assets: Sequence[str] | None = None,
+    prepare: Callable[..., dict] | None = None,
+) -> dict:
+    """Render every library head's front views (`project.prepare_head`): offline, Blender only.
+
+    A head with no `mesh.fbx` is skipped with that reason; a failed render is a row, never fatal.
+    """
+    root = _resolve(library, data_dir() / "base_heads")
+    index = base_heads.load_index(root)
+    if prepare is None:
+        from headshots.facescan.project import prepare_head as prepare  # noqa: PLC0415 - cv2/Blender
+    wanted = {a.lower() for a in assets} if assets else None
+    rows = [row for row in index.get("heads") or [] if isinstance(row, dict)
+            and (wanted is None or str(row.get("asset", "")).lower() in wanted)]
+    if limit is not None:
+        rows = rows[: max(0, int(limit))]
+    results = []
+    for row in rows:
+        texture = base_heads.color_path(index, row)
+        mesh = texture.parent / "mesh.fbx"
+        if not mesh.is_file():
+            results.append({"asset": row.get("asset"), "ok": False, "error": "no mesh.fbx (library --meshes)"})
+            continue
+        outcome = prepare(texture.parent, mesh, texture, refresh=refresh)
+        results.append({"asset": row.get("asset"), "ok": bool(outcome.get("ok")), "error": outcome.get("error"),
+                        "rendered": outcome.get("rendered")})
+    return {
+        "command": "views", "ok": True, "library": str(root), "count": len(results),
+        "ready": sum(1 for r in results if r["ok"]), "failed": [r for r in results if not r["ok"]],
+    }
+
+
+def calibrate_library(
+    photos_map: Path | str,
+    *,
+    library: Path | str | None = None,
+    out: Path | str | None = None,
+    embed: Callable[[Path], Any] | None = None,
+) -> dict:
+    """The calibration control (`headshots.facescan.calibrate`) over the library's front renders.
+
+    `photos_map` is JSON `{asset: photo path}` (relative paths resolve against its folder): real photos
+    of the players who own those shipped heads. Each head needs `front.png` (`views`).
+    """
+    from headshots.facescan import calibrate as calibrate_lib  # noqa: PLC0415 - numpy/insightface
+    from headshots.facescan import match as match_lib  # noqa: PLC0415
+
+    map_path = Path(photos_map)
+    try:
+        mapping = json.loads(map_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise FacescanError(f"cannot read the photo map {map_path}: {exc}") from exc
+    root = _resolve(library, data_dir() / "base_heads")
+    index = base_heads.load_index(root)
+    by_asset = {str(row.get("asset", "")).lower(): row for row in index.get("heads") or [] if isinstance(row, dict)}
+    rows, missing = [], []
+    for asset, photo in sorted(mapping.items()):
+        row = by_asset.get(str(asset).lower())
+        if row is None:
+            missing.append({"asset": asset, "error": "not in the library index"})
+            continue
+        photo_path = Path(photo) if Path(photo).is_absolute() else map_path.parent / photo
+        rows.append({"asset": row["asset"], "render": base_heads.color_path(index, row).parent / "front.png",
+                     "photo": photo_path})
+    out_path = _resolve(out, data_dir() / "calibration" / "calibration.json")
+    try:
+        result = calibrate_lib.calibrate(rows, embed or match_lib.insightface_embedder(), out_path,
+                                         floor=COSINE_FLOOR)
+    except calibrate_lib.CalibrationError as exc:
+        raise FacescanError(str(exc)) from exc
+    summary = {key: value for key, value in result.items() if key != "per_head"}
+    return {"command": "calibrate", "ok": True, "out": str(out_path), "missing": missing, **summary}
 
 
 def _is_duplicable_head(asset: str | None) -> bool:
@@ -404,8 +497,13 @@ def paint_cohort(
     limit: int | None = None,
     out_size: int = 2048,
     paint: Callable[..., dict] | None = None,
+    painter: str = "project",
 ) -> dict:
     """Paint one PNG per player with a `base_asset`; record failures and keep going.
+
+    `painter="project"` (the default since M-2466) projects the headshot through the base head's
+    front views (`project.project_paint`, at the texture's own size; the head needs `views`);
+    `painter="uv"` is the older UV-sheet warp (`compose.paint`, `out_size`, base `landmarks.json`).
 
     The base texture and its `landmarks.json` come from the library index; the headshot's
     landmarks are read from `<headshot stem>.landmarks.json` beside it (the painter runs no
@@ -422,10 +520,16 @@ def paint_cohort(
     index = base_heads.load_index(library)
     rows = {str(row.get("asset")): row for row in index.get("heads") or [] if isinstance(row, dict)}
 
-    if paint is None:
+    if painter not in ("project", "uv"):
+        raise FacescanError(f"unknown painter {painter!r}: choose project or uv")
+    if paint is None and painter == "uv":
         from headshots.facescan.compose import paint as compose_paint  # noqa: PLC0415 - cv2 is heavy
 
         paint = compose_paint
+    elif paint is None:
+        from headshots.facescan.project import project_paint  # noqa: PLC0415 - cv2 is heavy
+
+        paint = project_paint
 
     players = cohort["players"][: max(0, int(limit))] if limit is not None else cohort["players"]
     results: list[dict] = []
@@ -445,7 +549,7 @@ def paint_cohort(
             if not base_png.is_file():
                 raise FacescanError(f"base texture missing: {base_png}")
             base_landmarks = base_png.with_name("landmarks.json")
-            if not base_landmarks.is_file():
+            if painter == "uv" and not base_landmarks.is_file():
                 raise FacescanError(
                     f"no base landmarks at {base_landmarks}; run canonical_landmarks on the library first"
                 )
@@ -458,14 +562,17 @@ def paint_cohort(
                     f"no headshot landmarks at {src_landmarks}; detect the face landmarks beside the "
                     "headshot first (the painter runs no detector)"
                 )
-            painted = paint(
-                base_png,
-                headshot,
-                base_landmarks,
-                out_png,
-                src_landmarks=src_landmarks,
-                out_size=int(out_size),
-            )
+            if painter == "project":
+                painted = paint(base_png, headshot, src_landmarks, base_png.parent, out_png)
+            else:
+                painted = paint(
+                    base_png,
+                    headshot,
+                    base_landmarks,
+                    out_png,
+                    src_landmarks=src_landmarks,
+                    out_size=int(out_size),
+                )
             if not out_png.is_file():
                 raise FacescanError(f"paint reported success but wrote no {out_png}")
             warnings = list((painted or {}).get("warnings") or [])
@@ -1351,6 +1458,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                            help="res search pattern(s) (default playerhead, content/characters/player/players/)")
     library_p.add_argument("--roster", dest="roster_path",
                            help="roster snapshot JSON for LastFirst_* skin tones (default data/tuning/seasons/p2e/snapshot.json)")
+    library_p.add_argument("--spread", action="store_true",
+                           help="only duplicable roster-owned heads, spread across tones and the alphabet")
+    library_p.add_argument("--per-tone", type=int, help="with --spread: at most N heads per tone digit")
+    library_p.add_argument("--meshes", action="store_true", help="also export each selected head's mesh.fbx")
+
+    views_p = sub.add_parser("views", help="render each library head's front views for the projection painter (offline)")
+    views_p.add_argument("--library", help="base-head library folder (default data/facescan/base_heads)")
+    views_p.add_argument("--limit", type=int)
+    views_p.add_argument("--refresh", action="store_true")
+    views_p.add_argument("--asset", action="extend", nargs="+", dest="assets")
+
+    calibrate_p = sub.add_parser("calibrate", help="score shipped heads against real photos of their players (offline)")
+    calibrate_p.add_argument("--photos", required=True, help="JSON {asset: photo path}")
+    calibrate_p.add_argument("--library", help="base-head library folder (default data/facescan/base_heads)")
+    calibrate_p.add_argument("--out", help="calibration JSON (default data/facescan/calibration/calibration.json)")
 
     match_p = sub.add_parser("match", help="choose base_asset per player and update cohort JSON (offline)")
     match_p.add_argument("--cohort", required=True)
@@ -1368,7 +1490,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     paint.add_argument("--out-dir", help="painted PNG folder (default data/facescan/cohorts/<stem>/painted)")
     paint.add_argument("--library", help="base-head library folder (default data/facescan/base_heads)")
     paint.add_argument("--manifest", help="manifest path (default data/facescan/cohorts/<stem>/manifest.json)")
-    paint.add_argument("--size", type=int, default=2048, help="output texture size (default 2048)")
+    paint.add_argument("--size", type=int, default=2048, help="output texture size for --painter uv (default 2048)")
+    paint.add_argument("--painter", choices=("project", "uv"), default="project",
+                       help="project (front-view projection, default) or uv (the older UV-sheet warp)")
 
     build = sub.add_parser("build", help="duplicate, import and export one cohort (PC)")
     build.add_argument("--cohort", required=True)
@@ -1425,14 +1549,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.cmd == "library":
             summary = library_heads(limit=args.limit, refresh=args.refresh, out_dir=args.out_dir,
-                                    patterns=args.patterns, roster_path=args.roster_path)
+                                    patterns=args.patterns, roster_path=args.roster_path,
+                                    spread=args.spread, per_tone=args.per_tone, meshes=args.meshes)
+        elif args.cmd == "views":
+            summary = views_library(library=args.library, limit=args.limit, refresh=args.refresh,
+                                    assets=args.assets)
+        elif args.cmd == "calibrate":
+            summary = calibrate_library(args.photos, library=args.library, out=args.out)
         elif args.cmd == "match":
             summary = match_cohort(args.cohort, library=args.library, out=args.out,
                                    no_embed=args.no_embed, allow_generic=args.allow_generic,
                                    roster_path=args.roster_path)
         elif args.cmd == "paint":
             summary = paint_cohort(args.cohort, out_dir=args.out_dir, library=args.library,
-                                   manifest_path=args.manifest, limit=args.limit, out_size=args.size)
+                                   manifest_path=args.manifest, limit=args.limit, out_size=args.size,
+                                   painter=args.painter)
         elif args.cmd == "build":
             summary = build_cohort(args.cohort, dry_run=args.dry_run, project=args.project,
                                    mod=args.mod, title=args.title, author=args.author,

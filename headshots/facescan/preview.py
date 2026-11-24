@@ -35,6 +35,9 @@ from .base_heads import FacescanError
 
 #: The three camera angles `blender_render.py` knows, cheapest-first as the review sheet shows them.
 VIEWS: tuple[str, ...] = ("front", "three_quarter", "side")
+#: Every view `render_player` accepts: the review views plus `front_uv`, the texture-coordinate pass
+#: `project.py` back-projects through (not a review image, so it is never in a cohort's views).
+RENDER_VIEWS: tuple[str, ...] = VIEWS + ("front_uv",)
 VIEW_LABELS = {"front": "Front", "three_quarter": "Three-quarter", "side": "Side"}
 #: The script Blender runs; resolved beside this module so a moved checkout still works.
 BLENDER_RENDER = Path(__file__).resolve().with_name("blender_render.py")
@@ -184,8 +187,8 @@ def render_player(mesh_fbx: Any, color_png: Any, out_png: Any, size: int = 1024,
     if not color.is_file():
         result["error"] = f"painted texture not found: {color}"
         return result
-    if view not in VIEWS:
-        result["error"] = f"unknown view {view!r}: choose from {', '.join(VIEWS)}"
+    if view not in RENDER_VIEWS:
+        result["error"] = f"unknown view {view!r}: choose from {', '.join(RENDER_VIEWS)}"
         return result
     try:
         pixels = int(size)
