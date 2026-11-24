@@ -205,6 +205,24 @@ def test_fresh_true_forces_the_ocr(tmp_path):
     assert "repeat_of" not in step_doc(tmp_path, 2)
 
 
+def test_confirm_on_never_presses_space_from_a_reused_frame(tmp_path):
+    """L1 (audit-c1 M-2465): a reused frame's PNG is the *earlier* look's picture, so Space reads fresh.
+
+    Red on the parent: `confirm_on` took the border and rail from the reused frame, and a 3x3 +40 blob
+    was missed once by the digest. The press that changes state now pays one full look first."""
+    driver = DigestDriver(FRANCHISE_LIST, digest="d1")
+    pilot = make_pilot(tmp_path, driver,
+                       highlight_reader=lambda frame, labels, spec: "TUNE-SPIKE")
+    pilot.look()
+    frame, screen = pilot.look()                        # same digest: the first frame is reused
+    assert screen == "FRANCHISE_LIST" and getattr(frame, "reused", False) is True
+    assert driver.looks[-1] == (True, False)            # the cheap look that proved it identical
+    before = len(driver.looks)
+    pilot.confirm_on("FRANCHISE_LIST", "TUNE-SPIKE")
+    assert driver.looks[before] == (False, True)        # a full OCR look, not the reused picture
+    assert driver.keys == ["space"]
+
+
 def test_mu_pilot_hash_first_0_turns_reuse_off(tmp_path, monkeypatch):
     monkeypatch.setenv("MU_PILOT_HASH_FIRST", "0")
     assert navigate.hash_first_enabled() is False

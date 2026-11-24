@@ -357,3 +357,97 @@ def test_nearest_screens_appears_only_in_a_stops_info():
     around = source[max(0, index - 3):index + 1]
     assert any("self.stop(" in line for line in around), around
     assert any('"nearest"' in line for line in around), around
+
+
+# ------------------------------------- a confirm clears Back until a recognised look (audit-c1 M1)
+ADVANCE_MENU = ["JUMP AHEAD", "READY TO ADVANCE", "FORCE ADVANCE"]
+
+
+def _advance_pilot(tmp_path):
+    """A pilot on `ADVANCE_MENU` (one of the ten `unknown_back` screens) with a readable border."""
+    driver = FrameDriver(ADVANCE_MENU)
+    pilot = make_pilot(tmp_path, driver,
+                       highlight_reader=lambda frame, labels, spec: "FORCE ADVANCE")
+    assert pilot.look()[1] == "ADVANCE_MENU"
+    return pilot, driver
+
+
+def _frozen_after_confirm(pilot, driver, digest="d2"):
+    """The advance's transition: static, unrecognised frames, then one look inside `recovering()`."""
+    driver.lines = list(UNREADABLE)
+    driver.digest = digest
+    freeze(pilot, driver, steps=2)
+    with pytest.raises(Unknown) as caught:
+        with pilot.recovering():
+            pilot.look()
+    return caught.value
+
+
+def test_a_confirm_on_advance_menu_takes_no_back_on_the_frozen_frame_after_it(tmp_path):
+    """M1: `confirm_on("ADVANCE_MENU", …)` then a static unrecognised frame presses **nothing**.
+
+    Red on the parent: `_frozen_action` read `last_known` alone, so the frozen frame the advance
+    leaves behind got one Back into an operation the game had already begun. Before U4 this stopped
+    with no key, and that is what it does again."""
+    pilot, driver = _advance_pilot(tmp_path)
+    pilot.confirm_on("ADVANCE_MENU", "FORCE ADVANCE")
+    assert driver.keys == ["space"]
+    caught = _frozen_after_confirm(pilot, driver)
+    assert driver.keys == ["space"]                    # no Back on the transition
+    assert pilot.recover_back is False
+    assert caught.info["frozen"] is True
+
+
+def test_a_dismiss_also_takes_no_back_on_the_frozen_frame_after_it(tmp_path):
+    """M1: `dismiss` is `_confirm=True` too, so it clears Back eligibility the same way."""
+    pilot, driver = _advance_pilot(tmp_path)
+    pilot.dismiss()
+    assert driver.keys == ["space"]
+    _frozen_after_confirm(pilot, driver)
+    assert driver.keys == ["space"]
+    assert pilot.recover_back is False
+
+
+def test_a_recognised_look_restores_back_eligibility_after_a_confirm(tmp_path):
+    """M1: the rule lasts until the next recognised look, and no longer.
+
+    The frozen-look convenience every `unknown_back` screen was measured with still works when the
+    frame follows a screen the pilot simply read."""
+    pilot, driver = _advance_pilot(tmp_path)
+    pilot.confirm_on("ADVANCE_MENU", "FORCE ADVANCE")
+    _frozen_after_confirm(pilot, driver, digest="d2")
+    assert driver.keys == ["space"]
+    driver.lines = list(ROSTER_LIST)                   # a recognised screen: eligible again
+    driver.digest = "d3"
+    assert pilot.look()[1] == "ROSTER_LIST"
+    driver.lines = list(UNREADABLE)
+    driver.digest = "d4"
+    freeze(pilot, driver, steps=2)
+    with pilot.recovering():
+        pilot.look()                                   # frozen: asks for its one Back again
+    assert pilot.recover_back is True
+    assert pilot.take_back() is True
+    assert driver.keys == ["space", "backspace"]
+
+
+# --------------------------------------------- the unknown budget is wall time (audit-c1 L2)
+def test_a_patience_budget_is_spent_in_seconds_not_looks(tmp_path):
+    """L2: an animated unknown keeps its whole patience timeout.
+
+    Red on the parent: `patience` converted seconds to a look count, and an animated frame's `idle`
+    returns as soon as the picture changes, so 60 s was spent in about 31 s of looks."""
+    driver = FrameDriver(UNREADABLE)
+    pilot = make_pilot(tmp_path, driver)
+    with jobs.patience(pilot, 60, 1.0):
+        for i in range(100):                       # 100 looks in 50 s: inside the 60 s budget
+            driver.digest = f"d{i % 7 + 1}"        # the picture changes, so it is never frozen
+            pilot.fake_clock.t += 0.5
+            pilot.look()
+        assert pilot.screen == "UNKNOWN"
+        driver.digest = "final"
+        pilot.fake_clock.t += 11.0                 # 60.5 s of looks: the budget is spent
+        with pytest.raises(Unknown) as caught:
+            pilot.look()
+        assert str(caught.value) == "unrecognised screen for 60s"
+
+

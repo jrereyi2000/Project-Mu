@@ -854,7 +854,10 @@ it; and the caller did not ask `look(fresh=True)`. `MU_PILOT_HASH_FIRST=0` turns
 thing off, and `navigate.HASH_FIRST` is the one line that flips the default (plan R1). A cheap look
 the driver refuses is not an error: it falls through to the full look, because an optimisation must
 never end a run. The cover probe, a forbidden-screen stop and `_CLEAR_LOADED_SCREENS` run on a reused
-frame exactly as on a fresh one — they read the same classification of the same pixels.
+frame exactly as on a fresh one — they read the same classification of the same pixels. The one
+place reuse is not trusted is the press that changes state: `confirm_on` takes `look(fresh=True)`
+first when its frame is a repeat, because the border and rail are read from the PNG and a 3×3 +40
+blob was missed once (audit-c1 L1).
 
 **A wait that ends when the picture changes (`Pilot.idle`).** `idle(poll)` asks the driver for
 `wait_change --digest <the last digest> --timeout <poll>` when the transport is the daemon or the
@@ -865,6 +868,28 @@ the full saved path, never reuse OCR that belongs to the picture before it. It r
 sleep in `wait_for`, `_settle`, `goto`'s UNKNOWN branch and `jobs.wait_known`/`wait_menu`; `press`'s
 `wait` stays a plain sleep, because a press needs its settle time even when the frame that follows it
 changes.
+
+**A daemon answers what happened to the call, and no lock spans processes.** One `COMMAND_LOCK`
+serialises a daemon's commands, and a call waits for it only **inside its own timeout**. Three
+answers, and a caller has to tell them apart (H1, audit-c1 M-2465):
+
+- `200`/`422` — the command ran, and the body is the same dict the one-shot CLI prints.
+- `504` — the command **started** and is still running past the body's `timeout`. It holds the lock
+  and may already have pressed a key: never re-send it.
+- `503` with `busy_not_run` — the lock stayed held for the caller's whole budget, so the command
+  **never started**. Nothing was pressed, so a read may safely be retried.
+
+A command that cannot take the lock in time is never queued to run later. Before that rule a `key`
+already answered `504` ran whenever the wedged command let go, on whatever screen was up by then —
+and under the spawn fallback that is a press out of order, or a double press after a retry above
+re-sent it. **A `serve` that exits at once falls back at once** (audit-c1 L3): the default port is
+derived from the checkout's path digest, so two checkouts collide 1 in 8; the loser's bind fails,
+prints `port_in_use` and exits, and `win.call` stops waiting for it rather than spending
+`DAEMON_START_S` on every call. **Nothing shares that lock across processes:** `COMMAND_LOCK`
+belongs to one daemon, and neither the one-shot path `win.call` falls back to nor a daemon a second
+checkout starts shares it. Only `CLAIM · Madden PC` keeps two checkouts (or a spike beside a job)
+from driving the game at once; the exclusive bind (`SO_EXCLUSIVEADDRUSE`) stops a second daemon on
+the **same port**, not a second driver on the machine.
 
 **An unrecognised frame that never changes is frozen.** An UNKNOWN frame with **no** known-unknown
 signature is tracked by `(digest, normalised lines)`. When both are unchanged for
@@ -880,6 +905,23 @@ its own timer and its own evidence. A frame whose picture or text changes keeps 
 20-look budget, and a frame with no digest is never called frozen — without pixel evidence the pilot
 would be pressing Back on a screen it cannot see. 15 s is about five times the measured settle time
 per hop, and the fallback with nothing pressed is what makes the rule safe (plan R3).
+
+**A confirming Space clears Back until the next recognised screen (audit-c1 M1).** Every
+`_confirm=True` press — `confirm_on`'s Space and `dismiss` — sets a flag that removes the frozen
+frame's Back, and the flag is cleared only when a look reads a **recognised** screen again. The
+reason is the operation a confirm starts: `jobs` confirms `ADVANCE_MENU` (and the save dialogs) and
+then waits, and the advance or the save draws static, unrecognised frames. `last_known` is still the
+menu the Space was pressed on, so before this rule one of those frames took a Back **into an
+operation the game had already begun**; before U4 the same case stopped with no key. The
+`unknown_back` convenience is unchanged everywhere it was measured: a frozen frame after a screen
+the pilot simply read still gets its one Back.
+
+**A `patience` timeout is wall time, not looks (audit-c1 L2).** `jobs.patience` gives `Pilot` a time
+budget (`unknown_budget_s`) counted from the first UNKNOWN frame of the run, so a load that keeps
+animating hands back after its own `seconds` however many looks that took. The old conversion to a
+look count spent a 60 s timeout in about 31 s, because `idle` returns as soon as the picture changes
+and an animated frame therefore looks about twice as often as the poll implies. A recognised screen
+restarts the budget, and a stand-in pilot without the attribute keeps the old look count.
 
 ### 5.8 A window over the game is not a load (`COVER_MIN_FRACTION`, the `cover` block)
 

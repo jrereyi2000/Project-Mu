@@ -494,9 +494,18 @@ class Pilot:
         # A caller that times a known-unknown frame itself (`jobs.wait_menu`'s `--load-stall`) can
         # say so, so the catalogued `max_s` does not fire first and lose its evidence (plan S6).
         self._defer_wait = 0
+        # A **time** budget for UNKNOWN frames, set by `jobs.patience`: its own `seconds`, not a look
+        # count, so an animated unknown's cheap early-returning loops cannot spend a timeout in about
+        # half the wall time (audit-c1 L2). None keeps the plain look budget.
+        self.unknown_budget_s = None
+        self.unknown_budget_since = None
         # `recover_back` is set by `look` when a frozen unknown may take one Back; only the loops that
         # enter `recovering()` act on it, so an ordinary look can never press.
         self.recover_back = False
+        # Set by a confirming Space (`_confirm=True`, which includes `dismiss`) and cleared by the
+        # next recognised look: a Back is only ever offered for a frame the pilot reached by waiting,
+        # never for one that a confirm just started (an advance or a save transition, audit-c1 M1).
+        self._back_cleared = False
         self.recovery_ok = False
         self._recovering = 0
         self.unknown_run = 0
@@ -698,6 +707,12 @@ class Pilot:
             self._policy_name, self._policy_since = None, None
             self._forget_frozen()
             self.last_known = screen
+            # A recognised screen is a frame the pilot may have waited for: Back eligibility is
+            # restored only here, so a confirm that started a transition can never be undone by a
+            # Back on the frozen frame it leaves behind (audit-c1 M1).
+            self._back_cleared = False
+            # The time budget starts again at the first UNKNOWN after a recognised screen.
+            self.unknown_budget_since = None
             if self.spec(screen).get("forbidden"):
                 self.stop(f"forbidden screen {screen}", Forbidden)
         return frame, screen
@@ -819,8 +834,22 @@ class Pilot:
         self._unknown_budget()
 
     def _unknown_budget(self):
-        """Today's look budget: an Unknown stop after `unknown_limit`, unless a video is backed out."""
-        if not self.spec(self.last_known).get("wait_or_back") and self.unknown_run > self.unknown_limit:
+        """The UNKNOWN budget: a time budget when `jobs.patience` set one, else `unknown_limit` looks.
+
+        An animated unknown hands back after its own `seconds` however many looks that took, so a
+        loop whose `idle` ends early cannot spend a 60 s timeout in ~31 s (audit-c1 L2). A video
+        being backed through (`wait_or_back`) is never stopped by either budget."""
+        if self.spec(self.last_known).get("wait_or_back"):
+            return
+        if self.unknown_budget_s is not None:
+            now = self.clock()
+            if self.unknown_budget_since is None:
+                self.unknown_budget_since = now
+            waited = max(0.0, now - self.unknown_budget_since)
+            if waited >= float(self.unknown_budget_s):
+                self.stop(f"unrecognised screen for {waited:.0f}s", Unknown)
+            return
+        if self.unknown_run > self.unknown_limit:
             self.stop(f"unrecognised screen for {self.unknown_run} looks", Unknown)
 
     def _frozen_track(self, frame, digest, now):
@@ -845,10 +874,17 @@ class Pilot:
                 and now - self._frozen_since >= UNKNOWN_FROZEN_S)
 
     def _frozen_action(self, frame, now):
-        """One Back for a frozen frame when the catalog allows it, else the frozen stop."""
+        """One Back for a frozen frame when the catalog allows it, else the frozen stop.
+
+        Back is offered only when the last known screen opts in (`unknown_back`), a recovery loop is
+        running, this frozen frame has not had its one Back, **and** no confirming Space has been
+        pressed since that screen was read (`_back_cleared`). A confirm starts an advance or a save,
+        whose transition frames are static and unrecognised: before this rule one of them took a Back
+        into an operation the game had already begun (audit-c1 M1, `jobs._sim_one_week`'s
+        `confirm_on("ADVANCE_MENU", …)` then `wait_known`). Nothing can press on a transition now."""
         elapsed = now - self._frozen_since
         if (self.spec(self.last_known).get("unknown_back") and self.recovery_ok
-                and not self._frozen_back_tried):
+                and not self._frozen_back_tried and not self._back_cleared):
             # `unknown_back` says the last known screen's own Back is catalogued and lands on a known
             # parent; `recovery_ok` says the caller can act on the request. One Back, by the caller.
             self._frozen_back_tried = True
@@ -955,6 +991,10 @@ class Pilot:
             # and came back, and that means a load or a mode switch, so the screen this Space was
             # meant for is not the one it would land on (audit-11 F3).
             cmd.append("--no-window-retry")
+        if _confirm:
+            # Cleared *before* the press is sent, so a press that errors after landing still counts:
+            # whatever this Space started, a frozen frame after it never gets a Back (audit-c1 M1).
+            self._back_cleared = True
         out = self._call(cmd)
         if out.get("window_retries"):
             # A cursor press that was retried did land on a re-created window: this pilot's idea of
@@ -1332,6 +1372,12 @@ class Pilot:
         """
         if self.screen != screen:
             self.look()
+        elif self.frame is not None and getattr(self.frame, "reused", False):
+            # The border and rail reads come from the frame's PNG, and a reused frame's PNG is the
+            # earlier look's picture. The 160x90 digest catches a 1-2 px outline move, but a 3x3
+            # +40 blob was missed once, so the one press that changes state always reads a fresh
+            # capture first (audit-c1 L1).
+            self.look(fresh=True)
         if self.screen != screen:
             self.stop(f"confirm_on expected {screen}, on {self.screen}", Stuck)
         allowed = any(label_match(label, ok) for ok in self.confirm_ok(screen))

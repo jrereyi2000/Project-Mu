@@ -392,6 +392,21 @@ def _read_state_endpoint() -> tuple[str, str] | None:
     return endpoint
 
 
+def _spawn_exited(proc) -> bool:
+    """True when a `serve` process this call started has already exited (audit-c1 L3).
+
+    A lost bind (two checkouts whose port digests collide) prints `port_in_use` and exits 1, so
+    waiting out `DAEMON_START_S` for a process that is already gone only costs every call 8 s. A
+    fake Popen without `poll` (the tests' recorder) is never "exited": the start budget decides."""
+    poll = getattr(proc, "poll", None)
+    if not callable(poll):
+        return False
+    try:
+        return poll() is not None
+    except Exception:                     # noqa: BLE001 - an unreadable status is not a refusal
+        return False
+
+
 def _start_daemon(sha: str) -> tuple[str, str, str] | None:
     """Start `win_agent.py serve` and wait up to `DAEMON_START_S` for its health.
 
@@ -428,8 +443,8 @@ def _start_daemon(sha: str) -> tuple[str, str, str] | None:
         return None
     try:
         argv = [interp, to_windows_path(AGENT), "serve"]
-        subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc = subprocess.Popen(argv, start_new_session=True, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except (OSError, WinError) as exc:
         _log_daemon(f"could not start `serve` ({exc}); falling back")
         return None
@@ -442,6 +457,14 @@ def _start_daemon(sha: str) -> tuple[str, str, str] | None:
             if health is not None and health.get("agent_sha256") == sha:
                 _log_daemon(f"started `serve` at {url} (agent {sha[:12]})")
                 return url, token, sha
+        if _spawn_exited(proc):
+            # The process we started is already gone, so nothing of ours is coming up — a lost bind
+            # prints `port_in_use` and exits 1 (audit-c1 L3, the 1-in-8 checkout collision). Fall
+            # back now instead of spending the whole start budget on every call; an agent that did
+            # answer in the meantime is still adopted first, above.
+            _log_daemon(f"`serve` exited (rc {getattr(proc, 'returncode', '?')}) without answering; "
+                        f"falling back")
+            return None
         if time.monotonic() >= deadline:
             # A spawn that could not bind (another daemon holds the port) leaves the state file
             # naming that daemon; adopt it when it runs this code, and say so when it does not.
@@ -791,6 +814,11 @@ def _call_daemon(url: str, token: str, cmd: Sequence[Any], wait: float) -> dict:
             raise WinError(f"daemon {name} HTTP {exc.code}: {body.strip()[-500:]}") from exc
         if exc.code == 409 and err_json.get("one_shot"):
             raise WinError(f"win_agent {name} is a one-shot verb", result=err_json) from exc
+        if exc.code == 503 and err_json.get("busy_not_run"):
+            # The daemon never started this command (H1): nothing was pressed, so the error is a
+            # "busy, not run" — never confused with the 504 "started and may have pressed".
+            raise WinError(f"win_agent {name} was not run: the daemon stayed busy for the call's "
+                           f"whole budget", result=err_json) from exc
         raise WinError(f"win_agent {name} failed: {err_json.get('error', f'HTTP {exc.code}')}",
                        result=err_json) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:

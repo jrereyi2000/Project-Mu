@@ -28,8 +28,14 @@ digest is of this file's *path*, so two checkouts get one daemon each rather tha
 other's (audit-c1 F5). ``/health`` also reports ``busy_s`` (how long one command has held the lock,
 audit-c1 F2), and ``POST /shutdown`` waits for the lock so a ``key --hold`` is never cut short
 (audit-c1 F3). The listening socket is exclusive on Windows (``SO_EXCLUSIVEADDRUSE``), so a second
-``serve`` cannot bind the port a first one holds (audit-c1 F1).
-``seat2_bridge.py`` is a thin wrapper around ``serve(port=17420, ...)``.
+``serve`` cannot bind the port a first one holds (audit-c1 F1). **A call is answered by what actually
+happened to it** (H1, audit-c1 M-2465): ``200``/``422`` means the command ran and its own dict is the
+answer; ``504`` means it **started** and is still running past the body's ``timeout``, so it holds the
+lock and may already have pressed — never re-send it; ``503 busy_not_run`` means it **never started**
+because another command held the lock for the caller's whole budget, so nothing was pressed and a read
+may safely be retried. A command that could not take the lock inside its own deadline is never queued
+to run later (the old code ran a 504'd ``key`` when the wedged command finally let go, on whatever
+screen was up by then). ``seat2_bridge.py`` is a thin wrapper around ``serve(port=17420, ...)``.
 
 Safety rules (spike P-a, plan R8):
 - Madden minimizes when it loses focus, so ``look`` and ``key`` check the target is the foreground
@@ -148,6 +154,10 @@ DEFAULT_CALL_TIMEOUT_S = 60.0
 # (audit-c1 F3): with `daemon_threads` an exit mid-`key --hold` leaves the key down, so a shutdown
 # that cannot take the lock refuses and the caller retries later.
 DAEMON_SHUTDOWN_LOCK_S = 10.0
+# How long past a call's own deadline `_execute` waits for its worker to notice that deadline passed
+# and answer `busy_not_run` (H1, audit-c1 M-2465). The worker's `acquire(timeout=…)` returns at the
+# deadline itself, so this covers only thread scheduling — never a command, which must not run late.
+EXECUTE_LOCK_GRACE_S = 0.25
 # The verbs a daemon serves in process. `run` and `record` stay one-shot: a launched Madden must not
 # be the daemon's child, and a 600 s burst must not hold the command lock.
 ONE_SHOT_VERBS = frozenset({"run", "record"})
@@ -1306,23 +1316,46 @@ class _DaemonHandler(BaseHTTPRequestHandler):
             return
         result = _execute(args, timeout)
         if result is None:
+            # 504 means the command **started** and is still running: it holds the lock, and it may
+            # already have pressed a key. A caller must not re-send it, and must not believe it was
+            # skipped. 503 below is the opposite answer.
             self._send(504, {"ok": False, "error": f"command timed out after {timeout:g}s",
                              "one_shot": False})
+            return
+        if result.get("busy_not_run"):
+            # 503 means the command was **never started**, so a read is safe to retry (H1).
+            self._send(503, result)
             return
         self._send(200 if result.get("ok") else 422, result)
 
 
 def _execute(args: list[str], timeout: float) -> dict | None:
-    """Run one command under the shared lock; None when it outlived `timeout`.
+    """Run one command under the shared lock, but never after the caller has given up.
+
+    Returns the command's own result; ``None`` when the command **started** and outlived `timeout`
+    (the handler answers 504, "started and may have pressed"); or a dict carrying ``busy_not_run``
+    when `COMMAND_LOCK` could not be taken inside the caller's own `timeout`, in which case the
+    command is **never run** and the handler answers 503, "never ran" (H1, audit-c1 M-2465).
 
     The work keeps its lock after a timeout (a command cannot be killed mid-press), so the next
-    call waits for it rather than overlapping a press. `/health` reports the time the lock has been
-    held as `busy_s`, so a command that never returns is visible to the client (audit-c1 F2)."""
+    call waits for it rather than overlapping a press — but only inside its own budget. A lock that
+    is still held at the deadline is *not* queued behind: an earlier 504'd `key` used to run whenever
+    the wedged command let go, on whatever screen was up by then, which is why the wait is timed and
+    the deadline is re-checked after the acquire. `/health` reports the time the lock has been held
+    as `busy_s`, so a command that never returns is visible to the client (audit-c1 F2)."""
     box: dict = {}
+    deadline = time.monotonic() + max(0.0, float(timeout))
 
     def work():
         global _BUSY_SINCE
-        with COMMAND_LOCK:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not COMMAND_LOCK.acquire(timeout=remaining):
+            box["busy_not_run"] = True
+            return
+        try:
+            if time.monotonic() > deadline:   # gave up while queued: the deadline owns the answer
+                box["busy_not_run"] = True
+                return
             _BUSY_SINCE = time.monotonic()
             try:
                 box["result"] = run_command(args)
@@ -1332,10 +1365,15 @@ def _execute(args: list[str], timeout: float) -> dict | None:
                 box["result"] = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
             finally:
                 _BUSY_SINCE = None
+        finally:
+            COMMAND_LOCK.release()
 
     worker = threading.Thread(target=work, daemon=True)
     worker.start()
-    worker.join(timeout)
+    worker.join(max(0.0, float(timeout)) + EXECUTE_LOCK_GRACE_S)
+    if box.get("busy_not_run"):
+        return {"ok": False, "busy_not_run": True,
+                "error": f"command not run: the agent stayed busy for {timeout:g}s"}
     if worker.is_alive():
         return None
     return box.get("result") or {"ok": False, "error": "no result"}

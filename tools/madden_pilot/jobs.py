@@ -561,13 +561,25 @@ def parse_target(to):
 
 @contextlib.contextmanager
 def patience(pilot, seconds, poll):
-    """Let UNKNOWN frames (loading, sim progress) go on for `seconds` before an Unknown stop."""
+    """Let UNKNOWN frames (loading, sim progress) go on for `seconds` before an Unknown stop.
+
+    The budget is **time**, not looks (audit-c1 L2): `Pilot`'s `unknown_budget_s` counts wall time
+    from the first UNKNOWN of the run, so an animated load whose `idle` ends early cannot spend a
+    60 s patience in ~31 s. A stand-in pilot without the attribute keeps the old look count."""
     old = pilot.unknown_limit
     pilot.unknown_limit = max(old, int(seconds / max(poll, 0.1)) + 2)
+    had_budget = hasattr(pilot, "unknown_budget_s")
+    old_budget = getattr(pilot, "unknown_budget_s", None)
+    if had_budget:
+        pilot.unknown_budget_s = float(seconds)
+        pilot.unknown_budget_since = None
     try:
         yield
     finally:
         pilot.unknown_limit = old
+        if had_budget:
+            pilot.unknown_budget_s = old_budget
+            pilot.unknown_budget_since = None
 
 
 def _send(pilot, message, ok):

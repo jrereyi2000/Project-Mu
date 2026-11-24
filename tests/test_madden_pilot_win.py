@@ -1037,7 +1037,7 @@ class _FakeDaemon:
     def __init__(self, sha, token="daemon-token"):
         self.sha = sha
         self.token = token
-        self.mode = "ok"                 # ok | one_shot | drop | bad_token
+        self.mode = "ok"                 # ok | one_shot | drop | bad_token | busy_not_run
         self.reply = {"ok": True, "via": "daemon"}
         self.busy_s = 0.0                # what `/health` reports the command lock has held (F2)
         self.alive = True                # a shut-down fake stops answering `/health`
@@ -1099,6 +1099,10 @@ def _serve(state: _FakeDaemon):
             if state.mode == "one_shot":
                 self._send(409, {"ok": False, "error": "one-shot verb", "one_shot": True})
                 return
+            if state.mode == "busy_not_run":
+                self._send(503, {"ok": False, "busy_not_run": True,
+                                 "error": "command not run: the agent stayed busy for 0.3s"})
+                return
             if state.mode == "bad_token" and self.headers.get(TOKEN) != state.token:
                 self._send(403, {"ok": False, "error": "bad token"})
                 return
@@ -1126,18 +1130,20 @@ def _closed_port() -> int:
         return sock.getsockname()[1]
 
 
-def _fake_popen(win, monkeypatch, on_start=None):
+def _fake_popen(win, monkeypatch, on_start=None, exited=False):
     """A Popen recorder. `on_start(argv, kwargs)` may stand in for the daemon's own start.
 
     `win.subprocess` is replaced by a shim rather than patching the stdlib module in place: patching
-    `subprocess.Popen` itself would also be seen by `subprocess.run` in the one-shot path."""
+    `subprocess.Popen` itself would also be seen by `subprocess.run` in the one-shot path.
+    `exited` makes the process report an immediate death (a lost bind, audit-c1 L3)."""
     started = []
 
     def popen(argv, *args, **kwargs):
         started.append(([str(a) for a in argv], kwargs))
         if on_start:
             on_start(argv, kwargs)
-        return types.SimpleNamespace(pid=4242)
+        return types.SimpleNamespace(pid=4242, returncode=1 if exited else None,
+                                     poll=lambda: 1 if exited else None)
 
     import subprocess as stdlib
     monkeypatch.setattr(win, "subprocess", types.SimpleNamespace(
@@ -1286,6 +1292,48 @@ def test_no_answer_within_the_start_budget_falls_back_to_one_shot(win, monkeypat
     assert len(started) == 1
     lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("[pilot] daemon:")]
     assert len(lines) == 1 and "did not answer" in lines[0]
+    assert win.transport_info()["transport"] == "spawn"
+
+
+def test_a_serve_that_exits_at_once_falls_back_without_the_start_budget(win, monkeypatch, tmp_path,
+                                                                       capsys):
+    """L3 (audit-c1): a lost bind must not cost the whole `DAEMON_START_S` on every call.
+
+    `17421 + digest % 8` gives two checkouts a 1-in-8 chance of the same port; the loser's `serve`
+    prints `port_in_use` and exits at once, and the old loop still polled `/health` for 8 s. Red on
+    the parent: this test would wait out `DAEMON_START_S` and log "did not answer"."""
+    state_file = tmp_path / "daemon-state.json"
+    state_file.write_text(json.dumps({"port": _closed_port(), "token": "t"}))
+    monkeypatch.setenv(win.DAEMON_STATE_ENV, str(state_file))
+    monkeypatch.setenv(win.DAEMON_ENV, "1")
+    monkeypatch.setattr(win, "DAEMON_START_S", 30.0)      # an early exit must not spend it
+    monkeypatch.setattr(win, "DAEMON_POLL_S", 0.01)
+    started = _fake_popen(win, monkeypatch, exited=True)
+
+    began = time.monotonic()
+    out = win.call(["windows"])
+    elapsed = time.monotonic() - began
+
+    assert out["ok"] is True and out["argv"][1] == "windows"
+    assert len(started) == 1
+    assert elapsed < 10.0                                  # far below the 30 s budget
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("[pilot] daemon:")]
+    assert len(lines) == 1 and "exited" in lines[0], lines
+    assert win.transport_info()["transport"] == "spawn"
+
+
+def test_a_503_busy_not_run_is_a_failure_that_is_never_re_sent(win, daemon, monkeypatch):
+    """H1's client half: `503 busy_not_run` means the command never ran, and is never re-sent.
+
+    A `key` must not go to the one-shot fallback (nothing was pressed here, but a caller retrying a
+    key on its own is the higher-level decision this error text names)."""
+    state, srv = daemon()
+    state.mode = "busy_not_run"
+    with pytest.raises(win.WinError, match="was not run") as caught:
+        win.call(["key", "--name", "down", "--hold", "0.4"], timeout=0.3)
+    assert caught.value.result["busy_not_run"] is True
+    assert caught.value.connection is False
+    assert len(state.calls) == 1                     # sent once, never re-sent
     assert win.transport_info()["transport"] == "spawn"
 
 

@@ -567,15 +567,18 @@ def _blocking_command(agent, monkeypatch):
     return entered, release
 
 
-def test_a_hung_command_shows_in_health_and_later_calls_get_504(agent, rig, monkeypatch, tmp_path):
-    """A command that never returns must be visible in `/health`, not just as 504s (audit-c1 F2).
+def test_a_hung_command_shows_in_health_and_later_calls_are_told_503(agent, rig, monkeypatch,
+                                                                     tmp_path):
+    """A command that never returns must be visible in `/health`, and later calls must not queue.
 
     Red on the parent: `/health` said only `ok: true`, so a client could not tell a daemon running a
-    slow command from one wedged on a command that will never end.
+    slow command from one wedged on a command that will never end. **And a later call waited on the
+    lock with no deadline** (H1, M-2465): this test asserted a 504, but the call then ran when the
+    wedge cleared. It now answers 503 `busy_not_run`, which means the command never started.
 
     **Load-independent.** The lock is held until this test releases it (the fake blocks on an event,
     bounded at 60 s), the running call's own budget is 60 s — far past this test's few seconds — so
-    its timeout cannot be the explanation for the 504 the next call gets, and `busy_s` is polled to
+    its timeout cannot be the explanation for the 503 the next call gets, and `busy_s` is polled to
     a deadline instead of sampled after a fixed sleep. A failed `/health` probe is retried rather
     than failing the test."""
     srv = agent.create_server(port=0, state_file=str(tmp_path / "agent.json"))
@@ -593,9 +596,9 @@ def test_a_hung_command_shows_in_health_and_later_calls_get_504(agent, rig, monk
         first.start()
         assert entered.wait(HANDSHAKE_S), "the fake command never started"
         assert _wait_busy(url)["busy_s"] > 0          # the lock's age is visible (red on the parent)
-        for _attempt in range(2):                     # every later call gets 504 while it is held
+        for _attempt in range(2):                     # every later call is refused, never queued
             status, body = _post(url, "/call", {"args": ["windows"], "timeout": 0.2}, token=token)
-            assert status == 504 and body["one_shot"] is False
+            assert status == 503 and body["busy_not_run"] is True
         assert _wait_busy(url)["busy_s"] > 0          # still the held lock, never a command of its own
         release.set()
         first.join(JOIN_S)
@@ -605,6 +608,31 @@ def test_a_hung_command_shows_in_health_and_later_calls_get_504(agent, rig, monk
         release.set()
         srv.shutdown()
         srv.server_close()
+
+
+def test_a_command_that_started_and_outlived_its_timeout_is_still_a_504(agent, monkeypatch):
+    """504 keeps its meaning: **started** and still running (H1's other half).
+
+    The call takes the lock and its command outlives the body's `timeout`, so the caller is told
+    504, never 503 — it may already have pressed a key and must not be re-sent. This is a regression
+    guard rather than a red-on-parent test: it pins the distinction the fix turned on."""
+    entered, release = _blocking_command(agent, monkeypatch)
+    box: dict = {}
+
+    def call():
+        box["result"] = agent._execute(["look"], 0.2)
+
+    worker = threading.Thread(target=call, daemon=True)
+    try:
+        worker.start()
+        assert entered.wait(HANDSHAKE_S)
+        worker.join(JOIN_S)
+        assert box["result"] is None                  # 504: it started and is still running
+        release.set()
+        worker.join(JOIN_S)
+    finally:
+        release.set()
+
 
 
 # ---------------------------------------------------------------- shutdown waits (audit-c1 F3)
@@ -810,3 +838,98 @@ def test_the_plan_constants_are_the_measured_ones(agent):
     assert agent.DAEMON_PORT_SPAN == 8 and agent.DAEMON_DIGEST_CHARS == 8
     assert agent.DAEMON_SHUTDOWN_LOCK_S == 10.0
     assert agent._DaemonServer.allow_reuse_address is False
+
+
+# ---------------------------------------------------------- a call that could not start (audit-c1 H1)
+
+def _recording_command(agent, monkeypatch, hold_verb="look"):
+    """`run_command` that appends every verb it runs and blocks `hold_verb` on `release`.
+
+    A `windows` read answers at once, so a test can tell "the daemon is answering" from "the command
+    started". Returns `(entered, release, ran)`; `ran` is the list of argv lists that actually ran."""
+    entered, release, ran = threading.Event(), threading.Event(), []
+    real = agent.run_command
+
+    def run(argv):
+        if str(argv[0]) == "windows":
+            return real(argv)
+        ran.append([str(x) for x in argv])
+        if str(argv[0]) == hold_verb:
+            entered.set()
+            release.wait(60)
+        return {"ok": True, "ran": list(argv)}
+
+    monkeypatch.setattr(agent, "run_command", run)
+    return entered, release, ran
+
+
+def test_a_key_that_could_not_take_the_lock_answers_503_and_never_runs(agent, rig, monkeypatch,
+                                                                      tmp_path):
+    """H1 (M-2465): a call that 503s must never run later, on any screen.
+
+    Red on the parent: the key waited on `COMMAND_LOCK` with no deadline, so it ran the moment the
+    wedged `look` let go — after the caller had already been told 504/`ran: []`. Now the acquire is
+    timed to the caller's own budget and the answer is 503 `busy_not_run`, with the command never
+    started, so releasing the wedge leaves nothing queued."""
+    srv = agent.create_server(port=0, state_file=str(tmp_path / "agent.json"))
+    thread = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+    entered, release, ran = _recording_command(agent, monkeypatch)
+    url, token = _url(srv), srv.mu_token
+    results: dict = {}
+
+    def wedged_look():
+        results["look"] = _post(url, "/call", {"args": ["look"], "timeout": 60}, token=token)
+
+    hold = threading.Thread(target=wedged_look, daemon=True)
+    try:
+        hold.start()
+        assert entered.wait(HANDSHAKE_S), "the wedged command never started"
+        status, body = _post(url, "/call", {"args": ["key", "--name", "down"], "timeout": 0.3},
+                             token=token)
+        assert status == 503, (status, body)
+        assert body["ok"] is False and body["busy_not_run"] is True
+        assert not [argv for argv in ran if argv[0] == "key"]      # never started
+        release.set()
+        hold.join(JOIN_S)
+        assert results["look"][0] == 200
+        _wait_busy(url, busy=False)                  # the wedge is gone and nothing else holds it
+        assert not [argv for argv in ran if argv[0] == "key"], ran   # and nothing ran late
+        assert [argv[0] for argv in ran] == ["look"]
+    finally:
+        release.set()
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_execute_never_runs_a_command_whose_lock_wait_timed_out(agent, monkeypatch):
+    """H1, the unit: `_execute` answers `busy_not_run` and `run_command` is never called.
+
+    Red on the parent: it answered 504 for the waiting command and the command ran after the lock
+    was released. A direct call keeps the property independent of the HTTP path."""
+    ran: list = []
+    monkeypatch.setattr(agent, "run_command", lambda argv: ran.append(list(argv)) or {"ok": True})
+    holder_ready, release = threading.Event(), threading.Event()
+
+    def hold():
+        assert agent.COMMAND_LOCK.acquire(timeout=HANDSHAKE_S)
+        holder_ready.set()
+        release.wait(60)
+        agent.COMMAND_LOCK.release()
+
+    holder = threading.Thread(target=hold, daemon=True)
+    holder.start()
+    try:
+        assert holder_ready.wait(HANDSHAKE_S)
+        result = agent._execute(["key", "--name", "down"], 0.2)
+        assert result is not None and result["busy_not_run"] is True
+        assert ran == []                               # never started
+        release.set()
+        holder.join(JOIN_S)
+        assert ran == []                               # and never ran when the lock came free
+    finally:
+        release.set()
+        holder.join(JOIN_S)
+        if agent.COMMAND_LOCK.locked():                # never leave the module's lock held
+            agent.COMMAND_LOCK.release()
+
