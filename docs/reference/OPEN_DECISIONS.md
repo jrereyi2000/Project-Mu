@@ -839,7 +839,10 @@ the crash's row is `MADDEN_FAILURES.md` §8. The `--direct-exe` flag on `supersi
 it. **What MMC does not guarantee:** MMC can skip the copy when a pack's name already matches (`b20790bd`, M-2405), so an MMC
 iteration can also play the previous tree; that is why run3's three scores were void (M-2421). Every **scored** iteration, on
 either route, must prove its own values were applied: a unique `version` stamp on the tuning build (`iter<N>-<sha8>`) that
-`Data/mods.json` in the applied tree must list after the apply, or the iteration is void (M-2433, M-2434, M-2435; not yet built).
+`Data/mods.json` in the applied tree must list after the apply, or the iteration is void (M-2433, M-2434, M-2435; **built by
+`builder-101` in `4ae80ab6`** — `tools/mod_builder/version.py` stamps one from the ops at every build, and
+`engines/tuning/supersim_loop.py` voids an iteration whose applied `ModData/Mu Tune/Data/mods.json` does not list that stamp,
+recording both versions on its log entry, then stops the run).
 **Evidence.** `M-2355`, `M-2353`, `M-2431`, `M-2441`, `M-2443`, `data/tuning/runs/sb22-narrow/REPORT.md`,
 `tools/madden_pilot/__main__.py:393-394` (what `--direct-exe` does), and `docs/reference/MADDEN_FAILURES.md`'s launch-route rows
 and §8.
