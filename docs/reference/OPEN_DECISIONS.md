@@ -958,7 +958,7 @@ mod as the cause), `data/tuning/runs/sb22-narrow/{log.jsonl,state.json}` (`best:
 
 **So the floor is re-derived, not inherited.** 0.35 was calibrated on **real-photo** scans (17 shipped scans: genuine mean 0.49, rank-1 17/17, but 5 of the 17 fall under 0.35). For AI targets the floor must come from **AI-vs-render** pairs through the same render-and-crop path (`facescan_build calibrate`), and 0.35 does not carry over until that measurement says what a good AI-target score is.
 
-**D33 Q2(c) stands as written: compatibility ranks ahead of likeness.** Shape-aware matching is applied **inside** the tone bucket, not ahead of compatibility, so `match.py`'s likeness-first `_rank_key` (`199055b3`, audit-c1 M-2542 F2) is to be **reverted** — the decision is not amended to fit the code.
+**D33 Q2(c) stands as written: compatibility ranks ahead of likeness.** Shape-aware matching is applied **inside** the tone bucket, not ahead of compatibility, so `match.py`'s likeness-first `_rank_key` (`199055b3`, audit-c1 M-2542 F2) **was reverted, landed on `main` in `9890cf87`** (2026-11-24, `builder-102`, M-2576; rechecked CLOSED at M-2580) — the decision was not amended to fit the code.
 
 **What this leaves standing from the PC-2 work.** The `buf_12` in-game captures are no longer Tier T evidence, but two results survive and are recorded: the **capture route works** (load → ring → roster page → row → card → editor → APPEARANCE, M-2447) and the **Blender → Madden conversion is faithful** (Blender render 0.167 → in-game 0.148, M-2449), so a likeness failure measured on a correct cohort is a construction question, not a conversion one.
 
@@ -970,12 +970,12 @@ the 0.35 calibrated on a different question. The old 0.35 came from **real photo
 rank-1 17/17, but 5 of the 17 sat under 0.35); per **D101** Tier T now scores **generated** players against **AI target photos**, so
 the anchor has to be re-derived and 0.32 is JR's call for it.
 **What the measurement says, and the caveat attached.** On **28 AI-target pairs**: unpainted mean **0.1256** (rank-1 7/28), painted
-**0.2172** — so the painting carries most of the likeness, and the floor sits above what an unpainted donor reaches. **The
+**0.3888** (rank 1 of 28 for every player; the 0.2172 figure is `buf_12`'s twelve **real** players, which D101 says is not a Tier T pass rate) — so the painting carries most of the likeness, and the floor sits above what an unpainted donor reaches. **The
 conversion to in-game is −11.4%**, so these are Blender numbers: **the in-game floor is still owed one measurement on the build that
 ships**, and the constant may need re-stating then. The real-photo anchor stays untouched beside it (`calibration.json`,
 `photos.json`), because that is what proved the metric at all.
 **Evidence.** `M-2575` (the AI-target calibration and the conversion), `M-2541`/`M-2551` (the painter and eyes that moved the
-numbers), D101, `headshots/facescan/calibrate.py`, `tools/facescan_build.COSINE_FLOOR`.
+numbers), D101, `headshots/facescan/calibrate.py`, `tools/facescan_build.TIER_T_FLOOR`.
 
 ---
 
