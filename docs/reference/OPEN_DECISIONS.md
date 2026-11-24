@@ -928,7 +928,22 @@ gracefully, then `advance --auto` starts from the franchise list (`PC2_RUNBOOK.m
 
 ---
 
-**Status of the forty-five: all decided (D1–D44 on PC-1, D100 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
+### D45 · Franchise Mod 2.2's supersim data — accept it as shipped, or tune it?
+**DECIDED 2026-11-24 (JR: "We can accept it as shipped").** **2.2 is accepted untouched.** On a cleaned pack — `M27_Unlockedv84B`
+removed, which had been skewing the sim — 2.2's own values score **0.205** against the **0.210** gate, and the only fair tuning
+iterations (4–6, compared against 0.205) were all **worse**. `audit-c1`'s read is that the six-field space is near-optimal as
+shipped, and JR has taken it.
+**The caveat this acceptance carries, recorded so nobody later reads it as certified:** the 0.205 is **one season, one sample**, and
+the gate margin (0.005) sits **inside the ~0.02 noise**. The `--repeats 3` confirmation was started on 2026-11-21 and produced no
+scored iteration. **Coverage is also partial:** the verified run reached week 7, later runs simmed to the regular-season end, and
+there is still no full season, no offseason stage and no *played* game. Those two gaps are the first jobs handed to PC-2
+(2026-11-24), and this decision stands either way: **no tuning is planned**.
+**Evidence.** `M-2442` (the clean-pack 0.205 and the void iters), `M-2468` (the coverage plan), `MADDEN_FAILURES.md` §8 (the unlock
+mod as the cause), `data/tuning/runs/sb22-narrow/{log.jsonl,state.json}` (`best: 0.205`).
+
+---
+
+**Status of the forty-six: all decided (D1–D45 on PC-1, D100 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
