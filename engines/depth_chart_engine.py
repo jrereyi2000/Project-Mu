@@ -34,9 +34,11 @@ first, so a player starts at one base position only. The depth behind those star
 the same pairs, best score first, so a base position lists a body once and repeats one only when its eligible pool
 is exhausted — every healthy eligible body is on the chart before anyone is listed twice (M-2288: Madden's own
 charts list distinct players at every base position, while filling depth per slot independently left a third of a
-team's defenders off the chart). The situational slots (3DRB, PWHB, GAD, SLWR, NT, RLE, RRE, RDT, SUBLB, SLCB,
-KOS, KR, PR) are roles a starter plays again and may reuse anyone eligible, so one player can sit on several
-slots. Injured players (injuries[pid]["out"]) never appear.
+team's defenders off the chart). Behind the starters the bodies not yet charted come before any repeat, each group
+in the slot's own best-first order (M-2314 F1, JR's ruling in M-2342: a neighbouring group's starter outscored a
+real backup and the re-sort put him first). The situational slots (3DRB, PWHB, GAD, SLWR, NT, RLE, RRE, RDT,
+SUBLB, SLCB, KOS, KR, PR) are roles a starter plays again and may reuse anyone eligible, so one player can sit on
+several slots. Injured players (injuries[pid]["out"]) never appear.
 """
 
 from engines import ovr_weights
@@ -423,16 +425,18 @@ def staff_depth_chart(roster, scheme, injuries, coach=None, *, weights=_DEFAULT,
             continue
         resolved[slot].append(pid)
         placed.add(pid)
-    # Only once every base slot has had its pick does a repeat fill what is left (the pool was exhausted). The
-    # starters stay at the front of their slot, and everything behind them keeps the slot's own best-first order.
+    # Only once every base slot has had its pick do the repeat slots close a short one. Behind the starters the
+    # fresh bodies come first, in the slot's own best-first order, and a repeat fills in only after them: sorting
+    # the two together put a neighbouring group's starter in front of a real backup even after the eligibility
+    # penalty (RE1 at LE −1, CB1 at FS −5, MLB at SS −8), so the first backup was another slot's starter in 250
+    # of 288 slots (M-2314 F1; JR's ruling in M-2342: unused players first, DEPTH stays 6).
     for slot in BASE_SLOTS:
         ids = resolved[slot]
         head = len(starters[slot])
-        if len(ids) < DEPTH:
-            ids += [p["player_id"] for _, p in ranked[slot] if p["player_id"] not in ids][:DEPTH - len(ids)]
         order = {p["player_id"]: i for i, (_, p) in enumerate(ranked[slot])}
-        tail = sorted(ids[head:], key=lambda pid: order.get(pid, -1))
-        resolved[slot] = (ids[:head] + tail)[:DEPTH]
+        fresh = sorted(ids[head:], key=lambda pid: order.get(pid, -1))
+        repeats = [p["player_id"] for _, p in ranked[slot] if p["player_id"] not in ids][:max(0, DEPTH - len(ids))]
+        resolved[slot] = (ids[:head] + fresh + repeats)[:DEPTH]
 
     chart = {}
     for slot in POSITION_SLOTS:

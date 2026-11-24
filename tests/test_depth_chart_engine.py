@@ -1,5 +1,7 @@
 """engines/depth_chart_engine.py: "Let Staff Set" on synthetic rosters (injuries, scheme fit, eligibility, specialists,
 one base start per player, coach terms at 0) and store/load against a fake cursor (no database)."""
+import json
+import os
 import random
 import unittest
 from collections import Counter
@@ -276,6 +278,11 @@ class StartingConflictTest(unittest.TestCase):
 
 
 DEF_BASE = ("LE", "RE", "DT", "LOLB", "MLB", "ROLB", "CB", "FS", "SS")
+# The ten defensive slots M-2288/M-2314 count distinct bodies over, and the week-1 roster snapshot the real-roster
+# test reads (git-ignored; the test skips without it).
+DEF10 = ("CB", "DT", "FS", "LE", "LOLB", "MLB", "NT", "RE", "ROLB", "SS")
+REAL_ROSTER = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "data", "tuning", "seasons", "p4n",
+                                            "base_mu2026.json"))
 # Extra defensive bodies over the 53-man mix, to the 2026 save's measured shape (M-2288: about 30 defensive
 # bodies a team — DE 6.4, DT 4.9, LB 6.5, CB 6.0, S 6.1). On the thin 53-man roster the bug shows only weakly.
 EXTRA_DEFENCE = {"LE": 2, "RE": 2, "DT": 1, "LOLB": 1, "MLB": 1, "ROLB": 1, "CB": 1, "FS": 2, "SS": 2}
@@ -321,16 +328,27 @@ class DistinctBodyTest(unittest.TestCase):
         self.assertEqual(sorted(bodies - listed), [])
         self.assertEqual(len(listed), len(bodies))
 
-    def test_the_bodies_behind_a_starter_still_read_best_first(self):
-        # Covering the roster must not cost the chart its order: behind each base slot's starters, the bodies
-        # still read best-first by the slot's own score.
+    def test_a_slot_lists_its_own_backups_before_a_repeat(self):
+        # M-2314 F1 (JR's ruling, M-2342): behind a base slot's starters, a body of the slot's own group comes
+        # before another slot's starter, and the bodies still read best-first within each group — a slot's tail
+        # scores rise at most once, at the boundary where the repeats begin (the old re-sort sorted them together,
+        # so a neighbouring group's starter landed in front of the slot's own backup).
         roster = make_roster(extra=EXTRA_DEFENCE, seed=5)
         chart = dce.staff_depth_chart(roster, SCHEME, {})
         players = by_id(roster)
         counts = dce.starter_counts(SCHEME)
+        starts = {pid for slot in dce.BASE_SLOTS for pid in chart[slot][:counts[slot]]}
+        with_own = 0
         for slot in dce.BASE_SLOTS:
-            scores = [dce.slot_score(players[pid], slot, SCHEME) for pid in chart[slot][counts[slot]:]]
-            self.assertEqual(scores, sorted(scores, reverse=True), slot)
+            tail = chart[slot][counts[slot]:]
+            own = [pid for pid in tail if players[pid]["position"] in dce.ELIGIBLE[slot][0][0]]
+            if own:
+                with_own += 1
+                self.assertNotIn(tail[0], starts, f"{slot}: its first backup starts elsewhere")
+            scores = [dce.slot_score(players[pid], slot, SCHEME) for pid in tail]
+            rises = [i for i in range(len(scores) - 1) if scores[i] < scores[i + 1]]
+            self.assertLessEqual(len(rises), 1, f"{slot}: {scores}")
+        self.assertGreater(with_own, 8)      # the shape this is about: most base slots have their own backup
 
     def test_a_thin_group_repeats_only_after_its_bodies_are_listed(self):
         # A 3-4 with two nose-tackle bodies for six DT slots: both are listed, the pool is exhausted, and only then
@@ -359,6 +377,78 @@ class DistinctBodyTest(unittest.TestCase):
         starts = [pid for ids in dce.starters_by_base_slot(chart, SCHEME).values() for pid in ids]
         self.assertEqual(len(starts), len(set(starts)))
         self.assertEqual(sum(counts.values()), len(starts))
+
+
+def first_backed_by_another_starter(chart, scheme=None):
+    """(defensive base slots counted, how many whose first backup already starts at another base slot)."""
+    counts = dce.starter_counts(scheme or {})
+    starts = {pid for slot in dce.BASE_SLOTS for pid in chart[slot][:counts[slot]]}
+    first = [chart[slot][counts[slot]] for slot in DEF_BASE if len(chart[slot]) > counts[slot]]
+    return len(first), sum(1 for pid in first if pid in starts)
+
+
+class BackupOrderTest(unittest.TestCase):
+    """M-2314 F1 (JR's ruling, M-2342): behind the starters a base slot lists bodies not yet on the chart before
+    it repeats another slot's starter. The second greedy pass charted the right players, but the final re-sort put
+    the repeats back in front, because a neighbouring group's starter outscores a real backup even after the
+    eligibility penalty (LE1 at RE −1, CB1 at FS −5, MLB at SS −8)."""
+
+    def test_a_fresh_body_comes_before_another_slots_starter(self):
+        # seed 5's FS: the depth pass charted 1047 (an FS who starts nowhere) behind FS1, but the re-sort put
+        # 1050 — the SS starter — in front of him, because SS's starter outscores a real backup at FS.
+        roster = make_roster(seed=5)
+        players = by_id(roster)
+        chart = dce.staff_depth_chart(roster, {}, {}, weights=None)
+        counts = dce.starter_counts({})
+        starts = {pid for slot in dce.BASE_SLOTS for pid in chart[slot][:counts[slot]]}
+        tail = chart["FS"][counts["FS"]:]
+        self.assertNotIn(tail[0], starts, f"FS: {tail[0]} starts at another slot")
+        self.assertEqual(players[tail[0]]["position"], "FS")
+        self.assertTrue(any(pid in starts for pid in tail[1:]), "the repeat still fills the slot behind him")
+
+    def test_the_measured_roster_shape_is_backed_by_its_own_bodies(self):
+        # The shape M-2288 measured (~30 defensive bodies a team): wherever a base slot still has a body of its own
+        # group behind the starters, that body is the first backup, and under a tenth of the defensive base slots
+        # lead with another slot's starter (Madden's own charts: 2/288; before this fix: 250/288).
+        for seed in (5, 11, 23):
+            roster = make_roster(extra=EXTRA_DEFENCE, seed=seed)
+            players = by_id(roster)
+            for scheme in (SCHEME, {"defense": "3-4"}, {}):
+                chart = dce.staff_depth_chart(roster, scheme, {})
+                counts = dce.starter_counts(scheme)
+                starts = {pid for slot in dce.BASE_SLOTS for pid in chart[slot][:counts[slot]]}
+                for slot in DEF_BASE:
+                    tail = chart[slot][counts[slot]:]
+                    if any(players[pid]["position"] in dce.ELIGIBLE[slot][0][0] for pid in tail):
+                        self.assertNotIn(tail[0], starts, f"{slot} (seed {seed}, {scheme})")
+                slots, elsewhere = first_backed_by_another_starter(chart, scheme)
+                self.assertLessEqual(elsewhere, slots // 10, f"seed {seed}, {scheme}")
+
+    @unittest.skipUnless(os.path.exists(REAL_ROSTER),
+                         reason="the git-ignored week-1 roster snapshot is absent (data/tuning/seasons/p4n)")
+    def test_the_real_2026_rosters_put_a_body_behind_each_starter(self):
+        """The brief's real-roster test: DEF10 top-3 distinct averages ≥ 22, and at most 10% of the first
+        backups at a defensive base slot start elsewhere (Madden's own chart: 2/288; before F1: 250/288)."""
+        with open(REAL_ROSTER, encoding="utf-8") as fh:
+            snap = json.load(fh)
+        top3, slots, elsewhere = [], 0, 0
+        for team in range(32):
+            roster, injuries = [], {}
+            for p in snap["players"]:
+                if p.get("status") != "Signed" or p.get("team_index") != team:
+                    continue
+                ratings = p.get("ratings") or {}
+                roster.append({"player_id": p["pgid"], "position": p.get("position"),
+                               "archetype": p.get("archetype"), "overall": p.get("overall"),
+                               "ratings": ratings, "age": p.get("age"), "stamina": ratings.get("Stamina")})
+                injuries[p["pgid"]] = {"out": (p.get("injury") or {}).get("status") not in ("Uninjured", None),
+                                       "weeks": 1}
+            chart = dce.staff_depth_chart(roster, {}, injuries)
+            top3.append(len({pid for slot in DEF10 for pid in chart[slot][:3]}))
+            n, e = first_backed_by_another_starter(chart, {})
+            slots, elsewhere = slots + n, elsewhere + e
+        self.assertGreaterEqual(sum(top3) / len(top3), 22.0)
+        self.assertLessEqual(elsewhere, 0.10 * slots, f"{elsewhere}/{slots} first backups start elsewhere")
 
 
 class CoachTermTest(unittest.TestCase):
