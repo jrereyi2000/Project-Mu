@@ -48,6 +48,21 @@ def test_fewer_than_two_heads_cannot_calibrate(tmp_path):
         calibrate.calibrate(rows, embed)
 
 
+def test_calibration_never_reads_the_likeness_blend(tmp_path, monkeypatch):
+    """M-2542 F1's unknown cannot move the 17-of-17 anchor: `calibrate` scores the render cosine
+    directly, so the match-side likeness record is not on its path at all."""
+    from headshots.facescan import match as match_module
+
+    def never(*args, **kwargs):
+        raise AssertionError("calibrate must not call render_likeness")
+
+    monkeypatch.setattr(match_module, "render_likeness", never)
+    rows, embed = _rows(tmp_path, ["a_1", "b_2", "c_3"])
+    result = calibrate.calibrate(rows, embed, floor=0.35)
+    assert result["rank1"] == 3
+    assert all(row["rank"] == 1 for row in result["per_head"])
+
+
 def test_floor_in_gap_and_the_counts_either_side():
     per_head = [{"genuine": 0.5, "rank": 1}, {"genuine": 0.6, "rank": 1}, {"genuine": 0.25, "rank": 2}]
     summary = calibrate.summarise(per_head, [0.0, 0.1, 0.2, 0.05], floor=0.35)

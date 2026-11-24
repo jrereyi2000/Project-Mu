@@ -282,6 +282,29 @@ def test_plan_matches_fills_the_base_deterministically(tmp_path):
     assert first["players"][0]["match"]["reasons"] == ["tone 2"]
     assert "base_asset" not in cohort["players"][0], "plan_matches must not mutate its input"
     assert calls == ["Keith Abney", "Keith Abney"], "a reviewed base pick is not re-chosen"
+    # The matcher's record is copied through, including the F1 likeness fields when it has none.
+    assert first["players"][0]["match"]["likeness"] is None
+    assert first["players"][0]["match"]["likeness_reason"] is None
+
+
+def test_plan_matches_carries_an_unmeasured_likeness_and_its_reason(tmp_path):
+    headshot = _png(tmp_path / "hs.png")
+    index = {"heads": [{"asset": "gen_2_N_N_001", "tone": 2}]}
+
+    def choose(player, headshot_path, library):
+        return {"asset": "gen_2_N_N_001", "score": 0.9, "likeness": None,
+                "likeness_measure": None, "likeness_reason": "no_face_detected",
+                "reasons": ["likeness: unknown for gen_2_N_N_001 (no_face_detected)"]}
+
+    cohort = {"save": "CAREER-TUNE-T", "players": [
+        {"player_id": 101, "name": "Keith Abney", "headshot": str(headshot)},
+    ]}
+    match = cohort_lib.plan_matches(cohort, index, choose)["players"][0]["match"]
+
+    assert match["likeness"] is None
+    assert match["likeness_measure"] is None
+    assert match["likeness_reason"] == "no_face_detected"
+    assert match["score"] == 0.9
 
 
 def test_ensure_save_is_tuning():
@@ -713,6 +736,12 @@ def test_match_cli_updates_cohort_for_paint_and_respects_json_out(tmp_path, caps
     summary = json.loads(capsys.readouterr().out)
     assert summary["command"] == "match" and summary["embed"] is False
     assert summary["players"][0]["base_asset"] == "gen_2_B_N_001"
+    # No front views in this library: the chosen head was never judged, and the match report says so.
+    assert summary["players"][0]["likeness"] is None
+    assert summary["players"][0]["likeness_reason"] == "no_front_views"
+    assert summary["likeness_unknown"] == [
+        {"name": "Keith Abney", "base_asset": "gen_2_B_N_001", "reason": "no_front_views"}
+    ]
     assert "base_asset" not in json.loads(cohort_path.read_text(encoding="utf-8"))["players"][0]
     assert json.loads(alt_out.read_text(encoding="utf-8"))["players"][0]["base_asset"] == "gen_2_B_N_001"
 
@@ -1059,6 +1088,37 @@ def test_check_records_a_gen_fallback_and_a_base_with_no_roster_tone(tmp_path):
     assert rows["102"]["match_score"] == "0.5000"
     assert summary["gen_fallback"] == ["Keith Abney"]
     assert summary["tone_unknown"] == ["Johnathan Abram"]
+
+
+def test_check_names_a_base_head_that_was_never_judged(tmp_path):
+    """M-2542 F1: `likeness: null` carries its reason into qa.csv and the summary."""
+    hs1 = _png(tmp_path / "heads" / "101.png", 32, 32)
+    hs2 = _png(tmp_path / "heads" / "102.png", 32, 32)
+    lib = tmp_path / "lib"
+    _index_with_unowned_head(lib)
+    cohort_path = _cohort(tmp_path, [
+        {"player_id": 101, "name": "Keith Abney", "headshot": str(hs1),
+         "base_asset": "gen_2_N_N_001",
+         "match": {"score": 0.5, "likeness": None, "likeness_measure": None,
+                   "likeness_reason": "no_face_detected", "reasons": []}},
+        {"player_id": 102, "name": "Johnathan Abram", "headshot": str(hs2),
+         "base_asset": "AbramJohnathan_20459",
+         "match": {"score": 0.5, "likeness": 0.4123, "likeness_measure": "render+shape",
+                   "likeness_reason": None, "reasons": []}},
+    ])
+
+    summary = build_cli.check_cohort(
+        cohort_path, out=tmp_path / "qa.csv", manifest_path=tmp_path / "manifest.json",
+        library=lib, roster_path=tmp_path / "none.json",
+    )
+
+    rows = {row["player_id"]: row for row in csv.DictReader((tmp_path / "qa.csv").open(encoding="utf-8"))}
+    assert rows["101"]["likeness"] == ""
+    assert rows["101"]["likeness_reason"] == "no_face_detected"
+    assert "likeness: unknown (no_face_detected)" in rows["101"]["note"]
+    assert rows["102"]["likeness"] == "0.4123"
+    assert rows["102"]["likeness_reason"] == ""
+    assert summary["likeness_unknown"] == [{"name": "Keith Abney", "reason": "no_face_detected"}]
 
 
 def test_paint_defaults_to_the_projection_painter(tmp_path):

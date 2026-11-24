@@ -60,8 +60,12 @@ def test_tone_bucket_is_never_crossed(tmp_path):
     assert choice["asset"] in {"gen_1_N_N_002", "gen_2_N_N_001"}
     text = "\n".join(choice["reasons"])
     assert "rejected gen_5_N_N_003: tone digit 5 outside bucket (1, 2)" in text
-    assert set(choice) == {"asset", "score", "likeness", "render_cosine", "reasons"}
+    assert set(choice) == {
+        "asset", "score", "likeness", "likeness_measure", "likeness_reason",
+        "render_cosine", "reasons",
+    }
     assert choice["likeness"] is None  # no front views in this library
+    assert choice["likeness_reason"] == "no_front_views"  # a null is named, never silent
 
 
 def test_body_skin_tone_8_maps_to_head_digit_7(tmp_path):
@@ -590,10 +594,13 @@ def test_a_head_without_front_views_ranks_after_one_with_them(tmp_path):
     choice = match.choose_base({"tone": 2}, headshot, index, embed=_colour_embed)
 
     assert choice["asset"] == "bravo_2"
-    assert "1 of 2 candidates have front views" in "\n".join(choice["reasons"])
+    text = "\n".join(choice["reasons"])
+    assert "1 of 2 candidates measured" in text
+    assert "alpha_1 (no_front_views)" in text  # the unjudged head is named, not silently skipped
 
 
 def test_shape_refines_when_there_is_no_embedder(tmp_path):
+    """A run with no embedder keeps shape, but as its own labelled measure — never as likeness."""
     headshot = _png(tmp_path / "photo.png")
     (tmp_path / "photo.landmarks.json").write_text(json.dumps({"points": _face_points()}))
     for asset in ("alpha_1", "bravo_2"):
@@ -606,6 +613,115 @@ def test_shape_refines_when_there_is_no_embedder(tmp_path):
 
     assert choice["asset"] == "bravo_2"          # same shape at another scale and offset
     assert choice["render_cosine"] is None and choice["likeness"] > 0.99
+    assert choice["likeness_measure"] == "shape_only"
+    assert choice["likeness_reason"] == "no_embedder"
+    text = "\n".join(choice["reasons"])
+    assert "shape only" in text and "different measure" in text
+
+
+# --- F1 (M-2542): an unmeasurable head is unknown, never a shape-only likeness ----------------------
+
+
+def _likeness_embed(headshot: Path, vectors: dict[str, list[float]], faceless: set[str]):
+    """Stub embedder: `[]` for a render in `faceless`, a chosen unit vector for the others."""
+    def embed(path: Path):
+        p = Path(path)
+        if p == headshot:
+            return np.array([1.0, 0.0])
+        if p.name == "front.png":
+            if p.parent.name in faceless:
+                return np.array([], dtype=float)  # no detectable face in this render
+            return np.asarray(vectors[p.parent.name], dtype=float)
+        if p.name == "color.png":
+            return np.array([1.0, 0.0])
+        return np.array([], dtype=float)
+    return embed
+
+
+def test_a_head_with_no_detectable_face_ranks_after_a_measured_head(tmp_path):
+    """The audit's repro (M-2542 F1): the faceless head's perfect shape must not outrank a
+    measured head. On the parent it scored shape alone (1.0 here, 0.955 in the report) and won."""
+    headshot = _png(tmp_path / "photo.png", rgb=(200, 40, 40))
+    (tmp_path / "photo.landmarks.json").write_text(json.dumps({"points": _face_points()}))
+    for asset in ("faceless_1", "measured_2"):
+        _png(tmp_path / asset / "color.png")
+    index = _index(tmp_path, [_row("faceless_1", 2), _row("measured_2", 2)])
+    _front_views(tmp_path, "faceless_1", (10, 10, 10), _face_points())
+    _front_views(tmp_path, "measured_2", (10, 10, 10), _face_points())
+    embed = _likeness_embed(
+        headshot, {"measured_2": [0.88, float(np.sqrt(1.0 - 0.88 ** 2))]}, {"faceless_1"}
+    )
+
+    choice = match.choose_base({"tone": 2}, headshot, index, embed=embed)
+
+    assert choice["asset"] == "measured_2"  # 0.8 * 0.88 + 0.2 * 1.0 = 0.904, not a shape-only 1.0
+    assert choice["likeness"] == pytest.approx(0.904, abs=1e-6)
+    assert choice["likeness_measure"] == "render+shape"
+    text = "\n".join(choice["reasons"])
+    assert "no_face_detected" in text and "faceless_1" in text
+    assert "1 of 2 candidates" in text and "measured likeness" in text
+
+    record = match.render_likeness(
+        tmp_path / "faceless_1", np.array([1.0, 0.0]), np.asarray(_face_points()), embed
+    )
+    assert record["likeness"] is None
+    assert record["likeness_reason"] == "no_face_detected"
+    assert record["likeness_measure"] is None
+    # The shape term exists and was deliberately not used: it is a different scale, not a likeness.
+    assert record["shape_score"] == pytest.approx(1.0, abs=1e-6)
+
+
+def test_the_chosen_head_says_why_its_likeness_is_unknown(tmp_path):
+    """A null with no reason is the silent failure this fix exists to stop."""
+    headshot = _png(tmp_path / "photo.png")
+    (tmp_path / "photo.landmarks.json").write_text(json.dumps({"points": _face_points()}))
+    _png(tmp_path / "only_1" / "color.png")
+    index = _index(tmp_path, [_row("only_1", 2)])
+    _front_views(tmp_path, "only_1", (10, 10, 10), _face_points())
+    embed = _likeness_embed(headshot, {}, {"only_1"})
+
+    choice = match.choose_base({"tone": 2}, headshot, index, embed=embed)
+
+    assert choice["asset"] == "only_1"
+    assert choice["likeness"] is None
+    assert choice["likeness_reason"] == "no_face_detected"
+    assert choice["likeness_measure"] is None
+    text = "\n".join(choice["reasons"])
+    assert "likeness: unknown" in text and "no_face_detected" in text
+
+
+def test_without_an_embedder_and_without_shape_the_likeness_is_unknown(tmp_path):
+    """No embedder and no landmarks: nothing measured, and the reason names the capability gap."""
+    headshot = _png(tmp_path / "photo.png")  # no photo.landmarks.json
+    _png(tmp_path / "only_1" / "color.png")
+    index = _index(tmp_path, [_row("only_1", 2)])
+    _front_views(tmp_path, "only_1", (10, 10, 10), _face_points())
+
+    choice = match.choose_base({"tone": 2}, headshot, index)
+
+    assert choice["likeness"] is None
+    assert choice["likeness_reason"] == "no_embedder"
+    assert choice["likeness_measure"] is None
+
+
+def test_without_photo_landmarks_the_render_cosine_is_used_alone_and_labelled(tmp_path):
+    headshot = _png(tmp_path / "photo.png")  # no photo.landmarks.json
+    for asset in ("alpha_1", "bravo_2"):
+        _png(tmp_path / asset / "color.png")
+    index = _index(tmp_path, [_row("alpha_1", 2), _row("bravo_2", 2)])
+    _front_views(tmp_path, "alpha_1", (10, 10, 10), _face_points())
+    _front_views(tmp_path, "bravo_2", (10, 10, 10), _face_points())
+    embed = _likeness_embed(
+        headshot, {"alpha_1": [0.2, float(np.sqrt(1.0 - 0.04))], "bravo_2": [0.7, float(np.sqrt(1.0 - 0.49))]},
+        set(),
+    )
+
+    choice = match.choose_base({"tone": 2}, headshot, index, embed=embed)
+
+    assert choice["asset"] == "bravo_2"
+    assert choice["likeness_measure"] == "render_only"
+    assert choice["likeness_reason"] == "no_shape"
+    assert choice["likeness"] == pytest.approx(choice["render_cosine"], abs=1e-9)
 
 
 def test_tone_still_outranks_likeness(tmp_path):

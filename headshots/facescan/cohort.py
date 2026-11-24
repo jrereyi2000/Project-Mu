@@ -236,8 +236,10 @@ def plan_matches(
     """Fill `base_asset` for players missing one and set every player's `asset_name`.
 
     `choose(player, headshot, index)` defaults to `match.choose_base`; the return may be its
-    `{asset, score, reasons}` dict or a bare asset name. The choice is recorded on the player
-    under `match: {score, reasons}` so a bad match is visible in the manifest and the QA CSV.
+    `{asset, score, likeness, likeness_measure, likeness_reason, reasons}` dict or a bare asset
+    name. The choice is recorded on the player under `match: {score, likeness, likeness_measure,
+    likeness_reason, reasons}` so a bad match — including a head that was never measured — is
+    visible in the manifest, the cohort and the QA CSV.
     A player that already has a `base_asset` is not re-chosen (a reviewed pick stays), but its
     `asset_name` is always recomputed from the convention.
 
@@ -272,8 +274,14 @@ def plan_matches(
             asset = _choice_asset(choice, where)
             row["base_asset"] = asset
             if isinstance(choice, Mapping):
+                # The likeness record rides along (M-2542 F1): `likeness` is None when the head was
+                # never measured, and `likeness_reason` says why, so qa.csv and the cohort say which
+                # faces were never judged instead of carrying a silent null.
                 row["match"] = {
                     "score": choice.get("score"),
+                    "likeness": choice.get("likeness"),
+                    "likeness_measure": choice.get("likeness_measure"),
+                    "likeness_reason": choice.get("likeness_reason"),
                     "reasons": [str(reason) for reason in (choice.get("reasons") or [])],
                 }
             else:

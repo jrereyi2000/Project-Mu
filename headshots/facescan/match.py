@@ -22,8 +22,17 @@ The order is the plan's, and each step can veto:
    every time (mean 0.49, strangers 0.02), and a painted head keeps looking like its donor (a render
    of another player's photo painted on a head scored 0.26 against the donor and 0.11 against the
    photo), so the donor's rendered face is most of the result and has to be chosen for it. Landmark
-   shape alone is weak (own head ranked ~6th of 17), so it only refines. A head with no front views
-   has no likeness and ranks after every head that has one. Base compatibility (hair, facial hair)
+   shape alone is weak (own head ranked ~6th of 17), so it only refines.
+   **A head that cannot be measured is `unknown`, never a likeness (M-2542 F1, JR's ruling
+   "we should score it as unknown").** When the render has no detectable face the render term is
+   missing, and shape alone is a different scale (0.43-0.9 against a real blend that tops out near
+   0.4), so it is **not** blended in: that head's `likeness` is `None` with
+   `likeness_reason: "no_face_detected"`, and it ranks after every measured head. A head with no
+   front views is likewise `None` (`no_front_views`). The two cases are told apart on the record,
+   because a silent null would be the same failure in a new place. **A run with no embedder at all**
+   is a capability gap that hits every head equally: there the shape score is kept as its own
+   measure (`likeness_measure: "shape_only"`, `likeness_reason: "no_embedder"`) and the reasons say
+   it is a different measure, never a render likeness. Base compatibility (hair, facial hair)
    comes next: the duplicable `LastFirst_<pgid>` heads carry no hair codes, so it rarely separates
    them.
 4. **UV-sheet identity last, as a tie-breaker only (D33 Q2, option (c)).** A cosine between an ArcFace-family
@@ -33,7 +42,9 @@ The order is the plan's, and each step can veto:
    headshot), so it no longer ranks: it separates only two candidates that already agree on tone and
    compatibility, and the score itself is still recorded so the term can be measured later. The
    embedder is always injected (`embed(path) -> np.ndarray`); there is no model download and no
-   network. With no embedder the order is tone, compatibility, asset name, and the reasons say so.
+   network. With no embedder the render term cannot exist: shape alone ranks as the labelled
+   `shape_only` measure when the landmarks are there, and with neither the order is tone,
+   compatibility, asset name, and the reasons say so.
 
 **No invented tone (D33 Q1, option (a)).** A head's tone comes from the roster (`tone_source:
 "roster"`) or from a `gen_*` asset name the game itself ships (`tone_source: "asset_name"`); a head no
@@ -229,10 +240,11 @@ def _compat_score(candidate: Mapping[str, Any]) -> float:
 def _rank_key(candidate: Mapping[str, Any]) -> tuple:
     """The order `choose_base` sorts by: tone, likeness, compatibility, UV identity, the name.
 
-    The first four entries are the rank (a tie on them is reported). A head with no front views has
-    no likeness and sorts after every head that has one (`(1, 0)` against `(0, -likeness)`); the
-    identity entry is 0 when no embedder ran, so an unmeasured candidate sorts on its name alone and
-    never on a guess.
+    The first four entries are the rank (a tie on them is reported). A head that was **not
+    measured** — no front views, or a front render with no detectable face (M-2542 F1) — has
+    `likeness is None` and sorts after every measured head (`(1, 0)` against
+    `(0, -likeness)`); the identity entry is 0 when no embedder ran, so an unmeasured candidate
+    sorts on its name alone and never on a guess.
     """
     identity = candidate.get("identity")
     likeness = candidate.get("likeness")
@@ -291,17 +303,35 @@ def render_likeness(
     photo_points: np.ndarray | None,
     embed: Callable[[Path], Any] | None,
 ) -> dict | None:
-    """`{render_cosine, shape_rms, shape_score, likeness}` for one head, or None with no front views.
+    """One head's `{render_cosine, shape_rms, shape_score, likeness, likeness_measure,
+    likeness_reason}`, or None when it has no front views.
 
-    Either term may be missing (no embedder, no landmarks); the likeness then uses the other alone,
-    renormalised, and is None only when neither exists.
+    **A failed measurement is not a number (M-2542 F1).** When the embedder finds no face in the
+    render, the render term is missing because the head cannot be measured, so `likeness` is None
+    with `likeness_reason: "no_face_detected"` — the shape score is a different scale and is never
+    substituted for it. Whether a number is present, `likeness_measure` says what it is made of:
+
+    - `render+shape` — the full blend, both terms present (`likeness_reason: None`);
+    - `render_only` — the render term alone, when the shape landmarks are missing (`no_shape`);
+    - `shape_only` — a run with no embedder, a capability gap that hits every head equally; kept,
+      but labelled as a different measure (`no_embedder`), never reported as a render likeness.
+
+    None with no front views is `no_front_views` when `choose_base` records it.
     """
     front = head_dir / FRONT_PNG
     landmarks = head_dir / FRONT_LANDMARKS
     if not front.is_file():
         return None
-    out: dict[str, Any] = {"render_cosine": None, "shape_rms": None, "shape_score": None}
-    if embed is not None and headshot_vector is not None:
+    out: dict[str, Any] = {
+        "render_cosine": None,
+        "shape_rms": None,
+        "shape_score": None,
+        "likeness": None,
+        "likeness_measure": None,
+        "likeness_reason": None,
+    }
+    render_expected = embed is not None and headshot_vector is not None
+    if render_expected:
         vec = np.asarray(embed(front), dtype=float).ravel()
         if vec.size and np.any(vec):
             out["render_cosine"] = round(cosine(headshot_vector, vec), 6)
@@ -311,12 +341,31 @@ def render_likeness(
             rms = shape_distance(photo_points, head_points)
             out["shape_rms"] = round(rms, 6)
             out["shape_score"] = round(1.0 - min(1.0, rms / SHAPE_SCALE), 6)
-    terms = [(RENDER_WEIGHT, out["render_cosine"]), (SHAPE_WEIGHT, out["shape_score"])]
-    present = [(weight, value) for weight, value in terms if value is not None]
-    if not present:
-        return None
-    total = sum(weight for weight, _ in present)
-    out["likeness"] = round(sum(weight * value for weight, value in present) / total, 6)
+
+    if render_expected and out["render_cosine"] is None:
+        # The render has no detectable face: an unmeasurable head. JR's ruling (M-2542 F1) is
+        # "score it as unknown" — shape alone (0.43-0.9) must never stand in for a measured blend
+        # (up to about 0.4), or an unmeasured head outranks one measured well.
+        out["likeness_reason"] = "no_face_detected"
+        return out
+    if not render_expected:
+        # No embedder for the whole run: a capability gap that hits every head equally. Shape is
+        # kept, but as its own labelled measure — never blended in as if it were a render likeness.
+        if out["shape_score"] is not None:
+            out["likeness"] = out["shape_score"]
+            out["likeness_measure"] = "shape_only"
+        out["likeness_reason"] = "no_embedder"
+        return out
+    if out["shape_score"] is None:
+        # Render measured, shape not available: the blend is the render cosine alone (renormalised).
+        out["likeness"] = out["render_cosine"]
+        out["likeness_measure"] = "render_only"
+        out["likeness_reason"] = "no_shape"
+        return out
+    out["likeness"] = round(
+        RENDER_WEIGHT * out["render_cosine"] + SHAPE_WEIGHT * out["shape_score"], 6
+    )
+    out["likeness_measure"] = "render+shape"
     return out
 
 
@@ -541,17 +590,22 @@ def choose_base(
     *,
     crop_size: int = 224,
 ) -> dict:
-    """Pick one base head for `player` from `index`, returning `{"asset", "score", "reasons"}`.
+    """Pick one base head for `player` from `index`, returning `{"asset", "score", "likeness",
+    "likeness_measure", "likeness_reason", "render_cosine", "reasons"}`.
 
     `player` may carry `tone` (a headshot bracket such as `"light"` or a head digit), `head_tone`, or
-    `skin_tone`/`skinTone` 1-8, plus `hair` and `facial_hair`. The choice is ranked on tone, then base
-    compatibility, then (only as a tie-breaker) the identity cosine, then the asset name (D33 Q2,
-    option (c)); `score` is the composite that carries the identity term and is recorded, not ranked.
-    `embed(path) -> np.ndarray` is an injected ArcFace-family embedder; without one the identity
-    entry is 0 for every candidate and the reasons say so. A row with `tone: null` (a head no roster
-    player owns) is never picked for a player who has a tone, and the tone is never inferred (D33
-    Q1, option (a)). Raises `FacescanMatchError` for a missing headshot, an empty library, or no
-    candidate inside the player's tone bucket.
+    `skin_tone`/`skinTone` 1-8, plus `hair` and `facial_hair`. The choice is ranked on tone, then
+    likeness, then base compatibility, then (only as a tie-breaker) the identity cosine, then the
+    asset name (D33 Q2c); `score` is the composite that carries the identity term and is recorded,
+    not ranked. `embed(path) -> np.ndarray` is an injected ArcFace-family embedder; without one the
+    identity entry is 0 for every candidate and the reasons say so. A row with `tone: null` (a head
+    no roster player owns) is never picked for a player who has a tone, and the tone is never
+    inferred (D33 Q1, option (a)). **`likeness` is `None` when the head was not measured**, with
+    `likeness_reason` naming why (`no_face_detected` for a render with no detectable face,
+    `no_front_views`, or `no_embedder` for a run with no embedder and no shape); such a head ranks
+    after every measured one (M-2542 F1). `likeness_measure` says what a measured number is made of
+    (`render+shape`, `render_only`, `shape_only`). Raises `FacescanMatchError` for a missing
+    headshot, an empty library, or no candidate inside the player's tone bucket.
     """
     if not isinstance(player, dict):
         raise TypeError(f"player must be a dict, got {type(player).__name__}")
@@ -647,6 +701,11 @@ def choose_base(
             likeness = render_likeness(texture.parent, headshot_vector, photo_points, embed)
             if likeness is not None:
                 candidate.update(likeness)
+            else:
+                # No front views at all: unknown, and the reason is recorded rather than left null.
+                candidate["likeness"] = None
+                candidate["likeness_measure"] = None
+                candidate["likeness_reason"] = "no_front_views"
 
             if embed is None:
                 candidate["identity"] = None
@@ -697,18 +756,43 @@ def choose_base(
     reasons.append(
         f"choice: {choice['asset']} (score {choice['score']:.4f}, {tone_label})"
     )
+    measured = [c for c in kept if c.get("likeness") is not None]
+    unjudged = [c for c in kept if c.get("likeness") is None]
+    measure = choice.get("likeness_measure")
     if choice.get("likeness") is not None:
         render_text = ("n/a" if choice.get("render_cosine") is None
                        else f"{choice['render_cosine']:+.4f}")
         shape_text = ("n/a" if choice.get("shape_score") is None
                       else f"{choice['shape_score']:.3f} (rms {choice['shape_rms']:.4f})")
-        measured = sum(1 for c in kept if c.get("likeness") is not None)
-        reasons.append(
-            f"likeness: {choice['likeness']:.4f} = front-render cosine {render_text}, shape {shape_text} "
-            f"({measured} of {len(kept)} candidates have front views)"
-        )
+        if measure == "shape_only":
+            reasons.append(
+                f"likeness: {choice['likeness']:.4f} = shape only (no embedder: a different measure, "
+                f"never a render likeness); {len(measured)} of {len(kept)} candidates measured this way"
+            )
+        elif measure == "render_only":
+            reasons.append(
+                f"likeness: {choice['likeness']:.4f} = front-render cosine {render_text} alone "
+                f"(no shape landmarks); {len(measured)} of {len(kept)} candidates measured"
+            )
+        else:
+            reasons.append(
+                f"likeness: {choice['likeness']:.4f} = front-render cosine {render_text}, "
+                f"shape {shape_text} ({len(measured)} of {len(kept)} candidates have a measured likeness)"
+            )
     else:
-        reasons.append("likeness: no candidate has front views (run prepare_head), not ranked on it")
+        reasons.append(
+            f"likeness: unknown for {choice['asset']} "
+            f"({choice.get('likeness_reason') or 'no_measurement'}): an unmeasured head ranks after "
+            f"every measured one ({len(measured)} of {len(kept)} candidates measured)"
+        )
+    if unjudged:
+        named = ", ".join(
+            f"{c['asset']} ({c.get('likeness_reason') or 'no_measurement'})" for c in unjudged[:6]
+        )
+        more = f" and {len(unjudged) - 6} more" if len(unjudged) > 6 else ""
+        reasons.append(
+            f"likeness: {len(unjudged)} of {len(kept)} candidates never judged: {named}{more}"
+        )
     reasons.append(
         f"rank: {tone_label}, base compatibility {choice['compat']:.2f} "
         f"(hair {choice['hair_score']:.2f}, facial {choice['facial_score']:.2f})"
@@ -737,6 +821,8 @@ def choose_base(
         "asset": choice["asset"],
         "score": choice["score"],
         "likeness": choice.get("likeness"),
+        "likeness_measure": choice.get("likeness_measure"),
+        "likeness_reason": choice.get("likeness_reason"),
         "render_cosine": choice.get("render_cosine"),
         "reasons": reasons,
     }

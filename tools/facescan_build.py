@@ -401,7 +401,10 @@ def match_cohort(
         try:
             embed_fn = match_lib.insightface_embedder()
         except Exception as exc:  # optional heavy stack or missing model cache
-            warnings.append(f"insightface embedder unavailable ({exc}); matching by tone + hair only")
+            warnings.append(
+                f"insightface embedder unavailable ({exc}); matching by tone + hair, with shape-only "
+                f"likeness when landmarks exist (no render likeness, recorded as no_embedder)"
+            )
             embed_fn = None
 
     def picker(player: dict, headshot: Path, lib_index: Any) -> dict:
@@ -458,6 +461,18 @@ def match_cohort(
         "count": len(planned["players"]),
         "matched": len(planned["players"]),
         "warnings": warnings,
+        # M-2542 F1: a chosen head that was never measured is named here with its reason, so the
+        # match report says which faces still have no judged likeness instead of a silent null.
+        "likeness_unknown": [
+            {
+                "name": player.get("name"),
+                "base_asset": player.get("base_asset"),
+                "reason": (player.get("match") or {}).get("likeness_reason"),
+            }
+            for player in planned["players"]
+            if (player.get("match") or {}).get("likeness") is None
+            and (player.get("match") or {}).get("likeness_reason")
+        ],
         "players": [
             {
                 "player_id": player.get("player_id"),
@@ -465,6 +480,8 @@ def match_cohort(
                 "asset_name": player.get("asset_name"),
                 "base_asset": player.get("base_asset"),
                 "score": (player.get("match") or {}).get("score"),
+                "likeness": (player.get("match") or {}).get("likeness"),
+                "likeness_reason": (player.get("match") or {}).get("likeness_reason"),
             }
             for player in planned["players"]
         ],
@@ -927,6 +944,7 @@ def save_cohort(
 
 QA_COLUMNS = (
     "player_id", "name", "asset_name", "base_asset", "base_tone", "base_source", "match_score",
+    "likeness", "likeness_reason",
     "headshot", "screenshot", "crop_box", "cosine", "score_kind", "status", "failed", "note",
 )
 #: `base_source` values: a duplicable shipped head, or a generated one (D33 Q4/F6, option (b)).
@@ -1038,6 +1056,12 @@ def check_cohort(
     therefore unknown (Q1a: it is flagged, never inferred); `base_source` is `gen_fallback` for a
     generated base with the reason in `note` (Q4b); `match_score` is the matcher's recorded composite
     (Q2c: identity is a tie-break, the score is kept for measurement).
+
+    Two more are the likeness record (M-2542 F1): `likeness` is the matcher's measured likeness and
+    is **empty** when the base head could not be measured, with `likeness_reason` naming why
+    (`no_face_detected`, `no_front_views`, `no_embedder`). A null is never silent: the reason is in
+    the cell, in `note`, and in this command's `likeness_unknown` summary, so every face that was
+    never judged can be named.
     """
     cohort = cohort_lib.load_cohort(cohort_path)
     cohort_dir = Path(cohort_path).parent
@@ -1092,6 +1116,15 @@ def check_cohort(
                 match_score = f"{float(player_match['score']):.4f}"
         except (TypeError, ValueError):
             match_score = ""
+        # M-2542 F1: an unmeasured base head carries `likeness: null` **and** its reason, so the CSV
+        # says which faces were never judged instead of leaving a silent blank.
+        likeness = ""
+        try:
+            if player_match.get("likeness") is not None:
+                likeness = f"{float(player_match['likeness']):.4f}"
+        except (TypeError, ValueError):
+            likeness = ""
+        likeness_reason = str(player_match.get("likeness_reason") or "")
 
         cosine: float | None = None
         status = ""
@@ -1174,6 +1207,10 @@ def check_cohort(
                 f"base {base} is a generated (gen_*) head, not a duplicable LastFirst_<digits> head"
             )
             notes.append(f"gen_fallback: {reason}")
+        if likeness_reason and not likeness:
+            notes.append(
+                f"likeness: unknown ({likeness_reason}), the base head {base} was never judged"
+            )
         note = "; ".join(notes)
 
         rows.append({
@@ -1184,6 +1221,8 @@ def check_cohort(
             "base_tone": base_tone,
             "base_source": base_source,
             "match_score": match_score,
+            "likeness": likeness,
+            "likeness_reason": likeness_reason,
             "headshot": player.get("headshot") or "",
             "screenshot": screenshot,
             "crop_box": crop_box,
@@ -1216,6 +1255,13 @@ def check_cohort(
             row["name"] for row in rows if row["base_source"] == BASE_SOURCE_GEN_FALLBACK
         ],
         "tone_unknown": [row["name"] for row in rows if not row["base_tone"] and row["base_asset"]],
+        # Faces whose base head was never measured (M-2542 F1): the likeness is null and the reason
+        # names why, so a face with no judged likeness is listed rather than inferred from a blank.
+        "likeness_unknown": [
+            {"name": row["name"], "reason": row["likeness_reason"]}
+            for row in rows
+            if not row["likeness"] and row["likeness_reason"]
+        ],
         "no_score": [row["name"] for row in rows if row["score_kind"] == ingame.SCORE_NONE],
         "players": rows,
     }
