@@ -506,11 +506,13 @@ def attach_launch(receipt: Mapping[str, Any] | None, pack: str,
 
     The trusted attach of F6, for consecutive fixtures that must not relaunch or change pack:
     the stored receipt must name the plan's pack, report a cold launch, carry a verified Windows
-    process identity (pid + start time) and a verified applied-pack fingerprint; the *current*
-    Madden must still have that identity (Windows reuses PIDs, so the start time is the check),
-    and the applied pack's fingerprint must be unchanged. Unknown, stale, wrong-pack and changed
-    applied state all raise LaunchError before anything is cloned, recorded or scored. A caller
-    string or a selected-pack name alone is never enough.
+    process identity (pid + start time), a verified **applied tree** receipt (`applied`, whose
+    `verified` is the proof; audit-c1 F3 on M-2588 — a pre-fix receipt's own `applied_verified`,
+    with its config fingerprint under `applied`, is exactly the claim M-2584 found suspect) and its
+    config fingerprint. The *current* Madden must still have that identity (Windows reuses PIDs, so
+    the start time is the check), and the applied pack's fingerprint must be unchanged. Unknown,
+    stale, wrong-pack, old-shape and changed applied state all raise LaunchError before anything is
+    cloned, recorded or scored. A caller string or a selected-pack name alone is never enough.
     """
     if not isinstance(receipt, Mapping) or receipt.get("status") != "ok":
         raise LaunchError("no successful launch receipt to reuse: run once without --reuse-launch "
@@ -522,15 +524,20 @@ def attach_launch(receipt: Mapping[str, Any] | None, pack: str,
         raise LaunchError(f"the stored launch ran pack {receipt.get('pack')!r}, not the plan's "
                           f"{pack!r}; refusing to attach to a different pack")
     saved = receipt.get("process")
-    applied = jobs.config_fingerprint(receipt)
+    applied_tree = receipt.get("applied")
+    config = jobs.config_fingerprint(receipt)
     if not receipt.get("process_verified") or not isinstance(saved, Mapping):
         raise LaunchError("the stored launch has no verified Windows process identity (pid and "
                           "start time); an attached game's instance cannot be proved (F6)")
-    if not receipt.get("applied_verified") or not isinstance(applied, Mapping):
-        raise LaunchError("the stored launch has no verified applied pack (its own "
-                          "ModData/<pack>/Data/mods.json receipt, or for an older receipt the "
-                          "config fingerprint); the pack state of an attached game cannot be "
-                          "proved (F6)")
+    if not isinstance(applied_tree, Mapping) or applied_tree.get("verified") is not True:
+        raise LaunchError("the stored launch's applied pack was not proved from the applied tree "
+                          "(ModData/<pack>/Data/mods.json); a receipt written before that proof "
+                          "or one whose tree was unverified cannot vouch for an attached game — "
+                          "relaunch instead of attaching (F6)")
+    if not isinstance(config, Mapping):
+        raise LaunchError("the stored launch has no config fingerprint, so the pack it was given "
+                          "cannot be held against the current one; relaunch instead of attaching "
+                          "(F6)")
     from pipeline.gpu_queue import process_check
     current = (identity or process_check.madden_process_identity)()
     if current is None:
@@ -545,9 +552,9 @@ def attach_launch(receipt: Mapping[str, Any] | None, pack: str,
     if not isinstance(now, Mapping):
         raise LaunchError(f"cannot read the applied pack {pack!r} from the Mod Manager config; "
                           f"its state is unknown, so no attach (F6)")
-    if now.get("fingerprint") != applied.get("fingerprint"):
+    if now.get("fingerprint") != config.get("fingerprint"):
         raise LaunchError(f"the applied pack {pack!r} changed since the launch (fingerprint "
-                          f"{applied.get('fingerprint')!r} -> {now.get('fingerprint')!r}); relaunch "
+                          f"{config.get('fingerprint')!r} -> {now.get('fingerprint')!r}); relaunch "
                           f"instead of attaching (F6)")
     return dict(receipt)
 
@@ -665,7 +672,8 @@ def run(save: str, mod: str, segments: Sequence[str] | None = None, run_dir: str
         "process_verified": bool(receipt.get("process_verified")),
         # `config_fingerprint` is what MMC was told to apply; `applied` is the applied tree's own
         # receipt that proves it did (M-2584). An older launch receipt has only `applied` (the
-        # config fingerprint), and `jobs.config_fingerprint` reads that too.
+        # config fingerprint), which `jobs.config_fingerprint` still reads for the report — but
+        # `attach_launch` refuses that shape for a reuse: it cannot prove the tree (audit-c1 F3).
         "config_fingerprint": jobs.config_fingerprint(receipt),
         "applied": receipt.get("applied"),
         "applied_verified": bool(receipt.get("applied_verified")),

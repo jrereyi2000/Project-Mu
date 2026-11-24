@@ -245,3 +245,29 @@ def test_pack_fingerprint_carries_the_packs_own_entry_list(tmp_path):
     assert got["entry_list"] == [["a.fbmod", True], ["b.fbmod", False]]
     again = mp.pack_fingerprint("Mu Test", path=str(config), mods_dir=str(tmp_path / "Mods"))
     assert got["fingerprint"] == again["fingerprint"]
+
+
+def test_pack_fingerprint_carries_the_enabled_mods_mtimes(tmp_path):
+    """audit-c1 F1 on M-2588: an older applied tree is MMC's reuse only when every enabled `.fbmod`
+    is at or before `mods.json`, so the fingerprint carries the mtimes it already stats — enabled
+    files only, `None` for a copy it could not read, and the digest unchanged (it covered them)."""
+    from tools.madden_pilot import jobs
+    config = tmp_path / "manager_config.json"
+    config.write_text(json.dumps({"Games": {"Madden27": {
+        "Options": {"SelectedPack": "Mu Test"},
+        "Packs": {"Mu Test": "a.fbmod:True|b.fbmod:False"}}}}))
+    nested = tmp_path / "Mods" / "Madden27"
+    nested.mkdir(parents=True)
+    (nested / "a.fbmod").write_bytes(b"live")
+    stamp = 1_700_000_000
+    os.utime(nested / "a.fbmod", (stamp, stamp))
+    got = mp.pack_fingerprint("Mu Test", path=str(config), mods_dir=str(tmp_path / "Mods"))
+    assert [item[0] for item in got["files"]] == ["a.fbmod"]        # the disabled mod is not stat'ed
+    assert got["files"][0][2] == int(os.stat(nested / "a.fbmod").st_mtime_ns)
+    assert got["files_complete"] is True and jobs._regrown_mods(got, stamp * 10**9) == ([], [])
+
+    missing = mp.pack_fingerprint("Mu Test", path=str(config), mods_dir=str(tmp_path / "Empty"))
+    assert missing["files"] == [["a.fbmod", None, None]] and missing["files_complete"] is False
+    newer, unstated = jobs._regrown_mods(missing, stamp * 10**9)
+    assert newer == [] and unstated == ["a.fbmod"]
+    assert jobs._regrown_mods(None, 0) == (None, None)

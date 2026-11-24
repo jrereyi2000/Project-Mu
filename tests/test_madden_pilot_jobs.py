@@ -903,6 +903,23 @@ def applied_tree(tmp_path, pack="Mu Test", mods=None, age_s=0.0):
     return path
 
 
+def mod_files(tmp_path, age_s=0.0, names=("Mu_Base.fbmod", "FranchiseMod2.2.fbmod",
+                                          "M27_Unlockedv84B.fbmod")):
+    """The pack's mods where `pack_fingerprint` looks for them (`Mods/Madden27/`), aged by `age_s`.
+
+    Only the enabled ones are stat'ed, but MMC keeps the disabled file in `Mods/` too, so all three
+    are written: the mtime comparison is what tells a reused tree from replaced content (F1)."""
+    folder = tmp_path / "Mods" / "Madden27"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        path = folder / name
+        path.write_bytes(b"fbmod")
+        if age_s:
+            stamp = time.time() - age_s
+            os.utime(path, (stamp, stamp))
+    return folder
+
+
 def applied_receipt(tmp_path, pack="Mu Test", **kw):
     kw.setdefault("moddata", tmp_path / "ModData")
     return jobs.applied_receipt(pack, config=pack_config_fingerprint(tmp_path, pack), **kw)
@@ -915,17 +932,70 @@ def test_the_applied_tree_receipt_verifies_a_complete_fresh_list(tmp_path):
     applied_tree(tmp_path)
     got = applied_receipt(tmp_path, since=since)
     assert got["verified"] is True and got["why"] == ""
+    assert got["fresh"] is True and "basis" not in got
     assert [m["file_name"] for m in got["mods"]] == ["Mu_Base.fbmod", "FranchiseMod2.2.fbmod"]
     assert got["missing"] == [] and got["unordered"] == []
 
 
-def test_a_tree_older_than_the_launch_did_not_apply_this_launch(tmp_path):
-    """M-2582's shape: MMC left the previous launch's tree in place, so the config matched and the
-    old code reported `applied_verified: true` while nothing was applied."""
+def test_a_stale_tree_mmc_reused_is_verified_and_says_so(tmp_path):
+    """audit-c1 F1 on M-2588: when the pack name matches, MMC reuses the staged tree and does not
+    rewrite `mods.json` (`PC2_RUNBOOK.md:122`, `b20790bd`, M-1266), so every cold relaunch of an
+    unchanged pack leaves it older than the launch. Exact, ordered, versioned, nothing replaced and
+    no crash is this launch's tree: `fresh: false`, `basis: "mmc-reused"`."""
+    mod_files(tmp_path, age_s=900)
     applied_tree(tmp_path, age_s=600)
     got = applied_receipt(tmp_path, since=time.time_ns())
+    assert got["verified"] is True and got["why"] == ""
+    assert got["fresh"] is False and got["basis"] == "mmc-reused"
+
+
+def test_a_mod_replaced_after_the_tree_was_written_is_not_its_apply(tmp_path):
+    """The reuse acceptance catches replaced content under the same name: an `.fbmod` written after
+    `mods.json` is not the tree MMC wrote."""
+    applied_tree(tmp_path, age_s=600)
+    mod_files(tmp_path, age_s=0)
+    got = applied_receipt(tmp_path, since=time.time_ns())
     assert got["verified"] is False
-    assert "older than this launch" in got["why"]
+    assert "older than this launch started" in got["why"]
+    assert "Mu_Base.fbmod" in got["why"] and "written after it" in got["why"]
+    assert got["fresh"] is False
+
+
+def test_an_older_tree_with_no_mod_mtimes_cannot_be_shown_to_be_reused(tmp_path):
+    """Unproven is refused, never assumed unchanged: with no `.fbmod` mtime to compare, an older
+    tree could be replaced content and is not accepted as MMC's reuse."""
+    applied_tree(tmp_path, age_s=600)
+    got = applied_receipt(tmp_path, since=time.time_ns())
+    assert got["verified"] is False and "older than this launch started" in got["why"]
+    assert "no mtime" in got["why"] and "basis" not in got
+
+
+def test_the_clock_tolerance_covers_a_write_just_before_the_recorded_start(tmp_path):
+    """audit-c1 F5 on M-2588: `launch_started` is WSL `time_ns` and the mtime is NTFS, so a write a
+    second before the start is this launch's, not a stale tree."""
+    mod_files(tmp_path)
+    path = applied_tree(tmp_path)
+    stamp = time.time() - 1.0
+    os.utime(path, (stamp, stamp))
+    got = applied_receipt(tmp_path, since=time.time_ns())
+    assert got["verified"] is True and got["fresh"] is True
+
+
+def test_a_mod_the_pack_disables_is_refused_on_both_routes(tmp_path):
+    """audit-c1 F2 on M-2588: MMC's real 41-mod `060609` receipt against a 23-mod config passed on
+    both routes with 18 EA Sign Removal mods still in the tree. Applied content the pack does not
+    enable is a failed apply — and on `--direct-exe` there is no freshness bound to catch it."""
+    mod_files(tmp_path)
+    applied_tree(tmp_path, mods=[
+        {"name": "Mu Base", "version": "0.9", "file_name": "Mu_Base.fbmod"},
+        {"name": "Franchise Mod", "version": "2.2", "file_name": "FranchiseMod2.2.fbmod"},
+        {"name": "Unlocked", "version": "84B", "file_name": "M27_Unlockedv84B.fbmod"}])
+    for label, since in (("mmc", time.time_ns() - 10**9), ("direct-exe", None)):
+        got = applied_receipt(tmp_path, since=since)
+        assert got["verified"] is False, label
+        assert got["extra"] == ["M27_Unlockedv84B.fbmod"], label
+        assert "the pack does not enable" in got["why"], label
+        assert "M27_Unlockedv84B.fbmod" in got["why"], label
 
 
 def test_a_partial_list_is_a_failed_apply_not_a_pass(tmp_path):
@@ -992,6 +1062,33 @@ def test_a_crashlog_line_written_after_the_launch_is_in_the_reason(tmp_path):
     assert applied_receipt(tmp_path, since=since, manager=manager)["verified"] is True
 
 
+def test_the_crashlog_quote_is_the_message_not_the_stack(tmp_path):
+    """audit-c1 F4 on M-2588: MMC writes the message on line 1 and then the .NET stack, so quoting
+    the last six lines kept frames only and lost "canceled by the user" on the real 11-21 06:30
+    crashlog. The quote keeps the first non-empty line plus every line that is not a frame."""
+    since = time.time_ns()
+    applied_tree(tmp_path)
+    manager = tmp_path / "MMC"
+    manager.mkdir()
+    frames = "\n".join(
+        f"   at System.Runtime.CompilerServices.TaskAwaiter.ThrowForNonSuccess"
+        f"(Task task) [0x{f:03d}]" for f in range(15))
+    (manager / "crashlog.txt").write_text(
+        "One or more errors occurred while attempting to load the following mod: Franchise Mod\n"
+        "The operation was canceled by the user\n"
+        f"{frames}\n--- End of stack trace from previous location ---\n")
+    quoted = jobs.manager_crashlog(manager, since=since)
+    body = [line.split(": ", 1)[-1] for line in quoted]
+    assert any("Franchise Mod" in line for line in body)
+    assert any("canceled by the user" in line for line in body)
+    assert not any(line.startswith("at ") for line in body)
+    assert not any(line.startswith("---") for line in body)
+    assert len(body) == 2                       # the message lines, no frames
+    got = applied_receipt(tmp_path, since=since, manager=manager)
+    assert got["verified"] is False and "canceled by the user" in got["why"]
+    assert "System.Runtime" not in got["why"]
+
+
 def test_the_direct_route_checks_the_tree_without_a_freshness_bound(tmp_path):
     """`--direct-exe` applies nothing itself: it starts the exe on a pack somebody else applied, so
     the tree is checked for completeness but cannot be newer than a launch that never applied."""
@@ -1024,10 +1121,12 @@ def test_launch_reports_applied_verified_from_the_tree_the_manager_wrote(tmp_pat
 
 def test_launch_calls_a_refused_apply_unverified_and_says_why(tmp_path, notices, monkeypatch):
     """M-2582 replayed: `Mu Test` matched its config, MMC refused the Franchise Mod, the season ran
-    on base Madden — and the receipt now says so instead of `applied_verified: true`."""
+    on base Madden — and the receipt says so instead of `applied_verified: true`. The tree is an
+    exact match MMC could have reused (F1), so the crash is what refuses it."""
     manager = tmp_path / "MMC"
     manager.mkdir()
-    applied_tree(tmp_path, age_s=900)                 # the previous launch's tree
+    mod_files(tmp_path, age_s=1200)
+    applied_tree(tmp_path, age_s=900)                 # the previous launch's tree, unchanged
     monkeypatch.setenv("MMC_CONFIG", pack_config(tmp_path))
     monkeypatch.setenv(jobs.MODDATA_DIR_ENV, str(tmp_path / "ModData"))
     monkeypatch.setenv("MMC_MANAGER_DIR", str(manager))
@@ -1035,7 +1134,9 @@ def test_launch_calls_a_refused_apply_unverified_and_says_why(tmp_path, notices,
 
     def refused(_argv):
         (manager / "crashlog.txt").write_text(
-            "One or more errors occurred while attempting to load the following mod: Franchise Mod\n")
+            "One or more errors occurred while attempting to load the following mod: Franchise Mod\n"
+            "   at Frosty.ModSupport.FrostyModExecutor.<>c__DisplayClass28_0.<Run>b__0()\n"
+            "The operation was canceled by the user\n")
 
     fake, _ = fake_madden(start="MAIN_MENU")
     out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=refused,
@@ -1043,8 +1144,11 @@ def test_launch_calls_a_refused_apply_unverified_and_says_why(tmp_path, notices,
                       process_identity=lambda: None)
     assert out["status"] == "ok", out
     assert out["applied_verified"] is False
-    assert "older than this launch" in out["applied"]["why"]
     assert "crashlog.txt" in out["applied"]["why"] and "Franchise Mod" in out["applied"]["why"]
+    # F4: the message survives beside the stack frame; the frame itself is not quoted.
+    assert "canceled by the user" in out["applied"]["why"]
+    assert "Frosty.ModSupport" not in out["applied"]["why"]
+    assert out["applied"]["fresh"] is False
     assert out["config_fingerprint"]["pack"] == "Mu Test"        # the config did match all along
 
 

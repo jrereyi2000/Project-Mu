@@ -569,7 +569,9 @@ def _receipt(**over):
     base = {"status": "ok", "pack": "Mu Test", "already_running": False,
             "process_verified": True, "applied_verified": True,
             "process": {"pid": 4242, "started": 1_700_000_000.0, "name": "Madden27"},
-            "applied": {"pack": "Mu Test", "fingerprint": "abc", "selected": "Other"}}
+            "config_fingerprint": {"pack": "Mu Test", "fingerprint": "abc", "selected": "Other"},
+            "applied": {"pack": "Mu Test", "verified": True, "basis": "mmc",
+                        "fresh": True, "why": ""}}
     base.update(over)
     return base
 
@@ -587,7 +589,12 @@ def test_attach_accepts_the_same_verified_process_and_unchanged_pack():
     (_receipt(already_running=True), None, None, "already-running"),
     (_receipt(pack="Other"), None, None, "not the plan's"),
     (_receipt(process_verified=False), None, None, "process identity"),
-    (_receipt(applied_verified=False), None, None, "no verified applied pack"),
+    (_receipt(applied={"pack": "Mu Test", "verified": False}), None, None,
+     "not proved from the applied tree"),
+    # audit-c1 F3 on M-2588: a pre-fix receipt's `applied` is the config fingerprint and its
+    # `applied_verified: true` is the very claim M-2584 found suspect — it must relaunch.
+    (_receipt(applied={"pack": "Mu Test", "fingerprint": "abc", "selected": "Other"},
+              config_fingerprint=None), None, None, "relaunch"),
     (_receipt(), lambda: None, None, "cannot read the running Madden"),
     (_receipt(), lambda: {"pid": 1, "started": 1_700_000_000.0}, None, "not the launched"),
     (_receipt(), lambda: {"pid": 4242, "started": 1_600_000_000.0}, None, "not the launched"),

@@ -250,6 +250,10 @@ def pack_fingerprint(name, path=None, mods_dir=None):
     SelectedPack is reported but is NOT the applied pack: `-launch <name>` applies the named
     pack without reselecting it. A caller that cannot read the config gets None, i.e. unknown
     provenance, which the mod check refuses to attach to (F6).
+
+    The answer also carries the pack's own `entry_list` (order and enabled flags) and `files` (each
+    enabled mod's size and mtime, one entry per copy), neither part of the digest, so an
+    applied-tree reader can hold the tree against the config it was given (M-2584, audit-c1 F1).
     """
     try:
         path = path or config_path()
@@ -315,11 +319,15 @@ def pack_fingerprint(name, path=None, mods_dir=None):
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     # `entry_list` is the pack's own ordered entries, enabled flag included, so a reader can hold the
     # config against the applied tree's `mods.json` without re-reading and re-parsing the config
-    # (M-2584). It is not part of the digest: the fingerprint is unchanged.
+    # (M-2584). `files` is the same list `files_complete` is computed from — every enabled `.fbmod`'s
+    # size and mtime, one entry per copy — so a reader can tell MMC's reuse of a staged tree from one
+    # whose content changed (audit-c1 F1 on M-2588) without a second read of a config MMC may have
+    # rewritten. Neither extra key is part of the digest: the fingerprint is unchanged.
     return {"pack": name, "selected": selected, "fingerprint": digest,
             "entries": len(entries), "enabled": sum(1 for _, enabled in entries if enabled),
             "files_complete": all(item[1] is not None for item in files),
-            "entry_list": [[mod, bool(enabled)] for mod, enabled in entries]}
+            "entry_list": [[mod, bool(enabled)] for mod, enabled in entries],
+            "files": files}
 
 
 def applied_mods(name, moddata):
