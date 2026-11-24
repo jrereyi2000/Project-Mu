@@ -132,6 +132,10 @@ class FakePC:
         self.keys = []
         self.calls = []
         self.looks = 0
+        # Only the frozen-frame tests set this: a picture digest a real driver returns on every
+        # look, which is what the frozen rule needs to prove a frame static. None keeps every
+        # other test's looks digest-less, exactly as the fake PC has always answered.
+        self.digest = None
 
     def go(self, screen):
         self.screen = screen
@@ -155,6 +159,7 @@ class FakePC:
             with open(out, "wb") as handle:
                 handle.write(b"png")
             return {"ok": True, "png": out, "size": [2560, 1440],
+                    "digest": self.digest,
                     "words": list(frame_of(self.lines[self.screen]).words)}
         if cmd[0] == "key":
             name = cmd[cmd.index("--name") + 1]
@@ -412,6 +417,52 @@ class TransientFrameTests(Harness):
         self.assertEqual(self.state().get("last_known"), "GAME_PLAY_CALL")
         self.assertEqual(result["clock"]["quarter_num"], 1)
         self.assertEqual(result["clock"]["seconds"], 462)
+
+
+class BackStateAcrossStepDoCallsTests(Harness):
+    """M-2527 F1: `step-do` builds a fresh Pilot per call, so a confirm's Back block must persist.
+
+    `_back_cleared`/`_back_cleared_on` lived only on the per-call Pilot. A `step-do confirm` on
+    ADVANCE_MENU followed by a separate `step-do goto` therefore lost them, and the frozen advance
+    frame took one Back — audit-c1's original M1, reached through the step engine's `goto`. The two
+    fields now ride in `step_state.json`.
+    """
+
+    def _moves(self):
+        return {("HUB_GAMEDAY", "space"): lambda h: "ADVANCE_MENU",
+                # the game has not drawn the advance yet: the after-look still reads the menu
+                ("ADVANCE_MENU", "space"): lambda h: "ADVANCE_MENU"}
+
+    def _confirmed_advance_menu(self):
+        pc = FakePC("HUB_GAMEDAY", moves=self._moves())
+        pc.lines["FROZEN"] = ["ZZZ UNMAPPED FRAME", "NOT A CATALOG SCREEN"]
+        self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+        self.assertEqual(self.step("confirm", pc, target="ADVANCE WEEK")["screen"], "ADVANCE_MENU")
+        pc.idx = 1                                    # FORCE ADVANCE, as the engine suggests
+        result = self.step("confirm", pc, target="FORCE ADVANCE")
+        self.assertEqual(result["status"], "handback")
+        self.assertEqual(result["screen"], "ADVANCE_MENU", "the transition has not been drawn")
+        self.assertEqual(pc.keys, ["space", "space"])
+        return pc
+
+    def test_the_confirm_persists_its_back_block_in_the_state_file(self):
+        pc = self._confirmed_advance_menu()
+        state = self.state()
+        self.assertTrue(state.get("back_cleared"),
+                        f"back_cleared was not persisted: {state.get('back_cleared')!r}")
+        self.assertEqual(state.get("back_cleared_on"), "ADVANCE_MENU")
+
+    def test_a_goto_in_the_next_call_takes_no_back_on_the_frozen_advance_frame(self):
+        """Red at the parent: the fresh Pilot had `_back_cleared` False, so the frozen frame took
+        one Back (`keys == ['space', 'space', 'backspace']`)."""
+        pc = self._confirmed_advance_menu()
+        pc.go("FROZEN")                               # the advance's static, unrecognised frame
+        pc.digest = "d2"
+        result = self.step("goto", pc, target="HUB_GAMEDAY")
+        self.assertEqual(result["status"], "handback")
+        self.assertEqual(result["kind"], "Unknown")
+        self.assertIn("frozen", result["reason"])
+        self.assertEqual(pc.keys, ["space", "space"], "the frozen advance frame took no Back")
 
 
 class StoppedLockTests(Harness):
