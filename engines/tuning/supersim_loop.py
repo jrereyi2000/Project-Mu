@@ -368,7 +368,13 @@ def clear_applied_tree(pack=PACK, *, moddata=None):
     tree, so nothing here touches the PC. Returns {"removed": [paths], "absent": [names]} for the log entry; a
     delete that cannot happen is a StepFailed, because the iteration's apply can then not be proven fresh."""
     root = os.path.normpath(str(moddata)) if moddata is not None else os.path.normpath(str(_moddata_root()))
-    tree = os.path.join(root, str(pack))
+    root = os.path.abspath(root)
+    tree = os.path.abspath(os.path.join(root, str(pack)))
+    # Exactly one folder, named by the loop's own pack, directly under the ModData root (audit-cp M-2499 a):
+    # never the root itself, never an empty path, never a name that carries a separator into another folder.
+    if os.path.dirname(tree) != root or os.path.basename(tree) != str(pack):
+        raise StepFailed(f"refusing to clear {tree!r}: a tuning pack's tree is one folder directly under "
+                         f"{root!r}, and {pack!r} is not such a folder; nothing was deleted")
     old = os.path.join(os.path.dirname(root), "datapath.old")
     removed, absent = [], []
     for name, path, folder in ((str(pack), tree, True), ("datapath.old", old, False)):

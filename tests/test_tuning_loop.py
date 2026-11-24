@@ -761,6 +761,48 @@ def test_the_mmc_route_clears_the_applied_tree_before_the_launch(tmp_path):
     assert json.loads(Path(tree, "mods.json").read_text())[0]["version"] == entry["version"]
 
 
+def test_clear_applied_tree_leaves_other_packs_and_stray_files_alone(tmp_path):
+    """audit-cp M-2499 (a): only the loop's own pack tree and `datapath.old` go — another pack's tree and a
+    stray file beside it are not touched, and a pack name that is not one folder under ModData is refused."""
+    _, old = _stale_tree(tmp_path)
+    other = tmp_path / "ModData" / "Mu Test" / "Data"
+    other.mkdir(parents=True)
+    (other / "mods.json").write_text("[]")
+    stray = tmp_path / "ModData" / "Mu Tune-backup.txt"
+    stray.write_text("keep me")
+    out = S.clear_applied_tree(S.PACK, moddata=str(tmp_path / "ModData"))
+    assert sorted(os.path.basename(p) for p in out["removed"]) == ["Mu Tune", "datapath.old"]
+    assert (other / "mods.json").exists() and stray.exists() and not old.exists()
+    for bad in ("", ".", "..", "Mu Tune/../Mu Test", str(tmp_path)):
+        with pytest.raises(S.StepFailed) as exc:
+            S.clear_applied_tree(bad, moddata=str(tmp_path / "ModData"))
+        assert "refusing to clear" in str(exc.value)
+    assert (other / "mods.json").exists() and stray.exists()
+
+
+def test_a_dry_run_clears_nothing(tmp_path):
+    """audit-cp M-2499 (b): `--dry-run` writes a recipe and touches no tree."""
+    tree, old = _stale_tree(tmp_path)
+    out = S.dry_run("unit", FIELDS, runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "builds"))
+    assert out["change"] is not None and Path(out["recipe"]).exists()
+    assert tree.exists() and old.exists()
+
+
+def test_a_failed_delete_stops_the_iteration_before_the_launch(tmp_path, monkeypatch):
+    """audit-cp M-2499 (c): a locked tree stops the iteration loudly and nothing is launched on a half-copied set."""
+    tree, old = _stale_tree(tmp_path)
+
+    def boom(path, *args, **kwargs):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(S.shutil, "rmtree", boom)
+    out, error, calls, _ = _gate_run(tmp_path)
+    assert error is not None and "cannot clear the applied tree" in str(error)
+    assert not [c for c in calls if "launch" in c or "sim-season" in c]
+    assert S.read_log(str(tmp_path / "runs" / "unit")) == []
+    assert tree.exists() and old.exists()                        # nothing half-cleared was launched on
+
+
 def test_the_direct_route_leaves_the_applied_tree_alone(tmp_path):
     """`--direct-exe` applies nothing (`M-2367` F1), so clearing the tree would leave the launch nothing to start:
     the loop records that it did not, and the gate still voids a tree that is not this iteration's."""
