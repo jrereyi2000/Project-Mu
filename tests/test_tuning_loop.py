@@ -14,6 +14,11 @@ from engines.tuning import supersim_loop as S
 from pipeline.gpu_queue import process_check as PC
 
 
+# The genuine three-state probe, captured before any fixture pins it: the real-probe tests (audit-cp LOW-2) put
+# this back and fake only `tasklist` itself, so the parsing and the "any of the names" semantics are the live code.
+_REAL_PROCESS_RUNNING_STATE = PC.process_running_state
+
+
 @pytest.fixture(autouse=True)
 def no_live_process_probe(monkeypatch):
     """The fresh apply asks whether Madden or MMC is open before it deletes anything (M-2511); a test never asks
@@ -842,6 +847,91 @@ def _probe(open_name=None, answer=PC.RUNNING):
     return running, seen
 
 
+def test_the_clear_refuses_a_root_that_is_not_a_moddata_folder(tmp_path):
+    """M-2511 NEW-3: `moddata=''` resolves to the working directory and `MU_MODDATA_DIR=/` to the drive root, and
+    a stray folder is no `ModData` either. Only a folder called `ModData` is the game's tree, so none is cleared."""
+    moddata, old = _three_packs(tmp_path)
+    before = _everything_under(tmp_path)
+    for bad in ("", ".", str(tmp_path / "NotModData"), str(tmp_path / "arena"), "/"):
+        with pytest.raises(S.StepFailed) as exc:
+            S.clear_applied_tree(S.PACK, moddata=bad, running=lambda names: PC.NOT_RUNNING)
+        assert "ModData" in str(exc.value) and "nothing was deleted" in str(exc.value)
+        assert _everything_under(tmp_path) == before
+
+
+def test_the_default_root_is_refused_under_pytest_and_pinnable(tmp_path, monkeypatch):
+    """M-2511 NEW-3: the default root is the PC's install, so under pytest it is never resolved — a test that
+    forgot `moddata=` would delete the real `Mu Tune`. A test that exercises the default path patches the
+    resolver, as here, the way the conftest guard lets one pin the PC's process probe."""
+    moddata, old = _three_packs(tmp_path)
+    before = _everything_under(tmp_path)
+    with pytest.raises(S.StepFailed) as exc:
+        S.clear_applied_tree(S.PACK, running=lambda names: PC.NOT_RUNNING)
+    assert "under pytest" in str(exc.value) and "nothing was deleted" in str(exc.value)
+    assert _everything_under(tmp_path) == before
+    monkeypatch.setattr(S, "_moddata_root", lambda: str(moddata))
+    out = S.clear_applied_tree(S.PACK, running=lambda names: PC.NOT_RUNNING)
+    assert sorted(os.path.basename(p) for p in out["removed"]) == ["Mu Tune", "datapath.old"]
+
+
+def test_datapath_old_naming_another_pack_is_kept(tmp_path):
+    """M-2511 NEW-4: the loop deletes `datapath.old` only when it names its own pack (or names nothing it can
+    read); a record naming `Mu Base` belongs to that pack's next launch and is left alone, and the entry says so."""
+    moddata, old = _three_packs(tmp_path)
+    old.write_text(r"Program Files\EA Games\Madden NFL 27\ModData\Mu Base")
+    out = S.clear_applied_tree(S.PACK, moddata=str(moddata), running=lambda names: PC.NOT_RUNNING)
+    assert sorted(os.path.basename(p) for p in out["removed"]) == ["Mu Tune"]
+    assert out["kept"] == [str(old)] and old.exists()
+    assert (moddata / "Mu Base" / "Data" / "mods.json").exists()
+    # a case variant of the loop's own pack is the same pack on Windows, so its record goes
+    old.write_text(r"Program Files\EA Games\Madden NFL 27\ModData\mu tune")
+    (moddata / "Mu Tune" / "Data").mkdir(parents=True)
+    out = S.clear_applied_tree(S.PACK, moddata=str(moddata), running=lambda names: PC.NOT_RUNNING)
+    assert sorted(os.path.basename(p) for p in out["removed"]) == ["Mu Tune", "datapath.old"]
+    assert out["kept"] == [] and not old.exists()
+    # and one that names nothing (empty) goes too: deleting it can only force a copy
+    old.write_text("")
+    (moddata / "Mu Tune" / "Data").mkdir(parents=True)
+    out = S.clear_applied_tree(S.PACK, moddata=str(moddata), running=lambda names: PC.NOT_RUNNING)
+    assert sorted(os.path.basename(p) for p in out["removed"]) == ["Mu Tune", "datapath.old"]
+    assert out["kept"] == [] and not old.exists()
+
+
+def test_the_real_probe_refuses_for_either_program_and_for_an_unreadable_list(tmp_path, monkeypatch):
+    """audit-cp LOW-2: the clear's own probe is the real one, with only `tasklist` faked — so the "any of the
+    names" semantics are exercised, not just an injected answer. MMC alone, Madden alone and a tasklist that
+    exits 1 are all refusals that delete nothing; a listing with neither program lets the clear run."""
+    moddata, old = _three_packs(tmp_path)
+    before = _everything_under(tmp_path)
+    monkeypatch.setattr(PC, "process_running_state", _REAL_PROCESS_RUNNING_STATE)
+    monkeypatch.setattr(PC, "_find_tasklist_exe", lambda: "/mnt/c/Windows/System32/tasklist.exe")
+
+    def listing(name):
+        def fake_run(cmd, **kwargs):
+            return types.SimpleNamespace(
+                returncode=0, stderr="",
+                stdout=f'"{name}","2480","Console","1","4,210,000 K"\n"svchost.exe","1100"')
+        return fake_run
+
+    for name in ("MMCModManager.exe", "Madden27.exe"):
+        monkeypatch.setattr(PC.subprocess, "run", listing(name))
+        with pytest.raises(S.StepFailed) as exc:
+            S.clear_applied_tree(S.PACK, moddata=str(moddata))
+        assert name in str(exc.value) and "nothing was deleted" in str(exc.value)
+        assert _everything_under(tmp_path) == before
+
+    monkeypatch.setattr(PC.subprocess, "run",
+                        lambda cmd, **kwargs: types.SimpleNamespace(returncode=1, stdout="", stderr=""))
+    with pytest.raises(S.StepFailed) as exc:
+        S.clear_applied_tree(S.PACK, moddata=str(moddata))
+    assert "not its own 'not_running'" in str(exc.value) and "nothing was deleted" in str(exc.value)
+    assert _everything_under(tmp_path) == before
+
+    monkeypatch.setattr(PC.subprocess, "run", listing("notepad.exe"))
+    out = S.clear_applied_tree(S.PACK, moddata=str(moddata))
+    assert sorted(os.path.basename(p) for p in out["removed"]) == ["Mu Tune", "datapath.old"]
+
+
 @pytest.mark.parametrize("open_name", ["MMCModManager.exe", "Madden27.exe"])
 def test_the_clear_refuses_while_mmc_or_madden_is_open(tmp_path, open_name):
     """M-2511 HIGH: MMC copies into `ModData/<pack>` at a launch, so an open manager can be mid-copy or write the
@@ -910,8 +1000,8 @@ def test_an_open_mmc_or_madden_stops_the_iteration_before_the_clear_and_the_laun
 
 
 def test_the_iteration_closes_madden_before_it_clears_the_tree(tmp_path, monkeypatch):
-    """M-2511: `iteration()` closes Madden first (`:521`) and clears the tree a few steps later. Pinned, because a
-    close after the clear would leave the game holding a tree the delete had already half-emptied."""
+    """M-2511: `iteration()` closes Madden first (its first act) and clears the tree a few steps later. Pinned,
+    because a close after the clear would leave the game holding a tree the delete had already half-emptied."""
     _stale_tree(tmp_path)
     order = []
     real_clear = S.clear_applied_tree
@@ -935,7 +1025,10 @@ def test_a_dry_run_clears_nothing(tmp_path):
 
 
 def test_a_failed_delete_stops_the_iteration_before_the_launch(tmp_path, monkeypatch):
-    """audit-cp M-2499 (c): a locked tree stops the iteration loudly and nothing is launched on a half-copied set."""
+    """audit-cp M-2499 (c): a locked tree stops the iteration loudly and nothing is launched on a half-copied set.
+
+    M-2511 NEW-4: `datapath.old` is deleted before the tree, so a tree delete that fails leaves the record gone —
+    a hand launch of the pack then copies over the half tree instead of skip-copying onto it."""
     tree, old = _stale_tree(tmp_path)
 
     def boom(path, *args, **kwargs):
@@ -946,7 +1039,7 @@ def test_a_failed_delete_stops_the_iteration_before_the_launch(tmp_path, monkeyp
     assert error is not None and "cannot clear the applied tree" in str(error)
     assert not [c for c in calls if "launch" in c or "sim-season" in c]
     assert S.read_log(str(tmp_path / "runs" / "unit")) == []
-    assert tree.exists() and old.exists()                        # nothing half-cleared was launched on
+    assert tree.exists() and not old.exists()
 
 
 def test_the_direct_route_leaves_the_applied_tree_alone(tmp_path):

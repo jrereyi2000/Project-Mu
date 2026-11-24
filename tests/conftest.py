@@ -614,6 +614,29 @@ def no_live_madden_from_tests(monkeypatch):
     monkeypatch.setattr(process_check, "is_madden_running", guarded_running)
     monkeypatch.setattr(process_check, "madden_running_state", guarded_state)
 
+    # The same three-state probe is what the tuning loop's fresh apply asks before it deletes anything (M-2511).
+    # Wrapping only `madden_running_state` left `process_running_state` reachable unpinned, so a future test that
+    # reached the clear without a pin would have got the live answer and deleted the real `Mu Tune` (audit-cp
+    # LOW-1). The probe's own unit tests drive the real parse with `tasklist` and `subprocess` faked, which asks the
+    # PC nothing, so an internals-faked probe is allowed through.
+    real_process_state = process_check.process_running_state
+    real_find_tasklist = process_check._find_tasklist_exe
+    real_subprocess_run = process_check.subprocess.run
+
+    def _probe_internals_faked():
+        return (getattr(process_check, "_find_tasklist_exe", None) is not real_find_tasklist
+                or getattr(process_check.subprocess, "run", None) is not real_subprocess_run)
+
+    def guarded_process_state(*args, **kwargs):
+        if _pinned() or _probe_internals_faked():
+            return real_process_state(*args, **kwargs)
+        raise AssertionError(
+            "a test asked the PC whether Madden or the Mod Manager is running. Inject `running=` (or "
+            "`close_madden=`) instead, or pin the answer with process_check.mock_process_running(...); the real "
+            "probe is a tasklist call against the live install (M-2511 NEW-3, audit-cp LOW-1).")
+
+    monkeypatch.setattr(process_check, "process_running_state", guarded_process_state)
+
 
 # ----------------------------------------------------------------- scratch Postgres (savepoint tests) ---
 SAVEPOINT_TEST_DSN_ENV = "INBOX_SAVEPOINT_TEST_DSN"
