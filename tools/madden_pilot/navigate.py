@@ -113,6 +113,122 @@ def same_option(one, other):
     return norm(one) in supers and norm(other) in supers
 
 
+# ------------------------------------------------------ the rail's own words in the band
+# `PLAYER_CARD`'s rail is **not fixed per player** (audit-c1 M-2438 F1). The catalog's eight rows
+# were measured on Derrick Brown's card; Jalen Coker's card has seven, with MOVE TO / PRACTICE
+# SQUAD where the catalog has ADD TO TRADE BLOCK and EDIT PLAYER one row higher
+# (`data/pilot_runs/2026-11-17_playeredit_edit/steps/0001-0007`, measured 2026-11-17). The white
+# outline proves *where* the selection sits on the grid; only the words inside that outline prove
+# *which card* it is. So the outline may name a row only when that row's own label is inside the
+# band, and a transaction card inside the band is always a stop: Space there would move the
+# player (practice squad, IR, captain, sign, promote, release) instead of opening his edit screen.
+RAIL_TRANSACTION_WORDS = ("MOVE TO", "PRACTICE SQUAD", "PLACE PLAYER ON IR", "SET AS CAPTAIN",
+                          "SIGN", "PROMOTE", "RELEASE")
+RAIL_WORD_MARGIN = 12       # px the rail's x column is widened for an OCR box's own edges
+
+
+def rail_band_lines(frame, rail, band):
+    """The rail's OCR text inside `band`, one joined string per OCR line, in OCR order.
+
+    A word counts only when its own box lies **wholly inside** the band vertically and inside the
+    rail's `x` column, so the card's right-hand text (PLAYER PROFILE, FOCUS: at x 166) is never
+    read as a rail row. No pixels are needed: this is the words' own reading, not the outline's.
+    """
+    if frame is None or band is None:
+        return []
+    try:
+        x0, x1 = (float(v) for v in (rail.get("x") or [0.0, 1e9])[:2])
+        top, bottom = float(band[0]), float(band[1])
+    except (TypeError, ValueError):
+        return []
+    groups = {}
+    for word in getattr(frame, "words", None) or []:
+        box = word.get("box")
+        if not box or len(box) < 4:
+            continue
+        try:
+            left, y, width, height = (float(v) for v in box[:4])
+        except (TypeError, ValueError):
+            continue
+        if y < top or y + height > bottom:
+            continue
+        if left < x0 - RAIL_WORD_MARGIN or left + width > x1 + RAIL_WORD_MARGIN:
+            continue
+        groups.setdefault(word.get("line", len(groups)), []).append(word)
+    return [" ".join(norm(w.get("text") or "") for w in line).strip() for line in groups.values()]
+
+
+def _line_has_word(line, word):
+    """Whether `word` reads inside one OCR line, whole-word, or with Windows OCR's lost spaces."""
+    wanted = norm(word)
+    if not wanted:
+        return False
+    if f" {wanted} " in f" {line} ":
+        return True
+    if " " not in wanted:
+        return False
+    compact, flat = wanted.replace(" ", ""), line.replace(" ", "")
+    return compact in flat or (len(flat) >= 8 and flat in compact)
+
+
+def rail_band_word(frame, rail, band, words=RAIL_TRANSACTION_WORDS):
+    """The first transaction `words` entry inside the band's rail text, or None."""
+    lines = [f" {line} " for line in rail_band_lines(frame, rail, band)]
+    for word in words:
+        if any(_line_has_word(line, word) for line in lines):
+            return word
+    return None
+
+
+def rail_label_in_band(frame, rail, band, label):
+    """Whether `label`'s own words read wholly inside the outlined band."""
+    for line in rail_band_lines(frame, rail, band):
+        if line and (label_match(line, label) or norm(label) in f" {line} "):
+            return True
+    return False
+
+
+def rail_row_reads_as(spec, row, line):
+    """Whether a rail row's OCR text is the catalog row, its measured aliases included."""
+    text = norm(line)
+    if not text:
+        return False
+    for reading in [row] + list((spec.get("aliases") or {}).get(row) or []):
+        if label_match(text, reading) or norm(reading) in text:
+            return True
+    return False
+
+
+def rail_layout_refusal(frame, spec):
+    """Why the rail's visible labels are not `rail.rows` in order, or None when they are.
+
+    The catalog's grid maps a pixel band to a row *number*; this is the read that says that row
+    number still carries the catalog's card on **this** frame. A row with no readable label proves
+    nothing either way and is skipped; every row that does read must be its own, in order.
+    """
+    rail = spec.get("rail") or {}
+    rows = list(rail.get("rows") or [])
+    if not rows or frame is None:
+        return None
+    try:
+        top, pitch = float(rail["top"]), float(rail["pitch"])
+        height = float(rail.get("height") or 95)
+    except (KeyError, TypeError, ValueError):
+        return None
+    if pitch <= 0:
+        return None
+    for index, row in enumerate(rows):
+        band = (top + pitch * index, top + pitch * index + height - 1)
+        text = " ".join(rail_band_lines(frame, rail, band))
+        if not text:
+            continue
+        if not rail_row_reads_as(spec, row, text):
+            return (f"the rail's row {index + 1} is outlined at {int(band[0])}-{int(band[1])} but "
+                    f"reads {text!r}, not {row!r}: this card's rail is not the catalogued one, so "
+                    f"no row is walked and no key is pressed")
+    return None
+
+
 # ------------------------------------------------------- a selected row with no label
 # Madden's left-rail menus draw the selection as a white outline (or a light fill) around the
 # selected row, and on `HUB_ROSTER` the SELECTED row's own word does not OCR at all (measured
@@ -1048,9 +1164,16 @@ class Pilot:
                                     aliases=spec.get("aliases"))
             if read is None and spec.get("rail"):
                 # A rail whose card wraps its label onto two OCR lines has no single box for the
-                # border read; its outline is still readable as geometry (`rail_selected`).
+                # border read; its outline is still readable as geometry (`rail_selected`). The
+                # outline is only allowed to *name* a row whose own words sit inside it, and a
+                # transaction card (practice squad, IR, release…) is never named as an option
+                # (audit-c1 M-2438 F1): the rail moves between players, so its geometry alone
+                # must not turn Space into a roster move.
+                band = rail_band(frame, spec["rail"])
                 row = self.rail_selected(frame)
-                if row is not None and any(same_option(row[1], label) for label in labels):
+                if (row is not None and any(same_option(row[1], label) for label in labels)
+                        and rail_band_word(frame, spec["rail"], band) is None
+                        and rail_label_in_band(frame, spec["rail"], band, row[1])):
                     read = row[1]
             return read
         return None
@@ -1144,7 +1267,12 @@ class Pilot:
           corrected guess (audit-c1 N4: a wrong-direction move used to be accepted, and the walk
           spent its whole budget pressing into it — 18 wasted Downs with no Space);
         * the walk stops only when the outline is read on `label`'s own row, so `confirm_on`'s
-          read-back afterwards is the second proof, not the first.
+          read-back afterwards is the second proof, not the first;
+        * the rail must be the catalogued one: every visible row label has to be `rail.rows`'s
+          label for that row, in order (`rail_layout_refusal`). The grid maps pixels to a row
+          *number*, and this card's rail is not fixed per player (Jalen Coker's held MOVE TO /
+          PRACTICE SQUAD at slot 4 and EDIT PLAYER at slot 5), so a row that reads as another
+          card is a stop before any key — never a walk by row count.
         """
         screen = self.screen
         spec = self.spec()
@@ -1153,6 +1281,9 @@ class Pilot:
         target = next((i for i, row in enumerate(rows) if same_option(row, label)), None)
         if target is None:
             self.stop(f"{label!r} is not one of {screen}'s rail rows ({', '.join(rows)})", Stuck)
+        refusal = rail_layout_refusal(self.frame, spec)
+        if refusal:
+            self.stop(refusal, Stuck)
         fwd, back = self._nav_keys(spec)
         cur = self._rail_band_now(screen)
         budget = int(limit or (2 * len(rows) + 2))
@@ -1166,6 +1297,9 @@ class Pilot:
                 if self.screen != screen:
                     self.stop(f"walking the rail to {label} left {screen} for {self.screen}",
                               Stuck)
+                refusal = rail_layout_refusal(self.frame, spec)
+                if refusal:
+                    self.stop(refusal, Stuck)
                 moved = self._rail_band_now(screen, key)
                 delta = moved[0] - cur[0]
                 if delta == wanted:
@@ -1397,6 +1531,18 @@ class Pilot:
         if needs and (self.frame is None or not any(self.frame.has(word) for word in needs)):
             self.stop(f"{screen} does not carry its own prompt ({' / '.join(needs)}) on this frame, "
                       f"so {label!r} is not confirmed there", Forbidden)
+        rail = spec.get("rail") or {}
+        band = rail_band(self.frame, rail) if rail else None
+        if rail:
+            # The rail is not fixed per player (audit-c1 M-2438 F1): an outline on a card whose
+            # own words are a roster transaction (MOVE TO / PRACTICE SQUAD, PLACE PLAYER ON IR,
+            # SET AS CAPTAIN, SIGN, PROMOTE, RELEASE) must never take Space, whatever row the
+            # grid's arithmetic calls it.
+            word = rail_band_word(self.frame, rail, band)
+            if word is not None:
+                self.stop(f"{screen}'s outlined rail card carries the transaction word {word!r} "
+                          f"inside its band ({int(band[0])}-{int(band[1])}), so it is not the card "
+                          f"{label!r} names; not pressing", Stuck)
         # `confirm_needs_highlight` forces the border read on a screen whose confirmable row is a
         # live name rather than a catalog option (USER_TEAMS: the caller names the character and
         # the border must be on that row before Space opens its ACTIONS menu). Without it the read
@@ -1422,12 +1568,21 @@ class Pilot:
                 # cards wrap their label onto two OCR lines), so it can never override a border
                 # that read a *different* row — RELEASE against a rail on EDIT PLAYER is two reads
                 # of the same selection disagreeing, and that is a stop with no key.
+                # **The name must be inside the outline** (audit-c1 M-2438 F1): the grid's row
+                # number alone pinned Space to whatever card happened to sit there, and on a
+                # player whose rail differs that was the practice-squad card. A label the band
+                # does not carry is a stop, never a press.
                 row = self.rail_selected()
                 if row is not None and same_option(row[1], label):
                     if cur is not None and not same_option(cur, label):
                         self.stop(f"the border on {screen} reads {cur!r} but its rail reads "
                                   f"{row[1]!r}: two reads of the same selection disagree, so "
                                   f"{label!r} is not confirmed", Stuck)
+                    if not rail_label_in_band(self.frame, rail, band, label):
+                        self.stop(f"the rail outline on {screen} is on {row[1]!r}'s grid row, but "
+                                  f"{label!r}'s own words are not inside the outlined band "
+                                  f"({int(band[0])}-{int(band[1])}): the outline's geometry does not "
+                                  f"name this card, so {label!r} is not confirmed", Stuck)
                     cur = label
             if cur is None or not same_option(cur, label):
                 self.stop(f"highlight on {screen} is {cur!r}, not {label!r}; not confirming", Stuck)

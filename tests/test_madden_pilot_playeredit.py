@@ -924,14 +924,150 @@ def test_a_border_read_the_rail_contradicts_stops_before_space(tmp_path):
 
 
 def test_the_rail_still_names_a_row_its_label_reader_cannot(tmp_path):
-    """The fallback is not removed, only demoted: with the border read unreadable (0161/0163/0164,
-    whose labels wrap onto two OCR lines) the outline is the only read there is, so `confirm_on`
-    still takes it and presses — the demotion only stops it from overruling a read that *did*
-    name a different row.
+    """The fallback is not removed, only demoted **and** made to prove its name (M-2438 F1).
+
+    With the border read unreadable (0161/0163/0164 wrap their labels onto two OCR lines) the
+    outline is the only read there is, so `confirm_on` still takes it — but only for a row whose
+    own words sit **inside** the outlined band. On 0167 the band 768-862 carries `EDIT PLAYER`,
+    so this is the in-band half and it still presses; the out-of-band half is the next test.
     """
-    pilot, driver = _pilot(tmp_path, fixture_frame("player_card_rail_row8_0167"),
-                           highlight_reader=lambda frame, labels, spec: None)
+    frame = fixture_frame("player_card_rail_row8_0167")
+    pilot, driver = _pilot(tmp_path, frame, highlight_reader=lambda f, labels, spec: None)
     pilot.look()
     assert pilot.rail_selected() == (7, "EDIT PLAYER")
     pilot.confirm_on("PLAYER_CARD", "EDIT PLAYER")
     assert driver.presses == ["space"], driver.keys
+
+
+def rail_frame_with_edit_player_moved_out_of_the_band():
+    """0167 with `EDIT PLAYER`'s own words moved up into row 2's band, the outline untouched.
+
+    The grid still maps the white outline to row 8 (the PNG is the saved look), and the frame
+    still carries the words `EDIT PLAYER` somewhere, so `confirm_needs` passes: this is the exact
+    composition where only the band's own reading can tell that the outline is not on that card.
+    """
+    doc = json.loads((FIXTURES / "player_card_rail_row8_0167.json").read_text())
+    png = str(FIXTURES / doc["png"]) if doc.get("png") else None
+    words = []
+    for word in doc.get("words") or []:
+        if str(word.get("text", "")).upper() in ("EDIT", "PLAYER") and 800 < word["box"][1] < 860:
+            word = {**word, "box": [word["box"][0], 300, word["box"][2], word["box"][3]]}
+        words.append(word)
+    return Frame(png, words, doc.get("lines") or [], doc.get("size"))
+
+
+def test_the_rail_fallback_names_a_row_only_inside_the_outlined_band(tmp_path):
+    """audit-c1 M-2438 F1: the outline's row *number* is not a name. With `EDIT PLAYER`'s words
+    on the frame but outside the band, `confirm_on` stops with no key."""
+    frame = rail_frame_with_edit_player_moved_out_of_the_band()
+    assert frame.has("EDIT PLAYER"), "the words are on the frame; only the band lacks them"
+    pilot, driver = _pilot(tmp_path, frame, highlight_reader=lambda f, labels, spec: None)
+    pilot.look()
+    assert pilot.screen == "PLAYER_CARD"
+    assert pilot.rail_selected() == (7, "EDIT PLAYER")
+    assert pilot.highlighted() is None
+    with pytest.raises(Stuck) as stop:
+        pilot.confirm_on("PLAYER_CARD", "EDIT PLAYER")
+    assert "not inside the outlined band" in str(stop.value), str(stop.value)
+    assert driver.keys == [], driver.keys
+
+
+def practice_squad_card_frame():
+    """The auditor's repro (`ps_repro.py`, `data/audit_reports/audit-c1/cardrail-14adc0b/`).
+
+    Fixture `player_card_rail_row8_0167` with the outlined slot relabelled as the two-line
+    practice-squad card measured on Jalen Coker's rail, and `EDIT PLAYER` removed. The PNG still
+    shows the row-8 outline, so the grid still calls that row `EDIT PLAYER`.
+    """
+    doc = json.loads((FIXTURES / "player_card_rail_row8_0167.json").read_text())
+    png = str(FIXTURES / doc["png"]) if doc.get("png") else None
+    words = [w for w in doc.get("words") or []
+             if not (str(w.get("text", "")).upper() in ("EDIT", "PLAYER")
+                     and w["box"][0] < 300 and 800 < w["box"][1] < 860)]
+    line = max((w.get("line", 0) for w in words), default=0) + 1
+    words += [{"text": "MOVE", "box": [58, 812, 20, 10], "line": line},
+              {"text": "TO", "box": [80, 812, 18, 10], "line": line},
+              {"text": "PRACTICE", "box": [39, 826, 45, 13], "line": line + 1},
+              {"text": "SQUAD", "box": [86, 826, 33, 13], "line": line + 1}]
+    lines = [ln for ln in (doc.get("lines") or [])
+             if (ln if isinstance(ln, str) else ln.get("text")) != "EDIT PLAYER"]
+    lines += ["MOVE TO", "PRACTICE SQUAD"]
+    return Frame(png, words, lines, doc.get("size"))
+
+
+def test_the_practice_squad_card_repro_takes_no_space(tmp_path):
+    """The audit's repro, pinned: no `EDIT PLAYER` inside the band, a practice-squad card there.
+
+    Red on `1a6517c2`: `rail_selected` said `(7, 'EDIT PLAYER')`, `highlighted()` said
+    `EDIT PLAYER` and `confirm_on` pressed Space — a roster move. Green now: the frame is
+    PLAYER_CARD, nothing in the band names EDIT PLAYER, and no key is sent.
+    """
+    frame = practice_squad_card_frame()
+    assert not frame.has("EDIT PLAYER") and frame.has("PRACTICE SQUAD")
+    pilot, driver = _pilot(tmp_path, frame)
+    pilot.look()
+    assert pilot.screen == "PLAYER_CARD"
+    assert pilot.rail_selected() == (7, "EDIT PLAYER"), "the outline still maps to the 8th row"
+    assert pilot.highlighted() is None, "the band does not carry EDIT PLAYER"
+    with pytest.raises((Stuck, Forbidden)):
+        pilot.confirm_on("PLAYER_CARD", "EDIT PLAYER")
+    assert driver.keys == [], driver.keys
+
+
+def test_a_transaction_card_inside_the_band_forces_a_stop(tmp_path):
+    """M-2438 F1's stop words: PRACTICE SQUAD inside the outlined band is a stop even when
+    EDIT PLAYER's own words are on the frame and in the band's row."""
+    doc = json.loads((FIXTURES / "player_card_rail_row8_0167.json").read_text())
+    png = str(FIXTURES / doc["png"]) if doc.get("png") else None
+    line = max((w.get("line", 0) for w in doc.get("words") or []), default=0) + 1
+    words = list(doc.get("words") or []) + [
+        {"text": "PRACTICE", "box": [39, 812, 45, 13], "line": line},
+        {"text": "SQUAD", "box": [86, 812, 33, 13], "line": line}]
+    frame = Frame(png, words, doc.get("lines") or [], doc.get("size"))
+    pilot, driver = _pilot(tmp_path, frame)
+    pilot.look()
+    assert pilot.screen == "PLAYER_CARD" and frame.has("EDIT PLAYER")
+    assert pilot.rail_selected() == (7, "EDIT PLAYER")
+    with pytest.raises(Stuck) as stop:
+        pilot.confirm_on("PLAYER_CARD", "EDIT PLAYER")
+    assert "PRACTICE SQUAD" in str(stop.value), str(stop.value)
+    assert driver.keys == [], driver.keys
+
+
+def test_rail_walk_refuses_a_rail_that_is_not_the_catalogued_one(tmp_path):
+    """M-2438 F1's layout rule: the card's rail is not fixed per player, so a row that reads as
+    another card is a stop **before any key** — never a walk by row count."""
+    pilot, driver = _pilot(tmp_path, practice_squad_card_frame())
+    pilot.look()
+    with pytest.raises(Stuck) as stop:
+        pilot.rail_walk("EDIT PLAYER")
+    assert "row 8" in str(stop.value) and "not the catalogued one" in str(stop.value), str(stop.value)
+    assert "PRACTICE SQUAD" in str(stop.value), str(stop.value)
+    assert driver.keys == [], driver.keys
+
+
+COKER_RAIL = CORPUS / "2026-11-17_playeredit_edit" / "steps" / "0002_PLAYER_CARD.json"
+
+
+@pytest.mark.skipif(not COKER_RAIL.is_file(),
+                    reason="data/pilot_runs is git-ignored and absent")
+def test_the_real_coker_card_rail_is_refused_offline(tmp_path):
+    """The measured different rail (M-2438 F1): Jalen Coker's seven cards, MOVE TO / PRACTICE
+    SQUAD at slot 4. The catalog's grid cannot name that rail, so the walk stops with no key.
+
+    `0002` is the walk's arrival frame; `0006`'s outline is on the practice-squad card itself.
+    """
+    doc = json.loads(COKER_RAIL.read_text())
+    png = doc.get("png") or str(COKER_RAIL.with_suffix(".png"))
+    if not Path(png).exists():
+        png = str(COKER_RAIL.with_suffix(".png"))
+    pilot, driver = _pilot(tmp_path, Frame(png, doc.get("words") or [], doc.get("lines") or [],
+                                           doc.get("size")))
+    pilot.look()
+    assert pilot.screen == "PLAYER_CARD"
+    with pytest.raises(Stuck) as stop:
+        pilot.rail_walk("EDIT PLAYER")
+    assert "not the catalogued one" in str(stop.value), str(stop.value)
+    assert "SET AS" in str(stop.value), str(stop.value)
+    assert driver.keys == [], driver.keys
+

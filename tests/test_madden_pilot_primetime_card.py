@@ -86,6 +86,33 @@ def test_a_hub_frame_reading_ovr_is_never_the_card():
     assert classify(words_frame(in_game), CAT) != "GAME_PREGAME_PRIMETIME"
 
 
+@pytest.mark.parametrize("word", ["OVERVIEW", "PERSONA", "GOALS", "PLAYER PROFILE",
+                                  "PROGRESSION HISTORY"])
+def test_a_player_card_frame_is_never_the_pregame_card(word):
+    """audit-c1's LOW on `14adc0b2` (M-2438): the player card's own words are `none` here too.
+
+    A PLAYER_CARD frame whose OCR happens to lose SPEED, BACK and MINDSET used to read as this
+    card — a stop with no key rather than a danger, but a false class that hides a real card. Each
+    of the five words is enough on its own; a card frame carrying any of them is PLAYER_CARD.
+    """
+    card = ["OVR", "PLAYER PROFILE", "CORE ATTRIBUTES", "EDIT PLAYER", word]
+    assert classify(words_frame(card), CAT) == "PLAYER_CARD", word
+    assert word in CAT["screens"]["GAME_PREGAME_PRIMETIME"]["none"], word
+
+
+def test_the_player_cards_words_were_the_only_thing_keeping_a_card_out_of_this_entry():
+    """The same frame under the parent catalog (`14adc0b2`) reads GAME_PREGAME_PRIMETIME: the
+    five words are what moved it, not the card anchors."""
+    import copy
+    parent = copy.deepcopy(CAT)
+    parent["screens"]["GAME_PREGAME_PRIMETIME"]["none"] = [
+        w for w in parent["screens"]["GAME_PREGAME_PRIMETIME"]["none"]
+        if w not in ("OVERVIEW", "PERSONA", "GOALS", "PLAYER PROFILE", "PROGRESSION HISTORY")]
+    card = ["OVR", "PLAYER PROFILE", "CORE ATTRIBUTES", "EDIT PLAYER", "GOALS"]
+    assert classify(words_frame(card), parent) == "GAME_PREGAME_PRIMETIME"
+    assert classify(words_frame(card), CAT) == "PLAYER_CARD"
+
+
 def test_a_card_frame_gets_the_held_press_not_a_tap():
     """`GAME_STATE_SCREENS` gives the in-game screens a 0.4 s hold; a tap never activates the
     card's unlabelled SELECT (the pivot got the same treatment, audit-h4 R2/R8)."""
