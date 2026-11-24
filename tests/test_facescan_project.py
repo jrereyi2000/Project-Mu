@@ -197,3 +197,26 @@ def test_unknown_tone_mode_is_refused(tmp_path):
     photo, lm = write_photo(tmp_path)
     with pytest.raises(project.ProjectError, match="tone_match"):
         project.project_paint(base, photo, lm, head, tmp_path / "o.png", tone_match="sepia")
+
+
+def test_no_eye_texels_is_a_refusal_not_a_warning(tmp_path, monkeypatch):
+    head, base = write_head(tmp_path)
+    photo, lm = write_photo(tmp_path)
+    monkeypatch.setattr(project, "_eye_mask", lambda points, shape: np.zeros(shape, np.uint8))
+    with pytest.raises(project.ProjectError, match="eye texels"):
+        project.project_paint(base, photo, lm, head, tmp_path / "o.png")
+    assert not (tmp_path / "o.png").exists()
+
+
+def test_the_eye_check_catches_a_changed_eye_texel():
+    base = np.zeros((8, 8, 3), np.uint8)
+    eyes = np.zeros((8, 8), bool)
+    eyes[2:4, 2:4] = True
+    project.check_eyes(base.copy(), base, eyes)          # identical: passes
+    leaked = base.copy()
+    leaked[3, 3] = 1
+    with pytest.raises(AssertionError, match="eye/lid"):
+        project.check_eyes(leaked, base, eyes)
+    leaked_outside = base.copy()
+    leaked_outside[6, 6] = 9
+    project.check_eyes(leaked_outside, base, eyes)       # outside the eyes is the painter's

@@ -51,6 +51,7 @@ __all__ = [
     "read_uv_pass",
     "extend_landmarks",
     "project_paint",
+    "check_eyes",
 ]
 
 FRONT_PNG = "front.png"
@@ -322,6 +323,12 @@ def _delight(photo_rgb: np.ndarray, base_rgb: np.ndarray, region: np.ndarray, si
     return out.astype(np.float64)
 
 
+def check_eyes(composite: np.ndarray, base: np.ndarray, eyes: np.ndarray) -> None:
+    """Raise unless every eye/lid texel of `composite` equals the base's (the blink rule)."""
+    if not np.array_equal(composite[eyes], base[eyes]):
+        raise AssertionError("the projected texture changed an eye/lid texel; refusing to write it")
+
+
 def project_paint(
     base_png: Path | str,
     photo: Path | str,
@@ -408,7 +415,9 @@ def project_paint(
     eyes_uv = cv2.morphologyEx(eyes_uv, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     eyes_uv = cv2.dilate(eyes_uv, np.ones((3, 3), np.uint8)) > 0
     if not eyes_uv.any():
-        warnings.append("no eye texels were found through the front view; the eyes rely on the weight alone")
+        # The blink rule cannot be checked without them, so nothing is painted (as `compose.paint`).
+        raise ProjectError("no eye texels were found through the front view; refusing to paint a face "
+                           "whose eyes and lids cannot be protected")
     # Soften the weight once more in texel space, then pin the eyes.
     uv_weight = cv2.GaussianBlur(uv_weight, (0, 0), max(1.0, 0.004 * tex_w))
     uv_weight[eyes_uv] = 0.0
@@ -442,9 +451,9 @@ def project_paint(
     composite = base.astype(np.float64)
     composite[..., :3] = base[..., :3] * (1.0 - uv_weight[..., None]) + painted * uv_weight[..., None]
     composite = np.clip(np.rint(composite), 0, 255).astype(np.uint8)
-    composite[eyes_uv] = base[eyes_uv]
-    if not np.array_equal(composite[eyes_uv], base[eyes_uv]):
-        raise AssertionError("the projected texture changed an eye/lid texel; refusing to write it")
+    # A real check, not a copy-then-compare (M-2542 F3): the weight is 0 over every eye texel, so the
+    # blend itself must give the base there byte for byte; any leak (a blur, a mask bug) fails here.
+    check_eyes(composite, base, eyes_uv)
 
     out_png.parent.mkdir(parents=True, exist_ok=True)
     mode = "RGBA" if base_mode in ("RGBA", "LA") else "RGB"

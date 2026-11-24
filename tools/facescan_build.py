@@ -4,6 +4,7 @@
                                             [--spread [--per-tone N]] [--meshes]
     python3 -m tools.facescan_build views   [--library D] [--limit N] [--refresh] [--asset A...]
     python3 -m tools.facescan_build calibrate --photos MAP.json [--library D] [--out FILE]
+    python3 -m tools.facescan_build calibrate --cohort FILE [--preview-dir D] [--out FILE]
     python3 -m tools.facescan_build match   --cohort FILE [--library D] [--json OUT] [--no-embed] [--allow-generic] [--roster FILE]
     python3 -m tools.facescan_build paint   --cohort FILE [--limit N] [--out-dir D] [--size N] [--painter project|uv]
     python3 -m tools.facescan_build build   --cohort FILE [--dry-run]
@@ -301,6 +302,41 @@ def views_library(
         "command": "views", "ok": True, "library": str(root), "count": len(results),
         "ready": sum(1 for r in results if r["ok"]), "failed": [r for r in results if not r["ok"]],
     }
+
+
+def calibrate_cohort(
+    cohort_path: Path | str,
+    *,
+    preview_dir: Path | str | None = None,
+    out: Path | str | None = None,
+    embed: Callable[[Path], Any] | None = None,
+) -> dict:
+    """The AI-target calibration (D101): each player's painted front render vs his own AI headshot
+    (genuine) and every other player's headshot in the cohort (impostor).
+
+    Renders come from `preview` (`<preview_dir>/<asset_name>/front.png`); the headshots are the
+    cohort's. This is what a built head scores against the face it was built from, and what the Tier T
+    floor is derived from now that the target is the AI face, not a real man (D101).
+    """
+    from headshots.facescan import calibrate as calibrate_lib  # noqa: PLC0415 - numpy/insightface
+    from headshots.facescan import match as match_lib  # noqa: PLC0415
+
+    cohort = cohort_lib.load_cohort(cohort_path)
+    work = cohort_work_dir(cohort_path)
+    renders = _resolve(preview_dir, work / "preview")
+    rows = [{
+        "asset": cohort_lib.player_asset_name(player),
+        "render": renders / cohort_lib.player_asset_name(player) / "front.png",
+        "photo": Path(str(player.get("headshot") or "")),
+    } for player in cohort["players"]]
+    out_path = _resolve(out, work / "calibration.json")
+    try:
+        result = calibrate_lib.calibrate(rows, embed or match_lib.insightface_embedder(), out_path,
+                                         floor=COSINE_FLOOR)
+    except calibrate_lib.CalibrationError as exc:
+        raise FacescanError(str(exc)) from exc
+    summary = {key: value for key, value in result.items() if key != "per_head"}
+    return {"command": "calibrate", "ok": True, "mode": "cohort", "out": str(out_path), **summary}
 
 
 def calibrate_library(
@@ -1516,7 +1552,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     views_p.add_argument("--asset", action="extend", nargs="+", dest="assets")
 
     calibrate_p = sub.add_parser("calibrate", help="score shipped heads against real photos of their players (offline)")
-    calibrate_p.add_argument("--photos", required=True, help="JSON {asset: photo path}")
+    calibrate_source = calibrate_p.add_mutually_exclusive_group(required=True)
+    calibrate_source.add_argument("--photos", help="JSON {asset: photo path}: shipped scans vs real photos")
+    calibrate_source.add_argument("--cohort", help="a painted, previewed cohort: renders vs its AI headshots (D101)")
+    calibrate_p.add_argument("--preview-dir", help="with --cohort: render folder (default <cohort>/preview)")
     calibrate_p.add_argument("--library", help="base-head library folder (default data/facescan/base_heads)")
     calibrate_p.add_argument("--out", help="calibration JSON (default data/facescan/calibration/calibration.json)")
 
@@ -1601,7 +1640,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             summary = views_library(library=args.library, limit=args.limit, refresh=args.refresh,
                                     assets=args.assets)
         elif args.cmd == "calibrate":
-            summary = calibrate_library(args.photos, library=args.library, out=args.out)
+            if args.cohort:
+                summary = calibrate_cohort(args.cohort, preview_dir=args.preview_dir, out=args.out)
+            else:
+                summary = calibrate_library(args.photos, library=args.library, out=args.out)
         elif args.cmd == "match":
             summary = match_cohort(args.cohort, library=args.library, out=args.out,
                                    no_embed=args.no_embed, allow_generic=args.allow_generic,

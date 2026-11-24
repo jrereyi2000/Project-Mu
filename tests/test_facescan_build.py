@@ -1006,7 +1006,11 @@ def test_real_cohort12_replan_never_crosses_a_tone_bucket(tmp_path):
     assert summary["warnings"] == []
 
     annotated, _ = base_heads.apply_roster_tones(base_heads.load_index(lib_dir), snap_path)
-    assert sum(1 for row in annotated["heads"] if row.get("tone_source") == "roster") == 23
+    owned = base_heads._load_roster_head_tones(snap_path)
+    roster_toned = sum(1 for row in annotated["heads"] if row.get("tone_source") == "roster")
+    # Invariant, not a count: the library grows (25 -> 117 heads on 2026-11-24, M-2557).
+    assert roster_toned == sum(1 for row in annotated["heads"] if row["asset"].lower() in owned)
+    assert roster_toned >= 23
     by_asset = {row["asset"]: row for row in annotated["heads"]}
 
     def bucket_for(digit: int) -> str:
@@ -1186,3 +1190,26 @@ def test_calibrate_cli_scores_the_library_front_renders(tmp_path):
     assert summary["rank1"] == 2 and summary["genuine"]["n"] == 2
     assert summary["missing"] == [{"asset": "nobody_1", "error": "not in the library index"}]
     assert json.loads((tmp_path / "cal.json").read_text())["per_head"][0]["rank"] == 1
+
+
+def test_calibrate_cohort_scores_painted_renders_against_their_own_ai_headshots(tmp_path):
+    colours = {101: (200, 10, 10), 102: (10, 200, 10), 103: (10, 10, 200)}
+    players = []
+    for pid, rgb in colours.items():
+        headshot = _png(tmp_path / "headshots" / f"{pid}.png", 16, 16, rgb=rgb)
+        players.append(_player(pid, f"Gen Player{pid}", headshot, "gen_2_N_N_001"))
+    cohort_path = _cohort(tmp_path, players)
+    cohort = cohort_lib.load_cohort(cohort_path)
+    for player in cohort["players"]:
+        asset = cohort_lib.player_asset_name(player)
+        _png(tmp_path / "renders" / asset / "front.png", 16, 16, rgb=colours[player["player_id"]])
+
+    def embed(path):
+        from PIL import Image
+        with Image.open(path) as image:
+            return np.asarray(image.convert("RGB"), dtype=float).reshape(-1, 3).mean(axis=0) - 100
+
+    summary = build_cli.calibrate_cohort(cohort_path, preview_dir=tmp_path / "renders",
+                                         out=tmp_path / "cal.json", embed=embed)
+    assert summary["mode"] == "cohort" and summary["rank1"] == 3
+    assert summary["genuine"]["n"] == 3 and summary["impostor"]["n"] == 6

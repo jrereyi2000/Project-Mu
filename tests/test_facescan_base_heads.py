@@ -389,10 +389,13 @@ def test_real_library_apply_roster_tones_matches_all_named_heads():
     updated, n_filled = base_heads.apply_roster_tones(index, roster_path, warnings=warnings)
 
     heads = updated["heads"]
-    assert len(heads) == 25
+    # Invariants, not counts: the library grows (25 heads to 117 on 2026-11-24, M-2557).
+    assert len(heads) == index["count"] and len(heads) >= 25
     assert n_filled >= 0
     assert warnings == []
-    assert sum(1 for row in heads if row.get("tone_source") == "roster") == 23
+    owned = sum(1 for row in heads if row["asset"].lower() in roster_tones)
+    assert sum(1 for row in heads if row.get("tone_source") == "roster") == owned
+    assert owned >= 23
     for row in heads:
         asset_l = row["asset"].lower()
         if asset_l in roster_tones:
