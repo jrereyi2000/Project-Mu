@@ -11,6 +11,16 @@ import pytest
 from engines import progression as P
 from engines.tuning import progression_fit as F
 from engines.tuning import supersim_loop as S
+from pipeline.gpu_queue import process_check as PC
+
+
+@pytest.fixture(autouse=True)
+def no_live_process_probe(monkeypatch):
+    """The fresh apply asks whether Madden or MMC is open before it deletes anything (M-2511); a test never asks
+    the live PC for that answer (audit-11 M-1442 F1, the conftest precedent for the close's own probe). The default
+    here is "both closed", so an iteration behaves as it always has; a test that wants a running game patches this
+    or injects `running=` into `clear_applied_tree`."""
+    monkeypatch.setattr(PC, "process_running_state", lambda names: PC.NOT_RUNNING)
 
 
 # ---------- a tiny synthetic league ----------
@@ -597,7 +607,7 @@ def test_the_cli_passes_direct_exe_through_to_the_loop(tmp_path, monkeypatch):
 
 # ---------- supersim_loop: the freshness gate (M-2433/M-2434/M-2435, D41 amended) ----------
 
-def _gate_run(tmp_path, *, stale=None, entries=None, repeats=1, direct_exe=None):
+def _gate_run(tmp_path, *, stale=None, entries=None, repeats=1, direct_exe=None, close_madden=None):
     """One offline iteration whose MMC receipt is written at the launch step: (result, error, calls, moddata)."""
     targets = {"meta": {"seasons": [2015, 2025]},
                "stats": {"league.points_per_team_game": {"mean": 22.0, "lo": 21.0, "hi": 23.0, "n": 11}}}
@@ -610,7 +620,8 @@ def _gate_run(tmp_path, *, stale=None, entries=None, repeats=1, direct_exe=None)
     try:
         out = S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=run, targets_path=str(tpath),
                     runs_dir=str(tmp_path / "runs"), builds_root=builds, saves_dir="/saves", moddata=moddata,
-                    repeats=repeats, python="py", report=lambda line: None, close_madden=lambda: None,
+                    repeats=repeats, python="py", report=lambda line: None,
+                    close_madden=close_madden or (lambda: None),
                     direct_exe=direct_exe)
     except S.StepFailed as exc:
         error = exc
@@ -778,6 +789,141 @@ def test_clear_applied_tree_leaves_other_packs_and_stray_files_alone(tmp_path):
             S.clear_applied_tree(bad, moddata=str(tmp_path / "ModData"))
         assert "refusing to clear" in str(exc.value)
     assert (other / "mods.json").exists() and stray.exists()
+
+
+# ---------- supersim_loop: the clear's own refusals (M-2511) ----------
+
+def _three_packs(tmp_path):
+    """A tmp ModData holding all three applied trees the box has, a stray file and MMC's `datapath.old`."""
+    for name in ("Mu Tune", "Mu Test", "Mu Base"):
+        folder = tmp_path / "ModData" / name / "Data"
+        folder.mkdir(parents=True)
+        (folder / "mods.json").write_text(json.dumps([{"name": name, "version": "iter0-deadbeef",
+                                                       "file_name": f"Mu_{name.replace(' ', '')}.fbmod"}]))
+    (tmp_path / "ModData" / "stray.txt").write_text("keep me")
+    (tmp_path / "datapath.old").write_text(r"Program Files\EA Games\Madden NFL 27\ModData\Mu Tune")
+    return tmp_path / "ModData", tmp_path / "datapath.old"
+
+
+def _everything_under(path):
+    return sorted(str(p.relative_to(path)) for p in path.rglob("*"))
+
+
+def test_the_clear_refuses_a_pack_that_is_not_the_loops_own(tmp_path):
+    """M-2511 NEW-2: `ModData/Mu Base` is production and `Mu Test` is PC-2's, so neither is the loop's to delete.
+
+    The loop applies exactly one pack (`PACK`) and its clear names it, so any other name — another pack, a case or
+    space variant of the loop's own, an empty or relative path — is refused before anything is resolved or deleted,
+    `datapath.old` included."""
+    moddata, old = _three_packs(tmp_path)
+    before = _everything_under(tmp_path)
+    for bad in ("Mu Base", "Mu Test", "mu tune", "Mu Tune ", " mu tune", "MU TUNE"):
+        with pytest.raises(S.StepFailed) as exc:
+            S.clear_applied_tree(bad, moddata=str(moddata))
+        assert "refusing to clear" in str(exc.value) and "nothing was deleted" in str(exc.value)
+        assert _everything_under(tmp_path) == before            # all three trees, the stray file and datapath.old
+    assert (moddata / "Mu Base" / "Data" / "mods.json").exists() and old.exists()
+    # and the loop's own pack still goes, so this is an allow-list and not a blanket refusal
+    out = S.clear_applied_tree(S.PACK, moddata=str(moddata))
+    assert sorted(os.path.basename(p) for p in out["removed"]) == ["Mu Tune", "datapath.old"]
+    assert (moddata / "Mu Base" / "Data" / "mods.json").exists()
+    assert (moddata / "Mu Test" / "Data" / "mods.json").exists() and not old.exists()
+
+
+def _probe(open_name=None, answer=PC.RUNNING):
+    """A stand-in for the PC's probe: `open_name` answers running; anything else in the same call does not."""
+    seen = []
+
+    def running(names):
+        seen.append(list(names))
+        if open_name is None:
+            return answer
+        return PC.RUNNING if open_name in names else PC.NOT_RUNNING
+    return running, seen
+
+
+@pytest.mark.parametrize("open_name", ["MMCModManager.exe", "Madden27.exe"])
+def test_the_clear_refuses_while_mmc_or_madden_is_open(tmp_path, open_name):
+    """M-2511 HIGH: MMC copies into `ModData/<pack>` at a launch, so an open manager can be mid-copy or write the
+    tree back after the clear; and a running Madden keeps reading the pack it started with. Either one is a
+    refusal, and nothing is deleted."""
+    moddata, old = _three_packs(tmp_path)
+    before = _everything_under(tmp_path)
+    running, seen = _probe(open_name)
+    with pytest.raises(S.StepFailed) as exc:
+        S.clear_applied_tree(S.PACK, moddata=str(moddata), running=running)
+    assert open_name in str(exc.value) and "nothing was deleted" in str(exc.value)
+    assert _everything_under(tmp_path) == before
+    assert seen and set(S.BLOCKING_PROCESSES) <= set(seen[0])    # one probe, both processes named
+
+
+def test_the_clear_refuses_when_the_probe_cannot_tell(tmp_path):
+    """UNKNOWN is a refusal, never a pass (audit-16 N3 / audit-11 M-3) — and so is any answer off the probe's
+    own vocabulary, and a probe that raises."""
+    moddata, old = _three_packs(tmp_path)
+    before = _everything_under(tmp_path)
+    for answer in (PC.UNKNOWN, "busy", "", None):
+        running, _ = _probe(answer=answer)
+        with pytest.raises(S.StepFailed) as exc:
+            S.clear_applied_tree(S.PACK, moddata=str(moddata), running=running)
+        assert "nothing was deleted" in str(exc.value)
+        assert _everything_under(tmp_path) == before
+
+    def cannot_run(names):
+        raise OSError("tasklist timed out")
+
+    with pytest.raises(S.StepFailed) as exc:
+        S.clear_applied_tree(S.PACK, moddata=str(moddata), running=cannot_run)
+    assert "tasklist timed out" in str(exc.value) and "nothing was deleted" in str(exc.value)
+    assert _everything_under(tmp_path) == before
+    # the probe's own "both closed" is the only answer the clear acts on
+    running, _ = _probe(answer=PC.NOT_RUNNING)
+    out = S.clear_applied_tree(S.PACK, moddata=str(moddata), running=running)
+    assert sorted(os.path.basename(p) for p in out["removed"]) == ["Mu Tune", "datapath.old"]
+
+
+def test_the_clear_asks_the_default_probe_and_refuses_on_it(tmp_path, monkeypatch):
+    """The refusal is wired to the live probe, not only to an injected one: with the PC's own three-state probe
+    answering RUNNING (as it does while MMC or the game is up) the default path refuses and deletes nothing."""
+    moddata, old = _three_packs(tmp_path)
+    before = _everything_under(tmp_path)
+    asked = []
+    monkeypatch.setattr(PC, "process_running_state",
+                        lambda names: (asked.append(list(names)), PC.RUNNING)[1])
+    with pytest.raises(S.StepFailed) as exc:
+        S.clear_applied_tree(S.PACK, moddata=str(moddata))
+    assert "nothing was deleted" in str(exc.value)
+    assert _everything_under(tmp_path) == before
+    assert asked and set(asked[0]) == set(S.BLOCKING_PROCESSES)
+
+
+def test_an_open_mmc_or_madden_stops_the_iteration_before_the_clear_and_the_launch(tmp_path, monkeypatch):
+    """M-2511 HIGH, through `iteration()`: an open manager (and separately an open game) stops the iteration with
+    the trees as they were, nothing launched, nothing simmed and nothing logged."""
+    tree, old = _stale_tree(tmp_path)
+    monkeypatch.setattr(PC, "process_running_state", lambda names: PC.RUNNING)
+    out, error, calls, _ = _gate_run(tmp_path)
+    assert error is not None and "refusing to clear" in str(error)
+    assert not [c for c in calls if "launch" in c or "sim-season" in c]
+    assert S.read_log(str(tmp_path / "runs" / "unit")) == []
+    assert tree.exists() and old.exists()
+
+
+def test_the_iteration_closes_madden_before_it_clears_the_tree(tmp_path, monkeypatch):
+    """M-2511: `iteration()` closes Madden first (`:521`) and clears the tree a few steps later. Pinned, because a
+    close after the clear would leave the game holding a tree the delete had already half-emptied."""
+    _stale_tree(tmp_path)
+    order = []
+    real_clear = S.clear_applied_tree
+
+    def recording_clear(*args, **kwargs):
+        order.append("clear")
+        return real_clear(*args, **kwargs)
+
+    monkeypatch.setattr(S, "clear_applied_tree", recording_clear)
+    out, error, calls, _ = _gate_run(tmp_path, close_madden=lambda: order.append("close"))
+    assert error is None
+    assert order[:2] == ["close", "clear"]
 
 
 def test_a_dry_run_clears_nothing(tmp_path):

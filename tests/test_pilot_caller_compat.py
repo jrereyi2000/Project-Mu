@@ -18,7 +18,17 @@ import pytest
 
 from engines.tuning import season_loop as L
 from engines.tuning import supersim_loop as S
+from pipeline.gpu_queue import process_check as PC
 from tools.mod_check import runner
+
+
+@pytest.fixture(autouse=True)
+def no_live_process_probe(monkeypatch):
+    """The tuning loop's fresh apply asks whether Madden or MMC is open before it deletes anything (M-2511), and
+    these iterations go through the loop's own default probe; a test never asks the live PC for that answer
+    (audit-11 M-1442 F1, the conftest precedent for the close's probe). `tests/test_tuning_loop.py` proves the
+    refusal itself, with an injected `running=`."""
+    monkeypatch.setattr(PC, "process_running_state", lambda names: PC.NOT_RUNNING)
 
 
 HANDBACK = {

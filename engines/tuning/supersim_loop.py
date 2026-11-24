@@ -29,8 +29,11 @@ replaces subprocess.run in tests):
   3. per repeat (R6: average 2-3 seasons when one is too noisy):
        **a fresh apply (M-2489 F2):** on the MMC route the loop clears `ModData/<pack>` and the install's
        `datapath.old` first (MMC skips the copy when that file already names the pack, `b20790bd`), so each
-       iteration's launch really copies this build; the entry's `fresh_apply` says what was removed. The direct
-       route applies nothing, so its tree is left alone.
+       iteration's launch really copies this build; the entry's `fresh_apply` says what was removed. The clear
+       deletes the loop's own pack and nothing else — any other name, `Mu Base` (production) and `Mu Test` (PC-2's)
+       above all, is refused — and it refuses while `Madden27.exe` or `MMCModManager.exe` is running, or while the
+       probe cannot tell (UNKNOWN is a refusal), because an open MMC can be mid-copy into that tree (M-2511). The
+       direct route applies nothing, so its tree is left alone.
        python3 -m tools.madden_pilot clone-save --from <base> --to CAREER-TUNE-<run>   (a fresh week-1 copy)
        python3 -m tools.madden_pilot launch --pack "Mu Tune" [--direct-exe <PATH>]
        **the freshness gate (M-2433/M-2434/M-2435, D41):** the applied tree's own `ModData/Mu Tune/Data/mods.json`
@@ -92,6 +95,10 @@ import time
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 RUNS_DIR = os.path.join(ROOT, "data", "tuning", "runs")
 PACK = "Mu Tune"
+# The two processes a fresh apply must not race (M-2511): a running Madden holds the pack it launched with, and an
+# open MMC can be mid-copy into `ModData/<pack>` or write the tree back after the clear. The clear refuses while
+# either is up, and while it cannot tell (UNKNOWN is a refusal, never a pass).
+BLOCKING_PROCESSES = ("Madden27.exe", "MMCModManager.exe")
 BASE_SAVE = "CAREER-MU2026"
 TUNE_PREFIX = "CAREER-TUNE-"
 DEFAULT_TO = "regular-season-end"
@@ -354,7 +361,48 @@ def freshness(entries, mod_name, version):
     return True, applied, ""
 
 
-def clear_applied_tree(pack=PACK, *, moddata=None):
+def _process_state(names):
+    """The PC's own answer for any of `names`: `process_check.RUNNING` / `NOT_RUNNING` / `UNKNOWN`.
+
+    Lazy, like every PC-touching import here: importing the probe does not ask the PC, and only a live clear calls
+    it. A caller that injects `running=` into `clear_applied_tree` never reaches this."""
+    from pipeline.gpu_queue import process_check
+    return process_check.process_running_state(list(names))
+
+
+def _refuse_while_running(tree, running=None):
+    """Raise `StepFailed` unless Madden27.exe and MMCModManager.exe are both closed (M-2511).
+
+    The delete races both. An open MMC is the worse one: it copies into `ModData/<pack>` at a launch and refuses
+    to start a second copy, so a manager left open can be mid-copy when the tree goes, or write the tree back
+    afterwards — either way the launch's apply is not provably this build's. A running Madden keeps the pack it
+    started with, which is the trap the close exists for (`_close_madden`, P4-06).
+
+    `running(names)` is injectable (the tests pass a fake), and its answer must be the probe's own
+    `NOT_RUNNING`: UNKNOWN is a refusal, never a pass (audit-16 N3 / audit-11 M-3), and so is anything off that
+    vocabulary or a probe that raises, because the clear deletes files in the live game install."""
+    from pipeline.gpu_queue import process_check
+    probe = (lambda names: _process_state(names)) if running is None else running
+    names = " or ".join(BLOCKING_PROCESSES)
+    try:
+        state = probe(list(BLOCKING_PROCESSES))
+    except StepFailed:
+        raise
+    except Exception as exc:                     # noqa: BLE001 - any failed probe is "I do not know"
+        raise StepFailed(f"refusing to clear {tree!r}: cannot tell whether {names} is running ({exc}); "
+                         f"nothing was deleted") from exc
+    if str(state) == process_check.NOT_RUNNING:
+        return
+    if str(state) == process_check.RUNNING:
+        raise StepFailed(f"refusing to clear {tree!r}: {names} is running, and a pack cannot be cleared from "
+                         f"under it (MMC mid-copy leaves a half tree, and a running game holds its pack); "
+                         f"nothing was deleted")
+    raise StepFailed(f"refusing to clear {tree!r}: the process probe answered {state!r} for {names}, not its "
+                     f"own {process_check.NOT_RUNNING!r}; an unknown state is a refusal, never a pass; "
+                     f"nothing was deleted")
+
+
+def clear_applied_tree(pack=PACK, *, moddata=None, running=None):
     """Deletes `ModData/<pack>` and the install's `datapath.old`, so the next launch applies the pack afresh.
 
     MMC skips the copy when `datapath.old` already names the pack the launch asks for (`b20790bd`, M-2405;
@@ -363,10 +411,19 @@ def clear_applied_tree(pack=PACK, *, moddata=None):
     without this each launch after the first would play the first iteration's tree; the freshness gate voids
     that (no false score), but the run can never make progress (M-2489 F2).
 
+    `pack` must be the loop's own `PACK` (M-2511 NEW-2): `ModData/Mu Base` is the production tree and
+    `ModData/Mu Test` is PC-2's, so neither is this function's to delete, and a wrong pack name (a case or space
+    variant included) is refused before anything is resolved. `running(names)` is the process probe the refusal
+    in `_refuse_while_running` uses.
+
     `datapath.old` sits beside `ModData`, in the game's own install folder. `moddata` is the ModData root
     (default: the pilot's own `jobs.moddata_dir()`, i.e. the PC's `ModData`); a test points it at a temporary
     tree, so nothing here touches the PC. Returns {"removed": [paths], "absent": [names]} for the log entry; a
     delete that cannot happen is a StepFailed, because the iteration's apply can then not be proven fresh."""
+    if not isinstance(pack, str) or pack != PACK:
+        raise StepFailed(f"refusing to clear {pack!r}: this loop applies one pack, {PACK!r}, and only that pack's "
+                         f"tree is its to delete (ModData/Mu Base is production and ModData/Mu Test is PC-2's); "
+                         f"nothing was deleted")
     root = os.path.normpath(str(moddata)) if moddata is not None else os.path.normpath(str(_moddata_root()))
     root = os.path.abspath(root)
     tree = os.path.abspath(os.path.join(root, str(pack)))
@@ -375,6 +432,8 @@ def clear_applied_tree(pack=PACK, *, moddata=None):
     if os.path.dirname(tree) != root or os.path.basename(tree) != str(pack):
         raise StepFailed(f"refusing to clear {tree!r}: a tuning pack's tree is one folder directly under "
                          f"{root!r}, and {pack!r} is not such a folder; nothing was deleted")
+    # Nothing is deleted while the game or the manager can still be holding or writing this tree (M-2511).
+    _refuse_while_running(tree, running)
     old = os.path.join(os.path.dirname(root), "datapath.old")
     removed, absent = [], []
     for name, path, folder in ((str(pack), tree, True), ("datapath.old", old, False)):
