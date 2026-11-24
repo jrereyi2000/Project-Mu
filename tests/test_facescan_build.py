@@ -23,6 +23,7 @@ images (the warp test's fixtures at a smaller size) so the whole file stays fast
 from __future__ import annotations
 
 import csv
+import inspect
 import json
 import struct
 import subprocess
@@ -1188,6 +1189,8 @@ def test_calibrate_cli_scores_the_library_front_renders(tmp_path):
     summary = build_cli.calibrate_library(photos, library=library, out=tmp_path / "cal.json", embed=embed)
 
     assert summary["rank1"] == 2 and summary["genuine"]["n"] == 2
+    # The real-photo control keeps the 0.35 anchor (D46 gave Tier T its own 0.32; this is not it).
+    assert summary["floor"] == build_cli.COSINE_FLOOR == pytest.approx(0.35)
     assert summary["missing"] == [{"asset": "nobody_1", "error": "not in the library index"}]
     assert json.loads((tmp_path / "cal.json").read_text())["per_head"][0]["rank"] == 1
 
@@ -1213,3 +1216,64 @@ def test_calibrate_cohort_scores_painted_renders_against_their_own_ai_headshots(
                                          out=tmp_path / "cal.json", embed=embed)
     assert summary["mode"] == "cohort" and summary["rank1"] == 3
     assert summary["genuine"]["n"] == 3 and summary["impostor"]["n"] == 6
+    # D46: the AI-target (Tier T) calibration reports Tier T's own floor, not the real-photo 0.35.
+    assert summary["floor"] == build_cli.TIER_T_FLOOR == pytest.approx(0.32)
+    assert json.loads((tmp_path / "cal.json").read_text(encoding="utf-8"))["floor"] == pytest.approx(0.32)
+
+
+# --- D46: Tier T's own 0.32 floor ----------------------------------------------------------------
+
+def test_tier_t_floor_is_its_own_032_and_the_real_photo_anchor_stays_035():
+    """D46: Tier T takes its own 0.32; the shared 0.35 stays as the real-photo control's anchor."""
+    assert build_cli.TIER_T_FLOOR == pytest.approx(0.32)
+    assert build_cli.COSINE_FLOOR == pytest.approx(0.35)
+    # The Tier T in-game check reads TIER_T_FLOOR as its default, not the shared 0.35.
+    assert inspect.signature(build_cli.check_cohort).parameters["threshold"].default == build_cli.TIER_T_FLOOR
+
+
+def test_check_passes_a_cosine_between_032_and_035_at_the_tier_t_floor(tmp_path):
+    """0.330 is under the retired 0.35 and over D46's 0.32, so Tier T passes it; 0.319 fails."""
+    hs101 = _png(tmp_path / "heads" / "101.png", 32, 32)
+    hs102 = _png(tmp_path / "heads" / "102.png", 32, 32)
+    in_game = tmp_path / "in_game"
+    _head_frame(in_game / "101.png")
+    _head_frame(in_game / "102.png")
+    cohort_path = _cohort(tmp_path, [
+        {"player_id": 101, "name": "Above Floor", "headshot": str(hs101), "base_asset": "gen_2_N_N_001"},
+        {"player_id": 102, "name": "Below Floor", "headshot": str(hs102), "base_asset": "gen_2_N_N_001"},
+    ])
+    scores = {"101.png": 0.330, "102.png": 0.319}
+    qa_csv = tmp_path / "qa.csv"
+    summary = build_cli.check_cohort(
+        cohort_path, in_game=in_game, out=qa_csv, manifest_path=tmp_path / "manifest.json",
+        scorer=lambda headshot, screenshot: scores[Path(headshot).name],
+    )
+
+    rows = {row["player_id"]: row for row in csv.DictReader(qa_csv.open(encoding="utf-8"))}
+    assert rows["101"]["status"] == "OK" and rows["101"]["cosine"] == "0.3300"
+    assert rows["102"]["status"] == "FAILED" and rows["102"]["failed"] == "yes"
+    assert "0.32 floor" in rows["102"]["note"]
+    assert summary["passed"] == 1 and summary["failed"] == 1
+
+
+def test_check_cli_defaults_its_threshold_to_the_tier_t_floor(tmp_path, capsys):
+    """The `check` command's own `--threshold` default is TIER_T_FLOOR, so a 0.33 qa.csv row passes."""
+    headshot = _png(tmp_path / "heads" / "101.png", 32, 32)
+    in_game = tmp_path / "in_game"
+    _head_frame(in_game / "101.png")
+    (in_game / "qa.csv").write_text("player_id,cosine\n101,0.33\n", encoding="utf-8")
+    cohort_path = _cohort(tmp_path, [
+        {"player_id": 101, "name": "Cli Floor", "headshot": str(headshot), "base_asset": "gen_2_N_N_001"},
+    ])
+
+    rc = build_cli.main([
+        "check", "--cohort", str(cohort_path), "--in-game", str(in_game),
+        "--out", str(tmp_path / "out.csv"), "--manifest", str(tmp_path / "manifest.json"),
+    ])
+
+    assert rc == 0
+    summary = json.loads(capsys.readouterr().out)
+    rows = list(csv.DictReader((tmp_path / "out.csv").open(encoding="utf-8")))
+    assert rows[0]["status"] == "OK" and rows[0]["cosine"] == "0.3300"
+    assert summary["passed"] == 1 and summary["failed"] == 0
+

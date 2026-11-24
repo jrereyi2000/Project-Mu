@@ -18,15 +18,17 @@ the headshot is aligned to the base head's own front render and back-projected o
 through the head's texture-coordinate pass, so the head needs its front views (`views`, Blender,
 offline). `--painter uv` keeps the older UV-sheet warp (`compose.paint`) for comparison. `library
 --spread` exports only duplicable, roster-owned heads, `--per-tone` per tone digit across the
-alphabet, and `--meshes` adds each head's `mesh.fbx` (PC, harness). `calibrate` scores shipped
-heads' front renders against real photos of their own players (`headshots.facescan.calibrate`). `build` is PC-side: one
+alphabet, and `--meshes` adds each head's `mesh.fbx` (PC, harness). `calibrate` scores a head's front
+render against a face (`headshots.facescan.calibrate`): `--photos` is the real-photo control, and
+`--cohort` is Tier T's own AI-target calibration (D101). `build` is PC-side: one
 `duplicate-face` per player, one `import-texture` over the duplicate's `_color` resource, then
 one `export-mod` for the cohort; `--dry-run` prints those commands and touches no harness. `save`
 writes `PLYR_ASSETNAME` through `pipeline/save_reader/save_writer.mjs` and refuses any save that
 is not `CAREER-TUNE-*` (`docs/reference/TUNING_LEAGUE.md`). `check` crops the head out of each
 in-game screenshot (`headshots.facescan.ingame`) before scoring it — a frame that is not an
 `APPEARANCE -> HEAD` render is owed with the reason, never scored — turns those cosines and a
-`qa.csv` cosine into the QA CSV, and lists the players still owed a screenshot. `preview` is
+`qa.csv` cosine into the QA CSV against Tier T's own floor (`TIER_T_FLOOR` 0.32, D46), and lists the
+players still owed a screenshot. `preview` is
 offline and optional: it renders front/three-quarter/side per player through Blender (per-player
 failure, never a crash, when Blender is missing) and writes the cohort's `review.html`.
 
@@ -56,8 +58,20 @@ from headshots.facescan.cohort import CohortError
 
 ROOT = Path(__file__).resolve().parents[1]
 SAVE_WRITER = ROOT / "pipeline" / "save_reader" / "save_writer.mjs"
-#: Plan §2.7's pass line: every face at or above this ArcFace cosine (the portrait work's order).
+#: The **real-photo control's** anchor (M-2466), not the Tier T pass line any more: 17 shipped scans'
+#: front renders against real ESPN photos of their own players score a genuine mean of 0.49 and rank 1
+#: of 17, but 5 of the 17 sit under 0.35. It stays because it is what proved render + ArcFace sees
+#: identity at all (`calibrate --photos`); D101 retired real photos as the Tier T target and D46 gave
+#: Tier T the floor below.
 COSINE_FLOOR = 0.35
+#: **Tier T's own likeness floor — 0.32** (D46, JR 2026-11-24: "It should take its own 0.32"). Tier T
+#: scores a **generated** player's painted render against the **AI headshot** it was built from (D101),
+#: not against a real man's photo, so the real-photo 0.35 does not carry over. On 28 AI-target pairs
+#: the painted mean is 0.389 and the unpainted donor 0.126, and painting carries most of the identity;
+#: **the Blender→in-game conversion is −11.4%**, so these are Blender numbers and the in-game floor is
+#: still owed one measurement on the build that ships — this constant may be restated then. Used by
+#: `check`/`check_cohort` and by `calibrate --cohort`; `calibrate --photos` keeps `COSINE_FLOOR`.
+TIER_T_FLOOR = 0.32
 DEFAULT_AUTHOR = "Mu"
 DEFAULT_VERSION = "1.0"
 BASE_MANIFEST_NAME = "manifest.json"
@@ -332,7 +346,7 @@ def calibrate_cohort(
     out_path = _resolve(out, work / "calibration.json")
     try:
         result = calibrate_lib.calibrate(rows, embed or match_lib.insightface_embedder(), out_path,
-                                         floor=COSINE_FLOOR)
+                                         floor=TIER_T_FLOOR)
     except calibrate_lib.CalibrationError as exc:
         raise FacescanError(str(exc)) from exc
     summary = {key: value for key, value in result.items() if key != "per_head"}
@@ -374,7 +388,7 @@ def calibrate_library(
     out_path = _resolve(out, data_dir() / "calibration" / "calibration.json")
     try:
         result = calibrate_lib.calibrate(rows, embed or match_lib.insightface_embedder(), out_path,
-                                         floor=COSINE_FLOOR)
+                                         floor=COSINE_FLOOR)  # the real-photo anchor, not Tier T's (D46)
     except calibrate_lib.CalibrationError as exc:
         raise FacescanError(str(exc)) from exc
     summary = {key: value for key, value in result.items() if key != "per_head"}
@@ -1068,13 +1082,15 @@ def check_cohort(
     out: Path | str | None = None,
     library: Path | str | None = None,
     roster_path: Path | str | None = None,
-    threshold: float = COSINE_FLOOR,
+    threshold: float = TIER_T_FLOOR,
     scorer: Callable[[Path, Path], float | None] | None = None,
 ) -> dict:
     """Score the pilot's screenshots into `qa.csv` and list who is still owed one.
 
-    A player is `OK` when an in-game screenshot exists and a `qa.csv` or live-scored ArcFace
-    cosine is at or above `threshold`, `FAILED` when the cosine collapsed (or his build failed),
+    `threshold` is the Tier T likeness floor, `TIER_T_FLOOR` = 0.32 (D46); 0.35 was calibrated on
+    real-photo scans and does not carry over to Tier T's AI targets (D101). A player is `OK` when an
+    in-game screenshot exists and a `qa.csv` or live-scored ArcFace cosine is at or above `threshold`,
+    `FAILED` when the cosine collapsed (or his build failed),
     and `OWED` when the screenshot or the cosine is still missing (including when no face is
     detected). With no `--in-game` directory every player is `OWED` with an empty screenshot
     cell: that CSV *is* the list of screenshots still owed. The `failed` column is `yes` only
@@ -1551,7 +1567,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     views_p.add_argument("--refresh", action="store_true")
     views_p.add_argument("--asset", action="extend", nargs="+", dest="assets")
 
-    calibrate_p = sub.add_parser("calibrate", help="score shipped heads against real photos of their players (offline)")
+    calibrate_p = sub.add_parser("calibrate", help="score renders against a face: --photos (real-photo control, 0.35) "
+                                                   "or --cohort (Tier T AI targets, 0.32, D46); offline")
     calibrate_source = calibrate_p.add_mutually_exclusive_group(required=True)
     calibrate_source.add_argument("--photos", help="JSON {asset: photo path}: shipped scans vs real photos")
     calibrate_source.add_argument("--cohort", help="a painted, previewed cohort: renders vs its AI headshots (D101)")
@@ -1610,7 +1627,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                                         "(default data/facescan/base_heads)")
     check.add_argument("--roster", dest="roster_path",
                        help="roster snapshot JSON for base-head tones (default data/tuning/seasons/p2e/snapshot.json)")
-    check.add_argument("--threshold", type=float, default=COSINE_FLOOR)
+    check.add_argument("--threshold", type=float, default=TIER_T_FLOOR,
+                       help="likeness floor for a pass (default TIER_T_FLOOR 0.32, D46)")
 
     install = sub.add_parser("install", help="copy a built mod into the Mod Manager's pack")
     install.add_argument("--mod", required=True)

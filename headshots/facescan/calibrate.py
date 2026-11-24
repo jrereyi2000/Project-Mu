@@ -1,16 +1,29 @@
-"""Calibration control for the Tier T likeness check: what does a real scan score? (M-2466 item 1)
+"""Calibration control for the Tier T likeness check: what does a scan score? (M-2466 item 1)
 
-`check` passes a face at an ArcFace cosine of 0.35 between a render of the built head and the
-player's photo (`tools/facescan_build.COSINE_FLOOR`). Until this module, nothing said what a head
-that *is* the person scores through the same renderer and embedder, so the 0.35 floor had no anchor
-and the 0.435 "texture vs photo" number (a photo against its own warped pixels) was taken as evidence
-of likeness it could not give.
+This module is the shared scorer behind two calibrations, and they answer **different questions**:
 
-The control: render shipped EA scans (`LastFirst_<pgid>` donor heads, unpainted, own texture) from
-the front, exactly as `preview` renders a painted head, and score each render against **real photos**
-of the players: the head's own player (genuine) and every other player (impostor). Real photos,
-because the league's `static/players` headshots are AI-generated faces and are not likenesses of the
-real players (measured: AI photo vs real photo of the same player, mean cosine 0.04).
+- `facescan_build calibrate --photos` — the **real-photo control**: shipped EA scans' unpainted front
+  renders against real photos of the players who own them. Its anchor is
+  `tools/facescan_build.COSINE_FLOOR` = 0.35, and it stays there: it is what proved render + ArcFace
+  sees identity at all. **D101 (2026-11-24) retired real photos as the Tier T target.**
+- `facescan_build calibrate --cohort` — **Tier T's own AI-target calibration**: a generated player's
+  painted render against the **AI headshot** it was built from. Its floor is
+  `tools/facescan_build.TIER_T_FLOOR` = 0.32 (**D46**, JR 2026-11-24: "It should take its own 0.32"),
+  and the Tier T in-game `check` passes a face at that floor, not 0.35. On 28 AI-target pairs the
+  painted mean is 0.389 and the unpainted donor 0.126; the Blender→in-game conversion is −11.4%, so
+  the in-game floor is still owed one measurement on the build that ships and may be restated then.
+
+Either way a floor needs an anchor. Until this module, nothing said what a head that *is* the person
+scores through the same renderer and embedder, so the 0.35 floor had no anchor and the 0.435 "texture
+vs photo" number (a photo against its own warped pixels) was taken as evidence of likeness it could
+not give.
+
+The real-photo control: render shipped EA scans (`LastFirst_<pgid>` donor heads, unpainted, own
+texture) from the front, exactly as `preview` renders a painted head, and score each render against
+**real photos** of the players: the head's own player (genuine) and every other player (impostor).
+Real photos, because the league's `static/players` headshots are AI-generated faces and are not
+likenesses of the real players (measured: AI photo vs real photo of the same player, mean cosine
+0.04).
 
 `calibrate(rows, embed, out_json)` takes one row per head `{asset, render, photo}` and writes
 `{genuine: {n, mean, median, min, max}, impostor: {n, mean, p95, max}, rank1, per_head: [...],
@@ -21,9 +34,12 @@ half the real scans.
 Measured 2026-11-24 on 17 donors (PC-1, Blender 5.3.0, 2048 front renders, `buffalo_l`, real ESPN
 photos; `data/facescan/calibration/calibration.json`): genuine mean 0.49 (median 0.56, min 0.26,
 max 0.67), every head rank 1 of 17 against its own photo; impostor mean 0.01, p95 0.13, max 0.20.
-The floor 0.35 sits in the gap (no stranger reaches it), so the check can see identity, but it is
-strict: 5 of the 17 real scans score under it. The `buf_12` renders' ~0.16 sat at the impostor p95,
-i.e. almost nothing of the photo had reached the head.
+The real-photo anchor 0.35 sits in that gap (no stranger reaches it), so the metric can see identity,
+but it is strict: 5 of the 17 real scans score under it. The `buf_12` renders' ~0.16 sat at the
+impostor p95, i.e. almost nothing of the photo had reached the head. **AI targets do not share that
+gap** (D101): on the 28 AI-target pairs of `calibrate --cohort` stranger headshots score up to 0.375
+because the AI faces resemble one another, which is why Tier T's floor is its own 0.32 (D46) and why
+the proposed gate also asks for rank 1 among the cohort.
 
 Pure scoring: the renders and the photos are made by the caller (`preview.render_player`,
 `tools/facescan_build calibrate`), and the embedder is injected (`match.insightface_embedder`).
@@ -88,6 +104,12 @@ def calibrate(
     `rows`: `{asset, render, photo}` (paths). A row whose render or photo yields no face is kept in
     `per_head` with `error` and left out of the statistics. Raises `CalibrationError` when fewer than
     two heads remain (no impostor pair exists).
+
+    `floor` is only used to report `floor_in_gap` / `genuine_below_floor` / `impostor_above_floor`;
+    it does not fail or pass anything here. It defaults to the **real-photo** anchor 0.35 because
+    this scorer is shared, and both callers pass their own: `calibrate --photos` passes
+    `COSINE_FLOOR` (0.35) and `calibrate --cohort`, Tier T's, passes `TIER_T_FLOOR` (0.32, D46).
+    The default is deliberately left at 0.35 rather than moved to 0.32: it is not a Tier T floor.
     """
     renders: dict[str, np.ndarray] = {}
     photos: dict[str, np.ndarray] = {}
