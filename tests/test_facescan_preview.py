@@ -593,17 +593,44 @@ def _install_fake_blender(monkeypatch, scene_objects, out_path: Path):
             self.name = name
             self.default_value = None
 
+    class FakeSockets(dict):
+        """Name or index lookup, like bpy's socket collections; a missing name is created."""
+
+        def __getitem__(self, key):
+            if isinstance(key, int):
+                while len(self) <= key:
+                    dict.__setitem__(self, f"#{len(self)}", FakeSocket(f"#{len(self)}"))
+                return list(self.values())[key]
+            if key not in self:
+                dict.__setitem__(self, key, FakeSocket(key))
+            return dict.__getitem__(self, key)
+
+    class FakeRampElement:
+        def __init__(self, position):
+            self.position = position
+            self.color = None
+
+    class FakeRampElements(list):
+        def new(self, position):
+            element = FakeRampElement(position)
+            self.append(element)
+            return element
+
     class FakeNode:
         def __init__(self, bl_type):
             self.type = "BSDF_PRINCIPLED" if "Principled" in bl_type else (
                 "TEX_IMAGE" if "TexImage" in bl_type else bl_type
             )
             self.image = None
-            self.inputs = {"Base Color": FakeSocket("Base Color"),
-                           "Roughness": FakeSocket("Roughness"),
-                           "Metallic": FakeSocket("Metallic"),
-                           "Surface": FakeSocket("Surface")}
-            self.outputs = {"BSDF": FakeSocket("BSDF"), "Color": FakeSocket("Color")}
+            self.operation = None
+            self.inputs = FakeSockets({"Base Color": FakeSocket("Base Color"),
+                                       "Roughness": FakeSocket("Roughness"),
+                                       "Metallic": FakeSocket("Metallic"),
+                                       "Surface": FakeSocket("Surface")})
+            self.outputs = FakeSockets({"BSDF": FakeSocket("BSDF"), "Color": FakeSocket("Color")})
+            if "ValToRGB" in bl_type:
+                self.color_ramp = types.SimpleNamespace(
+                    elements=FakeRampElements([FakeRampElement(0.0), FakeRampElement(1.0)]))
 
     class FakeNodes(list):
         def new(self, bl_type):
@@ -744,7 +771,16 @@ def test_blender_render_handles_frostbite_scale_and_filters_lod0_and_head_meshes
     assert head_mat.name == "mu_facescan_paint"
     assert eye_mat.name == "mu_facescan_cornea"
     eye_bsdf = next(n for n in eye_mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    assert eye_bsdf.inputs["Base Color"].default_value == blender_render.SCLERA  # iris/pupil ramp drawn over it
+    assert eye_bsdf.inputs["Base Color"].default_value == blender_render.SCLERA
+    # The iris is live (M-2564 F5): a colour ramp keyed on the eye's facing feeds the base colour,
+    # with stops sclera -> iris -> pupil at the measured cosines.
+    ramp = next(n for n in eye_mat.node_tree.nodes if n.type == "ShaderNodeValToRGB")
+    assert (ramp.outputs["Color"], eye_bsdf.inputs["Base Color"]) in eye_mat.node_tree.links
+    stops = [(round(e.position, 4), e.color) for e in ramp.color_ramp.elements]
+    assert (blender_render.IRIS_COS, blender_render.IRIS) in stops
+    assert (blender_render.PUPIL_COS, blender_render.PUPIL) in stops
+    facing = next(n for n in eye_mat.node_tree.nodes if n.type == "ShaderNodeVectorMath")
+    assert facing.operation == "DOT_PRODUCT" and facing.inputs[1].default_value == blender_render.EYE_FORWARD
     assert eye_bsdf.inputs["Roughness"].default_value == 0.25
 
     # Camera framed on head_objs (~0.004 height -> distance ~0.0088) and clip_start < 0.001!

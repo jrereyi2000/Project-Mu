@@ -427,7 +427,12 @@ def project_paint(
 
     # 4. Tone match to the base's skin at the blend edge, then de-light.
     painted = colour
-    mode = {True: "ring", False: "off", None: "off"}.get(tone_match, tone_match)
+    # A boolean keeps its pre-M-2466 meaning: True is the UV painter's full Lab match (M-2564 F3).
+    # Only real bools map (1 and 0 are not accepted as modes).
+    if isinstance(tone_match, bool) or tone_match is None:
+        mode = "full" if tone_match is True else "off"
+    else:
+        mode = tone_match
     if mode not in ("ring", "full", "off"):
         raise ProjectError(f"unknown tone_match {tone_match!r}: ring, full or off")
     ring = (uv_weight > 0.02) & (uv_weight < 0.6)

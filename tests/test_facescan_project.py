@@ -220,3 +220,18 @@ def test_the_eye_check_catches_a_changed_eye_texel():
     leaked_outside = base.copy()
     leaked_outside[6, 6] = 9
     project.check_eyes(leaked_outside, base, eyes)       # outside the eyes is the painter's
+
+
+def test_boolean_tone_match_keeps_its_old_meaning(tmp_path):
+    head, base = write_head(tmp_path)
+    photo, lm = write_photo(tmp_path)
+    kw = {"delight_sigma": 0.0}
+    project.project_paint(base, photo, lm, head, tmp_path / "true.png", tone_match=True, **kw)
+    project.project_paint(base, photo, lm, head, tmp_path / "full.png", tone_match="full", **kw)
+    project.project_paint(base, photo, lm, head, tmp_path / "false.png", tone_match=False, **kw)
+    project.project_paint(base, photo, lm, head, tmp_path / "off.png", tone_match="off", **kw)
+    read = lambda name: np.asarray(Image.open(tmp_path / name))
+    assert np.array_equal(read("true.png"), read("full.png"))
+    assert np.array_equal(read("false.png"), read("off.png"))
+    with pytest.raises(project.ProjectError, match="tone_match"):
+        project.project_paint(base, photo, lm, head, tmp_path / "one.png", tone_match=1, **kw)
