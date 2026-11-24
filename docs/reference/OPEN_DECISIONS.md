@@ -943,6 +943,21 @@ mod as the cause), `data/tuning/runs/sb22-narrow/{log.jsonl,state.json}` (`best:
 
 ---
 
+### D101 · What is Tier T for, and against which photos is it scored?
+**DECIDED 2026-11-24 (JR, chat: "1) Tier T is only for generated players. 2) AI target photos should win. Real players already have facescans. 3) Keep Q2(c) as written.")**
+
+**Tier T is for generated players only.** The likeness gate exists to check the cyberfaces the pipeline builds for **generated** players, not to reproduce real men. **Real players already have facescans**, so a cohort of real players — `buf_12`'s twelve Bills — is not a Tier T target, and a render-vs-real-photo cosine (0.148/0.141 on `buf_12`, M-2449) measured the wrong question rather than a poor mod.
+
+**The AI target photos win.** The likeness target is the **AI face** the build is meant to reproduce — the `static/players` headshots (which measure 0.045 against the real men, M-2541). Scoring against real ESPN photos is retired for Tier T.
+
+**So the floor is re-derived, not inherited.** 0.35 was calibrated on **real-photo** scans (17 shipped scans: genuine mean 0.49, rank-1 17/17, but 5 of the 17 fall under 0.35). For AI targets the floor must come from **AI-vs-render** pairs through the same render-and-crop path (`facescan_build calibrate`), and 0.35 does not carry over until that measurement says what a good AI-target score is.
+
+**D33 Q2(c) stands as written: compatibility ranks ahead of likeness.** Shape-aware matching is applied **inside** the tone bucket, not ahead of compatibility, so `match.py`'s likeness-first `_rank_key` (`199055b3`, audit-c1 M-2542 F2) is to be **reverted** — the decision is not amended to fit the code.
+
+**What this leaves standing from the PC-2 work.** The `buf_12` in-game captures are no longer Tier T evidence, but two results survive and are recorded: the **capture route works** (load → ring → roster page → row → card → editor → APPEARANCE, M-2447) and the **Blender → Madden conversion is faithful** (Blender render 0.167 → in-game 0.148, M-2449), so a likeness failure measured on a correct cohort is a construction question, not a conversion one.
+
+---
+
 **Status of the forty-six: all decided (D1–D45 on PC-1, D100 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
