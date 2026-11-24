@@ -509,6 +509,19 @@ class TuningStampTest(TempDirTest):
         self.assertEqual(version.apply(rcp), "1.0")
         self.assertEqual(rcp.version, "1.0")
 
+    def test_a_malformed_tuning_block_is_a_validate_problem(self):
+        """M-2489 F5: `tuning_iter` returns None for a block it cannot read, so the build keeps its own version
+        and the freshness gate voids it. That has to be said at validate time, not fail silently at apply time."""
+        for block in ({"iter": "x"}, {}, {"iter": None}, "nope", [3]):
+            p = rc.validate(rc.from_dict({**good_recipe(), "tuning": block}))
+            self.assertTrue(any("tuning must be" in x for x in p), (block, p))
+        self.assertEqual(rc.validate(rc.from_dict({**good_recipe(), "tuning": {"iter": 3}})), [])
+        self.assertEqual(rc.validate(rc.from_dict(good_recipe())), [])          # no block: not a tuning build
+
+    def test_a_negative_tuning_iteration_is_a_validate_problem(self):
+        p = rc.validate(rc.from_dict({**good_recipe(), "tuning": {"iter": -1}}))
+        self.assertTrue(any("must not be negative" in x for x in p), p)
+
 
 class CliTest(TempDirTest):
     def run_cli(self, *argv):

@@ -15,6 +15,8 @@ import os
 import re
 from dataclasses import dataclass, field
 
+from tools.mod_builder import version
+
 OP_KINDS = ("texture-recolor", "texture-replace", "ebx-set", "legacy-replace")
 ROUTES = ("harness", "gui")
 RECOLOR_MODES = ("tint", "hue-shift", "map")
@@ -131,6 +133,17 @@ def validate(recipe):
             out.append(f"{key} must be a string")
     if recipe.route not in ROUTES:
         out.append(f"route {recipe.route!r} is not one of {', '.join(ROUTES)}")
+    # A `tuning` block that cannot name its iteration would leave the build unstamped and keep its own version
+    # (tools/mod_builder/version.py `tuning_iter` returns None), which the freshness gate then voids. Say so at
+    # validate time instead of failing silently at apply time (M-2489 F5: `{"iter": "x"}` or no `iter`).
+    raw = getattr(recipe, "raw", None) or {}
+    if "tuning" in raw:
+        n = version.tuning_iter(recipe)
+        if n is None:
+            out.append(f"tuning must be {{'iter': <int>}} (got {raw.get('tuning')!r}): a tuning build is stamped "
+                       "from its iteration, and an unstamped one keeps its version, so the freshness gate voids it")
+        elif n < 0:
+            out.append(f"tuning.iter {n} must not be negative")
     if not isinstance(recipe.ops, list) or not recipe.ops:
         out.append("no ops: add at least one operation")
         return out

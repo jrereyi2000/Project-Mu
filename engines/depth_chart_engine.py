@@ -428,7 +428,7 @@ def staff_depth_chart(roster, scheme, injuries, coach=None, *, weights=_DEFAULT,
     # Only once every base slot has had its pick do the repeat slots close a short one. Behind the starters the
     # fresh bodies come first, in the slot's own best-first order, and a repeat fills in only after them: sorting
     # the two together put a neighbouring group's starter in front of a real backup even after the eligibility
-    # penalty (RE1 at LE −1, CB1 at FS −5, MLB at SS −8), so the first backup was another slot's starter in 250
+    # penalty (LE1 at RE −1, CB1 at FS −5, MLB at SS −8), so the first backup was another slot's starter in 250
     # of 288 slots (M-2314 F1; JR's ruling in M-2342: unused players first, DEPTH stays 6).
     for slot in BASE_SLOTS:
         ids = resolved[slot]

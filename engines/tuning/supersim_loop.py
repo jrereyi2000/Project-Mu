@@ -27,6 +27,10 @@ replaces subprocess.run in tests):
      version stamp `iter<N>-<sha8 of the ops>` (tools/mod_builder/version.py)
   2. python3 -m tools.mod_builder build <slug>; python3 -m tools.mod_builder install <slug> --pack "Mu Tune"
   3. per repeat (R6: average 2-3 seasons when one is too noisy):
+       **a fresh apply (M-2489 F2):** on the MMC route the loop clears `ModData/<pack>` and the install's
+       `datapath.old` first (MMC skips the copy when that file already names the pack, `b20790bd`), so each
+       iteration's launch really copies this build; the entry's `fresh_apply` says what was removed. The direct
+       route applies nothing, so its tree is left alone.
        python3 -m tools.madden_pilot clone-save --from <base> --to CAREER-TUNE-<run>   (a fresh week-1 copy)
        python3 -m tools.madden_pilot launch --pack "Mu Tune" [--direct-exe <PATH>]
        **the freshness gate (M-2433/M-2434/M-2435, D41):** the applied tree's own `ModData/Mu Tune/Data/mods.json`
@@ -80,6 +84,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -144,6 +149,12 @@ def search_state(log, fields):
     dirs = {_key(f): 1 for f in fields}
     st = {"values": values, "steps": steps, "dirs": dirs, "best": None, "field": 0, "stall": 0, "field_tries": 0}
     for entry in log:
+        if entry.get("void"):
+            # A void iteration (the freshness gate, M-2433–M-2435) scored nothing: it is not a try at these
+            # values, so it must not count toward the stop rule (M-2489 F1). Counting it ended a search with the
+            # convergence message — "no 2% gain over the last 3 tries" — on a box that never applied the pack.
+            # Each void already stops its own run (`StepFailed`), so no cap is needed here.
+            continue
         s = entry.get("score")
         ch = entry.get("change")
         if ch is None:                      # the baseline
@@ -343,6 +354,45 @@ def freshness(entries, mod_name, version):
     return True, applied, ""
 
 
+def clear_applied_tree(pack=PACK, *, moddata=None):
+    """Deletes `ModData/<pack>` and the install's `datapath.old`, so the next launch applies the pack afresh.
+
+    MMC skips the copy when `datapath.old` already names the pack the launch asks for (`b20790bd`, M-2405;
+    PC2_RUNBOOK §2, measured on PC-2 2026-11-20: the folder and `datapath.old` had to be deleted before an
+    edited pack was copied again). The loop keeps one pack name and one mod file name for every iteration, so
+    without this each launch after the first would play the first iteration's tree; the freshness gate voids
+    that (no false score), but the run can never make progress (M-2489 F2).
+
+    `datapath.old` sits beside `ModData`, in the game's own install folder. `moddata` is the ModData root
+    (default: the pilot's own `jobs.moddata_dir()`, i.e. the PC's `ModData`); a test points it at a temporary
+    tree, so nothing here touches the PC. Returns {"removed": [paths], "absent": [names]} for the log entry; a
+    delete that cannot happen is a StepFailed, because the iteration's apply can then not be proven fresh."""
+    root = os.path.normpath(str(moddata)) if moddata is not None else os.path.normpath(str(_moddata_root()))
+    tree = os.path.join(root, str(pack))
+    old = os.path.join(os.path.dirname(root), "datapath.old")
+    removed, absent = [], []
+    for name, path, folder in ((str(pack), tree, True), ("datapath.old", old, False)):
+        if not os.path.lexists(path):
+            absent.append(name)
+            continue
+        try:
+            if folder:
+                shutil.rmtree(path)
+            else:
+                os.remove(path)
+        except OSError as exc:
+            raise StepFailed(f"cannot clear the applied tree at {path} ({exc}): the launch would reuse the "
+                             f"previous iteration's pack, so nothing is scored") from exc
+        removed.append(path)
+    return {"removed": removed, "absent": absent}
+
+
+def _moddata_root():
+    """The PC's ModData root, through the pilot's own resolver (lazy: only a live iteration needs it)."""
+    from tools.madden_pilot import jobs
+    return jobs.moddata_dir()
+
+
 def read_log(run_dir):
     path = os.path.join(run_dir, "log.jsonl")
     if not os.path.exists(path):
@@ -494,6 +544,12 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
     save = save or (TUNE_PREFIX + run)
     _run_cmd(runner, [python, "-m", "tools.mod_builder", "build", slug], "mod build")
     _run_cmd(runner, [python, "-m", "tools.mod_builder", "install", slug, "--pack", PACK], "mod install")
+    # Force a fresh apply on the route that applies the pack (M-2489 F2): MMC skips the copy when `datapath.old`
+    # already names this pack, so every launch after the first would play the previous iteration's tree. The
+    # direct route applies nothing (`M-2367` F1: it starts the game on a pack somebody else applied), so its tree
+    # is left alone and the entry says which happened. One clear per iteration, not per repeat: repeat 2's launch
+    # asks for the same pack the tree already holds, and the gate checks that tree's own stamp either way.
+    fresh = None if direct_exe else clear_applied_tree(PACK, moddata=moddata)
     scores, worst, applied = [], [], []
     route = "direct-exe" if direct_exe else "mmc"
     for r in range(max(1, repeats)):
@@ -513,6 +569,7 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
                      "values": values, "score": None, "scores": [], "best_before": st["best"], "gain": None,
                      "accepted": False, "worst": [], "recipe": recipe, "save": save, "launch_route": route,
                      "close": closed, "version": version, "applied_ok": False, "applied_version": got,
+                     "fresh_apply": fresh,
                      "void": why, "minutes": round((time.time() - t0) / 60, 1)}
             if direct_exe:
                 entry["direct_exe"] = str(direct_exe)
@@ -547,7 +604,7 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
              "gain": None if best is None else round((best - score) / best, 4) if best else None,
              "accepted": best is None or score < best, "worst": worst, "recipe": recipe, "save": save,
              "launch_route": route, "version": version, "applied_ok": True, "applied_version": applied[-1],
-             "close": closed,
+             "close": closed, "fresh_apply": fresh,
              "minutes": round((time.time() - t0) / 60, 1)}
     if direct_exe:
         entry["direct_exe"] = str(direct_exe)
@@ -658,8 +715,11 @@ def format_entry(e):
         verdict = "kept" if e.get("accepted") else "undone"
     # The route is named only when it is not the loop's old default, so an mmc run's line reads as it always has
     route = "" if e.get("launch_route", "mmc") == "mmc" else f" (launch {e['launch_route']})"
+    # The stamp rides the scored line too (M-2489 F3): log.jsonl already carries it, but a line read out of a
+    # session log has to be tie-able to the build it scored, or a void after it cannot be explained.
+    ver = f"; {e['version']}" if e.get("version") else ""
     return f"iter {e['iter']}: {what}: score {e['score']}{gain} ({verdict}); " \
-           f"worst: {worst}; {e['minutes']} min{route}"
+           f"worst: {worst}{ver}; {e['minutes']} min{route}"
 
 
 def main(argv=None):

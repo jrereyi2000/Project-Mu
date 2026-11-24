@@ -597,7 +597,7 @@ def test_the_cli_passes_direct_exe_through_to_the_loop(tmp_path, monkeypatch):
 
 # ---------- supersim_loop: the freshness gate (M-2433/M-2434/M-2435, D41 amended) ----------
 
-def _gate_run(tmp_path, *, stale=None, entries=None, repeats=1):
+def _gate_run(tmp_path, *, stale=None, entries=None, repeats=1, direct_exe=None):
     """One offline iteration whose MMC receipt is written at the launch step: (result, error, calls, moddata)."""
     targets = {"meta": {"seasons": [2015, 2025]},
                "stats": {"league.points_per_team_game": {"mean": 22.0, "lo": 21.0, "hi": 23.0, "n": 11}}}
@@ -610,7 +610,8 @@ def _gate_run(tmp_path, *, stale=None, entries=None, repeats=1):
     try:
         out = S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=run, targets_path=str(tpath),
                     runs_dir=str(tmp_path / "runs"), builds_root=builds, saves_dir="/saves", moddata=moddata,
-                    repeats=repeats, python="py", report=lambda line: None, close_madden=lambda: None)
+                    repeats=repeats, python="py", report=lambda line: None, close_madden=lambda: None,
+                    direct_exe=direct_exe)
     except S.StepFailed as exc:
         error = exc
     return out, error, calls, moddata
@@ -668,6 +669,107 @@ def test_a_void_baseline_is_run_again_rather_than_read_as_done():
     done = {"change": None, "score": 0.21}
     assert S.next_change([blank], FIELDS) == {"baseline": True}
     assert S.next_change([blank, done], FIELDS) is not None
+
+
+def _void(change, why="the applied tree does not list the mod"):
+    return {"change": change, "score": None, "void": why}
+
+
+def test_a_void_entry_does_not_count_toward_the_stop_rule():
+    """M-2489 F1: the gate writes voids into the log, and `search_state` counted each one as a try without a gain,
+    so a resume after two real tries plus one void hit STOP_TRIES and reported a convergence nobody measured."""
+    log = [_entry(None, 1.0)]
+    for score in (1.2, 1.2):                              # two overshoots: stall 2, no gain
+        log.append(_entry(S.next_change(log, FIELDS), score))
+    wanted = S.next_change(log, FIELDS)
+    assert wanted is not None and S.search_state(log, FIELDS)["stall"] == 2
+    with_void = log + [_void(wanted)]
+    assert S.search_state(with_void, FIELDS)["stall"] == 2          # the void is not a try
+    assert S.next_change(with_void, FIELDS) == wanted               # and the same change comes back
+
+
+def test_three_voids_of_one_change_re_propose_it():
+    """The audit's second case: three voids and no scored try must not end the search."""
+    log = [_entry(None, 0.20)]
+    ch = S.next_change(log, FIELDS)
+    assert S.next_change(log + [_void(ch)] * 3, FIELDS) == ch
+
+
+def test_a_scoreless_entry_without_a_void_still_counts_as_a_try():
+    """Only the gate's `void` entries are skipped: a legacy score-less entry (no `void` key) keeps its old rule."""
+    log = [_entry(None, 0.20)]
+    ch = S.next_change(log, FIELDS)
+    assert S.next_change(log + [_entry(ch, None)] * 3, FIELDS) is None
+
+
+def test_the_scored_line_carries_its_version():
+    """M-2489 F3: a line read out of a session log must name the stamp it scored."""
+    entry = {"iter": 3, "change": {"key": "k", "asset": "football/attribsys/data/supersim_a", "path": "Run.Chance",
+                                   "old": 1.0, "value": 1.4},
+             "score": 0.21, "best_before": 0.2, "accepted": True, "worst": [], "minutes": 12.5,
+             "version": "iter3-1f2e3d4c"}
+    line = S.format_entry(entry)
+    assert "iter3-1f2e3d4c" in line
+    assert "score 0.21" in line and "12.5 min" in line
+    assert "iter3-1f2e3d4c" not in S.format_entry({**entry, "version": None})   # a pre-gate entry still formats
+
+
+# ---------- supersim_loop: the fresh apply (M-2489 F2) ----------
+
+def _stale_tree(tmp_path):
+    """What a previous iteration left on the box: the pack's tree and MMC's `datapath.old` naming it."""
+    tree = tmp_path / "ModData" / "Mu Tune" / "Data"
+    tree.mkdir(parents=True)
+    (tree / "mods.json").write_text(json.dumps([{"name": "Mu Tune unit", "version": "iter0-deadbeef",
+                                                 "file_name": "Mu_MuTuneUnit.fbmod"}]))
+    (tmp_path / "datapath.old").write_text(r"Program Files\EA Games\Madden NFL 27\ModData\Mu Tune")
+    return tree, tmp_path / "datapath.old"
+
+
+def test_clear_applied_tree_removes_the_pack_and_datapath_old(tmp_path):
+    tree, old = _stale_tree(tmp_path)
+    out = S.clear_applied_tree(S.PACK, moddata=str(tmp_path / "ModData"))
+    assert not tree.exists() and not old.exists()
+    assert sorted(os.path.basename(p) for p in out["removed"]) == ["Mu Tune", "datapath.old"]
+    # A second call finds nothing: iteration 0 may run before the first apply, and that is not an error.
+    out = S.clear_applied_tree(S.PACK, moddata=str(tmp_path / "ModData"))
+    assert out["removed"] == [] and sorted(out["absent"]) == ["Mu Tune", "datapath.old"]
+
+
+def test_clear_applied_tree_refuses_a_tree_it_cannot_delete(tmp_path, monkeypatch):
+    _stale_tree(tmp_path)
+
+    def boom(path, *args, **kwargs):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(S.shutil, "rmtree", boom)
+    with pytest.raises(S.StepFailed) as exc:
+        S.clear_applied_tree(S.PACK, moddata=str(tmp_path / "ModData"))
+    assert "cannot clear the applied tree" in str(exc.value)
+
+
+def test_the_mmc_route_clears_the_applied_tree_before_the_launch(tmp_path):
+    """MMC skips the copy when `datapath.old` already names the pack (`b20790bd`), so the loop clears it first;
+    the fixture MMC then writes the new tree at the launch, which the gate reads."""
+    tree, old = _stale_tree(tmp_path)
+    out, error, calls, moddata = _gate_run(tmp_path)
+    assert error is None
+    (entry,) = S.read_log(out["run_dir"])
+    assert sorted(os.path.basename(p) for p in entry["fresh_apply"]["removed"]) == ["Mu Tune", "datapath.old"]
+    assert not old.exists()                                     # MMC's own record is gone before the launch
+    assert Path(tree, "mods.json").exists()                     # and the apply put a fresh tree back
+    assert json.loads(Path(tree, "mods.json").read_text())[0]["version"] == entry["version"]
+
+
+def test_the_direct_route_leaves_the_applied_tree_alone(tmp_path):
+    """`--direct-exe` applies nothing (`M-2367` F1), so clearing the tree would leave the launch nothing to start:
+    the loop records that it did not, and the gate still voids a tree that is not this iteration's."""
+    tree, old = _stale_tree(tmp_path)
+    out, error, calls, moddata = _gate_run(tmp_path, direct_exe="/games/Madden27.exe")
+    assert error is None
+    (entry,) = S.read_log(out["run_dir"])
+    assert entry["fresh_apply"] is None and entry["launch_route"] == "direct-exe"
+    assert tree.exists() and old.exists()                       # nothing cleared on this route
 
 
 # ---------- supersim_loop: the fixed base_ops (P4-04 F1) ----------
