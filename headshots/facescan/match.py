@@ -13,8 +13,10 @@ The order is the plan's, and each step can veto:
    base is rejected for a clean-shaven player; other hair/facial-hair mismatches lower the
    compatibility score, which decides the choice, because the base's own hair is the player's hair.
    The head-name codes are unconfirmed and only narrow the choice (teleport_appearance.py:30-33).
-3. **Likeness of the head as it renders (M-2466, 2026-11-24).** Inside the tone bucket, after the
-   beard veto, the head is chosen by how much its *front render* already looks like the photo:
+3. **Likeness of the head as it renders — the tie-breaker inside a compatibility rank (M-2466,
+   2026-11-24; D33 Q2(c) as JR restated it in D101: "compatibility ranks ahead of likeness").**
+   Among bases that already agree on base compatibility, the head is chosen by how much its *front
+   render* looks like the photo:
    `likeness = RENDER_WEIGHT * render_cosine + SHAPE_WEIGHT * shape_score`. `render_cosine` is the
    ArcFace cosine between the photo and the head's unpainted `front.png` (`project.prepare_head`),
    `shape_score` a Procrustes fit of the photo's 68 landmarks to the render's. The calibration
@@ -27,21 +29,23 @@ The order is the plan's, and each step can veto:
    "we should score it as unknown").** When the render has no detectable face the render term is
    missing, and shape alone is a different scale (0.43-0.9 against a real blend that tops out near
    0.4), so it is **not** blended in: that head's `likeness` is `None` with
-   `likeness_reason: "no_face_detected"`, and it ranks after every measured head. A head with no
+   `likeness_reason: "no_face_detected"`, and it ranks after every measured head **inside its own
+   compatibility rank**. A head with no
    front views is likewise `None` (`no_front_views`). The two cases are told apart on the record,
    because a silent null would be the same failure in a new place. **A run with no embedder at all**
    is a capability gap that hits every head equally: there the shape score is kept as its own
    measure (`likeness_measure: "shape_only"`, `likeness_reason: "no_embedder"`) and the reasons say
-   it is a different measure, never a render likeness. Base compatibility (hair, facial hair)
-   comes next: the duplicable `LastFirst_<pgid>` heads carry no hair codes, so it rarely separates
-   them.
+   it is a different measure, never a render likeness. **Compatibility comes first, though: the
+   likeness only separates bases that agree on it.** The duplicable `LastFirst_<pgid>` heads carry
+   no hair codes, so among those it is what decides; against a base whose hair actually matches the
+   player, the matching base still wins however well the other renders.
 4. **UV-sheet identity last, as a tie-breaker only (D33 Q2, option (c)).** A cosine between an ArcFace-family
    embedding of the headshot and of a *frontal crop* of each candidate's `_color` texture — the crop
    taken from the canonical UV landmarks (`base_heads.canonical_landmarks`) because the raw UV sheet
    is not a photo (plan §2.2). Measured, it carries no identity (M-1648 F2: mean -0.07 against the
-   headshot), so it no longer ranks: it separates only two candidates that already agree on tone and
-   compatibility, and the score itself is still recorded so the term can be measured later. The
-   embedder is always injected (`embed(path) -> np.ndarray`); there is no model download and no
+   headshot), so it no longer ranks: it separates only two candidates that already agree on tone,
+   compatibility and likeness, and the score itself is still recorded so the term can be measured
+   later. The embedder is always injected (`embed(path) -> np.ndarray`); there is no model download and no
    network. With no embedder the render term cannot exist: shape alone ranks as the labelled
    `shape_only` measure when the landmarks are there, and with neither the order is tone,
    compatibility, asset name, and the reasons say so.
@@ -51,8 +55,11 @@ The order is the plan's, and each step can veto:
 roster player owns stays `tone: null`, is never picked for a player who has a tone, and is flagged in
 `qa.csv` when it is picked for a player who has none. A texture's brightness is not a tone.
 
-The tie-break after tone and compatibility is the identity cosine (inside one bucket only), then the
-asset name ascending, so a re-run picks the same head. Every rejected candidate is named in `reasons`,
+The order inside a tone bucket is **base compatibility, then likeness, then the identity cosine**
+(inside one bucket only), then the asset name ascending, so a re-run picks the same head. That is
+D33 Q2(c) as written and as JR restated it in D101 ("compatibility ranks ahead of likeness"); the
+likeness-first order of `199055b3` was reverted as `audit-c1` M-2542 F2, so it is not a regression
+to be re-applied. Every rejected candidate is named in `reasons`,
 with the reason, so a bad match is visible in the CSV (plan §2.3).
 """
 from __future__ import annotations
@@ -220,11 +227,13 @@ def _hair_outcome(kind: str | None, base_hair: Any) -> tuple[float, str | None]:
     return 0.3, f"base hair '{''.join(sorted(letters))}' is not '{kind}'"
 
 
-# --- ranking (D33 Q2, option (c)) -------------------------------------------------------------------
-# Tone (the hard bucket above) and base compatibility decide; the identity score is only a
-# tie-breaker inside the bucket and is recorded for measurement. Base compatibility keeps the 2:1
-# hair:facial-hair ratio the recorded composite uses (0.10 : 0.05): the hair is what is inherited
-# and seen from the front, the beard only narrows the pool.
+# --- ranking (D33 Q2, option (c); D101) -------------------------------------------------------------
+# Tone (the hard bucket above) and base compatibility decide; the likeness of the donor's front
+# render breaks a tie inside a compatibility rank, and the identity score breaks what is left. Both
+# are still measured and recorded, because D33 asks for them to be measurable later even where they
+# do not order the choice. Base compatibility keeps the 2:1 hair:facial-hair ratio the recorded
+# composite uses (0.10 : 0.05): the hair is what is inherited and seen from the front, the beard only
+# narrows the pool.
 HAIR_COMPAT_WEIGHT = 2.0
 FACIAL_COMPAT_WEIGHT = 1.0
 
@@ -238,20 +247,29 @@ def _compat_score(candidate: Mapping[str, Any]) -> float:
 
 
 def _rank_key(candidate: Mapping[str, Any]) -> tuple:
-    """The order `choose_base` sorts by: tone, likeness, compatibility, UV identity, the name.
+    """The order `choose_base` sorts by: tone, compatibility, likeness, UV identity, the name.
 
-    The first four entries are the rank (a tie on them is reported). A head that was **not
-    measured** — no front views, or a front render with no detectable face (M-2542 F1) — has
-    `likeness is None` and sorts after every measured head (`(1, 0)` against
-    `(0, -likeness)`); the identity entry is 0 when no embedder ran, so an unmeasured candidate
-    sorts on its name alone and never on a guess.
+    **Compatibility ranks ahead of likeness.** D33 Q2(c), option (c), is JR's decision and D101
+    restates it in his words — *"D33 Q2(c) stands as written: compatibility ranks ahead of
+    likeness"* — so the base's own hair and facial hair come before how well the donor's front
+    render matches the photo, and shape-aware likeness is a tie-breaker applied **inside** a
+    compatibility rank. Do not reorder these: the likeness-first key of `199055b3` was reverted as
+    `audit-c1` M-2542 F2, and a later reader "fixing" this back is repeating the same misreading.
+
+    The first four entries are the rank (a tie on them is reported). Likeness is still computed and
+    recorded on every candidate — D33 asks for it to be measured later — it just does not outrank
+    compatibility. A head that was **not** measured — no front views, or a front render with no
+    detectable face (M-2542 F1) — has `likeness is None` and sorts after every measured head
+    **within its own compatibility rank** (`(1, 0)` against `(0, -likeness)`), so a head that could
+    not be measured never wins on shape alone, and never jumps a better-compatible head either. The
+    identity entry is 0 when no embedder ran, so a candidate with no measurement sorts on its name.
     """
     identity = candidate.get("identity")
     likeness = candidate.get("likeness")
     return (
         -float(candidate.get("tone_score") or 0.0),
-        (0, -float(likeness)) if likeness is not None else (1, 0.0),
         -float(candidate.get("compat") or 0.0),
+        (0, -float(likeness)) if likeness is not None else (1, 0.0),
         -float(identity if identity is not None else 0.0),
         str(candidate.get("asset") or "").lower(),
         str(candidate.get("asset") or ""),
@@ -595,17 +613,19 @@ def choose_base(
 
     `player` may carry `tone` (a headshot bracket such as `"light"` or a head digit), `head_tone`, or
     `skin_tone`/`skinTone` 1-8, plus `hair` and `facial_hair`. The choice is ranked on tone, then
-    likeness, then base compatibility, then (only as a tie-breaker) the identity cosine, then the
-    asset name (D33 Q2c); `score` is the composite that carries the identity term and is recorded,
+    base compatibility, then likeness (the tie-breaker **inside** the compatibility rank), then the
+    identity cosine (a tie-breaker), then the asset name — D33 Q2(c), restated by D101: compatibility
+    ranks ahead of likeness. `score` is the composite that carries the identity term and is recorded,
     not ranked. `embed(path) -> np.ndarray` is an injected ArcFace-family embedder; without one the
     identity entry is 0 for every candidate and the reasons say so. A row with `tone: null` (a head
     no roster player owns) is never picked for a player who has a tone, and the tone is never
     inferred (D33 Q1, option (a)). **`likeness` is `None` when the head was not measured**, with
     `likeness_reason` naming why (`no_face_detected` for a render with no detectable face,
     `no_front_views`, or `no_embedder` for a run with no embedder and no shape); such a head ranks
-    after every measured one (M-2542 F1). `likeness_measure` says what a measured number is made of
-    (`render+shape`, `render_only`, `shape_only`). Raises `FacescanMatchError` for a missing
-    headshot, an empty library, or no candidate inside the player's tone bucket.
+    after every measured head **inside its compatibility rank** (M-2542 F1). `likeness_measure` says
+    what a measured number is made of (`render+shape`, `render_only`, `shape_only`). Raises
+    `FacescanMatchError` for a missing headshot, an empty library, or no candidate inside the
+    player's tone bucket.
     """
     if not isinstance(player, dict):
         raise TypeError(f"player must be a dict, got {type(player).__name__}")
@@ -688,7 +708,7 @@ def choose_base(
             raise FacescanMatchError(f"embedder returned an empty vector for {headshot_path}")
     photo_points = _landmark_points(headshot_path.with_name(headshot_path.stem + HEADSHOT_LANDMARKS_SUFFIX))
 
-    # 2b. Hair compatibility, 3. identity (a tie-breaker only since D33 Q2c).
+    # 2b. Hair compatibility, then likeness, then identity (tie-breakers since D33 Q2c).
     with tempfile.TemporaryDirectory(prefix="facescan-match-") as tmp:
         tmp_dir = Path(tmp)
         for candidate in kept:
@@ -730,9 +750,10 @@ def choose_base(
             candidate["identity_cosine"] = similarity
             candidate["crop"] = how
 
-    # 3. Score (recorded) and rank (tone, compatibility, identity, name) — D33 Q2, option (c). The
-    # composite still carries the identity term for measurement, but it no longer orders anything:
-    # ArcFace on a UV texture is noise (M-1648 F2), so it must not outvote the base's own hair.
+    # 3. Score (recorded) and rank (tone, compatibility, likeness, identity, name) — D33 Q2(c),
+    # restated by D101: compatibility ranks ahead of likeness. The composite still carries the
+    # identity term for measurement, but it no longer orders anything: ArcFace on a UV texture is
+    # noise (M-1648 F2), so it must not outvote the base's own hair.
     for candidate in kept:
         identity = candidate.get("identity")
         candidate["compat"] = round(_compat_score(candidate), 6)
@@ -783,7 +804,8 @@ def choose_base(
         reasons.append(
             f"likeness: unknown for {choice['asset']} "
             f"({choice.get('likeness_reason') or 'no_measurement'}): an unmeasured head ranks after "
-            f"every measured one ({len(measured)} of {len(kept)} candidates measured)"
+            f"every measured one inside its compatibility rank "
+            f"({len(measured)} of {len(kept)} candidates measured)"
         )
     if unjudged:
         named = ", ".join(
@@ -795,7 +817,8 @@ def choose_base(
         )
     reasons.append(
         f"rank: {tone_label}, base compatibility {choice['compat']:.2f} "
-        f"(hair {choice['hair_score']:.2f}, facial {choice['facial_score']:.2f})"
+        f"(hair {choice['hair_score']:.2f}, facial {choice['facial_score']:.2f}), then likeness "
+        "(compatibility ahead of likeness: D33 Q2(c), D101)"
     )
     if choice.get("identity_cosine") is not None:
         crop_kind = choice.get("crop", "frontal")
@@ -805,7 +828,12 @@ def choose_base(
             "(tie-break only, not ranked)"
         )
     else:
-        reasons.append("identity: no embedder, choice is tone + compatibility only")
+        reasons.append(
+            "identity: no embedder, choice is tone + compatibility only"
+            if choice.get("likeness") is None
+            else "identity: no embedder, not measured; the order is tone and compatibility, then "
+                 "the labelled shape-only measure"
+        )
     # Every candidate's caveat is named, chosen or not, so a bad pool is visible in the CSV.
     for candidate in sorted(kept, key=lambda c: c["asset"].lower()):
         for key, label in (("hair_note", "hair"), ("facial_note", "facial"), ("identity_note", "identity")):
@@ -813,7 +841,7 @@ def choose_base(
                 reasons.append(f"{label}: {candidate['asset']}: {candidate[key]}")
     if len(top) > 1:
         reasons.append(
-            f"tie-break: {len(top)} candidates at the same tone, likeness and compatibility, "
+            f"tie-break: {len(top)} candidates at the same tone, compatibility and likeness, "
             f"identity then asset name ascending -> {choice['asset']}"
         )
 

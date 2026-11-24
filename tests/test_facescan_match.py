@@ -744,3 +744,114 @@ def test_shape_distance_ignores_translation_scale_and_rotation():
     moved = points @ rotation.T * 2.5 + 17
     assert match.shape_distance(points, moved) < 1e-9
     assert match.shape_distance(points, np.asarray(_face_points(stretch=2.0))) > 0.02
+
+
+# --- F2 (M-2542) / D33 Q2(c) / D101: compatibility ranks ahead of likeness ---------------------------
+#
+# JR restated the decision in D101 in his own words — "D33 Q2(c) stands as written: compatibility
+# ranks ahead of likeness" — and the withdrawn `0046e637` amendment is not to be re-applied. The
+# likeness-first `_rank_key` of `199055b3` is the defect these tests pin. Likeness is still computed
+# and recorded (D33's measurement intent); it only decides between heads whose compatibility agrees.
+
+
+def test_rank_key_orders_tone_compatibility_likeness_identity_then_name():
+    """The key itself: a better-compatible head sorts ahead of one that only renders better."""
+    compatible = {
+        "asset": "zulu_compat_9", "tone_score": 1.0, "compat": 1.0,
+        "likeness": 0.05, "identity": 0.0,
+    }
+    lookalike = {
+        "asset": "alpha_lookalike_1", "tone_score": 1.0, "compat": 0.53,
+        "likeness": 0.95, "identity": 0.9,
+    }
+
+    assert match._rank_key(compatible) < match._rank_key(lookalike)
+
+
+def test_base_compatibility_outranks_a_better_front_render_likeness(tmp_path):
+    """M-2542 F2: the pair that ordered by likeness now orders by compatibility, name and identity
+    both preferring the head that must lose."""
+    headshot = _png(tmp_path / "photo.png", rgb=(200, 40, 40))
+    _png(tmp_path / "alpha_lookalike_1" / "color.png", rgb=(200, 40, 40))   # identity also favours it
+    _png(tmp_path / "zulu_compat_9" / "color.png", rgb=(40, 200, 40))
+    index = _index(tmp_path, [
+        _row("alpha_lookalike_1", 2, hair="H", facial_hair="N"),   # long hair: not the player's short
+        _row("zulu_compat_9", 2, hair="B", facial_hair="N"),       # short hair: compatible
+    ])
+    _front_views(tmp_path, "alpha_lookalike_1", (200, 40, 40), _face_points())  # renders like the photo
+    _front_views(tmp_path, "zulu_compat_9", (40, 40, 200), _face_points())      # and this does not
+
+    choice = match.choose_base(
+        {"tone": 2, "hair": "short", "facial_hair": "clean-shaven"}, headshot, index, embed=_colour_embed
+    )
+
+    assert choice["asset"] == "zulu_compat_9"   # likeness-first picked alpha_lookalike_1 (name and identity too)
+    text = "\n".join(choice["reasons"])
+    assert "base compatibility 1.00" in text
+    assert "compatibility ahead of likeness" in text
+
+
+def test_likeness_is_still_measured_when_compatibility_decides(tmp_path):
+    """D33 asks for the term to be measurable later, so a head that loses on compatibility still has a
+    recorded likeness — it just does not order the choice."""
+    headshot = _png(tmp_path / "photo.png", rgb=(200, 40, 40))
+    _png(tmp_path / "alpha_lookalike_1" / "color.png", rgb=(200, 40, 40))
+    _front_views(tmp_path, "alpha_lookalike_1", (200, 40, 40), _face_points())
+
+    record = match.render_likeness(
+        tmp_path / "alpha_lookalike_1",
+        np.asarray(_colour_embed(headshot)),
+        np.asarray(_face_points()),
+        _colour_embed,
+    )
+
+    assert record["likeness"] is not None and record["likeness"] > 0.99
+    assert record["likeness_measure"] == "render+shape"
+    assert record["render_cosine"] > 0.99
+
+
+def test_likeness_breaks_a_compatibility_tie(tmp_path):
+    """Inside one compatibility rank the likeness still decides, which is the tie-breaker D33 kept."""
+    headshot = _png(tmp_path / "photo.png", rgb=(200, 40, 40))
+    for asset in ("alpha_1", "bravo_2"):
+        _png(tmp_path / asset / "color.png", rgb=(40, 40, 200))  # identity prefers neither
+    index = _index(tmp_path, [
+        _row("alpha_1", 2, hair="B", facial_hair="N"),
+        _row("bravo_2", 2, hair="B", facial_hair="N"),
+    ])
+    _front_views(tmp_path, "alpha_1", (40, 40, 200), _face_points())   # unlike the photo
+    _front_views(tmp_path, "bravo_2", (200, 40, 40), _face_points())   # like the photo
+
+    choice = match.choose_base(
+        {"tone": 2, "hair": "short", "facial_hair": "clean-shaven"}, headshot, index, embed=_colour_embed
+    )
+
+    assert choice["asset"] == "bravo_2"          # the name alone would have picked alpha_1
+    assert choice["likeness"] > 0.99
+
+
+def test_an_unmeasured_head_sorts_after_a_measured_one_at_equal_compatibility(tmp_path):
+    """M-2542 F1 inside the compatibility rank: a perfect shape is still not a likeness, so the head
+    that could not be measured never wins on shape alone, even against a poor measured likeness."""
+    headshot = _png(tmp_path / "photo.png", rgb=(200, 40, 40))
+    (tmp_path / "photo.landmarks.json").write_text(json.dumps({"points": _face_points()}))
+    for asset in ("alpha_faceless_1", "bravo_measured_2"):
+        _png(tmp_path / asset / "color.png", rgb=(200, 40, 40))
+    index = _index(tmp_path, [
+        _row("alpha_faceless_1", 2, hair="B", facial_hair="N"),
+        _row("bravo_measured_2", 2, hair="B", facial_hair="N"),
+    ])
+    _front_views(tmp_path, "alpha_faceless_1", (10, 10, 10), _face_points())  # shape score 1.0, unmeasurable
+    _front_views(tmp_path, "bravo_measured_2", (10, 10, 10), _face_points())
+    embed = _likeness_embed(
+        headshot, {"bravo_measured_2": [0.2, float(np.sqrt(1.0 - 0.04))]}, {"alpha_faceless_1"}
+    )
+
+    choice = match.choose_base(
+        {"tone": 2, "hair": "short", "facial_hair": "clean-shaven"}, headshot, index, embed=embed
+    )
+
+    assert choice["asset"] == "bravo_measured_2"   # equal compatibility; the name would pick alpha
+    text = "\n".join(choice["reasons"])
+    assert "no_face_detected" in text and "alpha_faceless_1" in text
+
