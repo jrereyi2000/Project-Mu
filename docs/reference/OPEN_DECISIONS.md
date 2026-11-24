@@ -964,7 +964,22 @@ mod as the cause), `data/tuning/runs/sb22-narrow/{log.jsonl,state.json}` (`best:
 
 ---
 
-**Status of the forty-six: all decided (D1–D45 on PC-1, D100 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
+### D46 · Tier T's likeness floor — keep 0.35, or give Tier T its own 0.32?
+**DECIDED 2026-11-24 (JR: "It should take its own 0.32").** **Tier T gets its own floor constant, 0.32**, instead of inheriting
+the 0.35 calibrated on a different question. The old 0.35 came from **real photo** scans (17 shipped scans: genuine mean 0.4918,
+rank-1 17/17, but 5 of the 17 sat under 0.35); per **D101** Tier T now scores **generated** players against **AI target photos**, so
+the anchor has to be re-derived and 0.32 is JR's call for it.
+**What the measurement says, and the caveat attached.** On **28 AI-target pairs**: unpainted mean **0.1256** (rank-1 7/28), painted
+**0.2172** — so the painting carries most of the likeness, and the floor sits above what an unpainted donor reaches. **The
+conversion to in-game is −11.4%**, so these are Blender numbers: **the in-game floor is still owed one measurement on the build that
+ships**, and the constant may need re-stating then. The real-photo anchor stays untouched beside it (`calibration.json`,
+`photos.json`), because that is what proved the metric at all.
+**Evidence.** `M-2575` (the AI-target calibration and the conversion), `M-2541`/`M-2551` (the painter and eyes that moved the
+numbers), D101, `headshots/facescan/calibrate.py`, `tools/facescan_build.COSINE_FLOOR`.
+
+---
+
+**Status of the forty-seven: all decided (D1–D46 on PC-1, D100 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
 questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
