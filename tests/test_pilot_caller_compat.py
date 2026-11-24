@@ -152,11 +152,28 @@ def _snapshot():
     return {"season": {"calendar_year": 2026, "franchise_year": 0}, "games": games, "players": []}
 
 
+def _applied_receipt(moddata, builds_root, run="unit"):
+    """Plays MMC: the applied tree's `Data/mods.json` lists the built tuning mod at its own stamp.
+
+    The tuning loop voids an iteration whose applied receipt does not show the values it built (M-2433–M-2435),
+    so a fake runner that never applies a pack must write this at the `launch` step."""
+    from tools.mod_builder import mod_file_name
+    recipe = json.loads((builds_root / S.slug_for(run) / "recipe.json").read_text())
+    folder = moddata / S.PACK / "Data"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "mods.json").write_text(json.dumps([{"name": recipe["title"], "version": recipe["version"],
+                                                  "category": "Gameplay", "link": "",
+                                                  "file_name": mod_file_name(recipe["slug"])}]))
+
+
 def test_supersim_season_passes_auto_and_an_iteration_run_dir(tmp_path):
     calls = []
+    builds, moddata = tmp_path / "builds", tmp_path / "ModData"
 
     def runner(cmd, **kw):
         calls.append([str(c) for c in cmd])
+        if cmd[2:4] == ["tools.madden_pilot", "launch"]:
+            _applied_receipt(moddata, builds)
         if cmd[0] == "node":
             out = cmd[cmd.index("--out") + 1]
             with open(out, "w") as fh:
@@ -167,7 +184,7 @@ def test_supersim_season_passes_auto_and_an_iteration_run_dir(tmp_path):
     tpath.write_text(json.dumps(TARGETS))
     out = S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=runner,
                 targets_path=str(tpath), runs_dir=str(tmp_path / "runs"),
-                builds_root=str(tmp_path / "builds"), saves_dir="/saves", python="py",
+                builds_root=str(builds), saves_dir="/saves", moddata=str(moddata), python="py",
                 report=lambda entry: None, close_madden=lambda: None)
     (sim,) = [c for c in calls if "sim-season" in c]
     assert "--auto" in sim
@@ -179,9 +196,12 @@ def test_supersim_repeats_get_their_own_pilot_run_dir(tmp_path):
     """Two repeats in one iteration must not share `iter_000/pilot`: `--auto` on a used run dir
     restarts at `steps/0001` and overwrites the first repeat's frames and result (LOW-10)."""
     calls = []
+    builds, moddata = tmp_path / "builds", tmp_path / "ModData"
 
     def runner(cmd, **kw):
         calls.append([str(c) for c in cmd])
+        if cmd[2:4] == ["tools.madden_pilot", "launch"]:
+            _applied_receipt(moddata, builds)
         if cmd[0] == "node":
             with open(cmd[cmd.index("--out") + 1], "w") as fh:
                 json.dump(_snapshot(), fh)
@@ -191,7 +211,7 @@ def test_supersim_repeats_get_their_own_pilot_run_dir(tmp_path):
     tpath.write_text(json.dumps(TARGETS))
     out = S.run("unit", FIELDS, max_iters=1, repeats=2, check_ebx=lambda: True, runner=runner,
                 targets_path=str(tpath), runs_dir=str(tmp_path / "runs"),
-                builds_root=str(tmp_path / "builds"), saves_dir="/saves", python="py",
+                builds_root=str(builds), saves_dir="/saves", moddata=str(moddata), python="py",
                 report=lambda entry: None, close_madden=lambda: None)
     dirs = [c[c.index("--run-dir") + 1] for c in calls if "sim-season" in c]
     assert len(dirs) == 2
@@ -201,7 +221,11 @@ def test_supersim_repeats_get_their_own_pilot_run_dir(tmp_path):
 
 
 def test_supersim_names_a_handback_instead_of_a_bare_exit_2(tmp_path):
+    builds, moddata = tmp_path / "builds", tmp_path / "ModData"
+
     def runner(cmd, **kw):
+        if cmd[2:4] == ["tools.madden_pilot", "launch"]:
+            _applied_receipt(moddata, builds)
         if "sim-season" in cmd:
             run_dir = cmd[cmd.index("--run-dir") + 1]
             import os
@@ -216,7 +240,7 @@ def test_supersim_names_a_handback_instead_of_a_bare_exit_2(tmp_path):
     with pytest.raises(S.StepFailed) as info:
         S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=runner,
               targets_path=str(tpath), runs_dir=str(tmp_path / "runs"),
-              builds_root=str(tmp_path / "builds"), saves_dir="/saves", python="py",
+              builds_root=str(builds), saves_dir="/saves", moddata=str(moddata), python="py",
               report=lambda entry: None, close_madden=lambda: None)
     message = str(info.value)
     assert "sim season failed (exit 2)" in message
