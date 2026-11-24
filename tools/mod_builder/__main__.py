@@ -9,7 +9,9 @@
 `build --dry-run` prints the harness commands without running them. `build --route gui` clicks nothing: it
 prints the MMC Editor steps (and does the local recolour for any texture already exported into work/).
 Harness builds need tools/mod_builder/harness.py (tools/mmc_harness); every call is logged to build.log and
-the result is read back into check.json.
+the result is read back into check.json. A tuning recipe (`"tuning": {"iter": N}`, written by
+engines/tuning/supersim_loop.py) builds under the version stamp `iter<N>-<sha8 of its ops>`, recomputed here at
+load time (tools/mod_builder/version.py), so the exported .fbmod says which values it holds.
 """
 import argparse
 import datetime as dt
@@ -20,6 +22,7 @@ import sys
 
 from tools.mod_builder import build_dir, mod_file_name
 from tools.mod_builder import recipe as recipe_mod
+from tools.mod_builder import version as version_mod
 
 HARNESS_OPS = ("texture-recolor", "texture-replace", "ebx-set", "legacy-replace")   # op kinds with a harness command (§2.4)
 
@@ -218,6 +221,10 @@ def _load(slug):
     problems = recipe_mod.validate(rcp)
     if problems:
         raise SystemExit("recipe problems:\n" + "\n".join(f"  - {x}" for x in problems))
+    # A tuning build (recipe `tuning: {iter: N}`) carries the stamped `iter<N>-<sha8 of its values>` version, not
+    # whatever the JSON says: build, check and install all see the same version, so the .fbmod's own version is the
+    # proof the tuning loop looks for in the applied tree's Data/mods.json (M-2433–M-2435, tools/mod_builder/version.py).
+    version_mod.apply(rcp)
     return rcp, p
 
 

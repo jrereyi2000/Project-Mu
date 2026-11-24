@@ -369,16 +369,15 @@ def test_the_close_result_is_written_to_the_iteration_log(tmp_path):
     tpath = tmp_path / "targets.json"
     tpath.write_text(json.dumps(targets))
     closed = {"closed": "forced", "waited_s": 91.0, "graceful_error": "terminated forcefully"}
+    builds, moddata = str(tmp_path / "builds"), str(tmp_path / "ModData")
+    calls = []
 
     def runner(cmd, **kw):
-        if cmd[0] == "node":
-            with open(cmd[cmd.index("--out") + 1], "w") as f:
-                json.dump(_sim_snapshot(), f)
-        return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+        return receipt_runner(calls, moddata, builds)(cmd, **kw)
 
     out = S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=runner,
                 targets_path=str(tpath), runs_dir=str(tmp_path / "runs"),
-                builds_root=str(tmp_path / "builds"), saves_dir="/saves", python="py",
+                builds_root=builds, saves_dir="/saves", python="py", moddata=moddata,
                 report=lambda line: None, close_madden=lambda: dict(closed))
     log = S.read_log(out["run_dir"])
     assert log[0]["close"] == closed
@@ -424,6 +423,44 @@ def _sim_snapshot():
     return {"season": {"calendar_year": 2026, "franchise_year": 0}, "games": games, "players": []}
 
 
+# ---------- the applied receipt (M-2433/M-2434/M-2435): a real temporary ModData tree ----------
+
+def write_receipt(moddata, builds_root, run="unit", version=None, entries=None, pack=S.PACK):
+    """Plays MMC: writes the applied tree's `ModData/<pack>/Data/mods.json` for the built tuning mod.
+
+    `version` defaults to the recipe's own stamp; pass an older one to simulate the skip-copy trap (b20790bd), and
+    `entries` to write a receipt that does not name the mod at all. `entries="absent"` writes no receipt at all.
+    Returns the path written, or None."""
+    from tools.mod_builder import mod_file_name
+    if entries == "absent":
+        return None
+    build = Path(builds_root) / S.slug_for(run)
+    recipe = json.loads((build / "recipe.json").read_text())
+    if entries is None:
+        entries = [{"name": recipe["title"], "version": version or recipe["version"], "category": "Gameplay",
+                    "link": "", "file_name": mod_file_name(recipe["slug"])}]
+    folder = Path(moddata) / pack / "Data"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "mods.json"
+    path.write_text(json.dumps(entries))
+    return path
+
+
+def receipt_runner(calls, moddata, builds_root, *, run="unit", version=None, entries=None, sim_returncode=0):
+    """A fake CLI runner that also does what MMC does: the applied receipt appears at the `launch` step."""
+    def runner(cmd, **kw):
+        calls.append(list(map(str, cmd)))
+        if cmd[2:4] == ["tools.madden_pilot", "launch"]:
+            write_receipt(moddata, builds_root, run=run, version=version, entries=entries)
+        if cmd[2:4] == ["tools.madden_pilot", "sim-season"]:
+            return types.SimpleNamespace(returncode=sim_returncode, stdout="", stderr="refused")
+        if cmd[0] == "node":
+            with open(cmd[cmd.index("--out") + 1], "w") as f:
+                json.dump(_sim_snapshot(), f)
+        return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+    return runner
+
+
 def test_one_mocked_iteration_end_to_end(tmp_path):
     targets = {"meta": {"seasons": [2015, 2025]},
                "stats": {"league.points_per_team_game": {"mean": 22.0, "lo": 21.0, "hi": 23.0, "n": 11},
@@ -431,18 +468,12 @@ def test_one_mocked_iteration_end_to_end(tmp_path):
     tpath = tmp_path / "targets.json"
     tpath.write_text(json.dumps(targets))
     calls = []
-
-    def runner(cmd, **kw):
-        calls.append(list(map(str, cmd)))
-        if cmd[0] == "node":
-            out = cmd[cmd.index("--out") + 1]
-            with open(out, "w") as f:
-                json.dump(_sim_snapshot(), f)
-        return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+    builds, moddata = str(tmp_path / "builds"), str(tmp_path / "ModData")
 
     reports = []
-    out = S.run("unit", FIELDS, max_iters=2, check_ebx=lambda: True, runner=runner, targets_path=str(tpath),
-                runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "builds"), saves_dir="/saves",
+    out = S.run("unit", FIELDS, max_iters=2, check_ebx=lambda: True, targets_path=str(tpath),
+                runner=receipt_runner(calls, moddata, builds),
+                runs_dir=str(tmp_path / "runs"), builds_root=builds, saves_dir="/saves", moddata=moddata,
                 python="py", report=reports.append, close_madden=lambda: calls.append(["close"]))
     log = S.read_log(out["run_dir"])
     assert len(log) == 2 and log[0]["change"] is None and log[1]["change"]["path"] == "Run.Chance"
@@ -459,6 +490,13 @@ def test_one_mocked_iteration_end_to_end(tmp_path):
     recipe = json.loads((tmp_path / "builds" / "mu_tune_unit" / "recipe.json").read_text())
     assert recipe["title"] == "Mu Tune unit" and {o["op"] for o in recipe["ops"]} == {"ebx-set"}
     assert recipe["ops"][0]["value"] == pytest.approx(1.4)          # the second iteration's change
+    # The version stamp, its receipt and the void rule (M-2433–M-2435) on the same run: each entry carries the
+    # `iter<N>-<sha8>` stamp, the receipt listed it, and the stamp changed with the values.
+    from tools.mod_builder import version as MV
+    assert recipe["version"] == MV.tuning_version(1, recipe["ops"]) and recipe["tuning"] == {"iter": 1}
+    assert log[0]["version"].startswith("iter0-") and log[1]["version"].startswith("iter1-")
+    assert log[0]["version"] != log[1]["version"]
+    assert all(e["applied_ok"] and e["applied_version"] == e["version"] for e in log)
     assert os.path.exists(os.path.join(out["run_dir"], "state.json")) and len(reports) == 2
 
 
@@ -469,16 +507,11 @@ def test_the_clone_name_can_be_letters_only_apart_from_the_run(tmp_path):
     tpath = tmp_path / "targets.json"
     tpath.write_text(json.dumps(targets))
     calls = []
+    builds, moddata = str(tmp_path / "builds"), str(tmp_path / "ModData")
 
-    def runner(cmd, **kw):
-        calls.append(list(map(str, cmd)))
-        if cmd[0] == "node":
-            with open(cmd[cmd.index("--out") + 1], "w") as f:
-                json.dump(_sim_snapshot(), f)
-        return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
-
-    S.run("p4tune", FIELDS, max_iters=1, check_ebx=lambda: True, runner=runner, targets_path=str(tpath),
-          runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "builds"), saves_dir="/saves",
+    S.run("p4tune", FIELDS, max_iters=1, check_ebx=lambda: True, targets_path=str(tpath),
+          runner=receipt_runner(calls, moddata, builds, run="p4tune"),
+          runs_dir=str(tmp_path / "runs"), builds_root=builds, saves_dir="/saves", moddata=moddata,
           python="py", report=lambda line: None, save="CAREER-TUNE-PTUNE", close_madden=lambda: None)
     clone = [c for c in calls if "clone-save" in c][0]
     sim = [c for c in calls if "sim-season" in c][0]
@@ -501,24 +534,19 @@ def _route_run(tmp_path, runner, **kw):
     lines = []
     out = S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=runner, targets_path=str(tpath),
                 runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "builds"), saves_dir="/saves",
-                python="py", report=lines.append, close_madden=lambda: None, **kw)
+                moddata=str(tmp_path / "ModData"), python="py", report=lines.append, close_madden=lambda: None,
+                **kw)
     return out, lines
 
 
-def _fake_runner(calls):
-    def runner(cmd, **kw):
-        calls.append(list(map(str, cmd)))
-        if cmd[0] == "node":
-            with open(cmd[cmd.index("--out") + 1], "w") as f:
-                json.dump(_sim_snapshot(), f)
-        return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
-    return runner
+def _fake_runner(calls, moddata=None, builds_root=None):
+    return receipt_runner(calls, moddata or "/nonexistent-ModData", builds_root or "/nonexistent-builds")
 
 
 def test_a_run_without_direct_exe_builds_the_mmc_launch_byte_for_byte(tmp_path):
     """Off by default: the flag changes nothing until a caller asks for the direct route (D41)."""
     calls = []
-    out, lines = _route_run(tmp_path, _fake_runner(calls))
+    out, lines = _route_run(tmp_path, _fake_runner(calls, str(tmp_path / "ModData"), str(tmp_path / "builds")))
     (launch,) = [c for c in calls if c[2:4] == ["tools.madden_pilot", "launch"]]
     assert launch == ["py", "-m", "tools.madden_pilot", "launch", "--pack", "Mu Tune", "--timeout", "900"]
     (entry,) = S.read_log(out["run_dir"])
@@ -526,12 +554,14 @@ def test_a_run_without_direct_exe_builds_the_mmc_launch_byte_for_byte(tmp_path):
     assert "direct_exe" not in entry
     assert json.loads((Path(out["run_dir"]) / "state.json").read_text())["launch_route"] == "mmc"
     assert "direct-exe" not in lines[0]
+    assert entry["applied_ok"] and entry["applied_version"] == entry["version"]
 
 
 def test_a_run_with_direct_exe_carries_the_flag_and_names_the_route(tmp_path):
     """D41: the launch step is the pilot's own `launch --direct-exe`, and the iteration says so."""
     calls = []
-    out, lines = _route_run(tmp_path, _fake_runner(calls), direct_exe=DIRECT)
+    out, lines = _route_run(tmp_path, _fake_runner(calls, str(tmp_path / "ModData"), str(tmp_path / "builds")),
+                            direct_exe=DIRECT)
     (launch,) = [c for c in calls if c[2:4] == ["tools.madden_pilot", "launch"]]
     assert launch == ["py", "-m", "tools.madden_pilot", "launch", "--pack", "Mu Tune", "--timeout", "900",
                       "--direct-exe", DIRECT]
@@ -565,6 +595,81 @@ def test_the_cli_passes_direct_exe_through_to_the_loop(tmp_path, monkeypatch):
     assert got["direct_exe"] is None
 
 
+# ---------- supersim_loop: the freshness gate (M-2433/M-2434/M-2435, D41 amended) ----------
+
+def _gate_run(tmp_path, *, stale=None, entries=None, repeats=1):
+    """One offline iteration whose MMC receipt is written at the launch step: (result, error, calls, moddata)."""
+    targets = {"meta": {"seasons": [2015, 2025]},
+               "stats": {"league.points_per_team_game": {"mean": 22.0, "lo": 21.0, "hi": 23.0, "n": 11}}}
+    tpath = tmp_path / "targets.json"
+    tpath.write_text(json.dumps(targets))
+    calls = []
+    builds, moddata = str(tmp_path / "builds"), str(tmp_path / "ModData")
+    run = receipt_runner(calls, moddata, builds, version=stale, entries=entries)
+    out, error = None, None
+    try:
+        out = S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=run, targets_path=str(tpath),
+                    runs_dir=str(tmp_path / "runs"), builds_root=builds, saves_dir="/saves", moddata=moddata,
+                    repeats=repeats, python="py", report=lambda line: None, close_madden=lambda: None)
+    except S.StepFailed as exc:
+        error = exc
+    return out, error, calls, moddata
+
+
+def test_a_stale_receipt_voids_the_iteration_and_sims_nothing(tmp_path):
+    """M-2421's shape: MMC left the previous tree in place, so `Data/mods.json` names the old version. The
+    iteration is void — logged with both versions, no score, no season simmed — and the run stops."""
+    out, error, calls, _ = _gate_run(tmp_path, stale="iter0-deadbeef")
+    assert error is not None and "void iteration 0" in str(error)
+    log = S.read_log(str(tmp_path / "runs" / "unit"))
+    assert len(log) == 1
+    assert log[0]["score"] is None and log[0]["applied_ok"] is False
+    assert log[0]["version"].startswith("iter0-") and log[0]["version"] != "iter0-deadbeef"
+    assert log[0]["applied_version"] == "iter0-deadbeef"
+    assert "not this iteration's" in log[0]["void"]
+    assert not [c for c in calls if "sim-season" in c]     # nothing simmed on a tree it could not prove
+
+
+def test_a_receipt_that_does_not_list_the_mod_is_a_void(tmp_path):
+    """An apply that names none of our mods proves nothing either (`False` in the config was never evidence)."""
+    out, error, _, _ = _gate_run(tmp_path, entries=[{"name": "Some Other Mod", "version": "1.0",
+                                                     "category": "Cosmetic", "link": "",
+                                                     "file_name": "other.fbmod"}])
+    assert error is not None and "does not list" in str(error)
+    (entry,) = S.read_log(str(tmp_path / "runs" / "unit"))
+    assert entry["score"] is None and "Mu_MuTuneUnit.fbmod" in entry["void"]
+
+
+def test_no_receipt_at_all_is_a_void_not_a_pass(tmp_path):
+    """A box where MMC wrote no `Data/mods.json` cannot show which values are applied: void, never a pass."""
+    assert S.applied_receipt(moddata=str(tmp_path / "nothing-here")) is None
+    assert S.freshness(None, "Mu_MuTuneUnit.fbmod", "iter0-abcd1234")[0] is False
+    out, error, _, _ = _gate_run(tmp_path, entries="absent")
+    assert error is not None and "no applied receipt" in str(error)
+    (entry,) = S.read_log(str(tmp_path / "runs" / "unit"))
+    assert entry["score"] is None and entry["applied_version"] is None
+
+
+def test_the_current_stamp_scores_and_every_repeat_is_gated(tmp_path):
+    """The receipt that lists this iteration's stamp scores, and each repeat's own launch is checked."""
+    out, error, calls, moddata = _gate_run(tmp_path, repeats=2)
+    assert error is None
+    log = S.read_log(out["run_dir"])
+    assert len(log) == 1 and log[0]["score"] is not None
+    assert log[0]["applied_ok"] is True and log[0]["applied_version"] == log[0]["version"]
+    assert len([c for c in calls if "sim-season" in c]) == 2
+    receipt = json.loads((Path(moddata) / "Mu Tune" / "Data" / "mods.json").read_text())
+    assert receipt[0]["version"] == log[0]["version"]
+
+
+def test_a_void_baseline_is_run_again_rather_than_read_as_done():
+    """`next_change` only treats a scored baseline as done (a void one is on disk with score None)."""
+    blank = {"change": None, "score": None, "void": "stale"}
+    done = {"change": None, "score": 0.21}
+    assert S.next_change([blank], FIELDS) == {"baseline": True}
+    assert S.next_change([blank, done], FIELDS) is not None
+
+
 # ---------- supersim_loop: the fixed base_ops (P4-04 F1) ----------
 
 BASE_OPS = [{"asset": "football/attribsys/data/supersim_a", "path": "Pass.Playbook", "value": 0},
@@ -589,6 +694,17 @@ def test_write_recipe_puts_the_fixed_base_ops_before_the_tuned_fields(tmp_path):
                               "path": "Run.Chance", "value": 1.0},
                              {"op": "ebx-set", "asset": "football/attribsys/data/supersim_b",
                               "path": "Pass.Chance", "value": 10}]
+
+
+def test_dry_run_writes_the_iteration_the_log_is_heading_for(tmp_path):
+    """--dry-run's recipe is the one the *next* iteration would build: its `tuning.iter` is the log's length."""
+    log_dir = tmp_path / "runs" / "unit"
+    log_dir.mkdir(parents=True)
+    (log_dir / "log.jsonl").write_text(json.dumps({"change": None, "score": 0.21}) + "\n")
+    out = S.dry_run("unit", FIELDS, [], runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "b"))
+    recipe = json.loads(open(out["recipe"]).read())
+    assert recipe["tuning"] == {"iter": 1} and recipe["version"].startswith("iter1-")
+    assert out["change"]["value"] == pytest.approx(1.4)
 
 
 def test_write_recipe_refuses_a_malformed_base_op_and_writes_nothing(tmp_path):
@@ -630,15 +746,12 @@ def test_an_iteration_records_and_writes_the_base_ops(tmp_path):
     tpath = tmp_path / "t.json"
     tpath.write_text(json.dumps({"meta": {}, "stats": {
         "league.points_per_team_game": {"mean": 22.0, "lo": 21.0, "hi": 23.0, "n": 11}}}))
+    calls = []
+    builds, moddata = str(tmp_path / "b"), str(tmp_path / "ModData")
 
-    def runner(cmd, **kw):
-        if cmd[0] == "node":
-            with open(cmd[cmd.index("--out") + 1], "w") as f:
-                json.dump(_sim_snapshot(), f)
-        return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
-
-    out = S.run("unit", FIELDS, base_ops=BASE_OPS, max_iters=1, check_ebx=lambda: True, runner=runner,
-                targets_path=str(tpath), runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "b"),
+    out = S.run("unit", FIELDS, base_ops=BASE_OPS, max_iters=1, check_ebx=lambda: True,
+                runner=receipt_runner(calls, moddata, builds),
+                targets_path=str(tpath), runs_dir=str(tmp_path / "runs"), builds_root=builds, moddata=moddata,
                 python="py", close_madden=lambda: None)
     recipe = json.loads((tmp_path / "b" / "mu_tune_unit" / "recipe.json").read_text())
     assert [o["path"] for o in recipe["ops"][:2]] == ["Pass.Playbook", "Run.Weight"]
@@ -649,15 +762,14 @@ def test_an_iteration_records_and_writes_the_base_ops(tmp_path):
 
 
 def test_a_failed_step_stops_the_iteration(tmp_path):
-    def runner(cmd, **kw):
-        return types.SimpleNamespace(returncode=1 if "sim-season" in cmd else 0, stdout="", stderr="refused")
-
     tpath = tmp_path / "t.json"
     tpath.write_text(json.dumps({"meta": {}, "stats": {}}))
+    builds, moddata = str(tmp_path / "b"), str(tmp_path / "ModData")
     with pytest.raises(S.StepFailed, match="sim season"):
-        S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=runner, targets_path=str(tpath),
-              runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "b"), python="py",
-              close_madden=lambda: None)
+        S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True,
+              runner=receipt_runner([], moddata, builds, sim_returncode=1),
+              targets_path=str(tpath), runs_dir=str(tmp_path / "runs"), builds_root=builds, moddata=moddata,
+              python="py", close_madden=lambda: None)
     assert S.read_log(str(tmp_path / "runs" / "unit")) == []
 
 
@@ -673,6 +785,8 @@ def test_a_retried_iteration_takes_its_own_attempt_dir(tmp_path):
     tpath = tmp_path / "targets.json"
     tpath.write_text(json.dumps(targets))
     sims = []
+    builds, moddata = str(tmp_path / "b"), str(tmp_path / "ModData")
+    receipt = receipt_runner([], moddata, builds)
 
     def runner(cmd, **kw):
         if "sim-season" in cmd:
@@ -685,15 +799,12 @@ def test_a_retried_iteration_takes_its_own_attempt_dir(tmp_path):
             with open(os.path.join(pilot_dir, "steps", "0001.json"), "w") as fh:
                 fh.write("{}")
             return types.SimpleNamespace(returncode=2 if len(sims) == 1 else 0, stdout="", stderr="")
-        if cmd[0] == "node":
-            with open(cmd[cmd.index("--out") + 1], "w") as f:
-                json.dump(_sim_snapshot(), f)
-        return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+        return receipt(cmd, **kw)
 
     def go():
         return S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=runner,
-                     targets_path=str(tpath), runs_dir=str(tmp_path / "runs"), builds_root=str(tmp_path / "b"),
-                     python="py", saves_dir="/saves", close_madden=lambda: None)
+                     targets_path=str(tpath), runs_dir=str(tmp_path / "runs"), builds_root=builds,
+                     moddata=moddata, python="py", saves_dir="/saves", close_madden=lambda: None)
 
     with pytest.raises(S.StepFailed, match="sim season"):
         go()                                          # the first attempt stops in the pilot

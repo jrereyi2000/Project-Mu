@@ -25,6 +25,7 @@ from tools import fbmod_inspect as fi
 from tools.mod_builder import __main__ as cli
 from tools.mod_builder import asset_index, install, mod_file_name, recolor
 from tools.mod_builder import recipe as rc
+from tools.mod_builder import version
 
 FIRST_DOWN = "contentshared/football/playart/textures/linecolors/playartlinecolor_firstdownline"
 JERSEY = "content/footballcharacter/items/uniform/jersey/jaguars/u_jersey_jaguars_2024_teal"
@@ -326,7 +327,7 @@ class AssetIndexTest(TempDirTest):
 ENC = fi.ENCRYPTED_MAGIC
 
 
-def yellow_mod(title="Mu Yellow First Down Line", extra=False, plain=False, missing=False, author=None):
+def yellow_mod(title="Mu Yellow First Down Line", extra=False, plain=False, missing=False, author=None, version="1.0"):
     payloads = [ENC + b"\0" * 56, ENC + b"\1" * 56, (b"plain" if plain else ENC) + b"\2" * 56]
     records = [record(0, 0, "Icon", size=64), record(0, -1, "Screenshot0")]
     if not missing:
@@ -335,7 +336,7 @@ def yellow_mod(title="Mu Yellow First Down Line", extra=False, plain=False, miss
                    + chunk_fields(64, 2048, fi.fnv1(FIRST_DOWN), extra=(26,)))
     if extra:
         records.append(record(1, 1, "content/ui/widgets/perfoverlay/perfoverlayvramwarning", size=99))
-    buf = build_fbmod(payloads, records, title=title)
+    buf = build_fbmod(payloads, records, title=title, version=version)
     if author:
         buf = buf.replace(b"Tester\0", author.encode() + b"\0", 1)
         # build_fbmod's data offset is fixed before the swap: rebuild the header for the new length
@@ -475,6 +476,40 @@ class InstallTest(TempDirTest):
 
 
 # ------------------------------------------------------------------------------------------------- CLI ---
+class TuningStampTest(TempDirTest):
+    """M-2433/M-2434/M-2435 (D41 amended): a tuning build's version is `iter<N>-<sha8 of its ops>`, recomputed
+    here at load time, so a hand-edited or stale `version` in the JSON cannot reach the .fbmod."""
+
+    def recipe(self, iter_n=3, value=1.0, version="0.0-hand-edited", ops=None):
+        data = {**good_recipe(version=version), "tuning": {"iter": iter_n},
+                "ops": ops or [{"op": "ebx-set", "asset": JERSEY, "path": "Run.Chance", "value": value}]}
+        return rc.from_dict(data)
+
+    def test_the_stamp_is_iter_n_and_the_sha_of_the_ops(self):
+        rcp = self.recipe()
+        stamp = version.apply(rcp)
+        self.assertEqual(stamp, f"iter3-{version.ops_sha8(rcp.raw['ops'])}")
+        self.assertEqual(len(stamp), len("iter3-") + 8)
+        self.assertEqual(rcp.version, stamp)                    # the hand-edited version is replaced
+
+    def test_a_changed_value_or_iteration_changes_the_stamp(self):
+        first = version.stamp(self.recipe())
+        self.assertNotEqual(version.stamp(self.recipe(value=2.0)), first)
+        self.assertNotEqual(version.stamp(self.recipe(iter_n=4)), first)
+        self.assertTrue(version.stamp(self.recipe(iter_n=4)).startswith("iter4-"))
+
+    def test_the_order_of_the_ops_does_not_change_the_sha(self):
+        a = [{"op": "ebx-set", "asset": "x", "path": "A", "value": 1},
+             {"op": "ebx-set", "asset": "y", "path": "B", "value": 2}]
+        self.assertEqual(version.ops_sha8(a), version.ops_sha8(list(reversed(a))))
+
+    def test_a_recipe_that_is_not_a_tuning_build_keeps_its_own_version(self):
+        rcp = rc.from_dict(good_recipe())
+        self.assertIsNone(version.stamp(rcp))
+        self.assertEqual(version.apply(rcp), "1.0")
+        self.assertEqual(rcp.version, "1.0")
+
+
 class CliTest(TempDirTest):
     def run_cli(self, *argv):
         buf = io.StringIO()
@@ -617,6 +652,36 @@ class CliTest(TempDirTest):
         self.assertEqual(code, 0, out)
         self.assertEqual(json.load(open(cfg))["Games"]["Madden27"]["Packs"]["Mu Test"],
                          "a.fbmod:True|Mu_YellowFirstDown.fbmod:True")
+
+    def test_a_tuning_build_is_stamped_from_its_ops_not_its_json(self):
+        # M-2433–M-2435: the recipe says one thing, the ops decide the version, and the .fbmod carries the stamp.
+        self.new_recipe()
+        path = os.path.join(self.folder, "recipe.json")
+        data = json.load(open(path))
+        data.update(version="0.0-hand-edited", tuning={"iter": 2})
+        json.dump(data, open(path, "w"))
+        stamp = f"iter2-{version.ops_sha8(data['ops'])}"
+        code, out = self.run_cli("build", "yellow_first_down", "--dry-run")
+        self.assertEqual(code, 0)
+        self.assertIn(f"--version {stamp}", out)
+        self.assertNotIn("0.0-hand-edited", out)
+
+        class HarnessError(Exception):
+            pass
+
+        def run(cmd, timeout=600):
+            if cmd[0] == "export-texture":
+                Image.fromarray(swatch(), "RGBA").save(cmd[2])
+            if cmd[0] == "export-mod":
+                with open(cmd[2], "wb") as f:
+                    f.write(yellow_mod(version=cmd[cmd.index("--version") + 1]))
+            return {"ok": True}
+
+        with mock.patch.object(cli, "_load_harness", return_value=types.SimpleNamespace(run=run,
+                                                                                        HarnessError=HarnessError)):
+            code, out = self.run_cli("build", "yellow_first_down")
+        self.assertEqual(code, 0, out)                       # `check` compares the mod with the stamped version
+        self.assertEqual(json.load(open(os.path.join(self.folder, "check.json")))["version"], stamp)
 
     def test_harness_error_stops_build(self):
         self.new_recipe()

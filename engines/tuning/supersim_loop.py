@@ -23,17 +23,23 @@ iteration(run_dir, change) runs one iteration, every Madden-touching step throug
 replaces subprocess.run in tests):
   1. state.json + change -> data/mod_builds/<slug>/recipe.json: one `ebx-set` op per base_op at its fixed value,
      then one per field at its current value (the baseline sets every field to its start value; the P4-04 space
-     gives 81 fixed + 8 tuned = 89 ops), slug mu_tune_<run>, title "Mu Tune <run>"
+     gives 81 fixed + 8 tuned = 89 ops), slug mu_tune_<run>, title "Mu Tune <run>", `tuning: {"iter": N}` and the
+     version stamp `iter<N>-<sha8 of the ops>` (tools/mod_builder/version.py)
   2. python3 -m tools.mod_builder build <slug>; python3 -m tools.mod_builder install <slug> --pack "Mu Tune"
   3. per repeat (R6: average 2-3 seasons when one is too noisy):
        python3 -m tools.madden_pilot clone-save --from <base> --to CAREER-TUNE-<run>   (a fresh week-1 copy)
        python3 -m tools.madden_pilot launch --pack "Mu Tune" [--direct-exe <PATH>]
+       **the freshness gate (M-2433/M-2434/M-2435, D41):** the applied tree's own `ModData/Mu Tune/Data/mods.json`
+       (MMC's receipt, `file_name` + `version` per mod) must list the tuning mod at this iteration's stamp, or the
+       iteration is **void**: it is logged with `void`, `version` and `applied_version` and no score, and no season
+       is simmed. A missing or unreadable receipt is a void too, never a pass.
        python3 -m tools.madden_pilot sim-season --save CAREER-TUNE-<run> --to <to> --auto
                                 --run-dir <iter dir>/pilot_<r>
        node pipeline/save_reader/pc_save_reader.mjs <saves>/CAREER-TUNE-<run> --out <iter dir>/snapshot_<r>.json
        engines.tuning.compare: season_from_snapshot + compare against the targets
-  4. appends {iter, change, values, score, scores, worst, accepted, launch_route, ...} to data/tuning/runs/<run>/log.jsonl
-     and writes state.json (the best values so far, and the route its latest iteration was launched on)
+  4. appends {iter, change, values, score, scores, worst, accepted, launch_route, version, applied_ok, ...} to
+     data/tuning/runs/<run>/log.jsonl and writes state.json (the best values so far, and the route its latest
+     iteration was launched on)
 
   `--direct-exe PATH` (D41, off by default) is passed to the `launch` step only, as the pilot's own opt-in direct route
   (it starts Madden27.exe itself after the applied pack is verified, with no EALauncher/RTP hand-off). Every log entry
@@ -173,7 +179,9 @@ def next_change(log, fields):
         return None
     st = search_state(log, fields)
     if st["best"] is None:
-        return None if any(e.get("change") is None for e in log) else {"baseline": True}
+        # Only a baseline that was actually scored counts: a void baseline (the freshness gate, M-2433–M-2435)
+        # is on disk with score None and must be run again, not read as "the baseline is done".
+        return None if any(e.get("change") is None and e.get("score") is not None for e in log) else {"baseline": True}
     if st["stall"] >= STOP_TRIES:
         return None
     for i in range(len(fields)):
@@ -265,16 +273,23 @@ def _recipe_ops(values, fields, base_ops):
     return ops
 
 
-def write_recipe(run, values, fields, base_ops=None, builds_root=None):
-    """Writes the iteration's recipe (fixed base_ops + the tuned fields) and returns (slug, path)."""
+def write_recipe(run, values, fields, base_ops=None, builds_root=None, iter_n=0):
+    """Writes the iteration's recipe (fixed base_ops + the tuned fields) and returns (slug, path).
+
+    The recipe is a tuning build: `tuning: {"iter": N}` plus the version stamp `iter<N>-<sha8 of the ops>`, which
+    tools/mod_builder recomputes at build time and the exported .fbmod carries, so the applied tree's receipt can
+    prove which values an iteration played (M-2433/M-2434/M-2435)."""
     from tools.mod_builder import recipe as recipe_mod     # lazy: only the live loop needs the builder
+    from tools.mod_builder import version as version_mod
     slug = slug_for(run)
+    ops = _recipe_ops(values, fields, base_ops)
     folder = os.path.join(builds_root or _builds_root(), slug)
-    recipe = {"slug": slug, "title": f"Mu Tune {run}", "author": "JR (Project Mu)", "version": "1.0",
-              "category": "Gameplay", "route": "harness",
+    recipe = {"slug": slug, "title": f"Mu Tune {run}", "author": "JR (Project Mu)",
+              "version": version_mod.tuning_version(iter_n, ops),
+              "category": "Gameplay", "route": "harness", "tuning": {"iter": int(iter_n)},
               "description": f"Supersim tuning run {run} (engines/tuning/supersim_loop.py): "
                              f"{len(base_ops or [])} fixed ops + {len(fields)} tuned fields",
-              "ops": _recipe_ops(values, fields, base_ops)}
+              "ops": ops}
     problems = recipe_mod.validate(recipe_mod.from_dict(recipe))
     if problems:
         raise Refused(f"the {slug} recipe does not validate: {'; '.join(problems)}")
@@ -283,6 +298,49 @@ def write_recipe(run, values, fields, base_ops=None, builds_root=None):
     with open(path, "w") as fh:
         json.dump(recipe, fh, indent=2)
     return slug, path
+
+
+# ---------- the freshness gate (M-2433/M-2434/M-2435, D41) ----------
+
+def applied_receipt(pack=PACK, *, moddata=None):
+    """The applied tree's own `ModData/<pack>/Data/mods.json` (MMC's receipt), as a list, or None if unreadable.
+
+    A live iteration reads the PC's ModData root through the pilot's own resolver (`jobs.moddata_dir`, which
+    `MU_MODDATA_DIR` overrides); a test passes `moddata=` at a temporary tree, so nothing here touches the PC."""
+    root = moddata
+    if root is None:
+        from tools.madden_pilot import jobs        # lazy: only a live iteration needs the PC's path
+        root = jobs.moddata_dir()
+    path = os.path.join(str(root), str(pack), "Data", "mods.json")
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, list) else None
+
+
+def applied_version(entries, mod_name):
+    """The version `mod_name` (e.g. Mu_MuTuneSb22.fbmod) carries in the receipt, or None when it is not listed."""
+    for entry in entries or ():
+        if isinstance(entry, dict) and entry.get("file_name") == mod_name:
+            return entry.get("version")
+    return None
+
+
+def freshness(entries, mod_name, version):
+    """(ok, applied, why): the receipt must list the tuning mod at exactly this iteration's stamp.
+
+    A missing or unreadable receipt is a void, never a pass: MMC can skip the copy when a pack's name matches
+    (`b20790bd`, M-2405), so an iteration that cannot prove its own values is not evidence about them."""
+    if entries is None:
+        return False, None, f"no applied receipt ({PACK}/Data/mods.json is missing or unreadable)"
+    applied = applied_version(entries, mod_name)
+    if applied is None:
+        return False, None, f"the applied tree does not list {mod_name}"
+    if str(applied) != str(version):
+        return False, applied, f"the applied tree lists {mod_name} at {applied}, not this iteration's {version}"
+    return True, applied, ""
 
 
 def read_log(run_dir):
@@ -395,13 +453,17 @@ def _close_madden(*, running=None, close=None, force=None, sleep=None, clock=Non
 
 def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runner=None, base_save=BASE_SAVE,
               to=DEFAULT_TO, repeats=1, python=None, builds_root=None, saves_dir=None, close_madden=None,
-              save=None, direct_exe=None):
+              save=None, direct_exe=None, moddata=None):
     """Runs one iteration (change None = the baseline) and appends it to <run_dir>/log.jsonl. Returns the entry.
 
     `direct_exe` is the pilot's opt-in direct launch route (D41): given, the `launch` step carries `--direct-exe PATH`;
     `None` (the default) leaves the command exactly as it was. The entry records `launch_route` either way, so a score
     can be attributed to the route that produced it. The path is not validated here — the pilot refuses a path that is
-    not there, or a pack it cannot prove applied, before it presses a key (MADDEN_PILOT.md §5.4)."""
+    not there, or a pack it cannot prove applied, before it presses a key (MADDEN_PILOT.md §5.4).
+
+    `moddata` is where the applied trees live (default: the pilot's own `jobs.moddata_dir()`, i.e. the PC's
+    `ModData`); a test points it at a temporary tree. Every iteration's `Data/mods.json` receipt must list the
+    tuning mod at this iteration's `iter<N>-<sha8>` version, or the iteration is void and scores nothing."""
 
     runner = runner or subprocess.run
     python = python or sys.executable
@@ -424,11 +486,16 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
     it_dir = fresh_iter_dir(run_dir, n)
     os.makedirs(it_dir, exist_ok=True)
     t0 = time.time()
-    slug, recipe = write_recipe(run, values, fields, base_ops=base_ops, builds_root=builds_root)
+    slug, recipe = write_recipe(run, values, fields, base_ops=base_ops, builds_root=builds_root, iter_n=n)
+    with open(recipe) as fh:
+        version = json.load(fh)["version"]          # what tools/mod_builder built the .fbmod as
+    from tools.mod_builder import mod_file_name     # lazy: the name the install step gives it
+    mod_name = mod_file_name(slug)
     save = save or (TUNE_PREFIX + run)
     _run_cmd(runner, [python, "-m", "tools.mod_builder", "build", slug], "mod build")
     _run_cmd(runner, [python, "-m", "tools.mod_builder", "install", slug, "--pack", PACK], "mod install")
-    scores, worst = [], []
+    scores, worst, applied = [], [], []
+    route = "direct-exe" if direct_exe else "mmc"
     for r in range(max(1, repeats)):
         _run_cmd(runner, [python, "-m", "tools.madden_pilot", "clone-save", "--from", base_save, "--to", save],
                  "clone save")
@@ -436,6 +503,25 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
         if direct_exe:
             launch += ["--direct-exe", str(direct_exe)]
         _run_cmd(runner, launch, "launch")
+        # The freshness gate, after the apply and before a season is simmed (M-2433/M-2434/M-2435, D41): the
+        # applied tree's own receipt must list this iteration's `iter<N>-<sha8>`, or the pack that is on disk is the
+        # previous iteration's and the score would be about values nobody applied (the skip-copy trap, b20790bd).
+        ok, got, why = freshness(applied_receipt(moddata=moddata), mod_name, version)
+        if not ok:
+            entry = {"iter": n, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                     "change": None if not change or change.get("baseline") else change,
+                     "values": values, "score": None, "scores": [], "best_before": st["best"], "gain": None,
+                     "accepted": False, "worst": [], "recipe": recipe, "save": save, "launch_route": route,
+                     "close": closed, "version": version, "applied_ok": False, "applied_version": got,
+                     "void": why, "minutes": round((time.time() - t0) / 60, 1)}
+            if direct_exe:
+                entry["direct_exe"] = str(direct_exe)
+            _append(run_dir, entry)
+            # The void is written down (so the log says which values were built and what the tree held) and the run
+            # stops: a stale apply is a broken precondition, not a season to average, and carrying on would spend a
+            # build per attempt on a box that is not applying packs.
+            raise StepFailed(f"void iteration {n}: {why} — {mod_name} {version} is not scored")
+        applied.append(got)
         # sim-season makes a savepoint and quits to the franchise list itself. --auto is explicit
         # (the stepped pilot is one step per call by default), and each repeat gets its own run
         # dir: --auto on a used dir restarts at steps/0001 and would overwrite the last repeat's
@@ -455,13 +541,12 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
         worst = [{"key": s.key, "sim": s.sim, "lo": s.lo, "hi": s.hi, "score": s.score} for s in report.worst(5)]
     score = round(sum(scores) / len(scores), 4)
     best = st["best"]
-    route = "direct-exe" if direct_exe else "mmc"
     entry = {"iter": n, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
              "change": None if not change or change.get("baseline") else change,
              "values": values, "score": score, "scores": scores, "best_before": best,
              "gain": None if best is None else round((best - score) / best, 4) if best else None,
              "accepted": best is None or score < best, "worst": worst, "recipe": recipe, "save": save,
-             "launch_route": route,
+             "launch_route": route, "version": version, "applied_ok": True, "applied_version": applied[-1],
              "close": closed,
              "minutes": round((time.time() - t0) / 60, 1)}
     if direct_exe:
@@ -551,7 +636,7 @@ def dry_run(run, fields, base_ops=None, *, runs_dir=None, builds_root=None):
     values = dict(search_state(log, fields)["values"])
     if change and not change.get("baseline"):
         values[change["key"]] = change["value"]
-    slug, path = write_recipe(run, values, fields, base_ops=base_ops, builds_root=builds_root)
+    slug, path = write_recipe(run, values, fields, base_ops=base_ops, builds_root=builds_root, iter_n=len(log))
     with open(path) as fh:
         written = json.load(fh)["ops"]
     return {"change": change, "slug": slug, "recipe": path, "base_ops": len(base_ops or []),
@@ -559,6 +644,8 @@ def dry_run(run, fields, base_ops=None, *, runs_dir=None, builds_root=None):
 
 
 def format_entry(e):
+    if e.get("void"):                     # the freshness gate's entry (M-2433–M-2435): never a score
+        return f"iter {e['iter']}: VOID — {e['void']}"
     ch = e.get("change")
     what = "baseline" if not ch else f"{ch['path']} ({ch['asset'].rsplit('/', 1)[-1]}) {ch['old']} -> {ch['value']}"
     gain = "" if e.get("gain") is None else f", gain {e['gain'] * 100:+.1f}%"

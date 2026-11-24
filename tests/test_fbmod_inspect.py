@@ -53,9 +53,9 @@ def frostbite_block(body, codec):
     return struct.pack(">IHH", len(body), code, len(comp)) + comp
 
 
-def build_fbmod(payloads, records, title="Pink Test", game_version=3468304):
+def build_fbmod(payloads, records, title="Pink Test", game_version=3468304, version="1.0"):
     """A format-9 .fbmod: header, details, resource records, data table, data."""
-    details = b"".join(cstr(s) for s in (title, "Tester", "Cosmetic", "1.0", "A synthetic mod", ""))
+    details = b"".join(cstr(s) for s in (title, "Tester", "Cosmetic", version, "A synthetic mod", ""))
     body = (bytes([8]) + b"Madden27" + struct.pack("<I", game_version) + b"\xab" * 20
             + details + struct.pack("<i", len(records)) + b"".join(records))
     data_offset = 24 + len(body)
