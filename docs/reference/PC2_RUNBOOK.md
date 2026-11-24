@@ -126,6 +126,24 @@ python3 -c "from pipeline import mod_packs; print(mod_packs.pack_fingerprint('Mu
   the name in the command, not in the config's selection.
 - One modded launch at a time per install: two managers race over `ModData`, and a pack switch
   copies ~4.3 GB (`MADDEN_FAILURES.md` `mmc-moddata-leftover`).
+- **A launch counts only with an applied-tree receipt** (measured 2026-11-24, the hard way).
+  `applied_verified: true` is **MMC's own hand-off flag and it lies when the apply was cancelled**:
+  `Launcher` reported it while `ModData/Mu Test` held **40 files**, MMC's `crashlog.txt` recorded the
+  apply error, and the game ran **vanilla** — a whole season run was void. After every apply, read
+  the tree, not the flag:
+  - **file count** — `find "ModData/<pack>" -type f | wc -l` (a real pack is in the hundreds; 40 is a
+    failed or partial copy);
+  - **size** — `du -sh`, which scales with the pack: **≈2.2 GB at 19 enabled, ≈3.2 GB at 21–22** on
+    `Mu Test` (the old "3.1–3.2 GB" line was written for a 21–22-mod pack);
+  - **newest mtime** later than the launch start.
+  A pack that fails any of those is not applied, whatever the receipt says; stop and re-apply.
+- **MMC's elevated symlink step needs an ELEVATED launch.** `FrostyModExecutor.RunSymbolicLinkProcess`
+  starts a helper `asAdmin`, so an unelevated MMC raises a **UAC prompt**; unapproved, its log ends
+  *"The operation was canceled by the user"* and **no `ModData` is written at all** (2026-11-24).
+  Launch through the elevated scheduled tasks (`\Mu Base`, `\Mu Test`, `\Mu Tune`), and check the
+  task's own XML first: it must carry **`<RunLevel>HighestAvailable</RunLevel>`** *and* the
+  **`-launch "<pack>"`** argument — a task missing either one opens the GUI or prompts, and
+  `schtasks /run` cannot pass a pack.
 - **MMC skips the copy when the pack NAME already matches, so an edited pack can launch the
   previous tree** (measured on PC-2, 2026-11-20, board M-2405/M-2406). After JR disabled
   `M27_Unlockedv84B.fbmod` in all four packs at 17:50, `ModData/Mu Test` still held the old set —
