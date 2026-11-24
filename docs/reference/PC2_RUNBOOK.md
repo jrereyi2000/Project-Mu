@@ -97,8 +97,10 @@ on the older hash predates the mod; `ModData/Mu Test` had to be deleted first (t
 above), and the re-apply took it back to 3.2 GB with `applied_verified: true`.
 
 **Every pack on PC-2 is now clear of `M27_Unlockedv84B.fbmod`** (JR disabled it in all four on
-2026-11-20 17:50), so no PC-2 pack carries the crash. PC-1's packs still carry it as of 17:43 —
-its own fix is box-side, and its hashes are not comparable to these while the sets differ.
+2026-11-20 17:50), so no PC-2 pack carries the crash. **PC-1 cleared it too**: all five `Mu *`
+packs there have been free of `M27_Unlockedv84B` since 2026-11-21 08:11 (M-2443), so the two boxes
+no longer differ on that mod — compare each box with **its own** pin, as above, only because the
+stems differ.
 
 PC-1 is being brought to the same mod set box-side (JR is driving it); until it is, **never compare
 the two boxes' hashes and call a difference a copy error** — compare each box with its own pin.
@@ -362,8 +364,10 @@ not show, all measured on the box:
   dump, so the pilot sees *no window* rather than a dialog). The faulting thread's stack in the dump
   belongs to the dump writer, so there is no call chain. **The fix is the pack, not a retry:** run a
   pack without that mod. Every PC-2 pack is clear of it since 17:50 (JR disabled it in all four);
-  any pack that still carries it — PC-1's did at 17:43 — is exposed until it is changed box-side. The signature also wants a row in `tools/madden_failures.py` and
-  `MADDEN_FAILURES.md` — reported to the pilot's owners, not edited here.
+  any pack that still carries it — PC-1's did at 17:43 and was cleared on 2026-11-21 — is exposed
+  until it is changed box-side. **The failure row now exists:** `MADDEN_FAILURES.md` §8 and
+  `tools/madden_failures.py` (commit `191a7896`) carry the dump recipe, the two-boot evidence and
+  the "a `False` in the UI is not proof — quote `mods.json`" rule, so nothing is owed here.
 - **The game must render a true 1920x1080 client area for any face capture** (measured 2026-11-21 on
   PC-2). A windowed Madden on this box draws **1920x1061** (rect `[8, 31, 1920, 1061]`, the taskbar
   inside the captured client area), and two things follow: `headshots.facescan.ingame.head_crop`
