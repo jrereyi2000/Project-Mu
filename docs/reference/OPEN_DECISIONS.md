@@ -661,6 +661,12 @@ the real press path.
   missing tone is flagged in `qa.csv` rather than inferred from the asset name. No invented tone.
 - **Q2 — option (c).** The identity score stops ranking: tone (and base compatibility) decide, and identity is used
   **only as a tie-breaker inside one tone bucket**. The score is still recorded so it can be measured later.
+  **AMENDED 2026-11-24 (JR: "I think we did decide on Q2(c), so amend D33").** The **order inside a tone bucket** is now
+  **likeness → base compatibility → the old identity score as the final tie-breaker.** Shape-aware likeness is what JR asked the
+  facescan work for, and `headshots/facescan/match.py`'s `_rank_key` (built in `199055b3`) ranks on the donor's unpainted
+  front-render cosine (0.8) plus Procrustes shape (0.2) **ahead of** base compatibility. The score is still recorded unchanged, so
+  the D33 measurement intent survives; only the ranking order moved. `audit-c1` flagged the contradiction in M-2542 (F2) and this
+  amendment is the ruling it asked for — the code was right, the decision text was behind it.
 - **Q4/F6 — option (b).** The silent `gen_*` fallback ends: a generated base is recorded in `qa.csv` as
   `gen_fallback` with its reason, so the in-game check knows which faces are donors and which are generated. It does
   not refuse.
