@@ -636,10 +636,14 @@ class Pilot:
         # `recover_back` is set by `look` when a frozen unknown may take one Back; only the loops that
         # enter `recovering()` act on it, so an ordinary look can never press.
         self.recover_back = False
-        # Set by a confirming Space (`_confirm=True`, which includes `dismiss`) and cleared by the
-        # next recognised look: a Back is only ever offered for a frame the pilot reached by waiting,
-        # never for one that a confirm just started (an advance or a save transition, audit-c1 M1).
+        # Set by a confirming Space (`_confirm=True`, which includes `dismiss`) and cleared only by
+        # the next **fresh** look that recognises a screen other than the one the Space was pressed
+        # on: a Back is only ever offered for a frame the pilot reached by waiting, never for one
+        # that a confirm just started (an advance or a save transition, audit-c1 M1). `_back_cleared_on`
+        # is that pressed-on screen, so a look that still reads it (the menu has not redrawn yet,
+        # or a hash-first look reused the very frame) keeps Back off (audit-cp N1 on `1a6517c2`).
         self._back_cleared = False
+        self._back_cleared_on = None
         self.recovery_ok = False
         self._recovering = 0
         self.unknown_run = 0
@@ -843,8 +847,15 @@ class Pilot:
             self.last_known = screen
             # A recognised screen is a frame the pilot may have waited for: Back eligibility is
             # restored only here, so a confirm that started a transition can never be undone by a
-            # Back on the frozen frame it leaves behind (audit-c1 M1).
-            self._back_cleared = False
+            # Back on the frozen frame it leaves behind (audit-c1 M1). It takes a **fresh** look
+            # (never a hash-first reuse, whose picture is the one the Space was pressed on) of a
+            # screen **other than** the confirmed-on one: `confirm_on` waits 1.0 s, and Madden often
+            # has not drawn the transition yet, so the first look after a Space still reads the menu
+            # it was pressed on — restoring Back there would hand the advance's frozen frame the
+            # same Back the rule exists to prevent (audit-cp N1 on `1a6517c2`).
+            if repeat_of is None and screen != self._back_cleared_on:
+                self._back_cleared = False
+                self._back_cleared_on = None
             # The time budget starts again at the first UNKNOWN after a recognised screen.
             self.unknown_budget_since = None
             if self.spec(screen).get("forbidden"):
@@ -1015,7 +1026,10 @@ class Pilot:
         pressed since that screen was read (`_back_cleared`). A confirm starts an advance or a save,
         whose transition frames are static and unrecognised: before this rule one of them took a Back
         into an operation the game had already begun (audit-c1 M1, `jobs._sim_one_week`'s
-        `confirm_on("ADVANCE_MENU", …)` then `wait_known`). Nothing can press on a transition now."""
+        `confirm_on("ADVANCE_MENU", …)` then `wait_known`). Nothing can press on a transition now.
+        `_back_cleared` survives a look that still reads the confirmed-on screen or a hash-first
+        reuse, so the first look after a Space — which often still sees the menu, because Madden has
+        not drawn the advance yet — cannot hand the transition its Back (audit-cp N1 on `1a6517c2`)."""
         elapsed = now - self._frozen_since
         if (self.spec(self.last_known).get("unknown_back") and self.recovery_ok
                 and not self._frozen_back_tried and not self._back_cleared):
@@ -1128,7 +1142,10 @@ class Pilot:
         if _confirm:
             # Cleared *before* the press is sent, so a press that errors after landing still counts:
             # whatever this Space started, a frozen frame after it never gets a Back (audit-c1 M1).
+            # The screen it was pressed on is remembered too: only a fresh look that recognises a
+            # different screen restores Back (audit-cp N1 on `1a6517c2`).
             self._back_cleared = True
+            self._back_cleared_on = self.screen
         out = self._call(cmd)
         if out.get("window_retries"):
             # A cursor press that was retried did land on a re-created window: this pilot's idea of

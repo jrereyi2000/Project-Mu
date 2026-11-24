@@ -430,6 +430,35 @@ def test_a_recognised_look_restores_back_eligibility_after_a_confirm(tmp_path):
     assert driver.keys == ["space", "backspace"]
 
 
+@pytest.mark.parametrize("same_digest", [False, True], ids=["fresh-capture", "hash-first-reuse"])
+def test_a_recognised_look_of_the_confirmed_screen_does_not_restore_back(tmp_path, same_digest):
+    """N1 (audit-cp on `1a6517c2`): the screen the Space was pressed on is not a screen change.
+
+    `confirm_on` waits 1.0 s and Madden often has not drawn the advance yet, so the first look after
+    the Space still reads `ADVANCE_MENU` — with hash-first it is a byte-identical reuse of the very
+    frame the Space was pressed on. Restoring Back there handed the advance's frozen transition the
+    same Back the M1 rule exists to prevent. Red on `1a6517c2`: `keys: ['space'] recover_back: True`
+    on both cases.
+    """
+    pilot, driver = _advance_pilot(tmp_path)
+    pilot.confirm_on("ADVANCE_MENU", "FORCE ADVANCE")
+    assert driver.keys == ["space"]
+    if not same_digest:
+        driver.digest = "d1b"                          # a fresh capture of the same screen
+    with pilot.recovering():
+        assert pilot.look()[1] == "ADVANCE_MENU"       # the transition has not been drawn yet
+    assert pilot.recover_back is False
+    driver.lines = list(UNREADABLE)
+    driver.digest = "d2"                               # the advance's static transition frame
+    freeze(pilot, driver, steps=2)
+    with pytest.raises(Unknown) as caught:
+        with pilot.recovering():
+            pilot.look()
+    assert driver.keys == ["space"]                    # no Back on the transition
+    assert pilot.recover_back is False
+    assert caught.value.info["frozen"] is True
+
+
 # --------------------------------------------- the unknown budget is wall time (audit-c1 L2)
 def test_a_patience_budget_is_spent_in_seconds_not_looks(tmp_path):
     """L2: an animated unknown keeps its whole patience timeout.
