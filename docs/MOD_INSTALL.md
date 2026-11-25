@@ -131,8 +131,35 @@ Jumbotron mod are refused on this build.**
   `ACCOUNT_ERROR` (MMC's notice) → Space on its OK → **`FRANCHISE_LANDING`**; four looks, no UNKNOWN frame and no anchor
   failure (`data/pilot_runs/2026-11-24_2036_new_build_catalog_check/`). The boot path and the Mu Franchise Only panel
   still read on 3487916.
-- **Not proven:** `Mu Test`'s own 17-mod set (it differs from `Mu Tune` only by the absent `M27_Unlockedv84B` entry and
-  the `Mu_MuTuneSb22NarrowR3` tuning mod), and the face pack — the game was closed after the check.
+- **`Mu Test` is proven on 3487916 too, through JR's own task (2026-11-24 22:40, `mu-test-launch`).** JR created one
+  task per pack, so the elevation wall needs no click for any of them: `\Mu Madden Launch Mu Test` holds
+  `-launch "Mu Test"` at **RunLevel `HighestAvailable`** (`Mu Base`, `Mu Bench` and `Mu Tune` have the same shape). With
+  `MU_LAUNCH_TASK="Mu Madden Launch Mu Test"` the pilot read that task's **own XML**, confirmed it names `Mu Test`, and
+  started it with `schtasks /run` — no UAC, no click, `status: ok` in **3.7 min**
+  (`data/pilot_runs/2026-11-24_2240_mu_test_b3487916_launch/`).
+  - **The proof is the applied tree, not the config.** `ModData\Mu Test\Data\mods.json`, written **22:43:03**, holds **17**
+    mods: exactly the pack's 17 enabled, **in its order**, none extra, every one versioned — **`Mu_FranchiseOnly_b3487916.fbmod`
+    v1.0-b3487916** among them, so the rebuilt legacy mod is accepted on 3487916 in `Mu Test` as well as `Mu Tune`. No
+    `Mu_Buf12*` entry appears in the tree (the packs still carry the old `Mu_Buf12_b3487906.fbmod`, **off**; the 3487916
+    build is in the Mods folder and unnamed). The tree is **35 files / 615 MB**, newest write 22:43:03, and `crashlog.txt`
+    is untouched since **21:03** — nothing was refused.
+  - **Catalog check with the pilot's own classifier, from a cold boot in the same run:** `BOOT_SPLASH` (`PRESS ANY BUTTON`)
+    → `ACCOUNT_ERROR` (MMC's notice) → **`FRANCHISE_LANDING`** (22:43:57), then a steady read with no `UNKNOWN` frame and
+    no anchor failure (`data/pilot_runs/2026-11-24_2249_mu_test_catalog_walk/`: the title's own `PRESS ANY BUTTON`, one
+    Space, lands and holds). The 16 frames before `BOOT_SPLASH` read `UNKNOWN` by design — the EA legal/load cards
+    (no OCR words, `SPORTS`, `ELECTRONIC ARTS`, `It's in the game`) — and the boot press-through walked them with no
+    stop. On this pack the title frame reads `TITLE_SCREEN` through `*MADDEN*` (the `OMADDEN±27` glyph-folded reading)
+    plus `PROFILE UNAVAILABLE`.
+  - **A game with no EA profile leaves the landing page by itself:** `FRANCHISE_LANDING` returns to `TITLE_SCREEN` after
+    **~58–67 s** with no input (`data/pilot_runs/2026-11-24_2253_mu_test_idle_bound/`, measured twice). A run that
+    reaches the page and then pauses a minute finds the title again; it is the game's own idle return, not the pack.
+- **Still not proven:** the face pack `Mu_Buf12_b3487916` — off and unnamed in every pack, and its 2026-11-18 apply NRE is
+  still unmeasured.
+- **One leftover worth knowing about:** `ModData\Mu Base` is an **empty skeleton** (0 files, 21:01) and `crashlog.txt`'s
+  21:03 entry is *"The operation was canceled by the user"* in `FrostyModExecutor.RunSymbolicLinkProcess` — the
+  unanswered-UAC shape of §6 item 3, from an **unelevated** attempt at a `Mu Base` apply, not from the task route. No
+  session deleted it; a `Mu Base` launch rebuilds it, but a skeleton can draw the `mmc-moddata-leftover` errors, so
+  delete `ModData\Mu Base` before the next `Mu Base` run.
 
 **`Mu Base` carries Mu Franchise Only (2026-11-11).** At JR's request `Mu_FranchiseOnly.fbmod` is enabled on top of `Mu Base` (highest priority, last in the pack string): it replaces `common/ui/node_fe/mainmenu/corenode.ast` so the main menu is only FRANCHISE, with the Franchise panel (CONTINUE / CREATE LOAD / SEARCH) drawn on it. `MUTRemover1.6` is off in that pack and `Mu_FranchiseMenu` is not in it, because all three touch that file. `Mu Base` therefore has no main-menu Settings route, so the pilot's `set-setting` needs vanilla or `Mu Base` with `Mu_FranchiseMenu` on (audit-2 L2, M-0447). Written 2026-11-11 with the Mod Manager closed; backup `manager_config.backup-20261111-052856-before-mu-base-franchise-only.json`; every other entry and `SelectedPack` (`Mu Test`) unchanged, and read back. Each pack `pipeline/mod_packs` builds from `Mu Base` inherits the mod; `Mu Test` already carried it.
 
