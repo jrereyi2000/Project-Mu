@@ -134,9 +134,11 @@ class CoordClient:
     SQLite connection is shared under one lock rather than opened twice.
     """
 
-    def __init__(self, *, url=None, token=None, db_path=None, env=None, store=None, lock=None, timeout=None):
+    def __init__(self, *, url=None, token=None, db_path=None, env=None, store=None, lock=None, timeout=None,
+                 create=True):
         self.env = dict(os.environ if env is None else env)
         self.timeout = float(timeout or DEFAULT_TIMEOUT)
+        self.create = bool(create)
         self.warning = ""
         self.mode = "local"
         self.base_url = ""
@@ -177,6 +179,13 @@ class CoordClient:
 
     def _open_local(self, db_path):
         path = Path(db_path) if db_path else resolve_db_path(env=self.env)
+        # A READ must not create the database (2026-11-24): `CoordStore` creates the file and its directory, and the
+        # mere existence of `data/coord/mu_coord.db` switches `agent_board_post.py`'s dual-write bridge on for every
+        # session on PC-1. So the read-only subcommands pass `create=False` and get one plain line instead of a new,
+        # unseeded live database; the daemon and `migrate_board.py` are what create it.
+        if not self.create and not path.is_file():
+            raise CoordError(f"no coordination database at {path}; start the daemon (tools/coord_daemon.sh) or run "
+                             f"python3 -m tools.mu_coord.migrate_board, or pass --db")
         self._store = CoordStore(path)
         self._owns_store = True
         self.mode = "local"

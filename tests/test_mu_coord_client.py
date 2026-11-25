@@ -386,3 +386,17 @@ def test_cli_json_output_is_the_stores_structure(tmp_path):
     snapshot = json.loads(result.stdout)
     assert snapshot["counts"]["sessions"] == 1
     assert snapshot["sessions"]["active"][0]["label"] == "alpha"
+
+
+def test_a_read_subcommand_never_creates_the_database(tmp_path):
+    """`status` on a box with no database says so and creates nothing (2026-11-24).
+
+    The database's *existence* is what switches `agent_board_post.py`'s dual-write bridge on for every session on
+    PC-1, so a read must never bring one into being: only a write, the daemon or `migrate_board` creates it.
+    """
+    missing = tmp_path / "coord" / "mu_coord.db"
+    result = run_cli("status", env=cli_env(MU_COORD_DB=str(missing)))
+    assert result.returncode != 0
+    assert "no coordination database" in (result.stdout + result.stderr)
+    assert not missing.exists()
+    assert not missing.parent.exists()

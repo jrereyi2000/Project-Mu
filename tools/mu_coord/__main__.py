@@ -78,7 +78,8 @@ def _split_csv(value):
 
 def _client(args):
     """The client for this command; its transport is decided here, so a refusal happens before any work."""
-    client = CoordClient(url=args.url, token=args.token, db_path=args.db)
+    client = CoordClient(url=args.url, token=args.token, db_path=args.db,
+                         create=getattr(args, "create", True))
     if client.warning:
         print(f"warning: {client.warning}", file=sys.stderr)
     return client
@@ -334,11 +335,17 @@ def build_parser():
     )
     sub = parser.add_subparsers(dest="command", title="subcommands")
 
-    def add(name, help_text, handler):
-        sub.add_parser(name, parents=[common], help=help_text).set_defaults(handler=handler)
+    def add(name, help_text, handler, *, read_only=False):
+        parser = sub.add_parser(name, parents=[common], help=help_text)
+        parser.set_defaults(handler=handler)
+        if read_only:
+            # A read must not create the database: its existence alone switches the board bridge on (see
+            # `CoordClient._open_local`). `create=False` makes a missing database one plain line.
+            parser.set_defaults(create=False)
+        return parser
 
-    add("status", "sessions, live leases, open work, open decisions and counts", cmd_status)
-    add("board", "the compact read-only board projection", cmd_board)
+    add("status", "sessions, live leases, open work, open decisions and counts", cmd_status, read_only=True)
+    add("board", "the compact read-only board projection", cmd_board, read_only=True)
 
     p = sub.add_parser("register", parents=[common], help="register (or refresh) this session")
     p.set_defaults(handler=cmd_register)
@@ -409,6 +416,7 @@ def build_parser():
 
     p = sub.add_parser("inbox", parents=[common], help="read this session's unread messages")
     p.set_defaults(handler=cmd_inbox)
+    p.set_defaults(create=False)   # a read never creates the database
     p.add_argument("--label", required=True)
     p.add_argument("--include-acked", action="store_true", dest="include_acked")
     p.add_argument("--topic", default=None, help="comma list of topics")
@@ -456,10 +464,12 @@ def build_parser():
 
     p = sub.add_parser("get-artifact", parents=[common], help="print a stored artifact")
     p.set_defaults(handler=cmd_get_artifact)
+    p.set_defaults(create=False)   # a read never creates the database
     p.add_argument("--id", required=True, help="ART-NNNN or art:ART-NNNN")
 
     p = sub.add_parser("decisions", parents=[common], help="list decisions")
     p.set_defaults(handler=cmd_decisions)
+    p.set_defaults(create=False)   # a read never creates the database
     p.add_argument("--status", default=None, choices=("open", "decided", "superseded"))
     p.add_argument("--limit", type=int, default=500)
 
