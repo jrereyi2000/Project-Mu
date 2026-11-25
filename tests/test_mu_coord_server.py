@@ -1,0 +1,426 @@
+"""`tools/mu_coord/server.py` end to end: every endpoint, the address guard, and the event stream.
+
+A `TestClient` over a `tmp_path` database, with the client's peer address set explicitly: the guard reads the real
+connection address, and the TestClient's default "testclient" is not an IP, so every test says which of the three
+networks it is coming from — loopback (`127.0.0.1`, free), the tailnet (`100.64.0.0/10`, needs the bearer token) or
+anywhere else (`403`, token or no token). That is the whole D5/Q2 rule, and it is checked from all three sides.
+
+Nothing here touches `data/coord/mu_coord.db`, the live board or Postgres: the store is created on `tmp_path` and
+handed to `create_app`, which is exactly how the daemon would be embedded.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from tools.mu_coord import CoordStore
+from tools.mu_coord.server import create_app
+
+TOKEN = "test-coord-token-8f4a"
+LOOPBACK = ("127.0.0.1", 51234)
+TAILSCALE = ("100.64.5.5", 51235)
+REMOTE = ("203.0.113.9", 51236)
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+
+
+# -------------------------------------------------------------------------------------------------- fixtures ---
+
+@pytest.fixture
+def store(tmp_path):
+    store = CoordStore(tmp_path / "coord.db")
+    try:
+        yield store
+    finally:
+        store.close()
+
+
+@pytest.fixture
+def client(store):
+    """A loopback client: no token needed, which is how the daemon is used on PC-1 itself."""
+    with TestClient(create_app(store=store, token=TOKEN), client=LOOPBACK) as test_client:
+        yield test_client
+
+
+def register(client, label="alpha", *, role="builder", box="pc1", model="deepseek-v4.1-flash",
+             agent_class="deepseek", **extra):
+    """Register a session over HTTP and return its row."""
+    response = client.post("/sessions/register", json={
+        "label": label, "model": model, "agent_class": agent_class, "role": role, "box": box, **extra,
+    })
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def post(client, label="alpha", kind="NOTICE", summary="hello", **extra):
+    body = {"sender_label": label, "sender_model": "deepseek-v4.1-flash", "kind": kind, "summary": summary, **extra}
+    return client.post("/messages", json=body)
+
+
+# ------------------------------------------------------------------------------------------------ health ---
+
+def test_health_reports_db_wal_counts_and_uptime(client, store):
+    response = client.get("/health")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["db_path"] == str(store.db_path)
+    assert body["journal_mode"] == "wal"
+    assert body["status"] == "ok"
+    assert body["uptime_seconds"] >= 0
+    assert set(body["counts"]) >= {"sessions", "leases", "tasks", "messages", "decisions", "artifacts", "events"}
+    assert body["counts"]["sessions"] == 0
+
+
+def test_status_snapshot_and_renders(client):
+    register(client, "alpha", role="builder")
+    register(client, "audit-cp", role="auditor")
+    status = client.get("/status")
+    assert status.status_code == 200
+    snapshot = status.json()
+    assert snapshot["counts"]["sessions"] == 2
+    assert [session["label"] for session in snapshot["sessions"]["active"]] == ["alpha", "audit-cp"]
+
+    board = client.get("/render/board")
+    assert board.status_code == 200
+    assert board.headers["content-type"].startswith("text/plain")
+    assert "Auto-rendered from `mu_coord`" in board.text
+    assert "## Sessions" in board.text
+    assert "## Live leases" in board.text
+
+    decisions_md = client.get("/render/decisions")
+    assert decisions_md.status_code == 200
+    assert "# Open decisions" in decisions_md.text
+    assert "do not hand-edit" in decisions_md.text
+
+
+# ------------------------------------------------------------------------------------------------ sessions ---
+
+def test_register_heartbeat_and_signoff(client):
+    session = register(client, "alpha", pid=4242, harness="opencode")
+    assert session["status"] == "active" and session["pid"] == 4242
+
+    heartbeat = client.post("/sessions/alpha/heartbeat", json={"status": "paused"})
+    assert heartbeat.status_code == 200
+    assert heartbeat.json()["status"] == "paused"
+
+    resumed = client.post("/sessions/alpha/heartbeat", json={})
+    assert resumed.json()["status"] == "paused"                 # no status: the session keeps the state it has
+
+    signed = client.post("/sessions/alpha/signoff",
+                         json={"landed": "abc1234", "open_items": "nothing", "summary": "done"})
+    assert signed.status_code == 200
+    body = signed.json()
+    assert body["status"] == "signed_off"
+    assert body["message"]["kind"] == "SIGN-OFF"
+
+    # Reusing the label after the SIGN-OFF is a conflict, not a silent overwrite.
+    again = client.post("/sessions/register", json={
+        "label": "alpha", "model": "deepseek-v4.1-flash", "agent_class": "deepseek", "role": "builder",
+        "box": "pc1",
+    })
+    assert again.status_code == 409
+    assert again.json()["detail"]["error"] == "SessionSignedOffError"
+
+
+def test_register_body_validation_is_422(client):
+    response = client.post("/sessions/register", json={"label": "alpha"})
+    assert response.status_code == 422
+
+
+# --------------------------------------------------------------------------------------------------- leases ---
+
+def test_lease_claim_renew_verify_release(client):
+    register(client, "alpha")
+    claimed = client.post("/leases/claim", json={
+        "resource_key": "pc:pc1", "holder_label": "alpha", "box": "pc1", "purpose": "Madden run",
+        "ttl_seconds": 600, "owner_pid": 4242, "lease_kind": "madden_launch",
+    })
+    assert claimed.status_code == 200, claimed.text
+    lease = claimed.json()
+    assert lease["fencing_token"] >= 1 and lease["renewed"] is False
+
+    renewed = client.post("/leases/renew", json={
+        "resource_key": "pc:pc1", "holder_label": "alpha", "fencing_token": lease["fencing_token"],
+        "ttl_seconds": 900,
+    })
+    assert renewed.status_code == 200
+
+    verified = client.get("/leases/verify", params={
+        "resource_key": "pc:pc1", "holder_label": "alpha", "fencing_token": lease["fencing_token"],
+    })
+    assert verified.json()["verified"] is True
+    stale = client.get("/leases/verify", params={
+        "resource_key": "pc:pc1", "holder_label": "alpha", "fencing_token": lease["fencing_token"] + 99,
+    })
+    assert stale.json()["verified"] is False
+
+    released = client.post("/leases/release", json={"resource_key": "pc:pc1", "actor_label": "alpha"})
+    assert released.status_code == 200 and released.json()["released"] is True
+    assert client.get("/status").json()["counts"]["leases"] == 0
+
+
+def test_lease_conflict_is_409_and_unknown_holder_is_404(client):
+    register(client, "alpha")
+    register(client, "beta")
+    client.post("/leases/claim", json={"resource_key": "file:tools/x.py", "holder_label": "alpha", "box": "pc1",
+                                       "purpose": "editing"})
+    conflict = client.post("/leases/claim", json={"resource_key": "file:tools/x.py", "holder_label": "beta",
+                                                 "box": "pc1", "purpose": "editing too"})
+    assert conflict.status_code == 409
+    detail = conflict.json()["detail"]
+    assert detail["error"] == "LeaseConflictError" and "alpha" in detail["message"]
+
+    unknown = client.post("/leases/claim", json={"resource_key": "db:madden", "holder_label": "nobody", "box": "pc1",
+                                                "purpose": "why"})
+    assert unknown.status_code == 404
+    assert unknown.json()["detail"]["error"] == "NotFoundError"
+
+
+def test_lease_release_by_a_stranger_is_403(client):
+    register(client, "alpha")
+    register(client, "beta")
+    client.post("/leases/claim", json={"resource_key": "file:tools/x.py", "holder_label": "alpha", "box": "pc1",
+                                       "purpose": "editing"})
+    refused = client.post("/leases/release", json={"resource_key": "file:tools/x.py", "actor_label": "beta",
+                                                   "reason": "I want it"})
+    assert refused.status_code == 403
+    assert refused.json()["detail"]["error"] == "NotPermittedError"
+
+
+def test_lease_ttl_validation_is_422(client):
+    register(client, "alpha")
+    response = client.post("/leases/claim", json={"resource_key": "file:tools/x.py", "holder_label": "alpha",
+                                                 "box": "pc1", "purpose": "editing", "ttl_seconds": 0})
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"] == "ValidationError"
+
+
+# ---------------------------------------------------------------------------------------------------- tasks ---
+
+def test_tasks_create_list_claim_transition(client):
+    register(client, "alpha", role="builder")
+    register(client, "audit-cp", role="auditor")
+    created = client.post("/tasks", json={"kind": "audit", "title": "Audit U3", "assigned_role": "auditor",
+                                          "created_by": "orchestrator-4", "trace_id": "TR-u3",
+                                          "files": ["tools/mu_coord/server.py"]})
+    assert created.status_code == 200, created.text
+    task = created.json()
+    assert task["task_id"] == "T-0001" and task["state"] == "open" and task["files"] == ["tools/mu_coord/server.py"]
+
+    queue = client.get("/tasks", params={"state": "open,claimed"})
+    assert [entry["task_id"] for entry in queue.json()] == ["T-0001"]
+
+    claimed = client.post("/tasks/T-0001/claim", json={"owner_label": "audit-cp"})
+    assert claimed.status_code == 200 and claimed.json()["owner_label"] == "audit-cp"
+
+    twice = client.post("/tasks/T-0001/claim", json={"owner_label": "alpha"})
+    assert twice.status_code == 409
+    assert twice.json()["detail"]["error"] == "TaskConflictError"
+
+    in_review = client.post("/tasks/T-0001/transition", json={"actor_label": "audit-cp", "state": "in_review"})
+    assert in_review.status_code == 200
+    cleared = client.post("/tasks/T-0001/transition", json={"actor_label": "audit-cp", "state": "ready_to_merge",
+                                                           "branch_name": "coord-u3-mu-coord-interfaces",
+                                                           "commit_sha": "abc1234"})
+    assert cleared.status_code == 200
+    assert cleared.json()["branch_name"] == "coord-u3-mu-coord-interfaces"
+
+    # A builder cannot set an audit verdict; the store refuses and the server maps that to 409.
+    client.post("/tasks", json={"kind": "audit", "title": "Audit U4", "assigned_role": "auditor",
+                                "created_by": "orchestrator-4"})
+    client.post("/tasks/T-0002/claim", json={"owner_label": "audit-cp"})
+    client.post("/tasks/T-0002/transition", json={"actor_label": "audit-cp", "state": "in_review"})
+    verdict = client.post("/tasks/T-0002/transition", json={"actor_label": "alpha", "state": "closed"})
+    assert verdict.status_code == 409
+    assert verdict.json()["detail"]["error"] == "TaskTransitionError"
+
+
+# ------------------------------------------------------------------------------------------------- messages ---
+
+def test_post_inbox_and_ack(client):
+    register(client, "alpha")
+    register(client, "beta")
+    posted = post(client, "alpha", to_labels=["beta"])
+    assert posted.status_code == 200, posted.text
+    message = posted.json()
+    assert message["number"] == "M-0001"
+    assert message["deliveries"] == [{"recipient_label": "beta", "status": "pending", "reason": None}]
+
+    inbox = client.get("/inbox/beta")
+    assert inbox.status_code == 200
+    entries = inbox.json()
+    assert [entry["number"] for entry in entries] == ["M-0001"]
+    assert entries[0]["sender_label"] == "alpha"
+
+    acked = client.post("/inbox/beta/ack", json={"message_ids": [message["message_id"]]})
+    assert acked.json()["acked"] == 1
+    assert client.get("/inbox/beta").json() == []
+    assert len(client.get("/inbox/beta", params={"include_acked": True}).json()) == 1
+
+
+def test_message_to_a_dead_label_is_a_dlq_warning(client):
+    register(client, "alpha")
+    posted = post(client, "alpha", to_labels=["ghost-session"], to_roles=["builder"])
+    assert posted.status_code == 200
+    body = posted.json()
+    assert any("ghost-session" in warning for warning in body["warnings"])
+    assert {"recipient_label": "dlq:ghost-session", "status": "dlq", "reason": "unknown_label"} in body["deliveries"]
+
+
+def test_post_with_an_absolute_artifact_path_is_refused(client):
+    register(client, "alpha")
+    response = post(client, "alpha", artifact_path="/home/jrereyi/Project-Mu/data/x.json")
+    assert response.status_code == 422
+    assert "absolute path" in response.json()["detail"]["message"]
+
+
+# ------------------------------------------------------------------------------------------------ artifacts ---
+
+def test_artifact_put_and_get_over_http(client):
+    register(client, "alpha")
+    put = client.post("/artifacts", json={"box": "pc2", "created_by": "pc2-agent",
+                                          "content_text": "# receipt\n\nall green\n",
+                                          "rel_path": "docs/reference/PC2_RUNBOOK.md"})
+    assert put.status_code == 200, put.text
+    artifact = put.json()
+    assert artifact["ref"] == "art:ART-0001" and artifact["bytes"] > 0
+
+    fetched = client.get(f"/artifacts/{artifact['artifact_id']}")
+    assert fetched.status_code == 200
+    body = fetched.json()
+    assert body["content_text"] == "# receipt\n\nall green\n"
+    assert body["box"] == "pc2" and body["sha256"] == artifact["sha256"]
+
+    # The `art:` spelling is accepted too, which is how a message refers to it.
+    assert client.get(f"/artifacts/art:{artifact['artifact_id']}").json()["artifact_id"] == artifact["artifact_id"]
+    missing = client.get("/artifacts/ART-9999")
+    assert missing.status_code == 404
+
+    traversal = client.post("/artifacts", json={"box": "pc1", "created_by": "alpha", "content_text": "x",
+                                                "rel_path": "../etc/passwd"})
+    assert traversal.status_code == 422
+
+
+# ------------------------------------------------------------------------------------------------ decisions ---
+
+def test_decisions_propose_and_decide(client):
+    register(client, "alpha", role="orchestrator")
+    proposed = client.post("/decisions/propose", json={"title": "Use one coordinator", "body": "D5 says so",
+                                                       "proposed_by": "alpha"})
+    assert proposed.status_code == 200
+    decision = proposed.json()
+    assert decision["ref"] == "D1" and decision["status"] == "open"
+    assert decision["principal"] == "agent_proposal"
+
+    assert [entry["id"] for entry in client.get("/decisions", params={"status": "open"}).json()] == [1]
+
+    # An agent may not decide: the store refuses, the server answers 403.
+    agent = client.post("/decisions/decide", json={"title": "Use one coordinator", "body": "yes", "principal": "agent",
+                                                   "decision_id": 1})
+    assert agent.status_code == 403
+    assert agent.json()["detail"]["error"] == "NotPermittedError"
+
+    decided = client.post("/decisions/decide", json={"title": "Use one coordinator", "body": "Approved.",
+                                                      "decision_id": 1, "decided_by": "jr"})
+    assert decided.status_code == 200, decided.text
+    assert decided.json()["status"] == "decided" and decided.json()["decided_by"] == "jr"
+    # Deciding it twice is refused rather than overwriting the record.
+    assert client.post("/decisions/decide", json={"title": "x", "body": "y", "decision_id": 1}).status_code == 422
+
+
+# ---------------------------------------------------------------------------------------------- the guard ---
+
+def test_loopback_needs_no_token(client):
+    assert client.get("/health").status_code == 200
+
+
+def test_tailscale_needs_and_accepts_the_bearer_token(store):
+    app = create_app(store=store, token=TOKEN)
+    with TestClient(app, client=TAILSCALE) as tailnet:
+        assert tailnet.get("/health").status_code == 401
+        assert tailnet.get("/health").headers["www-authenticate"] == "Bearer"
+        assert tailnet.get("/health", headers={"Authorization": "Bearer wrong"}).status_code == 401
+        assert tailnet.get("/health", headers={"Authorization": "Basic abc"}).status_code == 401
+        allowed = tailnet.get("/health", headers=AUTH)
+        assert allowed.status_code == 200
+        # A write over the tailnet is authenticated exactly the same way.
+        assert tailnet.post("/sessions/register", headers=AUTH, json={
+            "label": "pc2-orchestrator", "model": "deepseek-v4.1-flash", "agent_class": "deepseek",
+            "role": "orchestrator", "box": "pc2",
+        }).status_code == 200
+
+
+def test_tailscale_without_a_configured_token_fails_closed(store):
+    app = create_app(store=store, token="")
+    with TestClient(app, client=TAILSCALE) as tailnet:
+        response = tailnet.get("/health", headers={"Authorization": "Bearer anything"})
+        assert response.status_code == 401
+        assert "MU_COORD_TOKEN" in response.json()["detail"]["message"]
+
+
+def test_a_non_tailscale_remote_is_403_even_with_the_token(store):
+    app = create_app(store=store, token=TOKEN)
+    with TestClient(app, client=REMOTE) as remote:
+        assert remote.get("/health").status_code == 403
+        assert remote.get("/health", headers=AUTH).status_code == 403
+        assert remote.post("/messages", headers=AUTH, json={}).status_code == 403
+
+
+# ----------------------------------------------------------------------------------------------- the stream ---
+
+def test_event_stream_emits_posted_events(client):
+    register(client, "alpha")
+    register(client, "beta")
+    with client.stream("GET", "/events/stream", params={"since": 0, "limit": 2}) as response:
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/event-stream")
+        text = "".join(response.iter_text())
+    blocks = [block for block in text.split("\n\n") if block.startswith("id:")]
+    assert len(blocks) == 2
+    assert "event: session.start" in blocks[0]
+    payload = json.loads(blocks[0].split("data: ", 1)[1])
+    assert payload["event_type"] == "session.start" and payload["entity_id"] == "alpha"
+
+
+def test_event_stream_from_now_only_shows_new_events(client):
+    register(client, "alpha")
+    # With no `since`, the stream starts at the current sequence number: a subscriber is never replayed history.
+    # The short timeout is the test's way of asking an idle stream to close itself and say so.
+    with client.stream("GET", "/events/stream", params={"limit": 1, "timeout": 0.5}) as response:
+        text = "".join(response.iter_text())
+    assert "id:" not in text
+    assert "event: timeout" in text
+    # An explicit `since` does replay: this is how a reconnecting client resumes without losing an event.
+    post(client, "alpha", to_labels=["all"])
+    with client.stream("GET", "/events/stream", params={"since": 1, "limit": 1, "timeout": 5}) as response:
+        text = "".join(response.iter_text())
+    assert "event: msg.post" in text
+
+
+# ---------------------------------------------------------------------------------------------------- mcp ---
+
+def test_http_mcp_endpoint_speaks_json_rpc(client):
+    initialize = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                           "params": {"protocolVersion": "2025-03-26", "capabilities": {}}})
+    assert initialize.status_code == 200
+    assert initialize.json()["result"]["protocolVersion"] == "2025-03-26"
+    assert initialize.json()["result"]["serverInfo"]["name"] == "mu-coord"
+
+    tools = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+    assert len(tools.json()["result"]["tools"]) == 13
+
+    resources = client.post("/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "resources/list", "params": {}})
+    assert [entry["uri"] for entry in resources.json()["result"]["resources"]] == [
+        "coord://status", "coord://board", "coord://leases", "coord://tasks/open", "coord://decisions/open",
+    ]
+
+    # A notification gets 202 and no body, which is what an MCP client expects.
+    assert client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}).status_code == 202
+
+    # Bad arguments are a JSON-RPC error inside a 200 response, not an HTTP failure.
+    bad = client.post("/mcp", json={"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                                    "params": {"name": "coord_post", "arguments": {"sender_label": "alpha"}}})
+    assert bad.status_code == 200
+    assert bad.json()["error"]["code"] == -32602

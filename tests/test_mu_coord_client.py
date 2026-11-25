@@ -1,0 +1,388 @@
+"""`tools/mu_coord/client.py` and the CLI: one caller, two transports, and the D5 anti-split-brain refusal.
+
+`CoordClient` is the seam every interface sits on, so these tests pin both sides of it:
+
+- **HTTP mode** against a real uvicorn server on a free loopback port (`start_background_server`), doing the full
+  round trip a PC-2 session would — register, post, inbox, ack, claim/renew/verify, task, artifact, decision, board,
+  status — and checking that the server's 404/403/409 map back to the same `CoordStore` exception classes the local
+  transport raises, so a caller never learns which one it is talking to.
+- **Local mode** on PC-1, and the refusal on PC-2: with `MU_BOX=pc2` or `MU_PILOT_MACHINE=pc2` and no `MU_COORD_URL`,
+  or a URL that does not answer, `CoordClient` raises `SplitBrainError` **before opening anything**, so no database
+  file exists afterwards. A wrong token is a reachable daemon answering 401 and must not fall back either.
+
+The CLI is run as a real subprocess (`python3 -m tools.mu_coord …`) because that is how a session uses it: `--help`
+names every subcommand and exits 0, a local run works end to end, a run against the live HTTP server works with
+`MU_BOX=pc2` and creates no local file, and `decide` refuses without `--human` or `MU_COORD_JR_TOKEN`.
+"""
+
+from __future__ import annotations
+
+import http.server
+import json
+import os
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+
+from tools.mu_coord import CoordStore
+from tools.mu_coord.client import CoordClient, SplitBrainError
+from tools.mu_coord.server import create_app, start_background_server
+from tools.mu_coord.store import CoordError, LeaseConflictError, NotFoundError, NotPermittedError
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+MODEL = "deepseek-v4.1-flash"
+TOKEN = "client-test-token-2c91"
+# The environment a subprocess must not inherit: any of these would pick its transport for it.
+SCRUBBED_ENV = ("MU_COORD_URL", "MU_COORD_TOKEN", "MU_BOX", "MU_PILOT_MACHINE", "MU_COORD_LOCAL_FALLBACK",
+                "MU_COORD_JR_TOKEN", "MU_COORD_DB")
+
+
+# -------------------------------------------------------------------------------------------------- fixtures ---
+
+@pytest.fixture
+def live_server(tmp_path):
+    """A real uvicorn server over a tmp database; yields `(client, base_url)` and stops the server afterwards."""
+    store = CoordStore(tmp_path / "coord.db")
+    app = create_app(store=store, token=TOKEN)
+    server, thread, port = start_background_server(app)
+    client = CoordClient(url=f"http://127.0.0.1:{port}", token=TOKEN, env={})
+    try:
+        yield client, f"http://127.0.0.1:{port}"
+    finally:
+        client.close()
+        server.should_exit = True
+        thread.join(timeout=15)
+        store.close()
+
+
+def register(client, label, *, role="builder", box="pc1", model=MODEL, agent_class="deepseek"):
+    return client.register_session(label, model, agent_class, role, box)
+
+
+class _UnauthorisedHandler(http.server.BaseHTTPRequestHandler):
+    """Answers every request the way the daemon answers a tailnet caller with the wrong token."""
+
+    def do_GET(self):                                        # noqa: N802 - http.server's own spelling
+        body = json.dumps({"detail": {"error": "Unauthorized",
+                                      "message": "a non-loopback request needs Authorization: Bearer "
+                                                 "$MU_COORD_TOKEN"}}).encode("utf-8")
+        self.send_response(401)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_args):
+        pass
+
+
+@pytest.fixture
+def unauthorised_url():
+    """A stand-in daemon that always answers 401, for the "reachable but refusing" half of the D5 rule."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _UnauthorisedHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def cli_env(**overrides):
+    """A clean environment for the CLI subprocess: the machine's own, minus the coordination variables."""
+    env = {key: value for key, value in os.environ.items() if key not in SCRUBBED_ENV}
+    env.update({key: str(value) for key, value in overrides.items()})
+    return env
+
+
+def run_cli(*args, env):
+    return subprocess.run([sys.executable, "-m", "tools.mu_coord", *args], cwd=str(REPO_ROOT), env=env,
+                          capture_output=True, text=True, timeout=120)
+
+
+# ----------------------------------------------------------------------------------------------- local mode ---
+
+def test_local_mode_roundtrip(tmp_path):
+    db = tmp_path / "coord.db"
+    with CoordClient(db_path=db, env={}) as client:
+        assert client.mode == "local"
+        register(client, "alpha")
+        register(client, "beta", role="auditor", box="pc2")
+
+        posted = client.post_message("alpha", MODEL, "NOTICE", "starting", to_labels=["beta"], topic="builds")
+        assert posted["number"] == "M-0001"
+        assert client.get_inbox("beta")[0]["number"] == "M-0001"
+        assert client.ack_messages("beta", [posted["message_id"]]) == 1
+        assert client.get_inbox("beta") == []
+        assert len(client.get_inbox("beta", include_acked=True)) == 1
+
+        lease = client.claim_lease("pc:pc1", "alpha", "pc1", "Madden run", ttl_seconds=600)
+        assert client.verify_lease("pc:pc1", "alpha", lease["fencing_token"]) is True
+        assert client.verify_lease("pc:pc1", "alpha", lease["fencing_token"] + 1) is False
+        with pytest.raises(LeaseConflictError):
+            client.claim_lease("pc:pc1", "beta", "pc2", "also Madden")
+        released = client.release_lease("pc:pc1", "alpha")
+        assert released["released"] is True
+
+        task = client.create_task("audit", "Audit the client", "auditor", "alpha")
+        assert client.claim_task(task["task_id"], "beta")["state"] == "claimed"
+        assert client.transition_task(task["task_id"], "beta", "in_review")["state"] == "in_review"
+        assert [entry["task_id"] for entry in client.list_tasks(states=["in_review"])] == [task["task_id"]]
+
+        artifact = client.put_artifact("pc1", "# receipt\n", "alpha")
+        assert client.get_artifact(artifact["ref"])["content_text"] == "# receipt\n"
+
+        proposal = client.propose_decision("One board", "mu_coord owns it", "alpha")
+        assert proposal["status"] == "open"
+        assert [entry["ref"] for entry in client.list_decisions(status="open")] == [proposal["ref"]]
+        decided = client.record_decision("One board", "approved", decision_id=proposal["id"])
+        assert decided["status"] == "decided"
+
+        snapshot = client.status()
+        assert snapshot["counts"]["sessions"] == 2
+        assert "## Sessions" in client.board()
+        assert "# Open decisions" in client.decisions_md()
+        assert client.health()["journal_mode"] == "wal"
+
+
+def test_local_mode_raises_the_stores_own_exceptions(tmp_path):
+    with CoordClient(db_path=tmp_path / "coord.db", env={}) as client:
+        register(client, "alpha")
+        with pytest.raises(NotFoundError):
+            client.get_artifact("ART-0001")
+        with pytest.raises(NotPermittedError):
+            client.record_decision("x", "y", principal="agent")
+
+
+# ------------------------------------------------------------------------------------------------ http mode ---
+
+def test_http_mode_against_a_live_server(live_server):
+    client, base_url = live_server
+    assert client.mode == "http" and client.base_url == base_url
+
+    register(client, "alpha")
+    register(client, "beta", role="auditor", box="pc2")
+    assert client.status()["counts"]["sessions"] == 2
+
+    posted = client.post_message("alpha", MODEL, "NOTICE", "over the wire", to_labels=["beta"])
+    assert posted["number"] == "M-0001"
+    assert client.get_inbox("beta")[0]["summary"] == "over the wire"
+    assert client.ack_messages("beta", [posted["message_id"]]) == 1
+    assert client.get_inbox("beta") == []
+
+    lease = client.claim_lease("file:tools/x.py", "alpha", "pc1", "editing", ttl_seconds=600)
+    renewed = client.renew_lease("file:tools/x.py", "alpha", lease["fencing_token"], ttl_seconds=900)
+    assert renewed["fencing_token"] == lease["fencing_token"]
+    assert client.verify_lease("file:tools/x.py", "alpha", lease["fencing_token"]) is True
+    with pytest.raises(LeaseConflictError):
+        client.claim_lease("file:tools/x.py", "beta", "pc2", "reading")
+    with pytest.raises(NotPermittedError):
+        # An auditor may not release a live lease it does not hold; only the holder, the TTL or a sign-off ends it.
+        client.release_lease("file:tools/x.py", "beta")
+
+    task = client.create_task("fix", "A fix", "builder", "alpha")
+    assert client.claim_task(task["task_id"], "alpha")["state"] == "claimed"
+    assert client.transition_task(task["task_id"], "alpha", "in_review")["state"] == "in_review"
+
+    artifact = client.put_artifact("pc2", "# pc2 receipt\n", "beta", rel_path="docs/reference/PC2_RUNBOOK.md")
+    assert client.get_artifact(artifact["artifact_id"])["content_text"] == "# pc2 receipt\n"
+
+    proposal = client.propose_decision("Proposal over HTTP", "body", "alpha")
+    assert client.list_decisions(status="open")[0]["ref"] == proposal["ref"]
+    assert client.record_decision("Proposal over HTTP", "decided", decision_id=proposal["id"])["status"] == "decided"
+
+    assert "## Sessions" in client.board()
+    assert "# Open decisions" in client.decisions_md()
+    health = client.health()
+    assert health["status"] == "ok" and health["journal_mode"] == "wal"
+
+
+def test_http_mode_maps_refusals_and_404s(live_server):
+    client, _ = live_server
+    register(client, "alpha")
+    with pytest.raises(NotFoundError):
+        client.get_artifact("ART-9999")
+    with pytest.raises(NotPermittedError):
+        client.record_decision("x", "y", principal="agent")
+    with pytest.raises(CoordError):
+        client.claim_lease("pc:pc1", "ghost", "pc1", "nothing")
+
+
+def test_a_401_is_a_refusal_not_a_local_fallback(tmp_path, unauthorised_url):
+    """A daemon that answers 401 is reachable: the client must raise, and must not open a local database.
+
+    The live server in `live_server` binds loopback, where a token is not required, so this rule is checked against a
+    stand-in that answers exactly as the daemon does for a tailnet caller with the wrong token.
+    """
+    db = tmp_path / "never.db"
+    with pytest.raises(CoordError) as caught:
+        CoordClient(url=unauthorised_url, token="wrong-token",
+                    env={"MU_BOX": "pc2", "MU_COORD_DB": str(db)}, timeout=5)
+    assert "MU_COORD_TOKEN" in str(caught.value)
+    assert not db.exists()
+
+
+# ------------------------------------------------------------------------------------- anti-split-brain (D5) ---
+
+@pytest.mark.parametrize("env", [
+    {"MU_BOX": "pc2"},
+    {"MU_PILOT_MACHINE": "pc2"},
+    {"MU_BOX": "pc1", "MU_COORD_LOCAL_FALLBACK": "0"},
+])
+def test_a_forbidden_local_database_is_refused_and_creates_nothing(tmp_path, env):
+    db = tmp_path / "coord.db"
+    with pytest.raises(SplitBrainError) as caught:
+        CoordClient(env={**env, "MU_COORD_DB": str(db)})
+    assert "MU_COORD_URL" in str(caught.value)
+    assert "split the board in two" in str(caught.value)
+    assert not db.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_pc2_refuses_when_the_daemon_is_unreachable_and_still_creates_nothing(tmp_path):
+    db = tmp_path / "coord.db"
+    with pytest.raises(SplitBrainError) as caught:
+        CoordClient(url="http://127.0.0.1:9", env={"MU_BOX": "pc2", "MU_COORD_DB": str(db)}, timeout=1)
+    message = str(caught.value)
+    assert "did not answer" in message and "MU_COORD_URL" in message
+    assert not db.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_pc1_may_fall_back_to_local_with_a_warning(tmp_path):
+    db = tmp_path / "coord.db"
+    with CoordClient(url="http://127.0.0.1:9", env={"MU_COORD_DB": str(db)}, timeout=1) as client:
+        assert client.mode == "local"
+        assert "did not answer" in client.warning
+        assert db.exists()
+
+
+def test_the_store_is_not_created_on_a_pc2_start_up_refusal(tmp_path):
+    """The refusal is before any I/O: no database, no `-wal`/`-shm` sidecar, no parent directory."""
+    target = tmp_path / "nested" / "coord.db"
+    with pytest.raises(SplitBrainError):
+        CoordClient(env={"MU_BOX": "pc2", "MU_COORD_DB": str(target)})
+    assert not target.parent.exists()
+
+
+# ----------------------------------------------------------------------------------------------------- CLI ---
+
+def test_cli_help_names_every_subcommand_and_exits_zero():
+    result = run_cli("--help", env=cli_env())
+    assert result.returncode == 0
+    for name in ("status", "board", "register", "heartbeat", "signoff", "claim", "renew", "release", "post", "inbox",
+                 "ack", "task-create", "task-update", "put-artifact", "get-artifact", "decisions", "propose",
+                 "decide", "mcp-stdio", "serve"):
+        assert name in result.stdout
+
+
+def test_cli_local_roundtrip(tmp_path):
+    db = tmp_path / "coord.db"
+    env = cli_env(MU_COORD_DB=db)
+
+    registered = run_cli("register", "--label", "alpha", "--model", MODEL, "--agent-class", "deepseek",
+                         "--role", "builder", "--box", "pc1", env=env)
+    assert registered.returncode == 0, registered.stderr
+    assert "registered alpha" in registered.stdout
+    assert run_cli("register", "--label", "beta", "--model", MODEL, "--agent-class", "deepseek", "--role",
+                   "auditor", "--box", "pc2", env=env).returncode == 0
+
+    posted = run_cli("post", "--label", "alpha", "--model", MODEL, "--kind", "NOTICE", "--summary",
+                     "cli hello", "--to", "beta", env=env)
+    assert posted.returncode == 0, posted.stderr
+    assert "posted M-0001" in posted.stdout
+
+    inbox = run_cli("inbox", "--label", "beta", env=env)
+    assert "M-0001" in inbox.stdout and "cli hello" in inbox.stdout
+    assert run_cli("ack", "--label", "beta", "--all", env=env).returncode == 0
+    assert "nothing unread" in run_cli("inbox", "--label", "beta", env=env).stdout
+
+    claimed = run_cli("claim", "--resource", "pc:pc1", "--label", "alpha", "--box", "pc1", "--purpose",
+                      "Madden run", "--ttl", "600", env=env)
+    assert claimed.returncode == 0, claimed.stderr
+    token = claimed.stdout.split("token ")[1].split()[0]
+    assert run_cli("renew", "--resource", "pc:pc1", "--label", "alpha", "--fencing-token", token,
+                   env=env).returncode == 0
+    assert run_cli("release", "--resource", "pc:pc1", "--label", "alpha", env=env).returncode == 0
+
+    assert run_cli("task-create", "--kind", "fix", "--title", "A fix", "--role", "builder", "--created-by",
+                   "alpha", env=env).returncode == 0
+    assert run_cli("task-update", "--task", "T-0001", "--label", "alpha", "--state", "claimed",
+                   env=env).returncode == 0
+
+    receipt = tmp_path / "receipt.md"
+    receipt.write_text("# receipt\n", encoding="utf-8")
+    stored = run_cli("put-artifact", "--box", "pc1", "--created-by", "alpha", "--file", str(receipt), env=env)
+    assert stored.returncode == 0 and "art:ART-0001" in stored.stdout
+    fetched = run_cli("get-artifact", "--id", "ART-0001", env=env)
+    assert fetched.stdout == "# receipt\n"
+
+    assert "alpha" in run_cli("status", env=env).stdout
+    assert "## Sessions" in run_cli("board", env=env).stdout
+    assert run_cli("propose", "--title", "A proposal", "--body", "do it", "--by", "alpha", env=env).returncode == 0
+    assert "D1" in run_cli("decisions", "--status", "open", env=env).stdout
+    assert run_cli("signoff", "--label", "beta", "--landed", "abc1234", env=env).returncode == 0
+
+
+def test_cli_refuses_on_pc2_with_no_url_and_creates_no_database(tmp_path):
+    db = tmp_path / "coord.db"
+    result = run_cli("status", env=cli_env(MU_BOX="pc2", MU_COORD_DB=db))
+    assert result.returncode == 3
+    assert "MU_COORD_URL" in result.stderr
+    assert not db.exists()
+
+
+def test_cli_against_the_live_http_server_creates_no_local_file(tmp_path, live_server):
+    _, base_url = live_server
+    never = tmp_path / "never.db"
+    env = cli_env(MU_COORD_URL=base_url, MU_COORD_TOKEN=TOKEN, MU_BOX="pc2", MU_COORD_DB=never)
+
+    registered = run_cli("register", "--label", "pc2-orchestrator", "--model", MODEL, "--agent-class", "deepseek",
+                         "--role", "orchestrator", "--box", "pc2", env=env)
+    assert registered.returncode == 0, registered.stderr
+    posted = run_cli("post", "--label", "pc2-orchestrator", "--model", MODEL, "--kind", "NOTICE", "--summary",
+                     "from pc2", "--to", "all", env=env)
+    assert posted.returncode == 0, posted.stderr
+    assert "posted M-0001" in posted.stdout
+
+    status = run_cli("status", env=env)
+    assert status.returncode == 0 and "pc2-orchestrator" in status.stdout
+    assert "## Sessions" in run_cli("board", env=env).stdout
+    assert not never.exists()
+
+
+def test_cli_decide_requires_a_human_principal(tmp_path):
+    db = tmp_path / "coord.db"
+    env = cli_env(MU_COORD_DB=db)
+    assert run_cli("register", "--label", "alpha", "--model", MODEL, "--agent-class", "deepseek",
+                   "--role", "orchestrator", "--box", "pc1", env=env).returncode == 0
+    proposed = run_cli("propose", "--title", "Ship it", "--body", "when green", "--by", "alpha", env=env)
+    assert proposed.returncode == 0, proposed.stderr
+
+    refused = run_cli("decide", "--id", "1", "--title", "Ship it", "--body", "approved", env=env)
+    assert refused.returncode == 3
+    assert "--human" in refused.stderr and "MU_COORD_JR_TOKEN" in refused.stderr
+
+    declared = run_cli("decide", "--id", "1", "--title", "Ship it", "--body", "approved", "--human", env=env)
+    assert declared.returncode == 0, declared.stderr
+    assert "decided by jr" in declared.stdout
+
+    by_token = cli_env(MU_COORD_DB=db, MU_COORD_JR_TOKEN="jr-token")
+    assert run_cli("decide", "--title", "Another", "--body", "yes", env=by_token).returncode == 0
+
+
+def test_cli_json_output_is_the_stores_structure(tmp_path):
+    db = tmp_path / "coord.db"
+    env = cli_env(MU_COORD_DB=db)
+    run_cli("register", "--label", "alpha", "--model", MODEL, "--agent-class", "deepseek", "--role", "builder",
+            "--box", "pc1", env=env)
+    result = run_cli("status", "--json", env=env)
+    assert result.returncode == 0, result.stderr
+    snapshot = json.loads(result.stdout)
+    assert snapshot["counts"]["sessions"] == 1
+    assert snapshot["sessions"]["active"][0]["label"] == "alpha"
