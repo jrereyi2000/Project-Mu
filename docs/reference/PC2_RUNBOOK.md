@@ -86,15 +86,29 @@ it launched. The pins on 2026-11-20 16:45 are:
 
 | pack | entries / enabled | fingerprint |
 |---|---|---|
-| `Mu Base` | 68 / 20 | `33e23b43893cf55e28bc3275cadbd0289ea238bcc9d91a00cbc784d0fa53c54d` |
-| `Mu Test` | 71 / 22 | `5f03745f53a9c56672fd9cf4829f7dbf46d118e15f2a14e2421ad98f079b1a4a` |
-| `Mu Tune` | 68 / 47 | `df2812b28be44e88e8cbb07da94633ce91b9fdb2aff9a8a85b254f65f3a83b6c` |
-| `Mu Bench` | 67 / 23 | `3da88c6e129ef378b8d85dd45e13496fc8d8ff547686ece21bf82e4a8ff1a971` |
+| `Mu Base` | 68 / 16 | `5e330f336f1c2b0e39ff4d479c7dda137ece2d750b3efb95d137880d3c450673` |
+| `Mu Test` | 71 / 16 | `d2a3a0ad46f2d840d1bd612e1d2ff3039ed6721ab6caa774d453a7d09590b923` |
+| `Mu Tune` | 68 / 43 | `f4b31d9e265d8a4cf38f760233676bd0c58f740e18b4f3e2e0eecea0030a68d5` |
+| `Mu Bench` | 67 / 20 | `b074469f4c7033bd5b8bf20653ac613ac99cf5560c6d1b9bf5e196371f0f9715` |
+| `Mu Base NoStadium` | 45 / 20 | `532f4b806dd07f44970510d90fde9a889d541171f934571fc728d5c23f8d5b47` |
 
 **Re-pinned 2026-11-21 08:23 (JR): `Mu Test` now enables `Mu_Buf12_b3487906.fbmod`** — the Tier T
 cohort mod — so its fingerprint moved from `56bfcb7b…` (71/21) to **`5f03745f…` (71/22)**. Any run
 on the older hash predates the mod; `ModData/Mu Test` had to be deleted first (the skip-copy rule
 above), and the re-apply took it back to 3.2 GB with `applied_verified: true`.
+
+**2026-11-24 20:2x, reconciled to PC-1's 3487916 recovery (M-2614).** The game moved to build
+**3487916**, so every 7906-built mod fails on it. PC-1 rebuilt `Mu_FranchiseOnly_b3487916.fbmod`
+(`18a71da1…`) and `Mu_Buf12_b3487916.fbmod` (`1cbf890a…`); **both were copied here and hash-checked**,
+`Mu_FranchiseOnly` was **renamed in place** to the 7916 build in `Mu Base`, `Mu Test` and `Mu Tune`
+(PC-2's `Mu Tune` carried the *generic* 3468-era file, not a 7906 one), and these flags were turned
+**off**: `FranchiseMod2.2` (Mu Test; **2.2 stays off until it is rebuilt**, D102/M-2614),
+`Madden 27 Jumbotron Mod (2.7)` (all), `smallpads27_2` / `UA-LV- JustinJefferson` /
+`JJefferson-UA Blur Smoke Custom` (Mu Bench and Mu Base NoStadium, which PC-1 had also cleared), and
+**`M27_Unlockedv84B` in `Mu Base NoStadium`** — the crash mod was still on there and the old table
+never covered that pack. **Proof of the apply:** `Mu Test` deleted then applied through the elevated
+task gave **35 files / 614 MB, 34 written inside the window, and no `crashlog.txt` entry**; the pins
+above are that tree.
 
 **Every pack on PC-2 is now clear of `M27_Unlockedv84B.fbmod`** (JR disabled it in all four on
 2026-11-20 17:50), so no PC-2 pack carries the crash. **PC-1 cleared it too**: all five `Mu *`
