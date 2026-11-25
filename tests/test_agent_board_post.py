@@ -1021,3 +1021,25 @@ def test_a_pc2_decision_without_a_coord_endpoint_is_refused_not_written(tmp_path
     assert path.read_text(encoding="utf-8") == DECISIONS
     with CoordStore(db) as store:
         assert store.conn.execute("SELECT COUNT(*) FROM decisions").fetchone()[0] == 0
+
+
+def test_the_real_coord_client_is_asked_for_the_url_by_keyword(monkeypatch):
+    """U3's `CoordClient` takes `url=` keyword-only; the bridge must pass it, not rely on the ambient environment.
+
+    The U4 unit built this by trying three constructor spellings, and the last one (`CoordClient()`) succeeded
+    without the URL — it would have read `MU_COORD_URL` from the environment instead. Now that `client.py` exists,
+    the URL must be handed over explicitly.
+    """
+    import tools.mu_coord.client as client_module
+
+    from tools import agent_board_post as module
+
+    seen = {}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+    monkeypatch.setattr(client_module, "CoordClient", FakeClient)
+    module._coord_client("http://127.0.0.1:17430")
+    assert seen.get("url") == "http://127.0.0.1:17430"

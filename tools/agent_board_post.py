@@ -417,7 +417,7 @@ def _coord_client(url):
         from tools.mu_coord.client import CoordClient
     except Exception as exc:
         raise BridgeError(f"the mu_coord HTTP client is not available ({type(exc).__name__}: {exc})")
-    for build in (lambda: CoordClient(url), lambda: CoordClient(base_url=url), lambda: CoordClient()):
+    for build in (lambda: CoordClient(url=url), lambda: CoordClient(base_url=url), lambda: CoordClient(url)):
         try:
             return build()
         except TypeError:                       # the constructor's shape differs; try the next spelling
