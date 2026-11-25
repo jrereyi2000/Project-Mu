@@ -1,6 +1,13 @@
 # Project Mu: Agent Coordination V2 (Phase 0 Board Fixes + Phase 1 SQLite WAL / MCP Control Plane) Plan
 
-**Status:** approved by JR (2026-11-24) — D1–D5 and Q1–Q3 approved as written; building, wave 1 of 3. JR confirmed the start in his own message to the DeepSeek session `build-agent-coordination-v2` (`ses_mu_1795565757_01206`): "Yes, start Wave 1 now" (2026-11-24).
+**Status:** approved by JR (2026-11-24) — D1–D5 and Q1–Q3 approved as written; building, wave 2 of 3 (wave 1 done). JR confirmed the start in his own message to the DeepSeek session `build-agent-coordination-v2` (`ses_mu_1795565757_01206`): "Yes, start Wave 1 now" (2026-11-24).
+
+**As built (wave 1):**
+- **§2.2 has no lease-state column,** so §2.3's "detached leases can be marked `transfer_requested`" is a `lease.transfer_requested` event plus a `transfer_requested` key on `sign_off`, and "sign_off closes its own QUESTIONs" is one `question.close` event per message; the lease row is kept. Both are returned by the methods.
+- **`heartbeat` auto-renews the session's unexpired leases** by each lease's own TTL (Q1); an expired lease is never resurrected — that is a new claim with a new token.
+- **`release_lease`:** a live, non-detached lease an active session holds is refused even with `force`; only the holder, its sign-off or the TTL ends it. Cross-box release needs `force=True` and logs it.
+- **The live reaper finds 71 stale items today**, not the survey's 94, and `M-2540` is already closed by a later RELEASE; the mechanism, not the number, is what U1 built.
+- **`migrate_board` reports duplicate board numbers** (5 on the live board: M-0931/2468/2545/2546/2547); the first of each pair stands because `messages.id` is a primary key, and the collision is surfaced rather than dropped.
 **Builds on:** `PROJECT_SPEC.md` §1.1 (`AGENT_CONVERSATION.md`, `tools/agent_board_*`), [`docs/reference/AGENTS.md`](../reference/AGENTS.md), [`docs/reference/PC2_RUNBOOK.md`](../reference/PC2_RUNBOOK.md) §0/§6, and [`docs/reference/OPEN_DECISIONS.md`](../reference/OPEN_DECISIONS.md) D42–D44/D100.
 
 **Goal:** Eliminate message-ID collisions, silent routing drops, zombie claims, cross-PC split-brain, and the ~98k-token board startup tax without interrupting ongoing work — by shipping immediate bugfixes to the live Markdown board tools (Wave 1 Lane A) in parallel with a local SQLite WAL coordination engine + Tailscale HTTP/MCP control plane (Wave 1 Lane B → Wave 2), bridged cleanly onto a compact read-only `AGENT_CONVERSATION.md` projection.
@@ -448,3 +455,5 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
+| U1 | 1 | coord-u1-board-fixes | /home/jrereyi/.local/share/opencode/worktree/404d9f/u1-board-fixes | merged | c92f4609 |
+| U2 | 1 | coord-u2-mu-coord-core | /home/jrereyi/.local/share/opencode/worktree/404d9f/u2-mu-coord-core | merged | 17c2332e |
