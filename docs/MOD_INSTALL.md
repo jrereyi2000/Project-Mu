@@ -85,6 +85,40 @@ builds exist** — JR's read is that they may not yet. **Enabling any of them ag
 franchise-load test, because nothing else changed. The pack fingerprints moved with this edit, so a second box must re-copy and
 re-verify rather than trust the number it had.
 
+**2026-11-24 evening: the second update that day (game build 3487916) and the restored packs.** EA updated Madden again at
+**18:55–18:56 EST** (`GamesManagerProxy::initiateUpdateV3 … slug[madden-27-base-game]` 23:55:10Z, `installedStatus=[Installed]`
+23:56:12Z) from the **already-running** client — no sign-in was needed; `Madden27.exe` stayed 254,252,944 bytes. `MmcHarness.exe
+info` reads `game_build`/`cache_build` **3487916** (file system head), while EA's own `game_installed_version` stayed
+**`v-1.0.141.28472`**, so that string is not a build marker (`MADDEN_FAILURES.md` §6). JR: **`FranchiseMod2.2.fbmod` and the
+Jumbotron mod are refused on this build.**
+- **The packs were restored from `manager_config.backup-20261124-140910-before-unlock-dependents.json`** (52 packs) with the
+  current config copied first to `manager_config.backup-20261124-191906-before-restore.json`. Only the six names below were
+  turned **off** — 21 enabled flags — and nothing else moved: every pack's entry list and order is the backup's.
+  - `FranchiseMod2.2.fbmod` — Mu Test, Mu Tune.
+  - `Madden 27 Jumbotron Mod (2.7).fbmod` — Mu Base, Mu Test, Mu Tune, Mu Base NoStadium.
+  - `smallpads27_2`, `UA-LV- JustinJefferson`, `JJefferson-UA Blur Smoke Custom` — Mu Base, Mu Test, Mu Tune, Mu Bench, Mu Base
+    NoStadium (the 14:09 backup predates the 14:09+ edit; `M27_Unlockedv84B.fbmod` itself was already off in every pack).
+- **Enabled counts now:** `Mu Base` 68/17, `Mu Test` 71/17, `Mu Tune` 71/18, `Mu Bench` 67/19, `Mu Base NoStadium` 45/19.
+  `SelectedPack` stays `Mu Tune`. Fingerprints (the restore and the rebuild below): `Mu Base`
+  `5037224a21b6ae663b310674b6bcef8ac17deaad508570141624c745faebde71`, `Mu Test`
+  `bcde9400d37f8d0902323bc63564e3a0cdb493358c9992d46fbdbc13e25fbbf2`, `Mu Tune`
+  `69e370c5d422f207924018d88affb1e3190b288a0b3efb15487d8d8cf801e9ea` — a second box re-copies and re-verifies rather than
+  trusting the numbers it had.
+- **Our own legacy mod was rebuilt for the new head and swapped in place** (same entry, same position, name only):
+  `Mu_FranchiseOnly_b3487906.fbmod` → **`Mu_FranchiseOnly_b3487916.fbmod`** (51,907 bytes, sha256 `18a71da1…6010b6`; 7 resources,
+  `check.json` game_version 3487916) in `Mu Base`, `Mu Test` and `Mu Tune`. The vanilla `common/ui/node_fe/mainmenu/corenode.ast`
+  is **byte-identical** on 3487916 (54,255 bytes, sha256 `4cf0a1c6…48de1`, `export-legacy` + `cmp` against the 3487906 copy), so
+  only the merged `ContentShared/global/RtamStorages/Presentation_Common` collector chunk was re-issued; build slug
+  `franchise_only_b3487916`. Backup before the swap: `manager_config.backup-20261124-192350-before-franchise-only-3487916.json`.
+- **The face pack was rebuilt but is off and unnamed:** `Mu_Buf12_b3487916.fbmod` (73,515,494 bytes, sha256 `1cbf890a…2126f9d0`,
+  1,071 payloads, 12/12 faces) is in the Mods folder; the packs still carry `Mu_Buf12_b3487906.fbmod`, **off**, as restored, and
+  its 2026-11-18 apply-NRE is still open (`MOD_BUILDING.md` §8).
+- **The launch is not proven on this build.** MMC applies no pack until its own SDK is updated: it opens **Update Profile SDK**
+  (*The SDK for profile 'Madden NFL 27T' is out of date … launch the game via EA app or Origin, then click Next*), writes nothing
+  under `ModData`, and the pilot's launch stopped at `mmc-moddata-leftover` naming the elevated symlink step, not this window
+  (`data/pilot_runs/2026-11-24_193706_launch`). The sequence that unblocks it is JR's: launch Madden once **vanilla** through EA
+  Desktop, then click **Next** in MMC's window.
+
 **`Mu Base` carries Mu Franchise Only (2026-11-11).** At JR's request `Mu_FranchiseOnly.fbmod` is enabled on top of `Mu Base` (highest priority, last in the pack string): it replaces `common/ui/node_fe/mainmenu/corenode.ast` so the main menu is only FRANCHISE, with the Franchise panel (CONTINUE / CREATE LOAD / SEARCH) drawn on it. `MUTRemover1.6` is off in that pack and `Mu_FranchiseMenu` is not in it, because all three touch that file. `Mu Base` therefore has no main-menu Settings route, so the pilot's `set-setting` needs vanilla or `Mu Base` with `Mu_FranchiseMenu` on (audit-2 L2, M-0447). Written 2026-11-11 with the Mod Manager closed; backup `manager_config.backup-20261111-052856-before-mu-base-franchise-only.json`; every other entry and `SelectedPack` (`Mu Test`) unchanged, and read back. Each pack `pipeline/mod_packs` builds from `Mu Base` inherits the mod; `Mu Test` already carried it.
 
 ```
