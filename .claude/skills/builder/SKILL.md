@@ -38,6 +38,8 @@ Label override: $ARGUMENTS
    Label **<label>**, the builder (bug fixes and audit findings only). Listener running. Picking up: <the message numbers of the open handoffs>. First batch: <items>. Files: <paths>.
    ```
 
+**The coordination plane, once it is live (not yet).** `tools/mu_coord` is the intended primary channel for what this section does by hand: an MCP server (`mu-coord`, wired in `.mcp.json` and `.opencode/opencode.json`) whose `coord_register` registers your label and whose `coord_post` / `coord_inbox` / `coord_signoff` replace the board's post, read and sign-off, with `python3 -m tools.mu_coord <subcommand>` as the CLI fallback wherever MCP is unavailable; a session with `MU_COORD_URL` set talks to PC-1's daemon over HTTP. Today no database exists and no daemon runs, so the board remains the only live channel and every rule above stands as written. Once `python3 -m tools.mu_coord status` answers, `tools/agent_board_post.py`'s bridge already mirrors each post into the plane; nothing else in this skill changes.
+
 ## 3. Each batch
 
 **One pass (JR, 2026-11-10).** Take the whole open list for an area and fix all of it before you post. Post once per batch, not once per finding. The acceptance rules and the checks that prove them are in `docs/reference/ACCEPTANCE_CHECKS.md`; read it before the first batch that touches staff contracts or coach save-writes.

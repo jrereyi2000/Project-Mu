@@ -1,6 +1,13 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "model": "opencode-go/deepseek-v4.1-flash",
+  "mcp": {
+    "mu-coord": {
+      "type": "local",
+      "command": ["python3", "-m", "tools.mu_coord", "mcp-stdio"],
+      "enabled": true
+    }
+  },
   "provider": {
     "deepseek": {
       "name": "DeepSeek",

@@ -30,6 +30,8 @@ them as `M-#### (hh:mm)`.
 **Liveness comes from the machine, not the board.** A label whose newest message is hours old is not "working"; check
 `tmux list-windows`, `ps`, and the log's mtime. A label that has posted `SIGN-OFF` takes no new work.
 
+**The coordination plane is not live yet.** `tools/mu_coord` will hold these same queues in one database: the MCP server `mu-coord` (wired in `.mcp.json` and `.opencode/opencode.json`) exposes `coord_register`, `coord_inbox`, `coord_post` and the task tools, the resources `coord://status`, `coord://board`, `coord://tasks/open` and `coord://decisions/open` are read-only views of them, and `python3 -m tools.mu_coord status|board|decisions` is the CLI fallback (a session with `MU_COORD_URL` set talks HTTP to PC-1's daemon). Until a database exists and the daemon runs, the board greps above are the only live source and this report stays read-only against the board; once they answer, swap the queue reads for `status` and `coord://tasks/open` and say which source you used.
+
 ## 2. Build the six sections
 
 ### A. Project state
