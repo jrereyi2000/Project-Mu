@@ -19,7 +19,9 @@ import pytest
 from tools.agent_board_inbox import model_inbox
 from tools.agent_board_post import (
     DECISION_BLOCKS,
+    MAX_NUMBER,
     PostError,
+    check_reference,
     insert_decision,
     next_decision,
     next_number,
@@ -86,9 +88,15 @@ def write_board(tmp_path, text=BOARD, name="board.md"):
 
 
 def run(args, board=None, stdin=None, env=None, cwd=None):
-    """The CLI as a session runs it, from the repo root (or `cwd`), against the test board."""
+    """The CLI as a session runs it, from the repo root (or `cwd`), against the test board.
+
+    `MU_COORD_BRIDGE=off` is the default here so the suite is hermetic: `auto` activates on a `data/coord/mu_coord.db`
+    that happens to exist on the box running the tests, and no existing test should reach a live coordination
+    database. A test that exercises the bridge overrides it in `env`.
+    """
     base_env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG") if key in os.environ}
     base_env["PYTHONPATH"] = str(REPO_ROOT)
+    base_env["MU_COORD_BRIDGE"] = "off"
     return subprocess.run(
         [sys.executable, "-m", "tools.agent_board_post", *args],
         cwd=cwd or REPO_ROOT,
@@ -117,7 +125,7 @@ def test_concurrent_posts_get_distinct_consecutive_numbers(tmp_path):
             [sys.executable, "-m", "tools.agent_board_post", *post_args(board), "--label", f"poster-{i}"],
             cwd=REPO_ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             env={k: os.environ[k] for k in ("PATH", "HOME", "LANG") if k in os.environ}
-            | {"AGENT_BOARD": str(board)},
+            | {"AGENT_BOARD": str(board), "MU_COORD_BRIDGE": "off"},
         )
         for i in range(posters)
     ]
@@ -632,3 +640,384 @@ def test_append_decisions_no_commit_leaves_the_write_uncommitted(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "### D100 · PC-2's first" in path.read_text(encoding="utf-8")
     assert "uncommitted" in result.stdout
+
+
+# --- five-digit numbers (plan §0 S5, §2.1 item 5) ------------------------------------------------------------
+
+def test_a_five_digit_number_allocates_parses_and_replies(tmp_path):
+    """`M-\\d{4,}`: `M-9999` hands over to `M-10000`, unpadded, and every reader still sees it as a header."""
+    assert MAX_NUMBER == 999_999
+    board = write_board(tmp_path, BOARD.replace("## M-2151", "## M-9999"))
+    assert next_number(board.read_text(encoding="utf-8")) == 10_000
+
+    result = run(post_args(board), stdin="The five-digit one.\n")
+    assert result.returncode == 0, result.stderr
+    text = board.read_text(encoding="utf-8")
+    assert "## M-10000 · " in text
+    _header, messages = split_board(text)
+    assert [m.num for m in messages] == ["M-2149", "M-9999", "M-10000"]
+    assert messages[-1].label == "deepseek-v4.1-flash (builder-97)"
+    assert "The five-digit one." in messages[-1].text
+
+    # The next number is M-10001, and a Re: accepts a five-digit message number.
+    result = run([*post_args(board), "--re", "M-10000"], stdin="A reply.\n")
+    assert result.returncode == 0, result.stderr
+    _header, messages = split_board(board.read_text(encoding="utf-8"))
+    assert messages[-1].num == "M-10001"
+    assert "**Re:** M-10000" in messages[-1].text
+    assert check_reference("M-10000, M-2369") == "M-10000, M-2369"
+
+
+# --- warnings that never stop a post (plan §2.1 item 5) ------------------------------------------------------
+
+def test_a_long_body_warns_and_still_posts(tmp_path):
+    board = write_board(tmp_path)
+    body = "x" * 2049 + "\n"
+    result = run(post_args(board), stdin=body)
+    assert result.returncode == 0, result.stderr
+    assert f"warning: body is {len(body.encode('utf-8'))} bytes; keep board posts short and link a doc" in result.stderr
+    assert "posted M-2152" in result.stdout
+    assert body.strip() in board.read_text(encoding="utf-8")
+
+    # The byte boundary itself is not over it: 2048 bytes is silent.
+    other = write_board(tmp_path, name="edge.md")
+    result = run(post_args(other), stdin="y" * 2047 + "\n")
+    assert result.returncode == 0, result.stderr
+    assert "warning:" not in result.stderr
+
+
+SIGNED_OFFS = """
+
+## M-2140 · 2026-11-20 08:00 EST · from: deepseek-v4.1-flash (builder-95) · to: all
+**Kind:** NOTICE
+An earlier message.
+
+## M-2150 · 2026-11-20 08:30 EST · from: deepseek-v4.1-flash (builder-95) · to: all
+**Kind:** SIGN-OFF
+Builder-95 is done.
+"""
+
+
+def test_an_unknown_or_signed_off_recipient_warns_and_the_post_lands(tmp_path):
+    board = write_board(tmp_path, BOARD + SIGNED_OFFS)
+    result = run([*post_args(board), "--to",
+                  "all, jr, builder-96, builder-95, audit-c1 (review), orchestration-4, deepseek"],
+                 stdin="Still posted.\n")
+    assert result.returncode == 0, result.stderr
+    assert "warning: recipient 'orchestration-4' is unknown or already signed off" in result.stderr
+    assert "warning: recipient 'builder-95' is unknown or already signed off" in result.stderr
+    # `all`, `jr`, a posted label, a qualified posted label and a model alias are all silent.
+    assert result.stderr.count("warning: recipient") == 2, result.stderr
+    assert "Still posted." in board.read_text(encoding="utf-8")
+
+
+# --- the dual-write bridge (plan §2.5 item 3) -----------------------------------------------------------------
+
+def coord_db(tmp_path, name="mu_coord.db"):
+    """A coordination database created by the test, at the path the bridge resolves (`MU_COORD_DB`)."""
+    from tools.mu_coord.store import CoordStore
+
+    path = tmp_path / name
+    with CoordStore(path):
+        pass
+    return path
+
+
+def test_the_bridge_records_the_message_and_mirrors_the_same_one(tmp_path):
+    """One post → one `mu_coord` row and the identical Markdown, with the number taken from SQLite."""
+    from tools.mu_coord.store import CoordStore
+
+    db = coord_db(tmp_path)
+    board = write_board(tmp_path)
+    result = run(post_args(board), stdin="Bridged once.\n",
+                 env={"MU_COORD_DB": str(db), "MU_COORD_BRIDGE": "auto"})
+    assert result.returncode == 0, result.stderr
+
+    _header, messages = split_board(board.read_text(encoding="utf-8"))
+    assert messages[-1].num == "M-2152"
+    with CoordStore(db) as store:
+        rows = store.conn.execute("SELECT * FROM messages").fetchall()
+        assert len(rows) == 1
+        row = rows[0]
+        assert row["id"] == 2152, "the number came from SQLite's sequence, above the board's M-2151"
+        assert row["sender_label"] == "builder-97", "a legacy label is registered on its first bridged post"
+        assert row["sender_model"] == "deepseek-v4.1-flash"
+        assert row["kind"] == "NOTICE"
+        assert "Bridged once." in row["summary"]
+        session = store.conn.execute("SELECT * FROM sessions WHERE label = 'builder-97'").fetchone()
+        assert session["role"] == "builder" and session["box"] == "pc1"
+    # The two sides carry the same message: number, sender, recipients and body.
+    assert f"M-{row['id']:04d}" == messages[-1].num
+    assert f"from: {row['sender_model']} ({row['sender_label']})" in messages[-1].text.splitlines()[0]
+    assert " · to: all" in messages[-1].text.splitlines()[0]
+    assert "Bridged once." in messages[-1].text
+
+
+def test_the_bridge_floor_is_the_higher_of_board_and_sqlite(tmp_path):
+    """R3: the number is strictly above `max(board_max, sqlite_max)`, wherever the higher one is."""
+    from tools.mu_coord.store import CoordStore
+
+    db = coord_db(tmp_path)
+    board = write_board(tmp_path)
+    env = {"MU_COORD_DB": str(db), "MU_COORD_BRIDGE": "on"}
+    assert run(post_args(board), stdin="First.\n", env=env).returncode == 0
+    with CoordStore(db) as store:
+        store.conn.execute("UPDATE sqlite_sequence SET seq = 3000 WHERE name = 'messages'")
+    result = run(post_args(board), stdin="Second.\n", env=env)
+    assert result.returncode == 0, result.stderr
+    with CoordStore(db) as store:
+        ids = [row[0] for row in store.conn.execute("SELECT id FROM messages ORDER BY id")]
+    assert ids == [2152, 3001], ids
+    assert "## M-3001 · " in board.read_text(encoding="utf-8")
+
+
+def test_the_bridge_prints_its_dlq_warnings(tmp_path):
+    """The store's own dead-letter reasons reach stderr: no delivery disappears silently (§2.5 item 3)."""
+    from tools.mu_coord.store import CoordStore
+
+    db = coord_db(tmp_path)
+    board = write_board(tmp_path)
+    result = run([*post_args(board), "--to", "all, ghost-1"], stdin="To a ghost.\n",
+                 env={"MU_COORD_DB": str(db), "MU_COORD_BRIDGE": "on"})
+    assert result.returncode == 0, result.stderr
+    assert "unknown_label" in result.stderr and "ghost-1" in result.stderr
+    with CoordStore(db) as store:
+        deliveries = store.conn.execute("SELECT * FROM deliveries").fetchall()
+    assert [(row["recipient_label"], row["status"]) for row in deliveries] == [("dlq:ghost-1", "dlq")]
+    assert "To a ghost." in board.read_text(encoding="utf-8")
+
+
+def test_a_rogue_raw_append_cannot_make_sqlite_reissue_a_number(tmp_path):
+    """R3: a session that bypassed the tool (`cat >>`) pushes the next bridged number past its own."""
+    from tools.mu_coord.store import CoordStore
+
+    db = coord_db(tmp_path)
+    board = write_board(tmp_path)
+    env = {"MU_COORD_DB": str(db), "MU_COORD_BRIDGE": "on"}
+    assert run(post_args(board), stdin="First.\n", env=env).returncode == 0
+
+    with board.open("a", encoding="utf-8") as handle:
+        handle.write("\n## M-2200 · 2026-11-20 10:00 EST · from: x (orchestrator-4) · to: all\n"
+                     "**Kind:** NOTICE\nA raw append.\n")
+    result = run(post_args(board), stdin="Second.\n", env=env)
+    assert result.returncode == 0, result.stderr
+
+    with CoordStore(db) as store:
+        ids = [row[0] for row in store.conn.execute("SELECT id FROM messages ORDER BY id")]
+    assert ids == [2152, 2201], f"SQLite reissued a number the board already had: {ids}"
+    _header, messages = split_board(board.read_text(encoding="utf-8"))
+    assert [m.num for m in messages][-2:] == ["M-2200", "M-2201"]
+
+
+def test_the_bridge_off_is_todays_tool_and_creates_nothing(tmp_path):
+    from tools.mu_coord.store import CoordStore
+
+    db = coord_db(tmp_path)
+    board = write_board(tmp_path)
+    before = board.read_bytes()
+    result = run(post_args(board), stdin="Board only.\n",
+                 env={"MU_COORD_DB": str(db), "MU_COORD_BRIDGE": "off"})
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == "", "a bridge that is off says nothing"
+    assert result.stdout.splitlines()[0] == f"posted M-2152 to {board}"
+    with CoordStore(db) as store:
+        assert store.conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0
+
+    # Same post on an untouched board without any coord environment: identical bytes apart from the timestamp.
+    other = write_board(tmp_path, name="other.md")
+    assert run(post_args(other), stdin="Board only.\n").returncode == 0
+    assert other.read_bytes()[: len(before)] == before
+
+    def shape(path):
+        text = path.read_text(encoding="utf-8")
+        return re.sub(r"## M-\d{4,} · [^·]+ · ", "## M-<n> · <stamp> · ", text)
+
+    assert shape(other) == shape(board)
+
+
+def test_an_unreachable_coord_side_still_posts_to_the_board(tmp_path):
+    """A coordination outage is one warning line; the message lands and the exit code is 0."""
+    board = write_board(tmp_path)
+    result = run(post_args(board), stdin="Coordination is down.\n",
+                 env={"MU_COORD_URL": "http://127.0.0.1:9", "MU_COORD_BRIDGE": "auto"})
+    assert result.returncode == 0, result.stderr
+    lines = result.stderr.splitlines()
+    assert len(lines) == 1, result.stderr
+    assert lines[0].startswith("warning: coord bridge:") and "posted to the board only" in lines[0]
+    assert "Coordination is down." in board.read_text(encoding="utf-8")
+
+
+def test_the_bridge_never_creates_the_database(tmp_path):
+    board = write_board(tmp_path)
+    absent = tmp_path / "coord" / "mu_coord.db"
+    result = run(post_args(board), stdin="No database yet.\n",
+                 env={"MU_COORD_DB": str(absent), "MU_COORD_BRIDGE": "on"})
+    assert result.returncode == 0, result.stderr
+    assert not absent.exists() and not absent.parent.exists(), "the bridge created the coordination database"
+    assert "does not exist and the bridge never creates it" in result.stderr
+    assert "No database yet." in board.read_text(encoding="utf-8")
+
+
+def test_a_remote_bridge_takes_the_number_from_the_coord_endpoint(tmp_path, monkeypatch, capsys):
+    """With `MU_COORD_URL` set, the number comes from the endpoint and the same message is mirrored (no local file)."""
+    from tools import agent_board_post as module
+
+    calls = []
+
+    class FakeClient:
+        def post_message(self, **kwargs):
+            calls.append(kwargs)
+            return {"message_id": 7001, "number": "M-7001", "warnings": ["the endpoint had a note"]}
+
+    monkeypatch.setattr(module, "_coord_client", lambda url: FakeClient())
+    monkeypatch.setenv("MU_COORD_URL", "http://coord.test:17430")
+    monkeypatch.setenv("MU_COORD_BRIDGE", "auto")
+    monkeypatch.delenv("MU_COORD_DB", raising=False)
+    board = write_board(tmp_path)
+    body = tmp_path / "body.md"
+    body.write_text("Over HTTP.\n", encoding="utf-8")
+
+    code = module.main(["--label", "builder-97", "--kind", "NOTICE", "--to", "all, jr",
+                        "--body", str(body), "--model", "deepseek-v4.1-flash", "--board", str(board)])
+    output = capsys.readouterr()
+    assert code == 0, output.err
+    assert "posted M-7001" in output.out
+    assert "## M-7001 · " in board.read_text(encoding="utf-8")
+    assert "the endpoint had a note" in output.err
+    assert len(calls) == 1
+    assert calls[0]["sender_label"] == "builder-97" and calls[0]["to_labels"] == ["all", "jr"]
+    assert "Over HTTP." in calls[0]["summary"]
+
+
+def test_a_pc2_decision_over_http_allocates_and_leaves_the_checkout_alone(tmp_path, monkeypatch, capsys):
+    """D4/S6: PC-2's number arrives over HTTP and the section is written without a commit on PC-1's checkout."""
+    from tools import agent_board_post as module
+
+    class FakeClient:
+        def list_decisions(self):
+            return [{"id": 43}]
+
+        def propose_decision(self, title, body, proposed_by=None, decision_id=None):
+            assert decision_id is None, "the HTTP allocation is the endpoint's job"
+            return {"id": 44, "title": title, "proposed_by": proposed_by}
+
+    monkeypatch.setattr(module, "_coord_client", lambda url: FakeClient())
+    monkeypatch.setenv("MU_COORD_URL", "http://coord.test:17430")
+    monkeypatch.setenv("MU_COORD_BRIDGE", "on")
+    monkeypatch.setenv("MU_BOX", "pc2")
+    monkeypatch.delenv("MU_COORD_DB", raising=False)
+    path = tmp_path / "OPEN_DECISIONS.md"
+    path.write_text(DECISIONS, encoding="utf-8")
+    body = tmp_path / "body.md"
+    body.write_text("A PC-2 decision.\n", encoding="utf-8")
+
+    peek = module.main(["--label", "pc2-orchestrator-2", "--decision", "--decisions", str(path),
+                        "--model", "deepseek-v4.1-flash"])
+    assert peek == 0
+    output = capsys.readouterr()
+    assert output.out.strip() == "D44"
+
+    code = module.main(["--label", "pc2-orchestrator-2", "--append-decisions", "--title", "PC-2's decision",
+                        "--body", str(body), "--decisions", str(path), "--model", "deepseek-v4.1-flash"])
+    output = capsys.readouterr()
+    assert code == 0, output.err
+    assert "### D44 · PC-2's decision" in path.read_text(encoding="utf-8")
+    assert "allocated over HTTP" in output.out and "uncommitted" in output.out
+
+
+def test_the_bridge_flag_overrides_the_environment(tmp_path):
+    from tools.mu_coord.store import CoordStore
+
+    db = coord_db(tmp_path)
+    board = write_board(tmp_path)
+    result = run([*post_args(board), "--bridge", "off"], stdin="Flag wins.\n",
+                 env={"MU_COORD_DB": str(db), "MU_COORD_BRIDGE": "on"})
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    assert "posted M-2152" in result.stdout
+    with CoordStore(db) as store:
+        assert store.conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0
+
+
+def test_an_unknown_bridge_mode_warns_and_falls_back_to_auto(tmp_path):
+    board = write_board(tmp_path)
+    result = run(post_args(board), stdin="Typo in the mode.\n",
+                 env={"MU_COORD_BRIDGE": "yes", "MU_COORD_DB": str(tmp_path / "absent.db")})
+    assert result.returncode == 0, result.stderr
+    assert "MU_COORD_BRIDGE='yes' is not auto, on or off; using auto" in result.stderr
+    assert "posted M-2152" in result.stdout
+    assert not (tmp_path / "absent.db").exists()
+
+
+# --- decisions on the unified sequence (D4) ------------------------------------------------------------------
+
+def test_the_bridge_allocates_decisions_from_the_unified_sequence(tmp_path):
+    from tools.mu_coord.store import CoordStore
+
+    db = coord_db(tmp_path)
+    with CoordStore(db) as store:
+        # What `tools.mu_coord.migrate_board` seeds: the next number above the file's highest (D43 → 44).
+        store.conn.execute("INSERT INTO counters (name, value) VALUES ('next_decision_id', 44)")
+    path = tmp_path / "OPEN_DECISIONS.md"
+    path.write_text(DECISIONS, encoding="utf-8")
+    env = {"MU_COORD_DB": str(db), "MU_COORD_BRIDGE": "on"}
+    peek_args = ["--label", "builder-97", "--decision", "--decisions", str(path),
+                 "--model", "deepseek-v4.1-flash"]
+
+    # No `--box`: the unified sequence does not need one.
+    peek = run(peek_args, env=env)
+    assert peek.returncode == 0, peek.stderr
+    assert peek.stdout.strip() == "D44"
+
+    result = run(["--label", "builder-97", "--append-decisions", "--title", "From the bridge", "--body", "-",
+                  "--decisions", str(path), "--no-commit", "--model", "deepseek-v4.1-flash"],
+                 stdin="Body of it.\n", env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "### D44 · From the bridge" in path.read_text(encoding="utf-8")
+    assert "wrote D44 to" in result.stdout
+    with CoordStore(db) as store:
+        decision = store.get_decision(44)
+        assert decision["title"] == "From the bridge"
+        assert decision["status"] == "open", "an agent reserves a proposal; only JR decides"
+        assert decision["proposed_by"] == "builder-97"
+        counter = store.conn.execute("SELECT value FROM counters WHERE name = 'next_decision_id'").fetchone()[0]
+        assert counter == 45
+
+    peek = run(peek_args, env=env)
+    assert peek.stdout.strip() == "D45"
+
+
+def test_the_bridge_skips_a_number_the_file_already_has(tmp_path):
+    """An unseeded database must not hand out a number the decision file carries: a gap, never a duplicate."""
+    from tools.mu_coord.store import CoordStore
+
+    db = coord_db(tmp_path)
+    with CoordStore(db) as store:
+        store.conn.execute("INSERT INTO counters (name, value) VALUES ('next_decision_id', 2)")
+    path = tmp_path / "OPEN_DECISIONS.md"
+    path.write_text(DECISIONS, encoding="utf-8")
+    result = run(["--label", "builder-97", "--append-decisions", "--title", "Not D2", "--body", "-",
+                  "--decisions", str(path), "--no-commit", "--model", "deepseek-v4.1-flash"],
+                 stdin="Body.\n", env={"MU_COORD_DB": str(db), "MU_COORD_BRIDGE": "on"})
+    assert result.returncode == 0, result.stdout + result.stderr
+    text = path.read_text(encoding="utf-8")
+    assert "### D2 · The second" in text and text.count("### D2 · ") == 1
+    assert "### D3 · Not D2" in text
+
+
+def test_a_pc2_decision_without_a_coord_endpoint_is_refused_not_written(tmp_path):
+    """D5: PC-2 never opens a local database, and a decision number is not guessed when it cannot be reserved."""
+    from tools.mu_coord.store import CoordStore
+
+    db = coord_db(tmp_path)
+    path = tmp_path / "OPEN_DECISIONS.md"
+    path.write_text(DECISIONS, encoding="utf-8")
+    result = run(["--label", "pc2-orchestrator-2", "--append-decisions", "--title", "PC-2's decision",
+                  "--body", "-", "--decisions", str(path), "--model", "deepseek-v4.1-flash"],
+                 stdin="Body.\n", env={"MU_COORD_DB": str(db), "MU_COORD_BRIDGE": "on", "MU_BOX": "pc2"})
+    assert result.returncode == 1
+    assert result.stderr.count("\n") == 1, result.stderr
+    assert "PC-2 never opens a local coordination database" in result.stderr
+    assert path.read_text(encoding="utf-8") == DECISIONS
+    with CoordStore(db) as store:
+        assert store.conn.execute("SELECT COUNT(*) FROM decisions").fetchone()[0] == 0
