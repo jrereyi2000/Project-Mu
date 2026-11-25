@@ -154,6 +154,18 @@ MANAGER_GRACE_MIN = 10             # a grace under this cannot cover EA's own wi
 # hand-back naming the elevation, not a wait to the end of the launch budget.
 LAUNCH_STALL = 240                 # seconds a live manager may make no progress before the wait stops
 LAUNCH_STALL_MIN = 30              # a stall under this could cut a genuine pack copy short
+# The programs a launch depends on besides the game itself: when one of them holds a titled
+# window, the launch is waiting on **that** window and a person has to answer it (measured
+# 2026-11-24, MADDEN_FAILURES.md §6 item 3: MMC's own `Update Profile SDK` dialog after a game
+# patch blocked the apply for 4.21 min while the stall message named the elevated symlink step).
+# A stall report lists their visible window titles; nothing is ever pressed on them — the pilot
+# still acts on Madden27.exe's own window alone.
+LAUNCH_DEPENDENCY_PROCESSES = ("MMCModManager.exe", "EADesktop.exe",
+                               "EAAntiCheat.GameServiceLauncher.exe")
+# What those programs are called in a message a person reads ("MMC has a dialog open").
+DEPENDENCY_LABELS = {"mmcmodmanager.exe": "MMC Mod Manager",
+                     "eadesktop.exe": "EA Desktop",
+                     "eaanticheat.gameservicelauncher.exe": "EA's anti-cheat launcher"}
 # A cold boot that gets its window and then never leaves the load is the other long blind wait
 # (M-1865 Scope C; M-1863 §4; MADDEN_PILOT.md §5.7). Run 014233 showed the MADDEN/EA load art for
 # 21 looks (73 s) with nothing changing, and the menu wait still had the rest of its 600 s budget
@@ -674,6 +686,13 @@ def job(name):
                         # on it.
                         if e.info.get(key):
                             result[key] = e.info[key]
+                    if e.info.get("launch_stall"):
+                        # A stalled launch is the one launch that ends before any pack was proven
+                        # applied: `applied` is recorded as null rather than left off, so the
+                        # receipt says "nothing was applied" as plainly as the stop's text does
+                        # (M-2614 read its own `applied: null`; MADDEN_FAILURES.md §6 item 3).
+                        result.setdefault("applied", None)
+                        result.setdefault("applied_verified", False)
             except BaseException:
                 # A crash — not a stop — after the run got past the guard still wrote the clone
                 # (the AUTOSAVE copy happens before anything is pressed): record it as `crashed`,
@@ -2277,7 +2296,8 @@ class _SplashWatch:
 
 
 def _wait_window(pilot, timeout, poll=3.0, deadline=None, manager_running=None,
-                 grace=MANAGER_EXIT_GRACE, stall=LAUNCH_STALL, manager_progress=None, splash=None):
+                 grace=MANAGER_EXIT_GRACE, stall=LAUNCH_STALL, manager_progress=None, splash=None,
+                 dependency_probe=None):
     """Wait for Madden's window, and stop early when the Mod Manager has given up on it.
 
     `manager_running` is the process poller for MMCModManager.exe when **this run started it**
@@ -2301,6 +2321,14 @@ def _wait_window(pilot, timeout, poll=3.0, deadline=None, manager_running=None,
     writing and what its windows show; a changed sample resets the clock, an unchanged one for
     `stall` seconds stops as a hand-back naming the elevation. It never fires with no probe or no
     readable sample: there is then nothing to judge the manager by, and the launch budget rules.
+
+    **The stall says who owns the window it is waiting on** (MADDEN_FAILURES.md §6 item 3,
+    2026-11-24): this wait's own window sample is the *game's*, so a dialog belonging to a program
+    the launch depends on (MMC's `Update Profile SDK`, EA's permissions dialog) is invisible to it,
+    and the stop then guessed the elevated symlink step while MMC was waiting on its own window.
+    `dependency_probe` (default `dependency_windows`, read once on the stop) supplies
+    `{process: [titles]}` and the stop names any titled window as a person-needed hint. Still a
+    report: no key is pressed on a window outside Madden's.
 
     **`splash` is the EA splash dismissal** (`_SplashWatch`, JR 2026-11-19): each poll of this wait
     first reads the process table, so the very poll that sees `Madden27.exe` kills the splash
@@ -2342,7 +2370,8 @@ def _wait_window(pilot, timeout, poll=3.0, deadline=None, manager_running=None,
                     if sample != last_sample:
                         last_sample, stalled_since = sample, now
                     elif stalled_since is not None and now - stalled_since >= stall:
-                        _manager_stall_stop(pilot, now - stalled_since, sample)
+                        _manager_stall_stop(pilot, now - stalled_since, sample,
+                                            helpers=_dependency_window_sample(dependency_probe))
             elif seen_running:
                 if gone_since is None:
                     gone_since = now
@@ -2375,34 +2404,63 @@ def _stall_sample(probe, windows):
     return (tuple(written), tuple(str(w.get("title") or "") for w in windows))
 
 
-def _manager_stall_stop(pilot, stalled, sample):
+def _manager_stall_stop(pilot, stalled, sample, helpers=None):
     """Stop a launch whose live Mod Manager has made no progress for `--launch-stall` seconds.
 
     M-1838 is the reason the elevation is named: MMC's elevated symlink step reported "The
     operation was canceled by the user", the manager then sat on a modal dialog, and the launch was
     not failing but *asking JR for a permission*. In `boot-game` this stop is the designed
     hand-back (exit 2); `launch` reports the same reason as a stop. The sample travels on the stop's
-    `info` so the hand-back records what was watched, not just that time passed."""
+    `info` so the hand-back records what was watched, not just that time passed.
+
+    **`helpers` is what the launch's other programs show** (`dependency_windows`). When one of them
+    holds a titled window, that window — not `ModData` — is what the launch is waiting on, so the
+    message names it, says a person is needed at the PC, and stops asserting the elevation: what it
+    can say is what was seen (`applied: null`, a fingerprint that never moved, the window's title).
+    Nothing is pressed on it; the status stays `Stuck` so no caller retries or presses either
+    (measured 2026-11-24, MADDEN_FAILURES.md §6 item 3: MMC's `Update Profile SDK` dialog)."""
     written, titles = sample
     showing = next((title for title in titles if title), "")
     detail = f"it has written nothing under ModData for {int(round(stalled))}s"
     if showing:
         detail += f" and its window still reads {showing!r}"
+    named = dependency_window_names(helpers)
     next_text = ("approve MMC's elevation prompt (or start MMC as administrator, apply the pack "
                  "yourself), then launch again")
+    if named:
+        # The observation, not the guess: what the tree actually held (the 2026-11-24 run's own
+        # receipt read `files: 1`, so "written nothing" would have been false) and what else is up.
+        seen = ("nothing under ModData could be read"
+                if not written else f"its pack tree under ModData held {int(written[0])} file(s) "
+                                    f"with no new write")
+        if showing:
+            seen += f", and its window still reads {showing!r}"
+        who = "; ".join(f"{DEPENDENCY_LABELS.get(process.casefold(), process)} has a window open: "
+                        f"{title!r}" for process, title in named)
+        next_text = ("answer that window (MMC's own Next/OK is MMC's to press, not the pilot's), "
+                     "or approve MMC's elevation prompt (or start MMC as administrator, apply the "
+                     "pack yourself), then launch again")
+        reason = (f"MMC Mod Manager is alive but has made no progress for {int(round(stalled))}s "
+                  f"({seen} for that time) — and {who}. That window is not Madden's, so the pilot "
+                  f"will not press it: a person is needed at the PC. Nothing here proves a ModData "
+                  f"leftover — no applied-mod receipt was verified for this launch (the receipt's "
+                  f"`applied` stays null) and the pack tree's fingerprint never moved — the manager "
+                  f"is simply waiting on its own window. {next_text[0].upper()}{next_text[1:]}")
+    else:
+        reason = (f"MMC Mod Manager is alive but has made no progress for {int(round(stalled))}s "
+                  f"({detail}): it is waiting on its own prompt — most often the elevated symlink "
+                  f"step, which reports 'The operation was canceled by the user' when the elevation "
+                  f"is not approved. {next_text[0].upper()}{next_text[1:]}")
     try:
-        pilot.stop(
-            f"MMC Mod Manager is alive but has made no progress for {int(round(stalled))}s "
-            f"({detail}): it is waiting on its own prompt — most often the elevated symlink step, "
-            f"which reports 'The operation was canceled by the user' when the elevation is not "
-            f"approved. {next_text[0].upper()}{next_text[1:]}",
-            Stuck,
-        )
+        pilot.stop(reason, Stuck)
     except PilotStop as error:
         error.info["launch_stall"] = {
             "seconds": int(round(stalled)),
             "files": int(written[0]) if written else None,
             "windows": list(titles),
+            # The launch's other programs, read unfiltered so a dialog outside Madden is named:
+            # None means the list could not be read, never "nothing is open".
+            "dependency_windows": helpers,
             "next": next_text,
         }
         raise
@@ -2575,12 +2633,11 @@ def process_running(names, runner=None):
     return {name: name.casefold() in seen for name in names}
 
 
-def _windows_by_exe(process_name, caller=None):
-    """`[(title, minimized)]` for the visible windows owned by `process_name`, or None if unreadable.
+def _window_list(caller=None):
+    """The driver's own visible-window list, or None when it cannot be read.
 
-    `win.call(["windows"])` is the driver's own list (title, exe, minimized), so the preflight reads
-    the same evidence a driving session sees. A window whose owning exe cannot be read is not
-    claimed by any process name: the check only says what it can prove."""
+    One call with no title filter, so every program's windows are in it — the launch stall needs
+    the windows of programs that are not the game. Read-only: nothing is focused or pressed."""
     if not machine_evidence():
         return None
     try:
@@ -2588,15 +2645,75 @@ def _windows_by_exe(process_name, caller=None):
     except Exception:                         # noqa: BLE001 - unreadable is not a refusal
         return None
     windows = out.get("windows") if isinstance(out, dict) else None
+    return windows if isinstance(windows, list) else None
+
+
+def _windows_by_exe(process_name, caller=None):
+    """`[(title, minimized)]` for the visible windows owned by `process_name`, or None if unreadable.
+
+    `win.call(["windows"])` is the driver's own list (title, exe, minimized), so the preflight reads
+    the same evidence a driving session sees. A window whose owning exe cannot be read is not
+    claimed by any process name: the check only says what it can prove."""
+    windows = _window_list(caller)
     if windows is None:
         return None
     wanted = str(process_name).casefold()
     found = []
     for w in windows:
-        exe = ((w.get("exe") or "").replace("\\", "/").rsplit("/", 1)[-1]).casefold()
+        exe = _exe_base_of(w)
         if exe == wanted:
             found.append(((w.get("title") or "").strip(), bool(w.get("minimized"))))
     return found
+
+
+def _exe_base_of(window):
+    """A window's owning executable, lower-cased and without a path, or "" when it cannot be read."""
+    return str(window.get("exe") or "").replace("\\", "/").rsplit("/", 1)[-1].casefold()
+
+
+def dependency_windows(names=LAUNCH_DEPENDENCY_PROCESSES, caller=None, windows=None):
+    """`{process: [title, ...]}` for the launch's own helpers — visible windows only — or None.
+
+    The processes a launch hands off between are not the game, so `_wait_window`'s own sample
+    (`windows --title <game>`) never sees them: on 2026-11-24 MMC sat on its `Update Profile SDK`
+    dialog and the stall reported `windows: []` while the launch was waiting on exactly that
+    window (MADDEN_FAILURES.md §6 item 3). This reads the driver's **unfiltered** window list and
+    keeps the titles each helper owns, so the stop can name the window and say a person is needed.
+    Only windows with a title are kept — an untitled handle is not evidence a human is looking at
+    anything — and a list that cannot be read is None, never an empty answer.
+
+    **Reporting only.** These windows are not windows the pilot may act on: the rule that it acts
+    on `Madden27.exe`'s own window alone is unchanged, and nothing here focuses or presses."""
+    listed = _window_list(caller) if windows is None else windows
+    if listed is None:
+        return None
+    wanted = {str(name).casefold(): str(name) for name in names}
+    found = {str(name): [] for name in names}
+    for w in listed:
+        name = wanted.get(_exe_base_of(w))
+        if name is None:
+            continue
+        title = (w.get("title") or "").strip()
+        if title:
+            found[name].append(title)
+    return found
+
+
+def dependency_window_names(helpers):
+    """`[(process, title)]` from a `dependency_windows` sample, in the sample's own order."""
+    if not isinstance(helpers, dict):
+        return []
+    return [(str(process), str(title)) for process, titles in helpers.items()
+            for title in (titles or []) if str(title).strip()]
+
+
+def _dependency_window_sample(probe=None):
+    """A `{process: [titles]}` sample for a stall stop, or None when there is nothing to read."""
+    try:
+        found = (probe or dependency_windows)()
+    except Exception:                         # noqa: BLE001 - a probe never ends a run by itself
+        return None
+    return found if isinstance(found, dict) else None
 
 
 def ea_main_window(process_name=EA_PROCESS, caller=None):
@@ -6183,9 +6300,13 @@ def _boot_handback(pilot, error, **extra):
     started_stall = error.info.get("launch_stall")
     if started_stall:
         # A live manager that is waiting on a prompt is a launch JR can finish by approving it
-        # (M-1838): the hand-back says which permission, not "take over from the screen".
+        # (M-1838): the hand-back says which permission, not "take over from the screen". A stall
+        # also records `applied: null` — nothing was proven applied — so the receipt never reads
+        # as a completed apply (MADDEN_FAILURES.md §6 item 3).
         payload["launch_stall"] = started_stall
         payload["next"] = started_stall.get("next") or payload["next"]
+        payload.setdefault("applied", None)
+        payload.setdefault("applied_verified", False)
     load_stall = error.info.get("load_stall")
     if load_stall:
         # The game got its window and then sat on one unchanged frame (M-1865 Scope C): the

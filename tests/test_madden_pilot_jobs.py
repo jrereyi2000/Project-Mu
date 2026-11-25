@@ -680,6 +680,46 @@ def test_launch_stall_fires_while_the_runner_is_still_blocked(tmp_path, notices,
     assert blocked_at_return, "the job waited the blocking runner out instead of ringing the caps"
 
 
+def test_launch_stalled_on_mmcs_own_dialog_names_it_and_records_no_apply(tmp_path, notices, monkeypatch):
+    """MADDEN_FAILURES.md §6 item 3 end to end: the launched receipt of 2026-11-24 carried
+    `launch_stall.windows: []` and `applied: null` while MMC was waiting on its own
+    `Update Profile SDK` dialog. The stop now names that window, the receipt carries the evidence
+    beside the same `Stuck`, and `applied` is recorded as null rather than left to be guessed at."""
+    monkeypatch.setenv("MU_MODDATA_DIR", str(tmp_path / "ModData"))     # created by nobody
+    manager = tmp_path / "mmc"
+    manager.mkdir()
+    monkeypatch.setenv("MMC_MANAGER_DIR", str(manager))                 # no run.bat, no logs
+    monkeypatch.setattr(jobs, "dependency_windows", lambda *a, **k: {
+        "MMCModManager.exe": ["Update Profile SDK"], "EADesktop.exe": [],
+        "EAAntiCheat.GameServiceLauncher.exe": []}, raising=False)
+
+    class WindowlessMadden(ScriptedMadden):
+        """Madden never appears; the launch's own window list is not filtered here."""
+
+        def call(self, cmd):
+            if cmd[0] == "windows":
+                return {"ok": True, "windows": []}
+            return super().call(cmd)
+
+    fake = WindowlessMadden(CAT, start="MAIN_MENU", out=lambda s: None)
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=lambda argv: None,
+                      madden_running=lambda: False, manager_running=_manager(False, True),
+                      folder=tmp_path / "none", timeout=1200, launch_stall=240, launch_grace=10,
+                      preflight=False)
+
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert "Update Profile SDK" in out["reason"]
+    assert "a person is needed at the PC" in out["reason"]
+    assert out["applied"] is None and out["applied_verified"] is False
+    assert out["launch_stall"]["dependency_windows"]["MMCModManager.exe"] == ["Update Profile SDK"]
+    assert out["launch_stall"]["seconds"] == 240       # the stall, not the 1,200 s launch budget
+    receipt = result_json(tmp_path)
+    assert receipt["status"] == "stopped" and receipt["applied"] is None
+    assert receipt["launch_stall"]["dependency_windows"]["MMCModManager.exe"] == [
+        "Update Profile SDK"]
+    assert fake.keys == []                             # nothing pressed at a window outside Madden
+
+
 def test_launch_runs_manager_and_waits_for_menu(tmp_path, notices):
     fake, _ = fake_madden(start="MAIN_MENU", intro=3)
     ran = []
@@ -1317,6 +1357,110 @@ def test_a_manager_whose_window_changes_once_then_freezes_still_stops_at_the_sta
         jobs._wait_window(pilot, 1200, manager_running=lambda: True, stall=240,
                           manager_progress=lambda: (0, 0))
     assert 240 <= pilot.now < 330
+
+
+HDIALOG_TITLE = "Update Profile SDK"
+
+
+class _CmdPilot(_WindowPilot):
+    """`_WindowPilot` that also remembers every command it was asked to run."""
+
+    def __init__(self, frames):
+        super().__init__(frames)
+        self.cmds = []
+
+    def _call(self, cmd):
+        self.cmds.append(list(cmd))
+        return super()._call(cmd)
+
+
+def test_a_stall_names_a_window_the_launch_depends_on_and_keeps_the_status():
+    """MADDEN_FAILURES.md §6 item 3 (measured 2026-11-24): MMC sat on its own `Update Profile SDK`
+    dialog, the stall's sample saw only the game's windows (`windows: []`), and the message guessed
+    the elevated symlink step. The one window it was waiting on is MMC's, so the stop must name it
+    — as a person-needed hint — and still be `Stuck`, never a press outside Madden."""
+    pilot = _CmdPilot([[]])                       # no game window at any look
+    with pytest.raises(jobs.Stuck, match="Update Profile SDK") as error:
+        jobs._wait_window(pilot, 1200, manager_running=lambda: True, stall=240,
+                          manager_progress=lambda: (0, 0),
+                          dependency_probe=lambda: {"MMCModManager.exe": [HDIALOG_TITLE],
+                                                    "EADesktop.exe": []})
+    reason = str(error.value)
+    assert "MMC Mod Manager has a window open" in reason
+    assert "a person is needed at the PC" in reason
+    assert "not Madden's" in reason
+    # The guess is downgraded, not repeated: what was observed is said instead.
+    assert "elevated symlink step" not in reason
+    assert "no applied-mod receipt" in reason and "applied" in reason
+    assert error.value.kind == "Stuck"
+    # No key is ever sent outside Madden's own window: this wait's only command is the window read.
+    assert {tuple(cmd) for cmd in pilot.cmds} == {("windows", "--title", "Madden NFL 27")}
+    block = error.value.info["launch_stall"]
+    assert block["dependency_windows"] == {"MMCModManager.exe": [HDIALOG_TITLE],
+                                           "EADesktop.exe": []}
+    assert block["windows"] == [] and block["seconds"] >= 240
+
+
+def test_a_stall_with_no_dependency_window_keeps_todays_message():
+    """Nothing but the manager itself: the read finds no titled window, so the elevation hint stays
+    exactly as it was — the window evidence is added, never substituted."""
+    pilot = _CmdPilot([[]])
+    with pytest.raises(jobs.Stuck, match="has made no progress") as error:
+        jobs._wait_window(pilot, 1200, manager_running=lambda: True, stall=240,
+                          manager_progress=lambda: (0, 0),
+                          dependency_probe=lambda: {"MMCModManager.exe": [], "EADesktop.exe": []})
+    reason = str(error.value)
+    assert "it is waiting on its own prompt" in reason
+    assert "elevated symlink step" in reason and "canceled by the user" in reason
+    assert "a person is needed" not in reason and "has a window open" not in reason
+    assert error.value.kind == "Stuck"
+    assert error.value.info["launch_stall"]["dependency_windows"] == {
+        "MMCModManager.exe": [], "EADesktop.exe": []}
+    assert {tuple(cmd) for cmd in pilot.cmds} == {("windows", "--title", "Madden NFL 27")}
+
+
+def test_a_stall_with_no_readable_window_list_is_the_old_message_with_no_evidence():
+    """An unreadable list is None, not "nothing is open": the text stays the old one and the
+    receipt's `dependency_windows` is null rather than an empty mapping."""
+    pilot = _CmdPilot([[]])
+
+    def boom(*a, **kw):
+        raise RuntimeError("no driver")
+
+    with pytest.raises(jobs.Stuck, match="elevated symlink step") as error:
+        jobs._wait_window(pilot, 1200, manager_running=lambda: True, stall=240,
+                          manager_progress=lambda: (0, 0), dependency_probe=boom)
+    assert error.value.info["launch_stall"]["dependency_windows"] is None
+
+
+def test_dependency_windows_keeps_the_titled_windows_of_the_launch_helpers(monkeypatch):
+    """`dependency_windows` reads the driver's unfiltered list and keeps what each helper shows."""
+    monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
+    windows = [
+        {"exe": "C:\\MMC\\MMCModManager.exe", "title": HDIALOG_TITLE, "minimized": False},
+        {"exe": "MMCModManager.exe", "title": "   ", "minimized": False},
+        {"exe": "EADesktop.exe", "title": "EA", "minimized": True},
+        {"exe": "Madden27.exe", "title": "Madden NFL 27", "minimized": False},
+        {"exe": None, "title": "something else", "minimized": False},
+    ]
+    caller = lambda cmd: {"ok": True, "windows": windows}      # noqa: E731
+    assert jobs.dependency_windows(caller=caller) == {
+        "MMCModManager.exe": [HDIALOG_TITLE], "EADesktop.exe": ["EA"],
+        "EAAntiCheat.GameServiceLauncher.exe": []}
+    # Madden's own window is not a helper's and an unreadable owner is not claimed by anyone.
+    assert jobs.dependency_window_names(jobs.dependency_windows(caller=caller)) == [
+        ("MMCModManager.exe", HDIALOG_TITLE), ("EADesktop.exe", "EA")]
+
+
+def test_dependency_windows_is_unknown_when_the_list_cannot_be_read(monkeypatch):
+    monkeypatch.setattr(jobs, "machine_evidence", lambda: True)
+
+    def boom(cmd):
+        raise RuntimeError("no driver")
+
+    assert jobs.dependency_windows(caller=boom) is None
+    monkeypatch.setattr(jobs, "machine_evidence", lambda: False)
+    assert jobs.dependency_windows() is None                  # a test run never reads JR's PC
 
 
 def test_manager_progress_counts_the_pack_s_own_moddata_tree_and_its_logs(tmp_path):
