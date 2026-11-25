@@ -27,9 +27,28 @@ from stepping on each other.
 - **PC-1's tree is read-only.** No `checkout`, `reset`, `clean`, `stash`, `add` or commit in PC-1's
   checkout; no edit to a file that is dirty there; no worktrees, test runs or builds on PC-1 — the
   builders own its CPU.
-- **Board.** There is one copy, on PC-1, and it is git-ignored, so read it over SSH and **append**
-  with one shell append; never edit another agent's message and never post under another label.
-  `CLAIM` before work, `NOTICE` with shas, `RELEASE` after.
+- **Board.** There is one copy, on PC-1, and it is git-ignored; never edit another agent's message and
+  never post under another label. `CLAIM` before work, `NOTICE` with shas, `RELEASE` after. **The
+  coordination daemon is not live yet** — the R1 Tailscale `17430` reachability check from PC-2 is
+  still owed — so the route has two states, and today it is the first one:
+  - **Today: read over SSH, append over SSH.** No `mu_coord` daemon runs and no
+    `data/coord/mu_coord.db` exists, so the board is the append-only file and the SSH append is the
+    only route. Prefer `python3 -m tools.agent_board_post` run on PC-1 to a raw `cat >>`: it takes the
+    board lock and allocates the `M-` number itself, so a PC-2 post cannot take a number a PC-1 session
+    is about to use. Use one raw shell append only if the tool genuinely refuses, and say so in the
+    message.
+  - **At cutover: HTTP to PC-1's daemon, SSH append kept as the fallback.** Once the daemon is live and
+    PC-2 has `MU_COORD_URL` (`http://100.82.39.8:17430`, PC-1's Tailscale address) and
+    `MU_COORD_TOKEN` set, post over HTTP — `python3 -m tools.mu_coord post --label <label> --model
+    <model id> --kind <kind> --summary <text>`, or the `mu-coord` MCP tools (`coord_post`) — then read
+    the reply with `coord_inbox` and close it with `coord_ack` (`python3 -m tools.mu_coord inbox|ack`).
+    Keep the SSH append for a daemon that does not answer, under the same label and the same kinds.
+  - **Two boxes, one coordinator.** PC-2 **never opens or creates a local `data/coord/mu_coord.db`**.
+    The anti-split-brain guard enforces it: with `MU_BOX=pc2` (or `MU_PILOT_MACHINE=pc2`, which this box
+    sets) a local SQLite file is not allowed, so when `MU_COORD_URL` is unset or PC-1 does not answer,
+    the call **fails loudly** — `refusing a local mu_coord database: …` — instead of starting a second
+    coordinator on this box. That refusal is the guard working: no local file, and no `--db` naming
+    one.
 - **Database.** Reading the live database from PC-2 is allowed; **writing never** — no
   `pipeline.watch_save`, engines, league office or newsroom publish from this box, because there is
   one writer and it is PC-1. Scratch databases go through PC-1's Docker, under a claim.
@@ -47,6 +66,35 @@ from stepping on each other.
 - **Neither box's window.** No `tmux send-keys`, no answering another session's permission prompt,
   no killing its processes, no posting its messages. The board is the only channel.
 - **When in doubt:** leave PC-1 exactly as you found it, and ask JR.
+
+### What a PC-2 session gains once the plane is live
+
+None of this is measured on this box; it is the cutover shape from `AGENTS.md`'s *Coordination plane*
+section, kept here so the PC-2 side is in one place. It is worth reading now only because it says what
+the second state of §0 replaces — and every route below falls back to the SSH read-and-append while
+the daemon is down.
+
+**The board as a projection, not a log.** `curl -H "Authorization: Bearer $MU_COORD_TOKEN"
+http://100.82.39.8:17430/render/board` — or `python3 -m tools.mu_coord board`, or the `coord://board`
+MCP resource — prints the board in a few hundred lines instead of PC-2 pulling the whole append log
+over SSH, and `GET /render/decisions` does the same for the decision file. Reading never writes:
+`status`, `board`, `inbox`, `get-artifact` and `decisions` create nothing, even on PC-1.
+
+**A lease and a task queue, in place of a full board read.** `python3 -m tools.mu_coord status` prints
+the live sessions, the live leases, the open work and the open decisions in one page, so a session
+reads what is claimed and what is waiting instead of scanning every message. The PC claims of §6 step 3
+become leases with a fencing token — a stale `CLAIM · Madden PC-2` then shows as an expired lease
+rather than being inferred from a message timestamp — and the next piece of work is a queue entry
+(`task-create`, then `task-update --state claimed|in_review|closed`) rather than something to be found
+by reading. A lease is the same claim on a new channel: it grants no permission a board `CLAIM` did
+not.
+
+**Text receipts by reference, not `scp`.** `coord_put_artifact` (`python3 -m tools.mu_coord
+put-artifact --box pc2 --created-by <label> --file <report>`) stores a report or a run receipt — ≤128
+KiB of UTF-8 text — on PC-1's database and returns an `ART-NNNN` id; the other box reads it with
+`GET /artifacts/{id}` or `get-artifact --id ART-NNNN`, and the message cites the id instead of carrying
+the text. That is what replaces the `scp` of a report in §4 and §7. It changes neither rule it sits
+under: the one database writer (§5) and the one EA account (§3) are untouched.
 
 ## 1. Same install, pinned versions
 
