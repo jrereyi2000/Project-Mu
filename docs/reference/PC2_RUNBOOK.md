@@ -86,14 +86,35 @@ it launched. The pins on 2026-11-20 16:45 are:
 
 | pack | entries / enabled | fingerprint |
 |---|---|---|
-| `Mu Base` | 68 / 20 | `33e23b43893cf55e28bc3275cadbd0289ea238bcc9d91a00cbc784d0fa53c54d` |
-| `Mu Test` | 71 / 21 | `56bfcb7b925b68017757ce2fdd8f562ba468942b797519148c1fc6d39b48adbc` |
-| `Mu Tune` | 68 / 47 | `df2812b28be44e88e8cbb07da94633ce91b9fdb2aff9a8a85b254f65f3a83b6c` |
-| `Mu Bench` | 67 / 23 | `3da88c6e129ef378b8d85dd45e13496fc8d8ff547686ece21bf82e4a8ff1a971` |
+| `Mu Base` | 68 / 16 | `5e330f336f1c2b0e39ff4d479c7dda137ece2d750b3efb95d137880d3c450673` |
+| `Mu Test` | 71 / 16 | `d2a3a0ad46f2d840d1bd612e1d2ff3039ed6721ab6caa774d453a7d09590b923` |
+| `Mu Tune` | 68 / 43 | `f4b31d9e265d8a4cf38f760233676bd0c58f740e18b4f3e2e0eecea0030a68d5` |
+| `Mu Bench` | 67 / 20 | `b074469f4c7033bd5b8bf20653ac613ac99cf5560c6d1b9bf5e196371f0f9715` |
+| `Mu Base NoStadium` | 45 / 20 | `532f4b806dd07f44970510d90fde9a889d541171f934571fc728d5c23f8d5b47` |
+
+**Re-pinned 2026-11-21 08:23 (JR): `Mu Test` now enables `Mu_Buf12_b3487906.fbmod`** — the Tier T
+cohort mod — so its fingerprint moved from `56bfcb7b…` (71/21) to **`5f03745f…` (71/22)**. Any run
+on the older hash predates the mod; `ModData/Mu Test` had to be deleted first (the skip-copy rule
+above), and the re-apply took it back to 3.2 GB with `applied_verified: true`.
+
+**2026-11-24 20:2x, reconciled to PC-1's 3487916 recovery (M-2614).** The game moved to build
+**3487916**, so every 7906-built mod fails on it. PC-1 rebuilt `Mu_FranchiseOnly_b3487916.fbmod`
+(`18a71da1…`) and `Mu_Buf12_b3487916.fbmod` (`1cbf890a…`); **both were copied here and hash-checked**,
+`Mu_FranchiseOnly` was **renamed in place** to the 7916 build in `Mu Base`, `Mu Test` and `Mu Tune`
+(PC-2's `Mu Tune` carried the *generic* 3468-era file, not a 7906 one), and these flags were turned
+**off**: `FranchiseMod2.2` (Mu Test; **2.2 stays off until it is rebuilt**, D102/M-2614),
+`Madden 27 Jumbotron Mod (2.7)` (all), `smallpads27_2` / `UA-LV- JustinJefferson` /
+`JJefferson-UA Blur Smoke Custom` (Mu Bench and Mu Base NoStadium, which PC-1 had also cleared), and
+**`M27_Unlockedv84B` in `Mu Base NoStadium`** — the crash mod was still on there and the old table
+never covered that pack. **Proof of the apply:** `Mu Test` deleted then applied through the elevated
+task gave **35 files / 614 MB, 34 written inside the window, and no `crashlog.txt` entry**; the pins
+above are that tree.
 
 **Every pack on PC-2 is now clear of `M27_Unlockedv84B.fbmod`** (JR disabled it in all four on
-2026-11-20 17:50), so no PC-2 pack carries the crash. PC-1's packs still carry it as of 17:43 —
-its own fix is box-side, and its hashes are not comparable to these while the sets differ.
+2026-11-20 17:50), so no PC-2 pack carries the crash. **PC-1 cleared it too**: all five `Mu *`
+packs there have been free of `M27_Unlockedv84B` since 2026-11-21 08:11 (M-2443), so the two boxes
+no longer differ on that mod — compare each box with **its own** pin, as above, only because the
+stems differ.
 
 PC-1 is being brought to the same mod set box-side (JR is driving it); until it is, **never compare
 the two boxes' hashes and call a difference a copy error** — compare each box with its own pin.
@@ -119,6 +140,24 @@ python3 -c "from pipeline import mod_packs; print(mod_packs.pack_fingerprint('Mu
   the name in the command, not in the config's selection.
 - One modded launch at a time per install: two managers race over `ModData`, and a pack switch
   copies ~4.3 GB (`MADDEN_FAILURES.md` `mmc-moddata-leftover`).
+- **A launch counts only with an applied-tree receipt** (measured 2026-11-24, the hard way).
+  `applied_verified: true` is **MMC's own hand-off flag and it lies when the apply was cancelled**:
+  `Launcher` reported it while `ModData/Mu Test` held **40 files**, MMC's `crashlog.txt` recorded the
+  apply error, and the game ran **vanilla** — a whole season run was void. After every apply, read
+  the tree, not the flag:
+  - **file count** — `find "ModData/<pack>" -type f | wc -l` (a real pack is in the hundreds; 40 is a
+    failed or partial copy);
+  - **size** — `du -sh`, which scales with the pack: **≈2.2 GB at 19 enabled, ≈3.2 GB at 21–22** on
+    `Mu Test` (the old "3.1–3.2 GB" line was written for a 21–22-mod pack);
+  - **newest mtime** later than the launch start.
+  A pack that fails any of those is not applied, whatever the receipt says; stop and re-apply.
+- **MMC's elevated symlink step needs an ELEVATED launch.** `FrostyModExecutor.RunSymbolicLinkProcess`
+  starts a helper `asAdmin`, so an unelevated MMC raises a **UAC prompt**; unapproved, its log ends
+  *"The operation was canceled by the user"* and **no `ModData` is written at all** (2026-11-24).
+  Launch through the elevated scheduled tasks (`\Mu Base`, `\Mu Test`, `\Mu Tune`), and check the
+  task's own XML first: it must carry **`<RunLevel>HighestAvailable</RunLevel>`** *and* the
+  **`-launch "<pack>"`** argument — a task missing either one opens the GUI or prompts, and
+  `schtasks /run` cannot pass a pack.
 - **MMC skips the copy when the pack NAME already matches, so an edited pack can launch the
   previous tree** (measured on PC-2, 2026-11-20, board M-2405/M-2406). After JR disabled
   `M27_Unlockedv84B.fbmod` in all four packs at 17:50, `ModData/Mu Test` still held the old set —
@@ -357,8 +396,64 @@ not show, all measured on the box:
   dump, so the pilot sees *no window* rather than a dialog). The faulting thread's stack in the dump
   belongs to the dump writer, so there is no call chain. **The fix is the pack, not a retry:** run a
   pack without that mod. Every PC-2 pack is clear of it since 17:50 (JR disabled it in all four);
-  any pack that still carries it — PC-1's did at 17:43 — is exposed until it is changed box-side. The signature also wants a row in `tools/madden_failures.py` and
-  `MADDEN_FAILURES.md` — reported to the pilot's owners, not edited here.
+  any pack that still carries it — PC-1's did at 17:43 and was cleared on 2026-11-21 — is exposed
+  until it is changed box-side. **The failure row now exists:** `MADDEN_FAILURES.md` §8 and
+  `tools/madden_failures.py` (commit `191a7896`) carry the dump recipe, the two-boot evidence and
+  the "a `False` in the UI is not proof — quote `mods.json`" rule, so nothing is owed here.
+- **The game must render a true 1920x1080 client area for any face capture** (measured 2026-11-21 on
+  PC-2). A windowed Madden on this box draws **1920x1061** (rect `[8, 31, 1920, 1061]`, the taskbar
+  inside the captured client area), and two things follow: `headshots.facescan.ingame.head_crop`
+  refuses every frame — *"frame is 1920x1061 (aspect 1.81), not a 16:9 game capture"* — and the
+  `PLAYER_CARD` rail's measured grid (`131 + 91·k` at 1080p) misses, so `rail_selected()` returns
+  `None` before and after directional presses and `rail_walk` stops rather than guessing. Make the
+  game fullscreen before a Tier T run; nothing is scored from a 1061-tall frame.
+- **`PLAYER_CARD` raises a first-open hint, "Key Player Details"** (`Mindset and Focus show what is
+  important…`), over the card's top; it dims the rail, so the outline reads `None` until it is
+  closed. **One Space closes it** (measured 2026-11-21). It is a state of `PLAYER_CARD`, not a new
+  catalogue screen — the card's own anchors read through it.
+- **A clone's controlling user is the `FranchiseUser` row whose `AdminLevel` is `Owner`**, not row
+  order and not the profile (measured 2026-11-21: `CAREER-TUNE-P2-BUF` had CAR at row 0 with `None`
+  and **BUF at row 4 with `Owner`**, and the load controlled Buffalo). So a Buffalo-user clone can
+  be verified from the file before any launch: exactly one live row reads `Owner` and its `Team`
+  ref must resolve to the team you want. JR made this switch in-game; it persists in the save.
+- **The APPEARANCE page needs a beat before the frame is taken** (measured 2026-11-21). The head
+  render animates in: a frame taken the instant the tab opens can have the model off the render
+  panel (`head_crop`: *"APPEARANCE -> HEAD frame, but no lit head in the render panel"*, frame
+  `518.png`), while the same page a moment later crops cleanly. Wait ~2 s and re-read before
+  `shutil.copyfile`.
+- **A clean head crop can still score nothing.** On a good crop (`190.png`, box `1122,195,1366,562`)
+  ArcFace reported *"no face detected in the head crop"* — the crop is tight, so the QA is not the
+  last word on whether a frame is usable; check the crop by eye before blaming the capture.
+- **A capture session can change the roster in memory, and Madden autosaves it separately.** One
+  session signed a Bills player to the practice squad (a `SUCCESS … signed DT L.Jackson to the
+  practice squad` toast on the card) and wrote `CAREER-TUNE-P2-BUF-AUTOSAVE` at 07:39 while the
+  save file itself stayed byte-identical (`e01b9595…`). **Check both files' sha256 after a capture
+  session and never load the autosave it wrote** — the route presses Space on roster rows, so a
+  row whose page is not the plain list can act rather than preview.
+- **Tier T's QA needs the built mod in the launched pack** (measured 2026-11-21). `Mu Test` carries
+  `Mu_Buf12_b3487906.fbmod: False`, so the head the game renders is the **base** head: the clean
+  `190.png` capture scored **cosine 0.0201** against the player's real headshot, far under the 0.35
+  floor, because nothing had painted the face onto the base. Enable the cohort's mod in the launch
+  pack (which changes that pack's fingerprint — re-pin it) or the capture cannot measure the build.
+  With the mod off, a low cosine is expected and is not a capture defect.
+- **A card's rail can be taller than the screen.** On some `PLAYER_CARD` frames the rail carries more
+  entries than fit, so `EDIT PLAYER` is **not on the frame at all** and `highlight("EDIT PLAYER")`
+  stops ("has no on-screen box"). Benford's and Corbett's cards had it; Bishop's and Jackson's did
+  not. The walk needs a rail scroll (Down, reading the outline) before it looks for the label.
+- **The league's `SUCCESS … signed … to the practice squad` dialog over a card takes a CLICK, not
+  the pad** (measured 2026-11-21). Space and Enter leave it up (the pad's SELECT does nothing on it);
+  one left click on its `OK` at `(960, 887)` at 1080p closes it and the card then classifies again.
+  While it is up the card's rail is dim, its labels do not OCR and `rail_selected()` reads `None`.
+- **The rail's outline needs the rail to have focus.** A card that has just closed a modal keeps
+  focus on the body, so `rail_walk` stops with *"the rail's selection … is unreadable"*; a single
+  Down moves the selection into the rail and it reads again. On two of the twelve cards neither
+  read worked at all and the walk stopped rather than pressing.
+- **Result of the first scored pass (2026-11-21, `Mu Test` with the cohort mod on):** 4 of 12
+  frames captured — `190.png` (box `1075,115,1406,612`), `213.png` (`1155,199,1391,554`),
+  `518.png` (`1061,65,1392,554`), `152.png` (`1088,65,1402,519`) — and **all four score below the
+  0.35 floor**: cosines **0.148, 0.141, −0.029, 0.030**. The route works end to end; the
+  likenesses do not clear the QA, which is a Tier T finding (mod quality or scoring), not a box
+  fault. The other eight stopped on the rail-focus/modal pair above.
 - **`advance` needs the game running** (`refused · Madden is not running`) — it drives the game on
   screen. From a loaded hub it did the one stop cleanly: **week 1 → week 2**, quit to
   `CURRENT FRANCHISES`, and `autosave written` over the save (sha `46eb588c` → `bc450718`).

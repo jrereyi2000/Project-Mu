@@ -28,7 +28,7 @@ import pytest
 
 from tools.madden_pilot import jobs, step_advance
 from tools.madden_pilot.__main__ import LOADING, ScriptedMadden
-from tools.madden_pilot.navigate import Pilot, Stuck
+from tools.madden_pilot.navigate import Forbidden, Pilot, Stuck
 from tools.madden_pilot.screens import Frame, classify, load_catalog
 
 CAT = load_catalog()
@@ -243,6 +243,40 @@ def test_the_experience_flyout_is_recognised_but_takes_no_key():
     assert classify(flyout, CAT) == "PLAY_SEASON_GAME_FLYOUT"
     hub = words_frame(["GAMEDAY", "MANAGE ROSTER", "ADVANCE WEEK", "PLAY SEASON GAME"])
     assert classify(hub, CAT) == "HUB_GAMEDAY", "the hub behind the flyout is still the hub"
+
+
+def test_the_league_success_dialog_is_its_own_screen_and_takes_no_pad_key(tmp_path):
+    """Measured 2026-11-21 on PC-2 (`_route_pc2/steps/0131_UNKNOWN.png`, `0026_UNKNOWN.png`).
+
+    The league's `SUCCESS … signed … to the practice squad` panel draws over a player card: the
+    card keeps OCRing underneath while the rail goes dim, and **Space and Enter both left it up**.
+    So the entry is `no_route` with the pad forbidden — a Space here is the one key that could land
+    on the dimmed card — and its measured exit is a left click on the OK at (960,887), which the
+    pilot has no command for; a driver that owns a click takes it.
+    """
+    dialog = words_frame(["SUCCESS",
+                          "The Bills have signed FS C.Bishop to the practice squad.",
+                          "SELECT"])
+    assert classify(dialog, CAT) == "LEAGUE_SUCCESS_DIALOG"
+    spec = CAT["screens"]["LEAGUE_SUCCESS_DIALOG"]
+    assert spec["all"] == ["SUCCESS"]
+    assert spec["any"] == ["practice squad", "signed"]
+    assert spec["no_route"] is True and spec["confirm_ok"] == [] and spec["exits"] == {}
+    assert {"space", "enter", "back"} <= set(spec["forbidden_keys"])
+
+    pilot = Pilot(CAT, tmp_path)                     # plan() reads the catalog only
+    assert pilot.plan("LEAGUE_SUCCESS_DIALOG", "HUB_WEEKLY") is None, "no way through it"
+    assert pilot.plan("PLAYER_CARD", "LEAGUE_SUCCESS_DIALOG") is None, "nothing plans into it"
+    pilot.screen, pilot.frame = "LEAGUE_SUCCESS_DIALOG", dialog
+    with pytest.raises(Forbidden):
+        pilot.press("space")
+    with pytest.raises(Forbidden):
+        pilot.press("enter")
+
+    # A hub that merely says SUCCESS is not the dialog (the sentence is what anchors it).
+    hub = words_frame(["SUCCESS", "GAMEDAY", "MANAGE ROSTER", "ADVANCE WEEK",
+                       "PLAY SEASON GAME"])
+    assert classify(hub, CAT) == "HUB_GAMEDAY", "the hub behind the dialog is still the hub"
 
 
 def test_the_flyout_presses_nothing_and_no_walk_plans_through_it(tmp_path):

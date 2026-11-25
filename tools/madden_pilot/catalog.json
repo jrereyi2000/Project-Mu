@@ -425,6 +425,11 @@
       "any": [],
       "none": [
         "MANAGE ROSTER",
+        "OVERVIEW",
+        "PERSONA",
+        "GOALS",
+        "PLAYER PROFILE",
+        "PROGRESSION HISTORY",
         "CURRENT FRANCHISES",
         "ADVANCE WEEK",
         "PLAY SEASON GAME",
@@ -462,6 +467,16 @@
       "none": [
         "BACK",
         "MANAGE ROSTER",
+        "PLAYER NAME",
+        "SAVINGS",
+        "PENALTY",
+        "MORALE",
+        "MINDSET",
+        "OVERVIEW",
+        "PERSONA",
+        "GOALS",
+        "PLAYER PROFILE",
+        "PROGRESSION HISTORY",
         "CURRENT FRANCHISES",
         "ADVANCE WEEK",
         "PLAY SEASON GAME",
@@ -754,6 +769,31 @@
           ]
         ]
       }
+    },
+    "LEAGUE_SUCCESS_DIALOG": {
+      "note": "The league's own SUCCESS dialog, drawn over whatever it interrupted (a player card, a hub, a list) as a dark panel with a big SUCCESS, one sentence and an OK button. **MEASURED 2026-11-21 on PC-2, twice** (`data/facescan/cohorts/buf_12/in_game/_route_pc2/steps/0131_UNKNOWN.png` and `0026_UNKNOWN.png`): the card underneath keeps drawing and its own words still OCR, the dialog's line reads `The Bills have signed FS C.Bishop to the practice squad.` (and once `signed DT L.Jackson`), and **the OK button never OCRs as a word** — the frame's last words are the sentence plus `SELECT`. **The pad does not dismiss it: Space and Enter were both pressed on it and it stayed up** (the rail behind it went dim, so `rail_selected()` read None and its labels dropped out of the OCR). **One LEFT CLICK on its OK, at (960,887) at 1920x1080, closes it** and the card re-classifies on the next look (measured). The pilot has no mouse command, so this entry is deliberately `no_route` with every pad key forbidden: `plan`/`goto` stop here with zero keys and the caller whose driver owns a click (the Tier T capture driver) takes it. A run that meets this dialog and has no click should stop, not try the pad — a Space here is the one key that could land on the dimmed card underneath.",
+      "all": [
+        "SUCCESS"
+      ],
+      "any": [
+        "practice squad",
+        "signed"
+      ],
+      "none": [
+        "CURRENT FRANCHISES",
+        "ADVANCE WEEK",
+        "PLAY SEASON GAME"
+      ],
+      "options": [],
+      "highlight": null,
+      "confirm_ok": [],
+      "forbidden_keys": [
+        "space",
+        "enter",
+        "back"
+      ],
+      "no_route": true,
+      "exits": {}
     },
     "ROSTER_DECISION_PROMPT": {
       "unknown_back": true,
