@@ -934,6 +934,7 @@ gracefully, then `advance --auto` starts from the franchise list (`PC2_RUNBOOK.m
 
 ---
 
+
 ### D45 · Franchise Mod 2.2's supersim data — accept it as shipped, or tune it?
 **DECIDED 2026-11-24 (JR: "We can accept it as shipped").** **2.2 is accepted untouched.** On a cleaned pack — `M27_Unlockedv84B`
 removed, which had been skewing the sim — 2.2's own values score **0.205** against the **0.210** gate, and the only fair tuning
@@ -979,8 +980,22 @@ numbers), D101, `headshots/facescan/calibrate.py`, `tools/facescan_build.TIER_T_
 
 ---
 
-**Status of the forty-seven: all decided (D1–D46 on PC-1, D100 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6
-questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
+### D102 · Do we maintain the mods we depend on, or wait for the author's builds?
+**DECIDED 2026-11-24 (JR, chat: "3) Yes" to "whether rebuilding our mods per game build becomes a standing job").**
+
+**The mods Project Mu's league work depends on are maintained in-house and rebuilt for every game build** — we do not wait for an author's build to unblock our own runs. A **standing maintained-mods inventory** is the deliverable: for each mod we depend on, its name and source, its **rebuild recipe** (which assets it touches, how it is regenerated), and the **verification** that proves the rebuilt file is the one applied and behaves like its reference.
+
+**Why now.** `FranchiseMod2.2` broke twice in one week on game updates — 3487906 and again 3487916 — and each break stopped tuning, the P5 shadow seasons, 2.2's coverage and Tier T's in-game half for days while a third party was asked for a build. That is a structural dependency on someone else's binary for our own measurement, and it is what the last week was lost to.
+
+**What it covers first:** `Mu_FranchiseOnly` and `Mu_Buf12` (both already rebuilt for 3487916 by `new-build-recovery`, M-2614), and `FranchiseMod2.2`, whose rebuild is scoped in M-2614's staged plan: a spike repacking three to five assets including one of the three changed fields, applied and **read back**; then the full **159-asset** repack, scripted from the existing read and verified by a season against the **0.205** reference. Until that verification lands, `FranchiseMod2.2` stays **off** and everything needing a league stays paused.
+
+**What it changes in practice:** an update no longer means "ask for a build and wait"; it means re-running our own rebuild against the new head, re-pinning, and proving the applied tree — the same receipt rule `PC2_RUNBOOK.md` §2 now carries. The inventory itself belongs beside `docs/reference/MOD_BUILDING.md` (or in its own page) and is a builder's document, not this session's.
+
+---
+
+---
+
+**Status of the forty-eight: all decided (D1–D46 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
 for orchestrator-3 to spawn up to Hydrogen `/propose` sessions.
