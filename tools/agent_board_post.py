@@ -63,6 +63,27 @@ committing a second copy, and a write aimed at a worktree's copy is **refused**.
 
 `--no-commit` writes the section and says the commit is left to the caller (tests, and a dry run of the write).
 
+**A number is four digits today and five or six next.** The header is `M-<n>` with at least four digits, so `M-2551`
+is padded and `M-10000` is not: `MESSAGE_RE` and `REFERENCE_RE` read `\\d{4,}`, allocation stops at `M-999999`, and
+every message already on the board keeps the number it has (~170 IDs/day hit a four-digit ceiling in 44 active days;
+§0 S5).
+
+**Two warnings never stop a post** (exit 0, the message still lands): a body over 2048 bytes
+(`warning: body is N bytes; keep board posts short and link a doc`), and a recipient that is neither `all`, `jr`, a
+model alias, nor a label that has posted, or whose newest message is a `SIGN-OFF`
+(`warning: recipient '<x>' is unknown or already signed off`). A warning says what a reader would otherwise discover
+later; it never changes what is written.
+
+**The dual-write bridge** (`--bridge`, or `MU_COORD_BRIDGE=auto|on|off`, plan §2.5.3) records the message in `mu_coord`,
+taking the number from SQLite's one monotonic `messages` sequence, then mirrors the identical Markdown onto the board
+inside the same `<board>.lock`, so the legacy `agent_board_listen.sh` / `agent_board_wake.py` sessions still receive
+it immediately. `auto` (the default) is active only when `MU_COORD_URL` is set or the database already exists: the
+bridge never creates it. The number is always allocated above `max(board_max, sqlite_max)` from inside the lock, so a
+rogue raw append cannot make SQLite reissue one (R3), and a coord side that cannot be reached still leaves the post
+on the board with one warning line — a coordination outage must never stop a session posting. With the bridge active,
+`--append-decisions` takes its number from `mu_coord`'s unified decision sequence (D4) instead of the D42 blocks, and
+a PC-2 caller allocates over HTTP and leaves PC-1's checkout uncommitted.
+
 Failure is one plain line and exit 1, never a half-post: the lock cannot be taken within `--lock-timeout`, no model id,
 a caller no block claims, a full block, a body that would forge a message, a header field that is not the board's shape,
 or a `--kind` outside the header's list. Exit 2 is a usage error from argparse. Dry run (`--dry-run`) prints the header,
@@ -81,13 +102,14 @@ import sys
 import time
 from pathlib import Path
 
-from tools.agent_board_rotate import BOARD
+from tools.agent_board_rotate import BOARD, bare_label, split_board
 
 # The rotation's own loose start-of-message pattern, but with the digits captured: a header the strict parser rejects
 # still holds its number, and reissuing it would give two messages one number. A body cannot add one — the tool refuses
 # a body line at column 0 that starts `## ` (see BODY_FORGER_RE) — so every match here is a line a writer meant as a
-# message, and the max is still taken over every one of them, not just the last.
-MESSAGE_RE = re.compile(r"^## M-(\d{4}) ", re.M)
+# message, and the max is still taken over every one of them, not just the last. `\d{4,}`: four digits are the board's
+# padding, and a fifth or sixth digit is a number that outgrew it (plan §0 S5), never a different shape.
+MESSAGE_RE = re.compile(r"^## M-(\d{4,}) ", re.M)
 
 # What a body may not carry at column 0: the message header the scanner counts, and the Kind line the sign-off reader
 # reads. Both are refused rather than escaped (the docstring says why). A decision body may not carry a `### D<n>`
@@ -97,11 +119,11 @@ DECISION_BODY_FORGER_RE = re.compile(r"^(?:### D\d|\*\*Status of the\b)", re.M)
 
 # The shapes a header field may take (audit-c1's L3). A label is kebab-case; a recipient is a label, a dotted id the
 # board already carries (`deepseek-v4.1-flash`), or `all`, each optionally followed by a parenthesised qualifier; a Re:
-# is `M-` and four digits, optionally with one. None of them may hold ` · `, which is how `--label 'x · to: y'` used to
-# reroute a message.
+# is `M-` and four or more digits, optionally with one. None of them may hold ` · `, which is how `--label 'x · to: y'`
+# used to reroute a message.
 LABEL_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 RECIPIENT_RE = re.compile(r"^(?P<name>[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)(?:\s+\((?P<note>[^()\n]*)\))?$")
-REFERENCE_RE = re.compile(r"^M-\d{4}(?:\s+\([^()\n]*\))?$")
+REFERENCE_RE = re.compile(r"^M-\d{4,}(?:\s+\([^()\n]*\))?$")
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+/-]*$")
 
 # The eight kinds the board header defines. A new kind is a header change first (CLAUDE.md), not a flag this tool grows.
@@ -124,8 +146,28 @@ DECISION_RE = re.compile(r"^### D(\d+) · ", re.M)
 # The rolling status line at the foot of the decision file; a new decision section goes above it.
 DECISION_STATUS_RE = re.compile(r"^\*\*Status of the\b", re.M)
 STAMP_FORMAT = "+%Y-%m-%d %H:%M %Z"
-MAX_NUMBER = 9999
+# Six digits is the ceiling (plan §2.1 item 5): four are the board's padding and five/six are numbers that outgrew it.
+# Formatting is `f"M-{n:04d}"`, so `M-10000` comes out unpadded and `M-2551` keeps its padding.
+MAX_NUMBER = 999_999
 LOCK_POLL_SECONDS = 0.05
+
+# --- the dual-write bridge (plan §2.5 item 3) --------------------------------------------------------------
+# `auto` (the default) turns the bridge on when a coordination endpoint is configured or the database already exists;
+# `on` insists on it and degrades to a board-only post (one warning) when it cannot be used; `off` is today's tool.
+BRIDGE_ENV = "MU_COORD_BRIDGE"
+BRIDGE_MODES = ("auto", "on", "off")
+COORD_URL_ENV = "MU_COORD_URL"
+# A body over this many UTF-8 bytes gets a warning, never a refusal: the board is a message log, and long work belongs
+# in a doc the message links.
+BODY_WARN_BYTES = 2048
+# The recipients that are never warned about: the broadcast, the human, and (below) every model alias the readers know.
+NO_WARN_RECIPIENTS = frozenset({"all", "jr", "human"})
+# The board's own topic column in `mu_coord`; a legacy post has no better one, and `general` is the schema's default.
+DEFAULT_TOPIC = "general"
+# How a label says which role and box the bridge should register it as on its first post. A bridge registration is a
+# convenience for a session that predates `mu_coord`; it never overrides a session that is already registered.
+LABEL_ROLES = (("orchestrator", "orchestrator"), ("audit", "auditor"), ("builder", "builder"),
+               ("pc1-", "pc_driver"), ("pc2-", "pc_driver"))
 
 
 class PostError(RuntimeError):
@@ -258,8 +300,384 @@ def next_number(text):
     numbers = [int(found) for found in MESSAGE_RE.findall(text)]
     nxt = max(numbers) + 1 if numbers else 1
     if nxt > MAX_NUMBER:
-        raise PostError(f"the board has reached M-{MAX_NUMBER:04d}; a message number cannot grow past four digits")
+        raise PostError(f"the board has reached M-{MAX_NUMBER}; a message number cannot grow past six digits")
     return nxt
+
+
+def body_warning(body):
+    """The stderr warning for a body over `BODY_WARN_BYTES`, or "" — a warning never changes what is written."""
+    size = len((body or "").encode("utf-8"))
+    if size > BODY_WARN_BYTES:
+        return f"body is {size} bytes; keep board posts short and link a doc"
+    return ""
+
+
+# Cached once: the alias table is static, and the import is lazy so this tool posts even without the reader module.
+_MODEL_ALIASES = None
+
+
+def _model_aliases():
+    """Every model alias the board's readers know, from the inbox's own table (one source of truth, S5).
+
+    Imported lazily so this tool still posts if the reader module is broken or absent: a missing alias table costs a
+    needless warning, never a post.
+    """
+    global _MODEL_ALIASES
+    if _MODEL_ALIASES is None:
+        try:
+            from tools.agent_board_inbox import RECIPIENTS
+
+            _MODEL_ALIASES = frozenset(RECIPIENTS) | frozenset().union(*RECIPIENTS.values())
+        except Exception:                       # no reader module here: nothing is a known alias
+            _MODEL_ALIASES = frozenset()
+    return _MODEL_ALIASES
+
+
+def recipient_warnings(text, to):
+    """Warnings for `--to` recipients that cannot receive: never posted here, or signed off at their newest message.
+
+    `all`, `jr`, `human` and every model alias are always fine, and so is any label the board carries: a label is a
+    live session unless its newest message is a `SIGN-OFF` (§2.1 item 5). The warning names the recipient as the caller
+    wrote it (qualifier stripped), because that is the token whose typo is the thing to fix.
+    """
+    known = _model_aliases()
+    newest_kinds = {}
+    _header, messages = split_board(text)
+    for message in messages:
+        name = bare_label(message.label).casefold()
+        if name:
+            newest_kinds[name] = message.kinds  # file order: the newest message is the last one written
+    warnings = []
+    for part in to.split(","):
+        found = RECIPIENT_RE.match(part.strip())
+        if not found:
+            continue                            # `check_recipients` already refused or accepted it
+        name = found.group("name")
+        folded = name.casefold()
+        if folded in NO_WARN_RECIPIENTS or folded in known:
+            continue
+        kinds = newest_kinds.get(folded)
+        if kinds is None or "SIGN-OFF" in kinds:
+            warnings.append(f"recipient '{name}' is unknown or already signed off")
+    return warnings
+
+
+def warn(message):
+    """One warning line on stderr; a warning never changes the exit code or what is written."""
+    print(f"warning: {message}", file=sys.stderr, flush=True)
+
+
+# --- the dual-write bridge (plan §2.5 item 3) --------------------------------------------------------------
+
+class BridgeError(RuntimeError):
+    """The coordination side cannot record this message; the caller still posts to the board, with one warning."""
+
+
+def caller_box(explicit=None, env=None, label=None):
+    """'pc1', 'pc2' or None, without refusing: `--box`, `MU_BOX`, a `pc1-`/`pc2-` label, then `MU_PILOT_MACHINE`.
+
+    `resolve_box` refuses a caller it cannot place, because a D42 decision number is only safe inside its own block.
+    The bridge only needs to know whether this is PC-2 — which never opens a local database (D5) — so it asks the
+    same sources and answers None rather than raising.
+    """
+    env = os.environ if env is None else env
+    for source in (explicit, env.get("MU_BOX")):
+        box = (source or "").strip().casefold()
+        if box in DECISION_BLOCKS:
+            return box
+    for prefix, box in LABEL_BOXES:
+        if (label or "").casefold().startswith(prefix):
+            return box
+    machine = (env.get("MU_PILOT_MACHINE") or "").strip().casefold()
+    return machine if machine in DECISION_BLOCKS else None
+
+
+def _coord_db_path(env):
+    """The `mu_coord` database path (`$MU_COORD_DB`, else the main checkout's), or None when it cannot be resolved.
+
+    Resolving never opens or creates anything; an unimportable/unsure `mu_coord` simply means the bridge has no
+    database to write to.
+    """
+    try:
+        from tools.mu_coord.schema import resolve_db_path
+
+        return resolve_db_path(env=env)
+    except Exception:
+        return None
+
+
+def _coord_client(url):
+    """The `mu_coord` HTTP client for `url`, built through `tools.mu_coord.client` (U3's surface), or BridgeError.
+
+    The client is optional here: U4 only needs the same method names `CoordStore` uses (`post_message`,
+    `propose_decision`, `list_decisions`). When the module is absent or the endpoint refuses the call, the caller
+    degrades to a board-only post rather than failing — a coordination outage must never stop a session posting.
+    """
+    try:
+        from tools.mu_coord.client import CoordClient
+    except Exception as exc:
+        raise BridgeError(f"the mu_coord HTTP client is not available ({type(exc).__name__}: {exc})")
+    for build in (lambda: CoordClient(url), lambda: CoordClient(base_url=url), lambda: CoordClient()):
+        try:
+            return build()
+        except TypeError:                       # the constructor's shape differs; try the next spelling
+            continue
+    raise BridgeError(f"the mu_coord client at {url} could not be built")
+
+
+def _labels_for(to):
+    """`--to` as the store's `to_labels`: each token without its parenthesised qualifier (`all`, `jr`, `builder-97`)."""
+    labels = []
+    for part in (to or "").split(","):
+        found = RECIPIENT_RE.match(part.strip())
+        if found:
+            labels.append(found.group("name"))
+    return labels
+
+
+def _first_reference(re_line):
+    """The first `M-<n>` in `--re`, as the single integer `reply_to` the schema stores (None when there is none)."""
+    found = re.search(r"M-(\d{4,})", re_line or "")
+    return int(found.group(1)) if found else None
+
+
+def _number_from(result):
+    """The `M-<n>` a posted message came back with, as an int; BridgeError when the answer carries no number."""
+    value = None
+    if isinstance(result, dict):
+        for key in ("number", "message_id", "id"):
+            if result.get(key) is not None:
+                value = result[key]
+                break
+    found = re.search(r"(\d+)", str(value)) if value is not None else None
+    if not found:
+        raise BridgeError(f"the coordination side returned no message number ({result!r})")
+    return int(found.group(1))
+
+
+def _decision_number(result):
+    """The `D<n>` a recorded decision came back with, as an int; BridgeError when it carries none."""
+    value = None
+    if isinstance(result, dict):
+        for key in ("id", "decision_id", "number"):
+            if result.get(key) is not None:
+                value = result[key]
+                break
+    found = re.search(r"(\d+)", str(value)) if value is not None else None
+    if not found:
+        raise BridgeError(f"the coordination side returned no decision number ({result!r})")
+    return int(found.group(1))
+
+
+def _agent_class(model):
+    """The `agent_class` a bridged legacy session registers as, from its model id; `unknown` when it names none."""
+    name = (model or "").casefold()
+    for needle, agent_class in (("deepseek", "deepseek"), ("claude-opus", "opus"), ("opus", "opus"),
+                                ("gpt", "codex"), ("codex", "codex"), ("hydrogen2", "hydrogen2"),
+                                ("argon2", "argon2"), ("hydrogen", "hydrogen"), ("argon", "argon"),
+                                ("muse", "muse")):
+        if needle in name:
+            return agent_class
+    return "unknown"
+
+
+def _role_for(label):
+    """The `role` a bridged legacy session registers as, from its work label: the label says what the session does."""
+    name = (label or "").casefold()
+    for prefix, role in LABEL_ROLES:
+        if name.startswith(prefix):
+            return role
+    return "researcher"
+
+
+def _raise_message_sequence(store, floor):
+    """Raise SQLite's `messages` AUTOINCREMENT floor to `floor` in one immediate transaction (R3).
+
+    The next `post_message` then receives `floor + 1`, which is strictly above both the board's maximum and the
+    database's — so a message a session raw-appended to the board can never have its `M-` number handed out again.
+    Only ever raises the floor: a database already ahead (another poster got there between the read and here) is left
+    where it is, which is the safe direction.
+    """
+    conn = store.conn
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        row = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'messages'").fetchone()
+        current = int(row[0]) if row is not None else 0
+        if current < int(floor):
+            if row is None:
+                conn.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('messages', ?)", (int(floor),))
+            else:
+                conn.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = 'messages'", (int(floor),))
+    except BaseException:
+        try:
+            conn.execute("ROLLBACK")
+        except Exception:                       # already rolled back, or the transaction never started
+            pass
+        raise
+    else:
+        conn.execute("COMMIT")
+
+
+class CoordBridge:
+    """The `mu_coord` half of a post: reserve the number there, hand it back for the Markdown mirror.
+
+    The bridge creates nothing on the coordination side. The database must already exist (the daemon creates it, and
+    `auto` leaves the bridge off until it does), PC-2 never opens a local one (D5), and an unconfigured box behaves
+    exactly like today's tool. Every failure is a `BridgeError` the caller prints as one warning: the board post
+    always lands, because a coordination outage is not a reason for a session to be unable to speak.
+    """
+
+    def __init__(self, *, url="", db_path=None, box=None):
+        self.url = url
+        self.db_path = Path(db_path) if db_path else None
+        self.box = box
+        self._store = None
+        self._client = None
+
+    def close(self):
+        """Close the database handle, if one was opened."""
+        if self._store is not None:
+            self._store.close()
+            self._store = None
+
+    def _connect(self):
+        """('local', CoordStore) or ('remote', client), or BridgeError saying why there is nothing to write to."""
+        if self._store is not None:
+            return "local", self._store
+        if self._client is not None:
+            return "remote", self._client
+        if self.url:
+            self._client = _coord_client(self.url)
+            return "remote", self._client
+        if self.box == "pc2":
+            raise BridgeError("PC-2 never opens a local coordination database (D5) and MU_COORD_URL is not set")
+        if self.db_path is None or not self.db_path.is_file():
+            raise BridgeError(f"the mu_coord database {self.db_path or '(unresolved)'} does not exist and the "
+                              "bridge never creates it")
+        try:
+            from tools.mu_coord.store import CoordStore
+        except Exception as exc:
+            raise BridgeError(f"the mu_coord store is not importable ({type(exc).__name__}: {exc})")
+        try:
+            self._store = CoordStore(self.db_path)
+        except Exception as exc:
+            raise BridgeError(f"cannot open the mu_coord database {self.db_path} ({type(exc).__name__}: {exc})")
+        return "local", self._store
+
+    def record_message(self, board_text, *, kind, to, re_line, body, label, model):
+        """Record one message and return (number, warnings); raises BridgeError when it could not be recorded.
+
+        The number is allocated inside the caller's board lock and always above `max(board_max, sqlite_max)` (R3):
+        the local sequence floor is raised to that maximum first, so SQLite's next AUTOINCREMENT id — the number the
+        mirror carries — is strictly above everything already written. A session that predates `mu_coord` is
+        registered on its first bridged post, with the role and box its label and `--box`/`MU_BOX` name.
+        """
+        where, handle = self._connect()
+        labels = _labels_for(to)
+        reference = _first_reference(re_line)
+        if where == "remote":
+            result = handle.post_message(sender_label=label, sender_model=model, kind=kind, summary=body,
+                                         topic=DEFAULT_TOPIC, to_labels=labels, reply_to=reference)
+            warnings = result.get("warnings") if isinstance(result, dict) else None
+            return _number_from(result), list(warnings or [])
+        store = handle
+        from tools.mu_coord.store import NotFoundError
+
+        board_max = max((int(found) for found in MESSAGE_RE.findall(board_text)), default=0)
+        row = store.conn.execute("SELECT COALESCE(MAX(id), 0) FROM messages").fetchone()
+        sqlite_max = int(row[0]) if row is not None else 0
+        _raise_message_sequence(store, max(board_max, sqlite_max))
+        try:
+            result = store.post_message(label, model, kind, body, topic=DEFAULT_TOPIC, to_labels=labels,
+                                        reply_to=reference)
+        except NotFoundError:
+            # A legacy session posting for the first time: register it, then post as itself. Anything else (a label
+            # that signed off, a malformed field) is the store's refusal, and the caller degrades to the board.
+            store.register_session(label, model, agent_class=_agent_class(model), role=_role_for(label),
+                                   box=self.box or "pc1", harness="board-post")
+            result = store.post_message(label, model, kind, body, topic=DEFAULT_TOPIC, to_labels=labels,
+                                        reply_to=reference)
+        return int(result["message_id"]), list(result.get("warnings") or [])
+
+    def peek_decision(self, taken=()):
+        """The next free unified `D<n>` without reserving it: the peek reads, it never advances the counter (D4/M1)."""
+        where, handle = self._connect()
+        taken = {int(number) for number in taken}
+        if where == "remote":
+            used = _decision_ids(handle.list_decisions())
+            candidate = max(used) + 1 if used else 1
+        else:
+            used = {int(row[0]) for row in handle.conn.execute("SELECT id FROM decisions").fetchall()}
+            row = handle.conn.execute("SELECT value FROM counters WHERE name = 'next_decision_id'").fetchone()
+            counter = int(row[0]) if row is not None else 1
+            candidate = max([counter, max(used) + 1 if used else 1])
+        while candidate in used or candidate in taken:
+            candidate += 1
+        return candidate
+
+    def allocate_decision(self, title, body, label, taken=()):
+        """Reserve the next unified decision number and record the proposal with it; returns the number (D4).
+
+        `next_decision_id` is the reservation (it advances the counter in its own `BEGIN IMMEDIATE`), and a number
+        already in the Markdown file is skipped rather than reused when the database was never seeded by the
+        importer: a spent number is a gap, a duplicated one is a wrong decision.
+        """
+        where, handle = self._connect()
+        if where == "remote":
+            return _decision_number(handle.propose_decision(title, body, proposed_by=label))
+        taken = {int(number) for number in taken}
+        number = None
+        for _attempt in range(len(taken) + 2):
+            candidate = handle.next_decision_id()
+            if candidate not in taken:
+                number = candidate
+                break
+        if number is None:
+            raise BridgeError("the mu_coord decision sequence could not pass the numbers already in the file")
+        handle.propose_decision(title, body, proposed_by=label, decision_id=number)
+        return number
+
+
+def _decision_ids(listed):
+    """The decision ids in a client's `list_decisions()` answer, tolerating the dict shape the store returns."""
+    ids = set()
+    for item in listed or []:
+        if isinstance(item, dict):
+            for key in ("id", "decision_id", "number"):
+                if item.get(key) is not None:
+                    found = re.search(r"(\d+)", str(item[key]))
+                    if found:
+                        ids.add(int(found.group(1)))
+                    break
+    return ids
+
+
+def resolve_bridge(env=None, *, label=None, explicit_box=None, mode=None):
+    """(bridge, warnings): the bridge this caller should use, or (None, warnings) when it is off.
+
+    `auto` (the default) is active only when `MU_COORD_URL` is set or the resolved database already exists; the
+    bridge never creates the database (§2.5 item 3), so an unconfigured box behaves exactly like today's tool. `on`
+    insists on the bridge and degrades to a board-only post with one warning when there is nothing to write to. `off`
+    is always None. `mode` is `--bridge`, which wins over `MU_COORD_BRIDGE`; an unknown value is auto, with a warning,
+    because a typo must not stop posts.
+    """
+    env = os.environ if env is None else env
+    mode = (mode or env.get(BRIDGE_ENV) or "").strip().casefold() or "auto"
+    warnings = []
+    if mode not in BRIDGE_MODES:
+        warnings.append(f"{BRIDGE_ENV}={mode!r} is not auto, on or off; using auto")
+        mode = "auto"
+    if mode == "off":
+        return None, warnings
+    url = (env.get(COORD_URL_ENV) or "").strip()
+    db_path = _coord_db_path(env)
+    exists = db_path is not None and Path(db_path).is_file()
+    if not url and not exists:
+        if mode == "on":
+            warnings.append(f"the mu_coord database {db_path or '(unresolved)'} does not exist and the bridge never "
+                            "creates it; posted to the board only")
+        return None, warnings
+    return CoordBridge(url=url, db_path=db_path, box=caller_box(explicit_box, env, label)), warnings
 
 
 def message_text(number, stamp, model, label, to, kind, re_line, body):
@@ -290,21 +708,37 @@ def append_message(path, message, text):
         raise PostError(f"cannot append to the board {path}: {exc}")
 
 
-def post(path, *, kind, to, re_line, body, label, model, lock_timeout):
-    """Allocate the next number and append the message in one lock; returns (number, header, kind_line).
+def post(path, *, kind, to, re_line, body, label, model, lock_timeout, bridge=None):
+    """Allocate the next number and append the message in one lock; returns (number, header, kind_line, warnings).
 
     The board is read once before the lock is taken, so a missing or unreadable board is refused without creating a
-    `.lock` beside it (audit-c1's L2); the read inside the lock is the one the number comes from.
+    `.lock` beside it (audit-c1's L2); the read inside the lock is the one the number comes from. With a bridge the
+    number comes from `mu_coord`, allocated above both the board's maximum and SQLite's maximum from inside that same
+    lock (R3); a bridge that cannot record is one warning in `warnings`, never a failed post.
     """
     if not Path(path).is_file():
         raise PostError(f"cannot read the board {path}: not a file, so nothing was posted and no lock was taken")
+    warnings = []
     with locked(str(path) + ".lock", lock_timeout):
         stamp = board_timestamp()
         text = read_text(path, "board")
-        number = next_number(text)
+        warnings.extend(recipient_warnings(text, to))
+        number = None
+        if bridge is not None:
+            try:
+                number, bridge_warnings = bridge.record_message(text, kind=kind, to=to, re_line=re_line,
+                                                                body=body, label=label, model=model)
+                warnings.extend(bridge_warnings)
+            except BridgeError as exc:
+                warnings.append(f"coord bridge: {exc}; the message was posted to the board only")
+            except Exception as exc:            # no coordination failure may stop a board post
+                warnings.append(f"coord bridge: {type(exc).__name__}: {exc}; "
+                                "the message was posted to the board only")
+        if number is None:
+            number = next_number(text)
         message, header, kind_line = message_text(number, stamp, model, label, to, kind, re_line, body)
         append_message(path, message, text)
-    return number, header, kind_line
+    return number, header, kind_line, warnings
 
 
 def next_decision(text, box):
@@ -417,11 +851,13 @@ def check_decision_target(path):
                         f"number is allocated in the main checkout's {DECISIONS} only — nothing written")
 
 
-def commit_decision(path, model, number, title, first_line, last_line):
+def commit_decision(path, model, number, title, first_line, last_line, *, block=""):
     """Commit only the inserted hunk through tools.commit_paths; returns its exit code and output.
 
     `commit_paths` runs in the file's own checkout (it reads git from its working directory), so this module's checkout
     goes on its PYTHONPATH — the decision file can be reviewed in a worktree without the tool being installed there.
+    `block` is where the number came from, for the commit body: the caller's D42 block, or `mu_coord`'s unified
+    sequence when the bridge is active.
     """
     root = repo_root(path)
     if root is None:
@@ -435,8 +871,10 @@ def commit_decision(path, model, number, title, first_line, last_line):
     package_root = str(Path(__file__).resolve().parents[1])
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(
         [package_root] + ([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else []))}
+    allocated = (f"Allocated inside its D42 block ({block}) by tools/agent_board_post.py."
+                 if block else "Allocated from mu_coord's unified decision sequence by tools/agent_board_post.py.")
     message = (f"docs(decisions): D{number} · {title}\n\n"
-               f"Allocated inside its D42 block by tools/agent_board_post.py.\n\n"
+               f"{allocated}\n\n"
                f"Model: {model}")
     try:
         done = subprocess.run(
@@ -514,6 +952,31 @@ def _read_body(path):
     return read_text(path, "body")
 
 
+def _decision_title(value):
+    """The `### D<n> · <title>` title: one line, and no ` · `, which the section line would read as a field."""
+    title = _check_token(value, "decision title", allow_parens=True)
+    if "·" in title:
+        raise PostError(f"decision title {value!r} carries a ` · `, which the section line would read as a "
+                        "field; nothing written")
+    return title
+
+
+def _bridge_call(method, *args):
+    """Run a bridge allocation, turning a BridgeError (or any coord error) into one plain PostError line.
+
+    A decision number has to be reserved where the unified sequence lives, so unlike a message the tool cannot
+    degrade to a legacy allocation: a legacy `D44` taken during an outage could be reissued by `mu_coord` later.
+    Refusing with one line leaves nothing half-written, which is the safe half of that trade.
+    """
+    try:
+        return method(*args)
+    except PostError:
+        raise
+    except Exception as exc:
+        detail = str(exc) if isinstance(exc, BridgeError) else f"{type(exc).__name__}: {exc}"
+        raise PostError(f"the coord bridge could not allocate a decision number ({detail}); nothing written")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--label", required=True, help="this session's work label, kebab-case (e.g. builder-97)")
@@ -545,13 +1008,20 @@ def main(argv=None):
                     help="which box's decision block the caller owns (default $MU_BOX, else the label's prefix)")
     ap.add_argument("--no-commit", action="store_true",
                     help="write the decision section without committing it (tests, or a caller with its own commit)")
+    ap.add_argument("--bridge", choices=BRIDGE_MODES, default=None,
+                    help="dual-write this post to mu_coord: auto (default: on when $MU_COORD_URL is set or the database "
+                         "already exists), on, or off; overrides $MU_COORD_BRIDGE")
     args = ap.parse_args(argv)
 
+    bridge = None
     try:
         model = check_model(resolve_model(args.model))
         label = check_label(args.label)
+        # The bridge is resolved for every caller (a message and a decision both need to know); it stays None when
+        # MU_COORD_BRIDGE=off or `auto` finds no endpoint and no database, which is exactly today's tool.
+        bridge, bridge_warnings = resolve_bridge(None, label=label, explicit_box=args.box, mode=args.bridge)
         if args.append_decisions or args.decision:
-            return _decisions(args, label, model)
+            return _decisions(args, label, model, bridge=bridge, bridge_warnings=bridge_warnings)
         if not args.kind or not args.to or not args.body:
             raise PostError("a message needs --kind, --to and --body (see --help)")
         kind = args.kind.strip().upper().replace("_", "-")
@@ -562,36 +1032,59 @@ def main(argv=None):
         body = check_body(_read_body(args.body))
         if not body.strip():
             raise PostError("the body is empty; nothing posted")
+        warnings = [*bridge_warnings]
+        overlong = body_warning(body)
+        if overlong:
+            warnings.append(overlong)
         if args.dry_run:
-            # A dry run takes no lock: taking one creates `<board>.lock` in a checkout, which is a write (L1).
+            # A dry run takes no lock and writes nothing (L1), so it keeps the board's own number: only a real post
+            # asks `mu_coord`, and the bridge is not touched here.
             text = read_text(args.board, "board")
             number = next_number(text)
             _message, header, kind_line = message_text(number, board_timestamp(), model, label, to, kind,
                                                       re_line, body)
+            warnings.extend(recipient_warnings(text, to))
+            if bridge is not None:
+                warnings.append("the bridge is active; a real post takes its number from mu_coord")
             print(f"board: {args.board}")
             print(f"number: M-{number:04d}")
             print(f"block: none (a message has no decision block)")
             print(header)
             print(kind_line)
+            for message in warnings:
+                warn(message)
             print("dry run; nothing written.")
             return 0
-        number, header, kind_line = post(args.board, kind=kind, to=to, re_line=re_line, body=body, label=label,
-                                         model=model, lock_timeout=args.lock_timeout)
+        number, header, kind_line, post_warnings = post(
+            args.board, kind=kind, to=to, re_line=re_line, body=body, label=label, model=model,
+            lock_timeout=args.lock_timeout, bridge=bridge)
+        for message in [*warnings, *post_warnings]:
+            warn(message)
         print(f"posted M-{number:04d} to {args.board}")
         print(header)
         return 0
     except PostError as exc:
         print(f"agent_board_post: {exc}", file=sys.stderr)
         return 1
+    finally:
+        if bridge is not None:
+            bridge.close()
 
 
-def _decisions(args, label, model):
+def _decisions(args, label, model, bridge=None, bridge_warnings=()):
     """Allocate one decision number inside the caller's block; write and commit the section only when asked.
 
     `--decision` alone is a peek: it reads under the lock, prints the number and holds nothing (M1). Only
     `--append-decisions` reserves, because it allocates and writes in one lock. The file is the main checkout's unless
     `--decisions` names another path, and a write outside the main checkout is refused (M2).
+
+    With the bridge active the number comes from `mu_coord`'s unified sequence instead (D4), which is why this
+    function hands over to `_decisions_unified` before any block is consulted.
     """
+    for message in bridge_warnings:
+        warn(message)
+    if bridge is not None:
+        return _decisions_unified(args, label, model, bridge)
     box = resolve_box(args.box, label=label)
     low, high = DECISION_BLOCKS[box]
     path = Path(args.decisions) if args.decisions else default_decisions_path()
@@ -602,10 +1095,7 @@ def _decisions(args, label, model):
         body = check_body(_read_body(args.body), decision=True)
         if not body.strip():
             raise PostError("the decision body is empty; nothing written")
-        title = _check_token(args.title, "decision title", allow_parens=True)
-        if "·" in title:
-            raise PostError(f"decision title {args.title!r} carries a ` · `, which the section line would read as a "
-                            "field; nothing written")
+        title = _decision_title(args.title)
         check_decision_target(path)
         if args.dry_run:
             # No lock on a dry run: it would create `<file>.lock` in the checkout (L1).
@@ -630,7 +1120,8 @@ def _decisions(args, label, model):
             if args.no_commit:
                 print(f"wrote D{number} to {path} (uncommitted: --no-commit)")
                 return 0
-            code, output = commit_decision(path, model, number, title, first_line, last_line)
+            code, output = commit_decision(path, model, number, title, first_line, last_line,
+                                           block=f"{box.upper()} D{low}–D{high}")
         if output:
             print(output)
         if code != 0:
@@ -647,6 +1138,74 @@ def _decisions(args, label, model):
         print(f"decisions: {path}")
         print(f"number: D{number}")
         print(f"block: {box.upper()} D{low}–D{high}")
+        print("peek: the number is not reserved; --append-decisions reserves and writes it.")
+        print("dry run; nothing written.")
+        return 0
+    print(f"D{number}")
+    return 0
+
+
+def _decisions_unified(args, label, model, bridge):
+    """Decisions with the bridge active: the number comes from `mu_coord`'s one unified sequence (D4).
+
+    There are no D42 blocks here — the sequence already knows every number whichever box took it — so the caller
+    needs no `--box` and cannot be refused for lacking one. `--append-decisions` reserves the number in the store and
+    records an agent proposal with it before writing the section to the decision file exactly as the legacy path
+    does; `--decision` peeks by reading the counter and the ids and advancing neither. A number the decision file
+    already carries is skipped when the database was never seeded by the importer (a gap is harmless, a duplicate is
+    not). A caller allocating over HTTP — every PC-2 caller, which has no local database (D5) — never commits PC-1's
+    checkout: PC-1's orchestrator commits the section.
+    """
+    path = Path(args.decisions) if args.decisions else default_decisions_path()
+    path = Path(os.path.abspath(path))
+    text = read_text(path, "decision file")
+    taken = {int(found) for found in DECISION_RE.findall(text)}
+    if args.append_decisions:
+        if not args.title or not args.body:
+            raise PostError("--append-decisions needs --title and --body")
+        body = check_body(_read_body(args.body), decision=True)
+        if not body.strip():
+            raise PostError("the decision body is empty; nothing written")
+        title = _decision_title(args.title)
+        check_decision_target(path)
+        if args.dry_run:
+            # No lock and no reservation on a dry run: it only reads what the sequence would hand out next (L1/M1).
+            number = _bridge_call(bridge.peek_decision, taken)
+            _joined, first_line, last_line, warning = insert_decision(text, number, title, body)
+            if warning:
+                print(warning, file=sys.stderr, end="")
+            print(f"decisions: {path}")
+            print(f"number: D{number}")
+            print("block: unified (mu_coord sequence)")
+            print(f"lines: {first_line}-{last_line}")
+            print("dry run; nothing written.")
+            return 0
+        number = _bridge_call(bridge.allocate_decision, title, body, label, taken)
+        with locked(str(path) + ".lock", args.lock_timeout):
+            current = read_text(path, "decision file")
+            joined, first_line, last_line, warning = insert_decision(current, number, title, body)
+            if warning:
+                print(warning, file=sys.stderr, end="")
+            path.write_text(joined, encoding="utf-8")
+        if args.no_commit:
+            print(f"wrote D{number} to {path} (uncommitted: --no-commit)")
+            return 0
+        if bridge.url:
+            print(f"wrote D{number} to {path} (uncommitted: allocated over HTTP; PC-1's orchestrator commits the "
+                  "section)")
+            return 0
+        code, output = commit_decision(path, model, number, title, first_line, last_line)
+        if output:
+            print(output)
+        if code != 0:
+            raise PostError(f"D{number} is written to {path} but tools.commit_paths refused it (exit {code})")
+        print(f"D{number} · {title} committed (mu_coord's unified sequence)")
+        return 0
+    number = _bridge_call(bridge.peek_decision, taken)
+    if args.dry_run:
+        print(f"decisions: {path}")
+        print(f"number: D{number}")
+        print("block: unified (mu_coord sequence)")
         print("peek: the number is not reserved; --append-decisions reserves and writes it.")
         print("dry run; nothing written.")
         return 0
