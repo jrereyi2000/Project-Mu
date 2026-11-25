@@ -29,6 +29,8 @@ Arguments: $ARGUMENTS
    - the open items in the previous auditor's sign-off.
 3. **Post your start NOTICE** (append-only, the header's format), signed `from: <your confirmed model id> (<label>)`: your label, that you're the auditor, and the message numbers you're picking up.
 
+**The coordination plane, once it is live (not yet).** `tools/mu_coord` is the intended primary channel for this section's board work: the MCP server `mu-coord` (wired in `.mcp.json` and `.opencode/opencode.json`) exposes the `coord_*` tools — `coord_register` registers the `audit` label, `coord_inbox` reads the queue, `coord_post` answers it, `coord_task_update` records a verdict — and the `coord://tasks/open`, `coord://decisions/open` and `coord://board` resources hold the same queue and board as read-only views, with `python3 -m tools.mu_coord <subcommand>` as the CLI fallback. A session with `MU_COORD_URL` set talks to PC-1's daemon over HTTP. Today no database exists and no daemon runs, so the board remains the only live channel and every rule in this skill stands as written; once `python3 -m tools.mu_coord status` answers, the bridge in `tools/agent_board_post.py` mirrors posts into the plane and §6's archiving still applies to the append log.
+
 ## 3. Watch the Claude quota
 
 The auditor runs on JR's Claude plan. The DeepSeek builders don't, so they keep working when the plan's quota runs out, but review stops. Hand off before that happens (JR, 2026-11-10). This section is for a Claude session only: a Codex or Argon auditor has no Claude plan window to watch and skips it.
