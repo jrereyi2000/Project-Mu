@@ -4,6 +4,7 @@ The agy tests never call a real model. The unit-level ones stub `subprocess.run`
 end-to-end cases put a stub `agy` on `PATH`, the same shape as `MU_OPENCODE_BIN` in
 tests/test_opencode_session.py.
 """
+import hashlib
 import json
 import subprocess
 import sys
@@ -722,3 +723,21 @@ def test_a_watch_on_an_absent_agy2_exits_with_that_one_line(tmp_path):
     assert result.returncode == 1
     assert "agy2 is not installed" in result.stderr
     assert json.loads(state.read_text()) == []                  # nothing was marked seen
+
+
+def test_a_baseline_records_broadcasts_even_without_wake_on_all(tmp_path):
+    """audit-c1 M-2645 F2: a baseline taken without the flag must not replay old broadcasts when it is added.
+
+    `tools/agy_batch.sh` baselines without `--wake-on-all`. If the baseline only recorded what that run would wake
+    on, turning the flag on later would replay every historical `to: all` header as a fresh, billable turn.
+    """
+    board = tmp_path / "board.md"
+    broadcast = message(1, "other", "all")
+    board.write_text("# Board\n\n" + broadcast + "\n" + message(2, "other", "hydrogen"))
+    state = tmp_path / "seen.json"
+    base = [sys.executable, "-m", "tools.agent_board_wake", "--harness", "agy", "--label",
+            "audit-x", "--board", str(board), "--state", str(state), "--baseline-only"]
+    result = subprocess.run(base, cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    seen = set(json.loads(state.read_text()))
+    assert hashlib.sha256(broadcast.split("\n")[0].encode()).hexdigest() in seen

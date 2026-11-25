@@ -28,6 +28,7 @@ it was given; the database is the only thing it changes.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -294,6 +295,7 @@ def import_board(store: CoordStore, board_text, *, source_box="pc1"):
     highest = 0
     seen_numbers = set()
     duplicates = set()
+    duplicate_artifacts = {}
     with store._write() as cur:                          # one transaction: an import is all or nothing
         for entry in parsed["sessions"].values():
             existing = cur.execute("SELECT label FROM sessions WHERE label = ?", (entry["label"],)).fetchone()
@@ -313,6 +315,21 @@ def import_board(store: CoordStore, board_text, *, source_box="pc1"):
             highest = max(highest, message["id"])
             if message["id"] in seen_numbers:
                 duplicates.add(message["id"])
+                # The second message of a reused number cannot be a row (the id is the primary key and renumbering
+                # would break every `Re:`), so its record is kept whole as an artifact: nothing the board showed is
+                # lost, and `messages` still holds exactly one row per number (audit-c1 M-2645 F3).
+                record = {key: message[key] for key in
+                          ("id", "sender_label", "sender_model", "kind", "to_labels", "summary", "created_at")}
+                text = (f"Duplicate M-{message['id']:04d} on the board: this is the second message that carries that "
+                        f"number (the first one stands in `messages`).\n\n"
+                        f"```json\n{json.dumps(record, indent=2, sort_keys=True)}\n```\n")
+                artifact_id = f"ART-{store._next_counter(cur, 'artifact_id'):04d}"
+                cur.execute(
+                    "INSERT INTO artifacts (artifact_id, box, rel_path, content_type, content_text, sha256,"
+                    " created_by, created_at) VALUES (?, ?, NULL, 'text/markdown', ?, ?, 'migrate_board', ?)",
+                    (artifact_id, source_box, text, hashlib.sha256(text.encode()).hexdigest(), to_iso()),
+                )
+                duplicate_artifacts[message["id"]] = artifact_id
             seen_numbers.add(message["id"])
             reply_to = _resolve_reply(cur, message)
             cur.execute(
@@ -331,9 +348,10 @@ def import_board(store: CoordStore, board_text, *, source_box="pc1"):
         _seed_message_sequence(cur, highest)
         store._event(cur, "board.import", "migrate_board", "board", "AGENT_CONVERSATION.md",
                      {"imported": imported, "skipped": skipped, "sessions": sessions_imported,
-                      "highest": highest, "duplicates": sorted(duplicates)})
+                      "highest": highest, "duplicates": sorted(duplicates),
+                       "duplicate_artifacts": duplicate_artifacts})
     return {"messages": {"imported": imported, "skipped": skipped, "highest": highest,
-                         "duplicates": sorted(duplicates)},
+                         "duplicates": sorted(duplicates), "duplicate_artifacts": duplicate_artifacts},
             "sessions": {"imported": sessions_imported}}
 
 
@@ -419,6 +437,13 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="print the import report as JSON")
     args = parser.parse_args(argv)
     db_path = schema.resolve_db_path(args.db)
+    # Until the cutover, creating the LIVE database must be a deliberate act (audit-c1 M-2645): its existence alone
+    # switches `agent_board_post.py`'s dual-write bridge on for every session on PC-1, so a bare `migrate_board` on a
+    # box with no database would flip the board into bridged mode as a side effect of a dry run against the wrong file.
+    if args.db is None and not db_path.is_file():
+        print(f"migrate_board: no database at {db_path}; pass --db to choose the file this import creates "
+              f"(the live one is created by the daemon at cutover)", file=sys.stderr)
+        return 1
     with CoordStore(db_path) as store:
         report = migrate(store, board_path=args.board, decisions_path=args.decisions, source_box=args.box)
     report["db_path"] = str(db_path)
@@ -434,8 +459,11 @@ def main(argv=None):
         print(f"  messages imported {messages.get('imported', 0)}, already present {messages.get('skipped', 0)}"
               f" (highest M-{messages.get('highest', 0):04d})")
         if messages.get("duplicates"):
-            print(f"  warning: the board used {len(messages['duplicates'])} number(s) twice and the first message of"
-                  f" each stood ({', '.join(f'M-{n:04d}' for n in messages['duplicates'])})", file=sys.stderr)
+            kept = messages.get("duplicate_artifacts") or {}
+            named = ", ".join(f"M-{n:04d} -> {kept[n]}" if n in kept else f"M-{n:04d}"
+                              for n in messages["duplicates"])
+            print(f"  warning: the board used {len(messages['duplicates'])} number(s) twice; the first message of"
+                  f" each stood and the second was kept as an artifact ({named})", file=sys.stderr)
         print(f"  sessions imported {report.get('sessions', {}).get('imported', 0)}")
     print(f"decisions: {report['decisions_file']}")
     if "decisions_error" in report:

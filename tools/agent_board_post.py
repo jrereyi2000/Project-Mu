@@ -417,7 +417,11 @@ def _coord_client(url):
         from tools.mu_coord.client import CoordClient
     except Exception as exc:
         raise BridgeError(f"the mu_coord HTTP client is not available ({type(exc).__name__}: {exc})")
-    for build in (lambda: CoordClient(url=url), lambda: CoordClient(base_url=url), lambda: CoordClient(url)):
+    # `create=False`: the bridge never brings a database into being (§2.5 item 3). Without it, an unreachable endpoint
+    # on PC-1 would fall back to the local store and create the LIVE database as a side effect of a failed probe.
+    for build in (lambda: CoordClient(url=url, create=False),
+                  lambda: CoordClient(base_url=url, create=False),
+                  lambda: CoordClient(url, create=False)):
         try:
             return build()
         except TypeError:                       # the constructor's shape differs; try the next spelling

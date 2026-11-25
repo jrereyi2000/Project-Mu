@@ -730,3 +730,44 @@ def test_migrate_reports_a_missing_source_without_raising(tmp_path):
         assert store.conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0
     finally:
         store.close()
+
+
+def test_a_duplicated_board_number_keeps_its_second_message_as_an_artifact(tmp_path):
+    """audit-c1 M-2645 F3: the board reused numbers (6 today); the second message must not vanish at import.
+
+    `messages.id` is the primary key, so the second message of a reused number cannot be a row without renumbering
+    it (which would break every `Re:`), and dropping it silently loses what the board actually showed.
+    """
+    duplicate = BOARD.replace(
+        "## M-0004 ·",
+        "## M-0002 · 2026-11-20 09:35 EST · from: gemini-4-hydrogen-high (audit-cp) · to: all\n"
+        "**Kind:** NOTICE\nThe other message that used M-0002.\n\n## M-0004 ·",
+    )
+    board_path = tmp_path / "board.md"
+    board_path.write_text(duplicate, encoding="utf-8")
+    store = make_store(tmp_path)
+    try:
+        report = migrate(store, board_path=board_path, decisions_path=None)
+        assert report["messages"]["duplicates"] == [2]
+        assert store.conn.execute("SELECT COUNT(*) FROM messages WHERE id = 2").fetchone()[0] == 1
+        artifact_id = report["messages"]["duplicate_artifacts"][2]
+        artifact = store.get_artifact(artifact_id)
+        assert "Duplicate M-0002" in artifact["content_text"]
+        assert "audit-cp" in artifact["content_text"]
+    finally:
+        store.close()
+
+
+def test_migrate_board_refuses_to_create_the_live_database_by_default(tmp_path, monkeypatch):
+    """audit-c1 M-2645 INFO: until the cutover, creating the live DB must be an explicit `--db`.
+
+    The file's existence alone switches the board's dual-write bridge on for every session on PC-1, so a bare
+    `migrate_board` must not bring one into being.
+    """
+    from tools.mu_coord import migrate_board
+
+    target = tmp_path / "coord" / "mu_coord.db"
+    monkeypatch.setattr(migrate_board.schema, "resolve_db_path", lambda *_a, **_k: target)
+    assert migrate_board.main(["--json"]) == 1
+    assert not target.exists()
+    assert not target.parent.exists()

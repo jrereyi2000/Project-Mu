@@ -411,3 +411,39 @@ def test_concurrent_posts_and_rotations_lose_no_message(tmp_path):
     archived = "".join(p.read_text() for p in arch.glob("*.md")) if arch.exists() else ""
     found = sorted(nums(b.read_text()) + nums(archived))
     assert found == [f"M-{n:04d}" for n in range(1, 41)]
+
+
+# --- audit-c1 M-2645 F1: a label can be shared across models, so closure needs the model family too --------------
+
+def test_another_model_under_the_same_label_does_not_release_a_claim(tmp_path):
+    # `audit` ran claude then gemini, `audit-c1` claude then gemini, `builder-10..12` several models. A SIGN-OFF
+    # from another family is another session; only a variant switch (`-high` -> `-medium`) is the same one.
+    text = board(
+        stamped(1, "claude-opus-5-5 (audit-2)", "CLAIM", hours_ago(30), "files: f.py"),
+        stamped(2, "gpt-6.2-sol (audit-2)", "SIGN-OFF", hours_ago(1), "a different model on the same label"),
+        stamped(3, "x (y)", "NOTICE", hours_ago(0.5)),
+    )
+    live, _ = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0001", "M-0003"]
+
+
+def test_another_model_under_the_same_label_does_not_close_a_question(tmp_path):
+    text = board(
+        stamped(1, "claude-opus-5-5 (audit-2)", "QUESTION", hours_ago(6), "is this right?"),
+        stamped(2, "gemini-4-hydrogen-high (audit-2)", "SIGN-OFF", hours_ago(1), "a different model, same label"),
+        stamped(3, "x (y)", "NOTICE", hours_ago(0.5)),
+    )
+    live, _ = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0001", "M-0003"]
+
+
+def test_a_release_still_closes_a_claim_across_a_model_variant_switch(tmp_path):
+    # The D5/aster shape: same label, same family, one variant to another, an explicit RELEASE citing the claim.
+    text = board(
+        stamped(1, "gemini-4-hydrogen-high (aster-multiseat)", "CLAIM", hours_ago(30), "files: f.py"),
+        stamped(2, "gemini-4-hydrogen-medium (aster-multiseat)", "RELEASE", hours_ago(1), "**Re:** M-0001"),
+        stamped(3, "x (y)", "NOTICE", hours_ago(0.5)),
+    )
+    live, archived = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0003"]
+    assert nums(archived) == ["M-0001", "M-0002"]

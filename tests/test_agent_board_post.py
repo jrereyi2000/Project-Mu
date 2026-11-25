@@ -1043,3 +1043,4 @@ def test_the_real_coord_client_is_asked_for_the_url_by_keyword(monkeypatch):
     monkeypatch.setattr(client_module, "CoordClient", FakeClient)
     module._coord_client("http://127.0.0.1:17430")
     assert seen.get("url") == "http://127.0.0.1:17430"
+    assert seen.get("create") is False, "the bridge must never create the database"

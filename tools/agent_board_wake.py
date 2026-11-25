@@ -398,7 +398,10 @@ def main():
     args.state.parent.mkdir(parents=True, exist_ok=True)
     if args.baseline_only:
         try:
-            current = addressed_headers(args.board.read_text(), args.label, inbox, include_all=args.wake_on_all)
+            # The BASELINE records every header, `to: all` included, whatever this run's flag says: otherwise a
+            # baseline taken without `--wake-on-all` (as `tools/agy_batch.sh` takes it) would replay every old
+            # broadcast the moment someone adds the flag. A wake is a billable turn; history is never one.
+            current = addressed_headers(args.board.read_text(), args.label, inbox, include_all=True)
         except OSError as exc:
             parser.exit(1, f"Cannot read the board: {exc}\n")
         if args.state.exists():
@@ -412,7 +415,8 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             parser.exit(1, "Watcher already running for this state file\n")
-        current = addressed_headers(args.board.read_text(), args.label, inbox, include_all=args.wake_on_all)
+        # First start with no state file: baseline every header (see the --baseline-only note above).
+        current = addressed_headers(args.board.read_text(), args.label, inbox, include_all=True)
         if args.state.exists():
             seen = set(json.loads(args.state.read_text()))
         else:

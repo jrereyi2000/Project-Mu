@@ -72,6 +72,9 @@ REF_RE = re.compile(r"M-(\d{4,})")
 RANGE_RE = re.compile(r"M-(\d{4,})\s*(?:…|\.\.\.?|–|—|-|to)\s*M-(\d{4,})")
 # The `(label)` of a sender: the work label, the same across model variants.
 SENDER_LABEL_RE = re.compile(r"\(([^()]*)\)")
+# The reasoning-effort suffix a model id carries (`gemini-4-hydrogen-high`, `...-xhigh`); a variant switch on one
+# label is the same session, so it is stripped before two senders' model families are compared.
+MODEL_VARIANT_RE = re.compile(r"-(?:low|medium|high|xhigh)$")
 # One home for the board's older spellings of a kind: parse_kinds normalises them, so every reader of a Kind (this
 # tool's open-item rules and the sign-off hint) sees the same token.
 KIND_ALIASES = {"HANDOVER": "HANDOFF"}
@@ -132,6 +135,20 @@ def bare_label(sender):
     """
     found = SENDER_LABEL_RE.findall(sender or "")
     return found[-1].strip().casefold() if found else (sender or "").strip().casefold()
+
+
+def sender_family(sender):
+    """`(label, model family)` for a board sender, so one label on another model is another session.
+
+    A label is shared across models — `audit` ran claude, gemini and gpt; `audit-c1` claude then gemini — so a
+    SIGN-OFF from a different model under the same label releases nothing of another session's. A model *variant*
+    switch (`gemini-4-hydrogen-high` -> `-medium`) is the same session and does close it, which is the case
+    `aster-multiseat` needed. The family is the model id with its `-low|-medium|-high|-xhigh` suffix removed.
+    """
+    found = SENDER_LABEL_RE.findall(sender or "")
+    label = found[-1].strip().casefold() if found else ""
+    model = MODEL_VARIANT_RE.sub("", (sender or "").split("(")[0].strip()).strip().casefold()
+    return (label or model, model)
 
 
 def split_board(text):
@@ -218,7 +235,7 @@ def open_items(msgs, now=None):
             # The owner is the `(label)`, not the model id: a session that switched model variant still releases
             # its own claim (aster-multiseat, high → medium).
             released = any(
-                bare_label(n.label) == bare_label(m.label)
+                sender_family(n.label) == sender_family(m.label)
                 and ("SIGN-OFF" in n.kinds or ("RELEASE" in n.kinds and m.num in n.refs))
                 for n in later
             )
@@ -233,7 +250,7 @@ def open_items(msgs, now=None):
             answered = any(n.label != m.label and m.num in n.refs for n in later)
             if not answered and "QUESTION" in m.kinds:
                 answered = any(
-                    bare_label(n.label) == bare_label(m.label) and "SIGN-OFF" in n.kinds for n in later
+                    sender_family(n.label) == sender_family(m.label) and "SIGN-OFF" in n.kinds for n in later
                 )
             if not answered:
                 reasons[i] = f"{'HANDOFF' if 'HANDOFF' in m.kinds else 'QUESTION'} from {m.label}, no reply cites it"
