@@ -305,6 +305,12 @@ def cmd_decide(args):
 def cmd_mcp_stdio(args):
     from tools.mu_coord.mcp import serve_stdio
 
+    # A harness starts this on its own (`.mcp.json`, `.opencode/opencode.json`), so it must never CREATE the *live*
+    # database by accident: that file's existence switches the board's dual-write bridge on for every session on
+    # PC-1. An explicit `--db`/`MU_COORD_DB` or `--url`/`MU_COORD_URL` names the target the caller wants, so it may
+    # create it; with neither, a missing default database is one plain refusal until cutover.
+    explicit = bool(args.db or os.environ.get("MU_COORD_DB") or args.url or os.environ.get("MU_COORD_URL"))
+    args.create = explicit
     with _client(args) as client:
         serve_stdio(client)
     return EXIT_OK
