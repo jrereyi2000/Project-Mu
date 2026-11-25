@@ -271,6 +271,21 @@ update can land at any online sign-in, and the check below is the only defence.
    reports `cache_build` = `game_build` = 3487916 even while MMC's own `madden27.cache` still says
    3487906; its first call after the patch costs **3 min 58 s** (patch processing + a full reindex,
    then 13 s a call), so a 120 s "timeout" there is the cache rebuild, not a hang.
+   **Clearing it, and the wall behind it (both measured 2026-11-24).** JR launched the game once
+   vanilla and clicked Next at 19:57 — `TmpProfiles/MADDEN27SDK.dll` (25,131,008 B) appears and the
+   manager's own cache is rebuilt at 20:06. The **next** wall is MMC's elevated symlink step: the
+   pilot starts the manager with an unelevated `cmd.exe /c start`, so the UAC prompt cannot be
+   approved for it, and `crashlog.txt` reads `The operation was canceled by the user` in
+   `FrostyModExecutor.RunSymbolicLinkProcess` — twice, at 20:08 and 20:20, each leaving
+   `ModData\<pack>` a skeleton (delete it before retrying). **The route that needs no click is JR's
+   Task Scheduler task `\Mu Madden Research Launch`** (RunLevel `Highest`, LogonType `Interactive`,
+   `C:\…\MMCModManager.exe -launch "<pack>"`): start it with `Start-ScheduledTask` or a COM
+   `Run()`, and it applies and launches **elevated** — measured 20:25–20:36, `Mu Tune` applied
+   (`ModData/Mu Tune/Data/mods.json`: 18 mods, the pack's order, `Mu_FranchiseOnly_b3487916` among
+   them) and the game reached `FRANCHISE_LANDING`. Its action carries the pack **literally**
+   (`-launch "Mu Tune"`) and a COM `Run("<pack>")` parameter is ignored (no `$(Arg0)` in the
+   action), so switching packs means editing the task, and that needs JR (a non-elevated
+   `Set-ScheduledTask` gets `0x80070005`).
 4. **On a failure, work through the pack.** Delete only `ModData\<pack>`, never `ModData\Mu Base`.
    Turn mods on and off in halves, one subset per launch, about 4 min each, keeping a
    `manager_config.backup-*` first. Run a set twice before you blame a mod (one exit was noise).

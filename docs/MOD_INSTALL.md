@@ -113,11 +113,26 @@ Jumbotron mod are refused on this build.**
 - **The face pack was rebuilt but is off and unnamed:** `Mu_Buf12_b3487916.fbmod` (73,515,494 bytes, sha256 `1cbf890a…2126f9d0`,
   1,071 payloads, 12/12 faces) is in the Mods folder; the packs still carry `Mu_Buf12_b3487906.fbmod`, **off**, as restored, and
   its 2026-11-18 apply-NRE is still open (`MOD_BUILDING.md` §8).
-- **The launch is not proven on this build.** MMC applies no pack until its own SDK is updated: it opens **Update Profile SDK**
-  (*The SDK for profile 'Madden NFL 27T' is out of date … launch the game via EA app or Origin, then click Next*), writes nothing
-  under `ModData`, and the pilot's launch stopped at `mmc-moddata-leftover` naming the elevated symlink step, not this window
-  (`data/pilot_runs/2026-11-24_193706_launch`). The sequence that unblocks it is JR's: launch Madden once **vanilla** through EA
-  Desktop, then click **Next** in MMC's window.
+- **The launch is proven on `Mu Tune`, through JR's elevated Task Scheduler task.** JR updated MMC's SDK at 19:57
+  (`TmpProfiles/MADDEN27SDK.dll`, 25,131,008 B; `madden27.cache` rebuilt 20:06), which cleared the *Update Profile SDK*
+  window. The pilot's own launch then stopped **twice** at `mmc-moddata-leftover`: MMC's **elevated symlink step** cannot be
+  approved by the pilot's unelevated `cmd.exe /c start` — the UAC prompt goes unanswered and `crashlog.txt` reads `The
+  operation was canceled by the user` in `FrostyModExecutor.RunSymbolicLinkProcess` (20:08 and 20:20), leaving
+  `ModData\<pack>` a skeleton each time. The route that needs no click is JR's Task Scheduler task
+  `\Mu Madden Research Launch` (RunLevel **Highest**, Interactive), which runs `MMCModManager.exe -launch "<pack>"`
+  elevated. Its stored action is `-launch "Mu Tune"`, and a COM `Run("Mu Test")` parameter is ignored (the action has no
+  `$(Arg0)`), so **the pack applied and launched was `Mu Tune`** — fingerprint
+  `69e370c5d422f207924018d88affb1e3190b288a0b3efb15487d8d8cf801e9ea` (71 entries / 18 enabled).
+- **The proof is the applied tree's own receipt.** `ModData\Mu Tune\Data\mods.json` (written 20:33) holds **18** mods:
+  exactly the pack's 18 enabled, **in its order**, none extra, each with a version — including
+  **`Mu_FranchiseOnly_b3487916.fbmod` v1.0-b3487916**, our rebuilt mod accepted on 3487916. `crashlog.txt` was last
+  written 20:20, before this apply, so nothing was refused.
+- **Catalog check on the new build, with the pilot's own classifier:** `TITLE_SCREEN` (`PRESS ANY BUTTON`) →
+  `ACCOUNT_ERROR` (MMC's notice) → Space on its OK → **`FRANCHISE_LANDING`**; four looks, no UNKNOWN frame and no anchor
+  failure (`data/pilot_runs/2026-11-24_2036_new_build_catalog_check/`). The boot path and the Mu Franchise Only panel
+  still read on 3487916.
+- **Not proven:** `Mu Test`'s own 17-mod set (it differs from `Mu Tune` only by the absent `M27_Unlockedv84B` entry and
+  the `Mu_MuTuneSb22NarrowR3` tuning mod), and the face pack — the game was closed after the check.
 
 **`Mu Base` carries Mu Franchise Only (2026-11-11).** At JR's request `Mu_FranchiseOnly.fbmod` is enabled on top of `Mu Base` (highest priority, last in the pack string): it replaces `common/ui/node_fe/mainmenu/corenode.ast` so the main menu is only FRANCHISE, with the Franchise panel (CONTINUE / CREATE LOAD / SEARCH) drawn on it. `MUTRemover1.6` is off in that pack and `Mu_FranchiseMenu` is not in it, because all three touch that file. `Mu Base` therefore has no main-menu Settings route, so the pilot's `set-setting` needs vanilla or `Mu Base` with `Mu_FranchiseMenu` on (audit-2 L2, M-0447). Written 2026-11-11 with the Mod Manager closed; backup `manager_config.backup-20261111-052856-before-mu-base-franchise-only.json`; every other entry and `SelectedPack` (`Mu Test`) unchanged, and read back. Each pack `pipeline/mod_packs` builds from `Mu Base` inherits the mod; `Mu Test` already carried it.
 
