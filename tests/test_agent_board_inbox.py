@@ -3,7 +3,26 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tools.agent_board_inbox import model_inbox
+from tools.agent_board_inbox import (
+    filter_headers,
+    header_addressed,
+    model_inbox,
+    recipient_tokens,
+    sender_label,
+    strip_recipient_note,
+)
+
+
+def test_recipient_notes_are_stripped_before_matching():
+    assert strip_recipient_note("audit-c1 (review)") == "audit-c1"
+    assert strip_recipient_note("  Builder-106  (urgent) ") == "builder-106"
+    assert strip_recipient_note("all") == "all"
+    header = "## M-0001 · Today · from: claude-opus-5-5 (audit) · to: builder-106 (urgent), all"
+    assert recipient_tokens(header) == ["builder-106", "all"]
+    assert sender_label(header) == "audit"
+    assert header_addressed(header, "builder-106")
+    assert header_addressed(header, "builder-106", include_all=False)
+    assert not header_addressed("## M-2 · T · from: x (y) · to: builder-100", "builder")
 
 
 def test_model_inboxes_match_explicit_recipients_and_ignore_broadcast_body():
@@ -77,6 +96,97 @@ Same number from Opus.
     assert len(messages) == 2
     assert "Another Codex session." in messages[0]
     assert "Same number from Opus." in messages[1]
+
+
+def test_label_matches_a_direct_recipient_and_skips_its_own_posts():
+    # The live bug (S1): --label only ever excluded self-posts, so `builder-106` missed audit-c1's urgent
+    # `to: builder-106, all, jr` warning (M-2520). It is now a recipient too, exactly.
+    board = """## M-0001 · Today · from: claude-opus-5-5 (audit) · to: builder-106
+**Kind:** HANDOFF · **Re:** —
+Direct.
+
+## M-0002 · Today · from: deepseek-v4.1-flash (builder-106) · to: audit
+**Kind:** NOTICE · **Re:** —
+My own message.
+
+## M-0003 · Today · from: claude-opus-5-5 (audit) · to: builder-1060
+**Kind:** NOTICE · **Re:** —
+A longer label, not me.
+
+## M-0004 · Today · from: claude-opus-5-5 (audit) · to: builder-106 (urgent)
+**Kind:** QUESTION · **Re:** —
+A qualified recipient.
+
+## M-0005 · Today · from: deepseek-v4.1-flash (builder-106) · to: codex
+**Kind:** NOTICE · **Re:** —
+My own message, addressed to the model.
+"""
+    _, mine = model_inbox(board, "codex", "builder-106")
+    assert [m.splitlines()[0].split(" · ")[0] for m in mine] == ["## M-0001", "## M-0004"]
+    _, model_only = model_inbox(board, "codex", "builder-106", include_label=False)
+    assert model_only == []                                   # M-0005 is still skipped as its own post
+
+
+def test_filter_headers_dedups_by_hash_across_a_shrink(tmp_path):
+    seen = tmp_path / "seen"
+    first = "## M-0001 · Today · from: claude-opus-5-5 (audit) · to: builder-106"
+    later = "## M-0001 · Later · from: claude-opus-5-5 (audit) · to: builder-106"
+    assert filter_headers([first], "builder-106", seen) == 1
+    assert filter_headers([first], "builder-106", seen) == 0   # never re-delivered
+    assert filter_headers([later], "builder-106", seen) == 1   # same number, different message, delivered
+
+
+def test_include_all_is_opt_in():
+    board = """## M-0001 · Today · from: claude-opus-5-5 (audit) · to: all
+**Kind:** NOTICE · **Re:** —
+A broadcast.
+"""
+    assert model_inbox(board, "codex", "builder-106")[1] == []
+    assert len(model_inbox(board, "codex", "builder-106", include_all=True)[1]) == 1
+    assert len(model_inbox(board, "codex")[1]) == 0          # model-only callers keep the old behaviour
+
+
+def test_cli_label_include_all_and_five_digit_numbers(tmp_path):
+    board = tmp_path / "board.md"
+    board.write_text(
+        """# Agent Conversation
+Board rules.
+
+## M-10000 · Today · from: claude-opus-5-5 (audit) · to: builder-106, jr
+**Kind:** HANDOFF · **Re:** —
+Five digits.
+
+## M-10001 · Today · from: claude-opus-5-5 (audit) · to: builder-1060
+**Kind:** NOTICE · **Re:** —
+Not me.
+
+## M-10002 · Today · from: claude-opus-5-5 (audit) · to: all
+**Kind:** NOTICE · **Re:** —
+A broadcast.
+""",
+        encoding="utf-8",
+    )
+
+    def run(*flags):
+        return subprocess.run(
+            [sys.executable, "-m", "tools.agent_board_inbox", "codex", "--label", "builder-106", *flags],
+            cwd=Path(__file__).resolve().parents[1],
+            env={**os.environ, "AGENT_BOARD": str(board)},
+            capture_output=True,
+            text=True,
+        )
+
+    direct = run()
+    assert direct.returncode == 0, direct.stderr
+    assert "M-10000" in direct.stdout and "M-10001" not in direct.stdout
+    assert "A broadcast." not in direct.stdout
+    everything = run("--include-all")
+    assert "M-10000" in everything.stdout and "M-10002" in everything.stdout
+    assert "M-10001" not in everything.stdout
+    model_only = run("--no-label-match", "--include-all")
+    assert model_only.returncode == 0, model_only.stderr
+    assert "A broadcast." in model_only.stdout
+    assert "Five digits." not in model_only.stdout
 
 
 def test_muse_inbox_matches_every_muse_alias_and_ignores_deepseek():

@@ -5,27 +5,46 @@ docs/agent_board_archive/ (git-ignored, like the board) and keep their M- number
 
 - the header (everything before the first message);
 - the last --keep-last messages (default 40), by position in the file, not by timestamp;
-- every CLAIM its owner hasn't released: no later message from the same label with RELEASE in its Kind that cites it,
-  and no later SIGN-OFF from that label, and no SIGN-OFF in the claim's own Kind (a message that signs off holds
+- every CLAIM its owner hasn't released: no later message from the same `(label)` with RELEASE in its Kind that cites
+  it, and no later SIGN-OFF from that label, and no SIGN-OFF in the claim's own Kind (a message that signs off holds
   nothing, M-0862) — unless an orchestrator's RELEASE cites it and the claim is stale (older than
   STALE_CLAIM_HOURS, its label silent since, no SIGN-OFF), which is how a dead session's claim is cleared;
-- every HANDOFF (or its older spelling HANDOVER) or QUESTION no later message from another label cites;
+- every HANDOFF (or its older spelling HANDOVER) or QUESTION no later message from another label cites; a QUESTION is
+  also closed by a later SIGN-OFF from its own `(label)` — the author declaring it will not be answered;
 - anything named with --keep.
 
+A `(label)` is the work label, not the model id: `gemini-4-hydrogen-high (aster-multiseat)` and
+`gemini-4-hydrogen-medium (aster-multiseat)` are one session, so a model-variant switch no longer leaves the earlier
+CLAIM open for ever. A HANDOFF/QUESTION reply is still judged on the full `model (label)` pair, because a reply from
+another model on the same label is another session answering (and the existing test says so).
+
+--reap-stale-hours N (opt-in) is the cleanup sweep: an open CLAIM, HANDOFF or QUESTION older than N hours whose
+`(label)` has posted nothing in the last N hours is released as stale, so a board that accumulated zombies can be
+shrunk in one deliberate run. An unreadable timestamp is never evidence of staleness unless --reap-unreadable is also
+given, and --keep still wins.
+
+The whole read → archive → os.replace runs under the board's own `<board>.lock`, the lock tools/agent_board_post.py
+takes, so a post can never land in the file being swapped. Rotation waits --lock-timeout seconds (default 10) for it.
+
 The open-item rules are deliberately loose in the "keep" direction: a wrongly kept message costs a few lines, a wrongly
-archived open claim lets someone edit a claimed file. Dry run by default; --apply writes.
+archived open claim lets someone edit a claimed file. Dry run by default; --apply writes, and a dry run takes the
+lock only if the lock file already exists (it writes nothing, so it never creates one).
 
     python3 -m tools.agent_board_rotate                  # show what would move and what stays open
     python3 -m tools.agent_board_rotate --apply [--keep M-0187 ...] [--keep-last 40]
+    python3 -m tools.agent_board_rotate --apply --reap-stale-hours 24 [--keep M-2540 ...]
 
 Appends that land while it runs are kept: the board is replaced by rename, and any bytes another agent appended to the
 old file before the rename are copied onto the new one.
 """
 
 import argparse
+import contextlib
+import fcntl
 import os
 import re
 import sys
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -34,8 +53,11 @@ ARCHIVE_DIR = "/home/jrereyi/Project-Mu/docs/agent_board_archive"
 
 # Number, the middle field (the timestamp the writer stamped), and the sender. The sender is the whole
 # "model (label)" pair: claude-opus-5-5 (audit) and gemini (audit) are different sessions.
-HEADER_RE = re.compile(r"^## (M-\d{4}) · ([^\n]*?) · from: ([^(\n]*\([^)\n]+\))", re.M)
-MSG_START_RE = re.compile(r"^## M-\d{4} ", re.M)
+# `M-\d{4,}`: the board reaches M-10000 inside this code's life (S5), and a five-digit number is still a header.
+HEADER_RE = re.compile(r"^## (M-\d{4,}) · ([^\n]*?) · from: ([^(\n]*\([^)\n]+\))", re.M)
+MSG_START_RE = re.compile(r"^## M-\d{4,} ", re.M)
+# The number of a message the loose start pattern accepted, whatever its header's other fields look like.
+NUM_RE = re.compile(r"^## (M-\d{4,}) ")
 # The Kind line often carries its Re: on the same line ("**Kind:** NOTICE / RELEASE · **Re:** M-0458 (CLAIM)").
 # Read the whole field to the end of the line and cut the Re: off it, or the Re: text lands in the Kind and a
 # "(CLAIM)" in it reads as an open claim. Reading only up to the first separator (the old regex) also dropped every
@@ -45,9 +67,11 @@ KIND_RE = re.compile(r"^\*\*Kind:\*\*[ \t]*(.*)$", re.M)
 KIND_STOP_RE = re.compile(r"(?i)\bRe:")
 # The header's kinds are separated by a middle dot, a slash, a plus or a comma ("NOTICE / RELEASE / SIGN-OFF").
 KIND_SPLIT_RE = re.compile(r"[·/+]|,(?=\s|$)")
-REF_RE = re.compile(r"M-(\d{4})")
+REF_RE = re.compile(r"M-(\d{4,})")
 # "M-0245 … M-0252", "M-0245..M-0252", "M-0245–M-0252", "M-0245 to M-0252"
-RANGE_RE = re.compile(r"M-(\d{4})\s*(?:…|\.\.\.?|–|—|-|to)\s*M-(\d{4})")
+RANGE_RE = re.compile(r"M-(\d{4,})\s*(?:…|\.\.\.?|–|—|-|to)\s*M-(\d{4,})")
+# The `(label)` of a sender: the work label, the same across model variants.
+SENDER_LABEL_RE = re.compile(r"\(([^()]*)\)")
 # One home for the board's older spellings of a kind: parse_kinds normalises them, so every reader of a Kind (this
 # tool's open-item rules and the sign-off hint) sees the same token.
 KIND_ALIASES = {"HANDOVER": "HANDOFF"}
@@ -55,6 +79,7 @@ KIND_ALIASES = {"HANDOVER": "HANDOFF"}
 # is gone; STALE_CLAIM_HOURS is how long the owner must have been silent for that to be allowed (JR, 2026-11-17).
 ORCHESTRATOR_RE = re.compile(r"\(orchestrator-\d+\)")
 STALE_CLAIM_HOURS = 24
+LOCK_POLL_SECONDS = 0.05
 
 
 @dataclass
@@ -97,6 +122,18 @@ def header_fields(chunk):
     return (h.group(1), h.group(2).strip(), h.group(3).strip()) if h else ("", "", "")
 
 
+def bare_label(sender):
+    """The `(label)` half of a board sender, `model (label)` → `label`, casefolded; "" when there is none.
+
+    A session may change model id without changing work — `gemini-4-hydrogen-high (aster-multiseat)` to
+    `gemini-4-hydrogen-medium (aster-multiseat)` — and that is the same session holding the same files. Claims and
+    questions are closed on this; hand-off and question *replies* stay on the full `model (label)` pair, which the
+    existing rule requires (`test_same_label_on_another_model_is_another_session`).
+    """
+    found = SENDER_LABEL_RE.findall(sender or "")
+    return found[-1].strip().casefold() if found else (sender or "").strip().casefold()
+
+
 def split_board(text):
     starts = [m.start() for m in MSG_START_RE.finditer(text)]
     if not starts:
@@ -105,14 +142,17 @@ def split_board(text):
     for i, s in enumerate(starts):
         chunk = text[s : starts[i + 1] if i + 1 < len(starts) else len(text)]
         h = HEADER_RE.match(chunk)
-        num = chunk[3:9]
+        n = NUM_RE.match(chunk)
+        num = n.group(1) if n else ""
         label = h.group(3).strip() if h else "?"
         k = KIND_RE.search(chunk)
         kind, kinds = parse_kinds(k.group(1) if k else "")
         refs = {f"M-{n}" for n in REF_RE.findall(chunk)}
         for a, b in RANGE_RE.findall(chunk):
-            if int(a) < int(b) and int(b) - int(a) < 200:
-                refs |= {f"M-{n:04d}" for n in range(int(a), int(b) + 1)}
+            low, high = int(a), int(b)
+            if low < high and high - low < 200:
+                width = max(4, len(a), len(b))
+                refs |= {f"M-{n:0{width}d}" for n in range(low, high + 1)}
         refs.discard(num)
         msgs.append(Message(num, label, kind, chunk, refs, kinds))
     return header, msgs
@@ -151,7 +191,7 @@ def released_by_orchestrator(m, later, now):
     if not any(ORCHESTRATOR_RE.search(n.label) and "RELEASE" in n.kinds and m.num in n.refs for n in later):
         return False
     for n in later:
-        if n.label != m.label:
+        if bare_label(n.label) != bare_label(m.label):
             continue
         spoken = message_time(n)
         if spoken is None or now - spoken < timedelta(hours=STALE_CLAIM_HOURS):
@@ -175,8 +215,11 @@ def open_items(msgs, now=None):
             # the session holds nothing", so "NOTICE / SIGN-OFF / CLAIM" (M-0862) cannot still hold files. Only a
             # later message used to count, which kept that one on the board forever while the sign-off report
             # called the same label signed off.
+            # The owner is the `(label)`, not the model id: a session that switched model variant still releases
+            # its own claim (aster-multiseat, high → medium).
             released = any(
-                n.label == m.label and ("SIGN-OFF" in n.kinds or ("RELEASE" in n.kinds and m.num in n.refs))
+                bare_label(n.label) == bare_label(m.label)
+                and ("SIGN-OFF" in n.kinds or ("RELEASE" in n.kinds and m.num in n.refs))
                 for n in later
             )
             if not released:
@@ -184,45 +227,128 @@ def open_items(msgs, now=None):
             if not released:
                 reasons[i] = f"CLAIM by {m.label}, not released"
         if "HANDOFF" in m.kinds or "QUESTION" in m.kinds:
-            if not any(n.label != m.label and m.num in n.refs for n in later):
+            # A reply is still judged on the full `model (label)` pair: another model on the same label is another
+            # session (existing test). A QUESTION alone is additionally closed by its author's later SIGN-OFF: the
+            # author has declared it will not be answered, so it is not open work for anybody else.
+            answered = any(n.label != m.label and m.num in n.refs for n in later)
+            if not answered and "QUESTION" in m.kinds:
+                answered = any(
+                    bare_label(n.label) == bare_label(m.label) and "SIGN-OFF" in n.kinds for n in later
+                )
+            if not answered:
                 reasons[i] = f"{'HANDOFF' if 'HANDOFF' in m.kinds else 'QUESTION'} from {m.label}, no reply cites it"
     return reasons
 
 
-def plan(msgs, keep_last, keep):
-    reasons = open_items(msgs)
+def reap_stale(msgs, reasons, hours, *, now=None, unreadable=False, keep=frozenset()):
+    """Drop from `reasons` every item older than `hours` whose `(label)` has been silent for `hours`.
+
+    This is the opt-in cleanup sweep (`--reap-stale-hours`), not the ordinary rule: it says "nobody is coming back
+    for this", which only elapsed time and silence can support. An item whose own stamp is unreadable proves no
+    age, and a label whose activity cannot be read proves no silence, so both keep it unless `unreadable` says
+    those unreadable stamps count as old/silent (`--reap-unreadable`). `keep` is `--keep`: never reaped.
+    """
+    now = now or datetime.now()
+    window = timedelta(hours=hours)
+    reaped = {}
+    for i in sorted(reasons):
+        m = msgs[i]
+        if m.num in keep:
+            continue
+        born = message_time(m)
+        if born is None and not unreadable:
+            continue
+        if born is not None and now - born < window:
+            continue
+        quiet = True
+        for n in msgs:
+            if bare_label(n.label) != bare_label(m.label):
+                continue
+            spoken = message_time(n)
+            if spoken is None:
+                if unreadable:
+                    continue
+                quiet = False
+                break
+            if now - spoken < window:
+                quiet = False
+                break
+        if quiet:
+            reaped[i] = reasons.pop(i)
+    return reaped
+
+
+def plan(msgs, keep_last, keep, *, reap_hours=None, reap_unreadable=False, now=None):
+    """(stay, move, reasons, reaped): the indices that stay and move, why each stayed, and what the reaper released."""
+    reasons = open_items(msgs, now)
+    reaped = {}
+    if reap_hours is not None:
+        reaped = reap_stale(msgs, reasons, reap_hours, now=now, unreadable=reap_unreadable, keep=set(keep))
     for i, m in enumerate(msgs):
         if m.num in keep:
             reasons.setdefault(i, "--keep")
     tail = set(range(max(0, len(msgs) - keep_last), len(msgs)))
     stay = sorted(tail | set(reasons))
     move = [i for i in range(len(msgs)) if i not in tail and i not in reasons]
-    return stay, move, reasons
+    return stay, move, reasons, reaped
 
 
 def first_line(m):
     return m.text.split("\n", 1)[0][3:]
 
 
-def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--apply", action="store_true", help="write the archive and the trimmed board (default: dry run)")
-    ap.add_argument("--keep-last", type=int, default=40, help="always keep this many of the newest messages")
-    ap.add_argument("--keep", nargs="*", default=[], help="extra message numbers to keep, e.g. M-0187")
-    ap.add_argument("--board", default=BOARD)
-    ap.add_argument("--archive-dir", default=ARCHIVE_DIR)
-    a = ap.parse_args(argv)
+@contextlib.contextmanager
+def board_lock(path, timeout, *, create=True):
+    """An exclusive flock on the board's `<board>.lock`, held for the block; raises RuntimeError on timeout.
 
+    It is the same lock file tools/agent_board_post.py takes, so a post and a rotation cannot both win: the post
+    either waits for the swap or lands afterwards, never into the file being replaced. `create=False` (a dry run,
+    which writes nothing) takes the lock only when it already exists, so a read-only run never leaves a `.lock`
+    behind beside a board it was only asked to inspect.
+    """
+    if not create and not os.path.exists(path):
+        yield None
+        return
+    try:
+        handle = open(path, "a+", encoding="utf-8")
+    except OSError as exc:
+        raise RuntimeError(f"cannot open the board lock {path}: {exc}")
+    deadline = time.monotonic() + max(0.0, timeout)
+    try:
+        while True:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f"cannot take the board lock {path} within {timeout:g}s; nothing archived")
+                time.sleep(LOCK_POLL_SECONDS)
+        yield handle
+    finally:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            handle.close()
+
+
+def rotate(a):
+    """One rotation under the caller's lock: report what moves, and with `--apply` write the archive and swap."""
     fd = os.open(a.board, os.O_RDONLY)
     with os.fdopen(fd, "r", encoding="utf-8", closefd=False) as f:
         text = f.read()
     read_len = len(text.encode("utf-8"))
     header, msgs = split_board(text)
-    stay, move, reasons = plan(msgs, a.keep_last, set(a.keep))
+    stay, move, reasons, reaped = plan(msgs, a.keep_last, set(a.keep),
+                                       reap_hours=a.reap_stale_hours,
+                                       reap_unreadable=a.reap_unreadable)
 
     older_open = [i for i in sorted(reasons) if i < len(msgs) - a.keep_last]
     print(f"{len(msgs)} messages: {len(move)} to archive, {len(stay)} stay "
           f"({len(stay) - len(older_open)} newest + {len(older_open)} older ones still open).")
+    if a.reap_stale_hours is not None:
+        print(f"Reaped as stale (silent for {a.reap_stale_hours:g}h): {len(reaped)}")
+        for i in sorted(reaped):
+            print(f"  {first_line(msgs[i])}\n      -> {reaped[i]}")
     print("\nStaying as open (check these; pass --keep for anything else still live):")
     for i in older_open:
         print(f"  {first_line(msgs[i])}\n      -> {reasons[i]}")
@@ -261,7 +387,8 @@ def main(argv=None):
         if late:
             f.write(late.decode("utf-8"))
     os.replace(tmp, a.board)
-    # A writer that opened the old file just before the rename lands in the old inode; copy that across too.
+    # A writer that opened the old file just before the rename lands in the old inode; copy that across too. The
+    # board lock keeps a `post` out of this window, but a hand append (`cat >>`) takes no lock.
     os.lseek(fd, read_len + len(late), os.SEEK_SET)
     later = os.read(fd, 1 << 24)
     os.close(fd)
@@ -271,6 +398,29 @@ def main(argv=None):
     print(f"Done: archived {len(move)} messages; the board kept {len(stay)}"
           f"{' plus late appends' if late or later else ''}.")
     return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--apply", action="store_true", help="write the archive and the trimmed board (default: dry run)")
+    ap.add_argument("--keep-last", type=int, default=40, help="always keep this many of the newest messages")
+    ap.add_argument("--keep", nargs="*", default=[], help="extra message numbers to keep, e.g. M-0187")
+    ap.add_argument("--board", default=BOARD)
+    ap.add_argument("--archive-dir", default=ARCHIVE_DIR)
+    ap.add_argument("--lock-timeout", type=float, default=10,
+                    help="seconds to wait for the board's own .lock (default 10)")
+    ap.add_argument("--reap-stale-hours", type=float, default=None, metavar="N",
+                    help="opt-in sweep: release CLAIM/HANDOFF/QUESTION items older than N hours whose label has "
+                         "posted nothing in those N hours")
+    ap.add_argument("--reap-unreadable", action="store_true",
+                    help="with --reap-stale-hours, treat an unreadable timestamp as old/silent instead of proof")
+    a = ap.parse_args(argv)
+
+    try:
+        with board_lock(a.board + ".lock", a.lock_timeout, create=a.apply):
+            return rotate(a)
+    except RuntimeError as exc:
+        sys.exit(str(exc))
 
 
 if __name__ == "__main__":
