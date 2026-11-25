@@ -1,0 +1,344 @@
+"""The compact, read-only board projection: what `AGENT_CONVERSATION.md` becomes once `mu_coord` owns the messages.
+
+The live board is about 2,242 lines and ~98k tokens once every open claim, every hand-off and every notice since the
+last rotation is counted, and a new session reads it at startup (D3, §0 S4). The projection replaces the *reading* of
+that history with two tables and three short sections — sessions, live leases, the open work/audit queue, the open JR
+decisions, and the last 25 messages — around 150–250 lines, so a session start costs a few thousand tokens instead of
+a hundred thousand.
+
+It is **read-only by design**: the banner says so, `write_atomic` is the only writer, and it writes `tmp` + `os.replace`
+so a reader never sees a half-written file and an interrupted render leaves the previous projection intact. Hand-writes
+to this file are lost on the next render; the MCP tools, the CLI and `tools/agent_board_post` are where a message goes.
+
+`render_board(store, recent_messages=25)` returns the Markdown and `render_decisions_md(store)` returns the decision
+file's canonical sections; neither touches the disk unless the caller asks `write_atomic` to.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import tempfile
+from pathlib import Path
+
+from tools.mu_coord.schema import iso_age_seconds, utc_now
+from tools.mu_coord.store import CoordStore
+
+# The projection's budget: §2.4's "~150–250 lines (~4–6k tokens)". The sections are capped by rows and the finished
+# document is hard-capped as a last resort, so a pathological database still renders a readable file.
+MAX_RENDERED_LINES = 250
+MAX_SESSIONS = 40
+MAX_LEASES = 30
+MAX_TASKS = 40
+MAX_DECISIONS = 40
+# One message block is at most this many characters of summary: the full text lives in the store and the artifact.
+SUMMARY_DISPLAY_CHARS = 280
+
+BANNER = (
+    "<!-- Auto-rendered from mu_coord: do not hand-edit. This file is a read-only projection. -->\n"
+    "# Agent Conversation\n"
+    "\n"
+    "**Auto-rendered from `mu_coord` — do not hand-edit.** This projection is written by `tools/mu_coord/render.py`\n"
+    "from the coordination database; a hand edit is lost on the next render. Post with the MCP tools\n"
+    "(`coord_post`), `python3 -m tools.mu_coord`, or `python3 -m tools.agent_board_post`, and read the full history\n"
+    "from the store.\n"
+)
+
+_HEADER_RE = re.compile(r"^(?:#|##|###|####)\s")
+_FENCE_RE = re.compile(r"^```")
+
+
+def _age(seconds):
+    """A compact age/time-left: 45s, 12m, 3h, 2d; '?' when the timestamp is missing."""
+    if seconds is None:
+        return "?"
+    seconds = int(seconds)
+    if seconds < 60:
+        return f"{seconds}s"
+    if seconds < 3600:
+        return f"{seconds // 60}m"
+    if seconds < 86_400:
+        return f"{seconds // 3600}h"
+    return f"{seconds // 86_400}d"
+
+
+def _cell(value, *, limit=60):
+    """One table cell: no pipes, no newlines, truncated with an ellipsis."""
+    text = " ".join(str("" if value is None else value).split())
+    text = text.replace("|", "\\|")
+    if len(text) > limit:
+        text = text[: limit - 1].rstrip() + "…"
+    return text or "—"
+
+
+def _one_line(text, *, limit=SUMMARY_DISPLAY_CHARS):
+    """A summary flattened to one line and truncated for display."""
+    flat = " ".join(str(text or "").split())
+    return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "…"
+
+
+def _sanitised_lines(text):
+    """Body lines that cannot read as board structure.
+
+    The rendered file is Markdown a human and (transitionally) the legacy readers parse, so a message body must not
+    contribute a column-0 `## ` header or a `**Kind:**` line. Indenting such a line keeps it visible and harmless.
+    """
+    out = []
+    for line in str(text or "").splitlines():
+        if _HEADER_RE.match(line) or line.startswith("**Kind:**") or _FENCE_RE.match(line):
+            line = "  " + line
+        out.append(line.rstrip())
+    return out
+
+
+def _table(headers, rows):
+    """A Markdown table from headers and pre-formatted cell lists; one italic row when there is nothing to show."""
+    if not rows:
+        empty = " | ".join(["_none_"] + [""] * (len(headers) - 1))
+        return f"| {' | '.join(headers)} |\n|{'|'.join('---' for _ in headers)}|\n| {empty} |"
+    lines = [f"| {' | '.join(headers)} |", f"|{'|'.join('---' for _ in headers)}|"]
+    for row in rows:
+        lines.append(f"| {' | '.join(row)} |")
+    return "\n".join(lines)
+
+
+def render_board(store: CoordStore, *, recent_messages=25) -> str:
+    """The compact read-only projection of the coordination plane, as Markdown.
+
+    Five sections, in the order a session reads them: who is alive, what is claimed, what is open, what JR still has
+    to decide, and what was just said. The snapshot purges expired leases first, so the leases table cannot show a
+    claim that is already over.
+    """
+    snapshot = store.status_snapshot(recent_messages=max(int(recent_messages), 0))
+    sessions = snapshot["sessions"]
+    leases = snapshot["leases"]
+    tasks = snapshot["tasks"]["queue"]
+    decisions = snapshot["decisions_open"]
+    messages = snapshot["messages"]
+    dlq = snapshot["dlq"]
+    counts = snapshot["counts"]
+
+    parts = [BANNER.rstrip("\n"), ""]
+    parts.append(
+        f"**As of {snapshot['generated_at']}** · {counts['sessions']} session(s) · {counts['leases']} live lease(s) · "
+        f"{counts['tasks_open']} open task(s) · {counts['messages']} message(s) · {counts['dlq']} DLQ warning(s) · "
+        f"{counts['decisions_open']} open JR decision(s)"
+    )
+    parts.append("")
+
+    # 2. Active sessions.
+    parts.append("## Sessions")
+    parts.append("")
+    rows = []
+    for status in ("active", "paused", "signed_off"):
+        for session in sessions.get(status, []):
+            rows.append([
+                _cell(session["label"], limit=28),
+                _cell(session["role"]),
+                _cell(session["model"], limit=34),
+                _cell(session["box"], limit=6),
+                _cell(status, limit=10),
+                _age(iso_age_seconds(session.get("last_heartbeat_at"))),
+            ])
+    rows = rows[:MAX_SESSIONS]
+    parts.append(_table(["label", "role", "model", "box", "status", "heartbeat age"], rows))
+    parts.append("")
+
+    # 3. Live leases.
+    parts.append("## Live leases")
+    parts.append("")
+    lease_rows = []
+    for lease in leases[:MAX_LEASES]:
+        lease_rows.append([
+            _cell(lease["resource_key"], limit=34),
+            _cell(lease["holder_label"], limit=28),
+            _cell(lease["owner_pid"] if lease["owner_pid"] is not None else "—", limit=8),
+            _cell(_age(lease.get("seconds_remaining")), limit=8),
+            _cell(lease["purpose"], limit=52),
+        ])
+    parts.append(_table(["resource", "holder", "PID", "expires in", "purpose"], lease_rows))
+    parts.append("")
+
+    # 4. Open work and the audit queue.
+    parts.append("## Open work & audit queue")
+    parts.append("")
+    task_rows = []
+    for task in tasks[:MAX_TASKS]:
+        artifact = task.get("commit_sha") or task.get("report_path") or ""
+        owner = task.get("owner_label") or task["assigned_role"]
+        blocked = ",".join(task.get("blocked_by") or []) or "—"
+        task_rows.append([
+            _cell(task["task_id"], limit=10),
+            _cell(task["state"], limit=14),
+            _cell(owner, limit=24),
+            _cell(artifact, limit=18),
+            _cell(blocked, limit=16),
+            _cell(task["title"], limit=56),
+        ])
+    parts.append(_table(["task_id", "state", "role/owner", "sha/report", "blocked_by", "title"], task_rows))
+    parts.append("")
+
+    # 5. Open JR decisions and blockers.
+    parts.append("## Open JR decisions & blockers")
+    parts.append("")
+    bullets = []
+    for decision in decisions[:MAX_DECISIONS]:
+        bullets.append(f"- **D{decision['id']}** · {_one_line(decision['title'], limit=110)} "
+                       f"_(proposed by `{decision['proposed_by']}`)_")
+    for task in tasks:
+        if task["state"] == "blocked_jr":
+            bullets.append(f"- **{task['task_id']}** is blocked on JR: {_one_line(task['title'], limit=110)}")
+    if dlq:
+        reasons = {}
+        for row in dlq:
+            reasons[row["reason"] or "unknown"] = reasons.get(row["reason"] or "unknown", 0) + 1
+        detail = ", ".join(f"{reason} ×{count}" for reason, count in sorted(reasons.items()))
+        bullets.append(f"- **DLQ:** {len(dlq)} delivery warning(s) — {detail}")
+    parts.append("\n".join(bullets) if bullets else "_Nothing open for JR._")
+    parts.append("")
+
+    # 6. Recent activity: the last N messages, one compact block each.
+    parts.append(f"## Recent activity (last {len(messages)} message(s))")
+    parts.append("")
+    for message in messages:
+        parts.extend(_message_block(message))
+    if not messages:
+        parts.append("_No messages yet._")
+        parts.append("")
+
+    text = "\n".join(parts).rstrip("\n") + "\n"
+    return _cap_lines(text, MAX_RENDERED_LINES)
+
+
+def _message_block(message):
+    """One message as §2.4's compact block: header line, Kind line, summary and artifact."""
+    recipient_bits = []
+    to_labels = message.get("to_labels") or []
+    to_roles = message.get("to_roles") or []
+    for token in to_labels:
+        recipient_bits.append(token)
+    for role in to_roles:
+        token = f"role:{role}"
+        if token not in recipient_bits:
+            recipient_bits.append(token)
+    to_text = ", ".join(recipient_bits) or "—"
+    topic = message.get("topic") or "general"
+    number = f"M-{int(message['id']):04d}"
+    lines = [f"## {number} · {message.get('created_at') or '?'} · from: {message.get('sender_model') or 'unknown'} "
+             f"({message.get('sender_label') or '?'}) · to: {to_text} · #{topic}"]
+    kind_line = f"**Kind:** {message.get('kind') or 'NOTICE'}"
+    if message.get("reply_to"):
+        kind_line += f" · **Re:** M-{int(message['reply_to']):04d}"
+    if message.get("trace_id"):
+        kind_line += f" · trace: {message['trace_id']}"
+    lines.append(kind_line)
+    body = message.get("summary") or ""
+    if len(body) > SUMMARY_DISPLAY_CHARS:
+        body = body[: SUMMARY_DISPLAY_CHARS - 1].rstrip() + "…"
+    lines.extend(_sanitised_lines(body))
+    if message.get("artifact_path"):
+        lines.append(f"`Artifact:` {message['artifact_path']}")
+    lines.append("")
+    return lines
+
+
+def _cap_lines(text, limit):
+    """Hard-cap the document at `limit` lines, saying so on the last line rather than dropping a half block silently."""
+    lines = text.splitlines()
+    if len(lines) <= limit:
+        return text
+    kept = lines[: limit - 1]
+    kept.append(f"_… truncated at {limit} lines; read the store for the rest (`python3 -m tools.mu_coord`)._")
+    return "\n".join(kept) + "\n"
+
+
+
+
+def render_decisions_md(store: CoordStore) -> str:
+    """The canonical decision sections as Markdown: what JR decided, then what is still open.
+
+    This is the on-demand export of `docs/reference/OPEN_DECISIONS.md`'s content once `mu_coord` owns the numbering
+    (D4): decisions carry their one unified id, the deciding human, and the date, so the file can be regenerated
+    instead of hand-edited, and an agent's proposal is visibly not a decision.
+    """
+    decisions = store.list_decisions(limit=2000)
+    decided = [d for d in decisions if d["status"] == "decided"]
+    open_items = [d for d in decisions if d["status"] == "open"]
+    superseded = [d for d in decisions if d["status"] == "superseded"]
+    parts = [
+        "# Open decisions — only JR can make these",
+        "",
+        "**Auto-rendered from `mu_coord` — do not hand-edit.** The numbering is the unified sequence of "
+        "AGENT_COORDINATION_V2 D4: one counter, any existing id skipped, so `D100`/`D101` keep their numbers. A "
+        "decision is recorded only by the human; an agent's entry is a proposal and says so.",
+        "",
+        f"**Status:** {len(decided)} decided · {len(open_items)} open · {len(superseded)} superseded "
+        f"(as of {utc_now().strftime('%Y-%m-%dT%H:%M:%SZ')}).",
+        "",
+        "---",
+        "",
+    ]
+    if open_items:
+        parts.extend(["## Open (awaiting JR)", ""])
+        for decision in open_items:
+            parts.extend(_decision_section(decision))
+    if decided:
+        parts.extend(["## Decided", ""])
+        for decision in decided:
+            parts.extend(_decision_section(decision))
+    if superseded:
+        parts.extend(["## Superseded", ""])
+        for decision in superseded:
+            parts.extend(_decision_section(decision))
+    if not decisions:
+        parts.extend(["_No decisions recorded yet._", ""])
+    return "\n".join(parts).rstrip("\n") + "\n"
+
+
+def _decision_section(decision):
+    """One `### D<n> · title` section with its status line, body and evidence."""
+    status = decision["status"]
+    if status == "decided":
+        when = (decision.get("decided_at") or decision.get("created_at") or "")[:10]
+        status_line = f"**DECIDED {when} — {decision.get('decided_by') or 'jr'}.**"
+    elif status == "open":
+        status_line = f"**PROPOSED by `{decision['proposed_by']}` ({decision['principal']}) — open, awaiting JR.**"
+    else:
+        status_line = f"**SUPERSEDED** (proposed by `{decision['proposed_by']}`)."
+    lines = [f"### D{decision['id']} · {decision['title']}", status_line, ""]
+    lines.extend(_sanitised_lines(decision.get("body") or ""))
+    evidence = decision.get("evidence") or []
+    if evidence:
+        lines.extend(["", "**Evidence.** " + ", ".join(str(item) for item in evidence)])
+    lines.extend(["", "---", ""])
+    return lines
+
+
+def write_atomic(path, text):
+    """Write `text` to `path` through a temporary file and `os.replace`, so a reader never sees a partial render.
+
+    The temporary file is created in the target's own directory (a cross-filesystem `os.replace` is not atomic), the
+    bytes are flushed and fsynced before the rename, and the temporary file is removed if anything fails — a failed
+    render leaves the previous projection exactly as it was.
+    """
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        mode = target.stat().st_mode & 0o777
+    except OSError:
+        mode = 0o644                                   # a new projection is group/other readable, like the board
+    handle, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.fchmod(stream.fileno(), mode)           # mkstemp is 0600; keep the file's previous permissions
+        os.replace(tmp_name, target)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+    return target
