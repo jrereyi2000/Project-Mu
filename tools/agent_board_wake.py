@@ -32,6 +32,12 @@ already have run). The agy child is a route of its own: the caller's route marke
 ``MU_AGENT_CLASS``/``MU_AGENT_MODEL`` are set for the model it really runs, and one conversation has
 one writer at a time (``tools/agy_batch.sh`` takes the same lock).
 
+Which board messages wake a session is exact-token routing, decided by ``addressed_headers``: the header's
+`` · to: `` field is split on commas and each token's parenthesised qualifier is stripped, so
+``audit-c1 (review)`` reaches ``audit-c1``, while ``builder`` never matches ``builder-100`` and ``audit``
+never matches ``audit-cp``. ``to: all`` is **opt-in** (``--wake-on-all``): 90% of the board carries it, and a
+wake is a billable turn, so routine broadcasts and unrelated ``CLAIM``s no longer start one.
+
 Run explicitly for a session; stop it when JR ends that session. Existing messages
 are baselined on first start (``--baseline-only`` records that baseline without watching, which is how
 ``tools/agy_batch.sh`` pins the board as it was before its first long turn). State and the singleton
@@ -50,7 +56,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 
-from tools.agent_board_inbox import RECIPIENTS
+from tools.agent_board_inbox import RECIPIENTS, recipient_tokens
 from tools.agent_board_rotate import BOARD, split_board
 from tools.antigravity_usage import BadRecord, append_record, parse_result
 
@@ -173,15 +179,23 @@ def conversation_guard(label, harness):
         yield
 
 
-def addressed_headers(board, label, model="codex"):
+def addressed_headers(board, label, model="codex", *, include_all=False):
+    """{sha256(header): header} for the headers this session has to see.
+
+    A header matches when one of its recipient tokens, with any `(...)` qualifier stripped, is the label itself or
+    an alias of `model`'s inbox. `all` matches **only** with `include_all=True` (`--wake-on-all`): 90% of the
+    board's messages carry `to: all`, so a default that woke on them spent a billable Codex/Agy turn on every
+    routine sign-off. The label's own posts are excluded by the exact `(label)` sender suffix.
+    """
     result = {}
+    wanted = {label.casefold(), *RECIPIENTS[model]}
+    if include_all:
+        wanted.add("all")
     for message in split_board(board)[1]:
         if not message.kind or message.label.endswith(f" ({label})"):
             continue
         header = message.text.partition("\n")[0]
-        _, sep, recipients = header.rpartition(" · to: ")
-        wanted = {label.casefold(), "all", *RECIPIENTS[model]}
-        if sep and wanted.intersection(r.strip().casefold() for r in recipients.split(",")):
+        if not wanted.isdisjoint(recipient_tokens(header)):
             # Header identity survives rotation, partial body appends and duplicate M numbers.
             result[hashlib.sha256(header.encode()).hexdigest()] = header
     return result
@@ -349,6 +363,9 @@ def main():
                              "model id selects agy2")
     parser.add_argument("--timeout", type=float, help="seconds one delivery may take (default 60 codex, 1800 agy)")
     parser.add_argument("--once", action="store_true", help="One scan, useful for diagnostics")
+    parser.add_argument("--wake-on-all", action="store_true",
+                        help="Also wake on messages addressed to `all` (off by default: most board traffic is a "
+                             "broadcast, and each wake is a billable turn)")
     parser.add_argument("--baseline-only", action="store_true",
                         help="Record the current headers as seen for --label and exit (no watching)")
     args = parser.parse_args()
@@ -381,7 +398,7 @@ def main():
     args.state.parent.mkdir(parents=True, exist_ok=True)
     if args.baseline_only:
         try:
-            current = addressed_headers(args.board.read_text(), args.label, inbox)
+            current = addressed_headers(args.board.read_text(), args.label, inbox, include_all=args.wake_on_all)
         except OSError as exc:
             parser.exit(1, f"Cannot read the board: {exc}\n")
         if args.state.exists():
@@ -395,7 +412,7 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             parser.exit(1, "Watcher already running for this state file\n")
-        current = addressed_headers(args.board.read_text(), args.label, inbox)
+        current = addressed_headers(args.board.read_text(), args.label, inbox, include_all=args.wake_on_all)
         if args.state.exists():
             seen = set(json.loads(args.state.read_text()))
         else:
@@ -406,7 +423,7 @@ def main():
         previous = None
         while True:
             try:
-                current = addressed_headers(args.board.read_text(), args.label, inbox)
+                current = addressed_headers(args.board.read_text(), args.label, inbox, include_all=args.wake_on_all)
                 # A stable second scan coalesces appends and avoids waking on a half header.
                 if args.once or current == previous:
                     fresh = {k: v for k, v in current.items() if k not in seen}

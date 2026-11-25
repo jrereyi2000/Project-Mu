@@ -1,0 +1,138 @@
+"""tools/agent_board_listen.sh: exact-token routing, no replay, and no drop across a rotation shrink.
+
+The listener is a long-running shell script, so each case starts it on a temporary board (AGENT_BOARD), writes the
+board the way the real one changes, and reads its stdout. Nothing here touches the live board.
+"""
+
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = REPO_ROOT / "tools" / "agent_board_listen.sh"
+HEADER = "# Agent Conversation\n\nrules\n\n---\n\n"
+SETTLE = 1.0            # the script baselines the board before it watches; give bash+python time to get there
+
+
+def msg(number, to, sender="claude-opus-5-5 (audit)", body="body"):
+    return f"## M-{number:04d} · 2026-11-10 12:00 EST · from: {sender} · to: {to}\n**Kind:** NOTICE · **Re:** —\n{body}\n\n"
+
+
+class Listener:
+    """One running listener, with stdout and stderr pumped into lists by their own threads."""
+
+    def __init__(self, board, label, interval="0.05"):
+        env = {**os.environ, "AGENT_BOARD": str(board), "MU_BOARD_PYTHON": sys.executable}
+        self.proc = subprocess.Popen(
+            [str(SCRIPT), label, interval], cwd=str(REPO_ROOT), env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
+        )
+        self.lines, self.errors = [], []
+        self._threads = [
+            threading.Thread(target=self._pump, args=(self.proc.stdout, self.lines), daemon=True),
+            threading.Thread(target=self._pump, args=(self.proc.stderr, self.errors), daemon=True),
+        ]
+        for thread in self._threads:
+            thread.start()
+
+    @staticmethod
+    def _pump(stream, sink):
+        for line in stream:
+            sink.append(line.rstrip("\n"))
+
+    def wait_for(self, count, timeout=10.0):
+        deadline = time.monotonic() + timeout
+        while len(self.lines) < count and time.monotonic() < deadline:
+            time.sleep(0.02)
+        return list(self.lines)
+
+    def stop(self):
+        self.proc.terminate()
+        try:
+            self.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait(timeout=5)
+
+
+def numbers(headers):
+    return [header.split(" · ")[0].removeprefix("## ") for header in headers]
+
+
+def run_listener(board, label, mutate, expected, settle=SETTLE):
+    """Start a listener, run `mutate(board)`, and return the headers it printed."""
+    listener = Listener(board, label)
+    try:
+        time.sleep(settle)
+        mutate(board)
+        headers = listener.wait_for(expected)
+    finally:
+        listener.stop()
+    return headers, listener.errors
+
+
+def test_exact_tokens_route_only_the_label_and_all(tmp_path):
+    board = tmp_path / "board.md"
+    board.write_text(HEADER, encoding="utf-8")
+
+    def post(_board):
+        _board.write_text(HEADER + "".join([
+            msg(1, "builder"),                        # the label itself: delivered
+            msg(2, "builder-100"),                    # 58/445 labels used to false-match like this
+            msg(3, "audit"),
+            msg(4, "audit-cp"),
+            msg(5, "all"),                            # the broadcast: delivered
+            msg(6, "install"),                        # `all` used to match these two
+            msg(7, "fallback"),
+            msg(8, "builder", sender="deepseek-v4.1-flash (builder)"),       # a self-post
+            msg(9, "all", sender="deepseek-v4.1-flash (builder)"),           # a self-post to `all`
+            msg(10, "jr, builder (review)"),          # a qualified recipient
+        ]), encoding="utf-8")
+
+    headers, errors = run_listener(board, "builder", post, 3)
+    assert numbers(headers) == ["M-0001", "M-0005", "M-0010"], errors
+
+
+def test_the_board_as_it_starts_is_never_replayed(tmp_path):
+    board = tmp_path / "board.md"
+    board.write_text(HEADER + msg(1, "builder"), encoding="utf-8")
+    listener = Listener(board, "builder")
+    try:
+        time.sleep(SETTLE)
+        assert listener.wait_for(1, timeout=0.5) == []
+    finally:
+        listener.stop()
+
+
+def test_a_rotation_shrink_delivers_a_same_numbered_message_and_never_replays(tmp_path):
+    # The old listener remembered only "the last number seen" and, after a shrink, printed only numbers above it.
+    # Rotation keeps numbers, and the board has carried duplicate numbers, so a message the listener had not printed
+    # yet could share its number with one it had — and was dropped for ever.
+    board = tmp_path / "board.md"
+    board.write_text(HEADER + msg(1, "other") + msg(5, "other"), encoding="utf-8")
+    listener = Listener(board, "builder")
+    try:
+        time.sleep(SETTLE)
+        # Shorter than before (a rotation moved messages out), and M-0001 here is a different message.
+        late = msg(1, "builder", body="a later message that reused M-0001")
+        board.write_text(HEADER + late, encoding="utf-8")
+        assert numbers(listener.wait_for(1)) == ["M-0001"]
+        # Keeping it and appending a new one prints only the new one: the hash is what stops a replay.
+        board.write_text(HEADER + late + msg(2, "builder"), encoding="utf-8")
+        assert numbers(listener.wait_for(2)) == ["M-0001", "M-0002"]
+    finally:
+        listener.stop()
+
+
+def test_five_digit_headers_are_delivered(tmp_path):
+    board = tmp_path / "board.md"
+    board.write_text(HEADER, encoding="utf-8")
+
+    def post(_board):
+        _board.write_text(HEADER + msg(10000, "builder") + msg(10001, "builder-100"), encoding="utf-8")
+
+    headers, errors = run_listener(board, "builder", post, 1)
+    assert numbers(headers) == ["M-10000"], errors

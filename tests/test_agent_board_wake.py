@@ -71,14 +71,55 @@ def test_exact_routing_own_exclusion_and_duplicate_numbers():
         message(2, "other", "codex"), message(3, "audit-3", "all"),
         message(4, "other", "audit-30"), message(5, "other", "opus"),
     ])
-    assert len(addressed_headers(board, "audit-3")) == 3
+    # `all` is opt-in (--wake-on-all): the direct label and the model's own aliases match, the broadcast does not.
+    assert len(addressed_headers(board, "audit-3")) == 2
+    assert len(addressed_headers(board, "audit-3", include_all=True)) == 3
 
 
 def test_rotation_and_body_appends_do_not_replay():
     first = message(1, "other", "all")
     second = message(2, "other", "audit-3")
-    seen = addressed_headers(first + second, "audit-3")
-    assert set(addressed_headers(second + "more body", "audit-3")) <= set(seen)
+    seen = addressed_headers(first + second, "audit-3", include_all=True)
+    assert set(addressed_headers(second + "more body", "audit-3", include_all=True)) <= set(seen)
+
+
+def test_a_qualifier_on_a_recipient_does_not_hide_it():
+    # `audit-c1 (review)` is a recipient, and the qualifier is not part of the token (S3: 135 historical tokens).
+    board = "\n".join([
+        message(1, "other", "audit-c1 (review)"), message(2, "other", "audit-c1s"),
+    ])
+    headers = addressed_headers(board, "audit-c1")
+    assert list(headers.values()) == [message(1, "other", "audit-c1 (review)").splitlines()[0]]
+
+
+def test_five_digit_headers_wake_cleanly(tmp_path):
+    # M-10000 is a header once the board passes M-9999; the watcher must not need a four-digit number.
+    board = tmp_path / "board.md"
+    board.write_text("# Board\n\n" + message(10000, "other", "hydrogen"))
+    state = tmp_path / "seen.json"
+    state.write_text("[]")
+    _log, env = _stub_binary(tmp_path, SUCCESS_PAYLOAD)
+
+    result = _run_once(board, state, env)
+
+    assert result.returncode == 0, result.stderr
+    assert len(addressed_headers(board.read_text(), "audit-x", "hydrogen")) == 1
+    assert "M-10000" in next(iter(addressed_headers(board.read_text(), "audit-x", "hydrogen").values()))
+
+
+def test_wake_on_all_is_opt_in_on_the_command_line(tmp_path):
+    board = tmp_path / "board.md"
+    board.write_text("# Board\n\n" + message(1, "other", "hydrogen") + "\n" + message(2, "other", "all"))
+    _log, env = _stub_binary(tmp_path, SUCCESS_PAYLOAD)
+    default_state = tmp_path / "default.json"
+    default_state.write_text("[]")
+    all_state = tmp_path / "all.json"
+    all_state.write_text("[]")
+
+    assert _run_once(board, default_state, env).returncode == 0
+    assert len(json.loads(default_state.read_text())) == 1          # the direct header only
+    assert _run_once(board, all_state, env, extra=("--wake-on-all",)).returncode == 0
+    assert len(json.loads(all_state.read_text())) == 2              # plus the broadcast
 
 
 def test_hydrogen_inbox_reads_hydrogen_and_all_but_not_other_models():
@@ -90,7 +131,8 @@ def test_hydrogen_inbox_reads_hydrogen_and_all_but_not_other_models():
         message(7, "audit-x", "all"),
     ])
     headers = addressed_headers(board, "audit-x", "hydrogen")
-    assert len(headers) == 4
+    assert len(headers) == 3                                        # hydrogen, its model id, the label itself
+    assert len(addressed_headers(board, "audit-x", "hydrogen", include_all=True)) == 4   # plus `all`
     assert not any("opus" in h or "codex" in h for h in headers.values())
 
 
@@ -567,7 +609,10 @@ def test_a_hydrogen2_model_id_reads_only_the_hydrogen2_inbox():
         board, "audit-x", wake.inbox_for("gemini-4-hydrogen2-high", "agy2")
     )
     sent = set(headers.values())
-    assert len(sent) == 3                                                     # hydrogen2, its model id, all
+    assert len(sent) == 2                                                     # hydrogen2 and its model id
+    assert len(addressed_headers(
+        board, "audit-x", wake.inbox_for("gemini-4-hydrogen2-high", "agy2"), include_all=True
+    )) == 3                                                                   # plus `all`
     assert any(h.endswith("to: hydrogen2") for h in sent)
     assert not any(h.endswith("to: hydrogen") for h in sent)
     assert not any(h.endswith("to: argon2") for h in sent)

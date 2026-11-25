@@ -1,7 +1,13 @@
 """tools/agent_board_rotate.py: what stays on the board, and that no message is lost."""
 
+import fcntl
+import threading
+import time
 from datetime import datetime, timedelta
 
+import pytest
+
+from tools import agent_board_post as post_tool
 from tools import agent_board_rotate as rot
 
 HEADER = "# Agent Conversation\n\nrules\n\n---\n\n"
@@ -255,3 +261,153 @@ def test_an_orchestrators_release_clears_every_claim_of_a_label_that_died(tmp_pa
     live, archived = run(tmp_path, text, "--apply", "--keep-last", "1")
     assert nums(live) == ["M-0004"]
     assert nums(archived) == ["M-0001", "M-0002", "M-0003"]
+
+
+# --- Phase 0 (AGENT_COORDINATION_V2 §2.1 item 4): label-level closure, the reaper, the lock, five digits -----------
+
+def test_a_model_variant_switch_on_one_label_closes_its_claim(tmp_path):
+    # S4: `aster-multiseat` ran high then medium (and `audit` switched models twice). A CLAIM is held by the
+    # `(label)`, not by the model id, so the session's own later SIGN-OFF releases it.
+    text = board(
+        stamped(1, "gemini-4-hydrogen-high (aster-multiseat)", "CLAIM", hours_ago(30), "files: f.py"),
+        stamped(2, "gemini-4-hydrogen-medium (aster-multiseat)", "SIGN-OFF", hours_ago(1), "same session, new variant"),
+        stamped(3, "x (y)", "NOTICE", hours_ago(0.5)),
+    )
+    live, archived = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0003"]
+    assert nums(archived) == ["M-0001", "M-0002"]
+
+
+def test_another_label_on_a_new_model_still_does_not_release_a_claim(tmp_path):
+    # The bare-label rule must not blur two different labels that happen to run the same model.
+    text = board(
+        stamped(1, "deepseek-v4.1-flash (builder-9)", "CLAIM", hours_ago(30), "files: f.py"),
+        stamped(2, "deepseek-v4.1-flash (builder-10)", "SIGN-OFF", hours_ago(1), "not my claim"),
+        stamped(3, "x (y)", "NOTICE", hours_ago(0.5)),
+    )
+    live, _ = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0001", "M-0003"]
+
+
+def test_an_authors_sign_off_closes_its_own_uncited_question(tmp_path):
+    # S4: builder-98 left uncited QUESTIONs behind; the author declaring "I am done" closes them.
+    text = board(
+        stamped(1, "deepseek-v4.1-flash (builder-98)", "QUESTION", hours_ago(6), "is this right?"),
+        stamped(2, "deepseek-v4.1-flash (builder-98)", "SIGN-OFF", hours_ago(1), "handing over"),
+        stamped(3, "x (y)", "NOTICE", hours_ago(0.5)),
+    )
+    live, archived = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0003"]
+    assert nums(archived) == ["M-0001", "M-0002"]
+
+
+def test_the_reaper_releases_only_old_silent_items_and_honours_keep(tmp_path):
+    text = board(
+        stamped(1, "deepseek-v4.1-flash (builder-old)", "CLAIM", hours_ago(30), "files: f.py"),
+        stamped(2, "deepseek-v4.1-flash (builder-old)", "CLAIM", hours_ago(28), "files: g.py"),
+        stamped(3, "deepseek-v4.1-flash (pc-runner)", "CLAIM", hours_ago(2), "files: h.py"),   # recent
+        stamped(4, "deepseek-v4.1-flash (builder-old)", "CLAIM", hours_ago(30), "files: i.py"),  # --keep
+        stamped(5, "x (y)", "NOTICE", hours_ago(0.5)),
+    )
+    live, archived = run(tmp_path, text, "--apply", "--keep-last", "1",
+                         "--reap-stale-hours", "24", "--keep", "M-0004")
+    assert nums(live) == ["M-0003", "M-0004", "M-0005"]
+    assert nums(archived) == ["M-0001", "M-0002"]
+
+
+def test_the_reaper_is_opt_in_and_the_ordinary_rule_keeps_them(tmp_path):
+    text = board(
+        stamped(1, "deepseek-v4.1-flash (builder-old)", "CLAIM", hours_ago(30), "files: f.py"),
+        stamped(2, "x (y)", "NOTICE", hours_ago(0.5)),
+    )
+    live, _ = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0001", "M-0002"]
+
+
+def test_the_reaper_protects_an_unreadable_stamp_unless_asked(tmp_path):
+    text = board(
+        stamped(1, "deepseek-v4.1-flash (builder-9)", "CLAIM", "${NOW}", "files: f.py"),
+        stamped(2, "x (y)", "NOTICE", hours_ago(0.5)),
+    )
+    live, _ = run(tmp_path, text, "--apply", "--keep-last", "1", "--reap-stale-hours", "24")
+    assert nums(live) == ["M-0001", "M-0002"]
+
+
+def test_reap_unreadable_releases_an_unreadable_stamp(tmp_path):
+    text = board(
+        stamped(1, "deepseek-v4.1-flash (builder-9)", "CLAIM", "${NOW}", "files: f.py"),
+        stamped(2, "x (y)", "NOTICE", hours_ago(0.5)),
+    )
+    live, _ = run(tmp_path, text, "--apply", "--keep-last", "1",
+                  "--reap-stale-hours", "24", "--reap-unreadable")
+    assert nums(live) == ["M-0002"]
+
+
+def test_five_digit_numbers_parse_rotate_and_expand_ranges(tmp_path):
+    text = board(
+        msg(10000, "a (x)", "HANDOFF"),
+        msg(10001, "a (x)", "HANDOFF"),
+        msg(10002, "b (y)", "NOTICE", "**Re:** M-10000 … M-10001"),
+        msg(10003, "z (z)", "NOTICE"),
+    )
+    assert [m.num for m in rot.split_board(text)[1]] == ["M-10000", "M-10001", "M-10002", "M-10003"]
+    assert rot.split_board(text)[1][2].refs == {"M-10000", "M-10001"}
+    live, archived = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-10003"]
+    assert nums(archived) == ["M-10000", "M-10001", "M-10002"]
+
+
+def test_a_dry_run_takes_no_lock_but_apply_does(tmp_path):
+    b = tmp_path / "board.md"
+    b.write_text(board(msg(1, "a (x)", "NOTICE"), msg(2, "a (x)", "NOTICE")))
+    arch = tmp_path / "arch"
+    rot.main(["--board", str(b), "--archive-dir", str(arch), "--keep-last", "1"])
+    assert not (tmp_path / "board.md.lock").exists()
+    rot.main(["--board", str(b), "--archive-dir", str(arch), "--apply", "--keep-last", "1"])
+    assert (tmp_path / "board.md.lock").exists()
+
+
+def test_rotation_gives_up_when_the_posts_lock_is_held(tmp_path):
+    b = tmp_path / "board.md"
+    b.write_text(board(msg(1, "a (x)", "NOTICE"), msg(2, "a (x)", "NOTICE")))
+    with open(str(b) + ".lock", "a+", encoding="utf-8") as held:
+        fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            with pytest.raises(SystemExit):
+                rot.main(["--board", str(b), "--archive-dir", str(tmp_path / "arch"), "--apply",
+                          "--keep-last", "1", "--lock-timeout", "0.1"])
+        finally:
+            fcntl.flock(held.fileno(), fcntl.LOCK_UN)
+    assert nums(b.read_text()) == ["M-0001", "M-0002"]      # nothing was moved
+
+
+def test_concurrent_posts_and_rotations_lose_no_message(tmp_path):
+    # S4: rotate never took the lock post.py takes, so a post could land in the file being replaced. With the lock,
+    # 40 posts from 8 writers and 4 rotations archive every message exactly once, none duplicated and none lost.
+    b = tmp_path / "board.md"
+    b.write_text(HEADER)
+    arch = tmp_path / "arch"
+    failures = []
+
+    def writer(worker):
+        for n in range(5):
+            try:
+                post_tool.post(str(b), kind="NOTICE", to="all", re_line=None,
+                               body=f"worker {worker} message {n}", label=f"w-{worker}",
+                               model="deepseek-v4.1-flash", lock_timeout=30)
+            except Exception as exc:                        # pragma: no cover - the assertion reports it
+                failures.append(exc)
+
+    threads = [threading.Thread(target=writer, args=(w,)) for w in range(8)]
+    for thread in threads:
+        thread.start()
+    for _ in range(4):
+        rot.main(["--board", str(b), "--archive-dir", str(arch), "--apply", "--keep-last", "1"])
+        time.sleep(0.01)
+    for thread in threads:
+        thread.join(timeout=60)
+
+    assert failures == []
+    archived = "".join(p.read_text() for p in arch.glob("*.md")) if arch.exists() else ""
+    found = sorted(nums(b.read_text()) + nums(archived))
+    assert found == [f"M-{n:04d}" for n in range(1, 41)]
