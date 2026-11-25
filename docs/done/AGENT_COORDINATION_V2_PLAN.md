@@ -1,6 +1,6 @@
 # Project Mu: Agent Coordination V2 (Phase 0 Board Fixes + Phase 1 SQLite WAL / MCP Control Plane) Plan
 
-**Status:** approved by JR (2026-11-24) — D1–D5 and Q1–Q3 approved as written; **built and on `main` 2026-11-24, waves 1–3**, except U5's `docs/reference/PC2_RUNBOOK.md` section, deferred until `pc2-orchestrator-3`'s branch (M-2621) merges — JR split U5 for exactly that. Nothing is deployed: no `data/coord/mu_coord.db` exists, no daemon runs, the R1 Tailscale `17430` spike from PC-2 is still owed, and `AGENT_CONVERSATION.md` stays the append-only board until cutover. JR confirmed the start in his own message to the DeepSeek session `build-agent-coordination-v2` (`ses_mu_1795565757_01206`): "Yes, start Wave 1 now" (2026-11-24).
+**Status:** approved by JR (2026-11-24) — D1–D5 and Q1–Q3 approved as written; **built and on `main` 2026-11-24 (waves 1–3)**, reviewed by `audit-c1` after each wave (wave 1 PASS with findings, all fixed in `76dae4fc`). **Nothing is deployed:** no `data/coord/mu_coord.db` exists, no daemon runs, the R1 Tailscale `17430` spike from PC-2 is still owed, and `AGENT_CONVERSATION.md` stays the append-only board until cutover.
 
 **As built (wave 1):**
 - **§2.2 has no lease-state column,** so §2.3's "detached leases can be marked `transfer_requested`" is a `lease.transfer_requested` event plus a `transfer_requested` key on `sign_off`, and "sign_off closes its own QUESTIONs" is one `question.close` event per message; the lease row is kept. Both are returned by the methods.
@@ -16,9 +16,9 @@
 - **The decision path refuses rather than degrading:** with the bridge active, `--append-decisions` and a coord outage stop with one line (a legacy `D<n>` taken during an outage could be reissued by `mu_coord`), while messages always fall back to the board.
 - **Wave-2 orchestrator fix `6bd151d2`:** U4 was built before `client.py` existed and tried three constructor spellings, the last of which (`CoordClient()`) succeeded while ignoring the URL; it now passes `url=` explicitly, pinned by a test.
 - **Wave-2 orchestrator fix `dab7faf3`:** a CLI read on a box with no database created one — and the file's existence alone switches the board's dual-write bridge on for every PC-1 session, which is what happened once during this build (one board post bridged into an unseeded database; the file was removed). `CoordClient(create=False)` now refuses instead, and the read-only subcommands use it.
-- **Wave 3 split (JR, 2026-11-24):** U5's harness configs, `AGENTS.md` and the three skills are merged as `fd04e18e`; its
-  `docs/reference/PC2_RUNBOOK.md` section is the one deferred file, and a follow-up session adds it once
-  `pc2-orchestrator-3` merges. `MU_COORD_PROJECTION_MODE` is described in §2.5 but **not implemented**: the docs name the
+- **Wave 3 split (JR, 2026-11-24):** U5's harness configs, `AGENTS.md` and the three skills are merged as `fd04e18e`;
+  its `docs/reference/PC2_RUNBOOK.md` section was deferred, then landed as U5b `335d8565` once `pc2-orchestrator-3`
+  merged (rebased, `d442a84c`). `MU_COORD_PROJECTION_MODE` is described in §2.5 but **not implemented**: the docs name the
   render endpoints and the CLI as live and the `AGENT_CONVERSATION.md` switch as the cutover step.
 - **`mcp-stdio` never creates the live database** (`bf934a25`): a harness starts it by itself, so it creates one only
   when the caller named it (`--db`/`MU_COORD_DB` or `--url`/`MU_COORD_URL`). Both harnesses will therefore see it refuse
@@ -475,4 +475,5 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 | U2 | 1 | coord-u2-mu-coord-core | /home/jrereyi/.local/share/opencode/worktree/404d9f/u2-mu-coord-core | merged | 17c2332e |
 | U3 | 2 | coord-u3-mu-coord-interfaces | /home/jrereyi/.local/share/opencode/worktree/404d9f/u3-mu-coord-interfaces | merged | 0e660ba6 |
 | U4 | 2 | coord-u4-board-post-bridge | /home/jrereyi/.local/share/opencode/worktree/404d9f/u4-board-post-bridge | merged | 8f9d0100 |
-| U5 (split) | 3 | coord-u5-cutover-wiring | /home/jrereyi/.local/share/opencode/worktree/404d9f/u5-cutover-wiring | merged — `PC2_RUNBOOK.md` deferred | fd04e18e |
+| U5 (split) | 3 | coord-u5-cutover-wiring | /home/jrereyi/.local/share/opencode/worktree/404d9f/u5-cutover-wiring | merged | fd04e18e |
+| U5b | 3 | coord-u5b-pc2-runbook | /home/jrereyi/.local/share/opencode/worktree/404d9f/u5b-pc2-runbook | merged | 335d8565 |
