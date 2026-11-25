@@ -1,6 +1,6 @@
 # Project Mu: Agent Coordination V2 (Phase 0 Board Fixes + Phase 1 SQLite WAL / MCP Control Plane) Plan
 
-**Status:** approved by JR (2026-11-24) — D1–D5 and Q1–Q3 approved as written; building, wave 2 of 3 (wave 1 done). JR confirmed the start in his own message to the DeepSeek session `build-agent-coordination-v2` (`ses_mu_1795565757_01206`): "Yes, start Wave 1 now" (2026-11-24).
+**Status:** approved by JR (2026-11-24) — D1–D5 and Q1–Q3 approved as written; building, wave 3 of 3 (waves 1–2 done; U5 waits on `pc2-orchestrator-3`'s branch merging into `main`, per M-2621). JR confirmed the start in his own message to the DeepSeek session `build-agent-coordination-v2` (`ses_mu_1795565757_01206`): "Yes, start Wave 1 now" (2026-11-24).
 
 **As built (wave 1):**
 - **§2.2 has no lease-state column,** so §2.3's "detached leases can be marked `transfer_requested`" is a `lease.transfer_requested` event plus a `transfer_requested` key on `sign_off`, and "sign_off closes its own QUESTIONs" is one `question.close` event per message; the lease row is kept. Both are returned by the methods.
@@ -8,6 +8,13 @@
 - **`release_lease`:** a live, non-detached lease an active session holds is refused even with `force`; only the holder, its sign-off or the TTL ends it. Cross-box release needs `force=True` and logs it.
 - **The live reaper finds 71 stale items today**, not the survey's 94, and `M-2540` is already closed by a later RELEASE; the mechanism, not the number, is what U1 built.
 - **`migrate_board` reports duplicate board numbers** (5 on the live board: M-0931/2468/2545/2546/2547); the first of each pair stands because `messages.id` is a primary key, and the collision is surfaced rather than dropped.
+
+**As built (wave 2):**
+- **The address guard checks the peer first:** a non-Tailscale peer gets `403` with or without a token, and a Tailscale peer without a valid token gets `401` (also when the server has no `MU_COORD_TOKEN` — it fails closed). `127.0.0.0/8`, not only `127.0.0.1`, is loopback. IPv6 tailnet peers (`fd7a:115c:a1e0::/48`) are outside `100.64.0.0/10` and are refused; PC-2 uses the IPv4 tailnet address.
+- **`Decide` is the human's:** the CLI refuses it without `--human` or `MU_COORD_JR_TOKEN` (exit 3). A split-brain refusal also exits 3.
+- **A bridged `SIGN-OFF` records the message but does not flip `sessions.status`** — `CoordStore.sign_off()` posts its own differently-worded SIGN-OFF, so calling it would duplicate the message. The store needs a "record this exact SIGN-OFF" method before the cutover; until then a session that signs off through `agent_board_post.py` is still `active` in `mu_coord`.
+- **The decision path refuses rather than degrading:** with the bridge active, `--append-decisions` and a coord outage stop with one line (a legacy `D<n>` taken during an outage could be reissued by `mu_coord`), while messages always fall back to the board.
+- **Wave-2 orchestrator fix `6bd151d2`:** U4 was built before `client.py` existed and tried three constructor spellings, the last of which (`CoordClient()`) succeeded while ignoring the URL; it now passes `url=` explicitly, pinned by a test.
 **Builds on:** `PROJECT_SPEC.md` §1.1 (`AGENT_CONVERSATION.md`, `tools/agent_board_*`), [`docs/reference/AGENTS.md`](../reference/AGENTS.md), [`docs/reference/PC2_RUNBOOK.md`](../reference/PC2_RUNBOOK.md) §0/§6, and [`docs/reference/OPEN_DECISIONS.md`](../reference/OPEN_DECISIONS.md) D42–D44/D100.
 
 **Goal:** Eliminate message-ID collisions, silent routing drops, zombie claims, cross-PC split-brain, and the ~98k-token board startup tax without interrupting ongoing work — by shipping immediate bugfixes to the live Markdown board tools (Wave 1 Lane A) in parallel with a local SQLite WAL coordination engine + Tailscale HTTP/MCP control plane (Wave 1 Lane B → Wave 2), bridged cleanly onto a compact read-only `AGENT_CONVERSATION.md` projection.
@@ -457,3 +464,5 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 |---|---|---|---|---|---|
 | U1 | 1 | coord-u1-board-fixes | /home/jrereyi/.local/share/opencode/worktree/404d9f/u1-board-fixes | merged | c92f4609 |
 | U2 | 1 | coord-u2-mu-coord-core | /home/jrereyi/.local/share/opencode/worktree/404d9f/u2-mu-coord-core | merged | 17c2332e |
+| U3 | 2 | coord-u3-mu-coord-interfaces | /home/jrereyi/.local/share/opencode/worktree/404d9f/u3-mu-coord-interfaces | merged | 0e660ba6 |
+| U4 | 2 | coord-u4-board-post-bridge | /home/jrereyi/.local/share/opencode/worktree/404d9f/u4-board-post-bridge | merged | 8f9d0100 |
