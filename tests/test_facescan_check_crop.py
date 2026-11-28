@@ -257,3 +257,54 @@ def test_an_old_qa_csv_without_the_crop_columns_still_reads(tmp_path):
     row = next(csv.DictReader(qa_csv.open(encoding="utf-8")))
     assert row["status"] == "OK" and row["cosine"] == "0.4400"
     assert row["score_kind"] == "qa_csv"
+
+
+# --- a head with its neck (PC-1, 2026-11-28) ------------------------------------------------------
+
+def _page_with_block(tmp_path: Path, name: str, box, *, rgb=(200, 160, 140)) -> Path:
+    """A 16:9 page carrying the page's chrome and one lit block where `box` says (fractions)."""
+    from PIL import ImageDraw  # noqa: PLC0415 - only these tests paint
+
+    width, height = 480, 270
+    image = Image.new("RGB", (width, height), (18, 18, 22))
+    draw = ImageDraw.Draw(image)
+    head = ingame.HEAD_TILE
+    draw.rectangle((int(head[0] * width), int(head[1] * height),
+                    int(head[2] * width), int(head[3] * height)), fill=(225, 225, 228))
+    physique = ingame.PHYSIQUE_TILE
+    draw.rectangle((int(physique[0] * width), int(physique[1] * height),
+                    int(physique[2] * width), int(physique[3] * height)), fill=(36, 36, 40))
+    tab = ingame.APPEARANCE_TAB
+    draw.rectangle((int(tab[0] * width), int(tab[1] * height),
+                    int(tab[2] * width), int(tab[3] * height)), fill=(230, 230, 232))
+    draw.rectangle((int(box[0] * width), int(box[1] * height),
+                    int(box[2] * width), int(box[3] * height)), fill=rgb)
+    path = tmp_path / name
+    image.save(path)
+    return path
+
+
+def test_a_head_that_carries_its_neck_is_still_a_head(tmp_path):
+    """The neck can put a real head blob a little past the torso line, and that is not a torso.
+
+    PC-1's first live `APPEARANCE -> HEAD` frame (2026-11-28) had a head-plus-neck blob whose
+    bottom was two pixels past `BLOB_BOTTOM_MAX_SHARE`; it was refused while every torso region
+    was far below. The allowance needs the blob's top in the upper part of the frame and a
+    head-scale height, which a torso cannot have.
+    """
+    frame = _page_with_block(tmp_path, "head_with_neck.png", (0.44, 0.25, 0.56, 0.65))
+    crop = ingame.head_crop(frame)
+
+    assert crop.ok, crop.reason
+    bx, by, bw, bh = crop.blob
+    assert by + bh > ingame.BLOB_BOTTOM_MAX_SHARE * crop.frame_size[1], "the blob crosses the line"
+    assert crop.box[3] > crop.box[1], "the box is the head, not a collapsed strip"
+
+
+def test_a_torso_that_crosses_the_line_is_still_refused(tmp_path):
+    """A bright block whose top is at the shoulders is a torso, however head-wide it is."""
+    frame = _page_with_block(tmp_path, "torso.png", (0.44, 0.50, 0.56, 0.95))
+    crop = ingame.head_crop(frame)
+
+    assert not crop.ok and crop.box is None
+    assert "no lit head in the render panel" in crop.reason

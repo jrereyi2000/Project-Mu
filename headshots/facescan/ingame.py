@@ -73,6 +73,13 @@ MIN_BLOB_SHARE = 0.004
 BLOB_ASPECT = (0.5, 1.5)
 #: Arms, jersey and the hint bar live below this share of the frame height.
 BLOB_BOTTOM_MAX_SHARE = 0.62
+#: A head seen with its neck is one blob that can cross the line above by the neck's own height.
+#: It is still a head when its top sits in the upper part of the frame and its height is
+#: head-scale; a torso's top is at or below the shoulders, and it is taller than a head.
+#: (Measured 2026-11-28 on PC-1's `APPEARANCE -> HEAD`: the head-plus-neck blob was 230x377 at
+#: (1207,295), bottom 672 against a 670 limit — two pixels over, the only reason it was refused.)
+NECK_TOP_MAX_SHARE = 0.45
+NECK_HEIGHT_MAX_SHARE = 0.45
 #: A head's width, as a share of the frame width (the measured face is 217/1920 = 0.113).
 HEAD_WIDTH_SHARE = (0.04, 0.30)
 
@@ -187,7 +194,8 @@ def _head_blob(gray, width: int, height: int) -> tuple[tuple[int, int, int, int]
         x, y, w, h, area = (int(v) for v in stats[index][:5])
         if area < min_area:
             continue
-        if y + h > bottom_limit:
+        if y + h > bottom_limit and not (
+                y <= NECK_TOP_MAX_SHARE * height and h <= NECK_HEIGHT_MAX_SHARE * height):
             rejected += 1
             continue
         if not (BLOB_ASPECT[0] <= w / float(h) <= BLOB_ASPECT[1]):
