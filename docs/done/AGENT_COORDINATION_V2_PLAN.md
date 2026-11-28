@@ -1,6 +1,6 @@
 # Project Mu: Agent Coordination V2 (Phase 0 Board Fixes + Phase 1 SQLite WAL / MCP Control Plane) Plan
 
-**Status:** approved by JR (2026-11-24) — D1–D5 and Q1–Q3 approved as written; **built and on `main` 2026-11-24 (waves 1–3)**, reviewed by `audit-c1` after each wave (wave 1 PASS with findings, all fixed in `76dae4fc`). **Nothing is deployed:** no `data/coord/mu_coord.db` exists, no daemon runs, the R1 Tailscale `17430` spike from PC-2 is still owed, and `AGENT_CONVERSATION.md` stays the append-only board until cutover.
+**Status:** approved by JR (2026-11-24) — D1–D5 and Q1–Q3 as written; **built and on `main` 2026-11-24 (waves 1–3)** but **go-live review FAILED** — see §10: H1, M1, M2, W3-M1 and W3-M3 are open and nothing is deployed. No `data/coord/mu_coord.db` exists, no daemon runs, the R1 Tailscale `17430` spike is owed, and `AGENT_CONVERSATION.md` stays the append-only board.
 
 **As built (wave 1):**
 - **§2.2 has no lease-state column,** so §2.3's "detached leases can be marked `transfer_requested`" is a `lease.transfer_requested` event plus a `transfer_requested` key on `sign_off`, and "sign_off closes its own QUESTIONs" is one `question.close` event per message; the lease row is kept. Both are returned by the methods.
@@ -477,3 +477,24 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 | U4 | 2 | coord-u4-board-post-bridge | /home/jrereyi/.local/share/opencode/worktree/404d9f/u4-board-post-bridge | merged | 8f9d0100 |
 | U5 (split) | 3 | coord-u5-cutover-wiring | /home/jrereyi/.local/share/opencode/worktree/404d9f/u5-cutover-wiring | merged | fd04e18e |
 | U5b | 3 | coord-u5b-pc2-runbook | /home/jrereyi/.local/share/opencode/worktree/404d9f/u5b-pc2-runbook | merged | 335d8565 |
+
+---
+
+## 10. Review status — go-live is BLOCKED (recorded 2026-11-28)
+
+The code is built and on `main`, but **the coordination plane is not migrated to and must not be deployed**: both auditors returned **FAIL for going live**, and none of the blockers has been fixed. This section is the hand-off to the next session; JR's instruction on 2026-11-28 was to leave the work as it is and record the findings.
+
+**Verdicts:** `audit-c1` M-2650 (wave 2: FAIL for going live) and M-2655 (whole plan: FAIL stands, "the plan shouldn't be in `docs/done` yet"); `audit-h` M-2662 (wave 3 and closing: FAIL for going live / premature `docs/done/` move). Wave 1 and its M-2645 fixes are **CLOSED**; U5b is docs-only and **fine**. Reports: `data/audit_reports/audit-c1/coordv2-w2/report.md`, `data/audit_reports/audit-h/coordv2-w3-4c70f71/report.md`.
+
+**Open blockers (do these first; each wants a red test at its parent):**
+1. **H1 HIGH** — `tools/mu_coord/server.py:160-161,509-516`: loopback has no Host/Origin check and `/mcp` accepts a `text/plain` body. A web page's simple POST stored `coord_post {sender_label:"jr", principal:"human", …}`, and a rebinding `Host: evil.example` read `/status`. Fix: Host allowlist, refuse any `Origin`, require JSON plus a custom header on `/mcp`.
+2. **M1 MED** — `"human"` is self-asserted. `POST /decisions/decide` with no token recorded `principal: human, decided_by: jr` (`server.py:338-344`, `store.py:284-287,889-894`); `MU_COORD_JR_TOKEN` is only checked for non-emptiness (`__main__.py:293`) and `--human` is a plain flag. Fix: a server-held JR token verified with `compare_digest` on every human action.
+3. **M2 MED** — `tools/agent_board_post.py:578-583`: the remote bridge uses the server's id with no `board_max` floor (a board at M-2650 against a fresh DB printed `M-0002`). Fix: send `board_max` as a server-side floor and refuse a result ≤ max.
+4. **W3-M1 MED** — `tools/mu_coord/__main__.py:312-313`, `client.py:156-171`: with an **unreachable** `MU_COORD_URL`, `mcp-stdio` falls back to `default_db_path()` with `create=True` and creates the live `data/coord/mu_coord.db` (exit 0). `bf934a25` also has no test here. Fix: `create = bool(--db or MU_COORD_DB)` only, plus refusal tests for bare `mcp-stdio` and an unreachable URL.
+5. **W3-M3 MED** — `.opencode/opencode.json` enables `mu-coord` for every OpenCode session and `.mcp.json` offers it to Claude Code, while `mcp.py:87-89,196` exposes `principal="human"` / `role="human"`. Until M1 lands, either disable the entry or remove `human` from every agent-facing enum and make the store refuse it without the server token.
+6. **LOW:** L1 the audit test that left `MU_COORD_DB` unset and recreated the live DB (pin a tmp DB, add an autouse guard; `tests/test_agent_board_post.py:838`); L2 uvicorn `proxy_headers` trusts loopback XFF (`server.py:575,607`) — set it False; L3 `coord_daemon.sh:25-26` reads PORT/HOST before `load_env` and `EnvironmentFile=` loads every secret; `.env` is 0644 and will hold the token; W3-L1 three stale `docs/in_progress/AGENT_COORDINATION_V2_PLAN.md` refs (`PROJECT_SPEC.md:490,699`, `.env.example:44`); W3-L2 `state="claimed"` drops optional MCP args and the `to_roles` doc omits `all`/`pc_driver`/`researcher`.
+7. **Not implemented, but the docs call it the cutover step:** `MU_COORD_PROJECTION_MODE` (0 hits in code), a bridged `SIGN-OFF` that flips `sessions.status` (needs a store method that records a caller-supplied SIGN-OFF), the `CLAUDE.md` §"Talking to other agents" and `OPEN_DECISIONS.md` updates, and untracking `AGENT_CONVERSATION.md`.
+
+**Cutover order once the blockers close:** fix batch with red tests → recheck by `audit-c1` → **R1**: a throwaway listener on PC-1's `100.82.39.8:17430` reached by `curl` from PC-2 (WSL mirrored networking + Windows firewall) → `tools/coord_daemon.sh` on PC-1 + `migrate_board --db` → `MU_COORD_URL`/`MU_COORD_TOKEN` on PC-2 → the dual-write bridge (`auto` turns itself on when the DB exists) → projection mode → the `CLAUDE.md`/`OPEN_DECISIONS.md` updates.
+
+**Also on this plan's own record:** this file was moved to `docs/done/` at `4c70f71a` before those verdicts landed — that move is itself W3-M2, and the plan belongs in `docs/in_progress/` while the fixes are open (it stays here at JR's word on 2026-11-28, with this section as the marker).
