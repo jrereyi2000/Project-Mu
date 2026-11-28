@@ -158,9 +158,7 @@ python3 -m tools.mod_builder install franchise_supersim_b3487916 --pack "Mu Benc
 - **What it replaces:** the **157** `supersim*` EBX assets that have field diffs from vanilla (`2,184` `ebx-set` ops,
   `Name` excluded, `128,388` decoded EBX bytes). The **2** zero-diff `supersim*` EBX assets (`supersim_kickoff_maxinitialreturn_yardage`,
   `supersim_punt_goodpunt_chance`) carry zero field differences from vanilla and are left at vanilla.
-- **What it does NOT replace:** `FranchiseMod2.2.fbmod`'s **278** non-supersim legacy chunks (**264** offensive playbook
-  XMLs, **7** AI Lua scripts, **4** `.ftc` binaries, **3** merged collectors), which are outside `sb22_supersim_read.json`
-  and not writable by `ebx-set`.
+- **What it does NOT replace:** `FranchiseMod2.2.fbmod`'s **278** non-supersim legacy chunks (**264** playbook XMLs: 156 offensive + 108 defensive, **7** AI Lua scripts, **4** `.ftc` binaries, **3** merged collectors; full inventory and plaintext blocker in [`FRANCHISE_MOD_2_2_INVENTORY.md`](FRANCHISE_MOD_2_2_INVENTORY.md)), which are outside `sb22_supersim_read.json` and not written by `ebx-set`.
 - **Build & check:** **69 s** total on build `3487916` (`info` 23 s, `ebx-set-batch` 23 s for all 2,184 ops in one boot+save,
   `export-mod` 23 s); `franchise_supersim_b3487916.fbmod` **82,025 B**, sha256
   `c64983d64fef223fbdbd3d0f699101a87e6cdbeba6b6356eb76e9b2b2ff051d2`, **162** resources (`5` embedded + `157`
