@@ -1019,7 +1019,15 @@ so the first league run after the port is a **measurement**, not a tuning pass.
 
 ---
 
-**Status of the forty-nine: all decided (D1–D47 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
+### D48 · Franchise Mod — unblock league runs on our supersim-only repack while waiting on a public 3487916+ release?
+**DECIDED 2026-11-28 (JR: "For one I don't have contact with any mod creators so asking them for a release or a playtest export is not feasible. ... Lets go C.").** **Supersedes D47's pause:** P4/P5 league runs are **unblocked on our audited supersim-only repack `franchise_supersim_b3487916`** (`78b45942`, PASSed by `audit-h2` M-2734 — all 157 field-diff `supersim*` EBX / 2,184 ops) while we wait passively for a public `3487916+` Sabos release.
+**Why D47 was revised.** The full inventory (`f0a3b41e`, refined in `fe859485` per `audit-c1` M-2729) proved the remaining 275 legacy payloads (264 playbook XMLs — 156 off + 108 def — 4 `.ftc` binaries, 7 AI `.lua` scripts) are all `FMENC001`-encrypted with no plaintext on disk, no surviving `3487906` `ModData`, and no author contact to request a `3487916` build or plaintext export; project rules forbid decrypting another author's `.fbmod`. Supersim EBX governs simmed-week stats (what P4/P5 measure), whereas playbooks/Lua primarily govern live playcalling/AI and Mu's V2 engines already own progression, contracts, depth charts, and transactions.
+**Standing rules for the resumed runs.** (1) The **first league run on `Mu_FranchiseSupersimB3487916.fbmod` is a baseline measurement** against the `0.210` gate, not a tuning pass (the `0.205` reference belonged to full Sabos 2.2 on build `3487906`). (2) `Mu Base` stays untouched until JR accepts the measurement (D16); run in `Mu Bench` (already proven `18/18` on PC-1 with `2,184/2,184` CAS read-back) or `Mu Tune`. (3) If a public `3487916+` Sabos release drops later, capture its applied legacy payloads out of `ModData` before the next Madden patch, and run the one-file `import-legacy` probe per kind (`audit-c1` M-2729/M-2740) as the first gate.
+**Evidence.** D47 (`831028b1`), `78b45942` + `audit-h2` M-2734 PASS, `f0a3b41e` + `fe859485` (`docs/reference/FRANCHISE_MOD_2_2_INVENTORY.md`), `audit-c1` M-2729/M-2740.
+
+---
+
+**Status of the fifty-one: all decided (D1–D48 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
 for orchestrator-3 to spawn up to Hydrogen `/propose` sessions.
