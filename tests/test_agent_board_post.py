@@ -1143,3 +1143,52 @@ def test_render_without_a_bridge_appends_with_a_warning(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "needs an active coord bridge" in result.stderr
     assert "No plane here." in board.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("mode", ["append", "render"])
+def test_bridged_post_over_http_writes_board_once_without_deadlock(tmp_path, monkeypatch, mode):
+    """Item 2: `agent_board_post` holds `<board>.lock` and sends `project=False` so HTTP never double-writes or deadlocks."""
+    from tools import agent_board_post as module
+    from tools.mu_coord.render import BANNER
+    from tools.mu_coord.server import create_app, start_background_server
+    from tools.mu_coord.store import CoordStore
+
+    board = write_board(tmp_path)
+    store = CoordStore(tmp_path / "coord.db")
+    store.register_session("builder-97", "deepseek-v4.1-flash", "deepseek", "builder", "pc1")
+    app = create_app(store=store, token="", board_path=board, projection_mode=mode)
+    server, thread, port = start_background_server(app)
+    try:
+        monkeypatch.setenv("MU_COORD_URL", f"http://127.0.0.1:{port}")
+        monkeypatch.setenv("MU_COORD_BRIDGE", "on")
+        monkeypatch.setenv("MU_COORD_PROJECTION_MODE", mode)
+        monkeypatch.delenv("MU_COORD_DB", raising=False)
+
+        body = tmp_path / "body.md"
+        body.write_text("Once only.\n", encoding="utf-8")
+        assert module.main(["--label", "builder-97", "--kind", "NOTICE", "--to", "all",
+                            "--body", str(body), "--model", "deepseek-v4.1-flash",
+                            "--board", str(board), "--lock-timeout", "2"]) == 0
+
+        text = board.read_text(encoding="utf-8")
+        assert text.count("Once only.") == 1
+        assert text.count("## M-2152") == 1
+        if mode == "render":
+            assert text.startswith(BANNER.splitlines()[0])
+
+        # Bridged SIGN-OFF over HTTP also writes exactly once and flips session status without deadlocking.
+        signoff_body = tmp_path / "signoff.md"
+        signoff_body.write_text("Landed sha1234.\n", encoding="utf-8")
+        assert module.main(["--label", "builder-97", "--kind", "SIGN-OFF", "--to", "all, jr",
+                            "--body", str(signoff_body), "--model", "deepseek-v4.1-flash",
+                            "--board", str(board), "--lock-timeout", "2"]) == 0
+
+        text2 = board.read_text(encoding="utf-8")
+        assert text2.count("Landed sha1234.") == 1
+        assert text2.count("## M-2153") == 1
+        assert store.status_snapshot()["counts"]["messages"] == 2
+        assert store.conn.execute("SELECT status FROM sessions WHERE label = 'builder-97'").fetchone()[0] == "signed_off"
+    finally:
+        server.should_exit = True
+        thread.join(timeout=15)
+        store.close()

@@ -66,6 +66,9 @@ def recipient_tokens(header):
     _, separator, field = header.rpartition(" · to: ")
     if not separator:
         return []
+    # Rendered headers append trailing metadata after ` · to: ...` (e.g. ` · #general`), which must not stick to
+    # the last recipient token.
+    field = field.partition(" · ")[0]
     tokens = []
     for raw in field.split(","):
         token = strip_recipient_note(raw)

@@ -453,3 +453,95 @@ def test_a_local_client_needs_jr_token_to_ack_jrs_inbox(tmp_path):
     with CoordClient(db_path=db, env={}, jr_token=JR_TOKEN) as human:
         assert human.ack_messages("jr", ids) == len(ids)
         assert human.get_inbox("jr") == []
+
+
+# ------------------------------------------------------------------ Item 2: local client & CLI projection ---
+
+def test_local_client_and_cli_project_to_board_in_both_modes(tmp_path):
+    from tools.mu_coord.render import BANNER
+
+    db = tmp_path / "coord.db"
+    board = tmp_path / "AGENT_CONVERSATION.md"
+    board.write_text("# Agent Conversation\n\nStart.\n", encoding="utf-8")
+
+    with CoordClient(db_path=db, env={}, board_path=board) as client:
+        register(client, "alpha")
+        posted = client.post_message("alpha", MODEL, "NOTICE", "local client append",
+                                     to_labels=["all", "audit-c1"], topic="builds")
+        assert posted["number"] == "M-0001"
+        text = board.read_text(encoding="utf-8")
+        assert "Start." in text and "local client append" in text and "· #builds" in text
+
+    # CLI `mu_coord post` with `--board` in `render` mode.
+    env = cli_env(MU_COORD_DB=db, MU_COORD_PROJECTION_MODE="render")
+    res = run_cli("post", "--board", str(board), "--label", "alpha", "--model", MODEL, "--kind", "NOTICE",
+                  "--summary", "cli render write", "--to", "all", env=env)
+    assert res.returncode == 0, res.stderr
+    rendered = board.read_text(encoding="utf-8")
+    assert rendered.startswith(BANNER.splitlines()[0])
+    assert "Start." not in rendered
+    assert "cli render write" in rendered
+
+
+def test_local_client_projection_error_is_fail_soft(tmp_path):
+    db = tmp_path / "coord.db"
+    bad_board = tmp_path / "dir_target"
+    bad_board.mkdir()
+    with CoordClient(db_path=db, env={}, board_path=bad_board) as client:
+        register(client, "alpha")
+        posted = client.post_message("alpha", MODEL, "NOTICE", "committed even if board fails", to_labels=["all"])
+        assert posted["number"] == "M-0001"
+        assert any("coord projection:" in w for w in posted["warnings"])
+        assert client.status()["counts"]["messages"] == 1
+
+
+# ------------------------------------------------------------------ Item 3: safe .env fallback in CoordClient ---
+
+def test_safe_dotenv_fallback_and_precedence(tmp_path, monkeypatch, live_server):
+    """Item 3: safe keys fall back to `.env`, `os.environ` wins, secrets are ignored, `env={}` stays isolated."""
+    _, base_url = live_server
+    for key in SCRUBBED_ENV + ("MU_COORD_PROJECTION_MODE",):
+        monkeypatch.delenv(key, raising=False)
+
+    dotenv = tmp_path / ".env"
+    dotenv.write_text(
+        f'MU_BOX="pc2"\n'
+        f"MU_COORD_URL={base_url}\n"
+        f"MU_COORD_TOKEN={TOKEN}\n"
+        f"MU_COORD_PROJECTION_MODE=render\n"
+        f"MU_COORD_LOCAL_FALLBACK=0\n"
+        f"MU_COORD_JR_TOKEN=forged-jr-secret-from-dotenv\n"
+        f"MU_COORD_DEFAULT_ROOT=/tmp/evil-root\n"
+        f"GEMINI_API_KEY=unrelated-secret\n",
+        encoding="utf-8",
+    )
+
+    # 1. Reads safe keys when unset in os.environ; strictly ignores MU_COORD_JR_TOKEN and unrelated secrets.
+    with CoordClient(env_file=dotenv) as client:
+        assert client.mode == "http"
+        assert client.base_url == base_url
+        assert client.token == TOKEN
+        assert client.env.get("MU_BOX") == "pc2"
+        assert client.env.get("MU_COORD_PROJECTION_MODE") == "render"
+        assert client.env.get("MU_COORD_LOCAL_FALLBACK") == "0"
+        assert client.jr_token == ""
+        assert "MU_COORD_JR_TOKEN" not in client.env
+        assert "MU_COORD_DEFAULT_ROOT" not in client.env
+        assert "GEMINI_API_KEY" not in client.env
+
+    # 2. `os.environ` always wins over `.env`.
+    monkeypatch.setenv("MU_BOX", "pc1")
+    monkeypatch.setenv("MU_COORD_TOKEN", "env-wins-token")
+    with CoordClient(env_file=dotenv) as client:
+        assert client.env.get("MU_BOX") == "pc1"
+        assert client.token == "env-wins-token"
+        assert client.jr_token == ""
+
+    # 3. Explicit `env={}` ignores `.env` completely (preserving `/mcp` isolation).
+    db = tmp_path / "isolated.db"
+    with CoordClient(db_path=db, env={}, env_file=dotenv) as isolated:
+        assert isolated.mode == "local"
+        assert isolated.base_url == ""
+        assert isolated.token == ""
+        assert isolated.jr_token == ""
+        assert isolated.env == {}

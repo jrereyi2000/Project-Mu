@@ -631,3 +631,88 @@ def test_a_lookalike_label_is_refused_over_http(client):
         assert refused.status_code == 422, (label, refused.text)
         assert refused.json()["detail"]["error"] == "ValidationError"
     assert register(client, "builder-1")["label"] == "builder-1"
+
+
+# ------------------------------------------------------------------ Item 2: board projection on HTTP writes ---
+
+def test_http_post_and_mcp_project_board_in_append_and_render_modes(tmp_path, monkeypatch):
+    """Direct `POST /messages`, `/sessions/{label}/signoff` and `/mcp` `coord_post` project onto `board_path`."""
+    from tools.agent_board_inbox import filter_headers
+    from tools.mu_coord.render import BANNER
+
+    board = tmp_path / "AGENT_CONVERSATION.md"
+    board.write_text("# Agent Conversation\n\nLegacy header.\n", encoding="utf-8")
+    store = CoordStore(tmp_path / "coord.db")
+    try:
+        app = create_app(store=store, token=TOKEN, jr_token=JR_TOKEN, board_path=board)
+        with TestClient(app, client=LOOPBACK, base_url=base_url(LOOPBACK), headers=CLIENT_HEADERS) as tc:
+            register(tc, "pc2-builder", box="pc2")
+            posted = post(tc, "pc2-builder", summary="from pc2 over HTTP", to_labels=["all", "audit-c1"],
+                          topic="pc2")
+            assert posted.status_code == 200, posted.text
+
+            text_after_append = board.read_text(encoding="utf-8")
+            assert "Legacy header." in text_after_append
+            assert "## M-0001 · " in text_after_append
+            assert "from pc2 over HTTP" in text_after_append
+            headers = [line for line in text_after_append.splitlines() if line.startswith("## M-")]
+            assert filter_headers(headers, "audit-c1", quiet=True) == 1
+
+            # MCP `coord_post` also projects in append mode.
+            mcp_res = tc.post("/mcp", json=_mcp_rpc(
+                sender_label="pc2-builder", sender_model="deepseek-v4.1-flash",
+                kind="NOTICE", summary="via http mcp", to_labels=["audit-c1"], topic="coord",
+            ))
+            assert mcp_res.status_code == 200
+            assert "via http mcp" in board.read_text(encoding="utf-8")
+
+            # `project=False` opts out cleanly (used by bridged `agent_board_post`).
+            skipped = post(tc, "pc2-builder", summary="bridge opt-out", to_labels=["all"], project=False)
+            assert skipped.status_code == 200
+            assert "bridge opt-out" not in board.read_text(encoding="utf-8")
+
+            # Switch to render mode: signoff rewrites compactly with BANNER.
+            monkeypatch.setenv("MU_COORD_PROJECTION_MODE", "render")
+            signed = tc.post("/sessions/pc2-builder/signoff", json={"landed": "sha1", "open_items": "none"})
+            assert signed.status_code == 200
+            rendered = board.read_text(encoding="utf-8")
+            assert rendered.startswith(BANNER.splitlines()[0])
+            assert "Legacy header." not in rendered
+            assert "SIGN-OFF" in rendered
+    finally:
+        store.close()
+
+
+def test_http_projection_error_is_fail_soft_and_commits_sqlite(tmp_path):
+    """A projection failure (unwritable path / directory target) never rolls back the SQLite message."""
+    bad_board = tmp_path / "is_a_dir"
+    bad_board.mkdir()
+    store = CoordStore(tmp_path / "coord.db")
+    try:
+        app = create_app(store=store, token=TOKEN, board_path=bad_board)
+        with TestClient(app, client=LOOPBACK, base_url=base_url(LOOPBACK), headers=CLIENT_HEADERS) as tc:
+            register(tc, "alpha")
+            posted = post(tc, "alpha", summary="must commit despite bad board", to_labels=["all"])
+            assert posted.status_code == 200, posted.text
+            body = posted.json()
+            assert body["number"] == "M-0001"
+            assert any("coord projection:" in w for w in body["warnings"])
+        assert store.status_snapshot()["counts"]["messages"] == 1
+    finally:
+        store.close()
+
+
+def test_pytest_isolation_disables_default_board_projection(tmp_path):
+    """Under pytest (`PYTEST_CURRENT_TEST`), default `board_path` is None so live `AGENT_CONVERSATION.md` is untouched."""
+    from tools.mu_coord.schema import resolve_board_path
+
+    assert resolve_board_path(env={}) is None
+    store = CoordStore(tmp_path / "coord.db")
+    try:
+        app = create_app(store=store, token=TOKEN)
+        assert app.state.coord_store is store
+        with TestClient(app, client=LOOPBACK, base_url=base_url(LOOPBACK), headers=CLIENT_HEADERS) as tc:
+            register(tc, "alpha")
+            assert post(tc, "alpha", summary="isolated", to_labels=["all"]).status_code == 200
+    finally:
+        store.close()

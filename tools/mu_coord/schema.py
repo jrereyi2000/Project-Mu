@@ -32,6 +32,8 @@ from pathlib import Path
 
 # The environment variable that overrides the database path (PC-2 in daemon mode, a test that wants a scratch file).
 DB_ENV_VAR = "MU_COORD_DB"
+# Optional board projection target override (used by CLI/tests; under pytest default projection is disabled).
+BOARD_ENV_VAR = "MU_COORD_BOARD"
 # Test-only override for `default_db_path` so no-target CLI/MCP tests never resolve to the real checkout (audit-c1 N3).
 DEFAULT_ROOT_ENV_VAR = "MU_COORD_DEFAULT_ROOT"
 # pytest's per-test marker: `MU_COORD_DEFAULT_ROOT` is honoured only when it is set (audit-c1 INFO-1/M-2711), so a
@@ -39,6 +41,7 @@ DEFAULT_ROOT_ENV_VAR = "MU_COORD_DEFAULT_ROOT"
 TEST_RUN_ENV_VAR = "PYTEST_CURRENT_TEST"
 # Where the database sits relative to the main checkout; `data/*` is already git-ignored (.gitignore:13).
 DB_RELATIVE_PATH = Path("data") / "coord" / "mu_coord.db"
+BOARD_RELATIVE_PATH = Path("AGENT_CONVERSATION.md")
 # How long SQLite retries a locked write before it reports SQLITE_BUSY. WAL has one writer at a time; the queue is
 # what lets sixteen concurrent posters take turns instead of failing.
 BUSY_TIMEOUT_MS = 10_000
@@ -146,6 +149,33 @@ def resolve_db_path(db_path: Path | str | None = None, *, env: dict | None = Non
     if stated:
         return Path(stated)
     return default_db_path(env=env)
+
+
+def default_board_path(start: Path | str | None = None, *, env: dict | None = None) -> Path | None:
+    """`<main checkout>/AGENT_CONVERSATION.md` outside pytest; None under pytest for strict test isolation.
+
+    Under pytest (`PYTEST_CURRENT_TEST` in `os.environ` or `env`), returning None ensures no test can accidentally
+    write to the live `AGENT_CONVERSATION.md` unless it explicitly passes `board_path=...` or `MU_COORD_BOARD`.
+    """
+    env_map = os.environ if env is None else env
+    if env_map.get(TEST_RUN_ENV_VAR) or os.environ.get(TEST_RUN_ENV_VAR):
+        return None
+    root = main_checkout(start) or Path(__file__).resolve().parents[2]
+    return root / BOARD_RELATIVE_PATH
+
+
+def resolve_board_path(board_path: Path | str | bool | None = None, *, env: dict | None = None) -> Path | None:
+    """The board file to project into, or None when projection is disabled (e.g. under pytest or `board_path=False`)."""
+    if board_path is False:
+        return None
+    if board_path is not None:
+        text = str(board_path).strip()
+        return Path(text) if text else None
+    env_map = os.environ if env is None else env
+    stated = (env_map.get(BOARD_ENV_VAR) or "").strip()
+    if stated:
+        return Path(stated)
+    return default_board_path(env=env_map)
 
 
 # ------------------------------------------------------------------------------------------- connection ---

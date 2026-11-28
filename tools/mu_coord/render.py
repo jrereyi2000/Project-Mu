@@ -16,9 +16,12 @@ file's canonical sections; neither touches the disk unless the caller asks `writ
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 
 from tools.mu_coord.schema import iso_age_seconds, utc_now
@@ -33,6 +36,10 @@ MAX_TASKS = 40
 MAX_DECISIONS = 40
 # One message block is at most this many characters of summary: the full text lives in the store and the artifact.
 SUMMARY_DISPLAY_CHARS = 280
+PROJECTION_ENV = "MU_COORD_PROJECTION_MODE"
+PROJECTION_MODES = ("append", "render")
+BOARD_LOCK_POLL_SECONDS = 0.05
+DEFAULT_BOARD_LOCK_TIMEOUT = 10.0
 
 BANNER = (
     "<!-- Auto-rendered from mu_coord: do not hand-edit. This file is a read-only projection. -->\n"
@@ -210,8 +217,8 @@ def render_board(store: CoordStore, *, recent_messages=25) -> str:
     return _cap_lines(text, MAX_RENDERED_LINES)
 
 
-def _message_block(message):
-    """One message as §2.4's compact block: header line, Kind line, summary and artifact."""
+def _format_message_lines(message, *, max_body_chars=SUMMARY_DISPLAY_CHARS):
+    """One message formatted as header line, Kind line, sanitised body and optional artifact."""
     recipient_bits = []
     to_labels = message.get("to_labels") or []
     to_roles = message.get("to_roles") or []
@@ -223,7 +230,8 @@ def _message_block(message):
             recipient_bits.append(token)
     to_text = ", ".join(recipient_bits) or "—"
     topic = message.get("topic") or "general"
-    number = f"M-{int(message['id']):04d}"
+    raw_id = message.get("id") if message.get("id") is not None else message.get("message_id")
+    number = message.get("number") or f"M-{int(raw_id):04d}"
     lines = [f"## {number} · {message.get('created_at') or '?'} · from: {message.get('sender_model') or 'unknown'} "
              f"({message.get('sender_label') or '?'}) · to: {to_text} · #{topic}"]
     kind_line = f"**Kind:** {message.get('kind') or 'NOTICE'}"
@@ -235,13 +243,23 @@ def _message_block(message):
         kind_line += f" · trace: {message['trace_id']}"
     lines.append(kind_line)
     body = message.get("summary") or ""
-    if len(body) > SUMMARY_DISPLAY_CHARS:
-        body = body[: SUMMARY_DISPLAY_CHARS - 1].rstrip() + "…"
+    if max_body_chars is not None and len(body) > max_body_chars:
+        body = body[: max_body_chars - 1].rstrip() + "…"
     lines.extend(_sanitised_lines(body))
     if message.get("artifact_path"):
         lines.append(f"`Artifact:` {message['artifact_path']}")
     lines.append("")
     return lines
+
+
+def _message_block(message):
+    """One message as §2.4's compact block: header line, Kind line, summary and artifact."""
+    return _format_message_lines(message, max_body_chars=SUMMARY_DISPLAY_CHARS)
+
+
+def format_appended_message(message):
+    """Format one store message dict as a canonical Markdown block for `append` mode."""
+    return "\n".join(_format_message_lines(message, max_body_chars=None))
 
 
 def _cap_lines(text, limit):
@@ -344,3 +362,92 @@ def write_atomic(path, text):
             pass
         raise
     return target
+
+
+def projection_mode(*, explicit=None, env=None, warnings=None):
+    """`MU_COORD_PROJECTION_MODE`: `append` (default) or `render`; an unknown value falls back to `append`."""
+    if explicit is not None and str(explicit).strip():
+        mode = str(explicit).strip().casefold()
+    else:
+        env_map = os.environ if env is None else env
+        mode = (env_map.get(PROJECTION_ENV) or "").strip().casefold() or "append"
+    if mode not in PROJECTION_MODES:
+        if warnings is not None:
+            warnings.append(f"{PROJECTION_ENV}={mode!r} is not append or render; using append")
+        return "append"
+    return mode
+
+
+@contextlib.contextmanager
+def board_lock(board_path, timeout=DEFAULT_BOARD_LOCK_TIMEOUT):
+    """Acquire an exclusive `fcntl.flock` on `<board_path>.lock` (the lock `agent_board_post` uses)."""
+    lock_path = Path(str(board_path) + ".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(lock_path, "a+", encoding="utf-8")
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    try:
+        while True:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"cannot take the lock {lock_path} within {timeout:g}s")
+                time.sleep(BOARD_LOCK_POLL_SECONDS)
+        yield handle
+    finally:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            handle.close()
+
+
+def append_board_message(path, message):
+    """Append one formatted `mu_coord` message to `path`; caller must hold `board_lock(path)`."""
+    target = Path(path)
+    if target.exists():
+        if not target.is_file():
+            raise OSError(f"{target} is not a file")
+        existing = target.read_text(encoding="utf-8")
+    else:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        existing = ""
+    if not existing or existing.endswith(("\n\n", "\n\r\n")):
+        separator = ""
+    elif existing.endswith("\n"):
+        separator = "\n"
+    else:
+        separator = "\n\n"
+    block = format_appended_message(message)
+    with open(target, "a", encoding="utf-8") as handle:
+        handle.write(separator + block)
+
+
+def project_board(board_path, *, store=None, lock=None, message=None, mode=None, env=None,
+                  timeout=DEFAULT_BOARD_LOCK_TIMEOUT):
+    """Project `mu_coord` state or a new message onto `board_path` under `<board_path>.lock`."""
+    warnings = []
+    resolved_mode = projection_mode(explicit=mode, env=env, warnings=warnings)
+    target = Path(board_path)
+    with board_lock(target, timeout=timeout):
+        if resolved_mode == "render":
+            if store is None:
+                raise ValueError("render projection requires a CoordStore")
+            if lock is not None:
+                with lock:
+                    rendered = render_board(store)
+            else:
+                rendered = render_board(store)
+            write_atomic(target, rendered)
+        elif message is not None:
+            append_board_message(target, message)
+    return warnings
+
+
+def try_project_board(board_path, *, store=None, lock=None, message=None, mode=None, env=None,
+                      timeout=DEFAULT_BOARD_LOCK_TIMEOUT):
+    """Fail-soft wrapper around `project_board`: never raises, returns warnings instead."""
+    try:
+        return project_board(board_path, store=store, lock=lock, message=message, mode=mode, env=env, timeout=timeout)
+    except Exception as exc:
+        return [f"coord projection: {type(exc).__name__}: {exc}; message committed to mu_coord only"]

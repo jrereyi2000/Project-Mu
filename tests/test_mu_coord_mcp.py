@@ -516,3 +516,76 @@ def test_mcp_cannot_ack_jrs_inbox(tmp_path):
         assert check.get_inbox("jr"), "coord_ack emptied jr's inbox from the MCP surface"
     finally:
         check.close()
+
+
+def test_stdio_mcp_coord_post_projects_to_board_in_append_and_render_modes(tmp_path):
+    """Item 2: `mcp-stdio` `coord_post` projects directly to `MU_COORD_BOARD` in both modes."""
+    from tools.mu_coord.render import BANNER
+
+    db_path = tmp_path / "coord.db"
+    board = tmp_path / "AGENT_CONVERSATION.md"
+    board.write_text("# Agent Conversation\n\nInitial.\n", encoding="utf-8")
+
+    # Append mode
+    env_append = {key: value for key, value in os.environ.items() if key not in SCRUBBED_ENV}
+    env_append["MU_COORD_DB"] = str(db_path)
+    env_append["MU_COORD_BOARD"] = str(board)
+    env_append["MU_COORD_PROJECTION_MODE"] = "append"
+
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "tools.mu_coord", "mcp-stdio"],
+        cwd=str(REPO_ROOT), env=env_append, text=True, bufsize=1,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    try:
+        for idx, msg in enumerate((
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+                "name": "coord_register",
+                "arguments": {"label": "alpha", "model": "deepseek-v4.1-flash",
+                              "agent_class": "deepseek", "role": "builder", "box": "pc1"},
+            }},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
+                "name": "coord_post",
+                "arguments": {"sender_label": "alpha", "sender_model": "deepseek-v4.1-flash",
+                              "kind": "NOTICE", "summary": "stdio mcp append", "to_labels": ["all"]},
+            }},
+        ), start=1):
+            proc.stdin.write(json.dumps(msg) + "\n")
+            proc.stdin.flush()
+            resp = json.loads(proc.stdout.readline())
+            assert "error" not in resp, resp
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=10)
+
+    text = board.read_text(encoding="utf-8")
+    assert "Initial." in text and "stdio mcp append" in text
+
+    # Render mode
+    env_render = {**env_append, "MU_COORD_PROJECTION_MODE": "render"}
+    proc2 = subprocess.Popen(
+        [sys.executable, "-m", "tools.mu_coord", "mcp-stdio"],
+        cwd=str(REPO_ROOT), env=env_render, text=True, bufsize=1,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    try:
+        for msg in (
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+                "name": "coord_post",
+                "arguments": {"sender_label": "alpha", "sender_model": "deepseek-v4.1-flash",
+                              "kind": "NOTICE", "summary": "stdio mcp render", "to_labels": ["all"]},
+            }},
+        ):
+            proc2.stdin.write(json.dumps(msg) + "\n")
+            proc2.stdin.flush()
+            resp = json.loads(proc2.stdout.readline())
+            assert "error" not in resp, resp
+    finally:
+        proc2.stdin.close()
+        proc2.wait(timeout=10)
+
+    rendered = board.read_text(encoding="utf-8")
+    assert rendered.startswith(BANNER.splitlines()[0])
+    assert "Initial." not in rendered and "stdio mcp render" in rendered

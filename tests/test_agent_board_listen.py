@@ -136,3 +136,22 @@ def test_five_digit_headers_are_delivered(tmp_path):
 
     headers, errors = run_listener(board, "builder", post, 1)
     assert numbers(headers) == ["M-10000"], errors
+
+
+def test_rendered_topic_headers_are_delivered_by_listener(tmp_path):
+    """Item 1: `agent_board_listen.sh` matches last/sole/qualified recipients on ` · #<topic>` headers."""
+    board = tmp_path / "board.md"
+    board.write_text(HEADER, encoding="utf-8")
+
+    def post(_board):
+        _board.write_text(HEADER + "".join([
+            msg(2763, "all, audit-c1 · #general", sender="gemini-4-neon-xhigh (orchestrator-5)"),
+            msg(2764, "audit-c1 · #builds", sender="gemini-4-neon-xhigh (orchestrator-5)"),
+            msg(2765, "all · #general", sender="gemini-4-neon-xhigh (orchestrator-5)"),
+            msg(2766, "audit-c1 (review) · #coord", sender="gemini-4-neon-xhigh (orchestrator-5)"),
+            msg(2767, "audit-c10 · #coord", sender="gemini-4-neon-xhigh (orchestrator-5)"),
+            msg(2768, "all · #general", sender="claude-opus-5-5 (audit-c1)"),
+        ]), encoding="utf-8")
+
+    headers, errors = run_listener(board, "audit-c1", post, 4)
+    assert numbers(headers) == ["M-2763", "M-2764", "M-2765", "M-2766"], errors

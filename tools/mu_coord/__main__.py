@@ -97,7 +97,9 @@ def _client(args):
     """The client for this command; its transport is decided here, so a refusal happens before any work."""
     create = _create_allowed(args) and getattr(args, "create", True) is not False
     jr_token = getattr(args, "jr_token", None)
-    client = CoordClient(url=args.url, token=args.token, db_path=args.db, create=create, jr_token=jr_token)
+    board_path = getattr(args, "board", None)
+    client = CoordClient(url=args.url, token=args.token, db_path=args.db, create=create, jr_token=jr_token,
+                         board_path=board_path)
     if client.warning:
         print(f"warning: {client.warning}", file=sys.stderr)
     return client
@@ -361,6 +363,8 @@ def build_parser():
     common.add_argument("--db", default=None, help="database path (default $MU_COORD_DB, else the main checkout's)")
     common.add_argument("--url", default=None, help="coordination daemon base URL (default $MU_COORD_URL)")
     common.add_argument("--token", default=None, help="bearer token (default $MU_COORD_TOKEN)")
+    common.add_argument("--board", default=None,
+                        help="board file to project into (default $MU_COORD_BOARD, else AGENT_CONVERSATION.md)")
     common.add_argument("--json", action="store_true", help="print the store's own JSON instead of a summary")
 
     parser = argparse.ArgumentParser(

@@ -573,7 +573,7 @@ class CoordBridge:
         if where == "remote":
             result = handle.post_message(sender_label=label, sender_model=model, kind=kind, summary=body,
                                          topic=DEFAULT_TOPIC, to_labels=labels, reply_to=reference,
-                                         board_max=board_max)
+                                         board_max=board_max, project=False)
             warnings = result.get("warnings") if isinstance(result, dict) else None
             number = _number_from(result)
             if number <= board_max:
@@ -615,7 +615,10 @@ class CoordBridge:
         summary = " ".join(str(body or "").split())[:1500]
         try:
             if where == "remote":
-                handle.sign_off(label, summary=summary, record_message=False)
+                try:
+                    handle.sign_off(label, summary=summary, record_message=False, project=False)
+                except TypeError:
+                    handle.sign_off(label, summary=summary, record_message=False)
             else:
                 handle.sign_off(label, summary=summary, post_message=False)
         except Exception as exc:                    # a status flip must never stop the board post

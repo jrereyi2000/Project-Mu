@@ -340,3 +340,37 @@ Hello account two.
         assert "Board rules." in result.stdout
         assert ("Hello account two." in result.stdout) == (model == "hydrogen2")
 
+
+def test_rendered_topic_headers_match_recipients_and_broadcasts():
+    """Item 1: `render_board()` appends ` · #<topic>`, which must not stick to the last recipient token."""
+    from tools.agent_board_wake import addressed_headers
+
+    h_list = "## M-2763 · 2026-11-28T21:24:29Z · from: gemini-4-neon-xhigh (orchestrator-5) · to: all, audit-c1 · #general"
+    h_sole = "## M-2764 · 2026-11-28T21:25:00Z · from: gemini-4-neon-xhigh (orchestrator-5) · to: audit-c1 · #general"
+    h_all = "## M-2765 · 2026-11-28T21:26:00Z · from: gemini-4-neon-xhigh (orchestrator-5) · to: all · #general"
+    h_qual = "## M-2766 · 2026-11-28T21:27:00Z · from: gemini-4-neon-xhigh (orchestrator-5) · to: audit-c1 (review) · #coord"
+    h_other = "## M-2767 · 2026-11-28T21:28:00Z · from: gemini-4-neon-xhigh (orchestrator-5) · to: audit-c10 · #coord"
+
+    assert recipient_tokens(h_list) == ["all", "audit-c1"]
+    assert recipient_tokens(h_sole) == ["audit-c1"]
+    assert recipient_tokens(h_all) == ["all"]
+    assert recipient_tokens(h_qual) == ["audit-c1"]
+
+    for header in (h_list, h_sole, h_qual):
+        assert header_addressed(header, "audit-c1", include_all=False)
+        assert header_addressed(header, "audit-c1", include_all=True)
+    assert not header_addressed(h_all, "audit-c1", include_all=False)
+    assert header_addressed(h_all, "audit-c1", include_all=True)
+    assert not header_addressed(h_other, "audit-c1", include_all=True)
+
+    assert filter_headers([h_list, h_sole, h_all, h_qual, h_other], "audit-c1", quiet=True) == 4
+
+    board = "\n\n".join([
+        f"{h_sole}\n**Kind:** HANDOFF\nReview this.",
+        f"{h_all}\n**Kind:** NOTICE\nBroadcast.",
+        f"{h_qual}\n**Kind:** QUESTION\nQualified.",
+        f"{h_other}\n**Kind:** NOTICE\nDifferent label.",
+    ])
+    assert len(addressed_headers(board, "audit-c1", include_all=False)) == 2
+    assert len(addressed_headers(board, "audit-c1", include_all=True)) == 3
+

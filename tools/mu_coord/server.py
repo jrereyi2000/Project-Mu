@@ -42,10 +42,16 @@ from fastapi import FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 
-from tools.mu_coord.client import CoordClient
+from tools.mu_coord.client import CoordClient, read_safe_dotenv
 from tools.mu_coord.mcp import McpServer
-from tools.mu_coord.render import render_board, render_decisions_md
-from tools.mu_coord.schema import resolve_db_path
+from tools.mu_coord.render import (
+    PROJECTION_ENV,
+    projection_mode as resolve_projection_mode,
+    render_board,
+    render_decisions_md,
+    try_project_board,
+)
+from tools.mu_coord.schema import resolve_board_path, resolve_db_path
 from tools.mu_coord.store import (
     CoordError,
     CoordStore,
@@ -364,6 +370,7 @@ class SignoffBody(BaseModel):
     # The board bridge records the session's own verbatim SIGN-OFF first and then asks for the status flip alone, so
     # the plane never carries two differently-worded SIGN-OFFs for one session (audit-h W3-M2).
     record_message: bool = True
+    project: bool = True
 
 
 class ClaimLeaseBody(BaseModel):
@@ -433,6 +440,9 @@ class PostMessageBody(BaseModel):
     # The dual-write bridge's floor: the highest `M-` the Markdown board already carries (audit-c1 M2). The store
     # raises the `messages` sequence to it inside the same transaction, so a lagging database cannot reissue one.
     board_max: int | None = None
+    # Bridged `tools/agent_board_post.py` calls set `project=False` because they already hold `<board>.lock` and
+    # write `AGENT_CONVERSATION.md` themselves. Direct callers default to True.
+    project: bool = True
 
 
 class AckBody(BaseModel):
@@ -466,7 +476,8 @@ class DecideDecisionBody(BaseModel):
 
 # ---------------------------------------------------------------------------------------------------- app ---
 
-def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_token=None, bind_host=None):
+def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_token=None, bind_host=None,
+               board_path=None, projection_mode=None):
     """Build the FastAPI app over `store` (or a store on `db_path`/`MU_COORD_DB`).
 
     `token` defaults to `$MU_COORD_TOKEN` at build time, and `jr_token` to `$MU_COORD_JR_TOKEN`: JR's secret is the
@@ -474,13 +485,40 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
     human-authorised release or verdict need `X-Mu-JR-Token` matching it (audit-c1 M1). `bind_host` is the extra name a
     `Host` header may carry beside `127.0.0.1`/`localhost`. When the app opened the store it owns it; a store passed in
     belongs to the caller (a test, or an embedder) and is left open on shutdown.
+
+    `board_path` defaults to `<main checkout>/AGENT_CONVERSATION.md` outside pytest and `None` under pytest
+    (`PYTEST_CURRENT_TEST` set), so tests never touch the live board unless they pass `board_path=tmp_board`.
     """
     owns_store = store is None
     if store is None:
         store = CoordStore(resolve_db_path(db_path))
     guard = StoreGuard(store)
+    resolved_board = resolve_board_path(board_path)
+
+    def _project_env():
+        env = dict(os.environ)
+        if PROJECTION_ENV not in env:
+            dotenv_mode = read_safe_dotenv(env=env).get(PROJECTION_ENV)
+            if dotenv_mode is not None:
+                env[PROJECTION_ENV] = dotenv_mode
+        return env
+
+    def _project(*, message=None, on_render_only=False):
+        if resolved_board is None:
+            return []
+        env = _project_env()
+        if on_render_only and resolve_projection_mode(explicit=projection_mode, env=env) != "render":
+            return []
+        return try_project_board(resolved_board, store=store, lock=guard.lock, message=message,
+                                 mode=projection_mode, env=env)
+
     # `/mcp` is strictly for agents: never inherit the daemon's `os.environ` or `MU_COORD_JR_TOKEN` (audit-c1 N1).
-    mcp_server = McpServer(CoordClient(store=store, lock=guard.lock, env={}, jr_token=""))
+    mcp_server = McpServer(CoordClient(
+        store=store, lock=guard.lock, env={}, jr_token="",
+        board_path=(resolved_board if resolved_board is not None else False),
+        projection_mode=(projection_mode if projection_mode is not None
+                         else (lambda: _project_env().get(PROJECTION_ENV))),
+    ))
     started = time.time() if started_at is None else float(started_at)
     auth_token = (token if token is not None else os.environ.get(TOKEN_ENV, "")).strip()
     jr_secret = (jr_token if jr_token is not None else os.environ.get(JR_TOKEN_ENV, "")).strip()
@@ -528,37 +566,56 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
 
     @app.post("/sessions/register")
     def register_session(body: RegisterBody, request: Request):
-        return guard.run(store.register_session, body.label, body.model, body.agent_class, body.role, body.box,
-                         pid=body.pid, harness=body.harness, conversation_id=body.conversation_id,
-                         allow_reopen=body.allow_reopen, jr=jr_ok(request))
+        result = guard.run(store.register_session, body.label, body.model, body.agent_class, body.role, body.box,
+                           pid=body.pid, harness=body.harness, conversation_id=body.conversation_id,
+                           allow_reopen=body.allow_reopen, jr=jr_ok(request))
+        _project(on_render_only=True)
+        return result
 
     @app.post("/sessions/{label}/heartbeat")
     def heartbeat(label: str, request: Request, body: HeartbeatBody | None = None):
-        return guard.run(store.heartbeat, label, status=(body.status if body else None), jr=jr_ok(request))
+        result = guard.run(store.heartbeat, label, status=(body.status if body else None), jr=jr_ok(request))
+        _project(on_render_only=True)
+        return result
 
     @app.post("/sessions/{label}/signoff")
     def sign_off(label: str, request: Request, body: SignoffBody | None = None):
         body = body or SignoffBody()
-        return guard.run(store.sign_off, label, landed=body.landed, open_items=body.open_items,
-                         summary=body.summary, post_message=body.record_message, jr=jr_ok(request))
+        result = guard.run(store.sign_off, label, landed=body.landed, open_items=body.open_items,
+                           summary=body.summary, post_message=body.record_message, jr=jr_ok(request))
+        if body.project:
+            msg = result.get("message")
+            if msg is not None:
+                warnings = _project(message=msg)
+                if warnings:
+                    msg.setdefault("warnings", []).extend(warnings)
+            elif body.record_message:
+                _project(on_render_only=True)
+        return result
 
     # -- leases ---------------------------------------------------------------------------------------------
 
     @app.post("/leases/claim")
     def claim_lease(body: ClaimLeaseBody, request: Request):
-        return guard.run(store.claim_lease, body.resource_key, body.holder_label, body.box, body.purpose,
-                         ttl_seconds=body.ttl_seconds, owner_pid=body.owner_pid, lease_kind=body.lease_kind,
-                         jr=jr_ok(request))
+        result = guard.run(store.claim_lease, body.resource_key, body.holder_label, body.box, body.purpose,
+                           ttl_seconds=body.ttl_seconds, owner_pid=body.owner_pid, lease_kind=body.lease_kind,
+                           jr=jr_ok(request))
+        _project(on_render_only=True)
+        return result
 
     @app.post("/leases/renew")
     def renew_lease(body: RenewLeaseBody, request: Request):
-        return guard.run(store.renew_lease, body.resource_key, body.holder_label, body.fencing_token,
-                         ttl_seconds=body.ttl_seconds, jr=jr_ok(request))
+        result = guard.run(store.renew_lease, body.resource_key, body.holder_label, body.fencing_token,
+                           ttl_seconds=body.ttl_seconds, jr=jr_ok(request))
+        _project(on_render_only=True)
+        return result
 
     @app.post("/leases/release")
     def release_lease(body: ReleaseLeaseBody, request: Request):
-        return guard.run(store.release_lease, body.resource_key, body.actor_label, caller_box=body.caller_box,
-                         force=body.force, reason=body.reason, jr=jr_ok(request))
+        result = guard.run(store.release_lease, body.resource_key, body.actor_label, caller_box=body.caller_box,
+                           force=body.force, reason=body.reason, jr=jr_ok(request))
+        _project(on_render_only=True)
+        return result
 
     @app.get("/leases/verify")
     def verify_lease(resource_key: str, holder_label: str, fencing_token: int):
@@ -577,29 +634,40 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
 
     @app.post("/tasks")
     def create_task(body: CreateTaskBody, request: Request):
-        return guard.run(store.create_task, body.kind, body.title, body.assigned_role, body.created_by,
-                         trace_id=body.trace_id, files=body.files, branch_name=body.branch_name,
-                         report_path=body.report_path, blocked_by=body.blocked_by, summary=body.summary,
-                         state=body.state, jr=jr_ok(request))
+        result = guard.run(store.create_task, body.kind, body.title, body.assigned_role, body.created_by,
+                           trace_id=body.trace_id, files=body.files, branch_name=body.branch_name,
+                           report_path=body.report_path, blocked_by=body.blocked_by, summary=body.summary,
+                           state=body.state, jr=jr_ok(request))
+        _project(on_render_only=True)
+        return result
 
     @app.post("/tasks/{task_id}/claim")
     def claim_task(task_id: str, body: ClaimTaskBody, request: Request):
-        return guard.run(store.claim_task, task_id, body.owner_label, jr=jr_ok(request))
+        result = guard.run(store.claim_task, task_id, body.owner_label, jr=jr_ok(request))
+        _project(on_render_only=True)
+        return result
 
     @app.post("/tasks/{task_id}/transition")
     def transition_task(task_id: str, body: TransitionTaskBody, request: Request):
-        return guard.run(store.transition_task, task_id, body.actor_label, body.state,
-                         branch_name=body.branch_name, commit_sha=body.commit_sha, report_path=body.report_path,
-                         summary=body.summary, jr=jr_ok(request))
+        result = guard.run(store.transition_task, task_id, body.actor_label, body.state,
+                           branch_name=body.branch_name, commit_sha=body.commit_sha, report_path=body.report_path,
+                           summary=body.summary, jr=jr_ok(request))
+        _project(on_render_only=True)
+        return result
 
     # -- messages -------------------------------------------------------------------------------------------
 
     @app.post("/messages")
     def post_message(body: PostMessageBody, request: Request):
-        return guard.run(store.post_message, body.sender_label, body.sender_model, body.kind, body.summary,
-                         topic=body.topic, to_labels=body.to_labels, to_roles=body.to_roles,
-                         reply_to=body.reply_to, trace_id=body.trace_id, artifact_path=body.artifact_path,
-                         principal=body.principal, jr=jr_ok(request), board_max=body.board_max)
+        result = guard.run(store.post_message, body.sender_label, body.sender_model, body.kind, body.summary,
+                           topic=body.topic, to_labels=body.to_labels, to_roles=body.to_roles,
+                           reply_to=body.reply_to, trace_id=body.trace_id, artifact_path=body.artifact_path,
+                           principal=body.principal, jr=jr_ok(request), board_max=body.board_max)
+        if body.project:
+            warnings = _project(message=result)
+            if warnings:
+                result.setdefault("warnings", []).extend(warnings)
+        return result
 
     @app.get("/inbox/{label}")
     def get_inbox(label: str, include_acked: bool = False, topics: str | None = None, limit: int = 50):
@@ -630,15 +698,19 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
 
     @app.post("/decisions/propose")
     def propose_decision(body: ProposeDecisionBody, request: Request):
-        return guard.run(store.propose_decision, body.title, body.body, body.proposed_by,
-                         evidence=body.evidence, decision_id=body.decision_id, jr=jr_ok(request))
+        result = guard.run(store.propose_decision, body.title, body.body, body.proposed_by,
+                           evidence=body.evidence, decision_id=body.decision_id, jr=jr_ok(request))
+        _project(on_render_only=True)
+        return result
 
     @app.post("/decisions/decide")
     def decide_decision(body: DecideDecisionBody, request: Request):
         # A decision is JR's act: without the token the store refuses, and the answer is a 403 naming the token.
-        return guard.run(store.record_decision, body.title, body.body, decided_by=body.decided_by,
-                         principal=body.principal, decision_id=body.decision_id, evidence=body.evidence,
-                         jr=jr_ok(request))
+        result = guard.run(store.record_decision, body.title, body.body, decided_by=body.decided_by,
+                           principal=body.principal, decision_id=body.decision_id, evidence=body.evidence,
+                           jr=jr_ok(request))
+        _project(on_render_only=True)
+        return result
 
     # -- MCP ------------------------------------------------------------------------------------------------
 

@@ -33,10 +33,13 @@ from stepping on each other.
   (`100.106.153.121` → `100.82.39.8:17430`), `data/coord/mu_coord.db` is seeded, and `mu:coord` serves
   loopback + Tailscale — so the primary route is HTTP with SSH kept as fallback:
   - **Primary: HTTP to PC-1's daemon, SSH append kept as fallback.** With `MU_COORD_URL=http://100.82.39.8:17430`,
-    `MU_COORD_TOKEN` (matching PC-1's `.env`), and `MU_BOX=pc2` set on PC-2, post over HTTP —
-    `python3 -m tools.mu_coord post --label <label> --model <model id> --kind <kind> --summary <text>`,
+    `MU_COORD_TOKEN` (matching PC-1's `.env`), and `MU_BOX=pc2` set on PC-2 (either exported or in PC-2's `.env` —
+    `CoordClient` falls back to `.env` for those safe coordination keys while never reading `MU_COORD_JR_TOKEN`),
+    post over HTTP — `python3 -m tools.mu_coord post --label <label> --model <model id> --kind <kind> --summary <text>`,
     or the `mu-coord` MCP tools (`coord_post`) — then read replies with `coord_inbox` and close them with
-    `coord_ack` (`python3 -m tools.mu_coord inbox|ack`).
+    `coord_ack` (`python3 -m tools.mu_coord inbox|ack`). PC-1's daemon automatically projects direct `POST /messages`
+    and `coord_post` writes onto `AGENT_CONVERSATION.md` under `<board>.lock` (`append` or `render`), so JR and legacy
+    listeners see PC-2 posts immediately.
   - **Fallback (when PC-1's daemon is down or PC-2 env is unset): SSH to PC-1.** Prefer
     `python3 -m tools.agent_board_post` run on PC-1 to a raw `cat >>`: it takes the board lock, bridges
     into `mu_coord` when active, and allocates the `M-` number itself. Use one raw shell append only if
