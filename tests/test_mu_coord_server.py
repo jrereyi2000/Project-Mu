@@ -600,3 +600,34 @@ def test_human_labels_cannot_be_registered_or_used_over_http_without_jr_token(cl
                                     json={"actor_label": "jr", "state": "in_review"})
     assert forged_transition.status_code == 403
     assert forged_transition.json()["detail"]["error"] == "NotPermittedError"
+
+
+def test_jrs_inbox_cannot_be_acked_over_http_without_the_jr_token(client):
+    """P2 (audit-c1 M-2711): `POST /inbox/{label}/ack` is JR's act for `jr`/`human`, like every other human one."""
+    register(client, "builder-1")
+    posted = post(client, "builder-1", summary="for JR", to_labels=["jr"], principal="agent")
+    assert posted.status_code == 200, posted.text
+    inbox = client.get("/inbox/jr").json()
+    assert inbox, "the notice to jr was not delivered"
+    ids = [entry["id"] for entry in inbox]
+
+    refused = client.post("/inbox/jr/ack", json={"message_ids": ids})
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["detail"]["error"] == "NotPermittedError"
+    assert client.get("/inbox/jr").json(), "an unauthorised ack emptied jr's inbox"
+
+    allowed = client.post("/inbox/jr/ack", headers=JR, json={"message_ids": ids})
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["acked"] == len(ids)
+    assert client.get("/inbox/jr").json() == []
+
+
+def test_a_lookalike_label_is_refused_over_http(client):
+    """P3 (audit-c1 M-2711): the live registration route refuses a non-ASCII or fullwidth label."""
+    for label in ("ｊｒ", "bu\u200bilder-1", "јr", "builder_1"):
+        refused = client.post("/sessions/register", json={
+            "label": label, "model": "deepseek-v4.1-flash", "agent_class": "deepseek", "role": "builder",
+            "box": "pc1"})
+        assert refused.status_code == 422, (label, refused.text)
+        assert refused.json()["detail"]["error"] == "ValidationError"
+    assert register(client, "builder-1")["label"] == "builder-1"

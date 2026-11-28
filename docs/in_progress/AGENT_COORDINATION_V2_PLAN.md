@@ -541,3 +541,17 @@ Addresses the five items left OPEN/PARTIAL in `data/audit_reports/audit-c1/coord
 | **N5 LOW** | §10 reconciled with `c5dbe24c` and `M-2692`, and this section records `N1`–`N5`. |
 
 **Still owed before go-live:** recheck by `audit-c1` / `audit-h`, **R1** (the Tailscale `17430` spike from PC-2), `.env` `chmod 600` (JR), `coord_daemon.sh` + `migrate_board --db`, and `git rm --cached AGENT_CONVERSATION.md` at cutover.
+
+## 13. Pre-cutover batch — `audit-c1` M-2711 (`P1`–`P5` + `INFO-1`, `builder-106`)
+
+Addresses the five LOWs and one INFO from `data/audit_reports/audit-c1/coordv2-recheck-e91c73d/report.md` (the recheck
+that returned code PASS for go-live). None blocked go-live; `P2` and `P4` were owed before cutover.
+
+| Item | Fix |
+|---|---|
+| **P1 LOW** | `tools/agy_batch.sh` and `tools/agent_board_wake.py` scrub `MU_COORD_JR_TOKEN` like `spawn_agent.sh` does, so an agy child inherits no JR authority. |
+| **P2 LOW** | `store.ack_messages` refuses `jr`/`human` unless `jr=True`; `POST /inbox/{label}/ack` passes `jr_ok(request)` and the MCP surface (`jr_token=""`) passes none, so no agent can empty JR's inbox. |
+| **P3 LOW** | A live label is ASCII kebab-case (`^[a-z0-9]+(?:-[a-z0-9]+)*$`) on registration and every actor/sender/creator/ack write path; zero-width, fullwidth (`ｊｒ`), Cyrillic (`јr`), underscore and dot lookalikes are refused. `migrate_board` keeps its raw INSERTs, so a historical spelling still imports. |
+| **P4 LOW** | `tests/conftest.py` removes `-wal`/`-shm` **only** when the test created the `.db` beside them; a sidecar beside a pre-existing database is reported and never deleted, so a test run cannot drop the live WAL after go-live. |
+| **P5 LOW** | `test_db_path_resolution_hits_the_main_checkout_and_the_env_override` clears `MU_COORD_DEFAULT_ROOT`, so a caller's environment no longer decides what the test asserts. |
+| **INFO-1** | `schema.default_db_path` honours `MU_COORD_DEFAULT_ROOT` only under pytest (`PYTEST_CURRENT_TEST` set), and `coord_daemon.sh` unsets it after `load_env`, so production never redirects the default database silently. |

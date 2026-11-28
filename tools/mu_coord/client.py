@@ -449,9 +449,13 @@ class CoordClient:
         })
 
     def ack_messages(self, label, message_ids):
-        """Acknowledge pending deliveries; returns how many changed."""
+        """Acknowledge pending deliveries; returns how many changed.
+
+        Audit-c1 P2 (M-2711): the local path passes the caller's JR authority (`jr=bool(self.jr_token)`, false for the
+        MCP surface), and the HTTP path carries `X-Mu-JR-Token` when it has one so the server's `jr_ok(request)` decides.
+        """
         if self.mode == "local":
-            return int(self._local("ack_messages", label, message_ids))
+            return int(self._local("ack_messages", label, message_ids, jr=bool(self.jr_token)))
         answer = self._request("POST", f"/inbox/{urllib.parse.quote(label, safe='')}/ack",
                                body={"message_ids": list(message_ids)})
         return int((answer or {}).get("acked", 0))

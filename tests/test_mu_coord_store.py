@@ -91,6 +91,8 @@ def test_wal_mode_and_pragmas_are_on(tmp_path):
 
 def test_db_path_resolution_hits_the_main_checkout_and_the_env_override(tmp_path, monkeypatch):
     monkeypatch.delenv(schema.DB_ENV_VAR, raising=False)
+    # P5 (audit-c1 M-2711): a caller's MU_COORD_DEFAULT_ROOT must not decide what the production path resolves to.
+    monkeypatch.delenv(schema.DEFAULT_ROOT_ENV_VAR, raising=False)
     default = schema.default_db_path()
     assert default.name == "mu_coord.db"
     assert default.parent.name == "coord" and default.parent.parent.name == "data"
@@ -901,3 +903,97 @@ def test_human_labels_are_reserved_and_cannot_be_registered_or_used_without_toke
             store.claim_lease("file:x.py", "jr", "pc1", "hijack")
     finally:
         store.close()
+
+
+# ------------------------------------------------- audit-c1 P2/P3/INFO-1 (M-2711, coord v2 pre-cutover) ---
+
+def test_ack_messages_refuses_jrs_inbox_without_the_token(tmp_path):
+    """P2 (audit-c1 M-2711): any agent could empty JR's inbox with `ack_messages("jr", [id])`."""
+    store = make_store(tmp_path)
+    try:
+        register(store, "builder-1")
+        store.post_message("builder-1", "deepseek-v4.1-flash", "NOTICE", "for JR", to_labels=["jr"],
+                           principal="agent", jr=False)
+        jr_delivery = store.get_inbox("jr")
+        assert jr_delivery, "the notice to jr was not delivered"
+        ids = [entry["id"] for entry in jr_delivery]
+        with pytest.raises(NotPermittedError):
+            store.ack_messages("jr", ids)
+        assert store.get_inbox("jr"), "an unauthorised ack emptied jr's inbox"
+        # The human's own act still works when the caller carries JR's authority.
+        assert store.ack_messages("jr", ids, jr=True) == len(ids)
+        assert store.get_inbox("jr") == []
+    finally:
+        store.close()
+
+
+def test_labels_are_ascii_kebab_case_and_lookalikes_are_refused(tmp_path):
+    """P3 (audit-c1 M-2711): zero-width, fullwidth and Cyrillic labels must never sit beside a real one."""
+    store = make_store(tmp_path)
+    try:
+        lookalikes = ("bu\u200bilder-1", "ｊｒ", "јr", "builder_1", "builder.1", "Builder-1", "builder-")
+        for label in lookalikes:
+            with pytest.raises(ValidationError):
+                store.register_session(label, "deepseek-v4.1-flash", "deepseek", "builder", "pc1")
+        register(store, "builder-1")                      # the real kebab-case label still registers
+        # A registered session cannot post, claim or be acked under a lookalike either.
+        with pytest.raises(ValidationError):
+            store.post_message("bu\u200bilder-1", "deepseek-v4.1-flash", "NOTICE", "spoof", to_labels=["all"])
+        with pytest.raises(ValidationError):
+            store.claim_lease("file:x.py", "ｊｒ", "pc1", "spoof")
+        with pytest.raises(ValidationError):
+            store.ack_messages("јr", [1])
+        with pytest.raises(ValidationError):
+            store.create_task("fix", "Spoof", "builder", "сreated-by")
+        assert store.conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 1
+    finally:
+        store.close()
+
+
+def test_default_root_override_is_honoured_only_under_pytest(monkeypatch, tmp_path):
+    """INFO-1 (audit-c1 M-2711): production must never redirect the default database silently."""
+    monkeypatch.delenv(schema.DB_ENV_VAR, raising=False)
+    monkeypatch.delenv(schema.TEST_RUN_ENV_VAR, raising=False)
+    expected_live = schema.main_checkout() / schema.DB_RELATIVE_PATH
+    override = str(tmp_path)
+    assert schema.default_db_path(env={schema.DEFAULT_ROOT_ENV_VAR: override}) == expected_live
+    assert schema.default_db_path(env={schema.DEFAULT_ROOT_ENV_VAR: override,
+                                       schema.TEST_RUN_ENV_VAR: "tests/x.py::y (call)"}) \
+        == tmp_path / schema.DB_RELATIVE_PATH
+    # The real pytest process is a test run, so the N3 override still works there.
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", "tests/x.py::y (call)")
+    monkeypatch.setenv(schema.DEFAULT_ROOT_ENV_VAR, override)
+    assert schema.default_db_path() == tmp_path / schema.DB_RELATIVE_PATH
+
+
+def test_the_firewall_never_deletes_a_wal_beside_a_preexisting_db(tmp_path):
+    """P4 (audit-c1 M-2711): after go-live a test run must not delete the live database's own WAL."""
+    from tests.conftest import coord_artifact_cleanup
+
+    coord = tmp_path / "coord"
+    coord.mkdir()
+    live = coord / "mu_coord.db"
+    live.write_bytes(b"")
+    existing = set(coord.iterdir())                     # snapshot before the test opens the live database
+    (coord / "mu_coord.db-wal").write_bytes(b"wal")     # the live database's own write-ahead log
+    (coord / "mu_coord.db-shm").write_bytes(b"shm")
+    (coord / "scratch.db").write_bytes(b"new")          # a database this test created is still its own
+    result = coord_artifact_cleanup(live, coord, existing, dir_existed=True, db_existed=True)
+    assert [path.name for path in result["created"]] == ["scratch.db"]
+    assert sorted(path.name for path in result["stranded"]) == ["mu_coord.db-shm", "mu_coord.db-wal"]
+    assert result["dir_created"] is False
+
+    # A database the test created brings its own sidecars, and all three are cleaned and reported.
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    fresh_live = fresh / "mu_coord.db"
+    fresh_existing = set(fresh.iterdir())
+    for name in ("mu_coord.db", "mu_coord.db-wal", "mu_coord.db-shm"):
+        (fresh / name).write_bytes(b"")
+    made = coord_artifact_cleanup(fresh_live, fresh, fresh_existing, dir_existed=True, db_existed=False)
+    assert sorted(path.name for path in made["created"]) == ["mu_coord.db", "mu_coord.db-shm", "mu_coord.db-wal"]
+    assert made["stranded"] == []
+
+    # An absent directory is nothing to clean.
+    gone = coord_artifact_cleanup(live, tmp_path / "absent", set(), dir_existed=False, db_existed=False)
+    assert gone == {"created": [], "dir_created": False, "stranded": []}

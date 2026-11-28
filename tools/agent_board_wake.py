@@ -81,7 +81,7 @@ INBOX = {"codex": "codex", "agy": "hydrogen"}
 # list (the sibling): keep the two the same. The agy child re-sets its own class and model below.
 SCRUB = frozenset({
     "MU_AGENT_CLASS", "MU_AGENT_HARNESS", "MU_AGENT_MODEL", "MU_OPENCODE_MODEL",
-    "MU_OPENCODE_SESSION", "MU_ALLOW_DEEPSEEK_SPAWN",
+    "MU_OPENCODE_SESSION", "MU_ALLOW_DEEPSEEK_SPAWN", "MU_COORD_JR_TOKEN",
     "OPENCODE", "OPENCODE_SESSION_ID", "OPENCODE_TERMINAL",
 })
 

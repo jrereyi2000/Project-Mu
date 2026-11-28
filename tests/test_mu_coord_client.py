@@ -437,3 +437,19 @@ def test_a_cli_write_without_a_db_target_creates_nothing(tmp_path):
     assert run_cli("register", "--label", "alpha", "--model", MODEL, "--agent-class", "deepseek",
                    "--role", "builder", "--box", "pc1", env=allowed).returncode == 0
     assert explicit.is_file()
+
+
+def test_a_local_client_needs_jr_token_to_ack_jrs_inbox(tmp_path):
+    """P2 (audit-c1 M-2711): the local client passes its own JR authority, and a tokenless one has none."""
+    db = tmp_path / "coord.db"
+    with CoordClient(db_path=db, env={}, jr_token="") as client:
+        register(client, "alpha")
+        client.post_message("alpha", MODEL, "NOTICE", "for JR", to_labels=["jr"])
+        ids = [entry["id"] for entry in client.get_inbox("jr")]
+        assert ids
+        with pytest.raises(NotPermittedError):
+            client.ack_messages("jr", ids)
+        assert client.get_inbox("jr"), "a tokenless local client emptied jr's inbox"
+    with CoordClient(db_path=db, env={}, jr_token=JR_TOKEN) as human:
+        assert human.ack_messages("jr", ids) == len(ids)
+        assert human.get_inbox("jr") == []

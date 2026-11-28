@@ -37,6 +37,31 @@ import pytest
 LIVE_COORD_DB_MODULES = ("test_mu_coord_", "test_agent_board_post")
 
 
+def coord_artifact_cleanup(live, coord_dir, existing, *, dir_existed, db_existed):
+    """What a coord/board-post test left in the live `data/coord/`, split by whether this run may delete it.
+
+    `created` are files the test itself made (`*.db` it created, and `-wal`/`-shm` beside a `.db` it created); the
+    firewall removes them and fails the test. `stranded` are `-wal`/`-shm` files that appeared beside a `.db` that
+    already existed when the test started: they may be the **live** database's own write-ahead log, which the test
+    opened, so they are reported and never deleted (audit-c1 P4, M-2711) — deleting one after go-live would corrupt a
+    live database. `migrate_board`'s historical import is unaffected; this is the test firewall's own policy.
+    """
+    if not coord_dir.exists():
+        return {"created": [], "dir_created": False, "stranded": []}
+    created, stranded = [], []
+    for path in coord_dir.iterdir():
+        if path in existing:
+            continue
+        sidecar = path.name.endswith((".db-wal", ".db-shm"))
+        if not sidecar and path.name.endswith(".db"):
+            created.append(path)
+        elif sidecar and not db_existed:
+            created.append(path)
+        elif sidecar:
+            stranded.append(path)
+    return {"created": created, "dir_created": not dir_existed and coord_dir.exists(), "stranded": stranded}
+
+
 @pytest.fixture(autouse=True)
 def live_coord_db_firewall(request):
     """Fail (and remove) any test in the coord/board-post modules that creates live `data/coord/` artifacts."""
@@ -49,14 +74,10 @@ def live_coord_db_firewall(request):
     coord_dir = live.parent
     dir_existed = coord_dir.exists()
     existing = set(coord_dir.iterdir()) if dir_existed else set()
+    db_existed = live.exists()
     yield
-    if not coord_dir.exists():
-        return
-    created = [
-        path for path in coord_dir.iterdir()
-        if path not in existing and (path == live or path.name.endswith((".db", ".db-wal", ".db-shm")))
-    ]
-    dir_created = not dir_existed and coord_dir.exists()
+    result = coord_artifact_cleanup(live, coord_dir, existing, dir_existed=dir_existed, db_existed=db_existed)
+    created, dir_created, stranded = result["created"], result["dir_created"], result["stranded"]
     if created or dir_created:
         for path in created:
             try:
@@ -72,6 +93,12 @@ def live_coord_db_firewall(request):
             f"{request.node.nodeid} created live coordination artifacts in {coord_dir} "
             f"({[p.name for p in created] or ['directory']}); a test must pin MU_COORD_DB "
             f"(or MU_COORD_DEFAULT_ROOT) to a tmp path, never the main checkout's"
+        )
+    if stranded:
+        pytest.fail(
+            f"{request.node.nodeid} opened the live coordination database and left "
+            f"{[p.name for p in stranded]} beside it; they were NOT deleted (audit-c1 P4), because they may be the "
+            f"live database's own WAL. A test must pin MU_COORD_DB (or MU_COORD_DEFAULT_ROOT) to a tmp path"
         )
 
 

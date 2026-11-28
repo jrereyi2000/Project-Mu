@@ -295,6 +295,7 @@ def test_agy_child_gets_its_own_route_markers(monkeypatch, tmp_path):
         "OPENCODE": "1",
         "OPENCODE_SESSION_ID": "ses_x",
         "OPENCODE_TERMINAL": "1",
+        "MU_COORD_JR_TOKEN": "jr-secret-A1",
     }.items():
         monkeypatch.setenv(name, value)
     calls = stub_run(monkeypatch)
@@ -305,7 +306,8 @@ def test_agy_child_gets_its_own_route_markers(monkeypatch, tmp_path):
     assert env["MU_AGENT_CLASS"] == "hydrogen"
     assert env["MU_AGENT_MODEL"] == DEFAULT_AGY_MODEL
     for name in ("OPENCODE", "OPENCODE_SESSION_ID", "OPENCODE_TERMINAL",
-                 "MU_OPENCODE_SESSION", "MU_AGENT_HARNESS", "MU_ALLOW_DEEPSEEK_SPAWN"):
+                 "MU_OPENCODE_SESSION", "MU_AGENT_HARNESS", "MU_ALLOW_DEEPSEEK_SPAWN",
+                 "MU_COORD_JR_TOKEN"):
         assert name not in env
 
 

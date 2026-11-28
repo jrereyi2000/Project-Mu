@@ -34,6 +34,9 @@ from pathlib import Path
 DB_ENV_VAR = "MU_COORD_DB"
 # Test-only override for `default_db_path` so no-target CLI/MCP tests never resolve to the real checkout (audit-c1 N3).
 DEFAULT_ROOT_ENV_VAR = "MU_COORD_DEFAULT_ROOT"
+# pytest's per-test marker: `MU_COORD_DEFAULT_ROOT` is honoured only when it is set (audit-c1 INFO-1/M-2711), so a
+# leftover override in a shell or `.env` can never redirect the daemon or a board post in production.
+TEST_RUN_ENV_VAR = "PYTEST_CURRENT_TEST"
 # Where the database sits relative to the main checkout; `data/*` is already git-ignored (.gitignore:13).
 DB_RELATIVE_PATH = Path("data") / "coord" / "mu_coord.db"
 # How long SQLite retries a locked write before it reports SQLITE_BUSY. WAL has one writer at a time; the queue is
@@ -114,10 +117,17 @@ def main_checkout(start: Path | str | None = None) -> Path | None:
 
 
 def default_db_path(start: Path | str | None = None, *, env: dict | None = None) -> Path:
-    """`<main checkout>/data/coord/mu_coord.db` (or `$MU_COORD_DEFAULT_ROOT/data/coord/mu_coord.db` in tests)."""
+    """`<main checkout>/data/coord/mu_coord.db`, or `$MU_COORD_DEFAULT_ROOT/data/coord/mu_coord.db` under pytest.
+
+    **`MU_COORD_DEFAULT_ROOT` is honoured only in a test run** (audit-c1 INFO-1, M-2711): every production path
+    (`server.py`, `client.py`, `agent_board_post.py`) resolves its database through here, so an override left in a
+    shell or in `.env` would silently point the daemon or a board post at a different database — a redirect nobody
+    asked for. pytest exports `PYTEST_CURRENT_TEST`, and a subprocess it starts inherits it, so a test (or a CLI test
+    run) still gets the tmp path; `tools/coord_daemon.sh` also unsets the variable.
+    """
     env_map = os.environ if env is None else env
     override = (env_map.get(DEFAULT_ROOT_ENV_VAR) or "").strip()
-    if override:
+    if override and env_map.get(TEST_RUN_ENV_VAR):
         return Path(override) / DB_RELATIVE_PATH
     root = main_checkout(start) or Path(__file__).resolve().parents[2]
     return root / DB_RELATIVE_PATH

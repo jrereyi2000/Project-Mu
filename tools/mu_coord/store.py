@@ -104,6 +104,13 @@ LAUNCH_WARNING_TRACE = "pc1.launch_warning"
 ALL_TOKEN = "all"
 HUMAN_TOKENS = frozenset({"jr", "human"})
 
+# A live label is ASCII kebab-case, the board's own rule (`tools/agent_board_post.LABEL_RE`, `CLAUDE.md`): letters,
+# digits and single hyphens, starting and ending alphanumeric. Audit-c1 P3 (M-2711): the board and the store are read by
+# eye, so a label that merely *looks* like `jr` — zero-width characters, fullwidth `ｊｒ`, Cyrillic `јr` — is refused on
+# every live registration/write path rather than stored beside the real one. `migrate_board` imports historical labels
+# with raw INSERTs (`migrate_board.py:305`), so an older spelling still imports without weakening a live path.
+LABEL_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
 _ART_REF_RE = re.compile(r"^art:ART-\d{4,}$")
 _BOXED_REF_RE = re.compile(r"^(?P<box>pc1|pc2):(?P<rel>.+)$")
 _WINDOWS_ABS_RE = re.compile(r"^[A-Za-z]:[\\/]")
@@ -170,6 +177,16 @@ def _reject_reserved_human_label(label, *, jr, what="session label"):
         raise NotPermittedError(
             f"{what} {label!r} is reserved for JR and cannot be self-asserted; a request needs "
             f"{JR_TOKEN_ENV} (X-Mu-JR-Token)")
+
+
+def _label(value, what="session label"):
+    """A live label: required, and ASCII kebab-case (`^[a-z0-9]+(?:-[a-z0-9]+)*$`) per audit-c1 P3/M-2711."""
+    text = _required(value, what)
+    if not LABEL_RE.match(text):
+        raise ValidationError(
+            f"{what} {value!r} is not ASCII kebab-case; a label is lowercase letters, digits and single hyphens "
+            f"({LABEL_RE.pattern}), so a lookalike (zero-width, fullwidth, Cyrillic) can never sit beside a real one")
+    return text
 
 
 def _json_list(values, what):
@@ -363,6 +380,7 @@ class CoordStore:
         """
         label = _required(label, "session label")
         _reject_reserved_human_label(label, jr=jr, what="session label")
+        label = _label(label, "session label")
         model = _required(model, "model id")
         agent_class = _choice(agent_class, AGENT_CLASSES, "agent_class")
         role = _choice(role, SESSION_ROLES, "role")
@@ -411,6 +429,7 @@ class CoordStore:
         """
         label = _required(label, "session label")
         _reject_reserved_human_label(label, jr=jr, what="session label")
+        label = _label(label, "session label")
         if status is not None:
             status = _choice(status, ("active", "paused"), "status")
         now = utc_now()
@@ -457,6 +476,7 @@ class CoordStore:
         """
         label = _required(label, "session label")
         _reject_reserved_human_label(label, jr=jr, what="session label")
+        label = _label(label, "session label")
         with self._write() as cur:
             session = self._session(cur, label)
             if session["status"] == "signed_off":
@@ -529,6 +549,7 @@ class CoordStore:
         resource_key = _required(resource_key, "resource_key")
         holder_label = _required(holder_label, "holder_label")
         _reject_reserved_human_label(holder_label, jr=jr, what="holder_label")
+        holder_label = _label(holder_label, "holder_label")
         box = _choice(box, BOXES, "box")
         purpose = _required(purpose, "purpose")
         lease_kind = _required(lease_kind, "lease_kind")
@@ -625,6 +646,7 @@ class CoordStore:
         resource_key = _required(resource_key, "resource_key")
         holder_label = _required(holder_label, "holder_label")
         _reject_reserved_human_label(holder_label, jr=jr, what="holder_label")
+        holder_label = _label(holder_label, "holder_label")
         ttl_seconds = int(ttl_seconds)
         if ttl_seconds <= 0:
             raise ValidationError(f"ttl_seconds must be positive, not {ttl_seconds}")
@@ -666,6 +688,7 @@ class CoordStore:
         resource_key = _required(resource_key, "resource_key")
         actor_label = _required(actor_label, "actor label")
         _reject_reserved_human_label(actor_label, jr=jr, what="actor_label")
+        actor_label = _label(actor_label, "actor label")
         if caller_box is not None:
             caller_box = _choice(caller_box, BOXES, "caller_box")
         now_iso = to_iso()
@@ -739,6 +762,7 @@ class CoordStore:
         assigned_role = _required(assigned_role, "assigned_role")
         created_by = _required(created_by, "created_by")
         _reject_reserved_human_label(created_by, jr=jr, what="created_by")
+        created_by = _label(created_by, "created_by")
         state = _choice(state, TASK_STATES, "state")
         if state not in ("open", "blocked_jr"):
             raise ValidationError(f"a new task starts open or blocked_jr, not {state!r}")
@@ -795,6 +819,7 @@ class CoordStore:
         task_id = _required(task_id, "task_id")
         owner_label = _required(owner_label, "owner_label")
         _reject_reserved_human_label(owner_label, jr=jr, what="owner_label")
+        owner_label = _label(owner_label, "owner_label")
         now = to_iso()
         with self._write() as cur:
             task = cur.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
@@ -847,6 +872,7 @@ class CoordStore:
         task_id = _required(task_id, "task_id")
         actor_label = _required(actor_label, "actor label")
         _reject_reserved_human_label(actor_label, jr=jr, what="actor_label")
+        actor_label = _label(actor_label, "actor label")
         new_state = _choice(new_state, TASK_STATES, "new_state")
         reference = validate_reference(report_path, "report_path")
         now = to_iso()
@@ -919,6 +945,7 @@ class CoordStore:
                 f"principal='human' is JR's and cannot be self-asserted; the request needs {JR_TOKEN_ENV} "
                 f"(X-Mu-JR-Token)")
         _reject_reserved_human_label(sender_label, jr=jr, what="sender_label")
+        sender_label = _label(sender_label, "sender_label")
         with self._write() as cur:
             return self._post_message(cur, sender_label, sender_model, kind, summary, topic=topic,
                                       to_labels=to_labels, to_roles=to_roles, reply_to=reply_to,
@@ -930,6 +957,7 @@ class CoordStore:
                       allow_signed_off=False, floor=None):
         """The transaction body of `post_message`: `sign_off` and the launch hook post inside their own write."""
         sender_label = _required(sender_label, "sender_label")
+        sender_label = _label(sender_label, "sender_label")
         sender_model = _required(sender_model, "sender_model")
         kind = _required(kind, "kind").upper().replace("_", "-")
         kind = KIND_ALIASES.get(kind, kind)
@@ -1127,9 +1155,15 @@ class CoordStore:
         entries.sort(key=lambda entry: entry["id"])
         return entries
 
-    def ack_messages(self, label, message_ids):
-        """Acknowledge pending deliveries to `label`; returns how many changed (already-acked ones do not count)."""
-        label = _required(label, "label")
+    def ack_messages(self, label, message_ids, *, jr=False):
+        """Acknowledge pending deliveries to `label`; returns how many changed (already-acked ones do not count).
+
+        Audit-c1 P2 (M-2711): the inbox of a session is its own to read, and `jr`/`human` have no session row, so
+        acknowledging JR's inbox needs `jr=True` — the HTTP route passes `jr_ok(request)` and the MCP surface (whose
+        client always carries `jr_token=""`) passes `jr=False`. Without it any agent could empty the human's inbox.
+        """
+        _reject_reserved_human_label(label, jr=jr, what="label")
+        label = _label(label, "label")
         ids = [int(value) for value in _as_list(message_ids)]
         if not ids:
             return 0
@@ -1156,6 +1190,7 @@ class CoordStore:
         box = _choice(box, BOXES, "box")
         created_by = _required(created_by, "created_by")
         _reject_reserved_human_label(created_by, jr=jr, what="created_by")
+        created_by = _label(created_by, "created_by")
         if not isinstance(content_text, str):
             raise ValidationError("content_text must be a string; artifacts store UTF-8 text")
         rel_path = _validate_rel_path(rel_path)
@@ -1231,6 +1266,7 @@ class CoordStore:
         body = _required(body, "decision body")
         proposed_by = _required(proposed_by, "proposed_by")
         _reject_reserved_human_label(proposed_by, jr=jr, what="proposed_by")
+        proposed_by = _label(proposed_by, "proposed_by")
         now = to_iso()
         with self._write() as cur:
             wanted = int(decision_id) if decision_id is not None else self._next_decision_id(cur)
@@ -1262,6 +1298,7 @@ class CoordStore:
                 f"recording a decision is JR's act and needs {JR_TOKEN_ENV} (X-Mu-JR-Token); an agent records a "
                 f"proposal with propose_decision()")
         decided_by = _required(decided_by, "decided_by")
+        decided_by = _label(decided_by, "decided_by")
         now = to_iso()
         with self._write() as cur:
             if decision_id is None:

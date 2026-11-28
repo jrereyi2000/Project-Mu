@@ -491,3 +491,28 @@ def test_mcp_stdio_suppresses_inherited_jr_token(tmp_path, monkeypatch):
         assert check.get_lease("madden-pc") is not None
     finally:
         check.close()
+
+
+def test_mcp_cannot_ack_jrs_inbox(tmp_path):
+    """P2 (audit-c1 M-2711): the MCP surface carries no JR authority, so `coord_ack` cannot empty JR's inbox."""
+    db_path = tmp_path / "coord.db"
+    store = CoordStore(db_path)
+    try:
+        store.register_session("builder-1", "deepseek-v4.1-flash", "deepseek", "builder", "pc1")
+        store.post_message("builder-1", "deepseek-v4.1-flash", "NOTICE", "for JR", to_labels=["jr"])
+        inbox = store.get_inbox("jr")
+        assert inbox
+        message_id = inbox[0]["id"]
+    finally:
+        store.close()
+
+    with StdioSession(db_path) as session:
+        refused = session.call("coord_ack", label="jr", message_ids=[message_id])
+        assert "reserved for JR" in error_text(refused)
+        assert "MU_COORD_JR_TOKEN" in error_text(refused)
+
+    check = CoordStore(db_path)
+    try:
+        assert check.get_inbox("jr"), "coord_ack emptied jr's inbox from the MCP surface"
+    finally:
+        check.close()

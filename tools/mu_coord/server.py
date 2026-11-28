@@ -607,8 +607,9 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
         return guard.run(store.get_inbox, label, include_acked=include_acked, topics=topic_list, limit=limit)
 
     @app.post("/inbox/{label}/ack")
-    def ack_messages(label: str, body: AckBody):
-        return {"acked": guard.run(store.ack_messages, label, body.message_ids), "label": label}
+    def ack_messages(label: str, body: AckBody, request: Request):
+        # Audit-c1 P2 (M-2711): JR's inbox is ack-able only with his token, exactly like every other human act.
+        return {"acked": guard.run(store.ack_messages, label, body.message_ids, jr=jr_ok(request)), "label": label}
 
     # -- artifacts ------------------------------------------------------------------------------------------
 

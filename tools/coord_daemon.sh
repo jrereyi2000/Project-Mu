@@ -95,6 +95,10 @@ EOF
 # `.env` is read BEFORE the port and bind host are resolved (audit-c1 L3): a port or Tailscale address set there used
 # to be ignored by the server and still reported by `describe`.
 load_env
+# `MU_COORD_DEFAULT_ROOT` is the test suite's override of the default database directory (audit-c1 N3/INFO-1). It is
+# a `MU_COORD_*` key, so `.env` could load one; a daemon started with it would serve a test database, so it is unset
+# here and in the systemd unit below. Production never redirects the default path silently (M-2711 INFO-1).
+unset MU_COORD_DEFAULT_ROOT
 PORT="${MU_COORD_PORT:-17430}"
 HOST="${MU_COORD_BIND_HOST:-}"
 

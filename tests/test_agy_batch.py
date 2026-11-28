@@ -237,7 +237,7 @@ def test_unknown_option_and_bad_timeout_are_refused(checkout: Path, stub: Path, 
 # --- the child's route markers (M-0957 F1) ------------------------------------------------------
 
 ENV_STUB = """#!/usr/bin/env bash
-printf 'ENV=%s\\n' "MU_AGENT_CLASS=${MU_AGENT_CLASS-<unset>} MU_AGENT_MODEL=${MU_AGENT_MODEL-<unset>} OPENCODE=${OPENCODE-<unset>} OPENCODE_SESSION_ID=${OPENCODE_SESSION_ID-<unset>} MU_OPENCODE_SESSION=${MU_OPENCODE_SESSION-<unset>} MU_AGENT_HARNESS=${MU_AGENT_HARNESS-<unset>}" >> "$AGY_STUB_LOG"
+printf 'ENV=%s\\n' "MU_AGENT_CLASS=${MU_AGENT_CLASS-<unset>} MU_AGENT_MODEL=${MU_AGENT_MODEL-<unset>} OPENCODE=${OPENCODE-<unset>} OPENCODE_SESSION_ID=${OPENCODE_SESSION_ID-<unset>} MU_OPENCODE_SESSION=${MU_OPENCODE_SESSION-<unset>} MU_AGENT_HARNESS=${MU_AGENT_HARNESS-<unset>} MU_COORD_JR_TOKEN=${MU_COORD_JR_TOKEN-<unset>}" >> "$AGY_STUB_LOG"
 printf '{"conversation_id": "conv-fixed", "status": "SUCCESS", "response": "OK", "num_turns": 1, "duration_seconds": 1, "usage": {"input_tokens": 3, "output_tokens": 1, "total_tokens": 4}}\\n'
 """
 
@@ -262,7 +262,8 @@ def test_child_is_a_hydrogen_route_and_not_the_callers(checkout: Path, tmp_path:
     env = _env(tmp_path, env_stub(tmp_path), MU_AGENT_CLASS="deepseek",
                MU_AGENT_MODEL="deepseek-v4.1-flash", MU_AGENT_HARNESS="opencode",
                MU_OPENCODE_SESSION="ses_parent", OPENCODE="1",
-               OPENCODE_SESSION_ID="ses_x", OPENCODE_TERMINAL="1")
+               OPENCODE_SESSION_ID="ses_x", OPENCODE_TERMINAL="1",
+               MU_COORD_JR_TOKEN="jr-secret-A1")
 
     result = _run(checkout, env, "--label", "audit-x", str(prompt))
 
@@ -270,6 +271,8 @@ def test_child_is_a_hydrogen_route_and_not_the_callers(checkout: Path, tmp_path:
     child = _child_env(tmp_path)
     assert child["MU_AGENT_CLASS"] == "hydrogen"
     assert child["MU_AGENT_MODEL"] == "gemini-4-hydrogen-high"
+    # P1 (audit-c1 M-2711): JR's authority secret is scrubbed like spawn_agent.sh scrubs it.
+    assert child["MU_COORD_JR_TOKEN"] == "<unset>"
     for name in ("OPENCODE", "OPENCODE_SESSION_ID", "MU_OPENCODE_SESSION", "MU_AGENT_HARNESS"):
         assert child[name] == "<unset>", name
 

@@ -183,7 +183,7 @@ fi
 # model id is stamped Argon, never Hydrogen; an account-2 turn carries the `2` class (`hydrogen2`/
 # `argon2`), set above from the account.
 scrub=(env -u MU_AGENT_CLASS -u MU_AGENT_HARNESS -u MU_AGENT_MODEL -u MU_OPENCODE_MODEL \
-            -u MU_OPENCODE_SESSION -u MU_ALLOW_DEEPSEEK_SPAWN \
+            -u MU_OPENCODE_SESSION -u MU_ALLOW_DEEPSEEK_SPAWN -u MU_COORD_JR_TOKEN \
             -u OPENCODE -u OPENCODE_SESSION_ID -u OPENCODE_TERMINAL
        MU_AGENT_CLASS="$agent_class" MU_AGENT_MODEL="$model")
 
