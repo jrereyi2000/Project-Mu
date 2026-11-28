@@ -111,7 +111,7 @@ Jumbotron mod are refused on this build.**
   only the merged `ContentShared/global/RtamStorages/Presentation_Common` collector chunk was re-issued; build slug
   `franchise_only_b3487916`. Backup before the swap: `manager_config.backup-20261124-192350-before-franchise-only-3487916.json`.
 - **The face pack was rebuilt but is off and unnamed:** `Mu_Buf12_b3487916.fbmod` (73,515,494 bytes, sha256 `1cbf890a…2126f9d0`,
-  1,071 payloads, 12/12 faces) is in the Mods folder; the packs still carry `Mu_Buf12_b3487906.fbmod`, **off**, as restored, and
+  1,071 payloads, 12/12 faces) is in the PC-1 `Mods/Madden27` folder (in the repo tree `data/mod_builds/buf_12_b3487916/` holds `manifest.json` only, without `.fbmod`, `build.log`, or `check.json`); the packs still carry `Mu_Buf12_b3487906.fbmod`, **off**, as restored, and
   its 2026-11-18 apply-NRE is still open (`MOD_BUILDING.md` §8).
 - **The launch is proven on `Mu Tune`, through JR's elevated Task Scheduler task.** JR updated MMC's SDK at 19:57
   (`TmpProfiles/MADDEN27SDK.dll`, 25,131,008 B; `madden27.cache` rebuilt 20:06), which cleared the *Update Profile SDK*
@@ -127,10 +127,9 @@ Jumbotron mod are refused on this build.**
   exactly the pack's 18 enabled, **in its order**, none extra, each with a version — including
   **`Mu_FranchiseOnly_b3487916.fbmod` v1.0-b3487916**, our rebuilt mod accepted on 3487916. `crashlog.txt` was last
   written 20:20, before this apply, so nothing was refused.
-- **Catalog check on the new build, with the pilot's own classifier:** `TITLE_SCREEN` (`PRESS ANY BUTTON`) →
-  `ACCOUNT_ERROR` (MMC's notice) → Space on its OK → **`FRANCHISE_LANDING`**; four looks, no UNKNOWN frame and no anchor
+- **Catalog check on the new build, with the pilot's own classifier:** `ACCOUNT_ERROR` (MMC's notice, ×3) → **`FRANCHISE_LANDING`**; four looks (`0001_ACCOUNT_ERROR`–`0004_FRANCHISE_LANDING`, no `TITLE_SCREEN` look in that receipt), no UNKNOWN frame and no anchor
   failure (`data/pilot_runs/2026-11-24_2036_new_build_catalog_check/`). The boot path and the Mu Franchise Only panel
-  still read on 3487916.
+  still read on 3487916 (`TITLE_SCREEN` was verified later in `2247`/`2249`).
 - **`Mu Test` is proven on 3487916 too, through JR's own task (2026-11-24 22:40, `mu-test-launch`).** JR created one
   task per pack, so the elevation wall needs no click for any of them: `\Mu Madden Launch Mu Test` holds
   `-launch "Mu Test"` at **RunLevel `HighestAvailable`** (`Mu Base`, `Mu Bench` and `Mu Tune` have the same shape). With
@@ -150,8 +149,8 @@ Jumbotron mod are refused on this build.**
     (no OCR words, `SPORTS`, `ELECTRONIC ARTS`, `It's in the game`) — and the boot press-through walked them with no
     stop. On this pack the title frame reads `TITLE_SCREEN` through `*MADDEN*` (the `OMADDEN±27` glyph-folded reading)
     plus `PROFILE UNAVAILABLE`.
-  - **A game with no EA profile leaves the landing page by itself:** `FRANCHISE_LANDING` returns to `TITLE_SCREEN` after
-    **~58–67 s** with no input (`data/pilot_runs/2026-11-24_2253_mu_test_idle_bound/`, measured twice). A run that
+  - **A game with no EA profile leaves the landing page by itself:** `FRANCHISE_LANDING` returned to `TITLE_SCREEN` after
+    **~50–58 s** (`49.89–58.25 s`, `0002_FRANCHISE_LANDING` → `0008`/`0009`; `67.64 s` counts from `0001_TITLE_SCREEN`) with no input in one measured return (`data/pilot_runs/2026-11-24_2253_mu_test_idle_bound/`; `2026-11-24_2251_mu_test_landing_hold/` held `FRANCHISE_LANDING` 40 s without returning). A run that
     reaches the page and then pauses a minute finds the title again; it is the game's own idle return, not the pack.
 - **Still not proven:** the face pack `Mu_Buf12_b3487916` — off and unnamed in every pack, and its 2026-11-18 apply NRE is
   still unmeasured.

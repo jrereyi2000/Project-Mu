@@ -1,10 +1,6 @@
 # Franchise repack spike — can we own Sabos' franchise data?
 
-**The question (M-2651, JR's plan).** A Sabos release is 159 franchise records we do not control. If we can
-repack their running values as **our own `.fbmod`**, a game patch costs us a rebuild instead of a wait for the
-author. `Mu Tune` already showed the mechanism works on 71 `ebx-set` ops (applied 18/18 on build 3487916,
-`M-2622`); this spike proves it on franchise assets with **five**, so a wall is found in an hour rather than a
-night.
+**The question (M-2651, JR's plan).** Sabos's `FranchiseMod2.2.fbmod` carries **159 `supersim*` EBX assets** (plus 278 legacy chunks: 264 playbook XMLs, 7 AI Lua scripts, 4 `.ftc` binaries and 3 merged collectors; `fbmod_inspect`). If we can repack the `supersim*` running values as **our own `.fbmod`**, a game patch costs us a rebuild instead of a wait for the author. `Mu Tune` already showed the mechanism works on 71 `ebx-set` ops (applied 18/18 on build 3487916, `M-2622`); this spike proves it on franchise assets with **five**, so a wall is found in an hour rather than a night.
 
 **Verdict: PROVEN for five assets, round trip included.** Our own 2,989-byte mod was built from the 2.2 applied
 read in **59 s**, applied in `Mu Bench` through JR's Task Scheduler task with no UAC and no click in **2.98 min**,
@@ -21,13 +17,18 @@ is a real multi-asset build rather than a one-asset trick:
 |---|---|---|---|
 | `supersim_fatigue/supersim_fatigue` | 13 (excl. `Name`) | 13 | holds **`MultiplierRb` 2.0 → 2.1**, one of 2.2's three changes |
 | `supersim_play_time/supersim_play_time` | 33 | 33 | holds **`pass_thrown_per_yard_time` 0.25 → 0.75**, 2.2's second change |
-| `supersim_receiver_routes/…` | 30 | 30 | holds **`max_route_distance_variance_percent` 75 → 60**, 2.2's third |
+| `supersim_receiver_routes/…` | 31 | 31 | holds **`max_route_distance_variance_percent` 75 → 60**, 2.2's third (no `Name` diff) |
 | `supersim_punt_play/supersim_punt_play` | 10 | 10 | small play table; cargo that proves the build scales past one field |
 | `supersim_fieldgoal_play/…` | 5 | 5 | the smallest table, as the cheap end |
 
-All 159 assets 2.2 replaces have **no** fields that exist only on one side (`fields_sabos_only`/`fields_vanilla_only`
-are empty across the 190), so every diff is a scalar a recipe can carry. `Name` is excluded, as
-`data/tuning/runs/sb22-narrow/build_space.py` does: it is a path, and 2.2 capitalises it differently.
+All 159 `supersim*` EBX assets 2.2 replaces in `data/p4/read22/sb22_supersim_read.json` have **no** fields that exist
+only on one side (`fields_sabos_only`/`fields_vanilla_only` are empty across all 190 `supersim*` EBX assets), so every
+diff is a scalar a recipe can carry. Two of those 159 (`supersim_kickoff_maxinitialreturn_yardage` and
+`supersim_punt_goodpunt_chance`) have `diff_count: 0` (differing only in EBX bytes/header, zero field diffs from
+vanilla), so `build_franchise_spike_recipe.py` emits ops for **157** touched EBX assets. `Name` is excluded, as
+`data/tuning/runs/sb22-narrow/build_space.py` does: it is a path, and 2.2 capitalises it differently. Non-supersim
+legacy chunks in `FranchiseMod2.2.fbmod` (264 playbook XMLs, 7 Lua scripts, 4 `.ftc` binaries, 3 collectors) are
+outside `sb22_supersim_read.json` and unmeasured by this spike.
 
 **One deliberate marker.** `supersim_fatigue.PlayerTackleFatigue` is set to **0.042**, which is neither 2.2's 0.05
 nor vanilla's 0.01. A read of 0.042 can only come from this build, so the applied read proves *our* write rather
@@ -54,7 +55,7 @@ OK: Mu Franchise Spike b3487916 v1.0-b3487916 by JR (Project Mu), build 3487916,
 | ops | **92** `ebx-set` (91 at 2.2's value + 1 marker), `Name` excluded |
 | harness calls | 3 — `info`, one `ebx-set-batch` (92 ops, one boot, one save), `export-mod` |
 | wall time | **59 s** — 23:41:53 start, `info` 23 s, `ebx-set-batch` 18 s, `export-mod` 18 s |
-| harness on 3487916 | `info` 24 s: `game_build` = `cache_build` = 3487916, 1,455,688 ebx, `ebx_readable: true` |
+| harness on 3487916 | `info` 23 s: `game_build` = `cache_build` = 3487916, 1,455,688 ebx, `ebx_readable: true` |
 | `.fbmod` | **2,989 B**, sha256 `78adfaf596b2cd52…6323cbe`; 5 ebx payloads (812/360/378/484/458 logical), 10 resources |
 | `check.json` | `ok: true`, no missing/extra, nothing unencrypted |
 
@@ -120,25 +121,26 @@ all five assets. So the asset applied *and* the values read back as intended: **
 Receipts (git-ignored): `data/p4/readback_spike/` (capture/decode/parse manifests, `readback.json`, the names
 file) and on the box `C:\Madden27Modding\MuPilot\p4_04\run_fs\`.
 
-## 5. What a 159-asset version costs
+## 5. What a 159-supersim-asset version costs
 
-Measured, 5 assets → 159 (the whole 2.2 replacement set, from `data/p4/read22/sb22_supersim_read.json`):
+Measured, 5 assets → 159 `supersim*` EBX assets (`157` with field diffs, `2` zero-diff left at vanilla, from `data/p4/read22/sb22_supersim_read.json`; excluding `FranchiseMod2.2.fbmod`'s 278 legacy XML/FTC/Lua/collector chunks):
 
-| | 5 assets (measured) | 159 assets (from the read) |
+| | 5 assets (measured) | 159 `supersim*` EBX (157 touched, from the read) |
 |---|---|---|
-| ops (`Name` excluded) | 92 | **2,184** (largest single asset: 63 fields) |
-| decoded EBX bytes | 2,492 | **130,324** (≈127 KB) |
+| ops (`Name` excluded) | 92 | **2,184** across 157 assets (largest single asset: 63 fields) |
+| decoded EBX bytes | 2,492 | **128,388** across the 157 touched assets (130,324 across all 159) |
 | `.fbmod` size | 2,989 B | **≈156 KB** (the same ~1.20 file-to-decoded ratio) |
-| build | 59 s (3 boots; 92 ops added ~0 s) | **≈2–5 min** — same 3 boots, plus 2,184 `ModifyEbx` at ~0.03 s and a 159-asset project save; worst case under 10 min |
-| harness `info` | 24 s | 24 s |
+| build | 59 s (3 boots; 92 ops added ~0 s) | **≈2–5 min** — same 3 boots, plus 2,184 `ModifyEbx` at ~0.03 s and a 157-asset project save; worst case under 10 min |
+| harness `info` | 23 s | 23 s |
 | apply + launch (task route) | 2.98 min | similar — apply time follows payload count, and `Mu Base`/`Mu Test` already carry far bigger mods (615 MB trees) |
 | applied read-back | 3 min 47 s (capture 3:43, decode 0.4 s, parse 2.1 s) | **≈4–6 min** — the metadata-only index load dominates and is the same; more records to copy is seconds |
 | total per patch | ~8 min | **≈10–15 min of machine time** |
 
-**Nothing measured here scales badly.** The two things a 159-asset version leans on that five cannot prove are
-(a) one `ebx-set-batch` with 2,184 ops in a single boot and save — unmeasured, but ops cost ~0.03 s each and the
-save is one write; and (b) Frosty applying 159 EBX payloads from one mod, which is a payload count well below what
-the installed presentation mods already carry. Both are cheap to try at that size, and neither is a new mechanism.
+**Nothing measured here scales badly.** The two things a 159-supersim-asset version leans on that five cannot prove are
+(a) one `ebx-set-batch` with 2,184 ops across 157 touched assets in a single boot and save — unmeasured, but ops cost
+~0.03 s each and the save is one write; and (b) Frosty applying 157 EBX payloads from one mod, which is a payload count
+well below what the installed presentation mods already carry. Both are cheap to try at that size, and neither is a new
+mechanism.
 
 ## 6. What this does not prove, and what stays off
 
@@ -146,8 +148,9 @@ the installed presentation mods already carry. Both are cheap to try at that siz
   produce a better league. Franchise Mod 2.2 stays **off** in the league packs, and `Mu Bench` is a spike pack.
 - **It does not decrypt anything.** Everything here is our own write through MMC's own `WriteToMod`; Sabos's
   `.fbmod` was never opened, and no installed mod was re-stamped.
-- **A 159-asset rebuild is not run.** The estimate above is arithmetic on the read plus the measured per-op cost;
-  the honest way to close it is one build at that size.
+- **A 159-supersim-asset rebuild (157 touched EBX assets) is not run.** The estimate above is arithmetic on the read
+  plus the measured per-op cost; the honest way to close it is one build at that size. Non-supersim legacy chunks in
+  `FranchiseMod2.2.fbmod` (264 playbook XMLs, 7 AI Lua scripts, 4 `.ftc` binaries, 3 collectors) are outside this read.
 - **The five assets are not a franchise mod JR wants to play.** `PlayerTackleFatigue` 0.042 is a marker, not a
   tuning decision.
 
