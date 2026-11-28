@@ -230,6 +230,23 @@ CAR -> BUF`, i.e. opens as the Panthers). All **12** `buf_12` cohort players are
 (`BassTyler_21170` … `BellSkyler_1853`, read from `pc_save_reader.mjs`), so **the face mod alone changes the face and no save
 write is needed** for the pass (the 2026-11-17 read-back found the same on `PTUNE`). `CAREER-TUNE-BUFV1` and every other save
 are untouched: the check above ran the writer on copies with `--out` outside the saves folder.
+**The pass's own commands (2026-11-28, unrun — the launch route was still missing).** `CAREER-TUNE-FC05` is the working
+clone (same save, byte-verified to open as the Buffalo). When `\Mu Madden Launch Mu Faces` exists:
+```bash
+export MU_PILOT_LOCAL=1 MADDEN_SAVES_DIR="/mnt/c/Users/jrere/Documents/Madden NFL 27/saves"
+export MU_LAUNCH_TASK="Mu Madden Launch Mu Faces"
+.venv/bin/python -m tools.madden_pilot launch --pack "Mu Faces" --timeout 900 --launch-grace 240
+.venv/bin/python data/facescan/cohorts/buf_12/capture_buf12_pc1.py \
+    --run-dir data/pilot_runs/$(date +%Y-%m-%d_%H%M%S)_capture_buf12 --load CAREER-TUNE-FC05
+python3 -m tools.facescan_build check --cohort data/facescan/cohorts/buf_12/buf_12.json \
+    --in-game data/facescan/cohorts/buf_12/in_game
+```
+`capture_buf12_pc1.py` (git-ignored, beside the cohort) drives HUB_ROSTER → ROSTER (the geometry confirm) → ROSTER_LIST →
+the player's row by surname → PLAYER_CARD → EDIT PLAYER (rail walk) → five `c` presses → `PLAYER_EDIT_APPEARANCE`; it
+validates each frame with `head_crop` and writes the **whole** 16:9 frame to `in_game/<player_id>.png` (never a pre-cropped
+image — `check` crops again itself and refuses a non-16:9 frame), then leaves through Back → DISCARD CHANGES → the card →
+the list, so no appearance edit is written. `Keleki Latu` is on the practise squad, which the roster page does not list, so
+he is expected to come back `not_on_roster` (11 of 12 captured).
 
 ### Verified scheduled launch (2026-11-02)
 
