@@ -152,8 +152,9 @@ Jumbotron mod are refused on this build.**
   - **A game with no EA profile leaves the landing page by itself:** `FRANCHISE_LANDING` returned to `TITLE_SCREEN` after
     **~50–58 s** (`49.89–58.25 s`, `0002_FRANCHISE_LANDING` → `0008`/`0009`; `67.64 s` counts from `0001_TITLE_SCREEN`) with no input in one measured return (`data/pilot_runs/2026-11-24_2253_mu_test_idle_bound/`; `2026-11-24_2251_mu_test_landing_hold/` held `FRANCHISE_LANDING` 40 s without returning). A run that
     reaches the page and then pauses a minute finds the title again; it is the game's own idle return, not the pack.
-- **Still not proven:** the face pack `Mu_Buf12_b3487916` — off and unnamed in every pack, and its 2026-11-18 apply NRE is
-  still unmeasured.
+- **Still not proven:** the face pack `Mu_Buf12_b3487916` — named by no pack as restored (the packs carry the old
+  `Mu_Buf12_b3487906.fbmod`, **off**), and its 2026-11-18 apply NRE is still unmeasured. 2026-11-28: it now has a pack of
+  its own, **`Mu Faces`** (§ below), so the next launch through that pack is the measurement.
 - **One leftover worth knowing about:** `ModData\Mu Base` is an **empty skeleton** (0 files, 21:01) and `crashlog.txt`'s
   21:03 entry is *"The operation was canceled by the user"* in `FrostyModExecutor.RunSymbolicLinkProcess` — the
   unanswered-UAC shape of §6 item 3, from an **unelevated** attempt at a `Mu Base` apply, not from the task route. No
@@ -174,6 +175,39 @@ Example, 2036 Giants: week 6 MIN @ NYG Mon 8:30 PM → `Mu MNF Tier1 BCA` (score
 
 Not built: pink gear on only some players (the BCA mod replaces shared textures, so it is all-or-nothing as shipped; per-player would mean editing it in MMC Editor), and wiring `write` into the weekly run so the next game's pack is ready after each week (planned: PC_MIGRATION_PLAN §5.2).
 
+**2026-11-28: the `Mu Faces` pack — the face build gets a pack of its own (JR's brief, `builder-105`, board M-2678).** JR
+approved a dedicated pack so the three proven packs stay untouched. Written with **MMC closed** (`MMCModManager.exe` absent
+from `tasklist`; `mmc.exe` is the Microsoft Management Console, not the manager) after
+`manager_config.backup-20261128-092520-before-mu-faces.json` (byte-identical to the config it copied, sha256 `94cb38ea…`).
+- **`Mu Faces` = `Mu Base` entry for entry, plus one:** all **68** entries in `Mu Base`'s exact order with its exact enabled
+  flags (**17** on), then **`Mu_Buf12_b3487916.fbmod:True`** appended last (highest priority) — **69 entries / 18 enabled**.
+  `Mu Base`'s own `Mu_FranchiseOnly_b3487916.fbmod:True` (index 67) comes with the copy, so `Mu Faces` carries Mu Franchise
+  Only on too; it is the copy, not an assumption.
+- **The two stale face builds are not in it** (`Mu_Buf12.fbmod`, `Mu_Buf12_b3487906.fbmod`); `Mu Test` and `Mu Tune` are
+  untouched, and so is `SelectedPack` (`Mu Test`) — `-launch <pack>` applies the named pack without reselecting it, so
+  nothing in JR's dropdown moved.
+- **Fingerprint: `a7b6f3233a4538a70a0193f0215c0e0dfe3530baff9d505dcdf68321a64388c7`** (`pipeline.mod_packs.pack_fingerprint`,
+  `files_complete: true`; the enabled `Mu_Buf12_b3487916.fbmod` resolves to `Mods/Madden27/` at 73,515,494 B). The three
+  proven packs' fingerprints are **unchanged** by this write and still match the 2026-11-24 record: `Mu Base`
+  `5037224a…de71` (68/17), `Mu Test` `bcde9400…bbf2` (71/17), `Mu Tune` `69e370c5…e9ea` (71/18). Packs **52 → 53**; the only
+  key that differs from the backup is `Mu Faces`, and `CollegeFB27` is byte-identical.
+- **The launch route is owed and is JR's one action:** the pilot can only launch a pack whose **scheduled task XML names
+  it** (`jobs.task_launch_command`), and `Register-ScheduledTask` refuses unelevated (`Access is denied`, measured). The
+  missing task is `\Mu Madden Launch Mu Faces`, cloned from `Mu Bench`'s XML at `RunLevel HighestAvailable` — see the board
+  NOTICE for the exact PowerShell. No existing task's action is edited.
+- **The applied tree is the only proof, and it is still owed:** `ModData\Mu Faces\Data\mods.json` after the first launch
+  must hold exactly the 18 enabled entries in order, with `Mu_Buf12_b3487916.fbmod` v1.0-b3487916 among them and no
+  `Mu_Buf12.fbmod`/`Mu_Buf12_b3487906.fbmod` line. A config name is not evidence (§ above, M-2584).
+
+**2026-11-28: the in-game Tier T pass has a PC-1 save that opens as the Buffalo — `CAREER-TUNE-BUFV1`.** The roster page the
+capture route needs is the **user team's** roster, and `CAREER-TUNE-BUFV1` (`00979be7…`, 5,662,392 B, 2026-11-18 19:19, a copy
+of `PTUNE-FACES`) is the one `CAREER-TUNE-*` clone on PC-1 whose `FranchiseUser` Owner row is the **Bills**
+(`save_writer.mjs` `userTeam` reports `BUF already the user team (no change)`; every other TUNE clone reports `re-pointed
+CAR -> BUF`, i.e. opens as the Panthers). All **12** `buf_12` cohort players are on team index 2 (BUF) in it — 11 `Signed`,
+`Keleki Latu` on the Practice Squad — and **all 12 already carry the asset name our mod adds** as `PLYR_ASSETNAME`
+(`BassTyler_21170` … `BellSkyler_1853`, read from `pc_save_reader.mjs`), so **the face mod alone changes the face and no save
+write is needed** for the pass (the 2026-11-17 read-back found the same on `PTUNE`). `CAREER-TUNE-BUFV1` and every other save
+are untouched: the check above ran the writer on copies with `--out` outside the saves folder.
 
 ### Verified scheduled launch (2026-11-02)
 
