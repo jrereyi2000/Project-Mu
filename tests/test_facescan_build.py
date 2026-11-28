@@ -1400,6 +1400,105 @@ def test_build_cohort_keeps_windows_mod_path_intact(tmp_path):
     assert manifest["results"][0]["mod"] == win_mod
 
 
+def test_validate_duplicate_preserves_and_enforces_pointers_rewritten():
+    base_payload = {
+        "ok": True,
+        "source": "anzalonealex_12613",
+        "new_asset": "BassTyler_21170",
+        "folder": "content/characters/player/players/b/basstyler_21170",
+        "resources": [
+            {"type": "MeshSet", "name": "basstyler_21170_mesh"},
+            {"type": "Texture", "name": "basstyler_21170_color"},
+        ],
+        "brt_updated": True,
+        "sbd_updated": True,
+        "references_rewritten": 5,
+        "pointers_rewritten": 4,
+        "strings_rewritten": 1,
+    }
+    contract = build_cli._validate_duplicate(base_payload, "BassTyler_21170")
+    assert contract["duplicate"] == {
+        "brt_updated": True,
+        "sbd_updated": True,
+        "sbd_note": None,
+        "references_rewritten": 5,
+        "pointers_rewritten": 4,
+        "strings_rewritten": 1,
+    }
+    assert contract["pointers_rewritten"] == 4
+    assert contract["strings_rewritten"] == 1
+
+    # String-only rewrites (references_rewritten > 0, pointers_rewritten == 0) must be rejected.
+    with pytest.raises(FacescanError, match="pointers_rewritten"):
+        build_cli._validate_duplicate({**base_payload, "pointers_rewritten": 0, "strings_rewritten": 5}, "BassTyler_21170")
+
+    with pytest.raises(FacescanError, match="pointers_rewritten"):
+        build_cli._validate_duplicate({**base_payload, "pointers_rewritten": "bad"}, "BassTyler_21170")
+
+
+def test_build_cohort_rejects_string_only_rewrites_when_pointers_rewritten_is_zero(tmp_path):
+    painted = tmp_path / "painted"
+    png_one = _png(painted / "BassTyler_21170.png", 64, 64)
+    png_two = _png(painted / "HancockJordan_15316.png", 64, 64)
+    cohort_path = _cohort(tmp_path, [
+        {**_player(152, "Tyler Bass", tmp_path / "152.png", "anzalonealex_12613"), "pgid": 21170},
+        {**_player(974, "Jordan Hancock", tmp_path / "974.png", "baileyjake_20480"), "pgid": 15316},
+    ])
+    cohort = cohort_lib.load_cohort(cohort_path)
+    manifest_path = tmp_path / "manifest.json"
+    manifest_lib.write_manifest(manifest_path, cohort, [
+        _painted_row(152, "BassTyler_21170", "anzalonealex_12613", png_one),
+        _painted_row(974, "HancockJordan_15316", "baileyjake_20480", png_two),
+    ])
+    imported: list[str] = []
+
+    def harness(cmd):
+        if cmd[0] == "duplicate-face":
+            name = cmd[3]
+            ptrs = 4 if name == "BassTyler_21170" else 0
+            strs = 1 if name == "BassTyler_21170" else 5
+            return {
+                "ok": True,
+                "source": cmd[2],
+                "new_asset": name,
+                "folder": f"content/characters/player/players/{name[0].lower()}/{name.lower()}",
+                "resources": [
+                    {"type": "MeshSet", "name": f"{name.lower()}_mesh"},
+                    {"type": "Texture", "name": f"{name.lower()}_color"},
+                ],
+                "brt_updated": True,
+                "sbd_updated": True,
+                "references_rewritten": ptrs + strs,
+                "pointers_rewritten": ptrs,
+                "strings_rewritten": strs,
+            }
+        if cmd[0] == "import-texture":
+            imported.append(cmd[2])
+            return {"ok": True}
+        if cmd[0] == "export-mod":
+            return {"ok": True}
+        raise AssertionError(cmd)
+
+    summary = build_cli.build_cohort(
+        cohort_path,
+        painted_dir=painted,
+        manifest_path=manifest_path,
+        project=tmp_path / "p.fbproject",
+        mod=tmp_path / "Mu_Pilot.fbmod",
+        harness=harness,
+    )
+    assert summary["built"] == 1 and summary["failed"] == 1
+    assert imported == ["basstyler_21170_color"]
+    manifest = manifest_lib.read_manifest(manifest_path)
+    rows = {row["player_id"]: row for row in manifest["results"]}
+    assert rows[152]["ok"] is True
+    assert rows[152]["duplicate"]["pointers_rewritten"] == 4
+    assert rows[152]["duplicate"]["strings_rewritten"] == 1
+    assert rows[974]["ok"] is False
+    assert "pointers_rewritten" in rows[974]["error"]
+    assert rows[974]["duplicate"]["pointers_rewritten"] == 0
+
+
 def test_calibrate_writes_score_provenance(tmp_path):
     colours = {101: (200, 10, 10), 102: (10, 200, 10)}
     players = []

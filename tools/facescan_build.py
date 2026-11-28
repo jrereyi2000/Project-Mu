@@ -231,22 +231,28 @@ def _select_color_resource(resources: Sequence[Mapping[str, Any]], new_asset: st
 
 
 def _extract_duplicate_meta(result: Mapping[str, Any]) -> dict[str, Any]:
-    return {
+    meta = {
         "brt_updated": result.get("brt_updated"),
         "sbd_updated": result.get("sbd_updated"),
         "sbd_note": result.get("sbd_note"),
         "references_rewritten": result.get("references_rewritten"),
     }
+    if "pointers_rewritten" in result:
+        meta["pointers_rewritten"] = result.get("pointers_rewritten")
+    if "strings_rewritten" in result:
+        meta["strings_rewritten"] = result.get("strings_rewritten")
+    return meta
 
 
 def _validate_duplicate(result: Any, asset_name: str) -> dict:
-    """Check U1's JSON contract: `{ok, source, new_asset, folder, resources, brt_updated, sbd_updated, references_rewritten}`.
+    """Check U1's JSON contract: `{ok, source, new_asset, folder, resources, brt_updated, sbd_updated, references_rewritten, pointers_rewritten}`.
 
     `new_asset` must be the requested name (case-insensitively: the folder is lowercased) and
     `folder` must end in it; the resource list must carry a `_color` texture, which is the res
-    the painted PNG overwrites. Preserves `brt_updated`, `sbd_updated`, `sbd_note`, and
-    `references_rewritten` and fails when any present resolution flag indicates an un-rewritten
-    BRT, ShaderBlockDepot, or reference graph.
+    the painted PNG overwrites. Preserves `brt_updated`, `sbd_updated`, `sbd_note`,
+    `references_rewritten`, `pointers_rewritten`, and `strings_rewritten` and fails when any
+    present resolution flag indicates an un-rewritten BRT, ShaderBlockDepot, reference graph, or
+    external pointer graph (`pointers_rewritten <= 0` rejects string-only rewrites).
     """
     result = _require_ok(result, "duplicate-face")
     new_asset = result.get("new_asset")
@@ -308,6 +314,20 @@ def _validate_duplicate(result: Any, asset_name: str) -> dict:
             raise FacescanError(
                 f"duplicate-face for {new_asset} rewrote 0 references (references_rewritten={rewritten}); "
                 "duplicated blueprint/BRT still points at donor"
+            )
+    if "pointers_rewritten" in result and result["pointers_rewritten"] is not None:
+        try:
+            pointers = int(result["pointers_rewritten"])
+        except (TypeError, ValueError) as exc:
+            raise FacescanError(
+                f"duplicate-face for {new_asset} returned non-numeric pointers_rewritten="
+                f"{result.get('pointers_rewritten')!r}"
+            ) from exc
+        if pointers <= 0:
+            raise FacescanError(
+                f"duplicate-face for {new_asset} rewrote 0 external pointers "
+                f"(pointers_rewritten={pointers}; references_rewritten={result.get('references_rewritten')!r}); "
+                "duplicated blueprint/ObjectBlueprint.Object.Mesh still points at donor"
             )
     return {
         "new_asset": new_asset,
@@ -793,8 +813,11 @@ def build_cohort(
     `import-texture` over the duplicate's `_color` res, then one `export-mod` at the end. A
     player with no base or no painted texture, or whose duplicate/import fails, is a failed
     manifest row and the run continues. A harness that does not know `duplicate-face` stops the
-    run (`FacescanHarnessMissing`: U1 is not built). The manifest is written after the loop, so
-    even a failed export is recorded.
+    run (`FacescanHarnessMissing`: U1 is not built). Because `duplicate-face` saves the
+    duplicated entries into `<project>` before `_validate_duplicate` runs, a failed gate leaves
+    that destination folder in the project; any retry must use a fresh `.fbproject` path rather
+    than reusing the failed one. The manifest is written after the loop, so even a failed export
+    is recorded.
     """
     cohort = cohort_lib.load_cohort(cohort_path)
     work = cohort_work_dir(cohort_path)

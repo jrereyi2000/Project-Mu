@@ -2876,7 +2876,7 @@ namespace MuHarness
             var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var duplicated = new List<EbxAssetEntry>();
             var oldToNew = new Dictionary<Guid, Guid>();
-            var fileMap = new Dictionary<Guid, EbxAssetEntry>();
+            var fileMap = new Dictionary<Guid, DuplicateTarget>();
             // Every name the folder's own resources start with: the head name, and any accessory
             // whose own name carries a different number (abanikandaIsrael_22742_…). Each maps to
             // the new head name for the string rewrite, so a reference to an accessory follows it.
@@ -2886,12 +2886,23 @@ namespace MuHarness
                 string prefix;
                 var target = dest + "/" + newBase + Suffix(entry.Name, folder, baseName, out prefix);
                 headPrefixes.Add(prefix);
-                var oldFileGuid = Boot.Am.GetEbx(entry, false).FileGuid;
+                var oldAsset = Boot.Am.GetEbx(entry, false);
+                var oldFileGuid = oldAsset.FileGuid;
+                var oldRootGuid = oldAsset.RootInstanceGuid;
+                var oldExported = SnapshotExportedGuids(oldAsset);
                 var added = DuplicateEbx(entry, target);
+                var newAsset = Boot.Am.GetEbx(added, false);
+                var exportedSubobjects = BuildExportedSubobjectMap(oldAsset, oldExported, newAsset, oldRootGuid);
                 map[entry.Name] = added.Name ?? target;
                 duplicated.Add(added);
                 oldToNew[entry.Guid] = added.Guid;
-                fileMap[oldFileGuid] = added;
+                fileMap[oldFileGuid] = new DuplicateTarget
+                {
+                    Entry = added,
+                    OldFileGuid = oldFileGuid,
+                    OldRootGuid = oldRootGuid,
+                    ExportedSubobjects = exportedSubobjects,
+                };
             }
 
             // Resources: the per-type extension copies the ones its asset owns (MeshSet, Texture and
@@ -2913,8 +2924,8 @@ namespace MuHarness
 
             // References: full asset names first, then the folder, then the bare head name, so a
             // path keeps its own suffix instead of gaining the old one after the new folder. The
-            // copies' external ebx pointers are repointed through the FileGuid map for the same
-            // reason (a name rewrite cannot reach a file GUID).
+            // copies' external ebx pointers are repointed through the FileGuid map (comparing
+            // against the source asset's RootInstanceGuid and any exported non-root subobject GUIDs).
             var pairs = new List<KeyValuePair<string, string>>();
             foreach (var kv in map) pairs.Add(new KeyValuePair<string, string>(kv.Key, kv.Value));
             pairs.Sort((a, b) => b.Key.Length.CompareTo(a.Key.Length));
@@ -2922,14 +2933,71 @@ namespace MuHarness
             foreach (var headName in headPrefixes.OrderByDescending(p => p.Length))
                 pairs.Add(new KeyValuePair<string, string>(headName, newBase));
             var rewriter = new StringReferences(pairs, fileMap);
+            var modifyEbxAssets = new List<string>();
+            var rawRiffAssets = new List<string>();
+            var rewrittenAssets = new List<object>();
             foreach (var added in duplicated)
             {
                 var asset = Boot.Am.GetEbx(added, false);
-                var before = rewriter.Count;
-                rewriter.Rewrite(asset);
-                if (rewriter.Count == before) continue;
+                var ptrBefore = rewriter.PointersRewritten;
+                var strBefore = rewriter.StringsRewritten;
+                var assetPointerRewrites = new List<PointerRewrite>();
+                rewriter.Rewrite(asset, assetPointerRewrites);
+                int ptrDelta = rewriter.PointersRewritten - ptrBefore;
+                int strDelta = rewriter.StringsRewritten - strBefore;
+                if (ptrDelta == 0 && strDelta == 0) continue;
                 asset.Update();
-                Boot.Am.ModifyEbx(added.Name, asset);
+
+                string writerMode, blockErr;
+                byte[] serialized = EbxWriterUnblock.SerializeForProject(asset, out writerMode, out blockErr);
+                if (serialized != null && writerMode != "create_writer_fallback")
+                {
+                    Boot.Am.ModifyEbx(added.Name, asset);
+                    modifyEbxAssets.Add(added.Name);
+                }
+                else if (serialized != null)
+                {
+                    string storeNote;
+                    if (!RawRiffEbx.StoreRawModifiedEbx(added, serialized, asset, out storeNote))
+                        throw new HarnessException(added.Name + ": failed to store create_writer_fallback bytes: " + storeNote);
+                    modifyEbxAssets.Add(added.Name);
+                }
+                else
+                {
+                    byte[] raw = RawRiffEbx.ReadRawEbxBytes(added);
+                    if (!RawRiffEbx.IsRiffEbx(raw))
+                        throw new HarnessException(blockErr);
+                    byte[] patched = raw;
+                    int riffTotal = 0;
+                    var appliedPairs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var pp in assetPointerRewrites)
+                    {
+                        var pairKey = pp.FromFile.ToString() + ":" + pp.FromClass.ToString() + "->" + pp.ToFile.ToString() + ":" + pp.ToClass.ToString();
+                        if (!appliedPairs.Add(pairKey)) continue;
+                        int riffReplaced;
+                        byte[] next = RawRiffEbx.PatchExternalPointer(patched, pp.FromFile, pp.FromClass, pp.ToFile, pp.ToClass, out riffReplaced);
+                        if (next != null && riffReplaced > 0)
+                        {
+                            patched = next;
+                            riffTotal += riffReplaced;
+                        }
+                    }
+                    if (riffTotal == 0 && ptrDelta > 0)
+                        throw new HarnessException(blockErr + " | raw RIFF EFIX patch found 0 matching (FileGuid, ClassGuid) import pairs for " + added.Name);
+                    EbxAsset readback = RawRiffEbx.ReadBackRiff(patched);
+                    if (readback == null || !readback.IsValid || readback.Objects.Count() != asset.Objects.Count())
+                        throw new HarnessException(blockErr + " | raw RIFF EFIX patch failed read-back verification for " + added.Name);
+                    string storeNote;
+                    if (!RawRiffEbx.StoreRawModifiedEbx(added, patched, readback, out storeNote))
+                        throw new HarnessException(blockErr + " | raw RIFF EFIX patch could not store raw bytes: " + storeNote);
+                    writerMode = "raw_riff_patch";
+                    rawRiffAssets.Add(added.Name);
+                }
+                rewrittenAssets.Add(new JObj()
+                    .Set("asset", added.Name)
+                    .Set("pointers_rewritten", ptrDelta)
+                    .Set("strings_rewritten", strDelta)
+                    .Set("writer_mode", writerMode));
             }
 
             var oldMesh = Boot.Am.GetEbxEntry(folder + "/" + baseName + "_mesh");
@@ -2958,10 +3026,64 @@ namespace MuHarness
                 .Set("source", folder).Set("new_asset", newBase).Set("folder", dest)
                 .Set("resources", resources).Set("resource_count", resources.Count)
                 .Set("brt_updated", brtUpdated).Set("sbd_updated", sbd)
-                .Set("references_rewritten", rewriter.Count).Set("resources_copied", resCopied)
+                .Set("references_rewritten", rewriter.Count)
+                .Set("pointers_rewritten", rewriter.PointersRewritten)
+                .Set("strings_rewritten", rewriter.StringsRewritten)
+                .Set("pointers_rewritten_non_root", rewriter.NonRootPointersRewritten)
+                .Set("pointers_skipped_non_root", rewriter.PointersSkippedNonRoot)
+                .Set("modify_ebx_count", modifyEbxAssets.Count)
+                .Set("raw_riff_count", rawRiffAssets.Count)
+                .Set("rewritten_assets", rewrittenAssets)
+                .Set("resources_copied", resCopied)
                 .Set("project", projectPath).Set("modified_assets", Boot.Am.GetModifiedCount());
             if (sbdNote != null) r.Set("sbd_note", sbdNote);
             return r;
+        }
+
+        static List<KeyValuePair<int, Guid>> SnapshotExportedGuids(EbxAsset asset)
+        {
+            var result = new List<KeyValuePair<int, Guid>>();
+            if (asset == null) return result;
+            int idx = 0;
+            foreach (var obj in asset.Objects)
+            {
+                if (obj != null)
+                {
+                    var get = obj.GetType().GetMethod("GetInstanceGuid", Type.EmptyTypes);
+                    if (get != null)
+                    {
+                        var g = (FrostySdk.Ebx.AssetClassGuid)get.Invoke(obj, null);
+                        if (g.IsExported) result.Add(new KeyValuePair<int, Guid>(idx, g.ExportedGuid));
+                    }
+                }
+                idx++;
+            }
+            return result;
+        }
+
+        static Dictionary<Guid, Guid> BuildExportedSubobjectMap(EbxAsset oldAsset, List<KeyValuePair<int, Guid>> oldExported,
+            EbxAsset newAsset, Guid oldRootGuid)
+        {
+            var map = new Dictionary<Guid, Guid>();
+            if (oldAsset == null || newAsset == null || oldExported == null || oldExported.Count == 0) return map;
+            var oldObjs = oldAsset.Objects.ToList();
+            var newObjs = newAsset.Objects.ToList();
+            if (oldObjs.Count != newObjs.Count) return map;
+            foreach (var kv in oldExported)
+            {
+                if (kv.Value == oldRootGuid) continue;
+                int idx = kv.Key;
+                if (idx < 0 || idx >= newObjs.Count) continue;
+                var oldObj = oldObjs[idx];
+                var newObj = newObjs[idx];
+                if (oldObj == null || newObj == null || oldObj.GetType() != newObj.GetType()) continue;
+                var get = newObj.GetType().GetMethod("GetInstanceGuid", Type.EmptyTypes);
+                if (get == null) continue;
+                var ng = (FrostySdk.Ebx.AssetClassGuid)get.Invoke(newObj, null);
+                if (ng.IsExported && ng.ExportedGuid != newAsset.RootInstanceGuid)
+                    map[kv.Value] = ng.ExportedGuid;
+            }
+            return map;
         }
 
         // ---- duplication
@@ -3177,19 +3299,39 @@ namespace MuHarness
         }
     }
 
+    sealed class DuplicateTarget
+    {
+        public EbxAssetEntry Entry;
+        public Guid OldFileGuid;
+        public Guid OldRootGuid;
+        public Dictionary<Guid, Guid> ExportedSubobjects;
+    }
+
+    struct PointerRewrite
+    {
+        public Guid FromFile;
+        public Guid FromClass;
+        public Guid ToFile;
+        public Guid ToClass;
+    }
+
     /// <summary>
     /// Rewrites what a duplicated ebx carries that names its source: asset-name strings (CString
     /// and string properties, ResourceRef names) from the old names to the new ones, in place, and
     /// external PointerRefs whose file GUID is an old asset's, onto the duplicate's file GUID and
-    /// root instance GUID. Full asset names are replaced before the folder and the bare head name,
-    /// so a path keeps its own suffix.
+    /// matching root/exported instance GUID. Full asset names are replaced before the folder and
+    /// the bare head name, so a path keeps its own suffix.
     /// </summary>
     class StringReferences
     {
         readonly List<KeyValuePair<string, string>> pairs;
-        readonly Dictionary<Guid, EbxAssetEntry> fileMap;
+        readonly Dictionary<Guid, DuplicateTarget> fileMap;
         readonly HashSet<object> seen = new HashSet<object>(new RefEq());
-        int count;
+        int pointersRewritten;
+        int stringsRewritten;
+        int nonRootPointersRewritten;
+        int pointersSkippedNonRoot;
+        List<PointerRewrite> currentPointerRewrites;
         const int MaxDepth = 32;
 
         class RefEq : IEqualityComparer<object>
@@ -3198,15 +3340,33 @@ namespace MuHarness
             public int GetHashCode(object o) { return RuntimeHelpers.GetHashCode(o); }
         }
 
-        internal StringReferences(List<KeyValuePair<string, string>> pairs, Dictionary<Guid, EbxAssetEntry> fileMap)
+        internal StringReferences(List<KeyValuePair<string, string>> pairs, Dictionary<Guid, DuplicateTarget> fileMap)
         {
             this.pairs = pairs;
             this.fileMap = fileMap;
         }
 
-        internal int Count { get { return count; } }
+        internal int Count { get { return pointersRewritten + stringsRewritten; } }
+        internal int PointersRewritten { get { return pointersRewritten; } }
+        internal int StringsRewritten { get { return stringsRewritten; } }
+        internal int NonRootPointersRewritten { get { return nonRootPointersRewritten; } }
+        internal int PointersSkippedNonRoot { get { return pointersSkippedNonRoot; } }
 
-        internal int Rewrite(EbxAsset asset) { Walk(asset.RootObject, 0); return count; }
+        internal int Rewrite(EbxAsset asset) { return Rewrite(asset, null); }
+
+        internal int Rewrite(EbxAsset asset, List<PointerRewrite> pointerRewrites)
+        {
+            currentPointerRewrites = pointerRewrites;
+            try
+            {
+                Walk(asset.RootObject, 0);
+            }
+            finally
+            {
+                currentPointerRewrites = null;
+            }
+            return Count;
+        }
 
         static bool Leafish(Type t)
         {
@@ -3219,6 +3379,17 @@ namespace MuHarness
             var t = o.GetType();
             if (Leafish(t)) return;
             if (!t.IsValueType && !seen.Add(o)) return;
+            if (o is FrostySdk.Ebx.BoxedValueRef)
+            {
+                var box = (FrostySdk.Ebx.BoxedValueRef)o;
+                if (box.Value != null)
+                {
+                    var rep = Changed(box.Value);
+                    if (rep != null) { box.SetValue(rep); return; }
+                    Walk(box.Value, depth + 1);
+                }
+                return;
+            }
             var list = o as IList;
             if (list != null)
             {
@@ -3241,9 +3412,9 @@ namespace MuHarness
                 var vt = v.GetType();
                 if (vt.IsValueType && !Leafish(vt))
                 {
-                    int before = count;
+                    int before = Count;
                     Walk(v, depth + 1);
-                    if (count != before && p.CanWrite) { try { p.SetValue(o, v, null); } catch { } }
+                    if (Count != before && p.CanWrite) { try { p.SetValue(o, v, null); } catch { } }
                     continue;
                 }
                 Walk(v, depth + 1);
@@ -3271,12 +3442,35 @@ namespace MuHarness
             {
                 var pr = (FrostySdk.Ebx.PointerRef)v;
                 if (pr.Type.ToString() != "External") return null;
-                EbxAssetEntry target;
+                DuplicateTarget target;
                 if (!fileMap.TryGetValue(pr.External.FileGuid, out target)) return null;
-                var asset = Boot.Am.GetEbx(target, false);
-                if (pr.External.ClassGuid != asset.RootInstanceGuid) return null;   // exported subobjects are not mapped
-                count++;
-                return new FrostySdk.Ebx.PointerRef(new EbxImportReference { FileGuid = asset.FileGuid, ClassGuid = asset.RootInstanceGuid });
+                var asset = Boot.Am.GetEbx(target.Entry, false);
+                Guid newClassGuid;
+                if (pr.External.ClassGuid == target.OldRootGuid)
+                {
+                    newClassGuid = asset.RootInstanceGuid;
+                }
+                else if (target.ExportedSubobjects != null && target.ExportedSubobjects.TryGetValue(pr.External.ClassGuid, out newClassGuid))
+                {
+                    nonRootPointersRewritten++;
+                }
+                else
+                {
+                    pointersSkippedNonRoot++;
+                    return null;
+                }
+                pointersRewritten++;
+                if (currentPointerRewrites != null)
+                {
+                    currentPointerRewrites.Add(new PointerRewrite
+                    {
+                        FromFile = pr.External.FileGuid,
+                        FromClass = pr.External.ClassGuid,
+                        ToFile = asset.FileGuid,
+                        ToClass = newClassGuid,
+                    });
+                }
+                return new FrostySdk.Ebx.PointerRef(new EbxImportReference { FileGuid = asset.FileGuid, ClassGuid = newClassGuid });
             }
             if (t.Name == "ResourceRef")
             {
@@ -3301,7 +3495,7 @@ namespace MuHarness
                 if (p.Key.Length == 0) continue;
                 r = Replace(r, p.Key, p.Value);
             }
-            if (!string.Equals(r, s, StringComparison.Ordinal)) count++;
+            if (!string.Equals(r, s, StringComparison.Ordinal)) stringsRewritten++;
             return r;
         }
 

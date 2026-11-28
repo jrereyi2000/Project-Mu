@@ -275,7 +275,8 @@ if cmd == "duplicate-face":
              {"type": "BundleRefTable", "name": "content/common/logic/bundlereftables/playerhead_brt"}],
          "resource_count": 5, "brt_updated": True, "sbd_updated": False,
          "sbd_note": "no MeshSetAssetEntry for the duplicate",
-         "references_rewritten": 7, "resources_copied": 3,
+         "references_rewritten": 7, "pointers_rewritten": 4, "strings_rewritten": 3,
+         "resources_copied": 3,
          "project": project, "modified_assets": 21})
 
 if cmd == "export-mesh":
@@ -473,3 +474,27 @@ def test_duplicate_face_accepts_an_accessory_named_for_a_neighbouring_number():
     assert "foreach (var headName in headPrefixes.OrderByDescending(p => p.Length))" in src
     assert "Suffix(entry.Name, folder, baseName, out prefix)" in src
     assert "pairs.Add(new KeyValuePair<string, string>(baseName, newBase));" not in src
+
+
+def test_duplicate_face_compares_external_pointers_against_source_root_and_tracks_pointers_rewritten():
+    """M-2766 / M-2772: StringReferences.Changed must compare pr.External.ClassGuid against the
+    source asset's RootInstanceGuid (OldRootGuid), never the newly duplicated asset's freshly
+    generated RootInstanceGuid, emit separate pointers_rewritten/strings_rewritten counters, and
+    wire raw-RIFF GUID patching fallback if EbxWriterRiff.GetClass blocks re-serialization.
+    """
+    src = MMC.read_text()
+    assert "OldRootGuid" in src
+    assert "pr.External.ClassGuid == target.OldRootGuid" in src
+    assert "if (pr.External.ClassGuid != asset.RootInstanceGuid) return null;" not in src
+    assert '.Set("pointers_rewritten", rewriter.PointersRewritten)' in src
+    assert '.Set("strings_rewritten", rewriter.StringsRewritten)' in src
+    face_dup_match = re.search(
+        r"static class FaceDuplicate\s*\{(?P<body>.*?)\n    \}\n\n    sealed class DuplicateTarget",
+        src,
+        re.DOTALL,
+    )
+    assert face_dup_match is not None
+    face_body = face_dup_match.group("body")
+    assert "RawRiffEbx.PatchExternalPointer" in face_body
+    assert "RawRiffEbx.ReadBackRiff" in face_body
+    assert "RawRiffEbx.StoreRawModifiedEbx" in face_body

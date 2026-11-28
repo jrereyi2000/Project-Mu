@@ -64,12 +64,17 @@ def _normalise_duplicate(duplicate: Any, where: str) -> dict | None:
         return None
     if not isinstance(duplicate, Mapping):
         raise ManifestError(f"{where}: 'duplicate' must be an object")
-    return {
+    out = {
         "brt_updated": duplicate.get("brt_updated"),
         "sbd_updated": duplicate.get("sbd_updated"),
         "sbd_note": duplicate.get("sbd_note"),
         "references_rewritten": duplicate.get("references_rewritten"),
     }
+    if "pointers_rewritten" in duplicate:
+        out["pointers_rewritten"] = duplicate.get("pointers_rewritten")
+    if "strings_rewritten" in duplicate:
+        out["strings_rewritten"] = duplicate.get("strings_rewritten")
+    return out
 
 
 def normalise_result(row: Any, where: str = "results") -> dict:
