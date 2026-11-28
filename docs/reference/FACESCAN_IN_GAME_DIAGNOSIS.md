@@ -6,7 +6,7 @@
 [`MOD_INSTALL.md`](../MOD_INSTALL.md) (the pack, the launch route, and the 2026-11-28 run record),
 [`MOD_BUILDING.md`](MOD_BUILDING.md) §8 (what a game patch breaks in a mod), and
 [`OPEN_DECISIONS.md`](OPEN_DECISIONS.md) **D46** (the 0.32 floor) and **D101** (AI targets).
-**State:** the pack applies and the mod is well-formed; **the duplicate resolves (`PLYR_ASSETNAME` loads our `ObjectBlueprint`), and the painted texture does not render (H1-class)**. §5 has the `Mu Base` control proof and offline T2 + `.fbmod` BRT/resource-list diagnosis (`references_rewritten: 0` in `MmcHarness.cs:3277`), §7 the remaining tests, §9 the traps already paid for.
+**State:** the pack applies and the mod is well-formed; **the duplicate resolves (`PLYR_ASSETNAME` loads our `ObjectBlueprint`), and the painted texture did not render (H1-class)** due to `references_rewritten: 0` (`MmcHarness.cs:3277`). §5 has the `Mu Base` control proof and offline T2 before/after evidence (`data/facescan/cohorts/buf_12_v2/t2_diag/{before,after}/`), including the `builder-h6` harness fix (`pointers_rewritten: 10`, `.Object.Mesh` verified on `basstyler_21170_mesh`), §7 the remaining tests, §9 the traps already paid for.
 
 ---
 
@@ -61,10 +61,11 @@ cohort.json ─┬─ match   → base_asset per player (tone bucket → base co
    direct `AddToBRT(newMesh, oldMesh)` if `playerhead_brt` came back unmodified, and
    `DuplicatePlayerFaceMenuExtension.UpdateSBDTextures` so the duplicated mesh's **shader block** binds the
    duplicated textures. It returns `{ok, new_asset, folder, resources, resource_count, brt_updated,
-   sbd_updated, sbd_note, references_rewritten}`.
-2. `_validate_duplicate` (`tools/facescan_build.py:211`) asserts the contract: `new_asset` equals the save's name
-   (case-insensitively), `folder` ends in it, and the resource list has a `_color` the painter can overwrite.
-   **It discards `brt_updated`, `sbd_updated`, `sbd_note` and `references_rewritten`** — see §9.1.
+   sbd_updated, sbd_note, references_rewritten, pointers_rewritten, strings_rewritten}`.
+2. `_validate_duplicate` (`tools/facescan_build.py:247`) asserts the contract: `new_asset` equals the save's name
+   (case-insensitively), `folder` ends in it, the resource list has a `_color` the painter can overwrite, and the
+   build-time resolution flags (`brt_updated`, `sbd_updated`, empty `sbd_note`, `references_rewritten > 0`, and
+   `pointers_rewritten > 0` when present) all pass, preserving them in `manifest.json` (`duplicate`) — see §9.1.
 3. `import-texture <project> <duplicate>_color <painted.png>` — PNG → the texture's own format (`BC7_SRGB`,
    1024², 11 mips, `first_mip 2` on this cohort) via MMC's `dxtex.dll`.
 
@@ -96,8 +97,8 @@ shaped — keep that in mind for §6 H3.
 | P5 | The capture route works end to end (load → roster → card → editor → APPEARANCE) | **proven**, 9/12 | `data/facescan/cohorts/buf_12/in_game/`, run dir `2026-11-28_113532_capture_buf12` |
 | P6 | **The game resolves the duplicated asset (`ObjectBlueprint`), though the painted `_color` does not render** | **PROVEN (`Mu Base` control)** | `Mu Faces` renders each player's v2 donor head (`0.3715–0.7070` vs `0.2267–0.4486` painted); `Mu Base` drops `152, 66, 518` back to `gen_*` (`0.0710 / 0.2724 / −0.0223`). Hancock (`974`) and Bishop (`213`) share `baileyjake_20480` and show the **same** hair in `in_game/974.png` and `213.png`; `baileyjake_20480` has `_hair`/`_haircap` in the index (`front.png` looks bald only because `blender_render.py` hides non-head accessories/hair) |
 | P7 | `PLYR_ASSETNAME` makes a *generated* player resolve the duplicated asset | **proven** | `Mu Base` faces-off control (`d56716a0`, `152, 66, 518`) — `PLYR_ASSETNAME` switches from `gen_*` to the donor mesh |
-| P8 | Why the painted `_color` never renders: `brt_updated`, `sbd_updated`, and `references_rewritten` | **proven offline (T2 + `.fbmod` check, `builder-h4`)** | `Mu_Buf12v2_b3487916.fbmod` carries `playerhead_brt` (107,409 B), `playershaderpresets_brt` (22,535 B), `_color` + chunk (`a7fa627f…`), `_mesh`, and `ShaderBlockDepot`. Throwaway T2 (`anzalonealex_12613` → `BassTyler_21170`) returned **`brt_updated: true`, `sbd_updated: true` (no `sbd_note`), `references_rewritten: 0`**, and SBD bytes contain `basstyler_21170_color` (`0` donor `_color` GUIDs left). Bug: `MmcHarness.cs:3277` (`pr.External.ClassGuid != asset.RootInstanceGuid`) rewrites zero `PointerRef`s, so `basstyler_21170` (`ObjectBlueprint`) `.Object.Mesh` still points at `anzalonealex_12613_mesh` |
-| P9 | The crop/measurement is sound for every captured frame | **partly disproven** | Bell's crop cut the chin (`no_face_detected`), Doman and Durant were refused (§9.3), and Bishop's `213.png` picked a shoulder blob (`423×294` at `0.450H..0.722H`) before `NECK_OVERSHOOT_MAX_SHARE = 0.04` fixed it |
+| P8 | Why the painted `_color` never renders: `brt_updated`, `sbd_updated`, and `references_rewritten` | **proven offline + fixed (`t2_diag/{before,after}/`, `builder-h4` + `builder-h6`)** | `Mu_Buf12v2_b3487916.fbmod` carries `playerhead_brt` (107,409 B), `playershaderpresets_brt` (22,535 B), `_color` + chunk (`a7fa627f…`), `_mesh`, and `ShaderBlockDepot`. Saved pre-fix T2 (`data/facescan/cohorts/buf_12_v2/t2_diag/before/`) returned **`brt_updated: true`, `sbd_updated: true` (no `sbd_note`), `references_rewritten: 0`**, with `.Object.Mesh` still on `anzalonealex_12613_mesh` (`3a766c3d…` / `5565ba17…`). Saved post-fix T2 (`data/facescan/cohorts/buf_12_v2/t2_diag/after/`) after fixing `MmcHarness.cs:3277` (`OldRootGuid`) returned **`pointers_rewritten: 10`, `strings_rewritten: 0`, `modify_ebx_count: 10`, `raw_riff_count: 0`**, `.Object.Mesh` → `basstyler_21170_mesh` (`3a090697…` / `81fd3c47…`), and clean throwaway `.fbmod` export (`4,924,613` B, 53 records, 0 unencrypted) |
+| P9 | The crop/measurement is sound for every captured frame | **partly disproven** | Bell's crop cut the chin (`no_face_detected`), Doman and Durant were refused (§9.3), and Bishop's `213.png` picked a shoulder blob (`423×294` at `0.450H..0.722H`) before `NECK_OVERSHOOT_MAX_SHARE = 0.04` fixed it (`1122,118,1414,554` → `0.1055`, 8-player `buf_12_v2` mean `0.0518`, `buf_12_v2/qa.csv`) |
 | P10 | The painter/matcher can reach the floor *offline* | **partly** | Blender `buf_12_v2`: mean 0.3198, 6/12 ≥ 0.32 (`render_scores_r2.json`) |
 
 ---
@@ -143,25 +144,36 @@ Four findings establish why the built faces render their unpainted donor texture
    `0.2267–0.4486` against the painted render). *(Correction to the earlier draft: Hancock (`974`) and Bishop (`213`)
    show the **same** hair in `in_game/974.png` and `213.png`; `baileyjake_20480` carries `_hair`/`_haircap` in the
    index, and its Blender `front.png` looks bald only because `blender_render.py` hides non-head accessories/hair.)*
-4. **Offline T2 (`builder-h4`, 2026-11-28) pins the exact mechanism to `references_rewritten: 0` (`MmcHarness.cs:3277`),
-   not `UpdateSBDTextures` or `AddToBRT`.** Running `duplicate-face` (`anzalonealex_12613` → `BassTyler_21170`) into a
-   throwaway `/tmp` `.fbproject` returned **`brt_updated: true`, `sbd_updated: true` (no `sbd_note`), and
-   `references_rewritten: 0`**. Inspecting the resulting project confirmed `UpdateSBDTextures` **did** rewrite
-   `basstyler_21170`'s `ShaderBlockDepot` (`shaderblockdepot_33619955386171382695` carries `basstyler_21170_color`'s new
-   `FileGuid` and `RootInstanceGuid`, and `0` occurrences of the donor `_color` GUID remain). However,
-   `StringReferences.Changed` (`MmcHarness.cs:3277`) checks `pr.External.ClassGuid != asset.RootInstanceGuid`, comparing
-   the **old** asset's `RootInstanceGuid` against the **new** duplicated EBX's newly generated `RootInstanceGuid`. That
-   check is always true, so **zero external `PointerRef`s are rewritten**. As a result:
-   - `basstyler_21170` (`ObjectBlueprint`, the asset `PLYR_ASSETNAME` resolves) `.Object.Mesh` still points at the
-     donor's **`anzalonealex_12613_mesh`** (`3a766c3d-...` / `5565ba17-...`) instead of `basstyler_21170_mesh`;
-   - `basstyler_21170_haircap` `.Object.Mesh` still points at `anzalonealex_12613_haircap_mesh`;
-   - `basstyler_21170_playerhead_brt` `.Blueprint` still points at `anzalonealex_12613`, and
-     `basstyler_21170_color_playerhead_brt` `.Blueprint` still points at `anzalonealex_12613_color_playerhead_brt_blueprint`.
+4. **Offline T2 (`builder-h4` + `builder-h6`, 2026-11-28) pins the exact mechanism to `references_rewritten: 0` (`MmcHarness.cs:3277`),
+   not `UpdateSBDTextures` or `AddToBRT`, and verifies the fix via read-back.** Running `duplicate-face`
+   (`anzalonealex_12613` → `BassTyler_21170`) against the pre-fix harness into a fresh `.fbproject`
+   (**saved in `data/facescan/cohorts/buf_12_v2/t2_diag/before/`**) returned **`brt_updated: true`, `sbd_updated: true`
+   (no `sbd_note`), and `references_rewritten: 0`**. Inspecting the resulting project confirmed `UpdateSBDTextures`
+   **did** rewrite `basstyler_21170`'s `ShaderBlockDepot` (`shaderblockdepot_33619955386171382695` carries
+   `basstyler_21170_color`'s new `FileGuid` and `RootInstanceGuid`, and `0` occurrences of the donor `_color` GUID
+   remain). However, pre-fix `StringReferences.Changed` (`MmcHarness.cs:3277`) checked
+   `pr.External.ClassGuid != asset.RootInstanceGuid`, comparing the **old** asset's `RootInstanceGuid` against the
+   **new** duplicated EBX's newly generated `RootInstanceGuid`, so **zero external `PointerRef`s were rewritten**:
+   - `basstyler_21170` (`ObjectBlueprint`, the asset `PLYR_ASSETNAME` resolves) `.Object.Mesh` still pointed at
+     `anzalonealex_12613_mesh` (`3a766c3d-163a-1b77-ba4a-b224c7ad5c06` / `5565ba17-c2b3-400a-bbf2-bef031c8c93e`);
+   - `basstyler_21170_haircap` `.Object.Mesh` still pointed at `anzalonealex_12613_haircap_mesh` (`f2e4bc52-…`);
+   - `basstyler_21170_playerhead_brt` `.Blueprint` still pointed at `anzaloneAlex_12613` (`b580b910-…`).
+   After fixing `StringReferences` to compare against the source asset's `OldRootGuid` (plus mapped exported
+   subobjects), emitting separate `pointers_rewritten` / `strings_rewritten`, wiring `EbxWriterRiff.GetClass`
+   raw-RIFF fallback (`PatchExternalPointer`), and rebuilding `MmcHarness.exe`, post-fix T2 (**saved in
+   `data/facescan/cohorts/buf_12_v2/t2_diag/after/`**) returned **`pointers_rewritten: 10`, `strings_rewritten: 0`,
+   `pointers_rewritten_non_root: 0`, `pointers_skipped_non_root: 0`, `modify_ebx_count: 10`, `raw_riff_count: 0`**
+   (zero assets hit `EbxWriterRiff.GetClass`), and `ebx-dump` confirmed `basstyler_21170` `.Object.Mesh` now equals
+   `basstyler_21170_mesh` (`3a090697-8557-4855-adca-d23eab51fb82` / `81fd3c47-85dd-1fe7-574b-abddc782de83`),
+   `basstyler_21170_haircap` `.Object.Mesh` equals `basstyler_21170_haircap_mesh` (`1a498053-…`), and
+   `basstyler_21170_playerhead_brt` `.Blueprint` equals `basstyler_21170` (`eba77c87-…`), with throwaway `.fbmod`
+   export (`4,924,613` B, 53 records, 0 unencrypted) passing `fbmod_inspect`.
 
-**Conclusion:** `PLYR_ASSETNAME` loads our `ObjectBlueprint` (`basstyler_21170`), whose `.Object.Mesh` still points at
-the donor's `SkinnedMeshAsset` (`anzalonealex_12613_mesh`), so Madden renders the donor's mesh and the donor's
-unpainted `_color` texture while our duplicated `_mesh`, updated `ShaderBlockDepot`, and painted `_color` sit
-unreferenced in the mod.
+**Conclusion:** In the earlier build (`Mu_Buf12v2_b3487916.fbmod`), `PLYR_ASSETNAME` loaded our `ObjectBlueprint`
+(`basstyler_21170`), whose `.Object.Mesh` still pointed at the donor's `SkinnedMeshAsset` (`anzalonealex_12613_mesh`),
+so Madden rendered the donor's mesh and unpainted `_color` texture while our duplicated `_mesh`, updated
+`ShaderBlockDepot`, and painted `_color` sat orphaned. With `MmcHarness.cs` fixed and verified offline, the next step
+is rebuilding `Mu_Buf12v2` from a fresh `.fbproject` and re-capturing on PC.
 
 ---
 
@@ -169,10 +181,10 @@ unreferenced in the mod.
 
 | # | Hypothesis | Discriminating test | Cost |
 |---|---|---|---|
-| **H1** | **PROVEN (`references_rewritten: 0`):** the duplicated `ObjectBlueprint` still points `.Object.Mesh` at the donor mesh, which binds the donor texture (while `UpdateSbd` and `AddToBRT` succeeded) | **T2** (completed offline 2026-11-28, `builder-h4`): `brt_updated: true`, `sbd_updated: true`, `references_rewritten: 0`; `ebx-dump` of `basstyler_21170` shows `.Object.Mesh` → `anzalonealex_12613_mesh` | Done offline |
-| **H2** | **DISPROVEN (`Mu Base` control):** `PLYR_ASSETNAME` already resolves to the duplicate (`152, 66, 518` drop to `gen_*` under `Mu Base` and switch to the donor mesh under `Mu Faces`) | **T3** (only needed if fixing `references_rewritten` still leaves a fallback) | 25 min, PC |
+| **H1** | **PROVEN (`references_rewritten: 0`, now fixed offline):** the duplicated `ObjectBlueprint` pointed `.Object.Mesh` at the donor mesh, which bound the donor texture (while `UpdateSbd` and `AddToBRT` succeeded) | **T2** (`t2_diag/before/` proved `0`; `t2_diag/after/` proved `pointers_rewritten: 10` and `.Object.Mesh` → `basstyler_21170_mesh`; rebuild + PC capture next) | Done offline; rebuild + PC capture next |
+| **H2** | **DISPROVEN (`Mu Base` control):** `PLYR_ASSETNAME` already resolves to the duplicate (`152, 66, 518` drop to `gen_*` under `Mu Base` and switch to the donor mesh under `Mu Faces`) | **T3** (only needed if rebuilding after `:3277` fix still leaves a fallback) | 25 min, PC |
 | **H3** | The bundle-add set is wrong for head resolution | **T4**: build one face the community way — duplicate under the **player's own existing head name** with no new name at all, apply, capture | 30 min, PC |
-| **H4** | The crop/scoring changes the number | **T5**: fix `head_crop` geometry (`NECK_OVERSHOOT_MAX_SHARE = 0.04` landed), re-score the same frames | Done offline |
+| **H4** | The crop/scoring changes the number | **T5**: `NECK_OVERSHOOT_MAX_SHARE = 0.04` re-scored `buf_12_v2/qa.csv` (Bishop `213` → `0.1055`, 8-player mean `0.0518`, 0/8); Doman/Durant/Bell crop fixes still open | `0.04` cap re-scored; Doman/Durant/Bell open |
 
 H1 (`MmcHarness.cs:3277` `StringReferences` leaving `.Object.Mesh` on the donor) is proven by T2 + `Mu Base`; H2 is no longer supported after `Mu Base` proved `PLYR_ASSETNAME` resolves the head.
 
@@ -234,14 +246,9 @@ print(json.dumps({k: r.get(k) for k in
 PY
 ```
 
-**Measured 2026-11-28 (`builder-h4`, throwaway `/tmp` `.fbproject`, `anzalonealex_12613` → `BassTyler_21170`):**
-`brt_updated: true`, `sbd_updated: true` (no `sbd_note`), `references_rewritten: 0`, `resources_copied: 2`,
-`resource_count: 29`. `UpdateSBDTextures` **did** rewrite `basstyler_21170`'s `ShaderBlockDepot` to bind
-`basstyler_21170_color` (`0` donor `_color` GUIDs remain in the project), while `StringReferences.Changed`
-(`MmcHarness.cs:3277`, checking `pr.External.ClassGuid != asset.RootInstanceGuid`) rewrote **0** `PointerRef`s because
-`asset` is the newly duplicated EBX with a new `RootInstanceGuid`. Therefore `basstyler_21170` (`ObjectBlueprint`)
-`.Object.Mesh` still points at `anzalonealex_12613_mesh`. (Proposed `MmcHarness.cs` follow-up: key `oldRootMap` by
-`oldFileGuid` so external root `PointerRef`s rewrite to the duplicate's `FileGuid` and `RootInstanceGuid`.)
+**Measured 2026-11-28 (`builder-h4` before, `builder-h6` after; `data/facescan/cohorts/buf_12_v2/t2_diag/{before,after}/`, `anzalonealex_12613` → `BassTyler_21170`):**
+- **Before (`t2_diag/before/`):** `brt_updated: true`, `sbd_updated: true` (no `sbd_note`), `references_rewritten: 0`, `resources_copied: 2`, `resource_count: 29`. `UpdateSBDTextures` **did** rewrite `basstyler_21170`'s `ShaderBlockDepot` to bind `basstyler_21170_color` (`0` donor `_color` GUIDs remain), while `StringReferences.Changed` (`MmcHarness.cs:3277`) rewrote **0** `PointerRef`s because it compared against the newly duplicated asset's `RootInstanceGuid`, leaving `basstyler_21170` `.Object.Mesh` on `anzalonealex_12613_mesh`.
+- **After (`t2_diag/after/`):** with `StringReferences` comparing against the source asset's `OldRootGuid` (and `pointers_rewritten` emitted separately), T2 returned `brt_updated: true`, `sbd_updated: true`, `references_rewritten: 10`, **`pointers_rewritten: 10`**, `strings_rewritten: 0`, `modify_ebx_count: 10`, `raw_riff_count: 0`, `ebx-dump` proved `basstyler_21170` `.Object.Mesh` → `basstyler_21170_mesh`, and throwaway `.fbmod` export (`4,924,613` B, 53 records) succeeded.
 
 `brt_updated` has a known **false-positive**: it reports `IsModified` after duplication, so a project that already
 had a modified table reports true even when this face was not added (`data/commit_audits/2026-11-13_…a7226fb..00fdbd5.md:66`).
@@ -334,16 +341,19 @@ python3 -m tools.facescan_build check \
 
 ## 9. Defects and traps already paid for
 
-### 9.1 `_validate_duplicate` and `StringReferences` (`references_rewritten: 0`)
+### 9.1 `_validate_duplicate` and `StringReferences` (`pointers_rewritten` gate)
 
-Previously, `_validate_duplicate` (`tools/facescan_build.py:211`) discarded `brt_updated`, `sbd_updated`, `sbd_note`,
-and `references_rewritten`. Now `_validate_duplicate` + `headshots/facescan/manifest.py` preserve those four fields in
-`manifest.json` (`duplicate`) and enforce `brt_updated: true`, `sbd_updated: true` (no `sbd_note`), and
-`references_rewritten > 0` whenever those keys are returned — turning T2's silent `references_rewritten: 0` failure
-(`MmcHarness.cs:3277`, where `StringReferences.Changed` compares the old `ClassGuid` to the newly generated
-`asset.RootInstanceGuid`, leaving `ObjectBlueprint.Object.Mesh` pointing at the donor `_mesh`) into an immediate build
-error once `MmcHarness.cs` is fixed and rebuilt. (Also note Audit-16 F2-1/F2-2 on chunk reporting and filtering
-`UpdateSbd` to `_mesh` entries only.)
+Previously, `_validate_duplicate` (`tools/facescan_build.py:247`) discarded `brt_updated`, `sbd_updated`, `sbd_note`,
+and `references_rewritten`. `_validate_duplicate` + `headshots/facescan/manifest.py` now preserve those fields plus
+`pointers_rewritten` and `strings_rewritten` in `manifest.json` (`duplicate`) and enforce `brt_updated: true`,
+`sbd_updated: true` (no `sbd_note`), `references_rewritten > 0`, and **`pointers_rewritten > 0`** whenever those keys are
+returned. That gate was a **deliberate build-time guard against `0`-pointer duplicates** — failing every cohort build
+immediately (no mod exported) while `MmcHarness.cs:3277` returned `0`, and rejecting string-only rewrites even if
+`references_rewritten > 0`. After fixing `StringReferences` to compare against `OldRootGuid` (`t2_diag/after/`),
+`duplicate-face` returns `pointers_rewritten: 10`, clearing the gate. **Fresh project on retry:** because
+`duplicate-face` saves the duplicated entries into `<project>` before `_validate_duplicate` runs, a failed gate leaves
+the destination folder inside that `.fbproject`; always retry into a **fresh** `.fbproject` path. (Also note Audit-16
+F2-1/F2-2 on chunk reporting and filtering `UpdateSbd` to `_mesh` entries only.)
 
 ### 9.2 `check` scores against the cohort's own manifest unless told otherwise
 
@@ -435,7 +445,7 @@ Git-ignored: everything under `data/` (cohorts, builds, runs). Tracked: the pipe
 |---|---|---|---|---|---|---|---|
 | 152 | 21170 | Tyler Bass | `BassTyler_21170` | `anzalonealex_12613` | 1 | 0.2614 | 0.0341 / 0.0228 |
 | 974 | 15316 | Jordan Hancock | `HancockJordan_15316` | `baileyjake_20480` | 2 | 0.3005 | 0.1048 / 0.1034 |
-| 213 | 14958 | Cole Bishop | `BishopCole_14958` | `baileyjake_20480` | 2 | 0.4150 | 0.0656 / 0.1150 |
+| 213 | 14958 | Cole Bishop | `BishopCole_14958` | `baileyjake_20480` | 2 | 0.4150 | 0.0656 / 0.1055 |
 | 66 | 1317 | Joe Andreessen | `AndreessenJoe_1317` | `bostondenzel_1833` | 3 | 0.2971 | 0.0258 / 0.0286 |
 | 190 | 22487 | Christian Benford | `BenfordChristian_22487` | `bostondenzel_1833` | 3 | 0.3872 | 0.0673 / 0.0996 |
 | 1199 | 15174 | Landon Jackson | `JacksonLandon_15174` | `allgeiertyler_22315` | 4 | 0.3552 | 0.0863 / 0.0757 |
@@ -454,4 +464,5 @@ Blender — it is on disk, unnamed by any pack, and must never be the one applie
 
 **Players sharing a donor (`baileyjake_20480`, `bostondenzel_1833`, `bynumcamryn_21447`):** Hancock and Bishop show the
 **same** `baileyjake_20480` donor hair and render in `in_game/974.png` and `213.png`, matching the `0.3715–0.7070`
-v2-donor cosines across all 8 scored captures (`references_rewritten: 0` leaves `.Object.Mesh` on the donor mesh).
+v2-donor cosines across all 8 scored captures (pre-fix `references_rewritten: 0` left `.Object.Mesh` on the donor mesh;
+now fixed and verified offline in `data/facescan/cohorts/buf_12_v2/t2_diag/after/`).

@@ -49,7 +49,7 @@ Each command prints exactly one JSON object on stdout (`{"ok": true, ...}` or `{
 | `texture-clone <project> <source-ebx> <mu/presentation/dest\|mu/research/dest> [--res NAME] [--bundle B[,B]]` | Clones a TextureAsset **and its resource**: a new resource name (default: the destination, lower-cased), a new resource id, a new chunk GUID (deterministic from the resource name), the source's chunk payload, chunk H32 = `Fnv1.HashString(name, lowercase)` and H64 = `Utils.HashString64(name, true)` (Frosty's `LinkAsset` recomputes H64 to this profile's name hash, which is also the Texture RES `AssetNameHash`), the RES's embedded chunk GUID and name hash patched, the cloned EBX's `Resource` ref moved to the new id, the source's resource meta, and the source's cut edges (`LogicalOffset`/`LogicalSize`/`FirstMip`). `--bundle` puts the EBX, RES and chunk in those bundles; without it each keeps the source's membership. Read back and verified before the project is saved. |
 | `res-clone <project> <source-ebx> <mu/presentation/dest\|mu/research/dest> [--res NAME] [--bundle B[,B]] [--zero-meta] [--register-font]` | The non-texture half: clones an asset and its single resource byte for byte under a new name and id (a Font RES, 0x063994C5, requires its payload to start with the SFNT header `00010000` and owns **no chunk**). `--zero-meta` writes the 16-byte all-zero resource meta the font chain expects; `--register-font` appends the clone's `PointerRef` to `global/rime/rimefontconfig` `FontBundles[0].Fonts` (and refuses a double registration). |
 | `ebx-set <project> <asset> <field.path> <value>` | Sets one field (path like `Materials[0].Color.x`, through internal pointers), then `AssetManager.ModifyEbx`, saves the project. `#RRGGBB`/`#RRGGBBAA` is written to the field's own type: Vec3/Vec4 floats 0-1 (Vec4 `w` from `AA`, else kept), or packed ints (alpha byte kept unless given). Other values: number, bool, enum name, string, GUID. Explicit `asset:mu/presentation/...` or `asset:mu/research/...` replaces an existing external pointer with the target root, requiring the same asset type, an original root reference, and updating dependencies. Runs runtime `3487906` writer-unblock check before saving (`writer_mode`). |
-| `duplicate-face <project> <source-head-folder> <LastFirst_N>` | Copies one shipped player head into a **new** asset through MMC's Duplication plugin (below). Returns the duplicate's `resources` (ebx and res), `brt_updated`, `sbd_updated`, `references_rewritten`. |
+| `duplicate-face <project> <source-head-folder> <LastFirst_N>` | Copies one shipped player head into a **new** asset through MMC's Duplication plugin (below). Returns the duplicate's `resources` (ebx and res), `brt_updated`, `sbd_updated`, `references_rewritten`, `pointers_rewritten`, `strings_rewritten`, `modify_ebx_count`, and `raw_riff_count`. |
 | `export-mesh <mesh-asset> <out.fbx> [--single-lod] [--skeleton NAME] [--version 2012] [--units centimeters]` | `MeshSetPlugin.FBXExporter.ExportFBX` on the asset's MeshSet resource, with `flattenHierarchy: true`, `meshSets: null`, `fileType: binary`, `--version 2012` → `FBX_2012`, `--units centimeters` → `Centimeters`. Errors if the exporter writes no file. |
 | `export-mod <project> <out.fbmod> --title T --author A --version V [--category C] [--description D] [--legacy]` | Loads the project, sets `ModSettings` Title/Author/Version/Category/Description by property name and calls `FrostyProject.WriteToMod(out, settings)`. `--legacy` registers the legacy file manager before the project loads, so `import-legacy` edits are read back and exported (the `.ast`/file chunk plus its merged collector); without it they are not. Returns `modified_legacy` too. |
 
@@ -89,16 +89,21 @@ The command repeats what the window drives, through the plugin's own code:
 3. Copy any resource the extensions did not cover with `DuplicationTool.DuplicateRes` (the entry's
    own `ResourceType`).
 4. Rewrite what names the source: the copies' name strings (CString and string fields, `ResourceRef`
-   names) and their external ebx pointers (file GUID + root instance GUID) — full asset names first,
+   names) from the old names to the new ones, and their external ebx pointers (`PointerRef`,
+   comparing `ClassGuid` against the source asset's `RootInstanceGuid` plus mapped exported
+   subobjects) onto the duplicate's `FileGuid` and `RootInstanceGuid` — full asset names first,
    then the folder, then every head-name prefix the folder's resources start with (the head's own and
-   an accessory's other number), longest first. `references_rewritten` counts both.
+   an accessory's other number), longest first. Re-serialises via `ModifyEbx`, falling back to
+   raw-RIFF `EFIX` GUID patching (`RawRiffEbx.PatchExternalPointer`) if `EbxWriterRiff.GetClass`
+   blocks an asset. Reports `pointers_rewritten`, `strings_rewritten`, `references_rewritten`
+   (their sum), `modify_ebx_count`, and `raw_riff_count`.
 5. If `content/common/logic/bundlereftables/playerhead_brt` did not come back modified from step 2,
    call `DuplicationTool.AddToBRT(newMesh, oldMesh)` directly. `brt_updated` is the table's own
    modified state, not a prediction.
 6. Run `DuplicatePlayerFaceMenuExtension.UpdateSBDTextures` on the duplicated mesh entries with the
    old-to-new asset `Guid` map, so the duplicated shader block depot points at the duplicated
    textures (`sbd_updated`, with `sbd_note` saying why when it cannot run).
-7. Save the `.fbproject`.
+7. Save the `.fbproject` (so on a failed downstream gate, retry against a fresh `.fbproject` path).
 
 `<source-head-folder>` may be the folder (`content/characters/player/players/f/folesnick_11214`), one
 of its assets, or the bare head name (`folesnick_11214`); the folder is the one whose leaf name is the
@@ -112,6 +117,7 @@ head and which holds `<name>_mesh`. The output is
                {"type": "MeshSet", "name": "content/characters/player/players/m/manningarch_12001/manningarch_12001_mesh"},
                {"type": "BundleRefTable", "name": "content/common/logic/bundlereftables/playerhead_brt"}],
  "resource_count": 4, "brt_updated": true, "sbd_updated": false, "references_rewritten": 7,
+ "pointers_rewritten": 4, "strings_rewritten": 3, "modify_ebx_count": 4, "raw_riff_count": 0,
  "resources_copied": 3, "project": "data/mod_builds/x/x.fbproject", "modified_assets": 21}
 ```
 
