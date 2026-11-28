@@ -447,3 +447,23 @@ def test_a_release_still_closes_a_claim_across_a_model_variant_switch(tmp_path):
     live, archived = run(tmp_path, text, "--apply", "--keep-last", "1")
     assert nums(live) == ["M-0003"]
     assert nums(archived) == ["M-0001", "M-0002"]
+
+
+def test_iso_utc_timestamps_age_stale_claims_on_rotation(tmp_path):
+    """L2 (audit-c1 M-2781): `message_time()` parses ISO UTC stamps (`Z` and `+00:00`) from `mu_coord`."""
+    from datetime import timezone
+
+    def utc_ago(hours, fmt="%Y-%m-%dT%H:%M:%SZ"):
+        return (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime(fmt)
+
+    text = board(
+        stamped(1, "deepseek-v4.1-flash (builder-9)", "CLAIM", utc_ago(30), "files: stale.py"),
+        stamped(2, "deepseek-v4.1-flash (orchestrator-4)", "RELEASE", utc_ago(1, "%Y-%m-%dT%H:%M:%S+00:00"),
+                "M-0001 released."),
+        stamped(3, "deepseek-v4.1-flash (builder-10)", "CLAIM", utc_ago(2), "files: fresh.py"),
+        stamped(4, "deepseek-v4.1-flash (orchestrator-4)", "RELEASE", utc_ago(1), "M-0003 released early."),
+        stamped(5, "x (y)", "NOTICE", utc_ago(0.5)),
+    )
+    live, archived = run(tmp_path, text, "--apply", "--keep-last", "1")
+    assert nums(live) == ["M-0003", "M-0005"]
+    assert nums(archived) == ["M-0001", "M-0002", "M-0004"]

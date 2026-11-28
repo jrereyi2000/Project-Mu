@@ -103,11 +103,13 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
+import ipaddress
 import os
 import re
 import subprocess
 import sys
 import time
+import urllib.parse
 from pathlib import Path
 
 from tools.agent_board_rotate import BOARD, bare_label, split_board
@@ -507,6 +509,22 @@ def _role_for(label):
     return "researcher"
 
 
+def _is_loopback_url(url):
+    """True when `url` points at this machine's loopback interface."""
+    text = str(url or "").strip()
+    if not text:
+        return False
+    if "://" not in text:
+        text = f"http://{text}"
+    host = (urllib.parse.urlparse(text).hostname or "").strip("[]").casefold()
+    if host in ("localhost", "127.0.0.1", "::1"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 class CoordBridge:
     """The `mu_coord` half of a post: reserve the number there, hand it back for the Markdown mirror.
 
@@ -571,9 +589,10 @@ class CoordBridge:
         reference = _first_reference(re_line)
         board_max = max((int(found) for found in MESSAGE_RE.findall(board_text)), default=0)
         if where == "remote":
+            remote_project = (self.box == "pc2") or (bool(self.url) and not _is_loopback_url(self.url))
             result = handle.post_message(sender_label=label, sender_model=model, kind=kind, summary=body,
                                          topic=DEFAULT_TOPIC, to_labels=labels, reply_to=reference,
-                                         board_max=board_max, project=False)
+                                         board_max=board_max, project=remote_project)
             warnings = result.get("warnings") if isinstance(result, dict) else None
             number = _number_from(result)
             if number <= board_max:
@@ -615,8 +634,9 @@ class CoordBridge:
         summary = " ".join(str(body or "").split())[:1500]
         try:
             if where == "remote":
+                remote_project = (self.box == "pc2") or (bool(self.url) and not _is_loopback_url(self.url))
                 try:
-                    handle.sign_off(label, summary=summary, record_message=False, project=False)
+                    handle.sign_off(label, summary=summary, record_message=False, project=remote_project)
                 except TypeError:
                     handle.sign_off(label, summary=summary, record_message=False)
             else:
@@ -687,10 +707,18 @@ def _decision_ids(listed):
     return ids
 
 
-def projection_mode(env=None, warnings=None):
+def projection_mode(env=None, warnings=None, *, env_file=None):
     """`MU_COORD_PROJECTION_MODE`: `append` (default) or `render`; an unknown value appends, with a warning."""
-    env = os.environ if env is None else env
-    mode = (env.get(PROJECTION_ENV) or "").strip().casefold() or "append"
+    env_map = os.environ if env is None else env
+    raw = (env_map.get(PROJECTION_ENV) or "").strip()
+    if not raw and env is None:
+        try:
+            from tools.mu_coord.client import read_safe_dotenv
+
+            raw = (read_safe_dotenv(env_file=env_file, env=env_map).get(PROJECTION_ENV) or "").strip()
+        except Exception:
+            raw = ""
+    mode = raw.casefold() or "append"
     if mode not in PROJECTION_MODES:
         if warnings is not None:
             warnings.append(f"{PROJECTION_ENV}={mode!r} is not append or render; using append")

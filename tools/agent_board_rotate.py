@@ -178,14 +178,29 @@ def split_board(text):
 def message_time(m):
     """The message's own stamp as a naive local datetime, or None when it has none readable.
 
+    Accepts both board-local timestamps (`YYYY-MM-DD HH:MM TZ`) and ISO UTC timestamps
+    (`YYYY-MM-DDTHH:MM:SSZ` / `+00:00`) from `mu_coord` projections, converting aware timestamps
+    to naive local time so comparisons against `datetime.now()` stay valid.
     The board carries a few unreadable stamps (`2026-11-11 08:0?`, the literal `${NOW}` of an unexpanded heredoc).
     An unreadable stamp is never evidence of staleness, so every caller that asks "is this old?" keeps the claim.
     """
     stamp = header_fields(m.text)[1]
+    if not stamp:
+        return None
     try:
         return datetime.strptime(stamp[:16], "%Y-%m-%d %H:%M")
     except ValueError:
-        return None
+        pass
+    if "T" in stamp or ":" in stamp:
+        try:
+            normalized = stamp[:-1] + "+00:00" if stamp.endswith(("Z", "z")) else stamp
+            parsed = datetime.fromisoformat(normalized)
+            if parsed.tzinfo is not None:
+                return parsed.astimezone().replace(tzinfo=None)
+            return parsed
+        except ValueError:
+            return None
+    return None
 
 
 def released_by_orchestrator(m, later, now):

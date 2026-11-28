@@ -41,11 +41,14 @@ from ipaddress import IPv4Address, IPv6Address, ip_network
 from fastapi import FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from tools.mu_coord.client import CoordClient, read_safe_dotenv
 from tools.mu_coord.mcp import McpServer
 from tools.mu_coord.render import (
     PROJECTION_ENV,
+    SERVER_BOARD_LOCK_TIMEOUT,
+    commit_and_project,
     projection_mode as resolve_projection_mode,
     render_board,
     render_decisions_md,
@@ -371,6 +374,7 @@ class SignoffBody(BaseModel):
     # the plane never carries two differently-worded SIGN-OFFs for one session (audit-h W3-M2).
     record_message: bool = True
     project: bool = True
+    board_max: int | None = None
 
 
 class ClaimLeaseBody(BaseModel):
@@ -477,7 +481,7 @@ class DecideDecisionBody(BaseModel):
 # ---------------------------------------------------------------------------------------------------- app ---
 
 def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_token=None, bind_host=None,
-               board_path=None, projection_mode=None):
+               board_path=None, projection_mode=None, projection_timeout=SERVER_BOARD_LOCK_TIMEOUT):
     """Build the FastAPI app over `store` (or a store on `db_path`/`MU_COORD_DB`).
 
     `token` defaults to `$MU_COORD_TOKEN` at build time, and `jr_token` to `$MU_COORD_JR_TOKEN`: JR's secret is the
@@ -486,14 +490,14 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
     `Host` header may carry beside `127.0.0.1`/`localhost`. When the app opened the store it owns it; a store passed in
     belongs to the caller (a test, or an embedder) and is left open on shutdown.
 
-    `board_path` defaults to `<main checkout>/AGENT_CONVERSATION.md` outside pytest and `None` under pytest
-    (`PYTEST_CURRENT_TEST` set), so tests never touch the live board unless they pass `board_path=tmp_board`.
+    `board_path` defaults to `<main checkout>/AGENT_CONVERSATION.md` outside pytest ONLY when `db_path` matches the
+    live default database, and `None` under pytest (`PYTEST_CURRENT_TEST` set) or for any scratch database.
     """
     owns_store = store is None
     if store is None:
         store = CoordStore(resolve_db_path(db_path))
     guard = StoreGuard(store)
-    resolved_board = resolve_board_path(board_path)
+    resolved_board = resolve_board_path(board_path, db_path=store.db_path)
 
     def _project_env():
         env = dict(os.environ)
@@ -510,7 +514,7 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
         if on_render_only and resolve_projection_mode(explicit=projection_mode, env=env) != "render":
             return []
         return try_project_board(resolved_board, store=store, lock=guard.lock, message=message,
-                                 mode=projection_mode, env=env)
+                                 mode=projection_mode, env=env, timeout=projection_timeout)
 
     # `/mcp` is strictly for agents: never inherit the daemon's `os.environ` or `MU_COORD_JR_TOKEN` (audit-c1 N1).
     mcp_server = McpServer(CoordClient(
@@ -518,6 +522,7 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
         board_path=(resolved_board if resolved_board is not None else False),
         projection_mode=(projection_mode if projection_mode is not None
                          else (lambda: _project_env().get(PROJECTION_ENV))),
+        projection_timeout=projection_timeout,
     ))
     started = time.time() if started_at is None else float(started_at)
     auth_token = (token if token is not None else os.environ.get(TOKEN_ENV, "")).strip()
@@ -581,16 +586,28 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
     @app.post("/sessions/{label}/signoff")
     def sign_off(label: str, request: Request, body: SignoffBody | None = None):
         body = body or SignoffBody()
+        jr_auth = jr_ok(request)
+        if body.project and body.record_message and resolved_board is not None:
+            return commit_and_project(
+                resolved_board,
+                lambda floor: guard.run(
+                    store.sign_off, label, landed=body.landed, open_items=body.open_items,
+                    summary=body.summary, post_message=True, jr=jr_auth, board_max=floor,
+                ),
+                store=store,
+                lock=guard.lock,
+                caller_board_max=body.board_max,
+                mode=projection_mode,
+                env=_project_env(),
+                timeout=projection_timeout,
+                project=True,
+                extract_message=lambda res: res.get("message") if isinstance(res, dict) else None,
+            )
         result = guard.run(store.sign_off, label, landed=body.landed, open_items=body.open_items,
-                           summary=body.summary, post_message=body.record_message, jr=jr_ok(request))
+                           summary=body.summary, post_message=body.record_message, jr=jr_auth,
+                           board_max=body.board_max)
         if body.project:
-            msg = result.get("message")
-            if msg is not None:
-                warnings = _project(message=msg)
-                if warnings:
-                    msg.setdefault("warnings", []).extend(warnings)
-            elif body.record_message:
-                _project(on_render_only=True)
+            _project(on_render_only=True)
         return result
 
     # -- leases ---------------------------------------------------------------------------------------------
@@ -659,15 +676,23 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
 
     @app.post("/messages")
     def post_message(body: PostMessageBody, request: Request):
-        result = guard.run(store.post_message, body.sender_label, body.sender_model, body.kind, body.summary,
-                           topic=body.topic, to_labels=body.to_labels, to_roles=body.to_roles,
-                           reply_to=body.reply_to, trace_id=body.trace_id, artifact_path=body.artifact_path,
-                           principal=body.principal, jr=jr_ok(request), board_max=body.board_max)
-        if body.project:
-            warnings = _project(message=result)
-            if warnings:
-                result.setdefault("warnings", []).extend(warnings)
-        return result
+        jr_auth = jr_ok(request)
+        return commit_and_project(
+            resolved_board,
+            lambda floor: guard.run(
+                store.post_message, body.sender_label, body.sender_model, body.kind, body.summary,
+                topic=body.topic, to_labels=body.to_labels, to_roles=body.to_roles,
+                reply_to=body.reply_to, trace_id=body.trace_id, artifact_path=body.artifact_path,
+                principal=body.principal, jr=jr_auth, board_max=floor,
+            ),
+            store=store,
+            lock=guard.lock,
+            caller_board_max=body.board_max,
+            mode=projection_mode,
+            env=_project_env(),
+            timeout=projection_timeout,
+            project=body.project,
+        )
 
     @app.get("/inbox/{label}")
     def get_inbox(label: str, include_acked: bool = False, topics: str | None = None, limit: int = 50):
@@ -718,7 +743,7 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
     async def mcp_endpoint(request: Request):
         """The MCP JSON-RPC endpoint: the same `McpServer` the stdio transport uses."""
         payload = await request.body()
-        answer = mcp_server.handle_raw(payload)
+        answer = await run_in_threadpool(mcp_server.handle_raw, payload)
         if answer is None:                                   # a notification, or a batch of only notifications
             return Response(status_code=202)
         return JSONResponse(answer)

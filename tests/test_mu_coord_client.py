@@ -500,7 +500,7 @@ def test_local_client_projection_error_is_fail_soft(tmp_path):
 def test_safe_dotenv_fallback_and_precedence(tmp_path, monkeypatch, live_server):
     """Item 3: safe keys fall back to `.env`, `os.environ` wins, secrets are ignored, `env={}` stays isolated."""
     _, base_url = live_server
-    for key in SCRUBBED_ENV + ("MU_COORD_PROJECTION_MODE",):
+    for key in SCRUBBED_ENV + ("MU_COORD_PROJECTION_MODE", "MU_COORD_DEFAULT_ROOT", "GEMINI_API_KEY"):
         monkeypatch.delenv(key, raising=False)
 
     dotenv = tmp_path / ".env"
@@ -545,3 +545,83 @@ def test_safe_dotenv_fallback_and_precedence(tmp_path, monkeypatch, live_server)
         assert isolated.token == ""
         assert isolated.jr_token == ""
         assert isolated.env == {}
+
+
+def test_read_safe_dotenv_strips_inline_comments_and_preserves_quoted_hashes(tmp_path):
+    """L3 (audit-c1 M-2781): inline `# comments` are stripped on both quoted and unquoted lines."""
+    from tools.mu_coord.client import read_safe_dotenv
+
+    dotenv = tmp_path / ".env"
+    dotenv.write_text(
+        'MU_BOX = "pc2" # second box\n'
+        "MU_COORD_TOKEN = 'tok#inside' # comment after single quotes\n"
+        'MU_COORD_URL = "http://100.82.39.8:17430#frag" # comment after double quotes\n'
+        "MU_COORD_PROJECTION_MODE = render # flipped for cutover\n"
+        "MU_COORD_LOCAL_FALLBACK = 0 # forbid local sqlite\n"
+        'MU_COORD_JR_TOKEN = "forged-jr-secret" # must still be excluded\n',
+        encoding="utf-8",
+    )
+    parsed = read_safe_dotenv(env_file=dotenv, env={})
+    assert parsed == {
+        "MU_BOX": "pc2",
+        "MU_COORD_TOKEN": "tok#inside",
+        "MU_COORD_URL": "http://100.82.39.8:17430#frag",
+        "MU_COORD_PROJECTION_MODE": "render",
+        "MU_COORD_LOCAL_FALLBACK": "0",
+    }
+    assert "MU_COORD_JR_TOKEN" not in parsed
+
+
+def test_scratch_db_never_defaults_to_live_board_outside_pytest(tmp_path, monkeypatch):
+    """M1 (audit-c1 M-2781): non-default/scratch DB resolves `board_path=None` even outside pytest."""
+    from tools.mu_coord.schema import BOARD_RELATIVE_PATH, default_board_path, default_db_path, resolve_board_path
+
+    live_db = default_db_path(env={})
+    scratch_db = tmp_path / "scratch.db"
+
+    assert default_board_path(env={}, db_path=scratch_db, ignore_pytest=True) is None
+    assert default_board_path(env={"MU_COORD_DB": str(scratch_db)}, ignore_pytest=True) is None
+    assert resolve_board_path(env={"MU_COORD_DB": str(scratch_db)}, db_path=scratch_db, ignore_pytest=True) is None
+
+    # Live default DB resolves the main checkout board outside pytest.
+    resolved_live = default_board_path(env={}, db_path=live_db, ignore_pytest=True)
+    assert resolved_live is not None and resolved_live.name == BOARD_RELATIVE_PATH.name
+
+    # Explicit `--board` / `MU_COORD_BOARD` still works even with a scratch DB.
+    custom_board = tmp_path / "custom.md"
+    assert resolve_board_path(custom_board, env={}, db_path=scratch_db, ignore_pytest=True) == custom_board
+    assert resolve_board_path(
+        env={"MU_COORD_BOARD": str(custom_board), "MU_COORD_DB": str(scratch_db)},
+        db_path=scratch_db,
+        ignore_pytest=True,
+    ) == custom_board
+
+    # `CoordClient` with a scratch DB never defaults to the live board even when PYTEST_CURRENT_TEST is unset.
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    with CoordClient(db_path=scratch_db, env={}) as client:
+        assert client.board_path is None
+
+
+def test_local_client_post_respects_board_max_floor(tmp_path):
+    """M3 (audit-c1 M-2781): local `CoordClient.post_message` honours existing board M-max when DB is fresh."""
+    import fcntl
+
+    db = tmp_path / "fresh.db"
+    board = tmp_path / "board.md"
+    board.write_text(
+        "# Agent Conversation\n\n"
+        "## M-0010 · 2026-11-28 12:00 EST · from: deepseek-v4.1-flash (alpha) · to: all\n"
+        "**Kind:** NOTICE\nExisting.\n\n",
+        encoding="utf-8",
+    )
+    with CoordClient(db_path=db, env={}, board_path=board) as client:
+        register(client, "alpha")
+        posted = client.post_message("alpha", MODEL, "NOTICE", "must be 11", to_labels=["all"])
+        assert posted["number"] == "M-0011"
+        # Verify `<board>.lock` was deterministically released on normal return.
+        with open(str(board) + ".lock", "a+", encoding="utf-8") as probe:
+            fcntl.flock(probe.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(probe.fileno(), fcntl.LOCK_UN)
+    text = board.read_text(encoding="utf-8")
+    assert text.index("## M-0010") < text.index("## M-0011")
+    assert "## M-0001" not in text

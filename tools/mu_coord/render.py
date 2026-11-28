@@ -20,6 +20,7 @@ import contextlib
 import fcntl
 import os
 import re
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -40,6 +41,8 @@ PROJECTION_ENV = "MU_COORD_PROJECTION_MODE"
 PROJECTION_MODES = ("append", "render")
 BOARD_LOCK_POLL_SECONDS = 0.05
 DEFAULT_BOARD_LOCK_TIMEOUT = 10.0
+# Server-side projection lock wait: strictly shorter than CoordClient's 10 s HTTP timeout (audit-c1 M2 / L1).
+SERVER_BOARD_LOCK_TIMEOUT = 2.0
 
 BANNER = (
     "<!-- Auto-rendered from mu_coord: do not hand-edit. This file is a read-only projection. -->\n"
@@ -53,6 +56,30 @@ BANNER = (
 
 _HEADER_RE = re.compile(r"^(?:#|##|###|####)\s")
 _FENCE_RE = re.compile(r"^```")
+BODY_FORGER_RE = re.compile(r"^(?:## |\*\*Kind:\*\*)")
+MESSAGE_RE = re.compile(r"^## M-(\d{4,}) ", re.M)
+_CONTROL_OR_LINE_SEP_RE = re.compile(r"[\x00-\x1f\x7f\u0085\u2028\u2029]+")
+_BLOCK_HEADER_RE = re.compile(r"^## M-\d{4,} ")
+
+
+def _header_safe(value, *, default=""):
+    """Flatten header/Kind metadata to a single line free of control characters and delimiter spoofing."""
+    if value is None:
+        return default
+    cleaned = _CONTROL_OR_LINE_SEP_RE.sub(" ", str(value))
+    cleaned = " ".join(cleaned.split()).replace(" · ", " / ")
+    return cleaned or default
+
+
+def _validate_message_block(lines):
+    """Refuse any rendered message block carrying an unintended column-0 header or Kind line."""
+    expanded = "\n".join(lines).splitlines()
+    if len(expanded) < 2 or not _BLOCK_HEADER_RE.match(expanded[0]) or not expanded[1].startswith("**Kind:** "):
+        raise ValueError("rendered message block does not start with a single header and Kind line")
+    for line in expanded[2:]:
+        if BODY_FORGER_RE.match(line):
+            raise ValueError(f"refusing forged column-0 board structure in rendered message block: {line[:80]!r}")
+    return lines
 
 
 def _age(seconds):
@@ -223,33 +250,44 @@ def _format_message_lines(message, *, max_body_chars=SUMMARY_DISPLAY_CHARS):
     to_labels = message.get("to_labels") or []
     to_roles = message.get("to_roles") or []
     for token in to_labels:
-        recipient_bits.append(token)
+        safe_token = _header_safe(token)
+        if safe_token:
+            recipient_bits.append(safe_token)
     for role in to_roles:
-        token = f"role:{role}"
+        safe_role = _header_safe(role)
+        if not safe_role:
+            continue
+        token = f"role:{safe_role}"
         if token not in recipient_bits:
             recipient_bits.append(token)
     to_text = ", ".join(recipient_bits) or "—"
-    topic = message.get("topic") or "general"
+    topic = _header_safe(message.get("topic"), default="general").lstrip("#") or "general"
     raw_id = message.get("id") if message.get("id") is not None else message.get("message_id")
-    number = message.get("number") or f"M-{int(raw_id):04d}"
-    lines = [f"## {number} · {message.get('created_at') or '?'} · from: {message.get('sender_model') or 'unknown'} "
-             f"({message.get('sender_label') or '?'}) · to: {to_text} · #{topic}"]
-    kind_line = f"**Kind:** {message.get('kind') or 'NOTICE'}"
+    number = _header_safe(message.get("number")) if message.get("number") else f"M-{int(raw_id):04d}"
+    created_at = _header_safe(message.get("created_at"), default="?")
+    sender_model = _header_safe(message.get("sender_model"), default="unknown")
+    sender_label = _header_safe(message.get("sender_label"), default="?")
+    lines = [f"## {number} · {created_at} · from: {sender_model} ({sender_label}) · to: {to_text} · #{topic}"]
+    kind_line = f"**Kind:** {_header_safe(message.get('kind'), default='NOTICE')}"
     if message.get("reply_to"):
         kind_line += f" · **Re:** M-{int(message['reply_to']):04d}"
     if message.get("principal") == "human":
         kind_line += " · **Principal:** human"
     if message.get("trace_id"):
-        kind_line += f" · trace: {message['trace_id']}"
+        safe_trace = _header_safe(message.get("trace_id"))
+        if safe_trace:
+            kind_line += f" · trace: {safe_trace}"
     lines.append(kind_line)
     body = message.get("summary") or ""
     if max_body_chars is not None and len(body) > max_body_chars:
         body = body[: max_body_chars - 1].rstrip() + "…"
     lines.extend(_sanitised_lines(body))
     if message.get("artifact_path"):
-        lines.append(f"`Artifact:` {message['artifact_path']}")
+        safe_artifact = _header_safe(message.get("artifact_path"))
+        if safe_artifact:
+            lines.append(f"`Artifact:` {safe_artifact}")
     lines.append("")
-    return lines
+    return _validate_message_block(lines)
 
 
 def _message_block(message):
@@ -402,6 +440,15 @@ def board_lock(board_path, timeout=DEFAULT_BOARD_LOCK_TIMEOUT):
             handle.close()
 
 
+def read_board_max(board_path) -> int:
+    """Return the highest `M-` message number currently in `board_path`, or 0 when absent/empty."""
+    target = Path(board_path)
+    if not target.is_file():
+        return 0
+    text = target.read_text(encoding="utf-8")
+    return max((int(found) for found in MESSAGE_RE.findall(text)), default=0)
+
+
 def append_board_message(path, message):
     """Append one formatted `mu_coord` message to `path`; caller must hold `board_lock(path)`."""
     target = Path(path)
@@ -419,6 +466,7 @@ def append_board_message(path, message):
     else:
         separator = "\n\n"
     block = format_appended_message(message)
+    _validate_message_block(block.splitlines())
     with open(target, "a", encoding="utf-8") as handle:
         handle.write(separator + block)
 
@@ -451,3 +499,87 @@ def try_project_board(board_path, *, store=None, lock=None, message=None, mode=N
         return project_board(board_path, store=store, lock=lock, message=message, mode=mode, env=env, timeout=timeout)
     except Exception as exc:
         return [f"coord projection: {type(exc).__name__}: {exc}; message committed to mu_coord only"]
+
+
+def commit_and_project(
+    board_path,
+    commit,
+    *,
+    store=None,
+    lock=None,
+    caller_board_max=None,
+    mode=None,
+    env=None,
+    timeout=DEFAULT_BOARD_LOCK_TIMEOUT,
+    project=True,
+    extract_message=None,
+):
+    """Acquire `<board>.lock` BEFORE committing so `board_max` floor and projection stay ordered and monotonic.
+
+    When `project=False` or `board_path is None`, skips `<board>.lock` and commits directly with `caller_board_max`.
+    If acquiring `<board>.lock` or reading `board_path` fails (e.g. `TimeoutError` within `timeout`), falls back
+    fail-soft: commits to SQLite with `caller_board_max` and attaches a projection warning without losing the message.
+    """
+    if not project or board_path is None:
+        return commit(caller_board_max)
+
+    target = Path(board_path)
+    warnings = []
+    resolved_mode = projection_mode(explicit=mode, env=env, warnings=warnings)
+    lock_cm = board_lock(target, timeout=timeout)
+    try:
+        lock_cm.__enter__()
+    except Exception as exc:
+        result = commit(caller_board_max)
+        msg = extract_message(result) if extract_message else result
+        if isinstance(msg, dict):
+            if warnings:
+                msg.setdefault("warnings", []).extend(warnings)
+            msg.setdefault("warnings", []).append(
+                f"coord projection: {type(exc).__name__}: {exc}; message committed to mu_coord only"
+            )
+        return result
+
+    exc_info = (None, None, None)
+    try:
+        try:
+            file_max = read_board_max(target)
+        except Exception as exc:
+            result = commit(caller_board_max)
+            msg = extract_message(result) if extract_message else result
+            if isinstance(msg, dict):
+                if warnings:
+                    msg.setdefault("warnings", []).extend(warnings)
+                msg.setdefault("warnings", []).append(
+                    f"coord projection: {type(exc).__name__}: {exc}; message committed to mu_coord only"
+                )
+            return result
+
+        floor = max(int(caller_board_max or 0), file_max) or None
+        result = commit(floor)
+        msg = extract_message(result) if extract_message else result
+        if msg is not None:
+            try:
+                if resolved_mode == "render":
+                    if store is None:
+                        raise ValueError("render projection requires a CoordStore")
+                    if lock is not None:
+                        with lock:
+                            rendered = render_board(store)
+                    else:
+                        rendered = render_board(store)
+                    write_atomic(target, rendered)
+                else:
+                    append_board_message(target, msg)
+            except Exception as exc:
+                warnings.append(
+                    f"coord projection: {type(exc).__name__}: {exc}; message committed to mu_coord only"
+                )
+        if warnings and isinstance(msg, dict):
+            msg.setdefault("warnings", []).extend(warnings)
+        return result
+    except BaseException:
+        exc_info = sys.exc_info()
+        raise
+    finally:
+        lock_cm.__exit__(*exc_info)

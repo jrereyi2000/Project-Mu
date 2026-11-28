@@ -151,21 +151,28 @@ def resolve_db_path(db_path: Path | str | None = None, *, env: dict | None = Non
     return default_db_path(env=env)
 
 
-def default_board_path(start: Path | str | None = None, *, env: dict | None = None) -> Path | None:
-    """`<main checkout>/AGENT_CONVERSATION.md` outside pytest; None under pytest for strict test isolation.
+def default_board_path(start: Path | str | None = None, *, env: dict | None = None,
+                       db_path: Path | str | None = None, ignore_pytest: bool = False) -> Path | None:
+    """`<main checkout>/AGENT_CONVERSATION.md` outside pytest ONLY when `db_path` is the live default DB.
 
-    Under pytest (`PYTEST_CURRENT_TEST` in `os.environ` or `env`), returning None ensures no test can accidentally
-    write to the live `AGENT_CONVERSATION.md` unless it explicitly passes `board_path=...` or `MU_COORD_BOARD`.
+    Under pytest (`PYTEST_CURRENT_TEST` in `os.environ` or `env`, unless `ignore_pytest=True`), or when `db_path` /
+    `MU_COORD_DB` points at a non-default or scratch database, returning None ensures no test or scratch CLI call
+    can accidentally project into the live `AGENT_CONVERSATION.md` unless `board_path=...` or `MU_COORD_BOARD` is given.
     """
     env_map = os.environ if env is None else env
-    if env_map.get(TEST_RUN_ENV_VAR) or os.environ.get(TEST_RUN_ENV_VAR):
+    if not ignore_pytest and (env_map.get(TEST_RUN_ENV_VAR) or os.environ.get(TEST_RUN_ENV_VAR)):
+        return None
+    resolved_db = resolve_db_path(db_path, env=env_map)
+    live_db = default_db_path(start, env=env_map)
+    if os.path.realpath(os.fspath(resolved_db)) != os.path.realpath(os.fspath(live_db)):
         return None
     root = main_checkout(start) or Path(__file__).resolve().parents[2]
     return root / BOARD_RELATIVE_PATH
 
 
-def resolve_board_path(board_path: Path | str | bool | None = None, *, env: dict | None = None) -> Path | None:
-    """The board file to project into, or None when projection is disabled (e.g. under pytest or `board_path=False`)."""
+def resolve_board_path(board_path: Path | str | bool | None = None, *, env: dict | None = None,
+                       db_path: Path | str | None = None, ignore_pytest: bool = False) -> Path | None:
+    """The board file to project into, or None when projection is disabled (pytest, scratch DB, or `board_path=False`)."""
     if board_path is False:
         return None
     if board_path is not None:
@@ -175,7 +182,7 @@ def resolve_board_path(board_path: Path | str | bool | None = None, *, env: dict
     stated = (env_map.get(BOARD_ENV_VAR) or "").strip()
     if stated:
         return Path(stated)
-    return default_board_path(env=env_map)
+    return default_board_path(env=env_map, db_path=db_path, ignore_pytest=ignore_pytest)
 
 
 # ------------------------------------------------------------------------------------------- connection ---

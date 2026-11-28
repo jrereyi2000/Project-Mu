@@ -351,7 +351,8 @@ def cmd_mcp_stdio(args):
 def cmd_serve(args):
     from tools.mu_coord import server
 
-    server.serve(host=args.host, port=args.port, bind_host=args.bind_host)
+    app = server.create_app(db_path=args.db, board_path=args.board)
+    server.serve(app=app, host=args.host, port=args.port, bind_host=args.bind_host)
     return EXIT_OK
 
 

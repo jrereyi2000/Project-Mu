@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import urllib.error
 import urllib.parse
@@ -32,6 +33,8 @@ import urllib.request
 from pathlib import Path
 
 from tools.mu_coord.render import (
+    DEFAULT_BOARD_LOCK_TIMEOUT,
+    commit_and_project,
     projection_mode as resolve_projection_mode,
     render_board,
     render_decisions_md,
@@ -152,6 +155,34 @@ def _jr_token_from(env, token):
     return (token if token is not None else (env.get(JR_TOKEN_ENV) or "")).strip()
 
 
+def _parse_dotenv_value(raw_value):
+    """Parse one `.env` value, stripping trailing `# comment` outside quotes while preserving `#` inside quotes."""
+    val = raw_value.strip()
+    if not val:
+        return ""
+    if val[0] in ('"', "'"):
+        quote = val[0]
+        chars = []
+        i = 1
+        while i < len(val):
+            ch = val[i]
+            if quote == '"' and ch == "\\" and i + 1 < len(val) and val[i + 1] in ('"', "\\", "#"):
+                chars.append(val[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                rest = val[i + 1 :].strip()
+                if not rest or rest.startswith("#"):
+                    return "".join(chars)
+                return val
+            chars.append(ch)
+            i += 1
+        return val
+    if val.startswith("#"):
+        return ""
+    return re.split(r"\s+#", val, maxsplit=1)[0].strip()
+
+
 def read_safe_dotenv(env_file=None, *, env=None):
     """Read only `SAFE_DOTENV_KEYS` from `<main checkout>/.env` (or `env_file`), failing soft on errors.
 
@@ -179,10 +210,7 @@ def read_safe_dotenv(env_file=None, *, env=None):
         key = key.strip()
         if key not in SAFE_DOTENV_KEYS:
             continue
-        val = value.strip()
-        if len(val) >= 2 and ((val[0] == '"' and val[-1] == '"') or (val[0] == "'" and val[-1] == "'")):
-            val = val[1:-1]
-        parsed[key] = val
+        parsed[key] = _parse_dotenv_value(value)
     return parsed
 
 
@@ -209,15 +237,20 @@ class CoordClient:
     """
 
     def __init__(self, *, url=None, token=None, db_path=None, env=None, store=None, lock=None, timeout=None,
-                 create=True, jr_token=None, env_file=None, board_path=None, projection_mode=None):
+                 create=True, jr_token=None, env_file=None, board_path=None, projection_mode=None,
+                 projection_timeout=None):
         self.env = _build_env(env, env_file=env_file)
         self.timeout = float(timeout or DEFAULT_TIMEOUT)
         self.create = bool(create)
         self.warning = ""
         self.mode = "local"
         self.base_url = ""
-        self.board_path = resolve_board_path(board_path, env=self.env)
+        effective_db = store.db_path if store is not None else resolve_db_path(db_path, env=self.env)
+        self.board_path = resolve_board_path(board_path, env=self.env, db_path=effective_db)
         self.projection_mode = projection_mode
+        self.projection_timeout = float(
+            DEFAULT_BOARD_LOCK_TIMEOUT if projection_timeout is None else projection_timeout
+        )
         self.token = _token_from(self.env, token)
         # JR's authority when this process holds it: sent over HTTP as `X-Mu-JR-Token` (verified by the daemon), or
         # `jr=bool(self.jr_token)` in unauthenticated local mode. `/mcp` and `mcp-stdio` pass `jr_token=""`.
@@ -370,7 +403,7 @@ class CoordClient:
         if on_render_only and resolve_projection_mode(explicit=explicit, env=self.env) != "render":
             return []
         return try_project_board(self.board_path, store=self._store, lock=self._lock, message=message,
-                                 mode=explicit, env=self.env)
+                                 mode=explicit, env=self.env, timeout=self.projection_timeout)
 
     # -- sessions ---------------------------------------------------------------------------------------------
 
@@ -396,27 +429,39 @@ class CoordClient:
         return self._request("POST", f"/sessions/{urllib.parse.quote(label, safe='')}/heartbeat",
                              body={"status": status})
 
-    def sign_off(self, label, *, landed=None, open_items=None, summary="", record_message=True, project=True):
+    def sign_off(self, label, *, landed=None, open_items=None, summary="", record_message=True, project=True,
+                 board_max=None):
         """Sign a session off: status, leases, own QUESTIONs and the SIGN-OFF message, atomically.
 
         `record_message=False` flips the status without posting a second SIGN-OFF, which is what the board bridge asks
         for after it has recorded the session's own verbatim message (audit-h W3-M2).
         """
         if self.mode == "local":
+            if project and record_message and self.board_path is not None:
+                return commit_and_project(
+                    self.board_path,
+                    lambda floor: self._local(
+                        "sign_off", label, landed=landed, open_items=open_items, summary=summary,
+                        post_message=True, jr=bool(self.jr_token), board_max=floor,
+                    ),
+                    store=self._store,
+                    lock=self._lock,
+                    caller_board_max=board_max,
+                    mode=self._effective_projection_mode(),
+                    env=self.env,
+                    timeout=self.projection_timeout,
+                    project=True,
+                    extract_message=lambda res: res.get("message") if isinstance(res, dict) else None,
+                )
             result = self._local("sign_off", label, landed=landed, open_items=open_items, summary=summary,
-                                 post_message=record_message, jr=bool(self.jr_token))
+                                 post_message=record_message, jr=bool(self.jr_token), board_max=board_max)
             if project:
-                msg = result.get("message")
-                if msg is not None:
-                    warnings = self._project_after_write(message=msg)
-                    if warnings:
-                        msg.setdefault("warnings", []).extend(warnings)
-                elif record_message:
-                    self._project_after_write(on_render_only=True)
+                self._project_after_write(on_render_only=True)
             return result
         return self._request("POST", f"/sessions/{urllib.parse.quote(label, safe='')}/signoff",
                              body={"landed": landed, "open_items": open_items, "summary": summary,
-                                   "record_message": record_message, "project": bool(project)})
+                                   "record_message": record_message, "project": bool(project),
+                                   "board_max": board_max})
 
     # -- leases -----------------------------------------------------------------------------------------------
 
@@ -531,15 +576,22 @@ class CoordClient:
         of projecting onto `AGENT_CONVERSATION.md` (used by `tools/agent_board_post.py`, which already holds the lock).
         """
         if self.mode == "local":
-            result = self._local("post_message", sender_label, sender_model, kind, summary, topic=topic,
-                                 to_labels=to_labels, to_roles=to_roles, reply_to=reply_to, trace_id=trace_id,
-                                 artifact_path=artifact_path, principal=principal, jr=bool(self.jr_token),
-                                 board_max=board_max)
-            if project:
-                warnings = self._project_after_write(message=result)
-                if warnings:
-                    result.setdefault("warnings", []).extend(warnings)
-            return result
+            return commit_and_project(
+                self.board_path,
+                lambda floor: self._local(
+                    "post_message", sender_label, sender_model, kind, summary, topic=topic,
+                    to_labels=to_labels, to_roles=to_roles, reply_to=reply_to, trace_id=trace_id,
+                    artifact_path=artifact_path, principal=principal, jr=bool(self.jr_token),
+                    board_max=floor,
+                ),
+                store=self._store,
+                lock=self._lock,
+                caller_board_max=board_max,
+                mode=self._effective_projection_mode(),
+                env=self.env,
+                timeout=self.projection_timeout,
+                project=bool(project),
+            )
         return self._request("POST", "/messages", body={
             "sender_label": sender_label, "sender_model": sender_model, "kind": kind, "summary": summary,
             "topic": topic, "to_labels": to_labels, "to_roles": to_roles, "reply_to": reply_to,

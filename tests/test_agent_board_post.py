@@ -1192,3 +1192,45 @@ def test_bridged_post_over_http_writes_board_once_without_deadlock(tmp_path, mon
         server.should_exit = True
         thread.join(timeout=15)
         store.close()
+
+
+def test_projection_mode_reads_dotenv_fallback(tmp_path, monkeypatch):
+    """L3 (audit-c1 M-2781): `agent_board_post.projection_mode()` reads `.env` when unset in `os.environ`."""
+    from tools import agent_board_post as module
+
+    monkeypatch.delenv("MU_COORD_PROJECTION_MODE", raising=False)
+    dotenv = tmp_path / ".env"
+    dotenv.write_text('MU_COORD_PROJECTION_MODE = "render" # flipped\n', encoding="utf-8")
+    assert module.projection_mode(env_file=dotenv) == "render"
+    monkeypatch.setenv("MU_COORD_PROJECTION_MODE", "append")
+    assert module.projection_mode(env_file=dotenv) == "append"
+
+
+def test_remote_pc2_bridged_post_projects_onto_pc1_board(tmp_path, monkeypatch):
+    """L5 (audit-c1 M-2781): remote PC-2 `agent_board_post` passes `project=True` so PC-1's daemon projects it."""
+    from tools import agent_board_post as module
+    from tools.mu_coord.server import create_app, start_background_server
+    from tools.mu_coord.store import CoordStore
+
+    pc1_board = write_board(tmp_path, name="pc1_board.md")
+    pc2_board = write_board(tmp_path, name="pc2_board.md")
+    store = CoordStore(tmp_path / "coord.db")
+    store.register_session("pc2-builder", "deepseek-v4.1-flash", "deepseek", "builder", "pc2")
+    app = create_app(store=store, token="", board_path=pc1_board, projection_mode="append")
+    server, thread, port = start_background_server(app)
+    try:
+        monkeypatch.setenv("MU_COORD_URL", f"http://127.0.0.1:{port}")
+        monkeypatch.setenv("MU_COORD_BRIDGE", "on")
+        monkeypatch.setenv("MU_BOX", "pc2")
+        monkeypatch.delenv("MU_COORD_DB", raising=False)
+
+        body = tmp_path / "body.md"
+        body.write_text("Posted from PC-2.\n", encoding="utf-8")
+        assert module.main(["--label", "pc2-builder", "--kind", "NOTICE", "--to", "all",
+                            "--body", str(body), "--model", "deepseek-v4.1-flash",
+                            "--board", str(pc2_board), "--lock-timeout", "2"]) == 0
+        assert "Posted from PC-2." in pc1_board.read_text(encoding="utf-8")
+    finally:
+        server.should_exit = True
+        thread.join(timeout=15)
+        store.close()

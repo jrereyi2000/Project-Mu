@@ -114,6 +114,9 @@ LABEL_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _ART_REF_RE = re.compile(r"^art:ART-\d{4,}$")
 _BOXED_REF_RE = re.compile(r"^(?P<box>pc1|pc2):(?P<rel>.+)$")
 _WINDOWS_ABS_RE = re.compile(r"^[A-Za-z]:[\\/]")
+# ASCII control chars (\x00-\x1f, \x7f) and Unicode line/paragraph separators (\u2028, \u2029) are refused in
+# non-summary header/Kind fields so no message metadata can inject a column-0 header into AGENT_CONVERSATION.md.
+_CONTROL_OR_LINE_SEP_RE = re.compile(r"[\x00-\x1f\x7f\u0085\u2028\u2029]")
 
 
 # ------------------------------------------------------------------------------------------------- exceptions ---
@@ -181,6 +184,7 @@ def _reject_reserved_human_label(label, *, jr, what="session label"):
 
 def _label(value, what="session label"):
     """A live label: required, and ASCII kebab-case (`^[a-z0-9]+(?:-[a-z0-9]+)*$`) per audit-c1 P3/M-2711."""
+    _validate_single_line(value, what, reject_delimiter=True)
     text = _required(value, what)
     if not LABEL_RE.match(text):
         raise ValidationError(
@@ -215,6 +219,22 @@ def _message_number(message_id):
     return f"M-{int(message_id):04d}"
 
 
+def _validate_single_line(value, what, *, reject_delimiter=False):
+    """Refuse control characters, line breaks, and (optionally) the header delimiter `' · '` in metadata fields."""
+    if value is None:
+        return None
+    text = str(value)
+    if _CONTROL_OR_LINE_SEP_RE.search(text):
+        raise ValidationError(
+            f"{what} contains a control character or line separator; header fields must be single-line"
+        )
+    if reject_delimiter and " · " in text:
+        raise ValidationError(
+            f"{what} contains the header separator ' · '; header fields cannot forge board delimiters"
+        )
+    return text
+
+
 def validate_reference(value, what="artifact path"):
     """A box-prefixed repo-relative path (`pc1:...`) or `art:ART-NNNN`, or None; absolute paths are refused.
 
@@ -224,6 +244,7 @@ def validate_reference(value, what="artifact path"):
     """
     if value is None:
         return None
+    _validate_single_line(value, what, reject_delimiter=True)
     text = str(value).strip()
     if not text:
         return None
@@ -381,6 +402,7 @@ class CoordStore:
         label = _required(label, "session label")
         _reject_reserved_human_label(label, jr=jr, what="session label")
         label = _label(label, "session label")
+        _validate_single_line(model, "model id", reject_delimiter=True)
         model = _required(model, "model id")
         agent_class = _choice(agent_class, AGENT_CLASSES, "agent_class")
         role = _choice(role, SESSION_ROLES, "role")
@@ -455,7 +477,8 @@ class CoordStore:
                             (now_iso, to_iso(now + timedelta(seconds=ttl)), lease["resource_key"]))
             return dict(self._session(cur, label))
 
-    def sign_off(self, label, *, landed=None, open_items=None, summary="", post_message=True, jr=False):
+    def sign_off(self, label, *, landed=None, open_items=None, summary="", post_message=True, jr=False,
+                 board_max=None):
         """Sign a session off atomically: status, released leases, closed QUESTIONS, one SIGN-OFF message, events.
 
         Everything lands in one transaction, so no observer sees a session that has signed off while still holding a
@@ -502,7 +525,7 @@ class CoordStore:
                 message = self._post_message(
                     cur, label, session["model"], "SIGN-OFF", signoff_summary,
                     topic="general", to_labels=[ALL_TOKEN], principal="agent", trace_id="session.signoff",
-                    allow_signed_off=True,
+                    allow_signed_off=True, floor=board_max,
                 )
             self._event(cur, "session.signoff", label, "session", label,
                         {"released": released, "kept_detached": kept, "questions_closed": closed_questions,
@@ -958,7 +981,9 @@ class CoordStore:
         """The transaction body of `post_message`: `sign_off` and the launch hook post inside their own write."""
         sender_label = _required(sender_label, "sender_label")
         sender_label = _label(sender_label, "sender_label")
+        _validate_single_line(sender_model, "sender_model", reject_delimiter=True)
         sender_model = _required(sender_model, "sender_model")
+        _validate_single_line(kind, "kind", reject_delimiter=True)
         kind = _required(kind, "kind").upper().replace("_", "-")
         kind = KIND_ALIASES.get(kind, kind)
         if kind not in KINDS:
@@ -968,7 +993,20 @@ class CoordStore:
         if len(summary) > SUMMARY_SOFT_LIMIT:
             summary = summary[:SUMMARY_SOFT_LIMIT - 1].rstrip() + "…"
             warnings.append(f"summary was longer than {SUMMARY_SOFT_LIMIT} characters and was truncated")
+        if topic is not None:
+            _validate_single_line(topic, "topic", reject_delimiter=True)
         topic = (str(topic or "").strip() or "general").lstrip("#")
+        if trace_id is not None:
+            _validate_single_line(trace_id, "trace_id", reject_delimiter=True)
+        clean_trace_id = None if trace_id is None else (str(trace_id).strip() or None)
+        raw_labels = [to_labels] if isinstance(to_labels, str) else (list(to_labels) if to_labels is not None else [])
+        for item in raw_labels:
+            if item is not None:
+                _validate_single_line(item, "to_labels recipient", reject_delimiter=True)
+        raw_roles = [to_roles] if isinstance(to_roles, str) else (list(to_roles) if to_roles is not None else [])
+        for item in raw_roles:
+            if item is not None:
+                _validate_single_line(item, "to_roles recipient", reject_delimiter=True)
         principal = _choice(principal, PRINCIPALS, "principal")
         if principal != "human":
             session = self._session(cur, sender_label, required=False)
@@ -988,7 +1026,7 @@ class CoordStore:
             "INSERT INTO messages (trace_id, reply_to, sender_label, sender_model, principal, kind, topic,"
             " to_labels_json, to_roles_json, summary, artifact_path, created_at)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (None if trace_id is None else str(trace_id).strip(), reply_to, sender_label, sender_model, principal,
+            (clean_trace_id, reply_to, sender_label, sender_model, principal,
              kind, topic, _json_list(labels, "to_labels"), _json_list(roles, "to_roles"), summary, reference, now),
         )
         message_id = cur.lastrowid
@@ -1013,7 +1051,7 @@ class CoordStore:
             "summary": summary,
             "artifact_path": reference,
             "reply_to": reply_to,
-            "trace_id": trace_id,
+            "trace_id": clean_trace_id,
             "created_at": now,
             "to_labels": labels,
             "to_roles": roles,
