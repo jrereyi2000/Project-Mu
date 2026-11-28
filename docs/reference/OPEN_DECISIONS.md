@@ -1002,7 +1002,24 @@ numbers), D101, `headshots/facescan/calibrate.py`, `tools/facescan_build.TIER_T_
 
 ---
 
-**Status of the forty-eight: all decided (D1–D46 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
+### D47 · Franchise Mod — is our supersim-half repack enough to restart league runs?
+**DECIDED 2026-11-28 (JR: "fine to wait until the mod is completely ported over to restart league runs").** **League runs stay paused
+until the franchise mod is ported completely** — not just the sim half. No P5 shadow season, no `/tune supersim`, no scored season
+resumes on a partially ported mod.
+**Where the port stands.** `78b45942` builds `franchise_supersim_b3487916` — **157 touched EBX assets, 2,184 ops, 82,025 B** — and it
+applied cleanly in `Mu Bench` with the value read-back. That is the **supersim half only**: `audit-h`'s F1 (M-2663) is that
+`FranchiseMod2.2` also carries **non-supersim payloads** — legacy XML, FTC and Lua — which no one has inventoried yet, so what the
+complete port must reproduce is currently unknown.
+**Next unit.** **Inventory the rest of the release, then port it**, using the same owned-build method that worked for the EBX half.
+That inventory is offline work on the `.fbmod` we already hold — no PC, no season — and it is what turns "the sim half" into "the
+mod".
+**Caveat to carry.** The values in our repack are **ours now** and unmeasured: the 0.205 reference was Sabos' 2.2 on the old build,
+so the first league run after the port is a **measurement**, not a tuning pass.
+**Evidence.** `78b45942`, `FRANCHISE_REPACK_SPIKE.md`, M-2663 (F1), M-2256/M-2663 for the applied proof, `M-2703`.
+
+---
+
+**Status of the forty-nine: all decided (D1–D47 on PC-1, D100–D102 on PC-2).** D29–D33 record JR's 2026-11-14/16/17 answers to the P8-12 §6questions, the counterpart-memory F-4 off-the-record question, the regional-accent PoC, press-facts INF-1 and Tier T's Q1/Q2/Q4. Two
 new-work proposals remain open for planning, not decisions: (i) special interview types beyond post-game
 (preseason/postseason), (ii) a comprehensive art audit of newsroom article types — both posted to the board M-1554
 for orchestrator-3 to spawn up to Hydrogen `/propose` sessions.
