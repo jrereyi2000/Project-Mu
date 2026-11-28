@@ -29,6 +29,7 @@ RESULT_FIELDS = (
     "png_sha256",
     "mod",
     "resources",
+    "duplicate",
     "ok",
     "error",
 )
@@ -58,6 +59,19 @@ def _normalise_resources(resources: Any, where: str) -> list[dict] | None:
     return clean
 
 
+def _normalise_duplicate(duplicate: Any, where: str) -> dict | None:
+    if duplicate is None:
+        return None
+    if not isinstance(duplicate, Mapping):
+        raise ManifestError(f"{where}: 'duplicate' must be an object")
+    return {
+        "brt_updated": duplicate.get("brt_updated"),
+        "sbd_updated": duplicate.get("sbd_updated"),
+        "sbd_note": duplicate.get("sbd_note"),
+        "references_rewritten": duplicate.get("references_rewritten"),
+    }
+
+
 def normalise_result(row: Any, where: str = "results") -> dict:
     """One result row with exactly `RESULT_FIELDS`, validated. Raises `ManifestError`."""
     if not isinstance(row, Mapping):
@@ -75,6 +89,7 @@ def normalise_result(row: Any, where: str = "results") -> dict:
     error = row.get("error")
     out["error"] = None if error in (None, "") else str(error)
     out["resources"] = _normalise_resources(row.get("resources"), where)
+    out["duplicate"] = _normalise_duplicate(row.get("duplicate"), where)
     return out
 
 
@@ -159,6 +174,7 @@ def read_manifest(path: Path | str) -> dict:
         error = row.get("error")
         clean["error"] = None if error in (None, "") else str(error)
         clean["resources"] = _normalise_resources(row.get("resources"), f"{path}: results[{index}]")
+        clean["duplicate"] = _normalise_duplicate(row.get("duplicate"), f"{path}: results[{index}]")
         rows.append(clean)
 
     players = data.get("players")
@@ -174,7 +190,7 @@ def merge_results(
     previous: Sequence[Mapping[str, Any]] | None,
     current: Sequence[Mapping[str, Any]],
     *,
-    keep: Sequence[str] = ("mod", "resources"),
+    keep: Sequence[str] = ("mod", "resources", "duplicate"),
 ) -> list[dict]:
     """Earlier manifest rows overlaid with this run's rows, one per player.
 

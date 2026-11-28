@@ -1277,3 +1277,155 @@ def test_check_cli_defaults_its_threshold_to_the_tier_t_floor(tmp_path, capsys):
     assert rows[0]["status"] == "OK" and rows[0]["cosine"] == "0.3300"
     assert summary["passed"] == 1 and summary["failed"] == 0
 
+
+# --- M-2750 / M-2712 F4 & F7: duplicate resolution flags, Windows --mod path, provenance --------
+
+def test_validate_duplicate_preserves_and_enforces_resolution_flags():
+    base_payload = {
+        "ok": True,
+        "source": "anzalonealex_12613",
+        "new_asset": "BassTyler_21170",
+        "folder": "content/characters/player/players/b/basstyler_21170",
+        "resources": [
+            {"type": "MeshSet", "name": "basstyler_21170_mesh"},
+            {"type": "Texture", "name": "basstyler_21170_color"},
+        ],
+        "brt_updated": True,
+        "sbd_updated": True,
+        "references_rewritten": 4,
+    }
+    contract = build_cli._validate_duplicate(base_payload, "BassTyler_21170")
+    assert contract["duplicate"] == {
+        "brt_updated": True,
+        "sbd_updated": True,
+        "sbd_note": None,
+        "references_rewritten": 4,
+    }
+    assert contract["brt_updated"] is True
+    assert contract["sbd_updated"] is True
+    assert contract["references_rewritten"] == 4
+
+    for bad_fields, needle in [
+        ({"brt_updated": False}, "playerhead_brt"),
+        ({"sbd_updated": False, "sbd_note": "no mesh"}, "ShaderBlockDepot"),
+        ({"sbd_note": "UpdateSBDTextures threw"}, "ShaderBlockDepot"),
+        ({"references_rewritten": 0}, "references_rewritten"),
+    ]:
+        payload = {**base_payload, **bad_fields}
+        with pytest.raises(FacescanError) as info:
+            build_cli._validate_duplicate(payload, "BassTyler_21170")
+        assert needle in str(info.value)
+
+
+def test_build_cohort_records_duplicate_flags_and_surfaces_zero_rewritten_refs(tmp_path):
+    painted = tmp_path / "painted"
+    png_one = _png(painted / "BassTyler_21170.png", 64, 64)
+    png_two = _png(painted / "HancockJordan_15316.png", 64, 64)
+    cohort_path = _cohort(tmp_path, [
+        {**_player(152, "Tyler Bass", tmp_path / "152.png", "anzalonealex_12613"), "pgid": 21170},
+        {**_player(974, "Jordan Hancock", tmp_path / "974.png", "baileyjake_20480"), "pgid": 15316},
+    ])
+    cohort = cohort_lib.load_cohort(cohort_path)
+    manifest_path = tmp_path / "manifest.json"
+    manifest_lib.write_manifest(manifest_path, cohort, [
+        _painted_row(152, "BassTyler_21170", "anzalonealex_12613", png_one),
+        _painted_row(974, "HancockJordan_15316", "baileyjake_20480", png_two),
+    ])
+
+    def harness(cmd):
+        if cmd[0] == "duplicate-face":
+            name = cmd[3]
+            return {
+                "ok": True,
+                "source": cmd[2],
+                "new_asset": name,
+                "folder": f"content/characters/player/players/{name[0].lower()}/{name.lower()}",
+                "resources": [
+                    {"type": "MeshSet", "name": f"{name.lower()}_mesh"},
+                    {"type": "Texture", "name": f"{name.lower()}_color"},
+                ],
+                "brt_updated": True,
+                "sbd_updated": True,
+                "references_rewritten": 5 if name == "BassTyler_21170" else 0,
+            }
+        if cmd[0] in ("import-texture", "export-mod"):
+            return {"ok": True}
+        raise AssertionError(cmd)
+
+    summary = build_cli.build_cohort(
+        cohort_path,
+        painted_dir=painted,
+        manifest_path=manifest_path,
+        project=tmp_path / "p.fbproject",
+        mod=tmp_path / "Mu_Pilot.fbmod",
+        harness=harness,
+    )
+    assert summary["built"] == 1 and summary["failed"] == 1
+    manifest = manifest_lib.read_manifest(manifest_path)
+    rows = {row["player_id"]: row for row in manifest["results"]}
+    assert rows[152]["ok"] is True
+    assert rows[152]["duplicate"] == {
+        "brt_updated": True,
+        "sbd_updated": True,
+        "sbd_note": None,
+        "references_rewritten": 5,
+    }
+    assert rows[974]["ok"] is False
+    assert "references_rewritten" in rows[974]["error"]
+    assert rows[974]["duplicate"]["references_rewritten"] == 0
+
+
+def test_build_cohort_keeps_windows_mod_path_intact(tmp_path):
+    painted = tmp_path / "painted"
+    png_one = _png(painted / "BassTyler_21170.png", 64, 64)
+    cohort_path = _cohort(tmp_path, [
+        {**_player(152, "Tyler Bass", tmp_path / "152.png", "anzalonealex_12613"), "pgid": 21170},
+    ])
+    win_mod = r"C:\Madden27Modding\MuCyberfaces\Mu_Pilot.fbmod"
+    manifest_path = tmp_path / "manifest.json"
+    calls: list = []
+
+    summary = build_cli.build_cohort(
+        cohort_path,
+        painted_dir=painted,
+        manifest_path=manifest_path,
+        project=r"C:\Madden27Modding\MuCyberfaces\pilot.fbproject",
+        mod=win_mod,
+        harness=_fake_harness(calls),
+    )
+
+    assert summary["ok"] is True
+    assert summary["mod"] == win_mod
+    manifest = manifest_lib.read_manifest(manifest_path)
+    assert manifest["results"][0]["mod"] == win_mod
+
+
+def test_calibrate_writes_score_provenance(tmp_path):
+    colours = {101: (200, 10, 10), 102: (10, 200, 10)}
+    players = []
+    for pid, rgb in colours.items():
+        headshot = _png(tmp_path / "headshots" / f"{pid}.png", 16, 16, rgb=rgb)
+        players.append(_player(pid, f"Gen Player{pid}", headshot, "gen_2_N_N_001"))
+    cohort_path = _cohort(tmp_path, players)
+    cohort = cohort_lib.load_cohort(cohort_path)
+    for player in cohort["players"]:
+        asset = cohort_lib.player_asset_name(player)
+        _png(tmp_path / "renders" / asset / "front.png", 16, 16, rgb=colours[player["player_id"]])
+
+    def custom_embed(path):
+        from PIL import Image
+        with Image.open(path) as image:
+            return np.asarray(image.convert("RGB"), dtype=float).reshape(-1, 3).mean(axis=0) - 100
+
+    out_json = tmp_path / "cal.json"
+    summary = build_cli.calibrate_cohort(
+        cohort_path, preview_dir=tmp_path / "renders", out=out_json, embed=custom_embed,
+    )
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    for holder in (summary, payload):
+        prov = holder["provenance"]
+        assert prov["embedder"] == "custom_embed"
+        assert prov["target_set"] == "ai_headshots:pilot"
+        assert isinstance(prov["commit"], str) and len(prov["commit"]) >= 7
+
+

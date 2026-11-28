@@ -308,3 +308,21 @@ def test_a_torso_that_crosses_the_line_is_still_refused(tmp_path):
 
     assert not crop.ok and crop.box is None
     assert "no lit head in the render panel" in crop.reason
+
+
+def test_a_high_topped_tall_blob_that_overshoots_the_torso_line_is_refused(tmp_path):
+    """Commit audit 121032: a blob starting above 0.45*H and <=0.45*H tall cannot stretch to 0.72*H."""
+    frame = _page_with_block(tmp_path, "tall_blob.png", (0.44, 0.30, 0.58, 0.72))
+    crop = ingame.head_crop(frame)
+
+    assert not crop.ok and crop.box is None
+    assert "no lit head in the render panel" in crop.reason
+
+
+def test_a_wide_shoulder_blob_starting_above_neck_top_is_refused(tmp_path):
+    """Commit audit 121032: a wide merged head+shoulder blob starting at 0.44*H is refused."""
+    frame = _page_with_block(tmp_path, "wide_shoulder.png", (0.39, 0.44, 0.61, 0.74))
+    crop = ingame.head_crop(frame)
+
+    assert not crop.ok and crop.box is None
+    assert "no lit head in the render panel" in crop.reason

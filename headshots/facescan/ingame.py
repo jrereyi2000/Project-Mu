@@ -80,6 +80,9 @@ BLOB_BOTTOM_MAX_SHARE = 0.62
 #: (1207,295), bottom 672 against a 670 limit — two pixels over, the only reason it was refused.)
 NECK_TOP_MAX_SHARE = 0.45
 NECK_HEIGHT_MAX_SHARE = 0.45
+#: Direct cap on how far a head-with-neck blob may cross `BLOB_BOTTOM_MAX_SHARE` (Bass's real
+#: `152.png` is +0.0022*H, while Bishop's merged shoulder blob in `213.png` hits +0.1022*H).
+NECK_OVERSHOOT_MAX_SHARE = 0.04
 #: A head's width, as a share of the frame width (the measured face is 217/1920 = 0.113).
 HEAD_WIDTH_SHARE = (0.04, 0.30)
 
@@ -188,6 +191,7 @@ def _head_blob(gray, width: int, height: int) -> tuple[tuple[int, int, int, int]
 
     min_area = MIN_BLOB_SHARE * width * height
     bottom_limit = BLOB_BOTTOM_MAX_SHARE * height
+    neck_limit = bottom_limit + NECK_OVERSHOOT_MAX_SHARE * height
     candidates: list[tuple[int, int, int, int, int]] = []
     rejected = 0
     for index in range(1, count):
@@ -195,7 +199,9 @@ def _head_blob(gray, width: int, height: int) -> tuple[tuple[int, int, int, int]
         if area < min_area:
             continue
         if y + h > bottom_limit and not (
-                y <= NECK_TOP_MAX_SHARE * height and h <= NECK_HEIGHT_MAX_SHARE * height):
+                y <= NECK_TOP_MAX_SHARE * height
+                and h <= NECK_HEIGHT_MAX_SHARE * height
+                and y + h <= neck_limit):
             rejected += 1
             continue
         if not (BLOB_ASPECT[0] <= w / float(h) <= BLOB_ASPECT[1]):

@@ -94,6 +94,28 @@ def _resolve(value: Path | str | None, default: Path) -> Path:
     return Path(value) if value else default
 
 
+def _looks_windows_path(value: str) -> bool:
+    return len(value) >= 2 and ((value[1] == ":" and value[0].isalpha()) or value.startswith("\\\\"))
+
+
+def _stable_path(path: Path) -> str:
+    """Resolve POSIX paths without mangling Windows paths like `C:\\...` on WSL."""
+    raw = str(path)
+    return raw if _looks_windows_path(raw) else str(path.resolve())
+
+
+def _git_commit() -> str | None:
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+            capture_output=True, text=True, timeout=5,
+        )
+    except OSError:
+        return None
+    sha = (proc.stdout or "").strip()
+    return sha if proc.returncode == 0 and sha else None
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
@@ -208,12 +230,23 @@ def _select_color_resource(resources: Sequence[Mapping[str, Any]], new_asset: st
     return exact_non_tex or fallback_tex or fallback_non_tex
 
 
+def _extract_duplicate_meta(result: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "brt_updated": result.get("brt_updated"),
+        "sbd_updated": result.get("sbd_updated"),
+        "sbd_note": result.get("sbd_note"),
+        "references_rewritten": result.get("references_rewritten"),
+    }
+
+
 def _validate_duplicate(result: Any, asset_name: str) -> dict:
-    """Check U1's JSON contract: `{ok, source, new_asset, folder, resources, brt_updated}`.
+    """Check U1's JSON contract: `{ok, source, new_asset, folder, resources, brt_updated, sbd_updated, references_rewritten}`.
 
     `new_asset` must be the requested name (case-insensitively: the folder is lowercased) and
     `folder` must end in it; the resource list must carry a `_color` texture, which is the res
-    the painted PNG overwrites. Returns the normalised resources plus the colour res name.
+    the painted PNG overwrites. Preserves `brt_updated`, `sbd_updated`, `sbd_note`, and
+    `references_rewritten` and fails when any present resolution flag indicates an un-rewritten
+    BRT, ShaderBlockDepot, or reference graph.
     """
     result = _require_ok(result, "duplicate-face")
     new_asset = result.get("new_asset")
@@ -247,7 +280,43 @@ def _validate_duplicate(result: Any, asset_name: str) -> dict:
             f"the duplicate {new_asset} carries no _color resource (resources: {names}); "
             "there is no texture to import the painted face over"
         )
-    return {"new_asset": new_asset, "folder": folder, "resources": resources, "color_resource": colour}
+    meta = _extract_duplicate_meta(result)
+    if "brt_updated" in result and result["brt_updated"] is not True:
+        raise FacescanError(
+            f"duplicate-face for {new_asset} did not update playerhead_brt "
+            f"(brt_updated={result.get('brt_updated')!r})"
+        )
+    if "sbd_updated" in result and result["sbd_updated"] is not True:
+        note = f": {result.get('sbd_note')}" if result.get("sbd_note") else ""
+        raise FacescanError(
+            f"duplicate-face for {new_asset} failed to update ShaderBlockDepot "
+            f"(sbd_updated={result.get('sbd_updated')!r}{note})"
+        )
+    if "sbd_note" in result and result.get("sbd_note"):
+        raise FacescanError(
+            f"duplicate-face for {new_asset} reported ShaderBlockDepot note: {result.get('sbd_note')}"
+        )
+    if "references_rewritten" in result and result["references_rewritten"] is not None:
+        try:
+            rewritten = int(result["references_rewritten"])
+        except (TypeError, ValueError) as exc:
+            raise FacescanError(
+                f"duplicate-face for {new_asset} returned non-numeric references_rewritten="
+                f"{result.get('references_rewritten')!r}"
+            ) from exc
+        if rewritten <= 0:
+            raise FacescanError(
+                f"duplicate-face for {new_asset} rewrote 0 references (references_rewritten={rewritten}); "
+                "duplicated blueprint/BRT still points at donor"
+            )
+    return {
+        "new_asset": new_asset,
+        "folder": folder,
+        "resources": resources,
+        "color_resource": colour,
+        "duplicate": meta,
+        **meta,
+    }
 
 
 # --- library & match ------------------------------------------------------------------------------
@@ -344,9 +413,14 @@ def calibrate_cohort(
         "photo": Path(str(player.get("headshot") or "")),
     } for player in cohort["players"]]
     out_path = _resolve(out, work / "calibration.json")
+    provenance = {
+        "embedder": "buffalo_l" if embed is None else getattr(embed, "__name__", type(embed).__name__),
+        "target_set": f"ai_headshots:{Path(cohort_path).stem}",
+        "commit": _git_commit(),
+    }
     try:
         result = calibrate_lib.calibrate(rows, embed or match_lib.insightface_embedder(), out_path,
-                                         floor=TIER_T_FLOOR)
+                                         floor=TIER_T_FLOOR, provenance=provenance)
     except calibrate_lib.CalibrationError as exc:
         raise FacescanError(str(exc)) from exc
     summary = {key: value for key, value in result.items() if key != "per_head"}
@@ -386,9 +460,14 @@ def calibrate_library(
         rows.append({"asset": row["asset"], "render": base_heads.color_path(index, row).parent / "front.png",
                      "photo": photo_path})
     out_path = _resolve(out, data_dir() / "calibration" / "calibration.json")
+    provenance = {
+        "embedder": "buffalo_l" if embed is None else getattr(embed, "__name__", type(embed).__name__),
+        "target_set": "real_photos",
+        "commit": _git_commit(),
+    }
     try:
         result = calibrate_lib.calibrate(rows, embed or match_lib.insightface_embedder(), out_path,
-                                         floor=COSINE_FLOOR)  # the real-photo anchor, not Tier T's (D46)
+                                         floor=COSINE_FLOOR, provenance=provenance)  # the real-photo anchor, not Tier T's (D46)
     except calibrate_lib.CalibrationError as exc:
         raise FacescanError(str(exc)) from exc
     summary = {key: value for key, value in result.items() if key != "per_head"}
@@ -685,10 +764,11 @@ def _build_row(player: Mapping[str, Any], asset: str, base: str | None, png: Pat
         "player_id": player.get("player_id"),
         "asset_name": asset,
         "base_asset": base,
-        "color_png": str(png.resolve()) if png.is_file() else str(png),
+        "color_png": _stable_path(png) if png.is_file() else str(png),
         "png_sha256": png_sha,
         "mod": None,
         "resources": None,
+        "duplicate": None,
         "ok": False,
         "error": None,
     }
@@ -764,7 +844,7 @@ def build_cohort(
             results.append(row)
             plan.append(step)
             continue
-        row["color_png"] = str(png.resolve())
+        row["color_png"] = _stable_path(png)
         row["png_sha256"] = _sha256(png)
 
         step["commands"] = [
@@ -777,8 +857,14 @@ def build_cohort(
                 plan.append(step)
                 continue
             duplicate = duplicate_face(project, base, asset, harness=run)
+            if isinstance(duplicate, Mapping):
+                dup_meta = _extract_duplicate_meta(duplicate)
+                row["duplicate"] = dup_meta
+                step["duplicate"] = dup_meta
             contract = _validate_duplicate(duplicate, asset)
             row["resources"] = contract["resources"]
+            row["duplicate"] = contract["duplicate"]
+            step["duplicate"] = contract["duplicate"]
             step["commands"][1][2] = contract["color_resource"]
             _require_ok(run(["import-texture", str(project), contract["color_resource"], str(png)]),
                         "import-texture")
@@ -801,8 +887,9 @@ def build_cohort(
             _require_ok(run(["export-mod", str(project), str(mod_path), "--title", title,
                              "--author", author, "--version", version]), "export-mod")
             exported = True
+            mod_display = _stable_path(mod_path)
             for row in built:
-                row["mod"] = str(mod_path.resolve())
+                row["mod"] = mod_display
         except Exception as exc:
             export_error = str(exc)
             for row in built:
@@ -841,7 +928,7 @@ def build_cohort(
         "cohort": str(cohort_path),
         "save": cohort["save"],
         "project": str(project),
-        "mod": str(mod_path.resolve()) if exported else None,
+        "mod": _stable_path(mod_path) if exported else None,
         "mod_target": str(mod_path),
         "title": title,
         "author": author,

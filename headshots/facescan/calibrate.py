@@ -98,6 +98,7 @@ def calibrate(
     out_json: Path | str | None = None,
     *,
     floor: float = 0.35,
+    provenance: Mapping[str, Any] | None = None,
 ) -> dict:
     """Score every head's front render against its own photo and every other photo.
 
@@ -143,7 +144,9 @@ def calibrate(
         entry["genuine"] = round(genuine, 4)
         entry["best_impostor"] = round(max(others.values()), 4)
         entry["rank"] = 1 + sum(1 for value in others.values() if value > genuine)
-    result = {"version": 1, **summarise(per_head, impostor, floor), "per_head": per_head}
+    result: dict[str, Any] = {"version": 1, **summarise(per_head, impostor, floor), "per_head": per_head}
+    if provenance is not None:
+        result["provenance"] = dict(provenance)
     if out_json is not None:
         out = Path(out_json)
         out.parent.mkdir(parents=True, exist_ok=True)
