@@ -142,17 +142,49 @@ Measured, 5 assets → 159 `supersim*` EBX assets (`157` with field diffs, `2` z
 well below what the installed presentation mods already carry. Both are cheap to try at that size, and neither is a new
 mechanism.
 
+## 5b. Full 159-supersim-asset repack (measured, 2026-11-28, `builder-h1`)
+
+Scaled to all `supersim*` EBX assets in `data/p4/read22/sb22_supersim_read.json` (`--all-supersim --no-marker`, every
+field carried at Sabos 2.2's value with no marker):
+
+```bash
+python3 data/p4/build_franchise_spike_recipe.py --all-supersim \
+  --slug franchise_supersim_b3487916 --title "Mu Franchise Supersim b3487916" --no-marker
+python3 -m tools.mod_builder build franchise_supersim_b3487916
+python3 -m tools.mod_builder check franchise_supersim_b3487916
+python3 -m tools.mod_builder install franchise_supersim_b3487916 --pack "Mu Bench"
+```
+
+- **What it replaces:** the **157** `supersim*` EBX assets that have field diffs from vanilla (`2,184` `ebx-set` ops,
+  `Name` excluded, `128,388` decoded EBX bytes). The **2** zero-diff `supersim*` EBX assets (`supersim_kickoff_maxinitialreturn_yardage`,
+  `supersim_punt_goodpunt_chance`) carry zero field differences from vanilla and are left at vanilla.
+- **What it does NOT replace:** `FranchiseMod2.2.fbmod`'s **278** non-supersim legacy chunks (**264** offensive playbook
+  XMLs, **7** AI Lua scripts, **4** `.ftc` binaries, **3** merged collectors), which are outside `sb22_supersim_read.json`
+  and not writable by `ebx-set`.
+- **Build & check:** **69 s** total on build `3487916` (`info` 23 s, `ebx-set-batch` 23 s for all 2,184 ops in one boot+save,
+  `export-mod` 23 s); `franchise_supersim_b3487916.fbmod` **82,025 B**, sha256
+  `c64983d64fef223fbdbd3d0f699101a87e6cdbeba6b6356eb76e9b2b2ff051d2`, **162** resources (`5` embedded + `157`
+  `FMENC001`-encrypted `ebx`), `check.json` `ok: true`.
+- **Applied tree (`Mu Bench` only):** installed on top of `Mu Base` (18/69 mods on, `Mu Base`/`Mu Test`/`Mu Tune`/`Mu Faces`
+  untouched; backup `manager_config.backup-20261128-093119-before-mu-bench.json`; `Options.SelectedPack` restored to
+  `Mu Test`). Launched via `MU_LAUNCH_TASK="Mu Madden Launch Mu Bench"`: `ModData\Mu Bench\Data\mods.json` (written
+  `2026-11-28 09:38:16`) verified **18/18** in exact order ending `Mu_FranchiseSupersimB3487916.fbmod v1.0-b3487916`
+  (`fresh: true`, `verified: true`), and `crashlog.txt` stayed untouched (`2026-11-24 21:03`).
+- **CAS read-back (`data/p4/readback_supersim/`):** **157/157** captured out of `ModData\Mu Bench` (`2 min 23 s`,
+  `sha1_matches_metadata: true`), **157/157** Oodle-decoded (`128,388 B`), **157/157** parsed (`0.4 s`), and
+  `verify_franchise_spike_readback.py` verified **2,184/2,184** ops matching both intended and Sabos 2.2 values
+  (`ops_off_2_2_value: 0`, `failures: []`, `ok: true`; `PlayerTackleFatigue` = `0.05` vs vanilla `0.01`).
+
 ## 6. What this does not prove, and what stays off
 
 - **No season, no supersim run.** This proves an apply and a read-back; it says nothing about whether 2.2's values
   produce a better league. Franchise Mod 2.2 stays **off** in the league packs, and `Mu Bench` is a spike pack.
 - **It does not decrypt anything.** Everything here is our own write through MMC's own `WriteToMod`; Sabos's
   `.fbmod` was never opened, and no installed mod was re-stamped.
-- **A 159-supersim-asset rebuild (157 touched EBX assets) is not run.** The estimate above is arithmetic on the read
-  plus the measured per-op cost; the honest way to close it is one build at that size. Non-supersim legacy chunks in
-  `FranchiseMod2.2.fbmod` (264 playbook XMLs, 7 AI Lua scripts, 4 `.ftc` binaries, 3 collectors) are outside this read.
-- **The five assets are not a franchise mod JR wants to play.** `PlayerTackleFatigue` 0.042 is a marker, not a
-  tuning decision.
+- **Non-supersim legacy chunks are outside this repack.** `FranchiseMod2.2.fbmod`'s 264 playbook XMLs, 7 AI Lua scripts,
+  4 `.ftc` binaries, and 3 collectors are not part of `sb22_supersim_read.json` or `franchise_supersim_b3487916`.
+- **The five-asset spike is not a franchise mod JR wants to play.** `PlayerTackleFatigue` 0.042 is a marker, not a
+  tuning decision (`franchise_supersim_b3487916` carries 0.05 at Sabos 2.2's value).
 
 ## 7. Repeat it
 

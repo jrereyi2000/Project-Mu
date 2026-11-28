@@ -172,6 +172,33 @@ class TestSpikeScripts(unittest.TestCase):
             self.assertEqual(report["summary"]["ops_off_2_2_value"], 0)
             self.assertFalse(report["summary"]["ok"])
 
+    def test_batch_b_159_supersim_recipe_and_readback(self):
+        recipe_path = os.path.join(ROOT, "data", "mod_builds", "franchise_supersim_b3487916", "recipe.json")
+        if not os.path.exists(recipe_path):
+            self.skipTest("franchise_supersim_b3487916 build not present locally")
+        recipe = json.load(open(recipe_path, encoding="utf-8"))
+        assets = {o["asset"].lower() for o in recipe["ops"]}
+        self.assertEqual(len(assets), 157)
+        self.assertEqual(len(recipe["ops"]), 2184)
+        self.assertTrue(all(o["path"] != "Name" for o in recipe["ops"]))
+        ptf = [o["value"] for o in recipe["ops"] if o["path"] == "PlayerTackleFatigue"]
+        self.assertEqual(ptf, [0.05])
+
+        check_path = os.path.join(ROOT, "data", "mod_builds", "franchise_supersim_b3487916", "check.json")
+        if os.path.exists(check_path):
+            chk = json.load(open(check_path, encoding="utf-8"))
+            self.assertTrue(chk["ok"])
+            self.assertEqual(chk["resources"], 162)
+
+        rb_path = os.path.join(ROOT, "data", "p4", "readback_supersim", "readback.json")
+        if os.path.exists(rb_path):
+            rb = json.load(open(rb_path, encoding="utf-8"))
+            self.assertTrue(rb["summary"]["ok"])
+            self.assertEqual(rb["summary"]["ops"], 2184)
+            self.assertEqual(rb["summary"]["ops_matching_intended"], 2184)
+            self.assertEqual(rb["summary"]["ops_carrying_2_2_value"], 2184)
+            self.assertEqual(rb["summary"]["ops_off_2_2_value"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
