@@ -589,3 +589,31 @@ def test_stdio_mcp_coord_post_projects_to_board_in_append_and_render_modes(tmp_p
     rendered = board.read_text(encoding="utf-8")
     assert rendered.startswith(BANNER.splitlines()[0])
     assert "Initial." not in rendered and "stdio mcp render" in rendered
+
+
+def test_mcp_coord_register_accepts_neon_and_neon2(tmp_path):
+    """JR 2026-11-28 (M-2796/M-2797): MCP `coord_register` enum includes `neon` and `neon2`."""
+    from tools.mu_coord.client import CoordClient
+    from tools.mu_coord.mcp import McpServer
+
+    store = CoordStore(tmp_path / "coord.db")
+    try:
+        server = McpServer(CoordClient(store=store, env={}, jr_token=""))
+        for label, model, cls in (
+            ("neon-mcp", "gemini-4-neon-high", "neon"),
+            ("neon2-mcp", "gemini-4-neon2-high", "neon2"),
+        ):
+            answer = server.handle({
+                "jsonrpc": "2.0", "id": label, "method": "tools/call",
+                "params": {
+                    "name": "coord_register",
+                    "arguments": {"label": label, "model": model, "agent_class": cls,
+                                  "role": "auditor", "box": "pc1"},
+                },
+            })
+            assert "error" not in answer, answer
+            assert not answer["result"].get("isError"), answer
+            data = json.loads(answer["result"]["content"][0]["text"])
+            assert data["agent_class"] == cls
+    finally:
+        store.close()

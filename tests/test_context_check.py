@@ -583,3 +583,25 @@ def test_account_2_antigravity_sessions_are_refused_as_not_measurable(
         assert "not measurable" in captured.err       # what it should read is stated, not guessed
         assert marker in captured.err
         monkeypatch.delenv(marker, raising=False)
+
+
+def test_neon_and_neon2_antigravity_routes_refuse_as_unmeasurable(tmp_path, monkeypatch, capsys):
+    """JR 2026-11-28 (M-2796/M-2797): `context_check` recognises Neon on both Antigravity accounts."""
+    for marker, value, expected_account, expected_err in (
+        ("MU_AGENT_CLASS", "neon", 1, "no context reader for Antigravity"),
+        ("MU_AGENT_CLASS", "neon2", 2, "no context reader for Antigravity account 2"),
+        ("MU_AGENT_MODEL", "gemini-4-neon-high", 1, "no context reader for Antigravity"),
+        ("MU_AGENT_MODEL", "gemini-4-neon2-high", 2, "no context reader for Antigravity account 2"),
+    ):
+        monkeypatch.delenv("MU_AGENT_CLASS", raising=False)
+        monkeypatch.delenv("MU_AGENT_MODEL", raising=False)
+        capsys.readouterr()
+        assert cwd_transcript(tmp_path, monkeypatch, 144_622).exists()
+        monkeypatch.setenv(marker, value)
+
+        assert cc.antigravity_route() == (f"{marker}={value}", expected_account)
+        assert cc.main([]) == 1
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert expected_err in captured.err
+        monkeypatch.delenv(marker, raising=False)

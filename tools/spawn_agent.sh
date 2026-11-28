@@ -3,7 +3,7 @@
 # Any agent, or JR, may run it. It only ever OPENS a new window; it never types into an existing one
 # (agents must never `tmux send-keys` into another agent's window).
 #
-#   tools/spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-claude|muse|codex|gemini|argon|hydrogen|argon2|hydrogen2> [prompt]
+#   tools/spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-claude|muse|codex|gemini|argon|hydrogen|neon|argon2|hydrogen2|neon2> [prompt]
 #   e.g. tools/spawn_agent.sh builder-2 opus "/builder"
 #        tools/spawn_agent.sh gm-hiring codex "Pick up the HANDOFF addressed to gm-hiring on the board."
 #
@@ -43,21 +43,24 @@
 #   claude-auto and opus-auto run tools/claude_account.py choose first: it compares the primary and
 #   personal usage files and starts whichever account is under its quota with more headroom. Model
 #   attribution is unchanged; the account is not a model class.
-# - argon and hydrogen start a Google Antigravity CLI session (`agy`), the two Gemini 4 routes that
+# - argon, hydrogen and neon start a Google Antigravity CLI session (`agy`), the Gemini 4 routes that
 #   serve this repo. argon runs MU_ARGON_MODEL (default gemini-4-argon-medium); hydrogen runs
-#   MU_HYDROGEN_MODEL (default gemini-4-hydrogen-high) and exports MU_AGENT_CLASS=hydrogen and
+#   MU_HYDROGEN_MODEL (default gemini-4-hydrogen-high) with MU_AGENT_CLASS=hydrogen; neon runs
+#   MU_NEON_MODEL (default gemini-4-neon-high) with MU_AGENT_CLASS=neon (JR, 2026-11-28: first-class
+#   agent with auditor-class rights on both accounts, same as Hydrogen). All three export
 #   MU_AGENT_MODEL, which is how the audit skill tells the route and how /context-check knows it cannot
-#   read an Antigravity session. Both use `agy -i` so the
-#   prompt opens an interactive session, as `gemini -i` does (JR, 2026-11-12: Hydrogen is a
-#   first-class agent with auditor-class rights, after the blind trial in
-#   docs/reference/GEMINI_4_HYDROGEN_EVALUATION.md §3.5).
-# - argon2 and hydrogen2 are the **second Antigravity account** (JR, 2026-11-20): the CLI is `agy2`,
-#   which takes the same arguments and serves the same models, so the only differences are the binary,
-#   the account's plan quota, the class exported and the model override. argon2 runs MU_ARGON2_MODEL
-#   (default gemini-4-argon-medium) with MU_AGENT_CLASS=argon2; hydrogen2 runs MU_HYDROGEN2_MODEL
-#   (default gemini-4-hydrogen-high) with MU_AGENT_CLASS=hydrogen2. Same window rules, same
-#   allow-lists, same auditor-class rights as their `agy` twins. `agy2` may not be installed yet: the
-#   real spawn then stops before opening a window with one plain line naming `agy2`.
+#   read an Antigravity session, and use `agy -i` so the prompt opens an interactive session, as
+#   `gemini -i` does (JR, 2026-11-12: Hydrogen is a first-class agent with auditor-class rights, after
+#   the blind trial in docs/reference/GEMINI_4_HYDROGEN_EVALUATION.md §3.5).
+# - argon2, hydrogen2 and neon2 are the **second Antigravity account** (JR, 2026-11-20; neon2 added
+#   2026-11-28): the CLI is `agy2`, which takes the same arguments and serves the same models, so the
+#   only differences are the binary, the account's plan quota, the class exported and the model
+#   override. argon2 runs MU_ARGON2_MODEL (default gemini-4-argon-medium) with MU_AGENT_CLASS=argon2;
+#   hydrogen2 runs MU_HYDROGEN2_MODEL (default gemini-4-hydrogen-high) with MU_AGENT_CLASS=hydrogen2;
+#   neon2 runs MU_NEON2_MODEL (default gemini-4-neon-high) with MU_AGENT_CLASS=neon2 (stripping any
+#   account-2 `gemini-4-neon2` suffix before `--model` so `agy2` gets the real model id). Same window
+#   rules, same allow-lists, same auditor-class rights as their `agy` twins. `agy2` may not be
+#   installed yet: the real spawn then stops before opening a window with one plain line naming `agy2`.
 # - The new session still does the full session start itself (spec, board, listener, NOTICE) and stops at
 #   its first permission prompt until someone answers it in that window.
 # - Every route this script starts carries MU_AGENT_MODEL so the switchboard records the actor that threw a
@@ -87,7 +90,7 @@ caller_is_deepseek() {
 
 dry=0
 if [ "${1:-}" = "--dry-run" ]; then dry=1; shift; fi
-usage="usage: spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-claude|muse|codex|gemini|argon|hydrogen|argon2|hydrogen2> [prompt]"
+usage="usage: spawn_agent.sh [--dry-run] <label> <claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-claude|muse|codex|gemini|argon|hydrogen|neon|argon2|hydrogen2|neon2> [prompt]"
 label="${1:?$usage}"
 agent="${2:?$usage}"
 prompt="${3:-}"
@@ -140,19 +143,28 @@ case "$agent" in
   argon)           model="${MU_ARGON_MODEL:-gemini-4-argon-medium}"; cmd=(agy --model "$model" -i "$prompt") ;;
   hydrogen)        model="${MU_HYDROGEN_MODEL:-gemini-4-hydrogen-high}"
                    cmd=(agy --model "$model" -i "$prompt") ;;
+  neon)            model="${MU_NEON_MODEL:-gemini-4-neon-high}"
+                   cmd=(agy --model "$model" -i "$prompt") ;;
   argon2)          model="${MU_ARGON2_MODEL:-gemini-4-argon-medium}"
+                   model="${model//gemini-4-argon2/gemini-4-argon}"
                    cmd=(agy2 --model "$model" -i "$prompt") ;;
   hydrogen2)       model="${MU_HYDROGEN2_MODEL:-gemini-4-hydrogen-high}"
+                   model="${model//gemini-4-hydrogen2/gemini-4-hydrogen}"
                    cmd=(agy2 --model "$model" -i "$prompt") ;;
-  *) echo "spawn_agent: unknown agent '$agent' (claude, opus, claude-personal, opus-personal, claude-auto, opus-auto, deepseek, deepseek-claude, muse, codex, gemini, argon, hydrogen, argon2, hydrogen2)" >&2; exit 2 ;;
+  neon2)           model="${MU_NEON2_MODEL:-gemini-4-neon-high}"
+                   model="${model//gemini-4-neon2/gemini-4-neon}"
+                   cmd=(agy2 --model "$model" -i "$prompt") ;;
+  *) echo "spawn_agent: unknown agent '$agent' (claude, opus, claude-personal, opus-personal, claude-auto, opus-auto, deepseek, deepseek-claude, muse, codex, gemini, argon, hydrogen, neon, argon2, hydrogen2, neon2)" >&2; exit 2 ;;
 esac
 
 # The route marker the switchboard reads. deepseek and muse set it inside their own wrappers.
 env_args=()
 case "$agent" in
   hydrogen)  env_args+=("MU_AGENT_CLASS=hydrogen") ;;
+  neon)      env_args+=("MU_AGENT_CLASS=neon") ;;
   argon2)    env_args+=("MU_AGENT_CLASS=argon2") ;;
   hydrogen2) env_args+=("MU_AGENT_CLASS=hydrogen2") ;;
+  neon2)     env_args+=("MU_AGENT_CLASS=neon2") ;;
 esac
 if [ -n "$model" ]; then env_args+=("MU_AGENT_MODEL=$model"); fi
 if [ ${#env_args[@]} -gt 0 ]; then
@@ -220,7 +232,7 @@ fi
 # The second Antigravity account's CLI may not exist yet (JR, 2026-11-20): say which command is missing in one
 # plain line, before tmux is touched, instead of opening a window that can only fail. A dry run still prints its
 # command, so the built line can be checked without the binary installed.
-if [ "$agent" = argon2 ] || [ "$agent" = hydrogen2 ]; then
+if [ "$agent" = argon2 ] || [ "$agent" = hydrogen2 ] || [ "$agent" = neon2 ]; then
   command -v agy2 >/dev/null ||
     { echo "spawn_agent: agy2 is not installed (the $agent route needs the agy2 command on PATH)" >&2; exit 1; }
 fi

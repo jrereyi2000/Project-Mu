@@ -503,8 +503,8 @@ def _agent_class(model):
     name = (model or "").casefold()
     for needle, agent_class in (("deepseek", "deepseek"), ("claude-opus", "opus"), ("opus", "opus"),
                                 ("gpt", "codex"), ("codex", "codex"), ("hydrogen2", "hydrogen2"),
-                                ("argon2", "argon2"), ("hydrogen", "hydrogen"), ("argon", "argon"),
-                                ("muse", "muse")):
+                                ("argon2", "argon2"), ("neon2", "neon2"), ("hydrogen", "hydrogen"),
+                                ("argon", "argon"), ("neon", "neon"), ("muse", "muse")):
         if needle in name:
             return agent_class
     return "unknown"

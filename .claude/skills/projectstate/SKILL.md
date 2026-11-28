@@ -46,7 +46,7 @@ them as `M-#### (hh:mm)`.
   and whether its newest message is a `SIGN-OFF` (then it is done and takes no new work).
 - **Auditors:** who is live, the **last verdict** (an auditor's `ANSWER`/`HANDOFF` with CLOSED / PARTIAL / OPEN counts —
   never a builder's NOTICE), which commits have **no** verdict, and the routes' quota reality:
-  `python3 -m tools.usage_check` (Opus primary), the personal file, and whether Codex/Argon/Hydrogen are out. Quota
+  `python3 -m tools.usage_check` (Opus primary), the personal file, and whether Codex/Argon/Hydrogen/Neon are out. Quota
   files go stale — if the last write is older than ~30 min, say "unknown" rather than quoting it as current.
 - **Trackers:** `queue-tracker` and `board-keeper` exist in this project; if they are running, their latest status is a
   good cross-check — but still verify their liveness the same way.
@@ -71,7 +71,7 @@ Mark the ones that are **file-disjoint** from each other, so they can run as one
 
 ### D2. Route usage (from /musage)
 Run `python3 -m tools.musage --timeout 30` and put its table in the report — it asks each route the way JR does
-(`claude -p "/usage"`, the personal account, `agy -p "/usage"` for Hydrogen/Argon, `codex exec "/status"`, and
+(`claude -p "/usage"`, the personal account, `agy -p "/usage"` / `agy2 -p "/usage"` for Hydrogen/Argon/Neon, `codex exec "/status"`, and
 `tools.go_usage` for OpenCode Go). Say which routes have headroom and which are exhausted, because that decides what
 can be launched (`/musage` alone gives the same table). Antigravity's percentages are converted from the **remaining**
 figures `agy` prints.
@@ -112,7 +112,7 @@ Keep it under ~40 lines unless JR asks for `--full`. Cite message numbers with t
 - **A builder's NOTICE is not a verdict.** "Nothing is CLOSED by your NOTICE" is the norm; unaudited commits are open.
 - **A dead label's claim is not a held resource.** The rotate tool keeps any claim never released, so the board's
   floor is stale claims; list them for the orchestrator rather than treating them as work in progress.
-- **Hydrogen, Argon and Codex share plans**; when one is out, the others on that plan usually are too. Opus's 5-hour
+- **Hydrogen, Argon and Neon share their Antigravity account's plan** (account 1 `agy` and account 2 `agy2` are separate plans); when one is out, the others on that account usually are too. Opus's 5-hour
   window is separate from its weekly.
 - **DeepSeek runs on OpenCode Go now** (`opencode-go/deepseek-v4.1-flash`); the direct provider has no balance, so a
   route line saying `deepseek/deepseek-flash` means the spawn will fail.

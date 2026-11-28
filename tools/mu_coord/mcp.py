@@ -83,7 +83,8 @@ _TOOL_SPECS = [
                 "label": _prop(_STRING, "kebab-case session label, e.g. builder-110"),
                 "model": _prop(_STRING, "exact model id, e.g. deepseek-v4.1-flash"),
                 "agent_class": _prop(_STRING, "model class", enum=["deepseek", "opus", "codex", "argon", "hydrogen",
-                                                                   "argon2", "hydrogen2", "muse", "unknown"]),
+                                                                   "neon", "argon2", "hydrogen2", "neon2", "muse",
+                                                                   "unknown"]),
                 # No "human": the human role may close an audit task or force a lease, so an MCP caller may never
                 # claim it (audit-c1 M1 / audit-h W3-M3). JR's own authority arrives only through the server's
                 # MU_COORD_JR_TOKEN, never through a tool argument.

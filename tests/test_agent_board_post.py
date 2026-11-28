@@ -1279,3 +1279,15 @@ def test_pc1_non_loopback_url_sends_project_false_while_pc2_sends_true(tmp_path,
     dotenv.write_text("MU_BOX=pc2\n", encoding="utf-8")
     assert module.caller_box(env={}, env_file=dotenv) == "pc2"
     assert module.caller_box(env={"MU_BOX": "pc1"}, env_file=dotenv) == "pc1"
+
+
+def test_agent_class_maps_neon2_before_neon():
+    """JR 2026-11-28 (M-2796/M-2797): `neon2` matches before `neon` in `agent_board_post._agent_class`."""
+    from tools import agent_board_post as module
+
+    assert module._agent_class("gemini-4-neon-high") == "neon"
+    assert module._agent_class("gemini-4-neon-xhigh") == "neon"
+    assert module._agent_class("gemini-4-neon2-high") == "neon2"
+    assert module._agent_class("gemini-4-neon2-medium") == "neon2"
+    assert module._agent_class("neon2") == "neon2"
+    assert module._agent_class("neon") == "neon"

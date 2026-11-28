@@ -253,7 +253,7 @@ def test_usage_lists_the_muse_type(env: dict[str, str]) -> None:
     result = _run(env)
 
     assert result.returncode == 1
-    assert "<claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-claude|muse|codex|gemini|argon|hydrogen|argon2|hydrogen2>" in result.stderr
+    assert "<claude|opus|claude-personal|opus-personal|claude-auto|opus-auto|deepseek|deepseek-claude|muse|codex|gemini|argon|hydrogen|neon|argon2|hydrogen2|neon2>" in result.stderr
     _assert_no_window(env)
 
 
@@ -719,3 +719,34 @@ def test_a_spawned_window_does_not_inherit_the_callers_markers(
     finally:
         subprocess.run(["/usr/bin/tmux", "-L", sock, "kill-server"],
                        capture_output=True, text=True, check=False)
+
+
+def test_neon_and_neon2_dry_run_launch_agy_and_agy2_with_route_markers(env: dict[str, str]) -> None:
+    """JR 2026-11-28 (M-2796/M-2797): Neon is a first-class route on both agy and agy2."""
+    neon = _run(env, "--dry-run", "neon-audit", "neon", "/audit")
+    assert neon.returncode == 0, neon.stderr
+    assert "agy --model gemini-4-neon-high -i /audit" in neon.stdout
+    assert "MU_AGENT_CLASS=neon" in neon.stdout
+    assert "MU_AGENT_MODEL=gemini-4-neon-high" in neon.stdout
+
+    neon2 = _run(env, "--dry-run", "neon2-audit", "neon2", "/audit")
+    assert neon2.returncode == 0, neon2.stderr
+    assert "agy2 --model gemini-4-neon-high -i /audit" in neon2.stdout
+    assert "MU_AGENT_CLASS=neon2" in neon2.stdout
+    assert "MU_AGENT_MODEL=gemini-4-neon-high" in neon2.stdout
+
+    # Account-2 override with the `neon2` suffix strips `2` before `--model` so `agy2` gets the real model id.
+    env_override = {**env, "MU_NEON_MODEL": "gemini-4-neon-medium", "MU_NEON2_MODEL": "gemini-4-neon2-xhigh"}
+    n1_ov = _run(env_override, "--dry-run", "n1", "neon", "/x")
+    assert "agy --model gemini-4-neon-medium" in n1_ov.stdout
+    assert "MU_AGENT_CLASS=neon" in n1_ov.stdout and "MU_AGENT_MODEL=gemini-4-neon-medium" in n1_ov.stdout
+    n2_ov = _run(env_override, "--dry-run", "n2", "neon2", "/x")
+    assert "agy2 --model gemini-4-neon-xhigh" in n2_ov.stdout
+    assert "MU_AGENT_CLASS=neon2" in n2_ov.stdout and "MU_AGENT_MODEL=gemini-4-neon-xhigh" in n2_ov.stdout
+
+    # Missing `agy2` fails cleanly with one plain line and opens no window.
+    missing = _run(env, "neon2-audit", "neon2", "/audit")
+    assert missing.returncode != 0
+    assert "agy2" in missing.stderr
+    assert len(missing.stderr.strip().splitlines()) == 1
+    _assert_no_window(env)

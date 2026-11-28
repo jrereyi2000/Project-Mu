@@ -63,7 +63,7 @@ SESSION_ROLES = ("builder", "auditor", "orchestrator", "pc_driver", "researcher"
 # HTTP server sets only for a request carrying `X-Mu-JR-Token` equal to the server's own `MU_COORD_JR_TOKEN`. Audit-c1's
 # M-2655/M1: without it, an agent's loopback POST read `decided_by: jr` and a forged `principal: human` message stood.
 JR_TOKEN_ENV = "MU_COORD_JR_TOKEN"
-AGENT_CLASSES = ("deepseek", "opus", "codex", "argon", "hydrogen", "argon2", "hydrogen2", "muse", "unknown")
+AGENT_CLASSES = ("deepseek", "opus", "codex", "argon", "hydrogen", "neon", "argon2", "hydrogen2", "neon2", "muse", "unknown")
 BOXES = ("pc1", "pc2")
 STATUSES = ("active", "paused", "signed_off")
 PRINCIPALS = ("agent", "human")

@@ -1,6 +1,6 @@
 ---
 name: musage
-description: Current usage of every model route — Claude (primary and personal), Gemini 4 Hydrogen/Argon through Antigravity on both accounts, Codex, and the OpenCode Go allowance — in one table. Use when JR runs /musage, or when /projectstate or a routing decision needs to know which route has headroom.
+description: Current usage of every model route — Claude (primary and personal), Gemini 4 Hydrogen/Argon/Neon through Antigravity on both accounts, Codex, and the OpenCode Go allowance — in one table. Use when JR runs /musage, or when /projectstate or a routing decision needs to know which route has headroom.
 argument-hint: "[--json] [--timeout S] [--codex-timeout S] [--codex-status] [--only claude,personal,antigravity,antigravity2,codex,go]"
 ---
 
@@ -31,7 +31,7 @@ Plus the offline files the guardrails use, when a CLI cannot answer:
 ## How to read it
 - **Used, not remaining** — except the Antigravity rows, which are labelled in the note column. A 100% used route is out.
 - Claude's session window (5 h) and week are separate: the week can still have room while the session is spent.
-- Hydrogen and Argon share the Antigravity plan; one going to 0% is the signal for both. **The second account (`agy2`) is a separate plan**: its rows are `antigravity2:` and its 0% does not mean account 1 is out, or the reverse.
+- Hydrogen, Argon and Neon share the Antigravity plan; one going to 0% is the signal for all three on that account. **The second account (`agy2`) is a separate plan**: its rows are `antigravity2:` and its 0% does not mean account 1 is out, or the reverse.
 - Codex reporting "limit reached; retry <time>" is the whole answer — do not wait on it.
 - Codex's default row is its cheap `codex login status` ("signed in; codex reports no percentage"), because `codex exec "/status"` is a model turn (30-60 s, reads the repo); `--codex-status` asks it, and a run that still does not answer reads "no answer in Ns (the client may be starting up)" — never a bare exit code.
 - A row reading "estimated cost $0.0000 · reports cost, not plan limits" is a pay-as-you-go account: there is no plan percentage to report, and the figure is the estimate that account answered with.

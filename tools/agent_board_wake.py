@@ -11,13 +11,13 @@ Two harnesses share this watcher:
   so a woken batch is metered — a print-mode conversation started by ``tools/agy_batch.sh`` is the
   auditable form.
 
-The agy harness serves **two accounts** (JR, 2026-11-20): ``--account agy`` (the default) runs ``agy``,
-exports the Hydrogen/Argon class and meters ``data/usage/antigravity_usage.jsonl``; ``--account agy2``
-runs ``agy2``, exports ``hydrogen2``/``argon2``, reads that class's own board inbox and meters
-``data/usage/antigravity2_usage.jsonl``. A wake that omits ``--account`` continues on the account the
-label's ``agy_batch.json`` recorded, and an explicit ``--account`` that contradicts it is refused, so a
-conversation is never resumed (and metered) on the other account by accident (M-2332 N1). A model id
-carrying the second account's suffix (``gemini-4-{argon,hydrogen}2*``) selects account 2 when neither
+The agy harness serves **two accounts** (JR, 2026-11-20; Neon added 2026-11-28): ``--account agy`` (the
+default) runs ``agy``, exports the Hydrogen/Argon/Neon class and meters ``data/usage/antigravity_usage.jsonl``;
+``--account agy2`` runs ``agy2``, exports ``hydrogen2``/``argon2``/``neon2``, reads that class's own board
+inbox and meters ``data/usage/antigravity2_usage.jsonl``. A wake that omits ``--account`` continues on the
+account the label's ``agy_batch.json`` recorded, and an explicit ``--account`` that contradicts it is refused,
+so a conversation is never resumed (and metered) on the other account by accident (M-2332 N1). A model id
+carrying the second account's suffix (``gemini-4-{argon,hydrogen,neon}2*``) selects account 2 when neither
 applies, and the suffix is stripped before it reaches ``--model`` because it names the account, not a
 model (M-2332 N2). ``MU_AGY2_BIN`` overrides the account-2 CLI; when ``agy2`` is not on PATH the run
 stops with one line saying so, never a traceback.
@@ -108,19 +108,20 @@ def route_account(model=None, account=None, stored=None):
     if stored:
         return stored
     name = (model or "").casefold()
-    return "agy2" if ("argon2" in name or "hydrogen2" in name) else "agy"
+    return "agy2" if ("argon2" in name or "hydrogen2" in name or "neon2" in name) else "agy"
 
 
 def bare_model_id(model=None):
     """An account-2 class id as agy's own bare model id, since the `2` names the account, not the model.
 
-    `gemini-4-hydrogen2-high` is how the class is written on the board and in a skill; `agy2 --model`
-    takes `gemini-4-hydrogen-high`, the same id account 1 runs. Handing the class id to `--model` is
-    M-2332 N2, so it is stripped wherever a model id is resolved.
+    `gemini-4-hydrogen2-high` / `gemini-4-neon2-high` are how the classes are written on the board and in
+    skills; `agy2 --model` takes `gemini-4-hydrogen-high` / `gemini-4-neon-high`, the same ids account 1
+    runs. Handing the class id to `--model` is M-2332 N2, so it is stripped wherever a model id is resolved.
     """
     text = str(model or "")
     text = text.replace("gemini-4-hydrogen2", "gemini-4-hydrogen")
-    return text.replace("gemini-4-argon2", "gemini-4-argon")
+    text = text.replace("gemini-4-argon2", "gemini-4-argon")
+    return text.replace("gemini-4-neon2", "gemini-4-neon")
 
 
 def stored_account(state_path):
@@ -140,14 +141,23 @@ def stored_account(state_path):
 
 
 def route_class(model, account="agy"):
-    """The model class the agy child runs as: Argon for an Argon id, Hydrogen otherwise, `2` on account 2."""
-    family = "argon" if "argon" in (model or "").casefold() else "hydrogen"
+    """The model class the agy child runs as: Argon/Neon for their ids, Hydrogen otherwise, `2` on account 2."""
+    name = (model or "").casefold()
+    if "argon" in name:
+        family = "argon"
+    elif "neon" in name:
+        family = "neon"
+    else:
+        family = "hydrogen"
     return f"{family}2" if account == "agy2" else family
 
 
 def inbox_for(model=None, account="agy"):
-    """The board inbox a child reads: its own class on account 2, the Hydrogen inbox on account 1 (unchanged)."""
-    return route_class(model, account) if account == "agy2" else INBOX["agy"]
+    """The board inbox a child reads: its own class on account 2 or for Neon, else the Hydrogen inbox on account 1."""
+    cls = route_class(model, account)
+    if account == "agy2" or cls == "neon":
+        return cls
+    return INBOX["agy"]
 
 
 def agy_binary(account="agy"):
@@ -359,7 +369,7 @@ def main():
                                         "MU_HYDROGEN2_MODEL on account 2, else gemini-4-hydrogen-high)")
     parser.add_argument("--account", type=account_arg, default=None,
                         help="Antigravity account for the agy harness: agy (default) or agy2 "
-                             "(antigravity/antigravity2 accepted too); a gemini-4-{argon,hydrogen}2* "
+                             "(antigravity/antigravity2 accepted too); a gemini-4-{argon,hydrogen,neon}2* "
                              "model id selects agy2")
     parser.add_argument("--timeout", type=float, help="seconds one delivery may take (default 60 codex, 1800 agy)")
     parser.add_argument("--once", action="store_true", help="One scan, useful for diagnostics")

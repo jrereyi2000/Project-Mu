@@ -15,12 +15,12 @@
 # `conversation: <id>`; every later call with the same label resumes that conversation. Each turn's
 # `usage` block is printed and appended to the Antigravity ledger, so a scripted batch is metered.
 #
-# There are two Antigravity accounts (JR, 2026-11-20): `--account agy` (the default) is the first, with
-# `agy` and the Hydrogen/Argon class; `--account agy2` is the second, running `agy2` and exporting
-# `hydrogen2`/`argon2`. The account is stored in the label's state file, so a later call that omits
+# There are two Antigravity accounts (JR, 2026-11-20; Neon added 2026-11-28): `--account agy` (the default) is the first, with
+# `agy` and the Hydrogen/Argon/Neon class; `--account agy2` is the second, running `agy2` and exporting
+# `hydrogen2`/`argon2`/`neon2`. The account is stored in the label's state file, so a later call that omits
 # `--account` resumes on the account the conversation started on; an explicit `--account` that
 # contradicts it exits 2 rather than silently running (and metering) the other account. A model id with
-# the second account's suffix (`gemini-4-{argon,hydrogen}2*`) selects agy2 when neither is given, and
+# the second account's suffix (`gemini-4-{argon,hydrogen,neon}2*`) selects agy2 when neither is given, and
 # the suffix is stripped before the id reaches `--model`, because it names the account, not a model.
 # Each account meters its own ledger: `data/usage/antigravity_usage.jsonl` for the first,
 # `data/usage/antigravity2_usage.jsonl` for the second, and account 1's behaviour is unchanged.
@@ -104,8 +104,8 @@ if [ -z "$account" ] && [ -n "$stored_account" ]; then
 fi
 if [ -z "$account" ]; then
   case "$model" in
-    *argon2*|*hydrogen2*) account=agy2 ;;
-    *)                    account=agy ;;
+    *argon2*|*hydrogen2*|*neon2*) account=agy2 ;;
+    *)                            account=agy ;;
   esac
 fi
 if [ -z "$model" ]; then
@@ -116,10 +116,11 @@ if [ -z "$model" ]; then
   fi
 fi
 # The `2` in a class id marks the account, not the model: agy2 runs the same bare ids as agy
-# (`gemini-4-hydrogen-high`), so a suffixed id must be stripped before it reaches `--model` or the
-# child's MU_AGENT_MODEL (M-2332 N2).
+# (`gemini-4-hydrogen-high`, `gemini-4-neon-high`), so a suffixed id must be stripped before it reaches
+# `--model` or the child's MU_AGENT_MODEL (M-2332 N2).
 model="${model//gemini-4-hydrogen2/gemini-4-hydrogen}"
 model="${model//gemini-4-argon2/gemini-4-argon}"
+model="${model//gemini-4-neon2/gemini-4-neon}"
 if [ "$account" = agy2 ]; then bin="${MU_AGY2_BIN:-agy2}"; else bin="${MU_AGY_BIN:-agy}"; fi
 # A missing second-account CLI is a stated line, not a shell traceback (JR, 2026-11-20). Account 1
 # keeps its own failure behaviour.
@@ -129,6 +130,7 @@ if [ "$account" = agy2 ] && ! command -v "$bin" >/dev/null 2>&1; then
 fi
 case "$model" in
   *argon*) family=argon ;;
+  *neon*)  family=neon ;;
   *)       family=hydrogen ;;
 esac
 if [ "$account" = agy2 ]; then agent_class="${family}2"; else agent_class="$family"; fi

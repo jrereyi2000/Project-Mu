@@ -743,3 +743,32 @@ def test_a_baseline_records_broadcasts_even_without_wake_on_all(tmp_path):
     assert result.returncode == 0, result.stderr
     seen = set(json.loads(state.read_text()))
     assert hashlib.sha256(broadcast.split("\n")[0].encode()).hexdigest() in seen
+
+
+def test_neon_and_neon2_wake_routes_and_inboxes():
+    """JR 2026-11-28 (M-2796/M-2797): wake selects account, strips `neon2`, sets class, and reads neon/neon2 inboxes."""
+    assert wake.route_account("gemini-4-neon-high") == "agy"
+    assert wake.route_account("gemini-4-neon2-high") == "agy2"
+    assert wake.bare_model_id("gemini-4-neon2-high") == "gemini-4-neon-high"
+    assert wake.route_class("gemini-4-neon-high", "agy") == "neon"
+    assert wake.route_class("gemini-4-neon2-high", "agy2") == "neon2"
+    assert wake.route_class("gemini-4-neon-high", "agy2") == "neon2"
+    assert wake.inbox_for("gemini-4-neon-high", "agy") == "neon"
+    assert wake.inbox_for("gemini-4-neon2-high", "agy2") == "neon2"
+
+    board = "\n".join([
+        message(1, "other", "neon"),
+        message(2, "other", "gemini-4-neon-high"),
+        message(3, "other", "neon2"),
+        message(4, "other", "gemini-4-neon2-high"),
+        message(5, "other", "hydrogen"),
+    ])
+    n1 = set(addressed_headers(board, "audit-x", wake.inbox_for("gemini-4-neon-high", "agy")).values())
+    assert len(n1) == 2
+    assert any(h.endswith("to: neon") for h in n1)
+    assert any(h.endswith("to: gemini-4-neon-high") for h in n1)
+
+    n2 = set(addressed_headers(board, "audit-x", wake.inbox_for("gemini-4-neon2-high", "agy2")).values())
+    assert len(n2) == 2
+    assert any(h.endswith("to: neon2") for h in n2)
+    assert any(h.endswith("to: gemini-4-neon2-high") for h in n2)

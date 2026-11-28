@@ -374,3 +374,52 @@ def test_rendered_topic_headers_match_recipients_and_broadcasts():
     assert len(addressed_headers(board, "audit-c1", include_all=False)) == 2
     assert len(addressed_headers(board, "audit-c1", include_all=True)) == 3
 
+
+def test_neon_and_neon2_inboxes_route_separately(tmp_path):
+    """JR 2026-11-28 (M-2796/M-2797): `neon` matches `neon`/`gemini-4-neon-*` and `neon2` only its own."""
+    board = """# Agent Conversation
+Board rules.
+
+## M-0501 · Today · from: claude-opus-5-5 (audit) · to: neon
+**Kind:** HANDOFF · **Re:** —
+Account one alias.
+
+## M-0502 · Today · from: claude-opus-5-5 (audit) · to: gemini-4-neon-high
+**Kind:** HANDOFF · **Re:** —
+Account one full id.
+
+## M-0503 · Today · from: claude-opus-5-5 (audit) · to: neon2
+**Kind:** HANDOFF · **Re:** —
+Account two alias.
+
+## M-0504 · Today · from: claude-opus-5-5 (audit) · to: gemini-4-neon2-high
+**Kind:** HANDOFF · **Re:** —
+Account two full id.
+
+## M-0505 · Today · from: claude-opus-5-5 (audit) · to: hydrogen
+**Kind:** NOTICE · **Re:** —
+Hydrogen only.
+"""
+    _, n1 = model_inbox(board, "neon")
+    assert [m.split("\n")[0].split(" · ")[0] for m in n1] == ["## M-0501", "## M-0502"]
+
+    _, n2 = model_inbox(board, "neon2")
+    assert [m.split("\n")[0].split(" · ")[0] for m in n2] == ["## M-0503", "## M-0504"]
+
+    board_file = tmp_path / "board.md"
+    board_file.write_text(board, encoding="utf-8")
+    for model, expected, excluded in (
+        ("neon", "Account one full id.", "Account two full id."),
+        ("neon2", "Account two full id.", "Account one full id."),
+    ):
+        result = subprocess.run(
+            [sys.executable, "-m", "tools.agent_board_inbox", model, "--label", "X"],
+            cwd=Path(__file__).resolve().parents[1],
+            env={**os.environ, "AGENT_BOARD": str(board_file)},
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stderr
+        assert expected in result.stdout
+        assert excluded not in result.stdout
+

@@ -1103,3 +1103,19 @@ def test_store_refuses_multiline_or_delimiter_decision_titles(tmp_path):
         assert store.get_decision(existing["id"])["status"] == "open"
     finally:
         store.close()
+
+
+def test_register_session_accepts_neon_and_neon2_classes(tmp_path):
+    """JR 2026-11-28 (M-2796/M-2797): `mu_coord` accepts `neon` and `neon2` agent classes."""
+    from tools.mu_coord.migrate_board import infer_agent_class
+
+    store = make_store(tmp_path)
+    try:
+        n1 = store.register_session("neon-aud", "gemini-4-neon-high", "neon", "auditor", "pc1")
+        n2 = store.register_session("neon2-aud", "gemini-4-neon2-high", "neon2", "auditor", "pc1")
+        assert n1["agent_class"] == "neon"
+        assert n2["agent_class"] == "neon2"
+        assert infer_agent_class("gemini-4-neon-high") == "neon"
+        assert infer_agent_class("gemini-4-neon2-high") == "neon2"
+    finally:
+        store.close()

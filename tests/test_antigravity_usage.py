@@ -265,3 +265,37 @@ def test_cli_account_flag_records_and_checks_the_second_ledger(monkeypatch, tmp_
     assert document["runs"] == 1 and document["tokens"] == 9657
     assert document["ledger"] == str(second)
 
+
+def test_neon_records_tokens_with_unknown_cost_and_no_price_row(tmp_path: Path):
+    """JR 2026-11-28 (M-2797): Neon has no price row; tokens are recorded and cost reports as unknown."""
+    assert au.model_family("gemini-4-neon-high") == "neon"
+    assert au.model_family("gemini-4-neon2-xhigh") == "neon"
+    assert au.FAMILIES["neon"] is None
+
+    record = au.parse_result(PROBE, model="gemini-4-neon-high")
+    assert record["total_tokens"] == 9657
+    assert record["list_cost_usd"] is None
+    assert au.list_cost(record) is None
+
+    ledger = tmp_path / "neon.jsonl"
+    payload = tmp_path / "probe.json"
+    payload.write_text(json.dumps(PROBE), encoding="utf-8")
+    recorded = subprocess.run(
+        [sys.executable, "-m", "tools.antigravity_usage", "record", str(payload),
+         "--model", "gemini-4-neon-high", "--ledger", str(ledger)],
+        cwd=REPO_ROOT, capture_output=True, text=True, check=False,
+    )
+    assert recorded.returncode == 0, recorded.stderr
+    assert "9,657 tokens" in recorded.stdout
+    assert "cost unknown" in recorded.stdout
+
+    code_ok, msg_ok, doc_ok = au.check(path=ledger, max_tokens=20_000)
+    assert code_ok == 0 and "cost unknown" in msg_ok and doc_ok["usd"] is None and doc_ok["unpriced_runs"] == 1
+    assert doc_ok["skipped"] == 0
+
+    code_over, msg_over, _ = au.check(path=ledger, max_tokens=9_000)
+    assert code_over == 2 and "OVER" in msg_over
+
+    code_usd, msg_usd, _ = au.check(path=ledger, max_usd=1.0)
+    assert code_usd == 1 and "cost unknown" in msg_usd
+

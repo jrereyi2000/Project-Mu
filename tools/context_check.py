@@ -186,12 +186,12 @@ def has_own_transcript():
     return any((PROJECTS / slug).glob("*.jsonl"))
 
 
-# The four Antigravity classes, by account: `agy` is the first account and `agy2` the second (JR,
-# 2026-11-20). Neither account has a context reader — an interactive Antigravity session exposes no
-# conversation id, and a print-mode turn's id carries no context figure — so both are refused rather
-# than reported from some other session's transcript.
-ANTIGRAVITY_CLASSES = {"hydrogen": 1, "argon": 1, "hydrogen2": 2, "argon2": 2}
-ANTIGRAVITY2_MODEL = re.compile(r"gemini-4-(argon|hydrogen)2", re.IGNORECASE)
+# The Antigravity classes, by account: `agy` is the first account and `agy2` the second (JR,
+# 2026-11-20; Neon added 2026-11-28). Neither account has a context reader — an interactive Antigravity
+# session exposes no conversation id, and a print-mode turn's id carries no context figure — so both are
+# refused rather than reported from some other session's transcript.
+ANTIGRAVITY_CLASSES = {"hydrogen": 1, "argon": 1, "neon": 1, "hydrogen2": 2, "argon2": 2, "neon2": 2}
+ANTIGRAVITY2_MODEL = re.compile(r"gemini-4-(argon|hydrogen|neon)2", re.IGNORECASE)
 
 
 def antigravity_route():

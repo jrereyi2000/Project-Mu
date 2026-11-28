@@ -619,3 +619,36 @@ def test_the_wake_baseline_is_taken_before_the_first_long_turn(
     assert log_text.count("ARG=-p=") == 1
     assert "M-0002" in log_text
     assert "M-0001" not in log_text                 # baselined, not replayed
+
+
+def test_neon_and_neon2_batch_routes_export_class_strip_suffix_and_meter_unpriced_tokens(
+    checkout: Path, tmp_path: Path
+) -> None:
+    """JR 2026-11-28 (M-2796/M-2797): Neon on agy/agy2 strips `neon2` suffix, sets class, and records unpriced tokens."""
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("Turn.\n")
+    env = _env(tmp_path, arg_stub(tmp_path, "agy"), MU_AGY2_BIN=str(arg_stub(tmp_path, "agy2")),
+               MU_ANTIGRAVITY2_LEDGER=str(tmp_path / "usage2.jsonl"))
+
+    res1 = _run(checkout, env, "--label", "neon-batch", "--model", "gemini-4-neon-high", str(prompt))
+    assert res1.returncode == 0, res1.stderr
+    assert _args(tmp_path)[:2] == ["--model", "gemini-4-neon-high"]
+    child1 = _child_env(tmp_path)
+    assert child1["MU_AGENT_CLASS"] == "neon"
+    assert child1["MU_AGENT_MODEL"] == "gemini-4-neon-high"
+    rec1 = json.loads((tmp_path / "usage.jsonl").read_text().splitlines()[0])
+    assert rec1["model"] == "gemini-4-neon-high"
+    assert rec1["total_tokens"] == 4
+    assert rec1["list_cost_usd"] is None
+
+    (tmp_path / "agy.log").unlink()
+    res2 = _run(checkout, env, "--label", "neon2-batch", "--model", "gemini-4-neon2-high", str(prompt))
+    assert res2.returncode == 0, res2.stderr
+    assert _args(tmp_path)[:2] == ["--model", "gemini-4-neon-high"]
+    child2 = _child_env(tmp_path)
+    assert child2["MU_AGENT_CLASS"] == "neon2"
+    assert child2["MU_AGENT_MODEL"] == "gemini-4-neon-high"
+    rec2 = json.loads((tmp_path / "usage2.jsonl").read_text().splitlines()[0])
+    assert rec2["model"] == "gemini-4-neon-high"
+    assert rec2["total_tokens"] == 4
+    assert rec2["list_cost_usd"] is None

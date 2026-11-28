@@ -1,6 +1,6 @@
-"""Antigravity (Gemini 4 Hydrogen / Argon) usage ledger and budget guard.
+"""Antigravity (Gemini 4 Hydrogen / Argon / Neon) usage ledger and budget guard.
 
-`agy` serves the two Gemini 4 models Project Mu runs (docs/reference/GEMINI_4_HYDROGEN_EVALUATION.md),
+`agy` serves the Gemini 4 models Project Mu runs (docs/reference/GEMINI_4_HYDROGEN_EVALUATION.md),
 and it reports per-run token usage but publishes no plan-quota number and has no `usage` command
 (measured 2026-11-12). So this tool does what is measurable and says plainly what is not:
 
@@ -29,6 +29,7 @@ list rates, used as a plan-quota proxy, and are the same for both accounts:
 
     1M tokens (in / cached read / out):  Hydrogen 1.50 / 0.075 / 7.50
                                          Argon    2.00 / 0.10  / 10.00
+                                         Neon     unknown (no published rate; tokens recorded, cost None)
 
 Exit codes match ``tools/go_usage.py``: 0 under every budget, 2 at or over one (and for a negative
 ``--max-tokens`` or a non-positive ``--since-hours``), 1 when nothing is measured yet or when there are
@@ -55,9 +56,12 @@ ACCOUNTS = {
 DEFAULT_ACCOUNT = "antigravity"
 DEFAULT_LEDGER = _REPO_ROOT / ACCOUNTS[DEFAULT_ACCOUNT][0]
 USAGE_FIELDS = ("input_tokens", "output_tokens", "thinking_tokens", "cache_read_tokens", "total_tokens")
-FAMILIES = {
+FAMILIES: Dict[str, Optional[Dict[str, float]]] = {
     "hydrogen": {"input": 1.50, "cache_read": 0.075, "output": 7.50},
     "argon": {"input": 2.00, "cache_read": 0.10, "output": 10.00},
+    # JR (2026-11-28, M-2797): no price row for Neon until a real published rate exists; record tokens and
+    # report cost as unknown (None) rather than copying Hydrogen's rate.
+    "neon": None,
 }
 
 
@@ -74,7 +78,7 @@ def ledger_path(path: Any = None, account: str = DEFAULT_ACCOUNT) -> Path:
 
 
 def model_family(model: Optional[str]) -> Optional[str]:
-    """'hydrogen' or 'argon' from a model id such as gemini-4-hydrogen-high."""
+    """'hydrogen', 'argon', or 'neon' from a model id such as gemini-4-hydrogen-high or gemini-4-neon-high."""
     if not model:
         return None
     name = model.strip().lower().split(":")[-1].split("/")[-1]
@@ -119,15 +123,19 @@ def parse_result(payload: Any, model: Optional[str] = None) -> Dict[str, Any]:
         "duration_seconds": payload.get("duration_seconds"),
         **tokens,
     }
-    record["list_cost_usd"] = round(list_cost(record), 6)
+    cost = list_cost(record)
+    record["list_cost_usd"] = None if cost is None else round(cost, 6)
     return record
 
 
-def list_cost(record: Dict[str, Any]) -> float:
-    """Published list price of the tokens a record reports, in USD."""
-    rates = FAMILIES.get(model_family(record.get("model")))
-    if rates is None:
+def list_cost(record: Dict[str, Any]) -> Optional[float]:
+    """Published list price of the tokens a record reports, in USD, or None when the family has no price row."""
+    family = model_family(record.get("model"))
+    if family is None:
         return 0.0
+    rates = FAMILIES.get(family)
+    if rates is None:
+        return None
     cached = min(_token(record.get("cache_read_tokens")), _token(record.get("input_tokens")))
     uncached = _token(record.get("input_tokens")) - cached
     return (uncached * rates["input"] + cached * rates["cache_read"]
@@ -195,6 +203,8 @@ def summarise(rows: List[Dict[str, Any]], since_hours: float = 24.0,
     cutoff = now - timedelta(hours=since_hours)
     tokens = 0
     usd = 0.0
+    priced_runs = 0
+    unpriced_runs = 0
     runs = 0
     unreadable = 0
     models: Dict[str, int] = {}
@@ -210,17 +220,22 @@ def summarise(rows: List[Dict[str, Any]], since_hours: float = 24.0,
         raw_cost = row.get("list_cost_usd")
         if _bad_number(raw_tokens) or _bad_number(raw_cost):
             unreadable += 1
-        try:
-            cost = float(raw_cost or 0.0)
-        except (TypeError, ValueError):
-            cost = 0.0
-        if math.isfinite(cost):
-            usd += cost
+        if raw_cost is None:
+            unpriced_runs += 1
+        else:
+            try:
+                cost = float(raw_cost)
+            except (TypeError, ValueError):
+                cost = 0.0
+            if math.isfinite(cost):
+                usd += cost
+                priced_runs += 1
         tokens += _token(raw_tokens)
         name = str(row.get("model") or "unknown")
         models[name] = models.get(name, 0) + 1
-    return {"runs": runs, "tokens": tokens, "usd": round(usd, 6), "models": models,
-            "since_hours": since_hours, "skipped": unreadable}
+    total_usd: Optional[float] = None if (runs > 0 and priced_runs == 0 and unpriced_runs > 0) else round(usd, 6)
+    return {"runs": runs, "tokens": tokens, "usd": total_usd, "unpriced_runs": unpriced_runs,
+            "models": models, "since_hours": since_hours, "skipped": unreadable}
 
 
 def check(path: Any = None, since_hours: float = 24.0, max_tokens: Optional[int] = None,
@@ -235,16 +250,25 @@ def check(path: Any = None, since_hours: float = 24.0, max_tokens: Optional[int]
     if not rows:
         return 1, (f"{account} usage: nothing measured yet — record a run first "
                    "(python3 -m tools.antigravity_usage record FILE)"), document
-    shown = f"{summary['runs']} runs, {summary['tokens']:,} tokens, ${summary['usd']:.4f} list ({since_hours:g}h)"
+    if summary["usd"] is None:
+        cost_shown = "cost unknown"
+    elif summary["unpriced_runs"] > 0:
+        cost_shown = f"${summary['usd']:.4f} list (+ {summary['unpriced_runs']} unpriced)"
+    else:
+        cost_shown = f"${summary['usd']:.4f} list"
+    shown = f"{summary['runs']} runs, {summary['tokens']:,} tokens, {cost_shown} ({since_hours:g}h)"
     over = []
     if max_tokens is not None and summary["tokens"] >= max_tokens:
         over.append(f"{summary['tokens']:,} tokens >= {max_tokens:,}")
-    if max_usd is not None and summary["usd"] >= max_usd:
+    if max_usd is not None and summary["usd"] is not None and summary["usd"] >= max_usd:
         over.append(f"${summary['usd']:.4f} >= ${max_usd:.4f}")
     if over:
         return 2, f"{account} usage: {shown} - OVER: {'; '.join(over)}: hand off", document
     if max_tokens is None and max_usd is None:
         return 1, (f"{account} usage: {shown} (no budget: pass --max-tokens or --max-usd); "
+                   "plan quota unknown"), document
+    if max_tokens is None and max_usd is not None and summary["usd"] is None:
+        return 1, (f"{account} usage: {shown} (cost unknown for this model; pass --max-tokens); "
                    "plan quota unknown"), document
     return 0, f"{account} usage: {shown} - under budget; plan quota unknown", document
 
@@ -281,7 +305,8 @@ def main(argv=None) -> int:
             print(f"antigravity usage: cannot record: {exc}", file=sys.stderr)
             return 3
         target = append_record(record, args.ledger, args.account)
-        print(f"recorded {record['total_tokens']:,} tokens (${record['list_cost_usd']:.4f} list) "
+        cost_str = "cost unknown" if record["list_cost_usd"] is None else f"${record['list_cost_usd']:.4f} list"
+        print(f"recorded {record['total_tokens']:,} tokens ({cost_str}) "
               f"for {record['model']} -> {target}")
         return 0
 
