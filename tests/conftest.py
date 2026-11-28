@@ -25,10 +25,37 @@ Enforces strict database isolation across the entire test suite:
 
 from contextlib import contextmanager
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
 import pytest
+
+# The coordination plane's live database must never be created by a test (audit-c1 L1): its mere existence turns the
+# board's dual-write bridge on for every session on PC-1, which happened once during the V2 build. The guard below runs
+# for the coord and board-post modules only, so the rest of the suite pays nothing.
+LIVE_COORD_DB_MODULES = ("test_mu_coord_", "test_agent_board_post")
+
+
+@pytest.fixture(autouse=True)
+def live_coord_db_firewall(request):
+    """Fail (and remove) any test in the coord/board-post modules that creates the live `data/coord/mu_coord.db`."""
+    if not Path(str(request.node.fspath)).name.startswith(LIVE_COORD_DB_MODULES):
+        yield
+        return
+    from tools.mu_coord.schema import default_db_path
+
+    live = default_db_path()
+    existed = live.exists()
+    yield
+    if not existed and live.exists():
+        try:
+            live.unlink()
+        except OSError:
+            pass
+        pytest.fail(f"{request.node.nodeid} created the live coordination database {live}; a test must pin "
+                    f"MU_COORD_DB (or a db path) to a tmp path, never the main checkout's")
+
 
 TEST_DB_NAME = os.environ.get("MADDEN_TEST_DB_NAME", "madden_test")
 TEST_DATABASE_URL = os.environ.get(

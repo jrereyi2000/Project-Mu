@@ -440,7 +440,7 @@ def test_ready_to_merge_carries_the_pc2_branch_handoff(tmp_path):
         assert ready["report_path"] == "pc2:docs/audit/recheck.md"
         assert ready["summary"] == "2 findings fixed"
         # The PC-1 orchestrator merges it and closes the task.
-        closed = store.transition_task(task["task_id"], "jr", "closed")
+        closed = store.transition_task(task["task_id"], "jr", "closed", jr=True)
         assert closed["state"] == "closed"
     finally:
         store.close()
@@ -590,15 +590,19 @@ def test_only_the_human_decides_and_a_proposal_is_not_a_decision(tmp_path):
 
         with pytest.raises(NotPermittedError):
             store.record_decision("Is the floor 0.32?", "an agent decided this", principal="agent")
+        # The right principal is not enough: a decision needs JR's own token (audit-c1 M1).
+        with pytest.raises(NotPermittedError) as refusal:
+            store.record_decision("Is the floor 0.32?", "an agent decided this too")
+        assert "MU_COORD_JR_TOKEN" in str(refusal.value)
         assert store.get_decision(proposal["id"])["status"] == "open"
 
         decided = store.record_decision("Is the floor 0.32?", "It should take its own 0.32.",
-                                        decision_id=proposal["id"])
+                                        decision_id=proposal["id"], jr=True)
         assert decided["status"] == "decided"
         assert decided["principal"] == "human" and decided["decided_by"] == "jr"
         assert decided["decided_at"]
         with pytest.raises(ValidationError):
-            store.record_decision("Again", "overwriting a decided number", decision_id=proposal["id"])
+            store.record_decision("Again", "overwriting a decided number", decision_id=proposal["id"], jr=True)
     finally:
         store.close()
 
@@ -771,3 +775,94 @@ def test_migrate_board_refuses_to_create_the_live_database_by_default(tmp_path, 
     assert migrate_board.main(["--json"]) == 1
     assert not target.exists()
     assert not target.parent.exists()
+
+
+# ------------------------------------------------------------------ JR's authority is not a typed word (M1) ---
+
+def test_human_is_not_a_role_or_principal_an_agent_can_assert(tmp_path):
+    """Audit-c1 M1: every route to JR's power needs `jr=True`, which only the server's token check sets."""
+    store = make_store(tmp_path)
+    try:
+        with pytest.raises(NotPermittedError) as role:
+            register(store, "jr", role="human")
+        assert "MU_COORD_JR_TOKEN" in str(role.value)
+        assert store.register_session("jr", "human", "unknown", "human", "pc1", jr=True)["role"] == "human"
+
+        register(store, "alpha")
+        with pytest.raises(NotPermittedError):
+            store.post_message("jr", "human", "NOTICE", "JR approves plan X", to_labels=["all"], principal="human")
+        # The same message through JR's own authority is stored as his.
+        human = store.post_message("jr", "human", "NOTICE", "JR approves plan X", to_labels=["all"],
+                                   principal="human", jr=True)
+        assert human["principal"] == "human"
+        assert store.conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 1
+    finally:
+        store.close()
+
+
+def test_a_jr_labelled_verdict_needs_jrs_token(tmp_path):
+    """`jr` is recognised as the human without a session row, so a bare label used to be enough (store.py:284)."""
+    store = make_store(tmp_path)
+    try:
+        register(store, "audit-1", role="auditor")
+        task = store.create_task("audit", "Review the fix", "auditor", "orchestrator-1")
+        store.claim_task(task["task_id"], "audit-1")
+        store.transition_task(task["task_id"], "audit-1", "in_review")
+        with pytest.raises(NotPermittedError) as refusal:
+            store.transition_task(task["task_id"], "jr", "closed")
+        assert "MU_COORD_JR_TOKEN" in str(refusal.value)
+        assert store.transition_task(task["task_id"], "jr", "closed", jr=True)["state"] == "closed"
+    finally:
+        store.close()
+
+
+def test_a_human_release_needs_jrs_token(tmp_path):
+    store = make_store(tmp_path)
+    try:
+        register(store, "pc-driver")
+        lease = store.claim_lease("pc:pc1", "pc-driver", "pc1", "a Madden run")
+        detach_lease(store, "pc:pc1")
+        with pytest.raises(NotPermittedError) as refusal:
+            store.release_lease("pc:pc1", "jr", caller_box="pc1", force=True)
+        assert "MU_COORD_JR_TOKEN" in str(refusal.value)
+        assert store.release_lease("pc:pc1", "jr", caller_box="pc1", force=True, jr=True)["released"] is True
+        assert lease["fencing_token"] == 1
+    finally:
+        store.close()
+
+
+# ------------------------------------------------------------------------- the bridge floor (M2) and SIGN-OFF ---
+
+def test_a_board_max_floor_is_raised_inside_the_transaction(tmp_path):
+    """A board at M-2650 and a fresh database still allocates above it (audit-c1 M2/R3)."""
+    store = make_store(tmp_path)
+    try:
+        register(store, "alpha")
+        first = store.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", "one", board_max=2650)
+        assert first["number"] == "M-2651"
+        second = store.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", "two", board_max=2650)
+        assert second["number"] == "M-2652"
+        # The floor never lowers the sequence: a later post with a smaller floor keeps counting up.
+        assert store.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", "three",
+                                  board_max=10)["number"] == "M-2653"
+    finally:
+        store.close()
+
+
+def test_sign_off_can_flip_the_status_without_posting_a_second_message(tmp_path):
+    """The bridge records the session's own verbatim SIGN-OFF, then asks for the flip alone (audit-h W3-M2)."""
+    store = make_store(tmp_path)
+    try:
+        register(store, "alpha")
+        store.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", "working", to_labels=["all"])
+        flipped = store.sign_off("alpha", summary="alpha signs off", post_message=False)
+        assert flipped["status"] == "signed_off" and flipped["signed_off_at"]
+        assert store.conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 1, "a duplicate SIGN-OFF"
+        assert events(store, "session.signoff")
+        # And the normal path still posts exactly one SIGN-OFF.
+        register(store, "beta")
+        store.sign_off("beta")
+        kinds = [row["kind"] for row in store.conn.execute("SELECT kind FROM messages ORDER BY id")]
+        assert kinds == ["NOTICE", "SIGN-OFF"]
+    finally:
+        store.close()

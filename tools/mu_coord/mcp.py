@@ -84,8 +84,11 @@ _TOOL_SPECS = [
                 "model": _prop(_STRING, "exact model id, e.g. deepseek-v4.1-flash"),
                 "agent_class": _prop(_STRING, "model class", enum=["deepseek", "opus", "codex", "argon", "hydrogen",
                                                                    "argon2", "hydrogen2", "muse", "unknown"]),
+                # No "human": the human role may close an audit task or force a lease, so an MCP caller may never
+                # claim it (audit-c1 M1 / audit-h W3-M3). JR's own authority arrives only through the server's
+                # MU_COORD_JR_TOKEN, never through a tool argument.
                 "role": _prop(_STRING, "the work this session does",
-                              enum=["builder", "auditor", "orchestrator", "pc_driver", "researcher", "human",
+                              enum=["builder", "auditor", "orchestrator", "pc_driver", "researcher",
                                     "pc1", "pc2"]),
                 "box": _prop(_STRING, "the machine", enum=["pc1", "pc2"]),
                 "pid": _prop(_INTEGER, "local OS process id (optional)"),
@@ -189,11 +192,15 @@ _TOOL_SPECS = [
                 "summary": _prop(_STRING, "the message, ≤1500 characters; link a doc for more"),
                 "topic": _prop(_STRING, "general | audit | builds | pc1 | pc2 | decisions | infra"),
                 "to_labels": _prop(_ARRAY, "exact session labels, or ['all']", items={"type": _STRING}),
-                "to_roles": _prop(_ARRAY, "roles: auditor, builder, orchestrator, pc1, pc2, jr", items={"type": _STRING}),
+                "to_roles": _prop(_ARRAY, "roles: all, auditor, builder, orchestrator, pc_driver (pc1/pc2), "
+                                          "researcher, jr", items={"type": _STRING}),
                 "reply_to": _prop(_INTEGER, "message id being answered"),
                 "trace_id": _prop(_STRING, "correlation id across fix/recheck rounds"),
                 "artifact_path": _prop(_STRING, "pc1:<repo-relative path> or art:ART-NNNN"),
-                "principal": _prop(_STRING, "agent | human", enum=["agent", "human"]),
+                # An MCP caller is always an agent: `principal='human'` is JR's and needs the server's
+                # MU_COORD_JR_TOKEN, which no tool argument can supply (audit-c1 M1 / audit-h W3-M3).
+                "principal": _prop(_STRING, "always agent; the human principal is JR's and is never a tool argument",
+                                   enum=["agent"]),
             },
             "required": ["sender_label", "sender_model", "kind", "summary"],
         },
@@ -639,8 +646,15 @@ class McpServer:
     def _task_update(self, args):
         if args["state"] == "claimed":
             # `claimed` is the competing-consumer claim, not a plain transition: the compare-and-set is what makes
-            # exactly one of N racing auditors win, so it must be the store's atomic path.
-            return self.client.claim_task(args["task_id"], args["actor_label"])
+            # exactly one of N racing auditors win, so it must be the store's atomic path. `claim_task` takes only the
+            # owner, so any metadata the caller also sent (`branch_name`, `commit_sha`, `report_path`, `summary`) is
+            # applied in a second, same-state transition rather than silently dropped (audit-h W3-L2).
+            claimed = self.client.claim_task(args["task_id"], args["actor_label"])
+            extra = {name: args.get(name) for name in ("branch_name", "commit_sha", "report_path", "summary")
+                     if args.get(name) is not None}
+            if extra:
+                return self.client.transition_task(args["task_id"], args["actor_label"], "claimed", **extra)
+            return claimed
         return self.client.transition_task(
             args["task_id"], args["actor_label"], args["state"], branch_name=args.get("branch_name"),
             commit_sha=args.get("commit_sha"), report_path=args.get("report_path"), summary=args.get("summary"),

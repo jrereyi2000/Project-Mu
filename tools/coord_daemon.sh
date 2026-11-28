@@ -22,8 +22,6 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ENV_FILE="${MU_COORD_ENV_FILE:-$ROOT/.env}"
 PY="${MU_COORD_PYTHON:-$ROOT/.venv/bin/python}"
 [ -x "$PY" ] || PY=python3
-PORT="${MU_COORD_PORT:-17430}"
-HOST="${MU_COORD_BIND_HOST:-}"
 WINDOW="${MU_COORD_TMUX_WINDOW:-coord}"
 SESSION="${MU_COORD_TMUX_SESSION:-mu}"
 RESTART_DELAY="${MU_COORD_RESTART_DELAY:-3}"
@@ -81,9 +79,10 @@ After=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=$ROOT
+# No EnvironmentFile: systemd would load every unrelated secret in `.env` into the daemon (audit-c1 L3). Only the
+# coordination settings this unit needs are set here; the bearer token and JR's token belong in JR's own environment.
 Environment=MU_COORD_PORT=$PORT
 Environment=MU_COORD_BIND_HOST=$HOST
-EnvironmentFile=-$ROOT/.env
 ExecStart=$PY -m tools.mu_coord serve --port $PORT${HOST:+ --bind-host $HOST}
 Restart=always
 RestartSec=$RESTART_DELAY
@@ -93,7 +92,11 @@ WantedBy=default.target
 EOF
 }
 
+# `.env` is read BEFORE the port and bind host are resolved (audit-c1 L3): a port or Tailscale address set there used
+# to be ignored by the server and still reported by `describe`.
 load_env
+PORT="${MU_COORD_PORT:-17430}"
+HOST="${MU_COORD_BIND_HOST:-}"
 
 case "${1:---loop}" in
   --once)

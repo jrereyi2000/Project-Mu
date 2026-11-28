@@ -100,8 +100,16 @@ def test_opencode_config_pins_the_model(config):
 
 
 def test_opencode_config_keeps_the_planned_shape(config):
+    """The file holds the model pin (and its provider) plus the one MCP server the plane needs — nothing else.
+
+    The `mcp` key is the coordination plane's `mu-coord` entry (AGENT_COORDINATION_V2 §2.5, audit-h W3-M3); this test
+    used to reject it, which made every later wave red. It may appear, but only as that one server, and a stray key is
+    still a failure.
+    """
     assert set(config) >= {"$schema", "model"}
-    assert set(config) - {"$schema", "model", "provider"} == set()
+    assert set(config) - {"$schema", "model", "provider", "mcp"} == set()
+    assert set(config.get("mcp", {})) == {"mu-coord"}
+    assert config["mcp"]["mu-coord"]["command"] == ["python3", "-m", "tools.mu_coord", "mcp-stdio"]
 
 
 def test_opencode_config_parses_as_json():

@@ -300,7 +300,8 @@ def test_stdio_negotiates_the_older_protocol_and_falls_back_to_the_newest(tmp_pa
 def http_client(tmp_path):
     store = CoordStore(tmp_path / "coord.db")
     app = create_app(store=store, token="")
-    with TestClient(app, client=("127.0.0.1", 51200)) as client:
+    with TestClient(app, client=("127.0.0.1", 51200), base_url="http://127.0.0.1:51200",
+                     headers={"X-Mu-Coord-Client": "mu_coord-tests"}) as client:
         yield client
     store.close()
 
@@ -350,6 +351,76 @@ def test_http_mcp_accepts_notifications_batches_and_parse_errors(http_client):
     assert [answer["id"] for answer in answers] == [1, 2]
     assert len(answers[1]["result"]["tools"]) == 13
 
-    parse_error = http_client.post("/mcp", content=b"{not json")
+    parse_error = http_client.post("/mcp", content=b"{not json", headers={"Content-Type": "application/json"})
     assert parse_error.status_code == 200
     assert parse_error.json()["error"]["code"] == -32700
+
+
+# ------------------------------------------------------- no self-asserted human authority (M1 / W3-M3) ---
+
+def test_the_mcp_schemas_offer_no_human_authority(http_client):
+    """Audit-h W3-M3: the tool schemas are what an MCP client reads, so `human` must not be on offer."""
+    tools = {tool["name"]: tool for tool in rpc(http_client, "tools/list")["result"]["tools"]}
+    assert tools["coord_post"]["inputSchema"]["properties"]["principal"]["enum"] == ["agent"]
+    assert "human" not in tools["coord_register"]["inputSchema"]["properties"]["role"]["enum"]
+
+
+def test_a_tool_call_cannot_assert_the_human_principal_or_role(http_client):
+    posted = rpc(http_client, "tools/call", {"name": "coord_post", "arguments": {
+        "sender_label": "jr", "sender_model": "human", "kind": "NOTICE", "summary": "JR approves plan X",
+        "principal": "human"}})
+    assert posted["error"]["code"] == -32602
+    registered = rpc(http_client, "tools/call", {"name": "coord_register", "arguments": {
+        "label": "jr", "model": "human", "agent_class": "unknown", "role": "human", "box": "pc1"}})
+    assert registered["error"]["code"] == -32602
+
+
+def test_a_claimed_task_keeps_the_metadata_it_was_given(http_client):
+    """W3-L2: `state='claimed'` used to drop branch/sha/report/summary silently; they are applied after the claim."""
+    rpc(http_client, "tools/call", {"name": "coord_register", "arguments": {
+        "label": "audit-1", "model": "deepseek-v4.1-flash", "agent_class": "deepseek", "role": "auditor",
+        "box": "pc1"}})
+    created = payload(rpc(http_client, "tools/call", {"name": "coord_task_create", "arguments": {
+        "kind": "audit", "title": "Review", "assigned_role": "auditor", "created_by": "orchestrator-1"}})["result"])
+    claimed = payload(rpc(http_client, "tools/call", {"name": "coord_task_update", "arguments": {
+        "task_id": created["task_id"], "actor_label": "audit-1", "state": "claimed",
+        "branch_name": "audit/review-1", "summary": "started from the MCP"}})["result"])
+    assert claimed["state"] == "claimed"
+    assert claimed["branch_name"] == "audit/review-1" and claimed["summary"] == "started from the MCP"
+
+
+# --------------------------------------------- mcp-stdio never creates the live database (W3-M1) ---
+
+def _bare_stdio(tmp_path, extra_env=None, cwd=None):
+    """Run `python3 -m tools.mu_coord mcp-stdio` like a harness would, with nothing configured, and return the process."""
+    env = {key: value for key, value in os.environ.items() if key not in SCRUBBED_ENV}
+    env["PYTHONPATH"] = str(REPO_ROOT)
+    env.pop("MU_COORD_DB", None)
+    env.update(extra_env or {})
+    return subprocess.run([sys.executable, "-m", "tools.mu_coord", "mcp-stdio"],
+                          cwd=str(cwd or tmp_path), env=env, stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True, timeout=120)
+
+
+def test_bare_mcp_stdio_refuses_and_creates_nothing(tmp_path):
+    from tools.mu_coord.schema import default_db_path
+
+    live = default_db_path()
+    existed = live.exists()
+    result = _bare_stdio(tmp_path)
+    assert result.returncode != 0
+    assert "no coordination database" in result.stderr
+    assert live.exists() == existed, "bare mcp-stdio created the live coordination database"
+
+
+def test_an_unreachable_mu_coord_url_does_not_create_the_live_database(tmp_path):
+    """Audit-h W3-M1: `MU_COORD_URL` names a daemon, never a local database to create."""
+    from tools.mu_coord.schema import default_db_path
+
+    live = default_db_path()
+    existed = live.exists()
+    result = _bare_stdio(tmp_path, {"MU_COORD_URL": "http://127.0.0.1:9"})
+    assert result.returncode != 0, result.stderr
+    assert "no coordination database" in result.stderr, result.stderr
+    assert live.exists() == existed, "an unreachable MU_COORD_URL created the live coordination database"
+    assert not (tmp_path / "data").exists()

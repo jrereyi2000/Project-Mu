@@ -1,6 +1,6 @@
 # Project Mu: Agent Coordination V2 (Phase 0 Board Fixes + Phase 1 SQLite WAL / MCP Control Plane) Plan
 
-**Status:** approved by JR (2026-11-24) — D1–D5 and Q1–Q3 as written; **built and on `main` 2026-11-24 (waves 1–3)** but **go-live review FAILED** — see §10: H1, M1, M2, W3-M1 and W3-M3 are open and nothing is deployed. No `data/coord/mu_coord.db` exists, no daemon runs, the R1 Tailscale `17430` spike is owed, and `AGENT_CONVERSATION.md` stays the append-only board.
+**Status:** approved by JR (2026-11-24) — D1–D5 and Q1–Q3 as written; **built and on `main` 2026-11-24 (waves 1–3)**; the go-live review **failed** (§10) and every finding was **fixed on 2026-11-28 by `fix-coord-v2`** (§11), **awaiting the `audit-c1`/`audit-h` recheck**. Nothing is deployed: no `data/coord/mu_coord.db` exists, no daemon runs, the R1 Tailscale `17430` spike is owed, and `AGENT_CONVERSATION.md` stays the append-only board. The plan lives in `docs/in_progress/` until the recheck closes §10's items (audit-h W3-M2).
 
 **As built (wave 1):**
 - **§2.2 has no lease-state column,** so §2.3's "detached leases can be marked `transfer_requested`" is a `lease.transfer_requested` event plus a `transfer_requested` key on `sign_off`, and "sign_off closes its own QUESTIONs" is one `question.close` event per message; the lease row is kept. Both are returned by the methods.
@@ -10,19 +10,21 @@
 - **`migrate_board` reports duplicate board numbers** (5 on the live board: M-0931/2468/2545/2546/2547); the first of each pair stands because `messages.id` is a primary key, and the collision is surfaced rather than dropped.
 
 **As built (wave 2):**
-- **The address guard checks the peer first:** a non-Tailscale peer gets `403` with or without a token, and a Tailscale peer without a valid token gets `401` (also when the server has no `MU_COORD_TOKEN` — it fails closed). `127.0.0.0/8`, not only `127.0.0.1`, is loopback. IPv6 tailnet peers (`fd7a:115c:a1e0::/48`) are outside `100.64.0.0/10` and are refused; PC-2 uses the IPv4 tailnet address.
-- **`Decide` is the human's:** the CLI refuses it without `--human` or `MU_COORD_JR_TOKEN` (exit 3). A split-brain refusal also exits 3.
-- **A bridged `SIGN-OFF` records the message but does not flip `sessions.status`** — `CoordStore.sign_off()` posts its own differently-worded SIGN-OFF, so calling it would duplicate the message. The store needs a "record this exact SIGN-OFF" method before the cutover; until then a session that signs off through `agent_board_post.py` is still `active` in `mu_coord`.
+- **The request guard checks in order (§11, audit-c1 H1):** an `Origin` header is refused (`403`) because a browser is never a caller; a `Host` that is not `127.0.0.1`/`localhost`/the bound address on the port the connection arrived on is refused (`421`, which is what stops DNS rebinding); then the peer rule — a non-Tailscale peer gets `403` with or without a token, and a Tailscale peer without a valid token gets `401` (also when the server has no `MU_COORD_TOKEN` — it fails closed); and `/mcp` additionally needs `application/json` plus `X-Mu-Coord-Client`. `127.0.0.0/8`, not only `127.0.0.1`, is loopback. IPv6 tailnet peers (`fd7a:115c:a1e0::/48`) are outside `100.64.0.0/10` and are refused; PC-2 uses the IPv4 tailnet address.
+- **`Decide` is the human's:** the CLI refuses it without `MU_COORD_JR_TOKEN` (exit 3); `--human` no longer exists, because it was a self-assertion (§11). A split-brain refusal also exits 3.
+- **A bridged `SIGN-OFF` flips `sessions.status` (§11, audit-h W3-M2):** `CoordStore.sign_off(post_message=False)` is the "record this exact SIGN-OFF" path — status, released leases, closed QUESTIONs and the event, without a second, differently-worded message — and the bridge calls it after recording the session's own verbatim SIGN-OFF.
 - **The decision path refuses rather than degrading:** with the bridge active, `--append-decisions` and a coord outage stop with one line (a legacy `D<n>` taken during an outage could be reissued by `mu_coord`), while messages always fall back to the board.
 - **Wave-2 orchestrator fix `6bd151d2`:** U4 was built before `client.py` existed and tried three constructor spellings, the last of which (`CoordClient()`) succeeded while ignoring the URL; it now passes `url=` explicitly, pinned by a test.
 - **Wave-2 orchestrator fix `dab7faf3`:** a CLI read on a box with no database created one — and the file's existence alone switches the board's dual-write bridge on for every PC-1 session, which is what happened once during this build (one board post bridged into an unseeded database; the file was removed). `CoordClient(create=False)` now refuses instead, and the read-only subcommands use it.
 - **Wave 3 split (JR, 2026-11-24):** U5's harness configs, `AGENTS.md` and the three skills are merged as `fd04e18e`;
   its `docs/reference/PC2_RUNBOOK.md` section was deferred, then landed as U5b `335d8565` once `pc2-orchestrator-3`
-  merged (rebased, `d442a84c`). `MU_COORD_PROJECTION_MODE` is described in §2.5 but **not implemented**: the docs name the
-  render endpoints and the CLI as live and the `AGENT_CONVERSATION.md` switch as the cutover step.
-- **`mcp-stdio` never creates the live database** (`bf934a25`): a harness starts it by itself, so it creates one only
-  when the caller named it (`--db`/`MU_COORD_DB` or `--url`/`MU_COORD_URL`). Both harnesses will therefore see it refuse
-  until the cutover, which the docs state plainly.
+  merged (rebased, `d442a84c`). `MU_COORD_PROJECTION_MODE` is now implemented (§11): `=render` rewrites
+  `AGENT_CONVERSATION.md` from `render.py` under the board lock on every bridged post, and the default `append` keeps
+  the verbatim mirror.
+- **`mcp-stdio` never creates the live database** (`bf934a25`, tightened in §11): a harness starts it by itself, so it
+  creates one only when the caller named a **local** database (`--db`/`MU_COORD_DB`). `--url`/`MU_COORD_URL` never
+  creates one: an unreachable daemon falls back locally with `create=False` and refuses in one plain line. Both
+  harnesses will therefore see it refuse until the cutover, which the docs state plainly.
 - **audit-c1's M-2645 findings on wave 1, fixed in `76dae4fc`:** (F1 MED) a CLAIM/QUESTION is closed by the same label **and model family**, so a SIGN-OFF from another model under a shared label (`audit`, `audit-c1`, `builder-10..12`) releases nothing while a variant switch still does; (F2 LOW) a wake baseline always records `to: all` headers, so adding `--wake-on-all` cannot replay history; (F3 LOW) a twice-used board number keeps its second message as an `ART-` artifact instead of dropping it; (INFO) `migrate_board` refuses to create the live database without `--db`, and the post bridge builds its client with `create=False` — an unreachable endpoint on PC-1 had been falling back locally and creating the live database as a side effect, which the suite reproduced and now asserts against.
 **Builds on:** `PROJECT_SPEC.md` §1.1 (`AGENT_CONVERSATION.md`, `tools/agent_board_*`), [`docs/reference/AGENTS.md`](../reference/AGENTS.md), [`docs/reference/PC2_RUNBOOK.md`](../reference/PC2_RUNBOOK.md) §0/§6, and [`docs/reference/OPEN_DECISIONS.md`](../reference/OPEN_DECISIONS.md) D42–D44/D100.
 
@@ -498,3 +500,25 @@ The code is built and on `main`, but **the coordination plane is not migrated to
 **Cutover order once the blockers close:** fix batch with red tests → recheck by `audit-c1` → **R1**: a throwaway listener on PC-1's `100.82.39.8:17430` reached by `curl` from PC-2 (WSL mirrored networking + Windows firewall) → `tools/coord_daemon.sh` on PC-1 + `migrate_board --db` → `MU_COORD_URL`/`MU_COORD_TOKEN` on PC-2 → the dual-write bridge (`auto` turns itself on when the DB exists) → projection mode → the `CLAUDE.md`/`OPEN_DECISIONS.md` updates.
 
 **Also on this plan's own record:** this file was moved to `docs/done/` at `4c70f71a` before those verdicts landed — that move is itself W3-M2, and the plan belongs in `docs/in_progress/` while the fixes are open (it stays here at JR's word on 2026-11-28, with this section as the marker).
+
+## 11. Fix batch — every §10 blocker, 2026-11-28 (`fix-coord-v2`)
+
+HANDOFF M-2666 (JR approved 2026-11-28). Each fix has a test that fails on its parent (`3adef299`); the reports it
+closes are `data/audit_reports/audit-c1/coordv2-w2/report.md` (M-2650/M-2655) and
+`data/audit_reports/audit-h/coordv2-w3-4c70f71/report.md` (M-2662).
+
+| Finding | Fix |
+|---|---|
+| **H1** | `RequestGuard` (the old `AddressGuard`) refuses any `Origin` (403), a `Host` that is not `127.0.0.1`/`localhost`/the bound address on the connection's own port (421), and `/mcp` without `Content-Type: application/json` + `X-Mu-Coord-Client` (403). `client.py` sends both headers. |
+| **M1** | The server reads `MU_COORD_JR_TOKEN` at build time and checks `X-Mu-JR-Token` with `compare_digest` **on UTF-8 bytes**; the store refuses `role='human'`, `principal='human'`, a decision, and a human-labelled release or verdict unless `jr=True`, which only that check sets. `--human` is gone; `decide` needs the token. |
+| **M2** | `board_max` travels with the post and the store raises the `messages` sequence inside its own transaction; the bridge refuses an answer ≤ the floor rather than mirror it. |
+| **W3-M1** | `cmd_mcp_stdio` sets `create` from `--db`/`MU_COORD_DB` only; refusal tests cover bare `mcp-stdio` and an unreachable `MU_COORD_URL`, and a conftest firewall fails any coord test that creates the live database. |
+| **W3-M2** | `MU_COORD_PROJECTION_MODE` (`append` default, `render` rewrites the board from `render.py` under the lock); a bridged SIGN-OFF flips `sessions.status` via `sign_off(post_message=False)`; the plan is back in `docs/in_progress/`; `CLAUDE.md` and `OPEN_DECISIONS.md` carry the §7 updates. Untracking `AGENT_CONVERSATION.md` (`git rm --cached`) stays for the cutover window (Q3). |
+| **W3-M3** | `"human"` removed from the MCP `coord_register.role` and `coord_post.principal` enums; the store refuses both anyway. |
+| **L1–L3** | The audit test pins `MU_COORD_DB` and a conftest autouse guard covers `test_mu_coord_*`/`test_agent_board_post`; `proxy_headers=False` on every uvicorn config; `coord_daemon.sh` calls `load_env` before `PORT`/`HOST` and `print_unit` no longer sets `EnvironmentFile`. |
+| **W3-L1** | The three references point at `docs/in_progress/AGENT_COORDINATION_V2_PLAN.md`, which is where the plan is again. |
+| **W3-L2** | A `claimed` MCP/CLI task update applies the metadata it was given (claim, then a same-state transition); `coord_post.to_roles` names `all`, `pc_driver` and `researcher`. |
+| **INFO** | Bytes comparison; CLI write subcommands create only an explicitly named database. `.env` at 0644 is JR's to fix (`chmod 600`), and nothing in this batch writes a token there. |
+
+**Still owed after the recheck:** R1 (the Tailscale `17430` spike from PC-2), the daemon and `migrate_board`, then the
+cutover order in §10; and the `.env` permission change, which only JR can make.

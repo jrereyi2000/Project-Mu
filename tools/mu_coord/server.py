@@ -7,11 +7,16 @@ Markdown renders, cross-box text artifacts, the MCP JSON-RPC endpoint, and an SS
 
 Two things make it safe enough to bind off-loopback:
 
-- **The address guard.** A request is allowed from loopback (`127.0.0.0/8`, `::1`) as-is, allowed from the Tailscale
-  CGNAT range `100.64.0.0/10` **only** with `Authorization: Bearer $MU_COORD_TOKEN`, and refused to anyone else with
-  `403` — so `MU_COORD_BIND_HOST=0.0.0.0` (or the Tailscale IP `100.82.39.8`) does not widen access beyond the
-  tailnet. A Tailscale caller without the token gets `401`; a caller outside both ranges gets `403` before its token
-  is even looked at. Nothing is trusted from a header: the peer address comes from the connection.
+- **The request guard.** A request is refused if it carries an `Origin` (a browser is never a caller), if its `Host`
+  is not this server (`127.0.0.1`/`localhost`/the bound address, on the port the connection arrived on — DNS
+  rebinding fails here), if the peer is neither loopback (`127.0.0.0/8`, `::1`) nor the Tailscale CGNAT range
+  `100.64.0.0/10`, or (for `/mcp`) if it is not `application/json` with the `X-Mu-Coord-Client` header that a CORS
+  preflight would have to grant (audit-c1 H1). A tailnet peer also needs `Authorization: Bearer $MU_COORD_TOKEN` and
+  gets `401` without it, while a caller outside both ranges gets `403` before its token is looked at. Nothing is
+  trusted from a header except those checks: the peer address comes from the connection.
+- **JR's token is the server's.** `principal='human'`, a decision, the `human` role and a human-authorised release or
+  verdict need `X-Mu-JR-Token` equal to this server's `MU_COORD_JR_TOKEN` (never in `.env`, never sent to a client), so
+  no agent can assert JR's authority (audit-c1 M1).
 - **One store, one writer.** The store is a single SQLite connection (WAL, `BEGIN IMMEDIATE`); the app serialises
   every call through one lock, because a connection is a handle, not a thread pool.
 
@@ -60,6 +65,15 @@ DEFAULT_PORT = 17430
 PORT_ENV = "MU_COORD_PORT"
 BIND_HOST_ENV = "MU_COORD_BIND_HOST"
 TOKEN_ENV = "MU_COORD_TOKEN"
+# JR's own secret, held in the server's environment and never in `.env` (audit-c1 M1): it is what makes a decision,
+# a `principal='human'` message or a human-role action JR's rather than any agent's. Agents cannot read it, so the
+# `human` authority cannot be self-asserted.
+JR_TOKEN_ENV = "MU_COORD_JR_TOKEN"
+JR_TOKEN_HEADER = "X-Mu-JR-Token"
+# The custom header every `/mcp` caller sends (audit-c1 H1): not a CORS-simple header, so a browser page cannot POST
+# to the JSON-RPC endpoint without a preflight this server never grants.
+CLIENT_HEADER = "X-Mu-Coord-Client"
+CLIENT_VALUE = "mu-coord/1.0"
 
 # The only peers that may talk to the plane: this machine, and the tailnet's CGNAT range (Q2). `::1` is here because
 # a dual-stack uvicorn accepts a loopback connection as IPv6; a mapped IPv4 address is unwrapped before the test.
@@ -135,6 +149,36 @@ def _bearer_token(scope):
     return ""
 
 
+def header_value(scope, name):
+    """One request header's value as a str (latin-1, the wire bytes), or '' when the header is absent."""
+    wanted = name.lower().encode("latin-1")
+    for key, value in scope.get("headers") or ():
+        if key.lower() == wanted:
+            return value.decode("latin-1").strip()
+    return ""
+
+
+def _same_secret(supplied, expected):
+    """Constant-time equality over UTF-8 **bytes** (audit-c1 INFO): `compare_digest` on `str` raises on non-ASCII."""
+    return hmac.compare_digest(str(supplied or "").encode("utf-8"), str(expected or "").encode("utf-8"))
+
+
+def _host_parts(host):
+    """A Host header as `(hostname, port-or-None)`: brackets stripped, the name case-folded, the port an int."""
+    text = str(host or "").strip()
+    if not text:
+        return "", None
+    if text.startswith("["):                          # an IPv6 literal: [::1]:17430
+        end = text.find("]")
+        if end < 0:
+            return "", None
+        name, rest = text[1:end], text[end + 1:]
+        port = rest[1:] if rest.startswith(":") else ""
+    else:
+        name, _, port = text.partition(":")
+    return name.strip().casefold(), (int(port) if port.isdigit() else None)
+
+
 async def _reject(send, status, message, *, error):
     """Answer a refused request with one JSON body and no further processing."""
     body = json.dumps({"detail": {"error": error, "message": message}}).encode("utf-8")
@@ -145,20 +189,69 @@ async def _reject(send, status, message, *, error):
     await send({"type": "http.response.body", "body": body})
 
 
-class AddressGuard:
-    """The ASGI guard: loopback free, tailnet with the bearer token, everyone else 403."""
+class RequestGuard:
+    """The ASGI guard: who may talk (peer, Host, Origin) and what they must present (bearer token, JSON, client header).
 
-    def __init__(self, app, token=""):
+    Audit-c1's H1 (2026-11-24): the loopback listener trusted every loopback request, so **any web page JR's browser
+    opened** could `fetch()` a `text/plain` body into `/mcp` (a "simple request", so no preflight) and store a forged
+    `coord_post` reading `principal: human`; after a DNS rebind it could also **read** `/status`, `/render/board` and
+    `/artifacts/*`. The guard now refuses, in this order:
+
+    1. **any request carrying an `Origin` header** — agents' `urllib` and `curl` send none, so an `Origin` means a
+       browser, and a browser is never a legitimate caller of the plane;
+    2. **a `Host` that is not this server** — `127.0.0.1[:port]`, `localhost[:port]`, the bound address and the
+       configured bind host, with the port the connection actually arrived on (that is what stops DNS rebinding: a
+       rebinding page reaches loopback but sends `Host: evil.example`);
+    3. **a peer outside loopback and the Tailscale range** (`403`), then the bearer token for a tailnet peer (`401`);
+    4. **`/mcp` without `Content-Type: application/json` and `X-Mu-Coord-Client`** (`403`) — the custom header is what
+       forces a CORS preflight, so no cross-origin simple request can reach the JSON-RPC endpoint at all.
+
+    Nothing else is trusted from a header: the peer address comes from the connection.
+    """
+
+    def __init__(self, app, token="", *, bind_host=""):
         self.app = app
         self.token = str(token or "")
+        self.bind_host = str(bind_host or "").strip()
+
+    def _allowed_host_names(self, scope):
+        names = {"127.0.0.1", "localhost", "::1"}
+        server = scope.get("server") or ()
+        if server and server[0]:
+            names.add(str(server[0]).strip("[]").casefold())
+        if self.bind_host:
+            names.add(_host_parts(self.bind_host)[0])
+        return names
+
+    def _host_is_ours(self, scope):
+        server = scope.get("server") or ()
+        expected_port = server[1] if len(server) > 1 else None
+        name, port = _host_parts(header_value(scope, "host"))
+        if not name or name not in self._allowed_host_names(scope):
+            return False
+        if expected_port is None:
+            return port is None
+        return port == int(expected_port)
 
     async def __call__(self, scope, receive, send):
         if scope.get("type") not in ("http", "websocket"):
             return await self.app(scope, receive, send)
+        if header_value(scope, "origin"):
+            return await _reject(
+                send, 403,
+                "the request carries an Origin header, so it came from a web page and not from an agent; the plane "
+                "accepts no browser request, whatever its method or body",
+                error="Forbidden",
+            )
+        if not self._host_is_ours(scope):
+            return await _reject(
+                send, 421,
+                f"the Host header {header_value(scope, 'host')!r} is not this server (127.0.0.1, localhost, the bound "
+                f"address or {BIND_HOST_ENV}); a DNS-rebinding page reaches loopback but cannot forge the name",
+                error="MisdirectedRequest",
+            )
         address = caller_address(scope)
         network = address_scope(address)
-        if network == "loopback":
-            return await self.app(scope, receive, send)
         if network == "remote":
             return await _reject(
                 send, 403,
@@ -166,22 +259,43 @@ class AddressGuard:
                 f"reach the daemon through its loopback address or over the tailnet",
                 error="Forbidden",
             )
-        if not self.token:
-            return await _reject(
-                send, 401,
-                f"a non-loopback request needs a bearer token, but {TOKEN_ENV} is not set on this server; set it in "
-                f".env so PC-2 can authenticate",
-                error="Unauthorized",
-            )
-        supplied = _bearer_token(scope)
-        if not supplied or not hmac.compare_digest(supplied, self.token):
-            return await _reject(
-                send, 401,
-                f"a non-loopback request needs Authorization: Bearer ${TOKEN_ENV}; the token sent was "
-                f"{'absent' if not supplied else 'wrong'}",
-                error="Unauthorized",
-            )
+        if network == "tailscale":
+            if not self.token:
+                return await _reject(
+                    send, 401,
+                    f"a non-loopback request needs a bearer token, but {TOKEN_ENV} is not set on this server; set it "
+                    f"in .env so PC-2 can authenticate",
+                    error="Unauthorized",
+                )
+            supplied = _bearer_token(scope)
+            if not supplied or not _same_secret(supplied, self.token):
+                return await _reject(
+                    send, 401,
+                    f"a non-loopback request needs Authorization: Bearer ${TOKEN_ENV}; the token sent was "
+                    f"{'absent' if not supplied else 'wrong'}",
+                    error="Unauthorized",
+                )
+        if str(scope.get("path") or "") == "/mcp":
+            media_type = header_value(scope, "content-type").split(";")[0].strip().casefold()
+            if media_type != "application/json":
+                return await _reject(
+                    send, 403,
+                    "POST /mcp needs Content-Type: application/json; a text/plain body is a browser's simple request "
+                    "and is never an MCP client",
+                    error="Forbidden",
+                )
+            if not header_value(scope, CLIENT_HEADER):
+                return await _reject(
+                    send, 403,
+                    f"POST /mcp needs the {CLIENT_HEADER} header (any value); it is not CORS-simple, so a web page "
+                    f"cannot reach this endpoint without a preflight the server never grants",
+                    error="Forbidden",
+                )
         return await self.app(scope, receive, send)
+
+
+# The class's old name, kept because docs and earlier code call it "the address guard".
+AddressGuard = RequestGuard
 
 
 # ------------------------------------------------------------------------------------------------- the store ---
@@ -247,6 +361,9 @@ class SignoffBody(BaseModel):
     landed: str | None = None
     open_items: str | None = None
     summary: str = ""
+    # The board bridge records the session's own verbatim SIGN-OFF first and then asks for the status flip alone, so
+    # the plane never carries two differently-worded SIGN-OFFs for one session (audit-h W3-M2).
+    record_message: bool = True
 
 
 class ClaimLeaseBody(BaseModel):
@@ -313,6 +430,9 @@ class PostMessageBody(BaseModel):
     trace_id: str | None = None
     artifact_path: str | None = None
     principal: str = "agent"
+    # The dual-write bridge's floor: the highest `M-` the Markdown board already carries (audit-c1 M2). The store
+    # raises the `messages` sequence to it inside the same transaction, so a lagging database cannot reissue one.
+    board_max: int | None = None
 
 
 class AckBody(BaseModel):
@@ -346,10 +466,13 @@ class DecideDecisionBody(BaseModel):
 
 # ---------------------------------------------------------------------------------------------------- app ---
 
-def create_app(*, store=None, db_path=None, token=None, started_at=None):
+def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_token=None, bind_host=None):
     """Build the FastAPI app over `store` (or a store on `db_path`/`MU_COORD_DB`).
 
-    `token` defaults to `$MU_COORD_TOKEN` at build time. When the app opened the store it owns it; a store passed in
+    `token` defaults to `$MU_COORD_TOKEN` at build time, and `jr_token` to `$MU_COORD_JR_TOKEN`: JR's secret is the
+    server's own, read here and never sent to a client, so `principal='human'`, a decision, the `human` role and a
+    human-authorised release or verdict need `X-Mu-JR-Token` matching it (audit-c1 M1). `bind_host` is the extra name a
+    `Host` header may carry beside `127.0.0.1`/`localhost`. When the app opened the store it owns it; a store passed in
     belongs to the caller (a test, or an embedder) and is left open on shutdown.
     """
     owns_store = store is None
@@ -359,13 +482,21 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None):
     mcp_server = McpServer(CoordClient(store=store, lock=guard.lock))
     started = time.time() if started_at is None else float(started_at)
     auth_token = (token if token is not None else os.environ.get(TOKEN_ENV, "")).strip()
+    jr_secret = (jr_token if jr_token is not None else os.environ.get(JR_TOKEN_ENV, "")).strip()
+    bind = (bind_host if bind_host is not None else os.environ.get(BIND_HOST_ENV, "")).strip()
+
+    def jr_ok(request):
+        """True only for a request carrying JR's token; an unset server token authorises nobody."""
+        supplied = request.headers.get(JR_TOKEN_HEADER, "")
+        return bool(jr_secret) and bool(supplied) and _same_secret(supplied, jr_secret)
 
     app = FastAPI(title="mu-coord", version=SERVER_VERSION,
                   description="Project Mu's coordination plane (AGENT_COORDINATION_V2 §2.5).")
     app.state.coord_store = store
     app.state.coord_guard = guard
     app.state.coord_owns_store = owns_store
-    app.add_middleware(AddressGuard, token=auth_token)
+    app.state.coord_jr_token = jr_secret
+    app.add_middleware(RequestGuard, token=auth_token, bind_host=bind)
 
     @app.exception_handler(CoordError)
     async def _coord_error(_request: Request, exc: CoordError):
@@ -395,10 +526,10 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None):
     # -- sessions -------------------------------------------------------------------------------------------
 
     @app.post("/sessions/register")
-    def register_session(body: RegisterBody):
+    def register_session(body: RegisterBody, request: Request):
         return guard.run(store.register_session, body.label, body.model, body.agent_class, body.role, body.box,
                          pid=body.pid, harness=body.harness, conversation_id=body.conversation_id,
-                         allow_reopen=body.allow_reopen)
+                         allow_reopen=body.allow_reopen, jr=jr_ok(request))
 
     @app.post("/sessions/{label}/heartbeat")
     def heartbeat(label: str, body: HeartbeatBody | None = None):
@@ -408,7 +539,7 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None):
     def sign_off(label: str, body: SignoffBody | None = None):
         body = body or SignoffBody()
         return guard.run(store.sign_off, label, landed=body.landed, open_items=body.open_items,
-                         summary=body.summary)
+                         summary=body.summary, post_message=body.record_message)
 
     # -- leases ---------------------------------------------------------------------------------------------
 
@@ -423,9 +554,9 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None):
                          ttl_seconds=body.ttl_seconds)
 
     @app.post("/leases/release")
-    def release_lease(body: ReleaseLeaseBody):
+    def release_lease(body: ReleaseLeaseBody, request: Request):
         return guard.run(store.release_lease, body.resource_key, body.actor_label, caller_box=body.caller_box,
-                         force=body.force, reason=body.reason)
+                         force=body.force, reason=body.reason, jr=jr_ok(request))
 
     @app.get("/leases/verify")
     def verify_lease(resource_key: str, holder_label: str, fencing_token: int):
@@ -454,19 +585,19 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None):
         return guard.run(store.claim_task, task_id, body.owner_label)
 
     @app.post("/tasks/{task_id}/transition")
-    def transition_task(task_id: str, body: TransitionTaskBody):
+    def transition_task(task_id: str, body: TransitionTaskBody, request: Request):
         return guard.run(store.transition_task, task_id, body.actor_label, body.state,
                          branch_name=body.branch_name, commit_sha=body.commit_sha, report_path=body.report_path,
-                         summary=body.summary)
+                         summary=body.summary, jr=jr_ok(request))
 
     # -- messages -------------------------------------------------------------------------------------------
 
     @app.post("/messages")
-    def post_message(body: PostMessageBody):
+    def post_message(body: PostMessageBody, request: Request):
         return guard.run(store.post_message, body.sender_label, body.sender_model, body.kind, body.summary,
                          topic=body.topic, to_labels=body.to_labels, to_roles=body.to_roles,
                          reply_to=body.reply_to, trace_id=body.trace_id, artifact_path=body.artifact_path,
-                         principal=body.principal)
+                         principal=body.principal, jr=jr_ok(request), board_max=body.board_max)
 
     @app.get("/inbox/{label}")
     def get_inbox(label: str, include_acked: bool = False, topics: str | None = None, limit: int = 50):
@@ -500,9 +631,11 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None):
                          evidence=body.evidence, decision_id=body.decision_id)
 
     @app.post("/decisions/decide")
-    def decide_decision(body: DecideDecisionBody):
+    def decide_decision(body: DecideDecisionBody, request: Request):
+        # A decision is JR's act: without the token the store refuses, and the answer is a 403 naming the token.
         return guard.run(store.record_decision, body.title, body.body, decided_by=body.decided_by,
-                         principal=body.principal, decision_id=body.decision_id, evidence=body.evidence)
+                         principal=body.principal, decision_id=body.decision_id, evidence=body.evidence,
+                         jr=jr_ok(request))
 
     # -- MCP ------------------------------------------------------------------------------------------------
 
@@ -572,7 +705,9 @@ def serve(*, app=None, host=DEFAULT_HOST, port=None, bind_host=None):
     app = app or create_app()
     port = int(port if port is not None else os.environ.get(PORT_ENV, DEFAULT_PORT))
     bind = bind_host if bind_host is not None else os.environ.get(BIND_HOST_ENV, "")
-    configs = [uvicorn.Config(app, host=address, port=port, log_level="info")
+    # `proxy_headers=False` (audit-c1 L2): uvicorn otherwise trusts `X-Forwarded-For` from a loopback proxy, which
+    # would let a header pick the peer the guard checks.
+    configs = [uvicorn.Config(app, host=address, port=port, log_level="info", proxy_headers=False)
                for address in _bind_hosts(host, bind)]
     servers = [uvicorn.Server(config) for config in configs]
 
@@ -604,7 +739,7 @@ def start_background_server(app, *, host=DEFAULT_HOST, port=0, log_level="warnin
     """
     import uvicorn
 
-    config = uvicorn.Config(app, host=host, port=port, log_level=log_level)
+    config = uvicorn.Config(app, host=host, port=port, log_level=log_level, proxy_headers=False)
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, name="mu-coord-server", daemon=True)
     thread.start()

@@ -862,6 +862,13 @@ number **inside its own block**, so two boxes can decide on the same day without
 **One reassignment, now, and no more:** PC-2's first decision — how PC-2 lives next to PC-1 (one account, offline, a firewall
 around the EA processes, which saves it runs, commits handed back to the PC-1 orchestrator to merge, first claim wins) — was
 signed `D41` on its unmerged branch, which collides with this file's D41. **It becomes `D100` when that branch merges.**
+
+**Superseded on cutover by one sequence (recorded 2026-11-28).** The `AGENT_COORDINATION_V2_PLAN` decision **D4** (its own
+numbering, not this file's `D4`) allocates decisions from one monotonic `mu_coord` sequence (`next_decision_id`), which the
+plan's §7 asked to be recorded here: once the plane is live, `python3 -m tools.agent_board_post --append-decisions` with the
+bridge active takes the next free number from that sequence instead of a D42 block, and `D100`–`D102` keep their numbers. The
+two blocks above still govern a session that posts with the bridge off (the `--decision` peek and the block refusal), so
+nothing changes until the cutover, and no decision is renumbered by this note.
 Letter prefixes (`DP2-1`, `D-PC2-01`) were rejected: they break the `### D<n>` shape the file and its readers use.
 **Evidence.** The collision itself (`main`'s D41 is the tuning loop's launch route, `7ae2a230`; the branch's D41 is PC-2's
 placement decision), and JR's ruling above.

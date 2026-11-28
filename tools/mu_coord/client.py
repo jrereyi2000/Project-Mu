@@ -52,6 +52,13 @@ from tools.mu_coord.store import (
 # only, so a stopped daemon is an error rather than a second coordinator).
 URL_ENV = "MU_COORD_URL"
 TOKEN_ENV = "MU_COORD_TOKEN"
+# JR's own secret, read from this machine's environment only: a request carrying it may act as the human (a decision, a
+# `principal='human'` message, the human role). It is never stored in `.env` and never printed (audit-c1 M1).
+JR_TOKEN_ENV = "MU_COORD_JR_TOKEN"
+JR_TOKEN_HEADER = "X-Mu-JR-Token"
+# The custom header an HTTP `/mcp` caller sends; the server refuses a request without it (audit-c1 H1).
+CLIENT_HEADER = "X-Mu-Coord-Client"
+CLIENT_VALUE = "mu-coord/1.0"
 BOX_ENV = "MU_BOX"
 PILOT_BOX_ENV = "MU_PILOT_MACHINE"
 LOCAL_FALLBACK_ENV = "MU_COORD_LOCAL_FALLBACK"
@@ -123,6 +130,10 @@ def _token_from(env, token):
     return (token if token is not None else (env.get(TOKEN_ENV) or "")).strip()
 
 
+def _jr_token_from(env, token):
+    return (token if token is not None else (env.get(JR_TOKEN_ENV) or "")).strip()
+
+
 # ---------------------------------------------------------------------------------------------------- client ---
 
 class CoordClient:
@@ -135,7 +146,7 @@ class CoordClient:
     """
 
     def __init__(self, *, url=None, token=None, db_path=None, env=None, store=None, lock=None, timeout=None,
-                 create=True):
+                 create=True, jr_token=None):
         self.env = dict(os.environ if env is None else env)
         self.timeout = float(timeout or DEFAULT_TIMEOUT)
         self.create = bool(create)
@@ -143,6 +154,9 @@ class CoordClient:
         self.mode = "local"
         self.base_url = ""
         self.token = _token_from(self.env, token)
+        # JR's authority, if this process holds it: it turns a local call into an authorised one and is sent over HTTP
+        # as `X-Mu-JR-Token`, which only the server's own `MU_COORD_JR_TOKEN` matches (audit-c1 M1).
+        self.jr_token = _jr_token_from(self.env, jr_token)
         self._lock = lock if lock is not None else threading.RLock()
         self._store = None
         self._owns_store = False
@@ -218,8 +232,11 @@ class CoordClient:
         request = urllib.request.Request(url, data=data, method=method)
         if data is not None:
             request.add_header("Content-Type", "application/json")
+        request.add_header(CLIENT_HEADER, CLIENT_VALUE)
         if self.token:
             request.add_header("Authorization", f"Bearer {self.token}")
+        if self.jr_token:
+            request.add_header(JR_TOKEN_HEADER, self.jr_token)
         try:
             with urllib.request.urlopen(request, timeout=timeout or self.timeout) as response:
                 text = response.read().decode("utf-8", "replace")
@@ -283,7 +300,7 @@ class CoordClient:
         """Register (or refresh) a session; a signed-off label needs `allow_reopen=True`."""
         if self.mode == "local":
             return self._local("register_session", label, model, agent_class, role, box, pid=pid, harness=harness,
-                               conversation_id=conversation_id, allow_reopen=allow_reopen)
+                               conversation_id=conversation_id, allow_reopen=allow_reopen, jr=bool(self.jr_token))
         return self._request("POST", "/sessions/register", body={
             "label": label, "model": model, "agent_class": agent_class, "role": role, "box": box, "pid": pid,
             "harness": harness, "conversation_id": conversation_id, "allow_reopen": allow_reopen,
@@ -296,12 +313,18 @@ class CoordClient:
         return self._request("POST", f"/sessions/{urllib.parse.quote(label, safe='')}/heartbeat",
                              body={"status": status})
 
-    def sign_off(self, label, *, landed=None, open_items=None, summary=""):
-        """Sign a session off: status, leases, own QUESTIONs and the SIGN-OFF message, atomically."""
+    def sign_off(self, label, *, landed=None, open_items=None, summary="", record_message=True):
+        """Sign a session off: status, leases, own QUESTIONs and the SIGN-OFF message, atomically.
+
+        `record_message=False` flips the status without posting a second SIGN-OFF, which is what the board bridge asks
+        for after it has recorded the session's own verbatim message (audit-h W3-M2).
+        """
         if self.mode == "local":
-            return self._local("sign_off", label, landed=landed, open_items=open_items, summary=summary)
+            return self._local("sign_off", label, landed=landed, open_items=open_items, summary=summary,
+                               post_message=record_message)
         return self._request("POST", f"/sessions/{urllib.parse.quote(label, safe='')}/signoff",
-                             body={"landed": landed, "open_items": open_items, "summary": summary})
+                             body={"landed": landed, "open_items": open_items, "summary": summary,
+                                   "record_message": record_message})
 
     # -- leases -----------------------------------------------------------------------------------------------
 
@@ -329,7 +352,7 @@ class CoordClient:
         """Release a lease: its holder always; an orchestrator or the human in the cases the store allows."""
         if self.mode == "local":
             return self._local("release_lease", resource_key, actor_label, caller_box=caller_box, force=force,
-                               reason=reason)
+                               reason=reason, jr=bool(self.jr_token))
         return self._request("POST", "/leases/release", body={
             "resource_key": resource_key, "actor_label": actor_label, "caller_box": caller_box, "force": force,
             "reason": reason,
@@ -384,7 +407,8 @@ class CoordClient:
         """Move a task to `new_state`, enforcing the lifecycle and the audit-verdict rule."""
         if self.mode == "local":
             return self._local("transition_task", task_id, actor_label, new_state, branch_name=branch_name,
-                               commit_sha=commit_sha, report_path=report_path, summary=summary)
+                               commit_sha=commit_sha, report_path=report_path, summary=summary,
+                               jr=bool(self.jr_token))
         return self._request("POST", f"/tasks/{urllib.parse.quote(task_id, safe='')}/transition", body={
             "actor_label": actor_label, "state": new_state, "branch_name": branch_name,
             "commit_sha": commit_sha, "report_path": report_path, "summary": summary,
@@ -393,16 +417,22 @@ class CoordClient:
     # -- messages ---------------------------------------------------------------------------------------------
 
     def post_message(self, sender_label, sender_model, kind, summary, *, topic="general", to_labels=None,
-                     to_roles=None, reply_to=None, trace_id=None, artifact_path=None, principal="agent"):
-        """Post a message; the reply carries its deliveries (pending or DLQ with a reason) and any warnings."""
+                     to_roles=None, reply_to=None, trace_id=None, artifact_path=None, principal="agent",
+                     board_max=None):
+        """Post a message; the reply carries its deliveries (pending or DLQ with a reason) and any warnings.
+
+        `board_max` is the Markdown board's highest number: the server raises the `messages` sequence to it in the same
+        transaction, so the `M-` it answers with is strictly above the board (audit-c1 M2/R3).
+        """
         if self.mode == "local":
             return self._local("post_message", sender_label, sender_model, kind, summary, topic=topic,
                                to_labels=to_labels, to_roles=to_roles, reply_to=reply_to, trace_id=trace_id,
-                               artifact_path=artifact_path, principal=principal)
+                               artifact_path=artifact_path, principal=principal, jr=bool(self.jr_token),
+                               board_max=board_max)
         return self._request("POST", "/messages", body={
             "sender_label": sender_label, "sender_model": sender_model, "kind": kind, "summary": summary,
             "topic": topic, "to_labels": to_labels, "to_roles": to_roles, "reply_to": reply_to,
-            "trace_id": trace_id, "artifact_path": artifact_path, "principal": principal,
+            "trace_id": trace_id, "artifact_path": artifact_path, "principal": principal, "board_max": board_max,
         })
 
     def get_inbox(self, label, *, include_acked=False, topics=None, limit=50):
@@ -460,10 +490,10 @@ class CoordClient:
         })
 
     def record_decision(self, title, body, *, decided_by="jr", principal="human", decision_id=None, evidence=None):
-        """Record JR's decision; the store refuses any principal other than the human."""
+        """Record JR's decision; only JR's own token authorises it, and any other principal is refused."""
         if self.mode == "local":
             return self._local("record_decision", title, body, decided_by=decided_by, principal=principal,
-                               decision_id=decision_id, evidence=evidence)
+                               decision_id=decision_id, evidence=evidence, jr=bool(self.jr_token))
         return self._request("POST", "/decisions/decide", body={
             "title": title, "body": body, "decided_by": decided_by, "principal": principal,
             "decision_id": decision_id, "evidence": evidence,

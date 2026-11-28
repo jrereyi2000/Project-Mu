@@ -78,11 +78,19 @@ later; it never changes what is written.
 taking the number from SQLite's one monotonic `messages` sequence, then mirrors the identical Markdown onto the board
 inside the same `<board>.lock`, so the legacy `agent_board_listen.sh` / `agent_board_wake.py` sessions still receive
 it immediately. `auto` (the default) is active only when `MU_COORD_URL` is set or the database already exists: the
-bridge never creates it. The number is always allocated above `max(board_max, sqlite_max)` from inside the lock, so a
-rogue raw append cannot make SQLite reissue one (R3), and a coord side that cannot be reached still leaves the post
-on the board with one warning line — a coordination outage must never stop a session posting. With the bridge active,
-`--append-decisions` takes its number from `mu_coord`'s unified decision sequence (D4) instead of the D42 blocks, and
-a PC-2 caller allocates over HTTP and leaves PC-1's checkout uncommitted.
+bridge never creates it. The board's highest number travels with the allocation as a floor (`board_max`, applied in
+the store's own transaction — over HTTP too), so a board ahead of a lagging database cannot be given a number it
+already carries (R3, audit-c1 M2); an answer at or below the floor is refused rather than mirrored, and a coord side
+that cannot be reached still leaves the post on the board with one warning line — a coordination outage must never
+stop a session posting. A bridged `SIGN-OFF` also flips the session to `signed_off` in the plane, without a second
+SIGN-OFF message (audit-h W3-M2). With the bridge active, `--append-decisions` takes its number from `mu_coord`'s
+unified decision sequence (D4) instead of the D42 blocks, and a PC-2 caller allocates over HTTP and leaves PC-1's
+checkout uncommitted.
+
+**At cutover the board becomes a projection.** `MU_COORD_PROJECTION_MODE=render` stops the verbatim mirror: each
+bridged post rewrites the whole file from `render.py` (atomically, under the same `<board>.lock`), which is the compact
+read-only view §2.4 describes. The default is `append`; a render that fails appends the message instead, with one
+warning, because a session must always be able to speak.
 
 Failure is one plain line and exit 1, never a half-post: the lock cannot be taken within `--lock-timeout`, no model id,
 a caller no block claims, a full block, a body that would forge a message, a header field that is not the board's shape,
@@ -157,6 +165,11 @@ LOCK_POLL_SECONDS = 0.05
 BRIDGE_ENV = "MU_COORD_BRIDGE"
 BRIDGE_MODES = ("auto", "on", "off")
 COORD_URL_ENV = "MU_COORD_URL"
+# How a bridged post reaches the Markdown file: `append` (the transition, the default) mirrors the verbatim message;
+# `render` rewrites the whole file from `render.py` under the same lock, which is the cutover switch (§2.5, audit-h
+# W3-M2). It needs an active bridge: without one there is nothing to render from, so the post appends.
+PROJECTION_ENV = "MU_COORD_PROJECTION_MODE"
+PROJECTION_MODES = ("append", "render")
 # A body over this many UTF-8 bytes gets a warning, never a refusal: the board is a message log, and long work belongs
 # in a doc the message links.
 BODY_WARN_BYTES = 2048
@@ -494,34 +507,6 @@ def _role_for(label):
     return "researcher"
 
 
-def _raise_message_sequence(store, floor):
-    """Raise SQLite's `messages` AUTOINCREMENT floor to `floor` in one immediate transaction (R3).
-
-    The next `post_message` then receives `floor + 1`, which is strictly above both the board's maximum and the
-    database's — so a message a session raw-appended to the board can never have its `M-` number handed out again.
-    Only ever raises the floor: a database already ahead (another poster got there between the read and here) is left
-    where it is, which is the safe direction.
-    """
-    conn = store.conn
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        row = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'messages'").fetchone()
-        current = int(row[0]) if row is not None else 0
-        if current < int(floor):
-            if row is None:
-                conn.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('messages', ?)", (int(floor),))
-            else:
-                conn.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = 'messages'", (int(floor),))
-    except BaseException:
-        try:
-            conn.execute("ROLLBACK")
-        except Exception:                       # already rolled back, or the transaction never started
-            pass
-        raise
-    else:
-        conn.execute("COMMIT")
-
-
 class CoordBridge:
     """The `mu_coord` half of a post: reserve the number there, hand it back for the Markdown mirror.
 
@@ -571,37 +556,80 @@ class CoordBridge:
     def record_message(self, board_text, *, kind, to, re_line, body, label, model):
         """Record one message and return (number, warnings); raises BridgeError when it could not be recorded.
 
-        The number is allocated inside the caller's board lock and always above `max(board_max, sqlite_max)` (R3):
-        the local sequence floor is raised to that maximum first, so SQLite's next AUTOINCREMENT id — the number the
-        mirror carries — is strictly above everything already written. A session that predates `mu_coord` is
-        registered on its first bridged post, with the role and box its label and `--box`/`MU_BOX` name.
+        The number is allocated inside the caller's board lock and always above the board's highest `M-` (R3): the
+        floor travels with the call — to the server over HTTP or into the store's own transaction locally — and the
+        store raises the `messages` sequence to it, so the number the mirror carries is strictly above everything the
+        Markdown already has (audit-c1 M2). An answer at or below the floor is refused rather than mirrored. A session
+        that predates `mu_coord` is registered on its first bridged post, with the role and box its label and
+        `--box`/`MU_BOX` name.
+
+        A `SIGN-OFF` also flips the session's status in the plane (`sign_off(post_message=False)`), so a bridged
+        sign-off leaves `signed_off` behind instead of an eternally `active` session (audit-h W3-M2).
         """
         where, handle = self._connect()
         labels = _labels_for(to)
         reference = _first_reference(re_line)
+        board_max = max((int(found) for found in MESSAGE_RE.findall(board_text)), default=0)
         if where == "remote":
             result = handle.post_message(sender_label=label, sender_model=model, kind=kind, summary=body,
-                                         topic=DEFAULT_TOPIC, to_labels=labels, reply_to=reference)
+                                         topic=DEFAULT_TOPIC, to_labels=labels, reply_to=reference,
+                                         board_max=board_max)
             warnings = result.get("warnings") if isinstance(result, dict) else None
-            return _number_from(result), list(warnings or [])
-        store = handle
-        from tools.mu_coord.store import NotFoundError
+            number = _number_from(result)
+            if number <= board_max:
+                raise BridgeError(f"the coordination side allocated M-{number:04d}, not above the board's "
+                                  f"M-{board_max:04d}")
+        else:
+            store = handle
+            from tools.mu_coord.store import NotFoundError
 
-        board_max = max((int(found) for found in MESSAGE_RE.findall(board_text)), default=0)
-        row = store.conn.execute("SELECT COALESCE(MAX(id), 0) FROM messages").fetchone()
-        sqlite_max = int(row[0]) if row is not None else 0
-        _raise_message_sequence(store, max(board_max, sqlite_max))
+            def deliver():
+                return store.post_message(label, model, kind, body, topic=DEFAULT_TOPIC, to_labels=labels,
+                                          reply_to=reference, board_max=board_max)
+
+            try:
+                result = deliver()
+            except NotFoundError:
+                # A legacy session posting for the first time: register it, then post as itself. Anything else (a
+                # label that signed off, a malformed field) is the store's refusal, and the caller degrades to the
+                # board.
+                store.register_session(label, model, agent_class=_agent_class(model), role=_role_for(label),
+                                       box=self.box or "pc1", harness="board-post")
+                result = deliver()
+            number = int(result["message_id"])
+            if number <= board_max:
+                raise BridgeError(f"the coordination side allocated M-{number:04d}, not above the board's "
+                                  f"M-{board_max:04d}")
+            warnings = list(result.get("warnings") or [])
+        if str(kind).upper() == "SIGN-OFF":
+            self._mark_signed_off(handle, where, label, body, warnings)
+        return number, warnings
+
+    def _mark_signed_off(self, handle, where, label, body, warnings):
+        """Flip the session to `signed_off` after its own verbatim SIGN-OFF was recorded (audit-h W3-M2).
+
+        The store's `sign_off(post_message=False)` does it atomically (status, leases, open QUESTIONs, event) without
+        posting a second, differently-worded SIGN-OFF. A label the plane has never seen is registered first, exactly as
+        a first post does; any refusal is a warning, never a failed board post.
+        """
+        summary = " ".join(str(body or "").split())[:1500]
         try:
-            result = store.post_message(label, model, kind, body, topic=DEFAULT_TOPIC, to_labels=labels,
-                                        reply_to=reference)
-        except NotFoundError:
-            # A legacy session posting for the first time: register it, then post as itself. Anything else (a label
-            # that signed off, a malformed field) is the store's refusal, and the caller degrades to the board.
-            store.register_session(label, model, agent_class=_agent_class(model), role=_role_for(label),
-                                   box=self.box or "pc1", harness="board-post")
-            result = store.post_message(label, model, kind, body, topic=DEFAULT_TOPIC, to_labels=labels,
-                                        reply_to=reference)
-        return int(result["message_id"]), list(result.get("warnings") or [])
+            if where == "remote":
+                handle.sign_off(label, summary=summary, record_message=False)
+            else:
+                handle.sign_off(label, summary=summary, post_message=False)
+        except Exception as exc:                    # a status flip must never stop the board post
+            warnings.append(f"coord bridge: the SIGN-OFF was recorded but the session status did not flip "
+                            f"({type(exc).__name__}: {exc})")
+
+    def render_board(self):
+        """The plane's compact Markdown projection, for `MU_COORD_PROJECTION_MODE=render` (§2.5)."""
+        where, handle = self._connect()
+        if where == "remote":
+            return handle.board()
+        from tools.mu_coord.render import render_board as render
+
+        return render(handle)
 
     def peek_decision(self, taken=()):
         """The next free unified `D<n>` without reserving it: the peek reads, it never advances the counter (D4/M1)."""
@@ -654,6 +682,17 @@ def _decision_ids(listed):
                         ids.add(int(found.group(1)))
                     break
     return ids
+
+
+def projection_mode(env=None, warnings=None):
+    """`MU_COORD_PROJECTION_MODE`: `append` (default) or `render`; an unknown value appends, with a warning."""
+    env = os.environ if env is None else env
+    mode = (env.get(PROJECTION_ENV) or "").strip().casefold() or "append"
+    if mode not in PROJECTION_MODES:
+        if warnings is not None:
+            warnings.append(f"{PROJECTION_ENV}={mode!r} is not append or render; using append")
+        return "append"
+    return mode
 
 
 def resolve_bridge(env=None, *, label=None, explicit_box=None, mode=None):
@@ -712,17 +751,23 @@ def append_message(path, message, text):
         raise PostError(f"cannot append to the board {path}: {exc}")
 
 
-def post(path, *, kind, to, re_line, body, label, model, lock_timeout, bridge=None):
-    """Allocate the next number and append the message in one lock; returns (number, header, kind_line, warnings).
+def post(path, *, kind, to, re_line, body, label, model, lock_timeout, bridge=None, projection=None):
+    """Allocate the next number and write the message in one lock; returns (number, header, kind_line, warnings).
 
     The board is read once before the lock is taken, so a missing or unreadable board is refused without creating a
     `.lock` beside it (audit-c1's L2); the read inside the lock is the one the number comes from. With a bridge the
-    number comes from `mu_coord`, allocated above both the board's maximum and SQLite's maximum from inside that same
-    lock (R3); a bridge that cannot record is one warning in `warnings`, never a failed post.
+    number comes from `mu_coord`, allocated above the board's maximum from inside that same lock (R3); a bridge that
+    cannot record is one warning in `warnings`, never a failed post.
+
+    `projection` is `append` (default) or `render` (`MU_COORD_PROJECTION_MODE`): in `render` the message goes into the
+    plane only and the whole Markdown file is rewritten from `render.py` under this same lock, which is the cutover
+    switch (§2.5). A render that fails, or no bridge to render from, appends instead with one warning: a session must
+    always be able to speak.
     """
     if not Path(path).is_file():
         raise PostError(f"cannot read the board {path}: not a file, so nothing was posted and no lock was taken")
     warnings = []
+    mode = projection if projection is not None else projection_mode(warnings=warnings)
     with locked(str(path) + ".lock", lock_timeout):
         stamp = board_timestamp()
         text = read_text(path, "board")
@@ -738,10 +783,24 @@ def post(path, *, kind, to, re_line, body, label, model, lock_timeout, bridge=No
             except Exception as exc:            # no coordination failure may stop a board post
                 warnings.append(f"coord bridge: {type(exc).__name__}: {exc}; "
                                 "the message was posted to the board only")
-        if number is None:
-            number = next_number(text)
-        message, header, kind_line = message_text(number, stamp, model, label, to, kind, re_line, body)
-        append_message(path, message, text)
+        rendered = False
+        if mode == "render" and bridge is None:
+            warnings.append(f"{PROJECTION_ENV}=render needs an active coord bridge; the message was appended instead")
+        elif number is not None and mode == "render":
+            try:
+                from tools.mu_coord.render import write_atomic
+
+                write_atomic(path, bridge.render_board())
+                rendered = True
+            except Exception as exc:            # a projection failure falls back to the verbatim mirror
+                warnings.append(f"coord projection: {type(exc).__name__}: {exc}; the message was appended instead")
+        if not rendered:
+            if number is None:
+                number = next_number(text)
+            message, header, kind_line = message_text(number, stamp, model, label, to, kind, re_line, body)
+            append_message(path, message, text)
+        else:
+            _, header, kind_line = message_text(number, stamp, model, label, to, kind, re_line, body)
     return number, header, kind_line, warnings
 
 

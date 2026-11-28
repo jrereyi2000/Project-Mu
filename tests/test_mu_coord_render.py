@@ -150,7 +150,7 @@ def test_render_decisions_md_separates_decided_from_open(tmp_path):
     try:
         register(store, "builder-1")
         store.propose_decision("An open question", "Its body.", "builder-1", evidence=["M-0001"])
-        decided = store.record_decision("A decided call", "JR said yes.")
+        decided = store.record_decision("A decided call", "JR said yes.", jr=True)
         text = render_decisions_md(store)
     finally:
         store.close()

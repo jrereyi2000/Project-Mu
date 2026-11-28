@@ -19,8 +19,13 @@ wrong. So every operation the MCP tools expose is also a subcommand, plus the re
 The transport is `CoordClient`'s: `MU_COORD_URL` over HTTP when set, else the local database on PC-1. On PC-2 with no
 URL the CLI refuses and creates nothing (the D5 anti-split-brain rule), with one plain line and exit 3.
 
-A decision is the human's: `decide` requires `--human` or `MU_COORD_JR_TOKEN` to declare that principal, so an agent
-cannot record one with a stray command. `--json` turns every command's output into the store's own structure.
+A decision is the human's: `decide` requires `MU_COORD_JR_TOKEN` (JR's own secret, held in his environment and never in
+`.env`), so an agent cannot record one with a stray command and no flag can self-assert it. `--json` turns every
+command's output into the store's own structure.
+
+A command that writes may create the database only when it names one with `--db` or `MU_COORD_DB`; with neither, a
+missing database is one plain refusal. That is the pre-cutover guard: the file's existence alone turns the board's
+dual-write bridge on for every session on PC-1, so nothing here creates it by accident.
 """
 
 from __future__ import annotations
@@ -76,10 +81,21 @@ def _split_csv(value):
 
 # ------------------------------------------------------------------------------------------------ the client ---
 
+def _create_allowed(args, env=None):
+    """Whether this command may create the database: only an explicit `--db`/`MU_COORD_DB` target may (audit-c1 INFO).
+
+    A write on a box with no explicit target must not bring `data/coord/mu_coord.db` into being — the file's mere
+    existence flips the board's dual-write bridge on for every session there. A read-only subcommand never creates it,
+    and `MU_COORD_URL` never does either: only the daemon and `migrate_board.py` seed the live database.
+    """
+    env = os.environ if env is None else env
+    return bool(getattr(args, "db", None) or (env.get("MU_COORD_DB") or "").strip())
+
+
 def _client(args):
     """The client for this command; its transport is decided here, so a refusal happens before any work."""
-    client = CoordClient(url=args.url, token=args.token, db_path=args.db,
-                         create=getattr(args, "create", True))
+    create = _create_allowed(args) and getattr(args, "create", True) is not False
+    client = CoordClient(url=args.url, token=args.token, db_path=args.db, create=create)
     if client.warning:
         print(f"warning: {client.warning}", file=sys.stderr)
     return client
@@ -243,7 +259,14 @@ def cmd_task_create(args):
 def cmd_task_update(args):
     with _client(args) as client:
         if args.state == "claimed":
+            # `claim_task` takes only the owner; metadata the caller also passed is applied in a same-state transition
+            # rather than silently dropped (audit-h W3-L2).
             task = client.claim_task(args.task, args.label)
+            extra = {name: value for name, value in (("branch_name", args.branch), ("commit_sha", args.sha),
+                                                     ("report_path", args.report), ("summary", args.summary))
+                     if value is not None}
+            if extra:
+                task = client.transition_task(args.task, args.label, "claimed", **extra)
         else:
             task = client.transition_task(args.task, args.label, args.state, branch_name=args.branch,
                                           commit_sha=args.sha, report_path=args.report, summary=args.summary)
@@ -290,10 +313,11 @@ def cmd_propose(args):
 
 
 def cmd_decide(args):
-    human = bool(args.human) or bool((os.environ.get(JR_TOKEN_ENV) or "").strip())
-    if not human:
-        print(f"refusing to record a decision: it is JR's act, so pass --human or set {JR_TOKEN_ENV}",
-              file=sys.stderr)
+    # JR's own secret, never a flag: `--human` was a self-assertion, so it no longer exists (audit-c1 M1). The token
+    # goes to the daemon as `X-Mu-JR-Token` (or authorises a local call), and only the server's own copy matches it.
+    if not (os.environ.get(JR_TOKEN_ENV) or "").strip():
+        print(f"refusing to record a decision: it is JR's act, so set {JR_TOKEN_ENV} to JR's token "
+              f"(the server's own, never a flag an agent can type)", file=sys.stderr)
         return EXIT_REFUSED
     with _client(args) as client:
         body = _read_text(args.body, args.body_file)
@@ -307,10 +331,11 @@ def cmd_mcp_stdio(args):
 
     # A harness starts this on its own (`.mcp.json`, `.opencode/opencode.json`), so it must never CREATE the *live*
     # database by accident: that file's existence switches the board's dual-write bridge on for every session on
-    # PC-1. An explicit `--db`/`MU_COORD_DB` or `--url`/`MU_COORD_URL` names the target the caller wants, so it may
-    # create it; with neither, a missing default database is one plain refusal until cutover.
-    explicit = bool(args.db or os.environ.get("MU_COORD_DB") or args.url or os.environ.get("MU_COORD_URL"))
-    args.create = explicit
+    # PC-1. Only an explicit local target — `--db` or `MU_COORD_DB` — may create one. A `--url`/`MU_COORD_URL` names a
+    # remote daemon and may not: when it is unreachable, the client's local fallback opens with `create=False` and
+    # refuses in one plain line, instead of creating the live database on a box with `MU_COORD_URL` set
+    # (audit-h W3-M1).
+    args.create = bool(args.db or (os.environ.get("MU_COORD_DB") or "").strip())
     with _client(args) as client:
         serve_stdio(client)
     return EXIT_OK
@@ -488,7 +513,7 @@ def build_parser():
     p.add_argument("--evidence", default=None, help="comma list of references")
     p.add_argument("--id", type=int, default=None)
 
-    p = sub.add_parser("decide", parents=[common], help="record JR's decision (needs --human or MU_COORD_JR_TOKEN)")
+    p = sub.add_parser("decide", parents=[common], help="record JR's decision (needs MU_COORD_JR_TOKEN)")
     p.set_defaults(handler=cmd_decide)
     p.add_argument("--title", required=True)
     p.add_argument("--body", default=None)
@@ -496,7 +521,6 @@ def build_parser():
     p.add_argument("--by", default="jr")
     p.add_argument("--evidence", default=None)
     p.add_argument("--id", type=int, default=None, help="decide an existing open proposal")
-    p.add_argument("--human", action="store_true", help="declare the human principal")
 
     add("mcp-stdio", "serve the MCP JSON-RPC server on stdin/stdout", cmd_mcp_stdio)
 

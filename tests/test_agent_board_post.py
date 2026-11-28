@@ -836,15 +836,21 @@ def test_the_bridge_off_is_todays_tool_and_creates_nothing(tmp_path):
 
 
 def test_an_unreachable_coord_side_still_posts_to_the_board(tmp_path):
-    """A coordination outage is one warning line; the message lands and the exit code is 0."""
+    """A coordination outage is one warning line; the message lands and the exit code is 0.
+
+    `MU_COORD_DB` is pinned to a tmp path (audit-c1 L1): with only `MU_COORD_URL` set, the client's local fallback
+    resolved the *live* database, and this test once created `data/coord/mu_coord.db` (removed at 23:33 that night).
+    """
     board = write_board(tmp_path)
     result = run(post_args(board), stdin="Coordination is down.\n",
-                 env={"MU_COORD_URL": "http://127.0.0.1:9", "MU_COORD_BRIDGE": "auto"})
+                 env={"MU_COORD_URL": "http://127.0.0.1:9", "MU_COORD_DB": str(tmp_path / "absent" / "coord.db"),
+                      "MU_COORD_BRIDGE": "auto"})
     assert result.returncode == 0, result.stderr
     lines = result.stderr.splitlines()
     assert len(lines) == 1, result.stderr
     assert lines[0].startswith("warning: coord bridge:") and "posted to the board only" in lines[0]
     assert "Coordination is down." in board.read_text(encoding="utf-8")
+    assert not (tmp_path / "absent").exists(), "the bridge created a database from an unreachable URL"
 
 
 def test_the_bridge_never_creates_the_database(tmp_path):
@@ -1044,3 +1050,96 @@ def test_the_real_coord_client_is_asked_for_the_url_by_keyword(monkeypatch):
     module._coord_client("http://127.0.0.1:17430")
     assert seen.get("url") == "http://127.0.0.1:17430"
     assert seen.get("create") is False, "the bridge must never create the database"
+
+
+# ---------------------------------------------------------------- the board floor and SIGN-OFF (M2, W3-M2) ---
+
+def test_a_remote_bridge_sends_the_board_maximum_as_a_floor(tmp_path, monkeypatch, capsys):
+    """Audit-c1 M2: the remote numeric incentive must carry the board's highest number, or a fresh server answers
+    M-0002 onto a board at M-2650."""
+    from tools import agent_board_post as module
+
+    calls = []
+
+    class FakeClient:
+        def post_message(self, **kwargs):
+            calls.append(kwargs)
+            return {"message_id": 2651, "number": "M-2651"}
+
+    monkeypatch.setattr(module, "_coord_client", lambda url: FakeClient())
+    monkeypatch.setenv("MU_COORD_URL", "http://coord.test:17430")
+    monkeypatch.setenv("MU_COORD_BRIDGE", "auto")
+    body = tmp_path / "body.md"
+    body.write_text("The board is ahead.\n", encoding="utf-8")
+    board = write_board(tmp_path, BOARD.replace("## M-2151", "## M-2650").replace("M-2149", "M-2148"))
+    assert module.main(["--label", "builder-97", "--kind", "NOTICE", "--to", "all", "--body", str(body),
+                        "--model", "deepseek-v4.1-flash", "--board", str(board)]) == 0
+    assert calls[0]["board_max"] == 2650
+
+
+def test_a_remote_bridge_number_below_the_board_is_refused_not_mirrored(tmp_path, monkeypatch, capsys):
+    """A number at or below the floor would duplicate a board entry; the post stays on the board with a warning."""
+    from tools import agent_board_post as module
+
+    class FakeClient:
+        def post_message(self, **kwargs):
+            return {"message_id": 2, "number": "M-0002"}
+
+    monkeypatch.setattr(module, "_coord_client", lambda url: FakeClient())
+    monkeypatch.setenv("MU_COORD_URL", "http://coord.test:17430")
+    monkeypatch.setenv("MU_COORD_BRIDGE", "auto")
+    body = tmp_path / "body.md"
+    body.write_text("Coordination lagged.\n", encoding="utf-8")
+    board = write_board(tmp_path)
+    code = module.main(["--label", "builder-97", "--kind", "NOTICE", "--to", "all", "--body", str(body),
+                        "--model", "deepseek-v4.1-flash", "--board", str(board)])
+    output = capsys.readouterr()
+    assert code == 0, output.err
+    assert "posted M-2152" in output.out
+    assert "not above the board's M-2151" in output.err
+    _header, messages = split_board(board.read_text(encoding="utf-8"))
+    assert messages[-1].num == "M-2152"
+
+
+def test_a_bridged_sign_off_flips_the_session_status(tmp_path):
+    """Audit-h W3-M2: one SIGN-OFF message, and the plane's session is `signed_off` afterwards, not eternally active."""
+    from tools.mu_coord.store import CoordStore
+
+    db = coord_db(tmp_path)
+    board = write_board(tmp_path)
+    env = {"MU_COORD_DB": str(db), "MU_COORD_BRIDGE": "on"}
+    assert run(post_args(board), stdin="Starting.\n", env=env).returncode == 0
+    signed = run(post_args(board, kind="SIGN-OFF"), stdin="Landed abc1234.\n", env=env)
+    assert signed.returncode == 0, signed.stderr
+    with CoordStore(db) as store:
+        kinds = [row["kind"] for row in store.conn.execute("SELECT kind FROM messages ORDER BY id")]
+        session = store.conn.execute("SELECT * FROM sessions WHERE label = 'builder-97'").fetchone()
+    assert kinds == ["NOTICE", "SIGN-OFF"], "the bridge posted a second SIGN-OFF"
+    assert session["status"] == "signed_off" and session["signed_off_at"]
+
+
+def test_the_render_projection_rewrites_the_board_from_the_plane(tmp_path):
+    """`MU_COORD_PROJECTION_MODE=render` is the cutover switch: the file becomes render.py's compact view (§2.5)."""
+    from tools.mu_coord.render import BANNER
+
+    db = coord_db(tmp_path)
+    board = write_board(tmp_path)
+    result = run(post_args(board), stdin="Into the projection.\n",
+                 env={"MU_COORD_DB": str(db), "MU_COORD_BRIDGE": "on", "MU_COORD_PROJECTION_MODE": "render"})
+    assert result.returncode == 0, result.stderr
+    text = board.read_text(encoding="utf-8")
+    assert text.startswith(BANNER.splitlines()[0])
+    assert "do not hand-edit" in text
+    assert "## Sessions" in text
+    # The whole file is the projection: the hand-written preamble and the verbatim message blocks are gone, and the
+    # message is shown the way render.py shows one.
+    assert "A shared message board. Rules up here." not in text
+    assert "**Kind:** NOTICE" in text and "Into the projection." in text
+
+
+def test_render_without_a_bridge_appends_with_a_warning(tmp_path):
+    board = write_board(tmp_path)
+    result = run(post_args(board), stdin="No plane here.\n", env={"MU_COORD_PROJECTION_MODE": "render"})
+    assert result.returncode == 0, result.stderr
+    assert "needs an active coord bridge" in result.stderr
+    assert "No plane here." in board.read_text(encoding="utf-8")

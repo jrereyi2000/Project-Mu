@@ -58,6 +58,11 @@ KIND_ALIASES = {"HANDOVER": "HANDOFF"}
 # The roles a session may hold (§2.2 `sessions.role`), plus the per-box spellings a caller may pass instead of
 # `pc_driver` when the box is the interesting part. Whatever a session stores, role matching also accepts its box.
 SESSION_ROLES = ("builder", "auditor", "orchestrator", "pc_driver", "researcher", "human", "pc1", "pc2")
+# The human's authority is not a label a caller can type: every method that would give a caller JR's power (the
+# `human` role, a `principal='human'` message, a decision, a human-only release or verdict) takes `jr=True`, which the
+# HTTP server sets only for a request carrying `X-Mu-JR-Token` equal to the server's own `MU_COORD_JR_TOKEN`. Audit-c1's
+# M-2655/M1: without it, an agent's loopback POST read `decided_by: jr` and a forged `principal: human` message stood.
+JR_TOKEN_ENV = "MU_COORD_JR_TOKEN"
 AGENT_CLASSES = ("deepseek", "opus", "codex", "argon", "hydrogen", "argon2", "hydrogen2", "muse", "unknown")
 BOXES = ("pc1", "pc2")
 STATUSES = ("active", "paused", "signed_off")
@@ -335,7 +340,7 @@ class CoordStore:
     # =========================================================================================== sessions ===
 
     def register_session(self, label, model, agent_class, role, box, pid=None, harness=None, conversation_id=None,
-                         *, allow_reopen=False):
+                         *, allow_reopen=False, jr=False):
         """Register (or re-register) a session; a signed-off label is refused unless `allow_reopen=True`.
 
         A re-register keeps the session's `started_at` — a session restarting its harness is the same session — and
@@ -343,11 +348,19 @@ class CoordStore:
         the board's sign-off is the declaration that the label holds nothing and a new session under the old label
         would make every earlier SIGN-OFF read as this one's; the caller that really means it passes `allow_reopen`,
         which starts the session afresh.
+
+        **`role='human'` needs `jr=True`** (audit-c1 M1, audit-h W3-M3): the role is what may close an audit task or
+        force a live lease, so no agent may claim it for itself; only the server, on a request carrying JR's token,
+        passes `jr=True`.
         """
         label = _required(label, "session label")
         model = _required(model, "model id")
         agent_class = _choice(agent_class, AGENT_CLASSES, "agent_class")
         role = _choice(role, SESSION_ROLES, "role")
+        if role == "human" and not jr:
+            raise NotPermittedError(
+                f"the role 'human' is JR's and cannot be self-asserted; a request needs {JR_TOKEN_ENV} (X-Mu-JR-Token) "
+                f"to register as the human")
         box = _choice(box, BOXES, "box")
         now = to_iso()
         with self._write() as cur:
@@ -413,7 +426,7 @@ class CoordStore:
                             (now_iso, to_iso(now + timedelta(seconds=ttl)), lease["resource_key"]))
             return dict(self._session(cur, label))
 
-    def sign_off(self, label, *, landed=None, open_items=None, summary=""):
+    def sign_off(self, label, *, landed=None, open_items=None, summary="", post_message=True):
         """Sign a session off atomically: status, released leases, closed QUESTIONS, one SIGN-OFF message, events.
 
         Everything lands in one transaction, so no observer sees a session that has signed off while still holding a
@@ -426,7 +439,9 @@ class CoordStore:
           rather than being silently dropped;
         - its open QUESTIONs are closed with a `question.close` event each (§2.2 has no status column on a message, so
           the audit stream is where a closure is recorded);
-        - one `SIGN-OFF` message is posted to `all, jr`, carrying the five lines the board's header asks for;
+        - one `SIGN-OFF` message is posted to `all, jr`, carrying the five lines the board's header asks for — unless
+          `post_message=False`, which the board bridge passes after recording the session's own verbatim SIGN-OFF, so a
+          bridged sign-off flips the session instead of duplicating the message (audit-h W3-M2);
         - a `session.signoff` event records it.
         Signing off twice is a no-op: the second call returns the already-signed-off session and posts nothing.
         """
@@ -451,14 +466,16 @@ class CoordStore:
                 " signoff_summary = ? WHERE label = ?",
                 (now_iso, now_iso, signoff_summary, label),
             )
-            message = self._post_message(
-                cur, label, session["model"], "SIGN-OFF", signoff_summary,
-                topic="general", to_labels=[ALL_TOKEN], principal="agent", trace_id="session.signoff",
-                allow_signed_off=True,
-            )
+            message = None
+            if post_message:
+                message = self._post_message(
+                    cur, label, session["model"], "SIGN-OFF", signoff_summary,
+                    topic="general", to_labels=[ALL_TOKEN], principal="agent", trace_id="session.signoff",
+                    allow_signed_off=True,
+                )
             self._event(cur, "session.signoff", label, "session", label,
                         {"released": released, "kept_detached": kept, "questions_closed": closed_questions,
-                         "message": message["message_id"]})
+                         "message": None if message is None else message["message_id"]})
             result = dict(self._session(cur, label))
             result["released_leases"] = released
             result["transfer_requested"] = kept
@@ -620,7 +637,7 @@ class CoordStore:
                         {"fencing_token": lease["fencing_token"], "expires_at": expires_iso, "renewed_at": now_iso})
             return dict(cur.execute("SELECT * FROM leases WHERE resource_key = ?", (resource_key,)).fetchone())
 
-    def release_lease(self, resource_key, actor_label, *, caller_box=None, force=False, reason=""):
+    def release_lease(self, resource_key, actor_label, *, caller_box=None, force=False, reason="", jr=False):
         """Release a lease: its owner always; an orchestrator or the human in the cases §2.3 allows.
 
         The owner releases its own lease, whatever its state. An orchestrator or the human may release a lease whose
@@ -649,6 +666,10 @@ class CoordStore:
                 audit_reason = reason or "owner_release"
             else:
                 role = self._actor_role(cur, actor_label)
+                if role == "human" and not jr:
+                    raise NotPermittedError(
+                        f"{actor_label!r} is the human's label, and a human-authorised release needs {JR_TOKEN_ENV} "
+                        f"(X-Mu-JR-Token)")
                 if role not in ("orchestrator", "human"):
                     raise NotPermittedError(
                         f"{actor_label!r} (role {role or 'unknown'}) may not release {resource_key!r}, which "
@@ -798,7 +819,7 @@ class CoordStore:
             return _task_row(cur.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone())
 
     def transition_task(self, task_id, actor_label, new_state, *, branch_name=None, commit_sha=None,
-                        report_path=None, summary=None):
+                        report_path=None, summary=None, jr=False):
         """Move a task to `new_state`, enforcing the lifecycle and the audit-verdict rule; returns the task.
 
         Two rules beyond the transition map matter. First, **a builder may not set a verdict on an audit task**: for
@@ -823,6 +844,10 @@ class CoordStore:
                     f"{', '.join(sorted(allowed - {task['state']})) or 'none (terminal)'}, not {new_state!r}")
             if task["kind"] == "audit" and new_state in VERDICT_STATES:
                 role = self._actor_role(cur, actor_label)
+                if role == "human" and not jr:
+                    raise NotPermittedError(
+                        f"{actor_label!r} is the human's label, and a human-authorised verdict needs {JR_TOKEN_ENV} "
+                        f"(X-Mu-JR-Token)")
                 if role not in ("auditor", "human"):
                     raise TaskTransitionError(
                         f"{actor_label!r} (role {role or 'unknown'}) may not set the audit verdict {new_state!r} on "
@@ -849,7 +874,8 @@ class CoordStore:
     # ================================================================================== messages & routing ===
 
     def post_message(self, sender_label, sender_model, kind, summary, *, topic="general", to_labels=None,
-                     to_roles=None, reply_to=None, trace_id=None, artifact_path=None, principal="agent"):
+                     to_roles=None, reply_to=None, trace_id=None, artifact_path=None, principal="agent",
+                     jr=False, board_max=None):
         """Post a message and resolve every recipient; returns the message, its deliveries and any warnings.
 
         The routing rule is the fix for the board's silent drops (§0 S1/S4):
@@ -863,16 +889,27 @@ class CoordStore:
           how a review request reaches whichever auditor is awake.
         The artifact path (if any) must be box-prefixed or `art:ART-NNNN`; an absolute path is refused because the
         other box cannot resolve it.
+
+        **`principal='human'` needs `jr=True`** (audit-c1 M1): the principal is the difference between JR speaking and
+        an agent speaking, and it skipped sender registration, so a self-asserted one turned a web page's POST into
+        "JR approves plan X". `board_max` is the dual-write bridge's floor (audit-c1 M2): inside this same transaction
+        the `messages` sequence is raised to at least that number, so the `M-` returned is strictly above every number
+        the Markdown board already carries.
         """
         principal = _choice(principal, PRINCIPALS, "principal")
+        if principal == "human" and not jr:
+            raise NotPermittedError(
+                f"principal='human' is JR's and cannot be self-asserted; the request needs {JR_TOKEN_ENV} "
+                f"(X-Mu-JR-Token)")
         with self._write() as cur:
             return self._post_message(cur, sender_label, sender_model, kind, summary, topic=topic,
                                       to_labels=to_labels, to_roles=to_roles, reply_to=reply_to,
-                                      trace_id=trace_id, artifact_path=artifact_path, principal=principal)
+                                      trace_id=trace_id, artifact_path=artifact_path, principal=principal,
+                                      floor=board_max)
 
     def _post_message(self, cur, sender_label, sender_model, kind, summary, *, topic="general", to_labels=None,
                       to_roles=None, reply_to=None, trace_id=None, artifact_path=None, principal="agent",
-                      allow_signed_off=False):
+                      allow_signed_off=False, floor=None):
         """The transaction body of `post_message`: `sign_off` and the launch hook post inside their own write."""
         sender_label = _required(sender_label, "sender_label")
         sender_model = _required(sender_model, "sender_model")
@@ -900,6 +937,7 @@ class CoordStore:
         labels = _as_list(to_labels)
         roles = _as_list(to_roles)
         now = to_iso()
+        self._raise_message_sequence(cur, floor)
         cur.execute(
             "INSERT INTO messages (trace_id, reply_to, sender_label, sender_model, principal, kind, topic,"
             " to_labels_json, to_roles_json, summary, artifact_path, created_at)"
@@ -936,6 +974,27 @@ class CoordStore:
             "deliveries": deliveries,
             "warnings": warnings,
         }
+
+    def _raise_message_sequence(self, cur, floor):
+        """Raise SQLite's `messages` AUTOINCREMENT floor to `floor` inside the caller's transaction (R3).
+
+        The bridge passes the Markdown board's highest `M-` number here (audit-c1 M2), so a board that is ahead of a
+        lagging database cannot be given a number it already carries: the next id — the number the mirror uses — is
+        `floor + 1`. Only ever raises: a database already ahead is left where it is, which is the safe direction.
+        """
+        if floor is None:
+            return
+        try:
+            floor = int(floor)
+        except (TypeError, ValueError):
+            raise ValidationError(f"board_max {floor!r} is not a number")
+        if floor <= 0:
+            return
+        row = cur.execute("SELECT seq FROM sqlite_sequence WHERE name = 'messages'").fetchone()
+        if row is None:
+            cur.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('messages', ?)", (floor,))
+        elif int(row[0]) < floor:
+            cur.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = 'messages'", (floor,))
 
     def _resolve_reply(self, cur, reply_to, warnings):
         """The `reply_to` id when that message exists here, else None with a warning (a legacy number may be absent)."""
@@ -1161,13 +1220,16 @@ class CoordStore:
                         {"title": title, "evidence": _as_list(evidence)})
             return self.get_decision(wanted)
 
-    def record_decision(self, title, body, *, decided_by="jr", principal="human", decision_id=None, evidence=None):
+    def record_decision(self, title, body, *, decided_by="jr", principal="human", decision_id=None, evidence=None,
+                        jr=False):
         """Record JR's decision: only `principal='human'` may decide, and only `jr` (or the human) may sign it.
 
         An agent proposing is `propose_decision`; this method is the human's act. A caller that passes
         `principal='agent'` is refused outright rather than recorded as a decision, which is §2.3's separation: a
-        proposal is not a decision because an agent says so. Given an existing id, the open proposal is flipped to
-        `decided`; a decision that is already decided is not overwritten.
+        proposal is not a decision because an agent says so. **`jr=True` is required** (audit-c1 M1): the principal is
+        the server's verdict on `X-Mu-JR-Token`, never a default, so an agent's loopback POST can no longer read
+        `decided_by: jr`. Given an existing id, the open proposal is flipped to `decided`; a decision that is already
+        decided is not overwritten.
         """
         title = _required(title, "decision title")
         body = _required(body, "decision body")
@@ -1175,6 +1237,10 @@ class CoordStore:
         if principal != "human":
             raise NotPermittedError("only principal='human' may record a decision; an agent records a proposal with "
                                     "propose_decision()")
+        if not jr:
+            raise NotPermittedError(
+                f"recording a decision is JR's act and needs {JR_TOKEN_ENV} (X-Mu-JR-Token); an agent records a "
+                f"proposal with propose_decision()")
         decided_by = _required(decided_by, "decided_by")
         now = to_iso()
         with self._write() as cur:

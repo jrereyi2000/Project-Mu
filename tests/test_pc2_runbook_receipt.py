@@ -111,14 +111,20 @@ def test_a_quit_in_a_process_that_loaded_the_tile_verifies_it():
 
 
 def test_the_quit_row_states_the_measured_value_and_the_real_boot_field():
-    """M-2058 N1: the row used to expect `franchise_verified: false` from a fresh `quit`; the
-    measured value is `true`, and the boot receipt is `screen_checks`' `franchise` entry."""
+    """M-2058 N1: the row must not expect `franchise_verified: false` from a fresh `quit`, and identity must come
+    from the boot receipt, not from that field.
+
+    The row was rewritten by `3341ccc0` after JR's D2 closed the readiness-card route (M-1801/`D100`), so the literal
+    `franchise_verified: true` spelling is gone while its substance — the measured value is `true` — is still there.
+    This asserts the substance, which is what M-2058 pinned.
+    """
     text = runbook()
     row = next(line for line in text.splitlines() if line.startswith("| `quit` |"))
     assert "reports `franchise_verified: false`" not in row
-    assert "`franchise_verified: true`" in row
+    assert re.search(r"franchise_verified`.*\*\*`true`\*\*", row), row
     assert "boot receipt" in row and "screen_checks" in row
-    assert "M-2058" in row
+    # The row records the closure that retired the old card route, and cites it.
+    assert "D2" in row and "D100" in row and "M-1801" in row
 
 
 def test_the_runbook_does_not_claim_a_route_off_the_pregame_card():

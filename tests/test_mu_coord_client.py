@@ -12,7 +12,8 @@
 
 The CLI is run as a real subprocess (`python3 -m tools.mu_coord …`) because that is how a session uses it: `--help`
 names every subcommand and exits 0, a local run works end to end, a run against the live HTTP server works with
-`MU_BOX=pc2` and creates no local file, and `decide` refuses without `--human` or `MU_COORD_JR_TOKEN`.
+`MU_BOX=pc2` and creates no local file, and `decide` refuses without `MU_COORD_JR_TOKEN` (there is no `--human` flag:
+JR's authority is his secret, not an assertion).
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from tools.mu_coord.store import CoordError, LeaseConflictError, NotFoundError, 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MODEL = "deepseek-v4.1-flash"
 TOKEN = "client-test-token-2c91"
+JR_TOKEN = "client-test-jr-token-77be"
 # The environment a subprocess must not inherit: any of these would pick its transport for it.
 SCRUBBED_ENV = ("MU_COORD_URL", "MU_COORD_TOKEN", "MU_BOX", "MU_PILOT_MACHINE", "MU_COORD_LOCAL_FALLBACK",
                 "MU_COORD_JR_TOKEN", "MU_COORD_DB")
@@ -46,9 +48,9 @@ SCRUBBED_ENV = ("MU_COORD_URL", "MU_COORD_TOKEN", "MU_BOX", "MU_PILOT_MACHINE", 
 def live_server(tmp_path):
     """A real uvicorn server over a tmp database; yields `(client, base_url)` and stops the server afterwards."""
     store = CoordStore(tmp_path / "coord.db")
-    app = create_app(store=store, token=TOKEN)
+    app = create_app(store=store, token=TOKEN, jr_token=JR_TOKEN)
     server, thread, port = start_background_server(app)
-    client = CoordClient(url=f"http://127.0.0.1:{port}", token=TOKEN, env={})
+    client = CoordClient(url=f"http://127.0.0.1:{port}", token=TOKEN, env={}, jr_token=JR_TOKEN)
     try:
         yield client, f"http://127.0.0.1:{port}"
     finally:
@@ -109,7 +111,7 @@ def run_cli(*args, env):
 
 def test_local_mode_roundtrip(tmp_path):
     db = tmp_path / "coord.db"
-    with CoordClient(db_path=db, env={}) as client:
+    with CoordClient(db_path=db, env={}, jr_token=JR_TOKEN) as client:
         assert client.mode == "local"
         register(client, "alpha")
         register(client, "beta", role="auditor", box="pc2")
@@ -157,6 +159,17 @@ def test_local_mode_raises_the_stores_own_exceptions(tmp_path):
             client.get_artifact("ART-0001")
         with pytest.raises(NotPermittedError):
             client.record_decision("x", "y", principal="agent")
+
+
+def test_local_mode_decide_needs_jrs_token(tmp_path):
+    """A local CLI/embed without `MU_COORD_JR_TOKEN` cannot decide, even on PC-1 (audit-c1 M1)."""
+    with CoordClient(db_path=tmp_path / "coord.db", env={}) as client:
+        register(client, "alpha")
+        proposal = client.propose_decision("One board", "mu_coord owns it", "alpha")
+        with pytest.raises(NotPermittedError) as refusal:
+            client.record_decision("One board", "approved", decision_id=proposal["id"])
+        assert "MU_COORD_JR_TOKEN" in str(refusal.value)
+        assert client.list_decisions(status="open")[0]["ref"] == proposal["ref"]
 
 
 # ------------------------------------------------------------------------------------------------ http mode ---
@@ -356,7 +369,7 @@ def test_cli_against_the_live_http_server_creates_no_local_file(tmp_path, live_s
     assert not never.exists()
 
 
-def test_cli_decide_requires_a_human_principal(tmp_path):
+def test_cli_decide_requires_jrs_token(tmp_path):
     db = tmp_path / "coord.db"
     env = cli_env(MU_COORD_DB=db)
     assert run_cli("register", "--label", "alpha", "--model", MODEL, "--agent-class", "deepseek",
@@ -366,13 +379,15 @@ def test_cli_decide_requires_a_human_principal(tmp_path):
 
     refused = run_cli("decide", "--id", "1", "--title", "Ship it", "--body", "approved", env=env)
     assert refused.returncode == 3
-    assert "--human" in refused.stderr and "MU_COORD_JR_TOKEN" in refused.stderr
-
-    declared = run_cli("decide", "--id", "1", "--title", "Ship it", "--body", "approved", "--human", env=env)
-    assert declared.returncode == 0, declared.stderr
-    assert "decided by jr" in declared.stdout
+    assert "MU_COORD_JR_TOKEN" in refused.stderr
+    # `--human` was a self-assertion and no longer exists: argparse refuses it as an unknown argument.
+    assert run_cli("decide", "--id", "1", "--title", "Ship it", "--body", "approved", "--human",
+                   env=env).returncode == 2
 
     by_token = cli_env(MU_COORD_DB=db, MU_COORD_JR_TOKEN="jr-token")
+    decided = run_cli("decide", "--id", "1", "--title", "Ship it", "--body", "approved", env=by_token)
+    assert decided.returncode == 0, decided.stderr
+    assert "decided by jr" in decided.stdout
     assert run_cli("decide", "--title", "Another", "--body", "yes", env=by_token).returncode == 0
 
 
@@ -400,3 +415,24 @@ def test_a_read_subcommand_never_creates_the_database(tmp_path):
     assert "no coordination database" in (result.stdout + result.stderr)
     assert not missing.exists()
     assert not missing.parent.exists()
+
+
+def test_a_cli_write_without_a_db_target_creates_nothing(tmp_path):
+    """Audit-c1 INFO: a pre-cutover CLI write used to create the live database as a side effect."""
+    from tools.mu_coord.schema import default_db_path
+
+    live = default_db_path()
+    existed = live.exists()
+    env = cli_env(MU_BOX="pc1")
+    env["HOME"] = str(tmp_path)
+    result = run_cli("register", "--label", "alpha", "--model", MODEL, "--agent-class", "deepseek",
+                     "--role", "builder", "--box", "pc1", env=env)
+    assert result.returncode != 0, result.stdout
+    assert "no coordination database" in result.stderr, result.stderr
+    assert live.exists() == existed, "a CLI write created the live coordination database"
+    # Naming one explicitly still works, and creates only that file.
+    explicit = tmp_path / "scratch" / "coord.db"
+    allowed = cli_env(MU_COORD_DB=explicit, MU_BOX="pc1")
+    assert run_cli("register", "--label", "alpha", "--model", MODEL, "--agent-class", "deepseek",
+                   "--role", "builder", "--box", "pc1", env=allowed).returncode == 0
+    assert explicit.is_file()
