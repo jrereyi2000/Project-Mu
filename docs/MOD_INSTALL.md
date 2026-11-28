@@ -153,8 +153,9 @@ Jumbotron mod are refused on this build.**
     **~50–58 s** (`49.89–58.25 s`, `0002_FRANCHISE_LANDING` → `0008`/`0009`; `67.64 s` counts from `0001_TITLE_SCREEN`) with no input in one measured return (`data/pilot_runs/2026-11-24_2253_mu_test_idle_bound/`; `2026-11-24_2251_mu_test_landing_hold/` held `FRANCHISE_LANDING` 40 s without returning). A run that
     reaches the page and then pauses a minute finds the title again; it is the game's own idle return, not the pack.
 - **Still not proven:** the face pack `Mu_Buf12_b3487916` — named by no pack as restored (the packs carry the old
-  `Mu_Buf12_b3487906.fbmod`, **off**), and its 2026-11-18 apply NRE is still unmeasured. 2026-11-28: it now has a pack of
-  its own, **`Mu Faces`** (§ below), so the next launch through that pack is the measurement.
+  `Mu_Buf12_b3487906.fbmod`, **off**), and its 2026-11-18 apply NRE is still unmeasured. 2026-11-28: the face work has a
+  pack of its own, **`Mu Faces`**, which now names a fresh rebuild (`Mu_Buf12v2_b3487916`, § below); the next launch
+  through that pack is the measurement, and the NRE question is still open until it lands.
 - **One leftover worth knowing about:** `ModData\Mu Base` is an **empty skeleton** (0 files, 21:01) and `crashlog.txt`'s
   21:03 entry is *"The operation was canceled by the user"* in `FrostyModExecutor.RunSymbolicLinkProcess` — the
   unanswered-UAC shape of §6 item 3, from an **unelevated** attempt at a `Mu Base` apply, not from the task route. No
@@ -180,35 +181,45 @@ approved a dedicated pack so the three proven packs stay untouched. Written with
 from `tasklist`; `mmc.exe` is the Microsoft Management Console, not the manager) after
 `manager_config.backup-20261128-092520-before-mu-faces.json` (byte-identical to the config it copied, sha256 `94cb38ea…`).
 - **`Mu Faces` = `Mu Base` entry for entry, plus one:** all **68** entries in `Mu Base`'s exact order with its exact enabled
-  flags (**17** on), then **`Mu_Buf12_b3487916.fbmod:True`** appended last (highest priority) — **69 entries / 18 enabled**.
-  `Mu Base`'s own `Mu_FranchiseOnly_b3487916.fbmod:True` (index 67) comes with the copy, so `Mu Faces` carries Mu Franchise
-  Only on too; it is the copy, not an assumption.
+  flags (**17** on), then one face build appended last (highest priority) — **69 entries / 18 enabled**. `Mu Base`'s own
+  `Mu_FranchiseOnly_b3487916.fbmod:True` (index 67) comes with the copy, so `Mu Faces` carries Mu Franchise Only on too; it
+  is the copy, not an assumption.
 - **The two stale face builds are not in it** (`Mu_Buf12.fbmod`, `Mu_Buf12_b3487906.fbmod`); `Mu Test` and `Mu Tune` are
-  untouched, and so is `SelectedPack` (`Mu Test`) — `-launch <pack>` applies the named pack without reselecting it, so
-  nothing in JR's dropdown moved.
-- **Fingerprint: `a7b6f3233a4538a70a0193f0215c0e0dfe3530baff9d505dcdf68321a64388c7`** (`pipeline.mod_packs.pack_fingerprint`,
-  `files_complete: true`; the enabled `Mu_Buf12_b3487916.fbmod` resolves to `Mods/Madden27/` at 73,515,494 B). The three
-  proven packs' fingerprints are **unchanged** by this write and still match the 2026-11-24 record: `Mu Base`
+  untouched, and so is `SelectedPack` at the time of the write — `-launch <pack>` applies the named pack without reselecting
+  it, so nothing in JR's dropdown moved.
+- **Fingerprint: `ee62b2a0efa3d4a22c1a321ef604a33d0183f0e67a2d4c5303837dfc2e7a36f4`** (`pipeline.mod_packs.pack_fingerprint`,
+  `files_complete: true`; the enabled face build resolves to `Mods/Madden27/Mu_Buf12v2_b3487916.fbmod`, 67,299,600 B). The
+  three proven packs' fingerprints are **unchanged** by both writes and still match the 2026-11-24 record: `Mu Base`
   `5037224a…de71` (68/17), `Mu Test` `bcde9400…bbf2` (71/17), `Mu Tune` `69e370c5…e9ea` (71/18). Packs **52 → 53**; the only
-  key that differs from the backup is `Mu Faces`, and `CollegeFB27` is byte-identical.
+  key that ever differs from a backup is `Mu Faces`, and `CollegeFB27` is byte-identical.
+  **The entry was the v1 build for an hour** (fingerprint `a7b6f323…88c7`, `Mu_Buf12_b3487916.fbmod` at 73,515,494 B) until
+  the finding below replaced it; backup `manager_config.backup-20261128-100752-before-mu-faces-v2.json`, both writes with
+  MMC closed.
 - **The launch route is owed and is JR's one action:** the pilot can only launch a pack whose **scheduled task XML names
   it** (`jobs.task_launch_command`), and `Register-ScheduledTask` refuses unelevated (`Access is denied`, measured). The
   missing task is `\Mu Madden Launch Mu Faces`, cloned from `Mu Bench`'s XML at `RunLevel HighestAvailable` — see the board
   NOTICE for the exact PowerShell. No existing task's action is edited.
 - **The applied tree is the only proof, and it is still owed:** `ModData\Mu Faces\Data\mods.json` after the first launch
-  must hold exactly the 18 enabled entries in order, with `Mu_Buf12_b3487916.fbmod` v1.0-b3487916 among them and no
-  `Mu_Buf12.fbmod`/`Mu_Buf12_b3487906.fbmod` line. A config name is not evidence (§ above, M-2584).
-- **What the face build carries, measured 2026-11-28:** `Mu_Buf12_b3487916.fbmod` is the **`buf_12` (v1) textures** —
-  `data/mod_builds/buf_12_b3487916/manifest.json`'s `png_sha256` values equal `data/facescan/cohorts/buf_12/painted/*.png`
-  (drawn 2026-11-14), and **not** `buf_12_v2`'s (2026-11-24, `551d02c4…` for Bass vs the built `34bb80ac…`; four of the
-  twelve bases differ). `buf_12_v2`'s manifest carries `mod: null` on every row — painted, **never built**. Scored the same
-  way as v2 (`ArcFace buffalo_l`, front render vs the player's AI headshot, 12 candidates): the **built** faces are
-  **mean 0.0764, rank 1 for 3 of 12, 0/12 at or above 0.32** (`data/facescan/cohorts/buf_12/render_scores_v1_built.json`,
-  the same numbers as the cohort's `render_scores.json`), against **0.218** for v2's shipped-default painter and **0.319**
-  for its `tone_match: off` ablation. So an in-game pass through `Mu Faces` measures **v1's** conversion, not the 0.319
-  construction — the −11.4% figure itself came from one v1 face (Benford 0.1670 → 0.148 in game). Rebuilding the mod from
-  `buf_12_v2` (`facescan_build build --cohort data/facescan/cohorts/buf_12_v2/buf_12_v2.json`, ~17 min on the harness) is a
-  separate, unstarted job and a ship decision, not part of this pack.
+  must hold exactly the 18 enabled entries in order, with `Mu_Buf12v2_b3487916.fbmod` v1.0-b3487916 among them and no
+  `Mu_Buf12.fbmod`/`Mu_Buf12_b3487906.fbmod`/`Mu_Buf12_b3487916.fbmod` line. A config name is not evidence (§ above,
+  M-2584).
+- **What the first entry carried, and why it was replaced (measured 2026-11-28).** The original `Mu_Buf12_b3487916.fbmod`
+  holds the **`buf_12` (v1) textures**: `data/mod_builds/buf_12_b3487916/manifest.json`'s `png_sha256` values equal
+  `data/facescan/cohorts/buf_12/painted/*.png` (drawn 2026-11-14), not `buf_12_v2`'s, and `buf_12_v2`'s own manifest had
+  `mod: null` on every row — painted, never built. Scored the same way as v2 (ArcFace `buffalo_l`, front render vs the
+  player's AI headshot, rank among 12): the **built v1 faces are mean 0.0764, rank 1 for 3 of 12, 0/12 at or above 0.32**
+  (`data/facescan/cohorts/buf_12/render_scores_v1_built.json`), so an in-game pass through the pack as first written would
+  have measured the old UV painter — the −11.4% conversion itself came from one v1 face (Benford 0.1670 → 0.148 in game).
+- **The rebuild the pack now names (2026-11-28, `builder-105`, board M-2687).** Re-painted with the **current painter**
+  (`facescan_build paint --painter project`, `headshots/facescan/project.py`, the default) at `main` **`d8235de1`** with no
+  dirty file in `headshots/facescan` or `tools/facescan_build.py`, into `buf_12_v2/painted_r2/` (all 12 PNGs differ from the
+  11-24 set, `551d02c4…` → `5bd8d055…` for Bass — the 11-24 set was not the current painter's output). **Blender likeness of
+  the new painted set: mean 0.3198, rank 1 for 10/12, 6/12 at or above 0.32** (`buf_12_v2/render_scores_r2.json`). Built with
+  the harness (`facescan_build build`, 12/12, failed 0) as **`Mu_Buf12v2_b3487916.fbmod`** — title `Mu Cyberfaces buf_12
+  v2`, version `1.0-b3487916`, **955 payloads**, sha256 `619124ac…4e82`, project `buf_12_v2_b3487916.fbproject` (98 MB), all
+  12 asset families present in the parse. Manifest `data/mod_builds/buf_12_v2_b3487916/manifest.json`. The v1 file **stays
+  on disk, unnamed** (`Mu_Buf12_b3487916.fbmod`), so the dated build is never silently overwritten; the two share all 12
+  asset names, so only one may ever be on.
 
 **2026-11-28: the in-game Tier T pass has a PC-1 save that opens as the Buffalo — `CAREER-TUNE-BUFV1`.** The roster page the
 capture route needs is the **user team's** roster, and `CAREER-TUNE-BUFV1` (`00979be7…`, 5,662,392 B, 2026-11-18 19:19, a copy
