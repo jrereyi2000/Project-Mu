@@ -731,6 +731,7 @@ def resolve_bridge(env=None, *, label=None, explicit_box=None, mode=None):
     is always None. `mode` is `--bridge`, which wins over `MU_COORD_BRIDGE`; an unknown value is auto, with a warning,
     because a typo must not stop posts.
     """
+    env_arg = env
     env = os.environ if env is None else env
     mode = (mode or env.get(BRIDGE_ENV) or "").strip().casefold() or "auto"
     warnings = []
@@ -747,7 +748,7 @@ def resolve_bridge(env=None, *, label=None, explicit_box=None, mode=None):
             warnings.append(f"the mu_coord database {db_path or '(unresolved)'} does not exist and the bridge never "
                             "creates it; posted to the board only")
         return None, warnings
-    return CoordBridge(url=url, db_path=db_path, box=caller_box(explicit_box, env, label)), warnings
+    return CoordBridge(url=url, db_path=db_path, box=caller_box(explicit_box, env_arg, label)), warnings
 
 
 def message_text(number, stamp, model, label, to, kind, re_line, body):

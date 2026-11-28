@@ -161,6 +161,10 @@ class NotPermittedError(CoordError):
     """The actor is not the lease/verdict owner and is not an orchestrator or the human."""
 
 
+class DatabaseBusyError(CoordError):
+    """The coordination database write lock remained busy past the server timeout; retry shortly."""
+
+
 # ---------------------------------------------------------------------------------------------------- helpers ---
 
 def _required(value, what):
@@ -304,9 +308,13 @@ class CoordStore:
     caller sharing **the same store** between threads serialises its calls (the Wave 2 server does).
     """
 
-    def __init__(self, db_path=None):
+    def __init__(self, db_path=None, *, busy_timeout_ms=None):
         self.db_path = resolve_db_path(db_path) if db_path is None else Path(db_path)
-        self.conn = connect(self.db_path)
+        self.conn = (
+            connect(self.db_path)
+            if busy_timeout_ms is None
+            else connect(self.db_path, busy_timeout_ms=busy_timeout_ms)
+        )
         init_schema(self.conn)
 
     # -- plumbing ---------------------------------------------------------------------------------------------

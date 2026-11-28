@@ -963,3 +963,40 @@ def test_http_returns_503_when_sqlite_is_busy(tmp_path):
             pass
         blocker.close()
         store.close()
+
+
+def test_default_client_receives_database_busy_error_from_live_server(tmp_path):
+    """N2 (audit-c1 M-2805): live server SQLite busy wait is shorter than default `CoordClient` timeout, returning `DatabaseBusyError`."""
+    import sqlite3
+    import time
+    from tools.mu_coord.client import CoordClient
+    from tools.mu_coord.server import start_background_server
+    from tools.mu_coord.store import DatabaseBusyError
+
+    db_path = tmp_path / "coord.db"
+    board = tmp_path / "AGENT_CONVERSATION.md"
+    board.write_text("# Agent Conversation\n\n", encoding="utf-8")
+    store = CoordStore(db_path)
+    store.register_session("alpha", "deepseek-v4.1-flash", "deepseek", "builder", "pc1")
+    app = create_app(store=store, token="", board_path=board)
+    server, thread, port = start_background_server(app)
+    blocker = sqlite3.connect(str(db_path), isolation_level=None)
+    try:
+        blocker.execute("BEGIN IMMEDIATE")
+        client = CoordClient(url=f"http://127.0.0.1:{port}", env={})
+        t0 = time.monotonic()
+        with pytest.raises(DatabaseBusyError, match="busy"):
+            client.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", "during lock", to_labels=["all"])
+        elapsed = time.monotonic() - t0
+        assert elapsed < 8.0, f"server busy wait raced client timeout ({elapsed:.2f}s)"
+        assert board.read_text(encoding="utf-8") == "# Agent Conversation\n\n"
+    finally:
+        try:
+            blocker.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        blocker.close()
+        server.should_exit = True
+        thread.join(timeout=15)
+        assert store.status_snapshot()["counts"]["messages"] == 0
+        store.close()

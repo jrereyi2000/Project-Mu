@@ -44,6 +44,7 @@ from tools.mu_coord.schema import TEST_RUN_ENV_VAR, main_checkout, resolve_board
 from tools.mu_coord.store import (
     CoordError,
     CoordStore,
+    DatabaseBusyError,
     FencingTokenError,
     LeaseConflictError,
     NotPermittedError,
@@ -97,8 +98,9 @@ PING_TIMEOUT = 3.0
 _ERROR_CLASSES = {
     cls.__name__: cls
     for cls in (NotFoundError, ValidationError, SessionSignedOffError, LeaseConflictError, FencingTokenError,
-                TaskConflictError, TaskTransitionError, NotPermittedError)
+                TaskConflictError, TaskTransitionError, NotPermittedError, DatabaseBusyError)
 }
+_ERROR_CLASSES["DatabaseBusy"] = DatabaseBusyError
 
 
 class TransportError(CoordError):
@@ -384,6 +386,8 @@ class CoordClient:
             raise ValidationError(message)
         if status == 401:
             raise CoordError(f"the daemon rejected this caller: {message}. Check {TOKEN_ENV} matches PC-1's")
+        if status == 503:
+            raise DatabaseBusyError(message)
         raise CoordError(message)
 
     def _local(self, name, *args, **kwargs):

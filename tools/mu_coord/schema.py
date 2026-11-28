@@ -187,7 +187,7 @@ def resolve_board_path(board_path: Path | str | bool | None = None, *, env: dict
 
 # ------------------------------------------------------------------------------------------- connection ---
 
-def connect(db_path: Path | str) -> sqlite3.Connection:
+def connect(db_path: Path | str, *, busy_timeout_ms: int = BUSY_TIMEOUT_MS) -> sqlite3.Connection:
     """Open `db_path` in WAL mode with the four pragmas applied, creating its directory if needed.
 
     `isolation_level=None` puts transactions under the caller's hand: `store.py` wraps every write in an explicit
@@ -196,14 +196,17 @@ def connect(db_path: Path | str) -> sqlite3.Connection:
     long-lived server hand the store to a worker thread; one connection still has one transaction at a time, so a
     caller that shares a store across threads serialises its own calls (the HTTP server does).
     """
+    timeout_ms = max(0, int(busy_timeout_ms))
     path = Path(db_path)
     if path.parent and str(path.parent) not in ("", "."):
         path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), isolation_level=None, timeout=BUSY_TIMEOUT_MS / 1000.0,
+    conn = sqlite3.connect(str(path), isolation_level=None, timeout=timeout_ms / 1000.0,
                            check_same_thread=False)
     conn.row_factory = sqlite3.Row
     for pragma in PRAGMAS:
         conn.execute(pragma)
+    if timeout_ms != BUSY_TIMEOUT_MS:
+        conn.execute(f"PRAGMA busy_timeout = {timeout_ms}")
     return conn
 
 

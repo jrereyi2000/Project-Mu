@@ -1291,3 +1291,51 @@ def test_agent_class_maps_neon2_before_neon():
     assert module._agent_class("gemini-4-neon2-medium") == "neon2"
     assert module._agent_class("neon2") == "neon2"
     assert module._agent_class("neon") == "neon"
+
+
+def test_resolve_bridge_uses_dotenv_mu_box_for_remote_project(monkeypatch):
+    """N1 (audit-c1 M-2805): `resolve_bridge(None, ...)` preserves `env=None` so `.env` `MU_BOX` controls `project`."""
+    from tools import agent_board_post as module
+    from tools.mu_coord import client as coord_client
+
+    recorded = []
+
+    class StubClient:
+        def post_message(self, **kwargs):
+            recorded.append(("post", kwargs["project"]))
+            return {"message_id": 2201, "warnings": []}
+
+        def sign_off(self, label, **kwargs):
+            recorded.append(("sign_off", kwargs["project"]))
+            return {"label": label, "status": "signed_off"}
+
+    monkeypatch.delenv("MU_BOX", raising=False)
+    monkeypatch.delenv("MU_PILOT_MACHINE", raising=False)
+    monkeypatch.setenv("MU_COORD_URL", "http://100.82.39.8:17430")
+    monkeypatch.setattr(module, "_coord_client", lambda url: StubClient())
+
+    board_text = (
+        "## M-2151 · 2026-11-28 12:00 EST · from: deepseek-v4.1-flash (alpha) · to: all\n"
+        "**Kind:** NOTICE\nhi\n"
+    )
+    for dotenv_values, expected_box, expected_project in (
+        ({"MU_BOX": "pc2"}, "pc2", True),
+        ({"MU_BOX": "pc1"}, "pc1", False),
+        ({}, None, False),
+    ):
+        recorded.clear()
+        monkeypatch.setattr(coord_client, "read_safe_dotenv", lambda **kwargs: dict(dotenv_values))
+        bridge, warnings = module.resolve_bridge(None, label="builder-1")
+        assert bridge is not None and warnings == []
+        assert bridge.box == expected_box
+        number, msg_warnings = bridge.record_message(
+            board_text,
+            kind="SIGN-OFF",
+            to="all, jr",
+            re_line=None,
+            body="Landed sha1.",
+            label="builder-1",
+            model="deepseek-v4.1-flash",
+        )
+        assert number == 2201 and msg_warnings == []
+        assert recorded == [("post", expected_project), ("sign_off", expected_project)], (dotenv_values, recorded)

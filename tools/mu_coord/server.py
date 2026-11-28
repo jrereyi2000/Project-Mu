@@ -72,6 +72,9 @@ from tools.mu_coord.store import (
 SERVER_VERSION = "1.0.0"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 17430
+# Server SQLite busy timeout (audit-c1 N2/M-2805): strictly shorter than CoordClient's 10 s HTTP timeout so a
+# contended write lock answers HTTP 503 DatabaseBusy instead of racing the client's socket timeout.
+SERVER_BUSY_TIMEOUT_MS = 2_500
 PORT_ENV = "MU_COORD_PORT"
 BIND_HOST_ENV = "MU_COORD_BIND_HOST"
 TOKEN_ENV = "MU_COORD_TOKEN"
@@ -482,7 +485,8 @@ class DecideDecisionBody(BaseModel):
 # ---------------------------------------------------------------------------------------------------- app ---
 
 def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_token=None, bind_host=None,
-               board_path=None, projection_mode=None, projection_timeout=SERVER_BOARD_LOCK_TIMEOUT):
+               board_path=None, projection_mode=None, projection_timeout=SERVER_BOARD_LOCK_TIMEOUT,
+               busy_timeout_ms=SERVER_BUSY_TIMEOUT_MS):
     """Build the FastAPI app over `store` (or a store on `db_path`/`MU_COORD_DB`).
 
     `token` defaults to `$MU_COORD_TOKEN` at build time, and `jr_token` to `$MU_COORD_JR_TOKEN`: JR's secret is the
@@ -496,7 +500,13 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
     """
     owns_store = store is None
     if store is None:
-        store = CoordStore(resolve_db_path(db_path))
+        store = CoordStore(resolve_db_path(db_path), busy_timeout_ms=busy_timeout_ms)
+    elif busy_timeout_ms is not None:
+        cap_ms = max(0, int(busy_timeout_ms))
+        row = store.conn.execute("PRAGMA busy_timeout").fetchone()
+        current_ms = int(row[0]) if row is not None else cap_ms
+        if current_ms > cap_ms:
+            store.conn.execute(f"PRAGMA busy_timeout = {cap_ms}")
     guard = StoreGuard(store)
     resolved_board = resolve_board_path(board_path, db_path=store.db_path)
 
