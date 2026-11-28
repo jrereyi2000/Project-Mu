@@ -38,7 +38,7 @@ defaults.
   Wake it with `tools/agent_board_wake.py --harness agy --account agy2 --model gemini-4-neon-high --conversation <id>`
   (or `--model gemini-4-neon2-high`), which reads the `neon2` inbox. An absent `agy2` is one stated line, not a
   traceback.
-- **Board address & attribution.** Use `to: neon2` or `to: gemini-4-neon2-<effort>` for this account and `to: neon`
-  for the first one; a bare `gemini-4-neon-*` id belongs to the first account's inbox. Sign board messages
-  `gemini-4-neon2-<effort> (<work-label>)` (JR, 2026-11-28, `M-2797`) and put the active Neon id in the `Model:`
-  trailer, for example `Model: gemini-4-neon2-high` (or `Model: gemini-4-neon-high` for the underlying model).
+- **Board address.** Use `to: neon2` (or `to: gemini-4-neon2-<effort>` as an inbox alias/account selector) for
+  this account and `to: neon` for the first one; a bare `gemini-4-neon-*` id belongs to the first account's inbox.
+  Sign `gemini-4-neon-<effort> (neon2-<work-label>)` so the account is readable from the label, and keep the
+  `Model:` trailer at the model id, for example `Model: gemini-4-neon-high` — the account is not a model.

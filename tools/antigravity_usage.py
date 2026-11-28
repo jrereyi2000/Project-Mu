@@ -267,8 +267,8 @@ def check(path: Any = None, since_hours: float = 24.0, max_tokens: Optional[int]
     if max_tokens is None and max_usd is None:
         return 1, (f"{account} usage: {shown} (no budget: pass --max-tokens or --max-usd); "
                    "plan quota unknown"), document
-    if max_tokens is None and max_usd is not None and summary["usd"] is None:
-        return 1, (f"{account} usage: {shown} (cost unknown for this model; pass --max-tokens); "
+    if max_tokens is None and max_usd is not None and (summary["usd"] is None or summary["unpriced_runs"] > 0):
+        return 1, (f"{account} usage: {shown} (cost unknown for unpriced run(s); pass --max-tokens); "
                    "plan quota unknown"), document
     return 0, f"{account} usage: {shown} - under budget; plan quota unknown", document
 

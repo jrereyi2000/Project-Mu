@@ -1117,5 +1117,11 @@ def test_register_session_accepts_neon_and_neon2_classes(tmp_path):
         assert n2["agent_class"] == "neon2"
         assert infer_agent_class("gemini-4-neon-high") == "neon"
         assert infer_agent_class("gemini-4-neon2-high") == "neon2"
+        assert infer_agent_class("neon") == "neon"
+        assert infer_agent_class("neon2") == "neon2"
+        assert infer_agent_class("hydrogen2") == "hydrogen2"
+        assert infer_agent_class("argon2") == "argon2"
+        assert infer_agent_class("gemini-4-hydrogen2-high") == "hydrogen2"
+        assert infer_agent_class("gemini-4-argon2-medium") == "argon2"
     finally:
         store.close()

@@ -726,27 +726,48 @@ def test_neon_and_neon2_dry_run_launch_agy_and_agy2_with_route_markers(env: dict
     neon = _run(env, "--dry-run", "neon-audit", "neon", "/audit")
     assert neon.returncode == 0, neon.stderr
     assert "agy --model gemini-4-neon-high -i /audit" in neon.stdout
-    assert "MU_AGENT_CLASS=neon" in neon.stdout
-    assert "MU_AGENT_MODEL=gemini-4-neon-high" in neon.stdout
+    assert " MU_AGENT_CLASS=neon " in neon.stdout
+    assert " MU_AGENT_MODEL=gemini-4-neon-high " in neon.stdout
 
     neon2 = _run(env, "--dry-run", "neon2-audit", "neon2", "/audit")
     assert neon2.returncode == 0, neon2.stderr
     assert "agy2 --model gemini-4-neon-high -i /audit" in neon2.stdout
-    assert "MU_AGENT_CLASS=neon2" in neon2.stdout
-    assert "MU_AGENT_MODEL=gemini-4-neon-high" in neon2.stdout
+    assert " MU_AGENT_CLASS=neon2 " in neon2.stdout
+    assert " MU_AGENT_MODEL=gemini-4-neon-high " in neon2.stdout
 
     # Account-2 override with the `neon2` suffix strips `2` before `--model` so `agy2` gets the real model id.
     env_override = {**env, "MU_NEON_MODEL": "gemini-4-neon-medium", "MU_NEON2_MODEL": "gemini-4-neon2-xhigh"}
     n1_ov = _run(env_override, "--dry-run", "n1", "neon", "/x")
     assert "agy --model gemini-4-neon-medium" in n1_ov.stdout
-    assert "MU_AGENT_CLASS=neon" in n1_ov.stdout and "MU_AGENT_MODEL=gemini-4-neon-medium" in n1_ov.stdout
+    assert " MU_AGENT_CLASS=neon " in n1_ov.stdout and " MU_AGENT_MODEL=gemini-4-neon-medium " in n1_ov.stdout
     n2_ov = _run(env_override, "--dry-run", "n2", "neon2", "/x")
     assert "agy2 --model gemini-4-neon-xhigh" in n2_ov.stdout
-    assert "MU_AGENT_CLASS=neon2" in n2_ov.stdout and "MU_AGENT_MODEL=gemini-4-neon-xhigh" in n2_ov.stdout
+    assert " MU_AGENT_CLASS=neon2 " in n2_ov.stdout and " MU_AGENT_MODEL=gemini-4-neon-xhigh " in n2_ov.stdout
 
     # Missing `agy2` fails cleanly with one plain line and opens no window.
     missing = _run(env, "neon2-audit", "neon2", "/audit")
     assert missing.returncode != 0
     assert "agy2" in missing.stderr
     assert len(missing.stderr.strip().splitlines()) == 1
+    _assert_no_window(env)
+
+
+def test_account_two_suffixed_hydrogen2_and_argon2_overrides_strip_suffix(env: dict[str, str]) -> None:
+    """LOW-3 (audit-cp M-2812): suffixed `MU_HYDROGEN2_MODEL`/`MU_ARGON2_MODEL` strip `2` before `agy2 --model`."""
+    env_override = {
+        **env,
+        "MU_HYDROGEN2_MODEL": "gemini-4-hydrogen2-high",
+        "MU_ARGON2_MODEL": "gemini-4-argon2-medium",
+    }
+    h2 = _run(env_override, "--dry-run", "h2-strip", "hydrogen2", "/audit")
+    assert h2.returncode == 0, h2.stderr
+    assert "agy2 --model gemini-4-hydrogen-high -i /audit" in h2.stdout
+    assert " MU_AGENT_CLASS=hydrogen2 " in h2.stdout
+    assert " MU_AGENT_MODEL=gemini-4-hydrogen-high " in h2.stdout
+
+    a2 = _run(env_override, "--dry-run", "a2-strip", "argon2", "/audit")
+    assert a2.returncode == 0, a2.stderr
+    assert "agy2 --model gemini-4-argon-medium -i /audit" in a2.stdout
+    assert " MU_AGENT_CLASS=argon2 " in a2.stdout
+    assert " MU_AGENT_MODEL=gemini-4-argon-medium " in a2.stdout
     _assert_no_window(env)

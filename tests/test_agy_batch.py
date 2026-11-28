@@ -652,3 +652,25 @@ def test_neon_and_neon2_batch_routes_export_class_strip_suffix_and_meter_unprice
     assert rec2["model"] == "gemini-4-neon-high"
     assert rec2["total_tokens"] == 4
     assert rec2["list_cost_usd"] is None
+
+
+def test_resumed_neon_batch_without_model_flag_keeps_stored_neon_model(
+    checkout: Path, tmp_path: Path
+) -> None:
+    """NIT-6 (audit-cp M-2812): resuming a Neon label without `--model` keeps Neon instead of defaulting to Hydrogen."""
+    prompt = tmp_path / "brief.txt"
+    prompt.write_text("First turn.\n")
+    env = _env(tmp_path, arg_stub(tmp_path, "agy"), MU_AGY2_BIN=str(arg_stub(tmp_path, "agy2")),
+               MU_ANTIGRAVITY2_LEDGER=str(tmp_path / "usage2.jsonl"))
+
+    first = _run(checkout, env, "--label", "neon-resume", "--model", "gemini-4-neon-high", str(prompt))
+    assert first.returncode == 0, first.stderr
+    (tmp_path / "agy.log").unlink()
+
+    prompt.write_text("Second turn.\n")
+    resumed = _run(checkout, env, "--label", "neon-resume", str(prompt))
+    assert resumed.returncode == 0, resumed.stderr
+    assert _args(tmp_path)[:2] == ["--model", "gemini-4-neon-high"]
+    child = _child_env(tmp_path)
+    assert child["MU_AGENT_CLASS"] == "neon"
+    assert child["MU_AGENT_MODEL"] == "gemini-4-neon-high"

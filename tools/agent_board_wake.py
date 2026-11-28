@@ -140,6 +140,18 @@ def stored_account(state_path):
     return value if value in ACCOUNTS else None
 
 
+def stored_model(state_path):
+    """The model id a label's `agy_batch.json` recorded for its conversation, or None (audit-cp NIT-6)."""
+    try:
+        data = json.loads(Path(state_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    value = data.get("model")
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
 def route_class(model, account="agy"):
     """The model class the agy child runs as: Argon/Neon for their ids, Hydrogen otherwise, `2` on account 2."""
     name = (model or "").casefold()
@@ -397,8 +409,9 @@ def main():
         if args.account and stored and args.account != stored:
             parser.error(f"this label's conversation started on {stored}; refusing --account "
                          f"{args.account} (omit it to continue on {stored})")
-        account = route_account(args.model, args.account, stored)
-        model = bare_model_id(args.model or os.environ.get(ACCOUNT_MODEL_ENV[account]) or DEFAULT_AGY_MODEL)
+        resolved_model = args.model or stored_model(conversation_state)
+        account = route_account(resolved_model, args.account, stored)
+        model = bare_model_id(resolved_model or os.environ.get(ACCOUNT_MODEL_ENV[account]) or DEFAULT_AGY_MODEL)
         inbox = inbox_for(model, account)
     else:
         account = "agy"

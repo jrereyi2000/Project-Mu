@@ -88,8 +88,10 @@ if [ -z "$state" ]; then state="$root/data/audit_reports/$label/agy_batch.json";
 # neither, a model id carrying the second account's suffix decides; otherwise the first account, whose
 # behaviour is unchanged. The default model follows the account, and `--model` still wins over both.
 stored_account=''
+stored_model=''
 if [ -f "$state" ]; then
   stored_account="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("account") or "")' "$state")"
+  stored_model="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("model") or "")' "$state")"
 fi
 case "$stored_account" in
   ''|agy|agy2) ;;
@@ -107,6 +109,9 @@ if [ -z "$account" ]; then
     *argon2*|*hydrogen2*|*neon2*) account=agy2 ;;
     *)                            account=agy ;;
   esac
+fi
+if [ -z "$model" ] && [ -n "$stored_model" ]; then
+  model="$stored_model"
 fi
 if [ -z "$model" ]; then
   if [ "$account" = agy2 ]; then

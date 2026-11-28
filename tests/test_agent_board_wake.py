@@ -772,3 +772,38 @@ def test_neon_and_neon2_wake_routes_and_inboxes():
     assert len(n2) == 2
     assert any(h.endswith("to: neon2") for h in n2)
     assert any(h.endswith("to: gemini-4-neon2-high") for h in n2)
+
+
+def test_wake_resumes_stored_neon_model_from_agy_batch_state_when_model_omitted(tmp_path):
+    """NIT-6 (audit-cp M-2812): omitting `--model` on a Neon label's wake reuses `agy_batch.json`'s stored model."""
+    board = tmp_path / "board.md"
+    board.write_text("# Board\n\n" + message(12, "other", "neon"))
+    state = tmp_path / "wake.json"
+    state.write_text("[]")
+    (tmp_path / "agy_batch.json").write_text(json.dumps({
+        "conversation_id": "conv-neon", "account": "agy", "model": "gemini-4-neon-high",
+    }))
+    log = tmp_path / "agy.log"
+    stub = tmp_path / "fake-agy"
+    stub.write_text(
+        f'#!/usr/bin/env bash\n'
+        f'printf "CLASS=%s MODEL=%s ARGS=%s\\n" "$MU_AGENT_CLASS" "$MU_AGENT_MODEL" "$*" > "{log}"\n'
+        f'printf \'{{"conversation_id": "conv-neon", "status": "SUCCESS", "usage": {{"input_tokens": 3, "output_tokens": 1, "total_tokens": 4}}}}\\n\'\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    (tmp_path / "home").mkdir(exist_ok=True)
+    env = {
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "HOME": str(tmp_path / "home"),
+        "MU_AGY_BIN": str(stub),
+        "MU_ANTIGRAVITY_LEDGER": str(tmp_path / "usage.jsonl"),
+    }
+
+    result = _watch(board, state, env, extra=("--once", "--conversation", "conv-neon"))
+    assert result.returncode == 0, result.stderr
+    assert log.exists(), "wake did not match the stored Neon model's inbox"
+    logged = log.read_text(encoding="utf-8")
+    assert "CLASS=neon " in logged
+    assert "MODEL=gemini-4-neon-high " in logged
+    assert "--model gemini-4-neon-high" in logged

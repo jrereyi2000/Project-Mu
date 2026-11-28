@@ -299,3 +299,20 @@ def test_neon_records_tokens_with_unknown_cost_and_no_price_row(tmp_path: Path):
     code_usd, msg_usd, _ = au.check(path=ledger, max_usd=1.0)
     assert code_usd == 1 and "cost unknown" in msg_usd
 
+
+def test_mixed_ledger_with_unpriced_neon_and_max_usd_only_exits_1(tmp_path: Path):
+    """LOW-2 (audit-cp M-2812): a mixed Neon + Hydrogen ledger must not report under budget on `--max-usd` alone."""
+    ledger = tmp_path / "mixed.jsonl"
+    au.append_record(au.parse_result(PROBE, model="gemini-4-neon-high"), ledger)
+    au.append_record(au.parse_result(PROBE, model="gemini-4-hydrogen-high"), ledger)
+
+    code, message, doc = au.check(path=ledger, max_usd=1.0)
+    assert code == 1, message
+    assert "cost unknown" in message and "pass --max-tokens" in message
+    assert doc["unpriced_runs"] == 1
+    assert doc["tokens"] == 2 * 9657
+
+    # Token guard still works normally on the mixed ledger.
+    assert au.check(path=ledger, max_tokens=100_000)[0] == 0
+    assert au.check(path=ledger, max_tokens=10_000)[0] == 2
+

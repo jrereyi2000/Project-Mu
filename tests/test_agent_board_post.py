@@ -1339,3 +1339,58 @@ def test_resolve_bridge_uses_dotenv_mu_box_for_remote_project(monkeypatch):
         )
         assert number == 2201 and msg_warnings == []
         assert recorded == [("post", expected_project), ("sign_off", expected_project)], (dotenv_values, recorded)
+
+
+def test_neon2_docs_and_default_env_sign_bare_model_id(tmp_path, monkeypatch):
+    """MED-1 (audit-cp M-2812, Option a): neon2 signs `gemini-4-neon-high` and matches `.agents/skills/neon2/SKILL.md`."""
+    from tools import agent_board_post as module
+
+    root = Path(__file__).resolve().parents[1]
+    skill_text = (root / ".agents" / "skills" / "neon2" / "SKILL.md").read_text(encoding="utf-8")
+    assert "Model: gemini-4-neon-high" in skill_text
+    assert "Model: gemini-4-neon2-high" not in skill_text
+    assert "gemini-4-neon-<effort> (neon2-<work-label>)" in skill_text
+
+    board = write_board(tmp_path)
+    monkeypatch.setenv("MU_AGENT_CLASS", "neon2")
+    monkeypatch.setenv("MU_AGENT_MODEL", "gemini-4-neon-high")
+    monkeypatch.setenv("MU_COORD_BRIDGE", "off")
+    body = tmp_path / "body.md"
+    body.write_text("Option a parity.\n", encoding="utf-8")
+    assert module.main([
+        "--label", "neon2-audit", "--kind", "NOTICE", "--to", "all",
+        "--body", str(body), "--board", str(board), "--lock-timeout", "2",
+    ]) == 0
+    assert "from: gemini-4-neon-high (neon2-audit)" in board.read_text(encoding="utf-8")
+
+
+def test_bridged_post_prefers_valid_mu_agent_class_over_model_inference(tmp_path, monkeypatch):
+    """LOW-4 (audit-cp M-2812): local bridge auto-registration prefers valid `MU_AGENT_CLASS` over model string."""
+    from tools import agent_board_post as module
+    from tools.mu_coord.store import CoordStore
+
+    board = write_board(tmp_path)
+    db_path = tmp_path / "coord.db"
+    CoordStore(db_path).close()
+
+    monkeypatch.delenv("MU_COORD_URL", raising=False)
+    monkeypatch.setenv("MU_COORD_DB", str(db_path))
+    monkeypatch.setenv("MU_COORD_BRIDGE", "on")
+
+    for label, env_class, env_model, expected_class in (
+        ("neon2-audit", "neon2", "gemini-4-neon-high", "neon2"),
+        ("hydrogen2-audit", "hydrogen2", "gemini-4-hydrogen-high", "hydrogen2"),
+        ("neon-fallback", "bogus-class", "gemini-4-neon-high", "neon"),
+    ):
+        monkeypatch.setenv("MU_AGENT_CLASS", env_class)
+        monkeypatch.setenv("MU_AGENT_MODEL", env_model)
+        body = tmp_path / f"{label}.md"
+        body.write_text(f"Post from {label}.\n", encoding="utf-8")
+        assert module.main([
+            "--label", label, "--kind", "NOTICE", "--to", "all",
+            "--body", str(body), "--board", str(board), "--lock-timeout", "2",
+        ]) == 0
+        with CoordStore(db_path) as store:
+            row = store.conn.execute("SELECT model, agent_class FROM sessions WHERE label = ?", (label,)).fetchone()
+            assert row["model"] == env_model
+            assert row["agent_class"] == expected_class, (label, dict(row))

@@ -498,8 +498,32 @@ def _decision_number(result):
     return int(found.group(1))
 
 
-def _agent_class(model):
-    """The `agent_class` a bridged legacy session registers as, from its model id; `unknown` when it names none."""
+def _valid_agent_classes():
+    """The valid `mu_coord` session classes, read from `store.AGENT_CLASSES` when importable."""
+    try:
+        from tools.mu_coord.store import AGENT_CLASSES
+
+        return frozenset(AGENT_CLASSES)
+    except Exception:
+        return frozenset({"deepseek", "opus", "codex", "argon", "hydrogen", "neon",
+                          "argon2", "hydrogen2", "neon2", "muse", "unknown"})
+
+
+def _env_agent_class(env=None):
+    """Valid `MU_AGENT_CLASS` from `env` (default `os.environ`), or None when unset, unknown, or invalid."""
+    env_map = os.environ if env is None else env
+    raw = (env_map.get("MU_AGENT_CLASS") or "").strip().casefold()
+    if raw and raw != "unknown" and raw in _valid_agent_classes():
+        return raw
+    return None
+
+
+def _agent_class(model, env=None):
+    """The `agent_class` a bridged legacy session registers as: valid `MU_AGENT_CLASS` first, else from `model`."""
+    if env is not None:
+        from_env = _env_agent_class(env)
+        if from_env:
+            return from_env
     name = (model or "").casefold()
     for needle, agent_class in (("deepseek", "deepseek"), ("claude-opus", "opus"), ("opus", "opus"),
                                 ("gpt", "codex"), ("codex", "codex"), ("hydrogen2", "hydrogen2"),
@@ -528,10 +552,12 @@ class CoordBridge:
     always lands, because a coordination outage is not a reason for a session to be unable to speak.
     """
 
-    def __init__(self, *, url="", db_path=None, box=None):
+    def __init__(self, *, url="", db_path=None, box=None, agent_class=None, env=None):
         self.url = url
         self.db_path = Path(db_path) if db_path else None
         self.box = box
+        self.agent_class = agent_class
+        self._env = env
         self._store = None
         self._client = None
 
@@ -608,7 +634,10 @@ class CoordBridge:
                 # A legacy session posting for the first time: register it, then post as itself. Anything else (a
                 # label that signed off, a malformed field) is the store's refusal, and the caller degrades to the
                 # board.
-                store.register_session(label, model, agent_class=_agent_class(model), role=_role_for(label),
+                resolved_class = self.agent_class or _agent_class(
+                    model, env=(os.environ if self._env is None else self._env)
+                )
+                store.register_session(label, model, agent_class=resolved_class, role=_role_for(label),
                                        box=self.box or "pc1", harness="board-post")
                 result = deliver()
             number = int(result["message_id"])
@@ -748,7 +777,13 @@ def resolve_bridge(env=None, *, label=None, explicit_box=None, mode=None):
             warnings.append(f"the mu_coord database {db_path or '(unresolved)'} does not exist and the bridge never "
                             "creates it; posted to the board only")
         return None, warnings
-    return CoordBridge(url=url, db_path=db_path, box=caller_box(explicit_box, env_arg, label)), warnings
+    return CoordBridge(
+        url=url,
+        db_path=db_path,
+        box=caller_box(explicit_box, env_arg, label),
+        agent_class=_env_agent_class(env),
+        env=env,
+    ), warnings
 
 
 def message_text(number, stamp, model, label, to, kind, re_line, body):
