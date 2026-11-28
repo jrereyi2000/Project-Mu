@@ -2964,11 +2964,16 @@ namespace MuHarness
                 }
                 else
                 {
+                    if (strDelta > 0)
+                        throw new HarnessException(blockErr + " | raw RIFF EFIX fallback patches external GUID pairs only and cannot store " + strDelta + " string rewrite(s) for " + added.Name);
+                    if (ptrDelta <= 0 || assetPointerRewrites.Count == 0)
+                        throw new HarnessException(blockErr + " | raw RIFF EFIX fallback has no external pointer rewrites to apply for " + added.Name);
                     byte[] raw = RawRiffEbx.ReadRawEbxBytes(added);
                     if (!RawRiffEbx.IsRiffEbx(raw))
                         throw new HarnessException(blockErr);
                     byte[] patched = raw;
                     int riffTotal = 0;
+                    int patchedPairs = 0;
                     var appliedPairs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var pp in assetPointerRewrites)
                     {
@@ -2976,14 +2981,14 @@ namespace MuHarness
                         if (!appliedPairs.Add(pairKey)) continue;
                         int riffReplaced;
                         byte[] next = RawRiffEbx.PatchExternalPointer(patched, pp.FromFile, pp.FromClass, pp.ToFile, pp.ToClass, out riffReplaced);
-                        if (next != null && riffReplaced > 0)
-                        {
-                            patched = next;
-                            riffTotal += riffReplaced;
-                        }
+                        if (next == null || riffReplaced <= 0)
+                            throw new HarnessException(blockErr + " | raw RIFF EFIX patch found 0 matching (FileGuid, ClassGuid) imports for pair " + pairKey + " in " + added.Name);
+                        patched = next;
+                        riffTotal += riffReplaced;
+                        patchedPairs++;
                     }
-                    if (riffTotal == 0 && ptrDelta > 0)
-                        throw new HarnessException(blockErr + " | raw RIFF EFIX patch found 0 matching (FileGuid, ClassGuid) import pairs for " + added.Name);
+                    if (patchedPairs != appliedPairs.Count || riffTotal == 0)
+                        throw new HarnessException(blockErr + " | raw RIFF EFIX patch matched only " + patchedPairs + "/" + appliedPairs.Count + " distinct external pointer pairs for " + added.Name);
                     EbxAsset readback = RawRiffEbx.ReadBackRiff(patched);
                     if (readback == null || !readback.IsValid || readback.Objects.Count() != asset.Objects.Count())
                         throw new HarnessException(blockErr + " | raw RIFF EFIX patch failed read-back verification for " + added.Name);

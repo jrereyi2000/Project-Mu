@@ -399,7 +399,7 @@ def _fake_harness(calls: list, *, wrong_asset: str | None = None):
                 return {"ok": True, "source": source, "new_asset": "Mismatch_1",
                         "folder": "content/characters/player/players/m/mismatch_1",
                         "resources": [{"type": "Texture", "name": "mismatch_1_color"}],
-                        "brt_updated": True}
+                        "brt_updated": True, "pointers_rewritten": 4}
             folder = f"content/characters/player/players/{name[0].lower()}/{name.lower()}"
             return {
                 "ok": True,
@@ -411,6 +411,7 @@ def _fake_harness(calls: list, *, wrong_asset: str | None = None):
                     {"type": "Texture", "name": f"{name.lower()}_color"},
                 ],
                 "brt_updated": True,
+                "pointers_rewritten": 4,
             }
         if cmd[0] == "import-texture":
             return {"ok": True, "project": cmd[1], "asset": cmd[2], "input": cmd[3]}
@@ -645,6 +646,7 @@ def test_validate_duplicate_ignores_hair_and_earrings_colors():
             {"type": "MeshSet", "name": "playertest_1_mesh"},
             {"type": "TextureAsset", "name": "content/.../playertest_1_color"},
         ],
+        "pointers_rewritten": 4,
     }
     contract = build_cli._validate_duplicate(payload, "PlayerTest_1")
     assert contract["color_resource"] == "content/.../playertest_1_color"
@@ -1293,6 +1295,7 @@ def test_validate_duplicate_preserves_and_enforces_resolution_flags():
         "brt_updated": True,
         "sbd_updated": True,
         "references_rewritten": 4,
+        "pointers_rewritten": 4,
     }
     contract = build_cli._validate_duplicate(base_payload, "BassTyler_21170")
     assert contract["duplicate"] == {
@@ -1300,10 +1303,12 @@ def test_validate_duplicate_preserves_and_enforces_resolution_flags():
         "sbd_updated": True,
         "sbd_note": None,
         "references_rewritten": 4,
+        "pointers_rewritten": 4,
     }
     assert contract["brt_updated"] is True
     assert contract["sbd_updated"] is True
     assert contract["references_rewritten"] == 4
+    assert contract["pointers_rewritten"] == 4
 
     for bad_fields, needle in [
         ({"brt_updated": False}, "playerhead_brt"),
@@ -1347,6 +1352,7 @@ def test_build_cohort_records_duplicate_flags_and_surfaces_zero_rewritten_refs(t
                 "brt_updated": True,
                 "sbd_updated": True,
                 "references_rewritten": 5 if name == "BassTyler_21170" else 0,
+                "pointers_rewritten": 5 if name == "BassTyler_21170" else 0,
             }
         if cmd[0] in ("import-texture", "export-mod"):
             return {"ok": True}
@@ -1369,6 +1375,7 @@ def test_build_cohort_records_duplicate_flags_and_surfaces_zero_rewritten_refs(t
         "sbd_updated": True,
         "sbd_note": None,
         "references_rewritten": 5,
+        "pointers_rewritten": 5,
     }
     assert rows[974]["ok"] is False
     assert "references_rewritten" in rows[974]["error"]
@@ -1497,6 +1504,101 @@ def test_build_cohort_rejects_string_only_rewrites_when_pointers_rewritten_is_ze
     assert rows[974]["ok"] is False
     assert "pointers_rewritten" in rows[974]["error"]
     assert rows[974]["duplicate"]["pointers_rewritten"] == 0
+
+
+def test_validate_duplicate_rejects_missing_pointers_rewritten():
+    """audit-cp M-2793 L1: missing or None pointers_rewritten (stale pre-fix MmcHarness.exe)
+    must fail the gate and instruct rebuilding MmcHarness.exe.
+    """
+    stale_payload = {
+        "ok": True,
+        "source": "anzalonealex_12613",
+        "new_asset": "BassTyler_21170",
+        "folder": "content/characters/player/players/b/basstyler_21170",
+        "resources": [
+            {"type": "MeshSet", "name": "basstyler_21170_mesh"},
+            {"type": "Texture", "name": "basstyler_21170_color"},
+        ],
+        "brt_updated": True,
+        "sbd_updated": True,
+        "references_rewritten": 3,
+    }
+    for payload in (stale_payload, {**stale_payload, "pointers_rewritten": None}):
+        with pytest.raises(FacescanError) as info:
+            build_cli._validate_duplicate(payload, "BassTyler_21170")
+        msg = str(info.value)
+        assert "pointers_rewritten" in msg
+        assert "rebuild MmcHarness.exe (tools/mmc_harness/build.sh)" in msg
+
+
+def test_build_cohort_rejects_missing_pointers_rewritten_without_importing_texture(tmp_path):
+    """audit-cp M-2793 L1: a fake harness reply omitting pointers_rewritten (or returning None)
+    returns ok: False for that row and never calls import-texture.
+    """
+    painted = tmp_path / "painted"
+    png_one = _png(painted / "BassTyler_21170.png", 64, 64)
+    png_two = _png(painted / "HancockJordan_15316.png", 64, 64)
+    cohort_path = _cohort(tmp_path, [
+        {**_player(152, "Tyler Bass", tmp_path / "152.png", "anzalonealex_12613"), "pgid": 21170},
+        {**_player(974, "Jordan Hancock", tmp_path / "974.png", "baileyjake_20480"), "pgid": 15316},
+    ])
+    cohort = cohort_lib.load_cohort(cohort_path)
+    manifest_path = tmp_path / "manifest.json"
+    manifest_lib.write_manifest(manifest_path, cohort, [
+        _painted_row(152, "BassTyler_21170", "anzalonealex_12613", png_one),
+        _painted_row(974, "HancockJordan_15316", "baileyjake_20480", png_two),
+    ])
+    calls: list[list[str]] = []
+
+    def stale_harness(cmd):
+        calls.append(list(cmd))
+        if cmd[0] == "duplicate-face":
+            name = cmd[3]
+            reply = {
+                "ok": True,
+                "source": cmd[2],
+                "new_asset": name,
+                "folder": f"content/characters/player/players/{name[0].lower()}/{name.lower()}",
+                "resources": [
+                    {"type": "MeshSet", "name": f"{name.lower()}_mesh"},
+                    {"type": "Texture", "name": f"{name.lower()}_color"},
+                ],
+                "brt_updated": True,
+                "sbd_updated": True,
+                "references_rewritten": 3,
+            }
+            if name == "HancockJordan_15316":
+                reply["pointers_rewritten"] = None
+            return reply
+        raise AssertionError(f"harness should not have run {cmd[0]} after missing pointers_rewritten")
+
+    summary = build_cli.build_cohort(
+        cohort_path,
+        painted_dir=painted,
+        manifest_path=manifest_path,
+        project=tmp_path / "p.fbproject",
+        mod=tmp_path / "Mu_Pilot.fbmod",
+        harness=stale_harness,
+    )
+    assert summary["ok"] is False
+    assert summary["built"] == 0 and summary["failed"] == 2
+    assert [c[0] for c in calls] == ["duplicate-face", "duplicate-face"]
+    assert all(c[0] != "import-texture" for c in calls)
+    manifest = manifest_lib.read_manifest(manifest_path)
+    rows = {row["player_id"]: row for row in manifest["results"]}
+    for pid in (152, 974):
+        assert rows[pid]["ok"] is False
+        assert "rebuild MmcHarness.exe (tools/mmc_harness/build.sh)" in rows[pid]["error"]
+
+
+def test_saved_t2_after_duplicate_face_validates_with_pointers_rewritten_gate():
+    after_path = ROOT / "data" / "facescan" / "cohorts" / "buf_12_v2" / "t2_diag" / "after" / "duplicate_face.json"
+    if not after_path.is_file():
+        pytest.skip("saved git-ignored t2_diag/after/duplicate_face.json not present")
+    payload = json.loads(after_path.read_text(encoding="utf-8"))
+    contract = build_cli._validate_duplicate(payload, "BassTyler_21170")
+    assert contract["pointers_rewritten"] == 10
+    assert contract["color_resource"].endswith("/basstyler_21170_color")
 
 
 def test_calibrate_writes_score_provenance(tmp_path):

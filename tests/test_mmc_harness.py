@@ -309,7 +309,7 @@ out({"ok": False, "error": "unknown command '" + cmd + "'"}, 1)
 
 
 @pytest.fixture
-def fake_face_exe(tmp_path, monkeypatch):
+def fake_face_exe(tmp_path, monkeypatch, fake_wslpath):
     exe = tmp_path / "bin" / "MmcHarness.exe"
     exe.parent.mkdir()
     exe.write_text(FAKE_FACE.replace("#!PYTHON", "#!" + sys.executable))
@@ -476,11 +476,39 @@ def test_duplicate_face_accepts_an_accessory_named_for_a_neighbouring_number():
     assert "pairs.Add(new KeyValuePair<string, string>(baseName, newBase));" not in src
 
 
+def _assert_source_root_read_before_duplicate(face_body: str) -> None:
+    """Assert that FaceDuplicate snapshots the source asset's RootInstanceGuid BEFORE DuplicateEbx."""
+    loop_match = re.search(
+        r"foreach\s*\(\s*var\s+entry\s+in\s+srcEbx\s*\)\s*\{(?P<loop>.*?)\n            \}",
+        face_body,
+        re.DOTALL,
+    )
+    assert loop_match is not None, "could not find foreach (var entry in srcEbx) loop in FaceDuplicate"
+    loop = loop_match.group("loop")
+
+    old_asset_m = re.search(r"var\s+oldAsset\s*=\s*Boot\.Am\.GetEbx\(\s*entry\s*,\s*false\s*\)\s*;", loop)
+    old_root_m = re.search(r"var\s+oldRootGuid\s*=\s*oldAsset\.RootInstanceGuid\s*;", loop)
+    dup_m = re.search(r"DuplicateEbx\(\s*entry\s*,\s*target\s*\)", loop)
+    assign_m = re.search(r"OldRootGuid\s*=\s*oldRootGuid\s*,", loop)
+
+    assert old_asset_m is not None, "must load source asset before DuplicateEbx"
+    assert old_root_m is not None, "must capture oldAsset.RootInstanceGuid into oldRootGuid"
+    assert dup_m is not None, "must call DuplicateEbx(entry, target)"
+    assert assign_m is not None, "must store oldRootGuid in DuplicateTarget.OldRootGuid"
+    assert old_asset_m.start() < old_root_m.start() < dup_m.start() < assign_m.start(), (
+        "oldAsset.RootInstanceGuid must be read from the source asset BEFORE DuplicateEbx(entry, target)"
+    )
+    assert re.search(r"OldRootGuid\s*=\s*newAsset\.", loop) is None, (
+        "OldRootGuid must never be read from newAsset"
+    )
+
+
 def test_duplicate_face_compares_external_pointers_against_source_root_and_tracks_pointers_rewritten():
-    """M-2766 / M-2772: StringReferences.Changed must compare pr.External.ClassGuid against the
-    source asset's RootInstanceGuid (OldRootGuid), never the newly duplicated asset's freshly
-    generated RootInstanceGuid, emit separate pointers_rewritten/strings_rewritten counters, and
-    wire raw-RIFF GUID patching fallback if EbxWriterRiff.GetClass blocks re-serialization.
+    """M-2766 / M-2772 / M-2793 L5: StringReferences.Changed must compare pr.External.ClassGuid
+    against the source asset's RootInstanceGuid (OldRootGuid) captured BEFORE DuplicateEbx(entry, target),
+    never the newly duplicated asset's freshly generated RootInstanceGuid, emit separate
+    pointers_rewritten/strings_rewritten counters, and wire raw-RIFF GUID patching fallback if
+    EbxWriterRiff.GetClass blocks re-serialization.
     """
     src = MMC.read_text()
     assert "OldRootGuid" in src
@@ -495,6 +523,88 @@ def test_duplicate_face_compares_external_pointers_against_source_root_and_track
     )
     assert face_dup_match is not None
     face_body = face_dup_match.group("body")
+    _assert_source_root_read_before_duplicate(face_body)
     assert "RawRiffEbx.PatchExternalPointer" in face_body
     assert "RawRiffEbx.ReadBackRiff" in face_body
     assert "RawRiffEbx.StoreRawModifiedEbx" in face_body
+
+    # Negative check (L5): a buggy order that reads RootInstanceGuid after DuplicateEbx or from
+    # newAsset must be rejected by _assert_source_root_read_before_duplicate.
+    buggy_after = """
+            foreach (var entry in srcEbx)
+            {
+                var added = DuplicateEbx(entry, target);
+                var oldAsset = Boot.Am.GetEbx(entry, false);
+                var oldRootGuid = oldAsset.RootInstanceGuid;
+                fileMap[oldFileGuid] = new DuplicateTarget { OldRootGuid = oldRootGuid, };
+            }
+    """
+    buggy_new_asset = """
+            foreach (var entry in srcEbx)
+            {
+                var added = DuplicateEbx(entry, target);
+                var newAsset = Boot.Am.GetEbx(added, false);
+                fileMap[oldFileGuid] = new DuplicateTarget { OldRootGuid = newAsset.RootInstanceGuid, };
+            }
+    """
+    for bad in (buggy_after, buggy_new_asset):
+        with pytest.raises(AssertionError):
+            _assert_source_root_read_before_duplicate(bad)
+
+
+def test_duplicate_face_raw_riff_fallback_rejects_string_rewrites_and_unmatched_pairs():
+    """audit-cp M-2793 L2: raw-RIFF EFIX fallback patches external GUID pairs only. It must throw
+    if strDelta > 0 (never silently drop string rewrites or mark string-only assets raw_riff_patch),
+    and must require every distinct pointer pair in assetPointerRewrites to patch at least one
+    import before counting or storing.
+    """
+    src = MMC.read_text()
+    face_dup_match = re.search(
+        r"static class FaceDuplicate\s*\{(?P<body>.*?)\n    \}\n\n    sealed class DuplicateTarget",
+        src,
+        re.DOTALL,
+    )
+    assert face_dup_match is not None
+    face_body = face_dup_match.group("body")
+
+    fallback_match = re.search(
+        r'else if\s*\(\s*serialized\s*!=\s*null\s*\)\s*\{.*?\}\s*else\s*\{(?P<branch>.*?)writerMode\s*=\s*"raw_riff_patch"\s*;',
+        face_body,
+        re.DOTALL,
+    )
+    assert fallback_match is not None, "could not locate raw-RIFF fallback else branch in FaceDuplicate"
+    branch = fallback_match.group("branch")
+
+    # 1. String rewrites must throw BEFORE reading/storing raw bytes.
+    str_guard = re.search(
+        r"if\s*\(\s*strDelta\s*>\s*0\s*\)\s*throw\s+new\s+HarnessException\(",
+        branch,
+        re.DOTALL,
+    )
+    read_raw = re.search(r"RawRiffEbx\.ReadRawEbxBytes\(", branch)
+    assert str_guard is not None, "raw-RIFF fallback must throw HarnessException when strDelta > 0"
+    assert read_raw is not None and str_guard.start() < read_raw.start(), (
+        "strDelta > 0 guard must fire before reading/storing raw RIFF bytes"
+    )
+
+    # 2. Every distinct pointer pair must patch >= 1 import, throwing if any pair fails to patch.
+    patch_call = re.search(r"RawRiffEbx\.PatchExternalPointer\([^;]*out\s+riffReplaced\s*\)\s*;", branch)
+    pair_guard = re.search(
+        r"if\s*\(\s*next\s*==\s*null\s*\|\|\s*riffReplaced\s*<=\s*0\s*\)\s*throw\s+new\s+HarnessException\(",
+        branch,
+        re.DOTALL,
+    )
+    count_inc = re.search(r"\bpatchedPairs\+\+\s*;", branch)
+    count_check = re.search(
+        r"if\s*\(\s*patchedPairs\s*!=\s*appliedPairs\.Count\b[^)]*\)\s*throw\s+new\s+HarnessException\(",
+        branch,
+        re.DOTALL,
+    )
+    store_call = re.search(r"RawRiffEbx\.StoreRawModifiedEbx\(", branch)
+    assert patch_call is not None
+    assert pair_guard is not None, "raw-RIFF fallback must throw when any distinct pointer pair fails to patch"
+    assert count_inc is not None and count_check is not None, (
+        "raw-RIFF fallback must count patched pairs and verify patchedPairs == appliedPairs.Count"
+    )
+    assert store_call is not None
+    assert patch_call.start() < pair_guard.start() < count_inc.start() < count_check.start() < store_call.start()

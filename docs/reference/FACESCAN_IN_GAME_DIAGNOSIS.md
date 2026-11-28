@@ -151,7 +151,7 @@ Four findings establish why the built faces render their unpainted donor texture
    (no `sbd_note`), and `references_rewritten: 0`**. Inspecting the resulting project confirmed `UpdateSBDTextures`
    **did** rewrite `basstyler_21170`'s `ShaderBlockDepot` (`shaderblockdepot_33619955386171382695` carries
    `basstyler_21170_color`'s new `FileGuid` and `RootInstanceGuid`, and `0` occurrences of the donor `_color` GUID
-   remain). However, pre-fix `StringReferences.Changed` (`MmcHarness.cs:3277`) checked
+   remain — **builder-h4 run, not saved; save SBD res/dump at cohort rebuild**). However, pre-fix `StringReferences.Changed` (`MmcHarness.cs:3277`) checked
    `pr.External.ClassGuid != asset.RootInstanceGuid`, comparing the **old** asset's `RootInstanceGuid` against the
    **new** duplicated EBX's newly generated `RootInstanceGuid`, so **zero external `PointerRef`s were rewritten**:
    - `basstyler_21170` (`ObjectBlueprint`, the asset `PLYR_ASSETNAME` resolves) `.Object.Mesh` still pointed at
@@ -247,7 +247,7 @@ PY
 ```
 
 **Measured 2026-11-28 (`builder-h4` before, `builder-h6` after; `data/facescan/cohorts/buf_12_v2/t2_diag/{before,after}/`, `anzalonealex_12613` → `BassTyler_21170`):**
-- **Before (`t2_diag/before/`):** `brt_updated: true`, `sbd_updated: true` (no `sbd_note`), `references_rewritten: 0`, `resources_copied: 2`, `resource_count: 29`. `UpdateSBDTextures` **did** rewrite `basstyler_21170`'s `ShaderBlockDepot` to bind `basstyler_21170_color` (`0` donor `_color` GUIDs remain), while `StringReferences.Changed` (`MmcHarness.cs:3277`) rewrote **0** `PointerRef`s because it compared against the newly duplicated asset's `RootInstanceGuid`, leaving `basstyler_21170` `.Object.Mesh` on `anzalonealex_12613_mesh`.
+- **Before (`t2_diag/before/`):** `brt_updated: true`, `sbd_updated: true` (no `sbd_note`), `references_rewritten: 0`, `resources_copied: 2`, `resource_count: 29`. `UpdateSBDTextures` **did** rewrite `basstyler_21170`'s `ShaderBlockDepot` to bind `basstyler_21170_color` (`0` donor `_color` GUIDs remain — **builder-h4 run, not saved; save SBD res/dump at cohort rebuild**), while `StringReferences.Changed` (`MmcHarness.cs:3277`) rewrote **0** `PointerRef`s because it compared against the newly duplicated asset's `RootInstanceGuid`, leaving `basstyler_21170` `.Object.Mesh` on `anzalonealex_12613_mesh`.
 - **After (`t2_diag/after/`):** with `StringReferences` comparing against the source asset's `OldRootGuid` (and `pointers_rewritten` emitted separately), T2 returned `brt_updated: true`, `sbd_updated: true`, `references_rewritten: 10`, **`pointers_rewritten: 10`**, `strings_rewritten: 0`, `modify_ebx_count: 10`, `raw_riff_count: 0`, `ebx-dump` proved `basstyler_21170` `.Object.Mesh` → `basstyler_21170_mesh`, and throwaway `.fbmod` export (`4,924,613` B, 53 records) succeeded.
 
 `brt_updated` has a known **false-positive**: it reports `IsModified` after duplication, so a project that already

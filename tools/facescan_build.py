@@ -252,7 +252,8 @@ def _validate_duplicate(result: Any, asset_name: str) -> dict:
     the painted PNG overwrites. Preserves `brt_updated`, `sbd_updated`, `sbd_note`,
     `references_rewritten`, `pointers_rewritten`, and `strings_rewritten` and fails when any
     present resolution flag indicates an un-rewritten BRT, ShaderBlockDepot, reference graph, or
-    external pointer graph (`pointers_rewritten <= 0` rejects string-only rewrites).
+    external pointer graph (`pointers_rewritten` missing/`None` rejects stale pre-fix harnesses;
+    `pointers_rewritten <= 0` rejects string-only rewrites).
     """
     result = _require_ok(result, "duplicate-face")
     new_asset = result.get("new_asset")
@@ -315,20 +316,31 @@ def _validate_duplicate(result: Any, asset_name: str) -> dict:
                 f"duplicate-face for {new_asset} rewrote 0 references (references_rewritten={rewritten}); "
                 "duplicated blueprint/BRT still points at donor"
             )
-    if "pointers_rewritten" in result and result["pointers_rewritten"] is not None:
-        try:
-            pointers = int(result["pointers_rewritten"])
-        except (TypeError, ValueError) as exc:
-            raise FacescanError(
-                f"duplicate-face for {new_asset} returned non-numeric pointers_rewritten="
-                f"{result.get('pointers_rewritten')!r}"
-            ) from exc
-        if pointers <= 0:
-            raise FacescanError(
-                f"duplicate-face for {new_asset} rewrote 0 external pointers "
-                f"(pointers_rewritten={pointers}; references_rewritten={result.get('references_rewritten')!r}); "
-                "duplicated blueprint/ObjectBlueprint.Object.Mesh still points at donor"
-            )
+    if "pointers_rewritten" not in result or result["pointers_rewritten"] is None:
+        raise FacescanError(
+            f"duplicate-face for {new_asset} omitted pointers_rewritten "
+            f"(pointers_rewritten={result.get('pointers_rewritten')!r}; "
+            f"references_rewritten={result.get('references_rewritten')!r}); "
+            "rebuild MmcHarness.exe (tools/mmc_harness/build.sh)"
+        )
+    if isinstance(result["pointers_rewritten"], bool):
+        raise FacescanError(
+            f"duplicate-face for {new_asset} returned non-numeric pointers_rewritten="
+            f"{result.get('pointers_rewritten')!r}"
+        )
+    try:
+        pointers = int(result["pointers_rewritten"])
+    except (TypeError, ValueError) as exc:
+        raise FacescanError(
+            f"duplicate-face for {new_asset} returned non-numeric pointers_rewritten="
+            f"{result.get('pointers_rewritten')!r}"
+        ) from exc
+    if pointers <= 0:
+        raise FacescanError(
+            f"duplicate-face for {new_asset} rewrote 0 external pointers "
+            f"(pointers_rewritten={pointers}; references_rewritten={result.get('references_rewritten')!r}); "
+            "duplicated blueprint/ObjectBlueprint.Object.Mesh still points at donor"
+        )
     return {
         "new_asset": new_asset,
         "folder": folder,
