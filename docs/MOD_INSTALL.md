@@ -230,23 +230,25 @@ CAR -> BUF`, i.e. opens as the Panthers). All **12** `buf_12` cohort players are
 (`BassTyler_21170` … `BellSkyler_1853`, read from `pc_save_reader.mjs`), so **the face mod alone changes the face and no save
 write is needed** for the pass (the 2026-11-17 read-back found the same on `PTUNE`). `CAREER-TUNE-BUFV1` and every other save
 are untouched: the check above ran the writer on copies with `--out` outside the saves folder.
-**The pass's own commands (2026-11-28, unrun — the launch route was still missing).** `CAREER-TUNE-FC05` is the working
-clone (same save, byte-verified to open as the Buffalo). When `\Mu Madden Launch Mu Faces` exists:
+**The pass's own commands (2026-11-28, updated after F1–F3).** `CAREER-TUNE-FC06` is the working
+clone (from `CAREER-TUNE-BUFV1`, sha256 `4ded5fc3…a5ca4d`). When `\Mu Madden Launch Mu Faces` exists:
 ```bash
 export MU_PILOT_LOCAL=1 MADDEN_SAVES_DIR="/mnt/c/Users/jrere/Documents/Madden NFL 27/saves"
 export MU_LAUNCH_TASK="Mu Madden Launch Mu Faces"
 .venv/bin/python -m tools.madden_pilot launch --pack "Mu Faces" --timeout 900 --launch-grace 240
 .venv/bin/python data/facescan/cohorts/buf_12/capture_buf12_pc1.py \
-    --run-dir data/pilot_runs/$(date +%Y-%m-%d_%H%M%S)_capture_buf12 --load CAREER-TUNE-FC05
-python3 -m tools.facescan_build check --cohort data/facescan/cohorts/buf_12/buf_12.json \
-    --in-game data/facescan/cohorts/buf_12/in_game
+    --run-dir data/pilot_runs/$(date +%Y-%m-%d_%H%M%S)_capture_buf12_v2 \
+    --cohort data/facescan/cohorts/buf_12_v2/buf_12_v2.json \
+    --out-dir data/facescan/cohorts/buf_12_v2/in_game --load CAREER-TUNE-FC06
+python3 -m tools.facescan_build check --cohort data/facescan/cohorts/buf_12_v2/buf_12_v2.json \
+    --in-game data/facescan/cohorts/buf_12_v2/in_game \
+    --manifest data/facescan/cohorts/buf_12_v2/manifest_r2.json
 ```
-`capture_buf12_pc1.py` (git-ignored, beside the cohort) drives HUB_ROSTER → ROSTER (the geometry confirm) → ROSTER_LIST →
-the player's row by surname → PLAYER_CARD → EDIT PLAYER (rail walk) → five `c` presses → `PLAYER_EDIT_APPEARANCE`; it
-validates each frame with `head_crop` and writes the **whole** 16:9 frame to `in_game/<player_id>.png` (never a pre-cropped
-image — `check` crops again itself and refuses a non-16:9 frame), then leaves through Back → DISCARD CHANGES → the card →
+`capture_buf12_pc1.py` (git-ignored, beside `buf_12`, sha256 `2a59df30445152b266acedce9084587940b3ba811f7eb7f5226f11ae4f30cc45`) drives HUB_ROSTER → ROSTER (the geometry confirm) → ROSTER_LIST →
+the **outlined** player row (`row_matches_player` + `selected_name`) → PLAYER_CARD (proves target first name and surname on the card before opening the editor, returning `card_mismatch` and backing out if unproved) → EDIT PLAYER (rail walk) → `tab_prev` (`Z`) → `PLAYER_EDIT_APPEARANCE`; it
+validates each frame with `head_crop` and writes the **whole** 16:9 frame to `buf_12_v2/in_game/<player_id>.png` (never overwriting a passing frame with a refused one, and skipping `leave_card` when `not_on_roster`), then leaves through Back → DISCARD CHANGES → the card →
 the list, so no appearance edit is written. `Keleki Latu` is on the practise squad, which the roster page does not list, so
-he is expected to come back `not_on_roster` (11 of 12 captured).
+he is expected to come back `not_on_roster`.
 
 ### Verified scheduled launch (2026-11-02)
 
@@ -277,4 +279,24 @@ The run the runbook above was written for, executed on PC-1 through JR's task. E
 - **What the delta means.** The **−11.4% Blender→in-game conversion does not hold** on this build: the drop is **−50% to −123%** (negative cosines included), not −11%. Two checks say the metric itself is fine and the render is the problem: (a) the same crop against its own **Blender render** is only **0.19–0.47**, and against the **unpainted donor** it is 0.18–0.37 — a correct duplicate should be far closer to its own render than that; (b) the in-game scores sit in the **unpainted-donor band** (0.05–0.13 on AI targets), not between the donor and the painted render. So the floor (0.32) is **not** what is binding — no face comes within 0.2 of it — and the evidence points at the **player not resolving to the built face asset** (or the built colour texture not reaching the material), which is R6 of the Tier T plan, the one thing no earlier run had measured. That is a hypothesis with strong evidence, **not yet proven**: the decisive control is the same save and player with `Mu Base` (no face build) applied and the same frame captured.
 - **Verdict:** Tier T **does not ship** on this evidence. Order of work: (1) a mod-off control frame per player (does the head change at all?), (2) the `PLYR_ASSETNAME`/`playerhead_brt` resolution read the plan's R6 asks for, (3) the crop geometry (Bell's chin, the two dim renders), then re-measure. The pack, the launch route and the save are proven and need no further work.
 - **The diagnosis, and the guide for the next agent:** [`reference/FACESCAN_IN_GAME_DIAGNOSIS.md`](reference/FACESCAN_IN_GAME_DIAGNOSIS.md) — stage by stage, what is proven vs unknown, the measured proof that the game is not rendering the duplicated asset (the hair/mesh argument), the four ranked hypotheses with the one test that separates each, and the traps.
-- **Runbook corrections the live run needed (all in the git-ignored `capture_buf12_pc1.py`).** The driver as written could not complete a single player; each item is a catalog-read step, not a guessed key: (1) MANAGE ROSTER opens with **ADJUST LINEUP** selected — `highlight("ROSTER")` first (the catalog's own `ROSTER_LIST` exit); (2) the roster scan must match the **selected** row, not any visible surname (the list shows rows below the cursor — `T.Bass` was found while `R.Davis` was outlined); (3) `confirm_on("ROSTER_LIST", "VIEW PLAYER CARD")` cannot work — that label is the footer legend — pass the **outlined row's own OCR name**; (4) the player card queues **several** first-open tips ("Key Player Details", "Status Bar", … four in a row) and only `dismiss()` may take them, and `leave_card` must not press Back when no card was opened (it landed on `QUIT_CONFIRM`); (5) the card rail is **not fixed per player** (`SET`/`REMOVE AS CAPTAIN`, `REMOVE FROM TRADE BLOCK`, an extra `MOVE TO PRACTICE SQUAD` before EDIT PLAYER, a trailing `RESTRUCTURE CONTRACT`), so `rail_walk` refuses it — walk by the outlined card's **own words**; (6) EDIT PLAYER **loads** the editor (wait for `PLAYER_EDIT`), and APPEARANCE is **one `Z`** from PLAYER INFO (five C presses get swallowed and leave a `MENU_FRAGMENT`).
+- **Runbook corrections the live run needed (all in the git-ignored `capture_buf12_pc1.py`, fixed at sha256 `2a59df30445152b266acedce9084587940b3ba811f7eb7f5226f11ae4f30cc45`).** The driver as written could not complete a single player; each item is a catalog-read step, not a guessed key: (1) MANAGE ROSTER opens with **ADJUST LINEUP** selected — `highlight("ROSTER")` first (the catalog's own `ROSTER_LIST` exit); (2) the roster scan must match the **selected** row, not any visible surname (the list shows rows below the cursor — `T.Bass` was found while `R.Davis` was outlined), and `PLAYER_CARD` must prove the target player's first name and surname before opening the editor (M-2712 F2); (3) `confirm_on("ROSTER_LIST", "VIEW PLAYER CARD")` cannot work — that label is the footer legend — pass the **outlined row's own OCR name**; (4) the player card queues **several** first-open tips ("Key Player Details", "Status Bar", … four in a row) and only `dismiss()` may take them, and `leave_card` must run only when `card_opened` is true (`not_on_roster` never opened a card; M-2712 F1); (5) the card rail is **not fixed per player** (`SET`/`REMOVE AS CAPTAIN`, `REMOVE FROM TRADE BLOCK`, an extra `MOVE TO PRACTICE SQUAD` before EDIT PLAYER, a trailing `RESTRUCTURE CONTRACT`), so `rail_walk` refuses it — walk by the outlined card's **own words**; (6) EDIT PLAYER **loads** the editor (wait for `PLAYER_EDIT`), and APPEARANCE is **one `Z`** from PLAYER INFO (five C presses get swallowed and leave a `MENU_FRAGMENT`).
+
+**2026-11-28 (`builder-h3`): clean `buf_12_v2` pass + `Mu Base` faces-off control proves H1 (mesh resolves, painted texture does not).**
+After fixing F1/F2/F3 in `capture_buf12_pc1.py` (`2a59df30…cc45`), `Mu Faces` launched cleanly via `\Mu Madden Launch Mu Faces` (`1.78 min`, `2026-11-28_1253_launch_mu_faces`; `ModData\Mu Faces\Data\mods.json` `18/18` ending `Mu_Buf12v2_b3487916.fbmod v1.0-b3487916`; `crashlog.txt` untouched since 2026-11-24 21:03), and a fresh clone `CAREER-TUNE-FC06` captured 9/12 into `data/facescan/cohorts/buf_12_v2/in_game/` (`2026-11-28_1256_capture_buf12_v2`). Scored against `buf_12_v2/buf_12_v2.json` + `manifest_r2.json` (AI targets per **D101**, floor **0.32** per **D46**; note per D101 this real-player cohort is a **Blender-to-in-game conversion check**, not a Tier T pass rate): **8 scored, mean 0.0530, 0/8 ≥ 0.32**, 4 `OWED` (`1454` Latu `not_on_roster` on Practice Squad; `184` Bell `no face detected in the head crop`; `644` Doman Jr & `676` Durant `crop_refused` on dark-skin renders below `lit_threshold`).
+
+| player | base (`buf_12_v2`) | in-game | Blender (`r2`) | delta | vs painted | vs v2 donor | note |
+|---|---|---|---|---|---|---|---|
+| Tyler Bass (`152`) | `anzalonealex_12613` | 0.0228 | 0.2614 | −0.2386 (−91.3%) | 0.2948 | 0.4645 | `FAILED` |
+| Jordan Hancock (`974`) | `baileyjake_20480` | 0.1034 | 0.3005 | −0.1971 (−65.6%) | 0.2267 | 0.3715 | `FAILED` |
+| Cole Bishop (`213`) | `baileyjake_20480` | 0.1150 | 0.4150 | −0.3000 (−72.3%) | 0.2740 | 0.3939 | `FAILED` |
+| Joe Andreessen (`66`) | `bostondenzel_1833` | 0.0286 | 0.2971 | −0.2685 (−90.4%) | 0.4344 | 0.7059 | `FAILED` |
+| Christian Benford (`190`) | `bostondenzel_1833` | 0.0996 | 0.3872 | −0.2876 (−74.3%) | 0.4333 | 0.7070 | `FAILED` |
+| Landon Jackson (`1199`) | `allgeiertyler_22315` | 0.0757 | 0.3552 | −0.2795 (−78.7%) | 0.2891 | 0.6286 | `FAILED` |
+| Travis Clayton (`461`) | `bynumcamryn_21447` | −0.0390 | 0.3303 | −0.3693 (−111.8%) | 0.2968 | 0.5954 | `FAILED` |
+| Keleki Latu (`1454`) | `bynumcamryn_21447` | — | 0.2755 | — | — | — | `OWED` (`not_on_roster`, Practice Squad) |
+| Austin Corbett (`518`) | `brownderrick_21286` | 0.0176 | 0.3962 | −0.3786 (−95.6%) | 0.4486 | 0.6980 | `FAILED` |
+| Skyler Bell (`184`) | `tatecarnell_16186` | — | 0.4147 | — | — | — | `OWED` (`no face detected in the head crop`) |
+| Tommy Doman Jr (`644`) | `addisonjordan_22693` | — | 0.2774 | — | — | — | `OWED` (`crop_refused`, dark-skin dim render) |
+| Zane Durant (`676`) | `addisonjordan_22693` | — | 0.1266 | — | — | — | `OWED` (`crop_refused`, dark-skin dim render) |
+
+- **Decisive `Mu Base` faces-off control (`2026-11-28_1511_launch_mu_base` + `2026-11-28_1514_control_mubase`, `ModData\Mu Base\Data\mods.json` 17/17 with no `buf` mod):** captured `152`, `66`, and `518` on `CAREER-TUNE-FC06` with faces off. Comparing `Mu Faces` vs `Mu Base` head crops: Bass **`0.0710`**, Andreessen **`0.2724`**, Corbett **`−0.0223`**. Under `Mu Base`, Corbett renders his white generic head (`gen_1_H_N_015`), Andreessen renders `gen_2_M_S_011`, and Bass renders `gen_1_B_N_01`; under `Mu Faces`, all three switch to their v2 donor head meshes (`brownderrick_21286` at `0.6980`, `bostondenzel_1833` at `0.7059`, `anzalonealex_12613` at `0.4645`) — **proving `PLYR_ASSETNAME` resolves to the duplicated head** (contrary to the earlier R6 hypothesis), while **only the painted `_color` texture fails to bind in-game (H1)** (`_validate_duplicate` discards `sbd_updated`/`sbd_note` and `UpdateSbd` passes non-mesh EBX to `UpdateSBDTextures`). Therefore the `−65.6%` to `−111.8%` drop measures unpainted donor textures rather than a bound Tier T paint, and Tier T's **−11.4%** conversion remains untestable until H1 is fixed. SelectedPack restored to `Mu Test` with MMC closed (`manager_config.backup-20261128-153300-before-selectedpack-restore.json`).
