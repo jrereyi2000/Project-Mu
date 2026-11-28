@@ -6,8 +6,7 @@
 [`MOD_INSTALL.md`](../MOD_INSTALL.md) (the pack, the launch route, and the 2026-11-28 run record),
 [`MOD_BUILDING.md`](MOD_BUILDING.md) §8 (what a game patch breaks in a mod), and
 [`OPEN_DECISIONS.md`](OPEN_DECISIONS.md) **D46** (the 0.32 floor) and **D101** (AI targets).
-**State:** the pack applies and the mod is well-formed; **the game does not render the duplicated face**. §5 has the
-measured proof, §7 the tests that finish the diagnosis, §9 the traps already paid for.
+**State:** the pack applies and the mod is well-formed; **the duplicate resolves (`PLYR_ASSETNAME` loads our `ObjectBlueprint`), and the painted texture does not render (H1-class)**. §5 has the `Mu Base` control proof and offline T2 + `.fbmod` BRT/resource-list diagnosis (`references_rewritten: 0` in `MmcHarness.cs:3277`), §7 the remaining tests, §9 the traps already paid for.
 
 ---
 
@@ -95,10 +94,10 @@ shaped — keep that in mind for §6 H3.
 | P3 | The painted PNG reaches the project's `_color` texture faithfully | **proven** | `export-texture` from `buf_12_v2_b3487916.fbproject` vs `painted_r2/BassTyler_21170.png`: 1024² both, **corr 0.9992, mean abs diff 0.95/255** (BC7 + mip edge) |
 | P4 | The exported mod carries a per-face `_color` chunk with a **new** GUID | **proven** | `fbmod_inspect`: 12 assets, Bass `a7fa627f…`, 1,202,744 / 87,408 logical |
 | P5 | The capture route works end to end (load → roster → card → editor → APPEARANCE) | **proven**, 9/12 | `data/facescan/cohorts/buf_12/in_game/`, run dir `2026-11-28_113532_capture_buf12` |
-| P6 | **The game renders the duplicated asset** | **DISPROVEN (§5)** | hair/mesh argument below, plus in-game cosines in the unpainted-donor band |
-| P7 | `PLYR_ASSETNAME` is the field that makes a *generated* player use a new head asset | **open (R6)** | never verified before this run; this run's evidence says it is not sufficient |
-| P8 | The duplicate's shader block binds the new texture (`sbd_updated`), and `playerhead_brt` carries the new name (`brt_updated`) | **unknown, never recorded** | `_validate_duplicate` drops both flags (§9.1) |
-| P9 | The crop/measurement is sound for every captured frame | **partly disproven** | Bell's crop cut the chin (`no_face_detected`), Doman and Durant were refused (§9.3) |
+| P6 | **The game resolves the duplicated asset (`ObjectBlueprint`), though the painted `_color` does not render** | **PROVEN (`Mu Base` control)** | `Mu Faces` renders each player's v2 donor head (`0.3715–0.7070` vs `0.2267–0.4486` painted); `Mu Base` drops `152, 66, 518` back to `gen_*` (`0.0710 / 0.2724 / −0.0223`). Hancock (`974`) and Bishop (`213`) share `baileyjake_20480` and show the **same** hair in `in_game/974.png` and `213.png`; `baileyjake_20480` has `_hair`/`_haircap` in the index (`front.png` looks bald only because `blender_render.py` hides non-head accessories/hair) |
+| P7 | `PLYR_ASSETNAME` makes a *generated* player resolve the duplicated asset | **proven** | `Mu Base` faces-off control (`d56716a0`, `152, 66, 518`) — `PLYR_ASSETNAME` switches from `gen_*` to the donor mesh |
+| P8 | Why the painted `_color` never renders: `brt_updated`, `sbd_updated`, and `references_rewritten` | **proven offline (T2 + `.fbmod` check, `builder-h4`)** | `Mu_Buf12v2_b3487916.fbmod` carries `playerhead_brt` (107,409 B), `playershaderpresets_brt` (22,535 B), `_color` + chunk (`a7fa627f…`), `_mesh`, and `ShaderBlockDepot`. Throwaway T2 (`anzalonealex_12613` → `BassTyler_21170`) returned **`brt_updated: true`, `sbd_updated: true` (no `sbd_note`), `references_rewritten: 0`**, and SBD bytes contain `basstyler_21170_color` (`0` donor `_color` GUIDs left). Bug: `MmcHarness.cs:3277` (`pr.External.ClassGuid != asset.RootInstanceGuid`) rewrites zero `PointerRef`s, so `basstyler_21170` (`ObjectBlueprint`) `.Object.Mesh` still points at `anzalonealex_12613_mesh` |
+| P9 | The crop/measurement is sound for every captured frame | **partly disproven** | Bell's crop cut the chin (`no_face_detected`), Doman and Durant were refused (§9.3), and Bishop's `213.png` picked a shoulder blob (`423×294` at `0.450H..0.722H`) before `NECK_OVERSHOOT_MAX_SHARE = 0.04` fixed it |
 | P10 | The painter/matcher can reach the floor *offline* | **partly** | Blender `buf_12_v2`: mean 0.3198, 6/12 ≥ 0.32 (`render_scores_r2.json`) |
 
 ---
@@ -128,42 +127,41 @@ Benford 0.1670 → 0.148) **does not hold**: the in-game drop is 50–123%.
 
 ---
 
-## 5. The diagnosis so far: the game is not rendering the duplicated face
+## 5. The diagnosis: the duplicate resolves, the painted texture does not render (`references_rewritten: 0`)
 
-Four independent readings say the mod is well-formed and the player is wearing **something else**:
+Four findings establish why the built faces render their unpainted donor textures instead of the painted PNGs:
 
 1. **The texture is right.** Exporting `basstyler_21170_color` from the build project matches the painted PNG at
    corr 0.9992 (§3 P3). So "the painter's output never made it into the mod" is dead.
-2. **The mod carries new per-face chunks** (87,408 logical bytes, new GUIDs, the same shape as a working community
-   cyberface, §2.1). So "the assets are missing" is dead.
-3. **The in-game head is not the donor's mesh either.** The duplicate copies the donor's *hair* meshes. Hancock and
-   Bishop **share one donor** (`baileyjake_20480`, a bald head — see
-   `data/facescan/base_heads/baileyjake_20480/front.png` and `preview_r2/HancockJordan_15316/front.png`), yet in
-   game Hancock has a full swept head of hair and Bishop has a quiff with eye black
-   (`in_game/974.png`, `in_game/213.png`). One duplicated asset cannot produce two different heads. Hancock's save
-   row also carries `GenericHeadAssetName = gen_4_M_BD_02`, Bishop `gen_1_B_N_03`.
-4. **The scores sit in the unpainted-donor band.** On AI targets an unpainted donor scores 0.05–0.13
-   (`calibrate --cohort`, D46's evidence); the in-game faces score −0.076 to 0.105. A same-asset comparison (crop vs
-   its own Blender render) is only **0.19–0.47** (Bass 0.466, Hancock 0.188, Bishop 0.237), and the crop is closer
-   to the unpainted donor than to the painted render for two of the three.
+2. **The mod carries new per-face chunks and BRT tables.** `Mu_Buf12v2_b3487916.fbmod` carries `playerhead_brt`
+   (107,409 B stored), `playershaderpresets_brt` (22,535 B), and per-face `_color` chunks (87,408 logical bytes,
+   new GUIDs, matching the community mod's `_color` logical size, §2.1) plus duplicated `_mesh` and `ShaderBlockDepot`
+   resources.
+3. **The `Mu Base` control (`builder-h3`, `d56716a0`) proves `PLYR_ASSETNAME` resolves to the duplicate (disproving R6).**
+   Under `Mu Base` (no face mod), `152, 66, 518` render their generic heads (`gen_*`); under `Mu Faces`, all three
+   switch to their v2 donor head shapes (`0.3715–0.7070` against the v2 donor's unpainted `front.png`, vs
+   `0.2267–0.4486` against the painted render). *(Correction to the earlier draft: Hancock (`974`) and Bishop (`213`)
+   show the **same** hair in `in_game/974.png` and `213.png`; `baileyjake_20480` carries `_hair`/`_haircap` in the
+   index, and its Blender `front.png` looks bald only because `blender_render.py` hides non-head accessories/hair.)*
+4. **Offline T2 (`builder-h4`, 2026-11-28) pins the exact mechanism to `references_rewritten: 0` (`MmcHarness.cs:3277`),
+   not `UpdateSBDTextures` or `AddToBRT`.** Running `duplicate-face` (`anzalonealex_12613` → `BassTyler_21170`) into a
+   throwaway `/tmp` `.fbproject` returned **`brt_updated: true`, `sbd_updated: true` (no `sbd_note`), and
+   `references_rewritten: 0`**. Inspecting the resulting project confirmed `UpdateSBDTextures` **did** rewrite
+   `basstyler_21170`'s `ShaderBlockDepot` (`shaderblockdepot_33619955386171382695` carries `basstyler_21170_color`'s new
+   `FileGuid` and `RootInstanceGuid`, and `0` occurrences of the donor `_color` GUID remain). However,
+   `StringReferences.Changed` (`MmcHarness.cs:3277`) checks `pr.External.ClassGuid != asset.RootInstanceGuid`, comparing
+   the **old** asset's `RootInstanceGuid` against the **new** duplicated EBX's newly generated `RootInstanceGuid`. That
+   check is always true, so **zero external `PointerRef`s are rewritten**. As a result:
+   - `basstyler_21170` (`ObjectBlueprint`, the asset `PLYR_ASSETNAME` resolves) `.Object.Mesh` still points at the
+     donor's **`anzalonealex_12613_mesh`** (`3a766c3d-...` / `5565ba17-...`) instead of `basstyler_21170_mesh`;
+   - `basstyler_21170_haircap` `.Object.Mesh` still points at `anzalonealex_12613_haircap_mesh`;
+   - `basstyler_21170_playerhead_brt` `.Blueprint` still points at `anzalonealex_12613`, and
+     `basstyler_21170_color_playerhead_brt` `.Blueprint` still points at `anzalonealex_12613_color_playerhead_brt_blueprint`.
 
-**Conclusion:** the player model is falling back to his **generic head**. The duplicate exists in the bundle and in
-the mod; the lookup that should pick it does not. That is R6 of the plan — "does the player model read
-`PLYR_ASSETNAME`?" — and this run answers it: **on build 3487916, with a generated player, not by itself.**
-
-Why that might be (to be tested, §7):
-
-- **H1 — the shader block / BRT never took the new names.** `sbd_updated` false leaves the duplicated mesh bound to
-  the *donor's* textures; a `playerhead_brt` that does not carry the new name leaves the game unable to resolve it.
-  Both flags exist in the harness's reply and both are discarded by the build (§9.1).
-- **H2 — the wrong field.** The community route never asks the game to *resolve a new name*: those mods ship assets
-  under the **real player's existing head name** (`FolesNick_11214`), so `PLYR_ASSETNAME` already pointed at them.
-  For a generated player the analogue is to point `GenericHeadAssetName` (`gen_*`, the field the model actually
-  uses to choose the fallback head) at the duplicate, or to replace the player's own `gen_*` asset in place.
-- **H3 — the bundle-add shape.** We add 3–5 `*_playerhead_brt` bundle resources per face; the reference adds none.
-  If the game's head resolution reads bundles, our adds may be redundant at best and wrong at worst.
-- **H4 — the measurement.** Even a correct face would be judged by a crop; Bell's chin was cut off and two frames
-  were refused. This cannot explain 0.03 on a clean crop (Bass), but it must be fixed before any number is final.
+**Conclusion:** `PLYR_ASSETNAME` loads our `ObjectBlueprint` (`basstyler_21170`), whose `.Object.Mesh` still points at
+the donor's `SkinnedMeshAsset` (`anzalonealex_12613_mesh`), so Madden renders the donor's mesh and the donor's
+unpainted `_color` texture while our duplicated `_mesh`, updated `ShaderBlockDepot`, and painted `_color` sit
+unreferenced in the mod.
 
 ---
 
@@ -171,12 +169,12 @@ Why that might be (to be tested, §7):
 
 | # | Hypothesis | Discriminating test | Cost |
 |---|---|---|---|
-| **H1** | The duplicate's **shader block** still binds the donor texture, or `playerhead_brt` does not carry the new name | **T2** below: read `sbd_updated`/`brt_updated` from a live `duplicate-face`; dump the duplicate's SBD referencing textures | 5 min, PC |
-| **H2** | The game resolves the head through **`GenericHeadAssetName`**, not `PLYR_ASSETNAME` | **T3**: set `GenericHeadAssetName` on one clone to the duplicate's name, load, capture one frame; and/or replace one player's own `gen_*` asset in place | 25 min, PC |
-| **H3** | The bundle-add set is wrong for head resolution | **T4**: build one face the community way — duplicate under the **player's own existing head name** (a `gen_*` or a real head) with no new name at all, apply, capture | 30 min, PC |
-| **H4** | The crop/scoring changes the number | **T5**: fix `head_crop` geometry, re-score the same frames | 20 min, offline |
+| **H1** | **PROVEN (`references_rewritten: 0`):** the duplicated `ObjectBlueprint` still points `.Object.Mesh` at the donor mesh, which binds the donor texture (while `UpdateSbd` and `AddToBRT` succeeded) | **T2** (completed offline 2026-11-28, `builder-h4`): `brt_updated: true`, `sbd_updated: true`, `references_rewritten: 0`; `ebx-dump` of `basstyler_21170` shows `.Object.Mesh` → `anzalonealex_12613_mesh` | Done offline |
+| **H2** | **DISPROVEN (`Mu Base` control):** `PLYR_ASSETNAME` already resolves to the duplicate (`152, 66, 518` drop to `gen_*` under `Mu Base` and switch to the donor mesh under `Mu Faces`) | **T3** (only needed if fixing `references_rewritten` still leaves a fallback) | 25 min, PC |
+| **H3** | The bundle-add set is wrong for head resolution | **T4**: build one face the community way — duplicate under the **player's own existing head name** with no new name at all, apply, capture | 30 min, PC |
+| **H4** | The crop/scoring changes the number | **T5**: fix `head_crop` geometry (`NECK_OVERSHOOT_MAX_SHARE = 0.04` landed), re-score the same frames | Done offline |
 
-H1 and H2 are not exclusive; H2 is the one this run's hair evidence points at hardest.
+H1 (`MmcHarness.cs:3277` `StringReferences` leaving `.Object.Mesh` on the donor) is proven by T2 + `Mu Base`; H2 is no longer supported after `Mu Base` proved `PLYR_ASSETNAME` resolves the head.
 
 ---
 
@@ -200,7 +198,8 @@ from tools.mod_builder.harness import run
 proj=r"C:\Madden27Modding\MuCyberfaces\buf_12_v2_b3487916.fbproject"
 run(["export-texture",
      "content/characters/player/players/b/basstyler_21170/basstyler_21170_color",
-     r"C:\Madden27Modding\MuCyberfaces\export_basstyler_color.png"], timeout=800)
+     r"C:\Madden27Modding\MuCyberfaces\export_basstyler_color.png",
+     "--project", proj], timeout=800)
 PY
 # compare with data/facescan/cohorts/buf_12_v2/painted_r2/BassTyler_21170.png (corr > 0.99 expected)
 
@@ -235,12 +234,14 @@ print(json.dumps({k: r.get(k) for k in
 PY
 ```
 
-**Decision:**
-- `sbd_updated: false` (or a `sbd_note`) → **H1 confirmed**: the duplicate's shader block keeps the donor's
-  textures. Fix `UpdateSbd` to receive only `_mesh` entries (audit-16 F2-2,
-  `data/audit_reports/audit-16/experiments-facescan/report.md:231`), rebuild, re-run the cohort.
-- `brt_updated: false` → the new name never joined `playerhead_brt`; fix `AddToBRT` and rebuild.
-- both true → go to T3.
+**Measured 2026-11-28 (`builder-h4`, throwaway `/tmp` `.fbproject`, `anzalonealex_12613` → `BassTyler_21170`):**
+`brt_updated: true`, `sbd_updated: true` (no `sbd_note`), `references_rewritten: 0`, `resources_copied: 2`,
+`resource_count: 29`. `UpdateSBDTextures` **did** rewrite `basstyler_21170`'s `ShaderBlockDepot` to bind
+`basstyler_21170_color` (`0` donor `_color` GUIDs remain in the project), while `StringReferences.Changed`
+(`MmcHarness.cs:3277`, checking `pr.External.ClassGuid != asset.RootInstanceGuid`) rewrote **0** `PointerRef`s because
+`asset` is the newly duplicated EBX with a new `RootInstanceGuid`. Therefore `basstyler_21170` (`ObjectBlueprint`)
+`.Object.Mesh` still points at `anzalonealex_12613_mesh`. (Proposed `MmcHarness.cs` follow-up: key `oldRootMap` by
+`oldFileGuid` so external root `PointerRef`s rewrite to the duplicate's `FileGuid` and `RootInstanceGuid`.)
 
 `brt_updated` has a known **false-positive**: it reports `IsModified` after duplication, so a project that already
 had a modified table reports true even when this face was not added (`data/commit_audits/2026-11-13_…a7226fb..00fdbd5.md:66`).
@@ -249,12 +250,12 @@ Use a fresh project for T2.
 ### T3 — is the resolving field `PLYR_ASSETNAME` or `GenericHeadAssetName`? (PC, ~25 min)
 
 The clone already exists and already carries every asset name (`CAREER-TUNE-FC05`, and `PLYR_ASSETNAME =
-BassTyler_21170` on Bass). Write **`GenericHeadAssetName`** for one player on a fresh clone and compare the frame
-with the same player under `PLYR_ASSETNAME` alone (which the 2026-11-28 run already captured):
+BassTyler_21170` on Bass). Write **`GenericHeadAssetName`** for one player on a fresh clone of `CAREER-TUNE-FC05` and
+compare the frame with the same player under `PLYR_ASSETNAME` alone (which the 2026-11-28 run already captured):
 
 ```bash
-# 1. one clone, one player, one field — on a COPY, never CAREER-MU*
-python3 -m tools.madden_pilot clone-save --from CAREER-TUNE-BUFV1 --to CAREER-TUNE-H2A
+# 1. one clone, one player, one field — on a COPY of CAREER-TUNE-FC05, never CAREER-MU*
+python3 -m tools.madden_pilot clone-save --from CAREER-TUNE-FC05 --to CAREER-TUNE-H2A
 # 2. write GenericHeadAssetName (save_writer "set"; read it back with pc_save_reader)
 node pipeline/save_reader/save_writer.mjs "<saves>/CAREER-TUNE-H2A" \
      <edits.json with {"players":[{"pgid":21170,"set":{"GenericHeadAssetName":"BassTyler_21170"}}]}> \
@@ -333,17 +334,16 @@ python3 -m tools.facescan_build check \
 
 ## 9. Defects and traps already paid for
 
-### 9.1 The build never checks the two flags that decide resolution
+### 9.1 `_validate_duplicate` and `StringReferences` (`references_rewritten: 0`)
 
-`_validate_duplicate` (`tools/facescan_build.py:211-253`) returns `{new_asset, folder, resources, color_resource}`
-and **drops `brt_updated`, `sbd_updated`, `sbd_note`, `references_rewritten`**, so no manifest row records them and
-the build cannot fail on a duplicate whose shader block still points at the donor. Audit-16 flagged the same gap
-from the other side (`data/audit_reports/audit-16/experiments-facescan/report.md` F2-1/F2-2): `duplicate-face`
-reports only `{type, name}` per resource (no `chunk_id`/`chunk_added`), `UpdateSbd` is handed **all** duplicated ebx
-because a `List<EbxAssetEntry>` parameter makes `IsInstanceOfType` always true, and a texture entry passed as a mesh
-can throw into `sbd_note` and leave the SBD on the vanilla textures. **Fixing this — report the flags, assert
-`sbd_updated: true`, pass only `_mesh` entries, and fail the build on a shared/non-added `_color` chunk — is the
-first code change the next builder should make**, because it turns a silent wrong look into a build error.
+Previously, `_validate_duplicate` (`tools/facescan_build.py:211`) discarded `brt_updated`, `sbd_updated`, `sbd_note`,
+and `references_rewritten`. Now `_validate_duplicate` + `headshots/facescan/manifest.py` preserve those four fields in
+`manifest.json` (`duplicate`) and enforce `brt_updated: true`, `sbd_updated: true` (no `sbd_note`), and
+`references_rewritten > 0` whenever those keys are returned — turning T2's silent `references_rewritten: 0` failure
+(`MmcHarness.cs:3277`, where `StringReferences.Changed` compares the old `ClassGuid` to the newly generated
+`asset.RootInstanceGuid`, leaving `ObjectBlueprint.Object.Mesh` pointing at the donor `_mesh`) into an immediate build
+error once `MmcHarness.cs` is fixed and rebuilt. (Also note Audit-16 F2-1/F2-2 on chunk reporting and filtering
+`UpdateSbd` to `_mesh` entries only.)
 
 ### 9.2 `check` scores against the cohort's own manifest unless told otherwise
 
@@ -363,9 +363,10 @@ read as "build failed" until `--manifest` named the v2 build. Always pass the ma
   latter and cropped the shoulder).
 - **close camera** (Bell): the box is built from the blob's **width** (`0.65 w` either side, `0.60 w` above,
   `1.35 w` below), so a blob whose width is under-read gives a box shorter than the chin → `no_face_detected`.
-- **the neck allowance is load-bearing**: a legitimate head-plus-neck blob on PC-1 was 2 px past 0.62, and
-  `NECK_TOP_MAX_SHARE`/`NECK_HEIGHT_MAX_SHARE` are what admit it without admitting a torso (there is a test for
-  each, `tests/test_facescan_check_crop.py`).
+- **the neck allowance is capped (`NECK_OVERSHOOT_MAX_SHARE = 0.04`)**: Bass's real `152.png` blob was `+0.0022·H`
+  past `0.62·H`, while an uncapped `NECK_TOP_MAX_SHARE`/`NECK_HEIGHT_MAX_SHARE` admitted Bishop's `423×294` shoulder
+  blob (`213.png`, `+0.1022·H`). Capping the overshoot at `0.04·H` keeps Bass while restoring Bishop's `224×279` head
+  blob (`tests/test_facescan_check_crop.py`).
 
 ### 9.4 The capture driver was never run before 2026-11-28 — and six things were wrong
 
@@ -430,20 +431,20 @@ Git-ignored: everything under `data/` (cohorts, builds, runs). Tracked: the pipe
 
 ## 12. Appendix — the `buf_12` cohort and its build
 
-| pgid | player | asset | donor base | tone | Blender | in-game |
-|---|---|---|---|---|---|---|
-| 152 | Tyler Bass | `BassTyler_21170` | `anzalonealex_12613` | 1 | 0.2614 | 0.0341 |
-| 974 | Jordan Hancock | `HancockJordan_15316` | `baileyjake_20480` | 2 | 0.3005 | 0.1048 |
-| 213 | Cole Bishop | `BishopCole_14958` | `baileyjake_20480` | 2 | 0.4150 | 0.0656 |
-| 66 | Joe Andreessen | `AndreessenJoe_1317` | `bostondenzel_1833` | 3 | 0.2971 | 0.0258 |
-| 190 | Christian Benford | `BenfordChristian_22487` | `bostondenzel_1833` | 3 | 0.3872 | 0.0673 |
-| 1199 | Landon Jackson | `JacksonLandon_15174` | `allgeiertyler_22315` | 4 | 0.3552 | 0.0863 |
-| 461 | Travis Clayton | `ClaytonTravis_1130` | `bynumcamryn_21447` | 5 | 0.3303 | −0.0758 |
-| 1454 | Keleki Latu | `LatuKeleki_4785` | `bynumcamryn_21447` | 5 | 0.2755 | practice squad |
-| 518 | Austin Corbett | `CorbettAustin_13177` | `brownderrick_21286` | 6 | 0.3962 | 0.0393 |
-| 184 | Skyler Bell | `BellSkyler_1853` | `tatecarnell_16186` | 6 | 0.4147 | crop |
-| 644 | Tommy Doman Jr | `DomanJrTommy_16177` | `addisonjordan_22693` | 7 | 0.2774 | crop |
-| 676 | Zane Durant | `DurantZane_16219` | `addisonjordan_22693` | 7 | 0.1266 | crop |
+| player_id | pgid | player | asset | donor base | tone | Blender | in-game (v1 / `buf_12_v2`) |
+|---|---|---|---|---|---|---|---|
+| 152 | 21170 | Tyler Bass | `BassTyler_21170` | `anzalonealex_12613` | 1 | 0.2614 | 0.0341 / 0.0228 |
+| 974 | 15316 | Jordan Hancock | `HancockJordan_15316` | `baileyjake_20480` | 2 | 0.3005 | 0.1048 / 0.1034 |
+| 213 | 14958 | Cole Bishop | `BishopCole_14958` | `baileyjake_20480` | 2 | 0.4150 | 0.0656 / 0.1150 |
+| 66 | 1317 | Joe Andreessen | `AndreessenJoe_1317` | `bostondenzel_1833` | 3 | 0.2971 | 0.0258 / 0.0286 |
+| 190 | 22487 | Christian Benford | `BenfordChristian_22487` | `bostondenzel_1833` | 3 | 0.3872 | 0.0673 / 0.0996 |
+| 1199 | 15174 | Landon Jackson | `JacksonLandon_15174` | `allgeiertyler_22315` | 4 | 0.3552 | 0.0863 / 0.0757 |
+| 461 | 1130 | Travis Clayton | `ClaytonTravis_1130` | `bynumcamryn_21447` | 5 | 0.3303 | −0.0758 / −0.0390 |
+| 1454 | 4785 | Keleki Latu | `LatuKeleki_4785` | `bynumcamryn_21447` | 5 | 0.2755 | practice squad |
+| 518 | 13177 | Austin Corbett | `CorbettAustin_13177` | `brownderrick_21286` | 6 | 0.3962 | 0.0393 / 0.0176 |
+| 184 | 1853 | Skyler Bell | `BellSkyler_1853` | `tatecarnell_16186` | 6 | 0.4147 | crop (`no_face_detected`) |
+| 644 | 16177 | Tommy Doman Jr | `DomanJrTommy_16177` | `addisonjordan_22693` | 7 | 0.2774 | crop (`crop_refused`) |
+| 676 | 16219 | Zane Durant | `DurantZane_16219` | `addisonjordan_22693` | 7 | 0.1266 | crop (`crop_refused`) |
 
 **Build facts:** `Mu_Buf12v2_b3487916.fbmod`, title *Mu Cyberfaces buf_12 v2*, version `1.0-b3487916`,
 **67,299,600 B**, sha256 `619124ac…4e82`, **955 payloads**, built 12/12 with 0 failed from the current projection
@@ -451,5 +452,6 @@ painter at `d8235de1`; project `buf_12_v2_b3487916.fbproject` (98 MB). The v1 bu
 (`Mu_Buf12_b3487916.fbmod`, 73,515,494 B, 1,071 payloads) carries the **old UV painter** and scores 0.0764 mean in
 Blender — it is on disk, unnamed by any pack, and must never be the one applied.
 
-**Two players sharing `baileyjake_20480` and `bynumcamryn_21447`** is what makes the hair argument in §5 work:
-a duplicated head cannot show two different heads of hair.
+**Players sharing a donor (`baileyjake_20480`, `bostondenzel_1833`, `bynumcamryn_21447`):** Hancock and Bishop show the
+**same** `baileyjake_20480` donor hair and render in `in_game/974.png` and `213.png`, matching the `0.3715–0.7070`
+v2-donor cosines across all 8 scored captures (`references_rewritten: 0` leaves `.Object.Mesh` on the donor mesh).

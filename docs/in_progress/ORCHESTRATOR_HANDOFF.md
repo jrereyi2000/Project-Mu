@@ -40,7 +40,7 @@ The box is deliberately free for other work; do not resume a league run opportun
 | Legacy FTC | 4 | 4 | 5,533,398 | 4,582,336 | **no** — `franchise`/`tuning`/`expression`/`league`-binary.ftc |
 | Legacy Lua (AI) | 7 | 7 | 280,574 | 32,488 | **no** |
 | Collectors | 3 | 3 | 14,664 | 14,856 | not copied by design (build-generated) |
-| Embedded | 5 | 5 | 2,073 | 2,136 | 1 `Icon` + 4 empty `Screenshot0..3` |
+| Embedded | 5 | 1 | 2,073 | 2,136 | 1 `Icon` + 4 empty `Screenshot0..3` |
 
 **The blocker is plaintext first, and the writer is a mechanism, not yet a proof.** `import-legacy` +
 `export-mod --legacy` exists and is byte-opaque, and it generates 3487916 collectors — but **the only legacy replace
@@ -49,7 +49,7 @@ file, no `Gamemode_Common`/`Gameplay_Common` collector, and nothing near 145 MB 
 (`audit-c1` M-2729 MED / M-2740). So even with plaintext, the port's first gate is **a one-file probe per kind** — one
 XML, one FTC, one Lua, applied and read back — before any bulk port is planned.
 
-The plaintext gate remains: **438 records (399 distinct non-empty payloads) are `FMENC001`-encrypted**, so there is
+The plaintext gate remains: **438 records (403 distinct non-empty payloads) are `FMENC001`-encrypted**, so there is
 **no plaintext on disk** to copy the values from: `data/p4/read22/` holds only the 190 `supersim*` EBX, no 3487906
 `ModData` survives, 2.2 is refused on 3487916, `MMCEditor.exe` has no `.fbmod` reader UI (its bundled `FrostyCore.dll`
 does expose `FrostyModReader`/`FrostyModCryptor`/`LoadMod`, ruled out by the no-third-party-decryption boundary, not

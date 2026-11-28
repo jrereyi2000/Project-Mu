@@ -17,7 +17,7 @@ uninventoried-scope gap noted in `M-2663` (F1) and `M-2715`.
 | Title / Author / Version | `Franchise Mod` / `MMC SABOS` / `2.2` (`Franchise`) |
 | Target game build | `3487906` (`header_hash`: `ea4ac90ba4ada460f8e9837e0b5d757a39e359a6`) — **refused on build `3487916`** (`docs/MOD_INSTALL.md` §4) |
 | Resource records / Data entries | `442` records, `403` distinct payloads over `403` data-table entries (the 264 playbook XML records share 229 distinct payloads) |
-| Encryption | **`438` records (`399` distinct non-empty payloads) start with `FMENC001`** (`4` empty `Screenshot0..3` slots, `0` unencrypted) |
+| Encryption | **`438` records (`403` distinct non-empty payloads) start with `FMENC001`** (`4` empty `Screenshot0..3` slots have `index = -1`, `0` unencrypted) |
 
 ## 2. Summary by payload kind — bytes and how much the write path is proven
 
