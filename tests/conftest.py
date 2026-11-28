@@ -39,22 +39,40 @@ LIVE_COORD_DB_MODULES = ("test_mu_coord_", "test_agent_board_post")
 
 @pytest.fixture(autouse=True)
 def live_coord_db_firewall(request):
-    """Fail (and remove) any test in the coord/board-post modules that creates the live `data/coord/mu_coord.db`."""
+    """Fail (and remove) any test in the coord/board-post modules that creates live `data/coord/` artifacts."""
     if not Path(str(request.node.fspath)).name.startswith(LIVE_COORD_DB_MODULES):
         yield
         return
     from tools.mu_coord.schema import default_db_path
 
-    live = default_db_path()
-    existed = live.exists()
+    live = default_db_path(env={})
+    coord_dir = live.parent
+    dir_existed = coord_dir.exists()
+    existing = set(coord_dir.iterdir()) if dir_existed else set()
     yield
-    if not existed and live.exists():
-        try:
-            live.unlink()
-        except OSError:
-            pass
-        pytest.fail(f"{request.node.nodeid} created the live coordination database {live}; a test must pin "
-                    f"MU_COORD_DB (or a db path) to a tmp path, never the main checkout's")
+    if not coord_dir.exists():
+        return
+    created = [
+        path for path in coord_dir.iterdir()
+        if path not in existing and (path == live or path.name.endswith((".db", ".db-wal", ".db-shm")))
+    ]
+    dir_created = not dir_existed and coord_dir.exists()
+    if created or dir_created:
+        for path in created:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        if dir_created:
+            try:
+                coord_dir.rmdir()
+            except OSError:
+                pass
+        pytest.fail(
+            f"{request.node.nodeid} created live coordination artifacts in {coord_dir} "
+            f"({[p.name for p in created] or ['directory']}); a test must pin MU_COORD_DB "
+            f"(or MU_COORD_DEFAULT_ROOT) to a tmp path, never the main checkout's"
+        )
 
 
 TEST_DB_NAME = os.environ.get("MADDEN_TEST_DB_NAME", "madden_test")

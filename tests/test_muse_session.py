@@ -33,6 +33,7 @@ printf 'MU_AGENT_MODEL=%s\\n' "${MU_AGENT_MODEL:-}"
 printf 'MU_MUSE_MODEL=%s\\n' "${MU_MUSE_MODEL:-}"
 printf 'MU_OPENCODE_MODEL=%s\\n' "${MU_OPENCODE_MODEL:-}"
 printf 'MU_OPENCODE_SESSION=%s\\n' "${MU_OPENCODE_SESSION:-}"
+printf 'MU_COORD_JR_TOKEN=%s\\n' "${MU_COORD_JR_TOKEN:-}"
 """
 
 DEFAULT_MODEL = "opencode-go/muse-spark-1.3-contributor"
@@ -281,3 +282,12 @@ def test_prints_no_secret(checkout: Path, bin_dir: Path, tmp_path: Path) -> None
     assert not re.search(r"sk-[A-Za-z0-9]", combined)
     assert "AUTH_TOKEN" not in combined
     assert "API_KEY" not in combined
+
+
+def test_scrubs_mu_coord_jr_token(checkout: Path, bin_dir: Path, tmp_path: Path) -> None:
+    """Audit-c1 N2: JR's token must never survive into a spawned Muse session."""
+    result = _run(checkout, _env(bin_dir, tmp_path, MU_COORD_JR_TOKEN="jr-secret-XYZ"))
+
+    assert result.returncode == 0, result.stderr
+    values, _ = _parse(result.stdout)
+    assert values["MU_COORD_JR_TOKEN"] == ""

@@ -418,18 +418,19 @@ def test_a_read_subcommand_never_creates_the_database(tmp_path):
 
 
 def test_a_cli_write_without_a_db_target_creates_nothing(tmp_path):
-    """Audit-c1 INFO: a pre-cutover CLI write used to create the live database as a side effect."""
+    """Audit-c1 INFO / N3: a pre-cutover CLI write without a DB target must create nothing."""
     from tools.mu_coord.schema import default_db_path
 
-    live = default_db_path()
-    existed = live.exists()
-    env = cli_env(MU_BOX="pc1")
+    real_live = default_db_path()
+    existed = real_live.exists()
+    env = cli_env(MU_BOX="pc1", MU_COORD_DEFAULT_ROOT=str(tmp_path))
     env["HOME"] = str(tmp_path)
     result = run_cli("register", "--label", "alpha", "--model", MODEL, "--agent-class", "deepseek",
                      "--role", "builder", "--box", "pc1", env=env)
     assert result.returncode != 0, result.stdout
     assert "no coordination database" in result.stderr, result.stderr
-    assert live.exists() == existed, "a CLI write created the live coordination database"
+    assert not (tmp_path / "data").exists(), "a CLI write created the default coordination database"
+    assert real_live.exists() == existed, "a CLI write created the live coordination database"
     # Naming one explicitly still works, and creates only that file.
     explicit = tmp_path / "scratch" / "coord.db"
     allowed = cli_env(MU_COORD_DB=explicit, MU_BOX="pc1")

@@ -479,7 +479,8 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
     if store is None:
         store = CoordStore(resolve_db_path(db_path))
     guard = StoreGuard(store)
-    mcp_server = McpServer(CoordClient(store=store, lock=guard.lock))
+    # `/mcp` is strictly for agents: never inherit the daemon's `os.environ` or `MU_COORD_JR_TOKEN` (audit-c1 N1).
+    mcp_server = McpServer(CoordClient(store=store, lock=guard.lock, env={}, jr_token=""))
     started = time.time() if started_at is None else float(started_at)
     auth_token = (token if token is not None else os.environ.get(TOKEN_ENV, "")).strip()
     jr_secret = (jr_token if jr_token is not None else os.environ.get(JR_TOKEN_ENV, "")).strip()
@@ -532,26 +533,27 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
                          allow_reopen=body.allow_reopen, jr=jr_ok(request))
 
     @app.post("/sessions/{label}/heartbeat")
-    def heartbeat(label: str, body: HeartbeatBody | None = None):
-        return guard.run(store.heartbeat, label, status=(body.status if body else None))
+    def heartbeat(label: str, request: Request, body: HeartbeatBody | None = None):
+        return guard.run(store.heartbeat, label, status=(body.status if body else None), jr=jr_ok(request))
 
     @app.post("/sessions/{label}/signoff")
-    def sign_off(label: str, body: SignoffBody | None = None):
+    def sign_off(label: str, request: Request, body: SignoffBody | None = None):
         body = body or SignoffBody()
         return guard.run(store.sign_off, label, landed=body.landed, open_items=body.open_items,
-                         summary=body.summary, post_message=body.record_message)
+                         summary=body.summary, post_message=body.record_message, jr=jr_ok(request))
 
     # -- leases ---------------------------------------------------------------------------------------------
 
     @app.post("/leases/claim")
-    def claim_lease(body: ClaimLeaseBody):
+    def claim_lease(body: ClaimLeaseBody, request: Request):
         return guard.run(store.claim_lease, body.resource_key, body.holder_label, body.box, body.purpose,
-                         ttl_seconds=body.ttl_seconds, owner_pid=body.owner_pid, lease_kind=body.lease_kind)
+                         ttl_seconds=body.ttl_seconds, owner_pid=body.owner_pid, lease_kind=body.lease_kind,
+                         jr=jr_ok(request))
 
     @app.post("/leases/renew")
-    def renew_lease(body: RenewLeaseBody):
+    def renew_lease(body: RenewLeaseBody, request: Request):
         return guard.run(store.renew_lease, body.resource_key, body.holder_label, body.fencing_token,
-                         ttl_seconds=body.ttl_seconds)
+                         ttl_seconds=body.ttl_seconds, jr=jr_ok(request))
 
     @app.post("/leases/release")
     def release_lease(body: ReleaseLeaseBody, request: Request):
@@ -574,15 +576,15 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
                          kind=kind, trace_id=trace_id, limit=limit)
 
     @app.post("/tasks")
-    def create_task(body: CreateTaskBody):
+    def create_task(body: CreateTaskBody, request: Request):
         return guard.run(store.create_task, body.kind, body.title, body.assigned_role, body.created_by,
                          trace_id=body.trace_id, files=body.files, branch_name=body.branch_name,
                          report_path=body.report_path, blocked_by=body.blocked_by, summary=body.summary,
-                         state=body.state)
+                         state=body.state, jr=jr_ok(request))
 
     @app.post("/tasks/{task_id}/claim")
-    def claim_task(task_id: str, body: ClaimTaskBody):
-        return guard.run(store.claim_task, task_id, body.owner_label)
+    def claim_task(task_id: str, body: ClaimTaskBody, request: Request):
+        return guard.run(store.claim_task, task_id, body.owner_label, jr=jr_ok(request))
 
     @app.post("/tasks/{task_id}/transition")
     def transition_task(task_id: str, body: TransitionTaskBody, request: Request):
@@ -611,9 +613,9 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
     # -- artifacts ------------------------------------------------------------------------------------------
 
     @app.post("/artifacts")
-    def put_artifact(body: PutArtifactBody):
+    def put_artifact(body: PutArtifactBody, request: Request):
         return guard.run(store.put_artifact, body.box, body.content_text, body.created_by,
-                         rel_path=body.rel_path, content_type=body.content_type)
+                         rel_path=body.rel_path, content_type=body.content_type, jr=jr_ok(request))
 
     @app.get("/artifacts/{artifact_id}")
     def get_artifact(artifact_id: str):
@@ -626,9 +628,9 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
         return guard.run(store.list_decisions, status=status, limit=limit)
 
     @app.post("/decisions/propose")
-    def propose_decision(body: ProposeDecisionBody):
+    def propose_decision(body: ProposeDecisionBody, request: Request):
         return guard.run(store.propose_decision, body.title, body.body, body.proposed_by,
-                         evidence=body.evidence, decision_id=body.decision_id)
+                         evidence=body.evidence, decision_id=body.decision_id, jr=jr_ok(request))
 
     @app.post("/decisions/decide")
     def decide_decision(body: DecideDecisionBody, request: Request):

@@ -396,6 +396,7 @@ def _bare_stdio(tmp_path, extra_env=None, cwd=None):
     env = {key: value for key, value in os.environ.items() if key not in SCRUBBED_ENV}
     env["PYTHONPATH"] = str(REPO_ROOT)
     env.pop("MU_COORD_DB", None)
+    env["MU_COORD_DEFAULT_ROOT"] = str(tmp_path)
     env.update(extra_env or {})
     return subprocess.run([sys.executable, "-m", "tools.mu_coord", "mcp-stdio"],
                           cwd=str(cwd or tmp_path), env=env, stdin=subprocess.DEVNULL,
@@ -405,22 +406,88 @@ def _bare_stdio(tmp_path, extra_env=None, cwd=None):
 def test_bare_mcp_stdio_refuses_and_creates_nothing(tmp_path):
     from tools.mu_coord.schema import default_db_path
 
-    live = default_db_path()
-    existed = live.exists()
+    real_live = default_db_path(env={})
+    existed = real_live.exists()
     result = _bare_stdio(tmp_path)
     assert result.returncode != 0
     assert "no coordination database" in result.stderr
-    assert live.exists() == existed, "bare mcp-stdio created the live coordination database"
+    assert not (tmp_path / "data").exists(), "bare mcp-stdio created the default coordination database"
+    assert real_live.exists() == existed, "bare mcp-stdio created the live coordination database"
 
 
 def test_an_unreachable_mu_coord_url_does_not_create_the_live_database(tmp_path):
     """Audit-h W3-M1: `MU_COORD_URL` names a daemon, never a local database to create."""
     from tools.mu_coord.schema import default_db_path
 
-    live = default_db_path()
-    existed = live.exists()
+    real_live = default_db_path(env={})
+    existed = real_live.exists()
     result = _bare_stdio(tmp_path, {"MU_COORD_URL": "http://127.0.0.1:9"})
     assert result.returncode != 0, result.stderr
     assert "no coordination database" in result.stderr, result.stderr
-    assert live.exists() == existed, "an unreachable MU_COORD_URL created the live coordination database"
+    assert real_live.exists() == existed, "an unreachable MU_COORD_URL created the live coordination database"
     assert not (tmp_path / "data").exists()
+
+
+# ---------------------------------------------- N1 / N2: MCP never inherits MU_COORD_JR_TOKEN ---
+
+def test_http_mcp_never_inherits_servers_jr_token(tmp_path, monkeypatch):
+    """Audit-c1 N1: the daemon holds MU_COORD_JR_TOKEN in os.environ, and /mcp must never inherit it."""
+    monkeypatch.setenv("MU_COORD_JR_TOKEN", "jr-secret-XYZ")
+    store = CoordStore(tmp_path / "coord.db")
+    try:
+        store.register_session("pc2-builder", "deepseek-v4.1-flash", "deepseek", "builder", "pc2")
+        store.register_session("aud", "claude-opus-5-5", "opus", "auditor", "pc1")
+        task = store.create_task("audit", "audit X", "auditor", "pc2-builder")
+        store.claim_task(task["task_id"], "aud")
+        store.transition_task(task["task_id"], "aud", "in_review")
+        store.claim_lease("madden-pc", "aud", "pc1", "pilot run", ttl_seconds=600)
+        with store._write() as cur:
+            cur.execute("UPDATE leases SET expires_at = '2000-01-01T00:00:00Z' WHERE resource_key = 'madden-pc'")
+
+        app = create_app(store=store, token="")
+        with TestClient(app, client=("127.0.0.1", 51200), base_url="http://127.0.0.1:51200",
+                        headers={"X-Mu-Coord-Client": "mu_coord-tests"}) as client:
+            verdict = rpc(client, "tools/call", {"name": "coord_task_update", "arguments": {
+                "task_id": task["task_id"], "actor_label": "jr", "state": "closed"}})["result"]
+            assert verdict["isError"] is True, verdict
+            assert "MU_COORD_JR_TOKEN" in verdict["content"][0]["text"]
+            assert store.get_task(task["task_id"])["state"] == "in_review"
+
+            released = rpc(client, "tools/call", {"name": "coord_release_lease", "arguments": {
+                "resource_key": "madden-pc", "actor_label": "jr", "reason": "x"}})["result"]
+            assert released["isError"] is True, released
+            assert "MU_COORD_JR_TOKEN" in released["content"][0]["text"]
+            assert store.get_lease("madden-pc") is not None
+    finally:
+        store.close()
+
+
+def test_mcp_stdio_suppresses_inherited_jr_token(tmp_path, monkeypatch):
+    """Audit-c1 N2: mcp-stdio must pass jr_token='' so an inherited MU_COORD_JR_TOKEN grants no JR power."""
+    db_path = tmp_path / "coord.db"
+    store = CoordStore(db_path)
+    try:
+        store.register_session("pc2-builder", "deepseek-v4.1-flash", "deepseek", "builder", "pc2")
+        store.register_session("aud", "claude-opus-5-5", "opus", "auditor", "pc1")
+        task = store.create_task("audit", "audit X", "auditor", "pc2-builder")
+        store.claim_task(task["task_id"], "aud")
+        store.transition_task(task["task_id"], "aud", "in_review")
+        store.claim_lease("madden-pc", "aud", "pc1", "pilot run", ttl_seconds=600)
+        with store._write() as cur:
+            cur.execute("UPDATE leases SET expires_at = '2000-01-01T00:00:00Z' WHERE resource_key = 'madden-pc'")
+    finally:
+        store.close()
+
+    monkeypatch.setenv("MU_COORD_JR_TOKEN", "jr-secret-XYZ")
+    with StdioSession(db_path) as session:
+        verdict = session.call("coord_task_update", task_id=task["task_id"], actor_label="jr", state="closed")
+        assert "MU_COORD_JR_TOKEN" in error_text(verdict)
+        released = session.call("coord_release_lease", resource_key="madden-pc", actor_label="jr", reason="x")
+        assert "MU_COORD_JR_TOKEN" in error_text(released)
+
+    check = CoordStore(db_path)
+    try:
+        assert check.get_task(task["task_id"])["state"] == "in_review"
+        assert check.get_lease("madden-pc") is not None
+    finally:
+        check.close()

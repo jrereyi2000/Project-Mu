@@ -866,3 +866,38 @@ def test_sign_off_can_flip_the_status_without_posting_a_second_message(tmp_path)
         assert kinds == ["NOTICE", "SIGN-OFF"]
     finally:
         store.close()
+
+
+def test_default_db_path_honours_test_root_override(tmp_path, monkeypatch):
+    """Audit-c1 N3: MU_COORD_DEFAULT_ROOT redirects default_db_path/resolve_db_path away from the main checkout."""
+    monkeypatch.delenv(schema.DB_ENV_VAR, raising=False)
+    monkeypatch.setenv("MU_COORD_DEFAULT_ROOT", str(tmp_path))
+    expected = tmp_path / "data" / "coord" / "mu_coord.db"
+    assert schema.default_db_path() == expected
+    assert schema.resolve_db_path() == expected
+    assert not expected.exists()
+
+
+def test_human_labels_are_reserved_and_cannot_be_registered_or_used_without_token(tmp_path):
+    """Audit-c1 N4: `jr`/`human` cannot be registered or acted under without `jr=True`."""
+    store = make_store(tmp_path)
+    try:
+        for label in ("jr", "JR", "human", "Human"):
+            with pytest.raises(NotPermittedError):
+                store.register_session(label, "deepseek-v4.1-flash", "deepseek", "builder", "pc1")
+        # Even after JR legitimately registers `jr`, an unauthenticated agent cannot act or post as `jr`.
+        store.register_session("jr", "human", "unknown", "human", "pc1", jr=True)
+        register(store, "builder-1")
+        fix = store.create_task("fix", "Fix N4", "builder", "builder-1")
+        with pytest.raises(NotPermittedError):
+            store.post_message("jr", "deepseek-v4.1-flash", "NOTICE", "JR approves", principal="agent")
+        with pytest.raises(NotPermittedError):
+            store.transition_task(fix["task_id"], "jr", "in_review")
+        with pytest.raises(NotPermittedError):
+            store.heartbeat("jr")
+        with pytest.raises(NotPermittedError):
+            store.sign_off("jr")
+        with pytest.raises(NotPermittedError):
+            store.claim_lease("file:x.py", "jr", "pc1", "hijack")
+    finally:
+        store.close()

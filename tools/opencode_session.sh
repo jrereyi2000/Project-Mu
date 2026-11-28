@@ -22,6 +22,8 @@
 # MU_OPENCODE_MODEL overrides the pinned model and MU_OPENCODE_SESSION reuses an existing session (a
 # resume); both are exported so a session can be continued. MU_OPENCODE_BIN exists for the tests.
 set -euo pipefail
+# JR's authority token must never leak into a spawned or directly-launched OpenCode session (audit-c1 N2).
+unset MU_COORD_JR_TOKEN
 
 session_only=0
 run_prompt=''

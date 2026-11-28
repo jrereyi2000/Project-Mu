@@ -164,6 +164,14 @@ def _choice(value, choices, what):
     return text
 
 
+def _reject_reserved_human_label(label, *, jr, what="session label"):
+    """Refuse `jr`/`human` (any case) unless `jr=True`, so agents cannot claim or act under JR's label (N4)."""
+    if str(label or "").strip().casefold() in HUMAN_TOKENS and not jr:
+        raise NotPermittedError(
+            f"{what} {label!r} is reserved for JR and cannot be self-asserted; a request needs "
+            f"{JR_TOKEN_ENV} (X-Mu-JR-Token)")
+
+
 def _json_list(values, what):
     """A JSON array for a `*_json` column; a string is one item rather than a list of characters."""
     if values is None:
@@ -354,6 +362,7 @@ class CoordStore:
         passes `jr=True`.
         """
         label = _required(label, "session label")
+        _reject_reserved_human_label(label, jr=jr, what="session label")
         model = _required(model, "model id")
         agent_class = _choice(agent_class, AGENT_CLASSES, "agent_class")
         role = _choice(role, SESSION_ROLES, "role")
@@ -392,7 +401,7 @@ class CoordStore:
             row = self._session(cur, label)
             return dict(row)
 
-    def heartbeat(self, label, *, status=None):
+    def heartbeat(self, label, *, status=None, jr=False):
         """Refresh a session's heartbeat, optionally switching `active` ↔ `paused`, and keep its leases alive.
 
         Q1's rule is that a normal lease is auto-renewed on heartbeat: the session is demonstrably alive, so the thing
@@ -401,6 +410,7 @@ class CoordStore:
         file claim's 30 stay 30. An already-expired lease is not resurrected — that is a new claim with a new token.
         """
         label = _required(label, "session label")
+        _reject_reserved_human_label(label, jr=jr, what="session label")
         if status is not None:
             status = _choice(status, ("active", "paused"), "status")
         now = utc_now()
@@ -426,7 +436,7 @@ class CoordStore:
                             (now_iso, to_iso(now + timedelta(seconds=ttl)), lease["resource_key"]))
             return dict(self._session(cur, label))
 
-    def sign_off(self, label, *, landed=None, open_items=None, summary="", post_message=True):
+    def sign_off(self, label, *, landed=None, open_items=None, summary="", post_message=True, jr=False):
         """Sign a session off atomically: status, released leases, closed QUESTIONS, one SIGN-OFF message, events.
 
         Everything lands in one transaction, so no observer sees a session that has signed off while still holding a
@@ -446,6 +456,7 @@ class CoordStore:
         Signing off twice is a no-op: the second call returns the already-signed-off session and posts nothing.
         """
         label = _required(label, "session label")
+        _reject_reserved_human_label(label, jr=jr, what="session label")
         with self._write() as cur:
             session = self._session(cur, label)
             if session["status"] == "signed_off":
@@ -502,7 +513,7 @@ class CoordStore:
     # ============================================================================================== leases ===
 
     def claim_lease(self, resource_key, holder_label, box, purpose, *, ttl_seconds=1800, owner_pid=None,
-                    lease_kind="general"):
+                    lease_kind="general", jr=False):
         """Claim `resource_key` for `holder_label`, or renew it if this holder already has it.
 
         The order is what makes a TTL safe: any expired lease on the key is purged first (with a `lease.expire` event),
@@ -517,6 +528,7 @@ class CoordStore:
         """
         resource_key = _required(resource_key, "resource_key")
         holder_label = _required(holder_label, "holder_label")
+        _reject_reserved_human_label(holder_label, jr=jr, what="holder_label")
         box = _choice(box, BOXES, "box")
         purpose = _required(purpose, "purpose")
         lease_kind = _required(lease_kind, "lease_kind")
@@ -603,7 +615,7 @@ class CoordStore:
         result["seconds_remaining"] = _seconds_remaining(result["expires_at"])
         return result
 
-    def renew_lease(self, resource_key, holder_label, fencing_token, *, ttl_seconds=1800):
+    def renew_lease(self, resource_key, holder_label, fencing_token, *, ttl_seconds=1800, jr=False):
         """Extend a lease this holder still holds and whose fencing token is current.
 
         A renew with the wrong holder is a conflict; a renew with an old token is a `FencingTokenError`; a renew after
@@ -612,6 +624,7 @@ class CoordStore:
         """
         resource_key = _required(resource_key, "resource_key")
         holder_label = _required(holder_label, "holder_label")
+        _reject_reserved_human_label(holder_label, jr=jr, what="holder_label")
         ttl_seconds = int(ttl_seconds)
         if ttl_seconds <= 0:
             raise ValidationError(f"ttl_seconds must be positive, not {ttl_seconds}")
@@ -652,6 +665,7 @@ class CoordStore:
         """
         resource_key = _required(resource_key, "resource_key")
         actor_label = _required(actor_label, "actor label")
+        _reject_reserved_human_label(actor_label, jr=jr, what="actor_label")
         if caller_box is not None:
             caller_box = _choice(caller_box, BOXES, "caller_box")
         now_iso = to_iso()
@@ -718,12 +732,13 @@ class CoordStore:
     # =============================================================================================== tasks ===
 
     def create_task(self, kind, title, assigned_role, created_by, *, trace_id=None, files=None, branch_name=None,
-                    report_path=None, blocked_by=None, summary="", state="open"):
+                    report_path=None, blocked_by=None, summary="", state="open", jr=False):
         """Create an `open` task with a monotonic `T-NNNN` id; `files`/`blocked_by` are JSON arrays."""
         kind = _required(kind, "task kind")
         title = _required(title, "task title")
         assigned_role = _required(assigned_role, "assigned_role")
         created_by = _required(created_by, "created_by")
+        _reject_reserved_human_label(created_by, jr=jr, what="created_by")
         state = _choice(state, TASK_STATES, "state")
         if state not in ("open", "blocked_jr"):
             raise ValidationError(f"a new task starts open or blocked_jr, not {state!r}")
@@ -769,7 +784,7 @@ class CoordStore:
         rows = self.conn.execute(f"SELECT * FROM tasks{where} ORDER BY task_id DESC LIMIT ?", params).fetchall()
         return [_task_row(row) for row in rows]
 
-    def claim_task(self, task_id, owner_label):
+    def claim_task(self, task_id, owner_label, *, jr=False):
         """Claim a task for `owner_label` with a compare-and-set; exactly one competing consumer can win.
 
         The gate is §2.3's: the task must be `open` or `partial` **and** every task in `blocked_by` must be `closed`.
@@ -779,6 +794,7 @@ class CoordStore:
         """
         task_id = _required(task_id, "task_id")
         owner_label = _required(owner_label, "owner_label")
+        _reject_reserved_human_label(owner_label, jr=jr, what="owner_label")
         now = to_iso()
         with self._write() as cur:
             task = cur.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
@@ -830,6 +846,7 @@ class CoordStore:
         """
         task_id = _required(task_id, "task_id")
         actor_label = _required(actor_label, "actor label")
+        _reject_reserved_human_label(actor_label, jr=jr, what="actor_label")
         new_state = _choice(new_state, TASK_STATES, "new_state")
         reference = validate_reference(report_path, "report_path")
         now = to_iso()
@@ -901,6 +918,7 @@ class CoordStore:
             raise NotPermittedError(
                 f"principal='human' is JR's and cannot be self-asserted; the request needs {JR_TOKEN_ENV} "
                 f"(X-Mu-JR-Token)")
+        _reject_reserved_human_label(sender_label, jr=jr, what="sender_label")
         with self._write() as cur:
             return self._post_message(cur, sender_label, sender_model, kind, summary, topic=topic,
                                       to_labels=to_labels, to_roles=to_roles, reply_to=reply_to,
@@ -1129,7 +1147,7 @@ class CoordStore:
 
     # =========================================================================================== artifacts ===
 
-    def put_artifact(self, box, content_text, created_by, *, rel_path=None, content_type="text/markdown"):
+    def put_artifact(self, box, content_text, created_by, *, rel_path=None, content_type="text/markdown", jr=False):
         """Store a ≤128 KiB UTF-8 text brief/receipt; returns its `art:ART-NNNN` ref and sha256.
 
         Absolute paths and `..` are refused (the same portability rule as the message artifact path), and the byte cap
@@ -1137,6 +1155,7 @@ class CoordStore:
         """
         box = _choice(box, BOXES, "box")
         created_by = _required(created_by, "created_by")
+        _reject_reserved_human_label(created_by, jr=jr, what="created_by")
         if not isinstance(content_text, str):
             raise ValidationError("content_text must be a string; artifacts store UTF-8 text")
         rel_path = _validate_rel_path(rel_path)
@@ -1206,11 +1225,12 @@ class CoordStore:
             cur.execute("UPDATE counters SET value = ? WHERE name = 'next_decision_id'", (candidate + 1,))
         return candidate
 
-    def propose_decision(self, title, body, proposed_by, *, evidence=None, decision_id=None):
+    def propose_decision(self, title, body, proposed_by, *, evidence=None, decision_id=None, jr=False):
         """Record an agent's proposal: `status='open'`, `principal='agent_proposal'`. Nothing here decides anything."""
         title = _required(title, "decision title")
         body = _required(body, "decision body")
         proposed_by = _required(proposed_by, "proposed_by")
+        _reject_reserved_human_label(proposed_by, jr=jr, what="proposed_by")
         now = to_iso()
         with self._write() as cur:
             wanted = int(decision_id) if decision_id is not None else self._next_decision_id(cur)

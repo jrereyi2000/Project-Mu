@@ -31,6 +31,8 @@
 # continued. MU_OPENCODE_BIN exists for the tests. No key lives here or in the repo — OpenCode
 # uses its own stored Console credential.
 set -euo pipefail
+# JR's authority token must never leak into a spawned or directly-launched Muse session (audit-c1 N2).
+unset MU_COORD_JR_TOKEN
 
 session_only=0
 run_prompt=''

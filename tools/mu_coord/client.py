@@ -52,8 +52,10 @@ from tools.mu_coord.store import (
 # only, so a stopped daemon is an error rather than a second coordinator).
 URL_ENV = "MU_COORD_URL"
 TOKEN_ENV = "MU_COORD_TOKEN"
-# JR's own secret, read from this machine's environment only: a request carrying it may act as the human (a decision, a
-# `principal='human'` message, the human role). It is never stored in `.env` and never printed (audit-c1 M1).
+# JR's own secret, read from JR's environment only (never stored in `.env` and never printed; audit-c1 M1/N2):
+# over HTTP it is sent as `X-Mu-JR-Token` and verified with `compare_digest` against the daemon's secret. Local
+# SQLite mode is unauthenticated (no server secret to compare against), so any non-empty token sets `jr=True` unless
+# the caller suppresses it with `jr_token=""` (which `/mcp` and `mcp-stdio` always do).
 JR_TOKEN_ENV = "MU_COORD_JR_TOKEN"
 JR_TOKEN_HEADER = "X-Mu-JR-Token"
 # The custom header an HTTP `/mcp` caller sends; the server refuses a request without it (audit-c1 H1).
@@ -154,8 +156,8 @@ class CoordClient:
         self.mode = "local"
         self.base_url = ""
         self.token = _token_from(self.env, token)
-        # JR's authority, if this process holds it: it turns a local call into an authorised one and is sent over HTTP
-        # as `X-Mu-JR-Token`, which only the server's own `MU_COORD_JR_TOKEN` matches (audit-c1 M1).
+        # JR's authority when this process holds it: sent over HTTP as `X-Mu-JR-Token` (verified by the daemon), or
+        # `jr=bool(self.jr_token)` in unauthenticated local mode. `/mcp` and `mcp-stdio` pass `jr_token=""`.
         self.jr_token = _jr_token_from(self.env, jr_token)
         self._lock = lock if lock is not None else threading.RLock()
         self._store = None
@@ -309,7 +311,7 @@ class CoordClient:
     def heartbeat(self, label, *, status=None):
         """Refresh a heartbeat (and its leases); `status` switches active ↔ paused."""
         if self.mode == "local":
-            return self._local("heartbeat", label, status=status)
+            return self._local("heartbeat", label, status=status, jr=bool(self.jr_token))
         return self._request("POST", f"/sessions/{urllib.parse.quote(label, safe='')}/heartbeat",
                              body={"status": status})
 
@@ -321,7 +323,7 @@ class CoordClient:
         """
         if self.mode == "local":
             return self._local("sign_off", label, landed=landed, open_items=open_items, summary=summary,
-                               post_message=record_message)
+                               post_message=record_message, jr=bool(self.jr_token))
         return self._request("POST", f"/sessions/{urllib.parse.quote(label, safe='')}/signoff",
                              body={"landed": landed, "open_items": open_items, "summary": summary,
                                    "record_message": record_message})
@@ -333,7 +335,7 @@ class CoordClient:
         """Claim a resource, or renew it when the same holder already has it; a live other holder is a conflict."""
         if self.mode == "local":
             return self._local("claim_lease", resource_key, holder_label, box, purpose, ttl_seconds=ttl_seconds,
-                               owner_pid=owner_pid, lease_kind=lease_kind)
+                               owner_pid=owner_pid, lease_kind=lease_kind, jr=bool(self.jr_token))
         return self._request("POST", "/leases/claim", body={
             "resource_key": resource_key, "holder_label": holder_label, "box": box, "purpose": purpose,
             "ttl_seconds": ttl_seconds, "owner_pid": owner_pid, "lease_kind": lease_kind,
@@ -342,7 +344,8 @@ class CoordClient:
     def renew_lease(self, resource_key, holder_label, fencing_token, *, ttl_seconds=1800):
         """Extend a lease whose fencing token is still current; a stale token is refused."""
         if self.mode == "local":
-            return self._local("renew_lease", resource_key, holder_label, fencing_token, ttl_seconds=ttl_seconds)
+            return self._local("renew_lease", resource_key, holder_label, fencing_token, ttl_seconds=ttl_seconds,
+                               jr=bool(self.jr_token))
         return self._request("POST", "/leases/renew", body={
             "resource_key": resource_key, "holder_label": holder_label, "fencing_token": fencing_token,
             "ttl_seconds": ttl_seconds,
@@ -388,7 +391,7 @@ class CoordClient:
         if self.mode == "local":
             return self._local("create_task", kind, title, assigned_role, created_by, trace_id=trace_id, files=files,
                                branch_name=branch_name, report_path=report_path, blocked_by=blocked_by,
-                               summary=summary, state=state)
+                               summary=summary, state=state, jr=bool(self.jr_token))
         return self._request("POST", "/tasks", body={
             "kind": kind, "title": title, "assigned_role": assigned_role, "created_by": created_by,
             "trace_id": trace_id, "files": files, "branch_name": branch_name, "report_path": report_path,
@@ -398,7 +401,7 @@ class CoordClient:
     def claim_task(self, task_id, owner_label):
         """Claim a task atomically (open|partial, blockers closed); one of N competing callers wins."""
         if self.mode == "local":
-            return self._local("claim_task", task_id, owner_label)
+            return self._local("claim_task", task_id, owner_label, jr=bool(self.jr_token))
         return self._request("POST", f"/tasks/{urllib.parse.quote(task_id, safe='')}/claim",
                              body={"owner_label": owner_label})
 
@@ -459,7 +462,7 @@ class CoordClient:
         """Store a ≤128 KiB UTF-8 text brief/receipt for the other box to read without `scp`."""
         if self.mode == "local":
             return self._local("put_artifact", box, content_text, created_by, rel_path=rel_path,
-                               content_type=content_type)
+                               content_type=content_type, jr=bool(self.jr_token))
         return self._request("POST", "/artifacts", body={
             "box": box, "content_text": content_text, "created_by": created_by, "rel_path": rel_path,
             "content_type": content_type,
@@ -483,7 +486,7 @@ class CoordClient:
         """Record an agent's proposal; only the human can make it a decision."""
         if self.mode == "local":
             return self._local("propose_decision", title, body, proposed_by, evidence=evidence,
-                               decision_id=decision_id)
+                               decision_id=decision_id, jr=bool(self.jr_token))
         return self._request("POST", "/decisions/propose", body={
             "title": title, "body": body, "proposed_by": proposed_by, "evidence": evidence,
             "decision_id": decision_id,

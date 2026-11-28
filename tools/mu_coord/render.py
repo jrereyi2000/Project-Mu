@@ -229,6 +229,8 @@ def _message_block(message):
     kind_line = f"**Kind:** {message.get('kind') or 'NOTICE'}"
     if message.get("reply_to"):
         kind_line += f" · **Re:** M-{int(message['reply_to']):04d}"
+    if message.get("principal") == "human":
+        kind_line += " · **Principal:** human"
     if message.get("trace_id"):
         kind_line += f" · trace: {message['trace_id']}"
     lines.append(kind_line)

@@ -178,11 +178,12 @@ esac
 # CLAUDE_CONFIG_DIR is scrubbed too when it points at the secondary account (M-0823 B-4): a personal
 # caller's `claude`/`opus`/`*-auto` child would otherwise start on the secondary account, and the tmux
 # global environment is cleared of it as well so later windows do not inherit it either.
+# Also scrub MU_COORD_JR_TOKEN (audit-c1 N2): JR's authority secret must never be inherited by any spawned agent.
 scrub=(env -u MU_AGENT_CLASS -u MU_AGENT_HARNESS -u MU_AGENT_MODEL -u MU_OPENCODE_MODEL \
-           -u MU_OPENCODE_SESSION -u MU_ALLOW_DEEPSEEK_SPAWN \
+           -u MU_OPENCODE_SESSION -u MU_ALLOW_DEEPSEEK_SPAWN -u MU_COORD_JR_TOKEN \
            -u OPENCODE -u OPENCODE_SESSION_ID -u OPENCODE_TERMINAL)
 scrub_vars=(MU_AGENT_CLASS MU_AGENT_HARNESS MU_AGENT_MODEL MU_OPENCODE_MODEL MU_OPENCODE_SESSION \
-            MU_ALLOW_DEEPSEEK_SPAWN OPENCODE OPENCODE_SESSION_ID OPENCODE_TERMINAL CLAUDE_CONFIG_DIR)
+            MU_ALLOW_DEEPSEEK_SPAWN MU_COORD_JR_TOKEN OPENCODE OPENCODE_SESSION_ID OPENCODE_TERMINAL CLAUDE_CONFIG_DIR)
 same_dir() { [ -n "$1" ] && [ -n "$2" ] && [ "$(readlink -f -- "$1" 2>/dev/null)" = "$(readlink -f -- "$2" 2>/dev/null)" ]; }
 if same_dir "${CLAUDE_CONFIG_DIR:-}" "${MU_CLAUDE_PERSONAL_CONFIG_DIR:-$HOME/.claude-secondary}"; then
   scrub+=(-u CLAUDE_CONFIG_DIR)

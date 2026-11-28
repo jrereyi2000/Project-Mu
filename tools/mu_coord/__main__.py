@@ -19,9 +19,10 @@ wrong. So every operation the MCP tools expose is also a subcommand, plus the re
 The transport is `CoordClient`'s: `MU_COORD_URL` over HTTP when set, else the local database on PC-1. On PC-2 with no
 URL the CLI refuses and creates nothing (the D5 anti-split-brain rule), with one plain line and exit 3.
 
-A decision is the human's: `decide` requires `MU_COORD_JR_TOKEN` (JR's own secret, held in his environment and never in
-`.env`), so an agent cannot record one with a stray command and no flag can self-assert it. `--json` turns every
-command's output into the store's own structure.
+A decision is the human's: over HTTP (`MU_COORD_URL`), `decide` requires `MU_COORD_JR_TOKEN` matching the server's
+own secret (held in JR's environment and never in `.env`), so an agent cannot forge one; local SQLite mode is
+unauthenticated (it checks only that `MU_COORD_JR_TOKEN` is non-empty, and `mcp-stdio` suppresses it with
+`jr_token=""`). `--json` turns every command's output into the store's own structure.
 
 A command that writes may create the database only when it names one with `--db` or `MU_COORD_DB`; with neither, a
 missing database is one plain refusal. That is the pre-cutover guard: the file's existence alone turns the board's
@@ -95,7 +96,8 @@ def _create_allowed(args, env=None):
 def _client(args):
     """The client for this command; its transport is decided here, so a refusal happens before any work."""
     create = _create_allowed(args) and getattr(args, "create", True) is not False
-    client = CoordClient(url=args.url, token=args.token, db_path=args.db, create=create)
+    jr_token = getattr(args, "jr_token", None)
+    client = CoordClient(url=args.url, token=args.token, db_path=args.db, create=create, jr_token=jr_token)
     if client.warning:
         print(f"warning: {client.warning}", file=sys.stderr)
     return client
@@ -313,8 +315,9 @@ def cmd_propose(args):
 
 
 def cmd_decide(args):
-    # JR's own secret, never a flag: `--human` was a self-assertion, so it no longer exists (audit-c1 M1). The token
-    # goes to the daemon as `X-Mu-JR-Token` (or authorises a local call), and only the server's own copy matches it.
+    # JR's own secret, never a flag: `--human` was a self-assertion, so it no longer exists (audit-c1 M1). Over HTTP
+    # the token goes to the daemon as `X-Mu-JR-Token` and is verified against the server's secret; local SQLite mode
+    # is unauthenticated and checks only that the env var is non-empty (audit-c1 N2).
     if not (os.environ.get(JR_TOKEN_ENV) or "").strip():
         print(f"refusing to record a decision: it is JR's act, so set {JR_TOKEN_ENV} to JR's token "
               f"(the server's own, never a flag an agent can type)", file=sys.stderr)
@@ -334,8 +337,10 @@ def cmd_mcp_stdio(args):
     # PC-1. Only an explicit local target — `--db` or `MU_COORD_DB` — may create one. A `--url`/`MU_COORD_URL` names a
     # remote daemon and may not: when it is unreachable, the client's local fallback opens with `create=False` and
     # refuses in one plain line, instead of creating the live database on a box with `MU_COORD_URL` set
-    # (audit-h W3-M1).
+    # (audit-h W3-M1). An MCP stdio server is strictly for agents, so it also suppresses `MU_COORD_JR_TOKEN`
+    # (`jr_token=""`, audit-c1 N2).
     args.create = bool(args.db or (os.environ.get("MU_COORD_DB") or "").strip())
+    args.jr_token = ""
     with _client(args) as client:
         serve_stdio(client)
     return EXIT_OK

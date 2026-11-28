@@ -32,6 +32,8 @@ from pathlib import Path
 
 # The environment variable that overrides the database path (PC-2 in daemon mode, a test that wants a scratch file).
 DB_ENV_VAR = "MU_COORD_DB"
+# Test-only override for `default_db_path` so no-target CLI/MCP tests never resolve to the real checkout (audit-c1 N3).
+DEFAULT_ROOT_ENV_VAR = "MU_COORD_DEFAULT_ROOT"
 # Where the database sits relative to the main checkout; `data/*` is already git-ignored (.gitignore:13).
 DB_RELATIVE_PATH = Path("data") / "coord" / "mu_coord.db"
 # How long SQLite retries a locked write before it reports SQLITE_BUSY. WAL has one writer at a time; the queue is
@@ -111,8 +113,12 @@ def main_checkout(start: Path | str | None = None) -> Path | None:
     return None
 
 
-def default_db_path(start: Path | str | None = None) -> Path:
-    """`<main checkout>/data/coord/mu_coord.db`, created nowhere: resolving a path is not opening it."""
+def default_db_path(start: Path | str | None = None, *, env: dict | None = None) -> Path:
+    """`<main checkout>/data/coord/mu_coord.db` (or `$MU_COORD_DEFAULT_ROOT/data/coord/mu_coord.db` in tests)."""
+    env_map = os.environ if env is None else env
+    override = (env_map.get(DEFAULT_ROOT_ENV_VAR) or "").strip()
+    if override:
+        return Path(override) / DB_RELATIVE_PATH
     root = main_checkout(start) or Path(__file__).resolve().parents[2]
     return root / DB_RELATIVE_PATH
 
@@ -129,7 +135,7 @@ def resolve_db_path(db_path: Path | str | None = None, *, env: dict | None = Non
     stated = (env.get(DB_ENV_VAR) or "").strip()
     if stated:
         return Path(stated)
-    return default_db_path()
+    return default_db_path(env=env)
 
 
 # ------------------------------------------------------------------------------------------- connection ---

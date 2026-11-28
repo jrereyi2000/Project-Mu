@@ -161,3 +161,18 @@ def test_render_decisions_md_separates_decided_from_open(tmp_path):
     assert "**DECIDED" in text and "— jr" in text
     assert "### D1 · An open question" in text
     assert "PROPOSED by `builder-1`" in text and "open, awaiting JR" in text
+
+
+def test_render_board_marks_human_principal_messages(tmp_path):
+    """Audit-c1 N4: a human-principal post renders its principal marker so it stands apart from agent posts."""
+    store = make_store(tmp_path)
+    try:
+        register(store, "builder-1")
+        store.post_message("builder-1", "deepseek-v4.1-flash", "NOTICE", "agent message", to_labels=["all"])
+        store.post_message("jr", "human", "NOTICE", "JR approves plan X", to_labels=["all"],
+                           principal="human", jr=True)
+        text = render_board(store)
+    finally:
+        store.close()
+    assert "**Kind:** NOTICE · **Principal:** human" in text
+    assert text.count("**Principal:** human") == 1

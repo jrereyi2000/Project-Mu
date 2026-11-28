@@ -577,7 +577,7 @@ def test_a_windowed_route_is_an_unknown_caller_to_the_guard(env: dict[str, str])
 
 ROUTE_MARKERS = (
     "MU_AGENT_CLASS", "MU_AGENT_HARNESS", "MU_AGENT_MODEL", "MU_OPENCODE_MODEL",
-    "MU_OPENCODE_SESSION", "MU_ALLOW_DEEPSEEK_SPAWN",
+    "MU_OPENCODE_SESSION", "MU_ALLOW_DEEPSEEK_SPAWN", "MU_COORD_JR_TOKEN",
     "OPENCODE", "OPENCODE_SESSION_ID", "OPENCODE_TERMINAL",
 )
 
@@ -587,7 +587,8 @@ def test_a_windowed_child_command_unsets_the_callers_route_markers(env: dict[str
                 "MU_AGENT_MODEL": "deepseek-v4.1-flash",
                 "MU_OPENCODE_MODEL": "opencode-go/deepseek-v4.1-flash",
                 "MU_OPENCODE_SESSION": "ses_mu_PARENT_99999",
-                "MU_ALLOW_DEEPSEEK_SPAWN": "1", "OPENCODE": "1",
+                "MU_ALLOW_DEEPSEEK_SPAWN": "1", "MU_COORD_JR_TOKEN": "jr-secret",
+                "OPENCODE": "1",
                 "OPENCODE_SESSION_ID": "ses_mu_PARENT_99999"})
 
     result = _run(env, "--dry-run", "child-opus", "opus", "/builder")
@@ -683,7 +684,8 @@ def test_a_spawned_window_does_not_inherit_the_callers_markers(
         "MU_AGENT_MODEL": "deepseek-v4.1-flash",
         "MU_OPENCODE_MODEL": "opencode-go/deepseek-v4.1-flash",
         "MU_OPENCODE_SESSION": "ses_mu_PARENT_99999",
-        "MU_ALLOW_DEEPSEEK_SPAWN": "1", "OPENCODE": "1",
+        "MU_ALLOW_DEEPSEEK_SPAWN": "1", "MU_COORD_JR_TOKEN": "jr-secret",
+        "OPENCODE": "1",
         "OPENCODE_SESSION_ID": "ses_mu_PARENT_99999",
         "CLAUDE_CONFIG_DIR": str(tmp_path / "secondary"),
         "MU_CLAUDE_PERSONAL_CONFIG_DIR": str(tmp_path / "secondary"),

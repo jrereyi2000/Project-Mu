@@ -482,43 +482,62 @@ Shared files (orchestrator only, never owned by a unit): `PROJECT_SPEC.md`, this
 
 ---
 
-## 10. Review status — go-live is BLOCKED (recorded 2026-11-28)
+## 10. Review status — reconciled after `c5dbe24c` & `M-2692` (recorded 2026-11-28)
 
-The code is built and on `main`, but **the coordination plane is not migrated to and must not be deployed**: both auditors returned **FAIL for going live**, and none of the blockers has been fixed. This section is the hand-off to the next session; JR's instruction on 2026-11-28 was to leave the work as it is and record the findings.
+The code is built and on `main`, and **`fix-coord-v2` (`c5dbe24c`, §11) closed almost every Wave 2/3 finding**, but **the coordination plane is not migrated to and must not be deployed** until the remaining recheck blockers close and R1 passes.
 
-**Verdicts:** `audit-c1` M-2650 (wave 2: FAIL for going live) and M-2655 (whole plan: FAIL stands, "the plan shouldn't be in `docs/done` yet"); `audit-h` M-2662 (wave 3 and closing: FAIL for going live / premature `docs/done/` move). Wave 1 and its M-2645 fixes are **CLOSED**; U5b is docs-only and **fine**. Reports: `data/audit_reports/audit-c1/coordv2-w2/report.md`, `data/audit_reports/audit-h/coordv2-w3-4c70f71/report.md`.
+**Initial verdicts (against `4c70f71a`):** `audit-c1` M-2650 (wave 2: FAIL for going live) and M-2655 (whole plan: FAIL stands, "the plan shouldn't be in `docs/done` yet"); `audit-h` M-2662 (wave 3 and closing: FAIL for going live / premature `docs/done/` move). Wave 1 and its M-2645 fixes are **CLOSED**; U5b is docs-only and **fine**. Reports: `data/audit_reports/audit-c1/coordv2-w2/report.md`, `data/audit_reports/audit-h/coordv2-w3-4c70f71/report.md`.
 
-**Open blockers (do these first; each wants a red test at its parent):**
-1. **H1 HIGH** — `tools/mu_coord/server.py:160-161,509-516`: loopback has no Host/Origin check and `/mcp` accepts a `text/plain` body. A web page's simple POST stored `coord_post {sender_label:"jr", principal:"human", …}`, and a rebinding `Host: evil.example` read `/status`. Fix: Host allowlist, refuse any `Origin`, require JSON plus a custom header on `/mcp`.
-2. **M1 MED** — `"human"` is self-asserted. `POST /decisions/decide` with no token recorded `principal: human, decided_by: jr` (`server.py:338-344`, `store.py:284-287,889-894`); `MU_COORD_JR_TOKEN` is only checked for non-emptiness (`__main__.py:293`) and `--human` is a plain flag. Fix: a server-held JR token verified with `compare_digest` on every human action.
-3. **M2 MED** — `tools/agent_board_post.py:578-583`: the remote bridge uses the server's id with no `board_max` floor (a board at M-2650 against a fresh DB printed `M-0002`). Fix: send `board_max` as a server-side floor and refuse a result ≤ max.
-4. **W3-M1 MED** — `tools/mu_coord/__main__.py:312-313`, `client.py:156-171`: with an **unreachable** `MU_COORD_URL`, `mcp-stdio` falls back to `default_db_path()` with `create=True` and creates the live `data/coord/mu_coord.db` (exit 0). `bf934a25` also has no test here. Fix: `create = bool(--db or MU_COORD_DB)` only, plus refusal tests for bare `mcp-stdio` and an unreachable URL.
-5. **W3-M3 MED** — `.opencode/opencode.json` enables `mu-coord` for every OpenCode session and `.mcp.json` offers it to Claude Code, while `mcp.py:87-89,196` exposes `principal="human"` / `role="human"`. Until M1 lands, either disable the entry or remove `human` from every agent-facing enum and make the store refuse it without the server token.
-6. **LOW:** L1 the audit test that left `MU_COORD_DB` unset and recreated the live DB (pin a tmp DB, add an autouse guard; `tests/test_agent_board_post.py:838`); L2 uvicorn `proxy_headers` trusts loopback XFF (`server.py:575,607`) — set it False; L3 `coord_daemon.sh:25-26` reads PORT/HOST before `load_env` and `EnvironmentFile=` loads every secret; `.env` is 0644 and will hold the token; W3-L1 three stale `docs/in_progress/AGENT_COORDINATION_V2_PLAN.md` refs (`PROJECT_SPEC.md:490,699`, `.env.example:44`); W3-L2 `state="claimed"` drops optional MCP args and the `to_roles` doc omits `all`/`pc_driver`/`researcher`.
-7. **Not implemented, but the docs call it the cutover step:** `MU_COORD_PROJECTION_MODE` (0 hits in code), a bridged `SIGN-OFF` that flips `sessions.status` (needs a store method that records a caller-supplied SIGN-OFF), the `CLAUDE.md` §"Talking to other agents" and `OPEN_DECISIONS.md` updates, and untracking `AGENT_CONVERSATION.md`.
+**Recheck of `c5dbe24c` (`audit-c1` M-2692, `data/audit_reports/audit-c1/coordv2-recheck-c5dbe24/report.md`):** **CLOSED:** H1, M2, W3-M1, W3-M2, W3-M3, W3-L1, W3-L2, L2, L3, INFO (295 tests passed; 27/28 new tests red at `3adef299`). **PARTIAL / remaining queue before go-live (fixed in §12 by `fix-coord-n1`):**
+1. **N1 MED (blocks go-live; M1 PARTIAL):** `tools/mu_coord/server.py` built `McpServer(CoordClient(store=store, lock=guard.lock))` from `os.environ`, so `/mcp` inherited `MU_COORD_JR_TOKEN` and ran every MCP call with `jr=True`.
+2. **N2 LOW:** local mode accepts any non-empty `MU_COORD_JR_TOKEN` (`jr=bool(token)`) without comparison, `spawn_agent.sh`/`opencode_session.sh`/`muse_session.sh` did not scrub `MU_COORD_JR_TOKEN`, `cmd_mcp_stdio` did not pass `jr_token=""`, and `client.py`/`__main__.py` docstrings overclaimed local mode.
+3. **N3 LOW (L1 PARTIAL):** `test_mu_coord_mcp.py` and `test_mu_coord_client.py` resolved the real default DB path, `conftest.py`'s firewall missed `-wal`/`-shm`/the `data/coord/` directory, and an empty `data/coord/` directory remained.
+4. **N4 LOW:** `register_session` accepted `jr`/`human` as an agent label, and `render.py` did not mark `principal='human'` posts.
+5. **N5 LOW:** this section (§10) still claimed none of the blockers had been fixed, and the §11 test count needed alignment with the recheck's 28 new tests (27 red at `3adef299`).
 
-**Cutover order once the blockers close:** fix batch with red tests → recheck by `audit-c1` → **R1**: a throwaway listener on PC-1's `100.82.39.8:17430` reached by `curl` from PC-2 (WSL mirrored networking + Windows firewall) → `tools/coord_daemon.sh` on PC-1 + `migrate_board --db` → `MU_COORD_URL`/`MU_COORD_TOKEN` on PC-2 → the dual-write bridge (`auto` turns itself on when the DB exists) → projection mode → the `CLAUDE.md`/`OPEN_DECISIONS.md` updates.
+**Original §10 blocker list (archived for reference; fixed in §11 except M1/L1 parts moved to N1/N3 above):**
+1. **H1 HIGH** (`c5dbe24c` CLOSED) — Host allowlist, reject `Origin`, require JSON + `X-Mu-Coord-Client` on `/mcp`.
+2. **M1 MED** (`c5dbe24c` closed HTTP/store/CLI; **N1** closed `/mcp`) — server-held JR token verified with `compare_digest`.
+3. **M2 MED** (`c5dbe24c` CLOSED) — server-side `board_max` floor inside the message transaction.
+4. **W3-M1 MED** (`c5dbe24c` CLOSED) — `mcp-stdio` sets `create` only from `--db`/`MU_COORD_DB`.
+5. **W3-M3 MED** (`c5dbe24c` CLOSED) — removed `"human"` from MCP tool enums and refused without server token.
+6. **L1–L3, W3-L1–L2** (`c5dbe24c` CLOSED, L1 completed by N3) — `proxy_headers=False`, `coord_daemon.sh` `load_env` order, plan restored to `in_progress/`, `claimed` metadata, `to_roles` docs.
+7. **Cutover wiring** (`c5dbe24c` CLOSED) — `MU_COORD_PROJECTION_MODE`, bridged `SIGN-OFF` status flip, `CLAUDE.md` and `OPEN_DECISIONS.md` updates.
 
-**Also on this plan's own record:** this file was moved to `docs/done/` at `4c70f71a` before those verdicts landed — that move is itself W3-M2, and the plan belongs in `docs/in_progress/` while the fixes are open (it stays here at JR's word on 2026-11-28, with this section as the marker).
+**Cutover order once the blockers close:** fix batch with red tests (`c5dbe24c` + `fix-coord-n1` §12) → recheck by `audit-c1` → **R1**: a throwaway listener on PC-1's `100.82.39.8:17430` reached by `curl` from PC-2 (WSL mirrored networking + Windows firewall) → JR `chmod 600 .env` → `tools/coord_daemon.sh` on PC-1 + `migrate_board --db` → `MU_COORD_URL`/`MU_COORD_TOKEN` on PC-2 → `git rm --cached AGENT_CONVERSATION.md` → dual-write bridge (`auto` turns itself on when the DB exists) → projection mode.
 
-## 11. Fix batch — every §10 blocker, 2026-11-28 (`fix-coord-v2`)
+**Also on this plan's own record:** this file was moved to `docs/done/` at `4c70f71a` before those verdicts landed and was returned to `docs/in_progress/` in `c5dbe24c` (W3-M2).
 
-HANDOFF M-2666 (JR approved 2026-11-28). Each fix has a test that fails on its parent (`3adef299`); the reports it
-closes are `data/audit_reports/audit-c1/coordv2-w2/report.md` (M-2650/M-2655) and
+## 11. Fix batch — §10 blockers, 2026-11-28 (`fix-coord-v2`, `c5dbe24c`)
+
+HANDOFF M-2666 (JR approved 2026-11-28). Closed H1, M2, W3-M1, W3-M2, W3-M3, L2, L3, W3-L1, W3-L2 and INFO (295 tests passed in recheck, 27 of 28 new tests red at `3adef299`; `test_bare_mcp_stdio_refuses_and_creates_nothing` was already green as a regression guard). Reports: `data/audit_reports/audit-c1/coordv2-w2/report.md` (M-2650/M-2655) and
 `data/audit_reports/audit-h/coordv2-w3-4c70f71/report.md` (M-2662).
 
 | Finding | Fix |
 |---|---|
 | **H1** | `RequestGuard` (the old `AddressGuard`) refuses any `Origin` (403), a `Host` that is not `127.0.0.1`/`localhost`/the bound address on the connection's own port (421), and `/mcp` without `Content-Type: application/json` + `X-Mu-Coord-Client` (403). `client.py` sends both headers. |
-| **M1** | The server reads `MU_COORD_JR_TOKEN` at build time and checks `X-Mu-JR-Token` with `compare_digest` **on UTF-8 bytes**; the store refuses `role='human'`, `principal='human'`, a decision, and a human-labelled release or verdict unless `jr=True`, which only that check sets. `--human` is gone; `decide` needs the token. |
+| **M1** | The server reads `MU_COORD_JR_TOKEN` at build time and checks `X-Mu-JR-Token` with `compare_digest` **on UTF-8 bytes**; the store refuses `role='human'`, `principal='human'`, a decision, and a human-labelled release or verdict unless `jr=True`, which only that check sets. `--human` is gone; `decide` needs the token. (Follow-up `/mcp` fix in §12 N1.) |
 | **M2** | `board_max` travels with the post and the store raises the `messages` sequence inside its own transaction; the bridge refuses an answer ≤ the floor rather than mirror it. |
 | **W3-M1** | `cmd_mcp_stdio` sets `create` from `--db`/`MU_COORD_DB` only; refusal tests cover bare `mcp-stdio` and an unreachable `MU_COORD_URL`, and a conftest firewall fails any coord test that creates the live database. |
 | **W3-M2** | `MU_COORD_PROJECTION_MODE` (`append` default, `render` rewrites the board from `render.py` under the lock); a bridged SIGN-OFF flips `sessions.status` via `sign_off(post_message=False)`; the plan is back in `docs/in_progress/`; `CLAUDE.md` and `OPEN_DECISIONS.md` carry the §7 updates. Untracking `AGENT_CONVERSATION.md` (`git rm --cached`) stays for the cutover window (Q3). |
 | **W3-M3** | `"human"` removed from the MCP `coord_register.role` and `coord_post.principal` enums; the store refuses both anyway. |
-| **L1–L3** | The audit test pins `MU_COORD_DB` and a conftest autouse guard covers `test_mu_coord_*`/`test_agent_board_post`; `proxy_headers=False` on every uvicorn config; `coord_daemon.sh` calls `load_env` before `PORT`/`HOST` and `print_unit` no longer sets `EnvironmentFile`. |
+| **L1–L3** | The audit test pins `MU_COORD_DB` and a conftest autouse guard covers `test_mu_coord_*`/`test_agent_board_post` (completed in §12 N3); `proxy_headers=False` on every uvicorn config; `coord_daemon.sh` calls `load_env` before `PORT`/`HOST` and `print_unit` no longer sets `EnvironmentFile`. |
 | **W3-L1** | The three references point at `docs/in_progress/AGENT_COORDINATION_V2_PLAN.md`, which is where the plan is again. |
 | **W3-L2** | A `claimed` MCP/CLI task update applies the metadata it was given (claim, then a same-state transition); `coord_post.to_roles` names `all`, `pc_driver` and `researcher`. |
 | **INFO** | Bytes comparison; CLI write subcommands create only an explicitly named database. `.env` at 0644 is JR's to fix (`chmod 600`), and nothing in this batch writes a token there. |
 
-**Still owed after the recheck:** R1 (the Tailscale `17430` spike from PC-2), the daemon and `migrate_board`, then the
-cutover order in §10; and the `.env` permission change, which only JR can make.
+**Still owed after the recheck:** resolved in §12 below, except R1 (the Tailscale `17430` spike from PC-2), the daemon and `migrate_board`, `.env` `chmod 600` (JR), and `git rm --cached AGENT_CONVERSATION.md` at cutover.
+
+## 12. Follow-up batch — `audit-c1` M-2692 (`N1`–`N5`, `fix-coord-n1`)
+
+Addresses the five items left OPEN/PARTIAL in `data/audit_reports/audit-c1/coordv2-recheck-c5dbe24/report.md`:
+
+| Item | Fix |
+|---|---|
+| **N1 MED** | `server.py` builds `McpServer(CoordClient(store=store, lock=guard.lock, env={}, jr_token=""))`, so `/mcp` never inherits `MU_COORD_JR_TOKEN`. |
+| **N2 LOW** | `spawn_agent.sh`, `opencode_session.sh` and `muse_session.sh` scrub `MU_COORD_JR_TOKEN`; `cmd_mcp_stdio` sets `jr_token=""`; `client.py` and `__main__.py` docstrings state accurately that HTTP verifies the token while local SQLite mode is unauthenticated. |
+| **N3 LOW** | `schema.default_db_path` honours test-only `MU_COORD_DEFAULT_ROOT`; `test_mu_coord_mcp.py` and `test_mu_coord_client.py` no-create tests pin it to `tmp_path`; `tests/conftest.py` fails and cleans `data/coord/`, `*.db`, `*.db-wal`, `*.db-shm`; the empty `data/coord/` directory is removed. |
+| **N4 LOW** | `store.py` refuses reserved `jr`/`human` labels in `register_session` and all actor/sender/creator positions unless `jr=True` (`server.py` and `client.py` pass it through); `render.py` renders `**Principal:** human` on human-principal messages. |
+| **N5 LOW** | §10 reconciled with `c5dbe24c` and `M-2692`, and this section records `N1`–`N5`. |
+
+**Still owed before go-live:** recheck by `audit-c1` / `audit-h`, **R1** (the Tailscale `17430` spike from PC-2), `.env` `chmod 600` (JR), `coord_daemon.sh` + `migrate_board --db`, and `git rm --cached AGENT_CONVERSATION.md` at cutover.
