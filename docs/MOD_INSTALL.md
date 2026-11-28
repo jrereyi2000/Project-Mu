@@ -198,6 +198,17 @@ from `tasklist`; `mmc.exe` is the Microsoft Management Console, not the manager)
 - **The applied tree is the only proof, and it is still owed:** `ModData\Mu Faces\Data\mods.json` after the first launch
   must hold exactly the 18 enabled entries in order, with `Mu_Buf12_b3487916.fbmod` v1.0-b3487916 among them and no
   `Mu_Buf12.fbmod`/`Mu_Buf12_b3487906.fbmod` line. A config name is not evidence (§ above, M-2584).
+- **What the face build carries, measured 2026-11-28:** `Mu_Buf12_b3487916.fbmod` is the **`buf_12` (v1) textures** —
+  `data/mod_builds/buf_12_b3487916/manifest.json`'s `png_sha256` values equal `data/facescan/cohorts/buf_12/painted/*.png`
+  (drawn 2026-11-14), and **not** `buf_12_v2`'s (2026-11-24, `551d02c4…` for Bass vs the built `34bb80ac…`; four of the
+  twelve bases differ). `buf_12_v2`'s manifest carries `mod: null` on every row — painted, **never built**. Scored the same
+  way as v2 (`ArcFace buffalo_l`, front render vs the player's AI headshot, 12 candidates): the **built** faces are
+  **mean 0.0764, rank 1 for 3 of 12, 0/12 at or above 0.32** (`data/facescan/cohorts/buf_12/render_scores_v1_built.json`,
+  the same numbers as the cohort's `render_scores.json`), against **0.218** for v2's shipped-default painter and **0.319**
+  for its `tone_match: off` ablation. So an in-game pass through `Mu Faces` measures **v1's** conversion, not the 0.319
+  construction — the −11.4% figure itself came from one v1 face (Benford 0.1670 → 0.148 in game). Rebuilding the mod from
+  `buf_12_v2` (`facescan_build build --cohort data/facescan/cohorts/buf_12_v2/buf_12_v2.json`, ~17 min on the harness) is a
+  separate, unstarted job and a ship decision, not part of this pack.
 
 **2026-11-28: the in-game Tier T pass has a PC-1 save that opens as the Buffalo — `CAREER-TUNE-BUFV1`.** The roster page the
 capture route needs is the **user team's** roster, and `CAREER-TUNE-BUFV1` (`00979be7…`, 5,662,392 B, 2026-11-18 19:19, a copy
