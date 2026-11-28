@@ -265,7 +265,7 @@ def _format_message_lines(message, *, max_body_chars=SUMMARY_DISPLAY_CHARS):
     raw_id = message.get("id") if message.get("id") is not None else message.get("message_id")
     number = _header_safe(message.get("number")) if message.get("number") else f"M-{int(raw_id):04d}"
     created_at = _header_safe(message.get("created_at"), default="?")
-    sender_model = _header_safe(message.get("sender_model"), default="unknown")
+    sender_model = _header_safe(message.get("sender_model"), default="unknown").replace("(", "[").replace(")", "]")
     sender_label = _header_safe(message.get("sender_label"), default="?")
     lines = [f"## {number} · {created_at} · from: {sender_model} ({sender_label}) · to: {to_text} · #{topic}"]
     kind_line = f"**Kind:** {_header_safe(message.get('kind'), default='NOTICE')}"
@@ -357,17 +357,24 @@ def _decision_section(decision):
     """One `### D<n> · title` section with its status line, body and evidence."""
     status = decision["status"]
     if status == "decided":
-        when = (decision.get("decided_at") or decision.get("created_at") or "")[:10]
-        status_line = f"**DECIDED {when} — {decision.get('decided_by') or 'jr'}.**"
+        when = _header_safe((decision.get("decided_at") or decision.get("created_at") or "")[:10])
+        decided_by = _header_safe(decision.get("decided_by"), default="jr")
+        status_line = f"**DECIDED {when} — {decided_by}.**"
     elif status == "open":
-        status_line = f"**PROPOSED by `{decision['proposed_by']}` ({decision['principal']}) — open, awaiting JR.**"
+        proposed_by = _header_safe(decision.get("proposed_by"), default="?")
+        principal = _header_safe(decision.get("principal"), default="agent_proposal")
+        status_line = f"**PROPOSED by `{proposed_by}` ({principal}) — open, awaiting JR.**"
     else:
-        status_line = f"**SUPERSEDED** (proposed by `{decision['proposed_by']}`)."
-    lines = [f"### D{decision['id']} · {decision['title']}", status_line, ""]
+        proposed_by = _header_safe(decision.get("proposed_by"), default="?")
+        status_line = f"**SUPERSEDED** (proposed by `{proposed_by}`)."
+    title = _header_safe(decision.get("title"), default="(untitled)")
+    lines = [f"### D{decision['id']} · {title}", status_line, ""]
     lines.extend(_sanitised_lines(decision.get("body") or ""))
     evidence = decision.get("evidence") or []
     if evidence:
-        lines.extend(["", "**Evidence.** " + ", ".join(str(item) for item in evidence)])
+        safe_evidence = [_header_safe(item) for item in evidence if _header_safe(item)]
+        if safe_evidence:
+            lines.extend(["", "**Evidence.** " + ", ".join(safe_evidence)])
     lines.extend(["", "---", ""])
     return lines
 

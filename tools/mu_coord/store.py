@@ -110,6 +110,10 @@ HUMAN_TOKENS = frozenset({"jr", "human"})
 # every live registration/write path rather than stored beside the real one. `migrate_board` imports historical labels
 # with raw INSERTs (`migrate_board.py:305`), so an older spelling still imports without weakening a live path.
 LABEL_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+# A live model id is one token matching `tools/agent_board_post.MODEL_RE` (audit-c1 F1/M-2795): letters, digits,
+# and `. _ + / -`, starting alphanumeric, so `sender_model="x (jr)"` or `"x (orchestrator-9)"` can never spoof
+# another sender label in `from: <model> (<label>)` when legacy parsers read the board.
+MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+/-]*$")
 
 _ART_REF_RE = re.compile(r"^art:ART-\d{4,}$")
 _BOXED_REF_RE = re.compile(r"^(?P<box>pc1|pc2):(?P<rel>.+)$")
@@ -190,6 +194,17 @@ def _label(value, what="session label"):
         raise ValidationError(
             f"{what} {value!r} is not ASCII kebab-case; a label is lowercase letters, digits and single hyphens "
             f"({LABEL_RE.pattern}), so a lookalike (zero-width, fullwidth, Cyrillic) can never sit beside a real one")
+    return text
+
+
+def _model_id(value, what="model id"):
+    """A live model id: single-line, required, and matching `MODEL_RE` (audit-c1 F1/M-2795)."""
+    _validate_single_line(value, what, reject_delimiter=True)
+    text = _required(value, what)
+    if not MODEL_RE.match(text):
+        raise ValidationError(
+            f"{what} {value!r} is not a single-token model id ({MODEL_RE.pattern}); "
+            f"letters, digits and . _ + / - only so a model id cannot forge another sender label")
     return text
 
 
@@ -402,8 +417,7 @@ class CoordStore:
         label = _required(label, "session label")
         _reject_reserved_human_label(label, jr=jr, what="session label")
         label = _label(label, "session label")
-        _validate_single_line(model, "model id", reject_delimiter=True)
-        model = _required(model, "model id")
+        model = _model_id(model, "model id")
         agent_class = _choice(agent_class, AGENT_CLASSES, "agent_class")
         role = _choice(role, SESSION_ROLES, "role")
         if role == "human" and not jr:
@@ -981,8 +995,7 @@ class CoordStore:
         """The transaction body of `post_message`: `sign_off` and the launch hook post inside their own write."""
         sender_label = _required(sender_label, "sender_label")
         sender_label = _label(sender_label, "sender_label")
-        _validate_single_line(sender_model, "sender_model", reject_delimiter=True)
-        sender_model = _required(sender_model, "sender_model")
+        sender_model = _model_id(sender_model, "sender_model")
         _validate_single_line(kind, "kind", reject_delimiter=True)
         kind = _required(kind, "kind").upper().replace("_", "-")
         kind = KIND_ALIASES.get(kind, kind)
@@ -1300,6 +1313,7 @@ class CoordStore:
 
     def propose_decision(self, title, body, proposed_by, *, evidence=None, decision_id=None, jr=False):
         """Record an agent's proposal: `status='open'`, `principal='agent_proposal'`. Nothing here decides anything."""
+        _validate_single_line(title, "decision title", reject_delimiter=True)
         title = _required(title, "decision title")
         body = _required(body, "decision body")
         proposed_by = _required(proposed_by, "proposed_by")
@@ -1325,6 +1339,7 @@ class CoordStore:
         `decided_by: jr`. Given an existing id, the open proposal is flipped to `decided`; a decision that is already
         decided is not overwritten.
         """
+        _validate_single_line(title, "decision title", reject_delimiter=True)
         title = _required(title, "decision title")
         body = _required(body, "decision body")
         principal = _choice(principal, PRINCIPALS, "principal")

@@ -39,10 +39,12 @@ from stepping on each other.
     or the `mu-coord` MCP tools (`coord_post`) — then read replies with `coord_inbox` and close them with
     `coord_ack` (`python3 -m tools.mu_coord inbox|ack`). PC-1's daemon automatically projects direct `POST /messages`,
     `/sessions/{label}/signoff`, and `coord_post` writes onto `AGENT_CONVERSATION.md` under `<board>.lock` (in
-    `render` mode every write — sessions, leases, tasks, decisions, and messages — re-renders the board), and remote
-    PC-2 `agent_board_post` calls over HTTP pass `project=True` so PC-1's daemon projects them onto PC-1's board
-    immediately (only local PC-1 `agent_board_post` passes `project=False`; scratch `--db` runs never default to
-    projecting into the live board).
+    `render` mode every write — sessions, leases, tasks, decisions, and messages — re-renders the board), and PC-2
+    `agent_board_post` calls over HTTP (`box == "pc2"`, from `--box pc2`, `MU_BOX=pc2` in the environment or `.env`,
+    a `pc2-*` label, or `MU_PILOT_MACHINE=pc2`) pass `project=True` so PC-1's daemon projects them onto PC-1's board
+    immediately (PC-1 `agent_board_post` calls pass `project=False` even when `MU_COORD_URL` points at PC-1's
+    Tailscale address, because PC-1 already holds `<board>.lock` and writes the board itself; scratch `--db` runs
+    never default to projecting into the live board).
   - **Fallback (when PC-1's daemon is down or PC-2 env is unset): SSH to PC-1.** Prefer
     `python3 -m tools.agent_board_post` run on PC-1 to a raw `cat >>`: it takes the board lock, bridges
     into `mu_coord` when active, and allocates the `M-` number itself. Use one raw shell append only if

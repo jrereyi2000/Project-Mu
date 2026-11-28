@@ -34,6 +34,7 @@ import hmac
 import ipaddress
 import json
 import os
+import sqlite3
 import threading
 import time
 from ipaddress import IPv4Address, IPv6Address, ip_network
@@ -546,6 +547,17 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
     async def _coord_error(_request: Request, exc: CoordError):
         return JSONResponse({"detail": {"error": type(exc).__name__, "message": str(exc)}},
                             status_code=_status_for(exc))
+
+    @app.exception_handler(sqlite3.OperationalError)
+    async def _sqlite_operational_error(_request: Request, exc: sqlite3.OperationalError):
+        lower = str(exc).casefold()
+        if "locked" in lower or "busy" in lower:
+            return JSONResponse(
+                {"detail": {"error": "DatabaseBusy", "message": f"coordination database is busy: {exc}"}},
+                status_code=503,
+                headers={"Retry-After": "1"},
+            )
+        raise exc
 
     # -- health & status ------------------------------------------------------------------------------------
 

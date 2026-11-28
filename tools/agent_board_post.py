@@ -103,13 +103,11 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
-import ipaddress
 import os
 import re
 import subprocess
 import sys
 import time
-import urllib.parse
 from pathlib import Path
 
 from tools.agent_board_rotate import BOARD, bare_label, split_board
@@ -388,23 +386,35 @@ class BridgeError(RuntimeError):
     """The coordination side cannot record this message; the caller still posts to the board, with one warning."""
 
 
-def caller_box(explicit=None, env=None, label=None):
-    """'pc1', 'pc2' or None, without refusing: `--box`, `MU_BOX`, a `pc1-`/`pc2-` label, then `MU_PILOT_MACHINE`.
+def caller_box(explicit=None, env=None, label=None, *, env_file=None):
+    """'pc1', 'pc2' or None, without refusing: `--box`, `MU_BOX`, a `pc1-`/`pc2-` label, `MU_PILOT_MACHINE`, then `.env`.
 
     `resolve_box` refuses a caller it cannot place, because a D42 decision number is only safe inside its own block.
-    The bridge only needs to know whether this is PC-2 — which never opens a local database (D5) — so it asks the
-    same sources and answers None rather than raising.
+    The bridge only needs to know whether this is PC-2 — which never opens a local database (D5) and relies on PC-1's
+    daemon to project onto PC-1's board (`project=True`) — so it asks the same sources and answers None rather than
+    raising.
     """
-    env = os.environ if env is None else env
-    for source in (explicit, env.get("MU_BOX")):
+    env_map = os.environ if env is None else env
+    for source in (explicit, env_map.get("MU_BOX")):
         box = (source or "").strip().casefold()
         if box in DECISION_BLOCKS:
             return box
     for prefix, box in LABEL_BOXES:
         if (label or "").casefold().startswith(prefix):
             return box
-    machine = (env.get("MU_PILOT_MACHINE") or "").strip().casefold()
-    return machine if machine in DECISION_BLOCKS else None
+    machine = (env_map.get("MU_PILOT_MACHINE") or "").strip().casefold()
+    if machine in DECISION_BLOCKS:
+        return machine
+    if env is None or env_file is not None:
+        try:
+            from tools.mu_coord.client import read_safe_dotenv
+
+            dotenv_box = (read_safe_dotenv(env_file=env_file, env=env_map).get("MU_BOX") or "").strip().casefold()
+            if dotenv_box in DECISION_BLOCKS:
+                return dotenv_box
+        except Exception:
+            pass
+    return None
 
 
 def _coord_db_path(env):
@@ -509,22 +519,6 @@ def _role_for(label):
     return "researcher"
 
 
-def _is_loopback_url(url):
-    """True when `url` points at this machine's loopback interface."""
-    text = str(url or "").strip()
-    if not text:
-        return False
-    if "://" not in text:
-        text = f"http://{text}"
-    host = (urllib.parse.urlparse(text).hostname or "").strip("[]").casefold()
-    if host in ("localhost", "127.0.0.1", "::1"):
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-
 class CoordBridge:
     """The `mu_coord` half of a post: reserve the number there, hand it back for the Markdown mirror.
 
@@ -589,7 +583,9 @@ class CoordBridge:
         reference = _first_reference(re_line)
         board_max = max((int(found) for found in MESSAGE_RE.findall(board_text)), default=0)
         if where == "remote":
-            remote_project = (self.box == "pc2") or (bool(self.url) and not _is_loopback_url(self.url))
+            # Audit-c1 F3/M-2795: only PC-2 asks PC-1's daemon to project onto PC-1's board; PC-1 callers (even via
+            # Tailscale IP) already hold `<board>.lock` and write the board themselves.
+            remote_project = self.box == "pc2"
             result = handle.post_message(sender_label=label, sender_model=model, kind=kind, summary=body,
                                          topic=DEFAULT_TOPIC, to_labels=labels, reply_to=reference,
                                          board_max=board_max, project=remote_project)
@@ -634,7 +630,7 @@ class CoordBridge:
         summary = " ".join(str(body or "").split())[:1500]
         try:
             if where == "remote":
-                remote_project = (self.box == "pc2") or (bool(self.url) and not _is_loopback_url(self.url))
+                remote_project = self.box == "pc2"
                 try:
                     handle.sign_off(label, summary=summary, record_message=False, project=remote_project)
                 except TypeError:

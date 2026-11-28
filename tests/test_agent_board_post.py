@@ -1234,3 +1234,48 @@ def test_remote_pc2_bridged_post_projects_onto_pc1_board(tmp_path, monkeypatch):
         server.should_exit = True
         thread.join(timeout=15)
         store.close()
+
+
+def test_pc1_non_loopback_url_sends_project_false_while_pc2_sends_true(tmp_path, monkeypatch):
+    """F3 (audit-c1 M-2795): `remote_project` follows `box == 'pc2'`, not non-loopback URL, avoiding 2 s lock waits on PC-1."""
+    from tools import agent_board_post as module
+
+    recorded = []
+
+    class StubClient:
+        def post_message(self, **kwargs):
+            recorded.append(("post", kwargs["project"]))
+            return {"message_id": 2200, "warnings": []}
+
+        def sign_off(self, label, **kwargs):
+            recorded.append(("sign_off", kwargs["project"]))
+            return {"label": label, "status": "signed_off"}
+
+    monkeypatch.setattr(module, "_coord_client", lambda url: StubClient())
+
+    for box, url, expected_project in (
+        ("pc1", "http://100.82.39.8:17430", False),
+        (None, "http://100.82.39.8:17430", False),
+        ("pc2", "http://100.82.39.8:17430", True),
+        ("pc2", "http://127.0.0.1:17430", True),
+    ):
+        recorded.clear()
+        bridge = module.CoordBridge(url=url, box=box)
+        number, warnings = bridge.record_message(
+            "## M-2151 · 2026-11-28 12:00 EST · from: deepseek-v4.1-flash (alpha) · to: all\n**Kind:** NOTICE\nhi\n",
+            kind="SIGN-OFF",
+            to="all, jr",
+            re_line=None,
+            body="Landed sha1.",
+            label="builder-97" if box != "pc2" else "pc2-builder",
+            model="deepseek-v4.1-flash",
+        )
+        assert number == 2200
+        assert warnings == []
+        assert recorded == [("post", expected_project), ("sign_off", expected_project)], (box, url, recorded)
+
+    # `caller_box` also resolves `MU_BOX=pc2` from `.env` fallback when unset in the process environment.
+    dotenv = tmp_path / ".env"
+    dotenv.write_text("MU_BOX=pc2\n", encoding="utf-8")
+    assert module.caller_box(env={}, env_file=dotenv) == "pc2"
+    assert module.caller_box(env={"MU_BOX": "pc1"}, env_file=dotenv) == "pc1"
