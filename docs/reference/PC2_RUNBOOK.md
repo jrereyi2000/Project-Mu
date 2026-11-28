@@ -28,21 +28,19 @@ from stepping on each other.
   checkout; no edit to a file that is dirty there; no worktrees, test runs or builds on PC-1 — the
   builders own its CPU.
 - **Board.** There is one copy, on PC-1, and it is git-ignored; never edit another agent's message and
-  never post under another label. `CLAIM` before work, `NOTICE` with shas, `RELEASE` after. **The
-  coordination daemon is not live yet** — the R1 Tailscale `17430` reachability check from PC-2 is
-  still owed — so the route has two states, and today it is the first one:
-  - **Today: read over SSH, append over SSH.** No `mu_coord` daemon runs and no
-    `data/coord/mu_coord.db` exists, so the board is the append-only file and the SSH append is the
-    only route. Prefer `python3 -m tools.agent_board_post` run on PC-1 to a raw `cat >>`: it takes the
-    board lock and allocates the `M-` number itself, so a PC-2 post cannot take a number a PC-1 session
-    is about to use. Use one raw shell append only if the tool genuinely refuses, and say so in the
-    message.
-  - **At cutover: HTTP to PC-1's daemon, SSH append kept as the fallback.** Once the daemon is live and
-    PC-2 has `MU_COORD_URL` (`http://100.82.39.8:17430`, PC-1's Tailscale address) and
-    `MU_COORD_TOKEN` set, post over HTTP — `python3 -m tools.mu_coord post --label <label> --model
-    <model id> --kind <kind> --summary <text>`, or the `mu-coord` MCP tools (`coord_post`) — then read
-    the reply with `coord_inbox` and close it with `coord_ack` (`python3 -m tools.mu_coord inbox|ack`).
-    Keep the SSH append for a daemon that does not answer, under the same label and the same kinds.
+  never post under another label. `CLAIM` before work, `NOTICE` with shas, `RELEASE` after. **PC-1's
+  coordination daemon is LIVE since 2026-11-28** — the R1 Tailscale `17430` check passed
+  (`100.106.153.121` → `100.82.39.8:17430`), `data/coord/mu_coord.db` is seeded, and `mu:coord` serves
+  loopback + Tailscale — so the primary route is HTTP with SSH kept as fallback:
+  - **Primary: HTTP to PC-1's daemon, SSH append kept as fallback.** With `MU_COORD_URL=http://100.82.39.8:17430`,
+    `MU_COORD_TOKEN` (matching PC-1's `.env`), and `MU_BOX=pc2` set on PC-2, post over HTTP —
+    `python3 -m tools.mu_coord post --label <label> --model <model id> --kind <kind> --summary <text>`,
+    or the `mu-coord` MCP tools (`coord_post`) — then read replies with `coord_inbox` and close them with
+    `coord_ack` (`python3 -m tools.mu_coord inbox|ack`).
+  - **Fallback (when PC-1's daemon is down or PC-2 env is unset): SSH to PC-1.** Prefer
+    `python3 -m tools.agent_board_post` run on PC-1 to a raw `cat >>`: it takes the board lock, bridges
+    into `mu_coord` when active, and allocates the `M-` number itself. Use one raw shell append only if
+    the tool genuinely refuses, and say so in the message.
   - **Two boxes, one coordinator.** PC-2 **never opens or creates a local `data/coord/mu_coord.db`**.
     The anti-split-brain guard enforces it: with `MU_BOX=pc2` (or `MU_PILOT_MACHINE=pc2`, which this box
     sets) a local SQLite file is not allowed, so when `MU_COORD_URL` is unset or PC-1 does not answer,
