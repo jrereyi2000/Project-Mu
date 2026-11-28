@@ -16,32 +16,45 @@ uninventoried-scope gap noted in `M-2663` (F1) and `M-2715`.
 | Format / Profile | Frosty `.fbmod` v9, `Madden27` |
 | Title / Author / Version | `Franchise Mod` / `MMC SABOS` / `2.2` (`Franchise`) |
 | Target game build | `3487906` (`header_hash`: `ea4ac90ba4ada460f8e9837e0b5d757a39e359a6`) — **refused on build `3487916`** (`docs/MOD_INSTALL.md` §4) |
-| Resource records / Data entries | `442` records over `403` data-table entries |
-| Encryption | **`438` / `438` non-empty payloads start with `FMENC001`** (`4` empty `Screenshot0..3` slots, `0` unencrypted) |
+| Resource records / Data entries | `442` records, `403` distinct payloads over `403` data-table entries (the 264 playbook XML records share 229 distinct payloads) |
+| Encryption | **`438` records (`399` distinct non-empty payloads) start with `FMENC001`** (`4` empty `Screenshot0..3` slots, `0` unencrypted) |
 
-## 2. Summary by payload kind & harness write capability today
+## 2. Summary by payload kind — bytes and how much the write path is proven
 
-| Kind | Records | Distinct payloads | Logical bytes | Covered by `78b45942` | In `madden27_assets.sqlite` | Harness writable today? | Writer / gap |
-|---|---:|---:|---:|---:|---:|---|---|
-| **EBX** (`supersim*`) | **159** | 159 | 130,324 | **157** (2,184 ops) + 2 zero-diff at vanilla | 159 / 159 | **Yes** | `ebx-set` / `ebx-set-batch` + `export-mod`. None hit `EbxWriterRiff.GetClass`. |
-| **Legacy XML** (`playbook_off-*`, `playbook_def-*`) | **264** | 229 | 144,739,082 | **0** | 264 / 264 | **Yes** (needs plaintext) | `import-legacy` + `export-mod --legacy` (`op: legacy-replace`). Blocked by missing `FMENC001` plaintext. |
-| **Legacy FTC** (`franchise-*.ftc`) | **4** | 4 | 5,533,398 | **0** | 4 / 4 | **Yes** (needs plaintext) | `import-legacy` + `export-mod --legacy` (`op: legacy-replace`). Blocked by missing `FMENC001` plaintext. |
-| **Legacy Lua** (`common/luascripts/*.lua`) | **7** | 7 | 280,574 | **0** | 7 / 7 | **Yes** (needs plaintext) | `import-legacy` + `export-mod --legacy` (`op: legacy-replace`). Blocked by missing `FMENC001` plaintext. |
-| **Legacy Collectors** (`Collector (...)`, `0xBD9BFB65`) | **3** | 3 | 14,664 | n/a | n/a | **Auto-generated** | Build-generated merge tables emitted by `export-mod --legacy` for the target build (`3487916`); never copied from 2.2. |
-| **RES** | **0** | 0 | 0 | 0 | n/a | **No** (no general RES writer) | Not present in `FranchiseMod2.2.fbmod`. |
-| **RIFF-blocked EBX** | **0** | 0 | 0 | 0 | n/a | **No** (`EbxWriterRiff.GetClass`) | `EbxWriterRiff.GetClass` blocks 3487906+ HUD/scorebug EBX with unknown boxed-interface GUIDs (`packaging_probe_REPORT.md` §2); **0** such assets in `FranchiseMod2.2.fbmod`. |
-| **Bundle / Fsfile / Non-legacy chunk** | **0** | 0 | 0 | 0 | n/a | **No** | Not present in `FranchiseMod2.2.fbmod`. |
-| **Embedded** (`Icon`, `Screenshot0..3`) | **5** | 1 | 2,073 | n/a | n/a | **No** (UI slot only) | `Icon` (`2,073 B`) + 4 unused slots (`index = -1`). Not game payloads. |
-| **Total** | **442** | **403** | **150,700,115** | **157 / 434** authored payloads | **434 / 434** | | **159 EBX resolved (157 ported + 2 zero-diff vanilla); 275 legacy payloads unported due to plaintext gate.** |
+Size columns are kept apart on purpose (`audit-c1` M-2729): **logical, summed over records** adds every record's
+declared size, **distinct logical** and **stored** count each data entry once (a shared payload is stored once), and
+**stored** is the compressed `FMENC001` blob in the file, read from the header without decrypting. The
+`144,739,082` / `150,700,115` figures are summed-over-records numbers, which is why they sit beside `3.68 MB` of
+actual XML bytes.
+
+"Harness write capability" is evidence, not capability in the abstract: **proven** means an asset of that kind has
+been built, applied and read back; **mechanism exists, not yet exercised** means `import-legacy` +
+`export-mod --legacy` is present and byte-opaque but no asset of that kind has ever been through it — the only legacy
+replace ever built is **one `.ast` with a `Presentation_Common` collector** (`franchise_only_b3487916`).
+
+| Kind | Records | Distinct payloads | Logical B (summed over records) | Distinct logical B | Stored B (distinct) | Covered by `78b45942` | In `madden27_assets.sqlite` | Harness write capability | Writer / gate |
+|---|---:|---:|---:|---:|---:|---:|---:|---|---|
+| **EBX** (`supersim*`) | **159** | 159 | 130,324 | 130,324 | 55,256 | **157** (2,184 ops) + 2 zero-diff at vanilla | 159 / 159 | **Proven** | `ebx-set` / `ebx-set-batch` + `export-mod`; none hit `EbxWriterRiff.GetClass`. |
+| **Legacy XML** (`playbook_off-*`, `playbook_def-*`) | **264** | 229 | 144,739,082 | 124,809,987 | 3,679,784 | **0** | 264 / 264 | **Mechanism exists, not yet exercised** | `import-legacy` + `export-mod --legacy` (`op: legacy-replace`); no XML has been through it. Gate: `FMENC001` plaintext, then a one-file probe. |
+| **Legacy FTC** (`franchise-*.ftc`) | **4** | 4 | 5,533,398 | 5,533,398 | 4,582,336 | **0** | 4 / 4 | **Mechanism exists, not yet exercised** | `import-legacy` + `export-mod --legacy`; no `.ftc` has been through it. Gate: plaintext, then a one-file probe. |
+| **Legacy Lua** (`common/luascripts/*.lua`) | **7** | 7 | 280,574 | 280,574 | 32,488 | **0** | 7 / 7 | **Mechanism exists, not yet exercised** | `import-legacy` + `export-mod --legacy`; no `.lua` has been through it. Gate: plaintext, then a one-file probe. |
+| **Legacy Collectors** (`Collector (...)`, `0xBD9BFB65`) | **3** | 3 | 14,664 | 14,664 | 14,856 | n/a | n/a | **Proven in part** | Build-generated merge tables from `export-mod --legacy` for `3487916`; the `Presentation_Common` collector of the one `.ast` proof was produced, `Gamemode_Common`/`Gameplay_Common` never. |
+| **Legacy other** (`.ast`, `.json`) | **0** | 0 | 0 | 0 | 0 | n/a | n/a | **Proven in part** | `import-legacy` takes them; one `.ast` (`corenode`) is the one proven legacy replace. Not in `FranchiseMod2.2.fbmod`. |
+| **RES** | **0** | 0 | 0 | 0 | 0 | 0 | n/a | **No mechanism** | Not present in `FranchiseMod2.2.fbmod`. |
+| **RIFF-blocked EBX** | **0** | 0 | 0 | 0 | 0 | 0 | n/a | **No mechanism** (`EbxWriterRiff.GetClass`) | Blocks 3487906+ HUD/scorebug EBX with unknown boxed-interface GUIDs (`packaging_probe_REPORT.md` §2); **0** such assets here. |
+| **Bundle / Fsfile / Non-legacy chunk** | **0** | 0 | 0 | 0 | 0 | 0 | n/a | **No mechanism** | Not present in `FranchiseMod2.2.fbmod`. |
+| **Embedded** (`Icon`, `Screenshot0..3`) | **5** | 1 | 2,073 | 2,073 | 2,136 | n/a | n/a | **No mechanism** (UI slot only) | `Icon` (`2,073 B`) + 4 unused slots (`index = -1`). Not game payloads. |
+| **Total** | **442** | **403** | **150,700,115** | **130,771,020** | **8,366,856** | **157 / 434** authored payloads | **434 / 434** | | **159 EBX proven; the 275 legacy files are unexercised and gated on plaintext, then a one-file probe per kind.** |
 
 ### Correction to prior docs (`FRANCHISE_REPACK_SPIKE.md`, `MOD_REVERSE_ENGINEERING.md`)
 
 Both `docs/reference/FRANCHISE_REPACK_SPIKE.md` (line 161) and `docs/reference/MOD_REVERSE_ENGINEERING.md` (line 158)
 previously described the 264 playbook XMLs as `264 offensive playbook XMLs`. In fact, **both** `FranchiseMod1.3.fbmod`
-and `FranchiseMod2.2.fbmod` carry **`156` offensive playbooks (`playbook_off-*.xml`, 156 distinct payloads, 100,028,682 B)**
-and **`108` defensive playbooks (`playbook_def-*.xml`, 73 distinct payloads across 31 shared payload groups, 44,710,400 B)**.
+and `FranchiseMod2.2.fbmod` carry **`156` offensive playbooks (`playbook_off-*.xml`, 156 distinct payloads, `100,028,682 B` logical)**
+and **`108` defensive playbooks (`playbook_def-*.xml`, 73 distinct payloads across 31 shared payload groups,
+`44,710,400 B` logical summed over records and `24,781,305 B` distinct)**.
 
-## 3. What the harness can write today — and what actually blocks completion
+## 3. What the harness can prove today — and what actually blocks completion
 
 1. **Supersim EBX (`159` assets — DONE / writable):** `MmcHarness.exe` (`ebx-set` / `ebx-set-batch` + `export-mod`) writes
    all `supersim*` EBX cleanly with **zero** `EbxWriterRiff.GetClass` failures. `franchise_supersim_b3487916` (`78b45942`)
@@ -52,15 +65,18 @@ and **`108` defensive playbooks (`playbook_def-*.xml`, 73 distinct payloads acro
 2. **RES & RIFF-blocked EBX (`0` assets in 2.2):** Although `EbxWriterRiff.GetClass` blocks 3487906+ scorebug/HUD EBX
    writes and `MmcHarness` has no general `RES` writer (only `texture-clone` and `res-clone`), **neither kind appears in
    `FranchiseMod2.2.fbmod`**.
-3. **Legacy XML (`264`), Legacy FTC (`4`), Legacy Lua (`7`) — (`275` assets — WRITABLE, BLOCKED ON PLAINTEXT):**
-   - **Harness capability:** `MmcHarness.exe` already implements `import-legacy <project> <path> <in.bin>`
-     (`AssetManager.ModifyCustomAsset`) and `export-mod ... --legacy`, and `tools/mod_builder` already supports
+3. **Legacy XML (`264`), Legacy FTC (`4`), Legacy Lua (`7`) — (`275` assets — WRITE MECHANISM EXISTS, NOT YET
+   EXERCISED; BLOCKED ON PLAINTEXT FIRST):**
+   - **Harness mechanism (not a proof):** `MmcHarness.exe` implements `import-legacy <project> <path> <in.bin>`
+     (`AssetManager.ModifyCustomAsset`) and `export-mod ... --legacy`, and `tools/mod_builder` supports
      `"op": "legacy-replace"` (`recipe.py`, `__main__.py`, `install.py`). All **275 / 275** paths exist in the vanilla
-     legacy table (`madden27_assets.sqlite`). Exporting with `--legacy` regenerates the build-matched merged collector
-     chunks (`3487916`) automatically, as proven by `franchise_only_b3487916`.
+     legacy table (`madden27_assets.sqlite`). **No XML, FTC, Lua, `Gamemode_Common` or `Gameplay_Common` collector has
+     ever gone through it, and nothing near 145 MB logical:** the only legacy replace ever built is **one `.ast` with a
+     `Presentation_Common` collector** (`franchise_only_b3487916`, `MOD_BUILDING.md:294`). So the port's first gate,
+     even once plaintext exists, is **a one-file probe per kind** — one XML, one FTC, one Lua, applied and read back —
+     before any bulk port is planned.
      *(Operational note: `tools/mod_builder` currently shells one `import-legacy` boot per file at ~15–20 s each; porting
-     all 275 files cleanly would benefit from a single-boot `legacy-import-batch` command like `ebx-set-batch`, though the
-     underlying write mechanism works today.)*
+     all 275 files cleanly would benefit from a single-boot `legacy-import-batch` command like `ebx-set-batch`.)*
    - **Why no legacy layer can be built today (`FMENC001` plaintext gate, `M-2701` / `M-2716`):**
      - Every payload in `FranchiseMod2.2.fbmod` is `FMENC001`-encrypted (`438/438`), and project rules (`MmcHarness.cs`,
        `tests/test_mmc_harness.py`, `MOD_BUILDING.md`) forbid calling `FrostyModCryptor` / `FrostyModKeyProvider` /
@@ -69,23 +85,29 @@ and **`108` defensive playbooks (`playbook_def-*.xml`, 73 distinct payloads acro
        on build `3487906`; no legacy XML, FTC, or Lua bytes were captured, and no `3487906` `ModData` tree survives on disk.
      - `FranchiseMod2.2.fbmod` is refused by MMC Mod Manager on build `3487916` (`MOD_INSTALL.md` §4), so it cannot be
        applied on PC-1 to capture `ModData`.
-     - `MMCEditor.exe` has no `.fbmod` reader/importer (`0` `FrostyModReader` / `ImportMod` / `LoadMod` references).
-     - `SabosFranchiseModPatch.zip` holds an opaque `89,716,224 B` executable (`SabosFranchiseModPatch.exe`) dated
-       `2026-10-31` — predating `FranchiseMod2.2.fbmod` (`2026-11-19`) and requiring JR's explicit decision before running.
+     - `MMCEditor.exe` has no `.fbmod` reader/importer UI (`0` `FrostyModReader` / `ImportMod` / `LoadMod` references
+       in its own code), but the **bundled `FrostyCore.dll` does expose `FrostyModReader` / `FrostyModCryptor` /
+       `LoadMod`** — the reader exists and is **ruled out by Project Mu's no-third-party-decryption boundary**, not
+       absent.
+     - `SabosFranchiseModPatch.zip` holds an opaque `89,716,224 B` executable (`SabosFranchiseModPatch.exe`). The
+       `2026-10-31` date is the **zip entry's mtime**, while the exe's own PE timestamp is **`2026-03-24`**; both are
+       weak evidence that it predates `FranchiseMod2.2.fbmod` (`2026-11-19`), so "it predates 2.2" is not proof —
+       running it stays JR's explicit decision.
 
 ### What unblocking the remaining 275 payloads needs
 
-To port the remaining **264 XML + 4 FTC + 7 Lua** (`275` files, `240` distinct payloads, `150,553,054 B` logical) into our
-own `3487916+` `.fbmod`, we need **plaintext bytes** from one of:
+To port the remaining **264 XML + 4 FTC + 7 Lua** (`275` files, `240` distinct payloads, **`150,553,054 B` logical,
+summed over records** — `130,623,959 B` distinct logical — `8,294,608 B` stored) into our own `3487916+` `.fbmod`, we need
+**plaintext bytes** from one of:
 1. **An applied `ModData` capture on a build/release that MMC Mod Manager accepts** (either an updated `3487916+` Sabos release
    or an isolated `3487906` apply) paired with a legacy-capture command in `AppliedHarness` (analogous to `P4_04` for EBX).
 2. **Authoring our own changes from vanilla** via `MmcHarness.exe export-legacy` (which can read all 275 vanilla files today),
    if JR decides to replace Sabos's playbook/Lua/FTC edits with Mu-authored rules rather than mirroring 2.2's exact bytes.
-3. **JR's call on `SabosFranchiseModPatch.exe`** (`M-2701` option 3), noting its `2026-10-31` timestamp predates `2.2` (`2026-11-19`).
+3. **JR's call on `SabosFranchiseModPatch.exe`** (`M-2701` option 3); its zip-entry date (`2026-10-31`) and PE timestamp (`2026-03-24`) are weak evidence that it predates `2.2`, not proof.
 
 ---
 
-## 4. Complete EBX inventory (`159` records, `159` distinct payloads, `130,324 B`)
+## 4. Complete EBX inventory (`159` records, `159` distinct payloads, `130,324 B` logical, `55,256 B` stored)
 
 All `159` EBX assets live under `football/attribsys/data/supersim_*/supersim_*/supersim_*`.
 
@@ -271,7 +293,7 @@ All `159` EBX assets live under `football/attribsys/data/supersim_*/supersim_*/s
 
 </details>
 
-## 5. Legacy FTC binaries (`4` records, `4` distinct payloads, `5,533,398 B`)
+## 5. Legacy FTC binaries (`4` records, `4` distinct payloads, `5,533,398 B` logical, `4,582,336 B` stored)
 
 All 4 paths exist in `madden27_assets.sqlite`; **0 / 4** are ported (`FMENC001`, no plaintext on disk). Note that
 `FranchiseMod1.3.fbmod` only carried `franchise-tuning-binary.ftc`; `2.2` added the other three.
@@ -283,7 +305,7 @@ All 4 paths exist in `madden27_assets.sqlite`; **0 / 4** are ported (`FMENC001`,
 | 3 | `common/franchise/frantkdata/0/franchise-league-binary.ftc` | 150,861 | `89b8a1af53f91292…` | `0x8` | no (added in 2.2) | unported (missing plaintext) |
 | 4 | `common/franchise/frantkdata/0/franchise-tuning-binary.ftc` | 2,340,441 | `abee94880b6e212e…` | `0x8` | yes | unported (missing plaintext) |
 
-## 6. Legacy AI Lua scripts (`7` records, `7` distinct payloads, `280,574 B`)
+## 6. Legacy AI Lua scripts (`7` records, `7` distinct payloads, `280,574 B` logical, `32,488 B` stored)
 
 All 7 paths exist in `madden27_assets.sqlite`; **0 / 7** are ported (`FMENC001`, no plaintext on disk). Cross-checking
 headers against `SabosMaddenGameplayMod1.2.1.fbmod` shows `defense_timeout.lua` and `libfile_common.lua` share the same
@@ -299,10 +321,10 @@ header SHA1 as Gameplay 1.2.1, while the other 5 differ.
 | 6 | `common/luascripts/offense_kicktypes.lua` | 2,460 | `e6bc3add7a6e0d98…` | `0x8` | no (differs) | unported (missing plaintext) |
 | 7 | `common/luascripts/offense_timeout.lua` | 37,573 | `11ae7774bbc4a95d…` | `0x8` | no (differs) | unported (missing plaintext) |
 
-## 7. Legacy Playbook XMLs (`264` records, `229` distinct payloads, `144,739,082 B`)
+## 7. Legacy Playbook XMLs (`264` records, `229` distinct payloads, `144,739,082 B` logical summed over records, `124,809,987 B` distinct logical, `3,679,784 B` stored)
 
-- **Offensive playbooks (`playbook_off-*.xml`):** **156** records, **156** distinct payloads, **100,028,682 B**.
-- **Defensive playbooks (`playbook_def-*.xml`):** **108** records, **73** distinct payloads (**31** shared-payload groups across **66** records), **44,710,400 B**.
+- **Offensive playbooks (`playbook_off-*.xml`):** **156** records, **156** distinct payloads, **`100,028,682 B` logical (summed over records; equal to distinct because every record is its own payload)**.
+- **Defensive playbooks (`playbook_def-*.xml`):** **108** records, **73** distinct payloads (**31** shared-payload groups across **66** records), **`44,710,400 B` logical summed over records, `24,781,305 B` distinct**.
 - All **264 / 264** paths exist in `madden27_assets.sqlite`; **0 / 264** are ported (`FMENC001`, no plaintext on disk).
 
 <details>
@@ -583,11 +605,14 @@ header SHA1 as Gameplay 1.2.1, while the other 5 differ.
 
 These are build-pinned merge manifests (`3487906`), **never** source payloads to copy:
 
-| # | Chunk GUID | Collector user_data | Stored size | Note |
-|---|---|---|---:|---|
-| 1 | `a6a740e5-779d-5fec-07d6-3743ecb46ab9` | `Collector (ContentShared/global/RtamStorages/Gamemode_Common)` | 13,936 | regenerated for `3487916` by `export-mod --legacy` |
-| 2 | `f568fc7e-2c73-be06-fe45-632b2dc63ee5` | `Collector (ContentShared/global/RtamStorages/Gameplay_Common)` | 364 | regenerated for `3487916` by `export-mod --legacy` |
-| 3 | `c20aadae-deae-e8d0-83b3-2397586161b9` | `Collector (UISharedData/global/RtamStorages/UIPreload/uipreload_blackbox)` | 364 | regenerated for `3487916` by `export-mod --legacy` |
+| # | Chunk GUID | Collector user_data | Stored size | Header size | Note |
+|---|---|---|---:|---:|---|
+| 1 | `a6a740e5-779d-5fec-07d6-3743ecb46ab9` | `Collector (ContentShared/global/RtamStorages/Gamemode_Common)` | 14,008 | 13,936 | regenerated for `3487916` by `export-mod --legacy` |
+| 2 | `f568fc7e-2c73-be06-fe45-632b2dc63ee5` | `Collector (ContentShared/global/RtamStorages/Gameplay_Common)` | 424 | 364 | regenerated for `3487916` by `export-mod --legacy` |
+| 3 | `c20aadae-deae-e8d0-83b3-2397586161b9` | `Collector (UISharedData/global/RtamStorages/UIPreload/uipreload_blackbox)` | 424 | 364 | regenerated for `3487916` by `export-mod --legacy` |
+
+**Stored size** is the compressed `FMENC001` blob (`data_size` in the `.fbmod` header); **header size** is the record's
+declared `size` field, which is what this table used to report.
 
 ### Embedded slots (`5` records)
 

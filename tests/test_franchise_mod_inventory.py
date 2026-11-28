@@ -202,3 +202,86 @@ def test_real_franchise_mod_2_2_inventory_matches_doc():
     assert "156" in doc_text and "108" in doc_text
     assert "EbxWriterRiff.GetClass" in doc_text
     assert "FMENC001" in doc_text
+
+
+# ------------------------------------------- audit-c1 M-2729 (M-2711 batch 2): capability, byte bases, legacy_other ---
+
+def test_legacy_other_is_a_real_kind_and_capabilities_say_what_is_proven():
+    """`legacy_other` (`.ast`/`.json`) must not read as "unsupported", and a mechanism is not a proof (M-2729 MED)."""
+    assert "legacy_other" in franchise_mod_inventory.GROUP_ORDER
+    caps = franchise_mod_inventory.GROUP_CAPABILITY
+    for kind in ("legacy_xml", "legacy_ftc", "legacy_lua"):
+        assert caps[kind]["capability"] == "mechanism_unexercised", kind
+        assert "mechanism exists, not yet exercised" in caps[kind]["mechanism"], kind
+        assert caps[kind]["harness_writable_today"] is True, kind
+    assert caps["ebx"]["capability"] == "proven"
+    # The one proven legacy replace is an `.ast`, so `.ast`/`.json` is a real, partially proven kind.
+    assert caps["legacy_other"]["capability"] in ("proven", "proven_in_part")
+    assert caps["legacy_other"]["capability"] != "unsupported"
+    assert caps["res"]["capability"] == "unsupported"
+    assert "one" not in franchise_mod_inventory.CAPABILITY_LABEL["mechanism_unexercised"]
+
+
+def test_a_legacy_ast_chunk_is_grouped_as_legacy_other_not_other_or_unsupported(tmp_path):
+    """`.ast`/`.json` legacy chunks take the import-legacy path, so they are `legacy_other` (M-2729 LOW)."""
+    res = {"type": "chunk", "user_data": "legacy;common/franchise/corenode.ast"}
+    assert franchise_mod_inventory.classify_resource(res) == "legacy_other"
+    res_json = {"type": "chunk", "user_data": "legacy;common/franchise/names.json"}
+    assert franchise_mod_inventory.classify_resource(res_json) == "legacy_other"
+    group = franchise_mod_inventory.GROUP_CAPABILITY[franchise_mod_inventory.classify_resource(res)]
+    assert group["capability"] != "unsupported"
+
+
+def test_render_summary_separates_summed_distinct_and_stored_bytes():
+    """A summed-over-records number must never be the only label on a byte column (M-2729 LOW-MED)."""
+    inv = {
+        "mod": {"title": "T", "version": "1", "author": "A", "path": "p", "file_size": 1, "game_version": 3487916,
+                "resource_count": 2, "data_count": 2, "encrypted_count": 2, "empty_count": 0, "unencrypted_count": 0},
+        "groups": {"legacy_xml": {
+            "records": 2, "distinct_payloads": 1, "logical_bytes": 200, "logical_bytes_basis": "logical, summed over records",
+            "distinct_logical_bytes": 100, "stored_bytes": 60, "distinct_stored_bytes": 30,
+            "covered_by_supersim_build": None, "zero_diff_at_vanilla": None, "in_asset_index": None,
+            "harness_writable_today": True, "capability": "mechanism_unexercised",
+            "write_mechanism": "import-legacy", "proven": False,
+        }},
+    }
+    text = franchise_mod_inventory.render_summary(inv)
+    assert "summed over records" in text
+    assert "100" in text and "200" in text and "30" in text
+    assert "mechanism exists, not yet exercised" in text
+    assert "one-file probe per kind" in text
+
+
+def test_entry_logical_bytes_and_stored_bytes_come_from_different_header_fields():
+    """`_entry_logical_bytes` is one expression now; stored is `data_size`, logical is `logical_size`/`size`."""
+    chunk = {"logical_size": 174_820, "size": 0, "data_size": 17_880}
+    assert franchise_mod_inventory._entry_logical_bytes(chunk, "legacy_lua") == 174_820
+    assert franchise_mod_inventory._entry_stored_bytes(chunk) == 17_880
+    ebx = {"size": 484, "data_size": 96}
+    assert franchise_mod_inventory._entry_logical_bytes(ebx, "ebx") == 484
+    assert franchise_mod_inventory._entry_stored_bytes(ebx) == 96
+
+
+@pytest.mark.skipif(not FRANCHISE_22.is_file(), reason="FranchiseMod2.2.fbmod not present locally")
+def test_real_inventory_reports_the_documented_distinct_and_stored_sizes():
+    """Every byte figure in `FRANCHISE_MOD_2_2_INVENTORY.md` must be the tool's own output (M-2729 LOW-MED)."""
+    inv = franchise_mod_inventory.build_inventory(FRANCHISE_22)
+    g = inv["groups"]
+    assert g["legacy_xml"]["logical_bytes"] == 144_739_082
+    assert g["legacy_xml"]["distinct_logical_bytes"] == 124_809_987
+    assert g["legacy_xml"]["stored_bytes"] == 4_195_808            # summed over records: double-counts shared payloads
+    assert g["legacy_xml"]["distinct_stored_bytes"] == 3_679_784
+    assert g["legacy_ftc"]["stored_bytes"] == 4_582_336
+    assert g["legacy_lua"]["stored_bytes"] == 32_488
+    assert g["ebx"]["stored_bytes"] == 55_256
+    assert g["legacy_collector"]["stored_bytes"] == 14_856
+    assert g["legacy_other"]["records"] == 0
+    assert g["legacy_other"]["capability"] != "unsupported"
+
+    doc = INVENTORY_DOC.read_text(encoding="utf-8")
+    for figure in ("124,809,987", "3,679,784", "4,582,336", "32,488", "55,256", "14,008", "424", "`442` records",
+                   "`403` distinct", "mechanism exists, not yet exercised", "one-file probe per kind",
+                   "FrostyModReader", "PE timestamp"):
+        assert figure in doc, figure
+    # A collector's stored size is the blob, not the header's declared size (13,936 was the header size).
+    assert "14,008" in doc and "| 13,936 |" in doc

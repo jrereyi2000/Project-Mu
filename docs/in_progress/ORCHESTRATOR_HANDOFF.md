@@ -5,6 +5,10 @@ without re-deriving it: what landed, what is running, what is blocked, and what 
 Read it with `PROJECT_SPEC.md`, the board header, `docs/reference/OPEN_DECISIONS.md` and
 `docs/CLOSE_OUT_CHECKLIST.md` — this file does not replace any of them.
 
+**§2 corrected by `builder-106` after `audit-c1` M-2729 (MED) and M-2740:** the harness write path for the legacy
+files is a mechanism that has not been exercised (not a proven writer), and the offline vanilla triage must compare
+the **header SHA1**, not the payload length.
+
 ---
 
 ## 1. What landed today (2026-11-28)
@@ -29,20 +33,28 @@ The box is deliberately free for other work; do not resume a league run opportun
 **What the release actually contains** (`f0a3b41e`, `FRANCHISE_MOD_2_2_INVENTORY.md`): 442 resource records over
 403 data entries from `FranchiseMod2.2.fbmod` (8,446,667 B, build **3487906**).
 
-| kind | records | distinct | bytes | ported? |
-|---|---|---|---|---|
-| EBX (`supersim_*`) | 159 | 159 | 130,324 | **157 ported** (`78b45942`); 2 are zero-diff vs vanilla |
-| Legacy XML (playbooks) | 264 | 229 | 144,739,082 | **no** — 156 `playbook_off-*`, 108 `playbook_def-*` |
-| Legacy FTC | 4 | 4 | 5,533,398 | **no** — `franchise`/`tuning`/`expression`/`league`-binary.ftc |
-| Legacy Lua (AI) | 7 | 7 | 280,574 | **no** |
-| Collectors | 3 | 3 | 14,664 | not copied by design (build-generated) |
-| Embedded | 5 | 5 | — | 1 `Icon` + 4 empty `Screenshot0..3` |
+| kind | records | distinct | logical B (summed over records) | stored B | ported? |
+|---|---|---|---|---|---|
+| EBX (`supersim_*`) | 159 | 159 | 130,324 | 55,256 | **157 ported** (`78b45942`); 2 are zero-diff vs vanilla |
+| Legacy XML (playbooks) | 264 | 229 | 144,739,082 (124,809,987 distinct) | 3,679,784 | **no** — 156 `playbook_off-*`, 108 `playbook_def-*` |
+| Legacy FTC | 4 | 4 | 5,533,398 | 4,582,336 | **no** — `franchise`/`tuning`/`expression`/`league`-binary.ftc |
+| Legacy Lua (AI) | 7 | 7 | 280,574 | 32,488 | **no** |
+| Collectors | 3 | 3 | 14,664 | 14,856 | not copied by design (build-generated) |
+| Embedded | 5 | 5 | 2,073 | 2,136 | 1 `Icon` + 4 empty `Screenshot0..3` |
 
-**The blocker is not the writer.** The harness can write all 275 legacy paths today (`import-legacy` +
-`export-mod --legacy`, which also generates 3487916 collectors). The blocker is that **438/438 non-empty payloads are
-`FMENC001`-encrypted**, so there is **no plaintext on disk** to copy the values from: `data/p4/read22/` holds only the
-190 `supersim*` EBX, no 3487906 `ModData` survives, 2.2 is refused on 3487916, `MMCEditor.exe` has no `.fbmod` reader,
-`MmcHarness.cs` forbids the `FrostyMod*` classes, and `SabosFranchiseModPatch.exe` (2026-10-31) predates 2.2.
+**The blocker is plaintext first, and the writer is a mechanism, not yet a proof.** `import-legacy` +
+`export-mod --legacy` exists and is byte-opaque, and it generates 3487916 collectors — but **the only legacy replace
+ever built is one `.ast` with a `Presentation_Common` collector** (`franchise_only_b3487916`). **No XML, FTC or Lua
+file, no `Gamemode_Common`/`Gameplay_Common` collector, and nothing near 145 MB logical has gone through it**
+(`audit-c1` M-2729 MED / M-2740). So even with plaintext, the port's first gate is **a one-file probe per kind** — one
+XML, one FTC, one Lua, applied and read back — before any bulk port is planned.
+
+The plaintext gate remains: **438 records (399 distinct non-empty payloads) are `FMENC001`-encrypted**, so there is
+**no plaintext on disk** to copy the values from: `data/p4/read22/` holds only the 190 `supersim*` EBX, no 3487906
+`ModData` survives, 2.2 is refused on 3487916, `MMCEditor.exe` has no `.fbmod` reader UI (its bundled `FrostyCore.dll`
+does expose `FrostyModReader`/`FrostyModCryptor`/`LoadMod`, ruled out by the no-third-party-decryption boundary, not
+absent), `MmcHarness.cs` forbids the `FrostyMod*` classes, and `SabosFranchiseModPatch.exe`'s zip-entry date
+(`2026-10-31`; PE timestamp `2026-03-24`) is weak evidence that it predates 2.2, not proof.
 
 **Routes to plaintext — JR's decision, do not pick one unilaterally:**
 1. **Applied capture on a compatible build.** Needs a 3487906 install, which does not exist. **One cheap measurement
@@ -55,11 +67,13 @@ The box is deliberately free for other work; do not resume a league run opportun
 4. **Ask the author** for a plaintext export or for a build compiled for 3487916. Author-side dependencies are already
    tracked (Sabos build for 3487916, Jumbotron fix, updated `M27_Unlocked`).
 
-**A cheap triage nobody has run yet, worth doing before route 1 or 2:** `FMENC001` ciphertext length tracks plaintext
-length, and every legacy path exists in `madden27_assets.sqlite`. Comparing each encrypted payload's byte length with
-the vanilla asset's uncompressed length would show which playbooks **probably still equal vanilla** — those can be
-dropped from the port's scope the way the 2 zero-diff EBX were. 144 MB of playbooks may collapse to a handful of
-genuinely changed files, which would change the size of decision 1 or 2 substantially. Offline, read-only, no box.
+**A cheap triage nobody has run yet, worth doing before route 1 or 2 — compare the HEADER SHA1, not the length.**
+A matching `logical_size` is weak evidence: playbook and Lua edits can keep their length (`audit-c1` M-2740). The
+`.fbmod` header carries a per-resource **SHA1**, and every legacy path exists in `madden27_assets.sqlite`, so a
+**header-SHA1 match with vanilla** is a strong signal a file is unchanged and can be dropped from the port's scope
+the way the 2 zero-diff EBX were (it is what showed `defense_timeout.lua`/`libfile_common.lua` equal Gameplay 1.2.1).
+A length match alone cannot be dropped. 144 MB of playbooks may still collapse to a handful of genuinely changed
+files, which would change the size of decision 1 or 2 substantially. Offline, read-only, no box.
 
 ---
 
