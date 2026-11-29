@@ -25,7 +25,8 @@ SEEN=$(mktemp "${TMPDIR:-/tmp}/mu-board-listen.XXXXXX") || exit 1
 trap 'rm -f "$SEEN"' EXIT
 trap 'exit 0' HUP INT TERM
 
-# A render can restyle old headers. Scan only appended traffic while the projection banner is present.
+# A render can restyle old headers. Scan only appended traffic while the projection banner is present: a post below
+# the projection's end marker (render.py's END_MARKER) or the append marker is live append traffic.
 in_projection=0
 scan() {
   local first=""
@@ -45,6 +46,7 @@ scan() {
       cat
     } | awk -v projected="$in_projection" '
       /^<!-- Appended board messages -->$/ { appended = 1 }
+      /^<!-- End of mu_coord projection/ { appended = 1 }
       /^## M-[0-9][0-9][0-9][0-9]+ / {
         if (!projected || appended || $0 !~ / · #[^[:cntrl:]]+$/) print
       }

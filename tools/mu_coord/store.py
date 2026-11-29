@@ -94,6 +94,12 @@ CLAIMABLE_TASK_STATES = ("open", "partial")
 ARTIFACT_MAX_BYTES = 131_072
 # A message summary is a summary: the soft limit is truncated (with a warning) rather than refused.
 SUMMARY_SOFT_LIMIT = 1500
+# The verbatim `body` is the full text and is refused above this many UTF-8 bytes (audit-cp M-2848 L2): without a cap
+# a 20 MB post was accepted, and `append` writes the body to the board. 64 KiB keeps every realistic notice, hand-off
+# and audit report inline (the auditor's reports run to a few KB) while anything longer belongs in an `ART-` artifact.
+# It is measured in bytes, not characters, so a multibyte body cannot smuggle four times the storage past the cap;
+# a body at or below the limit is stored and read back byte-exact.
+BODY_HARD_LIMIT = 65_536
 
 # The two hardware resources whose interaction D5 cares about, and the event/trace name of the PC-1 hook.
 PC1_KEY = "pc:pc1"
@@ -122,6 +128,20 @@ _WINDOWS_ABS_RE = re.compile(r"^[A-Za-z]:[\\/]")
 # ASCII control chars (\x00-\x1f, \x7f) and Unicode line/paragraph separators (\u2028, \u2029) are refused in
 # non-summary header/Kind fields so no message metadata can inject a column-0 header into AGENT_CONVERSATION.md.
 _CONTROL_OR_LINE_SEP_RE = re.compile(r"[\x00-\x1f\x7f\u0085\u2028\u2029]")
+
+# `has_full_body` says `body` holds text the summary does not. `post_message` derives the summary by stripping the
+# body, so a body that differs from its summary only by trailing (or leading) whitespace is the same text, not a
+# fuller copy, and must not advertise a `show` hint (audit-cp M-2848 NIT). The trim set follows `str.strip()` for the
+# whitespace a board post realistically carries: ASCII whitespace plus NEL, NBSP and the two Unicode separators.
+_TRAILING_WHITESPACE_SQL = ("' ' || char(9) || char(10) || char(11) || char(12) || char(13)"
+                            " || char(133) || char(160) || char(8232) || char(8233)")
+HAS_FULL_BODY_SQL = f"(body IS NOT NULL AND TRIM(body, {_TRAILING_WHITESPACE_SQL}) <> summary)"
+
+# The inbox's own column list: every field a session routes on, deliberately without `body` (audit-cp M-2848 L2), so
+# an inbox poll does not carry every stored 64 KiB body; `has_full_body` and a `show M-<n>` read keep the full text
+# one call away.
+_INBOX_COLUMNS = ("m.id, m.trace_id, m.reply_to, m.sender_label, m.sender_model, m.principal, m.kind, m.topic,"
+                  " m.to_labels_json, m.to_roles_json, m.summary, m.artifact_path, m.created_at")
 
 
 # ------------------------------------------------------------------------------------------------- exceptions ---
@@ -1019,6 +1039,12 @@ class CoordStore:
         if kind not in KINDS:
             raise ValidationError(f"kind {kind!r} is not one of {', '.join(KINDS)}")
         body = "" if summary is None else str(summary)
+        body_bytes = len(body.encode("utf-8"))
+        if body_bytes > BODY_HARD_LIMIT:
+            raise ValidationError(
+                f"the message body is {body_bytes} UTF-8 bytes; BODY_HARD_LIMIT is {BODY_HARD_LIMIT} (64 KiB). "
+                f"Store anything longer as an artifact (put_artifact, up to {ARTIFACT_MAX_BYTES} bytes) and link it "
+                f"with artifact_path")
         summary = _required(body, "summary")
         warnings = []
         if len(summary) > SUMMARY_SOFT_LIMIT:
@@ -1220,7 +1246,8 @@ class CoordStore:
             params.extend(topics)
         params.append(int(limit))
         rows = self.conn.execute(
-            "SELECT m.*, d.recipient_label AS delivery_recipient, d.status AS delivery_status,"
+            f"SELECT {_INBOX_COLUMNS}, {HAS_FULL_BODY_SQL} AS has_full_body,"
+            " d.recipient_label AS delivery_recipient, d.status AS delivery_status,"
             " d.reason AS delivery_reason, d.acked_at AS delivery_acked_at"
             " FROM deliveries d JOIN messages m ON m.id = d.message_id"
             f" WHERE {' AND '.join(clauses)} ORDER BY m.id DESC LIMIT ?",
@@ -1228,7 +1255,8 @@ class CoordStore:
         ).fetchall()
         entries = [_inbox_entry(row) for row in rows]
         dlq_rows = self.conn.execute(
-            "SELECT m.*, d.recipient_label AS delivery_recipient, d.status AS delivery_status,"
+            f"SELECT {_INBOX_COLUMNS}, {HAS_FULL_BODY_SQL} AS has_full_body,"
+            " d.recipient_label AS delivery_recipient, d.status AS delivery_status,"
             " d.reason AS delivery_reason, d.acked_at AS delivery_acked_at"
             " FROM deliveries d JOIN messages m ON m.id = d.message_id"
             " WHERE d.status = 'dlq' AND m.sender_label = ? ORDER BY m.id DESC LIMIT ?",
@@ -1472,7 +1500,7 @@ class CoordStore:
             messages = cur.execute(
                 "SELECT id, trace_id, reply_to, sender_label, sender_model, principal, kind, topic,"
                 " to_labels_json, to_roles_json, summary, artifact_path, created_at,"
-                " (body IS NOT NULL AND body <> summary) AS has_full_body"
+                f" {HAS_FULL_BODY_SQL} AS has_full_body"
                 " FROM messages ORDER BY id DESC LIMIT ?",
                                    (int(recent_messages),)).fetchall()
             counts = {
@@ -1599,6 +1627,7 @@ def _message_row(row):
 
 def _inbox_entry(row, *, dlq_notice=False):
     entry = _message_row(row)
+    entry["has_full_body"] = bool(row["has_full_body"])
     entry["delivery"] = {
         "recipient_label": row["delivery_recipient"],
         "status": row["delivery_status"],

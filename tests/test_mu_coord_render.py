@@ -280,6 +280,28 @@ def test_render_archives_verbatim_board_and_preserves_long_body(tmp_path):
     assert f"show {message['number']}" in board.read_text()
 
 
+def test_projection_ends_with_an_end_marker_and_hints_only_real_full_bodies(tmp_path, monkeypatch):
+    """audit-cp M-2848 L1/NIT: the projection closes with `END_MARKER`, and a newline-only body gets no `show` hint."""
+    import tools.mu_coord.render as render
+    from tools.mu_coord.render import END_MARKER
+
+    store = make_store(tmp_path)
+    try:
+        register(store, "builder-1")
+        padded = store.post_message("builder-1", "deepseek-v4.1-flash", "NOTICE", "text \r\n\n")
+        full = store.post_message("builder-1", "deepseek-v4.1-flash", "NOTICE", "long " * 400)
+        text = render_board(store)
+        monkeypatch.setattr(render, "MAX_RENDERED_LINES", 8)
+        capped = render.render_board(store)
+    finally:
+        store.close()
+    assert text.splitlines()[-1] == END_MARKER
+    assert capped.splitlines()[-1] == END_MARKER, "the marker survives the line cap"
+    assert f"show {full['number']}" in text
+    assert f"show {padded['number']}" not in text
+    assert "truncated at" in capped
+
+
 def test_archive_failure_appends_without_overwriting(tmp_path):
     from tools.mu_coord.client import CoordClient
 

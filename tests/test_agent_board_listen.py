@@ -157,6 +157,23 @@ def test_rendered_topic_headers_are_delivered_by_listener(tmp_path):
     assert numbers(headers) == ["M-2763", "M-2764", "M-2765", "M-2766"], errors
 
 
+def test_end_of_projection_marker_delivers_appended_posts(tmp_path):
+    """audit-cp M-2848 L1: the marker render writes at the end of a projection marks traffic below it as appends."""
+    from tools.mu_coord.render import BANNER, END_MARKER
+
+    board = tmp_path / "board.md"
+    board.write_text(BANNER + END_MARKER + "\n", encoding="utf-8")
+    listener = Listener(board, "builder")
+    try:
+        time.sleep(SETTLE)
+        assert listener.wait_for(1, timeout=0.5) == []
+        with board.open("a") as stream:
+            stream.write("\n" + msg(11, "builder · #general"))
+        assert numbers(listener.wait_for(1)) == ["M-0011"]
+    finally:
+        listener.stop()
+
+
 def test_projection_switch_warns_without_replaying_rendered_headers(tmp_path):
     from tools.mu_coord.render import BANNER
 

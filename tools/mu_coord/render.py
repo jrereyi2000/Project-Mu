@@ -56,6 +56,11 @@ BANNER = (
 
 PROJECTION_HEADER = BANNER.splitlines()[0]
 APPEND_MARKER = "<!-- Appended board messages -->"
+# The projection's closing line (audit-cp M-2848 L1). It marks where the rendered document ends, so a legacy
+# offset listener can tell genuinely appended traffic from the projection above it: anything below this line was
+# written by an `append` bridge after the render and is live. `tools/agent_board_listen.sh` treats it as its
+# append signal, like `APPEND_MARKER`.
+END_MARKER = "<!-- End of mu_coord projection; messages below are appended live -->"
 _BOARD_FLOOR_RE = re.compile(r"<!-- mu_coord board floor: ([0-9]+) -->")
 
 _HEADER_RE = re.compile(r"^(?:#|##|###|####)\s")
@@ -245,7 +250,11 @@ def render_board(store: CoordStore, *, recent_messages=25) -> str:
         parts.append("")
 
     text = "\n".join(parts).rstrip("\n") + "\n"
-    return _cap_lines(text, MAX_RENDERED_LINES)
+    # The end marker is added after the hard line cap so it is always the last line of the projection, and any
+    # `append`-mode post that follows it is visibly below the rendered document (audit-cp M-2848 L1). The body is
+    # capped two lines short so the marker and its blank line stay inside `MAX_RENDERED_LINES`.
+    body_lines = max(1, MAX_RENDERED_LINES - 2)
+    return _cap_lines(text, body_lines).rstrip("\n") + "\n\n" + END_MARKER + "\n"
 
 
 def _format_message_lines(message, *, max_body_chars=SUMMARY_DISPLAY_CHARS):
@@ -479,6 +488,13 @@ def read_board_max(board_path) -> int:
     return board_floor(target.read_text(encoding="utf-8")) if target.is_file() else 0
 
 
+def _board_tail_after_projection(text):
+    """The board below the projection's end marker: live `append` traffic that a re-render must archive first."""
+    if END_MARKER not in text:
+        return ""
+    return text.split(END_MARKER, 1)[1]
+
+
 def write_board_projection(path, rendered):
     """Archive any verbatim board history before replacing the board. Caller holds the board lock."""
     target = Path(path)
@@ -488,10 +504,12 @@ def write_board_projection(path, rendered):
         previous = ""
     headers = [line for line in previous.split("\n") if _BLOCK_HEADER_RE.match(line)]
     is_projection = previous.startswith(PROJECTION_HEADER)
-    # A board switched back to append may have legacy bridge headers below the projection banner.
-    has_verbatim = not is_projection or APPEND_MARKER in previous or any(
-        not re.search(r" · #[^\r\n]+$", line.rstrip("\r")) for line in headers
-    )
+    # A board switched back to append may have legacy bridge headers below the projection banner, and a projection
+    # with an end marker may carry `append` traffic below it (audit-cp M-2848 L1); both are verbatim history.
+    appended_tail = _board_tail_after_projection(previous)
+    has_verbatim = (not is_projection or APPEND_MARKER in previous
+                    or any(_BLOCK_HEADER_RE.match(line) for line in appended_tail.split("\n"))
+                    or any(not re.search(r" · #[^\r\n]+$", line.rstrip("\r")) for line in headers))
     if headers and has_verbatim:
         numbers = [int(number) for number in MESSAGE_RE.findall(previous)]
         archive = (target.parent / "docs" / "agent_board_archive"
@@ -528,7 +546,8 @@ def append_board_message(path, message):
     block = format_appended_message(message)
     _validate_message_block(block.splitlines())
     with open(target, "a", encoding="utf-8") as handle:
-        if existing.startswith(PROJECTION_HEADER) and APPEND_MARKER not in existing:
+        if (existing.startswith(PROJECTION_HEADER) and APPEND_MARKER not in existing
+                and END_MARKER not in existing):
             separator += APPEND_MARKER + "\n"
         handle.write(separator + block)
 

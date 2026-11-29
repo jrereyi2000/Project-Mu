@@ -1022,6 +1022,43 @@ def test_message_body_round_trips_over_http_and_mcp(client):
     assert post(client, summary="short").json()["summary"] == "short"
 
 
+def test_http_and_mcp_refuse_a_body_above_64_kib(client, store):
+    """audit-cp M-2848 L2: the 64 KB cap is a typed 422 over HTTP and an isError over MCP; the limit still round-trips."""
+    from tools.mu_coord.store import BODY_HARD_LIMIT
+
+    register(client)
+    over = "a" * (BODY_HARD_LIMIT + 1)
+    refused = post(client, summary=over)
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"]["error"] == "ValidationError"
+
+    mcp_refused = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                           "params": {"name": "coord_post", "arguments": {
+                                               "sender_label": "alpha", "sender_model": "deepseek-v4.1-flash",
+                                               "kind": "NOTICE", "summary": over}}})
+    result = mcp_refused.json()["result"]
+    assert result["isError"] is True
+    assert "65536" in result["content"][0]["text"]
+    assert store.status_snapshot()["counts"]["messages"] == 0, "a refused body commits nothing"
+
+    at_limit = post(client, summary="a" * BODY_HARD_LIMIT)
+    assert at_limit.status_code == 200, at_limit.text
+    assert client.get(f"/messages/{at_limit.json()['number']}").json()["body"] == "a" * BODY_HARD_LIMIT
+
+
+def test_inbox_over_http_is_lean_and_carries_has_full_body(client):
+    """audit-cp M-2848 L2: every inbox poll no longer carries full bodies, only the flag and the summary."""
+    register(client)
+    register(client, "observer", role="auditor")
+    post(client, summary="short", to_labels=["observer"])
+    long_body = "long body " * 600
+    post(client, summary=long_body, to_labels=["observer"])
+    inbox = client.get("/inbox/observer").json()
+    assert [entry["summary"] for entry in inbox] == ["short", long_body[:1499].rstrip() + "…"]
+    assert all("body" not in entry for entry in inbox)
+    assert [entry["has_full_body"] for entry in inbox] == [False, True]
+
+
 def test_mcp_reports_typed_sqlite_busy(client, store):
     import sqlite3
 

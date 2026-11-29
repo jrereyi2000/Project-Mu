@@ -1413,6 +1413,22 @@ def test_resolve_bridge_uses_dotenv_url_without_a_local_db(monkeypatch):
     assert module.resolve_bridge({}) == (None, [])
 
 
+def test_a_body_above_64_kib_still_posts_to_the_board_with_a_bridge_warning(tmp_path):
+    """audit-cp M-2848 L2: the store's 64 KB cap never stops a session speaking; the board post stands, the plane skips."""
+    from tools.mu_coord.store import CoordStore
+
+    db = coord_db(tmp_path)
+    board = write_board(tmp_path)
+    body = "a" * 65_537
+    result = run(post_args(board), stdin=body, env={"MU_COORD_DB": str(db), "MU_COORD_BRIDGE": "on"})
+    assert result.returncode == 0, result.stderr
+    assert "posted M-" in result.stdout
+    assert "65536" in result.stderr, "the bridge warning names the cap"
+    assert body in board.read_text()
+    with CoordStore(db) as store:
+        assert store.status_snapshot()["counts"]["messages"] == 0
+
+
 def test_bridge_render_stores_verbatim_body_from_file(tmp_path):
     from tools.mu_coord.store import CoordStore
 

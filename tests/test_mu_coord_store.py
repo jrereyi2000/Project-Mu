@@ -24,6 +24,7 @@ from tools.mu_coord import CoordStore, LeaseConflictError, schema
 from tools.mu_coord.migrate_board import migrate
 from tools.mu_coord.store import (
     ARTIFACT_MAX_BYTES,
+    BODY_HARD_LIMIT,
     FencingTokenError,
     NotPermittedError,
     NotFoundError,
@@ -610,6 +611,67 @@ def test_only_the_human_decides_and_a_proposal_is_not_a_decision(tmp_path):
 
 
 # --------------------------------------------------------------------------------------------- snapshot ---
+
+def test_message_body_is_capped_at_64_kib_and_the_cap_is_lossless(tmp_path):
+    """audit-cp M-2848 L2: a body above `BODY_HARD_LIMIT` is refused; a body at the limit round-trips byte-exact."""
+    store = make_store(tmp_path)
+    try:
+        register(store, "alpha")
+        at_limit = "a" * BODY_HARD_LIMIT
+        posted = store.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", at_limit)
+        assert store.get_message(posted["number"])["body"] == at_limit
+        assert len(posted["summary"]) == 1500, "the summary stays the soft-limit preview"
+
+        with pytest.raises(ValidationError) as refused:
+            store.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", "a" * (BODY_HARD_LIMIT + 1))
+        assert "65536" in str(refused.value)
+        # The cap is on UTF-8 bytes, not characters: a multibyte body under the character count can still exceed it.
+        with pytest.raises(ValidationError):
+            store.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", "é" * ((BODY_HARD_LIMIT // 2) + 1))
+        assert store.status_snapshot()["counts"]["messages"] == 1, "a refused body commits nothing"
+    finally:
+        store.close()
+
+
+def test_inbox_is_lean_and_reports_has_full_body(tmp_path):
+    """audit-cp M-2848 L2: `get_inbox` carries `has_full_body`, never every body; `get_message` stays the full path."""
+    store = make_store(tmp_path)
+    try:
+        register(store, "alpha")
+        register(store, "observer")
+        short = store.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", "short note", to_labels=["observer"])
+        long_body = "long body " * 600
+        long = store.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", long_body, to_labels=["observer"])
+        inbox = {entry["number"]: entry for entry in store.get_inbox("observer")}
+        assert "body" not in inbox[short["number"]]
+        assert "body" not in inbox[long["number"]]
+        assert inbox[short["number"]]["has_full_body"] is False
+        assert inbox[long["number"]]["has_full_body"] is True
+        assert store.get_message(long["number"])["body"] == long_body
+    finally:
+        store.close()
+
+
+def test_has_full_body_ignores_a_trailing_newline_or_whitespace(tmp_path):
+    """audit-cp M-2848 NIT: a body that differs only by trailing whitespace carries no spurious `show` hint."""
+    store = make_store(tmp_path)
+    try:
+        register(store, "alpha")
+        register(store, "observer")
+        padded = store.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", "text \r\n\n", to_labels=["observer"])
+        real = store.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", "long " * 400, to_labels=["observer"])
+        snapshot = store.status_snapshot()
+        inbox = {entry["number"]: entry for entry in store.get_inbox("observer")}
+        assert inbox[padded["number"]]["has_full_body"] is False
+        assert inbox[real["number"]]["has_full_body"] is True
+        recent = {row["id"]: row for row in snapshot["messages"]}
+        assert not recent[padded["message_id"]]["has_full_body"]
+        assert recent[real["message_id"]]["has_full_body"]
+        # The padded body is still stored verbatim for `show`.
+        assert store.get_message(padded["number"])["body"] == "text \r\n\n"
+    finally:
+        store.close()
+
 
 def test_status_snapshot_reports_every_section(tmp_path):
     store = make_store(tmp_path)
