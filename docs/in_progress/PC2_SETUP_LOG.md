@@ -181,8 +181,10 @@ Madden launch. Nothing here is a season: no `pc:pc2` claim, no game window, no d
 `persona_core_aliases` **9319**, `relationship_pending_events` **0**, `persona_relationship_events` **0**;
 switchboard **`producers` = shadow (p5-02-1)** and **`relationships` = shadow (p5-02-1)**, nothing else set.
 
-**Still open before a season starts:** JR's word on EA cloud saves being off (the clone is made, the
-season is not), whether the run needs `CAREER-SB22FIXED` (absent here), and PC-1's release of `pc:pc1`
-plus a `pc:pc2` claim for the launch half. `M27_Unlockedv84B` stays **off** — it is the
-`Madden27.exe+0x119018A` crash on this box and PC-1's own `Mu Tune` baseline runs without it; turning it
-on is JR's call alone and would break parity with the P4 run.
+**JR's answers, 2026-11-29:** *leave `M27_Unlockedv84B` off*; *cloud saves are automatically off*;
+*`scp CAREER-SB22FIXED`*. So the pack set stands as above (no `M27_Unlockedv84B`, no divergence from
+PC-1's `Mu Tune`), the saves folder is PC-2's own, and `CAREER-SB22FIXED` was copied in from PC-1 —
+5,662,392 B, sha256 `895cdbcb…55422`, mtime restored to the nanosecond (`1795203628.939682000`).
+**Still open before a season starts:** PC-1's release of `pc:pc1` (released at 11:4x; nothing running
+there now) and a `pc:pc2` claim for the launch half, plus PC-1's answer on whether the P5 run needs the
+chart-fixed source or `CAREER-MU2026` alone.

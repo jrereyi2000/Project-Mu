@@ -327,6 +327,10 @@ export MADDEN_SAVES_DIR="/mnt/c/Users/<pc2 user>/Documents/Madden NFL 27/saves"
   runs on PC-2**. It also runs the other way: a save written on PC-2 can appear in PC-1's folder
   while a run or `pipeline.watch_save` is using it. A `CAREER-TUNE-P2-*` file appearing in PC-1's
   folder is PC-2's sync, not a save to load or ingest.
+- **JR's word, 2026-11-29: cloud saves are off**, so PC-2's saves folder is its own and a run may
+  write `CAREER-TUNE-P2-*` there. `CAREER-SB22FIXED` was added to it the same day
+  (sha256 `895cdbcb…55422`, 5,662,392 B) from PC-1, so the chart-fixed source is beside
+  `CAREER-MU2026` (`c3cb82f7…`) if a run wants it.
 - After every run: the folder holds `<save>` and exactly `<save>-AUTOSAVE`.
 
 ## 5. One database writer only
