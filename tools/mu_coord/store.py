@@ -131,10 +131,12 @@ _CONTROL_OR_LINE_SEP_RE = re.compile(r"[\x00-\x1f\x7f\u0085\u2028\u2029]")
 
 # `has_full_body` says `body` holds text the summary does not. `post_message` derives the summary by stripping the
 # body, so a body that differs from its summary only by trailing (or leading) whitespace is the same text, not a
-# fuller copy, and must not advertise a `show` hint (audit-cp M-2848 NIT). The trim set follows `str.strip()` for the
-# whitespace a board post realistically carries: ASCII whitespace plus NEL, NBSP and the two Unicode separators.
-_TRAILING_WHITESPACE_SQL = ("' ' || char(9) || char(10) || char(11) || char(12) || char(13)"
-                            " || char(133) || char(160) || char(8232) || char(8233)")
+# fuller copy, and must not advertise a `show` hint (audit-cp M-2848 NIT, R2). The trim set matches Python `str.strip()`:
+# ASCII whitespace (including \x1c-\x1f), NEL, NBSP, Ogham space (U+1680), U+2000-U+200A, LS/PS, NNBSP (U+202F),
+# MMSP (U+205F), and ideographic space (U+3000).
+_TRAILING_WHITESPACE_SQL = ("char(9, 10, 11, 12, 13, 28, 29, 30, 31, 32, 133, 160, 5760, "
+                            "8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, "
+                            "8232, 8233, 8239, 8287, 12288)")
 HAS_FULL_BODY_SQL = f"(body IS NOT NULL AND TRIM(body, {_TRAILING_WHITESPACE_SQL}) <> summary)"
 
 # The inbox's own column list: every field a session routes on, deliberately without `body` (audit-cp M-2848 L2), so
@@ -551,21 +553,31 @@ class CoordStore:
         label = _required(label, "session label")
         _reject_reserved_human_label(label, jr=jr, what="session label")
         label = _label(label, "session label")
+        # Fast pre-transaction check when caller fields alone already exceed the hard body limit (audit-cp R1).
+        raw_signoff_bytes = (len(_one_line(landed).encode("utf-8"))
+                             + len(_one_line(open_items).encode("utf-8"))
+                             + len(_one_line(summary).encode("utf-8")))
+        if raw_signoff_bytes > BODY_HARD_LIMIT:
+            _validate_signoff_body_bytes(raw_signoff_bytes)
         with self._write() as cur:
             session = self._session(cur, label)
             if session["status"] == "signed_off":
                 return dict(session)
+            leases = cur.execute("SELECT * FROM leases WHERE holder_label = ?", (label,)).fetchall()
+            released_keys = [lease["resource_key"] for lease in leases if not _is_detached(lease, session)]
+            kept_keys = [lease["resource_key"] for lease in leases if _is_detached(lease, session)]
+            signoff_summary = _signoff_text(label, session["role"], landed=landed, open_items=open_items,
+                                            summary=summary, released=released_keys, kept=kept_keys)
+            _validate_signoff_body_bytes(len(signoff_summary.encode("utf-8")))
             now = utc_now()
             now_iso = to_iso(now)
-            released, kept = self._release_held_leases(cur, label, session, reason="sign_off")
+            released, kept = self._release_held_leases(cur, label, session, reason="sign_off", leases=leases)
             closed_questions = []
             for row in cur.execute("SELECT id, topic FROM messages WHERE sender_label = ? AND kind = 'QUESTION'",
                                    (label,)).fetchall():
                 closed_questions.append(row["id"])
                 self._event(cur, "question.close", label, "message", _message_number(row["id"]),
                             {"reason": "author_signed_off"})
-            signoff_summary = _signoff_text(label, session["role"], landed=landed, open_items=open_items,
-                                           summary=summary, released=released, kept=kept)
             cur.execute(
                 "UPDATE sessions SET status = 'signed_off', signed_off_at = ?, last_heartbeat_at = ?,"
                 " signoff_summary = ? WHERE label = ?",
@@ -588,10 +600,12 @@ class CoordStore:
             result["message"] = message
             return result
 
-    def _release_held_leases(self, cur, label, session, *, reason):
+    def _release_held_leases(self, cur, label, session, *, reason, leases=None):
         """Release the label's non-detached leases, keeping detached ones; returns (released, kept) resource keys."""
         released, kept = [], []
-        for lease in cur.execute("SELECT * FROM leases WHERE holder_label = ?", (label,)).fetchall():
+        if leases is None:
+            leases = cur.execute("SELECT * FROM leases WHERE holder_label = ?", (label,)).fetchall()
+        for lease in leases:
             if _is_detached(lease, session):
                 kept.append(lease["resource_key"])
                 self._event(cur, "lease.transfer_requested", label, "lease", lease["resource_key"],
@@ -1636,6 +1650,15 @@ def _inbox_entry(row, *, dlq_notice=False):
     }
     entry["dlq"] = bool(dlq_notice) or row["delivery_status"] == "dlq"
     return entry
+
+
+def _validate_signoff_body_bytes(byte_len):
+    """Refuse an oversized sign_off summary before mutating any session, lease, question, or message."""
+    if byte_len > BODY_HARD_LIMIT:
+        raise ValidationError(
+            f"sign_off body is {byte_len} UTF-8 bytes; BODY_HARD_LIMIT is {BODY_HARD_LIMIT} (64 KiB). "
+            f"Keep sign_off summary/landed/open_items concise or store details as an artifact "
+            f"(put_artifact, up to {ARTIFACT_MAX_BYTES} bytes)")
 
 
 def _signoff_text(label, role, *, landed=None, open_items=None, summary="", released=None, kept=None):

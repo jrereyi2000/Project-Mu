@@ -65,7 +65,7 @@ _BOARD_FLOOR_RE = re.compile(r"<!-- mu_coord board floor: ([0-9]+) -->")
 
 _HEADER_RE = re.compile(r"^(?:#|##|###|####)\s")
 _FENCE_RE = re.compile(r"^```")
-BODY_FORGER_RE = re.compile(r"^(?:## |\*\*Kind:\*\*)")
+BODY_FORGER_RE = re.compile(r"^(?:## |\*\*Kind:\*\*|<!--)")
 MESSAGE_RE = re.compile(r"^## M-(\d{4,}) ", re.M)
 _CONTROL_OR_LINE_SEP_RE = re.compile(r"[\x00-\x1f\x7f\u0085\u2028\u2029]+")
 _BLOCK_HEADER_RE = re.compile(r"^## M-\d{4,} ")
@@ -124,11 +124,12 @@ def _sanitised_lines(text):
     """Body lines that cannot read as board structure.
 
     The rendered file is Markdown a human and (transitionally) the legacy readers parse, so a message body must not
-    contribute a column-0 `## ` header or a `**Kind:**` line. Indenting such a line keeps it visible and harmless.
+    contribute a column-0 `## ` header, a `**Kind:**` line, a code fence, or an HTML comment marker (`<!-- ...`).
+    Indenting such a line keeps it visible and harmless.
     """
     out = []
     for line in str(text or "").splitlines():
-        if _HEADER_RE.match(line) or line.startswith("**Kind:**") or _FENCE_RE.match(line):
+        if _HEADER_RE.match(line) or line.startswith("**Kind:**") or _FENCE_RE.match(line) or line.startswith("<!--"):
             line = "  " + line
         out.append(line.rstrip())
     return out
@@ -488,11 +489,19 @@ def read_board_max(board_path) -> int:
     return board_floor(target.read_text(encoding="utf-8")) if target.is_file() else 0
 
 
+def _has_marker_line(text, *markers):
+    """Return True when `text` has a whole line (ignoring trailing CR) equal to one of `markers`."""
+    targets = set(markers)
+    return any(line.rstrip("\r") in targets for line in text.splitlines())
+
+
 def _board_tail_after_projection(text):
-    """The board below the projection's end marker: live `append` traffic that a re-render must archive first."""
-    if END_MARKER not in text:
-        return ""
-    return text.split(END_MARKER, 1)[1]
+    """The board below the projection's end/append marker: live `append` traffic that a re-render must archive first."""
+    lines = text.splitlines(keepends=True)
+    for idx, line in enumerate(lines):
+        if line.rstrip("\r\n") in (END_MARKER, APPEND_MARKER):
+            return "".join(lines[idx + 1:])
+    return ""
 
 
 def write_board_projection(path, rendered):
@@ -507,7 +516,7 @@ def write_board_projection(path, rendered):
     # A board switched back to append may have legacy bridge headers below the projection banner, and a projection
     # with an end marker may carry `append` traffic below it (audit-cp M-2848 L1); both are verbatim history.
     appended_tail = _board_tail_after_projection(previous)
-    has_verbatim = (not is_projection or APPEND_MARKER in previous
+    has_verbatim = (not is_projection or _has_marker_line(previous, APPEND_MARKER)
                     or any(_BLOCK_HEADER_RE.match(line) for line in appended_tail.split("\n"))
                     or any(not re.search(r" · #[^\r\n]+$", line.rstrip("\r")) for line in headers))
     if headers and has_verbatim:
@@ -546,8 +555,8 @@ def append_board_message(path, message):
     block = format_appended_message(message)
     _validate_message_block(block.splitlines())
     with open(target, "a", encoding="utf-8") as handle:
-        if (existing.startswith(PROJECTION_HEADER) and APPEND_MARKER not in existing
-                and END_MARKER not in existing):
+        if (existing.startswith(PROJECTION_HEADER)
+                and not _has_marker_line(existing, APPEND_MARKER, END_MARKER)):
             separator += APPEND_MARKER + "\n"
         handle.write(separator + block)
 

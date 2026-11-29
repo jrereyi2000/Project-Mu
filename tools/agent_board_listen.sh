@@ -45,8 +45,9 @@ scan() {
       printf '%s\n' "$first"
       cat
     } | awk -v projected="$in_projection" '
-      /^<!-- Appended board messages -->$/ { appended = 1 }
-      /^<!-- End of mu_coord projection/ { appended = 1 }
+      { sub(/\r$/, "") }
+      $0 == "<!-- Appended board messages -->" { appended = 1 }
+      $0 == "<!-- End of mu_coord projection; messages below are appended live -->" { appended = 1 }
       /^## M-[0-9][0-9][0-9][0-9]+ / {
         if (!projected || appended || $0 !~ / · #[^[:cntrl:]]+$/) print
       }

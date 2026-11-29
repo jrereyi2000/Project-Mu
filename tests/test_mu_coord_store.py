@@ -1208,3 +1208,88 @@ def test_open_old_schema_keeps_historical_summary_and_adds_full_body(tmp_path):
         assert store.get_message(posted["number"])["body"] == "  new body  "
     with CoordStore(db) as reopened:
         assert reopened.get_message("M-0001")["body"] is None
+
+
+def test_sign_off_rejects_oversized_summary_before_mutating_both_message_modes(tmp_path):
+    """audit-cp R1: huge sign_off summary fails with sign-off ValidationError before mutating, even with post_message=False."""
+    store = make_store(tmp_path)
+    try:
+        register(store, "alpha")
+        store.claim_lease("file:x.py", "alpha", "pc1", "editing x.py", ttl_seconds=600)
+        store.post_message("alpha", "deepseek-v4.1-flash", "QUESTION", "open question?")
+        huge = "s" * 65400
+
+        for post_message in (True, False):
+            with pytest.raises(ValidationError) as exc_info:
+                store.sign_off("alpha", summary=huge, post_message=post_message)
+            err = str(exc_info.value)
+            assert "sign_off" in err and str(BODY_HARD_LIMIT) in err
+
+            session = store.conn.execute("SELECT * FROM sessions WHERE label = ?", ("alpha",)).fetchone()
+            assert session["status"] == "active"
+            assert session["signoff_summary"] is None
+            lease = store.conn.execute("SELECT holder_label FROM leases WHERE resource_key = ?", ("file:x.py",)).fetchone()
+            assert lease["holder_label"] == "alpha"
+            events = store.conn.execute("SELECT event_type FROM events ORDER BY seq").fetchall()
+            assert [row["event_type"] for row in events] == ["session.start", "lease.claim", "msg.post"]
+            assert store.status_snapshot()["counts"]["messages"] == 1
+    finally:
+        store.close()
+
+
+def test_has_full_body_ignores_all_unicode_python_whitespace(tmp_path):
+    """audit-cp R2: trailing Python Unicode whitespace (U+3000, U+2000-200A, U+1680, U+202F, U+205F, \\x1c-\\x1f) gives False."""
+    store = make_store(tmp_path)
+    try:
+        register(store, "alpha")
+        register(store, "observer")
+        samples = [
+            "ideographic\u3000",
+            "enquads\u2000\u2001\u2005\u200a",
+            "ogham\u1680",
+            "nnbsp\u202f",
+            "mmsp\u205f",
+            "separators\x1c\x1d\x1e\x1f",
+        ]
+        posted = [
+            store.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", text, to_labels=["observer"])
+            for text in samples
+        ]
+        inbox = {entry["number"]: entry for entry in store.get_inbox("observer")}
+        recent = {row["id"]: row for row in store.status_snapshot()["messages"]}
+        for item, raw in zip(posted, samples):
+            assert inbox[item["number"]]["has_full_body"] is False, f"spurious True for {raw!r}"
+            assert not recent[item["message_id"]]["has_full_body"], f"snapshot True for {raw!r}"
+            assert store.get_message(item["number"])["body"] == raw
+    finally:
+        store.close()
+
+
+def test_cli_inbox_human_view_hints_show_only_when_has_full_body(tmp_path, monkeypatch, capsys):
+    """audit-cp R3: CLI human inbox prints `show M-<n>` when `has_full_body` is true; `--json` is unchanged."""
+    import json
+
+    from tools.mu_coord.__main__ import main
+
+    db = tmp_path / "coord.db"
+    board = tmp_path / "board.md"
+    monkeypatch.setenv("MU_BOX", "pc1")
+    monkeypatch.setenv("MU_COORD_URL", "")
+    monkeypatch.setenv("MU_COORD_PROJECTION_MODE", "append")
+
+    with CoordStore(db) as store:
+        store.register_session("alpha", "deepseek-v4.1-flash", "deepseek", "builder", "pc1")
+        store.register_session("observer", "deepseek-v4.1-flash", "deepseek", "auditor", "pc1")
+        store.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", "short note", to_labels=["observer"])
+        store.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", "long body " * 300, to_labels=["observer"])
+
+    assert main(["inbox", "--db", str(db), "--board", str(board), "--label", "observer"]) == 0
+    human_out = capsys.readouterr().out
+    lines = {line.split(" · ")[0]: line for line in human_out.strip().splitlines()}
+    assert "show M-0001" not in lines["M-0001"]
+    assert "show M-0002" in lines["M-0002"]
+
+    assert main(["inbox", "--db", str(db), "--board", str(board), "--label", "observer", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert [entry["has_full_body"] for entry in payload] == [False, True]
+    assert all("body" not in entry for entry in payload)

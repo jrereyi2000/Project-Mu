@@ -190,3 +190,50 @@ def test_projection_switch_warns_without_replaying_rendered_headers(tmp_path):
         assert numbers(listener.wait_for(1)) == ["M-0010"]
     finally:
         listener.stop()
+
+
+def test_listener_ignores_quoted_or_prefixed_markers_in_rendered_projection(tmp_path):
+    """audit-cp N1: only exact unindented END_MARKER/APPEND_MARKER lines turn on live-append scanning."""
+    from tools.mu_coord.render import APPEND_MARKER, BANNER, END_MARKER, render_board
+    from tools.mu_coord.store import CoordStore
+
+    board = tmp_path / "board.md"
+    store = CoordStore(tmp_path / "coord.db")
+    try:
+        store.register_session("alpha", "gpt-6.2-sol", "codex", "builder", "pc1")
+        store.register_session("builder", "deepseek-v4.1-flash", "deepseek", "builder", "pc1")
+        store.post_message("alpha", "gpt-6.2-sol", "NOTICE", "initial", to_labels=["builder"])
+        board.write_text(render_board(store), encoding="utf-8")
+
+        listener = Listener(board, "builder")
+        try:
+            time.sleep(SETTLE)
+            # 1) Render a new message quoting END_MARKER/APPEND_MARKER at column 0 followed by another message.
+            store.post_message(
+                "alpha", "gpt-6.2-sol", "NOTICE",
+                f"Quote:\n```markdown\n{END_MARKER}\n{APPEND_MARKER}\n```\n",
+                to_labels=["builder"],
+            )
+            store.post_message("alpha", "gpt-6.2-sol", "NOTICE", "after quoted marker", to_labels=["builder"])
+            board.write_text(render_board(store), encoding="utf-8")
+            assert listener.wait_for(1, timeout=0.6) == []
+
+            # 2) Also ensure a column-0 prefix match like `<!-- End of mu_coord projection (quoted) -->` never trips.
+            board.write_text(
+                BANNER
+                + "<!-- End of mu_coord projection (quoted) -->\n"
+                + msg(98, "builder · #general")
+                + END_MARKER
+                + "\r\n",
+                encoding="utf-8",
+            )
+            assert listener.wait_for(1, timeout=0.6) == []
+
+            # 3) A genuine append below END_MARKER (even with CRLF above) is still delivered.
+            with board.open("a", encoding="utf-8") as stream:
+                stream.write(msg(99, "builder · #general"))
+            assert numbers(listener.wait_for(1)) == ["M-0099"]
+        finally:
+            listener.stop()
+    finally:
+        store.close()

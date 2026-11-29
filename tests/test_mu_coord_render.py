@@ -341,3 +341,34 @@ def test_archive_failure_appends_without_overwriting(tmp_path):
     assert any("archive" in warning and "appended" in warning for warning in message["warnings"])
     assert board.read_bytes().startswith(original)
     assert b"new body" in board.read_bytes()
+
+
+def test_render_indents_quoted_markers_and_re_render_does_not_rearchive(tmp_path):
+    """audit-cp N1: column-0 END_MARKER/APPEND_MARKER in a body cannot forge a marker line or trigger re-archiving."""
+    from tools.mu_coord.client import CoordClient
+    from tools.mu_coord.render import APPEND_MARKER, END_MARKER, _board_tail_after_projection
+
+    board = tmp_path / "board.md"
+    settings = {"db_path": tmp_path / "coord.db", "board_path": board,
+                "projection_mode": "render", "env": {}}
+    with CoordClient(**settings) as client:
+        client.register_session("alpha", "gpt-6.2-sol", "codex", "builder", "pc1")
+        client.post_message(
+            "alpha", "gpt-6.2-sol", "NOTICE",
+            f"Quoting end marker:\n```markdown\n{END_MARKER}\n```\n",
+        )
+        client.post_message(
+            "alpha", "gpt-6.2-sol", "NOTICE",
+            f"Quoting append marker:\n{APPEND_MARKER}\nInline {END_MARKER}",
+        )
+        # A third render-mode post re-renders while the first two messages stay in the 25 recent ones.
+        client.post_message("alpha", "gpt-6.2-sol", "NOTICE", "pure re-render")
+
+    rendered = board.read_text(encoding="utf-8")
+    lines = rendered.splitlines()
+    archives = list((tmp_path / "docs" / "agent_board_archive").glob("*.md"))
+    assert archives == [], f"pure re-render archived rendered boards: {archives}"
+    assert lines[-1] == END_MARKER
+    assert [line for line in lines if line.rstrip("\r") == END_MARKER] == [END_MARKER]
+    assert [line for line in lines if line.rstrip("\r") == APPEND_MARKER] == []
+    assert _board_tail_after_projection(rendered) == ""

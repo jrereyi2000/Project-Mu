@@ -247,9 +247,11 @@ def cmd_inbox(args):
                 print(f"{args.label}: nothing unread")
                 return
             for entry in entries:
+                number = entry.get("number") or f"M-{int(entry['id']):04d}"
                 flag = " [DLQ]" if entry.get("dlq") else ""
-                print(f"{entry.get('number', entry.get('id'))} · {entry['kind']} · from {entry['sender_label']} "
-                      f"· {entry['topic']}{flag} · {_one_line(entry['summary'])}")
+                hint = f" · show {number}" if entry.get("has_full_body") else ""
+                print(f"{number} · {entry['kind']} · from {entry['sender_label']} "
+                      f"· {entry['topic']}{flag} · {_one_line(entry['summary'])}{hint}")
 
         _emit(messages, args, human)
 
