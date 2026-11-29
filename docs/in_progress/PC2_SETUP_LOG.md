@@ -188,3 +188,10 @@ PC-1's `Mu Tune`), the saves folder is PC-2's own, and `CAREER-SB22FIXED` was co
 **Still open before a season starts:** PC-1's release of `pc:pc1` (released at 11:4x; nothing running
 there now) and a `pc:pc2` claim for the launch half, plus PC-1's answer on whether the P5 run needs the
 chart-fixed source or `CAREER-MU2026` alone.
+
+## 2026-11-29, evening — P5-02 shadow season ran on PC-2
+
+The season P5-02 asks for is done: `producers` + `relationships` observe-only for 2026, 22 stops
+advanced and ingested, `persona_relationship_events` **0 → 135,168** with no duplicate
+`source_event_id` and 2,325 of 3,236 profiles covered. Full report, method and the PC-2 operational
+findings: `docs/in_progress/P5_02_SHADOW_SEASON_PC2.md`.
