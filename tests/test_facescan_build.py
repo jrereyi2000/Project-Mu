@@ -1531,6 +1531,36 @@ def test_validate_duplicate_rejects_missing_pointers_rewritten():
         assert "rebuild MmcHarness.exe (tools/mmc_harness/build.sh)" in msg
 
 
+def test_validate_duplicate_rejects_non_int_pointers_rewritten():
+    """audit-cp M-2804 N1: only a real int is accepted for pointers_rewritten.
+
+    ``int()`` used to coerce a float (``1.5`` -> ``1``), a numeric string (``"3"``)
+    and a whole-valued float (``3.0``); each is now refused instead of counted.
+    """
+    base_payload = {
+        "ok": True,
+        "source": "anzalonealex_12613",
+        "new_asset": "BassTyler_21170",
+        "folder": "content/characters/player/players/b/basstyler_21170",
+        "resources": [
+            {"type": "MeshSet", "name": "basstyler_21170_mesh"},
+            {"type": "Texture", "name": "basstyler_21170_color"},
+        ],
+        "brt_updated": True,
+        "sbd_updated": True,
+        "references_rewritten": 3,
+        "pointers_rewritten": 10,
+    }
+    contract = build_cli._validate_duplicate(base_payload, "BassTyler_21170")
+    assert contract["pointers_rewritten"] == 10
+
+    for value in (1.5, "3", 3.0):
+        with pytest.raises(FacescanError, match="non-numeric pointers_rewritten"):
+            build_cli._validate_duplicate(
+                {**base_payload, "pointers_rewritten": value}, "BassTyler_21170"
+            )
+
+
 def test_build_cohort_rejects_missing_pointers_rewritten_without_importing_texture(tmp_path):
     """audit-cp M-2793 L1: a fake harness reply omitting pointers_rewritten (or returning None)
     returns ok: False for that row and never calls import-texture.

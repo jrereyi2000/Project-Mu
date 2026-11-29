@@ -328,13 +328,12 @@ def _validate_duplicate(result: Any, asset_name: str) -> dict:
             f"duplicate-face for {new_asset} returned non-numeric pointers_rewritten="
             f"{result.get('pointers_rewritten')!r}"
         )
-    try:
-        pointers = int(result["pointers_rewritten"])
-    except (TypeError, ValueError) as exc:
+    if not isinstance(result["pointers_rewritten"], int):
         raise FacescanError(
             f"duplicate-face for {new_asset} returned non-numeric pointers_rewritten="
             f"{result.get('pointers_rewritten')!r}"
-        ) from exc
+        )
+    pointers = result["pointers_rewritten"]
     if pointers <= 0:
         raise FacescanError(
             f"duplicate-face for {new_asset} rewrote 0 external pointers "
