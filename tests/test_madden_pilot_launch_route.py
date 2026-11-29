@@ -226,6 +226,38 @@ def test_the_direct_route_records_its_route_pack_state_and_caps(tmp_path, notice
     assert result_json(tmp_path)["launch_route"] == "direct-exe"
 
 
+def test_the_direct_route_records_a_missing_datapath_without_failing_applied(tmp_path, notices,
+                                                                            monkeypatch):
+    """The direct route starts `Madden27.exe` itself, with no arguments. Its proof of the applied
+    pack is `direct_state` (manager config, a nonempty tree and `datapath.old` naming the pack),
+    taken before the start, so the measured absence of `-dataPath` is recorded with a note and
+    does not turn a tree MMC really applied into `applied_verified: false`."""
+    from tests.test_madden_pilot_jobs import applied_tree, pack_config
+
+    exe = direct_exe(tmp_path)
+    manager = tmp_path / "MMC"
+    manager.mkdir()
+    monkeypatch.setenv("MMC_CONFIG", pack_config(tmp_path))
+    monkeypatch.setenv(jobs.MODDATA_DIR_ENV, str(tmp_path / "ModData"))
+    monkeypatch.setenv("MMC_MANAGER_DIR", str(manager))
+    monkeypatch.delenv("MU_LAUNCH_TASK", raising=False)
+    applied_tree(tmp_path)
+    fake, _ = fake_madden(start="MAIN_MENU")
+    identity = {"pid": 111, "started": 1000.0, "name": "Madden27.exe",
+                "command_line": '"C:\\Games\\Madden27.exe"', "data_path": None}
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=lambda argv: None,
+                      madden_running=lambda: False, manager_running=lambda: False, folder=tmp_path,
+                      direct_exe=str(exe), packs=applied_pack("Mu Test"),
+                      process_identity=lambda: identity, preflight=False)
+    assert out["status"] == "ok", out
+    assert out["launch_route"] == "direct-exe" and out["direct_exe"] == str(exe)
+    assert out["data_path_expected"] == "ModData\\Mu Test" and out["data_path_actual"] is None
+    assert out["data_path_verified"] is False
+    assert "direct-exe" in out["data_path_note"] and "datapath.old" in out["data_path_note"]
+    assert out["applied_verified"] is True and out["applied"]["verified"] is True
+    assert "reason" not in out["applied"]
+
+
 def test_a_missing_direct_exe_is_refused_before_a_key_or_a_start(tmp_path, notices):
     fake, _ = fake_madden(start="MAIN_MENU")
     ran = []

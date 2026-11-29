@@ -626,7 +626,10 @@ def test_process_identity_and_start_time_are_the_identity(tmp_path):
         stdout = "4242|1700000000|Madden27\n"
 
     got = process_check.madden_process_identity(run=lambda *a, **k: Result())
-    assert got == {"pid": 4242, "started": 1_700_000_000.0, "name": "Madden27"}
+    # The identity is still pid/start/name; the probe adds the launch provenance, and a
+    # Get-Process-only answer (three fields) has no command line to read.
+    assert got == {"pid": 4242, "started": 1_700_000_000.0, "name": "Madden27",
+                   "command_line": None, "data_path": None}
     assert process_check.same_process_identity(
         got, {"pid": 4242, "started": 1_700_000_001.5})
     assert not process_check.same_process_identity(

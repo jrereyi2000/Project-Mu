@@ -11,6 +11,7 @@ Reference:
 """
 from contextlib import contextmanager
 import os
+import re
 import shutil
 import subprocess
 from typing import Callable, Generator, List, Mapping, Optional, Sequence, Union
@@ -75,6 +76,24 @@ def _find_tasklist_exe() -> Optional[str]:
     wsl_path = "/mnt/c/Windows/System32/tasklist.exe"
     if os.path.exists(wsl_path):
         return wsl_path
+    return None
+
+
+POWERSHELL_WSL_FALLBACK = (
+    "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe")
+
+
+def _find_powershell_exe() -> Optional[str]:
+    """Locate powershell.exe on Windows or WSL2, the same way `_find_tasklist_exe` does.
+
+    A WSL shell often has no Windows `PATH` entry, so `shutil.which` misses a PowerShell that is
+    right there on the mounted system drive; the measured Windows path is the fallback. None means
+    this machine cannot answer a process question, which every caller reads as unknown."""
+    which_path = shutil.which("powershell.exe")
+    if which_path:
+        return which_path
+    if os.path.exists(POWERSHELL_WSL_FALLBACK):
+        return POWERSHELL_WSL_FALLBACK
     return None
 
 
@@ -209,27 +228,98 @@ def is_madden_running_checked(process_names: Optional[Sequence[str]] = None) -> 
 
 # A process's start time is what makes its PID an *identity*: Windows reuses PIDs, so a saved
 # PID alone cannot prove the same game instance is still the one a launch verified (F6).
+#
+# The same read carries the launch's provenance: `Win32_Process.CommandLine` holds the arguments
+# MMC (or EA Desktop, or a person) started the game with — above all `-dataPath "ModData\<pack>"`,
+# which is the pack the game reads. A vanilla `Madden27.exe` has no such argument, so a launch
+# receipt can tell a pack launch from a vanilla one; that is what `jobs.launch`'s
+# `data_path_verified` records. `Get-CimInstance` is the only route to a command line (Get-Process
+# cannot read one), so CIM is tried first and `Get-Process` is the fallback for a machine where the
+# WMI service refuses — that fallback still gives the pid/start identity, just not the arguments.
+# `CreationDate` is converted to UTC epoch seconds exactly as `StartTime` is, so the identity a
+# receipt saved before this probe existed still compares with `same_process_identity`.
 _IDENTITY_SCRIPT = (
-    "$names = {names}; "
-    "$p = Get-Process -Name $names -ErrorAction SilentlyContinue | "
+    "$ErrorActionPreference = 'Stop'; "
+    "$wanted = @(__NAMES__); "
+    "$row = $null; "
+    "try { "
+    "$row = Get-CimInstance Win32_Process -Filter (__FILTER__) -ErrorAction Stop | "
+    "Where-Object { $wanted -contains (($_.Name -replace '(?i)\\.exe$', '').ToLower()) } | "
+    "Sort-Object CreationDate | Select-Object -First 1 "
+    "} catch { $row = $null }; "
+    "if ($row) { "
+    "$u = $row.CreationDate.ToUniversalTime(); "
+    "$e = [int64]($u.Subtract([datetime]::new(1970,1,1,0,0,0,[DateTimeKind]::Utc)).TotalSeconds); "
+    "$c = $row.CommandLine; if ($null -eq $c) { $c = '' }; "
+    "Write-Output ('{0}|{1}|{2}|{3}' -f $row.ProcessId, $e, $row.Name, $c) "
+    "} else { "
+    "$p = Get-Process -Name $wanted -ErrorAction SilentlyContinue | "
     "Sort-Object StartTime | Select-Object -First 1; "
-    "if ($p) {{ "
+    "if ($p) { "
     "$u = $p.StartTime.ToUniversalTime(); "
     "$e = [int64]($u.Subtract([datetime]::new(1970,1,1,0,0,0,[DateTimeKind]::Utc)).TotalSeconds); "
-    "Write-Output ('{{0}}|{{1}}|{{2}}' -f $p.Id, $e, $p.ProcessName) }}"
+    "Write-Output ('{0}|{1}|{2}|' -f $p.Id, $e, $p.ProcessName) } }"
 )
+
+# `-dataPath` is case-insensitive and may be quoted or bare (`-dataPath "ModData\Mu Tune"`,
+# `-DATAPATH=ModData\MuTune`). A bare value ends at the first space; a pack name with a space in it
+# is quoted by the launcher, so that is the only form that can carry one.
+_DATAPATH_FLAG = re.compile(
+    r"-dataPath\s*[:=]?\s*(?:\"([^\"]*)\"|'([^']*)'|(\S+))", re.IGNORECASE)
+
+
+def data_path_from_command_line(command_line: Optional[str]) -> Optional[str]:
+    """The `-dataPath` argument of a command line, as the launcher wrote it, or None.
+
+    None means the argument is absent or the command line is unreadable — the two cases a launch
+    receipt must tell apart, which is why `madden_process_identity` also returns the raw line."""
+    if not command_line:
+        return None
+    match = _DATAPATH_FLAG.search(str(command_line))
+    if not match:
+        return None
+    value = next((group for group in match.groups() if group is not None), "")
+    return value.strip() or None
+
+
+def _parse_identity_line(line: str) -> Optional[dict]:
+    """One `pid|started|name|command line` row from `_IDENTITY_SCRIPT`, or None.
+
+    Three fields (a saved `Get-Process`-only answer, or an older receipt's probe) still parse:
+    an unreadable command line is None, never an empty string."""
+    parts = [part.strip() for part in line.strip().split("|", 3)]
+    if len(parts) < 3:
+        return None
+    try:
+        pid, started = int(parts[0]), float(parts[1])
+    except ValueError:
+        return None
+    if pid <= 0:
+        return None
+    command_line = parts[3].strip() if len(parts) > 3 and parts[3].strip() else None
+    return {"pid": pid, "started": started, "name": parts[2],
+            "command_line": command_line,
+            "data_path": data_path_from_command_line(command_line)}
 
 
 def madden_process_identity(process_names: Optional[Sequence[str]] = None,
                             run: Optional[Callable] = None) -> Optional[dict]:
-    """The running Madden's {pid, started (UTC epoch seconds), name}, or None when unknown.
+    """The running Madden's identity and launch provenance, or None when unknown.
 
-    The mod check's trusted attach (F6) binds a launch receipt to this identity: a PID alone is
-    reused by Windows, so the start time travels with it. Uses PowerShell's Get-Process (the
-    StartTime is readable for a normal user process). Any failure — no PowerShell, no process,
-    an unreadable start time — returns None, which callers must treat as "provenance unknown"
-    and refuse to attach. `run` is injectable for tests and never touches Windows there.
-    """
+    Returns `{pid, started (UTC epoch seconds), name, command_line, data_path}`:
+
+    * `pid`/`started`/`name` are the identity the mod check's trusted attach (F6) binds a launch
+      receipt to — a PID alone is reused by Windows, so the start time travels with it;
+    * `command_line` is `Madden27.exe`'s own command line from `Win32_Process`, or None when the
+      machine could not give it (the `Get-Process` fallback, a protected process, a blank value);
+    * `data_path` is the `-dataPath` argument of that line (`ModData\\<pack>` when MMC launched the
+      pack), or None. `jobs.launch` compares it with the pack it asked for.
+
+    Uses PowerShell — `Get-CimInstance Win32_Process` first, `Get-Process` as the fallback — and the
+    `powershell.exe` located by `_find_powershell_exe`, so WSL finds the Windows one without a
+    `PATH` entry. Any failure — no PowerShell, no process, an unreadable start time — returns None,
+    which callers must treat as "provenance unknown" and refuse to attach. `run` is injectable for
+    tests and never touches Windows there."""
     if process_names is None:
         env_names = os.environ.get("MADDEN_PROCESS_NAME")
         names = ([n.strip() for n in env_names.split(",") if n.strip()] if env_names
@@ -247,26 +337,27 @@ def madden_process_identity(process_names: Optional[Sequence[str]] = None,
             stems.append(stem)
     if not stems:
         return None
-    quoted = ",".join("'" + stem.replace("'", "''") + "'" for stem in stems)
-    script = _IDENTITY_SCRIPT.format(names=f"@({quoted})")
+    # The bare name is the last resort, as it was before the WSL fallback existed: a machine with
+    # no reachable PowerShell raises inside the runner and reads as unknown, never as "not running".
+    powershell = _find_powershell_exe() or "powershell.exe"
+    wanted = ",".join(
+        "'" + stem.lower().replace("'", "''") + "'" for stem in dict.fromkeys(stems))
+    filters = " OR ".join("Name='" + stem.replace("'", "''") + ".exe'"
+                          for stem in dict.fromkeys(stems))
+    script = (_IDENTITY_SCRIPT.replace("__NAMES__", wanted)
+              .replace("__FILTER__", '"' + filters.replace('"', '""') + '"'))
     runner = run or subprocess.run
     try:
-        result = runner(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+        result = runner([powershell, "-NoProfile", "-NonInteractive", "-Command", script],
                         capture_output=True, text=True, timeout=15.0, check=False)
     except Exception:                     # no PowerShell, timeout, anything: unknown
         return None
     if getattr(result, "returncode", 1) != 0:
         return None
     for line in (getattr(result, "stdout", "") or "").splitlines():
-        parts = [part.strip() for part in line.strip().split("|")]
-        if len(parts) != 3:
-            continue
-        try:
-            pid, started = int(parts[0]), float(parts[1])
-        except ValueError:
-            continue
-        if pid > 0:
-            return {"pid": pid, "started": started, "name": parts[2]}
+        identity = _parse_identity_line(line)
+        if identity:
+            return identity
     return None
 
 

@@ -1202,6 +1202,92 @@ def test_config_fingerprint_reads_an_old_receipts_applied_key():
     assert jobs.config_fingerprint(None) is None and jobs.config_fingerprint({}) is None
 
 
+# ------------------------------------- the launch's own -dataPath provenance (M-2966 item 2)
+_UNSET = object()
+
+
+def launched_identity(command_line=None, data_path=_UNSET):
+    """The identity `madden_process_identity` returns: the old three keys plus the provenance."""
+    from pipeline.gpu_queue import process_check
+    if data_path is _UNSET:
+        data_path = process_check.data_path_from_command_line(command_line)
+    return {"pid": 4242, "started": 1_700_000_000.0, "name": "Madden27.exe",
+            "command_line": command_line, "data_path": data_path}
+
+
+def launch_with_datapath(tmp_path, notices, monkeypatch, identity, pack="Mu Test"):
+    """A real ModData tree MMC writes during the launch, plus the process the probe would report."""
+    manager = tmp_path / "MMC"
+    manager.mkdir()
+    monkeypatch.setenv("MMC_CONFIG", pack_config(tmp_path))
+    monkeypatch.setenv(jobs.MODDATA_DIR_ENV, str(tmp_path / "ModData"))
+    monkeypatch.setenv("MMC_MANAGER_DIR", str(manager))
+    monkeypatch.delenv("MU_LAUNCH_TASK", raising=False)
+    fake, _ = fake_madden(start="MAIN_MENU")
+    return jobs.launch(make_pilot(tmp_path, fake), pack=pack,
+                       run=lambda argv: applied_tree(tmp_path),
+                       madden_running=lambda: False, manager_running=lambda: False,
+                       process_identity=lambda: identity)
+
+
+def test_launch_records_the_datapath_it_asked_for(tmp_path, notices, monkeypatch):
+    """MMC starts the game with `-dataPath "ModData\\<pack>"`; the receipt proves that argument
+    against the pack it asked for, normalising case and `/`/`\\`."""
+    identity = launched_identity('"C:\\Games\\Madden27.exe" -dataPath "moddata/mu test"')
+    out = launch_with_datapath(tmp_path, notices, monkeypatch, identity)
+    assert out["status"] == "ok", out
+    assert out["data_path_expected"] == "ModData\\Mu Test"
+    assert out["data_path_actual"] == "moddata/mu test"
+    assert out["data_path_verified"] is True
+    assert out["data_path_note"] is None
+    assert out["applied_verified"] is True and out["applied"]["verified"] is True
+
+
+def test_a_launch_without_the_datapath_fails_applied_even_on_a_complete_tree(
+        tmp_path, notices, monkeypatch):
+    """The vanilla launch: the tree lists the pack, but the game was started without `-dataPath`,
+    so it reads whatever the vanilla data path is. `applied_verified: false`, with the reason."""
+    identity = launched_identity('"C:\\Games\\Madden27.exe"')
+    out = launch_with_datapath(tmp_path, notices, monkeypatch, identity)
+    assert out["status"] == "ok", out
+    assert out["data_path_actual"] is None and out["data_path_verified"] is False
+    assert out["applied"]["verified"] is False and out["applied_verified"] is False
+    assert "without the expected -dataPath" in out["applied"]["reason"]
+    assert '"ModData\\Mu Test"' in out["applied"]["reason"]
+    # The tree's own reading is kept beside the launch's, never overwritten.
+    assert out["applied"]["pack"] == "Mu Test" and out["applied"]["mods"]
+
+
+def test_a_launch_on_another_pack_fails_applied_and_names_both_paths(
+        tmp_path, notices, monkeypatch):
+    identity = launched_identity('"C:\\Games\\Madden27.exe" -dataPath "ModData\\Mu Tune"',
+                                 data_path="ModData\\Mu Tune")
+    out = launch_with_datapath(tmp_path, notices, monkeypatch, identity)
+    assert out["data_path_verified"] is False and out["applied_verified"] is False
+    assert out["applied"]["reason"] == (
+        'Madden27.exe launched with -dataPath "ModData\\Mu Tune", not the expected '
+        '"ModData\\Mu Test"')
+    assert out["applied"]["why"] == out["applied"]["reason"]
+
+
+def test_an_unreadable_command_line_fails_nothing(tmp_path, notices, monkeypatch):
+    """Anti-cheat or a protected process can hide CommandLine; hidden provenance is unproven, not
+    negative, so the applied tree's verification stands and `data_path_verified` says None."""
+    identity = launched_identity(None)                  # Get-Process fallback: no command line
+    out = launch_with_datapath(tmp_path, notices, monkeypatch, identity)
+    assert out["data_path_verified"] is None
+    assert out["data_path_expected"] == "ModData\\Mu Test" and out["data_path_actual"] is None
+    assert out["applied_verified"] is True and out["applied"]["verified"] is True
+    assert "reason" not in out["applied"]
+
+
+def test_no_process_identity_is_unproven_not_a_failure(tmp_path, notices, monkeypatch):
+    """A machine that cannot read the process at all keeps the old behaviour (M-2584's receipt)."""
+    out = launch_with_datapath(tmp_path, notices, monkeypatch, None)
+    assert out["process"] is None and out["process_verified"] is False
+    assert out["data_path_verified"] is None and out["applied_verified"] is True
+
+
 # ---------------------------------------------------------------- launch timeout and window filter
 class _WindowPilot:
     """The bits of a Pilot `_wait_window` uses: a driver, a clock, and a stop."""

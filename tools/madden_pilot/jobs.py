@@ -3621,6 +3621,47 @@ def _preflight_refusal(summary, **extra):
     return _refuse(summary.get("refusal") or "preflight refused the run", preflight=summary, **extra)
 
 
+def launch_data_path(pack):
+    """The `-dataPath` a launch of `pack` must carry: `ModData\\<pack>`, as MMC writes it."""
+    return f"ModData\\{pack}"
+
+
+def norm_data_path(value):
+    """One comparable form of a `-dataPath`: backslashes, no trailing separator, case-folded."""
+    text = str(value or "").strip().strip('"').strip("'").replace("/", "\\")
+    return text.rstrip("\\").casefold()
+
+
+def data_path_provenance(pack, identity):
+    """The running game's `-dataPath` against the pack this launch asked for.
+
+    Returns `(expected, actual, verified, why)`, where `expected` is `ModData\\<pack>` and
+    `verified` is
+
+    * **True** when the command line carries that path (case-insensitive; `/` and `\\` alike);
+    * **False** when the command line was read and carries **no** `-dataPath` at all — a vanilla
+      start — or another pack's, which is the case a receipt must never call verified: the applied
+      tree can list the pack while the game reads the vanilla data path (M-2582's shape);
+    * **None** when it could not be read (no identity, or PowerShell's `Get-Process` fallback with
+      no command line). Windows, EA's anti-cheat or a protected process can hide it, and an
+      unproven provenance must not turn a launch the applied tree already vouches for into a
+      failure.
+
+    `why` is the sentence for a False, else None."""
+    expected = launch_data_path(pack)
+    actual = identity.get("data_path") if isinstance(identity, dict) else None
+    if not isinstance(identity, dict) or identity.get("command_line") is None:
+        return expected, actual, None, None
+    if actual is not None and norm_data_path(actual) == norm_data_path(expected):
+        return expected, actual, True, None
+    if actual is None:
+        why = (f'Madden27.exe launched without the expected -dataPath "{expected}": its command '
+               f'line carries none, so the game may be reading the vanilla data path')
+    else:
+        why = f'Madden27.exe launched with -dataPath "{actual}", not the expected "{expected}"'
+    return expected, actual, False, why
+
+
 @job("launch")
 def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUNCH_TIMEOUT, progress=None,
            manager_running=None, process_identity=None, fingerprint=None, folder=None, watcher=None,
@@ -3681,6 +3722,18 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     crashlog line written after it). A refused, cancelled or skipped apply — M-2582's `Mu Test` at
     16:48 — now reads `applied_verified: false` with the reason, so no receipt can claim a pack
     the game never loaded.
+
+    **The receipt also proves the launch's own `-dataPath`** (`data_path_expected`,
+    `data_path_actual`, `data_path_verified`): MMC starts `Madden27.exe -dataPath
+    "ModData\\<pack>"`, and a game started any other way — EA Desktop, a person, a stale hand-off —
+    reads the vanilla data path while `ModData/<pack>` sits there fully applied. The identity's
+    command line is compared with `ModData\\<pack>` case-insensitively (`/` and `\\` alike); a
+    readable line naming no `-dataPath`, or another pack, sets `data_path_verified: false` **and**
+    fails `applied.verified` with `applied.reason`/`applied.why`, so `applied_verified` can never be
+    true for a vanilla run. A command line that could not be read (anti-cheat, a protected process)
+    records `data_path_verified: None` and fails nothing: hidden provenance is unproven, not
+    negative. `data_path_note` explains the one by-design False, the `--direct-exe` route, which
+    starts the exe itself and proves the pack with `datapath.old` and the tree (`direct_state`).
 
     **The EA splash is dismissed after every refusal has passed** (JR 2026-11-19; audit-10 F3): the
     pre-launch clear runs in `_start_madden`, after this preflight and the manager-open check, so a
@@ -3756,6 +3809,10 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     except Exception:                        # noqa: BLE001
         config = None
     identity = identity if isinstance(identity, dict) else None
+    # The launch's own argument: MMC asks the game for `ModData\<pack>` through `-dataPath`, so a
+    # readable command line without it is a vanilla start even when the tree is complete.
+    data_path_expected, data_path_actual, data_path_verified, data_path_why = \
+        data_path_provenance(pack, identity)
     # The applied tree must be MMC's own work for **this** launch, so it has to be newer than the
     # start. The direct route applies nothing itself (it starts an exe on a pack somebody applied),
     # so it is checked without the freshness bound and says so in `basis` (M-2584).
@@ -3765,11 +3822,28 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     # `applied_receipt` names its own exception to the route: "mmc-reused" for a staged pack MMC
     # reused instead of rebuilding (audit-c1 F1 on M-2588). The route is the fallback.
     applied["basis"] = applied.get("basis") or basis
+    data_path_note = None
+    if data_path_verified is False:
+        if basis == "direct-exe":
+            # This route starts the exe itself with no arguments; its proof of the applied pack is
+            # `direct_state` (the manager config, a nonempty ModData tree and `datapath.old` naming
+            # the pack), taken before the start. The measured line is recorded, not used to refuse.
+            data_path_note = (
+                "direct-exe: this route starts Madden27.exe itself with no -dataPath and proves "
+                "the applied pack with datapath.old and the tree (direct_state), so a missing "
+                "-dataPath is expected here and does not fail applied_verified")
+        else:
+            applied["verified"] = False
+            applied["reason"] = data_path_why
+            applied["why"] = (f"{applied['why']}; {data_path_why}" if applied.get("why")
+                              else data_path_why)
     return {"status": "ok", "pack": pack, "command": argv, "already_running": progress.get("already_running"),
             "screen": screen, "cwd": progress.get("cwd"),
             "launch_route": progress.get("launch_route"), "launch_caps": progress.get("launch_caps"),
             "direct_exe": progress.get("direct_exe"), "direct_state": progress.get("direct_state"),
             "process": identity, "process_verified": bool(identity),
+            "data_path_expected": data_path_expected, "data_path_actual": data_path_actual,
+            "data_path_verified": data_path_verified, "data_path_note": data_path_note,
             "config_fingerprint": config, "applied": applied,
             "applied_verified": bool(applied.get("verified")),
             "splash": progress.get("splash"),
