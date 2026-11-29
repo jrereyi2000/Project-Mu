@@ -15,7 +15,7 @@ import os
 import pytest
 
 from tools.mu_coord import CoordStore, render_board, render_decisions_md, write_atomic
-from tools.mu_coord.render import MAX_RENDERED_LINES
+from tools.mu_coord.render import END_MARKER, MAX_RENDERED_LINES
 
 
 def make_store(tmp_path, name="coord.db"):
@@ -300,6 +300,32 @@ def test_projection_ends_with_an_end_marker_and_hints_only_real_full_bodies(tmp_
     assert f"show {full['number']}" in text
     assert f"show {padded['number']}" not in text
     assert "truncated at" in capped
+
+
+def test_a_re_render_archives_only_append_traffic_below_the_end_marker(tmp_path):
+    """audit-cp M-2848 L1: a pure projection is not re-archived; a post below `END_MARKER` is archived before it."""
+    from tools.mu_coord.client import CoordClient
+
+    board = tmp_path / "board.md"
+    settings = {"db_path": tmp_path / "coord.db", "board_path": board,
+                "projection_mode": "render", "env": {}}
+    with CoordClient(**settings) as client:
+        client.register_session("alpha", "gpt-6.2-sol", "codex", "builder", "pc1")
+        client.post_message("alpha", "gpt-6.2-sol", "NOTICE", "first body")
+    assert END_MARKER in board.read_text()
+
+    appended = ("\n## M-9000 · 2026-11-28T21:00:00Z · from: gpt-6.2-sol (builder) · to: all · #general\n"
+                "**Kind:** NOTICE\nlive append\n\n")
+    with board.open("a", encoding="utf-8") as stream:
+        stream.write(appended)
+    mixed = board.read_bytes()
+
+    with CoordClient(**settings) as client:
+        client.post_message("alpha", "gpt-6.2-sol", "NOTICE", "second body")
+    archives = sorted((tmp_path / "docs" / "agent_board_archive").glob("*.md"))
+    assert [archive.read_bytes() for archive in archives] == [mixed], "only the mixed board is archived"
+    assert "live append" not in board.read_text()
+    assert "second body" in board.read_text()
 
 
 def test_archive_failure_appends_without_overwriting(tmp_path):
