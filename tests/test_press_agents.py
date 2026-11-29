@@ -182,6 +182,131 @@ def _rich_sheet():
     return sheet
 
 
+PLAYER_LINE_KEYS = (
+    "pass_yards", "pass_tds", "interceptions", "rush_attempts", "rush_yards", "rush_tds", "receptions",
+    "rec_yards", "rec_tds", "fumbles", "def_tackles", "sacks", "def_ints", "def_tds", "def_forced_fumbles",
+    "def_fumble_recoveries", "kick_fgm", "kick_fga", "kick_xpm", "kick_xpa", "yards", "touchdowns",
+)
+
+
+def _player(player_id, name, position, team, **stats):
+    """One `press_facts` player entry: every standard key with nulls, or `stats` where a value was recorded."""
+    line = {key: None for key in PLAYER_LINE_KEYS}
+    line.update(stats)
+    return {"player_id": player_id, "name": name, "position": position, "team": team, "line": line,
+            "season_averages": {"games": 9, "pass_yards": 290.5, "receptions": 5.2, "sacks": 0.8}}
+
+
+def _week3_shaped_sheet():
+    """A sheet the size and shape of `press_conferences` 97, the archived 2026 Week-3 sheet audit-cp measured:
+    56 recorded player lines across two teams plus the flat `(stat, subject, value)` numbers index."""
+    sheet = _rich_sheet()
+    sheet["game"]["home"]["abbr"] = "GB"
+    sheet["game"]["home"]["name"] = "Packers"
+    sheet["game"]["away"]["abbr"] = "ATL"
+    sheet["game"]["away"]["name"] = "Falcons"
+    sheet["game"]["final"] = {"home": 27, "away": 20}
+    sheet["box"] = ("BOX SCORE: Packers 27, Falcons 20\n"
+                    "Jordan Love (QB, Packers): 421 pass yds, 3 TD, 1 INT.\n"
+                    "J. Love (QB, Packers): 421 pass yds, 3 TD, 1 INT.\n"
+                    "B. Robinson (HB, Falcons): 47 rush yds, 16 carries, 1 TD.\n"
+                    "B. Robinson (HB, Falcons): 51 rush yds, 12 carries, 1 TD.")
+    sheet["script"] = {"storyline": "Green Bay's third-down defense held late.", "lead_changes": 4,
+                       "key_moments": ["Love 34-yard TD", "Robinson 21-yard run"]}
+    sheet["league"] = {"top_standings": ["GB 7-1", "ATL 5-3"], "other_results": ["DET 24, CHI 17"]}
+    teams = []
+    positions = ("QB", "HB", "WR", "WR", "TE", "FB", "LT", "LG", "C", "RG", "RT", "LE", "RE", "DT", "LOLB",
+                 "MLB", "ROLB", "CB", "CB", "FS", "SS", "K", "P", "WR", "HB", "TE", "DT", "LB")
+    firsts = ("Jordan", "Brian", "Marcus", "Christian", "Drake", "Kyle", "Zach", "Elgton", "Josh", "Sean",
+              "Rasheed", "Kenny", "Devonte", "Grady", "Quay", "De'Vondre", "Kaden", "Jaire", "Keisean",
+              "Xavier", "Darnell", "Anders", "Daniel", "Jayden", "Tyler", "Josiah", "Tedarrell", "Eric")
+    lasts = ("Love", "Robinson", "Golden", "Watson", "London", "Pitts", "Tom", "Jenkins", "Myers", "Rhyan",
+             "Walker", "Clark", "Gary", "Jarrett", "Onwualu", "Campbell", "Elliss", "Alexander", "Nixon",
+             "McKinney", "Savage", "Carlson", "Whelan", "Reed", "Dillon", "Kraft", "Slaton", "Wilson")
+    for team_index, abbr in enumerate(("GB", "ATL")):
+        players = []
+        for index in range(28):
+            pid = 2000 + team_index * 100 + index
+            offset = 0 if abbr == "GB" else 11                       # different rosters, no duplicate names
+            name = f"{firsts[(index + offset) % 28]} {lasts[(index + offset * 3) % 28]}"
+            position = positions[index]
+            if index == 0 and abbr == "GB":
+                stats = {"pass_yards": 421, "pass_tds": 3, "interceptions": 1, "rush_attempts": 4,
+                         "rush_yards": 18, "yards": 439, "touchdowns": 3}
+            elif index in (1, 24):
+                stats = {"rush_attempts": 16 + index, "rush_yards": 47 + index, "rush_tds": 1,
+                         "yards": 47 + index, "touchdowns": 1}
+            elif position in ("WR", "TE"):
+                stats = {"receptions": 3 + (index % 6), "rec_yards": 34 + index * 7, "rec_tds": index % 2,
+                         "yards": 34 + index * 7, "touchdowns": index % 2}
+            elif position in ("LE", "RE", "DT", "LOLB", "MLB", "ROLB", "CB", "FS", "SS", "LB"):
+                stats = {"def_tackles": 2 + (index % 9), "sacks": (index % 3) * 0.5, "def_tfl": index % 2,
+                         "def_ints": 1 if index % 11 == 0 else 0}
+            elif position == "K":
+                stats = {"kick_fgm": 2, "kick_fga": 3, "kick_xpm": 3, "kick_xpa": 3}
+            elif position == "P":
+                stats = {}
+            else:
+                stats = {"fumbles": 0}
+            players.append(_player(pid, name, position, abbr, **stats))
+        teams.append({
+            "team_id": team_index + 1, "name": "Packers" if abbr == "GB" else "Falcons",
+            "city": "Green Bay" if abbr == "GB" else "Atlanta", "abbr": abbr, "home": team_index == 0,
+            "record_before": "6-1" if abbr == "GB" else "5-2",
+            "record_after": "7-1" if abbr == "GB" else "5-3",
+            "streak": {"type": "W" if abbr == "GB" else "L", "count": 3 if abbr == "GB" else 1},
+            "division_place": 1, "conference_seed": 1 if abbr == "GB" else 6,
+            "coach": sheet["teams"][team_index]["coach"], "line": sheet["teams"][team_index]["line"],
+            "players": players,
+            "injuries": [], "transactions": [], "records": [],
+        })
+    sheet["teams"] = teams
+    sheet["names"] = [p["name"] for team in teams for p in team["players"]]
+    box_lines = ["BOX SCORE: Packers 27, Falcons 20",
+                 "Green Bay  7 10  3  7 -- 27",
+                 "Atlanta    3  7  7  3 -- 20",
+                 "Team stats: first downs 22-18, total yards 412-351, passing 421-268, rushing 91-83, "
+                 "turnovers 1-2, third down 7/13-5/12, time of possession 31:12-28:48."]
+    for team in teams:
+        for player in team["players"]:
+            recorded = {key: value for key, value in player["line"].items()
+                        if isinstance(value, (int, float)) and value and key not in ("yards", "touchdowns")}
+            if not recorded:
+                continue
+            first, last = player["name"].split(" ", 1)
+            stats = ", ".join(f"{int(value) if float(value).is_integer() else value} {key.replace('_', ' ')}"
+                              for key, value in recorded.items())
+            box_lines.append(f"{first[0]}. {last} ({player['position']}, {player['team']}): {stats}.")
+    sheet["box"] = "\n".join(box_lines)
+    sheet["league"] = {
+        "top_standings": [f"{abbr} {record}" for abbr, record in
+                          (("GB", "7-1"), ("DET", "6-2"), ("ATL", "5-3"), ("TB", "5-3"), ("SF", "5-3"),
+                           ("DAL", "5-3"), ("PHI", "5-3"), ("BUF", "6-2"), ("KC", "6-2"), ("BAL", "5-3"))],
+        "other_results": [f"{away} {away_score}, {home} {home_score}" for away, away_score, home, home_score in
+                          (("DET", 24, "CHI", 17), ("TB", 20, "CAR", 10), ("SF", 31, "SEA", 13),
+                           ("DAL", 27, "NYG", 20), ("PHI", 24, "WAS", 21), ("BUF", 30, "MIA", 14),
+                           ("KC", 27, "DEN", 17), ("BAL", 23, "CLE", 16), ("CIN", 20, "PIT", 17),
+                           ("HOU", 24, "IND", 20), ("JAX", 17, "TEN", 14), ("LAC", 21, "LV", 13),
+                           ("LA", 27, "ARI", 23), ("MIN", 24, "DET", 20), ("NE", 17, "NYJ", 10))],
+        "playoff_picture": None,
+    }
+    sheet["teams"][0]["injuries"] = [
+        {"player_name": "Christian Watson", "status": "Questionable", "note": "ankle"},
+        {"player_name": "Zach Tom", "status": "Out", "note": "knee"},
+    ]
+    sheet["teams"][0]["transactions"] = [{"type": "SIGNED", "player_name": "Kyle Slaton"}]
+    sheet["teams"][1]["injuries"] = [{"player_name": "Grady Jarrett", "status": "Questionable", "note": "calf"}]
+    sheet["teams"][1]["transactions"] = [{"type": "RELEASED", "player_name": "Eric Wilson"}]
+    numbers = []
+    for team in teams:
+        for player in team["players"]:
+            for key, value in player["line"].items():
+                if value:
+                    numbers.append([key, player["name"], value])
+    sheet["numbers"] = numbers
+    return sheet
+
+
 def test_the_prompt_drops_the_numbers_index_and_the_raw_player_dumps():
     """The 128 KB sheet becomes a ~10 KB prompt (JR 2026-11-29 / audit-cp week-3 F1): the flat `numbers`
     lookup and each team's raw `players` stat dump are prompt weight, not prompt material."""
@@ -194,6 +319,8 @@ def test_the_prompt_drops_the_numbers_index_and_the_raw_player_dumps():
     assert '"players"' not in prompt                  # every team's raw player stat dump
     assert '"season_averages"' not in prompt          # the players-only field behind it
     assert '"pass_tds"' not in prompt                 # a stat name only those two blocks carried
+    assert '"player_lines"' in prompt                 # the compact summary that replaced the dump
+    assert "Josh Allen (QB): 240 pass yds, 2 pass TD, 1 INT, 30 rush yds" in prompt
 
     # The facts a reporter may quote are still there in full.
     assert '"box"' in prompt and "BOX SCORE: Bills 24, Falcons 17" in prompt
@@ -221,6 +348,74 @@ def test_the_coach_prompt_drops_the_same_blocks():
     assert '"coach"' in prompt and "Marcus Whitfield" in prompt
 
 
+def test_the_prompt_carries_full_player_names_next_to_their_real_stats():
+    """audit-cp M-2964 F1: the box says "J. Love", which `check_line` rejects; the prompt keeps the roster's
+    full name and his own non-zero line, so a reporter can say "Jordan Love threw for 421 yards"."""
+    sheet = _rich_sheet()
+    sheet["box"] = "BOX SCORE: Packers 27, Falcons 20\nJ. Love (QB, Packers): 421 pass yds, 3 TD, 1 INT."
+    sheet["teams"][0]["players"] = [
+        _player(3001, "Jordan Love", "QB", "BUF", pass_yards=421, pass_tds=3, interceptions=1,
+                rush_attempts=4, rush_yards=18, yards=439, touchdowns=3),
+        _player(3002, "Drake London", "WR", "BUF", receptions=0, rec_yards=0, rec_tds=0, yards=0, touchdowns=0),
+    ]
+    sheet["numbers"] = [["pass_yards", "Jordan Love", 421], ["pass_tds", "Jordan Love", 3],
+                        ["interceptions", "Jordan Love", 1], ["rush_yards", "Jordan Love", 18]]
+    fake = FakeLLM([ask_reply("Coach, Jordan Love threw for 421 yards. How did he beat you?")])
+    press_agents.reporter_turn(beat(), make_state(sheet=sheet), fake)
+
+    prompt = fake.prompts[0]
+    assert "J. Love" in sheet["box"]                                   # the box still uses the initial form
+    assert "Jordan Love (QB): 421 pass yds, 3 pass TD, 1 INT" in prompt
+    assert "4 carries, 18 rush yds" in prompt
+    love = next(line for line in press_agents._prompt_sheet(sheet)["teams"][0]["player_lines"]
+                if line.startswith("Jordan Love"))
+    assert "439" not in love and "3 touchdowns" not in love            # the redundant sums stay out
+    assert "Jordan Love" in prompt and "421" in prompt
+
+
+def test_the_player_summary_omits_averages_zero_and_null_fields_and_touches_nothing():
+    sheet = _week3_shaped_sheet()
+    before = json.loads(json.dumps(sheet, default=str))
+
+    projected = press_agents._prompt_sheet(sheet)
+
+    lines = [line for team in projected["teams"] for line in team["player_lines"]]
+    assert lines and all(isinstance(line, str) for line in lines)
+    love = next(line for line in lines if line.startswith("Jordan Love"))
+    assert love == "Jordan Love (QB): 421 pass yds, 3 pass TD, 1 INT, 4 carries, 18 rush yds"
+    punter = next(line for line in lines if line.startswith("Daniel Whelan"))
+    assert punter == "Daniel Whelan (P)"                                # an empty line is a name and a position
+    for line in lines:
+        assert "season_averages" not in line and "averaging" not in line
+        assert " 0 " not in f" {line} " and not line.endswith(": ")
+        assert "None" not in line and "null" not in line
+    assert all("season_averages" not in team for team in projected["teams"])
+    assert sheet == before                                             # the caller's sheet is untouched
+    assert sheet["teams"][0]["players"][0]["season_averages"]["games"] == 9
+    assert sheet["teams"][0]["players"][0]["line"]["pass_yards"] == 421
+
+
+def test_the_compact_player_summary_stays_inside_the_audit_prompt_budget():
+    """The audit's sheet-97 shape: 56 player lines, the raw dump ~49 KB and the flat index ~44 KB. The compact
+    summary replaces the dump in about 2-4 KB, so the rendered prompt stays inside the audit's ~14 KB budget
+    rather than the 133 KB sheet."""
+    sheet = _week3_shaped_sheet()
+    before = json.loads(json.dumps(sheet, default=str))
+    full = len(json.dumps(sheet, indent=1, sort_keys=True, default=str))
+
+    rendered = press_agents._sheet_json(sheet)
+    projected = press_agents._prompt_sheet(sheet)
+    summary = json.dumps([line for team in projected["teams"] for line in team["player_lines"]])
+    raw_dump = json.dumps([player for team in sheet["teams"] for player in team["players"]], default=str)
+
+    assert full > 50_000                                              # a real sheet, not a toy
+    assert len(rendered) < 14_000                                     # under the audit's ~14 KB envelope
+    assert 2_000 < len(summary) < 6_000                               # a few KB of player lines
+    assert len(raw_dump) > 3 * len(summary)                            # the full dict is far heavier
+    assert len(rendered) < full * 0.25
+    assert sheet == before                                             # projection and rendering never mutate
+
+
 def test_the_prompt_projection_is_much_smaller_and_never_mutates_the_sheet():
     sheet = _rich_sheet()
     before = json.loads(json.dumps(sheet))
@@ -230,6 +425,7 @@ def test_the_prompt_projection_is_much_smaller_and_never_mutates_the_sheet():
 
     assert "numbers" not in projected
     assert all("players" not in team for team in projected["teams"])
+    assert all("player_lines" in team for team in projected["teams"])   # the compact summary remains
     assert projected["teams"][0] is not sheet["teams"][0]         # a copy, never the caller's team dict
     assert sheet == before                                        # nothing was removed in place
     assert sheet["numbers"] and sheet["teams"][0]["players"]      # the full sheet still holds both
@@ -263,7 +459,7 @@ def test_prompt_projection_tolerates_a_malformed_sheet():
     assert not press_agents._prompt_sheet([])
     partial = {"game": {}, "teams": [{"abbr": "BUF", "players": [{"name": "x"}]}, "not-a-team"]}
     projected = press_agents._prompt_sheet(partial)
-    assert projected["teams"][0] == {"abbr": "BUF"}
+    assert projected["teams"][0] == {"abbr": "BUF", "player_lines": ["x"]}
     assert projected["teams"][1] == "not-a-team"
     assert partial["teams"][0]["players"] == [{"name": "x"}]
 

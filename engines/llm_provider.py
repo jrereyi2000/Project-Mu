@@ -5,16 +5,18 @@ LLM Provider Seam for Gemini, OpenCode Go and Local Ollama Models.
 Provides a unified interface for short LLM tasks, allowing execution via
 Google Gemini (via the google-genai SDK), OpenCode Go (the same SDK pointed at Go's
 Google-compatible endpoint, `newsroom/tool_loop/go_transport.py`) or local Ollama (via HTTP
-API), with automatic fallback to Gemini on an Ollama connection error or timeout. Go never
-borrows a Gemini key: without `OPENCODE_GO_API_KEY` it raises. The one exception is the
-provider's own allowance answer — an HTTP 429 usage limit on the weekly/monthly Go quota — which
-answers through Gemini once when `allow_fallback` is true and is logged and priced as Gemini
-(JR 2026-11-13, `docs/reference/OPEN_DECISIONS.md` D3), so a Go outage never stops the pipeline.
+API). There is no automatic fallback between providers (JR, 2026-11-29): an Ollama connection
+error or timeout and a Go weekly/monthly allowance answer (HTTP 429 `usage limit`) both raise to
+the caller, so nothing spends Gemini cash behind a caller's back and no price can name a model
+that did not run. Go never borrows a Gemini key: without `OPENCODE_GO_API_KEY` it raises. A site
+that wants Gemini asks for it by naming `provider="gemini"` or a `gemini-*` model
+(`docs/reference/OPEN_DECISIONS.md` D3, amended 2026-11-29). `allow_fallback` and
+`fallback_model` stay accepted as no-ops for caller compatibility.
 
 Usage:
   from engines.llm_provider import generate_text, ProviderText, resolve_provider
 
-  # One-off text generation with automatic provider selection and fallback:
+  # One-off text generation with automatic provider selection:
   text = generate_text("Summarize season", source="agent_memory", label="summary @handle")
 
   # A Go model, by provider or by model prefix (no default changes: Gemini stays the default):
@@ -74,8 +76,8 @@ def call_timeout_ms() -> int:
 # ---- the media step's HTTP retry policy (NEWSROOM_PARALLELIZATION_PLAN U2; AUDIT NP-M2) -----------------------
 # One definition for every Gemini client the media path builds: the newsroom's own clients
 # (`newsroom/media_guard.py` re-exports these names) and the ones built here or beside here — `call_gemini`'s
-# client, which takes extraction after every saved article and the Ollama->Gemini fallback use, and
-# `newsroom/league_memory.py`'s embedder. Same reason as the timeout above: engines must not import newsroom.
+# client, which takes extraction after every saved article, and `newsroom/league_memory.py`'s embedder. Same
+# reason as the timeout above: engines must not import newsroom.
 RETRY_ATTEMPTS_ENV = "MU_MEDIA_RETRY_ATTEMPTS"
 DEFAULT_RETRY_ATTEMPTS = 4          # 4 attempts (3 retries); 1 turns retries off
 MAX_RETRY_ATTEMPTS = 8              # a mis-set env var must never hold a worker for hours

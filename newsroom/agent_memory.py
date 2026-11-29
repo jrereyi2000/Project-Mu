@@ -607,7 +607,10 @@ def summaries_enabled(api_key: str | None, model: str) -> bool:
 def llm_text(prompt: str, label: str = "agent_memory", model: str | None = None,
              thinking_level: str | None = None, api_key: str | None = None,
              client=None, provider: str | None = None, fallback_model: str | None = None) -> str:
-    """Provider-neutral text helper for agent memory, supporting Ollama, Gemini and OpenCode Go with fallback.
+    """Provider-neutral text helper for agent memory, supporting Ollama, Gemini and OpenCode Go.
+
+    A provider error — an Ollama connection error or timeout, or a Go weekly/monthly allowance answer — raises
+    to the caller (no automatic Gemini fallback, JR 2026-11-29); the caller's own template is its fallback.
 
     ``api_key`` is a Gemini key. On a Go route it is dropped: OpenCode Go is authenticated by
     ``OPENCODE_GO_API_KEY`` only, so a caller passing the dispatcher's Gemini key can neither spend it against

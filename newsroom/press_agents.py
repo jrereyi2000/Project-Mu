@@ -541,15 +541,67 @@ def _render_transcript(turns, state=None):
     return "\n".join(lines)
 
 
+_PLAYER_STAT_BITS = (
+    ("pass_yards", "pass yds"), ("pass_tds", "pass TD"), ("interceptions", "INT"),
+    ("rush_attempts", "carries"), ("rush_yards", "rush yds"), ("rush_tds", "rush TD"),
+    ("receptions", "rec"), ("rec_yards", "rec yds"), ("rec_tds", "rec TD"), ("fumbles", "fumble"),
+    ("def_tackles", "tackles"), ("sacks", "sacks"), ("def_tfl", "TFL"), ("def_ints", "def INT"),
+    ("def_forced_fumbles", "FF"), ("def_fumble_recoveries", "FR"), ("def_tds", "def TD"),
+)
+
+
+def _format_stat(value):
+    rounded = round(float(value), 1)
+    return str(int(rounded)) if rounded == int(rounded) else f"{rounded:g}"
+
+
+def _compact_player_line(player):
+    """One prompt line for a player: full name, position, and only the non-null, non-zero line fields.
+
+    The raw `players` entry is a stat dict with every key (nulls for the other side of the ball) plus
+    `season_averages`; in a prompt it was most of the sheet. A reporter only needs the man and what he did —
+    the full name the gate knows (the box's `key_performances` carry initials), his position, and his own
+    recorded numbers. The redundant `yards`/`touchdowns` sums stay out; the raw dump and the averages never
+    reach the prompt. Returns None for an entry with no name.
+    """
+    if not isinstance(player, dict):
+        return None
+    name = str(player.get("name") or "").strip()
+    if not name:
+        return None
+    position = str(player.get("position") or "").strip()
+    line = player.get("line") if isinstance(player.get("line"), dict) else {}
+    bits = []
+    for key, label in _PLAYER_STAT_BITS:
+        value = line.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value == 0:
+            continue
+        bits.append(f"{_format_stat(value)} {label}")
+    for made, attempts, label in (("kick_fgm", "kick_fga", "FG"), ("kick_xpm", "kick_xpa", "XP")):
+        tries = line.get(attempts)
+        if isinstance(tries, bool) or not isinstance(tries, (int, float)) or not tries:
+            continue
+        converted = line.get(made)
+        if isinstance(converted, bool) or not isinstance(converted, (int, float)):
+            converted = 0
+        bits.append(f"{_format_stat(converted)}/{_format_stat(tries)} {label}")
+    head = f"{name} ({position})" if position else name
+    return head + (": " + ", ".join(bits) if bits else "")
+
+
 def _prompt_sheet(sheet):
-    """The sheet as a prompt shows it: no internal `numbers` index and no raw `teams[*].players` dump.
+    """The sheet as a prompt shows it: no internal `numbers` index, no raw `teams[*].players` dump, and a
+    compact per-team `player_lines` summary instead of the dump.
 
     `numbers` is a flat `(stat, subject, value)` lookup built for `press_facts.check_line`, and each team's
-    `players` is every recorded stat line already summarised in the game's box score. Both are most of a real
-    sheet (128 KB -> about 10 KB on a Week-3 shape) and neither is prompt material: the numbers a reporter or
-    coach may say are still in `box`, `game`, `script`, `league` and each team's `line`, `records`, `coach`,
-    `injuries` and `transactions`. The projection never mutates `sheet` (a shallow copy at both levels; nested
-    values are shared and never written), so the full dict `press_facts.check_line` reads is untouched.
+    `players` is every recorded stat line: nulls for the other side of the ball, `season_averages`, and the
+    redundant `yards`/`touchdowns` sums. Both are most of a real sheet (128 KB -> about 10 KB on a Week-3
+    shape), and the player dump is prompt weight, not prompt material — but its full names are what the gate
+    knows, while the box's `key_performances` say "J. Love" (audit-cp M-2964 F1). So each team keeps only a
+    compact line per player (`_compact_player_line`: full name, position, his non-zero recorded fields) in
+    `player_lines`, about 4 KB on that shape. The projection never mutates `sheet` (a shallow copy at both
+    levels; nested values are shared and never written), so the full dict `press_facts.check_line` reads is
+    untouched.
     """
     if not isinstance(sheet, dict):
         return sheet or {}
@@ -557,10 +609,22 @@ def _prompt_sheet(sheet):
     projected.pop("numbers", None)
     teams = sheet.get("teams")
     if isinstance(teams, list):
-        projected["teams"] = [
-            {key: value for key, value in team.items() if key != "players"} if isinstance(team, dict) else team
-            for team in teams
-        ]
+        projected_teams = []
+        for team in teams:
+            if not isinstance(team, dict):
+                projected_teams.append(team)
+                continue
+            copy = {key: value for key, value in team.items() if key not in ("players", "player_lines")}
+            players = team.get("players")
+            if isinstance(players, list):
+                lines = []
+                for player in players:
+                    line = _compact_player_line(player)
+                    if line:
+                        lines.append(line)
+                copy["player_lines"] = lines
+            projected_teams.append(copy)
+        projected["teams"] = projected_teams
     return projected
 
 
