@@ -27,10 +27,11 @@ replaces subprocess.run in tests):
      version stamp `iter<N>-<sha8 of the ops>` (tools/mod_builder/version.py)
   2. python3 -m tools.mod_builder build <slug>; python3 -m tools.mod_builder install <slug> --pack "Mu Tune"
   3. per repeat (R6: average 2-3 seasons when one is too noisy):
-       **a fresh apply (M-2489 F2):** on the MMC route the loop clears the install's `datapath.old` and then
-       `ModData/<pack>` (MMC skips the copy when that file already names the pack, `b20790bd`), so each
+       **a fresh apply (M-2489 F2):** on the MMC route the loop clears the install's `datapath` and
+       `datapath.old`, then `ModData/<pack>` (MMC skips the copy when either record already names the pack —
+       `b20790bd`; MMC v1.1.0.7's live record is `datapath`, M-3001), so each
        iteration's launch really copies this build; the entry's `fresh_apply` says what was removed, and what
-       `datapath.old` was kept because it named another pack. The clear deletes the loop's own pack and nothing
+       `datapath`/`datapath.old` was kept because it named another pack. The clear deletes the loop's own pack and nothing
        else — any other name, `Mu Base` (production) and `Mu Test` (PC-2's) above all, is refused — and it refuses
        while `Madden27.exe` or `MMCModManager.exe` is running, or while the probe cannot tell (UNKNOWN is a
        refusal), because an open MMC can be mid-copy into that tree (M-2511). The direct route applies nothing, so
@@ -105,6 +106,10 @@ import time
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 RUNS_DIR = os.path.join(ROOT, "data", "tuning", "runs")
 PACK = "Mu Tune"
+# MMC's own records of the pack the game reads, beside the exe: MMC v1.1.0.7 + EA AntiCheat writes the live
+# `datapath` (live PC-1 read, M-3001) and older MMC wrote `datapath.old`; a fresh apply clears both.
+DATAPATH_FILE = "datapath"
+DATAPATH_OLD = "datapath.old"
 # The two processes a fresh apply must not race (M-2511): a running Madden holds the pack it launched with, and an
 # open MMC can be mid-copy into `ModData/<pack>` or write the tree back after the clear. The clear refuses while
 # either is up, and while it cannot tell (UNKNOWN is a refusal, never a pass).
@@ -489,26 +494,61 @@ def _refuse_while_running(tree, running=None):
                      f"nothing was deleted")
 
 
+def _clear_datapath_files(root, removed, absent, kept):
+    """Clear MMC's own pack records beside the ModData root: `datapath`, then `datapath.old`.
+
+    Under MMC v1.1.0.7 + EA AntiCheat the live record is `<install>\\datapath` (M-3001/M-3002); the
+    older MMC wrote `datapath.old`. Neither is the loop's to delete unless it names its own pack:
+    one naming another pack (`Mu Base`, `Mu Test`) is left for that pack's next launch, and an
+    unreadable or empty one (which cannot name anything) goes anyway, because deleting it only
+    forces a copy. Both go **before** the tree, so a failed tree delete still leaves MMC with
+    nothing to skip-copy onto (M-2511 NEW-4)."""
+    for name in (DATAPATH_FILE, DATAPATH_OLD):
+        path = os.path.join(os.path.dirname(root), name)
+        if not os.path.lexists(path):
+            absent.append(name)
+            continue
+        names = _datapath_pack(path)
+        if names is not None and names.casefold() != PACK.casefold():
+            kept.append(path)
+            continue
+        try:
+            os.remove(path)
+        except OSError as exc:
+            raise StepFailed(f"cannot clear {path} ({exc}): the launch would reuse the previous "
+                             f"iteration's pack, so nothing is scored") from exc
+        removed.append(path)
+
+
 def clear_applied_tree(pack=PACK, *, moddata=None, running=None):
-    """Deletes `ModData/<pack>` and the install's `datapath.old`, so the next launch applies the pack afresh.
+    """Deletes `ModData/<pack>`, plus the install's `datapath` and `datapath.old`, so the next launch applies the
+    pack afresh.
 
     MMC skips the copy when `datapath.old` already names the pack the launch asks for (`b20790bd`, M-2405;
     PC2_RUNBOOK §2, measured on PC-2 2026-11-20: the folder and `datapath.old` had to be deleted before an
-    edited pack was copied again). The loop keeps one pack name and one mod file name for every iteration, so
+    edited pack was copied again), and MMC v1.1.0.7 + EA AntiCheat keys the same skip on the live `<install>\\datapath`
+    file (live PC-1 read, M-3001). The loop keeps one pack name and one mod file name for every iteration, so
     without this each launch after the first would play the first iteration's tree; the freshness gate voids
     that (no false score), but the run can never make progress (M-2489 F2).
+
+    Both records are cleared, each under the same rule: one naming this pack (or naming nothing readable) goes,
+    one naming another pack is kept and reported. They go before the tree, so a failed tree delete still leaves
+    MMC nothing to skip-copy onto (M-2511 NEW-4). This is safe because the loop then starts MMC, which rewrites
+    `<install>\\datapath` as it applies the pack; the `--direct-exe` route never calls this at all (it applies
+    nothing, so its tree and records are left alone — audit-c1 M-3005).
 
     `pack` must be the loop's own `PACK` (M-2511 NEW-2): `ModData/Mu Base` is the production tree and
     `ModData/Mu Test` is PC-2's, so neither is this function's to delete, and a wrong pack name (a case or space
     variant included) is refused before anything is resolved. `running(names)` is the process probe the refusal
     in `_refuse_while_running` uses.
 
-    `datapath.old` sits beside `ModData`, in the game's own install folder. `moddata` is the ModData root
-    (default: the pilot's own `jobs.moddata_dir()`, i.e. the PC's `ModData`); a test points it at a temporary
-    tree, so nothing here touches the PC. The root itself must be a folder named `ModData` (M-2511 NEW-3): an
-    empty value resolves to the working directory and `MU_MODDATA_DIR=/` to the drive root, and neither is the
-    game's tree. Returns {"removed": [paths], "absent": [names], "kept": [paths]} for the log entry; a delete
-    that cannot happen is a StepFailed, because the iteration's apply can then not be proven fresh."""
+    `datapath` and `datapath.old` sit beside `ModData`, in the game's own install folder. `moddata` is the
+    ModData root (default: the pilot's own `jobs.moddata_dir()`, i.e. the PC's `ModData`); a test points it at a
+    temporary tree, so nothing here touches the PC. The root itself must be a folder named `ModData` (M-2511
+    NEW-3): an empty value resolves to the working directory and `MU_MODDATA_DIR=/` to the drive root, and
+    neither is the game's tree. Returns {"removed": [paths], "absent": [names], "kept": [paths]} for the log
+    entry; a delete that cannot happen is a StepFailed, because the iteration's apply can then not be proven
+    fresh."""
     if not isinstance(pack, str) or pack != PACK:
         raise StepFailed(f"refusing to clear {pack!r}: this loop applies one pack, {PACK!r}, and only that pack's "
                          f"tree is its to delete (ModData/Mu Base is production and ModData/Mu Test is PC-2's); "
@@ -529,25 +569,8 @@ def clear_applied_tree(pack=PACK, *, moddata=None, running=None):
                          f"{root!r}, and {pack!r} is not such a folder; nothing was deleted")
     # Nothing is deleted while the game or the manager can still be holding or writing this tree (M-2511).
     _refuse_while_running(tree, running)
-    old = os.path.join(os.path.dirname(root), "datapath.old")
     removed, absent, kept = [], [], []
-    # `datapath.old` goes first (M-2511 NEW-4). It is the file MMC's skip-copy keys on, so if the tree delete then
-    # fails, the half tree is still copied over rather than skip-copied onto. It is the loop's to delete only when
-    # it names this pack: one naming another pack (`Mu Base`, `Mu Test`) is left for that pack's next launch, and
-    # an unreadable or empty one (which cannot name anything) goes anyway, because deleting it only forces a copy.
-    if not os.path.lexists(old):
-        absent.append("datapath.old")
-    else:
-        names = _datapath_pack(old)
-        if names is not None and names.casefold() != PACK.casefold():
-            kept.append(old)
-        else:
-            try:
-                os.remove(old)
-            except OSError as exc:
-                raise StepFailed(f"cannot clear {old} ({exc}): the launch would reuse the previous iteration's "
-                                 f"pack, so nothing is scored") from exc
-            removed.append(old)
+    _clear_datapath_files(root, removed, absent, kept)
     if not os.path.lexists(tree):
         absent.append(str(pack))
     else:
@@ -561,10 +584,11 @@ def clear_applied_tree(pack=PACK, *, moddata=None, running=None):
 
 
 def _datapath_pack(path):
-    """The pack name MMC's `datapath.old` records, or None when the file cannot be read or names nothing.
+    """The pack name MMC's `datapath` or `datapath.old` records, or None when the file cannot be read or names
+    nothing.
 
     The file is one line naming the last applied tree (e.g. `...\\ModData\\Mu Tune`); `jobs.applied_pack_name`
-    reads the same file. Its last path component, on either separator, is the pack it names."""
+    reads the same files. Its last path component, on either separator, is the pack it names."""
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             text = fh.read().strip()

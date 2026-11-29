@@ -1215,7 +1215,7 @@ def launched_identity(command_line=None, data_path=_UNSET):
             "command_line": command_line, "data_path": data_path}
 
 
-def launch_with_datapath(tmp_path, notices, monkeypatch, identity, pack="Mu Test"):
+def launch_with_datapath(tmp_path, notices, monkeypatch, identity, pack="Mu Test", run=None):
     """A real ModData tree MMC writes during the launch, plus the process the probe would report."""
     manager = tmp_path / "MMC"
     manager.mkdir()
@@ -1225,7 +1225,7 @@ def launch_with_datapath(tmp_path, notices, monkeypatch, identity, pack="Mu Test
     monkeypatch.delenv("MU_LAUNCH_TASK", raising=False)
     fake, _ = fake_madden(start="MAIN_MENU")
     return jobs.launch(make_pilot(tmp_path, fake), pack=pack,
-                       run=lambda argv: applied_tree(tmp_path),
+                       run=run or (lambda argv: applied_tree(tmp_path)),
                        madden_running=lambda: False, manager_running=lambda: False,
                        process_identity=lambda: identity)
 
@@ -1323,6 +1323,149 @@ def test_the_datapath_is_normalised_but_a_dotdot_stays_fail_closed(pack, actual,
         pack, {"pid": 1, "started": 1.0, "name": "Madden27.exe",
                "command_line": f'Madden27.exe -dataPath "{actual}"',
                "data_path": actual})[2] is expected_match
+
+
+# ------------------------- MMC v1.1.0.7's live `datapath` file (M-3001/M-3002; audit-cp M-3004)
+_LIVE_DATAPATH = r"C:\Program Files\EA Games\Madden NFL 27\ModData\Mu Test"
+
+
+def _write_datapath(install, text, age_s=0.0):
+    path = Path(install, "datapath")
+    path.write_text(text)
+    if age_s:
+        stamp = time.time() - age_s
+        os.utime(path, (stamp, stamp))
+    return path
+
+
+def test_read_datapath_file_reads_and_ages_the_live_file(tmp_path):
+    """`<install>/datapath` is MMC v1.1.0.7's record; a missing file is `present: False`, and `fresh` follows
+    the same 2 s tolerance as the applied tree's receipt (audit-cp M-3004)."""
+    install = tmp_path / "install"
+    install.mkdir()
+    missing = jobs.read_datapath_file(install)
+    assert missing["present"] is False and missing["text"] is None and missing["mtime_ns"] is None
+    assert missing["fresh"] is None and missing["path"].endswith("datapath")
+    # no install: nothing on the PC is touched and the answer is inert
+    assert jobs.read_datapath_file(None)["present"] is False
+    path = _write_datapath(install, _LIVE_DATAPATH, age_s=600)
+    got = jobs.read_datapath_file(install, since=time.time_ns())
+    assert got["present"] is True and got["text"] == _LIVE_DATAPATH
+    assert got["mtime_ns"] == path.stat().st_mtime_ns and got["fresh"] is False
+    _write_datapath(install, _LIVE_DATAPATH)
+    assert jobs.read_datapath_file(install, since=time.time_ns())["fresh"] is True
+
+
+def test_applied_pack_name_prefers_the_live_datapath_then_datapath_old(tmp_path):
+    """The live mechanism is `datapath`; `datapath.old` answers only when it is absent (M-3001). A present but
+    unreadable `datapath` is no answer, never the older file's."""
+    install = tmp_path / "install"
+    install.mkdir()
+    assert jobs.applied_pack_name(install) is None
+    (install / "datapath.old").write_text(r"C:\Program Files\EA Games\Madden NFL 27\ModData\Mu Test")
+    assert jobs.applied_pack_name(install) == "Mu Test"
+    _write_datapath(install, r"C:\Program Files\EA Games\Madden NFL 27\ModData\Mu Tune")
+    assert jobs.applied_pack_name(install) == "Mu Tune"
+    _write_datapath(install, "")
+    assert jobs.applied_pack_name(install) is None
+    assert jobs.applied_pack_name(None) is None
+
+
+def test_a_bare_command_line_with_a_fresh_datapath_file_is_verified(tmp_path, notices, monkeypatch):
+    """The live PC-1 shape (M-3001): `command_line` is literally `"Madden27.exe"`, and MMC wrote
+    `<install>\\datapath` naming the pack. The file is a second accepted source, and its freshness proves it is
+    this launch's rather than an earlier pack's."""
+    def run(_argv):
+        applied_tree(tmp_path)
+        _write_datapath(tmp_path, _LIVE_DATAPATH)
+
+    out = launch_with_datapath(tmp_path, notices, monkeypatch, launched_identity("Madden27.exe"), run=run)
+    assert out["status"] == "ok", out
+    assert out["data_path_verified"] is True and out["data_path_note"] is None
+    assert out["data_path_source"] == "datapath_file"
+    assert out["data_path_actual"] == _LIVE_DATAPATH
+    assert out["data_path_file"]["present"] is True and out["data_path_file"]["fresh"] is True
+    assert out["applied_verified"] is True and out["applied"]["verified"] is True
+
+
+def test_a_stale_datapath_file_fails_the_launch(tmp_path, notices, monkeypatch):
+    """The file persists after the game exits (M-3001), so one written before this launch started is an earlier
+    pack's record: it cannot stand in for `-dataPath`, and applied_verified fails with the reason."""
+    def run(_argv):
+        applied_tree(tmp_path)
+        _write_datapath(tmp_path, _LIVE_DATAPATH, age_s=600)
+
+    out = launch_with_datapath(tmp_path, notices, monkeypatch, launched_identity("Madden27.exe"), run=run)
+    assert out["data_path_verified"] is False and out["applied_verified"] is False
+    assert out["data_path_source"] == "datapath_file" and out["data_path_actual"] == _LIVE_DATAPATH
+    assert "stale" in out["applied"]["why"] and "older than this launch" in out["applied"]["why"]
+    assert out["data_path_file"]["fresh"] is False
+
+
+def test_a_datapath_file_naming_another_pack_fails_the_launch(tmp_path, notices, monkeypatch):
+    def run(_argv):
+        applied_tree(tmp_path)
+        _write_datapath(tmp_path, r"C:\Program Files\EA Games\Madden NFL 27\ModData\Mu Tune")
+
+    out = launch_with_datapath(tmp_path, notices, monkeypatch, launched_identity("Madden27.exe"), run=run)
+    assert out["data_path_verified"] is False and out["applied_verified"] is False
+    assert out["data_path_source"] == "datapath_file"
+    assert 'names "' in out["applied"]["why"] and '"ModData\\Mu Test"' in out["applied"]["why"]
+
+
+def test_a_bare_command_line_with_no_datapath_file_fails(tmp_path, notices, monkeypatch):
+    """No `-dataPath` and no file: this is the vanilla start the switch exists to catch, so it fails closed."""
+    out = launch_with_datapath(tmp_path, notices, monkeypatch, launched_identity("Madden27.exe"))
+    assert out["data_path_verified"] is False and out["applied_verified"] is False
+    assert out["data_path_actual"] is None and out["data_path_source"] == "none"
+    assert out["data_path_file"]["present"] is False
+    assert "no datapath file stands in for it" in out["applied"]["why"]
+
+
+def test_a_cli_datapath_match_is_the_command_line_source(tmp_path, notices, monkeypatch):
+    """PC-2's MMC still passes `-dataPath`; that stays the first accepted source and is labelled."""
+    identity = launched_identity(r'"C:\Games\Madden27.exe" -dataPath "ModData\Mu Test"')
+    out = launch_with_datapath(tmp_path, notices, monkeypatch, identity)
+    assert out["data_path_verified"] is True and out["data_path_source"] == "command_line"
+    assert out["applied_verified"] is True
+
+
+def test_a_contradictory_cli_datapath_fails_even_when_the_file_agrees(tmp_path, notices, monkeypatch):
+    """Fail closed on a contradictory command line: it was handed another pack, whatever a file left beside the
+    exe says (a stale apply record must not override what this process was started with)."""
+    def run(_argv):
+        applied_tree(tmp_path)
+        _write_datapath(tmp_path, _LIVE_DATAPATH)
+
+    identity = launched_identity(r'"C:\Games\Madden27.exe" -dataPath "ModData\Mu Tune"',
+                                 data_path="ModData\\Mu Tune")
+    out = launch_with_datapath(tmp_path, notices, monkeypatch, identity, run=run)
+    assert out["data_path_verified"] is False and out["applied_verified"] is False
+    assert out["data_path_source"] == "command_line"
+    assert 'not the expected "ModData\\Mu Test"' in out["applied"]["why"]
+
+
+def test_a_reused_tree_proves_the_pack_from_an_older_datapath_file(tmp_path, notices, monkeypatch):
+    """`basis: "mmc-reused"` is a launch whose apply MMC skipped, so its `datapath` may predate the start; it
+    still proves the pack when it names it (M-3002: the loop passes `require_fresh` off for that basis)."""
+    manager = tmp_path / "MMC"
+    manager.mkdir()
+    mod_files(tmp_path, age_s=1200)
+    applied_tree(tmp_path, age_s=900)
+    _write_datapath(tmp_path, _LIVE_DATAPATH, age_s=900)
+    monkeypatch.setenv("MMC_CONFIG", pack_config(tmp_path))
+    monkeypatch.setenv(jobs.MODDATA_DIR_ENV, str(tmp_path / "ModData"))
+    monkeypatch.setenv("MMC_MANAGER_DIR", str(manager))
+    monkeypatch.delenv("MU_LAUNCH_TASK", raising=False)
+    fake, _ = fake_madden(start="MAIN_MENU")
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=lambda argv: None,
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      process_identity=lambda: launched_identity("Madden27.exe"),
+                      fingerprint=lambda name: pack_config_fingerprint(tmp_path, name))
+    assert out["applied"]["basis"] == "mmc-reused", out["applied"]
+    assert out["applied_verified"] is True
+    assert out["data_path_verified"] is True and out["data_path_source"] == "datapath_file"
+    assert out["data_path_file"]["fresh"] is False      # older than the launch, and accepted for this basis
 
 
 # ---------------------------------------------------------------- launch timeout and window filter

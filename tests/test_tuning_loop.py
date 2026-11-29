@@ -881,6 +881,56 @@ def _stale_tree(tmp_path):
     return tree, tmp_path / "datapath.old"
 
 
+def test_clear_applied_tree_clears_the_live_datapath_file(tmp_path):
+    """MMC v1.1.0.7 + EA AntiCheat names the pack in `<install>\\datapath`, not `datapath.old` (M-3001), so a
+    fresh apply must clear that record too: one naming this pack goes, and the entry names it."""
+    tree, old = _stale_tree(tmp_path)
+    live = tmp_path / "datapath"
+    live.write_text(r"Program Files\EA Games\Madden NFL 27\ModData\Mu Tune")
+    out = S.clear_applied_tree(S.PACK, moddata=str(tmp_path / "ModData"))
+    assert not tree.exists() and not old.exists() and not live.exists()
+    assert sorted(os.path.basename(p) for p in out["removed"]) == ["Mu Tune", "datapath", "datapath.old"]
+    assert out["absent"] == [] and out["kept"] == []
+
+
+def test_the_clear_keeps_a_datapath_naming_another_pack(tmp_path):
+    """The live `datapath` file is the loop's to delete only when it names its own pack (M-2511 NEW-4's rule,
+    applied to the live file): one naming `Mu Base` or `Mu Test` belongs to that pack's next launch."""
+    moddata, _ = _three_packs(tmp_path)
+    old = tmp_path / "datapath.old"
+    live = tmp_path / "datapath"
+    for other in ("Mu Base", "Mu Test"):
+        live.write_text(rf"Program Files\EA Games\Madden NFL 27\ModData\{other}")
+        old.write_text(r"Program Files\EA Games\Madden NFL 27\ModData\Mu Tune")
+        (moddata / "Mu Tune" / "Data").mkdir(parents=True, exist_ok=True)
+        out = S.clear_applied_tree(S.PACK, moddata=str(moddata), running=lambda names: PC.NOT_RUNNING)
+        assert sorted(os.path.basename(p) for p in out["removed"]) == ["Mu Tune", "datapath.old"]
+        assert out["kept"] == [str(live)] and live.exists()
+    # and a live file naming nothing readable goes too, like its older twin: deleting it only forces a copy
+    live.write_text("")
+    (moddata / "Mu Tune" / "Data").mkdir(parents=True, exist_ok=True)
+    out = S.clear_applied_tree(S.PACK, moddata=str(moddata), running=lambda names: PC.NOT_RUNNING)
+    assert sorted(os.path.basename(p) for p in out["removed"]) == ["Mu Tune", "datapath"]
+    assert out["kept"] == [] and not live.exists()
+
+
+def test_the_datapath_records_go_before_the_tree(tmp_path, monkeypatch):
+    """Audit-cp M-3004: the clear may delete the live `datapath` only before MMC applies the pack, never after —
+    so the records go first (M-2511 NEW-4). If the tree delete then fails, MMC still has nothing to skip-copy
+    onto, and the launch that follows writes its own `datapath`."""
+    _stale_tree(tmp_path)
+    (tmp_path / "datapath").write_text(r"Program Files\EA Games\Madden NFL 27\ModData\Mu Tune")
+
+    def boom(path, *args, **kwargs):
+        assert not (tmp_path / "datapath").exists() and not (tmp_path / "datapath.old").exists()
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(S.shutil, "rmtree", boom)
+    with pytest.raises(S.StepFailed):
+        S.clear_applied_tree(S.PACK, moddata=str(tmp_path / "ModData"))
+    assert not (tmp_path / "datapath").exists() and not (tmp_path / "datapath.old").exists()
+
+
 def test_clear_applied_tree_removes_the_pack_and_datapath_old(tmp_path):
     tree, old = _stale_tree(tmp_path)
     out = S.clear_applied_tree(S.PACK, moddata=str(tmp_path / "ModData"))
@@ -888,7 +938,7 @@ def test_clear_applied_tree_removes_the_pack_and_datapath_old(tmp_path):
     assert sorted(os.path.basename(p) for p in out["removed"]) == ["Mu Tune", "datapath.old"]
     # A second call finds nothing: iteration 0 may run before the first apply, and that is not an error.
     out = S.clear_applied_tree(S.PACK, moddata=str(tmp_path / "ModData"))
-    assert out["removed"] == [] and sorted(out["absent"]) == ["Mu Tune", "datapath.old"]
+    assert out["removed"] == [] and sorted(out["absent"]) == ["Mu Tune", "datapath", "datapath.old"]
 
 
 def test_clear_applied_tree_refuses_a_tree_it_cannot_delete(tmp_path, monkeypatch):

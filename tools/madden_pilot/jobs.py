@@ -3641,46 +3641,92 @@ def norm_data_path(value):
     return "\\".join(parts).casefold()
 
 
-def data_path_provenance(pack, identity):
-    """The running game's `-dataPath` against the pack this launch asked for.
+def install_dir(moddata=None, machine=None):
+    """The game's install folder that holds `datapath`/`datapath.old`, or None when unreadable here.
 
-    Returns `(expected, actual, verified, why)`, where `expected` is `ModData\\<pack>` and
-    `verified` is
+    The live file sits beside `Madden27.exe`, one level above the `ModData` root (M-3001). The root
+    is the same one the applied-tree receipt reads: `moddata` when given, else `MU_MODDATA_DIR`, else
+    the pilot's measured install — and a process that may not judge the machine (pytest) reads
+    nothing, the same rule `applied_tree_root` follows, so the suite never touches JR's PC."""
+    if moddata is not None:
+        return Path(moddata).parent
+    if os.environ.get(MODDATA_DIR_ENV):
+        return moddata_dir().parent
+    evidence = machine_evidence() if machine is None else machine
+    return moddata_dir().parent if evidence else None
+
+
+def _names_pack(value, pack):
+    """Whether a `-dataPath`/`datapath` value names `ModData\\<pack>` (case-insensitive, whole)."""
+    text = norm_data_path(value)
+    wanted = norm_data_path(launch_data_path(pack))
+    return text == wanted or text.endswith("\\" + wanted)
+
+
+def data_path_provenance(pack, identity, *, datapath_file=None, require_fresh=True):
+    """The running game's data path against the pack this launch asked for.
+
+    Returns `(expected, actual, verified, why, source)`, where `expected` is `ModData\\<pack>`,
+    `source` is `"command_line"`, `"datapath_file"` or `"none"`, and `verified` is
 
     * **True** when the command line carries that path (case-insensitive; `/` and `\\` alike),
-      either as MMC writes it (`ModData\\<pack>`) or as an absolute path whose own tail is that;
-    * **False** when the command line was read and carries **no** `-dataPath` at all — a vanilla
-      start — or another pack's, which is the case a receipt must never call verified: the applied
-      tree can list the pack while the game reads the vanilla data path (M-2582's shape);
-    * **None** when it could not be read (no identity, or PowerShell's `Get-Process` fallback with
-      no command line). Windows, EA's anti-cheat or a protected process can hide it, and an
-      unproven provenance must not turn a launch the applied tree already vouches for into a
-      failure.
+      either as MMC writes it (`ModData\\<pack>`) or as an absolute path whose own tail is that, or
+      — when the command line carries **no** `-dataPath` — when MMC v1.1.0.7's `datapath` file
+      (`datapath_file`, from `read_datapath_file`) names the pack and is fresh for this launch;
+    * **False** when the command line was read and carries another pack's `-dataPath` (a
+      contradiction, even when the datapath file agrees), or names none and no usable `datapath`
+      file stands in for it — absent, unreadable, naming another pack, or (with `require_fresh`)
+      older than this launch started. A receipt must never call that verified: the applied tree can
+      list the pack while the game reads the vanilla data path (M-2582's shape; M-3001/M-3002);
+    * **None** when the identity or its command line could not be read (no identity, or
+      PowerShell's `Get-Process` fallback with no command line). Windows, EA's anti-cheat or a
+      protected process can hide it, and an unproven provenance must not turn a launch the applied
+      tree already vouches for into a failure.
 
-    `why` is the sentence for a False, else None."""
+    `require_fresh` is False for a tree MMC **reused** (`basis: "mmc-reused"`): that launch applies
+    nothing, so its `datapath` file may be older than the launch start, while it must still name the
+    pack. `why` is the sentence for a False, else None."""
     expected = launch_data_path(pack)
     actual = identity.get("data_path") if isinstance(identity, dict) else None
     if not isinstance(identity, dict) or identity.get("command_line") is None:
-        return expected, actual, None, None
-    if actual is not None and norm_data_path(actual) == norm_data_path(expected):
-        return expected, actual, True, None
-    if actual is not None and norm_data_path(actual).endswith("\\" + norm_data_path(expected)):
-        # A launcher that writes the argument as an absolute path is still this pack's ModData:
-        # the trailing segments are what the game opens.
-        return expected, actual, True, None
-    if actual is None:
-        why = (f'Madden27.exe launched without the expected -dataPath "{expected}": its command '
-               f'line carries none, so the game may be reading the vanilla data path')
-    else:
+        return expected, actual, None, None, "none"
+    if actual is not None:
+        # The CLI's own `-dataPath` is an accepted source, and a contradictory one fails closed even
+        # when the datapath file agrees: the game was handed another pack on its command line.
+        if _names_pack(actual, pack):
+            return expected, actual, True, None, "command_line"
         why = f'Madden27.exe launched with -dataPath "{actual}", not the expected "{expected}"'
-    return expected, actual, False, why
+        return expected, actual, False, why, "command_line"
+    # No `-dataPath` on the command line: the real PC-1 MMC v1.1.0.7 + EA AntiCheat case
+    # (`command_line` is literally `"Madden27.exe"`). MMC names the pack in `<install>\datapath`.
+    if not isinstance(datapath_file, dict) or not datapath_file.get("present") \
+            or not datapath_file.get("text"):
+        where = (datapath_file or {}).get("path") if isinstance(datapath_file, dict) else None
+        why = (f'Madden27.exe launched without the expected -dataPath "{expected}": its command '
+               f'line carries none and no datapath file stands in for it '
+               f'({where or "datapath beside the exe"} is missing or unreadable), so the game may '
+               f'be reading the vanilla data path')
+        return expected, None, False, why, "none"
+    text = datapath_file.get("text")
+    if not _names_pack(text, pack):
+        why = (f'the datapath file {(datapath_file.get("path") or "datapath")} names "{text}", '
+               f'not the expected "{expected}"')
+        return expected, text, False, why, "datapath_file"
+    if require_fresh and datapath_file.get("fresh") is not True:
+        fresh = datapath_file.get("fresh")
+        age = "older than this launch start" if fresh is False else "of unreadable age"
+        why = (f'the datapath file {(datapath_file.get("path") or "datapath")} is stale ({age}), '
+               f'so it may be an earlier pack\'s record rather than this launch\'s')
+        return expected, text, False, why, "datapath_file"
+    return expected, text, True, None, "datapath_file"
 
 
 @job("launch")
 def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUNCH_TIMEOUT, progress=None,
            manager_running=None, process_identity=None, fingerprint=None, folder=None, watcher=None,
            launch_grace=MANAGER_EXIT_GRACE, launch_stall=LAUNCH_STALL, load_stall=LOAD_STALL,
-           preflight=True, preflight_state=None, direct_exe=None, packs=None, keep_splash=False):
+           preflight=True, preflight_state=None, direct_exe=None, packs=None, keep_splash=False,
+           install=None):
     """Start Madden through the MMC Mod Manager with `pack` (unless Madden already runs), wait
     for its window, then press through the cold boot (ACCOUNT ERROR, splash, title) to a menu:
     the vanilla main menu, the Franchise panel a one-mode menu such as Mu Franchise Only opens
@@ -3737,18 +3783,21 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     16:48 — now reads `applied_verified: false` with the reason, so no receipt can claim a pack
     the game never loaded.
 
-    **The receipt also proves the launch's own `-dataPath`** (`data_path_expected`,
-    `data_path_actual`, `data_path_verified`): MMC starts `Madden27.exe -dataPath
-    "ModData\\<pack>"`, and a game started any other way — EA Desktop, a person, a stale hand-off —
-    reads the vanilla data path while `ModData/<pack>` sits there fully applied. The identity's
-    command line is compared with `ModData\\<pack>` case-insensitively (`/` and `\\` alike, and an
-    absolute path whose own tail is that argument); a
-    readable line naming no `-dataPath`, or another pack, sets `data_path_verified: false` **and**
-    fails `applied.verified` with `applied.reason`/`applied.why`, so `applied_verified` can never be
-    true for a vanilla run. A command line that could not be read (anti-cheat, a protected process)
-    records `data_path_verified: None` and fails nothing: hidden provenance is unproven, not
-    negative. `data_path_note` explains the one by-design False, the `--direct-exe` route, which
-    starts the exe itself and proves the pack with `datapath.old` and the tree (`direct_state`).
+    **The receipt also proves the launch's own data path** (`data_path_expected`,
+    `data_path_actual`, `data_path_verified`, `data_path_source`, `data_path_file`): MMC starts
+    `Madden27.exe -dataPath "ModData\\<pack>"` on PC-2, while MMC v1.1.0.7 + EA AntiCheat on PC-1
+    starts a plain `"Madden27.exe"` and writes `<install>\\datapath` instead (live read, M-3001).
+    The command line is compared with `ModData\\<pack>` case-insensitively (`/` and `\\` alike, and
+    an absolute path whose own tail is that argument); when it carries no `-dataPath` at all the
+    `<install>\\datapath` file must name the pack **and** be fresh for this launch (mtime within the
+    2 s clock tolerance of the start, unless MMC reused the tree), and `data_path_source` says which
+    answered. A readable line naming another pack is `data_path_verified: false` **and** fails
+    `applied.verified` with `applied.reason`/`applied.why`, as is a missing, unreadable, wrong-pack
+    or stale `datapath` file — so `applied_verified` can never be true for a vanilla run. A command
+    line that could not be read (anti-cheat, a protected process) records `data_path_verified: None`
+    and fails nothing: hidden provenance is unproven, not negative. `data_path_note` explains the
+    one by-design False, the `--direct-exe` route, which starts the exe itself and proves the pack
+    with `datapath`/`datapath.old` and the tree (`direct_state`).
 
     **The EA splash is dismissed after every refusal has passed** (JR 2026-11-19; audit-10 F3): the
     pre-launch clear runs in `_start_madden`, after this preflight and the manager-open check, so a
@@ -3824,10 +3873,6 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     except Exception:                        # noqa: BLE001
         config = None
     identity = identity if isinstance(identity, dict) else None
-    # The launch's own argument: MMC asks the game for `ModData\<pack>` through `-dataPath`, so a
-    # readable command line without it is a vanilla start even when the tree is complete.
-    data_path_expected, data_path_actual, data_path_verified, data_path_why = \
-        data_path_provenance(pack, identity)
     # The applied tree must be MMC's own work for **this** launch, so it has to be newer than the
     # start. The direct route applies nothing itself (it starts an exe on a pack somebody applied),
     # so it is checked without the freshness bound and says so in `basis` (M-2584).
@@ -3837,16 +3882,25 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     # `applied_receipt` names its own exception to the route: "mmc-reused" for a staged pack MMC
     # reused instead of rebuilding (audit-c1 F1 on M-2588). The route is the fallback.
     applied["basis"] = applied.get("basis") or basis
+    # The launch's own data path: MMC v1.1.0.7 passes no `-dataPath` and writes `<install>\datapath`
+    # instead (M-3001), so the command line is one accepted source and that file the other. A tree
+    # MMC reused was not applied by this launch, so its file may predate the start (M-3002).
+    where = install if install is not None else install_dir()
+    datapath_file = read_datapath_file(where, since=launch_started)
+    data_path_expected, data_path_actual, data_path_verified, data_path_why, data_path_source = \
+        data_path_provenance(pack, identity, datapath_file=datapath_file,
+                             require_fresh=applied.get("basis") != "mmc-reused")
     data_path_note = None
     if data_path_verified is False:
         if basis == "direct-exe":
             # This route starts the exe itself with no arguments; its proof of the applied pack is
-            # `direct_state` (the manager config, a nonempty ModData tree and `datapath.old` naming
-            # the pack), taken before the start. The measured line is recorded, not used to refuse.
+            # `direct_state` (the manager config, a nonempty ModData tree and `datapath`/`datapath.old`
+            # naming the pack), taken before the start. The measured line is recorded, not used to
+            # refuse.
             data_path_note = (
                 "direct-exe: this route starts Madden27.exe itself with no -dataPath and proves "
-                "the applied pack with datapath.old and the tree (direct_state), so a missing "
-                "-dataPath is expected here and does not fail applied_verified")
+                "the applied pack with datapath (or datapath.old) and the tree (direct_state), so a "
+                "missing -dataPath is expected here and does not fail applied_verified")
         else:
             applied["verified"] = False
             applied["reason"] = data_path_why
@@ -3858,7 +3912,8 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
             "direct_exe": progress.get("direct_exe"), "direct_state": progress.get("direct_state"),
             "process": identity, "process_verified": bool(identity),
             "data_path_expected": data_path_expected, "data_path_actual": data_path_actual,
-            "data_path_verified": data_path_verified, "data_path_note": data_path_note,
+            "data_path_verified": data_path_verified, "data_path_source": data_path_source,
+            "data_path_file": datapath_file, "data_path_note": data_path_note,
             "config_fingerprint": config, "applied": applied,
             "applied_verified": bool(applied.get("verified")),
             "splash": progress.get("splash"),
@@ -3946,32 +4001,81 @@ def direct_exe_dir(exe):
     return os.path.dirname(local) if local else None
 
 
-DATAPATH_OLD = "datapath.old"    # MMC's own record of the pack the game actually reads
+DATAPATH_FILE = "datapath"       # MMC v1.1.0.7 + EA AntiCheat: the live pack file beside the exe
+DATAPATH_OLD = "datapath.old"    # MMC's older record of the pack the game actually reads
 
 
-def applied_pack_name(install):
-    """The pack `install` has applied, from MMC's own `datapath.old` beside the exe, or None.
+def _datapath_pack_name(text):
+    """The pack a `datapath`/`datapath.old` line names: the segment after `ModData`, or None.
 
-    MMC renames the vanilla data path and leaves `datapath.old` naming the pack's `ModData`
-    folder (`ModData\\Mu Tune`); the game reads that folder because of it
-    (`docs/reference/NEWSROOM_PARALLEL_WEEK4_TIMING.md:24`,
-    `docs/reference/P4_06_SUPERSIM_TUNE.md:80`). It is the project's only measured evidence of
-    **which** pack is applied: the manager's `SelectedPack` is explicitly not the applied pack
-    (`pipeline/mod_packs.py` `pack_fingerprint`), and two populated `ModData` folders cannot say
-    which one the game will read (audit-codex P1, M-1995). A file that names no `ModData` pack is
-    no answer at all. Read-only; a missing file is simply no answer."""
-    if not install:
-        return None
-    try:
-        text = Path(install, DATAPATH_OLD).read_text(errors="replace").strip().strip('"')
-    except OSError:
-        return None
-    parts = [part for part in re.split(r"[\\/]+", text.strip().rstrip("\\/")) if part]
+    One line, absolute or relative, either separator (MMC writes
+    `C:\\Program Files\\EA Games\\Madden NFL 27\\ModData\\Mu Tune`). A file that names no `ModData`
+    pack is no answer at all."""
+    parts = [part for part in re.split(r"[\\/]+", str(text or "").strip().strip('"').rstrip("\\/"))
+             if part]
     lowered = [part.lower() for part in parts]
     if "moddata" not in lowered:
         return None
     rest = parts[lowered.index("moddata") + 1:]
     return rest[0] if rest else None
+
+
+def read_datapath_file(install, since=None):
+    """MMC v1.1.0.7's live `datapath` file beside `install`'s exe, and whether it is this launch's.
+
+    Under MMC v1.1.0.7 + EA AntiCheat, `Madden27.exe` is started as a plain `"Madden27.exe"` with
+    **no** `-dataPath`, and MMC names the pack in `<install>\\datapath` instead (live PC-1 read,
+    M-3001: 55 bytes, `...\\ModData\\Mu Tune`). The file **persists after the game exits**, so a
+    stale one from an earlier pack must not pass: with `since` (the launch start in `time_ns`) the
+    answer carries `fresh`, and the same 2 s `CLOCK_TOLERANCE_NS` the applied tree's receipt uses is
+    applied, because WSL and NTFS disagree by a fraction (audit-cp M-3004).
+
+    Returns `{"path", "present", "text", "mtime_ns", "fresh"}`. `fresh` is None without `since`.
+    A missing or unreadable file is `present: False` / `text: None`, never an exception. `install`
+    is required: with no install there is nothing to read, so nothing on the PC is touched."""
+    answer = {"path": None, "present": False, "text": None, "mtime_ns": None, "fresh": None}
+    if not install:
+        return answer
+    path = Path(install, DATAPATH_FILE)
+    answer["path"] = str(path)
+    try:
+        stat = path.stat()
+    except OSError:
+        return answer
+    answer["present"] = True
+    answer["mtime_ns"] = stat.st_mtime_ns
+    if since is not None:
+        answer["fresh"] = stat.st_mtime_ns + CLOCK_TOLERANCE_NS >= since
+    try:
+        answer["text"] = path.read_text(errors="replace").strip().strip('"') or None
+    except OSError:
+        answer["text"] = None
+    return answer
+
+
+def applied_pack_name(install):
+    """The pack `install` has applied, from MMC's own `datapath` (then `datapath.old`), or None.
+
+    MMC renames the vanilla data path and leaves `datapath.old` naming the pack's `ModData` folder
+    (`ModData\\Mu Tune`); MMC v1.1.0.7 + EA AntiCheat writes the live `datapath` file instead, and
+    the game reads that folder because of it (live PC-1 read, M-3001;
+    `docs/reference/NEWSROOM_PARALLEL_WEEK4_TIMING.md:24`,
+    `docs/reference/P4_06_SUPERSIM_TUNE.md:80`). `datapath` is preferred and `datapath.old` is the
+    fallback, so both MMC versions answer. It is the project's only measured evidence of **which**
+    pack is applied: the manager's `SelectedPack` is explicitly not the applied pack
+    (`pipeline/mod_packs.py` `pack_fingerprint`), and two populated `ModData` folders cannot say
+    which one the game will read (audit-codex P1, M-1995). A file that names no `ModData` pack is
+    no answer at all. Read-only; a missing file is simply no answer."""
+    if not install:
+        return None
+    for name in (DATAPATH_FILE, DATAPATH_OLD):
+        try:
+            text = Path(install, name).read_text(errors="replace").strip().strip('"')
+        except OSError:
+            continue        # absent (or unreadable): the other name may answer
+        # Present: it is the answer, even when it names no pack — never silently the older file's.
+        return _datapath_pack_name(text)
+    return None
 
 
 def direct_exe_state(pack, exe, packs=None, moddata=None, reader=None):
@@ -3984,7 +4088,8 @@ def direct_exe_state(pack, exe, packs=None, moddata=None, reader=None):
     * `exists` — the exe on the local filesystem (`local_path`, so Windows and WSL forms both work);
     * `present` — the manager's config holds the pack;
     * `moddata` — `<install>/ModData/<pack>` can be read and holds files;
-    * `active` — `datapath.old` names that same pack.
+    * `active` — `datapath` (MMC v1.1.0.7, M-3001) or its older twin `datapath.old` names that same
+      pack.
 
     `applied` is True only when the tree holds files *and* `active` is this pack. Each field is
     True/False/None, where None means "unreadable", and for this route an unknown is a refusal
@@ -4052,13 +4157,14 @@ def direct_exe_refusal(pack, state):
                 f"once (`launch --pack {pack}` applies and starts it), then start with --direct-exe")
     if state.get("active") is None:
         return (f"the direct route cannot prove which pack is applied: "
-                f"{(state.get('install') or 'the game install')}\\{DATAPATH_OLD} is missing or "
-                f"names no ModData pack, so the start could load whatever MMC applied last — apply "
-                f"{pack!r} through MMC once, then launch again")
+                f"{(state.get('install') or 'the game install')}\\{DATAPATH_FILE} (or {DATAPATH_OLD}) "
+                f"is missing or names no ModData pack, so the start could load whatever MMC applied "
+                f"last — apply {pack!r} through MMC once, then launch again")
     if norm(state.get("active")) != norm(pack):
         return (f"the pack MMC has applied is {state['active']!r}, not {pack!r} "
-                f"({(state.get('install') or 'the game install')}\\{DATAPATH_OLD}): apply {pack!r} "
-                f"through MMC once (`launch --pack {pack}`), then start with --direct-exe")
+                f"({(state.get('install') or 'the game install')}\\{DATAPATH_FILE} or "
+                f"{DATAPATH_OLD}): apply {pack!r} through MMC once (`launch --pack {pack}`), then "
+                f"start with --direct-exe")
     return None
 
 
