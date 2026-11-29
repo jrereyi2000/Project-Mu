@@ -1899,3 +1899,74 @@ class BootstrapUntrackedRetiredRealDbTest(unittest.TestCase):
         rows, no_ratings = pc.bootstrap_untracked(self.cur, snapshot, 2027, source_fingerprint="sha-retired")
         self.assertEqual([r["player_id"] for r in rows], [self.live_id])
         self.assertEqual(no_ratings, [])
+
+
+class PressWeekLogTest(unittest.TestCase):
+    """audit-cp week-3 F1 MED: the press child's own output is a persistent file, not DEVNULL.
+
+    `start_press_week` detaches `newsroom.press_room run-week`; its stderr carries
+    `[press_room] conference <id> FAILED: <error>`, so discarding it left 29 of 32 failed Week-3 pressers
+    undiagnosable. The child now writes `press_s<season>_w<week>.log` under the watcher's log directory
+    (`captures/logs`), appended, and the watcher's log line names the file.
+    """
+
+    def setUp(self):
+        import shutil
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_the_press_child_writes_its_own_persistent_log(self):
+        lines = []
+        with mock.patch.object(ws.subprocess, "Popen") as popen:
+            ws.start_press_week("dbname=test", 2026, 3, log_fn=lines.append, log_dir=self.tmp)
+
+        popen.assert_called_once()
+        args, kwargs = popen.call_args
+        self.assertEqual(args[0][1:4], ["-m", "newsroom.press_room", "run-week"])
+        self.assertIn("--season", args[0])
+        self.assertIn("2026", args[0])
+        self.assertIn("--week", args[0])
+        self.assertIn("3", args[0])
+        self.assertIs(kwargs["stdin"], ws.subprocess.DEVNULL)
+        self.assertIs(kwargs["stderr"], ws.subprocess.STDOUT)        # stderr joins stdout in the same file
+        self.assertTrue(kwargs["start_new_session"])
+
+        log_path = os.path.join(self.tmp, "press_s2026_w3.log")
+        self.assertEqual(kwargs["stdout"].name, log_path)            # opened in append mode
+        self.assertEqual(os.path.dirname(kwargs["stdout"].name), self.tmp)
+        self.assertTrue(os.path.exists(log_path))
+        self.assertTrue(kwargs["stdout"].closed)                     # the parent closed its own copy
+        self.assertEqual(len(lines), 1)
+        self.assertIn("season 2026 week 3", lines[0])
+        self.assertIn(log_path, lines[0])
+
+    def test_the_log_is_appended_so_an_earlier_weeks_errors_survive_a_retry(self):
+        log_path = os.path.join(self.tmp, "press_s2026_w3.log")
+        with open(log_path, "wb") as fh:
+            fh.write(b"[press_room] conference 97 FAILED: 429 from the first run\n")
+        with mock.patch.object(ws.subprocess, "Popen"):
+            ws.start_press_week("dbname=test", 2026, 3, log_fn=lambda *_: None, log_dir=self.tmp)
+        with open(log_path, encoding="utf-8") as fh:
+            content = fh.read()
+        self.assertIn("FAILED: 429 from the first run", content)
+
+    def test_each_week_gets_its_own_file(self):
+        self.assertEqual(os.path.basename(ws.press_log_path(2026, 4, self.tmp)), "press_s2026_w4.log")
+        self.assertEqual(os.path.basename(ws.press_log_path("2027", "12", self.tmp)), "press_s2027_w12.log")
+
+    def test_an_unwritable_log_directory_never_fails_the_ingest(self):
+        blocker = os.path.join(self.tmp, "not_a_directory")
+        with open(blocker, "w") as fh:
+            fh.write("x")
+        lines = []
+        with mock.patch.object(ws.subprocess, "Popen") as popen:
+            ws.start_press_week("dbname=test", 2026, 3, log_fn=lines.append,
+                                log_dir=os.path.join(blocker, "logs"))
+
+        popen.assert_called_once()
+        _args, kwargs = popen.call_args
+        self.assertIs(kwargs["stdout"], ws.subprocess.DEVNULL)
+        self.assertIs(kwargs["stderr"], ws.subprocess.DEVNULL)
+        self.assertEqual(len(lines), 2)
+        self.assertIn("could not open", lines[0])
+        self.assertIn("started in the background", lines[1])

@@ -6,7 +6,7 @@ Verifies using unittest.mock (no real paid API calls or running Ollama required)
 1. Provider and model resolution (prefixes, per-label env, global env, defaults).
 2. Ollama base URL handling.
 3. Successful Ollama API call and response parsing (/api/generate and /api/chat).
-4. Automatic fallback to Gemini on connection error and timeout (never on bad answers).
+4. No automatic fallback: an Ollama connection error or timeout raises and never calls Gemini (JR, 2026-11-29).
 5. Token usage logging to llm_usage for both Ollama ('ollama/<model>') and Gemini.
 6. Integration with short-task callers: agent_memory, gm_llm, and social_writer.
 """
@@ -226,6 +226,17 @@ class ProviderFallbackTests(unittest.TestCase):
         mock_client.models.generate_content.assert_not_called()
 
     @mock.patch("requests.post")
+    def test_allow_fallback_true_is_accepted_and_still_never_calls_gemini(self, mock_post):
+        """JR, 2026-11-29: the kwarg survives for caller compatibility, the fallback does not exist."""
+        mock_post.side_effect = requests.exceptions.ConnectionError("Connection refused")
+        mock_client = make_mock_gemini_client("Should not be called")
+
+        with self.assertRaises(requests.exceptions.ConnectionError):
+            generate_text(prompt="p", source="press", model="ollama:gemma4:12b",
+                          client=mock_client, allow_fallback=True, fallback_model="gemini-3.8-flash")
+        mock_client.models.generate_content.assert_not_called()
+
+    @mock.patch("requests.post")
     def test_ollama_options_and_no_logging(self, mock_post):
         mock_resp = mock.MagicMock()
         mock_resp.json.return_value = {"response": "ok", "prompt_eval_count": 5, "eval_count": 2}
@@ -252,42 +263,41 @@ class ProviderFallbackTests(unittest.TestCase):
         mock_log.assert_not_called()
 
     @mock.patch("requests.post")
-    def test_fallback_to_gemini_on_connection_error(self, mock_post):
+    def test_connection_error_raises_and_never_calls_gemini(self, mock_post):
+        """JR, 2026-11-29: an unreachable Ollama is the caller's error; Gemini is not spent on it."""
         mock_post.side_effect = requests.exceptions.ConnectionError("Connection refused to http://localhost:11434")
-        mock_client = make_mock_gemini_client("Gemini fallback text")
+        mock_client = make_mock_gemini_client("Gemini must not answer")
 
         with mock.patch("engines.llm_provider.log_response") as mock_log:
-            text = generate_text(
-                prompt="Draft rationale prompt",
-                source="draft_rationale",
-                label="draft_rationale",
-                model="ollama:qwen2.5:14b",
-                client=mock_client,
-            )
+            with self.assertRaises(requests.exceptions.ConnectionError):
+                generate_text(
+                    prompt="Draft rationale prompt",
+                    source="draft_rationale",
+                    label="draft_rationale",
+                    model="ollama:qwen2.5:14b",
+                    client=mock_client,
+                )
 
-        self.assertEqual(text, "Gemini fallback text")
-        mock_client.models.generate_content.assert_called_once()
-        mock_log.assert_called_once()
-        args, kwargs = mock_log.call_args
-        self.assertEqual(kwargs.get("source") or args[0], "draft_rationale")
-        self.assertEqual(kwargs.get("model") or args[2], DEFAULT_FALLBACK_MODEL)
+        mock_client.models.generate_content.assert_not_called()
+        mock_log.assert_not_called()
 
     @mock.patch("requests.post")
-    def test_fallback_to_gemini_on_timeout(self, mock_post):
+    def test_timeout_raises_and_never_calls_gemini(self, mock_post):
         mock_post.side_effect = requests.exceptions.Timeout("Read timed out after 60s")
-        mock_client = make_mock_gemini_client("Gemini timeout fallback")
+        mock_client = make_mock_gemini_client("Gemini must not answer")
 
-        with mock.patch("engines.llm_provider.log_response"):
-            text = generate_text(
-                prompt="Trade rationale prompt",
-                source="gm_rationale",
-                label="gm_rationale",
-                model="ollama:qwen2.5:14b",
-                client=mock_client,
-            )
+        with mock.patch("engines.llm_provider.log_response") as mock_log:
+            with self.assertRaises(requests.exceptions.Timeout):
+                generate_text(
+                    prompt="Trade rationale prompt",
+                    source="gm_rationale",
+                    label="gm_rationale",
+                    model="ollama:qwen2.5:14b",
+                    client=mock_client,
+                )
 
-        self.assertEqual(text, "Gemini timeout fallback")
-        mock_client.models.generate_content.assert_called_once()
+        mock_client.models.generate_content.assert_not_called()
+        mock_log.assert_not_called()
 
     @mock.patch("requests.post")
     def test_no_fallback_on_bad_answer(self, mock_post):
@@ -443,15 +453,16 @@ class CallerIntegrationTests(unittest.TestCase):
             self.assertEqual(flush_res["output_tokens"], 30)
 
     @mock.patch("requests.post")
-    def test_gm_llm_fallback_on_unreachable(self, mock_post):
+    def test_gm_llm_unreachable_raises_and_never_calls_gemini(self, mock_post):
         mock_post.side_effect = requests.exceptions.ConnectionError("Ollama offline")
-        mock_client = make_mock_gemini_client("Gemini trade rationale fallback")
+        mock_client = make_mock_gemini_client("Gemini must not answer")
 
         with mock.patch("engines.llm_provider.log_usage"):
             llm = make_llm("gm_rationale", model="ollama:qwen2.5:14b", client=mock_client)
-            result = llm("Trade prompt")
+            with self.assertRaises(requests.exceptions.ConnectionError):
+                llm("Trade prompt")
 
-        self.assertEqual(result, "Gemini trade rationale fallback")
+        mock_client.models.generate_content.assert_not_called()
 
     # 3. social_writer tests
     @mock.patch("requests.post")
@@ -520,19 +531,20 @@ class CallerIntegrationTests(unittest.TestCase):
         self.assertEqual(res["cost_usd"], 0.0)
 
     @mock.patch("requests.post")
-    def test_social_writer_fallback_to_gemini(self, mock_post):
+    def test_social_writer_ollama_error_raises_and_never_calls_gemini(self, mock_post):
+        """JR, 2026-11-29: write_post re-raises an Ollama error; the post fails instead of buying Gemini."""
         mock_post.side_effect = requests.exceptions.ConnectionError("Ollama down")
-        mock_client = make_mock_gemini_client("Gemini fallback post #NFL")
+        mock_client = make_mock_gemini_client("Gemini must not answer")
 
-        res = write_post(
-            client=mock_client,
-            model="ollama:qwen2.5:14b",
-            system="You are a beat writer",
-            prompt="Write a post",
-        )
+        with self.assertRaises(requests.exceptions.ConnectionError):
+            write_post(
+                client=mock_client,
+                model="ollama:qwen2.5:14b",
+                system="You are a beat writer",
+                prompt="Write a post",
+            )
 
-        self.assertEqual(res["text"], "Gemini fallback post #NFL")
-        mock_client.models.generate_content.assert_called_once()
+        mock_client.models.generate_content.assert_not_called()
 
     def test_cost_usd_zero_for_ollama(self):
         usage = {"input": 1000, "cached": 0, "output": 500, "thinking": 0}

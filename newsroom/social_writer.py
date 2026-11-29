@@ -779,7 +779,8 @@ def write_post(client, model: str, system: str, prompt: str, temperature: float 
                fallback_model: str | None = None, label: str | None = None,
                assignment: dict = None, corpus: list = None, same_kind: list = None) -> dict:
     """One LLM call (no tools); supports Gemini, an OpenCode Go model (GLM-5.3-Flash and the other Go ids) or local
-    Ollama with fallback to Gemini on network/timeout errors.
+    Ollama. An Ollama connection error or timeout raises to the caller: no automatic Gemini fallback (JR, 2026-11-29),
+    and `fallback_model` stays accepted for caller compatibility as a no-op.
     The reply is the OUTPUT_CONTRACT JSON (parse_post_json, resolved against `assignment`; plain text still works).
     If the post runs over 280 characters, names an ungrounded dollar figure, frames a rumor as a done deal, or is
     too_similar to `corpus` (the week's posts and the account's recent ones; `same_kind` for the opener check),
@@ -791,8 +792,7 @@ def write_post(client, model: str, system: str, prompt: str, temperature: float 
     `gemini-*` id to `genai.Client`, and any other id (`glm-5.3-flash`, `muse-spark-1.3-contributor`) to
     `go_transport.go_client()`, which raises when no Go key is set instead of falling back to Gemini."""
     from engines.llm_provider import (
-        resolve_provider, resolve_model, resolve_fallback_model,
-        call_ollama, OLLAMA_FALLBACK_EXCEPTIONS,
+        resolve_provider, resolve_model, call_ollama, OLLAMA_FALLBACK_EXCEPTIONS,
     )
     from db.llm_usage import log_usage
 
@@ -801,7 +801,6 @@ def write_post(client, model: str, system: str, prompt: str, temperature: float 
 
     if prov == "ollama":
         ollama_model = resolve_model("ollama", label="agent_wire", model=model)
-        fb_model = resolve_fallback_model(label="agent_wire", fallback_model=fallback_model)
         start = time.time()
         usage_total = {"input": 0, "cached": 0, "output": 0, "thinking": 0}
 
@@ -819,19 +818,13 @@ def write_post(client, model: str, system: str, prompt: str, temperature: float 
             usage_total["output"] += usage["output_tokens"]
             return text, usage
 
-        try:
-            messages = [
-                {"role": "system", "content": system},
-                {"role": "user", "content": prompt},
-            ]
-            raw, u1 = _call_ollama(messages)
-            _log_ollama_call(u1, label)
-        except OLLAMA_FALLBACK_EXCEPTIONS as e:
-            print(f"[social_writer] Ollama ({ollama_model}) unreachable or timed out ({type(e).__name__}: {e}). "
-                  f"Falling back to Gemini ({fb_model}).", flush=True)
-            return write_post(client, fb_model, system, prompt, temperature=temperature,
-                              fantasy_active=fantasy_active, allowed=allowed, rumor=rumor,
-                              provider="gemini", label=label, assignment=assignment, corpus=corpus, same_kind=same_kind)
+        # A connection error or timeout raises to the caller: no automatic Gemini fallback (JR, 2026-11-29).
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ]
+        raw, u1 = _call_ollama(messages)
+        _log_ollama_call(u1, label)
 
         post, similar = finish(raw)
         calls = 1

@@ -605,24 +605,26 @@ class StalledResponseTests(unittest.TestCase):
         self.assertGreaterEqual(elapsed, 1.5)
         self.assertLess(elapsed, 4.0)
 
-    def test_the_ollama_fallback_to_gemini_times_out_too(self):
-        """F1's other half: `generate_text(provider="ollama")` builds its Gemini client in the fallback."""
+    def test_an_ollama_error_raises_at_once_and_never_builds_a_gemini_client(self):
+        """F1's other half, as JR ruled on 2026-11-29: an Ollama failure is not answered through Gemini, so no
+        Gemini client is built at all — nothing can then stall, and nothing can be bought."""
         import requests
         from engines import llm_provider
-        with _StalledServer() as server, \
-                mock.patch.dict(os.environ, {media_guard.CALL_TIMEOUT_ENV: "2",
-                                             # retries off (NP-M2), as above
-                                             media_guard.RETRY_ATTEMPTS_ENV: "1",
-                                             "GEMINI_API_KEY": "dummy-key"}), \
+        with mock.patch.dict(os.environ, {media_guard.CALL_TIMEOUT_ENV: "2",
+                                          # retries off (NP-M2), as above
+                                          media_guard.RETRY_ATTEMPTS_ENV: "1",
+                                          "GEMINI_API_KEY": "dummy-key"}), \
                 mock.patch.object(llm_provider, "call_ollama",
                                   side_effect=requests.exceptions.ConnectionError("no ollama here")), \
-                mock.patch("google.genai.Client", _stalled_client(server.port)):
+                mock.patch("google.genai.Client") as gemini_client:
             error, elapsed = _call_with_deadline(
                 lambda: llm_provider.generate_text("a headline and an article", source="agent_memory",
                                                    provider="ollama", log_tokens=False),
                 limit=5)
-        self.assertIsInstance(error, httpx.ReadTimeout, f"no timeout: still blocked after {elapsed:.1f}s")
-        self.assertLess(elapsed, 4.0)
+        self.assertIsInstance(error, requests.exceptions.ConnectionError,
+                              f"the Ollama error must raise directly (got {error!r} after {elapsed:.1f}s)")
+        self.assertLess(elapsed, 2.0)
+        gemini_client.assert_not_called()
 
     def test_the_guarded_clients_really_time_out(self):
         """The clients `gemini_client` and `go_client` build, against the same stalled socket."""

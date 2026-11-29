@@ -470,11 +470,11 @@ class MakeLlmSiteEnvTests(unittest.TestCase):
         self.assertEqual(llm.model_name, "glm-5.3-flash")
 
 
-class GoAllowanceFallbackTests(unittest.TestCase):
-    """D3 (JR 2026-11-13, docs/reference/OPEN_DECISIONS.md): a Go call that fails on the Go weekly/monthly
-    allowance answers through Gemini ONCE, so the site flips keep the pipeline alive during the outage. The one
-    log line names the site and the swap, and the usage row — and therefore the price — is Gemini's, never
-    GLM's. `allow_fallback=False`, a malformed request and any other Go error still raise."""
+class GoAllowanceRaisesTests(unittest.TestCase):
+    """D3 as JR ruled on 2026-11-29 (docs/reference/OPEN_DECISIONS.md): the Go weekly/monthly allowance error
+    raises to the caller. There is no automatic answer through Gemini — the site's own template or its own
+    failure is the outcome — so a spent Go allowance never buys a paid Gemini call. `allow_fallback` and
+    `fallback_model` are still accepted and are no-ops."""
 
     def setUp(self):
         clear_go_client()
@@ -485,123 +485,87 @@ class GoAllowanceFallbackTests(unittest.TestCase):
         clear_go_client()
 
     def _generate(self, error, **kwargs):
-        """generate_text on a Go route whose client raises `error`, with Gemini faked out and printing captured."""
+        """generate_text on a Go route whose client raises `error`; Gemini faked out and printing captured."""
         client = RaisingGoClient(error)
         printed: list[str] = []
         with mock.patch.dict(os.environ, {}, clear=True), \
                 mock.patch("engines.llm_provider.call_gemini",
-                           return_value=("Gemini answered this one.", dict(self.usage), self.resp)) as gemini, \
+                           return_value=("Gemini must not answer.", dict(self.usage), self.resp)) as gemini, \
                 mock.patch("engines.llm_provider.log_usage") as log_usage, \
                 mock.patch("engines.llm_provider.log_response") as log_response, \
                 mock.patch("builtins.print", side_effect=lambda *a, **k: printed.append(" ".join(str(x) for x in a))):
             kwargs.setdefault("source", "press")
-            result = generate_text("Why the loss?", provider="go", client=client, **kwargs)
-        return result, client, gemini, log_usage, log_response, printed
+            with self.assertRaises(Exception) as ctx:
+                generate_text("Why the loss?", provider="go", client=client, **kwargs)
+        return ctx.exception, client, gemini, log_usage, log_response, printed
 
-    def test_a_usage_limit_answers_through_gemini_once(self):
-        text, client, gemini, log_usage, log_response, printed = self._generate(UsageLimitError())
+    def test_a_usage_limit_raises_and_never_answers_with_gemini(self):
+        error = UsageLimitError()
+        raised, client, gemini, log_usage, log_response, printed = self._generate(error)
 
-        self.assertEqual(text, "Gemini answered this one.")
+        self.assertIs(raised, error)
         self.assertEqual(len(client.models.calls), 1)                  # the Go call was tried, once
-        self.assertEqual(gemini.call_count, 1)                         # and Gemini answered, once — no retry loop
-        called = gemini.call_args.kwargs
-        self.assertIn("gemini-3.8-flash", called["model"])
-        self.assertEqual(called["prompt"], "Why the loss?")
-
-        # exactly one line, naming the site and both sides of the swap
-        self.assertEqual(len(printed), 1, printed)
-        self.assertIn("usage limit", printed[0].lower())
-        self.assertIn("press", printed[0])
-        self.assertIn("glm-5.3-flash", printed[0])
-        self.assertIn("gemini-3.8-flash", printed[0])
-
-        # the usage row is Gemini's, so the call is recorded and priced as Gemini, never as GLM
+        gemini.assert_not_called()                                     # and Gemini was never called
         log_usage.assert_not_called()
-        log_response.assert_called_once()
-        self.assertIn("gemini-3.8-flash", log_response.call_args.kwargs["model"])
-        self.assertEqual(log_response.call_args.kwargs["source"], "press")
-        self.assertEqual(log_response.call_args.kwargs["label"], "press")
-        self.assertEqual(llm_provider.cost_estimate(log_response.call_args.kwargs["model"], self.usage)["basis"],
-                         "cash")
-        self.assertEqual(llm_provider.cost_estimate("glm-5.3-flash", self.usage)["basis"], "allowance")
+        log_response.assert_not_called()
+        self.assertEqual(printed, [])                                  # no swap line to claim
 
     def test_a_transient_429_is_not_the_allowance(self):
-        """AUDIT glm-c8545f2 F4: a bare 429 or a per-minute rate limit is a throttle, not the weekly/monthly
-        allowance. It raises instead of spending a silent, paid Gemini answer under a GLM site default."""
+        """A bare 429 or a per-minute rate limit is a throttle, not the weekly/monthly allowance."""
         for message in ("429 Too many requests",
                         "429 RESOURCE_EXHAUSTED: rate limit: requests per minute exceeded",
                         "Rate limit reached for requests"):
             error = UsageLimitError(message=message, code=None, status=429)
-            client = RaisingGoClient(error)
-            with mock.patch.dict(os.environ, {}, clear=True), \
-                    mock.patch("engines.llm_provider.call_gemini") as gemini, \
-                    mock.patch("builtins.print") as printed:
-                with self.assertRaises(Exception) as ctx:
-                    generate_text("p", source="press", provider="go", client=client, log_tokens=False)
-            self.assertIs(ctx.exception, error, message)
+            raised, _client, gemini, _used, _resp, printed = self._generate(error)
+            self.assertIs(raised, error, message)
             gemini.assert_not_called()
-            printed.assert_not_called()
+            self.assertEqual(printed, [])
 
-    def test_the_fallback_builds_its_own_gemini_client(self):
-        """AUDIT glm-c8545f2 F1: the caller's client is the Go one, so the fallback must not reuse it."""
-        text, client, gemini, _used, _resp, printed = self._generate(UsageLimitError())
-
-        self.assertEqual(text, "Gemini answered this one.")
-        self.assertEqual(len(printed), 1)
-        self.assertIsNone(gemini.call_args.kwargs["client"])
-        self.assertIsNone(gemini.call_args.kwargs["api_key"])
-        self.assertIsNot(gemini.call_args.kwargs["client"], client)
-
-    def test_a_failed_fallback_keeps_the_go_error_as_its_cause(self):
-        """AUDIT glm-c8545f2 F5: no Gemini key means the fallback raises, and the Go error says why."""
+    def test_allow_fallback_true_is_accepted_and_still_raises(self):
+        """The kwarg survives for caller compatibility; it no longer buys a Gemini answer."""
         error = UsageLimitError()
-        client = RaisingGoClient(error)
-        with mock.patch.dict(os.environ, {}, clear=True), \
-                mock.patch("engines.llm_provider.call_gemini",
-                           side_effect=ValueError("No API key was provided")), \
-                mock.patch("builtins.print"):
-            with self.assertRaises(ValueError) as ctx:
-                generate_text("p", source="press", provider="go", client=client, log_tokens=False)
-        self.assertIs(ctx.exception.__cause__, error)
-        self.assertEqual(client.models.calls[0]["model"], "glm-5.3-flash")
+        raised, _client, gemini, _used, _resp, _printed = self._generate(error, allow_fallback=True,
+                                                                         fallback_model="gemini-3.8-flash")
+        self.assertIs(raised, error)
+        gemini.assert_not_called()
+
+    def test_allow_fallback_false_still_raises(self):
+        raised, _client, gemini, _used, _resp, _printed = self._generate(UsageLimitError(), allow_fallback=False)
+        self.assertIsInstance(raised, UsageLimitError)
+        gemini.assert_not_called()
+
+    def test_each_site_raises_with_its_own_call_and_no_gemini(self):
+        for source, label in (("press", "press answer"), ("agent_memory", "summary @handle"),
+                              ("inbox", "inbox"), ("agent_wire", "post")):
+            raised, client, gemini, _used, _resp, printed = self._generate(
+                UsageLimitError(), source=source, label=label)
+            self.assertIsInstance(raised, UsageLimitError, source)
+            self.assertEqual(gemini.call_count, 0, source)
+            self.assertEqual(len(client.models.calls), 1, source)
 
     def test_a_gemini_call_still_uses_the_callers_client_and_key(self):
-        """The F1 fix clears the Go route only: an explicit Gemini call keeps the client it was given."""
+        """An explicit Gemini route is unchanged: it keeps the client and key it was given."""
         caller = mock.MagicMock()
         with mock.patch.dict(os.environ, {}, clear=True), \
                 mock.patch("engines.llm_provider.call_gemini",
                            return_value=("Gemini answered this one.", dict(self.usage), self.resp)) as gemini, \
                 mock.patch("engines.llm_provider.log_response"):
-            generate_text("p", source="press", provider="gemini", client=caller, api_key="GEMINI_KEY",
-                          log_tokens=False)
+            text = generate_text("p", source="press", provider="gemini", client=caller, api_key="GEMINI_KEY",
+                                 log_tokens=False)
+        self.assertEqual(text, "Gemini answered this one.")
         self.assertIs(gemini.call_args.kwargs["client"], caller)
         self.assertEqual(gemini.call_args.kwargs["api_key"], "GEMINI_KEY")
 
-    def test_the_fallback_returns_gemini_usage(self):
-        result, *_rest = self._generate(UsageLimitError(), return_usage=True)
-        text, usage = result
-        self.assertEqual(text, "Gemini answered this one.")
-        self.assertEqual(usage["input_tokens"], 120)
-        self.assertEqual(usage["output_tokens"], 40)
-
-    def test_each_site_gets_the_fallback_with_its_own_name(self):
-        for source, label in (("press", "press answer"), ("agent_memory", "summary @handle"),
-                              ("inbox", "inbox"), ("agent_wire", "post")):
-            _text, _client, gemini, _used, _resp, printed = self._generate(
-                UsageLimitError(), source=source, label=label)
-            self.assertEqual(gemini.call_count, 1, source)
-            self.assertEqual(len(printed), 1, source)
-            self.assertIn(source, printed[0], source)
-
-    def test_allow_fallback_false_still_raises(self):
-        client = RaisingGoClient(UsageLimitError())
+    def test_a_go_model_id_with_a_gemini_prefix_still_reaches_gemini(self):
+        """A caller that names Gemini explicitly keeps working, including through a bare gemini-* model id."""
+        client = mock.MagicMock()
         with mock.patch.dict(os.environ, {}, clear=True), \
-                mock.patch("engines.llm_provider.call_gemini") as gemini:
-            with self.assertRaises(Exception) as ctx:
-                generate_text("p", source="press", provider="go", client=client,
-                              allow_fallback=False, log_tokens=False)
-        self.assertIsInstance(ctx.exception, UsageLimitError)
-        gemini.assert_not_called()
+                mock.patch("engines.llm_provider.call_gemini",
+                           return_value=("Gemini answered this one.", dict(self.usage), self.resp)) as gemini, \
+                mock.patch("engines.llm_provider.log_response"):
+            text = generate_text("p", source="press", model="gemini-3.8-flash", client=client, log_tokens=False)
+        self.assertEqual(text, "Gemini answered this one.")
+        self.assertIn("gemini-3.8-flash", gemini.call_args.kwargs["model"])
 
     def test_a_malformed_request_still_raises_and_never_answers_with_gemini(self):
         for error in (ValueError("400 INVALID_ARGUMENT: contents is required"),

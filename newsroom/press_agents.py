@@ -541,8 +541,32 @@ def _render_transcript(turns, state=None):
     return "\n".join(lines)
 
 
+def _prompt_sheet(sheet):
+    """The sheet as a prompt shows it: no internal `numbers` index and no raw `teams[*].players` dump.
+
+    `numbers` is a flat `(stat, subject, value)` lookup built for `press_facts.check_line`, and each team's
+    `players` is every recorded stat line already summarised in the game's box score. Both are most of a real
+    sheet (128 KB -> about 10 KB on a Week-3 shape) and neither is prompt material: the numbers a reporter or
+    coach may say are still in `box`, `game`, `script`, `league` and each team's `line`, `records`, `coach`,
+    `injuries` and `transactions`. The projection never mutates `sheet` (a shallow copy at both levels; nested
+    values are shared and never written), so the full dict `press_facts.check_line` reads is untouched.
+    """
+    if not isinstance(sheet, dict):
+        return sheet or {}
+    projected = dict(sheet)
+    projected.pop("numbers", None)
+    teams = sheet.get("teams")
+    if isinstance(teams, list):
+        projected["teams"] = [
+            {key: value for key, value in team.items() if key != "players"} if isinstance(team, dict) else team
+            for team in teams
+        ]
+    return projected
+
+
 def _sheet_json(sheet):
-    return json.dumps(sheet or {}, indent=1, sort_keys=True, default=str)
+    """Serialize the prompt projection of a fact sheet (see `_prompt_sheet`)."""
+    return json.dumps(_prompt_sheet(sheet), indent=1, sort_keys=True, default=str)
 
 
 def _word_count(text):

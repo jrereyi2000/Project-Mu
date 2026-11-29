@@ -45,8 +45,10 @@ moved every short-call site to `glm-5.3-flash` on OpenCode Go — `INBOX_MODEL`,
 `AGENT_MEMORY_MODEL`, the article default already there — and `docs/reference/OPEN_DECISIONS.md` D3 records it.
 Nothing above changes: Agent Wire still loses on JR's blind read (§8), three sites are still unread (§6), and the
 per-archetype prompt pass and re-read in §9 are the work that would close it. A Go call that hits Go's
-weekly/monthly allowance answers through Gemini once, logged and priced as Gemini (§7.12), so the flip does not
-break a run during the outage; that is a pipeline guarantee, not evidence about writing quality.
+weekly/monthly allowance used to answer through Gemini once, logged and priced as Gemini (§7.12); **JR removed that
+automatic fallback on 2026-11-29** (`docs/reference/OPEN_DECISIONS.md` D3, amended), so the allowance now raises and
+the site's own template or failure is the outcome. That was a pipeline guarantee, not evidence about writing quality,
+and it is withdrawn deliberately: the cost and the visibility of a spent allowance now sit with the caller.
 
 ## 2. Inbox voice latency (R1, the hard gate)
 

@@ -151,14 +151,14 @@ OLLAMA_FALLBACK_EXCEPTIONS = (
     TimeoutError,
 )
 
-# OpenCode Go's allowance answers (JR 2026-11-13, docs/reference/OPEN_DECISIONS.md D3). When the weekly or monthly
-# Go limit is spent, the provider's message says so ("You have reached your weekly usage limit"). That class — never
-# a malformed request, a bad key, an unknown model or a transient throttle — is the one a Go call answers through
-# Gemini, once, so a short-call site that now defaults to GLM keeps the pipeline alive during an outage. The swap is
-# logged once and the llm_usage row and any price name Gemini, never the Go model.
+# OpenCode Go's allowance answers (JR 2026-11-13, D3; the automatic Gemini fallback itself removed by JR 2026-11-29).
+# When the weekly or monthly Go limit is spent, the provider's message says so ("You have reached your weekly usage
+# limit"). That class — never a malformed request, a bad key, an unknown model or a transient throttle — is still
+# recognised here so `media_guard` can stop retrying a call that cannot succeed until the window resets. It is NOT a
+# reason to answer with Gemini: since 2026-11-29 the allowance error raises to the caller like any other provider
+# error, and the call is never recorded or priced as Gemini.
 #
-# AUDIT glm-c8545f2 F4: an HTTP 429 alone is NOT this class. Google returns 429 for per-minute rate limits too, and
-# answering a transient throttle with paid Gemini silently swaps the model while the site row still names GLM. The
+# AUDIT glm-c8545f2 F4: an HTTP 429 alone is NOT this class. Google returns 429 for per-minute rate limits too, so the
 # allowance has to be SAID: a weekly/monthly/usage-limit/quota marker in the exception or its response body.
 GO_LIMIT_MARKERS = ("usage limit", "usage_limit", "quota", "weekly", "monthly")
 
@@ -190,12 +190,12 @@ def go_allowance_error(exc: BaseException) -> bool:
     """True when a Go exception is the provider's weekly/monthly usage limit, and only that class.
 
     The status alone never answers this: a bare 429, "Too many requests" or a per-minute "rate limit" is a
-    transient throttle and raises, so it is never answered with a paid Gemini call (AUDIT glm-c8545f2 F4). The
-    allowance must be named — `usage limit`, `weekly`, `monthly` or `quota` — in the exception's text or in the
-    response body google-genai attached to it. A 400 (a malformed request), a 401/403 (a key) or an unknown model
-    is never this class either, so `generate_text` re-raises those instead of answering with Gemini. `quota` alone
-    does not count when the same text also says "per minute"/"per second": that is a rate limit, not the allowance
-    (AUDIT glm-c8545f2 F4 residual).
+    transient throttle (AUDIT glm-c8545f2 F4). The allowance must be named — `usage limit`, `weekly`, `monthly` or
+    `quota` — in the exception's text or in the response body google-genai attached to it. A 400 (a malformed
+    request), a 401/403 (a key) or an unknown model is never this class either. `quota` alone does not count when
+    the same text also says "per minute"/"per second": that is a rate limit, not the allowance (F4 residual).
+    Since 2026-11-29 this only tells `media_guard` not to retry; `generate_text` raises the allowance like any
+    other provider error instead of answering through Gemini.
     """
     text = _allowance_text(exc)
     markers = tuple(m for m in GO_LIMIT_MARKERS if m != "quota") \
@@ -365,7 +365,11 @@ def resolve_fallback_model(
     source: str = "",
     fallback_model: Optional[str] = None,
 ) -> str:
-    """Resolve the Gemini fallback model to use when Ollama is unreachable/times out."""
+    """Resolve the Gemini model id a caller named as `fallback_model` or in `LLM_FALLBACK_MODEL*`.
+
+    Kept for caller compatibility and for tools that compare models (tools/llm_compare.py); `generate_text` no
+    longer answers an Ollama or Go error with it (JR, 2026-11-29).
+    """
     if fallback_model:
         return fallback_model.strip()
     for candidate in (source, label):
@@ -660,155 +664,113 @@ def generate_text(
 ) -> Union[str, Tuple[str, dict]]:
     """Provider-switching text generator.
 
-    Routes to Ollama, OpenCode Go or Gemini, with automatic fallback to Gemini on an Ollama
-    connection error or timeout. Logs token usage for every provider to llm_usage.
+    Routes to Ollama, OpenCode Go or Gemini and logs token usage for every provider to llm_usage.
     If return_usage=True, returns (text, usage_dict).
-    allow_fallback=False re-raises Ollama errors instead of answering with Gemini, and
-    log_tokens=False skips the llm_usage write (tools/llm_compare.py needs both: a quiet
-    fallback would score Gemini's answer as the local model's, and the archive DB is read-only).
+    A provider error is raised to the caller: there is no automatic fallback to Gemini (JR, 2026-11-29).
+    A Go weekly/monthly allowance answer, an Ollama connection error and an Ollama timeout all propagate,
+    so nothing spends Gemini cash behind the caller's back; a site that wants Gemini asks for it by naming
+    `provider="gemini"` or a `gemini-*` model. `allow_fallback` and `fallback_model` stay accepted for
+    caller compatibility and are no-ops (the automatic Gemini fallback they used to control is gone).
+    log_tokens=False skips the llm_usage write (tools/llm_compare.py needs it: the archive DB is read-only).
     ollama_options passes think / num_ctx / timeout through to call_ollama.
-    A Go call is never answered by Gemini through a key: without OPENCODE_GO_API_KEY it raises the
-    transport's ValueError, whatever allow_fallback says. The one fallback a Go call has is the
-    provider's own allowance answer (the weekly/monthly usage limit, D3): with allow_fallback true it
-    answers through Gemini once, logs one line naming the source and the swap, and its llm_usage row is
-    the Gemini one. The fallback builds its own Gemini client — the caller's `client`/`api_key` are the
-    Go ones and are not reused (AUDIT glm-c8545f2 F1) — and a failed fallback raises with the Go error
-    as its cause (F5). A bare 429 or a per-minute "rate limit" is transient, not the allowance, and
-    raises (F4). allow_fallback false re-raises the allowance too.
     """
     if llm_disabled():
         raise LLMDisabled(f"model calls are disabled by {NO_LLM_ENV}")
     effective_label = label or source
     prov = resolve_provider(label=effective_label, source=source, model=model, provider=provider)
-    gemini_model = None   # set here for the Go fallback below; the ollama/gemini branches also fill it
-    # The caller's client and key belong to the provider that call was built for. Only an explicit Gemini route
-    # (or the Ollama fallback, which has no client of its own) passes them on; the Go fallback clears both so
-    # `call_gemini` builds its own Gemini client (AUDIT glm-c8545f2 F1).
+    gemini_model = None
+    # `allow_fallback` and `fallback_model` are accepted for caller compatibility and are deliberately unused
+    # (JR, 2026-11-29): no path here answers one provider's error with another provider's model.
+    # The caller's client and key belong to the provider that call was built for: only the explicit Gemini
+    # route passes them on, exactly as before.
     gemini_client = client
     gemini_api_key = api_key
-    go_error = None       # the allowance error a failed fallback stays chained to (AUDIT glm-c8545f2 F5)
 
     if prov == "go":
         go_model = resolve_model("go", label=effective_label, source=source, model=model)
-        try:
-            text, usage, _resp = call_go(
-                prompt=prompt,
-                model=go_model,
-                label=effective_label,
-                system=system,
-                temperature=temperature,
-                thinking_level=thinking_level,
-                response_schema=response_schema,
-                response_mime_type=response_mime_type,
-                client=client,
-                api_key=api_key,
-            )
-        except Exception as e:                        # noqa: BLE001 - re-raised unless it is the Go allowance limit
-            if not (allow_fallback and go_allowance_error(e)):
-                raise
-            # ONE Gemini answer for the Go weekly/monthly limit (D3): the swap is logged once, and the usage row
-            # below is `log_response`'s Gemini one, so the call is recorded and priced as Gemini, never as Go.
-            gemini_model = resolve_fallback_model(label=effective_label, source=source,
-                                                  fallback_model=fallback_model)
-            # A Go client can only talk to the Go endpoint (AUDIT glm-c8545f2 F1): Gemini gets no client and no
-            # key from the caller, so `call_gemini` builds the timed Gemini client from GEMINI_API_KEY/.env.
-            gemini_client, gemini_api_key = None, None
-            go_error = e
-            print(
-                f"[llm_provider] OpenCode Go usage limit on {source or effective_label} ({go_model}: "
-                f"{type(e).__name__}: {e}). Falling back to Gemini ({gemini_model}) for this call.",
-                flush=True,
-            )
-        else:
-            if log_tokens:
-                log_usage(
-                    source=source,
-                    label=effective_label,
-                    model=go_model,
-                    input_tokens=usage["input_tokens"],
-                    cached_tokens=usage["cached_tokens"],
-                    output_tokens=usage["output_tokens"],
-                    thinking_tokens=usage["thinking_tokens"],
-                )
-            if return_usage:
-                return text, usage
-            return text
-
-    elif prov == "ollama":
-        ollama_model = resolve_model("ollama", label=effective_label, source=source, model=model)
-        try:
-            if isinstance(prompt, list):
-                messages = []
-                if system:
-                    messages.append({"role": "system", "content": system})
-                for item in prompt:
-                    if isinstance(item, dict):
-                        messages.append(item)
-                    elif hasattr(item, "role") and hasattr(item, "parts"):
-                        # Gemini Content turn
-                        text_part = "".join(getattr(p, "text", "") for p in item.parts)
-                        role = "assistant" if item.role in ("model", "assistant") else "user"
-                        messages.append({"role": role, "content": text_part})
-                    else:
-                        messages.append({"role": "user", "content": str(item)})
-            text, usage = call_ollama(
-                model=ollama_model,
-                messages=messages if isinstance(prompt, list) else None,
-                prompt=prompt if not isinstance(prompt, list) else None,
-                system=system if not isinstance(prompt, list) else None,
-                temperature=temperature,
-                response_schema=response_schema,
-                response_mime_type=response_mime_type,
-                **(ollama_options or {}),
-            )
-            # Log Ollama usage
-            if log_tokens:
-                log_usage(
-                    source=source,
-                    label=effective_label,
-                    model=f"ollama/{ollama_model}",
-                    input_tokens=usage["input_tokens"],
-                    cached_tokens=0,
-                    output_tokens=usage["output_tokens"],
-                    thinking_tokens=usage["thinking_tokens"],
-                )
-            if return_usage:
-                return text, usage
-            return text
-        except OLLAMA_FALLBACK_EXCEPTIONS as e:
-            if not allow_fallback:
-                raise
-            fb = resolve_fallback_model(label=effective_label, source=source, fallback_model=fallback_model)
-            print(
-                f"[llm_provider] Ollama ({ollama_model}) unreachable or timed out ({type(e).__name__}: {e}). "
-                f"Falling back to Gemini ({fb}).",
-                flush=True,
-            )
-            # Fall through to Gemini execution with fallback_model
-            gemini_model = fb
-    else:
-        gemini_model = resolve_model("gemini", label=effective_label, source=source, model=model)
-
-    # Gemini execution
-    try:
-        text, usage, resp = call_gemini(
+        text, usage, _resp = call_go(
             prompt=prompt,
-            model=gemini_model,
+            model=go_model,
             label=effective_label,
             system=system,
             temperature=temperature,
             thinking_level=thinking_level,
             response_schema=response_schema,
             response_mime_type=response_mime_type,
-            client=gemini_client,
-            api_key=gemini_api_key,
+            client=client,
+            api_key=api_key,
         )
-    except Exception as fallback_error:
-        if go_error is not None:
-            # A failed fallback still says why Go answered nothing (AUDIT glm-c8545f2 F5), instead of a bare
-            # "No API key was provided" behind a log line that already claimed the swap.
-            raise fallback_error from go_error
-        raise
+        if log_tokens:
+            log_usage(
+                source=source,
+                label=effective_label,
+                model=go_model,
+                input_tokens=usage["input_tokens"],
+                cached_tokens=usage["cached_tokens"],
+                output_tokens=usage["output_tokens"],
+                thinking_tokens=usage["thinking_tokens"],
+            )
+        if return_usage:
+            return text, usage
+        return text
+
+    elif prov == "ollama":
+        ollama_model = resolve_model("ollama", label=effective_label, source=source, model=model)
+        if isinstance(prompt, list):
+            messages = []
+            if system:
+                messages.append({"role": "system", "content": system})
+            for item in prompt:
+                if isinstance(item, dict):
+                    messages.append(item)
+                elif hasattr(item, "role") and hasattr(item, "parts"):
+                    # Gemini Content turn
+                    text_part = "".join(getattr(p, "text", "") for p in item.parts)
+                    role = "assistant" if item.role in ("model", "assistant") else "user"
+                    messages.append({"role": role, "content": text_part})
+                else:
+                    messages.append({"role": "user", "content": str(item)})
+        # A connection error or a timeout raises to the caller (JR, 2026-11-29): no Gemini answer, no cash.
+        text, usage = call_ollama(
+            model=ollama_model,
+            messages=messages if isinstance(prompt, list) else None,
+            prompt=prompt if not isinstance(prompt, list) else None,
+            system=system if not isinstance(prompt, list) else None,
+            temperature=temperature,
+            response_schema=response_schema,
+            response_mime_type=response_mime_type,
+            **(ollama_options or {}),
+        )
+        # Log Ollama usage
+        if log_tokens:
+            log_usage(
+                source=source,
+                label=effective_label,
+                model=f"ollama/{ollama_model}",
+                input_tokens=usage["input_tokens"],
+                cached_tokens=0,
+                output_tokens=usage["output_tokens"],
+                thinking_tokens=usage["thinking_tokens"],
+            )
+        if return_usage:
+            return text, usage
+        return text
+    else:
+        gemini_model = resolve_model("gemini", label=effective_label, source=source, model=model)
+
+    # Gemini execution, reached only by an explicit Gemini route (provider="gemini" or a gemini-* model).
+    text, usage, resp = call_gemini(
+        prompt=prompt,
+        model=gemini_model,
+        label=effective_label,
+        system=system,
+        temperature=temperature,
+        thinking_level=thinking_level,
+        response_schema=response_schema,
+        response_mime_type=response_mime_type,
+        client=gemini_client,
+        api_key=gemini_api_key,
+    )
     # Log Gemini usage
     if log_tokens:
         log_response(source=source, label=effective_label, model=gemini_model, resp=resp)
@@ -910,10 +872,12 @@ def estimate_cost(model: str, usage: dict) -> float | None:
 
 
 class ProviderText:
-    """Callable prompt -> text that supports 'gemini', 'ollama' and 'go' with fallback and .flush().
+    """Callable prompt -> text that supports 'gemini', 'ollama' and 'go', and .flush().
 
-    Drop-in provider-neutral counterpart to GeminiText for GM agents and short tasks. A Go call
-    goes through `GoText` (OpenCode Go's Google-compatible transport) and never falls back.
+    Drop-in provider-neutral counterpart to GeminiText for GM agents and short tasks. A Go call goes
+    through `GoText` (OpenCode Go's Google-compatible transport). There is no automatic fallback: an
+    Ollama connection error or timeout raises, exactly as `generate_text` does (JR, 2026-11-29), and
+    `fallback_model` stays accepted as a no-op.
     """
 
     def __init__(
@@ -971,64 +935,33 @@ class ProviderText:
         if self._go_text is not None:
             return self._go_text(prompt)
 
-        # Ollama execution with fallback
-        try:
-            text, usage = call_ollama(
-                model=self.model,
-                prompt=prompt,
-                temperature=self.temperature,
-            )
-            call_row = {
-                "source": self.source,
-                "label": self.label,
-                "model": f"ollama/{self.model}",
-                "input_tokens": usage["input_tokens"],
-                "cached_tokens": 0,
-                "output_tokens": usage["output_tokens"],
-                "thinking_tokens": usage["thinking_tokens"],
-            }
-            self.calls.append(call_row)
-            log_usage(
-                source=self.source,
-                label=self.label,
-                model=f"ollama/{self.model}",
-                input_tokens=usage["input_tokens"],
-                cached_tokens=0,
-                output_tokens=usage["output_tokens"],
-                thinking_tokens=usage["thinking_tokens"],
-            )
-            return text
-        except OLLAMA_FALLBACK_EXCEPTIONS as e:
-            print(
-                f"[llm_provider] Ollama ({self.model}) unreachable or timed out ({type(e).__name__}: {e}). "
-                f"Falling back to Gemini ({self.fallback_model}).",
-                flush=True,
-            )
-            # Lazily build fallback GeminiText if needed
-            from engines.gm_llm import GeminiText
-            fallback_gt = GeminiText(
-                key=self.api_key,
-                label=self.label,
-                model=self.fallback_model,
-                temperature=self.temperature,
-                thinking_level=self.thinking_level,
-                client=self.client,
-            )
-            res = fallback_gt(prompt)
-            # Record fallback call from its meter
-            calls = fallback_gt.meter.take()
-            self.calls.extend(calls)
-            for c in calls:
-                log_usage(
-                    source=self.source,
-                    label=self.label,
-                    model=c.get("model") or self.fallback_model,
-                    input_tokens=c["input_tokens"],
-                    cached_tokens=c["cached_tokens"],
-                    output_tokens=c["output_tokens"],
-                    thinking_tokens=c["thinking_tokens"],
-                )
-            return res
+        # Ollama execution. A connection error or a timeout raises to the caller: no automatic Gemini fallback
+        # (JR, 2026-11-29). A site that wants Gemini builds a GeminiText (provider="gemini" / a gemini-* model).
+        text, usage = call_ollama(
+            model=self.model,
+            prompt=prompt,
+            temperature=self.temperature,
+        )
+        call_row = {
+            "source": self.source,
+            "label": self.label,
+            "model": f"ollama/{self.model}",
+            "input_tokens": usage["input_tokens"],
+            "cached_tokens": 0,
+            "output_tokens": usage["output_tokens"],
+            "thinking_tokens": usage["thinking_tokens"],
+        }
+        self.calls.append(call_row)
+        log_usage(
+            source=self.source,
+            label=self.label,
+            model=f"ollama/{self.model}",
+            input_tokens=usage["input_tokens"],
+            cached_tokens=0,
+            output_tokens=usage["output_tokens"],
+            thinking_tokens=usage["thinking_tokens"],
+        )
+        return text
 
     def flush(self):
         if self._gemini_text is not None:

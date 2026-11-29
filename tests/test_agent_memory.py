@@ -353,10 +353,9 @@ class ProviderRoutingTests(unittest.TestCase):
             gemini_text("GEMINI_KEY", "gemini-3.8-flash", "Summarize", label="summary 1")
         self.assertEqual((sent["provider"], sent["api_key"]), ("gemini", "GEMINI_KEY"))
 
-    def test_the_go_allowance_fallback_never_reuses_the_timed_go_client(self):
-        """AUDIT glm-c8545f2 F1, through this module's own seam: `refresh_season_summaries` hands every call the
-        Go client from `media_guard.model_client("go")`, so the Gemini fallback must build its own client instead
-        of calling the Go endpoint with `gemini-3.8-flash`."""
+    def test_the_go_allowance_raises_through_this_modules_seam(self):
+        """JR, 2026-11-29: `refresh_season_summaries`' Go allowance error raises to the caller instead of being
+        answered through Gemini, so a spent allowance is never spent again on a paid model."""
         import engines.llm_provider as provider
 
         class GoUsageLimit(Exception):
@@ -368,18 +367,14 @@ class ProviderRoutingTests(unittest.TestCase):
 
         go_client = mock.MagicMock()
         go_client.models.generate_content.side_effect = GoUsageLimit()
-        with mock.patch.object(provider, "call_gemini",
-                               return_value=("summary", {"input_tokens": 1, "cached_tokens": 0,
-                                                         "output_tokens": 1, "thinking_tokens": 0},
-                                             mock.MagicMock())) as gemini, \
+        with mock.patch.object(provider, "call_gemini") as gemini, \
                 mock.patch.object(provider, "log_response"), mock.patch("builtins.print"):
-            text = gemini_text(None, "glm-5.3-flash", "Summarize the season", label="summary 5",
-                               client=go_client, provider="go")
+            with self.assertRaises(GoUsageLimit):
+                gemini_text(None, "glm-5.3-flash", "Summarize the season", label="summary 5",
+                            client=go_client, provider="go")
 
-        self.assertEqual(text, "summary")
         self.assertEqual(len(go_client.models.generate_content.call_args_list), 1)   # the Go call, once
-        self.assertIsNone(gemini.call_args.kwargs["client"])
-        self.assertIsNone(gemini.call_args.kwargs["api_key"])
+        gemini.assert_not_called()
 
     def test_a_go_take_extraction_without_the_go_key_raises_instead_of_calling_out(self):
         """AUDIT R6 F1: with GEMINI_API_KEY set and OPENCODE_GO_API_KEY missing, the Go call fails loudly —

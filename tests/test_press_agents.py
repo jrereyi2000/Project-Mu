@@ -173,6 +173,101 @@ def test_national_reporter_gets_the_national_line():
     assert "only about the Bills" not in fake.prompts[0]
 
 
+def _rich_sheet():
+    """`make_sheet` plus the blocks a real `press_facts.fact_sheet` also carries."""
+    sheet = make_sheet()
+    sheet["box"] = "BOX SCORE: Bills 24, Falcons 17"
+    sheet["script"] = {"storyline": "Two fourth-quarter stops decided it.", "lead_changes": 5}
+    sheet["league"] = {"top_standings": ["BUF 7-1"]}
+    return sheet
+
+
+def test_the_prompt_drops_the_numbers_index_and_the_raw_player_dumps():
+    """The 128 KB sheet becomes a ~10 KB prompt (JR 2026-11-29 / audit-cp week-3 F1): the flat `numbers`
+    lookup and each team's raw `players` stat dump are prompt weight, not prompt material."""
+    sheet = _rich_sheet()
+    fake = FakeLLM([ask_reply("Coach, how did the fourth quarter get away from you?")])
+    press_agents.reporter_turn(beat(), make_state(sheet=sheet), fake)
+
+    prompt = fake.prompts[0]
+    assert '"numbers"' not in prompt                  # the internal (stat, subject, value) index
+    assert '"players"' not in prompt                  # every team's raw player stat dump
+    assert '"season_averages"' not in prompt          # the players-only field behind it
+    assert '"pass_tds"' not in prompt                 # a stat name only those two blocks carried
+
+    # The facts a reporter may quote are still there in full.
+    assert '"box"' in prompt and "BOX SCORE: Bills 24, Falcons 17" in prompt
+    assert '"game"' in prompt and '"final"' in prompt
+    assert '"script"' in prompt and "Two fourth-quarter stops decided it." in prompt
+    assert '"league"' in prompt and '"top_standings"' in prompt
+    assert '"names"' in prompt and "Josh Allen" in prompt
+    assert '"coach"' in prompt and "Marcus Whitfield" in prompt
+    assert '"record_before"' in prompt and '"record_after"' in prompt
+    assert '"line"' in prompt and "350" in prompt     # the team line's own numbers
+    assert '"injuries"' in prompt and '"transactions"' in prompt and '"records"' in prompt
+    assert '"streak"' in prompt and '"division_place"' in prompt and '"conference_seed"' in prompt
+
+
+def test_the_coach_prompt_drops_the_same_blocks():
+    sheet = _rich_sheet()
+    fake = FakeLLM([json.dumps({"text": "We'll look at the tape.", "mood": 3, "wants_to_end": False})])
+    press_agents.coach_turn(SUBJECT, make_state(sheet=sheet), fake, "OPENING")
+
+    prompt = fake.prompts[0]
+    assert '"numbers"' not in prompt
+    assert '"players"' not in prompt
+    assert '"season_averages"' not in prompt
+    assert '"box"' in prompt and "BOX SCORE: Bills 24, Falcons 17" in prompt
+    assert '"coach"' in prompt and "Marcus Whitfield" in prompt
+
+
+def test_the_prompt_projection_is_much_smaller_and_never_mutates_the_sheet():
+    sheet = _rich_sheet()
+    before = json.loads(json.dumps(sheet))
+    full = len(json.dumps(sheet, indent=1, sort_keys=True, default=str))
+
+    projected = press_agents._prompt_sheet(sheet)
+
+    assert "numbers" not in projected
+    assert all("players" not in team for team in projected["teams"])
+    assert projected["teams"][0] is not sheet["teams"][0]         # a copy, never the caller's team dict
+    assert sheet == before                                        # nothing was removed in place
+    assert sheet["numbers"] and sheet["teams"][0]["players"]      # the full sheet still holds both
+    rendered = press_agents._sheet_json(sheet)
+    assert len(rendered) < full * 0.6                             # the prompt is a fraction of the sheet
+    assert sheet == before                                        # rendering did not mutate it either
+
+
+def test_the_gate_still_receives_the_untouched_full_facts(monkeypatch):
+    """`press_facts.check_line` is given the state's own sheet, `numbers` and `teams[*].players` included."""
+    from newsroom import press_facts
+    sheet = _rich_sheet()
+    seen = []
+    real = press_facts.check_line
+
+    def spy(text, passed_sheet, speaker):
+        seen.append(passed_sheet)
+        return real(text, passed_sheet, speaker)
+
+    monkeypatch.setattr(press_facts, "check_line", spy)
+    fake = FakeLLM([ask_reply("Coach, how did the fourth quarter get away from you?")])
+    press_agents.reporter_turn(beat(), make_state(sheet=sheet), fake)
+
+    assert seen
+    assert all(passed is sheet for passed in seen)                    # the very dict, not a projection
+    assert seen[-1]["numbers"] and seen[-1]["teams"][0]["players"]    # both blocks are still there
+
+
+def test_prompt_projection_tolerates_a_malformed_sheet():
+    assert press_agents._prompt_sheet(None) == {}
+    assert not press_agents._prompt_sheet([])
+    partial = {"game": {}, "teams": [{"abbr": "BUF", "players": [{"name": "x"}]}, "not-a-team"]}
+    projected = press_agents._prompt_sheet(partial)
+    assert projected["teams"][0] == {"abbr": "BUF"}
+    assert projected["teams"][1] == "not-a-team"
+    assert partial["teams"][0]["players"] == [{"name": "x"}]
+
+
 def test_memory_block_comes_from_agent_memory(monkeypatch):
     monkeypatch.setattr(press_agents.agent_memory, "build_memory_block",
                         lambda *args, **kwargs: "FROM-BUILD-MEMORY-BLOCK")

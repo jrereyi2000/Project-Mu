@@ -88,6 +88,8 @@ from pipeline.weekly_capture import run_weekly_engines, step_articles, step_pres
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CAPTURES = os.path.join(ROOT, "captures")
+# The press child's logs live beside the watcher's run folders, under the output root it already owns (git-ignored).
+PRESS_LOG_DIR = os.path.join(CAPTURES, "logs")
 READER_SCRIPT = os.path.join(ROOT, "pipeline", "save_reader", "pc_save_reader.mjs")
 DEFAULT_LOCK_PATH = os.path.join(CAPTURES, ".weekly_run.lock")
 DEFAULT_DEBOUNCE = 10
@@ -1605,14 +1607,43 @@ def press_week(dsn, season):
     return int(row[1])
 
 
-def start_press_week(dsn, season, week, log_fn=log):
+def press_log_path(season, week, log_dir=None):
+    """The press child's own log file: `<log_dir>/press_s<season>_w<week>.log` (one file per week, appended)."""
+    return os.path.join(log_dir or PRESS_LOG_DIR, f"press_s{int(season)}_w{int(week)}.log")
+
+
+def start_press_week(dsn, season, week, log_fn=log, log_dir=None):
     """Spawn `newsroom.press_room run-week` detached after the articles and the mod pack (PRESS_CONFERENCE_PLAN
-    §2.2); never waits for it and never fails the ingest."""
+    §2.2); never waits for it and never fails the ingest.
+
+    The child's stdout and stderr go to its own persistent log file (`press_log_path`), appended, so a failed
+    presser's `[press_room] conference <id> FAILED: <error>` line and its timings survive the run instead of
+    being discarded (audit-cp week-3 F1 MED: 29 of 32 pressers failed and left no trace). The parent closes its
+    own copy of the handle right after Popen, so the child owns the only one. An unwritable log directory is
+    logged and the child's output falls back to DEVNULL rather than failing the ingest.
+    """
     cmd = [sys.executable, "-m", "newsroom.press_room", "run-week",
            "--season", str(int(season)), "--week", str(int(week))]
-    subprocess.Popen(cmd, cwd=ROOT, env={**os.environ, "DATABASE_URL": dsn}, start_new_session=True,
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    log_fn(f"Press conferences: run-week for season {season} week {week} started in the background.")
+    log_path = press_log_path(season, week, log_dir)
+    log_file = None
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
+        log_file = open(log_path, "ab")
+    except OSError as exc:
+        log_fn(f"Press conferences: could not open {log_path} for the run-week output ({exc}); "
+               "its output is discarded this run.")
+    try:
+        subprocess.Popen(cmd, cwd=ROOT, env={**os.environ, "DATABASE_URL": dsn}, start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=log_file or subprocess.DEVNULL,
+                         stderr=subprocess.STDOUT if log_file is not None else subprocess.DEVNULL)
+    finally:
+        if log_file is not None:
+            log_file.close()
+    if log_file is not None:
+        log_fn(f"Press conferences: run-week for season {season} week {week} started in the background; "
+               f"output goes to {log_path}.")
+    else:
+        log_fn(f"Press conferences: run-week for season {season} week {week} started in the background.")
 
 
 def run_ingest(snapshot_path, dsn, save_season, save_week, dry_run=False, no_articles=False, no_engines=False,
