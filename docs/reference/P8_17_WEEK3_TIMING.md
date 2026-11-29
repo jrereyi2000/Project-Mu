@@ -111,3 +111,25 @@ national slate, beat six times and finished). P8-17's last number is filled.
    `todo["national"] = done` unconditionally (`newsroom/weekly_run.py:317`), so when every writer call fails
    (the Go allowance, as here) `step_articles` sees `published` and the week stores zero articles. That is how
    a dead model route would have silently cost the league a media week. Reported to `orchestrator-3`.
+
+## 7. 2026-11-29 OpenCode Go re-time & JR Q-17a sign-off
+
+- **Historical doc corrections (`audit-c1` `M-2931`, `audit-cp` `M-2993`):** The original 2026-11-13 `/tmp` week-3
+  primary log is gone, and F7 is credited to `ebf693d8` (not `d33e0c84`). `audit-cp` week-3 F1 is closed via the
+  persistent press child log at `captures/logs/press_s<season>_w<week>.log` (`7eff7486`/`4daa1400`, PASS `M-2974`).
+- **Production OpenCode Go (`glm-5.3-flash`) scratch re-time (`HEAD 886670ba`, `mu_scratch_p817`):** Run with
+  production defaults (20 article / 15 social workers, `PRESS_WORKERS = 6`, Gemini fallback removed; `M-2987`,
+  `M-2988`, `M-2993`). Durable logs live at `data/audit_reports/audit-cp/p817-closeout/p817-retime-logs/` beside
+  the audit report `data/audit_reports/audit-cp/p817-closeout/report.md`:
+  - **Newsroom (`newsroom.weekly_run --week 4`):** **673 s** (`671.9 s` internal), **19/19** articles saved
+    (`3 clean`, `9 rewritten`, `7 flagged`), **112/112** Agent Wire posts (**≥ 75 s** per log heartbeats), `failed: 0`.
+  - **Press (`newsroom.press_room run-week --season 2026 --week 3`):** **223 s** (`221.85 s` internal), **29 pressers
+    executed** (3 of 32 were already CLOSED on 2026-11-14; fresh 32-row estimate **~246 s**). This run's share was
+    **~1,190 calls / 5.68M input / 137.8k output** (week-wide totals including the 3 prior rows: 1,297 calls /
+    10.84M input / 150.9k output), **`failed: 0`** (the SDK retries 429s silently, so `failed: 0` is proven rather
+    than zero 429s).
+  - **OpenCode Go allowance delta:** `+16%` of the 5-hour window (`1% → 17%`, ~6 weeks per 5h window).
+  - **Stitched full-week total:** ~80–100 s non-media (measured in week 3/4) + 673 s media + 223–246 s press ≈
+    **1,000 s (~17 min)**.
+- **JR Q-17a rulings (2026-11-29):** Acceptable full-week wall time = **20 min**; production route = **OpenCode Go
+  (`glm-5.3-flash`)**; **stitched ~17 min (~1,000 s) figure accepted** → **`P8-17 ☑ DONE`**.
