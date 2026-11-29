@@ -1288,6 +1288,24 @@ def test_no_process_identity_is_unproven_not_a_failure(tmp_path, notices, monkey
     assert out["data_path_verified"] is None and out["applied_verified"] is True
 
 
+@pytest.mark.parametrize("pack, actual, expected_match", [
+    ("Mu Test", "ModData\\Mu Test2", False),     # a prefix is another pack, not a match
+    ("Mu Test2", "ModData\\Mu Test", False),
+    ("Mu Test", "C:\\Games\\ModData\\Mu Test", True),    # an absolute form of the same argument
+    ("Mu Test", "C:\\Games\\ModData\\Mu Test2", False),  # ... but the pack segment must agree
+    ("Mu Tune", "ModData\\Mu Tune", True),
+    ("Mu Tune", "moddata\\mu tune", True),
+])
+def test_the_datapath_comparison_is_whole_and_not_a_substring(pack, actual, expected_match):
+    """MMC writes `ModData\\<pack>`; the same pack may arrive as an absolute path, so the trailing
+    segments are what counts. `Mu Test` must not accept `Mu Test2` by prefix, and a longer path is
+    a match only when its own tail is exactly `ModData\\<pack>`."""
+    assert jobs.data_path_provenance(
+        pack, {"pid": 1, "started": 1.0, "name": "Madden27.exe",
+               "command_line": f'Madden27.exe -dataPath "{actual}"',
+               "data_path": actual})[2] is expected_match
+
+
 # ---------------------------------------------------------------- launch timeout and window filter
 class _WindowPilot:
     """The bits of a Pilot `_wait_window` uses: a driver, a clock, and a stop."""

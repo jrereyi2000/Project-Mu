@@ -3638,7 +3638,8 @@ def data_path_provenance(pack, identity):
     Returns `(expected, actual, verified, why)`, where `expected` is `ModData\\<pack>` and
     `verified` is
 
-    * **True** when the command line carries that path (case-insensitive; `/` and `\\` alike);
+    * **True** when the command line carries that path (case-insensitive; `/` and `\\` alike),
+      either as MMC writes it (`ModData\<pack>`) or as an absolute path whose own tail is that;
     * **False** when the command line was read and carries **no** `-dataPath` at all — a vanilla
       start — or another pack's, which is the case a receipt must never call verified: the applied
       tree can list the pack while the game reads the vanilla data path (M-2582's shape);
@@ -3653,6 +3654,10 @@ def data_path_provenance(pack, identity):
     if not isinstance(identity, dict) or identity.get("command_line") is None:
         return expected, actual, None, None
     if actual is not None and norm_data_path(actual) == norm_data_path(expected):
+        return expected, actual, True, None
+    if actual is not None and norm_data_path(actual).endswith("\\" + norm_data_path(expected)):
+        # A launcher that writes the argument as an absolute path is still this pack's ModData:
+        # the trailing segments are what the game opens.
         return expected, actual, True, None
     if actual is None:
         why = (f'Madden27.exe launched without the expected -dataPath "{expected}": its command '
@@ -3727,7 +3732,8 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     `data_path_actual`, `data_path_verified`): MMC starts `Madden27.exe -dataPath
     "ModData\\<pack>"`, and a game started any other way — EA Desktop, a person, a stale hand-off —
     reads the vanilla data path while `ModData/<pack>` sits there fully applied. The identity's
-    command line is compared with `ModData\\<pack>` case-insensitively (`/` and `\\` alike); a
+    command line is compared with `ModData\\<pack>` case-insensitively (`/` and `\\` alike, and an
+    absolute path whose own tail is that argument); a
     readable line naming no `-dataPath`, or another pack, sets `data_path_verified: false` **and**
     fails `applied.verified` with `applied.reason`/`applied.why`, so `applied_verified` can never be
     true for a vanilla run. A command line that could not be read (anti-cheat, a protected process)
