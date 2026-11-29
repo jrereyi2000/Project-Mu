@@ -48,9 +48,13 @@ SCRUBBED_ENV = ("MU_COORD_URL", "MU_COORD_TOKEN", "MU_BOX", "MU_PILOT_MACHINE", 
 
 @pytest.fixture
 def live_server(tmp_path):
-    """A real uvicorn server over a tmp database; yields `(client, base_url)` and stops the server afterwards."""
+    """A real uvicorn server over a tmp database; yields `(client, base_url)` and stops the server afterwards.
+
+    `board_path` is explicit so an exported `MU_COORD_BOARD` cannot make the fixture read a shared board's message
+    numbers (audit-cp M-2892 item 4).
+    """
     store = CoordStore(tmp_path / "coord.db")
-    app = create_app(store=store, token=TOKEN, jr_token=JR_TOKEN)
+    app = create_app(store=store, token=TOKEN, jr_token=JR_TOKEN, board_path=tmp_path / "board.md")
     server, thread, port = start_background_server(app)
     client = CoordClient(url=f"http://127.0.0.1:{port}", token=TOKEN, env={}, jr_token=JR_TOKEN)
     try:
@@ -383,6 +387,96 @@ def test_cli_inbox_watch_prints_new_messages_once_and_exits_cleanly(tmp_path):
             proc.kill()
             proc.wait(timeout=5)
     assert proc.returncode == 0, proc.stderr.read()
+
+
+def test_cli_inbox_watch_survives_a_transport_outage(tmp_path):
+    """audit-cp M-2892 N1: a restart must not kill the watcher or replay what it already printed.
+
+    A daemon restart is a routine event (item 3 needs one), and a watcher that exits loses its printed-id set, so
+    every unread message replays on the next run. One stderr warning per outage, then the same loop, `printed` intact.
+    """
+    store = CoordStore(tmp_path / "coord.db")
+    store.register_session("alpha", MODEL, "deepseek", "builder", "pc1")
+    store.register_session("beta", MODEL, "deepseek", "builder", "pc1")
+    try:
+        app = create_app(store=store, token="", jr_token="", board_path=False)
+        server, thread, port = start_background_server(app)
+        env = cli_env(MU_COORD_URL=f"http://127.0.0.1:{port}", MU_BOX="pc2")
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "tools.mu_coord", "inbox", "--label", "beta", "--watch", "--interval", "0.05"],
+            cwd=str(REPO_ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
+        )
+        lines, warnings = [], []
+
+        def pump(stream, sink):
+            for line in stream:
+                sink.append(line.rstrip("\n"))
+
+        threading.Thread(target=pump, args=(proc.stdout, lines), daemon=True).start()
+        threading.Thread(target=pump, args=(proc.stderr, warnings), daemon=True).start()
+
+        def wait_for(needle, timeout=15):
+            deadline = time.monotonic() + timeout
+            while not any(needle in line for line in lines) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            return any(needle in line for line in lines)
+
+        try:
+            time.sleep(0.6)   # let the watcher read its baseline
+            store.post_message("alpha", MODEL, "NOTICE", "before the restart", to_labels=["beta"])
+            assert wait_for("before the restart"), lines
+
+            # The daemon goes away: the poll fails, the watcher warns once and keeps polling.
+            server.should_exit = True
+            thread.join(timeout=15)
+            deadline = time.monotonic() + 15
+            while not any("retrying" in line for line in warnings) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert proc.poll() is None, f"the watcher exited on the outage: {warnings}"
+            assert sum("retrying" in line for line in warnings) == 1, warnings
+
+            # A fresh daemon on the same port and database; the message posted after it comes up prints once.
+            app = create_app(store=store, token="", jr_token="", board_path=False)
+            server, thread, rebound = start_background_server(app, port=port)
+            assert rebound == port
+            store.post_message("alpha", MODEL, "NOTICE", "after the restart", to_labels=["beta"])
+            assert wait_for("after the restart"), lines
+
+            # Later polls see both unread messages again; neither may print a second time.
+            time.sleep(0.4)
+            assert sum("before the restart" in line for line in lines) == 1, lines
+            assert sum("after the restart" in line for line in lines) == 1, lines
+        finally:
+            try:
+                server.should_exit = True
+                thread.join(timeout=15)
+            except NameError:
+                pass
+            proc.send_signal(signal.SIGINT)
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+        assert proc.returncode == 0, proc.stderr.read()
+    finally:
+        store.close()
+
+
+def test_live_server_fixture_ignores_an_exported_board(tmp_path, monkeypatch, request):
+    """audit-cp M-2892 item 4: an exported MU_COORD_BOARD must not lift the fixture's own message numbers.
+
+    The fixture is built here, after the environment is set, so this is the auditor's repro: at the parent the
+    scratch database floors its first message at the shared board's maximum (`M-0002` where `M-0001` is expected).
+    """
+    shared = tmp_path / "shared-board.md"
+    shared.write_text("# shared\n", encoding="utf-8")
+    monkeypatch.setenv("MU_COORD_BOARD", str(shared))
+    client, _ = request.getfixturevalue("live_server")
+    register(client, "alpha")
+    posted = client.post_message("alpha", MODEL, "NOTICE", "fresh scratch database")
+    assert posted["number"] == "M-0001"
+    assert shared.read_text(encoding="utf-8") == "# shared\n"
 
 
 def test_cli_never_inherits_a_shared_board_projection_from_the_environment(tmp_path, monkeypatch):

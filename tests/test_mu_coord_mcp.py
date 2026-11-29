@@ -38,7 +38,8 @@ EXPECTED_RESOURCES = (
     "coord://status", "coord://board", "coord://leases", "coord://tasks/open", "coord://decisions/open",
 )
 # Any inherited coordination setting would decide the subprocess's transport for it; the test decides instead.
-SCRUBBED_ENV = ("MU_COORD_URL", "MU_COORD_TOKEN", "MU_BOX", "MU_PILOT_MACHINE", "MU_COORD_LOCAL_FALLBACK")
+SCRUBBED_ENV = ("MU_COORD_URL", "MU_COORD_TOKEN", "MU_BOX", "MU_PILOT_MACHINE", "MU_COORD_LOCAL_FALLBACK",
+                "MU_COORD_DB", "MU_COORD_BOARD")
 
 
 # ------------------------------------------------------------------------------------------------ stdio client ---
@@ -300,7 +301,7 @@ def test_stdio_negotiates_the_older_protocol_and_falls_back_to_the_newest(tmp_pa
 @pytest.fixture
 def http_client(tmp_path):
     store = CoordStore(tmp_path / "coord.db")
-    app = create_app(store=store, token="")
+    app = create_app(store=store, token="", board_path=tmp_path / "board.md")
     with TestClient(app, client=("127.0.0.1", 51200), base_url="http://127.0.0.1:51200",
                      headers={"X-Mu-Coord-Client": "mu_coord-tests"}) as client:
         yield client
@@ -445,7 +446,7 @@ def test_http_mcp_never_inherits_servers_jr_token(tmp_path, monkeypatch):
         with store._write() as cur:
             cur.execute("UPDATE leases SET expires_at = '2000-01-01T00:00:00Z' WHERE resource_key = 'madden-pc'")
 
-        app = create_app(store=store, token="")
+        app = create_app(store=store, token="", board_path=tmp_path / "board.md")
         with TestClient(app, client=("127.0.0.1", 51200), base_url="http://127.0.0.1:51200",
                         headers={"X-Mu-Coord-Client": "mu_coord-tests"}) as client:
             verdict = rpc(client, "tools/call", {"name": "coord_task_update", "arguments": {

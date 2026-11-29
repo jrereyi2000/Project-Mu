@@ -38,8 +38,8 @@ import os
 import sys
 import time
 
-from tools.mu_coord.client import CoordClient, SplitBrainError
-from tools.mu_coord.store import CoordError
+from tools.mu_coord.client import CoordClient, SplitBrainError, TransportError
+from tools.mu_coord.store import CoordError, DatabaseBusyError
 
 JR_TOKEN_ENV = "MU_COORD_JR_TOKEN"
 
@@ -269,17 +269,32 @@ def _watch_inbox(args):
 
     The inbox does not consume messages, so a poll repeats everything unread; the printed-id set is what stops a
     replay. `--json` writes one object per line so a line-oriented monitor can still follow it.
+
+    A daemon restart must not kill the watcher (audit-cp M-2892 N1): a poll that cannot reach the daemon
+    (`TransportError`) or finds its database locked (`DatabaseBusyError`) warns once, waits one interval and polls
+    again with `printed` intact. Every other `CoordError` is a refusal, not an outage, and still ends the run.
     """
     if args.interval <= 0:
         print("--interval must be greater than zero", file=sys.stderr)
         return EXIT_ERROR
     printed = set()
+    warned = False
     print(f"{args.label}: watching every {args.interval:g}s for new messages; Ctrl-C to stop", file=sys.stderr)
     try:
         with _client(args) as client:
             while True:
-                entries = client.get_inbox(args.label, include_acked=args.include_acked,
-                                           topics=_split_csv(args.topic), limit=args.limit)
+                try:
+                    entries = client.get_inbox(args.label, include_acked=args.include_acked,
+                                               topics=_split_csv(args.topic), limit=args.limit)
+                except (TransportError, DatabaseBusyError) as exc:
+                    if not warned:
+                        print(f"{args.label}: inbox unavailable ({_one_line(exc, 200)}); retrying every "
+                              f"{args.interval:g}s", file=sys.stderr)
+                        sys.stderr.flush()
+                        warned = True
+                    time.sleep(args.interval)
+                    continue
+                warned = False
                 for entry in entries:
                     key = entry["id"]
                     if key in printed:

@@ -48,10 +48,14 @@ def store(tmp_path):
 
 
 @pytest.fixture
-def client(store):
-    """A loopback client: no token needed, which is how the daemon is used on PC-1 itself."""
-    with TestClient(create_app(store=store, token=TOKEN, jr_token=JR_TOKEN), client=LOOPBACK,
-                     base_url=base_url(LOOPBACK), headers=CLIENT_HEADERS) as test_client:
+def client(store, tmp_path):
+    """A loopback client: no token needed, which is how the daemon is used on PC-1 itself.
+
+    `board_path` is explicit so an exported `MU_COORD_BOARD` cannot make the fixture read a shared board's message
+    numbers (audit-cp M-2892 item 4).
+    """
+    with TestClient(create_app(store=store, token=TOKEN, jr_token=JR_TOKEN, board_path=tmp_path / "board.md"),
+                    client=LOOPBACK, base_url=base_url(LOOPBACK), headers=CLIENT_HEADERS) as test_client:
         yield test_client
 
 
@@ -358,7 +362,7 @@ def test_loopback_needs_no_token(client):
 
 
 def test_tailscale_needs_and_accepts_the_bearer_token(store):
-    app = create_app(store=store, token=TOKEN)
+    app = create_app(store=store, token=TOKEN, board_path=False)
     with TestClient(app, client=TAILSCALE, base_url=base_url(TAILSCALE), headers=CLIENT_HEADERS) as tailnet:
         assert tailnet.get("/health").status_code == 401
         assert tailnet.get("/health").headers["www-authenticate"] == "Bearer"
@@ -374,7 +378,7 @@ def test_tailscale_needs_and_accepts_the_bearer_token(store):
 
 
 def test_tailscale_without_a_configured_token_fails_closed(store):
-    app = create_app(store=store, token="")
+    app = create_app(store=store, token="", board_path=False)
     with TestClient(app, client=TAILSCALE, base_url=base_url(TAILSCALE), headers=CLIENT_HEADERS) as tailnet:
         response = tailnet.get("/health", headers={"Authorization": "Bearer anything"})
         assert response.status_code == 401
@@ -382,7 +386,7 @@ def test_tailscale_without_a_configured_token_fails_closed(store):
 
 
 def test_a_non_tailscale_remote_is_403_even_with_the_token(store):
-    app = create_app(store=store, token=TOKEN)
+    app = create_app(store=store, token=TOKEN, board_path=False)
     with TestClient(app, client=REMOTE, base_url=base_url(REMOTE), headers=CLIENT_HEADERS) as remote:
         assert remote.get("/health").status_code == 403
         assert remote.get("/health", headers=AUTH).status_code == 403
@@ -482,7 +486,7 @@ def test_a_foreign_host_header_is_refused(client):
 
 
 def test_mcp_refuses_a_text_plain_body(store):
-    app = create_app(store=store, token=TOKEN, jr_token=JR_TOKEN)
+    app = create_app(store=store, token=TOKEN, jr_token=JR_TOKEN, board_path=False)
     with TestClient(app, client=LOOPBACK, base_url=base_url(LOOPBACK), headers=CLIENT_HEADERS) as client:
         response = client.post("/mcp", content=json.dumps(_mcp_rpc(sender_label="alpha",
                                                                   sender_model="deepseek-v4.1-flash",
@@ -495,7 +499,7 @@ def test_mcp_refuses_a_text_plain_body(store):
 
 
 def test_mcp_needs_the_custom_client_header(store):
-    app = create_app(store=store, token=TOKEN, jr_token=JR_TOKEN)
+    app = create_app(store=store, token=TOKEN, jr_token=JR_TOKEN, board_path=False)
     with TestClient(app, client=LOOPBACK, base_url=base_url(LOOPBACK)) as client:
         refused = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
         assert refused.status_code == 403
@@ -574,6 +578,24 @@ def test_a_board_max_floor_is_applied_inside_the_server(client):
     assert posted.status_code == 200, posted.text
     assert posted.json()["number"] == "M-2651"
     assert posted.json()["message_id"] == 2651
+
+
+def test_client_fixture_ignores_an_exported_board(tmp_path, monkeypatch, request):
+    """audit-cp M-2892 item 4: an exported MU_COORD_BOARD must not lift the fixture's own message numbers.
+
+    The fixture is built here, after the environment is set, so this is the auditor's repro: at the parent its
+    scratch database floors the first message at the shared board's maximum (`M-3451` where `M-0001` is expected).
+    """
+    shared = tmp_path / "shared-board.md"
+    shared.write_text("## M-3450 · 2026-11-29 · from: alpha · to: all\n**Kind:** NOTICE\nleft over\n", encoding="utf-8")
+    monkeypatch.setenv("MU_COORD_BOARD", str(shared))
+    client = request.getfixturevalue("client")
+    register(client, "alpha")
+    posted = post(client, "alpha")
+    assert posted.status_code == 200, posted.text
+    assert posted.json()["number"] == "M-0001", "the server read the exported shared board instead of its scratch one"
+    assert shared.read_text(encoding="utf-8") == ("## M-3450 · 2026-11-29 · from: alpha · to: all\n**Kind:** NOTICE\n"
+                                                   "left over\n")
 
 
 def test_human_labels_cannot_be_registered_or_used_over_http_without_jr_token(client):
@@ -702,10 +724,16 @@ def test_http_projection_error_is_fail_soft_and_commits_sqlite(tmp_path):
         store.close()
 
 
-def test_pytest_isolation_disables_default_board_projection(tmp_path):
-    """Under pytest (`PYTEST_CURRENT_TEST`), default `board_path` is None so live `AGENT_CONVERSATION.md` is untouched."""
+def test_pytest_isolation_disables_default_board_projection(tmp_path, monkeypatch):
+    """Under pytest (`PYTEST_CURRENT_TEST`), default `board_path` is None so live `AGENT_CONVERSATION.md` is untouched.
+
+    An exported `MU_COORD_BOARD` is an explicit override and would win, so it is removed here: this test pins the
+    default policy, and macOS or a shell that exports the board must never turn a scratch app's posts into live ones
+    (audit-cp M-2892 item 4, M-2920/M-2922).
+    """
     from tools.mu_coord.schema import resolve_board_path
 
+    monkeypatch.delenv("MU_COORD_BOARD", raising=False)
     assert resolve_board_path(env={}) is None
     store = CoordStore(tmp_path / "coord.db")
     try:
@@ -950,7 +978,7 @@ def test_http_returns_503_when_sqlite_is_busy(tmp_path):
     blocker = sqlite3.connect(str(db_path), isolation_level=None)
     try:
         blocker.execute("BEGIN IMMEDIATE")
-        app = create_app(store=store, token=TOKEN)
+        app = create_app(store=store, token=TOKEN, board_path=False)
         with TestClient(app, client=LOOPBACK, base_url=base_url(LOOPBACK), headers=CLIENT_HEADERS) as tc:
             res = post(tc, "alpha", summary="during lock", to_labels=["all"])
             assert res.status_code == 503, res.text
