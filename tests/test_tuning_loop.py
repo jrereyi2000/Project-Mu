@@ -818,6 +818,26 @@ def test_the_launch_gate_reads_the_receipt_and_not_the_exit_code():
     assert ok is False and "unreadable or missing" in why
 
 
+def test_the_launch_gate_names_the_data_path_source_it_read():
+    """M-3011 LOW-2: on PC-1 a `data_path_verified: false` may come from `<install>\\datapath`, not
+    from a `-dataPath` on the command line, so the void message names the source it actually read."""
+    clean = {"applied_verified": True, "data_path_verified": True,
+             "data_path_actual": "ModData\\Mu Tune", "data_path_expected": "ModData\\Mu Tune"}
+    ok, why = S.launch_gate({**clean, "data_path_verified": False,
+                             "data_path_source": "datapath_file",
+                             "data_path_actual": "ModData\\Mu Base"}, "mmc")
+    assert ok is False
+    assert "datapath file beside the exe" in why and "ModData\\Mu Base" in why
+    assert "-dataPath" not in why.split("named")[0]
+    ok, why = S.launch_gate({**clean, "data_path_verified": False,
+                             "data_path_source": "none", "data_path_actual": None}, "mmc")
+    assert ok is False and "no -dataPath" in why and "datapath file" in why
+    ok, why = S.launch_gate({**clean, "data_path_verified": False,
+                             "data_path_source": "command_line",
+                             "data_path_actual": "ModData\\Mu Base"}, "mmc")
+    assert ok is False and "started with -dataPath" in why
+
+
 def test_a_void_baseline_is_run_again_rather_than_read_as_done():
     """`next_change` only treats a scored baseline as done (a void one is on disk with score None)."""
     blank = {"change": None, "score": None, "void": "stale"}

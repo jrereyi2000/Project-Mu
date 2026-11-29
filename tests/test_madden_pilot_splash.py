@@ -844,3 +844,282 @@ def test_both_launching_subcommands_take_keep_splash_and_others_do_not():
 
     assert takes("launch") and takes("boot-game")
     assert not takes("sim-season") and not takes("advance") and not takes("watch-game")
+
+
+# --------------------------------------------------- the offline splash's own button (JR 2026-11-29)
+# PC-2 runs Madden behind a firewall around EA's processes, so the splash offers
+# `Continue with local data` and nothing starts until it is pressed. The press cannot be a key (the
+# guarded path refuses a window whose owner is not `Madden27.exe`), so the launch's own window wait
+# asks the driver to click the words it OCRs — bounded, recorded, and never on a window it may not
+# press.
+
+def _screen_click(**over):
+    """A `win_agent click --screen` receipt as the driver returns it: the root it proved, the pair
+    it pressed, and the post-click recapture (M-2953 H1/M2)."""
+    out = {"ok": True, "clicked": [1280, 900], "route": "screen", "phrase": jobs.OFFLINE_CONTINUE_PHRASE,
+           "anchors": ["Unable to connect"], "matched": "tail", "box": [1200, 880, 160, 40],
+           "anchor_px": 25, "hwnd": 41, "root_title": "EA Splash Screen",
+           "exe": r"C:\Program Files\EA Games\EALaunchHelper.exe", "pid": 404,
+           "post_click": {"phrase_still_reads": False, "window": {"hwnd": 41}},
+           "window": {"title": "EA Splash Screen"}}
+    out.update(over)
+    return out
+
+
+def test_the_offline_button_is_pressed_and_the_receipt_says_where():
+    clicks = []
+
+    def click():
+        clicks.append(1)
+        return _screen_click()
+
+    off = jobs._OfflineContinue(windows=lambda: [SPLASH_WINDOW], click=click, clock=lambda: 100.0)
+    off.poll()
+    assert len(clicks) == 1
+    assert off.receipt["clicked"] is True
+    assert off.receipt["phrase"] == "Continue with local data"
+    assert off.receipt["attempts"][0]["clicked"] == [1280, 900]
+    assert off.receipt["attempts"][0]["window"] == "EA Splash Screen"
+    # M2: the receipt can show where the click landed, not only its coordinates.
+    assert off.receipt["hwnd"] == 41 and off.receipt["root_title"] == "EA Splash Screen"
+    assert off.receipt["exe"].endswith("EALaunchHelper.exe") and off.receipt["pid"] == 404
+    assert off.receipt["route"] == "screen" and off.receipt["anchors"] == ["Unable to connect"]
+    assert off.receipt["matched"] == "tail" and off.receipt["anchor_px"] == 25
+    assert off.receipt["box"] == [1200, 880, 160, 40]
+    assert off.receipt["skipped"] is None            # never "skipped" beside a press
+
+
+def test_a_pressed_splash_is_not_pressed_again():
+    clicks = []
+    off = jobs._OfflineContinue(windows=lambda: [SPLASH_WINDOW],
+                                click=lambda: clicks.append(1) or _screen_click(),
+                                clock=lambda: 100.0)
+    off.poll()
+    off.poll()
+    off.poll()
+    assert len(clicks) == 1
+    assert off.receipt["clicked"] is True
+
+
+def test_no_press_once_the_game_window_is_up():
+    off = jobs._OfflineContinue(windows=lambda: [SPLASH_WINDOW],
+                                click=lambda: pytest.fail("the game is up: nothing to press"))
+    off.poll(game_window=True)
+    assert off.receipt["attempts"] == []
+    assert off.receipt["clicked"] is False
+
+
+def test_keep_splash_and_a_dry_run_press_nothing():
+    off = jobs._OfflineContinue(windows=lambda: [SPLASH_WINDOW],
+                                click=lambda: pytest.fail("must not click"), keep=True)
+    off.poll()
+    assert off.receipt["skipped"] == "--keep-splash"
+    dry = jobs._OfflineContinue(windows=lambda: [SPLASH_WINDOW],
+                                click=lambda: pytest.fail("must not click"), dry_run=True)
+    dry.poll()
+    assert dry.receipt["skipped"] == "dry run"
+    assert dry.receipt["attempts"] == []
+
+
+def test_a_refused_click_is_recorded_and_never_ends_the_launch():
+    def boom():
+        raise RuntimeError("SendInput failed for the click at (1280, 900)")
+
+    off = jobs._OfflineContinue(windows=lambda: [SPLASH_WINDOW], click=boom, clock=lambda: 100.0)
+    off.poll()                                   # must not raise
+    assert off.receipt["attempts"][0]["clicked"] is None
+    assert off.receipt["attempts"][0]["error"]
+    assert off.receipt["errors"]
+    assert off.receipt["clicked"] is False
+
+
+def test_a_splash_that_does_not_move_is_pressed_only_so_often():
+    now = [0.0]
+    clicks = []
+    off = jobs._OfflineContinue(windows=lambda: [SPLASH_WINDOW],
+                                click=lambda: clicks.append(1) or {"clicked": None},
+                                clock=lambda: now[0])
+    off.poll()
+    now[0] = jobs.OFFLINE_CLICK_GAP_S / 2        # too soon: no second press yet
+    off.poll()
+    assert len(clicks) == 1
+    now[0] = jobs.OFFLINE_CLICK_GAP_S + 1        # spaced out: the next press lands
+    off.poll()
+    assert len(clicks) == 2
+    for _ in range(10):                          # and the whole thing is bounded
+        now[0] += jobs.OFFLINE_CLICK_GAP_S + 1
+        off.poll()
+    assert len(clicks) == jobs.OFFLINE_CLICK_ATTEMPTS
+    assert off.receipt["clicked"] is False
+
+
+def test_no_splash_on_screen_means_no_press():
+    off = jobs._OfflineContinue(windows=lambda: [], click=lambda: pytest.fail("must not click"))
+    off.poll()
+    assert off.receipt["skipped"] == "no offline splash"
+
+
+# --------------------------------------------------- off by default, and an outcome, not coordinates
+def test_the_offline_press_is_off_until_a_pc2_box_opts_in(monkeypatch):
+    """M-2953 H2: with the opt-in unset nothing is read or clicked, and the receipt says why. The
+    parent built this for every launch, so on PC-1 a phrase in a terminal was enough to press."""
+    monkeypatch.delenv(jobs.OFFLINE_CONTINUE_ENV, raising=False)
+    off = jobs._OfflineContinue(enabled=False, skipped_why="MU_PILOT_OFFLINE_CONTINUE is not 1",
+                                windows=lambda: pytest.fail("must not read windows"),
+                                click=lambda: pytest.fail("must not click"))
+    off.poll()
+    assert off.receipt["skipped"] == "not enabled"
+    assert off.receipt["skipped_why"] == "MU_PILOT_OFFLINE_CONTINUE is not 1"
+    assert off.receipt["attempts"] == [] and off.receipt["clicked"] is False
+
+
+def test_the_optin_needs_both_the_env_and_pc2(monkeypatch):
+    """M-2953 H2: an explicit env value **and** `MU_BOX=pc2`; either alone is a refusal."""
+    monkeypatch.delenv(jobs.OFFLINE_CONTINUE_ENV, raising=False)
+    monkeypatch.delenv("MU_BOX", raising=False)
+    assert jobs.offline_continue_optin() == (False, "MU_PILOT_OFFLINE_CONTINUE is not 1")
+    monkeypatch.setenv(jobs.OFFLINE_CONTINUE_ENV, "1")
+    monkeypatch.setenv("MU_BOX", "pc1")
+    assert jobs.offline_continue_optin() == (False, "this box is pc1, not pc2")
+    assert jobs.offline_continue_optin(box="PC2") == (True, None)
+    monkeypatch.setenv("MU_BOX", "pc2")
+    assert jobs.offline_continue_optin() == (True, None)
+    monkeypatch.setenv(jobs.OFFLINE_CONTINUE_ENV, "0")
+    assert jobs.offline_continue_optin() == (False, "MU_PILOT_OFFLINE_CONTINUE is not 1")
+
+
+def test_a_press_that_leaves_the_phrase_reading_is_not_a_click():
+    """M-2953 M2: the coordinates are not the outcome. A press whose recapture still shows the
+    phrase is recorded (`confirmed: False`) and retried after the gap, never `clicked: True`."""
+    now = [0.0]
+    clicks = []
+    off = jobs._OfflineContinue(windows=lambda: [SPLASH_WINDOW],
+                                click=lambda: clicks.append(1) or _screen_click(
+                                    post_click={"phrase_still_reads": True, "window": {}}),
+                                clock=lambda: now[0])
+    off.poll()
+    assert off.receipt["clicked"] is False
+    assert off.receipt["attempts"][0]["clicked"] == [1280, 900]
+    assert off.receipt["attempts"][0]["confirmed"] is False
+    now[0] = jobs.OFFLINE_CLICK_GAP_S + 1
+    off.poll()
+    assert len(clicks) == 2
+
+
+def test_an_unreadable_recapture_proves_nothing():
+    """A post-click read that failed (`None`) is unproven, so the receipt does not claim a click."""
+    off = jobs._OfflineContinue(windows=lambda: [SPLASH_WINDOW],
+                                click=lambda: _screen_click(post_click=None),
+                                clock=lambda: 10.0)
+    off.poll()
+    assert off.receipt["attempts"][0]["clicked"] == [1280, 900]
+    assert off.receipt["clicked"] is False
+
+
+def test_skipped_is_cleared_as_soon_as_a_press_is_attempted():
+    """M-2953 M2: one receipt can never say both "no offline splash" and "clicked". The `skipped`
+    sentence from an earlier poll is cleared on the poll that presses."""
+    now = [0.0]
+    windows = [[]]
+
+    def read():
+        return windows.pop(0) if windows else [SPLASH_WINDOW]
+
+    off = jobs._OfflineContinue(windows=read, click=lambda: _screen_click(), clock=lambda: now[0])
+    off.poll()
+    assert off.receipt["skipped"] == "no offline splash"
+    now[0] = 30.0
+    off.poll()
+    assert off.receipt["skipped"] is None
+    assert off.receipt["clicked"] is True and off.receipt["attempts"]
+
+
+# ------------------------------------------------------- the launch's own receipt (M-2953 M3/H2)
+class _SplashDriver:
+    """A scripted driver that answers the splash's own reads and the click, and delegates the rest."""
+
+    def __init__(self, fake):
+        self.fake = fake
+        self.splash = [dict(SPLASH_WINDOW)]
+        self.click_argv = []
+        self.receipt = _screen_click()
+        self.polls = 0
+
+    def call(self, cmd):
+        argv = [str(part) for part in cmd]
+        if argv[0] == "windows":
+            if len(argv) > 2 and argv[2] == jobs.OFFLINE_SPLASH_TITLE:
+                return {"ok": True, "windows": list(self.splash)}
+            self.polls += 1
+            if self.polls <= 2:
+                return {"ok": True, "windows": []}      # the game has not started yet
+        if argv[0] == "click":
+            self.click_argv.append(argv)
+            self.splash = []                      # the dialog is gone after the press
+            return dict(self.receipt)
+        return self.fake.call(cmd)
+
+
+def _launch_through(tmp_path, monkeypatch, driver):
+    """A launch on a scripted driver, with the process probes injected (nothing real is read)."""
+    from tests.test_madden_pilot_jobs import fake_madden, make_pilot
+
+    monkeypatch.setattr(jobs, "splash_read", lambda names=None, caller=None: read())
+    monkeypatch.setattr(jobs, "kill_splash_holder",
+                        lambda name, caller=None: {"killed": [77], "stale": []})
+    fake, _ = fake_madden(start="MAIN_MENU")
+    driver.fake = fake
+    pilot = make_pilot(tmp_path, fake)
+    pilot.driver = driver
+    return jobs.launch(pilot, pack="Mu Test", run=lambda argv: None,
+                       madden_running=lambda: False, manager_running=lambda: False,
+                       process_identity=lambda: None, fingerprint=lambda pack: {"pack": pack},
+                       preflight=False)
+
+
+def test_an_unset_optin_sends_no_click_argv_and_says_why(tmp_path, monkeypatch):
+    """H2 at the launch: a splash window is listed, the env is unset, and no `click` argv is sent."""
+    monkeypatch.delenv(jobs.OFFLINE_CONTINUE_ENV, raising=False)
+    monkeypatch.delenv("MU_BOX", raising=False)
+    driver = _SplashDriver(None)
+    out = _launch_through(tmp_path, monkeypatch, driver)
+    assert out["status"] == "ok", out
+    assert driver.click_argv == []
+    block = out["splash"]["offline_continue"]
+    assert block["skipped"] == "not enabled"
+    assert block["attempts"] == [] and block["clicked"] is False
+
+
+def test_a_pc1_box_with_the_env_set_still_sends_no_click(tmp_path, monkeypatch):
+    """H2: the env alone is not enough; `MU_BOX=pc1` refuses with its own reason."""
+    monkeypatch.setenv(jobs.OFFLINE_CONTINUE_ENV, "1")
+    monkeypatch.setenv("MU_BOX", "pc1")
+    driver = _SplashDriver(None)
+    out = _launch_through(tmp_path, monkeypatch, driver)
+    assert out["status"] == "ok", out
+    assert driver.click_argv == []
+    assert out["splash"]["offline_continue"]["skipped"] == "not enabled"
+    assert "pc1" in out["splash"]["offline_continue"]["skipped_why"]
+
+
+def test_the_start_madden_receipt_carries_the_click_fields(tmp_path, monkeypatch):
+    """M2/M3: the launch merges the driver's own click receipt into `splash.offline_continue`, with
+    the root and the pair, and never records `skipped` beside a press."""
+    monkeypatch.setenv(jobs.OFFLINE_CONTINUE_ENV, "1")
+    monkeypatch.setenv("MU_BOX", "pc2")
+    driver = _SplashDriver(None)
+    out = _launch_through(tmp_path, monkeypatch, driver)
+    assert out["status"] == "ok", out
+    assert len(driver.click_argv) == 1
+    argv = driver.click_argv[0]
+    assert argv[:2] == ["click", "--screen"] and jobs.OFFLINE_CONTINUE_PHRASE in argv
+    for anchor in jobs.OFFLINE_ANCHORS:
+        assert anchor in argv
+    block = out["splash"]["offline_continue"]
+    assert block["clicked"] is True and block["skipped"] is None
+    assert block["hwnd"] == 41 and block["root_title"] == "EA Splash Screen"
+    assert block["exe"].endswith("EALaunchHelper.exe") and block["pid"] == 404
+    assert block["route"] == "screen" and block["anchors"] == ["Unable to connect"]
+    assert block["matched"] == "tail" and block["anchor_px"] == 25
+    assert block["box"] == [1200, 880, 160, 40]
+    assert block["attempts"][0]["post_click"]["phrase_still_reads"] is False

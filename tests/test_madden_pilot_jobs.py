@@ -1206,13 +1206,17 @@ def test_config_fingerprint_reads_an_old_receipts_applied_key():
 _UNSET = object()
 
 
-def launched_identity(command_line=None, data_path=_UNSET):
-    """The identity `madden_process_identity` returns: the old three keys plus the provenance."""
+def launched_identity(command_line=None, data_path=_UNSET, started=None):
+    """The identity `madden_process_identity` returns: the old three keys plus the provenance.
+
+    `started` is the process's own start time (UTC epoch seconds) and defaults to *now*, because
+    the probe is read after the launch started; a fixed 2023 stamp would make every `datapath` file
+    look as though it was written after the process started (M-3011 MED-1)."""
     from pipeline.gpu_queue import process_check
     if data_path is _UNSET:
         data_path = process_check.data_path_from_command_line(command_line)
-    return {"pid": 4242, "started": 1_700_000_000.0, "name": "Madden27.exe",
-            "command_line": command_line, "data_path": data_path}
+    return {"pid": 4242, "started": time.time() if started is None else started,
+            "name": "Madden27.exe", "command_line": command_line, "data_path": data_path}
 
 
 def launch_with_datapath(tmp_path, notices, monkeypatch, identity, pack="Mu Test", run=None):
@@ -1369,6 +1373,78 @@ def test_applied_pack_name_prefers_the_live_datapath_then_datapath_old(tmp_path)
     _write_datapath(install, "")
     assert jobs.applied_pack_name(install) is None
     assert jobs.applied_pack_name(None) is None
+
+
+def test_a_datapath_that_cannot_be_read_is_no_answer_not_datapath_old(tmp_path):
+    """M-3011 LOW-1: any `OSError` other than "absent" is this file's answer, not a licence to read
+    the older twin. A `datapath` that is a directory must give None even when `datapath.old` names a
+    pack (the parent fell through to `datapath.old`)."""
+    install = tmp_path / "install"
+    (install / "datapath").mkdir(parents=True)
+    (install / "datapath.old").write_text(r"C:\Program Files\EA Games\Madden NFL 27\ModData\Mu Test")
+    assert jobs.applied_pack_name(install) is None
+
+
+def test_a_datapath_written_after_the_process_started_is_not_verified(tmp_path):
+    """M-3011 MED-1 (red on `c9952aa1`): a file written **after** the running game started cannot be
+    the one the game read. Here the launch's basis is `mmc-reused` (nothing was applied, so the
+    freshness rule is off by design), and the file is fresh against the *launch* start but was
+    written 600 s after the process started — an earlier, already-running game is exactly the shape
+    this used to "prove"."""
+    install = tmp_path / "install"
+    install.mkdir()
+    path = _write_datapath(install, r"C:\Program Files\EA Games\Madden NFL 27\ModData\Mu Test")
+    launched_at = time.time() - 600                     # the game was already running
+    datapath = jobs.read_datapath_file(install, since=time.time_ns() - 3600)
+    assert datapath["fresh"] is True                   # fresh against the (older) launch start
+    assert path.stat().st_mtime_ns > int(launched_at * 1e9)
+    expected, actual, verified, why, source = jobs.data_path_provenance(
+        "Mu Test", launched_identity("Madden27.exe", started=launched_at),
+        datapath_file=datapath, require_fresh=False)
+    assert verified is False and source == "datapath_file" and actual
+    assert expected == "ModData\\Mu Test"
+    assert "after Madden27.exe started" in why
+
+
+def test_a_datapath_older_than_the_process_started_still_proves_a_reused_tree(tmp_path):
+    """The control for M-3011 MED-1: the same `mmc-reused` basis with a file written **before** the
+    process started is accepted, so the new bound refuses only the impossible order."""
+    install = tmp_path / "install"
+    install.mkdir()
+    _write_datapath(install, r"C:\Program Files\EA Games\Madden NFL 27\ModData\Mu Test", age_s=900)
+    datapath = jobs.read_datapath_file(install, since=time.time_ns())
+    assert datapath["fresh"] is False
+    expected, actual, verified, why, source = jobs.data_path_provenance(
+        "Mu Test", launched_identity("Madden27.exe", started=time.time()),
+        datapath_file=datapath, require_fresh=False)
+    assert verified is True and why is None and source == "datapath_file"
+
+
+def test_a_launch_on_a_reused_tree_cannot_be_proven_by_a_later_datapath(tmp_path, notices,
+                                                                      monkeypatch):
+    """The launch-level repro of M-3011 MED-1: mmc-reused, the datapath names the pack, but the file
+    was written after the process started — `applied_verified` must be False."""
+    manager = tmp_path / "MMC"
+    manager.mkdir()
+    monkeypatch.setenv("MMC_CONFIG", pack_config(tmp_path))
+    monkeypatch.setenv(jobs.MODDATA_DIR_ENV, str(tmp_path / "ModData"))
+    monkeypatch.setenv("MMC_MANAGER_DIR", str(manager))
+    monkeypatch.delenv("MU_LAUNCH_TASK", raising=False)
+
+    def run(_argv):
+        mod_files(tmp_path, age_s=1200)
+        applied_tree(tmp_path, age_s=900)
+        _write_datapath(tmp_path, _LIVE_DATAPATH)      # written now, after the game "started"
+
+    fake, _ = fake_madden(start="MAIN_MENU")
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=run,
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      process_identity=lambda: launched_identity("Madden27.exe",
+                                                                 started=time.time() - 600),
+                      fingerprint=lambda name: pack_config_fingerprint(tmp_path, name))
+    assert out["applied"]["basis"] == "mmc-reused", out["applied"]
+    assert out["data_path_verified"] is False and out["applied_verified"] is False
+    assert "after Madden27.exe started" in out["applied"]["why"]
 
 
 def test_a_bare_command_line_with_a_fresh_datapath_file_is_verified(tmp_path, notices, monkeypatch):

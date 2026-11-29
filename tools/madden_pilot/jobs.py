@@ -320,6 +320,23 @@ SPLASH_DENIED_MARKERS = ("access is denied", "access denied", "accessdenied", "e
 EA_PROCESS = "EADesktop.exe"        # what MMC hands the launch to; no client, no window
 GAME_PROCESS = "Madden27.exe"       # the game itself (a drive job needs it running)
 SPLASH_GAME = GAME_PROCESS          # the splash wait ends the moment this process exists (JR 2026-11-19)
+# The offline splash's own button (JR 2026-11-29). On a firewalled box EA cannot connect, the shared
+# RTP splash offers `Continue with local data`, and nothing starts until it is pressed: `find_window`
+# refuses that window because its owner is not `Madden27.exe`, so the press is a mouse click at the
+# words OCR reads (`win_agent click --title … --phrase …`), not a key (`PC2_RUNBOOK.md` §3).
+OFFLINE_SPLASH_TITLE = "EA Splash Screen"
+OFFLINE_CONTINUE_PHRASE = "Continue with local data"
+OFFLINE_CLICK_ATTEMPTS = 3          # bounded: a splash that will not move is reported, not clicked forever
+OFFLINE_CLICK_GAP_S = 12.0          # seconds between presses, so one click can land before the next
+# **Off by default** (audit-cp M-2953 H2): the press is an input into a window the guarded key path
+# refuses, and on PC-1 (many agent terminals, and an online box whose dialog never appears) it could
+# only ever be a misclick. A box opts in explicitly with `MU_PILOT_OFFLINE_CONTINUE=1` **and** must
+# report `MU_BOX=pc2`; every other box records `skipped: "not enabled"` and sends no click argv.
+OFFLINE_CONTINUE_ENV = "MU_PILOT_OFFLINE_CONTINUE"
+OFFLINE_CONTINUE_BOX = "pc2"
+# What proves the frame is EA's dialog and not another window's text: the client says why it cannot
+# connect. At least one must read on the screen before any press (`win_agent click --screen`).
+OFFLINE_ANCHORS = ("Unable to connect", "EC:10610")
 TASKLIST_FALLBACK = "/mnt/c/Windows/System32/tasklist.exe"   # cmd.exe's own folder (M-1331)
 PREFLIGHT_LOG_LINES = 400           # how much of EA's newest log decides `criticalOffline`
 MANAGER_OPEN_WHY = ("MMCModManager.exe is already open: close it and launch again — a second "
@@ -2295,9 +2312,141 @@ class _SplashWatch:
                 self.receipt["stale"].append({"name": name, "pids": stale})
 
 
+class _OfflineContinue:
+    """Press EA's offline splash button so a firewalled box can still reach the game (JR 2026-11-29).
+
+    PC-2 runs Madden behind a firewall around EA's processes, so EA cannot connect, the shared RTP
+    splash shows **`Continue with local data`**, and the game never starts until that button is
+    pressed (`PC2_RUNBOOK.md` §3, measured 2026-11-20). The press cannot be a key: `find_window`
+    refuses any window whose owner is not `Madden27.exe`, and the splash belongs to
+    `EALaunchHelper.exe` — so this rides the launch's own window wait and asks the driver to click
+    the words it OCRs on that window (`win_agent click`), which places the pointer itself because a
+    background process cannot rely on focus.
+
+    **It is off by default** (audit-cp M-2953 H2): `enabled` is False unless
+    `MU_PILOT_OFFLINE_CONTINUE=1` is set **and** the box reports `MU_BOX=pc2`. A disabled instance
+    calls neither the window read nor the click, and its receipt says `skipped: "not enabled"`, so a
+    PC-1 launch can never emit the click argv.
+
+    **It is bounded and quiet.** At most `attempts` presses, at least `gap` seconds apart, only while
+    no game window exists; a splash that refuses to move is recorded and the launch keeps waiting on
+    its own budget. `--keep-splash` skips it (that flag asks for the splash as evidence), a
+    `--dry-run` skips it, and every read and press goes through the run's own driver, so a scripted
+    driver answers both and nothing real is clicked.
+
+    **The receipt is the click's own account of itself** (audit-cp M-2953 M2): each attempt carries
+    the route, the root `hwnd`/title/exe/pid under the point, the matched phrase box, its distance to
+    the anchor and the post-click recapture, and the receipt-level fields hold the last successful
+    click's. `clicked` is True only when the press landed **and** the recapture no longer read the
+    phrase, so coordinates alone never count as a press that worked; `skipped` is cleared as soon as
+    an attempt is made, so one receipt can never say both "skipped" and "clicked".
+    """
+
+    def __init__(self, windows=None, click=None, keep=False, dry_run=False,
+                 attempts=OFFLINE_CLICK_ATTEMPTS, gap=OFFLINE_CLICK_GAP_S, clock=None,
+                 title=OFFLINE_SPLASH_TITLE, phrase=OFFLINE_CONTINUE_PHRASE,
+                 enabled=True, skipped=None, skipped_why=None):
+        self.enabled = bool(enabled)
+        self.keep = bool(keep)
+        self.dry_run = bool(dry_run)
+        self.attempts_max = int(attempts)
+        self.gap = float(gap)
+        self._clock = clock or time.monotonic
+        self._windows = windows or (lambda: [])
+        self._click = click or (lambda: {"ok": True, "clicked": None})
+        self._last_at = None
+        self._skipped = skipped or "not enabled"
+        self._skipped_why = skipped_why
+        self.receipt = {
+            "title": title, "phrase": phrase, "attempts": [], "clicked": False,
+            "skipped": None, "errors": [],
+        }
+
+    def poll(self, game_window=False):
+        if self.receipt["clicked"]:
+            return
+        if not self.enabled:
+            self.receipt["skipped"] = self._skipped
+            if self._skipped_why:
+                self.receipt["skipped_why"] = self._skipped_why
+            return
+        if self.dry_run:
+            self.receipt["skipped"] = "dry run"
+            return
+        if self.keep:
+            self.receipt["skipped"] = "--keep-splash"
+            return
+        if game_window:
+            return                                    # the game is on screen: nothing to press
+        if len(self.receipt["attempts"]) >= self.attempts_max:
+            return
+        now = self._clock()
+        if self._last_at is not None and now - self._last_at < self.gap:
+            return
+        try:
+            splash = self._windows()
+        except Exception as error:                    # noqa: BLE001 - a failed read never fails a launch
+            self.receipt["errors"].append(_splash_error(error))
+            return
+        if not splash:
+            self.receipt["skipped"] = "no offline splash"
+            return
+        self._last_at = now
+        # An attempt is being made: the earlier "no offline splash" cannot stand beside a press.
+        self.receipt["skipped"] = None
+        self.receipt.pop("skipped_why", None)
+        at = datetime.datetime.now().isoformat(timespec="seconds")
+        try:
+            out = self._click()
+        except Exception as error:                    # noqa: BLE001 - a refused click is recorded
+            detail = _splash_error(error)
+            self.receipt["attempts"].append({"at": at, "clicked": None, "error": detail})
+            self.receipt["errors"].append(detail)
+            self.receipt["refused"] = str(getattr(error, "args", ("",))[0])[:300]
+            return
+        out = out if isinstance(out, dict) else {}
+        post = out.get("post_click") if isinstance(out.get("post_click"), dict) else None
+        entry = {"at": at, "clicked": out.get("clicked"), "route": out.get("route"),
+                 "matched": out.get("matched"), "box": out.get("box"),
+                 "anchor_px": out.get("anchor_px"), "anchors": out.get("anchors"),
+                 "hwnd": out.get("hwnd"), "root_title": out.get("root_title"),
+                 "exe": out.get("exe"), "pid": out.get("pid"),
+                 "window": (out.get("window") or {}).get("title")
+                 if isinstance(out.get("window"), dict) else out.get("window"),
+                 "post_click": post}
+        self.receipt["attempts"].append(entry)
+        for key in ("hwnd", "root_title", "exe", "pid", "anchor_px", "matched", "box", "route",
+                    "anchors"):
+            if out.get(key) is not None:
+                self.receipt[key] = out.get(key)
+        # The outcome, not the coordinates: a press counts only when the dialog stopped reading its
+        # own phrase on the recapture. A press that took nothing stays recorded and is retried after
+        # the gap; an unreadable recapture (`None`) proves nothing and is not a click either.
+        if out.get("clicked") and post is not None and post.get("phrase_still_reads") is False:
+            self.receipt["clicked"] = True
+            self.receipt["clicked_at"] = at
+        elif out.get("clicked"):
+            entry["confirmed"] = False
+
+
+def offline_continue_optin(box=None):
+    """Whether this box may press the offline splash's button, and the reason when it may not.
+
+    `(enabled, why)`. Off unless `MU_PILOT_OFFLINE_CONTINUE=1` **and** `MU_BOX=pc2` (audit-cp
+    M-2953 H2): PC-1 is online and carries most of the agent terminals, so a press there could only
+    be a misclick. `why` is recorded as `splash.offline_continue.skipped_why`."""
+    env = os.environ
+    if env.get(OFFLINE_CONTINUE_ENV, "").strip() != "1":
+        return False, f"{OFFLINE_CONTINUE_ENV} is not 1"
+    machine = (env.get("MU_BOX") if box is None else box) or ""
+    if machine.strip().lower() != OFFLINE_CONTINUE_BOX:
+        return False, f"this box is {machine.strip() or 'unset'}, not {OFFLINE_CONTINUE_BOX}"
+    return True, None
+
+
 def _wait_window(pilot, timeout, poll=3.0, deadline=None, manager_running=None,
                  grace=MANAGER_EXIT_GRACE, stall=LAUNCH_STALL, manager_progress=None, splash=None,
-                 dependency_probe=None):
+                 dependency_probe=None, offline=None):
     """Wait for Madden's window, and stop early when the Mod Manager has given up on it.
 
     `manager_running` is the process poller for MMCModManager.exe when **this run started it**
@@ -2353,6 +2502,11 @@ def _wait_window(pilot, timeout, poll=3.0, deadline=None, manager_running=None,
             # window it owns — the splash holders are killed (JR 2026-11-19). It records on the
             # watch's receipt and never raises here.
             splash.poll(game_window=bool(game))
+        if offline is not None:
+            # The other half of the same poll: while no game window exists, the offline splash's
+            # `Continue with local data` is pressed (JR 2026-11-29). Bounded inside, and its receipt
+            # is merged into `splash` by the caller.
+            offline.poll(game_window=bool(game))
         if game:
             wins = game
         else:
@@ -3685,7 +3839,10 @@ def data_path_provenance(pack, identity, *, datapath_file=None, require_fresh=Tr
 
     `require_fresh` is False for a tree MMC **reused** (`basis: "mmc-reused"`): that launch applies
     nothing, so its `datapath` file may be older than the launch start, while it must still name the
-    pack. `why` is the sentence for a False, else None."""
+    pack. **Either way** a file whose `mtime_ns` is later than the running process's own `started`
+    (plus `CLOCK_TOLERANCE_NS`) is refused (audit-cp M-3011 MED-1): the game reads the file as it
+    starts, so a file written after an already-running game started cannot prove what that game read.
+    `why` is the sentence for a False, else None."""
     expected = launch_data_path(pack)
     actual = identity.get("data_path") if isinstance(identity, dict) else None
     if not isinstance(identity, dict) or identity.get("command_line") is None:
@@ -3712,6 +3869,24 @@ def data_path_provenance(pack, identity, *, datapath_file=None, require_fresh=Tr
         why = (f'the datapath file {(datapath_file.get("path") or "datapath")} names "{text}", '
                f'not the expected "{expected}"')
         return expected, text, False, why, "datapath_file"
+    # A file written **after** the running game started cannot be the one it read (audit-cp M-3011
+    # MED-1). This holds on every basis, `mmc-reused` included: there the file may predate the launch
+    # (nothing was applied), but it still may not postdate the process. Without this, a launch whose
+    # basis was `mmc-reused` was "proven" by a file written while an earlier, vanilla game was running.
+    started = identity.get("started") if isinstance(identity, dict) else None
+    mtime_ns = datapath_file.get("mtime_ns")
+    if started is not None and mtime_ns is not None:
+        try:
+            started_ns = int(float(started) * 1_000_000_000)
+        except (TypeError, ValueError, OverflowError):
+            started_ns = None
+        if started_ns is not None and int(mtime_ns) > started_ns + CLOCK_TOLERANCE_NS:
+            written_at = datetime.datetime.fromtimestamp(int(mtime_ns) / 1e9).isoformat(timespec="seconds")
+            started_at = datetime.datetime.fromtimestamp(started_ns / 1e9).isoformat(timespec="seconds")
+            why = (f'the datapath file {(datapath_file.get("path") or "datapath")} was written at '
+                   f'{written_at}, after Madden27.exe started at {started_at}, so the running game '
+                   f'never read it')
+            return expected, text, False, why, "datapath_file"
     if require_fresh and datapath_file.get("fresh") is not True:
         fresh = datapath_file.get("fresh")
         age = "older than this launch start" if fresh is False else "of unreadable age"
@@ -4065,14 +4240,20 @@ def applied_pack_name(install):
     pack is applied: the manager's `SelectedPack` is explicitly not the applied pack
     (`pipeline/mod_packs.py` `pack_fingerprint`), and two populated `ModData` folders cannot say
     which one the game will read (audit-codex P1, M-1995). A file that names no `ModData` pack is
-    no answer at all. Read-only; a missing file is simply no answer."""
+    no answer at all. Read-only; a **missing** file is simply no answer, while a file that is present
+    but unreadable (a directory, a lock) answers None rather than falling back to `datapath.old`
+    (audit-cp M-3011 LOW-1)."""
     if not install:
         return None
     for name in (DATAPATH_FILE, DATAPATH_OLD):
         try:
             text = Path(install, name).read_text(errors="replace").strip().strip('"')
+        except FileNotFoundError:
+            continue        # absent: the other name may answer (audit-cp M-3011 LOW-1)
         except OSError:
-            continue        # absent (or unreadable): the other name may answer
+            # Present but unreadable (a directory, a lock, a permission refusal): that is this
+            # file's answer, not a licence to read the older one (audit-cp M-3011 LOW-1).
+            return None
         # Present: it is the answer, even when it names no pack — never silently the older file's.
         return _datapath_pack_name(text)
     return None
@@ -4317,6 +4498,32 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
     # a game that was already up are both handled. It does nothing until `Madden27.exe` exists, and
     # it rides the window wait's own poll, so there is no second wait to budget.
     splash = _SplashWatch(keep=keep_splash, caller=caller, dry_run=dry_run)
+    # The offline splash's button (JR 2026-11-29). It rides the same poll as the dismissal, reads
+    # the splash window itself (the wait's own reads are filtered to Madden's title) and presses the
+    # phrase by mouse — the one action the guarded key path cannot take on a non-Madden window.
+    def _offline_windows():
+        if caller is None:
+            return []
+        return caller(["windows", "--title", OFFLINE_SPLASH_TITLE]).get("windows", [])
+
+    def _offline_click():
+        # `--screen`, not `--title`: the splash's visible dialog is a child of a layered full-screen
+        # window and has no top-level surface of its own (measured 2026-11-29). The anchors are what
+        # prove the phrase belongs to that dialog and not to some other window's text.
+        if caller is None:
+            raise RuntimeError("no driver to click with")
+        argv = ["click", "--screen", "--phrase", OFFLINE_CONTINUE_PHRASE]
+        for anchor in OFFLINE_ANCHORS:
+            argv += ["--anchor", anchor]
+        return caller(argv)
+
+    # **Off by default** (audit-cp M-2953 H2): both reads are needed — an explicit
+    # `MU_PILOT_OFFLINE_CONTINUE=1` **and** a box that reports `MU_BOX=pc2` — so a PC-1 launch (online,
+    # and the box with the agent terminals) records `skipped: "not enabled"` and sends no click argv.
+    enabled, why = offline_continue_optin()
+    offline = _OfflineContinue(windows=_offline_windows, click=_offline_click,
+                               keep=keep_splash, dry_run=dry_run,
+                               enabled=enabled, skipped_why=why)
     manager = None
     if not running:
         if (manager_running or _manager_running)():
@@ -4356,7 +4563,8 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
     _wait_window(pilot, timeout, deadline=deadline, manager_running=manager, grace=launch_grace,
                  stall=launch_stall,
                  manager_progress=(lambda: manager_progress(pack)) if manager else None,
-                 splash=splash)
+                 splash=splash, offline=offline)
+    splash.receipt["offline_continue"] = offline.receipt
     progress.update(splash=splash.receipt)
     _, screen = wait_menu(pilot, max(1.0, deadline - pilot.clock()), stall=load_stall)
     return screen, argv, None

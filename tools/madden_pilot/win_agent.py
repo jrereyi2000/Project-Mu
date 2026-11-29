@@ -9,6 +9,12 @@ one JSON line and exits 0 when ``"ok": true``, 1 otherwise:
     look    --title RE --out PNG [--ocr] [--small PNG] [--hash] [--digest] [--no-save]
                                                           capture the client area (+ Windows OCR)
     key     --name NAME [--hold S] [--times N] [--gap S] [--title RE]   scan-code SendInput
+    click   (--screen --phrase TEXT --anchor TEXT | --title RE --phrase TEXT |
+             --x X --y Y --allow-point)                   one left click, by the words OCR reads on
+                                                          the screen or on a window (the EA offline
+                                                          splash's own button); every route that
+                                                          presses a screen point refuses unless the
+                                                          root window under it is EA's splash
     record  --title RE --dir D --seconds S --fps F [--width 960]        JPEG frames of the client area
     run     --exe PATH [--args ...]                       start a process (never elevated)
     kill    --name EXE                                    end Madden27.exe / MMCModManager.exe / the EA splash helpers
@@ -102,6 +108,15 @@ MADDEN_TITLE = r"^Madden NFL 27$"
 # — and the game keeps its entitlement with the app gone, so there is no sign-in session to protect.
 KILL_ALLOW = ("Madden27.exe", "MMCModManager.exe", "EALaunchHelper.exe", "EALauncher.exe",
               "EADesktop.exe")
+# What a screen-point click may land on (audit-cp M-2953 H1). The offline splash's visible dialog is
+# a child of a layered full-screen window owned by one of EA's own programs, so the root window under
+# the pressed point must belong to EA **and** still be titled `EA Splash Screen`. The same reads are
+# in `jobs.LAUNCH_DEPENDENCY_PROCESSES`/`KILL_ALLOW`; `EALaunchHelper.exe` is added here because it is
+# the measured owner of `EA Splash Screen`. A terminal, an editor or any other program on the desktop
+# fails both reads, which is what stops the phrase-in-a-chat misclick (measured 2026-11-29).
+EA_OWNED_EXES = ("EADesktop.exe", "EALauncher.exe", "EALaunchHelper.exe",
+                 "EABackgroundService.exe", "EAAntiCheat.GameServiceLauncher.exe")
+SPLASH_ROOT_TITLE = "EA Splash Screen"
 ABORT_CORNER_PX = 5
 FOCUS_SETTLE_S = 1.5
 # A window that has vanished for an instant is not a failed run (P4-06, 2026-11-13): Madden
@@ -286,6 +301,18 @@ def list_windows(title_re: str | None = None) -> list[dict]:
     return [_window_info(h) for h in hwnds]
 
 
+def find_foreign(hwnd: int) -> dict | None:
+    """A fresh `_window_info` for one hwnd, whatever process owns it.
+
+    `find_window` answers "the window the pilot may act on"; this answers "what is this hwnd now", for
+    the one verb that presses a window the pilot may not treat as a screen (`click --phrase`, the EA
+    splash). None when the window has gone."""
+    try:
+        return _window_info(hwnd)
+    except Exception:                     # noqa: BLE001 - a vanished window is "not there", not an error
+        return None
+
+
 def find_window(title_re: str) -> dict:
     """The one window to act on: Madden27.exe's own window when there is one.
     Refuses elevated (or unreadable) windows, and ignores a window that merely carries the game's
@@ -320,6 +347,62 @@ def find_window(title_re: str) -> dict:
 def _exe_base(w: dict) -> str:
     """A window's owning exe as a lower-case basename: "C:\\x\\Madden27.exe" -> "madden27.exe"."""
     return ((w.get("exe") or "").strip().replace("\\", "/").rsplit("/", 1)[-1]).lower()
+
+
+def WindowFromPoint(x: int, y: int) -> int:
+    """The window under a screen point, as the Win32 call answers it (tests monkeypatch this)."""
+    return win32gui.WindowFromPoint((int(x), int(y)))
+
+
+def root_window(hwnd: int):
+    """The root (top-level) window a child hwnd belongs to, with its owning process, or None.
+
+    `WindowFromPoint` answers the **child** under the pointer, and the splash's dialog is a child of
+    its layered full-screen window, so the process and title are read from the root: GetAncestor
+    (GA_ROOT=2) then GetWindowThreadProcessId then the image name, the same reads `_window_info`
+    makes."""
+    try:
+        root = win32gui.GetAncestor(int(hwnd), 2) or int(hwnd)      # GA_ROOT
+        info = _window_info(root)
+    except Exception:                     # noqa: BLE001 - a vanished window is "nothing there"
+        return None
+    return {"hwnd": info["hwnd"], "title": info["title"], "pid": info["pid"],
+            "exe": info.get("exe"), "exe_base": _exe_base(info)}
+
+
+def root_under_point(x: int, y: int):
+    """`root_window` for the window under screen (x, y), or None when nothing resolves there."""
+    hwnd = WindowFromPoint(int(x), int(y))
+    if not hwnd:
+        return None
+    return root_window(hwnd)
+
+
+def root_refusal(root) -> str | None:
+    """Why a root window may not take a screen-point press, or None when it may.
+
+    Both reads are required (audit-cp M-2953 H1): the process must be one of `EA_OWNED_EXES`, and
+    the root's title must be `EA Splash Screen`. Either alone is not proof — a terminal quoting the
+    runbook has the words but not the process, and EA's app has windows of its own that are not this
+    dialog."""
+    if not root:
+        return "no window resolves under the point"
+    exe = (root.get("exe_base") or "").lower()
+    if exe not in tuple(name.lower() for name in EA_OWNED_EXES):
+        return (f"the root window under the point belongs to {root.get('exe') or 'an unnamed process'!r}, "
+                f"not one of EA's own programs ({', '.join(EA_OWNED_EXES)})")
+    if not re.match(r"^" + re.escape(SPLASH_ROOT_TITLE) + r"$", str(root.get("title") or ""),
+                    re.IGNORECASE):
+        return (f"the root window under the point is {root.get('title') or 'untitled'!r}, "
+                f"not {SPLASH_ROOT_TITLE!r}")
+    return None
+
+
+def _root_receipt(root) -> dict:
+    """The fields a click receipt records about the root that took (or refused) the press."""
+    root = root or {}
+    return {"hwnd": root.get("hwnd"), "root_title": root.get("title"),
+            "exe": root.get("exe"), "pid": root.get("pid")}
 
 
 def hidden_windows(title_re: str) -> list[dict]:
@@ -473,8 +556,14 @@ class KEYBDINPUT(ctypes.Structure):
                 ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong))]
 
 
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD),
+                ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong))]
+
+
 class _INPUTUNION(ctypes.Union):
-    _fields_ = [("ki", KEYBDINPUT), ("pad", ctypes.c_byte * 32)]
+    _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT), ("pad", ctypes.c_byte * 32)]
 
 
 class INPUT(ctypes.Structure):
@@ -492,6 +581,37 @@ def send_scan(name: str, hold: float) -> None:
             raise AgentError(f"SendInput failed for {name!r}")
         if not f & KEYEVENTF_KEYUP:
             time.sleep(hold)
+
+
+MOUSEEVENTF_LEFTDOWN = 0x0002
+MOUSEEVENTF_LEFTUP = 0x0004
+CLICK_SETTLE_S = 0.08
+
+
+def send_click(x: int, y: int, settle: float = CLICK_SETTLE_S) -> None:
+    """One left click at absolute screen (x, y): place the pointer, settle, press, release.
+
+    A button on a window the pilot may not press by key still answers a mouse event, and the EA
+    offline splash is exactly that (`PC2_RUNBOOK.md` §3: *the offline splash is a click, not a key*).
+    The pointer is placed first because Windows refuses `SetForegroundWindow` from a background
+    process, so the click cannot rely on focus — it carries its own coordinates.
+
+    JR's abort gestures are honoured here as they are for a press: the top-left corner, or the right
+    mouse button held, refuses before anything moves."""
+    if abort_requested():
+        raise AgentError("abort: top-left corner or right mouse button held", aborted=True)
+    # `user32.SetCursorPos` returns the Win32 BOOL; `win32api`'s wrapper returns None on success,
+    # which reads as a refusal (measured 2026-11-29: the pointer moved and the click was refused).
+    user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+    user32.SetCursorPos.restype = wintypes.BOOL
+    if not user32.SetCursorPos(int(x), int(y)):
+        raise AgentError(f"SetCursorPos refused ({x}, {y})")
+    time.sleep(settle)
+    for flags in (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP):
+        inp = INPUT(type=0)                       # INPUT_MOUSE
+        inp.u.mi = MOUSEINPUT(0, 0, 0, flags, 0, None)
+        if user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT)) != 1:
+            raise AgentError(f"SendInput failed for the click at ({x}, {y})")
 
 
 def in_abort_corner() -> bool:
@@ -789,6 +909,275 @@ def cmd_key(a) -> dict:
     return out
 
 
+def _phrase_boxes(words: list[dict], phrase: str) -> list[list[int]]:
+    """Every box where `phrase` reads as consecutive words on one OCR line.
+
+    Words are grouped by their line index (Windows OCR gives one box per word and we keep the line it
+    came from), and the phrase is matched case-insensitively over the line's words joined by single
+    spaces. Each returned box is `[x, y, w, h]` in the capture's own pixels, spanning the matched
+    words — a button's label, so its centre is the point to click."""
+    target = " ".join(phrase.split()).casefold()
+    if not target:
+        return []
+    lines: dict[int, list[dict]] = {}
+    for wd in words:
+        lines.setdefault(wd.get("line", 0), []).append(wd)
+    boxes = []
+    for line in lines.values():
+        texts = [str(wd.get("text") or "").strip() for wd in line]
+        for start in range(len(line)):
+            for end in range(start + 1, len(line) + 1):
+                if " ".join(t for t in texts[start:end] if t).casefold() == target:
+                    span = [line[i]["box"] for i in range(start, end)]
+                    x0 = min(b[0] for b in span)
+                    y0 = min(b[1] for b in span)
+                    x1 = max(b[0] + b[2] for b in span)
+                    y1 = max(b[1] + b[3] for b in span)
+                    boxes.append([int(x0), int(y0), int(x1 - x0), int(y1 - y0)])
+    return boxes
+
+
+def _phrase_boxes_tail(words: list[dict], phrase: str, tails=(3, 2, 1)) -> list[list[int]]:
+    """`_phrase_boxes` that also accepts a clipped label: the phrase's own last words.
+
+    Windows OCR drops the leading glyphs of a button whose text is edge-aligned — measured
+    2026-11-29 on the EA splash, where `Continue with local data` read as `ntinue with local data`.
+    The tail is tried longest-first so the answer is the most specific match available, and only
+    when the whole phrase is not on the frame (`cmd_click` asks for the exact box first)."""
+    words_of = " ".join(phrase.split()).split()
+    for k in tails:
+        if k > len(words_of):
+            continue
+        boxes = _phrase_boxes(words, " ".join(words_of[-k:]))
+        if boxes:
+            return boxes
+    return []
+
+
+def _phrase_box(words: list[dict], phrase: str):
+    """The first `_phrase_boxes` box, or None."""
+    boxes = _phrase_boxes(words, phrase)
+    return boxes[0] if boxes else None
+
+
+def _centre(box: list[int]) -> tuple[int, int]:
+    return box[0] + box[2] // 2, box[1] + box[3] // 2
+
+
+def _nearest_to_anchor(boxes: list[list[int]], anchors: list[list[int]]):
+    """The `boxes` entry closest to any anchor box, that anchor box, and the distance.
+
+    `(box, anchor_box, distance)`, or None when there is no box or no anchor. The anchor box comes
+    back with the pair because `_click_on_screen` must prove the anchor resolves to the **same** root
+    window as the pressed point (audit-cp M-2953 H1)."""
+    if not boxes or not anchors:
+        return None
+    best = None
+    for box in boxes:
+        bx, by = _centre(box)
+        for anchor in anchors:
+            ax, ay = _centre(anchor)
+            d = ((bx - ax) ** 2 + (by - ay) ** 2) ** 0.5
+            if best is None or d < best[2]:
+                best = (box, anchor, d)
+    return best
+
+
+def grab_screen():
+    """Capture the whole virtual desktop: (screen rect `[x, y, w, h]`, image).
+
+    The EA splash's visible dialog is a **child** of its layered full-screen window — it has no
+    top-level window of its own (`EnumWindows` never lists it), so a capture of the parent's rect is
+    not the dialog's pixels. This is why the click is aimed at what OCR reads on the *screen*, with a
+    phrase that only that dialog carries."""
+    if abort_requested():
+        raise AgentError("abort: top-left corner or right mouse button held", aborted=True)
+    import mss
+
+    with mss.mss() as s:
+        mon = s.monitors[0]
+        rect = [mon["left"], mon["top"], mon["width"], mon["height"]]
+        return rect, _grab_rgb(s, rect)
+
+
+def cmd_click(a) -> dict:
+    """Click at screen coordinates, on the words OCR reads on a window, or on the words OCR reads on
+    the screen.
+
+    Three routes, because the pilot has three kinds of button it may not press by key:
+
+    * `--x X --y Y --allow-point` is a screen point, for a caller that has measured where the button
+      is. It is refused without `--allow-point` (audit-cp M-2953 M3: this used to be an unguarded
+      click at any point on the desktop), and even with the flag the point must resolve to EA's own
+      `EA Splash Screen` root — the same gate the `--screen` route applies;
+    * `--screen --phrase TEXT [--anchor TEXT ...]` captures the **whole virtual desktop**, OCRs it and
+      clicks the centre of the words. This is the EA offline splash's `Continue with local data`:
+      its visible dialog is a **child** of a layered full-screen window, so no top-level window rect
+      holds its pixels. It is also the one route that needs corroboration — `--anchor` is required,
+      and at least one anchor must read on the same frame, with the pressed phrase chosen as the one
+      nearest an anchor. That is what stops a phrase matching in some other window's own text
+      (measured 2026-11-29: the covering terminal's chat contained the phrase verbatim). Before the
+      press it proves the root window under the point and under the anchor is the same EA-owned
+      `EA Splash Screen`, re-checks the point immediately before `send_click`, and records a
+      post-click recapture of the point in its receipt (H1/M1);
+    * `--title RE --phrase TEXT` captures one window's client area and clicks the phrase there, for a
+      window that is not the game but does have its own top-level surface. The window is raised and
+      the raise verified, and an elevated or layered window is refused rather than pressed.
+
+    Nothing here treats the answer as a screen to press keys on, and nothing presses without having
+    read the words first: a phrase that is not on the frame is an error naming the lines that were
+    read, so a caller can report why it did not press instead of pressing blind."""
+    if a.x is not None or a.y is not None:
+        if a.x is None or a.y is None:
+            raise AgentError("--x and --y go together")
+        if not a.allow_point:
+            raise AgentError("--x/--y is a measured screen point and is refused without --allow-point: "
+                             "prefer --screen --phrase with --anchor, which reads the words first")
+        x, y = int(a.x), int(a.y)
+        root = root_under_point(x, y)
+        why = root_refusal(root)
+        if why:
+            raise AgentError(f"refusing to press ({x}, {y}): {why}", root=root)
+        again = root_under_point(x, y)                  # the same immediate re-check as --screen
+        if not again or again.get("hwnd") != root.get("hwnd"):
+            raise AgentError(f"the window under ({x}, {y}) changed before the press: refusing",
+                             root=root, now=again)
+        send_click(x, y)
+        return {"ok": True, "clicked": [x, y], "route": "point", **_root_receipt(root)}
+    if not a.phrase:
+        raise AgentError("pass --x and --y, or --screen/--title with --phrase")
+    if a.screen:
+        return _click_on_screen(a)
+    if not a.title:
+        raise AgentError("--phrase needs --title (the window to read)")
+    matches = [w for w in list_windows(a.title) if not w.get("minimized")]
+    if not matches:
+        raise AgentError(f"no visible window matches {a.title!r}")
+    w = max(matches, key=lambda c: c["rect"][2] * c["rect"][3])
+    if w.get("elevated"):
+        raise AgentError(f"{w['title']!r} is elevated: a click from this process would be dropped by UIPI",
+                         window=w)
+    # **Raise it first, or the pixels are somebody else's.** A window can be "visible" by
+    # `IsWindowVisible` and still sit under another one — measured 2026-11-29 on PC-2: the splash's
+    # rect was covered by the terminal, the capture read the terminal's own text, and the OCR "found"
+    # the phrase in a chat window. The rect is the window's, the pixels were not. Focus is asked for
+    # and then **verified**: no foreground, no click.
+    if not focus_window(w["hwnd"]):
+        raise AgentError(f"{w['title']!r} will not come to the front: refusing to click blind — "
+                         f"the frame a capture would read belongs to whatever covers it", window=w)
+    w = find_foreign(w["hwnd"]) or w
+    if user32.GetForegroundWindow() != w["hwnd"]:
+        raise AgentError(f"{w['title']!r} is not the foreground window: refusing to click — a capture "
+                         f"of its rect would read whatever covers it", window=w)
+    if int(str(w.get("exstyle") or "0"), 16) & 0x80000:      # WS_EX_LAYERED
+        raise AgentError(f"{w['title']!r} is a layered window (exstyle {w['exstyle']}): its pixels are "
+                         f"not its own to capture — use --screen for a surface like this", window=w)
+    shot = capture(w["rect"])
+    lines, words = ocr_image(shot["image"])
+    box = _phrase_box(words, a.phrase)
+    matched = "exact"
+    if box is None:
+        tail = _phrase_boxes_tail(words, a.phrase)
+        if tail:
+            box, matched = tail[0], "tail"
+    if box is None:
+        raise AgentError(f"{a.phrase!r} is not on {w['title']!r}", window=w, lines=lines[:20])
+    x = w["rect"][0] + box[0] + box[2] // 2
+    y = w["rect"][1] + box[1] + box[3] // 2
+    send_click(x, y)
+    return {"ok": True, "clicked": [x, y], "route": "phrase", "phrase": a.phrase,
+            "matched": matched, "window": w, "box": box, "lines": lines[:20]}
+
+
+def _click_on_screen(a) -> dict:
+    """`click --screen`: the whole desktop, with the phrase corroborated by an anchor before the press.
+
+    An anchor is required because the phrase alone proves nothing: any window's text can carry it.
+    The pressed phrase is the match nearest an anchor box, so a phrase that also reads somewhere else
+    on screen (a chat, a log viewer, the game's own help) cannot pull the click away from the dialog
+    that names the condition. `--max-anchor-px` bounds that distance; a dialog's button sits next to
+    its own message, and a match further away than that is refused.
+
+    **The press is tied to EA's own window** (audit-cp M-2953 H1/M1): the point and the anchor's centre
+    must resolve — `WindowFromPoint` → `GetAncestor(GA_ROOT)` → `GetWindowThreadProcessId` — to the
+    same root window, whose exe must be on `EA_OWNED_EXES` and whose title must be
+    `EA Splash Screen`; the point is re-resolved immediately before `send_click`; and the screen is
+    recaptured after the press, so the receipt says whether the phrase still read (the press did not
+    take) and what window sat under the point then."""
+    anchors = [x for x in (a.anchor or []) if str(x).strip()]
+    if not anchors:
+        raise AgentError("--screen needs at least one --anchor: the phrase alone is not proof of where "
+                         "to press")
+    rect, image = grab_screen()
+    lines, words = ocr_image(image)
+    joined = " ".join(lines).casefold()
+    hit = [x for x in anchors if x.casefold() in joined]
+    if not hit:
+        raise AgentError(f"none of the anchors {anchors} read on the screen: nothing here is the "
+                         f"dialog this click is for", lines=lines[:20])
+    # Every phrase candidate on the frame, exact first and clipped labels too: the one that matters is
+    # the one *next to* an anchor, not the first the OCR happened to list (a chat window can carry the
+    # whole phrase while the dialog's own button reads `ntinue with local data`).
+    cands = [("exact", b) for b in _phrase_boxes(words, a.phrase)]
+    cands += [("tail", b) for b in _phrase_boxes_tail(words, a.phrase)]
+    if not cands:
+        raise AgentError(f"{a.phrase!r} is not on the screen", lines=lines[:20])
+    boxes = [b for _, b in cands]
+    anchor_boxes = [b for x in hit for b in _phrase_boxes(words, x)]
+    near = _nearest_to_anchor(boxes, anchor_boxes)
+    if near is None:
+        raise AgentError(f"{a.phrase!r} and the anchors {hit} do not read together", lines=lines[:20])
+    box, anchor_box, distance = near
+    matched = next(m for m, b in cands if b is box)
+    if distance > a.max_anchor_px:
+        raise AgentError(f"{a.phrase!r} is {int(distance)} px from the nearest anchor ({hit[0]!r}), "
+                         f"further than --max-anchor-px {a.max_anchor_px}: refusing a blind press",
+                         lines=lines[:20])
+    x = rect[0] + box[0] + box[2] // 2
+    y = rect[1] + box[1] + box[3] // 2
+    ax, ay = _centre(anchor_box)
+    anchor_x, anchor_y = rect[0] + ax, rect[1] + ay
+    # H1: the point and the anchor must resolve to the same EA-owned splash root. The anchor is read
+    # where its own box sits, so a dialog whose button is next to a phrase quoted in a terminal on the
+    # other side of the desktop is refused rather than pressed.
+    root = root_under_point(x, y)
+    why = root_refusal(root)
+    if why:
+        raise AgentError(f"refusing to press ({x}, {y}): {why}", lines=lines[:20], root=root)
+    anchor_root = root_under_point(anchor_x, anchor_y)
+    if not anchor_root or anchor_root.get("hwnd") != root.get("hwnd"):
+        raise AgentError(f"the anchor {hit[0]!r} is in a different window from the button ({x}, {y}): "
+                         f"refusing a press across two windows", lines=lines[:20],
+                         root=root, anchor_root=anchor_root)
+    # M1: no window between the OCR (seconds long) and the press. Re-resolve the point immediately.
+    again = root_under_point(x, y)
+    if not again or again.get("hwnd") != root.get("hwnd") or root_refusal(again):
+        raise AgentError(f"the window under ({x}, {y}) changed between the read and the press: "
+                         f"refusing", lines=lines[:20], root=root, now=again)
+    send_click(x, y)
+    post = _post_click(x, y, a.phrase)
+    return {"ok": True, "clicked": [x, y], "route": "screen", "phrase": a.phrase, "anchors": hit,
+            "matched": matched, "box": box, "anchor_px": int(distance), "screen": rect,
+            "post_click": post, "lines": lines[:20], **_root_receipt(root)}
+
+
+def _post_click(x: int, y: int, phrase: str) -> dict:
+    """What the screen reads and holds right after a press: the outcome, not the coordinates.
+
+    A press that landed is not the same as a press that worked (audit-cp M-2953 M2): the dialog may
+    still read its phrase a moment later, so the caller can retry instead of recording a click that
+    changed nothing. One recapture, and a failed one is `None`, never an exception out of the click."""
+    window = root_under_point(x, y)
+    still = None
+    try:
+        _rect, image = grab_screen()
+        _lines, words = ocr_image(image)
+        still = bool(_phrase_boxes(words, phrase) or _phrase_boxes_tail(words, phrase))
+    except Exception:                     # noqa: BLE001 - an unreadable recapture proves nothing
+        still = None
+    return {"phrase_still_reads": still, "window": _root_receipt(window)}
+
+
 def cmd_record(a) -> dict:
     """Grab a short burst of JPEG frames from the client area, refocusing once first."""
     if not 1 <= a.seconds <= MAX_RECORD_S:
@@ -1003,6 +1392,23 @@ def build_parser() -> argparse.ArgumentParser:
                         "window that was re-created under it, because the screen it lands on was "
                         "never classified")
     s.set_defaults(fn=cmd_key)
+    s = sub.add_parser("click")
+    s.add_argument("--x", type=int)
+    s.add_argument("--y", type=int)
+    s.add_argument("--title")
+    s.add_argument("--phrase")
+    s.add_argument("--screen", action="store_true",
+                   help="read the whole virtual desktop instead of one window (the EA offline "
+                        "splash's dialog has no top-level window of its own)")
+    s.add_argument("--anchor", action="append", default=[],
+                   help="a phrase that must also read on the frame (required with --screen): it is "
+                        "what proves the phrase belongs to this dialog and not to some other window")
+    s.add_argument("--max-anchor-px", type=int, default=300, dest="max_anchor_px",
+                   help="how far the pressed phrase may sit from its anchor (default 300)")
+    s.add_argument("--allow-point", action="store_true", dest="allow_point",
+                   help="click a measured screen point with --x/--y (refused without it; the point "
+                        "must still resolve to EA's own EA Splash Screen root)")
+    s.set_defaults(fn=cmd_click)
     s = sub.add_parser("record")
     s.add_argument("--title", default=MADDEN_TITLE)
     s.add_argument("--dir", required=True)

@@ -39,13 +39,15 @@ replaces subprocess.run in tests):
        python3 -m tools.madden_pilot clone-save --from <base> --to CAREER-TUNE-<run>   (a fresh week-1 copy)
        python3 -m tools.madden_pilot launch --pack "Mu Tune" [--direct-exe <PATH>] --run-dir <iter dir>/launch_<r>
        **the launch gate (audit-cp M-2986 HIGH-1/HIGH-2, JR 2026-11-29):** the repeat's own `result.json`
-       must say `applied_verified: true`, and on the MMC route `data_path_verified: true` too — the game's
-       command line carries this pack's `-dataPath`. A `False` (vanilla or wrong pack) or `None` (an
-       unreadable CommandLine) is a **void**: `log.jsonl` gets `score: null`, `scores: []`,
-       `accepted: false`, `applied_ok: false`, `data_path_verified`, `data_path_actual` and `void`, no
-       season is simmed, and the run stops with a `StepFailed`. `launch` exits 0 even on an unverified
-       apply, so the receipt — not the exit code — is what the loop reads. `--direct-exe` is the one
-       exemption (it starts the exe itself with no arguments and proves the pack with `datapath.old`), so
+       must say `applied_verified: true`, and on the MMC route `data_path_verified: true` too — the running
+       game's data path is this pack's, from whichever source the receipt names (`data_path_source`:
+       `command_line` when the command line carries `-dataPath`, or `datapath_file` for MMC v1.1.0.7's
+       `<install>\\datapath` on the PC-1 route, where the command line carries none). A `False` (vanilla or
+       wrong pack) or `None` (an unreadable CommandLine) is a **void**: `log.jsonl` gets `score: null`,
+       `scores: []`, `accepted: false`, `applied_ok: false`, `data_path_verified`, `data_path_actual` and
+       `void`, no season is simmed, and the run stops with a `StepFailed`. `launch` exits 0 even on an
+       unverified apply, so the receipt — not the exit code — is what the loop reads. `--direct-exe` is the
+       one exemption (it starts the exe itself with no arguments and proves the pack with `datapath.old`), so
        it is gated on `applied_verified` alone and records its `data_path_verified`/`data_path_actual`.
        **the freshness gate (M-2433/M-2434/M-2435, D41):** the applied tree's own `ModData/Mu Tune/Data/mods.json`
        (MMC's receipt, `file_name` + `version` per mod) must list the tuning mod at this iteration's stamp, or the
@@ -270,11 +272,13 @@ def launch_gate(receipt, route):
 
     A tuning iteration is scored only on a launch it can prove. On the **mmc** route the receipt
     must say `applied_verified is True` (MMC's applied tree is this build — `jobs.applied_receipt`)
-    **and** `data_path_verified is True` (the running game's own command line carries this pack's
-    `-dataPath`). Both `False` — a vanilla or wrong-pack start — and `None` — the command line
-    could not be read, which is the d48 shape where two iterations recorded `process: null` while
-    `applied_verified` stayed true — void the iteration: unproven is not applied, and a scored
-    season on an unknown data path is exactly the swing M-2986 records.
+    **and** `data_path_verified is True` (the running game's own data path is this pack's: the
+    `-dataPath` on its command line on PC-2, or MMC v1.1.0.7's `<install>\\datapath` file on the PC-1
+    route, where the command line carries no `-dataPath` — `data_path_source` says which). Both
+    `False` — a vanilla or wrong-pack start — and `None` — the command line could not be read, which
+    is the d48 shape where two iterations recorded `process: null` while `applied_verified` stayed
+    true — void the iteration: unproven is not applied, and a scored season on an unknown data path
+    is exactly the swing M-2986 records.
 
     The `--direct-exe` route (D41) is the one exemption: it starts `Madden27.exe` itself with no
     arguments, proves the pack with `direct_state`/`datapath.old`, and so is gated on
@@ -283,7 +287,7 @@ def launch_gate(receipt, route):
     A missing or unreadable receipt proves nothing on either route and is a void too."""
     if not isinstance(receipt, dict):
         return False, ("the launch receipt is unreadable or missing (no result.json for this repeat), "
-                       "so neither the applied pack nor the game's -dataPath is proven")
+                       "so neither the applied pack nor the game's data path is proven")
     applied = receipt.get("applied") if isinstance(receipt.get("applied"), dict) else {}
     if receipt.get("applied_verified") is not True:
         why = (applied.get("reason") or applied.get("why") or receipt.get("why")
@@ -297,8 +301,15 @@ def launch_gate(receipt, route):
     expected = receipt.get("data_path_expected") or f"ModData\\{PACK}"
     if verified is None:
         return False, (f'data_path_verified=None: CommandLine unreadable (EA anti-cheat, a protected '
-                       f'process, or the Get-Process fallback), so the game\'s -dataPath is unproven '
-                       f'and "{expected}" is not shown')
+                       f'process, or the Get-Process fallback), so the game\'s data path is unproven '
+                       f'and neither -dataPath nor the install\'s datapath file shows "{expected}"')
+    source = receipt.get("data_path_source")
+    if source == "datapath_file":
+        return False, (f'data_path_verified={verified!r}: the datapath file beside the exe named '
+                       f'"{receipt.get("data_path_actual")}", not the expected "{expected}"')
+    if receipt.get("data_path_actual") is None:
+        return False, (f'data_path_verified={verified!r}: Madden27.exe was started with no -dataPath '
+                       f'and no datapath file stood in for the expected "{expected}"')
     return False, (f'data_path_verified={verified!r}: Madden27.exe was started with -dataPath '
                    f'"{receipt.get("data_path_actual")}", not the expected "{expected}"')
 
