@@ -4,8 +4,8 @@ Live checklist for bringing the **second physical machine (PC-2)** up as a copy 
 side. The steps are `docs/reference/PC2_RUNBOOK.md` §1–§8, in order; a step is `DONE` only when
 the evidence beside it was read, not reported. PC-2 is **not** Aster's Seat 2 (tabled, M-1781).
 
-- **Session:** `pc2-orchestrator-3` (`deepseek-v4.1-flash`, OpenCode Go) continues the PC-2 work on this
-  box; `pc2-orchestrator-2` handed over at 18:25 (M-2407) and `pc2-orchestrator` before it. Every PC-2
+- **Session:** `pc2-orchestrator-4` (`deepseek-v4.1-flash`, OpenCode Go) took the P5 shadow-seasons
+  handoff (M-2932) on 2026-11-29; `pc2-orchestrator-3` continues the PC-2 work on this box; `pc2-orchestrator-2` handed over at 18:25 (M-2407) and `pc2-orchestrator` before it. Every PC-2
   number below is **run and read on PC-2**; the session reads and writes the board over Tailscale SSH
   to `mu-box`, since the one live board lives in PC-1's main checkout. It takes no builder or audit work
   and holds no `Madden PC` claim unless it is about to drive the box.
@@ -156,3 +156,33 @@ the evidence beside it was read, not reported. PC-2 is **not** Aster's Seat 2 (t
   (M-2075): nothing in §1–§8 needs the Franchise Mod.
 - `franchise_verified: true` is the expected fresh `quit` reading (§7, corrected in `155ecbb7`);
   `boot-game` has no such field — its receipt is `screen_checks`' `franchise` entry.
+
+## 2026-11-29 — P5 shadow-season prep (`pc2-orchestrator-4`, handoff M-2932)
+
+The readiness audit PC-1 asked for, **run and read on PC-2**, then the two pieces of prep that need no
+Madden launch. Nothing here is a season: no `pc:pc2` claim, no game window, no database write.
+
+| item | measured on PC-2, 2026-11-29 |
+|---|---|
+| repo | `main` fast-forwarded to **`1a7775ee`** (`git fetch jrereyi@mu-box:…`; local `main` was an ancestor, nothing pushed) — `tools/mu_coord`, `tools/madden_pilot`, `pipeline/watch_save` now present |
+| Python / Node | `.venv` CPython **3.12.16** + `psycopg2` **2.9.13**; Node **v22.23.5** (nvm); `pipeline/save_reader/pc_save_reader.mjs` present |
+| Postgres | `madden_tune_p5_shadow` at `host=100.82.39.8` connects; `readonly` session for every read |
+| save source | `CAREER-MU2026` sha256 `c3cb82f7d8e4f3c8ba2435e22b6e7a60f5679ea069ee7b69f6dee85ffcdad4d2` — the patched lineage the handoff names |
+| clone | `CAREER-TUNE-P2-P5SHD` (20 chars) made with `madden_pilot clone-save --from CAREER-MU2026`, `pruned: true` (1 table, 596,736 B freed), **5,662,392 B**, sha256 `567ce8dc3c0d204fef1eb5bd65d615eeede7a12b1b0845967acf41a6e6fa03f6` |
+| supersim pack | **installed**: `Mu_FranchiseSupersimB3487916.fbmod`, 82,025 B, sha256 `c64983d6…051d2`, mtime `1795876279.538511300` (nanosecond restored from Windows) |
+| `Mu Tune` | re-set to PC-1's league-run set: **69 / 18**, fingerprint `a40386ff…`, `files_complete: true` (`PC2_RUNBOOK.md` §2) |
+| other packs | untouched: `Mu Base` 68/16, `Mu Test` 71/16, `Mu Bench` 67/20, `Mu Base NoStadium` 45/20 |
+
+**`madden_tune_p5_shadow` re-measured from PC-2** (SELECT only) — PC-1's prep numbers all check out:
+`schema_migrations` **148**; `league_state` = season **2026**, week **4**, `madden_league_id` 1287775425,
+`shape_season` 2026; universe **`mu:1abd9a36-db6a-418e-9ffa-de103553f230`** registered
+(`personality-lifecycle-v1`, `start_season` 2026, cutoff `league_start`/2026/0, snapshot `34c4414c…`) with
+**1** `persona_lifecycle_batches` row; `players` **2847**, `persona_core_profiles` **3236**,
+`persona_core_aliases` **9319**, `relationship_pending_events` **0**, `persona_relationship_events` **0**;
+switchboard **`producers` = shadow (p5-02-1)** and **`relationships` = shadow (p5-02-1)**, nothing else set.
+
+**Still open before a season starts:** JR's word on EA cloud saves being off (the clone is made, the
+season is not), whether the run needs `CAREER-SB22FIXED` (absent here), and PC-1's release of `pc:pc1`
+plus a `pc:pc2` claim for the launch half. `M27_Unlockedv84B` stays **off** — it is the
+`Madden27.exe+0x119018A` crash on this box and PC-1's own `Mu Tune` baseline runs without it; turning it
+on is JR's call alone and would break parity with the P4 run.

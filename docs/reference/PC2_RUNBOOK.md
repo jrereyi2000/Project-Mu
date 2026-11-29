@@ -142,7 +142,7 @@ it launched. The pins on 2026-11-20 16:45 are:
 |---|---|---|
 | `Mu Base` | 68 / 16 | `5e330f336f1c2b0e39ff4d479c7dda137ece2d750b3efb95d137880d3c450673` |
 | `Mu Test` | 71 / 16 | `d2a3a0ad46f2d840d1bd612e1d2ff3039ed6721ab6caa774d453a7d09590b923` |
-| `Mu Tune` | 68 / 43 | `f4b31d9e265d8a4cf38f760233676bd0c58f740e18b4f3e2e0eecea0030a68d5` |
+| `Mu Tune` | 69 / 18 | `a40386ff2cf8f58888598d3b34002f3709f15238aa352915ec5c5e5f646f65fb` |
 | `Mu Bench` | 67 / 20 | `b074469f4c7033bd5b8bf20653ac613ac99cf5560c6d1b9bf5e196371f0f9715` |
 | `Mu Base NoStadium` | 45 / 20 | `532f4b806dd07f44970510d90fde9a889d541171f934571fc728d5c23f8d5b47` |
 
@@ -169,6 +169,28 @@ above are that tree.
 packs there have been free of `M27_Unlockedv84B` since 2026-11-21 08:11 (M-2443), so the two boxes
 no longer differ on that mod — compare each box with **its own** pin, as above, only because the
 stems differ.
+
+**2026-11-29 11:27, `pc2-orchestrator-4`: `Mu Tune` re-set to PC-1's league-run set, and the supersim
+repack installed.** D48 runs the P4/P5 league runs on the supersim-only repack in `Mu Bench`/`Mu Tune`,
+and PC-1's live P4 baseline is `Mu Tune` with **18** enabled (read from PC-1's own config, 11:2x). PC-2's
+`Mu Tune` still carried the pre-3487916 test set — 43 enabled, including `FranchiseMod1.3`, the 20
+EA Sign Removal attachments, the stadium pair and `Mu_MuTuneP4tune` — so it was rewritten to PC-1's 18:
+the same 16 helper/QoL mods, `Jets HOF Ad Attachment`, `Mu_FranchiseOnly_b3487916` and the supersim
+repack. New pin **`a40386ff…` (69/18)**, `files_complete: true`; the other four packs are untouched
+(`Mu Base` 68/16, `Mu Test` 71/16, `Mu Bench` 67/20, `Mu Base NoStadium` 45/20). PC-1's own `Mu Tune`
+is `15e5128d…` at the same 69/18 — the stamps differ across boxes, so each is compared only with its
+own pin. The previous config is kept beside the file as
+`manager_config.backup-20261129-112702-before-p5-tune.json`; the edit replaced that one pack's value
+textually, so every other byte of the config is as MMC left it.
+
+- **The mod itself** came from PC-1's `data/mod_builds/franchise_supersim_b3487916/`
+  (`franchise_supersim_b3487916.fbmod`, **82,025 B**, sha256 `c64983d6…051d2`; 157 field-diff `supersim*`
+  EBX / 2,184 ops, `78b45942`, PASSed by `audit-h2` M-2734) and is installed under **PC-1's own name**,
+  `Mu_FranchiseSupersimB3487916.fbmod`, because that is the entry name the pack and the fingerprint use.
+- **The fractional mtime is restored from the Windows side.** `scp` keeps whole seconds only, so the copy
+  is finished with `os.utime(path, ns=…)` from `MU_WIN_PYTHON` to PC-1's own stamp
+  `1795876279.538511300`. A WSL-only copy truncates it, changes the fingerprint, and no longer matches
+  the pin.
 
 PC-1 is being brought to the same mod set box-side (JR is driving it); until it is, **never compare
 the two boxes' hashes and call a difference a copy error** — compare each box with its own pin.
