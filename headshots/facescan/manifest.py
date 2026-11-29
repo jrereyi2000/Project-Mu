@@ -74,6 +74,12 @@ def _normalise_duplicate(duplicate: Any, where: str) -> dict | None:
         out["pointers_rewritten"] = duplicate.get("pointers_rewritten")
     if "strings_rewritten" in duplicate:
         out["strings_rewritten"] = duplicate.get("strings_rewritten")
+    if "brt_head_added" in duplicate:
+        out["brt_head_added"] = duplicate.get("brt_head_added")
+    if "brt_added_count" in duplicate:
+        out["brt_added_count"] = duplicate.get("brt_added_count")
+    if "skipped_unwanted_count" in duplicate:
+        out["skipped_unwanted_count"] = duplicate.get("skipped_unwanted_count")
     return out
 
 

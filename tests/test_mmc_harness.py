@@ -7,6 +7,7 @@ the C# itself is checked by building it (tools/mmc_harness/build.sh), never exec
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -454,7 +455,7 @@ def test_duplicate_face_accepts_an_accessory_named_for_a_neighbouring_number():
     """
     src = MMC.read_text()
     suffix_match = re.search(
-        r"static string Suffix\(string name, string folder, string baseName, out string prefix\)\s*\{(?P<body>.*?)\n        \}",
+        r"static string Suffix\(string name, string folder, string baseName, string newBase, out string prefix\)\s*\{(?P<body>.*?)\n        \}",
         src,
         re.DOTALL,
     )
@@ -463,17 +464,14 @@ def test_duplicate_face_accepts_an_accessory_named_for_a_neighbouring_number():
     # It keys on the head's letters, not on the exact head name.
     assert "HeadLetters" in body and "HeadLeaf" in body
     assert "leaf.StartsWith(baseName" not in body
-    # The prefix returned is what the leaf really starts with, so the rewrite can follow it.
+    # The prefix returned is what the leaf really starts with, so nested subpaths follow it.
     assert "prefix = parts.Groups[1].Value + parts.Groups[2].Value" in body
     assert "does not start with the head's name" in body and "not supported" in body
     # The leaf shape allows letters + an optional _<digits> + an optional _… suffix.
     assert re.search(
         r'Regex\(\"\^\(\[A-Za-z\]\+\)\(_\[0-9\]\+\)\?\(_\[A-Za-z_\]\[A-Za-z0-9_\]\*\)\?\$\"', src
     ), "the HeadLeaf pattern must accept an accessory's own number and still anchor the end"
-    # Every prefix the folder's resources start with is rewritten, not just the head name.
-    assert "headPrefixes" in src
-    assert "foreach (var headName in headPrefixes.OrderByDescending(p => p.Length))" in src
-    assert "Suffix(entry.Name, folder, baseName, out prefix)" in src
+    assert "Suffix(entry.Name, folder, baseName, newBase, out prefix)" in src
     assert "pairs.Add(new KeyValuePair<string, string>(baseName, newBase));" not in src
 
 
@@ -513,7 +511,7 @@ def test_duplicate_face_compares_external_pointers_against_source_root_and_track
     """
     src = MMC.read_text()
     assert "OldRootGuid" in src
-    assert "pr.External.ClassGuid == target.OldRootGuid" in src
+    assert "oldClass == target.OldRootGuid" in src
     assert "if (pr.External.ClassGuid != asset.RootInstanceGuid) return null;" not in src
     assert '.Set("pointers_rewritten", rewriter.PointersRewritten)' in src
     assert '.Set("strings_rewritten", rewriter.StringsRewritten)' in src
@@ -737,3 +735,121 @@ def test_duplicate_face_scopes_reference_rewrites_and_sbd_to_plugin_types():
     )
     assert sbd_m is not None
     assert '"SkinnedMeshAsset"' in sbd_m.group("body"), "UpdateSbd must guard on SkinnedMeshAsset"
+
+
+def test_duplicate_face_uses_subtree_matching_and_normalizes_nested_subpaths():
+    """r4 root cause & L2.1: FaceDuplicate must collect the full folder subtree via IsUnder
+    (StartsWith(folder + "/")) rather than direct-children-only IndexOf('/', folder.Length + 1) < 0,
+    so subfolder assets like <head>_playerhead_brt/MeshVariationDb_Win32 are duplicated and
+    included in resources, and Suffix must normalize nested relative paths cleanly.
+    """
+    code = _strip_cs_line_comments(_face_duplicate_body())
+
+    assert "IndexOf('/', folder.Length + 1) < 0" not in code
+    assert "IsChild(" not in code
+    is_under_m = re.search(
+        r"static bool IsUnder\(\s*string\s+name\s*,\s*string\s+folder\s*\)\s*\{(?P<body>.*?)\n        \}",
+        code,
+        re.DOTALL,
+    )
+    assert is_under_m is not None, "FaceDuplicate must define IsUnder(string name, string folder)"
+    assert 'name.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase)' in is_under_m.group("body")
+    for helper in ("EbxChildren", "ResChildren", "Scan"):
+        hm = re.search(
+            rf"static\s+\w+(?:<[^>]+>)?\s+{helper}\(.*?\)\s*\{{(?P<body>.*?)\n        \}}",
+            code,
+            re.DOTALL,
+        )
+        assert hm is not None, f"missing helper {helper} in FaceDuplicate"
+        assert "IsUnder(" in hm.group("body"), f"{helper} must use IsUnder(...) for subtree matching"
+
+    suffix_m = re.search(
+        r"static string Suffix\(.*?\)\s*\{(?P<body>.*?)\n        \}",
+        code,
+        re.DOTALL,
+    )
+    assert suffix_m is not None, "missing Suffix in FaceDuplicate"
+    suffix_body = suffix_m.group("body")
+    assert "name.Substring(folder.Length + 1)" in suffix_body
+    assert "IndexOf('/')" in suffix_body
+    assert "ToLowerInvariant()" in suffix_body
+
+
+def test_duplicate_face_uses_field_scoped_pointer_rewrites_with_zero_string_rewrites():
+    """B2 (L1): FaceDuplicate must rewrite external PointerRefs strictly on the plugin's
+    ObjectBlueprint (Object.Internal.Mesh) and MeshVariationDatabase
+    (Entries[].Mesh, Entries[].Materials[].Material,
+    Entries[].Materials[].MaterialVariation.Internal.Shader.TextureParameters[].Value)
+    fields, with zero substring string rewrites (no RewriteText pass).
+    """
+    src = MMC.read_text()
+    code = _strip_cs_line_comments(_face_duplicate_body())
+
+    assert "StringReferences" not in code, "FaceDuplicate must not use StringReferences"
+    assert "RewriteText" not in code, "FaceDuplicate must not run substring RewriteText"
+    assert "headPrefixes" not in code, "FaceDuplicate must not build headPrefixes for string rewrites"
+
+    # Extract the field-scoped rewriter class referenced by FaceDuplicate.
+    rw_cls_m = re.search(
+        r"class FacePointerRewriter\s*\{(?P<body>.*?)\n    \}\n",
+        src,
+        re.DOTALL,
+    )
+    assert rw_cls_m is not None, "MmcHarness.cs must define FacePointerRewriter"
+    rw_body = _strip_cs_line_comments(rw_cls_m.group("body"))
+    assert "RewriteText" not in rw_body, "FacePointerRewriter must perform zero substring string rewrites"
+    for field_name in (
+        '"Object"',
+        '"Mesh"',
+        '"Entries"',
+        '"Materials"',
+        '"Material"',
+        '"MaterialVariation"',
+        '"Shader"',
+        '"TextureParameters"',
+        '"Value"',
+    ):
+        assert field_name in rw_body, f"FacePointerRewriter must scope rewrites to field {field_name}"
+    assert "IsValueType" in rw_body, "FacePointerRewriter must write modified value-type elements back"
+    assert "ExportedSubobjects" in rw_body
+    assert "NonRootPointersRewritten" in rw_body
+
+
+def test_duplicate_face_tracks_brt_head_added_and_comments_b1_sbd_safeguard():
+    """B1 (M1) & B3 (L2.5): FaceDuplicate must keep unconditional UpdateSbd when SkinnedMeshAssets
+    were duplicated (with comment explaining the intentional safeguard beyond the plugin), and
+    emit brt_head_added set to true ONLY when DupeAsset succeeded for dest + '/' + newBase
+    ObjectBlueprint.
+    """
+    raw_body = _face_duplicate_body()
+    code = _strip_cs_line_comments(raw_body)
+
+    assert "bool brtHeadAdded = false;" in code
+    assert "dest + \"/\" + newBase" in code
+    assert '.Set("brt_head_added", brtHeadAdded)' in code
+    assert "UpdateSbd(skinnedMeshes, oldToNew, out sbdNote)" in code
+    assert "safeguard" in raw_body.lower() and "DuplicatePlayerFaceMenuExtension" in raw_body
+
+
+def test_saved_r4_bass_duplicate_raw_artefact():
+    """L4: Verify the saved r4 Bass duplicate-face JSON artefact when present in the checkout."""
+    raw_path = ROOT / "data" / "mod_builds" / "buf_12_v2_b3487916_r4_bass" / "duplicate_bass_raw.json"
+    if not raw_path.is_file():
+        pytest.skip("saved git-ignored r4 duplicate_bass_raw.json not present")
+    payload = json.loads(raw_path.read_text(encoding="utf-8"))
+    assert payload["skipped_unwanted_count"] == 17
+    brt_or_preset_types = {
+        "BundleRefTableBlueprint",
+        "BundleRefTableBlueprintBundle",
+        "AppearanceShaderPreset",
+        "AppearanceShaderExpressionPreset",
+        "ShaderExpressionPreset",
+    }
+    resource_types = {entry.get("type") for entry in payload["resources"]}
+    assert not (resource_types & brt_or_preset_types), (
+        f"unexpected BRT/preset types in r4 resources: {resource_types & brt_or_preset_types}"
+    )
+    assert payload["brt_added_count"] == 4
+    assert payload["pointers_rewritten"] == 2
+    assert payload["strings_rewritten"] == 0
+    assert payload["sbd_updated"] is True

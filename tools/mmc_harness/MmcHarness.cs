@@ -2837,11 +2837,15 @@ namespace MuHarness
     ///    or a fallback DuplicateRes loop.
     /// 4. Add ONLY ObjectBlueprint and TextureAsset duplicates to playerhead_brt via
     ///    BundleRefTableResourceV2/BundleRefTableResource.DupeAsset(newLower, oldLower) and commit
-    ///    with a single AssetManager.ModifyRes(brtEntry.ResRid, headBrt) after the loop.
-    /// 5. Rewrite external pointers on ObjectBlueprint and MeshVariationDatabase duplicates only
-    ///    (preserving OldRootGuid, exported subobjects, EbxWriterUnblock, and raw-RIFF guards).
+    ///    with a single AssetManager.ModifyRes(brtEntry.ResRid, headBrt) after the loop; track
+    ///    brt_head_added for the head ObjectBlueprint itself.
+    /// 5. Rewrite external PointerRefs strictly on the plugin's ObjectBlueprint (Object.Internal.Mesh)
+    ///    and MeshVariationDatabase (Entries[].Mesh, Materials[].Material,
+    ///    Materials[].MaterialVariation.Internal.Shader.TextureParameters[].Value) fields, with zero
+    ///    substring string rewrites (preserving OldRootGuid, exported subobjects, EbxWriterUnblock,
+    ///    and raw-RIFF guards).
     /// 6. Run DuplicatePlayerFaceMenuExtension.UpdateSBDTextures on duplicated SkinnedMeshAsset
-    ///    entries only with the old-to-new asset Guid map.
+    ///    entries only with the old-to-new asset Guid map (intentional safeguard beyond the plugin).
     /// </summary>
     static class FaceDuplicate
     {
@@ -2938,10 +2942,8 @@ namespace MuHarness
             var fileMap = new Dictionary<Guid, DuplicateTarget>();
             int skippedUnwanted = 0;
             int brtAddedCount = 0;
-            // Every name the folder's own resources start with: the head name, and any accessory
-            // whose own name carries a different number (abanikandaIsrael_22742_…). Each maps to
-            // the new head name for the string rewrite, so a reference to an accessory follows it.
-            var headPrefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { baseName };
+            bool brtHeadAdded = false;
+            var headBlueprintTarget = dest + "/" + newBase;
             foreach (var entry in srcEbx)
             {
                 if (IsUnwanted(entry))
@@ -2950,8 +2952,7 @@ namespace MuHarness
                     continue;
                 }
                 string prefix;
-                var target = dest + "/" + newBase + Suffix(entry.Name, folder, baseName, out prefix);
-                headPrefixes.Add(prefix);
+                var target = dest + "/" + newBase + Suffix(entry.Name, folder, baseName, newBase, out prefix);
                 var oldAsset = Boot.Am.GetEbx(entry, false);
                 var oldFileGuid = oldAsset.FileGuid;
                 var oldRootGuid = oldAsset.RootInstanceGuid;
@@ -2973,7 +2974,11 @@ namespace MuHarness
                 {
                     var addedToBrt = Plugins.Invoke(dupeAssetMethod, headBrt, added.Name.ToLowerInvariant(), entry.Name.ToLowerInvariant());
                     if (addedToBrt is bool && (bool)addedToBrt)
+                    {
                         brtAddedCount++;
+                        if (added.Type == "ObjectBlueprint" && string.Equals(added.Name, headBlueprintTarget, StringComparison.OrdinalIgnoreCase))
+                            brtHeadAdded = true;
+                    }
                     else
                         Console.Error.WriteLine("harness: duplicate-face DupeAsset returned false for " + added.Name + " in " + PlayerHeadBrtPath);
                 }
@@ -2988,16 +2993,10 @@ namespace MuHarness
             }
             var brtUpdated = brtEntry != null && brtEntry.IsModified && brtAddedCount > 0;
 
-            // References: full asset names first, then the folder, then the bare head name, so a
-            // path keeps its own suffix instead of gaining the old one after the new folder. Scoped
-            // to ObjectBlueprint and MeshVariationDatabase to match DuplicatePlayerFaceMenuExtension.
-            var pairs = new List<KeyValuePair<string, string>>();
-            foreach (var kv in map) pairs.Add(new KeyValuePair<string, string>(kv.Key, kv.Value));
-            pairs.Sort((a, b) => b.Key.Length.CompareTo(a.Key.Length));
-            pairs.Add(new KeyValuePair<string, string>(folder, dest));
-            foreach (var headName in headPrefixes.OrderByDescending(p => p.Length))
-                pairs.Add(new KeyValuePair<string, string>(headName, newBase));
-            var rewriter = new StringReferences(pairs, fileMap);
+            // Field-scoped external PointerRef rewrites matching DuplicatePlayerFaceMenuExtension
+            // (ObjectBlueprint.Object.Internal.Mesh and MeshVariationDatabase Entries/Materials/
+            // TextureParameters.Value), with zero substring string rewrites.
+            var rewriter = new FacePointerRewriter(fileMap);
             var modifyEbxAssets = new List<string>();
             var rawRiffAssets = new List<string>();
             var rewrittenAssets = new List<object>();
@@ -3008,7 +3007,7 @@ namespace MuHarness
                 var ptrBefore = rewriter.PointersRewritten;
                 var strBefore = rewriter.StringsRewritten;
                 var assetPointerRewrites = new List<PointerRewrite>();
-                rewriter.Rewrite(asset, assetPointerRewrites);
+                rewriter.Rewrite(added, asset, assetPointerRewrites);
                 int ptrDelta = rewriter.PointersRewritten - ptrBefore;
                 int strDelta = rewriter.StringsRewritten - strBefore;
                 if (ptrDelta == 0 && strDelta == 0) continue;
@@ -3076,6 +3075,9 @@ namespace MuHarness
             if (oldMesh == null || newMesh == null)
                 throw new HarnessException("no mesh asset after duplication (" + dest + "/" + newBase + "_mesh); a player head's mesh must be <name>_mesh");
 
+            // Intentional safeguard beyond DuplicatePlayerFaceMenuExtension: the plugin only falls
+            // through to UpdateSBDTextures on MeshVariationDatabase / non-ObjectBlueprint entries,
+            // whereas we always update ShaderBlockDepot whenever SkinnedMeshAsset entries were duplicated.
             var skinnedMeshes = duplicated
                 .Where(e => !string.IsNullOrEmpty(e.Type) && string.Equals(e.Type, "SkinnedMeshAsset", StringComparison.OrdinalIgnoreCase))
                 .ToList();
@@ -3093,7 +3095,7 @@ namespace MuHarness
             var r = new JObj().Set("ok", true)
                 .Set("source", folder).Set("new_asset", newBase).Set("folder", dest)
                 .Set("resources", resources).Set("resource_count", resources.Count)
-                .Set("brt_updated", brtUpdated).Set("brt_added_count", brtAddedCount)
+                .Set("brt_updated", brtUpdated).Set("brt_head_added", brtHeadAdded).Set("brt_added_count", brtAddedCount)
                 .Set("sbd_updated", sbd)
                 .Set("references_rewritten", rewriter.Count)
                 .Set("pointers_rewritten", rewriter.PointersRewritten)
@@ -3298,18 +3300,17 @@ namespace MuHarness
 
         static string Parent(string path) { return path.Substring(0, path.Length - Leaf(path).Length - 1); }
 
-        static bool IsChild(string name, string folder)
+        static bool IsUnder(string name, string folder)
         {
             if (name == null) return false;
-            if (!name.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase)) return false;
-            return name.IndexOf('/', folder.Length + 1) < 0;
+            return name.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
         }
 
         static List<EbxAssetEntry> EbxChildren(string folder)
         {
             var list = new List<EbxAssetEntry>();
             foreach (var e in Boot.Am.EnumerateEbx("", false, false, true, ""))
-                if (IsChild(e.Name, folder)) list.Add(e);
+                if (IsUnder(e.Name, folder)) list.Add(e);
             return list;
         }
 
@@ -3317,11 +3318,11 @@ namespace MuHarness
         {
             var list = new List<ResAssetEntry>();
             foreach (var e in Boot.Am.EnumerateRes(0, false, ""))
-                if (IsChild(e.Name, folder)) list.Add(e);
+                if (IsUnder(e.Name, folder)) list.Add(e);
             return list;
         }
 
-        /// <summary>One ebx pass and one res pass collect the source folder and check the destination.</summary>
+        /// <summary>One ebx pass and one res pass collect the source subtree and check the destination.</summary>
         static void Scan(string folder, string dest, out List<EbxAssetEntry> srcEbx, out List<EbxAssetEntry> dstEbx,
             out List<ResAssetEntry> srcRes, out List<ResAssetEntry> dstRes)
         {
@@ -3329,13 +3330,13 @@ namespace MuHarness
             srcRes = new List<ResAssetEntry>(); dstRes = new List<ResAssetEntry>();
             foreach (var e in Boot.Am.EnumerateEbx("", false, false, true, ""))
             {
-                if (IsChild(e.Name, folder)) srcEbx.Add(e);
-                else if (IsChild(e.Name, dest)) dstEbx.Add(e);
+                if (IsUnder(e.Name, folder)) srcEbx.Add(e);
+                else if (IsUnder(e.Name, dest)) dstEbx.Add(e);
             }
             foreach (var e in Boot.Am.EnumerateRes(0, false, ""))
             {
-                if (IsChild(e.Name, folder)) srcRes.Add(e);
-                else if (IsChild(e.Name, dest)) dstRes.Add(e);
+                if (IsUnder(e.Name, folder)) srcRes.Add(e);
+                else if (IsUnder(e.Name, dest)) dstRes.Add(e);
             }
         }
 
@@ -3407,18 +3408,50 @@ namespace MuHarness
         /// name; a resource named for other letters is still foreign and refused. `prefix` is the
         /// name the leaf really starts with, so the caller can rewrite that string too.
         /// </summary>
-        static string Suffix(string name, string folder, string baseName, out string prefix)
+        static string Suffix(string name, string folder, string baseName, string newBase, out string prefix)
         {
-            var leaf = name.Substring(folder.Length + 1);
+            var rel = name.Substring(folder.Length + 1);
+            int slash = rel.IndexOf('/');
+            var firstSeg = slash >= 0 ? rel.Substring(0, slash) : rel;
+            var restSubpath = slash >= 0 ? rel.Substring(slash + 1) : null;
             var head = HeadLetters.Match(baseName);
-            var parts = HeadLeaf.Match(leaf);
+            var parts = HeadLeaf.Match(firstSeg);
             if (!head.Success
                 || !parts.Success
                 || !string.Equals(parts.Groups[1].Value, head.Groups[1].Value, StringComparison.OrdinalIgnoreCase))
                 throw new HarnessException("asset " + name + " does not start with the head's name " + baseName
                     + " or its letters with an adjacent number; this head layout is not supported");
             prefix = parts.Groups[1].Value + parts.Groups[2].Value;
-            return parts.Groups[3].Value;
+            var firstSuffix = parts.Groups[3].Value;
+            if (string.IsNullOrEmpty(restSubpath))
+                return firstSuffix;
+            var normalizedRest = restSubpath;
+            var tokens = new List<string>();
+            if (!string.IsNullOrEmpty(prefix)) tokens.Add(prefix);
+            if (!string.IsNullOrEmpty(baseName) && !string.Equals(prefix, baseName, StringComparison.OrdinalIgnoreCase))
+                tokens.Add(baseName);
+            tokens.Sort((a, b) => b.Length.CompareTo(a.Length));
+            foreach (var token in tokens)
+                normalizedRest = ReplaceIgnoreCase(normalizedRest, token, newBase);
+            normalizedRest = normalizedRest.ToLowerInvariant();
+            return firstSuffix + "/" + normalizedRest;
+        }
+
+        static string ReplaceIgnoreCase(string text, string oldValue, string newValue)
+        {
+            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(oldValue)) return text;
+            int at = text.IndexOf(oldValue, StringComparison.OrdinalIgnoreCase);
+            if (at < 0) return text;
+            var sb = new StringBuilder(text.Length + 16);
+            int from = 0;
+            while (at >= 0)
+            {
+                sb.Append(text, from, at - from).Append(newValue);
+                from = at + oldValue.Length;
+                at = text.IndexOf(oldValue, from, StringComparison.OrdinalIgnoreCase);
+            }
+            sb.Append(text, from, text.Length - from);
+            return sb.ToString();
         }
     }
 
@@ -3439,50 +3472,41 @@ namespace MuHarness
     }
 
     /// <summary>
-    /// Rewrites what a duplicated ebx carries that names its source: asset-name strings (CString
-    /// and string properties, ResourceRef names) from the old names to the new ones, in place, and
-    /// external PointerRefs whose file GUID is an old asset's, onto the duplicate's file GUID and
-    /// matching root/exported instance GUID. Full asset names are replaced before the folder and
-    /// the bare head name, so a path keeps its own suffix.
+    /// Field-scoped external PointerRef rewriter matching DuplicatePlayerFaceMenuExtension IL:
+    /// - ObjectBlueprint: RootObject.Object.Internal.Mesh
+    /// - MeshVariationDatabase: RootObject.Entries[i].Mesh, Materials[j].Material (preserving
+    ///   unmapped ClassGuid or mapping OldRootGuid/ExportedSubobjects), and
+    ///   Materials[j].MaterialVariation.Internal.Shader.TextureParameters[k].Value
+    /// Performs zero substring string rewrites.
     /// </summary>
-    class StringReferences
+    class FacePointerRewriter
     {
-        readonly List<KeyValuePair<string, string>> pairs;
         readonly Dictionary<Guid, DuplicateTarget> fileMap;
-        readonly HashSet<object> seen = new HashSet<object>(new RefEq());
         int pointersRewritten;
-        int stringsRewritten;
         int nonRootPointersRewritten;
-        int pointersSkippedNonRoot;
         List<PointerRewrite> currentPointerRewrites;
-        const int MaxDepth = 32;
 
-        class RefEq : IEqualityComparer<object>
+        internal FacePointerRewriter(Dictionary<Guid, DuplicateTarget> fileMap)
         {
-            public new bool Equals(object a, object b) { return ReferenceEquals(a, b); }
-            public int GetHashCode(object o) { return RuntimeHelpers.GetHashCode(o); }
-        }
-
-        internal StringReferences(List<KeyValuePair<string, string>> pairs, Dictionary<Guid, DuplicateTarget> fileMap)
-        {
-            this.pairs = pairs;
             this.fileMap = fileMap;
         }
 
-        internal int Count { get { return pointersRewritten + stringsRewritten; } }
+        internal int Count { get { return pointersRewritten; } }
         internal int PointersRewritten { get { return pointersRewritten; } }
-        internal int StringsRewritten { get { return stringsRewritten; } }
+        internal int StringsRewritten { get { return 0; } }
         internal int NonRootPointersRewritten { get { return nonRootPointersRewritten; } }
-        internal int PointersSkippedNonRoot { get { return pointersSkippedNonRoot; } }
+        internal int PointersSkippedNonRoot { get { return 0; } }
 
-        internal int Rewrite(EbxAsset asset) { return Rewrite(asset, null); }
-
-        internal int Rewrite(EbxAsset asset, List<PointerRewrite> pointerRewrites)
+        internal int Rewrite(EbxAssetEntry entry, EbxAsset asset, List<PointerRewrite> pointerRewrites)
         {
+            if (entry == null || asset == null || asset.RootObject == null) return 0;
             currentPointerRewrites = pointerRewrites;
             try
             {
-                Walk(asset.RootObject, 0);
+                if (string.Equals(entry.Type, "ObjectBlueprint", StringComparison.OrdinalIgnoreCase))
+                    RewriteObjectBlueprint(asset.RootObject);
+                else if (string.Equals(entry.Type, "MeshVariationDatabase", StringComparison.OrdinalIgnoreCase))
+                    RewriteMeshVariationDatabase(asset.RootObject);
             }
             finally
             {
@@ -3491,151 +3515,198 @@ namespace MuHarness
             return Count;
         }
 
-        static bool Leafish(Type t)
+        void RewriteObjectBlueprint(object root)
         {
-            return t.IsPrimitive || t.IsEnum || t == typeof(string) || t == typeof(Guid) || t == typeof(decimal) || t.Name == "CString";
+            PropertyInfo objProp;
+            object objVal;
+            if (!TryGetProp(root, "Object", out objProp, out objVal) || !(objVal is FrostySdk.Ebx.PointerRef))
+                return;
+            var objPr = (FrostySdk.Ebx.PointerRef)objVal;
+            if (objPr.Type != PointerRefType.Internal || objPr.Internal == null)
+                return;
+            RewritePointerProperty(objPr.Internal, "Mesh", false);
         }
 
-        void Walk(object o, int depth)
+        void RewriteMeshVariationDatabase(object root)
         {
-            if (o == null || depth > MaxDepth) return;
-            var t = o.GetType();
-            if (Leafish(t)) return;
-            if (!t.IsValueType && !seen.Add(o)) return;
-            if (o is FrostySdk.Ebx.BoxedValueRef)
-            {
-                var box = (FrostySdk.Ebx.BoxedValueRef)o;
-                if (box.Value != null)
-                {
-                    var rep = Changed(box.Value);
-                    if (rep != null) { box.SetValue(rep); return; }
-                    Walk(box.Value, depth + 1);
-                }
+            PropertyInfo entriesProp;
+            object entriesObj;
+            if (!TryGetProp(root, "Entries", out entriesProp, out entriesObj) || entriesObj == null)
                 return;
-            }
-            var list = o as IList;
-            if (list != null)
+            var entriesList = entriesObj as IList;
+            if (entriesList != null)
             {
-                for (int i = 0; i < list.Count; i++)
+                for (int i = 0; i < entriesList.Count; i++)
                 {
-                    var replacement = Changed(list[i]);
-                    if (replacement != null) list[i] = replacement;
-                    else Walk(list[i], depth + 1);
+                    object mvEntry = entriesList[i];
+                    if (mvEntry == null) continue;
+                    if (RewriteMvEntry(mvEntry) && mvEntry.GetType().IsValueType)
+                        entriesList[i] = mvEntry;
                 }
-                return;
             }
-            foreach (var p in EbxReflect.Fields(t))
+            else if (entriesObj is IEnumerable)
             {
-                if (!p.CanRead || p.GetIndexParameters().Length > 0) continue;
-                object v;
-                try { v = p.GetValue(o, null); } catch { continue; }
-                var replacement = Changed(v);
-                if (replacement != null) { if (p.CanWrite) { try { p.SetValue(o, replacement, null); } catch { } } continue; }
-                if (v == null) continue;
-                var vt = v.GetType();
-                if (vt.IsValueType && !Leafish(vt))
+                foreach (var mvEntry in (IEnumerable)entriesObj)
                 {
-                    int before = Count;
-                    Walk(v, depth + 1);
-                    if (Count != before && p.CanWrite) { try { p.SetValue(o, v, null); } catch { } }
-                    continue;
+                    if (mvEntry != null) RewriteMvEntry(mvEntry);
                 }
-                Walk(v, depth + 1);
             }
         }
 
-        /// <summary>The rewritten value, or null when the value is not a name string or is unchanged.</summary>
-        object Changed(object v)
+        bool RewriteMvEntry(object mvEntry)
         {
-            if (v == null) return null;
-            var t = v.GetType();
-            if (t == typeof(string))
+            bool changed = false;
+            if (RewritePointerProperty(mvEntry, "Mesh", false))
+                changed = true;
+
+            PropertyInfo matsProp;
+            object matsObj;
+            if (!TryGetProp(mvEntry, "Materials", out matsProp, out matsObj) || matsObj == null)
+                return changed;
+
+            var matsList = matsObj as IList;
+            if (matsList != null)
             {
-                var s = (string)v;
-                var r = RewriteText(s);
-                return string.Equals(r, s, StringComparison.Ordinal) ? null : (object)r;
-            }
-            if (t.Name == "CString")
-            {
-                var s = v.ToString();
-                var r = RewriteText(s);
-                return string.Equals(r, s, StringComparison.Ordinal) ? null : Activator.CreateInstance(t, r);
-            }
-            if (t.Name == "PointerRef")
-            {
-                var pr = (FrostySdk.Ebx.PointerRef)v;
-                if (pr.Type.ToString() != "External") return null;
-                DuplicateTarget target;
-                if (!fileMap.TryGetValue(pr.External.FileGuid, out target)) return null;
-                var asset = Boot.Am.GetEbx(target.Entry, false);
-                Guid newClassGuid;
-                if (pr.External.ClassGuid == target.OldRootGuid)
+                for (int i = 0; i < matsList.Count; i++)
                 {
-                    newClassGuid = asset.RootInstanceGuid;
-                }
-                else if (target.ExportedSubobjects != null && target.ExportedSubobjects.TryGetValue(pr.External.ClassGuid, out newClassGuid))
-                {
-                    nonRootPointersRewritten++;
-                }
-                else
-                {
-                    pointersSkippedNonRoot++;
-                    return null;
-                }
-                pointersRewritten++;
-                if (currentPointerRewrites != null)
-                {
-                    currentPointerRewrites.Add(new PointerRewrite
+                    object mat = matsList[i];
+                    if (mat == null) continue;
+                    if (RewriteMvMaterial(mat))
                     {
-                        FromFile = pr.External.FileGuid,
-                        FromClass = pr.External.ClassGuid,
-                        ToFile = asset.FileGuid,
-                        ToClass = newClassGuid,
-                    });
+                        changed = true;
+                        if (mat.GetType().IsValueType) matsList[i] = mat;
+                    }
                 }
-                return new FrostySdk.Ebx.PointerRef(new EbxImportReference { FileGuid = asset.FileGuid, ClassGuid = newClassGuid });
             }
-            if (t.Name == "ResourceRef")
+            else if (matsObj is IEnumerable)
             {
-                var p = t.GetProperty("Name", BindingFlags.Public | BindingFlags.Instance);
-                if (p == null || p.PropertyType != typeof(string) || !p.CanRead || !p.CanWrite) return null;
-                var s = (string)p.GetValue(v, null);
-                if (s == null) return null;
-                var r = RewriteText(s);
-                if (string.Equals(r, s, StringComparison.Ordinal)) return null;
-                p.SetValue(v, r, null);
-                return v;
+                foreach (var mat in (IEnumerable)matsObj)
+                {
+                    if (mat != null && RewriteMvMaterial(mat))
+                        changed = true;
+                }
             }
-            return null;
+            return changed;
         }
 
-        string RewriteText(string s)
+        bool RewriteMvMaterial(object mat)
         {
-            if (string.IsNullOrEmpty(s)) return s;
-            var r = s;
-            foreach (var p in pairs)
+            bool changed = false;
+            if (RewritePointerProperty(mat, "Material", true))
+                changed = true;
+
+            PropertyInfo varProp;
+            object varObj;
+            if (!TryGetProp(mat, "MaterialVariation", out varProp, out varObj) || !(varObj is FrostySdk.Ebx.PointerRef))
+                return changed;
+
+            var varPr = (FrostySdk.Ebx.PointerRef)varObj;
+            if (varPr.Type != PointerRefType.Internal || varPr.Internal == null)
+                return changed;
+
+            PropertyInfo shaderProp;
+            object shaderObj;
+            if (!TryGetProp(varPr.Internal, "Shader", out shaderProp, out shaderObj) || shaderObj == null)
+                return changed;
+
+            PropertyInfo tpProp;
+            object tpObj;
+            if (!TryGetProp(shaderObj, "TextureParameters", out tpProp, out tpObj) || tpObj == null)
+                return changed;
+
+            bool shaderChanged = false;
+            var tpList = tpObj as IList;
+            if (tpList != null)
             {
-                if (p.Key.Length == 0) continue;
-                r = Replace(r, p.Key, p.Value);
+                for (int i = 0; i < tpList.Count; i++)
+                {
+                    object texParam = tpList[i];
+                    if (texParam == null) continue;
+                    if (RewritePointerProperty(texParam, "Value", false))
+                    {
+                        shaderChanged = true;
+                        if (texParam.GetType().IsValueType) tpList[i] = texParam;
+                    }
+                }
             }
-            if (!string.Equals(r, s, StringComparison.Ordinal)) stringsRewritten++;
-            return r;
+            else if (tpObj is IEnumerable)
+            {
+                foreach (var texParam in (IEnumerable)tpObj)
+                {
+                    if (texParam != null && RewritePointerProperty(texParam, "Value", false))
+                        shaderChanged = true;
+                }
+            }
+            if (shaderChanged && shaderObj.GetType().IsValueType && shaderProp.CanWrite)
+                shaderProp.SetValue(varPr.Internal, shaderObj, null);
+            return changed || shaderChanged;
         }
 
-        static string Replace(string text, string oldValue, string newValue)
+        bool RewritePointerProperty(object owner, string propName, bool preserveUnmappedClassGuid)
         {
-            int at = text.IndexOf(oldValue, StringComparison.OrdinalIgnoreCase);
-            if (at < 0) return text;
-            var sb = new StringBuilder(text.Length + 16);
-            int from = 0;
-            while (at >= 0)
+            PropertyInfo prop;
+            object val;
+            if (!TryGetProp(owner, propName, out prop, out val) || !prop.CanWrite || !(val is FrostySdk.Ebx.PointerRef))
+                return false;
+            var pr = (FrostySdk.Ebx.PointerRef)val;
+            FrostySdk.Ebx.PointerRef rewritten;
+            if (!TryRewriteExternalPointer(pr, preserveUnmappedClassGuid, out rewritten))
+                return false;
+            prop.SetValue(owner, rewritten, null);
+            return true;
+        }
+
+        bool TryRewriteExternalPointer(FrostySdk.Ebx.PointerRef pr, bool preserveUnmappedClassGuid, out FrostySdk.Ebx.PointerRef replacement)
+        {
+            replacement = default(FrostySdk.Ebx.PointerRef);
+            if (pr.Type != PointerRefType.External) return false;
+            DuplicateTarget target;
+            if (!fileMap.TryGetValue(pr.External.FileGuid, out target)) return false;
+            var asset = Boot.Am.GetEbx(target.Entry, false);
+            Guid oldClass = pr.External.ClassGuid;
+            Guid newClassGuid;
+            if (oldClass == target.OldRootGuid)
             {
-                sb.Append(text, from, at - from).Append(newValue);
-                from = at + oldValue.Length;
-                at = text.IndexOf(oldValue, from, StringComparison.OrdinalIgnoreCase);
+                newClassGuid = asset.RootInstanceGuid;
             }
-            sb.Append(text, from, text.Length - from);
-            return sb.ToString();
+            else if (target.ExportedSubobjects != null && target.ExportedSubobjects.TryGetValue(oldClass, out newClassGuid))
+            {
+                nonRootPointersRewritten++;
+            }
+            else if (preserveUnmappedClassGuid)
+            {
+                newClassGuid = oldClass;
+                nonRootPointersRewritten++;
+            }
+            else
+            {
+                newClassGuid = asset.RootInstanceGuid;
+            }
+            pointersRewritten++;
+            if (currentPointerRewrites != null)
+            {
+                currentPointerRewrites.Add(new PointerRewrite
+                {
+                    FromFile = pr.External.FileGuid,
+                    FromClass = oldClass,
+                    ToFile = asset.FileGuid,
+                    ToClass = newClassGuid,
+                });
+            }
+            replacement = new FrostySdk.Ebx.PointerRef(new EbxImportReference { FileGuid = asset.FileGuid, ClassGuid = newClassGuid });
+            return true;
+        }
+
+        static bool TryGetProp(object obj, string name, out PropertyInfo prop, out object value)
+        {
+            prop = null;
+            value = null;
+            if (obj == null) return false;
+            var t = obj.GetType();
+            prop = EbxReflect.Fields(t).FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (prop == null) return false;
+            try { value = prop.GetValue(obj, null); return true; }
+            catch { return false; }
         }
     }
 

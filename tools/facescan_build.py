@@ -241,19 +241,27 @@ def _extract_duplicate_meta(result: Mapping[str, Any]) -> dict[str, Any]:
         meta["pointers_rewritten"] = result.get("pointers_rewritten")
     if "strings_rewritten" in result:
         meta["strings_rewritten"] = result.get("strings_rewritten")
+    if "brt_head_added" in result:
+        meta["brt_head_added"] = result.get("brt_head_added")
+    if "brt_added_count" in result:
+        meta["brt_added_count"] = result.get("brt_added_count")
+    if "skipped_unwanted_count" in result:
+        meta["skipped_unwanted_count"] = result.get("skipped_unwanted_count")
     return meta
 
 
 def _validate_duplicate(result: Any, asset_name: str) -> dict:
-    """Check U1's JSON contract: `{ok, source, new_asset, folder, resources, brt_updated, sbd_updated, references_rewritten, pointers_rewritten}`.
+    """Check U1's JSON contract: `{ok, source, new_asset, folder, resources, brt_updated, brt_head_added, sbd_updated, references_rewritten, pointers_rewritten}`.
 
     `new_asset` must be the requested name (case-insensitively: the folder is lowercased) and
     `folder` must end in it; the resource list must carry a `_color` texture, which is the res
-    the painted PNG overwrites. Preserves `brt_updated`, `sbd_updated`, `sbd_note`,
-    `references_rewritten`, `pointers_rewritten`, and `strings_rewritten` and fails when any
-    present resolution flag indicates an un-rewritten BRT, ShaderBlockDepot, reference graph, or
-    external pointer graph (`pointers_rewritten` missing/`None` rejects stale pre-fix harnesses;
-    `pointers_rewritten <= 0` rejects string-only rewrites).
+    the painted PNG overwrites. Preserves `brt_updated`, `brt_head_added`, `brt_added_count`,
+    `skipped_unwanted_count`, `sbd_updated`, `sbd_note`, `references_rewritten`,
+    `pointers_rewritten`, and `strings_rewritten` and fails when any present resolution flag
+    indicates an un-rewritten BRT (or missing head `ObjectBlueprint` in `playerhead_brt`),
+    ShaderBlockDepot, reference graph, or external pointer graph (`pointers_rewritten` /
+    `brt_head_added` missing/`None` rejects stale pre-fix harnesses; `pointers_rewritten <= 0`
+    rejects string-only rewrites).
     """
     result = _require_ok(result, "duplicate-face")
     new_asset = result.get("new_asset")
@@ -292,6 +300,19 @@ def _validate_duplicate(result: Any, asset_name: str) -> dict:
         raise FacescanError(
             f"duplicate-face for {new_asset} did not update playerhead_brt "
             f"(brt_updated={result.get('brt_updated')!r})"
+        )
+    if "brt_head_added" not in result or result["brt_head_added"] is None:
+        raise FacescanError(
+            f"duplicate-face for {new_asset} omitted brt_head_added "
+            f"(brt_head_added={result.get('brt_head_added')!r}; "
+            f"brt_updated={result.get('brt_updated')!r}); "
+            "rebuild MmcHarness.exe (tools/mmc_harness/build.sh)"
+        )
+    if result["brt_head_added"] is not True:
+        raise FacescanError(
+            f"duplicate-face for {new_asset} did not add head ObjectBlueprint to playerhead_brt "
+            f"(brt_head_added={result.get('brt_head_added')!r}; "
+            f"brt_updated={result.get('brt_updated')!r})"
         )
     if "sbd_updated" in result and result["sbd_updated"] is not True:
         note = f": {result.get('sbd_note')}" if result.get("sbd_note") else ""

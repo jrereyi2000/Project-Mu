@@ -411,6 +411,7 @@ def _fake_harness(calls: list, *, wrong_asset: str | None = None):
                     {"type": "Texture", "name": f"{name.lower()}_color"},
                 ],
                 "brt_updated": True,
+                "brt_head_added": True,
                 "pointers_rewritten": 4,
             }
         if cmd[0] == "import-texture":
@@ -646,6 +647,7 @@ def test_validate_duplicate_ignores_hair_and_earrings_colors():
             {"type": "MeshSet", "name": "playertest_1_mesh"},
             {"type": "TextureAsset", "name": "content/.../playertest_1_color"},
         ],
+        "brt_head_added": True,
         "pointers_rewritten": 4,
     }
     contract = build_cli._validate_duplicate(payload, "PlayerTest_1")
@@ -1293,6 +1295,7 @@ def test_validate_duplicate_preserves_and_enforces_resolution_flags():
             {"type": "Texture", "name": "basstyler_21170_color"},
         ],
         "brt_updated": True,
+        "brt_head_added": True,
         "sbd_updated": True,
         "references_rewritten": 4,
         "pointers_rewritten": 4,
@@ -1300,18 +1303,21 @@ def test_validate_duplicate_preserves_and_enforces_resolution_flags():
     contract = build_cli._validate_duplicate(base_payload, "BassTyler_21170")
     assert contract["duplicate"] == {
         "brt_updated": True,
+        "brt_head_added": True,
         "sbd_updated": True,
         "sbd_note": None,
         "references_rewritten": 4,
         "pointers_rewritten": 4,
     }
     assert contract["brt_updated"] is True
+    assert contract["brt_head_added"] is True
     assert contract["sbd_updated"] is True
     assert contract["references_rewritten"] == 4
     assert contract["pointers_rewritten"] == 4
 
     for bad_fields, needle in [
         ({"brt_updated": False}, "playerhead_brt"),
+        ({"brt_head_added": False}, "brt_head_added"),
         ({"sbd_updated": False, "sbd_note": "no mesh"}, "ShaderBlockDepot"),
         ({"sbd_note": "UpdateSBDTextures threw"}, "ShaderBlockDepot"),
         ({"references_rewritten": 0}, "references_rewritten"),
@@ -1350,6 +1356,7 @@ def test_build_cohort_records_duplicate_flags_and_surfaces_zero_rewritten_refs(t
                     {"type": "Texture", "name": f"{name.lower()}_color"},
                 ],
                 "brt_updated": True,
+                "brt_head_added": True,
                 "sbd_updated": True,
                 "references_rewritten": 5 if name == "BassTyler_21170" else 0,
                 "pointers_rewritten": 5 if name == "BassTyler_21170" else 0,
@@ -1372,6 +1379,7 @@ def test_build_cohort_records_duplicate_flags_and_surfaces_zero_rewritten_refs(t
     assert rows[152]["ok"] is True
     assert rows[152]["duplicate"] == {
         "brt_updated": True,
+        "brt_head_added": True,
         "sbd_updated": True,
         "sbd_note": None,
         "references_rewritten": 5,
@@ -1418,6 +1426,7 @@ def test_validate_duplicate_preserves_and_enforces_pointers_rewritten():
             {"type": "Texture", "name": "basstyler_21170_color"},
         ],
         "brt_updated": True,
+        "brt_head_added": True,
         "sbd_updated": True,
         "references_rewritten": 5,
         "pointers_rewritten": 4,
@@ -1426,6 +1435,7 @@ def test_validate_duplicate_preserves_and_enforces_pointers_rewritten():
     contract = build_cli._validate_duplicate(base_payload, "BassTyler_21170")
     assert contract["duplicate"] == {
         "brt_updated": True,
+        "brt_head_added": True,
         "sbd_updated": True,
         "sbd_note": None,
         "references_rewritten": 5,
@@ -1474,6 +1484,7 @@ def test_build_cohort_rejects_string_only_rewrites_when_pointers_rewritten_is_ze
                     {"type": "Texture", "name": f"{name.lower()}_color"},
                 ],
                 "brt_updated": True,
+                "brt_head_added": True,
                 "sbd_updated": True,
                 "references_rewritten": ptrs + strs,
                 "pointers_rewritten": ptrs,
@@ -1520,6 +1531,7 @@ def test_validate_duplicate_rejects_missing_pointers_rewritten():
             {"type": "Texture", "name": "basstyler_21170_color"},
         ],
         "brt_updated": True,
+        "brt_head_added": True,
         "sbd_updated": True,
         "references_rewritten": 3,
     }
@@ -1547,6 +1559,7 @@ def test_validate_duplicate_rejects_non_int_pointers_rewritten():
             {"type": "Texture", "name": "basstyler_21170_color"},
         ],
         "brt_updated": True,
+        "brt_head_added": True,
         "sbd_updated": True,
         "references_rewritten": 3,
         "pointers_rewritten": 10,
@@ -1594,6 +1607,7 @@ def test_build_cohort_rejects_missing_pointers_rewritten_without_importing_textu
                     {"type": "Texture", "name": f"{name.lower()}_color"},
                 ],
                 "brt_updated": True,
+                "brt_head_added": True,
                 "sbd_updated": True,
                 "references_rewritten": 3,
             }
@@ -1626,7 +1640,9 @@ def test_saved_t2_after_duplicate_face_validates_with_pointers_rewritten_gate():
     if not after_path.is_file():
         pytest.skip("saved git-ignored t2_diag/after/duplicate_face.json not present")
     payload = json.loads(after_path.read_text(encoding="utf-8"))
-    contract = build_cli._validate_duplicate(payload, "BassTyler_21170")
+    with pytest.raises(FacescanError, match="brt_head_added"):
+        build_cli._validate_duplicate(payload, "BassTyler_21170")
+    contract = build_cli._validate_duplicate({**payload, "brt_head_added": True}, "BassTyler_21170")
     assert contract["pointers_rewritten"] == 10
     assert contract["color_resource"].endswith("/basstyler_21170_color")
 
@@ -1658,5 +1674,85 @@ def test_calibrate_writes_score_provenance(tmp_path):
         assert prov["embedder"] == "custom_embed"
         assert prov["target_set"] == "ai_headshots:pilot"
         assert isinstance(prov["commit"], str) and len(prov["commit"]) >= 7
+
+
+def test_validate_duplicate_rejects_missing_or_false_brt_head_added():
+    """B3 (L2.5): _validate_duplicate must require brt_head_added is True."""
+    base_payload = {
+        "ok": True,
+        "source": "anzalonealex_12613",
+        "new_asset": "BassTyler_21170",
+        "folder": "content/characters/player/players/b/basstyler_21170",
+        "resources": [
+            {"type": "MeshSet", "name": "basstyler_21170_mesh"},
+            {"type": "Texture", "name": "basstyler_21170_color"},
+        ],
+        "brt_updated": True,
+        "brt_head_added": True,
+        "sbd_updated": True,
+        "references_rewritten": 4,
+        "pointers_rewritten": 4,
+    }
+    for bad in (
+        {k: v for k, v in base_payload.items() if k != "brt_head_added"},
+        {**base_payload, "brt_head_added": None},
+    ):
+        with pytest.raises(FacescanError) as info:
+            build_cli._validate_duplicate(bad, "BassTyler_21170")
+        msg = str(info.value)
+        assert "brt_head_added" in msg
+        assert "rebuild MmcHarness.exe (tools/mmc_harness/build.sh)" in msg
+
+    for bad_val in (False, 0, "true", "yes"):
+        with pytest.raises(FacescanError) as info:
+            build_cli._validate_duplicate({**base_payload, "brt_head_added": bad_val}, "BassTyler_21170")
+        msg = str(info.value)
+        assert "brt_head_added" in msg
+        assert "playerhead_brt" in msg
+
+
+def test_validate_duplicate_propagates_brt_head_added_and_counts(tmp_path):
+    """B3 (L2.5): brt_head_added, brt_added_count, and skipped_unwanted_count are preserved
+    in _validate_duplicate and survive manifest write/read round-trips.
+    """
+    payload = {
+        "ok": True,
+        "source": "anzalonealex_12613",
+        "new_asset": "BassTyler_21170",
+        "folder": "content/characters/player/players/b/basstyler_21170",
+        "resources": [
+            {"type": "MeshSet", "name": "basstyler_21170_mesh"},
+            {"type": "Texture", "name": "basstyler_21170_color"},
+        ],
+        "brt_updated": True,
+        "brt_head_added": True,
+        "brt_added_count": 4,
+        "skipped_unwanted_count": 17,
+        "sbd_updated": True,
+        "references_rewritten": 4,
+        "pointers_rewritten": 4,
+        "strings_rewritten": 0,
+    }
+    contract = build_cli._validate_duplicate(payload, "BassTyler_21170")
+    assert contract["brt_head_added"] is True
+    assert contract["brt_added_count"] == 4
+    assert contract["skipped_unwanted_count"] == 17
+    assert contract["duplicate"]["brt_head_added"] is True
+    assert contract["duplicate"]["brt_added_count"] == 4
+    assert contract["duplicate"]["skipped_unwanted_count"] == 17
+
+    cohort_path = _cohort(tmp_path, [
+        {**_player(152, "Tyler Bass", tmp_path / "152.png", "anzalonealex_12613"), "pgid": 21170},
+    ])
+    cohort = cohort_lib.load_cohort(cohort_path)
+    manifest_path = tmp_path / "manifest.json"
+    row = _painted_row(152, "BassTyler_21170", "anzalonealex_12613", tmp_path / "152.png")
+    row["duplicate"] = contract["duplicate"]
+    manifest_lib.write_manifest(manifest_path, cohort, [row])
+    read_back = manifest_lib.read_manifest(manifest_path)
+    dup = read_back["results"][0]["duplicate"]
+    assert dup["brt_head_added"] is True
+    assert dup["brt_added_count"] == 4
+    assert dup["skipped_unwanted_count"] == 17
 
 
