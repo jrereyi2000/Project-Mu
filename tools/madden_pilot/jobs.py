@@ -3627,9 +3627,18 @@ def launch_data_path(pack):
 
 
 def norm_data_path(value):
-    """One comparable form of a `-dataPath`: backslashes, no trailing separator, case-folded."""
+    """One comparable form of a `-dataPath`: backslashes, no doubled separator, no `.` segment, no
+    trailing separator, case-folded.
+
+    Every separator is folded to a single `\\` and a `.` segment is dropped, so `ModData\\Mu Tune`,
+    `ModData\\.\\Mu Tune` and `./ModData/Mu Tune/` are one path (audit-cp M-2986 L3). A `..`
+    segment is **kept as written**, never resolved: a path that climbs out of a tree is not that
+    tree, so `ModData\\Mu Tune\\..\\Mu Test` still fails the comparison (fail-closed) instead of
+    normalising onto a pack it may not be reading."""
     text = str(value or "").strip().strip('"').strip("'").replace("/", "\\")
-    return text.rstrip("\\").casefold()
+    text = re.sub(r"\\{2,}", "\\\\", text)
+    parts = [part for part in text.split("\\") if part not in ("", ".")]
+    return "\\".join(parts).casefold()
 
 
 def data_path_provenance(pack, identity):
@@ -3639,7 +3648,7 @@ def data_path_provenance(pack, identity):
     `verified` is
 
     * **True** when the command line carries that path (case-insensitive; `/` and `\\` alike),
-      either as MMC writes it (`ModData\<pack>`) or as an absolute path whose own tail is that;
+      either as MMC writes it (`ModData\\<pack>`) or as an absolute path whose own tail is that;
     * **False** when the command line was read and carries **no** `-dataPath` at all — a vanilla
       start — or another pack's, which is the case a receipt must never call verified: the applied
       tree can list the pack while the game reads the vanilla data path (M-2582's shape);

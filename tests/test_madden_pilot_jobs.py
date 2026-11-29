@@ -1306,6 +1306,25 @@ def test_the_datapath_comparison_is_whole_and_not_a_substring(pack, actual, expe
                "data_path": actual})[2] is expected_match
 
 
+@pytest.mark.parametrize("pack, actual, expected_match", [
+    ("Mu Tune", "ModData\\\\Mu Tune", True),          # a doubled separator is one separator
+    ("Mu Tune", "ModData\\\\.\\\\Mu Tune", True),     # and a `.` segment is no segment at all
+    ("Mu Tune", ".\\ModData\\Mu Tune\\", True),       # relative + trailing separator
+    ("Mu Tune", "ModData//Mu Tune//", True),         # doubled / and a trailing one
+    # `..` is kept as written, never resolved: a path that climbs is not the tree (fail-closed).
+    ("Mu Tune", "ModData\\Mu Tune\\..\\Mu Test", False),
+    ("Mu Test", "ModData\\Mu Tune\\..\\Mu Test", False),
+])
+def test_the_datapath_is_normalised_but_a_dotdot_stays_fail_closed(pack, actual, expected_match):
+    """Audit-cp M-2986 L3: doubled separators and `.` segments were not normalised, so a real
+    correct argument could read False; `..` must keep reading False rather than resolve onto a pack
+    the game may not be reading."""
+    assert jobs.data_path_provenance(
+        pack, {"pid": 1, "started": 1.0, "name": "Madden27.exe",
+               "command_line": f'Madden27.exe -dataPath "{actual}"',
+               "data_path": actual})[2] is expected_match
+
+
 # ---------------------------------------------------------------- launch timeout and window filter
 class _WindowPilot:
     """The bits of a Pilot `_wait_window` uses: a driver, a clock, and a stop."""

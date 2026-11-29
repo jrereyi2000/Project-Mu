@@ -461,12 +461,43 @@ def write_receipt(moddata, builds_root, run="unit", version=None, entries=None, 
     return path
 
 
-def receipt_runner(calls, moddata, builds_root, *, run="unit", version=None, entries=None, sim_returncode=0):
-    """A fake CLI runner that also does what MMC does: the applied receipt appears at the `launch` step."""
+def write_launch_receipt(cmd, *, applied_verified=True, data_path_verified=True,
+                         data_path_actual=None, applied_why=None, expected=None, write=True):
+    """Plays the pilot's `launch`: writes its `result.json` into the repeat's own `--run-dir`.
+
+    The tuning loop reads this receipt before it sims a season (audit-cp M-2986 HIGH-1): `applied_verified`
+    proves MMC applied the build, and on the MMC route `data_path_verified` proves the game's command line
+    carried this pack's `-dataPath`. `data_path_actual` defaults to what each verdict would carry.
+    Returns the path written, or None."""
+    if not write or "--run-dir" not in cmd:
+        return None
+    where = Path(cmd[cmd.index("--run-dir") + 1])
+    where.mkdir(parents=True, exist_ok=True)
+    expected = expected or f"ModData\\{S.PACK}"
+    if data_path_actual is None:
+        data_path_actual = {True: f"ModData\\{S.PACK}", False: "ModData\\Mu Test"}.get(data_path_verified)
+    applied = {"pack": S.PACK, "verified": applied_verified}
+    if applied_why:
+        applied.update(reason=applied_why, why=applied_why)
+    receipt = {"job": "launch", "status": "ok", "pack": S.PACK, "applied_verified": applied_verified,
+               "applied": applied, "data_path_expected": expected,
+               "data_path_actual": data_path_actual, "data_path_verified": data_path_verified}
+    path = where / "result.json"
+    path.write_text(json.dumps(receipt))
+    return path
+
+
+def receipt_runner(calls, moddata, builds_root, *, run="unit", version=None, entries=None, sim_returncode=0,
+                   launch=None):
+    """A fake CLI runner that does what MMC and the pilot do at the `launch` step: writes the applied tree's
+    receipt and the launch's own `result.json` (a clean one unless `launch=` says otherwise)."""
+    launch = dict(launch or {})
+
     def runner(cmd, **kw):
         calls.append(list(map(str, cmd)))
         if cmd[2:4] == ["tools.madden_pilot", "launch"]:
             write_receipt(moddata, builds_root, run=run, version=version, entries=entries)
+            write_launch_receipt(cmd, **launch)
         if cmd[2:4] == ["tools.madden_pilot", "sim-season"]:
             return types.SimpleNamespace(returncode=sim_returncode, stdout="", stderr="refused")
         if cmd[0] == "node":
@@ -499,7 +530,8 @@ def test_one_mocked_iteration_end_to_end(tmp_path):
                     ["tools.madden_pilot", "clone-save"], ["tools.madden_pilot", "launch"],
                     ["tools.madden_pilot", "sim-season"], ["node"]]
     assert calls[2][-2:] == ["--pack", "Mu Tune"]
-    assert calls[4][-4:] == ["--pack", "Mu Tune", "--timeout", "900"]   # a pack switch copies ModData first
+    assert calls[4][4:8] == ["--pack", "Mu Tune", "--timeout", "900"]   # a pack switch copies ModData first
+    assert calls[4][8] == "--run-dir"
     assert ["--from", "CAREER-MU2026", "--to", "CAREER-TUNE-unit"] == calls[3][-4:]
     assert calls[6][2] == "/saves/CAREER-TUNE-unit"
     recipe = json.loads((tmp_path / "builds" / "mu_tune_unit" / "recipe.json").read_text())
@@ -559,17 +591,23 @@ def _fake_runner(calls, moddata=None, builds_root=None):
 
 
 def test_a_run_without_direct_exe_builds_the_mmc_launch_byte_for_byte(tmp_path):
-    """Off by default: the flag changes nothing until a caller asks for the direct route (D41)."""
+    """Off by default: the flag changes nothing until a caller asks for the direct route (D41). Every repeat
+    still gets its own `--run-dir launch_<r>`, where the loop reads the receipt that gates the iteration."""
     calls = []
     out, lines = _route_run(tmp_path, _fake_runner(calls, str(tmp_path / "ModData"), str(tmp_path / "builds")))
     (launch,) = [c for c in calls if c[2:4] == ["tools.madden_pilot", "launch"]]
-    assert launch == ["py", "-m", "tools.madden_pilot", "launch", "--pack", "Mu Tune", "--timeout", "900"]
+    assert launch[:8] == ["py", "-m", "tools.madden_pilot", "launch", "--pack", "Mu Tune", "--timeout", "900"]
+    assert launch[8] == "--run-dir"
+    assert launch[9] == str(Path(out["run_dir"]) / "iter_000" / "launch_0")
     (entry,) = S.read_log(out["run_dir"])
     assert entry["launch_route"] == "mmc"
     assert "direct_exe" not in entry
     assert json.loads((Path(out["run_dir"]) / "state.json").read_text())["launch_route"] == "mmc"
     assert "direct-exe" not in lines[0]
     assert entry["applied_ok"] and entry["applied_version"] == entry["version"]
+    # The scored entry names what the launch's receipt proved about the game's own command line.
+    assert entry["data_path_verified"] is True
+    assert entry["data_path_actual"] == "ModData\\Mu Tune"
 
 
 def test_a_run_with_direct_exe_carries_the_flag_and_names_the_route(tmp_path):
@@ -578,8 +616,10 @@ def test_a_run_with_direct_exe_carries_the_flag_and_names_the_route(tmp_path):
     out, lines = _route_run(tmp_path, _fake_runner(calls, str(tmp_path / "ModData"), str(tmp_path / "builds")),
                             direct_exe=DIRECT)
     (launch,) = [c for c in calls if c[2:4] == ["tools.madden_pilot", "launch"]]
-    assert launch == ["py", "-m", "tools.madden_pilot", "launch", "--pack", "Mu Tune", "--timeout", "900",
-                      "--direct-exe", DIRECT]
+    assert launch[:10] == ["py", "-m", "tools.madden_pilot", "launch", "--pack", "Mu Tune", "--timeout", "900",
+                           "--direct-exe", DIRECT]
+    assert launch[10] == "--run-dir"
+    assert launch[11] == str(Path(out["run_dir"]) / "iter_000" / "launch_0")
     (entry,) = S.read_log(out["run_dir"])
     assert entry["launch_route"] == "direct-exe" and entry["direct_exe"] == DIRECT
     assert json.loads((Path(out["run_dir"]) / "state.json").read_text())["launch_route"] == "direct-exe"
@@ -612,15 +652,17 @@ def test_the_cli_passes_direct_exe_through_to_the_loop(tmp_path, monkeypatch):
 
 # ---------- supersim_loop: the freshness gate (M-2433/M-2434/M-2435, D41 amended) ----------
 
-def _gate_run(tmp_path, *, stale=None, entries=None, repeats=1, direct_exe=None, close_madden=None):
-    """One offline iteration whose MMC receipt is written at the launch step: (result, error, calls, moddata)."""
+def _gate_run(tmp_path, *, stale=None, entries=None, repeats=1, direct_exe=None, close_madden=None,
+              launch=None):
+    """One offline iteration whose MMC receipt and launch receipt are written at the launch step:
+    (result, error, calls, moddata)."""
     targets = {"meta": {"seasons": [2015, 2025]},
                "stats": {"league.points_per_team_game": {"mean": 22.0, "lo": 21.0, "hi": 23.0, "n": 11}}}
     tpath = tmp_path / "targets.json"
     tpath.write_text(json.dumps(targets))
     calls = []
     builds, moddata = str(tmp_path / "builds"), str(tmp_path / "ModData")
-    run = receipt_runner(calls, moddata, builds, version=stale, entries=entries)
+    run = receipt_runner(calls, moddata, builds, version=stale, entries=entries, launch=launch)
     out, error = None, None
     try:
         out = S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=run, targets_path=str(tpath),
@@ -677,6 +719,103 @@ def test_the_current_stamp_scores_and_every_repeat_is_gated(tmp_path):
     assert len([c for c in calls if "sim-season" in c]) == 2
     receipt = json.loads((Path(moddata) / "Mu Tune" / "Data" / "mods.json").read_text())
     assert receipt[0]["version"] == log[0]["version"]
+
+
+# ---------- supersim_loop: the launch gate (audit-cp M-2986 HIGH-1/HIGH-2, JR 2026-11-29) ----------
+
+def test_a_launch_the_receipt_calls_unapplied_voids_the_iteration(tmp_path):
+    """HIGH-1: `launch` exits 0 even when MMC refused the apply (`applied_verified: false`), so the old loop
+    simmed and scored a vanilla season. The receipt now voids the iteration: no score, no sim-season."""
+    out, error, calls, moddata = _gate_run(tmp_path, launch={"applied_verified": False,
+                                                             "data_path_verified": True,
+                                                             "applied_why": "the pack's receipt lists 40 files"})
+    assert error is not None and "void iteration 0" in str(error)
+    log = S.read_log(str(tmp_path / "runs" / "unit"))
+    assert len(log) == 1
+    assert log[0]["score"] is None and log[0]["scores"] == [] and log[0]["accepted"] is False
+    assert log[0]["applied_ok"] is False
+    assert "applied_verified=False" in log[0]["void"] and "40 files" in log[0]["void"]
+    assert log[0]["data_path_verified"] is True
+    assert not [c for c in calls if "sim-season" in c]     # nothing simmed on a pack MMC did not apply
+    assert json.loads((Path(moddata) / "Mu Tune" / "Data" / "mods.json").read_text())
+
+
+def test_a_wrong_pack_datapath_voids_the_iteration(tmp_path):
+    """HIGH-1: the tree is fresh and complete, but the game was started with another pack's `-dataPath`
+    (`data_path_verified: false`) — the applied tree is not what the game reads."""
+    _, error, calls, _ = _gate_run(tmp_path, launch={"data_path_verified": False})
+    assert error is not None and "void iteration 0" in str(error)
+    (entry,) = S.read_log(str(tmp_path / "runs" / "unit"))
+    assert entry["score"] is None and entry["applied_ok"] is False
+    assert "data_path_verified=False" in entry["void"]
+    assert "ModData\\Mu Test" in entry["void"] and "ModData\\Mu Tune" in entry["void"]
+    assert entry["data_path_actual"] == "ModData\\Mu Test"
+    assert not [c for c in calls if "sim-season" in c]
+
+
+def test_an_unreadable_command_line_voids_the_iteration(tmp_path):
+    """HIGH-2, JR's ruling: `None` is unproven, not a pass. This is the d48 shape — two scored iterations
+    with `process: null` and `applied_verified: true` — so the message must say the CommandLine was
+    unreadable (M-2990), not blame the pack."""
+    _, error, calls, _ = _gate_run(tmp_path, launch={"data_path_verified": None})
+    assert error is not None and "void iteration 0" in str(error)
+    (entry,) = S.read_log(str(tmp_path / "runs" / "unit"))
+    assert entry["score"] is None and entry["applied_ok"] is False
+    assert entry["data_path_verified"] is None and entry["data_path_actual"] is None
+    assert "data_path_verified=None" in entry["void"]
+    assert "CommandLine unreadable" in entry["void"]
+    assert not [c for c in calls if "sim-season" in c]
+
+
+def test_a_missing_launch_receipt_voids_the_iteration(tmp_path):
+    """A launch that wrote no `result.json` proves nothing — the old loop read only its exit code."""
+    _, error, calls, _ = _gate_run(tmp_path, launch={"write": False})
+    assert error is not None and "void iteration 0" in str(error)
+    (entry,) = S.read_log(str(tmp_path / "runs" / "unit"))
+    assert entry["score"] is None and entry["applied_ok"] is False
+    assert "unreadable or missing" in entry["void"]
+    assert not [c for c in calls if "sim-season" in c]
+
+
+def test_direct_exe_needs_applied_verified_but_not_the_datapath(tmp_path):
+    """D41's exemption: the direct route starts the exe itself with no `-dataPath`, so it is gated on
+    `applied_verified` alone. A `None`/False `data_path_verified` is recorded and does not void it."""
+    out, error, calls, _ = _gate_run(tmp_path, direct_exe=DIRECT,
+                                     launch={"applied_verified": True, "data_path_verified": None})
+    assert error is None
+    (entry,) = S.read_log(out["run_dir"])
+    assert entry["launch_route"] == "direct-exe" and entry["score"] is not None
+    assert entry["data_path_verified"] is None and entry["data_path_actual"] is None
+    assert len([c for c in calls if "sim-season" in c]) == 1
+
+
+def test_direct_exe_still_needs_the_apply_proven(tmp_path):
+    """The exemption covers the argument, not the apply: a direct route whose tree MMC never wrote is void."""
+    _, error, calls, _ = _gate_run(tmp_path, direct_exe=DIRECT,
+                                   launch={"applied_verified": False, "data_path_verified": None})
+    assert error is not None and "applied_verified=False" in str(error)
+    (entry,) = S.read_log(str(tmp_path / "runs" / "unit"))
+    assert entry["score"] is None and entry["launch_route"] == "direct-exe"
+    assert not [c for c in calls if "sim-season" in c]
+
+
+def test_the_launch_gate_reads_the_receipt_and_not_the_exit_code():
+    """The rule itself, without a run: every verdict and its reason, and the mmc-only data-path gate."""
+    clean = {"applied_verified": True, "data_path_verified": True, "data_path_actual": "ModData\\Mu Tune",
+             "data_path_expected": "ModData\\Mu Tune"}
+    assert S.launch_gate(clean, "mmc") == (True, None)
+    assert S.launch_gate(clean, "direct-exe") == (True, None)
+    ok, why = S.launch_gate({**clean, "applied_verified": False,
+                             "applied": {"verified": False, "reason": "a refused apply"}}, "mmc")
+    assert ok is False and "a refused apply" in why
+    ok, why = S.launch_gate({**clean, "data_path_verified": None}, "mmc")
+    assert ok is False and "CommandLine unreadable" in why
+    ok, why = S.launch_gate({**clean, "data_path_verified": False,
+                             "data_path_actual": "ModData\\Mu Test"}, "mmc")
+    assert ok is False and "ModData\\Mu Test" in why and "ModData\\Mu Tune" in why
+    assert S.launch_gate({**clean, "data_path_verified": None}, "direct-exe") == (True, None)
+    ok, why = S.launch_gate(None, "mmc")
+    assert ok is False and "unreadable or missing" in why
 
 
 def test_a_void_baseline_is_run_again_rather_than_read_as_done():

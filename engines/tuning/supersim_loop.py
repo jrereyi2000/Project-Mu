@@ -36,7 +36,16 @@ replaces subprocess.run in tests):
        refusal), because an open MMC can be mid-copy into that tree (M-2511). The direct route applies nothing, so
        its tree is left alone.
        python3 -m tools.madden_pilot clone-save --from <base> --to CAREER-TUNE-<run>   (a fresh week-1 copy)
-       python3 -m tools.madden_pilot launch --pack "Mu Tune" [--direct-exe <PATH>]
+       python3 -m tools.madden_pilot launch --pack "Mu Tune" [--direct-exe <PATH>] --run-dir <iter dir>/launch_<r>
+       **the launch gate (audit-cp M-2986 HIGH-1/HIGH-2, JR 2026-11-29):** the repeat's own `result.json`
+       must say `applied_verified: true`, and on the MMC route `data_path_verified: true` too — the game's
+       command line carries this pack's `-dataPath`. A `False` (vanilla or wrong pack) or `None` (an
+       unreadable CommandLine) is a **void**: `log.jsonl` gets `score: null`, `scores: []`,
+       `accepted: false`, `applied_ok: false`, `data_path_verified`, `data_path_actual` and `void`, no
+       season is simmed, and the run stops with a `StepFailed`. `launch` exits 0 even on an unverified
+       apply, so the receipt — not the exit code — is what the loop reads. `--direct-exe` is the one
+       exemption (it starts the exe itself with no arguments and proves the pack with `datapath.old`), so
+       it is gated on `applied_verified` alone and records its `data_path_verified`/`data_path_actual`.
        **the freshness gate (M-2433/M-2434/M-2435, D41):** the applied tree's own `ModData/Mu Tune/Data/mods.json`
        (MMC's receipt, `file_name` + `version` per mod) must list the tuning mod at this iteration's stamp, or the
        iteration is **void**: it is logged with `void`, `version` and `applied_version` and no score, and no season
@@ -232,6 +241,78 @@ def _run_cmd(runner, cmd, step, cwd=ROOT):
         tail = ((proc.stdout or "") + (proc.stderr or ""))[-1500:]
         raise StepFailed(f"{step} failed (exit {proc.returncode}): {' '.join(map(str, cmd))}\n{tail}")
     return proc
+
+
+def read_launch_receipt(it_dir, r):
+    """The `result.json` the pilot's `launch` wrote for repeat `r`, or None when it is missing/unreadable.
+
+    Each repeat launches into its own `--run-dir <iter dir>/launch_<r>`, so the receipt that proves
+    what was applied and which `-dataPath` the game got is on disk beside the pilot's frames instead
+    of being a stdout blob nobody kept (audit-cp M-2986 HIGH-1: `_run_cmd` checks only the exit code,
+    and `launch` exits 0 on `applied_verified: false`). `jobs.launch` writes `result.json` on an ok,
+    refused or stopped run, so a missing one means the process died before it could report."""
+    path = os.path.join(it_dir, f"launch_{r}", "result.json")
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def launch_gate(receipt, route):
+    """`(ok, why)` for one repeat's launch receipt under JR's tuning rule (2026-11-29, M-2986/M-2989).
+
+    A tuning iteration is scored only on a launch it can prove. On the **mmc** route the receipt
+    must say `applied_verified is True` (MMC's applied tree is this build — `jobs.applied_receipt`)
+    **and** `data_path_verified is True` (the running game's own command line carries this pack's
+    `-dataPath`). Both `False` — a vanilla or wrong-pack start — and `None` — the command line
+    could not be read, which is the d48 shape where two iterations recorded `process: null` while
+    `applied_verified` stayed true — void the iteration: unproven is not applied, and a scored
+    season on an unknown data path is exactly the swing M-2986 records.
+
+    The `--direct-exe` route (D41) is the one exemption: it starts `Madden27.exe` itself with no
+    arguments, proves the pack with `direct_state`/`datapath.old`, and so is gated on
+    `applied_verified` alone; its `data_path_verified`/`data_path_actual` are recorded, not required.
+
+    A missing or unreadable receipt proves nothing on either route and is a void too."""
+    if not isinstance(receipt, dict):
+        return False, ("the launch receipt is unreadable or missing (no result.json for this repeat), "
+                       "so neither the applied pack nor the game's -dataPath is proven")
+    applied = receipt.get("applied") if isinstance(receipt.get("applied"), dict) else {}
+    if receipt.get("applied_verified") is not True:
+        why = (applied.get("reason") or applied.get("why") or receipt.get("why")
+               or "the receipt gives no reason")
+        return False, f"applied_verified={receipt.get('applied_verified')!r}: {why}"
+    if route == "direct-exe":
+        return True, None
+    verified = receipt.get("data_path_verified")
+    if verified is True:
+        return True, None
+    expected = receipt.get("data_path_expected") or f"ModData\\{PACK}"
+    if verified is None:
+        return False, (f'data_path_verified=None: CommandLine unreadable (EA anti-cheat, a protected '
+                       f'process, or the Get-Process fallback), so the game\'s -dataPath is unproven '
+                       f'and "{expected}" is not shown')
+    return False, (f'data_path_verified={verified!r}: Madden27.exe was started with -dataPath '
+                   f'"{receipt.get("data_path_actual")}", not the expected "{expected}"')
+
+
+def _void_entry(*, n, change, values, st, recipe, save, route, closed, version, fresh, t0, direct_exe,
+                why, receipt=None, applied_version=None, applied_ok=False):
+    """The `log.jsonl` entry for an iteration that scored nothing — a launch or freshness void."""
+    entry = {"iter": n, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
+             "change": None if not change or change.get("baseline") else change,
+             "values": values, "score": None, "scores": [], "best_before": st["best"], "gain": None,
+             "accepted": False, "worst": [], "recipe": recipe, "save": save, "launch_route": route,
+             "close": closed, "version": version, "applied_ok": applied_ok,
+             "applied_version": applied_version,
+             "data_path_verified": (receipt or {}).get("data_path_verified"),
+             "data_path_actual": (receipt or {}).get("data_path_actual"),
+             "fresh_apply": fresh, "void": why, "minutes": round((time.time() - t0) / 60, 1)}
+    if direct_exe:
+        entry["direct_exe"] = str(direct_exe)
+    return entry
 
 
 def fresh_iter_dir(run_dir, n):
@@ -627,7 +708,11 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
 
     `moddata` is where the applied trees live (default: the pilot's own `jobs.moddata_dir()`, i.e. the PC's
     `ModData`); a test points it at a temporary tree. Every iteration's `Data/mods.json` receipt must list the
-    tuning mod at this iteration's `iter<N>-<sha8>` version, or the iteration is void and scores nothing."""
+    tuning mod at this iteration's `iter<N>-<sha8>` version, or the iteration is void and scores nothing.
+    Each repeat's `launch` also gets its own `--run-dir <it_dir>/launch_<r>`, and that receipt must prove the
+    apply (`applied_verified is True`) and, on the MMC route, the game's own `-dataPath`
+    (`data_path_verified is True`) before a season is simmed; `False` or `None` is void (`launch_gate`,
+    audit-cp M-2986)."""
 
     runner = runner or subprocess.run
     python = python or sys.executable
@@ -666,27 +751,37 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
     fresh = None if direct_exe else clear_applied_tree(PACK, moddata=moddata)
     scores, worst, applied = [], [], []
     route = "direct-exe" if direct_exe else "mmc"
+    receipt = None
     for r in range(max(1, repeats)):
         _run_cmd(runner, [python, "-m", "tools.madden_pilot", "clone-save", "--from", base_save, "--to", save],
                  "clone save")
         launch = [python, "-m", "tools.madden_pilot", "launch", "--pack", PACK, "--timeout", "900"]
         if direct_exe:
             launch += ["--direct-exe", str(direct_exe)]
+        launch_dir = os.path.join(it_dir, f"launch_{r}")
+        launch += ["--run-dir", launch_dir]
         _run_cmd(runner, launch, "launch")
+        # The launch's own receipt, read before a season is simmed (audit-cp M-2986 HIGH-1/HIGH-2, JR
+        # 2026-11-29): `launch` exits 0 even when `applied_verified` is false, so the exit code proves only
+        # that a launch was attempted. The iteration is scored only when the receipt proves the applied pack
+        # AND — on the mmc route — the game's own `-dataPath`; False or None (an unreadable CommandLine) is
+        # void, because the d48 swing was two iterations with `process: null` and `applied_verified: true`.
+        receipt = read_launch_receipt(it_dir, r)
+        ok, why = launch_gate(receipt, route)
+        if not ok:
+            entry = _void_entry(n=n, change=change, values=values, st=st, recipe=recipe, save=save,
+                                route=route, closed=closed, version=version, fresh=fresh, t0=t0,
+                                direct_exe=direct_exe, why=why, receipt=receipt)
+            _append(run_dir, entry)
+            raise StepFailed(f"void iteration {n}: {why} — {mod_name} {version} is not scored")
         # The freshness gate, after the apply and before a season is simmed (M-2433/M-2434/M-2435, D41): the
         # applied tree's own receipt must list this iteration's `iter<N>-<sha8>`, or the pack that is on disk is the
         # previous iteration's and the score would be about values nobody applied (the skip-copy trap, b20790bd).
         ok, got, why = freshness(applied_receipt(moddata=moddata), mod_name, version)
         if not ok:
-            entry = {"iter": n, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                     "change": None if not change or change.get("baseline") else change,
-                     "values": values, "score": None, "scores": [], "best_before": st["best"], "gain": None,
-                     "accepted": False, "worst": [], "recipe": recipe, "save": save, "launch_route": route,
-                     "close": closed, "version": version, "applied_ok": False, "applied_version": got,
-                     "fresh_apply": fresh,
-                     "void": why, "minutes": round((time.time() - t0) / 60, 1)}
-            if direct_exe:
-                entry["direct_exe"] = str(direct_exe)
+            entry = _void_entry(n=n, change=change, values=values, st=st, recipe=recipe, save=save,
+                                route=route, closed=closed, version=version, fresh=fresh, t0=t0,
+                                direct_exe=direct_exe, why=why, receipt=receipt, applied_version=got)
             _append(run_dir, entry)
             # The void is written down (so the log says which values were built and what the tree held) and the run
             # stops: a stale apply is a broken precondition, not a season to average, and carrying on would spend a
@@ -718,6 +813,10 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
              "gain": None if best is None else round((best - score) / best, 4) if best else None,
              "accepted": best is None or score < best, "worst": worst, "recipe": recipe, "save": save,
              "launch_route": route, "version": version, "applied_ok": True, "applied_version": applied[-1],
+             # What the last repeat's launch proved about the game's own command line (M-2986 HIGH-1): a
+             # scored entry names the `-dataPath` it was launched on, so a later swing can be tied to it.
+             "data_path_verified": (receipt or {}).get("data_path_verified"),
+             "data_path_actual": (receipt or {}).get("data_path_actual"),
              "close": closed, "fresh_apply": fresh,
              "minutes": round((time.time() - t0) / 60, 1)}
     if direct_exe:

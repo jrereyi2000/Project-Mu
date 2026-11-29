@@ -176,6 +176,20 @@ def _applied_receipt(moddata, builds_root, run="unit"):
                                                   "file_name": mod_file_name(recipe["slug"])}]))
 
 
+def _launch_receipt(cmd):
+    """Plays the pilot's `launch`: its own `result.json` in the repeat's `--run-dir`, with a clean proof.
+
+    The tuning loop scores an iteration only on a receipt that says `applied_verified: true` and — on the MMC
+    route — `data_path_verified: true` (audit-cp M-2986), so a fake launch has to write one."""
+    where = cmd[cmd.index("--run-dir") + 1]
+    os.makedirs(where, exist_ok=True)
+    with open(os.path.join(where, "result.json"), "w") as fh:
+        json.dump({"job": "launch", "status": "ok", "pack": S.PACK, "applied_verified": True,
+                   "applied": {"pack": S.PACK, "verified": True},
+                   "data_path_expected": f"ModData\\{S.PACK}",
+                   "data_path_actual": f"ModData\\{S.PACK}", "data_path_verified": True}, fh)
+
+
 def test_supersim_season_passes_auto_and_an_iteration_run_dir(tmp_path):
     calls = []
     builds, moddata = tmp_path / "builds", tmp_path / "ModData"
@@ -184,6 +198,7 @@ def test_supersim_season_passes_auto_and_an_iteration_run_dir(tmp_path):
         calls.append([str(c) for c in cmd])
         if cmd[2:4] == ["tools.madden_pilot", "launch"]:
             _applied_receipt(moddata, builds)
+            _launch_receipt(cmd)
         if cmd[0] == "node":
             out = cmd[cmd.index("--out") + 1]
             with open(out, "w") as fh:
@@ -212,6 +227,7 @@ def test_supersim_repeats_get_their_own_pilot_run_dir(tmp_path):
         calls.append([str(c) for c in cmd])
         if cmd[2:4] == ["tools.madden_pilot", "launch"]:
             _applied_receipt(moddata, builds)
+            _launch_receipt(cmd)
         if cmd[0] == "node":
             with open(cmd[cmd.index("--out") + 1], "w") as fh:
                 json.dump(_snapshot(), fh)
@@ -236,6 +252,7 @@ def test_supersim_names_a_handback_instead_of_a_bare_exit_2(tmp_path):
     def runner(cmd, **kw):
         if cmd[2:4] == ["tools.madden_pilot", "launch"]:
             _applied_receipt(moddata, builds)
+            _launch_receipt(cmd)
         if "sim-season" in cmd:
             run_dir = cmd[cmd.index("--run-dir") + 1]
             import os

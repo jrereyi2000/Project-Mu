@@ -6,6 +6,8 @@ so the real `tasklist.exe`/`powershell.exe` is never started (see `tests/conftes
 `data_path_verified`, so a quoted or bare `-dataPath`, a missing one and an unreadable command line
 each get their own case.
 """
+import base64
+
 import pytest
 
 from pipeline.gpu_queue import process_check
@@ -64,12 +66,27 @@ def test_the_probe_runs_the_located_powershell_and_asks_for_the_command_line(mon
     assert identity["pid"] == 4242
     argv, kwargs = seen[0]
     assert argv[0] == "/fake/ps.exe"
-    assert argv[1] == "-NoProfile" and argv[2] == "-NonInteractive"
-    script = argv[-1]
+    assert argv[1:4] == ["-NoProfile", "-NonInteractive", "-EncodedCommand"]
+    script = base64.b64decode(argv[4]).decode("utf-16-le")
     assert "Get-CimInstance Win32_Process" in script      # the route that has a CommandLine
     assert "CommandLine" in script
     assert "Get-Process" in script                        # the fallback
     assert kwargs["timeout"] == 15.0 and kwargs["check"] is False
+
+
+def test_the_script_is_utf16le_base64_with_its_cim_filter_inside(monkeypatch):
+    """L5 (audit-cp M-2986): the script is one `-EncodedCommand` argument, so WSL interop never
+    re-parses the nested double quotes of `-Filter ("Name='Madden27.exe'")`; decoding it proves the
+    filter and the fallback survived."""
+    monkeypatch.setattr(process_check, "_find_powershell_exe", lambda: "/fake/ps.exe")
+    _, seen, _ = probe("4242|1700000000|Madden27.exe|Madden27.exe\n")
+    argv, _ = seen[0]
+    assert "-Command" not in argv                     # never the quote-splitting form
+    script = base64.b64decode(argv[argv.index("-EncodedCommand") + 1]).decode("utf-16-le")
+    assert "-Filter (" in script
+    assert "Name='Madden27.exe'" in script            # the filter's own quotes, intact
+    assert "Get-Process -Name $wanted" in script      # the fallback is in the same script
+    assert "Write-Output" in script
 
 
 def test_a_machine_with_no_powershell_reads_unknown_not_not_running(monkeypatch):
@@ -119,6 +136,34 @@ def test_the_datapath_may_name_another_pack_untouched():
     """The probe reports what the launcher wrote; the launch job decides whether it is the pack."""
     identity, _, _ = probe('4242|1700000000|Madden27.exe|Madden27.exe -dataPath "ModData\\Mu Test"')
     assert identity["data_path"] == "ModData\\Mu Test"
+
+
+# --------------------------------------------- L1 (audit-cp M-2986): flag and value boundaries
+@pytest.mark.parametrize("command_line, expected", [
+    # An unquoted value with a space is one path up to the next -flag, not up to the first space.
+    ("Madden27.exe -dataPath ModData\\Mu Tune -other 1", "ModData\\Mu Tune"),
+    ("Madden27.exe -dataPath ModData\\Mu Tune", "ModData\\Mu Tune"),
+    ("Madden27.exe -dataPath .\\ModData\\Mu Tune --no-profile", ".\\ModData\\Mu Tune"),
+    # A flag whose name only starts the same way is a different switch, never -dataPath.
+    ("Madden27.exe -dataPathOverride x", None),
+    ("Madden27.exe -dataPathx ModData\\Mu Tune", None),
+    # No separator is no value; the end of the line ends a bare value.
+    ("Madden27.exe -dataPath", None),
+    ("Madden27.exe -dataPath   ", None),
+    # A separator other than whitespace still works, with or without a space after it.
+    ("Madden27.exe -dataPath=ModData\\Mu Tune -other", "ModData\\Mu Tune"),
+    ("Madden27.exe -dataPath: ModData\\MuTune", "ModData\\MuTune"),
+])
+def test_the_datapath_flag_needs_a_separator_and_its_value_ends_at_the_next_flag(command_line, expected):
+    """L1: `-dataPath ModData\\Mu Tune` used to parse as `ModData\\Mu`, and `-dataPathOverride x`
+    as `Override` — both read a correct pack as a wrong one."""
+    assert process_check.data_path_from_command_line(command_line) == expected
+
+
+def test_a_quoted_value_with_a_dash_word_inside_is_still_one_value():
+    """The next-flag rule applies only outside quotes; a quoted path keeps every word and dash."""
+    assert process_check.data_path_from_command_line(
+        'Madden27.exe -dataPath "ModData\\Mu Tune - copy" -other 1') == "ModData\\Mu Tune - copy"
 
 
 # ------------------------------------------- the Get-Process fallback and the old three fields

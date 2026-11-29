@@ -10,6 +10,7 @@ Reference:
 - docs/done/PRE_PC_WORK_2.md Item A7
 """
 from contextlib import contextmanager
+import base64
 import os
 import re
 import shutil
@@ -262,10 +263,18 @@ _IDENTITY_SCRIPT = (
 )
 
 # `-dataPath` is case-insensitive and may be quoted or bare (`-dataPath "ModData\Mu Tune"`,
-# `-DATAPATH=ModData\MuTune`). A bare value ends at the first space; a pack name with a space in it
-# is quoted by the launcher, so that is the only form that can carry one.
+# `-DATAPATH=ModData\MuTune`). Three rules, all measured on the command line MMC writes:
+#
+#  * **a separator must follow the flag** (whitespace, `=` or `:`, or the end of the line), so a
+#    different switch whose name starts the same way — `-dataPathOverride x` — never matches;
+#  * a **quoted** value is taken whole, which is how a pack name with a space arrives;
+#  * a **bare** value runs to the end of the line or to the next ` -flag` token, not to the first
+#    space (audit-cp M-2986 L1): MMC's own `-dataPath ModData\Mu Tune -other 1` is one path,
+#    `ModData\Mu Tune`, and the old `\S+` cut it to `ModData\Mu` and read False for a correct pack.
 _DATAPATH_FLAG = re.compile(
-    r"-dataPath\s*[:=]?\s*(?:\"([^\"]*)\"|'([^']*)'|(\S+))", re.IGNORECASE)
+    r"(?<![\w-])-dataPath(?=$|[\s:=])\s*(?:[:=]\s*)?"
+    r"(?:\"([^\"]*)\"|'([^']*)'|(.*?)(?=\s+-{1,2}[A-Za-z]|\s*$))",
+    re.IGNORECASE)
 
 
 def data_path_from_command_line(command_line: Optional[str]) -> Optional[str]:
@@ -317,9 +326,11 @@ def madden_process_identity(process_names: Optional[Sequence[str]] = None,
 
     Uses PowerShell — `Get-CimInstance Win32_Process` first, `Get-Process` as the fallback — and the
     `powershell.exe` located by `_find_powershell_exe`, so WSL finds the Windows one without a
-    `PATH` entry. Any failure — no PowerShell, no process, an unreadable start time — returns None,
-    which callers must treat as "provenance unknown" and refuse to attach. `run` is injectable for
-    tests and never touches Windows there."""
+    `PATH` entry. The script travels as `-EncodedCommand` (UTF-16LE base64), so its nested CIM
+    filter quotes are one opaque argument and cannot be stripped by WSL interop (M-2986 L5). Any
+    failure — no PowerShell, no process, an unreadable start time — returns None, which callers
+    must treat as "provenance unknown" and refuse to attach. `run` is injectable for tests and
+    never touches Windows there."""
     if process_names is None:
         env_names = os.environ.get("MADDEN_PROCESS_NAME")
         names = ([n.strip() for n in env_names.split(",") if n.strip()] if env_names
@@ -346,9 +357,15 @@ def madden_process_identity(process_names: Optional[Sequence[str]] = None,
                           for stem in dict.fromkeys(stems))
     script = (_IDENTITY_SCRIPT.replace("__NAMES__", wanted)
               .replace("__FILTER__", '"' + filters.replace('"', '""') + '"'))
+    # `-EncodedCommand` takes a base64 UTF-16LE script, so the CIM filter's own double quotes
+    # (`-Filter ("Name='Madden27.exe'")`) never cross WSL interop as command-line quoting: the
+    # interop layer parses argv for a `-Command` string and can strip or re-split nested quotes,
+    # which made CIM fail silently, fall back to `Get-Process` and report `None` every time
+    # (audit-cp M-2986 L5). One opaque argument cannot be re-quoted, whichever layer launches it.
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
     runner = run or subprocess.run
     try:
-        result = runner([powershell, "-NoProfile", "-NonInteractive", "-Command", script],
+        result = runner([powershell, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
                         capture_output=True, text=True, timeout=15.0, check=False)
     except Exception:                     # no PowerShell, timeout, anything: unknown
         return None

@@ -227,6 +227,17 @@ python3 -c "from pipeline import mod_packs; print(mod_packs.pack_fingerprint('Mu
     `Mu Test` (the old "3.1–3.2 GB" line was written for a 21–22-mod pack);
   - **newest mtime** later than the launch start.
   A pack that fails any of those is not applied, whatever the receipt says; stop and re-apply.
+- **The tree being applied is not the pack the game is reading** (M-2966; audit-cp M-2986). MMC
+  starts `Madden27.exe -dataPath "ModData\<pack>"`; a game started any other way (EA Desktop, a
+  person, a stale hand-off) reads vanilla while `ModData/<pack>` is complete. Every `launch` receipt
+  now carries **`data_path_expected`**, **`data_path_actual`** (the running game's own command line,
+  read through `Win32_Process.CommandLine`; `null` when unreadable) and **`data_path_verified`** —
+  `true` only when that line carries this pack's path. A readable line with no `-dataPath`, or
+  another pack's, is `false` **and** fails `applied_verified`; an unreadable line is `null` and fails
+  nothing in the job. **A tuning iteration is void on either `false` or `null`** (JR, 2026-11-29;
+  M-2989): the supersim loop writes a void log entry, sims no season and stops, because a scored
+  season on an unknown data path is exactly the d48 swing (`MADDEN_PILOT.md` §5.10). Quote
+  `data_path_verified`/`data_path_actual` beside `applied_verified` in a tuning receipt.
 - **MMC's elevated symlink step needs an ELEVATED launch.** `FrostyModExecutor.RunSymbolicLinkProcess`
   starts a helper `asAdmin`, so an unelevated MMC raises a **UAC prompt**; unapproved, its log ends
   *"The operation was canceled by the user"* and **no `ModData` is written at all** (2026-11-24).
@@ -447,7 +458,7 @@ Pass marks, read from the run dirs under `data/pilot_runs/`:
 | `boot-game` | `status: ok`, `handback: false`, `football_key: none`; `screen_checks` cold-boot, load, game-week, gameday and pregame all read, with the last one's `screen` `GAME_PREGAME_READY` (or its `note` saying the readiness screen was already past and nothing further was pressed); the hub week equals the save's week |
 | `quit` | **Not run on this card — D2 closed this row (JR, 2026-11-20; `D100`).** The old row asked for `status: ok`, `screen: FRANCHISE_LIST`, `quit: true` off the readiness card, and that route no longer exists: `GAME_PREGAME_READY` has had no `quit` since its Back was removed (M-1801), so the run **ends on the card** and the game is closed gracefully (`kill Madden27.exe`, no save write). `quit` is still exercised where it does exist — from a hub screen — and its evidence is the receipt that names `start_screen` and `FRANCHISE_LIST`; `franchise_verified` remains evidence, not a pass mark, with the measured fresh value **`true`** (the persisted `.loaded_franchise.json` record the boot process wrote for the same running Madden, `navigate.py:440-444`/`:950-954`). Identity stays the separate **boot receipt**, `boot-game`'s `screen_checks` `franchise` entry with `verified: true`.
 | `advance` | `status: ok`, `from_screen` a hub and `to_screen` `FRANCHISE_LIST` with `quit: true`; the hub header moved one stop; `CAREER-TUNE-P2-ACC-AUTOSAVE` was written and copied over the save |
-| pack | `applied_verified: true` when the run started the game; on `--direct-exe` also `launch_route: "direct-exe"` with `direct_state.applied: true` and `direct_state.active` naming the pack `datapath.old` gave — the route refuses before a key otherwise (§5.4 of `MADDEN_PILOT.md`) |
+| pack | `applied_verified: true` when the run started the game, and — for a tuning/scored launch — `data_path_verified: true` with `data_path_actual` naming `ModData\<pack>` (`false`/`null` voids a tuning iteration, `MADDEN_PILOT.md` §5.10); on `--direct-exe` also `launch_route: "direct-exe"` with `direct_state.applied: true` and `direct_state.active` naming the pack `datapath.old` gave — the route refuses before a key otherwise (§5.4 of `MADDEN_PILOT.md`) |
 | box | the run dir carries the box's own machine id (`MU_PILOT_MACHINE=pc2`) |
 
 **On PC-2, offline — measured 2026-11-20 (the first full run).** Five things the route above does
