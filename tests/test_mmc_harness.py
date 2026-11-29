@@ -778,8 +778,8 @@ def test_duplicate_face_uses_subtree_matching_and_normalizes_nested_subpaths():
 def test_duplicate_face_uses_field_scoped_pointer_rewrites_with_zero_string_rewrites():
     """B2 (L1): FaceDuplicate must rewrite external PointerRefs strictly on the plugin's
     ObjectBlueprint (Object.Internal.Mesh) and MeshVariationDatabase
-    (Entries[].Mesh, Entries[].Materials[].Material,
-    Entries[].Materials[].MaterialVariation.Internal.Shader.TextureParameters[].Value)
+    (Entries[0].Mesh, Entries[0].Materials[].Material,
+    Entries[0].Materials[].MaterialVariation.Internal.Shader.TextureParameters[].Value)
     fields, with zero substring string rewrites (no RewriteText pass).
     """
     src = MMC.read_text()
@@ -815,11 +815,11 @@ def test_duplicate_face_uses_field_scoped_pointer_rewrites_with_zero_string_rewr
     assert "NonRootPointersRewritten" in rw_body
 
 
-def test_duplicate_face_tracks_brt_head_added_and_comments_b1_sbd_safeguard():
-    """B1 (M1) & B3 (L2.5): FaceDuplicate must keep unconditional UpdateSbd when SkinnedMeshAssets
-    were duplicated (with comment explaining the intentional safeguard beyond the plugin), and
-    emit brt_head_added set to true ONLY when DupeAsset succeeded for dest + '/' + newBase
-    ObjectBlueprint.
+def test_duplicate_face_tracks_brt_head_added_and_documents_b1_parity():
+    """B1 (M1) & B3 (L2.5); B1 parity per audit-c1 M-2881 N1: FaceDuplicate keeps one unconditional
+    UpdateSbd when SkinnedMeshAssets were duplicated (documented as behaviourally identical to the
+    plugin, not a deviation), and emits brt_head_added set to true ONLY when DupeAsset succeeded for
+    dest + '/' + newBase ObjectBlueprint.
     """
     raw_body = _face_duplicate_body()
     code = _strip_cs_line_comments(raw_body)
@@ -828,11 +828,16 @@ def test_duplicate_face_tracks_brt_head_added_and_comments_b1_sbd_safeguard():
     assert "dest + \"/\" + newBase" in code
     assert '.Set("brt_head_added", brtHeadAdded)' in code
     assert "UpdateSbd(skinnedMeshes, oldToNew, out sbdNote)" in code
-    assert "safeguard" in raw_body.lower() and "DuplicatePlayerFaceMenuExtension" in raw_body
+    assert "DuplicatePlayerFaceMenuExtension" in raw_body
+    assert "behaviourally identical" in raw_body.lower()
 
 
-def test_saved_r4_bass_duplicate_raw_artefact():
-    """L4: Verify the saved r4 Bass duplicate-face JSON artefact when present in the checkout."""
+def test_saved_r4_bass_duplicate_raw_artefact_is_a_historical_prefix_record():
+    """HISTORICAL, not a proof of the fix (audit-c1 M-2881 L3): the r4 Bass artefact predates the
+    subtree `MeshVariationDb_Win32` fix, so its `pointers_rewritten: 2` freezes the pre-fix value.
+    Kept only as the r4 record; `test_saved_r5_bass_duplicate_raw_artefact` is the one that proves
+    the fix.
+    """
     raw_path = ROOT / "data" / "mod_builds" / "buf_12_v2_b3487916_r4_bass" / "duplicate_bass_raw.json"
     if not raw_path.is_file():
         pytest.skip("saved git-ignored r4 duplicate_bass_raw.json not present")
@@ -850,6 +855,100 @@ def test_saved_r4_bass_duplicate_raw_artefact():
         f"unexpected BRT/preset types in r4 resources: {resource_types & brt_or_preset_types}"
     )
     assert payload["brt_added_count"] == 4
-    assert payload["pointers_rewritten"] == 2
+    assert payload["pointers_rewritten"] == 2  # pre-fix: both nested MVDBs were skipped
     assert payload["strings_rewritten"] == 0
     assert payload["sbd_updated"] is True
+
+
+def test_saved_r5_bass_duplicate_raw_artefact():
+    """L3 (audit-c1 M-2881): the r5 Bass standalone receipt proves the subtree MVDB fix and B1-B3.
+
+    Every value is the L3 table in `data/audit_reports/audit-c1/facescan-isunder-f61870d/report.md`,
+    reproduced by the r5 build (`data/mod_builds/buf_12_v2_b3487916_r5_bass/duplicate_bass_raw.json`).
+    """
+    raw_path = ROOT / "data" / "mod_builds" / "buf_12_v2_b3487916_r5_bass" / "duplicate_bass_raw.json"
+    if not raw_path.is_file():
+        pytest.skip("saved git-ignored r5 duplicate_bass_raw.json not present")
+    payload = json.loads(raw_path.read_text(encoding="utf-8"))
+    head = "content/characters/player/players/b/basstyler_21170"
+
+    assert payload["ok"] is True
+    assert payload["resource_count"] == 14
+    type_counts = {}
+    for entry in payload["resources"]:
+        type_counts[entry["type"]] = type_counts.get(entry["type"], 0) + 1
+    assert type_counts == {
+        "TextureAsset": 2,
+        "SkinnedMeshAsset": 2,
+        "ObjectBlueprint": 2,
+        "MeshVariationDatabase": 2,
+        "Texture": 2,
+        "MeshSet": 2,
+        "ShaderBlockDepotResource": 2,
+    }, type_counts
+    names = {entry["name"] for entry in payload["resources"]}
+    assert head + "/basstyler_21170_playerhead_brt/meshvariationdb_win32" in names
+    assert head + "/basstyler_21170_haircap_playerhead_brt/meshvariationdb_win32" in names
+
+    assert payload["brt_updated"] is True
+    assert payload["brt_head_added"] is True
+    assert payload["brt_added_count"] == 4
+    assert payload["sbd_updated"] is True
+    assert payload["pointers_rewritten"] == 8
+    assert payload["pointers_rewritten_non_root"] == 4
+    assert payload["strings_rewritten"] == 0
+    assert payload["modify_ebx_count"] == 4
+    assert payload["raw_riff_count"] == 0
+    assert payload["resources_copied"] == 0
+    assert payload["skipped_unwanted_count"] == 17
+    assert payload["modified_assets"] == 22
+
+    rewritten = {entry["asset"]: entry["pointers_rewritten"] for entry in payload["rewritten_assets"]}
+    assert rewritten == {
+        head + "/basstyler_21170_playerhead_brt/meshvariationdb_win32": 4,
+        head + "/basstyler_21170": 1,
+        head + "/basstyler_21170_haircap": 1,
+        head + "/basstyler_21170_haircap_playerhead_brt/meshvariationdb_win32": 2,
+    }
+
+
+def _face_pointer_rewriter_body() -> str:
+    src = MMC.read_text()
+    m = re.search(r"class FacePointerRewriter\s*\{(?P<body>.*?)\n    \}\n", src, re.DOTALL)
+    assert m is not None, "MmcHarness.cs must define FacePointerRewriter"
+    return m.group("body")
+
+
+def test_face_pointer_rewriter_walks_only_the_first_mvdb_entry():
+    """L2 (audit-c1 M-2881, JR's M-2882 ruling: match the plugin literally).
+
+    `DuplicatePlayerFaceMenuExtension` (IL_075a-112d) reads and rewrites
+    `MeshVariationDatabase.Entries[0]` only; it never walks the rest of the list. Red first:
+    `f61870dd` looped every item in `Entries`.
+    """
+    body = _strip_cs_line_comments(_face_pointer_rewriter_body())
+    m = re.search(r"void RewriteMeshVariationDatabase\(object root\)\s*\{(?P<body>.*?)\n        \}", body, re.DOTALL)
+    assert m is not None, "FacePointerRewriter must define RewriteMeshVariationDatabase(object root)"
+    mvdb = m.group("body")
+
+    assert "entriesList[0]" in mvdb, "the MVDB rewrite must read Entries[0]"
+    assert not re.search(r"\bfor\s*\(", mvdb), "the MVDB rewrite must not loop over Entries"
+    assert "foreach" not in mvdb, "the MVDB rewrite must not enumerate Entries"
+
+
+def test_face_pointer_rewriter_throws_when_the_mvdb_mesh_is_unmapped():
+    """L2 (audit-c1 M-2881, JR's M-2882 ruling): the plugin indexes its old-to-new map with
+    `Entries[0].Mesh.External.FileGuid`, so an unmapped mesh throws there; the harness must throw
+    too rather than silently skipping the entry. Red first: `f61870dd` skipped it.
+    """
+    body = _strip_cs_line_comments(_face_pointer_rewriter_body())
+    m = re.search(r"bool RewriteMvEntry\(object mvEntry\)\s*\{(?P<body>.*?)\n        \}", body, re.DOTALL)
+    assert m is not None, "FacePointerRewriter must define RewriteMvEntry(object mvEntry)"
+    entry_body = m.group("body")
+
+    assert re.search(
+        r'if \(!RewritePointerProperty\(mvEntry, "Mesh", false\)\)\s*\n\s*throw new HarnessException\(',
+        entry_body,
+    ), "RewriteMvEntry must throw when Entries[0].Mesh is unmapped (the plugin throws; it does not skip)"
+    # Materials keep the plugin's own unmapped-ClassGuid preservation, so they are not strict.
+    assert 'RewritePointerProperty(mat, "Material", true)' in body

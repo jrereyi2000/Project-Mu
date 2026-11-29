@@ -71,7 +71,7 @@ the off-Madden preview renders.
 MMC Editor's Duplication plugin has the exact tool (**Duplicate Player Face**,
 `DuplicatePlayerFaceMenuExtension`), which opens `Windows.DuplicateFaceWindow` before running its
 duplication routine. The command matches that plugin's IL (verified via `dnfile` on
-2026-11-28) with documented intentional safeguards (`B1`, `L2.2`–`L2.4`):
+2026-11-28) with documented intentional choices (`B1` plugin parity, `L2.2`–`L2.4` deviations):
 
 1. Validate before booting: `<new-name>` must be letters + `_` + digits (the `LastFirst_<n>` shape of
    `PLYR_ASSETNAME`, `pipeline/teleport_appearance.py:105`), the source head must exist and be a
@@ -79,8 +79,10 @@ duplication routine. The command matches that plugin's IL (verified via `dnfile`
 2. Scan the full folder **subtree** (`IsUnder`, matching `StartsWith(folder + "/")`) rather than
    direct children only, so subfolder assets such as `<head>_playerhead_brt/MeshVariationDb_Win32`
    and `<head>_haircap_playerhead_brt/MeshVariationDb_Win32` are collected in `srcEbx`, checked
-   against the destination, and read back in `resources` (while `folder + "/"` avoids prefix
-   collisions such as `smithjohn_100` vs `smithjohn_1001`).
+   against the destination, and read back in `resources`. **Deliberate deviation (`N2`, audit-c1
+   `M-2881`):** `folder + "/"` is stricter than the plugin's bare `StartsWith(origBasePath)`, so a
+   prefix sibling such as `smithjohn_100` vs `smithjohn_1001` is never collected; it makes no
+   difference across the game, because there are 0 prefix siblings among the 1,059 head folders.
 3. Load `Frosty.Core.Viewport.MeshVariationDb` (`LoadVariations` with an uninitialized
    `FrostyTaskWindow` if `!IsLoaded`) and load `content/common/logic/bundlereftables/playerhead_brt`
    as `BundleRefTableResourceV2` on Madden 27 / CFB 27, with intentional fallback to
@@ -116,20 +118,25 @@ duplication routine. The command matches that plugin's IL (verified via `dnfile`
    `brt_head_added`, and `brt_added_count`.
 7. Field-scoped pointer rewrites (`B2`, `FacePointerRewriter`): rewrite external `PointerRef`s ONLY
    on the plugin's exact fields (`ObjectBlueprint.Object.Internal.Mesh`, and
-   `MeshVariationDatabase.Entries[]` `.Mesh`, `.Materials[].Material` preserving unmapped `ClassGuid`
+   `MeshVariationDatabase.Entries[0]` `.Mesh`, `.Materials[].Material` preserving unmapped `ClassGuid`
    or mapping `OldRootGuid`/`ExportedSubobjects`, and
    `.Materials[].MaterialVariation.Internal.Shader.TextureParameters[].Value`), with **zero**
    substring string rewrites (`strings_rewritten` is always `0`, avoiding dangling `<new>/..._preset`
-   strings now that presets are skipped). Re-serialises via `ModifyEbx`, falling back to raw-RIFF
+   strings now that presets are skipped). The MVDB rewrite reads and rewrites **`Entries[0]` only**
+   (the plugin's own read, IL_075a-112d) and **throws** when that entry's `Mesh` is not an external
+   pointer into the duplicated set, because the plugin indexes its old-to-new map with that
+   `FileGuid` and throws on a miss; materials keep the plugin's own unmapped-`ClassGuid`
+   preservation. Re-serialises via `ModifyEbx`, falling back to raw-RIFF
    `EFIX` GUID patching (`RawRiffEbx.PatchExternalPointer`) if `EbxWriterRiff.GetClass` blocks an
    asset. Reports `pointers_rewritten`, `strings_rewritten` (`0`), `references_rewritten`,
    `modify_ebx_count`, and `raw_riff_count`.
-8. Unconditional SBD safeguard (`B1`): run `DuplicatePlayerFaceMenuExtension.UpdateSBDTextures` once
+8. SBD update (`B1`): run `DuplicatePlayerFaceMenuExtension.UpdateSBDTextures` once
    whenever duplicated `SkinnedMeshAsset` entries exist (with the old-to-new asset `Guid` map), so
    each duplicated mesh's `ShaderBlockDepot` binds the duplicated textures (`sbd_updated`, with
-   `sbd_note` saying why when it cannot run). This is an intentional safeguard beyond the plugin's
-   IL, which only falls through to `UpdateSBDTextures` when a `MeshVariationDatabase` or other non-OB
-   asset is processed.
+   `sbd_note` saying why when it cannot run). This is **behaviourally identical** to the plugin
+   (`N1`, audit-c1 `M-2881`): the plugin reaches `UpdateSBDTextures` once per `MeshVariationDatabase`
+   in the folder, every shipped head has at least one (all 1,059 checked), and a repeat call rewrites
+   the same bindings, so calling it once is not a deviation.
 9. Save the `.fbproject` (so on a failed downstream gate, retry against a fresh `.fbproject` path).
 
 `<source-head-folder>` may be the folder (`content/characters/player/players/f/folesnick_11214`), one

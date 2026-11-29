@@ -6,7 +6,7 @@
 [`MOD_INSTALL.md`](../MOD_INSTALL.md) (the pack, the launch route, and the 2026-11-28 run record),
 [`MOD_BUILDING.md`](MOD_BUILDING.md) §8 (what a game patch breaks in a mod), and
 [`OPEN_DECISIONS.md`](OPEN_DECISIONS.md) **D46** (the 0.32 floor) and **D101** (AI targets).
-**State:** `Mu_Buf12v2_b3487916_r3.fbmod` (67,302,323 B, v`1.1-b3487916`, 12/12 built with `pointers_rewritten` 8–38 and saved L3 SBD proof in `data/mod_builds/buf_12_v2_b3487916_r3/sbd_proof/`) applied cleanly after deleting stale `ModData\Mu Faces` (which had triggered the Mod Manager apply-time 1,150-byte `FrostyModExecutor.Run` NRE), then crashed Madden (`0xC0000005` read at offset `0x20`, `Madden27.exe+0x556ac99`) with **no head rendered** on Tyler Bass (`152`). `dnfile` IL inspection of `DuplicationPlugin.dll::DuplicatePlayerFaceMenuExtension` identified **five divergences** in `MmcHarness.cs::FaceDuplicate` (duplicating 9 unwanted EBX types including 7–23 `*_brt` bundles per player — 8 on Bass — fallback `DuplicateRes`, `DuplicationTool.DuplicateAsset`/`AddToBRT`, over-broad pointer/string rewrites, and unfiltered `UpdateSBDTextures`). Removing those divergences for the `r4` Bass single-player smoke (`data/mod_builds/buf_12_v2_b3487916_r4_bass/`) **still reproduced** `0x14556ac99` with an empty `0090_PLAYER_EDIT.png`, uncovering the `r4` root cause: `IsChild` (`IndexOf('/', folder.Length + 1) < 0`) skipped both subfolder `MeshVariationDb_Win32` EBX assets under `anzalonealex_12613` (`<head>_playerhead_brt/MeshVariationDb_Win32` and `<head>_haircap_playerhead_brt/MeshVariationDb_Win32`). `FaceDuplicate` now uses subtree collection (`IsUnder`) plus JR's `M-2871` cleanup (`B1` intentional SBD safeguard, `B2` field-scoped OB/MVDB pointer rewrites with zero substring string rewrites, `B3` `brt_head_added` gate; §5.1–§5.2). Next: rebuild `MmcHarness.exe`, rebuild `r5` Bass / `Mu_Buf12v2`, delete `ModData\Mu Faces`, and re-test on PC-1.
+**State:** `Mu_Buf12v2_b3487916_r3.fbmod` (67,302,323 B, v`1.1-b3487916`, 12/12 built with `pointers_rewritten` 8–38 and saved L3 SBD proof in `data/mod_builds/buf_12_v2_b3487916_r3/sbd_proof/`) applied cleanly after deleting stale `ModData\Mu Faces` (which had triggered the Mod Manager apply-time 1,150-byte `FrostyModExecutor.Run` NRE), then crashed Madden (`0xC0000005` read at offset `0x20`, `Madden27.exe+0x556ac99`) with **no head rendered** on Tyler Bass (`152`). `dnfile` IL inspection of `DuplicationPlugin.dll::DuplicatePlayerFaceMenuExtension` identified **five divergences** in `MmcHarness.cs::FaceDuplicate` (duplicating 9 unwanted EBX types including 7–23 `*_brt` bundles per player — 8 on Bass — fallback `DuplicateRes`, `DuplicationTool.DuplicateAsset`/`AddToBRT`, over-broad pointer/string rewrites, and unfiltered `UpdateSBDTextures`). Removing those divergences for the `r4` Bass single-player smoke (`data/mod_builds/buf_12_v2_b3487916_r4_bass/`) **still reproduced** `0x14556ac99` with an empty `0090_PLAYER_EDIT.png`, exposing the `r4` crash's leading suspect: `IsChild` (`IndexOf('/', folder.Length + 1) < 0`) skipped both subfolder `MeshVariationDb_Win32` EBX assets under `anzalonealex_12613` (`<head>_playerhead_brt/MeshVariationDb_Win32` and `<head>_haircap_playerhead_brt/MeshVariationDb_Win32`). That was **suspected, not proven, until `r5` showed a head**; the `r5` Bass smoke at `f61870dd` (2026-11-29) then passed with zero crash and rendered the painted face cleanly (`0.2789` ArcFace cosine vs `r2`'s `0.0228`, and above Bass's own Blender render `0.2614`; M-2885), which is the evidence that the subtree miss was the cause. `FaceDuplicate` now uses subtree collection (`IsUnder`) plus JR's `M-2871` cleanup (`B1` `UpdateSBDTextures` parity, `B2` field-scoped OB/MVDB pointer rewrites with zero substring string rewrites, `B3` `brt_head_added` gate; §5.1–§5.2).
 
 ---
 
@@ -65,9 +65,9 @@ cohort.json ─┬─ match   → base_asset per player (tone bucket → base co
    `TextureAsset` duplicates to `playerhead_brt` via `BundleRefTableResourceV2.DupeAsset` + a single
    `AssetManager.ModifyRes(brtEntry.ResRid, headBrt)` when `brt_added_count > 0` (emitting `brt_head_added`),
    rewrites external `PointerRef`s strictly on the plugin's `ObjectBlueprint` (`Object.Internal.Mesh`) and
-   `MeshVariationDatabase` (`Entries[].Mesh`, `Materials[].Material`, `Materials[].MaterialVariation.Internal.Shader.TextureParameters[].Value`)
-   fields with zero substring string rewrites (`B2`), and runs `UpdateSBDTextures` unconditionally once
-   whenever duplicated `SkinnedMeshAsset` entries exist (`B1` intentional safeguard). It returns `{ok, new_asset,
+   `MeshVariationDatabase` (`Entries[0].Mesh`, `Entries[0].Materials[].Material`, `Entries[0].Materials[].MaterialVariation.Internal.Shader.TextureParameters[].Value`)
+   fields with zero substring string rewrites (`B2`), throwing when `Entries[0].Mesh` is unmapped, and runs `UpdateSBDTextures` unconditionally once
+   whenever duplicated `SkinnedMeshAsset` entries exist (`B1`, behaviourally identical to the plugin). It returns `{ok, new_asset,
    folder, resources, resource_count, brt_updated, brt_head_added, brt_added_count, sbd_updated, sbd_note,
    references_rewritten, pointers_rewritten, strings_rewritten, skipped_unwanted_count, resources_copied: 0}`.
 2. `_validate_duplicate` (`tools/facescan_build.py:247`) asserts the contract: `new_asset` equals the save's name
@@ -228,19 +228,21 @@ had five divergences from MMC Editor's own *Duplicate Player Face* plugin:
    `AssetManager.ModifyRes(brtEntry.ResRid, head_brt)` once after the loop.
 4. **Over-broad reference rewrites:** The plugin rewrites external pointers ONLY on `ObjectBlueprint` and
    `MeshVariationDatabase` (never `BundleRefTableBlueprintBundle`, `TextureAsset`, or `SkinnedMeshAsset`), scoped to
-   `Object.Internal.Mesh` and `Entries[]` (`.Mesh`, `.Materials[].Material`, `.Materials[].MaterialVariation.Internal.Shader.TextureParameters[].Value`).
+   `Object.Internal.Mesh` and `Entries[0]` (`.Mesh`, `.Materials[].Material`, `.Materials[].MaterialVariation.Internal.Shader.TextureParameters[].Value`).
 5. **Unfiltered `UpdateSBDTextures`:** The plugin passes ONLY duplicated `SkinnedMeshAsset` entries (and only falls
-   through to `UpdateSBDTextures` on `MeshVariationDatabase` / non-`ObjectBlueprint` entries).
+   through to `UpdateSBDTextures` on `MeshVariationDatabase` / non-`ObjectBlueprint` entries). Because every shipped
+   head has at least one MVDB, that path always runs, so the harness's unconditional call is **behaviourally
+   identical** rather than a deviation (`N1`, audit-c1 `M-2881`).
 
-### 5.2 `r4` Bass smoke, subtree `MeshVariationDb_Win32` root cause, and JR's `M-2871` decisions (2026-11-29)
+### 5.2 `r4` Bass smoke, the suspected subtree `MeshVariationDb_Win32` cause, JR's `M-2871` decisions, and the `r5` PASS (2026-11-29)
 
 Testing the initial `r3` plugin alignment in a single-player Bass smoke (`Mu_Buf12v2_b3487916_r4_bass.fbmod`,
 `data/mod_builds/buf_12_v2_b3487916_r4_bass/duplicate_bass_raw.json`: `skipped_unwanted_count: 17`, `brt_added_count: 4`,
 `pointers_rewritten: 2`, `strings_rewritten: 0`, `sbd_updated: true`, zero BRT/preset types in `resources`)
-**reproduced the same `0x14556ac99` crash** with an empty `0090_PLAYER_EDIT.png` (`crash_dumps/`). That exposed the
-missing `r4` root cause:
+**reproduced the same `0x14556ac99` crash** with an empty `0090_PLAYER_EDIT.png` (`crash_dumps/`). That exposed a strong
+suspect for the `r4` crash — **suspected, not proven, until `r5` showed a head**:
 
-- **Subtree `MeshVariationDb_Win32` assets skipped by `IsChild` (`r4` root cause):** `DuplicatePlayerFaceMenuExtension`
+- **Subtree `MeshVariationDb_Win32` assets skipped by `IsChild` (suspected `r4` cause):** `DuplicatePlayerFaceMenuExtension`
   collects assets with `StartsWith(origBasePath)` (the full subtree), whereas `MmcHarness.cs::IsChild` checked
   `name.IndexOf('/', folder.Length + 1) < 0` (direct children only). Under `anzalonealex_12613/`, both
   `anzalonealex_12613_playerhead_brt/MeshVariationDb_Win32` and
@@ -250,13 +252,24 @@ missing `r4` root cause:
   `Scan`, `EbxChildren`, and `ResChildren`, and `Suffix` normalizes nested subpaths (`_playerhead_brt/meshvariationdb_win32`,
   replacing any case-insensitive `prefix`/`baseName` with `newBase`).
 
+**`r5` single-player Tyler Bass (`152`) smoke at `f61870dd` — PASS (`M-2885`, 2026-11-29):** the rebuilt harness
+(scratch compile of `f61870dd`, no crash) made `Mu_Buf12v2_b3487916_r5_bass.fbmod` (`5,472,654` B, 22/22 encrypted
+payloads, both nested `meshvariationdb_win32` EBX present). Launched on `CAREER-TUNE-FC06` through pack `Mu Faces` with
+stale `ModData\Mu Faces` deleted, `EDIT PLAYER` → `APPEARANCE` on Bass rendered the painted `BassTyler_21170` face
+cleanly with **zero crash** (contrast `r3`/`r4`'s `0x14556ac99`), and `facescan_build check` scored ArcFace
+`head_to_headshot` **`0.2789`** — up from `r2`'s `0.0228` and `+0.0175` above Bass's own Blender `r2` render (`0.2614`),
+though still under Tier T's `0.32` floor because Bass's Blender render itself is `0.2614`. That PASS is the evidence
+that the subtree miss was the cause; the symbol-less `0x556ac99` crash address itself stays **unexplained** (no symbols),
+so the mechanism is recorded as confirmed by the `r5` smoke, not by the fault address.
+
 **JR's `M-2871` audit cleanup decisions (2026-11-29, implementing `audit-c1` Q1–Q3):**
 
-- **`B1` (`M1`):** Keep calling `UpdateSbd` unconditionally once whenever `SkinnedMeshAsset` entries were duplicated
-  (an intentional safeguard beyond `DuplicatePlayerFaceMenuExtension`, which only reaches `UpdateSBDTextures` on MVDB /
-  non-OB entries).
+- **`B1` (`M1`):** Keep calling `UpdateSbd` unconditionally once whenever `SkinnedMeshAsset` entries were duplicated.
+  This is **behaviourally identical** to `DuplicatePlayerFaceMenuExtension` (`N1`, audit-c1 `M-2881`): the plugin reaches
+  `UpdateSBDTextures` once per `MeshVariationDatabase` in the folder, every shipped head has at least one MVDB (all
+  1,059 heads checked), and running it more than once rewrites the same bindings, so it is not a deviation.
 - **`B2` (`L1`):** Replace `StringReferences` reflection/substring walking with field-scoped `FacePointerRewriter`
-  matching the plugin IL (`ObjectBlueprint.Object.Internal.Mesh`, `MeshVariationDatabase.Entries[].Mesh`,
+  matching the plugin IL (`ObjectBlueprint.Object.Internal.Mesh`, `MeshVariationDatabase.Entries[0].Mesh`,
   `Materials[].Material` preserving unmapped `ClassGuid` / mapping `OldRootGuid`/`ExportedSubobjects`, and
   `MaterialVariation.Internal.Shader.TextureParameters[].Value`) with **zero** substring string rewrites (`strings_rewritten`
   stays `0`).
@@ -264,9 +277,21 @@ missing `r4` root cause:
   `dest + "/" + newBase`) and require `brt_head_added is True` in `tools/facescan_build.py::_validate_duplicate` (and
   preserve `brt_head_added`, `brt_added_count`, `skipped_unwanted_count` in `manifest.py`).
 - **Intentional `L2.2`–`L2.4` choices documented in `tools/mmc_harness/README.md`:** `M-1838` accessory prefix renaming
-  with preserved direct-child suffix casing (`L2.2`), `ModifyRes` only when `brt_added_count > 0` (`L2.3`), and V2→V1 BRT
-  load fallback (`L2.4`). Note `MeshVariationDb.LoadVariations` reads `<BaseDirectory>\Caches\<ProfileVersion>_mvdb.cache`,
-  so keep `MuHarness\Caches\madden27_mvdb.cache` in sync with `MMC_Editor\Caches\madden27_mvdb.cache`.
+  with preserved direct-child suffix casing (`L2.2` — a deliberate deviation from the plugin, which keeps an
+  accessory's old name), `ModifyRes` only when `brt_added_count > 0` (`L2.3`), and V2→V1 BRT load fallback (`L2.4`).
+  `IsUnder`'s `folder + "/"` is likewise a **deliberate stricter deviation** from the plugin's bare
+  `StartsWith(origBasePath)` (`N2`, audit-c1 `M-2881`): no effect across the game, since 0 prefix siblings exist among
+  the 1,059 head folders. Note `MeshVariationDb.LoadVariations` reads
+  `<BaseDirectory>\Caches\<ProfileVersion>_mvdb.cache`, so keep `MuHarness\Caches\madden27_mvdb.cache` in sync with
+  `MMC_Editor\Caches\madden27_mvdb.cache`.
+
+**Post-`r5` cleanup (`M-2891`, 2026-11-29):** `audit-c1`'s `M-2881` findings are closed. `L2`: the rewritten MVDB is
+`Entries[0]` only (the plugin's own read, IL_075a-112d) and an unmapped `Entries[0].Mesh` now **throws** instead of
+being skipped — matching the plugin, which indexes its old-to-new map with that `FileGuid` and throws on a miss.
+`L3`: the saved `r4` artefact test is relabelled as a historical pre-fix record and an `r5` artefact test asserts the
+table in `data/audit_reports/audit-c1/facescan-isunder-f61870d/report.md` (14 resources, 8 pointers / 4 non-root,
+`brt_head_added`, 17 skipped, both nested MVDB names). `N1`–`N3`: `B1` documented as parity, `IsUnder` labelled a
+deliberate stricter deviation, and the unused `srcRes` scan output removed.
 
 ---
 
@@ -276,7 +301,7 @@ missing `r4` root cause:
 |---|---|---|---|
 | **H1** | **PROVEN (`references_rewritten: 0`, now fixed offline):** the duplicated `ObjectBlueprint` pointed `.Object.Mesh` at the donor mesh, which bound the donor texture (while `UpdateSbd` and `AddToBRT` succeeded) | **T2** (`t2_diag/before/` proved `0`; `t2_diag/after/` proved `pointers_rewritten: 10` and `.Object.Mesh` → `basstyler_21170_mesh`; rebuild + PC capture next) | Done offline; rebuild + PC capture next |
 | **H2** | **DISPROVEN (`Mu Base` control):** `PLYR_ASSETNAME` already resolves to the duplicate (`152, 66, 518` drop to `gen_*` under `Mu Base` and switch to the donor mesh under `Mu Faces`) | **T3** (only needed if rebuilding after `:3277` fix still leaves a fallback) | 25 min, PC |
-| **H3** | **SUSPECTED (`r3`/`r4` crash + `dnfile` IL dump, updated in `MmcHarness.cs`):** `r3` duplicated 7–23 `*_brt` bundles per player (8 on Bass) and polluted `playerhead_brt`; removing those in `r4` Bass smoke still hit `0xC0000005` at `Madden27.exe+0x556ac99` (reading `0x20`, empty `0090_PLAYER_EDIT.png`), revealing `IsChild` had skipped both subfolder `MeshVariationDb_Win32` EBX assets (`L3` note: without symbols, `0x556ac99` cannot be tied definitively to BRT/mesh/shader code) | Subtree collection (`IsUnder`) + `B1`–`B3` cleanup in `MmcHarness.cs` (§5.1–§5.2); rebuild `MmcHarness.exe` + `r5` Bass smoke next | Done offline; rebuild + PC capture next |
+| **H3** | **CONFIRMED by the `r5` smoke (was SUSPECTED):** `r3` duplicated 7–23 `*_brt` bundles per player (8 on Bass) and polluted `playerhead_brt`; removing those in the `r4` Bass smoke still hit `0xC0000005` at `Madden27.exe+0x556ac99` (reading `0x20`, empty `0090_PLAYER_EDIT.png`), revealing `IsChild` had skipped both subfolder `MeshVariationDb_Win32` EBX assets. `r5` at `f61870dd` (subtree collection + `B1`–`B3`) rendered the painted face with **zero crash** (`M-2885`), so the subtree miss was the cause; the symbol-less `0x556ac99` address itself stays unexplained (`L3` note) | Subtree collection (`IsUnder`) + `B1`–`B3` cleanup in `MmcHarness.cs` (§5.1–§5.2); `r5` Bass smoke on PC-1 | Done: `r5` PASS (`M-2885`) |
 | **H4** | The crop/scoring changes the number | **T5**: `NECK_OVERSHOOT_MAX_SHARE = 0.04` re-scored `buf_12_v2/qa.csv` (Bishop `213` → `0.1055`, 8-player mean `0.0518`, 0/8); Doman/Durant/Bell crop fixes still open | `0.04` cap re-scored; Doman/Durant/Bell open |
 
 H1 (`MmcHarness.cs:3277` `StringReferences` leaving `.Object.Mesh` on the donor) is proven by T2 + `Mu Base`; H2 is no longer supported after `Mu Base` proved `PLYR_ASSETNAME` resolves the head.

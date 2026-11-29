@@ -2840,12 +2840,12 @@ namespace MuHarness
     ///    with a single AssetManager.ModifyRes(brtEntry.ResRid, headBrt) after the loop; track
     ///    brt_head_added for the head ObjectBlueprint itself.
     /// 5. Rewrite external PointerRefs strictly on the plugin's ObjectBlueprint (Object.Internal.Mesh)
-    ///    and MeshVariationDatabase (Entries[].Mesh, Materials[].Material,
-    ///    Materials[].MaterialVariation.Internal.Shader.TextureParameters[].Value) fields, with zero
-    ///    substring string rewrites (preserving OldRootGuid, exported subobjects, EbxWriterUnblock,
+    ///    and MeshVariationDatabase (Entries[0].Mesh, Entries[0].Materials[].Material,
+    ///    Entries[0].Materials[].MaterialVariation.Internal.Shader.TextureParameters[].Value) fields, with
+    ///    zero substring string rewrites (preserving OldRootGuid, exported subobjects, EbxWriterUnblock,
     ///    and raw-RIFF guards).
     /// 6. Run DuplicatePlayerFaceMenuExtension.UpdateSBDTextures on duplicated SkinnedMeshAsset
-    ///    entries only with the old-to-new asset Guid map (intentional safeguard beyond the plugin).
+    ///    entries only with the old-to-new asset Guid map (behaviourally identical to the plugin, N1).
     /// </summary>
     static class FaceDuplicate
     {
@@ -2919,8 +2919,8 @@ namespace MuHarness
                 throw new HarnessException("the new name resolves to the source folder itself: " + folder);
 
             List<EbxAssetEntry> srcEbx, dstEbx;
-            List<ResAssetEntry> srcRes, dstRes;
-            Scan(folder, dest, out srcEbx, out dstEbx, out srcRes, out dstRes);
+            List<ResAssetEntry> dstRes;
+            Scan(folder, dest, out srcEbx, out dstEbx, out dstRes);
             if (dstEbx.Count + dstRes.Count > 0)
                 throw new HarnessException("destination already exists: " + dest + " (" + (dstEbx.Count + dstRes.Count) + " entries)");
             if (srcEbx.Count == 0) throw new HarnessException("source face has no ebx assets: " + folder);
@@ -3075,9 +3075,10 @@ namespace MuHarness
             if (oldMesh == null || newMesh == null)
                 throw new HarnessException("no mesh asset after duplication (" + dest + "/" + newBase + "_mesh); a player head's mesh must be <name>_mesh");
 
-            // Intentional safeguard beyond DuplicatePlayerFaceMenuExtension: the plugin only falls
-            // through to UpdateSBDTextures on MeshVariationDatabase / non-ObjectBlueprint entries,
-            // whereas we always update ShaderBlockDepot whenever SkinnedMeshAsset entries were duplicated.
+            // Behaviourally identical to DuplicatePlayerFaceMenuExtension (N1, audit-c1 M-2881): the
+            // plugin reaches UpdateSBDTextures once per MeshVariationDatabase in the folder, and every
+            // shipped head has at least one, so it always runs there too; calling it once here instead
+            // of once per MVDB changes nothing, because a repeat call rewrites the same bindings.
             var skinnedMeshes = duplicated
                 .Where(e => !string.IsNullOrEmpty(e.Type) && string.Equals(e.Type, "SkinnedMeshAsset", StringComparison.OrdinalIgnoreCase))
                 .ToList();
@@ -3324,10 +3325,10 @@ namespace MuHarness
 
         /// <summary>One ebx pass and one res pass collect the source subtree and check the destination.</summary>
         static void Scan(string folder, string dest, out List<EbxAssetEntry> srcEbx, out List<EbxAssetEntry> dstEbx,
-            out List<ResAssetEntry> srcRes, out List<ResAssetEntry> dstRes)
+            out List<ResAssetEntry> dstRes)
         {
             srcEbx = new List<EbxAssetEntry>(); dstEbx = new List<EbxAssetEntry>();
-            srcRes = new List<ResAssetEntry>(); dstRes = new List<ResAssetEntry>();
+            dstRes = new List<ResAssetEntry>();
             foreach (var e in Boot.Am.EnumerateEbx("", false, false, true, ""))
             {
                 if (IsUnder(e.Name, folder)) srcEbx.Add(e);
@@ -3335,8 +3336,9 @@ namespace MuHarness
             }
             foreach (var e in Boot.Am.EnumerateRes(0, false, ""))
             {
-                if (IsUnder(e.Name, folder)) srcRes.Add(e);
-                else if (IsUnder(e.Name, dest)) dstRes.Add(e);
+                // Only the destination side is needed (a non-empty dstRes refuses the duplicate); the
+                // source folder's res entries are read back through ResChildren after duplication.
+                if (!IsUnder(e.Name, folder) && IsUnder(e.Name, dest)) dstRes.Add(e);
             }
         }
 
@@ -3532,32 +3534,28 @@ namespace MuHarness
             PropertyInfo entriesProp;
             object entriesObj;
             if (!TryGetProp(root, "Entries", out entriesProp, out entriesObj) || entriesObj == null)
-                return;
+                throw new HarnessException("MeshVariationDatabase has no Entries, so Entries[0].Mesh cannot be rewritten");
+            // The plugin (IL_075a-112d) reads and rewrites Entries[0] only; it never walks the list.
             var entriesList = entriesObj as IList;
-            if (entriesList != null)
-            {
-                for (int i = 0; i < entriesList.Count; i++)
-                {
-                    object mvEntry = entriesList[i];
-                    if (mvEntry == null) continue;
-                    if (RewriteMvEntry(mvEntry) && mvEntry.GetType().IsValueType)
-                        entriesList[i] = mvEntry;
-                }
-            }
-            else if (entriesObj is IEnumerable)
-            {
-                foreach (var mvEntry in (IEnumerable)entriesObj)
-                {
-                    if (mvEntry != null) RewriteMvEntry(mvEntry);
-                }
-            }
+            if (entriesList == null || entriesList.Count == 0)
+                throw new HarnessException("MeshVariationDatabase has no Entries[0], so its Mesh cannot be rewritten");
+            object mvEntry = entriesList[0];
+            if (mvEntry == null)
+                throw new HarnessException("MeshVariationDatabase Entries[0] is null, so its Mesh cannot be rewritten");
+            if (RewriteMvEntry(mvEntry) && mvEntry.GetType().IsValueType)
+                entriesList[0] = mvEntry;
         }
 
         bool RewriteMvEntry(object mvEntry)
         {
             bool changed = false;
-            if (RewritePointerProperty(mvEntry, "Mesh", false))
-                changed = true;
+            // The plugin indexes its old-to-new map with Entries[0].Mesh.External.FileGuid, so an
+            // unmapped (or non-external) mesh throws there; match that literally instead of skipping.
+            if (!RewritePointerProperty(mvEntry, "Mesh", false))
+                throw new HarnessException(
+                    "MeshVariationDatabase Entries[0].Mesh is not an external pointer to a duplicated asset (unmapped mesh); "
+                    + "DuplicatePlayerFaceMenuExtension throws here rather than skipping the entry");
+            changed = true;
 
             PropertyInfo matsProp;
             object matsObj;
