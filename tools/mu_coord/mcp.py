@@ -11,7 +11,7 @@ same code answers two transports:
 - **HTTP**, for a remote client: `POST /mcp` on the FastAPI daemon (`server.py`) hands the body to the same
   `McpServer.handle_raw`, so PC-2 and PC-1 see identical tools and resources.
 
-The contract is the plan's (§2.5): **13 tools** (`coord_register` … `coord_get_artifact`) and **5 resources**
+The contract is the plan's (§2.5): **14 tools** (`coord_register` … `coord_get_artifact`) and **5 resources**
 (`coord://status`, `coord://board`, `coord://leases`, `coord://tasks/open`, `coord://decisions/open`), with
 `initialize` negotiating `2025-03-26` or `2024-11-05`. Two behaviours are deliberate and tested:
 
@@ -27,10 +27,11 @@ Tailscale) without a second implementation.
 from __future__ import annotations
 
 import json
+import sqlite3
 import sys
 
 from tools.mu_coord.client import CoordClient
-from tools.mu_coord.store import CoordError
+from tools.mu_coord.store import CoordError, DatabaseBusyError, is_sqlite_busy
 
 SERVER_NAME = "mu-coord"
 SERVER_VERSION = "1.0.0"
@@ -190,7 +191,7 @@ _TOOL_SPECS = [
                 "sender_model": _prop(_STRING, "exact model id"),
                 "kind": _prop(_STRING, "message kind",
                               enum=["NOTICE", "CLAIM", "ANSWER", "QUESTION", "HANDOFF", "RELEASE", "SIGN-OFF"]),
-                "summary": _prop(_STRING, "the message, ≤1500 characters; link a doc for more"),
+                "summary": _prop(_STRING, "full message text; the compact summary is capped at 1500 characters"),
                 "topic": _prop(_STRING, "general | audit | builds | pc1 | pc2 | decisions | infra"),
                 "to_labels": _prop(_ARRAY, "exact session labels, or ['all']", items={"type": _STRING}),
                 "to_roles": _prop(_ARRAY, "roles: all, auditor, builder, orchestrator, pc_driver (pc1/pc2), "
@@ -204,6 +205,15 @@ _TOOL_SPECS = [
                                    enum=["agent"]),
             },
             "required": ["sender_label", "sender_model", "kind", "summary"],
+        },
+    },
+    {
+        "name": "coord_show",
+        "description": "Read a message and its full body by board number.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": _prop(_STRING, "board number, e.g. M-2840")},
+            "required": ["id"],
         },
     },
     {
@@ -449,6 +459,7 @@ class McpServer:
             "coord_renew_lease": self._renew_lease,
             "coord_release_lease": self._release_lease,
             "coord_post": self._post,
+            "coord_show": lambda args: self.client.get_message(args["id"]),
             "coord_inbox": self._inbox,
             "coord_ack": self._ack,
             "coord_task_create": self._task_create,
@@ -560,6 +571,14 @@ class McpServer:
         arguments = _validate_arguments(spec["inputSchema"], params.get("arguments"), name)
         try:
             return _text_result(self._handlers[name](arguments))
+        except (DatabaseBusyError, sqlite3.OperationalError) as exc:
+            if isinstance(exc, sqlite3.OperationalError) and not is_sqlite_busy(exc):
+                raise
+            return {
+                "content": [{"type": "text", "text": f"DatabaseBusy: {exc}"}],
+                "structuredContent": {"error": "DatabaseBusy", "message": str(exc)},
+                "isError": True,
+            }
         except CoordError as exc:
             return {"content": [{"type": "text", "text": str(exc)}], "isError": True}
 

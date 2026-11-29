@@ -430,7 +430,7 @@ def test_http_mcp_endpoint_speaks_json_rpc(client):
     assert initialize.json()["result"]["serverInfo"]["name"] == "mu-coord"
 
     tools = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
-    assert len(tools.json()["result"]["tools"]) == 13
+    assert len(tools.json()["result"]["tools"]) == 14
 
     resources = client.post("/mcp", json={"jsonrpc": "2.0", "id": 3, "method": "resources/list", "params": {}})
     assert [entry["uri"] for entry in resources.json()["result"]["resources"]] == [
@@ -983,7 +983,7 @@ def test_default_client_receives_database_busy_error_from_live_server(tmp_path):
     blocker = sqlite3.connect(str(db_path), isolation_level=None)
     try:
         blocker.execute("BEGIN IMMEDIATE")
-        client = CoordClient(url=f"http://127.0.0.1:{port}", env={})
+        client = CoordClient(url=f"http://127.0.0.1:{port}", db_path=db_path, env={})
         t0 = time.monotonic()
         with pytest.raises(DatabaseBusyError, match="busy"):
             client.post_message("alpha", "deepseek-v4.1-flash", "NOTICE", "during lock", to_labels=["all"])
@@ -1000,3 +1000,77 @@ def test_default_client_receives_database_busy_error_from_live_server(tmp_path):
         thread.join(timeout=15)
         assert store.status_snapshot()["counts"]["messages"] == 0
         store.close()
+
+
+def test_message_body_round_trips_over_http_and_mcp(client):
+    register(client)
+    body = " \r\n" + "é" * 6000 + "\r\n  "
+    posted = post(client, summary=body).json()
+    assert len(posted["summary"]) == 1500
+    assert client.get(f"/messages/{posted['number']}").json()["body"] == body
+
+    def call(tool, arguments):
+        response = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                             "params": {"name": tool, "arguments": arguments}})
+        result = response.json()["result"]
+        assert not result.get("isError"), result
+        return json.loads(result["content"][0]["text"])
+
+    message = call("coord_post", {"sender_label": "alpha", "sender_model": "deepseek-v4.1-flash",
+                                  "kind": "NOTICE", "summary": body})
+    assert call("coord_show", {"id": message["number"]})["body"] == body
+    assert post(client, summary="short").json()["summary"] == "short"
+
+
+def test_mcp_reports_typed_sqlite_busy(client, store):
+    import sqlite3
+
+    register(client)
+    with sqlite3.connect(store.db_path) as blocker:
+        blocker.execute("BEGIN IMMEDIATE")
+        result = client.post("/mcp", json={
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "coord_post", "arguments": {
+                "sender_label": "alpha", "sender_model": "deepseek-v4.1-flash",
+                "kind": "NOTICE", "summary": "blocked"}},
+        }).json()
+    assert result["result"]["isError"]
+    assert result["result"]["structuredContent"]["error"] == "DatabaseBusy"
+
+
+def test_queued_http_writes_share_request_budget(tmp_path):
+    import sqlite3
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from tools.mu_coord.client import CoordClient, DEFAULT_TIMEOUT
+    from tools.mu_coord.server import start_background_server
+    from tools.mu_coord.store import DatabaseBusyError
+
+    db = tmp_path / "coord.db"
+    with CoordStore(db) as scratch:
+        scratch.register_session("alpha", "gpt-6.2-sol", "codex", "builder", "pc1")
+    board = tmp_path / "board.md"
+    app = create_app(db_path=db, board_path=board)
+    server, thread, port = start_background_server(app)
+    barrier = threading.Barrier(5)
+
+    def attempt():
+        with CoordClient(url=f"http://127.0.0.1:{port}", db_path=db, env={}) as client:
+            assert client.mode == "http"
+            barrier.wait(timeout=5)
+            started = time.monotonic()
+            with pytest.raises(DatabaseBusyError):
+                client.post_message("alpha", "gpt-6.2-sol", "NOTICE", "blocked")
+            return time.monotonic() - started
+
+    try:
+        with sqlite3.connect(db) as blocker, ThreadPoolExecutor(5) as pool:
+            blocker.execute("BEGIN IMMEDIATE")
+            elapsed = list(pool.map(lambda _: attempt(), range(5)))
+        assert max(elapsed) < DEFAULT_TIMEOUT - 1
+        assert app.state.coord_store.conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)

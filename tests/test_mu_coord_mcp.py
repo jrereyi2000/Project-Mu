@@ -2,7 +2,7 @@
 
 The point of these tests is that the server is the *harness's* server, not a Python object under test: a client starts
 `python3 -m tools.mu_coord mcp-stdio` the way Claude Code or OpenCode would, sends one JSON line per request, and reads
-one JSON line per response. All 13 tools and all 5 resources are exercised that way — registering, heartbeating,
+one JSON line per response. All 14 tools and all 5 resources are exercised that way — registering, heartbeating,
 claiming, renewing, posting, reading an inbox, acknowledging, creating and moving a task, storing and reading an
 artifact, releasing and signing off — and then the same conversation runs over `POST /mcp` on the FastAPI app.
 
@@ -31,7 +31,7 @@ from tools.mu_coord.server import create_app
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_TOOLS = (
     "coord_register", "coord_heartbeat", "coord_signoff", "coord_claim_lease", "coord_renew_lease",
-    "coord_release_lease", "coord_post", "coord_inbox", "coord_ack", "coord_task_create", "coord_task_update",
+    "coord_release_lease", "coord_post", "coord_show", "coord_inbox", "coord_ack", "coord_task_create", "coord_task_update",
     "coord_put_artifact", "coord_get_artifact",
 )
 EXPECTED_RESOURCES = (
@@ -124,7 +124,7 @@ def error_text(result):
 
 # ---------------------------------------------------------------------------------------------- stdio: tools ---
 
-def test_stdio_handshake_all_thirteen_tools_and_five_resources(tmp_path):
+def test_stdio_handshake_all_fourteen_tools_and_five_resources(tmp_path):
     with StdioSession(tmp_path / "coord.db") as session:
         # initialize / notifications/initialized: the MCP opening every harness performs.
         initialize = session.request("initialize", {"protocolVersion": "2025-03-26", "capabilities": {},
@@ -137,7 +137,7 @@ def test_stdio_handshake_all_thirteen_tools_and_five_resources(tmp_path):
         session.notify("notifications/initialized")               # a notification answers nothing
 
         listed = session.request("tools/list")["result"]["tools"]
-        assert len(listed) == 13
+        assert len(listed) == 14
         assert tuple(tool["name"] for tool in listed) == EXPECTED_TOOLS
         for tool in listed:
             assert tool["description"] and tool["inputSchema"]["type"] == "object"
@@ -182,6 +182,7 @@ def test_stdio_handshake_all_thirteen_tools_and_five_resources(tmp_path):
         assert message["number"] == "M-0001"
         assert message["deliveries"][0]["status"] == "pending"
         assert message["topic"] == "builds"
+        assert payload(session.call("coord_show", id=message["number"]))["body"] == message["summary"]
 
         # 7. coord_inbox
         inbox = payload(session.call("coord_inbox", label="audit-cp"))
@@ -220,7 +221,7 @@ def test_stdio_handshake_all_thirteen_tools_and_five_resources(tmp_path):
         missing = session.call("coord_get_artifact", artifact_id="ART-9999")
         assert "no artifact" in error_text(missing)
 
-        # 13. coord_release_lease, then 14. coord_signoff (all 13 names have now been called).
+        # 13. coord_release_lease, then 14. coord_signoff (all 14 names have now been called).
         released = payload(session.call("coord_release_lease", resource_key="file:tools/mu_coord/server.py",
                                         actor_label="alpha", reason="done editing"))
         assert released["released"] is True
@@ -349,7 +350,7 @@ def test_http_mcp_accepts_notifications_batches_and_parse_errors(http_client):
     assert batch.status_code == 200
     answers = batch.json()
     assert [answer["id"] for answer in answers] == [1, 2]
-    assert len(answers[1]["result"]["tools"]) == 13
+    assert len(answers[1]["result"]["tools"]) == 14
 
     parse_error = http_client.post("/mcp", content=b"{not json", headers={"Content-Type": "application/json"})
     assert parse_error.status_code == 200

@@ -112,13 +112,6 @@ from pathlib import Path
 
 from tools.agent_board_rotate import BOARD, bare_label, split_board
 
-# The rotation's own loose start-of-message pattern, but with the digits captured: a header the strict parser rejects
-# still holds its number, and reissuing it would give two messages one number. A body cannot add one — the tool refuses
-# a body line at column 0 that starts `## ` (see BODY_FORGER_RE) — so every match here is a line a writer meant as a
-# message, and the max is still taken over every one of them, not just the last. `\d{4,}`: four digits are the board's
-# padding, and a fifth or sixth digit is a number that outgrew it (plan §0 S5), never a different shape.
-MESSAGE_RE = re.compile(r"^## M-(\d{4,}) ", re.M)
-
 # What a body may not carry at column 0: the message header the scanner counts, and the Kind line the sign-off reader
 # reads. Both are refused rather than escaped (the docstring says why). A decision body may not carry a `### D<n>`
 # section or the status line either, for the same reason inside the decision file.
@@ -269,14 +262,15 @@ def resolve_box(explicit=None, env=None, label=None):
                     "pass --box pc1|pc2 or set MU_BOX; no decision number allocated")
 
 
-def read_text(path, what):
+def read_text(path, what, *, newline=None):
     """`path`'s text, or PostError as one plain line: a missing file and a non-UTF-8 file are both refusals.
 
     The invalid-UTF-8 branch is audit-c1's L2: a `UnicodeDecodeError` used to reach the caller as a traceback, because
     only `OSError` was caught.
     """
     try:
-        return Path(path).read_text(encoding="utf-8")
+        with open(path, encoding="utf-8", newline=newline) as stream:
+            return stream.read()
     except UnicodeDecodeError as exc:
         raise PostError(f"{path} is not valid UTF-8 ({exc.reason} at byte {exc.start}), so the {what} cannot be read")
     except OSError as exc:
@@ -310,8 +304,9 @@ def next_number(text):
     number, and reissuing it would make two different messages share one number. It cannot be forged through this tool
     because `check_body` refuses a body line at column 0 that would look like a header.
     """
-    numbers = [int(found) for found in MESSAGE_RE.findall(text)]
-    nxt = max(numbers) + 1 if numbers else 1
+    from tools.mu_coord.render import board_floor
+
+    nxt = board_floor(text) + 1
     if nxt > MAX_NUMBER:
         raise PostError(f"the board has reached M-{MAX_NUMBER}; a message number cannot grow past six digits")
     return nxt
@@ -607,7 +602,9 @@ class CoordBridge:
         where, handle = self._connect()
         labels = _labels_for(to)
         reference = _first_reference(re_line)
-        board_max = max((int(found) for found in MESSAGE_RE.findall(board_text)), default=0)
+        from tools.mu_coord.render import board_floor
+
+        board_max = board_floor(board_text)
         if where == "remote":
             # Audit-c1 F3/M-2795: only PC-2 asks PC-1's daemon to project onto PC-1's board; PC-1 callers (even via
             # Tailscale IP) already hold `<board>.lock` and write the board themselves.
@@ -769,7 +766,12 @@ def resolve_bridge(env=None, *, label=None, explicit_box=None, mode=None):
         mode = "auto"
     if mode == "off":
         return None, warnings
-    url = (env.get(COORD_URL_ENV) or "").strip()
+    raw_url = env.get(COORD_URL_ENV)
+    if raw_url is None and env_arg is None:
+        from tools.mu_coord.client import read_safe_dotenv
+
+        raw_url = read_safe_dotenv(env=env).get(COORD_URL_ENV)
+    url = (raw_url or "").strip()
     db_path = _coord_db_path(env)
     exists = db_path is not None and Path(db_path).is_file()
     if not url and not exists:
@@ -851,9 +853,9 @@ def post(path, *, kind, to, re_line, body, label, model, lock_timeout, bridge=No
             warnings.append(f"{PROJECTION_ENV}=render needs an active coord bridge; the message was appended instead")
         elif number is not None and mode == "render":
             try:
-                from tools.mu_coord.render import write_atomic
+                from tools.mu_coord.render import write_board_projection
 
-                write_atomic(path, bridge.render_board())
+                write_board_projection(path, bridge.render_board())
                 rendered = True
             except Exception as exc:            # a projection failure falls back to the verbatim mirror
                 warnings.append(f"coord projection: {type(exc).__name__}: {exc}; the message was appended instead")
@@ -1074,8 +1076,10 @@ def check_reference(value):
 
 def _read_body(path):
     if path == "-":
+        if hasattr(sys.stdin, "buffer"):
+            return sys.stdin.buffer.read().decode("utf-8")
         return sys.stdin.read()
-    return read_text(path, "body")
+    return read_text(path, "body", newline="")
 
 
 def _decision_title(value):

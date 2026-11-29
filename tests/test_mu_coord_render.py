@@ -260,3 +260,36 @@ def test_render_neutralises_parentheses_in_synthetic_sender_model():
         assert match is not None, header
         assert bare_label(match.group(3)) == "alpha"
         assert ORCHESTRATOR_RE.search(match.group(3)) is None
+
+
+def test_render_archives_verbatim_board_and_preserves_long_body(tmp_path):
+    from tools.mu_coord.client import CoordClient
+
+    board = tmp_path / "AGENT_CONVERSATION.md"
+    original = b"# Legacy\r\n\r\n## M-1000 legacy\r\n**Kind:** NOTICE\r\nVerbatim  \r\n"
+    board.write_bytes(original)
+    body = "long body " * 600
+    with CoordClient(db_path=tmp_path / "coord.db", board_path=board, projection_mode="render", env={}) as client:
+        client.register_session("alpha", "gpt-6.2-sol", "codex", "builder", "pc1")
+        message = client.post_message("alpha", "gpt-6.2-sol", "NOTICE", body)
+        assert client.get_message(message["number"])["body"] == body
+    archives = list((tmp_path / "docs" / "agent_board_archive").glob("*.md"))
+    assert len(archives) == 1
+    assert archives[0].read_bytes() == original
+    assert board.read_text().startswith("<!-- Auto-rendered from mu_coord")
+    assert f"show {message['number']}" in board.read_text()
+
+
+def test_archive_failure_appends_without_overwriting(tmp_path):
+    from tools.mu_coord.client import CoordClient
+
+    board = tmp_path / "board.md"
+    original = b"## M-1000 legacy\n**Kind:** NOTICE\nVerbatim  \n"
+    board.write_bytes(original)
+    (tmp_path / "docs").touch()
+    with CoordClient(db_path=tmp_path / "coord.db", board_path=board, projection_mode="render", env={}) as client:
+        client.register_session("alpha", "gpt-6.2-sol", "codex", "builder", "pc1")
+        message = client.post_message("alpha", "gpt-6.2-sol", "NOTICE", "new body")
+    assert any("archive" in warning and "appended" in warning for warning in message["warnings"])
+    assert board.read_bytes().startswith(original)
+    assert b"new body" in board.read_bytes()

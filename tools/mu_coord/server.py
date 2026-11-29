@@ -37,6 +37,7 @@ import os
 import sqlite3
 import threading
 import time
+from contextvars import ContextVar
 from ipaddress import IPv4Address, IPv6Address, ip_network
 
 from fastapi import FastAPI, Query, Request, Response
@@ -59,6 +60,8 @@ from tools.mu_coord.schema import resolve_board_path, resolve_db_path
 from tools.mu_coord.store import (
     CoordError,
     CoordStore,
+    DatabaseBusyError,
+    is_sqlite_busy,
     FencingTokenError,
     LeaseConflictError,
     NotPermittedError,
@@ -75,6 +78,7 @@ DEFAULT_PORT = 17430
 # Server SQLite busy timeout (audit-c1 N2/M-2805): strictly shorter than CoordClient's 10 s HTTP timeout so a
 # contended write lock answers HTTP 503 DatabaseBusy instead of racing the client's socket timeout.
 SERVER_BUSY_TIMEOUT_MS = 2_500
+_REQUEST_DEADLINE = ContextVar("coord_request_deadline", default=None)
 PORT_ENV = "MU_COORD_PORT"
 BIND_HOST_ENV = "MU_COORD_BIND_HOST"
 TOKEN_ENV = "MU_COORD_TOKEN"
@@ -304,7 +308,11 @@ class RequestGuard:
                     f"cannot reach this endpoint without a preflight the server never grants",
                     error="Forbidden",
                 )
-        return await self.app(scope, receive, send)
+        token = _REQUEST_DEADLINE.set(time.monotonic() + SERVER_BUSY_TIMEOUT_MS / 1000)
+        try:
+            return await self.app(scope, receive, send)
+        finally:
+            _REQUEST_DEADLINE.reset(token)
 
 
 # The class's old name, kept because docs and earlier code call it "the address guard".
@@ -318,15 +326,46 @@ class StoreGuard:
 
     def __init__(self, store):
         self.store = store
-        self.lock = threading.RLock()
+        self._lock = threading.RLock()
+        self._busy_timeout_ms = store.conn.execute("PRAGMA busy_timeout").fetchone()[0]
+
+    @staticmethod
+    def projection_timeout(configured):
+        deadline = _REQUEST_DEADLINE.get()
+        return configured if deadline is None else max(0, min(configured, deadline - time.monotonic()))
+
+    def __enter__(self):
+        # AnyIO propagates the ASGI request context into the endpoint worker thread.
+        deadline = _REQUEST_DEADLINE.get()
+        if deadline is None:
+            self._lock.acquire()
+            return
+        if not self._lock.acquire(timeout=max(0, deadline - time.monotonic())):
+            raise DatabaseBusyError("coordination store is busy")
+        try:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise DatabaseBusyError("coordination request expired waiting for the busy store")
+            timeout_ms = min(self._busy_timeout_ms, int(remaining * 1000))
+            self.store.conn.execute(f"PRAGMA busy_timeout = {timeout_ms}")
+        except BaseException:
+            self._lock.release()
+            raise
+
+    def __exit__(self, exc_type, exc, traceback):
+        try:
+            if _REQUEST_DEADLINE.get() is not None:
+                self.store.conn.execute(f"PRAGMA busy_timeout = {self._busy_timeout_ms}")
+        finally:
+            self._lock.release()
 
     def run(self, function, *args, **kwargs):
-        with self.lock:
+        with self:
             return function(*args, **kwargs)
 
     def health(self):
         """`/health`: the database file, its journal mode, row counts and the daemon's uptime."""
-        with self.lock:
+        with self:
             connection = self.store.conn
             journal = connection.execute("PRAGMA journal_mode").fetchone()[0]
             counts = {
@@ -339,13 +378,13 @@ class StoreGuard:
 
     def events_after(self, seq, limit=EVENT_BATCH):
         """Events with `seq > after`, oldest first, as dicts; the SSE stream's one query."""
-        with self.lock:
+        with self._lock:
             rows = self.store.conn.execute(
                 "SELECT * FROM events WHERE seq > ? ORDER BY seq LIMIT ?", (int(seq), int(limit))).fetchall()
             return [dict(row) for row in rows]
 
     def latest_event_seq(self):
-        with self.lock:
+        with self:
             row = self.store.conn.execute("SELECT COALESCE(MAX(seq), 0) FROM events").fetchone()
             return int(row[0] or 0)
 
@@ -524,16 +563,16 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
         env = _project_env()
         if on_render_only and resolve_projection_mode(explicit=projection_mode, env=env) != "render":
             return []
-        return try_project_board(resolved_board, store=store, lock=guard.lock, message=message,
-                                 mode=projection_mode, env=env, timeout=projection_timeout)
+        return try_project_board(resolved_board, store=store, lock=guard, message=message,
+                                 mode=projection_mode, env=env, timeout=guard.projection_timeout(projection_timeout))
 
     # `/mcp` is strictly for agents: never inherit the daemon's `os.environ` or `MU_COORD_JR_TOKEN` (audit-c1 N1).
     mcp_server = McpServer(CoordClient(
-        store=store, lock=guard.lock, env={}, jr_token="",
+        store=store, lock=guard, env={}, jr_token="",
         board_path=(resolved_board if resolved_board is not None else False),
         projection_mode=(projection_mode if projection_mode is not None
                          else (lambda: _project_env().get(PROJECTION_ENV))),
-        projection_timeout=projection_timeout,
+        projection_timeout=lambda: guard.projection_timeout(projection_timeout),
     ))
     started = time.time() if started_at is None else float(started_at)
     auth_token = (token if token is not None else os.environ.get(TOKEN_ENV, "")).strip()
@@ -553,20 +592,24 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
     app.state.coord_jr_token = jr_secret
     app.add_middleware(RequestGuard, token=auth_token, bind_host=bind)
 
+    def busy_response(message):
+        return JSONResponse(
+            {"detail": {"error": "DatabaseBusy", "message": message}},
+            status_code=503,
+            headers={"Retry-After": "1"},
+        )
+
     @app.exception_handler(CoordError)
     async def _coord_error(_request: Request, exc: CoordError):
+        if isinstance(exc, DatabaseBusyError):
+            return busy_response(str(exc))
         return JSONResponse({"detail": {"error": type(exc).__name__, "message": str(exc)}},
                             status_code=_status_for(exc))
 
     @app.exception_handler(sqlite3.OperationalError)
     async def _sqlite_operational_error(_request: Request, exc: sqlite3.OperationalError):
-        lower = str(exc).casefold()
-        if "locked" in lower or "busy" in lower:
-            return JSONResponse(
-                {"detail": {"error": "DatabaseBusy", "message": f"coordination database is busy: {exc}"}},
-                status_code=503,
-                headers={"Retry-After": "1"},
-            )
+        if is_sqlite_busy(exc):
+            return busy_response(f"coordination database is busy: {exc}")
         raise exc
 
     # -- health & status ------------------------------------------------------------------------------------
@@ -617,11 +660,11 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
                     summary=body.summary, post_message=True, jr=jr_auth, board_max=floor,
                 ),
                 store=store,
-                lock=guard.lock,
+                lock=guard,
                 caller_board_max=body.board_max,
                 mode=projection_mode,
                 env=_project_env(),
-                timeout=projection_timeout,
+                timeout=guard.projection_timeout(projection_timeout),
                 project=True,
                 extract_message=lambda res: res.get("message") if isinstance(res, dict) else None,
             )
@@ -708,13 +751,17 @@ def create_app(*, store=None, db_path=None, token=None, started_at=None, jr_toke
                 principal=body.principal, jr=jr_auth, board_max=floor,
             ),
             store=store,
-            lock=guard.lock,
+            lock=guard,
             caller_board_max=body.board_max,
             mode=projection_mode,
             env=_project_env(),
-            timeout=projection_timeout,
+            timeout=guard.projection_timeout(projection_timeout),
             project=body.project,
         )
+
+    @app.get("/messages/{message_id}")
+    def get_message(message_id: str):
+        return guard.run(store.get_message, message_id)
 
     @app.get("/inbox/{label}")
     def get_inbox(label: str, include_acked: bool = False, topics: str | None = None, limit: int = 50):

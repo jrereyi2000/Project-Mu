@@ -70,8 +70,10 @@ def _read_text(text=None, path=None):
     """`--x VALUE`, or the contents of `--x-file PATH` / `-` (stdin)."""
     if path:
         if path == "-":
+            if hasattr(sys.stdin, "buffer"):
+                return sys.stdin.buffer.read().decode("utf-8")
             return sys.stdin.read()
-        with open(path, "r", encoding="utf-8") as stream:
+        with open(path, "r", encoding="utf-8", newline="") as stream:
             return stream.read()
     return text
 
@@ -219,6 +221,20 @@ def cmd_post(args):
                     print(f"  {delivery['recipient_label']} → {delivery['status']} ({delivery.get('reason')})")
 
         _emit(posted, args, human)
+
+
+def cmd_show(args):
+    with _client(args) as client:
+        message = client.get_message(args.message_id)
+
+        def human(data):
+            body = data["body"]
+            if body is None:
+                print("warning: historical message has only a stored summary", file=sys.stderr)
+                body = data["summary"]
+            sys.stdout.write(body)
+
+        _emit(message, args, human)
 
 
 def cmd_inbox(args):
@@ -454,6 +470,10 @@ def build_parser():
     p.add_argument("--trace", default=None, help="correlation id")
     p.add_argument("--artifact", default=None, help="pc1:<path> or art:ART-NNNN")
     p.add_argument("--principal", default="agent", choices=("agent", "human"))
+
+    p = sub.add_parser("show", parents=[common], help="read the full text of a message")
+    p.add_argument("message_id", metavar="M-<number>")
+    p.set_defaults(handler=cmd_show, create=False)
 
     p = sub.add_parser("inbox", parents=[common], help="read this session's unread messages")
     p.set_defaults(handler=cmd_inbox)

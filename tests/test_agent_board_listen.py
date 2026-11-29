@@ -155,3 +155,21 @@ def test_rendered_topic_headers_are_delivered_by_listener(tmp_path):
 
     headers, errors = run_listener(board, "audit-c1", post, 4)
     assert numbers(headers) == ["M-2763", "M-2764", "M-2765", "M-2766"], errors
+
+
+def test_projection_switch_warns_without_replaying_rendered_headers(tmp_path):
+    from tools.mu_coord.render import BANNER
+
+    board = tmp_path / "board.md"
+    board.write_text(HEADER + msg(9, "builder"))
+    listener = Listener(board, "builder")
+    try:
+        time.sleep(SETTLE)
+        board.write_text(BANNER + msg(9, "builder · #general"))
+        assert listener.wait_for(1, timeout=1) == []
+        assert any("mu_coord inbox" in warning for warning in listener.errors)
+        with board.open("a") as stream:
+            stream.write(msg(10, "builder"))
+        assert numbers(listener.wait_for(1)) == ["M-0010"]
+    finally:
+        listener.stop()

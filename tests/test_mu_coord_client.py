@@ -625,3 +625,19 @@ def test_local_client_post_respects_board_max_floor(tmp_path):
     text = board.read_text(encoding="utf-8")
     assert text.index("## M-0010") < text.index("## M-0011")
     assert "## M-0001" not in text
+
+
+def test_cli_post_and_show_preserve_file_bytes(tmp_path):
+    db = tmp_path / "coord.db"
+    with CoordClient(db_path=db, env={}) as client:
+        register(client, "alpha")
+    source = tmp_path / "message.txt"
+    body = b" \r\n" + "é".encode() * 6000 + b"\r\n  "
+    source.write_bytes(body)
+    env = cli_env(MU_COORD_DB=db)
+    result = run_cli("post", "--label", "alpha", "--model", MODEL, "--kind", "NOTICE",
+                     "--summary-file", str(source), env=env)
+    assert result.returncode == 0, result.stderr
+    result = subprocess.run([sys.executable, "-m", "tools.mu_coord", "show", "M-0001"], env=env,
+                            capture_output=True, check=True, timeout=10)
+    assert result.stdout == body

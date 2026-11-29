@@ -275,6 +275,7 @@ CREATE TABLE IF NOT EXISTS messages (
     to_labels_json    TEXT NOT NULL DEFAULT '[]',
     to_roles_json     TEXT NOT NULL DEFAULT '[]',
     summary           TEXT NOT NULL,
+    body              TEXT,
     artifact_path     TEXT,
     created_at        TEXT NOT NULL
 );
@@ -358,6 +359,17 @@ CREATE INDEX IF NOT EXISTS idx_events_created       ON events(created_at);
 def init_schema(conn: sqlite3.Connection) -> None:
     """Create the tables and indexes when they are absent; safe to call on every open, and on an existing database."""
     conn.executescript(SCHEMA_SQL)
+    if any(row[1] == "body" for row in conn.execute("PRAGMA table_info(messages)")):
+        return
+    # Recheck inside the writer transaction in case a second process opened the old schema with us.
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if not any(row[1] == "body" for row in conn.execute("PRAGMA table_info(messages)")):
+            conn.execute("ALTER TABLE messages ADD COLUMN body TEXT")
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
 
 
 def table_names(conn: sqlite3.Connection) -> set[str]:

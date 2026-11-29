@@ -94,7 +94,7 @@ def run(args, board=None, stdin=None, env=None, cwd=None):
     that happens to exist on the box running the tests, and no existing test should reach a live coordination
     database. A test that exercises the bridge overrides it in `env`.
     """
-    base_env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG") if key in os.environ}
+    base_env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "PYTEST_CURRENT_TEST") if key in os.environ}
     base_env["PYTHONPATH"] = str(REPO_ROOT)
     base_env["MU_COORD_BRIDGE"] = "off"
     return subprocess.run(
@@ -124,7 +124,7 @@ def test_concurrent_posts_get_distinct_consecutive_numbers(tmp_path):
         subprocess.Popen(
             [sys.executable, "-m", "tools.agent_board_post", *post_args(board), "--label", f"poster-{i}"],
             cwd=REPO_ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-            env={k: os.environ[k] for k in ("PATH", "HOME", "LANG") if k in os.environ}
+            env={k: os.environ[k] for k in ("PATH", "HOME", "LANG", "PYTEST_CURRENT_TEST") if k in os.environ}
             | {"AGENT_BOARD": str(board), "MU_COORD_BRIDGE": "off"},
         )
         for i in range(posters)
@@ -434,7 +434,7 @@ def test_decision_is_documented_as_a_peek_and_append_as_the_reservation():
     """M1 (audit-c1): two concurrent `--decision` runs both printed D45; the help must not call that allocation."""
     help_text = subprocess.run([sys.executable, "-m", "tools.agent_board_post", "--help"],
                                cwd=REPO_ROOT, capture_output=True, text=True, env={
-                                   **{k: os.environ[k] for k in ("PATH", "HOME", "LANG") if k in os.environ},
+                                   **{k: os.environ[k] for k in ("PATH", "HOME", "LANG", "PYTEST_CURRENT_TEST") if k in os.environ},
                                    "PYTHONPATH": str(REPO_ROOT)})
     flat = " ".join(help_text.stdout.split())
     assert "PEEK" in flat
@@ -1394,3 +1394,42 @@ def test_bridged_post_prefers_valid_mu_agent_class_over_model_inference(tmp_path
             row = store.conn.execute("SELECT model, agent_class FROM sessions WHERE label = ?", (label,)).fetchone()
             assert row["model"] == env_model
             assert row["agent_class"] == expected_class, (label, dict(row))
+
+
+def test_resolve_bridge_uses_dotenv_url_without_a_local_db(monkeypatch):
+    from tools import agent_board_post as module
+    from tools.mu_coord import client as coord_client
+
+    monkeypatch.delenv("MU_COORD_URL", raising=False)
+    monkeypatch.delenv("MU_BOX", raising=False)
+    monkeypatch.delenv("MU_PILOT_MACHINE", raising=False)
+    monkeypatch.setattr(module, "_coord_db_path", lambda env: None)
+    url = "http://100.82.39.8:17430"
+    monkeypatch.setattr(coord_client, "read_safe_dotenv", lambda **kwargs: {"MU_COORD_URL": url, "MU_BOX": "pc2"})
+    bridge, warnings = module.resolve_bridge()
+    assert bridge.url == url
+    assert bridge.box == "pc2"
+    assert warnings == []
+    assert module.resolve_bridge({}) == (None, [])
+
+
+def test_bridge_render_stores_verbatim_body_from_file(tmp_path):
+    from tools.mu_coord.store import CoordStore
+
+    db = coord_db(tmp_path)
+    board = write_board(tmp_path)
+    before = board.read_bytes()
+    source = tmp_path / "body.txt"
+    body = " \r\n" + "é" * 6000 + "\r\n  "
+    source.write_bytes(body.encode())
+    args = post_args(board)
+    args[args.index("--body") + 1] = str(source)
+    result = run(args, env={"MU_COORD_DB": str(db), "MU_COORD_BRIDGE": "on", "MU_COORD_PROJECTION_MODE": "render"})
+    assert result.returncode == 0, result.stderr
+    match = re.search(r"posted (M-\d+)", result.stdout)
+    assert match is not None, result.stdout
+    with CoordStore(db) as store:
+        assert store.get_message(match[1])["body"] == body
+    assert f"show {match[1]}" in board.read_text()
+    archive, = (tmp_path / "docs" / "agent_board_archive").glob("*.md")
+    assert archive.read_bytes() == before

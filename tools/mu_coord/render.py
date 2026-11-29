@@ -35,7 +35,7 @@ MAX_SESSIONS = 40
 MAX_LEASES = 30
 MAX_TASKS = 40
 MAX_DECISIONS = 40
-# One message block is at most this many characters of summary: the full text lives in the store and the artifact.
+# Limit the board preview. Use show to read the full body stored in the coordination DB.
 SUMMARY_DISPLAY_CHARS = 280
 PROJECTION_ENV = "MU_COORD_PROJECTION_MODE"
 PROJECTION_MODES = ("append", "render")
@@ -53,6 +53,10 @@ BANNER = (
     "(`coord_post`), `python3 -m tools.mu_coord`, or `python3 -m tools.agent_board_post`, and read the full history\n"
     "from the store.\n"
 )
+
+PROJECTION_HEADER = BANNER.splitlines()[0]
+APPEND_MARKER = "<!-- Appended board messages -->"
+_BOARD_FLOOR_RE = re.compile(r"<!-- mu_coord board floor: ([0-9]+) -->")
 
 _HEADER_RE = re.compile(r"^(?:#|##|###|####)\s")
 _FENCE_RE = re.compile(r"^```")
@@ -278,10 +282,15 @@ def _format_message_lines(message, *, max_body_chars=SUMMARY_DISPLAY_CHARS):
         if safe_trace:
             kind_line += f" · trace: {safe_trace}"
     lines.append(kind_line)
-    body = message.get("summary") or ""
-    if max_body_chars is not None and len(body) > max_body_chars:
+    summary = message.get("summary") or ""
+    full_body = message.get("body")
+    body = full_body if max_body_chars is None and full_body is not None else summary
+    clipped = max_body_chars is not None and len(body) > max_body_chars
+    if clipped:
         body = body[: max_body_chars - 1].rstrip() + "…"
     lines.extend(_sanitised_lines(body))
+    if max_body_chars is not None and (clipped or message.get("has_full_body")):
+        lines.append(f"`python3 -m tools.mu_coord show {number}`")
     if message.get("artifact_path"):
         safe_artifact = _header_safe(message.get("artifact_path"))
         if safe_artifact:
@@ -379,8 +388,8 @@ def _decision_section(decision):
     return lines
 
 
-def write_atomic(path, text):
-    """Write `text` to `path` through a temporary file and `os.replace`, so a reader never sees a partial render.
+def write_atomic(path, text, *, replace=True):
+    """Publish complete text through a temporary file. With replace=False, an existing path is refused.
 
     The temporary file is created in the target's own directory (a cross-filesystem `os.replace` is not atomic), the
     bytes are flushed and fsynced before the rename, and the temporary file is removed if anything fails — a failed
@@ -394,12 +403,16 @@ def write_atomic(path, text):
         mode = 0o644                                   # a new projection is group/other readable, like the board
     handle, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
     try:
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="") as stream:
             stream.write(text)
             stream.flush()
             os.fsync(stream.fileno())
             os.fchmod(stream.fileno(), mode)           # mkstemp is 0600; keep the file's previous permissions
-        os.replace(tmp_name, target)
+        if replace:
+            os.replace(tmp_name, target)
+        else:
+            os.link(tmp_name, target)
+            os.unlink(tmp_name)
     except BaseException:
         try:
             os.unlink(tmp_name)
@@ -429,16 +442,18 @@ def board_lock(board_path, timeout=DEFAULT_BOARD_LOCK_TIMEOUT):
     lock_path = Path(str(board_path) + ".lock")
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     handle = open(lock_path, "a+", encoding="utf-8")
-    deadline = time.monotonic() + max(0.0, float(timeout))
+    timeout = float(timeout() if callable(timeout) else timeout)
+    deadline = time.monotonic() + max(0.0, timeout)
     try:
         while True:
             try:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
-                if time.monotonic() >= deadline:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
                     raise TimeoutError(f"cannot take the lock {lock_path} within {timeout:g}s")
-                time.sleep(BOARD_LOCK_POLL_SECONDS)
+                time.sleep(min(BOARD_LOCK_POLL_SECONDS, remaining))
         yield handle
     finally:
         try:
@@ -447,13 +462,51 @@ def board_lock(board_path, timeout=DEFAULT_BOARD_LOCK_TIMEOUT):
             handle.close()
 
 
+def board_floor(text):
+    """Highest message number, including any legacy floor retained by a compact projection."""
+    highest = max((int(found) for found in MESSAGE_RE.findall(text)), default=0)
+    if text.startswith(PROJECTION_HEADER + "\n"):
+        marker = text.split("\n", 2)[1]
+        match = _BOARD_FLOOR_RE.fullmatch(marker)
+        if match:
+            highest = max(highest, int(match[1]))
+    return highest
+
+
 def read_board_max(board_path) -> int:
-    """Return the highest `M-` message number currently in `board_path`, or 0 when absent/empty."""
+    """Return the board's high-water mark, or 0 when absent/empty."""
     target = Path(board_path)
-    if not target.is_file():
-        return 0
-    text = target.read_text(encoding="utf-8")
-    return max((int(found) for found in MESSAGE_RE.findall(text)), default=0)
+    return board_floor(target.read_text(encoding="utf-8")) if target.is_file() else 0
+
+
+def write_board_projection(path, rendered):
+    """Archive any verbatim board history before replacing the board. Caller holds the board lock."""
+    target = Path(path)
+    try:
+        previous = target.read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        previous = ""
+    headers = [line for line in previous.split("\n") if _BLOCK_HEADER_RE.match(line)]
+    is_projection = previous.startswith(PROJECTION_HEADER)
+    # A board switched back to append may have legacy bridge headers below the projection banner.
+    has_verbatim = not is_projection or APPEND_MARKER in previous or any(
+        not re.search(r" · #[^\r\n]+$", line.rstrip("\r")) for line in headers
+    )
+    if headers and has_verbatim:
+        numbers = [int(number) for number in MESSAGE_RE.findall(previous)]
+        archive = (target.parent / "docs" / "agent_board_archive"
+                   / f"AGENT_CONVERSATION_M-{min(numbers):04d}_to_M-{max(numbers):04d}.md")
+        try:
+            write_atomic(archive, previous, replace=False)
+        except FileExistsError:
+            # An interrupted cutover may have archived this exact source on its previous attempt.
+            if archive.read_bytes() != previous.encode("utf-8"):
+                raise
+    floor = board_floor(previous)
+    if floor > board_floor(rendered):
+        header, separator, rest = rendered.partition("\n")
+        rendered = f"{header}{separator}<!-- mu_coord board floor: {floor} -->\n{rest}"
+    return write_atomic(target, rendered)
 
 
 def append_board_message(path, message):
@@ -475,6 +528,8 @@ def append_board_message(path, message):
     block = format_appended_message(message)
     _validate_message_block(block.splitlines())
     with open(target, "a", encoding="utf-8") as handle:
+        if existing.startswith(PROJECTION_HEADER) and APPEND_MARKER not in existing:
+            separator += APPEND_MARKER + "\n"
         handle.write(separator + block)
 
 
@@ -493,7 +548,13 @@ def project_board(board_path, *, store=None, lock=None, message=None, mode=None,
                     rendered = render_board(store)
             else:
                 rendered = render_board(store)
-            write_atomic(target, rendered)
+            try:
+                write_board_projection(target, rendered)
+            except OSError as exc:
+                warnings.append(f"coord projection: {exc}; board archive or rewrite failed")
+                if message is not None:
+                    append_board_message(target, message)
+                    warnings.append("coord projection: archive or rewrite failed; message appended instead")
         elif message is not None:
             append_board_message(target, message)
     return warnings
@@ -575,7 +636,11 @@ def commit_and_project(
                             rendered = render_board(store)
                     else:
                         rendered = render_board(store)
-                    write_atomic(target, rendered)
+                    try:
+                        write_board_projection(target, rendered)
+                    except OSError as exc:
+                        append_board_message(target, msg)
+                        warnings.append(f"coord projection: archive or rewrite failed ({exc}); message appended instead")
                 else:
                     append_board_message(target, msg)
             except Exception as exc:

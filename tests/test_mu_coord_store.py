@@ -1125,3 +1125,24 @@ def test_register_session_accepts_neon_and_neon2_classes(tmp_path):
         assert infer_agent_class("gemini-4-argon2-medium") == "argon2"
     finally:
         store.close()
+
+
+def test_open_old_schema_keeps_historical_summary_and_adds_full_body(tmp_path):
+    import sqlite3
+
+    from tools.mu_coord.schema import SCHEMA_SQL
+
+    db = tmp_path / "coord.db"
+    with sqlite3.connect(db) as old:
+        old.executescript(SCHEMA_SQL.replace("    body              TEXT,\n", "", 1))
+        old.execute("INSERT INTO messages (sender_label, sender_model, kind, summary, created_at)"
+                    " VALUES ('alpha', 'gpt-6.2-sol', 'NOTICE', 'historical', '2026-11-28T00:00:00Z')")
+    with CoordStore(db) as store:
+        historical = store.get_message("M-0001")
+        assert historical["body"] is None
+        assert historical["summary"] == "historical"
+        store.register_session("alpha", "gpt-6.2-sol", "codex", "builder", "pc1")
+        posted = store.post_message("alpha", "gpt-6.2-sol", "NOTICE", "  new body  ")
+        assert store.get_message(posted["number"])["body"] == "  new body  "
+    with CoordStore(db) as reopened:
+        assert reopened.get_message("M-0001")["body"] is None

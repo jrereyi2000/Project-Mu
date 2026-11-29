@@ -250,7 +250,7 @@ class CoordClient:
         effective_db = store.db_path if store is not None else resolve_db_path(db_path, env=self.env)
         self.board_path = resolve_board_path(board_path, env=self.env, db_path=effective_db)
         self.projection_mode = projection_mode
-        self.projection_timeout = float(
+        self.projection_timeout = (
             DEFAULT_BOARD_LOCK_TIMEOUT if projection_timeout is None else projection_timeout
         )
         self.token = _token_from(self.env, token)
@@ -602,6 +602,12 @@ class CoordClient:
             "trace_id": trace_id, "artifact_path": artifact_path, "principal": principal, "board_max": board_max,
             "project": bool(project),
         })
+
+    def get_message(self, message_id):
+        """Read a message, including its body when stored."""
+        if self.mode == "local":
+            return self._local("get_message", message_id)
+        return self._request("GET", f"/messages/{urllib.parse.quote(str(message_id), safe='')}")
 
     def get_inbox(self, label, *, include_acked=False, topics=None, limit=50):
         """The label's unread messages plus its own dead-letter notices."""

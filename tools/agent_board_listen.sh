@@ -21,16 +21,36 @@ INTERVAL="${2:-5}"
 BOARD="${AGENT_BOARD:-/home/jrereyi/Project-Mu/AGENT_CONVERSATION.md}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PY="${MU_BOARD_PYTHON:-python3}"
-HEADER_RE='^## M-[0-9]{4,} '
 SEEN=$(mktemp "${TMPDIR:-/tmp}/mu-board-listen.XXXXXX") || exit 1
 trap 'rm -f "$SEEN"' EXIT
 trap 'exit 0' HUP INT TERM
 
-# Filter the board's headers through the inbox reader: exact tokens, exact self-post exclusion, SHA-256 dedup.
+# A render can restyle old headers. Scan only appended traffic while the projection banner is present.
+in_projection=0
 scan() {
-  grep -E "$HEADER_RE" "$BOARD" 2>/dev/null \
-    | PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" "$PY" -m tools.agent_board_inbox \
+  local first=""
+  [ -r "$BOARD" ] || return 0
+  {
+    IFS= read -r first || true
+    if [[ "$first" == '<!-- Auto-rendered from mu_coord'* ]]; then
+      if [ "$in_projection" -eq 0 ]; then
+        echo "agent board is a rendered projection; use python3 -m tools.mu_coord inbox --label $LABEL" >&2
+      fi
+      in_projection=1
+    else
+      in_projection=0
+    fi
+    {
+      printf '%s\n' "$first"
+      cat
+    } | awk -v projected="$in_projection" '
+      /^<!-- Appended board messages -->$/ { appended = 1 }
+      /^## M-[0-9][0-9][0-9][0-9]+ / {
+        if (!projected || appended || $0 !~ / · #[^[:cntrl:]]+$/) print
+      }
+    ' | PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" "$PY" -m tools.agent_board_inbox \
         --match-headers "$LABEL" --seen "$SEEN" "$@"
+  } < "$BOARD"
 }
 
 # Baseline: the board as it is now is seen, and none of it is printed. A listener never replays old messages.

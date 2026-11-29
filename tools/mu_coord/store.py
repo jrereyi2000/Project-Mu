@@ -36,6 +36,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -166,6 +167,14 @@ class DatabaseBusyError(CoordError):
 
 
 # ---------------------------------------------------------------------------------------------------- helpers ---
+
+def is_sqlite_busy(exc):
+    """Recognise SQLite's busy and locked errors, including extended result codes."""
+    code = getattr(exc, "sqlite_errorcode", None)
+    if code is not None:
+        return (code & 0xff) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+    return bool(re.search(r"\b(?:locked|busy)\b", str(exc), re.IGNORECASE))
+
 
 def _required(value, what):
     """`value` stripped as a non-empty string, or ValidationError."""
@@ -1009,11 +1018,12 @@ class CoordStore:
         kind = KIND_ALIASES.get(kind, kind)
         if kind not in KINDS:
             raise ValidationError(f"kind {kind!r} is not one of {', '.join(KINDS)}")
-        summary = _required(summary, "summary")
+        body = "" if summary is None else str(summary)
+        summary = _required(body, "summary")
         warnings = []
         if len(summary) > SUMMARY_SOFT_LIMIT:
             summary = summary[:SUMMARY_SOFT_LIMIT - 1].rstrip() + "…"
-            warnings.append(f"summary was longer than {SUMMARY_SOFT_LIMIT} characters and was truncated")
+            warnings.append(f"summary was longer than {SUMMARY_SOFT_LIMIT} characters and was truncated; full body stored")
         if topic is not None:
             _validate_single_line(topic, "topic", reject_delimiter=True)
         topic = (str(topic or "").strip() or "general").lstrip("#")
@@ -1045,10 +1055,10 @@ class CoordStore:
         self._raise_message_sequence(cur, floor)
         cur.execute(
             "INSERT INTO messages (trace_id, reply_to, sender_label, sender_model, principal, kind, topic,"
-            " to_labels_json, to_roles_json, summary, artifact_path, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " to_labels_json, to_roles_json, summary, body, artifact_path, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (clean_trace_id, reply_to, sender_label, sender_model, principal,
-             kind, topic, _json_list(labels, "to_labels"), _json_list(roles, "to_roles"), summary, reference, now),
+             kind, topic, _json_list(labels, "to_labels"), _json_list(roles, "to_roles"), summary, body, reference, now),
         )
         message_id = cur.lastrowid
         deliveries = self._resolve_deliveries(cur, sender_label, labels, roles, warnings)
@@ -1070,6 +1080,7 @@ class CoordStore:
             "sender_model": sender_model,
             "principal": principal,
             "summary": summary,
+            "body": body,
             "artifact_path": reference,
             "reply_to": reply_to,
             "trace_id": clean_trace_id,
@@ -1079,6 +1090,19 @@ class CoordStore:
             "deliveries": deliveries,
             "warnings": warnings,
         }
+
+    def get_message(self, message_id):
+        """Fetch a message by numeric id or board number, including its verbatim body when available."""
+        match = re.fullmatch(r"(?:M-)?([0-9]+)", str(message_id))
+        if not match:
+            raise ValidationError("message id must be a number or M-<number>")
+        number = int(match[1])
+        row = None
+        if number <= 2**63 - 1:
+            row = self.conn.execute("SELECT * FROM messages WHERE id = ?", (number,)).fetchone()
+        if row is None:
+            raise NotFoundError(f"no message {_message_number(number)}")
+        return _message_row(row)
 
     def _raise_message_sequence(self, cur, floor):
         """Raise SQLite's `messages` AUTOINCREMENT floor to `floor` inside the caller's transaction (R3).
@@ -1445,7 +1469,11 @@ class CoordStore:
                 " FROM deliveries d JOIN messages m ON m.id = d.message_id"
                 " WHERE d.status = 'dlq' ORDER BY m.id DESC LIMIT 25",
             ).fetchall()
-            messages = cur.execute("SELECT * FROM messages ORDER BY id DESC LIMIT ?",
+            messages = cur.execute(
+                "SELECT id, trace_id, reply_to, sender_label, sender_model, principal, kind, topic,"
+                " to_labels_json, to_roles_json, summary, artifact_path, created_at,"
+                " (body IS NOT NULL AND body <> summary) AS has_full_body"
+                " FROM messages ORDER BY id DESC LIMIT ?",
                                    (int(recent_messages),)).fetchall()
             counts = {
                 "sessions": cur.execute("SELECT COUNT(*) FROM sessions").fetchone()[0],
