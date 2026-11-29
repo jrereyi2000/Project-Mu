@@ -49,7 +49,7 @@ Each command prints exactly one JSON object on stdout (`{"ok": true, ...}` or `{
 | `texture-clone <project> <source-ebx> <mu/presentation/dest\|mu/research/dest> [--res NAME] [--bundle B[,B]]` | Clones a TextureAsset **and its resource**: a new resource name (default: the destination, lower-cased), a new resource id, a new chunk GUID (deterministic from the resource name), the source's chunk payload, chunk H32 = `Fnv1.HashString(name, lowercase)` and H64 = `Utils.HashString64(name, true)` (Frosty's `LinkAsset` recomputes H64 to this profile's name hash, which is also the Texture RES `AssetNameHash`), the RES's embedded chunk GUID and name hash patched, the cloned EBX's `Resource` ref moved to the new id, the source's resource meta, and the source's cut edges (`LogicalOffset`/`LogicalSize`/`FirstMip`). `--bundle` puts the EBX, RES and chunk in those bundles; without it each keeps the source's membership. Read back and verified before the project is saved. |
 | `res-clone <project> <source-ebx> <mu/presentation/dest\|mu/research/dest> [--res NAME] [--bundle B[,B]] [--zero-meta] [--register-font]` | The non-texture half: clones an asset and its single resource byte for byte under a new name and id (a Font RES, 0x063994C5, requires its payload to start with the SFNT header `00010000` and owns **no chunk**). `--zero-meta` writes the 16-byte all-zero resource meta the font chain expects; `--register-font` appends the clone's `PointerRef` to `global/rime/rimefontconfig` `FontBundles[0].Fonts` (and refuses a double registration). |
 | `ebx-set <project> <asset> <field.path> <value>` | Sets one field (path like `Materials[0].Color.x`, through internal pointers), then `AssetManager.ModifyEbx`, saves the project. `#RRGGBB`/`#RRGGBBAA` is written to the field's own type: Vec3/Vec4 floats 0-1 (Vec4 `w` from `AA`, else kept), or packed ints (alpha byte kept unless given). Other values: number, bool, enum name, string, GUID. Explicit `asset:mu/presentation/...` or `asset:mu/research/...` replaces an existing external pointer with the target root, requiring the same asset type, an original root reference, and updating dependencies. Runs runtime `3487906` writer-unblock check before saving (`writer_mode`). |
-| `duplicate-face <project> <source-head-folder> <LastFirst_N>` | Copies one shipped player head into a **new** asset through MMC's Duplication plugin (below). Returns the duplicate's `resources` (ebx and res), `brt_updated`, `sbd_updated`, `references_rewritten`, `pointers_rewritten`, `strings_rewritten`, `modify_ebx_count`, and `raw_riff_count`. |
+| `duplicate-face <project> <source-head-folder> <LastFirst_N>` | Copies one shipped player head into a **new** asset aligned 1-to-1 with MMC's `DuplicatePlayerFaceMenuExtension` (below). Returns the duplicate's `resources` (ebx and res), `brt_updated`, `brt_added_count`, `sbd_updated`, `references_rewritten`, `pointers_rewritten`, `strings_rewritten`, `modify_ebx_count`, `raw_riff_count`, and `skipped_unwanted_count`. |
 | `export-mesh <mesh-asset> <out.fbx> [--single-lod] [--skeleton NAME] [--version 2012] [--units centimeters]` | `MeshSetPlugin.FBXExporter.ExportFBX` on the asset's MeshSet resource, with `flattenHierarchy: true`, `meshSets: null`, `fileType: binary`, `--version 2012` → `FBX_2012`, `--units centimeters` → `Centimeters`. Errors if the exporter writes no file. |
 | `export-mod <project> <out.fbmod> --title T --author A --version V [--category C] [--description D] [--legacy]` | Loads the project, sets `ModSettings` Title/Author/Version/Category/Description by property name and calls `FrostyProject.WriteToMod(out, settings)`. `--legacy` registers the legacy file manager before the project loads, so `import-legacy` edits are read back and exported (the `.ast`/file chunk plus its merged collector); without it they are not. Returns `modified_legacy` too. |
 
@@ -68,42 +68,51 @@ the off-Madden preview renders.
 
 ### `duplicate-face <project> <source-head-folder> <LastFirst_N>`
 
-MMC Editor's Duplication plugin has the exact tool (its **Duplicate Face** item), but that item is a
-menu command that opens `Windows.DuplicateFaceWindow`; only the tool class behind it is callable.
-The command repeats what the window drives, through the plugin's own code:
+MMC Editor's Duplication plugin has the exact tool (**Duplicate Player Face**,
+`DuplicatePlayerFaceMenuExtension`), which opens `Windows.DuplicateFaceWindow` before running its
+duplication routine. The command aligns 1-to-1 with that plugin's IL (verified via `dnfile` on
+2026-11-28):
 
 1. Validate before booting: `<new-name>` must be letters + `_` + digits (the `LastFirst_<n>` shape of
    `PLYR_ASSETNAME`, `pipeline/teleport_appearance.py:105`), the source head must exist and be a
    `LastFirst_<n>` folder under `content/characters/player/players/`, and the destination must not.
-2. Duplicate every ebx in the head folder through `DuplicationTool.DuplicateAsset(entry, newName,
-   newType: null)`. Its own IL shows it dispatches to the `DuplicateAssetExtension` whose `AssetType`
-   is a superclass of the entry's type (`MeshExtension`, `TextureExtension`, ...), copies the MeshSet
-   or Texture resource and its chunks, and calls `AddToBRT(newEntry, entry)`. The new name is
-   `<new-name>` lowercased, under `content/characters/player/players/<first letter>/<new-name
-   lowercased>/`, and each entry keeps its own suffix (`_mesh`, `_strand_hair`, `_color`, `_normal`,
-   ...). **A resource belongs to the folder when it starts with the head's letters and then an
-   optional `_<digits>` and an optional `_…` suffix** — `abanikandaIsrael_22742_earrings_normal`
-   belongs to `abanikandaIsrael_22741/` because some heads hold an accessory whose own name carries a
-   different number (the live refusal in M-1838), and the accessory's prefix is rewritten to the new
-   head name with the rest. A resource named for other letters is still refused as foreign.
-3. Copy any resource the extensions did not cover with `DuplicationTool.DuplicateRes` (the entry's
-   own `ResourceType`).
-4. Rewrite what names the source: the copies' name strings (CString and string fields, `ResourceRef`
-   names) from the old names to the new ones, and their external ebx pointers (`PointerRef`,
-   comparing `ClassGuid` against the source asset's `RootInstanceGuid` plus mapped exported
-   subobjects) onto the duplicate's `FileGuid` and `RootInstanceGuid` — full asset names first,
-   then the folder, then every head-name prefix the folder's resources start with (the head's own and
-   an accessory's other number), longest first. Re-serialises via `ModifyEbx`, falling back to
-   raw-RIFF `EFIX` GUID patching (`RawRiffEbx.PatchExternalPointer`) if `EbxWriterRiff.GetClass`
-   blocks an asset. Reports `pointers_rewritten`, `strings_rewritten`, `references_rewritten`
-   (their sum), `modify_ebx_count`, and `raw_riff_count`.
-5. If `content/common/logic/bundlereftables/playerhead_brt` did not come back modified from step 2,
-   call `DuplicationTool.AddToBRT(newMesh, oldMesh)` directly. `brt_updated` is the table's own
-   modified state, not a prediction.
-6. Run `DuplicatePlayerFaceMenuExtension.UpdateSBDTextures` on the duplicated mesh entries with the
-   old-to-new asset `Guid` map, so the duplicated shader block depot points at the duplicated
-   textures (`sbd_updated`, with `sbd_note` saying why when it cannot run).
-7. Save the `.fbproject` (so on a failed downstream gate, retry against a fresh `.fbproject` path).
+2. Load `Frosty.Core.Viewport.MeshVariationDb` (`LoadVariations` with an uninitialized
+   `FrostyTaskWindow` if `!IsLoaded`) and load `content/common/logic/bundlereftables/playerhead_brt`
+   as `BundleRefTableResourceV2` (Madden 27 / CFB 27, with `BundleRefTableResource` fallback).
+3. Filter source EBX entries the exact way `DuplicatePlayerFaceMenuExtension` does: skip all 9
+   `unwantedTypes` (`BundleRefTableBlueprint`, `BundleRefTableBlueprintBundle`,
+   `StrandHairBindAsset`, `StrandHairAsset`, `AppearanceShaderPreset`,
+   `AppearanceShaderExpressionPreset`, `ShaderExpressionPreset`, `StrandHairColliderSetAsset`,
+   `GpuDeformBaseMeshAsset`) and any entry whose `DisplayName`/leaf contains `rootcolor` or
+   `tipcolor` (case-insensitive), counting them in `skipped_unwanted_count`.
+4. Duplicate each remaining EBX by discovering every `DuplicateAssetExtension` subclass in
+   `DuplicationPlugin` keyed by `AssetType` (plus `"null"` = base `DuplicateAssetExtension`),
+   selecting the match via `TypeLibrary.IsSubClassOf(entry.Type, extKey)`, and calling
+   `extension.DuplicateAsset(entry, target, false, null)` directly — never `DuplicationTool.DuplicateAsset`
+   (which blindly calls `AddToBRT` on every asset/bundle) and never a fallback `DuplicateRes` loop
+   (`resources_copied` is always `0`; per-type extensions duplicate their owned `MeshSet`, `Texture`,
+   and `ShaderBlockDepot` resources and chunks). The new name is `<new-name>` lowercased under
+   `content/characters/player/players/<first letter>/<new-name lowercased>/`, and each entry keeps
+   its own suffix (`_mesh`, `_color`, `_normal`, ...). **A resource belongs to the folder when it
+   starts with the head's letters and then an optional `_<digits>` and an optional `_…` suffix** —
+   `abanikandaIsrael_22742_earrings_normal` belongs to `abanikandaIsrael_22741/` (M-1838), and its
+   prefix is rewritten with the rest. A resource named for other letters is still refused as foreign.
+5. Scoped BRT update: for each duplicated asset whose type is in `{"ObjectBlueprint", "TextureAsset"}`
+   ONLY, call `head_brt.DupeAsset(newName.ToLowerInvariant(), oldName.ToLowerInvariant())`. After
+   the duplication loop, commit once via `AssetManager.ModifyRes(brtEntry.ResRid, head_brt)` when
+   `brt_added_count > 0`, reporting `brt_updated` and `brt_added_count`.
+6. Rewrite external pointers (`PointerRef`, comparing `ClassGuid` against the source asset's
+   `OldRootGuid` plus mapped exported subobjects) and any remaining source-name strings ONLY on
+   duplicated `ObjectBlueprint` and `MeshVariationDatabase` assets (matching the plugin; never
+   touching `TextureAsset` or `SkinnedMeshAsset`, and no `BundleRefTableBlueprintBundle` is
+   duplicated). Re-serialises via `ModifyEbx`, falling back to raw-RIFF `EFIX` GUID patching
+   (`RawRiffEbx.PatchExternalPointer`) if `EbxWriterRiff.GetClass` blocks an asset. Reports
+   `pointers_rewritten`, `strings_rewritten`, `references_rewritten` (their sum), `modify_ebx_count`,
+   and `raw_riff_count`.
+7. Run `DuplicatePlayerFaceMenuExtension.UpdateSBDTextures` on duplicated **`SkinnedMeshAsset`
+   entries only** with the old-to-new asset `Guid` map, so each duplicated mesh's `ShaderBlockDepot`
+   binds the duplicated textures (`sbd_updated`, with `sbd_note` saying why when it cannot run).
+8. Save the `.fbproject` (so on a failed downstream gate, retry against a fresh `.fbproject` path).
 
 `<source-head-folder>` may be the folder (`content/characters/player/players/f/folesnick_11214`), one
 of its assets, or the bare head name (`folesnick_11214`); the folder is the one whose leaf name is the
@@ -112,19 +121,19 @@ head and which holds `<name>_mesh`. The output is
 ```json
 {"ok": true, "source": "content/characters/player/players/f/folesnick_11214",
  "new_asset": "manningarch_12001", "folder": "content/characters/player/players/m/manningarch_12001",
- "resources": [{"type": "MeshAsset", "name": "content/characters/player/players/m/manningarch_12001/manningarch_12001_mesh"},
-               {"type": "Texture", "name": "content/characters/player/players/m/manningarch_12001/manningarch_12001_color"},
+ "resources": [{"type": "ObjectBlueprint", "name": "content/characters/player/players/m/manningarch_12001/manningarch_12001"},
+               {"type": "SkinnedMeshAsset", "name": "content/characters/player/players/m/manningarch_12001/manningarch_12001_mesh"},
+               {"type": "TextureAsset", "name": "content/characters/player/players/m/manningarch_12001/manningarch_12001_color"},
                {"type": "MeshSet", "name": "content/characters/player/players/m/manningarch_12001/manningarch_12001_mesh"},
-               {"type": "BundleRefTable", "name": "content/common/logic/bundlereftables/playerhead_brt"}],
- "resource_count": 4, "brt_updated": true, "sbd_updated": false, "references_rewritten": 7,
- "pointers_rewritten": 4, "strings_rewritten": 3, "modify_ebx_count": 4, "raw_riff_count": 0,
- "resources_copied": 3, "project": "data/mod_builds/x/x.fbproject", "modified_assets": 21}
+               {"type": "Texture", "name": "content/characters/player/players/m/manningarch_12001/manningarch_12001_color"}],
+ "resource_count": 5, "brt_updated": true, "brt_added_count": 3, "sbd_updated": true,
+ "references_rewritten": 2, "pointers_rewritten": 2, "strings_rewritten": 0,
+ "modify_ebx_count": 2, "raw_riff_count": 0, "resources_copied": 0, "skipped_unwanted_count": 17,
+ "project": "data/mod_builds/x/x.fbproject", "modified_assets": 11}
 ```
 
-The two shipped cyberfaces (`PC_MODS/CYBERFACES/`) are the reference for what a duplicate must carry:
-mesh ebx and MeshSet res, `_color`/`_normal` (and hair `_tipcolor`/`_rootcolor`) textures with their
-own chunks, strand-hair ebx, and the merged `playerhead_brt`. `resources` is read back from the
-AssetManager after the copy, not predicted, so a duplicate missing any of them shows up there.
+`resources` is read back from the AssetManager after the copy, not predicted, so a duplicate missing
+any expected asset shows up there.
 
 ### `export-mesh <mesh-asset> <out.fbx> [--single-lod] [--skeleton NAME] [--version 2012] [--units centimeters]`
 
@@ -167,7 +176,7 @@ Native DLLs print to stdout (dxtex: `[Using DirectCompute ...]`), so the harness
 
 - **Texture import.** `TextureImporter.Import`/`ImportDdsBytes` run inside `FrostyTaskWindow.Show` (WPF, fails headless). `TextureImport.Import` repeats its callback (read from MMC's IL; Frosty Toolsuite's importer is the same shape): make a DDS in the texture's format, read the header, `new Texture(type, format, w, h, 1, orig.Version, orig.ResourceMeta)`, copy `FirstMip`/`TextureGroup`, `CalculateMipData`, flags (`SrgbGamma` from the source, other bits from the original), `AddChunk` when `ProfilesLibrary.MustAddChunks` and the chunk has no bundles (else `ModifyChunk`), copy `Unknown3`, `SetData`, `AssetNameHash` (`Utils.HashString64(name, true)` on profile versions 20260605/20260612, else FNV-1), `ModifyRes`, `LinkAsset` res→chunk and ebx→res.
 - **Project load.** `FrostyProject.Load` also runs inside `FrostyTaskWindow.Show`. `Projects.Open` repeats `Load`/`InternalLoad`'s header checks (magic, format version, profile) and invokes the private `LoadTaskBody(reader, task)` with an uninitialized `FrostyTaskWindow` (its `Update` only sets two fields). `FrostyProject.Save` and `WriteToMod` work headless as they are.
-- **Face duplication and mesh export.** The Duplication plugin's *Duplicate Face* is a menu command over `DuplicateFaceWindow`; `duplicate-face` calls the same `DuplicationTool` statics and per-type extensions that window drives (see *Cyberface head duplicate and mesh export*). `MeshSetPlugin.FBXExporter` is given a null or uninitialized `FrostyTaskWindow` for its progress callback.
+- **Face duplication and mesh export.** The Duplication plugin's *Duplicate Player Face* is a menu command over `DuplicateFaceWindow`; `duplicate-face` mirrors `DuplicatePlayerFaceMenuExtension` 1-to-1 headless (filtering `unwantedTypes` + `rootcolor`/`tipcolor`, loading `MeshVariationDb`, dispatching `DuplicateAssetExtension` subclasses directly, updating `playerhead_brt` via `BundleRefTableResourceV2.DupeAsset` for `ObjectBlueprint`/`TextureAsset` only, rewriting `ObjectBlueprint`/`MeshVariationDatabase` external pointers, and running `UpdateSBDTextures` on `SkinnedMeshAsset`s only — see *Cyberface head duplicate and mesh export*). `MeshSetPlugin.FBXExporter` is given a null or uninitialized `FrostyTaskWindow` for its progress callback.
 
 ## Never call
 
@@ -188,7 +197,7 @@ The editor DLLs also hold code that decrypts other authors' mods. The harness mu
 - `ebx-set` edits through internal objects only. Its explicit `asset:mu/research/...` form can replace a same-type external root pointer, but cannot edit through external references or replace exported subobject pointers.
 - Colour import of an uncompressed DDS made by `headshots/portrait_converter/dds.py` works (BGRA masks are read, then re-encoded to the texture's format). The spike's `data/mod_builds/yellow_first_down/work/firstdown_yellow.dds` has its red and blue swapped (its bytes are RGBA under BGRA masks), so it decodes light blue; use the PNG or a fresh `encode_dds(..., "RGBA")`.
 - Each call reloads the whole asset index (15-45 s). Batch work into one project and as few calls as you can.
-- `duplicate-face` and `export-mesh` reach MMC's plugin DLLs (`Plugins/DuplicationPlugin.dll`, `Plugins/MeshSetPlugin.dll`) by reflection, and neither has had its first live call yet. A duplicate is checked by reading its `resources` back (mesh, `_color` texture, `playerhead_brt`), an export by the file's size; see the section above.
+- `duplicate-face` and `export-mesh` reach MMC's plugin DLLs (`Plugins/DuplicationPlugin.dll`, `Plugins/BundleRefTablePlugin.dll`, `Plugins/MeshSetPlugin.dll`) by reflection. Note that `MeshVariationDb.LoadVariations` reads `<BaseDirectory>\Caches\<ProfileVersion>_mvdb.cache`, so `MuHarness\Caches\madden27_mvdb.cache` must stay in sync with `<editor>\Caches\madden27_mvdb.cache` across game patches.
 
 `ebx-dump` preserves the `$BoxedValueRef` display string and adds a recursively expanded `value` member, including pointer references. Null boxed defaults remain null. It also writes a `resolved` member beside them — `category`, `kind` (`null` / `string` / `meta_reference` / `pointer` / `value` / `struct`), `name` (a meta-reference's `AssetName`, a `CString`'s or `Enum`'s text, or an external `PointerRef`'s target asset), `asset_type` and `value_guid` (an external `PointerRef`'s file GUID) — because the display string is only the box's category (`BoxedValueRef 'Pointer'` for every reference). The nested `value` stays untouched. The kinds are the reader's contract: `tools/mmc_harness/boxed_values.py` derives the same ones from an older dump's nested value (an external pointer's `$external`/`file_guid`, an `Enum`'s text as `string`, a leaf number/bool as `value` with no name), and `tests/test_mmc_harness_boxed.py` pins both sides. Bundle membership is **not** resolved by the dump: a `BundleRefTable` asset carries only a `$ResourceRef` and empty `AssetLookups`/`Assets`, and its payload's name→bundle entries are not decoded. `python3 -m tools.mmc_harness.boxed_values` reads either shape back, and `python3 -m tools.mmc_harness.primetime_merge_check` compares a merged IBX's names against source headers.
 

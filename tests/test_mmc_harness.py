@@ -411,22 +411,23 @@ def test_the_face_commands_are_registered_with_the_documented_shape():
     assert 'case "export-mesh"' in src
     assert '"--single-lod"' in src
     assert 'Regex("^[A-Za-z]+_[0-9]+$"' in src
-    for member in ("DuplicateAsset", "DuplicateRes", "AddToBRT", "UpdateSBDTextures",
+    for member in ("DuplicateAsset", "DuplicateAssetExtension", "BundleRefTableResourceV2",
+                   "DupeAsset", "LoadVariations", "UpdateSBDTextures",
                    "DuplicatePlayerFaceMenuExtension", "ExportFBX", "FBXExporter"):
         assert member in src
 
 
 def test_the_live_call_uses_the_verified_plugin_objects():
-    """The things the IL (2026-11-13) says the calls need, so a refactor cannot quietly undo them."""
+    """The things the IL (2026-11-13 / 2026-11-28) says the calls need, so a refactor cannot quietly undo them."""
     src = MMC.read_text()
     # ExportFBX reads .Lods/.Type/.Lods[0].PartTransforms: it takes the MeshSet resource.
     assert "GetResAs" in src and "LoadMeshSet" in src
     # The exporter parses FBX_2012..FBX_2017 and Millimeters..Kilometers.
     assert '"FBX_"' in src and '"Centimeters"' in src and '"Millimeters"' in src
-    # DuplicateRes's third parameter is the uint-backed ResourceType enum.
-    assert "Enum.ToObject(resType, entry.ResType)" in src
-    # UpdateSBDTextures rewrites through the old-to-new asset Guid map.
-    assert "oldToNew" in src and "UpdateSBDTextures" in src
+    # Direct per-type extension dispatch via TypeLibrary.IsSubClassOf (matching DuplicatePlayerFaceMenuExtension).
+    assert "DuplicateAssetExtension" in src and "TypeLibrary.IsSubClassOf" in src
+    # UpdateSBDTextures rewrites through the old-to-new asset Guid map on SkinnedMeshAsset entries only.
+    assert "oldToNew" in src and "UpdateSBDTextures" in src and '"SkinnedMeshAsset"' in src
     # External pointers are repointed as well as name strings.
     assert "PointerRef" in src and "RootInstanceGuid" in src
     # ExportFBX receives a one-element MeshSet[] in loadedSets as its last argument.
@@ -608,3 +609,131 @@ def test_duplicate_face_raw_riff_fallback_rejects_string_rewrites_and_unmatched_
     )
     assert store_call is not None
     assert patch_call.start() < pair_guard.start() < count_inc.start() < count_check.start() < store_call.start()
+
+
+def _face_duplicate_body() -> str:
+    src = MMC.read_text()
+    m = re.search(
+        r"static class FaceDuplicate\s*\{(?P<body>.*?)\n    \}\n\n    sealed class DuplicateTarget",
+        src,
+        re.DOTALL,
+    )
+    assert m is not None, "could not locate static class FaceDuplicate in MmcHarness.cs"
+    return m.group("body")
+
+
+def _strip_cs_line_comments(code: str) -> str:
+    return "\n".join(ln for ln in code.splitlines() if not ln.lstrip().startswith("//"))
+
+
+def test_duplicate_face_skips_unwanted_types_and_rootcolor_tipcolor():
+    """Divergence 1 (2026-11-28 IL alignment): FaceDuplicate must skip all 9 unwantedTypes
+    from DuplicatePlayerFaceMenuExtension and any asset whose DisplayName/leaf contains
+    rootcolor or tipcolor (case-insensitive), reporting skipped_unwanted_count.
+    """
+    code = _strip_cs_line_comments(_face_duplicate_body())
+    expected_unwanted = (
+        "BundleRefTableBlueprint",
+        "BundleRefTableBlueprintBundle",
+        "StrandHairBindAsset",
+        "StrandHairAsset",
+        "AppearanceShaderPreset",
+        "AppearanceShaderExpressionPreset",
+        "ShaderExpressionPreset",
+        "StrandHairColliderSetAsset",
+        "GpuDeformBaseMeshAsset",
+    )
+    unwanted_m = re.search(
+        r"UnwantedTypes\s*=\s*new\s+HashSet<string>\([^)]*\)\s*\{(?P<items>.*?)\};",
+        code,
+        re.DOTALL,
+    )
+    assert unwanted_m is not None, "FaceDuplicate must define UnwantedTypes HashSet"
+    items_block = unwanted_m.group("items")
+    found = set(re.findall(r'"([^"]+)"', items_block))
+    assert found == set(expected_unwanted), f"UnwantedTypes mismatch: {found ^ set(expected_unwanted)}"
+    assert '"rootcolor"' in code and '"tipcolor"' in code
+    assert "IsUnwanted(entry)" in code
+    assert '.Set("skipped_unwanted_count", skippedUnwanted)' in code
+
+
+def test_duplicate_face_has_no_fallback_duplicate_res_or_duplication_tool():
+    """Divergences 2 & 3 (2026-11-28 IL alignment): FaceDuplicate must NOT run a fallback
+    DuplicateRes loop or call DuplicationTool.DuplicateAsset / DuplicationTool.AddToBRT
+    (which blindly pollute playerhead_brt and copy ShaderStateAssetId).
+    """
+    code = _strip_cs_line_comments(_face_duplicate_body())
+    assert "DuplicateRes" not in code, "FaceDuplicate must not call DuplicateRes"
+    assert "AddToBRT" not in code, "FaceDuplicate must not call DuplicationTool.AddToBRT"
+    assert '"DuplicationTool"' not in code, "FaceDuplicate must dispatch DuplicateAssetExtension directly, not DuplicationTool"
+
+
+def test_duplicate_face_loads_mesh_variation_db_dispatches_extensions_and_updates_brt_once():
+    """Divergence 3 (2026-11-28 IL alignment): FaceDuplicate must load MeshVariationDb before
+    duplicating, discover DuplicateAssetExtension subclasses keyed by AssetType (plus "null")
+    with TypeLibrary.IsSubClassOf dispatch calling DuplicateAsset(entry, target, false, null),
+    and call head_brt.DupeAsset(newLower, oldLower) ONLY for ObjectBlueprint and TextureAsset
+    followed by a single Boot.Am.ModifyRes(brtEntry.ResRid, ...).
+    """
+    code = _strip_cs_line_comments(_face_duplicate_body())
+
+    # 1. MeshVariationDb.LoadVariations before duplication loop.
+    assert "MeshVariationDb.IsLoaded" in code
+    assert "MeshVariationDb.LoadVariations(" in code
+    ensure_pos = code.find("EnsureMeshVariationDbLoaded()")
+    loop_pos = code.find("foreach (var entry in srcEbx)")
+    assert 0 <= ensure_pos < loop_pos, "EnsureMeshVariationDbLoaded() must run before foreach (var entry in srcEbx)"
+
+    # 2. Direct DuplicateAssetExtension discovery & dispatch.
+    assert '"DuplicateAssetExtension"' in code
+    assert '"AssetType"' in code
+    assert "IsSubclassOf(baseType)" in code
+    assert 'map["null"]' in code
+    assert "TypeLibrary.IsSubClassOf(entry.Type, extKey)" in code
+    assert "Plugins.Invoke(extensionDuplicateMethod, ext, entry, target, false, null)" in code
+
+    # 3. Scoped BRT update: ObjectBlueprint + TextureAsset only, DupeAsset + single ModifyRes after loop.
+    brt_m = re.search(
+        r"BrtTypes\s*=\s*new\s+HashSet<string>\([^)]*\)\s*\{(?P<items>.*?)\};",
+        code,
+        re.DOTALL,
+    )
+    assert brt_m is not None, "FaceDuplicate must define BrtTypes HashSet"
+    assert set(re.findall(r'"([^"]+)"', brt_m.group("items"))) == {"ObjectBlueprint", "TextureAsset"}
+    assert '"BundleRefTablePlugin"' in code
+    assert '"BundleRefTableResourceV2"' in code
+    assert '"BundleRefTableResource"' in code
+    assert '"DupeAsset"' in code
+    assert "added.Name.ToLowerInvariant(), entry.Name.ToLowerInvariant()" in code
+    modify_res_calls = re.findall(r"Boot\.Am\.ModifyRes\(\s*brtEntry\.ResRid\s*,", code)
+    assert len(modify_res_calls) == 1, f"expected single Boot.Am.ModifyRes(brtEntry.ResRid, ...), found {len(modify_res_calls)}"
+    assert '.Set("brt_added_count", brtAddedCount)' in code
+
+
+def test_duplicate_face_scopes_reference_rewrites_and_sbd_to_plugin_types():
+    """Divergences 4 & 5 (2026-11-28 IL alignment): pointer rewrites run ONLY on
+    ObjectBlueprint and MeshVariationDatabase, and UpdateSBDTextures receives ONLY
+    SkinnedMeshAsset entries.
+    """
+    code = _strip_cs_line_comments(_face_duplicate_body())
+
+    rw_m = re.search(
+        r"RewriteTypes\s*=\s*new\s+HashSet<string>\([^)]*\)\s*\{(?P<items>.*?)\};",
+        code,
+        re.DOTALL,
+    )
+    assert rw_m is not None, "FaceDuplicate must define RewriteTypes HashSet"
+    assert set(re.findall(r'"([^"]+)"', rw_m.group("items"))) == {"ObjectBlueprint", "MeshVariationDatabase"}
+    assert "RewriteTypes.Contains(added.Type)" in code
+
+    # UpdateSBDTextures must filter to SkinnedMeshAsset entries only.
+    sbd_call = re.search(r"UpdateSbd\(\s*skinnedMeshes\s*,\s*oldToNew\s*,\s*out\s+sbdNote\s*\)", code)
+    assert sbd_call is not None, "FaceDuplicate must pass skinnedMeshes (SkinnedMeshAsset-only) to UpdateSbd"
+    assert '"SkinnedMeshAsset"' in code
+    sbd_m = re.search(
+        r"static bool UpdateSbd\(.*?\)\s*\{(?P<body>.*?)\n        \}",
+        code,
+        re.DOTALL,
+    )
+    assert sbd_m is not None
+    assert '"SkinnedMeshAsset"' in sbd_m.group("body"), "UpdateSbd must guard on SkinnedMeshAsset"

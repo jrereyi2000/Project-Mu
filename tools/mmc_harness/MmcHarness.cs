@@ -2824,17 +2824,24 @@ namespace MuHarness
     // ------------------------------------------------------------------ duplicate-face
 
     /// <summary>
-    /// Duplicates one shipped player-head folder into a new asset, the way MMC Editor's Duplication
-    /// plugin does (MOD_REVERSE_ENGINEERING §5, CYBERFACE_TIER_T_PLAN §2.5). The plugin's own
-    /// Duplicate Face item is a menu command that opens a WPF window (DuplicateFaceWindow), so this
-    /// repeats what it drives: duplicate every ebx in the head folder through
-    /// DuplicationTool.DuplicateAsset (which dispatches to the per-type extension — MeshExtension,
-    /// TextureExtension, ... — and calls AddToBRT for each copy), copy any resource those did not
-    /// cover with DuplicateRes, point the copies' name strings and external pointers at the new
-    /// names, and run the plugin's UpdateSBDTextures so the duplicated mesh's shader block uses the
-    /// duplicated textures. The two shipped cyberfaces (PC_MODS/CYBERFACES) are the reference for
-    /// the contents: mesh ebx and MeshSet res, _color/_normal/_tipcolor/_rootcolor textures, strand
-    /// hair ebx, and the merged playerhead_brt res.
+    /// Duplicates one shipped player-head folder into a new asset, aligned 1-to-1 with MMC Editor's
+    /// DuplicationPlugin.DuplicatePlayerFaceMenuExtension (MOD_REVERSE_ENGINEERING §5,
+    /// CYBERFACE_TIER_T_PLAN §2.5, FACESCAN_IN_GAME_DIAGNOSIS.md):
+    /// 1. Skip the plugin's 9 unwanted EBX types (BundleRefTableBlueprint*, StrandHair*,
+    ///    *Shader*Preset, GpuDeformBaseMeshAsset) and any asset whose DisplayName/leaf contains
+    ///    "rootcolor" or "tipcolor" (case-insensitive).
+    /// 2. Ensure MeshVariationDb is loaded before duplicating.
+    /// 3. Dispatch each remaining EBX directly to its matching DuplicateAssetExtension subclass
+    ///    (via TypeLibrary.IsSubClassOf, falling back to the base "null" extension) calling
+    ///    extension.DuplicateAsset(entry, target, false, null) — never DuplicationTool.DuplicateAsset
+    ///    or a fallback DuplicateRes loop.
+    /// 4. Add ONLY ObjectBlueprint and TextureAsset duplicates to playerhead_brt via
+    ///    BundleRefTableResourceV2/BundleRefTableResource.DupeAsset(newLower, oldLower) and commit
+    ///    with a single AssetManager.ModifyRes(brtEntry.ResRid, headBrt) after the loop.
+    /// 5. Rewrite external pointers on ObjectBlueprint and MeshVariationDatabase duplicates only
+    ///    (preserving OldRootGuid, exported subobjects, EbxWriterUnblock, and raw-RIFF guards).
+    /// 6. Run DuplicatePlayerFaceMenuExtension.UpdateSBDTextures on duplicated SkinnedMeshAsset
+    ///    entries only with the old-to-new asset Guid map.
     /// </summary>
     static class FaceDuplicate
     {
@@ -2848,7 +2855,48 @@ namespace MuHarness
         static readonly System.Text.RegularExpressions.Regex HeadLeaf =
             new System.Text.RegularExpressions.Regex("^([A-Za-z]+)(_[0-9]+)?(_[A-Za-z_][A-Za-z0-9_]*)?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
-        static object toolReceiver;
+        const string PlayerHeadBrtPath = "content/common/logic/bundlereftables/playerhead_brt";
+
+        static readonly HashSet<string> UnwantedTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "BundleRefTableBlueprint",
+            "BundleRefTableBlueprintBundle",
+            "StrandHairBindAsset",
+            "StrandHairAsset",
+            "AppearanceShaderPreset",
+            "AppearanceShaderExpressionPreset",
+            "ShaderExpressionPreset",
+            "StrandHairColliderSetAsset",
+            "GpuDeformBaseMeshAsset",
+        };
+
+        static readonly HashSet<string> BrtTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "ObjectBlueprint",
+            "TextureAsset",
+        };
+
+        static readonly HashSet<string> RewriteTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "ObjectBlueprint",
+            "MeshVariationDatabase",
+        };
+
+        static Dictionary<string, object> extensionMap;
+        static MethodInfo extensionDuplicateMethod;
+
+        static bool IsUnwanted(EbxAssetEntry entry)
+        {
+            if (entry == null) return true;
+            if (!string.IsNullOrEmpty(entry.Type) && UnwantedTypes.Contains(entry.Type)) return true;
+            var display = string.IsNullOrEmpty(entry.DisplayName) ? Leaf(entry.Name) : entry.DisplayName;
+            if (display != null)
+            {
+                if (display.IndexOf("rootcolor", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                if (display.IndexOf("tipcolor", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            }
+            return false;
+        }
 
         internal static JObj Run(string projectPath, string source, string newName)
         {
@@ -2873,16 +2921,34 @@ namespace MuHarness
                 throw new HarnessException("destination already exists: " + dest + " (" + (dstEbx.Count + dstRes.Count) + " entries)");
             if (srcEbx.Count == 0) throw new HarnessException("source face has no ebx assets: " + folder);
 
+            EnsureMeshVariationDbLoaded();
+
+            var brtEntry = Boot.Am.GetResEntry(PlayerHeadBrtPath);
+            object headBrt = null;
+            MethodInfo dupeAssetMethod = null;
+            if (brtEntry != null)
+            {
+                headBrt = LoadBundleRefTable(brtEntry);
+                dupeAssetMethod = Plugins.Method(headBrt.GetType(), "DupeAsset", 2);
+            }
+
             var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var duplicated = new List<EbxAssetEntry>();
             var oldToNew = new Dictionary<Guid, Guid>();
             var fileMap = new Dictionary<Guid, DuplicateTarget>();
+            int skippedUnwanted = 0;
+            int brtAddedCount = 0;
             // Every name the folder's own resources start with: the head name, and any accessory
             // whose own name carries a different number (abanikandaIsrael_22742_…). Each maps to
             // the new head name for the string rewrite, so a reference to an accessory follows it.
             var headPrefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { baseName };
             foreach (var entry in srcEbx)
             {
+                if (IsUnwanted(entry))
+                {
+                    skippedUnwanted++;
+                    continue;
+                }
                 string prefix;
                 var target = dest + "/" + newBase + Suffix(entry.Name, folder, baseName, out prefix);
                 headPrefixes.Add(prefix);
@@ -2903,29 +2969,28 @@ namespace MuHarness
                     OldRootGuid = oldRootGuid,
                     ExportedSubobjects = exportedSubobjects,
                 };
+                if (headBrt != null && dupeAssetMethod != null && !string.IsNullOrEmpty(added.Type) && BrtTypes.Contains(added.Type))
+                {
+                    var addedToBrt = Plugins.Invoke(dupeAssetMethod, headBrt, added.Name.ToLowerInvariant(), entry.Name.ToLowerInvariant());
+                    if (addedToBrt is bool && (bool)addedToBrt)
+                        brtAddedCount++;
+                    else
+                        Console.Error.WriteLine("harness: duplicate-face DupeAsset returned false for " + added.Name + " in " + PlayerHeadBrtPath);
+                }
             }
 
-            // Resources: the per-type extension copies the ones its asset owns (MeshSet, Texture and
-            // their chunks); anything the destination still lacks is copied explicitly.
-            var haveRes = new HashSet<string>(dstRes.Select(e => e.Name), StringComparer.OrdinalIgnoreCase);
-            foreach (var e in ResChildren(dest)) haveRes.Add(e.Name);
-            int resCopied = 0;
-            foreach (var entry in srcRes)
+            if (duplicated.Count == 0)
+                throw new HarnessException("source face has no duplicable ebx assets after filtering unwanted types: " + folder);
+
+            if (brtEntry != null && headBrt != null && brtAddedCount > 0)
             {
-                string prefix;
-                var target = dest + "/" + newBase + Suffix(entry.Name, folder, baseName, out prefix);
-                headPrefixes.Add(prefix);
-                if (haveRes.Contains(target)) continue;
-                Console.Error.WriteLine("harness: duplicate-face res " + entry.Name + " -> " + target);
-                DuplicateRes(entry, target);
-                haveRes.Add(target);
-                resCopied++;
+                Boot.Am.ModifyRes(brtEntry.ResRid, (Resource)headBrt);
             }
+            var brtUpdated = brtEntry != null && brtEntry.IsModified && brtAddedCount > 0;
 
             // References: full asset names first, then the folder, then the bare head name, so a
-            // path keeps its own suffix instead of gaining the old one after the new folder. The
-            // copies' external ebx pointers are repointed through the FileGuid map (comparing
-            // against the source asset's RootInstanceGuid and any exported non-root subobject GUIDs).
+            // path keeps its own suffix instead of gaining the old one after the new folder. Scoped
+            // to ObjectBlueprint and MeshVariationDatabase to match DuplicatePlayerFaceMenuExtension.
             var pairs = new List<KeyValuePair<string, string>>();
             foreach (var kv in map) pairs.Add(new KeyValuePair<string, string>(kv.Key, kv.Value));
             pairs.Sort((a, b) => b.Key.Length.CompareTo(a.Key.Length));
@@ -2938,6 +3003,7 @@ namespace MuHarness
             var rewrittenAssets = new List<object>();
             foreach (var added in duplicated)
             {
+                if (string.IsNullOrEmpty(added.Type) || !RewriteTypes.Contains(added.Type)) continue;
                 var asset = Boot.Am.GetEbx(added, false);
                 var ptrBefore = rewriter.PointersRewritten;
                 var strBefore = rewriter.StringsRewritten;
@@ -3009,16 +3075,13 @@ namespace MuHarness
             var newMesh = Boot.Am.GetEbxEntry(dest + "/" + newBase + "_mesh");
             if (oldMesh == null || newMesh == null)
                 throw new HarnessException("no mesh asset after duplication (" + dest + "/" + newBase + "_mesh); a player head's mesh must be <name>_mesh");
-            // DuplicationTool.DuplicateAsset already called AddToBRT(newMesh, oldMesh) for this copy
-            // (its IL does it for every duplicate on this profile); if the merged table does not come
-            // back modified, make the call directly so the face still joins playerhead_brt.
-            var brt = Boot.Am.GetResEntry("content/common/logic/bundlereftables/playerhead_brt");
-            if (brt != null && !brt.IsModified) ToolCall("AddToBRT", newMesh, oldMesh);
-            var brtUpdated = brt != null && brt.IsModified;
 
+            var skinnedMeshes = duplicated
+                .Where(e => !string.IsNullOrEmpty(e.Type) && string.Equals(e.Type, "SkinnedMeshAsset", StringComparison.OrdinalIgnoreCase))
+                .ToList();
             string sbdNote = null;
             bool sbd = false;
-            try { sbd = UpdateSbd(duplicated, oldToNew, out sbdNote); }
+            try { sbd = UpdateSbd(skinnedMeshes, oldToNew, out sbdNote); }
             catch (Exception ex) { sbdNote = "UpdateSBDTextures not run: " + ex.GetBaseException().Message; }
 
             Projects.Save(project, projectPath);
@@ -3030,7 +3093,8 @@ namespace MuHarness
             var r = new JObj().Set("ok", true)
                 .Set("source", folder).Set("new_asset", newBase).Set("folder", dest)
                 .Set("resources", resources).Set("resource_count", resources.Count)
-                .Set("brt_updated", brtUpdated).Set("sbd_updated", sbd)
+                .Set("brt_updated", brtUpdated).Set("brt_added_count", brtAddedCount)
+                .Set("sbd_updated", sbd)
                 .Set("references_rewritten", rewriter.Count)
                 .Set("pointers_rewritten", rewriter.PointersRewritten)
                 .Set("strings_rewritten", rewriter.StringsRewritten)
@@ -3039,10 +3103,77 @@ namespace MuHarness
                 .Set("modify_ebx_count", modifyEbxAssets.Count)
                 .Set("raw_riff_count", rawRiffAssets.Count)
                 .Set("rewritten_assets", rewrittenAssets)
-                .Set("resources_copied", resCopied)
+                .Set("resources_copied", 0)
+                .Set("skipped_unwanted_count", skippedUnwanted)
                 .Set("project", projectPath).Set("modified_assets", Boot.Am.GetModifiedCount());
             if (sbdNote != null) r.Set("sbd_note", sbdNote);
             return r;
+        }
+
+        static void EnsureMeshVariationDbLoaded()
+        {
+            if (!Frosty.Core.Viewport.MeshVariationDb.IsLoaded)
+            {
+                var task = (Frosty.Core.Windows.FrostyTaskWindow)FormatterServices.GetUninitializedObject(typeof(Frosty.Core.Windows.FrostyTaskWindow));
+                Frosty.Core.Viewport.MeshVariationDb.LoadVariations(task);
+            }
+        }
+
+        static object LoadBundleRefTable(ResAssetEntry brtEntry)
+        {
+            var gm = typeof(AssetManager).GetMethods(BindingFlags.Public | BindingFlags.Instance)
+                .FirstOrDefault(m => m.Name == "GetResAs" && m.IsGenericMethodDefinition && m.GetParameters().Length == 2);
+            if (gm == null)
+                throw new HarnessException("AssetManager.GetResAs<T>(ResAssetEntry, ModifiedResource) not found (the MMC editor version changed)");
+
+            bool useV2 = ProfilesLibrary.IsLoaded(new[] { (ProfileVersion)20260605, (ProfileVersion)20260612 });
+            var typeNames = useV2
+                ? new[] { "BundleRefTableResourceV2", "BundleRefTableResource" }
+                : new[] { "BundleRefTableResource", "BundleRefTableResourceV2" };
+
+            Exception lastErr = null;
+            foreach (var typeName in typeNames)
+            {
+                try
+                {
+                    var brtType = Plugins.FindType("BundleRefTablePlugin", typeName);
+                    var res = gm.MakeGenericMethod(brtType).Invoke(Boot.Am, new object[] { brtEntry, null });
+                    if (res != null) return res;
+                }
+                catch (Exception ex)
+                {
+                    lastErr = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
+                }
+            }
+            throw new HarnessException("failed to load " + brtEntry.Name + " as BundleRefTableResourceV2/BundleRefTableResource"
+                + (lastErr != null ? ": " + lastErr.GetType().Name + ": " + lastErr.Message : ""));
+        }
+
+        static Dictionary<string, object> GetDuplicateExtensions()
+        {
+            if (extensionMap != null) return extensionMap;
+            var asm = Plugins.Load("DuplicationPlugin");
+            var baseType = Plugins.FindType("DuplicationPlugin", "DuplicateAssetExtension");
+            var assetTypeProp = baseType.GetProperty("AssetType", BindingFlags.Public | BindingFlags.Instance);
+            if (assetTypeProp == null)
+                throw new HarnessException("DuplicateAssetExtension has no AssetType property (the MMC editor version changed)");
+            extensionDuplicateMethod = Plugins.Method(baseType, "DuplicateAsset", 4);
+
+            Type[] all;
+            try { all = asm.GetTypes(); }
+            catch (ReflectionTypeLoadException ex) { all = ex.Types.Where(x => x != null).ToArray(); }
+
+            var map = new Dictionary<string, object>();
+            foreach (var t in all)
+            {
+                if (t == null || t.IsAbstract || !t.IsSubclassOf(baseType)) continue;
+                var ext = Activator.CreateInstance(t);
+                var assetType = (string)assetTypeProp.GetValue(ext, null);
+                if (!string.IsNullOrEmpty(assetType)) map[assetType] = ext;
+            }
+            map["null"] = Activator.CreateInstance(baseType);
+            extensionMap = map;
+            return extensionMap;
         }
 
         static List<KeyValuePair<int, Guid>> SnapshotExportedGuids(EbxAsset asset)
@@ -3094,56 +3225,41 @@ namespace MuHarness
         // ---- duplication
 
         /// <summary>
-        /// DuplicationTool.DuplicateAsset(entry, newPath, newType) is the editor's own duplicate.
-        /// Read from its IL (2026-11-13): it builds the extension table, dispatches to the
-        /// DuplicateAssetExtension whose AssetType is a superclass of the entry's type (the "null"
-        /// base extension otherwise), calls that extension's DuplicateAsset(entry, newPath,
-        /// createNew: newType != null, newType), and then, on this profile, calls
-        /// AddToBRT(newEntry, entry) so the copy joins its bundle ref table. newType is null: a name
-        /// duplicate keeps the source's own type. It returns a bool and logs its own failures, so
-        /// the duplicate is looked up afterwards and its absence is an error.
+        /// Direct per-type DuplicateAssetExtension dispatch, matching DuplicatePlayerFaceMenuExtension
+        /// (IL verified 2026-11-28): finds the extension whose AssetType is a superclass of
+        /// entry.Type via TypeLibrary.IsSubClassOf (falling back to the base "null" extension) and
+        /// calls extension.DuplicateAsset(entry, target, false, null). Unlike DuplicationTool.DuplicateAsset,
+        /// this does NOT blindly call AddToBRT on every asset or bundle.
         /// </summary>
         static EbxAssetEntry DuplicateEbx(EbxAssetEntry entry, string target)
         {
             Console.Error.WriteLine("harness: duplicate-face " + entry.Name + " -> " + target);
-            ToolCall("DuplicateAsset", entry, target, null);
-            var added = Boot.Am.GetEbxEntry(target);
+            var extensions = GetDuplicateExtensions();
+            string key = "null";
+            foreach (var extKey in extensions.Keys)
+            {
+                if (extKey == "null") continue;
+                if (TypeLibrary.IsSubClassOf(entry.Type, extKey))
+                {
+                    key = extKey;
+                    break;
+                }
+            }
+            var ext = extensions[key];
+            var result = Plugins.Invoke(extensionDuplicateMethod, ext, entry, target, false, null) as EbxAssetEntry;
+            var added = result ?? Boot.Am.GetEbxEntry(target);
             if (added == null)
-                throw new HarnessException("duplicating " + entry.Name + " failed (DuplicationTool.DuplicateAsset logged why above)");
+                throw new HarnessException("duplicating " + entry.Name + " failed (" + ext.GetType().Name + ".DuplicateAsset returned null)");
             return added;
         }
 
         /// <summary>
-        /// DuplicationTool.DuplicateRes(entry, name, ResourceType). The third parameter is the
-        /// uint-backed ResourceType enum, so the entry's own ResType is converted through the
-        /// method's declared parameter type instead of being passed as a bare uint.
-        /// </summary>
-        static void DuplicateRes(ResAssetEntry entry, string target)
-        {
-            var tool = Plugins.FindType("DuplicationPlugin", "DuplicationTool");
-            var m = Plugins.Method(tool, "DuplicateRes", 3);
-            var resType = m.GetParameters()[2].ParameterType;
-            ToolCall("DuplicateRes", entry, target, Enum.ToObject(resType, entry.ResType));
-        }
-
-        static object ToolCall(string name, params object[] args)
-        {
-            var tool = Plugins.FindType("DuplicationPlugin", "DuplicationTool");
-            var m = Plugins.Method(tool, name, args.Length);
-            if (m.IsStatic) return Plugins.Invoke(m, null, args);
-            if (toolReceiver == null) toolReceiver = Plugins.Make(tool);
-            return Plugins.Invoke(m, toolReceiver, args);
-        }
-
-        /// <summary>
         /// DuplicatePlayerFaceMenuExtension.UpdateSBDTextures, the plugin's own post-duplicate fix-up
-        /// (read from its IL): for each duplicated mesh it walks the linked ShaderBlockDepot and
-        /// repoints every parameter's partitionGuid/instanceGuid from the old asset to the new one,
-        /// through the old-to-new asset Guid map. It takes its collection's element type from the
-        /// method signature, so the list is built with that type; when no duplicate is one of them
-        /// the note says so and the duplicated resources stand as they are.
+        /// (read from its IL): for each duplicated SkinnedMeshAsset it walks the linked ShaderBlockDepot
+        /// and repoints every parameter's partitionGuid/instanceGuid from the old asset to the new one,
+        /// through the old-to-new asset Guid map.
         /// </summary>
-        static bool UpdateSbd(List<EbxAssetEntry> duplicated, Dictionary<Guid, Guid> oldToNew, out string note)
+        static bool UpdateSbd(List<EbxAssetEntry> duplicatedMeshes, Dictionary<Guid, Guid> oldToNew, out string note)
         {
             note = null;
             Type ext;
@@ -3160,10 +3276,12 @@ namespace MuHarness
             }
             var meshType = ps[0].ParameterType.GetGenericArguments()[0];
             var meshes = (IList)Activator.CreateInstance(ps[0].ParameterType);
-            foreach (var e in duplicated) if (meshType.IsInstanceOfType(e)) meshes.Add(e);
+            foreach (var e in duplicatedMeshes)
+                if (meshType.IsInstanceOfType(e) && !string.IsNullOrEmpty(e.Type) && string.Equals(e.Type, "SkinnedMeshAsset", StringComparison.OrdinalIgnoreCase))
+                    meshes.Add(e);
             if (meshes.Count == 0)
             {
-                note = "the AssetManager did not hand out a " + meshType.Name + " for the duplicate; the duplicated resources were kept as they are";
+                note = "no duplicated SkinnedMeshAsset entries for UpdateSBDTextures; the duplicated resources were kept as they are";
                 return false;
             }
             var pairs = (IDictionary)Activator.CreateInstance(ps[1].ParameterType);
