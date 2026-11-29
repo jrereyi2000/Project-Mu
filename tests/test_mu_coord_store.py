@@ -1237,6 +1237,45 @@ def test_sign_off_rejects_oversized_summary_before_mutating_both_message_modes(t
         store.close()
 
 
+def test_sign_off_checks_session_state_before_the_body_limit(tmp_path):
+    """audit-cp M-2870 NIT 1: unknown and signed-off labels answer with their state, not a ValidationError.
+
+    The size pre-check must run after `_session()` and the already-signed-off return, so an unknown label is
+    NotFoundError and a repeated sign-off is the documented no-op — while an active session's oversized sign-off is
+    still refused before any mutation.
+    """
+    store = make_store(tmp_path)
+    huge = "s" * 70000
+    try:
+        register(store, "alpha")
+        store.claim_lease("file:x.py", "alpha", "pc1", "editing x.py", ttl_seconds=600)
+        signed = store.sign_off("alpha", landed="done", open_items="nothing")
+        assert signed["status"] == "signed_off"
+        messages_before = store.conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
+        events_before = store.conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+
+        # Signed off: an oversized repeat is still the idempotent no-op, not ValidationError.
+        repeated = store.sign_off("alpha", summary=huge)
+        assert repeated["status"] == "signed_off"
+        assert store.conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == messages_before
+        assert store.conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == events_before
+
+        # Unknown: the state check names the missing session, not the body size.
+        with pytest.raises(NotFoundError):
+            store.sign_off("nobody-registered", summary=huge)
+
+        # Active: the hard limit still refuses before any mutation.
+        register(store, "beta")
+        with pytest.raises(ValidationError) as exc_info:
+            store.sign_off("beta", summary=huge)
+        assert "sign_off" in str(exc_info.value)
+        beta = store.conn.execute("SELECT * FROM sessions WHERE label = ?", ("beta",)).fetchone()
+        assert beta["status"] == "active" and beta["signoff_summary"] is None
+        assert store.conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == messages_before
+    finally:
+        store.close()
+
+
 def test_has_full_body_ignores_all_unicode_python_whitespace(tmp_path):
     """audit-cp R2: trailing Python Unicode whitespace (U+3000, U+2000-200A, U+1680, U+202F, U+205F, \\x1c-\\x1f) gives False."""
     store = make_store(tmp_path)

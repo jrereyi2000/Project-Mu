@@ -12,6 +12,7 @@ wrong. So every operation the MCP tools expose is also a subcommand, plus the re
     python3 -m tools.mu_coord post --label builder-110 --model deepseek-v4.1-flash --kind NOTICE \\
         --summary "starting the store work" --to all
     python3 -m tools.mu_coord inbox --label builder-110
+    python3 -m tools.mu_coord inbox --label builder-110 --watch     # follow new messages until Ctrl-C
     python3 -m tools.mu_coord signoff --label builder-110 --landed "abc1234"
     python3 -m tools.mu_coord mcp-stdio                  # the MCP server on stdin/stdout
     python3 -m tools.mu_coord serve                      # the HTTP daemon (tools/coord_daemon.sh's child)
@@ -35,6 +36,7 @@ import argparse
 import json
 import os
 import sys
+import time
 
 from tools.mu_coord.client import CoordClient, SplitBrainError
 from tools.mu_coord.store import CoordError
@@ -237,7 +239,17 @@ def cmd_show(args):
         _emit(message, args, human)
 
 
+def _inbox_line(entry):
+    number = entry.get("number") or f"M-{int(entry['id']):04d}"
+    flag = " [DLQ]" if entry.get("dlq") else ""
+    hint = f" · show {number}" if entry.get("has_full_body") else ""
+    return (f"{number} · {entry['kind']} · from {entry['sender_label']} "
+            f"· {entry['topic']}{flag} · {_one_line(entry['summary'])}{hint}")
+
+
 def cmd_inbox(args):
+    if args.watch:
+        return _watch_inbox(args)
     with _client(args) as client:
         messages = client.get_inbox(args.label, include_acked=args.include_acked,
                                     topics=_split_csv(args.topic), limit=args.limit)
@@ -247,13 +259,40 @@ def cmd_inbox(args):
                 print(f"{args.label}: nothing unread")
                 return
             for entry in entries:
-                number = entry.get("number") or f"M-{int(entry['id']):04d}"
-                flag = " [DLQ]" if entry.get("dlq") else ""
-                hint = f" · show {number}" if entry.get("has_full_body") else ""
-                print(f"{number} · {entry['kind']} · from {entry['sender_label']} "
-                      f"· {entry['topic']}{flag} · {_one_line(entry['summary'])}{hint}")
+                print(_inbox_line(entry))
 
         _emit(messages, args, human)
+
+
+def _watch_inbox(args):
+    """Follow the inbox: print each new message once and stop cleanly on Ctrl-C (audit-cp M-2870).
+
+    The inbox does not consume messages, so a poll repeats everything unread; the printed-id set is what stops a
+    replay. `--json` writes one object per line so a line-oriented monitor can still follow it.
+    """
+    if args.interval <= 0:
+        print("--interval must be greater than zero", file=sys.stderr)
+        return EXIT_ERROR
+    printed = set()
+    print(f"{args.label}: watching every {args.interval:g}s for new messages; Ctrl-C to stop", file=sys.stderr)
+    try:
+        with _client(args) as client:
+            while True:
+                entries = client.get_inbox(args.label, include_acked=args.include_acked,
+                                           topics=_split_csv(args.topic), limit=args.limit)
+                for entry in entries:
+                    key = entry["id"]
+                    if key in printed:
+                        continue
+                    printed.add(key)
+                    if args.json:
+                        print(json.dumps(entry, ensure_ascii=False, default=str))
+                    else:
+                        print(_inbox_line(entry))
+                sys.stdout.flush()
+                time.sleep(args.interval)
+    except KeyboardInterrupt:
+        return EXIT_OK
 
 
 def cmd_ack(args):
@@ -484,6 +523,9 @@ def build_parser():
     p.add_argument("--include-acked", action="store_true", dest="include_acked")
     p.add_argument("--topic", default=None, help="comma list of topics")
     p.add_argument("--limit", type=int, default=50)
+    p.add_argument("--watch", action="store_true",
+                   help="keep polling and print each new message once; Ctrl-C stops cleanly")
+    p.add_argument("--interval", type=float, default=5.0, help="seconds between polls with --watch (default 5)")
 
     p = sub.add_parser("ack", parents=[common], help="acknowledge delivered messages")
     p.set_defaults(handler=cmd_ack)

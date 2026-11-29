@@ -35,7 +35,10 @@ scan() {
     IFS= read -r first || true
     if [[ "$first" == '<!-- Auto-rendered from mu_coord'* ]]; then
       if [ "$in_projection" -eq 0 ]; then
-        echo "agent board is a rendered projection; use python3 -m tools.mu_coord inbox --label $LABEL" >&2
+        # stdout, not stderr: a Monitor harness delivers stdout, so this is the line that tells a session the
+        # board is a projection and where to read instead (audit-c1 M-2865 / audit-cp M-2870). It does not
+        # start with `## M-`, so header parsers ignore it.
+        echo "warning: the agent board is a rendered projection; use python3 -m tools.mu_coord inbox --label $LABEL --watch"
       fi
       in_projection=1
     else

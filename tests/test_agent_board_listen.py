@@ -49,6 +49,16 @@ class Listener:
             time.sleep(0.02)
         return list(self.lines)
 
+    def headers(self):
+        """Only the delivered message headers: stdout also carries the projection-banner warning (M-2870)."""
+        return [line for line in self.lines if line.startswith("## M-")]
+
+    def wait_for_headers(self, count, timeout=10.0):
+        deadline = time.monotonic() + timeout
+        while len(self.headers()) < count and time.monotonic() < deadline:
+            time.sleep(0.02)
+        return self.headers()
+
     def stop(self):
         self.proc.terminate()
         try:
@@ -68,7 +78,7 @@ def run_listener(board, label, mutate, expected, settle=SETTLE):
     try:
         time.sleep(settle)
         mutate(board)
-        headers = listener.wait_for(expected)
+        headers = listener.wait_for_headers(expected)
     finally:
         listener.stop()
     return headers, listener.errors
@@ -102,7 +112,7 @@ def test_the_board_as_it_starts_is_never_replayed(tmp_path):
     listener = Listener(board, "builder")
     try:
         time.sleep(SETTLE)
-        assert listener.wait_for(1, timeout=0.5) == []
+        assert listener.wait_for_headers(1, timeout=0.5) == []
     finally:
         listener.stop()
 
@@ -119,10 +129,10 @@ def test_a_rotation_shrink_delivers_a_same_numbered_message_and_never_replays(tm
         # Shorter than before (a rotation moved messages out), and M-0001 here is a different message.
         late = msg(1, "builder", body="a later message that reused M-0001")
         board.write_text(HEADER + late, encoding="utf-8")
-        assert numbers(listener.wait_for(1)) == ["M-0001"]
+        assert numbers(listener.wait_for_headers(1)) == ["M-0001"]
         # Keeping it and appending a new one prints only the new one: the hash is what stops a replay.
         board.write_text(HEADER + late + msg(2, "builder"), encoding="utf-8")
-        assert numbers(listener.wait_for(2)) == ["M-0001", "M-0002"]
+        assert numbers(listener.wait_for_headers(2)) == ["M-0001", "M-0002"]
     finally:
         listener.stop()
 
@@ -166,10 +176,10 @@ def test_end_of_projection_marker_delivers_appended_posts(tmp_path):
     listener = Listener(board, "builder")
     try:
         time.sleep(SETTLE)
-        assert listener.wait_for(1, timeout=0.5) == []
+        assert listener.wait_for_headers(1, timeout=0.5) == []
         with board.open("a") as stream:
             stream.write("\n" + msg(11, "builder · #general"))
-        assert numbers(listener.wait_for(1)) == ["M-0011"]
+        assert numbers(listener.wait_for_headers(1)) == ["M-0011"]
     finally:
         listener.stop()
 
@@ -183,11 +193,13 @@ def test_projection_switch_warns_without_replaying_rendered_headers(tmp_path):
     try:
         time.sleep(SETTLE)
         board.write_text(BANNER + msg(9, "builder · #general"))
-        assert listener.wait_for(1, timeout=1) == []
-        assert any("mu_coord inbox" in warning for warning in listener.errors)
+        assert listener.wait_for_headers(1, timeout=1) == []
+        assert any("mu_coord inbox" in warning for warning in listener.lines), \
+            f"the projection warning must be visible on stdout, not stderr only (M-2870): {listener.errors}"
+        assert not any("projection" in error for error in listener.errors)
         with board.open("a") as stream:
             stream.write(msg(10, "builder"))
-        assert numbers(listener.wait_for(1)) == ["M-0010"]
+        assert numbers(listener.wait_for_headers(1)) == ["M-0010"]
     finally:
         listener.stop()
 
@@ -216,7 +228,7 @@ def test_listener_ignores_quoted_or_prefixed_markers_in_rendered_projection(tmp_
             )
             store.post_message("alpha", "gpt-6.2-sol", "NOTICE", "after quoted marker", to_labels=["builder"])
             board.write_text(render_board(store), encoding="utf-8")
-            assert listener.wait_for(1, timeout=0.6) == []
+            assert listener.wait_for_headers(1, timeout=0.6) == []
 
             # 2) Also ensure a column-0 prefix match like `<!-- End of mu_coord projection (quoted) -->` never trips.
             board.write_text(
@@ -227,12 +239,12 @@ def test_listener_ignores_quoted_or_prefixed_markers_in_rendered_projection(tmp_
                 + "\r\n",
                 encoding="utf-8",
             )
-            assert listener.wait_for(1, timeout=0.6) == []
+            assert listener.wait_for_headers(1, timeout=0.6) == []
 
             # 3) A genuine append below END_MARKER (even with CRLF above) is still delivered.
             with board.open("a", encoding="utf-8") as stream:
                 stream.write(msg(99, "builder · #general"))
-            assert numbers(listener.wait_for(1)) == ["M-0099"]
+            assert numbers(listener.wait_for_headers(1)) == ["M-0099"]
         finally:
             listener.stop()
     finally:

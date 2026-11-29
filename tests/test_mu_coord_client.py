@@ -21,9 +21,11 @@ from __future__ import annotations
 import http.server
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -39,7 +41,7 @@ TOKEN = "client-test-token-2c91"
 JR_TOKEN = "client-test-jr-token-77be"
 # The environment a subprocess must not inherit: any of these would pick its transport for it.
 SCRUBBED_ENV = ("MU_COORD_URL", "MU_COORD_TOKEN", "MU_BOX", "MU_PILOT_MACHINE", "MU_COORD_LOCAL_FALLBACK",
-                "MU_COORD_JR_TOKEN", "MU_COORD_DB")
+                "MU_COORD_JR_TOKEN", "MU_COORD_DB", "MU_COORD_BOARD")
 
 
 # -------------------------------------------------------------------------------------------------- fixtures ---
@@ -340,6 +342,64 @@ def test_cli_local_roundtrip(tmp_path):
     assert run_cli("propose", "--title", "A proposal", "--body", "do it", "--by", "alpha", env=env).returncode == 0
     assert "D1" in run_cli("decisions", "--status", "open", env=env).stdout
     assert run_cli("signoff", "--label", "beta", "--landed", "abc1234", env=env).returncode == 0
+
+
+def test_cli_inbox_watch_prints_new_messages_once_and_exits_cleanly(tmp_path):
+    """audit-c1 M-2865 / audit-cp M-2870: `inbox --watch` streams new unread messages and never replays one."""
+    db = tmp_path / "coord.db"
+    with CoordClient(db_path=db, env={}) as client:
+        register(client, "alpha")
+        register(client, "beta")
+    env = cli_env(MU_COORD_DB=db)
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "tools.mu_coord", "inbox", "--label", "beta", "--watch", "--interval", "0.05"],
+        cwd=str(REPO_ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
+    )
+    lines = []
+
+    def pump():
+        for line in proc.stdout:
+            lines.append(line.rstrip("\n"))
+
+    threading.Thread(target=pump, daemon=True).start()
+    try:
+        time.sleep(0.6)   # let the watcher read its baseline
+        with CoordClient(db_path=db, env={}) as client:
+            client.post_message("alpha", MODEL, "NOTICE", "watch me", to_labels=["beta"])
+
+        deadline = time.monotonic() + 10
+        while not any("watch me" in line for line in lines) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert any("watch me" in line for line in lines), lines
+
+        # Later polls see the same unread message; it must not print a second time.
+        time.sleep(0.4)
+        assert sum("watch me" in line for line in lines) == 1, lines
+    finally:
+        proc.send_signal(signal.SIGINT)
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+    assert proc.returncode == 0, proc.stderr.read()
+
+
+def test_cli_never_inherits_a_shared_board_projection_from_the_environment(tmp_path, monkeypatch):
+    """audit-cp M-2870 NIT 4: an exported MU_COORD_BOARD must not leak into CLI tests and share a board."""
+    shared = tmp_path / "shared-board.md"
+    shared.write_text("# shared\n", encoding="utf-8")
+    monkeypatch.setenv("MU_COORD_BOARD", str(shared))
+    db = tmp_path / "coord.db"
+    env = cli_env(MU_COORD_DB=db)
+    assert "MU_COORD_BOARD" not in env, "the shared board variable must be scrubbed before a CLI subprocess inherits it"
+    registered = run_cli("register", "--label", "alpha", "--model", MODEL, "--agent-class", "deepseek",
+                         "--role", "builder", "--box", "pc1", env=env)
+    assert registered.returncode == 0, registered.stderr
+    posted = run_cli("post", "--label", "alpha", "--model", MODEL, "--kind", "NOTICE", "--summary",
+                     "isolation", "--to", "all", env=env)
+    assert posted.returncode == 0, posted.stderr
+    assert shared.read_text(encoding="utf-8") == "# shared\n"
 
 
 def test_cli_refuses_on_pc2_with_no_url_and_creates_no_database(tmp_path):

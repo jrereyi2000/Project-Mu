@@ -553,16 +553,18 @@ class CoordStore:
         label = _required(label, "session label")
         _reject_reserved_human_label(label, jr=jr, what="session label")
         label = _label(label, "session label")
-        # Fast pre-transaction check when caller fields alone already exceed the hard body limit (audit-cp R1).
-        raw_signoff_bytes = (len(_one_line(landed).encode("utf-8"))
-                             + len(_one_line(open_items).encode("utf-8"))
-                             + len(_one_line(summary).encode("utf-8")))
-        if raw_signoff_bytes > BODY_HARD_LIMIT:
-            _validate_signoff_body_bytes(raw_signoff_bytes)
         with self._write() as cur:
             session = self._session(cur, label)
             if session["status"] == "signed_off":
                 return dict(session)
+            # Refuse an oversized sign-off before any mutation, now that the session state is known: an unknown
+            # label is NotFoundError and a repeated sign-off is the no-op above, never a ValidationError
+            # (audit-cp M-2870 NIT 1).
+            raw_signoff_bytes = (len(_one_line(landed).encode("utf-8"))
+                                 + len(_one_line(open_items).encode("utf-8"))
+                                 + len(_one_line(summary).encode("utf-8")))
+            if raw_signoff_bytes > BODY_HARD_LIMIT:
+                _validate_signoff_body_bytes(raw_signoff_bytes)
             leases = cur.execute("SELECT * FROM leases WHERE holder_label = ?", (label,)).fetchall()
             released_keys = [lease["resource_key"] for lease in leases if not _is_detached(lease, session)]
             kept_keys = [lease["resource_key"] for lease in leases if _is_detached(lease, session)]
