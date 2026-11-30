@@ -126,13 +126,14 @@ Nothing was applied. `CAREER-MU2026` and `CAREER-MUBASE` were not written, no re
 touched, and no engine constant was changed. Leaving `Mu Tune` installed or switching back to `Mu Base` is JR's
 call, as is folding any accepted value into a `Mu Base`-level mod.
 
-## 6. The modded D48 baseline, 2026-11-29 — P4-02 passes
+## 6. The modded D48 baseline, 2026-11-29 — the P4-02 measurement, and the miss
 
-The baseline above (iter 0, `0.2180`) was measured on a **vanilla** start: `M-3036` retracted
-`d48-supersim-baseline` (`0.3947`) and `d48-supersim-baseline-v2` (`0.3957`) because both landed on
-`MAIN_MENU_RAIL` with `<install>\datapath` unconsumed, and `d48-supersim-tune` iter 1 (`0.403`) with them — four
-seasons of vanilla Madden scored as if they were the D48 repack. The launch gate in §2.4/`M-3037` exists because
-of that. This section replaces those numbers with one taken on a launch that proves itself.
+The baseline above (iter 0, `0.2180`) was a different pack (`Mu Base` + overlay, game build 3487906) on
+`CAREER-MU2026`, so it is not comparable with the runs below. The D48 runs that `M-3036` retracted —
+`d48-supersim-baseline` (`0.3947`), `d48-supersim-baseline-v2` (`0.3957`) and `d48-supersim-tune` iter 1
+(`0.403`) — were vanilla: **seven scored seasons across three runs**, each landing on `MAIN_MENU_RAIL` or
+leaving `<install>\datapath` unconsumed. The launch gate (`M-3037`, `M-3052`) exists because of that. This
+section replaces those numbers with one taken on a launch that proves itself.
 
 **Run:** `d48-supersim-baseline-v3`, 2026-11-29 22:02–22:54 EST, `orchestrator-10` (`deepseek-v4.1-flash`),
 `pc:pc1` fencing token 36, `HEAD efd8bae0`. Pack `Mu Tune` = the 18-mod D48 base
@@ -145,19 +146,31 @@ of that. This section replaces those numbers with one taken on a launch that pro
 | 2 | **0.209** | 398 / 398 | `WR.receptions.rank25` 1.44 |
 | 3 | **0.244** | 397 / 398 | `RB.rec_yards.rank25` 2.04 |
 
-**Mean 0.2307, σ 0.0189 (population 0.0155).** The gate's measure is the per-stat median over the repeats:
-**0 of 398 stats exceed 2.0 band widths, worst 1.66.** `RB.rec_yards.rank25` reaches 2.04 in repeat 3 alone and
-does not reach the median. **P4-02 is therefore PASS** (`docs/CLOSE_OUT_CHECKLIST.md`), with the caveat that the
-gate's own pass rule — "Sabos used as-is; supersim not tuned" — is what the measurement says, and JR directed one
-more iteration anyway, so this 0.2307 is the number a tuned delta has to beat.
+**Mean 0.2307, σ 0.0189 (population 0.0155)** — computed from the rounded per-repeat scores; from the unrounded
+per-stat means it is **0.23087**. The gate is read as two halves:
+
+- **Overall ≤ baseline: miss.** JR's standing rule for this run (D48, `OPEN_DECISIONS.md:1032`) sets the bar at
+  **0.210**, and 0.2307 > 0.210. The noise row misses too: 0.209 against 0.244 is **16.7 %** apart relative to
+  the lower one, against the row's 10 % — P4-05's `--repeats 3` is what replaced that two-season check, a change
+  to record here rather than omit.
+- **No stat more than 2 band widths out: passes on the per-stat median, misses on the documented per-season
+  reading.** The median — **0 of 398 stats exceed 2.0 band widths, worst 1.66** — is P4-05 §5's recommendation,
+  as used for the retracted runs in `M-3034`; the documented rule (`TUNING_ACCEPTANCE_THRESHOLDS.md:250`) is per
+  season, and repeat 3 has `RB.rec_yards.rank25` at **2.035**. Which reading stands is JR's call.
+
+**So P4-02 is not passed.** JR reopened it on 2026-11-29 (`M-3095`, from `audit-c2` `M-3093`): the pass path
+("record 'Sabos used as-is; supersim not tuned'") is not taken, its done-when (a signed-off "no tuning needed"
+ledger entry) is unmet, and tuning continues against **0.210**. For the same pack, 0.2307 is the like-for-like
+number a tuned delta is compared with (§7) — not a new bar. Whether 0.210 (one season, `CAREER-MU2026`, build
+3487906) and 0.2307 (three seasons, the repack) are comparable enough to share one bar is JR's call.
 
 **Launch proof, per repeat** (`repeat_<n>/launch_<n-1>/result.json`):
 
 | repeat | route | applied | data path | landing | process |
 |---|---|---|---|---|---|
 | 1 | `task:Mu Madden Research Launch` | `true` | `datapath_old` | `modded` / `FRANCHISE_LANDING` | `pid 69636`, `started 1796009383.0` |
-| 2 | `already_running` | `true` | `datapath_old` | `modded` | same pid and start |
-| 3 | `already_running` | `true` | `datapath_old` | `modded` | same pid and start |
+| 2 | `already_running` | `true` | `datapath_old` | `modded` / `FRANCHISE_LIST` | same pid and start |
+| 3 | `already_running` | `true` | `datapath_old` | `modded` / `FRANCHISE_LIST` | same pid and start |
 
 That is JR's repeat-pin ruling (`M-3052`/`M-3055`) satisfied on live receipts, and the task route loading the
 mods again after `M-3036` measured `cmd-start` 4/5 vanilla.
@@ -166,7 +179,7 @@ mods again after `M-3036` measured `cmd-start` 4/5 vanilla.
 tuning overlay, and `tools.mod_builder.install` rewrites `Mu Tune` as `Mu Base` + that one mod — which drops the
 18-mod D48 base. `data/tuning/runs/d48-supersim-tune/drive.py` repairs that with a pack reseed for tuning
 iterations; a *baseline* needs no mod at all, so
-`data/tuning/runs/d48-supersim-baseline-v3/drive.py` takes the loop's own proven pieces
+`data/tuning/runs/d48-supersim-baseline-v3/drive.py` (git-ignored, PC-1 only) takes the loop's own proven pieces
 (`read_launch_receipt` / `launch_gate` / `_score_snapshot` / `_launch_env`) and skips only the build: clone →
 `launch --pack "Mu Tune"` under `MU_LAUNCH_TASK` → gate → `sim-season` → `pc_save_reader` → `compare`. It is
 resumable per repeat (`snapshot.json` present = scored), which is why two interrupted attempts cost time but no
@@ -179,8 +192,11 @@ evidence.
    folds trailing-digit glyphs, so a mid-name error or a dropped letter cannot fold back. Worked around here by
    cloning to `CAREER-TUNE-DSBX`; the matcher itself is an offline builder item.
 2. **`clear_applied_tree` costs a full pack copy.** Deleting `ModData\Mu Tune` (which the consumption proof
-   requires) makes MMC re-copy ~294 MB before it launches, ~4–5 min per run. Measured this run: 150 MB → 294 MB
-   in 20 s. A tuning iteration pays it once per iteration by design; a rerun of the driver pays it again.
+   requires) makes MMC re-copy the pack before it launches. The receipts measure the resulting delay at **143 s**
+   from `applied.since_ns` to `mods.json` written (baseline repeat 1) and **317 s** to `datapath.old`'s mtime
+   (tune-v2 repeat 1), so "several minutes from launch to applied" holds; the earlier "150 MB → 294 MB in 20 s"
+   figure is not reproducible from anything in the run dirs and is dropped. A tuning iteration pays the copy once
+   per iteration by design; a rerun of the driver pays it again.
 
 
 ## 7. First iteration against the D48 baseline, 2026-11-29
@@ -192,10 +208,14 @@ evidence.
 | iter | change (field, old → new) | score | seasons | gain | verdict | minutes |
 |---|---|---|---|---|---|---|
 | 0 | none — the measured D48 baseline (§6), seeded into `log.jsonl` | **0.2307** | 0.239 / 0.209 / 0.244 | — | baseline | — |
-| 1 | `supersim_punt_maxinitialreturn_yardage::min_player1` **8.5 → 14.5** | **0.2290** | 0.234 / 0.213 / 0.240 | +0.7 % | kept, no gain | 22.9 |
+| 1 | `supersim_punt_maxinitialreturn_yardage::min_player1` **8.5 → 14.5** | **0.2290** | 0.234 / 0.213 / 0.240 | +0.81 % | kept, no gain | 22.9 |
+
+The gain is **+0.81 %** from the unrounded scores (0.23087 → 0.22899); the rounded scores the log records give
+0.2307 → 0.2290 and `log.jsonl`'s own `gain` of 0.0074 is computed from them.
 
 Every repeat's `launch` receipt proves the pack (`applied_verified`, `data_path_source: datapath_old`, landing
-`modded / FRANCHISE_LANDING`), the game process is repeat 1's throughout (`already_running`, pid 4116), and the
+`modded` — `FRANCHISE_LANDING` on repeat 1, `FRANCHISE_LIST` on the already-running repeats 2–3), repeats 2–3
+reuse repeat 1's process (`already_running`, pid 4116, started via `task:Mu Madden Research Launch`), and the
 applied tree carried this iteration's stamp `iter1-20f73b95`, so the freshness gate passed. `Mu Tune` is left at
 19 enabled mods: the 18-mod D48 base **plus `Mu_MuTuneD48SupersimTuneV2.fbmod` last** (per `M-1413` §4, deltas
 stay in `Mu Tune`; `Mu Base` untouched).
@@ -206,7 +226,8 @@ as `Mu Base` + that mod — dropping the D48 base. The driver
 (`data/tuning/runs/d48-supersim-tune-v2/drive.py`) is the same wrapper `d48-supersim-tune` used: after each
 install it rewrites `Mu Tune` to the snapshotted 18-mod base + the build last, and verifies the readback.
 
-**The read:** a 6-point step on one punt field moved a 398-stat mean by 0.7 %, which is inside the single-season
-σ (≈0.019). `P.punt_yards.p50` and `league.punt_yards_per_team_game` stayed in the top-three misses on every
-repeat, so punting is not the lever at this size — the next try (14.5 → 20.5) is the same direction, and the
-alternative is a field that owns one of the top-three misses outright.
+**The read:** a 6-point step on one punt field moved a 398-stat mean by 0.81 %, which is inside the single-season
+σ (≈0.019) and leaves it above the 0.210 gate. `P.punt_yards.p50` was in the top three in repeats 2–3 (6th in
+repeat 1); `league.punt_yards_per_team_game` only in repeat 2. Across all three, `RB.rec_yards.rank25` was the
+worst stat — so punting is not the lever at this size: the next try (14.5 → 20.5) is the same direction, and the
+alternative is a field that owns one of the worst stats outright.
