@@ -349,11 +349,18 @@ recorded here as a negative result rather than left open.
 ## 9. Closing P4-06, 2026-11-30
 
 **Closed on the measured candidate (JR's call):** the loop has a logged history — the D48 baseline, one field
-iteration (§7) and five family probes (§8) — and the RB-receiving recipe **0.1823** (0.180 / 0.191 / 0.176,
+iteration (§7) and the four probes in §8 — and the RB-receiving recipe **0.1823** (0.180 / 0.191 / 0.176,
 σ 0.0078 sample stdev) clears D48's `0.210` gate with 0 of 398 stats over 2.0 band widths in every repeat.
 
-**The space is exhausted, and that is why it is being closed rather than searched further.** Every lever it
-contains was tried at more than one setting, and every one is inside the 0.03 noise gate:
+**Provenance of the close — open (`audit-cp` M-3163/M-3174).** JR's 2026-11-30 decision is recorded here as
+relayed by `orchestrator-10` (M-3162/M-3173); the board and the coordination plane hold no message from JR and no
+`principal='human'` entry for it. `audit-cp` asked JR to cite it and the confirmation is outstanding, so the
+closure rests on his word as relayed, not on a board M-number. None of the numbers below depends on that citation.
+
+**The round was closed on JR's call, not on an exhausted space.** The loop's D48 space holds six fields and only
+`punt_maxinitialreturn` moved, once (8.5 → 14.5, §7); the RB fields moved only in blocks (§8.1); the TFL fields
+were tried at one setting (§8.2); and **`punt_downed_chance` never ran** (`audit-cp` M-3163 HIGH-1). Every lever
+that *was* tried sits inside the 0.03 noise gate:
 
 | probe | result | verdict |
 |---|---|---|
@@ -364,25 +371,28 @@ contains was tried at more than one setting, and every one is inside the 0.03 no
 | `run_play` TFL clamps (§8.2) | 0.241 vs 0.2307 | no gain |
 
 **What is left is behavioural, not a constant the space holds.** At 0.1823 the pack's total yards (362.3 against
-342.0–373.8), points (22.96 against 21.7–24.8) and pass attempts (34.8 against 32.1–35.7) are all **inside** the
-bands, while `league.punt_punts_per_team_game` is **5.54 against 3.54–4.75**. Teams are not visibly stalling in the
+342.0–373.8), points (22.96 against 21.7–24.8) and pass attempts (34.8 against 32.1–35.7) are **inside** the
+bands; rush attempts (25.11 against 25.92–27.25), rush yards (102.8 against 108.8–121.6) and pass yards (260.3,
+just over the 259.2 ceiling) are not, and neither is `league.punt_punts_per_team_game` (**5.54 against
+3.54–4.75**). Teams are not visibly stalling in the
 stat line; they are punting more often while producing the same output, which is a possession-model property (the
 sim has no drive-level or third-down asset at all — every supersim asset is a per-play probability).
 
 **The lead for whoever picks this up next** (measured, not yet probed): forced fumbles are **high**
 (`league.def_forced_fumbles_per_team_game` 1.10 against 0.67–0.90) while team turnovers are **low**
-(`league.turnovers_per_team_game` 0.925 against 1.16–1.46), and Sabos pins the cause in one field:
-`supersim_fumble_offenserecover_chance` is fixed at **82 %** (max and min both; vanilla rolls 45–55 %). An offence
-that recovers four fumbles in five keeps drives alive that a real offence loses — which both suppresses turnovers
-and inflates punting. That is a two-diff asset and a one-field probe, and a better first test than a
-drive-conversion space.
+(`league.turnovers_per_team_game` 0.961 median against 1.16–1.46), and one plausible cause is a single field:
+`supersim_fumble_offenserecover_chance` is fixed at **82 %** (max and min both; vanilla rolls 45–55 %). **Hypothesis,
+not measured:** an offence that recovers four fumbles in five keeps drives alive that a real offence loses — which
+would both suppress turnovers and inflate punting. The bound is rough: about 0.35 kept possessions a game, at most
+~45 % of the punt excess (`data/mod_builds/franchise_supersim_b3487916/work/ebx_ops_1.tsv:417-418`). That is a
+two-diff asset and a one-field probe, and a better first test than a drive-conversion space.
 
 **Still open, and not P4-06's:** `P4-07` (install the candidate into `Mu Base`) is JR's and remains ☐; the candidate
 stays in `Mu Tune` per `M-1413` §4.
 
 ## 10. Final state — tuning declared done, 2026-11-30
 
-**JR's call: the tuning round is finished.** The pack that stands is the 18-mod D48 base plus one overlay tuning
+**JR's call: the tuning round is finished** (relayed by `orchestrator-10`; the board citation is still outstanding, §9). The pack that stands is the 18-mod D48 base plus one overlay tuning
 **eleven fields in three assets**, measured at **0.1707** over three full regular seasons (0.168 / 0.177 / 0.167,
 σ 0.0055 sample stdev) — **26 % under the D48 baseline's 0.2307** and **0.039 under the 0.210 gate**, with **0 of
 398 stats beyond 2.0 band widths in every repeat**.
@@ -400,22 +410,38 @@ stays in `Mu Tune` per `M-1413` §4.
 
 Each recipe carries **42 `base_ops`** — every other Sabos diff in `supersim_pass_play` (16) and
 `supersim_receiver_routes` (26) — because writing one field replaces the whole asset. Everything else in the 190
-`supersim*` assets is exactly as Sabos shipped it. Every tuned value moves **partway back toward vanilla**, never to
-it, and no value outside these three assets was touched.
+`supersim*` assets is exactly as Sabos shipped it, with the one exception disclosed below. Ten of the eleven tuned
+values move **partway back toward vanilla**; the fumble pair is restored exactly to vanilla (55/45), and one
+`base_ops` field moves away from it. No value outside these three assets was touched.
 
-**What the score moved, and what it did not.** Inside their band: 216 of 398 stats at the D48 baseline, **246** now;
-stats 1–2 widths out fell 29 → **11**; stats beyond 2 widths: **0** in both. So the round removed the outliers and
-the mean, not all 398 bands — 96 of the 152 still outside are under 0.5 widths out.
+**One `base_ops` field does not match the running pack (`audit-cp` M-3174 HIGH-A).**
+`supersim_receiver_routes.max_route_distance_variance_percent` is **75** in the fumble probe's recipe
+(`data/mod_builds/mu_tune_d48_fumble_probe/recipe.json`), taken from the FM1.3 read, while the running D48 repack
+(`data/mod_builds/franchise_supersim_b3487916/recipe.json`) and the 2.2 read both carry **60** (vanilla 0). So the candidate changes
+a twelfth field, away from vanilla; its effect is unmeasured, and "everything else exactly as Sabos shipped it" is
+true of the other 41 `base_ops` only. **The installed artifact is clean:** `Mu_SupersimP4Final.fbmod` carries **60**
+(confirmed in `audit-cp` M-3187/M-3196), so `Mu Base` does not have this deviation — only the candidate record does.
+
+**What the score moved, and what it did not.** Inside their band: 216 of 398 stats at the D48 baseline, **246** now.
+Stats ≥ 1.0 widths out (per-stat median) fell 29 → **11**; a strict (1, 2] bucket gives 24 → 10; 15 TFL stats are out
+of band; stats beyond 2 widths: **0** on the median in the candidate (the base had one season at 2.035). So the round
+removed the outliers and the mean, not all 398 bands — 96 of the 152 still outside are under 0.5 widths out. The RB
+pack had more stats in band than the fumble pack (253 vs 246); the fumble pack wins on the mean and the outliers.
 
 **Residuals, recorded as known limits rather than open work:**
-- **Tackles for loss** (`FRONT/DEF.def_tfl.rank25` 1.46, league 1.12, 7 stats): **structural**. Two probes on
-  `run_play`'s `tackle_behind_los_*` clamps and the tackle chance: no gain. The run-outcome distribution produces
-  too few negative plays; the space's fields cannot reach it.
+- **Tackles for loss** (`FRONT/DEF.def_tfl.rank25` 1.46, league 1.12, 15 TFL stats out of band): **structural**. One
+  probe moved `run_play`'s `tackle_behind_los_*` clamps and the tackling floor together (`d48-tfl-probe`): no gain.
+  The run-outcome distribution produces too few negative plays — **inference, not measured** (§8.2) — and the
+  space's fields cannot reach it.
 - **TE receiving average** (`rec_avg.rank25` 1.28, `p50` 1.13): **a side effect of the tuning itself** —
   `short_pass_yardage` and the YAC cap apply to every receiver, so tight ends gained length along with the backs.
-  No receiver-specific field was found among the 190 assets.
-- **QB sack distribution** (`QB.pass_sacks.rank25` 1.04, 35 vs 21–28): the league sack rate is in band, so this is
-  a shape, not a level, and the sack assets are not in the space.
+  The assets do hold receiver-specific fields — `supersim_receiver_routes` `block_te_cross.y`, `block_te_dump.y`
+  and `block_te_out.y` (Sabos 2, vanilla 6/4/4), plus `supersim_breaktackle_wr_chance`,
+  `supersim_breaktdrun_wr_chance` and `supersim_pass_te_rushblocked_chance` — but they were not in the narrowed
+  space. About half of the `rank25` shift (0.64 → 1.28) is noise or the fumble change: repeats read 0.78 / 1.54 /
+  1.28 with no pass field changed.
+- **QB sack distribution** (`QB.pass_sacks.rank25` 1.04, 35 vs 21–28): the league sack rate sits at the band's top
+  edge (0.01–0.06 widths out), so this is a shape, not a level, and the sack assets are not in the space.
 - **Two knobs exist and were never tried** — `punt_downed_chance` 99 → 89 (punt net, 4 stats 0.92–1.05) and
   `fumble_forcefumble_chance` (forced-fumble rate still 1.05 vs 0.67–0.90). Both are one-probe jobs if the round is
   ever reopened; neither blocks acceptance.
