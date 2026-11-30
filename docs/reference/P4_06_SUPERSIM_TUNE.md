@@ -182,3 +182,31 @@ evidence.
    requires) makes MMC re-copy ~294 MB before it launches, ~4–5 min per run. Measured this run: 150 MB → 294 MB
    in 20 s. A tuning iteration pays it once per iteration by design; a rerun of the driver pays it again.
 
+
+## 7. First iteration against the D48 baseline, 2026-11-29
+
+**Run `d48-supersim-tune-v2`**, `orchestrator-10`, `HEAD efd8bae0` (+ docs `c128094f`), `pc:pc1` token 38,
+`CAREER-SB22FIXED` → `CAREER-TUNE-DSXA`, `--repeats 3 --max-iters 1`, space
+`data/tuning/runs/d48-supersim-tune-v2/space.json` (6 fields, 65 `base_ops`).
+
+| iter | change (field, old → new) | score | seasons | gain | verdict | minutes |
+|---|---|---|---|---|---|---|
+| 0 | none — the measured D48 baseline (§6), seeded into `log.jsonl` | **0.2307** | 0.239 / 0.209 / 0.244 | — | baseline | — |
+| 1 | `supersim_punt_maxinitialreturn_yardage::min_player1` **8.5 → 14.5** | **0.2290** | 0.234 / 0.213 / 0.240 | +0.7 % | kept, no gain | 22.9 |
+
+Every repeat's `launch` receipt proves the pack (`applied_verified`, `data_path_source: datapath_old`, landing
+`modded / FRANCHISE_LANDING`), the game process is repeat 1's throughout (`already_running`, pid 4116), and the
+applied tree carried this iteration's stamp `iter1-20f73b95`, so the freshness gate passed. `Mu Tune` is left at
+19 enabled mods: the 18-mod D48 base **plus `Mu_MuTuneD48SupersimTuneV2.fbmod` last** (per `M-1413` §4, deltas
+stay in `Mu Tune`; `Mu Base` untouched).
+
+**Baseline entry 0 is seeded from §6, not rebuilt** (`seeded_from` / `seeded_why` on the entry). Rebuilding it
+through the loop would have built and installed a baseline overlay, and `mod_builder install` rewrites `Mu Tune`
+as `Mu Base` + that mod — dropping the D48 base. The driver
+(`data/tuning/runs/d48-supersim-tune-v2/drive.py`) is the same wrapper `d48-supersim-tune` used: after each
+install it rewrites `Mu Tune` to the snapshotted 18-mod base + the build last, and verifies the readback.
+
+**The read:** a 6-point step on one punt field moved a 398-stat mean by 0.7 %, which is inside the single-season
+σ (≈0.019). `P.punt_yards.p50` and `league.punt_yards_per_team_game` stayed in the top-three misses on every
+repeat, so punting is not the lever at this size — the next try (14.5 → 20.5) is the same direction, and the
+alternative is a field that owns one of the top-three misses outright.
