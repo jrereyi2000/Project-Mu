@@ -188,6 +188,26 @@ def _handback_note(run_dir, previous=_UNCHECKED):
     return f" (pilot handback: {', '.join(str(p) for p in parts)})"
 
 
+def _load_result(text):
+    """The pilot's own result object from its stdout, past its human-readable lines.
+
+    The CLI prints a `[pilot]`/`[notice]` preamble and its ntfy summary before the result, and
+    `jobs._summary` renders the `to` stop as a Python dict — `to {'year': 2026, ...}` — so the
+    first `{` in stdout is not the result and parsing from it raised while the advance's own
+    receipt said `status: ok` (2026-11-30, the p5loop pilot: "advance failed (exit 0)"). The
+    result is printed by `json.dumps(..., indent=1)`, so its first line is exactly `{`: take
+    the last such line, and fall back to earlier ones only if it does not parse. A stdout with
+    no JSON at all raises ValueError, as before.
+    """
+    starts = [i + 1 for i, line in enumerate(text.splitlines(True)) if line.strip() == "{"]
+    for start in reversed(starts):
+        try:
+            return json.loads(text[start:])
+        except ValueError:
+            continue
+    return json.loads(text[text.index("{"):])
+
+
 def _ingest_env(environ=None):
     env = dict(environ if environ is not None else os.environ)
     env.update(INGEST_ENV)
@@ -271,7 +291,7 @@ def release(run, *, runner=None, python=None, run_dir=None):
         cmd += ["--run-dir", str(run_dir)]
     proc = runner(cmd, cwd=ROOT, capture_output=True, text=True, env=None)
     try:
-        res = json.loads((proc.stdout or "")[proc.stdout.index("{"):])
+        res = _load_result(proc.stdout or "")
     except ValueError:
         return {"status": "stopped", "why": "the game is not on a screen the pilot can leave from"}
     return res
@@ -299,6 +319,35 @@ def sim(run, to, *, in_place=False, quit=True, runner=None, python=None, run_dir
         raise StepFailed(f"{exc}{_handback_note(run_dir, previous=before)}") from exc
 
 
+def _last_json_object(text):
+    """The last complete JSON object in `text`, or None.
+
+    The pilot prints progress lines before its result, and a progress line can carry a `{` (a
+    screen name, a path), so `json.loads(text[text.index("{"):])` — what this used to do — started
+    one object too early and raised on a well-formed run: `advance failed (exit 0)` on an advance
+    whose own receipt said `status: ok` (2026-11-30, the p5loop pilot). Scanning every `{` and
+    keeping the last one that decodes to an object finds the result wherever it sits, and ignoring
+    the trailing output after it is deliberate: `raw_decode` stops at the end of the object."""
+    decoder = json.JSONDecoder()
+    best = None          # (end offset, start offset, object)
+    for i, ch in enumerate(text):
+        if ch != "{":
+            continue
+        try:
+            obj, end = decoder.raw_decode(text[i:])
+        except ValueError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        # The result is the OUTERMOST object that ends last: an inner dict decodes too (a nested
+        # `{"year": …}` does), so a plain "keep the last one" returns the innermost instead. The
+        # outer object ends furthest; on a tie the earlier start wins, which is the outer one.
+        key = (end, -i)
+        if best is None or key > best[0]:
+            best = (key, obj)
+    return best[1] if best else None
+
+
 def advance(run, *, runner=None, python=None, run_dir=None):
     """Advance exactly one stop and quit to the franchise list; returns the pilot's result dict.
 
@@ -314,9 +363,8 @@ def advance(run, *, runner=None, python=None, run_dir=None):
         cmd += ["--run-dir", str(run_dir)]
     proc = runner(cmd, cwd=ROOT, capture_output=True, text=True, env=None)
     text = proc.stdout or ""
-    try:
-        res = json.loads(text[text.index("{"):])
-    except ValueError:
+    res = _last_json_object(text)
+    if res is None:
         tail = (text + (proc.stderr or ""))[-1500:]
         raise StepFailed(f"advance failed (exit {proc.returncode}): {' '.join(map(str, cmd))}\n{tail}"
                          f"{_handback_note(run_dir)}")

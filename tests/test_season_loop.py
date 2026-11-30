@@ -541,3 +541,36 @@ def test_a_partial_season_is_not_scored(tmp_path):
     out = L.report(path, tmp_path / "out", targets_path=_targets_file(tmp_path))
     assert out["score"] is None and "193 of 272" in out["not_scored"]
     assert "not scored" in open(out["report"]).read().lower()
+
+
+# ---------------------------------------------------------------- advance's stdout
+def test_advance_finds_its_result_behind_a_progress_line_carrying_a_brace():
+    """A progress line with a `{` in it used to make the whole advance fail (2026-11-30, p5loop).
+
+    `advance` parsed `text[text.index("{"):]`, so `[pilot] looking at FRANCHISE_LIST {tile}` before
+    the JSON started the parse one object early and raised, while the advance's own receipt said
+    `status: ok` — reported as `advance failed (exit 0)`. The result must be found wherever it is.
+    """
+    calls = []
+
+    def runner(cmd, **kw):
+        calls.append([str(c) for c in cmd])
+        return types.SimpleNamespace(
+            returncode=0,
+            stdout='[pilot] advance: FRANCHISE_LIST {"tile": "TUNE-X"}\n'
+                   '[pilot] advance: saving\n'
+                   + json.dumps({"status": "ok", "to": {"year": 2026, "phase": "WEEK", "week": 5}}),
+            stderr="")
+
+    out = L.advance("unit", runner=runner, python="py", run_dir=None)
+    assert out["status"] == "ok"
+    assert out["to"] == {"year": 2026, "phase": "WEEK", "week": 5}
+    assert out["returncode"] == 0
+
+
+def test_advance_still_fails_when_no_result_is_printed():
+    def runner(cmd, **kw):
+        return types.SimpleNamespace(returncode=0, stdout="[pilot] nothing but text\n", stderr="")
+
+    with pytest.raises(L.StepFailed):
+        L.advance("unit", runner=runner, python="py", run_dir=None)
