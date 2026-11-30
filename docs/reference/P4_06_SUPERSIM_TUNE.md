@@ -379,3 +379,49 @@ drive-conversion space.
 
 **Still open, and not P4-06's:** `P4-07` (install the candidate into `Mu Base`) is JR's and remains ☐; the candidate
 stays in `Mu Tune` per `M-1413` §4.
+
+## 10. Final state — tuning declared done, 2026-11-30
+
+**JR's call: the tuning round is finished.** The pack that stands is the 18-mod D48 base plus one overlay tuning
+**eleven fields in three assets**, measured at **0.1707** over three full regular seasons (0.168 / 0.177 / 0.167,
+σ 0.0055 sample stdev) — **26 % under the D48 baseline's 0.2307** and **0.039 under the 0.210 gate**, with **0 of
+398 stats beyond 2.0 band widths in every repeat**.
+
+| asset | field | Sabos | tuned | vanilla |
+|---|---|---|---|---|
+| `supersim_pass_play` | `throwto_weight_playbook_odds` | 0 | **40** | 85 |
+| | `throwto_weight_matchup_odds` | 100 | **60** | 15 |
+| | `short_pass_yardage` | 3 | **4.5** | 5 |
+| | `openreceiver_maxinitialyac_distance` | 4 | **5.5** | 7 |
+| `supersim_receiver_routes` | `rb_flat_left.y`, `rb_flat_right.y` | −4, −4 | **−1, −1** | 1, 1 |
+| | `rb_angle.y` | −4 | **0** | 3 |
+| | `swing_left.y`, `swing_right.y` | −4, −4 | **−1, −1** | 1, 1 |
+| `supersim_fumble_offenserecover_chance` | `max_player1`, `min_player1` | 82, 82 | **55, 45** | 55, 45 |
+
+Each recipe carries **42 `base_ops`** — every other Sabos diff in `supersim_pass_play` (16) and
+`supersim_receiver_routes` (26) — because writing one field replaces the whole asset. Everything else in the 190
+`supersim*` assets is exactly as Sabos shipped it. Every tuned value moves **partway back toward vanilla**, never to
+it, and no value outside these three assets was touched.
+
+**What the score moved, and what it did not.** Inside their band: 216 of 398 stats at the D48 baseline, **246** now;
+stats 1–2 widths out fell 29 → **11**; stats beyond 2 widths: **0** in both. So the round removed the outliers and
+the mean, not all 398 bands — 96 of the 152 still outside are under 0.5 widths out.
+
+**Residuals, recorded as known limits rather than open work:**
+- **Tackles for loss** (`FRONT/DEF.def_tfl.rank25` 1.46, league 1.12, 7 stats): **structural**. Two probes on
+  `run_play`'s `tackle_behind_los_*` clamps and the tackle chance: no gain. The run-outcome distribution produces
+  too few negative plays; the space's fields cannot reach it.
+- **TE receiving average** (`rec_avg.rank25` 1.28, `p50` 1.13): **a side effect of the tuning itself** —
+  `short_pass_yardage` and the YAC cap apply to every receiver, so tight ends gained length along with the backs.
+  No receiver-specific field was found among the 190 assets.
+- **QB sack distribution** (`QB.pass_sacks.rank25` 1.04, 35 vs 21–28): the league sack rate is in band, so this is
+  a shape, not a level, and the sack assets are not in the space.
+- **Two knobs exist and were never tried** — `punt_downed_chance` 99 → 89 (punt net, 4 stats 0.92–1.05) and
+  `fumble_forcefumble_chance` (forced-fumble rate still 1.05 vs 0.67–0.90). Both are one-probe jobs if the round is
+  ever reopened; neither blocks acceptance.
+- **Reception volume** (`RB.receptions.rank25` 1.17, `WR.receptions.rank25` 0.91): target share was tried at two
+  settings, both inside the 0.03 noise gate.
+
+**Where it lives:** `Mu Tune` = the 18-mod D48 base + `Mu_MuTuneD48FumbleProbe.fbmod` last (19 enabled).
+**`Mu Base` is untouched.** Moving the eleven values into `Mu Base` (or a league-level mod) is `P4-07` and is JR's
+decision (`M-1413` §4: deltas stay in `Mu Tune` until final).
