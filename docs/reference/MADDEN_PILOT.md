@@ -208,7 +208,9 @@ second Back on `ADVANCE_MENU`, and the stepped state carries that limit across `
 second stalled week hands back (M-3137 L1). **Only a distinct week is comparable** (M-3137 N1): a
 regular-season `WEEK n` or a postseason round, never a preseason week or an offseason stage, both of
 which `read_header` reads with `week: None` — two of them are "can't tell", and that hands back with
-both reads on the receipt rather than pressing a second FORCE ADVANCE. An unreadable week before or
+both reads on the receipt rather than pressing a second FORCE ADVANCE. A same-week retry also needs
+the autosave's own mtime/size **unchanged** since before the first Space: a save that moved under the
+flyout carries on as a late sim and never presses again (audit-cp M-3150). An unreadable week before or
 after the Back, or a Back that lands on anything but a weekly hub, also hands back (N2–N4); and a
 screen whose entry names `back_to` (`PRACTICE_TYPE` → `HUB_WEEKLY`, JR M-3115) must be followed by a
 look that reads a weekly hub before anything else is pressed.

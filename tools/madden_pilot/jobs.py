@@ -5118,7 +5118,7 @@ def _advance_once(pilot, poll=3.0, timeout=SIM_TIMEOUT):
     return screen
 
 
-def _sim_one_week(pilot, poll=3.0, timeout=SIM_TIMEOUT):
+def _sim_one_week(pilot, poll=3.0, timeout=SIM_TIMEOUT, fingerprint=None):
     """One week's advance, with JR's rule for a FORCE ADVANCE flyout that will not clear.
 
     JR 2026-11-30 (relayed in M-3116, "choose option (b)"): when the flyout is still up after the
@@ -5132,8 +5132,15 @@ def _sim_one_week(pilot, poll=3.0, timeout=SIM_TIMEOUT):
     The before-week is the hub's own read off the frame already in hand (the caller is on a hub), so
     it costs no look; the after-week is the frame the recovery landed on. Both and the branch taken
     ride `pilot.week_recoveries`, and the receipt carries them (M-3112 F7).
+
+    `fingerprint` is an optional zero-argument callable for the save's own state (its autosave's
+    mtime and size). It is the second guard (M-3137 N1, audit-cp M-3150): a same-week read still
+    retries only when the save did not move since before the first Space, because a late sim whose
+    hub header has not refreshed reads the same week while the save has already advanced. No
+    fingerprint, or one that raises, carries on rather than pressing again.
     """
     before = read_header(pilot.frame)
+    stamp_before = fingerprint() if fingerprint is not None else None
     spent = len(getattr(pilot, "back_recoveries", ()) or ())
     screen = _advance_once(pilot, poll, timeout)
     if len(getattr(pilot, "back_recoveries", ()) or ()) > spent:
@@ -5165,6 +5172,15 @@ def _sim_one_week(pilot, poll=3.0, timeout=SIM_TIMEOUT):
                        f"the advance read {before}: the two cannot be told apart, so the advance is "
                        f"handed back rather than retried", Stuck)
         retry = _same_week_read(before, after)
+        if retry and fingerprint is not None:
+            try:
+                moved = fingerprint() != stamp_before
+            except Exception:  # noqa: BLE001 - an unreadable save is not proof it did not move
+                moved = True
+            if moved:
+                # The hub still reads the same week, but the save moved under the flyout: the sim
+                # ran late, so carry on and never press a second FORCE ADVANCE (audit-cp M-3150).
+                retry = False
         entry["branch"] = "retried" if retry else "carried-on"
         print(f"[pilot] advance recovery: week before {before} after {after} -> {entry['branch']}",
               flush=True)
@@ -5853,6 +5869,18 @@ def _mtime(path):
         return None
 
 
+def _save_stamp(path):
+    """A comparable fingerprint of a save file: `(mtime_ns, size)`, or None when it cannot be read.
+
+    The second guard on the advance retry (M-3137 N1, audit-cp M-3150): a late sim whose hub header
+    has not refreshed reads the same week, while the autosave's own file has already moved."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
 @job("sim-season")
 def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=None, quit=True, progress=None,
                franchise=None, managed=False, preflight=True, preflight_state=None,
@@ -5962,7 +5990,7 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         if weeks >= MAX_SIM_WEEKS:
             pilot.stop(f"simmed {weeks} weeks without reaching {to}", Stuck)
         pre = _mtime(_latest_save(save_path, auto_path))
-        _sim_one_week(pilot)
+        _sim_one_week(pilot, fingerprint=lambda: _save_stamp(_latest_save(save_path, auto_path)))
         weeks += 1
         new = _week_now(pilot, allow_unreadable=True)
         if new is None and head.get("week") is not None and (head.get("phase") == "WEEK"):
@@ -6103,7 +6131,8 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
         _simulate_draft(pilot)
     else:
         # a new offseason screen is the point of P2-02, so stop after a minute rather than four
-        _sim_one_week(pilot, timeout=ADVANCE_STOP_TIMEOUT)
+        _sim_one_week(pilot, timeout=ADVANCE_STOP_TIMEOUT,
+                      fingerprint=lambda: _save_stamp(_latest_save(save_path, auto_path)))
         if pilot.screen in DRAFT_SCREENS:
             # the advance from Pro day lands ON draft week: simming the draft is the advance
             # (2026-11-10: quitting off DRAFT_HUB stopped the season run with "no route")
@@ -7922,7 +7951,8 @@ def catch_up(pilot, save=None, to_week=None, dsn=None, progress=None, *, watcher
             return _refuse(f"{season} week {week} is {mode or 'unknown'}, not CATCH_UP for the real NFL: the "
                            f"catch-up starts at the first week whose games are all final", save=save, week=week)
         load = load or (lambda: _load_franchise(pilot, tile, save=save, folder=folder))
-        sim = sim or (lambda: _sim_one_week(pilot))
+        sim = sim or (lambda: _sim_one_week(
+            pilot, fingerprint=lambda: _save_stamp(_latest_save(save_path, auto_path))))
         quit_to_menu = quit_to_menu or (lambda: _quit_to_menu(pilot, franchise=save))
         weeks, stopped = 0, None
 

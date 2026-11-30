@@ -81,3 +81,36 @@ def test_N5_handback_receipt_keeps_the_recoveries(tmp_path):
     hb = json.loads((tmp_path / "handback.json").read_text())
     assert hb.get("back_recoveries"), sorted(hb)
     assert hb.get("week_recoveries"), sorted(hb)
+
+
+def test_N1b_a_changed_save_carries_on_instead_of_retrying(tmp_path):
+    """M-3150: a 5 -> 5 hub read retries only when the save did not move under the flyout. Here the
+    autosave changed, so the sim ran late: carry on, never a second FORCE ADVANCE."""
+    s = Script(tmp_path, [hub_week(5), advance_menu(), advance_menu(), advance_menu(),
+                          hub_week(5), advance_menu(), advance_menu(), advance_menu()])
+    stamps = [(1, 100), (2, 200)]
+    screen = jobs._sim_one_week(s.pilot, poll=3.0, timeout=90,
+                                fingerprint=lambda: stamps.pop(0) if stamps else (2, 200))
+    assert screen == "HUB_GAMEDAY"
+    assert s.presses.count("space") == 1
+    assert s.pilot.week_recoveries[-1]["branch"] == "carried-on"
+
+
+def test_N1c_an_unchanged_save_still_retries_once(tmp_path):
+    """M-3150: the save did not move, so the same week really is a stall and the one retry runs."""
+    s = Script(tmp_path, [hub_week(5), advance_menu(), advance_menu(), advance_menu(),
+                          hub_week(5), advance_menu(), advance_menu(), advance_menu()])
+    with pytest.raises(navigate.PilotStop):
+        jobs._sim_one_week(s.pilot, poll=3.0, timeout=90, fingerprint=lambda: (1, 100))
+    assert s.presses.count("space") == 2
+    assert s.pilot.week_recoveries[-1]["branch"] == "retried"
+
+
+def test_N1d_offseason_stage_to_the_same_stage_hands_back(tmp_path):
+    """M-3137 N1: FREE AGENCY -> FREE AGENCY carries no week number, so it is "can't tell" and hands
+    back after the one Space."""
+    s = Script(tmp_path, [hub_text("2026: FREE AGENCY"), advance_menu(), advance_menu(), advance_menu(),
+                          hub_text("2026: FREE AGENCY"), advance_menu(), advance_menu(), advance_menu()])
+    with pytest.raises(navigate.PilotStop):
+        jobs._sim_one_week(s.pilot, poll=3.0, timeout=90)
+    assert s.presses.count("space") == 1
