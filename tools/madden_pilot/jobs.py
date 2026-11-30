@@ -432,6 +432,9 @@ OFFSEASON_STOPS = {0: "STAFF", 1: "RE-SIGN", 2: "FA_PREP", 3: "FREE_AGENCY", 5: 
 
 # "2026. WEEK 1" (OCR reads 1 as I or l, and may drop the space: "WEEKI")
 _WEEK_RE = re.compile(r"\b(20\d\d)\s*[.:,]?\s*WEEK\s*([0-9IL|!O]{1,2})\b")
+# A week line with no year ("WEEK 18", the GAMEDAY tab's own card): enough to know this frame is a
+# regular-season hub, so a bare round word on it is a card, not the header (audit-cp M-3157 R2).
+_WEEK_N_RE = re.compile(r"\bWEEK\s*[0-9IL|!O]{1,2}\b")
 _PHASE_RE = re.compile(r"\b(20\d\d)\s*[.:,]\s*([A-Z][A-Z &\-]{2,30})")
 # ------------------------------------------------------------------------------- helpers
 def env(key, default=None):
@@ -552,6 +555,12 @@ def read_header(frame):
         return band               # the header line's own digit, from the frame's pixels
     # The postseason/offseason header may carry no year ("WILDCARD WEEK", "STAFF WEEK"). Match
     # whole tokens at the start of a short line, so a "RE-SIGNING?" card is not read as RE-SIGN.
+    # A frame that also carries a year-less `WEEK n` line is a regular-season hub, and a bare round
+    # word on it is a card, not the header: the live week-18 hub's news card says "WILDCARD" beside
+    # its own "WEEK 18", and reading that as the round made a week-18 late sim look like the
+    # WILDCARD-week hub (audit-cp M-3157 R2). There only `<ROUND> WEEK` — the header line's own
+    # shape — names the round; a bare round word is no read at all.
+    week_line = any(_WEEK_N_RE.search(norm(line)) for line in frame.lines)
     for word in PHASE_WORDS:
         wanted = word.replace("-", " ").split()
         for line in frame.lines:
@@ -560,6 +569,8 @@ def read_header(frame):
                 continue
             tokens = u.replace("-", " ").split()
             if len(tokens) >= len(wanted) and tokens[:len(wanted)] == wanted:
+                if week_line and len(tokens) == len(wanted):
+                    continue
                 phase = "STAFF" if word == "STAFF WEEK" else word
                 return {"year": None, "phase": phase, "week": None}
     return None
@@ -5118,6 +5129,42 @@ def _advance_once(pilot, poll=3.0, timeout=SIM_TIMEOUT):
     return screen
 
 
+# The settle before a same-week retry (audit-cp M-3157 R6): the hub and the save are re-read over
+# this many polls before the second FORCE ADVANCE is allowed.
+RETRY_SETTLE_LOOKS = 2
+
+
+def _settle_retry(pilot, before, fingerprint, stamp_before, poll):
+    """Whether a same-week read still licenses the retry after a short settle (audit-cp M-3157 R6).
+
+    One look right after the Back can catch a hub that has not repainted while the sim is still
+    running and the autosave is not written yet. The hub and the save are re-read over
+    `RETRY_SETTLE_LOOKS` polls; the answer is:
+
+    * ``"same"`` — every settle look still reads the same week and the save is still the file it
+      was before the first Space: the advance really did not run, so retry it once;
+    * ``"moved"`` — a settle look names a different point, or the save has moved: the advance ran
+      late, so carry on and never press a second FORCE ADVANCE;
+    * ``"unreadable"`` — the hub or the save stopped reading: "can't tell", and the caller hands
+      back rather than press on OCR alone (audit-cp M-3150).
+    """
+    for _ in range(RETRY_SETTLE_LOOKS):
+        pilot.sleep(poll)
+        pilot.look()
+        head = read_header(pilot.frame) if pilot.screen in HUBS else None
+        if head is None or not _week_distinct(head):
+            return "unreadable"
+        if not _same_week_read(before, head):
+            return "moved"
+        try:
+            moved = fingerprint() != stamp_before
+        except Exception:      # noqa: BLE001 - an unreadable save is not proof it did not move
+            return "unreadable"
+        if moved:
+            return "moved"
+    return "same"
+
+
 def _sim_one_week(pilot, poll=3.0, timeout=SIM_TIMEOUT, fingerprint=None):
     """One week's advance, with JR's rule for a FORCE ADVANCE flyout that will not clear.
 
@@ -5131,15 +5178,21 @@ def _sim_one_week(pilot, poll=3.0, timeout=SIM_TIMEOUT, fingerprint=None):
 
     The before-week is the hub's own read off the frame already in hand (the caller is on a hub), so
     it costs no look; the after-week is the frame the recovery landed on. Both and the branch taken
-    ride `pilot.week_recoveries`, and the receipt carries them (M-3112 F7).
+    ride `pilot.week_recoveries`, and the receipt carries them (M-3112 F7). A frame that is not a
+    weekly hub reads no before-week at all — "can't tell", so a Back spent on it hands back rather
+    than retry (audit-cp M-3157 N3; the stepped `sim-chunk week` opens on ADVANCE_MENU, whose cards
+    can say "WILDCARD" or "WEEK 18").
 
     `fingerprint` is an optional zero-argument callable for the save's own state (its autosave's
-    mtime and size). It is the second guard (M-3137 N1, audit-cp M-3150): a same-week read still
-    retries only when the save did not move since before the first Space, because a late sim whose
-    hub header has not refreshed reads the same week while the save has already advanced. No
-    fingerprint, or one that raises, carries on rather than pressing again.
+    mtime and size). It is the **second guard** and part of the acceptance, not an extra (M-3137
+    N1, audit-cp M-3150/M-3157): a same-week read retries only when the save did not move since
+    before the first Space, because a late sim whose hub header has not refreshed reads the same
+    week while the save has already advanced. **No fingerprint, a stamp that cannot be read, or a
+    hub/save that stops reading is "can't tell" — the advance hands back, never a second press**
+    (M-3157 (a), R4). The save and the hub are also re-read over a short settle before the retry
+    (R6).
     """
-    before = read_header(pilot.frame)
+    before = read_header(pilot.frame) if pilot.screen in HUBS else None
     stamp_before = fingerprint() if fingerprint is not None else None
     spent = len(getattr(pilot, "back_recoveries", ()) or ())
     screen = _advance_once(pilot, poll, timeout)
@@ -5172,15 +5225,19 @@ def _sim_one_week(pilot, poll=3.0, timeout=SIM_TIMEOUT, fingerprint=None):
                        f"the advance read {before}: the two cannot be told apart, so the advance is "
                        f"handed back rather than retried", Stuck)
         retry = _same_week_read(before, after)
-        if retry and fingerprint is not None:
-            try:
-                moved = fingerprint() != stamp_before
-            except Exception:  # noqa: BLE001 - an unreadable save is not proof it did not move
-                moved = True
-            if moved:
-                # The hub still reads the same week, but the save moved under the flyout: the sim
-                # ran late, so carry on and never press a second FORCE ADVANCE (audit-cp M-3150).
-                retry = False
+        if retry:
+            if fingerprint is None or stamp_before is None:
+                # The OCR read alone is not proof the advance did not run (M-3150): with no save
+                # evidence, or a stamp that cannot be read (R4), the two reads are "can't tell".
+                pilot.stop(f"one Back from ADVANCE_MENU reached {screen} reading {after}, the same week "
+                           f"as before the advance, but there is no readable save stamp to prove the sim "
+                           f"did not run: handing back rather than pressing a second FORCE ADVANCE", Stuck)
+            settled = _settle_retry(pilot, before, fingerprint, stamp_before, poll)
+            if settled == "unreadable":
+                pilot.stop(f"one Back from ADVANCE_MENU reached {screen} reading {after}, the same week "
+                           f"as before the advance, but the hub or the save stopped reading: handing back "
+                           f"rather than pressing a second FORCE ADVANCE", Stuck)
+            retry = settled == "same"
         entry["branch"] = "retried" if retry else "carried-on"
         print(f"[pilot] advance recovery: week before {before} after {after} -> {entry['branch']}",
               flush=True)

@@ -87,7 +87,8 @@ def test_N1b_a_changed_save_carries_on_instead_of_retrying(tmp_path):
     """M-3150: a 5 -> 5 hub read retries only when the save did not move under the flyout. Here the
     autosave changed, so the sim ran late: carry on, never a second FORCE ADVANCE."""
     s = Script(tmp_path, [hub_week(5), advance_menu(), advance_menu(), advance_menu(),
-                          hub_week(5), advance_menu(), advance_menu(), advance_menu()])
+                          hub_week(5), hub_week(5), hub_week(5),
+                          advance_menu(), advance_menu(), advance_menu()])
     stamps = [(1, 100), (2, 200)]
     screen = jobs._sim_one_week(s.pilot, poll=3.0, timeout=90,
                                 fingerprint=lambda: stamps.pop(0) if stamps else (2, 200))
@@ -97,9 +98,11 @@ def test_N1b_a_changed_save_carries_on_instead_of_retrying(tmp_path):
 
 
 def test_N1c_an_unchanged_save_still_retries_once(tmp_path):
-    """M-3150: the save did not move, so the same week really is a stall and the one retry runs."""
+    """M-3150: the save did not move, so the same week really is a stall and the one retry runs.
+    M-3157 R6: the retry also needs the hub to still read the same week after the settle looks."""
     s = Script(tmp_path, [hub_week(5), advance_menu(), advance_menu(), advance_menu(),
-                          hub_week(5), advance_menu(), advance_menu(), advance_menu()])
+                          hub_week(5), hub_week(5), hub_week(5),
+                          advance_menu(), advance_menu(), advance_menu()])
     with pytest.raises(navigate.PilotStop):
         jobs._sim_one_week(s.pilot, poll=3.0, timeout=90, fingerprint=lambda: (1, 100))
     assert s.presses.count("space") == 2

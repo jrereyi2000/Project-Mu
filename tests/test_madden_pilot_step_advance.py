@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tools.madden_pilot import navigate, step_advance
+from tools.madden_pilot import jobs, navigate, step_advance
 from tools.madden_pilot.screens import UNKNOWN, Frame, load_catalog
 from tools.madden_pilot.step_advance import (
     HANDBACK_FILE, READY_FILE, RESULT_FILE, STATE_FILE, STOP_FILE, StepGuard, StepRunner,
@@ -989,7 +989,7 @@ class StepNumberSyncTests(Harness):
         pc = FakePC("HUB_GAMEDAY")
         self.start("advance", "CAREER-TUNE-TEST", pc=pc)
 
-        def boom(pilot):
+        def boom(pilot, **kwargs):
             pilot.look()
             raise RuntimeError("boom")
 
@@ -1657,6 +1657,72 @@ class ContinueTests(Harness):
                         next_commands)
         self.assertTrue(any('--target "CREATE / LOAD"' in command for command in next_commands),
                         next_commands)
+
+
+class BackRecoveryStepStateTests(Harness):
+    """M-3157 (b), L2, L3: what the stepped engine owes the advance's Back recovery.
+
+    `sim-chunk week` opens on ADVANCE_MENU, whose cards can say "WILDCARD" or "WEEK 18", so the
+    retry decision must not rest on OCR alone (b); a `back_to` Back still has to reach its hub after
+    a fresh Pilot per `step-do` (L2); and a stepped hand-back deletes `stop.json`, the only other
+    file that carried the recoveries (L3).
+    """
+
+    def test_sim_chunk_week_passes_the_saves_own_fingerprint(self):
+        pc = FakePC("ADVANCE_MENU")
+        self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+        named = self.saves / "CAREER-TUNE-TEST"
+        autosave = self.saves / "CAREER-TUNE-TEST-AUTOSAVE"
+        named.write_bytes(b"old")
+        autosave.write_bytes(b"newer")
+        os.utime(named, (1000, 1000))
+        os.utime(autosave, (2000, 2000))
+        seen = {}
+
+        def fake(pilot, **kwargs):
+            seen.update(kwargs)
+            return "HUB_GAMEDAY"
+
+        with mock.patch("tools.madden_pilot.jobs._sim_one_week", fake):
+            result = self.step("sim-chunk", pc, kind="week")
+        self.assertEqual(result["status"], "handback", result)
+        self.assertIsNotNone(seen.get("fingerprint"), "sim-chunk week passed no fingerprint")
+        self.assertEqual(seen["fingerprint"](), jobs._save_stamp(autosave))
+
+    def test_back_to_pending_survives_a_stepped_call(self):
+        """L2: a fresh Pilot per `step-do` still knows which hub the Back was for. A look that lands
+        on a recognised non-hub screen hands back, exactly as it would in one process."""
+        pc = FakePC("HUB_GAMEDAY")
+        self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+        state = self.state()
+        state.set(back_to_pending="HUB_WEEKLY")
+        state.save()
+        pc.queue.append("ADVANCE_MENU")
+        result = self.step("look", pc)
+        self.assertEqual(result["kind"], "Stuck", result)
+        self.assertIn("HUB_WEEKLY", result["reason"])
+
+    def test_the_stepped_handback_carries_both_recoveries(self):
+        pc = FakePC("HUB_GAMEDAY")
+        self.start("advance", "CAREER-TUNE-TEST", pc=pc)
+        state = self.state()
+        state.set(back_recoveries=[{"from": "ADVANCE_MENU", "why": "stuck", "at": 1.0}],
+                  week_recoveries=[{"before": {"year": 2026, "phase": "WEEK", "week": 5},
+                                    "after": {"year": 2026, "phase": "WEEK", "week": 5},
+                                    "branch": "retried"}])
+        state.save()
+
+        def boom(pilot):
+            pilot.look()
+            raise RuntimeError("boom")
+
+        with mock.patch("tools.madden_pilot.jobs._sim_one_week", boom):
+            result = self.step("sim-chunk", pc, kind="week")
+        self.assertEqual(result["status"], "handback", result)
+        handback = self.handback()
+        self.assertEqual(handback["back_recoveries"][0]["from"], "ADVANCE_MENU")
+        self.assertEqual(handback["week_recoveries"][0]["branch"], "retried")
+        self.assertFalse((self.run_dir / STOP_FILE).exists())
 
 
 if __name__ == "__main__":

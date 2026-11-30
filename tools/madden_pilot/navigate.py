@@ -596,7 +596,8 @@ class Pilot:
                  initial_step=0, initial_last_known=None, initial_loaded_franchise=None,
                  initial_back_cleared=False, initial_back_cleared_on=None,
                  initial_back_recovered=None, initial_back_recoveries=None,
-                 initial_week_recoveries=None, loaded_state_path=_UNSET, process_identity=None):
+                 initial_week_recoveries=None, initial_back_to_pending=None,
+                 loaded_state_path=_UNSET, process_identity=None):
         """policy: {screen: [labels]} extra confirm_ok labels; naming a `forbidden_confirm`
         screen here allows exactly those labels on it. highlight_reader(frame, labels, spec)
         overrides the screenshot reader for 'border' screens (tests).
@@ -679,7 +680,9 @@ class Pilot:
         self.week_recoveries = list(initial_week_recoveries or [])
         # A catalog entry's `back_to` (PRACTICE_TYPE's `HUB_WEEKLY`, JR M-3115): after a Back is
         # spent on it, the next recognised screen must be a hub, or the run hands back (M-3137 N4).
-        self._back_to_pending = None
+        # The stepped engine hydrates it from `step_state.json`, because it builds a fresh Pilot per
+        # `step-do` call and would otherwise forget which hub the Back was for (M-3157 L2).
+        self._back_to_pending = initial_back_to_pending
         self.recovery_ok = False
         self._recovering = 0
         self.unknown_run = 0

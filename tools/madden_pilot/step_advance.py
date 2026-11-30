@@ -455,6 +455,10 @@ class StepState:
             # it. Kept in `step_state.json` the same way the confirm's block is.
             "back_recovered": [],
             "back_recoveries": [],
+            # A Back spent on a `back_to` screen still has to land on the hub it names (M-3137 N4).
+            # It rides the state like the recoveries do, so a fresh Pilot per `step-do` keeps the
+            # rule instead of forgetting which hub the Back was for (audit-cp M-3157 L2).
+            "back_to_pending": None,
             # The advance's week read and branch (M-3112 F7, M-3137 N5): a stepped run builds a
             # fresh Pilot per call, so the recoveries have to ride in `step_state.json` to reach the
             # hand-back receipt.
@@ -820,6 +824,7 @@ def _pilot(state, catalog, driver=None, highlight_reader=None, sleep=None, clock
               # The back recoveries ride too (M-3112 F8): one per screen per run, not per call.
               "initial_back_recovered": state.get("back_recovered"),
               "initial_back_recoveries": state.get("back_recoveries"),
+              "initial_back_to_pending": state.get("back_to_pending"),
               # The advance's week read and branch ride too (M-3137 N5).
               "initial_week_recoveries": state.get("week_recoveries")}
     if highlight_reader is not None:
@@ -876,6 +881,11 @@ def _handback_payload(state, observation, *, reason, kind="StepHandback", last_a
         "time_words": observation.get("time_words") or [],
         "week": observation.get("week"),
         "ocr": observation.get("ocr") or {"lines": [], "highlight": None},
+        # The recoveries a stepped run has spent (M-3112 F7, M-3137 N5). `_write_handback` deletes
+        # `stop.json`, the only other file that held them, so a hand-back would otherwise lose the
+        # one Back and the week branch that led to it (audit-cp M-3157 L3).
+        "back_recoveries": list(state.get("back_recoveries") or []),
+        "week_recoveries": list(state.get("week_recoveries") or []),
         "stopped": bool(state.get("stopped")),
     }
 
@@ -1386,6 +1396,25 @@ def _do_goto(pilot, state, guard, opts):
     return {"reason": f"step complete: arrived on {target}", "arg": target}
 
 
+def _save_fingerprint(state, folder=None):
+    """The save's own stamp for the advance's second guard, or None (audit-cp M-3157 (b)).
+
+    `sim-chunk week` is the stepped path that opens on ADVANCE_MENU, whose cards cannot say which
+    week it is: without this the retry decision would rest on OCR alone, and a week-18 late sim
+    into the WILDCARD hub was pressed a second time (M-3157 R2). The state names the session's save;
+    `jobs._latest_save` picks whichever of the save and its autosave Madden wrote last, exactly as
+    `advance`/`sim-season` do.
+    """
+    save = state.get("save")
+    if not save:
+        return None
+    jobs = _jobs()
+    base = Path(folder) if folder else jobs.saves_dir()
+    save_path = base / str(save)
+    auto_path = base / f"{save}-AUTOSAVE"
+    return lambda: jobs._save_stamp(jobs._latest_save(save_path, auto_path))
+
+
 def _do_sim_chunk(pilot, state, guard, opts):
     """One logical advance unit, then hand back unconditionally (plan §2.2).
 
@@ -1402,7 +1431,8 @@ def _do_sim_chunk(pilot, state, guard, opts):
     try:
         if kind == "week":
             frame, screen = pilot.look()
-            jobs._sim_one_week(pilot)
+            jobs._sim_one_week(pilot, fingerprint=_save_fingerprint(state, opts.get("folder")))
+
         elif kind in ("supersim-quarter", "supersim-cop"):
             label = "NEXT QUARTER" if kind == "supersim-quarter" else "CHANGE OF POSSESSION"
             jobs._supersim_jump(pilot, label, timeout=SIM_CHUNK_TIMEOUT,
@@ -1758,6 +1788,7 @@ def _sync_state(state, pilot, observation, *, action=None, arg=None, elapsed=0.0
         # screen never gets a second Back and the run's budget holds across calls.
         back_recovered=sorted(getattr(pilot, "_back_recovered", ()) or ()),
         back_recoveries=list(getattr(pilot, "back_recoveries", ()) or ()),
+        back_to_pending=getattr(pilot, "_back_to_pending", None),
         week_recoveries=list(getattr(pilot, "week_recoveries", ()) or ()),
     )
     if phase:

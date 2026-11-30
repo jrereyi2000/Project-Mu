@@ -202,11 +202,16 @@ def test_the_stop_receipt_names_the_back(tmp_path):
 def test_the_same_week_is_retried_exactly_once(tmp_path):
     """JR M-3116: the hub shows the same week, so the advance did not run — re-open ADVANCE WEEK,
     re-pin FORCE ADVANCE, Space, once. The second stall hands back (the screen already spent its
-    Back), so the run takes one Back and one retry, never a loop."""
+    Back), so the run takes one Back and one retry, never a loop.
+
+    M-3150/M-3157: the retry needs the save's own evidence (unchanged before and after) and a
+    settled re-read of the hub, so the stall is scripted with a stable stamp and enough hub frames
+    for the settle looks."""
     s = Script(tmp_path, [hub_week(5), advance_menu(), advance_menu(), advance_menu(),
-                          hub_week(5), advance_menu(), advance_menu(), advance_menu()])
+                          hub_week(5), hub_week(5), hub_week(5),
+                          advance_menu(), advance_menu(), advance_menu()])
     with pytest.raises(navigate.Stuck):
-        jobs._sim_one_week(s.pilot, poll=3.0, timeout=90)
+        jobs._sim_one_week(s.pilot, poll=3.0, timeout=90, fingerprint=lambda: (1, 100))
     assert s.presses.count("back") == 1
     assert s.presses.count("space") == 2                 # the first attempt and the one retry
     assert s.week_recoveries == [{"before": {"year": 2026, "phase": "WEEK", "week": 5},
@@ -270,6 +275,42 @@ def test_practice_type_waits_without_a_back_after_a_confirm(tmp_path):
         for _ in range(20):
             p.look()
     assert "back" not in p.presses
+
+
+def test_a_bare_round_word_beside_a_week_line_is_not_the_round(tmp_path):
+    """M-3157 (c), R2's root: the live week-18 hub's news card says "WILDCARD" beside its own
+    "WEEK 18", and reading that as the postseason round made a week-18 late sim look like the
+    WILDCARD-week hub. Only `<ROUND> WEEK` — the header line's own shape — names the round there."""
+    card = Frame(None, [{"text": "GAMEDAY", "line": 0}, {"text": "WEEK 18", "line": 1},
+                        {"text": "WILDCARD", "line": 2}])
+    card._screen = "HUB_GAMEDAY"
+    assert jobs.read_header(card) is None
+    hub = Frame(None, [{"text": "GAMEDAY", "line": 0}, {"text": "WILDCARD WEEK", "line": 1}])
+    hub._screen = "HUB_GAMEDAY"
+    assert jobs.read_header(hub) == {"year": None, "phase": "WILDCARD", "week": None}
+
+
+def test_a_hub_that_repaints_during_the_settle_carries_on(tmp_path):
+    """M-3157 R6: the one post-Back look can catch a hub mid-repaint. The settle re-reads it, and a
+    different week is the advance that ran late — carry on, never a second FORCE ADVANCE."""
+    s = Script(tmp_path, [hub_week(5), advance_menu(), advance_menu(), advance_menu(),
+                          hub_week(5), hub_week(6)])
+    screen = jobs._sim_one_week(s.pilot, poll=3.0, timeout=90, fingerprint=lambda: (1, 100))
+    assert screen == "HUB_GAMEDAY"
+    assert s.presses.count("space") == 1
+    assert s.pilot.week_recoveries[-1]["branch"] == "carried-on"
+
+
+def test_a_hub_that_stops_reading_during_the_settle_hands_back(tmp_path):
+    """M-3157 R6 with M-3150's rule: a settle look that cannot read the hub is "can't tell", so the
+    advance hands back rather than press a second FORCE ADVANCE."""
+    blank = Frame(None, [{"text": "GAMEDAY", "line": 0}])
+    blank._screen = "HUB_GAMEDAY"
+    s = Script(tmp_path, [hub_week(5), advance_menu(), advance_menu(), advance_menu(),
+                          hub_week(5), blank])
+    with pytest.raises(navigate.PilotStop):
+        jobs._sim_one_week(s.pilot, poll=3.0, timeout=90, fingerprint=lambda: (1, 100))
+    assert s.presses.count("space") == 1
 
 
 # ---------------------------------------------------------------- the receipt

@@ -208,12 +208,23 @@ second Back on `ADVANCE_MENU`, and the stepped state carries that limit across `
 second stalled week hands back (M-3137 L1). **Only a distinct week is comparable** (M-3137 N1): a
 regular-season `WEEK n` or a postseason round, never a preseason week or an offseason stage, both of
 which `read_header` reads with `week: None` — two of them are "can't tell", and that hands back with
-both reads on the receipt rather than pressing a second FORCE ADVANCE. A same-week retry also needs
-the autosave's own mtime/size **unchanged** since before the first Space: a save that moved under the
-flyout carries on as a late sim and never presses again (audit-cp M-3150). An unreadable week before or
+both reads on the receipt rather than pressing a second FORCE ADVANCE. **A round counts only when the
+header line says it** (audit-cp M-3157 R2/(c)): on a frame that also carries a year-less `WEEK n`
+line, a bare round word is a news card, not the header — the live week-18 hub's card says `WILDCARD`
+beside its own `WEEK 18`, and reading that as the round made a week-18 late sim look like the
+`WILDCARD WEEK` hub — so only `<ROUND> WEEK` (or the year form) names the round there. A same-week
+retry also needs the autosave's own mtime/size **unchanged** since before the first Space: a save that
+moved under the flyout carries on as a late sim and never presses again (audit-cp M-3150).
+**No fingerprint, or a stamp that cannot be read, is "can't tell"** and hands back — the OCR read
+alone never licenses a second press (M-3157 (a), R4) — and the save and the hub are re-read over a
+short settle (two polls) before the retry, so a hub caught mid-repaint carries on instead of
+pressing again (R6). The stepped `sim-chunk week` opens on `ADVANCE_MENU`, whose cards cannot name
+the week, so it passes the session save's own stamp (M-3157 (b)) and reads no before-week off that
+menu: a Back spent there hands back (N3). An unreadable week before or
 after the Back, or a Back that lands on anything but a weekly hub, also hands back (N2–N4); and a
 screen whose entry names `back_to` (`PRACTICE_TYPE` → `HUB_WEEKLY`, JR M-3115) must be followed by a
-look that reads a weekly hub before anything else is pressed.
+look that reads a weekly hub before anything else is pressed — the pending hub rides
+`step_state.json` like the recoveries, so a fresh Pilot per `step-do` keeps it (M-3157 L2).
 
 **`unknown_back`: one Back for a frozen frame.** A screen's entry may carry
 `"unknown_back": true` when **its own `back` exit is already in the catalog** and Back has been
