@@ -83,11 +83,16 @@ boundary (`offseason_stage 2`).
 | `arrival_release@producers-v2` | 2 |
 | *(none — the 1,491 `correction` rows)* | 1,491 |
 
-**The 42,355 recognitions are a producer false positive, not re-signings** (audit-cp HIGH): each ingest re-scans
-the contract table, supersedes the ACTIVE row and inserts a fresh one, and the rule counted every new ACTIVE row
-with a same-team SUPERSEDED predecessor as a re-sign. 42,157 of the 42,355 (99.5%) have identical team, length,
-total value, bonus and signed season/week to the contract they "replaced"; only 198 differ. The ledger's headline
-counts stand as measured, but this row of them is an artifact, and it is fixed in code (§4a).
+**The 42,355 recognitions are mostly a producer false positive, not re-signings** (audit-cp HIGH on M-3029,
+re-measured on M-3046): each ingest re-scans the contract table, supersedes the ACTIVE row and inserts a fresh one,
+and the rule counted every new ACTIVE row with a same-team SUPERSEDED predecessor as a re-sign. Measured with the
+first fix's equality (contract season, length, total, bonus, the cut figures, no-trade flag, incentive) **40,941
+were suppressed and 1,414 kept**. Of the 1,414 kept, **1,216 (all at tick 24, OFFSEASON_START) are the contract-year
+rollover**: length, total and bonus are identical and only Madden's recomputed `cut_savings` (1,216), `cut_penalty`
+(1,144) and decremented `years_remaining` moved. Once the cut figures and the scan `season` are out of the key
+(§4b), all 1,216 are suppressed too — **~42.2k (42,157) suppressed, 198 kept** — and the 198 are genuine new deals
+(e.g. player 905: 5y/$46.06M → 5y/$79.84M). The ledger's headline counts stand as measured, but this row of them
+is an artifact, and it is fixed in code (§4a, §4b).
 
 **By visibility:** `public` 93,525 · `private` 41,643 (every `role_window`). That is the **producer's own rule**,
 not a shadow-mode one: role changes are private in every mode (`rules.py:406,429`), so shadow mode would have
@@ -110,10 +115,11 @@ hidden them even in active use.
 | 15 | 6,692 | 26 | 5,990 |
 
 The per-stop shape is **not** "one per live person plus the events they accumulate" (audit-cp, M-3029): about
-2,040 of each ~6.7k stop were `resign_recognition` re-scan artifacts (42,157 of 42,355), so the real per-stop
-population is nearer 4.6k once they are excluded — which is what the code now does (§4a). The short stops are the
-partial ones (`tick 5` starts mid-week; 22 and 24–25 are the bye/playoff/offseason boundaries where the franchise
-is between populations), and `tick 26` is doubled because both free-agency waves were ingested on it.
+2,040 of each ~6.7k stop are `resign_recognition` re-scan artifacts (42,157 of 42,355 under the corrected key,
+§4b), so the real per-stop population is nearer 4.6k once they are excluded — which is what the code now does
+(§4a). The short stops are the partial ones (`tick 5` starts mid-week; 22 and 24–25 are the
+bye/playoff/offseason boundaries where the franchise is between populations), and `tick 26` is doubled because
+both free-agency waves were ingested on it.
 
 ## 4. What this says about P5-02's question
 
@@ -136,17 +142,22 @@ P5-02 asks whether the producers and relationship ledgers are **complete** over 
 - **29 pending events is not a drained ledger.** The queue only grew (13 → 28 → 29) and never drained: every row
   is a `hot_seat_kept@producers-v2` situation for a `db-coach`/`db-coordinator` alias, held `subject_unresolved`
   because no coach had a lifecycle profile (audit-cp MED-1). The producers' coach half — fired, promoted, hired,
-  job pressure — therefore reached the ledger **not at all**, and this run says nothing about it (§4a fixes the
-  intake, but the coach half is still unmeasured until a run carries it).
+  job pressure — therefore reached the ledger **not at all**, and this run says nothing about it. The automatic
+  coach intake that would have fixed it is **removed** (§4b): JR ruled that persona creation stays separate from
+  producer work, so the coach half stays unmeasured until the reviewed staff intake is run as an explicit setup
+  step.
 
 What it does **not** say:
 
 - **Nothing is scored against a P5-02 gate** (there is no threshold file for it), and `producers`/`relationships`
   were the only two features on, so this is the first two steps of the D2 go-live order, not the whole switchboard.
-- **The coach and coordinator half of the producers is unmeasured.** No coach fact landed (MED-1); the 29 pending
-  rows are the whole of that coverage and none of them drained.
-- **The recognition count is not a re-sign count** (HIGH): 99.5% of it is contract re-scan noise, fixed after the
-  run, so a scored rerun's totals will be lower by about 42k rows.
+- **The coach and coordinator half of the producers is unmeasured, and stays so.** No coach fact landed (MED-1);
+  the 29 pending rows are the whole of that coverage and none of them drained. Coach persona creation is now
+  explicitly outside `run_tick` (JR, 2026-11-29), so the reviewed staff intake must be run as a setup step before
+  a rerun can measure that half.
+- **The recognition count is not a re-sign count** (HIGH). The first equality suppressed 40,941 and kept 1,414;
+  excluding the cut figures and the scan `season` removes the last 1,216 rollover rows, so a scored rerun's totals
+  are lower by about 42.2k rows (42,157 of the 42,355) and keep the 198 real deals (§4b).
 - **A stop's events are not necessarily attributable to one ingest.** Week 26 was ingested twice (MED-2); its
   second batch both retracted and re-emitted, so rows from that tick are the sum of two stops.
 - **Two `news_feed` rows were written**, not zero: the NFLPA Report Cards and the Compensatory Picks League Office
@@ -161,19 +172,45 @@ What it does **not** say:
 
 ### 4a. What the audit changed in code (audit-cp M-3029)
 
-Three fixes landed after the run, and the numbers above are the pre-fix ledger's:
+Three fixes landed after the run, and the numbers above are the pre-fix ledger's (the equality itself was
+corrected again in §4b):
 
-- **HIGH — `resign_recognition` ignores an unchanged re-scan.** `sources.read_tick` now carries the contract's
-  terms (season, length, total value, bonus, cap figures, no-trade flag, incentive) and skips a new ACTIVE row
-  whose terms equal the SUPERSEDED row it replaced; `rules.recognition` refuses the same case for any other
-  caller.
-- **MED-1 — the reviewed coaches get their `db-coach`/`db-coordinator` aliases.** The producers' run calls
-  `staff_registry.ensure_reviewed_coaches` inside its own savepoint (the staff counterpart of
-  `lifecycle_store.bind_db_players`), so a tuning database whose staff never went through the lifecycle intake
-  still resolves the coach half. It reports `counts.staff_intake`.
+- **HIGH — `resign_recognition` ignores an unchanged re-scan.** `sources.read_tick` now compares the contract with
+  the row it superseded and skips a new ACTIVE row whose terms are the same; `rules.recognition` refuses the same
+  case for any other caller. §4b corrects which fields "the same" means.
+- **MED-1 — the coach half no longer holds silently.** The producers' coach envelopes stay `subject_unresolved`
+  until a coach has a `db-coach`/`db-coordinator` alias, so the reviewed staff intake must run as an explicit setup
+  step. §4b changes how: the run does **not** create personas (JR, 2026-11-29).
 - **MED-2 — runs are keyed by stop, not just by tick.** `relationship_producer_runs.stop` (migration
   `2027_03_03_relationship_producer_runs_stop.sql`) separates the free-agency waves, so wave 2 keeps its own
   receipt and does not retract wave 1's events.
+
+### 4b. What the recheck changed in code (audit-cp M-3046)
+
+Four fixes, all offline and red-first tested:
+
+- **HIGH — the contract-year rollover is not a re-sign.** The first equality included the scan `season` and the cut
+  figures (`cut_savings`, `cut_penalty`), which Madden recomputes at the rollover (tick 24) while it decrements
+  `years_remaining`. On `madden_tune_p5_shadow` that left 1,414 kept recognitions, of which 1,216 were rollover
+  rows. `sources.contract_terms` now keys on **team, length, total value, bonus, no-trade flag, incentive and
+  `signed_season`/`signed_week`** (NULL on a plain scan), and `rules.recognition` compares exactly that dict: 0
+  recognitions on a rollover, 1 on a real new deal. Measured: 40,941 suppressed before, ~42.2k (42,157) after, 198
+  real kept.
+- **MED-1 — persona creation is out of the producer run (JR, 2026-11-29).** `run_tick` no longer calls a staff
+  intake: it creates no coach persona, lifecycle person or `persona_core_profiles` row, live or shadow, and writes
+  no `counts.staff_intake`. Coach personas stay in the reviewed `personality_inventory` staff flow (preview →
+  JR's review → `apply --review --expect-hash`, explicit `--dsn`). `personality/staff_registry.ensure_reviewed_coaches`
+  survives as an explicit operator helper only — never called by the runners or the watcher — and reads its seats
+  in its own savepoint.
+- **MED-2 LOW-3 — readiness gates on the `stop` column.** `sources.tables_ready` requires
+  `relationship_producer_runs.stop`, and `personality/features.REQUIREMENTS['producers']` now requires both
+  `2027_01_28_relationship_producers.sql` and `2027_03_03_relationship_producer_runs_stop.sql`, so an unmigrated
+  database raises `NotMigratedError` cleanly instead of failing on an undefined column (and `record_failure` with
+  it). Shared databases still have no `stop` column: the migration is held until this recheck passes.
+- **MED-2 LOW-4 — wave 2's baseline is wave 1.** `sources.previous_run` filters and orders by
+  `(season, tick, stop)`, so free agency wave 2 (tick 26, stop 2) uses wave 1's `player_contracts` watermark and
+  prior events instead of tick 25 — no duplicated wave-1 events and no A→B→C move recorded as A→C. The roster
+  observations stay per `(league, season, tick)` (that table has no `stop`), which is noted in the code.
 
 ## 5. Operational findings (PC-2 specifics, all paid for)
 

@@ -347,7 +347,11 @@ def run_tick(cur, season, tick, *, source='SAVE', rules=None, league_id=None, ro
     `stop` separates two real stops that share a tick: the free-agency stages (wave 1 and wave 2) both tick at
     `STAGE_WEEKS[FREE_AGENCY]` (audit-cp MED-2 on M-3029). Each stop is its own run, so wave 2 neither overwrites
     wave 1's receipt nor treats wave 1's events as a stale re-ingest to correct; re-ingesting the **same** stop
-    keeps its number and is the case the NOOP check and the correction path cover."""
+    keeps its number and is the case the NOOP check and the correction path cover.
+
+    It never creates people: no coach persona, lifecycle person or `persona_core_profiles` row is written here
+    (JR, 2026-11-29). Persona creation stays in the reviewed staff intake (`tools/personality_inventory` staff →
+    preview → apply), which is an explicit operator step, not part of an ingest (audit-cp M-3046 MED-1)."""
     from engines.relationship_producers import sources, store
     R = rules or default_rules
     if source not in SOURCES:
@@ -362,7 +366,7 @@ def run_tick(cur, season, tick, *, source='SAVE', rules=None, league_id=None, ro
         raise CatchUpRefused(f'{season}:{tick} stop {stop} already has a SAVE run; the catch-up never rewrites '
                              f'forward data')
     inputs = sources.read_tick(cur, league, season, tick, source=source, roster=roster, roster_season=roster_season,
-                               rules_version=PRODUCER_RULES_VERSION)
+                               rules_version=PRODUCER_RULES_VERSION, stop=stop)
     registry = sources.team_registry(cur)
     digest, reg_digest = input_hash(inputs), input_hash(registry)
     good_prior = prior is not None and prior['status'] != 'FAILED'
@@ -378,7 +382,6 @@ def run_tick(cur, season, tick, *, source='SAVE', rules=None, league_id=None, ro
         batch = [e for e in envelopes if store._event_key(e) not in changed] + fixes
     universe = sources.universe_id(cur, league, ready=ready)
     with _savepoint(cur):
-        staff_intake = ensure_staff_identities(cur, universe, season)
         observed = store.save_observations(cur, league, season, tick,
                                            [{'player_id': int(p), 'team_id': t}
                                             for p, t in sorted(inputs['roster'].items(), key=lambda kv: int(kv[0]))],
@@ -389,8 +392,7 @@ def run_tick(cur, season, tick, *, source='SAVE', rules=None, league_id=None, ro
                   'observations': observed, 'appended': result['appended'], 'duplicates': result['duplicates'],
                   'held': result['held'], 'newly_held': result['newly_held'], 'rejected': result['rejected'],
                   'dropped': result['dropped'], 'hold_reasons': result['hold_reasons'],
-                  'flushed': flushed['appended'], 'watermarks': inputs.get('watermarks') or {},
-                  'staff_intake': staff_intake}
+                  'flushed': flushed['appended'], 'watermarks': inputs.get('watermarks') or {}}
         status = ('APPENDED' if result['appended'] or flushed['appended'] else 'HELD' if result['held'] else 'NOOP')
         run = {'league_id': league, 'season': season, 'tick': tick, 'stop': stop,
                'rules_version': PRODUCER_RULES_VERSION, 'source': source, 'input_hash': digest,
@@ -398,23 +400,6 @@ def run_tick(cur, season, tick, *, source='SAVE', rules=None, league_id=None, ro
                'status': status, 'error': None}
         store.record_run(cur, run)
     return dict(run, universe_id=universe)
-
-
-def ensure_staff_identities(cur, universe_id, season):
-    """Bind the reviewed real coaches for `season` before the events resolve (audit-cp MED-1 on M-3029).
-
-    The coach half of the producers (fired, promoted, hired, job pressure) holds every envelope as
-    `subject_unresolved` until a `db-coach`/`db-coordinator` alias exists, and a tuning database is ingested
-    before its staff ever went through the lifecycle intake: the P5-02 shadow season ended with 29 pending
-    `hot_seat_kept` rows, all coaches, and no coach fact in the ledger. `staff_registry.ensure_reviewed_coaches`
-    is the staff counterpart of `lifecycle_store.bind_db_players` and runs here, inside the run's own savepoint,
-    so the coach facts of the same run resolve. It writes only reviewed coaches whose seat resolves by name, is
-    idempotent, and never fails a run: a refusal is reported, not raised."""
-    try:
-        from personality import staff_registry as SR
-        return SR.ensure_reviewed_coaches(cur, universe_id, season)
-    except Exception as e:                       # noqa: BLE001 - a staff intake never fails a producer run
-        return {'status': 'error', 'error': str(e)[:300]}
 
 
 def record_failure(cur, league_id, season, tick, source, error, stop=1):

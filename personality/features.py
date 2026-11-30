@@ -72,10 +72,14 @@ REFUSED_DATABASES = ('madden_2036', 'postgres')
 EXIT_OK, EXIT_INVALID, EXIT_REFUSED = 0, 2, 4
 MIGRATIONS = Path(__file__).resolve().parent.parent / 'db' / 'migrations'
 
-# feature -> (module that must import, migration file that must be present or None). The owner, scout and voter
-# features need the owners plan's U6 migration (held), so they can't reach shadow until it is written.
+# feature -> (module that must import, migration file(s) that must be present and applied, or None). A feature may
+# need more than one migration (a tuple). The owner, scout and voter features need the owners plan's U6 migration
+# (held), so they can't reach shadow until it is written.
 REQUIREMENTS = {
-    'producers': ('engines.relationship_producers.run', '2027_01_28_relationship_producers.sql'),
+    # The producers need the tables (2027_01_28) and the run's `stop` column (2027_03_03): a database with the table
+    # but not the column answered the run with an undefined-column failure (audit-cp M-3046 MED-2 LOW-3).
+    'producers': ('engines.relationship_producers.run',
+                  ('2027_01_28_relationship_producers.sql', '2027_03_03_relationship_producer_runs_stop.sql')),
     'relationships': ('personality.relationships', '2027_01_27_personality_relationships.sql'),
     'profiles': ('personality.lifecycle', '2027_01_24_personality_lifecycle.sql'),
     'evolution': ('personality.evolution_run', '2027_01_30_personality_evolution.sql'),
@@ -317,32 +321,42 @@ def profiles_batch_applied(cur, league):
     return bool(cur.fetchone()[0])
 
 
+def migrations_for(feature):
+    """The migration files a feature needs, as a tuple (a feature may need more than one; `()` when none)."""
+    migration = REQUIREMENTS[_feature(feature)][1]
+    if not migration:
+        return ()
+    return (migration,) if isinstance(migration, str) else tuple(migration)
+
+
 def installed(feature):
     """(True, None) when the feature's code is installed, else (False, why)."""
-    module, migration = REQUIREMENTS[_feature(feature)]
+    module = REQUIREMENTS[_feature(feature)][0]
     try:
         found = importlib.util.find_spec(module) is not None
     except (ImportError, ValueError):
         found = False
     if not found:
         return False, f'{feature} code is not installed (module {module} not found)'
-    if migration and not (MIGRATIONS / migration).exists():
-        return False, f'{feature} code is not installed (migration {migration} not present)'
+    for migration in migrations_for(feature):
+        if not (MIGRATIONS / migration).exists():
+            return False, f'{feature} code is not installed (migration {migration} not present)'
     return True, None
 
 
 def migration_applied(cur, feature):
-    """(True, None) when the feature's migration is recorded in this database's ledger, else (False, why).
-    Features with no migration of their own (REQUIREMENTS[...][1] is None) are never checked."""
-    migration = REQUIREMENTS[_feature(feature)][1]
-    if not migration:
+    """(True, None) when every migration the feature needs is recorded in this database's ledger, else (False, why).
+    Features with no migration of their own (`migrations_for(feature) == ()`) are never checked."""
+    missing = []
+    for migration in migrations_for(feature):
+        version = version_of(MIGRATIONS / migration)       # the filename stem is the ledger's key (db.migrate)
+        cur.execute(f'/* q:migration */ SELECT 1 FROM {LEDGER} WHERE version = %s', (version,))
+        if not cur.fetchone():
+            missing.append(migration)
+    if not missing:
         return True, None
-    version = version_of(MIGRATIONS / migration)       # the filename stem is the ledger's key (db.migrate)
-    cur.execute(f'/* q:migration */ SELECT 1 FROM {LEDGER} WHERE version = %s', (version,))
-    if cur.fetchone():
-        return True, None
-    return False, (f'{feature} code is not installed on this database (migration {migration} is not applied; '
-                   f'run python3 -m db.migrate apply)')
+    return False, (f'{feature} code is not installed on this database (migration {", ".join(missing)} is not '
+                   f'applied; run python3 -m db.migrate apply)')
 
 
 # ------------------------------------------------------------------------------------------------- rules ---

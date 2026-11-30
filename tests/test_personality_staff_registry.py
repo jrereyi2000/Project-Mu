@@ -331,10 +331,10 @@ def _fake_lifecycle(monkeypatch, created=True):
 
 
 def test_ensure_reviewed_coaches_binds_every_reviewed_seat(monkeypatch):
-    """MED-1 on M-3029: the producers' coach half holds every envelope as `subject_unresolved` until a coach has a
-    `db-coach`/`db-coordinator` alias, and a tuning database never sent its staff through the intake (the P5-02
-    shadow season: 29 pending, all coaches, no coach fact in the ledger). This is the players' bind step's staff
-    counterpart: each reviewed file's seat resolves by team, role and name and that person is initialized."""
+    """An explicit operator helper (never called by the producers — audit-cp M-3046 MED-1): each reviewed file's
+    seat resolves by team, role and name and that person is initialized, which is what would drain coach facts if
+    the reviewed intake ran as a setup step. The P5-02 shadow season left 29 pending rows, all coaches, because no
+    coach had a lifecycle profile."""
     docs = coach_docs()
     coaches, coordinators = _seats(docs)
     calls = _fake_lifecycle(monkeypatch)

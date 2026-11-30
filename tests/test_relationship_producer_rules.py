@@ -357,11 +357,12 @@ class MoveTest(EnvelopeChecks):
         self.assertIsNone(r.recognition(dict(c, origin="HISTORY")))
 
     def test_a_rescan_with_unchanged_terms_is_not_a_recognition(self):
-        """HIGH on M-3029: every ingest supersedes the ACTIVE contract row and inserts a fresh one, so a new row
-        whose terms all match the row it replaced is the same contract re-read — 42,157 of the shadow season's
-        42,355 recognitions. New terms (a real extension) still count."""
-        terms = {"contract_season": S, "length": 3, "total_value": 40_000_000, "bonus": 8_000_000,
-                 "cut_savings": 0, "cut_penalty": 0, "no_trade_clause": False, "incentive": None}
+        """HIGH on M-3029/M-3046: every ingest supersedes the ACTIVE contract row and inserts a fresh one, and
+        Madden recomputes the cut figures at the contract-year rollover, so a new row whose terms all match the row
+        it replaced is the same contract re-read — 42,157 of the shadow season's 42,355 recognitions and every one
+        of the 1,216 rollover rows. New terms (a real extension) still count."""
+        terms = {"team_id": 3, "length": 3, "total_value": 40_000_000, "bonus": 8_000_000,
+                 "no_trade_clause": False, "incentive": None, "signed_season": 2026, "signed_week": 3}
         c = {"contract_id": 88, "player_id": 7, "team_id": 3, "season": S, "tick": 25, "status": "ACTIVE",
              "years_remaining": 3, "superseded_contract_id": 40, "superseded_team_id": 3,
              "terms": dict(terms), "superseded_terms": dict(terms)}
@@ -370,9 +371,19 @@ class MoveTest(EnvelopeChecks):
         env = self.check(r.recognition(extended), kind="treatment", rule="resign_recognition")
         self.assertEqual((env["payload"]["treatment_kind"], env["attribution"]["reason_code"]),
                          ("recognition", "RE_SIGNED"))
-        # one term is enough: a new bonus counts, and the year the new deal starts counts
+        # one term is enough: a new bonus, the signing date, the team, or the no-trade clause
         self.assertIsNotNone(r.recognition(dict(c, terms=dict(terms, bonus=9_000_000))))
-        self.assertIsNotNone(r.recognition(dict(c, terms=dict(terms, contract_season=S + 1))))
+        self.assertIsNotNone(r.recognition(dict(c, terms=dict(terms, signed_season=S + 1))))
+        self.assertIsNotNone(r.recognition(dict(c, terms=dict(terms, signed_week=None))))
+        self.assertIsNotNone(r.recognition(dict(c, terms=dict(terms, no_trade_clause=True))))
+        self.assertIsNotNone(r.recognition(dict(c, terms=dict(terms, team_id=5))))
+        # a contract-year rollover changes only the cut figures and years_remaining: the source's terms key holds
+        # none of them, so both rows give the same key and the rule sees the same contract
+        from engines.relationship_producers import sources
+        terms8 = sources.contract_terms(3, 3, 40_000_000, 8_000_000, False, None, 2026, 3)
+        self.assertEqual(set(terms8), {"team_id", "length", "total_value", "bonus", "no_trade_clause",
+                                       "incentive", "signed_season", "signed_week"})
+        self.assertIsNone(r.recognition(dict(c, terms=dict(terms8), superseded_terms=dict(terms8))))
         # no terms at all is unproven, so it keeps the old behaviour rather than guessing
         self.assertIsNotNone(r.recognition({k: v for k, v in c.items() if k not in ("terms", "superseded_terms")}))
 

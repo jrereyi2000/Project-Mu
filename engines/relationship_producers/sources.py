@@ -85,10 +85,19 @@ def league_id(cur):
 
 
 def tables_ready(cur):
-    """{'producers': bool, 'relationships': bool, 'lifecycle': bool} from to_regclass."""
-    row = _one(cur, '''/* q:ready */ SELECT to_regclass('relationship_producer_runs') IS NOT NULL,
-                              to_regclass('persona_relationship_events') IS NOT NULL,
-                              to_regclass('persona_lifecycle_universes') IS NOT NULL''')
+    """{'producers': bool, 'relationships': bool, 'lifecycle': bool}.
+
+    `producers` needs the runs table **and** its `stop` column: `2027_03_03_relationship_producer_runs_stop.sql`
+    adds the column that keys the free-agency waves (audit-cp MED-2 on M-3029), and a database with the table but
+    not the column would fail `run_tick` on an undefined column — and then fail `record_failure` too (audit-cp
+    M-3046 MED-2 LOW-3). Checking the column here raises `NotMigratedError` cleanly before any query names it."""
+    row = _one(cur, '''/* q:ready */ SELECT
+                          to_regclass('relationship_producer_runs') IS NOT NULL
+                            AND EXISTS (SELECT 1 FROM pg_attribute
+                                        WHERE attrelid = to_regclass('relationship_producer_runs')
+                                          AND attname = 'stop' AND NOT attisdropped),
+                          to_regclass('persona_relationship_events') IS NOT NULL,
+                          to_regclass('persona_lifecycle_universes') IS NOT NULL''')
     return {'producers': bool(row[0]), 'relationships': bool(row[1]), 'lifecycle': bool(row[2])}
 
 
@@ -139,11 +148,18 @@ def previous_observation(cur, league, season, tick):
     return {'season': s, 'tick': t, 'roster': roster}
 
 
-def previous_run(cur, league, season, tick, rules_version):
+def previous_run(cur, league, season, tick, rules_version, stop=1):
+    """The previous run before this **stop**, ordered by (season, tick, stop).
+
+    It has to include `stop`, not just tick: the free-agency waves both tick at 26, so wave 2's previous run is
+    wave 1 at the same tick — its own watermark basis and its own prior events — not tick 25 which would re-emit
+    wave 1's events as duplicates and record a two-step move as one (audit-cp M-3046 MED-2 LOW-4)."""
     row = _one(cur, '''/* q:prev_run */ SELECT season, tick, counts FROM relationship_producer_runs
                        WHERE league_id = %s AND rules_version = %s AND status <> 'FAILED'
-                         AND (season < %s OR (season = %s AND tick < %s))
-                       ORDER BY season DESC, tick DESC LIMIT 1''', (league, rules_version, season, season, tick))
+                         AND (season < %s OR (season = %s AND
+                              (tick < %s OR (tick = %s AND stop < %s))))
+                       ORDER BY season DESC, tick DESC, stop DESC LIMIT 1''',
+               (league, rules_version, season, season, tick, tick, int(stop)))
     if row is None:
         return None
     return {'season': int(row[0]), 'tick': int(row[1]), 'counts': _json(row[2])}
@@ -331,30 +347,38 @@ def _causes(cur, changed, prev, season, tick):
 
 # ---------------------------------------------------------------- the tick
 
-def contract_terms(season, tail):
-    """A contract's own terms from its `season` and the columns after `status`: what a re-scan cannot change.
+def contract_terms(team_id, length, total_value, bonus, no_trade_clause, incentive, signed_season, signed_week):
+    """A contract's own terms: what a re-scan of the same deal cannot change.
 
-    `tail` is `(length, total_value, bonus, cut_savings, cut_penalty, no_trade_clause, incentive)`, the
-    `player_contracts` columns the contract screen shows. `rules.recognition` compares one row's terms with the
-    row it superseded: identical terms mean this ingest simply re-read the same contract (audit-cp HIGH on
-    M-3029), because every ingest supersedes the ACTIVE row and inserts a fresh one."""
-    length, total, bonus, cut_savings, cut_penalty, ntc, incentive = tail
-    return {'contract_season': int(season), 'length': length, 'total_value': total, 'bonus': bonus,
-            'cut_savings': cut_savings, 'cut_penalty': cut_penalty, 'no_trade_clause': bool(ntc),
-            'incentive': incentive}
+    Keyed on the team and the deal (length, total value, bonus, no-trade flag, incentive) plus the signing date
+    (`signed_season`/`signed_week`, NULL on a plain scan). Deliberately **not** the scan `season`, the cut figures
+    or `years_remaining`: Madden recomputes `cut_savings`/`cut_penalty` and decrements `years_remaining` at the
+    contract-year rollover (tick 24), so including them made every rollover look like a new deal — 1,216 false
+    `RE_SIGNED` events per season on the P5-02 shadow season (audit-cp M-3046 HIGH). `rules.recognition` compares
+    the same dict for any other caller. A re-scan of unchanged terms means the ingest simply re-read the same
+    contract, because every ingest supersedes the ACTIVE row and inserts a fresh one."""
+    def _int(value):
+        return None if value is None else int(value)
+
+    return {'team_id': _int(team_id), 'length': _int(length), 'total_value': _int(total_value),
+            'bonus': _int(bonus), 'no_trade_clause': bool(no_trade_clause), 'incentive': incentive,
+            'signed_season': _int(signed_season), 'signed_week': _int(signed_week)}
 
 
 def read_tick(cur, league, season, tick, *, source='SAVE', roster=None, roster_season=None,
-              rules_version='producers-v2'):
+              rules_version='producers-v2', stop=1):
     """One tick's inputs (module docstring). `roster` ({pid: team|None}) overrides the database roster (the
-    watcher passes the snapshot's); `roster_season` is the player_seasons season to read otherwise."""
+    watcher passes the snapshot's); `roster_season` is the player_seasons season to read otherwise. `stop` is the
+    stop inside the tick (the free-agency wave), so the previous run is the same tick's earlier wave."""
     if source not in ('SAVE', 'CATCHUP'):
         raise SourceError(f'source must be SAVE or CATCHUP, got {source!r}')
     cal.time_point(season, tick)
     in_season = cal.is_in_season(tick)
     seasons = [season - 1, season]
     prev = previous_observation(cur, league, season, tick)
-    prev_run = previous_run(cur, league, season, tick, rules_version)
+    # Observations stay per (league, season, tick): relationship_producer_observations has no `stop`, so both stops
+    # of a free-agency tick share the tick's roster observation; only the run and its watermark basis are per stop.
+    prev_run = previous_run(cur, league, season, tick, rules_version, stop=stop)
     win = window((prev_run['season'], prev_run['tick']) if prev_run else None, season, tick)
 
     charts = _charts(cur, seasons)
@@ -425,20 +449,20 @@ def read_tick(cur, league, season, tick, *, source='SAVE', roster=None, roster_s
         since = ((prev_run or {}).get('counts') or {}).get('watermarks', {}).get('player_contracts')
         if since is not None and watermark > int(since):
             new = _rows(cur, '''/* q:contracts_new */ SELECT id, player_id, team_id, season, years_remaining, status,
-                                       length, total_value, bonus, cut_savings, cut_penalty, no_trade_clause,
-                                       incentive
+                                       length, total_value, bonus, no_trade_clause, incentive, signed_season,
+                                       signed_week
                                 FROM player_contracts WHERE id > %s AND status = 'ACTIVE' ORDER BY id''', (int(since),))
             if new:
                 older = {}
                 for row in _rows(
                         cur, '''/* q:contracts_prior */ SELECT id, player_id, team_id, status, season, length,
-                                       total_value, bonus, cut_savings, cut_penalty, no_trade_clause, incentive
+                                       total_value, bonus, no_trade_clause, incentive, signed_season, signed_week
                                 FROM player_contracts
                                 WHERE player_id = ANY(%s) AND id <= %s ORDER BY id''',
                         (sorted({int(r[1]) for r in new}), watermark)):
                     older.setdefault(int(row[1]), []).append({
                         'contract_id': int(row[0]), 'team_id': int(row[2]), 'status': row[3],
-                        'terms': contract_terms(row[4], row[5:12])})
+                        'terms': contract_terms(row[2], *row[5:12])})
                 for row in new:
                     cid, pid, team, cseason, years, status = row[:6]
                     prior = [o for o in older.get(int(pid), [])
@@ -446,10 +470,10 @@ def read_tick(cur, league, season, tick, *, source='SAVE', roster=None, roster_s
                     if not prior:
                         continue
                     previous = prior[-1]
-                    terms = contract_terms(cseason, row[6:13])
+                    terms = contract_terms(team, *row[6:13])
                     if previous['terms'] == terms:
-                        # The same contract, re-scanned: the ingest supersedes the ACTIVE row and inserts a fresh
-                        # one with identical terms, which is not a re-signing (audit-cp HIGH on M-3029).
+                        # The same contract, re-scanned (or rolled into its next contract year, which recomputes
+                        # the cut figures and decrements years_remaining): not a re-signing (audit-cp M-3046 HIGH).
                         continue
                     recognitions.append({'contract_id': int(cid), 'player_id': int(pid), 'team_id': int(team),
                                          'season': season, 'tick': tick, 'status': status,

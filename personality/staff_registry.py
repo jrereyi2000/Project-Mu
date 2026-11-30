@@ -37,7 +37,8 @@ same key, so one namespace covers both.
 
 Pure apart from reading the source files' bytes for a hash: no database, network, model calls or clock reads.
 The database half (resolving a `seed_ref` to a row id) lives in `tools/personality_inventory.py`, which passes a
-`resolve` callable in.
+`resolve` callable in. `ensure_reviewed_coaches` below is the one function that reads a database itself, and it is
+an **explicit operator helper**: the producers and the watcher never call it (JR, 2026-11-29; audit-cp M-3046 MED-1).
 """
 from __future__ import annotations
 
@@ -296,24 +297,26 @@ def _coach_seats(cur, season) -> dict:
 
 
 def ensure_reviewed_coaches(cur, universe_id, season, *, docs=None) -> dict:
-    """Initialize (or re-bind) the reviewed real coaches' `db-coach`/`db-coordinator` aliases (audit-cp MED-1).
+    """Initialize (or re-bind) the reviewed real coaches' `db-coach`/`db-coordinator` aliases.
 
-    The producers' coach half — fired, promoted, hired, job pressure — holds every envelope as
-    `subject_unresolved` until the coach has a person aliased on `db-coach`/`db-coordinator`. A tuning or scratch
-    database is ingested before its staff ever went through the lifecycle intake, so on the P5-02 shadow season
-    every one of the 29 pending rows was a coach, no coach fact reached the ledger, and the ledger could not
-    drain (audit-cp, M-3029). This is the staff counterpart of `lifecycle_store.bind_db_players`: it reads the
-    coaches and coordinators **in place in `season`**, matches each approved profile file's `seed_ref` to its row
-    by team, role and name, and calls `lifecycle_store.initialize_person` with the file's own
-    `person:coach:<source_person_id>` `real` receipt and the profile's reviewed values. Applied and idempotent:
-    a person already created is re-bound (a no-op when the alias is already there), and a seat whose name does
-    not resolve is reported and never guessed. Nothing is written without a registered universe, and the caller
-    (`engines.relationship_producers.run_tick`) runs it inside the run's own savepoint, so a refusal is reported,
-    never raised.
+    **An explicit operator helper, never an automatic step.** The producers do not call it: persona creation is
+    kept strictly separate from relationship producer work (JR, 2026-11-29; audit-cp M-3046 MED-1), and the
+    supported staff path is the reviewed intake (`tools/personality_inventory` staff → `preview --staff` → JR's
+    review → `apply --review --expect-hash`, with an explicit `--dsn`). Any caller of this function is such an
+    explicit setup step, in its own transaction; nothing in `run_tick` or the watcher calls it.
+
+    It is the staff counterpart of `lifecycle_store.bind_db_players`: it reads the coaches and coordinators **in
+    place in `season`**, matches each approved profile file's `seed_ref` to its row by team, role and name, and
+    calls `lifecycle_store.initialize_person` with the file's own `person:coach:<source_person_id>` `real` receipt
+    and the profile's reviewed values. Applied and idempotent: a person already created is re-bound (a no-op when
+    the alias is already there), and a seat whose name does not resolve is reported and never guessed. Nothing is
+    written without a registered universe; a refused write is reported, never raised, and the seat read sits in its
+    own savepoint so a failure cannot leave the caller's transaction aborted.
 
     Returns `{status, universe_id, season, created, bound, already, unresolved, unresolved_keys, errors}`, where
     `status` is `applied`, `universe_not_registered`, `no_staff_rows`, or `no_reviewed_profiles`."""
     from personality import lifecycle_store as LS
+    from personality.store import _savepoint
 
     registration = LS.get_universe(cur, universe_id) if universe_id else None
     report = {'status': 'applied', 'universe_id': str(universe_id) if universe_id else None,
@@ -323,7 +326,8 @@ def ensure_reviewed_coaches(cur, universe_id, season, *, docs=None) -> dict:
         return dict(report, status='universe_not_registered')
     cutoff = registration.get('cutoff') or {}
     start_season = int(cutoff.get('season') or season)
-    seats = _coach_seats(cur, season)
+    with _savepoint(cur):
+        seats = _coach_seats(cur, season)
     if not seats['coaches'] and not seats['coordinators']:
         return dict(report, status='no_staff_rows')
     reviewed = [d for d in (cp.load_profiles() if docs is None else docs) if _reviewed(d)]
