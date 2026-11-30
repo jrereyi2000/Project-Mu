@@ -4145,6 +4145,113 @@ def test_the_walk_refuses_a_folded_tile_that_two_saves_could_be(tmp_path, notice
     assert "space" not in fake.keys
 
 
+# ------------------------------------------------ M-3085: a tile name read one glyph short
+FRANCHISE_LIST_FIXTURE = Path(__file__).parent / "fixtures" / "pilot_franchise_list"
+
+
+class ReplayFrameDriver:
+    """A driver that shows one stored frame and accepts keys: the replay corpus, no PC.
+
+    `look` returns the fixture's own OCR words and picture, so the border read runs on the real
+    pixels the pilot met; a key is recorded and changes nothing, because every assertion here is
+    about the read, not about what the game would do.
+    """
+
+    def __init__(self, png, words, size=(2560, 1440)):
+        self.png, self.words, self.size = str(png), words, list(size)
+        self.keys = []
+
+    def call(self, cmd):
+        if cmd[0] == "look":
+            return {"ok": True, "png": self.png, "size": self.size, "words": self.words}
+        self.keys.append(cmd)
+        return {"ok": True}
+
+    def sleep(self, _seconds):
+        return None
+
+    def clock(self):
+        return 0.0
+
+
+def _replay_franchise_list(tmp_path, name="tune_dsbv_read_0062"):
+    data = json.loads((FRANCHISE_LIST_FIXTURE / f"{name}.json").read_text())
+    driver = ReplayFrameDriver(FRANCHISE_LIST_FIXTURE / f"{name}.png", data["words"])
+    return Pilot(CAT, tmp_path, driver=driver, sleep=driver.sleep, clock=driver.clock), driver
+
+
+def test_the_walk_matches_a_tile_read_one_glyph_short(tmp_path, notices):
+    """M-3085, the live frame: `CAREER-TUNE-DSBV` reads `TUNE-DSW` on every frame of a season (the
+    `B` never read, the `V` read as `W`), and the border sits on that tile while the neighbouring
+    `TUNE-DSB` reads correctly on the same frame. Pre-fix the walk cannot fold a dropped glyph back
+    and hands back "couldn't find the tile" on a tile that is visibly selected."""
+    saves = _tile_saves(tmp_path, ["TUNE-DSBV", "TUNE-DSB", "TUNE-DSB-AUTOSAVE"])
+    p, driver = _replay_franchise_list(tmp_path)
+    p.look()
+    assert p.highlighted(labels=list(jobs.save_tiles(saves)) + ["TUNE-DSW"]) == "TUNE-DSW"
+    assert jobs._walk_to_tile(p, "TUNE-DSBV", saves) is True
+    assert not [c for c in driver.keys if c[0] == "key"], \
+        "the border was already on the tile: no press is needed"
+
+
+def test_the_walk_records_the_reading_it_resolved(tmp_path, notices):
+    """The proof is recorded on the pilot (and on `result.json`) so the confirm and the receipt
+    both name the reading the tile was matched through (M-3085)."""
+    saves = _tile_saves(tmp_path, ["TUNE-DSBV", "TUNE-DSB"])
+    p, _ = _replay_franchise_list(tmp_path)
+    p.look()
+    assert jobs._tile_resolved(p.frame, jobs.save_tiles(saves), "TUNE-DSW") == "TUNE-DSBV"
+    assert jobs._walk_to_tile(p, "TUNE-DSBV", saves) is True
+    assert p.tile_aliases == {"TUNE-DSBV": ["TUNE-DSW"]}
+
+
+def test_the_confirm_accepts_the_reading_the_walk_proved(tmp_path, notices):
+    """M-3085's other half: the walk's proof also has to survive `confirm_on`'s own border read,
+    or Space is refused on a tile the walk just found (`highlight on FRANCHISE_LIST is 'TUNE-DSW',
+    not 'TUNE-DSBV'`)."""
+    saves = _tile_saves(tmp_path, ["TUNE-DSBV", "TUNE-DSB"])
+    p, driver = _replay_franchise_list(tmp_path)
+    p.look()
+    assert jobs._walk_to_tile(p, "TUNE-DSBV", saves) is True
+    p.confirm_on("FRANCHISE_LIST", "TUNE-DSBV")
+    assert p.loaded_franchise == "TUNE-DSBV"
+    assert driver.keys and driver.keys[-1][0] == "key"
+
+
+def test_a_reading_is_left_alone_when_two_saves_are_one_slip_away():
+    """M-3085 keeps the "exactly one candidate" guard: `TUNE-DSW` could be `TUNE-DSB` or `TUNE-DSC`
+    and neither reads on the frame, so the read is not proof of either and must not be resolved."""
+    frame = Frame(None, [{"text": "CURRENT FRANCHISES"}, {"text": "TUNE-DSW",
+                                                           "box": [272, 670, 102, 22]}])
+    assert jobs._tile_resolved(frame, ["TUNE-DSB", "TUNE-DSC"], "TUNE-DSW") is None
+
+
+def test_a_reading_that_is_a_save_s_own_name_is_that_save_not_another():
+    """M-3085's safety rule: a border reading that **is** a save's name (`TUNE-DSB`, read
+    correctly) is that tile. It is never re-read as the neighbouring `TUNE-DSBV`, which would load
+    the wrong franchise on a same-week pair the hub header cannot separate."""
+    frame = Frame(None, [{"text": "TUNE-DSB", "box": [1289, 670, 90, 22]}])
+    assert jobs._tile_resolved(frame, ["TUNE-DSB", "TUNE-DSBV"], "TUNE-DSB") is None
+
+
+def test_a_save_reading_its_own_name_rules_it_out_as_the_bordered_tile():
+    """The neighbouring save on M-3085's frame reads `TUNE-DSB` correctly at its own box, so the
+    bordered `TUNE-DSW` cannot be that save; the one save left is `TUNE-DSBV`."""
+    words = [{"text": "TUNE-DSW", "box": [272, 670, 102, 22]},
+             {"text": "TUNE-DSB", "box": [1289, 670, 90, 22]}]
+    frame = Frame(None, words)
+    assert jobs._tile_resolved(frame, ["TUNE-DSB", "TUNE-DSBV"], "TUNE-DSW") == "TUNE-DSBV"
+
+
+def test_the_folds_are_the_measured_ones():
+    """`TUNE-DSBV` → `TUNE-DSW` is one slip once `W` folds to `V`; a far name is not a candidate."""
+    assert jobs._tile_fold_letters("TUNE-DSW") == "TUNE-DSV"
+    assert jobs._ocr_slips("TUNE-DSW", "TUNE-DSBV") == 1
+    assert jobs._ocr_slips("TUNE-DSW", "TUNE-DSB") == 1
+    assert jobs._ocr_slips("TUNE-DSW", "TUNE-DSBT") > 1
+    assert jobs._ocr_slips("TUNE-DSW", "TUNE-DSBT-AUTOSAVE") > 1
+
+
 def test_the_walk_keeps_approaching_after_a_blind_border_read(tmp_path, notices):
     """F4 (M-1340): one press moves one tile, and a border read that comes back empty on one
     frame must not end the walk with the tile visible (the live MU2026 failure)."""

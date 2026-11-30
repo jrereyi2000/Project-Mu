@@ -1,0 +1,273 @@
+{
+ "step": 62,
+ "screen": "FRANCHISE_LIST",
+ "png": "tune_dsbv_read_0062.png",
+ "lines": [
+  "CURRENT FRANCHISES",
+  "TUNE-DSW",
+  "11/29/2026 1 PM",
+  "CREATENPWLEAGUE",
+  "ACCEPT DELETE BACK",
+  "TUNE-DSB-AUTOSAVE",
+  "11/29/2026 1 PM",
+  "O",
+  "O LEAGUES",
+  "TUNE-DSB",
+  "11/29/2026 1 PM",
+  "TUNE-",
+  "11/29/2026 1"
+ ],
+ "words": [
+  {
+   "text": "CURRENT",
+   "box": [
+    77,
+    42,
+    113,
+    32
+   ],
+   "line": 0
+  },
+  {
+   "text": "FRANCHISES",
+   "box": [
+    198,
+    42,
+    151,
+    32
+   ],
+   "line": 0
+  },
+  {
+   "text": "TUNE-DSW",
+   "box": [
+    272,
+    670,
+    102,
+    22
+   ],
+   "line": 1
+  },
+  {
+   "text": "11/29/2026",
+   "box": [
+    209,
+    705,
+    108,
+    25
+   ],
+   "line": 2
+  },
+  {
+   "text": "1",
+   "box": [
+    324,
+    703,
+    3,
+    27
+   ],
+   "line": 2
+  },
+  {
+   "text": "PM",
+   "box": [
+    408,
+    706,
+    26,
+    22
+   ],
+   "line": 2
+  },
+  {
+   "text": "CREATENPWLEAGUE",
+   "box": [
+    276,
+    915,
+    99,
+    12
+   ],
+   "line": 3
+  },
+  {
+   "text": "ACCEPT",
+   "box": [
+    94,
+    1043,
+    49,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "DELETE",
+   "box": [
+    206,
+    1043,
+    45,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "BACK",
+   "box": [
+    313,
+    1043,
+    32,
+    16
+   ],
+   "line": 4
+  },
+  {
+   "text": "TUNE-DSB-AUTOSAVE",
+   "box": [
+    732,
+    670,
+    192,
+    22
+   ],
+   "line": 5
+  },
+  {
+   "text": "11/29/2026",
+   "box": [
+    720,
+    705,
+    108,
+    25
+   ],
+   "line": 6
+  },
+  {
+   "text": "1",
+   "box": [
+    835,
+    703,
+    3,
+    27
+   ],
+   "line": 6
+  },
+  {
+   "text": "PM",
+   "box": [
+    909,
+    706,
+    26,
+    22
+   ],
+   "line": 6
+  },
+  {
+   "text": "O",
+   "box": [
+    828,
+    841,
+    39,
+    39
+   ],
+   "line": 7
+  },
+  {
+   "text": "O",
+   "box": [
+    812,
+    915,
+    6,
+    12
+   ],
+   "line": 8
+  },
+  {
+   "text": "LEAGUES",
+   "box": [
+    821,
+    915,
+    41,
+    12
+   ],
+   "line": 8
+  },
+  {
+   "text": "TUNE-DSB",
+   "box": [
+    1289,
+    670,
+    90,
+    22
+   ],
+   "line": 9
+  },
+  {
+   "text": "11/29/2026",
+   "box": [
+    1226,
+    705,
+    108,
+    25
+   ],
+   "line": 10
+  },
+  {
+   "text": "1",
+   "box": [
+    1341,
+    703,
+    3,
+    27
+   ],
+   "line": 10
+  },
+  {
+   "text": "PM",
+   "box": [
+    1415,
+    706,
+    26,
+    22
+   ],
+   "line": 10
+  },
+  {
+   "text": "TUNE-",
+   "box": [
+    1790,
+    670,
+    53,
+    22
+   ],
+   "line": 11
+  },
+  {
+   "text": "11/29/2026",
+   "box": [
+    1732,
+    705,
+    108,
+    25
+   ],
+   "line": 12
+  },
+  {
+   "text": "1",
+   "box": [
+    1847,
+    703,
+    3,
+    27
+   ],
+   "line": 12
+  }
+ ],
+ "hash": "f855140003dffdfc",
+ "loaded_franchise": null,
+ "t": 1796008148.767,
+ "timing_ms": {
+  "capture": 83.8,
+  "ocr": 94.9,
+  "save": 203.2,
+  "classify": 1.5
+ },
+ "transport": "daemon",
+ "source": "data/tuning/runs/d48-supersim-baseline-v3/repeat_1/sim/steps/0062_FRANCHISE_LIST (M-3085 replay)"
+}

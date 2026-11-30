@@ -607,6 +607,10 @@ class Pilot:
         # jobs — so a second box's runs can never be read as this one's.
         self.machine = win.machine_name()
         self.policy = policy or {}
+        # Tile readings `_walk_to_tile` proved are a save's own tile on this run (M-3085):
+        # {tile: [readings]}. Only the CURRENT FRANCHISES walk writes it, and only after its own
+        # uniqueness proof, so `highlighted` may return the tile for that reading and nothing else.
+        self.tile_aliases = {}
         self.unknown_limit = unknown_limit
         self.stuck_limit = stuck_limit
         self.highlight_reader = highlight_reader
@@ -1186,38 +1190,87 @@ class Pilot:
         return ("down", "up") if spec.get("nav", "vertical") == "vertical" else ("right", "left")
 
     def highlighted(self, frame=None, screen=None, labels=None):
-        """The highlighted option on this screen, or None when it can't be told."""
+        """The highlighted option on this screen, or None when it can't be told.
+
+        A border reading that `_walk_to_tile` proved is a tile's own name (M-3085) is returned as
+        that tile, never as the raw reading: the walk records the proof with `tile_alias`, and
+        `ocr_label` maps the reading back so a confirm's read-back compares like with like.
+        """
         frame, screen = frame or self.frame, screen or self.screen
         spec = self.spec(screen)
         mode = spec.get("highlight")
         labels = labels or spec.get("options") or []
+        labels = self._tile_readings(labels)
+        read = None
         if mode == "ocr_order":
             # The catalog's shadow index never authorizes a press (F7): read the actual
             # selected row from the frame, or the injected reader in a dry run/test.
             if self.highlight_reader:
-                return self.highlight_reader(frame, labels, spec)
-            return border_highlight(frame, labels, reach=spec.get("border_reach", 0.06),
-                                    aliases=spec.get("aliases"))
-        if mode == "border":
+                read = self.highlight_reader(frame, labels, spec)
+            else:
+                read = border_highlight(frame, labels, reach=spec.get("border_reach", 0.06),
+                                        aliases=spec.get("aliases"))
+        elif mode == "border":
             if self.highlight_reader:
-                return self.highlight_reader(frame, labels, spec)
-            read = border_highlight(frame, labels, reach=spec.get("border_reach", 0.06),
-                                    aliases=spec.get("aliases"))
-            if read is None and spec.get("rail"):
-                # A rail whose card wraps its label onto two OCR lines has no single box for the
-                # border read; its outline is still readable as geometry (`rail_selected`). The
-                # outline is only allowed to *name* a row whose own words sit inside it, and a
-                # transaction card (practice squad, IR, release…) is never named as an option
-                # (audit-c1 M-2438 F1): the rail moves between players, so its geometry alone
-                # must not turn Space into a roster move.
-                band = rail_band(frame, spec["rail"])
-                row = self.rail_selected(frame)
-                if (row is not None and any(same_option(row[1], label) for label in labels)
-                        and rail_band_word(frame, spec["rail"], band) is None
-                        and rail_label_in_band(frame, spec["rail"], band, row[1])):
-                    read = row[1]
-            return read
-        return None
+                read = self.highlight_reader(frame, labels, spec)
+            else:
+                read = border_highlight(frame, labels, reach=spec.get("border_reach", 0.06),
+                                        aliases=spec.get("aliases"))
+                if read is None and spec.get("rail"):
+                    # A rail whose card wraps its label onto two OCR lines has no single box for the
+                    # border read; its outline is still readable as geometry (`rail_selected`). The
+                    # outline is only allowed to *name* a row whose own words sit inside it, and a
+                    # transaction card (practice squad, IR, release…) is never named as an option
+                    # (audit-c1 M-2438 F1): the rail moves between players, so its geometry alone
+                    # must not turn Space into a roster move.
+                    band = rail_band(frame, spec["rail"])
+                    row = self.rail_selected(frame)
+                    if (row is not None and any(same_option(row[1], label) for label in labels)
+                            and rail_band_word(frame, spec["rail"], band) is None
+                            and rail_label_in_band(frame, spec["rail"], band, row[1])):
+                        read = row[1]
+        return None if read is None else self.ocr_label(read)
+
+    def tile_alias(self, label, reading):
+        """Record that `reading` is `label`'s own tile on this run (M-3085).
+
+        CURRENT FRANCHISES drops a glyph from a tile name: `CAREER-TUNE-DSBV` read `TUNE-DSW` on
+        every frame of a season (the `B` never read, the `V` read as `W`), and no glyph fold can
+        recover a letter OCR never saw. `_walk_to_tile` resolves such a reading only when exactly
+        one save fits and no other save reads its own name on the same frame; this is where it
+        records that proof, so the confirm's own border read accepts the reading as the tile it
+        resolved to and nothing else.
+        """
+        label, reading = norm(label), norm(reading)
+        if not label or not reading or reading == label:
+            return
+        readings = self.tile_aliases.setdefault(label, [])
+        if reading not in readings:
+            readings.append(reading)
+
+    def ocr_label(self, read):
+        """`read` as the tile `tile_alias` proved it is, or `read` itself (M-3085)."""
+        want = norm(read)
+        for label, readings in self.tile_aliases.items():
+            if want in readings:
+                return label
+        return read
+
+    def _tile_readings(self, labels):
+        """`labels` plus the proved readings of those labels, so their boxes can be found.
+
+        `border_highlight` reads the border from the label's own OCR box; a tile whose name OCRs
+        wrong has no box under the tile's name, so the proved reading supplies it. The read is
+        still returned as the label (`ocr_label`), never as the reading.
+        """
+        if not self.tile_aliases:
+            return labels
+        out = list(labels)
+        for label in labels:
+            for reading in self.tile_aliases.get(norm(label)) or []:
+                if reading not in out:
+                    out.append(reading)
+        return out
 
     def row_selected_between(self, above, below, frame=None):
         """True when one row's selection rectangle is wholly between the `above`/`below` labels.

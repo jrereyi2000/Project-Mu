@@ -735,6 +735,10 @@ def job(name):
             result = {"job": name, "machine": pilot_machine(pilot), **result, "started": started,
                       "minutes": round((time.monotonic() - t0) / 60, 2),
                       "run_dir": str(pilot.run_dir)}
+            if getattr(pilot, "tile_aliases", None):
+                # The tile readings the walk had to resolve (`M-3085`): the receipt says which
+                # tile was matched through which reading, rather than leaving it to the steps.
+                result["tile_aliases"] = pilot.tile_aliases
             _finish_save_sha(pilot, result)
             if getattr(pilot, "dry_run", False):
                 result["dry_run"] = True
@@ -5289,6 +5293,71 @@ def _tile_fold(text):
     return norm(str(text or "")).translate(GLYPH_FOLDS)
 
 
+# The one **letter** pair Windows OCR swaps in a tile name (M-3085). `_tile_fold` above folds the
+# digit/letter pairs; this one is measured, not guessed: `CAREER-TUNE-DSBV` read `TUNE-DSW` on every
+# frame of a whole season. `W` folds to `V`, so a read and a save name are compared through it.
+_LETTER_FOLDS = str.maketrans({"W": "V"})
+
+
+def _tile_fold_letters(text):
+    """A tile name with both measured folds applied (the digit/letter pairs and `W`→`V`)."""
+    return _tile_fold(text).translate(_LETTER_FOLDS)
+
+
+def _ocr_slips(read, name, limit=1):
+    """The OCR slips between a reading and a save's tile name, capped above `limit`.
+
+    One slip is one glyph dropped or added, or one glyph read as its look-alike; the folds above
+    are free. Capped so a name that is far off costs one row, not the whole matrix.
+    """
+    a, b = _tile_fold_letters(read), _tile_fold_letters(name)
+    if abs(len(a) - len(b)) > limit:
+        return limit + 1
+    previous = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        row = [i]
+        for j, cb in enumerate(b, 1):
+            row.append(min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (ca != cb)))
+        if min(row) > limit:
+            return limit + 1
+        previous = row
+    return previous[-1]
+
+
+def _read_elsewhere(frame, name, box):
+    """True when `name` reads on this frame at a box other than `box` (its own tile)."""
+    found = frame.find(name)
+    if found is None:
+        return False
+    if box is None:
+        return True                  # no box for the read: nothing proves it is not its own tile
+    return abs(found[0] - box[0]) > 4 or abs(found[1] - box[1]) > 4
+
+
+def _tile_resolved(frame, order, read):
+    """The one save whose tile `read` can only be, or None (M-3085).
+
+    A tile name OCRs a glyph wrong, and unlike a digit read as a letter a **dropped** glyph cannot
+    be folded back: `CAREER-TUNE-DSBV` read `TUNE-DSW` (the `B` never read, the `V` read as `W`) on
+    every frame of a season, so `_walk_to_tile` never matched the highlighted border.
+
+    A reading that no save answers to exactly, or through `_tile_fold`, is compared with the
+    folder's saves and trusted only when **exactly one** is one slip away (`_ocr_slips`) and no
+    other save reads its own name on this frame — the neighbouring `TUNE-DSB` was on screen and read
+    correctly, so it cannot also be the bordered tile. No candidate, or two, is None: the walk then
+    refuses as it did before, rather than guessing a franchise to load.
+    """
+    want = norm(read)
+    if not want:
+        return None
+    if any(want == norm(name) or _tile_fold(read) == _tile_fold(name) for name in order):
+        return None                 # the read is a save's own name: it is that tile, not another
+    box = frame.find(read)
+    near = [name for name in order if _ocr_slips(read, name) <= 1]
+    near = [name for name in near if not _read_elsewhere(frame, name, box)]
+    return near[0] if len(near) == 1 else None
+
+
 def _walk_to_tile(pilot, tile, folder):
     """Put the CURRENT FRANCHISES border on `tile`; True when it is there.
 
@@ -5303,7 +5372,10 @@ def _walk_to_tile(pilot, tile, folder):
     A trailing-digit tile whose OCR reads `I`/`L`/`O`/`S`/`B` is matched through `_tile_fold`, and
     the approach keeps pressing one tile at a time while the tile is in the frame (measured
     M-1340: one press moves one tile; the old approach gave up after one press with the tile
-    visible, M-1349 F4).
+    visible, M-1349 F4). A tile name OCR reads one glyph short (`TUNE-DSBV` → `TUNE-DSW`) is
+    matched through `_tile_resolved`, which trusts a save only when exactly one fits and no other
+    save reads its own name on the frame (M-3085); the proof is recorded on the pilot so the
+    confirm's read-back accepts the same reading.
     """
     order = save_tiles(folder)
     folded = _tile_fold(tile)
@@ -5337,7 +5409,14 @@ def _walk_to_tile(pilot, tile, folder):
             return False
         if here == tile:
             return True
-        return folded_unique and _tile_fold(here) == folded
+        if folded_unique and _tile_fold(here) == folded:
+            return True
+        # A tile name OCR read one glyph short or as its look-alike is proved here and recorded,
+        # so `highlighted` returns the tile from then on (M-3085).
+        if _tile_resolved(pilot.frame, order, here) == tile:
+            pilot.tile_alias(tile, here)
+            return True
+        return False
 
     def current():
         return pilot.highlighted(labels=labels())
