@@ -5415,12 +5415,13 @@ def _ocr_slips(read, name, limit=1):
 # shorter word is a tile name OCR cut off, not a misread name (M-3107 HIGH-1).
 _TILE_SLIP_MIN = len("TUNE-") + 3
 
-# The slip shapes that may resolve a reading to a save. A glyph **missing at the end** of the read
-# is not here: it is indistinguishable from a name OCR cut short (`TUNE-DSBV` read `TUNE-DSB`,
-# `TUNE-DSBT-AUTOSAVE` read `TUNE-DSBT-`), and resolving it would press Space on a different tile
-# (M-3107 HIGH-1). A glyph missing **inside** the name is the measured M-3085 slip (`TUNE-DSW` for
-# `TUNE-DSBV`); a look-alike substitution anywhere, and a spurious glyph inside the read, are the
-# same kind of misread and are allowed.
+# The slip shapes that make a save a **candidate** for a reading. A glyph **missing at the end** of
+# the read is not here: it is indistinguishable from a name OCR cut short (`TUNE-DSBV` read
+# `TUNE-DSB`, `TUNE-DSBT-AUTOSAVE` read `TUNE-DSBT-`), and resolving it would press Space on a
+# different tile (M-3107 HIGH-1). A glyph missing **inside** the name is the measured M-3085 slip
+# (`TUNE-DSW` for `TUNE-DSBV`) and is the only shape that is an **answer** (M-3133 N-1); a
+# look-alike substitution anywhere and a spurious glyph inside the read stay candidates, so they
+# can still refuse a read that fits two saves, but they never resolve one.
 _SLIP_SHAPES = frozenset({"sub", "drop-inner", "add-inner"})
 
 
@@ -5437,6 +5438,11 @@ def _ocr_slip_shape(read, name):
         return None
     if a == b:
         return "same"
+    # A glyph missing or added at either **end** is a cut, not a slip (M-3133 N-2). The loops below
+    # take the first position that matches, so `TUNE-NFAA` for `TUNE-NFA` used to read as an
+    # "add-inner" slip and resolved the base tile under the autosave. Check the ends first.
+    if a[:-1] == b or b[:-1] == a:
+        return None
     if len(a) == len(b):
         return "sub" if sum(1 for x, y in zip(a, b) if x != y) == 1 else None
     if len(b) == len(a) + 1:
@@ -5480,6 +5486,10 @@ def _tile_resolved(frame, order, read):
     truncated — `TUNE-DSB` under the border while the folder holds `TUNE-DSBV`, `TUNE-DSBT-` on an
     autosave whose base tile is off screen — and it never resolves to that save. Nor does a glyph
     missing at the end of the read (`_ocr_slip_shape`): only a slip inside the name is a misread.
+    And only the **inner drop** is an accepted answer (M-3133 N-1): a substitution or an added glyph
+    makes a save a candidate (so a reading that fits two still refuses), but never resolves one,
+    because the measured look-alikes are already free through the folds and anything left is more
+    likely a real, different tile.
     """
     want = norm(read)
     if not want:
@@ -5493,7 +5503,16 @@ def _tile_resolved(frame, order, read):
     box = frame.find(read)
     near = [name for name in order if _ocr_slip_shape(read, name) in _SLIP_SHAPES]
     near = [name for name in near if not _read_elsewhere(frame, name, box)]
-    return near[0] if len(near) == 1 else None
+    if len(near) != 1:
+        return None
+    # Only the measured shape is an **answer** (M-3133 N-1): a glyph dropped *inside* the name,
+    # after the digit and W→V folds. A substitution or an added glyph that survives those folds has
+    # never been measured as an OCR error, so a reading one unmeasured letter from a save is far
+    # more likely a real, different tile — a stale `TUNE-DSBX` under the border with `TUNE-DSBV` in
+    # the folder, `TUNE-NF2` with `TUNE-NF1`. Those shapes stay **candidates** so the "exactly one
+    # fits" proof is as strong as before (a substitution can still make a second candidate and
+    # refuse the read); they just never resolve one.
+    return near[0] if _ocr_slip_shape(read, near[0]) == "drop-inner" else None
 
 
 def _walk_to_tile(pilot, tile, folder):

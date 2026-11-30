@@ -4353,6 +4353,83 @@ def test_the_slip_shapes_are_reads_and_not_cuts():
     assert jobs._ocr_slip_shape("TUNE-OTHER", "TUNE-DSBV") is None
 
 
+# ------------------------------------------------ M-3133: only the measured slip is an answer
+# `audit-c1`'s PARTIAL on b3ddac6d: a stale tile one substitution (or one added glyph) from a save
+# still got Space. The measured look-alikes are already free through the folds, so anything left is
+# a different tile; those shapes stay candidates but never resolve one. A trailing repeat of the
+# last glyph is a cut, not an inner slip.
+def test_a_substitution_after_the_folds_is_a_candidate_but_never_an_answer():
+    """M-3133 N-1: `TUNE-DSBX` under the border with `TUNE-DSBV` in the folder is a different tile."""
+    frame = Frame(None, [{"text": "TUNE-DSBX", "box": [272, 670, 100, 22]}])
+    assert jobs._ocr_slip_shape("TUNE-DSBX", "TUNE-DSBV") == "sub"        # still a candidate shape
+    assert jobs._tile_resolved(frame, ["TUNE-DSBV"], "TUNE-DSBX") is None  # but never an answer
+
+
+def test_the_walk_does_not_load_a_save_one_substitution_from_a_stale_tile(tmp_path, notices):
+    """M-3133 N-1 (P1b): the same through the walk — no alias, no Space on the stale tile."""
+    saves = _tile_saves(tmp_path, ["TUNE-DSBV"])
+    fake, _ = fake_madden(tiles=("TUNE-DSBX",))
+    p = make_pilot(tmp_path, fake)
+    p.look()
+    assert jobs._walk_to_tile(p, "TUNE-DSBV", saves) is False
+    assert "space" not in fake.keys
+    assert p.tile_aliases == {}
+
+
+def test_the_walk_does_not_load_a_save_one_substitution_from_a_stale_neighbour(tmp_path, notices):
+    """M-3133 N-1 (P6/P6b): a stale `TUNE-NF2` with `TUNE-NF1` in the folder (2 vs 1 is no fold)."""
+    saves = _tile_saves(tmp_path, ["TUNE-NF1"])
+    fake, _ = fake_madden(tiles=("TUNE-NF2",))
+    p = make_pilot(tmp_path, fake)
+    p.look()
+    assert jobs._walk_to_tile(p, "TUNE-NF1", saves) is False
+    assert "space" not in fake.keys
+
+
+def test_the_gallop_does_not_step_onto_a_stale_tile_one_substitution_from_the_target(tmp_path, notices):
+    """M-3133 N-1 (P6c): the border starts on `TUNE-OTHER`; the gallop must not step onto the stale
+    `TUNE-NF2` and call it `TUNE-NF1` (MED-1's widening is what makes this reachable)."""
+    saves = _tile_saves(tmp_path, ["TUNE-OTHER", "TUNE-NF1"])
+    fake, _ = fake_madden(tiles=("TUNE-OTHER", "TUNE-NF2"))
+    p = make_pilot(tmp_path, fake)
+    p.look()
+    assert jobs._walk_to_tile(p, "TUNE-NF1", saves) is False
+    assert "space" not in fake.keys
+
+
+def test_a_repeated_last_glyph_is_a_cut_not_an_inner_slip():
+    """M-3133 N-2: the shape helper used to call a trailing repeat "inner" (`TUNE-NFAA` for
+    `TUNE-NFA`), so the base tile resolved under the autosave."""
+    assert jobs._ocr_slip_shape("TUNE-NFAA", "TUNE-NFA") is None
+    assert jobs._ocr_slip_shape("TUNE-DSB", "TUNE-DSBB") is None
+    frame = Frame(None, [{"text": "TUNE-NFAA", "box": [272, 670, 100, 22]}])
+    assert jobs._tile_resolved(frame, ["TUNE-NFA"], "TUNE-NFAA") is None
+
+
+def test_walking_to_the_neighbour_records_no_alias(tmp_path, notices):
+    """M-3133 N-3 (R2): asking for `TUNE-DSB` while the border reads `TUNE-DSW` on the DSBV tile
+    records no alias — the reading belongs to the tile the walk was asked for, not to this one."""
+    saves = _tile_saves(tmp_path, ["TUNE-DSBV", "TUNE-DSB", "TUNE-DSB-AUTOSAVE"])
+    p, _ = _replay_franchise_list(tmp_path)
+    p.look()
+    jobs._walk_to_tile(p, "TUNE-DSB", saves)
+    assert p.tile_aliases == {}
+
+
+def test_an_autosave_reading_resolves_to_the_autosave_never_the_base():
+    """M-3133 N-3 (R5): `TUNE-DSW-AUTOSAVE` is one inner drop from `TUNE-DSBV-AUTOSAVE` and far from
+    the base tile; it must resolve to the autosave."""
+    frame = Frame(None, [{"text": "TUNE-DSW-AUTOSAVE", "box": [272, 670, 192, 22]}])
+    got = jobs._tile_resolved(frame, ["TUNE-DSBV", "TUNE-DSBV-AUTOSAVE"], "TUNE-DSW-AUTOSAVE")
+    assert got == "TUNE-DSBV-AUTOSAVE"
+
+
+def test_a_dropped_hyphen_resolves_through_the_tile_reader():
+    """M-3133 N-3 (R8): the hyphen-drop shape was covered only at the helper; it must resolve."""
+    frame = Frame(None, [{"text": "TUNEDSBV", "box": [272, 670, 90, 22]}])
+    assert jobs._tile_resolved(frame, ["TUNE-DSBV", "TUNE-ZZZ"], "TUNEDSBV") == "TUNE-DSBV"
+
+
 def test_the_walk_steps_onto_a_short_read_tile_from_the_autosave(tmp_path, notices):
     """M-3107 MED-1 (R9): after one season the clone's autosave is newer, so its tile comes first
     and the border opens on it. Both tiles read `TUNE-DSW`, so the tile has no box under its own
