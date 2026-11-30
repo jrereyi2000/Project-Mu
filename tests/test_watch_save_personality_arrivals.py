@@ -132,7 +132,10 @@ def test_the_hook_allocates_for_a_newcomer(monkeypatch):
     manifest = apply.call_args.args[1]
     assert apply.call_args.kwargs['review_receipt']['reviewed_manifest_sha256'] == manifest['manifest_sha256']
     assert apply.call_args.kwargs['review_receipt']['decision'] == 'approve'
-    assert apply.call_args.kwargs['review_receipt']['reviewer'] == 'JR'
+    assert apply.call_args.kwargs['review_receipt']['reviewer'] == ws.ARRIVAL_STANDING_RULE
+    assert apply.call_args.kwargs['review_receipt']['approved_by'] == 'JR'
+    assert apply.call_args.kwargs['review_receipt']['approval_ref'] == ws.ARRIVAL_APPROVAL_REF
+    assert apply.call_args.kwargs['review_receipt']['scopes'] == ['arrival:2027']
     assert apply.call_args.kwargs['expected_hash'] == manifest['manifest_sha256']
     assert apply.call_args.kwargs['league_id'] == LEAGUE
     assert apply.call_args.kwargs['snapshot_sha256'] == L.snapshot_sha256(snap)
@@ -140,7 +143,8 @@ def test_the_hook_allocates_for_a_newcomer(monkeypatch):
     # the standing receipt rides in the applied batch's classifications (plan §2.2)
     receipt = manifest['classifications']['receipts'][0]
     assert receipt['scope'] == 'arrival:2027'
-    assert receipt['origin'] == 'generated' and receipt['reviewer'] == 'JR'
+    assert receipt['origin'] == 'generated' and receipt['reviewer'] == ws.ARRIVAL_STANDING_RULE
+    assert receipt['approved_by'] == 'JR' and receipt['approval_ref'] == ws.ARRIVAL_APPROVAL_REF
     assert '§2.2' in receipt['reason'] and '2026-11-30' in receipt['reason']
     assert receipt['source_ref'] == '/captures/run/save.json'
     assert receipt['source_sha256'] == L.snapshot_sha256(snap)

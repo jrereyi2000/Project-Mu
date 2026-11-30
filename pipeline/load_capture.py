@@ -1426,7 +1426,8 @@ def class_personality(cur, draft_season, prospects, capture, context=None):
     try:
         if entry.get("schema") != CLASS_ENTRY_SCHEMA:
             raise L.LifecycleError("not a personality class entry")
-        L.validate_review(review, L.canonical_hash(entry))
+        # A standing-rule review covers classification scopes only, so this bundle (its own review) refuses one.
+        L.validate_review(review, L.canonical_hash(entry), scopes=[f'class-entry:{draft_season}'])
         sidecar = L.validate_sidecar(entry["sidecar"])
         receipt = L.validate_receipt(entry["receipt"])
         if sidecar["draft_season"] != draft_season or receipt["scope"] != f"class:{draft_season}":

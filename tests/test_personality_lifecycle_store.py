@@ -121,6 +121,31 @@ def test_apply_initializes_every_person_once_with_aliases_and_receipt(cur):
     assert count(cur, 'persona_lifecycle_batches') == 1
 
 
+def test_a_standing_rule_review_applies_an_arrival_manifest(cur):
+    """The hook's own receipt shape (M-3212): the rule, not a person, and only arrival/class scopes."""
+    from tests import test_personality_lifecycle_arrivals as ARR
+    inv = ARR.inventory(ARR.snapshot([dict(pgid=777, status='Signed')], draft_class=False), ARR.LATER, {},
+                        'arrival:2027')
+    m = ARR.manifest(inv)
+    assert L.receipt_scopes(m) == ['arrival:2027']
+    receipt = S.apply_lifecycle(cur, m, expected_hash=m['manifest_sha256'],
+                                review_receipt=review(m, reviewer=L.STANDING_ARRIVAL_RULE, approved_by='JR',
+                                                      approval_ref='M-3164 D1–D4', scopes=['arrival:2027']))
+    assert receipt['counts']['initialized'] == 1
+    cur.execute('SELECT review_receipt FROM persona_lifecycle_batches')
+    assert L.STANDING_ARRIVAL_RULE in str(cur.fetchone()[0])
+
+
+def test_a_standing_rule_review_is_refused_for_a_starting_roster_manifest(cur):
+    """`manifest_for()` classifies the anchor roster, so its scopes are roster:2026/person: — not a standing rule."""
+    m = manifest_for()
+    with pytest.raises(L.LifecycleError, match='only arrival:/class: scopes'):
+        S.apply_lifecycle(cur, m, expected_hash=m['manifest_sha256'],
+                          review_receipt=review(m, reviewer=L.STANDING_ARRIVAL_RULE, approved_by='JR',
+                                                approval_ref='M-3164 D1–D4'))
+    assert count(cur, 'persona_lifecycle_batches') == 0 and count(cur, 'persona_lifecycle_people') == 0
+
+
 def test_apply_rejects_wrong_hash_review_and_stale_state(cur):
     m = manifest_for()
     with pytest.raises(L.StaleError):

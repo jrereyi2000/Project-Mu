@@ -1801,6 +1801,12 @@ ARRIVAL_RECEIPT_REASON = (
     "Every player who joins the tuned league after the 2026 universe anchor is a generated identity, allocated "
     "at his first appearance under arrival:<season> (PLAYER_IDENTITY_ARRIVALS_PLAN §2.2, approved by JR 2026-11-30).")
 ARRIVAL_REVIEWED_AT = "2026-11-30"
+# The hook is not a person reviewing a manifest: it applies under JR's standing approval, so its receipts name the
+# rule (never a bare "JR") and carry the approval behind it (M-3212, JR's option (a)). `approval_ref` cites the
+# decision block the standing approval was given for; `approved_by` is the person who gave it.
+ARRIVAL_STANDING_RULE = "standing-rule:PLAYER_IDENTITY_ARRIVALS"
+ARRIVAL_APPROVED_BY = "JR"
+ARRIVAL_APPROVAL_REF = "M-3164 D1–D4"
 ARRIVALS_ENV = "MU_PERSONALITY_ARRIVALS"
 
 # The league office's stages (pipeline.league_office.STAGES) as lifecycle cutoff phases (personality.lifecycle.PHASES).
@@ -1890,9 +1896,13 @@ def _arrival_first_seasons(cur, pgids):
 
 
 def _arrival_receipt(scope, source_ref, source_sha256):
-    """One generated standing classification receipt for a scope this run classifies people under (§2.2)."""
-    return {"scope": scope, "origin": "generated", "reviewer": "JR", "reviewed_at": ARRIVAL_REVIEWED_AT,
-            "effective_at": ARRIVAL_REVIEWED_AT, "reason": ARRIVAL_RECEIPT_REASON,
+    """One generated standing classification receipt for a scope this run classifies people under (§2.2).
+
+    The reviewer is the standing rule, not a person: the hook never reviewed a manifest, so it must not claim a
+    human receipt (M-3212). `approved_by`/`approval_ref` carry the standing approval behind the rule."""
+    return {"scope": scope, "origin": "generated", "reviewer": ARRIVAL_STANDING_RULE,
+            "approved_by": ARRIVAL_APPROVED_BY, "approval_ref": ARRIVAL_APPROVAL_REF,
+            "reviewed_at": ARRIVAL_REVIEWED_AT, "effective_at": ARRIVAL_REVIEWED_AT, "reason": ARRIVAL_RECEIPT_REASON,
             "source_ref": source_ref, "source_sha256": source_sha256}
 
 
@@ -1910,8 +1920,10 @@ def bootstrap_new_people(dsn, snapshot, *, season, cutoff=None, log_fn=log):
     The standing classification receipts (§2.2) are built in process: `arrival:<season>` for the cutoff season, and
     `class:<season+1>` (this codebase's load_save convention for the coming class) when the snapshot still carries
     `status == 'Draft'` players. `cutoff` is the caller's, else `arrival_cutoff` derives it from the snapshot's league
-    office stage. The plan's approval by JR (this plan and the standing receipt) authorises the batch's review
-    receipt, so no second approval path exists.
+    office stage. Both the classification receipts and the batch's review receipt name the standing rule
+    (`standing-rule:PLAYER_IDENTITY_ARRIVALS`, with `approved_by: JR` and the approval reference), never a person,
+    and `validate_review` accepts that rule only for `arrival:`/`class:` scopes (M-3212, JR's option (a)), so no
+    second approval path exists and a standing receipt can never authorise a roster, person, staff or revert scope.
 
     Bounded and quiet: at most one apply per ingest, applied in one transaction and committed once, with this
     snapshot's loaded players then bound to their `db-player` alias in the same transaction (`bind_db_players`).
@@ -1989,7 +2001,9 @@ def bootstrap_new_people(dsn, snapshot, *, season, cutoff=None, log_fn=log):
                     log_fn(f"Personality: {missed} newcomer(s) first appeared before season {cutoff['season']}; "
                            f"left pending for the reviewed back-allocation.")
                 return {"applied": False, "initialised": 0, "scopes": scopes}
-            review = {"reviewer": "JR", "reviewed_manifest_sha256": manifest["manifest_sha256"],
+            review = {"reviewer": ARRIVAL_STANDING_RULE, "approved_by": ARRIVAL_APPROVED_BY,
+                      "approval_ref": ARRIVAL_APPROVAL_REF, "scopes": list(scopes),
+                      "reviewed_manifest_sha256": manifest["manifest_sha256"],
                       "decision": "approve", "reason": ARRIVAL_RECEIPT_REASON, "reviewed_at": ARRIVAL_REVIEWED_AT}
             batch = LS.import_identities(cur, manifest, league_id=league_id, snapshot_sha256=snapshot_sha,
                                          expected_hash=manifest["manifest_sha256"], review_receipt=review)

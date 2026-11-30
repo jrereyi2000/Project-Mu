@@ -43,6 +43,12 @@ STATES = ('pending', 'ready', 'quarantined', 'archived')
 ACTIONS = ('initialize', 'bind', 'retain', 'pending', 'quarantine', 'archive')
 RECEIPT_FIELDS = ('origin', 'source_ref', 'source_sha256', 'reviewer', 'reason', 'reviewed_at', 'effective_at', 'scope')
 REVIEW_FIELDS = ('reviewer', 'reviewed_manifest_sha256', 'decision', 'reason', 'reviewed_at')
+# A standing-rule review names the rule, never a person, and only ever covers the classification scopes JR's
+# standing approval was given for (`arrival:`/`class:`; PLAYER_IDENTITY_ARRIVALS_PLAN D1-D4, M-3212). A caller
+# passing a personal reviewer (JR's reviewed apply, the plan's own back-allocation) is validated as before.
+STANDING_RULE_PREFIX = 'standing-rule:'
+STANDING_ARRIVAL_RULE = 'standing-rule:PLAYER_IDENTITY_ARRIVALS'
+STANDING_REVIEW_SCOPES = re.compile(r'(arrival|class):\d{4}\Z')
 SOURCE_PERSON = 'source-person'
 DEFAULT_PGID_LIFETIME = '1'
 VOLATILE_META = ('read_at', 'source', 'source_modified')
@@ -266,7 +272,13 @@ def _classify(by_scope, scopes):
     return found[-1]['origin'], found[-1], None   # the most specific scope is listed last
 
 
-def validate_review(review, manifest_sha256=None):
+def validate_review(review, manifest_sha256=None, scopes=None):
+    """A review receipt, optionally naming a manifest and the classification scopes it authorises.
+
+    `reviewer` is normally the person who reviewed (JR). A `standing-rule:` reviewer is a standing approval
+    recorded as a rule rather than a person (M-3212): it must name the rule, `approved_by` and an `approval_ref`,
+    and it is accepted only when `scopes` is supplied and every scope is an `arrival:` or `class:` scope. Any
+    other reviewer keeps the previous behaviour, so a bare `JR` receipt validates exactly as it did."""
     if not isinstance(review, dict) or not set(REVIEW_FIELDS) <= set(review):
         raise LifecycleError('review receipt needs ' + ', '.join(REVIEW_FIELDS))
     for field in REVIEW_FIELDS:
@@ -275,7 +287,39 @@ def validate_review(review, manifest_sha256=None):
         raise LifecycleError('review decision must be approve')
     if manifest_sha256 is not None and review['reviewed_manifest_sha256'] != manifest_sha256:
         raise StaleError('review receipt names a different manifest')
+    if str(review['reviewer']).startswith(STANDING_RULE_PREFIX):
+        _validate_standing_review(review, scopes)
     return review
+
+
+def _validate_standing_review(review, scopes):
+    """A standing-rule review: names its rule, its approver and the reference, and covers only arrival/class."""
+    if str(review['reviewer']) != STANDING_ARRIVAL_RULE:
+        raise LifecycleError(f'unknown standing-rule review {review["reviewer"]!r}')
+    for field in ('approved_by', 'approval_ref'):
+        if not isinstance(review.get(field), str) or not review[field].strip():
+            raise LifecycleError(f'a standing-rule review names {field}')
+    if review['approved_by'].strip() != 'JR':
+        raise LifecycleError('a standing-rule review is approved by JR')
+    if not scopes:
+        raise LifecycleError('a standing-rule review must name the scopes it covers')
+    unsupported = sorted(str(s) for s in scopes if not STANDING_REVIEW_SCOPES.match(str(s)))
+    if unsupported:
+        raise LifecycleError('a standing-rule review covers only arrival:/class: scopes, not '
+                             + ', '.join(unsupported))
+
+
+def receipt_scopes(manifest):
+    """The classification scopes a manifest's review authorises, read from the manifest's own receipts."""
+    scopes = set()
+    for r in (((manifest or {}).get('classifications') or {}).get('receipts') or []):
+        if isinstance(r, dict) and isinstance(r.get('scope'), str):
+            scopes.add(r['scope'])
+    for p in (manifest or {}).get('people') or []:
+        r = p.get('receipt') if isinstance(p, dict) else None
+        if isinstance(r, dict) and isinstance(r.get('scope'), str):
+            scopes.add(r['scope'])
+    return sorted(scopes)
 
 
 # ---------- inventory ----------

@@ -128,6 +128,13 @@ UID="$(python3 -c "import json;print(json.load(open('/tmp/opencode/universe.json
   auto-generation command for a database: a person the manifest does not classify stays `pending`, and its
   envelopes stay `subject_unresolved`. **`--dry-run`** on steps 3 and 4 rolls the whole transaction back, and
   `preview` writes only `--out`, so the whole sequence can be rehearsed before JR approves it.
+- **A standing-rule review is accepted only for arrivals.** `review.json` may name a rule instead of a person —
+  `{"reviewer": "standing-rule:PLAYER_IDENTITY_ARRIVALS", "approved_by": "JR", "approval_ref": "M-3164 D1–D4", ...}`
+  plus the usual hash, decision, reason and date — and `apply` then checks it against the manifest's own scopes:
+  every scope must be `arrival:<season>` or `class:<season>` (M-3212). It is refused over a `roster:`, `person:`,
+  `staff:` or revert scope, so it cannot stand in for JR's review of a tuning database's anchor roster. It records
+  that JR's standing approval already covers the scope; it does not replace his review of a manifest hash when one is
+  asked for (PLAYER_IDENTITY_ARRIVALS_PLAN §2.2).
 - **`export` first.** The tuning database already has legacy persona rows (the seeded GMs, `legacy_persona_ids` in
   the export), so a preview without `--existing` preconditions the manifest on an empty lifecycle state and `apply`
   refuses it with `lifecycle state changed since preview; preview and review again`. Export, preview from that

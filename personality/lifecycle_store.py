@@ -496,7 +496,7 @@ def apply_lifecycle(cur, manifest, *, expected_hash, review_receipt):
         raise L.LifecycleError('invalid manifest: ' + '; '.join(result['errors']))
     if manifest['manifest_sha256'] != expected_hash:
         raise L.StaleError('manifest hash is not the expected hash')
-    L.validate_review(review_receipt, expected_hash)
+    L.validate_review(review_receipt, expected_hash, scopes=L.receipt_scopes(manifest))
     universe = manifest['universe']
     uid = universe['universe_id']
     with store._savepoint(cur):
@@ -579,7 +579,8 @@ def revert_batch(cur, batch_id, *, expected_after_hash, review_receipt):
     """Reverses a batch only if its after-state is unchanged and nothing used it since (no receipts, extra aliases,
     role links). Deletes batch-created bindings and profiles in FK order; keeps catalogues, the universe and the
     reverted batch row. Once downstream use exists, restore a consistent checkpoint instead."""
-    L.validate_review(review_receipt, batch_id)
+    # A standing-rule review never authorises a revert: its scope is the batch it would undo (M-3212).
+    L.validate_review(review_receipt, batch_id, scopes=[f'batch:{batch_id}'])
     with store._savepoint(cur):
         cur.execute('SELECT universe_id, after_state, status FROM persona_lifecycle_batches WHERE batch_id = %s',
                     (batch_id,))
