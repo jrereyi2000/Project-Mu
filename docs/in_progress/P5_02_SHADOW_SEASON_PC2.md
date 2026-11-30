@@ -16,7 +16,7 @@ run measures what the registered universe actually produces.
 | database | `madden_tune_p5_shadow` (PC-1 Postgres at `host=100.82.39.8`), 148 migrations, `league_state` 2026 week 4 at the start |
 | universe | `mu:1abd9a36-db6a-418e-9ffa-de103553f230`, `personality-lifecycle-v1`, 1 lifecycle batch |
 | switchboard | **`producers` = shadow (`p5-02-1`)**, **`relationships` = shadow (`p5-02-1`)**, every other feature off |
-| save | `CAREER-TUNE-P2-P5SHD`, cloned from `CAREER-MU2026` (`c3cb82f7…`) with `madden_pilot clone-save` (pruned) |
+| save | `CAREER-TUNE-P2-P5SHD`, cloned from `CAREER-MU2026` (`c3cb82f7…`, recorded here but in no artifact) with `madden_pilot clone-save` (pruned) |
 | pack | `Mu Tune`, 69 entries / **18 enabled**, fingerprint `a40386ff…` — 16 helper/QoL mods, `Mu_FranchiseOnly_b3487916`, `Mu_FranchiseSupersimB3487916` (82,025 B, `c64983d6…`). `M27_Unlockedv84B`, `FranchiseMod1.3`, `FranchiseMod2.2` and the EA Sign Removal attachments **off** (JR, 2026-11-29) |
 | launch | the elevated task `\Mu Tune` (`HighestAvailable` + `-launch "Mu Tune"`), the EA offline splash pressed by the pilot's new `click --screen` verb |
 
@@ -32,7 +32,8 @@ while the watcher is up (a clone keeps the real franchise's LeagueID):
 # 1. the pilot drives exactly one stop (regular-season week, playoff round, or offseason stage)
 MU_PILOT_LOCAL=1 .venv/bin/python -m tools.madden_pilot advance \
     --save CAREER-TUNE-P2-P5SHD --auto --allow-changed-save
-# 2. the watcher ingests that stop with the game closed, no model calls, no articles, no freeze
+# 2. the watcher ingests that stop with the franchise closed (Madden left running on its franchise
+#    list; LEAGUE_OFFICE_FRANCHISE_CLOSED=1 asserts it), no model calls, no articles, no freeze
 MU_NO_LLM=1 LEAGUE_OFFICE_FRANCHISE_CLOSED=1 .venv/bin/python -m pipeline.watch_save \
     "…/CAREER-TUNE-P2-P5SHD" --once \
     --dsn "host=100.82.39.8 dbname=madden_tune_p5_shadow user=postgres password=postgres" \
@@ -41,20 +42,20 @@ MU_NO_LLM=1 LEAGUE_OFFICE_FRANCHISE_CLOSED=1 .venv/bin/python -m pipeline.watch_
 
 The season was run end to end this way: weeks 4 → 18, then the wildcard, divisional, championship and
 Super Bowl stops, and on into the first offseason stages. It stopped at JR's word at the offseason
-boundary (`offseason_stage 2`).
+boundary (offseason stage 3, `FREE_AGENCY`).
 
 ## 3. Result
 
 | | |
 |---|---|
-| stops advanced and ingested | **22** stops, **23** ingests: week 26 was ingested twice, because the week's free-agency **wave 1 and wave 2 are two real stops on one tick** (`league_office_runs` 22 and 23; audit-cp M-3029 MED-2). `advance` `status: ok`, `quit: true`, 37.8 sim minutes across the season |
-| pilot advances attempted | 36 on the day (the rest were the failures described in §5, all pre-loop-patch) |
+| stops advanced and ingested | **23 stops on 22 ticks, 23 ingests**: tick 26's free-agency **wave 1 and wave 2 are two real stops** on one tick (`league_office_runs` 22 and 23; audit-cp M-3029 MED-2), and tick 7's ingest came from the autosave copy (§5.2). `advance` `status: ok`, `quit: true`, 37.8 sim minutes across the season |
+| pilot advances attempted | **37 run dirs** on the day — 36 with a receipt, `2026-11-29_132254_advance` crashed before writing one (`TypeError`); **22 ok**. The rest are the failures in §5, and 145034/145117/145153 were **mid-loop**, not pre-loop-patch |
 | `persona_relationship_events` | **0 → 135,168**, all `season 2026`, all on universe `mu:1abd9a36…` |
 | distinct facets | **9,473** |
 | distinct persons with events | **2,325** of 3,236 `persona_core_profiles` (72%) — **all players**: no coach profile existed in the database, so every subject is a player |
 | duplicate `source_event_id` | **0** |
 | `relationship_pending_events` | 0 → **29** |
-| ticks/stops covered | **5 … 26** — 22 consecutive stops, no gap |
+| ticks/stops covered | **5 … 26** — 22 consecutive ticks, no gap (23 stops: tick 26 has two) |
 
 **By event kind**
 
@@ -162,10 +163,12 @@ What it does **not** say:
   second batch both retracted and re-emitted, so rows from that tick are the sum of two stops.
 - **Two `news_feed` rows were written**, not zero: the NFLPA Report Cards and the Compensatory Picks League Office
   offseason listings. They are not relationship-driven, but "no articles" is too strong.
-- **Nothing about PC-2's own receipts is verified from here.** The advance receipts, the clone-save lineage, the
-  pack `mods.json`, the per-stop `watch_save` logs and PC-2's `git rev-parse HEAD` at run time all live on PC-2
-  and were never copied to PC-1 (audit-cp, "Not verified (PC-2-local)").
-- **One stop contradicts §2's "game closed".** `league_office_runs` id 1 (week 5) is `FAILED` — *"Madden27.exe is
+- **PC-2's own receipts were copied to PC-1 on 2026-11-29** (`data/pc2_artifacts/p502-artifacts/`, M-3083) and
+  `audit-cp` verified the save lineage, the pack fingerprint, the ingest code and tick 26 against them
+  (M-3104): the 21 sha changes each fall inside a WRITTEN league-office window, the 22 ok after-shas are all
+  distinct, and the pack `a40386ff…` recomputes exactly. Still PC-2-local: PC-2's `git HEAD` at run start, the
+  tick-5–7 ingest logs, and the step PNGs.
+- **One stop contradicts §2's closed-franchise rule.** `league_office_runs` id 1 (week 5) is `FAILED` — *"Madden27.exe is
   running and the franchise may be loaded"* — and was never re-run, so the first stop's producer run happened
   against a save the league office refused to write. The producer still ran for tick 5; its inputs are
   unconfirmed.
@@ -238,8 +241,12 @@ Four fixes, all offline and red-first tested, plus two INFO follow-ups from the 
    anchor from EA's own message.
 2. **A hand-back can leave `-AUTOSAVE` ahead of the named save**, and then `_verify_loaded` refuses every
    later stop (`…but CAREER-TUNE-P2-P5SHD holds 2026 WEEK 7: refusing to sim the wrong save`). Fixed in
-   the runner: if the autosave is newer, copy it over before the stop.
-3. **The game closes between stops** (a quit that exits, or a crash). The runner relaunches through the
+   the runner: if the autosave is newer, copy it over before the stop. The week-6→7 stop `122948` is the
+   case: its hand-back is `kind: Driver` (*"not the foreground window"*), **not** FORCE ADVANCE, and it
+   happened after the autosave was written.
+3. **The game can close between stops** (a crash: twice on 11-29, ~13:34 and ~14:51); an advance's
+   `quit: true` only returns to the franchise list, so every ok advance's preflight records `running: true`
+   and the ingest runs with the franchise unloaded, not the game closed (audit-cp M-3104 MED-1). The runner relaunches through the
    `\Mu Tune` task when `Madden27.exe` is gone, which also re-exercises the splash click.
 4. **Madden minimizes whenever it loses focus**, so any other window takes the front and the pilot's
    next look fails with `not the foreground window after refocusing`. The runner restores and focuses
@@ -248,18 +255,20 @@ Four fixes, all offline and red-first tested, plus two INFO follow-ups from the 
 5. **The tuning ingest is ~5–10 min per stop from PC-2** because the database is on PC-1: the ingest
    process shows ~25 s of CPU over 7 min while it round-trips. A PC-1 ingest would be ~1 min. This is
    the single biggest cost of running the track on the second box.
-6. **`FORCE ADVANCE` has no route out.** One stop hand-backed with
+6. **`FORCE ADVANCE` had no route out.** One stop hand-backed with
    `waited 90s for the end of FORCE ADVANCE, still on ADVANCE_MENU` while the flyout stayed up;
-   re-running `advance` from a clean hub worked. The catalog has no way out of that flyout, which is
-   worth a builder's time before the next long run.
+   re-running `advance` from a clean hub worked. **Fixed 2026-11-30** (`builder-109`, M-3112/M-3116):
+   the wait now spends one Back, reads the week on the hub it reached, retries the advance once if the
+   week did not move and carries on if it did — see `MADDEN_FAILURES.md`'s `advance-flyout-stuck` row.
 7. **`resume-game-prompt` default.** JR's ruling, 2026-11-29: a Mu run never loads into a game, so the
    default answer is **DELETE** (dynamic-presentation debugging excepted). Recorded in
    `MADDEN_FAILURES.md`; the catalog still refuses to press either label.
 
 ## 6. State left behind
 
-- `madden_tune_p5_shadow` at **2026 week 23**, offseason stage 2 in the save, `producers` and
-  `relationships` still `shadow (p5-02-1)`.
+- `madden_tune_p5_shadow` at **2026 week 23**, offseason stage **3** (`FREE_AGENCY`) in the save, `producers` and
+  `relationships` still `shadow (p5-02-1)`; the database has since moved on with the 2027 run (M-3086), so this
+  is the state this run left, not the live one.
 - `CAREER-TUNE-P2-P5SHD` (sha256 `6335d5a1…`) and its autosave in PC-2's saves folder; the pack set is
   as §1.
 - `madden_mu2026` untouched by this box; no PC-1 file written.
