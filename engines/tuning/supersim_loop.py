@@ -69,7 +69,7 @@ replaces subprocess.run in tests):
        regular season must be complete — the schedule lists `REGULAR_SEASON_GAMES` (272) and every one of them is
        finished (`compare.FINISHED`) — or the repeat is **void**: `log.jsonl` gets `score: null`, `void` and
        `season_games {played, expected}`, and the run stops with a `StepFailed`. The pilot's own `status: ok` is
-       not evidence: repeat 3 of `d48-rb-route-probe` reported `ok` / `POSTSEASON` / `weeks_simmed 10` on a save
+       not evidence: repeat 2 of `d48-rb-route-probe` reported `ok` / `POSTSEASON` / `weeks_simmed 10` on a save
        still at week 13 with 193 of 272 games played, and its 0.207 was averaged in as a season.
        python3 -m tools.madden_pilot sim-season --save CAREER-TUNE-<run> --to <to> --auto
                                 --run-dir <iter dir>/pilot_<r>
@@ -162,7 +162,7 @@ STOP_TRIES = 3
 FIELD_TRIES = 2
 MIN_STEP_FRAC = 1 / 16
 # Madden 27's 17-game, 32-team regular season is 272 games (32 × 17 / 2). A repeat is scored only on a season
-# whose schedule holds that many and every one of them is finished: `d48-rb-route-probe` repeat 3 was scored at
+# whose schedule holds that many and every one of them is finished: `d48-rb-route-probe` repeat 2 was scored at
 # week 13 (193 of 272 games, `weeks_simmed 10`) and averaged in as if it were a season (M-3124 HIGH-2, M-3127).
 REGULAR_SEASON_GAMES = 272
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
@@ -828,7 +828,7 @@ def season_completeness(snapshot, season=None):
 
     A repeat is scored only on a **complete** regular season: every game the schedule lists is finished and the
     schedule is the full 272 (`REGULAR_SEASON_GAMES`). The week index alone is not enough — the
-    `d48-rb-route-probe` repeat 3 shape reported `status: ok` / `end_phase: POSTSEASON` / `weeks_simmed: 10` on a
+    `d48-rb-route-probe` repeat 2 shape reported `status: ok` / `end_phase: POSTSEASON` / `weeks_simmed: 10` on a
     save still at week 13 with 79 regular-season games unplayed, and the loop averaged its 0.207 in as a season
     (M-3124 HIGH-2, M-3127). A partial season's box scores are not comparable with the 2015–2025 targets, so it is
     void rather than scored."""
@@ -1111,7 +1111,7 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
             raise StepFailed(f"{exc}{_handback_note(pilot_dir)}") from exc
         snap = os.path.join(it_dir, f"snapshot_{r}.json")
         _run_cmd(runner, ["node", READER, os.path.join(saves_dir, save), "--out", snap], "save reader")
-        # A season is scored only when it is complete (M-3124 HIGH-2, M-3127): `d48-rb-route-probe` repeat 3 was
+        # A season is scored only when it is complete (M-3124 HIGH-2, M-3127): `d48-rb-route-probe` repeat 2 was
         # averaged in at week 13, 193 of 272 games, with the pilot itself reporting `ok` / `POSTSEASON`. The
         # schedule is the test, not the pilot's status.
         with open(snap) as fh:

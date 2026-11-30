@@ -893,7 +893,7 @@ def test_season_completeness_is_272_finished_regular_season_games():
     playoff = json.loads(json.dumps(snap))
     playoff["games"].append({"franchise_year": 0, "week_type": "Playoffs", "status": "HomeWon"})
     assert S.season_completeness(playoff)[0] is True
-    # The d48-rb-route-probe repeat 3 shape: week 13, 193 of 272 played, the rest still scheduled.
+    # The d48-rb-route-probe repeat 2 shape: week 13, 193 of 272 played, the rest still scheduled.
     partial = json.loads(json.dumps(snap))
     for g in partial["games"][193:]:
         g["status"] = "Unplayed"
@@ -908,7 +908,7 @@ def test_season_completeness_is_272_finished_regular_season_games():
 
 
 def test_a_partial_season_is_voided_and_not_scored(tmp_path):
-    """M-3124 HIGH-2 / M-3127: d48-rb-route-probe repeat 3 was scored at week 13, 193 of 272 games, with the
+    """M-3124 HIGH-2 / M-3127: d48-rb-route-probe repeat 2 was scored at week 13, 193 of 272 games, with the
     pilot itself reporting ok / POSTSEASON / weeks_simmed 10. The loop must void it, not average it in."""
     partial = json.loads(json.dumps(_sim_snapshot()))
     for g in partial["games"][193:]:

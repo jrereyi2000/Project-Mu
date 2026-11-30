@@ -261,12 +261,12 @@ back/slot completions were cut with a 4-yard YAC cap. One probe over those nine 
 | run | fields | repeats | mean | σ (sample stdev) |
 |---|---|---|---|---|
 | full probe `d48-supersim-rb-probe` | 9 | 0.180 / 0.191 / 0.176 | **0.1823** | 0.0078 |
-| route depth only `d48-rb-route-probe` | 5 | 0.196 / 0.180 (two full seasons; the third, 0.207, excluded) | 0.188 | — |
+| route depth only `d48-rb-route-probe` | 5 | 0.196 / 0.180 (two full seasons; the second, 0.207, excluded) | 0.188 | — |
 | usage + completion only `d48-rb-usage-probe` | 4 | 0.191 / 0.186 / 0.201 | 0.1927 | 0.0076 |
 
-**The excluded repeat (M-3124 HIGH-2).** Route repeat 3 (`iter_000/snapshot_1`, 0.207) was scored on a partial
-season: week 13, **193 of 272** regular-season games played, with `pilot_1` reporting `weeks_simmed 10` while every
-other pilot reports 15. It is excluded rather than re-run; the two full seasons are 0.196 and 0.180. The loop's
+**The excluded repeat (M-3124 HIGH-2).** Route repeat 2 (`iter_000/snapshot_1`, 0.207) was scored on a partial
+season: week 13, **193 of 272** regular-season games played (79 unplayed), with `pilot_1` reporting
+`weeks_simmed 10` while every other pilot reports 15. It is excluded rather than re-run; the two full seasons are 0.196 and 0.180. The loop's
 missing completeness check is a builder finding.
 
 **Against both numbers:** 0.1823 clears the `0.210` gate D48 names by **0.028**, and beats the D48 base
