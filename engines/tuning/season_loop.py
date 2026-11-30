@@ -57,8 +57,12 @@ READER = os.path.join(ROOT, "pipeline", "save_reader", "pc_save_reader.mjs")
 DEFAULT_DSN = "host=localhost dbname={db} user=postgres password=postgres"
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 # The phases a week-to-week season is still running in: a regular-season week or a playoff round. The
-# advance reports the stop it landed on; anything else is the offseason (STAFF first).
-IN_SEASON_PHASES = ("WEEK", "WILDCARD", "DIVISIONAL", "CONFERENCE", "SUPER BOWL", "PRO BOWL")
+# advance reports the stop it landed on; anything else is the offseason (STAFF first). The round names
+# are `jobs.POSTSEASON_ROUNDS` plus the older "CONFERENCE": the walk used to end on the conference
+# round, because the pilot names it CHAMPIONSHIP SUNDAY (2026-11-30, the p5loop pilot stopped there
+# with the conference finals and the Super Bowl unplayed).
+IN_SEASON_PHASES = ("WEEK", "WILDCARD", "DIVISIONAL", "CONFERENCE", "CONFERENCE CHAMPIONSHIP",
+                    "CHAMPIONSHIP SUNDAY", "SUPER BOWL", "PRO BOWL")
 MAX_SEASON_STOPS = 28          # 18 regular weeks + up to 5 playoff stops, with slack
 # Madden27.exe may still run between pilots; the league office writes the save with the franchise closed.
 INGEST_ENV = {"LEAGUE_OFFICE_FRANCHISE_CLOSED": "1"}

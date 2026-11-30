@@ -576,6 +576,17 @@ def test_advance_still_fails_when_no_result_is_printed():
         L.advance("unit", runner=runner, python="py", run_dir=None)
 
 
+def test_in_season_covers_every_postseason_round_the_pilot_names():
+    """The walk ends on a `to` outside IN_SEASON_PHASES; a name the pilot emits but the walk does not
+    know stops the season early. p5loop stopped at CHAMPIONSHIP SUNDAY with the conference finals and
+    the Super Bowl unplayed, because the tuple said CONFERENCE (2026-11-30)."""
+    from tools.madden_pilot import jobs
+    for phase in jobs.POSTSEASON_ROUNDS:
+        assert L.in_season(phase), phase
+    assert L.in_season("WEEK") and L.in_season("PRO_BOWL".replace("_", " "))
+    assert not L.in_season("STAFF") and not L.in_season(None)
+
+
 def test_release_reads_its_result_behind_the_ntfy_summary():
     """`release` uses the same parser, and the summary line renders a stop dict with braces.
 
