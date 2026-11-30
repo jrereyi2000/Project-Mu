@@ -450,6 +450,11 @@ class StepState:
             # restored into the next call's Pilot. A new session has pressed no confirm.
             "back_cleared": False,
             "back_cleared_on": None,
+            # The back recoveries a run has spent (M-3112 F8): a stepped run builds a fresh Pilot
+            # per `step-do` call, so the one-per-screen rule and the run's budget would reset with
+            # it. Kept in `step_state.json` the same way the confirm's block is.
+            "back_recovered": [],
+            "back_recoveries": [],
             "last_screen": None,
             "last_clock": None,
             "last_week": None,
@@ -807,7 +812,10 @@ def _pilot(state, catalog, driver=None, highlight_reader=None, sleep=None, clock
               # Pilot per `step-do` call would hand a frozen advance frame its one Back
               # (audit-cp F1 on `d051c438`). Both fields ride in `step_state.json`.
               "initial_back_cleared": bool(state.get("back_cleared")),
-              "initial_back_cleared_on": state.get("back_cleared_on")}
+              "initial_back_cleared_on": state.get("back_cleared_on"),
+              # The back recoveries ride too (M-3112 F8): one per screen per run, not per call.
+              "initial_back_recovered": state.get("back_recovered"),
+              "initial_back_recoveries": state.get("back_recoveries")}
     if highlight_reader is not None:
         kwargs["highlight_reader"] = highlight_reader
     if sleep is not None:
@@ -1740,6 +1748,10 @@ def _sync_state(state, pilot, observation, *, action=None, arg=None, elapsed=0.0
         # `step-do goto` handed the frozen advance frame the Back M1 exists to prevent.
         back_cleared=bool(pilot._back_cleared),
         back_cleared_on=pilot._back_cleared_on,
+        # The recoveries spent so far (M-3112 F8): a fresh Pilot per step restores them, so a
+        # screen never gets a second Back and the run's budget holds across calls.
+        back_recovered=sorted(getattr(pilot, "_back_recovered", ()) or ()),
+        back_recoveries=list(getattr(pilot, "back_recoveries", ()) or ()),
     )
     if phase:
         state.set(phase=phase)

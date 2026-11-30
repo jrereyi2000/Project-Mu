@@ -709,13 +709,17 @@ def job(name):
                         # `launch` has no hand-back path: a launch that never got a window still
                         # says what EA's own log said (M-1783).
                         result["launch_diagnosis"] = e.info["launch_diagnosis"]
-                    for key in ("launch_stall", "load_stall", "cover"):
+                    for key in ("launch_stall", "load_stall", "cover", "back_recoveries"):
                         # The same rule for the "the launch was given up early" stops (M-1838,
                         # M-1865 Scope C) and for a foreign window covering the game (M-1905
                         # FINDING 1, builder-46): `launch` reports the stop, so its evidence rides
                         # on it.
                         if e.info.get(key):
                             result[key] = e.info[key]
+                    if getattr(pilot, "week_recoveries", None):
+                        # The advance's week read and branch, even when the retry then stalled
+                        # (M-3112 F7, JR M-3116 point 4).
+                        result["week_recoveries"] = pilot.week_recoveries
                     if e.info.get("launch_stall"):
                         # A stalled launch is the one launch that ends before any pack was proven
                         # applied: `applied` is recorded as null rather than left off, so the
@@ -739,6 +743,12 @@ def job(name):
                 # The tile readings the walk had to resolve (`M-3085`): the receipt says which
                 # tile was matched through which reading, rather than leaving it to the steps.
                 result["tile_aliases"] = pilot.tile_aliases
+            if getattr(pilot, "back_recoveries", None):
+                # Every Back spent on a screen that would not clear, and the advance's week branch
+                # when one was taken (M-3112 F7): a run that leaned on a recovery says so.
+                result["back_recoveries"] = pilot.back_recoveries
+            if getattr(pilot, "week_recoveries", None):
+                result["week_recoveries"] = pilot.week_recoveries
             _finish_save_sha(pilot, result)
             if getattr(pilot, "dry_run", False):
                 result["dry_run"] = True
@@ -1770,6 +1780,17 @@ def _take_back(pilot, poll):
     return bool(callable(take) and take(wait=poll))
 
 
+def _back_recover(pilot, screen, why=""):
+    """One Back on a screen that will not clear, when the pilot's own rule allows it.
+
+    The rule — which screens may take one, one per screen, the run's budget, and the confirm block —
+    lives on `Pilot._back_recovery_allowed` (JR 2026-11-30, M-3112/M-3115/M-3116). A stand-in pilot
+    in a job test without it never takes a Back, so the wait still hands back exactly as before.
+    """
+    recover = getattr(pilot, "back_recover", None)
+    return bool(callable(recover) and recover(screen, why))
+
+
 @contextlib.contextmanager
 def _defer_unknown_wait(pilot, enabled=True):
     """`pilot.defer_unknown_wait()` when the pilot has one and this wait times the frame itself."""
@@ -1788,7 +1809,16 @@ def wait_known(pilot, screens, timeout, poll=2.0, what=None):
 
     The wait idles on the picture (`pilot.idle`, plan §2.4) rather than sleeping a fixed `poll`, and
     runs inside `pilot.recovering()` so a frozen UNKNOWN whose last known screen says
-    `unknown_back` gets its one Back — through `pilot.take_back`, i.e. the ordinary `press`."""
+    `unknown_back` gets its one Back — through `pilot.take_back`, i.e. the ordinary `press`.
+
+    **A screen that will not clear gets one Back before the hand-back** (JR 2026-11-30, M-3112/M-3116):
+    at `timeout` the pilot's own rule (`_back_recovery_allowed`) decides whether this screen may take
+    one — `ADVANCE_MENU`'s stuck FORCE ADVANCE flyout, or a known-unknown opted in with
+    `back_on_timeout` — and, when it may, the Back is pressed and the wait looks again. A screen in
+    `screens` is then returned as the wait's own answer (in `_sim_one_week` that is the hub the
+    recovery landed on, and the week is read there before anything else); anything else stops naming
+    both the stalled screen and where the Back reached.
+    """
     end = pilot.clock() + timeout
     what = what or str(list(screens))
     with patience(pilot, timeout + 10 * poll, poll), _recovering(pilot):
@@ -1799,6 +1829,12 @@ def wait_known(pilot, screens, timeout, poll=2.0, what=None):
             if screen in screens:
                 return frame, screen
             if pilot.clock() >= end:
+                stalled = screen
+                if _back_recover(pilot, stalled, f"waited {timeout}s for {what}"):
+                    frame, screen = pilot.look()
+                    if screen in screens:
+                        return frame, screen
+                    what = f"{what} (one Back from {stalled} reached {screen})"
                 if screen in IN_PLAY_SCREENS:
                     pilot.stop(f"screen still unrecognised after {timeout}s waiting for {what}", Unknown)
                 pilot.stop(f"waited {timeout}s for {what}, still on {screen}", Stuck)
@@ -5008,9 +5044,17 @@ def _move_highlight(pilot, label, options, presses=4):
     return _settled_highlight(pilot, options) == label
 
 
-def _sim_one_week(pilot, poll=3.0, timeout=SIM_TIMEOUT):
+def _same_week_read(a, b):
+    """Whether two hub header reads name the same point (year, phase and week)."""
+    if not a or not b:
+        return False
+    return (a.get("year"), a.get("phase"), a.get("week")) == \
+           (b.get("year"), b.get("phase"), b.get("week"))
+
+
+def _advance_once(pilot, poll=3.0, timeout=SIM_TIMEOUT):
     """GAMEDAY > ADVANCE WEEK > FORCE ADVANCE (READY TO ADVANCE can't run an all-user league),
-    then wait out the sim."""
+    then wait out the sim. The screen the wait ended on is returned."""
     pilot.goto("ADVANCE_MENU")
     if pilot.frame.has("FORCE ADVANCE"):
         # The top item, READY TO ADVANCE, often fails OCR; the border reader then credits its
@@ -5039,6 +5083,43 @@ def _sim_one_week(pilot, poll=3.0, timeout=SIM_TIMEOUT):
         rest = [n for n in pilot.screens if n != "FORCE_ADVANCE_CONFIRM"]
         _, screen = wait_known(pilot, rest, timeout, poll, what="the end of SIM AHEAD")
     return screen
+
+
+def _sim_one_week(pilot, poll=3.0, timeout=SIM_TIMEOUT):
+    """One week's advance, with JR's rule for a FORCE ADVANCE flyout that will not clear.
+
+    JR 2026-11-30 (relayed in M-3116, "choose option (b)"): when the flyout is still up after the
+    wait, `wait_known` presses **one Back**, and the week is then read from the hub it reached
+    before anything else. The hub shows the same week: the advance did not run, so retry it **once**
+    (re-open ADVANCE WEEK, re-pin FORCE ADVANCE, Space). The hub shows the next week: the advance
+    ran late, so carry on as a completed advance and **never** press a second FORCE ADVANCE. A Back
+    that does not reach a hub, or a retry that stalls again, is the hand-back the wait already makes
+    (the pilot's one-recovery-per-screen rule refuses the second Back).
+
+    The before-week is the hub's own read off the frame already in hand (the caller is on a hub), so
+    it costs no look; the after-week is the frame the recovery landed on. Both and the branch taken
+    ride `pilot.week_recoveries`, and the receipt carries them (M-3112 F7).
+    """
+    before = read_header(pilot.frame)
+    spent = len(getattr(pilot, "back_recoveries", ()) or ())
+    screen = _advance_once(pilot, poll, timeout)
+    after = read_header(pilot.frame) if screen in HUBS else None
+    if after is not None and len(getattr(pilot, "back_recoveries", ()) or ()) > spent:
+        # A Back was spent on this advance. Record the week read and the branch **before** acting on
+        # it, so a retry that stalls still leaves the decision on the receipt (JR M-3116 point 4).
+        retry = _same_week_read(before, after)
+        record = getattr(pilot, "week_recoveries", None)
+        if record is None:
+            record = pilot.week_recoveries = []
+        entry = {"before": before, "after": after, "branch": "retried" if retry else "carried-on"}
+        record.append(entry)
+        print(f"[pilot] advance recovery: week before {before} after {after} -> {entry['branch']}",
+              flush=True)
+        if retry:
+            screen = _advance_once(pilot, poll, timeout)
+            entry["after_retry"] = read_header(pilot.frame) if screen in HUBS else None
+    return screen
+
 
 
 DRAFT_SCREENS = ("DRAFT_HUB", "DRAFT_LAUNCH")

@@ -11,7 +11,7 @@ The pilot drives Madden 27 on JR's PC so Madden can run experiments while JR is 
 | Wrapper | `tools/madden_pilot/win.py` | WSL | `call(cmd)` runs the driver and converts paths with `wslpath -w`. A long-lived loopback agent per seat serves the commands in one process (protocol and setup: [`WSL_VSOCK_INTEROP.md`](WSL_VSOCK_INTEROP.md) §5.4), so `call` tries Seat 2's bridge, then Seat 1's agent, then one process per command; `transport_info()` reports which one served the last call (`daemon`, `bridge`, `spawn`) and every look records it. |
 | Catalog | `tools/madden_pilot/catalog.json` | WSL | Every screen seen so far: its OCR test, its exits, which labels Space may accept, and its safety flags. The `doc` array at the top explains each field. An entry may carry `also`, another measured OCR reading of the **same** screen (`TITLE_SCREEN`'s `SPORTS / PRESS ANY BUTTON` frames, §3.1); its other top-level block, `unknowns`, holds the frames that are recognised but are deliberately **not** screens — a load, the sim overlay, another window, a blank capture (§3.1). |
 | Classifier | `tools/madden_pilot/screens.py` | WSL | `classify(frame)` returns the first screen in catalog order whose words match, else `UNKNOWN`; an entry's `also` readings are alternative tests that still obey its `none`/`line_is`, and `unknown_signature(frame)` names an UNKNOWN frame from the `unknowns` block (a load, the sim overlay, a blank capture, …) without ever classifying it (§3.1). `border_highlight` reads the **selected row** from the screenshot by containment: the row's own text must lie inside a filled selection band or between an outline's two border runs (a tall portrait card such as `FRANCHISE_LIST`'s tiles is found by pairing its far-apart top and bottom border lines, which must agree on both edges); a row's light fill that surrounds its text is also read from its two thick, text-adjacent bright bands when the fill merges with a bright background behind the menu and their run edges disagree, bounded to one row's height so a light table panel is never a selection; a truncated label is named only through a screen's `aliases`, and an unreadable selected row reads `None` rather than borrowing a neighbour's border. |
-| Navigation | `tools/madden_pilot/navigate.py` | WSL | `Pilot`: `look` (**hash-first**: the full look asks for `--ocr --hash --digest` in one driver call and **re-captures an empty OCR read** up to twice, because Windows OCR returns `words: []` at random and believing it reads a clear screen as UNKNOWN; `frame.hash` carries the fingerprint, and a frame whose 160×90 digest equals the previous one reuses that frame's OCR and PNG instead of paying for another — §5.7), `press` (its `hold` defaults by screen: **0.4 s in-game** — a tap only moves the highlight, never activates a row or snaps the ball, JR 2026-11-13 — and the 0.08 s tap elsewhere; its `wait` stays a plain sleep), `idle` (a wait that ends as soon as the picture changes, used by `wait_for`, `_settle`, `goto` and the two `jobs` menu waits — §5.7), `wait_for`, `goto` (shortest route over the exits, re-planned after every hop), `confirm_on` (Space only on allowed labels, with the highlight checked), `highlight` (one verified arrow per look, its direction read from the selected row's own box. On a screen whose catalog entry says `unreadable_selection: stop` — `GAME_PREGAME_READY` — an unreadable selection is re-read once without pressing and then stops `Stuck`, so the cursor is never moved by a press the pilot cannot justify; every other screen keeps the measured blind arrow, because some selected rows never OCR and one arrow is the only way off them: `QUIT_CONFIRM`'s NO on 110 of 159 captured quit frames, `HUB_GAMEDAY`'s ADVANCE WEEK and `HUB_WEEKLY_DRAFT_CARD`'s DRAFT likewise), and the stops. `look` also owns the unknown-screen rules: a known-unknown's `policy: handback` stops on sight, `policy: wait` gets its own `max_s`, and an unrecognised frame that does not change for 15 s **and** 3 looks is frozen — one Back when the last known screen says `unknown_back` and a recovery loop (`recovering()`) is running, otherwise a stop with `frozen` and `nearest` in `stop.json` (§3.1, §5.7). Every step JSON carries `t`, `timing_ms` and `transport`; a reused one also carries `repeat_of`. |
+| Navigation | `tools/madden_pilot/navigate.py` | WSL | `Pilot`: `look` (**hash-first**: the full look asks for `--ocr --hash --digest` in one driver call and **re-captures an empty OCR read** up to twice, because Windows OCR returns `words: []` at random and believing it reads a clear screen as UNKNOWN; `frame.hash` carries the fingerprint, and a frame whose 160×90 digest equals the previous one reuses that frame's OCR and PNG instead of paying for another — §5.7), `press` (its `hold` defaults by screen: **0.4 s in-game** — a tap only moves the highlight, never activates a row or snaps the ball, JR 2026-11-13 — and the 0.08 s tap elsewhere; its `wait` stays a plain sleep), `idle` (a wait that ends as soon as the picture changes, used by `wait_for`, `_settle`, `goto` and the two `jobs` menu waits — §5.7), `wait_for`, `goto` (shortest route over the exits, re-planned after every hop), `confirm_on` (Space only on allowed labels, with the highlight checked), `highlight` (one verified arrow per look, its direction read from the selected row's own box. On a screen whose catalog entry says `unreadable_selection: stop` — `GAME_PREGAME_READY` — an unreadable selection is re-read once without pressing and then stops `Stuck`, so the cursor is never moved by a press the pilot cannot justify; every other screen keeps the measured blind arrow, because some selected rows never OCR and one arrow is the only way off them: `QUIT_CONFIRM`'s NO on 110 of 159 captured quit frames, `HUB_GAMEDAY`'s ADVANCE WEEK and `HUB_WEEKLY_DRAFT_CARD`'s DRAFT likewise), and the stops. `look` also owns the unknown-screen rules: a known-unknown's `policy: handback` stops on sight, `policy: wait` gets its own `max_s` (and, on an entry with `back_on_timeout`, one Back when it runs out — M-3115), and an unrecognised frame that does not change for 15 s **and** 3 looks is frozen — one Back when the last known screen says `unknown_back` and a recovery loop (`recovering()`) is running, otherwise a stop with `frozen` and `nearest` in `stop.json` (§3.1, §5.7). Every step JSON carries `t`, `timing_ms` and `transport`; a reused one also carries `repeat_of`. |
 | Jobs and CLI | `tools/madden_pilot/jobs.py`, `__main__.py`, `checks/` | WSL | The jobs below, `python3 -m tools.madden_pilot <job>`, and the `--dry-run` fake Madden. |
 
 Facts from the spikes (2026-10-30):
@@ -123,7 +123,11 @@ a load, not a menu — if it stays on screen the load hung]
 ```
 
 Each known-unknown also carries a **`policy`**: `handback` stops the run on sight, and `wait`
-gives the frame its own `max_s` seconds before the stop instead of the 20-look budget. Every stop on
+gives the frame its own `max_s` seconds before the stop instead of the 20-look budget. One entry may
+also carry **`back_on_timeout: true`** (2026-11-30, M-3115): when its `max_s` runs out, the pilot
+spends one Back and the caller reads where it landed — bounded to one Back per screen per run, and
+refused while a confirming Space's block is up (`_back_cleared`) so a post-confirm transition never
+takes one; `no_back_recovery: true` on any screen or unknown turns it off. Every stop on
 an UNKNOWN frame gains `unknown_signature` and `unknown_reason` in `stop.json` either way, and an
 unrecognised frame with **no** signature follows the frozen rule (§5.7). The signatures, in
 precedence order:
@@ -136,7 +140,7 @@ precedence order:
 | `NEWS_LOAD` | The MADDEN 27 loading screen with the franchise News Center ticker (`BREAKING NEWS!`, a headline, a weekday). | `2026-11-10_015728_sim-season/steps/0008_UNKNOWN.png` (66) | Nothing: a load. The same ticker sits on every hub, so the hub words are excluded and a hub is never this. |
 | `SIM_ADVANCING` | The sim progress overlay: `Simulating <year> <stage> …` / `ADVANCING TO NEXT WEEK` (OCR also reads only `… / NEXT WEEK`). Drawn over the hub while a week, draft or stage simulates. | `2026-11-10_022212_sim-season/steps/0023_UNKNOWN.png` — the one frame left in the 12 runs (147 looks) | Nothing. It clears when the sim ends; a frame that still reads GAMEDAY/`*ROSTER*` is a hub under it and stays a hub. |
 | `PROBE_OVERLAY` | The presentation mod's `MU CHANNEL STARTUP PROBE` debug overlay over the live HUD (`CurrentTheme / WeekType / CalendarYear / CBS layout flag / …`), on the frames where its own text also garbled. | `2026-11-13_halftime-capture-2/drive/steps/0001_UNKNOWN.png` (76) | Nothing: the overlay is the mod's. A recognised in-game screen under the same overlay keeps its own name. |
-| `PRACTICE_TYPE` | The week's `PRACTICE TYPE` chooser (`NORMAL`, `OFFENSE ONLY`, `KICK OFF`). A real menu, but a staff decision no job takes. | `2026-11-10_143053_quit/steps/0001_PRACTICE_TYPE.png` (2) | Nothing. If a route ever needs it, it becomes an entry with `never_select`, like `ROSTER_DECISION_PROMPT`. |
+| `PRACTICE_TYPE` | The week's `PRACTICE TYPE` chooser (`NORMAL`, `OFFENSE ONLY`, `KICK OFF`). A real menu, but a staff decision no job takes. | `2026-11-10_143053_quit/steps/0001_PRACTICE_TYPE.png` (2) | **One Back when its 30 s wait runs out** (JR 2026-11-30, M-3115: Back returns to the weekly hub), then the caller reads a hub before the week walk resumes. If a route ever needs it, it becomes an entry with `never_select`, like `ROSTER_DECISION_PROMPT`. |
 | `OPENING_GRAPHICS` | The post-READY intro: the stadium card, the team intro, the coach/player cards. | `2026-11-12_234514_boot-game/steps/0027_UNKNOWN.png`, `0039_UNKNOWN.png` (17) | Nothing — and it is UNKNOWN **on purpose**: `boot-game --to kickoff` stops on the first opening-graphics frame (D29 Q2) and `watch-game` presses nothing during the intro. The signature only makes a timeout there readable. |
 | `DESKTOP_WINDOW` | Another window's text (`NEXT BOARD TASK`, `SHOW DESKTOP`), captured while Madden was minimised or not the window the driver read. | `2026-11-10_165906_quit/steps/0005_UNKNOWN.png` (5) | Nothing: a focus/driver problem, not a screen. |
 | `MADDEN_LOAD_ART` | The MADDEN/EA SPORTS load art with **no** prompt and no menu — `SPORTS` (or a glued `MADDEN`) alone. | `2026-11-10_014233_sim-season/steps/0003_UNKNOWN.png` … `0023_UNKNOWN.png`: **21 looks, 73 s, then Unknown** (128 looks); `2026-11-17_2235_tier_t_verdict/steps/0179_UNKNOWN.png`: the same art drawn while the player card re-opens out of `DONE EDITING`, on the frame whose OCR split the roundel into `FAS PORTS` (builder-61, 2026-11-18 — a standalone `PORTS` token is that reading, and two older loads carry it too) | Nothing: a load, and when it stays on screen the load hung — which is what the stop now says. Deliberately not an entry: a live field frame also carries an `EASPORTS` watermark, and a logo frame that reads like the title is exactly what `TITLE_SCREEN`'s `none` list keeps a key off. |
@@ -145,10 +149,12 @@ precedence order:
 | `FRANCHISE_PATCHING_PROGRESS` | The `FRANCHISE PATCHING / Patching the offline Franchise save file, please wait..` line over the MADDEN load art, on a clone older than game build 3487906 (the first load patches the save). `FAS PORTS` is the same split roundel as `MADDEN_LOAD_ART`, but that entry's `none` list carries `FRANCHISE` by design, so this frame has its own signature. | `2026-11-20_083743_sim-season/steps/0013_UNKNOWN.json` (35 looks, 120 s) and 10 saved looks in the corpus | Nothing: a load. The `FRANCHISE PATCHING SUCCESS` modal that follows on some clones is a **screen** (`FRANCHISE_PATCHING_SUCCESS`) and takes its own one Space. |
 | `BLANK_FRAME` | No OCR words **and** no lines, after `look`'s own two re-captures: a fade, a black transition, or a dead window. | 127 looks across the corpus | Nothing. Checked last, and it never shadows a frame that carries any text. |
 
-**What each signature's `policy` does.** `wait` never presses anything: it lets a frame that clears
-by itself have its measured time, and names the frame if it does not. `handback` stops at once,
-because waiting cannot help: a launcher console, another window's text, or a main-menu panel that is
-not Franchise needs a person, not 120 s of a run.
+**What each signature's `policy` does.** `wait` lets a frame that clears by itself have its measured
+time, and names the frame if it does not; it presses nothing **unless the entry sets
+`back_on_timeout`**, in which case its `max_s` running out spends one Back (2026-11-30, M-3115) —
+`PRACTICE_TYPE` is the only entry that does, and Back there lands on the weekly hub. `handback`
+stops at once, because waiting cannot help: a launcher console, another window's text, or a
+main-menu panel that is not Franchise needs a person, not 120 s of a run.
 
 | Signature | `policy` | `max_s` | Why |
 |---|---|---|---|
@@ -165,12 +171,38 @@ not Franchise needs a person, not 120 s of a run.
 | `PROBE_OVERLAY` | `wait` | 30 | The mod's debug overlay; a recognised screen under it names itself. |
 | `MENU_FRAGMENT` | `wait` | 30 | A menu whose chrome failed to OCR: it either redraws or the run is stuck. |
 | `BLANK_FRAME` | `wait` | 30 | A fade or a dead window; a black screen is not worth a load's time. |
-| `PRACTICE_TYPE` | `wait` | 30 | A real menu, but a staff decision no job takes. |
+| `PRACTICE_TYPE` | `wait` | 30 | A real menu, but a staff decision no job takes; `back_on_timeout` spends one Back (Back returns to the weekly hub, JR 2026-11-30). |
 
 The two groups follow the plan's own split: **120 s for loads** and **30 s for
 `MENU_FRAGMENT`/`BLANK_FRAME`/`PROBE_OVERLAY`**, plus `PRACTICE_TYPE` at 30 s because it is a menu
 no job presses, not a load. `jobs.wait_menu`'s `--load-stall` keeps its own timer and its own
 evidence (§5.7): while it is watching, a `wait` entry's `max_s` does not preempt it.
+
+**`back_on_timeout`: one Back for a known-unknown that will not clear.** `PRACTICE_TYPE` carries it
+(JR 2026-11-30, relayed in M-3115). When its 30 s wait runs out, `look` spends **one** Back through
+the ordinary `press` and returns, without a nested look — the caller's next look reads where it
+landed, and a frame that still reads `PRACTICE_TYPE` after the Back gets its clock restarted and then
+stops at the second timeout (one recovery per screen per run). The press is refused while a
+confirming Space's block is up (`_back_cleared`), so the transition right after a Space never takes
+one; every spend is on `Pilot.back_recoveries`, which `stop.json` and `result.json` carry. The
+`ADVANCE_MENU` exception below is the only Back allowed after a confirm, because JR ruled it so.
+
+**`ADVANCE_MENU`'s stuck FORCE ADVANCE flyout: one Back, then read the week.** JR 2026-11-30
+(relayed in M-3116, "choose option (b)"). The live stop came from `jobs.wait_known`
+(`waited 90s for the end of FORCE ADVANCE, still on ADVANCE_MENU`), not from `Pilot.wait_for`. At
+that timeout `wait_known` spends one Back and looks again; a screen in its own list is returned, and
+anything else stops naming both. `jobs._sim_one_week` then reads the week from the hub the Back
+reached, **before anything else**:
+
+- **same week** — the advance did not run: retry it **once** (re-open ADVANCE WEEK, re-pin FORCE
+  ADVANCE, Space);
+- **next week** — the advance ran late: carry on as a completed advance, and never press a second
+  FORCE ADVANCE;
+- **no hub reached, or the retry stalls again** — hand back as before.
+
+The Back, both week reads and the branch taken ride `back_recoveries` and `week_recoveries` on
+`result.json` (and `back_recoveries` on `stop.json`). One Back and one retry per stalled week: the
+one-recovery-per-screen rule refuses a second Back on `ADVANCE_MENU`.
 
 **`unknown_back`: one Back for a frozen frame.** A screen's entry may carry
 `"unknown_back": true` when **its own `back` exit is already in the catalog** and Back has been
@@ -973,8 +1005,10 @@ not become a screen by waiting, so `look` asks for **one** Back when the last kn
 `unknown_back` and a recovery loop is running (`Pilot.recovering()`, entered only by `goto`,
 `jobs.wait_known` and `jobs.wait_menu`), and otherwise stops `Unknown` with
 `frozen unrecognised screen for Ns (no change in picture or text)`, `"frozen": true` and the three
-`nearest_screens` in `stop.json`. Nothing is pressed outside those three loops, one frozen frame
-never gets a second Back, and a frame the catalog *knows* (`MADDEN_LOAD_ART`, `MENU_FRAGMENT`, …)
+`nearest_screens` in `stop.json`. Nothing is pressed outside those three loops **except the one Back
+an entry's `back_on_timeout` spends when its own `max_s` runs out** (§3.1, `PRACTICE_TYPE`; JR
+2026-11-30), one frozen frame never gets a second Back, and a frame the catalog *knows*
+(`MADDEN_LOAD_ART`, `MENU_FRAGMENT`, …)
 follows its `policy`/`max_s` instead (§3.1) — except inside `wait_menu`'s `--load-stall`, which keeps
 its own timer and its own evidence. A frame whose picture or text changes keeps today's
 20-look budget, and a frame with no digest is never called frozen — without pixel evidence the pilot

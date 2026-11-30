@@ -39,6 +39,15 @@ _CLEAR_LOADED_SCREENS = ("FRANCHISE_LIST", "MAIN_MENU", "MAIN_MENU_RAIL", "FRANC
 # JR (2026-11-13): in-game a Space TAP only moves the highlight; activation and the snap need a
 # HELD press (0.4 s measured). Out of game the 0.08 s tap is right, so the default follows
 # the screen. OCR_RETRIES covers Windows OCR returning an empty word list at random.
+# JR (2026-11-30): "for both gaps the back button can be hit to get to a known screen". Two measured
+# failures on PC-2 that day are the same shape — a flyout that stays up (`ADVANCE_MENU`'s FORCE
+# ADVANCE, twice), and a chooser the catalog names but cannot press (`PRACTICE_TYPE`, a known-unknown
+# with `policy: wait`). One Back leaves both, so one Back is worth more than a hand-back. Bounded: one
+# recovery per screen per run, a whole run may take BACK_RECOVERY_KEEP, and a screen whose spec sets
+# `no_back_recovery` never gets one. `ADVANCE_MENU` is named here because JR ruled (M-3116) that its
+# Back is acceptable **after** the FORCE ADVANCE Space, which the ordinary confirm block forbids.
+BACK_RECOVERY_SCREENS = ("ADVANCE_MENU",)
+BACK_RECOVERY_KEEP = 2
 GAME_HOLD_S = 0.4
 TAP_HOLD_S = 0.08
 OCR_RETRIES = 2
@@ -581,6 +590,7 @@ class Pilot:
                  stuck_limit=3, highlight_reader=None, sleep=time.sleep, clock=time.monotonic,
                  initial_step=0, initial_last_known=None, initial_loaded_franchise=None,
                  initial_back_cleared=False, initial_back_cleared_on=None,
+                 initial_back_recovered=None, initial_back_recoveries=None,
                  loaded_state_path=_UNSET, process_identity=None):
         """policy: {screen: [labels]} extra confirm_ok labels; naming a `forbidden_confirm`
         screen here allows exactly those labels on it. highlight_reader(frame, labels, spec)
@@ -654,6 +664,11 @@ class Pilot:
         # per `step-do` call (audit-cp F1 on `d051c438`).
         self._back_cleared = bool(initial_back_cleared)
         self._back_cleared_on = initial_back_cleared_on
+        # JR 2026-11-30: every Back spent on a screen that would not clear, for the receipt, and the
+        # screens already recovered from, so one screen never takes two (M-3112 F3). The stepped
+        # engine hydrates both from `step_state.json` because it builds a fresh Pilot per call (F8).
+        self.back_recoveries = list(initial_back_recoveries or [])
+        self._back_recovered = set(initial_back_recovered or ())
         self.recovery_ok = False
         self._recovering = 0
         self.unknown_run = 0
@@ -969,6 +984,14 @@ class Pilot:
             max_s = entry.get("max_s")
             if max_s is not None and not self._defer_wait and now - self._policy_since >= float(max_s):
                 waited = now - self._policy_since
+                why = f"{name} did not clear in {float(max_s):.0f}s (waited {waited:.0f}s)"
+                if entry.get("back_on_timeout") and self.back_recover(name, why):
+                    # JR 2026-11-30 (M-3115): Back leaves this chooser for the weekly hub, so spend
+                    # the one Back and let the caller's next look read where it landed. The press is
+                    # made here and **not** followed by a look, so the policy clock restarts without
+                    # a nested look and the caller re-routes from a fresh frame (audit-cp M-3112 F2).
+                    self._policy_since = now
+                    return
                 self.stop(f"{name} did not clear after {waited:.0f}s (its catalogued wait is "
                           f"{float(max_s):.0f}s): the frame is still not a screen, so nothing was "
                           f"pressed", Unknown,
@@ -1081,6 +1104,49 @@ class Pilot:
             return False
         self.recover_back = False
         self.press("back", wait=wait)
+        return True
+
+    # ------------------------------------------------------- a screen that will not clear
+    def _back_recovery_allowed(self, screen, why=""):
+        """Whether one Back may be spent on `screen` now; records the spend when it may.
+
+        JR 2026-11-30 (M-3112 F3): one recovery per screen per run, and at most
+        `BACK_RECOVERY_KEEP` a run. A screen whose own spec (or known-unknown entry) sets
+        `no_back_recovery` never gets one (F4 — the spec lives under `catalog["screens"]`, which is
+        `self.spec`, not the catalog's top level). `ADVANCE_MENU` is the one screen whose Back JR
+        ruled acceptable **after** a confirming Space (M-3116, "choose option (b)"); every other
+        recovery is refused while that confirm's block is up (`_back_cleared`), because the frame
+        may be a transition an advance or a save has already begun (audit-c1 M1, M-3112 F5).
+        """
+        recovered = getattr(self, "_back_recovered", None)
+        if recovered is None:
+            recovered = self._back_recovered = set()
+        if screen in recovered:
+            return False
+        if len(getattr(self, "back_recoveries", ()) or ()) >= BACK_RECOVERY_KEEP:
+            return False
+        entry = self.spec(screen) or ((self.catalog.get("unknowns") or {}).get(screen) or {})
+        if entry.get("no_back_recovery"):
+            return False
+        if screen not in BACK_RECOVERY_SCREENS:
+            if not entry.get("back_on_timeout"):
+                return False
+            if self._back_cleared:
+                return False
+        recovered.add(screen)
+        self.back_recoveries.append({"from": screen, "why": why, "at": round(self.clock(), 1)})
+        return True
+
+    def back_recover(self, screen, why=""):
+        """One Back on a screen that will not clear; True when it was pressed (JR 2026-11-30).
+
+        The caller looks again itself, so a Back is never followed by a nested `look` (M-3112 F2).
+        Every spend is on `back_recoveries`, which `stop()` and the job receipt carry (F7).
+        """
+        if not self._back_recovery_allowed(screen, why):
+            return False
+        self.press("back")
+        print(f"[pilot] back recovery: {screen} ({why})", flush=True)
         return True
 
     # -------------------------------------------------- change-driven waits (plan §2.4)
@@ -1985,6 +2051,9 @@ class Pilot:
         if signature:
             info["unknown_signature"] = signature[0]
             info["unknown_reason"] = signature[1].get("reason")
+        if getattr(self, "back_recoveries", None):
+            # A stop that leaned on a Back says so, and which screens spent them (M-3112 F7).
+            info["back_recoveries"] = self.back_recoveries
         if info_extra:
             info.update(info_extra)
         if safety:
