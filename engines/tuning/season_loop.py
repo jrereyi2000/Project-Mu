@@ -188,26 +188,6 @@ def _handback_note(run_dir, previous=_UNCHECKED):
     return f" (pilot handback: {', '.join(str(p) for p in parts)})"
 
 
-def _load_result(text):
-    """The pilot's own result object from its stdout, past its human-readable lines.
-
-    The CLI prints a `[pilot]`/`[notice]` preamble and its ntfy summary before the result, and
-    `jobs._summary` renders the `to` stop as a Python dict — `to {'year': 2026, ...}` — so the
-    first `{` in stdout is not the result and parsing from it raised while the advance's own
-    receipt said `status: ok` (2026-11-30, the p5loop pilot: "advance failed (exit 0)"). The
-    result is printed by `json.dumps(..., indent=1)`, so its first line is exactly `{`: take
-    the last such line, and fall back to earlier ones only if it does not parse. A stdout with
-    no JSON at all raises ValueError, as before.
-    """
-    starts = [i + 1 for i, line in enumerate(text.splitlines(True)) if line.strip() == "{"]
-    for start in reversed(starts):
-        try:
-            return json.loads(text[start:])
-        except ValueError:
-            continue
-    return json.loads(text[text.index("{"):])
-
-
 def _ingest_env(environ=None):
     env = dict(environ if environ is not None else os.environ)
     env.update(INGEST_ENV)
@@ -290,9 +270,8 @@ def release(run, *, runner=None, python=None, run_dir=None):
     if run_dir:
         cmd += ["--run-dir", str(run_dir)]
     proc = runner(cmd, cwd=ROOT, capture_output=True, text=True, env=None)
-    try:
-        res = _load_result(proc.stdout or "")
-    except ValueError:
+    res = _last_json_object(proc.stdout or "")
+    if res is None:
         return {"status": "stopped", "why": "the game is not on a screen the pilot can leave from"}
     return res
 

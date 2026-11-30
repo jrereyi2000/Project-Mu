@@ -574,3 +574,29 @@ def test_advance_still_fails_when_no_result_is_printed():
 
     with pytest.raises(L.StepFailed):
         L.advance("unit", runner=runner, python="py", run_dir=None)
+
+
+def test_release_reads_its_result_behind_the_ntfy_summary():
+    """`release` uses the same parser, and the summary line renders a stop dict with braces.
+
+    `quit` prints `screen FRANCHISE_LIST` and, when the result carries a `to`, the ntfy summary
+    prints `to {'year': 2026, ...}` before the JSON — the shape that stopped the p5loop pilot on
+    its first advance. A release whose game is already on the list must still read `ok`."""
+    def runner(cmd, **kw):
+        return types.SimpleNamespace(
+            returncode=0,
+            stdout="[notice] Madden pilot: quit: ok\nmachine pc1\nto {'year': 2026, 'phase': 'WEEK', 'week': 5}\n"
+                   + json.dumps({"status": "ok", "why": "already on the franchise list"}),
+            stderr="")
+
+    out = L.release("unit", runner=runner, python="py", run_dir=None)
+    assert out["status"] == "ok"
+    assert out["why"] == "already on the franchise list"
+
+
+def test_release_reports_stopped_when_no_result_is_printed():
+    def runner(cmd, **kw):
+        return types.SimpleNamespace(returncode=1, stdout="[pilot] no screen\n", stderr="")
+
+    out = L.release("unit", runner=runner, python="py", run_dir=None)
+    assert out["status"] == "stopped"
