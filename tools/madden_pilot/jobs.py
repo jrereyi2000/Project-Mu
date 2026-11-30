@@ -4787,7 +4787,13 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
     # It is still before the start, which is what it is for, and it records what it saw even when the
     # game is already running (then it clears nothing: that helper belongs to the live launch).
     prelaunch = clear_splash_before_start(keep_splash, caller=caller, dry_run=dry_run)
-    progress.update(splash={"prelaunch": prelaunch})
+    # The receipt is the **live** dict from here on, and both halves are on it before the window
+    # wait (M-3086 gap 1): a launch that stops inside `_wait_window` (no window, a manager stall)
+    # used to write only `splash.prelaunch`, because `offline_continue` was merged after the wait
+    # that raised — so a failed launch could not say whether the offline press was skipped or lost.
+    splash.receipt["prelaunch"] = prelaunch
+    splash.receipt["offline_continue"] = offline.receipt
+    progress.update(splash=splash.receipt)
     # One budget for the window wait and the menu wait together, measured from before the start
     # (audit-h5 F2). The clear above is setup, not the start, so it is not spent from it.
     deadline = pilot.clock() + timeout
@@ -4807,12 +4813,12 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
         pilot.loaded_franchise = None
         if getattr(pilot, "loaded_state_path", None) is not None and not getattr(pilot, "dry_run", False):
             clear_loaded_franchise(pilot.loaded_state_path)
-    splash.receipt["prelaunch"] = progress["splash"].get("prelaunch")
     _wait_window(pilot, timeout, deadline=deadline, manager_running=manager, grace=launch_grace,
                  stall=launch_stall,
                  manager_progress=(lambda: manager_progress(pack)) if manager else None,
                  splash=splash, offline=offline)
-    splash.receipt["offline_continue"] = offline.receipt
+    # Both halves are already on the live receipt; this keeps the local name truthful for a caller
+    # that reads `progress` after the wait.
     progress.update(splash=splash.receipt)
     _, screen = wait_menu(pilot, max(1.0, deadline - pilot.clock()), stall=load_stall)
     return screen, argv, None

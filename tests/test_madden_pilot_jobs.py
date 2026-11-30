@@ -4103,6 +4103,36 @@ def test_boot_game_s_already_loaded_refusal_carries_the_splash_block(tmp_path, n
     assert [entry["name"] for entry in pre["killed"]] == [helper, app]
 
 
+def test_a_stopped_launch_carries_the_offline_continue_receipt(tmp_path, notices, monkeypatch):
+    """M-3086 gap 1: a launch that stops inside `_wait_window` used to write only
+    `splash.prelaunch`; the offline half was merged after the wait that raised, so a failed launch
+    could not say whether the press was skipped or lost."""
+    monkeypatch.setattr(jobs, "ea_log_dir", lambda: tmp_path / "no-ea-logs")
+    monkeypatch.setattr(jobs, "splash_read", lambda names=None, caller=None: {})
+
+    def no_window(*_a, offline=None, **_k):
+        if offline is not None:            # the real wait polls it on every look
+            offline.poll(game_window=False)
+        raise jobs.Stuck("no 'Madden NFL 27' window after 5s", {"kind": "Stuck"})
+
+    monkeypatch.setattr(jobs, "_wait_window", no_window)
+    saves = tmp_path / "saves"
+    saves.mkdir()
+    (saves / "CAREER-TUNE-X").write_bytes(b"x")
+    fake, _ = fake_madden(start="FRANCHISE_LIST", tiles=("TUNE-X",))
+    out = jobs.boot_game(make_pilot(tmp_path, fake), save="CAREER-TUNE-X", watcher=lambda: False,
+                         folder=saves, run=lambda argv: None, madden_running=lambda: False,
+                         manager_running=lambda: None, preflight=False)
+    # boot-game hands a no-window launch back rather than stopping, and both files carry `progress`
+    assert out["status"] in ("stopped", "handback"), out
+    splash = out["splash"]
+    assert splash["prelaunch"] is not None
+    assert "offline_continue" in splash, splash
+    assert splash["offline_continue"]["skipped"] in ("not enabled", "dry run")
+    on_disk = json.loads((tmp_path / "result.json").read_text())
+    assert "offline_continue" in on_disk["splash"]
+
+
 def test_handback_text_names_no_screenshot_when_there_is_none():
     """F7(a): `next` used to point at a screenshot that the hand-back did not carry."""
     text = jobs._handback_next(None)

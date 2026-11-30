@@ -718,6 +718,12 @@ poll, and the press is `win_agent click --screen --phrase "Continue with local d
   press nothing. The bound is `98a905d6`'s (restored by audit-cp MED-1): PC-2 measured the dialog
   taking about 40 s to draw, and an attempt is spent while the splash window exists but the phrase has
   not drawn yet, so 3 × 12 s gave up first.
+- **A launch that stops still carries the receipt** (2026-11-30, `builder-109`, M-3086 gap 1). Both
+  halves — `prelaunch` and `offline_continue` — are put on the `splash` block **before** the window
+  wait, and the block is the live dict `progress["splash"]` points at, so a launch that stops inside
+  `_wait_window` (no window, a manager stall) still says whether the offline press was skipped or
+  lost. Before this, a stopped launch wrote only `splash.prelaunch`, because the offline half was
+  merged after the wait that raised.
 
 **Measured live, twice, 2026-11-19 (`splash-live-proof`; receipts `data/pilot_runs/2026-11-19_splash_cycle1/`,
 `…_splash_cycle3/`, refusals `…_splash_cycle1_preflight_refused/` and `…_splash_cycle2/`).** With the app dead from a
