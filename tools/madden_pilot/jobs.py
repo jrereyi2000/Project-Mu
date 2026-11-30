@@ -3951,43 +3951,24 @@ def data_path_provenance(pack, identity, *, datapath_file=None, datapath_old_fil
     return expected, text, True, None, "datapath_old"
 
 
-LANDING_RAIL_WORDS = ("AUTHENTIC", "PERSONA ENGINE", "ONLINE LEAGUES", "TEAM PASS")
-
-
-def landing_rail_words(frame):
-    """The vanilla main-menu rail words OCR reads on `frame`, in table order (empty when none).
-
-    The catalog itself says the vanilla main menu "draws the same three cards behind its mode rail,
-    so it reads as this page too", so a `FRANCHISE_LANDING` classification alone does not prove the
-    pack loaded (audit-cp M-3052 MED-1). The rail's own words are what `_leave_to_main_menu` already
-    uses to tell the two apart."""
-    if frame is None:
-        return []
-    try:
-        return [word for word in LANDING_RAIL_WORDS if frame.has(word)]
-    except AttributeError:                   # a caller's plain dict/None is "no words read"
-        return []
-
-
 def landing_screen_signal(screen, frame=None):
-    """The launch landing's own modded/vanilla signal (audit-cp M-3037, M-3052 MED-1).
+    """The launch landing's own modded/vanilla signal (audit-cp M-3037).
 
     `"modded"` for the screens a one-mode Franchise menu opens on (`FRANCHISE_LANDING`,
     `FRANCHISE_LIST`) or a loaded franchise's hub (`HUBS`); `"vanilla"` for the unmodified main menu
     (`MAIN_MENU`, `MAIN_MENU_RAIL`); `"other"` for a screen that is neither, and `None` when the
     launch recorded no screen at all. It is the second signal beside the datapath consumption proof:
-    a pack that changes the UI landing on the vanilla rail did not load into the UI (M-3036).
+    a pack whose launch never reaches the Franchise UI did not load into the UI (M-3036).
 
-    **A `FRANCHISE_LANDING` read with the vanilla rail's words is `"vanilla"`** (audit-cp M-3052
-    MED-1): the vanilla main menu draws the Franchise cards behind its rail, so the catalog
-    classifies it as the landing page. `frame` is the landing look the launch took; when it reads
-    `AUTHENTIC`/`PERSONA ENGINE`/`ONLINE LEAGUES`/`TEAM PASS`, the screen is the vanilla rail, not a
-    modded landing. A `FRANCHISE_LANDING` without those words stays `"modded"`."""
+    `frame` is the landing look the launch took. It is accepted so a receipt can be replayed through
+    this call unchanged, but it is deliberately **not** used as a discriminator (M-3067 HIGH-1): the
+    recheck of `ca97991c` showed `AUTHENTIC`, `PERSONA ENGINE`, `ONLINE LEAGUES` and `TEAM PASS` are
+    on the real modded landing's own header and tagline too (579 of 587 corpus landings), and no
+    vanilla frame classified as `FRANCHISE_LANDING` has been captured yet. The catalog screen alone
+    decides, and the consumed `datapath` record is the real proof of what the game read."""
     if screen is None:
         return None
     if screen in LANDING_MODDED_SCREENS:
-        if screen == "FRANCHISE_LANDING" and landing_rail_words(frame):
-            return "vanilla"
         return "modded"
     if screen in LANDING_VANILLA_SCREENS:
         return "vanilla"
@@ -4103,17 +4084,17 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     `datapath`/`datapath.old` and the tree (`direct_state`).
 
     **The landing screen is the second signal** (`landing_screen`, `landing_screen_name`,
-    `landing_franchise_mod`, `landing_note`, `landing_rail_words`; audit-cp M-3037, M-3052 MED-1):
-    `landing_screen` is `"modded"` for `FRANCHISE_LANDING`/`FRANCHISE_LIST`/a hub, `"vanilla"` for
-    `MAIN_MENU`/`MAIN_MENU_RAIL`, else `"other"`/None, and `landing_screen_name` is the catalog
-    screen itself. A `FRANCHISE_LANDING` classification is ambiguous — the vanilla main menu draws
-    the Franchise cards behind its own rail — so the landing look's OCR words (`AUTHENTIC`,
-    `PERSONA ENGINE`, `ONLINE LEAGUES`, `TEAM PASS`) are read too: with any of them the screen is the
-    vanilla menu, `landing_screen` is `"vanilla"`, and `landing_rail_words` says which words were
-    seen. When the config or the applied tree enables a `Mu_FranchiseOnly*` mod and the launch (other
-    than `--direct-exe`) lands on the vanilla rail, the mod did not reach the UI and
-    `applied.verified` fails with `landing_note` naming the screen and the expected
-    `FRANCHISE_LANDING` (M-3036).
+    `landing_franchise_mod`, `landing_note`; audit-cp M-3037): `landing_screen` is `"modded"` for
+    `FRANCHISE_LANDING`/`FRANCHISE_LIST`/a hub, `"vanilla"` for `MAIN_MENU`/`MAIN_MENU_RAIL`, else
+    `"other"`/None, and `landing_screen_name` is the catalog screen itself. A `FRANCHISE_LANDING`
+    classification is ambiguous — the vanilla main menu draws the Franchise cards behind its rail —
+    but the landing's OCR words cannot tell the two apart: the real modded landing carries
+    `AUTHENTIC`/`PERSONA ENGINE`/`ONLINE LEAGUES`/`TEAM PASS` in its own header and tagline
+    (M-3067 HIGH-1), so the catalog screen alone decides and the datapath consumption proof is the
+    real evidence of what loaded. When the config or the applied tree enables a `Mu_FranchiseOnly*`
+    mod and the launch (other than `--direct-exe`) lands on `MAIN_MENU`/`MAIN_MENU_RAIL`, the mod
+    did not reach the UI and `applied.verified` fails with `landing_note` naming the screen and the
+    expected `FRANCHISE_LANDING` (M-3036).
 
     **The start route is recorded too** (`launch_start`: `task:<name>`, `cmd-start`, `seat-agent`,
     `direct-exe` or `already-running`; M-3037), so a receipt and the tuning gate can say how the
@@ -4245,25 +4226,19 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
             applied["why"] = (f"{applied['why']}; {data_path_why}" if applied.get("why")
                               else data_path_why)
     # The landing screen is the second signal (audit-cp M-3037): a launch whose pack enables a
-    # Mu_FranchiseOnly* mod opens FRANCHISE_LANDING, so landing on the vanilla rail means the mod
-    # did not load into the UI even when MMC applied it (M-3036: all four retracted runs landed on
+    # Mu_FranchiseOnly* mod opens FRANCHISE_LANDING, so landing on MAIN_MENU/MAIN_MENU_RAIL means the
+    # mod did not load into the UI even when MMC applied it (M-3036: all four retracted runs landed on
     # MAIN_MENU_RAIL). Recorded on every launch; it fails `applied_verified` only when the pack
     # enables that mod and this is not the direct route (which proves its own apply before starting).
-    landing_frame = progress.pop("landing_frame", None)
-    rail_words = landing_rail_words(landing_frame)
-    landing = landing_screen_signal(screen, landing_frame)
+    # The landing's OCR words are not a discriminator: the real modded landing carries the same
+    # AUTHENTIC / PERSONA ENGINE / ONLINE LEAGUES / TEAM PASS strip (M-3067 HIGH-1).
+    landing = landing_screen_signal(screen)
     franchise_mod = franchise_only_mod(config, applied)
     landing_note = None
     if landing == "vanilla" and franchise_mod is True and basis != "direct-exe":
-        if rail_words and screen == "FRANCHISE_LANDING":
-            landing_note = (f"the launch landed on {screen} with the vanilla main-menu rail words "
-                            f"({', '.join(rail_words)}), so it is the vanilla menu, not the modded "
-                            f"landing, and the pack's Mu_FranchiseOnly* mod did not load into the UI "
-                            f"(expected a FRANCHISE_LANDING without the rail)")
-        else:
-            landing_note = (f"the launch landed on {screen} (the vanilla main menu) although the pack "
-                            f"enables a Mu_FranchiseOnly* mod, so the mod did not load into the UI "
-                            f"(expected FRANCHISE_LANDING)")
+        landing_note = (f"the launch landed on {screen} (the vanilla main menu) although the pack "
+                        f"enables a Mu_FranchiseOnly* mod, so the mod did not load into the UI "
+                        f"(expected FRANCHISE_LANDING)")
         applied["verified"] = False
         applied["reason"] = landing_note
         applied["why"] = (f"{applied['why']}; {landing_note}" if applied.get("why")
@@ -4280,7 +4255,6 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
             "data_path_read_ns": data_path_read_ns, "data_path_note": data_path_note,
             "landing_screen": landing, "landing_screen_name": screen,
             "landing_franchise_mod": franchise_mod, "landing_note": landing_note,
-            "landing_rail_words": rail_words,
             "config_fingerprint": config, "applied": applied,
             "applied_verified": bool(applied.get("verified")),
             "splash": progress.get("splash"),
@@ -4800,12 +4774,7 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
                  splash=splash, offline=offline)
     splash.receipt["offline_continue"] = offline.receipt
     progress.update(splash=splash.receipt)
-    frame, screen = wait_menu(pilot, max(1.0, deadline - pilot.clock()), stall=load_stall)
-    # The landing look itself rides `progress` for the launch receipt's signal (audit-cp M-3052
-    # MED-1): a FRANCHISE_LANDING classification is ambiguous because the vanilla menu draws the
-    # Franchise cards behind its rail, and the frame's own words are what tell them apart. The
-    # public return stays `(screen, argv, refusal)` so every caller and test is unchanged.
-    progress.update(landing_frame=frame)
+    _, screen = wait_menu(pilot, max(1.0, deadline - pilot.clock()), stall=load_stall)
     return screen, argv, None
 
 
@@ -5426,7 +5395,11 @@ def _walk_to_tile(pilot, tile, folder):
 
 
 MAIN_MENU_SCREENS = ("MAIN_MENU", "MAIN_MENU_RAIL", "TITLE_SCREEN")
-MAIN_MENU_WORDS = LANDING_RAIL_WORDS                     # the mode rail (one table, two readers)
+# The vanilla main menu's mode-rail/header words. `_leave_to_main_menu` uses them to tell the main
+# menu from the Franchise landing page when it is backing out (a navigation read only). They are
+# **not** a modded/vanilla discriminator on FRANCHISE_LANDING: the real modded landing carries all
+# four in its own header and tagline (audit-cp M-3067 HIGH-1).
+MAIN_MENU_WORDS = ("AUTHENTIC", "PERSONA ENGINE", "ONLINE LEAGUES", "TEAM PASS")
 LIST_WORDS = frozenset({"CURRENT", "FRANCHISES", "CREATE", "NEW", "LEAGUE", "LEAGUES", "ACCEPT", "DELETE",
                         "BACK", "NEXT", "SELECT", "TIMES", "AM", "PM", "O"})    # CURRENT FRANCHISES' own words
 GLYPH_FOLDS = str.maketrans({"1": "I", "L": "I", "|": "I", "!": "I", "0": "O", "5": "S", "8": "B"})

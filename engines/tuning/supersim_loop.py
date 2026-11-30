@@ -125,6 +125,7 @@ import time
 # turns it off, and PC-2 (which has no such task) only uses one when it is named.
 DEFAULT_LAUNCH_TASK = "Mu Madden Research Launch"
 LAUNCH_TASK_ENV = "MU_LAUNCH_TASK"
+BOX_ENV = "MU_BOX"
 PC2_MACHINES = ("pc2",)
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -297,7 +298,10 @@ def resolve_launch_task(launch_task=None, *, route="mmc", env=None, machine=None
        every test that did not opt in keep launching exactly as they did.
 
     The `--direct-exe` route starts the game's own exe and never asks the pilot for a task, so it
-    resolves to None. `env`, `machine` and `under_test` are injectable for the tests."""
+    resolves to None. A box is PC-2 when either its pilot name (`MU_PILOT_MACHINE`/the host, through
+    `_machine_name`) or `MU_BOX` says so (audit-cp M-3067 LOW: a PC-2 shell that never set
+    `MU_PILOT_MACHINE` used to get PC-1's task and fail closed). `env`, `machine` and `under_test`
+    are injectable for the tests."""
     if route == "direct-exe":
         return None
     env = os.environ if env is None else env
@@ -308,6 +312,8 @@ def resolve_launch_task(launch_task=None, *, route="mmc", env=None, machine=None
     if under_test is None:
         under_test = bool(os.environ.get(UNDER_TEST_ENV))
     if under_test:
+        return None
+    if str(env.get(BOX_ENV) or "").strip().casefold() in PC2_MACHINES:
         return None
     machine = _machine_name() if machine is None else machine
     if str(machine or "").strip().casefold() in PC2_MACHINES:

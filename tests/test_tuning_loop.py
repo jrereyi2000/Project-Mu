@@ -731,6 +731,23 @@ def test_the_launch_task_precedence_is_explicit_then_inherited_then_default():
                                  under_test=False) is None
 
 
+def test_mu_box_pc2_suppresses_the_default_launch_task():
+    """M-3067 LOW: a PC-2 shell whose only box marker is `MU_BOX=pc2` (no `MU_PILOT_MACHINE` and a
+    host name that does not say pc2) must not get PC-1's default `Mu Madden Research Launch`; that
+    task does not exist on PC-2 and its refusal stops tuning. PC-1 still gets the default, and an
+    explicit task still wins."""
+    assert S.resolve_launch_task(None, env={"MU_BOX": "pc2"}, machine="pc1",
+                                 under_test=False) is None
+    assert S.resolve_launch_task(None, env={"MU_BOX": "PC2"}, machine="pc1",
+                                 under_test=False) is None
+    assert S.resolve_launch_task(None, env={"MU_BOX": "pc1"}, machine="pc1",
+                                 under_test=False) == S.DEFAULT_LAUNCH_TASK
+    assert S.resolve_launch_task(None, env={}, machine="pc1",
+                                 under_test=False) == S.DEFAULT_LAUNCH_TASK
+    assert S.resolve_launch_task("My Task", env={"MU_BOX": "pc2"}, machine="pc1",
+                                 under_test=False) == "My Task"
+
+
 def _task_run(tmp_path, *, launch_task=None):
     """One offline iteration, with each launch command's `env` kwarg captured."""
     targets = {"meta": {"seasons": [2015, 2025]},

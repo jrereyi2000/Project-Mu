@@ -1808,25 +1808,31 @@ def test_a_vanilla_landing_without_the_franchise_mod_is_not_a_failure(tmp_path, 
     assert out["applied_verified"] is True
 
 
-def test_the_rail_words_tell_a_vanilla_main_menu_from_franchise_landing():
-    """MED-1 (audit-cp M-3052): the vanilla menu draws the Franchise cards behind its rail, so the
-    catalog reads it as FRANCHISE_LANDING. The rail's own words make the read vanilla; a landing
-    without them stays modded."""
-    rail = Frame(None, ["FRANCHISE", "AUTHENTIC", "PERSONA ENGINE", "CREATE / LOAD"])
-    assert jobs.landing_rail_words(rail) == ["AUTHENTIC", "PERSONA ENGINE"]
-    assert jobs.landing_screen_signal("FRANCHISE_LANDING", rail) == "vanilla"
-    clean = Frame(None, ["FRANCHISE", "CONTINUE", "CREATE / LOAD"])
-    assert jobs.landing_rail_words(clean) == []
-    assert jobs.landing_screen_signal("FRANCHISE_LANDING", clean) == "modded"
-    # The frame is optional: a caller without one keeps the catalog's own classification.
+# The exact OCR lines of the real modded landing captured on PC-1 (M-3055 live probe):
+# `data/pilot_runs/2026-11-29_mu_tune_task_probe_m3052/steps/0004_FRANCHISE_LANDING.json`.
+_REAL_MODDED_LANDING_LINES = (
+    "SPORTS", "LEVEL", "Max. Level Reached", "TEAM PASS", "AUTHENTIC", "PERSONA ENGINE",
+    "ONLINE LEAGUES", "FRANCHISE", "CREATE/LOAD", "CONTINUE", "SEARCH", "PROFILE UNAVAILABLE")
+
+
+def test_the_real_modded_franchise_landing_reads_as_modded():
+    """M-3067 HIGH-1: the real modded landing's own header and tagline carry TEAM PASS and
+    AUTHENTIC / PERSONA ENGINE / ONLINE LEAGUES. Those words are **not** a vanilla discriminator
+    (579 of 587 corpus landings have them), so the catalog's FRANCHISE_LANDING classification is
+    what decides; only MAIN_MENU / MAIN_MENU_RAIL read vanilla."""
+    frame = Frame(None, list(_REAL_MODDED_LANDING_LINES))
+    assert jobs.landing_screen_signal("FRANCHISE_LANDING", frame) == "modded"
     assert jobs.landing_screen_signal("FRANCHISE_LANDING") == "modded"
-    assert jobs.landing_screen_signal("MAIN_MENU_RAIL", rail) == "vanilla"
+    assert jobs.landing_screen_signal("MAIN_MENU_RAIL", frame) == "vanilla"
+    assert jobs.landing_screen_signal("MAIN_MENU") == "vanilla"
 
 
-def test_a_franchise_landing_with_the_rail_words_fails_a_franchise_only_pack(
+def test_the_real_modded_landing_with_a_franchise_only_pack_is_verified(
         tmp_path, notices, monkeypatch):
-    """The MED-1 false positive in one receipt: the screen classifies as FRANCHISE_LANDING, but its
-    OCR carries the rail's words, so it is the vanilla menu and the pack did not load."""
+    """M-3067 HIGH-1, the red-first launch replay: the M-3055 live probe's own modded landing,
+    with a consumed `datapath` record and a fresh applied tree, must read `modded` and verify.
+    Before the fix its header/tagline words flipped it to `vanilla`, so every PC-1 tuning
+    iteration voided."""
     manager = tmp_path / "MMC"
     manager.mkdir()
     monkeypatch.setenv("MMC_CONFIG", pack_config(tmp_path, entries=_FRANCHISE_PACK))
@@ -1838,7 +1844,7 @@ def test_a_franchise_landing_with_the_rail_words_fails_a_franchise_only_pack(
         _applied_for_entries(tmp_path, _FRANCHISE_PACK)
         _consumed(tmp_path, _LIVE_DATAPATH)
 
-    frame = Frame(None, ["FRANCHISE", "AUTHENTIC", "PERSONA ENGINE", "CREATE / LOAD"])
+    frame = Frame(None, list(_REAL_MODDED_LANDING_LINES))
     monkeypatch.setattr(jobs, "wait_menu", lambda pilot, timeout, **kw: (frame, "FRANCHISE_LANDING"))
     fake, _ = fake_madden(start="FRANCHISE_LANDING")
     out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=run,
@@ -1846,12 +1852,12 @@ def test_a_franchise_landing_with_the_rail_words_fails_a_franchise_only_pack(
                       process_identity=lambda: launched_identity("Madden27.exe"),
                       fingerprint=lambda name: pack_config_fingerprint(tmp_path, name,
                                                                        entries=_FRANCHISE_PACK))
-    assert out["landing_screen"] == "vanilla"
+    assert out["landing_screen"] == "modded"
     assert out["landing_screen_name"] == "FRANCHISE_LANDING"
-    assert out["landing_rail_words"] == ["AUTHENTIC", "PERSONA ENGINE"]
-    assert out["applied_verified"] is False
-    assert "vanilla main-menu rail words" in out["applied"]["reason"]
-    assert "AUTHENTIC" in out["applied"]["reason"]
+    assert out["landing_note"] is None
+    assert "landing_rail_words" not in out
+    assert out["applied_verified"] is True
+    assert out["data_path_verified"] is True
 
 
 # ------------------------------------------- the launch route (audit-cp M-3037, M-3036)
