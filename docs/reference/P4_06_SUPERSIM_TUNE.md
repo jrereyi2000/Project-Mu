@@ -336,3 +336,37 @@ recorded here as a negative result rather than left open.
   (structural — inference, §8.2), `WR.receptions.rank25` 90, `RB.receptions.rank25` (1.33),
   `league.punt_punts_per_team_game` (punts per game is a drive-conversion problem, not a punt-distance one —
   §6's punt fields cannot reach it).
+
+## 9. Closing P4-06, 2026-11-30
+
+**Closed on the measured candidate (JR's call):** the loop has a logged history — the D48 baseline, one field
+iteration (§7) and five family probes (§8) — and the RB-receiving recipe **0.1823** (0.180 / 0.191 / 0.176,
+σ 0.0078 sample stdev) clears D48's `0.210` gate with 0 of 398 stats over 2.0 band widths in every repeat.
+
+**The space is exhausted, and that is why it is being closed rather than searched further.** Every lever it
+contains was tried at more than one setting, and every one is inside the 0.03 noise gate:
+
+| probe | result | verdict |
+|---|---|---|
+| one punt field, 8.5 → 14.5 (§7) | 0.2290 vs 0.2307 | no gain |
+| RB recipe, 9 fields (§8.1) | **0.1823** | gate passed |
+| RB + punt delta | 0.1800 vs 0.1823 | no gain |
+| target split 40/60 → 60/40 | 0.1837 vs 0.1823 | no gain |
+| `run_play` TFL clamps (§8.2) | 0.241 vs 0.2307 | no gain |
+
+**What is left is behavioural, not a constant the space holds.** At 0.1823 the pack's total yards (362.3 against
+342.0–373.8), points (22.96 against 21.7–24.8) and pass attempts (34.8 against 32.1–35.7) are all **inside** the
+bands, while `league.punt_punts_per_team_game` is **5.54 against 3.54–4.75**. Teams are not visibly stalling in the
+stat line; they are punting more often while producing the same output, which is a possession-model property (the
+sim has no drive-level or third-down asset at all — every supersim asset is a per-play probability).
+
+**The lead for whoever picks this up next** (measured, not yet probed): forced fumbles are **high**
+(`league.def_forced_fumbles_per_team_game` 1.10 against 0.67–0.90) while team turnovers are **low**
+(`league.turnovers_per_team_game` 0.925 against 1.16–1.46), and Sabos pins the cause in one field:
+`supersim_fumble_offenserecover_chance` is fixed at **82 %** (max and min both; vanilla rolls 45–55 %). An offence
+that recovers four fumbles in five keeps drives alive that a real offence loses — which both suppresses turnovers
+and inflates punting. That is a two-diff asset and a one-field probe, and a better first test than a
+drive-conversion space.
+
+**Still open, and not P4-06's:** `P4-07` (install the candidate into `Mu Base`) is JR's and remains ☐; the candidate
+stays in `Mu Tune` per `M-1413` §4.
