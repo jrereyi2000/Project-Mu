@@ -432,9 +432,12 @@ OFFSEASON_STOPS = {0: "STAFF", 1: "RE-SIGN", 2: "FA_PREP", 3: "FREE_AGENCY", 5: 
 
 # "2026. WEEK 1" (OCR reads 1 as I or l, and may drop the space: "WEEKI")
 _WEEK_RE = re.compile(r"\b(20\d\d)\s*[.:,]?\s*WEEK\s*([0-9IL|!O]{1,2})\b")
-# A week line with no year ("WEEK 18", the GAMEDAY tab's own card): enough to know this frame is a
-# regular-season hub, so a bare round word on it is a card, not the header (audit-cp M-3157 R2).
-_WEEK_N_RE = re.compile(r"\bWEEK\s*[0-9IL|!O]{1,2}\b")
+# A whole line that is only a week with no year ("WEEK 18", the GAMEDAY tab's own card): enough to
+# know this frame is a regular-season hub, so a bare round word on it is a card, not the header
+# (audit-cp M-3157 R2). Anchored to the whole line on purpose (M-3166 N-1): a news ticker sentence
+# that merely mentions "Week 18 Top Performer" is not a week line, and the real WILDCARD-week hub
+# carries exactly that ticker beside its "WILDCARD" header.
+_WEEK_N_RE = re.compile(r"^\s*WEEK\s*[0-9IL|!O]{1,2}\s*$")
 _PHASE_RE = re.compile(r"\b(20\d\d)\s*[.:,]\s*([A-Z][A-Z &\-]{2,30})")
 # ------------------------------------------------------------------------------- helpers
 def env(key, default=None):
@@ -5163,13 +5166,14 @@ def _settle_retry(pilot, before, fingerprint, stamp_before, poll):
         if not _same_week_read(before, head):
             return "moved"
         try:
-            moved = fingerprint() != stamp_before
+            now = fingerprint()
         except Exception:      # noqa: BLE001 - an unreadable save is not proof it did not move
             return "unreadable"
-        if moved:
+        if now is None:
+            return "unreadable"          # `_save_stamp` returns None on OSError (M-3166 N-2)
+        if now != stamp_before:
             return "moved"
     return "same"
-
 
 def _sim_one_week(pilot, poll=3.0, timeout=SIM_TIMEOUT, fingerprint=None):
     """One week's advance, with JR's rule for a FORCE ADVANCE flyout that will not clear.

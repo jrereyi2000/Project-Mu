@@ -209,10 +209,14 @@ second stalled week hands back (M-3137 L1). **Only a distinct week is comparable
 regular-season `WEEK n` or a postseason round, never a preseason week or an offseason stage, both of
 which `read_header` reads with `week: None` — two of them are "can't tell", and that hands back with
 both reads on the receipt rather than pressing a second FORCE ADVANCE. **A round counts only when the
-header line says it** (audit-cp M-3157 R2/(c)): on a frame that also carries a year-less `WEEK n`
-line, a bare round word is a news card, not the header — the live week-18 hub's card says `WILDCARD`
+header line says it** (audit-cp M-3157 R2/(c)): on a frame that carries a line which is only a year-less
+`WEEK n`, a bare round word is a news card, not the header — the live week-18 hub's card says `WILDCARD`
 beside its own `WEEK 18`, and reading that as the round made a week-18 late sim look like the
-`WILDCARD WEEK` hub — so only `<ROUND> WEEK` (or the year form) names the round there. A same-week
+`WILDCARD WEEK` hub — so only `<ROUND> WEEK` (or the year form) names the round there. The line is
+anchored whole on purpose: a news ticker that merely mentions "Week 18 Top Performer" is not a week
+line, so the real WILDCARD-week hub (which carries that ticker) keeps its read. Over the 15,578
+saved looks the rule changes **11** reads against the parent: the 7 week-18 frames now read nothing
+and 4 CUT DAY tiles no longer read `DRAFT`; no other frame changes (M-3166 N-1). A same-week
 retry also needs the autosave's own mtime/size **unchanged** since before the first Space: a save that
 moved under the flyout carries on as a late sim and never presses again (audit-cp M-3150).
 **No fingerprint, or a stamp that cannot be read, is "can't tell"** and hands back — the OCR read
