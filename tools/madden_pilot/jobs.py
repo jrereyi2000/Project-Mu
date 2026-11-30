@@ -4046,15 +4046,17 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
 
     **The receipt also proves the launch's own data path** (`data_path_expected`,
     `data_path_actual`, `data_path_verified`, `data_path_source`, `data_path_file`,
-    `data_path_old_file`): MMC starts `Madden27.exe -dataPath "ModData\\<pack>"` on PC-2, while MMC
-    v1.1.0.7 + EA AntiCheat on PC-1 starts a plain `"Madden27.exe"` and writes `<install>\\datapath`
-    instead (live read, M-3001). The command line is compared with `ModData\\<pack>`
-    case-insensitively (`/` and `\\` alike, and an absolute path whose own tail is that argument).
-    When it carries no `-dataPath` at all, `Madden27.exe`'s `dpapi.dll` **consumes** the record by
-    renaming it to `datapath.old`, so a verified launch has `datapath` **absent** and a
-    `datapath.old` that names the pack **and** is this launch's (mtime within the 2 s clock
-    tolerance of the start, unless MMC reused the tree, and never later than the process's own
-    start). A still-present `datapath` is `data_path_verified: false` — MMC wrote it but the game
+    `data_path_old_file`, `data_path_read_ns`): MMC starts `Madden27.exe -dataPath "ModData\\<pack>"`
+    on PC-2, while MMC v1.1.0.7 + EA AntiCheat on PC-1 starts a plain `"Madden27.exe"` and writes
+    `<install>\\datapath` instead (live read, M-3001). The command line is compared with
+    `ModData\\<pack>` case-insensitively (`/` and `\\` alike, and an absolute path whose own tail is
+    that argument). When it carries no `-dataPath` at all, `Madden27.exe`'s `dpapi.dll` **consumes**
+    the record by renaming it to `datapath.old`, so a verified launch has `datapath` **absent** and a
+    `datapath.old` that names the pack **and** is this launch's (its mtime is MMC's write time, so
+    within the 2 s clock tolerance of the start unless MMC reused the tree, and never later than the
+    process's own start). The read is taken **after the menu wait** — a stable screen — not at
+    process start, because the rename happens during the load, and `data_path_read_ns` records when
+    it ran. A still-present `datapath` is `data_path_verified: false` — MMC wrote it but the game
     never read it, so the run may be vanilla (audit-cp M-3037, from M-3036's four retracted runs) —
     and so is an absent/unreadable/stale/wrong-pack `datapath.old`; `data_path_source` says which
     answered (`command_line`, `datapath_old`, `datapath_file` for the unconsumed live file, or
@@ -4166,6 +4168,11 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     # game did not read it. A tree MMC reused was not applied by this launch, so its record may
     # predate the start (M-3002).
     where = install if install is not None else install_dir()
+    # Read **after** the menu wait (the stable screen), not at process start: `dpapi.dll` renames the
+    # record during the load, so a read taken before the game is up could see the not-yet-consumed
+    # file (audit-cp M-3048). The read time rides the receipt so a recheck can order it against the
+    # launch start and the consumed record's mtime.
+    data_path_read_ns = time.time_ns()
     datapath_files = read_datapath_files(where, since=launch_started)
     datapath_file = datapath_files[DATAPATH_FILE]
     datapath_old_file = datapath_files[DATAPATH_OLD]
@@ -4214,7 +4221,7 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
             "data_path_expected": data_path_expected, "data_path_actual": data_path_actual,
             "data_path_verified": data_path_verified, "data_path_source": data_path_source,
             "data_path_file": datapath_file, "data_path_old_file": datapath_old_file,
-            "data_path_note": data_path_note,
+            "data_path_read_ns": data_path_read_ns, "data_path_note": data_path_note,
             "landing_screen": landing, "landing_screen_name": screen,
             "landing_franchise_mod": franchise_mod, "landing_note": landing_note,
             "config_fingerprint": config, "applied": applied,

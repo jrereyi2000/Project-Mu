@@ -910,6 +910,19 @@ def test_the_void_names_the_launch_route_it_read(tmp_path):
     assert "task:Mu Madden Launch" in entry["void"] and "7/7" in entry["void"]
 
 
+def test_an_already_running_game_cannot_pass_on_its_own_screen(tmp_path):
+    """M-3048: an `already-running` receipt records the screen that game is already on. A vanilla
+    landing still voids it, and the message names the route so it is never read as this run's start."""
+    clean = {"applied_verified": True, "data_path_verified": True,
+             "data_path_actual": "ModData\\Mu Tune", "data_path_expected": "ModData\\Mu Tune",
+             "landing_screen": "vanilla", "landing_screen_name": "MAIN_MENU_RAIL",
+             "launch_start": "already-running"}
+    ok, why = S.launch_gate(clean, "mmc")
+    assert ok is False and "vanilla main menu" in why and "already-running" in why
+    assert S.launch_gate({**clean, "landing_screen": "modded",
+                          "landing_screen_name": "HUB_WEEKLY"}, "mmc") == (True, None)
+
+
 def test_a_void_baseline_is_run_again_rather_than_read_as_done():
     """`next_change` only treats a scored baseline as done (a void one is on disk with score None)."""
     blank = {"change": None, "score": None, "void": "stale"}

@@ -243,7 +243,10 @@ python3 -c "from pipeline import mod_packs; print(mod_packs.pack_fingerprint('Mu
   live file — always a `false` — or `"none"`), **`data_path_file`** and **`data_path_old_file`**
   (`read_datapath_file`/`read_datapath_files`: `present`/`text`/`mtime_ns`/`fresh` for each record)
   and **`data_path_verified`** — `true` only when the command line names this pack, or `datapath` is
-  gone and `datapath.old` names the pack and is fresh. A CLI `-dataPath` naming **another** pack is
+  gone and `datapath.old` names the pack and is fresh. A Windows rename keeps the mtime, so a
+  consumed `datapath.old` carries MMC's write time (after the launch start), and the launch reads it
+  after the menu wait, not at process start (`data_path_read_ns`; audit-cp M-3048). A CLI
+  `-dataPath` naming **another** pack is
   `false` even if a record agrees (fail closed); with no `-dataPath`, a live `datapath`, a stale or
   wrong-pack `datapath.old`, or no record at all is `false` **and** fails `applied_verified`; an
   unreadable line is `null` and fails nothing in the job. Freshness means `datapath.old`'s mtime at or

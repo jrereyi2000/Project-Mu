@@ -317,7 +317,13 @@ def launch_gate(receipt, route):
       `FRANCHISE_LIST` or a hub). `MAIN_MENU` / `MAIN_MENU_RAIL` is the vanilla rail, and M-3036's
       four retracted runs all landed there with the Franchise mod enabled, so it voids; `"other"`,
       `None` or a missing field is unproven and voids as well. This applies on both routes: a
-      direct-exe start that lands vanilla did not load the pack either.
+      direct-exe start that lands vanilla did not load the pack either. It applies to an
+      `already-running` receipt too — the screen recorded is the one that game is already on — and
+      to a `mmc-reused` basis: those launches are not exempt, and the void names the route so an
+      operator can tell an already-up vanilla game from this run's own start (audit-cp M-3048).
+      The data-path freshness exemption for `mmc-reused` is unchanged (the relaxed record must still
+      name the pack, and a live `datapath` still fails): it is the receipt's own `basis` rule from
+      M-3002/M-3037, not a landing rule.
 
     The `--direct-exe` route (D41) is exempt from the **data-path** check only: it starts
     `Madden27.exe` itself with no arguments and proves the pack with `direct_state`/`datapath.old`

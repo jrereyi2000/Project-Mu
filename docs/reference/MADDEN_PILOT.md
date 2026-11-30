@@ -1161,7 +1161,7 @@ live PC-1 reads M-3001/M-3036, audit-cp M-3037):
 - **`data_path_file`** / **`data_path_old_file`** — `read_datapath_file`'s reading of `<install>\datapath` and of
   `<install>\datapath.old`: each `path`, `present`, `text`, `mtime_ns` and `fresh` (whether its mtime is within
   2 s of, or after, this launch's start), or the same dict with `present: false` when it is missing.
-  `read_datapath_files` returns both in one call;
+  `read_datapath_files` returns both in one call; **`data_path_read_ns`** is when the launch took that read;
 - **`data_path_verified`** — a tri-state:
   - **`true`** when the command line carries that path (case-insensitive, `/` and `\` alike, doubled separators
     and `.` segments folded, and an absolute path whose own segment-bounded tail is that argument — source
@@ -1189,7 +1189,11 @@ un-renamed `datapath` is the opposite of proof: on 2026-11-29 all four retracted
 "datapath older than the process" clause; both are replaced by the consumption rule above. The records
 persist after the game exits, so freshness still matters — a stale `datapath.old` from an earlier pack is
 `false` — and the supersim loop's `clear_applied_tree` deletes both records before every MMC-route launch
-(§5.10's tuning void; `M-3037` confirms that is what makes a fresh `.old` meaningful).
+(§5.10's tuning void; `M-3037` confirms that is what makes a fresh `.old` meaningful). A Windows rename
+keeps the mtime, so a consumed `datapath.old` carries **MMC's write time** (after the launch start): do not
+look for a rename-time stamp, and take the read **after the game reaches a stable screen** — `dpapi` renames
+the record during the load — which is what `launch` does after `wait_menu` and what `data_path_read_ns`
+records (audit-cp M-3048).
 
 **Why the file at all (M-3001).** A single live launch on PC-1 read `command_line: "Madden27.exe"`,
 `data_path: null`, parent `EAAntiCheat.GameServiceLauncher.exe`. The command line is readable for a

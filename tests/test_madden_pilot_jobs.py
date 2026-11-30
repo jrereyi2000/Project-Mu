@@ -1525,6 +1525,9 @@ def test_a_consumed_datapath_old_with_a_bare_command_line_is_verified(tmp_path, 
     assert out["data_path_actual"] == _LIVE_DATAPATH
     assert out["data_path_file"]["present"] is False
     assert out["data_path_old_file"]["present"] is True and out["data_path_old_file"]["fresh"] is True
+    # The read happens after the menu wait (the record was already on disk), and says when (M-3048).
+    assert isinstance(out["data_path_read_ns"], int)
+    assert out["data_path_read_ns"] >= out["data_path_old_file"]["mtime_ns"]
     assert out["applied_verified"] is True and out["applied"]["verified"] is True
 
 
