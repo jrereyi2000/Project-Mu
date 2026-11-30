@@ -97,6 +97,7 @@ class League:
         self.first_save = 2026
         self.ready = (True, True, True)
         self.has_stop = True                # relationship_producer_runs.stop (2027_03_03)
+        self.has_obs_stop = True            # relationship_roster_observations.stop (2027_03_04)
 
 
 class LeagueCursor(store_tests.FakeCursor):
@@ -117,7 +118,8 @@ class LeagueCursor(store_tests.FakeCursor):
         return [(LEAGUE,)]
 
     def q_ready(self):
-        return [(self.league.ready[0] and self.league.has_stop, self.league.ready[1], self.league.ready[2])]
+        producers = self.league.ready[0] and self.league.has_stop and self.league.has_obs_stop
+        return [(producers, self.league.ready[1], self.league.ready[2])]
 
     def q_universe(self, league):
         return [(UNIVERSE,)]
@@ -129,15 +131,16 @@ class LeagueCursor(store_tests.FakeCursor):
         return [(p['pgid'], pid) for pid, p in self.league.players.items() if p['pgid'] in pgids]
 
     # producer tables
-    def q_prev_obs(self, league, season, _s, tick):
-        points = sorted({k[1:3] for k in self.obs if k[0] == league and k[1:3] < (season, tick)})
+    def q_prev_obs(self, league, season, _s, tick, _t, stop):
+        points = sorted({k[1:4] for k in self.obs
+                         if k[0] == league and k[1:4] < (season, tick, stop)})
         return [points[-1]] if points else []
 
-    def q_obs(self, league, season, tick):
-        return sorted((k[3], v[0]) for k, v in self.obs.items() if k[:3] == (league, season, tick))
+    def q_obs(self, league, season, tick, stop):
+        return sorted((k[4], v[0]) for k, v in self.obs.items() if k[:4] == (league, season, tick, stop))
 
     def q_obs_hist(self, league, seasons, last):
-        return [(k[1], k[2], k[3], v[0]) for k, v in self.obs.items()
+        return [(k[1], k[2], k[4], v[0]) for k, v in self.obs.items()
                 if k[0] == league and k[1] in seasons and k[2] <= last]
 
     def _runs(self):
@@ -216,7 +219,7 @@ class LeagueCursor(store_tests.FakeCursor):
     def q_contracts_prior(self, pids, upto):
         return [(c['id'], c['player_id'], c['team_id'], c['status'], c['season'], c['length'],
                  c['total_value'], c['bonus'], c['no_trade_clause'], c['incentive'],
-                 c['signed_season'], c['signed_week'])
+                 c['signed_season'], c['signed_week'], c['years_remaining'])
                 for c in self.league.contracts if c['player_id'] in pids and c['id'] <= upto]
 
     def q_contract_years(self, season):
@@ -300,7 +303,7 @@ def test_run_tick_week1_offseason_and_next_season(rel_store, aliases):
     from personality.core import Identity
     assert {e['subject']['persona_id'] for e in call['events']} == {Identity(UNIVERSE, 'player', 'birth-1').persona_id}
     assert all('subject_alias' not in e and 'facet_key' not in e for e in call['events'])
-    assert {(k[2], k[3]) for k in cur.obs} == {(1, 1), (1, 2), (1, 3), (1, 4), (1, 5), (1, 6)}
+    assert {(k[2], k[4]) for k in cur.obs} == {(1, 1), (1, 2), (1, 3), (1, 4), (1, 5), (1, 6)}
 
     # same inputs: NOOP, nothing new appended
     again = runner.run_tick(cur, 2026, 1)
@@ -439,6 +442,27 @@ def test_a_contract_year_rollover_is_not_a_resign(rel_store, aliases):
     assert runner.run_tick(cur, 2027, 2)['counts']['rules']['resign_recognition@producers-v2'] == 1
 
 
+def test_a_same_terms_rescan_with_more_years_is_a_new_deal(rel_store, aliases):
+    """HIGH INFO on M-3046 (M-3062): `signed_season`/`signed_week` are NULL on every database, so a re-sign on the
+    same terms is invisible to `contract_terms` and was suppressed. A rising `years_remaining` cannot be a rollover
+    (that only ever decrements it), so it marks the new deal: 1 recognition."""
+    lg = base_league()
+    lg.contracts = [contract(1, 3, 2, season=2026, years=1, length=3, total=48_000_000, bonus=12_000_000)]
+    cur = LeagueCursor(lg)
+    runner.run_tick(cur, 2026, 1)
+    lg.contracts[0]['status'] = 'SUPERSEDED'
+    lg.contracts.append(contract(2, 3, 2, season=2026, years=4, length=3, total=48_000_000, bonus=12_000_000))
+    re_signed = runner.run_tick(cur, 2026, 2)
+    assert re_signed['counts']['rules']['resign_recognition@producers-v2'] == 1
+    (rec,) = by_rule(cur, 'resign_recognition')
+    assert rec['source_refs'] == [{'namespace': 'mu-producer', 'key': 'player_contracts:2'}]
+
+    # a re-scan whose years_remaining did not grow stays suppressed
+    lg.contracts[1]['status'] = 'SUPERSEDED'
+    lg.contracts.append(contract(3, 3, 2, season=2026, years=4, length=3, total=48_000_000, bonus=12_000_000))
+    assert runner.run_tick(cur, 2026, 3)['counts']['rules'].get('resign_recognition@producers-v2', 0) == 0
+
+
 def test_two_stops_on_one_tick_keep_their_own_runs(rel_store, aliases):
     """MED-2 on M-3029: the free-agency waves 1 and 2 both tick at 26. Keyed on the tick alone, wave 2 overwrote
     wave 1's receipt and re-emitted its events as 1,491 corrections; keyed by stop, each stop owns its run and
@@ -491,6 +515,48 @@ def test_previous_run_at_wave_two_selects_wave_one(rel_store, aliases):
     assert seen.get('stop') == 2
 
 
+def test_previous_observation_at_wave_two_is_wave_one(rel_store, aliases):
+    """MED-2 LOW-4 on M-3046 (M-3062): the roster observation is keyed by stop too, so free agency wave 2
+    (tick 26, stop 2) diffs against wave 1's roster instead of tick 25's. Sign-to-B in wave 1 then trade-to-C in
+    wave 2 therefore emits B's departure and C's arrival; against tick 25 it read as an unexplained None -> C
+    change and `move_events` dropped both moves as `cause_unknown` (the A -> B -> C collapse)."""
+    lg = base_league()
+    cur = LeagueCursor(lg)
+    runner.run_tick(cur, 2026, 25)                               # the baseline: player 5 is a free agent
+    assert sources.previous_observation(cur, LEAGUE, 2026, 25, stop=2)['roster']['5'] is None
+
+    # wave 1: player 5 signed by team 2 through the FREE_AGENCY run
+    lg.player_seasons[(5, 2026)] = (2, 'QB', 85, None)
+    lg.lo_runs = [(22, 2026, 26, 'FREE_AGENCY', {'sign': [{'pgid': 500}]})]
+    wave1 = runner.run_tick(cur, 2026, 26, stop=1)
+    assert wave1['counts']['observations'] == len(lg.player_seasons)
+    rules = {e['source_event_id']: e for e in by_rule(cur, '')}
+    assert rules['mu:arrive:2026:26:5:2']['payload']['rule'] == 'arrival_sign@producers-v2'
+    assert cur.obs[(LEAGUE, 2026, 26, 1, 5)] == (2, 'SAVE')
+
+    # wave 2: the same player traded to team 1 (the FA tick's second real stop)
+    lg.player_seasons[(5, 2026)] = (1, 'QB', 85, None)
+    lg.lo_runs.append((23, 2026, 26, 'FREE_AGENCY',
+                       {'trade': [{'from_team_index': 1, 'to_team_index': 0, 'pgids': [500], 'picks': []}]}))
+    prev = sources.previous_observation(cur, LEAGUE, 2026, 26, stop=2)
+    assert (prev['season'], prev['tick'], prev['roster']['5']) == (2026, 26, 2)
+    wave2 = runner.run_tick(cur, 2026, 26, stop=2)
+    assert wave2['counts']['corrections'] == 0
+
+    held = {e['source_event_id']: e for e in by_rule(cur, '')}
+    assert held['mu:depart:2026:26:5:2']['payload']['rule'] == 'departure_trade@producers-v2'
+    assert held['mu:arrive:2026:26:5:1']['payload']['rule'] == 'arrival_trade@producers-v2'
+    assert all('cause_unknown' not in (e['payload'].get('flags') or []) for e in held.values())
+    # wave 1's observation rows are untouched by wave 2's save
+    assert cur.obs[(LEAGUE, 2026, 26, 1, 5)] == (2, 'SAVE')
+    assert cur.obs[(LEAGUE, 2026, 26, 2, 5)] == (1, 'SAVE')
+
+    # the SQL itself filters and orders by stop, not tick alone
+    rec = _RecordingCursor(None)
+    assert sources.previous_observation(rec, LEAGUE, 2026, 26, stop=2) is None
+    assert 'stop < %s' in rec.sql[0] and 'ORDER BY season DESC, tick DESC, stop DESC' in rec.sql[0]
+
+
 def test_run_tick_never_creates_staff_personas(rel_store, aliases, monkeypatch):
     """MED-1 on M-3046 (JR's ruling, 2026-11-29): persona creation stays in the reviewed personality_inventory
     staff flow. `run_tick` creates no coach persona, lifecycle person or `persona_core_profiles` row — live or
@@ -537,7 +603,8 @@ def test_tables_ready_asks_for_the_runs_stop_column():
     so a database migrated only to 2027_01_28 is refused before any query names `stop`."""
     cur = _RecordingCursor((True, True, True))
     assert sources.tables_ready(cur)['producers'] is True
-    assert "attname = 'stop'" in cur.sql[0]
+    assert cur.sql[0].count("attname = 'stop'") == 2
+    assert 'relationship_roster_observations' in cur.sql[0]
     assert sources.tables_ready(_RecordingCursor((False, True, True)))['producers'] is False
 
 
@@ -551,6 +618,18 @@ def test_a_runs_table_without_the_stop_column_is_not_ready(rel_store, aliases):
     with pytest.raises(runner.NotMigratedError):
         runner.run_tick(cur, 2026, 1)
     assert cur.runs == {}
+
+
+def test_an_observations_table_without_the_stop_column_is_not_ready(rel_store, aliases):
+    """MED-2 LOW-4 on M-3046 (M-3062): the roster observation is keyed by stop too, so a database migrated only to
+    2027_03_03 is refused rather than writing an observation without one."""
+    lg = base_league()
+    lg.has_obs_stop = False
+    cur = LeagueCursor(lg)
+    assert sources.tables_ready(cur) == {'producers': False, 'relationships': True, 'lifecycle': True}
+    with pytest.raises(runner.NotMigratedError):
+        runner.run_tick(cur, 2026, 1)
+    assert cur.runs == {} and cur.obs == {}
 
 
 def test_record_failure_never_overwrites_a_good_run(rel_store, aliases):

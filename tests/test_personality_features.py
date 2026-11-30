@@ -570,14 +570,20 @@ def test_coaching_tree_hiring_follows_owner_hiring_off_by_default():
     assert pf._off('coaching_tree_hiring')['mode'] == 'off'
 
 
-def test_producers_require_the_runs_stop_migration():
-    """audit-cp M-3046 MED-2 LOW-3: a run writes `relationship_producer_runs.stop`, so the producers feature
-    requires that migration as well as the tables one; a database with only 2027_01_28 applied is refused."""
+def test_producers_require_the_stop_migrations():
+    """audit-cp M-3046 MED-2 LOW-3/LOW-4: a run writes `stop` on both its receipt and its roster observation, so
+    the producers feature requires those migrations as well as the tables one; a database with only 2027_01_28
+    (or only 2027_03_03) applied is refused."""
     assert pf.migrations_for('producers') == ('2027_01_28_relationship_producers.sql',
-                                              '2027_03_03_relationship_producer_runs_stop.sql')
+                                              '2027_03_03_relationship_producer_runs_stop.sql',
+                                              '2027_03_04_relationship_roster_observations_stop.sql')
     assert all((pf.MIGRATIONS / m).exists() for m in pf.migrations_for('producers'))
     cur = FakeCursor()
     assert pf.migration_applied(cur, 'producers') == (True, None)
+    cur.ledger.discard(pf.version_of(pf.MIGRATIONS / '2027_03_04_relationship_roster_observations_stop.sql'))
+    ok, why = pf.migration_applied(cur, 'producers')
+    assert ok is False and '2027_03_04_relationship_roster_observations_stop.sql' in why
+    cur = FakeCursor()
     cur.ledger.discard(pf.version_of(pf.MIGRATIONS / '2027_03_03_relationship_producer_runs_stop.sql'))
     ok, why = pf.migration_applied(cur, 'producers')
     assert ok is False and '2027_03_03_relationship_producer_runs_stop.sql' in why

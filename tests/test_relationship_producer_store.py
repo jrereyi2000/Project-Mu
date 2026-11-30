@@ -88,13 +88,13 @@ class FakeCursor:
             # keyed by league, season, tick, stop, rules_version (the stop separates two stops in one tick)
             self.runs[tuple(values[:5])] = tuple(deepcopy(row[c]) for c in store._RUN_COLUMNS)
         elif text.startswith('DELETE FROM relationship_roster_observations'):
-            league, season, tick, keep = params
-            for key in [k for k in self.obs if k[:3] == (league, season, tick) and k[3] not in keep]:
+            league, season, tick, stop, keep = params
+            for key in [k for k in self.obs if k[:4] == (league, season, tick, stop) and k[4] not in keep]:
                 del self.obs[key]
         elif text.startswith('INSERT INTO relationship_roster_observations'):
-            league, season, tick, source, players, teams = params
+            league, season, tick, stop, source, players, teams = params
             for p, t in zip(players, teams):
-                self.obs[(league, season, tick, p)] = (t, source)
+                self.obs[(league, season, tick, stop, p)] = (t, source)
             self.rowcount = len(players)
         elif text.startswith('INSERT INTO relationship_pending_events'):
             league, sids, facets, aliases, envelopes, reasons, statuses = params
@@ -422,12 +422,17 @@ def test_record_run_validates():
         store.record_run(FakeCursor(), _run(input_hash=None))
 
 
-def test_save_observations_replaces_the_tick():
+def test_save_observations_replaces_the_stop():
     cur = FakeCursor()
     assert store.save_observations(cur, LEAGUE, 2026, 1, [{'player_id': 1, 'team_id': 5},
                                                          {'player_id': 2, 'team_id': None}], 'SAVE') == 2
     assert store.save_observations(cur, LEAGUE, 2026, 1, [{'player_id': 1, 'team_id': 6}], 'CATCHUP') == 1
-    assert cur.obs == {(LEAGUE, 2026, 1, 1): (6, 'CATCHUP')}
+    assert cur.obs == {(LEAGUE, 2026, 1, 1, 1): (6, 'CATCHUP')}
+    # a second stop at the same tick keeps its own rows: it never overwrites stop 1's observation
+    assert store.save_observations(cur, LEAGUE, 2026, 1, [{'player_id': 1, 'team_id': 7}], 'SAVE', stop=2) == 1
+    assert cur.obs == {(LEAGUE, 2026, 1, 1, 1): (6, 'CATCHUP'), (LEAGUE, 2026, 1, 2, 1): (7, 'SAVE')}
+    with pytest.raises(ValueError):
+        store.save_observations(cur, LEAGUE, 2026, 1, [{'player_id': 1}], 'SAVE', stop=0)
     with pytest.raises(ValueError):
         store.save_observations(cur, LEAGUE, 2026, 1, [{'player_id': 1}, {'player_id': 1}], 'SAVE')
     with pytest.raises(ValueError):
@@ -504,7 +509,7 @@ def test_observation_failure_mid_batch_restores_the_tick():
     cur.fail_on = 'INSERT INTO relationship_roster_observations'
     with pytest.raises(RuntimeError):
         store.save_observations(cur, LEAGUE, 2026, 1, [{'player_id': 2, 'team_id': 5}], 'SAVE')
-    assert cur.obs == {(LEAGUE, 2026, 1, 1): (5, 'SAVE')}
+    assert cur.obs == {(LEAGUE, 2026, 1, 1, 1): (5, 'SAVE')}
 
 
 def test_flush_failure_leaves_rows_pending(rel_store, aliases):
@@ -629,6 +634,24 @@ def test_the_stop_migration_carries_the_run_key_with_stop():
     assert 'PRIMARY KEY (league_id, season, tick, stop, rules_version)' in stop_migration
     assert 'stop SMALLINT NOT NULL DEFAULT 1' in init_db
     assert 'PRIMARY KEY (league_id, season, tick, stop, rules_version)' in init_db
+
+
+def test_the_stop_migration_carries_the_observation_key_with_stop():
+    """MED-2 LOW-4 (M-3062): the roster observation is keyed by stop like the run, and `init_db.sql` already has
+    both, so a fresh database and a migrated one agree. The migration is re-runnable (guarded add/drop)."""
+    obs_migration = ' '.join((ROOT / 'db' / 'migrations' /
+                              '2027_03_04_relationship_roster_observations_stop.sql').read_text().split())
+    init_db = ' '.join((ROOT / 'db' / 'init_db.sql').read_text().split())
+    assert obs_migration.startswith('-- ') and 'BEGIN;' in obs_migration
+    assert obs_migration.endswith('COMMIT;')
+    assert 'ALTER TABLE relationship_roster_observations ADD COLUMN IF NOT EXISTS stop SMALLINT NOT NULL' in \
+        obs_migration
+    assert 'relationship_roster_observations_pkey' in obs_migration
+    assert 'PRIMARY KEY (league_id, season, tick, stop, player_id)' in obs_migration
+    table = init_db[init_db.index('CREATE TABLE IF NOT EXISTS relationship_roster_observations'):]
+    table = table[:table.index(');')]
+    assert 'stop SMALLINT NOT NULL DEFAULT 1 CHECK (stop >= 1)' in table
+    assert 'PRIMARY KEY (league_id, season, tick, stop, player_id)' in table
 
 
 # ---------------------------------------------------------------- opt-in scratch schema (never run by default)

@@ -24,7 +24,7 @@ Input shapes (all plain dicts; extra keys are ignored):
     jr_move (bool), above_minimum (bool, SIGN only)}
   contract (recognition / contract_year):
     {contract_id, player_id, team_id, season, tick, status, years_remaining, origin,
-     superseded_contract_id, superseded_team_id, jr_move}
+     superseded_contract_id, superseded_team_id, superseded_years_remaining, jr_move}
   injury (injury_situation / injury_resolved): {injury_id, player_id, team_id, season, tick, injury_type,
     weeks_remaining, is_ir, origin}; the caller passes the first row of a stint (and, for resolved, the healed tick).
   award: {award_id, season, tick, award_type, team_id, player_id | coach_id, origin}
@@ -506,6 +506,18 @@ def move_events(prev, curr, cause, *, source="SAVE"):
     return out
 
 
+def rising_years(years, previous_years):
+    """True when a re-scanned contract carries more years remaining than the row it superseded.
+
+    `signed_season`/`signed_week` are NULL on every database (0% filled), so a same-terms re-sign is invisible to
+    `contract_terms`. A rising `years_remaining` with otherwise identical terms is that re-sign: Madden only ever
+    decrements it at the contract-year rollover, so growth means a new deal (audit-cp M-3046 HIGH INFO)."""
+    try:
+        return years is not None and previous_years is not None and int(years) > int(previous_years)
+    except (TypeError, ValueError):
+        return False
+
+
 def recognition(contract, *, source="SAVE"):
     """treatment recognition (positive) for a new ACTIVE contract replacing a SUPERSEDED one on the same team (a
     re-sign or extension), or None.
@@ -523,7 +535,8 @@ def recognition(contract, *, source="SAVE"):
             or contract.get("superseded_team_id") != contract.get("team_id")):
         return None
     terms, before = contract.get("terms"), contract.get("superseded_terms")
-    if terms is not None and before is not None and terms == before:
+    if (terms is not None and before is not None and terms == before
+            and not rising_years(contract.get("years_remaining"), contract.get("superseded_years_remaining"))):
         return None
     refs = [source_ref("player_contracts", contract["contract_id"]),
             source_ref("player_contracts", contract["superseded_contract_id"])]

@@ -35,6 +35,7 @@ unknown (tenure facts with flag cause_unknown, never a treatment).
 import json
 
 from engines.relationship_producers import calendar as cal
+from engines.relationship_producers import rules as producer_rules
 
 LAST_GAME_TICK = cal.LAST_GAME_TICK
 PLAYOFF_ROUNDS = {'WILD_CARD': 1, 'DIVISIONAL': 2, 'CONFERENCE': 3, 'SUPER_BOWL': 4}
@@ -87,14 +88,20 @@ def league_id(cur):
 def tables_ready(cur):
     """{'producers': bool, 'relationships': bool, 'lifecycle': bool}.
 
-    `producers` needs the runs table **and** its `stop` column: `2027_03_03_relationship_producer_runs_stop.sql`
-    adds the column that keys the free-agency waves (audit-cp MED-2 on M-3029), and a database with the table but
-    not the column would fail `run_tick` on an undefined column — and then fail `record_failure` too (audit-cp
-    M-3046 MED-2 LOW-3). Checking the column here raises `NotMigratedError` cleanly before any query names it."""
+    `producers` needs the runs table, the observations table **and** each one's `stop` column:
+    `2027_03_03_relationship_producer_runs_stop.sql` keys the free-agency waves (audit-cp MED-2 on M-3029) and
+    `2027_03_04_relationship_roster_observations_stop.sql` keys each stop's roster observation (audit-cp M-3046
+    MED-2 LOW-4). A database with the tables but not the columns would fail `run_tick` on an undefined column — and
+    then fail `record_failure` too (audit-cp M-3046 MED-2 LOW-3). Checking the columns here raises
+    `NotMigratedError` cleanly before any query names them."""
     row = _one(cur, '''/* q:ready */ SELECT
                           to_regclass('relationship_producer_runs') IS NOT NULL
                             AND EXISTS (SELECT 1 FROM pg_attribute
                                         WHERE attrelid = to_regclass('relationship_producer_runs')
+                                          AND attname = 'stop' AND NOT attisdropped)
+                            AND to_regclass('relationship_roster_observations') IS NOT NULL
+                            AND EXISTS (SELECT 1 FROM pg_attribute
+                                        WHERE attrelid = to_regclass('relationship_roster_observations')
                                           AND attname = 'stop' AND NOT attisdropped),
                           to_regclass('persona_relationship_events') IS NOT NULL,
                           to_regclass('persona_lifecycle_universes') IS NOT NULL''')
@@ -135,16 +142,24 @@ def roster_from_snapshot(cur, snapshot):
 
 # ---------------------------------------------------------------- previous observation and run
 
-def previous_observation(cur, league, season, tick):
-    row = _one(cur, '''/* q:prev_obs */ SELECT season, tick FROM relationship_roster_observations
-                       WHERE league_id = %s AND (season < %s OR (season = %s AND tick < %s))
-                       ORDER BY season DESC, tick DESC LIMIT 1''', (league, season, season, tick))
+def previous_observation(cur, league, season, tick, stop=1):
+    """The previous roster observation before this **stop**, ordered by (season, tick, stop).
+
+    It has to include `stop`, like `previous_run`: the free-agency waves both tick at 26, so wave 2's previous
+    observation is wave 1 at the same tick — not tick 25, which made a sign-to-B (wave 1) then trade-to-C (wave 2)
+    read as an unexplained A -> C change and lost both moves (audit-cp M-3046 MED-2 LOW-4)."""
+    row = _one(cur, '''/* q:prev_obs */ SELECT season, tick, stop FROM relationship_roster_observations
+                       WHERE league_id = %s AND (season < %s OR (season = %s AND
+                             (tick < %s OR (tick = %s AND stop < %s))))
+                       ORDER BY season DESC, tick DESC, stop DESC LIMIT 1''',
+               (league, season, season, tick, tick, int(stop)))
     if row is None:
         return None
-    s, t = int(row[0]), int(row[1])
+    s, t, st = int(row[0]), int(row[1]), int(row[2])
     roster = {_key(p): (None if team is None else int(team)) for p, team in _rows(
         cur, '''/* q:obs */ SELECT player_id, team_id FROM relationship_roster_observations
-                WHERE league_id = %s AND season = %s AND tick = %s ORDER BY player_id''', (league, s, t))}
+                WHERE league_id = %s AND season = %s AND tick = %s AND stop = %s ORDER BY player_id''',
+        (league, s, t, st))}
     return {'season': s, 'tick': t, 'roster': roster}
 
 
@@ -238,10 +253,13 @@ def _schemes(cur, seasons):
 
 
 def _observed_teams(cur, league, seasons):
+    """{ (season, tick): {pid: team|None} } from the observations; a later stop at a tick wins (the tick's last
+    wave is its roster going forward)."""
     out = {}
     for s, t, pid, team in _rows(
             cur, '''/* q:obs_hist */ SELECT season, tick, player_id, team_id FROM relationship_roster_observations
-                    WHERE league_id = %s AND season = ANY(%s) AND tick <= %s''', (league, list(seasons), LAST_GAME_TICK)):
+                    WHERE league_id = %s AND season = ANY(%s) AND tick <= %s
+                    ORDER BY season, tick, stop, player_id''', (league, list(seasons), LAST_GAME_TICK)):
         out.setdefault((int(s), int(t)), {})[_key(pid)] = None if team is None else int(team)
     return out
 
@@ -375,9 +393,9 @@ def read_tick(cur, league, season, tick, *, source='SAVE', roster=None, roster_s
     cal.time_point(season, tick)
     in_season = cal.is_in_season(tick)
     seasons = [season - 1, season]
-    prev = previous_observation(cur, league, season, tick)
-    # Observations stay per (league, season, tick): relationship_producer_observations has no `stop`, so both stops
-    # of a free-agency tick share the tick's roster observation; only the run and its watermark basis are per stop.
+    prev = previous_observation(cur, league, season, tick, stop=stop)
+    # Observations are per (league, season, tick, stop), like the run: both free-agency waves tick at 26, and wave 2
+    # must diff against wave 1's roster, not tick 25's (audit-cp M-3046 MED-2 LOW-4).
     prev_run = previous_run(cur, league, season, tick, rules_version, stop=stop)
     win = window((prev_run['season'], prev_run['tick']) if prev_run else None, season, tick)
 
@@ -456,13 +474,14 @@ def read_tick(cur, league, season, tick, *, source='SAVE', roster=None, roster_s
                 older = {}
                 for row in _rows(
                         cur, '''/* q:contracts_prior */ SELECT id, player_id, team_id, status, season, length,
-                                       total_value, bonus, no_trade_clause, incentive, signed_season, signed_week
+                                       total_value, bonus, no_trade_clause, incentive, signed_season, signed_week,
+                                       years_remaining
                                 FROM player_contracts
                                 WHERE player_id = ANY(%s) AND id <= %s ORDER BY id''',
                         (sorted({int(r[1]) for r in new}), watermark)):
                     older.setdefault(int(row[1]), []).append({
                         'contract_id': int(row[0]), 'team_id': int(row[2]), 'status': row[3],
-                        'terms': contract_terms(row[2], *row[5:12])})
+                        'years_remaining': row[12], 'terms': contract_terms(row[2], *row[5:12])})
                 for row in new:
                     cid, pid, team, cseason, years, status = row[:6]
                     prior = [o for o in older.get(int(pid), [])
@@ -471,15 +490,20 @@ def read_tick(cur, league, season, tick, *, source='SAVE', roster=None, roster_s
                         continue
                     previous = prior[-1]
                     terms = contract_terms(team, *row[6:13])
-                    if previous['terms'] == terms:
+                    if (previous['terms'] == terms
+                            and not producer_rules.rising_years(years, previous.get('years_remaining'))):
                         # The same contract, re-scanned (or rolled into its next contract year, which recomputes
                         # the cut figures and decrements years_remaining): not a re-signing (audit-cp M-3046 HIGH).
+                        # A run that grows when nothing else changed is a new deal all the same: signed_season/
+                        # signed_week are filled on no database, so terms alone cannot see a same-terms re-sign
+                        # (audit-cp M-3046 HIGH INFO).
                         continue
                     recognitions.append({'contract_id': int(cid), 'player_id': int(pid), 'team_id': int(team),
                                          'season': season, 'tick': tick, 'status': status,
                                          'years_remaining': years,
                                          'superseded_contract_id': previous['contract_id'],
                                          'superseded_team_id': previous['team_id'],
+                                         'superseded_years_remaining': previous.get('years_remaining'),
                                          'terms': terms, 'superseded_terms': previous['terms']})
 
     contract_years = []

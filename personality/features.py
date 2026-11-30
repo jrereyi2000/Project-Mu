@@ -76,10 +76,12 @@ MIGRATIONS = Path(__file__).resolve().parent.parent / 'db' / 'migrations'
 # need more than one migration (a tuple). The owner, scout and voter features need the owners plan's U6 migration
 # (held), so they can't reach shadow until it is written.
 REQUIREMENTS = {
-    # The producers need the tables (2027_01_28) and the run's `stop` column (2027_03_03): a database with the table
-    # but not the column answered the run with an undefined-column failure (audit-cp M-3046 MED-2 LOW-3).
+    # The producers need the tables (2027_01_28) and the `stop` columns (2027_03_03 on the runs, 2027_03_04 on the
+    # roster observations): a database with the tables but not a column answered the run with an undefined-column
+    # failure (audit-cp M-3046 MED-2 LOW-3), and without the observation's column wave 2 read tick 25 (LOW-4).
     'producers': ('engines.relationship_producers.run',
-                  ('2027_01_28_relationship_producers.sql', '2027_03_03_relationship_producer_runs_stop.sql')),
+                  ('2027_01_28_relationship_producers.sql', '2027_03_03_relationship_producer_runs_stop.sql',
+                   '2027_03_04_relationship_roster_observations_stop.sql')),
     'relationships': ('personality.relationships', '2027_01_27_personality_relationships.sql'),
     'profiles': ('personality.lifecycle', '2027_01_24_personality_lifecycle.sql'),
     'evolution': ('personality.evolution_run', '2027_01_30_personality_evolution.sql'),

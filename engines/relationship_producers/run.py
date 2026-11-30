@@ -385,7 +385,7 @@ def run_tick(cur, season, tick, *, source='SAVE', rules=None, league_id=None, ro
         observed = store.save_observations(cur, league, season, tick,
                                            [{'player_id': int(p), 'team_id': t}
                                             for p, t in sorted(inputs['roster'].items(), key=lambda kv: int(kv[0]))],
-                                           source)
+                                           source, stop=stop)
         result = store.append_or_hold(cur, batch, league_id=league, universe_id=universe, team_registry=registry)
         flushed = store.flush_pending(cur, league, universe, registry)
         counts = {'rules': rule_counts(envelopes), 'events': len(batch), 'corrections': len(fixes),

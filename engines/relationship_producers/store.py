@@ -287,10 +287,17 @@ def record_run(cur, run):
              Jsonb(run['counts']), run['status'], run.get('error')))
 
 
-def save_observations(cur, league_id, season, tick, rows, source):
-    """Replace the tick's roster observation with `rows` ({player_id, team_id or None}); returns rows written."""
+def save_observations(cur, league_id, season, tick, rows, source, stop=1):
+    """Replace this **stop**'s roster observation with `rows` ({player_id, team_id or None}); returns rows written.
+
+    `stop` is the free-agency wave (`calendar.stop_for`, 1 outside the free-agency stage): both waves tick at 26, so
+    keyed on the tick alone wave 2 overwrote wave 1's observation and wave 2's roster diff was against tick 25
+    instead of wave 1 (audit-cp M-3046 MED-2 LOW-4)."""
     if source not in SOURCES:
         raise ValueError(f'source must be one of {SOURCES}')
+    stop = int(stop)
+    if stop < 1:
+        raise ValueError('observation stop must be >= 1')
     players, teams = [], []
     for row in rows:
         player_id, team_id = row.get('player_id'), row.get('team_id')
@@ -302,15 +309,16 @@ def save_observations(cur, league_id, season, tick, rows, source):
         raise ValueError('duplicate player_id in observations')
     with _savepoint(cur):
         cur.execute('''DELETE FROM relationship_roster_observations
-                       WHERE league_id=%s AND season=%s AND tick=%s AND NOT (player_id = ANY(%s::int[]))''',
-                    (league_id, season, tick, players))
+                       WHERE league_id=%s AND season=%s AND tick=%s AND stop=%s
+                         AND NOT (player_id = ANY(%s::int[]))''',
+                    (league_id, season, tick, stop, players))
         if players:
             cur.execute('''INSERT INTO relationship_roster_observations
-                (league_id,season,tick,player_id,team_id,source)
-                SELECT %s,%s,%s,p,t,%s FROM unnest(%s::int[], %s::int[]) AS o(p,t)
-                ON CONFLICT (league_id,season,tick,player_id) DO UPDATE SET
+                (league_id,season,tick,stop,player_id,team_id,source)
+                SELECT %s,%s,%s,%s,p,t,%s FROM unnest(%s::int[], %s::int[]) AS o(p,t)
+                ON CONFLICT (league_id,season,tick,stop,player_id) DO UPDATE SET
                   team_id=EXCLUDED.team_id, source=EXCLUDED.source''',
-                (league_id, season, tick, source, players, teams))
+                (league_id, season, tick, stop, source, players, teams))
     return len(players)
 
 

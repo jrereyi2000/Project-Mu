@@ -33,7 +33,8 @@ METRIC_STATUSES = {'PASS', 'FAIL', 'REPORT_ONLY', 'NOT_MEASURED'}
 # ------------------------------------------------------------------------------------------- fake database ---
 
 DEFAULTS = {
-    'producer_runs': [],          # [(tick, status, counts, error, created_at, rules_version)]
+    'producer_runs': [],          # [(tick, stop, status, counts, error, created_at, rules_version)]
+    'has_run_stop': True,         # relationship_producer_runs.stop (2027_03_03)
     'observations': [],           # [(tick, count)]
     'pending': [],                # [(status, reason, count)]
     'relationship_events': [],    # [envelope]
@@ -90,6 +91,11 @@ class FakeCursor:
     # -- the questions each reader asks ---------------------------------------------------------------
     def q_table(self, params):
         return [(params[0] not in self.db.missing,)]
+
+    def q_column(self, params):
+        table, column = params
+        return [(self.db.data['has_run_stop'] and column == 'stop'
+                 and table == 'relationship_producer_runs',)]
 
     def q_producer_runs(self, params):
         return list(self.db.data['producer_runs'])
@@ -243,11 +249,11 @@ def trust_events():
 
 # ---------------------------------------------------------------------------------------- producers tests ---
 
-def producer_rows(ticks=range(1, 24), *, status='APPENDED', counts=None, failed=()):
+def producer_rows(ticks=range(1, 24), *, status='APPENDED', counts=None, failed=(), stop=1):
     base = {'appended': 10, 'duplicates': 2, 'held': 0, 'rejected': 0, 'dropped': 0}
     rows = []
     for tick in ticks:
-        rows.append((tick, 'FAILED' if tick in failed else status,
+        rows.append((tick, stop, 'FAILED' if tick in failed else status,
                      dict(base, **(counts or {})), 'boom' if tick in failed else None, '2026-01-01', 'producers-v2'))
     return rows
 
@@ -273,6 +279,30 @@ def test_producers_clean_season_passes():
                                        'relationship_pending_events'}
     assert section['reasons'] == []
     all_queries_are_selects(db)
+
+
+def test_producers_sum_every_stop_at_a_tick():
+    """audit-cp M-3046 HIGH INFO (M-3062): the free-agency waves both tick at 26 and each keeps its own run, so the
+    reader must not keep only the newest stop's counts at that tick. Every stop adds to the totals while tick
+    coverage stays per tick."""
+    rows = producer_rows(range(1, 27)) + producer_rows([26], stop=2, counts={'appended': 4})
+    db = FakeDB(producer_runs=rows, observations=observations_for(range(1, 24)))
+    section = fr.read(FakeCursor(db), 'producers', ctx())
+    assert section['status'] == 'PASS'
+    assert metric(section, 'tick_coverage')['value'] == '26/26'
+    assert metric(section, 'appended')['value'] == 26 * 10 + 4
+    assert metric(section, 'duplicates')['value'] == 26 * 2 + 2
+    assert metric(section, 'failed_runs')['value'] == 0
+
+
+def test_producers_report_without_the_stop_column():
+    """A database migrated to 2027_01_28 only has no `stop`: the reader falls back to one stop per tick and still
+    reports instead of failing on an undefined column."""
+    db = FakeDB(producer_runs=producer_rows(), observations=observations_for(range(1, 24)), has_run_stop=False)
+    section = fr.read(FakeCursor(db), 'producers', ctx())
+    assert section['status'] == 'PASS'
+    assert metric(section, 'appended')['value'] == 230
+    assert metric(section, 'tick_coverage')['value'] == '23/23'
 
 
 def test_producers_failed_run_and_missing_ticks_fail():

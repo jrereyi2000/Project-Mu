@@ -187,7 +187,7 @@ corrected again in §4b):
 
 ### 4b. What the recheck changed in code (audit-cp M-3046)
 
-Four fixes, all offline and red-first tested:
+Four fixes, all offline and red-first tested, plus two INFO follow-ups from the same report (audit-cp M-3062):
 
 - **HIGH — the contract-year rollover is not a re-sign.** The first equality included the scan `season` and the cut
   figures (`cut_savings`, `cut_penalty`), which Madden recomputes at the rollover (tick 24) while it decrements
@@ -202,15 +202,29 @@ Four fixes, all offline and red-first tested:
   JR's review → `apply --review --expect-hash`, explicit `--dsn`). `personality/staff_registry.ensure_reviewed_coaches`
   survives as an explicit operator helper only — never called by the runners or the watcher — and reads its seats
   in its own savepoint.
-- **MED-2 LOW-3 — readiness gates on the `stop` column.** `sources.tables_ready` requires
-  `relationship_producer_runs.stop`, and `personality/features.REQUIREMENTS['producers']` now requires both
-  `2027_01_28_relationship_producers.sql` and `2027_03_03_relationship_producer_runs_stop.sql`, so an unmigrated
-  database raises `NotMigratedError` cleanly instead of failing on an undefined column (and `record_failure` with
-  it). Shared databases still have no `stop` column: the migration is held until this recheck passes.
-- **MED-2 LOW-4 — wave 2's baseline is wave 1.** `sources.previous_run` filters and orders by
-  `(season, tick, stop)`, so free agency wave 2 (tick 26, stop 2) uses wave 1's `player_contracts` watermark and
-  prior events instead of tick 25 — no duplicated wave-1 events and no A→B→C move recorded as A→C. The roster
-  observations stay per `(league, season, tick)` (that table has no `stop`), which is noted in the code.
+- **MED-2 LOW-3 — readiness gates on the `stop` columns.** `sources.tables_ready` requires `stop` on **both**
+  `relationship_producer_runs` and `relationship_roster_observations`, and
+  `personality/features.REQUIREMENTS['producers']` now requires `2027_01_28_relationship_producers.sql`,
+  `2027_03_03_relationship_producer_runs_stop.sql` and `2027_03_04_relationship_roster_observations_stop.sql`, so an
+  unmigrated database raises `NotMigratedError` cleanly instead of failing on an undefined column (and
+  `record_failure` with it). Shared databases still have neither `stop` column: the migrations are held until this
+  recheck passes.
+- **MED-2 LOW-4 — wave 2's baseline is wave 1, receipts and roster alike.** `sources.previous_run` filters and
+  orders by `(season, tick, stop)`, so free agency wave 2 (tick 26, stop 2) uses wave 1's `player_contracts`
+  watermark and prior events instead of tick 25. **The roster observation is now keyed by the same stop**
+  (`2027_03_04_relationship_roster_observations_stop.sql`, PK `(league_id, season, tick, stop, player_id)`):
+  `store.save_observations(..., stop=…)` writes each stop's own rows and `sources.previous_observation(..., stop=…)`
+  filters and orders by `(season, tick, stop)`, mirroring `previous_run`. Wave 2 therefore diffs against wave 1's
+  roster, not tick 25's, so a player signed to B in wave 1 and traded to C in wave 2 emits **B's departure and C's
+  arrival**; with tick 25 as the baseline it read as an unexplained `None -> C` change, `move_events` dropped it as
+  `cause_unknown`, and both moves were lost. Wave 2 no longer overwrites wave 1's observation rows.
+- **INFO — a rising `years_remaining` is a new deal.** `signed_season`/`signed_week` are 0% filled on every
+  database and nothing writes them, so a same-terms re-sign was invisible to `contract_terms` and suppressed.
+  `rules.rising_years` treats a contract whose `years_remaining` grew over the row it superseded as a new deal
+  (Madden only ever decrements it at the rollover), and `read_tick` keeps that recognition.
+- **INFO — the feature report sums every stop.** `feature_readers_core.read_producers` kept only the newest run per
+  tick, so wave 1's tick-26 counts dropped out of the totals. It keeps the newest row per `(tick, stop)` and sums
+  them, while tick coverage stays per tick; without the `stop` column it falls back to one stop per tick.
 
 ## 5. Operational findings (PC-2 specifics, all paid for)
 

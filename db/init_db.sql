@@ -3045,10 +3045,11 @@ CREATE TABLE IF NOT EXISTS relationship_roster_observations (
     league_id BIGINT NOT NULL,
     season INT NOT NULL,
     tick SMALLINT NOT NULL,
+    stop SMALLINT NOT NULL DEFAULT 1 CHECK (stop >= 1),   -- the FA wave at the FA tick (2027_03_04)
     player_id INT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
     team_id INT REFERENCES teams(id),  -- NULL: free agent
     source VARCHAR(8) NOT NULL CHECK (source IN ('SAVE','CATCHUP')),
-    PRIMARY KEY (league_id, season, tick, player_id)
+    PRIMARY KEY (league_id, season, tick, stop, player_id)
 );
 CREATE TABLE IF NOT EXISTS relationship_pending_events (
     league_id BIGINT NOT NULL,
@@ -4396,5 +4397,6 @@ INSERT INTO schema_migrations (version, filename, checksum, source) VALUES
     ('2027_02_31_p5_shadow_observability', '2027_02_31_p5_shadow_observability.sql', '2f42ea74b043e4fda0f1faf0d9db0ac8258e360028cab29c38d3b0082b6e602c', 'init_db.sql'),
     ('2027_03_01_tuning_ledger', '2027_03_01_tuning_ledger.sql', '333760e0164b0f3a40c33b10d97cc3b5412a041714b2221f0ed71450b5171d3e', 'init_db.sql'),
     ('2027_03_02_coach_hot_seat_midseason', '2027_03_02_coach_hot_seat_midseason.sql', '7adf2fc4ddb8d41ca3df3594d6b7edfa397898d4d3742952916336c96efb1274', 'init_db.sql'),
-    ('2027_03_03_relationship_producer_runs_stop', '2027_03_03_relationship_producer_runs_stop.sql', 'ebf7f706c222dc859c166596890e1c73890e935eda1ae5a3c0229ed356d94c8a', 'init_db.sql')
+    ('2027_03_03_relationship_producer_runs_stop', '2027_03_03_relationship_producer_runs_stop.sql', 'ebf7f706c222dc859c166596890e1c73890e935eda1ae5a3c0229ed356d94c8a', 'init_db.sql'),
+    ('2027_03_04_relationship_roster_observations_stop', '2027_03_04_relationship_roster_observations_stop.sql', 'ecc21f454c0664b62eb613db909667900a52ba23b061bbd2c29796fefe730657', 'init_db.sql')
 ON CONFLICT (version) DO NOTHING;

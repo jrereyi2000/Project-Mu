@@ -218,26 +218,39 @@ def _describe_reasons(counter):
 
 # ------------------------------------------------------------------------------------------------ producers ---
 
+def _has_column(cur, table, column):
+    row = _fetchone(cur, '/* q:column */ SELECT EXISTS (SELECT 1 FROM pg_attribute '
+                         'WHERE attrelid = to_regclass(%s) AND attname = %s AND NOT attisdropped)',
+                    (table, column))
+    return bool(row and row[0])
+
+
 def read_producers(cur, ctx):
     """Producer runs and their completeness (P5_FEATURE_REPORTS_PLAN §2.2): tick coverage, FAILED runs,
-    summed appended/duplicates/held/rejected/dropped, PENDING and DROPPED events."""
+    summed appended/duplicates/held/rejected/dropped, PENDING and DROPPED events.
+
+    The run's newest row wins per `(tick, stop)`, not per tick: the free-agency waves both tick at 26 and each
+    keeps its own receipt, so keeping only the newest run per tick dropped wave 1's counts from the totals
+    (audit-cp M-3046 HIGH INFO). Tick coverage stays per tick (a tick ran if any stop did). `stop` is read only
+    when the column exists, so a database migrated to `2027_01_28` still reports."""
     season = _season(ctx)
     metrics, reasons, sources = [], [], []
     if not _ready(cur, 'relationship_producer_runs'):
         return _incomplete('producers', ctx,
                           'relationship_producer_runs is missing (migration 2027_01_28 not applied)')
     sources.append('relationship_producer_runs')
-    rows = _fetchall(cur, '/* q:producer_runs */ SELECT tick, status, counts, error, created_at, rules_version '
-                          'FROM relationship_producer_runs WHERE season = %s '
-                          'ORDER BY tick, created_at DESC', (season,))
+    stop_column = 'stop' if _has_column(cur, 'relationship_producer_runs', 'stop') else '1 AS stop'
+    rows = _fetchall(cur, f'/* q:producer_runs */ SELECT tick, {stop_column}, status, counts, error, created_at, '
+                          f'rules_version FROM relationship_producer_runs WHERE season = %s '
+                          f'ORDER BY tick, stop, created_at DESC', (season,))
     if not rows:
         return _section('producers', ctx, [], [f'not measured: no relationship_producer_runs rows for season '
                                                f'{season}'], sources, incomplete=True)
     runs = {}
-    for row in rows:                     # the newest run per tick wins (a rerun under new rules replaces)
+    for row in rows:                     # the newest run per (tick, stop) wins (a rerun under new rules replaces)
         tick = int(row[0])
-        runs.setdefault(tick, {'status': row[1], 'counts': _dict(_loads(row[2])), 'error': row[3],
-                               'rules_version': row[5]})
+        runs.setdefault((tick, int(row[1] or 1)), {'status': row[2], 'counts': _dict(_loads(row[3])), 'error': row[4],
+                                                   'rules_version': row[6]})
 
     obs_ready = _ready(cur, 'relationship_roster_observations')
     obs_ticks = {}
@@ -251,7 +264,7 @@ def read_producers(cur, ctx):
         _not_measured(metrics, reasons, 'observations', 'Roster observation rows',
                       'relationship_roster_observations is missing')
 
-    run_ticks = set(runs)
+    run_ticks = {tick for tick, _stop in runs}
     all_ticks = run_ticks | set(obs_ticks)
     max_tick = max(all_ticks)
     expected = set(range(1, max_tick + 1))
@@ -262,8 +275,8 @@ def read_producers(cur, ctx):
         target=f'every tick 1..{max_tick}', status=(PASS if not missing_ticks else FAIL),
         note=(f'missing ticks: {missing_ticks}' if missing_ticks else f'ticks 1..{max_tick} all ran')))
 
-    failed = sorted(tick for tick, run in runs.items() if run['status'] == 'FAILED')
-    errors = [str(runs[tick]['error'])[:120] for tick in failed if runs[tick]['error']]
+    failed = sorted({tick for (tick, _stop), run in runs.items() if run['status'] == 'FAILED'})
+    errors = [str(run['error'])[:120] for run in runs.values() if run['status'] == 'FAILED' and run['error']]
     metrics.append(_metric('failed_runs', 'FAILED producer runs', len(failed), target='0',
                            status=(PASS if not failed else FAIL),
                            note=(f'FAILED ticks: {failed}' + (f' ({errors[0]})' if errors else '')
