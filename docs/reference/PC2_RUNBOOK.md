@@ -424,9 +424,10 @@ route that proves the box end to end.
 ```bash
 export MU_PILOT_LOCAL=1 MU_PILOT_MACHINE=pc2
 # The offline splash's `Continue with local data` button (JR 2026-11-29) is pressed by the launch's
-# own window wait, but ONLY when this opt-in is set AND `MU_BOX=pc2` is set on the box (one line in
-# `.env`): unset, or on PC-1, the receipt says `splash.offline_continue.skipped: "not enabled"` and no
-# click is sent. It presses EA's own `EA Splash Screen` root only, proved from EA's phrase on the frame.
+# own window wait, but ONLY when this opt-in is set AND `MU_BOX=pc2` is set on the box — exported here
+# or set in `.env`, because the pilot reads both through its own `.env` helper (audit-cp LOW-2):
+# unset, or on PC-1, the receipt says `splash.offline_continue.skipped: "not enabled"` and no click
+# is sent. It presses EA's own `EA Splash Screen` root only, proved from EA's phrase on the frame.
 export MU_PILOT_OFFLINE_CONTINUE=1
 export MU_BOX=pc2
 # The saves folder holds fixed spaces ("Madden NFL 27"), and the placeholder's does too:
@@ -489,7 +490,8 @@ not show, all measured on the box:
   above), the launch's own window wait reads the phrase and its anchor on a whole-desktop capture,
   proves the root under the point is EA's `EA Splash Screen`, clicks it, and re-reads the screen to
   confirm the phrase is gone (`result.json` → `splash.offline_continue`, with `clicked`, `hwnd`,
-  `root_title`, `exe`, `anchor_px` and `matched`). It retries at most 3 times, 12 s apart. Without the
+  `root_title`, `exe`, `anchor_px` and `matched`). It retries at most 6 times, 20 s apart (audit-cp
+  MED-1: PC-2 measured the dialog taking about 40 s to draw, so the old 3 × 12 s gave up first). Without the
   opt-in nothing is pressed (`skipped: "not enabled"`), and the budget still expires first (~62 s) with
   `Stuck` + *"MMC exited cleanly, handed the launch to EA Desktop"* — click the button by hand, or set
   the opt-in, and give the job `--launch-grace 240` so it is still waiting when the game appears. With

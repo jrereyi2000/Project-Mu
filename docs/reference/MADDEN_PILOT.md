@@ -651,7 +651,9 @@ poll, and the press is `win_agent click --screen --phrase "Continue with local d
 - **Off by default** (audit-cp M-2953 H2). It enables only when `MU_PILOT_OFFLINE_CONTINUE=1` **and**
   `MU_BOX=pc2`; anywhere else the receipt's `skipped` is `"not enabled"` (`skipped_why` names the
   reason) and no `click` argv is sent. PC-1 is online — its dialog never appears — and carries most of
-  the agent terminals, so a press there could only be a misclick.
+  the agent terminals, so a press there could only be a misclick. Both keys are read through the
+  pilot's `env()` helper (the process environment first, then the project `.env`), so the runbook's
+  two lines may be exported **or** set in `.env` (audit-cp LOW-2).
 - **The press is tied to EA's window** (M-2953 H1/M1). `win_agent` resolves the point through
   `WindowFromPoint` → `GetAncestor(GA_ROOT)` → `GetWindowThreadProcessId` and refuses unless that root's
   exe is on `EA_OWNED_EXES` and its title is `EA Splash Screen`; the anchor's own centre must resolve
@@ -659,12 +661,25 @@ poll, and the press is `win_agent click --screen --phrase "Continue with local d
   OCR is bracketed by those reads, so the phrase in a chat window (measured 2026-11-29, the first live
   press landed in a terminal) is refused rather than pressed. The bare `--x/--y` route needs
   `--allow-point` and passes the same gate.
+  - `EA_OWNED_EXES` is the three measured splash owners — `EALaunchHelper.exe`, `EALauncher.exe`,
+    `EADesktop.exe`; `EABackgroundService.exe` and `EAAntiCheat.GameServiceLauncher.exe` were dropped
+    because no capture showed either owning an `EA Splash Screen` (audit-cp LOW-1). A splash root
+    from one of them would be refused, which fails closed.
+  - The `--title RE --phrase TEXT` route passes the same gate and the same pre-press re-check
+    (audit-cp LOW-MED-2): it used to press any title-matched window once raised, so it could be aimed
+    at a terminal; it is now splash-only.
+  - Phrase **and** anchor boxes are filtered to those with EA's own splash root under them before the
+    nearest pair is chosen (audit-cp LOW-3), so a terminal quoting the runbook beside the real dialog
+    cannot shadow the real button with a nearer pair; a frame with no pair on EA's root refuses.
 - **The outcome is the recapture, not the coordinates** (M-2953 M2). After the press the screen is read
   again; `clicked` is True only when the phrase no longer reads, so a press that changed nothing is
-  retried (at most 3 attempts, 12 s apart, never once a game window exists) instead of being recorded
-  as a success. Each attempt and the receipt-level fields carry the root `hwnd`/`root_title`/`exe`/`pid`,
-  `route`, `anchors`, `matched`, `box` and `anchor_px`, and a `skipped` sentence is cleared on the poll
-  that presses — one receipt never says both. `--keep-splash` and `--dry-run` press nothing.
+  retried (at most **6 attempts, 20 s apart**, never once a game window exists) instead of being
+  recorded as a success. Each attempt and the receipt-level fields carry the root `hwnd`/`root_title`/
+  `exe`/`pid`, `route`, `anchors`, `matched`, `box` and `anchor_px`, and a `skipped` sentence is
+  cleared on the poll that presses — one receipt never says both. `--keep-splash` and `--dry-run`
+  press nothing. The bound is `98a905d6`'s (restored by audit-cp MED-1): PC-2 measured the dialog
+  taking about 40 s to draw, and an attempt is spent while the splash window exists but the phrase has
+  not drawn yet, so 3 × 12 s gave up first.
 
 **Measured live, twice, 2026-11-19 (`splash-live-proof`; receipts `data/pilot_runs/2026-11-19_splash_cycle1/`,
 `…_splash_cycle3/`, refusals `…_splash_cycle1_preflight_refused/` and `…_splash_cycle2/`).** With the app dead from a

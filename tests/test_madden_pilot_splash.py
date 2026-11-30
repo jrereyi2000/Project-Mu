@@ -953,6 +953,17 @@ def test_a_splash_that_does_not_move_is_pressed_only_so_often():
     assert off.receipt["clicked"] is False
 
 
+def test_the_retry_bound_is_the_build_pc2_uses():
+    """MED-1 on `64c08699`: the bound dropped from `98a905d6`'s 6 attempts 20 s apart to 3 × 12 s, and
+    PC-2 measured the dialog taking about 40 s to draw — an attempt is spent while the splash window
+    exists but the phrase has not drawn yet, so 3 × 12 s gave up before the button could appear."""
+    assert jobs.OFFLINE_CLICK_ATTEMPTS == 6
+    assert jobs.OFFLINE_CLICK_GAP_S == 20.0
+    # 6 × 20 s outlasts the measured ~40 s draw with room to retry a press that took nothing
+    assert jobs.OFFLINE_CLICK_ATTEMPTS * jobs.OFFLINE_CLICK_GAP_S >= 40.0
+
+
+
 def test_no_splash_on_screen_means_no_press():
     off = jobs._OfflineContinue(windows=lambda: [], click=lambda: pytest.fail("must not click"))
     off.poll()
@@ -977,15 +988,33 @@ def test_the_optin_needs_both_the_env_and_pc2(monkeypatch):
     """M-2953 H2: an explicit env value **and** `MU_BOX=pc2`; either alone is a refusal."""
     monkeypatch.delenv(jobs.OFFLINE_CONTINUE_ENV, raising=False)
     monkeypatch.delenv("MU_BOX", raising=False)
-    assert jobs.offline_continue_optin() == (False, "MU_PILOT_OFFLINE_CONTINUE is not 1")
+    assert jobs.offline_continue_optin(box="") == (False, "MU_PILOT_OFFLINE_CONTINUE is not 1")
     monkeypatch.setenv(jobs.OFFLINE_CONTINUE_ENV, "1")
-    monkeypatch.setenv("MU_BOX", "pc1")
-    assert jobs.offline_continue_optin() == (False, "this box is pc1, not pc2")
+    assert jobs.offline_continue_optin(box="") == (False, "this box is unset, not pc2")
+    assert jobs.offline_continue_optin(box="pc1") == (False, "this box is pc1, not pc2")
     assert jobs.offline_continue_optin(box="PC2") == (True, None)
     monkeypatch.setenv("MU_BOX", "pc2")
     assert jobs.offline_continue_optin() == (True, None)
     monkeypatch.setenv(jobs.OFFLINE_CONTINUE_ENV, "0")
     assert jobs.offline_continue_optin() == (False, "MU_PILOT_OFFLINE_CONTINUE is not 1")
+
+
+def test_the_optin_reads_the_pilot_env_helper_not_only_os_environ(monkeypatch):
+    """LOW-2 on `64c08699`: `PC2_RUNBOOK.md` §7 says the two lines may sit in `.env`, but the opt-in
+    read `os.environ` alone, so a `.env` box silently stayed disabled. Both keys now go through the
+    pilot's `env()` helper (environment first, then the project `.env`)."""
+    monkeypatch.delenv(jobs.OFFLINE_CONTINUE_ENV, raising=False)
+    monkeypatch.delenv("MU_BOX", raising=False)
+    real_env = jobs.env
+    dotenv = {"MU_PILOT_OFFLINE_CONTINUE": "1", "MU_BOX": "pc2"}
+    monkeypatch.setattr(jobs, "env", lambda key, default=None: dotenv.get(key, default))
+    assert jobs.offline_continue_optin() == (True, None)
+    # the environment still wins over the file, and a PC-1 line keeps the press off (the real helper)
+    monkeypatch.setattr(jobs, "env", real_env)
+    monkeypatch.setenv(jobs.OFFLINE_CONTINUE_ENV, "1")
+    monkeypatch.setenv("MU_BOX", "pc1")
+    assert jobs.offline_continue_optin() == (False, "this box is pc1, not pc2")
+
 
 
 def test_a_press_that_leaves_the_phrase_reading_is_not_a_click():

@@ -252,10 +252,20 @@ def test_an_ea_root_with_the_wrong_title_refuses(agent, monkeypatch):
     assert state["sent"] == []
 
 
-def test_an_anchor_in_a_different_root_refuses(agent, monkeypatch):
-    """H1(2): the anchor's own centre must resolve to the same root as the pressed point."""
-    state = rig(agent, monkeypatch, dialog(),
-                root_fn=lambda x, y, n: TERMINAL_ROOT if y < 230 else EA_ROOT)
+def test_an_anchor_that_leaves_the_dialog_root_before_the_press_refuses(agent, monkeypatch):
+    """H1(2): the anchor's own centre must resolve to the same root as the pressed point.
+
+    The anchor passes the pre-choice filter (it is on EA's root then) and its root changes before the
+    press, which is the race this check exists for."""
+    seen = {}
+
+    def root_fn(x, y, n):
+        count = seen[(x, y)] = seen.get((x, y), 0) + 1
+        if (x, y) == (410, 210):                    # the anchor box's centre
+            return EA_ROOT if count == 1 else TERMINAL_ROOT
+        return EA_ROOT
+
+    state = rig(agent, monkeypatch, dialog(), root_fn=root_fn)
     with pytest.raises(agent.AgentError, match="different window"):
         agent.cmd_click(args(agent, "--screen", "--phrase", "Continue with local data",
                              "--anchor", "Unable to connect"))
@@ -265,9 +275,49 @@ def test_an_anchor_in_a_different_root_refuses(agent, monkeypatch):
 def test_the_window_is_re_checked_immediately_before_the_press(agent, monkeypatch):
     """M1: the read, the multi-second OCR and the click are not one moment; a window that changes
     under the point between them is a refusal, not a press."""
-    state = rig(agent, monkeypatch, dialog(),
-                root_fn=lambda x, y, n: TERMINAL_ROOT if n >= 3 else EA_ROOT)
+    seen = {}
+
+    def root_fn(x, y, n):
+        if (x, y) != (447, 250):                    # the pressed phrase's centre
+            return EA_ROOT
+        count = seen["point"] = seen.get("point", 0) + 1
+        return EA_ROOT if count <= 2 else TERMINAL_ROOT  # filter, gate, then the re-check
+
+    state = rig(agent, monkeypatch, dialog(), root_fn=root_fn)
     with pytest.raises(agent.AgentError, match="changed between the read and the press"):
+        agent.cmd_click(args(agent, "--screen", "--phrase", "Continue with local data",
+                             "--anchor", "Unable to connect"))
+    assert state["sent"] == []
+
+
+def test_a_terminal_pair_beside_the_dialog_cannot_shadow_the_real_button(agent, monkeypatch):
+    """LOW-3: a terminal quoting the runbook can carry both the phrase and the anchors, and its pair
+    was nearer than the dialog's, so the nearest match was the terminal's — refused (safe) but the
+    real button was never tried. Pairs are filtered to EA's own root before the nearest is chosen."""
+    words = (line(("Unable", "to", "connect"), 200, line_no=0)
+             + line(("Continue", "with", "local", "data"), 240, line_no=1)
+             # the same two lines, closer together, in a terminal on the right of the desktop
+             + line(("Unable", "to", "connect"), 900, line_no=2, x=1200)
+             + line(("Continue", "with", "local", "data"), 920, line_no=3, x=1200))
+    state = rig(agent, monkeypatch, words,
+                post_words=line(("Unable", "to", "connect"), 200),
+                root_fn=lambda x, y, n: EA_ROOT if y < 600 else TERMINAL_ROOT)
+    # the terminal's pair really is the nearer one, so the filter is what saves the press
+    assert agent._nearest_to_anchor(
+        [[1200, 920, 295, 20], [300, 240, 295, 20]],
+        [[1200, 900, 220, 20], [300, 200, 220, 20]])[0] == [1200, 920, 295, 20]
+    out = agent.cmd_click(args(agent, "--screen", "--phrase", "Continue with local data",
+                               "--anchor", "Unable to connect"))
+    assert state["sent"] == [(447, 250)]
+    assert out["box"][1] == 240 and out["anchor_px"] < 60
+
+
+def test_a_screen_whose_only_pair_sits_in_a_terminal_refuses(agent, monkeypatch):
+    """LOW-3: with nothing on EA's root there is nothing to press, and the refusal says why."""
+    words = (line(("Unable", "to", "connect"), 900, line_no=0, x=1200)
+             + line(("Continue", "with", "local", "data"), 920, line_no=1, x=1200))
+    state = rig(agent, monkeypatch, words, root=TERMINAL_ROOT)
+    with pytest.raises(agent.AgentError, match="not one of EA's own programs"):
         agent.cmd_click(args(agent, "--screen", "--phrase", "Continue with local data",
                              "--anchor", "Unable to connect"))
     assert state["sent"] == []
@@ -327,3 +377,55 @@ def test_a_post_click_read_that_still_shows_the_phrase_says_so(agent, monkeypatc
                                "--anchor", "Unable to connect"))
     assert out["clicked"] == [447, 250]
     assert out["post_click"]["phrase_still_reads"] is True
+
+
+# -------------------------------------------------------------------------------- click --title
+def title_rig(agent, monkeypatch, state, hwnd=7, title="WindowsTerminal", exstyle="0"):
+    window = {"hwnd": hwnd, "title": title, "pid": 99, "elevated": False, "minimized": False,
+              "exstyle": exstyle, "rect": list(SCREEN)}
+    monkeypatch.setattr(agent, "list_windows", lambda pattern: [window])
+    monkeypatch.setattr(agent, "focus_window", lambda h: True)
+    monkeypatch.setattr(agent, "find_foreign", lambda h: window)
+    monkeypatch.setattr(agent, "capture", lambda rect: {"image": object()})
+    monkeypatch.setattr(agent, "user32", types.SimpleNamespace(GetForegroundWindow=lambda: hwnd))
+    return window
+
+
+def test_the_title_route_refuses_a_terminal_root(agent, monkeypatch):
+    """LOW-MED-2: this route used to press any title-matched window once raised, so
+    `click --title ".*Terminal.*" --phrase X` clicked into another program. It now passes the same
+    EA gate as `--screen`: a terminal root is refused and nothing is sent."""
+    state = rig(agent, monkeypatch, dialog(), root=TERMINAL_ROOT)
+    title_rig(agent, monkeypatch, state)
+    with pytest.raises(agent.AgentError, match="not one of EA's own programs"):
+        agent.cmd_click(args(agent, "--title", ".*Terminal.*", "--phrase",
+                             "Continue with local data"))
+    assert state["sent"] == []
+
+
+def test_the_title_route_presses_on_ea_s_splash_root(agent, monkeypatch):
+    """The route it was written for still works: the splash's own surface, one click, root recorded."""
+    state = rig(agent, monkeypatch, dialog())
+    title_rig(agent, monkeypatch, state, hwnd=41, title="EA Splash Screen")
+    out = agent.cmd_click(args(agent, "--title", "EA Splash Screen", "--phrase",
+                               "Continue with local data"))
+    assert state["sent"] == [(447, 250)]
+    assert out["route"] == "phrase" and out["hwnd"] == 41
+    assert out["root_title"] == "EA Splash Screen" and out["matched"] == "exact"
+
+
+def test_the_title_route_re_checks_the_root_before_the_press(agent, monkeypatch):
+    """The same M1 re-check as `--screen`: a root that changes between the read and the press refuses."""
+    calls = {"point": 0}
+
+    def root_fn(x, y, n):
+        calls["point"] += 1
+        return EA_ROOT if calls["point"] == 1 else TERMINAL_ROOT
+
+    state = rig(agent, monkeypatch, dialog(), root_fn=root_fn)
+    title_rig(agent, monkeypatch, state, hwnd=41, title="EA Splash Screen")
+    with pytest.raises(agent.AgentError, match="changed between the read and the press"):
+        agent.cmd_click(args(agent, "--title", "EA Splash Screen", "--phrase",
+                             "Continue with local data"))
+    assert state["sent"] == []
+

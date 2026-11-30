@@ -114,8 +114,11 @@ KILL_ALLOW = ("Madden27.exe", "MMCModManager.exe", "EALaunchHelper.exe", "EALaun
 # in `jobs.LAUNCH_DEPENDENCY_PROCESSES`/`KILL_ALLOW`; `EALaunchHelper.exe` is added here because it is
 # the measured owner of `EA Splash Screen`. A terminal, an editor or any other program on the desktop
 # fails both reads, which is what stops the phrase-in-a-chat misclick (measured 2026-11-29).
-EA_OWNED_EXES = ("EADesktop.exe", "EALauncher.exe", "EALaunchHelper.exe",
-                 "EABackgroundService.exe", "EAAntiCheat.GameServiceLauncher.exe")
+EA_OWNED_EXES = ("EADesktop.exe", "EALauncher.exe", "EALaunchHelper.exe")
+# Two EA programs are deliberately **not** on that list (audit-cp LOW-1 on `64c08699`):
+# `EABackgroundService.exe` and `EAAntiCheat.GameServiceLauncher.exe` were never measured owning an
+# `EA Splash Screen` in any capture, so they were dropped rather than trusted unmeasured. A splash
+# root from either would be refused (fail closed: no press, and the launch hands back naming it).
 SPLASH_ROOT_TITLE = "EA Splash Screen"
 ABORT_CORNER_PX = 5
 FOCUS_SETTLE_S = 1.5
@@ -983,6 +986,15 @@ def _nearest_to_anchor(boxes: list[list[int]], anchors: list[list[int]]):
     return best
 
 
+def _box_root(box: list[int], rect: list[int]):
+    """The root window at an OCR box's centre, in screen coordinates (audit-cp LOW-3).
+
+    `rect` is the captured screen rect (`grab_screen`), so a box read on the whole desktop becomes a
+    point the Win32 reads answer for."""
+    cx, cy = _centre(box)
+    return root_under_point(rect[0] + cx, rect[1] + cy)
+
+
 def grab_screen():
     """Capture the whole virtual desktop: (screen rect `[x, y, w, h]`, image).
 
@@ -1022,7 +1034,9 @@ def cmd_click(a) -> dict:
       post-click recapture of the point in its receipt (H1/M1);
     * `--title RE --phrase TEXT` captures one window's client area and clicks the phrase there, for a
       window that is not the game but does have its own top-level surface. The window is raised and
-      the raise verified, and an elevated or layered window is refused rather than pressed.
+      the raise verified, an elevated or layered window is refused rather than pressed, and the press
+      passes the **same** EA gate as the other two routes (audit-cp LOW-MED-2): the root under the
+      point must be EA's `EA Splash Screen`, so this route cannot be aimed at a terminal.
 
     Nothing here treats the answer as a screen to press keys on, and nothing presses without having
     read the words first: a phrase that is not on the frame is an error naming the lines that were
@@ -1084,9 +1098,23 @@ def cmd_click(a) -> dict:
         raise AgentError(f"{a.phrase!r} is not on {w['title']!r}", window=w, lines=lines[:20])
     x = w["rect"][0] + box[0] + box[2] // 2
     y = w["rect"][1] + box[1] + box[3] // 2
+    # LOW-MED-2 (audit-cp on `64c08699`): this route used to press any title-matched window once it was
+    # raised, so `click --title ".*Terminal.*" --phrase X` would click into another program. It now
+    # passes the **same** EA gate as `--screen` and `--x/--y`: the root under the point must be EA's
+    # `EA Splash Screen`, re-checked immediately before the press. That narrows the route to the splash
+    # it was written for — the one window whose dialog has a top-level surface of its own.
+    root = root_under_point(x, y)
+    why = root_refusal(root)
+    if why:
+        raise AgentError(f"refusing to press ({x}, {y}): {why}", window=w, lines=lines[:20], root=root)
+    again = root_under_point(x, y)                  # the same immediate re-check as --screen
+    if not again or again.get("hwnd") != root.get("hwnd") or root_refusal(again):
+        raise AgentError(f"the window under ({x}, {y}) changed between the read and the press: refusing",
+                         window=w, lines=lines[:20], root=root, now=again)
     send_click(x, y)
     return {"ok": True, "clicked": [x, y], "route": "phrase", "phrase": a.phrase,
-            "matched": matched, "window": w, "box": box, "lines": lines[:20]}
+            "matched": matched, "window": w, "box": box, "lines": lines[:20],
+            **_root_receipt(root)}
 
 
 def _click_on_screen(a) -> dict:
@@ -1096,7 +1124,10 @@ def _click_on_screen(a) -> dict:
     The pressed phrase is the match nearest an anchor box, so a phrase that also reads somewhere else
     on screen (a chat, a log viewer, the game's own help) cannot pull the click away from the dialog
     that names the condition. `--max-anchor-px` bounds that distance; a dialog's button sits next to
-    its own message, and a match further away than that is refused.
+    its own message, and a match further away than that is refused. Phrase and anchor boxes are
+    filtered to those with EA's own splash root under them **before** the nearest pair is chosen
+    (audit-cp LOW-3), so a terminal quoting the runbook beside the real dialog cannot shadow the
+    real button with its own nearer pair.
 
     **The press is tied to EA's own window** (audit-cp M-2953 H1/M1): the point and the anchor's centre
     must resolve — `WindowFromPoint` → `GetAncestor(GA_ROOT)` → `GetWindowThreadProcessId` — to the
@@ -1122,13 +1153,34 @@ def _click_on_screen(a) -> dict:
     cands += [("tail", b) for b in _phrase_boxes_tail(words, a.phrase)]
     if not cands:
         raise AgentError(f"{a.phrase!r} is not on the screen", lines=lines[:20])
-    boxes = [b for _, b in cands]
     anchor_boxes = [b for x in hit for b in _phrase_boxes(words, x)]
-    near = _nearest_to_anchor(boxes, anchor_boxes)
+    # LOW-3 (audit-cp on `64c08699`): a box counts only when EA's own splash root sits under it. A
+    # terminal quoting the runbook carries both the phrase and the anchors, and when its pair is nearer
+    # than the real dialog's the nearest match was the terminal's — the press was refused (safe) but
+    # the real button was never tried. Filtering the pairs by `root_refusal` first leaves the dialog's
+    # own button; a frame with nothing on EA's root refuses, naming why.
+    live: list[tuple[str, list[int], dict]] = []
+    refused: list[str] = []
+    for matched_kind, box_candidate in cands:
+        candidate_root = _box_root(box_candidate, rect)
+        why = root_refusal(candidate_root)
+        if why:
+            refused.append(why)
+        else:
+            live.append((matched_kind, box_candidate, candidate_root))
+    if not live:
+        raise AgentError(f"refusing to press {a.phrase!r}: "
+                         f"{refused[0] if refused else 'no window resolves under the phrase'}",
+                         lines=lines[:20])
+    anchor_live = [b for b in anchor_boxes if root_refusal(_box_root(b, rect)) is None]
+    if not anchor_live:
+        raise AgentError(f"none of the anchors {hit} sits on an EA {SPLASH_ROOT_TITLE!r} window: "
+                         f"refusing to press", lines=lines[:20])
+    near = _nearest_to_anchor([b for _, b, _ in live], anchor_live)
     if near is None:
         raise AgentError(f"{a.phrase!r} and the anchors {hit} do not read together", lines=lines[:20])
     box, anchor_box, distance = near
-    matched = next(m for m, b in cands if b is box)
+    matched = next(m for m, b, _ in live if b is box)
     if distance > a.max_anchor_px:
         raise AgentError(f"{a.phrase!r} is {int(distance)} px from the nearest anchor ({hit[0]!r}), "
                          f"further than --max-anchor-px {a.max_anchor_px}: refusing a blind press",

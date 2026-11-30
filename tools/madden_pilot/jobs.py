@@ -326,8 +326,13 @@ SPLASH_GAME = GAME_PROCESS          # the splash wait ends the moment this proce
 # words OCR reads (`win_agent click --title … --phrase …`), not a key (`PC2_RUNBOOK.md` §3).
 OFFLINE_SPLASH_TITLE = "EA Splash Screen"
 OFFLINE_CONTINUE_PHRASE = "Continue with local data"
-OFFLINE_CLICK_ATTEMPTS = 3          # bounded: a splash that will not move is reported, not clicked forever
-OFFLINE_CLICK_GAP_S = 12.0          # seconds between presses, so one click can land before the next
+# 6 attempts 20 s apart (restored to `98a905d6`'s bound, audit-cp MED-1 on `64c08699`): PC-2 measured
+# the dialog taking about 40 s to draw, and an attempt is spent whenever the splash window exists —
+# including a `click --screen` refusal because the phrase has not drawn yet — so 3 × 12 s gave up
+# before the button could appear. Still bounded: a splash that will not move is reported, not clicked
+# forever, and the launch's own budget remains the outer bound.
+OFFLINE_CLICK_ATTEMPTS = 6
+OFFLINE_CLICK_GAP_S = 20.0          # seconds between presses, so one click can land before the next
 # **Off by default** (audit-cp M-2953 H2): the press is an input into a window the guarded key path
 # refuses, and on PC-1 (many agent terminals, and an online box whose dialog never appears) it could
 # only ever be a misclick. A box opts in explicitly with `MU_PILOT_OFFLINE_CONTINUE=1` **and** must
@@ -2434,11 +2439,16 @@ def offline_continue_optin(box=None):
 
     `(enabled, why)`. Off unless `MU_PILOT_OFFLINE_CONTINUE=1` **and** `MU_BOX=pc2` (audit-cp
     M-2953 H2): PC-1 is online and carries most of the agent terminals, so a press there could only
-    be a misclick. `why` is recorded as `splash.offline_continue.skipped_why`."""
-    env = os.environ
-    if env.get(OFFLINE_CONTINUE_ENV, "").strip() != "1":
+    be a misclick. `why` is recorded as `splash.offline_continue.skipped_why`.
+
+    Both keys are read through `env()` — the process environment first, then the project `.env` —
+    because `PC2_RUNBOOK.md` §7 documents them as either exported or set in `.env` (audit-cp LOW-2:
+    reading `os.environ` alone made the `.env` line a lie; it failed safe, but misled). An explicit
+    `box` argument still wins, so a caller can ask about another box without touching the
+    environment."""
+    if env(OFFLINE_CONTINUE_ENV, "").strip() != "1":
         return False, f"{OFFLINE_CONTINUE_ENV} is not 1"
-    machine = (env.get("MU_BOX") if box is None else box) or ""
+    machine = (env("MU_BOX") if box is None else box) or ""
     if machine.strip().lower() != OFFLINE_CONTINUE_BOX:
         return False, f"this box is {machine.strip() or 'unset'}, not {OFFLINE_CONTINUE_BOX}"
     return True, None
