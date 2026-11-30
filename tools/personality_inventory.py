@@ -21,6 +21,12 @@ postgres; personality/lifecycle_store.py is imported only here; --dry-run rolls 
         [--snapshot save.json] [--dry-run]
   python -m tools.personality_inventory bind-players --manifest PATH --dsn DSN [--dry-run]
   python -m tools.personality_inventory revert --batch ID --expect-after-hash HASH --review PATH --dsn DSN [--dry-run]
+  python -m tools.personality_inventory arrivals --dsn DSN [--universe ID] [--season S] [--out report.json]
+
+`arrivals` is the coverage measurement the arrival rule exists for (docs/in_progress/PLAYER_IDENTITY_ARRIVALS_PLAN.md
+§2.4): read-only, it lists every rostered player the universe has no identity for, per season, with each missing
+player's first season (the season the arrival rule keys on, risk R2). It exits 3 while any rostered player is
+missing, so a season of missed identity cannot pass silently.
 
 A tuning database takes the reviewed import in four commands: `export` its current state (the preview's
 `--existing` input), `preview` a manifest from the same save snapshot and have JR review it, `apply --snapshot`
@@ -70,10 +76,12 @@ def _summary(manifest):
 
 
 def cmd_preview(a):
+    existing = _load(a.existing) if a.existing else None
     inventory = L.validate_inventory(_load(a.snapshot), _load(a.classifications), universe=_load(a.universe),
-                                     cutoff=_load(a.cutoff), staff=_load(a.staff) if a.staff else None)
+                                     cutoff=_load(a.cutoff), staff=_load(a.staff) if a.staff else None,
+                                     existing=existing)
     catalogue = core.legacy.load_traits()
-    manifest = L.plan_lifecycle(inventory, _load(a.existing) if a.existing else {}, core_version=core.CORE_VERSION,
+    manifest = L.plan_lifecycle(inventory, existing or {}, core_version=core.CORE_VERSION,
                                 catalogue_version=core.catalogue_version(catalogue), catalogue=catalogue)
     _write(a.out, manifest)
     print(json.dumps(_summary(manifest), sort_keys=True), file=sys.stderr)
@@ -334,6 +342,114 @@ def cmd_owners(a):
     return L.EXIT_OK
 
 
+# -------------------------------------------------------------------------- arrivals measurement ---
+
+def _arrivals_rows(cur, universe, season):
+    """Read everything the arrivals report needs in one transaction (read-only: the caller never commits).
+
+    `players` + `player_seasons` are authoritative for who was rostered in a season (`team_id IS NOT NULL`, the
+    plan's definition, §2.4) and for a player's first season (`MIN(player_seasons.season)` over **every** row, so
+    a first appearance before he was signed still dates him — JR 2026-11-30 D3). `persona_core_aliases` and
+    `persona_lifecycle_bindings` are authoritative for who the universe has an identity for: the `save-pgid:`
+    namespace in both tables, plus the `db-player` namespace the save load and `bind-players` write, which is how
+    a tuning database's loaded players are already identified. Identity external ids are TEXT, so a pgid
+    compares as a string."""
+    cur.execute('SELECT universe_id, registration FROM persona_lifecycle_universes ORDER BY universe_id')
+    registrations = {str(uid): reg for uid, reg in cur.fetchall()}
+    universe_id = _single_universe(sorted(registrations), universe)
+    registration = registrations.get(universe_id)
+    if not isinstance(registration, dict):
+        raise L.LifecycleError(f'universe {universe_id} is not registered in this database')
+    namespace = L.pgid_namespace(registration)
+    sql = '''SELECT ps.season, ps.player_id, p.player_name, p.full_name, p.madden_pgid,
+                    (SELECT MIN(s2.season) FROM player_seasons s2 WHERE s2.player_id = ps.player_id)
+             FROM player_seasons ps JOIN players p ON p.id = ps.player_id
+             WHERE ps.team_id IS NOT NULL'''
+    params = ()
+    if season is not None:
+        sql += ' AND ps.season = %s'
+        params = (int(season),)
+    cur.execute(sql + ' ORDER BY ps.season, ps.player_id', params or None)
+    rostered = cur.fetchall()
+    cur.execute('''SELECT external_id FROM persona_core_aliases
+                   WHERE universe_id = %s AND persona_type = 'player' AND namespace = %s''',
+                (universe_id, namespace))
+    pgids = {str(r[0]) for r in cur.fetchall()}
+    cur.execute('''SELECT external_id FROM persona_lifecycle_bindings
+                   WHERE universe_id = %s AND role = 'player' AND namespace = %s AND valid_to IS NULL''',
+                (universe_id, namespace))
+    pgids |= {str(r[0]) for r in cur.fetchall()}
+    cur.execute('''SELECT external_id FROM persona_lifecycle_bindings
+                   WHERE universe_id = %s AND role = 'player' AND namespace = 'db-player' AND valid_to IS NULL''',
+                (universe_id,))
+    player_ids = {str(r[0]) for r in cur.fetchall()}
+    return dict(universe_id=universe_id, namespace=namespace, rostered=rostered, pgids=pgids,
+                player_ids=player_ids)
+
+
+def arrivals_report(rows, season=None):
+    """The report: per season, how many rostered players the universe has an identity for, and who it does not."""
+    seasons, missing = {}, []
+    for ssn, player_id, name, full_name, pgid, first in rows['rostered']:
+        bucket = seasons.setdefault(int(ssn), dict(season=int(ssn), rostered=set(), profiled=set(), missing=[]))
+        player_id = int(player_id)
+        bucket['rostered'].add(player_id)
+        identified = (pgid is not None and str(pgid) in rows['pgids']) or str(player_id) in rows['player_ids']
+        if identified:
+            bucket['profiled'].add(player_id)
+            continue
+        entry = dict(season=int(ssn), player_id=player_id, madden_pgid=None if pgid is None else int(pgid),
+                     name=name, full_name=full_name, first_season=None if first is None else int(first))
+        bucket['missing'].append(entry)
+        missing.append(entry)
+    table = {}
+    for ssn in sorted(seasons):
+        bucket = seasons[ssn]
+        table[str(ssn)] = dict(season=ssn, rostered=len(bucket['rostered']), profiled=len(bucket['profiled']),
+                               missing=len(bucket['missing']),
+                               missing_players=sorted(bucket['missing'], key=lambda e: e['player_id']))
+    missing.sort(key=lambda e: (e['first_season'] if e['first_season'] is not None else 0, e['season'],
+                                e['player_id']))
+    totals = dict(rostered=sum(s['rostered'] for s in table.values()),
+                  profiled=sum(s['profiled'] for s in table.values()),
+                  missing=len(missing))
+    return dict(universe_id=rows['universe_id'], namespace=rows['namespace'],
+                season=None if season is None else int(season), seasons=table, totals=totals, missing=missing)
+
+
+def _print_arrivals(report):
+    header = f"{'season':>7} {'rostered':>9} {'profiled':>9} {'missing':>8}"
+    lines = [f"universe {report['universe_id']} ({report['namespace']})", header, '-' * len(header)]
+    for key in sorted(report['seasons']):
+        s = report['seasons'][key]
+        lines.append(f"{s['season']:>7} {s['rostered']:>9} {s['profiled']:>9} {s['missing']:>8}")
+    t = report['totals']
+    lines.append(f"{'total':>7} {t['rostered']:>9} {t['profiled']:>9} {t['missing']:>8}")
+    if report['missing']:
+        lines.append('')
+        for m in report['missing']:
+            lines.append(f"missing {m['season']} player {m['player_id']} pgid {m['madden_pgid']} {m['name']}"
+                         f" (first season {m['first_season']})")
+    print('\n'.join(lines))
+
+
+def cmd_arrivals(a):
+    """Read-only coverage measurement (plan §2.4): never writes, so the transaction is always rolled back."""
+    conn = _connect(a.dsn)
+    try:
+        with conn.cursor() as cur:
+            report = arrivals_report(_arrivals_rows(cur, a.universe, a.season), a.season)
+    finally:
+        conn.rollback()
+        conn.close()
+    if a.out:
+        _write(a.out, report)
+    _print_arrivals(report)
+    print(json.dumps(dict(universe=report['universe_id'], season=report['season'], **report['totals']),
+                     sort_keys=True), file=sys.stderr)
+    return L.EXIT_UNRESOLVED if report['totals']['missing'] else L.EXIT_OK
+
+
 def parser():
     ap = argparse.ArgumentParser(prog='python -m tools.personality_inventory', description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -389,6 +505,14 @@ def parser():
     p.add_argument('--season', type=int, default=2026, help='the season the owners are in place for (default 2026)')
     p.add_argument('--dry-run', action='store_true')
     p.set_defaults(func=cmd_owners)
+    p = sub.add_parser('arrivals', help='database: list the rostered players the universe has no identity for, by '
+                                        'season, with each one\'s first season (read-only; exits 3 while any is '
+                                        'missing)')
+    p.add_argument('--dsn', required=True)
+    p.add_argument('--universe', help='the lifecycle universe (default: the one this database registers)')
+    p.add_argument('--season', type=int, help='only this season\'s rows (a player\'s first season is still shown)')
+    p.add_argument('--out', help='write the JSON report here (stdout stays the short table)')
+    p.set_defaults(func=cmd_arrivals)
     p = sub.add_parser('register', help='database: register this snapshot\'s universe (idempotent)')
     p.add_argument('--universe', required=True)
     p.add_argument('--snapshot', required=True)
