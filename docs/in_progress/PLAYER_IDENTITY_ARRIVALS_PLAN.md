@@ -1,6 +1,6 @@
 # Project Mu: player identity for arrivals after the universe anchor Plan
 
-**Status:** approved by JR (2026-11-30), with D1–D4 recorded below.
+**Status:** approved by JR (2026-11-30), with D1–D4 recorded below; building, wave 1 of 2.
 **Builds on:** PROJECT_SPEC §7.11 (personality core and lifecycle), [`PERSONALITY_DRAFT_INTEGRATION_PLAN.md`](../done/PERSONALITY_DRAFT_INTEGRATION_PLAN.md) (the layout inventory this extends), `CLOSE_OUT_CHECKLIST` P5-03.
 
 **Goal:** every player who joins the league after the universe is anchored gets a persona identity, automatically, so `profiles` coverage stays at 100% in every season instead of only the season the universe was registered in. Today the only moment a newcomer can be given an identity is a narrow window while he is still `status = 'Draft'`, and nothing in the season loop looks during it: the 2026 anchor caught that season's class by luck, the 2027 class (379 players) was missed entirely, and P5-03 cannot evidence its "100% coverage" claim because of it.
@@ -180,3 +180,9 @@ No path appears twice.
 ## 8. Open questions
 
 Both were answered by JR with the recommendations: D3 (cover unrostered newcomers) and D4 (per-season receipts). No open questions remain.
+
+## 9. Build log
+
+| Unit | Wave | Branch | Worktree | Result | Merge |
+|---|---|---|---|---|---|
+
