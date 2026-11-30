@@ -50,7 +50,9 @@ That is a legitimate result (JR, 2026-11-09).
 
 1. **Baseline the installed game.** Clone the canonical base, sim one full season with `Mu Base` active, read it
    with `pc_save_reader.mjs`, and score it with `engines/tuning/compare` against `targets_2015_2025.json`.
-   Record the overall score and the worst-10 stats. **If it passes, stop here.**
+   Record the overall score and the worst-10 stats. **If it passes, stop here.** `compare` refuses a season that
+   is not 272 finished regular-season games (exit 3, `not scored: …`) unless `--allow-partial` is given — a
+   partial season's box scores are not comparable with the targets, so a week-13 save never scores as a season.
 2. **ebx access (only if the baseline fails).** Run `/mnt/c/Madden27Modding/MuHarness/MmcHarness.exe info` (read-only, about 30 s). It should show `"ebx_readable": true` and `"key_source": "editor_builtin"` (the harness loads MMC's built-in game key the way the editor does, since 2026-10-31). If it says `false`, stop and tell JR the MMC build may have moved its key; `supersim_loop.run` refuses by itself too. Never search for or download keys.
 3. **The search space (only if the baseline fails).** You need `data/tuning/runs/<run>/space.json` (or JR's `--space`): `{"fields": [{asset, path, start, step, min, max}], "base_ops": [{asset, path, value}]}`, one `fields` entry per supersim field to tune.
    - **`ebx-dump` returns vanilla**, not the installed Sabos values (P4-04, M-1000): read the running values from the applied pack with the flow in `docs/reference/P4_04_SABOS_VALUES.md` (`data/p4/sabos_supersim_read.json` has all 190 assets).

@@ -750,6 +750,31 @@ def test_a_helper_the_clear_cannot_end_is_refused_before_the_start(tmp_path, mon
     assert out["splash"]["prelaunch"]["uncleared"] == [HELPER]
 
 
+def test_a_launch_refused_before_the_wait_says_the_offline_press_was_not_polled(tmp_path, monkeypatch):
+    """M-3141 LOW-1: an unpolled `offline_continue` used to read `skipped: None`, which everywhere
+    else means "a press was attempted". A launch that refuses before the window wait (here the
+    elevated helper the clear cannot end) must say the press was never polled."""
+    from tests.test_madden_pilot_jobs import fake_madden, make_pilot
+
+    monkeypatch.setattr(jobs, "splash_read",
+                        lambda names=None, caller=None: read(HELPER, EADESKTOP, ages={HELPER: 300}))
+
+    def kill(name, caller=None):
+        if name == HELPER:
+            raise win.WinError("refusing to kill elevated process EALaunchHelper.exe")
+        return {"killed": [9], "stale": []}
+
+    monkeypatch.setattr(jobs, "kill_splash_holder", kill)
+    out = jobs.launch(make_pilot(tmp_path, fake_madden()[0]), pack="Mu Test",
+                      run=lambda argv: None, madden_running=lambda: False,
+                      manager_running=lambda: False, process_identity=lambda: None,
+                      fingerprint=lambda pack: {"pack": pack}, preflight=False)
+    assert out["status"] == "refused", out
+    offline = out["splash"]["offline_continue"]
+    assert offline["skipped"] == "not polled", offline
+    assert offline["attempts"] == [] and offline["clicked"] is False
+
+
 # ---------------------------------------------------------------------------- preflight (F2)
 @pytest.mark.parametrize("state", [
     {"process": False, "window": None, "critical_offline": None, "log": None},        # never started

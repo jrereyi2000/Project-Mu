@@ -912,6 +912,30 @@ def test_season_completeness_is_272_finished_regular_season_games():
     assert S.season_completeness(tied) == (True, None, 272, 272)
 
 
+def test_the_compare_cli_refuses_a_partial_season(tmp_path, capsys):
+    """M-3147 N-1: a hand driver or an operator reading a save at week 13 must not get a number that
+    looks like a season's. The CLI refuses with a non-zero exit; `--allow-partial` is the explicit,
+    noisy override."""
+    from engines.tuning import compare as C
+    partial = json.loads(json.dumps(_sim_snapshot()))
+    for g in partial["games"][193:]:
+        g["status"] = "Unplayed"
+    path = tmp_path / "snapshot.json"
+    path.write_text(json.dumps(partial))
+    targets = {"meta": {"seasons": [2015, 2025]},
+               "stats": {"league.points_per_team_game": {"mean": 22.0, "lo": 21.0, "hi": 23.0, "n": 11}}}
+    tpath = tmp_path / "targets.json"
+    tpath.write_text(json.dumps(targets))
+    assert C.main([str(path), "--targets", str(tpath)]) == 3
+    err = capsys.readouterr().err
+    assert "not scored" in err and "193 of 272" in err
+    assert C.main([str(path), "--targets", str(tpath), "--allow-partial"]) == 0
+    assert "warning" in capsys.readouterr().err
+    complete = tmp_path / "complete.json"
+    complete.write_text(json.dumps(_sim_snapshot()))
+    assert C.main([str(complete), "--targets", str(tpath)]) == 0
+
+
 def test_the_scorer_itself_refuses_a_partial_season(tmp_path):
     """M-3147 M-2: the gate lives in `_score_snapshot`, so a PC-1 hand driver that calls the scorer
     directly cannot score a short season either."""

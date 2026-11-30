@@ -67,7 +67,10 @@ for the whole recipe, `export-mod` 31 s; `ebx-dump --project` read back all thre
 build` → `mod_builder install --pack "Mu Tune"` → ×3 repeats: `clone-save` a fresh `CAREER-TUNE-P4TUNE` from
 `CAREER-MU2026`, `launch --pack "Mu Tune"`, `sim-season --to regular-season-end --auto`, `pc_save_reader.mjs`,
 `engines.tuning.compare` against `targets_2015_2025.json` → the mean of the three season scores is the iteration's
-score → the next change is chosen from the log.
+score → the next change is chosen from the log. `compare`'s CLI **refuses a season that is not 272 finished
+regular-season games** (exit 3, `not scored: …` on stderr) unless `--allow-partial` is passed, which scores it with a
+warning: a partial season's box scores are not comparable with the targets, and a hand-scored week-13 save used to
+produce a number that looked like one (audit-cp M-3147 N-1).
 
 **P4-01's caveat applies to every absolute number here:** `CAREER-MU2026` sits at 2026 **week 2**, so a clone
 starts at week 2 and the 16 week-1 games are inherited from the base (P4-05 §6.3). The scores are comparable
@@ -133,7 +136,13 @@ The baseline above (iter 0, `0.2180`) was a different pack (`Mu Base` + overlay,
 `d48-supersim-baseline` (`0.3947`), `d48-supersim-baseline-v2` (`0.3957`) and `d48-supersim-tune` iter 1
 (`0.403`) — were vanilla: **seven scored seasons across three runs**, each landing on `MAIN_MENU_RAIL` or
 leaving `<install>\datapath` unconsumed. The launch gate (`M-3037`, `M-3052`) exists because of that. This
-section replaces those numbers with one taken on a launch that proves itself.
+section replaces those numbers with one taken on a launch that proves itself. **They were also not seasons at
+all:** `audit-cp`'s recheck (`M-3147`) swept all 49 real snapshots under `data/tuning/runs` through
+`compare.season_completeness`, and `d48-supersim-baseline/repeat_{1,2,3}/save.json` void at **240 of 272**
+regular-season games, week 16 — a partial season, which is a second, independent reason their scores could never
+be compared with the 2015–2025 targets (the first being the vanilla launch). The pilot reported `ok` for them
+because its own end-of-season rule took a phase word from a hub card; `sim-season` now proves the end by the last
+regular-season header it read (`MADDEN_PILOT.md` §5, `M-3147` LOW-1).
 
 **Run:** `d48-supersim-baseline-v3`, 2026-11-29 22:02–22:54 EST, `orchestrator-10` (`deepseek-v4.1-flash`),
 `pc:pc1` fencing token 36, `HEAD efd8bae0`. Pack `Mu Tune` = the 18-mod D48 base

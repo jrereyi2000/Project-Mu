@@ -2404,7 +2404,10 @@ class _OfflineContinue:
     the anchor and the post-click recapture, and the receipt-level fields hold the last successful
     click's. `clicked` is True only when the press landed **and** the recapture no longer read the
     phrase, so coordinates alone never count as a press that worked; `skipped` is cleared as soon as
-    an attempt is made, so one receipt can never say both "skipped" and "clicked".
+    an attempt is made, so one receipt can never say both "skipped" and "clicked". An instance that
+    was **never polled** (a refusal or a driver failure before the window wait) says
+    `skipped: "not polled"`: `None` means "a press was attempted" and must not stand for a wait that
+    never ran (audit-cp M-3141 LOW-1).
     """
 
     def __init__(self, windows=None, click=None, keep=False, dry_run=False,
@@ -2424,7 +2427,10 @@ class _OfflineContinue:
         self._skipped_why = skipped_why
         self.receipt = {
             "title": title, "phrase": phrase, "attempts": [], "clicked": False,
-            "skipped": None, "errors": [],
+            # `None` elsewhere means "a press was attempted", so an instance that was never polled
+            # (a refusal or a driver failure before the wait) says so instead of reading as one
+            # (audit-cp M-3141 LOW-1); the first attempt clears it (M-2953 M2).
+            "skipped": "not polled", "errors": [],
         }
 
     def poll(self, game_window=False):
@@ -5535,14 +5541,17 @@ def _ocr_slips(read, name, limit=1):
 # shorter word is a tile name OCR cut off, not a misread name (M-3107 HIGH-1).
 _TILE_SLIP_MIN = len("TUNE-") + 3
 
-# The slip shapes that make a save a **candidate** for a reading. A glyph **missing at the end** of
-# the read is not here: it is indistinguishable from a name OCR cut short (`TUNE-DSBV` read
-# `TUNE-DSB`, `TUNE-DSBT-AUTOSAVE` read `TUNE-DSBT-`), and resolving it would press Space on a
-# different tile (M-3107 HIGH-1). A glyph missing **inside** the name is the measured M-3085 slip
-# (`TUNE-DSW` for `TUNE-DSBV`) and is the only shape that is an **answer** (M-3133 N-1); a
-# look-alike substitution anywhere and a spurious glyph inside the read stay candidates, so they
-# can still refuse a read that fits two saves, but they never resolve one.
-_SLIP_SHAPES = frozenset({"sub", "drop-inner", "add-inner"})
+# The slip shapes that make a save a **candidate** for a reading: any one slip, in either direction,
+# after the folds (audit-c1 N-5, M-3160). A glyph **missing at the end** of the read is still never
+# an answer: it is indistinguishable from a name OCR cut short (`TUNE-DSBV` read `TUNE-DSB`,
+# `TUNE-DSBT-AUTOSAVE` read `TUNE-DSBT-`), and resolving it would press Space on a different tile
+# (M-3107 HIGH-1). A glyph missing **inside** the name is the measured M-3085 slip (`TUNE-DSW` for
+# `TUNE-DSBV`) and is the only shape that is an **answer** (M-3133 N-1). Every other one-slip fit —
+# a look-alike substitution, a spurious glyph inside, an end-cut, or a live save that matches only
+# through the W→V fold — is a candidate: it can make a read fit two saves and so refuse it, but it
+# never resolves one. The candidate test is the folded one-slip distance itself, so a live save one
+# free fold away (`TUNE-DSV` for a read of `TUNE-DSW`) counts too, and a neighbour one inner drop
+# away can no longer resolve alone (audit-c1 M-3151 N-5, M-3160).
 
 
 def _ocr_slip_shape(read, name):
@@ -5621,7 +5630,7 @@ def _tile_resolved(frame, order, read):
     if any(norm(name) != want and norm(name).startswith(want) for name in order):
         return None                 # a strict prefix of a save: the name OCR cut short
     box = frame.find(read)
-    near = [name for name in order if _ocr_slip_shape(read, name) in _SLIP_SHAPES]
+    near = [name for name in order if _ocr_slips(read, name) <= 1]
     near = [name for name in near if not _read_elsewhere(frame, name, box)]
     if len(near) != 1:
         return None
@@ -6042,6 +6051,9 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
             pilot.stop("can't read the week from the hub or the save", Stuck)
         head = {"year": None, "phase": "WEEK", "week": week}
     progress.update(start_week=head.get("week"), start_phase=head["phase"], end_week=head.get("week"))
+    start_phase = head["phase"]
+    last_week_read = head.get("week") if head.get("phase") == "WEEK" and \
+        isinstance(head.get("week"), int) else None
     weeks = 0
     while not _done(kind, n, head):
         if weeks >= MAX_SIM_WEEKS:
@@ -6050,6 +6062,8 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         _sim_one_week(pilot, fingerprint=lambda: _save_stamp(_latest_save(save_path, auto_path)))
         weeks += 1
         new = _week_now(pilot, allow_unreadable=True)
+        if new is not None and new.get("phase") == "WEEK" and isinstance(new.get("week"), int):
+            last_week_read = new["week"]
         if new is None and head.get("week") is not None and (head.get("phase") == "WEEK"):
             # A bye week's hub shows nothing but "BYE WEEK", so the week can't be read from it.
             # The advance still moved exactly one week, and Madden wrote the autosave: the file's
@@ -6071,6 +6085,16 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
             pilot.stop(f"the header didn't move the week off {head}", Stuck)
         head = new
         progress.update(weeks_simmed=weeks, end_week=head.get("week"), end_phase=head["phase"])
+    if kind == "regular-season-end" and head.get("phase") != "WEEK" and start_phase == "WEEK":
+        # `regular-season-end` is proved, not assumed (audit-cp M-3147 LOW-1): a hub card read as a
+        # postseason phase ended a v1 baseline at week 13 while the run still reported `ok`. The
+        # last regular-season header the run itself read is the evidence — the season is over only
+        # once week 18 has been passed — so a phase word that arrives before it hands back naming
+        # both, instead of reporting a season that was never simmed.
+        if not (isinstance(last_week_read, int) and last_week_read >= 18):
+            pilot.stop(f"sim-season stopped at {head} after {weeks} week(s), but the last regular-season "
+                       f"header it read was week {last_week_read}: the regular season is not complete, so "
+                       f"the run is handed back rather than reported ok", Stuck)
     saved = _savepoint(pilot, tile_name(save).removesuffix("-AUTOSAVE"))
     if not save.upper().endswith("-AUTOSAVE") and auto_path.is_file() and \
             (_mtime(auto_path) or 0) > (_mtime(save_path) or 0):

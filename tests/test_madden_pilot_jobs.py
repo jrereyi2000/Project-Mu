@@ -2782,6 +2782,40 @@ def test_load_accepts_the_same_season_and_week(tmp_path, notices, monkeypatch):
     assert out["status"] == "ok" and out["end_week"] == 2
 
 
+def test_sim_regular_season_end_hands_back_when_a_phase_word_arrives_before_week_18(tmp_path, notices, monkeypatch):
+    """M-3147 LOW-1: the v1 baselines reported `ok` / `WILDCARD` / `weeks_simmed 13` on a season still
+    at week 13 — a hub card read as a postseason phase ended the run. `regular-season-end` is proved
+    by the last regular-season header the run read (week 18), never by a phase word alone."""
+    fake, _ = fake_madden(week=13)
+    p = make_pilot(tmp_path, fake)
+    monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 13})
+    heads = [{"year": 2026, "phase": "WEEK", "week": 13},
+             {"year": None, "phase": "WILDCARD", "week": None}]
+    monkeypatch.setattr(jobs, "_week_now",
+                        lambda pilot, allow_unreadable=False: heads.pop(0) if heads else
+                        {"year": None, "phase": "WILDCARD", "week": None})
+    out = jobs.sim_season(p, save="CAREER-TUNE-X", to="regular-season-end", watcher=lambda: False,
+                          folder=tmp_path / "none")
+    assert out["status"] == "stopped" and out["kind"] == "Stuck", out
+    assert "regular season is not complete" in out["reason"] and "week 13" in out["reason"]
+
+
+def test_sim_regular_season_end_is_proved_by_the_week_18_header(tmp_path, notices, monkeypatch):
+    """The complete case is unchanged: the run passes week 18 and then ends on the postseason header."""
+    fake, _ = fake_madden(week=18)
+    p = make_pilot(tmp_path, fake)
+    monkeypatch.setattr(jobs, "_save_header", lambda path: {"year": 2026, "phase": "WEEK", "week": 18})
+    heads = [{"year": 2026, "phase": "WEEK", "week": 18},
+             {"year": None, "phase": "WILDCARD", "week": None}]
+    monkeypatch.setattr(jobs, "_week_now",
+                        lambda pilot, allow_unreadable=False: heads.pop(0) if heads else
+                        {"year": None, "phase": "WILDCARD", "week": None})
+    out = jobs.sim_season(p, save="CAREER-TUNE-X", to="regular-season-end", watcher=lambda: False,
+                          folder=tmp_path / "none")
+    assert out["status"] == "ok", out
+    assert out["weeks_simmed"] == 1
+
+
 # ---------------------------------------------------------------- the game clock (watch_game)
 def _clock(lines):
     return jobs.read_game_clock(Frame(None, lines=lines))
@@ -4404,6 +4438,48 @@ def test_a_repeated_last_glyph_is_a_cut_not_an_inner_slip():
     assert jobs._ocr_slip_shape("TUNE-DSB", "TUNE-DSBB") is None
     frame = Frame(None, [{"text": "TUNE-NFAA", "box": [272, 670, 100, 22]}])
     assert jobs._tile_resolved(frame, ["TUNE-NFA"], "TUNE-NFAA") is None
+
+
+# ------------------------------------------------ M-3160 N-5: every one-slip fit is a candidate
+# `audit-c1`'s M-3151 N-5: a live save that matched a reading only through the W->V fold, or as an
+# end-cut, was not a candidate, so a neighbour one inner drop away resolved alone and Space landed
+# on the live tile. The candidate test is now the folded one-slip distance itself; the answer rule
+# (only an inner drop) is unchanged.
+
+def test_a_live_save_one_fold_from_the_reading_refuses_its_neighbour():
+    """Q1: folder {TUNE-DSV, TUNE-DSBV}; the border is on TUNE-DSV read `TUNE-DSW` (V->W)."""
+    frame = Frame(None, [{"text": "TUNE-DSW", "box": [272, 670, 100, 22]}])
+    assert jobs._tile_resolved(frame, ["TUNE-DSV", "TUNE-DSBV"], "TUNE-DSW") is None
+
+
+def test_a_live_save_read_cut_and_folded_refuses_its_neighbour():
+    """Q2: bordered live TUNE-DSVX read `TUNE-DSW` (V->W and the last glyph cut)."""
+    frame = Frame(None, [{"text": "TUNE-DSW", "box": [272, 670, 100, 22]}])
+    assert jobs._tile_resolved(frame, ["TUNE-DSVX", "TUNE-DSBV"], "TUNE-DSW") is None
+
+
+def test_a_folded_digit_and_a_cut_refuse_the_neighbour():
+    """Q2b: bordered live TUNE-AB1C read `TUNE-ABI` (1->I, C cut); TUNE-AXBI is an inner drop away."""
+    frame = Frame(None, [{"text": "TUNE-ABI", "box": [272, 670, 100, 22]}])
+    assert jobs._tile_resolved(frame, ["TUNE-AB1C", "TUNE-AXBI"], "TUNE-ABI") is None
+
+
+def test_the_walk_does_not_stop_on_the_live_tile_one_fold_from_the_target(tmp_path, notices):
+    """Q1b: the folder holds {TUNE-DSV, TUNE-DSBV} and the list shows only the live `TUNE-DSV`,
+    read `TUNE-DSW`; the walk to `TUNE-DSBV` must not call it the target."""
+    saves = _tile_saves(tmp_path, ["TUNE-DSV", "TUNE-DSBV"])
+    fake, _ = fake_madden(tiles=("TUNE-DSW",))
+    p = make_pilot(tmp_path, fake)
+    p.look()
+    assert jobs._walk_to_tile(p, "TUNE-DSBV", saves) is False
+    assert "space" not in fake.keys
+    assert p.tile_aliases == {}
+
+
+def test_a_save_one_fold_from_the_reading_is_a_candidate_not_an_answer():
+    """The answer rule is unchanged: a fit through the fold alone is a candidate, never an answer."""
+    frame = Frame(None, [{"text": "TUNE-DSW", "box": [272, 670, 100, 22]}])
+    assert jobs._tile_resolved(frame, ["TUNE-DSV"], "TUNE-DSW") is None
 
 
 def test_walking_to_the_neighbour_records_no_alias(tmp_path, notices):

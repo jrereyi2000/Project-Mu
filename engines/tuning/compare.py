@@ -265,12 +265,24 @@ def main(argv=None):
     ap.add_argument("--season", type=int, help="calendar year (default: the snapshot's season.calendar_year)")
     ap.add_argument("--targets", default=T.default_path(), help="targets JSON (engines.tuning.targets)")
     ap.add_argument("--out", help="also write the markdown report here")
+    ap.add_argument("--allow-partial", action="store_true",
+                    help="score a season that is not 272 finished regular-season games (a partial season's "
+                         "box scores are not comparable with the targets; the loop and the scorer refuse it)")
     args = ap.parse_args(argv)
     if not os.path.exists(args.targets):
         print(f"no targets at {args.targets}: build them with python3 -m engines.tuning.targets", file=sys.stderr)
         return 2
     with open(args.snapshot) as f:
         snapshot = json.load(f)
+    ok, why, played, expected = season_completeness(snapshot, args.season)
+    if not ok:
+        # The CLI is a scoring path too: a hand driver or an operator reading a save at week 13 used
+        # to get a number that looks like a season's (audit-cp M-3147 N-1). It refuses with a
+        # non-zero exit; `--allow-partial` is the explicit, noisy override.
+        if not args.allow_partial:
+            print(f"not scored: {why}", file=sys.stderr)
+            return 3
+        print(f"warning: scoring a season that is not complete ({why})", file=sys.stderr)
     with open(args.targets) as f:
         targets = json.load(f)
     text = format_report(compare(season_from_snapshot(snapshot, args.season), targets))
