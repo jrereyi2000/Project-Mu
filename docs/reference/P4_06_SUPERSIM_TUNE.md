@@ -232,7 +232,7 @@ repeat 1); `league.punt_yards_per_team_game` only in repeat 2. Across all three,
 worst stat — so punting is not the lever at this size: the next try (14.5 → 20.5) is the same direction, and the
 alternative is a field that owns one of the worst stats outright.
 
-## 8. The RB-receiving space extension, 2026-11-30 — the first passing pack
+## 8. The RB-receiving space extension, 2026-11-30 — the first tuning candidate to clear the score gates against `0.210`
 
 After §7 showed a single punt field moves nothing, the space was extended onto the worst stat family instead.
 `RB.rec_yards.rank25` sat at **108 against a 230–305 band** (1.62) with `RB.rec_yards.p50` 145 (207–256), while
@@ -244,70 +244,94 @@ with one mechanism behind them.
 `data/p4/sabos_supersim_read.json` (cross-checked against `Mu_FranchiseSupersimB3487916`'s own 2,184-op recipe —
 every field matches, so no fresh applied-pack read was needed):
 
-| asset · field | Sabos (running) | vanilla |
-|---|---|---|
-| `pass_play::throwto_weight_playbook_odds` | **0** | 85 |
-| `pass_play::throwto_weight_matchup_odds` | **100** | 15 |
-| `pass_play::short_pass_yardage` | **3** | 5 |
-| `pass_play::openreceiver_maxinitialyac_distance` | **4** | 7 |
-| `receiver_routes::rb_flat_left/right.y`, `rb_angle.y`, `swing_left/right.y` | **−4** | 1 / 3 / 1 |
+| asset · field | Sabos (running) | probe (candidate) | vanilla |
+|---|---|---|---|
+| `pass_play::throwto_weight_playbook_odds` | **0** | 40 | 85 |
+| `pass_play::throwto_weight_matchup_odds` | **100** | 60 | 15 |
+| `pass_play::short_pass_yardage` | **3** | 4.5 | 5 |
+| `pass_play::openreceiver_maxinitialyac_distance` | **4** | 5.5 | 7 |
+| `receiver_routes::rb_flat_left.y`, `rb_flat_right.y` | **−4** | −1 | flats 1 |
+| `receiver_routes::rb_angle.y` | **−4** | 0 | angle 3 |
+| `receiver_routes::swing_left.y`, `swing_right.y` | **−4** | −1 | swings 1 |
 
 The play's receiver was chosen by matchup rather than by the called play, every RB route sat behind the line, and
 back/slot completions were cut with a 4-yard YAC cap. One probe over those nine fields (51-op recipe,
 `iter0-63bc82cf`, pack reseeded to the 18-mod D48 base + the build last):
 
-| run | fields | repeats | mean | σ |
+| run | fields | repeats | mean | σ (sample stdev) |
 |---|---|---|---|---|
 | full probe `d48-supersim-rb-probe` | 9 | 0.180 / 0.191 / 0.176 | **0.1823** | 0.0078 |
-| route depth only `d48-rb-route-probe` | 5 | 0.196 / 0.207 / 0.180 | 0.1943 | 0.0136 |
-| usage + completion only `d48-rb-usage-probe` | 4 | 0.191 / 0.186 / 0.201 | 0.1927 | — |
+| route depth only `d48-rb-route-probe` | 5 | 0.196 / 0.180 (two full seasons; the third, 0.207, excluded) | 0.188 | — |
+| usage + completion only `d48-rb-usage-probe` | 4 | 0.191 / 0.186 / 0.201 | 0.1927 | 0.0076 |
+
+**The excluded repeat (M-3124 HIGH-2).** Route repeat 3 (`iter_000/snapshot_1`, 0.207) was scored on a partial
+season: week 13, **193 of 272** regular-season games played, with `pilot_1` reporting `weeks_simmed 10` while every
+other pilot reports 15. It is excluded rather than re-run; the two full seasons are 0.196 and 0.180. The loop's
+missing completeness check is a builder finding.
 
 **Against both numbers:** 0.1823 clears the `0.210` gate D48 names by **0.028**, and beats the D48 base
-(0.2307) by **21 %**. Each half alone reaches ≈0.193 — thin margin under the gate — so the **full nine-field
-recipe is the one that should stand**, and the two halves are near-additive rather than one carrying the other.
+(0.2307) by **21 %**. Route depth alone reaches **0.188** over its two full seasons and usage + completion
+0.1927 — both a thinner margin under the gate. The halves overlap rather than add: their gains (0.0363 + 0.0380
+= 0.0743) sum to more than the full probe's 0.0483, **65 %** of the total, and full vs either half differs by
+about 0.011, inside the 0.03 noise gate. The **nine-field recipe is kept as the candidate because it scored
+best, not because the halves add**.
 
 **Per season, not by median:** **0 of 398 stats exceed 2.0 band widths in each of the three repeats**, so the
 2-band half passes on the documented per-season reading as well as the overall half.
 
+The base column is the **D48 base**'s three-repeat median (0.2307), not §7's punt pack (0.2290).
+
 | stat (per-stat median) | D48 base | full probe | band |
 |---|---|---|---|
-| `RB.rec_yards.p50` | 145.5 (1.26) | **222.0 (0.00, inside)** | 207–256 |
-| `RB.rec_yards.rank25` | 108 (1.62) | **183 (0.62)** | 230–305 |
-| `WR.rec_avg.rank5` | 13.1 (1.19) | **14.5 (0.58)** | 15.7–17.9 |
-| `WR.receptions.rank25` | 90 (1.17) | 90 (1.17) | 65–76.5 |
-| `RB.receptions.rank25` | 28 (0.83) | 25 (1.33) | 33–39 |
+| `RB.rec_yards.p50` | 154.0 (1.09) | **222.0 (0.00, inside)** | 207–256 |
+| `RB.rec_yards.rank25` | 105 (1.66) | **183 (0.62)** | 230–305 |
+| `WR.rec_avg.rank5` | 13.35 (1.09) | **14.5 (0.58)** | 15.7–17.9 |
+| `WR.receptions.rank25` | 91 (1.26) | 90 (1.17) | 65–76.5 |
+| `RB.receptions.rank25` | 27 (1.00) | 25 (1.33) | 33–39 |
 
 **Launch proof** (`d48-supersim-rb-probe`): repeat 1 = `iter_000/launch_0c` (`applied_verified`,
 `data_path_source: datapath_old`, landing `modded` / **`FRANCHISE_LANDING`**, `already_running` on the game the
 probe was launched on, pid 43676); repeats 2–3 landed on **`FRANCHISE_LIST`** with `already_running` and the same
 pid. `iter_000/launch_0` read `UNKNOWN` — the covering-window refusal — and is not the proof used (`M-3109`).
 
+The two narrowing runs and the TFL probe hold the same way: `launch_0` landed `modded` / `FRANCHISE_LANDING`,
+`launch_1`/`launch_2` `FRANCHISE_LIST` `already_running`, each with `applied_verified: true` and
+`data_path_source: datapath_old` — route probe pid **300**, usage probe pid **8736**, TFL probe pid **74536**
+(`data/tuning/runs/<run>/iter_000/launch_*/result.json`).
+
 ### 8.2 The negative result: tackles for loss are not in `run_play`
 
-`league.def_tfl_per_team_game` 2.01 (band 3.58–4.90) was the next family, and sacks are already inside the band
-(2.53 vs 2.16–2.57), so the deficit is run stuffs. Sabos clamps those hard in `supersim_run_play`
+`league.def_tfl_per_team_game` 2.13 on the D48 base (band 3.58–4.90) was the next family; sacks on that base are
+2.63, just above the band (2.16–2.57), so the deficit is run stuffs. Sabos clamps those hard in `supersim_run_play`
 (`tackle_behind_los_max_yards` **1.5** vs vanilla 5, `min_yards` **0.5** vs 1) and floors the tackle chance at
 `tackle_chance_modifier::min_player1` **95** (vanilla 60). Probe `d48-tfl-probe` (3 fields, 40 ops,
-`iter0-1c706363`, 3 repeats): **0.241 against the D48 base's 0.2307 — 4.5 % worse.**
+`iter0-1c706363`, 3 repeats 0.241 / 0.236 / 0.246; the probe's own values `tackle_behind_los_max_yards` 3.0,
+`min_yards` 1.0, `min_player1` 99): **0.241 against the D48 base's 0.2307 (+4.5 %, inside the 0.03 noise gate):
+no gain.**
 
-| stat | base | probe | band |
+| stat | D48 base | probe | band |
 |---|---|---|---|
-| `league.def_tfl_per_team_game` | 2.01 | **2.17** | 3.6–4.9 |
-| `DEF.def_tfl.rank25` | 6 | **7** | 10–12.8 |
-| `league.rush_yards_per_team_game` | 102.8 | 99.2 | 108.8–121.6 |
-| `league.points_per_team_game` | 22.96 | **20.99** (below band) | 21.7–24.8 |
-| `P.punt_punts.p50` | 92 | **100.5** | 60–79 |
+| `league.def_tfl_per_team_game` | 2.13 | **2.17** | 3.6–4.9 |
+| `DEF.def_tfl.rank25` | 7 | 7 | 10–12.8 |
+| `league.rush_yards_per_team_game` | 102.2 | 99.2 | 108.8–121.6 |
+| `league.points_per_team_game` | 21.17 | **20.99** (below band) | 21.7–24.8 |
+| `P.punt_punts.p50` | 101 | **100.5** | 60–79 |
 
-0.16 TFLs a team game, paid for with 2 points and 8 punts: **the depth of a tackle behind the line is a yardage
-shape, not the count lever**, and the tackle floor changed nothing measurable. The TFL deficit is structural in
-the run-outcome distribution and is recorded here as a negative result rather than left open.
+(`P.punt_punts.p50` is a punter's season total, not a per-team-game figure.) TFLs moved 2.13 → 2.17 a team game
+(+0.03, inside the base's own repeat spread 2.02–2.14); nothing else moved outside noise. **Inference, not
+measured:** the depth of a tackle behind the line is a yardage shape, not the count lever, and the tackle floor
+changed nothing measurable — one probe moved all three fields together, so it rules out those fields at those
+values, not `run_play` as a whole. The TFL deficit looks structural in the run-outcome distribution and is
+recorded here as a negative result rather than left open.
 
 ### 8.3 What the extension cost and where it stands
 
 - `Mu Tune` carries the 18-mod D48 base + `Mu_MuTuneD48SupersimRbProbe.fbmod` last (19 enabled, verified); the
   TFL overlay was dropped from it. `Mu Base` untouched.
 - The probe pack is a **candidate**, not an accepted delta: `P4-07` still governs installing anything into
-  `Mu Base`, and the 0.1823 result wants its own docs audit before it is treated as the standing number.
-- Still open at 0.1823: `TE.rec_avg.p50` 13.1, `DEF/FRONT.def_tfl.rank25` (structural, §8.2),
-  `WR.receptions.rank25` 90, `league.punt_punts_per_team_game` (punts per game is a drive-conversion problem, not
-  a punt-distance one — §6's punt fields cannot reach it).
+  `Mu Base`, `P4-02` stays ◐ (its done-when is an untuned "no tuning needed" entry), and the 0.1823 result wants
+  its own docs audit before it is treated as the standing number.
+- Still open at 0.1823: `TE.rec_avg.p50` **12.25** (13.1 is the usage probe's value), `DEF/FRONT.def_tfl.rank25`
+  (structural — inference, §8.2), `WR.receptions.rank25` 90, `RB.receptions.rank25` (1.33),
+  `league.punt_punts_per_team_game` (punts per game is a drive-conversion problem, not a punt-distance one —
+  §6's punt fields cannot reach it).
