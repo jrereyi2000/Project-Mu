@@ -1,6 +1,7 @@
 # Project Mu: player identity for arrivals after the universe anchor Plan
 
-**Status:** approved by JR (2026-11-30), with D1–D4 recorded below; building, wave 1 of 2.
+**Status:** approved by JR (2026-11-30), with D1–D4 recorded below; building, wave 1 of 2 done.
+**As built:** §2.1's premise that `validate_inventory` "currently receives `existing`" was not true of the code — the CLI passed `--existing` only to `plan_lifecycle`. U1 added the keyword-only `existing=None` parameter and U3 wired `cmd_preview` to pass it, with `None` meaning *unknown state* so no existing caller changes behaviour.
 **Builds on:** PROJECT_SPEC §7.11 (personality core and lifecycle), [`PERSONALITY_DRAFT_INTEGRATION_PLAN.md`](../done/PERSONALITY_DRAFT_INTEGRATION_PLAN.md) (the layout inventory this extends), `CLOSE_OUT_CHECKLIST` P5-03.
 
 **Goal:** every player who joins the league after the universe is anchored gets a persona identity, automatically, so `profiles` coverage stays at 100% in every season instead of only the season the universe was registered in. Today the only moment a newcomer can be given an identity is a narrow window while he is still `status = 'Draft'`, and nothing in the season loop looks during it: the 2026 anchor caught that season's class by luck, the 2027 class (379 players) was missed entirely, and P5-03 cannot evidence its "100% coverage" claim because of it.
@@ -185,4 +186,6 @@ Both were answered by JR with the recommendations: D3 (cover unrostered newcomer
 
 | Unit | Wave | Branch | Worktree | Result | Merge |
 |---|---|---|---|---|---|
+| U1 | 1 | `identity-u1` | `/home/jrereyi/.local/share/opencode/worktree/404d9f/identity-u1` | merged | `5395a344` |
+| U3 | 1 | `identity-u3` | `/home/jrereyi/.local/share/opencode/worktree/404d9f/identity-u3` | merged | `a2720f4e` |
 
