@@ -65,6 +65,12 @@ replaces subprocess.run in tests):
        (MMC's receipt, `file_name` + `version` per mod) must list the tuning mod at this iteration's stamp, or the
        iteration is **void**: it is logged with `void`, `version` and `applied_version` and no score, and no season
        is simmed. A missing or unreadable receipt is a void too, never a pass.
+       **the completeness gate (M-3124 HIGH-2, M-3127):** after `sim-season` and the save reader, the snapshot's
+       regular season must be complete — the schedule lists `REGULAR_SEASON_GAMES` (272) and every one of them is
+       finished (`compare.FINISHED`) — or the repeat is **void**: `log.jsonl` gets `score: null`, `void` and
+       `season_games {played, expected}`, and the run stops with a `StepFailed`. The pilot's own `status: ok` is
+       not evidence: repeat 3 of `d48-rb-route-probe` reported `ok` / `POSTSEASON` / `weeks_simmed 10` on a save
+       still at week 13 with 193 of 272 games played, and its 0.207 was averaged in as a season.
        python3 -m tools.madden_pilot sim-season --save CAREER-TUNE-<run> --to <to> --auto
                                 --run-dir <iter dir>/pilot_<r>
        node pipeline/save_reader/pc_save_reader.mjs <saves>/CAREER-TUNE-<run> --out <iter dir>/snapshot_<r>.json
@@ -155,6 +161,10 @@ NOISE_FLOOR = 0.03
 STOP_TRIES = 3
 FIELD_TRIES = 2
 MIN_STEP_FRAC = 1 / 16
+# Madden 27's 17-game, 32-team regular season is 272 games (32 × 17 / 2). A repeat is scored only on a season
+# whose schedule holds that many and every one of them is finished: `d48-rb-route-probe` repeat 3 was scored at
+# week 13 (193 of 272 games, `weeks_simmed 10`) and averaged in as if it were a season (M-3124 HIGH-2, M-3127).
+REGULAR_SEASON_GAMES = 272
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 FORCE_WAIT_S = 30                 # seconds the force kill gets to take effect, after the graceful wait
 
@@ -813,10 +823,48 @@ def _append(run_dir, entry):
         fh.write(json.dumps(entry) + "\n")
 
 
-def _score_snapshot(snapshot_path, targets):
+def season_completeness(snapshot, season=None):
+    """(ok, why, played, expected) for one snapshot season's regular-season games.
+
+    A repeat is scored only on a **complete** regular season: every game the schedule lists is finished and the
+    schedule is the full 272 (`REGULAR_SEASON_GAMES`). The week index alone is not enough — the
+    `d48-rb-route-probe` repeat 3 shape reported `status: ok` / `end_phase: POSTSEASON` / `weeks_simmed: 10` on a
+    save still at week 13 with 79 regular-season games unplayed, and the loop averaged its 0.207 in as a season
+    (M-3124 HIGH-2, M-3127). A partial season's box scores are not comparable with the 2015–2025 targets, so it is
+    void rather than scored."""
     from engines.tuning import compare as C
-    with open(snapshot_path) as fh:
-        snap = json.load(fh)
+    s = snapshot["season"]
+    base = s["calendar_year"] - s["franchise_year"]
+    season = season or s["calendar_year"]
+    year = season - base
+    played = expected = 0
+    for g in snapshot.get("games", []):
+        gyear = g.get("calendar_year")
+        if gyear is None:
+            if g.get("franchise_year") != year:
+                continue
+        elif gyear != season:
+            continue
+        if g.get("week_type") != "RegularSeason":
+            continue
+        expected += 1
+        if g.get("status") in C.FINISHED:
+            played += 1
+    if expected != REGULAR_SEASON_GAMES:
+        return (False, f"the schedule lists {expected} regular-season games, not {REGULAR_SEASON_GAMES}, so a "
+                       f"complete season cannot be proved", played, expected)
+    if played != expected:
+        return (False, f"only {played} of {expected} regular-season games are played (week {s.get('week_index')}), "
+                       f"so this is a partial season", played, expected)
+    return True, None, played, expected
+
+
+def _score_snapshot(snapshot_path, targets, snapshot=None):
+    from engines.tuning import compare as C
+    snap = snapshot
+    if snap is None:
+        with open(snapshot_path) as fh:
+            snap = json.load(fh)
     report = C.compare(C.season_from_snapshot(snap), targets)
     return report
 
@@ -1063,7 +1111,24 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
             raise StepFailed(f"{exc}{_handback_note(pilot_dir)}") from exc
         snap = os.path.join(it_dir, f"snapshot_{r}.json")
         _run_cmd(runner, ["node", READER, os.path.join(saves_dir, save), "--out", snap], "save reader")
-        report = _score_snapshot(snap, targets)
+        # A season is scored only when it is complete (M-3124 HIGH-2, M-3127): `d48-rb-route-probe` repeat 3 was
+        # averaged in at week 13, 193 of 272 games, with the pilot itself reporting `ok` / `POSTSEASON`. The
+        # schedule is the test, not the pilot's status.
+        with open(snap) as fh:
+            snapshot = json.load(fh)
+        complete, why, played, expected = season_completeness(snapshot)
+        if not complete:
+            why = f"partial season: {why}"
+            entry = _void_entry(n=n, change=change, values=values, st=st, recipe=recipe, save=save,
+                                route=route, closed=closed, version=version, fresh=fresh, t0=t0,
+                                direct_exe=direct_exe, why=why, receipt=receipt,
+                                applied_ok=True, applied_version=applied[-1])
+            entry["season_games"] = {"played": played, "expected": expected}
+            if task:
+                entry["launch_task"] = task
+            _append(run_dir, entry)
+            raise StepFailed(f"void iteration {n}: {why} — {mod_name} {version} is not scored")
+        report = _score_snapshot(snap, targets, snapshot=snapshot)
         if report.score is None:
             raise StepFailed(f"no scored stats in {snap} (no games simmed?)")
         scores.append(report.score)

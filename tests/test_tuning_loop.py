@@ -431,10 +431,18 @@ def test_supersim_refuses_a_tune_save_as_the_base(tmp_path):
 
 
 def _sim_snapshot():
+    """A complete 32-team regular season: 272 finished games, 17 a team (M-3124 HIGH-2's completeness gate).
+
+    The round-robin pairs are synthetic — the loop and `compare` only read the scores and boxes — but the count
+    and the statuses are the real shape a scored repeat must have."""
     box = {"OFFPASSYARDS": 240, "OFFRUSHYARDS": 110, "SACKS": 2, "GIVEAWAYS": 1}
-    games = [{"franchise_year": 0, "week_type": "RegularSeason", "status": "HomeWon", "home_team_index": h,
-              "away_team_index": a, "home_score": 24, "away_score": 20, "home_team_stats": box, "away_team_stats": box}
-             for h, a in ((0, 1), (1, 0))]
+    games, rot = [], list(range(1, 32))
+    for _ in range(17):
+        pairs = [(0, rot[0])] + [(rot[i], rot[-1 - i]) for i in range(1, 16)]
+        games += [{"franchise_year": 0, "week_type": "RegularSeason", "status": "HomeWon", "home_team_index": h,
+                   "away_team_index": a, "home_score": 24, "away_score": 20, "home_team_stats": box,
+                   "away_team_stats": box} for h, a in pairs]
+        rot = rot[1:] + rot[:1]
     return {"season": {"calendar_year": 2026, "franchise_year": 0}, "games": games, "players": []}
 
 
@@ -494,7 +502,7 @@ def write_launch_receipt(cmd, *, applied_verified=True, data_path_verified=True,
 
 
 def receipt_runner(calls, moddata, builds_root, *, run="unit", version=None, entries=None, sim_returncode=0,
-                   launch=None):
+                   launch=None, snapshot=None):
     """A fake CLI runner that does what MMC and the pilot do at the `launch` step: writes the applied tree's
     receipt and the launch's own `result.json` (a clean one unless `launch=` says otherwise).
 
@@ -533,7 +541,7 @@ def receipt_runner(calls, moddata, builds_root, *, run="unit", version=None, ent
             return types.SimpleNamespace(returncode=sim_returncode, stdout="", stderr="refused")
         if cmd[0] == "node":
             with open(cmd[cmd.index("--out") + 1], "w") as f:
-                json.dump(_sim_snapshot(), f)
+                json.dump(snapshot if snapshot is not None else _sim_snapshot(), f)
         return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
     return runner
 
@@ -855,7 +863,7 @@ def test_a_repeat_with_an_unreadable_process_still_scores_when_it_reused_the_gam
 # ---------- supersim_loop: the freshness gate (M-2433/M-2434/M-2435, D41 amended) ----------
 
 def _gate_run(tmp_path, *, stale=None, entries=None, repeats=1, direct_exe=None, close_madden=None,
-              launch=None, launch_task=None):
+              launch=None, launch_task=None, snapshot=None):
     """One offline iteration whose MMC receipt and launch receipt are written at the launch step:
     (result, error, calls, moddata)."""
     targets = {"meta": {"seasons": [2015, 2025]},
@@ -864,7 +872,7 @@ def _gate_run(tmp_path, *, stale=None, entries=None, repeats=1, direct_exe=None,
     tpath.write_text(json.dumps(targets))
     calls = []
     builds, moddata = str(tmp_path / "builds"), str(tmp_path / "ModData")
-    run = receipt_runner(calls, moddata, builds, version=stale, entries=entries, launch=launch)
+    run = receipt_runner(calls, moddata, builds, version=stale, entries=entries, launch=launch, snapshot=snapshot)
     out, error = None, None
     try:
         out = S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=run, targets_path=str(tpath),
@@ -875,6 +883,44 @@ def _gate_run(tmp_path, *, stale=None, entries=None, repeats=1, direct_exe=None,
     except S.StepFailed as exc:
         error = exc
     return out, error, calls, moddata
+
+
+def test_season_completeness_is_272_finished_regular_season_games():
+    """M-3124 HIGH-2 / M-3127: a repeat is scored only on a complete regular season."""
+    snap = _sim_snapshot()
+    assert S.season_completeness(snap) == (True, None, 272, 272)
+    # A playoff game is not a regular-season game and never stands in for one.
+    playoff = json.loads(json.dumps(snap))
+    playoff["games"].append({"franchise_year": 0, "week_type": "Playoffs", "status": "HomeWon"})
+    assert S.season_completeness(playoff)[0] is True
+    # The d48-rb-route-probe repeat 3 shape: week 13, 193 of 272 played, the rest still scheduled.
+    partial = json.loads(json.dumps(snap))
+    for g in partial["games"][193:]:
+        g["status"] = "Unplayed"
+    ok, why, played, expected = S.season_completeness(partial)
+    assert (ok, played, expected) == (False, 193, 272)
+    assert "193 of 272" in why and "partial season" in why
+    # A truncated schedule is refused too: the gate proves a season, it does not assume one.
+    short = _sim_snapshot()
+    short["games"] = short["games"][:2]
+    ok, why, _, expected = S.season_completeness(short)
+    assert not ok and expected == 2 and "not 272" in why
+
+
+def test_a_partial_season_is_voided_and_not_scored(tmp_path):
+    """M-3124 HIGH-2 / M-3127: d48-rb-route-probe repeat 3 was scored at week 13, 193 of 272 games, with the
+    pilot itself reporting ok / POSTSEASON / weeks_simmed 10. The loop must void it, not average it in."""
+    partial = json.loads(json.dumps(_sim_snapshot()))
+    for g in partial["games"][193:]:
+        g["status"] = "Unplayed"
+    out, error, calls, _ = _gate_run(tmp_path, snapshot=partial)
+    assert out is None and error is not None and "partial season" in str(error)
+    (entry,) = S.read_log(str(tmp_path / "runs" / "unit"))
+    assert entry["score"] is None and entry["scores"] == [] and entry["accepted"] is False
+    assert entry["season_games"] == {"played": 193, "expected": 272}
+    assert "193 of 272" in entry["void"]
+    assert entry["applied_ok"] is True                      # the apply was proven; only the season was short
+    assert [c for c in calls if "sim-season" in c]           # the season was simmed; only the score is refused
 
 
 def test_a_stale_receipt_voids_the_iteration_and_sims_nothing(tmp_path):
