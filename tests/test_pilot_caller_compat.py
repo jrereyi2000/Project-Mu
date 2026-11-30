@@ -181,15 +181,19 @@ def _launch_receipt(cmd):
 
     The tuning loop scores an iteration only on a receipt that proves the apply (`applied_verified`), on the
     MMC route the consumed data path (`data_path_verified`, audit-cp M-2986/M-3037) and a modded landing
-    (`landing_screen`), so a fake launch has to write all three."""
+    (`landing_screen`), so a fake launch has to write all three. Every repeat also names the same running
+    process, because repeats `>= 1` reuse the game repeat 0 launched (JR 2026-11-29)."""
     where = cmd[cmd.index("--run-dir") + 1]
     os.makedirs(where, exist_ok=True)
+    repeat = int(os.path.basename(where).rsplit("_", 1)[-1] or 0)
     with open(os.path.join(where, "result.json"), "w") as fh:
         json.dump({"job": "launch", "status": "ok", "pack": S.PACK, "applied_verified": True,
                    "applied": {"pack": S.PACK, "verified": True},
                    "data_path_expected": f"ModData\\{S.PACK}",
                    "data_path_actual": f"ModData\\{S.PACK}", "data_path_verified": True,
                    "data_path_source": "datapath_old", "launch_start": "cmd-start",
+                   "already_running": repeat > 0,
+                   "process": {"pid": 4242, "started": 1000.0, "name": "Madden27.exe"},
                    "landing_screen": "modded", "landing_screen_name": "FRANCHISE_LANDING"}, fh)
 
 

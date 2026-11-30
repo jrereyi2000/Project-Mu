@@ -3,7 +3,7 @@ Supersim tuning loop (docs/done/MADDEN_PILOT_AND_TUNING_PLAN.md §2.4, R4, R6).
 
   python3 -m engines.tuning.supersim_loop --run <name> --space <space.json> [--max-iters 20] [--from CAREER-MU2026]
                                           [--to regular-season-end] [--repeats 1] [--targets PATH]
-                                          [--direct-exe PATH] [--dry-run]
+                                          [--direct-exe PATH] [--launch-task NAME | --no-launch-task] [--dry-run]
 
 Tunes Madden's own supersim data (ebx under football/attribsys/data/supersim_*, S5) with tuning mods: one asset field
 at a time, each iteration a mod, a simulated season on a fresh clone of the baseline save, and a score against the
@@ -38,6 +38,15 @@ replaces subprocess.run in tests):
        its tree is left alone.
        python3 -m tools.madden_pilot clone-save --from <base> --to CAREER-TUNE-<run>   (a fresh week-1 copy)
        python3 -m tools.madden_pilot launch --pack "Mu Tune" [--direct-exe <PATH>] --run-dir <iter dir>/launch_<r>
+       **the launch route (JR 2026-11-29, M-3052/M-3055):** every launch is started through the elevated
+       scheduled task `Mu Madden Research Launch` (exported as `MU_LAUNCH_TASK`), the route M-3036
+       measured 7/7 modded against `cmd-start`'s 4/5 vanilla. `--launch-task NAME` names another task,
+       an inherited `MU_LAUNCH_TASK` is honoured, `--no-launch-task` (or `--launch-task ""`) keeps the
+       plain cmd-start route, and PC-2 uses a task only when one is named. The resolved name rides
+       `config.json` and each scored/void `log.jsonl` entry as `launch_task`.
+       **repeats are pinned (JR 2026-11-29):** every repeat `>= 1` must report `already_running: true`
+       and, when both receipts carry a readable process, the same PID/start time as repeat 0; a repeat
+       that started a new game is a mid-iteration crash/relaunch and voids the iteration.
        **the launch gate (audit-cp M-2986 HIGH-1/HIGH-2, JR 2026-11-29, extended by M-3037):** the repeat's own
        `result.json` must prove **both** that the pack was applied and that the game read and showed it.
        `applied_verified: true`; on the MMC route `data_path_verified: true` too — the running game's data path
@@ -107,6 +116,16 @@ import shutil
 import subprocess
 import sys
 import time
+
+
+# JR's ruling (2026-11-29, M-3052/M-3055): tuning launches on PC-1 through the elevated task M-3036 measured 7/7
+# modded, because the default `cmd /c start MMCModManager -launch` route was 4/5 vanilla. The loop sets
+# `MU_LAUNCH_TASK` for its own `launch` step, so the pilot's task route does the start. An explicit
+# `--launch-task` or an inherited `MU_LAUNCH_TASK` still wins, `--no-launch-task` (or `--launch-task ""`)
+# turns it off, and PC-2 (which has no such task) only uses one when it is named.
+DEFAULT_LAUNCH_TASK = "Mu Madden Research Launch"
+LAUNCH_TASK_ENV = "MU_LAUNCH_TASK"
+PC2_MACHINES = ("pc2",)
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 RUNS_DIR = os.path.join(ROOT, "data", "tuning", "runs")
@@ -245,12 +264,74 @@ def next_change(log, fields):
 
 # ---------- one iteration ----------
 
-def _run_cmd(runner, cmd, step, cwd=ROOT):
-    proc = runner(cmd, cwd=cwd, capture_output=True, text=True)
+def _run_cmd(runner, cmd, step, cwd=ROOT, env=None):
+    # `env` is passed only when the caller needs an override: the test doubles are `(cmd, cwd=…,
+    # capture_output=…, text=…)` functions, and an unexpected keyword would break every one of them.
+    kwargs = {"cwd": cwd, "capture_output": True, "text": True}
+    if env is not None:
+        kwargs["env"] = env
+    proc = runner(cmd, **kwargs)
     if proc.returncode != 0:
         tail = ((proc.stdout or "") + (proc.stderr or ""))[-1500:]
         raise StepFailed(f"{step} failed (exit {proc.returncode}): {' '.join(map(str, cmd))}\n{tail}")
     return proc
+
+
+def _machine_name():
+    """This box's pilot name, through the pilot's own resolver (`MU_PILOT_MACHINE`, else the host)."""
+    from tools.madden_pilot import win       # lazy: only a live launch route needs a machine name
+    return win.machine_name()
+
+
+def resolve_launch_task(launch_task=None, *, route="mmc", env=None, machine=None, under_test=None):
+    """The `MU_LAUNCH_TASK` name this iteration's launch should use, or None for the plain route.
+
+    JR's ruling (2026-11-29, M-3052/M-3055): tuning launches via the elevated scheduled task. The
+    order is
+
+    1. an explicit `launch_task`: a name is used, and `""` (`--no-launch-task`) disables the task;
+    2. an inherited `MU_LAUNCH_TASK`, when the environment names the key at all (an empty value
+       disables, the same convention the pilot's own task route uses);
+    3. `DEFAULT_LAUNCH_TASK` on a box that is not PC-2 and not running under pytest, so the live
+       tuning loop gets the 7/7-modded route by default while PC-2 (which has no such task) and
+       every test that did not opt in keep launching exactly as they did.
+
+    The `--direct-exe` route starts the game's own exe and never asks the pilot for a task, so it
+    resolves to None. `env`, `machine` and `under_test` are injectable for the tests."""
+    if route == "direct-exe":
+        return None
+    env = os.environ if env is None else env
+    if launch_task is not None:
+        return str(launch_task).strip() or None
+    if LAUNCH_TASK_ENV in env:
+        return str(env.get(LAUNCH_TASK_ENV) or "").strip() or None
+    if under_test is None:
+        under_test = bool(os.environ.get(UNDER_TEST_ENV))
+    if under_test:
+        return None
+    machine = _machine_name() if machine is None else machine
+    if str(machine or "").strip().casefold() in PC2_MACHINES:
+        return None
+    return DEFAULT_LAUNCH_TASK
+
+
+def _launch_env(task, environ=None):
+    """The environment override for one `launch` step, or None when the inherited one already agrees.
+
+    A resolved task is exported as `MU_LAUNCH_TASK` so the pilot's `task_launch_command` reads it and
+    starts the elevated task; a resolved None removes an inherited value, so `--no-launch-task`
+    really is the plain `cmd-start` route even when the operator's shell exports one."""
+    environ = os.environ if environ is None else environ
+    inherited = environ.get(LAUNCH_TASK_ENV)
+    current = (str(inherited).strip() or None) if inherited is not None else None
+    if current == task:
+        return None
+    env = dict(environ)
+    if task is None:
+        env.pop(LAUNCH_TASK_ENV, None)
+    else:
+        env[LAUNCH_TASK_ENV] = task
+    return env
 
 
 def read_launch_receipt(it_dir, r):
@@ -324,6 +405,12 @@ def launch_gate(receipt, route):
       The data-path freshness exemption for `mmc-reused` is unchanged (the relaxed record must still
       name the pack, and a live `datapath` still fails): it is the receipt's own `basis` rule from
       M-3002/M-3037, not a landing rule.
+      **The modded landing is required for every pack this loop launches, not only one with a
+      `Mu_FranchiseOnly*` mod** (audit-cp M-3052 LOW-2): `launch` itself fails the apply on a vanilla
+      landing only when that mod is enabled, but a tuning pack is expected to change the UI landing,
+      and a vanilla landing means the pack did not reach it. A future `Mu Tune` without that mod
+      still has to launch on the task route and land modded; do not read the narrower `launch` rule
+      as an exemption here.
 
     The `--direct-exe` route (D41) is exempt from the **data-path** check only: it starts
     `Madden27.exe` itself with no arguments and proves the pack with `direct_state`/`datapath.old`
@@ -338,7 +425,12 @@ def launch_gate(receipt, route):
     if receipt.get("applied_verified") is not True:
         why = (applied.get("reason") or applied.get("why") or receipt.get("why")
                or "the receipt gives no reason")
-        return False, f"applied_verified={receipt.get('applied_verified')!r}: {why}"
+        # LOW-1 (audit-cp M-3052): on PC-1 a vanilla cmd-start launch folds both a False data path
+        # and a vanilla landing into `applied_verified: False`, so the common void takes THIS branch
+        # — it must name the route too, or the "use MU_LAUNCH_TASK" hint never appears where it is
+        # most needed.
+        return False, f"applied_verified={receipt.get('applied_verified')!r}: {why}" + \
+            _launch_route_note(receipt)
     verified = None
     if route != "direct-exe":
         verified = receipt.get("data_path_verified")
@@ -812,7 +904,7 @@ def _close_madden(*, running=None, close=None, force=None, sleep=None, clock=Non
 
 def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runner=None, base_save=BASE_SAVE,
               to=DEFAULT_TO, repeats=1, python=None, builds_root=None, saves_dir=None, close_madden=None,
-              save=None, direct_exe=None, moddata=None):
+              save=None, direct_exe=None, moddata=None, launch_task=None):
     """Runs one iteration (change None = the baseline) and appends it to <run_dir>/log.jsonl. Returns the entry.
 
     `direct_exe` is the pilot's opt-in direct launch route (D41): given, the `launch` step carries `--direct-exe PATH`;
@@ -829,7 +921,17 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
     (`landing_screen: "modded"`) before a season is simmed; `False`, `None` or a vanilla landing is void
     (`launch_gate`, audit-cp M-2986 and M-3037). The entry records `launch_start`, `landing_screen` and
     `landing_screen_name` beside the data-path fields, so a score says how the game was started and what it
-    showed."""
+    showed.
+
+    `launch_task` is the `MU_LAUNCH_TASK` route JR ruled for tuning launches (2026-11-29, M-3052/M-3055):
+    `None` means "resolve the default" (the elevated task on a non-PC-2 box, no task under pytest), a
+    name exports that task for every `launch` step, and `""` disables it. `run()` passes its CLI value
+    through, and the resolution and the exported value are recorded on the entry when used.
+
+    Repeats are pinned to the first repeat's process (JR's 2026-11-29 ruling): on the `mmc` route every
+    repeat `>= 1` must report `already_running: true` and, whenever both receipts carry a readable
+    `process`, the same PID/start time as repeat 0. A repeat that started a new game is a
+    mid-iteration crash/relaunch and is void, not a second sample."""
 
     runner = runner or subprocess.run
     python = python or sys.executable
@@ -868,7 +970,9 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
     fresh = None if direct_exe else clear_applied_tree(PACK, moddata=moddata)
     scores, worst, applied = [], [], []
     route = "direct-exe" if direct_exe else "mmc"
+    task = resolve_launch_task(launch_task, route=route)
     receipt = None
+    repeat0_process = None
     for r in range(max(1, repeats)):
         _run_cmd(runner, [python, "-m", "tools.madden_pilot", "clone-save", "--from", base_save, "--to", save],
                  "clone save")
@@ -877,7 +981,7 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
             launch += ["--direct-exe", str(direct_exe)]
         launch_dir = os.path.join(it_dir, f"launch_{r}")
         launch += ["--run-dir", launch_dir]
-        _run_cmd(runner, launch, "launch")
+        _run_cmd(runner, launch, "launch", env=_launch_env(task))
         # The launch's own receipt, read before a season is simmed (audit-cp M-2986 HIGH-1/HIGH-2, JR
         # 2026-11-29): `launch` exits 0 even when `applied_verified` is false, so the exit code proves only
         # that a launch was attempted. The iteration is scored only when the receipt proves the applied pack
@@ -889,8 +993,44 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
             entry = _void_entry(n=n, change=change, values=values, st=st, recipe=recipe, save=save,
                                 route=route, closed=closed, version=version, fresh=fresh, t0=t0,
                                 direct_exe=direct_exe, why=why, receipt=receipt)
+            if task:
+                entry["launch_task"] = task
             _append(run_dir, entry)
             raise StepFailed(f"void iteration {n}: {why} — {mod_name} {version} is not scored")
+        # JR's 2026-11-29 ruling (M-3052/M-3055): every repeat after the first must be the SAME game
+        # process repeat 0 launched. `launch` does not restart a running Madden, so `already_running`
+        # is the route proof; a readable identity on both repeats must also agree (PID and start time).
+        # An unreadable identity (PowerShell timing out) is unproven, not a second process, and does
+        # not void a repeat whose `already_running` proof holds.
+        if route == "mmc" and r == 0:
+            repeat0_process = (receipt or {}).get("process")
+        elif route == "mmc" and r >= 1:
+            pin_why = None
+            if (receipt or {}).get("already_running") is not True:
+                pin_why = (
+                    f"repeat {r} launched a new Madden27.exe (already_running="
+                    f"{(receipt or {}).get('already_running')!r}, launch_start="
+                    f"{(receipt or {}).get('launch_start')!r}) instead of reusing the process repeat 0 "
+                    f"launched, so the game crashed and relaunched mid-iteration and this season is not a "
+                    f"repeat of repeat 0")
+            else:
+                proc = (receipt or {}).get("process")
+                if isinstance(repeat0_process, dict) and isinstance(proc, dict):
+                    from pipeline.gpu_queue import process_check
+                    if not process_check.same_process_identity(repeat0_process, proc):
+                        pin_why = (
+                            f"repeat {r} ran on a different Madden27.exe from repeat 0 (PID "
+                            f"{repeat0_process.get('pid')} started {repeat0_process.get('started')} vs PID "
+                            f"{proc.get('pid')} started {proc.get('started')}), so the game relaunched "
+                            f"mid-iteration and this season is not a repeat of repeat 0")
+            if pin_why:
+                entry = _void_entry(n=n, change=change, values=values, st=st, recipe=recipe, save=save,
+                                    route=route, closed=closed, version=version, fresh=fresh, t0=t0,
+                                    direct_exe=direct_exe, why=pin_why, receipt=receipt)
+                if task:
+                    entry["launch_task"] = task
+                _append(run_dir, entry)
+                raise StepFailed(f"void iteration {n}: {pin_why} — {mod_name} {version} is not scored")
         # The freshness gate, after the apply and before a season is simmed (M-2433/M-2434/M-2435, D41): the
         # applied tree's own receipt must list this iteration's `iter<N>-<sha8>`, or the pack that is on disk is the
         # previous iteration's and the score would be about values nobody applied (the skip-copy trap, b20790bd).
@@ -941,6 +1081,9 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
              "landing_screen_name": (receipt or {}).get("landing_screen_name"),
              "close": closed, "fresh_apply": fresh,
              "minutes": round((time.time() - t0) / 60, 1)}
+    if task:
+        # JR's ruling 1 (M-3052/M-3055): the entry says the launch ran under the elevated task.
+        entry["launch_task"] = task
     if direct_exe:
         entry["direct_exe"] = str(direct_exe)
     _append(run_dir, entry)
@@ -978,10 +1121,13 @@ def _default_targets():
 
 def run(name, fields, *, base_ops=None, max_iters=20, base_save=BASE_SAVE, to=DEFAULT_TO, repeats=1,
         targets_path=None, runner=None, check_ebx=None, report=print, runs_dir=None, save=None,
-        direct_exe=None, **kw):
+        direct_exe=None, launch_task=None, **kw):
     """Checks ebx, then runs the baseline and iterations until the stop rule, max_iters, or a STOP file.
 
-    `direct_exe` (D41) is passed to every iteration's `launch` step; `None` launches the way the loop always has."""
+    `direct_exe` (D41) is passed to every iteration's `launch` step; `None` launches the way the loop always has.
+    `launch_task` is the `MU_LAUNCH_TASK` route (JR 2026-11-29, M-3052/M-3055): `None` resolves the
+    default (the elevated task on a non-PC-2 box, nothing under pytest), a name is exported to every
+    launch, and `""` turns it off; `config.json` records what resolved."""
 
     if not NAME_RE.match(name or ""):
         raise Refused(f"bad run name {name!r} (letters, digits, - and _)")
@@ -996,10 +1142,11 @@ def run(name, fields, *, base_ops=None, max_iters=20, base_save=BASE_SAVE, to=DE
         raise Refused(f"no targets at {targets_path}: build them with python3 -m engines.tuning.targets")
     run_dir = os.path.join(runs_dir or RUNS_DIR, name)
     os.makedirs(run_dir, exist_ok=True)
+    resolved_task = resolve_launch_task(launch_task, route="direct-exe" if direct_exe else "mmc")
     with open(os.path.join(run_dir, "config.json"), "w") as fh:
         json.dump({"fields": fields, "base_ops": base_ops or [], "base_save": base_save, "to": to,
-                   "repeats": repeats, "targets": targets_path, "save": save or (TUNE_PREFIX + name)},
-                  fh, indent=1)
+                   "repeats": repeats, "targets": targets_path, "save": save or (TUNE_PREFIX + name),
+                   "launch_task": resolved_task}, fh, indent=1)
     done = []
     for _ in range(max_iters):
         if os.path.exists(os.path.join(run_dir, "STOP")):
@@ -1011,7 +1158,8 @@ def run(name, fields, *, base_ops=None, max_iters=20, base_save=BASE_SAVE, to=DE
             report("stop rule: no 2% gain over the last 3 tries")
             break
         entry = iteration(run_dir, change, fields=fields, base_ops=base_ops, targets=targets, runner=runner,
-                          base_save=base_save, to=to, repeats=repeats, save=save, direct_exe=direct_exe, **kw)
+                          base_save=base_save, to=to, repeats=repeats, save=save, direct_exe=direct_exe,
+                          launch_task=launch_task, **kw)
         done.append(entry)
         report(format_entry(entry))
     return {"run_dir": run_dir, "iterations": done, "state": search_state(read_log(run_dir), fields)}
@@ -1073,6 +1221,15 @@ def main(argv=None):
                     help="launch the game on the pilot's direct route (Madden27.exe started itself after the applied "
                          "pack is verified, no EALauncher/RTP hand-off; D41) instead of MMCModManager -launch. Off by "
                          "default, and every iteration's log entry then says launch_route: direct-exe")
+    task = ap.add_mutually_exclusive_group()
+    task.add_argument("--launch-task", metavar="NAME", default=None,
+                      help=f"start every launch through the elevated scheduled task NAME (exported as "
+                           f"MU_LAUNCH_TASK). Default: {DEFAULT_LAUNCH_TASK!r} on a non-PC-2 box (JR 2026-11-29, "
+                           f"the route M-3036 measured 7/7 modded), or the inherited MU_LAUNCH_TASK when the "
+                           f"environment sets one")
+    task.add_argument("--no-launch-task", action="store_true",
+                      help="launch on the plain `cmd /c start MMCModManager -launch` route (cmd-start) instead of "
+                           "the elevated task, exactly as the loop did before JR's 2026-11-29 ruling")
     ap.add_argument("--dry-run", action="store_true",
                     help="write the next iteration's recipe (fixed base_ops + tuned fields) and print what it holds")
     args = ap.parse_args(argv)
@@ -1092,7 +1249,8 @@ def main(argv=None):
     try:
         out = run(args.run, fields, base_ops=base_ops, max_iters=args.max_iters, base_save=args.base_save,
                   to=args.to, repeats=args.repeats, targets_path=args.targets, save=args.save,
-                  direct_exe=args.direct_exe)
+                  direct_exe=args.direct_exe,
+                  launch_task="" if args.no_launch_task else args.launch_task)
     except (Refused, StepFailed) as e:
         print(f"refused: {e}" if isinstance(e, Refused) else f"stopped: {e}", file=sys.stderr)
         return 3

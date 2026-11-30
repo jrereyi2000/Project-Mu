@@ -496,14 +496,39 @@ def write_launch_receipt(cmd, *, applied_verified=True, data_path_verified=True,
 def receipt_runner(calls, moddata, builds_root, *, run="unit", version=None, entries=None, sim_returncode=0,
                    launch=None):
     """A fake CLI runner that does what MMC and the pilot do at the `launch` step: writes the applied tree's
-    receipt and the launch's own `result.json` (a clean one unless `launch=` says otherwise)."""
-    launch = dict(launch or {})
+    receipt and the launch's own `result.json` (a clean one unless `launch=` says otherwise).
+
+    `launch` is one dict of receipt fields, or a list/callable keyed by the launch's index, so a
+    multi-repeat iteration can hand each repeat its own process and `already_running` answer. Each
+    receipt carries a readable `process` by default and, after the first launch, `already_running:
+    true` — the identity every repeat of one iteration has (JR's 2026-11-29 repeat pin)."""
+    launch = launch or {}
+    if isinstance(launch, dict):
+        launch = dict(launch)
+    state = {"launch": 0}
+    missing = object()
 
     def runner(cmd, **kw):
         calls.append(list(map(str, cmd)))
         if cmd[2:4] == ["tools.madden_pilot", "launch"]:
+            i = state["launch"]
+            state["launch"] += 1
             write_receipt(moddata, builds_root, run=run, version=version, entries=entries)
-            write_launch_receipt(cmd, **launch)
+            if callable(launch):
+                fields = dict(launch(i))
+            elif isinstance(launch, (list, tuple)):
+                fields = dict(launch[min(i, len(launch) - 1)] if launch else {})
+            else:
+                fields = dict(launch)
+            already = fields.pop("already_running", missing)
+            process = fields.pop("process", missing)
+            path = write_launch_receipt(cmd, **fields)
+            if path is not None:
+                data = json.loads(Path(path).read_text())
+                data.setdefault("process", {"pid": 4242, "started": 1000.0, "name": "Madden27.exe"}
+                                if process is missing else process)
+                data.setdefault("already_running", (i > 0) if already is missing else already)
+                Path(path).write_text(json.dumps(data))
         if cmd[2:4] == ["tools.madden_pilot", "sim-season"]:
             return types.SimpleNamespace(returncode=sim_returncode, stdout="", stderr="refused")
         if cmd[0] == "node":
@@ -660,10 +685,160 @@ def test_the_cli_passes_direct_exe_through_to_the_loop(tmp_path, monkeypatch):
     assert got["direct_exe"] is None
 
 
+def test_the_cli_passes_the_launch_task_flags_through(tmp_path, monkeypatch):
+    """`--launch-task NAME` and `--no-launch-task` are the CLI form of JR's ruling 1; neither leaves the
+    resolution to the environment, and the default (no flag) stays None for `run()` to resolve."""
+    space = tmp_path / "space.json"
+    space.write_text(json.dumps({"fields": FIELDS, "base_ops": []}))
+    got = {}
+
+    def fake_run(name, fields, **kw):
+        got.update(name=name, **kw)
+        return {"run_dir": str(tmp_path / "runs" / name), "iterations": [], "state": {"best": None}}
+
+    monkeypatch.setattr(S, "run", fake_run)
+    assert S.main(["--run", "unit", "--space", str(space), "--launch-task", "My Task"]) == 0
+    assert got["launch_task"] == "My Task"
+    got.clear()
+    assert S.main(["--run", "unit", "--space", str(space), "--no-launch-task"]) == 0
+    assert got["launch_task"] == ""
+    got.clear()
+    assert S.main(["--run", "unit", "--space", str(space)]) == 0
+    assert got["launch_task"] is None
+
+
+# ---------- supersim_loop: the tuning launch route (JR 2026-11-29, M-3052/M-3055) ----------
+
+def test_the_launch_task_defaults_to_the_measured_task_on_a_non_pc2_box():
+    """JR's ruling 1: the elevated task M-3036 measured 7/7 modded is the live default; PC-2 (which has
+    no such task) and every un-opted-in test keep the plain cmd-start route."""
+    assert S.DEFAULT_LAUNCH_TASK == "Mu Madden Research Launch"
+    assert S.resolve_launch_task(route="mmc", env={}, machine="pc1", under_test=False) == S.DEFAULT_LAUNCH_TASK
+    assert S.resolve_launch_task(route="mmc", env={}, machine="pc2", under_test=False) is None
+    assert S.resolve_launch_task(route="mmc", env={}, machine="pc1", under_test=True) is None
+    assert S.resolve_launch_task(route="direct-exe", env={}, machine="pc1", under_test=False) is None
+
+
+def test_the_launch_task_precedence_is_explicit_then_inherited_then_default():
+    """An explicit `--launch-task` wins even against PC-2, `""` (`--no-launch-task`) disables the task,
+    an inherited `MU_LAUNCH_TASK` is honoured (an empty one disables), and the default fills a gap."""
+    assert S.resolve_launch_task("My Task", env={}, machine="pc2", under_test=True) == "My Task"
+    assert S.resolve_launch_task("", env={"MU_LAUNCH_TASK": "Inherited"}, machine="pc1",
+                                 under_test=False) is None
+    assert S.resolve_launch_task(None, env={"MU_LAUNCH_TASK": "Inherited"}, machine="pc2",
+                                 under_test=True) == "Inherited"
+    assert S.resolve_launch_task(None, env={"MU_LAUNCH_TASK": ""}, machine="pc1",
+                                 under_test=False) is None
+
+
+def _task_run(tmp_path, *, launch_task=None):
+    """One offline iteration, with each launch command's `env` kwarg captured."""
+    targets = {"meta": {"seasons": [2015, 2025]},
+               "stats": {"league.points_per_team_game": {"mean": 22.0, "lo": 21.0, "hi": 23.0, "n": 11}}}
+    tpath = tmp_path / "targets.json"
+    tpath.write_text(json.dumps(targets))
+    calls, envs = [], []
+    builds, moddata = str(tmp_path / "builds"), str(tmp_path / "ModData")
+    inner = receipt_runner(calls, moddata, builds)
+
+    def runner(cmd, **kw):
+        if cmd[2:4] == ["tools.madden_pilot", "launch"]:
+            envs.append(kw.get("env"))
+        return inner(cmd, **kw)
+
+    out = S.run("unit", FIELDS, max_iters=1, check_ebx=lambda: True, runner=runner, targets_path=str(tpath),
+                runs_dir=str(tmp_path / "runs"), builds_root=builds, saves_dir="/saves", moddata=moddata,
+                python="py", report=lambda line: None, close_madden=lambda: None, launch_task=launch_task)
+    return out, calls, envs
+
+
+def test_an_explicit_launch_task_is_exported_to_the_launch_and_recorded(tmp_path):
+    """`--launch-task NAME` reaches the pilot as `MU_LAUNCH_TASK`, and both `config.json` and the scored
+    entry name it (JR's ruling 1)."""
+    out, calls, envs = _task_run(tmp_path, launch_task="My Tuning Task")
+    assert len(envs) == 1 and envs[0]["MU_LAUNCH_TASK"] == "My Tuning Task"
+    entry = S.read_log(out["run_dir"])[0]
+    assert entry["launch_task"] == "My Tuning Task"
+    config = json.loads((Path(out["run_dir"]) / "config.json").read_text())
+    assert config["launch_task"] == "My Tuning Task"
+    assert [c for c in calls if c[2:4] == ["tools.madden_pilot", "launch"]]
+
+
+def test_no_launch_task_removes_an_inherited_one_from_the_launch(tmp_path, monkeypatch):
+    """`--no-launch-task` is the plain route even when the operator's shell exports a task: the child
+    environment has no `MU_LAUNCH_TASK`, so the pilot starts cmd-start."""
+    monkeypatch.setenv("MU_LAUNCH_TASK", "Inherited Task")
+    out, _calls, envs = _task_run(tmp_path, launch_task="")
+    assert len(envs) == 1 and envs[0] is not None and "MU_LAUNCH_TASK" not in envs[0]
+    entry = S.read_log(out["run_dir"])[0]
+    assert "launch_task" not in entry
+    config = json.loads((Path(out["run_dir"]) / "config.json").read_text())
+    assert config["launch_task"] is None
+
+
+def test_run_cmd_passes_no_env_keyword_when_there_is_no_override():
+    """The old test doubles are `(cmd, cwd=…, capture_output=…, text=…)`: a call with no override must
+    not send an unexpected `env=`."""
+    seen = []
+
+    def runner(cmd, cwd=None, capture_output=None, text=None):
+        seen.append((cmd, cwd, capture_output, text))
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    S._run_cmd(runner, ["py", "-m", "x"], "step")
+    assert seen == [(["py", "-m", "x"], S.ROOT, True, True)]
+
+
+# ---------- supersim_loop: repeats pinned to repeat 0's process (JR 2026-11-29, M-3052/M-3055) ----------
+
+def test_a_repeat_of_the_same_process_scores(tmp_path):
+    """The control: repeat 1 reports `already_running: true` and repeat 0's PID/start, so it is a
+    second sample of the same game and scores."""
+    out, error, _calls, _moddata = _gate_run(tmp_path, repeats=2, launch=[
+        {"launch_start": "cmd-start", "already_running": False},
+        {"already_running": True, "process": {"pid": 4242, "started": 1000.0}}])
+    assert error is None
+    entry = S.read_log(out["run_dir"])[0]
+    assert entry["score"] is not None
+
+
+def test_a_repeat_that_launched_a_new_game_voids_the_iteration(tmp_path):
+    """A crash and relaunch between repeats is not a repeat: `already_running: false` voids and the void
+    names the repeat and the route."""
+    _out, error, calls, _moddata = _gate_run(tmp_path, repeats=2, launch=[
+        {"launch_start": "cmd-start", "already_running": False},
+        {"launch_start": "cmd-start", "already_running": False}])
+    assert error is not None and "new Madden27.exe" in str(error)
+    (entry,) = S.read_log(str(tmp_path / "runs" / "unit"))
+    assert entry["score"] is None and entry["void"]
+    assert "repeat 1" in entry["void"] and "cmd-start" in entry["void"]
+    assert len([c for c in calls if "sim-season" in c]) == 1      # only repeat 0 scored
+
+
+def test_a_repeat_on_a_different_pid_voids_the_iteration(tmp_path):
+    """Both identities readable but different: the void names repeat 0's PID and repeat 1's."""
+    _out, error, _calls, _moddata = _gate_run(tmp_path, repeats=2, launch=[
+        {"already_running": False, "process": {"pid": 4242, "started": 1000.0}},
+        {"already_running": True, "process": {"pid": 9999, "started": 2000.0}}])
+    assert error is not None and "different Madden27.exe" in str(error)
+    (entry,) = S.read_log(str(tmp_path / "runs" / "unit"))
+    assert "4242" in entry["void"] and "9999" in entry["void"]
+
+
+def test_a_repeat_with_an_unreadable_process_still_scores_when_it_reused_the_game(tmp_path):
+    """PowerShell timing out is unproven, not a second process: `already_running: true` with
+    `process: null` is a pass when repeat 0 passed."""
+    out, error, _calls, _moddata = _gate_run(tmp_path, repeats=2, launch=[
+        {"already_running": False}, {"already_running": True, "process": None}])
+    assert error is None
+    entry = S.read_log(out["run_dir"])[0]
+    assert entry["score"] is not None
+
+
 # ---------- supersim_loop: the freshness gate (M-2433/M-2434/M-2435, D41 amended) ----------
 
 def _gate_run(tmp_path, *, stale=None, entries=None, repeats=1, direct_exe=None, close_madden=None,
-              launch=None):
+              launch=None, launch_task=None):
     """One offline iteration whose MMC receipt and launch receipt are written at the launch step:
     (result, error, calls, moddata)."""
     targets = {"meta": {"seasons": [2015, 2025]},
@@ -679,7 +854,7 @@ def _gate_run(tmp_path, *, stale=None, entries=None, repeats=1, direct_exe=None,
                     runs_dir=str(tmp_path / "runs"), builds_root=builds, saves_dir="/saves", moddata=moddata,
                     repeats=repeats, python="py", report=lambda line: None,
                     close_madden=close_madden or (lambda: None),
-                    direct_exe=direct_exe)
+                    direct_exe=direct_exe, launch_task=launch_task)
     except S.StepFailed as exc:
         error = exc
     return out, error, calls, moddata
@@ -748,6 +923,18 @@ def test_a_launch_the_receipt_calls_unapplied_voids_the_iteration(tmp_path):
     assert log[0]["data_path_verified"] is True
     assert not [c for c in calls if "sim-season" in c]     # nothing simmed on a pack MMC did not apply
     assert json.loads((Path(moddata) / "Mu Tune" / "Data" / "mods.json").read_text())
+
+
+def test_the_common_cmd_start_void_names_the_task_route(tmp_path):
+    """LOW-1 (audit-cp M-3052): on PC-1 a vanilla cmd-start launch fails `applied_verified`, and that
+    branch used to omit the route hint. The void now names cmd-start and `MU_LAUNCH_TASK`."""
+    _out, error, _calls, _moddata = _gate_run(tmp_path, launch={
+        "applied_verified": False, "applied_why": "the game did not consume the datapath",
+        "launch_start": "cmd-start"})
+    assert error is not None
+    (entry,) = S.read_log(str(tmp_path / "runs" / "unit"))
+    assert "launch route: cmd-start" in entry["void"]
+    assert "MU_LAUNCH_TASK" in entry["void"]
 
 
 def test_a_wrong_pack_datapath_voids_the_iteration(tmp_path):

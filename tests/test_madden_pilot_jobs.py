@@ -1146,8 +1146,13 @@ def test_launch_reports_applied_verified_from_the_tree_the_manager_wrote(tmp_pat
     monkeypatch.setenv("MMC_MANAGER_DIR", str(manager))
     monkeypatch.delenv("MU_LAUNCH_TASK", raising=False)
     fake, _ = fake_madden(start="MAIN_MENU")
+
+    def run(_argv):
+        applied_tree(tmp_path)
+        _consumed(tmp_path, _LIVE_DATAPATH)         # the game consumed MMC's record (JR 2026-11-29)
+
     out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test",
-                      run=lambda argv: applied_tree(tmp_path),
+                      run=run,
                       madden_running=lambda: False, manager_running=lambda: False,
                       process_identity=lambda: None)
     assert out["status"] == "ok", out
@@ -1219,7 +1224,8 @@ def launched_identity(command_line=None, data_path=_UNSET, started=None):
             "name": "Madden27.exe", "command_line": command_line, "data_path": data_path}
 
 
-def launch_with_datapath(tmp_path, notices, monkeypatch, identity, pack="Mu Test", run=None, task=None):
+def launch_with_datapath(tmp_path, notices, monkeypatch, identity, pack="Mu Test", run=None, task=None,
+                         madden_running=None):
     """A real ModData tree MMC writes during the launch, plus the process the probe would report."""
     manager = tmp_path / "MMC"
     manager.mkdir()
@@ -1232,7 +1238,8 @@ def launch_with_datapath(tmp_path, notices, monkeypatch, identity, pack="Mu Test
     fake, _ = fake_madden(start="MAIN_MENU")
     return jobs.launch(make_pilot(tmp_path, fake), pack=pack,
                        run=run or (lambda argv: applied_tree(tmp_path)),
-                       madden_running=lambda: False, manager_running=lambda: False,
+                       madden_running=madden_running or (lambda: False),
+                       manager_running=lambda: False,
                        process_identity=lambda: identity)
 
 
@@ -1276,22 +1283,80 @@ def test_a_launch_on_another_pack_fails_applied_and_names_both_paths(
     assert out["applied"]["why"] == out["applied"]["reason"]
 
 
-def test_an_unreadable_command_line_fails_nothing(tmp_path, notices, monkeypatch):
-    """Anti-cheat or a protected process can hide CommandLine; hidden provenance is unproven, not
-    negative, so the applied tree's verification stands and `data_path_verified` says None."""
+def test_an_unreadable_command_line_on_a_fresh_launch_needs_the_consumed_record(
+        tmp_path, notices, monkeypatch):
+    """JR's 2026-11-29 ruling (M-3052/M-3055): a hidden CommandLine no longer stops the file proof at
+    the first step. On a fresh launch with nothing consumed, the files prove nothing either, so the
+    receipt says False — an unproven data path is not a pass (iter 0's `process: null` shape)."""
     identity = launched_identity(None)                  # Get-Process fallback: no command line
     out = launch_with_datapath(tmp_path, notices, monkeypatch, identity)
-    assert out["data_path_verified"] is None
+    assert out["data_path_verified"] is False
+    assert out["data_path_source"] == "none"
     assert out["data_path_expected"] == "ModData\\Mu Test" and out["data_path_actual"] is None
-    assert out["applied_verified"] is True and out["applied"]["verified"] is True
-    assert "reason" not in out["applied"]
+    assert out["applied_verified"] is False and out["applied"]["verified"] is False
+    assert "no datapath was consumed" in out["applied"]["reason"]
 
 
-def test_no_process_identity_is_unproven_not_a_failure(tmp_path, notices, monkeypatch):
-    """A machine that cannot read the process at all keeps the old behaviour (M-2584's receipt)."""
+def test_a_fresh_launch_without_an_identity_is_proven_by_the_consumed_record(
+        tmp_path, notices, monkeypatch):
+    """The ruling's positive case: no identity at all, but `datapath` is gone and a fresh
+    `datapath.old` names the pack, so the file proof counts (`datapath_old`)."""
+    def run(argv):
+        applied_tree(tmp_path)
+        _consumed(tmp_path, _LIVE_DATAPATH)
+
+    out = launch_with_datapath(tmp_path, notices, monkeypatch, None, run=run)
+    assert out["process"] is None and out["process_verified"] is False
+    assert out["data_path_verified"] is True and out["data_path_source"] == "datapath_old"
+    assert out["data_path_actual"] == _LIVE_DATAPATH
+    assert out["applied_verified"] is True
+
+
+def test_a_fresh_launch_without_an_identity_still_fails_a_live_datapath(
+        tmp_path, notices, monkeypatch):
+    """The unconsumed record is the vanilla shape on every identity state: `datapath` present and no
+    `datapath.old` means the game never renamed it, so the file proof is False."""
+    def run(argv):
+        applied_tree(tmp_path)
+        _write_datapath(tmp_path, _LIVE_DATAPATH)
+
+    out = launch_with_datapath(tmp_path, notices, monkeypatch, None, run=run)
+    assert out["data_path_verified"] is False and out["data_path_source"] == "datapath_file"
+    assert out["applied_verified"] is False
+
+
+def test_a_fresh_launch_without_an_identity_fails_a_stale_consumed_record(
+        tmp_path, notices, monkeypatch):
+    """A consumed record older than this launch is somebody else's: the file proof fails closed."""
+    def run(argv):
+        applied_tree(tmp_path)
+        _write_datapath_old(tmp_path, _LIVE_DATAPATH, age_s=600)
+
+    out = launch_with_datapath(tmp_path, notices, monkeypatch, None, run=run)
+    assert out["data_path_verified"] is False and out["data_path_source"] == "datapath_old"
+    assert "stale" in out["applied"]["reason"]
+
+
+def test_an_already_running_game_without_an_identity_stays_unproven(tmp_path, notices, monkeypatch):
+    """JR's ruling keeps the old answer where this run started nothing: an already-running game's
+    receipt cannot borrow a file proof for a process it did not launch."""
+
+    def run(argv):
+        applied_tree(tmp_path)
+        _consumed(tmp_path, _LIVE_DATAPATH)
+
+    out = launch_with_datapath(tmp_path, notices, monkeypatch, None, run=run,
+                               madden_running=lambda: True)
+    assert out["already_running"] is True
+    assert out["data_path_verified"] is None and out["data_path_source"] == "none"
+
+
+def test_no_process_identity_is_unproven_on_a_fresh_launch(tmp_path, notices, monkeypatch):
+    """A machine that cannot read the process at all keeps the receipt, and the fresh-launch file
+    proof decides: with nothing consumed it is False, not a silent None."""
     out = launch_with_datapath(tmp_path, notices, monkeypatch, None)
     assert out["process"] is None and out["process_verified"] is False
-    assert out["data_path_verified"] is None and out["applied_verified"] is True
+    assert out["data_path_verified"] is False and out["applied_verified"] is False
 
 
 @pytest.mark.parametrize("pack, actual, expected_match", [
@@ -1362,6 +1427,53 @@ def _consumed(install, text, age_s=0.0):
         stamp = time.time() - age_s
         os.utime(Path(install, "datapath.old"), (stamp, stamp))
     return Path(install, "datapath.old")
+
+
+def test_the_file_proof_without_an_identity_is_opt_in(tmp_path):
+    """JR's ruling (2026-11-29, M-3052/M-3055) is an opt-in for fresh launches: the default call keeps
+    answering None on unreadable identity, and `allow_file_without_identity` lets the consumed record
+    prove the pack."""
+    install = tmp_path / "install"
+    install.mkdir()
+    _consumed(install, _LIVE_DATAPATH)
+    files = jobs.read_datapath_files(install, since=time.time_ns())
+    default = jobs.data_path_provenance("Mu Test", None, datapath_file=files)
+    assert default[2] is None and default[4] == "none"
+    allowed = jobs.data_path_provenance("Mu Test", None, datapath_file=files,
+                                        allow_file_without_identity=True)
+    assert allowed[2] is True and allowed[4] == "datapath_old" and allowed[1] == _LIVE_DATAPATH
+
+
+def test_the_file_proof_without_a_command_line_still_enforces_the_start_bound(tmp_path):
+    """The ruling keeps the after-start rule whenever `started` is readable: a record written after
+    the game started cannot be the one it read, even with the command line hidden."""
+    install = tmp_path / "install"
+    install.mkdir()
+    path = _consumed(install, _LIVE_DATAPATH)
+    started = time.time() - 600
+    files = jobs.read_datapath_files(install, since=time.time_ns() - 3600)
+    assert path.stat().st_mtime_ns > int(started * 1e9)
+    identity = {"pid": 4242, "started": started, "name": "Madden27.exe",
+                "command_line": None, "data_path": None}
+    expected, actual, verified, why, source = jobs.data_path_provenance(
+        "Mu Test", identity, datapath_file=files, allow_file_without_identity=True)
+    assert verified is False and source == "datapath_old"
+    assert "after Madden27.exe started" in why
+
+
+def test_a_readable_wrong_datapath_still_fails_closed_without_the_identity_flag(tmp_path):
+    """A readable command line naming another pack is a contradiction on every path: allowing the
+    file proof for hidden identities must not soften it."""
+    install = tmp_path / "install"
+    install.mkdir()
+    _consumed(install, _LIVE_DATAPATH)
+    files = jobs.read_datapath_files(install, since=time.time_ns())
+    identity = {"pid": 4242, "started": time.time(), "name": "Madden27.exe",
+                "command_line": 'Madden27.exe -dataPath "ModData\\Mu Tune"',
+                "data_path": "ModData\\Mu Tune"}
+    expected, actual, verified, why, source = jobs.data_path_provenance(
+        "Mu Test", identity, datapath_file=files, allow_file_without_identity=True)
+    assert verified is False and source == "command_line" and "Mu Tune" in why
 
 
 def test_read_datapath_file_reads_and_ages_the_live_file(tmp_path):
@@ -1694,6 +1806,52 @@ def test_a_vanilla_landing_without_the_franchise_mod_is_not_a_failure(tmp_path, 
     assert out["landing_screen"] == "vanilla" and out["landing_franchise_mod"] is False
     assert out["landing_note"] is None
     assert out["applied_verified"] is True
+
+
+def test_the_rail_words_tell_a_vanilla_main_menu_from_franchise_landing():
+    """MED-1 (audit-cp M-3052): the vanilla menu draws the Franchise cards behind its rail, so the
+    catalog reads it as FRANCHISE_LANDING. The rail's own words make the read vanilla; a landing
+    without them stays modded."""
+    rail = Frame(None, ["FRANCHISE", "AUTHENTIC", "PERSONA ENGINE", "CREATE / LOAD"])
+    assert jobs.landing_rail_words(rail) == ["AUTHENTIC", "PERSONA ENGINE"]
+    assert jobs.landing_screen_signal("FRANCHISE_LANDING", rail) == "vanilla"
+    clean = Frame(None, ["FRANCHISE", "CONTINUE", "CREATE / LOAD"])
+    assert jobs.landing_rail_words(clean) == []
+    assert jobs.landing_screen_signal("FRANCHISE_LANDING", clean) == "modded"
+    # The frame is optional: a caller without one keeps the catalog's own classification.
+    assert jobs.landing_screen_signal("FRANCHISE_LANDING") == "modded"
+    assert jobs.landing_screen_signal("MAIN_MENU_RAIL", rail) == "vanilla"
+
+
+def test_a_franchise_landing_with_the_rail_words_fails_a_franchise_only_pack(
+        tmp_path, notices, monkeypatch):
+    """The MED-1 false positive in one receipt: the screen classifies as FRANCHISE_LANDING, but its
+    OCR carries the rail's words, so it is the vanilla menu and the pack did not load."""
+    manager = tmp_path / "MMC"
+    manager.mkdir()
+    monkeypatch.setenv("MMC_CONFIG", pack_config(tmp_path, entries=_FRANCHISE_PACK))
+    monkeypatch.setenv(jobs.MODDATA_DIR_ENV, str(tmp_path / "ModData"))
+    monkeypatch.setenv("MMC_MANAGER_DIR", str(manager))
+    monkeypatch.delenv("MU_LAUNCH_TASK", raising=False)
+
+    def run(_argv):
+        _applied_for_entries(tmp_path, _FRANCHISE_PACK)
+        _consumed(tmp_path, _LIVE_DATAPATH)
+
+    frame = Frame(None, ["FRANCHISE", "AUTHENTIC", "PERSONA ENGINE", "CREATE / LOAD"])
+    monkeypatch.setattr(jobs, "wait_menu", lambda pilot, timeout, **kw: (frame, "FRANCHISE_LANDING"))
+    fake, _ = fake_madden(start="FRANCHISE_LANDING")
+    out = jobs.launch(make_pilot(tmp_path, fake), pack="Mu Test", run=run,
+                      madden_running=lambda: False, manager_running=lambda: False,
+                      process_identity=lambda: launched_identity("Madden27.exe"),
+                      fingerprint=lambda name: pack_config_fingerprint(tmp_path, name,
+                                                                       entries=_FRANCHISE_PACK))
+    assert out["landing_screen"] == "vanilla"
+    assert out["landing_screen_name"] == "FRANCHISE_LANDING"
+    assert out["landing_rail_words"] == ["AUTHENTIC", "PERSONA ENGINE"]
+    assert out["applied_verified"] is False
+    assert "vanilla main-menu rail words" in out["applied"]["reason"]
+    assert "AUTHENTIC" in out["applied"]["reason"]
 
 
 # ------------------------------------------- the launch route (audit-cp M-3037, M-3036)

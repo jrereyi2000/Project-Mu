@@ -110,15 +110,17 @@ KILL_ALLOW = ("Madden27.exe", "MMCModManager.exe", "EALaunchHelper.exe", "EALaun
               "EADesktop.exe")
 # What a screen-point click may land on (audit-cp M-2953 H1). The offline splash's visible dialog is
 # a child of a layered full-screen window owned by one of EA's own programs, so the root window under
-# the pressed point must belong to EA **and** still be titled `EA Splash Screen`. The same reads are
-# in `jobs.LAUNCH_DEPENDENCY_PROCESSES`/`KILL_ALLOW`; `EALaunchHelper.exe` is added here because it is
-# the measured owner of `EA Splash Screen`. A terminal, an editor or any other program on the desktop
-# fails both reads, which is what stops the phrase-in-a-chat misclick (measured 2026-11-29).
-EA_OWNED_EXES = ("EADesktop.exe", "EALauncher.exe", "EALaunchHelper.exe")
-# Two EA programs are deliberately **not** on that list (audit-cp LOW-1 on `64c08699`):
-# `EABackgroundService.exe` and `EAAntiCheat.GameServiceLauncher.exe` were never measured owning an
-# `EA Splash Screen` in any capture, so they were dropped rather than trusted unmeasured. A splash
-# root from either would be refused (fail closed: no press, and the launch hands back naming it).
+# the pressed point must belong to EA **and** still be titled `EA Splash Screen`. **Only the measured
+# owner is on the list** (audit-cp M-3045 LOW-1): all 48 `EA Splash Screen` receipts name
+# `EALaunchHelper.exe`, so that is the one program trusted to own a splash root. `EALauncher.exe` and
+# `EADesktop.exe` stay on `KILL_ALLOW` above (the launch path ends them when it dismisses the splash),
+# but they were never measured owning that window; a splash root from either is refused, fail-closed
+# (no press, and the launch hands back naming it). A terminal, an editor or any other program on the
+# desktop fails both reads, which is what stops the phrase-in-a-chat misclick (measured 2026-11-29).
+EA_OWNED_EXES = ("EALaunchHelper.exe",)
+# Two EA programs are deliberately **not** on that list: `EABackgroundService.exe` and
+# `EAAntiCheat.GameServiceLauncher.exe` were never measured owning an `EA Splash Screen` in any
+# capture, so they were dropped rather than trusted unmeasured.
 SPLASH_ROOT_TITLE = "EA Splash Screen"
 ABORT_CORNER_PX = 5
 FOCUS_SETTLE_S = 1.5
@@ -1033,10 +1035,13 @@ def cmd_click(a) -> dict:
       `EA Splash Screen`, re-checks the point immediately before `send_click`, and records a
       post-click recapture of the point in its receipt (H1/M1);
     * `--title RE --phrase TEXT` captures one window's client area and clicks the phrase there, for a
-      window that is not the game but does have its own top-level surface. The window is raised and
-      the raise verified, an elevated or layered window is refused rather than pressed, and the press
-      passes the **same** EA gate as the other two routes (audit-cp LOW-MED-2): the root under the
-      point must be EA's `EA Splash Screen`, so this route cannot be aimed at a terminal.
+      window that is not the game but does have its own top-level surface. The matched window's own
+      exe and title are checked against the EA gate **before it is raised or read** (audit-cp M-3045
+      LOW-A), so a title regex that matches a terminal refuses without bringing it to the front; then
+      the window is raised, the raise verified, an elevated or layered window is refused rather than
+      pressed, and the press passes the **same** EA gate as the other two routes (audit-cp
+      LOW-MED-2): the root under the point must be EA's `EA Splash Screen`, so this route cannot be
+      aimed at a terminal.
 
     Nothing here treats the answer as a screen to press keys on, and nothing presses without having
     read the words first: a phrase that is not on the frame is an error naming the lines that were
@@ -1053,8 +1058,10 @@ def cmd_click(a) -> dict:
         if why:
             raise AgentError(f"refusing to press ({x}, {y}): {why}", root=root)
         again = root_under_point(x, y)                  # the same immediate re-check as --screen
-        if not again or again.get("hwnd") != root.get("hwnd"):
-            raise AgentError(f"the window under ({x}, {y}) changed before the press: refusing",
+        again_why = root_refusal(again)
+        if again_why or not again or again.get("hwnd") != root.get("hwnd"):
+            raise AgentError(f"the window under ({x}, {y}) changed before the press: "
+                             f"{again_why or 'refusing'}",
                              root=root, now=again)
         send_click(x, y)
         return {"ok": True, "clicked": [x, y], "route": "point", **_root_receipt(root)}
@@ -1068,6 +1075,15 @@ def cmd_click(a) -> dict:
     if not matches:
         raise AgentError(f"no visible window matches {a.title!r}")
     w = max(matches, key=lambda c: c["rect"][2] * c["rect"][3])
+    # LOW-A (audit-cp M-3045): the EA gate below used to run only after the window was raised and
+    # OCR'd, so `click --title ".*Terminal.*" --phrase X` brought a terminal to the front and read
+    # its pixels before refusing. The matched window is judged by its own exe and title first, and a
+    # non-EA window — or an EA program's window that is not the splash — is refused before
+    # `focus_window` or a capture.
+    early = root_refusal({"hwnd": w.get("hwnd"), "pid": w.get("pid"), "exe": w.get("exe"),
+                          "exe_base": _exe_base(w), "title": w.get("title")})
+    if early:
+        raise AgentError(f"refusing to click {w['title']!r}: {early}", window=w)
     if w.get("elevated"):
         raise AgentError(f"{w['title']!r} is elevated: a click from this process would be dropped by UIPI",
                          window=w)

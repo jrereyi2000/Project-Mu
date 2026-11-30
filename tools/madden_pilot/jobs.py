@@ -3837,7 +3837,7 @@ def _names_pack(value, pack):
 
 
 def data_path_provenance(pack, identity, *, datapath_file=None, datapath_old_file=None,
-                         require_fresh=True):
+                         require_fresh=True, allow_file_without_identity=False):
     """The running game's data path against the pack this launch asked for.
 
     Returns `(expected, actual, verified, why, source)`, where `expected` is `ModData\\<pack>`,
@@ -3865,7 +3865,13 @@ def data_path_provenance(pack, identity, *, datapath_file=None, datapath_old_fil
     * **None** when the identity or its command line could not be read (no identity, or
       PowerShell's `Get-Process` fallback with no command line). Windows, EA's anti-cheat or a
       protected process can hide it, and an unproven provenance must not turn a launch the applied
-      tree already vouches for into a failure.
+      tree already vouches for into a failure. **On a fresh launch the files are still evidence**
+      (JR 2026-11-29, M-3052/M-3055): with `allow_file_without_identity`, an unreadable identity or
+      command line falls through to the same consumed-record check instead of answering None at
+      once — the record's own after-start bound still applies whenever the identity carries a
+      readable `started`. A readable command line with the wrong `-dataPath` still fails closed. A
+      reused tree (`mmc-reused`) or an `already-running` game passes the default False, because
+      there the receipt describes a process this run did not start.
 
     `datapath_file` is `read_datapath_file`'s answer for `<install>\\datapath` and
     `datapath_old_file` its answer for `<install>\\datapath.old`; the combined dict
@@ -3879,8 +3885,9 @@ def data_path_provenance(pack, identity, *, datapath_file=None, datapath_old_fil
     started, so a file written after an already-running game started cannot prove what that game
     read. `why` is the sentence for a False, else None."""
     expected = launch_data_path(pack)
-    actual = identity.get("data_path") if isinstance(identity, dict) else None
-    if not isinstance(identity, dict) or identity.get("command_line") is None:
+    identity = identity if isinstance(identity, dict) else None
+    actual = identity.get("data_path") if identity else None
+    if (identity is None or identity.get("command_line") is None) and not allow_file_without_identity:
         return expected, actual, None, None, "none"
     if datapath_old_file is None and isinstance(datapath_file, dict):
         # `read_datapath_files`' combined answer: both records under their own names.
@@ -3944,17 +3951,43 @@ def data_path_provenance(pack, identity, *, datapath_file=None, datapath_old_fil
     return expected, text, True, None, "datapath_old"
 
 
-def landing_screen_signal(screen):
-    """The launch landing's own modded/vanilla signal (audit-cp M-3037).
+LANDING_RAIL_WORDS = ("AUTHENTIC", "PERSONA ENGINE", "ONLINE LEAGUES", "TEAM PASS")
+
+
+def landing_rail_words(frame):
+    """The vanilla main-menu rail words OCR reads on `frame`, in table order (empty when none).
+
+    The catalog itself says the vanilla main menu "draws the same three cards behind its mode rail,
+    so it reads as this page too", so a `FRANCHISE_LANDING` classification alone does not prove the
+    pack loaded (audit-cp M-3052 MED-1). The rail's own words are what `_leave_to_main_menu` already
+    uses to tell the two apart."""
+    if frame is None:
+        return []
+    try:
+        return [word for word in LANDING_RAIL_WORDS if frame.has(word)]
+    except AttributeError:                   # a caller's plain dict/None is "no words read"
+        return []
+
+
+def landing_screen_signal(screen, frame=None):
+    """The launch landing's own modded/vanilla signal (audit-cp M-3037, M-3052 MED-1).
 
     `"modded"` for the screens a one-mode Franchise menu opens on (`FRANCHISE_LANDING`,
     `FRANCHISE_LIST`) or a loaded franchise's hub (`HUBS`); `"vanilla"` for the unmodified main menu
     (`MAIN_MENU`, `MAIN_MENU_RAIL`); `"other"` for a screen that is neither, and `None` when the
     launch recorded no screen at all. It is the second signal beside the datapath consumption proof:
-    a pack that changes the UI landing on the vanilla rail did not load into the UI (M-3036)."""
+    a pack that changes the UI landing on the vanilla rail did not load into the UI (M-3036).
+
+    **A `FRANCHISE_LANDING` read with the vanilla rail's words is `"vanilla"`** (audit-cp M-3052
+    MED-1): the vanilla main menu draws the Franchise cards behind its rail, so the catalog
+    classifies it as the landing page. `frame` is the landing look the launch took; when it reads
+    `AUTHENTIC`/`PERSONA ENGINE`/`ONLINE LEAGUES`/`TEAM PASS`, the screen is the vanilla rail, not a
+    modded landing. A `FRANCHISE_LANDING` without those words stays `"modded"`."""
     if screen is None:
         return None
     if screen in LANDING_MODDED_SCREENS:
+        if screen == "FRANCHISE_LANDING" and landing_rail_words(frame):
+            return "vanilla"
         return "modded"
     if screen in LANDING_VANILLA_SCREENS:
         return "vanilla"
@@ -4061,18 +4094,26 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     and so is an absent/unreadable/stale/wrong-pack `datapath.old`; `data_path_source` says which
     answered (`command_line`, `datapath_old`, `datapath_file` for the unconsumed live file, or
     `none`). Any of those False fails `applied.verified` with `applied.reason`/`applied.why`. A
-    command line that could not be read (anti-cheat, a protected process) records
-    `data_path_verified: None` and fails nothing: hidden provenance is unproven, not negative.
-    `data_path_note` explains the one by-design False, the `--direct-exe` route, which starts the
-    exe itself and proves the pack with `datapath`/`datapath.old` and the tree (`direct_state`).
+    command line that could not be read (anti-cheat, a protected process) still falls through to the
+    consumed-record check on a **fresh** launch (JR 2026-11-29, M-3052/M-3055): the files prove the
+    pack, with the after-start bound whenever `started` is readable, and `data_path_verified` is
+    None only when neither read exists (a reused `mmc-reused` tree or an `already-running` game,
+    where this run did not start the process). `data_path_note` explains the one by-design False,
+    the `--direct-exe` route, which starts the exe itself and proves the pack with
+    `datapath`/`datapath.old` and the tree (`direct_state`).
 
     **The landing screen is the second signal** (`landing_screen`, `landing_screen_name`,
-    `landing_franchise_mod`, `landing_note`; audit-cp M-3037): `landing_screen` is `"modded"` for
-    `FRANCHISE_LANDING`/`FRANCHISE_LIST`/a hub, `"vanilla"` for `MAIN_MENU`/`MAIN_MENU_RAIL`, else
-    `"other"`/None, and `landing_screen_name` is the catalog screen itself. When the config or the
-    applied tree enables a `Mu_FranchiseOnly*` mod and the launch (other than `--direct-exe`) lands
-    on the vanilla rail, the mod did not reach the UI and `applied.verified` fails with
-    `landing_note` naming the screen and the expected `FRANCHISE_LANDING` (M-3036).
+    `landing_franchise_mod`, `landing_note`, `landing_rail_words`; audit-cp M-3037, M-3052 MED-1):
+    `landing_screen` is `"modded"` for `FRANCHISE_LANDING`/`FRANCHISE_LIST`/a hub, `"vanilla"` for
+    `MAIN_MENU`/`MAIN_MENU_RAIL`, else `"other"`/None, and `landing_screen_name` is the catalog
+    screen itself. A `FRANCHISE_LANDING` classification is ambiguous — the vanilla main menu draws
+    the Franchise cards behind its own rail — so the landing look's OCR words (`AUTHENTIC`,
+    `PERSONA ENGINE`, `ONLINE LEAGUES`, `TEAM PASS`) are read too: with any of them the screen is the
+    vanilla menu, `landing_screen` is `"vanilla"`, and `landing_rail_words` says which words were
+    seen. When the config or the applied tree enables a `Mu_FranchiseOnly*` mod and the launch (other
+    than `--direct-exe`) lands on the vanilla rail, the mod did not reach the UI and
+    `applied.verified` fails with `landing_note` naming the screen and the expected
+    `FRANCHISE_LANDING` (M-3036).
 
     **The start route is recorded too** (`launch_start`: `task:<name>`, `cmd-start`, `seat-agent`,
     `direct-exe` or `already-running`; M-3037), so a receipt and the tuning gate can say how the
@@ -4179,7 +4220,14 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     data_path_expected, data_path_actual, data_path_verified, data_path_why, data_path_source = \
         data_path_provenance(pack, identity, datapath_file=datapath_file,
                              datapath_old_file=datapath_old_file,
-                             require_fresh=applied.get("basis") != "mmc-reused")
+                             require_fresh=applied.get("basis") != "mmc-reused",
+                             # JR's ruling (2026-11-29, M-3052/M-3055): on a fresh launch the game's
+                             # own consumed record proves the pack even when the command line is
+                             # unreadable (`iter 0`'s `process: null`). A reused tree or an already
+                             # running game keeps the old None — the receipt describes a process this
+                             # run did not start, so no file can prove what it read.
+                             allow_file_without_identity=(not progress.get("already_running")
+                                                          and applied.get("basis") != "mmc-reused"))
     data_path_note = None
     if data_path_verified is False:
         if basis == "direct-exe":
@@ -4201,13 +4249,21 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
     # did not load into the UI even when MMC applied it (M-3036: all four retracted runs landed on
     # MAIN_MENU_RAIL). Recorded on every launch; it fails `applied_verified` only when the pack
     # enables that mod and this is not the direct route (which proves its own apply before starting).
-    landing = landing_screen_signal(screen)
+    landing_frame = progress.pop("landing_frame", None)
+    rail_words = landing_rail_words(landing_frame)
+    landing = landing_screen_signal(screen, landing_frame)
     franchise_mod = franchise_only_mod(config, applied)
     landing_note = None
     if landing == "vanilla" and franchise_mod is True and basis != "direct-exe":
-        landing_note = (f"the launch landed on {screen} (the vanilla main menu) although the pack "
-                        f"enables a Mu_FranchiseOnly* mod, so the mod did not load into the UI "
-                        f"(expected FRANCHISE_LANDING)")
+        if rail_words and screen == "FRANCHISE_LANDING":
+            landing_note = (f"the launch landed on {screen} with the vanilla main-menu rail words "
+                            f"({', '.join(rail_words)}), so it is the vanilla menu, not the modded "
+                            f"landing, and the pack's Mu_FranchiseOnly* mod did not load into the UI "
+                            f"(expected a FRANCHISE_LANDING without the rail)")
+        else:
+            landing_note = (f"the launch landed on {screen} (the vanilla main menu) although the pack "
+                            f"enables a Mu_FranchiseOnly* mod, so the mod did not load into the UI "
+                            f"(expected FRANCHISE_LANDING)")
         applied["verified"] = False
         applied["reason"] = landing_note
         applied["why"] = (f"{applied['why']}; {landing_note}" if applied.get("why")
@@ -4224,6 +4280,7 @@ def launch(pilot, pack=DEFAULT_PACK, run=None, madden_running=None, timeout=LAUN
             "data_path_read_ns": data_path_read_ns, "data_path_note": data_path_note,
             "landing_screen": landing, "landing_screen_name": screen,
             "landing_franchise_mod": franchise_mod, "landing_note": landing_note,
+            "landing_rail_words": rail_words,
             "config_fingerprint": config, "applied": applied,
             "applied_verified": bool(applied.get("verified")),
             "splash": progress.get("splash"),
@@ -4743,7 +4800,12 @@ def _start_madden(pilot, pack, run, madden_running, manager_running, timeout, pr
                  splash=splash, offline=offline)
     splash.receipt["offline_continue"] = offline.receipt
     progress.update(splash=splash.receipt)
-    _, screen = wait_menu(pilot, max(1.0, deadline - pilot.clock()), stall=load_stall)
+    frame, screen = wait_menu(pilot, max(1.0, deadline - pilot.clock()), stall=load_stall)
+    # The landing look itself rides `progress` for the launch receipt's signal (audit-cp M-3052
+    # MED-1): a FRANCHISE_LANDING classification is ambiguous because the vanilla menu draws the
+    # Franchise cards behind its rail, and the frame's own words are what tell them apart. The
+    # public return stays `(screen, argv, refusal)` so every caller and test is unchanged.
+    progress.update(landing_frame=frame)
     return screen, argv, None
 
 
@@ -5364,7 +5426,7 @@ def _walk_to_tile(pilot, tile, folder):
 
 
 MAIN_MENU_SCREENS = ("MAIN_MENU", "MAIN_MENU_RAIL", "TITLE_SCREEN")
-MAIN_MENU_WORDS = ("AUTHENTIC", "PERSONA ENGINE", "ONLINE LEAGUES", "TEAM PASS")   # the mode rail
+MAIN_MENU_WORDS = LANDING_RAIL_WORDS                     # the mode rail (one table, two readers)
 LIST_WORDS = frozenset({"CURRENT", "FRANCHISES", "CREATE", "NEW", "LEAGUE", "LEAGUES", "ACCEPT", "DELETE",
                         "BACK", "NEXT", "SELECT", "TIMES", "AM", "PM", "O"})    # CURRENT FRANCHISES' own words
 GLYPH_FOLDS = str.maketrans({"1": "I", "L": "I", "|": "I", "!": "I", "0": "O", "5": "S", "8": "B"})

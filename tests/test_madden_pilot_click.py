@@ -30,6 +30,11 @@ TERMINAL_ROOT = {"hwnd": 7, "title": "WindowsTerminal", "pid": 99,
                  "exe_base": "windowsterminal.exe"}
 EA_DESKTOP_ROOT = {"hwnd": 55, "title": "EA Desktop", "pid": 21,
                    "exe": r"C:\EA\EADesktop.exe", "exe_base": "eadesktop.exe"}
+# An EA-owned program whose window is not the splash: only the title should refuse it (audit-cp M-3045
+# LOW-1 narrowed the exe list to the one measured splash owner).
+EA_WRONG_TITLE_ROOT = {"hwnd": 56, "title": "EA Desktop", "pid": 22,
+                       "exe": r"C:\Program Files\EA Games\EALaunchHelper.exe",
+                       "exe_base": "ealaunchhelper.exe"}
 
 
 @pytest.fixture
@@ -184,7 +189,11 @@ def test_root_under_point_reads_the_root_window_and_its_process(agent, monkeypat
 def test_root_refusal_needs_an_ea_process_and_the_splash_title(agent):
     assert agent.root_refusal(None)
     assert "not one of EA's own programs" in agent.root_refusal(TERMINAL_ROOT)
-    assert "not 'EA Splash Screen'" in agent.root_refusal(EA_DESKTOP_ROOT)
+    # LOW-1 (audit-cp M-3045): only `EALaunchHelper.exe` is a measured splash owner, so `EADesktop.exe`
+    # is refused even with the splash title's words around it.
+    assert agent.EA_OWNED_EXES == ("EALaunchHelper.exe",)
+    assert "not one of EA's own programs" in agent.root_refusal(EA_DESKTOP_ROOT)
+    assert "not 'EA Splash Screen'" in agent.root_refusal(EA_WRONG_TITLE_ROOT)
     assert agent.root_refusal(EA_ROOT) is None
 
 
@@ -210,6 +219,21 @@ def test_the_bare_point_route_clicks_once_on_ea_s_splash_root(agent, monkeypatch
     assert state["sent"] == [(640, 480)]
     assert out["route"] == "point" and out["hwnd"] == 41
     assert out["root_title"] == "EA Splash Screen" and out["pid"] == 404
+
+
+def test_the_bare_point_route_re_runs_the_root_gate_before_the_press(agent, monkeypatch):
+    """LOW-B (audit-cp M-3045): the re-check compared hwnds only, so a window with the same hwnd but a
+    foreign owner slipped through. `root_refusal` is re-run on the second read."""
+    def root_fn(x, y, n):
+        if n == 1:
+            return EA_ROOT
+        return {**EA_ROOT, "title": "WindowsTerminal", "exe": r"C:\Windows\System32\WindowsTerminal.exe",
+                "exe_base": "windowsterminal.exe"}
+
+    state = rig(agent, monkeypatch, dialog(), root_fn=root_fn)
+    with pytest.raises(agent.AgentError, match="not one of EA's own programs"):
+        agent.cmd_click(args(agent, "--x", 640, "--y", 480, "--allow-point"))
+    assert state["sent"] == []
 
 
 # ------------------------------------------------------------------------------- click --screen
@@ -245,7 +269,7 @@ def test_a_terminal_root_under_the_point_refuses_the_screen_press(agent, monkeyp
 
 
 def test_an_ea_root_with_the_wrong_title_refuses(agent, monkeypatch):
-    state = rig(agent, monkeypatch, dialog(), root=EA_DESKTOP_ROOT)
+    state = rig(agent, monkeypatch, dialog(), root=EA_WRONG_TITLE_ROOT)
     with pytest.raises(agent.AgentError, match="not 'EA Splash Screen'"):
         agent.cmd_click(args(agent, "--screen", "--phrase", "Continue with local data",
                              "--anchor", "Unable to connect"))
@@ -380,11 +404,15 @@ def test_a_post_click_read_that_still_shows_the_phrase_says_so(agent, monkeypatc
 
 
 # -------------------------------------------------------------------------------- click --title
-def title_rig(agent, monkeypatch, state, hwnd=7, title="WindowsTerminal", exstyle="0"):
-    window = {"hwnd": hwnd, "title": title, "pid": 99, "elevated": False, "minimized": False,
-              "exstyle": exstyle, "rect": list(SCREEN)}
+def title_rig(agent, monkeypatch, state, hwnd=7, title="WindowsTerminal", exstyle="0", exe=None):
+    if exe is None:
+        exe = (r"C:\Windows\System32\WindowsTerminal.exe" if "Terminal" in title
+               else r"C:\Program Files\EA Games\EALaunchHelper.exe")
+    window = {"hwnd": hwnd, "title": title, "pid": 99, "exe": exe, "elevated": False,
+              "minimized": False, "exstyle": exstyle, "rect": list(SCREEN)}
+    state.setdefault("focused", [])
     monkeypatch.setattr(agent, "list_windows", lambda pattern: [window])
-    monkeypatch.setattr(agent, "focus_window", lambda h: True)
+    monkeypatch.setattr(agent, "focus_window", lambda h: state["focused"].append(h) or True)
     monkeypatch.setattr(agent, "find_foreign", lambda h: window)
     monkeypatch.setattr(agent, "capture", lambda rect: {"image": object()})
     monkeypatch.setattr(agent, "user32", types.SimpleNamespace(GetForegroundWindow=lambda: hwnd))
@@ -401,6 +429,32 @@ def test_the_title_route_refuses_a_terminal_root(agent, monkeypatch):
         agent.cmd_click(args(agent, "--title", ".*Terminal.*", "--phrase",
                              "Continue with local data"))
     assert state["sent"] == []
+
+
+def test_the_title_route_checks_the_window_before_focusing_or_reading_it(agent, monkeypatch):
+    """LOW-A (audit-cp M-3045): the old gate ran after `focus_window` and a capture, so
+    `click --title ".*Terminal.*"` raised a terminal and OCR'd it before refusing. The matched
+    window's own exe and title are checked first: nothing is focused, captured or sent."""
+    state = rig(agent, monkeypatch, dialog(), root=TERMINAL_ROOT)
+    title_rig(agent, monkeypatch, state)
+    with pytest.raises(agent.AgentError, match="not one of EA's own programs"):
+        agent.cmd_click(args(agent, "--title", ".*Terminal.*", "--phrase",
+                             "Continue with local data"))
+    assert state["focused"] == []
+    assert state["grabs"] == 0
+    assert state["sent"] == []
+    assert state["root_calls"] == []
+
+
+def test_the_title_route_refuses_an_ea_window_with_the_wrong_title_before_focus(agent, monkeypatch):
+    """The exe gates first, the title gates too: an EA program's non-splash window is refused without
+    being raised (LOW-A)."""
+    state = rig(agent, monkeypatch, dialog(), root=EA_WRONG_TITLE_ROOT)
+    title_rig(agent, monkeypatch, state, hwnd=55, title="EA Desktop")
+    with pytest.raises(agent.AgentError, match="not 'EA Splash Screen'"):
+        agent.cmd_click(args(agent, "--title", ".*EA Desktop.*", "--phrase",
+                             "Continue with local data"))
+    assert state["focused"] == [] and state["grabs"] == 0 and state["sent"] == []
 
 
 def test_the_title_route_presses_on_ea_s_splash_root(agent, monkeypatch):

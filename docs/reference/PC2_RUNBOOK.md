@@ -249,18 +249,25 @@ python3 -c "from pipeline import mod_packs; print(mod_packs.pack_fingerprint('Mu
   `-dataPath` naming **another** pack is
   `false` even if a record agrees (fail closed); with no `-dataPath`, a live `datapath`, a stale or
   wrong-pack `datapath.old`, or no record at all is `false` **and** fails `applied_verified`; an
-  unreadable line is `null` and fails nothing in the job. Freshness means `datapath.old`'s mtime at or
+  unreadable line on a **fresh** launch still falls through to the consumed-record check (JR,
+  2026-11-29, M-3052/M-3055), and is `null` only when neither read exists (an already-running game or
+  a `mmc-reused` tree this run did not start). Freshness means `datapath.old`'s mtime at or
   after the launch start within 2 s (it persists after the game exits) and never after the running
   process's own start — `mmc-reused` lifts only the launch-start half. **The landing screen is the
   second signal:** `landing_screen` is `"modded"` (`FRANCHISE_LANDING`/`FRANCHISE_LIST`/a hub) or
-  `"vanilla"` (`MAIN_MENU`/`MAIN_MENU_RAIL`); with a `Mu_FranchiseOnly*` mod in the pack, a vanilla
+  `"vanilla"` (`MAIN_MENU`/`MAIN_MENU_RAIL`); a `FRANCHISE_LANDING` read whose OCR carries the vanilla
+  rail's words (`AUTHENTIC`, `PERSONA ENGINE`, `ONLINE LEAGUES`, `TEAM PASS`) is `"vanilla"` (M-3052
+  MED-1, `landing_rail_words` names them), and with a `Mu_FranchiseOnly*` mod in the pack a vanilla
   landing fails `applied_verified`. **`launch_start` names the route** (`task:<name>`, `cmd-start`,
   `seat-agent`, `direct-exe`, `already-running`); M-3036 measured the elevated task 7/7 modded
   against `cmd-start` 4/5 vanilla, so launch through the task. **A tuning iteration is void on a
-  `false`/`null` data path or a non-modded landing** (JR, 2026-11-29; M-2989, M-3037): the supersim
-  loop writes a void log entry, sims no season and stops (`MADDEN_PILOT.md` §5.10). Quote
-  `data_path_verified`/`data_path_source`/`data_path_actual`, `landing_screen` and `launch_start`
-  beside `applied_verified` in a tuning receipt.
+  `false`/`null` data path, a non-modded landing, or a repeat that relaunched the game** (JR,
+  2026-11-29; M-2989, M-3037, M-3052): the supersim loop writes a void log entry, sims no season and
+  stops (`MADDEN_PILOT.md` §5.10). The loop launches through `Mu Madden Research Launch` by default
+  (`--launch-task`/`--no-launch-task`), and every repeat `>= 1` must report `already_running: true`
+  and, when readable, repeat 0's PID/start. Quote
+  `data_path_verified`/`data_path_source`/`data_path_actual`, `landing_screen`/`landing_rail_words`
+  and `launch_start` beside `applied_verified` in a tuning receipt.
 - **MMC's elevated symlink step needs an ELEVATED launch.** `FrostyModExecutor.RunSymbolicLinkProcess`
   starts a helper `asAdmin`, so an unelevated MMC raises a **UAC prompt**; unapproved, its log ends
   *"The operation was canceled by the user"* and **no `ModData` is written at all** (2026-11-24).
