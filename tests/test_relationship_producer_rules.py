@@ -356,6 +356,26 @@ class MoveTest(EnvelopeChecks):
         self.assertIsNone(r.recognition(dict(c, status="SUPERSEDED")))
         self.assertIsNone(r.recognition(dict(c, origin="HISTORY")))
 
+    def test_a_rescan_with_unchanged_terms_is_not_a_recognition(self):
+        """HIGH on M-3029: every ingest supersedes the ACTIVE contract row and inserts a fresh one, so a new row
+        whose terms all match the row it replaced is the same contract re-read — 42,157 of the shadow season's
+        42,355 recognitions. New terms (a real extension) still count."""
+        terms = {"contract_season": S, "length": 3, "total_value": 40_000_000, "bonus": 8_000_000,
+                 "cut_savings": 0, "cut_penalty": 0, "no_trade_clause": False, "incentive": None}
+        c = {"contract_id": 88, "player_id": 7, "team_id": 3, "season": S, "tick": 25, "status": "ACTIVE",
+             "years_remaining": 3, "superseded_contract_id": 40, "superseded_team_id": 3,
+             "terms": dict(terms), "superseded_terms": dict(terms)}
+        self.assertIsNone(r.recognition(c))
+        extended = dict(c, terms=dict(terms, length=5, total_value=70_000_000))
+        env = self.check(r.recognition(extended), kind="treatment", rule="resign_recognition")
+        self.assertEqual((env["payload"]["treatment_kind"], env["attribution"]["reason_code"]),
+                         ("recognition", "RE_SIGNED"))
+        # one term is enough: a new bonus counts, and the year the new deal starts counts
+        self.assertIsNotNone(r.recognition(dict(c, terms=dict(terms, bonus=9_000_000))))
+        self.assertIsNotNone(r.recognition(dict(c, terms=dict(terms, contract_season=S + 1))))
+        # no terms at all is unproven, so it keeps the old behaviour rather than guessing
+        self.assertIsNotNone(r.recognition({k: v for k, v in c.items() if k not in ("terms", "superseded_terms")}))
+
 
 class SituationTest(EnvelopeChecks):
     def injury(self, **kw):

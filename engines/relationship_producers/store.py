@@ -42,7 +42,7 @@ RUN_STATUSES = ('APPENDED', 'HELD', 'NOOP', 'FAILED')
 PRODUCER_KEYS = ('subject_alias', 'target_alias', 'facet_key', 'supersedes_facet_key')
 RELATIONSHIP_STORE = 'personality.relationship_store'
 
-_RUN_COLUMNS = ('league_id', 'season', 'tick', 'rules_version', 'source', 'input_hash', 'registry_hash',
+_RUN_COLUMNS = ('league_id', 'season', 'tick', 'stop', 'rules_version', 'source', 'input_hash', 'registry_hash',
                 'event_hashes', 'counts', 'status', 'error', 'created_at')
 _REF_FIELDS = ('schema_version', 'source_kind', 'kind', 'occurred_at', 'subject_alias', 'target_alias',
                'subject', 'target', 'visibility')
@@ -233,24 +233,41 @@ def _append(cur, rel_store, events, universe_id, team_registry):
 
 # ---------------------------------------------------------------- runs and observations
 
-def read_run(cur, league_id, season, tick, rules_version):
+def read_run(cur, league_id, season, tick, rules_version, stop=1):
+    """The run row for one **stop** of a tick.
+
+    A tick can hold more than one stop: the free-agency stages both tick at `STAGE_WEEKS[FREE_AGENCY]`, so the
+    P5-02 shadow season's week-26 free-agency waves 1 and 2 were one tick and two real stops (audit-cp MED-2 on
+    M-3029). Keying the run on the tick alone let wave 2 overwrite wave 1's receipt and then retract and re-emit
+    its 1,491 recognitions as corrections. `stop` is the free-agency wave (`calendar.stop_for`, 1 outside the
+    free-agency stage), part of the primary key; `1` is the single stop every other tick has."""
     cur.execute(f'''SELECT {", ".join(_RUN_COLUMNS)} FROM relationship_producer_runs
-                    WHERE league_id=%s AND season=%s AND tick=%s AND rules_version=%s''',
-                (league_id, season, tick, rules_version))
+                    WHERE league_id=%s AND season=%s AND tick=%s AND stop=%s AND rules_version=%s''',
+                (league_id, season, tick, int(stop), rules_version))
     row = cur.fetchone()
     if row is None:
         return None
     return {name: _col(row, i, name) for i, name in enumerate(_RUN_COLUMNS)}
 
 
+def read_run_stops(cur, league_id, season, tick, rules_version):
+    """Every stop's run at one tick, oldest stop first (a tick normally holds exactly one)."""
+    cur.execute(f'''SELECT {", ".join(_RUN_COLUMNS)} FROM relationship_producer_runs
+                    WHERE league_id=%s AND season=%s AND tick=%s AND rules_version=%s ORDER BY stop''',
+                (league_id, season, tick, rules_version))
+    return [{name: _col(row, i, name) for i, name in enumerate(_RUN_COLUMNS)} for row in cur.fetchall()]
+
+
 def record_run(cur, run):
-    """Insert or replace the run row for (league_id, season, tick, rules_version)."""
+    """Insert or replace the run row for (league_id, season, tick, stop, rules_version)."""
     for field in ('league_id', 'season', 'tick', 'rules_version', 'source', 'input_hash', 'registry_hash',
                   'event_hashes', 'counts', 'status'):
         if run.get(field) is None:
             raise ValueError(f'run.{field} is required')
     if not 1 <= int(run['tick']) <= 32:
         raise ValueError('run.tick must be between 1 and 32')
+    if int(run.get('stop', 1)) < 1:
+        raise ValueError('run.stop must be >= 1')
     if run['source'] not in SOURCES:
         raise ValueError(f'run.source must be one of {SOURCES}')
     if run['status'] not in RUN_STATUSES:
@@ -259,15 +276,15 @@ def record_run(cur, run):
         raise ValueError('run.event_hashes and run.counts must be objects')
     with _savepoint(cur):
         cur.execute('''INSERT INTO relationship_producer_runs
-            (league_id,season,tick,rules_version,source,input_hash,registry_hash,event_hashes,counts,status,error)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-            ON CONFLICT (league_id,season,tick,rules_version) DO UPDATE SET
+            (league_id,season,tick,stop,rules_version,source,input_hash,registry_hash,event_hashes,counts,status,error)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            ON CONFLICT (league_id,season,tick,stop,rules_version) DO UPDATE SET
               source=EXCLUDED.source, input_hash=EXCLUDED.input_hash, registry_hash=EXCLUDED.registry_hash,
               event_hashes=EXCLUDED.event_hashes, counts=EXCLUDED.counts, status=EXCLUDED.status,
               error=EXCLUDED.error, created_at=now()''',
-            (run['league_id'], run['season'], run['tick'], run['rules_version'], run['source'],
-             run['input_hash'], run['registry_hash'], Jsonb(run['event_hashes']), Jsonb(run['counts']),
-             run['status'], run.get('error')))
+            (run['league_id'], run['season'], run['tick'], int(run.get('stop', 1)), run['rules_version'],
+             run['source'], run['input_hash'], run['registry_hash'], Jsonb(run['event_hashes']),
+             Jsonb(run['counts']), run['status'], run.get('error')))
 
 
 def save_observations(cur, league_id, season, tick, rows, source):

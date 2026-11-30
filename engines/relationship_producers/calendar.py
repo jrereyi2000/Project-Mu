@@ -50,6 +50,21 @@ def tick_for(snapshot, league_state_week):
     return _check_tick(lo.STAGE_WEEKS[stage])
 
 
+def stop_for(snapshot):
+    """The **stop** inside this snapshot's tick: 1, except the free-agency stage, where it is the wave.
+
+    A tick is not always one stop. `stage_and_wave` tells the free-agency waves apart, and both of them tick at
+    `STAGE_WEEKS[FREE_AGENCY]`, so two real stops shared a tick in the P5-02 shadow season's week 26 (waves 1
+    and 2; audit-cp MED-2 on M-3029). The producer run is keyed by it, so wave 2 is its own run instead of
+    overwriting wave 1's receipt and correcting its events. Pure, like the rest of this module."""
+    from pipeline import league_office as lo
+
+    stage, wave = lo.stage_and_wave(snapshot)
+    if stage == lo.FREE_AGENCY and wave:
+        return int(wave)
+    return 1
+
+
 def calendar(seasons):
     """{season: TICKS_PER_SEASON} for every season given (the relationships plan's calendar input)."""
     return {_check_season(s): TICKS_PER_SEASON for s in sorted(set(seasons))}

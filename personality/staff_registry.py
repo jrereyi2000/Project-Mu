@@ -268,3 +268,93 @@ def fingerprint(entries, receipts) -> dict:
     """Canonical hashes of a staff intake, so two runs on the same inputs are byte-identical."""
     return dict(staff_sha256=canonical_hash(entries or []), receipts_sha256=canonical_hash(receipts or []),
                 roles={role: sum(1 for e in entries or [] if e.get('role') == role) for role in ROLES})
+
+
+# ------------------------------------------------------------------------------- the intake, in one call ---
+
+def _coach_seats(cur, season) -> dict:
+    """The head coaches and coordinators **in place in `season`**, keyed the way a profile file's `seed_ref` names
+    them: `{(team, name): coaches.id}` and `{(team, role, name): coordinators.id}`. A team abbreviation is
+    upper-cased and stripped, as the reviewed files spell it."""
+    window = (int(season), int(season))
+    coaches, coordinators = {}, {}
+    cur.execute('''SELECT c.id, c.coach_name, t.abbreviation
+                   FROM coaches c JOIN coach_tenures ct ON ct.coach_id = c.id
+                   JOIN teams t ON t.id = ct.team_id
+                   WHERE ct.start_season <= %s AND (ct.end_season IS NULL OR ct.end_season >= %s)
+                   ORDER BY c.id''', window)
+    for cid, name, abbr in cur.fetchall():
+        coaches.setdefault((str(abbr).strip().upper(), name), int(cid))
+    cur.execute('''SELECT co.id, co.coordinator_name, t.abbreviation, ct.role
+                   FROM coordinators co JOIN coordinator_tenures ct ON ct.coordinator_id = co.id
+                   JOIN teams t ON t.id = ct.team_id
+                   WHERE ct.start_season <= %s AND (ct.end_season IS NULL OR ct.end_season >= %s)
+                   ORDER BY co.id''', window)
+    for cid, name, abbr, role in cur.fetchall():
+        coordinators.setdefault((str(abbr).strip().upper(), role, name), int(cid))
+    return {'coaches': coaches, 'coordinators': coordinators}
+
+
+def ensure_reviewed_coaches(cur, universe_id, season, *, docs=None) -> dict:
+    """Initialize (or re-bind) the reviewed real coaches' `db-coach`/`db-coordinator` aliases (audit-cp MED-1).
+
+    The producers' coach half — fired, promoted, hired, job pressure — holds every envelope as
+    `subject_unresolved` until the coach has a person aliased on `db-coach`/`db-coordinator`. A tuning or scratch
+    database is ingested before its staff ever went through the lifecycle intake, so on the P5-02 shadow season
+    every one of the 29 pending rows was a coach, no coach fact reached the ledger, and the ledger could not
+    drain (audit-cp, M-3029). This is the staff counterpart of `lifecycle_store.bind_db_players`: it reads the
+    coaches and coordinators **in place in `season`**, matches each approved profile file's `seed_ref` to its row
+    by team, role and name, and calls `lifecycle_store.initialize_person` with the file's own
+    `person:coach:<source_person_id>` `real` receipt and the profile's reviewed values. Applied and idempotent:
+    a person already created is re-bound (a no-op when the alias is already there), and a seat whose name does
+    not resolve is reported and never guessed. Nothing is written without a registered universe, and the caller
+    (`engines.relationship_producers.run_tick`) runs it inside the run's own savepoint, so a refusal is reported,
+    never raised.
+
+    Returns `{status, universe_id, season, created, bound, already, unresolved, unresolved_keys, errors}`, where
+    `status` is `applied`, `universe_not_registered`, `no_staff_rows`, or `no_reviewed_profiles`."""
+    from personality import lifecycle_store as LS
+
+    registration = LS.get_universe(cur, universe_id) if universe_id else None
+    report = {'status': 'applied', 'universe_id': str(universe_id) if universe_id else None,
+              'season': int(season), 'created': 0, 'bound': 0, 'already': 0, 'unresolved': 0,
+              'unresolved_keys': [], 'errors': []}
+    if registration is None:
+        return dict(report, status='universe_not_registered')
+    cutoff = registration.get('cutoff') or {}
+    start_season = int(cutoff.get('season') or season)
+    seats = _coach_seats(cur, season)
+    if not seats['coaches'] and not seats['coordinators']:
+        return dict(report, status='no_staff_rows')
+    reviewed = [d for d in (cp.load_profiles() if docs is None else docs) if _reviewed(d)]
+    if not reviewed:
+        return dict(report, status='no_reviewed_profiles')
+    for doc in sorted(reviewed, key=lambda d: d.get('key', '')):
+        seed_ref = doc.get('seed_ref') or {}
+        team = str(seed_ref.get('team') or '').strip().upper()
+        role, name = seed_ref.get('role'), seed_ref.get('name')
+        row_id = namespace = None
+        if team and role and name:
+            if role == 'HC':
+                row_id, namespace = seats['coaches'].get((team, name)), 'db-coach'
+            else:
+                row_id, namespace = seats['coordinators'].get((team, role, name)), 'db-coordinator'
+        if row_id is None:
+            report['unresolved'] += 1
+            report['unresolved_keys'].append(coach_key(doc))
+            continue
+        try:
+            got = LS.initialize_person(
+                cur, universe_id, 'coach', staff_person_id(universe_id, coach_key(doc)), 'real', start_season,
+                cutoff=cutoff, receipt=coach_receipt(doc, universe_id), profile=cp.core_initial_values(doc),
+                aliases=[dict(namespace=namespace, external_id=str(row_id))])
+        except (L.LifecycleError, L.StaleError) as error:   # a conflict is reported, never merged
+            report['errors'].append(dict(key=coach_key(doc), error=str(error)[:300]))
+            continue
+        if got['created']:
+            report['created'] += 1
+        elif got['bound']:
+            report['bound'] += 1
+        else:
+            report['already'] += 1
+    return report

@@ -660,6 +660,9 @@ def step_relationship_producers(snapshot_path, save_season, dsn=None, log_fn=log
         stage = lo.detect_stage(snapshot)
         season = lo.league_season(snapshot, stage)
         tick = rcal.tick_for(snapshot, lo.league_week(snapshot, stage) if stage in lo.IN_SEASON else None)
+        # A tick can hold two real stops (free-agency waves 1 and 2 both tick at 26): the run is keyed by the
+        # stop too, so wave 2 neither overwrites wave 1's receipt nor corrects its events (audit-cp MED-2).
+        stop = rcal.stop_for(snapshot)
         if connect is None:
             import psycopg
             connect = psycopg.connect
@@ -674,12 +677,13 @@ def step_relationship_producers(snapshot_path, save_season, dsn=None, log_fn=log
             league = sources.league_id(cur)
             roster = sources.roster_from_snapshot(cur, snapshot)
             result = runner.run_tick(cur, season, tick, source="SAVE", league_id=league, roster=roster,
-                                     roster_season=save_season)
+                                     roster_season=save_season, stop=stop)
         conn.commit()
         counts = result.get("counts") or {}
-        log_fn(f"Relationship producers {season}:{tick}: {result['status']} ({counts.get('appended', 0)} appended, "
-               f"{counts.get('held', 0)} held, {counts.get('rejected', 0)} rejected)")
-        return {"status": result["status"], "season": season, "tick": tick, "counts": counts}
+        log_fn(f"Relationship producers {season}:{tick} stop {stop}: {result['status']} "
+               f"({counts.get('appended', 0)} appended, {counts.get('held', 0)} held, "
+               f"{counts.get('rejected', 0)} rejected)")
+        return {"status": result["status"], "season": season, "tick": tick, "stop": stop, "counts": counts}
     except Exception as e:  # noqa: BLE001 - never fatal to the ingest
         msg = f"Relationship producers failed for season {season} tick {tick}: {e}"
         log_fn(msg)
@@ -690,7 +694,7 @@ def step_relationship_producers(snapshot_path, save_season, dsn=None, log_fn=log
                 if league is not None and season is not None and tick is not None:
                     from engines.relationship_producers import run as runner
                     with conn.cursor() as cur:
-                        runner.record_failure(cur, league, season, tick, "SAVE", e)
+                        runner.record_failure(cur, league, season, tick, "SAVE", e, stop=stop)
                     conn.commit()
             except Exception as rec_err:  # noqa: BLE001
                 log_fn(f"Could not record the FAILED producer run: {rec_err}")

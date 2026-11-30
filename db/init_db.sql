@@ -3029,6 +3029,7 @@ CREATE TABLE IF NOT EXISTS relationship_producer_runs (
     league_id BIGINT NOT NULL,
     season INT NOT NULL,
     tick SMALLINT NOT NULL CHECK (tick BETWEEN 1 AND 32),
+    stop SMALLINT NOT NULL DEFAULT 1 CHECK (stop >= 1),   -- the stop inside the tick: the FA wave at the FA tick (2027_03_03)
     rules_version TEXT NOT NULL,
     source VARCHAR(8) NOT NULL CHECK (source IN ('SAVE','CATCHUP')),
     input_hash TEXT NOT NULL,          -- sha256 of the canonical inputs read for this tick
@@ -3038,7 +3039,7 @@ CREATE TABLE IF NOT EXISTS relationship_producer_runs (
     status VARCHAR(10) NOT NULL CHECK (status IN ('APPENDED','HELD','NOOP','FAILED')),
     error TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (league_id, season, tick, rules_version)
+    PRIMARY KEY (league_id, season, tick, stop, rules_version)
 );
 CREATE TABLE IF NOT EXISTS relationship_roster_observations (
     league_id BIGINT NOT NULL,
@@ -4394,5 +4395,6 @@ INSERT INTO schema_migrations (version, filename, checksum, source) VALUES
     ('2027_02_30_fact_gate', '2027_02_30_fact_gate.sql', 'aad7cc6d2b9a4f676ec556a8881c1cf3341aff3a9bc81694345c5986b4123b58', 'init_db.sql'),
     ('2027_02_31_p5_shadow_observability', '2027_02_31_p5_shadow_observability.sql', '2f42ea74b043e4fda0f1faf0d9db0ac8258e360028cab29c38d3b0082b6e602c', 'init_db.sql'),
     ('2027_03_01_tuning_ledger', '2027_03_01_tuning_ledger.sql', '333760e0164b0f3a40c33b10d97cc3b5412a041714b2221f0ed71450b5171d3e', 'init_db.sql'),
-    ('2027_03_02_coach_hot_seat_midseason', '2027_03_02_coach_hot_seat_midseason.sql', '7adf2fc4ddb8d41ca3df3594d6b7edfa397898d4d3742952916336c96efb1274', 'init_db.sql')
+    ('2027_03_02_coach_hot_seat_midseason', '2027_03_02_coach_hot_seat_midseason.sql', '7adf2fc4ddb8d41ca3df3594d6b7edfa397898d4d3742952916336c96efb1274', 'init_db.sql'),
+    ('2027_03_03_relationship_producer_runs_stop', '2027_03_03_relationship_producer_runs_stop.sql', 'ebf7f706c222dc859c166596890e1c73890e935eda1ae5a3c0229ed356d94c8a', 'init_db.sql')
 ON CONFLICT (version) DO NOTHING;

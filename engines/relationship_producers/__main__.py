@@ -68,6 +68,8 @@ def _parser():
     p = sub.add_parser('run', help='produce one tick from the database')
     p.add_argument('--season', type=int, required=True)
     p.add_argument('--tick', type=int, required=True)
+    p.add_argument('--stop', type=int, default=1,
+                   help='the stop inside this tick (default 1; the free-agency wave on the free-agency tick)')
     p.add_argument('--dsn')
     p = sub.add_parser('catch-up', help='one-time CATCHUP replay from the first save (plan D3)')
     p.add_argument('--through', type=_point, required=True, help='SEASON:TICK, inclusive')
@@ -109,7 +111,7 @@ def _run_db(args):
     try:
         with conn.cursor() as cur:
             if args.command == 'run':
-                result = runner.run_tick(cur, args.season, args.tick, source='SAVE')
+                result = runner.run_tick(cur, args.season, args.tick, source='SAVE', stop=args.stop)
             elif args.command == 'catch-up':
                 result = runner.catch_up(cur, through=args.through, dry_run=args.dry_run)
             else:

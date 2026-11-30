@@ -331,6 +331,19 @@ def _causes(cur, changed, prev, season, tick):
 
 # ---------------------------------------------------------------- the tick
 
+def contract_terms(season, tail):
+    """A contract's own terms from its `season` and the columns after `status`: what a re-scan cannot change.
+
+    `tail` is `(length, total_value, bonus, cut_savings, cut_penalty, no_trade_clause, incentive)`, the
+    `player_contracts` columns the contract screen shows. `rules.recognition` compares one row's terms with the
+    row it superseded: identical terms mean this ingest simply re-read the same contract (audit-cp HIGH on
+    M-3029), because every ingest supersedes the ACTIVE row and inserts a fresh one."""
+    length, total, bonus, cut_savings, cut_penalty, ntc, incentive = tail
+    return {'contract_season': int(season), 'length': length, 'total_value': total, 'bonus': bonus,
+            'cut_savings': cut_savings, 'cut_penalty': cut_penalty, 'no_trade_clause': bool(ntc),
+            'incentive': incentive}
+
+
 def read_tick(cur, league, season, tick, *, source='SAVE', roster=None, roster_season=None,
               rules_version='producers-v2'):
     """One tick's inputs (module docstring). `roster` ({pid: team|None}) overrides the database roster (the
@@ -411,23 +424,39 @@ def read_tick(cur, league, season, tick, *, source='SAVE', roster=None, roster_s
         watermark = int(_one(cur, '/* q:max_contract */ SELECT COALESCE(MAX(id), 0) FROM player_contracts')[0])
         since = ((prev_run or {}).get('counts') or {}).get('watermarks', {}).get('player_contracts')
         if since is not None and watermark > int(since):
-            new = _rows(cur, '''/* q:contracts_new */ SELECT id, player_id, team_id, season, years_remaining, status
+            new = _rows(cur, '''/* q:contracts_new */ SELECT id, player_id, team_id, season, years_remaining, status,
+                                       length, total_value, bonus, cut_savings, cut_penalty, no_trade_clause,
+                                       incentive
                                 FROM player_contracts WHERE id > %s AND status = 'ACTIVE' ORDER BY id''', (int(since),))
             if new:
                 older = {}
-                for cid, pid, team, status in _rows(
-                        cur, '''/* q:contracts_prior */ SELECT id, player_id, team_id, status FROM player_contracts
+                for row in _rows(
+                        cur, '''/* q:contracts_prior */ SELECT id, player_id, team_id, status, season, length,
+                                       total_value, bonus, cut_savings, cut_penalty, no_trade_clause, incentive
+                                FROM player_contracts
                                 WHERE player_id = ANY(%s) AND id <= %s ORDER BY id''',
                         (sorted({int(r[1]) for r in new}), watermark)):
-                    older.setdefault(int(pid), []).append((int(cid), int(team), status))
-                for cid, pid, team, cseason, years, status in new:
-                    prior = [o for o in older.get(int(pid), []) if o[0] < int(cid) and o[2] == 'SUPERSEDED']
+                    older.setdefault(int(row[1]), []).append({
+                        'contract_id': int(row[0]), 'team_id': int(row[2]), 'status': row[3],
+                        'terms': contract_terms(row[4], row[5:12])})
+                for row in new:
+                    cid, pid, team, cseason, years, status = row[:6]
+                    prior = [o for o in older.get(int(pid), [])
+                             if o['contract_id'] < int(cid) and o['status'] == 'SUPERSEDED']
                     if not prior:
+                        continue
+                    previous = prior[-1]
+                    terms = contract_terms(cseason, row[6:13])
+                    if previous['terms'] == terms:
+                        # The same contract, re-scanned: the ingest supersedes the ACTIVE row and inserts a fresh
+                        # one with identical terms, which is not a re-signing (audit-cp HIGH on M-3029).
                         continue
                     recognitions.append({'contract_id': int(cid), 'player_id': int(pid), 'team_id': int(team),
                                          'season': season, 'tick': tick, 'status': status,
-                                         'years_remaining': years, 'superseded_contract_id': prior[-1][0],
-                                         'superseded_team_id': prior[-1][1]})
+                                         'years_remaining': years,
+                                         'superseded_contract_id': previous['contract_id'],
+                                         'superseded_team_id': previous['team_id'],
+                                         'terms': terms, 'superseded_terms': previous['terms']})
 
     contract_years = []
     if [season, 1] in win:

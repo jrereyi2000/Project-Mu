@@ -47,11 +47,11 @@ boundary (`offseason_stage 2`).
 
 | | |
 |---|---|
-| stops advanced and ingested | **22** (`advance` `status: ok`, `quit: true`, 37.8 sim minutes across the season) |
+| stops advanced and ingested | **22** stops, **23** ingests: week 26 was ingested twice, because the week's free-agency **wave 1 and wave 2 are two real stops on one tick** (`league_office_runs` 22 and 23; audit-cp M-3029 MED-2). `advance` `status: ok`, `quit: true`, 37.8 sim minutes across the season |
 | pilot advances attempted | 36 on the day (the rest were the failures described in §5, all pre-loop-patch) |
 | `persona_relationship_events` | **0 → 135,168**, all `season 2026`, all on universe `mu:1abd9a36…` |
 | distinct facets | **9,473** |
-| distinct persons with events | **2,325** of 3,236 `persona_core_profiles` (72%) |
+| distinct persons with events | **2,325** of 3,236 `persona_core_profiles` (72%) — **all players**: no coach profile existed in the database, so every subject is a player |
 | duplicate `source_event_id` | **0** |
 | `relationship_pending_events` | 0 → **29** |
 | ticks/stops covered | **5 … 26** — 22 consecutive stops, no gap |
@@ -66,12 +66,32 @@ boundary (`offseason_stage 2`).
 | `correction` | 1,491 |
 | `situation` | 1,222 |
 
-**By producer rule** — `tenure_window@producers-v2` 48,444 · `resign_recognition@producers-v2` 42,355 ·
-`role_window@producers-v2` 41,643 · `departure_expiry@producers-v2` 818 · `injury@producers-v2` 196 ·
-`injury_resolved@producers-v2` 168 · `departure_release@producers-v2` 13.
+**By producer rule** — the full table, not the first seven rows (audit-cp M-3029):
 
-**By visibility:** `public` 93,525 · `private` 41,643 (every `role_window` — the shadow-mode rule that
-role changes are observed, never published).
+| rule | events |
+|---|---|
+| `tenure_window@producers-v2` | 48,444 |
+| `resign_recognition@producers-v2` | 42,355 |
+| `role_window@producers-v2` | 41,643 |
+| `departure_expiry@producers-v2` | 818 |
+| `injury@producers-v2` | 196 |
+| `injury_resolved@producers-v2` | 168 |
+| `release_dismissal@producers-v2` | 13 |
+| `arrival_sign@producers-v2` | 13 |
+| `arrival_trade@producers-v2` | 6 |
+| `departure_trade@producers-v2` | 6 |
+| `arrival_release@producers-v2` | 2 |
+| *(none — the 1,491 `correction` rows)* | 1,491 |
+
+**The 42,355 recognitions are a producer false positive, not re-signings** (audit-cp HIGH): each ingest re-scans
+the contract table, supersedes the ACTIVE row and inserts a fresh one, and the rule counted every new ACTIVE row
+with a same-team SUPERSEDED predecessor as a re-sign. 42,157 of the 42,355 (99.5%) have identical team, length,
+total value, bonus and signed season/week to the contract they "replaced"; only 198 differ. The ledger's headline
+counts stand as measured, but this row of them is an artifact, and it is fixed in code (§4a).
+
+**By visibility:** `public` 93,525 · `private` 41,643 (every `role_window`). That is the **producer's own rule**,
+not a shadow-mode one: role changes are private in every mode (`rules.py:406,429`), so shadow mode would have
+hidden them even in active use.
 
 **Per stop**
 
@@ -89,28 +109,70 @@ role changes are observed, never published).
 | 14 | 6,688 | 25 | 2,982 |
 | 15 | 6,692 | 26 | 5,990 |
 
-The shape is what a shadow season should look like: a steady ~6.7k envelopes per regular-season and
-playoff stop (one per live person per stop, plus the events they accumulate), the short stops being the
-partial ones (`tick 5` starts mid-week; 22 and 24–25 are the bye/playoff/offseason boundaries where the
-franchise is between populations).
+The per-stop shape is **not** "one per live person plus the events they accumulate" (audit-cp, M-3029): about
+2,040 of each ~6.7k stop were `resign_recognition` re-scan artifacts (42,157 of 42,355), so the real per-stop
+population is nearer 4.6k once they are excluded — which is what the code now does (§4a). The short stops are the
+partial ones (`tick 5` starts mid-week; 22 and 24–25 are the bye/playoff/offseason boundaries where the franchise
+is between populations), and `tick 26` is doubled because both free-agency waves were ingested on it.
 
 ## 4. What this says about P5-02's question
 
 P5-02 asks whether the producers and relationship ledgers are **complete** over a season. On this run:
 
-- **Every stop produced events.** No stop came back empty, and the per-stop counts are flat within 1%,
-  so nothing silently dropped a week.
+- **Every stop produced events.** No stop came back empty, so nothing silently dropped a week. The per-stop
+  counts are flat within 1% for ticks 6–21 and 23 only (22, 24, 25 and 26 are the boundary stops above).
 - **No envelope was rejected as `universe_unregistered`** — the whole 135,168 rows resolve to the
-  registered universe, which is exactly the defect the 2026-11-13 run hit (4,639 of 4,639 rejected).
-- **No duplicate `source_event_id`** — replaying a stop cannot double-count.
+  registered universe, which is exactly the defect the 2026-11-13 run hit (4,639 of 4,639 **held**, per
+  `TUNING_LEAGUE.md` §56/§158 — the run reported them as "rejected", which is the wrong word for a hold).
+- **No duplicate `source_event_id`, but that does not make a replay safe.** The ids are contract-keyed
+  (`mu:contract:<id>`), so a re-scan gives a **new** id for the same contract and `source_event_id` stays distinct
+  while the ledger gains rows. Week 26 proves it: its second ingest retracted 1,491 recognitions as
+  `event_vanished` corrections and re-emitted 1,491 new ones, so 2,982 of the 135,168 rows exist only because one
+  tick was processed twice. A replay is safe per **stop** (`stop` is now part of the run key), not per tick.
 - **2,325 of 3,236 profiles** produced at least one event; the remainder is people who never held a
   role, tenure or treatment window in this season, not a coverage hole (the per-stop count equals the
   live population for that stop).
-- **29 pending events** is the only open queue at the end, i.e. the ledger drains itself.
+- **29 pending events is not a drained ledger.** The queue only grew (13 → 28 → 29) and never drained: every row
+  is a `hot_seat_kept@producers-v2` situation for a `db-coach`/`db-coordinator` alias, held `subject_unresolved`
+  because no coach had a lifecycle profile (audit-cp MED-1). The producers' coach half — fired, promoted, hired,
+  job pressure — therefore reached the ledger **not at all**, and this run says nothing about it (§4a fixes the
+  intake, but the coach half is still unmeasured until a run carries it).
 
-What it does **not** say: nothing here is scored against a P5-02 gate (there is no threshold file for
-it), and `producers`/`relationships` were the only two features on, so this is the first two steps of
-the D2 go-live order, not the whole switchboard.
+What it does **not** say:
+
+- **Nothing is scored against a P5-02 gate** (there is no threshold file for it), and `producers`/`relationships`
+  were the only two features on, so this is the first two steps of the D2 go-live order, not the whole switchboard.
+- **The coach and coordinator half of the producers is unmeasured.** No coach fact landed (MED-1); the 29 pending
+  rows are the whole of that coverage and none of them drained.
+- **The recognition count is not a re-sign count** (HIGH): 99.5% of it is contract re-scan noise, fixed after the
+  run, so a scored rerun's totals will be lower by about 42k rows.
+- **A stop's events are not necessarily attributable to one ingest.** Week 26 was ingested twice (MED-2); its
+  second batch both retracted and re-emitted, so rows from that tick are the sum of two stops.
+- **Two `news_feed` rows were written**, not zero: the NFLPA Report Cards and the Compensatory Picks League Office
+  offseason listings. They are not relationship-driven, but "no articles" is too strong.
+- **Nothing about PC-2's own receipts is verified from here.** The advance receipts, the clone-save lineage, the
+  pack `mods.json`, the per-stop `watch_save` logs and PC-2's `git rev-parse HEAD` at run time all live on PC-2
+  and were never copied to PC-1 (audit-cp, "Not verified (PC-2-local)").
+- **One stop contradicts §2's "game closed".** `league_office_runs` id 1 (week 5) is `FAILED` — *"Madden27.exe is
+  running and the franchise may be loaded"* — and was never re-run, so the first stop's producer run happened
+  against a save the league office refused to write. The producer still ran for tick 5; its inputs are
+  unconfirmed.
+
+### 4a. What the audit changed in code (audit-cp M-3029)
+
+Three fixes landed after the run, and the numbers above are the pre-fix ledger's:
+
+- **HIGH — `resign_recognition` ignores an unchanged re-scan.** `sources.read_tick` now carries the contract's
+  terms (season, length, total value, bonus, cap figures, no-trade flag, incentive) and skips a new ACTIVE row
+  whose terms equal the SUPERSEDED row it replaced; `rules.recognition` refuses the same case for any other
+  caller.
+- **MED-1 — the reviewed coaches get their `db-coach`/`db-coordinator` aliases.** The producers' run calls
+  `staff_registry.ensure_reviewed_coaches` inside its own savepoint (the staff counterpart of
+  `lifecycle_store.bind_db_players`), so a tuning database whose staff never went through the lifecycle intake
+  still resolves the coach half. It reports `counts.staff_intake`.
+- **MED-2 — runs are keyed by stop, not just by tick.** `relationship_producer_runs.stop` (migration
+  `2027_03_03_relationship_producer_runs_stop.sql`) separates the free-agency waves, so wave 2 keeps its own
+  receipt and does not retract wave 1's events.
 
 ## 5. Operational findings (PC-2 specifics, all paid for)
 

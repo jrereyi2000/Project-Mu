@@ -63,6 +63,16 @@ def chart(qb, wr=()):
     return {'QB': list(qb), 'WR': list(wr)}
 
 
+def contract(cid, pid, team, *, season=2026, years=3, status='ACTIVE', length=None, total=30_000_000,
+             bonus=8_000_000, **over):
+    """One `player_contracts` row as the source reads it, with the terms a re-scan compares (MED-2's HIGH)."""
+    row = dict(id=cid, player_id=pid, team_id=team, season=season, years_remaining=years, status=status,
+               length=years if length is None else length, total_value=total, bonus=bonus, cut_savings=0,
+               cut_penalty=0, no_trade_clause=False, incentive=None)
+    row.update(over)
+    return row
+
+
 class League:
     """In-memory franchise tables (only what sources.py reads)."""
 
@@ -77,7 +87,7 @@ class League:
         self.transactions = []              # (id, season, week, type, pid, years, value)
         self.lo_runs = []                   # (id, season, week, stage, edits)
         self.pending_moves = []             # (id, kind, payload, written_run)
-        self.contracts = []                 # (id, pid, team, season, years_remaining, status)
+        self.contracts = []                 # dicts like sources' player_contracts rows (see contract())
         self.awards, self.staff, self.hot = [], [], []
         self.hc_tenures, self.coord_tenures = [], []   # (id, name, team, abbr, start, end, role)
         self.transitions = []               # (pid, to_season, status, source)
@@ -185,21 +195,29 @@ class LeagueCursor(store_tests.FakeCursor):
         return [t for t in self.league.transitions if t[0] in pids and t[1] in seasons]
 
     def q_contracts_last(self, pids):
-        return [(c[0], c[1], c[2], c[4]) for c in self.league.contracts if c[1] in pids]
+        return [(c['id'], c['player_id'], c['team_id'], c['years_remaining'])
+                for c in self.league.contracts if c['player_id'] in pids]
 
     # contracts, awards, coaches
     def q_max_contract(self):
-        return [(max([c[0] for c in self.league.contracts], default=0),)]
+        return [(max([c['id'] for c in self.league.contracts], default=0),)]
 
     def q_contracts_new(self, since):
-        return [(c[0], c[1], c[2], c[3], c[4], c[5]) for c in self.league.contracts if c[0] > since and c[5] == 'ACTIVE']
+        # the columns sources' /* q:contracts_new */ selects, in its order
+        return [(c['id'], c['player_id'], c['team_id'], c['season'], c['years_remaining'], c['status'],
+                 c['length'], c['total_value'], c['bonus'], c['cut_savings'], c['cut_penalty'],
+                 c['no_trade_clause'], c['incentive'])
+                for c in self.league.contracts if c['id'] > since and c['status'] == 'ACTIVE']
 
     def q_contracts_prior(self, pids, upto):
-        return [(c[0], c[1], c[2], c[5]) for c in self.league.contracts if c[1] in pids and c[0] <= upto]
+        return [(c['id'], c['player_id'], c['team_id'], c['status'], c['season'], c['length'],
+                 c['total_value'], c['bonus'], c['cut_savings'], c['cut_penalty'], c['no_trade_clause'],
+                 c['incentive'])
+                for c in self.league.contracts if c['player_id'] in pids and c['id'] <= upto]
 
     def q_contract_years(self, season):
-        return [(c[0], c[1], c[2], c[4]) for c in self.league.contracts
-                if c[3] == season and c[5] == 'ACTIVE' and c[4] == 1]
+        return [(c['id'], c['player_id'], c['team_id'], c['years_remaining']) for c in self.league.contracts
+                if c['season'] == season and c['status'] == 'ACTIVE' and c['years_remaining'] == 1]
 
     def q_awards(self, season):
         return [a for a in self.league.awards if a[1] == season]
@@ -239,7 +257,8 @@ def base_league():
     lg.games = [(2026, 1, 1, 2, 21, 14, 'COMPLETED', 'REGULAR_SEASON'),
                 (2026, 2, 2, 1, 10, 3, 'COMPLETED', 'REGULAR_SEASON')]
     lg.transactions = [(1, 2026, 2, 'RELEASED', 2, None, None), (2, 2026, 2, 'SIGNED', 5, 3, 9_000_000)]
-    lg.contracts = [(10, 1, 1, 2026, 1, 'ACTIVE'), (11, 3, 2, 2026, 3, 'SUPERSEDED')]
+    lg.contracts = [contract(10, 1, 1, years=1, length=1, total=12_000_000, bonus=3_000_000),
+                    contract(11, 3, 2, years=3, status='SUPERSEDED')]
     return lg
 
 
@@ -349,13 +368,89 @@ def test_recognition_from_new_contract_after_the_watermark(rel_store, aliases):
     lg = base_league()
     cur = LeagueCursor(lg)
     runner.run_tick(cur, 2026, 1)
-    lg.contracts.append((12, 3, 2, 2026, 4, 'ACTIVE'))           # re-signed: replaces contract 11 on team 2
-    lg.contracts.append((13, 4, 2, 2026, 2, 'ACTIVE'))           # a first contract: no recognition
+    # a real extension: new length and value, replacing contract 11 on team 2
+    lg.contracts.append(contract(12, 3, 2, years=4, total=64_000_000, bonus=20_000_000))
+    lg.contracts.append(contract(13, 4, 2, years=2))             # a first contract: no recognition
     run = runner.run_tick(cur, 2026, 2)
     assert run['counts']['rules']['resign_recognition@producers-v2'] == 1
     (rec,) = by_rule(cur, 'resign_recognition')
     assert rec['source_refs'] == [{'namespace': 'mu-producer', 'key': 'player_contracts:12'}]
     assert run['counts']['watermarks'] == {'player_contracts': 13}
+
+
+def test_an_unchanged_contract_rescan_is_not_a_resign(rel_store, aliases):
+    """HIGH on M-3029: an ingest re-scans the contract table, supersedes the ACTIVE row and inserts a fresh one.
+    A recognition per re-scan made ~42k public positive RE_SIGNED treatments of unchanged contracts in the P5-02
+    shadow season (99.5% of them). Terms identical to the row it replaced -> no recognition; new terms -> one."""
+    lg = base_league()
+    cur = LeagueCursor(lg)
+    runner.run_tick(cur, 2026, 1)
+    first = next(c for c in lg.contracts if c['id'] == 10)
+    first['status'] = 'SUPERSEDED'
+    lg.contracts.append(contract(12, 1, 1, years=1, length=1, total=12_000_000, bonus=3_000_000))
+    rescan = runner.run_tick(cur, 2026, 2)
+    assert rescan['counts']['rules'].get('resign_recognition@producers-v2', 0) == 0
+    assert by_rule(cur, 'resign_recognition') == []
+    # a real extension later that season: same team, new length and value
+    second = next(c for c in lg.contracts if c['id'] == 12)
+    second['status'] = 'SUPERSEDED'
+    lg.contracts.append(contract(13, 1, 1, years=4, length=4, total=88_000_000, bonus=30_000_000))
+    extension = runner.run_tick(cur, 2026, 3)
+    assert extension['counts']['rules']['resign_recognition@producers-v2'] == 1
+    (rec,) = by_rule(cur, 'resign_recognition')
+    assert rec['source_refs'] == [{'namespace': 'mu-producer', 'key': 'player_contracts:13'}]
+
+
+def test_two_stops_on_one_tick_keep_their_own_runs(rel_store, aliases):
+    """MED-2 on M-3029: the free-agency waves 1 and 2 both tick at 26. Keyed on the tick alone, wave 2 overwrote
+    wave 1's receipt and re-emitted its events as 1,491 corrections; keyed by stop, each stop owns its run and
+    wave 2 corrects nothing."""
+    lg = base_league()
+    cur = LeagueCursor(lg)
+    wave1 = runner.run_tick(cur, 2026, 26, stop=1)
+    assert wave1['stop'] == 1
+    first = store.read_run(cur, LEAGUE, 2026, 26, PRODUCER_RULES_VERSION, stop=1)
+    assert first is not None and first['stop'] == 1
+    lg.transactions.append((5, 2026, 26, 'SIGNED', 5, 3, 9_000_000))     # wave 2 signs a free agent
+    wave2 = runner.run_tick(cur, 2026, 26, stop=2)
+    assert wave2['stop'] == 2
+    assert wave2['counts']['corrections'] == 0                    # wave 1's events are not retracted
+    stops = store.read_run_stops(cur, LEAGUE, 2026, 26, PRODUCER_RULES_VERSION)
+    assert [r['stop'] for r in stops] == [1, 2]
+    assert store.read_run(cur, LEAGUE, 2026, 26, PRODUCER_RULES_VERSION, stop=1)['event_hashes'] == \
+        first['event_hashes']                                     # wave 1's receipt survives intact
+
+
+def test_the_staff_intake_runs_before_the_events_resolve(rel_store, aliases, monkeypatch):
+    """MED-1 on M-3029: the coach half holds every envelope as subject_unresolved until the coach has a
+    db-coach/db-coordinator alias, and a tuning database never sent its staff through the intake. The run calls
+    the reviewed-coach intake inside its own savepoint and records what it did."""
+    import personality.staff_registry as SR
+    calls = []
+
+    def ensure(cur, universe_id, season):
+        calls.append((universe_id, season))
+        return {'status': 'applied', 'created': 3, 'bound': 0, 'already': 0, 'unresolved': 1}
+
+    monkeypatch.setattr(SR, 'ensure_reviewed_coaches', ensure)
+    lg = base_league()
+    run = runner.run_tick(LeagueCursor(lg), 2026, 1)
+    assert calls == [(UNIVERSE, 2026)]
+    assert run['counts']['staff_intake'] == {'status': 'applied', 'created': 3, 'bound': 0, 'already': 0,
+                                             'unresolved': 1}
+
+
+def test_a_staff_intake_failure_never_fails_the_run(rel_store, aliases, monkeypatch):
+    """MED-1: a database without the coach tables (or with an intake conflict) reports it and the run goes on."""
+    import personality.staff_registry as SR
+
+    def boom(cur, universe_id, season):
+        raise RuntimeError('no coach_tenures table')
+
+    monkeypatch.setattr(SR, 'ensure_reviewed_coaches', boom)
+    run = runner.run_tick(LeagueCursor(base_league()), 2026, 1)
+    assert run['status'] in ('APPENDED', 'HELD')
+    assert run['counts']['staff_intake']['status'] == 'error'
 
 
 def test_store_not_migrated_is_refused():

@@ -339,18 +339,28 @@ def _ready(cur, sources):
     return ready
 
 
-def run_tick(cur, season, tick, *, source='SAVE', rules=None, league_id=None, roster=None, roster_season=None):
-    """One producer run for (season, tick) inside the caller's transaction (plan §2.4). Returns the run dict
-    (status NOOP when the same inputs already ran)."""
+def run_tick(cur, season, tick, *, source='SAVE', rules=None, league_id=None, roster=None, roster_season=None,
+             stop=1):
+    """One producer run for (season, tick, stop) inside the caller's transaction (plan §2.4). Returns the run dict
+    (status NOOP when the same inputs already ran).
+
+    `stop` separates two real stops that share a tick: the free-agency stages (wave 1 and wave 2) both tick at
+    `STAGE_WEEKS[FREE_AGENCY]` (audit-cp MED-2 on M-3029). Each stop is its own run, so wave 2 neither overwrites
+    wave 1's receipt nor treats wave 1's events as a stale re-ingest to correct; re-ingesting the **same** stop
+    keeps its number and is the case the NOOP check and the correction path cover."""
     from engines.relationship_producers import sources, store
     R = rules or default_rules
     if source not in SOURCES:
         raise ProducerError(f'source must be one of {SOURCES}')
+    stop = int(stop)
+    if stop < 1:
+        raise ProducerError(f'stop must be >= 1, got {stop!r}')
     ready = _ready(cur, sources)
     league = int(league_id) if league_id is not None else sources.league_id(cur)
-    prior = store.read_run(cur, league, season, tick, PRODUCER_RULES_VERSION)
+    prior = store.read_run(cur, league, season, tick, PRODUCER_RULES_VERSION, stop=stop)
     if source == 'CATCHUP' and prior is not None and prior['source'] == 'SAVE':
-        raise CatchUpRefused(f'{season}:{tick} already has a SAVE run; the catch-up never rewrites forward data')
+        raise CatchUpRefused(f'{season}:{tick} stop {stop} already has a SAVE run; the catch-up never rewrites '
+                             f'forward data')
     inputs = sources.read_tick(cur, league, season, tick, source=source, roster=roster, roster_season=roster_season,
                                rules_version=PRODUCER_RULES_VERSION)
     registry = sources.team_registry(cur)
@@ -368,6 +378,7 @@ def run_tick(cur, season, tick, *, source='SAVE', rules=None, league_id=None, ro
         batch = [e for e in envelopes if store._event_key(e) not in changed] + fixes
     universe = sources.universe_id(cur, league, ready=ready)
     with _savepoint(cur):
+        staff_intake = ensure_staff_identities(cur, universe, season)
         observed = store.save_observations(cur, league, season, tick,
                                            [{'player_id': int(p), 'team_id': t}
                                             for p, t in sorted(inputs['roster'].items(), key=lambda kv: int(kv[0]))],
@@ -378,22 +389,42 @@ def run_tick(cur, season, tick, *, source='SAVE', rules=None, league_id=None, ro
                   'observations': observed, 'appended': result['appended'], 'duplicates': result['duplicates'],
                   'held': result['held'], 'newly_held': result['newly_held'], 'rejected': result['rejected'],
                   'dropped': result['dropped'], 'hold_reasons': result['hold_reasons'],
-                  'flushed': flushed['appended'], 'watermarks': inputs.get('watermarks') or {}}
+                  'flushed': flushed['appended'], 'watermarks': inputs.get('watermarks') or {},
+                  'staff_intake': staff_intake}
         status = ('APPENDED' if result['appended'] or flushed['appended'] else 'HELD' if result['held'] else 'NOOP')
-        run = {'league_id': league, 'season': season, 'tick': tick, 'rules_version': PRODUCER_RULES_VERSION,
-               'source': source, 'input_hash': digest, 'registry_hash': reg_digest,
-               'event_hashes': result['event_hashes'], 'counts': counts, 'status': status, 'error': None}
+        run = {'league_id': league, 'season': season, 'tick': tick, 'stop': stop,
+               'rules_version': PRODUCER_RULES_VERSION, 'source': source, 'input_hash': digest,
+               'registry_hash': reg_digest, 'event_hashes': result['event_hashes'], 'counts': counts,
+               'status': status, 'error': None}
         store.record_run(cur, run)
     return dict(run, universe_id=universe)
 
 
-def record_failure(cur, league_id, season, tick, source, error):
-    """A FAILED run row, unless a good run already holds this key (its event_hashes drive later corrections)."""
+def ensure_staff_identities(cur, universe_id, season):
+    """Bind the reviewed real coaches for `season` before the events resolve (audit-cp MED-1 on M-3029).
+
+    The coach half of the producers (fired, promoted, hired, job pressure) holds every envelope as
+    `subject_unresolved` until a `db-coach`/`db-coordinator` alias exists, and a tuning database is ingested
+    before its staff ever went through the lifecycle intake: the P5-02 shadow season ended with 29 pending
+    `hot_seat_kept` rows, all coaches, and no coach fact in the ledger. `staff_registry.ensure_reviewed_coaches`
+    is the staff counterpart of `lifecycle_store.bind_db_players` and runs here, inside the run's own savepoint,
+    so the coach facts of the same run resolve. It writes only reviewed coaches whose seat resolves by name, is
+    idempotent, and never fails a run: a refusal is reported, not raised."""
+    try:
+        from personality import staff_registry as SR
+        return SR.ensure_reviewed_coaches(cur, universe_id, season)
+    except Exception as e:                       # noqa: BLE001 - a staff intake never fails a producer run
+        return {'status': 'error', 'error': str(e)[:300]}
+
+
+def record_failure(cur, league_id, season, tick, source, error, stop=1):
+    """A FAILED run row for one stop, unless a good run already holds that key (its event_hashes drive later
+    corrections)."""
     from engines.relationship_producers import store
-    prior = store.read_run(cur, league_id, season, tick, PRODUCER_RULES_VERSION)
+    prior = store.read_run(cur, league_id, season, tick, PRODUCER_RULES_VERSION, stop=stop)
     if prior is not None and prior['status'] != 'FAILED':
         return False
-    store.record_run(cur, {'league_id': league_id, 'season': season, 'tick': tick,
+    store.record_run(cur, {'league_id': league_id, 'season': season, 'tick': tick, 'stop': int(stop),
                            'rules_version': PRODUCER_RULES_VERSION, 'source': source, 'input_hash': '',
                            'registry_hash': '', 'event_hashes': {}, 'counts': {}, 'status': 'FAILED',
                            'error': str(error)[:2000]})

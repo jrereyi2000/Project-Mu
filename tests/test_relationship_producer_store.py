@@ -72,15 +72,21 @@ class FakeCursor:
         elif text.startswith('RELEASE SAVEPOINT '):
             self._savepoints.pop(text.split()[2])
         elif text.startswith('SELECT') and 'FROM relationship_producer_runs' in text:
-            row = self.runs.get(tuple(params))
-            self._result = [row] if row else []
+            if 'ORDER BY stop' in text:                  # read_run_stops: every stop at one tick
+                league, season, tick, version = params[:4]
+                self._result = [row for key, row in sorted(self.runs.items())
+                                if key[:3] == (league, season, tick) and key[4] == version]
+            else:
+                row = self.runs.get(tuple(params))
+                self._result = [row] if row else []
         elif text.startswith('INSERT INTO relationship_producer_runs'):
-            cols = ('league_id', 'season', 'tick', 'rules_version', 'source', 'input_hash', 'registry_hash',
-                    'event_hashes', 'counts', 'status', 'error')
+            cols = ('league_id', 'season', 'tick', 'stop', 'rules_version', 'source', 'input_hash',
+                    'registry_hash', 'event_hashes', 'counts', 'status', 'error')
             values = [getattr(p, 'obj', p) for p in params]
             row = dict(zip(cols, values))
             row['created_at'] = self._tick()
-            self.runs[tuple(values[:4])] = tuple(deepcopy(row[c]) for c in store._RUN_COLUMNS)
+            # keyed by league, season, tick, stop, rules_version (the stop separates two stops in one tick)
+            self.runs[tuple(values[:5])] = tuple(deepcopy(row[c]) for c in store._RUN_COLUMNS)
         elif text.startswith('DELETE FROM relationship_roster_observations'):
             league, season, tick, keep = params
             for key in [k for k in self.obs if k[:3] == (league, season, tick) and k[3] not in keep]:
@@ -390,6 +396,23 @@ def test_record_and_read_run_round_trip_and_noop_on_same_key_and_hash(rel_store,
     assert len(cur.runs) == 1
 
 
+def test_two_stops_on_one_tick_keep_their_own_receipts():
+    """MED-2 (audit-cp on M-3029): the free-agency waves 1 and 2 both tick at 26, and keying the run on the tick
+    alone let wave 2 overwrite wave 1's receipt. `stop` is part of the key, so each keeps its own counts, and
+    `read_run_stops` returns both, oldest first."""
+    cur = FakeCursor()
+    store.record_run(cur, _run(stop=1))
+    store.record_run(cur, _run(stop=2, counts={'appended': 2}))
+    first = store.read_run(cur, LEAGUE, 2026, 3, 'producers-v1', stop=1)
+    second = store.read_run(cur, LEAGUE, 2026, 3, 'producers-v1', stop=2)
+    assert (first['stop'], second['stop']) == (1, 2)
+    assert (first['counts'], second['counts']) == ({'appended': 1}, {'appended': 2})
+    assert [r['stop'] for r in store.read_run_stops(cur, LEAGUE, 2026, 3, 'producers-v1')] == [1, 2]
+    # a stop number below 1 is never stored
+    with pytest.raises(ValueError, match='stop'):
+        store.record_run(FakeCursor(), _run(tick=3, stop=0))
+
+
 def test_record_run_validates():
     with pytest.raises(ValueError):
         store.record_run(FakeCursor(), _run(tick=33))
@@ -588,8 +611,24 @@ def test_migration_and_init_db_carry_the_same_tables():
             assert f'CREATE TABLE IF NOT EXISTS {table} (' in text
         assert ('CREATE INDEX IF NOT EXISTS relationship_pending_open ON relationship_pending_events '
                 '(league_id, status);') in text
-        assert 'PRIMARY KEY (league_id, season, tick, rules_version)' in text
+        # the run key gained `stop` in 2027_03_03 (MED-2); the 2027_01_28 migration keeps the key it created
+        assert ('PRIMARY KEY (league_id, season, tick, rules_version)' in text
+                or 'PRIMARY KEY (league_id, season, tick, stop, rules_version)' in text)
         assert 'PRIMARY KEY (league_id, source_event_id, facet_key)' in text
+
+
+def test_the_stop_migration_carries_the_run_key_with_stop():
+    """MED-2: the migration adds `stop` and re-keys the run table, and `init_db.sql` already has both, so a fresh
+    database and a migrated one agree. The migration is re-runnable (guarded add/drop) like its predecessor."""
+    stop_migration = ' '.join((ROOT / 'db' / 'migrations' /
+                               '2027_03_03_relationship_producer_runs_stop.sql').read_text().split())
+    init_db = ' '.join((ROOT / 'db' / 'init_db.sql').read_text().split())
+    assert stop_migration.startswith('-- ') and 'BEGIN;' in stop_migration
+    assert stop_migration.endswith('COMMIT;')
+    assert 'ADD COLUMN IF NOT EXISTS stop SMALLINT NOT NULL DEFAULT 1' in stop_migration
+    assert 'PRIMARY KEY (league_id, season, tick, stop, rules_version)' in stop_migration
+    assert 'stop SMALLINT NOT NULL DEFAULT 1' in init_db
+    assert 'PRIMARY KEY (league_id, season, tick, stop, rules_version)' in init_db
 
 
 # ---------------------------------------------------------------- opt-in scratch schema (never run by default)

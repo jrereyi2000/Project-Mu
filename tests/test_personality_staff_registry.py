@@ -279,6 +279,135 @@ def rows(cur):
     return cur.fetchall()
 
 
+# ---------------------------------------------------- the producers' staff intake in one call (MED-1, M-3029)
+
+class _SeatsCursor:
+    """Answers the two `coach_tenures`/`coordinator_tenures` reads `_coach_seats` makes, and nothing else."""
+
+    def __init__(self, coaches, coordinators):
+        self.coaches, self.coordinators = list(coaches), list(coordinators)
+        self._result = []
+
+    def execute(self, sql, params=None):
+        text = ' '.join(sql.split())
+        if 'FROM coaches c JOIN coach_tenures' in text:
+            self._result = list(self.coaches)
+        elif 'FROM coordinators co JOIN coordinator_tenures' in text:
+            self._result = list(self.coordinators)
+        else:
+            self._result = []
+        return self
+
+    def fetchall(self):
+        return list(self._result)
+
+
+def _seats(docs, skip=()):
+    """(rows, coordinator rows) for every reviewed doc's seat, so each seed_ref resolves — minus `skip` keys."""
+    coaches, coordinators = [], []
+    for n, doc in enumerate(sorted(docs, key=lambda d: d['key']), 1):
+        if doc['key'] in skip:
+            continue
+        if doc['role'] == 'HC':
+            coaches.append((n, doc['name'], doc['team']))
+        else:
+            coordinators.append((n, doc['name'], doc['team'], doc['role']))
+    return coaches, coordinators
+
+
+def _fake_lifecycle(monkeypatch, created=True):
+    from personality import lifecycle_store as LS
+    calls = []
+
+    def initialize_person(cur, universe_id, role, spid, origin, season, *, cutoff, receipt, aliases=(),
+                          profile=None):
+        calls.append(dict(universe_id=universe_id, role=role, spid=spid, origin=origin, season=season,
+                          cutoff=cutoff, receipt=receipt, aliases=list(aliases), profile=profile))
+        return {'persona_id': 'p-' + spid[:8], 'created': created, 'bound': [] if created else []}
+
+    monkeypatch.setattr(LS, 'get_universe', lambda cur, uid: {'universe_id': uid, 'cutoff': START})
+    monkeypatch.setattr(LS, 'initialize_person', initialize_person)
+    return calls
+
+
+def test_ensure_reviewed_coaches_binds_every_reviewed_seat(monkeypatch):
+    """MED-1 on M-3029: the producers' coach half holds every envelope as `subject_unresolved` until a coach has a
+    `db-coach`/`db-coordinator` alias, and a tuning database never sent its staff through the intake (the P5-02
+    shadow season: 29 pending, all coaches, no coach fact in the ledger). This is the players' bind step's staff
+    counterpart: each reviewed file's seat resolves by team, role and name and that person is initialized."""
+    docs = coach_docs()
+    coaches, coordinators = _seats(docs)
+    calls = _fake_lifecycle(monkeypatch)
+    report = SR.ensure_reviewed_coaches(_SeatsCursor(coaches, coordinators), UID, 2026, docs=docs)
+    assert report['status'] == 'applied' and report['unresolved'] == 0 and report['errors'] == []
+    assert report['created'] == len(calls) == len(docs)
+    by_key = {doc['key']: doc for doc in docs}
+    for call in calls:
+        alias, = call['aliases']
+        assert call['role'] == 'coach' and call['origin'] == 'real' and call['universe_id'] == UID
+        assert alias['namespace'] == ('db-coach' if _doc_for(call, docs)['role'] == 'HC' else 'db-coordinator')
+        assert alias['external_id'] == str(int(alias['external_id']))
+        assert call['receipt']['scope'].startswith('person:coach:')
+        assert call['profile']['sliders']
+        assert call['spid'] == SR.staff_person_id(UID, _doc_for(call, docs)['key'])
+    assert set(by_key) == {_doc_for(call, docs)['key'] for call in calls}
+
+
+def _doc_for(call, docs):
+    """The doc a recorded call was made for: its source_person_id is the uuid5 of the doc's key."""
+    return next(d for d in docs if SR.staff_person_id(UID, d['key']) == call['spid'])
+
+
+def test_ensure_reviewed_coaches_never_guesses_an_unresolved_seat(monkeypatch):
+    """A seat whose name the database does not hold is reported and skipped — never matched to someone else. A
+    replay of an already-created person is `already`, and one that only needed the alias is `bound`."""
+    docs = coach_docs()
+    skipped = sorted(docs, key=lambda d: d['key'])[0]['key']
+    coaches, coordinators = _seats(docs, skip=(skipped,))
+    calls = _fake_lifecycle(monkeypatch)
+    report = SR.ensure_reviewed_coaches(_SeatsCursor(coaches, coordinators), UID, 2026, docs=docs)
+    assert report['unresolved'] == 1 and report['unresolved_keys'] == [skipped]
+    assert report['created'] == len(calls) == len(docs) - 1
+    assert skipped not in {SR.staff_person_id(UID, skipped)} & {c['spid'] for c in calls}
+
+    from personality import lifecycle_store as LS
+    monkeypatch.setattr(LS, 'initialize_person',
+                        lambda *a, **k: {'persona_id': 'p', 'created': False, 'bound': [{'namespace': 'db-coach'}]})
+    again = SR.ensure_reviewed_coaches(_SeatsCursor(coaches, coordinators), UID, 2026, docs=docs)
+    assert again['bound'] == len(docs) - 1 and again['created'] == 0
+
+
+def test_ensure_reviewed_coaches_needs_a_registered_universe(monkeypatch):
+    """Without a registered universe nothing is read or written (the run reports it)."""
+    from personality import lifecycle_store as LS
+    monkeypatch.setattr(LS, 'get_universe', lambda cur, uid: None)
+    monkeypatch.setattr(LS, 'initialize_person', lambda *a, **k: pytest.fail('must not initialize'))
+    report = SR.ensure_reviewed_coaches(_SeatsCursor([], []), UID, 2026, docs=coach_docs())
+    assert report == {'status': 'universe_not_registered', 'universe_id': UID, 'season': 2026, 'created': 0,
+                      'bound': 0, 'already': 0, 'unresolved': 0, 'unresolved_keys': [], 'errors': []}
+
+
+def test_ensure_reviewed_coaches_reports_a_conflict_and_keeps_going(monkeypatch):
+    """One person's lifecycle conflict is reported, never merged, and the other seats still bind."""
+    from personality import lifecycle_store as LS
+    docs = coach_docs()
+    coaches, coordinators = _seats(docs)
+    first = sorted(docs, key=lambda d: d['key'])[0]
+    calls = []
+
+    def initialize_person(cur, universe_id, role, spid, origin, season, *, cutoff, receipt, aliases=(), profile=None):
+        if spid == SR.staff_person_id(UID, first['key']):
+            raise L.StaleError('classification cannot change through initialization')
+        calls.append(spid)
+        return {'persona_id': 'p', 'created': True, 'bound': []}
+
+    monkeypatch.setattr(LS, 'get_universe', lambda cur, uid: {'universe_id': uid, 'cutoff': START})
+    monkeypatch.setattr(LS, 'initialize_person', initialize_person)
+    report = SR.ensure_reviewed_coaches(_SeatsCursor(coaches, coordinators), UID, 2026, docs=docs)
+    assert [e['key'] for e in report['errors']] == [first['key']]
+    assert report['created'] == len(calls) == len(docs) - 1
+
+
 def test_ensure_owners_seeds_the_32_and_is_idempotent():
     cur = owners_db()
     report = op.ensure_owners(cur, 2026)

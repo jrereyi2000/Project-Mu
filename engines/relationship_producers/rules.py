@@ -508,10 +508,19 @@ def move_events(prev, curr, cause, *, source="SAVE"):
 
 def recognition(contract, *, source="SAVE"):
     """treatment recognition (positive) for a new ACTIVE contract replacing a SUPERSEDED one on the same team (a
-    re-sign or extension), or None."""
+    re-sign or extension), or None.
+
+    A supersede whose **terms are unchanged** is not a re-signing (audit-cp HIGH on M-3029): every ingest re-scans
+    the contract table, supersedes the ACTIVE row and inserts a fresh one, so a row whose team, season, length,
+    total value, bonus, cap figures and no-trade flag all match the row it replaced is the same contract re-read —
+    the P5-02 shadow season fired 42,157 such recognitions of 42,355 (99.5%). `sources.read_tick` already drops
+    them before building the envelope; this check keeps the rule honest for any other caller."""
     if (is_history(contract.get("origin")) or contract.get("status") != "ACTIVE"
             or contract.get("superseded_contract_id") is None
             or contract.get("superseded_team_id") != contract.get("team_id")):
+        return None
+    terms, before = contract.get("terms"), contract.get("superseded_terms")
+    if terms is not None and before is not None and terms == before:
         return None
     refs = [source_ref("player_contracts", contract["contract_id"]),
             source_ref("player_contracts", contract["superseded_contract_id"])]
