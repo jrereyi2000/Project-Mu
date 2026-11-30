@@ -1483,6 +1483,9 @@ def ingest_snapshot(snapshot_path, save_season, save_week, dry_run=False, no_art
         snapshot = json.load(fh)
     new_players = bootstrap_new_players(dsn, snapshot, load_report.get("players_created_ids") or {},
                                         source_fingerprint=save_sha256, log_fn=log_fn)
+    # Step: a persona identity for every player the universe has never seen (after the load wrote the rows;
+    # never fatal; a database with no registered universe for this league is left alone).
+    personality_identities = bootstrap_new_people(dsn, snapshot, season=save_season, log_fn=log_fn)
 
     # Step: is this week mirrored? The NFL weekly mirror owns the week's roster moves, so its ingest skips the GM
     # trade proposals, the newsroom articles and the press conferences (NFL_WEEKLY_MIRROR_PLAN §2.10).
@@ -1522,6 +1525,7 @@ def ingest_snapshot(snapshot_path, save_season, save_week, dry_run=False, no_art
                 "load_report": load_report, "league_office": lo_result, "relationship_producers": producers,
                 "coach_promises": coach_promises, "personality_evolution": evolution,
                 "focus_refresh": focus_refresh, "trade_requests": trade_requests, "new_players": new_players,
+                "personality_identities": personality_identities,
                 "nfl_mirror_week": bool(mirror_on)}
 
     if stage_only:
@@ -1788,6 +1792,133 @@ def bootstrap_new_players(dsn, snapshot, created_ids=None, *, source_fingerprint
     except Exception as e:      # noqa: BLE001 - a missing bootstrap must not fail the ingest
         log_fn(f"[WARN] could not bootstrap progression for never-tracked players: {e} (the next ingest retries)")
         return 0
+
+
+# The arrival-identity hook's standing approval (PLAYER_IDENTITY_ARRIVALS_PLAN §2.2, JR 2026-11-30). The same
+# reason goes on every `arrival:<season>` / `class:<season>` classification receipt and on the review receipt of the
+# batch the hook applies, so one sentence records who authorised the rule and why.
+ARRIVAL_RECEIPT_REASON = (
+    "Every player who joins the tuned league after the 2026 universe anchor is a generated identity, allocated "
+    "at his first appearance under arrival:<season> (PLAYER_IDENTITY_ARRIVALS_PLAN §2.2, approved by JR 2026-11-30).")
+ARRIVAL_REVIEWED_AT = "2026-11-30"
+ARRIVALS_ENV = "MU_PERSONALITY_ARRIVALS"
+
+# The league office's stages (pipeline.league_office.STAGES) as lifecycle cutoff phases (personality.lifecycle.PHASES).
+# OFFSEASON_START is Madden's staff stop, after the draft, hence post_draft; COMBINE and PRO_DAY sit inside the
+# free-agency period; UDFA follows the draft. A stage the map does not know falls back to regular_season.
+ARRIVAL_STAGE_PHASES = {
+    "REGULAR_WEEK": "regular_season", "PLAYOFF_WEEK": "playoffs", "OFFSEASON_START": "post_draft",
+    "RESIGN": "resign", "FREE_AGENCY": "free_agency", "COMBINE": "free_agency", "PRO_DAY": "free_agency",
+    "DRAFT": "draft", "UDFA": "draft", "CUTDOWN": "preseason", "PRESEASON": "preseason",
+}
+
+
+def arrival_cutoff(snapshot, season, log_fn=log):
+    """The lifecycle cutoff for this ingest's snapshot: league_office_stage's season/week as {season, phase, sequence}.
+
+    `sequence` is the league office's week number for the stage (0 when it has none). When the stage cannot be read
+    the cutoff falls back to the caller's season at regular_season week `season.week_index` (0 when absent), so a
+    save with no recognised stage still allocates its arrivals instead of deferring them. None only when there is no
+    season to build a cutoff from.
+    """
+    info = league_office_stage(snapshot, log_fn=log_fn)
+    if info is not None and info.get("season") is not None:
+        return {"season": int(info["season"]),
+                "phase": ARRIVAL_STAGE_PHASES.get(info.get("stage"), "regular_season"),
+                "sequence": int(info.get("week") or 0)}
+    if season is None:
+        return None
+    week = (snapshot.get("season") or {}).get("week_index")
+    return {"season": int(season), "phase": "regular_season",
+            "sequence": int(week) if isinstance(week, int) and week >= 0 else 0}
+
+
+def _arrival_receipt(scope, source_ref, source_sha256):
+    """One generated standing classification receipt for a scope this run classifies people under (§2.2)."""
+    return {"scope": scope, "origin": "generated", "reviewer": "JR", "reviewed_at": ARRIVAL_REVIEWED_AT,
+            "effective_at": ARRIVAL_REVIEWED_AT, "reason": ARRIVAL_RECEIPT_REASON,
+            "source_ref": source_ref, "source_sha256": source_sha256}
+
+
+def bootstrap_new_people(dsn, snapshot, *, season, cutoff=None, log_fn=log):
+    """Allocate a persona identity for every player the universe has never seen (JR 2026-11-30).
+
+    The stock universe is anchored once, so only the anchor's roster and that season's class ever got identities
+    and a newcomer whose `Draft` window has closed could never be allocated (PLAYER_IDENTITY_ARRIVALS_PLAN §1). This
+    ingest hook is `bootstrap_new_players`' twin: eligibility is the database's, decided by the universe's exported
+    state (`export_state`), so a pgid with a `save-pgid:<lifetime>` binding is a known person on the alias hand-off
+    and only a pgid with no binding takes the arrival branch (`personality.lifecycle.validate_inventory(..., existing=)`,
+    §2.1). It runs only when this database has registered a universe for the snapshot's league; it never registers
+    one, never reads a review file, and never writes a manifest to disk.
+
+    The standing classification receipts (§2.2) are built in process: `arrival:<season>` for the cutoff season, and
+    `class:<season+1>` (this codebase's load_save convention for the coming class) when the snapshot still carries
+    `status == 'Draft'` players. `cutoff` is the caller's, else `arrival_cutoff` derives it from the snapshot's league
+    office stage. The plan's approval by JR (this plan and the standing receipt) authorises the batch's review
+    receipt, so no second approval path exists.
+
+    Bounded and quiet: at most one apply per ingest, applied in one transaction and committed once, with this
+    snapshot's loaded players then bound to their `db-player` alias in the same transaction (`bind_db_players`).
+    A run that would initialize nobody writes nothing (a second ingest of the same snapshot is a no-op). A failure
+    is a `[WARN]` line and `{applied: False, error}`, never fatal: the next ingest retries.
+
+    Kill switch: `MU_PERSONALITY_ARRIVALS=0` (or `off`) disables the step outright (plan R5's contingency); it is
+    on by default because D1 asks for automation.
+
+    Returns {applied, batch_id, initialised, bound, scopes, manifest_sha256, reason/error}."""
+    if os.environ.get(ARRIVALS_ENV, "").strip().lower() in ("0", "off"):
+        return {"applied": False, "reason": "disabled"}
+    if not dsn or not snapshot or not snapshot.get("players"):
+        return {"applied": False, "reason": "no_snapshot"}
+    league_id = (snapshot.get("franchise") or {}).get("league_id")
+    if league_id is None:
+        return {"applied": False, "reason": "no_universe"}
+    try:
+        import psycopg
+        from personality import core, lifecycle as L, lifecycle_store as LS
+        with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+            try:
+                installed = LS.available(cur)
+                universe = LS.universe_for_league(cur, league_id) if installed else None
+            except Exception as e:      # noqa: BLE001 - no migration, no universe: nothing to do (never fatal)
+                conn.rollback()
+                log_fn(f"Personality: arrival identities skipped, the league's universe cannot be read ({e}).")
+                return {"applied": False, "reason": "no_universe"}
+            if universe is None:
+                log_fn(f"Personality: arrival identities skipped, no universe is registered for league {league_id}.")
+                return {"applied": False, "reason": "no_universe"}
+            cutoff = cutoff or arrival_cutoff(snapshot, season, log_fn=log_fn)
+            if cutoff is None:
+                return {"applied": False, "reason": "no_cutoff"}
+            snapshot_sha = L.snapshot_sha256(snapshot)
+            source_ref = (snapshot.get("meta") or {}).get("source") or "ingest snapshot"
+            scopes = [f"arrival:{cutoff['season']}"]
+            if any(p.get("status") == "Draft" for p in snapshot.get("players") or []):
+                scopes.append(f"class:{cutoff['season'] + 1}")      # the coming class, load_save's convention
+            classifications = {"receipts": [_arrival_receipt(s, source_ref, snapshot_sha) for s in scopes]}
+            export = LS.export_state(cur, universe["universe_id"])
+            inventory = L.validate_inventory(snapshot, classifications, universe=universe, cutoff=cutoff,
+                                             existing=export)
+            catalogue = core.legacy.load_traits()
+            manifest = L.plan_lifecycle(inventory, export, core_version=core.CORE_VERSION,
+                                        catalogue_version=core.catalogue_version(catalogue), catalogue=catalogue)
+            initialised = sum(1 for p in manifest["people"] if p.get("action") == "initialize")
+            if not initialised:
+                conn.rollback()
+                return {"applied": False, "initialised": 0, "scopes": scopes}
+            review = {"reviewer": "JR", "reviewed_manifest_sha256": manifest["manifest_sha256"],
+                      "decision": "approve", "reason": ARRIVAL_RECEIPT_REASON, "reviewed_at": ARRIVAL_REVIEWED_AT}
+            batch = LS.import_identities(cur, manifest, league_id=league_id, snapshot_sha256=snapshot_sha,
+                                         expected_hash=manifest["manifest_sha256"], review_receipt=review)
+            bound = LS.bind_db_players(cur, manifest)
+            conn.commit()
+        log_fn(f"Personality: arrival identities for {initialised} newcomers (batch {batch['batch_id']}).")
+        return {"applied": True, "batch_id": batch["batch_id"], "initialised": initialised,
+                "bound": bound.get("bound", 0), "bind_counts": bound, "scopes": scopes,
+                "manifest_sha256": manifest["manifest_sha256"]}
+    except Exception as e:      # noqa: BLE001 - a missing identity must not fail the ingest
+        log_fn(f"[WARN] could not allocate arrival identities for newcomers: {e} (the next ingest retries)")
+        return {"applied": False, "error": str(e)}
 
 
 def bootstrap_tuning_progression(dsn, db, snapshot, season, source_fingerprint=None, log_fn=log):
