@@ -279,7 +279,11 @@ def test_compare_cli(tmp_path, capsys, nflverse):
     tpath, spath, out = tmp_path / "targets.json", tmp_path / "s.json", tmp_path / "report.md"
     tpath.write_text(json.dumps(T.build_targets([2015, 2023])))
     spath.write_text(json.dumps(snapshot()))
-    assert C.main([str(spath), "--targets", str(tpath), "--out", str(out)]) == 0
+    # The toy snapshot is four regular-season games, not a season: the CLI refuses a partial season
+    # unless it is asked for explicitly (audit-cp M-3147 N-1). The scoring path itself is the test.
+    assert C.main([str(spath), "--targets", str(tpath), "--out", str(out)]) == 3
+    assert "not scored" in capsys.readouterr().err
+    assert C.main([str(spath), "--targets", str(tpath), "--out", str(out), "--allow-partial"]) == 0
     printed = capsys.readouterr().out
     assert "# Tuning comparison: season 2028" in printed and "**Score:" in printed
     assert out.read_text() == printed
@@ -289,7 +293,7 @@ def test_compare_cli_no_games_and_missing_targets(tmp_path, capsys):
     tpath, spath = tmp_path / "targets.json", tmp_path / "s.json"
     tpath.write_text(json.dumps({"meta": {"seasons": [2015, 2025]}, "stats": {}}))
     spath.write_text(json.dumps(snapshot(games=[])))
-    assert C.main([str(spath), "--targets", str(tpath)]) == 0
+    assert C.main([str(spath), "--targets", str(tpath), "--allow-partial"]) == 0
     assert "No games played" in capsys.readouterr().out
     assert C.main([str(spath), "--targets", str(tmp_path / "nope.json")]) == 2
     assert "engines.tuning.targets" in capsys.readouterr().err
