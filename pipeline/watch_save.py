@@ -1804,13 +1804,32 @@ ARRIVAL_REVIEWED_AT = "2026-11-30"
 ARRIVALS_ENV = "MU_PERSONALITY_ARRIVALS"
 
 # The league office's stages (pipeline.league_office.STAGES) as lifecycle cutoff phases (personality.lifecycle.PHASES).
-# OFFSEASON_START is Madden's staff stop, after the draft, hence post_draft; COMBINE and PRO_DAY sit inside the
-# free-agency period; UDFA follows the draft. A stage the map does not know falls back to regular_season.
+# OFFSEASON_START is Madden's staff stop, which the league office runs BEFORE re-sign, free agency and the draft
+# (pipeline/league_office.py OFFSEASON_STOPS), so it maps to `resign` at its own league week (24): it sorts after the
+# playoffs and before the RESIGN stop (25) instead of after the draft, where a binding dated `post_draft` made
+# `bind_db_players` refuse every later stop (M-3188 H3). COMBINE and PRO_DAY sit inside the free-agency period; UDFA
+# follows the draft. CUTDOWN and PRESEASON are the new league year (see ARRIVAL_NEW_YEAR_STAGES). A stage the map does
+# not know falls back to regular_season.
 ARRIVAL_STAGE_PHASES = {
-    "REGULAR_WEEK": "regular_season", "PLAYOFF_WEEK": "playoffs", "OFFSEASON_START": "post_draft",
+    "REGULAR_WEEK": "regular_season", "PLAYOFF_WEEK": "playoffs", "OFFSEASON_START": "resign",
     "RESIGN": "resign", "FREE_AGENCY": "free_agency", "COMBINE": "free_agency", "PRO_DAY": "free_agency",
     "DRAFT": "draft", "UDFA": "draft", "CUTDOWN": "preseason", "PRESEASON": "preseason",
 }
+# The stages whose cutoff season is the snapshot's calendar year, not the league office's league season
+# (pipeline.league_office.league_season answers year - 1 there). A 2028 PRESEASON cutoff must sort after the whole
+# 2027 season and before the 2028 regular season, and it must name the season `load_save` writes to
+# `player_seasons` (the calendar year), or M-3188 M3 would read every preseason arrival as backlog (H3).
+ARRIVAL_NEW_YEAR_STAGES = ("PRESEASON", "CUTDOWN")
+ARRIVALS_ENABLED_VALUES = ("1", "true", "on", "yes")
+ARRIVALS_CONNECT_TIMEOUT = 5      # seconds: a missing database must never stall an ingest (M-3188 LOW 5)
+
+
+def arrivals_enabled():
+    """True only when MU_PERSONALITY_ARRIVALS names an enabling value (plan R5's opt-in; M-3188 H2).
+
+    The step is **off** unless this says on: unset, empty, `0`, `off`, `false`, `no` — in any case — all leave it
+    disabled (LOW 2)."""
+    return str(os.environ.get(ARRIVALS_ENV) or "").strip().lower() in ARRIVALS_ENABLED_VALUES
 
 
 def arrival_cutoff(snapshot, season, log_fn=log):
@@ -1819,11 +1838,15 @@ def arrival_cutoff(snapshot, season, log_fn=log):
     `sequence` is the league office's week number for the stage (0 when it has none). When the stage cannot be read
     the cutoff falls back to the caller's season at regular_season week `season.week_index` (0 when absent), so a
     save with no recognised stage still allocates its arrivals instead of deferring them. None only when there is no
-    season to build a cutoff from.
-    """
+    season to build a cutoff from. PRESEASON and CUTDOWN take the snapshot's calendar year (the new season,
+    ARRIVAL_NEW_YEAR_STAGES)."""
     info = league_office_stage(snapshot, log_fn=log_fn)
     if info is not None and info.get("season") is not None:
-        return {"season": int(info["season"]),
+        cutoff_season = int(info["season"])
+        if info.get("stage") in ARRIVAL_NEW_YEAR_STAGES:
+            year = (snapshot.get("season") or {}).get("calendar_year")
+            cutoff_season = int(year) if isinstance(year, int) else cutoff_season + 1
+        return {"season": cutoff_season,
                 "phase": ARRIVAL_STAGE_PHASES.get(info.get("stage"), "regular_season"),
                 "sequence": int(info.get("week") or 0)}
     if season is None:
@@ -1831,6 +1854,39 @@ def arrival_cutoff(snapshot, season, log_fn=log):
     week = (snapshot.get("season") or {}).get("week_index")
     return {"season": int(season), "phase": "regular_season",
             "sequence": int(week) if isinstance(week, int) and week >= 0 else 0}
+
+
+def _arrivals_precheck(cur, universe_id, pgid_ns, pgids):
+    """(anchored, unbound_count) in ONE statement: is a starting roster on record, and how many snapshot pgids are new.
+
+    Anchored means the universe holds at least one player person, which only an applied (or creator-hooked)
+    starting-roster classification produces; a staff-only universe has none and the hook leaves it alone
+    (M-3188 H2, `no_anchor_roster`). `unbound_count` is the plan R5 measurement's query (M-3188 M1): snapshot
+    pgids with no open `save-pgid` binding, so a no-op ingest returns before `export_state` and the full manifest."""
+    cur.execute('''SELECT EXISTS (SELECT 1 FROM persona_lifecycle_people WHERE universe_id = %s AND role = 'player'),
+                          (SELECT count(*) FROM unnest(%s::text[]) AS s(pgid)
+                           WHERE NOT EXISTS (SELECT 1 FROM persona_lifecycle_bindings b
+                                             WHERE b.universe_id = %s AND b.role = 'player' AND b.namespace = %s
+                                               AND b.external_id = s.pgid AND b.valid_to IS NULL))''',
+                (universe_id, [str(int(p)) for p in pgids], universe_id, pgid_ns))
+    row = cur.fetchone()
+    if not row:
+        return False, 0
+    return bool(row[0]), int(row[1])
+
+
+def _arrival_first_seasons(cur, pgids):
+    """{pgid: earliest player_seasons.season} for the snapshot's pgids the database has history for (plan R2).
+
+    The hook passes this into validate_inventory (M-3188 M3): a newcomer whose first season predates the cutoff
+    season is backlog from a disabled, failed or late hook and stays pending for the reviewed path."""
+    pgids = [int(p) for p in pgids]
+    if not pgids:
+        return {}
+    cur.execute('''SELECT p.madden_pgid, MIN(ps.season) FROM players p
+                   JOIN player_seasons ps ON ps.player_id = p.id
+                   WHERE p.madden_pgid = ANY(%s) GROUP BY p.madden_pgid''', (pgids,))
+    return {int(pgid): int(first) for pgid, first in cur.fetchall() if pgid is not None and first is not None}
 
 
 def _arrival_receipt(scope, source_ref, source_sha256):
@@ -1862,21 +1918,33 @@ def bootstrap_new_people(dsn, snapshot, *, season, cutoff=None, log_fn=log):
     A run that would initialize nobody writes nothing (a second ingest of the same snapshot is a no-op). A failure
     is a `[WARN]` line and `{applied: False, error}`, never fatal: the next ingest retries.
 
-    Kill switch: `MU_PERSONALITY_ARRIVALS=0` (or `off`) disables the step outright (plan R5's contingency); it is
-    on by default because D1 asks for automation.
+    Three gates before any of that work happens (M-3188):
+    - **Opt-in.** `MU_PERSONALITY_ARRIVALS` must name an enabling value (`1`, `true`, `on`, `yes`); unset or anything
+      else, `0`/`off`/`false`/`no` included, disables the step outright (plan R5, H2).
+    - **An anchored roster.** A universe with no player person at all is staff-only (never ingested from a save or
+      creator-hooked), so the hook returns `no_anchor_roster` instead of labelling a whole franchise `arrival:<year>`
+      (H2).
+    - **Something new.** One SQL pre-check (`_arrivals_precheck`) counts the snapshot's pgids with no open
+      `save-pgid` binding; when there are none the hook returns before `export_state` and `plan_lifecycle`, so a
+      no-op ingest costs one query (plan R5, M1).
+
+    Plan R2 (M3) is enforced through `first_seasons`: an arrival whose `player_seasons` history starts before the
+    cutoff season is left pending (`arrival_before_cutoff`) for the reviewed back-allocation, never keyed to the
+    wrong season for life.
 
     Returns {applied, batch_id, initialised, bound, scopes, manifest_sha256, reason/error}."""
-    if os.environ.get(ARRIVALS_ENV, "").strip().lower() in ("0", "off"):
+    if not arrivals_enabled():
         return {"applied": False, "reason": "disabled"}
     if not dsn or not snapshot or not snapshot.get("players"):
         return {"applied": False, "reason": "no_snapshot"}
     league_id = (snapshot.get("franchise") or {}).get("league_id")
     if league_id is None:
         return {"applied": False, "reason": "no_universe"}
+    pgids = [p.get("pgid") for p in snapshot.get("players") or [] if p.get("pgid") is not None]
     try:
         import psycopg
         from personality import core, lifecycle as L, lifecycle_store as LS
-        with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+        with psycopg.connect(dsn, connect_timeout=ARRIVALS_CONNECT_TIMEOUT) as conn, conn.cursor() as cur:
             try:
                 installed = LS.available(cur)
                 universe = LS.universe_for_league(cur, league_id) if installed else None
@@ -1890,6 +1958,17 @@ def bootstrap_new_people(dsn, snapshot, *, season, cutoff=None, log_fn=log):
             cutoff = cutoff or arrival_cutoff(snapshot, season, log_fn=log_fn)
             if cutoff is None:
                 return {"applied": False, "reason": "no_cutoff"}
+            # H2 + M1 in one statement: no anchor roster, or nothing new, is a quiet early return.
+            anchored, unbound = _arrivals_precheck(cur, universe["universe_id"], L.pgid_namespace(universe), pgids)
+            if not anchored:
+                conn.rollback()
+                log_fn("Personality: arrival identities skipped, the universe has no anchored starting roster "
+                       "(no player person on record).")
+                return {"applied": False, "reason": "no_anchor_roster"}
+            if not unbound:
+                conn.rollback()
+                return {"applied": False, "initialised": 0, "reason": "no_new_pgids"}
+            first_seasons = _arrival_first_seasons(cur, pgids)
             snapshot_sha = L.snapshot_sha256(snapshot)
             source_ref = (snapshot.get("meta") or {}).get("source") or "ingest snapshot"
             scopes = [f"arrival:{cutoff['season']}"]
@@ -1898,13 +1977,17 @@ def bootstrap_new_people(dsn, snapshot, *, season, cutoff=None, log_fn=log):
             classifications = {"receipts": [_arrival_receipt(s, source_ref, snapshot_sha) for s in scopes]}
             export = LS.export_state(cur, universe["universe_id"])
             inventory = L.validate_inventory(snapshot, classifications, universe=universe, cutoff=cutoff,
-                                             existing=export)
+                                             existing=export, first_seasons=first_seasons)
             catalogue = core.legacy.load_traits()
             manifest = L.plan_lifecycle(inventory, export, core_version=core.CORE_VERSION,
                                         catalogue_version=core.catalogue_version(catalogue), catalogue=catalogue)
             initialised = sum(1 for p in manifest["people"] if p.get("action") == "initialize")
             if not initialised:
                 conn.rollback()
+                missed = sum(1 for i in inventory.get("issues") or [] if i.get("kind") == "arrival_before_cutoff")
+                if missed:
+                    log_fn(f"Personality: {missed} newcomer(s) first appeared before season {cutoff['season']}; "
+                           f"left pending for the reviewed back-allocation.")
                 return {"applied": False, "initialised": 0, "scopes": scopes}
             review = {"reviewer": "JR", "reviewed_manifest_sha256": manifest["manifest_sha256"],
                       "decision": "approve", "reason": ARRIVAL_RECEIPT_REASON, "reviewed_at": ARRIVAL_REVIEWED_AT}

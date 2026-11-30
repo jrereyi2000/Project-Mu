@@ -157,3 +157,64 @@ def test_receipt_scope_accepts_arrival_and_still_rejects_malformed_scopes():
     for bad in ('arrival:27', 'arrival:abcd', 'arrival:', 'arrivals:2027'):
         with pytest.raises(L.LifecycleError, match='unsupported receipt scope'):
             L.validate_receipt(receipt(bad))
+
+
+# ---------- plan R2 / M-3188 M3: the cutoff season must be the season of first appearance ----------
+
+def test_an_arrival_whose_first_season_is_earlier_stays_pending_for_the_reviewed_path():
+    """A disabled, failed or late hook leaves backlog; keying it to today's season would be wrong for life."""
+    snap = snapshot([dict(pgid=777, status='Signed')], draft_class=False)
+    inv = L.validate_inventory(snap, classes('arrival:2027'), universe=universe(), cutoff=LATER, existing={},
+                               first_seasons={777: 2026})
+    person = by_pgid(inv, 777)[0]
+    assert person['status'] == 'pending' and person['reason'] == 'arrival_before_cutoff'
+    assert person['source_person_id'] is None and person['receipt'] is None
+    assert person['aliases'] == [{'namespace': 'save-pgid:1', 'external_id': '777'}]
+    assert {'kind': 'arrival_before_cutoff', 'pgid': 777, 'first_season': 2026, 'cutoff_season': 2027} in inv['issues']
+    m = manifest(inv)
+    assert [p['action'] for p in m['people']] == ['pending']
+
+
+def test_an_arrival_first_seen_in_the_cutoff_season_is_allocated():
+    snap = snapshot([dict(pgid=777, status='Signed')], draft_class=False)
+    inv = L.validate_inventory(snap, classes('arrival:2027'), universe=universe(), cutoff=LATER, existing={},
+                               first_seasons={777: 2027})
+    person = by_pgid(inv, 777)[0]
+    assert person['status'] == 'ready'
+    assert person['source_person_id'] == L.roster_person_id(f'mu:{UNIVERSE_UUID}', 2027, 777)
+    assert manifest(inv)['people'][0]['action'] == 'initialize'
+
+
+def test_first_seasons_only_date_the_arrival_branch():
+    """A Draft prospect and the anchor roster are untouched: the class and roster branches keep their own scope."""
+    snap = snapshot()
+    inv = L.validate_inventory(snap, classes('roster:2026', 'class:2027'), universe=universe(), cutoff=START,
+                               existing={}, first_seasons={101: 2019, 201: 2019})
+    assert {p['status'] for p in inv['people']} == {'ready'}
+    assert {p['receipt']['scope'] for p in inv['people']} == {'roster:2026', 'class:2027'}
+
+
+def test_first_season_evidence_rides_in_the_input_hashes_only_when_given():
+    snap = snapshot([dict(pgid=777, status='Signed')], draft_class=False)
+    without = inventory(snap, LATER, {}, 'arrival:2027')
+    with_first = L.validate_inventory(snap, classes('arrival:2027'), universe=universe(), cutoff=LATER, existing={},
+                                      first_seasons={777: 2027})
+    assert 'first_seasons' not in without['input_hashes']
+    assert 'first_seasons' in with_first['input_hashes']
+    assert with_first['input_hashes']['first_seasons'] != ''
+    assert with_first['people'] == without['people']          # the evidence never changes the inventory itself
+
+
+# ---------- M-3188 M1: one lookup index per inventory ----------
+
+def test_the_seen_index_is_built_once_and_none_still_means_unknown():
+    spid = str(uuid.uuid4())
+    export = dict(bindings=[binding(777, spid)], people=[dict(role='player', source_person_id=spid)])
+    index = L._seen_index(export)
+    assert index == ({('save-pgid:1', '777')}, {spid})
+    assert L._seen_index(None) is None
+    assert L._seen_index({}) == (set(), set())
+    universe_ = universe()
+    assert L._pgid_seen_before(index, universe_, 2027, 777, 'save-pgid:1') is True
+    assert L._pgid_seen_before(index, universe_, 2027, 778, 'save-pgid:1') is False
+    assert L._pgid_seen_before(None, universe_, 2027, 778, 'save-pgid:1') is None
