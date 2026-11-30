@@ -201,8 +201,17 @@ reached, **before anything else**:
 - **no hub reached, or the retry stalls again** — hand back as before.
 
 The Back, both week reads and the branch taken ride `back_recoveries` and `week_recoveries` on
-`result.json` (and `back_recoveries` on `stop.json`). One Back and one retry per stalled week: the
-one-recovery-per-screen rule refuses a second Back on `ADVANCE_MENU`.
+`result.json` and on `handback.json` (M-3137 N5: the hand-back deletes `stop.json`, so the payload
+holds them), and `week_recoveries` rides `step_state.json` so a stepped run keeps them across calls.
+**One Back and one retry per run**, not per stalled week: the one-recovery-per-screen rule refuses a
+second Back on `ADVANCE_MENU`, and the stepped state carries that limit across `step-do` calls, so a
+second stalled week hands back (M-3137 L1). **Only a distinct week is comparable** (M-3137 N1): a
+regular-season `WEEK n` or a postseason round, never a preseason week or an offseason stage, both of
+which `read_header` reads with `week: None` — two of them are "can't tell", and that hands back with
+both reads on the receipt rather than pressing a second FORCE ADVANCE. An unreadable week before or
+after the Back, or a Back that lands on anything but a weekly hub, also hands back (N2–N4); and a
+screen whose entry names `back_to` (`PRACTICE_TYPE` → `HUB_WEEKLY`, JR M-3115) must be followed by a
+look that reads a weekly hub before anything else is pressed.
 
 **`unknown_back`: one Back for a frozen frame.** A screen's entry may carry
 `"unknown_back": true` when **its own `back` exit is already in the catalog** and Back has been

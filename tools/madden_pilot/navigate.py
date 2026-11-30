@@ -48,6 +48,11 @@ _CLEAR_LOADED_SCREENS = ("FRANCHISE_LIST", "MAIN_MENU", "MAIN_MENU_RAIL", "FRANC
 # Back is acceptable **after** the FORCE ADVANCE Space, which the ordinary confirm block forbids.
 BACK_RECOVERY_SCREENS = ("ADVANCE_MENU",)
 BACK_RECOVERY_KEEP = 2
+# The hubs a `back_to` recovery must reach before the week walk resumes (JR M-3115: a Back on
+# PRACTICE_TYPE returns to the weekly hub). A recognised screen that is not one of these is a
+# hand-back, never a press (M-3137 N4).
+WEEKLY_HUBS = ("HUB_WEEKLY", "HUB_GAMEDAY", "HUB_BYE", "HUB_OTHER", "HUB_OPTIONS", "HUB_ROSTER",
+               "HUB_WEEKLY_DRAFT_CARD")
 GAME_HOLD_S = 0.4
 TAP_HOLD_S = 0.08
 OCR_RETRIES = 2
@@ -591,7 +596,7 @@ class Pilot:
                  initial_step=0, initial_last_known=None, initial_loaded_franchise=None,
                  initial_back_cleared=False, initial_back_cleared_on=None,
                  initial_back_recovered=None, initial_back_recoveries=None,
-                 loaded_state_path=_UNSET, process_identity=None):
+                 initial_week_recoveries=None, loaded_state_path=_UNSET, process_identity=None):
         """policy: {screen: [labels]} extra confirm_ok labels; naming a `forbidden_confirm`
         screen here allows exactly those labels on it. highlight_reader(frame, labels, spec)
         overrides the screenshot reader for 'border' screens (tests).
@@ -669,6 +674,12 @@ class Pilot:
         # engine hydrates both from `step_state.json` because it builds a fresh Pilot per call (F8).
         self.back_recoveries = list(initial_back_recoveries or [])
         self._back_recovered = set(initial_back_recovered or ())
+        # The advance's week read and branch (M-3112 F7), carried across a stepped run's calls so a
+        # hand-back after several `step-do`s still names every one (M-3137 N5).
+        self.week_recoveries = list(initial_week_recoveries or [])
+        # A catalog entry's `back_to` (PRACTICE_TYPE's `HUB_WEEKLY`, JR M-3115): after a Back is
+        # spent on it, the next recognised screen must be a hub, or the run hands back (M-3137 N4).
+        self._back_to_pending = None
         self.recovery_ok = False
         self._recovering = 0
         self.unknown_run = 0
@@ -833,6 +844,17 @@ class Pilot:
         classify_started = time.monotonic()
         screen = self.screen if repeat_of is not None else classify(frame, self.catalog)
         timing["classify"] = round((time.monotonic() - classify_started) * 1000.0, 1)
+        pending = getattr(self, "_back_to_pending", None)
+        if pending:
+            if screen in WEEKLY_HUBS:
+                self._back_to_pending = None          # the hub the Back had to reach
+            elif screen != UNKNOWN:
+                # JR M-3115: a Back on a `back_to` screen (PRACTICE_TYPE) has to land on a weekly
+                # hub before the week walk resumes. A recognised screen that is not one is a
+                # hand-back, not a press (M-3137 N4).
+                self._back_to_pending = None
+                self.stop(f"one Back from {previous} reached {screen}, not the {pending} hub it must "
+                          f"reach, so the week cannot resume: handing back", Stuck)
         if screen == UNKNOWN or screen != previous:
             cover = self.covered()
             if cover:
@@ -1145,6 +1167,10 @@ class Pilot:
         """
         if not self._back_recovery_allowed(screen, why):
             return False
+        entry = self.spec(screen) or ((self.catalog.get("unknowns") or {}).get(screen) or {})
+        # JR M-3115: a Back on a screen whose entry names `back_to` must be followed by a look that
+        # reads that hub before anything else is pressed. `look` enforces it (M-3137 N4).
+        self._back_to_pending = entry.get("back_to")
         self.press("back")
         print(f"[pilot] back recovery: {screen} ({why})", flush=True)
         return True

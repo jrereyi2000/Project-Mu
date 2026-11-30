@@ -455,6 +455,10 @@ class StepState:
             # it. Kept in `step_state.json` the same way the confirm's block is.
             "back_recovered": [],
             "back_recoveries": [],
+            # The advance's week read and branch (M-3112 F7, M-3137 N5): a stepped run builds a
+            # fresh Pilot per call, so the recoveries have to ride in `step_state.json` to reach the
+            # hand-back receipt.
+            "week_recoveries": [],
             "last_screen": None,
             "last_clock": None,
             "last_week": None,
@@ -815,7 +819,9 @@ def _pilot(state, catalog, driver=None, highlight_reader=None, sleep=None, clock
               "initial_back_cleared_on": state.get("back_cleared_on"),
               # The back recoveries ride too (M-3112 F8): one per screen per run, not per call.
               "initial_back_recovered": state.get("back_recovered"),
-              "initial_back_recoveries": state.get("back_recoveries")}
+              "initial_back_recoveries": state.get("back_recoveries"),
+              # The advance's week read and branch ride too (M-3137 N5).
+              "initial_week_recoveries": state.get("week_recoveries")}
     if highlight_reader is not None:
         kwargs["highlight_reader"] = highlight_reader
     if sleep is not None:
@@ -1752,6 +1758,7 @@ def _sync_state(state, pilot, observation, *, action=None, arg=None, elapsed=0.0
         # screen never gets a second Back and the run's budget holds across calls.
         back_recovered=sorted(getattr(pilot, "_back_recovered", ()) or ()),
         back_recoveries=list(getattr(pilot, "back_recoveries", ()) or ()),
+        week_recoveries=list(getattr(pilot, "week_recoveries", ()) or ()),
     )
     if phase:
         state.set(phase=phase)

@@ -5050,9 +5050,36 @@ def _move_highlight(pilot, label, options, presses=4):
     return _settled_highlight(pilot, options) == label
 
 
+# The postseason rounds `read_header` names as a phase of their own (`week: None`). A round is a
+# distinct point, so two reads of different rounds can be compared; a preseason week or an
+# offseason stage is not (M-3137 N1).
+POSTSEASON_ROUNDS = ("WILDCARD", "DIVISIONAL", "CONFERENCE CHAMPIONSHIP", "CHAMPIONSHIP SUNDAY",
+                     "SUPER BOWL")
+
+
+def _week_distinct(head):
+    """True when a hub header read names a point two reads can be compared at (JR M-3116).
+
+    A regular-season week (`phase "WEEK"` with an int week) or a postseason round is distinct. A
+    preseason week and an offseason stage both read `week: None` with the same phase words for every
+    one of them ("2026: PRESEASON WEEK 1" and "WEEK 2" are indistinguishable to `read_header`), so
+    two such reads can never be told apart — `_sim_one_week` hands back rather than retry
+    (M-3137 N1/N3).
+    """
+    if not head:
+        return False
+    if head.get("phase") == "WEEK":
+        return isinstance(head.get("week"), int)
+    return head.get("phase") in POSTSEASON_ROUNDS
+
+
 def _same_week_read(a, b):
-    """Whether two hub header reads name the same point (year, phase and week)."""
-    if not a or not b:
+    """Whether two hub header reads name the same point (year, phase and week).
+
+    Only called once `_week_distinct` holds for both reads: two preseason/offseason reads are never
+    "the same week", they are "can't tell" (M-3137 N1).
+    """
+    if not _week_distinct(a) or not _week_distinct(b):
         return False
     return (a.get("year"), a.get("phase"), a.get("week")) == \
            (b.get("year"), b.get("phase"), b.get("week"))
@@ -5109,16 +5136,36 @@ def _sim_one_week(pilot, poll=3.0, timeout=SIM_TIMEOUT):
     before = read_header(pilot.frame)
     spent = len(getattr(pilot, "back_recoveries", ()) or ())
     screen = _advance_once(pilot, poll, timeout)
-    after = read_header(pilot.frame) if screen in HUBS else None
-    if after is not None and len(getattr(pilot, "back_recoveries", ()) or ()) > spent:
-        # A Back was spent on this advance. Record the week read and the branch **before** acting on
-        # it, so a retry that stalls still leaves the decision on the receipt (JR M-3116 point 4).
-        retry = _same_week_read(before, after)
+    if len(getattr(pilot, "back_recoveries", ()) or ()) > spent:
+        # A Back was spent on this advance (JR M-3116). Read the week off the screen it reached
+        # **before** anything else, and record the branch on the receipt before acting on it, so a
+        # retry that stalls still leaves the decision written down (M-3112 F7).
+        after = read_header(pilot.frame) if screen in HUBS else None
         record = getattr(pilot, "week_recoveries", None)
         if record is None:
             record = pilot.week_recoveries = []
-        entry = {"before": before, "after": after, "branch": "retried" if retry else "carried-on"}
+        entry = {"before": before, "after": after, "branch": "handed-back"}
         record.append(entry)
+        if screen not in HUBS:
+            # JR M-3116: the Back has to reach a weekly hub. Anywhere else (the franchise landing, a
+            # menu) proves nothing about the week, so hand back rather than call the advance done
+            # (M-3137 N4).
+            pilot.stop(f"one Back from ADVANCE_MENU reached {screen}, not a weekly hub, so the advance "
+                       f"cannot be read back: handing back", Stuck)
+        if after is None:
+            # A hub whose header does not read (a dropped digit, HUB_BYE, HUB_OPTIONS/ROSTER/OTHER)
+            # cannot say whether the sim ran; hand back with both reads on the receipt (M-3137 N2).
+            pilot.stop(f"one Back from ADVANCE_MENU reached {screen}, but its week header does not read, "
+                       f"so the advance cannot be read back: handing back", Stuck)
+        if not (_week_distinct(before) and _week_distinct(after)):
+            # Preseason weeks and offseason stages carry no week number (`read_header`), so two of
+            # them can never be told apart: JR M-3116's "can't tell" is a hand-back, never a second
+            # FORCE ADVANCE (M-3137 N1/N3).
+            pilot.stop(f"one Back from ADVANCE_MENU reached {screen} reading {after}, and the week before "
+                       f"the advance read {before}: the two cannot be told apart, so the advance is "
+                       f"handed back rather than retried", Stuck)
+        retry = _same_week_read(before, after)
+        entry["branch"] = "retried" if retry else "carried-on"
         print(f"[pilot] advance recovery: week before {before} after {after} -> {entry['branch']}",
               flush=True)
         if retry:
@@ -7182,6 +7229,13 @@ def _boot_handback(pilot, error, **extra):
         # so nothing downstream can read the frame as load art or as a screen.
         payload["cover"] = cover
         payload["next"] = cover.get("next") or payload["next"]
+    if getattr(pilot, "back_recoveries", None):
+        # The Backs a run spent, and the advance's week read and branch (JR M-3116 point 4): the
+        # hand-back deletes `stop.json` below, which was the only file that carried the Backs, so
+        # the payload has to hold them (M-3137 N5).
+        payload["back_recoveries"] = pilot.back_recoveries
+    if getattr(pilot, "week_recoveries", None):
+        payload["week_recoveries"] = pilot.week_recoveries
     Path(pilot.run_dir).mkdir(parents=True, exist_ok=True)
     (Path(pilot.run_dir) / HANDBACK_FILE).write_text(json.dumps(payload, indent=1, default=str))
     (Path(pilot.run_dir) / "stop.json").unlink(missing_ok=True)
