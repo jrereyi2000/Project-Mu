@@ -11,7 +11,9 @@ Identity rules (plan §2.1):
 - Draft prospects adopt scouting's `prospect_uid` (engines/prospect_ids.py) as their source_person_id.
 - Players on the starting roster derive it from universe + checkpoint season + pgid (a native source whose
   continuity is the verified starting snapshot). Later roster rows resolve by alias (handoff), never by
-  allocation, so a drafted rookie keeps his prospect identity.
+  allocation, so a drafted rookie keeps his prospect identity. The one exception is a pgid the universe has
+  never seen: an arrival, allocated the same way from the season it first appears under `arrival:<season>`
+  (PLAYER_IDENTITY_ARRIVALS_PLAN §2.1, JR 2026-11-30), so the key keeps the season of first appearance for life.
 - Imported (CSV/OCR) classes need a durable sidecar of supplier IDs -> UUIDs (class_sidecar); a row
   without a supplier ID stays pending. Names, ranks, row indexes and teams are never identity.
 - Unknown means unresolved: pending, never `ensure('unknown')` (plan Q1).
@@ -238,8 +240,8 @@ def validate_receipt(receipt):
         raise LifecycleError('receipt origin must be generated, real or unknown')
     for field in RECEIPT_FIELDS:
         _text(str(receipt[field]), 'receipt ' + field)
-    if not re.fullmatch(r'(roster:\d{4}|class:\d{4}|staff:(coach|gm|owner|scout)|person:[a-z]+:[0-9a-f-]{36})',
-                        receipt['scope']):
+    if not re.fullmatch(r'(roster:\d{4}|arrival:\d{4}|class:\d{4}|staff:(coach|gm|owner|scout)|'
+                        r'person:[a-z]+:[0-9a-f-]{36})', receipt['scope']):
         raise LifecycleError(f'unsupported receipt scope {receipt["scope"]!r}')
     return receipt
 
@@ -329,11 +331,34 @@ def _staff_people(staff, by_scope, cutoff, issues):
     return people
 
 
-def validate_inventory(snapshot, classifications, *, universe, cutoff, staff=None):
+def _pgid_seen_before(existing, universe, season, pgid, pgid_ns):
+    """True when the universe already knows this pgid, False when it has never seen it, None when unknown.
+
+    `existing` is `lifecycle_store.export_state` (its `bindings` and `people` lists) or None when the caller
+    has no export at all. None is *unknown*, never "new": without an export the arrival branch must not fire,
+    so every existing caller keeps its current behaviour. A binding of any state counts as seen (a pgid is
+    lifetime-scoped; reuse needs a new lifetime and a reviewed mapping), as does an existing player person
+    already carrying the identity this cutoff would mint."""
+    if existing is None:
+        return None
+    key = (pgid_ns, str(int(pgid)))
+    for binding in existing.get('bindings') or []:
+        if (binding.get('namespace'), str(binding.get('external_id'))) == key:
+            return True
+    spid = roster_person_id(universe['universe_id'], season, pgid)
+    for person in existing.get('people') or []:
+        if person.get('role') == 'player' and str(person.get('source_person_id')) == spid:
+            return True
+    return False
+
+
+def validate_inventory(snapshot, classifications, *, universe, cutoff, staff=None, existing=None):
     """Complete inventory of the snapshot's Draft/Signed/PracticeSquad/FreeAgent people plus supplied staff.
 
     Rejects a league-stamp mismatch, and at the universe's start cutoff a snapshot that isn't the registered
-    starting snapshot. Nothing is created here; unresolved people are pending, conflicts quarantined."""
+    starting snapshot. Nothing is created here; unresolved people are pending, conflicts quarantined.
+    `existing` (an export_state dict) lets a post-anchor cutoff tell an arrival from a known person under a
+    new pgid; None means the state is unknown and nothing is allocated by the arrival branch."""
     validate_universe(universe)
     cutoff = validate_cutoff(cutoff)
     if (snapshot.get('meta') or {}).get('game_year') != 27:
@@ -376,6 +401,7 @@ def validate_inventory(snapshot, classifications, *, universe, cutoff, staff=Non
             people.append(_person('player', None, cutoff, [pgid_alias], source, status='quarantined',
                                   reason='duplicate_pgid'))
             continue
+        seen_before = _pgid_seen_before(existing, universe, season, pgid, pgid_ns)
         if status == 'Draft':
             if in_class is not None and pgid not in in_class:
                 issues.append(dict(kind='draft_status_outside_class', pgid=pgid))
@@ -388,8 +414,13 @@ def validate_inventory(snapshot, classifications, *, universe, cutoff, staff=Non
         elif at_start:
             spid = roster_person_id(universe['universe_id'], season, pgid)
             scopes = [f'roster:{season}', f'person:player:{spid}']
+        elif seen_before is False:
+            # A pgid the universe has never seen after the anchor is an arrival, never a re-keying: the key
+            # embeds the season of first appearance, so it stays his for life (PLAYER_IDENTITY_ARRIVALS_PLAN §2.1).
+            spid = roster_person_id(universe['universe_id'], season, pgid)
+            scopes = [f'arrival:{season}', f'person:player:{spid}']
         else:
-            # Later checkpoints never allocate roster identities: they resolve by verified alias (handoff).
+            # A known person under a new pgid, or an unknown state (no export), resolves by verified alias.
             people.append(_person('player', None, cutoff, [pgid_alias], source, status='pending',
                                   reason='resolve_by_alias', resolve=pgid_alias))
             continue
