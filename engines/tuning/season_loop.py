@@ -449,6 +449,25 @@ def report(snapshot_path, out_dir, *, targets_path=None):
         snap = json.load(fh)
     with open(targets_path) as fh:
         targets = json.load(fh)
+    complete, why, played, expected = C.season_completeness(snap)
+    if not complete:
+        # A partial (or unplayed) season is not comparable with the 2015–2025 targets (M-3147
+        # LOW-2): say so and score nothing rather than writing a number nobody should use — and
+        # never replace a report a real run wrote.
+        season = snap["season"]["calendar_year"]
+        os.makedirs(out_dir, exist_ok=True)
+        md_path = os.path.join(out_dir, f"season_{season}.md")
+        json_path = os.path.join(out_dir, f"season_{season}.json")
+        if os.path.exists(md_path):
+            return {"season": season, "score": None, "report": md_path, "json": json_path,
+                    "inside": 0, "stats": 0, "kept_existing": True, "not_scored": why}
+        with open(md_path, "w") as fh:
+            fh.write(f"# Season {season}: not scored\n\n{why}\n")
+        with open(json_path, "w") as fh:
+            json.dump({"season": season, "score": None, "not_scored": why,
+                       "games_played": played, "games_expected": expected}, fh, indent=1)
+        return {"season": season, "score": None, "report": md_path, "json": json_path,
+                "inside": 0, "stats": 0, "not_scored": why}
     rep = C.compare(C.season_from_snapshot(snap), targets)
     season = rep.meta.get("season")
     os.makedirs(out_dir, exist_ok=True)

@@ -826,45 +826,26 @@ def _append(run_dir, entry):
 def season_completeness(snapshot, season=None):
     """(ok, why, played, expected) for one snapshot season's regular-season games.
 
-    A repeat is scored only on a **complete** regular season: every game the schedule lists is finished and the
-    schedule is the full 272 (`REGULAR_SEASON_GAMES`). The week index alone is not enough — the
-    `d48-rb-route-probe` repeat 2 shape reported `status: ok` / `end_phase: POSTSEASON` / `weeks_simmed: 10` on a
-    save still at week 13 with 79 regular-season games unplayed, and the loop averaged its 0.207 in as a season
-    (M-3124 HIGH-2, M-3127). A partial season's box scores are not comparable with the 2015–2025 targets, so it is
-    void rather than scored."""
+    The rule lives in `engines.tuning.compare` so every scorer shares it (M-3147 M-2); this keeps the
+    loop's lazy `compare` import (compare pulls `targets`, which pulls psycopg)."""
     from engines.tuning import compare as C
-    s = snapshot["season"]
-    base = s["calendar_year"] - s["franchise_year"]
-    season = season or s["calendar_year"]
-    year = season - base
-    played = expected = 0
-    for g in snapshot.get("games", []):
-        gyear = g.get("calendar_year")
-        if gyear is None:
-            if g.get("franchise_year") != year:
-                continue
-        elif gyear != season:
-            continue
-        if g.get("week_type") != "RegularSeason":
-            continue
-        expected += 1
-        if g.get("status") in C.FINISHED:
-            played += 1
-    if expected != REGULAR_SEASON_GAMES:
-        return (False, f"the schedule lists {expected} regular-season games, not {REGULAR_SEASON_GAMES}, so a "
-                       f"complete season cannot be proved", played, expected)
-    if played != expected:
-        return (False, f"only {played} of {expected} regular-season games are played (week {s.get('week_index')}), "
-                       f"so this is a partial season", played, expected)
-    return True, None, played, expected
+    return C.season_completeness(snapshot, season=season)
 
 
 def _score_snapshot(snapshot_path, targets, snapshot=None):
+    """Score one snapshot — and refuse a season that is not complete.
+
+    The gate is here, not only in the iteration loop (M-3147 M-2): the PC-1 hand drivers call
+    `_score_snapshot` directly, so a partial season must not be scored by any caller. The loop checks
+    first so it can write a void `log.jsonl` entry; this is the backstop."""
     from engines.tuning import compare as C
     snap = snapshot
     if snap is None:
         with open(snapshot_path) as fh:
             snap = json.load(fh)
+    complete, why, _, _ = season_completeness(snap)
+    if not complete:
+        raise StepFailed(f"partial season: {why} — nothing is scored from {snapshot_path}")
     report = C.compare(C.season_from_snapshot(snap), targets)
     return report
 

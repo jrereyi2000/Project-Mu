@@ -113,7 +113,10 @@ PLAYOFF_WEEKS = {"WildcardPlayoff": (19, "WILD_CARD"), "DivisionalPlayoff": (20,
                  "ConferencePlayoff": (21, "CONFERENCE"), "SuperBowl": (23, "SUPER_BOWL")}
 # The last played week before each playoff round (week 22 is the Pro Bowl, which has no stored game).
 PLAYOFF_PREVIOUS = {19: 18, 20: 19, 21: 20, 23: 21}
-FINISHED = ("HomeWon", "AwayWon", "Tie")
+# A game that has been played. Madden 27's schema names the tie status `Tied` (value 4, shared with
+# `LastComplete_`), never `Tie`; the reader emits the schema's own name, and `Tie` stays for older
+# snapshots (M-3147 M-1: a complete season with one tied game was voided at 271/272).
+FINISHED = ("HomeWon", "AwayWon", "Tied", "Tie", "LastComplete_")
 
 # U1's READER_VERSION: the first reader that puts `career_stats` on every player. Older snapshots write no
 # player_career_counters rows (the career totals were never captured).

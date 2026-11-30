@@ -267,13 +267,14 @@ back/slot completions were cut with a 4-yard YAC cap. One probe over those nine 
 **The excluded repeat (M-3124 HIGH-2).** Route repeat 2 (`iter_000/snapshot_1`, 0.207) was scored on a partial
 season: week 13, **193 of 272** regular-season games played (79 unplayed), with `pilot_1` reporting
 `weeks_simmed 10` while every other pilot reports 15. It is excluded rather than re-run; the two full seasons are 0.196 and 0.180. The loop's
-missing completeness check is a builder finding.
+missing completeness check is fixed (`builder-110`, `cca8c65e`): `compare.season_completeness` refuses to
+score a season that is not 272/272, in the loop and in `_score_snapshot`.
 
 **Against both numbers:** 0.1823 clears the `0.210` gate D48 names by **0.028**, and beats the D48 base
 (0.2307) by **21 %**. Route depth alone reaches **0.188** over its two full seasons and usage + completion
-0.1927 — both a thinner margin under the gate. The halves overlap rather than add: their gains (0.0363 + 0.0380
-= 0.0743) sum to more than the full probe's 0.0483, **65 %** of the total, and full vs either half differs by
-about 0.011, inside the 0.03 noise gate. The **nine-field recipe is kept as the candidate because it scored
+0.1927 — both a thinner margin under the gate. The halves overlap rather than add: their gains (0.0427 + 0.0380
+= 0.0807) sum to more than the full probe's 0.0484, **60 %** of the total, and full vs either half differs by
+0.006 (route) and 0.010 (usage), inside the 0.03 noise gate. The **nine-field recipe is kept as the candidate because it scored
 best, not because the halves add**.
 
 **Per season, not by median:** **0 of 398 stats exceed 2.0 band widths in each of the three repeats**, so the
@@ -331,7 +332,7 @@ recorded here as a negative result rather than left open.
 - The probe pack is a **candidate**, not an accepted delta: `P4-07` still governs installing anything into
   `Mu Base`, `P4-02` stays ◐ (its done-when is an untuned "no tuning needed" entry), and the 0.1823 result wants
   its own docs audit before it is treated as the standing number.
-- Still open at 0.1823: `TE.rec_avg.p50` **12.25** (13.1 is the usage probe's value), `DEF/FRONT.def_tfl.rank25`
+- Still open at 0.1823: `TE.rec_avg.p50` **12.25** (13.13 is one usage repeat; the usage median is 12.16), `DEF/FRONT.def_tfl.rank25`
   (structural — inference, §8.2), `WR.receptions.rank25` 90, `RB.receptions.rank25` (1.33),
   `league.punt_punts_per_team_game` (punts per game is a drive-conversion problem, not a punt-distance one —
   §6's punt fields cannot reach it).

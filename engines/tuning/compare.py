@@ -31,6 +31,48 @@ WIDTH_FLOOR_FRAC = 0.05
 WIDTH_FLOOR = 0.01          # rates and per-team-game averages
 COUNT_FLOOR = 1.0           # whole-number keys: a counting stat's leaders / percentiles, team season totals
 
+# Madden 27's 17-game, 32-team regular season is 272 games (32 × 17 / 2). A season is scored only
+# when its schedule holds that many and every one of them is finished: `d48-rb-route-probe` repeat 2
+# was scored at week 13 (193 of 272 games, `weeks_simmed 10`) and averaged in as a season
+# (M-3124 HIGH-2, M-3127).
+REGULAR_SEASON_GAMES = 272
+
+
+def season_completeness(snapshot, season=None):
+    """(ok, why, played, expected) for one snapshot season's regular-season games.
+
+    A repeat is scored only on a **complete** regular season: every game the schedule lists is
+    finished (`FINISHED`) and the schedule is the full 272 (`REGULAR_SEASON_GAMES`). The week index
+    alone is not enough — `d48-rb-route-probe` repeat 2 reported `status: ok` / `end_phase:
+    POSTSEASON` / `weeks_simmed: 10` on a save still at week 13 with 79 regular-season games
+    unplayed, and the loop averaged its 0.207 in as a season (M-3124 HIGH-2, M-3127). A partial
+    season's box scores are not comparable with the 2015–2025 targets, so it is not scored.
+    """
+    s = snapshot["season"]
+    base = s["calendar_year"] - s["franchise_year"]
+    season = season or s["calendar_year"]
+    year = season - base
+    played = expected = 0
+    for g in snapshot.get("games", []):
+        gyear = g.get("calendar_year")
+        if gyear is None:
+            if g.get("franchise_year") != year:
+                continue
+        elif gyear != season:
+            continue
+        if g.get("week_type") != "RegularSeason":
+            continue
+        expected += 1
+        if g.get("status") in FINISHED:
+            played += 1
+    if expected != REGULAR_SEASON_GAMES:
+        return (False, f"the schedule lists {expected} regular-season games, not {REGULAR_SEASON_GAMES}, so a "
+                       f"complete season cannot be proved", played, expected)
+    if played != expected:
+        return (False, f"only {played} of {expected} regular-season games are played (week {s.get('week_index')}), "
+                       f"so this is a partial season", played, expected)
+    return True, None, played, expected
+
 # Madden 27 positions -> targets' position groups (OL and LS have no stat group)
 MADDEN_GROUPS = {"QB": "QB", "HB": "RB", "FB": "RB", "WR": "WR", "TE": "TE",
                  "LE": "FRONT", "RE": "FRONT", "DT": "FRONT", "LOLB": "FRONT", "MLB": "FRONT", "ROLB": "FRONT",

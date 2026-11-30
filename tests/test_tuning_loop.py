@@ -905,6 +905,25 @@ def test_season_completeness_is_272_finished_regular_season_games():
     short["games"] = short["games"][:2]
     ok, why, _, expected = S.season_completeness(short)
     assert not ok and expected == 2 and "not 272" in why
+    # A tied game is a finished game: the M27 schema names the status `Tied`, not `Tie`
+    # (M-3147 M-1), and one tie must not void a complete season.
+    tied = json.loads(json.dumps(snap))
+    tied["games"][0]["status"] = "Tied"
+    assert S.season_completeness(tied) == (True, None, 272, 272)
+
+
+def test_the_scorer_itself_refuses_a_partial_season(tmp_path):
+    """M-3147 M-2: the gate lives in `_score_snapshot`, so a PC-1 hand driver that calls the scorer
+    directly cannot score a short season either."""
+    partial = json.loads(json.dumps(_sim_snapshot()))
+    for g in partial["games"][193:]:
+        g["status"] = "Unplayed"
+    path = tmp_path / "snapshot.json"
+    path.write_text(json.dumps(partial))
+    targets = {"meta": {"seasons": [2015, 2025]},
+               "stats": {"league.points_per_team_game": {"mean": 22.0, "lo": 21.0, "hi": 23.0, "n": 11}}}
+    with pytest.raises(S.StepFailed, match="partial season"):
+        S._score_snapshot(str(path), targets)
 
 
 def test_a_partial_season_is_voided_and_not_scored(tmp_path):

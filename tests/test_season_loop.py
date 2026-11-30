@@ -16,10 +16,16 @@ def _db_present(monkeypatch):
 
 
 def _snapshot():
+    """A complete 32-team regular season — 272 finished games — because the report now refuses to
+    score anything else (M-3147 LOW-2)."""
     box = {"OFFPASSYARDS": 240, "OFFRUSHYARDS": 110, "SACKS": 2, "GIVEAWAYS": 1}
-    games = [{"franchise_year": 0, "week_type": "RegularSeason", "status": "HomeWon", "home_team_index": h,
-              "away_team_index": a, "home_score": 24, "away_score": 20, "home_team_stats": box,
-              "away_team_stats": box} for h, a in ((0, 1), (1, 0))]
+    games, rot = [], list(range(1, 32))
+    for _ in range(17):
+        pairs = [(0, rot[0])] + [(rot[i], rot[-1 - i]) for i in range(1, 16)]
+        games += [{"franchise_year": 0, "week_type": "RegularSeason", "status": "HomeWon", "home_team_index": h,
+                   "away_team_index": a, "home_score": 24, "away_score": 20, "home_team_stats": box,
+                   "away_team_stats": box} for h, a in pairs]
+        rot = rot[1:] + rot[:1]
     return {"season": {"calendar_year": 2026, "franchise_year": 0}, "games": games, "players": []}
 
 
@@ -523,3 +529,15 @@ def test_main_hands_the_flags_to_the_run(tmp_path, monkeypatch):
 def test_main_refuses_a_bad_run_name(capsys):
     assert L.main(["--run", "bad name"]) == 3
     assert "refused" in capsys.readouterr().err
+
+
+def test_a_partial_season_is_not_scored(tmp_path):
+    """M-3147 LOW-2: a season that is not 272/272 is reported as not scored, never given a number."""
+    partial = _snapshot()
+    for g in partial["games"][193:]:
+        g["status"] = "Unplayed"
+    path = tmp_path / "partial.json"
+    path.write_text(json.dumps(partial))
+    out = L.report(path, tmp_path / "out", targets_path=_targets_file(tmp_path))
+    assert out["score"] is None and "193 of 272" in out["not_scored"]
+    assert "not scored" in open(out["report"]).read().lower()
