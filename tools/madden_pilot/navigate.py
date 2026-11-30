@@ -1194,13 +1194,17 @@ class Pilot:
 
         A border reading that `_walk_to_tile` proved is a tile's own name (M-3085) is returned as
         that tile, never as the raw reading: the walk records the proof with `tile_alias`, and
-        `ocr_label` maps the reading back so a confirm's read-back compares like with like.
+        `ocr_label` maps the reading back so a confirm's read-back compares like with like. Only
+        CURRENT FRANCHISES has such tiles, so the mapping is applied there and nowhere else — a
+        reading on another screen is that screen's own word (M-3107 LOW-1).
         """
         frame, screen = frame or self.frame, screen or self.screen
         spec = self.spec(screen)
         mode = spec.get("highlight")
         labels = labels or spec.get("options") or []
-        labels = self._tile_readings(labels)
+        tiles = screen == "FRANCHISE_LIST"
+        if tiles:
+            labels = self._tile_readings(labels)
         read = None
         if mode == "ocr_order":
             # The catalog's shadow index never authorizes a press (F7): read the actual
@@ -1229,7 +1233,7 @@ class Pilot:
                             and rail_band_word(frame, spec["rail"], band) is None
                             and rail_label_in_band(frame, spec["rail"], band, row[1])):
                         read = row[1]
-        return None if read is None else self.ocr_label(read)
+        return None if read is None else (self.ocr_label(read) if tiles else read)
 
     def tile_alias(self, label, reading):
         """Record that `reading` is `label`'s own tile on this run (M-3085).

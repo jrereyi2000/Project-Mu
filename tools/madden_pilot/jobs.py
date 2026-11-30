@@ -5324,6 +5324,47 @@ def _ocr_slips(read, name, limit=1):
     return previous[-1]
 
 
+# The shortest tile reading a one-slip resolution will accept: `TUNE-` plus three characters. A
+# shorter word is a tile name OCR cut off, not a misread name (M-3107 HIGH-1).
+_TILE_SLIP_MIN = len("TUNE-") + 3
+
+# The slip shapes that may resolve a reading to a save. A glyph **missing at the end** of the read
+# is not here: it is indistinguishable from a name OCR cut short (`TUNE-DSBV` read `TUNE-DSB`,
+# `TUNE-DSBT-AUTOSAVE` read `TUNE-DSBT-`), and resolving it would press Space on a different tile
+# (M-3107 HIGH-1). A glyph missing **inside** the name is the measured M-3085 slip (`TUNE-DSW` for
+# `TUNE-DSBV`); a look-alike substitution anywhere, and a spurious glyph inside the read, are the
+# same kind of misread and are allowed.
+_SLIP_SHAPES = frozenset({"sub", "drop-inner", "add-inner"})
+
+
+def _ocr_slip_shape(read, name):
+    """The shape of the single slip between `read` and `name`, or None when there is not one.
+
+    One of `"sub"` (one glyph read as another), `"drop-inner"` (one glyph of the name not read,
+    inside it) or `"add-inner"` (one glyph read that the name does not have, inside the read);
+    `"same"` when the two are equal through the folds. A glyph dropped or added at the **end** is
+    None on purpose: that is what a truncated tile name looks like (M-3107 HIGH-1).
+    """
+    a, b = _tile_fold_letters(read), _tile_fold_letters(name)
+    if _ocr_slips(read, name) > 1:
+        return None
+    if a == b:
+        return "same"
+    if len(a) == len(b):
+        return "sub" if sum(1 for x, y in zip(a, b) if x != y) == 1 else None
+    if len(b) == len(a) + 1:
+        for j in range(len(b)):
+            if b[:j] + b[j + 1:] == a:
+                return "drop-inner" if j < len(b) - 1 else None
+        return None
+    if len(a) == len(b) + 1:
+        for j in range(len(a)):
+            if a[:j] + a[j + 1:] == b:
+                return "add-inner" if j < len(a) - 1 else None
+        return None
+    return None
+
+
 def _read_elsewhere(frame, name, box):
     """True when `name` reads on this frame at a box other than `box` (its own tile)."""
     found = frame.find(name)
@@ -5342,18 +5383,28 @@ def _tile_resolved(frame, order, read):
     every frame of a season, so `_walk_to_tile` never matched the highlighted border.
 
     A reading that no save answers to exactly, or through `_tile_fold`, is compared with the
-    folder's saves and trusted only when **exactly one** is one slip away (`_ocr_slips`) and no
+    folder's saves and trusted only when **exactly one** is one slip away (`_ocr_slip_shape`) and no
     other save reads its own name on this frame — the neighbouring `TUNE-DSB` was on screen and read
     correctly, so it cannot also be the bordered tile. No candidate, or two, is None: the walk then
     refuses as it did before, rather than guessing a franchise to load.
+
+    The slip has to be a misread, not a cut (M-3107 HIGH-1): a reading that ends in `-`, is shorter
+    than `TUNE-` plus three characters, or is a strict prefix of a save's name is a tile name OCR
+    truncated — `TUNE-DSB` under the border while the folder holds `TUNE-DSBV`, `TUNE-DSBT-` on an
+    autosave whose base tile is off screen — and it never resolves to that save. Nor does a glyph
+    missing at the end of the read (`_ocr_slip_shape`): only a slip inside the name is a misread.
     """
     want = norm(read)
     if not want:
         return None
     if any(want == norm(name) or _tile_fold(read) == _tile_fold(name) for name in order):
         return None                 # the read is a save's own name: it is that tile, not another
+    if want.endswith("-") or len(want) < _TILE_SLIP_MIN:
+        return None                 # a tile name OCR cut short, not a misread name
+    if any(norm(name) != want and norm(name).startswith(want) for name in order):
+        return None                 # a strict prefix of a save: the name OCR cut short
     box = frame.find(read)
-    near = [name for name in order if _ocr_slips(read, name) <= 1]
+    near = [name for name in order if _ocr_slip_shape(read, name) in _SLIP_SHAPES]
     near = [name for name in near if not _read_elsewhere(frame, name, box)]
     return near[0] if len(near) == 1 else None
 
@@ -5375,8 +5426,12 @@ def _walk_to_tile(pilot, tile, folder):
     visible, M-1349 F4). A tile name OCR reads one glyph short (`TUNE-DSBV` → `TUNE-DSW`) is
     matched through `_tile_resolved`, which trusts a save only when exactly one fits and no other
     save reads its own name on the frame (M-3085); the proof is recorded on the pilot so the
-    confirm's read-back accepts the same reading.
+    confirm's read-back accepts the same reading. `find_tile` knows the same proof, so a tile that
+    reads short is stepped onto from wherever the border starts, not only when it is already
+    bordered (M-3107 MED-1). The proof is made on the frame in front of the pilot, never carried in
+    from an earlier frame (M-3107 LOW-1): the aliases are cleared as the walk starts.
     """
+    pilot.tile_aliases.clear()          # a proof is this frame's, not the Pilot's life (M-3107 LOW-1)
     order = save_tiles(folder)
     folded = _tile_fold(tile)
     folded_unique = sum(1 for name in order if _tile_fold(name) == folded) == 1
@@ -5394,14 +5449,19 @@ def _walk_to_tile(pilot, tile, folder):
         return sorted(seen)
 
     def find_tile():
-        """The box of `tile` on this frame: exact, else the one folded spelling when unambiguous."""
+        """The box of `tile` on this frame: exact, else the one folded spelling when unambiguous,
+        else the one tile-shaped word `_tile_resolved` proves is `tile` (M-3107 MED-1)."""
         box = pilot.frame.find(tile)
-        if box is not None or not folded_unique:
+        if box is not None:
             return box
-        for word in pilot.frame.words:
-            if _tile_fold(word.get("text")) == folded:
-                return word.get("box")
-        return None
+        if folded_unique:
+            for word in pilot.frame.words:
+                if _tile_fold(word.get("text")) == folded:
+                    return word.get("box")
+        proved = [word for word in pilot.frame.words
+                  if _tile_shaped(word.get("text"))
+                  and _tile_resolved(pilot.frame, order, str(word.get("text") or "").strip()) == tile]
+        return proved[0].get("box") if len(proved) == 1 else None
 
     def on_target():
         here = pilot.highlighted(labels=labels())
@@ -5460,6 +5520,8 @@ def _walk_to_tile(pilot, tile, folder):
             pilot.press(key, times=stride)
             pilot.look()
             now = current()
+            if on_target():
+                return True             # the gallop landed on it: no box for it is needed (M-3107)
             if find_tile() is not None and approach():
                 return True
             if now is None:

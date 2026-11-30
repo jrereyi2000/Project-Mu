@@ -4252,6 +4252,126 @@ def test_the_folds_are_the_measured_ones():
     assert jobs._ocr_slips("TUNE-DSW", "TUNE-DSBT-AUTOSAVE") > 1
 
 
+# ------------------------------------------------ M-3107: a cut tile name is never a misread one
+# `audit-c2`'s FAIL on 92dbd9bd (M-3107): the one-slip rule could press Space on the wrong tile
+# when the bordered reading was a tile the folder does not hold (a stale tile), or a tile name OCR
+# cut short. A slip has to be a misread; a glyph missing at the **end** is a truncation.
+def test_a_stale_tile_read_correctly_is_not_a_folder_save_one_slip_away():
+    """M-3107 HIGH-1 (R6): the list shows `TUNE-DSB`, the folder holds only `TUNE-DSBV` — the tile
+    under the border is a save that was moved or archived, and it must never load `TUNE-DSBV`."""
+    frame = Frame(None, [{"text": "TUNE-DSB", "box": [272, 670, 90, 22]}])
+    assert jobs._tile_resolved(frame, ["TUNE-DSBV"], "TUNE-DSB") is None
+
+
+def test_the_walk_does_not_load_a_folder_save_from_a_stale_tile(tmp_path, notices):
+    """M-3107 HIGH-1 (R6b): the same through the walk and the scripted list."""
+    saves = _tile_saves(tmp_path, ["TUNE-DSBV"])
+    fake, _ = fake_madden(tiles=("TUNE-DSB",))
+    p = make_pilot(tmp_path, fake)
+    p.look()
+    assert jobs._walk_to_tile(p, "TUNE-DSBV", saves) is False
+    assert "space" not in fake.keys
+    assert p.tile_aliases == {}
+
+
+def test_a_short_reading_never_resolves_to_a_save():
+    """M-3107 HIGH-1 (R7): the fixture carries a tile read as a bare `TUNE-`, so truncation is
+    measured; it must not resolve to `TUNE-A` or any other save."""
+    frame = Frame(None, [{"text": "TUNE-", "box": [272, 670, 53, 22]}])
+    assert jobs._tile_resolved(frame, ["TUNE-A", "TUNE-DSBV"], "TUNE-") is None
+
+
+def test_a_truncated_autosave_read_is_not_the_base_tile():
+    """M-3107 HIGH-1 (R12): the border is on `TUNE-DSBT-AUTOSAVE`, read cut at the hyphen
+    (`TUNE-DSBT-`, one added glyph at the end); the base `TUNE-DSBT` is off screen and must not be
+    "found" under the autosave."""
+    frame = Frame(None, [{"text": "TUNE-DSBT-", "box": [272, 670, 110, 22]}])
+    assert jobs._tile_resolved(frame, ["TUNE-DSBT-AUTOSAVE", "TUNE-DSBT"], "TUNE-DSBT-") is None
+
+
+def test_the_walk_does_not_load_the_base_save_from_a_split_autosave_tile(tmp_path, notices):
+    """M-3107 HIGH-1 (R12b): the same through the walk."""
+    saves = _tile_saves(tmp_path, ["TUNE-DSBT-AUTOSAVE", "TUNE-DSBT"])
+    fake, _ = fake_madden(tiles=("TUNE-DSBT-",))
+    p = make_pilot(tmp_path, fake)
+    p.look()
+    assert jobs._walk_to_tile(p, "TUNE-DSBT", saves) is False
+    assert "space" not in fake.keys
+
+
+def test_the_real_frame_with_a_truncated_tile_refuses(tmp_path, notices):
+    """M-3107: the audit's extra replay — the live frame with `TUNE-DSW` replaced by the truncated
+    `TUNE-DSBV-`, folder `{TUNE-DSBV-AUTOSAVE, TUNE-DSBV}`: the walk to `TUNE-DSBV` must refuse."""
+    saves = _tile_saves(tmp_path, ["TUNE-DSBV-AUTOSAVE", "TUNE-DSBV"])
+    data = json.loads((FRANCHISE_LIST_FIXTURE / "tune_dsbv_read_0062.json").read_text())
+    words = [dict(w, text="TUNE-DSBV-") if w["text"] == "TUNE-DSW" else w for w in data["words"]]
+    driver = ReplayFrameDriver(FRANCHISE_LIST_FIXTURE / "tune_dsbv_read_0062.png", words)
+    p = Pilot(CAT, tmp_path, driver=driver, sleep=driver.sleep, clock=driver.clock)
+    p.look()
+    assert jobs._walk_to_tile(p, "TUNE-DSBV", saves) is False
+    assert p.tile_aliases == {}
+
+
+def test_the_slip_shapes_are_reads_and_not_cuts():
+    """M-3107: the shape rule in one place — an interior drop and a substitution are slips; a
+    glyph missing or added at the end is a cut name, not a slip."""
+    assert jobs._ocr_slip_shape("TUNE-DSW", "TUNE-DSBV") == "drop-inner"      # the measured M-3085
+    assert jobs._ocr_slip_shape("TUNEDSBV", "TUNE-DSBV") == "drop-inner"      # hyphen not read
+    assert jobs._ocr_slip_shape("TUNE-DSBX", "TUNE-DSBV") == "sub"            # last glyph misread
+    assert jobs._ocr_slip_shape("TUNE-DSB", "TUNE-DSBV") is None              # trailing drop: a cut
+    assert jobs._ocr_slip_shape("TUNE-DSBT-", "TUNE-DSBT") is None            # trailing add: a cut
+    assert jobs._ocr_slip_shape("TUNE-OTHER", "TUNE-DSBV") is None
+
+
+def test_the_walk_steps_onto_a_short_read_tile_from_the_autosave(tmp_path, notices):
+    """M-3107 MED-1 (R9): after one season the clone's autosave is newer, so its tile comes first
+    and the border opens on it. Both tiles read `TUNE-DSW`, so the tile has no box under its own
+    name; the walk must still step from the autosave onto the clone's tile."""
+    saves = _tile_saves(tmp_path, ["TUNE-DSBV-AUTOSAVE", "TUNE-DSBV", "TUNE-OTHER"])
+    fake, _ = fake_madden(tiles=("TUNE-DSW-AUTOSAVE", "TUNE-DSW", "TUNE-OTHER"))
+    p = make_pilot(tmp_path, fake)
+    p.look()
+    assert fake.highlight == "TUNE-DSW-AUTOSAVE"
+    assert jobs._walk_to_tile(p, "TUNE-DSBV", saves) is True
+    assert p.tile_aliases == {"TUNE-DSBV": ["TUNE-DSW"]}
+
+
+def test_the_walk_steps_onto_a_short_read_tile_one_to_the_right(tmp_path, notices):
+    """M-3107 MED-1 (R9b): the border starts on another save and the short-read tile is next to it."""
+    saves = _tile_saves(tmp_path, ["TUNE-OTHER", "TUNE-DSBV"])
+    fake, _ = fake_madden(tiles=("TUNE-OTHER", "TUNE-DSW"))
+    p = make_pilot(tmp_path, fake)
+    p.look()
+    assert jobs._walk_to_tile(p, "TUNE-DSBV", saves) is True
+    assert p.tile_aliases == {"TUNE-DSBV": ["TUNE-DSW"]}
+
+
+def test_a_proof_from_an_earlier_frame_is_not_trusted(tmp_path, notices):
+    """M-3107 LOW-1 (R10): a reading proved on one frame is re-proved on the next. Here the
+    neighbour that ruled the other save out is off screen, so a fresh proof refuses."""
+    saves = _tile_saves(tmp_path, ["TUNE-DSBV", "TUNE-DSB"])
+    fake, _ = fake_madden(tiles=("TUNE-DSW",))
+    p = make_pilot(tmp_path, fake)
+    p.tile_alias("TUNE-DSBV", "TUNE-DSW")             # proved earlier in the run
+    p.look()
+    assert jobs._walk_to_tile(p, "TUNE-DSBV", saves) is False
+
+
+def test_a_proved_reading_is_only_mapped_on_the_franchise_list(tmp_path, notices):
+    """M-3107 LOW-1: the tile mapping is CURRENT FRANCHISES' alone, so another screen's word is
+    never returned as a franchise tile."""
+    fake, _ = fake_madden(tiles=("TUNE-DSW",))
+    p = make_pilot(tmp_path, fake)
+    p.tile_alias("TUNE-DSBV", "TUNE-DSW")
+    assert p.ocr_label("TUNE-DSW") == "TUNE-DSBV"                  # the mapping itself
+    p.frame, p.screen = Frame(None, [{"text": "TUNE-DSW", "box": [10, 10, 90, 22]}]), "HUB_WEEKLY"
+    assert p.highlighted(frame=p.frame, screen="FRANCHISE_LIST",
+                         labels=["TUNE-DSBV"]) == "TUNE-DSBV"      # mapped where tiles live
+    assert p.highlighted(frame=p.frame, screen="HUB_WEEKLY",
+                         labels=["TUNE-DSW"]) == "TUNE-DSW"        # returned as read, not as a tile
+
+
+
 def test_the_walk_keeps_approaching_after_a_blind_border_read(tmp_path, notices):
     """F4 (M-1340): one press moves one tile, and a border read that comes back empty on one
     frame must not end the walk with the tile visible (the live MU2026 failure)."""
