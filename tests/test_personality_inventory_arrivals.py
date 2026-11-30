@@ -19,9 +19,10 @@ class Cursor:
     """A scripted psycopg cursor: one answer per query the arrivals command issues, every statement recorded."""
 
     def __init__(self, universes=((UNIVERSE['universe_id'], UNIVERSE),), rostered=(), aliases=(), bindings=(),
-                 db_players=()):
+                 db_players=(), unrostered=()):
         self.universes, self.rostered = list(universes), list(rostered)
         self.aliases, self.bindings, self.db_players = list(aliases), list(bindings), list(db_players)
+        self.unrostered = list(unrostered)
         self.sql, self._rows = [], []
 
     def execute(self, sql, params=None):
@@ -29,6 +30,8 @@ class Cursor:
         text = ' '.join(sql.split())
         if text.startswith('SELECT universe_id, registration FROM persona_lifecycle_universes'):
             self._rows = list(self.universes)
+        elif 'MIN(season) AS first_season' in text:
+            self._rows = [r for r in self.unrostered if params is None or r[0] == params[0]]
         elif 'FROM player_seasons ps JOIN players p' in text:
             self._rows = [r for r in self.rostered if params is None or r[0] == params[0]]
         elif 'persona_core_aliases' in text:
@@ -98,29 +101,61 @@ def args(*extra):
     return ['arrivals', '--dsn', DSN] + [str(e) for e in extra]
 
 
-def test_reports_rostered_profiled_and_missing_per_season(database, tmp_path, capsys):
+def test_reports_identified_resolvable_and_missing_per_season(database, tmp_path, capsys):
     out = tmp_path / 'report.json'
     assert cli.main(args('--out', out)) == L.EXIT_UNRESOLVED
     report = json.loads(out.read_text())
     assert report['universe_id'] == UNIVERSE['universe_id']
     assert report['namespace'] == 'save-pgid:1' and report['season'] is None
-    assert report['seasons']['2026'] == dict(season=2026, rostered=3, profiled=2, missing=1,
+    assert report['seasons']['2026'] == dict(season=2026, rostered=3, identified=2, resolvable=0, missing=1,
+                                             unrostered=0,
                                              missing_players=[dict(season=2026, player_id=3, madden_pgid=103,
                                                                    name='Gamma', full_name='Gamma Full',
-                                                                   first_season=2026)])
-    assert report['seasons']['2027'] == dict(season=2027, rostered=2, profiled=0, missing=2,
+                                                                   first_season=2026)],
+                                             unrostered_players=[])
+    assert report['seasons']['2027'] == dict(season=2027, rostered=2, identified=0, resolvable=0, missing=2,
+                                             unrostered=0,
                                              missing_players=[dict(season=2027, player_id=3, madden_pgid=103,
                                                                    name='Gamma', full_name='Gamma Full',
                                                                    first_season=2026),
                                                               dict(season=2027, player_id=4, madden_pgid=104,
                                                                    name='Delta', full_name='Delta Full',
-                                                                   first_season=2027)])
-    assert report['totals'] == dict(rostered=5, profiled=2, missing=3)
+                                                                   first_season=2027)],
+                                             unrostered_players=[])
+    assert report['totals'] == dict(rostered=5, identified=2, resolvable=0, missing=3, unrostered=0)
+    assert report['unrostered'] == []
     assert [(m['player_id'], m['season'], m['first_season']) for m in report['missing']] == [
         (3, 2026, 2026), (3, 2027, 2026), (4, 2027, 2027)]
     table = capsys.readouterr().out
     assert 'season' in table and 'rostered' in table and 'missing' in table
+    assert 'identified' in table and 'resolvable' in table and 'unrostered' in table
     assert 'missing 2026 player 3 pgid 103 Gamma (first season 2026)' in table
+
+
+def test_identified_resolvable_and_unrostered_newcomers_are_counted_separately(monkeypatch, tmp_path, capsys):
+    """M-3188 M2: a `save-pgid` identity, a `db-player` alias and an unrostered newcomer are three different gaps."""
+    fake = Conn(Cursor(
+        rostered=[row(2027, 5, 'Identified', 105, 2027),      # save-pgid identity only
+                  row(2027, 6, 'Resolvable', None, 2027),     # db-player only (the loaded player)
+                  row(2027, 7, 'Neither', 107, 2027)],        # rostered, no identity: missing
+        aliases=['105'], bindings=[], db_players=['6'],
+        unrostered=[(2027, 8, 'Unrostered', 'Unrostered Full', 108)]))
+    monkeypatch.setattr(cli, '_connect', lambda dsn: fake)
+    out = tmp_path / 'report.json'
+    assert cli.main(args('--out', out)) == L.EXIT_UNRESOLVED
+    report = json.loads(out.read_text())
+    assert report['seasons']['2027']['rostered'] == 3
+    assert report['seasons']['2027']['identified'] == 1
+    assert report['seasons']['2027']['resolvable'] == 1
+    assert report['seasons']['2027']['missing'] == 1
+    assert [m['player_id'] for m in report['seasons']['2027']['missing_players']] == [7]
+    assert report['seasons']['2027']['unrostered'] == 1
+    assert [u['player_id'] for u in report['seasons']['2027']['unrostered_players']] == [8]
+    assert report['totals'] == dict(rostered=3, identified=1, resolvable=1, missing=1, unrostered=1)
+    assert [(u['player_id'], u['first_season'], u['madden_pgid']) for u in report['unrostered']] == [
+        (8, 2027, 108)]
+    text = capsys.readouterr().out
+    assert 'unrostered newcomer 2027 player 8 pgid 108 Unrostered' in text
 
 
 def test_every_rostered_player_identified_exits_zero(monkeypatch, capsys):
@@ -161,10 +196,10 @@ def test_season_narrows_the_table_but_keeps_first_seasons(database, tmp_path, ca
     assert cli.main(args('--season', 2027, '--out', out)) == L.EXIT_UNRESOLVED
     report = json.loads(out.read_text())
     assert list(report['seasons']) == ['2027'] and report['season'] == 2027
-    assert report['totals'] == dict(rostered=2, profiled=0, missing=2)
+    assert report['totals'] == dict(rostered=2, identified=0, resolvable=0, missing=2, unrostered=0)
     assert [(m['player_id'], m['first_season']) for m in report['missing']] == [(3, 2026), (4, 2027)]
     numbers = [line.split() for line in capsys.readouterr().out.splitlines() if line.strip()[:1].isdigit()]
-    assert ['2027', '2', '0', '2'] in numbers and not [n for n in numbers if n[0] == '2026']
+    assert ['2027', '2', '0', '0', '2', '0'] in numbers and not [n for n in numbers if n[0] == '2026']
 
 
 def test_first_season_is_the_first_appearance_even_before_signing(monkeypatch, tmp_path):

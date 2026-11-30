@@ -25,8 +25,10 @@ postgres; personality/lifecycle_store.py is imported only here; --dry-run rolls 
 
 `arrivals` is the coverage measurement the arrival rule exists for (docs/in_progress/PLAYER_IDENTITY_ARRIVALS_PLAN.md
 §2.4): read-only, it lists every rostered player the universe has no identity for, per season, with each missing
-player's first season (the season the arrival rule keys on, risk R2). It exits 3 while any rostered player is
-missing, so a season of missed identity cannot pass silently.
+player's first season (the season the arrival rule keys on, risk R2), and counts **identified** (`save-pgid`),
+**resolvable** (`db-player`) and **unrostered newcomers** (plan D3) separately — they are different questions and
+used to differ by about 600 player-seasons (M-3188 M2). It exits 3 while any rostered player is missing, so a
+season of missed identity cannot pass silently.
 
 A tuning database takes the reviewed import in four commands: `export` its current state (the preview's
 `--existing` input), `preview` a manifest from the same save snapshot and have JR review it, `apply --snapshot`
@@ -351,9 +353,15 @@ def _arrivals_rows(cur, universe, season):
     plan's definition, §2.4) and for a player's first season (`MIN(player_seasons.season)` over **every** row, so
     a first appearance before he was signed still dates him — JR 2026-11-30 D3). `persona_core_aliases` and
     `persona_lifecycle_bindings` are authoritative for who the universe has an identity for: the `save-pgid:`
-    namespace in both tables, plus the `db-player` namespace the save load and `bind-players` write, which is how
-    a tuning database's loaded players are already identified. Identity external ids are TEXT, so a pgid
-    compares as a string."""
+    namespace in both tables is **identified** (the identity the arrival rule allocates), and the `db-player`
+    namespace the save load and `bind-players` write is **resolvable** (what a relationship envelope's subject
+    needs), which is how a tuning database's loaded players are already identified. They are not the same set
+    (M-3188 M2): a player can be identified and not resolvable. Identity external ids are TEXT, so a pgid
+    compares as a string.
+
+    The third set M2 asked for is **unrostered newcomers** (plan D3): players whose first season is `season` and
+    who were never on a roster that season, with no identity. The hook allocates them at first appearance, so they
+    are coverage too, but they are not a rostered player-season and U3 used to miss them."""
     cur.execute('SELECT universe_id, registration FROM persona_lifecycle_universes ORDER BY universe_id')
     registrations = {str(uid): reg for uid, reg in cur.fetchall()}
     universe_id = _single_universe(sorted(registrations), universe)
@@ -383,53 +391,101 @@ def _arrivals_rows(cur, universe, season):
                    WHERE universe_id = %s AND role = 'player' AND namespace = 'db-player' AND valid_to IS NULL''',
                 (universe_id,))
     player_ids = {str(r[0]) for r in cur.fetchall()}
+    # Newcomers of the season who were never rostered in it: first season of every player with player_seasons
+    # history, kept only where that first season has no rostered row (plan D3; M-3188 M2).
+    sql = '''SELECT f.first_season, p.id, p.player_name, p.full_name, p.madden_pgid
+             FROM players p
+             JOIN (SELECT player_id, MIN(season) AS first_season FROM player_seasons GROUP BY player_id) f
+               ON f.player_id = p.id
+             WHERE NOT EXISTS (SELECT 1 FROM player_seasons ps WHERE ps.player_id = p.id
+                               AND ps.season = f.first_season AND ps.team_id IS NOT NULL)'''
+    params = ()
+    if season is not None:
+        sql += ' AND f.first_season = %s'
+        params = (int(season),)
+    cur.execute(sql + ' ORDER BY f.first_season, p.id', params or None)
+    unrostered = cur.fetchall()
     return dict(universe_id=universe_id, namespace=namespace, rostered=rostered, pgids=pgids,
-                player_ids=player_ids)
+                player_ids=player_ids, unrostered=unrostered)
 
 
 def arrivals_report(rows, season=None):
-    """The report: per season, how many rostered players the universe has an identity for, and who it does not."""
-    seasons, missing = {}, []
+    """The report: per season, how many rostered players the universe has an identity for, and who it does not.
+
+    `identified` (a `save-pgid` identity) and `resolvable` (a `db-player` alias) are counted separately, because
+    M-3164 counted `db-player` and U3 counted either alias and the two numbers differ by about 600 player-seasons
+    (M-3188 M2). `missing` is rostered minus either, so the exit code keeps its meaning. `unrostered` counts the
+    season's newcomers who were never rostered in it and have no identity (plan D3)."""
+    seasons, missing, unrostered = {}, [], []
     for ssn, player_id, name, full_name, pgid, first in rows['rostered']:
-        bucket = seasons.setdefault(int(ssn), dict(season=int(ssn), rostered=set(), profiled=set(), missing=[]))
+        bucket = seasons.setdefault(int(ssn), dict(season=int(ssn), rostered=set(), identified=set(),
+                                                   resolvable=set(), missing=[], unrostered=[]))
         player_id = int(player_id)
         bucket['rostered'].add(player_id)
-        identified = (pgid is not None and str(pgid) in rows['pgids']) or str(player_id) in rows['player_ids']
+        identified = pgid is not None and str(pgid) in rows['pgids']
+        resolvable = str(player_id) in rows['player_ids']
         if identified:
-            bucket['profiled'].add(player_id)
+            bucket['identified'].add(player_id)
+        if resolvable:
+            bucket['resolvable'].add(player_id)
+        if identified or resolvable:
             continue
         entry = dict(season=int(ssn), player_id=player_id, madden_pgid=None if pgid is None else int(pgid),
                      name=name, full_name=full_name, first_season=None if first is None else int(first))
         bucket['missing'].append(entry)
         missing.append(entry)
+    for first, player_id, name, full_name, pgid in rows.get('unrostered') or []:
+        first = int(first)
+        bucket = seasons.setdefault(first, dict(season=first, rostered=set(), identified=set(),
+                                                resolvable=set(), missing=[], unrostered=[]))
+        player_id = int(player_id)
+        if (pgid is not None and str(pgid) in rows['pgids']) or str(player_id) in rows['player_ids']:
+            continue                       # already identified, so not a gap (still not a rostered player-season)
+        entry = dict(season=first, player_id=player_id,
+                     madden_pgid=None if pgid is None else int(pgid), name=name, full_name=full_name,
+                     first_season=first)
+        bucket['unrostered'].append(entry)
+        unrostered.append(entry)
     table = {}
     for ssn in sorted(seasons):
         bucket = seasons[ssn]
-        table[str(ssn)] = dict(season=ssn, rostered=len(bucket['rostered']), profiled=len(bucket['profiled']),
-                               missing=len(bucket['missing']),
-                               missing_players=sorted(bucket['missing'], key=lambda e: e['player_id']))
+        table[str(ssn)] = dict(season=ssn, rostered=len(bucket['rostered']),
+                               identified=len(bucket['identified']), resolvable=len(bucket['resolvable']),
+                               missing=len(bucket['missing']), unrostered=len(bucket['unrostered']),
+                               missing_players=sorted(bucket['missing'], key=lambda e: e['player_id']),
+                               unrostered_players=sorted(bucket['unrostered'], key=lambda e: e['player_id']))
     missing.sort(key=lambda e: (e['first_season'] if e['first_season'] is not None else 0, e['season'],
                                 e['player_id']))
+    unrostered.sort(key=lambda e: (e['first_season'] if e['first_season'] is not None else 0, e['player_id']))
     totals = dict(rostered=sum(s['rostered'] for s in table.values()),
-                  profiled=sum(s['profiled'] for s in table.values()),
-                  missing=len(missing))
+                  identified=sum(s['identified'] for s in table.values()),
+                  resolvable=sum(s['resolvable'] for s in table.values()),
+                  missing=len(missing), unrostered=len(unrostered))
     return dict(universe_id=rows['universe_id'], namespace=rows['namespace'],
-                season=None if season is None else int(season), seasons=table, totals=totals, missing=missing)
+                season=None if season is None else int(season), seasons=table, totals=totals, missing=missing,
+                unrostered=unrostered)
 
 
 def _print_arrivals(report):
-    header = f"{'season':>7} {'rostered':>9} {'profiled':>9} {'missing':>8}"
+    header = f"{'season':>7} {'rostered':>9} {'identified':>11} {'resolvable':>11} {'missing':>8} {'unrostered':>11}"
     lines = [f"universe {report['universe_id']} ({report['namespace']})", header, '-' * len(header)]
     for key in sorted(report['seasons']):
         s = report['seasons'][key]
-        lines.append(f"{s['season']:>7} {s['rostered']:>9} {s['profiled']:>9} {s['missing']:>8}")
+        lines.append(f"{s['season']:>7} {s['rostered']:>9} {s['identified']:>11} {s['resolvable']:>11} "
+                     f"{s['missing']:>8} {s['unrostered']:>11}")
     t = report['totals']
-    lines.append(f"{'total':>7} {t['rostered']:>9} {t['profiled']:>9} {t['missing']:>8}")
+    lines.append(f"{'total':>7} {t['rostered']:>9} {t['identified']:>11} {t['resolvable']:>11} "
+                 f"{t['missing']:>8} {t['unrostered']:>11}")
     if report['missing']:
         lines.append('')
         for m in report['missing']:
             lines.append(f"missing {m['season']} player {m['player_id']} pgid {m['madden_pgid']} {m['name']}"
                          f" (first season {m['first_season']})")
+    if report.get('unrostered'):
+        lines.append('')
+        for u in report['unrostered']:
+            lines.append(f"unrostered newcomer {u['first_season']} player {u['player_id']} pgid {u['madden_pgid']} "
+                         f"{u['name']}")
     print('\n'.join(lines))
 
 

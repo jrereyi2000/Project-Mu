@@ -331,34 +331,51 @@ def _staff_people(staff, by_scope, cutoff, issues):
     return people
 
 
-def _pgid_seen_before(existing, universe, season, pgid, pgid_ns):
+def _seen_index(existing):
+    """The two lookup sets `_pgid_seen_before` needs, built once per inventory (M-3188 M1).
+
+    None in, None out: a caller without an export has *unknown* state, never "everything is new". The old shape
+    scanned every binding and every person once per player (auditor: ~3,228 players x ~10,847 rows on
+    p5_shadow), which is most of a no-op ingest's cost."""
+    if existing is None:
+        return None
+    bindings = {(b.get('namespace'), str(b.get('external_id'))) for b in existing.get('bindings') or []}
+    players = {str(p.get('source_person_id')) for p in existing.get('people') or [] if p.get('role') == 'player'}
+    return bindings, players
+
+
+def _pgid_seen_before(index, universe, season, pgid, pgid_ns):
     """True when the universe already knows this pgid, False when it has never seen it, None when unknown.
 
-    `existing` is `lifecycle_store.export_state` (its `bindings` and `people` lists) or None when the caller
+    `index` is `_seen_index(existing)` (the export's `bindings` and `people` as sets) or None when the caller
     has no export at all. None is *unknown*, never "new": without an export the arrival branch must not fire,
     so every existing caller keeps its current behaviour. A binding of any state counts as seen (a pgid is
     lifetime-scoped; reuse needs a new lifetime and a reviewed mapping), as does an existing player person
-    already carrying the identity this cutoff would mint."""
-    if existing is None:
+    already carrying the identity this cutoff would mint. `persona_core_aliases` is not read separately
+    (M-3188 LOW 1): every lifecycle binding that carries a core alias is already in `bindings`, and the auditor
+    measured the same result on p5_shadow, so this stays a note rather than a behaviour change."""
+    if index is None:
         return None
-    key = (pgid_ns, str(int(pgid)))
-    for binding in existing.get('bindings') or []:
-        if (binding.get('namespace'), str(binding.get('external_id'))) == key:
-            return True
-    spid = roster_person_id(universe['universe_id'], season, pgid)
-    for person in existing.get('people') or []:
-        if person.get('role') == 'player' and str(person.get('source_person_id')) == spid:
-            return True
-    return False
+    bindings, players = index
+    if (pgid_ns, str(int(pgid))) in bindings:
+        return True
+    return roster_person_id(universe['universe_id'], season, pgid) in players
 
 
-def validate_inventory(snapshot, classifications, *, universe, cutoff, staff=None, existing=None):
+def validate_inventory(snapshot, classifications, *, universe, cutoff, staff=None, existing=None,
+                       first_seasons=None):
     """Complete inventory of the snapshot's Draft/Signed/PracticeSquad/FreeAgent people plus supplied staff.
 
     Rejects a league-stamp mismatch, and at the universe's start cutoff a snapshot that isn't the registered
     starting snapshot. Nothing is created here; unresolved people are pending, conflicts quarantined.
     `existing` (an export_state dict) lets a post-anchor cutoff tell an arrival from a known person under a
-    new pgid; None means the state is unknown and nothing is allocated by the arrival branch."""
+    new pgid; None means the state is unknown and nothing is allocated by the arrival branch.
+
+    `first_seasons` ({pgid: the player's earliest `player_seasons.season`}, from the database) implements plan
+    R2 (M-3188 M3): an arrival whose first season is earlier than the cutoff season was missed by an earlier
+    hook (disabled, failed or late), so keying him to this cutoff season would be wrong for life. He stays
+    pending with `arrival_before_cutoff` and is left to the reviewed back-allocation path. None means the
+    caller has no first-season evidence and the arrival branch behaves as before."""
     validate_universe(universe)
     cutoff = validate_cutoff(cutoff)
     if (snapshot.get('meta') or {}).get('game_year') != 27:
@@ -376,6 +393,8 @@ def validate_inventory(snapshot, classifications, *, universe, cutoff, staff=Non
     season = cutoff['season']
     draft_season = season + 1        # load_save convention: a season's save carries the coming class
     pgid_ns = pgid_namespace(universe)
+    seen = _seen_index(existing)
+    first_seasons = {int(k): int(v) for k, v in (first_seasons or {}).items() if v is not None}
     issues, people = [], []
     players = snapshot.get('players') or []
     pgid_counts = {}
@@ -401,7 +420,7 @@ def validate_inventory(snapshot, classifications, *, universe, cutoff, staff=Non
             people.append(_person('player', None, cutoff, [pgid_alias], source, status='quarantined',
                                   reason='duplicate_pgid'))
             continue
-        seen_before = _pgid_seen_before(existing, universe, season, pgid, pgid_ns)
+        seen_before = _pgid_seen_before(seen, universe, season, pgid, pgid_ns)
         if status == 'Draft':
             if in_class is not None and pgid not in in_class:
                 issues.append(dict(kind='draft_status_outside_class', pgid=pgid))
@@ -417,6 +436,16 @@ def validate_inventory(snapshot, classifications, *, universe, cutoff, staff=Non
         elif seen_before is False:
             # A pgid the universe has never seen after the anchor is an arrival, never a re-keying: the key
             # embeds the season of first appearance, so it stays his for life (PLAYER_IDENTITY_ARRIVALS_PLAN §2.1).
+            first = first_seasons.get(int(pgid))
+            if first is not None and first < season:
+                # Plan R2 (M-3188 M3): a newcomer whose database history starts before this cutoff season was
+                # missed by an earlier hook, so this season is not his. Leave him pending for the reviewed
+                # back-allocation instead of keying him to the wrong season for life.
+                issues.append(dict(kind='arrival_before_cutoff', pgid=pgid, first_season=first,
+                                   cutoff_season=season))
+                people.append(_person('player', None, cutoff, [pgid_alias], source, status='pending',
+                                      reason='arrival_before_cutoff'))
+                continue
             spid = roster_person_id(universe['universe_id'], season, pgid)
             scopes = [f'arrival:{season}', f'person:player:{spid}']
         else:
@@ -441,10 +470,14 @@ def validate_inventory(snapshot, classifications, *, universe, cutoff, staff=Non
     _mark_collisions(people, issues)
     people.sort(key=_person_sort)
     issues.sort(key=canonical_json)
+    input_hashes = dict(snapshot=snap_hash, classifications=canonical_hash(classifications or {}),
+                        staff=canonical_hash(staff or []))
+    if first_seasons:
+        # Only present when the caller supplied the evidence, so a caller without it hashes exactly as before.
+        input_hashes['first_seasons'] = canonical_hash({str(k): v for k, v in sorted(first_seasons.items())})
     inventory = dict(schema=SCHEMA, kind='inventory', universe=deepcopy(universe), cutoff=cutoff,
                      reader_version=(snapshot.get('meta') or {}).get('reader_version'),
-                     input_hashes=dict(snapshot=snap_hash, classifications=canonical_hash(classifications or {}),
-                                       staff=canonical_hash(staff or [])),
+                     input_hashes=input_hashes,
                      # The reviewed receipts themselves ride along: the applied batch is the durable record of
                      # what classified whom, and consumers (the scouting directors' staff:scout) read them there.
                      classifications=deepcopy(classifications or {}),
