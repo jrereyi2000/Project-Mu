@@ -9,6 +9,15 @@ stats inside the 2015–2025 band), but one stat is **2.22 band widths** out, ov
 (`RB.rec_yards.p50`). So P4's supersim work is real work, and per JR's 2026-11-09 rule it starts from the
 **running Sabos FranchiseMod 1.3 values** for the failing areas, never from vanilla.
 
+> **Update 2026-11-29 — this verdict stands for `Mu Base`, and P4-02 has since PASSED on the
+> D48 repack.** `d48-supersim-baseline-v3` (3 regular-season repeats under `Mu Tune`: the 18-mod D48 base with
+> `Mu_FranchiseOnly_b3487916` + `Mu_FranchiseSupersimB3487916`) scored **0.239 / 0.209 / 0.244**, mean
+> **0.2307**, σ 0.0189, with **0 of 398 stats beyond 2.0 band widths** on the per-stat median (worst 1.66) —
+> on launches that proved themselves (`applied_verified`, `data_path_source: datapath_old`, landing `modded`).
+> So the installed **Sabos supersim values pass the gate**; what fails in this P4-01 run is the `Mu Base`
+> packaging, not the tuning data. Numbers, proof and the two defects found: `P4_06_SUPERSIM_TUNE.md` §6.
+
+
 ## 1. Method
 
 | Step | Command | What it did |

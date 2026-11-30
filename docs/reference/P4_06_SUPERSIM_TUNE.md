@@ -125,3 +125,60 @@ step in `WSL_VSOCK_INTEROP.md` §6.
 Nothing was applied. `CAREER-MU2026` and `CAREER-MUBASE` were not written, no real franchise database was
 touched, and no engine constant was changed. Leaving `Mu Tune` installed or switching back to `Mu Base` is JR's
 call, as is folding any accepted value into a `Mu Base`-level mod.
+
+## 6. The modded D48 baseline, 2026-11-29 — P4-02 passes
+
+The baseline above (iter 0, `0.2180`) was measured on a **vanilla** start: `M-3036` retracted
+`d48-supersim-baseline` (`0.3947`) and `d48-supersim-baseline-v2` (`0.3957`) because both landed on
+`MAIN_MENU_RAIL` with `<install>\datapath` unconsumed, and `d48-supersim-tune` iter 1 (`0.403`) with them — four
+seasons of vanilla Madden scored as if they were the D48 repack. The launch gate in §2.4/`M-3037` exists because
+of that. This section replaces those numbers with one taken on a launch that proves itself.
+
+**Run:** `d48-supersim-baseline-v3`, 2026-11-29 22:02–22:54 EST, `orchestrator-10` (`deepseek-v4.1-flash`),
+`pc:pc1` fencing token 36, `HEAD efd8bae0`. Pack `Mu Tune` = the 18-mod D48 base
+(`Mu_FranchiseOnly_b3487916.fbmod` + `Mu_FranchiseSupersimB3487916.fbmod` enabled, no `Mu_MuTuneD48*` overlay),
+`CAREER-SB22FIXED` → `CAREER-TUNE-DSBX`, `--to regular-season-end`, 3 repeats.
+
+| repeat | score | inside 2.0 band widths | worst stat (score) |
+|---|---|---|---|
+| 1 | **0.239** | 398 / 398 | `RB.rec_yards.rank25` 1.66 |
+| 2 | **0.209** | 398 / 398 | `WR.receptions.rank25` 1.44 |
+| 3 | **0.244** | 397 / 398 | `RB.rec_yards.rank25` 2.04 |
+
+**Mean 0.2307, σ 0.0189 (population 0.0155).** The gate's measure is the per-stat median over the repeats:
+**0 of 398 stats exceed 2.0 band widths, worst 1.66.** `RB.rec_yards.rank25` reaches 2.04 in repeat 3 alone and
+does not reach the median. **P4-02 is therefore PASS** (`docs/CLOSE_OUT_CHECKLIST.md`), with the caveat that the
+gate's own pass rule — "Sabos used as-is; supersim not tuned" — is what the measurement says, and JR directed one
+more iteration anyway, so this 0.2307 is the number a tuned delta has to beat.
+
+**Launch proof, per repeat** (`repeat_<n>/launch_<n-1>/result.json`):
+
+| repeat | route | applied | data path | landing | process |
+|---|---|---|---|---|---|
+| 1 | `task:Mu Madden Research Launch` | `true` | `datapath_old` | `modded` / `FRANCHISE_LANDING` | `pid 69636`, `started 1796009383.0` |
+| 2 | `already_running` | `true` | `datapath_old` | `modded` | same pid and start |
+| 3 | `already_running` | `true` | `datapath_old` | `modded` | same pid and start |
+
+That is JR's repeat-pin ruling (`M-3052`/`M-3055`) satisfied on live receipts, and the task route loading the
+mods again after `M-3036` measured `cmd-start` 4/5 vanilla.
+
+**Why a driver and not the loop.** `engines.tuning.supersim_loop`'s baseline iteration still builds and installs a
+tuning overlay, and `tools.mod_builder.install` rewrites `Mu Tune` as `Mu Base` + that one mod — which drops the
+18-mod D48 base. `data/tuning/runs/d48-supersim-tune/drive.py` repairs that with a pack reseed for tuning
+iterations; a *baseline* needs no mod at all, so
+`data/tuning/runs/d48-supersim-baseline-v3/drive.py` takes the loop's own proven pieces
+(`read_launch_receipt` / `launch_gate` / `_score_snapshot` / `_launch_env`) and skips only the build: clone →
+`launch --pack "Mu Tune"` under `MU_LAUNCH_TASK` → gate → `sim-season` → `pc_save_reader` → `compare`. It is
+resumable per repeat (`snapshot.json` present = scored), which is why two interrupted attempts cost time but no
+evidence.
+
+**Two defects found on the way (both reported, neither blocking):**
+1. **`M-3085` — the franchise tile OCR.** `CAREER-TUNE-DSBV` reads as `TUNE-DSW` on every frame of CURRENT
+   FRANCHISES (the `B` dropped, the `V` read `W`), so `_walk_to_tile` never matches the border and `sim-season`
+   hands back "couldn't find the TUNE-DSBV tile" **on a tile that is highlighted on screen**. `_tile_fold` only
+   folds trailing-digit glyphs, so a mid-name error or a dropped letter cannot fold back. Worked around here by
+   cloning to `CAREER-TUNE-DSBX`; the matcher itself is an offline builder item.
+2. **`clear_applied_tree` costs a full pack copy.** Deleting `ModData\Mu Tune` (which the consumption proof
+   requires) makes MMC re-copy ~294 MB before it launches, ~4–5 min per run. Measured this run: 150 MB → 294 MB
+   in 20 s. A tuning iteration pays it once per iteration by design; a rerun of the driver pays it again.
+
