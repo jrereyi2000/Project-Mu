@@ -423,5 +423,19 @@ the mean, not all 398 bands — 96 of the 152 still outside are under 0.5 widths
   settings, both inside the 0.03 noise gate.
 
 **Where it lives:** `Mu Tune` = the 18-mod D48 base + `Mu_MuTuneD48FumbleProbe.fbmod` last (19 enabled).
-**`Mu Base` is untouched.** Moving the eleven values into `Mu Base` (or a league-level mod) is `P4-07` and is JR's
-decision (`M-1413` §4: deltas stay in `Mu Tune` until final).
+**`Mu Base` carries the final mod as of 2026-11-30 (JR: the values are final, install them).**
+`Mu_SupersimP4Final.fbmod` — **self-contained**: all 157 supersim assets at the Sabos values (the b3487916 repack)
+*plus* the eleven tuned fields, 162 resources, `mod_builder check` OK — so it does not depend on which base pack
+enables Sabos (`Mu Base` ships `FranchiseMod1.3` **disabled**, which is why a bare overlay would have left 187
+assets vanilla). Installed as `Mu Base`'s last enabled mod (69 entries, 18 enabled), with the manager config
+backed up as `manager_config.backup-20261130-114806-before-mu-base.json`.
+
+**Verified on `Mu Base` itself**, three full seasons on `CAREER-TUNE-MBAS` (`mu-base-verify`): **0.1730**
+(0.186 / 0.168 / 0.165, σ 0.0114) against the `Mu Tune` candidate's 0.1707 (σ 0.0055) — a 0.002 difference, inside
+noise — with **0 of 398 stats over 2.0 band widths in every repeat**, and the tuned effects present:
+`RB.rec_yards.p50` 213 (inside band), `RB.rec_yards.rank25` 200, `league.turnovers_per_team_game` 1.18
+(inside band), `league.points_per_team_game` 23.14 (inside). The first repeat of a Mu Base launch was gated by
+JR's own launch (`applied_verified`, `data_path_source: datapath_old` on `ModData\Mu Base`, a modded
+`FRANCHISE_LANDING`), and repeats 2–3 reused that process.
+
+`Mu Tune` keeps its tuning overlay, so both packs measure the same way; `P4-07` is ☑ on that evidence.
