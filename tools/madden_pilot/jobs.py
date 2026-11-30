@@ -2410,7 +2410,9 @@ class _OfflineContinue:
     an attempt is made, so one receipt can never say both "skipped" and "clicked". An instance that
     was **never polled** (a refusal or a driver failure before the window wait) says
     `skipped: "not polled"`: `None` means "a press was attempted" and must not stand for a wait that
-    never ran (audit-cp M-3141 LOW-1).
+    never ran (audit-cp M-3141 LOW-1). A poll that ran without pressing says its own reason instead
+    of leaving "not polled" behind on an enabled box (audit-cp M-3177 R2): `"game window up"`,
+    `"no attempts left"`, `"waiting for the gap"` and `"window read failed"`.
     """
 
     def __init__(self, windows=None, click=None, keep=False, dry_run=False,
@@ -2451,16 +2453,22 @@ class _OfflineContinue:
             self.receipt["skipped"] = "--keep-splash"
             return
         if game_window:
-            return                                    # the game is on screen: nothing to press
+            # The poll ran and found the game already up: there is nothing to press, and saying
+            # "not polled" here would hide that on PC-2 (audit-cp M-3177 R2).
+            self.receipt["skipped"] = "game window up"
+            return
         if len(self.receipt["attempts"]) >= self.attempts_max:
+            self.receipt["skipped"] = "no attempts left"
             return
         now = self._clock()
         if self._last_at is not None and now - self._last_at < self.gap:
+            self.receipt["skipped"] = "waiting for the gap"
             return
         try:
             splash = self._windows()
         except Exception as error:                    # noqa: BLE001 - a failed read never fails a launch
             self.receipt["errors"].append(_splash_error(error))
+            self.receipt["skipped"] = "window read failed"
             return
         if not splash:
             self.receipt["skipped"] = "no offline splash"
@@ -6056,6 +6064,7 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         head = {"year": None, "phase": "WEEK", "week": week}
     progress.update(start_week=head.get("week"), start_phase=head["phase"], end_week=head.get("week"))
     start_phase = head["phase"]
+    start_week = head.get("week") if isinstance(head.get("week"), int) else None
     last_week_read = head.get("week") if head.get("phase") == "WEEK" and \
         isinstance(head.get("week"), int) else None
     weeks = 0
@@ -6091,13 +6100,28 @@ def sim_season(pilot, save=None, to="regular-season-end", watcher=None, folder=N
         progress.update(weeks_simmed=weeks, end_week=head.get("week"), end_phase=head["phase"])
     if kind == "regular-season-end" and head.get("phase") != "WEEK" and start_phase == "WEEK":
         # `regular-season-end` is proved, not assumed (audit-cp M-3147 LOW-1): a hub card read as a
-        # postseason phase ended a v1 baseline at week 13 while the run still reported `ok`. The
-        # last regular-season header the run itself read is the evidence — the season is over only
-        # once week 18 has been passed — so a phase word that arrives before it hands back naming
-        # both, instead of reporting a season that was never simmed.
-        if not (isinstance(last_week_read, int) and last_week_read >= 18):
-            pilot.stop(f"sim-season stopped at {head} after {weeks} week(s), but the last regular-season "
-                       f"header it read was week {last_week_read}: the regular season is not complete, so "
+        # postseason phase ended a v1 baseline at week 16 (its save held 240 of 272 games played,
+        # though only 13 weeks had been simmed) while the run still reported `ok`. Two proofs hold
+        # it, and both must pass:
+        #
+        # * the last regular-season header the run itself read is week 18, and
+        # * the run simmed enough weeks to get there (audit-cp M-3177 R1): one advance is one week,
+        #   so a season that began at week S cannot be over before S + weeks simmed has passed week
+        #   18 — that is 19, the postseason. `d48-rb-route-probe/iter_0000/pilot_1` read WEEK 13 as
+        #   "WEEK 18" one advance after WEEK 12, so the week proof alone accepted a jump of six
+        #   weeks and the mtime fallback then walked the header into POSTSEASON. Every complete run
+        #   on disk satisfies S + weeks >= 19 (the 2026-11-30 replay's pairs are 1+18, 2+17, 3+16,
+        #   4+15, 6+13, 12+7 and 14+5), and the known partials fail it (4+10, and 4+13 for each v1
+        #   baseline).
+        #
+        # A phase word that arrives before either proof hands back naming all of it, instead of
+        # reporting a season that was never simmed.
+        proved_week = isinstance(last_week_read, int) and last_week_read >= 18
+        proved_advances = isinstance(start_week, int) and start_week + weeks >= 19
+        if not (proved_week and proved_advances):
+            pilot.stop(f"sim-season stopped at {head} after {weeks} week(s) from week {start_week}, but the "
+                       f"last regular-season header it read was week {last_week_read} and {weeks} advance(s) "
+                       f"from week {start_week} cannot pass week 18: the regular season is not complete, so "
                        f"the run is handed back rather than reported ok", Stuck)
     saved = _savepoint(pilot, tile_name(save).removesuffix("-AUTOSAVE"))
     if not save.upper().endswith("-AUTOSAVE") and auto_path.is_file() and \
