@@ -130,8 +130,9 @@ P5-02 asks whether the producers and relationship ledgers are **complete** over 
   `event_vanished` corrections and re-emitted 1,491 new ones, so 2,982 of the 135,168 rows exist only because one
   tick was processed twice. A replay is safe per **stop** (`stop` is now part of the run key), not per tick.
 - **2,325 of 3,236 profiles** produced at least one event; the remainder is people who never held a
-  role, tenure or treatment window in this season, not a coverage hole (the per-stop count equals the
-  live population for that stop).
+  role, tenure or treatment window in this season. **Every one of those profiles is a player**, so this is 72% of
+  the players and 0% of the coaches — and the per-stop count it used to be read against includes the re-scan
+  artifacts above, so it is not "the live population" either.
 - **29 pending events is not a drained ledger.** The queue only grew (13 → 28 → 29) and never drained: every row
   is a `hot_seat_kept@producers-v2` situation for a `db-coach`/`db-coordinator` alias, held `subject_unresolved`
   because no coach had a lifecycle profile (audit-cp MED-1). The producers' coach half — fired, promoted, hired,
