@@ -213,6 +213,7 @@ def test_the_direct_route_records_its_route_pack_state_and_caps(tmp_path, notice
                                        "record": {"path": None, "tile": None, "answer": "none"}})
     assert out["status"] == "ok", out
     assert out["launch_route"] == "direct-exe"
+    assert out["launch_start"] == "direct-exe"
     assert out["command"] == jobs.direct_exe_command(str(exe))
     assert ran == [jobs.direct_exe_command(str(exe))]
     assert out["cwd"] == str(exe.parent)
@@ -270,6 +271,7 @@ def test_a_missing_direct_exe_is_refused_before_a_key_or_a_start(tmp_path, notic
     assert "is not on this machine" in out["why"] and "Madden27.exe" in out["why"]
     assert ran == [] and fake.keys == [] and fake.looks == 0
     assert out["launch_route"] == "direct-exe" and out["launch_caps"]["timeout"]
+    assert out["launch_start"] == "direct-exe"
 
 
 def test_a_direct_start_needs_the_pack_applied(tmp_path, notices):

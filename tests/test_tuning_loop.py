@@ -462,13 +462,16 @@ def write_receipt(moddata, builds_root, run="unit", version=None, entries=None, 
 
 
 def write_launch_receipt(cmd, *, applied_verified=True, data_path_verified=True,
-                         data_path_actual=None, applied_why=None, expected=None, write=True):
+                         data_path_actual=None, applied_why=None, expected=None, write=True,
+                         landing_screen="modded", landing_screen_name="FRANCHISE_LANDING",
+                         launch_start="cmd-start"):
     """Plays the pilot's `launch`: writes its `result.json` into the repeat's own `--run-dir`.
 
     The tuning loop reads this receipt before it sims a season (audit-cp M-2986 HIGH-1): `applied_verified`
-    proves MMC applied the build, and on the MMC route `data_path_verified` proves the game's command line
-    carried this pack's `-dataPath`. `data_path_actual` defaults to what each verdict would carry.
-    Returns the path written, or None."""
+    proves MMC applied the build, on the MMC route `data_path_verified` proves the game consumed this pack's
+    datapath, and `landing_screen` proves the pack loaded into the UI (audit-cp M-3037 — `modded` by default;
+    pass `vanilla` to play M-3036's retracted shape). `data_path_actual` defaults to what each verdict would
+    carry, and `launch_start` names the start route the receipt records. Returns the path written, or None."""
     if not write or "--run-dir" not in cmd:
         return None
     where = Path(cmd[cmd.index("--run-dir") + 1])
@@ -481,7 +484,10 @@ def write_launch_receipt(cmd, *, applied_verified=True, data_path_verified=True,
         applied.update(reason=applied_why, why=applied_why)
     receipt = {"job": "launch", "status": "ok", "pack": S.PACK, "applied_verified": applied_verified,
                "applied": applied, "data_path_expected": expected,
-               "data_path_actual": data_path_actual, "data_path_verified": data_path_verified}
+               "data_path_actual": data_path_actual, "data_path_verified": data_path_verified,
+               "data_path_source": "datapath_old" if data_path_verified is True else "command_line",
+               "launch_start": launch_start, "landing_screen": landing_screen,
+               "landing_screen_name": landing_screen_name}
     path = where / "result.json"
     path.write_text(json.dumps(receipt))
     return path
@@ -608,6 +614,10 @@ def test_a_run_without_direct_exe_builds_the_mmc_launch_byte_for_byte(tmp_path):
     # The scored entry names what the launch's receipt proved about the game's own command line.
     assert entry["data_path_verified"] is True
     assert entry["data_path_actual"] == "ModData\\Mu Tune"
+    # ... and, under M-3037, both the start route and the landing signal it gated on.
+    assert entry["launch_start"] == "cmd-start"
+    assert entry["landing_screen"] == "modded"
+    assert entry["landing_screen_name"] == "FRANCHISE_LANDING"
 
 
 def test_a_run_with_direct_exe_carries_the_flag_and_names_the_route(tmp_path):
@@ -800,9 +810,11 @@ def test_direct_exe_still_needs_the_apply_proven(tmp_path):
 
 
 def test_the_launch_gate_reads_the_receipt_and_not_the_exit_code():
-    """The rule itself, without a run: every verdict and its reason, and the mmc-only data-path gate."""
+    """The rule itself, without a run: every verdict and its reason, the mmc-only data-path gate, and
+    the landing signal required on both routes (audit-cp M-3037)."""
     clean = {"applied_verified": True, "data_path_verified": True, "data_path_actual": "ModData\\Mu Tune",
-             "data_path_expected": "ModData\\Mu Tune"}
+             "data_path_expected": "ModData\\Mu Tune", "landing_screen": "modded",
+             "landing_screen_name": "FRANCHISE_LANDING"}
     assert S.launch_gate(clean, "mmc") == (True, None)
     assert S.launch_gate(clean, "direct-exe") == (True, None)
     ok, why = S.launch_gate({**clean, "applied_verified": False,
@@ -819,16 +831,23 @@ def test_the_launch_gate_reads_the_receipt_and_not_the_exit_code():
 
 
 def test_the_launch_gate_names_the_data_path_source_it_read():
-    """M-3011 LOW-2: on PC-1 a `data_path_verified: false` may come from `<install>\\datapath`, not
-    from a `-dataPath` on the command line, so the void message names the source it actually read."""
+    """M-3011 LOW-2 and M-3037: a `data_path_verified: false` may come from the unconsumed
+    `<install>\\datapath`, the consumed `datapath.old` or a `-dataPath` on the command line, so the
+    void message names the source it actually read."""
     clean = {"applied_verified": True, "data_path_verified": True,
-             "data_path_actual": "ModData\\Mu Tune", "data_path_expected": "ModData\\Mu Tune"}
+             "data_path_actual": "ModData\\Mu Tune", "data_path_expected": "ModData\\Mu Tune",
+             "landing_screen": "modded", "landing_screen_name": "FRANCHISE_LANDING"}
     ok, why = S.launch_gate({**clean, "data_path_verified": False,
                              "data_path_source": "datapath_file",
                              "data_path_actual": "ModData\\Mu Base"}, "mmc")
     assert ok is False
-    assert "datapath file beside the exe" in why and "ModData\\Mu Base" in why
+    assert "written by MMC" in why and "never consumed" in why
+    assert "ModData\\Mu Base" in why and "datapath.old" in why
     assert "-dataPath" not in why.split("named")[0]
+    ok, why = S.launch_gate({**clean, "data_path_verified": False,
+                             "data_path_source": "datapath_old",
+                             "data_path_actual": "ModData\\Mu Base"}, "mmc")
+    assert ok is False and "consumed datapath.old" in why and "ModData\\Mu Base" in why
     ok, why = S.launch_gate({**clean, "data_path_verified": False,
                              "data_path_source": "none", "data_path_actual": None}, "mmc")
     assert ok is False and "no -dataPath" in why and "datapath file" in why
@@ -836,6 +855,59 @@ def test_the_launch_gate_names_the_data_path_source_it_read():
                              "data_path_source": "command_line",
                              "data_path_actual": "ModData\\Mu Base"}, "mmc")
     assert ok is False and "started with -dataPath" in why
+
+
+def test_a_vanilla_landing_voids_the_iteration(tmp_path):
+    """M-3036's retracted shape: the datapath proof holds, but the launch landed on the vanilla rail
+    while the pack was applied, so the pack never loaded into the UI and the iteration is void."""
+    _, error, calls, _ = _gate_run(tmp_path, launch={"landing_screen": "vanilla",
+                                                     "landing_screen_name": "MAIN_MENU_RAIL"})
+    assert error is not None and "void iteration 0" in str(error)
+    (entry,) = S.read_log(str(tmp_path / "runs" / "unit"))
+    assert entry["score"] is None and entry["applied_ok"] is False
+    assert entry["landing_screen"] == "vanilla" and entry["landing_screen_name"] == "MAIN_MENU_RAIL"
+    assert "vanilla main menu" in entry["void"] and "MAIN_MENU_RAIL" in entry["void"]
+    assert "FRANCHISE_LANDING" in entry["void"]
+    assert not [c for c in calls if "sim-season" in c]
+
+
+def test_a_missing_landing_screen_is_unproven_and_voids(tmp_path):
+    """Unproven is not a pass (JR's M-2986 ruling, applied to the landing signal): a receipt with no
+    `landing_screen` cannot show the pack reached the UI, so it voids."""
+    _, error, calls, _ = _gate_run(tmp_path, launch={"landing_screen": None})
+    assert error is not None and "void iteration 0" in str(error)
+    (entry,) = S.read_log(str(tmp_path / "runs" / "unit"))
+    assert entry["landing_screen"] is None
+    assert "did not prove a modded landing" in entry["void"]
+    assert not [c for c in calls if "sim-season" in c]
+
+
+def test_a_vanilla_landing_voids_a_direct_exe_run_too(tmp_path):
+    """The direct route is exempt from the data-path proof (it starts the exe itself), not from the
+    landing proof: a vanilla screen means the pack did not load there either."""
+    _, error, calls, _ = _gate_run(tmp_path, direct_exe=DIRECT,
+                                   launch={"landing_screen": "vanilla",
+                                           "landing_screen_name": "MAIN_MENU_RAIL"})
+    assert error is not None and "landing_screen" in str(error)
+    (entry,) = S.read_log(str(tmp_path / "runs" / "unit"))
+    assert entry["score"] is None and entry["launch_route"] == "direct-exe"
+    assert not [c for c in calls if "sim-season" in c]
+
+
+def test_the_void_names_the_launch_route_it_read(tmp_path):
+    """M-3037: the gate's message says how the game was started, and for `cmd-start` points at
+    M-3036's 7/7-measured `MU_LAUNCH_TASK` scheduled task."""
+    _, error, _, _ = _gate_run(tmp_path, launch={"data_path_verified": False,
+                                                 "launch_start": "cmd-start"})
+    assert error is not None
+    (entry,) = S.read_log(str(tmp_path / "runs" / "unit"))
+    assert "cmd-start" in entry["void"] and "MU_LAUNCH_TASK" in entry["void"]
+    assert entry["launch_start"] == "cmd-start"
+    (tmp_path / "task").mkdir()
+    _, error, _, _ = _gate_run(tmp_path / "task", launch={"data_path_verified": False,
+                                                          "launch_start": "task:Mu Madden Launch"})
+    (entry,) = S.read_log(str(Path(tmp_path) / "task" / "runs" / "unit"))
+    assert "task:Mu Madden Launch" in entry["void"] and "7/7" in entry["void"]
 
 
 def test_a_void_baseline_is_run_again_rather_than_read_as_done():

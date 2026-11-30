@@ -38,17 +38,20 @@ replaces subprocess.run in tests):
        its tree is left alone.
        python3 -m tools.madden_pilot clone-save --from <base> --to CAREER-TUNE-<run>   (a fresh week-1 copy)
        python3 -m tools.madden_pilot launch --pack "Mu Tune" [--direct-exe <PATH>] --run-dir <iter dir>/launch_<r>
-       **the launch gate (audit-cp M-2986 HIGH-1/HIGH-2, JR 2026-11-29):** the repeat's own `result.json`
-       must say `applied_verified: true`, and on the MMC route `data_path_verified: true` too — the running
-       game's data path is this pack's, from whichever source the receipt names (`data_path_source`:
-       `command_line` when the command line carries `-dataPath`, or `datapath_file` for MMC v1.1.0.7's
-       `<install>\\datapath` on the PC-1 route, where the command line carries none). A `False` (vanilla or
-       wrong pack) or `None` (an unreadable CommandLine) is a **void**: `log.jsonl` gets `score: null`,
-       `scores: []`, `accepted: false`, `applied_ok: false`, `data_path_verified`, `data_path_actual` and
+       **the launch gate (audit-cp M-2986 HIGH-1/HIGH-2, JR 2026-11-29, extended by M-3037):** the repeat's own
+       `result.json` must prove **both** that the pack was applied and that the game read and showed it.
+       `applied_verified: true`; on the MMC route `data_path_verified: true` too — the running game's data path
+       is this pack's, from whichever source the receipt names (`data_path_source`: `command_line` when the
+       command line carries `-dataPath`, or `datapath_old` on the PC-1 route, where the game **consumed**
+       MMC's `<install>\\datapath` by renaming it — a still-present `datapath` is the vanilla shape and reads
+       `False`, audit-cp M-3037); and `landing_screen: "modded"` — `FRANCHISE_LANDING`, `FRANCHISE_LIST` or a
+       hub, never the vanilla `MAIN_MENU`/`MAIN_MENU_RAIL` (M-3036's four retracted runs all landed there).
+       A `False`/`None` proof is a **void**: `log.jsonl` gets `score: null`, `scores: []`, `accepted: false`,
+       `applied_ok: false`, `data_path_verified`, `data_path_actual`, `launch_start`, `landing_screen` and
        `void`, no season is simmed, and the run stops with a `StepFailed`. `launch` exits 0 even on an
-       unverified apply, so the receipt — not the exit code — is what the loop reads. `--direct-exe` is the
-       one exemption (it starts the exe itself with no arguments and proves the pack with `datapath.old`), so
-       it is gated on `applied_verified` alone and records its `data_path_verified`/`data_path_actual`.
+       unverified apply, so the receipt — not the exit code — is what the loop reads. `--direct-exe` is exempt
+       from the data-path check only (it starts the exe itself with no arguments and proves the pack with
+       `datapath.old` before the start); the landing signal is required on both routes.
        **the freshness gate (M-2433/M-2434/M-2435, D41):** the applied tree's own `ModData/Mu Tune/Data/mods.json`
        (MMC's receipt, `file_name` + `version` per mod) must list the tuning mod at this iteration's stamp, or the
        iteration is **void**: it is logged with `void`, `version` and `applied_version` and no score, and no season
@@ -267,24 +270,61 @@ def read_launch_receipt(it_dir, r):
     return data if isinstance(data, dict) else None
 
 
+def _launch_route_note(receipt):
+    """The `launch_start` route as a void-message tail, or '' when the receipt did not record one.
+
+    audit-cp M-3037: M-3036 measured `schtasks /run` on the elevated `Mu Madden Launch …` task 7/7
+    modded against `cmd.exe /c start MMCModManager -launch` 4/5 vanilla, so a void says which start
+    produced it and, for `cmd-start`, points at the task route that loaded the pack every time."""
+    start = (receipt or {}).get("launch_start") if isinstance(receipt, dict) else None
+    if not start:
+        return ""
+    if str(start).startswith("task:"):
+        return (f" (launch route: {start} — the elevated scheduled task, the route M-3036 measured "
+                f"7/7 modded)")
+    if start == "cmd-start":
+        return (" (launch route: cmd-start — `cmd /c start MMCModManager -launch`; M-3036 measured "
+                "this route 4/5 vanilla, while `MU_LAUNCH_TASK`'s elevated scheduled task loaded "
+                "the mods 7/7)")
+    if start == "seat-agent":
+        return " (launch route: seat-agent — the start was handed to the Seat 2 bridge)"
+    if start == "direct-exe":
+        return " (launch route: direct-exe — the game's own exe was started)"
+    if start == "already-running":
+        return (" (launch route: already-running — this run started nothing, so the receipt "
+                "describes the game that was already up)")
+    return f" (launch route: {start})"
+
+
 def launch_gate(receipt, route):
-    """`(ok, why)` for one repeat's launch receipt under JR's tuning rule (2026-11-29, M-2986/M-2989).
+    """`(ok, why)` for one repeat's launch receipt under JR's tuning rule (2026-11-29, M-2986/M-2989,
+    extended by audit-cp M-3037).
 
-    A tuning iteration is scored only on a launch it can prove. On the **mmc** route the receipt
-    must say `applied_verified is True` (MMC's applied tree is this build — `jobs.applied_receipt`)
-    **and** `data_path_verified is True` (the running game's own data path is this pack's: the
-    `-dataPath` on its command line on PC-2, or MMC v1.1.0.7's `<install>\\datapath` file on the PC-1
-    route, where the command line carries no `-dataPath` — `data_path_source` says which). Both
-    `False` — a vanilla or wrong-pack start — and `None` — the command line could not be read, which
-    is the d48 shape where two iterations recorded `process: null` while `applied_verified` stayed
-    true — void the iteration: unproven is not applied, and a scored season on an unknown data path
-    is exactly the swing M-2986 records.
+    A tuning iteration is scored only on a launch it can prove, and it needs **both** proofs:
 
-    The `--direct-exe` route (D41) is the one exemption: it starts `Madden27.exe` itself with no
-    arguments, proves the pack with `direct_state`/`datapath.old`, and so is gated on
-    `applied_verified` alone; its `data_path_verified`/`data_path_actual` are recorded, not required.
+    * **The pack was applied.** `applied_verified is True` (MMC's applied tree is this build —
+      `jobs.applied_receipt`). `False` — a vanilla or wrong-pack start, or a pack whose
+      `Mu_FranchiseOnly*` mod did not reach the UI (the launch itself fails it, M-3036) — and
+      `None` void the iteration: unproven is not applied, and a scored season on an unknown data
+      path is exactly the swing M-2986 records.
+    * **The game read it.** On the **mmc** route `data_path_verified is True`: the running game's
+      own data path is this pack's, from `-dataPath` on its command line (PC-2) or, on the PC-1
+      route where the command line carries none, from the **consumed** `<install>\\datapath.old`
+      (`data_path_source: datapath_old`). A still-present `<install>\\datapath` is
+      `data_path_verified: false` — MMC wrote it and `Madden27.exe` never renamed it, so the game
+      did not consume the pack (audit-cp M-3037). `None` (an unreadable CommandLine) voids too.
+    * **The UI loaded it.** `landing_screen` must be `"modded"` (`FRANCHISE_LANDING`,
+      `FRANCHISE_LIST` or a hub). `MAIN_MENU` / `MAIN_MENU_RAIL` is the vanilla rail, and M-3036's
+      four retracted runs all landed there with the Franchise mod enabled, so it voids; `"other"`,
+      `None` or a missing field is unproven and voids as well. This applies on both routes: a
+      direct-exe start that lands vanilla did not load the pack either.
 
-    A missing or unreadable receipt proves nothing on either route and is a void too."""
+    The `--direct-exe` route (D41) is exempt from the **data-path** check only: it starts
+    `Madden27.exe` itself with no arguments and proves the pack with `direct_state`/`datapath.old`
+    before the start, so its `data_path_verified`/`data_path_actual` are recorded, not required.
+
+    A missing or unreadable receipt proves nothing on either route and is a void too. Every void
+    names the `launch_start` route the receipt recorded (M-3036's 7/7 task vs 4/5 cmd-start split)."""
     if not isinstance(receipt, dict):
         return False, ("the launch receipt is unreadable or missing (no result.json for this repeat), "
                        "so neither the applied pack nor the game's data path is proven")
@@ -293,30 +333,54 @@ def launch_gate(receipt, route):
         why = (applied.get("reason") or applied.get("why") or receipt.get("why")
                or "the receipt gives no reason")
         return False, f"applied_verified={receipt.get('applied_verified')!r}: {why}"
-    if route == "direct-exe":
-        return True, None
-    verified = receipt.get("data_path_verified")
-    if verified is True:
-        return True, None
-    expected = receipt.get("data_path_expected") or f"ModData\\{PACK}"
-    if verified is None:
-        return False, (f'data_path_verified=None: CommandLine unreadable (EA anti-cheat, a protected '
+    verified = None
+    if route != "direct-exe":
+        verified = receipt.get("data_path_verified")
+        if verified is not True:
+            expected = receipt.get("data_path_expected") or f"ModData\\{PACK}"
+            source = receipt.get("data_path_source")
+            if verified is None:
+                why = (f'data_path_verified=None: CommandLine unreadable (EA anti-cheat, a protected '
                        f'process, or the Get-Process fallback), so the game\'s data path is unproven '
-                       f'and neither -dataPath nor the install\'s datapath file shows "{expected}"')
-    source = receipt.get("data_path_source")
-    if source == "datapath_file":
-        return False, (f'data_path_verified={verified!r}: the datapath file beside the exe named '
+                       f'and neither -dataPath nor the consumed datapath record shows "{expected}"')
+            elif source == "datapath_file":
+                why = (f'data_path_verified={verified!r}: the datapath file beside the exe '
+                       f'({receipt.get("data_path_actual") or "naming no pack"}) was written by MMC '
+                       f'but never consumed — Madden27.exe did not rename it to datapath.old — so '
+                       f'the expected "{expected}" was not read')
+            elif source == "datapath_old":
+                why = (f'data_path_verified={verified!r}: the consumed datapath.old record named '
                        f'"{receipt.get("data_path_actual")}", not the expected "{expected}"')
-    if receipt.get("data_path_actual") is None:
-        return False, (f'data_path_verified={verified!r}: Madden27.exe was started with no -dataPath '
-                       f'and no datapath file stood in for the expected "{expected}"')
-    return False, (f'data_path_verified={verified!r}: Madden27.exe was started with -dataPath '
-                   f'"{receipt.get("data_path_actual")}", not the expected "{expected}"')
+            elif receipt.get("data_path_actual") is None:
+                why = (f'data_path_verified={verified!r}: Madden27.exe was started with no -dataPath '
+                       f'and no datapath file was consumed (absent) to stand in for the expected '
+                       f'"{expected}"')
+            else:
+                why = (f'data_path_verified={verified!r}: Madden27.exe was started with -dataPath '
+                       f'"{receipt.get("data_path_actual")}", not the expected "{expected}"')
+            return False, why + _launch_route_note(receipt)
+    landing = receipt.get("landing_screen")
+    if landing != "modded":
+        screen = receipt.get("landing_screen_name") or "an unrecorded screen"
+        if landing == "vanilla":
+            why = (f'landing_screen="vanilla": the launch landed on {screen}, the vanilla main '
+                   f'menu, not FRANCHISE_LANDING — the pack did not load into the UI (M-3036)')
+        else:
+            why = (f'landing_screen={landing!r} ({screen}): the launch did not prove a modded '
+                   f'landing (FRANCHISE_LANDING, FRANCHISE_LIST or a hub), so the pack loading '
+                   f'into the UI is unproven')
+        return False, why + _launch_route_note(receipt)
+    return True, None
 
 
 def _void_entry(*, n, change, values, st, recipe, save, route, closed, version, fresh, t0, direct_exe,
                 why, receipt=None, applied_version=None, applied_ok=False):
-    """The `log.jsonl` entry for an iteration that scored nothing — a launch or freshness void."""
+    """The `log.jsonl` entry for an iteration that scored nothing — a launch or freshness void.
+
+    It carries what the launch receipt proved, so a void can be attributed without re-reading the
+    repeat's `result.json`: the data path (`data_path_verified`/`data_path_actual`), how the game
+    was started (`launch_start`, audit-cp M-3037) and the landing signal
+    (`landing_screen`/`landing_screen_name`)."""
     entry = {"iter": n, "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
              "change": None if not change or change.get("baseline") else change,
              "values": values, "score": None, "scores": [], "best_before": st["best"], "gain": None,
@@ -325,6 +389,9 @@ def _void_entry(*, n, change, values, st, recipe, save, route, closed, version, 
              "applied_version": applied_version,
              "data_path_verified": (receipt or {}).get("data_path_verified"),
              "data_path_actual": (receipt or {}).get("data_path_actual"),
+             "launch_start": (receipt or {}).get("launch_start"),
+             "landing_screen": (receipt or {}).get("landing_screen"),
+             "landing_screen_name": (receipt or {}).get("landing_screen_name"),
              "fresh_apply": fresh, "void": why, "minutes": round((time.time() - t0) / 60, 1)}
     if direct_exe:
         entry["direct_exe"] = str(direct_exe)
@@ -513,7 +580,13 @@ def _clear_datapath_files(root, removed, absent, kept):
     one naming another pack (`Mu Base`, `Mu Test`) is left for that pack's next launch, and an
     unreadable or empty one (which cannot name anything) goes anyway, because deleting it only
     forces a copy. Both go **before** the tree, so a failed tree delete still leaves MMC with
-    nothing to skip-copy onto (M-2511 NEW-4)."""
+    nothing to skip-copy onto (M-2511 NEW-4).
+
+    Clearing `datapath.old` is also what makes the launch's **consumption proof** meaningful
+    (audit-cp M-3037): `Madden27.exe` renames MMC's `datapath` to `datapath.old` as it reads it, so
+    a `datapath.old` mtime after this clear and after the launch start is one only this launch could
+    have written — an older record left behind would be a stale file `data_path_provenance` refuses
+    anyway."""
     for name in (DATAPATH_FILE, DATAPATH_OLD):
         path = os.path.join(os.path.dirname(root), name)
         if not os.path.lexists(path):
@@ -745,9 +818,12 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
     `ModData`); a test points it at a temporary tree. Every iteration's `Data/mods.json` receipt must list the
     tuning mod at this iteration's `iter<N>-<sha8>` version, or the iteration is void and scores nothing.
     Each repeat's `launch` also gets its own `--run-dir <it_dir>/launch_<r>`, and that receipt must prove the
-    apply (`applied_verified is True`) and, on the MMC route, the game's own `-dataPath`
-    (`data_path_verified is True`) before a season is simmed; `False` or `None` is void (`launch_gate`,
-    audit-cp M-2986)."""
+    apply (`applied_verified is True`), on the MMC route the game's own consumed data path
+    (`data_path_verified is True`, from `datapath_old` on PC-1) **and** a modded landing screen
+    (`landing_screen: "modded"`) before a season is simmed; `False`, `None` or a vanilla landing is void
+    (`launch_gate`, audit-cp M-2986 and M-3037). The entry records `launch_start`, `landing_screen` and
+    `landing_screen_name` beside the data-path fields, so a score says how the game was started and what it
+    showed."""
 
     runner = runner or subprocess.run
     python = python or sys.executable
@@ -852,6 +928,11 @@ def iteration(run_dir, change, *, fields=None, base_ops=None, targets=None, runn
              # scored entry names the `-dataPath` it was launched on, so a later swing can be tied to it.
              "data_path_verified": (receipt or {}).get("data_path_verified"),
              "data_path_actual": (receipt or {}).get("data_path_actual"),
+             # And under audit-cp M-3037, both the start route and the landing signal: a score is only
+             # accepted from a launch whose consumed datapath.old and modded landing proved the pack.
+             "launch_start": (receipt or {}).get("launch_start"),
+             "landing_screen": (receipt or {}).get("landing_screen"),
+             "landing_screen_name": (receipt or {}).get("landing_screen_name"),
              "close": closed, "fresh_apply": fresh,
              "minutes": round((time.time() - t0) / 60, 1)}
     if direct_exe:

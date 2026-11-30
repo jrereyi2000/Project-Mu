@@ -179,15 +179,18 @@ def _applied_receipt(moddata, builds_root, run="unit"):
 def _launch_receipt(cmd):
     """Plays the pilot's `launch`: its own `result.json` in the repeat's `--run-dir`, with a clean proof.
 
-    The tuning loop scores an iteration only on a receipt that says `applied_verified: true` and — on the MMC
-    route — `data_path_verified: true` (audit-cp M-2986), so a fake launch has to write one."""
+    The tuning loop scores an iteration only on a receipt that proves the apply (`applied_verified`), on the
+    MMC route the consumed data path (`data_path_verified`, audit-cp M-2986/M-3037) and a modded landing
+    (`landing_screen`), so a fake launch has to write all three."""
     where = cmd[cmd.index("--run-dir") + 1]
     os.makedirs(where, exist_ok=True)
     with open(os.path.join(where, "result.json"), "w") as fh:
         json.dump({"job": "launch", "status": "ok", "pack": S.PACK, "applied_verified": True,
                    "applied": {"pack": S.PACK, "verified": True},
                    "data_path_expected": f"ModData\\{S.PACK}",
-                   "data_path_actual": f"ModData\\{S.PACK}", "data_path_verified": True}, fh)
+                   "data_path_actual": f"ModData\\{S.PACK}", "data_path_verified": True,
+                   "data_path_source": "datapath_old", "launch_start": "cmd-start",
+                   "landing_screen": "modded", "landing_screen_name": "FRANCHISE_LANDING"}, fh)
 
 
 def test_supersim_season_passes_auto_and_an_iteration_run_dir(tmp_path):
