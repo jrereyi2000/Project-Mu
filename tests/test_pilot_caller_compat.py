@@ -155,10 +155,16 @@ FIELDS = [{"asset": "football/attribsys/data/supersim_x", "path": "Run.Chance",
 
 
 def _snapshot():
+    """A complete 32-team regular season — 272 finished games, 17 a team — because the supersim loop now voids a
+    repeat whose snapshot is not one (M-3124 HIGH-2, M-3127)."""
     box = {"OFFPASSYARDS": 240, "OFFRUSHYARDS": 110, "SACKS": 2, "GIVEAWAYS": 1}
-    games = [{"franchise_year": 0, "week_type": "RegularSeason", "status": "HomeWon", "home_team_index": h,
-              "away_team_index": a, "home_score": 24, "away_score": 20, "home_team_stats": box,
-              "away_team_stats": box} for h, a in ((0, 1), (1, 0))]
+    games, rot = [], list(range(1, 32))
+    for _ in range(17):
+        pairs = [(0, rot[0])] + [(rot[i], rot[-1 - i]) for i in range(1, 16)]
+        games += [{"franchise_year": 0, "week_type": "RegularSeason", "status": "HomeWon", "home_team_index": h,
+                   "away_team_index": a, "home_score": 24, "away_score": 20, "home_team_stats": box,
+                   "away_team_stats": box} for h, a in pairs]
+        rot = rot[1:] + rot[:1]
     return {"season": {"calendar_year": 2026, "franchise_year": 0}, "games": games, "players": []}
 
 
