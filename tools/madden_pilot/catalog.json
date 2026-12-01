@@ -1529,7 +1529,9 @@
           ]
         }
       ],
-      "none": [],
+      "none": [
+        "ADVANCE WEEK LOCKED"
+      ],
       "highlight": null,
       "confirm_ok": [],
       "repeat": 5,
@@ -1641,7 +1643,10 @@
         "NEGOTIATE CONTRACT",
         "ALL PLAYERS",
         "RATINGS",
-        "PLAYERDNA"
+        "PLAYERDNA",
+        "DESIRED APY",
+        "INTEREST",
+        "PATIENCE"
       ],
       "none": [],
       "highlight": null,
@@ -1830,7 +1835,8 @@
         "TRAINER ABILITIES",
         "NFL STANDINGS",
         "LEAGUE TRANSACTIONS",
-        "LEAGUE HISTORY"
+        "LEAGUE HISTORY",
+        "ADVANCE WEEK LOCKED"
       ],
       "nav": "horizontal",
       "highlight": "border",
