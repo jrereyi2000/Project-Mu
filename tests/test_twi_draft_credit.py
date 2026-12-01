@@ -42,3 +42,22 @@ def test_the_top_of_each_class_is_credited_and_the_total_is_capped_at_100():
 def test_only_the_experience_classes_the_curve_knows_are_credited():
     credit = draft_credit(TEAMS, [(1, "QB", 5, 90)])         # a fifth-year player earns nothing
     assert credit == {1: 0.0, 2: 0.0}
+
+
+def test_an_unrated_player_takes_no_pick_slot_and_does_not_raise():
+    """A NULL overall_rating is dropped before the class is ranked, as the caller's SQL already does.
+
+    ``backfill_twi`` filters ``AND ps.overall_rating IS NOT NULL`` before it orders the class, so a direct
+    caller passing a ``None`` rating must see the same curve. ``None >= 80`` raised
+    ``TypeError: '>=' not supported between instances of 'NoneType' and 'int'`` here (M-3254 LOW-1).
+    """
+    rows = [(1, "QB", 0, 85), (2, "QB", 0, None), (2, "WR", 0, 60)]
+    credit = draft_credit(TEAMS, rows)                       # used to raise TypeError
+    assert credit[1] == _credit_at(1, 85)
+    # the unrated man took no pick slot, so his team-mate behind him is credited as pick 2
+    assert credit[2] == _credit_at(2, 60, "WR")
+
+
+def test_a_class_of_only_unrated_players_credits_nobody():
+    credit = draft_credit(TEAMS, [(1, "QB", 0, None), (2, "QB", 0, None)])
+    assert credit == {1: 0.0, 2: 0.0}

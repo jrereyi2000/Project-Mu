@@ -18,14 +18,21 @@ TOP_PER_CLASS = 64
 def draft_credit(teams, young_rows, pos_mults=None):
     """{team_id: 0-100 draft-pedigree credit} for a season's young players.
 
-    `young_rows` are (team_id, position, years_of_experience, overall_rating), ranked by the caller oldest
-    class first and by rating. The top TOP_PER_CLASS of each experience class is credited with a pick-value
-    curve, weighted by class, position and a snap-share proxy, and capped at 100.
+    `young_rows` are (team_id, position, years_of_experience, overall_rating), ranked by the caller **newest
+    experience class first** and, inside a class, by **descending rating** — the caller's SQL orders
+    `ps.years_of_experience ASC, ps.overall_rating DESC`, so rookies (class 0) lead and third-year men close.
+    Equal ratings have no tiebreaker, so the order among them is whatever the caller's scan produced. The top
+    TOP_PER_CLASS of each experience class is credited with a pick-value curve, weighted by class, position and
+    a snap-share proxy, and capped at 100.
 
     A row with **no team** is credited to nobody: a rollover leaves free agents with a `player_seasons` row
     and a NULL `team_id`, and indexing the per-team map with that None raised `KeyError(None)` and stopped
     the whole ingest (2028, `madden_tune_p5loop3`, 2026-12-01). He keeps his rank, so the curve for the men
     behind him does not move — the credit is simply not attributed.
+
+    A row with **no rating** is dropped before the class is ranked, which is what the caller's SQL does
+    (`AND ps.overall_rating IS NOT NULL`, applied before its ORDER BY), so such a player earns nothing and
+    takes no pick slot. `None >= 80` used to raise `TypeError` here (M-3254 LOW-1).
     """
     pos_mults = POS_MULTS if pos_mults is None else pos_mults
     classes = {}
@@ -36,7 +43,8 @@ def draft_credit(teams, young_rows, pos_mults=None):
         w_yr = W_YEAR_MAP.get(yrs)
         if w_yr is None:
             continue
-        for pick_k, (tid, _pos, _exp, ovr) in enumerate(rows[:TOP_PER_CLASS], start=1):
+        rated = [r for r in rows if r[3] is not None]
+        for pick_k, (tid, _pos, _exp, ovr) in enumerate(rated[:TOP_PER_CLASS], start=1):
             if tid is None or tid not in credit:
                 continue
             v_pick = 100.0 * math.exp(-0.045 * (pick_k - 1))
