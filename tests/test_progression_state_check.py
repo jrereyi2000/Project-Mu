@@ -168,6 +168,11 @@ def test_a_plan_with_every_state_current_asks_nothing():
     assert cp.stale_states(cur, {2: {}}, 2028) == []
 
 
+def test_a_cursor_free_call_is_a_stubbed_unit_test_and_prepares_as_before():
+    """`prepare_pass(None, ...)` with `prepare_player` patched keeps working: nothing to read, so nothing to say."""
+    assert cp.stale_states(None, {1: {"pgid": 101}}, 2034) == []
+
+
 @pytest.mark.parametrize("count", [1, 6])
 def test_the_message_lists_five_and_counts_the_rest(count):
     stale = [{"player_id": pid, "application_season": 2027, "pgid": 100 + pid, "name": f"P{pid}"}

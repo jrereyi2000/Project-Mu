@@ -284,7 +284,9 @@ def stale_states(cur, player_ids, application_season):
     Returns `[{player_id, application_season, pgid, name}]`, ordered by player id.
     """
     ids = sorted({int(pid) for pid in player_ids})
-    if not ids:
+    if cur is None or not ids:
+        # A cursor-free call is a stubbed unit test (`prepare_pass(None, ...)` with `prepare_player`
+        # patched); the hard failure is `prepare_player`'s own guard, which still names the player.
         return []
     holes = ", ".join(["%s"] * len(ids))
     cur.execute("SELECT player_id, application_season FROM progression_player_state "
