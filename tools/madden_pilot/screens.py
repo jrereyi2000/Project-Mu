@@ -55,6 +55,12 @@ OCR_WORD_ALIASES = {
     # data/pilot_runs/2026-11-10_015728_sim-season/steps/0014_UNKNOWN.json: the same frame's
     # COACH CENTRAL tab, space lost (P2-01, 2026-11-10).
     "COACHCENTRAL": "COACH CENTRAL",
+    # data/tuning/seasons/p5loop3/stop_01/steps/0036_ADVANCE_MENU.json: the advance menu's FORCE
+    # ADVANCE row read as one word on every frame of the STAFF-week advance (2026-12-01). Folded
+    # here rather than only in the catalog's screen alias because `jobs._force_advance_offered` reads
+    # the *frame*, and a single-user menu (READY TO ADVANCE / JUMP AHEAD / SIM TO MIDSEASON, no
+    # FORCE row at all) must be told apart from it — p5loopd week 1, 2026-12-01.
+    "FORCEAWANCE": "FORCE ADVANCE",
 }
 #
 # `RANCHISE` -> `FRANCHISE` is measured too (data/pilot_runs/2026-11-13_192710_launch/steps/
