@@ -3,6 +3,48 @@ import math
 import numpy as np
 from db.db_handler import DatabaseHandler
 
+# Blue-chip draft pedigree (TWI component 4): the position weights its pick curve uses.
+POS_MULTS = {
+    'QB': 1.50,
+    'WR': 1.20, 'LEDG': 1.20, 'REDG': 1.20, 'LE': 1.20, 'RE': 1.20, 'LOLB': 1.20, 'ROLB': 1.20,
+    'HB': 1.00, 'FB': 1.00, 'TE': 1.00, 'CB': 1.00, 'LT': 1.00, 'RT': 1.00,
+    'LG': 0.50, 'RG': 0.50, 'C': 0.50, 'DT': 0.50, 'MLB': 0.50, 'MIKE': 0.50, 'WILL': 0.50,
+    'SAM': 0.50, 'FS': 0.50, 'SS': 0.50, 'K': 0.50, 'P': 0.50,
+}
+W_YEAR_MAP = {0: 1.00, 1: 0.75, 2: 0.40}
+TOP_PER_CLASS = 64
+
+
+def draft_credit(teams, young_rows, pos_mults=None):
+    """{team_id: 0-100 draft-pedigree credit} for a season's young players.
+
+    `young_rows` are (team_id, position, years_of_experience, overall_rating), ranked by the caller oldest
+    class first and by rating. The top TOP_PER_CLASS of each experience class is credited with a pick-value
+    curve, weighted by class, position and a snap-share proxy, and capped at 100.
+
+    A row with **no team** is credited to nobody: a rollover leaves free agents with a `player_seasons` row
+    and a NULL `team_id`, and indexing the per-team map with that None raised `KeyError(None)` and stopped
+    the whole ingest (2028, `madden_tune_p5loop3`, 2026-12-01). He keeps his rank, so the curve for the men
+    behind him does not move — the credit is simply not attributed.
+    """
+    pos_mults = POS_MULTS if pos_mults is None else pos_mults
+    classes = {}
+    for row in young_rows:
+        classes.setdefault(row[2], []).append(row)
+    credit = {t[0]: 0.0 for t in teams}
+    for yrs, rows in classes.items():
+        w_yr = W_YEAR_MAP.get(yrs)
+        if w_yr is None:
+            continue
+        for pick_k, (tid, _pos, _exp, ovr) in enumerate(rows[:TOP_PER_CLASS], start=1):
+            if tid is None or tid not in credit:
+                continue
+            v_pick = 100.0 * math.exp(-0.045 * (pick_k - 1))
+            snap_share = 0.90 if ovr >= 80 else (0.60 if ovr >= 74 else 0.30)
+            credit[tid] += (v_pick * w_yr * pos_mults.get(_pos, 0.75) * snap_share) * 0.35
+    return {tid: min(100.0, v) for tid, v in credit.items()}
+
+
 class TWIEngine:
     def __init__(self):
         self.db = DatabaseHandler()
@@ -136,14 +178,6 @@ class TWIEngine:
                 # Formula: P_draft = min(100, sum(V_pick(k) * w_year(Y) * M_pos * SnapShare))
                 # Utilizing actual years_of_experience:
                 # w_year: Y=1 (exp 0) -> 1.00; Y=2 (exp 1) -> 0.75; Y=3 (exp 2) -> 0.40; Y>=4 -> 0.0
-                pos_mults = {
-                    'QB': 1.50,
-                    'WR': 1.20, 'LEDG': 1.20, 'REDG': 1.20, 'LE': 1.20, 'RE': 1.20, 'LOLB': 1.20, 'ROLB': 1.20,
-                    'HB': 1.00, 'FB': 1.00, 'TE': 1.00, 'CB': 1.00, 'LT': 1.00, 'RT': 1.00,
-                    'LG': 0.50, 'RG': 0.50, 'C': 0.50, 'DT': 0.50, 'MLB': 0.50, 'MIKE': 0.50, 'WILL': 0.50, 'SAM': 0.50, 'FS': 0.50, 'SS': 0.50, 'K': 0.50, 'P': 0.50
-                }
-                w_year_map = {0: 1.00, 1: 0.75, 2: 0.40}
-                
                 cur.execute("""
                     SELECT ps.team_id, ps.position, ps.years_of_experience, ps.overall_rating
                     FROM player_seasons ps
@@ -151,21 +185,7 @@ class TWIEngine:
                     ORDER BY ps.years_of_experience ASC, ps.overall_rating DESC
                 """, (season,))
                 all_young = cur.fetchall()
-                classes = {0: [], 1: [], 2: []}
-                for p in all_young:
-                    classes[p[2]].append(p)
-                
-                p_draft_map = {t[0]: 0.0 for t in teams}
-                for yr, plist in classes.items():
-                    w_yr = w_year_map[yr]
-                    for pick_k, (tid, pos, exp, ovr) in enumerate(plist[:64], start=1):
-                        v_pick = 100.0 * math.exp(-0.045 * (pick_k - 1))
-                        m_pos = pos_mults.get(pos, 0.75)
-                        snap_share = 0.90 if ovr >= 80 else (0.60 if ovr >= 74 else 0.30)
-                        p_draft_map[tid] += (v_pick * w_yr * m_pos * snap_share) * 0.35
-                
-                for tid in p_draft_map:
-                    p_draft_map[tid] = min(100.0, p_draft_map[tid])
+                p_draft_map = draft_credit(teams, all_young)
 
                 # 5. COMPONENT: Under-25 Production Share (Y_prod)
                 # Formula: Y_prod = 100 * (Scrimmage Yards by Skill Players Aged <= 24 / Total Scrimmage Yards)
