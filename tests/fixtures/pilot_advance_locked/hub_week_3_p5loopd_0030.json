@@ -1,0 +1,984 @@
+{
+ "step": 30,
+ "screen": "HUB_WEEKLY",
+ "png": null,
+ "lines": [
+  "GAMEDAY",
+  "2026 WEEK 3",
+  "MANAGE ROSTER",
+  "COACH CENTRAL",
+  "LEAGUE",
+  "OPTIONS",
+  "8\".63/65",
+  "@BROWNS (1-1-0)",
+  "COKER OUT",
+  "MULTIPLE WEEKS",
+  "Jalen Coker - WR (76) is expecte",
+  "to miss at least 7 weeks with a",
+  "Dislocated Ankle injury.",
+  "Delegate",
+  "Cole Harrington I GM",
+  "\"We'll place Coker on Injured",
+  "PRACTICE",
+  "AVAILABLE",
+  "Training Complete",
+  "SCOUTING:",
+  "REGIONAL FOCUS",
+  "Assign your regional scouts a",
+  "position to focus their evaluation",
+  "efforts on",
+  "Reserve.\"",
+  "News Center",
+  "SELECT",
+  "Week 2 Top Performer: Broncos SS Talanoa Hufanga: 5 Tackles, 1 Deflections, O Interceptions",
+  "CREATESAVEPOINT",
+  "BACK",
+  "S [C] D. CANALES",
+  "1:00 ET",
+  "THURSDAY",
+  "PROFILE UNAVAILABLE"
+ ],
+ "words": [
+  {
+   "text": "GAMEDAY",
+   "box": [
+    145,
+    25,
+    75,
+    20
+   ],
+   "line": 0
+  },
+  {
+   "text": "2026",
+   "box": [
+    238,
+    145,
+    34,
+    15
+   ],
+   "line": 1
+  },
+  {
+   "text": "WEEK",
+   "box": [
+    280,
+    145,
+    35,
+    15
+   ],
+   "line": 1
+  },
+  {
+   "text": "3",
+   "box": [
+    319,
+    145,
+    6,
+    15
+   ],
+   "line": 1
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    390,
+    25,
+    66,
+    20
+   ],
+   "line": 2
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    460,
+    25,
+    59,
+    20
+   ],
+   "line": 2
+  },
+  {
+   "text": "COACH",
+   "box": [
+    562,
+    25,
+    51,
+    20
+   ],
+   "line": 3
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    618,
+    25,
+    69,
+    20
+   ],
+   "line": 3
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    726,
+    25,
+    57,
+    20
+   ],
+   "line": 4
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    821,
+    25,
+    66,
+    20
+   ],
+   "line": 5
+  },
+  {
+   "text": "8\".63/65",
+   "box": [
+    1383,
+    22,
+    86,
+    25
+   ],
+   "line": 6
+  },
+  {
+   "text": "@BROWNS",
+   "box": [
+    238,
+    165,
+    113,
+    24
+   ],
+   "line": 7
+  },
+  {
+   "text": "(1-1-0)",
+   "box": [
+    358,
+    162,
+    72,
+    30
+   ],
+   "line": 7
+  },
+  {
+   "text": "COKER",
+   "box": [
+    124,
+    500,
+    109,
+    40
+   ],
+   "line": 8
+  },
+  {
+   "text": "OUT",
+   "box": [
+    241,
+    500,
+    65,
+    40
+   ],
+   "line": 8
+  },
+  {
+   "text": "MULTIPLE",
+   "box": [
+    125,
+    548,
+    153,
+    39
+   ],
+   "line": 9
+  },
+  {
+   "text": "WEEKS",
+   "box": [
+    285,
+    547,
+    116,
+    40
+   ],
+   "line": 9
+  },
+  {
+   "text": "Jalen",
+   "box": [
+    124,
+    615,
+    46,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "Coker",
+   "box": [
+    177,
+    615,
+    52,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "-",
+   "box": [
+    236,
+    624,
+    5,
+    2
+   ],
+   "line": 10
+  },
+  {
+   "text": "WR",
+   "box": [
+    247,
+    615,
+    30,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "(76)",
+   "box": [
+    284,
+    615,
+    34,
+    19
+   ],
+   "line": 10
+  },
+  {
+   "text": "is",
+   "box": [
+    325,
+    615,
+    13,
+    15
+   ],
+   "line": 10
+  },
+  {
+   "text": "expecte",
+   "box": [
+    344,
+    616,
+    71,
+    18
+   ],
+   "line": 10
+  },
+  {
+   "text": "to",
+   "box": [
+    124,
+    637,
+    18,
+    14
+   ],
+   "line": 11
+  },
+  {
+   "text": "miss",
+   "box": [
+    149,
+    636,
+    39,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "at",
+   "box": [
+    194,
+    637,
+    17,
+    14
+   ],
+   "line": 11
+  },
+  {
+   "text": "least",
+   "box": [
+    218,
+    636,
+    41,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "7",
+   "box": [
+    266,
+    636,
+    9,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "weeks",
+   "box": [
+    281,
+    636,
+    57,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "with",
+   "box": [
+    343,
+    636,
+    37,
+    15
+   ],
+   "line": 11
+  },
+  {
+   "text": "a",
+   "box": [
+    387,
+    640,
+    9,
+    11
+   ],
+   "line": 11
+  },
+  {
+   "text": "Dislocated",
+   "box": [
+    124,
+    656,
+    94,
+    15
+   ],
+   "line": 12
+  },
+  {
+   "text": "Ankle",
+   "box": [
+    224,
+    656,
+    49,
+    15
+   ],
+   "line": 12
+  },
+  {
+   "text": "injury.",
+   "box": [
+    279,
+    656,
+    49,
+    19
+   ],
+   "line": 12
+  },
+  {
+   "text": "Delegate",
+   "box": [
+    197,
+    727,
+    84,
+    21
+   ],
+   "line": 13
+  },
+  {
+   "text": "Cole",
+   "box": [
+    196,
+    752,
+    32,
+    12
+   ],
+   "line": 14
+  },
+  {
+   "text": "Harrington",
+   "box": [
+    237,
+    752,
+    76,
+    15
+   ],
+   "line": 14
+  },
+  {
+   "text": "I",
+   "box": [
+    318,
+    751,
+    2,
+    17
+   ],
+   "line": 14
+  },
+  {
+   "text": "GM",
+   "box": [
+    325,
+    752,
+    24,
+    12
+   ],
+   "line": 14
+  },
+  {
+   "text": "\"We'll",
+   "box": [
+    124,
+    789,
+    45,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "place",
+   "box": [
+    176,
+    789,
+    47,
+    19
+   ],
+   "line": 15
+  },
+  {
+   "text": "Coker",
+   "box": [
+    229,
+    789,
+    53,
+    15
+   ],
+   "line": 15
+  },
+  {
+   "text": "on",
+   "box": [
+    288,
+    793,
+    21,
+    11
+   ],
+   "line": 15
+  },
+  {
+   "text": "Injured",
+   "box": [
+    317,
+    789,
+    58,
+    19
+   ],
+   "line": 15
+  },
+  {
+   "text": "PRACTICE",
+   "box": [
+    517,
+    733,
+    157,
+    39
+   ],
+   "line": 16
+  },
+  {
+   "text": "AVAILABLE",
+   "box": [
+    515,
+    781,
+    173,
+    38
+   ],
+   "line": 17
+  },
+  {
+   "text": "Training",
+   "box": [
+    516,
+    840,
+    71,
+    18
+   ],
+   "line": 18
+  },
+  {
+   "text": "Complete",
+   "box": [
+    593,
+    840,
+    87,
+    18
+   ],
+   "line": 18
+  },
+  {
+   "text": "SCOUTING:",
+   "box": [
+    907,
+    691,
+    177,
+    40
+   ],
+   "line": 19
+  },
+  {
+   "text": "REGIONAL",
+   "box": [
+    908,
+    739,
+    159,
+    39
+   ],
+   "line": 20
+  },
+  {
+   "text": "FOCUS",
+   "box": [
+    1076,
+    738,
+    105,
+    40
+   ],
+   "line": 20
+  },
+  {
+   "text": "Assign",
+   "box": [
+    906,
+    798,
+    59,
+    19
+   ],
+   "line": 21
+  },
+  {
+   "text": "your",
+   "box": [
+    971,
+    802,
+    40,
+    15
+   ],
+   "line": 21
+  },
+  {
+   "text": "regional",
+   "box": [
+    1017,
+    798,
+    70,
+    19
+   ],
+   "line": 21
+  },
+  {
+   "text": "scouts",
+   "box": [
+    1094,
+    799,
+    60,
+    14
+   ],
+   "line": 21
+  },
+  {
+   "text": "a",
+   "box": [
+    1160,
+    802,
+    9,
+    11
+   ],
+   "line": 21
+  },
+  {
+   "text": "position",
+   "box": [
+    907,
+    819,
+    70,
+    19
+   ],
+   "line": 22
+  },
+  {
+   "text": "to",
+   "box": [
+    984,
+    820,
+    18,
+    14
+   ],
+   "line": 22
+  },
+  {
+   "text": "focus",
+   "box": [
+    1009,
+    819,
+    50,
+    15
+   ],
+   "line": 22
+  },
+  {
+   "text": "their",
+   "box": [
+    1065,
+    819,
+    39,
+    15
+   ],
+   "line": 22
+  },
+  {
+   "text": "evaluation",
+   "box": [
+    1111,
+    819,
+    89,
+    15
+   ],
+   "line": 22
+  },
+  {
+   "text": "efforts",
+   "box": [
+    907,
+    840,
+    63,
+    14
+   ],
+   "line": 23
+  },
+  {
+   "text": "on",
+   "box": [
+    976,
+    844,
+    21,
+    10
+   ],
+   "line": 23
+  },
+  {
+   "text": "Reserve.\"",
+   "box": [
+    124,
+    810,
+    82,
+    15
+   ],
+   "line": 24
+  },
+  {
+   "text": "News",
+   "box": [
+    92,
+    952,
+    93,
+    24
+   ],
+   "line": 25
+  },
+  {
+   "text": "Center",
+   "box": [
+    198,
+    952,
+    105,
+    25
+   ],
+   "line": 25
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    106,
+    1027,
+    45,
+    15
+   ],
+   "line": 26
+  },
+  {
+   "text": "Week",
+   "box": [
+    450,
+    961,
+    49,
+    14
+   ],
+   "line": 27
+  },
+  {
+   "text": "2",
+   "box": [
+    505,
+    961,
+    9,
+    14
+   ],
+   "line": 27
+  },
+  {
+   "text": "Top",
+   "box": [
+    521,
+    961,
+    34,
+    18
+   ],
+   "line": 27
+  },
+  {
+   "text": "Performer:",
+   "box": [
+    562,
+    961,
+    96,
+    14
+   ],
+   "line": 27
+  },
+  {
+   "text": "Broncos",
+   "box": [
+    665,
+    961,
+    75,
+    14
+   ],
+   "line": 27
+  },
+  {
+   "text": "SS",
+   "box": [
+    746,
+    961,
+    24,
+    14
+   ],
+   "line": 27
+  },
+  {
+   "text": "Talanoa",
+   "box": [
+    776,
+    961,
+    71,
+    14
+   ],
+   "line": 27
+  },
+  {
+   "text": "Hufanga:",
+   "box": [
+    853,
+    961,
+    78,
+    18
+   ],
+   "line": 27
+  },
+  {
+   "text": "5",
+   "box": [
+    938,
+    961,
+    10,
+    14
+   ],
+   "line": 27
+  },
+  {
+   "text": "Tackles,",
+   "box": [
+    955,
+    961,
+    70,
+    18
+   ],
+   "line": 27
+  },
+  {
+   "text": "1",
+   "box": [
+    1031,
+    961,
+    5,
+    14
+   ],
+   "line": 27
+  },
+  {
+   "text": "Deflections,",
+   "box": [
+    1044,
+    961,
+    104,
+    18
+   ],
+   "line": 27
+  },
+  {
+   "text": "O",
+   "box": [
+    1155,
+    961,
+    11,
+    14
+   ],
+   "line": 27
+  },
+  {
+   "text": "Interceptions",
+   "box": [
+    1174,
+    961,
+    118,
+    18
+   ],
+   "line": 27
+  },
+  {
+   "text": "CREATESAVEPOINT",
+   "box": [
+    394,
+    1027,
+    119,
+    15
+   ],
+   "line": 28
+  },
+  {
+   "text": "BACK",
+   "box": [
+    575,
+    1027,
+    32,
+    15
+   ],
+   "line": 29
+  },
+  {
+   "text": "S",
+   "box": [
+    1567,
+    28,
+    17,
+    15
+   ],
+   "line": 30
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1602,
+    25,
+    18,
+    19
+   ],
+   "line": 30
+  },
+  {
+   "text": "D.",
+   "box": [
+    1629,
+    28,
+    13,
+    15
+   ],
+   "line": 30
+  },
+  {
+   "text": "CANALES",
+   "box": [
+    1646,
+    28,
+    61,
+    15
+   ],
+   "line": 30
+  },
+  {
+   "text": "1:00",
+   "box": [
+    1647,
+    928,
+    40,
+    24
+   ],
+   "line": 31
+  },
+  {
+   "text": "ET",
+   "box": [
+    1730,
+    928,
+    21,
+    24
+   ],
+   "line": 31
+  },
+  {
+   "text": "THURSDAY",
+   "box": [
+    1675,
+    991,
+    52,
+    12
+   ],
+   "line": 32
+  },
+  {
+   "text": "PROFILE",
+   "box": [
+    1532,
+    1028,
+    55,
+    15
+   ],
+   "line": 33
+  },
+  {
+   "text": "UNAVAILABLE",
+   "box": [
+    1591,
+    1028,
+    93,
+    15
+   ],
+   "line": 33
+  }
+ ],
+ "hash": "7cc8c8e8f038f0c0",
+ "loaded_franchise": "TUNE-P5LOOPD",
+ "t": 1796116474.293,
+ "timing_ms": {
+  "capture": 84.9,
+  "ocr": 446.7,
+  "save": 437.3,
+  "classify": 14.1
+ },
+ "transport": "daemon",
+ "source": "data/tuning/seasons/p5loopd/week_02/steps/0030_HUB_WEEKLY.json"
+}

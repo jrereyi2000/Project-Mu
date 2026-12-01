@@ -1,0 +1,954 @@
+{
+ "step": 4,
+ "screen": "FREE_AGENCY_ENDED",
+ "png": null,
+ "lines": [
+  "z",
+  "LIVEEVENT",
+  "LCTRL",
+  "GAMEDAY",
+  "WEEKLY",
+  "MANAGE ROSTER",
+  "COACH CENTRAL LEAGUE",
+  "ALL PLAYERS",
+  "OVERVIEW PLAYERDNA",
+  "OPTIONS",
+  "RATINGS",
+  "M.ONWENU",
+  "88 OVR",
+  "RG POWER",
+  "J.ADDISON",
+  "81 OVR WR",
+  "K.PITTS SR",
+  "u OVR",
+  "J.WARREN",
+  "u OVR",
+  "SEASON HEALTH",
+  "MORALE",
+  "25 [C] C.O'LEARY",
+  "INTEREST",
+  "PLAYMAKER",
+  "VERTICAL THREAT",
+  "ELUSIVE BACK",
+  "DESIRED YEARS",
+  "2",
+  "DESIRED SIGNING BONUS",
+  "$15.8M",
+  "STAR",
+  "AGE: 30",
+  "DESIRED",
+  "$17.9M",
+  "HEALTH",
+  "1000/0",
+  "PATIENCE",
+  "FOCUS:",
+  "Love Of The Game",
+  "MINDSET: Looking for the next opportunity.",
+  "FREE AGENT FRENZY ENDED",
+  "The Free Agent Frenzy event has ended. You can no longer negotiate with players.",
+  "SELECT"
+ ],
+ "words": [
+  {
+   "text": "z",
+   "box": [
+    80,
+    28,
+    12,
+    16
+   ],
+   "line": 0
+  },
+  {
+   "text": "LIVEEVENT",
+   "box": [
+    127,
+    26,
+    95,
+    20
+   ],
+   "line": 1
+  },
+  {
+   "text": "LCTRL",
+   "box": [
+    106,
+    120,
+    26,
+    9
+   ],
+   "line": 2
+  },
+  {
+   "text": "GAMEDAY",
+   "box": [
+    255,
+    25,
+    76,
+    21
+   ],
+   "line": 3
+  },
+  {
+   "text": "WEEKLY",
+   "box": [
+    370,
+    25,
+    60,
+    21
+   ],
+   "line": 4
+  },
+  {
+   "text": "MANAGE",
+   "box": [
+    508,
+    25,
+    66,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "ROSTER",
+   "box": [
+    579,
+    25,
+    60,
+    21
+   ],
+   "line": 5
+  },
+  {
+   "text": "COACH",
+   "box": [
+    683,
+    25,
+    52,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "CENTRAL",
+   "box": [
+    740,
+    25,
+    69,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "LEAGUE",
+   "box": [
+    850,
+    25,
+    57,
+    21
+   ],
+   "line": 6
+  },
+  {
+   "text": "ALL",
+   "box": [
+    413,
+    114,
+    26,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "PLAYERS",
+   "box": [
+    444,
+    114,
+    66,
+    21
+   ],
+   "line": 7
+  },
+  {
+   "text": "OVERVIEW",
+   "box": [
+    702,
+    114,
+    90,
+    20
+   ],
+   "line": 8
+  },
+  {
+   "text": "PLAYERDNA",
+   "box": [
+    825,
+    113,
+    92,
+    21
+   ],
+   "line": 8
+  },
+  {
+   "text": "OPTIONS",
+   "box": [
+    946,
+    25,
+    67,
+    21
+   ],
+   "line": 9
+  },
+  {
+   "text": "RATINGS",
+   "box": [
+    958,
+    113,
+    67,
+    21
+   ],
+   "line": 10
+  },
+  {
+   "text": "M.ONWENU",
+   "box": [
+    220,
+    216,
+    113,
+    26
+   ],
+   "line": 11
+  },
+  {
+   "text": "88",
+   "box": [
+    220,
+    257,
+    15,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "OVR",
+   "box": [
+    239,
+    257,
+    25,
+    16
+   ],
+   "line": 12
+  },
+  {
+   "text": "RG",
+   "box": [
+    292,
+    257,
+    16,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "POWER",
+   "box": [
+    336,
+    257,
+    45,
+    16
+   ],
+   "line": 13
+  },
+  {
+   "text": "J.ADDISON",
+   "box": [
+    219,
+    353,
+    104,
+    26
+   ],
+   "line": 14
+  },
+  {
+   "text": "81",
+   "box": [
+    220,
+    394,
+    14,
+    16
+   ],
+   "line": 15
+  },
+  {
+   "text": "OVR",
+   "box": [
+    239,
+    394,
+    25,
+    16
+   ],
+   "line": 15
+  },
+  {
+   "text": "WR",
+   "box": [
+    291,
+    394,
+    22,
+    16
+   ],
+   "line": 15
+  },
+  {
+   "text": "K.PITTS",
+   "box": [
+    220,
+    490,
+    74,
+    26
+   ],
+   "line": 16
+  },
+  {
+   "text": "SR",
+   "box": [
+    300,
+    490,
+    24,
+    26
+   ],
+   "line": 16
+  },
+  {
+   "text": "u",
+   "box": [
+    220,
+    531,
+    15,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "OVR",
+   "box": [
+    240,
+    531,
+    25,
+    16
+   ],
+   "line": 17
+  },
+  {
+   "text": "J.WARREN",
+   "box": [
+    219,
+    627,
+    98,
+    26
+   ],
+   "line": 18
+  },
+  {
+   "text": "u",
+   "box": [
+    220,
+    668,
+    15,
+    16
+   ],
+   "line": 19
+  },
+  {
+   "text": "OVR",
+   "box": [
+    240,
+    668,
+    25,
+    16
+   ],
+   "line": 19
+  },
+  {
+   "text": "SEASON",
+   "box": [
+    1068,
+    113,
+    60,
+    21
+   ],
+   "line": 20
+  },
+  {
+   "text": "HEALTH",
+   "box": [
+    1133,
+    113,
+    57,
+    21
+   ],
+   "line": 20
+  },
+  {
+   "text": "MORALE",
+   "box": [
+    1180,
+    483,
+    47,
+    15
+   ],
+   "line": 21
+  },
+  {
+   "text": "25",
+   "box": [
+    1565,
+    28,
+    37,
+    16
+   ],
+   "line": 22
+  },
+  {
+   "text": "[C]",
+   "box": [
+    1620,
+    25,
+    18,
+    20
+   ],
+   "line": 22
+  },
+  {
+   "text": "C.O'LEARY",
+   "box": [
+    1648,
+    28,
+    74,
+    16
+   ],
+   "line": 22
+  },
+  {
+   "text": "INTEREST",
+   "box": [
+    1568,
+    483,
+    54,
+    15
+   ],
+   "line": 23
+  },
+  {
+   "text": "PLAYMAKER",
+   "box": [
+    341,
+    394,
+    73,
+    16
+   ],
+   "line": 24
+  },
+  {
+   "text": "VERTICAL",
+   "box": [
+    334,
+    531,
+    60,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "THREAT",
+   "box": [
+    399,
+    531,
+    49,
+    16
+   ],
+   "line": 25
+  },
+  {
+   "text": "ELUSIVE",
+   "box": [
+    336,
+    668,
+    48,
+    16
+   ],
+   "line": 26
+  },
+  {
+   "text": "BACK",
+   "box": [
+    389,
+    668,
+    32,
+    16
+   ],
+   "line": 26
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    658,
+    420,
+    51,
+    16
+   ],
+   "line": 27
+  },
+  {
+   "text": "YEARS",
+   "box": [
+    713,
+    420,
+    40,
+    16
+   ],
+   "line": 27
+  },
+  {
+   "text": "2",
+   "box": [
+    658,
+    446,
+    12,
+    26
+   ],
+   "line": 28
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    658,
+    493,
+    51,
+    16
+   ],
+   "line": 29
+  },
+  {
+   "text": "SIGNING",
+   "box": [
+    714,
+    493,
+    50,
+    16
+   ],
+   "line": 29
+  },
+  {
+   "text": "BONUS",
+   "box": [
+    769,
+    493,
+    43,
+    16
+   ],
+   "line": 29
+  },
+  {
+   "text": "$15.8M",
+   "box": [
+    658,
+    518,
+    66,
+    28
+   ],
+   "line": 30
+  },
+  {
+   "text": "STAR",
+   "box": [
+    858,
+    290,
+    39,
+    21
+   ],
+   "line": 31
+  },
+  {
+   "text": "AGE:",
+   "box": [
+    990,
+    290,
+    34,
+    21
+   ],
+   "line": 32
+  },
+  {
+   "text": "30",
+   "box": [
+    1030,
+    290,
+    19,
+    21
+   ],
+   "line": 32
+  },
+  {
+   "text": "DESIRED",
+   "box": [
+    838,
+    420,
+    51,
+    16
+   ],
+   "line": 33
+  },
+  {
+   "text": "$17.9M",
+   "box": [
+    838,
+    445,
+    63,
+    28
+   ],
+   "line": 34
+  },
+  {
+   "text": "HEALTH",
+   "box": [
+    1378,
+    483,
+    42,
+    15
+   ],
+   "line": 35
+  },
+  {
+   "text": "1000/0",
+   "box": [
+    1373,
+    505,
+    51,
+    26
+   ],
+   "line": 36
+  },
+  {
+   "text": "PATIENCE",
+   "box": [
+    1764,
+    483,
+    54,
+    15
+   ],
+   "line": 37
+  },
+  {
+   "text": "FOCUS:",
+   "box": [
+    1135,
+    592,
+    54,
+    21
+   ],
+   "line": 38
+  },
+  {
+   "text": "Love",
+   "box": [
+    1224,
+    597,
+    49,
+    16
+   ],
+   "line": 39
+  },
+  {
+   "text": "Of",
+   "box": [
+    1280,
+    597,
+    24,
+    16
+   ],
+   "line": 39
+  },
+  {
+   "text": "The",
+   "box": [
+    1311,
+    597,
+    40,
+    16
+   ],
+   "line": 39
+  },
+  {
+   "text": "Game",
+   "box": [
+    1358,
+    597,
+    60,
+    16
+   ],
+   "line": 39
+  },
+  {
+   "text": "MINDSET:",
+   "box": [
+    1135,
+    629,
+    74,
+    21
+   ],
+   "line": 40
+  },
+  {
+   "text": "Looking",
+   "box": [
+    1224,
+    634,
+    81,
+    20
+   ],
+   "line": 40
+  },
+  {
+   "text": "for",
+   "box": [
+    1313,
+    634,
+    30,
+    16
+   ],
+   "line": 40
+  },
+  {
+   "text": "the",
+   "box": [
+    1349,
+    634,
+    34,
+    16
+   ],
+   "line": 40
+  },
+  {
+   "text": "next",
+   "box": [
+    1391,
+    635,
+    44,
+    15
+   ],
+   "line": 40
+  },
+  {
+   "text": "opportunity.",
+   "box": [
+    1442,
+    634,
+    129,
+    20
+   ],
+   "line": 40
+  },
+  {
+   "text": "FREE",
+   "box": [
+    737,
+    759,
+    77,
+    39
+   ],
+   "line": 41
+  },
+  {
+   "text": "AGENT",
+   "box": [
+    821,
+    758,
+    110,
+    41
+   ],
+   "line": 41
+  },
+  {
+   "text": "FRENZY",
+   "box": [
+    940,
+    759,
+    125,
+    39
+   ],
+   "line": 41
+  },
+  {
+   "text": "ENDED",
+   "box": [
+    1074,
+    759,
+    110,
+    39
+   ],
+   "line": 41
+  },
+  {
+   "text": "The",
+   "box": [
+    528,
+    828,
+    39,
+    17
+   ],
+   "line": 42
+  },
+  {
+   "text": "Free",
+   "box": [
+    575,
+    829,
+    47,
+    16
+   ],
+   "line": 42
+  },
+  {
+   "text": "Agent",
+   "box": [
+    629,
+    829,
+    63,
+    20
+   ],
+   "line": 42
+  },
+  {
+   "text": "Frenzy",
+   "box": [
+    700,
+    829,
+    69,
+    20
+   ],
+   "line": 42
+  },
+  {
+   "text": "event",
+   "box": [
+    776,
+    829,
+    58,
+    16
+   ],
+   "line": 42
+  },
+  {
+   "text": "has",
+   "box": [
+    841,
+    828,
+    34,
+    17
+   ],
+   "line": 42
+  },
+  {
+   "text": "ended.",
+   "box": [
+    883,
+    828,
+    70,
+    17
+   ],
+   "line": 42
+  },
+  {
+   "text": "You",
+   "box": [
+    961,
+    829,
+    40,
+    16
+   ],
+   "line": 42
+  },
+  {
+   "text": "can",
+   "box": [
+    1009,
+    833,
+    35,
+    12
+   ],
+   "line": 42
+  },
+  {
+   "text": "no",
+   "box": [
+    1052,
+    833,
+    24,
+    12
+   ],
+   "line": 42
+  },
+  {
+   "text": "longer",
+   "box": [
+    1084,
+    828,
+    65,
+    21
+   ],
+   "line": 42
+  },
+  {
+   "text": "negotiate",
+   "box": [
+    1157,
+    828,
+    98,
+    21
+   ],
+   "line": 42
+  },
+  {
+   "text": "with",
+   "box": [
+    1261,
+    828,
+    43,
+    17
+   ],
+   "line": 42
+  },
+  {
+   "text": "players.",
+   "box": [
+    1312,
+    828,
+    79,
+    21
+   ],
+   "line": 42
+  },
+  {
+   "text": "SELECT",
+   "box": [
+    95,
+    1044,
+    45,
+    16
+   ],
+   "line": 43
+  }
+ ],
+ "hash": "fc7850e4e4183c18",
+ "loaded_franchise": "TUNE-P5LOOPD",
+ "t": 1796142311.167,
+ "timing_ms": {
+  "capture": 58.0,
+  "ocr": 127.7,
+  "save": 163.6,
+  "classify": 2.4
+ },
+ "transport": "daemon",
+ "source": "data/pilot_runs/2026-12-01_112507_quit/steps/0004_FREE_AGENCY_ENDED.json"
+}

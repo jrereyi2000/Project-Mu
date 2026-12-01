@@ -538,3 +538,94 @@ def test_the_frenzy_modal_is_one_screen_in_the_udfa_period_too():
     frame = locked_frame("live_event_frenzy_modal_udfa_0002")
     assert frame.has("ADVANCE FREE AGENT FRENZY") and frame.has("SIMULATE")
     assert classify(frame, CAT) == "LIVE_EVENT_FRENZY_MODAL"
+
+
+# ------------------------------- the modal whose title OCR dropped (M-3270 HIGH-2, 2026-12-01)
+#
+# On every frame of `p5loopd` stop_01-2 (324) and stop_04 (334) the open modal's title read
+# `ADVANCE FRENZY`: OCR dropped `FREE AGENT`. The entry anchored on the full title, so the modal
+# never matched and the free-agent board drawn *behind* it (`SALARY OVERVIEW`, `DESIRED YEARS`,
+# `DESIRED APY`) was taken for the page — which is why the pilot re-pressed hold-Escape against an
+# open modal and timed out (`goto FRANCHISE_LIST timed out on LIVE_EVENT_FRENZY`).
+def test_the_modal_whose_title_dropped_free_agent_is_the_modal():
+    """`stop_01-2` step 0101 — the frame every look of that stop looked like.
+
+    Red at `70f98ad8`: it classified `LIVE_EVENT_FRENZY`, the board behind the modal."""
+    frame = locked_frame("live_event_frenzy_modal_misread_0101")
+    assert not frame.has("ADVANCE FREE AGENT FRENZY")
+    assert frame.has("ADVANCE FRENZY") and frame.has("CURRENTLY ON HOUR")
+    assert frame.has("ADVANCE TO NEXT HOUR") and frame.has("CANCEL")
+    # The board behind it is on the same frame: it shows *through* the modal, so it may not be
+    # used as an exclusion, only as the reading the modal must beat.
+    assert frame.has("SALARY OVERVIEW") and frame.has("DESIRED YEARS")
+    assert classify(frame, CAT) == "LIVE_EVENT_FRENZY_MODAL"
+
+
+def test_the_second_misread_modal_frame_is_the_modal_too():
+    """`stop_04` step 0166, saved under the run's own `HUB_WEEKLY` label: 334 frames of that stop
+    read this way and the run ended `goto FRANCHISE_LIST timed out on HUB_WEEKLY`."""
+    frame = locked_frame("live_event_frenzy_modal_misread_0166")
+    assert frame.has("ADVANCE FRENZY") and frame.has("SIMULATE")
+    assert classify(frame, CAT) == "LIVE_EVENT_FRENZY_MODAL"
+
+
+def test_the_misread_modals_button_is_still_found_by_the_single_word_simulate():
+    """OCR reads `SIMULATE ENO OF FRENZY`, and `SIMULATE` is still **its own word with its own
+    box**, which is what the border read and the confirm need (the catalog's note anchors both on
+    the single word)."""
+    frame = locked_frame("live_event_frenzy_modal_misread_0101")
+    box = frame.find("SIMULATE")
+    assert box is not None and box[2] < 120, box                  # one button, not the whole line
+    assert frame.find("ADVANCE TO NEXT HOUR")[1] < box[1] < frame.find("CANCEL")[1]
+    spec = CAT["screens"]["LIVE_EVENT_FRENZY_MODAL"]
+    assert spec["exits"]["HUB_GAMEDAY"] == [["highlight", "SIMULATE"], ["confirm", "SIMULATE"]]
+    assert spec["default"] == "ADVANCE TO NEXT HOUR"
+
+
+def test_the_modal_is_still_ahead_of_the_live_page_in_catalog_order():
+    """The board behind the modal must never win: catalog order is the tie-break."""
+    names = list(CAT["screens"])
+    assert names.index("LIVE_EVENT_FRENZY_MODAL") < names.index("LIVE_EVENT_FRENZY")
+    assert not CAT["screens"]["LIVE_EVENT_FRENZY_MODAL"]["none"]
+
+
+def test_the_live_board_is_still_the_live_page_and_not_the_modal():
+    """`stop_01-5` step 0019: the tab with `FREE AGENT FRENZY / IO HRS / ADVANCE HOUR` on it."""
+    frame = locked_frame("live_event_frenzy_board_0019")
+    assert frame.has("FREE AGENT FRENZY") and frame.has("ADVANCE HOUR")
+    assert not frame.has("ADVANCE TO NEXT HOUR")
+    assert classify(frame, CAT) == "LIVE_EVENT_FRENZY"
+
+
+# ---------------------- the live page's tab exits (M-3270 HIGH-1a, shape (2), 2026-12-01)
+def test_the_live_frenzy_page_plans_through_the_modal_and_never_a_tab(tmp_path):
+    """`plan(LIVE_EVENT_FRENZY, ADVANCE_MENU)` ends the event through the modal.
+
+    Red at `70f98ad8`: the plan was `tab_next -> HUB_GAMEDAY -> ADVANCE WEEK` — one hop, so the
+    BFS took it over the modal's two — and pressed ADVANCE WEEK while the event was live, which is
+    the `ADVANCE WEEK LOCKED` banner over GAMEDAY (`p5loopd` stop_01-5/-6, 240 and 316 frames)."""
+    pilot, _ = _pilot(tmp_path, locked_frame("live_event_frenzy_board_0019"))
+    path = pilot.plan("LIVE_EVENT_FRENZY", "ADVANCE_MENU")
+    assert path, "no route from the live page to ADVANCE_MENU"
+    steps = [step for _, _, hop in path for step in hop]
+    assert ("LIVE_EVENT_FRENZY", "LIVE_EVENT_FRENZY_MODAL") in [(a, b) for a, b, _ in path], path
+    assert ["confirm", "SIMULATE"] in steps, steps
+    assert not [s for s in steps if s[0] in ("tab_prev", "tab_next")], steps
+    assert path[-1][1] == "ADVANCE_MENU", path
+
+
+def test_the_live_page_keeps_no_tab_exit_at_all():
+    """The page's only exit is the modal, and the ring edge *onto* it stays for the walk."""
+    exits = CAT["screens"]["LIVE_EVENT_FRENZY"]["exits"]
+    assert exits == {"LIVE_EVENT_FRENZY_MODAL": [["hold", "esc"]]}, exits
+    assert CAT["screens"]["HUB_GAMEDAY"]["exits"]["LIVE_EVENT_FRENZY"] == [["tab_prev", 1]]
+
+
+# ------------------------------- the advance's own landing frame (M-3276 HIGH-2, M-3282 HIGH-2)
+def test_the_hub_frame_that_started_the_autosave_defect_reads_the_next_week():
+    """`p5loopd/week_02` step 0030: written one second before the run's stop, reading `WEEK 3`
+    while the hub frame the run judged read `WEEK 2` — the save had moved and the named save
+    had not."""
+    head = jobs.read_header(locked_frame("hub_week_3_p5loopd_0030"))
+    assert (head["year"], head["phase"], head["week"]) == (2026, "WEEK", 3), head
+
