@@ -6375,14 +6375,22 @@ def advance(pilot, save=None, franchise=None, quit=True, watcher=None, folder=No
     else:
         after = _week_now(pilot, allow_unreadable=True) or after_save
     landing = pilot.screen
-    if _stop_key(before_save) is not None and _stop_key(after_save) == _stop_key(before_save):
-        pilot.stop("the advance left the stop where it was "
-                   f"({(before_save or before).get('stop') or (before_save or before).get('phase')})", Stuck)
+    # Madden writes the new stop to the autosave and the named save is the copy made here, so the
+    # copy happens *before* the "did it move" check: the autosave can be a beat behind the sim
+    # overlay, and a move that was refused as a stop was also left behind for the next load
+    # (p5loopd's 2027 preseason, 2026-12-01: autosave at PreSeason idx 2, named save still idx 1).
     written = {}
     if not save.upper().endswith("-AUTOSAVE") and auto_path.is_file() and \
             (_mtime(auto_path) or 0) > (_mtime(save_path) or 0):
         replace_with_copy(auto_path, save_path)     # Madden's autosave is the save (never Tab)
         written = {"save": True}
+    if _stop_key(before_save) is not None and _stop_key(after_save) == _stop_key(before_save):
+        time.sleep(2.5)                             # one late re-read before calling it a stop
+        after_save = _save_header(_latest_save(save_path, auto_path))
+        if _stop_key(after_save) == _stop_key(before_save):
+            pilot.stop("the advance left the stop where it was "
+                       f"({(before_save or before).get('stop') or (before_save or before).get('phase')})", Stuck)
+        after = after_save if (after_save or {}).get("phase") in ("OFFSEASON", "PRESEASON") else after
     loaded = pilot.loaded_franchise
     if quit:
         pilot.goto("FRANCHISE_LIST")
