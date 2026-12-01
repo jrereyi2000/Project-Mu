@@ -1657,6 +1657,18 @@
             "hold",
             "esc"
           ]
+        ],
+        "HUB_WEEKLY": [
+          [
+            "tab_prev",
+            1
+          ]
+        ],
+        "HUB_GAMEDAY": [
+          [
+            "tab_prev",
+            1
+          ]
         ]
       }
     },
