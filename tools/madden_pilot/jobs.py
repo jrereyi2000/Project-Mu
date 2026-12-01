@@ -5427,11 +5427,15 @@ def _verify_loaded(pilot, save, folder, head=_UNREAD, disk=_UNREAD, doing="sim")
         # week is not evidence either; every other disagreement still refuses.
         years_read = bool(head and disk) and head.get("year") is not None and disk.get("year") is not None
         slip = years_read and _year_ocr_slip(head["year"], disk["year"])
+        week_read = (bool(head and disk) and head.get("phase") == disk.get("phase") == "WEEK"
+                     and head.get("week") is not None and disk.get("week") is not None)
+        # The same 7->1 pair slips in the week as in the year (p5loopd week 7 read "2026 WEEK 1",
+        # 2026-12-01), and the tile is already proved here, so the week gets the same tolerance.
+        week_slip = week_read and _year_ocr_slip(head["week"], disk["week"])
         if years_read and str(head["year"]) != str(disk["year"]) and not slip:
             pilot.stop(f"the loaded franchise is {head.get('year')}, but {save} holds "
                        f"{disk.get('year')}: refusing to {doing} the wrong save", Stuck, safety=True)
-        if (not slip and head and disk and head.get("phase") == disk.get("phase") == "WEEK"
-                and head.get("week") is not None and disk.get("week") is not None
+        if (week_read and not week_slip
                 and head["week"] != disk["week"]):
             pilot.stop(f"the loaded franchise is {head.get('year')} WEEK {head['week']}, but {save} "
                        f"holds {disk.get('year')} WEEK {disk['week']}: refusing to {doing} the wrong "
