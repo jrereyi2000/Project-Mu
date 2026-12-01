@@ -905,7 +905,7 @@
     },
     "ADVANCE_MENU": {
       "unknown_back": true,
-      "note": "Spike b9, revisited for the all-user league 2026-11-10 (P2-01): Space on ADVANCE WEEK opens READY TO ADVANCE / FORCE ADVANCE, then JUMP AHEAD / SIM TO MIDSEASON. With all 32 teams user-controlled READY TO ADVANCE cannot run the week; one Down then Space on FORCE ADVANCE does (JR). The menu draws over GAMEDAY, so HUB_GAMEDAY and HUB_WEEKLY exclude READY TO ADVANCE.",
+      "note": "Spike b9, revisited for the all-user league 2026-11-10 (P2-01): Space on ADVANCE WEEK opens READY TO ADVANCE / FORCE ADVANCE, then JUMP AHEAD / SIM TO MIDSEASON. With all 32 teams user-controlled READY TO ADVANCE cannot run the week; one Down then Space on FORCE ADVANCE does (JR). The menu draws over GAMEDAY, so HUB_GAMEDAY and HUB_WEEKLY exclude READY TO ADVANCE. **Alias `FORCEAWANCE`** (2026-12-01, `p5-season-3x`): the second row read as one word on every frame of the STAFF-week advance, so `frame.has('FORCE ADVANCE')` was false, the route took READY TO ADVANCE, and the menu closed without moving the week (`data/tuning/seasons/p5loop3/stop_01/steps/0036_ADVANCE_MENU.json`; the same frame pressed by hand advanced at once). The alias repairs the border read; `jobs._force_advance_offered` still pins the item by position.",
       "all": [
         "JUMP AHEAD"
       ],
@@ -930,6 +930,11 @@
         "NEXT WEEK",
         "READY TO ADVANCE"
       ],
+      "aliases": {
+        "FORCE ADVANCE": [
+          "FORCEAWANCE"
+        ]
+      },
       "exits": {
         "HUB_GAMEDAY": [
           [
@@ -2035,7 +2040,7 @@
       "exits": {}
     },
     "FRANCHISE_LANDING": {
-      "note": "Seen 2026-11-10 (P2-01, full-screen capture after the driver was made DPI-aware): the Franchise mode page with three cards. CONTINUE is selected on arrival and resumes the last-played save; Right then Space on CREATE / LOAD opens CURRENT FRANCHISES (JR: 'it needs to go right ... hit Create and Load, not Continue'). The border reader picks CONTINUE correctly on arrival. The main menu draws the same three cards behind its mode rail, so it reads as this page too; jobs._leave_to_main_menu stops backing out when it sees the rail strip (AUTHENTIC, PERSONA ENGINE, ONLINE LEAGUES, TEAM PASS) rather than pressing Back into EXIT MADDEN (2026-11-10, p2g). **Those words do not tell a modded landing from a vanilla one:** the real modded Franchise landing carries the same strip in its header and tagline (audit-cp M-3067 HIGH-1, 579 of 587 corpus landings), so the launch receipt's landing signal is the catalog screen alone and the consumed datapath record is the real proof. Also the WHOLE main menu on a one-mode menu pack: Mu Franchise Only (RAIL_FRANCHISE_ONLY) leaves only FRANCHISE in the rail and draws the panel inline, so there is no MAIN_MENU on that pack (live 2026-11-11, Mu Test, pilot-menu): arrows stay on this screen and wrap, Back opens EXIT MADDEN?, one Back from CURRENT FRANCHISES returns here.",
+      "note": "Seen 2026-11-10 (P2-01, full-screen capture after the driver was made DPI-aware): the Franchise mode page with three cards. CONTINUE is selected on arrival and resumes the last-played save; Right then Space on CREATE / LOAD opens CURRENT FRANCHISES (JR: 'it needs to go right ... hit Create and Load, not Continue'). The border reader picks CONTINUE correctly on arrival. The main menu draws the same three cards behind its mode rail, so it reads as this page too; jobs._leave_to_main_menu stops backing out when it sees the rail strip (AUTHENTIC, PERSONA ENGINE, ONLINE LEAGUES, TEAM PASS) rather than pressing Back into EXIT MADDEN (2026-11-10, p2g). **Those words do not tell a modded landing from a vanilla one:** the real modded Franchise landing carries the same strip in its header and tagline (audit-cp M-3067 HIGH-1, 579 of 587 corpus landings), so the launch receipt's landing signal is the catalog screen alone and the consumed datapath record is the real proof. Also the WHOLE main menu on a one-mode menu pack: Mu Franchise Only (RAIL_FRANCHISE_ONLY) leaves only FRANCHISE in the rail and draws the panel inline, so there is no MAIN_MENU on that pack (live 2026-11-11, Mu Test, pilot-menu): arrows stay on this screen and wrap, Back opens EXIT MADDEN?, one Back from CURRENT FRANCHISES returns here. **Alias `CREATE/LOAO`** (2026-12-01, `p5-season-3x`, M-3234): the card reads `D` as `O` while it is the selected white card, which is the only state the load walk reads it in, so `highlight` refused twice in a row ('CREATE / LOAD has no on-screen box') with the card visibly selected (`data/tuning/seasons/p5loop3/week_02-2/steps/0006_FRANCHISE_LANDING.png`). The alias is the screens.border_highlight mechanism already used for SUPERSIM_MENU's truncated label; it can only let the intended card be recognized, never another action.",
       "all": [
         "FRANCHISE"
       ],
@@ -2060,6 +2065,11 @@
       "confirm_ok": [
         "CREATE / LOAD"
       ],
+      "aliases": {
+        "CREATE / LOAD": [
+          "CREATE/LOAO"
+        ]
+      },
       "todo": false,
       "exits": {
         "FRANCHISE_LIST": [

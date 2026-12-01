@@ -5113,11 +5113,30 @@ def _same_week_read(a, b):
            (b.get("year"), b.get("phase"), b.get("week"))
 
 
+def _force_advance_offered(frame, screen):
+    """Whether this ADVANCE_MENU offers the all-user league's FORCE ADVANCE.
+
+    The menu's second row is the item to press, but its own words are not reliable evidence: on
+    every frame of the 2026 STAFF-week advance (2026-12-01, `p5-season-3x`) it OCRed as one word,
+    `FORCEAWANCE`, so `frame.has("FORCE ADVANCE")` was false and the route fell through to READY
+    TO ADVANCE, which an all-user league refuses by simply closing the menu — the advance read as
+    "the advance left the stop where it was (STAFF)"
+    (`data/tuning/seasons/p5loop3/stop_01/steps/0036_ADVANCE_MENU.json`; pressed by hand on the
+    same frame, FORCE ADVANCE started the sim at once). The screen has already been classified as
+    ADVANCE_MENU by its own anchors, and the catalog carries the observed reading as an alias for
+    the border read, so the screen plus JUMP AHEAD is enough — a single-user league's menu shows
+    NEXT WEEK instead and is left to that branch.
+    """
+    if frame.has("FORCE ADVANCE"):
+        return True
+    return screen == "ADVANCE_MENU" and frame.has("JUMP AHEAD") and not frame.has("NEXT WEEK")
+
+
 def _advance_once(pilot, poll=3.0, timeout=SIM_TIMEOUT):
     """GAMEDAY > ADVANCE WEEK > FORCE ADVANCE (READY TO ADVANCE can't run an all-user league),
     then wait out the sim. The screen the wait ended on is returned."""
     pilot.goto("ADVANCE_MENU")
-    if pilot.frame.has("FORCE ADVANCE"):
+    if _force_advance_offered(pilot.frame, pilot.screen):
         # The top item, READY TO ADVANCE, often fails OCR; the border reader then credits its
         # border to FORCE ADVANCE and Space takes READY, which a 32-user league cannot run — the
         # menu just closes and the week never moves (2026-11-10, p2g week 3). Position is

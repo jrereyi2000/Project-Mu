@@ -411,6 +411,23 @@ def test_sim_to_week_3_with_coach_progress_repeats(tmp_path, notices):
     assert len(notices) == 1 and "sim-season: ok" in notices[0][0]
 
 
+def test_the_advance_menu_is_forced_when_its_row_ocrs_as_one_word():
+    """2026-12-01 (`p5-season-3x`, the 2026 STAFF-week advance): the menu's FORCE ADVANCE row read
+    `FORCEAWANCE` on every frame, so `frame.has` was false and the route took READY TO ADVANCE — the
+    menu closed and the week never moved. The screen's own anchors are enough to keep the item."""
+    menu = Frame(None, lines=["GAMEDAY", "WEEKLY HUB", "READY TO ADVANCE", "FORCEAWANCE",
+                              "JUMP AHEAD", "SIYI TO DRAFT", "ADVANCE WEEK"])
+    assert jobs._force_advance_offered(menu, "ADVANCE_MENU") is True
+    # the plain reading still works, and a single-user league's NEXT WEEK menu stays on its branch
+    assert jobs._force_advance_offered(Frame(None, lines=["READY TO ADVANCE", "FORCE ADVANCE"]),
+                                       "ADVANCE_MENU") is True
+    next_week = Frame(None, lines=["NEXT WEEK", "SIM TO MIDSEASON", "JUMP AHEAD"])
+    assert jobs._force_advance_offered(next_week, "ADVANCE_MENU") is False
+    # neither row readable and no JUMP AHEAD anchor (a menu another job is inspecting) is "no"
+    assert jobs._force_advance_offered(Frame(None, lines=["GAMEDAY", "WEEKLY HUB"]),
+                                       "HUB_GAMEDAY") is False
+
+
 def test_the_advance_menu_is_pinned_to_the_top_before_forcing(tmp_path, notices):
     # READY TO ADVANCE is the menu's top item and often fails OCR; the border reader then credits
     # its border to FORCE ADVANCE, Space takes READY, and an all-user league just closes the menu
