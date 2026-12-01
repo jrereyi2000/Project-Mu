@@ -3,15 +3,20 @@
     python3 -m tools.progression_state_check --db madden_tune_p5loopd [--season 2028] [--json]
 
 A weekly progression plan develops the save's whole roster, and `prepare_pass` refuses the plan when any one
-of those players' `progression_player_state.application_season` is behind the season being planned. That is
-correct — the weekly pass must not invent a player's annual targets — but one stale player then refuses the
-season for everyone, so the plan names them all and this command says what to do about each one.
+of those players' `progression_player_state.application_season` is not the season being planned — behind it,
+or ahead of it. That is correct — the weekly pass must not invent a player's annual targets — but one player
+then refuses the season for everyone, so the plan names them all and this command says what to do about each.
 
-The known shape (M-3285, 2026-12-01, `madden_tune_p5loopd` 2028): a practice-squad player is out of the save
-at the offseason stop, so the offseason pass never reconciles him, and he comes back in the new league year
-under a **recycled PresentationId** — the save's pgid now belongs to a different, much younger person. Each
-row here carries the evidence: his stored seasons' age and position, and whether the age goes backwards
-between two of them, which one person's never does.
+The known shape (M-3285, 2026-12-01, `madden_tune_p5loopd` 2028): a veteran is out of the save at the
+offseason stop, so the offseason pass never reconciles him, and in the new league year Madden gives his
+PresentationId to a different, much younger player — while `players`, matched on the pgid, still holds the
+veteran's row and his stored state. Each row here carries the evidence: his stored seasons' age and position,
+and whether the age goes backwards between two of them, which one person's never does.
+
+`player_seasons` alone cannot say who blocks a plan: the plan refuses on the players in its own save snapshot,
+so a row this command calls in season (the database has a `player_seasons` row for that season) need not be in
+the save at all. It therefore counts every player whose state is not the season and can only **over**-count
+against the plan, never miss one (M-3292 LOW-4).
 
 Read-only: the connection is opened read-only and nothing is written. It refuses `madden_2036` (and the
 server's own maintenance databases), and it never reads `DATABASE_URL`.
@@ -22,6 +27,8 @@ import argparse
 import json
 import sys
 from typing import Any, Iterable, Mapping, Sequence
+
+from engines import progression_state as state
 
 REFUSED_DATABASES = ("madden_2036", "postgres", "template0", "template1")
 DEFAULT_DSN = "host=localhost dbname={db} user=postgres password=postgres"
@@ -58,14 +65,15 @@ def describe_seasons(seasons: Sequence[Mapping[str, Any]]) -> str:
 
 
 def report_rows(players: Iterable[Mapping[str, Any]], application_season: int) -> list[dict]:
-    """Shape the query's rows into the command's report, classifying each stale player.
+    """Shape the query's rows into the command's report, classifying each player off the season.
 
     `players` is `[{player_id, pgid, name, application_season, in_season, seasons: [{season, age, position,
-    overall_rating}]}]`, seasons oldest first. Only players behind `application_season` are returned.
+    overall_rating}]}]`, seasons oldest first. A player whose state is not `application_season` — behind it or
+    ahead of it — is returned (M-3292 LOW-4).
     """
     out = []
     for player in players:
-        if player["application_season"] >= application_season:
+        if int(player["application_season"]) == int(application_season):
             continue
         reused, why = reused_pgid(player.get("seasons") or [])
         out.append({"player_id": player["player_id"], "pgid": player.get("pgid"),
@@ -86,7 +94,7 @@ def summary_lines(rows: Sequence[Mapping[str, Any]], *, database: str, season: i
         head += f", {tracked} player(s) with state"
     lines = [head]
     if not rows:
-        lines.append("no player's state is behind the season")
+        lines.append("no player's state is off the season")
         return lines
     header = ("player_id", "pgid", "name", "state_at", "authoritative", "seasons", "evidence")
     widths = {name: max(len(name), *(len(str(row.get(name, ""))) for row in rows)) for name in header}
@@ -96,14 +104,15 @@ def summary_lines(rows: Sequence[Mapping[str, Any]], *, database: str, season: i
     blocking = [row for row in rows if row.get("in_save")]
     reused = sum(1 for row in blocking if row.get("reused_pgid"))
     if total is not None and total > len(rows):
-        lines.append(f"(showing the {len(rows)} in season {season}; {total - len(rows)} more are behind but "
+        lines.append(f"(showing the {len(rows)} in season {season}; {total - len(rows)} more are off it but "
                      f"have no row in it — pass --all to see every one)")
     if blocking:
-        lines.append(f"{len(blocking)} player(s) in season {season} are behind ({reused} with a reused pgid), and "
-                     f"a weekly plan for {season} refuses while any of them is: reconcile the "
-                     f"{season - 1}->{season} offseason for them before planning (M-3285)")
+        lines.append(f"{len(blocking)} player(s) in season {season} are not reconciled to it ({reused} with a "
+                     f"reused pgid), and a weekly plan for {season} refuses while any of them is: reconcile "
+                     f"each one's state to {season} first (the {season - 1}->{season} offseason does that for a "
+                     f"player who is behind) (M-3285)")
     else:
-        lines.append(f"none of the {len(rows)} player(s) behind season {season} is in it, so no weekly plan for "
+        lines.append(f"none of the {len(rows)} player(s) off season {season} is in it, so no weekly plan for "
                      f"{season} is blocked by them")
     return lines
 
@@ -127,30 +136,37 @@ def _connect(dsn: str):
 def _authoritative_season(cur, given: int | None) -> int:
     if given is not None:
         return int(given)
+    # Each attempt gets its own savepoint: a failed statement aborts the transaction, and without the
+    # rollback the fallback query could never run — it raised InFailedSqlTransaction, the exception was
+    # swallowed, and "no season to check" was the only possible answer (M-3292 LOW-3).
     for sql in ("SELECT max(season) FROM player_seasons",
                 "SELECT max(application_season) + 1 FROM progression_player_state"):
+        cur.execute("SAVEPOINT progression_season_probe")
         try:
             cur.execute(sql)
             value = cur.fetchone()[0]
         except Exception:                             # noqa: BLE001 - a schema without the table
+            cur.execute("ROLLBACK TO SAVEPOINT progression_season_probe")
             continue
+        cur.execute("RELEASE SAVEPOINT progression_season_probe")
         if value is not None:
             return int(value)
     raise SystemExit("progression_state_check: no season to check; pass --season")
 
 
 def _rows(cur, season: int) -> tuple[list[dict], int]:
-    """(stale players with their stored seasons, count of players with state), 3 queries."""
+    """(players whose state is not the season, count of players with state), 3 queries."""
     cur.execute("SELECT count(*) FROM progression_player_state")
     tracked = int(cur.fetchone()[0])
     cur.execute("SELECT player_id, application_season FROM progression_player_state "
-                "WHERE application_season < %s ORDER BY player_id", (season,))
+                f"WHERE {state.STALE_STATE_CONDITION} ORDER BY player_id", (season,))
     stale = {int(pid): int(state_at) for pid, state_at in cur.fetchall()}
     if not stale:
         return [], tracked
     ids = sorted(stale)
     holes = ", ".join(["%s"] * len(ids))
-    cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'players' "
+    cur.execute("SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = 'players' AND table_schema = current_schema() "
                 "AND column_name IN ('madden_pgid', 'player_name', 'full_name')")
     have = {name for (name,) in cur.fetchall()}
     names: dict[int, tuple] = {}
@@ -183,7 +199,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--season", type=int, help="the season the plan will develop "
                                                    "(default: the newest player_seasons season)")
     parser.add_argument("--all", action="store_true",
-                        help="show every player behind the season, not only those in it")
+                        help="show every player off the season, not only those in it")
     parser.add_argument("--json", action="store_true", help="machine-readable report on stdout")
     args = parser.parse_args(argv)
 

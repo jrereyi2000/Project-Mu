@@ -20,6 +20,14 @@ class ProgressionStateError(ValueError):
     """A proposal or receipt cannot safely change authoritative state."""
 
 
+# The one definition of "this player's authoritative state is not the season being planned", shared by the
+# weekly refusal (`progression_checkpoint.stale_states`, over the players the pass will prepare) and the
+# read-only report (`tools/progression_state_check`). `<>`, never `<`: a state *ahead* of the season is as
+# unplannable as one behind it, and the old `<` in the report let it exit 0 for a player the plan refused
+# (M-3292 LOW-4). Parameter order: the season being planned, then (optionally) the player ids.
+STALE_STATE_CONDITION = "application_season <> %s"
+
+
 @contextmanager
 def _savepoint(cur):
     # Explicit SQL starts an implicit outer transaction when idle; releasing the

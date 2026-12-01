@@ -375,19 +375,23 @@ The live league gets the same rule: its first rookie class would otherwise fail 
 `p5loopd`'s 2028 lost 17 `REGULAR_WEEK` plans, one per week, to `ProgressionStateError: weekly progression
 requires the authoritative season; reconcile offseason first`. Every 2027→2028 offseason event had applied
 (2,731, WRITTEN), so the office had run: the blocker was **coverage**. Three players in the 2028 save still
-carried `application_season 2027`. Each is a **recycled PresentationId** — a practice-squad player who was out
-of the save at the offseason stop (so the pass never reconciled him) and came back in the new league year under
-a pgid Madden had given to a different, much younger player: p5loopd's 2402/2431/2560 are ages 34/34/33 at
-HB/FB/MIKE in 2026 and 22/22/23 at QB/CB/K in 2027. `players` is matched on the pgid, so the old state now sits
-under the new person. The pass now raises **one** error naming every such player (player id, pgid, name, the
-season he is reconciled at) instead of the first one, and before planning a season run:
+carried `application_season 2027`. Each is a **recycled PresentationId** — a veteran who was out of the save
+at the offseason stop (so the pass never reconciled him) and whose pgid Madden gave, in the new league year,
+to a different, much younger player: p5loopd's 2402/2431/2560 are ages 34/34/33 at HB/FB/MIKE in 2026 and
+22/22/23 at QB/CB/K in 2027, and `players`, matched on the pgid, still holds the veteran's row — so the old
+state now sits under the new person. The pass now raises **one** error naming
+every such player (player id, pgid, name, the season he is reconciled at) instead of the first one, and before
+planning a season run:
 
 ```
 python3 -m tools.progression_state_check --db madden_tune_<run> --season <Y>
 ```
 
-It is read-only. Exit 0 means nothing in that season is behind; exit 3 lists the players who are (with their
-stored seasons and the reuse evidence), and `--all` adds the ones behind who are no longer in the season.
+It is read-only. Exit 0 means every player's authoritative state is that season; exit 3 lists the players
+whose state is not — behind it or ahead of it, the same `<>` predicate the plan refuses on — with their stored
+seasons and the reuse evidence, and `--all` adds the ones with no row in that season. It counts from
+`player_seasons`, not from the save, so it can only over-count against the plan (a player the database puts in
+the season need not be in the save's snapshot), never miss one.
 **What to do about a recycled pgid is not decided yet** — re-bootstrap him from the save, or carry his state
 forward with zero development — so a tuning run that hits one stops until JR rules (M-3285, asked on the board).
 

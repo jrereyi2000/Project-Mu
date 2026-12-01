@@ -1,8 +1,9 @@
 """The stale-progression-state report (M-3285, 2026-12-01).
 
 The weekly plan refuses the whole league when one player's `progression_player_state` never reached the
-season being planned, so the refusal has to say who and this report has to name the shape: a practice-squad
-player who left the save at the offseason stop and came back under a recycled PresentationId.
+season being planned, so the refusal has to say who and this report has to name the shape: a veteran left
+the save at the offseason stop and a different, much younger player appeared in the new league year under
+his recycled PresentationId.
 """
 import pytest
 
@@ -25,16 +26,18 @@ class Rows:
         self.description = None
         self._result = []
         self.sql = ""
+        self.statements = []
 
     def execute(self, sql, params=None):
         self.sql = " ".join(sql.split())
+        self.statements.append(self.sql)
         params = tuple(params or ())
-        if "FROM progression_player_state WHERE application_season < " in self.sql:
-            season = params[0]
-            self._result = [(pid, at) for pid, at in self.states if at < season]
-        elif "application_season <> %s" in self.sql:
+        if "FROM progression_player_state WHERE application_season <> " in self.sql and " IN (" in self.sql:
             season, ids = params[0], set(params[1:])
             self._result = [(pid, at) for pid, at in self.states if at != season and pid in ids]
+        elif "FROM progression_player_state WHERE application_season <> " in self.sql:
+            season = params[0]
+            self._result = [(pid, at) for pid, at in self.states if at != season]
         elif "count(*) FROM progression_player_state" in self.sql:
             self._result = [(len(self.states),)]
         elif "information_schema.columns" in self.sql:
@@ -103,7 +106,7 @@ def test_the_summary_names_the_season_to_reconcile_and_the_count_that_blocks():
     text = "\n".join(check.summary_lines(rows, database="madden_tune_p5loopd", season=2028, tracked=3616))
     assert "authoritative season 2028" in text and "3616 player(s) with state" in text
     assert "Ameer Abdullah" in text and "pgid reused: age 34 in 2026 falls to 22 in 2027" in text
-    assert "1 player(s) in season 2028 are behind (1 with a reused pgid)" in text
+    assert "1 player(s) in season 2028 are not reconciled to it (1 with a reused pgid)" in text
     assert "2027->2028" in text
 
 
@@ -118,7 +121,7 @@ def test_a_stale_set_that_is_no_longer_in_the_season_blocks_nothing():
 def test_a_clean_database_says_so():
     assert check.summary_lines([], database="db", season=2028, tracked=10) == [
         "progression_state_check: db — authoritative season 2028, 10 player(s) with state",
-        "no player's state is behind the season"]
+        "no player's state is off the season"]
 
 
 # ------------------------------------------------------------------ the queries themselves
@@ -149,6 +152,26 @@ def test_the_report_still_answers_on_a_progression_only_schema():
 
 
 # ------------------------------------------------------------------ the plan's own refusal
+
+def test_a_state_ahead_of_the_season_is_reported_and_named():
+    """M-3292 LOW-4: the tool read `< S`, so a player the plan refused for being *ahead* exited 0."""
+    rows = check.report_rows([{"player_id": 7, "pgid": 77, "name": "Ahead", "application_season": 2029,
+                               "in_season": True, "seasons": [{"season": 2029, "age": 24}]}], 2028)
+    assert [(row["player_id"], row["state_at"]) for row in rows] == [(7, 2029)]
+    message = cp.stale_state_message([{"player_id": 7, "application_season": 2029, "pgid": 77,
+                                       "name": "Ahead"}], 2028)
+    assert "is reconciled at 2029, ahead of the season being planned" in message
+    assert "reconciled to 2028 first" in message
+
+
+def test_the_report_and_the_refusal_read_one_predicate():
+    """Both SQL statements carry `state.STALE_STATE_CONDITION`, so they cannot drift apart again."""
+    cur = Rows(states=[(1, 2027)], players=[(1, 1, "x")])
+    check._rows(cur, 2028)
+    assert any(state.STALE_STATE_CONDITION in sql for sql in cur.statements)
+    refusal = Rows(states=[(1, 2027)], players=[(1, 1, "x")])
+    cp.stale_states(refusal, {1: {}}, 2028)
+    assert any(state.STALE_STATE_CONDITION in sql for sql in refusal.statements)
 
 
 def test_a_plan_refuses_once_naming_every_stale_player():
@@ -196,3 +219,74 @@ def test_the_player_level_backstop_names_the_seasons_too(monkeypatch):
     assert "player 2 (pgid 2402)" in str(exc.value)
     assert "authoritative season 2028" in str(exc.value) and "reconciled at 2027" in str(exc.value)
     assert "tools.progression_state_check" in str(exc.value)
+
+
+# ------------------------------------------------------------------ real Postgres (M-3292 LOW-2/LOW-3)
+
+
+def _scratch_schemas(*extra: str):
+    """(`conn`, `cur`, (schema names)) with the progression migration applied to the first one."""
+    import os
+    import uuid
+    from pathlib import Path
+
+    import psycopg
+
+    dsn = os.environ.get("MU_PROGRESSION_STATE_TEST_DSN")
+    if not dsn:
+        pytest.skip("explicit scratch DSN not supplied")
+    database = psycopg.conninfo.conninfo_to_dict(dsn).get("dbname", "")
+    if "test" not in database or database == "madden_2036":
+        pytest.fail("progression integration tests require explicitly named test database")
+    own = "test_progression_check_" + uuid.uuid4().hex
+    others = [(own + f"_{index}") for index in range(len(extra))]
+    conn = psycopg.connect(dsn)
+    cur = conn.cursor()
+    for name in (own, *others):
+        cur.execute(f"CREATE SCHEMA {name}")
+    cur.execute(f"CREATE TABLE {own}.players (id INT PRIMARY KEY)")
+    for name, columns in zip(others, extra):
+        cur.execute(f"CREATE TABLE {name}.players ({columns})")
+    cur.execute(f"SET search_path TO {', '.join((own, *others))}")
+    sql = (Path(__file__).parents[1] / "db/migrations/2027_01_15_progression_state.sql").read_text()
+    cur.execute(sql.replace("BEGIN;", "").replace("COMMIT;", ""))
+    conn.commit()
+    return conn, cur, (own, *others)
+
+
+def _drop_schemas(conn, cur, names):
+    conn.rollback()
+    conn.autocommit = True
+    cur.execute("SET search_path TO public")
+    for name in names:
+        cur.execute(f"DROP SCHEMA {name} CASCADE")
+    conn.close()
+
+
+@pytest.mark.integration
+def test_a_second_schemas_players_columns_are_not_read_through_search_path():
+    """M-3292 LOW-2: `information_schema.columns` answered for another schema's `players`.
+
+    The probe then emitted `SELECT id, madden_pgid, player_name FROM players`, which `search_path` resolved to
+    this schema's `players(id)`-only table, so the intended refusal became `UndefinedColumn` and aborted the
+    transaction (`data/audit_reports/audit-c1/progression-38e628d/repro_schema.py`).
+    """
+    conn, cur, names = _scratch_schemas("id INT PRIMARY KEY, madden_pgid INT, player_name TEXT")
+    try:
+        cur.execute("INSERT INTO progression_player_state (player_id, application_season) VALUES (1, 2027)")
+        stale = cp.stale_states(cur, {1: {}}, 2028)
+        assert [(row["player_id"], row["pgid"], row["name"]) for row in stale] == [(1, None, None)]
+        assert len(check._rows(cur, 2028)[0]) == 1
+    finally:
+        _drop_schemas(conn, cur, names)
+
+
+@pytest.mark.integration
+def test_the_fallback_season_query_runs_after_the_first_one_fails():
+    """M-3292 LOW-3: the failed statement aborted the transaction, so the fallback always raised too."""
+    conn, cur, names = _scratch_schemas()
+    try:
+        cur.execute("INSERT INTO progression_player_state (player_id, application_season) VALUES (1, 2027)")
+        assert check._authoritative_season(cur, None) == 2028      # max(state) + 1, with no player_seasons
+    finally:
+        _drop_schemas(conn, cur, names)
