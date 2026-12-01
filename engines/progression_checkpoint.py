@@ -167,7 +167,11 @@ def prepare_player(cur, *, player_id, pgid, earned_season, application_season,
     if current is None:
         raise state.ProgressionStateError(f"player {player_id}: explicit neutral bootstrap required")
     if application_season != current["application_season"]:
-        raise state.ProgressionStateError("weekly progression requires the authoritative season; reconcile offseason first")
+        raise state.ProgressionStateError(
+            f"player {player_id} (pgid {pgid}): weekly progression requires the authoritative season "
+            f"{application_season}, but his state is reconciled at {current['application_season']}; "
+            f"reconcile the {current['application_season']}->{application_season} offseason for him first "
+            f"(python3 -m tools.progression_state_check lists every such player)")
     events, applied = _prior(cur, player_id, earned_season)
     ordinal = f"week:{as_of_week}:closed:{int(season_closed)}:playoffs:{int(playoff_run_closed)}"
     identity = state.event_id(player_id, earned_season, "CHECKPOINT", ordinal, RULES_VERSION)
@@ -269,13 +273,70 @@ def document_for_events(events, snapshot, doc=None):
     return psave.build_document(rows, snapshot, morale=50, doc=doc)
 
 
+def stale_states(cur, player_ids, application_season):
+    """Every player in `player_ids` whose authoritative state is behind `application_season`, with what names him.
+
+    A weekly plan develops the save's whole roster, so one player whose state never reached this season
+    refuses the plan for all ~3,000 of them. The refusal is right — inventing his annual targets is not the
+    weekly pass's call — but it must say who, or an operator cannot act on it (M-3285, 2026-12-01:
+    `madden_tune_p5loopd`'s 2028 lost 17 plans, and 2026/2027 were whole seasons of work). The `players`
+    columns are read only when the table has them, so a progression-only schema still answers.
+    Returns `[{player_id, application_season, pgid, name}]`, ordered by player id.
+    """
+    ids = sorted({int(pid) for pid in player_ids})
+    if not ids:
+        return []
+    holes = ", ".join(["%s"] * len(ids))
+    cur.execute("SELECT player_id, application_season FROM progression_player_state "
+                f"WHERE application_season <> %s AND player_id IN ({holes}) ORDER BY player_id",
+                (application_season, *ids))
+    rows = [{"player_id": int(pid), "application_season": int(season), "pgid": None, "name": None}
+            for pid, season in cur.fetchall()]
+    if not rows:
+        return []
+    cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'players' "
+                "AND column_name IN ('madden_pgid', 'player_name', 'full_name')")
+    have = {name for (name,) in cur.fetchall()}
+    if "player_name" in have or "full_name" in have or "madden_pgid" in have:
+        name = ("COALESCE(full_name, player_name)" if {"full_name", "player_name"} <= have
+                else "full_name" if "full_name" in have else "player_name" if "player_name" in have else "NULL")
+        pgid = "madden_pgid" if "madden_pgid" in have else "NULL"
+        cur.execute(f"SELECT id, {pgid}, {name} FROM players WHERE id IN ({holes})", tuple(ids))
+        found = {int(pid): (pg, nm) for pid, pg, nm in cur.fetchall()}
+        for row in rows:
+            row["pgid"], row["name"] = found.get(row["player_id"], (None, None))
+    return rows
+
+
+def stale_state_message(stale, application_season, season_week=None):
+    """The one error a plan raises for players whose state never reached `application_season`."""
+    who = "; ".join(
+        f"player {row['player_id']}"
+        + (f" (pgid {row['pgid']}, {row['name']})" if row.get('pgid') and row.get('name') else "")
+        + f" is still reconciled at {row['application_season']}"
+        for row in stale[:5])
+    more = f" and {len(stale) - 5} more" if len(stale) > 5 else ""
+    week = f" week {season_week}" if season_week is not None else ""
+    return (f"weekly progression for season {application_season}{week} needs every player's authoritative season "
+            f"to be {application_season}, and {len(stale)} of this save's players were never reconciled to it: "
+            f"{who}{more}. One of them refuses the plan for the whole league, so the "
+            f"{application_season - 1}->{application_season} offseason has to reconcile them first — "
+            f"`python3 -m tools.progression_state_check` lists each one with the evidence that his save pgid "
+            f"changed hands (a practice-squad player who came back under a recycled PresentationId is the known "
+            f"shape, M-3285)")
+
+
 def prepare_pass(cur, snapshot, season, week, *, source_fingerprint,
                  player_inputs, forms=None, config=None, development_config=None):
     """player_inputs is cutoff-normalized evidence per internal player ID.
 
     Missing authoritative state is a hard failure; bootstrap is an explicit setup step.
-    No partial batch is retained if one player cannot be prepared.
+    No partial batch is retained if one player cannot be prepared. A state that is *behind* the season is
+    the same hard failure, raised once for every such player so the plan names them all (M-3285).
     """
+    stale = stale_states(cur, player_inputs, season)
+    if stale:
+        raise state.ProgressionStateError(stale_state_message(stale, season, week))
     events = []
     with state._savepoint(cur):
         players = {p["pgid"]: p for p in snapshot.get("players", []) if p.get("pgid") is not None}

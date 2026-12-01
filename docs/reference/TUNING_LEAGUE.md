@@ -371,6 +371,26 @@ exception is healed next time. A player with events but no state stays a hard fa
 itself is left to the gate above (the hook does nothing while a database has no progression state at all).
 The live league gets the same rule: its first rookie class would otherwise fail the same way.
 
+**A player whose state is *behind* the season blocks the whole plan, and the plan names him (M-3285, 2026-12-01).**
+`p5loopd`'s 2028 lost 17 `REGULAR_WEEK` plans, one per week, to `ProgressionStateError: weekly progression
+requires the authoritative season; reconcile offseason first`. Every 2027→2028 offseason event had applied
+(2,731, WRITTEN), so the office had run: the blocker was **coverage**. Three players in the 2028 save still
+carried `application_season 2027`. Each is a **recycled PresentationId** — a practice-squad player who was out
+of the save at the offseason stop (so the pass never reconciled him) and came back in the new league year under
+a pgid Madden had given to a different, much younger player: p5loopd's 2402/2431/2560 are ages 34/34/33 at
+HB/FB/MIKE in 2026 and 22/22/23 at QB/CB/K in 2027. `players` is matched on the pgid, so the old state now sits
+under the new person. The pass now raises **one** error naming every such player (player id, pgid, name, the
+season he is reconciled at) instead of the first one, and before planning a season run:
+
+```
+python3 -m tools.progression_state_check --db madden_tune_<run> --season <Y>
+```
+
+It is read-only. Exit 0 means nothing in that season is behind; exit 3 lists the players who are (with their
+stored seasons and the reuse evidence), and `--all` adds the ones behind who are no longer in the season.
+**What to do about a recycled pgid is not decided yet** — re-bootstrap him from the save, or carry his state
+forward with zero development — so a tuning run that hits one stops until JR rules (M-3285, asked on the board).
+
 **The draft order is locked by the watcher.** The live franchise's Draft Room locks it by hand; with a
 `madden_tune_*` destination the ingest calls `engines.draft_room.lock_order(cur, season + 1)` before the DRAFT
 stage runs, so the league office has picks to write. Without it the run logs "no draft order … no picks
